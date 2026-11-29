@@ -739,8 +739,9 @@ impl<F: TowerLevel, EF: BitCoordinates + ExtensionField<F>> BitRingSwitch<F, EF>
     /// The element split by the trailing `depth` kept coordinates, one bank per value they spell.
     ///
     /// Bank `b` sums `eq(head, x) ⊗ t'(x, b)` over the leading coordinates `x` alone.
-    ///
-    /// Each block of rows is gathered bank-major in a tile, so each bank is one contiguous run there.
+    // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): [`Self::suffix_bank_tensors_many`] of this reduction
+    // alone. The deferred prover now calls the many-claim form, so only the tests use this one.
+    #[cfg(test)]
     pub(super) fn suffix_bank_tensors<S: Borrow<[F]>>(
         &self,
         packing: &BitPacking<F, S>,
@@ -750,29 +751,59 @@ impl<F: TowerLevel, EF: BitCoordinates + ExtensionField<F>> BitRingSwitch<F, EF>
         F: Send + Sync,
         EF: Send + Sync,
     {
-        // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): the banks straight from the word-major packing, one
-        // tile of `block_len` rows at a time, with no bank-major copy of the whole packing. The old copy read the
-        // packing with a stride of `banks` words (one cache line per word read) and wrote a second packing-sized
-        // table, per claim. Each (bank, block) sum is the one `bank_tensors_over` forms on the copy (the same values
-        // in the same order, the same zero test), and the per-bank totals are sums in a binary field, so the result
-        // is bit for bit the same.
-        let n = self.num_variables();
+        Self::suffix_bank_tensors_many(&[self], packing, depth).pop().expect("one reduction, one set of banks")
+    }
+
+    /// For every reduction of `reductions` (they share the packing and its variables): the element split by the
+    /// trailing `depth` kept coordinates, one bank per value they spell.
+    ///
+    /// Bank `b` sums `eq(head, x) ⊗ t'(x, b)` over the leading coordinates `x` alone.
+    ///
+    /// Each block of rows is gathered bank-major in a tile, once for all the reductions, so each bank is one
+    /// contiguous run there.
+    // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): replaces the body of upstream's per-claim
+    // `suffix_bank_tensors`, which copied the whole packing bank-major (a stride of `banks` words, one cache line per
+    // word read) into a second packing-sized table, once per claim. Per claim, every (bank, block) sum here is the one
+    // upstream formed on that copy with `bank_tensors_over` (the same values in the same order, the same zero test),
+    // and the per-bank totals are sums in a binary field, so each claim's banks are bit for bit upstream's.
+    pub(super) fn suffix_bank_tensors_many<S: Borrow<[F]>>(
+        reductions: &[&Self],
+        packing: &BitPacking<F, S>,
+        depth: usize,
+    ) -> Vec<Vec<BitTensor<EF, F>>>
+    where
+        F: Send + Sync,
+        EF: Send + Sync,
+    {
+        let Some(first) = reductions.first() else {
+            return Vec::new();
+        };
+        let n = first.num_variables();
+        assert!(reductions.iter().all(|r| r.num_variables() == n), "one packing, one variable count");
         let banks = 1usize << depth;
         let source = packing.poly().as_slice();
-        let head = Self::factored_equality(&self.high()[..n - depth]);
-        let (block, blocks) = (head.block_len(), head.outer().len());
+        let heads: Vec<FactoredEquality<EF>> =
+            reductions.iter().map(|r| Self::factored_equality(&r.high()[..n - depth])).collect();
+        let (block, blocks) = (heads[0].block_len(), heads[0].outer().len());
+        assert!(heads.iter().all(|h| h.block_len() == block && h.outer().len() == blocks), "one block shape");
         assert_eq!(source.len(), banks * blocks * block, "the packing has 2^n words");
-        let inner = LeftFactors::new(head.inner());
+        let inners: Vec<LeftFactors<'_, EF>> = heads.iter().map(|h| LeftFactors::new(h.inner())).collect();
+        let claims = reductions.len();
         (0..blocks)
             .into_par_iter()
             .par_fold_reduce(
-                || (alloc::vec![BitTensor::zero(); banks], None, F::zero_vec(banks * block)),
+                || {
+                    (
+                        (0..claims).map(|_| alloc::vec![BitTensor::zero(); banks]).collect::<Vec<_>>(),
+                        (0..claims).map(|_| None).collect::<Vec<_>>(),
+                        F::zero_vec(banks * block),
+                    )
+                },
                 |(mut totals, mut scratch, mut tile), index| {
                     let words = &source[index * block * banks..(index + 1) * block * banks];
                     if words.iter().all(F::is_zero) {
                         return (totals, scratch, tile);
                     }
-                    // tile[b * block + j] = word (j, b) of the block: bank b's run, as the copy laid it out.
                     for (j, row) in words.chunks_exact(banks).enumerate() {
                         for (b, &value) in row.iter().enumerate() {
                             tile[b * block + j] = value;
@@ -782,13 +813,18 @@ impl<F: TowerLevel, EF: BitCoordinates + ExtensionField<F>> BitRingSwitch<F, EF>
                         if values.iter().all(F::is_zero) {
                             continue;
                         }
-                        totals[bank].add_scaled_columns(&inner.sum(values, &mut scratch), head.outer()[index]);
+                        for claim in 0..claims {
+                            let sum = inners[claim].sum(values, &mut scratch[claim]);
+                            totals[claim][bank].add_scaled_columns(&sum, heads[claim].outer()[index]);
+                        }
                     }
                     (totals, scratch, tile)
                 },
                 |(mut totals, scratch, tile), (partials, _, _)| {
-                    for (total, partial) in totals.iter_mut().zip(partials) {
-                        *total += partial;
+                    for (claim_totals, claim_partials) in totals.iter_mut().zip(partials) {
+                        for (total, partial) in claim_totals.iter_mut().zip(claim_partials) {
+                            *total += partial;
+                        }
                     }
                     (totals, scratch, tile)
                 },
