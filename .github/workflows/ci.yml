@@ -1,0 +1,211 @@
+name: CI
+
+on:
+  pull_request:
+  merge_group:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  RUST_BACKTRACE: "1"
+  # RUSTFLAGS stays unset: crates/binary-jolt/.cargo/config.toml builds for the host CPU (target-cpu=native).
+
+jobs:
+  lint:
+    name: Lint and check
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: crates/binary-jolt
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: CPU features (the WHIR backend needs VPCLMULQDQ with AVX2 on x86-64)
+        run: |
+          lscpu | grep -E '^(Model name|CPU\(s\))' || true
+          grep -o -w -E 'vpclmulqdq|avx2|avx512f' /proc/cpuinfo | sort -u
+      - name: Toolchain (rust-toolchain.toml)
+        run: rustup toolchain install && rustup show active-toolchain
+      - name: CPU fingerprint (native builds must not be restored on a different CPU)
+        id: cpu
+        run: echo "fp=$( (grep -m1 '^flags' /proc/cpuinfo 2>/dev/null || sysctl -n machdep.cpu.brand_string) | cksum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: crates/binary-jolt -> target
+          shared-key: lint
+          key: ${{ steps.cpu.outputs.fp }}
+      - name: rustfmt (report only until the crate is formatted)
+        run: |
+          if ! cargo fmt --check > /tmp/rustfmt.diff 2>&1; then
+            echo "::warning title=rustfmt::$(grep -c '^Diff in' /tmp/rustfmt.diff) hunks differ from rustfmt; formatting is a follow-up"
+          fi
+      - name: clippy
+        run: cargo clippy --locked --all-targets
+      - name: check (tests included)
+        run: cargo check --tests --locked
+
+  # `cargo test --release --lib`, split by module across runners so the gate finishes sooner. The filters cover every
+  # test: a test outside pcs:: and jolt_mode:: runs in the last shard.
+  lib-tests:
+    name: Library tests (${{ matrix.shard }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: pcs-akita
+            filter: 'pcs::akita:: --skip pcs::akita::tests::verifier_setup_cache_keeps_r3'
+          - shard: pcs-other
+            filter: 'pcs:: --skip pcs::akita::'
+          - shard: jolt-mode
+            filter: 'jolt_mode::'
+          - shard: rest
+            filter: '--skip pcs:: --skip jolt_mode::'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    defaults:
+      run:
+        working-directory: crates/binary-jolt
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Toolchain (rust-toolchain.toml)
+        run: rustup toolchain install && rustup show active-toolchain
+      - name: CPU fingerprint (native builds must not be restored on a different CPU)
+        id: cpu
+        run: echo "fp=$( (grep -m1 '^flags' /proc/cpuinfo 2>/dev/null || sysctl -n machdep.cpu.brand_string) | cksum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: crates/binary-jolt -> target
+          shared-key: lib-tests
+          key: ${{ steps.cpu.outputs.fp }}
+      - name: build the library tests
+        run: cargo test --release --locked --lib --no-run
+      - name: cargo test --release --lib (${{ matrix.shard }})
+        run: cargo test --release --locked --lib -- ${{ matrix.filter }}
+      # This test checks that the process-wide setup memo empties once its last holder drops the key. Another test at
+      # the same geometry, running concurrently in the same process, keeps the entry alive, so it runs on its own.
+      - name: the setup-memo test, on its own
+        if: matrix.shard == 'pcs-akita'
+        run: cargo test --release --locked --lib -- --exact pcs::akita::tests::verifier_setup_cache_keeps_r3
+
+  ci-gate:
+    name: CI gate
+    needs: [lint, lib-tests]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: lint and every library-test shard passed
+        run: |
+          echo "lint: ${{ needs.lint.result }}; library tests: ${{ needs.lib-tests.result }}"
+          test "${{ needs.lint.result }}" = success
+          test "${{ needs.lib-tests.result }}" = success
+
+  portability-build:
+    name: Portability build (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-14]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: crates/binary-jolt
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: CPU features
+        run: |
+          if [ "$(uname -s)" = Linux ]; then
+            lscpu | grep -E '^(Architecture|Model name)' || true
+            grep -o -w -E 'vpclmulqdq|avx2|avx512f' /proc/cpuinfo | sort -u
+          else
+            uname -m; sysctl -n machdep.cpu.brand_string || true
+            sysctl hw.optional.arm.FEAT_AES 2>/dev/null || true
+          fi
+      - name: Toolchain (rust-toolchain.toml)
+        run: rustup toolchain install && rustup show active-toolchain
+      - name: CPU fingerprint (native builds must not be restored on a different CPU)
+        id: cpu
+        run: echo "fp=$( (grep -m1 '^flags' /proc/cpuinfo 2>/dev/null || sysctl -n machdep.cpu.brand_string) | cksum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: crates/binary-jolt -> target
+          shared-key: portability-${{ matrix.os }}
+          key: ${{ steps.cpu.outputs.fp }}
+      - name: cargo build --release (as the README says)
+        run: cargo build --release
+
+  portability-gate:
+    name: Portability gate
+    needs: portability-build
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: every platform built
+        run: |
+          echo "portability builds: ${{ needs.portability-build.result }}"
+          test "${{ needs.portability-build.result }}" = success
+
+  doc-guardrails:
+    name: Doc guardrails
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: links, version labels, placeholders
+        run: python3 .github/scripts/doc_guardrails.py
+
+  full-tests-build:
+    name: Full tests (${{ matrix.backend }})
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [whir, akita, flock]
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        working-directory: crates/binary-jolt
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Toolchain (rust-toolchain.toml)
+        run: rustup toolchain install && rustup show active-toolchain
+      - name: CPU fingerprint (native builds must not be restored on a different CPU)
+        id: cpu
+        run: echo "fp=$( (grep -m1 '^flags' /proc/cpuinfo 2>/dev/null || sysctl -n machdep.cpu.brand_string) | cksum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: crates/binary-jolt -> target
+          shared-key: full-tests-${{ matrix.backend }}
+          key: ${{ steps.cpu.outputs.fp }}
+      - name: a small guest proves and verifies end to end
+        timeout-minutes: 90
+        run: >
+          cargo test --release --locked --no-default-features
+          --features pcs-akita,pcs-whir,pcs-flock,default-pcs-${{ matrix.backend }}
+          --test corpus a_small_guest_proves_and_verifies
+      - name: statement binding
+        timeout-minutes: 20
+        run: >
+          cargo test --release --locked --no-default-features
+          --features pcs-akita,pcs-whir,pcs-flock,default-pcs-${{ matrix.backend }}
+          --test statement_binding
+
+  full-tests-gate:
+    name: Full tests gate
+    needs: full-tests-build
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: every backend passed
+        run: |
+          echo "full tests: ${{ needs.full-tests-build.result }}"
+          test "${{ needs.full-tests-build.result }}" = success
