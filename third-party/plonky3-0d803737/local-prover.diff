@@ -24,3 +24,79 @@ diff --git a/merkle-tree/src/merkle_tree.rs b/merkle-tree/src/merkle_tree.rs
  }
  
  impl<F: Clone + Send + Sync, W: Clone, M: Matrix<F>, const N: usize, const DIGEST_ELEMS: usize>
+diff --git a/sumcheck/src/ring_switch/bits/reduction.rs b/sumcheck/src/ring_switch/bits/reduction.rs
+--- a/sumcheck/src/ring_switch/bits/reduction.rs
++++ b/sumcheck/src/ring_switch/bits/reduction.rs
+@@ -739,7 +739,7 @@
+     ///
+     /// Bank `b` sums `eq(head, x) ⊗ t'(x, b)` over the leading coordinates `x` alone.
+     ///
+-    /// The packing is reordered bank-major once, so each bank is one contiguous run.
++    /// Each block of rows is gathered bank-major in a tile, so each bank is one contiguous run there.
+     pub(super) fn suffix_bank_tensors<S: Borrow<[F]>>(
+         &self,
+         packing: &BitPacking<F, S>,
+@@ -749,23 +749,50 @@
+         F: Send + Sync,
+         EF: Send + Sync,
+     {
++        // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): the banks straight from the word-major packing, one
++        // tile of `block_len` rows at a time, with no bank-major copy of the whole packing. The old copy read the
++        // packing with a stride of `banks` words (one cache line per word read) and wrote a second packing-sized
++        // table, per claim. Each (bank, block) sum is the one `bank_tensors_over` forms on the copy (the same values
++        // in the same order, the same zero test), and the per-bank totals are sums in a binary field, so the result
++        // is bit for bit the same.
+         let n = self.num_variables();
+         let banks = 1usize << depth;
+-        let rows = 1usize << (n - depth);
+         let source = packing.poly().as_slice();
+-        let mut reordered = F::zero_vec(source.len());
+-        reordered
+-            .par_chunks_mut(rows)
+-            .enumerate()
+-            .for_each(|(bank, run)| {
+-                for (x, value) in run.iter_mut().enumerate() {
+-                    *value = source[x * banks + bank];
+-                }
+-            });
+-        let reordered = BitPacking::from_packed(Poly::new(reordered))
+-            .expect("a reordered packing keeps its level and height");
+         let head = Self::factored_equality(&self.high()[..n - depth]);
+-        Self::bank_tensors_over(&reordered, 0, banks, &head)
++        let (block, blocks) = (head.block_len(), head.outer().len());
++        assert_eq!(source.len(), banks * blocks * block, "the packing has 2^n words");
++        let inner = LeftFactors::new(head.inner());
++        (0..blocks)
++            .into_par_iter()
++            .par_fold_reduce(
++                || (alloc::vec![BitTensor::zero(); banks], None, F::zero_vec(banks * block)),
++                |(mut totals, mut scratch, mut tile), index| {
++                    let words = &source[index * block * banks..(index + 1) * block * banks];
++                    if words.iter().all(F::is_zero) {
++                        return (totals, scratch, tile);
++                    }
++                    // tile[b * block + j] = word (j, b) of the block: bank b's run, as the copy laid it out.
++                    for (j, row) in words.chunks_exact(banks).enumerate() {
++                        for (b, &value) in row.iter().enumerate() {
++                            tile[b * block + j] = value;
++                        }
++                    }
++                    for (bank, values) in tile.chunks_exact(block).enumerate() {
++                        if values.iter().all(F::is_zero) {
++                            continue;
++                        }
++                        totals[bank].add_scaled_columns(&inner.sum(values, &mut scratch), head.outer()[index]);
++                    }
++                    (totals, scratch, tile)
++                },
++                |(mut totals, scratch, tile), (partials, _, _)| {
++                    for (total, partial) in totals.iter_mut().zip(partials) {
++                        *total += partial;
++                    }
++                    (totals, scratch, tile)
++                },
++            )
++            .0
+     }
+ 
+     /// The element of each of `banks` consecutive runs, accumulated in one sweep over them all.

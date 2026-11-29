@@ -19,6 +19,9 @@
   - `p3-merkle-tree`: `MerkleTree::{take_leaves, put_leaves}` (added for the WHIR prover), so the WHIR prover can
     release the committed codeword between the commitment and the opening and put back a bit-identical re-encoding
     (`WhirKey::residency`).
+  - `p3-sumcheck`: the deferred bit ring switch's `BitRingSwitch::suffix_bank_tensors` computes the suffix banks
+    from cache-sized tiles of the word-major packing instead of a bank-major copy of the whole packing per claim
+    (perf, 2026-11-29); every bank sum is the copy's, so the banks are bit for bit the same.
 - **Regenerate:** clone Plonky3 at the commit, `git apply local.diff local-prover.diff`, then
   `python3 -I vendor.py <checkout> third-party/plonky3-0d803737` (the notice lines on the changed source files,
   listed in `MODIFICATIONS.md`, are added by hand).
