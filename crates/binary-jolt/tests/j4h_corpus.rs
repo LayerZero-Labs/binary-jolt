@@ -20,6 +20,11 @@
 //! J4H_N_MIN (default 12), J4H_N_MAX (30) and J4H_MAX_LOG2 (26: the lockstep run streams its cycles; above 2^26
 //! cycles the honest parameters come from the streamed run's statistics instead of `run_with`'s stored run, marked
 //! `streamed`).
+//!
+//! The tracer path's oracle (J4H_TRACER = a chunk size in kind-1 cycles; off by default): where `run_with` keeps the run,
+//! the run from the in-repo Jolt tracer plus the per-group layer (`jolt_mode::tracer_orchestrate::run`, chunks cut near
+//! that size) must give the executor's cycles word for word to the halt, the same stall and the same facts
+//! (`jolt_mode.tracer`: `same`, or `differs` with the first differing cycle, or the refusal).
 
 use binary_jolt::jolt_eei::inline::Pure;
 use binary_jolt::jolt_eei::machine::{Fault, Machine, TraceDigest};
@@ -27,8 +32,11 @@ use binary_jolt::jolt_eei::{Fixture, Program};
 use binary_jolt::router::kind1::FetchTable;
 use binary_jolt::jolt_mode::advice_source::HonestHost;
 use binary_jolt::jolt_mode::exec::{stream_to_halt, DeviceView, MachineJ, CODE_BASE};
-use binary_jolt::jolt_mode::honest::{choose_d_u, choose_l_ram, choose_n, entry_ram, run_with, Setup};
+use binary_jolt::jolt_eei::layout::MemConfig;
+use binary_jolt::jolt_mode::exec::IntervalRegions;
+use binary_jolt::jolt_mode::honest::{choose_d_u, choose_l_ram, choose_n, entry_ram, run_with, HonestJ, Setup};
 use binary_jolt::jolt_mode::params::{ElfBytes, ProgramMode, ProgramRecord, Refusal};
+use binary_jolt::jolt_mode::tracer_orchestrate::{self, TracerOptions};
 use binary_jolt::jolt_mode::table::place::Unprovided;
 use binary_jolt::jolt_mode::table::wvec::kflag;
 use binary_jolt::jolt_mode::table::TableJ;
@@ -51,13 +59,16 @@ struct Opts {
     max_log2: usize,
     /// Run on the test kit's table instead of J4b1's.
     kit: bool,
+    /// The tracer path's oracle: its chunk size in kind-1 cycles (0: off).
+    tracer_chunk: u64,
 }
 
 impl Opts {
     fn from_env() -> Opts {
         let get = |k: &str, d: usize| std::env::var(k).ok().map_or(d, |v| v.parse().unwrap_or_else(|_| panic!("{k}={v}")));
         let kit = std::env::var("J4H_TABLE").is_ok_and(|v| v == "kit");
-        Opts { n_min: get("J4H_N_MIN", 12), n_max: get("J4H_N_MAX", 30), max_log2: get("J4H_MAX_LOG2", 26), kit }
+        let tracer_chunk = get("J4H_TRACER", 0) as u64;
+        Opts { n_min: get("J4H_N_MIN", 12), n_max: get("J4H_N_MAX", 30), max_log2: get("J4H_MAX_LOG2", 26), kit, tracer_chunk }
     }
 }
 
@@ -418,6 +429,13 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, o: &Opts) -> Valu
                 jolt_mode["outputs_sha256"] = json!(sha(&h.outputs));
                 jolt_mode["outputs_match_j2"] = json!(h.outputs == j2_out && h.panic == j2.device.panic);
                 jolt_mode["honest_secs"] = json!(t3.elapsed().as_secs_f64());
+                if o.tracer_chunk > 0 {
+                    // The tracer path runs the fixture as given (the tracer makes its own advice writes), not J2's
+                    // final tape.
+                    let fixture_b = fixture_dir.map(|d| Fixture::read(d).expect("read above")).unwrap_or_default();
+                    let regions_b = regions(&layout, text, l_hi, h.panic);
+                    jolt_mode["tracer"] = tracer_oracle(&setup, &elf, &program.config, table, &regions_b, &fixture_b, &h, o.tracer_chunk);
+                }
             }
             Err(e) => {
                 jolt_mode["verdict"] = json!("refused");
@@ -429,6 +447,37 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, o: &Opts) -> Valu
     doc["kind1"] = jolt_mode;
     doc["secs"] = json!(t0.elapsed().as_secs_f64());
     doc
+}
+
+/// The tracer path's oracle on one entry: its run (`tracer_orchestrate::run` with chunks of about `chunk` kind-1 cycles)
+/// against the executor's stored run `h`: every staged cycle to the halt, the stall and the facts.
+#[allow(clippy::too_many_arguments)]
+fn tracer_oracle(setup: &Setup, elf: &[u8], config: &MemConfig, table: &dyn FetchTable, regions: &IntervalRegions, fixture: &Fixture, h: &HonestJ, chunk: u64) -> Value {
+    let t = Instant::now();
+    let opts = TracerOptions { chunk_cycles: chunk, in_flight: 4, strict: true };
+    let b = match tracer_orchestrate::run(setup, elf, config, table, regions, fixture, opts) {
+        Ok(b) => b,
+        Err(e) => return json!({"verdict": "refused", "row": e.row, "why": e.why, "secs": t.elapsed().as_secs_f64()}),
+    };
+    let halt = h.run.halt_cycle;
+    let mut cycles = 0usize;
+    let mut first_diff = None;
+    for c in b.chunks.iter().flat_map(|ch| &ch.cycles) {
+        if cycles > halt || h.run.cycles.get(cycles) != Some(c) {
+            first_diff.get_or_insert(cycles);
+        }
+        cycles += 1;
+    }
+    if cycles != halt + 1 {
+        first_diff.get_or_insert(cycles.min(halt + 1));
+    }
+    let stall_same = b.stall == h.run.cycles.get(halt + 1).copied();
+    let f = &b.facts;
+    let facts_same = (f.n, f.l_ram, f.l, f.lp, f.d_u, f.panic, f.halt_cycle, f.steps) == (h.n, h.l_ram, h.l, h.lp, h.d_u, h.panic, halt, h.run.steps)
+        && f.outputs == h.outputs;
+    let same = first_diff.is_none() && stall_same && facts_same;
+    json!({"verdict": if same { "same" } else { "differs" }, "cycles": cycles, "first_diff": first_diff, "stall_same": stall_same,
+           "facts_same": facts_same, "chunks": b.chunks.len(), "chunk_cycles": chunk, "secs": t.elapsed().as_secs_f64()})
 }
 
 fn j2_report(j2: &Machine, end: Option<&Fault>) -> Value {
@@ -561,7 +610,7 @@ fn sdk_program(body: &[u32]) -> Vec<u32> {
 #[test]
 fn small_elfs_get_the_verdicts_of_j2() {
     use binary_jolt::jolt_mode::testkit::honest::gen::*;
-    let o = Opts { n_min: 8, n_max: 22, max_log2: 22, kit: false };
+    let o = Opts { n_min: 8, n_max: 22, max_log2: 22, kit: false, tracer_chunk: 0 };
     // Proves: arithmetic, a FENCE (J4g's template) and the SDK's exit.
     let body = [i(0x13, 0, 7, 0, 40), i(0x13, 0, 8, 0, 2), r(0x33, 0, 1, 7, 7, 8), 0x0ff0_000f, i(0x13, 0, 7, 7, 1)];
     let d = drive("ok", &guest("ok", &sdk_program(&body)), None, &o);

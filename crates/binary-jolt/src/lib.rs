@@ -1,5 +1,17 @@
 //! binary-jolt packed frontend (T74): execution, witness and the frontend reductions of
 //! specs/binary-jolt. Experimental and non-admitted until T85.
+// The tracer path: the inline crates register their expansion recipes with the tracer (`inventory`); linked for that
+// effect.
+extern crate jolt_inlines_bigint as _;
+extern crate jolt_inlines_blake2 as _;
+extern crate jolt_inlines_blake3 as _;
+extern crate jolt_inlines_grumpkin as _;
+extern crate jolt_inlines_keccak256 as _;
+extern crate jolt_inlines_ntt as _;
+extern crate jolt_inlines_p256 as _;
+extern crate jolt_inlines_secp256k1 as _;
+extern crate jolt_inlines_sha2 as _;
+
 pub mod bitz;
 pub mod circuit;
 pub mod dl;

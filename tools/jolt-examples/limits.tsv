@@ -185,3 +185,11 @@ bound	src/jolt_mode/shout_sparse.rs	1 << 31	1	impl	J9.1: a fetch address is belo
 bound	src/jolt_mode/sites.rs	n > 0	2	test	sites.rs: the FS-site census recorder forwards only non-empty receives and challenges (a checker)
 bound	src/jolt_mode/slots.rs	w_pc > 16	1	encoding	J9.1 O4: D.pc_hi has w_hi = 0 bits for w_pc <= 16, else 2^ceil(log2(w_pc - 16))
 bound	src/jolt_mode/stage/shout.rs	n < 2	1	impl	J9.4: Shout's prover needs T = 2^n >= 4 cycles (n >= 2, every claim point of length n)
+const	src/jolt_mode/assemble.rs	STALL_BLOCK	1<<20	impl	the tracer path's stage 2: cycles per parallel range of the stall's padding after the halt; no protocol meaning
+const	src/jolt_mode/assemble.rs	SUB	1<<14	impl	the tracer path's stage 2: cycles per sub-block a task fills at a time (columns, mcov, planes); no protocol meaning
+const	src/jolt_mode/tracer_group.rs	DIVERGENCE	"tracer divergence"	label	the tracer path: the refusal row of a tracer-vs-kind-1 divergence (the path's own; production falls back to the executor)
+const	src/jolt_mode/tracer_group.rs	MAX_FETCHED	64	impl	the tracer path: doublewords per group from the tracer's memory outside its records (each reruns the group); no protocol meaning
+const	src/jolt_mode/tracer_group.rs	MAX_GROUP_ROWS	1<<16	impl	the tracer path: kind-1 rows one guest instruction may emit before the layer refuses (a runaway guard); no protocol meaning
+const	src/jolt_mode/tracer_orchestrate.rs	PASS_ONE_STACK_BYTES	64<<20	impl	the tracer path: the stack of pass 1's thread, which runs the tracer's emulator (the prover pool's 64 MiB); no protocol meaning
+bound	src/jolt_mode/tracer_orchestrate.rs	1 << 21	1	impl	the tracer path: TracerOptions' default chunk size in kind-1 cycles; no protocol meaning
+const	src/jolt_mode/tracer_orchestrate.rs	TRACER	"tracer"	label	the tracer path: the refusal row of its own failures (the tracer, the layer or the orchestration could not reproduce the run; production falls back to the executor)

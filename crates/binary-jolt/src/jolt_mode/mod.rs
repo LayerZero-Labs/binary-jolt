@@ -29,6 +29,10 @@
 pub mod advice;
 pub mod advice_source;
 pub mod assemble;
+pub mod tracer_group;
+pub mod tracer_host;
+pub mod tracer_layer;
+pub mod tracer_orchestrate;
 pub mod circuit;
 pub mod e2e;
 pub mod exec;
