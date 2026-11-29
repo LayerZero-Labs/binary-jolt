@@ -1,0 +1,5 @@
+{
+ "ct_digest(backend 0, encoding aabbccdd)": "554c1236f154195340a29aacdda14b5b29bc8369d85ed93d5c2f4d3b81dffaae",
+ "statement(identity 0x11*32, key 0x22*32, inputs 010203, outputs 07, p 0, flag 1, ct_digest, d_U 3)": "89f3a4f8afd2dee1f013c18576adb746605688583f0f7c7cfe4058441a15b03d",
+ "statement(same, p 1, flag 0, empty part, d_U 0xFF)": "10b0095f95198aa55b997d1dfd04f4ee765d64d792b9f2e4d818040c0623cf1d"
+}

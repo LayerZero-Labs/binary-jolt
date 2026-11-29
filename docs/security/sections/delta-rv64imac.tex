@@ -1,0 +1,260 @@
+\section{The RV64IMAC protocol (IALIGN $=16$)}\label{sec:rv64imac}
+\input{sections/gen-rv64imac-headline.tex}
+
+\emph{Status: the RV64IMAC protocol is not admitted.}
+
+\paragraph{Scope.} This section analyses the RV64IMAC specification \path{specs/binary-jolt/rv64imac.md}, cited
+``I~x'', and its amendments to \path{eei.md}, \path{README.md} and \path{fiat-shamir.md}. The RV64IMAC protocol extends the EEI from
+RV64IM to RV64IMAC (Zca without F/D, Zaamo, Zalrsc) on one hart with instruction alignment IALIGN $=16$ for every
+image. Relative to the M extension and BitZ it changes the CPU circuit, the code table and four reductions; it adds no
+stage, no kind of challenge site, no committed component, no catalog row and no SIS instance. A is bound by one
+parameter-set byte, the A mode: 1 is RV64IMAC, with the reservation of Sail's aligned 8-byte granule; 0 is RV64IMC,
+every A word illegal. Both A modes are part of the RV64IMAC protocol (release admission is a separate decision), and
+the analysis below covers both. The public memory holds at most $2^{13}$ words.
+
+\paragraph{Shared with the M extension and BitZ.} Everything of Sections~\ref{sec:mext} and~\ref{sec:bitz}
+other than the CPU circuit, Shout's table and address, the register Twist's cell count, DL-C's claim list, Mosaic's
+list and the layout of $G$: the M table and its stages, BitZ, design~C, the Routers, RAM Twist, Next and the PCS.
+
+\subsection{The circuit: a linear substitution}
+
+With IALIGN $=16$ no PC and no target is misaligned, so the RV64IMAC protocol has no misaligned-PC and misaligned-target faults
+(cause~0). The CPU circuit of the M extension with BitZ (Sections~\ref{sec:mext} and~\ref{sec:bitz}), the
+\emph{M-extension circuit} below, fixes the committed column \texttt{active} by the row
+$\mathrm{active}=\mathrm{running}\cdot\mathrm{aligned}$; without the alignment predicate that row is the
+$\F_2$-linear identity $\mathrm{active}=1\oplus\mathrm{halt}$.
+
+\begin{lemma}[Substitution]\label{lem:im-subst}
+Let $\sigma$ be the substitution
+\[\mathrm{active}\mapsto1\oplus\mathrm{halt},\qquad
+\mathrm{pc\_aligned},\ \mathrm{jalr\_target\_bit1},\ \mathrm{target\_fault},\ \mathrm{rom.tmis}\mapsto0.\]
+Every $\F_2$ row, every $\F_{2^{128}}$
+member and every \texttt{dag.json} definition of the RV64IMAC CPU circuit is $\sigma$ applied to the corresponding one
+of the M-extension circuit, except that the rows defining the four deleted columns are deleted and the three
+register-address words gain a sixth bit ($\mathrm{ra1}_5=(1\oplus\mathrm{halt})\,\mathrm{rom.ra1}_5$,
+$\mathrm{ra2}_5=(1\oplus\mathrm{halt})\,\mathrm{rom.ra2}_5$, $\mathrm{wa}_5=\mathrm{we}\cdot\mathrm{rom.wd}_5$). The
+owner claims are the M-extension circuit's except four: the fetch claim reads $\mathrm{pc}[0{:}16]$, and the claims
+on $\mathrm{ra1}$, $\mathrm{ra2}$, $\mathrm{wa}$ gain bit~5.
+\end{lemma}
+\begin{proof}
+By construction of the generator (I~C3 items 1--4), which applies $\sigma$ column by name to the M-extension
+circuit's rows, its packed $\F_{2^{128}}$ members, its definitions and its claims; the generator tests check the
+resulting circuit directly (I~C9).
+\end{proof}
+
+The images of $\mathrm{pc\_aligned}$, $\mathrm{jalr\_target\_bit1}$ and $\mathrm{rom.tmis}$ are vacuous: in the
+M-extension circuit they are read only by the rows of \texttt{active} and \texttt{target\_fault}, which $\sigma$
+deletes (so $\mathrm{pc\_aligned}:=1$, the generator docstring's reading of ``without the alignment predicate'', gives
+the same circuit). Removing a column that an $\F_2$-linear identity fixes, and substituting the identity wherever the
+column is read, maps the satisfying assignments one to one (extend by the identity; forget the column). No degree
+grows: the products keep degree~2 and the definitions that read \texttt{active} read the committed $\mathrm{halt}$
+instead, at the same level of Lemma~B. This is why the RV64IMAC protocol drops the column: 232 committed bits per cycle.
+The counts are 104 direct and 128 increment bits, $81$ $\F_2$ rows (padded to $2^7$) and $22$ $\F_{2^{128}}$ rows
+(padded to $2^5$), so Spartan's shape is the M-extension circuit's. The re-packed components are D.rest0 (64),
+Inc\_reg, Inc\_ram, D.pc (16), D.rest1 (16), D.cause (4), D.rest2 (2), D.halt (1), D.rest3 (1) at $G$ bases
+$0,64,128,192,208,224,228,230,231$; PI starts at $232T$.
+
+The code table has one row per byte PC ($2^{16}$ rows, Shout on $\mathrm{pc}[0{:}16]$) and no \texttt{tmis} W bit;
+the register fields and addresses have 6 bits and the register file 64 cells.
+
+\subsection{Refinement}
+
+The extracted table $G$ and the canonical completion (Definition~\ref{def:completion}) are those of the base
+execution argument; the semantic step from $R_\app(G)$ to the RV64IMAC execution is the RV64IMAC refinement argument of
+\path{eei.md} (its sections on IALIGN $=16$ and RV64C and on RV64A). We restate its structure and premises. The table
+is $\mathrm{compile}(\text{image},\text{A mode})$. A \emph{sequence} is an entry (an even row with an odd
+$\mathrm{pc4}$) with the odd rows it reaches through $\mathrm{pc4}$; \emph{guest rows} are the rows outside
+sequences (AMOSWAP's one row included), \emph{even rows} the guest rows at even PCs and the entries.
+
+\paragraph{Premises P1--P5.} The verifier builds the code table from the public image and A mode with the normative
+Rust compiler and checks, fail closed, on every row: P1 ($\mathrm{br\_eq}\cdot\mathrm{use\_imm}=0$), P2
+(M rows only for M parcels), P2$'$ ($q_{\mathrm{st}}<16$), P3 (on even rows $\mathrm{pc4}=\mathrm{pc}+\mathrm{len}$ unless the row enters a
+sequence; even static targets on every row whose target the circuit can take, i.e.\ with any of jump, br\_eq, br\_lt,
+br\_inv set and jalr clear, the fields of $\mathrm{ctl}=\mathrm{jump}\oplus\mathrm{br\_inv}\oplus\mathrm{br\_eq}\cdot
+\mathrm{eq}\oplus\mathrm{br\_lt}\cdot\mathrm{lt}$; no \texttt{tmis}), P4 (a sequence is a chain of at most 11 live,
+final, trap-free, control-free, M-free rows with register fields below 64, through odd rows from one entry to
+entry${}+4$; its memory rows repeat the entry's access; only its last row writes a guest register; its virtual
+registers are written before they are read, and x63 at most once, after a 4- or 8-byte entry, only as LR's
+\texttt{ORI x63, base, 7} or SC's clear) and P5 (guest rows address x0..x31; only sequence rows, entries included,
+address x32..x63). As P1 and P2 they are properties of the public compiler, not assumptions on the prover. That a
+compressed row is the one-cycle row of the ISA's expansion of its parcel is tested evidence, not a premise: the
+expander is checked exhaustively over all $2^{16}$ parcels against an independent table decoder and differentially
+against Jolt's over the 49,152 compressed parcels, and ACT4's Zca files match Sail's signatures.
+
+\begin{lemma}[PC parity]\label{lem:im-parity}
+In a satisfying trace every cycle has an even PC or is a row of a sequence entered, in order, from the last
+even-PC cycle.
+\end{lemma}
+\begin{proof}
+Induction with $\mathrm{pc}(0)=0$ and Next: an even row's successor is $\mathrm{pc4}$ (even, or its own sequence's
+second row: P3, P4), an even static target (P3) or the JALR target, whose bit~0 the row
+\texttt{next.pc.jalr\_target} clears; a sequence row does not trap (Lemma~\ref{lem:im-entry}) and continues along its
+chain to entry${}+4$.
+\end{proof}
+
+Consequently the inactive cycles are exactly the halted ones, a halted PC is an even row's, and every taken transfer
+retires: a target $\equiv2\pmod 4$, which a 4-byte alignment check would fault, is an ordinary row. A compressed
+row is its expansion's one-cycle row with $\mathrm{pc4}=\mathrm{pc}+2$; the circuit reads $\mathrm{pc4}$ only as the
+sequential successor and as $\mathrm{LINK}$, so the row performs the compressed instruction (C.JALR links
+$\mathrm{pc}+2$). The RV64I refinement step of \path{eei.md} applies to every guest row, with Lemma~B's addresses
+$\mathrm{pc}[0{:}16]$ and 6-bit register addresses; guest rows address only x0..x31 (P5), so the guest instructions
+neither see nor change x32..x63, which only A sequences use.
+
+\begin{lemma}[A mode 0]\label{lem:im-mode0}
+Under A mode~0 a satisfying trace executes no A word, and its projection is the RV64IMAC execution of the image.
+\end{lemma}
+\begin{proof}
+Under A mode~0 every A word compiles to the illegal row (cause~2, $\mathrm{pc4}=\mathrm{pc}+4$), no sequence exists and
+every odd row is zero, so the argument above proves the claim for RV64IMC, in which every 0x2F word is illegal.
+(1)~A running cycle at an A word traps with cause~2 and the next cycle is halted. (2)~A halted state holds its PC and
+cause ($\mathrm{trap}=0$ on halted cycles). (3)~The boundary requires $\mathrm{halt}=1$ and $\mathrm{cause}=3$ at
+$T-1$, so no satisfying trace contains such a cycle. (4)~Up to its first A word an image's RV64IMC and RV64IMAC
+executions coincide, so the projection, which reaches EBREAK without an A word, is the RV64IMAC execution.
+\end{proof}
+
+So A mode~0 accepts a subset of the true RV64IMAC statements (those that execute no A instruction): it changes
+completeness, not soundness. Under A mode~1 the A instructions compile to AMOSWAP's one row or to sequences, and the
+next three lemmas apply; the image must lie in the domain of I~C1 (at most $2^{14}$ words, A parcels needing at most
+$2^{15}$ odd rows), which prover and verifier check identically on the statement's image before anything is proved,
+rejecting outside it with a typed error.
+
+\begin{lemma}[AMOSWAP]\label{lem:im-swap}
+On a normal cycle of a swap row of width $w\in\{4,8\}$ at an aligned address $a$, $\mathrm{rd}\gets
+\mathrm{sext}_w(M_w[a])$ and $M_w[a]\gets\mathrm{rs2}_w$.
+\end{lemma}
+\begin{proof}
+The cycle reads RAM once: $\mathrm{ramrv}=\sum_k\mathrm{RA}(k,t)\mathrm{Val}(k,t)$, and the load and store Routers
+both make claims on this one virtual polynomial, which RAM Twist proves against the same $\mathrm{Val}$ and
+$\mathrm{RA}$. The load Router's $\mathrm{ly}$ is written under \texttt{mode\_guard.LOAD}; the store Router's increment
+replaces the accessed bytes by $\mathrm{rv2}$'s; the register Twist reads $\mathrm{rv2}$ before the cycle's write.
+A misaligned $a$ traps with cause~6 (the row's W bit \texttt{store}) and writes nothing.
+\end{proof}
+
+\begin{lemma}[Traps at the entry]\label{lem:im-entry}
+Inside a sequence no cycle traps and no bound row fails unless the entry's did.
+\end{lemma}
+\begin{proof}
+P4: no sequence row is a static trap; every memory row reads the entry's base register (unwritten before the last
+memory row) with offset~0 and the entry's mask set, so it repeats the entry's address, alignment check and RAM word
+index; the successors are odd rows or entry${}+4$, inside the image.
+\end{proof}
+
+\begin{lemma}[Templates and reservation]\label{lem:im-templates}
+Each of the 22 A instructions, run from a non-trapping entry with arbitrary x32..x62, leaves x1..x31, memory and
+x63 as RISC-V with one hart and the granule reservation of I~C1 does, where x63 $=\mathrm{enc}(R)$
+($\mathrm{enc}(\mathrm{none})=0$, $\mathrm{enc}(g)=g\,|\,7$ for an 8-aligned granule $g$, injective and nonzero).
+\end{lemma}
+\begin{proof}
+\path{eei.md} gives the algebra per template (AMOSWAP 1 row; AMOADD/XOR/AND/OR 3, by the low-$w$-byte closure of
+$+,\oplus,\wedge,\vee$; AMOMIN/MAX(U) 7 for .D and 8 for .W, by $\mathrm{new}=\mathrm{old}\oplus((\mathrm{old}\oplus
+\mathrm{src})\wedge-\mathrm{take})$ and the monotonicity of sign extension in both orders; LR 3, writing
+$\mathrm{x63}=a\,|\,7=\mathrm{enc}(a\,\&\,{\sim}7)$ for either width; SC.W and SC.D 11 each, succeeding iff
+$\mathrm{x63}=a\,|\,7$, i.e.\ iff $R=a\,\&\,{\sim}7$ whatever the two widths) and the reservation invariant (only
+LR's \texttt{ORI x63} and SC's clear write x63: P5 for guest rows, P4 for sequence rows, entries included). The
+templates are also checked against an independent oracle on edge and random values
+(\path{sequences_compute_the_oracle}).
+\end{proof}
+
+The granule is sail-riscv~0.10's rule with \texttt{reservation\_set\_size\_exp}~3, the configuration ACT4's
+signatures are made with. A comparison of the signatures of 135 self-checking ELFs with Sail's matches every LR/SC
+file under the granule; under a containment rule (an SC succeeds iff its bytes lie inside the LR's) 45,474 of 45,522
+words match, the 48 others being exactly the LR.W$\to$SC.D and other-half cases the granule accepts.
+
+\subsection{Reductions and the ledger}
+
+The four reductions that differ from BitZ's are Shout ($2^{16}$ rows: 16 address rounds; the product tree has 16
+leaves, $D=16$, and gives Mosaic claims on $\mathrm{pc}$ bits $0..15$), the register Twist ($K=64$: 6 address
+rounds; Trees~B keep $D=8$), DL-C (23 claims; sources $\mathrm{rom0}$, static\_trap, mem\_fault, halt, we and
+$\mathrm{rom3}$) and Mosaic (72 CPU claims). Their soundness arguments (Section~\ref{sec:trees} and the stage lemmas
+of Theorem~\ref{thm:frontend}) are parametric in the address width and the claim lists, and apply unchanged. Neither
+A mode adds a site: A is rows of the public table.
+
+The ledger reuses BitZ's ledger unchanged, changes exactly the four sites above and Mosaic's round count, and checks
+that every other site equals BitZ's for $P=0$, every operation-set class and design~C, $9\le n\le32$. Every figure
+below comes from it (the generated tables).
+
+\begin{itemize}[leftmargin=*]
+\item For $17\le n\le32$ and the full operation set, $\Sigma L=\vimCfN n+\vimCfL\ell+\vimCfC+2[\ell\ge n-4]$
+  ($9\le\ell\le22$, where $t=17$; in general $\vimCfN n+29\ell+571+\Lambda(t,s)+2[\ell\ge n-4]$ with BitZ's
+  $\Lambda(t,s)=s+3(t(t-1)/2+ts)+3t$ at the $t$ rule's shape); $\vimCfZeroN n+\vimCfZeroC$ without M operations.
+  There are \vimRuns{} multi-site squeeze runs ($\vimRunsZero$ for $P=0$).
+\item At $(n,\ell)=(22,20)$: $\Sigma L=\vimSigmaTT$, $2^{\vimSigmaErrTT}$ without $\kappa_0$; the single-copy
+  frontend error is $2^{\vimErrTT}$, dominated by BitZ's $\kappa_0$. An RV64I image at $n=22$: $\Sigma L=\vimSigmaRV$,
+  $2^{\vimErrRV}$.
+\item Per-query target: every site and every squeeze run, exactly and per challenge set with grinding counted, for
+  $P=0$ and every nonempty operation-set class ($9\le n\le32$, $1\le\ell\le n-1$), for design~C with the full set and
+  $\{\mathrm{MUL},\mathrm{MULHU}\}$, and for every admitted $r_1\in[12,20]$ with the $t$ rule (so $t$ up to 23):
+  \vimRangeRuns{} squeeze runs, the worst at $2^{\vimWorst}$.
+\end{itemize}
+
+\begin{center}\scriptsize\setlength{\tabcolsep}{3pt}
+\input{sections/gen-rv64imac-totals.tex}
+\end{center}
+
+\paragraph{BitZ's $t$ rule (M12$'$).} With $t=\min(r_1,\log_2\text{bits})$ BitZ would send $2^s$ folds, which double
+with the M table. The RV64IMAC protocol takes $t=\mathrm{clamp}(\log_2\text{bits}-13,\,r_1,\,23)$, at most $\log_2\text{bits}$, for
+every BitZ instance of the M stages: the shapes of $t=\min(r_1,\log_2\text{bits})$ up to $2^{30}$ bits, then $s=13$
+up to $2^{36}$ bits. The soundness argument of BitZ's stages is parametric in $(t,s)$: Lemma~\ref{lem:bz-round1} is
+stated for any shape (the projection error $\kappa_0(t,t+s)$, the folds' range $(q'-1)2^t<2^{128}-1$ for
+$q'<2^{128-t}$, the GKR and post-GKR losses), and Propositions~\ref{prop:bz-m9} and~\ref{prop:bc-pairs} use it at
+the stage's shape, which the label binds. The
+shape determines $\kappa_0$ and the seed's grinding ($\lceil128+\log_2\kappa_0\rceil=t+8$ bits), and the per-query
+target holds at every site. The ledger takes $t$ from the rule and checks that the rule changes only BitZ's own
+sites, and only where it moves a shape off $t=\min(r_1,\log_2\text{bits})$: in \vimTMoved{} full-set configurations
+of $9\le n\le32$ (\vimTMovedAdm{} with $n\le24$: $\ell=23$ or $\ell'=24$; 1003 admitted ones of the large traces
+$25\le n\le30$, $t=18,\dots,23$, Section~\ref{sec:bitz-sizes}). At $t=22$, $\kappa_0=2^{\vimTKappaTT}$
+($\vimTGrindTT$ grinding bits); at $t=23$, $2^{\vimTKappaTop}$ ($\vimTGrindTop$ bits). The single-copy frontend error
+follows: $2^{\vimTBigErr}$ for bignum-mul's shape at $n=30$ (\vimTBigElems{} words for the pair stage) and
+$2^{\vimTDivErr}$ for divrem's (\vimTDivElems{} words). $t=23$ holds from $2^{36}$ bits on ($\ell\ge28$ or
+$\ell'\ge29$), so already at $n=29$: the worst admitted layout's single-copy error is $2^{-98.81}$ at $n=28$,
+$2^{-97.82}$ at $n=29$ and $2^{-97.81}$ at $n=30$ (Section~\ref{sec:bitz-sizes}). The parameter sets admit $n\le30$
+with these single-copy figures; the rows $n=31,32$ below are analysis only (the PCS rows reach $2^{32}$ carriers,
+$n\le30$; Sections~\ref{sec:bitz-sizes} and~\ref{sec:bitz-blocks}). The protocol keeps $T_{\max}=23$, with the
+single-copy $\kappa_0=2^{\vimTKappaTop}$ at $t=23$ for the shapes that reach it. The choice matters only from
+$2^{36}$ bits on ($n\ge29$), where those shapes are admitted (43 full-set configurations at $n=29$, 88 at $n=30$;
+Section~\ref{sec:bitz-sizes}). There $T_{\max}=22$ would restore $\le2^{-98.81}$ for about 128\,KiB more proof at
+$2^{36}$ bits and 256\,KiB at $2^{37}$; grinding cannot lower $\kappa_0$, it lowers only the per-query rate, and
+every site stays at $\ge128$ bits per query. The $t$ rule changes no committed data, so the SIS instances do not
+depend on it.
+
+\begin{center}\scriptsize\setlength{\tabcolsep}{3pt}
+\input{sections/gen-rv64imac-trule.tex}
+\end{center}
+
+\paragraph{Public memory.} The statement's sparse public memory holds at most $2^{13}$ words, a constant of the spec
+version; prover and verifier reject a longer list before the transcript starts. It changes no site: the list is
+absorbed only as its 32-byte digest, RAM Twist's rounds depend on $n$ and $L$ alone, and the verifier evaluates the
+public part of $\tilde M_0$ exactly, in $O(\#\text{words}\cdot(L+64))$ per value point, linear in the list (at most
+$2^{13}+16$ words with the public input window). The refinement does not depend on the list's length.
+
+\subsection{PCS and SIS}
+
+The committed layout has 232 bits per cycle. With the placement rule of the M extension (M12, and design~C's P.T)
+the variable count $n_G$ of $G$ is BitZ's for every configuration without a pair table and one less for
+\vimMovedAll{} design~C configurations ($9\le n\le32$; \vimMovedAdm{} of them with $17\le n\le24$), which then open
+$G$ on the catalog row of half the carriers. Every catalog row the RV64IMAC protocol uses is one BitZ uses at the same $n$; the
+ledger asserts it on the certified range $17\le n\le24$ and for the large traces $25\le n\le30$
+(Section~\ref{sec:bitz-sizes}; rows to $2^{32}$). So no catalog row or SIS instance is added: Section~\ref{sec:sis}
+applies verbatim (for $2^{27},\dots,2^{32}$ with the evidence of Sections~\ref{sec:bitz-sizes}
+and~\ref{sec:bitz-blocks}).
+
+\subsection{Binding}
+
+The spec version and the domain separator are \texttt{magnetar/rv64imac} and \texttt{magnetar/rv64imac/1}; the circuit
+manifest digest is the RV64IMAC circuit's; the parameter-set identity includes the A mode (one byte: 0, RV64IMC with A
+words illegal; 1, RV64IMAC with the granule reservation; both part of the protocol). The program-image and
+public-memory digests have the M extension's format: the table the verifier builds is a function of the image, the
+spec version and the A mode, all bound before the first challenge. A statement under another spec version is
+therefore never read with RV64IMAC semantics, and a proof made under one A mode does not verify under the other.
+Soundness does not need this binding (both A modes accept only true RV64IMAC statements, Lemma~\ref{lem:im-mode0}); it
+makes a mismatch fail early. Kind~0 of Section~\ref{sec:kind1} is the same EEI, circuit and statement under the
+Jolt-compatible parameter set: spec version \texttt{magnetar/jolt}, separator \texttt{magnetar/jolt/1}, the EEI kind
+byte and the backend byte.
+
+\subsection{Obligations}
+
+The Rust side: the halfword table, P1--P5 fail closed (P3 with br\_inv) and the image domain in prover and verifier;
+the 64-cell register Twist and the $2^{16}$-row Shout; the granule templates; the $2^{13}$-word public memory in
+prover and verifier; the census (\path{tests/fs_census_rv64imac.rs} against the ledger); the adversarial C and A tests of
+I~C9, the A-mode separation in both directions; ACT4's self-checking ELFs proved end to end (\texttt{I-jal-00} as
+three ELFs); the measured proofs.

@@ -1,0 +1,25 @@
+# Modified by LayerZero Labs in 2026 (from Jolt); see MODIFICATIONS.md.
+[package]
+publish = false
+name = "jolt-inlines-keccak256"
+version = "0.1.0"
+edition = "2021"
+description = "Keccak-256 inline implementations for Jolt VM"
+license = "MIT"
+homepage = "https://github.com/a16z/jolt/README.md"
+repository = "https://github.com/a16z/jolt"
+
+[features]
+default = []
+host = ["jolt-inlines-sdk/host"]
+
+[dependencies]
+jolt-inlines-sdk = { workspace = true, optional = true }
+
+[dev-dependencies]
+hex-literal.workspace = true
+jolt-inlines-sdk = { workspace = true, features = ["test-utils"] }
+rand = { workspace = true, features = ["std", "std_rng"] }
+sha3.workspace = true
+tiny-keccak = { version = "2.0", features = ["keccak"] }
+tracer = { workspace = true, features = ["std", "test-utils"] }

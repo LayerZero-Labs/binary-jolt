@@ -1,0 +1,89 @@
+\section{Kind 1: inlines and virtual rows}\label{sec:kind1-inlines}
+
+\paragraph{Scope.} This section analyses J11 (inlines) and J12 (virtual rows) of \path{specs/binary-jolt/jolt.md}.
+The statements below are the spec's; their case analyses and evidence (Jolt's 27 templates regenerated from the pin,
+13{,}824 operand triples, 8{,}100 calls in lockstep with the tracer, 1{,}380 relational attacks) are in J11 and J12.
+The inlines and virtual rows add no committed bit, no stage and no Fiat--Shamir site (J13).
+
+\paragraph{Route.} Every inline site of kind $k$ in the supported set (J11.1) is instantiated per site: Jolt's own
+template $J_k$ at the pin (the rows Jolt's expander produces with operands $x_{10},x_{11},x_{12}$) is translated row by
+row into binary-jolt rows $M_k=R(J_k)$ (rules R1--R5 in that order, then table T1 of J11.3), its operands renamed to the site's. The
+helper modes are ANDN, ADVICE, the shift-Router kinds ROTR and ROTRW/REV8W and the W bit \texttt{xr} (J11.4).
+Assertions are branch rows to the unsatisfiable target SINK (J12.2).
+
+\begin{lemma}[Assertion rows, J12.A]\label{lem:k1c-assert}
+On a running cycle fetching an assertion row, the row writes no register and no RAM and does not trap; if its
+condition is false the successor is its \texttt{pc4}; if true the successor is SINK, which the transfer bound refutes.
+\end{lemma}
+\begin{proof}
+The RV64IMAC protocol's branch-row argument ($\mathrm{ctl}=\mathrm{jump}\oplus\mathrm{br\_inv}\oplus\mathrm{br\_eq}\cdot\mathrm{eq}\oplus
+\mathrm{br\_lt}\cdot\mathrm{lt}$ on $\mathrm{rv1}$ and $\mathrm{rv2}$ or $\mathrm{imm}$; premise P1 allows
+$\mathrm{br\_lt}$ with $\mathrm{use\_imm}$), then \texttt{next.pc.static\_target\_bound} (Section~\ref{sec:kind1}).
+\end{proof}
+
+\begin{lemma}[Helper rows]\label{lem:k1c-helpers}
+The shift Router's soundness holds for the tensor extended by kinds~6 (ROTR) and~7 (ROTRW, and REV8W for $s\ge32$);
+mode ANDN gives $\mathrm{wv}=\mathrm{xa}\wedge\neg b$; with \texttt{xr}$=1$ (premise P-X) the shifted source is
+$\mathrm{rv1}\oplus\mathrm{rv2}$; mode ADVICE leaves $\mathrm{wv}$ unconstrained.
+\end{lemma}
+\begin{proof}
+The Router lemma is parametric in the public tensor: its binding argument concerns $Q_{\mathrm{kind}}$, $E_s$ and
+$\mathrm{XA}$, not the tensor's entries, and the verifier evaluates the extended tensor exactly. ANDN reads the existing
+\texttt{and} block through one new F2 row. \texttt{xr} enters DL-B's broadcast select for xa, whose sources and sites
+are unchanged. ADVICE has no \texttt{wv.mode} row (J11.4).
+\end{proof}
+
+\begin{lemma}[Rows, zero reads, sequence: J11.R, J11.Z, J11.S]\label{lem:k1c-seq}
+Under premises P5J and P-I1--P-I7, and for a call whose memory accesses avoid J5.5's and J5.6's restrictions (stores
+to text doublewords, loads of the panic and termination words, panic stores with $p=0$, accesses outside the window,
+non-live sites): (i) every translated row writes Jolt's value, accesses the same doubleword with the same value, or is
+unsatisfiable exactly where the tracer's \texttt{exec} panics; (ii) $M_k$'s result does not depend on cells $32..127$
+at entry, and replacing a read of a never-written inline cell by $x_0$ changes no value, because Jolt keeps every
+inline cell at $0$ between inlines; (iii) for every choice of advice words, $M_k$ without the strict blocks (R4) and
+the guard loads (R5) runs iff Jolt's rows run with those words, with the same registers and RAM; R5's loads and the GLV
+check's loads of $k$ read exactly the inputs of the tracer's host advice builder, so they fail exactly when the
+builder cannot read its inputs (a load the tracer panics on). A builder that aborts on readable inputs is not
+covered by (iii): at D5 (J2.2: P256\_FAKE\_GLV\_ADV with an off-curve point) the loads pass, the builder aborts in
+\texttt{Affine::new}, and the rows are satisfiable, the stated deviation (unreachable through the SDK); at D6
+(GRUMPKIN\_DIVQ\_ADV, DIVR\_ADV with a raw divisor $b=k\cdot m$, $k\ge 1$) the builder does not terminate and the rows
+are satisfiable, the stated deviation (unreachable through the SDK's own constructors).
+\end{lemma}
+
+\begin{lemma}[Strictness, J12.S]\label{lem:k1c-strict}
+For each of the twelve modular kinds (secp256k1 and P-256, base and scalar fields, MUL, SQUARE, DIV), with its strict
+blocks (J12.4), and for a call whose accesses avoid J5.5's and J5.6's restrictions: (i) some choice of the advice words satisfies $M_k$ iff the tracer completes the call; (ii) every
+choice that satisfies $M_k$ stores the tracer's canonical result.
+\end{lemma}
+\begin{proof}
+A choice of advice satisfies Jolt's rows iff the 512-bit identity $a\cdot b+w\,p'=2^{256}w+c$ (DIV:
+$c\cdot b+w\,p'=2^{256}w+a$) holds with four-limb $c,w$, where $p'=2^{256}-m$ (J12.4). Columns $0$ to $6$ count
+every carry. In column $7$, the template adds $\mathrm{hi}(w_3p'_3)$ for P-256 without a wrap check; it cannot wrap,
+since $p'_3\le2^{32}-1$ gives $\mathrm{hi}(w_3p'_3)<2^{32}$ next to a carry count below $40$. Its last addition is
+checked not to wrap (\texttt{VirtualAssertLTE}). MUL/SQUARE: for satisfying advice, $c<m$ (LT256) forces
+$c=ab\bmod m$ and $w=\lfloor ab/m\rfloor$; such a four-limb $w$ exists iff the tracer's quotient advice does not
+overflow. DIV: for satisfying advice, $b\notin\{0,m\}$ (NZM; $b<2^{256}<2m$), $a<m$ and $c<m$ force
+$c=a\,b^{-1}\bmod m$, with $w<2^{256}$; such advice exists iff $b\not\equiv0$ and $a<m$, the tracer's non-abort
+conditions. The tracer's own values satisfy every block.
+\end{proof}
+
+\paragraph{Advice-only kinds.} SECP256K1\_GLVR\_ADV
+gets an in-sequence pinning check that recomputes Jolt's GLV decomposition exactly (J11.6, 1{,}039 rows per call).
+J11.6's Lemma (GLV): the reduction $k'=k\bmod n$, the rounding identities $(2c)k'+(n-1)=(2n)\beta_c+\rho_c$ with
+$\rho_c<2n$ for $c\in\{A_1,B_1\}$ (each side computed column by column with every carry counted) and the
+recomposition of $k_1,k_2$ against the stored sign and magnitude words force the six stored words to be Jolt's; the
+guard loads of $k$ make the call unsatisfiable exactly where the tracer's host function cannot read it. So the kind
+falls under Lemma~\ref{lem:k1c-seq} with the tracer's words.
+GRUMPKIN\_DIVQ\_ADV, GRUMPKIN\_DIVR\_ADV, GRUMPKIN\_GLVR\_ADV and P256\_FAKE\_GLV\_ADV keep Jolt's pure-advice rows
+plus guard loads (R5): their stored words are the prover's, and the guest SDK's checks after each call, which end in
+\texttt{spoil\_proof} (a hard constraint), constrain them. This is the one stated deviation from the strict tracer
+contract (J2.2), with exactly the cases D1--D6 of J11.6: D1 a grumpkin division $0/0$; D2 a call without the
+SDK's check; D3 grumpkin GLV lattice alternatives and a negative zero; D4 P-256 $(a,b)$ alternatives including
+$(-a,-b)$; D5 an off-curve P-256 point, where the tracer aborts and the rows are satisfiable (unreachable through
+\texttt{ecdsa\_verify}); D6 a grumpkin division by a raw divisor $b=k\cdot m$ ($k\ge 1$), where the tracer does not
+terminate (J2 refuses it as non-terminating) and the rows are satisfiable (unreachable through the SDK's own
+constructors; reachable through a non-canonical arkworks element or a hand-written call; the SDK's check after it
+accepts only the dividend $0$). Theorem~\ref{thm:k1a} holds for the run so modified at those calls (J2.2).
+
+\paragraph{Theorem audit.} The shift Router's lemma: amended (two tensor kinds). DL-B: amended (\texttt{xr} in
+the select). Theorem~\ref{thm:k1a} uses Lemmas~\ref{lem:k1c-assert}, \ref{lem:k1c-seq} and
+\ref{lem:k1c-strict} as the inline template lemmas.

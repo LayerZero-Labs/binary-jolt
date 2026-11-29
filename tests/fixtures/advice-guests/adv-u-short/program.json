@@ -1,0 +1,10 @@
+{
+ "mem_conf": {
+  "heap_size": 4096,
+  "stack_size": 4096,
+  "max_input_size": 16,
+  "max_output_size": 16,
+  "max_trusted_advice_size": 32,
+  "max_untrusted_advice_size": 128
+ }
+}

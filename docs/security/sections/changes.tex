@@ -1,0 +1,76 @@
+\section{Requirements on the composed system}\label{sec:changes}
+
+\paragraph{Requirements on the composed prover and verifier.} Theorem~\ref{thm:pcs}
+applies to the composed system exactly when all of the following hold.
+\begin{enumerate}[leftmargin=*,label=R\arabic*.]
+\item \emph{One live transcript.} The Akita opening runs on the same transcript as the
+  frontend, immediately after Mosaic (R~7.2), on the word-width-1 claim $\tilde G(r_G)=v_G$ that
+  Mosaic produced (there is no PIOP ring switch), and the verifier checks exact EOF after the
+  PCS proof. A separately seeded PCS transcript would put the PCS challenges outside the
+  application checkpoint's block and is not covered.
+\item \emph{Statement binding before $\tau$} (R~8): the parameter set's domain separator
+  (\path{magnetar/rv64imac/1} for the RV64IMAC protocol, \path{magnetar/jolt/1} for the Jolt-compatible kinds); the
+  parameter-set identity digest (spec version \texttt{magnetar/rv64imac} or \texttt{magnetar/jolt}, $n$, $L$, circuit
+  manifest digest; the PCS geometry identity, which
+  must hash $C(n)$, the policy label \texttt{wide-c-v1} and the word width $\ell=1$; the PCS setup
+  identity; and a PCS protocol identity naming the proof-stream version and the root challenge
+  decoding \path{\x01akita/binary-root/phi243/bounded46/direct-tape-v1}); the program-image
+  digest; the public initial-memory digest; the public output; and the PCS commitment in its
+  canonical Akita encoding, including the binary manifest. The verifier computes the
+  parameter-set identity from its own trusted parameters, never from the proof.
+\item \emph{Registered setup.} The verifier derives the Akita setup from the seed fixed by
+  the parameter-set identity and never accepts a setup from the proof or the prover; the
+  setup-seed digest that Akita absorbs at order 0 must equal the registered one (\path{derive_setup},
+  \path{VerifierKey::new}, digest asserted). With the key cache, R3 holds, by four conditions checked in the code:
+  the Level-1 verifier artifact is a deterministic
+  function of the registered seed (the public matrix is re-derived from the seed on load); its
+  SHA-256 pins are a build constant, \path{VERIFIER_SETUP_PINS}, all \texttt{None} today, so Level 1
+  is inert until pins are generated with \path{e2e_bench --verifier-pins}; a mismatch, a missing
+  file or a parse error falls back to re-derivation from the registered seed; and the artifact is
+  read only from the verifier's own scratch directory, never from the proof or the prover. A
+  tampered cache would need a SHA-256 second preimage of a pinned digest, a standard hash
+  assumption about a file under the verifier's control, outside the Fiat--Shamir ledger. Akita's
+  own cache is per process and seeded by the backend's own seed.
+\item \emph{Shape.} The verifier itself constructs exactly one binary group with one
+  polynomial of $N=2^{n+1}$ carriers, read at word width $\ell=1$
+  (\path{BinaryIndexMap::new(1,...)}), with $C(n)$ columns
+  (\path{BinaryRootColumnPolicy::WideColumnsV1}), shape \texttt{binary-claim} (no prime plane, no
+  ordinary group). This keeps the opening on the single-group path;
+  the multigroup seam is not covered. (A grouped layout, not admitted: R4$'$ and R5$'$ of
+  Section~\ref{sec:pcs-grouped} replace R4 and R5.)
+\item \emph{Schedule.} The verifier uses the \texttt{wide-c-v1} catalog row for $N$ and its
+  grinding plan, takes the P128 non-quotient projection path (the root verifier branches on
+  \path{bounds.quotient()}; the quotient/P64 branch is not covered), and rejects any other
+  schedule. The code pins every row (\path{PINS}), checked at key derivation and at every verification against
+  the descriptor Akita absorbs. The plan digests \texttt{29c935c6}, \texttt{fa83b449}, \texttt{b36a6cb5},
+  \texttt{2934e808}, \texttt{aa7eba8e}, \texttt{97a49fe8}, \texttt{5ed7f36c}, \texttt{00701e68} ($n=17..24$)
+  equal this report's probe run; the row digests at $n=23,24$ are \texttt{17e752bd\ldots}, \texttt{51e62e84\ldots};
+  all are re-derived with the width-1 descriptor.
+\item \emph{Implementation identity.} The analysed transcript is the implementation's: \texttt{G\_SIGMA},
+  i.e.\ exactly the squeeze-run structure of Table~\ref{tab:fe-runs}, no PIOP ring switch, the parameter set's
+  separator, Spartan cycles-first for F2, $\tau$ grinding $\lceil\log_2(n+12)\rceil$, the P1 check in
+  \texttt{Rom::new} and the bitwise layout assertion. The PCS is a pinned Akita git dependency whose verifier-side
+  code is the analysed revision's (\path{Cargo.lock} resolves every Akita crate to it). One jolt-transcript identity
+  serves both: the crate's \texttt{[patch]} section maps Akita's jolt dependencies to the same path crate, and
+  \path{Cargo.lock} has a single \texttt{jolt-transcript} entry, so the composed system must bind its exact
+  revision. The verifier builds the ROM only through \texttt{Rom::new} from the bound program image (its fields
+  are public, \path{rom.rs}), and every \texttt{assert!}/\texttt{panic!} on a verifier path (\texttt{Rom::new}, the
+  \path{dl.rs} layer builder, parsing) is caught and treated as rejection. Any later change to either side needs
+  its delta reviewed against this report.
+\end{enumerate}
+The composed system must additionally bind the SIS records of Section~\ref{sec:sis} and the exact trees; it
+has no runtime SIS admission to rely on for the binary instances.
+
+\paragraph{Open items.} Akita plan hygiene (record the field switch and $J$ in the plan; the floor of $|\Sfam|$; the
+premise comment at \path{grinding.rs:68-76}) is open and non-blocking: the analysis does not depend on it. Runtime
+SIS admission over the exact pinned tree is open. End-to-end runs are evidence; the argument does not depend on them.
+
+\paragraph{The RV64IMAC protocol and the Jolt-compatible kinds (Sections~\ref{sec:rv64imac}, \ref{sec:kind1}).}
+For the RV64IMAC protocol, requirement R2 reads separator \texttt{magnetar/rv64imac/1} and spec version
+\texttt{magnetar/rv64imac}, with the A mode in the parameter-set identity (0: RV64IMC; 1: RV64IMAC with Sail's 8-byte
+reservation granule; both part of the RV64IMAC protocol); kinds~0 and~1 read \texttt{magnetar/jolt/1} and
+\texttt{magnetar/jolt}, with the EEI kind and the backend byte (Lemma~\ref{lem:k1-binding}). The CPU circuit (\texttt{magnetar-rv64imac-cpu-proto}: 232 committed
+bits, Shout on $\mathrm{pc}[0{:}16]$, 64 register cells), the ledger and the census
+(\path{tests/fs_census_rv64imac.rs}) change together; the PCS protocol is unchanged and no catalog row or SIS instance is
+added (the \vimMovedAll{} design~C configurations whose $n_G$ drops open $G$ on the row of half the carriers, a row
+the M extension already uses at that $n$). The public memory holds at most $2^{13}$ words; no site changes.

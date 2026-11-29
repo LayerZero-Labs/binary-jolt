@@ -1,0 +1,179 @@
+\subsection{Root level: fixed-source checks after the J checkpoint}\label{sec:pcs-root}
+
+The root (orders 3--10 of \texttt{binary-source-opening.md}) commits $U$ in the $D$
+payload (order 3), draws the indexed column challenges $c\in\Sfam^{C}$ after the
+response nonce and a $g$-bit work check (order 4; $g=0,1,2$ for $C=256,512,1024$), commits the outgoing witness (Z/T digits, the $U$ view, the
+parity carry $K$ and value carry $K_{\rm val}$; order 5), draws the seven projection rows
+$J$ and receives $y$ (order 6), draws the batching and ring-switch challenges (order 7),
+and runs Stage 1 (range image), the fused Stage 2 and Stage 3 (setup product) over $\F$.
+The \emph{root branch relation} for an outgoing source $\sigma_{\rm out}$ and the prefix
+challenges $c$ is: every digit in its alphabet; every view consistent;
+\begin{gather*}
+ RA:=\mathrm{rem}_\Psi\Bigl(\sum_jA_{ij}z_j-\sum_b\iota(c_b)T_{b,i}\Bigr)\equiv0\pmod q,\\
+ \mathrm{rem}_\Phi\Bigl(\sum_rB_rV0_r-\sum_bU_bc_b\Bigr)=2K,\qquad
+ \mathrm{rem}_\Phi\Bigl(\sum_bE_bU_b\Bigr)-t=2K_{\rm val},
+\end{gather*}
+and the B/D authentication rows (the outer image digits and the $D$-committed $U$ are the
+ones in $\sigma_{\rm out}$).
+
+\begin{lemma}[Root fixed-source checks]\label{lem:root-checks}
+Fix the prefix through order 5 and an outgoing source $\sigma_{\rm out}$ for which the
+root branch relation is false. The J checkpoint's segment runs from order 6 to the level-1
+fold challenge; it has a first-defect ledger with the following uniform per-address bad-set
+measures: $J$ (one squeeze run of 32-byte blocks): $q^{-7}=2^{-166.35}$; ring-switch
+$\alpha$: $647/P$; range-image point $\tau_0$ ($r$ coordinates): $r/P$; output batching
+$\tau_1$ (the $K=13$ independent scalars, one address): $1/P$; Stage~1 rounds: $5/P$;
+Stage~2 batch: $1/P$; Stage~2 rounds: $3/P$; Stage~3 rounds: $2/P$; and the level-1
+EvaluationBatch (one message of two independent coefficients batching the root's
+\texttt{witness\_eval} and Stage~3 \texttt{setup\_prefix\_eval}, both absorbed before it;
+\path{fold/suffix.rs:208}): $1/P$ (the plan charges $2$). Every integer identity lifts exactly
+(no wrap) at every $N\le2^{26}$ (Table~\ref{tab:pcs-params}).
+\end{lemma}
+\begin{proof}
+\emph{Projection.} $\|RA\|_\infty\le LR$ and the authenticated $y_l=\langle J_l,RA\rangle$
+with $|y_l|\le\mathrm{UJ}$ and $2\mathrm{UJ}<P$ (Table~\ref{tab:pcs-params}): the true
+and claimed values differ by a multiple of $P$ of magnitude below $P$, so they are equal
+integers. If $RA\not\equiv0\pmod q$ fix a nonzero coordinate; for each row exactly one
+of the $q$ entries cancels, so all seven divisibility tests pass with probability
+$q^{-7}$ (checkpoint Theorem~2). \emph{Lifts.} The parity residual has magnitude at most
+$3H_{\rm par}$ and $2K$ at most $2B_K(d)$; their sum is below $P$
+(Table~\ref{tab:pcs-params}), so a zero field residue is an integer zero; likewise the
+value identity with $3\cdot162\cdot4C+1+2B(d_{\rm val})\le4{,}387{,}401<P$ (checkpoint
+Theorem~4 with parity depth $d=9,10$ and value depth $d_{\rm val}=6,7$; Table~\ref{tab:pcs-params}). \emph{Batching.}
+All $y$ and every relation row are fixed before the independent scalars, so a false
+vector survives with probability $1/P$ (Lemma~\ref{lem:generic}(b) over $\F$).
+\emph{Points.} $\tau_0$ tests the multilinear extension of the fixed range residual table
+of $\sigma_{\rm out}$ ($r$ variables). \emph{Sumchecks and ring evaluation:} Schwartz--Zippel
+with the admitted degrees. \emph{Segment end.} The prover sends \texttt{witness\_eval} and
+\texttt{setup\_prefix\_eval} after the last Stage~2 and Stage~3 challenges; their true values
+are fixed by $\sigma_{\rm out}$ and by the public setup prefix, so a wrong value is a new
+false claim, which the level-1 EvaluationBatch keeps false except with probability $1/P$
+(independent coefficients, both values absorbed before it). These two claims are the
+segment's terminal rows: the child trial (level~1's star) certifies them on the source it
+extracts from the same commitments, which equals $\sigma_{\rm out}$ (comparison), and on the
+setup-prefix source, which equals the registered public prefix or yields a collision
+(Akita Theorem~10.29, setup offloading). Every bad set depends only on $\sigma_{\rm out}$,
+the public setup and the address prefix, hence is uniform over the other answers. So a passing
+transcript whose terminal rows hold has no defect.
+\end{proof}
+
+The root plan charges the output-batching vector at loss $1$. Upstream records this as a
+choice between two premises (\texttt{binary-source-zero-padding.md} \S3.5). Here it is a
+consequence: Lemma~\ref{lem:root-checks} is exactly hypothesis (B2) of
+Theorem~\ref{thm:block} with the checkpoint at order 5 and key $\sigma_{\rm out}$, and (B1)
+is the ordinary comparison map of the outgoing commitment (Akita Corollary~10.15). This
+fixes the candidate before $J$, which is the placement the checkpoint spec requires
+(``Blockers and corrections'', item 1).
+
+\begin{lemma}[Root combiner; checkpoint Theorems 3 and 4]\label{thm:root-combiner}
+Let a central accepted transcript and, for every column $b<C$, one neighbour differing
+only in $c_b$ (with $c_b^{(b)}\ne c_b$) share the prefix through order 4, and let each
+carry an outgoing source satisfying the root branch relation. Then either the outer B
+(width $243C$) or
+$D$ commitment (width $\lceil162C/64\rceil$) yields a verified collision (if the image digits or $U$ differ), or, with
+$a_b=z-z^{(b)}$ and $s_b=c_b-c_b^{(b)}$, every $(a_b,s_b)$ is a weak source of column $b$
+(Definition~\ref{def:decode}); moreover $U_b\bmod2=L_B(\mathrm{Dec}_2(f^*_b))$, and the
+value identity authenticates the field-switch terminal $t$ on the decoded source.
+\end{lemma}
+\begin{proof}
+Subtract the two $RA\equiv0$ relations: the other columns cancel because $T$ and their
+challenges agree, giving $Aa_b=\iota(s_b)T_b\pmod q$ with $\|a_b\|_\infty\le\Delta$
+(both responses lie in $[-2340,1755]$); $s_b\ne0$ in $S$ by Lemma~\ref{lem:units}. Reduce
+the exact parity identities modulo $2$: higher response digits vanish, so
+$L_B(z\bmod2)=\sum_bc_b(U_b\bmod2)$; subtracting the neighbour gives
+$L_B(a_b\bmod2)=s_b(U_b\bmod2)$, and dividing by the $\BS$-unit $s_b$ gives
+$U_b\bmod2=L_B(\mathrm{Dec}_2(f^*_b))$. The value identity modulo $2$ then gives
+$t=\sum_bE_b(U_b\bmod2)$, the whole-carrier terminal of Lemma~\ref{lem:switch} on the
+decoded source. No division by an equality weight occurs.
+\end{proof}
+The proof does not use the value of $C$.
+
+\subsection{Suffix: the ordinary Akita schedule}\label{sec:pcs-suffix}
+
+\input{sections/pcs-suffix.tex}
+
+\subsection{Binary-root composition at the \texttt{wide-c-v1} parameters}\label{sec:pcs-compose}
+
+\begin{theorem}[Knowledge soundness of the base execution argument over the binary-source PCS]\label{thm:pcs}
+Consider the base execution argument with the word-width-1 seam of
+Section~\ref{sec:pcs-switch}, composed with the binary-source opening of the pinned Akita
+revision (\texttt{wide-c-v1}; single-group path,
+direct-tape root, $C=C(N)$ columns, word width $\ell=1$) at $N=2^{n+1}$, $17\le n\le24$, with
+the composed transcript of requirements R1--R6
+(Section~\ref{sec:changes}); the PCS-only results also cover $N=2^{26}$. Use the
+ordinary-level fixed-source lemma of Section~\ref{sec:pcs-suffix}. Let a classical ROM prover
+make $Q_A$ queries (including hash queries) and be accepted with probability $p_{\acc}$. Then
+there is an expected-polynomial-time extractor that outputs either a bit table $G$ with
+$R_\app(G)$, or a verified collision in one of the SIS instances of Section~\ref{sec:sis}, or a
+verified collision of the 256-bit last-block digest (the digests of the omitted last $e$ and $t$
+blocks at the last ordinary level and the terminal, \path{terminal/direct.rs:115-140}), except
+with probability at most
+\[
+ \Delta_{\rm setup}+\varepsilon_{\rm hash}+\E\sum_{a\in\text{original first-touch support}}\rho_a
+ \ \le\ \Delta_{\rm setup}+\varepsilon_{\rm hash}+(Q_A+R)\,2^{-128},
+\]
+where $\rho_a$ are the per-query rates of the squeeze runs of Section~\ref{sec:ledger}
+(frontend, field switch, root fold $2^{-g}C/|\Sfam|=2^{-128.30}$, root segment, ordinary levels,
+terminal), all
+at most $2^{-128}$. Here:
+\begin{itemize}[leftmargin=*]
+\item $\Delta_{\rm setup}=0$ in the ideal-XOF model: every setup stream samples by exact
+  rejection (q-valued A entries below $\lfloor2^{32}/q\rfloor q$, P-valued entries below $P$,
+  \path{binary_setup.rs:206-218,478-531}; the ordinary public matrix through
+  \path{F::random}, which rejects non-canonical 128-bit candidates,
+  \path{jolt-algebra/src/solinas/fp128.rs:1125-1130}), fails closed on exhaustion, and lives
+  in a namespace disjoint from the transcript (Akita Theorem~10.31, Step~1);
+\item $\varepsilon_{\rm hash}\le\sum_{\rm types}\bigl(\binom{Q_h}{2}+Q_hV\bigr)/2^{256}$ for the
+  256-bit digests that stand for absorbed data in the original run (parameter-set identity,
+  program image, public memory; Akita's setup-seed, schedule and grinding-plan digests;
+  $V\le8$ positions), plus $M(M-1)/2^{257}$ for context labels. Each hash query adds at most
+  $(Q_h+V)/2^{256}$, which is at most $2^{-128}$ only while $Q_h+V\le2^{128}$; under that
+  condition these terms fit the per-query form of target~(i) when hash queries are counted in
+  $Q_A$. The last-block digests are \emph{not} priced here: a collision of them is an extractor
+  output, on the same footing as an SIS collision (target (iii) prices neither), because the
+  extractor's own replays evaluate that digest on new blocks and a per-run count would not
+  bound them.
+\end{itemize}
+The extractor's tree factor is $2\cdot(1+C)\cdot2\cdot\prod_h2(1+L_h)\cdot(1+L_{\rm term})$,
+with $L_h$ the fold-challenge coordinates of ordinary level $h$: $2^{44.1}$--$2^{47.0}$ for
+$N=2^{18}..2^{23}$, $2^{48.1}$ at $2^{24}$ and $2^{49.9}$ at $2^{25}$ and $2^{26}$
+(target (iii) does not price it).
+\end{theorem}
+\begin{proof}
+Apply Theorem~\ref{thm:nested} with four levels in transcript order:
+\begin{enumerate}[leftmargin=*]
+\item \emph{Application checkpoint} at the statement and initial commitment (order 0).
+  Key: the full key of the initial source. Comparison: outer-B binding for the image
+  digits, then Lemma~\ref{lem:compare}. Segment: every frontend site and the field
+  switch. Defect slices: Theorem~\ref{thm:frontend} for the frontend, whose terminal claim
+  $\tilde G(r_G)=v_G$ is the word-width-1 claim of the opening, and Lemma~\ref{lem:switch}
+  for the switch, whose terminal is the level's terminal row.
+\item \emph{Binary fold star} at order 4: $C$ coordinates, $k_u=2$, gate $g=\log_2(C/256)$ bits,
+  $\eta=C/|\Sfam|$, per-query rate $2^{-g}\eta=2^{-128.30}$; exact kernel by Lemma~\ref{lem:root-kernel}; combiner Lemma~\ref{thm:root-combiner}, which outputs the initial source
+  and the authenticated terminal, or a B/$D$ collision.
+\item \emph{J checkpoint} at order 5. Key: $\sigma_{\rm out}$. Comparison: the ordinary
+  comparison of the outgoing commitment. Segment and slices: Lemma~\ref{lem:root-checks}.
+\item \emph{Ordinary levels $h=1,\dots$}: for each, a star at its fold-challenge site and a
+  checkpoint at its outgoing commitment (Section~\ref{sec:pcs-suffix}); the base trial is the
+  terminal, whose clear response is checked deterministically.
+\end{enumerate}
+Every physical address (squeeze run) is a site of exactly one level, so types are disjoint.
+The setup is idealized as in Akita Theorem~10.31 Step~1, contributing $\Delta_{\rm setup}$;
+$\varepsilon_{\rm hash}$ covers the digests that stand for absorbed data. The level-1 output is a source whose decoded table satisfies
+every frontend terminal row; Theorem~\ref{thm:frontend} and the first-defect slices
+make $R_\app$ false only on the charged bad sets, and Theorem~\ref{thm:block} turns a
+repeated bad key into a comparison collision. The cost recursion of
+Theorem~\ref{thm:nested} gives the tree factor.
+\end{proof}
+
+\begin{remark}
+The theorem is the binary-root composition that upstream treats as open, at the
+\texttt{wide-c-v1} parameters. The fixed-candidate defect slices are proved here for every site (frontend:
+Theorem~\ref{thm:frontend}; root: Lemmas~\ref{lem:switch} and \ref{lem:root-checks}; ordinary
+levels: Lemma~\ref{lem:ordinary-checks}); what is cited is published Akita mathematics used only
+for the one-fold combiners, the comparison maps, the fixed-filter kernels, the energy identity
+and the terminal base case (Theorem~10.21, Corollary~10.15, Lemma~10.2, Lemma~10.23,
+Theorem~10.29 with Proposition~10.18), none of which is an aggregate Fiat--Shamir bound.
+It applies to the pinned Akita revision; it prices no extractor
+loss against the SIS advantage (target (iii)).
+\end{remark}

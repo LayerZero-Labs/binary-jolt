@@ -1,0 +1,130 @@
+After Stage 3 the opening continues with the ordinary Akita grouped recursion, planned by
+the catalog policy for the root's output witness. For \texttt{binary-claim}
+it has $6$ recursive folds and a terminal at every $N=2^{18}..2^{26}$;
+the root has $23..27$ range-image rounds and the Stage~3 prefix $24..26$ variables
+(Table~\ref{tab:pcs-root}).
+
+\paragraph{Catalog rows.} The \texttt{wide-c-v1} rows have $C=256$ at $2^{18}..2^{23}$, and
+$2^{24}$ ($C=512$: root output $46{,}272{,}512$ cells,
+outgoing domain $2^{26}$, 6 suffix folds, $r_3=25$), $2^{25}$ ($C=1024$: $58{,}986{,}496$ cells,
+domain $2^{26}$, 6 folds, $r_3=26$) and $2^{26}$ ($C=1024$, $m=16384$: domain $2^{27}$, 6 folds,
+$r_3=26$); this report's probe run re-derives every row's plan digest. The suffix is planned by the
+catalog policy. No \texttt{akita-verifier}, challenge, transcript or grinding-plan code depends on
+the column rule; the verifier-used \texttt{akita-types} code that does is the value-carry depth
+$d_{\rm val}\in\{6,7\}$ (\path{evaluation_bounds.rs}, with the weight compilers
+\path{evaluation_weights.rs}, \path{reference_weights.rs}, \path{root_plan.rs}) and
+\path{geometry.rs} (column policy and admission), all root-level and covered by
+Lemma~\ref{lem:root-checks} and Table~\ref{tab:pcs-params}. The ordinary-level verifier order below
+and Lemma~\ref{lem:ordinary-checks} therefore apply to every row. The PCS proofs at
+$2^{18}..2^{23}$ have $88{,}439$, $88{,}551$, $89{,}175$, $89{,}203$, $82{,}725$ and $84{,}552$
+bytes; the direct tape adds no proof bytes.
+
+\paragraph{Verifier order at an ordinary level $h$} (audited with file:line for every step).
+(1) The incoming points
+and openings are absorbed as public values, then the opening payload; then EvaluationBatch$(h)$
+if the level has two or more incoming claims (one message of independent coefficients;
+\path{fold/suffix.rs:117-208}). (2) The response nonce, the fold-challenge work check and one
+sparse challenge message per group, back to back (\path{fold/mod.rs:125-131},
+\path{fold/challenges.rs:23-38}) --- the star site. (3) The outgoing commitment
+(\path{fold/mod.rs:134,284-298}; at the last level, the inner state plus a 32-byte digest of the
+omitted last block, \path{fold/mod.rs:299-331}) --- the checkpoint. (4) $\alpha$, $\tau_0$,
+$\tau_1$ (\path{stages/ring_switch.rs:117-120,172-183}). (5) Stage~1: per product stage its
+rounds, child claims and interstage batch, then the leaf rounds and the range image
+(\path{stages/stage1.rs:142-256}); on the Euclidean route the leaf is replaced by the energy
+integer, L2NormMerge, the PhysicalL2 rounds, the virtual evaluations and the range image
+(\path{stages/physical_l2_norm.rs:234-298}), followed by L2VirtualBatch. (6) CompressionBinary,
+then Stage2Batch (\path{stages/stage1.rs:328-363}). (7) Stage~2 rounds, then
+\texttt{witness\_eval} (\path{stages/stage2.rs:375-387}). (8) Stage~3, only where the successor
+carries a setup prefix (\path{stages/stage3.rs:157-183}). (9) The
+final check (\path{fold/mod.rs:253-261}). The terminal (\path{fold/terminal.rs:100-180}) absorbs
+the last point and opening, the views without their last block and a 32-byte digest of that
+block, draws one fold-challenge message, receives the clear response $z$ and runs deterministic
+checks. Every challenge site of the suffix has $b\ge1$ and therefore absorbs its own nonce, so
+the only multi-squeeze addresses are the fold-challenge sites (work check and the per-group
+messages), which the plan already prices as one site with the summed loss (Table~\ref{tab:pcs-runs}).
+
+\begin{lemma}[Ordinary-level fixed-source checks]\label{lem:ordinary-checks}
+Fix an ordinary level $h$, the prefix through its outgoing commitment, and a key $k$: the
+source of that commitment (per group: $z$, $e$, $t$, including the setup-prefix group unit;
+the compression-chain digits; the quotient rows at quotient-lift levels). Suppose the level's
+branch relation (all relation rows, digit ranges, compression chains and the Euclidean energy
+where present) is false on $k$. Then the segment from the outgoing commitment to level
+$h+1$'s fold-challenge site has a first-defect ledger with the following uniform per-address
+bad-set measures, each at most the plan's loss over $|\mathcal C|$:
+\begin{center}\small
+\begin{tabular}{p{0.20\linewidth}p{0.44\linewidth}p{0.10\linewidth}p{0.09\linewidth}}
+\toprule
+Site & Tested object (fixed by $k$ and the prefix) & degree & plan loss\\
+\midrule
+RingSwitchAlpha & every relation row's residual polynomial: unreduced products minus
+$(X^d+1)\cdot$(committed quotient) at level 1, reduced remainders at levels $\ge2$ &
+$\le2d_A-1$ / $\le63$ & $2d_A-1$ / $127$\\
+Tau0Point & multilinear extension of $\prod_{\rm roots}(y-{\rm root})$, $y=w(w+1)$, over the
+digit domain & $n_0$ vars & $n_0$\\
+Tau1Point & $\sum_i\eq(\tau_1,i)R_i(\alpha)$ over relation rows & $n_1$ vars & $n_1$\\
+Stage 1 rounds & normalized equality-factored round polynomials (no division) & 2 or 4 & 3 or 5\\
+Stage1InterstageBatch & powers batch $\sum_kg^k(\mathrm{child}_k-\mathrm{true}_k)$ & $c-1$ & $c-1$\\
+L2NormMerge, L2VirtualBatch & leaf claim $+\mu$(energy residual); $\eta$-weighted virtual
+evaluation & 1 & 1\\
+PhysicalL2 rounds & $\eq\cdot\mathrm{leaf}(y)+\mu v^2$ & 5 & 5\\
+CompressionBinary & $\beta\cdot\widetilde b(s_1)$ added to the Stage~2 claim, $b=\mathrm{support}\cdot w(w+1)$ & 1 & 1\\
+Stage2Batch & $\gamma\cdot e_{\rm RI}+c$: the range-image residual $e_{\rm RI}$ times $\gamma$, plus
+a constant $c$ fixed before $\gamma$ (relation, opening and trace residuals combined by $\tau_1$'s
+$\eq$ weights, L2 by $\eta$) & 1 & 1\\
+Stage 2 rounds & combined Stage~2 summand & 3 & 3\\
+Stage 3 rounds & $\mathrm{setup}(y)\cdot\mathrm{weight}(y)$ & 2 & 2\\
+EvaluationBatch$(h{+}1)$ & independent coefficients on \texttt{witness\_eval} and
+\texttt{setup\_prefix\_eval} & 1 & 2\\
+\bottomrule
+\end{tabular}
+\end{center}
+The terminal is a star site followed by deterministic checks.
+\end{lemma}
+\begin{proof}
+Each tested object is a function of the key, the public setup and values absorbed before the
+draw; the audit found no value sent after a challenge that enters that challenge's test, no
+batched claim absorbed after its coefficient, and no division by a challenge-dependent
+quantity before the terminal. The bounds are then Lemma~\ref{lem:generic}: Schwartz--Zippel
+for $\alpha$ (a nonzero residual polynomial of the stated degree; at level~1 the quotient
+digits are part of the key, so the unreduced identity is fixed), multilinear tests for $\tau_0$
+and $\tau_1$ (a nonzero residual table or row vector), round degrees for the sumchecks, and
+independent or powers batching for the batches. Three points need care.
+(a) \emph{CompressionBinary reuses a point.} Its binarity residual $\widetilde b$ is evaluated at
+the Stage~1 leaf (or PhysicalL2) point $s_1$, not at a fresh draw (\path{stages/stage2.rs:479-521}).
+So during the leaf rounds two residual chains may be alive: the leaf claim and $\widetilde b$,
+the latter multilinear, degree 1 per round. The defect is lost in a round only if every alive
+false chain dies, so the bad set is contained in that of any one chain and the round's measure is
+at most $\max(5,1)/P$ (Lemma~\ref{lem:generic}(d)), within the plan's loss.
+(b) \emph{Values sent after the last challenge.} \texttt{witness\_eval} (Stage~2) and
+\texttt{setup\_prefix\_eval} (Stage~3) are sent after their sumchecks' last draws and enter only
+the final checks. Their true values are fixed by $k$ and by the public setup prefix, so a wrong
+value is a new false claim on the next level's incoming groups; EvaluationBatch$(h{+}1)$ keeps
+it false except with probability $1/P$. These claims are the segment's terminal rows: level
+$h{+}1$'s star certifies them on the sources it extracts from the same commitments, which equal
+$k$ (comparison) and the registered setup prefix (or yield a collision).
+(c) \emph{No wrap.} The only integer identity in the suffix is the Euclidean energy; the verifier
+enforces $\mathrm{response\_l2\_sq}\le\mathrm{cap}<P$ and, for the Direct shape,
+$\mathrm{len}\cdot\max\mathrm{response}^2<P$ (\path{physical_l2_norm.rs:163-174},
+\path{physical_l2.rs:250-300}), so a zero residue is an integer zero and the energy equals the
+signed physical square sum (Akita Lemma~10.23). Digit ranges are exact field-membership tests.
+\end{proof}
+
+\paragraph{Combiners, comparison and the terminal.} The star at each level uses the subtraction
+step of the proof of Akita Theorem~10.21, given exact branch relations at the centre and at every
+sibling (digit ranges exact over $\Z_P$, certified response bounds) from
+Lemma~\ref{lem:ordinary-checks} and the level's checkpoint; Definition~10.20's hypothesis of CWSS
+subtrees below each child is not used. The challenge coordinates have exact kernels because
+each group's challenges are a fixed-length direct transcript message (\path{fold_draw.rs:213-216};
+Lemma~\ref{lem:pool}; Akita Lemma~10.2). The comparison map at a checkpoint is Akita
+Corollary~10.15 for the outgoing commitment and its compression chains. Two points are specific
+to the last levels. The last ordinary level's outgoing commitment is the inner state plus a
+32-byte digest of the omitted last block, and the terminal recovers that block by inverting the
+last fold challenge (\path{direct.rs:86-143}; the inverse is re-checked by a sparse product), so
+two openings under that commitment differ only if they give an SIS collision or a collision of
+the 256-bit digest; the comparison map returns either one, and Theorem~\ref{thm:pcs} lists the
+digest collision among the extractor's outputs next to the SIS collisions (it is not charged
+to $\varepsilon_{\rm hash}$, since the extractor's replays evaluate the digest on new blocks). The terminal checks its response directly (Euclidean bound over the
+integers, \path{direct.rs:305-308}; $Az=\sum ct$; the consistency rows), which is Akita's
+terminal base case (Theorem~10.29 with Proposition~10.18). No SetupBatch site occurs in any
+audited plan; if binary-jolt's schedule ever selects a setup-batch level, its SetupBatch
+(independent coefficients, loss 1 per coordinate tree) must be added and analysed.

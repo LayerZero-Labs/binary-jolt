@@ -1,0 +1,1458 @@
+{
+ "17": {
+  "multi_site_runs": [
+   {
+    "sites": [
+     "5.1 Spartan: F128 row-phase rounds",
+     "5.1 Spartan: lambda (F2 zero-check + F128 cycle claim)"
+    ],
+    "loss": 4,
+    "gate_recorded": 2,
+    "gate_after_G_SIGMA": 2,
+    "rate_log2_recorded": -128.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees A: product-tree D=4 layer 2 sigma",
+     "Trees A: product-tree D=4 layer 1 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees A: product-tree D=8 layer 3 sigma",
+     "Trees A: product-tree D=8 layer 2 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees A: product-tree D=8 layer 2 sigma",
+     "Trees A: product-tree D=8 layer 1 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees A: product-tree D=32 layer 5 sigma",
+     "Trees A: product-tree D=32 layer 4 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees A: product-tree D=32 layer 4 sigma",
+     "Trees A: product-tree D=32 layer 3 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees A: product-tree D=32 layer 3 sigma",
+     "Trees A: product-tree D=32 layer 2 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees A: product-tree D=32 layer 2 sigma",
+     "Trees A: product-tree D=32 layer 1 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "DL-A broadcast: kappa_6 (xa, b)",
+     "DL-B broadcast: gamma (13 claims)"
+    ],
+    "loss": 7,
+    "gate_recorded": 3,
+    "gate_after_G_SIGMA": 3,
+    "rate_log2_recorded": -128.19264507794242,
+    "rate_log2_after": -128.19264507794242
+   },
+   {
+    "sites": [
+     "DL-B broadcast: kappa_6 (rv1, rv2)",
+     "5.6 register Twist: read/write batching gamma"
+    ],
+    "loss": 7,
+    "gate_recorded": 3,
+    "gate_after_G_SIGMA": 3,
+    "rate_log2_recorded": -128.19264507794242,
+    "rate_log2_after": -128.19264507794242
+   },
+   {
+    "sites": [
+     "Trees B: product-tree D=8 layer 3 sigma",
+     "Trees B: product-tree D=8 layer 2 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees B: product-tree D=8 layer 2 sigma",
+     "Trees B: product-tree D=8 layer 1 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "DL-C broadcast: kappa_7 (rom0)",
+     "5.8 Shout: gamma (9 claims)"
+    ],
+    "loss": 8,
+    "gate_recorded": 3,
+    "gate_after_G_SIGMA": 3,
+    "rate_log2_recorded": -128.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Shout tree: product-tree D=16 layer 4 sigma",
+     "Shout tree: product-tree D=16 layer 3 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Shout tree: product-tree D=16 layer 3 sigma",
+     "Shout tree: product-tree D=16 layer 2 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Shout tree: product-tree D=16 layer 2 sigma",
+     "Shout tree: product-tree D=16 layer 1 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   }
+  ],
+  "worst_rate_log2_recorded": -127.0,
+  "worst_rate_log2_after": -128.0
+ },
+ "18": {
+  "multi_site_runs": [
+   {
+    "sites": [
+     "5.1 Spartan: F128 row-phase rounds",
+     "5.1 Spartan: lambda (F2 zero-check + F128 cycle claim)"
+    ],
+    "loss": 4,
+    "gate_recorded": 2,
+    "gate_after_G_SIGMA": 2,
+    "rate_log2_recorded": -128.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees A: product-tree D=4 layer 2 sigma",
+     "Trees A: product-tree D=4 layer 1 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees A: product-tree D=8 layer 3 sigma",
+     "Trees A: product-tree D=8 layer 2 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees A: product-tree D=8 layer 2 sigma",
+     "Trees A: product-tree D=8 layer 1 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees A: product-tree D=32 layer 5 sigma",
+     "Trees A: product-tree D=32 layer 4 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees A: product-tree D=32 layer 4 sigma",
+     "Trees A: product-tree D=32 layer 3 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees A: product-tree D=32 layer 3 sigma",
+     "Trees A: product-tree D=32 layer 2 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees A: product-tree D=32 layer 2 sigma",
+     "Trees A: product-tree D=32 layer 1 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "DL-A broadcast: kappa_6 (xa, b)",
+     "DL-B broadcast: gamma (13 claims)"
+    ],
+    "loss": 7,
+    "gate_recorded": 3,
+    "gate_after_G_SIGMA": 3,
+    "rate_log2_recorded": -128.19264507794242,
+    "rate_log2_after": -128.19264507794242
+   },
+   {
+    "sites": [
+     "DL-B broadcast: kappa_6 (rv1, rv2)",
+     "5.6 register Twist: read/write batching gamma"
+    ],
+    "loss": 7,
+    "gate_recorded": 3,
+    "gate_after_G_SIGMA": 3,
+    "rate_log2_recorded": -128.19264507794242,
+    "rate_log2_after": -128.19264507794242
+   },
+   {
+    "sites": [
+     "Trees B: product-tree D=8 layer 3 sigma",
+     "Trees B: product-tree D=8 layer 2 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees B: product-tree D=8 layer 2 sigma",
+     "Trees B: product-tree D=8 layer 1 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "DL-C broadcast: kappa_7 (rom0)",
+     "5.8 Shout: gamma (9 claims)"
+    ],
+    "loss": 8,
+    "gate_recorded": 3,
+    "gate_after_G_SIGMA": 3,
+    "rate_log2_recorded": -128.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Shout tree: product-tree D=16 layer 4 sigma",
+     "Shout tree: product-tree D=16 layer 3 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Shout tree: product-tree D=16 layer 3 sigma",
+     "Shout tree: product-tree D=16 layer 2 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Shout tree: product-tree D=16 layer 2 sigma",
+     "Shout tree: product-tree D=16 layer 1 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   }
+  ],
+  "worst_rate_log2_recorded": -127.0,
+  "worst_rate_log2_after": -128.0
+ },
+ "19": {
+  "multi_site_runs": [
+   {
+    "sites": [
+     "5.1 Spartan: F128 row-phase rounds",
+     "5.1 Spartan: lambda (F2 zero-check + F128 cycle claim)"
+    ],
+    "loss": 4,
+    "gate_recorded": 2,
+    "gate_after_G_SIGMA": 2,
+    "rate_log2_recorded": -128.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees A: product-tree D=4 layer 2 sigma",
+     "Trees A: product-tree D=4 layer 1 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees A: product-tree D=8 layer 3 sigma",
+     "Trees A: product-tree D=8 layer 2 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees A: product-tree D=8 layer 2 sigma",
+     "Trees A: product-tree D=8 layer 1 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees A: product-tree D=32 layer 5 sigma",
+     "Trees A: product-tree D=32 layer 4 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees A: product-tree D=32 layer 4 sigma",
+     "Trees A: product-tree D=32 layer 3 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees A: product-tree D=32 layer 3 sigma",
+     "Trees A: product-tree D=32 layer 2 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees A: product-tree D=32 layer 2 sigma",
+     "Trees A: product-tree D=32 layer 1 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "DL-A broadcast: kappa_6 (xa, b)",
+     "DL-B broadcast: gamma (13 claims)"
+    ],
+    "loss": 7,
+    "gate_recorded": 3,
+    "gate_after_G_SIGMA": 3,
+    "rate_log2_recorded": -128.19264507794242,
+    "rate_log2_after": -128.19264507794242
+   },
+   {
+    "sites": [
+     "DL-B broadcast: kappa_6 (rv1, rv2)",
+     "5.6 register Twist: read/write batching gamma"
+    ],
+    "loss": 7,
+    "gate_recorded": 3,
+    "gate_after_G_SIGMA": 3,
+    "rate_log2_recorded": -128.19264507794242,
+    "rate_log2_after": -128.19264507794242
+   },
+   {
+    "sites": [
+     "Trees B: product-tree D=8 layer 3 sigma",
+     "Trees B: product-tree D=8 layer 2 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees B: product-tree D=8 layer 2 sigma",
+     "Trees B: product-tree D=8 layer 1 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "DL-C broadcast: kappa_7 (rom0)",
+     "5.8 Shout: gamma (9 claims)"
+    ],
+    "loss": 8,
+    "gate_recorded": 3,
+    "gate_after_G_SIGMA": 3,
+    "rate_log2_recorded": -128.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Shout tree: product-tree D=16 layer 4 sigma",
+     "Shout tree: product-tree D=16 layer 3 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Shout tree: product-tree D=16 layer 3 sigma",
+     "Shout tree: product-tree D=16 layer 2 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Shout tree: product-tree D=16 layer 2 sigma",
+     "Shout tree: product-tree D=16 layer 1 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   }
+  ],
+  "worst_rate_log2_recorded": -127.0,
+  "worst_rate_log2_after": -128.0
+ },
+ "20": {
+  "multi_site_runs": [
+   {
+    "sites": [
+     "5.1 Spartan: F128 row-phase rounds",
+     "5.1 Spartan: lambda (F2 zero-check + F128 cycle claim)"
+    ],
+    "loss": 4,
+    "gate_recorded": 2,
+    "gate_after_G_SIGMA": 2,
+    "rate_log2_recorded": -128.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees A: product-tree D=4 layer 2 sigma",
+     "Trees A: product-tree D=4 layer 1 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees A: product-tree D=8 layer 3 sigma",
+     "Trees A: product-tree D=8 layer 2 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees A: product-tree D=8 layer 2 sigma",
+     "Trees A: product-tree D=8 layer 1 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees A: product-tree D=32 layer 5 sigma",
+     "Trees A: product-tree D=32 layer 4 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees A: product-tree D=32 layer 4 sigma",
+     "Trees A: product-tree D=32 layer 3 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees A: product-tree D=32 layer 3 sigma",
+     "Trees A: product-tree D=32 layer 2 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees A: product-tree D=32 layer 2 sigma",
+     "Trees A: product-tree D=32 layer 1 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "DL-A broadcast: kappa_6 (xa, b)",
+     "DL-B broadcast: gamma (13 claims)"
+    ],
+    "loss": 7,
+    "gate_recorded": 3,
+    "gate_after_G_SIGMA": 3,
+    "rate_log2_recorded": -128.19264507794242,
+    "rate_log2_after": -128.19264507794242
+   },
+   {
+    "sites": [
+     "DL-B broadcast: kappa_6 (rv1, rv2)",
+     "5.6 register Twist: read/write batching gamma"
+    ],
+    "loss": 7,
+    "gate_recorded": 3,
+    "gate_after_G_SIGMA": 3,
+    "rate_log2_recorded": -128.19264507794242,
+    "rate_log2_after": -128.19264507794242
+   },
+   {
+    "sites": [
+     "Trees B: product-tree D=8 layer 3 sigma",
+     "Trees B: product-tree D=8 layer 2 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees B: product-tree D=8 layer 2 sigma",
+     "Trees B: product-tree D=8 layer 1 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "DL-C broadcast: kappa_7 (rom0)",
+     "5.8 Shout: gamma (9 claims)"
+    ],
+    "loss": 8,
+    "gate_recorded": 3,
+    "gate_after_G_SIGMA": 3,
+    "rate_log2_recorded": -128.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Shout tree: product-tree D=16 layer 4 sigma",
+     "Shout tree: product-tree D=16 layer 3 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Shout tree: product-tree D=16 layer 3 sigma",
+     "Shout tree: product-tree D=16 layer 2 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Shout tree: product-tree D=16 layer 2 sigma",
+     "Shout tree: product-tree D=16 layer 1 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   }
+  ],
+  "worst_rate_log2_recorded": -127.0,
+  "worst_rate_log2_after": -128.0
+ },
+ "21": {
+  "multi_site_runs": [
+   {
+    "sites": [
+     "5.1 Spartan: F128 row-phase rounds",
+     "5.1 Spartan: lambda (F2 zero-check + F128 cycle claim)"
+    ],
+    "loss": 4,
+    "gate_recorded": 2,
+    "gate_after_G_SIGMA": 2,
+    "rate_log2_recorded": -128.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees A: product-tree D=4 layer 2 sigma",
+     "Trees A: product-tree D=4 layer 1 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees A: product-tree D=8 layer 3 sigma",
+     "Trees A: product-tree D=8 layer 2 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees A: product-tree D=8 layer 2 sigma",
+     "Trees A: product-tree D=8 layer 1 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees A: product-tree D=32 layer 5 sigma",
+     "Trees A: product-tree D=32 layer 4 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees A: product-tree D=32 layer 4 sigma",
+     "Trees A: product-tree D=32 layer 3 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees A: product-tree D=32 layer 3 sigma",
+     "Trees A: product-tree D=32 layer 2 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees A: product-tree D=32 layer 2 sigma",
+     "Trees A: product-tree D=32 layer 1 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "DL-A broadcast: kappa_6 (xa, b)",
+     "DL-B broadcast: gamma (13 claims)"
+    ],
+    "loss": 7,
+    "gate_recorded": 3,
+    "gate_after_G_SIGMA": 3,
+    "rate_log2_recorded": -128.19264507794242,
+    "rate_log2_after": -128.19264507794242
+   },
+   {
+    "sites": [
+     "DL-B broadcast: kappa_6 (rv1, rv2)",
+     "5.6 register Twist: read/write batching gamma"
+    ],
+    "loss": 7,
+    "gate_recorded": 3,
+    "gate_after_G_SIGMA": 3,
+    "rate_log2_recorded": -128.19264507794242,
+    "rate_log2_after": -128.19264507794242
+   },
+   {
+    "sites": [
+     "Trees B: product-tree D=8 layer 3 sigma",
+     "Trees B: product-tree D=8 layer 2 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees B: product-tree D=8 layer 2 sigma",
+     "Trees B: product-tree D=8 layer 1 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "DL-C broadcast: kappa_7 (rom0)",
+     "5.8 Shout: gamma (9 claims)"
+    ],
+    "loss": 8,
+    "gate_recorded": 3,
+    "gate_after_G_SIGMA": 3,
+    "rate_log2_recorded": -128.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Shout tree: product-tree D=16 layer 4 sigma",
+     "Shout tree: product-tree D=16 layer 3 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Shout tree: product-tree D=16 layer 3 sigma",
+     "Shout tree: product-tree D=16 layer 2 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Shout tree: product-tree D=16 layer 2 sigma",
+     "Shout tree: product-tree D=16 layer 1 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   }
+  ],
+  "worst_rate_log2_recorded": -127.0,
+  "worst_rate_log2_after": -128.0
+ },
+ "22": {
+  "multi_site_runs": [
+   {
+    "sites": [
+     "5.1 Spartan: F128 row-phase rounds",
+     "5.1 Spartan: lambda (F2 zero-check + F128 cycle claim)"
+    ],
+    "loss": 4,
+    "gate_recorded": 2,
+    "gate_after_G_SIGMA": 2,
+    "rate_log2_recorded": -128.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees A: product-tree D=4 layer 2 sigma",
+     "Trees A: product-tree D=4 layer 1 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees A: product-tree D=8 layer 3 sigma",
+     "Trees A: product-tree D=8 layer 2 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees A: product-tree D=8 layer 2 sigma",
+     "Trees A: product-tree D=8 layer 1 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees A: product-tree D=32 layer 5 sigma",
+     "Trees A: product-tree D=32 layer 4 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees A: product-tree D=32 layer 4 sigma",
+     "Trees A: product-tree D=32 layer 3 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees A: product-tree D=32 layer 3 sigma",
+     "Trees A: product-tree D=32 layer 2 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees A: product-tree D=32 layer 2 sigma",
+     "Trees A: product-tree D=32 layer 1 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "DL-A broadcast: kappa_6 (xa, b)",
+     "DL-B broadcast: gamma (13 claims)"
+    ],
+    "loss": 7,
+    "gate_recorded": 3,
+    "gate_after_G_SIGMA": 3,
+    "rate_log2_recorded": -128.19264507794242,
+    "rate_log2_after": -128.19264507794242
+   },
+   {
+    "sites": [
+     "DL-B broadcast: kappa_6 (rv1, rv2)",
+     "5.6 register Twist: read/write batching gamma"
+    ],
+    "loss": 7,
+    "gate_recorded": 3,
+    "gate_after_G_SIGMA": 3,
+    "rate_log2_recorded": -128.19264507794242,
+    "rate_log2_after": -128.19264507794242
+   },
+   {
+    "sites": [
+     "Trees B: product-tree D=8 layer 3 sigma",
+     "Trees B: product-tree D=8 layer 2 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees B: product-tree D=8 layer 2 sigma",
+     "Trees B: product-tree D=8 layer 1 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "DL-C broadcast: kappa_7 (rom0)",
+     "5.8 Shout: gamma (9 claims)"
+    ],
+    "loss": 8,
+    "gate_recorded": 3,
+    "gate_after_G_SIGMA": 3,
+    "rate_log2_recorded": -128.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Shout tree: product-tree D=16 layer 4 sigma",
+     "Shout tree: product-tree D=16 layer 3 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Shout tree: product-tree D=16 layer 3 sigma",
+     "Shout tree: product-tree D=16 layer 2 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Shout tree: product-tree D=16 layer 2 sigma",
+     "Shout tree: product-tree D=16 layer 1 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   }
+  ],
+  "worst_rate_log2_recorded": -127.0,
+  "worst_rate_log2_after": -128.0
+ },
+ "23": {
+  "multi_site_runs": [
+   {
+    "sites": [
+     "5.1 Spartan: F128 row-phase rounds",
+     "5.1 Spartan: lambda (F2 zero-check + F128 cycle claim)"
+    ],
+    "loss": 4,
+    "gate_recorded": 2,
+    "gate_after_G_SIGMA": 2,
+    "rate_log2_recorded": -128.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees A: product-tree D=4 layer 2 sigma",
+     "Trees A: product-tree D=4 layer 1 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees A: product-tree D=8 layer 3 sigma",
+     "Trees A: product-tree D=8 layer 2 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees A: product-tree D=8 layer 2 sigma",
+     "Trees A: product-tree D=8 layer 1 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees A: product-tree D=32 layer 5 sigma",
+     "Trees A: product-tree D=32 layer 4 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees A: product-tree D=32 layer 4 sigma",
+     "Trees A: product-tree D=32 layer 3 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees A: product-tree D=32 layer 3 sigma",
+     "Trees A: product-tree D=32 layer 2 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees A: product-tree D=32 layer 2 sigma",
+     "Trees A: product-tree D=32 layer 1 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "DL-A broadcast: kappa_6 (xa, b)",
+     "DL-B broadcast: gamma (13 claims)"
+    ],
+    "loss": 7,
+    "gate_recorded": 3,
+    "gate_after_G_SIGMA": 3,
+    "rate_log2_recorded": -128.19264507794242,
+    "rate_log2_after": -128.19264507794242
+   },
+   {
+    "sites": [
+     "DL-B broadcast: kappa_6 (rv1, rv2)",
+     "5.6 register Twist: read/write batching gamma"
+    ],
+    "loss": 7,
+    "gate_recorded": 3,
+    "gate_after_G_SIGMA": 3,
+    "rate_log2_recorded": -128.19264507794242,
+    "rate_log2_after": -128.19264507794242
+   },
+   {
+    "sites": [
+     "Trees B: product-tree D=8 layer 3 sigma",
+     "Trees B: product-tree D=8 layer 2 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees B: product-tree D=8 layer 2 sigma",
+     "Trees B: product-tree D=8 layer 1 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "DL-C broadcast: kappa_7 (rom0)",
+     "5.8 Shout: gamma (9 claims)"
+    ],
+    "loss": 8,
+    "gate_recorded": 3,
+    "gate_after_G_SIGMA": 3,
+    "rate_log2_recorded": -128.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Shout tree: product-tree D=16 layer 4 sigma",
+     "Shout tree: product-tree D=16 layer 3 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Shout tree: product-tree D=16 layer 3 sigma",
+     "Shout tree: product-tree D=16 layer 2 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Shout tree: product-tree D=16 layer 2 sigma",
+     "Shout tree: product-tree D=16 layer 1 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   }
+  ],
+  "worst_rate_log2_recorded": -127.0,
+  "worst_rate_log2_after": -128.0
+ },
+ "24": {
+  "multi_site_runs": [
+   {
+    "sites": [
+     "5.1 Spartan: F128 row-phase rounds",
+     "5.1 Spartan: lambda (F2 zero-check + F128 cycle claim)"
+    ],
+    "loss": 4,
+    "gate_recorded": 2,
+    "gate_after_G_SIGMA": 2,
+    "rate_log2_recorded": -128.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees A: product-tree D=4 layer 2 sigma",
+     "Trees A: product-tree D=4 layer 1 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees A: product-tree D=8 layer 3 sigma",
+     "Trees A: product-tree D=8 layer 2 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees A: product-tree D=8 layer 2 sigma",
+     "Trees A: product-tree D=8 layer 1 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees A: product-tree D=32 layer 5 sigma",
+     "Trees A: product-tree D=32 layer 4 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees A: product-tree D=32 layer 4 sigma",
+     "Trees A: product-tree D=32 layer 3 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees A: product-tree D=32 layer 3 sigma",
+     "Trees A: product-tree D=32 layer 2 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees A: product-tree D=32 layer 2 sigma",
+     "Trees A: product-tree D=32 layer 1 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "DL-A broadcast: kappa_6 (xa, b)",
+     "DL-B broadcast: gamma (13 claims)"
+    ],
+    "loss": 7,
+    "gate_recorded": 3,
+    "gate_after_G_SIGMA": 3,
+    "rate_log2_recorded": -128.19264507794242,
+    "rate_log2_after": -128.19264507794242
+   },
+   {
+    "sites": [
+     "DL-B broadcast: kappa_6 (rv1, rv2)",
+     "5.6 register Twist: read/write batching gamma"
+    ],
+    "loss": 7,
+    "gate_recorded": 3,
+    "gate_after_G_SIGMA": 3,
+    "rate_log2_recorded": -128.19264507794242,
+    "rate_log2_after": -128.19264507794242
+   },
+   {
+    "sites": [
+     "Trees B: product-tree D=8 layer 3 sigma",
+     "Trees B: product-tree D=8 layer 2 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Trees B: product-tree D=8 layer 2 sigma",
+     "Trees B: product-tree D=8 layer 1 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "DL-C broadcast: kappa_7 (rom0)",
+     "5.8 Shout: gamma (9 claims)"
+    ],
+    "loss": 8,
+    "gate_recorded": 3,
+    "gate_after_G_SIGMA": 3,
+    "rate_log2_recorded": -128.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Shout tree: product-tree D=16 layer 4 sigma",
+     "Shout tree: product-tree D=16 layer 3 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Shout tree: product-tree D=16 layer 3 sigma",
+     "Shout tree: product-tree D=16 layer 2 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   },
+   {
+    "sites": [
+     "Shout tree: product-tree D=16 layer 2 sigma",
+     "Shout tree: product-tree D=16 layer 1 batching gamma"
+    ],
+    "loss": 2,
+    "gate_recorded": 0,
+    "gate_after_G_SIGMA": 1,
+    "rate_log2_recorded": -127.0,
+    "rate_log2_after": -128.0
+   }
+  ],
+  "worst_rate_log2_recorded": -127.0,
+  "worst_rate_log2_after": -128.0
+ }
+}

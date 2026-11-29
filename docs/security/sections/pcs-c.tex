@@ -1,0 +1,111 @@
+\subsection{Root column challenges: why a direct tape, and the implemented one}\label{sec:blocker}
+
+\paragraph{Why a seed does not suffice.} Suppose the binary-root column challenges were a
+32-byte transcript seed expanded by indexed SHAKE256. The extraction step
+needs to change one coordinate and keep the other 255.
+
+\begin{proposition}[No exact coordinate kernel from a 256-bit seed]\label{prop:seed}
+Model the transcript as the only random oracle, so that the indexed SHAKE256 expansion is a
+fixed public function. Let $F:\{0,1\}^{256}\to\Sfam^W$ be any deterministic map and $W=256$.
+Then
+\[
+ \TV\bigl(F(U_{256}),U(\Sfam)^{\otimes W}\bigr)\ \ge\ 1-\frac{2^{256}}{|\Sfam|^{W}}
+ \ =\ 1-2^{-34636.87\ldots},
+\]
+and no procedure that only reprograms the seed can, from every reachable vector, replace
+one coordinate by a fresh uniform value while keeping the others.
+\end{proposition}
+\begin{proof}
+The image has at most $2^{256}$ points, of product mass at most $2^{256}/|\Sfam|^W$ with
+$W\log_2|\Sfam|=34892.87$. A kernel refreshing any one coordinate from any reachable point
+would make the image closed under single-coordinate changes; for $W\ge2$ that reaches all of
+$\Sfam^W$, which has more than $2^{256}$ points.
+\end{proof}
+Akita's CWSS-to-FS theorem (Theorem~3.16, Corollary~3.17 of \cite{akita}) has the same
+hypothesis (each round samples an independent tuple from $\prod_u\mathcal X_{i,u}$). If the
+per-index expansion is instead idealized as a second, programmable oracle, kernels do exist,
+at the price of seed prequery and collision terms of order $Q^2/2^{256}$ that need their own
+two-oracle forking proof; the retained binding requirements (Section~\ref{sec:binding}) ask
+for the direct tape instead, which the pinned Akita revision implements.
+
+\paragraph{The implemented decoding.}
+\begin{itemize}[leftmargin=*]
+\item \path{FoldDraw::draw_fold_challenges} squeezes, at the root fold address,
+  \path{root_family::tape_len(total)} $=18(4W+1024)$ bytes ($36{,}864$, $55{,}296$, $92{,}160$ for
+  $W=C=256,512,1024$) and
+  decodes them with \path{root_family::decode} (\path{fold_draw.rs:122,227-228};
+  \path{binary/root_family.rs:40,51}). The squeeze is the transcript message itself; no seed
+  is expanded and nothing is absorbed (test \path{direct_tape_tests.rs:91}: the draw consumes
+  exactly the tape and adds no proof bytes).
+\item \path{BinaryChallengeSampler::decode_direct_tape} (\path{binary/direct.rs:34-84})
+  reads each 18-byte slot as a 137-bit little-endian rank (upper seven bits masked), rejects
+  ranks $\ge|\Sfam|$, maps an accepted rank to its weight shell by the cumulative ball and
+  then to a support by colex unranking (via a Pascal table; exhaustive tests to degree 9), attaches the
+  support-determined signs, and returns the first $W$; it returns \texttt{None} if fewer than
+  $W$ slots are accepted.
+\item The address: the response nonce, then (for $g\ge1$, i.e.\ $C\ge512$) the $g$-bit work
+  nonce, both absorbed; then one squeeze run that starts with the work-check bytes
+  (\texttt{SpongePow}) and continues with the tape (\path{prove/binary_root.rs},
+  \path{fold/binary_root.rs}). The plan derives $g$ itself:
+  \path{GrindingRun::fold_challenge_work(0, C, 136)} inside \path{binary_root_grinding_plan} gives
+  the least $g$ with $C\cdot2^{128}\le2^{136+g}$, i.e.\ $g=\max(0,\log_2C-8)$; this report's probe
+  run of the planner reproduces $g=0,1,2$.
+\end{itemize}
+
+\begin{lemma}[Exact coordinate kernel at the root fold]\label{lem:root-kernel}
+At every root fold address the compound answer is $(G_i,C_i,N_i)$: the gate $G_i$ (the low $g$
+bits of the work-check bytes; empty for $g=0$), the $C$ challenges $C_i$ decoded from the
+disjoint tape bytes, and the nuisance $N_i$ (masked bits, rejected slots, acceptance pattern,
+unused tail). Conditioned on non-exhaustion, the $C$ challenges are independent and uniform in
+$\Sfam$, independent of $G_i$ and $N_i$, and refreshing one selected slot's rank to a fresh
+uniform accepted rank, holding $G_i$, $N_i$ and the other slots, is an exact conditional
+resampling of that coordinate. Hence Theorem~\ref{thm:star} applies with $k_u=2$,
+$\eta=C/|\Sfam|$, gate $g=\log_2(C/256)$, and per-query rate $2^{-g}C/|\Sfam|=2^{-128.30}$ at
+every $C\in\{256,512,1024\}$.
+\end{lemma}
+\begin{proof}
+The check bytes and the tape are disjoint parts of one ideal answer, hence independent.
+Lemma~\ref{lem:pool} with $\mathcal E=\{0,1\}^{137}$, $\mathcal A=[0,|\Sfam|)$ and the
+rank-to-support map, which is a bijection onto the supports of weight at most $46$
+(cumulative shells, then colex within a shell), gives the law and the kernel; the deterministic
+sign map does not change the law of the support. $2^{-g}C=256$ for every admitted $C$.
+\end{proof}
+
+\paragraph{Exhaustion and retries.} The verifier rejects an exhausted tape
+(\path{fold/binary_root.rs}); the honest prover moves to its next response nonce. Soundness: by
+Lemma~\ref{lem:pool}, $\Pr[\text{non-exhaustion}\wedge C\in D]\le|D|/|\Sfam|^{C}$ at every
+address, so rejection adds no error and the per-query rate is unchanged. Accounting: every
+response nonce and every work nonce is a distinct logical address with a fresh gate and tape;
+each probe is one first touch in $Q_A$, whether it fails the gate, exhausts, fails the response
+cap or succeeds; a retry with the next response nonce re-grinds the gate, as at the ordinary
+levels. Completeness: an honest attempt exhausts with probability $2^{-1546.8}$, $2^{-1901.8}$,
+$2^{-2679.9}$ ($4C+1024$ slots, acceptance rate $0.6157$, for $C=256,512,1024$). The honest
+response fits the interval $[-2340,1755]$ except
+with probability at most $162M\cdot2\exp(-1755^2/(2\cdot46C))$ per attempt, using the exhaustively
+checked fact that every challenge term moves a response coefficient by at most one
+(\texttt{response\_term\_reach} $=[1,1]$ in \path{binary_source_checks.json}): $2^{-71.0}$ at
+$2^{24}$, $2^{-23.8}$ at $2^{25}$, $2^{-22.8}$ at $2^{26}$, recomputed independently in exact
+arithmetic; the prover retries over $4096$ nonces. These are completeness facts only.
+
+\paragraph{Binding of the decoding identity.} The family identity
+\path{\x01akita/binary-root/phi243/bounded46/direct-tape-v1} (the same under \texttt{wide-c-v1})
+is an ordering descriptor and
+is not absorbed (\path{family.rs:128-136}). Soundness does not need it: in the ROM the
+extractor and the ledger are defined relative to the deployed verifier, whose
+answer-to-challenge map is a fixed public function of its code; the prover cannot select it,
+and the single-group root has no seed path. The contract's binding list
+(statement, program/ROM, setup identity, commitments) does not name it either. Absorbing it
+becomes \emph{necessary} only if one verifier build ever accepts both decodings, because a
+prover could then choose the decoding after seeing the squeeze. We therefore require
+(item R2 of Section~\ref{sec:changes}) that the binary-jolt parameter-set identity name the
+exact PCS protocol, including this identity, so a proof can never verify under another PCS
+version; no Akita order-0 change is required.
+
+\paragraph{Multigroup exclusion.} \path{root_transcript/multigroup.rs} derives column
+supports from indexed SHAKE256 over a 256-bit prefix binding, to which
+Proposition~\ref{prop:seed} applies. It has no prover or verifier caller outside tests
+(\path{read_binary_column_responses} and \path{commit_binary_column_responses} are called
+only from tests), and the single-group root never reaches it. Theorem~\ref{thm:pcs} covers
+the single-group path only; the composed system stays inside it as long as the binary-jolt
+verifier itself constructs exactly one binary group (R4). A multigroup opening needs a direct
+tape per group and its own analysis; the grouped root of Section~\ref{sec:pcs-grouped} has both.

@@ -1,0 +1,237 @@
+# binary-jolt
+
+binary-jolt implements the Magnetar protocol ([ePrint 2026/2423](https://eprint.iacr.org/2026/2423)).
+
+> [!WARNING]
+> **binary-jolt is a research prototype under heavy development. It has not been audited, its security analysis is
+> incomplete, and it must not be used in production or to protect anything of value.**
+> - Proofs are **not zero knowledge**: inputs, advice and memory contents are not hidden.
+> - The verifier is not hardened against malicious inputs or denial of service.
+> - Interfaces, proof formats and parameters change without notice.
+
+binary-jolt is a prover and verifier for RISC-V programs, built as a research fork of
+[Jolt](https://github.com/a16z/jolt). It proves executions of Jolt-compatible RV64IMAC guest ELFs, written with Jolt's
+SDK, with a polynomial interactive oracle proof (PIOP) over **binary fields** instead of Jolt's large prime field. The
+witness is bit-sliced over GF(2), and the verifier's challenges live in GF(2^128). The execution argument ends in one
+evaluation claim per committed multilinear bit polynomial: the trace, plus the program and the trusted advice when
+these are committed. A pluggable polynomial commitment scheme (PCS) then opens those claims.
+
+The code that implements this lives in [`crates/binary-jolt`](crates/binary-jolt). The rest of the tree is the Jolt
+code it builds on: the guest SDK, the tracer, the examples and shared algebra. That code is Jolt at commit
+`92688c2d`, the fork base, with the changes listed in [`MODIFICATIONS.md`](MODIFICATIONS.md). binary-jolt's Jolt
+compatibility (the guest execution environment, the tracer's semantics, the inlines and the example runs below)
+follows the later Jolt commit `44a878f0`, the pin the specification cites.
+
+## Techniques
+
+The protocol is specified in [`specs/binary-jolt`](specs/binary-jolt/README.md). In outline:
+
+- **Execution argument over binary fields.** A one-cycle RV64 executor driven by a micro-ROM. The per-cycle witness is
+  bit-sliced into 0/1 columns. It has these parts:
+  - Spartan-style sumcheck phases for the constraint system over GF(2^128);
+  - Twist and Shout memory checking for registers, RAM and the micro-ROM;
+  - product-tree grand products;
+  - "router" sumchecks for shifts, loads and stores.
+- **Mosaic packing.** All of a proof's committed components are packed into one bit polynomial G, and every claim of
+  the execution argument is reduced to one evaluation claim G̃(r) = v. A committed program or trusted advice gets its
+  own slot and claim, so the PCS opens one claim per slot.
+- **ISA.** RV64I with M, C (Zca) and A (Zaamo, Zalrsc) ([spec](specs/binary-jolt/rv64imac.md)). Other extensions
+  are out of scope.
+- **Jolt compatibility** ([spec](specs/binary-jolt/jolt.md) and [its parts](specs/binary-jolt/jolt)):
+  - Jolt's guest execution environment and memory layout;
+  - trusted and untrusted advice;
+  - traps;
+  - the program in the statement (full-program mode) or committed;
+  - precommitted slots;
+  - Jolt's inlines;
+  - the Fiat–Shamir transcript;
+  - a table of every parameter with its range and how it is bound.
+- **PCS seam.** One interface behind which every backend sits, with per-slot commitments and precommitments
+  ([slots and the PCS identity](specs/binary-jolt/jolt/J10-slots.md)).
+
+## PCS backends
+
+Each backend is a Cargo feature (`pcs-whir`, `pcs-akita`, `pcs-flock`), and exactly one `default-pcs-*` feature names
+the default. A proof names its backend in the statement.
+
+| Backend | Kind | Notes |
+|---|---|---|
+| **Binary WHIR** (default) | hash-based (Keccak-256 Merkle), Reed–Solomon proximity over binary fields | Plonky3's binary WHIR, vendored with local changes; rate 1/4 by default, 1/16 optional ([note](docs/notes/binary-whir-backend.md)) |
+| **Akita / LaBinius** | lattice-based (Module-SIS), binary-source opening | Akita with its LaBinius binary-source route, built from a pinned branch of the public Akita repository (`experimental`) |
+| **flock** | hash-based (SHA-256 Merkle), binary Ligerito | a vendored fork of flock; profiles slim, fast and P-UD |
+
+### Security status
+
+There is no end-to-end concrete soundness claim for any backend, and **no backend is admitted for production**. What
+the analysis states today:
+
+- **Fiat–Shamir.** The analysis is in the classical random-oracle model.
+  - Each challenge of the execution argument (the frontend) has a per-query error of at most 2^-128, grinding
+    included. So does each challenge of every backend's opening on its pinned rows.
+  - There is no aggregate 2^-128 claim and no QROM claim. The reduction from the transcript's duplex to an ideal
+    permutation, and the extractor's loss, are not priced.
+  - The single-proof interactive error (a union bound over all of a proof's challenges, without grinding) is reported,
+    not gated: about 2^-97.8 for the worst admitted layout (the largest M table at 2^30 cycles) under WHIR or Akita.
+- **Binary WHIR and flock (hash-based).**
+  - Status: not admitted.
+  - Model: the classical ROM for the Keccak-f[1600] duplex (the transcript); collision resistance of the Merkle hash
+    (Keccak-256 for WHIR, SHA-256 for flock); SHA3-256 statement digests.
+  - WHIR: every Fiat–Shamir run of an opening on its certified rows (2^15 … 2^32 carriers) is at most 2^-128 per query.
+  - flock: every Fiat–Shamir squeeze run of an opening on its certified rows (2^15 … 2^31 carriers; profiles slim,
+    fast and P-UD) is at most 2^-128 per query, grinding counted (worst 2^-129.0, under P-UD). Slim and fast bind
+    precommitted slots with an out-of-domain site of at most 2^-235.8 per query.
+  - flock is an experimental backend, with rows up to 2^31 carriers and known prover robustness issues at the largest
+    sizes.
+  - The soundness analysis of the binary-WHIR adaptation is in
+    [`docs/notes/binary-whir-adaptation.md`](docs/notes/binary-whir-adaptation.md); flock's soundness write-up is not
+    part of this release.
+  - **No post-quantum claim** is made for WHIR or flock.
+- **Akita / LaBinius (lattice).**
+  - Every induced Module-SIS instance is estimated at 169 modeled quantum bits or more, the lowest at 169.3 for
+    rows from 2^27 to 2^31. The estimator treats the ring as unstructured; the structured-ring caveat is in the report.
+  - The composition theorem is proved for commitments of up to 2^26 carriers. The rows from 2^27 to 2^32 carry
+    estimator and Fiat–Shamir evidence, and their composition argument is a draft. No proof has been produced at
+    2^31 or 2^32 carriers yet.
+  - Upstream Akita makes no security claim for this route.
+- **Not claimed:** zero knowledge or hiding, recursion, end-to-end or aggregate soundness, QROM security, post-quantum
+  security of the hash backends, production admission.
+- **No human or external cryptographic review has been done.** The security arguments have been reviewed only by AI
+  agents.
+- **Not admitted.** The public `verify` entry refuses Jolt-mode proofs while they are not admitted; the tests and the
+  corpus driver check them through `verify_unadmitted`.
+
+Details are in the [security statement](specs/binary-jolt/README.md#1-security-target-and-scope) and the
+[security report](docs/security/binary-jolt-security.pdf).
+
+## What is proved, and what is refused
+
+A proof shows that the guest program, with the public inputs, outputs and panic flag in the statement (and its
+committed advice, if any), runs for T = 2^n cycles under Jolt's execution environment and reaches its halt, with n in
+the admitted range (17 … 30 today, depending on the backend's pinned PCS rows). The program is bound either in full
+(the verifier rebuilds its table) or through a commitment.
+
+**One deliberate difference from Jolt's tracer: advice-checked inlines.** For `GRUMPKIN_DIVQ_ADV`,
+`GRUMPKIN_DIVR_ADV`, `GRUMPKIN_GLVR_ADV` and `P256_FAKE_GLV_ADV`, the stored advice words are the prover's:
+- a proof accepts any words that the guest SDK's checks after the call accept;
+- if the guest calls the inline without those checks, a proof accepts any words at all.
+
+With a divisor whose raw representation is a nonzero multiple of the field modulus, Jolt's tracer does not terminate,
+while binary-jolt can prove past the call; that case is unreachable through the SDK's own constructors. With an off-curve
+P-256 point the tracer aborts while the rows are satisfiable; the SDK's `ecdsa_verify` checks the point first.
+`SECP256K1_GLVR_ADV` is pinned to the tracer's values exactly.
+
+Everything outside the admitted ranges is handled before any proof is produced
+([parameter table](specs/binary-jolt/jolt/J14-generality.md)):
+- **Refused with a typed error, before the transcript.** This covers:
+  - malformed or unsupported ELF images, including ELFs that use a `tohost` symbol;
+  - programs above the full-program-mode size bounds, which need committed-program mode;
+  - memory configurations, inputs or outputs out of range;
+  - trace lengths above the largest pinned PCS row (2^31 carriers under flock).
+- **Not supported: batched multi-slot openings.** Every committed slot is opened on its own.
+- **Unsatisfiable: no proof exists.** This covers runs that fault or access memory outside their window.
+- **Prover error.** A run longer than the largest admitted trace.
+
+## Building and running
+
+Requirements: Rust 1.95 (pinned by `rust-toolchain.toml`), and for building guests the `riscv64imac-unknown-none-elf`
+target. The Python tools under `tools/` and `docs/security/artifacts` need Python 3.10 or newer (`int.bit_count`);
+`third-party/plonky3-0d803737/vendor.py` needs 3.11 (`tomllib`).
+The CPU needs carry-less multiplication: x86-64 with VPCLMULQDQ and AVX2 (or AVX-512F), or aarch64 with AES.
+`crates/binary-jolt/.cargo/config.toml` sets `-C target-cpu=native` for x86-64, so Cargo run from `crates/binary-jolt`
+builds for the host CPU (a `RUSTFLAGS` environment variable replaces it).
+binary-jolt's crate is its own Cargo workspace. A few file paths and file contents are fixed inputs to the
+protocol identity (they are hashed into the parameter set), so they keep their historical names; changing them would
+change every Jolt-mode proof.
+
+```sh
+cd crates/binary-jolt
+cargo build --release          # all three backends, binary WHIR as the default
+cargo test  --release --lib    # unit and protocol tests
+```
+
+The Akita backend's crates come from the public Akita repository, branch `experimental`, pinned in
+`crates/binary-jolt/Cargo.toml`. Switching the default backend is one feature, for example `default-pcs-akita` instead of
+`default-pcs-whir` (with `--no-default-features --features pcs-akita,pcs-whir,pcs-flock,…`). The commands below take
+the same feature arguments as the build, written `<features>` (nothing for the default build).
+
+**Proving a guest end to end.**
+- The corpus driver proves and verifies a small in-tree guest:
+  `cargo test --release <features> --test corpus a_small_guest_proves_and_verifies`.
+- It also proves any guest directory that holds `program.elf` and `program.json`, with an optional fixture directory
+  for inputs and advice. Give it a manifest with one `name<TAB>guest-dir<TAB>fixture-dir` line per guest (`-` for
+  no fixture):
+
+```sh
+CORPUS_MANIFEST=manifest.tsv CORPUS_OUT=results.jsonl \
+  cargo test --release <features> --test corpus -- --ignored --exact corpus
+```
+
+Each entry yields one JSON line: `proved`, `refused` (with the parameter row) or `failed`.
+[`tools/jolt-examples/dump.sh`](tools/jolt-examples/dump.sh) records Jolt's own examples (from a Jolt
+checkout at `44a878f0`) as such guest directories.
+
+**Coverage.** 158 public programs were run under each of the three backends (binary WHIR, Akita and flock), as a
+correctness check only, with identical results under all three. None fails unexpectedly. "Proved" means the proof
+verifies, and its outputs, panic flag, step count and trace digest equal those of a reference execution. To reproduce
+Jolt's example rows, record Jolt's examples at `44a878f0` with `tools/jolt-examples/dump.sh` and run the corpus
+driver on them (see Building and running). The test-guest rows were produced with guest programs and generators that
+are not part of this release; `tests/fixtures/` ships a subset of them as prebuilt ELFs, which the crate's tests use.
+- **Jolt's examples** (at the compatibility pin `44a878f0`): 32 of 35 proved, 3 refused. `field-limbs` and
+  `field-ops` use field-inline instructions, which are not supported. `overflow-stack` overflows its stack, so it has
+  no valid trace.
+- **Test guests** (123): 71 proved. The other 52 are deliberately invalid or unsupported programs
+  (traps, unsupported features, negative tests) and are refused as designed:
+  - 43 have no valid trace (S1);
+  - 6 are ELFs Jolt itself refuses (Π1);
+  - 3 have an entry point that is not a valid instruction start (P_entry).
+
+| group | programs | proved | refused by design |
+|---|---:|---:|---:|
+| Jolt's examples (at the compatibility pin `44a878f0`) | 35 | 32 | 3 |
+| one guest per registered Jolt inline (SHA-2, SHA-3/Keccak, BLAKE2/3, BigInt, secp256k1, P-256, grumpkin, NTT) | 40 | 35 | 5 |
+| ELF-loader and decoder guests (section layouts, inline sites) | 15 | 8 | 7 |
+| execution-environment guests (faults, traps, advice, I/O, atomics) | 41 | 7 | 34 |
+| synthetic edge programs (entries, tables, windows, advice sizes) | 19 | 13 | 6 |
+| guests written without the SDK | 7 | 7 | 0 |
+| generated trap guest (ECALL, MRET, CSRs) | 1 | 1 | 0 |
+| **all** | **158** | **103** | **55** |
+
+12 of the 32 proved Jolt examples are too large for full-program mode and prove in committed-program mode:
+`advice-demo`, `backtrace-std`, `hash-bench`, both `large-alloc` variants, `merkle-tree`, `modinv`,
+`p256-ecdsa-verify`, `recover-ecdsa` and the three `stdlib` examples.
+
+## Repository layout
+
+| Path | Contents |
+|---|---|
+| `crates/binary-jolt` | binary-jolt: executor, execution argument, Mosaic, the PCS seam and backends, the Jolt-compatibility layer |
+| `specs/binary-jolt` | the protocol specification |
+| `docs/` | design notes and the security report |
+| `third-party/` | vendored Plonky3 (binary WHIR) and flock, with their licences ([provenance](docs/third-party-provenance.md)) |
+| everything else | the Jolt code base this fork builds on |
+
+## Licence and attribution
+
+Copyright (c) 2026 LayerZero Labs, for the changes and additions in this repository.
+
+binary-jolt is licensed under the MIT License ([`LICENSE-MIT`](LICENSE-MIT)) or the Apache License, Version 2.0
+([`LICENSE-APACHE`](LICENSE-APACHE)), at your option.
+
+- **Jolt.** binary-jolt is a fork of a16z's [Jolt](https://github.com/a16z/jolt) (MIT OR Apache-2.0; Copyright (c) a16z,
+  Copyright (c) Microsoft Corporation). Some of Jolt's crates (among them `tracer`, `jolt-sdk`, `jolt-platform` and
+  `jolt-inlines`) declare the MIT License only. Jolt's own notices and code headers for ported third-party code are
+  kept. The files changed from Jolt are listed in [`MODIFICATIONS.md`](MODIFICATIONS.md).
+- **Third-party code** keeps its own licence. This covers:
+  - flock (`third-party/flock`, with Binius64-derived portions and one file derived from bolt-rs,
+    `crates/flock-core/src/pcs/ligerito.rs`); its changes are listed in
+    [`third-party/flock/MODIFICATIONS.md`](third-party/flock/MODIFICATIONS.md);
+  - Plonky3 (`third-party/plonky3-0d803737`); its changes are listed in
+    [`third-party/plonky3-0d803737/MODIFICATIONS.md`](third-party/plonky3-0d803737/MODIFICATIONS.md);
+  - files adapted from Binius64 and BitZ-pcs inside binary-jolt's own sources, each carrying its upstream notice;
+  - four example files copied unchanged from Akita (`crates/binary-jolt/src/akita_catalog/`, MIT OR Apache-2.0,
+    Copyright (c) 2025 a16z).
+- **Cargo dependencies,** among them Akita and arkworks, are not part of this repository and keep their own licences
+  (apart from the four Akita example files above).
+
+The full attribution, with every upstream's copyright, licence and commit, is in [`NOTICE`](NOTICE); see also the
+[third-party provenance](docs/third-party-provenance.md).

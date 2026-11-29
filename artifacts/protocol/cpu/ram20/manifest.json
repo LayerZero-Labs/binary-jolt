@@ -1,0 +1,25 @@
+{
+ "admitted": false,
+ "artifacts": {
+  "counts.json": "fd2c7fdb81b55cea30d0b78456d405600d7601ffc96007b479c37d29111c39e4",
+  "dag.json": "e671209c424711eff3b5f5d48f5b961d9c2669a9a274c4f796e11da0d70dde01",
+  "layout.json": "a2fbb5dc575fb4372a8c7b1981952d62f9e94104f13a3471b4071334be53a6f2",
+  "matrices.json": "cf15b7ef882db2a2d8012f811ae30b099c38c146a26d1b43a299823424ae1327",
+  "rom-schema.json": "3ab6dc402791bd2398cd677e422a76f120dbbcda9a60627328b3fbc8f39e907e"
+ },
+ "generator_sha256": {
+  "datapath_rv64imac.py": "f1a7147f8ef598a8572c6846832e003de495beded7cbb62ad3ac1c27ae7a3571",
+  "emit_rv64imac.py": "c290ddbd032a4ea672c80fbc9cda591d3f4236d8fa226fb6308bfc02135783c1",
+  "imported_t72": {
+   "circuit.py": "f2a4f658e52b1e89eb9acc08b79e3ac05fd76fc5d7178088c6fbb87b0f645ba2",
+   "datapath.py": "b6f6ad0d195dc194a7c864f205bd7f58ff12e2bdb3d150dde77bc6d33498dbd8",
+   "microcode.py": "827571a320ef011263007fc5eb3d19c4271872572f8ff047c63778b8ee49d633",
+   "onecycle_datapath.py": "e8a88288cdc66eef24afc194e141ca1fa00ea74089ca873e20ad9fb69c8f5330",
+   "onecycle_microcode.py": "29ff3c1cca326c9c2c4bca941d928f64ce89842765bb45c3449cc10369ef349b",
+   "onecycle_router.py": "02044f6f06007584f5373c4d5b938ae324fb8419bdabc20372b5d00d42d83b8c"
+  },
+  "layout_rv64imac.py": "266d9f15a47a5a711b89f04093a3590ab06aeb97b8cc55a838cdd3a95cb5eb3c"
+ },
+ "log_ram_words": 20,
+ "version": "magnetar-rv64imac-cpu-proto"
+}

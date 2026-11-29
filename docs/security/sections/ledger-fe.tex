@@ -1,0 +1,114 @@
+\subsection{Frontend sites and squeeze runs}
+
+The unit of the per-query ledger is the \emph{squeeze run} (Section~\ref{sec:model}): a
+maximal sequence of challenge draws with nothing absorbed between them, priced at
+$\sum L/(2^{128}\cdot2^{b})$ with $b$ the gate of its first site. A 0-bit grinding check absorbs
+nothing (\path{jolt-transcript/src/verifier.rs:100-103}), so a 0-bit site that directly
+follows another draw joins its run. Table~\ref{tab:fe-ledger} lists the sites in transcript
+order (R~5.9, $L_{\rm ram}=20$; ``$\times k$'' is $k$ sumcheck rounds, each its own site and,
+being separated by round messages, its own run); Table~\ref{tab:fe-runs} lists the
+multi-site runs. Over $\K$ a single site has rate $L/2^{128+b}$ with $b=\lceil\log_2L\rceil$,
+margin $b-\log_2L\ge0$.
+
+\emph{Provenance and checks.} The ledger is generated from the base specification, with one
+grinding bit at every product-tree $\sigma$ (\texttt{G\_SIGMA}, \path{tree.rs:23,249,631}). A
+dynamic census of the verifier transcript (\path{tests/fs_census_rv64imac.rs}) gives, at $n=17,20,22,24$,
+$771/873/941/1009$ challenge sites, $34n+162$ nonce sites, $\sum2^b=2708/3098/3390/3650$ and the
+16 multi-site runs (12 of gate 1, 1 of gate 2, 3 of gate 3), all equal to the ledger; it also
+counts $101n+1170$ $\K$ elements, i.e.\ a frontend NARG string of $46{,}932$ / $55{,}182$ /
+$58{,}482$ bytes at $n=17/22/24$. The runs are also derived from recorded prover and verifier
+transcripts at every $n=17..24$: every challenge event is aligned with a ledger site (element
+counts equal) and the runs follow from the absorb/squeeze events, giving exactly the 16
+multi-site runs of Table~\ref{tab:fe-runs}.
+
+\begin{center}\small
+\begin{longtable}{p{0.16\linewidth}p{0.40\linewidth}p{0.09\linewidth}p{0.07\linewidth}p{0.07\linewidth}p{0.10\linewidth}}
+\caption{Frontend Fiat--Shamir sites ($n=\log_2T$). Margin per site; ``run'' marks a site
+whose query is a multi-site run of Table~\ref{tab:fe-runs}.}\label{tab:fe-ledger}\\
+\toprule
+Stage & Site & elements & $L$ & $b$ & margin (bits)\\
+\midrule\endfirsthead
+\toprule
+Stage & Site & elements & $L$ & $b$ & margin (bits)\\
+\midrule\endhead
+Spartan & $\tau$ & $n+12$ & $n+12$ & $\lceil\log_2(n+12)\rceil$ & $\ge0$\\
+ & F128 row rounds $\times5$ & 1 & 3 & 2 & 0.415\\
+ & $\lambda$ & 1 & 1 & 0 & 0\\
+ & joint cycle rounds $\times n$ & 1 & 3 & 2 & 0.415\\
+ & F2 row rounds $\times7$ & 1 & 3 & 2 & 0.415\\
+ & $\rho$ & 6 & 1 & 0 & 0\\
+ & inner rounds $\times10$ & 1 & 2 & 1 & 0\\
+Next & $\mu$ & 3 & 1 & 0 & 0\\
+ & rounds $\times n$ & 1 & 2 & 1 & 0\\
+ & boundary points & 6 & 4 & 2 & 0\\
+Shift Router & $h,s,i$ rounds $\times15$ & 1 & 2 & 1 & 0\\
+ & $t$ rounds $\times n$ & 1 & 4 & 2 & 0\\
+Load Router & $h,x,a'$ rounds $\times12$ & 1 & 2 & 1 & 0\\
+ & $t$ rounds $\times n$ & 1 & 4 & 2 & 0\\
+Store & $(\nu_t,\nu_o)$ & $n+6$ & $n+6$ & $\lceil\log_2(n+6)\rceil$ & $\ge0$\\
+ & $h,x,a'$ rounds $\times12$ & 1 & 2 & 1 & 0\\
+ & $t$ rounds $\times n$ & 1 & 5 & 3 & 0.678\\
+RAM Twist & $\gamma$ & 2 & 1 & 0 & 0\\
+ & cycle rounds $\times n$ & 1 & 3 & 2 & 0.415\\
+ & address rounds $\times20$ & 1 & 2 & 1 & 0\\
+ & $\beta$ & 2 & 1 & 0 & 0\\
+ & Val rounds $\times n$ & 1 & 3 & 2 & 0.415\\
+Trees A & merge $\gamma_1$ & 1 & 1 & 0 & 0\\
+ & merge rounds $\times n$ & 1 & 2 & 1 & 0\\
+ & $D=4$ (2 trees), layer $l=2,1$: $\gamma$, rounds $\times(2-l+n)$, $\sigma$ & 2,1,2 & 1,3,1 & 0,2,1 & run, 0.415, 1 or run\\
+ & $D=8$ (1 tree), $l=3..1$: $\gamma$, rounds $\times(3-l+n)$, $\sigma$ & 1,1,1 & 1,3,1 & 0,2,1 & run, 0.415, 1 or run\\
+ & $D=32$ (1 tree), $l=5..1$: $\gamma$, rounds $\times(5-l+n)$, $\sigma$ & 1,1,1 & 1,3,1 & 0,2,1 & run, 0.415, 1 or run\\
+DL-A & bitwise rounds $\times(6+n)$ & 1 & 3 & 2 & 0.415\\
+ & $\gamma$ & 21 & 1 & 0 & 0\\
+ & rounds $\times n$ & 1 & 3 & 2 & 0.415\\
+ & $\kappa_7$, $\kappa_6$ & 7, 6 & 7, 6 & 3, 3 & 0.193, 0.415\\
+DL-B & $\gamma$ & 13 & 1 & 0 & 0\\
+ & rounds $\times n$ & 1 & 3 & 2 & 0.415\\
+ & $\kappa_7$, $\kappa_6$ & 7, 6 & 7, 6 & 3, 3 & 0.193, 0.415\\
+Register Twist & $\gamma$ & 6 & 1 & 0 & 0\\
+ & cycle rounds $\times n$ & 1 & 3 & 2 & 0.415\\
+ & address rounds $\times5$ & 1 & 2 & 1 & 0\\
+ & $\beta$ & 3 & 1 & 0 & 0\\
+ & Val rounds $\times n$ & 1 & 3 & 2 & 0.415\\
+Trees B & merge $\gamma_1$; rounds $\times n$ & 1; 1 & 1; 2 & 0; 1 & 0; 0\\
+ & $D=8$ (3 trees), $l=3..1$: $\gamma$, rounds $\times(3-l+n)$, $\sigma$ & 3,1,3 & 1,3,1 & 0,2,1 & run, 0.415, 1 or run\\
+DL-C & $\gamma$ & 20 & 1 & 0 & 0\\
+ & rounds $\times n$ & 1 & 3 & 2 & 0.415\\
+ & $\kappa_7$ & 7 & 7 & 3 & 0.193\\
+Shout & $\gamma$ & 9 & 1 & 0 & 0\\
+ & address rounds $\times14$; cycle rounds $\times n$ & 1 & 2 & 1 & 0\\
+Shout tree & $D=16$ (1 tree), $l=4..1$: $\gamma$, rounds $\times(4-l+n)$, $\sigma$ & 1,1,1 & 1,3,1 & 0,2,1 & run, 0.415, 1 or run\\
+Mosaic & $\alpha$ & 73 & 1 & 0 & 0\\
+ & rounds $\times(n+8)$ & 1 & 2 & 1 & 0\\
+\bottomrule
+\end{longtable}
+\end{center}
+
+\begin{table}[h]\centering\small
+\caption{Multi-site squeeze runs of the frontend (16 per proof, every $n$). All other sites are
+alone in their run.}\label{tab:fe-runs}
+\begin{tabular}{p{0.52\linewidth}rrrr}
+\toprule
+Run & count & $L_{\rm run}$ & gate $b$ & rate\\
+\midrule
+product-tree $\sigma_l$, then layer $l-1$'s $\gamma$ ($l\ge2$; Trees A $1+2+4$, Trees B $2$, Shout tree $3$) & 12 & 2 & 1 & $2^{-128}$\\
+last F128 row-phase round, then $\lambda$ & 1 & 4 & 2 & $2^{-128}$\\
+DL-A $\kappa_6$, then DL-B $\gamma$; DL-B $\kappa_6$, then register-Twist $\gamma$ & 2 & 7 & 3 & $2^{-128.19}$\\
+DL-C $\kappa_7$, then Shout $\gamma$ & 1 & 8 & 3 & $2^{-128}$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[h]\centering\small
+\caption{Totals of the base execution argument (generated from the ledger).}\label{tab:fe-totals}
+\input{sections/gen-fe-totals.tex}
+\end{table}
+
+The 17 $\sigma$ sites grind one bit (\texttt{G\_SIGMA}); the sites
+with $b\ge1$ are $34n+162$ and $\sum2^b$ is $2708..3650$ at $n=17..24$. Every multi-site run is at
+most $2^{-128}$ (Table~\ref{tab:fe-runs}).
+$\sum L=103n+418$ exactly (Spartan $4n+70$, Next $2n+5$, Routers $14n+84$, RAM Twist
+$6n+42$, Trees A $32n+63$, DL-A $6n+32$, DL-B $3n+14$, register Twist $6n+12$, Trees B
+$11n+16$, DL-C $3n+8$, Shout $2n+29$, Shout tree $12n+26$, Mosaic $2n+17$). With the sharper
+$\tau$ loss $n+7$ of Lemma~\ref{lem:spartan} the sum would be $103n+413$; we report the specified
+figure.

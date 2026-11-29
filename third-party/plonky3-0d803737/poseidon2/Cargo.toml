@@ -1,0 +1,25 @@
+# Modified by LayerZero Labs in 2026 (from Plonky3); see third-party/plonky3-0d803737/MODIFICATIONS.md.
+# Vendored from Plonky3 @ 0d803737 by vendor.py: workspace fields resolved, path dependencies,
+# no dev-dependencies, benches, examples or tests. See ../README.md.
+[package]
+name = "p3-poseidon2"
+description = "An implementation of the Poseidon2 cryptographic permutation for zero-knowledge applications."
+version = "0.8.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/Plonky3/Plonky3"
+homepage = "https://github.com/Plonky3/Plonky3"
+keywords = ["cryptography", "SNARK", "PLONK", "FRI", "plonky3"]
+categories = ["cryptography::cryptocurrencies"]
+publish = false
+autobenches = false
+autoexamples = false
+autotests = false
+
+[dependencies]
+p3-field = { path = "../field" }
+p3-mds = { path = "../mds" }
+p3-symmetric = { path = "../symmetric" }
+p3-util = { path = "../util" }
+rand = { version = "0.10.1", default-features = false }
+thiserror = { version = "2.0", default-features = false }

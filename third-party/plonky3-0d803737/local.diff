@@ -1,0 +1,116 @@
+diff --git a/binary-pcs/src/lib.rs b/binary-pcs/src/lib.rs
+index 143268c3..9acfb9ce 100644
+--- a/binary-pcs/src/lib.rs
++++ b/binary-pcs/src/lib.rs
+@@ -39,6 +39,9 @@ pub use boolean_trace::{
+ };
+ pub use error::BinaryPcsError;
+ pub use fold::{ChallengeField, FoldAlphabet, fold_codeword, fold_pair};
++// Magnetar local patch: export the bound `BitCommitment` puts on its challenge field, so a field
++// defined outside this crate (the GF(2^256) spike) can implement it.
++pub use fold::BitChallengeField;
+ pub use grouped_mmcs::GroupedCodewordMmcs;
+ pub use mixed_trace::{
+     MixedTraceCommitment, MixedTraceData, MixedTracePcs, committed_shapes, coordinate_basis,
+diff --git a/binary-pcs/src/whir/boolean.rs b/binary-pcs/src/whir/boolean.rs
+--- a/binary-pcs/src/whir/boolean.rs
++++ b/binary-pcs/src/whir/boolean.rs
+@@ -573,9 +573,17 @@
+             .verify_deferred(&proof.reduction, &values, challenger)
+             .map_err(BooleanWhirError::ReductionProof)?;
+         let shapes = [TableShape::new(self.inner.num_variables(), 1)];
+-        // The point always names the packing's variables, so a refusal only fails the check.
+-        let weight_at = |point: &Point<EF>| closing.weight_at(point).unwrap_or(EF::ZERO);
+-        self.inner
++        // Magnetar local patch: a refused point fails the check closed. The
++        // refusal is kept and returned; the zero weight it stands in for is never accepted.
++        let refused = core::cell::RefCell::new(None);
++        let weight_at = |point: &Point<EF>| {
++            closing.weight_at(point).unwrap_or_else(|error| {
++                refused.borrow_mut().get_or_insert(error);
++                EF::ZERO
++            })
++        };
++        let opened = self
++            .inner
+             .verify_with_initial_weight(
+                 commitment,
+                 &proof.opening,
+@@ -586,7 +594,11 @@
+                 },
+                 challenger,
+             )
+-            .map_err(BooleanWhirError::Opening)
++            .map_err(BooleanWhirError::Opening);
++        if let Some(error) = refused.into_inner() {
++            return Err(BooleanWhirError::Reduction(error));
++        }
++        opened
+     }
+ 
+     /// Check one proof against every weighted claim.
+diff --git a/sumcheck/src/ring_switch/bits/basis.rs b/sumcheck/src/ring_switch/bits/basis.rs
+index f4d215ed..c341d9cb 100644
+--- a/sumcheck/src/ring_switch/bits/basis.rs
++++ b/sumcheck/src/ring_switch/bits/basis.rs
+@@ -14,7 +14,9 @@ use crate::strategy::FromTable;
+ /// An exactly sized array cannot, while the byte count is a trait const.
+ ///
+ /// Twenty-four bytes hold the 192 coordinates of the widest challenge field.
+-const MAX_BYTES: usize = 24;
++///
++/// Magnetar local patch: 32 bytes, for a GF(2^256) challenge field over the 128-bit packing.
++const MAX_BYTES: usize = 32;
+ 
+ /// The `F_2`-coordinates of one element, in the basis its bytes define.
+ ///
+diff --git a/sumcheck/src/ring_switch/bits/deferred.rs b/sumcheck/src/ring_switch/bits/deferred.rs
+--- a/sumcheck/src/ring_switch/bits/deferred.rs
++++ b/sumcheck/src/ring_switch/bits/deferred.rs
+@@ -192,6 +192,31 @@
+     }
+ }
+ 
++// Magnetar local hook, read only: no transcript or proof byte changes.
++impl<F, EF> DeferredWeight<'_, F, EF>
++where
++    F: TowerLevel,
++    EF: BitCoordinates + ExtensionField<F>,
++{
++    /// What [`InitialWeight::into_folded`] folds, per claim: the coordinate images it hands to
++    /// `weights_from_generators` and the claim's leading kept coordinates (the head of its equality table), so that a
++    /// device can build the same table: `W(x) = sum_claims sum_u bit_u(eq(head, x)) * images[u]`.
++    pub fn into_folded_parts(self, challenges: &[EF]) -> alloc::vec::Vec<(alloc::vec::Vec<EF>, alloc::vec::Vec<EF>)> {
++        self.heads
++            .into_iter()
++            .map(|mut head| {
++                head.catch_up(challenges);
++                // No alpha: prove_deferred refuses a claim sending successor elements, so the table is the plain one.
++                let images = head.prover.weights();
++                let reduction = head.batch.reduction();
++                let n = reduction.num_variables();
++                let coords = reduction.high()[..n - challenges.len()].to_vec();
++                (images.as_slice()[..Coefficients::<EF>::DIMENSION].to_vec(), coords)
++            })
++            .collect()
++    }
++}
++
+ /// What a verifier keeps of a deferred batch: the sum it claims, and its combined weight.
+ #[derive(Debug)]
+ pub struct DeferredClosing<'a, F, EF = F> {
+diff --git a/util/src/lib.rs b/util/src/lib.rs
+index 794ca450..b44b1f81 100644
+--- a/util/src/lib.rs
++++ b/util/src/lib.rs
+@@ -469,7 +469,9 @@ where
+         if n == 0 {
+             break;
+         }
+-        func(unsafe { buf.get_unchecked(..n).assume_init_ref() });
++        // Magnetar local patch (rustc 1.95 has no stable `maybe_uninit_slice`): the first `n`
++        // bytes are initialized, and `MaybeUninit<u8>` has the layout of `u8`.
++        func(unsafe { core::slice::from_raw_parts(buf.as_ptr().cast::<u8>(), n) });
+     }
+ }
+ 

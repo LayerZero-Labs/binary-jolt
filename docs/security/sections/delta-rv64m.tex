@@ -1,0 +1,496 @@
+\section{The M extension: the M table, the M Router and the ROM specialization}\label{sec:mext}
+
+This section analyzes the M-extension specification \path{specs/binary-jolt/rv64m.md} (cited ``M~x'') and the
+M parts of the refinement argument \path{specs/binary-jolt/eei.md} (cited ``E''), with the RV64M executor of M~M14
+as reference semantics. The M extension adds the ISA extension M to the base execution argument: the M table
+with its own Spartan instance and definition layers, the M Router, which also certifies coverage, Trees~M, and the
+specialization of the M circuit to the image's operation set (the \emph{ROM specialization},
+Section~\ref{sec:mext-rom}), with the implementation floor $\ell\ge8$. The M table's product relation is proved by
+BitZ (Section~\ref{sec:bitz}). Everything in Sections~\ref{sec:model}--\ref{sec:changes} not named below is
+unchanged. Security target: unchanged (Section~\ref{sec:verdict}), with the ISA extension M in scope. The RV64IMAC
+protocol (Section~\ref{sec:rv64imac}), kind~0 and kind~1 (Section~\ref{sec:kind1}) keep the M stages verbatim.
+
+Three features shape the M Router's stages. \emph{Coverage is folded into the M Router}: CPU Spartan's claim on
+$\mathrm{mcov}$ is the Router's last input, coverage has no sumcheck and no message of its own, and Trees~M runs one
+tree (Lemmas~\ref{lem:mrouter}, \ref{lem:mcover}; M~M7, M~M8). \emph{The Router's address claim is reduced by Trees~M's
+root layer}: it is the weighted sum $\sum_jE(j)\,\mathrm{RA}_{r_t}(j)=e_t$, and the root layer of the Trees~M tree runs
+with $E$ as its row weight (Lemmas~\ref{lem:mrouter}, \ref{lem:mcover}; M~M7, M~M10). \emph{The Router's $t$ phase runs
+inside DL-B's sumcheck}: one $\gamma$ site for both claim lists, $n$ joint rounds of degree 3, DL-B's sent values
+supply the Router's $\mathrm{rv1}$ and $\mathrm{rv2}$, the Router adds $D.\mathrm{rest0}$, $\mathrm{wv}$ and
+$\mathrm{rom3}$, and the $\kappa$ sites are DL-B's $\kappa_7,\kappa_6$ and $\kappa_4$ (Lemma~\ref{lem:dlbrouter};
+M~M7, M~M11); the Router and Trees~M run after DL-A. None of the three adds committed data or a PCS instance.
+
+\subsection{Overview}
+
+\begin{center}\small
+\begin{longtable}{p{0.27\linewidth}p{0.65\linewidth}}
+\toprule
+Item & Content and status\\
+\midrule\endfirsthead
+\toprule
+Item & Content and status\\
+\midrule\endhead
+EEI & The ISA extension M (M~M1); refinement in E's sections on the M table (Lemma~M, Lemma~C, P2 per word class)
+and on the ROM specialization. Cross-referenced in Section~\ref{sec:mext-eei}.\\
+CPU circuit & One F2 row \texttt{m.cover}; \texttt{we} and \texttt{mode\_guard} read the ROM block
+\texttt{rom3}; virtual column \texttt{mcov}; no committed bit per cycle is added.\\
+M table & $2^\ell$ rows ($8\le\ell\le n-1$), 416 committed bits per row, its own Spartan instance, two definition
+layers, the M Router (which also certifies $\mathrm{mcov}$: coverage is folded into it), Trees~M with one tree
+(M~M4--M10). Soundness from the existing lemmas
+(Section~\ref{sec:mext-mtable}).\\
+Product relation & Proved by BitZ: fpcheck, BitZ's Round~1 and the split (Section~\ref{sec:bitz},
+Proposition~\ref{prop:bz-m9}).\\
+ROM specialization & The image's operation set $P$ is public; the M circuit $C_M(n,P)$ deletes the cases of
+absent operations; $P=0$ runs no M stage; $P$ is bound into the parameter set. \textbf{Proved}:
+Lemma~\ref{lem:rom-spec}, Corollary~\ref{cor:rom-spec}.\\
+Frontend theorem & Theorem~\ref{thm:frontend-m}: interactive error $\kappa_0+\Sigma L(n,\ell,P)/2^{128}$, with
+$\Sigma L$ the sum of the per-site losses (closed forms in Sections~\ref{sec:rv64imac} and~\ref{sec:kind1}); per-query
+rate $\le2^{-128}$ for every squeeze run.\\
+Sites and runs & Section~\ref{sec:mext-ledger}: every $n=9..32$, every $\ell$, every operation set.\\
+PCS & No change of protocol, parameters or catalog. $N=2^{n_G-7}\in\{2^{n+1},2^{n+2}\}$; every row used is
+certified (Section~\ref{sec:mext-pcs}). No new SIS instance.\\
+R1--R7 & Section~\ref{sec:mext-req}.\\
+\bottomrule
+\end{longtable}
+\end{center}
+
+\paragraph{Summary.} Assuming the analysis of the base execution argument, the M extension, with its product relation
+proved by BitZ, composed with the Akita PCS on its rows $2^{18}..2^{26}$ ($17\le n\le24$; larger $n$ in
+Section~\ref{sec:bitz-sizes}), is knowledge sound against the stated target for every operation set $P$ of the image
+and every admissible $\ell$ ($8\le\ell\le n-1$ for $P\ne0$, $\ell=0$ for $P=0$; the analysis covers every
+$1\le\ell\le n-1$). Every frontend squeeze run, including every site of the product stage, has rate at most
+$2^{-128}$ (minimum margin $0$, at power-of-two run losses); every PCS address is that of a certified
+\texttt{wide-c-v1} row; every induced SIS instance keeps at least $169.07$ modeled quantum bits. The single-copy
+interactive error (reported, not gated) is dominated, for images with M operations, by BitZ's projection error
+$\kappa_0$ (Section~\ref{sec:bitz}); its figures per configuration are in Sections~\ref{sec:rv64imac}
+and~\ref{sec:kind1}. The remaining condition is R6: the census of the implementation against the ledger
+(Section~\ref{sec:mext-req}).
+
+\subsection{The extended application relation}\label{sec:mext-rapp}
+
+$G$ holds the components of the base execution argument and the seven M components (M~M12); the PCS extracts it as a
+bit table of the committed shape, as before. The canonical completion (Definition~\ref{def:completion}) is extended,
+in the acyclic order of E Lemma~B (extended): the M~Router blocks of $z_M$ by $X^M(j,f)=X_{S}(\tau(j),f)$ with the
+source map of M~M7 ($x\leftarrow\mathrm{rv2}$, $y\leftarrow\mathrm{rv1}$, $w\leftarrow\mathrm{wv}$,
+$cc\leftarrow D.\mathrm{rest0}$, $k\leftarrow\mathrm{rom3}$), the DL-M2 and then DL-M1 blocks by their
+definitions in $C_M(n,P)$ (M~M5, M~M15), and $\mathrm{mcov}(t)=\bigoplus_j[\tau(j)=t]$ ($\mathrm{mcov}\equiv0$
+for $P=0$). Every definition is an $\F_2$ polynomial in bits and every address $\eq(\cdot,\tau(j))$ is one-hot,
+so $z_M$ is bit-valued.
+
+\begin{definition}[$R^{\mathrm M}_\app$]\label{def:rapp-m}
+For $P\ne0$, $R^{\mathrm M}_\app(G)$ holds iff $R_\app(G)$ holds for the CPU circuit (with \texttt{m.cover}),
+every $R2_M$ and $R128_M$ row of $C_M(n,P)$ (M~M6, M~M15) holds on every M-table row, and every row satisfies
+$a(j)\cdot b(j)=2^{64}\,\mathrm{hi}(j)+\mathrm{lo}(j)$ over the integers. For $P=0$ it holds iff $R_\app(G)$ holds
+for the CPU circuit with $\mathrm{mcov}\equiv0$.
+\end{definition}
+
+E (its claim for the M table, Lemmas~B, C, M, the M-cycle step, and Lemmas~S1--S3 of its ROM specialization) shows
+that $R^{\mathrm M}_\app(G)$ implies the RV64IM execution.
+
+\begin{lemma}[Booleanity of the product words]\label{lem:im-bool}
+The product relation and its argument (Section~\ref{sec:bitz}) use $a_f(x),b_f(x),\mathrm{lo}_f(x),
+\mathrm{hi}_f(x)\in\F_2$ ($f<64$) for every row $x$. These columns are the virtual-defined M blocks $a,b,\mathrm{lo}$
+(DL-M2) and $\mathrm{hi}$ (DL-M1), whose definitions (M~M5) are $\F_2$ polynomials in committed M bits (total
+decoding, Definition~\ref{def:decode}), Router-read CPU columns at a one-hot cycle (E, Lemma~B) and ROM bits. On the
+completion of the extracted table they are therefore bits, and the product stage's output claims are claims on the
+multilinear extensions of these bit columns, which DL-M1 and DL-M2 reduce to committed and Router claims.
+\end{lemma}
+\begin{proof}
+E, Lemma~B (extended), items (1)--(4); the PCS decoding returns bits for every admissible weak source, so the
+base case holds unconditionally on the extracted object, as in Section~\ref{sec:eei}.
+\end{proof}
+
+\subsection{The M table and the M Router (with coverage)}\label{sec:mext-mtable}
+
+This subsection treats the full M circuit; Section~\ref{sec:mext-rom} reduces $C_M(n,P)$ to it.
+
+\begin{lemma}[M-Spartan]\label{lem:mspartan}
+M-Spartan (M~M6) is the reduction of Lemma~\ref{lem:spartan} with $n\to\ell$ row variables, 8 F2-row and 4
+K-row variables and an 11-variable inner phase: losses $\tau_M$ ($\ell+12$), K-row rounds $\times4$ (3),
+$\lambda_M$ (1), row rounds $\times\ell$ (3), F2-row rounds $\times8$ (3), $\rho_M$ (1), inner rounds $\times11$
+(2); $\sum L=4\ell+72$.
+\end{lemma}
+\begin{proof}
+The proof of Lemma~\ref{lem:spartan} uses only the degree-2 form of the rows, the block alignment of the witness
+and the order of the sites, all of which M-Spartan keeps. The K rows of $R128_M$ pack 64 bit equalities with the
+$\F_2$-independent weights $X^f$ (M~M6), so a K row holds iff all its bit equalities hold; the run (last K-row
+round, $\lambda_M$) has loss 4 and gate 2, as for the CPU.
+\end{proof}
+
+\begin{lemma}[M definition layers]\label{lem:mlayers}
+DL-M1 and DL-M2 are broadcast layers (Section~\ref{sec:dl}) over $\ell$ row variables, so their sumcheck
+losses are those of Lemma~\ref{lem:kappa}'s setting. Their one new rule, the compression of a committed source
+component $p$ into the single Mosaic claim $\tilde p(\kappa_{lw}\Vert r')=\sum_f\eq(\kappa_{lw},f)\zeta_{p,f}$
+(M~M10), keeps the loss of the site at $lw$: if some $\zeta_{p,f}$ is wrong, that claim is false outside a set
+of measure $lw/|\K|$, and the intersection argument covers virtual and committed blocks of the same width
+together.
+\end{lemma}
+\begin{proof}
+$P(\kappa)=\sum_f\eq(\kappa,f)(\zeta_{p,f}-\tilde p(f,r'))$ is a nonzero multilinear polynomial in $lw$
+variables, fixed before $\kappa_{lw}$ (all source values are absorbed first), so it vanishes with probability at
+most $lw/|\K|$ (Lemma~\ref{lem:generic}(c)); the defect is lost only if all such polynomials of the width vanish
+(Lemma~\ref{lem:generic}(d)). A false Mosaic claim is caught by Mosaic and the PCS as before.
+\end{proof}
+Well-formedness (R~5.10.1) is part of the spec. The column-wise tables of M~M5 use different guards for $f<32$
+and $f\ge32$ and per sg column; the normative form is M~M5's \emph{normalized guard lists} (one list per block,
+empty sources where a column does not use a guard), which is the same polynomial for every column, so the degree
+(3), the set $S$ and every loss are unchanged. Every source of DL-M1 is committed, a Router block, or a DL-M2
+block, owned by stages that run later (M~M10, M~M11). \emph{Grinding.} The last $\kappa$ of a layer opens a run
+that also holds the next stage's $\gamma$, so it grinds $\lceil\log_2(lw+1)\rceil$ (M~M10 item~3, the rule of
+R~5.10.2 step~5 for every layer; it changes no site of the base execution argument).
+
+\begin{lemma}[M Router]\label{lem:mrouter}
+For a fixed table, if some input claim of the M Router is false (one of its $m$ routed claims, or CPU Spartan's
+claim $\widetilde{\mathrm{mcov}}(r_u)=v_c$), then outside losses $1$ ($\gamma\in\K^{m+1}$), $2$ per $t$-round ($n$),
+$6$ ($\kappa^R_6$) and $4$ ($\kappa^R_4$), some output claim (on $D.\mathrm{rest0}$, $\mathrm{rv1}$, $\mathrm{rv2}$,
+$\mathrm{wv}$, $\mathrm{rom3}$, or the weighted address claim $\sum_jE(j)\,\mathrm{RA}_{r_t}(j)=e_t$) is false.
+This holds for any number $m$ of routed claims ($m=13$ for the full operation set, $10$ or $12$ under the
+specialization). The lemma states the Router as a stage of its own; in the protocol it runs inside DL-B, and
+Lemma~\ref{lem:dlbrouter} states the joint stage with its losses.
+\end{lemma}
+\begin{proof}
+On Boolean $(t,j)$, $\mathrm{RA}(t,j)=\prod_i(1+t_i+\tau_i(j))=\eq(t,\tau(j))$ because $\tau$ is committed
+(bits), so for a Router block $B$ with source $S$ the completion gives
+$\tilde V^M_B(\rho,r)=\sum_j\eq(r,j)\sum_t\mathrm{RA}(t,j)\tilde V_S(\rho,t)$, an identity of multilinear
+extensions. The mcov claim is a Router term with a public source and row weight 1: by Lemma~\ref{lem:mcover},
+$\widetilde{\mathrm{mcov}}(r_u)=\sum_t\eq(r_u,t)\sum_j\mathrm{RA}(t,j)$. All $m+1$ claims are absorbed before
+$\gamma$, which batches them with loss 1 (coefficient $\gamma_c$ for mcov). The $t$-phase summand is a sum of
+products of two functions multilinear in $t$, degree 2; mcov adds the pair $(\mathrm{mcov},\gamma_c\eq(r_u,\cdot))$.
+At $r_t$ the $t$ phase's final claim is $e_t=\sum_p\tilde H_p(r_t)\tilde U_p(r_t)+\tilde H_c(r_t)\tilde U_c(r_t)$ with
+$\tilde H_p(r_t)=\sum_j\eq(r_p,j)\,\mathrm{RA}(r_t,j)$; $\tilde U_p(r_t)$ is a fixed linear form in the true source
+values at $r_t$ and $\tilde U_c(r_t)=\gamma_c\eq(r_u,r_t)$ is public. With the sent $\zeta$ in place of the true values
+this is $e_t=\sum_jE(j)\,\mathrm{RA}(r_t,j)$, $E(j)=\sum_i\gamma_i\eq(r_i,j)\sum_f\eq(\rho_i,f)\zeta_{S_i,f}+\gamma_c\eq(r_u,r_t)$,
+which both sides compute from $\zeta$. So if $e_t$ is the true value of the
+$t$-phase sum, either some sent $\zeta_{S,f}$ differs from $\tilde V_S(f,r_t)$ (then Lemma~\ref{lem:mlayers}'s argument
+applies to the $\kappa$-compressed outputs, loss $lw$) or the weighted address claim is false. All 272 values are absorbed before $\kappa^R_6,\kappa^R_4$. No prover message follows $\kappa^R_4$, so it
+shares its run with Trees~M's first $\gamma$: loss $4+1=5$ at its 3 grinding bits, rate
+$5\cdot2^{-131}=2^{-128.68}$.
+\end{proof}
+
+\begin{lemma}[Coverage in the M Router; Trees~M]\label{lem:mcover}
+Coverage (M~M8) has no stage of its own: CPU Spartan's claim $\widetilde{\mathrm{mcov}}(r_u)=v_c$ is the M Router's
+last input (Lemma~\ref{lem:mrouter}), as the term $\sum_{t,j}\mathrm{RA}(t,j)\eq(r_u,t)$. Trees~M are the product
+trees of Section~\ref{sec:trees} with the $n$ cycle variables replaced by the $\ell$ M-row variables: one group of
+one tree (the Router's address claim) with $D=2^{\lceil\log_2n\rceil}$ ($D=32$ for $17\le n\le32$, loss
+$3(5\ell+10)+10=15\ell+40$; $D=16$ for $9\le n\le16$); its leaf claims are column claims on the committed $M.T$.
+Its root layer has the Router's row weight $E$: if $\sum_uE(u)\,\mathrm{RA}_{r_t}(u)=e_t$ is false, then outside
+loss 3 per root round ($\ell$) the claims the root layer passes to the next layer are false.
+\end{lemma}
+\begin{proof}
+For Boolean $t$, $\mathrm{mcov}(t)=\sum_j\eq(t,\tau(j))=\sum_j\mathrm{RA}(t,j)$ (in $\K$, the parity of
+$|\tau^{-1}(t)|$). Both sides of $\widetilde{\mathrm{mcov}}(r_u)=\sum_t\eq(r_u,t)\sum_j\mathrm{RA}(t,j)$ are
+multilinear in $r_u$ and agree on the cube, so they are equal. Section~\ref{sec:trees} uses only that the address
+bits are bits and that the number of row variables is fixed; both hold. A layer's rounds have degree 3 for any
+number of trees in the group, so the per-site losses are those of two trees. \emph{Weighted root.} On Boolean
+$u$, $V(0,u)V(1,u)=\prod_i(1+r_{t,i}+\tau_i(u))=\mathrm{RA}_{r_t}(u)$, so the root layer is a sumcheck of
+$\sum_u\gamma E(u)V(0,u)V(1,u)=\gamma e_t$ whose summand has degree $1+1+1=3$ per variable ($E$ is multilinear: a
+sum of scaled $\eq$s and a constant), loss 3 per round as for an $\eq$ weight. At its end point $r'$ the verifier
+evaluates $\tilde E(r')=\sum_rC_r\eq(r,r')+\gamma_c\eq(r_u,r_t)$ from $\zeta$ (the multilinear extension of $E$ is
+the same formula) and checks $\mathrm{fin}=\gamma\tilde E(r')LR$; $L,R$ are the children claims, reduced as before.
+\end{proof}
+\paragraph{The weighted root.} The Router's address claim has no message of its own: the root layer reduces it
+directly. $E$ is computed from $\zeta$, which is absorbed before every challenge $E$ depends on, so the weighted
+root trusts no value the transcript has not bound.
+
+\paragraph{The Router inside DL-B.} DL-B (R~5.10.4) and the Router's $t$ phase are sumchecks over the same $n$
+cycle variables, and they run as one stage. One $\gamma$ site draws DL-B's coefficients and the Router's after every
+input claim of both is absorbed (loss 1), and the $n$ rounds prove $\mathrm{claim}_B+\mathrm{claim}_R=\sum_t[f_B(t)+f_R(t)]$ with
+$\deg f_B=3$, $\deg f_R=2$: loss 3 per round, DL-B's. At $r'_B$ the verifier computes $f_B(r'_B)$ from DL-B's sent
+values (R~5.10.2) and sets the Router's final claim $e_t=\mathrm{fin}-f_B(r'_B)$, which Trees~M's root reduces.
+A false DL-B value is caught by DL-B's $\kappa$ outputs (Lemma~\ref{lem:mlayers}); a false $e_t$ by Trees~M. The
+Router's $\zeta$ for $\mathrm{rv1},\mathrm{rv2}$ are DL-B's sent values (one value per column, compressed once by
+$\kappa_6$ into the claims both stages need); the Router's other sources are compressed by DL-B's $\kappa_6$ and by
+$\kappa_4$, DL-B's last site.
+
+\begin{lemma}[DL-B with the M Router]\label{lem:dlbrouter}
+Fix the witness (the bit table, including the M table and $\tau$). Suppose some input claim of the joint stage is
+false: one of DL-B's claims, one of the Router's $m$ routed claims, or CPU Spartan's claim
+$\widetilde{\mathrm{mcov}}(r_u)=v_c$. Then, outside losses $1$ ($\gamma\in\K^{13+m+1}$), $3$ per joint round ($n$),
+$7$ ($\kappa_7$), $6$ ($\kappa_6$) and $4$ ($\kappa_4$), some output claim of the stage is false. The output claims are
+DL-B's claims (R~5.10.2: its $\kappa$-compressed virtual sources and its committed columns at $r'_B$, among them
+$\mathrm{rv1},\mathrm{rv2}$ at $(\kappa_6\|r'_B)$, which serve the Router too), the Router's $D.\mathrm{rest0}$ at
+$(\kappa_6\|r'_B)$, $\mathrm{wv}$ at $(\kappa_6\|r'_B)$ and $\mathrm{rom3}$ at $(\kappa_4\|r'_B)$, and the weighted address
+claim $\sum_jE(j)\,\mathrm{RA}_{r'_B}(j)=e_t$ with $e_t=\mathrm{fin}-f_B(r'_B)$, where $f_B(r'_B)$ is DL-B's final value
+computed from DL-B's sent values. DL-B's own final identity ($\mathrm{fin}=f_B$ when DL-B runs alone, as for $P=0$) is
+not checked in the stage: it is checked only through the weighted address claim, by Trees~M's root
+(Lemma~\ref{lem:mcover}).
+\end{lemma}
+\begin{proof}
+\emph{Batching.} Every input claim of both lists is absorbed before $\gamma$. The claimed sum
+$\mathrm{claim}_B+\mathrm{claim}_R=\sum_i\gamma^B_iv^B_i+\sum_i\gamma_iv_i+\gamma_cv_c$ and the true value of
+$\sum_t[f_B(t)+f_R(t)]$ (DL-B's summand of R~5.10.2 and the Router's $t$-phase summand of
+Lemma~\ref{lem:mrouter}, both from the true witness) are linear forms in the independent uniform $\gamma$; if an
+input claim is false they differ except with probability $1/|\K|$ (loss 1, for any number of claims).
+\emph{Joint rounds.} $f_B$ has degree 3 and $f_R$ degree 2 per variable, so their sum has degree $\le3$; if the
+claimed sum is false, then except with loss 3 per round $\mathrm{fin}\ne f_B^*(r'_B)+f_R^*(r'_B)$, the true values at the
+end point: $f_B^*(r'_B)$ is DL-B's final identity evaluated at the true source values, and
+$f_R^*(r'_B)=\sum_jE^*(j)\,\mathrm{RA}(r'_B,j)$ with $E^*$ the row weight of M~M7 step~3 computed from the true
+source values at $r'_B$ (Lemma~\ref{lem:mrouter}).
+\emph{Values.} The prover then sends DL-B's source values and the Router's 144 extra values ($D.\mathrm{rest0}$,
+$\mathrm{wv}$, $\mathrm{rom3}$); the Router's $\zeta$ for $\mathrm{rv1},\mathrm{rv2}$ are DL-B's values. If every sent
+value is true, then $f_B(r'_B)=f_B^*(r'_B)$ and $E=E^*$, so
+$e_t=\mathrm{fin}-f_B(r'_B)\ne f_R^*(r'_B)=\sum_jE(j)\,\mathrm{RA}(r'_B,j)$: the weighted address claim is false.
+Otherwise some sent value is false. All of them are absorbed before $\kappa_7$, and every source block is compressed
+by the $\kappa$ of its width (DL-B's committed columns are sent individually and become column claims directly):
+by the intersection argument of Lemma~\ref{lem:kappa} (as in Lemma~\ref{lem:mlayers}), the $\kappa$-compressed claim
+of a block with a false value is false except on that $\kappa$'s bad set, losses 7, 6 and 4. Those claims are output
+claims: DL-B's, $D.\mathrm{rest0}$ (Mosaic), $\mathrm{wv}$ (register Twist), $\mathrm{rom3}$ (Shout).
+\emph{Sites.} $\gamma$ follows DL-A's last $\kappa_6$ in one run (loss $6+1=7$, 3 bits, rate $2^{-128.19}$); the
+joint rounds grind 2 bits each (loss 3); $\kappa_7$ and $\kappa_6$ grind 3 bits; $\kappa_4$ is the stage's last and
+shares its run with Trees~M's first $\gamma$ (loss $4+1=5$, 3 bits, rate $2^{-128.68}$).
+\end{proof}
+Together, Lemma~\ref{lem:dlbrouter} and Lemma~\ref{lem:mcover} (the weighted root) ensure that a false input claim
+leaves a false claim for a later stage, either a $\kappa$-compressed one or Trees~M's leaf claims on $M.T$. The
+adversarial test \texttt{madv\_routing::t1} exercises the first case: wv values chosen to keep the weighted claim
+true pass the joint stage and Trees~M, and the frontend rejects at the register Twist, which consumes the false wv
+claim.
+
+\paragraph{Coverage.} Coverage has no sumcheck and no message of its own: a false mcov claim is caught by the joint
+stage's batching (loss 1), and DL-B's $\kappa_4$ precedes Trees~M's first $\gamma$ directly and grinds 3 bits
+(Lemma~\ref{lem:dlbrouter}); the census pins the non-fresh first $\gamma$. Lemma~C reads $\mathrm{mcov}$, which the
+Router certifies.
+
+\paragraph{CPU-side sites.} DL-C has the source block \texttt{rom3} and the site $\kappa_4$ (loss 4, grinding 3
+because it is DL-C's last $\kappa$ and opens the run with Shout's $\gamma$, loss 5; with $\lceil\log_2 lw\rceil=2$
+bits that run would be at $5\cdot2^{-130}=2^{-127.68}$). Shout takes 12 claims (11 for $P=0$), the register Twist 7
+claims with 3 value points (the Router's $\mathrm{rv1},\mathrm{rv2}$ are DL-B's claims and its $\mathrm{wv}$ shares
+DL-B's point; the base list for $P=0$), and Mosaic's list gains the M claims of M~M11, among them the $n$ leaf claims
+of the one Trees~M tree (Section~\ref{sec:mext-rom}); none of these changes a loss. Spartan's $\tau$, the row counts'
+padding ($2^7$ $\F_2$ rows, $2^5$ $\K$ rows) and every other site are unchanged.
+
+\subsection{The ROM specialization}\label{sec:mext-rom}
+
+\paragraph{The rule (M~M15).} $P\subseteq\{0,\dots,12\}$ is the bitwise OR of the \texttt{mop} fields of the
+ROM rows that \texttt{Rom::new} builds from the public image; prover and verifier compute it, the proof
+never carries it. For $P\ne0$ the M circuit $C_M(n,P)$ is the full circuit with $k_o:=0$ for every $o\notin P$:
+every guard of M~M5 (a sum of $k$ columns, an sg column or $\mathrm{const}$) loses its absent $k$ columns, and a
+case whose guard becomes empty is deleted; every $A$ and $B$ list of $R128_M$ loses its absent $k$ columns (only
+\texttt{m.ov.op} has $k$ in $B$), and a row whose $A$ becomes empty is the true row $0=0$ in its old slot; $R2_M$
+has no $k$. The blocks, the committed components, the product stage, the M Router's sources and its mcov term, and
+Trees~M are unchanged. Each definition layer derives its source set $S$, its $\kappa$ sites and its output claims
+from $C_M(n,P)$ by the unchanged rule. For $P=0$ there is no M table, no M stage and no M component; $\ell:=0$ and
+the verifier accepts CPU Spartan's claim on $\mathrm{mcov}$ only with value $0$.
+
+Write $k^*(j):=\mathrm{rom3}(\tau(j))$ for the \texttt{mop} field at the cycle of M-table row $j$.
+
+\begin{lemma}[ROM specialization]\label{lem:rom-spec}
+Fix the extracted table and its completion.
+\begin{enumerate}[label=(\roman*),leftmargin=*]
+\item (S1) For every $o\notin P$ and every row $j$, $k^*_o(j)=0$.
+\item (S2) If $P\ne0$, on every row $j$ whose Router columns are the CPU values at $\tau(j)$, every $R2_M$ and
+$R128_M$ row and every M-block definition of $C_M(n,P)$ holds iff the corresponding row or definition of the full
+circuit holds with $k=k^*(j)$. In particular the completion's DL-M blocks equal the full circuit's definitions, and
+$R^{\mathrm M}_\app(G)$ for $C_M(n,P)$ is the full circuit's $R^{\mathrm M}_\app(G)$.
+\item (S3) If $P=0$, then $g_m(t)=0$ for every cycle $t$, and $R^{\mathrm M}_\app(G)$ (with $\mathrm{mcov}\equiv0$)
+implies the RV64IM execution.
+\end{enumerate}
+\end{lemma}
+\begin{proof}
+(i) $\tau(j)$ is the committed bit vector $M.T(j)$ with the bits $\ge n$ forced to 0 by \texttt{m.tau\_zero}, so
+it is a cycle $t<T$; $\mathrm{rom3}(t)$ is the \texttt{mop} field of the public ROM row at $\mathrm{fetch}(t)$
+(Shout, E Lemma~B level~2); every ROM row's \texttt{mop} is a subset of $P$.
+(ii) A guard, and an $A$ or $B$ list of $R128_M$, is an $\F_2$-linear form in its columns; removing $k_o$ from it
+substitutes $k_o=0$, and a deleted case had guard 0, so its term was 0. The specialized forms read only $k_p$,
+$p\in P$, which equal $k^*_p(j)$ on such a row (M Router, Lemma~\ref{lem:mrouter}, RA one-hot); the full forms at
+$k^*(j)$ read $k^*_o(j)=0$ for $o\notin P$ by (i). The completion defines each DL-M block by its specialized
+definition, which by the same substitution equals the full one at $k^*(j)$; deleting terms keeps an $\F_2$
+polynomial in bits, so Booleanity (Lemma~\ref{lem:im-bool}) is unchanged.
+(iii) $g_m=n\cdot\bigoplus_{f<13}\mathrm{rom.mop}[f]$ and $\mathrm{rom.mop}$ at every cycle is a ROM row's field,
+hence 0. \texttt{m.cover} is then $0=0$ for any $\mathrm{mcov}$, and the verifier's check fixes
+$\widetilde{\mathrm{mcov}}(r_u)=0$, the zero column's value. No cycle is an M cycle; an M word with
+$\mathrm{rd}=x_0$ is a no-op handled by the CPU rows (E, ``Other cycles''); every other cycle is covered by the
+base refinement argument. The M block defines no CPU column except $\mathrm{mcov}$.
+\end{proof}
+
+\begin{corollary}[Soundness under specialization]\label{cor:rom-spec}
+For every $P\ne0$, Lemmas~C and~M and the M-cycle step of E hold for $C_M(n,P)$ as for the full circuit; hence
+$R^{\mathrm M}_\app(G)$ for $C_M(n,P)$ implies the RV64IM execution. The frontend reductions for $C_M(n,P)$ are
+instances of Lemmas~\ref{lem:mspartan}--\ref{lem:dlbrouter} and Proposition~\ref{prop:bz-m9}; every site's loss is at
+most the full circuit's, and the sites that disappear only remove loss.
+\end{corollary}
+\begin{proof}
+For an M cycle $t$, coverage (Lemma~C) gives a row $j$ with $\tau(j)=t$; its Router columns are the CPU values at
+$t$ and $k^*(j)=\mathrm{mop}(t)=e_p$ with $p\in P$; by (S2) the specialized rows at $j$ are the full rows with
+$k=e_p$, which is Lemma~M's hypothesis for $p$. Padding rows and rows at cycles with $g_m=0$ need no separate
+claim: (S1) and (S2) hold on every admitted row, so the full circuit's argument applies to them unchanged. The reductions see a smaller definition set: the degrees are unchanged
+or lower and the implementation keeps the declared degrees, so the losses are those of the full circuit's sites
+that remain.
+\end{proof}
+
+\paragraph{What the transcript keeps.} The source sets reduce to $S_{\rm DL\text{-}M1}=\{cc,M.C1,M.C2,a,b,E,sg\}
+\cup\{y,k\}$ if $P$ contains a division, and $S_{\rm DL\text{-}M2}=\{x,y,M.Q,k\}\cup\{w\}$ if $P$ contains a
+multiplication $\cup\,\{cc,M.R,M.C3\}$ if a division $\cup\,\{M.C2\}$ if a signed division (E's $\mathrm{sd}$ case
+reads $\mathrm{ov}=C2_{63}$). So DL-M1's $\kappa_4$ (loss 4, 2 bits, alone in its run) exists iff $P$ has a
+division; DL-M1's $\kappa_6,\kappa_3$ and DL-M2's $\kappa_6,\kappa_4$ always exist; the $\gamma$ element counts of
+DL-M1 (5) and DL-M2 (12) are fixed, the M Router has $m\in\{10,12,13\}$ routed claims (plus mcov), and Mosaic's list
+has one claim fewer than for the full set when $P$ has divisions but no signed one, and three fewer when $P$ has no
+division. The transcript depends on $P$ only through (multiplication?, division?, signed division?): the 8191
+nonempty sets form five classes, and every one has the full set's multi-site squeeze runs. The classes are:
+multiplication and signed division (the full set's and divrem's class; $m=13$; 7440 sets), multiplication and
+unsigned divisions only ($m=13$; 465), signed division without multiplication ($m=12$; 240), unsigned divisions only
+($m=12$; 15), and multiplication without division ($m=10$, $\Sigma L-4$; 31, among them bignum-mul's
+$\{\mathrm{MUL},\mathrm{MULHU}\}$).
+
+\paragraph{Binding.} The parameter-set identity hashes $m_{\rm circuit}(P)$, the framed digest of the tag
+\texttt{magnetar/rv64m/m-circuit}, the M manifest digest and $P$ (16 bits), inside the circuit-manifest digest, and
+$\ell=0$ iff $P=0$ (M~M12).
+Soundness does not rely on it, because the verifier derives $P$ from the ROM it builds and uses $C_M(n,P)$
+itself; the binding makes a proof for another operation set fail from the first absorbed byte.
+
+\begin{theorem}[Frontend segment with the M extension]\label{thm:frontend-m}
+Fix any bit table $G$ of the shape for $(n,\ell,P)$ with $R^{\mathrm M}_\app(G)$ false, and the public statement.
+In the stage order of M~M11 (with stages 5a--5d and the Router's part of stages 10 and 10a absent for $P=0$)
+with the routing of R~5.0, the frontend
+satisfies the hypotheses of Lemma~\ref{lem:defect} with the per-site losses of the ledger, those of the product stage
+(stage~5b) being BitZ's (Section~\ref{sec:bitz}). Its interactive error is at most
+$\kappa_0+\Sigma L(n,\ell,P)/2^{128}$, where $\kappa_0$ is the product stage's projection error
+(Lemma~\ref{lem:bz-round1}; with a pair table, plus the pair stage's, Proposition~\ref{prop:bc-pairs}; none for
+$P=0$) and $\Sigma L$ is the sum of the per-site losses without $\kappa_0$; and in the ROM (B2) of
+Theorem~\ref{thm:block} holds for its squeeze runs with $\alpha_a\le2^{-128}$.
+\end{theorem}
+\begin{proof}
+As for Theorem~\ref{thm:frontend}. The defect also includes a violated M row (tested by M-Spartan's
+$\tau_M$) and a violated product relation (tested by the product stage from its first challenge on); both are
+properties of the fixed table and persist until their tests. The claim flow is acyclic (M~M11 table; E, Lemma~B
+extended), every claim is absorbed before its batching coefficient, the M Router takes exactly one mcov claim, every M
+claim is taken by its owner, and the pool is empty after Shout. Each stage is covered by
+Lemmas~\ref{lem:spartan}, \ref{lem:mspartan}, Proposition~\ref{prop:bz-m9}, Lemmas~\ref{lem:kappa},
+\ref{lem:mlayers}, \ref{lem:dlbrouter} (DL-B with the M Router, which uses Lemma~\ref{lem:mrouter} for the
+Router's summand), \ref{lem:mcover} (Trees~M, whose weighted root also checks DL-B's final identity),
+\ref{lem:rom-spec}, Corollary~\ref{cor:rom-spec} and the lemmas of the base execution argument
+(Section~\ref{sec:frontend}). For $P=0$ the only new check is the mcov claim against 0 (no challenge). At the end only Mosaic's
+claim $\tilde G(r_G)=v_G$, $r_G\in\K^{n_G}$, remains, which is the opening's width-1 claim.
+\end{proof}
+$\Sigma L$ has closed forms per protocol: Section~\ref{sec:rv64imac} (the RV64IMAC protocol) and
+Section~\ref{sec:kind1} (kind~1). For every $P\ne0$ it is the full operation set's minus $4[P$ has no division$]$.
+
+\subsection{EEI cross-reference}\label{sec:mext-eei}
+
+E proves that $R^{\mathrm M}_\app(G)$ implies the RV64IM execution; this report depends on it as on the base
+refinement argument (Section~\ref{sec:eei}).
+\begin{itemize}[leftmargin=*]
+\item \emph{P2} (M~M2), stated per word class: a non-M word keeps the row of the base execution argument; an M word
+  compiles to the M row, with $\mathrm{mop}=e_{\rm op}$ if $\mathrm{rd}\ne x_0$ and $\mathrm{mop}=0$ if
+  $\mathrm{rd}=x_0$. It is a property of the public ROM, \textbf{implemented} in
+  \texttt{Rom::new} (\texttt{rom::check\_p2}, fail closed), like P1. The \texttt{mop} bit order differs from the
+  reference executor's \texttt{MOp} order; the one mapping is \texttt{rom::MOP\_BITS}.
+\item \emph{Lemma~C}: \texttt{m.cover} forces every M cycle to be the cycle of an odd, hence nonzero, number of
+  M rows; parity suffices because the M table only checks and never defines a CPU value other than
+  $\mathrm{mcov}$.
+\item \emph{Lemma~M} proves $w=\mathrm{op}(x,y)$ for each of the 13 operations from the M rows and the product
+  relation (Definition~\ref{def:rapp-m}), including the exact integer product (Section~\ref{sec:bitz}), the two
+  sign corrections, the W extensions, division
+  by zero (\texttt{m.div0}, with $\mathrm{nzd}$ read from the CPU adder's carries), the 64-bit overflow
+  (\texttt{ov} and its four rows; with $\mathrm{ov}=0$ no witness exists), the canonical remainder (one carry
+  chain with carry-in $s_x$ against $\hat Y$, which is $y'-1$ on unsigned and $|y'_s|-1$ on signed divisions;
+  $z_R$ for a zero remainder of a negative dividend) and the unsigned no-wrap.
+\item \emph{The CPU adder premise}: on M cycles the ROM sets $\mathrm{ra1}=\mathrm{rs2}$, $\mathrm{use\_imm}=1$,
+  $\mathrm{imm}=2^{64}-1$, so the committed carries are those of $y+(2^{64}-1)$ (M~M3 item 6). This is a CPU
+  R1CS fact on every cycle, read by the M Router.
+\item \emph{ROM specialization}: E, Lemmas~S1--S3, as in Lemma~\ref{lem:rom-spec}.
+\end{itemize}
+
+\subsection{Sites and squeeze runs}\label{sec:mext-ledger}
+
+The ledger enumerates every frontend site in transcript order with an explicit flag for ``a prover message or nonce
+was absorbed since the previous challenge'', derives the squeeze runs from it, and checks the per-query target at
+every site and every run, for the full operation set, every nonempty operation-set class (one enumeration each),
+$P=0$, every $n=9..32$ and every $1\le\ell\le n-1$ (for $9\le n\le16$ Trees~M has $D=16$), and the placement rule of
+M~M12 (Section~\ref{sec:mext-pcs}). The DL-M source sets are derived from a block-level transcription of M~M5's
+normalized guard lists (not taken from the implementation). The census (\path{tests/fs_census_rv64imac.rs}) compares the
+implemented verifier site by site against the ledger, which lists the full site lists of the census configurations,
+so it pins every site. Tables~\ref{tab:mext-sites} and~\ref{tab:mext-runs} list the sites and runs the M extension adds
+or changes; the totals per configuration are in Sections~\ref{sec:rv64imac} and~\ref{sec:kind1}.
+
+\begin{center}\small
+\begin{longtable}{p{0.15\linewidth}p{0.47\linewidth}p{0.08\linewidth}p{0.08\linewidth}p{0.1\linewidth}}
+\caption{Frontend sites the M extension adds or changes (full operation set, without a pair table); the last column
+is the loss each stage adds, with BitZ's $\Lambda(t,s)$ of Section~\ref{sec:bitz}. $\ell=\log_2 n_m$. Coverage has
+no site (folded into the M Router).}\label{tab:mext-sites}\\
+\toprule
+Stage & Site & $L$ & $b$ & $\sum L$\\
+\midrule\endfirsthead
+\toprule
+Stage & Site & $L$ & $b$ & $\sum L$\\
+\midrule\endhead
+M-Spartan & $\tau_M$ ($\ell+12$); K rounds $\times4$; $\lambda_M$; rows $\times\ell$; F2 rounds $\times8$; $\rho_M$; inner $\times11$ & $\ell+12$; 3; 1; 3; 3; 1; 2 & $\lceil\log_2(\ell+12)\rceil$; 2; 0; 2; 2; 0; 1 & $4\ell+72$\\
+M9$'$ (BitZ) & fpcheck, $\rho$, Round~1, GKR, post-GKR (Proposition~\ref{prop:bz-m9}) & & & $4\ell+2+\Lambda(t,s)$\\
+DL-M1 & $\gamma$ (5); rounds $\times\ell$; $\kappa_6$; $\kappa_4$ (iff $P$ has a division); $\kappa_3$ & 1; 3; 6; 4; 3 & 0; 2; 3; 2; 2 & $3\ell+14$\\
+DL-M2 & $\gamma$ (12); rounds $\times\ell$; $\kappa_6$; $\kappa_4$ & 1; 3; 6; 4 & 0; 2; 3; 3 & $3\ell+11$\\
+DL-B with the M Router & $\gamma$ (DL-B's 13, the 13 routed claims and mcov: one site); joint rounds $\times n$ (DL-B's); $\kappa_7$, $\kappa_6$ (DL-B's); $\kappa_4$ (added; last) & 1; 3; 7, 6; 4 & 0; 2; 3, 3; 3 & $4$\\
+Trees M & $D=32$, 1 tree, $l=5..1$: $\gamma$ (the first follows DL-B's $\kappa_4$), rounds $\times(5-l+\ell)$ (the root's with the Router's row weight), $\sigma$ & 1, 3, 1 & 0, 2, 1 & $15\ell+40$\\
+DL-C & $\kappa_4$ (added; last) & 4 & 3 & 4\\
+Mosaic & one more round when $\ell\ge n-4$ & 2 & 1 & $2[\ell\ge n-4]$\\
+\bottomrule
+\end{longtable}
+\end{center}
+
+\begin{table}[h]\centering\small
+\caption{Multi-site squeeze runs the M extension adds or changes (full operation set, without a pair table). The
+base execution argument's other runs are unchanged, except that (DL-B $\kappa_6$, register $\gamma$) is not a run:
+Trees~M's leaf values precede the register Twist's $\gamma$. For $9\le n\le16$ Trees~M has three runs instead of
+four.}\label{tab:mext-runs}
+\begin{tabular}{p{0.55\linewidth}rrrr}
+\toprule
+Run & count & $L_{\rm run}$ & gate & rate\\
+\midrule
+DL-C $\kappa_4$ (its last $\kappa$), then Shout $\gamma$ & 1 & 5 & 3 & $2^{-128.68}$\\
+last K-row round of M-Spartan, then $\lambda_M$ & 1 & 4 & 2 & $2^{-128}$\\
+DL-M1 $\kappa_3$, then DL-M2 $\gamma$ & 1 & 4 & 2 & $2^{-128}$\\
+DL-B $\kappa_4$, then Trees M $\gamma_5$ & 1 & 5 & 3 & $2^{-128.68}$\\
+Trees M $\sigma_l$, then $\gamma_{l-1}$ ($l=5..2$) & 4 & 2 & 1 & $2^{-128}$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{The PCS}\label{sec:mext-pcs}
+
+\paragraph{Protocol and parameters.} The M extension changes no PCS protocol, parameter, catalog row or grinding
+plan. Hence Theorem~\ref{thm:pcs}, Table~\ref{tab:pcs-params}, Table~\ref{tab:sis} and every PCS figure of this
+report apply unchanged, and the certified catalog rows $2^{18}..2^{26}$ are those of the base execution argument.
+
+\paragraph{Size and carriers.} The committed layout follows the placement rule of M~M12 (sort by size, PI last,
+each component at the next multiple of its size); the bases are defined by the rule. With the RV64IMAC protocol's
+232 committed CPU bits per cycle (Section~\ref{sec:rv64imac}), the sorted components pack without gaps and end at
+$232\cdot2^n+416\cdot2^\ell$, and PI starts at the next multiple of $2^{10}$, so
+$|G|_{\rm used}=232\cdot2^n+416\cdot2^\ell+1024$ for $\ell\ge5$, with gaps of 192, 384, 768 and 512 bits before PI
+for $\ell=1..4$. The gaps change no $n_G$ (all such $\ell$ are $\le n-5$) and the implementation's $\ell\ge8$ never
+has one. So $n_G=n+8+[\ell\ge n-4]$ and $N=2^{n_G-7}$; for $P=0$, $n_G=n+8$. The layout does not depend on $P\ne0$.
+Kind~1's layout of $G$ is J10.2's (Section~\ref{sec:kind1}).
+For $n\in\{17,\dots,24\}$, $N\in\{2^{18},\dots,2^{26}\}$, and every such row is certified (\texttt{wide-c-v1},
+$C=256$ up to $2^{23}$, $512$ at $2^{24}$, $1024$ at $2^{25}$ and $2^{26}$; every SIS instance $\ge169.07$; every PCS
+address $\le2^{-128}$, Table~\ref{tab:pcs-summary} and the PCS site ledger at $2^{26}$: 554 sites, error
+$2^{-115.93}$, margin 0); larger $n$ use the rows of Section~\ref{sec:bitz-sizes}. The carrier count crosses one power
+of two relative to an image without M operations exactly when $\ell\ge n-4$ (more than about $T/32$ M cycles);
+$\ell=n$ (more than $T/2$ M cycles) would need $N=2^{n+3}$ and is excluded. The width-1 seam (Lemma~\ref{lem:switch})
+is unchanged with $r_G\in\K^{n_G}$: 7 bit coordinates and $n_G-7$ carrier coordinates.
+
+\subsection{Requirements R1--R7}\label{sec:mext-req}
+
+\begin{enumerate}[leftmargin=*,label=R\arabic*.]
+\item The opening follows Mosaic on $\tilde G(r_G)=v_G$ with $r_G\in\K^{n_G}$.
+\item The separator, spec version and parameter-set tag are the protocol's (Sections~\ref{sec:rv64imac}
+  and~\ref{sec:kind1}). The parameter-set identity hashes $(n,L,\ell)$, the circuit-manifest digest of the CPU
+  manifest and $m_{\rm circuit}(P)$ (which binds $P$), BitZ's profile and $\ell'$ (Section~\ref{sec:bitz}), and the
+  PCS geometry identity for $N=2^{n_G-7}$ (logical length $2^{n_G}$, $\ell_{\rm PCS}=1$, $C(N)$, \texttt{wide-c-v1}).
+  The verifier computes $\ell$, $n_G$ and $P$ from its trusted parameters and its own ROM, never from the proof.
+\item As R3 of Section~\ref{sec:changes}.
+\item One binary group, one polynomial of $N=2^{n_G-7}$ carriers, word width 1, $C(N)$ columns, for the admitted
+  $n$ (Section~\ref{sec:bitz-sizes}) and $\ell\in\{0\}\cup[8,n-1]$ ($\ell=0$ iff $P=0$).
+\item The \texttt{wide-c-v1} row and grinding plan for $N$, keyed by $N$ (not $n$) in \texttt{pcs.rs}
+  (\texttt{pcs::log\_carriers}, \texttt{columns::GLayout}). Pins: the certified rows of Section~\ref{sec:bitz-sizes}.
+  The $2^{26}$ row has row digest \texttt{dedf41b4\ldots2d88}, re-derived by \texttt{e2e\_bench --pins}; plan digest
+  \texttt{429ccbef\ldots861f}; catalog SHA-256 \texttt{0fb8366e\ldots aeb8}. The PCS
+  is the pinned Akita revision.
+\item The implementation's transcript must equal the ledger site by site (\texttt{fs\_census}: the full set, the
+  specialized operation sets and images without M operations, against the enumeration), and a proof made under
+  another operation set $P$ must be rejected (the op-set binding tests).
+\item The verifier builds the ROM through \texttt{Rom::new}, which enforces P1 and P2 (\textbf{implemented},
+  \texttt{rom::check\_p2}); it derives $P$ from that ROM, builds $C_M(n,P)$ (or runs no M stage for $P=0$, checking
+  the mcov claim against 0), and admits $8\le\ell\le n-1$ for $P\ne0$.
+\end{enumerate}
+
+\paragraph{Implementation obligations.} Lemma~\ref{lem:rom-spec} relies on Shout binding $\mathrm{rom3}$ at every
+cycle to the public ROM and on \texttt{m.tau\_zero}; the implementation must derive $P$ from the same table the
+verifier uses for Shout. The arch-test harness fails closed only under \texttt{BINARY\_JOLT\_REQUIRE\_ACT=1} (M~M14); an
+evidence run must set it, since a run that skips the 6,656 operand vectors is not evidence.

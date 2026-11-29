@@ -1,0 +1,79 @@
+\section{Module-SIS inventory at malicious radii}\label{sec:sis}
+
+Every SIS collision output of the extractor of Theorem~\ref{thm:pcs} lands in one of the
+instances below (its other collision output, a collision of the 256-bit last-block digest, is a
+hash collision, not an SIS instance). Target (ii) requires each to have at least 169 modeled quantum bits
+(\texttt{Quantum169BitADPS16}) at its verifier-enforced radius. The schedule instances
+($46$ per row, $N=2^{18}..2^{26}$, \texttt{wide-c-v1}) and the B, D and q24 cells were estimated
+by a probe run on the pinned Akita revision; the rows $2^{27}..2^{32}$ are inventoried with their
+certification (Sections~\ref{sec:bitz-sizes} and~\ref{sec:bitz-blocks}).
+
+\begin{center}\small
+\begin{longtable}{p{0.27\linewidth}p{0.13\linewidth}rp{0.14\linewidth}p{0.13\linewidth}p{0.13\linewidth}}
+\caption{Induced instances (all $N$). ``$\ge169.07$'' is the estimator's proven-pruned
+lower bound (it stops once 169 is certified).}\label{tab:sis}\\
+\toprule
+Instance (role) & ring, modulus & rank & width & radius & quantum bits\\
+\midrule\endfirsthead
+\toprule
+Instance (role) & ring, modulus & rank & width & radius & quantum bits\\
+\midrule\endhead
+q24 root $A$: source comparison (Lemma~\ref{lem:compare}) & $\Z_q[Y]/\Phi_{1944}$, $q=14{,}253{,}409$ & 3 & $m=256..8192$; $16384$ at $2^{26}$ (all of $256..65536$ estimated) & $\ell_\infty$ $1{,}506{,}960$ & $\ge169.07$\\
+outer B: image digits & $\Z_P[X]/(X^{64}+1)$ & 2 & $243C$: $62{,}208$; $124{,}416$ ($2^{24}$); $248{,}832$ ($2^{25},2^{26}$) & $\ell_\infty$ 7 & $\ge169.07$\\
+D: the $U$ table & $\Z_P[X]/(X^{64}+1)$ & 2 & $\lceil162C/64\rceil$: $648$; $1{,}296$; $2{,}592$ & $\ell_\infty$ 7 & $\ge169.07$\\
+(not used) rank-1 B & $\Z_P[X]/(X^{64}+1)$ & 1 & $124{,}416$ / $248{,}832$ & $\ell_\infty$ 7 & $157.15$ / $141.78$: below target\\
+outgoing witness (fold 0): A, B, D, compressions & $X^{128/256/512}+1$, $X^{64}+1$, $X^{32,16}+1$ mod $P$ & 1--3 & per row & $\ell_\infty$ up to $835{,}380$ & $\ge169.07$\\
+typed setup prefix (consumed at level 1): A, B, compressions & mod $P$ & 1--5 & up to $262{,}144$ & $\ell_\infty$ up to $3{,}422{,}551{,}860$ (rank 3, $d=256$, width $9216$ at $2^{25},2^{26}$) & $\ge169.07$\\
+ordinary suffix folds 1--6: A, B, D, setup prefix, compressions & mod $P$ & 1--10 & per row & $\ell_\infty$ up to $427{,}818{,}804$, or $\ell_2^2$ & $\ge169.07$; L2 rows $173.575$--$208.29$\\
+terminal A & $\Z_P[X]/(X^{64}+1)$ & 4 & 256 & $\ell_2^2=2^{45}$ & 184.175\\
+\bottomrule
+\end{longtable}
+\end{center}
+
+\paragraph{Minimum.} Every instance meets 169 at every row $2^{18}..2^{26}$: the $\ell_\infty$ instances all report the certified lower bound $169.07$;
+the smallest finite estimate is $173.575$ bits ($d=64$, rank 4, $\ell_2^2=2^{46}$; width 512 at the
+second-to-last suffix level for $N\le2^{24}$, width 1024 at recursive fold 2 for $2^{25}$, $2^{26}$).
+Rank~2 at q24 would give $126.14$ and is not used. B must stay rank 2: a rank-1 B would fail at
+every $C\ge512$ (the code fixes rank 2 for P128, \path{digit_commitment_rank}, and the manifest
+labels bind it); the rank-2 B/D envelope was also estimated at widths $2^{20}..2^{26}$, all
+$\ge169.07$.
+
+\paragraph{Reproduction.} The probe runs the real \path{binary_root_grinding_plan},
+\path{estimate_schedule_security} and the estimator cells (\texttt{--features labinius-sis}) on the nine
+\texttt{wide-c-v1} catalog rows; its output (geometry, 5{,}050 plan runs, 9 plan digests, 414 SIS instances,
+51 cells) agrees on every row, and its geometry rows equal an independent recomputation of the row bounds.
+The plan digests and the whole SIS inventory derive from the catalog rows through that code.
+
+\paragraph{Radii.} The q24 radius $4\Gamma\Delta$ uses the verifier-enforced response
+interval $[-2340,1755]$ and the support cap $46$; it is independent of $m$. B and D compare
+two digit tables in $[-4,3]$ (difference at most $7$). The suffix radii are those of the
+schedule's collision inventory, derived by Akita from the verifier-enforced caps (Akita
+Theorem~10.29: ``every accepted coefficient route supplies the certified response envelope
+used in its collision inventory''). One was re-derived from the verifier-enforced caps: at $N=2^{23}$ the
+outgoing witness of recursive fold 0 (final group A; ring degree 512, rank 1, width 1024) has
+radius $2\cdot(2\cdot51)\cdot(2^{12}-1)=835{,}380$, where $51=31+2\cdot10$ is the $\ell_1$ norm the
+verifier's own sampler fixes (\path{fold_draw.rs:206-221}) and $4095$ is the diameter of three
+balanced base-16 digits enforced by the range check (\path{precommitted.rs:307-316},
+\path{norm_bound.rs:227-254}); it is the weak-opening comparison radius, which dominates the
+mixed exact/weak comparison ($4{,}503$), and it equals the inventory value. The other suffix radii
+come from the same code path and were not re-derived one by one.
+
+\paragraph{Admission gap (not a soundness gap).} The binary instances have no runtime SIS
+admission: $A$'s rank is frozen at 3 and B/D at 2 (\texttt{commitment\_manifest.rs:21-31},
+\texttt{binary\_setup.rs:97-99}); the evidence is the estimator records above. A runtime
+admission over the exact pinned tree must bind them (open).
+
+\paragraph{Structured-ring caveat.} Every figure in this section is a lattice-estimator figure for unstructured
+Module-SIS of the stated rank over the stated ring and modulus: the estimator prices no attack that uses the rings'
+algebraic structure (the cyclotomic $\Phi_{1944}$ of the q24 root $A$, the power-of-two cyclotomics of the outer
+levels, their subfields, or the trinomial source ring $\Z[Z]/(Z^{162}+Z^{81}+1)$). Upstream Akita states the same
+caveat for its q24 certificate (``parameter support in that model, not full protocol security''; the
+structured-ring assumption remains open), and upstream makes no security claim for the binary-source / LaBinius route
+at all. Target~(ii) is therefore an estimator assumption per instance, under that open structured-ring assumption; it
+is not a hardness proof.
+
+\paragraph{The binding margin (open design decision).} At the large rows the binding instance has
+$169.335$ modeled quantum bits, at $2^{27}$ (Section~\ref{sec:bitz-sizes}) and at $2^{29}$, $2^{30}$, $2^{31}$ carriers
+(the level-1 setup-prefix $A$; Section~\ref{sec:bitz-blocks}): a margin of $0.34$ bits over the target. Whether to
+accept this margin or to raise it at those rows is an open decision of the
+owner; this report does not take it.

@@ -1,0 +1,73 @@
+\section{EEI refinement cross-reference}\label{sec:eei}
+
+Theorem~\ref{thm:frontend} delivers $R_\app(G)$ for the extracted table. The semantic
+step from $R_\app(G)$ to the execution of the RV64I EEI of \texttt{eei.md} is the refinement
+argument of \texttt{eei.md}. This section records how its premises are discharged and where
+this report depends on them; the RV64IMAC protocol and kind~1 amend it as stated at the end.
+
+\begin{center}
+\small
+\begin{longtable}{p{0.27\linewidth}p{0.66\linewidth}}
+\toprule
+eei.md item & Status in this report\\
+\midrule
+Substitution of definitions for rows & The definitions and the rows they replace are the same
+equations (a row-label diff: exactly $64+12$ F2 rows and the F128 members \texttt{xa},
+\texttt{b}, \texttt{static\_cause}, \texttt{reg.ra1/ra2/wa}, \texttt{ram.address}
+removed; only \texttt{c0.we} added). Definition~\ref{def:completion} uses those
+definitions verbatim, so $R_\app$ has the same solutions as the relation with those rows,
+given P1.\\
+Premise P1 ($\mathrm{br\_eq}\cdot\mathrm{use\_imm}=0$ on every ROM row) & Needed for
+soundness: without it the definition $b=\bigoplus_cg_c x_c$ admits $b=\mathrm{rv1}\oplus
+\mathrm{imm}$, which the replaced select rows excluded. The ROM is public and computed by the
+verifier, so P1 is a property of the ROM compiler, not of the adversary. The Python
+generator asserts it per row, and the verifier-side \texttt{Rom::new} fails
+closed on a violating row (\path{assert_b_cases_exclusive}, \path{rom.rs:346,517,617}, with
+tests over random, opcode, illegal and zero-padding words). So P1 holds on every accepted
+run by construction and is not an assumption.\\
+Lemma B (bits, one-hot addresses) & Item 1 (``committed columns are bits'') is discharged
+by the total decoding of Definition~\ref{def:decode}: the extracted
+table is $\operatorname{bit}_{\theta_t}(\phi^{-1}P_V(w_i))\in\F_2$ for every admissible weak
+source, malformed or not. Items 2--7 follow by the acyclic order of E (register addresses
+from committed bits and ROM; $\mathrm{rv1},\mathrm{rv2}$ from those; \texttt{ramaddr} from
+$\mathrm{rv}$-derived words, ROM and committed bits). Consequently every product-tree leaf
+$1+\rho_t+a_t$ equals $\eq(\rho_t,a_t)$ and every $\mathrm{RA}$ in Section~\ref{sec:trees}
+is one-hot, which Theorem~\ref{thm:frontend} uses.\\
+Router copies & Discharged by construction: all consumers of $\mathrm{xa}$ and $b$
+(R1CS $Z_b$, shift Router XA, amount-tree leaves, bitwise layer, DL-A) claim the single
+virtual block, which DL-B proves against one definition.\\
+Items 1--7 (PC width, fetch index, virtual-defined addresses, bounded RAM, no Router
+copies, no phase, register-address width) & Discharged in \texttt{eei.md}; the guarded
+values are bound by definitions instead of rows, with the same equations. Item 4:
+\texttt{ram.address\_bound} remains an R1CS row; the definition of
+\texttt{ramaddr} alone would not exclude high word-index bits.\\
+Evidence & E lists the circuit tests, circuit checks (row-label diff,
+P1 in \texttt{Rom::new}, honest ports on every cycle class), Rust integration evidence
+(shift-Router oracle for \texttt{virtual.xa}, \texttt{exec\_vs\_reference}) and
+adversarial end-to-end tests (forged virtual-defined columns, padding claims, $\kappa$
+sharing, DL claim lists, bitwise layer, merges, fault programs). This report depends on
+them only through the correctness of the implementation, not of the argument.\\
+\bottomrule
+\end{longtable}
+\end{center}
+
+\paragraph{The RV64IMAC protocol (Section~\ref{sec:rv64imac}).} The sections of \texttt{eei.md} on IALIGN $=16$ and
+RV64C and on RV64A amend the items above: \texttt{active} is the linear form $1\oplus\mathrm{halt}$
+(Lemma~\ref{lem:im-subst}), so the inactive cycles are the halted ones; the fetch index of item~2 and Lemma~B is
+$\mathrm{pc}[0{:}16]$ and the register addresses have 6 bits (64 cells, x32..x63 only for A sequences, premise P5);
+there is no cause~0 (Lemma~\ref{lem:im-parity}); premises P3--P5 join P1 and P2 as fail-closed checks of the public
+compiler; under A mode~0 no A word executes (Lemma~\ref{lem:im-mode0}); under A mode~1 the A argument is
+Lemmas~\ref{lem:im-swap}--\ref{lem:im-templates}, with Sail's 8-byte reservation granule. Kind~0 has the same EEI
+and circuit.
+
+\paragraph{Kind 1 (Section~\ref{sec:kind1-eei}).} The kind-1 refinement, against Jolt's tracer, is
+Theorem~\ref{thm:k1a}; it amends Lemma~B (7-bit register addresses, $\mathrm{acc}_{\mathrm{ld}}$,
+$\mathrm{acc}_{\mathrm{st}}$) and replaces the boundary and template lemmas as that section's theorem audit lists.
+
+\paragraph{Why Lemma~B needs the decoding to be total.} If the PCS extracted a
+$\K$-valued (not bit-valued) table, $\eq(k,a(t))$ would not be one-hot and the Twist and
+Shout identities would not describe memory reads; Lemma~B's induction starts from
+``committed columns are bits''. The binary-source decoding returns, for every admissible
+weak source, the $\F_2$-coordinates of the projected carrier, so this base case holds
+unconditionally on the extracted object, and the high carrier coordinates $128..161$
+are fixed by the full comparison key (Section~\ref{sec:pcs-source}).

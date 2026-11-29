@@ -1,0 +1,1483 @@
+{
+ "object": {
+  "worktree": "the audited tree",
+  "HEAD": "20d84a724",
+  "staged_tree": "e0fc0ca741d81d391506a2370c90d7724e5c55d9 (working tree == index, no unstaged changes)",
+  "shape": "binary-claim, N=2^18..2^26",
+  "plans": "docs/security/artifacts/pcs_sites.json"
+ },
+ "levels": {
+  "generic_ordinary_level_Linf": [
+   {
+    "kind": "message",
+    "name": "GroupPoint(h,g) / Openings(h) [public absorb]",
+    "what": "re-absorb each group's opening point and claimed opening as public values: group 0 = setup-prefix claim (point = predecessor Stage 3 challenges, value = predecessor setup_prefix_eval) when the level has a setup-prefix group, last group = witness claim (point = predecessor Stage 2 point, value = predecessor witness_eval)",
+    "file_line": "crates/akita-verifier/src/fold/suffix.rs:117-195 (packing: stages/opening_claims/coefficient_packing.rs:115-130; single field: fold/suffix.rs:160-175)"
+   },
+   {
+    "kind": "message",
+    "name": "OpeningPayload(h)",
+    "what": "opening payload v_h (compressed terminal payload of the D/opening chain at compressed levels)",
+    "file_line": "crates/akita-verifier/src/fold/suffix.rs:198-207"
+   },
+   {
+    "kind": "challenge",
+    "name": "EvaluationBatch(h)",
+    "what": "only if L>=2 (level 1 all N; level 2 at N=25,26): PoW then ONE message of L independent coefficients; L=1 draws nothing",
+    "file_line": "crates/akita-verifier/src/fold/suffix.rs:208 -> stages/opening_claims/mod.rs:47-64 -> crates/akita-types/src/opening_claims.rs:290-305"
+   },
+   {
+    "kind": "message",
+    "name": "FoldResponse(h) nonce",
+    "what": "fold-response nonce (always absorbed)",
+    "file_line": "crates/akita-verifier/src/fold/mod.rs:125 -> crates/akita-types/src/transcript_grinding/replay.rs:585-607"
+   },
+   {
+    "kind": "challenge",
+    "name": "FoldChallengeWork(h)",
+    "what": "PoW gate protecting all group messages of the fold (nonce absorbed + 8 check bytes squeezed when b>=1)",
+    "file_line": "crates/akita-types/src/transcript_grinding/replay.rs:600-605,563-581"
+   },
+   {
+    "kind": "challenge",
+    "name": "FoldChallengeGroup(h,g) for g = 0..groups-1",
+    "what": "one sparse challenge message per group, squeezed back-to-back with nothing absorbed between",
+    "file_line": "crates/akita-verifier/src/fold/challenges.rs:23-38 -> crates/akita-challenges/src/fold_draw.rs:193-235"
+   },
+   {
+    "kind": "check",
+    "name": "assemble relation instance",
+    "what": "no transcript op",
+    "file_line": "crates/akita-verifier/src/fold/mod.rs:132-133; fold/relation_instance.rs:65-143"
+   },
+   {
+    "kind": "message",
+    "name": "NextWitnessPayload(h)",
+    "what": "OUTGOING COMMITMENT u_{h+1} (outer payload of the next witness)",
+    "file_line": "crates/akita-verifier/src/fold/mod.rs:134,284-298"
+   },
+   {
+    "kind": "challenge",
+    "name": "RingSwitchAlpha(h)",
+    "what": "alpha",
+    "file_line": "crates/akita-verifier/src/stages/ring_switch.rs:117-120 (70-73)"
+   },
+   {
+    "kind": "challenge",
+    "name": "Tau0Point(h)",
+    "what": "tau0, relation_point_variable_count coordinates, one message",
+    "file_line": "crates/akita-verifier/src/stages/ring_switch.rs:172,182"
+   },
+   {
+    "kind": "challenge",
+    "name": "Tau1Point(h)",
+    "what": "tau1, relation_row_index_num_vars coordinates, one message",
+    "file_line": "crates/akita-verifier/src/stages/ring_switch.rs:173,183"
+   },
+   {
+    "kind": "check",
+    "name": "relation claim",
+    "what": "claim = sum_i eq(tau1,i) rhs_i(alpha); no transcript op",
+    "file_line": "crates/akita-verifier/src/fold/mod.rs:148-154; stages/relation_claim.rs:42-47; crates/akita-types/src/proof/relation.rs:634-720"
+   },
+   {
+    "kind": "message",
+    "name": "Stage1 stage s public claim",
+    "what": "input claim (0 at stage 0, batched child claim later) absorbed publicly",
+    "file_line": "crates/akita-sumcheck/src/proof_stream.rs:179-184,503"
+   },
+   {
+    "kind": "challenge",
+    "name": "SumcheckRound{Stage1,h,s,j} (product stages s=0..S-1)",
+    "what": "per round: absorb arity coefficients (normalized eq-factored q), PoW, squeeze r_j",
+    "file_line": "crates/akita-verifier/src/stages/stage1.rs:148 -> crates/akita-sumcheck/src/proof_stream.rs:486-525; crates/akita-sumcheck/src/single.rs:7-15"
+   },
+   {
+    "kind": "message",
+    "name": "Stage1 child claims (h,s)",
+    "what": "arity*|prev weights| child claims, absorbed after the stage's rounds",
+    "file_line": "crates/akita-verifier/src/stages/stage1.rs:152 -> crates/akita-types/src/stage1_sites.rs:26-42"
+   },
+   {
+    "kind": "check",
+    "name": "product check",
+    "what": "output == sum_k w_k prod(child claims)",
+    "file_line": "crates/akita-verifier/src/stages/stage1.rs:156-168"
+   },
+   {
+    "kind": "challenge",
+    "name": "Stage1InterstageBatch(h,s)",
+    "what": "gamma_s; weights = powers 1,g,...,g^(count-1)",
+    "file_line": "crates/akita-verifier/src/stages/stage1.rs:169-173; crates/akita-params/src/layout/digit_range.rs:317-339"
+   },
+   {
+    "kind": "challenge",
+    "name": "SumcheckRound{Stage1,h,S,j} (leaf stage)",
+    "what": "leaf rounds, degree_bound = leaf_len-1 = 4",
+    "file_line": "crates/akita-verifier/src/stages/stage1.rs:239-244"
+   },
+   {
+    "kind": "message",
+    "name": "Stage1 range image (h,S)",
+    "what": "range-image evaluation at the leaf point s1",
+    "file_line": "crates/akita-verifier/src/stages/stage1.rs:245 -> crates/akita-types/src/stage1_sites.rs:45-62"
+   },
+   {
+    "kind": "check",
+    "name": "leaf check",
+    "what": "output == leaf(range_image)",
+    "file_line": "crates/akita-verifier/src/stages/stage1.rs:246-251"
+   },
+   {
+    "kind": "challenge",
+    "name": "CompressionBinary(h)",
+    "what": "beta (compressed levels only)",
+    "file_line": "crates/akita-verifier/src/stages/stage1.rs:341-361"
+   },
+   {
+    "kind": "challenge",
+    "name": "Stage2Batch(h)",
+    "what": "gamma",
+    "file_line": "crates/akita-verifier/src/stages/stage1.rs:362-363"
+   },
+   {
+    "kind": "message",
+    "name": "Stage2 public claim",
+    "what": "gamma*range_image + relation_claim + opening_claim + l2_claim absorbed publicly",
+    "file_line": "crates/akita-verifier/src/stages/stage2.rs:406-410; crates/akita-sumcheck/src/proof_stream.rs:179-184"
+   },
+   {
+    "kind": "challenge",
+    "name": "SumcheckRound{Stage2,h,0,j}",
+    "what": "degree 3",
+    "file_line": "crates/akita-verifier/src/stages/stage2.rs:375-386; fold/mod.rs:181-188"
+   },
+   {
+    "kind": "message",
+    "name": "Stage2 witness_eval(h)",
+    "what": "claimed MLE of the outgoing witness at the Stage 2 point; becomes the level-(h+1) witness claim",
+    "file_line": "crates/akita-verifier/src/stages/stage2.rs:387 -> crates/akita-types/src/stage2_sites.rs:22-38"
+   },
+   {
+    "kind": "check",
+    "name": "Stage2 final check",
+    "what": "output == expected(w_eval, setup_claim, ...); no transcript op",
+    "file_line": "crates/akita-verifier/src/fold/mod.rs:253-261; stages/stage2.rs:422-476,252-338"
+   }
+  ],
+  "ordinary_level_L2_route": [
+   {
+    "kind": "message",
+    "name": "GroupPoint(h,g) / Openings(h) [public absorb]",
+    "what": "re-absorb each group's opening point and claimed opening as public values: group 0 = setup-prefix claim (point = predecessor Stage 3 challenges, value = predecessor setup_prefix_eval) when the level has a setup-prefix group, last group = witness claim (point = predecessor Stage 2 point, value = predecessor witness_eval)",
+    "file_line": "crates/akita-verifier/src/fold/suffix.rs:117-195 (packing: stages/opening_claims/coefficient_packing.rs:115-130; single field: fold/suffix.rs:160-175)"
+   },
+   {
+    "kind": "message",
+    "name": "OpeningPayload(h)",
+    "what": "opening payload v_h (compressed terminal payload of the D/opening chain at compressed levels)",
+    "file_line": "crates/akita-verifier/src/fold/suffix.rs:198-207"
+   },
+   {
+    "kind": "challenge",
+    "name": "EvaluationBatch(h)",
+    "what": "only if L>=2 (level 1 all N; level 2 at N=25,26): PoW then ONE message of L independent coefficients; L=1 draws nothing",
+    "file_line": "crates/akita-verifier/src/fold/suffix.rs:208 -> stages/opening_claims/mod.rs:47-64 -> crates/akita-types/src/opening_claims.rs:290-305"
+   },
+   {
+    "kind": "message",
+    "name": "FoldResponse(h) nonce",
+    "what": "fold-response nonce (always absorbed)",
+    "file_line": "crates/akita-verifier/src/fold/mod.rs:125 -> crates/akita-types/src/transcript_grinding/replay.rs:585-607"
+   },
+   {
+    "kind": "challenge",
+    "name": "FoldChallengeWork(h)",
+    "what": "PoW gate protecting all group messages of the fold (nonce absorbed + 8 check bytes squeezed when b>=1)",
+    "file_line": "crates/akita-types/src/transcript_grinding/replay.rs:600-605,563-581"
+   },
+   {
+    "kind": "challenge",
+    "name": "FoldChallengeGroup(h,g) for g = 0..groups-1",
+    "what": "one sparse challenge message per group, squeezed back-to-back with nothing absorbed between",
+    "file_line": "crates/akita-verifier/src/fold/challenges.rs:23-38 -> crates/akita-challenges/src/fold_draw.rs:193-235"
+   },
+   {
+    "kind": "check",
+    "name": "assemble relation instance",
+    "what": "no transcript op",
+    "file_line": "crates/akita-verifier/src/fold/mod.rs:132-133; fold/relation_instance.rs:65-143"
+   },
+   {
+    "kind": "message",
+    "name": "NextWitnessPayload(h)",
+    "what": "OUTGOING COMMITMENT u_{h+1} (outer payload of the next witness)",
+    "file_line": "crates/akita-verifier/src/fold/mod.rs:134,284-298"
+   },
+   {
+    "kind": "challenge",
+    "name": "RingSwitchAlpha(h)",
+    "what": "alpha",
+    "file_line": "crates/akita-verifier/src/stages/ring_switch.rs:117-120 (70-73)"
+   },
+   {
+    "kind": "challenge",
+    "name": "Tau0Point(h)",
+    "what": "tau0, relation_point_variable_count coordinates, one message",
+    "file_line": "crates/akita-verifier/src/stages/ring_switch.rs:172,182"
+   },
+   {
+    "kind": "challenge",
+    "name": "Tau1Point(h)",
+    "what": "tau1, relation_row_index_num_vars coordinates, one message",
+    "file_line": "crates/akita-verifier/src/stages/ring_switch.rs:173,183"
+   },
+   {
+    "kind": "check",
+    "name": "relation claim",
+    "what": "claim = sum_i eq(tau1,i) rhs_i(alpha); no transcript op",
+    "file_line": "crates/akita-verifier/src/fold/mod.rs:148-154; stages/relation_claim.rs:42-47; crates/akita-types/src/proof/relation.rs:634-720"
+   },
+   {
+    "kind": "message",
+    "name": "Stage1 product stages",
+    "what": "as Linf product stages (rounds, child claims, Stage1InterstageBatch)",
+    "file_line": "crates/akita-verifier/src/stages/stage1.rs:201 -> 132-183"
+   },
+   {
+    "kind": "message",
+    "name": "PhysicalL2 integer",
+    "what": "response_l2_sq as u128 (+ subclaims, empty for Direct shape)",
+    "file_line": "crates/akita-verifier/src/stages/physical_l2_norm.rs:234-236 -> crates/akita-types/src/l2_sites.rs:28-50"
+   },
+   {
+    "kind": "challenge",
+    "name": "L2SubclaimBatch(h)",
+    "what": "LimbGram shape only; NOT present in any audited plan (all suffix L2 levels use Direct)",
+    "file_line": "crates/akita-verifier/src/stages/physical_l2_norm.rs:240-253"
+   },
+   {
+    "kind": "challenge",
+    "name": "L2NormMerge(h)",
+    "what": "mu",
+    "file_line": "crates/akita-verifier/src/stages/physical_l2_norm.rs:255-257"
+   },
+   {
+    "kind": "challenge",
+    "name": "SumcheckRound{PhysicalL2,h,0,j}",
+    "what": "standard sumcheck, degree = leaf_len = 5",
+    "file_line": "crates/akita-verifier/src/stages/physical_l2_norm.rs:258-272"
+   },
+   {
+    "kind": "message",
+    "name": "PhysicalL2 virtual evaluations",
+    "what": "v(r) (1 value, Direct)",
+    "file_line": "crates/akita-verifier/src/stages/physical_l2_norm.rs:273-275 -> crates/akita-types/src/l2_sites.rs:54-68"
+   },
+   {
+    "kind": "message",
+    "name": "Stage1 range image (h,S)",
+    "what": "range image at the PhysicalL2 point",
+    "file_line": "crates/akita-verifier/src/stages/physical_l2_norm.rs:276-277"
+   },
+   {
+    "kind": "check",
+    "name": "integer + final check",
+    "what": "response_l2_sq <= cap, < P; Direct worst-case no-wrap; output == eq*leaf(range)+mu*v^2",
+    "file_line": "crates/akita-verifier/src/stages/physical_l2_norm.rs:278-298,141-206"
+   },
+   {
+    "kind": "challenge",
+    "name": "L2VirtualBatch(h)",
+    "what": "eta; virtual evaluation i weighted eta^(i+1)",
+    "file_line": "crates/akita-verifier/src/stages/stage1.rs:328-337; crates/akita-types/src/proof/relation_range_image.rs:28-39"
+   },
+   {
+    "kind": "challenge",
+    "name": "CompressionBinary(h)",
+    "what": "beta (compressed levels only)",
+    "file_line": "crates/akita-verifier/src/stages/stage1.rs:341-361"
+   },
+   {
+    "kind": "challenge",
+    "name": "Stage2Batch(h)",
+    "what": "gamma",
+    "file_line": "crates/akita-verifier/src/stages/stage1.rs:362-363"
+   },
+   {
+    "kind": "message",
+    "name": "Stage2 public claim",
+    "what": "gamma*range_image + relation_claim + opening_claim + l2_claim absorbed publicly",
+    "file_line": "crates/akita-verifier/src/stages/stage2.rs:406-410; crates/akita-sumcheck/src/proof_stream.rs:179-184"
+   },
+   {
+    "kind": "challenge",
+    "name": "SumcheckRound{Stage2,h,0,j}",
+    "what": "degree 3",
+    "file_line": "crates/akita-verifier/src/stages/stage2.rs:375-386; fold/mod.rs:181-188"
+   },
+   {
+    "kind": "message",
+    "name": "Stage2 witness_eval(h)",
+    "what": "claimed MLE of the outgoing witness at the Stage 2 point; becomes the level-(h+1) witness claim",
+    "file_line": "crates/akita-verifier/src/stages/stage2.rs:387 -> crates/akita-types/src/stage2_sites.rs:22-38"
+   },
+   {
+    "kind": "check",
+    "name": "Stage2 final check",
+    "what": "output == expected(w_eval, setup_claim, ...); no transcript op",
+    "file_line": "crates/akita-verifier/src/fold/mod.rs:253-261; stages/stage2.rs:422-476,252-338"
+   }
+  ],
+  "level_with_setup_prefix_successor (Stage 3; level 1 at N=25,26; root at all N)": [
+   {
+    "kind": "message",
+    "name": "GroupPoint(h,g) / Openings(h) [public absorb]",
+    "what": "re-absorb each group's opening point and claimed opening as public values: group 0 = setup-prefix claim (point = predecessor Stage 3 challenges, value = predecessor setup_prefix_eval) when the level has a setup-prefix group, last group = witness claim (point = predecessor Stage 2 point, value = predecessor witness_eval)",
+    "file_line": "crates/akita-verifier/src/fold/suffix.rs:117-195 (packing: stages/opening_claims/coefficient_packing.rs:115-130; single field: fold/suffix.rs:160-175)"
+   },
+   {
+    "kind": "message",
+    "name": "OpeningPayload(h)",
+    "what": "opening payload v_h (compressed terminal payload of the D/opening chain at compressed levels)",
+    "file_line": "crates/akita-verifier/src/fold/suffix.rs:198-207"
+   },
+   {
+    "kind": "challenge",
+    "name": "EvaluationBatch(h)",
+    "what": "only if L>=2 (level 1 all N; level 2 at N=25,26): PoW then ONE message of L independent coefficients; L=1 draws nothing",
+    "file_line": "crates/akita-verifier/src/fold/suffix.rs:208 -> stages/opening_claims/mod.rs:47-64 -> crates/akita-types/src/opening_claims.rs:290-305"
+   },
+   {
+    "kind": "message",
+    "name": "FoldResponse(h) nonce",
+    "what": "fold-response nonce (always absorbed)",
+    "file_line": "crates/akita-verifier/src/fold/mod.rs:125 -> crates/akita-types/src/transcript_grinding/replay.rs:585-607"
+   },
+   {
+    "kind": "challenge",
+    "name": "FoldChallengeWork(h)",
+    "what": "PoW gate protecting all group messages of the fold (nonce absorbed + 8 check bytes squeezed when b>=1)",
+    "file_line": "crates/akita-types/src/transcript_grinding/replay.rs:600-605,563-581"
+   },
+   {
+    "kind": "challenge",
+    "name": "FoldChallengeGroup(h,g) for g = 0..groups-1",
+    "what": "one sparse challenge message per group, squeezed back-to-back with nothing absorbed between",
+    "file_line": "crates/akita-verifier/src/fold/challenges.rs:23-38 -> crates/akita-challenges/src/fold_draw.rs:193-235"
+   },
+   {
+    "kind": "check",
+    "name": "assemble relation instance",
+    "what": "no transcript op",
+    "file_line": "crates/akita-verifier/src/fold/mod.rs:132-133; fold/relation_instance.rs:65-143"
+   },
+   {
+    "kind": "message",
+    "name": "NextWitnessPayload(h)",
+    "what": "OUTGOING COMMITMENT u_{h+1} (outer payload of the next witness)",
+    "file_line": "crates/akita-verifier/src/fold/mod.rs:134,284-298"
+   },
+   {
+    "kind": "challenge",
+    "name": "RingSwitchAlpha(h)",
+    "what": "alpha",
+    "file_line": "crates/akita-verifier/src/stages/ring_switch.rs:117-120 (70-73)"
+   },
+   {
+    "kind": "challenge",
+    "name": "Tau0Point(h)",
+    "what": "tau0, relation_point_variable_count coordinates, one message",
+    "file_line": "crates/akita-verifier/src/stages/ring_switch.rs:172,182"
+   },
+   {
+    "kind": "challenge",
+    "name": "Tau1Point(h)",
+    "what": "tau1, relation_row_index_num_vars coordinates, one message",
+    "file_line": "crates/akita-verifier/src/stages/ring_switch.rs:173,183"
+   },
+   {
+    "kind": "check",
+    "name": "relation claim",
+    "what": "claim = sum_i eq(tau1,i) rhs_i(alpha); no transcript op",
+    "file_line": "crates/akita-verifier/src/fold/mod.rs:148-154; stages/relation_claim.rs:42-47; crates/akita-types/src/proof/relation.rs:634-720"
+   },
+   {
+    "kind": "message",
+    "name": "Stage1 stage s public claim",
+    "what": "input claim (0 at stage 0, batched child claim later) absorbed publicly",
+    "file_line": "crates/akita-sumcheck/src/proof_stream.rs:179-184,503"
+   },
+   {
+    "kind": "challenge",
+    "name": "SumcheckRound{Stage1,h,s,j} (product stages s=0..S-1)",
+    "what": "per round: absorb arity coefficients (normalized eq-factored q), PoW, squeeze r_j",
+    "file_line": "crates/akita-verifier/src/stages/stage1.rs:148 -> crates/akita-sumcheck/src/proof_stream.rs:486-525; crates/akita-sumcheck/src/single.rs:7-15"
+   },
+   {
+    "kind": "message",
+    "name": "Stage1 child claims (h,s)",
+    "what": "arity*|prev weights| child claims, absorbed after the stage's rounds",
+    "file_line": "crates/akita-verifier/src/stages/stage1.rs:152 -> crates/akita-types/src/stage1_sites.rs:26-42"
+   },
+   {
+    "kind": "check",
+    "name": "product check",
+    "what": "output == sum_k w_k prod(child claims)",
+    "file_line": "crates/akita-verifier/src/stages/stage1.rs:156-168"
+   },
+   {
+    "kind": "challenge",
+    "name": "Stage1InterstageBatch(h,s)",
+    "what": "gamma_s; weights = powers 1,g,...,g^(count-1)",
+    "file_line": "crates/akita-verifier/src/stages/stage1.rs:169-173; crates/akita-params/src/layout/digit_range.rs:317-339"
+   },
+   {
+    "kind": "challenge",
+    "name": "SumcheckRound{Stage1,h,S,j} (leaf stage)",
+    "what": "leaf rounds, degree_bound = leaf_len-1 = 4",
+    "file_line": "crates/akita-verifier/src/stages/stage1.rs:239-244"
+   },
+   {
+    "kind": "message",
+    "name": "Stage1 range image (h,S)",
+    "what": "range-image evaluation at the leaf point s1",
+    "file_line": "crates/akita-verifier/src/stages/stage1.rs:245 -> crates/akita-types/src/stage1_sites.rs:45-62"
+   },
+   {
+    "kind": "check",
+    "name": "leaf check",
+    "what": "output == leaf(range_image)",
+    "file_line": "crates/akita-verifier/src/stages/stage1.rs:246-251"
+   },
+   {
+    "kind": "challenge",
+    "name": "CompressionBinary(h)",
+    "what": "beta (compressed levels only)",
+    "file_line": "crates/akita-verifier/src/stages/stage1.rs:341-361"
+   },
+   {
+    "kind": "challenge",
+    "name": "Stage2Batch(h)",
+    "what": "gamma",
+    "file_line": "crates/akita-verifier/src/stages/stage1.rs:362-363"
+   },
+   {
+    "kind": "message",
+    "name": "Stage2 public claim",
+    "what": "gamma*range_image + relation_claim + opening_claim + l2_claim absorbed publicly",
+    "file_line": "crates/akita-verifier/src/stages/stage2.rs:406-410; crates/akita-sumcheck/src/proof_stream.rs:179-184"
+   },
+   {
+    "kind": "challenge",
+    "name": "SumcheckRound{Stage2,h,0,j}",
+    "what": "degree 3",
+    "file_line": "crates/akita-verifier/src/stages/stage2.rs:375-386; fold/mod.rs:181-188"
+   },
+   {
+    "kind": "message",
+    "name": "Stage2 witness_eval(h)",
+    "what": "claimed MLE of the outgoing witness at the Stage 2 point; becomes the level-(h+1) witness claim",
+    "file_line": "crates/akita-verifier/src/stages/stage2.rs:387 -> crates/akita-types/src/stage2_sites.rs:22-38"
+   },
+   {
+    "kind": "message",
+    "name": "Stage3 public slot id(h)",
+    "what": "successor setup-prefix slot id absorbed publicly",
+    "file_line": "crates/akita-verifier/src/stages/stage3.rs:157-164,191-231"
+   },
+   {
+    "kind": "message",
+    "name": "Stage3 claim(h)",
+    "what": "setup contribution claim (used by the Stage 2 final check)",
+    "file_line": "crates/akita-verifier/src/stages/stage3.rs:165"
+   },
+   {
+    "kind": "challenge",
+    "name": "SumcheckRound{Stage3,h,0,j}",
+    "what": "degree 2 (SETUP_SUMCHECK_DEGREE)",
+    "file_line": "crates/akita-verifier/src/stages/stage3.rs:64-78"
+   },
+   {
+    "kind": "message",
+    "name": "Stage3 setup_prefix_eval(h)",
+    "what": "becomes the level-(h+1) setup-prefix group claim",
+    "file_line": "crates/akita-verifier/src/stages/stage3.rs:79-81,35-49"
+   },
+   {
+    "kind": "check",
+    "name": "Stage2 final check",
+    "what": "output == expected(w_eval, setup_claim, ...); no transcript op",
+    "file_line": "crates/akita-verifier/src/fold/mod.rs:253-261; stages/stage2.rs:422-476,252-338"
+   }
+  ],
+  "setup_batch_offload_level (FoldSetup::Offloaded; NOT exercised: no SetupBatch run in any audited plan)": [
+   {
+    "kind": "message",
+    "name": "GroupPoint(h,g) / Openings(h) [public absorb]",
+    "what": "re-absorb each group's opening point and claimed opening as public values: group 0 = setup-prefix claim (point = predecessor Stage 3 challenges, value = predecessor setup_prefix_eval) when the level has a setup-prefix group, last group = witness claim (point = predecessor Stage 2 point, value = predecessor witness_eval)",
+    "file_line": "crates/akita-verifier/src/fold/suffix.rs:117-195 (packing: stages/opening_claims/coefficient_packing.rs:115-130; single field: fold/suffix.rs:160-175)"
+   },
+   {
+    "kind": "message",
+    "name": "OpeningPayload(h)",
+    "what": "opening payload v_h (compressed terminal payload of the D/opening chain at compressed levels)",
+    "file_line": "crates/akita-verifier/src/fold/suffix.rs:198-207"
+   },
+   {
+    "kind": "challenge",
+    "name": "EvaluationBatch(h)",
+    "what": "only if L>=2 (level 1 all N; level 2 at N=25,26): PoW then ONE message of L independent coefficients; L=1 draws nothing",
+    "file_line": "crates/akita-verifier/src/fold/suffix.rs:208 -> stages/opening_claims/mod.rs:47-64 -> crates/akita-types/src/opening_claims.rs:290-305"
+   },
+   {
+    "kind": "message",
+    "name": "FoldResponse(h) nonce",
+    "what": "fold-response nonce (always absorbed)",
+    "file_line": "crates/akita-verifier/src/fold/mod.rs:125 -> crates/akita-types/src/transcript_grinding/replay.rs:585-607"
+   },
+   {
+    "kind": "challenge",
+    "name": "FoldChallengeWork(h)",
+    "what": "PoW gate protecting all group messages of the fold (nonce absorbed + 8 check bytes squeezed when b>=1)",
+    "file_line": "crates/akita-types/src/transcript_grinding/replay.rs:600-605,563-581"
+   },
+   {
+    "kind": "challenge",
+    "name": "FoldChallengeGroup(h,g) for g = 0..groups-1",
+    "what": "one sparse challenge message per group, squeezed back-to-back with nothing absorbed between",
+    "file_line": "crates/akita-verifier/src/fold/challenges.rs:23-38 -> crates/akita-challenges/src/fold_draw.rs:193-235"
+   },
+   {
+    "kind": "check",
+    "name": "assemble relation instance",
+    "what": "no transcript op",
+    "file_line": "crates/akita-verifier/src/fold/mod.rs:132-133; fold/relation_instance.rs:65-143"
+   },
+   {
+    "kind": "message",
+    "name": "NextWitnessPayload(h)",
+    "what": "OUTGOING COMMITMENT u_{h+1} (outer payload of the next witness)",
+    "file_line": "crates/akita-verifier/src/fold/mod.rs:134,284-298"
+   },
+   {
+    "kind": "challenge",
+    "name": "RingSwitchAlpha(h)",
+    "what": "alpha",
+    "file_line": "crates/akita-verifier/src/stages/ring_switch.rs:117-120 (70-73)"
+   },
+   {
+    "kind": "challenge",
+    "name": "Tau0Point(h)",
+    "what": "tau0, relation_point_variable_count coordinates, one message",
+    "file_line": "crates/akita-verifier/src/stages/ring_switch.rs:172,182"
+   },
+   {
+    "kind": "challenge",
+    "name": "Tau1Point(h)",
+    "what": "tau1, relation_row_index_num_vars coordinates, one message",
+    "file_line": "crates/akita-verifier/src/stages/ring_switch.rs:173,183"
+   },
+   {
+    "kind": "check",
+    "name": "relation claim",
+    "what": "claim = sum_i eq(tau1,i) rhs_i(alpha); no transcript op",
+    "file_line": "crates/akita-verifier/src/fold/mod.rs:148-154; stages/relation_claim.rs:42-47; crates/akita-types/src/proof/relation.rs:634-720"
+   },
+   {
+    "kind": "message",
+    "name": "Stage1 stage s public claim",
+    "what": "input claim (0 at stage 0, batched child claim later) absorbed publicly",
+    "file_line": "crates/akita-sumcheck/src/proof_stream.rs:179-184,503"
+   },
+   {
+    "kind": "challenge",
+    "name": "SumcheckRound{Stage1,h,s,j} (product stages s=0..S-1)",
+    "what": "per round: absorb arity coefficients (normalized eq-factored q), PoW, squeeze r_j",
+    "file_line": "crates/akita-verifier/src/stages/stage1.rs:148 -> crates/akita-sumcheck/src/proof_stream.rs:486-525; crates/akita-sumcheck/src/single.rs:7-15"
+   },
+   {
+    "kind": "message",
+    "name": "Stage1 child claims (h,s)",
+    "what": "arity*|prev weights| child claims, absorbed after the stage's rounds",
+    "file_line": "crates/akita-verifier/src/stages/stage1.rs:152 -> crates/akita-types/src/stage1_sites.rs:26-42"
+   },
+   {
+    "kind": "check",
+    "name": "product check",
+    "what": "output == sum_k w_k prod(child claims)",
+    "file_line": "crates/akita-verifier/src/stages/stage1.rs:156-168"
+   },
+   {
+    "kind": "challenge",
+    "name": "Stage1InterstageBatch(h,s)",
+    "what": "gamma_s; weights = powers 1,g,...,g^(count-1)",
+    "file_line": "crates/akita-verifier/src/stages/stage1.rs:169-173; crates/akita-params/src/layout/digit_range.rs:317-339"
+   },
+   {
+    "kind": "challenge",
+    "name": "SumcheckRound{Stage1,h,S,j} (leaf stage)",
+    "what": "leaf rounds, degree_bound = leaf_len-1 = 4",
+    "file_line": "crates/akita-verifier/src/stages/stage1.rs:239-244"
+   },
+   {
+    "kind": "message",
+    "name": "Stage1 range image (h,S)",
+    "what": "range-image evaluation at the leaf point s1",
+    "file_line": "crates/akita-verifier/src/stages/stage1.rs:245 -> crates/akita-types/src/stage1_sites.rs:45-62"
+   },
+   {
+    "kind": "check",
+    "name": "leaf check",
+    "what": "output == leaf(range_image)",
+    "file_line": "crates/akita-verifier/src/stages/stage1.rs:246-251"
+   },
+   {
+    "kind": "challenge",
+    "name": "CompressionBinary(h)",
+    "what": "beta (compressed levels only)",
+    "file_line": "crates/akita-verifier/src/stages/stage1.rs:341-361"
+   },
+   {
+    "kind": "challenge",
+    "name": "Stage2Batch(h)",
+    "what": "gamma",
+    "file_line": "crates/akita-verifier/src/stages/stage1.rs:362-363"
+   },
+   {
+    "kind": "message",
+    "name": "Stage2 public claim",
+    "what": "gamma*range_image + relation_claim + opening_claim + l2_claim absorbed publicly",
+    "file_line": "crates/akita-verifier/src/stages/stage2.rs:406-410; crates/akita-sumcheck/src/proof_stream.rs:179-184"
+   },
+   {
+    "kind": "challenge",
+    "name": "SumcheckRound{Stage2,h,0,j}",
+    "what": "degree 3",
+    "file_line": "crates/akita-verifier/src/stages/stage2.rs:375-386; fold/mod.rs:181-188"
+   },
+   {
+    "kind": "message",
+    "name": "Stage2 witness_eval(h)",
+    "what": "claimed MLE of the outgoing witness at the Stage 2 point; becomes the level-(h+1) witness claim",
+    "file_line": "crates/akita-verifier/src/stages/stage2.rs:387 -> crates/akita-types/src/stage2_sites.rs:22-38"
+   },
+   {
+    "kind": "message",
+    "name": "outer prefix + Stage3 claim",
+    "what": "bind_outer_prefix (public), Stage3 claim message, bind_outer_statement (public)",
+    "file_line": "crates/akita-verifier/src/setup_batch/outer.rs:40-58"
+   },
+   {
+    "kind": "challenge",
+    "name": "SetupBatch(h)",
+    "what": "independent coefficients over the inherited setup-claim batch",
+    "file_line": "crates/akita-verifier/src/setup_batch/outer.rs:59 -> crates/akita-types/src/setup_claims/transcript.rs:25-36"
+   },
+   {
+    "kind": "challenge",
+    "name": "SumcheckRound{Stage3,h,0,j}",
+    "what": "degree 2",
+    "file_line": "crates/akita-verifier/src/stages/stage3.rs:52-82"
+   },
+   {
+    "kind": "message",
+    "name": "Stage3 setup_prefix_eval(h)",
+    "what": "",
+    "file_line": "crates/akita-verifier/src/stages/stage3.rs:79"
+   },
+   {
+    "kind": "check",
+    "name": "Stage2 final check",
+    "what": "output == expected(w_eval, setup_claim, ...); no transcript op",
+    "file_line": "crates/akita-verifier/src/fold/mod.rs:253-261; stages/stage2.rs:422-476,252-338"
+   }
+  ],
+  "last_ordinary_level (successor = terminal)": [
+   {
+    "kind": "message",
+    "name": "GroupPoint(h,g) / Openings(h) [public absorb]",
+    "what": "re-absorb each group's opening point and claimed opening as public values: group 0 = setup-prefix claim (point = predecessor Stage 3 challenges, value = predecessor setup_prefix_eval) when the level has a setup-prefix group, last group = witness claim (point = predecessor Stage 2 point, value = predecessor witness_eval)",
+    "file_line": "crates/akita-verifier/src/fold/suffix.rs:117-195 (packing: stages/opening_claims/coefficient_packing.rs:115-130; single field: fold/suffix.rs:160-175)"
+   },
+   {
+    "kind": "message",
+    "name": "OpeningPayload(h)",
+    "what": "opening payload v_h (compressed terminal payload of the D/opening chain at compressed levels)",
+    "file_line": "crates/akita-verifier/src/fold/suffix.rs:198-207"
+   },
+   {
+    "kind": "challenge",
+    "name": "EvaluationBatch(h)",
+    "what": "only if L>=2 (level 1 all N; level 2 at N=25,26): PoW then ONE message of L independent coefficients; L=1 draws nothing",
+    "file_line": "crates/akita-verifier/src/fold/suffix.rs:208 -> stages/opening_claims/mod.rs:47-64 -> crates/akita-types/src/opening_claims.rs:290-305"
+   },
+   {
+    "kind": "message",
+    "name": "FoldResponse(h) nonce",
+    "what": "fold-response nonce (always absorbed)",
+    "file_line": "crates/akita-verifier/src/fold/mod.rs:125 -> crates/akita-types/src/transcript_grinding/replay.rs:585-607"
+   },
+   {
+    "kind": "challenge",
+    "name": "FoldChallengeWork(h)",
+    "what": "PoW gate protecting all group messages of the fold (nonce absorbed + 8 check bytes squeezed when b>=1)",
+    "file_line": "crates/akita-types/src/transcript_grinding/replay.rs:600-605,563-581"
+   },
+   {
+    "kind": "challenge",
+    "name": "FoldChallengeGroup(h,g) for g = 0..groups-1",
+    "what": "one sparse challenge message per group, squeezed back-to-back with nothing absorbed between",
+    "file_line": "crates/akita-verifier/src/fold/challenges.rs:23-38 -> crates/akita-challenges/src/fold_draw.rs:193-235"
+   },
+   {
+    "kind": "check",
+    "name": "assemble relation instance",
+    "what": "no transcript op",
+    "file_line": "crates/akita-verifier/src/fold/mod.rs:132-133; fold/relation_instance.rs:65-143"
+   },
+   {
+    "kind": "message",
+    "name": "NextWitnessInnerState(h) + NextWitnessInnerStateDigest(h)",
+    "what": "OUTGOING COMMITMENT at the last ordinary level: terminal t-state (all but last block) in clear + 32-byte digest of the last t block",
+    "file_line": "crates/akita-verifier/src/fold/mod.rs:134,299-331"
+   },
+   {
+    "kind": "challenge",
+    "name": "RingSwitchAlpha(h)",
+    "what": "alpha",
+    "file_line": "crates/akita-verifier/src/stages/ring_switch.rs:117-120 (70-73)"
+   },
+   {
+    "kind": "challenge",
+    "name": "Tau0Point(h)",
+    "what": "tau0, relation_point_variable_count coordinates, one message",
+    "file_line": "crates/akita-verifier/src/stages/ring_switch.rs:172,182"
+   },
+   {
+    "kind": "challenge",
+    "name": "Tau1Point(h)",
+    "what": "tau1, relation_row_index_num_vars coordinates, one message",
+    "file_line": "crates/akita-verifier/src/stages/ring_switch.rs:173,183"
+   },
+   {
+    "kind": "check",
+    "name": "relation claim",
+    "what": "claim = sum_i eq(tau1,i) rhs_i(alpha); no transcript op",
+    "file_line": "crates/akita-verifier/src/fold/mod.rs:148-154; stages/relation_claim.rs:42-47; crates/akita-types/src/proof/relation.rs:634-720"
+   },
+   "... Stage 1 (Linf or L2 variant), CompressionBinary only if compressed, Stage2Batch, Stage 2 as above; no Stage 3 (terminal has no setup prefix)"
+  ],
+  "terminal": [
+   {
+    "kind": "message",
+    "name": "TerminalPoint(T) / TerminalOpening(T) [public absorb]",
+    "what": "last level's Stage 2 point and witness_eval",
+    "file_line": "crates/akita-verifier/src/fold/terminal.rs:100-111"
+   },
+   {
+    "kind": "challenge",
+    "name": "EvaluationBatch(T)",
+    "what": "L=1: NO draw; row coefficient forced to 1",
+    "file_line": "crates/akita-verifier/src/fold/terminal.rs:112-119; crates/akita-types/src/opening_claims.rs:300-302"
+   },
+   {
+    "kind": "message",
+    "name": "TerminalEFields(T)",
+    "what": "e (views) without its last block",
+    "file_line": "crates/akita-verifier/src/fold/terminal.rs:120-125"
+   },
+   {
+    "kind": "message",
+    "name": "TerminalEDigest(T)",
+    "what": "32-byte digest of the omitted last e block",
+    "file_line": "crates/akita-verifier/src/fold/terminal.rs:131-134"
+   },
+   {
+    "kind": "message",
+    "name": "FoldResponse(T) nonce",
+    "what": "",
+    "file_line": "crates/akita-verifier/src/fold/terminal.rs:136"
+   },
+   {
+    "kind": "challenge",
+    "name": "FoldChallengeWork(T)",
+    "what": "PoW gate (b=3, loss 6 = live blocks)",
+    "file_line": "crates/akita-types/src/transcript_grinding/replay.rs:600-605"
+   },
+   {
+    "kind": "challenge",
+    "name": "FoldChallengeGroup(T,0)",
+    "what": "terminal sparse fold challenges, one message",
+    "file_line": "crates/akita-verifier/src/fold/terminal.rs:137-143"
+   },
+   {
+    "kind": "message",
+    "name": "TerminalZPayload(T)",
+    "what": "response z in clear (Golomb-Rice bytes)",
+    "file_line": "crates/akita-verifier/src/fold/terminal.rs:144-148"
+   },
+   {
+    "kind": "check",
+    "name": "terminal checks",
+    "what": "L2 cap over integers; consistency sum c e == <multiplier, z>; A rows A z == sum c t; last e/t block recovered via inverse of the last challenge and compared with the digests; trace check opening == sum weights e",
+    "file_line": "crates/akita-verifier/src/fold/terminal.rs:156-180; terminal/direct.rs:257-436 (305-308 L2 cap, 86-143 last-block recovery), 441-505"
+   }
+  ],
+  "root_to_level1_transition": [
+   {
+    "kind": "message",
+    "name": "root typed Stage 3 public slot (order 10)",
+    "what": "",
+    "file_line": "crates/akita-verifier/src/fold/binary_root.rs:285-308 -> stages/stage3.rs:100"
+   },
+   {
+    "kind": "message",
+    "name": "root Stage3 claim",
+    "what": "",
+    "file_line": "crates/akita-verifier/src/stages/stage3.rs:101"
+   },
+   {
+    "kind": "challenge",
+    "name": "SumcheckRound{Stage3,0,0,j} (order 10)",
+    "what": "degree 2, b=2",
+    "file_line": "crates/akita-verifier/src/stages/stage3.rs:102-108"
+   },
+   {
+    "kind": "message",
+    "name": "root setup_prefix_eval",
+    "what": "",
+    "file_line": "crates/akita-verifier/src/stages/stage3.rs:109"
+   },
+   {
+    "kind": "check",
+    "name": "root Stage2 final check",
+    "what": "no transcript op",
+    "file_line": "crates/akita-verifier/src/fold/binary_root.rs:338-345"
+   },
+   {
+    "kind": "message",
+    "name": "level-1 GroupPoint(1,0), GroupPoint(1,1), Openings(1) [public]",
+    "what": "group 0 = typed setup prefix (point = root Stage3 challenges, value = root setup_prefix_eval); group 1 = witness (point = root Stage2 point, value = root witness_eval); opening method SubringCoefficientPacking",
+    "file_line": "crates/akita-verifier/src/fold/suffix.rs:117-131,144-156; stages/opening_claims/coefficient_packing.rs:100-137"
+   },
+   {
+    "kind": "message",
+    "name": "OpeningPayload(1)",
+    "what": "",
+    "file_line": "crates/akita-verifier/src/fold/suffix.rs:198-207"
+   },
+   {
+    "kind": "challenge",
+    "name": "EvaluationBatch(1)",
+    "what": "L=2: PoW (b=2) then ONE message of 2 independent coefficients (setup-prefix claim, witness claim); plan loss independent_batch_loss_factor(2)=2",
+    "file_line": "crates/akita-verifier/src/fold/suffix.rs:208; crates/akita-types/src/opening_claims.rs:290-305; crates/akita-params/src/transcript_grinding/plan.rs:486-499"
+   },
+   {
+    "kind": "message",
+    "name": "FoldResponse(1) nonce",
+    "what": "",
+    "file_line": "crates/akita-verifier/src/fold/mod.rs:125"
+   },
+   {
+    "kind": "challenge",
+    "name": "FoldChallengeWork(1)",
+    "what": "PoW over both groups' coordinates",
+    "file_line": "crates/akita-types/src/transcript_grinding/replay.rs:600-605"
+   },
+   {
+    "kind": "challenge",
+    "name": "FoldChallengeGroup(1,0), FoldChallengeGroup(1,1)",
+    "what": "two messages, back-to-back",
+    "file_line": "crates/akita-verifier/src/fold/challenges.rs:23-38"
+   },
+   {
+    "kind": "message",
+    "name": "NextWitnessPayload(1)",
+    "what": "level-1 outgoing commitment",
+    "file_line": "crates/akita-verifier/src/fold/mod.rs:134"
+   },
+   "... continues as the generic ordinary level (QuotientLift, compressed); Stage 3 at level 1 only for N=25,26"
+  ],
+  "root_orders_2_to_10 (for squeeze runs)": [
+   {
+    "kind": "message",
+    "name": "order 0/1 statement",
+    "what": "manifest, word claim, prime manifest, B payload, ordinary claim",
+    "file_line": "crates/akita-verifier/src/fold/binary_root.rs:118-125"
+   },
+   {
+    "kind": "message",
+    "name": "order 2 field-switch partials",
+    "what": "128 H partials",
+    "file_line": "crates/akita-verifier/src/binary_field_switch.rs:21 -> crates/akita-types/src/binary_source/field_switch.rs:13-27"
+   },
+   {
+    "kind": "challenge",
+    "name": "order 2 lambda x7",
+    "what": "seven 21-byte challenge messages, b=0, NOTHING absorbed between them",
+    "file_line": "crates/akita-verifier/src/binary_field_switch.rs:25-27; crates/akita-types/src/binary_source/field_switch.rs:30-38"
+   },
+   {
+    "kind": "challenge",
+    "name": "order 2 field-switch rounds",
+    "what": "per round absorb c0,c2 then squeeze 21 bytes (b=0)",
+    "file_line": "crates/akita-types/src/binary_source/field_switch.rs:42-57"
+   },
+   {
+    "kind": "message",
+    "name": "order 2 terminal source value",
+    "what": "",
+    "file_line": "crates/akita-types/src/binary_source/field_switch.rs:73-80"
+   },
+   {
+    "kind": "message",
+    "name": "order 3 D payload",
+    "what": "",
+    "file_line": "crates/akita-verifier/src/fold/binary_root.rs:160-168"
+   },
+   {
+    "kind": "message",
+    "name": "order 4 FoldResponse(0) nonce",
+    "what": "",
+    "file_line": "crates/akita-verifier/src/fold/binary_root.rs:169"
+   },
+   {
+    "kind": "challenge",
+    "name": "order 4 FoldChallengeWork(0)",
+    "what": "b=0: no absorb, no check squeeze",
+    "file_line": "crates/akita-types/src/transcript_grinding/replay.rs:569-571"
+   },
+   {
+    "kind": "challenge",
+    "name": "order 4 binary column challenges",
+    "what": "one tape/seed message",
+    "file_line": "crates/akita-verifier/src/fold/binary_root.rs:172-180"
+   },
+   {
+    "kind": "message",
+    "name": "order 5 NextWitnessPayload(0)",
+    "what": "root outgoing commitment",
+    "file_line": "crates/akita-verifier/src/fold/binary_root.rs:186-191"
+   },
+   {
+    "kind": "challenge",
+    "name": "order 6 J",
+    "what": "public label, then a variable number of consecutive 32-byte squeezes (rejection), b=0",
+    "file_line": "crates/akita-verifier/src/fold/binary_root.rs:193-197; crates/akita-types/src/binary_source/projection_rows.rs:35-104; crates/akita-types/src/binary_source/mod.rs:80-86"
+   },
+   {
+    "kind": "message",
+    "name": "order 6 y",
+    "what": "public label + 7 projected values",
+    "file_line": "crates/akita-verifier/src/fold/binary_root.rs:198-202; crates/akita-types/src/binary_source/projection.rs:333-358"
+   },
+   {
+    "kind": "challenge",
+    "name": "order 7 RingSwitchAlpha(0)",
+    "what": "b=10",
+    "file_line": "crates/akita-verifier/src/fold/binary_root.rs:203"
+   },
+   {
+    "kind": "challenge",
+    "name": "order 7 Tau0Point(0)",
+    "what": "b=5",
+    "file_line": "crates/akita-verifier/src/fold/binary_root.rs:204-205"
+   },
+   {
+    "kind": "challenge",
+    "name": "order 7 Tau1Point(0)",
+    "what": "b=1; consecutive messages of <=2^18 elements (K=13 for P128 binary-claim per inventory D2 -> one message)",
+    "file_line": "crates/akita-verifier/src/fold/binary_root.rs:206-213; crates/akita-types/src/binary_source/root_transcript.rs:118-150"
+   },
+   {
+    "kind": "challenge",
+    "name": "order 8 Stage1 (base 8, one leaf stage)",
+    "what": "rounds b=3, then range image",
+    "file_line": "crates/akita-verifier/src/fold/binary_root.rs:257-260"
+   },
+   {
+    "kind": "challenge",
+    "name": "order 9 Stage2Batch(0)",
+    "what": "b=1",
+    "file_line": "crates/akita-verifier/src/fold/binary_root.rs:261"
+   },
+   {
+    "kind": "challenge",
+    "name": "order 9 Stage2 rounds",
+    "what": "b=2, then witness_eval",
+    "file_line": "crates/akita-verifier/src/fold/binary_root.rs:262-274"
+   },
+   "order 10: typed Stage 3 (see root_to_level1)"
+  ]
+ },
+ "sites": [
+  {
+   "site": "RingSwitchAlpha(h)",
+   "tested_residual": "R_i(X) = (M(c,setup,points,gamma) * w - rhs(u_h, v_h, payloads))_i for every relation row i (consistency, A, B slice-major, D, compression F/H); level 1 QuotientLift: unreduced products minus (X^d+1)*quotient; levels>=2 ReducedEvaluation: negacyclic remainders",
+   "inputs": {
+    "committed-current-level (key = source of level h outgoing commitment)": "w = [z_hat | e_hat | t_hat] per group unit (incl. setup-prefix group unit), compression F/H spans (incoming B chain and opening D chain), quotient digit rows (QuotientLift only); no carry segment exists in the ordinary layout",
+    "public/setup": "A/B/D/compression setup matrices, gadget scalars, setup-prefix slot commitment rows",
+    "earlier message": "u_h = predecessor NextWitnessPayload, v_h = OpeningPayload(h), opening points/values",
+    "earlier challenge": "fold challenges(h), EvaluationBatch(h) coefficients (gamma rows)"
+   },
+   "degree_in_challenge": "QuotientLift: <= 2*d_row-1 with d_row <= d_A (inner), quotient weight alpha^d+1 multiplies committed quotient digits; packing consistency rows use subring s<=d_A; compression rows d=32/16. ReducedEvaluation: <= d-1 = 63",
+   "plan_loss": "2*max_g d_A - 1: 255/511/1023 at level 1, 127 at levels>=2",
+   "fixed_candidate_ok": true,
+   "reason": "every input is key/public/earlier; level 1 degree equals plan exactly, levels>=2 plan (127) over-prices (63)",
+   "file_line": "crates/akita-verifier/src/stages/ring_switch.rs:117-120,189-227; relation/mod.rs:276-348; crates/akita-types/src/proof/relation.rs:634-720; crates/akita-types/src/proof/compression_relation_weights.rs:698-815; crates/akita-types/src/proof/coefficient_packing_relation.rs:481-532; crates/akita-params/src/witness.rs:108-121; crates/akita-params/src/transcript_grinding.rs:1028-1040; crates/akita-params/src/transcript_grinding/plan.rs:217-231"
+  },
+  {
+   "site": "Tau0Point(h)",
+   "tested_residual": "MLE(f)(tau0') where f(x) = prod_{roots}(y(x) - root), y = w(w+1) the range image of the key over the whole digit domain (padding w=0 is a root)",
+   "inputs": {
+    "committed-current-level (key = source of level h outgoing commitment)": "all digits of w",
+    "public/setup": "range alphabet"
+   },
+   "degree_in_challenge": "multilinear in n = tau0.len coordinates (total degree n)",
+   "plan_loss": "relation_point_variable_count (17..26)",
+   "fixed_candidate_ok": true,
+   "reason": "f is a fixed function of the key; tau0 coordinates permuted only",
+   "file_line": "crates/akita-verifier/src/stages/stage1.rs:281-298,140-148; crates/akita-params/src/transcript_grinding/plan.rs:233-243"
+  },
+  {
+   "site": "Tau1Point(h)",
+   "tested_residual": "sum_i eq(tau1,i) R_i(alpha) (same rows as alpha; also weights trace, packing, compression rows)",
+   "inputs": {
+    "committed-current-level (key = source of level h outgoing commitment)": "w",
+    "public/setup": "setup",
+    "earlier message": "u_h, v_h, openings",
+    "earlier challenge": "alpha, fold challenges, row coefficients"
+   },
+   "degree_in_challenge": "multilinear in num_i coordinates",
+   "plan_loss": "relation_row_index_num_vars (3..5)",
+   "fixed_candidate_ok": true,
+   "reason": "R(alpha) fixed before tau1",
+   "file_line": "crates/akita-verifier/src/relation/mod.rs:170; stages/ring_switch.rs:183; crates/akita-params/src/transcript_grinding/plan.rs:244-247"
+  },
+  {
+   "site": "SumcheckRound{Stage1} (product stages and leaf)",
+   "tested_residual": "q_j - q*_j where q is the normalized eq-factored round polynomial; q* = honest (function of key, tau0, earlier round challenges, earlier gammas); constant term derived as claim - tau_j*S (no division)",
+   "inputs": {
+    "committed-current-level (key = source of level h outgoing commitment)": "virtual product children prod(y-root) of the key",
+    "earlier message": "round coefficients, previous child claims",
+    "earlier challenge": "tau0, prior r, gamma_s"
+   },
+   "degree_in_challenge": "arity (2 or 4) for product stages, 4 for leaf (normalized); full eq*q has arity+1",
+   "plan_loss": "arity+1 = 3 or 5 (conservative by 1)",
+   "fixed_candidate_ok": true,
+   "reason": "honest children/leaf are key-determined; at the LEAF rounds the CompressionBinary residual MLE(b)(s1) is also alive (s1 = leaf challenges), degree 1 per coordinate; bad set = all alive chains die, bounded by the plan's 5",
+   "file_line": "crates/akita-verifier/src/stages/stage1.rs:142-183,236-256; crates/akita-sumcheck/src/proof_stream.rs:486-525; crates/akita-sumcheck/src/single.rs:7-15; crates/akita-params/src/transcript_grinding/plan.rs:252-276"
+  },
+  {
+   "site": "Stage1InterstageBatch(h,s)",
+   "tested_residual": "sum_k g^k (child_k - MLE(C_k)(r_s))",
+   "inputs": {
+    "committed-current-level (key = source of level h outgoing commitment)": "C_k virtual of key",
+    "earlier message": "child claims absorbed before the draw"
+   },
+   "degree_in_challenge": "count-1 (powers 1..g^(count-1))",
+   "plan_loss": "child_claims-1 = 1, 3, 7",
+   "fixed_candidate_ok": true,
+   "reason": "exact match",
+   "file_line": "crates/akita-verifier/src/stages/stage1.rs:152-173; crates/akita-params/src/layout/digit_range.rs:317-339; crates/akita-params/src/transcript_grinding/plan.rs:269-275"
+  },
+  {
+   "site": "L2NormMerge(h)",
+   "tested_residual": "(leaf-stage claim residual) + mu * (sum_x v(x)^2 - response_l2_sq)",
+   "inputs": {
+    "committed-current-level (key = source of level h outgoing commitment)": "v = physical response, linear in z digits",
+    "earlier message": "response_l2_sq (absorbed before mu), leaf input claim"
+   },
+   "degree_in_challenge": 1,
+   "plan_loss": 1,
+   "fixed_candidate_ok": true,
+   "reason": "integer absorbed first",
+   "file_line": "crates/akita-verifier/src/stages/physical_l2_norm.rs:234-257"
+  },
+  {
+   "site": "SumcheckRound{PhysicalL2}",
+   "tested_residual": "g_j - g*_j for summand eq(range_pt,x)*leaf(y(x)) + mu*v(x)^2",
+   "inputs": {
+    "committed-current-level (key = source of level h outgoing commitment)": "y, v",
+    "earlier challenge": "range point, mu"
+   },
+   "degree_in_challenge": "5 (= leaf_len)",
+   "plan_loss": 5,
+   "fixed_candidate_ok": true,
+   "reason": "exact; binarity chain MLE(b)(s1) also alive here (s1 = PhysicalL2 point on L2 levels), degree 1",
+   "file_line": "crates/akita-verifier/src/stages/physical_l2_norm.rs:258-298; crates/akita-params/src/transcript_grinding/plan.rs:290-298"
+  },
+  {
+   "site": "L2VirtualBatch(h)",
+   "tested_residual": "eta*(v(r) - v*(r)) + [constant term owned by relation/opening residual]",
+   "inputs": {
+    "committed-current-level (key = source of level h outgoing commitment)": "v linear in key",
+    "earlier message": "virtual evaluation (absorbed before eta)"
+   },
+   "degree_in_challenge": "1 (one Direct virtual evaluation; eta^(i+1))",
+   "plan_loss": 1,
+   "fixed_candidate_ok": true,
+   "reason": "exact",
+   "file_line": "crates/akita-verifier/src/stages/stage1.rs:328-337; crates/akita-types/src/proof/relation_range_image.rs:28-39"
+  },
+  {
+   "site": "CompressionBinary(h)",
+   "tested_residual": "(rest of Stage 2 claim residual) + beta * MLE(b)(s1), b(x) = support(x) w(x)(w(x)+1) over compression F/H spans; no prover value, claimed contribution 0",
+   "inputs": {
+    "committed-current-level (key = source of level h outgoing commitment)": "compression digits",
+    "earlier challenge": "s1 = Stage1 leaf (or PhysicalL2) point drawn AFTER the outgoing commitment"
+   },
+   "degree_in_challenge": 1,
+   "plan_loss": 1,
+   "fixed_candidate_ok": true,
+   "reason": "fixed before beta; NOTE the test point is the reused Stage 1 point, so MLE(b)(s1)!=0 is charged to the leaf/PhysicalL2 rounds (1 per coordinate, inside their plan loss)",
+   "file_line": "crates/akita-verifier/src/stages/stage1.rs:341-361; stages/stage2.rs:479-521"
+  },
+  {
+   "site": "Stage2Batch(h)",
+   "tested_residual": "R_rel + R_open + eta*Delta_v + beta*B + gamma*(range_image - MLE(y)(s1))",
+   "inputs": {
+    "committed-current-level (key = source of level h outgoing commitment)": "w",
+    "earlier message": "range image (absorbed before gamma), openings",
+    "earlier challenge": "alpha,tau1,eta,beta"
+   },
+   "degree_in_challenge": 1,
+   "plan_loss": 1,
+   "fixed_candidate_ok": true,
+   "reason": "exact",
+   "file_line": "crates/akita-verifier/src/stages/stage1.rs:362-363; stages/stage2.rs:406-410"
+  },
+  {
+   "site": "SumcheckRound{Stage2}",
+   "tested_residual": "g_j - g*_j; summand w*(Rel+packing) + compression w*relw + beta*eqR(s1,.)w(w+1) + trace + L2 families + gamma*eq(s1,.)w(w+1)",
+   "inputs": {
+    "committed-current-level (key = source of level h outgoing commitment)": "w",
+    "public/setup": "setup (true setup contribution in g*)",
+    "earlier challenge": "alpha,tau1,s1,eta,beta,gamma"
+   },
+   "degree_in_challenge": 3,
+   "plan_loss": 3,
+   "fixed_candidate_ok": true,
+   "reason": "exact; witness_eval and Stage3 setup_claim are sent AFTER the last round but only enter the final check; their honest values are key/public-determined and a lie becomes a new false claim (EvaluationBatch(h+1) / Stage 3)",
+   "file_line": "crates/akita-verifier/src/stages/stage2.rs:357-391,422-476; fold/mod.rs:181-261"
+  },
+  {
+   "site": "SumcheckRound{Stage3}",
+   "tested_residual": "g_j - g*_j for setup(y)*weight(y)",
+   "inputs": {
+    "public/setup": "setup prefix polynomial",
+    "earlier message": "Stage3 claim (absorbed before round 1)",
+    "earlier challenge": "alpha, tau1, Stage2 point"
+   },
+   "degree_in_challenge": 2,
+   "plan_loss": 2,
+   "fixed_candidate_ok": true,
+   "reason": "exact; endpoint setup_prefix_eval becomes successor group-0 claim",
+   "file_line": "crates/akita-verifier/src/stages/stage3.rs:119-183,52-82,35-49"
+  },
+  {
+   "site": "SetupBatch(h) (offload, not in audited plans)",
+   "tested_residual": "sum_k a_k Delta_k over inherited setup claims",
+   "inputs": {
+    "earlier message": "claims bound by bind_outer_statement before the draw"
+   },
+   "degree_in_challenge": "1 (independent)",
+   "plan_loss": "MAX_SETUP_BATCH_CLAIMS (coordinate tree)",
+   "fixed_candidate_ok": true,
+   "reason": "fixed vector",
+   "file_line": "crates/akita-verifier/src/setup_batch/outer.rs:40-59"
+  },
+  {
+   "site": "EvaluationBatch(h+1) (L=2: level 1 all N, level 2 at N=25,26)",
+   "tested_residual": "c0*(setup_prefix_eval - MLE(setup prefix)(r3)) + c1*(witness_eval - MLE(w_{h+1})(r2))",
+   "inputs": {
+    "committed-current-level (key = source of level h outgoing commitment)": "w_{h+1} = source of level-h outgoing commitment",
+    "public/setup": "typed/ordinary setup prefix",
+    "earlier message": "both values (predecessor Stage 2/3 finals) absorbed as messages and re-absorbed publicly before the draw"
+   },
+   "degree_in_challenge": "1 (independent coefficients, one message of 2)",
+   "plan_loss": "2 = independent_batch_loss_factor(L=2) (coordinate-wise tree); NOT a powers batch",
+   "fixed_candidate_ok": true,
+   "reason": "fixed vector, 1/|F|; plan over-prices by 1 bit",
+   "file_line": "crates/akita-verifier/src/fold/suffix.rs:117-208; crates/akita-types/src/opening_claims.rs:290-305; crates/akita-params/src/transcript_grinding/plan.rs:486-499; crates/akita-params/src/transcript_grinding.rs:1006-1019"
+  },
+  {
+   "site": "FoldChallengeWork/FoldChallengeGroup(h) and terminal fold challenges",
+   "tested_residual": "star site (extraction), not a fixed-candidate site",
+   "inputs": {},
+   "degree_in_challenge": "n/a",
+   "plan_loss": "sum of coordinates over groups / live blocks",
+   "fixed_candidate_ok": null,
+   "reason": "outside this audit (T79 treats as star)",
+   "file_line": "crates/akita-verifier/src/fold/challenges.rs:13-41; fold/terminal.rs:136-143"
+  },
+  {
+   "site": "terminal direct checks",
+   "tested_residual": "deterministic after fold challenges",
+   "inputs": {
+    "earlier message": "t, digest(t_last), e, digest(e_last), z"
+   },
+   "degree_in_challenge": "n/a",
+   "plan_loss": "n/a",
+   "fixed_candidate_ok": null,
+   "reason": "DIVISION by challenge-dependent dense inverse of the last fold challenge (candidate re-checked by sparse product); the omitted last e/t blocks satisfy their relations by construction and are bound only by the 32-byte digests sent before the challenge",
+   "file_line": "crates/akita-verifier/src/terminal/direct.rs:86-143,338-342,429-430; fold/mod.rs:320-326; fold/terminal.rs:131-134"
+  }
+ ],
+ "squeeze_runs": [
+  {
+   "where": "root order 2",
+   "sites": [
+    "field-switch lambda_1..lambda_7"
+   ],
+   "losses": "7 jointly over B=GF(2^162) (unpriced, plan-external)",
+   "gate_bits_first_site": 0,
+   "absorbed_before_run": "128 H partials",
+   "file_line": "crates/akita-verifier/src/binary_field_switch.rs:22-27; crates/akita-types/src/binary_source/field_switch.rs:30-38"
+  },
+  {
+   "where": "root order 4",
+   "sites": [
+    "FoldChallengeWork(0) (b=0, no op)",
+    "binary column challenge tape"
+   ],
+   "losses": "256 at |S46|=2^136.3 (FoldChallengeWork(0) b=0)",
+   "gate_bits_first_site": 0,
+   "absorbed_before_run": "FoldResponse(0) nonce",
+   "note": "single squeeze; listed because the b=0 gate adds no absorb",
+   "file_line": "crates/akita-verifier/src/fold/binary_root.rs:169-180"
+  },
+  {
+   "where": "root order 6",
+   "sites": [
+    "J blocks (variable count of 32-byte squeezes)"
+   ],
+   "losses": "1 (q^-7, unpriced)",
+   "gate_bits_first_site": 0,
+   "absorbed_before_run": "NextWitnessPayload(0) + public label",
+   "file_line": "crates/akita-types/src/binary_source/projection_rows.rs:35-104"
+  },
+  {
+   "where": "root order 7",
+   "sites": [
+    "Tau1Point(0) message chunks"
+   ],
+   "losses": "1 (premise D2)",
+   "gate_bits_first_site": 1,
+   "absorbed_before_run": "Tau1 nonce",
+   "note": "multiple messages only if batch_count > 2^18; inventory D2 gives K=13 -> one message",
+   "file_line": "crates/akita-types/src/binary_source/root_transcript.rs:118-150"
+  },
+  {
+   "where": "N=2^18 level 1",
+   "sites": [
+    "FoldChallengeWork(1) check bytes",
+    "FoldChallengeGroup(1,0) setup-prefix group",
+    "FoldChallengeGroup(1,1) witness group"
+   ],
+   "losses": "285 total coordinates priced jointly at the PoW gate (suffix fold challenges (all groups))",
+   "gate_bits_first_site": 8,
+   "absorbed_before_run": "FoldResponse(1) nonce + FoldChallengeWork(1) nonce",
+   "file_line": "crates/akita-verifier/src/fold/challenges.rs:23-38; crates/akita-transcript/src/proof_stream.rs:44-47; crates/akita-types/src/transcript_grinding/replay.rs:593-606"
+  },
+  {
+   "where": "N=2^19 level 1",
+   "sites": [
+    "FoldChallengeWork(1) check bytes",
+    "FoldChallengeGroup(1,0) setup-prefix group",
+    "FoldChallengeGroup(1,1) witness group"
+   ],
+   "losses": "289 total coordinates priced jointly at the PoW gate (suffix fold challenges (all groups))",
+   "gate_bits_first_site": 8,
+   "absorbed_before_run": "FoldResponse(1) nonce + FoldChallengeWork(1) nonce",
+   "file_line": "crates/akita-verifier/src/fold/challenges.rs:23-38; crates/akita-transcript/src/proof_stream.rs:44-47; crates/akita-types/src/transcript_grinding/replay.rs:593-606"
+  },
+  {
+   "where": "N=2^20 level 1",
+   "sites": [
+    "FoldChallengeWork(1) check bytes",
+    "FoldChallengeGroup(1,0) setup-prefix group",
+    "FoldChallengeGroup(1,1) witness group"
+   ],
+   "losses": "169 total coordinates priced jointly at the PoW gate (suffix fold challenges (all groups))",
+   "gate_bits_first_site": 4,
+   "absorbed_before_run": "FoldResponse(1) nonce + FoldChallengeWork(1) nonce",
+   "file_line": "crates/akita-verifier/src/fold/challenges.rs:23-38; crates/akita-transcript/src/proof_stream.rs:44-47; crates/akita-types/src/transcript_grinding/replay.rs:593-606"
+  },
+  {
+   "where": "N=2^21 level 1",
+   "sites": [
+    "FoldChallengeWork(1) check bytes",
+    "FoldChallengeGroup(1,0) setup-prefix group",
+    "FoldChallengeGroup(1,1) witness group"
+   ],
+   "losses": "157 total coordinates priced jointly at the PoW gate (suffix fold challenges (all groups))",
+   "gate_bits_first_site": 4,
+   "absorbed_before_run": "FoldResponse(1) nonce + FoldChallengeWork(1) nonce",
+   "file_line": "crates/akita-verifier/src/fold/challenges.rs:23-38; crates/akita-transcript/src/proof_stream.rs:44-47; crates/akita-types/src/transcript_grinding/replay.rs:593-606"
+  },
+  {
+   "where": "N=2^22 level 1",
+   "sites": [
+    "FoldChallengeWork(1) check bytes",
+    "FoldChallengeGroup(1,0) setup-prefix group",
+    "FoldChallengeGroup(1,1) witness group"
+   ],
+   "losses": "151 total coordinates priced jointly at the PoW gate (suffix fold challenges (all groups))",
+   "gate_bits_first_site": 4,
+   "absorbed_before_run": "FoldResponse(1) nonce + FoldChallengeWork(1) nonce",
+   "file_line": "crates/akita-verifier/src/fold/challenges.rs:23-38; crates/akita-transcript/src/proof_stream.rs:44-47; crates/akita-types/src/transcript_grinding/replay.rs:593-606"
+  },
+  {
+   "where": "N=2^23 level 1",
+   "sites": [
+    "FoldChallengeWork(1) check bytes",
+    "FoldChallengeGroup(1,0) setup-prefix group",
+    "FoldChallengeGroup(1,1) witness group"
+   ],
+   "losses": "333 total coordinates priced jointly at the PoW gate (suffix fold challenges (all groups))",
+   "gate_bits_first_site": 9,
+   "absorbed_before_run": "FoldResponse(1) nonce + FoldChallengeWork(1) nonce",
+   "file_line": "crates/akita-verifier/src/fold/challenges.rs:23-38; crates/akita-transcript/src/proof_stream.rs:44-47; crates/akita-types/src/transcript_grinding/replay.rs:593-606"
+  },
+  {
+   "where": "N=2^24 level 1",
+   "sites": [
+    "FoldChallengeWork(1) check bytes",
+    "FoldChallengeGroup(1,0) setup-prefix group",
+    "FoldChallengeGroup(1,1) witness group"
+   ],
+   "losses": "292 total coordinates priced jointly at the PoW gate (suffix fold challenges (all groups))",
+   "gate_bits_first_site": 5,
+   "absorbed_before_run": "FoldResponse(1) nonce + FoldChallengeWork(1) nonce",
+   "file_line": "crates/akita-verifier/src/fold/challenges.rs:23-38; crates/akita-transcript/src/proof_stream.rs:44-47; crates/akita-types/src/transcript_grinding/replay.rs:593-606"
+  },
+  {
+   "where": "N=2^25 level 1",
+   "sites": [
+    "FoldChallengeWork(1) check bytes",
+    "FoldChallengeGroup(1,0) setup-prefix group",
+    "FoldChallengeGroup(1,1) witness group"
+   ],
+   "losses": "647 total coordinates priced jointly at the PoW gate (suffix fold challenges (all groups))",
+   "gate_bits_first_site": 9,
+   "absorbed_before_run": "FoldResponse(1) nonce + FoldChallengeWork(1) nonce",
+   "file_line": "crates/akita-verifier/src/fold/challenges.rs:23-38; crates/akita-transcript/src/proof_stream.rs:44-47; crates/akita-types/src/transcript_grinding/replay.rs:593-606"
+  },
+  {
+   "where": "N=2^25 level 2",
+   "sites": [
+    "FoldChallengeWork(2) check bytes",
+    "FoldChallengeGroup(2,0) setup-prefix group",
+    "FoldChallengeGroup(2,1) witness group"
+   ],
+   "losses": "341 total coordinates priced jointly at the PoW gate (suffix fold challenges (all groups))",
+   "gate_bits_first_site": 9,
+   "absorbed_before_run": "FoldResponse(2) nonce + FoldChallengeWork(2) nonce",
+   "file_line": "crates/akita-verifier/src/fold/challenges.rs:23-38; crates/akita-transcript/src/proof_stream.rs:44-47; crates/akita-types/src/transcript_grinding/replay.rs:593-606"
+  },
+  {
+   "where": "N=2^26 level 1",
+   "sites": [
+    "FoldChallengeWork(1) check bytes",
+    "FoldChallengeGroup(1,0) setup-prefix group",
+    "FoldChallengeGroup(1,1) witness group"
+   ],
+   "losses": "1156 total coordinates priced jointly at the PoW gate (suffix fold challenges (all groups))",
+   "gate_bits_first_site": 11,
+   "absorbed_before_run": "FoldResponse(1) nonce + FoldChallengeWork(1) nonce",
+   "file_line": "crates/akita-verifier/src/fold/challenges.rs:23-38; crates/akita-transcript/src/proof_stream.rs:44-47; crates/akita-types/src/transcript_grinding/replay.rs:593-606"
+  },
+  {
+   "where": "N=2^26 level 2",
+   "sites": [
+    "FoldChallengeWork(2) check bytes",
+    "FoldChallengeGroup(2,0) setup-prefix group",
+    "FoldChallengeGroup(2,1) witness group"
+   ],
+   "losses": "353 total coordinates priced jointly at the PoW gate (suffix fold challenges (all groups))",
+   "gate_bits_first_site": 9,
+   "absorbed_before_run": "FoldResponse(2) nonce + FoldChallengeWork(2) nonce",
+   "file_line": "crates/akita-verifier/src/fold/challenges.rs:23-38; crates/akita-transcript/src/proof_stream.rs:44-47; crates/akita-types/src/transcript_grinding/replay.rs:593-606"
+  },
+  {
+   "where": "all other suffix/terminal sites",
+   "sites": [],
+   "losses": "",
+   "gate_bits_first_site": null,
+   "note": "every F-site has b>=1 (|F|=P<2^128 forces b>=1 at loss>=1), so a nonce is absorbed before each squeeze; each PoW is nonce-absorb -> 8 check bytes squeezed -> challenge squeezed (same site). Single-group fold levels: PoW check -> one group message. Terminal: PoW (b=3) -> one message.",
+   "nonce_absorbed_only_if_b_ge_1": true,
+   "file_line": "crates/akita-types/src/transcript_grinding/replay.rs:563-581 (569-571 early return), crates/jolt-transcript/src/verifier.rs:100-103, prover.rs:144-147 (jolt-transcript@84710fe); context records are diagnostic only: crates/akita-transcript/src/proof_stream.rs:868-874"
+  }
+ ],
+ "nowrap": [
+  {
+   "identity": "PhysicalL2 energy sum_x v(x)^2 == response_l2_sq (levels on the L2 route, all Direct shape)",
+   "verifier_enforced": "response_l2_sq <= response_l2_sq_cap and < P (physical_l2_norm.rs:163-174); public shape check physical_response_len * (sum_{k<delta} (b/2) b^k)^2 < P (crates/akita-params/src/sis/physical_l2.rs:250-300, invoked at physical_l2_norm.rs:166-167); digit membership from the Stage 1 range check (field-exact: y=w(w+1) in the image set has exactly the two balanced preimages)",
+   "no_wrap": true,
+   "note": "padding coordinates of the plan domain contribute v=0 by construction of the virtualization families (crates/akita-types/src/proof/relation_range_image.rs PhysicalResponsePlan) - assumed, not separately re-derived"
+  },
+  {
+   "identity": "Stage 1 range / compression binarity",
+   "verifier_enforced": "exact field membership, no integer lift needed",
+   "no_wrap": true
+  },
+  {
+   "identity": "ring relation M w = rhs (alpha test)",
+   "verifier_enforced": "mod-P identity; SIS instances are mod P, so no integer lift is required",
+   "no_wrap": true
+  },
+  {
+   "identity": "terminal L2 cap",
+   "verifier_enforced": "checked_centered_l2_sq over integers on decoded i16 z (crates/akita-verifier/src/terminal/direct.rs:305-308)",
+   "no_wrap": true
+  },
+  {
+   "identity": "LimbGram centered-lift path",
+   "verifier_enforced": "physical_l2_norm.rs:175-203",
+   "no_wrap": "not exercised (no L2SubclaimBatch in any audited plan)"
+  }
+ ],
+ "sis_spot_check": {
+  "instance": "outgoing witness commitment (recursive fold 0 final group A), N=2^23",
+  "geometry": "level-1 witness group: ring Z_P[X]/(X^512+1), rank 1, width 1024 (=1024 positions x 1 inner digit), SubringCoefficientPacking s=64, fold challenge (count_pm1=31, count_pm2=10), log_basis_open=4, num_digits_fold=3, 1 response chunk",
+  "derivation": "radius = 2 * ||c - c'||_1 * Delta = 2 * (2*51) * (2^(4*3) - 1) = 2*102*4095 = 835,380",
+  "caps": {
+   "challenge_l1": "51 = 31*1 + 10*2, enforced by the verifier's own sampler (exact counts)",
+   "difference_factor": "||c-c'||_1 <= 2*51",
+   "response_interval": "balanced base-16 digits [-8,7], 3 digits -> z in [-2184,1911], diameter 4095 = 2^12-1, enforced by level-1 Stage 1 range check with b = 2^log_basis_open",
+   "weak_binding_factor": 2
+  },
+  "code": "crates/akita-params/src/layout/params/precommitted.rs:307-316 -> crates/akita-params/src/sis/norm_bound.rs:227-254 (rounded_up_role_a_inf_norm), 102-107 (role_a_collision_inf_norm_for_response_difference), 51-55 (weak_binding_inf_norm); crates/akita-params/src/sis/coverage.rs:34-37,96-104 (exponent 12 is in the exact sweep); fold_draw.rs:206-221 (sampler)",
+  "equals_malicious_verifier_enforced_comparison_radius": true,
+  "comment": "835,380 is the weak-vs-weak comparison c'_bar*z_bar - c_bar*z'_bar of two weak openings built from accepted responses; it dominates the mixed exact/weak comparison (1*4095 + 102*4 = 4503 using the root base-8 range |w|<=4). Exact match, no rounding by ceil_supported_linf_bound."
+ },
+ "problems": [
+  {
+   "id": "S1",
+   "severity": "none-found (fixed-candidate)",
+   "text": "No ordinary-suffix site has a residual depending on a value sent after its challenge, no batched claim is absorbed after its batching coefficient, and no plan loss is understated. Exact matches: alpha at level 1 (2d_A-1), interstage, PhysicalL2, L2 batches, Stage2, Stage3. Over-priced: alpha levels>=2 (63 vs 127), Stage 1 rounds (arity vs arity+1), EvaluationBatch (1 vs 2)."
+  },
+  {
+   "id": "S2",
+   "severity": "proof-obligation",
+   "text": "CompressionBinary tests b = support*w(w+1) at the reused Stage 1 leaf/PhysicalL2 point s1 rather than a dedicated draw. The fixed-candidate write-up must carry this second residual chain through the leaf/PhysicalL2 rounds (degree 1 per coordinate; covered by those rounds' plan loss because the bad set is 'all alive chains die')."
+  },
+  {
+   "id": "S3",
+   "severity": "proof-obligation",
+   "text": "Stage 2 final check consumes witness_eval and (when Stage 3 runs) the Stage 3 setup_claim, both sent after the last Stage 2 challenge. Fixed-candidate holds only by defining honest values from key/public data and routing a lie to EvaluationBatch(h+1) (witness claim) or Stage 3 -> successor setup-prefix group; the setup-prefix group's source is public setup, not the outgoing witness."
+  },
+  {
+   "id": "S4",
+   "severity": "binding-premise",
+   "text": "Terminal recovers the omitted last e and t blocks by inverting the last fold challenge (challenge-dependent division); their relations hold by construction and are bound only by 32-byte digests sent before the challenge. The last ordinary level's outgoing commitment is (t_sent, digest(t_last)), so the comparison map there must allow a hash collision as well as an SIS collision."
+  },
+  {
+   "id": "S5",
+   "severity": "scope",
+   "text": "Root-side items not re-derived here: root alpha degree (inventory D7), root Tau1 loss-1 premise (D2) - the latter is exactly the fixed-candidate bound and is OK under that model; field-switch lambda and J are b=0 squeeze runs outside the plan."
+  }
+ ]
+}

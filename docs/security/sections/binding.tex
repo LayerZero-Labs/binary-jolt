@@ -1,0 +1,66 @@
+\section{Retained binding requirements}\label{sec:binding}
+
+Status of every binding requirement the soundness argument needs, for the analysed Akita revision with the
+wide-column geometry \texttt{wide-c-v1} and for the frontend with the width-1 PCS seam. ``Composed'' marks a
+requirement on the composed prover/verifier, listed as R1--R6 in Section~\ref{sec:changes}.
+
+\begin{center}\small
+\begin{longtable}{p{0.25\linewidth}p{0.12\linewidth}p{0.55\linewidth}}
+\toprule
+Requirement & Status & Evidence and consequence\\
+\midrule
+Full-prefix FS binding of statement, program/ROM, setup identity and commitments before any
+challenge & \textbf{PCS: met. Frontend: composed (R2)} & PCS order 0 absorbs the instance
+descriptor (setup-seed digest, schedule and grinding-plan digests), the binary manifest, the
+word claim and the B commitment before its first challenge
+(\path{transcript_binding.rs:41-75}, \path{root_transcript.rs:24-114}). The frontend
+absorbs its domain separator (\texttt{magnetar/rv64imac/1} in the RV64IMAC protocol,
+\texttt{magnetar/jolt/1} under the Jolt-compatible parameter set) and a caller string; the
+composed verifier must absorb R~8 items 2--6 before $\tau$.\\
+Registered setup seed the prover cannot choose & \textbf{composed (R3)} & The default setup uses
+a hard-coded public seed (\path{proof/setup.rs:270-276}) whose digest is absorbed at order 0,
+but the Akita verifier accepts any setup its caller supplies (\path{verifier.rs:44-61}). The
+binary-jolt verifier must build it from the registered seed.\\
+Disjoint setup and FS namespaces & met & Setup streams: SHAKE256 under
+\texttt{akita/binary-source/setup/shake256/v1} with typed role, group, rank, row, column,
+ring and modulus (\path{binary_setup.rs:444-470}); transcript: Keccak duplex sponge tagged
+\texttt{akita-pcs/transcript/v8/keccak}, frontend tag \texttt{magnetar/rv64imac/1} or
+\texttt{magnetar/jolt/1} (R2). Modeled as independent oracles as in Akita Theorem~10.31 Step~1.\\
+Direct binary challenge tape & \textbf{met} & \path{fold_draw.rs:122,227-228},
+\path{root_family.rs:40,51}, \path{binary/direct.rs:34-84}; tape of $18(4C+1024)$ bytes after a
+$g$-bit work check, one squeeze run; Lemma~\ref{lem:root-kernel}.
+Single-group path only; the multigroup seam is unreachable and excluded
+(Section~\ref{sec:blocker}).\\
+Binding of the decoding identity & not required; composed (R2) for version separation & The
+family identity is not absorbed (\path{family.rs:128-136}); soundness of a single-decoding
+verifier does not need it (Section~\ref{sec:blocker}).\\
+Total weak-source decoding with full-key comparison & met (proof) & Definition~\ref{def:decode},
+Lemma~\ref{lem:compare}; the key includes the high carrier coordinates.\\
+Terminal source checks at zero weight & met & \path{field_switch.rs:79-94} checks
+$\mathrm{product}=t\cdot\tilde W(z)$ with no inverse and always returns the terminal claim;
+the root adds its parity and value rows whenever the word claim exists
+(\path{root_plan.rs:176-184}).\\
+Invertible challenge differences & met & Support-determined signs
+(\path{binary/sign.rs:5-29}); Lemma~\ref{lem:units}.\\
+No-wrap conditions & met & Runtime checks \path{projection.rs:53-90},
+\path{evaluation_bounds.rs:52-117} (rejects $m\ge131072$); Table~\ref{tab:pcs-params},
+recomputed independently for every $N$.\\
+SIS priced at malicious verifier-enforced radii & met (evidence) & Section~\ref{sec:sis};
+no runtime admission for the binary instances.\\
+Projection rows $J$ exact and fresh per trial & met & Direct 32-byte transcript blocks,
+3-byte candidates accepted iff $<q$ (\path{projection_rows.rs:35-104}); drawn after the
+outgoing commitment and outside the response-nonce loop (\path{fold/binary_root.rs:182-197}).\\
+Checkpoint placement before $J$ & met & Transcript order equals checkpoint Theorem~8 orders
+0--11 (the ledger's PCS inventory); the direct challenge tape changes only the order-4 decoding.\\
+\bottomrule
+\end{longtable}
+\end{center}
+
+\paragraph{The RV64IMAC protocol.} The domain separator \texttt{magnetar/rv64imac/1} and the parameter-set identity
+(spec version \texttt{magnetar/rv64imac}, the RV64IMAC circuit manifest digest and the A mode, 0 or 1, both part of the
+protocol) bind the code table, which the verifier builds from the image under that version and A mode
+(Section~\ref{sec:rv64imac}), after the same image-domain check as the prover. The program-image and public-memory
+digests keep the M extension's format and tag; the public memory holds at most $2^{13}$ words.
+
+\paragraph{Kind 0 and kind 1.} Under the Jolt-compatible parameter set (separator \texttt{magnetar/jolt/1}),
+Lemma~\ref{lem:k1-binding} amends this section (EEI kind, backend byte, layout, program key, precommitments).

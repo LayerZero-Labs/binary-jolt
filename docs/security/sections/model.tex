@@ -1,0 +1,71 @@
+\section{Model, notation and the ledger convention}\label{sec:model}
+
+\paragraph{Fields and rings.}
+$\K=\GF(2^{128})=\F_2[X]/(X^{128}+X^7+X^2+X+1)$ is the frontend field and the
+PCS word field ($\HS$ in the Akita specs); $\BS=\F_2[Z]/(Z^{162}+Z^{81}+1)\cong\GF(2^{162})$
+is the binary-root field; $\F=\GF(P)$ with $P=2^{128}-275$ is the Akita P128 field.
+$S=\Z[Z]/\Phi_{243}$, $R=\Z[Y]/\Phi_{1944}$ with $\Phi_{243}=Z^{162}+Z^{81}+1$,
+$\Phi_{1944}=Y^{648}-Y^{324}+1$ and $\iota(Z)=-Y^4$; $R$ is free of rank four over
+$\iota(S)$. The root modulus is $q=14{,}253{,}409$ (``q24''). $\Sfam$ is the set of
+signed polynomials of $S$ with support of size at most $46$ in $\{0,\dots,161\}$,
+one sign pattern per support:
+\[
+ |\Sfam|=\sum_{j=0}^{46}\binom{162}{j}=107268495235892251993000716928106195079952,
+\]
+so $\log_2|\Sfam|=136.30027830\ldots$
+Multilinear extensions use little-endian variables; $\eq(x,y)=\prod_i(x_iy_i+(1+x_i)(1+y_i))$.
+Over $\F_2$, $\eq(\rho,a)=1+\rho+a$ for a bit $a$.
+
+\paragraph{Random-oracle model, logical addresses and squeeze runs.}
+We work in the classical random-oracle model (ROM). A \emph{logical address} is the
+complete absorbed transcript prefix: the domain separator, the statement (parameter-set
+identity, program and public-memory digests, public output), the PCS setup identity and
+commitment, and every absorbed prover message and grinding nonce. The jolt-transcript duplex
+sponge answers an address with one \emph{compound answer}: \texttt{SpongePow} absorbs a
+$b$-bit site's nonce as a little-endian \texttt{u64} word, squeezes eight check bytes and
+accepts iff their low $b$ bits are zero (\path{crates/jolt-transcript/src/pow.rs},
+\path{verifier.rs:100-118}, \path{prover.rs:144-160}); the challenges are squeezed next. A
+0-bit check absorbs nothing (\path{verifier.rs:100-103}). Hence every challenge drawn until
+the next absorption comes from the \emph{same} address: we call a maximal sequence of challenge
+draws with nothing absorbed between them a \emph{squeeze run}. We model its joint output as one
+ideal answer $(G_a,C_{a,1},C_{a,2},\dots,N_a)$, with the gate $G_a$ uniform in $\{0,1\}^{b_a}$
+($b_a$ the grinding bits of the run's first site) and independent challenge components, each
+exactly uniform in its challenge set after the fixed-length decoding of Lemma~\ref{lem:pool}.
+The PCS opening runs on the caller's transcript (Akita's \texttt{binary-source-opening.md}: ``one
+caller transcript and one grinding-plan cursor''), so PCS addresses extend the whole frontend
+prefix.
+
+\paragraph{Loss, grinding and per-query rate.}
+A site $s$ has an \emph{interactive loss} $\delta_s\ge1$: an upper bound on the measure, times
+$|\mathcal C_s|$, of the set of challenges on which a fixed false claim can become true (the
+degree of a sumcheck round polynomial, the number of variables of a multilinear identity test,
+$1$ for a vector of independent batching coefficients, $k_s-1$ per coordinate for a
+coordinate-wise extraction family). The \emph{per-query rate} of an address $a$, i.e.\ of a
+squeeze run $a=(s_1,\dots,s_k)$ with gate $b_a$, is the union bound over its sites,
+\[
+ \rho_a=2^{-b_a}\sum_{j}\frac{\delta_{s_j}}{|\mathcal C_{s_j}|},\qquad\text{target }\rho_a\le2^{-128}.
+\]
+For a run of one site this is $\delta_s/(|\mathcal C_s|2^{b_s})$. The grinding rule is
+jolt-transcript \texttt{grind\_bits\_for\_loss}: the least $b$ with
+$|\mathcal C|2^b\ge\delta\,2^{128}$; over $\K$ this is $\lceil\log_2\delta\rceil$, over $\F$
+it is one more than over $\K$ for every power-of-two loss because $P<2^{128}$. The
+\emph{typed first-touch ledger} charges, for an adversary making $Q_A$ oracle queries (every
+grinding probe, retried nonce and restarted attempt included) and a verifier completion of
+$R$ queries, at most
+\begin{equation}\label{eq:typed}
+ \kappa\le\E\Bigl[\sum_{a\in\text{original first-touch support}}\rho_a\Bigr]
+ \le(Q_A+R)\max_a\rho_a .
+\end{equation}
+This is item~(i) of the security target. Hash queries are counted in $Q_A$; the digest terms
+$\varepsilon_{\rm hash}$ of Theorem~\ref{thm:pcs} add at most $(Q_h+V)/2^{256}$ per hash query,
+which stays within $2^{-128}$ only while $Q_h+V\le2^{128}$. It is a per-query rate, not an aggregate
+interactive bound; the single-copy interactive error $\sum_s\delta_s/|\mathcal C_s|$, which
+does not depend on how sites group into runs, is computed and reported
+(Section~\ref{sec:ledger}) but not gated.
+
+\paragraph{SIS.} Item~(ii) is a separate per-instance assumption: every Module-SIS
+instance that a collision output of the extractor can land in has at least $169$
+modeled quantum bits (\texttt{Quantum169BitADPS16}) at the malicious radius the verifier
+enforces. Item~(iii): no theorem below prices the extractor's running time against
+the SIS advantage; the extractor is expected-polynomial and its tree factor is stated
+(Theorem~\ref{thm:pcs}), nothing more.

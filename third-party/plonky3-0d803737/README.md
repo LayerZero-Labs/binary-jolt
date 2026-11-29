@@ -1,0 +1,25 @@
+# Plonky3 @ 0d803737, vendored for the binary-WHIR backend
+
+- **Source:** [Plonky3/Plonky3](https://github.com/Plonky3/Plonky3) @ `0d803737b681774186cd283b1fd2d8e493655c82`
+  (2026-10-26), MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`, Copyright (c) 2022 The Plonky3 Authors).
+- **What:** the 24 crates in the dependency closure of the crates `binary-jolt`'s feature `pcs-whir` uses (`p3-binary-field`,
+  `p3-binary-pcs`, `p3-challenger`, `p3-commit`, `p3-field`, `p3-keccak`, `p3-maybe-rayon`, `p3-merkle-tree`,
+  `p3-multilinear-util`, `p3-sumcheck`, `p3-symmetric`, `p3-util`, `p3-whir` and what they depend on): `src/`,
+  `build.rs` and `README.md` only.
+- **Changes:** `local.diff`: export `BitChallengeField` from `p3-binary-pcs`; the ring switch's coordinate buffer
+  24 -> 32 bytes for a GF(2^256) challenge field; a slice cast in `p3-util` for rustc 1.95, which lacks
+  `maybe_uninit_slice`; `verify_weighted_deferred` fails closed when the deferred closing weight refuses a point
+  (it returned a zero weight); and a read-only accessor for a GPU port, `DeferredWeight::into_folded_parts` (no
+  transcript or proof byte changes). The manifests are rewritten by `vendor.py` to stand alone (workspace fields resolved, path
+  dependencies, no dev-dependencies, benches, examples or tests, `publish = false`, a modification notice line); no
+  source line besides `local.diff`, `local-prover.diff` and the one-line modification notices differs from upstream.
+- **Prover-only changes:** `local-prover.diff`, kept apart from `local.diff` because they change no transcript, proof or
+  verifier computation, so the backend's protocol identity (which binds `local.diff`) does not move. Each is marked
+  `BINARY-JOLT FORK` in the source:
+  - `p3-merkle-tree`: `MerkleTree::{take_leaves, put_leaves}` (added for the WHIR prover), so the WHIR prover can
+    release the committed codeword between the commitment and the opening and put back a bit-identical re-encoding
+    (`WhirKey::residency`).
+- **Regenerate:** clone Plonky3 at the commit, `git apply local.diff local-prover.diff`, then
+  `python3 -I vendor.py <checkout> third-party/plonky3-0d803737` (the notice lines on the changed source files,
+  listed in `MODIFICATIONS.md`, are added by hand).
+- **Provenance row:** `docs/third-party-provenance.md` (2026-11-27).

@@ -1,0 +1,15 @@
+{
+ "admitted": false,
+ "artifacts": {
+  "dag.json": "96d8d9b0efbad8d0b39ef342f4446a9dda60faadcb4a2a85a04d4b877b7a2e87",
+  "layout.json": "a136423aa965e10e93f96b9e34329091fc51a7404bdd87488bb5c75be2ffd090",
+  "matrices.json": "bc7e05f38a2bfa13773981123c2d222a9f56e719133ca4c9b7c3b032af7054ce"
+ },
+ "committed_bits_per_row": 416,
+ "generator_sha256": {
+  "emit_m.py": "1de6abdf2ee8e0e1122023c7d2f10aaa94a72ce404fcc0cba192db1403825225",
+  "mtable.py": "97d922f6fa9ea4e61893177c5545a89b860ec6d25abaab464228270feaee8929"
+ },
+ "version": "magnetar-rv64m-m-proto",
+ "z_bits": 11
+}

@@ -1,0 +1,24 @@
+# Modified by LayerZero Labs in 2026 (from Plonky3); see third-party/plonky3-0d803737/MODIFICATIONS.md.
+# Vendored from Plonky3 @ 0d803737 by vendor.py: workspace fields resolved, path dependencies,
+# no dev-dependencies, benches, examples or tests. See ../README.md.
+[package]
+name = "p3-zk-codes"
+description = "Zero-knowledge codes, including Reed-Solomon ZK encoding."
+version = "0.8.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/Plonky3/Plonky3"
+homepage = "https://github.com/Plonky3/Plonky3"
+keywords = ["cryptography", "SNARK", "PLONK", "FRI", "plonky3"]
+categories = ["cryptography::cryptocurrencies"]
+publish = false
+autobenches = false
+autoexamples = false
+autotests = false
+
+[dependencies]
+p3-dft = { path = "../dft" }
+p3-field = { path = "../field" }
+p3-matrix = { path = "../matrix" }
+p3-util = { path = "../util" }
+rand = { version = "0.10.1", default-features = false }

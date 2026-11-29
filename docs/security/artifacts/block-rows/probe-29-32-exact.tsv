@@ -1,0 +1,248 @@
+ROW	29	columns=1024	ring_rows=131072	a_block_rows=65536	blocks=2	root_out=587469312	succ_d_a=128	domain_log=30	recursive_folds=7	runs=573	nonce_bits=5398
+EXACT	29	root fold final group A	Inner	Q128Offset275	d=512	rank=1	width=4096	linf=6684468	production=>=169.0700	quantum=exact:198.7500	classical=>=128.1880
+EXACT	29	root fold final group B	Outer	Q128Offset275	d=128	rank=1	width=11008	linf=7	production=>=169.0700	quantum=exact:494.4900	classical=>=128.1880
+EXACT	29	root fold shared D	Open	Q128Offset275	d=64	rank=1	width=11008	linf=7	production=>=169.0700	quantum=exact:227.3700	classical=>=128.1880
+EXACT	29	root fold final group B compression map 0	Compression	Q128Offset275	d=32	rank=1	width=2048	linf=1	production=>=169.0700	quantum=exact:353.5100	classical=>=128.1880
+EXACT	29	root fold final group B compression map 1	Compression	Q128Offset275	d=16	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:290.9700	classical=>=128.1880
+EXACT	29	root fold shared D compression map 0	Compression	Q128Offset275	d=32	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:551.9950	classical=>=128.1880
+EXACT	29	root fold shared D compression map 1	Compression	Q128Offset275	d=16	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:290.9700	classical=>=128.1880
+EXACT	29	recursive fold 0 setup prefix A	Inner	Q128Offset275	d=128	rank=5	width=32768	linf=53477172	production=>=169.0700	quantum=exact:201.9300	classical=>=128.1880
+EXACT	29	recursive fold 0 setup prefix B	Outer	Q128Offset275	d=128	rank=1	width=220160	linf=7	production=>=169.0700	quantum=exact:328.3350	classical=>=128.1880
+EXACT	29	recursive fold 0 final group A	Inner	Q128Offset275	d=128	rank=4	width=16384	linf=6684468	production=>=169.0700	quantum=exact:198.7500	classical=>=128.1880
+EXACT	29	recursive fold 0 final group B	Outer	Q128Offset275	d=128	rank=1	width=48332	linf=7	production=>=169.0700	quantum=exact:402.2700	classical=>=128.1880
+EXACT	29	recursive fold 0 shared D	Open	Q128Offset275	d=64	rank=1	width=56115	linf=7	production=>=169.0700	quantum=exact:177.0200	classical=>=128.1880
+EXACT	29	recursive fold 0 final group B compression map 0	Compression	Q128Offset275	d=32	rank=1	width=512	linf=1	production=>=169.0700	quantum=exact:479.6500	classical=>=128.1880
+EXACT	29	recursive fold 0 final group B compression map 1	Compression	Q128Offset275	d=16	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:290.9700	classical=>=128.1880
+EXACT	29	recursive fold 0 setup prefix B compression map 0	Compression	Q128Offset275	d=32	rank=1	width=512	linf=1	production=>=169.0700	quantum=exact:479.6500	classical=>=128.1880
+EXACT	29	recursive fold 0 setup prefix B compression map 1	Compression	Q128Offset275	d=16	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:290.9700	classical=>=128.1880
+EXACT	29	recursive fold 0 shared D compression map 0	Compression	Q128Offset275	d=32	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:551.9950	classical=>=128.1880
+EXACT	29	recursive fold 0 shared D compression map 1	Compression	Q128Offset275	d=16	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:290.9700	classical=>=128.1880
+EXACT	29	recursive fold 1 setup prefix A	Inner	Q128Offset275	d=64	rank=10	width=22528	linf=427818804	production=>=169.0700	quantum=exact:169.3350	classical=>=128.1880
+EXACT	29	recursive fold 1 setup prefix B	Outer	Q128Offset275	d=64	rank=2	width=110080	linf=7	production=>=169.0700	quantum=exact:395.1150	classical=>=128.1880
+EXACT	29	recursive fold 1 final group A	Inner	Q128Offset275	d=64	rank=6	width=8192	linf=835380	production=>=169.0700	quantum=exact:193.4500	classical=>=128.1880
+EXACT	29	recursive fold 1 final group B	Outer	Q128Offset275	d=64	rank=1	width=36378	linf=7	production=>=169.0700	quantum=exact:188.9450	classical=>=128.1880
+EXACT	29	recursive fold 1 shared D	Open	Q128Offset275	d=64	rank=1	width=17071	linf=7	production=>=169.0700	quantum=exact:212.2650	classical=>=128.1880
+EXACT	29	recursive fold 1 final group B compression map 0	Compression	Q128Offset275	d=32	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:551.9950	classical=>=128.1880
+EXACT	29	recursive fold 1 final group B compression map 1	Compression	Q128Offset275	d=16	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:290.9700	classical=>=128.1880
+EXACT	29	recursive fold 1 setup prefix B compression map 0	Compression	Q128Offset275	d=32	rank=1	width=512	linf=1	production=>=169.0700	quantum=exact:479.6500	classical=>=128.1880
+EXACT	29	recursive fold 1 setup prefix B compression map 1	Compression	Q128Offset275	d=16	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:290.9700	classical=>=128.1880
+EXACT	29	recursive fold 1 shared D compression map 0	Compression	Q128Offset275	d=32	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:551.9950	classical=>=128.1880
+EXACT	29	recursive fold 1 shared D compression map 1	Compression	Q128Offset275	d=16	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:290.9700	classical=>=128.1880
+EXACT	29	recursive fold 2 final group A	Inner	Q128Offset275	d=64	rank=6	width=4096	linf=835380	production=>=169.0700	quantum=exact:201.9300	classical=>=128.1880
+EXACT	29	recursive fold 2 final group B	Outer	Q128Offset275	d=64	rank=1	width=22446	linf=7	production=>=169.0700	quantum=exact:203.5200	classical=>=128.1880
+EXACT	29	recursive fold 2 shared D	Open	Q128Offset275	d=64	rank=1	width=3741	linf=7	production=>=169.0700	quantum=exact:269.5050	classical=>=128.1880
+EXACT	29	recursive fold 2 final group B compression map 0	Compression	Q128Offset275	d=32	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:551.9950	classical=>=128.1880
+EXACT	29	recursive fold 2 final group B compression map 1	Compression	Q128Offset275	d=16	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:290.9700	classical=>=128.1880
+EXACT	29	recursive fold 2 shared D compression map 0	Compression	Q128Offset275	d=32	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:551.9950	classical=>=128.1880
+EXACT	29	recursive fold 2 shared D compression map 1	Compression	Q128Offset275	d=16	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:290.9700	classical=>=128.1880
+EXACT	29	recursive fold 3 final group A	Inner	Q128Offset275	d=64	rank=6	width=2048	linf=835380	production=>=169.0700	quantum=exact:210.6750	classical=>=128.1880
+EXACT	29	recursive fold 3 final group B	Outer	Q128Offset275	d=64	rank=1	width=5418	linf=7	production=>=169.0700	quantum=exact:254.1350	classical=>=128.1880
+EXACT	29	recursive fold 3 shared D	Open	Q128Offset275	d=64	rank=1	width=903	linf=7	production=>=169.0700	quantum=exact:338.1400	classical=>=128.1880
+EXACT	29	recursive fold 3 final group B compression map 0	Compression	Q128Offset275	d=32	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:551.9950	classical=>=128.1880
+EXACT	29	recursive fold 3 final group B compression map 1	Compression	Q128Offset275	d=16	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:290.9700	classical=>=128.1880
+EXACT	29	recursive fold 3 shared D compression map 0	Compression	Q128Offset275	d=32	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:551.9950	classical=>=128.1880
+EXACT	29	recursive fold 3 shared D compression map 1	Compression	Q128Offset275	d=16	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:290.9700	classical=>=128.1880
+EXACT	29	recursive fold 4 final group A	Inner	Q128Offset275	d=64	rank=4	width=1024	l2sq=8796093022208	production=exact:208.2900	quantum=exact:208.2900	classical=exact:229.5120
+EXACT	29	recursive fold 4 final group B	Outer	Q128Offset275	d=64	rank=1	width=1560	linf=31	production=>=169.0700	quantum=exact:180.7300	classical=>=128.1880
+EXACT	29	recursive fold 4 shared D	Open	Q128Offset275	d=64	rank=1	width=390	linf=31	production=>=169.0700	quantum=exact:218.8900	classical=>=128.1880
+EXACT	29	recursive fold 4 final group B compression map 0	Compression	Q128Offset275	d=32	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:551.9950	classical=>=128.1880
+EXACT	29	recursive fold 4 final group B compression map 1	Compression	Q128Offset275	d=16	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:290.9700	classical=>=128.1880
+EXACT	29	recursive fold 4 shared D compression map 0	Compression	Q128Offset275	d=32	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:551.9950	classical=>=128.1880
+EXACT	29	recursive fold 4 shared D compression map 1	Compression	Q128Offset275	d=16	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:290.9700	classical=>=128.1880
+EXACT	29	recursive fold 5 final group A	Inner	Q128Offset275	d=64	rank=4	width=512	l2sq=35184372088832	production=exact:184.1750	quantum=exact:184.1750	classical=exact:202.9400
+EXACT	29	recursive fold 5 final group B	Outer	Q128Offset275	d=64	rank=2	width=792	linf=63	production=>=169.0700	quantum=exact:382.6600	classical=>=128.1880
+EXACT	29	recursive fold 5 shared D	Open	Q128Offset275	d=64	rank=1	width=198	linf=63	production=>=169.0700	quantum=exact:187.6200	classical=>=128.1880
+EXACT	29	recursive fold 6 final group A	Inner	Q128Offset275	d=64	rank=4	width=512	l2sq=70368744177664	production=exact:173.5750	quantum=exact:173.5750	classical=exact:191.2600
+EXACT	29	recursive fold 6 final group B	Outer	Q128Offset275	d=64	rank=1	width=352	linf=63	production=>=169.0700	quantum=exact:174.3700	classical=>=128.1880
+EXACT	29	recursive fold 6 shared D	Open	Q128Offset275	d=64	rank=1	width=88	linf=63	production=>=169.0700	quantum=exact:206.9650	classical=>=128.1880
+EXACT	29	terminal fold A	Inner	Q128Offset275	d=64	rank=4	width=256	l2sq=35184372088832	production=exact:184.1750	quantum=exact:184.1750	classical=exact:202.9400
+ROOTEXACT	29	B	d=64	rank=2	width=497664	linf=7	production=>=169.0700	quantum=exact:323.3000	classical=>=128.1880
+ROOTEXACT	29	D	d=64	rank=2	width=2592	linf=7	production=>=169.0700	quantum=exact:672.8350	classical=>=128.1880
+ROOTEXACT	29	A_q24	d=648	rank=3	width=65536	linf=1506960	production=>=169.0700	quantum=exact:212.7950	classical=>=128.1880
+EXACTMIN	29	quantum=exact:169.3350	recursive fold 1 setup prefix A	classical=>=128.1880	-
+ROW	30	columns=1024	ring_rows=262144	a_block_rows=65536	blocks=4	root_out=1174671872	succ_d_a=128	domain_log=31	recursive_folds=7	runs=575	nonce_bits=5417
+EXACT	30	root fold final group A	Inner	Q128Offset275	d=512	rank=1	width=4096	linf=4063108	production=>=169.0700	quantum=exact:211.7350	classical=>=128.1880
+EXACT	30	root fold final group B	Outer	Q128Offset275	d=128	rank=1	width=22016	linf=7	production=>=169.0700	quantum=exact:448.3800	classical=>=128.1880
+EXACT	30	root fold shared D	Open	Q128Offset275	d=128	rank=1	width=22016	linf=7	production=>=169.0700	quantum=exact:448.3800	classical=>=128.1880
+EXACT	30	root fold final group B compression map 0	Compression	Q128Offset275	d=32	rank=1	width=2048	linf=1	production=>=169.0700	quantum=exact:353.5100	classical=>=128.1880
+EXACT	30	root fold final group B compression map 1	Compression	Q128Offset275	d=16	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:290.9700	classical=>=128.1880
+EXACT	30	root fold shared D compression map 0	Compression	Q128Offset275	d=32	rank=1	width=512	linf=1	production=>=169.0700	quantum=exact:479.6500	classical=>=128.1880
+EXACT	30	root fold shared D compression map 1	Compression	Q128Offset275	d=16	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:290.9700	classical=>=128.1880
+EXACT	30	recursive fold 0 setup prefix A	Inner	Q128Offset275	d=128	rank=5	width=32768	linf=53477172	production=>=169.0700	quantum=exact:201.9300	classical=>=128.1880
+EXACT	30	recursive fold 0 setup prefix B	Outer	Q128Offset275	d=128	rank=1	width=220160	linf=7	production=>=169.0700	quantum=exact:328.3350	classical=>=128.1880
+EXACT	30	recursive fold 0 final group A	Inner	Q128Offset275	d=128	rank=4	width=16384	linf=6684468	production=>=169.0700	quantum=exact:198.7500	classical=>=128.1880
+EXACT	30	recursive fold 0 final group B	Outer	Q128Offset275	d=128	rank=1	width=96492	linf=7	production=>=169.0700	quantum=exact:366.2300	classical=>=128.1880
+EXACT	30	recursive fold 0 shared D	Open	Q128Offset275	d=64	rank=1	width=68155	linf=7	production=>=169.0700	quantum=exact:171.7200	classical=>=128.1880
+EXACT	30	recursive fold 0 final group B compression map 0	Compression	Q128Offset275	d=32	rank=1	width=512	linf=1	production=>=169.0700	quantum=exact:479.6500	classical=>=128.1880
+EXACT	30	recursive fold 0 final group B compression map 1	Compression	Q128Offset275	d=16	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:290.9700	classical=>=128.1880
+EXACT	30	recursive fold 0 setup prefix B compression map 0	Compression	Q128Offset275	d=32	rank=1	width=512	linf=1	production=>=169.0700	quantum=exact:479.6500	classical=>=128.1880
+EXACT	30	recursive fold 0 setup prefix B compression map 1	Compression	Q128Offset275	d=16	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:290.9700	classical=>=128.1880
+EXACT	30	recursive fold 0 shared D compression map 0	Compression	Q128Offset275	d=32	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:551.9950	classical=>=128.1880
+EXACT	30	recursive fold 0 shared D compression map 1	Compression	Q128Offset275	d=16	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:290.9700	classical=>=128.1880
+EXACT	30	recursive fold 1 setup prefix A	Inner	Q128Offset275	d=64	rank=10	width=22528	linf=427818804	production=>=169.0700	quantum=exact:169.3350	classical=>=128.1880
+EXACT	30	recursive fold 1 setup prefix B	Outer	Q128Offset275	d=64	rank=2	width=110080	linf=7	production=>=169.0700	quantum=exact:395.1150	classical=>=128.1880
+EXACT	30	recursive fold 1 final group A	Inner	Q128Offset275	d=64	rank=6	width=8192	linf=835380	production=>=169.0700	quantum=exact:193.4500	classical=>=128.1880
+EXACT	30	recursive fold 1 final group B	Outer	Q128Offset275	d=64	rank=1	width=39732	linf=7	production=>=169.0700	quantum=exact:186.5600	classical=>=128.1880
+EXACT	30	recursive fold 1 shared D	Open	Q128Offset275	d=64	rank=1	width=17630	linf=7	production=>=169.0700	quantum=exact:211.2050	classical=>=128.1880
+EXACT	30	recursive fold 1 final group B compression map 0	Compression	Q128Offset275	d=32	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:551.9950	classical=>=128.1880
+EXACT	30	recursive fold 1 final group B compression map 1	Compression	Q128Offset275	d=16	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:290.9700	classical=>=128.1880
+EXACT	30	recursive fold 1 setup prefix B compression map 0	Compression	Q128Offset275	d=32	rank=1	width=512	linf=1	production=>=169.0700	quantum=exact:479.6500	classical=>=128.1880
+EXACT	30	recursive fold 1 setup prefix B compression map 1	Compression	Q128Offset275	d=16	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:290.9700	classical=>=128.1880
+EXACT	30	recursive fold 1 shared D compression map 0	Compression	Q128Offset275	d=32	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:551.9950	classical=>=128.1880
+EXACT	30	recursive fold 1 shared D compression map 1	Compression	Q128Offset275	d=16	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:290.9700	classical=>=128.1880
+EXACT	30	recursive fold 2 final group A	Inner	Q128Offset275	d=64	rank=6	width=4096	linf=835380	production=>=169.0700	quantum=exact:201.9300	classical=>=128.1880
+EXACT	30	recursive fold 2 final group B	Outer	Q128Offset275	d=64	rank=1	width=22704	linf=7	production=>=169.0700	quantum=exact:203.2550	classical=>=128.1880
+EXACT	30	recursive fold 2 shared D	Open	Q128Offset275	d=64	rank=1	width=3784	linf=7	production=>=169.0700	quantum=exact:269.2400	classical=>=128.1880
+EXACT	30	recursive fold 2 final group B compression map 0	Compression	Q128Offset275	d=32	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:551.9950	classical=>=128.1880
+EXACT	30	recursive fold 2 final group B compression map 1	Compression	Q128Offset275	d=16	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:290.9700	classical=>=128.1880
+EXACT	30	recursive fold 2 shared D compression map 0	Compression	Q128Offset275	d=32	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:551.9950	classical=>=128.1880
+EXACT	30	recursive fold 2 shared D compression map 1	Compression	Q128Offset275	d=16	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:290.9700	classical=>=128.1880
+EXACT	30	recursive fold 3 final group A	Inner	Q128Offset275	d=64	rank=6	width=2048	linf=835380	production=>=169.0700	quantum=exact:210.6750	classical=>=128.1880
+EXACT	30	recursive fold 3 final group B	Outer	Q128Offset275	d=64	rank=1	width=5676	linf=7	production=>=169.0700	quantum=exact:252.2800	classical=>=128.1880
+EXACT	30	recursive fold 3 shared D	Open	Q128Offset275	d=64	rank=1	width=946	linf=7	production=>=169.0700	quantum=exact:335.7550	classical=>=128.1880
+EXACT	30	recursive fold 3 final group B compression map 0	Compression	Q128Offset275	d=32	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:551.9950	classical=>=128.1880
+EXACT	30	recursive fold 3 final group B compression map 1	Compression	Q128Offset275	d=16	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:290.9700	classical=>=128.1880
+EXACT	30	recursive fold 3 shared D compression map 0	Compression	Q128Offset275	d=32	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:551.9950	classical=>=128.1880
+EXACT	30	recursive fold 3 shared D compression map 1	Compression	Q128Offset275	d=16	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:290.9700	classical=>=128.1880
+EXACT	30	recursive fold 4 final group A	Inner	Q128Offset275	d=64	rank=4	width=1024	l2sq=8796093022208	production=exact:208.2900	quantum=exact:208.2900	classical=exact:229.5120
+EXACT	30	recursive fold 4 final group B	Outer	Q128Offset275	d=64	rank=1	width=1560	linf=31	production=>=169.0700	quantum=exact:180.7300	classical=>=128.1880
+EXACT	30	recursive fold 4 shared D	Open	Q128Offset275	d=64	rank=1	width=390	linf=31	production=>=169.0700	quantum=exact:218.8900	classical=>=128.1880
+EXACT	30	recursive fold 4 final group B compression map 0	Compression	Q128Offset275	d=32	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:551.9950	classical=>=128.1880
+EXACT	30	recursive fold 4 final group B compression map 1	Compression	Q128Offset275	d=16	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:290.9700	classical=>=128.1880
+EXACT	30	recursive fold 4 shared D compression map 0	Compression	Q128Offset275	d=32	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:551.9950	classical=>=128.1880
+EXACT	30	recursive fold 4 shared D compression map 1	Compression	Q128Offset275	d=16	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:290.9700	classical=>=128.1880
+EXACT	30	recursive fold 5 final group A	Inner	Q128Offset275	d=64	rank=4	width=512	l2sq=35184372088832	production=exact:184.1750	quantum=exact:184.1750	classical=exact:202.9400
+EXACT	30	recursive fold 5 final group B	Outer	Q128Offset275	d=64	rank=2	width=792	linf=63	production=>=169.0700	quantum=exact:382.6600	classical=>=128.1880
+EXACT	30	recursive fold 5 shared D	Open	Q128Offset275	d=64	rank=1	width=198	linf=63	production=>=169.0700	quantum=exact:187.6200	classical=>=128.1880
+EXACT	30	recursive fold 6 final group A	Inner	Q128Offset275	d=64	rank=4	width=512	l2sq=70368744177664	production=exact:173.5750	quantum=exact:173.5750	classical=exact:191.2600
+EXACT	30	recursive fold 6 final group B	Outer	Q128Offset275	d=64	rank=1	width=352	linf=63	production=>=169.0700	quantum=exact:174.3700	classical=>=128.1880
+EXACT	30	recursive fold 6 shared D	Open	Q128Offset275	d=64	rank=1	width=88	linf=63	production=>=169.0700	quantum=exact:206.9650	classical=>=128.1880
+EXACT	30	terminal fold A	Inner	Q128Offset275	d=64	rank=4	width=256	l2sq=35184372088832	production=exact:184.1750	quantum=exact:184.1750	classical=exact:202.9400
+ROOTEXACT	30	B	d=64	rank=2	width=995328	linf=7	production=>=169.0700	quantum=exact:295.4750	classical=>=128.1880
+ROOTEXACT	30	D	d=64	rank=2	width=2592	linf=7	production=>=169.0700	quantum=exact:672.8350	classical=>=128.1880
+ROOTEXACT	30	A_q24	d=648	rank=3	width=65536	linf=1506960	production=>=169.0700	quantum=exact:212.7950	classical=>=128.1880
+EXACTMIN	30	quantum=exact:169.3350	recursive fold 1 setup prefix A	classical=>=128.1880	-
+ROW	31	columns=1024	ring_rows=524288	a_block_rows=65536	blocks=8	root_out=2349076992	succ_d_a=512	domain_log=32	recursive_folds=7	runs=580	nonce_bits=5463
+EXACT	31	root fold final group A	Inner	Q128Offset275	d=512	rank=1	width=8192	linf=4063108	production=>=169.0700	quantum=exact:203.5200	classical=>=128.1880
+EXACT	31	root fold final group B	Outer	Q128Offset275	d=128	rank=1	width=22016	linf=7	production=>=169.0700	quantum=exact:448.3800	classical=>=128.1880
+EXACT	31	root fold shared D	Open	Q128Offset275	d=128	rank=1	width=22016	linf=7	production=>=169.0700	quantum=exact:448.3800	classical=>=128.1880
+EXACT	31	root fold final group B compression map 0	Compression	Q128Offset275	d=32	rank=1	width=2048	linf=1	production=>=169.0700	quantum=exact:353.5100	classical=>=128.1880
+EXACT	31	root fold final group B compression map 1	Compression	Q128Offset275	d=16	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:290.9700	classical=>=128.1880
+EXACT	31	root fold shared D compression map 0	Compression	Q128Offset275	d=32	rank=1	width=512	linf=1	production=>=169.0700	quantum=exact:479.6500	classical=>=128.1880
+EXACT	31	root fold shared D compression map 1	Compression	Q128Offset275	d=16	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:290.9700	classical=>=128.1880
+EXACT	31	recursive fold 0 setup prefix A	Inner	Q128Offset275	d=512	rank=1	width=22528	linf=2490292	production=>=169.0700	quantum=exact:204.5800	classical=>=128.1880
+EXACT	31	recursive fold 0 setup prefix B	Outer	Q128Offset275	d=128	rank=1	width=176128	linf=7	production=>=169.0700	quantum=exact:338.1400	classical=>=128.1880
+EXACT	31	recursive fold 0 final group A	Inner	Q128Offset275	d=512	rank=1	width=16384	linf=311220	production=>=169.0700	quantum=exact:274.0100	classical=>=128.1880
+EXACT	31	recursive fold 0 final group B	Outer	Q128Offset275	d=128	rank=1	width=48332	linf=7	production=>=169.0700	quantum=exact:402.2700	classical=>=128.1880
+EXACT	31	recursive fold 0 shared D	Open	Q128Offset275	d=128	rank=1	width=224460	linf=7	production=>=169.0700	quantum=exact:327.5400	classical=>=128.1880
+EXACT	31	recursive fold 0 final group B compression map 0	Compression	Q128Offset275	d=32	rank=1	width=512	linf=1	production=>=169.0700	quantum=exact:479.6500	classical=>=128.1880
+EXACT	31	recursive fold 0 final group B compression map 1	Compression	Q128Offset275	d=16	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:290.9700	classical=>=128.1880
+EXACT	31	recursive fold 0 setup prefix B compression map 0	Compression	Q128Offset275	d=32	rank=1	width=512	linf=1	production=>=169.0700	quantum=exact:479.6500	classical=>=128.1880
+EXACT	31	recursive fold 0 setup prefix B compression map 1	Compression	Q128Offset275	d=16	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:290.9700	classical=>=128.1880
+EXACT	31	recursive fold 0 shared D compression map 0	Compression	Q128Offset275	d=32	rank=1	width=512	linf=1	production=>=169.0700	quantum=exact:479.6500	classical=>=128.1880
+EXACT	31	recursive fold 0 shared D compression map 1	Compression	Q128Offset275	d=16	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:290.9700	classical=>=128.1880
+EXACT	31	recursive fold 1 setup prefix A	Inner	Q128Offset275	d=64	rank=10	width=22528	linf=427818804	production=>=169.0700	quantum=exact:169.3350	classical=>=128.1880
+EXACT	31	recursive fold 1 setup prefix B	Outer	Q128Offset275	d=64	rank=2	width=110080	linf=7	production=>=169.0700	quantum=exact:395.1150	classical=>=128.1880
+EXACT	31	recursive fold 1 final group A	Inner	Q128Offset275	d=64	rank=6	width=16384	linf=835380	production=>=169.0700	quantum=exact:185.2350	classical=>=128.1880
+EXACT	31	recursive fold 1 final group B	Outer	Q128Offset275	d=64	rank=1	width=36636	linf=7	production=>=169.0700	quantum=exact:188.6800	classical=>=128.1880
+EXACT	31	recursive fold 1 shared D	Open	Q128Offset275	d=64	rank=1	width=17114	linf=7	production=>=169.0700	quantum=exact:212.2650	classical=>=128.1880
+EXACT	31	recursive fold 1 final group B compression map 0	Compression	Q128Offset275	d=32	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:551.9950	classical=>=128.1880
+EXACT	31	recursive fold 1 final group B compression map 1	Compression	Q128Offset275	d=16	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:290.9700	classical=>=128.1880
+EXACT	31	recursive fold 1 setup prefix B compression map 0	Compression	Q128Offset275	d=32	rank=1	width=512	linf=1	production=>=169.0700	quantum=exact:479.6500	classical=>=128.1880
+EXACT	31	recursive fold 1 setup prefix B compression map 1	Compression	Q128Offset275	d=16	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:290.9700	classical=>=128.1880
+EXACT	31	recursive fold 1 shared D compression map 0	Compression	Q128Offset275	d=32	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:551.9950	classical=>=128.1880
+EXACT	31	recursive fold 1 shared D compression map 1	Compression	Q128Offset275	d=16	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:290.9700	classical=>=128.1880
+EXACT	31	recursive fold 2 final group A	Inner	Q128Offset275	d=64	rank=6	width=4096	linf=835380	production=>=169.0700	quantum=exact:201.9300	classical=>=128.1880
+EXACT	31	recursive fold 2 final group B	Outer	Q128Offset275	d=64	rank=1	width=24510	linf=7	production=>=169.0700	quantum=exact:200.8700	classical=>=128.1880
+EXACT	31	recursive fold 2 shared D	Open	Q128Offset275	d=64	rank=1	width=4085	linf=7	production=>=169.0700	quantum=exact:265.7950	classical=>=128.1880
+EXACT	31	recursive fold 2 final group B compression map 0	Compression	Q128Offset275	d=32	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:551.9950	classical=>=128.1880
+EXACT	31	recursive fold 2 final group B compression map 1	Compression	Q128Offset275	d=16	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:290.9700	classical=>=128.1880
+EXACT	31	recursive fold 2 shared D compression map 0	Compression	Q128Offset275	d=32	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:551.9950	classical=>=128.1880
+EXACT	31	recursive fold 2 shared D compression map 1	Compression	Q128Offset275	d=16	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:290.9700	classical=>=128.1880
+EXACT	31	recursive fold 3 final group A	Inner	Q128Offset275	d=64	rank=6	width=2048	linf=835380	production=>=169.0700	quantum=exact:210.6750	classical=>=128.1880
+EXACT	31	recursive fold 3 final group B	Outer	Q128Offset275	d=64	rank=1	width=5934	linf=7	production=>=169.0700	quantum=exact:250.6900	classical=>=128.1880
+EXACT	31	recursive fold 3 shared D	Open	Q128Offset275	d=64	rank=1	width=989	linf=7	production=>=169.0700	quantum=exact:333.3700	classical=>=128.1880
+EXACT	31	recursive fold 3 final group B compression map 0	Compression	Q128Offset275	d=32	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:551.9950	classical=>=128.1880
+EXACT	31	recursive fold 3 final group B compression map 1	Compression	Q128Offset275	d=16	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:290.9700	classical=>=128.1880
+EXACT	31	recursive fold 3 shared D compression map 0	Compression	Q128Offset275	d=32	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:551.9950	classical=>=128.1880
+EXACT	31	recursive fold 3 shared D compression map 1	Compression	Q128Offset275	d=16	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:290.9700	classical=>=128.1880
+EXACT	31	recursive fold 4 final group A	Inner	Q128Offset275	d=64	rank=4	width=1024	l2sq=8796093022208	production=exact:208.2900	quantum=exact:208.2900	classical=exact:229.5120
+EXACT	31	recursive fold 4 final group B	Outer	Q128Offset275	d=64	rank=1	width=1664	linf=31	production=>=169.0700	quantum=exact:179.1400	classical=>=128.1880
+EXACT	31	recursive fold 4 shared D	Open	Q128Offset275	d=64	rank=1	width=416	linf=31	production=>=169.0700	quantum=exact:217.0350	classical=>=128.1880
+EXACT	31	recursive fold 4 final group B compression map 0	Compression	Q128Offset275	d=32	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:551.9950	classical=>=128.1880
+EXACT	31	recursive fold 4 final group B compression map 1	Compression	Q128Offset275	d=16	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:290.9700	classical=>=128.1880
+EXACT	31	recursive fold 4 shared D compression map 0	Compression	Q128Offset275	d=32	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:551.9950	classical=>=128.1880
+EXACT	31	recursive fold 4 shared D compression map 1	Compression	Q128Offset275	d=16	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:290.9700	classical=>=128.1880
+EXACT	31	recursive fold 5 final group A	Inner	Q128Offset275	d=64	rank=4	width=512	l2sq=35184372088832	production=exact:184.1750	quantum=exact:184.1750	classical=exact:202.9400
+EXACT	31	recursive fold 5 final group B	Outer	Q128Offset275	d=64	rank=2	width=792	linf=63	production=>=169.0700	quantum=exact:382.6600	classical=>=128.1880
+EXACT	31	recursive fold 5 shared D	Open	Q128Offset275	d=64	rank=1	width=198	linf=63	production=>=169.0700	quantum=exact:187.6200	classical=>=128.1880
+EXACT	31	recursive fold 6 final group A	Inner	Q128Offset275	d=64	rank=4	width=512	l2sq=70368744177664	production=exact:173.5750	quantum=exact:173.5750	classical=exact:191.2600
+EXACT	31	recursive fold 6 final group B	Outer	Q128Offset275	d=64	rank=1	width=352	linf=63	production=>=169.0700	quantum=exact:174.3700	classical=>=128.1880
+EXACT	31	recursive fold 6 shared D	Open	Q128Offset275	d=64	rank=1	width=88	linf=63	production=>=169.0700	quantum=exact:206.9650	classical=>=128.1880
+EXACT	31	terminal fold A	Inner	Q128Offset275	d=64	rank=4	width=256	l2sq=35184372088832	production=exact:184.1750	quantum=exact:184.1750	classical=exact:202.9400
+ROOTEXACT	31	B	d=64	rank=2	width=1990656	linf=7	production=>=169.0700	quantum=exact:270.5650	classical=>=128.1880
+ROOTEXACT	31	D	d=64	rank=2	width=2592	linf=7	production=>=169.0700	quantum=exact:672.8350	classical=>=128.1880
+ROOTEXACT	31	A_q24	d=648	rank=3	width=65536	linf=1506960	production=>=169.0700	quantum=exact:212.7950	classical=>=128.1880
+EXACTMIN	31	quantum=exact:169.3350	recursive fold 1 setup prefix A	classical=>=128.1880	-
+ROW	32	columns=1024	ring_rows=1048576	a_block_rows=65536	blocks=16	root_out=4697887488	succ_d_a=256	domain_log=33	recursive_folds=7	runs=671	nonce_bits=6279
+EXACT	32	root fold final group A	Inner	Q128Offset275	d=512	rank=1	width=16384	linf=4063108	production=>=169.0700	quantum=exact:195.8350	classical=>=128.1880
+EXACT	32	root fold final group B	Outer	Q128Offset275	d=128	rank=1	width=44032	linf=7	production=>=169.0700	quantum=exact:407.5700	classical=>=128.1880
+EXACT	32	root fold shared D	Open	Q128Offset275	d=128	rank=1	width=22016	linf=7	production=>=169.0700	quantum=exact:448.3800	classical=>=128.1880
+EXACT	32	root fold final group B compression map 0	Compression	Q128Offset275	d=32	rank=1	width=1024	linf=1	production=>=169.0700	quantum=exact:412.6050	classical=>=128.1880
+EXACT	32	root fold final group B compression map 1	Compression	Q128Offset275	d=16	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:290.9700	classical=>=128.1880
+EXACT	32	root fold shared D compression map 0	Compression	Q128Offset275	d=32	rank=1	width=512	linf=1	production=>=169.0700	quantum=exact:479.6500	classical=>=128.1880
+EXACT	32	root fold shared D compression map 1	Compression	Q128Offset275	d=16	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:290.9700	classical=>=128.1880
+EXACT	32	recursive fold 0 setup prefix A	Inner	Q128Offset275	d=256	rank=2	width=45056	linf=8126340	production=>=169.0700	quantum=exact:176.7550	classical=>=128.1880
+EXACT	32	recursive fold 0 setup prefix B	Outer	Q128Offset275	d=128	rank=1	width=262144	linf=15	production=>=169.0700	quantum=exact:259.7000	classical=>=128.1880
+EXACT	32	recursive fold 0 final group A	Inner	Q128Offset275	d=256	rank=2	width=16384	linf=8126340	production=>=169.0700	quantum=exact:186.8250	classical=>=128.1880
+EXACT	32	recursive fold 0 final group B	Outer	Q128Offset275	d=128	rank=1	width=143488	linf=15	production=>=169.0700	quantum=exact:279.8400	classical=>=128.1880
+EXACT	32	recursive fold 0 shared D	Open	Q128Offset275	d=64	rank=2	width=202816	linf=15	production=>=169.0700	quantum=exact:292.0300	classical=>=128.1880
+EXACT	32	recursive fold 0 final group B compression map 0	Compression	Q128Offset275	d=32	rank=1	width=512	linf=1	production=>=169.0700	quantum=exact:479.6500	classical=>=128.1880
+EXACT	32	recursive fold 0 final group B compression map 1	Compression	Q128Offset275	d=16	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:290.9700	classical=>=128.1880
+EXACT	32	recursive fold 0 setup prefix B compression map 0	Compression	Q128Offset275	d=32	rank=1	width=512	linf=1	production=>=169.0700	quantum=exact:479.6500	classical=>=128.1880
+EXACT	32	recursive fold 0 setup prefix B compression map 1	Compression	Q128Offset275	d=16	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:290.9700	classical=>=128.1880
+EXACT	32	recursive fold 0 shared D compression map 0	Compression	Q128Offset275	d=32	rank=1	width=512	linf=1	production=>=169.0700	quantum=exact:479.6500	classical=>=128.1880
+EXACT	32	recursive fold 0 shared D compression map 1	Compression	Q128Offset275	d=16	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:290.9700	classical=>=128.1880
+EXACT	32	recursive fold 1 setup prefix A	Inner	Q128Offset275	d=64	rank=10	width=24576	linf=213909300	production=>=169.0700	quantum=exact:181.7900	classical=>=128.1880
+EXACT	32	recursive fold 1 setup prefix B	Outer	Q128Offset275	d=64	rank=2	width=81920	linf=15	production=>=169.0700	quantum=exact:327.8050	classical=>=128.1880
+EXACT	32	recursive fold 1 final group A	Inner	Q128Offset275	d=64	rank=8	width=16384	linf=13369140	production=>=169.0700	quantum=exact:189.4750	classical=>=128.1880
+EXACT	32	recursive fold 1 final group B	Outer	Q128Offset275	d=64	rank=2	width=31488	linf=15	production=>=169.0700	quantum=exact:371.0000	classical=>=128.1880
+EXACT	32	recursive fold 1 shared D	Open	Q128Offset275	d=64	rank=1	width=12128	linf=15	production=>=169.0700	quantum=exact:171.9850	classical=>=128.1880
+EXACT	32	recursive fold 1 final group B compression map 0	Compression	Q128Offset275	d=32	rank=1	width=512	linf=1	production=>=169.0700	quantum=exact:479.6500	classical=>=128.1880
+EXACT	32	recursive fold 1 final group B compression map 1	Compression	Q128Offset275	d=16	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:290.9700	classical=>=128.1880
+EXACT	32	recursive fold 1 setup prefix B compression map 0	Compression	Q128Offset275	d=32	rank=1	width=512	linf=1	production=>=169.0700	quantum=exact:479.6500	classical=>=128.1880
+EXACT	32	recursive fold 1 setup prefix B compression map 1	Compression	Q128Offset275	d=16	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:290.9700	classical=>=128.1880
+EXACT	32	recursive fold 1 shared D compression map 0	Compression	Q128Offset275	d=32	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:551.9950	classical=>=128.1880
+EXACT	32	recursive fold 1 shared D compression map 1	Compression	Q128Offset275	d=16	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:290.9700	classical=>=128.1880
+EXACT	32	recursive fold 2 final group A	Inner	Q128Offset275	d=64	rank=6	width=4096	linf=835380	production=>=169.0700	quantum=exact:201.9300	classical=>=128.1880
+EXACT	32	recursive fold 2 final group B	Outer	Q128Offset275	d=64	rank=2	width=14976	linf=15	production=>=169.0700	quantum=exact:409.1600	classical=>=128.1880
+EXACT	32	recursive fold 2 shared D	Open	Q128Offset275	d=64	rank=1	width=2496	linf=15	production=>=169.0700	quantum=exact:217.0350	classical=>=128.1880
+EXACT	32	recursive fold 2 final group B compression map 0	Compression	Q128Offset275	d=32	rank=1	width=512	linf=1	production=>=169.0700	quantum=exact:479.6500	classical=>=128.1880
+EXACT	32	recursive fold 2 final group B compression map 1	Compression	Q128Offset275	d=16	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:290.9700	classical=>=128.1880
+EXACT	32	recursive fold 2 shared D compression map 0	Compression	Q128Offset275	d=32	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:551.9950	classical=>=128.1880
+EXACT	32	recursive fold 2 shared D compression map 1	Compression	Q128Offset275	d=16	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:290.9700	classical=>=128.1880
+EXACT	32	recursive fold 3 final group A	Inner	Q128Offset275	d=64	rank=5	width=1024	linf=835380	production=>=169.0700	quantum=exact:172.2500	classical=>=128.1880
+EXACT	32	recursive fold 3 final group B	Outer	Q128Offset275	d=64	rank=1	width=4800	linf=15	production=>=169.0700	quantum=exact:196.8950	classical=>=128.1880
+EXACT	32	recursive fold 3 shared D	Open	Q128Offset275	d=64	rank=1	width=960	linf=15	production=>=169.0700	quantum=exact:250.1600	classical=>=128.1880
+EXACT	32	recursive fold 3 final group B compression map 0	Compression	Q128Offset275	d=32	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:551.9950	classical=>=128.1880
+EXACT	32	recursive fold 3 final group B compression map 1	Compression	Q128Offset275	d=16	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:290.9700	classical=>=128.1880
+EXACT	32	recursive fold 3 shared D compression map 0	Compression	Q128Offset275	d=32	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:551.9950	classical=>=128.1880
+EXACT	32	recursive fold 3 shared D compression map 1	Compression	Q128Offset275	d=16	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:290.9700	classical=>=128.1880
+EXACT	32	recursive fold 4 final group A	Inner	Q128Offset275	d=64	rank=5	width=1024	linf=208692	production=>=169.0700	quantum=exact:213.5900	classical=>=128.1880
+EXACT	32	recursive fold 4 final group B	Outer	Q128Offset275	d=64	rank=1	width=1170	linf=31	production=>=169.0700	quantum=exact:188.1500	classical=>=128.1880
+EXACT	32	recursive fold 4 shared D	Open	Q128Offset275	d=64	rank=1	width=234	linf=31	production=>=169.0700	quantum=exact:234.5250	classical=>=128.1880
+EXACT	32	recursive fold 4 final group B compression map 0	Compression	Q128Offset275	d=32	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:551.9950	classical=>=128.1880
+EXACT	32	recursive fold 4 final group B compression map 1	Compression	Q128Offset275	d=16	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:290.9700	classical=>=128.1880
+EXACT	32	recursive fold 4 shared D compression map 0	Compression	Q128Offset275	d=32	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:551.9950	classical=>=128.1880
+EXACT	32	recursive fold 4 shared D compression map 1	Compression	Q128Offset275	d=16	rank=1	width=256	linf=1	production=>=169.0700	quantum=exact:290.9700	classical=>=128.1880
+EXACT	32	recursive fold 5 final group A	Inner	Q128Offset275	d=64	rank=4	width=512	l2sq=35184372088832	production=exact:184.1750	quantum=exact:184.1750	classical=exact:202.9400
+EXACT	32	recursive fold 5 final group B	Outer	Q128Offset275	d=64	rank=2	width=704	linf=63	production=>=169.0700	quantum=exact:387.9600	classical=>=128.1880
+EXACT	32	recursive fold 5 shared D	Open	Q128Offset275	d=64	rank=1	width=176	linf=63	production=>=169.0700	quantum=exact:190.2700	classical=>=128.1880
+EXACT	32	recursive fold 6 final group A	Inner	Q128Offset275	d=64	rank=4	width=512	l2sq=70368744177664	production=exact:173.5750	quantum=exact:173.5750	classical=exact:191.2600
+EXACT	32	recursive fold 6 final group B	Outer	Q128Offset275	d=64	rank=1	width=352	linf=63	production=>=169.0700	quantum=exact:174.3700	classical=>=128.1880
+EXACT	32	recursive fold 6 shared D	Open	Q128Offset275	d=64	rank=1	width=88	linf=63	production=>=169.0700	quantum=exact:206.9650	classical=>=128.1880
+EXACT	32	terminal fold A	Inner	Q128Offset275	d=64	rank=4	width=256	l2sq=35184372088832	production=exact:184.1750	quantum=exact:184.1750	classical=exact:202.9400
+ROOTEXACT	32	B	d=64	rank=2	width=3981312	linf=7	production=>=169.0700	quantum=exact:248.3050	classical=>=128.1880
+ROOTEXACT	32	D	d=64	rank=2	width=2592	linf=7	production=>=169.0700	quantum=exact:672.8350	classical=>=128.1880
+ROOTEXACT	32	A_q24	d=648	rank=3	width=65536	linf=1506960	production=>=169.0700	quantum=exact:212.7950	classical=>=128.1880
+EXACTMIN	32	quantum=exact:171.9850	recursive fold 1 shared D	classical=>=128.1880	-

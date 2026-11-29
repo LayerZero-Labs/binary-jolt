@@ -1,0 +1,29 @@
+# Modified by LayerZero Labs in 2026 (from Plonky3); see third-party/plonky3-0d803737/MODIFICATIONS.md.
+# Vendored from Plonky3 @ 0d803737 by vendor.py: workspace fields resolved, path dependencies,
+# no dev-dependencies, benches, examples or tests. See ../README.md.
+[package]
+name = "p3-matrix"
+description = "A matrix library providing common matrix operations and traits for finite field elements."
+version = "0.8.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/Plonky3/Plonky3"
+homepage = "https://github.com/Plonky3/Plonky3"
+keywords = ["cryptography", "SNARK", "PLONK", "FRI", "plonky3"]
+categories = ["cryptography::cryptocurrencies"]
+publish = false
+autobenches = false
+autoexamples = false
+autotests = false
+
+[features]
+"parallel" = ["p3-maybe-rayon/parallel"]
+
+[dependencies]
+itertools = { version = "0.15.0", default-features = false, features = ["use_alloc"] }
+p3-field = { path = "../field" }
+p3-maybe-rayon = { path = "../maybe-rayon" }
+p3-util = { path = "../util" }
+rand = { version = "0.10.1", default-features = false }
+serde = { version = "1.0", default-features = false, features = ["derive"] }
+tracing = { version = "0.1.44", default-features = false, features = ["attributes"] }

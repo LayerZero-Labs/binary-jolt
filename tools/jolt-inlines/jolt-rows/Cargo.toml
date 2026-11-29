@@ -1,0 +1,43 @@
+[package]
+name = "jolt-rows"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT OR Apache-2.0"
+description = "J3-C evidence: every inline Jolt registers at 44a878f0, its materialized row sequence, and the J3 row translation checked against Jolt's tracer"
+
+# Own workspace. `../jolt` is a symlink to a read-only Jolt checkout at 44a878f0748ccb176064312794d95440f525a180
+# (build.sh creates it from its argument); nothing of Jolt is vendored here.
+[workspace]
+
+[dependencies]
+tracer = { path = "../jolt/tracer", features = ["std", "test-utils"] }
+common = { path = "../jolt/common" }
+jolt-riscv = { path = "../jolt/crates/jolt-riscv" }
+jolt-program = { path = "../jolt/crates/jolt-program" }
+jolt-inlines-sha2 = { path = "../jolt/jolt-inlines/sha2", features = ["host"] }
+jolt-inlines-keccak256 = { path = "../jolt/jolt-inlines/keccak256", features = ["host"] }
+jolt-inlines-blake2 = { path = "../jolt/jolt-inlines/blake2", features = ["host"] }
+jolt-inlines-blake3 = { path = "../jolt/jolt-inlines/blake3", features = ["host"] }
+jolt-inlines-bigint = { path = "../jolt/jolt-inlines/bigint", features = ["host"] }
+jolt-inlines-secp256k1 = { path = "../jolt/jolt-inlines/secp256k1", features = ["host"] }
+jolt-inlines-grumpkin = { path = "../jolt/jolt-inlines/grumpkin", features = ["host"] }
+jolt-inlines-p256 = { path = "../jolt/jolt-inlines/p256", features = ["host"] }
+jolt-inlines-ntt = { path = "../jolt/jolt-inlines/ntt", features = ["host"] }
+inventory = "0.3"
+serde_json = { version = "1.0.150", features = ["std"] }
+sha2 = "0.10"
+num-bigint = "0.4"
+ark-ff = { git = "https://github.com/a16z/arkworks-algebra", branch = "dev/twist-shout" }
+ark-ec = { git = "https://github.com/a16z/arkworks-algebra", branch = "dev/twist-shout" }
+ark-secp256r1 = { git = "https://github.com/a16z/arkworks-algebra", branch = "dev/twist-shout" }
+
+[patch.crates-io]
+ark-bn254 = { git = "https://github.com/a16z/arkworks-algebra", branch = "dev/twist-shout" }
+ark-ff = { git = "https://github.com/a16z/arkworks-algebra", branch = "dev/twist-shout" }
+ark-ec = { git = "https://github.com/a16z/arkworks-algebra", branch = "dev/twist-shout" }
+ark-serialize = { git = "https://github.com/a16z/arkworks-algebra", branch = "dev/twist-shout" }
+
+[profile.release]
+debug = false
+codegen-units = 16

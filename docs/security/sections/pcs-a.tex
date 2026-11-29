@@ -1,0 +1,130 @@
+\section{The Akita binary-source PCS}\label{sec:pcs}
+
+\subsection{Object and parameters}\label{sec:pcs-params}
+
+The object is the binary-source opening of the pinned Akita revision: the direct-tape root
+(Section~\ref{sec:blocker}) with the wide-column rule \texttt{wide-c-v1}, on the catalog rows of
+$2^{18}..2^{26}$ carriers. Every statement below depends only on its verifier, challenge,
+transcript, grinding-plan and parameter code; prover-side kernels do not enter the argument.
+
+The opening has one binary group with one polynomial of $N$ carriers of $128$ bits ($N=2^{n+1}$
+for the base execution argument), read at
+\emph{word width} $\ell=1$ (Section~\ref{sec:pcs-switch}), one $\K$ claim, no prime plane and no
+ordinary group (shape \texttt{binary-claim}), and
+\[
+ C=C(N)=\mathrm{clamp}(N/2^{15},256,1024)\ \text{columns}:\quad C=256\ (N\le2^{23}),\quad 512\ (2^{24}),\quad 1024\ (2^{25},2^{26}),
+\]
+$M=N/C$ scalar rows and $m=M/4$ ring rows of the rank-3 q24 matrix $A$ ($m=\min(N/1024,8192)$,
+and $16384$ at $2^{26}$). Write $n_P=\log_2N=n+1$ and $g=\log_2(C/256)$ for the root
+column-challenge work bits. Table~\ref{tab:pcs-params} is recomputed independently in exact
+integer arithmetic, which asserts every root quantity that the pinned Akita revision publishes for
+the \texttt{wide-c-v1} geometry.
+
+\begin{table}[h]
+\centering\small
+\caption{Root arithmetic at $N=2^{n+1}$, $17\le n\le24$, and at $N=2^{26}$. UJ: signed projection bound; $d$,
+$d_{\rm val}$: parity and value carry digits; no-wrap bounds $3H_{\rm par}+2B_K(d)$ and
+$3\cdot162\cdot4C+1+2B(d_{\rm val})$; FS: field-switch error $(7+2n_P)/2^{162}$.}\label{tab:pcs-params}
+\begin{tabular}{rrrrrrrrrr}
+\toprule
+$n$ & $n_P$ & $C$ & $m$ & $g$ & $\log_2$UJ & $d$ & parity no-wrap & $d_{\rm val}$, value no-wrap & $\log_2$FS\\
+\midrule
+17&18&256&256&0&87&9&155{,}523{,}656&6, 797{,}257&$-156.57$\\
+18&19&256&512&0&88&9&157{,}514{,}312&6, 797{,}257&$-156.51$\\
+19&20&256&1024&0&89&9&161{,}495{,}624&6, 797{,}257&$-156.45$\\
+20&21&256&2048&0&90&9&169{,}458{,}248&6, 797{,}257&$-156.39$\\
+21&22&256&4096&0&91&9&185{,}383{,}496&6, 797{,}257&$-156.33$\\
+22&23&256&8192&0&92&9&217{,}233{,}992&6, 797{,}257&$-156.27$\\
+23&24&512&8192&1&92&9&217{,}375{,}304&7, 3{,}392{,}073&$-156.22$\\
+24&25&1024&8192&2&92&9&217{,}657{,}928&7, 4{,}387{,}401&$-156.17$\\
+--&26&1024&16384&2&93&10&1{,}355{,}100{,}744&7, 4{,}387{,}401&$-156.12$\\
+\bottomrule
+\end{tabular}
+\end{table}
+All no-wrap bounds are far below $P\approx2^{128}$ and $2\mathrm{UJ}<P$, $\mathrm{UJ}<2^{95}$ hold
+in every row. The value carry has honest magnitude $243C$ and depth $d_{\rm val}$, the least of 6
+and 7 whose reach holds it (6 at $C=256$, 7 at $C\ge512$). The comparison radius is
+$4\Gamma\Delta=1{,}506{,}960<q$ with $\Gamma=92$, $\Delta=4095$, independent of $m$ and $C$: the
+verifier-enforced response interval $[-2340,1755]$ is the same at every row.
+
+\subsection{Source interface and total decoding}\label{sec:pcs-source}
+
+\begin{definition}[Weak source and decoded table]\label{def:decode}
+A weak source of column $b$ is $(a_b,s_b)$ with $a_b\in R^m$,
+$s_b\in(\Sfam-\Sfam)\setminus\{0\}$ (a difference of two distinct challenges, as the combiner
+produces; this is what the $2\Gamma$ operator bound of Lemma~\ref{lem:compare} uses),
+$\|a_b\|_\infty\le\Delta$ and $Aa_b=\iota(s_b)T_b\pmod q$, where $T_b$ is
+the image bound by the outer commitment. Writing
+$a_{b,j}=\sum_{u<4}Y^u\iota(a_{b,j,u})$, its raw readings are
+$w_{b,j,u}=(a_{b,j,u}\bmod2)(s_b\bmod2)^{-1}\in\BS$; the public index map orders them as
+$w$, and the decoded table is $d_i=\phi^{-1}P_V(w_i)\in\K$ and
+$G=(\operatorname{bit}_{\theta_t}(d_i))_{i,t}$, where $\phi$ is the low-coordinate
+inclusion $\K\to\BS$ and $P_V$ the projection onto its image.
+\end{definition}
+The decoding is total: it needs no integrality of $a_b/s_b$, no zero high coordinates
+and no canonical commitment state (LaBinius Definitions~20--24 \cite{labinius};
+Akita Remark~10.30 \cite{akita}). The \emph{full key} of a source is the rational
+source $f^*=a_b/\iota(s_b)\in(R\otimes\Q)^m$ for every column; it fixes all raw readings,
+including the high coordinates $128..161$ that the decoding discards.
+
+\begin{lemma}[Comparison]\label{lem:compare}
+Two weak openings of one image either have equal full keys or yield
+$h=\iota(s'_b)a_b-\iota(s_b)a'_b\ne0$ with $Ah=0\bmod q$ and
+$\|h\|_\infty\le4\Gamma\Delta=1{,}506{,}960<q$, a nonzero q24 Module-SIS solution of rank
+$3$ and width $m$.
+\end{lemma}
+\begin{proof}
+Cross-multiply and subtract; commutativity cancels the images. Multiplication by
+$\iota(s)$ for $s=c-c'$, $c,c'\in\Sfam$, has infinity operator norm at most $2\Gamma=184$
+(each monomial of $\iota(c)$ reduces with row sums at most $2$). A zero cross product
+means equal fractions in the domain $R\otimes\Q$; a nonzero one has norm below $q$, so it is
+nonzero modulo $q$.
+\end{proof}
+If two openings disagree on the image digits under the same outer commitment, the outer
+B commitment (P-ring) yields its own collision first. Every width $m$ of
+Table~\ref{tab:pcs-params} is one of the certified q24 widths (Table~\ref{tab:sis}).
+
+\begin{lemma}[Invertible challenge differences; checkpoint Theorem~1]\label{lem:units}
+For distinct $c,c'\in\Sfam$, $s=c-c'$ is nonzero in $S$, a unit of $\BS$ and a unit of
+$\F[Z]/\Phi_{243}$.
+\end{lemma}
+\begin{proof}
+The order of $2$ mod $243$ is $162$, so $\BS$ is a field; signs are a function of the
+support, so distinct challenges have distinct supports and distinct parities. The order of
+$P$ mod $243$ is $6$; a non-unit would give $P^6\mid N(s)$, but $0<|N(s)|\le(6w)^{81}=276^{81}<2^{729}<P^6$.
+(Both orders and the inequality are checked in exact arithmetic.)
+\end{proof}
+
+\subsection{Carrier field switch (order 2)}\label{sec:pcs-switch}
+
+The PIOP has no ring switch of its own (the width-1 PCS seam): Mosaic's bit claim $\tilde G(r_G)=v_G$, with
+$r_G=(r_{\rm lo}\in\K^7,r_{\rm hi}\in\K^{n+1})$, is handed to the opening as a word claim at word
+width $\ell=1$ (\path{BinaryIndexMap::new(1,...)}). For width $\ell$ the descriptor splits the
+point into $\log_2(128/\ell)$ intra-carrier coordinates and $n_P$ carrier coordinates and the
+verifier applies the public $\F_2$-linear carrier map
+$L(x)=\sum_{s<128}\operatorname{bit}_s(x)\,\eq(r_{\rm intra},\lfloor s/\ell\rfloor)\,X^{s\bmod\ell}$
+(\path{word_claim.rs:102-140}); at $\ell=1$, $r_{\rm intra}=r_{\rm lo}$ and
+$L(x)=\sum_s\operatorname{bit}_s(x)\eq(r_{\rm lo},s)$. With $G(s\Vert i)=\operatorname{bit}_s(d_i)$
+for the decoded carriers $d_i$ (the Mosaic layout, R~4.3), $\sum_ie_i(r_{\rm hi})\,L(d_i)=\tilde
+G(r_{\rm lo}\Vert r_{\rm hi})$, so the word claim \emph{is} Mosaic's bit claim.
+
+\begin{lemma}[Field switch with a public carrier map and a mandatory terminal]\label{lem:switch}
+Fix any raw table $w\in\BS^N$ and the public $\F_2$-linear map $L$ of the descriptor. If the
+claim $v\ne\sum_ie_i\,L(\phi^{-1}P_V(w_i))$, then the switch passes \emph{and} its terminal
+$t=\tilde w(z)$ is true on $w$ with probability at most $(7+2n_P)/2^{162}$. $L$ adds no random
+test: the bound is the same for every word width.
+\end{lemma}
+\begin{proof}
+If $Ew=\phi(q_*)$ then projection commutes with the binary matrix $E$, so
+$q_*=E(\phi^{-1}P_Vw)$, and linearity of $L$ turns the verifier's check
+$v=\sum_kX^kL(q_{*,k})$ into $v=\sum_ie_iL(\phi^{-1}P_Vw_i)$, a contradiction. So
+$\phi(q_*)-Ew\ne0$ is fixed before $\lambda\in\BS^7$; its 7-variable multilinear extension
+vanishes with probability at most $7/|\BS|$; otherwise the degree-2 product sumcheck reaches a
+true terminal with probability at most $2n_P/|\BS|$. The terminal $t$ is retained as a root
+obligation even when $\tilde W(z)=0$, and the verifier never divides by $\tilde W(z)$
+(\texttt{binary-source-opening.md}, order 2 step 6). The check of $v$ is exact and
+deterministic, so $L$ contributes no error.
+\end{proof}
+No assumption that the high coordinates vanish is used. The field-switch sites are over
+$\BS$ with $|\BS|=2^{162}$: per-query rates $7/2^{162}$ and $2/2^{162}$, margins above
+$30$ bits without grinding.

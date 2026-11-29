@@ -1,0 +1,44 @@
+# Modified by LayerZero Labs in 2026 (from Jolt); see MODIFICATIONS.md.
+[package]
+publish = false
+name = "jolt-profiling"
+version = "0.1.0"
+edition = "2021"
+description = "Profiling and tracing infrastructure for the Jolt proving system"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/a16z/jolt"
+keywords = ["profiling", "tracing", "performance"]
+categories = ["development-tools::profiling"]
+
+[lints]
+workspace = true
+
+[features]
+# `summary` is a default so the crate's own dev loop (schema drift-lock
+# tests included) runs it; consumers that only need the subscriber stack
+# (the prover host path and jolt-akita) opt out with
+# `default-features = false` to keep schemars + serde_json out of standard
+# host builds.
+default = ["summary"]
+monitor = ["dep:sysinfo"]
+pprof = ["dep:pprof"]
+allocative = ["dep:allocative"]
+# The flush-time summary pipeline (`summary` module): chrome-trace
+# aggregation into the schema-versioned `summary.json`.
+summary = ["dep:schemars", "dep:serde", "dep:serde_json", "dep:thiserror"]
+
+[dependencies]
+tracing.workspace = true
+tracing-chrome.workspace = true
+tracing-subscriber.workspace = true
+allocative = { workspace = true, optional = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+memory-stats.workspace = true
+libc.workspace = true
+schemars = { workspace = true, optional = true }
+thiserror = { workspace = true, optional = true }
+serde = { workspace = true, features = ["derive", "std"], optional = true }
+serde_json = { workspace = true, features = ["std"], optional = true }
+sysinfo = { workspace = true, optional = true }
+pprof = { workspace = true, optional = true }

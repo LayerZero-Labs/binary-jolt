@@ -1,0 +1,7688 @@
+{
+ "16": {
+  "mu": 16,
+  "R": 2,
+  "schedule": [
+   6,
+   4
+  ],
+  "final_variables": 6,
+  "rates_log_inv": [
+   2,
+   4
+  ],
+  "queries": [
+   [
+    122,
+    16
+   ],
+   [
+    59,
+    16
+   ]
+  ],
+  "sites": [
+   {
+    "round": 0,
+    "role": "commit-ood",
+    "loss_log2": -244.3588,
+    "grind_bits": 0,
+    "rate_log2": -244.3588,
+    "margin_bits": 116.3588,
+    "meets_target": true,
+    "premise": "Lemma 3.2 (Schwartz-Zippel, EF^mu)"
+   },
+   {
+    "round": 0,
+    "role": "ring-switch r''+lambda",
+    "loss_log2": -248.4734,
+    "grind_bits": 0,
+    "rate_log2": -248.4734,
+    "margin_bits": 120.4734,
+    "meets_target": true,
+    "premise": "Lemma 3.3 (projection, SZ deg 8, lambda)"
+   },
+   {
+    "round": 0,
+    "role": "fold 1",
+    "loss_log2": -190.0821,
+    "grind_bits": 0,
+    "rate_log2": -190.0821,
+    "margin_bits": 62.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^17)"
+   },
+   {
+    "round": 0,
+    "role": "fold 2",
+    "loss_log2": -192.0821,
+    "grind_bits": 0,
+    "rate_log2": -192.0821,
+    "margin_bits": 64.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^16)"
+   },
+   {
+    "round": 0,
+    "role": "fold 3",
+    "loss_log2": -194.0821,
+    "grind_bits": 0,
+    "rate_log2": -194.0821,
+    "margin_bits": 66.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^15)"
+   },
+   {
+    "round": 0,
+    "role": "fold 4",
+    "loss_log2": -196.0821,
+    "grind_bits": 0,
+    "rate_log2": -196.0821,
+    "margin_bits": 68.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^14)"
+   },
+   {
+    "round": 0,
+    "role": "fold 5",
+    "loss_log2": -198.0821,
+    "grind_bits": 0,
+    "rate_log2": -198.0821,
+    "margin_bits": 70.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^13)"
+   },
+   {
+    "round": 0,
+    "role": "fold 6",
+    "loss_log2": -200.0821,
+    "grind_bits": 0,
+    "rate_log2": -200.0821,
+    "margin_bits": 72.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^12)"
+   },
+   {
+    "round": 1,
+    "role": "query t=122 rho=2^-2",
+    "loss_log2": -113.4125,
+    "grind_bits": 16,
+    "rate_log2": -129.4125,
+    "margin_bits": 1.4125,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 1,
+    "role": "ood",
+    "loss_log2": -236.3237,
+    "grind_bits": 0,
+    "rate_log2": -236.3237,
+    "margin_bits": 108.3237,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 1,
+    "role": "comb gamma",
+    "loss_log2": -243.7008,
+    "grind_bits": 0,
+    "rate_log2": -243.7008,
+    "margin_bits": 115.7008,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 1,
+    "role": "fold 1",
+    "loss_log2": -195.0821,
+    "grind_bits": 0,
+    "rate_log2": -195.0821,
+    "margin_bits": 67.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^13)"
+   },
+   {
+    "round": 1,
+    "role": "fold 2",
+    "loss_log2": -197.0821,
+    "grind_bits": 0,
+    "rate_log2": -197.0821,
+    "margin_bits": 69.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^12)"
+   },
+   {
+    "round": 1,
+    "role": "fold 3",
+    "loss_log2": -199.0821,
+    "grind_bits": 0,
+    "rate_log2": -199.0821,
+    "margin_bits": 71.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^11)"
+   },
+   {
+    "round": 1,
+    "role": "fold 4",
+    "loss_log2": -201.0821,
+    "grind_bits": 0,
+    "rate_log2": -201.0821,
+    "margin_bits": 73.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^10)"
+   },
+   {
+    "round": 2,
+    "role": "query t=59 rho=2^-4",
+    "loss_log2": -113.847,
+    "grind_bits": 16,
+    "rate_log2": -129.847,
+    "margin_bits": 1.847,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 2,
+    "role": "final sumcheck 1",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 2,
+    "role": "final sumcheck 2",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 2,
+    "role": "final sumcheck 3",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 2,
+    "role": "final sumcheck 4",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 2,
+    "role": "final sumcheck 5",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 2,
+    "role": "final sumcheck 6",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   }
+  ],
+  "summary": {
+   "sites": 22,
+   "min_margin_bits": 1.4125,
+   "worst": "query t=122 rho=2^-2",
+   "error_sum_log2": -128.6135,
+   "all_meet": true
+  }
+ },
+ "17": {
+  "mu": 17,
+  "R": 2,
+  "schedule": [
+   6,
+   4,
+   4
+  ],
+  "final_variables": 3,
+  "rates_log_inv": [
+   2,
+   4,
+   7
+  ],
+  "queries": [
+   [
+    122,
+    16
+   ],
+   [
+    59,
+    16
+   ],
+   [
+    33,
+    16
+   ]
+  ],
+  "sites": [
+   {
+    "round": 0,
+    "role": "commit-ood",
+    "loss_log2": -244.2713,
+    "grind_bits": 0,
+    "rate_log2": -244.2713,
+    "margin_bits": 116.2713,
+    "meets_target": true,
+    "premise": "Lemma 3.2 (Schwartz-Zippel, EF^mu)"
+   },
+   {
+    "round": 0,
+    "role": "ring-switch r''+lambda",
+    "loss_log2": -248.4734,
+    "grind_bits": 0,
+    "rate_log2": -248.4734,
+    "margin_bits": 120.4734,
+    "meets_target": true,
+    "premise": "Lemma 3.3 (projection, SZ deg 8, lambda)"
+   },
+   {
+    "round": 0,
+    "role": "fold 1",
+    "loss_log2": -188.0821,
+    "grind_bits": 0,
+    "rate_log2": -188.0821,
+    "margin_bits": 60.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^18)"
+   },
+   {
+    "round": 0,
+    "role": "fold 2",
+    "loss_log2": -190.0821,
+    "grind_bits": 0,
+    "rate_log2": -190.0821,
+    "margin_bits": 62.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^17)"
+   },
+   {
+    "round": 0,
+    "role": "fold 3",
+    "loss_log2": -192.0821,
+    "grind_bits": 0,
+    "rate_log2": -192.0821,
+    "margin_bits": 64.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^16)"
+   },
+   {
+    "round": 0,
+    "role": "fold 4",
+    "loss_log2": -194.0821,
+    "grind_bits": 0,
+    "rate_log2": -194.0821,
+    "margin_bits": 66.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^15)"
+   },
+   {
+    "round": 0,
+    "role": "fold 5",
+    "loss_log2": -196.0821,
+    "grind_bits": 0,
+    "rate_log2": -196.0821,
+    "margin_bits": 68.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^14)"
+   },
+   {
+    "round": 0,
+    "role": "fold 6",
+    "loss_log2": -198.0821,
+    "grind_bits": 0,
+    "rate_log2": -198.0821,
+    "margin_bits": 70.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^13)"
+   },
+   {
+    "round": 1,
+    "role": "query t=122 rho=2^-2",
+    "loss_log2": -113.4125,
+    "grind_bits": 16,
+    "rate_log2": -129.4125,
+    "margin_bits": 1.4125,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 1,
+    "role": "ood",
+    "loss_log2": -235.323,
+    "grind_bits": 0,
+    "rate_log2": -235.323,
+    "margin_bits": 107.323,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 1,
+    "role": "comb gamma",
+    "loss_log2": -243.7008,
+    "grind_bits": 0,
+    "rate_log2": -243.7008,
+    "margin_bits": 115.7008,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 1,
+    "role": "fold 1",
+    "loss_log2": -193.0821,
+    "grind_bits": 0,
+    "rate_log2": -193.0821,
+    "margin_bits": 65.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^14)"
+   },
+   {
+    "round": 1,
+    "role": "fold 2",
+    "loss_log2": -195.0821,
+    "grind_bits": 0,
+    "rate_log2": -195.0821,
+    "margin_bits": 67.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^13)"
+   },
+   {
+    "round": 1,
+    "role": "fold 3",
+    "loss_log2": -197.0821,
+    "grind_bits": 0,
+    "rate_log2": -197.0821,
+    "margin_bits": 69.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^12)"
+   },
+   {
+    "round": 1,
+    "role": "fold 4",
+    "loss_log2": -199.0821,
+    "grind_bits": 0,
+    "rate_log2": -199.0821,
+    "margin_bits": 71.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^11)"
+   },
+   {
+    "round": 2,
+    "role": "query t=59 rho=2^-4",
+    "loss_log2": -113.847,
+    "grind_bits": 16,
+    "rate_log2": -129.847,
+    "margin_bits": 1.847,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 2,
+    "role": "ood",
+    "loss_log2": -236.3104,
+    "grind_bits": 0,
+    "rate_log2": -236.3104,
+    "margin_bits": 108.3104,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 2,
+    "role": "comb gamma",
+    "loss_log2": -243.2364,
+    "grind_bits": 0,
+    "rate_log2": -243.2364,
+    "margin_bits": 115.2364,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 2,
+    "role": "fold 1",
+    "loss_log2": -190.5821,
+    "grind_bits": 0,
+    "rate_log2": -190.5821,
+    "margin_bits": 62.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^13)"
+   },
+   {
+    "round": 2,
+    "role": "fold 2",
+    "loss_log2": -192.5821,
+    "grind_bits": 0,
+    "rate_log2": -192.5821,
+    "margin_bits": 64.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^12)"
+   },
+   {
+    "round": 2,
+    "role": "fold 3",
+    "loss_log2": -194.5821,
+    "grind_bits": 0,
+    "rate_log2": -194.5821,
+    "margin_bits": 66.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^11)"
+   },
+   {
+    "round": 2,
+    "role": "fold 4",
+    "loss_log2": -196.5821,
+    "grind_bits": 0,
+    "rate_log2": -196.5821,
+    "margin_bits": 68.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^10)"
+   },
+   {
+    "round": 3,
+    "role": "query t=33 rho=2^-7",
+    "loss_log2": -113.1772,
+    "grind_bits": 16,
+    "rate_log2": -129.1772,
+    "margin_bits": 1.1772,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 3,
+    "role": "final sumcheck 1",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 3,
+    "role": "final sumcheck 2",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 3,
+    "role": "final sumcheck 3",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   }
+  ],
+  "summary": {
+   "sites": 26,
+   "min_margin_bits": 1.1772,
+   "worst": "query t=33 rho=2^-7",
+   "error_sum_log2": -127.868,
+   "all_meet": true
+  }
+ },
+ "18": {
+  "mu": 18,
+  "R": 2,
+  "schedule": [
+   6,
+   4,
+   4
+  ],
+  "final_variables": 4,
+  "rates_log_inv": [
+   2,
+   4,
+   7
+  ],
+  "queries": [
+   [
+    122,
+    16
+   ],
+   [
+    59,
+    16
+   ],
+   [
+    33,
+    16
+   ]
+  ],
+  "sites": [
+   {
+    "round": 0,
+    "role": "commit-ood",
+    "loss_log2": -244.1889,
+    "grind_bits": 0,
+    "rate_log2": -244.1889,
+    "margin_bits": 116.1889,
+    "meets_target": true,
+    "premise": "Lemma 3.2 (Schwartz-Zippel, EF^mu)"
+   },
+   {
+    "round": 0,
+    "role": "ring-switch r''+lambda",
+    "loss_log2": -248.4734,
+    "grind_bits": 0,
+    "rate_log2": -248.4734,
+    "margin_bits": 120.4734,
+    "meets_target": true,
+    "premise": "Lemma 3.3 (projection, SZ deg 8, lambda)"
+   },
+   {
+    "round": 0,
+    "role": "fold 1",
+    "loss_log2": -186.0821,
+    "grind_bits": 0,
+    "rate_log2": -186.0821,
+    "margin_bits": 58.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^19)"
+   },
+   {
+    "round": 0,
+    "role": "fold 2",
+    "loss_log2": -188.0821,
+    "grind_bits": 0,
+    "rate_log2": -188.0821,
+    "margin_bits": 60.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^18)"
+   },
+   {
+    "round": 0,
+    "role": "fold 3",
+    "loss_log2": -190.0821,
+    "grind_bits": 0,
+    "rate_log2": -190.0821,
+    "margin_bits": 62.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^17)"
+   },
+   {
+    "round": 0,
+    "role": "fold 4",
+    "loss_log2": -192.0821,
+    "grind_bits": 0,
+    "rate_log2": -192.0821,
+    "margin_bits": 64.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^16)"
+   },
+   {
+    "round": 0,
+    "role": "fold 5",
+    "loss_log2": -194.0821,
+    "grind_bits": 0,
+    "rate_log2": -194.0821,
+    "margin_bits": 66.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^15)"
+   },
+   {
+    "round": 0,
+    "role": "fold 6",
+    "loss_log2": -196.0821,
+    "grind_bits": 0,
+    "rate_log2": -196.0821,
+    "margin_bits": 68.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^14)"
+   },
+   {
+    "round": 1,
+    "role": "query t=122 rho=2^-2",
+    "loss_log2": -113.4125,
+    "grind_bits": 16,
+    "rate_log2": -129.4125,
+    "margin_bits": 1.4125,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 1,
+    "role": "ood",
+    "loss_log2": -234.3226,
+    "grind_bits": 0,
+    "rate_log2": -234.3226,
+    "margin_bits": 106.3226,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 1,
+    "role": "comb gamma",
+    "loss_log2": -243.7008,
+    "grind_bits": 0,
+    "rate_log2": -243.7008,
+    "margin_bits": 115.7008,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 1,
+    "role": "fold 1",
+    "loss_log2": -191.0821,
+    "grind_bits": 0,
+    "rate_log2": -191.0821,
+    "margin_bits": 63.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^15)"
+   },
+   {
+    "round": 1,
+    "role": "fold 2",
+    "loss_log2": -193.0821,
+    "grind_bits": 0,
+    "rate_log2": -193.0821,
+    "margin_bits": 65.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^14)"
+   },
+   {
+    "round": 1,
+    "role": "fold 3",
+    "loss_log2": -195.0821,
+    "grind_bits": 0,
+    "rate_log2": -195.0821,
+    "margin_bits": 67.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^13)"
+   },
+   {
+    "round": 1,
+    "role": "fold 4",
+    "loss_log2": -197.0821,
+    "grind_bits": 0,
+    "rate_log2": -197.0821,
+    "margin_bits": 69.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^12)"
+   },
+   {
+    "round": 2,
+    "role": "query t=59 rho=2^-4",
+    "loss_log2": -113.847,
+    "grind_bits": 16,
+    "rate_log2": -129.847,
+    "margin_bits": 1.847,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 2,
+    "role": "ood",
+    "loss_log2": -235.3048,
+    "grind_bits": 0,
+    "rate_log2": -235.3048,
+    "margin_bits": 107.3048,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 2,
+    "role": "comb gamma",
+    "loss_log2": -243.2364,
+    "grind_bits": 0,
+    "rate_log2": -243.2364,
+    "margin_bits": 115.2364,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 2,
+    "role": "fold 1",
+    "loss_log2": -188.5821,
+    "grind_bits": 0,
+    "rate_log2": -188.5821,
+    "margin_bits": 60.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^14)"
+   },
+   {
+    "round": 2,
+    "role": "fold 2",
+    "loss_log2": -190.5821,
+    "grind_bits": 0,
+    "rate_log2": -190.5821,
+    "margin_bits": 62.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^13)"
+   },
+   {
+    "round": 2,
+    "role": "fold 3",
+    "loss_log2": -192.5821,
+    "grind_bits": 0,
+    "rate_log2": -192.5821,
+    "margin_bits": 64.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^12)"
+   },
+   {
+    "round": 2,
+    "role": "fold 4",
+    "loss_log2": -194.5821,
+    "grind_bits": 0,
+    "rate_log2": -194.5821,
+    "margin_bits": 66.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^11)"
+   },
+   {
+    "round": 3,
+    "role": "query t=33 rho=2^-7",
+    "loss_log2": -113.1772,
+    "grind_bits": 16,
+    "rate_log2": -129.1772,
+    "margin_bits": 1.1772,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 3,
+    "role": "final sumcheck 1",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 3,
+    "role": "final sumcheck 2",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 3,
+    "role": "final sumcheck 3",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 3,
+    "role": "final sumcheck 4",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   }
+  ],
+  "summary": {
+   "sites": 27,
+   "min_margin_bits": 1.1772,
+   "worst": "query t=33 rho=2^-7",
+   "error_sum_log2": -127.868,
+   "all_meet": true
+  }
+ },
+ "19": {
+  "mu": 19,
+  "R": 2,
+  "schedule": [
+   6,
+   4,
+   4
+  ],
+  "final_variables": 5,
+  "rates_log_inv": [
+   2,
+   4,
+   7
+  ],
+  "queries": [
+   [
+    122,
+    16
+   ],
+   [
+    59,
+    16
+   ],
+   [
+    33,
+    16
+   ]
+  ],
+  "sites": [
+   {
+    "round": 0,
+    "role": "commit-ood",
+    "loss_log2": -244.1109,
+    "grind_bits": 0,
+    "rate_log2": -244.1109,
+    "margin_bits": 116.1109,
+    "meets_target": true,
+    "premise": "Lemma 3.2 (Schwartz-Zippel, EF^mu)"
+   },
+   {
+    "round": 0,
+    "role": "ring-switch r''+lambda",
+    "loss_log2": -248.4734,
+    "grind_bits": 0,
+    "rate_log2": -248.4734,
+    "margin_bits": 120.4734,
+    "meets_target": true,
+    "premise": "Lemma 3.3 (projection, SZ deg 8, lambda)"
+   },
+   {
+    "round": 0,
+    "role": "fold 1",
+    "loss_log2": -184.0821,
+    "grind_bits": 0,
+    "rate_log2": -184.0821,
+    "margin_bits": 56.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^20)"
+   },
+   {
+    "round": 0,
+    "role": "fold 2",
+    "loss_log2": -186.0821,
+    "grind_bits": 0,
+    "rate_log2": -186.0821,
+    "margin_bits": 58.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^19)"
+   },
+   {
+    "round": 0,
+    "role": "fold 3",
+    "loss_log2": -188.0821,
+    "grind_bits": 0,
+    "rate_log2": -188.0821,
+    "margin_bits": 60.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^18)"
+   },
+   {
+    "round": 0,
+    "role": "fold 4",
+    "loss_log2": -190.0821,
+    "grind_bits": 0,
+    "rate_log2": -190.0821,
+    "margin_bits": 62.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^17)"
+   },
+   {
+    "round": 0,
+    "role": "fold 5",
+    "loss_log2": -192.0821,
+    "grind_bits": 0,
+    "rate_log2": -192.0821,
+    "margin_bits": 64.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^16)"
+   },
+   {
+    "round": 0,
+    "role": "fold 6",
+    "loss_log2": -194.0821,
+    "grind_bits": 0,
+    "rate_log2": -194.0821,
+    "margin_bits": 66.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^15)"
+   },
+   {
+    "round": 1,
+    "role": "query t=122 rho=2^-2",
+    "loss_log2": -113.4125,
+    "grind_bits": 16,
+    "rate_log2": -129.4125,
+    "margin_bits": 1.4125,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 1,
+    "role": "ood",
+    "loss_log2": -233.3224,
+    "grind_bits": 0,
+    "rate_log2": -233.3224,
+    "margin_bits": 105.3224,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 1,
+    "role": "comb gamma",
+    "loss_log2": -243.7008,
+    "grind_bits": 0,
+    "rate_log2": -243.7008,
+    "margin_bits": 115.7008,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 1,
+    "role": "fold 1",
+    "loss_log2": -189.0821,
+    "grind_bits": 0,
+    "rate_log2": -189.0821,
+    "margin_bits": 61.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^16)"
+   },
+   {
+    "round": 1,
+    "role": "fold 2",
+    "loss_log2": -191.0821,
+    "grind_bits": 0,
+    "rate_log2": -191.0821,
+    "margin_bits": 63.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^15)"
+   },
+   {
+    "round": 1,
+    "role": "fold 3",
+    "loss_log2": -193.0821,
+    "grind_bits": 0,
+    "rate_log2": -193.0821,
+    "margin_bits": 65.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^14)"
+   },
+   {
+    "round": 1,
+    "role": "fold 4",
+    "loss_log2": -195.0821,
+    "grind_bits": 0,
+    "rate_log2": -195.0821,
+    "margin_bits": 67.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^13)"
+   },
+   {
+    "round": 2,
+    "role": "query t=59 rho=2^-4",
+    "loss_log2": -113.847,
+    "grind_bits": 16,
+    "rate_log2": -129.847,
+    "margin_bits": 1.847,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 2,
+    "role": "ood",
+    "loss_log2": -234.3019,
+    "grind_bits": 0,
+    "rate_log2": -234.3019,
+    "margin_bits": 106.3019,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 2,
+    "role": "comb gamma",
+    "loss_log2": -243.2364,
+    "grind_bits": 0,
+    "rate_log2": -243.2364,
+    "margin_bits": 115.2364,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 2,
+    "role": "fold 1",
+    "loss_log2": -186.5821,
+    "grind_bits": 0,
+    "rate_log2": -186.5821,
+    "margin_bits": 58.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^15)"
+   },
+   {
+    "round": 2,
+    "role": "fold 2",
+    "loss_log2": -188.5821,
+    "grind_bits": 0,
+    "rate_log2": -188.5821,
+    "margin_bits": 60.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^14)"
+   },
+   {
+    "round": 2,
+    "role": "fold 3",
+    "loss_log2": -190.5821,
+    "grind_bits": 0,
+    "rate_log2": -190.5821,
+    "margin_bits": 62.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^13)"
+   },
+   {
+    "round": 2,
+    "role": "fold 4",
+    "loss_log2": -192.5821,
+    "grind_bits": 0,
+    "rate_log2": -192.5821,
+    "margin_bits": 64.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^12)"
+   },
+   {
+    "round": 3,
+    "role": "query t=33 rho=2^-7",
+    "loss_log2": -113.1772,
+    "grind_bits": 16,
+    "rate_log2": -129.1772,
+    "margin_bits": 1.1772,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 3,
+    "role": "final sumcheck 1",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 3,
+    "role": "final sumcheck 2",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 3,
+    "role": "final sumcheck 3",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 3,
+    "role": "final sumcheck 4",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 3,
+    "role": "final sumcheck 5",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   }
+  ],
+  "summary": {
+   "sites": 28,
+   "min_margin_bits": 1.1772,
+   "worst": "query t=33 rho=2^-7",
+   "error_sum_log2": -127.868,
+   "all_meet": true
+  }
+ },
+ "20": {
+  "mu": 20,
+  "R": 2,
+  "schedule": [
+   6,
+   4,
+   4
+  ],
+  "final_variables": 6,
+  "rates_log_inv": [
+   2,
+   4,
+   7
+  ],
+  "queries": [
+   [
+    122,
+    16
+   ],
+   [
+    59,
+    16
+   ],
+   [
+    33,
+    16
+   ]
+  ],
+  "sites": [
+   {
+    "round": 0,
+    "role": "commit-ood",
+    "loss_log2": -244.0369,
+    "grind_bits": 0,
+    "rate_log2": -244.0369,
+    "margin_bits": 116.0369,
+    "meets_target": true,
+    "premise": "Lemma 3.2 (Schwartz-Zippel, EF^mu)"
+   },
+   {
+    "round": 0,
+    "role": "ring-switch r''+lambda",
+    "loss_log2": -248.4734,
+    "grind_bits": 0,
+    "rate_log2": -248.4734,
+    "margin_bits": 120.4734,
+    "meets_target": true,
+    "premise": "Lemma 3.3 (projection, SZ deg 8, lambda)"
+   },
+   {
+    "round": 0,
+    "role": "fold 1",
+    "loss_log2": -182.0821,
+    "grind_bits": 0,
+    "rate_log2": -182.0821,
+    "margin_bits": 54.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^21)"
+   },
+   {
+    "round": 0,
+    "role": "fold 2",
+    "loss_log2": -184.0821,
+    "grind_bits": 0,
+    "rate_log2": -184.0821,
+    "margin_bits": 56.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^20)"
+   },
+   {
+    "round": 0,
+    "role": "fold 3",
+    "loss_log2": -186.0821,
+    "grind_bits": 0,
+    "rate_log2": -186.0821,
+    "margin_bits": 58.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^19)"
+   },
+   {
+    "round": 0,
+    "role": "fold 4",
+    "loss_log2": -188.0821,
+    "grind_bits": 0,
+    "rate_log2": -188.0821,
+    "margin_bits": 60.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^18)"
+   },
+   {
+    "round": 0,
+    "role": "fold 5",
+    "loss_log2": -190.0821,
+    "grind_bits": 0,
+    "rate_log2": -190.0821,
+    "margin_bits": 62.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^17)"
+   },
+   {
+    "round": 0,
+    "role": "fold 6",
+    "loss_log2": -192.0821,
+    "grind_bits": 0,
+    "rate_log2": -192.0821,
+    "margin_bits": 64.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^16)"
+   },
+   {
+    "round": 1,
+    "role": "query t=122 rho=2^-2",
+    "loss_log2": -113.4125,
+    "grind_bits": 16,
+    "rate_log2": -129.4125,
+    "margin_bits": 1.4125,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 1,
+    "role": "ood",
+    "loss_log2": -232.3223,
+    "grind_bits": 0,
+    "rate_log2": -232.3223,
+    "margin_bits": 104.3223,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 1,
+    "role": "comb gamma",
+    "loss_log2": -243.7008,
+    "grind_bits": 0,
+    "rate_log2": -243.7008,
+    "margin_bits": 115.7008,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 1,
+    "role": "fold 1",
+    "loss_log2": -187.0821,
+    "grind_bits": 0,
+    "rate_log2": -187.0821,
+    "margin_bits": 59.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^17)"
+   },
+   {
+    "round": 1,
+    "role": "fold 2",
+    "loss_log2": -189.0821,
+    "grind_bits": 0,
+    "rate_log2": -189.0821,
+    "margin_bits": 61.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^16)"
+   },
+   {
+    "round": 1,
+    "role": "fold 3",
+    "loss_log2": -191.0821,
+    "grind_bits": 0,
+    "rate_log2": -191.0821,
+    "margin_bits": 63.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^15)"
+   },
+   {
+    "round": 1,
+    "role": "fold 4",
+    "loss_log2": -193.0821,
+    "grind_bits": 0,
+    "rate_log2": -193.0821,
+    "margin_bits": 65.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^14)"
+   },
+   {
+    "round": 2,
+    "role": "query t=59 rho=2^-4",
+    "loss_log2": -113.847,
+    "grind_bits": 16,
+    "rate_log2": -129.847,
+    "margin_bits": 1.847,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 2,
+    "role": "ood",
+    "loss_log2": -233.3005,
+    "grind_bits": 0,
+    "rate_log2": -233.3005,
+    "margin_bits": 105.3005,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 2,
+    "role": "comb gamma",
+    "loss_log2": -243.2364,
+    "grind_bits": 0,
+    "rate_log2": -243.2364,
+    "margin_bits": 115.2364,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 2,
+    "role": "fold 1",
+    "loss_log2": -184.5821,
+    "grind_bits": 0,
+    "rate_log2": -184.5821,
+    "margin_bits": 56.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^16)"
+   },
+   {
+    "round": 2,
+    "role": "fold 2",
+    "loss_log2": -186.5821,
+    "grind_bits": 0,
+    "rate_log2": -186.5821,
+    "margin_bits": 58.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^15)"
+   },
+   {
+    "round": 2,
+    "role": "fold 3",
+    "loss_log2": -188.5821,
+    "grind_bits": 0,
+    "rate_log2": -188.5821,
+    "margin_bits": 60.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^14)"
+   },
+   {
+    "round": 2,
+    "role": "fold 4",
+    "loss_log2": -190.5821,
+    "grind_bits": 0,
+    "rate_log2": -190.5821,
+    "margin_bits": 62.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^13)"
+   },
+   {
+    "round": 3,
+    "role": "query t=33 rho=2^-7",
+    "loss_log2": -113.1772,
+    "grind_bits": 16,
+    "rate_log2": -129.1772,
+    "margin_bits": 1.1772,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 3,
+    "role": "final sumcheck 1",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 3,
+    "role": "final sumcheck 2",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 3,
+    "role": "final sumcheck 3",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 3,
+    "role": "final sumcheck 4",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 3,
+    "role": "final sumcheck 5",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 3,
+    "role": "final sumcheck 6",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   }
+  ],
+  "summary": {
+   "sites": 29,
+   "min_margin_bits": 1.1772,
+   "worst": "query t=33 rho=2^-7",
+   "error_sum_log2": -127.868,
+   "all_meet": true
+  }
+ },
+ "21": {
+  "mu": 21,
+  "R": 2,
+  "schedule": [
+   6,
+   4,
+   4,
+   4
+  ],
+  "final_variables": 3,
+  "rates_log_inv": [
+   2,
+   4,
+   7,
+   10
+  ],
+  "queries": [
+   [
+    122,
+    16
+   ],
+   [
+    59,
+    16
+   ],
+   [
+    33,
+    16
+   ],
+   [
+    23,
+    16
+   ]
+  ],
+  "sites": [
+   {
+    "round": 0,
+    "role": "commit-ood",
+    "loss_log2": -243.9665,
+    "grind_bits": 0,
+    "rate_log2": -243.9665,
+    "margin_bits": 115.9665,
+    "meets_target": true,
+    "premise": "Lemma 3.2 (Schwartz-Zippel, EF^mu)"
+   },
+   {
+    "round": 0,
+    "role": "ring-switch r''+lambda",
+    "loss_log2": -248.4734,
+    "grind_bits": 0,
+    "rate_log2": -248.4734,
+    "margin_bits": 120.4734,
+    "meets_target": true,
+    "premise": "Lemma 3.3 (projection, SZ deg 8, lambda)"
+   },
+   {
+    "round": 0,
+    "role": "fold 1",
+    "loss_log2": -180.0821,
+    "grind_bits": 0,
+    "rate_log2": -180.0821,
+    "margin_bits": 52.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^22)"
+   },
+   {
+    "round": 0,
+    "role": "fold 2",
+    "loss_log2": -182.0821,
+    "grind_bits": 0,
+    "rate_log2": -182.0821,
+    "margin_bits": 54.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^21)"
+   },
+   {
+    "round": 0,
+    "role": "fold 3",
+    "loss_log2": -184.0821,
+    "grind_bits": 0,
+    "rate_log2": -184.0821,
+    "margin_bits": 56.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^20)"
+   },
+   {
+    "round": 0,
+    "role": "fold 4",
+    "loss_log2": -186.0821,
+    "grind_bits": 0,
+    "rate_log2": -186.0821,
+    "margin_bits": 58.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^19)"
+   },
+   {
+    "round": 0,
+    "role": "fold 5",
+    "loss_log2": -188.0821,
+    "grind_bits": 0,
+    "rate_log2": -188.0821,
+    "margin_bits": 60.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^18)"
+   },
+   {
+    "round": 0,
+    "role": "fold 6",
+    "loss_log2": -190.0821,
+    "grind_bits": 0,
+    "rate_log2": -190.0821,
+    "margin_bits": 62.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^17)"
+   },
+   {
+    "round": 1,
+    "role": "query t=122 rho=2^-2",
+    "loss_log2": -113.4125,
+    "grind_bits": 16,
+    "rate_log2": -129.4125,
+    "margin_bits": 1.4125,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 1,
+    "role": "ood",
+    "loss_log2": -231.3223,
+    "grind_bits": 0,
+    "rate_log2": -231.3223,
+    "margin_bits": 103.3223,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 1,
+    "role": "comb gamma",
+    "loss_log2": -243.7008,
+    "grind_bits": 0,
+    "rate_log2": -243.7008,
+    "margin_bits": 115.7008,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 1,
+    "role": "fold 1",
+    "loss_log2": -185.0821,
+    "grind_bits": 0,
+    "rate_log2": -185.0821,
+    "margin_bits": 57.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^18)"
+   },
+   {
+    "round": 1,
+    "role": "fold 2",
+    "loss_log2": -187.0821,
+    "grind_bits": 0,
+    "rate_log2": -187.0821,
+    "margin_bits": 59.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^17)"
+   },
+   {
+    "round": 1,
+    "role": "fold 3",
+    "loss_log2": -189.0821,
+    "grind_bits": 0,
+    "rate_log2": -189.0821,
+    "margin_bits": 61.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^16)"
+   },
+   {
+    "round": 1,
+    "role": "fold 4",
+    "loss_log2": -191.0821,
+    "grind_bits": 0,
+    "rate_log2": -191.0821,
+    "margin_bits": 63.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^15)"
+   },
+   {
+    "round": 2,
+    "role": "query t=59 rho=2^-4",
+    "loss_log2": -113.847,
+    "grind_bits": 16,
+    "rate_log2": -129.847,
+    "margin_bits": 1.847,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 2,
+    "role": "ood",
+    "loss_log2": -232.2998,
+    "grind_bits": 0,
+    "rate_log2": -232.2998,
+    "margin_bits": 104.2998,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 2,
+    "role": "comb gamma",
+    "loss_log2": -243.2364,
+    "grind_bits": 0,
+    "rate_log2": -243.2364,
+    "margin_bits": 115.2364,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 2,
+    "role": "fold 1",
+    "loss_log2": -182.5821,
+    "grind_bits": 0,
+    "rate_log2": -182.5821,
+    "margin_bits": 54.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^17)"
+   },
+   {
+    "round": 2,
+    "role": "fold 2",
+    "loss_log2": -184.5821,
+    "grind_bits": 0,
+    "rate_log2": -184.5821,
+    "margin_bits": 56.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^16)"
+   },
+   {
+    "round": 2,
+    "role": "fold 3",
+    "loss_log2": -186.5821,
+    "grind_bits": 0,
+    "rate_log2": -186.5821,
+    "margin_bits": 58.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^15)"
+   },
+   {
+    "round": 2,
+    "role": "fold 4",
+    "loss_log2": -188.5821,
+    "grind_bits": 0,
+    "rate_log2": -188.5821,
+    "margin_bits": 60.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^14)"
+   },
+   {
+    "round": 3,
+    "role": "query t=33 rho=2^-7",
+    "loss_log2": -113.1772,
+    "grind_bits": 16,
+    "rate_log2": -129.1772,
+    "margin_bits": 1.1772,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 3,
+    "role": "ood",
+    "loss_log2": -233.3023,
+    "grind_bits": 0,
+    "rate_log2": -233.3023,
+    "margin_bits": 105.3023,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 3,
+    "role": "comb gamma",
+    "loss_log2": -242.5558,
+    "grind_bits": 0,
+    "rate_log2": -242.5558,
+    "margin_bits": 114.5558,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 3,
+    "role": "fold 1",
+    "loss_log2": -180.0821,
+    "grind_bits": 0,
+    "rate_log2": -180.0821,
+    "margin_bits": 52.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^16)"
+   },
+   {
+    "round": 3,
+    "role": "fold 2",
+    "loss_log2": -182.0821,
+    "grind_bits": 0,
+    "rate_log2": -182.0821,
+    "margin_bits": 54.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^15)"
+   },
+   {
+    "round": 3,
+    "role": "fold 3",
+    "loss_log2": -184.0821,
+    "grind_bits": 0,
+    "rate_log2": -184.0821,
+    "margin_bits": 56.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^14)"
+   },
+   {
+    "round": 3,
+    "role": "fold 4",
+    "loss_log2": -186.0821,
+    "grind_bits": 0,
+    "rate_log2": -186.0821,
+    "margin_bits": 58.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^13)"
+   },
+   {
+    "round": 4,
+    "role": "query t=23 rho=2^-10",
+    "loss_log2": -113.381,
+    "grind_bits": 16,
+    "rate_log2": -129.381,
+    "margin_bits": 1.381,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 4,
+    "role": "final sumcheck 1",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 4,
+    "role": "final sumcheck 2",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 4,
+    "role": "final sumcheck 3",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   }
+  ],
+  "summary": {
+   "sites": 33,
+   "min_margin_bits": 1.1772,
+   "worst": "query t=33 rho=2^-7",
+   "error_sum_log2": -127.4346,
+   "all_meet": true
+  }
+ },
+ "22": {
+  "mu": 22,
+  "R": 2,
+  "schedule": [
+   6,
+   4,
+   4,
+   4
+  ],
+  "final_variables": 4,
+  "rates_log_inv": [
+   2,
+   4,
+   7,
+   10
+  ],
+  "queries": [
+   [
+    122,
+    16
+   ],
+   [
+    59,
+    16
+   ],
+   [
+    33,
+    16
+   ],
+   [
+    23,
+    16
+   ]
+  ],
+  "sites": [
+   {
+    "round": 0,
+    "role": "commit-ood",
+    "loss_log2": -243.8994,
+    "grind_bits": 0,
+    "rate_log2": -243.8994,
+    "margin_bits": 115.8994,
+    "meets_target": true,
+    "premise": "Lemma 3.2 (Schwartz-Zippel, EF^mu)"
+   },
+   {
+    "round": 0,
+    "role": "ring-switch r''+lambda",
+    "loss_log2": -248.4734,
+    "grind_bits": 0,
+    "rate_log2": -248.4734,
+    "margin_bits": 120.4734,
+    "meets_target": true,
+    "premise": "Lemma 3.3 (projection, SZ deg 8, lambda)"
+   },
+   {
+    "round": 0,
+    "role": "fold 1",
+    "loss_log2": -178.0821,
+    "grind_bits": 0,
+    "rate_log2": -178.0821,
+    "margin_bits": 50.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^23)"
+   },
+   {
+    "round": 0,
+    "role": "fold 2",
+    "loss_log2": -180.0821,
+    "grind_bits": 0,
+    "rate_log2": -180.0821,
+    "margin_bits": 52.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^22)"
+   },
+   {
+    "round": 0,
+    "role": "fold 3",
+    "loss_log2": -182.0821,
+    "grind_bits": 0,
+    "rate_log2": -182.0821,
+    "margin_bits": 54.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^21)"
+   },
+   {
+    "round": 0,
+    "role": "fold 4",
+    "loss_log2": -184.0821,
+    "grind_bits": 0,
+    "rate_log2": -184.0821,
+    "margin_bits": 56.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^20)"
+   },
+   {
+    "round": 0,
+    "role": "fold 5",
+    "loss_log2": -186.0821,
+    "grind_bits": 0,
+    "rate_log2": -186.0821,
+    "margin_bits": 58.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^19)"
+   },
+   {
+    "round": 0,
+    "role": "fold 6",
+    "loss_log2": -188.0821,
+    "grind_bits": 0,
+    "rate_log2": -188.0821,
+    "margin_bits": 60.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^18)"
+   },
+   {
+    "round": 1,
+    "role": "query t=122 rho=2^-2",
+    "loss_log2": -113.4125,
+    "grind_bits": 16,
+    "rate_log2": -129.4125,
+    "margin_bits": 1.4125,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 1,
+    "role": "ood",
+    "loss_log2": -230.3223,
+    "grind_bits": 0,
+    "rate_log2": -230.3223,
+    "margin_bits": 102.3223,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 1,
+    "role": "comb gamma",
+    "loss_log2": -243.7008,
+    "grind_bits": 0,
+    "rate_log2": -243.7008,
+    "margin_bits": 115.7008,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 1,
+    "role": "fold 1",
+    "loss_log2": -183.0821,
+    "grind_bits": 0,
+    "rate_log2": -183.0821,
+    "margin_bits": 55.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^19)"
+   },
+   {
+    "round": 1,
+    "role": "fold 2",
+    "loss_log2": -185.0821,
+    "grind_bits": 0,
+    "rate_log2": -185.0821,
+    "margin_bits": 57.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^18)"
+   },
+   {
+    "round": 1,
+    "role": "fold 3",
+    "loss_log2": -187.0821,
+    "grind_bits": 0,
+    "rate_log2": -187.0821,
+    "margin_bits": 59.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^17)"
+   },
+   {
+    "round": 1,
+    "role": "fold 4",
+    "loss_log2": -189.0821,
+    "grind_bits": 0,
+    "rate_log2": -189.0821,
+    "margin_bits": 61.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^16)"
+   },
+   {
+    "round": 2,
+    "role": "query t=59 rho=2^-4",
+    "loss_log2": -113.847,
+    "grind_bits": 16,
+    "rate_log2": -129.847,
+    "margin_bits": 1.847,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 2,
+    "role": "ood",
+    "loss_log2": -231.2995,
+    "grind_bits": 0,
+    "rate_log2": -231.2995,
+    "margin_bits": 103.2995,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 2,
+    "role": "comb gamma",
+    "loss_log2": -243.2364,
+    "grind_bits": 0,
+    "rate_log2": -243.2364,
+    "margin_bits": 115.2364,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 2,
+    "role": "fold 1",
+    "loss_log2": -180.5821,
+    "grind_bits": 0,
+    "rate_log2": -180.5821,
+    "margin_bits": 52.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^18)"
+   },
+   {
+    "round": 2,
+    "role": "fold 2",
+    "loss_log2": -182.5821,
+    "grind_bits": 0,
+    "rate_log2": -182.5821,
+    "margin_bits": 54.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^17)"
+   },
+   {
+    "round": 2,
+    "role": "fold 3",
+    "loss_log2": -184.5821,
+    "grind_bits": 0,
+    "rate_log2": -184.5821,
+    "margin_bits": 56.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^16)"
+   },
+   {
+    "round": 2,
+    "role": "fold 4",
+    "loss_log2": -186.5821,
+    "grind_bits": 0,
+    "rate_log2": -186.5821,
+    "margin_bits": 58.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^15)"
+   },
+   {
+    "round": 3,
+    "role": "query t=33 rho=2^-7",
+    "loss_log2": -113.1772,
+    "grind_bits": 16,
+    "rate_log2": -129.1772,
+    "margin_bits": 1.1772,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 3,
+    "role": "ood",
+    "loss_log2": -232.2967,
+    "grind_bits": 0,
+    "rate_log2": -232.2967,
+    "margin_bits": 104.2967,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 3,
+    "role": "comb gamma",
+    "loss_log2": -242.5558,
+    "grind_bits": 0,
+    "rate_log2": -242.5558,
+    "margin_bits": 114.5558,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 3,
+    "role": "fold 1",
+    "loss_log2": -178.0821,
+    "grind_bits": 0,
+    "rate_log2": -178.0821,
+    "margin_bits": 50.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^17)"
+   },
+   {
+    "round": 3,
+    "role": "fold 2",
+    "loss_log2": -180.0821,
+    "grind_bits": 0,
+    "rate_log2": -180.0821,
+    "margin_bits": 52.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^16)"
+   },
+   {
+    "round": 3,
+    "role": "fold 3",
+    "loss_log2": -182.0821,
+    "grind_bits": 0,
+    "rate_log2": -182.0821,
+    "margin_bits": 54.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^15)"
+   },
+   {
+    "round": 3,
+    "role": "fold 4",
+    "loss_log2": -184.0821,
+    "grind_bits": 0,
+    "rate_log2": -184.0821,
+    "margin_bits": 56.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^14)"
+   },
+   {
+    "round": 4,
+    "role": "query t=23 rho=2^-10",
+    "loss_log2": -113.381,
+    "grind_bits": 16,
+    "rate_log2": -129.381,
+    "margin_bits": 1.381,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 4,
+    "role": "final sumcheck 1",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 4,
+    "role": "final sumcheck 2",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 4,
+    "role": "final sumcheck 3",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 4,
+    "role": "final sumcheck 4",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   }
+  ],
+  "summary": {
+   "sites": 34,
+   "min_margin_bits": 1.1772,
+   "worst": "query t=33 rho=2^-7",
+   "error_sum_log2": -127.4346,
+   "all_meet": true
+  }
+ },
+ "23": {
+  "mu": 23,
+  "R": 2,
+  "schedule": [
+   6,
+   4,
+   4,
+   4
+  ],
+  "final_variables": 5,
+  "rates_log_inv": [
+   2,
+   4,
+   7,
+   10
+  ],
+  "queries": [
+   [
+    122,
+    16
+   ],
+   [
+    59,
+    16
+   ],
+   [
+    33,
+    16
+   ],
+   [
+    23,
+    16
+   ]
+  ],
+  "sites": [
+   {
+    "round": 0,
+    "role": "commit-ood",
+    "loss_log2": -243.8352,
+    "grind_bits": 0,
+    "rate_log2": -243.8352,
+    "margin_bits": 115.8352,
+    "meets_target": true,
+    "premise": "Lemma 3.2 (Schwartz-Zippel, EF^mu)"
+   },
+   {
+    "round": 0,
+    "role": "ring-switch r''+lambda",
+    "loss_log2": -248.4734,
+    "grind_bits": 0,
+    "rate_log2": -248.4734,
+    "margin_bits": 120.4734,
+    "meets_target": true,
+    "premise": "Lemma 3.3 (projection, SZ deg 8, lambda)"
+   },
+   {
+    "round": 0,
+    "role": "fold 1",
+    "loss_log2": -176.0821,
+    "grind_bits": 0,
+    "rate_log2": -176.0821,
+    "margin_bits": 48.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^24)"
+   },
+   {
+    "round": 0,
+    "role": "fold 2",
+    "loss_log2": -178.0821,
+    "grind_bits": 0,
+    "rate_log2": -178.0821,
+    "margin_bits": 50.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^23)"
+   },
+   {
+    "round": 0,
+    "role": "fold 3",
+    "loss_log2": -180.0821,
+    "grind_bits": 0,
+    "rate_log2": -180.0821,
+    "margin_bits": 52.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^22)"
+   },
+   {
+    "round": 0,
+    "role": "fold 4",
+    "loss_log2": -182.0821,
+    "grind_bits": 0,
+    "rate_log2": -182.0821,
+    "margin_bits": 54.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^21)"
+   },
+   {
+    "round": 0,
+    "role": "fold 5",
+    "loss_log2": -184.0821,
+    "grind_bits": 0,
+    "rate_log2": -184.0821,
+    "margin_bits": 56.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^20)"
+   },
+   {
+    "round": 0,
+    "role": "fold 6",
+    "loss_log2": -186.0821,
+    "grind_bits": 0,
+    "rate_log2": -186.0821,
+    "margin_bits": 58.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^19)"
+   },
+   {
+    "round": 1,
+    "role": "query t=122 rho=2^-2",
+    "loss_log2": -113.4125,
+    "grind_bits": 16,
+    "rate_log2": -129.4125,
+    "margin_bits": 1.4125,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 1,
+    "role": "ood",
+    "loss_log2": -229.3223,
+    "grind_bits": 0,
+    "rate_log2": -229.3223,
+    "margin_bits": 101.3223,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 1,
+    "role": "comb gamma",
+    "loss_log2": -243.7008,
+    "grind_bits": 0,
+    "rate_log2": -243.7008,
+    "margin_bits": 115.7008,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 1,
+    "role": "fold 1",
+    "loss_log2": -181.0821,
+    "grind_bits": 0,
+    "rate_log2": -181.0821,
+    "margin_bits": 53.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^20)"
+   },
+   {
+    "round": 1,
+    "role": "fold 2",
+    "loss_log2": -183.0821,
+    "grind_bits": 0,
+    "rate_log2": -183.0821,
+    "margin_bits": 55.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^19)"
+   },
+   {
+    "round": 1,
+    "role": "fold 3",
+    "loss_log2": -185.0821,
+    "grind_bits": 0,
+    "rate_log2": -185.0821,
+    "margin_bits": 57.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^18)"
+   },
+   {
+    "round": 1,
+    "role": "fold 4",
+    "loss_log2": -187.0821,
+    "grind_bits": 0,
+    "rate_log2": -187.0821,
+    "margin_bits": 59.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^17)"
+   },
+   {
+    "round": 2,
+    "role": "query t=59 rho=2^-4",
+    "loss_log2": -113.847,
+    "grind_bits": 16,
+    "rate_log2": -129.847,
+    "margin_bits": 1.847,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 2,
+    "role": "ood",
+    "loss_log2": -230.2993,
+    "grind_bits": 0,
+    "rate_log2": -230.2993,
+    "margin_bits": 102.2993,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 2,
+    "role": "comb gamma",
+    "loss_log2": -243.2364,
+    "grind_bits": 0,
+    "rate_log2": -243.2364,
+    "margin_bits": 115.2364,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 2,
+    "role": "fold 1",
+    "loss_log2": -178.5821,
+    "grind_bits": 0,
+    "rate_log2": -178.5821,
+    "margin_bits": 50.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^19)"
+   },
+   {
+    "round": 2,
+    "role": "fold 2",
+    "loss_log2": -180.5821,
+    "grind_bits": 0,
+    "rate_log2": -180.5821,
+    "margin_bits": 52.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^18)"
+   },
+   {
+    "round": 2,
+    "role": "fold 3",
+    "loss_log2": -182.5821,
+    "grind_bits": 0,
+    "rate_log2": -182.5821,
+    "margin_bits": 54.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^17)"
+   },
+   {
+    "round": 2,
+    "role": "fold 4",
+    "loss_log2": -184.5821,
+    "grind_bits": 0,
+    "rate_log2": -184.5821,
+    "margin_bits": 56.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^16)"
+   },
+   {
+    "round": 3,
+    "role": "query t=33 rho=2^-7",
+    "loss_log2": -113.1772,
+    "grind_bits": 16,
+    "rate_log2": -129.1772,
+    "margin_bits": 1.1772,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 3,
+    "role": "ood",
+    "loss_log2": -231.2938,
+    "grind_bits": 0,
+    "rate_log2": -231.2938,
+    "margin_bits": 103.2938,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 3,
+    "role": "comb gamma",
+    "loss_log2": -242.5558,
+    "grind_bits": 0,
+    "rate_log2": -242.5558,
+    "margin_bits": 114.5558,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 3,
+    "role": "fold 1",
+    "loss_log2": -176.0821,
+    "grind_bits": 0,
+    "rate_log2": -176.0821,
+    "margin_bits": 48.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^18)"
+   },
+   {
+    "round": 3,
+    "role": "fold 2",
+    "loss_log2": -178.0821,
+    "grind_bits": 0,
+    "rate_log2": -178.0821,
+    "margin_bits": 50.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^17)"
+   },
+   {
+    "round": 3,
+    "role": "fold 3",
+    "loss_log2": -180.0821,
+    "grind_bits": 0,
+    "rate_log2": -180.0821,
+    "margin_bits": 52.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^16)"
+   },
+   {
+    "round": 3,
+    "role": "fold 4",
+    "loss_log2": -182.0821,
+    "grind_bits": 0,
+    "rate_log2": -182.0821,
+    "margin_bits": 54.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^15)"
+   },
+   {
+    "round": 4,
+    "role": "query t=23 rho=2^-10",
+    "loss_log2": -113.381,
+    "grind_bits": 16,
+    "rate_log2": -129.381,
+    "margin_bits": 1.381,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 4,
+    "role": "final sumcheck 1",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 4,
+    "role": "final sumcheck 2",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 4,
+    "role": "final sumcheck 3",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 4,
+    "role": "final sumcheck 4",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 4,
+    "role": "final sumcheck 5",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   }
+  ],
+  "summary": {
+   "sites": 35,
+   "min_margin_bits": 1.1772,
+   "worst": "query t=33 rho=2^-7",
+   "error_sum_log2": -127.4346,
+   "all_meet": true
+  }
+ },
+ "24": {
+  "mu": 24,
+  "R": 2,
+  "schedule": [
+   6,
+   4,
+   4,
+   4
+  ],
+  "final_variables": 6,
+  "rates_log_inv": [
+   2,
+   4,
+   7,
+   10
+  ],
+  "queries": [
+   [
+    122,
+    16
+   ],
+   [
+    59,
+    16
+   ],
+   [
+    33,
+    16
+   ],
+   [
+    23,
+    16
+   ]
+  ],
+  "sites": [
+   {
+    "round": 0,
+    "role": "commit-ood",
+    "loss_log2": -243.7738,
+    "grind_bits": 0,
+    "rate_log2": -243.7738,
+    "margin_bits": 115.7738,
+    "meets_target": true,
+    "premise": "Lemma 3.2 (Schwartz-Zippel, EF^mu)"
+   },
+   {
+    "round": 0,
+    "role": "ring-switch r''+lambda",
+    "loss_log2": -248.4734,
+    "grind_bits": 0,
+    "rate_log2": -248.4734,
+    "margin_bits": 120.4734,
+    "meets_target": true,
+    "premise": "Lemma 3.3 (projection, SZ deg 8, lambda)"
+   },
+   {
+    "round": 0,
+    "role": "fold 1",
+    "loss_log2": -174.0821,
+    "grind_bits": 0,
+    "rate_log2": -174.0821,
+    "margin_bits": 46.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^25)"
+   },
+   {
+    "round": 0,
+    "role": "fold 2",
+    "loss_log2": -176.0821,
+    "grind_bits": 0,
+    "rate_log2": -176.0821,
+    "margin_bits": 48.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^24)"
+   },
+   {
+    "round": 0,
+    "role": "fold 3",
+    "loss_log2": -178.0821,
+    "grind_bits": 0,
+    "rate_log2": -178.0821,
+    "margin_bits": 50.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^23)"
+   },
+   {
+    "round": 0,
+    "role": "fold 4",
+    "loss_log2": -180.0821,
+    "grind_bits": 0,
+    "rate_log2": -180.0821,
+    "margin_bits": 52.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^22)"
+   },
+   {
+    "round": 0,
+    "role": "fold 5",
+    "loss_log2": -182.0821,
+    "grind_bits": 0,
+    "rate_log2": -182.0821,
+    "margin_bits": 54.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^21)"
+   },
+   {
+    "round": 0,
+    "role": "fold 6",
+    "loss_log2": -184.0821,
+    "grind_bits": 0,
+    "rate_log2": -184.0821,
+    "margin_bits": 56.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^20)"
+   },
+   {
+    "round": 1,
+    "role": "query t=122 rho=2^-2",
+    "loss_log2": -113.4125,
+    "grind_bits": 16,
+    "rate_log2": -129.4125,
+    "margin_bits": 1.4125,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 1,
+    "role": "ood",
+    "loss_log2": -228.3223,
+    "grind_bits": 0,
+    "rate_log2": -228.3223,
+    "margin_bits": 100.3223,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 1,
+    "role": "comb gamma",
+    "loss_log2": -243.7008,
+    "grind_bits": 0,
+    "rate_log2": -243.7008,
+    "margin_bits": 115.7008,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 1,
+    "role": "fold 1",
+    "loss_log2": -179.0821,
+    "grind_bits": 0,
+    "rate_log2": -179.0821,
+    "margin_bits": 51.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^21)"
+   },
+   {
+    "round": 1,
+    "role": "fold 2",
+    "loss_log2": -181.0821,
+    "grind_bits": 0,
+    "rate_log2": -181.0821,
+    "margin_bits": 53.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^20)"
+   },
+   {
+    "round": 1,
+    "role": "fold 3",
+    "loss_log2": -183.0821,
+    "grind_bits": 0,
+    "rate_log2": -183.0821,
+    "margin_bits": 55.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^19)"
+   },
+   {
+    "round": 1,
+    "role": "fold 4",
+    "loss_log2": -185.0821,
+    "grind_bits": 0,
+    "rate_log2": -185.0821,
+    "margin_bits": 57.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^18)"
+   },
+   {
+    "round": 2,
+    "role": "query t=59 rho=2^-4",
+    "loss_log2": -113.847,
+    "grind_bits": 16,
+    "rate_log2": -129.847,
+    "margin_bits": 1.847,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 2,
+    "role": "ood",
+    "loss_log2": -229.2992,
+    "grind_bits": 0,
+    "rate_log2": -229.2992,
+    "margin_bits": 101.2992,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 2,
+    "role": "comb gamma",
+    "loss_log2": -243.2364,
+    "grind_bits": 0,
+    "rate_log2": -243.2364,
+    "margin_bits": 115.2364,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 2,
+    "role": "fold 1",
+    "loss_log2": -176.5821,
+    "grind_bits": 0,
+    "rate_log2": -176.5821,
+    "margin_bits": 48.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^20)"
+   },
+   {
+    "round": 2,
+    "role": "fold 2",
+    "loss_log2": -178.5821,
+    "grind_bits": 0,
+    "rate_log2": -178.5821,
+    "margin_bits": 50.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^19)"
+   },
+   {
+    "round": 2,
+    "role": "fold 3",
+    "loss_log2": -180.5821,
+    "grind_bits": 0,
+    "rate_log2": -180.5821,
+    "margin_bits": 52.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^18)"
+   },
+   {
+    "round": 2,
+    "role": "fold 4",
+    "loss_log2": -182.5821,
+    "grind_bits": 0,
+    "rate_log2": -182.5821,
+    "margin_bits": 54.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^17)"
+   },
+   {
+    "round": 3,
+    "role": "query t=33 rho=2^-7",
+    "loss_log2": -113.1772,
+    "grind_bits": 16,
+    "rate_log2": -129.1772,
+    "margin_bits": 1.1772,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 3,
+    "role": "ood",
+    "loss_log2": -230.2924,
+    "grind_bits": 0,
+    "rate_log2": -230.2924,
+    "margin_bits": 102.2924,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 3,
+    "role": "comb gamma",
+    "loss_log2": -242.5558,
+    "grind_bits": 0,
+    "rate_log2": -242.5558,
+    "margin_bits": 114.5558,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 3,
+    "role": "fold 1",
+    "loss_log2": -174.0821,
+    "grind_bits": 0,
+    "rate_log2": -174.0821,
+    "margin_bits": 46.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^19)"
+   },
+   {
+    "round": 3,
+    "role": "fold 2",
+    "loss_log2": -176.0821,
+    "grind_bits": 0,
+    "rate_log2": -176.0821,
+    "margin_bits": 48.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^18)"
+   },
+   {
+    "round": 3,
+    "role": "fold 3",
+    "loss_log2": -178.0821,
+    "grind_bits": 0,
+    "rate_log2": -178.0821,
+    "margin_bits": 50.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^17)"
+   },
+   {
+    "round": 3,
+    "role": "fold 4",
+    "loss_log2": -180.0821,
+    "grind_bits": 0,
+    "rate_log2": -180.0821,
+    "margin_bits": 52.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^16)"
+   },
+   {
+    "round": 4,
+    "role": "query t=23 rho=2^-10",
+    "loss_log2": -113.381,
+    "grind_bits": 16,
+    "rate_log2": -129.381,
+    "margin_bits": 1.381,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 4,
+    "role": "final sumcheck 1",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 4,
+    "role": "final sumcheck 2",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 4,
+    "role": "final sumcheck 3",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 4,
+    "role": "final sumcheck 4",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 4,
+    "role": "final sumcheck 5",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 4,
+    "role": "final sumcheck 6",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   }
+  ],
+  "summary": {
+   "sites": 36,
+   "min_margin_bits": 1.1772,
+   "worst": "query t=33 rho=2^-7",
+   "error_sum_log2": -127.4346,
+   "all_meet": true
+  }
+ },
+ "25": {
+  "mu": 25,
+  "R": 2,
+  "schedule": [
+   6,
+   4,
+   4,
+   4,
+   4
+  ],
+  "final_variables": 3,
+  "rates_log_inv": [
+   2,
+   4,
+   7,
+   10,
+   13
+  ],
+  "queries": [
+   [
+    122,
+    16
+   ],
+   [
+    59,
+    16
+   ],
+   [
+    33,
+    16
+   ],
+   [
+    23,
+    16
+   ],
+   [
+    18,
+    14
+   ]
+  ],
+  "sites": [
+   {
+    "round": 0,
+    "role": "commit-ood",
+    "loss_log2": -243.715,
+    "grind_bits": 0,
+    "rate_log2": -243.715,
+    "margin_bits": 115.715,
+    "meets_target": true,
+    "premise": "Lemma 3.2 (Schwartz-Zippel, EF^mu)"
+   },
+   {
+    "round": 0,
+    "role": "ring-switch r''+lambda",
+    "loss_log2": -248.4734,
+    "grind_bits": 0,
+    "rate_log2": -248.4734,
+    "margin_bits": 120.4734,
+    "meets_target": true,
+    "premise": "Lemma 3.3 (projection, SZ deg 8, lambda)"
+   },
+   {
+    "round": 0,
+    "role": "fold 1",
+    "loss_log2": -172.0821,
+    "grind_bits": 0,
+    "rate_log2": -172.0821,
+    "margin_bits": 44.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^26)"
+   },
+   {
+    "round": 0,
+    "role": "fold 2",
+    "loss_log2": -174.0821,
+    "grind_bits": 0,
+    "rate_log2": -174.0821,
+    "margin_bits": 46.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^25)"
+   },
+   {
+    "round": 0,
+    "role": "fold 3",
+    "loss_log2": -176.0821,
+    "grind_bits": 0,
+    "rate_log2": -176.0821,
+    "margin_bits": 48.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^24)"
+   },
+   {
+    "round": 0,
+    "role": "fold 4",
+    "loss_log2": -178.0821,
+    "grind_bits": 0,
+    "rate_log2": -178.0821,
+    "margin_bits": 50.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^23)"
+   },
+   {
+    "round": 0,
+    "role": "fold 5",
+    "loss_log2": -180.0821,
+    "grind_bits": 0,
+    "rate_log2": -180.0821,
+    "margin_bits": 52.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^22)"
+   },
+   {
+    "round": 0,
+    "role": "fold 6",
+    "loss_log2": -182.0821,
+    "grind_bits": 0,
+    "rate_log2": -182.0821,
+    "margin_bits": 54.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^21)"
+   },
+   {
+    "round": 1,
+    "role": "query t=122 rho=2^-2",
+    "loss_log2": -113.4125,
+    "grind_bits": 16,
+    "rate_log2": -129.4125,
+    "margin_bits": 1.4125,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 1,
+    "role": "ood",
+    "loss_log2": -227.3223,
+    "grind_bits": 0,
+    "rate_log2": -227.3223,
+    "margin_bits": 99.3223,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 1,
+    "role": "comb gamma",
+    "loss_log2": -243.7008,
+    "grind_bits": 0,
+    "rate_log2": -243.7008,
+    "margin_bits": 115.7008,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 1,
+    "role": "fold 1",
+    "loss_log2": -177.0821,
+    "grind_bits": 0,
+    "rate_log2": -177.0821,
+    "margin_bits": 49.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^22)"
+   },
+   {
+    "round": 1,
+    "role": "fold 2",
+    "loss_log2": -179.0821,
+    "grind_bits": 0,
+    "rate_log2": -179.0821,
+    "margin_bits": 51.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^21)"
+   },
+   {
+    "round": 1,
+    "role": "fold 3",
+    "loss_log2": -181.0821,
+    "grind_bits": 0,
+    "rate_log2": -181.0821,
+    "margin_bits": 53.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^20)"
+   },
+   {
+    "round": 1,
+    "role": "fold 4",
+    "loss_log2": -183.0821,
+    "grind_bits": 0,
+    "rate_log2": -183.0821,
+    "margin_bits": 55.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^19)"
+   },
+   {
+    "round": 2,
+    "role": "query t=59 rho=2^-4",
+    "loss_log2": -113.847,
+    "grind_bits": 16,
+    "rate_log2": -129.847,
+    "margin_bits": 1.847,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 2,
+    "role": "ood",
+    "loss_log2": -228.2992,
+    "grind_bits": 0,
+    "rate_log2": -228.2992,
+    "margin_bits": 100.2992,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 2,
+    "role": "comb gamma",
+    "loss_log2": -243.2364,
+    "grind_bits": 0,
+    "rate_log2": -243.2364,
+    "margin_bits": 115.2364,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 2,
+    "role": "fold 1",
+    "loss_log2": -174.5821,
+    "grind_bits": 0,
+    "rate_log2": -174.5821,
+    "margin_bits": 46.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^21)"
+   },
+   {
+    "round": 2,
+    "role": "fold 2",
+    "loss_log2": -176.5821,
+    "grind_bits": 0,
+    "rate_log2": -176.5821,
+    "margin_bits": 48.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^20)"
+   },
+   {
+    "round": 2,
+    "role": "fold 3",
+    "loss_log2": -178.5821,
+    "grind_bits": 0,
+    "rate_log2": -178.5821,
+    "margin_bits": 50.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^19)"
+   },
+   {
+    "round": 2,
+    "role": "fold 4",
+    "loss_log2": -180.5821,
+    "grind_bits": 0,
+    "rate_log2": -180.5821,
+    "margin_bits": 52.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^18)"
+   },
+   {
+    "round": 3,
+    "role": "query t=33 rho=2^-7",
+    "loss_log2": -113.1772,
+    "grind_bits": 16,
+    "rate_log2": -129.1772,
+    "margin_bits": 1.1772,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 3,
+    "role": "ood",
+    "loss_log2": -229.2917,
+    "grind_bits": 0,
+    "rate_log2": -229.2917,
+    "margin_bits": 101.2917,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 3,
+    "role": "comb gamma",
+    "loss_log2": -242.5558,
+    "grind_bits": 0,
+    "rate_log2": -242.5558,
+    "margin_bits": 114.5558,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 3,
+    "role": "fold 1",
+    "loss_log2": -172.0821,
+    "grind_bits": 0,
+    "rate_log2": -172.0821,
+    "margin_bits": 44.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^20)"
+   },
+   {
+    "round": 3,
+    "role": "fold 2",
+    "loss_log2": -174.0821,
+    "grind_bits": 0,
+    "rate_log2": -174.0821,
+    "margin_bits": 46.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^19)"
+   },
+   {
+    "round": 3,
+    "role": "fold 3",
+    "loss_log2": -176.0821,
+    "grind_bits": 0,
+    "rate_log2": -176.0821,
+    "margin_bits": 48.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^18)"
+   },
+   {
+    "round": 3,
+    "role": "fold 4",
+    "loss_log2": -178.0821,
+    "grind_bits": 0,
+    "rate_log2": -178.0821,
+    "margin_bits": 50.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^17)"
+   },
+   {
+    "round": 4,
+    "role": "query t=23 rho=2^-10",
+    "loss_log2": -113.381,
+    "grind_bits": 16,
+    "rate_log2": -129.381,
+    "margin_bits": 1.381,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 4,
+    "role": "ood",
+    "loss_log2": -230.2995,
+    "grind_bits": 0,
+    "rate_log2": -230.2995,
+    "margin_bits": 102.2995,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 4,
+    "role": "comb gamma",
+    "loss_log2": -241.5583,
+    "grind_bits": 0,
+    "rate_log2": -241.5583,
+    "margin_bits": 113.5583,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 4,
+    "role": "fold 1",
+    "loss_log2": -169.5821,
+    "grind_bits": 0,
+    "rate_log2": -169.5821,
+    "margin_bits": 41.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^19)"
+   },
+   {
+    "round": 4,
+    "role": "fold 2",
+    "loss_log2": -171.5821,
+    "grind_bits": 0,
+    "rate_log2": -171.5821,
+    "margin_bits": 43.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^18)"
+   },
+   {
+    "round": 4,
+    "role": "fold 3",
+    "loss_log2": -173.5821,
+    "grind_bits": 0,
+    "rate_log2": -173.5821,
+    "margin_bits": 45.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^17)"
+   },
+   {
+    "round": 4,
+    "role": "fold 4",
+    "loss_log2": -175.5821,
+    "grind_bits": 0,
+    "rate_log2": -175.5821,
+    "margin_bits": 47.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^16)"
+   },
+   {
+    "round": 5,
+    "role": "query t=18 rho=2^-13",
+    "loss_log2": -115.733,
+    "grind_bits": 14,
+    "rate_log2": -129.733,
+    "margin_bits": 1.733,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 5,
+    "role": "final sumcheck 1",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 5,
+    "role": "final sumcheck 2",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 5,
+    "role": "final sumcheck 3",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   }
+  ],
+  "summary": {
+   "sites": 40,
+   "min_margin_bits": 1.1772,
+   "worst": "query t=33 rho=2^-7",
+   "error_sum_log2": -127.1676,
+   "all_meet": true
+  }
+ },
+ "26": {
+  "mu": 26,
+  "R": 2,
+  "schedule": [
+   6,
+   4,
+   4,
+   4,
+   4
+  ],
+  "final_variables": 4,
+  "rates_log_inv": [
+   2,
+   4,
+   7,
+   10,
+   13
+  ],
+  "queries": [
+   [
+    122,
+    16
+   ],
+   [
+    59,
+    16
+   ],
+   [
+    33,
+    16
+   ],
+   [
+    23,
+    16
+   ],
+   [
+    18,
+    14
+   ]
+  ],
+  "sites": [
+   {
+    "round": 0,
+    "role": "commit-ood",
+    "loss_log2": -243.6584,
+    "grind_bits": 0,
+    "rate_log2": -243.6584,
+    "margin_bits": 115.6584,
+    "meets_target": true,
+    "premise": "Lemma 3.2 (Schwartz-Zippel, EF^mu)"
+   },
+   {
+    "round": 0,
+    "role": "ring-switch r''+lambda",
+    "loss_log2": -248.4734,
+    "grind_bits": 0,
+    "rate_log2": -248.4734,
+    "margin_bits": 120.4734,
+    "meets_target": true,
+    "premise": "Lemma 3.3 (projection, SZ deg 8, lambda)"
+   },
+   {
+    "round": 0,
+    "role": "fold 1",
+    "loss_log2": -170.0821,
+    "grind_bits": 0,
+    "rate_log2": -170.0821,
+    "margin_bits": 42.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^27)"
+   },
+   {
+    "round": 0,
+    "role": "fold 2",
+    "loss_log2": -172.0821,
+    "grind_bits": 0,
+    "rate_log2": -172.0821,
+    "margin_bits": 44.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^26)"
+   },
+   {
+    "round": 0,
+    "role": "fold 3",
+    "loss_log2": -174.0821,
+    "grind_bits": 0,
+    "rate_log2": -174.0821,
+    "margin_bits": 46.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^25)"
+   },
+   {
+    "round": 0,
+    "role": "fold 4",
+    "loss_log2": -176.0821,
+    "grind_bits": 0,
+    "rate_log2": -176.0821,
+    "margin_bits": 48.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^24)"
+   },
+   {
+    "round": 0,
+    "role": "fold 5",
+    "loss_log2": -178.0821,
+    "grind_bits": 0,
+    "rate_log2": -178.0821,
+    "margin_bits": 50.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^23)"
+   },
+   {
+    "round": 0,
+    "role": "fold 6",
+    "loss_log2": -180.0821,
+    "grind_bits": 0,
+    "rate_log2": -180.0821,
+    "margin_bits": 52.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^22)"
+   },
+   {
+    "round": 1,
+    "role": "query t=122 rho=2^-2",
+    "loss_log2": -113.4125,
+    "grind_bits": 16,
+    "rate_log2": -129.4125,
+    "margin_bits": 1.4125,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 1,
+    "role": "ood",
+    "loss_log2": -226.3223,
+    "grind_bits": 0,
+    "rate_log2": -226.3223,
+    "margin_bits": 98.3223,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 1,
+    "role": "comb gamma",
+    "loss_log2": -243.7008,
+    "grind_bits": 0,
+    "rate_log2": -243.7008,
+    "margin_bits": 115.7008,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 1,
+    "role": "fold 1",
+    "loss_log2": -175.0821,
+    "grind_bits": 0,
+    "rate_log2": -175.0821,
+    "margin_bits": 47.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^23)"
+   },
+   {
+    "round": 1,
+    "role": "fold 2",
+    "loss_log2": -177.0821,
+    "grind_bits": 0,
+    "rate_log2": -177.0821,
+    "margin_bits": 49.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^22)"
+   },
+   {
+    "round": 1,
+    "role": "fold 3",
+    "loss_log2": -179.0821,
+    "grind_bits": 0,
+    "rate_log2": -179.0821,
+    "margin_bits": 51.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^21)"
+   },
+   {
+    "round": 1,
+    "role": "fold 4",
+    "loss_log2": -181.0821,
+    "grind_bits": 0,
+    "rate_log2": -181.0821,
+    "margin_bits": 53.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^20)"
+   },
+   {
+    "round": 2,
+    "role": "query t=59 rho=2^-4",
+    "loss_log2": -113.847,
+    "grind_bits": 16,
+    "rate_log2": -129.847,
+    "margin_bits": 1.847,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 2,
+    "role": "ood",
+    "loss_log2": -227.2991,
+    "grind_bits": 0,
+    "rate_log2": -227.2991,
+    "margin_bits": 99.2991,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 2,
+    "role": "comb gamma",
+    "loss_log2": -243.2364,
+    "grind_bits": 0,
+    "rate_log2": -243.2364,
+    "margin_bits": 115.2364,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 2,
+    "role": "fold 1",
+    "loss_log2": -172.5821,
+    "grind_bits": 0,
+    "rate_log2": -172.5821,
+    "margin_bits": 44.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^22)"
+   },
+   {
+    "round": 2,
+    "role": "fold 2",
+    "loss_log2": -174.5821,
+    "grind_bits": 0,
+    "rate_log2": -174.5821,
+    "margin_bits": 46.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^21)"
+   },
+   {
+    "round": 2,
+    "role": "fold 3",
+    "loss_log2": -176.5821,
+    "grind_bits": 0,
+    "rate_log2": -176.5821,
+    "margin_bits": 48.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^20)"
+   },
+   {
+    "round": 2,
+    "role": "fold 4",
+    "loss_log2": -178.5821,
+    "grind_bits": 0,
+    "rate_log2": -178.5821,
+    "margin_bits": 50.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^19)"
+   },
+   {
+    "round": 3,
+    "role": "query t=33 rho=2^-7",
+    "loss_log2": -113.1772,
+    "grind_bits": 16,
+    "rate_log2": -129.1772,
+    "margin_bits": 1.1772,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 3,
+    "role": "ood",
+    "loss_log2": -228.2914,
+    "grind_bits": 0,
+    "rate_log2": -228.2914,
+    "margin_bits": 100.2914,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 3,
+    "role": "comb gamma",
+    "loss_log2": -242.5558,
+    "grind_bits": 0,
+    "rate_log2": -242.5558,
+    "margin_bits": 114.5558,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 3,
+    "role": "fold 1",
+    "loss_log2": -170.0821,
+    "grind_bits": 0,
+    "rate_log2": -170.0821,
+    "margin_bits": 42.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^21)"
+   },
+   {
+    "round": 3,
+    "role": "fold 2",
+    "loss_log2": -172.0821,
+    "grind_bits": 0,
+    "rate_log2": -172.0821,
+    "margin_bits": 44.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^20)"
+   },
+   {
+    "round": 3,
+    "role": "fold 3",
+    "loss_log2": -174.0821,
+    "grind_bits": 0,
+    "rate_log2": -174.0821,
+    "margin_bits": 46.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^19)"
+   },
+   {
+    "round": 3,
+    "role": "fold 4",
+    "loss_log2": -176.0821,
+    "grind_bits": 0,
+    "rate_log2": -176.0821,
+    "margin_bits": 48.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^18)"
+   },
+   {
+    "round": 4,
+    "role": "query t=23 rho=2^-10",
+    "loss_log2": -113.381,
+    "grind_bits": 16,
+    "rate_log2": -129.381,
+    "margin_bits": 1.381,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 4,
+    "role": "ood",
+    "loss_log2": -229.2938,
+    "grind_bits": 0,
+    "rate_log2": -229.2938,
+    "margin_bits": 101.2938,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 4,
+    "role": "comb gamma",
+    "loss_log2": -241.5583,
+    "grind_bits": 0,
+    "rate_log2": -241.5583,
+    "margin_bits": 113.5583,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 4,
+    "role": "fold 1",
+    "loss_log2": -167.5821,
+    "grind_bits": 0,
+    "rate_log2": -167.5821,
+    "margin_bits": 39.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^20)"
+   },
+   {
+    "round": 4,
+    "role": "fold 2",
+    "loss_log2": -169.5821,
+    "grind_bits": 0,
+    "rate_log2": -169.5821,
+    "margin_bits": 41.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^19)"
+   },
+   {
+    "round": 4,
+    "role": "fold 3",
+    "loss_log2": -171.5821,
+    "grind_bits": 0,
+    "rate_log2": -171.5821,
+    "margin_bits": 43.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^18)"
+   },
+   {
+    "round": 4,
+    "role": "fold 4",
+    "loss_log2": -173.5821,
+    "grind_bits": 0,
+    "rate_log2": -173.5821,
+    "margin_bits": 45.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^17)"
+   },
+   {
+    "round": 5,
+    "role": "query t=18 rho=2^-13",
+    "loss_log2": -115.733,
+    "grind_bits": 14,
+    "rate_log2": -129.733,
+    "margin_bits": 1.733,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 5,
+    "role": "final sumcheck 1",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 5,
+    "role": "final sumcheck 2",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 5,
+    "role": "final sumcheck 3",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 5,
+    "role": "final sumcheck 4",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   }
+  ],
+  "summary": {
+   "sites": 41,
+   "min_margin_bits": 1.1772,
+   "worst": "query t=33 rho=2^-7",
+   "error_sum_log2": -127.1676,
+   "all_meet": true
+  }
+ },
+ "27": {
+  "mu": 27,
+  "R": 2,
+  "schedule": [
+   6,
+   4,
+   4,
+   4,
+   4
+  ],
+  "final_variables": 5,
+  "rates_log_inv": [
+   2,
+   4,
+   7,
+   10,
+   13
+  ],
+  "queries": [
+   [
+    122,
+    16
+   ],
+   [
+    59,
+    16
+   ],
+   [
+    33,
+    16
+   ],
+   [
+    23,
+    16
+   ],
+   [
+    18,
+    14
+   ]
+  ],
+  "sites": [
+   {
+    "round": 0,
+    "role": "commit-ood",
+    "loss_log2": -243.6039,
+    "grind_bits": 0,
+    "rate_log2": -243.6039,
+    "margin_bits": 115.6039,
+    "meets_target": true,
+    "premise": "Lemma 3.2 (Schwartz-Zippel, EF^mu)"
+   },
+   {
+    "round": 0,
+    "role": "ring-switch r''+lambda",
+    "loss_log2": -248.4734,
+    "grind_bits": 0,
+    "rate_log2": -248.4734,
+    "margin_bits": 120.4734,
+    "meets_target": true,
+    "premise": "Lemma 3.3 (projection, SZ deg 8, lambda)"
+   },
+   {
+    "round": 0,
+    "role": "fold 1",
+    "loss_log2": -168.0821,
+    "grind_bits": 0,
+    "rate_log2": -168.0821,
+    "margin_bits": 40.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^28)"
+   },
+   {
+    "round": 0,
+    "role": "fold 2",
+    "loss_log2": -170.0821,
+    "grind_bits": 0,
+    "rate_log2": -170.0821,
+    "margin_bits": 42.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^27)"
+   },
+   {
+    "round": 0,
+    "role": "fold 3",
+    "loss_log2": -172.0821,
+    "grind_bits": 0,
+    "rate_log2": -172.0821,
+    "margin_bits": 44.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^26)"
+   },
+   {
+    "round": 0,
+    "role": "fold 4",
+    "loss_log2": -174.0821,
+    "grind_bits": 0,
+    "rate_log2": -174.0821,
+    "margin_bits": 46.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^25)"
+   },
+   {
+    "round": 0,
+    "role": "fold 5",
+    "loss_log2": -176.0821,
+    "grind_bits": 0,
+    "rate_log2": -176.0821,
+    "margin_bits": 48.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^24)"
+   },
+   {
+    "round": 0,
+    "role": "fold 6",
+    "loss_log2": -178.0821,
+    "grind_bits": 0,
+    "rate_log2": -178.0821,
+    "margin_bits": 50.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^23)"
+   },
+   {
+    "round": 1,
+    "role": "query t=122 rho=2^-2",
+    "loss_log2": -113.4125,
+    "grind_bits": 16,
+    "rate_log2": -129.4125,
+    "margin_bits": 1.4125,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 1,
+    "role": "ood",
+    "loss_log2": -225.3223,
+    "grind_bits": 0,
+    "rate_log2": -225.3223,
+    "margin_bits": 97.3223,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 1,
+    "role": "comb gamma",
+    "loss_log2": -243.7008,
+    "grind_bits": 0,
+    "rate_log2": -243.7008,
+    "margin_bits": 115.7008,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 1,
+    "role": "fold 1",
+    "loss_log2": -173.0821,
+    "grind_bits": 0,
+    "rate_log2": -173.0821,
+    "margin_bits": 45.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^24)"
+   },
+   {
+    "round": 1,
+    "role": "fold 2",
+    "loss_log2": -175.0821,
+    "grind_bits": 0,
+    "rate_log2": -175.0821,
+    "margin_bits": 47.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^23)"
+   },
+   {
+    "round": 1,
+    "role": "fold 3",
+    "loss_log2": -177.0821,
+    "grind_bits": 0,
+    "rate_log2": -177.0821,
+    "margin_bits": 49.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^22)"
+   },
+   {
+    "round": 1,
+    "role": "fold 4",
+    "loss_log2": -179.0821,
+    "grind_bits": 0,
+    "rate_log2": -179.0821,
+    "margin_bits": 51.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^21)"
+   },
+   {
+    "round": 2,
+    "role": "query t=59 rho=2^-4",
+    "loss_log2": -113.847,
+    "grind_bits": 16,
+    "rate_log2": -129.847,
+    "margin_bits": 1.847,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 2,
+    "role": "ood",
+    "loss_log2": -226.2991,
+    "grind_bits": 0,
+    "rate_log2": -226.2991,
+    "margin_bits": 98.2991,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 2,
+    "role": "comb gamma",
+    "loss_log2": -243.2364,
+    "grind_bits": 0,
+    "rate_log2": -243.2364,
+    "margin_bits": 115.2364,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 2,
+    "role": "fold 1",
+    "loss_log2": -170.5821,
+    "grind_bits": 0,
+    "rate_log2": -170.5821,
+    "margin_bits": 42.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^23)"
+   },
+   {
+    "round": 2,
+    "role": "fold 2",
+    "loss_log2": -172.5821,
+    "grind_bits": 0,
+    "rate_log2": -172.5821,
+    "margin_bits": 44.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^22)"
+   },
+   {
+    "round": 2,
+    "role": "fold 3",
+    "loss_log2": -174.5821,
+    "grind_bits": 0,
+    "rate_log2": -174.5821,
+    "margin_bits": 46.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^21)"
+   },
+   {
+    "round": 2,
+    "role": "fold 4",
+    "loss_log2": -176.5821,
+    "grind_bits": 0,
+    "rate_log2": -176.5821,
+    "margin_bits": 48.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^20)"
+   },
+   {
+    "round": 3,
+    "role": "query t=33 rho=2^-7",
+    "loss_log2": -113.1772,
+    "grind_bits": 16,
+    "rate_log2": -129.1772,
+    "margin_bits": 1.1772,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 3,
+    "role": "ood",
+    "loss_log2": -227.2912,
+    "grind_bits": 0,
+    "rate_log2": -227.2912,
+    "margin_bits": 99.2912,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 3,
+    "role": "comb gamma",
+    "loss_log2": -242.5558,
+    "grind_bits": 0,
+    "rate_log2": -242.5558,
+    "margin_bits": 114.5558,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 3,
+    "role": "fold 1",
+    "loss_log2": -168.0821,
+    "grind_bits": 0,
+    "rate_log2": -168.0821,
+    "margin_bits": 40.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^22)"
+   },
+   {
+    "round": 3,
+    "role": "fold 2",
+    "loss_log2": -170.0821,
+    "grind_bits": 0,
+    "rate_log2": -170.0821,
+    "margin_bits": 42.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^21)"
+   },
+   {
+    "round": 3,
+    "role": "fold 3",
+    "loss_log2": -172.0821,
+    "grind_bits": 0,
+    "rate_log2": -172.0821,
+    "margin_bits": 44.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^20)"
+   },
+   {
+    "round": 3,
+    "role": "fold 4",
+    "loss_log2": -174.0821,
+    "grind_bits": 0,
+    "rate_log2": -174.0821,
+    "margin_bits": 46.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^19)"
+   },
+   {
+    "round": 4,
+    "role": "query t=23 rho=2^-10",
+    "loss_log2": -113.381,
+    "grind_bits": 16,
+    "rate_log2": -129.381,
+    "margin_bits": 1.381,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 4,
+    "role": "ood",
+    "loss_log2": -228.291,
+    "grind_bits": 0,
+    "rate_log2": -228.291,
+    "margin_bits": 100.291,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 4,
+    "role": "comb gamma",
+    "loss_log2": -241.5583,
+    "grind_bits": 0,
+    "rate_log2": -241.5583,
+    "margin_bits": 113.5583,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 4,
+    "role": "fold 1",
+    "loss_log2": -165.5821,
+    "grind_bits": 0,
+    "rate_log2": -165.5821,
+    "margin_bits": 37.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^21)"
+   },
+   {
+    "round": 4,
+    "role": "fold 2",
+    "loss_log2": -167.5821,
+    "grind_bits": 0,
+    "rate_log2": -167.5821,
+    "margin_bits": 39.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^20)"
+   },
+   {
+    "round": 4,
+    "role": "fold 3",
+    "loss_log2": -169.5821,
+    "grind_bits": 0,
+    "rate_log2": -169.5821,
+    "margin_bits": 41.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^19)"
+   },
+   {
+    "round": 4,
+    "role": "fold 4",
+    "loss_log2": -171.5821,
+    "grind_bits": 0,
+    "rate_log2": -171.5821,
+    "margin_bits": 43.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^18)"
+   },
+   {
+    "round": 5,
+    "role": "query t=18 rho=2^-13",
+    "loss_log2": -115.733,
+    "grind_bits": 14,
+    "rate_log2": -129.733,
+    "margin_bits": 1.733,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 5,
+    "role": "final sumcheck 1",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 5,
+    "role": "final sumcheck 2",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 5,
+    "role": "final sumcheck 3",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 5,
+    "role": "final sumcheck 4",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 5,
+    "role": "final sumcheck 5",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   }
+  ],
+  "summary": {
+   "sites": 42,
+   "min_margin_bits": 1.1772,
+   "worst": "query t=33 rho=2^-7",
+   "error_sum_log2": -127.1676,
+   "all_meet": true
+  }
+ },
+ "28": {
+  "mu": 28,
+  "R": 2,
+  "schedule": [
+   6,
+   4,
+   4,
+   4,
+   4
+  ],
+  "final_variables": 6,
+  "rates_log_inv": [
+   2,
+   4,
+   7,
+   10,
+   13
+  ],
+  "queries": [
+   [
+    122,
+    16
+   ],
+   [
+    59,
+    16
+   ],
+   [
+    33,
+    16
+   ],
+   [
+    23,
+    16
+   ],
+   [
+    18,
+    14
+   ]
+  ],
+  "sites": [
+   {
+    "round": 0,
+    "role": "commit-ood",
+    "loss_log2": -243.5515,
+    "grind_bits": 0,
+    "rate_log2": -243.5515,
+    "margin_bits": 115.5515,
+    "meets_target": true,
+    "premise": "Lemma 3.2 (Schwartz-Zippel, EF^mu)"
+   },
+   {
+    "round": 0,
+    "role": "ring-switch r''+lambda",
+    "loss_log2": -248.4734,
+    "grind_bits": 0,
+    "rate_log2": -248.4734,
+    "margin_bits": 120.4734,
+    "meets_target": true,
+    "premise": "Lemma 3.3 (projection, SZ deg 8, lambda)"
+   },
+   {
+    "round": 0,
+    "role": "fold 1",
+    "loss_log2": -166.0821,
+    "grind_bits": 0,
+    "rate_log2": -166.0821,
+    "margin_bits": 38.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^29)"
+   },
+   {
+    "round": 0,
+    "role": "fold 2",
+    "loss_log2": -168.0821,
+    "grind_bits": 0,
+    "rate_log2": -168.0821,
+    "margin_bits": 40.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^28)"
+   },
+   {
+    "round": 0,
+    "role": "fold 3",
+    "loss_log2": -170.0821,
+    "grind_bits": 0,
+    "rate_log2": -170.0821,
+    "margin_bits": 42.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^27)"
+   },
+   {
+    "round": 0,
+    "role": "fold 4",
+    "loss_log2": -172.0821,
+    "grind_bits": 0,
+    "rate_log2": -172.0821,
+    "margin_bits": 44.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^26)"
+   },
+   {
+    "round": 0,
+    "role": "fold 5",
+    "loss_log2": -174.0821,
+    "grind_bits": 0,
+    "rate_log2": -174.0821,
+    "margin_bits": 46.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^25)"
+   },
+   {
+    "round": 0,
+    "role": "fold 6",
+    "loss_log2": -176.0821,
+    "grind_bits": 0,
+    "rate_log2": -176.0821,
+    "margin_bits": 48.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^24)"
+   },
+   {
+    "round": 1,
+    "role": "query t=122 rho=2^-2",
+    "loss_log2": -113.4125,
+    "grind_bits": 16,
+    "rate_log2": -129.4125,
+    "margin_bits": 1.4125,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 1,
+    "role": "ood",
+    "loss_log2": -224.3223,
+    "grind_bits": 0,
+    "rate_log2": -224.3223,
+    "margin_bits": 96.3223,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 1,
+    "role": "comb gamma",
+    "loss_log2": -243.7008,
+    "grind_bits": 0,
+    "rate_log2": -243.7008,
+    "margin_bits": 115.7008,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 1,
+    "role": "fold 1",
+    "loss_log2": -171.0821,
+    "grind_bits": 0,
+    "rate_log2": -171.0821,
+    "margin_bits": 43.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^25)"
+   },
+   {
+    "round": 1,
+    "role": "fold 2",
+    "loss_log2": -173.0821,
+    "grind_bits": 0,
+    "rate_log2": -173.0821,
+    "margin_bits": 45.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^24)"
+   },
+   {
+    "round": 1,
+    "role": "fold 3",
+    "loss_log2": -175.0821,
+    "grind_bits": 0,
+    "rate_log2": -175.0821,
+    "margin_bits": 47.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^23)"
+   },
+   {
+    "round": 1,
+    "role": "fold 4",
+    "loss_log2": -177.0821,
+    "grind_bits": 0,
+    "rate_log2": -177.0821,
+    "margin_bits": 49.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^22)"
+   },
+   {
+    "round": 2,
+    "role": "query t=59 rho=2^-4",
+    "loss_log2": -113.847,
+    "grind_bits": 16,
+    "rate_log2": -129.847,
+    "margin_bits": 1.847,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 2,
+    "role": "ood",
+    "loss_log2": -225.2991,
+    "grind_bits": 0,
+    "rate_log2": -225.2991,
+    "margin_bits": 97.2991,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 2,
+    "role": "comb gamma",
+    "loss_log2": -243.2364,
+    "grind_bits": 0,
+    "rate_log2": -243.2364,
+    "margin_bits": 115.2364,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 2,
+    "role": "fold 1",
+    "loss_log2": -168.5821,
+    "grind_bits": 0,
+    "rate_log2": -168.5821,
+    "margin_bits": 40.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^24)"
+   },
+   {
+    "round": 2,
+    "role": "fold 2",
+    "loss_log2": -170.5821,
+    "grind_bits": 0,
+    "rate_log2": -170.5821,
+    "margin_bits": 42.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^23)"
+   },
+   {
+    "round": 2,
+    "role": "fold 3",
+    "loss_log2": -172.5821,
+    "grind_bits": 0,
+    "rate_log2": -172.5821,
+    "margin_bits": 44.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^22)"
+   },
+   {
+    "round": 2,
+    "role": "fold 4",
+    "loss_log2": -174.5821,
+    "grind_bits": 0,
+    "rate_log2": -174.5821,
+    "margin_bits": 46.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^21)"
+   },
+   {
+    "round": 3,
+    "role": "query t=33 rho=2^-7",
+    "loss_log2": -113.1772,
+    "grind_bits": 16,
+    "rate_log2": -129.1772,
+    "margin_bits": 1.1772,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 3,
+    "role": "ood",
+    "loss_log2": -226.2911,
+    "grind_bits": 0,
+    "rate_log2": -226.2911,
+    "margin_bits": 98.2911,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 3,
+    "role": "comb gamma",
+    "loss_log2": -242.5558,
+    "grind_bits": 0,
+    "rate_log2": -242.5558,
+    "margin_bits": 114.5558,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 3,
+    "role": "fold 1",
+    "loss_log2": -166.0821,
+    "grind_bits": 0,
+    "rate_log2": -166.0821,
+    "margin_bits": 38.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^23)"
+   },
+   {
+    "round": 3,
+    "role": "fold 2",
+    "loss_log2": -168.0821,
+    "grind_bits": 0,
+    "rate_log2": -168.0821,
+    "margin_bits": 40.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^22)"
+   },
+   {
+    "round": 3,
+    "role": "fold 3",
+    "loss_log2": -170.0821,
+    "grind_bits": 0,
+    "rate_log2": -170.0821,
+    "margin_bits": 42.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^21)"
+   },
+   {
+    "round": 3,
+    "role": "fold 4",
+    "loss_log2": -172.0821,
+    "grind_bits": 0,
+    "rate_log2": -172.0821,
+    "margin_bits": 44.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^20)"
+   },
+   {
+    "round": 4,
+    "role": "query t=23 rho=2^-10",
+    "loss_log2": -113.381,
+    "grind_bits": 16,
+    "rate_log2": -129.381,
+    "margin_bits": 1.381,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 4,
+    "role": "ood",
+    "loss_log2": -227.2896,
+    "grind_bits": 0,
+    "rate_log2": -227.2896,
+    "margin_bits": 99.2896,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 4,
+    "role": "comb gamma",
+    "loss_log2": -241.5583,
+    "grind_bits": 0,
+    "rate_log2": -241.5583,
+    "margin_bits": 113.5583,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 4,
+    "role": "fold 1",
+    "loss_log2": -163.5821,
+    "grind_bits": 0,
+    "rate_log2": -163.5821,
+    "margin_bits": 35.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^22)"
+   },
+   {
+    "round": 4,
+    "role": "fold 2",
+    "loss_log2": -165.5821,
+    "grind_bits": 0,
+    "rate_log2": -165.5821,
+    "margin_bits": 37.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^21)"
+   },
+   {
+    "round": 4,
+    "role": "fold 3",
+    "loss_log2": -167.5821,
+    "grind_bits": 0,
+    "rate_log2": -167.5821,
+    "margin_bits": 39.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^20)"
+   },
+   {
+    "round": 4,
+    "role": "fold 4",
+    "loss_log2": -169.5821,
+    "grind_bits": 0,
+    "rate_log2": -169.5821,
+    "margin_bits": 41.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^19)"
+   },
+   {
+    "round": 5,
+    "role": "query t=18 rho=2^-13",
+    "loss_log2": -115.733,
+    "grind_bits": 14,
+    "rate_log2": -129.733,
+    "margin_bits": 1.733,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 5,
+    "role": "final sumcheck 1",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 5,
+    "role": "final sumcheck 2",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 5,
+    "role": "final sumcheck 3",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 5,
+    "role": "final sumcheck 4",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 5,
+    "role": "final sumcheck 5",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 5,
+    "role": "final sumcheck 6",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   }
+  ],
+  "summary": {
+   "sites": 43,
+   "min_margin_bits": 1.1772,
+   "worst": "query t=33 rho=2^-7",
+   "error_sum_log2": -127.1676,
+   "all_meet": true
+  }
+ },
+ "29": {
+  "mu": 29,
+  "R": 2,
+  "schedule": [
+   6,
+   4,
+   4,
+   4,
+   4,
+   4
+  ],
+  "final_variables": 3,
+  "rates_log_inv": [
+   2,
+   4,
+   7,
+   10,
+   13,
+   16
+  ],
+  "queries": [
+   [
+    122,
+    16
+   ],
+   [
+    59,
+    16
+   ],
+   [
+    33,
+    16
+   ],
+   [
+    23,
+    16
+   ],
+   [
+    18,
+    14
+   ],
+   [
+    15,
+    11
+   ]
+  ],
+  "sites": [
+   {
+    "round": 0,
+    "role": "commit-ood",
+    "loss_log2": -243.5008,
+    "grind_bits": 0,
+    "rate_log2": -243.5008,
+    "margin_bits": 115.5008,
+    "meets_target": true,
+    "premise": "Lemma 3.2 (Schwartz-Zippel, EF^mu)"
+   },
+   {
+    "round": 0,
+    "role": "ring-switch r''+lambda",
+    "loss_log2": -248.4734,
+    "grind_bits": 0,
+    "rate_log2": -248.4734,
+    "margin_bits": 120.4734,
+    "meets_target": true,
+    "premise": "Lemma 3.3 (projection, SZ deg 8, lambda)"
+   },
+   {
+    "round": 0,
+    "role": "fold 1",
+    "loss_log2": -164.0821,
+    "grind_bits": 0,
+    "rate_log2": -164.0821,
+    "margin_bits": 36.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^30)"
+   },
+   {
+    "round": 0,
+    "role": "fold 2",
+    "loss_log2": -166.0821,
+    "grind_bits": 0,
+    "rate_log2": -166.0821,
+    "margin_bits": 38.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^29)"
+   },
+   {
+    "round": 0,
+    "role": "fold 3",
+    "loss_log2": -168.0821,
+    "grind_bits": 0,
+    "rate_log2": -168.0821,
+    "margin_bits": 40.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^28)"
+   },
+   {
+    "round": 0,
+    "role": "fold 4",
+    "loss_log2": -170.0821,
+    "grind_bits": 0,
+    "rate_log2": -170.0821,
+    "margin_bits": 42.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^27)"
+   },
+   {
+    "round": 0,
+    "role": "fold 5",
+    "loss_log2": -172.0821,
+    "grind_bits": 0,
+    "rate_log2": -172.0821,
+    "margin_bits": 44.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^26)"
+   },
+   {
+    "round": 0,
+    "role": "fold 6",
+    "loss_log2": -174.0821,
+    "grind_bits": 0,
+    "rate_log2": -174.0821,
+    "margin_bits": 46.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^25)"
+   },
+   {
+    "round": 1,
+    "role": "query t=122 rho=2^-2",
+    "loss_log2": -113.4125,
+    "grind_bits": 16,
+    "rate_log2": -129.4125,
+    "margin_bits": 1.4125,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 1,
+    "role": "ood",
+    "loss_log2": -223.3223,
+    "grind_bits": 0,
+    "rate_log2": -223.3223,
+    "margin_bits": 95.3223,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 1,
+    "role": "comb gamma",
+    "loss_log2": -243.7008,
+    "grind_bits": 0,
+    "rate_log2": -243.7008,
+    "margin_bits": 115.7008,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 1,
+    "role": "fold 1",
+    "loss_log2": -169.0821,
+    "grind_bits": 0,
+    "rate_log2": -169.0821,
+    "margin_bits": 41.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^26)"
+   },
+   {
+    "round": 1,
+    "role": "fold 2",
+    "loss_log2": -171.0821,
+    "grind_bits": 0,
+    "rate_log2": -171.0821,
+    "margin_bits": 43.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^25)"
+   },
+   {
+    "round": 1,
+    "role": "fold 3",
+    "loss_log2": -173.0821,
+    "grind_bits": 0,
+    "rate_log2": -173.0821,
+    "margin_bits": 45.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^24)"
+   },
+   {
+    "round": 1,
+    "role": "fold 4",
+    "loss_log2": -175.0821,
+    "grind_bits": 0,
+    "rate_log2": -175.0821,
+    "margin_bits": 47.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^23)"
+   },
+   {
+    "round": 2,
+    "role": "query t=59 rho=2^-4",
+    "loss_log2": -113.847,
+    "grind_bits": 16,
+    "rate_log2": -129.847,
+    "margin_bits": 1.847,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 2,
+    "role": "ood",
+    "loss_log2": -224.2991,
+    "grind_bits": 0,
+    "rate_log2": -224.2991,
+    "margin_bits": 96.2991,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 2,
+    "role": "comb gamma",
+    "loss_log2": -243.2364,
+    "grind_bits": 0,
+    "rate_log2": -243.2364,
+    "margin_bits": 115.2364,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 2,
+    "role": "fold 1",
+    "loss_log2": -166.5821,
+    "grind_bits": 0,
+    "rate_log2": -166.5821,
+    "margin_bits": 38.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^25)"
+   },
+   {
+    "round": 2,
+    "role": "fold 2",
+    "loss_log2": -168.5821,
+    "grind_bits": 0,
+    "rate_log2": -168.5821,
+    "margin_bits": 40.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^24)"
+   },
+   {
+    "round": 2,
+    "role": "fold 3",
+    "loss_log2": -170.5821,
+    "grind_bits": 0,
+    "rate_log2": -170.5821,
+    "margin_bits": 42.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^23)"
+   },
+   {
+    "round": 2,
+    "role": "fold 4",
+    "loss_log2": -172.5821,
+    "grind_bits": 0,
+    "rate_log2": -172.5821,
+    "margin_bits": 44.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^22)"
+   },
+   {
+    "round": 3,
+    "role": "query t=33 rho=2^-7",
+    "loss_log2": -113.1772,
+    "grind_bits": 16,
+    "rate_log2": -129.1772,
+    "margin_bits": 1.1772,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 3,
+    "role": "ood",
+    "loss_log2": -225.2911,
+    "grind_bits": 0,
+    "rate_log2": -225.2911,
+    "margin_bits": 97.2911,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 3,
+    "role": "comb gamma",
+    "loss_log2": -242.5558,
+    "grind_bits": 0,
+    "rate_log2": -242.5558,
+    "margin_bits": 114.5558,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 3,
+    "role": "fold 1",
+    "loss_log2": -164.0821,
+    "grind_bits": 0,
+    "rate_log2": -164.0821,
+    "margin_bits": 36.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^24)"
+   },
+   {
+    "round": 3,
+    "role": "fold 2",
+    "loss_log2": -166.0821,
+    "grind_bits": 0,
+    "rate_log2": -166.0821,
+    "margin_bits": 38.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^23)"
+   },
+   {
+    "round": 3,
+    "role": "fold 3",
+    "loss_log2": -168.0821,
+    "grind_bits": 0,
+    "rate_log2": -168.0821,
+    "margin_bits": 40.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^22)"
+   },
+   {
+    "round": 3,
+    "role": "fold 4",
+    "loss_log2": -170.0821,
+    "grind_bits": 0,
+    "rate_log2": -170.0821,
+    "margin_bits": 42.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^21)"
+   },
+   {
+    "round": 4,
+    "role": "query t=23 rho=2^-10",
+    "loss_log2": -113.381,
+    "grind_bits": 16,
+    "rate_log2": -129.381,
+    "margin_bits": 1.381,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 4,
+    "role": "ood",
+    "loss_log2": -226.2889,
+    "grind_bits": 0,
+    "rate_log2": -226.2889,
+    "margin_bits": 98.2889,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 4,
+    "role": "comb gamma",
+    "loss_log2": -241.5583,
+    "grind_bits": 0,
+    "rate_log2": -241.5583,
+    "margin_bits": 113.5583,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 4,
+    "role": "fold 1",
+    "loss_log2": -161.5821,
+    "grind_bits": 0,
+    "rate_log2": -161.5821,
+    "margin_bits": 33.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^23)"
+   },
+   {
+    "round": 4,
+    "role": "fold 2",
+    "loss_log2": -163.5821,
+    "grind_bits": 0,
+    "rate_log2": -163.5821,
+    "margin_bits": 35.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^22)"
+   },
+   {
+    "round": 4,
+    "role": "fold 3",
+    "loss_log2": -165.5821,
+    "grind_bits": 0,
+    "rate_log2": -165.5821,
+    "margin_bits": 37.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^21)"
+   },
+   {
+    "round": 4,
+    "role": "fold 4",
+    "loss_log2": -167.5821,
+    "grind_bits": 0,
+    "rate_log2": -167.5821,
+    "margin_bits": 39.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^20)"
+   },
+   {
+    "round": 5,
+    "role": "query t=18 rho=2^-13",
+    "loss_log2": -115.733,
+    "grind_bits": 14,
+    "rate_log2": -129.733,
+    "margin_bits": 1.733,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 5,
+    "role": "ood",
+    "loss_log2": -227.2985,
+    "grind_bits": 0,
+    "rate_log2": -227.2985,
+    "margin_bits": 99.2985,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 5,
+    "role": "comb gamma",
+    "loss_log2": -240.3954,
+    "grind_bits": 0,
+    "rate_log2": -240.3954,
+    "margin_bits": 112.3954,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 5,
+    "role": "fold 1",
+    "loss_log2": -159.0821,
+    "grind_bits": 0,
+    "rate_log2": -159.0821,
+    "margin_bits": 31.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^22)"
+   },
+   {
+    "round": 5,
+    "role": "fold 2",
+    "loss_log2": -161.0821,
+    "grind_bits": 0,
+    "rate_log2": -161.0821,
+    "margin_bits": 33.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^21)"
+   },
+   {
+    "round": 5,
+    "role": "fold 3",
+    "loss_log2": -163.0821,
+    "grind_bits": 0,
+    "rate_log2": -163.0821,
+    "margin_bits": 35.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^20)"
+   },
+   {
+    "round": 5,
+    "role": "fold 4",
+    "loss_log2": -165.0821,
+    "grind_bits": 0,
+    "rate_log2": -165.0821,
+    "margin_bits": 37.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^19)"
+   },
+   {
+    "round": 6,
+    "role": "query t=15 rho=2^-16",
+    "loss_log2": -118.9442,
+    "grind_bits": 11,
+    "rate_log2": -129.9442,
+    "margin_bits": 1.9442,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 6,
+    "role": "final sumcheck 1",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 6,
+    "role": "final sumcheck 2",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 6,
+    "role": "final sumcheck 3",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   }
+  ],
+  "summary": {
+   "sites": 47,
+   "min_margin_bits": 1.1772,
+   "worst": "query t=33 rho=2^-7",
+   "error_sum_log2": -126.9711,
+   "all_meet": true
+  }
+ },
+ "30": {
+  "mu": 30,
+  "R": 2,
+  "schedule": [
+   6,
+   4,
+   4,
+   4,
+   4,
+   4
+  ],
+  "final_variables": 4,
+  "rates_log_inv": [
+   2,
+   4,
+   7,
+   10,
+   13,
+   16
+  ],
+  "queries": [
+   [
+    122,
+    16
+   ],
+   [
+    59,
+    16
+   ],
+   [
+    33,
+    16
+   ],
+   [
+    23,
+    16
+   ],
+   [
+    18,
+    14
+   ],
+   [
+    15,
+    11
+   ]
+  ],
+  "sites": [
+   {
+    "round": 0,
+    "role": "commit-ood",
+    "loss_log2": -243.4519,
+    "grind_bits": 0,
+    "rate_log2": -243.4519,
+    "margin_bits": 115.4519,
+    "meets_target": true,
+    "premise": "Lemma 3.2 (Schwartz-Zippel, EF^mu)"
+   },
+   {
+    "round": 0,
+    "role": "ring-switch r''+lambda",
+    "loss_log2": -248.4734,
+    "grind_bits": 0,
+    "rate_log2": -248.4734,
+    "margin_bits": 120.4734,
+    "meets_target": true,
+    "premise": "Lemma 3.3 (projection, SZ deg 8, lambda)"
+   },
+   {
+    "round": 0,
+    "role": "fold 1",
+    "loss_log2": -162.0821,
+    "grind_bits": 0,
+    "rate_log2": -162.0821,
+    "margin_bits": 34.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^31)"
+   },
+   {
+    "round": 0,
+    "role": "fold 2",
+    "loss_log2": -164.0821,
+    "grind_bits": 0,
+    "rate_log2": -164.0821,
+    "margin_bits": 36.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^30)"
+   },
+   {
+    "round": 0,
+    "role": "fold 3",
+    "loss_log2": -166.0821,
+    "grind_bits": 0,
+    "rate_log2": -166.0821,
+    "margin_bits": 38.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^29)"
+   },
+   {
+    "round": 0,
+    "role": "fold 4",
+    "loss_log2": -168.0821,
+    "grind_bits": 0,
+    "rate_log2": -168.0821,
+    "margin_bits": 40.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^28)"
+   },
+   {
+    "round": 0,
+    "role": "fold 5",
+    "loss_log2": -170.0821,
+    "grind_bits": 0,
+    "rate_log2": -170.0821,
+    "margin_bits": 42.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^27)"
+   },
+   {
+    "round": 0,
+    "role": "fold 6",
+    "loss_log2": -172.0821,
+    "grind_bits": 0,
+    "rate_log2": -172.0821,
+    "margin_bits": 44.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^26)"
+   },
+   {
+    "round": 1,
+    "role": "query t=122 rho=2^-2",
+    "loss_log2": -113.4125,
+    "grind_bits": 16,
+    "rate_log2": -129.4125,
+    "margin_bits": 1.4125,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 1,
+    "role": "ood",
+    "loss_log2": -222.3223,
+    "grind_bits": 0,
+    "rate_log2": -222.3223,
+    "margin_bits": 94.3223,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 1,
+    "role": "comb gamma",
+    "loss_log2": -243.7008,
+    "grind_bits": 0,
+    "rate_log2": -243.7008,
+    "margin_bits": 115.7008,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 1,
+    "role": "fold 1",
+    "loss_log2": -167.0821,
+    "grind_bits": 0,
+    "rate_log2": -167.0821,
+    "margin_bits": 39.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^27)"
+   },
+   {
+    "round": 1,
+    "role": "fold 2",
+    "loss_log2": -169.0821,
+    "grind_bits": 0,
+    "rate_log2": -169.0821,
+    "margin_bits": 41.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^26)"
+   },
+   {
+    "round": 1,
+    "role": "fold 3",
+    "loss_log2": -171.0821,
+    "grind_bits": 0,
+    "rate_log2": -171.0821,
+    "margin_bits": 43.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^25)"
+   },
+   {
+    "round": 1,
+    "role": "fold 4",
+    "loss_log2": -173.0821,
+    "grind_bits": 0,
+    "rate_log2": -173.0821,
+    "margin_bits": 45.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^24)"
+   },
+   {
+    "round": 2,
+    "role": "query t=59 rho=2^-4",
+    "loss_log2": -113.847,
+    "grind_bits": 16,
+    "rate_log2": -129.847,
+    "margin_bits": 1.847,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 2,
+    "role": "ood",
+    "loss_log2": -223.2991,
+    "grind_bits": 0,
+    "rate_log2": -223.2991,
+    "margin_bits": 95.2991,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 2,
+    "role": "comb gamma",
+    "loss_log2": -243.2364,
+    "grind_bits": 0,
+    "rate_log2": -243.2364,
+    "margin_bits": 115.2364,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 2,
+    "role": "fold 1",
+    "loss_log2": -164.5821,
+    "grind_bits": 0,
+    "rate_log2": -164.5821,
+    "margin_bits": 36.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^26)"
+   },
+   {
+    "round": 2,
+    "role": "fold 2",
+    "loss_log2": -166.5821,
+    "grind_bits": 0,
+    "rate_log2": -166.5821,
+    "margin_bits": 38.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^25)"
+   },
+   {
+    "round": 2,
+    "role": "fold 3",
+    "loss_log2": -168.5821,
+    "grind_bits": 0,
+    "rate_log2": -168.5821,
+    "margin_bits": 40.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^24)"
+   },
+   {
+    "round": 2,
+    "role": "fold 4",
+    "loss_log2": -170.5821,
+    "grind_bits": 0,
+    "rate_log2": -170.5821,
+    "margin_bits": 42.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^23)"
+   },
+   {
+    "round": 3,
+    "role": "query t=33 rho=2^-7",
+    "loss_log2": -113.1772,
+    "grind_bits": 16,
+    "rate_log2": -129.1772,
+    "margin_bits": 1.1772,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 3,
+    "role": "ood",
+    "loss_log2": -224.291,
+    "grind_bits": 0,
+    "rate_log2": -224.291,
+    "margin_bits": 96.291,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 3,
+    "role": "comb gamma",
+    "loss_log2": -242.5558,
+    "grind_bits": 0,
+    "rate_log2": -242.5558,
+    "margin_bits": 114.5558,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 3,
+    "role": "fold 1",
+    "loss_log2": -162.0821,
+    "grind_bits": 0,
+    "rate_log2": -162.0821,
+    "margin_bits": 34.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^25)"
+   },
+   {
+    "round": 3,
+    "role": "fold 2",
+    "loss_log2": -164.0821,
+    "grind_bits": 0,
+    "rate_log2": -164.0821,
+    "margin_bits": 36.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^24)"
+   },
+   {
+    "round": 3,
+    "role": "fold 3",
+    "loss_log2": -166.0821,
+    "grind_bits": 0,
+    "rate_log2": -166.0821,
+    "margin_bits": 38.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^23)"
+   },
+   {
+    "round": 3,
+    "role": "fold 4",
+    "loss_log2": -168.0821,
+    "grind_bits": 0,
+    "rate_log2": -168.0821,
+    "margin_bits": 40.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^22)"
+   },
+   {
+    "round": 4,
+    "role": "query t=23 rho=2^-10",
+    "loss_log2": -113.381,
+    "grind_bits": 16,
+    "rate_log2": -129.381,
+    "margin_bits": 1.381,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 4,
+    "role": "ood",
+    "loss_log2": -225.2885,
+    "grind_bits": 0,
+    "rate_log2": -225.2885,
+    "margin_bits": 97.2885,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 4,
+    "role": "comb gamma",
+    "loss_log2": -241.5583,
+    "grind_bits": 0,
+    "rate_log2": -241.5583,
+    "margin_bits": 113.5583,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 4,
+    "role": "fold 1",
+    "loss_log2": -159.5821,
+    "grind_bits": 0,
+    "rate_log2": -159.5821,
+    "margin_bits": 31.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^24)"
+   },
+   {
+    "round": 4,
+    "role": "fold 2",
+    "loss_log2": -161.5821,
+    "grind_bits": 0,
+    "rate_log2": -161.5821,
+    "margin_bits": 33.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^23)"
+   },
+   {
+    "round": 4,
+    "role": "fold 3",
+    "loss_log2": -163.5821,
+    "grind_bits": 0,
+    "rate_log2": -163.5821,
+    "margin_bits": 35.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^22)"
+   },
+   {
+    "round": 4,
+    "role": "fold 4",
+    "loss_log2": -165.5821,
+    "grind_bits": 0,
+    "rate_log2": -165.5821,
+    "margin_bits": 37.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^21)"
+   },
+   {
+    "round": 5,
+    "role": "query t=18 rho=2^-13",
+    "loss_log2": -115.733,
+    "grind_bits": 14,
+    "rate_log2": -129.733,
+    "margin_bits": 1.733,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 5,
+    "role": "ood",
+    "loss_log2": -226.2928,
+    "grind_bits": 0,
+    "rate_log2": -226.2928,
+    "margin_bits": 98.2928,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 5,
+    "role": "comb gamma",
+    "loss_log2": -240.3954,
+    "grind_bits": 0,
+    "rate_log2": -240.3954,
+    "margin_bits": 112.3954,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 5,
+    "role": "fold 1",
+    "loss_log2": -157.0821,
+    "grind_bits": 0,
+    "rate_log2": -157.0821,
+    "margin_bits": 29.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^23)"
+   },
+   {
+    "round": 5,
+    "role": "fold 2",
+    "loss_log2": -159.0821,
+    "grind_bits": 0,
+    "rate_log2": -159.0821,
+    "margin_bits": 31.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^22)"
+   },
+   {
+    "round": 5,
+    "role": "fold 3",
+    "loss_log2": -161.0821,
+    "grind_bits": 0,
+    "rate_log2": -161.0821,
+    "margin_bits": 33.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^21)"
+   },
+   {
+    "round": 5,
+    "role": "fold 4",
+    "loss_log2": -163.0821,
+    "grind_bits": 0,
+    "rate_log2": -163.0821,
+    "margin_bits": 35.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^20)"
+   },
+   {
+    "round": 6,
+    "role": "query t=15 rho=2^-16",
+    "loss_log2": -118.9442,
+    "grind_bits": 11,
+    "rate_log2": -129.9442,
+    "margin_bits": 1.9442,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 6,
+    "role": "final sumcheck 1",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 6,
+    "role": "final sumcheck 2",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 6,
+    "role": "final sumcheck 3",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 6,
+    "role": "final sumcheck 4",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   }
+  ],
+  "summary": {
+   "sites": 48,
+   "min_margin_bits": 1.1772,
+   "worst": "query t=33 rho=2^-7",
+   "error_sum_log2": -126.9711,
+   "all_meet": true
+  }
+ },
+ "31": {
+  "mu": 31,
+  "R": 2,
+  "schedule": [
+   6,
+   4,
+   4,
+   4,
+   4,
+   4
+  ],
+  "final_variables": 5,
+  "rates_log_inv": [
+   2,
+   4,
+   7,
+   10,
+   13,
+   16
+  ],
+  "queries": [
+   [
+    122,
+    16
+   ],
+   [
+    59,
+    16
+   ],
+   [
+    33,
+    16
+   ],
+   [
+    23,
+    16
+   ],
+   [
+    18,
+    14
+   ],
+   [
+    15,
+    11
+   ]
+  ],
+  "sites": [
+   {
+    "round": 0,
+    "role": "commit-ood",
+    "loss_log2": -243.4046,
+    "grind_bits": 0,
+    "rate_log2": -243.4046,
+    "margin_bits": 115.4046,
+    "meets_target": true,
+    "premise": "Lemma 3.2 (Schwartz-Zippel, EF^mu)"
+   },
+   {
+    "round": 0,
+    "role": "ring-switch r''+lambda",
+    "loss_log2": -248.4734,
+    "grind_bits": 0,
+    "rate_log2": -248.4734,
+    "margin_bits": 120.4734,
+    "meets_target": true,
+    "premise": "Lemma 3.3 (projection, SZ deg 8, lambda)"
+   },
+   {
+    "round": 0,
+    "role": "fold 1",
+    "loss_log2": -160.0821,
+    "grind_bits": 0,
+    "rate_log2": -160.0821,
+    "margin_bits": 32.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^32)"
+   },
+   {
+    "round": 0,
+    "role": "fold 2",
+    "loss_log2": -162.0821,
+    "grind_bits": 0,
+    "rate_log2": -162.0821,
+    "margin_bits": 34.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^31)"
+   },
+   {
+    "round": 0,
+    "role": "fold 3",
+    "loss_log2": -164.0821,
+    "grind_bits": 0,
+    "rate_log2": -164.0821,
+    "margin_bits": 36.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^30)"
+   },
+   {
+    "round": 0,
+    "role": "fold 4",
+    "loss_log2": -166.0821,
+    "grind_bits": 0,
+    "rate_log2": -166.0821,
+    "margin_bits": 38.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^29)"
+   },
+   {
+    "round": 0,
+    "role": "fold 5",
+    "loss_log2": -168.0821,
+    "grind_bits": 0,
+    "rate_log2": -168.0821,
+    "margin_bits": 40.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^28)"
+   },
+   {
+    "round": 0,
+    "role": "fold 6",
+    "loss_log2": -170.0821,
+    "grind_bits": 0,
+    "rate_log2": -170.0821,
+    "margin_bits": 42.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^27)"
+   },
+   {
+    "round": 1,
+    "role": "query t=122 rho=2^-2",
+    "loss_log2": -113.4125,
+    "grind_bits": 16,
+    "rate_log2": -129.4125,
+    "margin_bits": 1.4125,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 1,
+    "role": "ood",
+    "loss_log2": -221.3223,
+    "grind_bits": 0,
+    "rate_log2": -221.3223,
+    "margin_bits": 93.3223,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 1,
+    "role": "comb gamma",
+    "loss_log2": -243.7008,
+    "grind_bits": 0,
+    "rate_log2": -243.7008,
+    "margin_bits": 115.7008,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 1,
+    "role": "fold 1",
+    "loss_log2": -165.0821,
+    "grind_bits": 0,
+    "rate_log2": -165.0821,
+    "margin_bits": 37.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^28)"
+   },
+   {
+    "round": 1,
+    "role": "fold 2",
+    "loss_log2": -167.0821,
+    "grind_bits": 0,
+    "rate_log2": -167.0821,
+    "margin_bits": 39.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^27)"
+   },
+   {
+    "round": 1,
+    "role": "fold 3",
+    "loss_log2": -169.0821,
+    "grind_bits": 0,
+    "rate_log2": -169.0821,
+    "margin_bits": 41.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^26)"
+   },
+   {
+    "round": 1,
+    "role": "fold 4",
+    "loss_log2": -171.0821,
+    "grind_bits": 0,
+    "rate_log2": -171.0821,
+    "margin_bits": 43.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^25)"
+   },
+   {
+    "round": 2,
+    "role": "query t=59 rho=2^-4",
+    "loss_log2": -113.847,
+    "grind_bits": 16,
+    "rate_log2": -129.847,
+    "margin_bits": 1.847,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 2,
+    "role": "ood",
+    "loss_log2": -222.2991,
+    "grind_bits": 0,
+    "rate_log2": -222.2991,
+    "margin_bits": 94.2991,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 2,
+    "role": "comb gamma",
+    "loss_log2": -243.2364,
+    "grind_bits": 0,
+    "rate_log2": -243.2364,
+    "margin_bits": 115.2364,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 2,
+    "role": "fold 1",
+    "loss_log2": -162.5821,
+    "grind_bits": 0,
+    "rate_log2": -162.5821,
+    "margin_bits": 34.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^27)"
+   },
+   {
+    "round": 2,
+    "role": "fold 2",
+    "loss_log2": -164.5821,
+    "grind_bits": 0,
+    "rate_log2": -164.5821,
+    "margin_bits": 36.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^26)"
+   },
+   {
+    "round": 2,
+    "role": "fold 3",
+    "loss_log2": -166.5821,
+    "grind_bits": 0,
+    "rate_log2": -166.5821,
+    "margin_bits": 38.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^25)"
+   },
+   {
+    "round": 2,
+    "role": "fold 4",
+    "loss_log2": -168.5821,
+    "grind_bits": 0,
+    "rate_log2": -168.5821,
+    "margin_bits": 40.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^24)"
+   },
+   {
+    "round": 3,
+    "role": "query t=33 rho=2^-7",
+    "loss_log2": -113.1772,
+    "grind_bits": 16,
+    "rate_log2": -129.1772,
+    "margin_bits": 1.1772,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 3,
+    "role": "ood",
+    "loss_log2": -223.291,
+    "grind_bits": 0,
+    "rate_log2": -223.291,
+    "margin_bits": 95.291,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 3,
+    "role": "comb gamma",
+    "loss_log2": -242.5558,
+    "grind_bits": 0,
+    "rate_log2": -242.5558,
+    "margin_bits": 114.5558,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 3,
+    "role": "fold 1",
+    "loss_log2": -160.0821,
+    "grind_bits": 0,
+    "rate_log2": -160.0821,
+    "margin_bits": 32.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^26)"
+   },
+   {
+    "round": 3,
+    "role": "fold 2",
+    "loss_log2": -162.0821,
+    "grind_bits": 0,
+    "rate_log2": -162.0821,
+    "margin_bits": 34.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^25)"
+   },
+   {
+    "round": 3,
+    "role": "fold 3",
+    "loss_log2": -164.0821,
+    "grind_bits": 0,
+    "rate_log2": -164.0821,
+    "margin_bits": 36.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^24)"
+   },
+   {
+    "round": 3,
+    "role": "fold 4",
+    "loss_log2": -166.0821,
+    "grind_bits": 0,
+    "rate_log2": -166.0821,
+    "margin_bits": 38.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^23)"
+   },
+   {
+    "round": 4,
+    "role": "query t=23 rho=2^-10",
+    "loss_log2": -113.381,
+    "grind_bits": 16,
+    "rate_log2": -129.381,
+    "margin_bits": 1.381,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 4,
+    "role": "ood",
+    "loss_log2": -224.2883,
+    "grind_bits": 0,
+    "rate_log2": -224.2883,
+    "margin_bits": 96.2883,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 4,
+    "role": "comb gamma",
+    "loss_log2": -241.5583,
+    "grind_bits": 0,
+    "rate_log2": -241.5583,
+    "margin_bits": 113.5583,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 4,
+    "role": "fold 1",
+    "loss_log2": -157.5821,
+    "grind_bits": 0,
+    "rate_log2": -157.5821,
+    "margin_bits": 29.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^25)"
+   },
+   {
+    "round": 4,
+    "role": "fold 2",
+    "loss_log2": -159.5821,
+    "grind_bits": 0,
+    "rate_log2": -159.5821,
+    "margin_bits": 31.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^24)"
+   },
+   {
+    "round": 4,
+    "role": "fold 3",
+    "loss_log2": -161.5821,
+    "grind_bits": 0,
+    "rate_log2": -161.5821,
+    "margin_bits": 33.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^23)"
+   },
+   {
+    "round": 4,
+    "role": "fold 4",
+    "loss_log2": -163.5821,
+    "grind_bits": 0,
+    "rate_log2": -163.5821,
+    "margin_bits": 35.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^22)"
+   },
+   {
+    "round": 5,
+    "role": "query t=18 rho=2^-13",
+    "loss_log2": -115.733,
+    "grind_bits": 14,
+    "rate_log2": -129.733,
+    "margin_bits": 1.733,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 5,
+    "role": "ood",
+    "loss_log2": -225.29,
+    "grind_bits": 0,
+    "rate_log2": -225.29,
+    "margin_bits": 97.29,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 5,
+    "role": "comb gamma",
+    "loss_log2": -240.3954,
+    "grind_bits": 0,
+    "rate_log2": -240.3954,
+    "margin_bits": 112.3954,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 5,
+    "role": "fold 1",
+    "loss_log2": -155.0821,
+    "grind_bits": 0,
+    "rate_log2": -155.0821,
+    "margin_bits": 27.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^24)"
+   },
+   {
+    "round": 5,
+    "role": "fold 2",
+    "loss_log2": -157.0821,
+    "grind_bits": 0,
+    "rate_log2": -157.0821,
+    "margin_bits": 29.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^23)"
+   },
+   {
+    "round": 5,
+    "role": "fold 3",
+    "loss_log2": -159.0821,
+    "grind_bits": 0,
+    "rate_log2": -159.0821,
+    "margin_bits": 31.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^22)"
+   },
+   {
+    "round": 5,
+    "role": "fold 4",
+    "loss_log2": -161.0821,
+    "grind_bits": 0,
+    "rate_log2": -161.0821,
+    "margin_bits": 33.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^21)"
+   },
+   {
+    "round": 6,
+    "role": "query t=15 rho=2^-16",
+    "loss_log2": -118.9442,
+    "grind_bits": 11,
+    "rate_log2": -129.9442,
+    "margin_bits": 1.9442,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 6,
+    "role": "final sumcheck 1",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 6,
+    "role": "final sumcheck 2",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 6,
+    "role": "final sumcheck 3",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 6,
+    "role": "final sumcheck 4",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 6,
+    "role": "final sumcheck 5",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   }
+  ],
+  "summary": {
+   "sites": 49,
+   "min_margin_bits": 1.1772,
+   "worst": "query t=33 rho=2^-7",
+   "error_sum_log2": -126.9711,
+   "all_meet": true
+  }
+ },
+ "32": {
+  "mu": 32,
+  "R": 2,
+  "schedule": [
+   6,
+   4,
+   4,
+   4,
+   4,
+   4
+  ],
+  "final_variables": 6,
+  "rates_log_inv": [
+   2,
+   4,
+   7,
+   10,
+   13,
+   16
+  ],
+  "queries": [
+   [
+    122,
+    16
+   ],
+   [
+    59,
+    16
+   ],
+   [
+    33,
+    16
+   ],
+   [
+    23,
+    16
+   ],
+   [
+    18,
+    14
+   ],
+   [
+    15,
+    11
+   ]
+  ],
+  "sites": [
+   {
+    "round": 0,
+    "role": "commit-ood",
+    "loss_log2": -243.3588,
+    "grind_bits": 0,
+    "rate_log2": -243.3588,
+    "margin_bits": 115.3588,
+    "meets_target": true,
+    "premise": "Lemma 3.2 (Schwartz-Zippel, EF^mu)"
+   },
+   {
+    "round": 0,
+    "role": "ring-switch r''+lambda",
+    "loss_log2": -248.4734,
+    "grind_bits": 0,
+    "rate_log2": -248.4734,
+    "margin_bits": 120.4734,
+    "meets_target": true,
+    "premise": "Lemma 3.3 (projection, SZ deg 8, lambda)"
+   },
+   {
+    "round": 0,
+    "role": "fold 1",
+    "loss_log2": -158.0821,
+    "grind_bits": 0,
+    "rate_log2": -158.0821,
+    "margin_bits": 30.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^33)"
+   },
+   {
+    "round": 0,
+    "role": "fold 2",
+    "loss_log2": -160.0821,
+    "grind_bits": 0,
+    "rate_log2": -160.0821,
+    "margin_bits": 32.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^32)"
+   },
+   {
+    "round": 0,
+    "role": "fold 3",
+    "loss_log2": -162.0821,
+    "grind_bits": 0,
+    "rate_log2": -162.0821,
+    "margin_bits": 34.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^31)"
+   },
+   {
+    "round": 0,
+    "role": "fold 4",
+    "loss_log2": -164.0821,
+    "grind_bits": 0,
+    "rate_log2": -164.0821,
+    "margin_bits": 36.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^30)"
+   },
+   {
+    "round": 0,
+    "role": "fold 5",
+    "loss_log2": -166.0821,
+    "grind_bits": 0,
+    "rate_log2": -166.0821,
+    "margin_bits": 38.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^29)"
+   },
+   {
+    "round": 0,
+    "role": "fold 6",
+    "loss_log2": -168.0821,
+    "grind_bits": 0,
+    "rate_log2": -168.0821,
+    "margin_bits": 40.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^28)"
+   },
+   {
+    "round": 1,
+    "role": "query t=122 rho=2^-2",
+    "loss_log2": -113.4125,
+    "grind_bits": 16,
+    "rate_log2": -129.4125,
+    "margin_bits": 1.4125,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 1,
+    "role": "ood",
+    "loss_log2": -220.3223,
+    "grind_bits": 0,
+    "rate_log2": -220.3223,
+    "margin_bits": 92.3223,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 1,
+    "role": "comb gamma",
+    "loss_log2": -243.7008,
+    "grind_bits": 0,
+    "rate_log2": -243.7008,
+    "margin_bits": 115.7008,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 1,
+    "role": "fold 1",
+    "loss_log2": -163.0821,
+    "grind_bits": 0,
+    "rate_log2": -163.0821,
+    "margin_bits": 35.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^29)"
+   },
+   {
+    "round": 1,
+    "role": "fold 2",
+    "loss_log2": -165.0821,
+    "grind_bits": 0,
+    "rate_log2": -165.0821,
+    "margin_bits": 37.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^28)"
+   },
+   {
+    "round": 1,
+    "role": "fold 3",
+    "loss_log2": -167.0821,
+    "grind_bits": 0,
+    "rate_log2": -167.0821,
+    "margin_bits": 39.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^27)"
+   },
+   {
+    "round": 1,
+    "role": "fold 4",
+    "loss_log2": -169.0821,
+    "grind_bits": 0,
+    "rate_log2": -169.0821,
+    "margin_bits": 41.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^26)"
+   },
+   {
+    "round": 2,
+    "role": "query t=59 rho=2^-4",
+    "loss_log2": -113.847,
+    "grind_bits": 16,
+    "rate_log2": -129.847,
+    "margin_bits": 1.847,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 2,
+    "role": "ood",
+    "loss_log2": -221.2991,
+    "grind_bits": 0,
+    "rate_log2": -221.2991,
+    "margin_bits": 93.2991,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 2,
+    "role": "comb gamma",
+    "loss_log2": -243.2364,
+    "grind_bits": 0,
+    "rate_log2": -243.2364,
+    "margin_bits": 115.2364,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 2,
+    "role": "fold 1",
+    "loss_log2": -160.5821,
+    "grind_bits": 0,
+    "rate_log2": -160.5821,
+    "margin_bits": 32.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^28)"
+   },
+   {
+    "round": 2,
+    "role": "fold 2",
+    "loss_log2": -162.5821,
+    "grind_bits": 0,
+    "rate_log2": -162.5821,
+    "margin_bits": 34.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^27)"
+   },
+   {
+    "round": 2,
+    "role": "fold 3",
+    "loss_log2": -164.5821,
+    "grind_bits": 0,
+    "rate_log2": -164.5821,
+    "margin_bits": 36.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^26)"
+   },
+   {
+    "round": 2,
+    "role": "fold 4",
+    "loss_log2": -166.5821,
+    "grind_bits": 0,
+    "rate_log2": -166.5821,
+    "margin_bits": 38.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^25)"
+   },
+   {
+    "round": 3,
+    "role": "query t=33 rho=2^-7",
+    "loss_log2": -113.1772,
+    "grind_bits": 16,
+    "rate_log2": -129.1772,
+    "margin_bits": 1.1772,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 3,
+    "role": "ood",
+    "loss_log2": -222.291,
+    "grind_bits": 0,
+    "rate_log2": -222.291,
+    "margin_bits": 94.291,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 3,
+    "role": "comb gamma",
+    "loss_log2": -242.5558,
+    "grind_bits": 0,
+    "rate_log2": -242.5558,
+    "margin_bits": 114.5558,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 3,
+    "role": "fold 1",
+    "loss_log2": -158.0821,
+    "grind_bits": 0,
+    "rate_log2": -158.0821,
+    "margin_bits": 30.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^27)"
+   },
+   {
+    "round": 3,
+    "role": "fold 2",
+    "loss_log2": -160.0821,
+    "grind_bits": 0,
+    "rate_log2": -160.0821,
+    "margin_bits": 32.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^26)"
+   },
+   {
+    "round": 3,
+    "role": "fold 3",
+    "loss_log2": -162.0821,
+    "grind_bits": 0,
+    "rate_log2": -162.0821,
+    "margin_bits": 34.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^25)"
+   },
+   {
+    "round": 3,
+    "role": "fold 4",
+    "loss_log2": -164.0821,
+    "grind_bits": 0,
+    "rate_log2": -164.0821,
+    "margin_bits": 36.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^24)"
+   },
+   {
+    "round": 4,
+    "role": "query t=23 rho=2^-10",
+    "loss_log2": -113.381,
+    "grind_bits": 16,
+    "rate_log2": -129.381,
+    "margin_bits": 1.381,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 4,
+    "role": "ood",
+    "loss_log2": -223.2883,
+    "grind_bits": 0,
+    "rate_log2": -223.2883,
+    "margin_bits": 95.2883,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 4,
+    "role": "comb gamma",
+    "loss_log2": -241.5583,
+    "grind_bits": 0,
+    "rate_log2": -241.5583,
+    "margin_bits": 113.5583,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 4,
+    "role": "fold 1",
+    "loss_log2": -155.5821,
+    "grind_bits": 0,
+    "rate_log2": -155.5821,
+    "margin_bits": 27.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^26)"
+   },
+   {
+    "round": 4,
+    "role": "fold 2",
+    "loss_log2": -157.5821,
+    "grind_bits": 0,
+    "rate_log2": -157.5821,
+    "margin_bits": 29.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^25)"
+   },
+   {
+    "round": 4,
+    "role": "fold 3",
+    "loss_log2": -159.5821,
+    "grind_bits": 0,
+    "rate_log2": -159.5821,
+    "margin_bits": 31.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^24)"
+   },
+   {
+    "round": 4,
+    "role": "fold 4",
+    "loss_log2": -161.5821,
+    "grind_bits": 0,
+    "rate_log2": -161.5821,
+    "margin_bits": 33.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^23)"
+   },
+   {
+    "round": 5,
+    "role": "query t=18 rho=2^-13",
+    "loss_log2": -115.733,
+    "grind_bits": 14,
+    "rate_log2": -129.733,
+    "margin_bits": 1.733,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 5,
+    "role": "ood",
+    "loss_log2": -224.2886,
+    "grind_bits": 0,
+    "rate_log2": -224.2886,
+    "margin_bits": 96.2886,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 5,
+    "role": "comb gamma",
+    "loss_log2": -240.3954,
+    "grind_bits": 0,
+    "rate_log2": -240.3954,
+    "margin_bits": 112.3954,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 5,
+    "role": "fold 1",
+    "loss_log2": -153.0821,
+    "grind_bits": 0,
+    "rate_log2": -153.0821,
+    "margin_bits": 25.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^25)"
+   },
+   {
+    "round": 5,
+    "role": "fold 2",
+    "loss_log2": -155.0821,
+    "grind_bits": 0,
+    "rate_log2": -155.0821,
+    "margin_bits": 27.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^24)"
+   },
+   {
+    "round": 5,
+    "role": "fold 3",
+    "loss_log2": -157.0821,
+    "grind_bits": 0,
+    "rate_log2": -157.0821,
+    "margin_bits": 29.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^23)"
+   },
+   {
+    "round": 5,
+    "role": "fold 4",
+    "loss_log2": -159.0821,
+    "grind_bits": 0,
+    "rate_log2": -159.0821,
+    "margin_bits": 31.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^22)"
+   },
+   {
+    "round": 6,
+    "role": "query t=15 rho=2^-16",
+    "loss_log2": -118.9442,
+    "grind_bits": 11,
+    "rate_log2": -129.9442,
+    "margin_bits": 1.9442,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 6,
+    "role": "final sumcheck 1",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 6,
+    "role": "final sumcheck 2",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 6,
+    "role": "final sumcheck 3",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 6,
+    "role": "final sumcheck 4",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 6,
+    "role": "final sumcheck 5",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 6,
+    "role": "final sumcheck 6",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   }
+  ],
+  "summary": {
+   "sites": 50,
+   "min_margin_bits": 1.1772,
+   "worst": "query t=33 rho=2^-7",
+   "error_sum_log2": -126.9711,
+   "all_meet": true
+  }
+ },
+ "33": {
+  "mu": 33,
+  "R": 2,
+  "schedule": [
+   6,
+   4,
+   4,
+   4,
+   4,
+   4,
+   4
+  ],
+  "final_variables": 3,
+  "rates_log_inv": [
+   2,
+   4,
+   7,
+   10,
+   13,
+   16,
+   19
+  ],
+  "queries": [
+   [
+    122,
+    16
+   ],
+   [
+    59,
+    16
+   ],
+   [
+    33,
+    16
+   ],
+   [
+    23,
+    16
+   ],
+   [
+    18,
+    14
+   ],
+   [
+    15,
+    11
+   ],
+   [
+    12,
+    16
+   ]
+  ],
+  "sites": [
+   {
+    "round": 0,
+    "role": "commit-ood",
+    "loss_log2": -243.3144,
+    "grind_bits": 0,
+    "rate_log2": -243.3144,
+    "margin_bits": 115.3144,
+    "meets_target": true,
+    "premise": "Lemma 3.2 (Schwartz-Zippel, EF^mu)"
+   },
+   {
+    "round": 0,
+    "role": "ring-switch r''+lambda",
+    "loss_log2": -248.4734,
+    "grind_bits": 0,
+    "rate_log2": -248.4734,
+    "margin_bits": 120.4734,
+    "meets_target": true,
+    "premise": "Lemma 3.3 (projection, SZ deg 8, lambda)"
+   },
+   {
+    "round": 0,
+    "role": "fold 1",
+    "loss_log2": -156.0821,
+    "grind_bits": 0,
+    "rate_log2": -156.0821,
+    "margin_bits": 28.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^34)"
+   },
+   {
+    "round": 0,
+    "role": "fold 2",
+    "loss_log2": -158.0821,
+    "grind_bits": 0,
+    "rate_log2": -158.0821,
+    "margin_bits": 30.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^33)"
+   },
+   {
+    "round": 0,
+    "role": "fold 3",
+    "loss_log2": -160.0821,
+    "grind_bits": 0,
+    "rate_log2": -160.0821,
+    "margin_bits": 32.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^32)"
+   },
+   {
+    "round": 0,
+    "role": "fold 4",
+    "loss_log2": -162.0821,
+    "grind_bits": 0,
+    "rate_log2": -162.0821,
+    "margin_bits": 34.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^31)"
+   },
+   {
+    "round": 0,
+    "role": "fold 5",
+    "loss_log2": -164.0821,
+    "grind_bits": 0,
+    "rate_log2": -164.0821,
+    "margin_bits": 36.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^30)"
+   },
+   {
+    "round": 0,
+    "role": "fold 6",
+    "loss_log2": -166.0821,
+    "grind_bits": 0,
+    "rate_log2": -166.0821,
+    "margin_bits": 38.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^29)"
+   },
+   {
+    "round": 1,
+    "role": "query t=122 rho=2^-2",
+    "loss_log2": -113.4125,
+    "grind_bits": 16,
+    "rate_log2": -129.4125,
+    "margin_bits": 1.4125,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 1,
+    "role": "ood",
+    "loss_log2": -219.3223,
+    "grind_bits": 0,
+    "rate_log2": -219.3223,
+    "margin_bits": 91.3223,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 1,
+    "role": "comb gamma",
+    "loss_log2": -243.7008,
+    "grind_bits": 0,
+    "rate_log2": -243.7008,
+    "margin_bits": 115.7008,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 1,
+    "role": "fold 1",
+    "loss_log2": -161.0821,
+    "grind_bits": 0,
+    "rate_log2": -161.0821,
+    "margin_bits": 33.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^30)"
+   },
+   {
+    "round": 1,
+    "role": "fold 2",
+    "loss_log2": -163.0821,
+    "grind_bits": 0,
+    "rate_log2": -163.0821,
+    "margin_bits": 35.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^29)"
+   },
+   {
+    "round": 1,
+    "role": "fold 3",
+    "loss_log2": -165.0821,
+    "grind_bits": 0,
+    "rate_log2": -165.0821,
+    "margin_bits": 37.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^28)"
+   },
+   {
+    "round": 1,
+    "role": "fold 4",
+    "loss_log2": -167.0821,
+    "grind_bits": 0,
+    "rate_log2": -167.0821,
+    "margin_bits": 39.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^27)"
+   },
+   {
+    "round": 2,
+    "role": "query t=59 rho=2^-4",
+    "loss_log2": -113.847,
+    "grind_bits": 16,
+    "rate_log2": -129.847,
+    "margin_bits": 1.847,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 2,
+    "role": "ood",
+    "loss_log2": -220.2991,
+    "grind_bits": 0,
+    "rate_log2": -220.2991,
+    "margin_bits": 92.2991,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 2,
+    "role": "comb gamma",
+    "loss_log2": -243.2364,
+    "grind_bits": 0,
+    "rate_log2": -243.2364,
+    "margin_bits": 115.2364,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 2,
+    "role": "fold 1",
+    "loss_log2": -158.5821,
+    "grind_bits": 0,
+    "rate_log2": -158.5821,
+    "margin_bits": 30.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^29)"
+   },
+   {
+    "round": 2,
+    "role": "fold 2",
+    "loss_log2": -160.5821,
+    "grind_bits": 0,
+    "rate_log2": -160.5821,
+    "margin_bits": 32.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^28)"
+   },
+   {
+    "round": 2,
+    "role": "fold 3",
+    "loss_log2": -162.5821,
+    "grind_bits": 0,
+    "rate_log2": -162.5821,
+    "margin_bits": 34.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^27)"
+   },
+   {
+    "round": 2,
+    "role": "fold 4",
+    "loss_log2": -164.5821,
+    "grind_bits": 0,
+    "rate_log2": -164.5821,
+    "margin_bits": 36.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^26)"
+   },
+   {
+    "round": 3,
+    "role": "query t=33 rho=2^-7",
+    "loss_log2": -113.1772,
+    "grind_bits": 16,
+    "rate_log2": -129.1772,
+    "margin_bits": 1.1772,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 3,
+    "role": "ood",
+    "loss_log2": -221.291,
+    "grind_bits": 0,
+    "rate_log2": -221.291,
+    "margin_bits": 93.291,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 3,
+    "role": "comb gamma",
+    "loss_log2": -242.5558,
+    "grind_bits": 0,
+    "rate_log2": -242.5558,
+    "margin_bits": 114.5558,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 3,
+    "role": "fold 1",
+    "loss_log2": -156.0821,
+    "grind_bits": 0,
+    "rate_log2": -156.0821,
+    "margin_bits": 28.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^28)"
+   },
+   {
+    "round": 3,
+    "role": "fold 2",
+    "loss_log2": -158.0821,
+    "grind_bits": 0,
+    "rate_log2": -158.0821,
+    "margin_bits": 30.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^27)"
+   },
+   {
+    "round": 3,
+    "role": "fold 3",
+    "loss_log2": -160.0821,
+    "grind_bits": 0,
+    "rate_log2": -160.0821,
+    "margin_bits": 32.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^26)"
+   },
+   {
+    "round": 3,
+    "role": "fold 4",
+    "loss_log2": -162.0821,
+    "grind_bits": 0,
+    "rate_log2": -162.0821,
+    "margin_bits": 34.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^25)"
+   },
+   {
+    "round": 4,
+    "role": "query t=23 rho=2^-10",
+    "loss_log2": -113.381,
+    "grind_bits": 16,
+    "rate_log2": -129.381,
+    "margin_bits": 1.381,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 4,
+    "role": "ood",
+    "loss_log2": -222.2882,
+    "grind_bits": 0,
+    "rate_log2": -222.2882,
+    "margin_bits": 94.2882,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 4,
+    "role": "comb gamma",
+    "loss_log2": -241.5583,
+    "grind_bits": 0,
+    "rate_log2": -241.5583,
+    "margin_bits": 113.5583,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 4,
+    "role": "fold 1",
+    "loss_log2": -153.5821,
+    "grind_bits": 0,
+    "rate_log2": -153.5821,
+    "margin_bits": 25.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^27)"
+   },
+   {
+    "round": 4,
+    "role": "fold 2",
+    "loss_log2": -155.5821,
+    "grind_bits": 0,
+    "rate_log2": -155.5821,
+    "margin_bits": 27.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^26)"
+   },
+   {
+    "round": 4,
+    "role": "fold 3",
+    "loss_log2": -157.5821,
+    "grind_bits": 0,
+    "rate_log2": -157.5821,
+    "margin_bits": 29.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^25)"
+   },
+   {
+    "round": 4,
+    "role": "fold 4",
+    "loss_log2": -159.5821,
+    "grind_bits": 0,
+    "rate_log2": -159.5821,
+    "margin_bits": 31.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^24)"
+   },
+   {
+    "round": 5,
+    "role": "query t=18 rho=2^-13",
+    "loss_log2": -115.733,
+    "grind_bits": 14,
+    "rate_log2": -129.733,
+    "margin_bits": 1.733,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 5,
+    "role": "ood",
+    "loss_log2": -223.2879,
+    "grind_bits": 0,
+    "rate_log2": -223.2879,
+    "margin_bits": 95.2879,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 5,
+    "role": "comb gamma",
+    "loss_log2": -240.3954,
+    "grind_bits": 0,
+    "rate_log2": -240.3954,
+    "margin_bits": 112.3954,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 5,
+    "role": "fold 1",
+    "loss_log2": -151.0821,
+    "grind_bits": 0,
+    "rate_log2": -151.0821,
+    "margin_bits": 23.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^26)"
+   },
+   {
+    "round": 5,
+    "role": "fold 2",
+    "loss_log2": -153.0821,
+    "grind_bits": 0,
+    "rate_log2": -153.0821,
+    "margin_bits": 25.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^25)"
+   },
+   {
+    "round": 5,
+    "role": "fold 3",
+    "loss_log2": -155.0821,
+    "grind_bits": 0,
+    "rate_log2": -155.0821,
+    "margin_bits": 27.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^24)"
+   },
+   {
+    "round": 5,
+    "role": "fold 4",
+    "loss_log2": -157.0821,
+    "grind_bits": 0,
+    "rate_log2": -157.0821,
+    "margin_bits": 29.0821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^23)"
+   },
+   {
+    "round": 6,
+    "role": "query t=15 rho=2^-16",
+    "loss_log2": -118.9442,
+    "grind_bits": 11,
+    "rate_log2": -129.9442,
+    "margin_bits": 1.9442,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 6,
+    "role": "ood",
+    "loss_log2": -224.2981,
+    "grind_bits": 0,
+    "rate_log2": -224.2981,
+    "margin_bits": 96.2981,
+    "meets_target": true,
+    "premise": "Lemma 3.5 (univariate OOD)"
+   },
+   {
+    "round": 6,
+    "role": "comb gamma",
+    "loss_log2": -239.1433,
+    "grind_bits": 0,
+    "rate_log2": -239.1433,
+    "margin_bits": 111.1433,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (SZ in gamma)"
+   },
+   {
+    "round": 6,
+    "role": "fold 1",
+    "loss_log2": -148.5821,
+    "grind_bits": 0,
+    "rate_log2": -148.5821,
+    "margin_bits": 20.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^25)"
+   },
+   {
+    "round": 6,
+    "role": "fold 2",
+    "loss_log2": -150.5821,
+    "grind_bits": 0,
+    "rate_log2": -150.5821,
+    "margin_bits": 22.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^24)"
+   },
+   {
+    "round": 6,
+    "role": "fold 3",
+    "loss_log2": -152.5821,
+    "grind_bits": 0,
+    "rate_log2": -152.5821,
+    "margin_bits": 24.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^23)"
+   },
+   {
+    "round": 6,
+    "role": "fold 4",
+    "loss_log2": -154.5821,
+    "grind_bits": 0,
+    "rate_log2": -154.5821,
+    "margin_bits": 26.5821,
+    "meets_target": true,
+    "premise": "Lemma 3.4 (line MCA bcgm26, N=2^22)"
+   },
+   {
+    "round": 7,
+    "role": "query t=12 rho=2^-19",
+    "loss_log2": -113.1553,
+    "grind_bits": 16,
+    "rate_log2": -129.1553,
+    "margin_bits": 1.1553,
+    "meets_target": true,
+    "premise": "Lemma 3.6 (Johnson, uniform positions)"
+   },
+   {
+    "round": 7,
+    "role": "final sumcheck 1",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 7,
+    "role": "final sumcheck 2",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   },
+   {
+    "round": 7,
+    "role": "final sumcheck 3",
+    "loss_log2": -255,
+    "grind_bits": 0,
+    "rate_log2": -255,
+    "margin_bits": 127.0,
+    "meets_target": true,
+    "premise": "sumcheck, explicit final polynomial"
+   }
+  ],
+  "summary": {
+   "sites": 54,
+   "min_margin_bits": 1.1553,
+   "worst": "query t=12 rho=2^-19",
+   "error_sum_log2": -126.6842,
+   "all_meet": true
+  }
+ }
+}

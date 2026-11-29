@@ -1,0 +1,59 @@
+binary-jolt
+Copyright (c) 2026 LayerZero Labs
+
+binary-jolt is licensed under the MIT License (LICENSE-MIT) or the Apache License, Version 2.0 (LICENSE-APACHE), at
+your option. It is a research fork of Jolt and includes third-party code, each part under its own licence as stated
+below and in the files themselves.
+
+------------------------------------------------------------------------------------------------------------------
+Jolt
+  https://github.com/a16z/jolt, commit 92688c2d4618a84e2012cc72c1c46fc2bb1b587b
+  Copyright (c) a16z 2023. Copyright (c) a16z. Copyright (c) Microsoft Corporation.
+  Licensed under the MIT License or the Apache License, Version 2.0, at your discretion; some crates (among them
+  tracer, jolt-sdk, jolt-platform and jolt-inlines/*) declare the MIT License only.
+  tracer/ is derived from riscv-rust: MIT License, Copyright (c) 2020 Takahiro (tracer/LICENSE, kept).
+  From Jolt's README: "certain portions of the Jolt codebase are modifications or ports of third party code, as
+  indicated in the applicable code headers for such code or in the copyright attribution notices we have included
+  in the directories for such code." Those headers and notices are kept.
+  The files changed from Jolt are listed in MODIFICATIONS.md.
+
+------------------------------------------------------------------------------------------------------------------
+Flock (third-party/flock)
+  https://github.com/succinctlabs/flock, commit d5050a6baaccec3270c0609dd74c9f8d75dd5f24
+  Copyright (c) 2026 Succinct Labs, Benedikt Bunz, and William Wang.
+  Portions derived from Binius64: Copyright 2025 The Binius Developers; Copyright 2025 Irreducible, Inc.
+  crates/flock-core/src/pcs/ligerito.rs (derived from bolt-rs): Copyright (c) 2026 Bain Capital Crypto, LP and Ron
+  Rothblum.
+  Licensed under the MIT License or the Apache License, Version 2.0 (third-party/flock/LICENSE-MIT, LICENSE-APACHE).
+  Changes: third-party/flock/MODIFICATIONS.md.
+
+------------------------------------------------------------------------------------------------------------------
+Plonky3 (third-party/plonky3-0d803737)
+  https://github.com/Plonky3/Plonky3, commit 0d803737b681774186cd283b1fd2d8e493655c82
+  Copyright (c) 2022 The Plonky3 Authors.
+  Licensed under the MIT License or the Apache License, Version 2.0 (third-party/plonky3-0d803737/LICENSE-MIT,
+  LICENSE-APACHE). Changes: third-party/plonky3-0d803737/MODIFICATIONS.md.
+
+------------------------------------------------------------------------------------------------------------------
+Code adapted inside binary-jolt's own sources (each file carries the upstream notice):
+  - BitZ-pcs, https://github.com/albert-garreta/BitZ-pcs, commit 318ea393d124a933e64b69a8bea0c0c4d91add0a
+    MIT License, Copyright (c) 2026 The BitZ authors: parts of the projection-prime sampler.
+  - Binius64, https://github.com/binius-zk/binius64, commits 19b8f6fe9c09df4e8e19574573007d11fe47b2d9 and
+    ce21fc8910d61f57593e99a3f1e01fe579002639, used under either of its licences (Apache-2.0 OR MIT):
+    Copyright (c) 2025 The Binius Developers; Copyright (c) 2025 Irreducible, Inc.: GF(2^128) constants and the
+    structure of the integer-multiplication reduction.
+  - BLAKE3 test vectors, https://github.com/BLAKE3-team/BLAKE3, tag 1.8.2, under CC0-1.0.
+
+------------------------------------------------------------------------------------------------------------------
+Akita (crates/binary-jolt/src/akita_catalog)
+  https://github.com/LayerZero-Labs/akita, crates/akita-pcs/examples/binary_source_full_size/
+  catalog.rs, claims.rs, config.rs and native_catalog.rs are copied unchanged from an unpublished development
+  revision of that example. Commit a60a0ade86791a719dbb2d15625e029ff606958e (branch `experimental`), which
+  binary-jolt depends on, has the same config.rs and later versions of the other three.
+  Copyright (c) 2025 a16z. Licensed under the MIT License or the Apache License, Version 2.0, at your option; the
+  licence texts are in LICENSE-MIT and LICENSE-APACHE at the root of this repository.
+
+------------------------------------------------------------------------------------------------------------------
+Dependencies fetched by Cargo are not part of this repository and keep their own licences, among them Akita
+(https://github.com/LayerZero-Labs/akita) and arkworks (https://github.com/a16z/arkworks-algebra). The only Akita
+code in this repository is the four example files listed above.

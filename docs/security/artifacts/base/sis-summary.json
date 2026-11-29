@@ -1,0 +1,552 @@
+{
+ "sis_summary": {
+  "18": {
+   "instances": 46,
+   "used": 39,
+   "min_bits": 169.07,
+   "below169": 0,
+   "smallest_finite": [
+    173.575,
+    "recursive fold 5 final group A",
+    "d=64",
+    "rank=4",
+    "width=512",
+    "l2sq=70368744177664"
+   ],
+   "max_linf": [
+    53477172,
+    "recursive fold 1 final group A",
+    64,
+    8,
+    2048
+   ]
+  },
+  "19": {
+   "instances": 46,
+   "used": 39,
+   "min_bits": 169.07,
+   "below169": 0,
+   "smallest_finite": [
+    173.575,
+    "recursive fold 5 final group A",
+    "d=64",
+    "rank=4",
+    "width=512",
+    "l2sq=70368744177664"
+   ],
+   "max_linf": [
+    53477172,
+    "recursive fold 1 final group A",
+    64,
+    8,
+    2048
+   ]
+  },
+  "20": {
+   "instances": 46,
+   "used": 39,
+   "min_bits": 169.07,
+   "below169": 0,
+   "smallest_finite": [
+    173.575,
+    "recursive fold 5 final group A",
+    "d=64",
+    "rank=4",
+    "width=512",
+    "l2sq=70368744177664"
+   ],
+   "max_linf": [
+    53477172,
+    "recursive fold 1 final group A",
+    64,
+    8,
+    4096
+   ]
+  },
+  "21": {
+   "instances": 46,
+   "used": 39,
+   "min_bits": 169.07,
+   "below169": 0,
+   "smallest_finite": [
+    173.575,
+    "recursive fold 5 final group A",
+    "d=64",
+    "rank=4",
+    "width=512",
+    "l2sq=70368744177664"
+   ],
+   "max_linf": [
+    53477172,
+    "recursive fold 1 final group A",
+    64,
+    8,
+    4096
+   ]
+  },
+  "22": {
+   "instances": 46,
+   "used": 39,
+   "min_bits": 169.07,
+   "below169": 0,
+   "smallest_finite": [
+    173.575,
+    "recursive fold 5 final group A",
+    "d=64",
+    "rank=4",
+    "width=512",
+    "l2sq=70368744177664"
+   ],
+   "max_linf": [
+    19922868,
+    "recursive fold 0 setup prefix A",
+    512,
+    1,
+    3328
+   ]
+  },
+  "23": {
+   "instances": 46,
+   "used": 39,
+   "min_bits": 169.07,
+   "below169": 0,
+   "smallest_finite": [
+    173.575,
+    "recursive fold 5 final group A",
+    "d=64",
+    "rank=4",
+    "width=512",
+    "l2sq=70368744177664"
+   ],
+   "max_linf": [
+    13369140,
+    "recursive fold 0 setup prefix A",
+    512,
+    1,
+    4864
+   ]
+  },
+  "24": {
+   "instances": 46,
+   "used": 39,
+   "min_bits": 169.07,
+   "below169": 0,
+   "smallest_finite": [
+    173.575,
+    "recursive fold 5 final group A",
+    "d=64",
+    "rank=4",
+    "width=512",
+    "l2sq=70368744177664"
+   ],
+   "max_linf": [
+    13369140,
+    "recursive fold 0 setup prefix A",
+    512,
+    1,
+    4864
+   ]
+  },
+  "25": {
+   "instances": 46,
+   "used": 39,
+   "min_bits": 169.07,
+   "below169": 0,
+   "smallest_finite": [
+    173.575,
+    "recursive fold 2 final group A",
+    "d=64",
+    "rank=4",
+    "width=1024",
+    "l2sq=70368744177664"
+   ],
+   "max_linf": [
+    3422551860,
+    "recursive fold 0 setup prefix A",
+    256,
+    3,
+    9216
+   ]
+  },
+  "26": {
+   "instances": 46,
+   "used": 39,
+   "min_bits": 169.07,
+   "below169": 0,
+   "smallest_finite": [
+    173.575,
+    "recursive fold 2 final group A",
+    "d=64",
+    "rank=4",
+    "width=1024",
+    "l2sq=70368744177664"
+   ],
+   "max_linf": [
+    3422551860,
+    "recursive fold 0 setup prefix A",
+    256,
+    3,
+    9216
+   ]
+  }
+ },
+ "extra_cells": [
+  {
+   "name": "binary B image digits C=256",
+   "rank": "rank=1",
+   "width": "width=62208",
+   "radius": "linf=7",
+   "rop": "rop=ProvenAboveTarget(LogCost { log2: 169.07000000000002 })"
+  },
+  {
+   "name": "binary B image digits C=256",
+   "rank": "rank=2",
+   "width": "width=62208",
+   "radius": "linf=7",
+   "rop": "rop=ProvenAboveTarget(LogCost { log2: 169.07000000000002 })"
+  },
+  {
+   "name": "binary D U digits C=256",
+   "rank": "rank=1",
+   "width": "width=648",
+   "radius": "linf=7",
+   "rop": "rop=ProvenAboveTarget(LogCost { log2: 169.07000000000002 })"
+  },
+  {
+   "name": "binary D U digits C=256",
+   "rank": "rank=2",
+   "width": "width=648",
+   "radius": "linf=7",
+   "rop": "rop=ProvenAboveTarget(LogCost { log2: 169.07000000000002 })"
+  },
+  {
+   "name": "binary B image digits C=512",
+   "rank": "rank=1",
+   "width": "width=124416",
+   "radius": "linf=7",
+   "rop": "rop=Finite(LogCost { log2: 157.145 })"
+  },
+  {
+   "name": "binary B image digits C=512",
+   "rank": "rank=2",
+   "width": "width=124416",
+   "radius": "linf=7",
+   "rop": "rop=ProvenAboveTarget(LogCost { log2: 169.07000000000002 })"
+  },
+  {
+   "name": "binary D U digits C=512",
+   "rank": "rank=1",
+   "width": "width=1296",
+   "radius": "linf=7",
+   "rop": "rop=ProvenAboveTarget(LogCost { log2: 169.07000000000002 })"
+  },
+  {
+   "name": "binary D U digits C=512",
+   "rank": "rank=2",
+   "width": "width=1296",
+   "radius": "linf=7",
+   "rop": "rop=ProvenAboveTarget(LogCost { log2: 169.07000000000002 })"
+  },
+  {
+   "name": "binary B image digits C=1024",
+   "rank": "rank=1",
+   "width": "width=248832",
+   "radius": "linf=7",
+   "rop": "rop=Finite(LogCost { log2: 141.775 })"
+  },
+  {
+   "name": "binary B image digits C=1024",
+   "rank": "rank=2",
+   "width": "width=248832",
+   "radius": "linf=7",
+   "rop": "rop=ProvenAboveTarget(LogCost { log2: 169.07000000000002 })"
+  },
+  {
+   "name": "binary D U digits C=1024",
+   "rank": "rank=1",
+   "width": "width=2592",
+   "radius": "linf=7",
+   "rop": "rop=ProvenAboveTarget(LogCost { log2: 169.07000000000002 })"
+  },
+  {
+   "name": "binary D U digits C=1024",
+   "rank": "rank=2",
+   "width": "width=2592",
+   "radius": "linf=7",
+   "rop": "rop=ProvenAboveTarget(LogCost { log2: 169.07000000000002 })"
+  },
+  {
+   "name": "binary B image digits C=2048",
+   "rank": "rank=1",
+   "width": "width=497664",
+   "radius": "linf=7",
+   "rop": "rop=Finite(LogCost { log2: 128.26000000000002 })"
+  },
+  {
+   "name": "binary B image digits C=2048",
+   "rank": "rank=2",
+   "width": "width=497664",
+   "radius": "linf=7",
+   "rop": "rop=ProvenAboveTarget(LogCost { log2: 169.07000000000002 })"
+  },
+  {
+   "name": "binary D U digits C=2048",
+   "rank": "rank=1",
+   "width": "width=5184",
+   "radius": "linf=7",
+   "rop": "rop=ProvenAboveTarget(LogCost { log2: 169.07000000000002 })"
+  },
+  {
+   "name": "binary D U digits C=2048",
+   "rank": "rank=2",
+   "width": "width=5184",
+   "radius": "linf=7",
+   "rop": "rop=ProvenAboveTarget(LogCost { log2: 169.07000000000002 })"
+  },
+  {
+   "name": "rank-2 envelope 2^20",
+   "rank": "rank=1",
+   "width": "width=1048576",
+   "radius": "linf=7",
+   "rop": "rop=Finite(LogCost { log2: 115.54 })"
+  },
+  {
+   "name": "rank-2 envelope 2^20",
+   "rank": "rank=2",
+   "width": "width=1048576",
+   "radius": "linf=7",
+   "rop": "rop=ProvenAboveTarget(LogCost { log2: 169.07000000000002 })"
+  },
+  {
+   "name": "rank-2 envelope 2^22",
+   "rank": "rank=1",
+   "width": "width=4194304",
+   "radius": "linf=7",
+   "rop": "rop=Finite(LogCost { log2: 95.135 })"
+  },
+  {
+   "name": "rank-2 envelope 2^22",
+   "rank": "rank=2",
+   "width": "width=4194304",
+   "radius": "linf=7",
+   "rop": "rop=ProvenAboveTarget(LogCost { log2: 169.07000000000002 })"
+  },
+  {
+   "name": "rank-2 envelope 2^24",
+   "rank": "rank=1",
+   "width": "width=16777216",
+   "radius": "linf=7",
+   "rop": "rop=Finite(LogCost { log2: 78.97 })"
+  },
+  {
+   "name": "rank-2 envelope 2^24",
+   "rank": "rank=2",
+   "width": "width=16777216",
+   "radius": "linf=7",
+   "rop": "rop=ProvenAboveTarget(LogCost { log2: 169.07000000000002 })"
+  },
+  {
+   "name": "rank-2 envelope 2^26",
+   "rank": "rank=1",
+   "width": "width=67108864",
+   "radius": "linf=7",
+   "rop": "rop=Finite(LogCost { log2: 65.985 })"
+  },
+  {
+   "name": "rank-2 envelope 2^26",
+   "rank": "rank=2",
+   "width": "width=67108864",
+   "radius": "linf=7",
+   "rop": "rop=ProvenAboveTarget(LogCost { log2: 169.07000000000002 })"
+  },
+  {
+   "name": "q24 A",
+   "rank": "rank=3",
+   "width": "width=256",
+   "radius": "eta=1506960",
+   "rop": "rop=ProvenAboveTarget(LogCost { log2: 169.07000000000002 })"
+  },
+  {
+   "name": "q24 A",
+   "rank": "rank=3",
+   "width": "width=256",
+   "radius": "eta=2096640",
+   "rop": "rop=ProvenAboveTarget(LogCost { log2: 169.07000000000002 })"
+  },
+  {
+   "name": "q24 A",
+   "rank": "rank=3",
+   "width": "width=256",
+   "radius": "eta=2522520",
+   "rop": "rop=ProvenAboveTarget(LogCost { log2: 169.07000000000002 })"
+  },
+  {
+   "name": "q24 A",
+   "rank": "rank=3",
+   "width": "width=512",
+   "radius": "eta=1506960",
+   "rop": "rop=ProvenAboveTarget(LogCost { log2: 169.07000000000002 })"
+  },
+  {
+   "name": "q24 A",
+   "rank": "rank=3",
+   "width": "width=512",
+   "radius": "eta=2096640",
+   "rop": "rop=ProvenAboveTarget(LogCost { log2: 169.07000000000002 })"
+  },
+  {
+   "name": "q24 A",
+   "rank": "rank=3",
+   "width": "width=512",
+   "radius": "eta=2522520",
+   "rop": "rop=ProvenAboveTarget(LogCost { log2: 169.07000000000002 })"
+  },
+  {
+   "name": "q24 A",
+   "rank": "rank=3",
+   "width": "width=1024",
+   "radius": "eta=1506960",
+   "rop": "rop=ProvenAboveTarget(LogCost { log2: 169.07000000000002 })"
+  },
+  {
+   "name": "q24 A",
+   "rank": "rank=3",
+   "width": "width=1024",
+   "radius": "eta=2096640",
+   "rop": "rop=ProvenAboveTarget(LogCost { log2: 169.07000000000002 })"
+  },
+  {
+   "name": "q24 A",
+   "rank": "rank=3",
+   "width": "width=1024",
+   "radius": "eta=2522520",
+   "rop": "rop=ProvenAboveTarget(LogCost { log2: 169.07000000000002 })"
+  },
+  {
+   "name": "q24 A",
+   "rank": "rank=3",
+   "width": "width=2048",
+   "radius": "eta=1506960",
+   "rop": "rop=ProvenAboveTarget(LogCost { log2: 169.07000000000002 })"
+  },
+  {
+   "name": "q24 A",
+   "rank": "rank=3",
+   "width": "width=2048",
+   "radius": "eta=2096640",
+   "rop": "rop=ProvenAboveTarget(LogCost { log2: 169.07000000000002 })"
+  },
+  {
+   "name": "q24 A",
+   "rank": "rank=3",
+   "width": "width=2048",
+   "radius": "eta=2522520",
+   "rop": "rop=ProvenAboveTarget(LogCost { log2: 169.07000000000002 })"
+  },
+  {
+   "name": "q24 A",
+   "rank": "rank=3",
+   "width": "width=4096",
+   "radius": "eta=1506960",
+   "rop": "rop=ProvenAboveTarget(LogCost { log2: 169.07000000000002 })"
+  },
+  {
+   "name": "q24 A",
+   "rank": "rank=3",
+   "width": "width=4096",
+   "radius": "eta=2096640",
+   "rop": "rop=ProvenAboveTarget(LogCost { log2: 169.07000000000002 })"
+  },
+  {
+   "name": "q24 A",
+   "rank": "rank=3",
+   "width": "width=4096",
+   "radius": "eta=2522520",
+   "rop": "rop=ProvenAboveTarget(LogCost { log2: 169.07000000000002 })"
+  },
+  {
+   "name": "q24 A",
+   "rank": "rank=3",
+   "width": "width=8192",
+   "radius": "eta=1506960",
+   "rop": "rop=ProvenAboveTarget(LogCost { log2: 169.07000000000002 })"
+  },
+  {
+   "name": "q24 A",
+   "rank": "rank=3",
+   "width": "width=8192",
+   "radius": "eta=2096640",
+   "rop": "rop=ProvenAboveTarget(LogCost { log2: 169.07000000000002 })"
+  },
+  {
+   "name": "q24 A",
+   "rank": "rank=3",
+   "width": "width=8192",
+   "radius": "eta=2522520",
+   "rop": "rop=ProvenAboveTarget(LogCost { log2: 169.07000000000002 })"
+  },
+  {
+   "name": "q24 A",
+   "rank": "rank=3",
+   "width": "width=16384",
+   "radius": "eta=1506960",
+   "rop": "rop=ProvenAboveTarget(LogCost { log2: 169.07000000000002 })"
+  },
+  {
+   "name": "q24 A",
+   "rank": "rank=3",
+   "width": "width=16384",
+   "radius": "eta=2096640",
+   "rop": "rop=ProvenAboveTarget(LogCost { log2: 169.07000000000002 })"
+  },
+  {
+   "name": "q24 A",
+   "rank": "rank=3",
+   "width": "width=16384",
+   "radius": "eta=2522520",
+   "rop": "rop=ProvenAboveTarget(LogCost { log2: 169.07000000000002 })"
+  },
+  {
+   "name": "q24 A",
+   "rank": "rank=3",
+   "width": "width=32768",
+   "radius": "eta=1506960",
+   "rop": "rop=ProvenAboveTarget(LogCost { log2: 169.07000000000002 })"
+  },
+  {
+   "name": "q24 A",
+   "rank": "rank=3",
+   "width": "width=32768",
+   "radius": "eta=2096640",
+   "rop": "rop=ProvenAboveTarget(LogCost { log2: 169.07000000000002 })"
+  },
+  {
+   "name": "q24 A",
+   "rank": "rank=3",
+   "width": "width=32768",
+   "radius": "eta=2522520",
+   "rop": "rop=ProvenAboveTarget(LogCost { log2: 169.07000000000002 })"
+  },
+  {
+   "name": "q24 A",
+   "rank": "rank=3",
+   "width": "width=65536",
+   "radius": "eta=1506960",
+   "rop": "rop=ProvenAboveTarget(LogCost { log2: 169.07000000000002 })"
+  },
+  {
+   "name": "q24 A",
+   "rank": "rank=3",
+   "width": "width=65536",
+   "radius": "eta=2096640",
+   "rop": "rop=ProvenAboveTarget(LogCost { log2: 169.07000000000002 })"
+  },
+  {
+   "name": "q24 A",
+   "rank": "rank=3",
+   "width": "width=65536",
+   "radius": "eta=2522520",
+   "rop": "rop=ProvenAboveTarget(LogCost { log2: 169.07000000000002 })"
+  }
+ ]
+}

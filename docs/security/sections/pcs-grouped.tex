@@ -1,0 +1,247 @@
+\section{Several slots in one grouped opening}\label{sec:pcs-grouped}
+
+This section extends Theorem~\ref{thm:pcs} from one binary group to a \emph{grouped root}:
+$k\in\{2,\dots,8\}$ separately committed binary sources (the slots of a layout, e.g.\ the committed
+program, trusted advice and the trace), each with one word-width-1 claim, opened by one P128 root of
+the pinned Akita revision (\path{akita_types::binary_source::grouped_root}). Design:
+\path{docs/akita-multigroup-design.md}. The grouped opening is experimental and not admitted: no
+parameter set selects it, and an admitted layout opens its slots one per opening.
+
+\subsection{Protocol}
+
+For slots $g=0,\dots,k-1$ in layout order, with $N_g=2^{L_g}$ carriers, $C_g$ columns and $m_g$ ring
+rows (slot-c-v1: the singleton geometry for $L_g\ge18$, $C_g=2^{\max(L_g-10,5)}$ below):
+\begin{enumerate}[leftmargin=*]
+\item[0.] before the root, Akita's instance descriptor (registered seed digest, the layout's row
+  digest and its plan digest; the plan's bytes carry the target $129$); then the grouped statement:
+  \texttt{akita/binary-source/grouped-root/p128/v1}$\,\|\,k$ (u64) at the root-statement site, then
+  per slot, at sites carrying the slot index $g$, its manifest, its word claim and its commitment rows;
+\item[2.] every slot's carrier field switch (Lemma~\ref{lem:switch} per slot);
+\item[3.] every slot's $D_g$, all before order~4;
+\item[4.] one response nonce, one work check with loss $I=\sum_gC_g$, then every slot's direct tape
+  (Lemma~\ref{lem:grouped-kernel});
+\item[5.] one outgoing commitment of every slot's singleton coefficient map, slot $g$ at the first
+  multiple of $1024$ after slot $g-1$'s live cells (every lane stays aligned to its stride);
+\item[6.] $J_0,y_0,J_1,y_1,\dots$: each slot's seven projection rows, drawn after the previous slot's
+  values are absorbed, and its seven values (the singleton step at slot $g$'s geometry);
+\item[7.--10.] $\alpha$, $\tau_0$, one vector of $13k$ independent coefficients over every slot's rows
+  ($7+2+2+2$ per slot: projections, terminal, B and D ring rows), Stage~1 and Stage~2 over the
+  common witness, Stage~3 over the \emph{envelope} prefix;
+\item[11.] the class's suffix and terminal.
+\end{enumerate}
+
+\paragraph{The envelope.} Every slot uses the registered seed and setup group~0, and every entry of
+A, B and D is its own SHAKE stream keyed by row and column (\path{derive_centered_q_matrix},
+\path{digit_commitment_setup_column}; P128 fixes B and D at rank~2). Under slot-c-v1 the A rows,
+columns and A blocks never decrease with $L$, so the largest slot's geometry dominates every other.
+The typed prefix of that geometry is built from a \emph{role-free} manifest: the envelope's index
+map, lane layout, setup group and field, with a fixed polynomial identifier and carrier digest
+(\path{GroupedRootLayout::envelope_manifest}). Its identity therefore depends on $L_E$ only, whichever
+slot (role) is the envelope, and equal sizes need no tie rule.
+
+\subsection{Hypotheses on the setup}
+
+\begin{enumerate}[leftmargin=*,label=H\arabic*.]
+\item \emph{Same streams.} Every A, B and D entry is a typed setup stream keyed by (domain, seed, role,
+  group, level, rank, row, column, ring, degree, modulus) (\path{akita-params/src/binary_setup.rs});
+  no width, size, column count or polynomial identifier enters. Every slot uses the registered seed,
+  setup group~0, level~0, A at rank~3 (q24, degree $648$), B and D at rank~2 (degree $64$).
+\item \emph{Column prefix.} Slot $g$ reads A columns $[0,m_{A,g})$, B's T segment (offset $0$,
+  degree $648$, $8$-lane periods) and D's U segment (offset $0$, degree $162$, $32$-lane periods) on its
+  first $P_g$ periods, a column prefix of the envelope's whenever $m_{A,g}\le m_{A,E}$ and $P_g\le
+  P_E$ (\path{BinaryTypedPrefix::check_envelope}; checked for every pair $L_g<L_E$ in $10..32$).
+\item \emph{Fixed ranks.} \path{digit_commitment_rank} is $2$ for every P128 B/D width up to
+  $106{,}021{,}444$; every slot is at most $3{,}981{,}312$. A stays at rank~3.
+\item \emph{Radii independent of geometry.} q24: $4\Gamma\Delta=1{,}506{,}960$ (responses in
+  $[-2340,1755]$, support cap $46$); B and D: radius~$7$.
+\item \emph{Exact padding reduction.} A short solution for a column prefix pads with zeros to a
+  solution of the same norm at every wider width of the same matrix; no estimator monotonicity is
+  assumed.
+\item \emph{One instance.} All slots share one A, one B and one D.
+\end{enumerate}
+
+\subsection{Lemmas}
+
+\begin{lemma}[Exact coordinate kernel, $k$ tapes]\label{lem:grouped-kernel}
+At every grouped root fold address the compound answer is
+$(G,\mathbf C^{(0)},\dots,\mathbf C^{(k-1)},N)$: the gate $G$ (the low $b$ bits of the work-check
+bytes), then for $g=0,\dots,k-1$ the $C_g$ challenges $\mathbf C^{(g)}$ decoded by
+\path{root_family::decode} from tape $g$, the next $18(4C_g+1024)$ bytes, and the nuisance $N$. The
+work-check bytes and the $k$ tapes are consecutive ranges of one squeeze run with nothing absorbed
+between them (test \path{grouped_tapes_are_one_squeeze_run_split_per_slot}: the tapes equal one squeeze
+of their summed length, and the next squeeze is unchanged). Conditioned on no tape being exhausted, the
+$I$ challenges are independent and uniform in $\Sfam$, independent of $G$ and $N$, and refreshing
+coordinate $(g,c)$ to a fresh accepted rank, holding $G$, $N$ and every other coordinate, is an exact
+conditional resampling. Hence Theorem~\ref{thm:star} applies with $k_u=2$, $\eta=I/|\Sfam|$, the least
+gate $b$ with $I\cdot2^{129}\le2^{136+b}$, and per-query rate $2^{-b}I/|\Sfam|\le2^{-129}$.
+\end{lemma}
+\begin{proof}
+The check bytes and the tapes are disjoint byte ranges of one ideal answer, hence independent.
+Lemma~\ref{lem:pool}, applied to each tape with its own $C_g$ and the rank-to-support bijection of
+Lemma~\ref{lem:root-kernel}, gives each slot's law and kernel; disjointness makes the slots
+independent, so the product law and the coordinate-wise kernel follow. The verifier rejects if any
+tape is exhausted; by Lemma~\ref{lem:pool} rejection adds no error. $|\Sfam|\ge2^{136}$.
+\end{proof}
+
+\begin{lemma}[Per-slot combiner]\label{lem:grouped-combiner}
+For coordinate $(g,c)$, Lemma~\ref{thm:root-combiner} applied to slot $g$ alone outputs slot $g$'s
+weak source at column $c$ and authenticates its terminal $t_g$, or a collision in the shared B or D
+instance (H6).
+\end{lemma}
+\begin{proof}
+Slot $g$'s RA relation $\mathrm{rem}_\Psi(\sum_jA_{ij}z_{g,j}-\sum_{c'}\iota(c_{g,c'})T_{g,c',i})\equiv0$
+contains only slot $g$'s response $z_g$ and segments $T_g$. Centre and neighbour share every
+challenge except $(g,c)$; subtracting the two RA relations cancels slot $g$'s other columns and
+involves no other slot's terms, though the other slots' responses may differ between the two
+transcripts (they are committed after the challenges). Slot $g$'s parity and value identities then
+transfer the decoded source and authenticate $t_g$ exactly as for a singleton row.
+\end{proof}
+
+\begin{lemma}[J checkpoint over the common witness]\label{lem:grouped-checks}
+Lemma~\ref{lem:root-checks} holds with the key $\sigma_{\rm out}$ (the common witness $W$) and the
+root branch relation $\bigwedge_g R_g$, slot $g$'s singleton relation on its segments of $W$: per slot
+the projection argument ($|y_{g,l}|\le U_{J,g}$, $2U_{J,g}<P$, measure $q^{-7}$ per $J_g$) and the
+no-wrap table at $(m_g,C_g)$; one batch of $13k$ independent coefficients drawn after every row and
+every $y_g$ is fixed (loss~1); $\alpha$ (every residual reduced before evaluation, loss $648$ whatever
+$k$ is); $\tau_0$ over all of $W$ (loss $r=w$); Stage~1/2/3 at the admitted degrees; the level-1
+EvaluationBatch.
+\end{lemma}
+\begin{proof}
+No row mixes two slots, every row is fixed before $\tau_1$, and the coefficients are independent, so a
+false row of any slot survives the batch with probability at most $1/P$ (Theorem~\ref{thm:block}).
+The other steps are the singleton's on $W$.
+\end{proof}
+
+\begin{lemma}[Envelope Stage 3]\label{lem:grouped-stage3}
+Under H1--H2, the setup part of slot $g$'s rows equals $\langle S_E,w_g\rangle$, where $S_E$ is the
+envelope prefix and $w_g$ is slot $g$'s singleton weight, its A part translated to slot $g$'s witness
+start (\path{BinaryAProduct::translated}) and its B/D part laid out on the envelope's copies of slot
+$g$'s first $P_g$ periods (\path{BinaryTypedPrefix::grouped_translation}). Hence the setup part of
+the grouped relation is $\langle S_E,\sum_gw_g\rangle$, and Stage~3 on $S_E$ proves it with no new
+randomness.
+\end{lemma}
+\begin{proof}
+By H1 each setup entry slot $g$ reads is the stream of its (role, row, column), the same at slot $g$'s
+width and at the envelope's; by H2 every such entry is a cell of $S_E$, at the cell $w_g$ weights.
+Weights are linear in the rows, so the slots' weights add. Tests: dense-oracle equality of the prover
+blocks and the verifier's evaluation, zero weight outside every slot's sub-range, and a unit weight
+placed outside it changes the evaluation (\path{typed_prefix_envelope_tests.rs}).
+\end{proof}
+
+\subsection{Knowledge soundness}
+
+\begin{theorem}[Grouped root]\label{thm:pcs-grouped}
+Theorem~\ref{thm:pcs} holds for a grouped row with $k$ slots: the extractor outputs bit tables
+$G_0,\dots,G_{k-1}$ with $R_\app$, or a verified collision in an instance of
+Table~\ref{tab:sis-grouped}, or a 256-bit digest collision, except with probability at most
+$\Delta_{\rm setup}+\varepsilon_{\rm hash}+(Q_A+R)2^{-128}$, every per-query rate at most
+$2^{-128}$ (Table~\ref{tab:sites-grouped}). The tree factor is
+$2(1+I)\cdot2\cdot\prod_h2(1+L_h)\cdot(1+L_{\rm term})$, unpriced as before.
+\end{theorem}
+\begin{proof}
+Theorem~\ref{thm:nested} with these levels, in transcript order.
+\begin{enumerate}[leftmargin=*]
+\item \emph{Application checkpoint} at order~0. Key: the full keys of the $k$ initial sources.
+  Comparison: per slot, outer-B binding, then Lemma~\ref{lem:compare} (q24 A at width $m_g$).
+  Segment: the frontend (one terminal claim per slot) and the $k$ field switches; slices:
+  Theorem~\ref{thm:frontend} and Lemma~\ref{lem:switch} per slot, error $(7+2L_g)/2^{162}$ each.
+\item \emph{One flat root fold star} at order~4: Lemma~\ref{lem:grouped-kernel} and
+  Lemma~\ref{lem:grouped-combiner}.
+\item \emph{J checkpoint} at order~5: Lemma~\ref{lem:grouped-checks}. Stage~3's terminal row is
+  certified on the envelope prefix source by Lemma~\ref{lem:grouped-stage3}; that source equals the
+  registered public prefix or yields a collision (Akita Theorem~10.29).
+\item \emph{Ordinary levels}: Lemma~\ref{lem:ordinary-checks} at the class's suffix.
+\end{enumerate}
+Cross-slot binding is by the verifier's manifests (R4$'$ below): every commitment and claim is absorbed
+at order~0, before any challenge, and a forged, swapped or mixed slot changes an input fixed before
+every challenge; its claim is checked only against that slot's committed source. The commitment
+value alone does not bind the size: a slot's B rows are B$\cdot$T over a shared column prefix and T
+depends on $(C,\text{blocks})$ only, so they are also a commitment under another manifest with the same
+$C$ ($2^{19}$ and $2^{20}$ carriers). R4$'$ excludes that.
+\end{proof}
+
+\subsection{SIS at 169 quantum bits}
+
+\begin{table}[h]\centering\small
+\caption{SIS instances of a grouped row.}\label{tab:sis-grouped}
+\begin{tabular}{p{0.3\linewidth}p{0.28\linewidth}p{0.33\linewidth}}
+\toprule
+Instance & grouped row & certified by\\
+\midrule
+q24 A, rank 3, radius $1{,}506{,}960$ & per slot, width $m_g$ & $L_g\ge18$: Table~\ref{tab:sis};
+  $L_g<18$: H5 from the $256$ cell ($\ge169.07$) and the exact estimate at every width (212.795 bits)\\
+outer B, rank 2, radius 7 & per slot, width $243C_g\cdot$blocks & rank-two table; slot-c-v1
+  widths H5 and exact ($\ge470.9$ bits)\\
+D, rank 2, radius 7 & per slot, width $\lceil162C_g/64\rceil$ & as B ($\ge899.7$ bits)\\
+outgoing witness, level-1 prefix and witness groups, suffix, terminal & the class's suffix:
+  \emph{new widths} & the class's own \texttt{probe --exact}, never a singleton row's\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+By H1--H6 the per-slot root instances are singleton instances at no greater width. The shared
+instances are new: class $(32,33)$ would commit $2^{33}$ cells at fold~0, $1.83\times$ the $2^{32}$
+row, and the level-1 prefix group's commitment profile is planned per class. The per-slot root
+certificates for $L=10..17$ are in the pinned Akita revision's
+\path{specs/evidence/binary-source-grouped/}.
+
+\subsection{Fiat--Shamir sites}
+
+\begin{table}[h]\centering\small
+\caption{Sites of a grouped row (derived at 129 bits; certified at 128).}
+\label{tab:sites-grouped}
+\begin{tabular}{llrrl}
+\toprule
+Order & Site & $|\mathcal C|$ & $L$ & count\\
+\midrule
+2 & field-switch $\lambda_g$ & $2^{162}$ & 7 & per slot\\
+2 & field-switch rounds & $2^{162}$ & 2 & $L_g$ per slot\\
+4 & column challenges, all slots & $2^{136}$ & $I$ & 1\\
+6 & $J_g$ & $q^7$ & 1 & per slot\\
+7 & $\alpha$; $\tau_0$; $\tau_1$ & $P$ & 648; $r$; 1 & 1 each\\
+8--10 & Stage 1, Stage 2 batch, Stage 2, Stage 3 rounds & $P$ & 5; 1; 3; 2 & per round\\
+11+ & suffix, terminal & & & the class's plan\\
+\bottomrule
+\end{tabular}
+\end{table}
+Every planned site meets $|\mathcal C|2^b\ge L\,2^{129}$: \path{GrindingPlan::at_target_bits(129)}
+reprices every run, the plan's bytes bind the target, and the plan accumulator refuses a run priced
+at another target. The unplanned field-switch and $J$ sites have margins above 30 bits without
+grinding. The pinned singleton rows keep their 128-bit plans, byte for byte. The per-slot column-work
+cap of the singleton geometry (2 bits at 128) does not apply to the grouped gate, which is at most
+6 bits ($k=8$, $C=1024$). Union (reported, not gated): the class plan's own error, plus
+$\sum_g((7+2L_g)/2^{162}+q^{-7})$, plus $I/|\Sfam|$.
+
+\subsection{Admission, classes and requirements R4$'$, R5$'$}
+
+\paragraph{No admission by environment.} Only a test build admits an uncertified class (with
+\texttt{BINARY\_JOLT\_GROUPED\_UNCERTIFIED=1}); a production prover or verifier admits exactly the classes of
+\path{GROUPED_CLASSES}, so the admitted classes are a function of the parameter set alone.
+
+\paragraph{The rule.} Every slot of $n$ carriers is committed at $2^{\max(10,\lceil\log_2n\rceil)}$
+carriers (zero tail; the PIOP lifts its claim with Boolean high coordinates). A layout is admitted iff
+every slot has $2^{10}\le N_g\le2^{32}$ carriers (a root certificate), the last slot is the per-proof
+trace, the roles are distinct, one slot dominates (the envelope, $L_E\ge18$), the common witness is
+at most $2^{32}$ cells, and its class $(L_E,w=\lceil\log_2W\rceil)$ has a certificate. A class
+certificate pins the class's \emph{suffix}, planned from $2^w$ physical cells, the role-free envelope
+prefix and the singleton envelope row's ring dimensions, so one certificate serves every layout of the
+class; each layout derives its own root plan at 129. The checkers are \path{grouped_class},
+\path{grouped_class_of_sizes} (Rust) and an independent check in the grouped ledger. Kind~1 (Jolt ELFs) needs 13 classes
+(12 under the cap), arbitrary sizes with $k\le3$ need 36 (33 under the cap), with $k\le4$ 45.
+A layout the rule refuses, in particular one with a trace of $2^{32}$ carriers (a common witness above
+$2^{32}$ cells), is refused by the grouped backend; opening it one slot per opening (the trace by its
+certified singleton row, Theorem~\ref{thm:pcs}) is the fallback, outside this section.
+
+\paragraph{R4$'$ (shape, grouped layouts).} Replaces R4 for a grouped layout. The verifier itself
+constructs the $k$ groups from trusted inputs only: the layout from its parameter set; every slot's
+manifest from its role and size (slot-c-v1, the role's polynomial identifier, setup group~0, P128);
+every precommitment's rows from the verifier key (the program) or the advice provider (trusted
+advice); the trace's rows from the proof's commitment, decoded under the trace's manifest. It never
+reads a manifest, a slot list or a precommitment's rows from the proof, and it rejects a layout the
+rule does not admit.
+
+\paragraph{R5$'$ (schedule, grouped layouts).} Replaces R5 for a grouped layout. The verifier uses the
+layout's row: its own seed root followed by the class's certified suffix (the suffix digest equals the
+certificate's pin), and the grinding plan derived from that row at 129 bits
+(\path{check_grouped_plan}); it checks both against the descriptor Akita absorbs (row digest, plan
+digest, registered seed) and rejects any other row or plan.

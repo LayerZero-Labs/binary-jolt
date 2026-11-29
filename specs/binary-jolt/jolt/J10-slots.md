@@ -1,0 +1,306 @@
+# J10. Slots, G layout and budget, backend byte
+
+Part B. Interfaces: J3.4 (committed data), J4 (identity, program key, statement), the PCS interface (the `Pcs` trait
+and its types in `crates/binary-jolt/src/pcs/mod.rs`; its conformance cases in `pcs/conformance.rs`). Sites: J13.
+
+## J10.1 Slots (role, lifetime, size, absorption order)
+
+A parameter set fixes a **layout**: an ordered list of commitment slots (`Layout`). The order is the absorption
+order: precommitments first, then the per-proof commitments (`pcs/mod.rs`, "Slots").
+
+| Order | Slot (`SlotId`) | Role | Lifetime | Present iff | Polynomial | Size (bits) | Committed by | The verifier has it from |
+|---|---|---|---|---|---|---|---|---|
+| 1 | 2 | Program | Preprocessed | kind 1, program mode 1 (J9.3) | Prog (J9.3) | 2^n_P | key generation, once per (Π, backend) | the program key (J4) |
+| 2 | 1 | TrustedAdvice | Trusted | kind 1 and the statement carries C_T (J7.3: optional, as Jolt; only if s_T > 0) | the trusted-advice bits T (J7.3) | 2^n_T, n_T = ⌈log2(8·s_T)⌉ | the advice provider, before proving, under the same backend | the statement (its digest; J4, J7) |
+| 3 | 0 (`TRACE`) | Trace | Proof | always | G (J10.2), packed as P (README 4.3) | 2^n_G | the prover, first NARG message | the NARG |
+
+- **Kind 0** has exactly the RV64IMAC protocol's layout: the trace slot alone.
+- **Untrusted advice** is not a slot: it is the component U of G at the declared length (A's J7; J10.2).
+- **Precompile witnesses** (later, J12.5): G components in the spare region, budgeted in J10.2; a slot of their own
+  only if a later spec version decides it, when G's budget overflows (J12.5 H3).
+- **Sizes.** Each slot has a **logical** size 2^n_S bits (n_G, n_P, n_T), over which its Mosaic runs (J10.4), and a
+  **committed** size, 2^(n_S − 7) carriers raised to the backend's smallest certified row (J10.5), which only the
+  commitment and the PCS claim use; the layout records the committed count (`SlotSpec.log_carriers`). `SlotSpec.live_carriers` is `None`: no backend
+  admits a length-aware commitment.
+- **One backend per parameter set**: every slot uses the parameter set's backend and setup; a
+  precommitment made under one backend does not verify under another (J10.3).
+
+## J10.2 G's components and per-program budget (Pc 16 + w_hi, 16 + 8 at w_pc 21..24; U, M tables)
+
+**Components of G (kind 1).** Per cycle, the RV64IMAC protocol's nine components with the PC split of J9.1: D.rest0 (64), Inc_reg
+(64), Inc_ram (64), D.pc (16), D.rest1 (16), **D.pc_hi (w_hi)**, D.cause (4), D.rest2 (2), D.halt (1), D.rest3 (1):
+232 + w_hi bits per cycle (J9.1: 233 at w_pc = 17, 234 at 18, 236 at 19..20, 240 at 21..24, 248 at 25..30). Then
+the M components (416 bits per M-table row, 2^ℓ rows, M4) and design C's P.T (32 bits per pair-table slot,
+2^ℓ′ slots, M16) as in the RV64IMAC protocol; **U** (untrusted advice: 2^(d+3) bits at the declared length 2^d bytes, J7.2;
+absent when d_U = none). **Kind 1 has no PI** (J6.5: no private input
+window; the RV64IMAC protocol's 2^10-bit PI stays in kind 0's layout). A's and C's sections add no other committed
+bit (J3.4: the wider register addresses, acc_ld, acc_st, the new modes and the helper rows are ROM fields or
+virtual-defined columns).
+
+**Placement (M12's rule).** Sizes descending; ties CPU (in the order above), M (M12's order), P.T, U
+(kind 0: PI last). Each component sits at the next base that is a multiple of its size; G is zero elsewhere. Every
+component size is a power of two, and a descending list of powers of two packs without gaps, so the used length is
+the sum of the sizes. **n_G = ⌈log2(used length)⌉**, N = 2^(n_G − 7) carriers, and Mosaic's
+rounds are n_G (7 low + n_G − 7 high, README 7.2).
+
+**The budget.** n_G = n + 8 (the size of a full 256-bit-per-cycle G) iff
+  (232 + w_hi)·2^n + 416·2^ℓ·[ℓ > 0] + 32·2^ℓ′·[ℓ′ > 0] + 2^(d+3)·[U] ≤ 2^(n+8).
+With the 16 + 8 split (w_hi = 8) the spare is 16·2^n bits. Sufficient: ℓ ≤ n − 5 (M ≤ 13·2^n), no pair table, and a
+declared advice length of at most 2^(n−2) bytes (U ≤ 2·2^n bits): 13 + 2 ≤ 16. ℓ = n − 4 overflows under
+any Pc layout (M = 26·2^n). Overflow is **admitted**: n_G is ⌈log2(used length)⌉ whatever it is (n + 9 when the
+overflow is below 2^(n+8), more for a large U: at n = 17 a declared 32 MiB of untrusted advice alone is 2^28 bits, so
+n_G = 29), provided the backend has the row; it costs prover time (the PCS share and Mosaic's packing), never
+soundness. Every
+quantity in the condition is a parameter of the parameter set (n, w_pc, ℓ, ℓ′) or of the statement (d), all bound
+before the trace commitment (J13.1), so prover and verifier compute the same layout.
+
+**Why 16 + 8.** w_pc ≤ 24 (a code window of up to 16 MiB) needs w_hi = 8, so 16 + 8 committed PC bits and 240 bits
+per cycle, which leaves 16·2^n spare bits: room for an M table of ℓ = n − 5 (13·2^n bits) plus a declared advice
+region of up to 2·2^n bits at n_G = n + 8. A 32-wide Pc block (248 bits per cycle) would leave only 8·2^n bits, so
+every program whose M table needs ℓ = n − 5 would overflow to n_G = n + 9. Precompiles (J12.5) add witness bits and
+remove the inline M operations; they are budgeted when their components are specified.
+
+**At the limit.** A proof whose layout needs a row the backend has not certified (N above c_max, J10.5) is refused
+with a typed error before the transcript (J14.4).
+
+## J10.3 Backend byte and PCS identity per slot
+
+**The backend byte** (one byte of the parameter-set identity, right after the A mode; J4):
+
+| Byte | Backend | Code | Security section |
+|---|---|---|---|
+| 0 | Akita binary source (LaBinius), `wide-c-v1` rows | Akita (`experimental`); binary-jolt's `pcs/akita.rs` | the security report's PCS sections (`pcs-a.tex` … `pcs-suffix.tex` and `sis.tex` in `docs/security/sections/`): every PCS site ≤ 2^-128 per query, every SIS instance ≥ 169 modeled quantum bits |
+| 1 | binary WHIR | `pcs/hash/whir/` (`docs/notes/binary-whir-backend.md`) | the binary-field adaptation of WHIR's soundness (`docs/notes/binary-whir-adaptation.md`) and its site table (J10.5); Merkle hash collision resistance (256-bit digests, classical 128-bit claim) |
+| 2 | flock (binary Ligerito) | `pcs/flock/` (`docs/flock-backend.md`) | flock's soundness for its three profiles (P-UD; slim and fast with their precommitment binding; the soundness argument for this backend is not part of this release) and its site table (J10.5); Merkle hash collision resistance |
+
+Every other byte value is refused by prover and verifier with a typed error before the transcript (J14.4). The
+backend's **profile** (WHIR's rate 1/4 or 1/16; flock's slim, fast or P-UD; the Merkle hash and leaf format) is part
+of its protocol digest, not of the byte. The byte is a field of the Jolt-compatible parameter-set identity (spec version `magnetar/jolt`) only (J4.1 item 5;
+J13.1): the RV64IMAC protocol's identity has no backend field and stays byte-identical. `BackendId` (`pcs/mod.rs`) has
+exactly this table's three values, `Akita = 0, BinaryWhir = 1, Ligerito = 2` (flock), and no other.
+
+**The PCS identity of a parameter set** (J4.1 item 7, "the PCS identity of every slot of the layout, in slot
+order", is encoded as follows, one backend per parameter set): the triple of `PcsIdentity` (protocol, geometry, setup) with every slot in the geometry
+digest:
+- **protocol**: the backend's protocol digest (Akita: its `protocol_identity`);
+- **geometry**: digest_framed(`magnetar/jolt/pcs-layout`, parts), **one framed part per field**,
+  2 + 5k parts for k slots:
+  - the backend byte (1 byte: 0 Akita, 1 WHIR, 2 flock);
+  - the slot count k (u64 LE);
+  - then per slot, in layout order, five parts: the slot id (1 byte, J10.1: 2 program, 1 trusted advice, 0 trace);
+    the role (1 byte: 0 Trace, 1 UntrustedAdvice, 2 TrustedAdvice, 3 Program, 0x80 | i Precompile(i)); the lifetime
+    (1 byte: 0 Preprocessed, 1 Trusted, 2 Proof); log_carriers after J10.5's raise (u64 LE); and the backend's
+    32-byte geometry digest of that slot's certified row (`Pcs::row_digest`; Akita: `geometry_identity(log, pin)`;
+    WHIR: the row's `Geometry::identity().geometry`, over log_carriers, the profile tag, its pinned query phases and
+    the derived schedule).
+  The role and lifetime codes are `pcs/mod.rs`'s `role_code` and `lifetime_code` (WHIR's and flock's code mirror them). **Known-answer
+  values** (`specs/binary-jolt/kat/pcs_layout_kat.py`, independent of the Rust code; placeholder row digests, as
+  J4.3's KAT): one slot (Akita; trace: id 0, Trace, Proof, 2^25 carriers, row digest 0x33 × 32) →
+  `6368b166fbc6ec60a914d0d952192bbcd564569604b646c73ee682b13dd61f57`; three slots (WHIR; program: id 2, Program,
+  Preprocessed, 2^22, 0x44 × 32; trusted advice: id 1, TrustedAdvice, Trusted, 2^15, 0x55 × 32; the same trace) →
+  `67386ba4f0f0c05b3960c56f9680713188120b77ac8c7c40cc44617d6f534c2d`. The implementation (`layout_geometry`) must reproduce both;
+  with WHIR's real rows at rate 1/4 (program `50a465989aa22d16a07767182717c256c7af28483b140612bccb4f28eac096a3`,
+  trusted advice `de2f99782ec78f2b63c70ea5c12d4150fd694c3184c85dd71ea9626282c8ec7f`, trace
+  `1f984afe6f9243c553f70d5f370983333e39ecfe1711239bf2fa40cbcc61e19f`), the same three slots give
+  `31c37c538b14c4fdaecb53ad467bd869962081b112ff44fba679de4d5db74399`, which WHIR's identity reproduces
+  (`identity_is_j10_3s_layout_geometry`, `pcs/hash/whir/tests.rs`);
+- **setup**: the backend's setup digest (Akita: the registered seed's digest).
+Kind 0's layout is the trace slot alone, so kind 0's geometry digest is this formula on one slot, except under Akita.
+An Akita layout of one slot (kind 0; kind 1 with neither C_P nor C_T) keeps its row's `geometry_identity(log, pin)` as
+the geometry: the bytes the RV64IMAC protocol's PCS identity has, since one `Akita::identity` serves both. Two or more
+slots use the formula. The parameter-set identity still separates the protocols (spec version, backend byte), and the
+one-slot digest binds the same row, so nothing loses binding. WHIR uses the formula on every layout, one slot
+included. flock's identity does not use the formula yet: it hashes its own layout encoding, which binds the same
+fields; a later change aligns it.
+
+**Binding.** The parameter-set identity (with the byte and the PCS identity) is part of the statement digest (J4.3),
+absorbed in the instance before any message (J13.1 item 1). Proofs under two backends, two layouts or two rows share no transcript state after it, and the
+verifier takes the backend from its own parameter set, never from the proof. The program key (J4) contains
+C_P's encoding under its backend; the trusted-advice digest in the statement is the digest of C_T's encoding under
+its backend (A's J7). A precommitment presented under another backend fails `Pcs::decode` against the slot (which refuses any
+non-canonical encoding or another shape) or the digest comparison, before the transcript starts.
+
+**Slot binding (every backend; requirement).** A backend may need more than the absorbed commitment to bind a
+committed word to one polynomial (in the list-decoding regime, an out-of-domain evaluation: for WHIR's precommitted slots
+and for flock's per-proof commitments). binary-jolt requires: **every backend binds every
+slot before any challenge that depends on it**, in one of two forms, stated in the backend's section and priced as
+sites of its table (`Pcs::sites`) whenever the backend needs either:
+1. **data carried in the commitment's canonical encoding**, which the seam absorbs (a precommitment as two public byte
+   strings, `magnetar-pcs/precommitment` ‖ slot id, then its encoding, each framed as J13.1 frames a byte string, in
+   layout order, before any per-proof commitment and before the PIOP (J13.1 item 2); a per-proof
+   commitment as its NARG message); or
+2. **an exchange right after the commitment's absorption**: challenges squeezed from the transcript and the prover's
+   answers, absorbed, with nothing else absorbed or squeezed in between, and ending before the next slot's commitment
+   and before the protocol's first challenge (τ, J13.2).
+Every slot is therefore bound before τ, in layout order (J10.1).
+
+**Slot-local identity.** What a backend derives from
+a precommitment at commit time (form 1) depends only on the committed object, never on where or in which layout it is
+used. So one program commitment C_P, or one C_T, serves every proof of its program: every n, with or without trusted
+advice, and at any slot id. That input is the backend's **precommitment domain** I_S, together with the commitment's
+own data (root, cap). I_S binds exactly:
+- the backend id;
+- the profile with its parameters (WHIR: rate, folds, PoW budget, derivation target, pinned phases);
+- the slot's **role** (program or trusted advice);
+- its size (carrier count, i.e. the certified row c_S, J10.5) and the row descriptor.
+
+It binds nothing else: not the slot id, the layout, the trace's size or any other slot. Each backend fixes its own
+bytes: WHIR's `SlotGeometry::precommitment_domain`, whose precommitment encoding names its role, not its slot id
+([0x58, role, L, R] ‖ root ‖ ã); flock's `precommitment_points_of`. The binding to a specific slot stays in the per-proof instance: the seam absorbs
+`magnetar-pcs/precommitment` ‖ slot id, then the encoding (form 1 above, J13.1 item 2), in layout order (J10.1), under the parameter-set
+identity that names the layout (J4.1, J13.1). A precommitment made for another profile,
+row or role is not reusable (I_S differs), as J10.3's binding requires.
+
+Per backend:
+- **Akita:** nothing beyond the encoding: the SIS commitment binds the committed words under the SIS assumption; the
+  slot's size and row are not bound by the commitment itself but come from the verifier's manifest and parameter set
+  (`pcs-grouped.tex`, R4′; `pcs/akita.rs` enforces the manifest).
+- **WHIR**, precommitted slots, form 1 (`binary-whir-adaptation.md` §10.5): `commit` derives the
+  out-of-domain point z from a jolt-transcript instance of its own over (I_S, the full Merkle root), and appends
+  ã = t̃(z) to the commitment's encoding (header ‖ root ‖ ã). The seam absorbs that encoding as the precommitment's
+  public message, so (z, ã) is fixed by the precommitment before any per-proof commitment and before the PIOP; the
+  opening proves (z, ã) as its ring-switch claim 2, and WHIR's site table exports one **"precommitment OOD" site per precommitted slot** (its error is WHIR's
+  OOD term for that slot's row, priced per query to the dedicated instance, as every site; J13.3). Per-proof slots
+  (the trace): WHIR's commit-time OOD sample and answers in form 2 (`Pcs::send_commitment`; `binary-whir-adaptation.md` §10.2).
+- **flock**: per-proof slots, form 2. Precommitted slots, form 1: profiles **slim and fast** derive **two K points from one random-oracle output over (I_S, the whole
+  Merkle cap)** and carry the **32 bytes of answers** in the commitment's encoding; flock's site table exports one
+  **"precommitment OOD" site per precommitted slot**, priced as a union over the random-oracle queries, **at most 2^-235.8 per query**.
+  Profile **P-UD** (unique decoding, list size ≤ 1) binds precommitments as they are, with no extra data or site.
+- So the rule has one instance per backend, and every instance for a precommitted slot is form 1: no seam change is
+  needed (form 2 for per-proof slots is `Pcs::send_commitment`). A future backend that needed form 2 for a
+  precommitted slot would add it in its own section, with a seam call right after the precommitment's absorption.
+
+## J10.4 Per-slot Mosaic and opening claims
+
+**Claim lists.** Every claim on a component of a slot is appended to that slot's list when it is produced (README 5.0's
+rule for the Mosaic list, per slot):
+- **trace**: the RV64IMAC protocol's Mosaic list (README 7.2 as amended by RV64IMAC C6) with J9's changes (D.pc_hi's Spartan Z_b, Next
+  and boundary claims; the Shout tree's leaves on pc bits 1..w_f) and the claims of A's and C's stages (J13.3 lists
+  the merged list);
+- **program** (committed mode): RAM Twist's image claims Prog.img(ν_q ‖ r_k[0:M]) = u_q (J9.5; two value points), then
+  Shout's Prog.X_i(η_i ‖ r_k) = V_i (J9.4; m claims, claim order);
+- **trusted advice**: J7.3's two claims T̃(ρ1_o ‖ r_k[0..α_T)) and T̃(ρ2_o ‖ r_k[0..α_T)) (RAM Twist step 1).
+
+**Reduction (one bit claim per slot).** For a slot S with polynomial S(x), x ∈ {0,1}^{n_S}
+(7 bit variables, then the carrier variables, little-endian; the same order as G's, README 4.3), and claims
+p̃_c(x_c) = v_c on components p_c at base_c (suffix s_c, README 7.1):
+- **pass-through:** if the list is one claim on the whole of S (no suffix), it is S's PCS claim; nothing is sent or
+  sampled;
+- **otherwise** (a **per-slot Mosaic**, README 7.2 on S): the verifier samples α ∈ K^m, one element per claim (one
+  site, loss 1, 0 grinding bits). One sumcheck over the n_S variables of S, low first, degree 2, proves
+  Σ_c α_c·v_c = Σ_x (Σ_c α_c·eq(x_c ‖ s_c, x))·S(x) (n_S rounds; loss 2 and 1 grinding bit each, as G's Mosaic). It ends
+  at r_S; the prover sends v_S = S̃(r_S), which is absorbed; the verifier checks the final identity with v_S and
+  computes the eq weights in O(m·n_S). (r_S, v_S) is S's PCS claim.
+
+**Order.** G's Mosaic (README 7.2; stage 15 of README 5.9) first, then the per-slot Mosaics of the other slots in
+layout order (program, then trusted advice), then the opening (J13.2). Each slot's α is drawn after the previous
+slot's value v_G or v_S was absorbed, so it is alone in its squeeze run (J13.3).
+
+**Zero padding.** Every slot's Mosaic, G's included, runs over the slot's **logical** n_S
+variables, so **no frontend site depends on the backend**. If J10.5 raises S to n′ > n_S variables for the PCS, the
+commitment is to S′ (S below index 2^{n_S}, zero above) and the PCS claim is S̃′(r_S ‖ 0^{n′ − n_S}) = v_S with the
+same value (S̃′(r_S ‖ 0…0) = S̃(r_S) exactly); the zero high coordinates are fixed by the rule, not sampled. This
+holds for the trace slot too: G's Mosaic runs over n_G and, when n_G − 7 < c_min(B), the trace commitment is to G
+padded to c_min(B) + 7 variables. A precommitment is to S′ at its backend's raised size. **A slot below one carrier**
+(n_S < 7: the smallest trusted advice, s_T = 8 bytes, has n_T = 6): its Mosaic runs over its n_S variables and the PCS
+claim fixes the remaining bit coordinates n_S..6 to 0 as well, (r_S ‖ 0^{7 − n_S} ‖ 0^{c_S}).
+**Trusted advice above its logical size** (with A's J7.3): no claim reads S′'s bits at or above 2^{n_T}
+(the PCS claim's high coordinates are 0), so the trusted advice a proof uses is the logical slice of the committed
+polynomial; the provider commits zeros there (canonical padding), and a nonzero padding changes nothing proved.
+
+**The opening.** One `B::open` call (`Pcs::open`) with one `BitClaim` per slot, in layout order, on the live transcript,
+ending at exact EOF. Under Akita (interim): one Akita binary-source opening per
+slot, in layout order, each on its slot's certified row, each absorbing its own instance descriptor before its first
+challenge (as the single-slot opening does); an Akita multigroup opening replaces them by one grouped opening when its
+rows are certified (a later amendment). **Under WHIR and flock: also one opening per slot**, in layout order, each on
+its slot's certified row with the backend's own site table for that row, each
+absorbing its descriptor first. **A batched multi-slot opening is `NotAdmitted`** for every backend until its
+section gives the batched knowledge-soundness theorem and a per-layout site table that the ledger checks.
+
+**Soundness.** Each per-slot Mosaic is README 7.2's batching on another polynomial, and its argument is the same: if
+some claim is false then Σ_c α_c(v_c − p̃_c(x_c)) ≠ 0 except with probability 1/|K| over α (a nonzero affine function of
+α); the sumcheck's rounds have degree 2 (loss 2 each); the final claim is the slot's PCS claim, which the opening
+proves under the backend's binding and extractability (its security section, J10.3). With Premise K (J9.3) for the program slot and A's
+J7 premise for the trusted-advice commitment, every program and advice value the frontend used is the committed one.
+Jolt's counterparts are `BytecodeClaimReduction`, `ProgramImageClaimReduction` and `AdviceClaimReduction` (J17).
+
+**Prover cost and GPU.** A per-slot Mosaic costs O(2^{n_S}) per proof (S is bit-valued: the first rounds are
+additions), the kernel of G's Mosaic: the program slot at n_P = 29 costs about G's Mosaic at n = 21. GPU: the same kernel as
+G's Mosaic.
+
+## J10.5 Certified rows (Akita SIS ≥ 169q; hash backends' parameters)
+
+**Rule.** A slot of 2^{n_S} bits (its logical size) opens on c_S = max(n_S − 7, c_min(B)) log carriers, where
+c_min(B) is the backend's smallest certified row (zero padding, J10.4); **a parameter set is admitted under B iff every
+slot's c_S is a row of B's imported, checked table** (below; c_S ≤ c_max(B)), and is otherwise `NotAdmitted` before
+the transcript (no admitted layout relies on an unchecked row). The same rule applies to the trace slot,
+N = 2^(max(n_G − 7, c_min(B))) carriers: under Akita n ≥ 17 (`N_MIN`) keeps n_G − 7 ≥ 18 = c_min; under WHIR and
+flock (c_min 15) the trace is never raised for n ≥ 17. The raise changes the commitment and the PCS claim only, never
+the slot's Mosaic (J10.4). The program key binds the logical n_P; the PCS geometry (J10.3) records c_P.
+
+| Backend (profiles) | Certified rows (log carriers) | Evidence imported and re-checked by `ledger_jolt.py` | c_min, c_max |
+|---|---|---|---|
+| Akita (0) | 18 … 32 | `docs/security/artifacts/certified-rows.json` (rows 18-32, each with its Akita catalog and evidence): every PCS site ≤ 2^-128 per query with grinding, every SIS instance ≥ 169.07 modeled quantum bits | 18, 32 |
+| WHIR (1): rate 1/4 (`r2-k6-d4-f4-pow16-b129`), rate 1/16 (`r4-…`) | **15 … 32** | WHIR's site export per row (in `docs/security/artifacts/backends/whir/`; `CERTIFIED_LOGS = 15..=32`); a precommitted slot's table is the row's with its first site the precommitment OOD (same loss; `sites.rs` `slot_sites`) | 15, 32 |
+| flock (2): slim, fast, P-UD | **15 … 31** | flock's site export per row, per-proof and precommitted, with its squeeze runs (in `docs/security/artifacts/backends/flock/`, from `e2e_bench --pcs-sites`; its `flock-sites-check.log`: 102 rows equal to the configuration and pinned, every squeeze run ≥ 129 bits); slim and fast carry the precommitment binding site (≤ 2^-235.8 per RO query), P-UD's precommitted rows equal its per-proof rows | 15, 31 |
+
+`ledger_jolt.py` recomputes every imported site's per-query rate from its loss or error, its challenge set and its
+grinding, requires it ≤ 2^-128 and equal to the export's, and requires each row's single-copy error to equal the
+export's (`backends` in `ledger-jolt.json`; `gen-jolt-backends.tex`).
+
+**Per squeeze run.** The target is per squeeze run, so the ledger also checks every run of
+every imported row (`row_runs`) and requires each ≤ 2^-129 per query (derive@129; certify@128):
+- **flock, exact.** flock's export gives the run membership: per site, `runs`, the run of each of its rounds; per row,
+  `run_grind_bits`, each run's PoW. Each run's rate is the sum of the errors of its site rounds over 2^(its PoW).
+  The one multi-site
+  run is the transport's batching coefficients with L0's point z_0, which joins them (nothing the prover chooses
+  comes between). z_0 has its own row with loss 0, since it has no bad event once the commitment is bound
+  (J10.3's slot binding). The transport PoW is 8 bits for slim and fast, so that run is ≥ 129 bits even if
+  z_0 were charged as much as the batching. The level-0 out-of-domain glue is a
+  run of its own: L0's OOD answer is absorbed, then its own PoW. Weakest runs: slim 129.12 bits, fast 129.10, P-UD
+  129.00 (the consistency α, alone in its run). The transport run is 130.36 bits for slim and 130.86 for fast.
+- **WHIR, by a grind-headed joint bound.** WHIR's export gives no membership, so the ledger uses a bound that needs
+  only the export. A proof of work absorbs its nonce, so every round of a grinding site starts its own run, and two
+  grinding sites never share one (spongefish's PoW). A non-grinding site may share any run, so a grinding round's run
+  is at most (its own error + E_0)/2^grind, where E_0 sums the errors of every non-grinding site of the row with
+  multiplicity; a run of non-grinding sites alone is at most E_0. This holds for every placement of the non-grinding
+  sites. Weakest runs: 129.08 bits at rate 1/16 (2^32's query phase) and 129.16 at rate 1/4; E_0 adds at most
+  3.4·10^-7 bits to any run. A WHIR export with run membership would be checked exactly by the same code.
+
+**Akita: no new row and no new SIS instance.** Every slot of an admitted kind-1 parameter set opens on a row of
+2^18 … 2^32 carriers that the certified-row table above already certifies: the program slot has 2^(n_P − 7)
+carriers for its logical n_P (2^22 at n_P = 29; larger than 2^(w_f+1) when the image block dominates, J9.3), raised to 2^18 when
+smaller; the trusted-advice slot has 2^(n_T − 7) carriers raised to 2^18 (e.g. n_T = 22: 2^15 → 2^18; n_T = 26: 2^19); the
+trace's rows are the RV64IMAC protocol's. So Section `sec:sis` of the TeX applies verbatim to every slot, and each opening's sites are the
+row's (J13.4 sums them per slot). Padding costs one opening at the 2^18 floor (88 KB as a separate interim
+opening); certifying rows 2^15 … 2^17 (in Akita: catalog rows, SIS cells and the FS site model) would remove it and is
+optional; Akita's grouped (multigroup) rows supersede both.
+
+**Hash backends.** Both cover 2^15 carriers, so under WHIR and flock no slot of 2^15 carriers or more is padded,
+and every admitted layout's slots have imported, checked rows: WHIR up to 2^32 carriers, flock up to 2^31 (a trace or
+slot above 2^31 carriers is `NotAdmitted` under flock).
+
+**Proof size.** Akita interim: +88 KB per precommitted slot (two slots: +176 KB); a multigroup opening about +3 KB
+instead. Hash backends: one opening per slot, the program and advice openings at their own, smaller rows; a batched
+opening (not admitted yet) would approach the one-slot proof size.
+
+## J10.6 Tests (implementation obligations)
+
+- Layouts: the slot list, ids, order and log_carriers for kind 0 and kind 1 (every combination of program mode,
+  cap_T and the statement's C_T presence flag: with s_T > 0, a statement without C_T has no trusted-advice slot and
+  one with C_T has it, and the two geometry digests differ); the geometry digest changes with each
+  field; a proof verified under a parameter set with another layout,
+  another backend byte or another row is rejected; byte values 3 … 255 refused before the transcript.
+- G: `layout` (Rust) equals `ledger_jolt.layout` for every (n, ℓ, ℓ′, w_pc, d) of the ledger's grid; the layouts at
+  w_hi = 8 with ℓ = n − 5 and a declared advice region of 2·2^n bits (J10.2's sufficient condition at its bound).
+- Per-slot Mosaic: honest multi-claim slots; a forged claim value on each slot (program V_i, image u_q, advice) rejected;
+  a pass-through slot; the zero padding (a claim on the padded polynomial with a nonzero high coordinate rejected);
+  swapped slot claims rejected.
+- Precommitments: a program key or trusted-advice commitment of another backend refused before the transcript; a
+  program key of another program rejected (J9.6); **one C_P reused**, the same bytes, verifies under WHIR and flock
+  across two trace sizes n, with and without trusted advice, and at a different slot id (I_S is slot-local), and a
+  C_P made for another row, profile or role is rejected. The backends' tests:
+  - WHIR: `w_c1_a_precommitment_serves_every_trace_size_and_layout` covers two trace sizes, with
+    and without advice, and slot 3, then slot 2;
+  - flock: one C_P across two layouts with different traces, and at a different slot id, is an open test.
+    flock's `precommitment_points_of` takes no slot id, so a missing slot-id case is a test gap, not a binding gap.

@@ -1,0 +1,25 @@
+# Modified by LayerZero Labs in 2026 (from Plonky3); see third-party/plonky3-0d803737/MODIFICATIONS.md.
+# Vendored from Plonky3 @ 0d803737 by vendor.py: workspace fields resolved, path dependencies,
+# no dev-dependencies, benches, examples or tests. See ../README.md.
+[package]
+name = "p3-security"
+description = "Soundness analysis for STARK protocols: per-error-source modules composed at the protocol call site."
+version = "0.8.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/Plonky3/Plonky3"
+homepage = "https://github.com/Plonky3/Plonky3"
+keywords = ["cryptography", "SNARK", "PLONK", "FRI", "plonky3"]
+categories = ["cryptography::cryptocurrencies"]
+publish = false
+autobenches = false
+autoexamples = false
+autotests = false
+
+[dependencies]
+libm = { version = "0.2" }
+p3-air = { path = "../air" }
+p3-commit = { path = "../commit" }
+p3-field = { path = "../field" }
+serde = { version = "1.0", default-features = false, features = ["derive", "alloc"] }
+thiserror = { version = "2.0", default-features = false }

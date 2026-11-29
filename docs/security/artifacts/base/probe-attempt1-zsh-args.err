@@ -1,0 +1,2 @@
+binary-jolt compute lock: /private/tmp/binary-jolt-compute-501/compute.lock
+Error: Os { code: 63, kind: InvalidFilename, message: "File name too long" }

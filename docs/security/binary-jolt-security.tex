@@ -1,0 +1,103 @@
+\documentclass[11pt]{article}
+\usepackage{microtype,amsmath,amssymb,amsthm,mathtools}
+\usepackage[margin=1in]{geometry}
+\usepackage{booktabs,longtable,array,enumitem,xcolor}
+\usepackage[breaklinks,colorlinks,linkcolor=blue!45!black,citecolor=blue!45!black,urlcolor=blue!45!black]{hyperref}
+\usepackage{xurl}
+\setlength{\emergencystretch}{3em}
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{remark}[theorem]{Remark}
+\newcommand{\F}{\mathbb F}
+\newcommand{\Z}{\mathbb Z}
+\newcommand{\Q}{\mathbb Q}
+\newcommand{\K}{\mathbb K}
+\newcommand{\E}{\mathbb E}
+\newcommand{\GF}{\mathrm{GF}}
+\newcommand{\eq}{\operatorname{eq}}
+\newcommand{\TV}{\operatorname{TV}}
+\newcommand{\app}{\mathrm{app}}
+\newcommand{\acc}{\mathrm{acc}}
+\newcommand{\HS}{H}
+\newcommand{\BS}{\mathbb B}
+\newcommand{\Sfam}{\mathcal S_{46}}
+\title{binary-jolt over the Akita binary-source PCS:\\
+concrete security report}
+\author{The binary-jolt project}
+\date{}
+\begin{document}
+\maketitle
+\begin{abstract}
+We analyze the Magnetar protocol~\cite{magnetar} as binary-jolt implements it --- the base execution argument over the binary field (a CPU circuit proved with
+Spartan, Routers, Twists, Shout and Mosaic, whose bit claim goes to the opening through a word-width-1 seam), the M
+extension with BitZ, the RV64IMAC protocol and the Jolt-compatible kinds~0 and~1 --- composed with the Akita
+binary-source polynomial commitment \texttt{akita-B} (the pinned Akita revision with the \texttt{wide-c-v1} column
+rule), against the security target: a per-query Fiat--Shamir rate of at most $2^{-128}$ for every challenge role in
+the classical ROM, at least 169 modeled quantum bits for every induced Module-SIS instance at its malicious radius,
+and no priced end-to-end theorem. The ledger unit is the oracle query: a squeeze run of challenge draws with nothing
+absorbed between them. We prove knowledge soundness of the composed frontend reductions; every query meets the
+per-query target (minimum margin $0$ bits, met with equality at power-of-two losses). For the PCS we prove (reviewed
+by agents only; for \texttt{akita-B} and $N\le 2^{26}$, the rows $2^{27}\dots2^{32}$ being a draft for review) the
+binary-source extraction argument and the binary-root composition, which upstream treats as open and for which
+upstream Akita makes no security claim, at the \texttt{wide-c-v1} parameters, through a nested checkpoint--star
+composition theorem and fixed-candidate lemmas for every root and ordinary-level site; the root column challenges
+come from a direct binary transcript tape behind a $g$-bit gate, at rate $2^{-128.30}$ for every column count. Every
+induced SIS instance has at least 169.07 modeled quantum bits, an estimator figure under the open structured-ring
+assumption (Section~\ref{sec:sis}). The theorem applies to the composed implementation once it meets six stated
+requirements (Section~\ref{sec:changes}).
+The M extension adds RV64M through an M table whose product relation is proved by fpcheck and BitZ, specialized to
+the public operation set of the program image; the RV64IMAC protocol adds RV64C and RV64A with IALIGN $=16$; kind~1
+proves Jolt ELFs through a halfword code table, committed-program and trusted-advice slots and Jolt's execution
+environment, and is not admitted. For every configuration checked, every squeeze run is at most $2^{-128}$ per
+query; the single-copy interactive errors are reported per configuration and not gated. The arguments of the WHIR
+and flock backends are not part of this report: the binary-WHIR backend's analysis is
+\path{docs/notes/binary-whir-adaptation.md}; flock's is not part of this release.
+\end{abstract}
+\tableofcontents
+
+\input{sections/verdict.tex}
+\input{sections/delta-rv64m.tex}
+\input{sections/delta-bitz.tex}
+\input{sections/delta-rv64imac.tex}
+\input{sections/delta-jolt.tex}
+\input{sections/delta-jolt-eei.tex}
+\input{sections/delta-jolt-inlines.tex}
+\input{sections/model.tex}
+\input{sections/composition.tex}
+\input{sections/pcs-a.tex}
+\input{sections/pcs-b.tex}
+\input{sections/pcs-c.tex}
+\input{sections/pcs-grouped.tex}
+\input{sections/frontend.tex}
+\input{sections/ledger.tex}
+\input{sections/sis.tex}
+\input{sections/eei.tex}
+\input{sections/binding.tex}
+\input{sections/changes.tex}
+
+\begin{thebibliography}{9}
+\bibitem{magnetar} Srinath Setty. \emph{Magnetar: High-speed post-quantum RV64 zkVM
+from standard hashes}. 2026. ePrint 2026/2423, \url{https://eprint.iacr.org/2026/2423}
+(cited PDF: SHA-256 \texttt{5118d39ec5cd6e34952862497485aad0d9a34ac0a429baec16349d155fa4395b}).
+\bibitem{labinius} Micha\l{} Osadnik and Gregor Seiler. \emph{LaBinius---Fast
+Lattice-Based Binary Polynomial Commitment Scheme}. 2026. ePrint 2026/2103, \url{https://eprint.iacr.org/2026/2103}
+(cited PDF: SHA-256 \texttt{b1fc3cac8fa74736979bafcd987a7f7a6a60ac7a644b4a1d8ce5238233a7f454}).
+\bibitem{akita} Q.~Dao et al. \emph{Akita: A
+High-Performance Lattice-Based Polynomial Commitment Scheme}. \url{https://assets.layerzero.network/pdf/akita.pdf}
+(cited PDF: SHA-256 \texttt{b82969386ed3f006cf86ba95eb0ab02cd9f741ae79c98611680531b81a34f67d})
+(Theorems 3.16, 10.21, 10.29, 10.31, Corollaries 3.17, 10.15, Remark 10.30).
+\bibitem{afk} T.~Attema, S.~Fehr, M.~Kloo\ss{}. \emph{Fiat--Shamir Transformation of
+Multi-Round Interactive Proofs}. J.~Cryptology 36:36, 2023. Extended version:
+\url{https://ir.cwi.nl/pub/33324/33324.pdf}.
+\bibitem{roks} A.~Kothapalli, B.~Parno. \emph{Algebraic Reductions of Knowledge}.
+CRYPTO 2023. \url{https://www.andrew.cmu.edu/user/bparno/papers/roks.pdf}.
+\bibitem{lpc} Lattice-based polynomial commitments (FMN, CWSS). J.~Cryptology 37:31,
+2024. \emph{Lattice-Based Polynomial Commitments: Towards Asymptotic and Concrete Efficiency}.
+\bibitem{earlier} The binary-jolt project. \emph{Binary Execution Arguments
+over Lattice Commitments} (an earlier analysis, not part of this release).
+\end{thebibliography}
+\end{document}

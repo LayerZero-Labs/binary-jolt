@@ -1,0 +1,248 @@
+\section{Kind 1 (Jolt ELFs): program, slots and Fiat--Shamir}\label{sec:kind1}
+\input{sections/gen-jolt-headline.tex}
+
+\emph{Status: kind~1 is not admitted. The EEI, RAM, advice and traps (Section~\ref{sec:kind1-eei}) and the inlines and
+virtual rows (Section~\ref{sec:kind1-inlines}) add their lemmas to this section; the figures marked ``+ EEI'' include the
+EEI registry sites as J6.5 and J8.4 state them.}
+
+\paragraph{Scope.} This section analyses J9, J10 and J13 of the Jolt-compatibility specification
+(\path{specs/binary-jolt/jolt.md}): J9 (the code
+table of EEI kind~1, the wide PC, sequences and the pool, the program modes and the committed program, Shout, the
+image term of $M_0$), J10 (slots, the layout of $G$, the backend byte, the per-slot claim reduction, certified rows)
+and J13 (transcript, stage order, sites, ledger), cited ``J~x''. The specification has two EEI kinds: kind~0
+(Section~\ref{sec:rv64imac}, identity aside) and kind~1, Jolt's EEI.
+
+\paragraph{Kind 0.} Kind~0 keeps the circuit, table, stages and sites of Section~\ref{sec:rv64imac} site for site
+(the ledger asserts it); its parameter-set identity carries the EEI kind and the backend byte, with the spec version
+\texttt{magnetar/jolt} and the separator \texttt{magnetar/jolt/1}. Section~\ref{sec:rv64imac} applies verbatim.
+
+\subsection{The kind-1 code table and fetch parity}
+
+Kind~1 indexes its code table by halfwords: a cycle with committed PC bits $\mathrm{pc}$ (the fetch coordinate
+$\mathrm{pc}_F=\mathrm{pc}_A-2^{31}$) reads the row at $j=\mathrm{pc}[1{:}w_f+1]$ of a table of $2^{w_f}$ rows. Guest
+slots $j<J_G$ hold the instructions of the text at $\mathrm{pc}_F=2j$; the sequences of multi-row instructions
+(the trap, CSR and RV64A templates of Section~\ref{sec:kind1-eei}, the inline templates of Section~\ref{sec:kind1-inlines}) occupy a contiguous pool of rows $j\ge J_G$,
+executed at the odd $\mathrm{pc}_F=2j+1$; every other row is zero. A new ROM bit \texttt{odd} (1 exactly on pool rows)
+and one new unconditional $\F_2$ row $\mathrm{pc}[0]\oplus\mathrm{rom.odd}=0$ (\texttt{fetch.parity}) replace the RV64IMAC protocol's
+use of the odd byte rows. The premises P3J, P4J, P5J, $\mathrm{P}_{\mathrm{mem}}$, $\mathrm{P}_T$,
+$\mathrm{P}_{\mathrm{noTrap}}$ and $\mathrm{P}_{\mathrm{zero}}$ (J9.2) are checked fail closed by the table builder,
+as P1--P5 are in the RV64IMAC protocol.
+
+\begin{lemma}[Fetch parity]\label{lem:k1-parity}
+In a satisfying kind-1 assignment every cycle either has an even $\mathrm{pc}_F$ and fetches a live guest row, or has
+an odd $\mathrm{pc}_F$ and executes row $r_i$ ($i\ge1$) of one sequence instance entered, in order, from the last
+cycle with an even $\mathrm{pc}_F$.
+\end{lemma}
+\begin{proof}
+Induction (J9.2, Lemma J9.1). The entry PC is even and \texttt{fetch.live\_slot} with \texttt{fetch.parity} makes
+its row a live guest row. A retiring cycle's successor is \texttt{pc4}, the static target or the JALR target. From a
+guest row: \texttt{pc4} is even, the out-of-window marker (refuted by \texttt{next.pc.sequential\_bound}) or the
+first pool row of its own sequence (P4J.1); a static target (J9.2: the fetch coordinate of $pc_A$ plus
+the row's immediate on a guest row, the marker on a SINK row) is even or the marker, which is also SINK (P4J.4: no
+static target in the table is odd; a taken branch to the marker is refuted by \texttt{next.pc.static\_target\_bound});
+a JALR target has bit~0 cleared and
+lies in the window (\texttt{next.pc.jalr\_target\_bound}). An even successor whose row is a pool row is refuted by
+\texttt{fetch.parity}, one whose row is zero by \texttt{fetch.live\_slot}. Inside a sequence every row but the last is
+non-control or a SINK branch, which is refuted if taken, so the successor is the next pool row by \texttt{pc4}
+(P4J.2); the last row exits to an even guest PC. No kind-1 cycle halts (the boundary, J5.7), so every cycle
+retires.
+\end{proof}
+Lemma~\ref{lem:k1-parity} plays the role of the RV64IMAC protocol's Lemma~\ref{lem:im-parity}: with register isolation (P5J) and the
+template lemmas of Sections~\ref{sec:kind1-eei} and~\ref{sec:kind1-inlines} it refines each sequence instance to its guest instruction, and no guest transfer
+lands inside a sequence. The table has $2^{w_f}$ rows instead of the $2^{w_f+1}$ byte rows the RV64IMAC protocol's layout would need,
+for one ROM bit and one $\F_2$ row; no committed bit is added. The committed PC has $16+w_{\rm hi}$ bits
+($w_{\rm hi}=0$ if $w_{pc}\le16$, else $w_{\rm hi}=2^{\lceil\log_2(w_{pc}-16)\rceil}$; $w_{pc}=w_f+1$): $G$'s components D.pc (16) and D.pc\_hi
+($w_{\rm hi}$), with the bits at and above $w_{pc}$ forced to zero by the bound rows, Next and the boundary.
+
+\subsection{Committed Shout and the image term}
+
+\begin{lemma}[Committed Shout]\label{lem:k1-shout}
+Run Shout (README 5.8) on the $2^{w_f}$-row table with the prover sending, after $\widetilde{RA}(r_k,r'_t)$, the values
+$V_i=\tilde X_i(\eta_i,r_k)$ of every claim's column group, and the verifier checking the sumcheck's final claim against
+$\widetilde{RA}(r_k,r'_t)\sum_i\gamma_i\,\eq(r_{t_i},r'_t)\,V_i$. If every $V_i$ equals the committed table's value
+(the program-slot claims it produces are true), the stage has exactly the RV64IMAC protocol's soundness at address width $w_f$: losses
+$1$ ($\gamma$), $2$ per address and cycle round, and the product tree's. If some $V_i$ is false, the program slot's
+reduction (Lemma~\ref{lem:k1-slot}) and opening reject except with the probability of their own sites, or the PCS
+binding is broken.
+\end{lemma}
+\begin{proof}
+The sumcheck's claim is a sum over the Boolean cube of a polynomial whose final evaluation is a product of
+$\widetilde{RA}$ and the multilinear $\tilde X_i(\eta_i,\cdot)$; replacing the verifier's own computation of
+$\tilde X_i(\eta_i,r_k)$ by the prover's value moves the check of that value to the claim it produces, the standard
+``evaluation by claim'' step. The losses are those of the sumcheck at its degrees, independent of who evaluates the
+table.
+\end{proof}
+
+\begin{lemma}[Image term]\label{lem:k1-image}
+With $N$ image doublewords at window word indices $[2^w,2^w+N)$, $M$ the least integer with
+$\lfloor2^w/2^M\rfloor=\lfloor(2^w+N-1)/2^M\rfloor$ and $a_0=\lfloor2^w/2^M\rfloor2^M$, the image part of
+$\tilde M_0$ is exactly $\eq(r_k[M{:}L],a_0\gg M)\cdot\widetilde{\mathrm{Img}}'(\nu,r_k[0{:}M])$, where
+$\mathrm{Img}'$ is the image placed in the block $[a_0,a_0+2^M)$, zero elsewhere (J9.5). If $N\le2^w$ then $M=\lceil
+\log_2N\rceil$; otherwise $a_0=0$ and $M\le\lceil\log_2N\rceil+1$.
+\end{lemma}
+\begin{proof}
+The image part of $M_0$ vanishes outside the block, and the multilinear extension of a function supported on an
+aligned subcube factors as the indicator of the subcube's fixed high bits times the extension on the low bits. The
+bounds on $M$ follow from $2^w$ being aligned to every $2^M$ with $M\le w$.
+\end{proof}
+
+\subsection{Slots and the per-slot claim reduction}
+
+A kind-1 layout has up to three slots, in absorption order: the committed program (preprocessed), the trusted advice
+(trusted) and the trace $G$ (per proof) (J10.1). Every slot uses the parameter set's backend.
+
+\begin{lemma}[Per-slot Mosaic]\label{lem:k1-slot}
+Let $S$ be a slot polynomial with $n_S$ variables and $m\ge1$ claims $\tilde p_c(x_c)=v_c$ on components of $S$. If
+some claim is false, then after the verifier's $\alpha\in\K^m$, the sumcheck
+$\sum_c\alpha_cv_c=\sum_x\bigl(\sum_c\alpha_c\eq(x_c\Vert s_c,x)\bigr)S(x)$ (degree 2, $n_S$ rounds) and the final
+check with $v_S$, the slot's PCS claim $\tilde S(r_S)=v_S$ is false, except with probability at most $1/2^{128}$ over
+$\alpha$ plus $2/2^{128}$ per round, each at its own address.
+\end{lemma}
+\begin{proof}
+README 7.2's argument on $S$ instead of $G$: $\sum_c\alpha_c(v_c-\tilde p_c(x_c))$ is a nonzero affine function of
+$\alpha$ when some claim is false; each round polynomial has degree 2. The lift $\tilde p_c(x_c)=\tilde S(x_c\Vert s_c)$
+is exact (README 7.1).
+\end{proof}
+
+\begin{theorem}[Knowledge soundness with several slots, Akita]\label{thm:k1-slots}
+Consider kind~1 with layout $(\mathrm{Prog},\mathrm{TA},G)$ (each present or not, J10.1) over Akita, each slot opened
+by its own binary-source opening on its certified row (J10.4, J10.5), in layout order, on the one transcript.
+Assume Premise K (the program key's commitment commits to the table and image the builder produces from $\Pi$,
+J9.3). Then the statement of Theorem~\ref{thm:pcs} holds with: the frontend's sites now those of
+the kind-1 ledger (below); the PCS sites of every slot's row; the extractor outputting,
+besides a bit table $G$, the trusted-advice polynomial consistent with $C_T$ (its logical slice, the bits below $2^{n_T}$: the PCS claim's high coordinates are $0$, so no claim reads a raised slot's padding, J10.4), such that the kind-1 relation holds
+for $(G,\mathrm{Prog},\mathrm{TA})$ with $\mathrm{Prog}$ the honest program polynomial; or an SIS collision in one of
+the slots' rows; or a digest collision.
+\end{theorem}
+\begin{proof}[Proof sketch]
+The protocol is a sequence of segments: the frontend (with the per-slot Mosaics as its last stages) and one opening
+per slot. Theorem~\ref{thm:nested} composes a sequence of checkpoint and star segments over one transcript; each
+opening is the segment Theorem~\ref{thm:pcs} analyses for a single polynomial, at the slot's row, with its instance
+descriptor absorbed first, and the slots' commitments are all absorbed before the first frontend challenge (J13.1).
+Running the single-slot extractor of Theorem~\ref{thm:pcs} per opening yields, for each slot, the committed
+polynomial's value at the claimed point or a collision; for the program slot, Premise K and binding identify that
+polynomial with the honest one, so a false $V_i$ or image value is a false slot claim, which Lemma~\ref{lem:k1-slot}
+and the opening's sites bound. Zero padding to a larger row is exact (J10.4). The frontend argument is
+Theorem~\ref{thm:frontend}'s with the per-site losses of the kind-1 ledger.
+\end{proof}
+The theorem is stated for Akita, whose rows Section~\ref{sec:sis} certifies. For WHIR and flock, which also open one
+slot at a time (J10.4; a batched multi-slot opening is not admitted), the same composition applies with each
+backend's own knowledge-soundness argument per slot and with J10.3's
+slot binding requirement: every slot is bound before any challenge that depends on it, by data in its commitment's
+encoding or by an exchange right after its absorption. Those arguments are separate notes and are not part of this
+report: WHIR's is the adaptation note \path{docs/notes/binary-whir-adaptation.md}, with an independent review and a
+deep review; flock's is a soundness note with an independent review and a deep review, not part of this release; all
+were reviewed by AI agents, and bringing them into this report is open. WHIR and flock (slim, fast) bind a precommitted slot in the
+first form: the out-of-domain points are derived from the commitment itself and a slot-local precommitment identity
+$I_S$ (backend id, profile, the slot's role, its size and row descriptor; never the slot id or the proof's layout, so
+one program commitment serves every trace size, with or without trusted advice, at any slot id; the slot binding is the
+seam's absorption of the precommitment in the per-proof transcript; J10.3). WHIR uses a transcript instance of its own
+over $I_S$ and the root; flock, two points from one random-oracle output over $I_S$ and
+the whole cap. The answers are part of the absorbed encoding, each priced by the backend's per-slot
+``precommitment OOD'' site (flock's at most $2^{-235.8}$ per query); flock's P-UD profile (list size at most one)
+needs nothing; per-proof slots use the commit-time exchange.
+
+\subsection{Transcript, layout and binding}
+
+\paragraph{Transcript.} As the RV64IMAC protocol's in construction (J13.1): spongefish~0.8.0's overwrite-mode duplex sponge
+on Keccak-f[1600] (state 200 bytes, rate 136, capacity 64; not SHA-3 or SHAKE), session identifier derived with
+SHAKE128, instance = the 32-byte session tag \texttt{magnetar/jolt/1} and the statement; statement digests SHA3-256.
+Section~\ref{sec:model}'s random-oracle convention (logical addresses, squeeze runs) applies; it rests on the
+ideal-permutation analysis of the duplex (Chiesa--Orr\`u 2025, Construction~3.3), not re-derived here.
+
+\begin{lemma}[Layout and backend binding]\label{lem:k1-binding}
+The layout of $G$ (J10.2), every slot's size and row (J10.5), the program key and the backend byte are functions of
+the parameter-set identity, the program key digest and the statement, all absorbed before any message; the
+precommitments are absorbed (each bound as J10.3 requires) before the trace commitment, and the trace commitment
+before the first challenge. Hence two proofs under different backends, layouts, rows or program keys share no
+transcript state after the instance, and a proof verifies only under its own parameter set.
+\end{lemma}
+\begin{proof}
+The verifier recomputes the layout from its parameter set and statement (the placement rule is deterministic), takes
+the backend from its own parameter set (never from the proof), and absorbs the same bytes in the same order (J13.1).
+\end{proof}
+
+\subsection{Reductions and the ledger}
+
+The kind-1 ledger extends the RV64IMAC protocol's (Section~\ref{sec:rv64imac}) unchanged.
+\begin{itemize}[leftmargin=*]
+\item Kind~1 changes exactly: Shout's address rounds ($16\to w_f$) and its tree ($D_S=2^{\lceil\log_2w_f\rceil}$), Next's
+  $\mu$ and boundary points (D.pc\_hi), Mosaic's $\alpha$ and rounds ($n_G$ of the kind-1 layout), RAM Twist's address
+  rounds ($L$), and adds the per-slot Mosaics; with the EEI registry sites, the register Twist's seventh address round, the
+  region check's $\rho_z$ (one squeeze run with the read $\gamma$, loss $n+1$, gate $\lceil\log_2(n+1)\rceil$) and the
+  final-RAM point $(r_f,r_o)$ (one run with the Val $\beta$, loss $v+7$, gate $\lceil\log_2(v+7)\rceil$). Every M and BitZ site is the RV64IMAC protocol's verbatim (asserted), so Section~\ref{sec:rv64imac}'s
+  profile-range check carries over.
+\item At the RV64IMAC protocol's table size ($w_f=15$, full-program mode, $L=20$) kind~1 without the EEI registry sites differs from
+  the RV64IMAC protocol in two sites only (Shout's address rounds and Mosaic's $\alpha$): $\Sigma L-2$; with the EEI's mandatory sites
+  (the register Twist's seventh round, $\rho_z$, the final-RAM point) kind~1 there is the RV64IMAC protocol's $\Sigma L+n+v+6$.
+\item For an image without M operations at point~1 ($w_f=21$, $L=24$, logical slot sizes
+  $n_P=29$, $n_T=22$): $\Sigma L=\vsxPointOnea n+\vsxPointOnec$, $\vsxPointOneaEei n+\vsxPointOnecEei$ with the EEI
+  registry sites ($v=1$); at point~2 ($L=28$, $n_T=26$): $\vsxPointTwoa n+\vsxPointTwoc$ and
+  $\vsxPointTwoaEei n+\vsxPointTwocEei$ (the RV64IMAC protocol: $103n+428$).
+\item Per-query target: every site and squeeze run, exactly and per challenge set with grinding counted, on the grid of
+  J13.4: \vsxConfigs{} configurations (\vsxRegConfigs{} of them with the EEI registry sites), \vsxRuns{} squeeze runs, the
+  worst at $2^{\vsxWorst}$.
+\end{itemize}
+
+\begin{center}\tiny\setlength{\tabcolsep}{2pt}
+\input{sections/gen-jolt-totals.tex}
+\end{center}
+
+\subsection{PCS and SIS}
+
+Every slot of an admitted kind-1 parameter set opens under Akita on a row of $2^{18}\dots2^{32}$ carriers that
+Sections~\ref{sec:sis}, \ref{sec:bitz-sizes} and~\ref{sec:bitz-blocks} already certify: the program slot at
+$2^{\max(n_P-7,\,18)}$ carriers for its logical $n_P$ ($2^{22}$ at $n_P=29$; more than $2^{w_f+1}$ when the
+image block dominates; raised to $2^{18}$ when smaller), the trusted-advice slot raised to $2^{18}$ when smaller (e.g.\
+$n_T=22$), the trace on the RV64IMAC protocol's rows (J10.5). No catalog row and no SIS instance is added. The combined interactive figure
+(frontend plus one Akita opening per slot) is reported per shape in the table above; it is not gated. Under WHIR the
+certified rows are $2^{15}\dots2^{32}$ carriers at both rates, under flock $2^{15}\dots2^{31}$ for the slim,
+fast and P-UD profiles; the ledger imports both backends' per-row site exports, per-proof and precommitted,
+re-checks every site at $2^{-128}$ per query with grinding and every squeeze run at $2^{-129}$ (flock's runs exactly,
+from the exported run membership, independently re-derived; WHIR's by a joint bound that needs no membership: each grinding
+round starts its own run, since a proof of work absorbs its nonce, and is charged every non-grinding site of its row;
+J10.5), and instantiates them per
+slot (J10.5, J13.4; the table below, which gives per backend the single-proof interactive error, frontend plus one opening per slot, a union bound reported and not gated, at point~1 with $n=24$ and no M operations ($\ell=0$), at ($n=24$, $\ell=17$, $L=23$) and for the worst admitted layout ($n=30$, $\ell=29$)). A layout with a slot outside a backend's rows is not admitted under it. Every slot's Mosaic runs over its logical size and only the
+PCS claim is raised to a certified row (J10.4), so no frontend site depends on the backend. Under every backend the
+openings are one per slot; a batched multi-slot opening is not admitted until its own theorem and per-layout site
+table exist. Kind~0 under WHIR or flock keeps its frontend sites; its PCS sites are the backend's (the trace
+commitment's commit-time exchange and the opening at its row).
+
+\begin{center}\scriptsize\setlength{\tabcolsep}{3pt}
+\input{sections/gen-jolt-backends.tex}
+\end{center}
+
+\subsection{Theorem audit}
+
+\begin{center}\small
+\begin{longtable}{p{0.34\textwidth}p{0.6\textwidth}}
+\toprule
+Result & Kind~1 (kind~0: Section~\ref{sec:rv64imac} throughout)\\
+\midrule
+Lemmas~\ref{lem:pool}, \ref{lem:defect}; Theorems~\ref{thm:block}, \ref{thm:star}, \ref{thm:nested} & Unchanged; applied to the longer sequence of segments (per-slot Mosaics, one opening per slot), Theorem~\ref{thm:k1-slots}.\\
+Lemmas~\ref{lem:compare}, \ref{lem:units}, \ref{lem:switch}, \ref{lem:root-checks}, \ref{thm:root-combiner}, \ref{lem:ordinary-checks}, \ref{lem:root-kernel}; Proposition~\ref{prop:seed} & PCS-internal, per row: unchanged; they apply to each slot's opening at its certified row.\\
+Theorem~\ref{thm:pcs} & Amended by Theorem~\ref{thm:k1-slots} (several slots, Premise K).\\
+Lemmas~\ref{lem:generic}, \ref{lem:spartan}, \ref{lem:kappa}; Theorem~\ref{thm:frontend} & Parametric in widths and claim lists: unchanged; the per-site losses and $\Sigma L$ are the kind-1 ledger's. Spartan's row counts stay within $2^7$ ($\F_2$) and $2^5$ ($\K$) after \texttt{fetch.parity} and the rows of Sections~\ref{sec:kind1-eei} and~\ref{sec:kind1-inlines} (to be re-asserted on the complete circuit).\\
+Lemmas~\ref{lem:mspartan}, \ref{lem:mlayers}, \ref{lem:mrouter}, \ref{lem:mcover}, \ref{lem:dlbrouter}; Theorem~\ref{thm:frontend-m} & Unchanged (M stages verbatim).\\
+Lemma~\ref{lem:rom-spec}, Corollary~\ref{cor:rom-spec} & Unchanged in argument; the operation set is the OR of \texttt{mop} over the whole kind-1 table, pool rows included (P2J).\\
+Lemmas~\ref{lem:bz-binding}--\ref{lem:bz-split}, \ref{lem:bc-layout}--\ref{lem:bc-cover}; Propositions~\ref{prop:bz-m9}, \ref{prop:bc-pairs} & Unchanged (BitZ and design C verbatim; $T_{\max}=23$).\\
+Lemma~\ref{lem:im-subst} & Kind~0 only; kind~1's circuit rows are J9.1's and those of Sections~\ref{sec:kind1-eei} and~\ref{sec:kind1-inlines}.\\
+Lemma~\ref{lem:im-parity} & Kind~0 only; kind~1: Lemma~\ref{lem:k1-parity}.\\
+Lemmas~\ref{lem:im-mode0}, \ref{lem:im-swap}, \ref{lem:im-entry}, \ref{lem:im-templates} & Kind~0 only; kind~1's RV64A, traps and inlines are the templates of Sections~\ref{sec:kind1-eei} and~\ref{sec:kind1-inlines}.\\
+Section~\ref{sec:sis} & Unchanged: every slot's row is a certified row.\\
+Section~\ref{sec:binding} & Amended by Lemma~\ref{lem:k1-binding} (EEI kind, backend byte, layout, program key, precommitments).\\
+\bottomrule
+\end{longtable}
+\end{center}
+
+\subsection{Obligations}
+
+\begin{itemize}[leftmargin=*]
+\item The kind-1 table builder with every premise fail closed; \texttt{fetch.parity}; the w\_pc rows; committed
+  Shout (sparse prover, byte-identical to the dense one); the program slot, its key generation and the per-slot
+  Mosaics; the census against the kind-1 ledger; the adversarial tests of J9.6 and J10.6.
+\item WHIR's and flock's precommitment binding (J10.3) as exported (imported and re-checked by the ledger); the
+  PCS interface's \texttt{BackendId} aligned with the specification's backend byte; any new or changed row re-exported
+  and re-imported.
+\item The final J6.5, J8.4, J11 and J12 text re-checked against the ledger, and the ledger and this section regenerated.
+\end{itemize}

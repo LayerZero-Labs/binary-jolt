@@ -1,0 +1,7 @@
+# Modified by LayerZero Labs in 2026 (from Jolt); see MODIFICATIONS.md.
+# Read by `cargo audit` from the repository root, including the nightly run in
+# .github/workflows/cargo-audit.yml. Each ignore states why the affected code is
+# unreachable and when to remove the entry.
+[advisories]
+ignore = [
+]

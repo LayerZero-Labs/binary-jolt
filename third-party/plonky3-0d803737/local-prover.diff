@@ -1,0 +1,26 @@
+diff --git a/merkle-tree/src/merkle_tree.rs b/merkle-tree/src/merkle_tree.rs
+--- a/merkle-tree/src/merkle_tree.rs
++++ b/merkle-tree/src/merkle_tree.rs
+@@ -64,6 +64,22 @@
+ 
+     /// Zero-sized marker that binds the generic `F` but occupies no space.
+     _phantom: PhantomData<F>,
++}
++
++// BINARY-JOLT FORK (prover-only; `local-prover.diff`): the WHIR prover releases the committed codeword (the leaves)
++// between its commitment and its opening and puts back a bit-identical re-encoding. No transcript, proof or verifier
++// change.
++impl<F, W, M, const N: usize, const DIGEST_ELEMS: usize> MerkleTree<F, W, M, N, DIGEST_ELEMS> {
++    /// Moves the leaf matrices out, keeping the digest layers: a prover that re-creates the leaves bit for bit
++    /// before it opens the tree again can release them in between.
++    pub fn take_leaves(&mut self) -> Vec<M> {
++        core::mem::take(&mut self.leaves)
++    }
++
++    /// Puts leaf matrices back in (the ones [`Self::take_leaves`] took, re-created bit for bit).
++    pub fn put_leaves(&mut self, leaves: Vec<M>) {
++        self.leaves = leaves;
++    }
+ }
+ 
+ impl<F: Clone + Send + Sync, W: Clone, M: Matrix<F>, const N: usize, const DIGEST_ELEMS: usize>

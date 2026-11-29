@@ -1,0 +1,311 @@
+\section{The base execution argument as composed reductions of knowledge}\label{sec:frontend}
+
+This section analyzes the base execution argument: the binary-field CPU circuit, proved by
+Spartan, Next, the Routers, the Twists, the product trees, the definition layers, Shout and
+Mosaic, whose bit claim goes to the opening through the width-1 PCS seam. The M extension
+(Section~\ref{sec:mext}), BitZ (Section~\ref{sec:bitz}), the RV64IMAC protocol
+(Section~\ref{sec:rv64imac}) and kind~1 (Section~\ref{sec:kind1}) add stages and change widths
+and claim lists; the lemmas below are parametric in both. References ``R~x'' are to the base
+specification \path{specs/binary-jolt/README.md}, ``F'' to \path{specs/binary-jolt/fiat-shamir.md},
+``E'' to \path{specs/binary-jolt/eei.md}. Every reduction below is a
+public-coin reduction of knowledge in the sense of Kothapalli--Parno
+\cite{roks}: it maps a list of claims to a list of claims, and we give its
+\emph{fixed-source} soundness in the form required by Lemma~\ref{lem:defect} and
+(B2) of Theorem~\ref{thm:block}: for a fixed committed table, if some input claim is
+false then, outside a bad set of challenges whose measure is bounded uniformly over all
+prover messages, some output claim is false. The bounds are the per-site losses of
+Section~\ref{sec:model}; Section~\ref{sec:ledger} tabulates them.
+
+\subsection{The application relation and its total completion}\label{sec:rapp}
+
+Let $G$ be any bit table of the committed shape (236 bits per cycle in the components
+of R~4.1, plus the 1024-bit PI window). The PCS extracts exactly such a table
+(Section~\ref{sec:pcs-source}: the total decoding returns bits, never an error), so the
+relation must be total on bit tables.
+
+\begin{definition}[Canonical completion]\label{def:completion}
+Given $G$ and the public data (program image, public initial memory, public output,
+$n$, $L=20$), define every virtual column of $z$ by its owner, in the acyclic order of
+E, Lemma~B: ROM fields and Router selectors by $\mathrm{ROM}(\mathrm{pc}[2{:}16](u),f)$
+(Shout); \texttt{next.X}$(u)=D.X(\mathrm{succ}(u))$ (Next); the register addresses
+$\mathrm{ra1},\mathrm{ra2},\mathrm{wa}$, \texttt{mode\_guard} and
+\texttt{static\_cause} by their definitions $F_{B,k}$ (R~5.10.1); $\mathrm{rv1},
+\mathrm{rv2},\mathrm{wv}$ by the register memory
+$\mathrm{Val}(k,o,t)=M_0(k,o)+\sum_{t'<t}\eq(k,\mathrm{wa}(t'))\,\mathrm{Inc}_{\rm reg}(o,t')$,
+as $\mathrm{rv}s(o,t)=\mathrm{Val}(\mathrm{ra}s(t),o,t)$ and
+$\mathrm{wv}=\mathrm{Val}(\mathrm{wa}(t),o,t)+\mathrm{Inc}_{\rm reg}(o,t)$; $\mathrm{xa}$,
+$b$, \texttt{and} and \texttt{ramaddr} by their definitions; $\mathrm{ramrv}$ by the RAM
+memory built from $M_0$ (public words and the committed PI window) and
+$\mathrm{Inc}_{\rm ram}$ at \texttt{ramaddr}; $\mathrm{rx},\mathrm{ly}$ by the Router
+tensors (R~5.3--5.4); padding columns of virtual-defined blocks are $0$; columns of
+$z$ outside every block are $0$. Every definition is a polynomial with $\F_2$
+coefficients in bits, so $z$ is bit-valued (E, Lemma~B).
+\end{definition}
+
+\begin{definition}[$R_\app$]\label{def:rapp}
+$R_\app(G)$ holds iff on the completion: every R2 and R128 row holds on every cycle;
+the committed $\mathrm{Inc}_{\rm ram}$ equals the store-routed increment table
+(R~5.5); and the boundary conditions $D.\mathrm{pc}(0)=0$, $D.\mathrm{cause}(0)=0$,
+$D.\mathrm{halt}(0)=0$, $D.\mathrm{halt}(T{-}1)=1$, $D.\mathrm{cause}(T{-}1)=3$ hold.
+\end{definition}
+
+Every other ``relation'' of the protocol (Twist, Shout, Router, Next, definition layers)
+is the \emph{definition} of a virtual column in Definition~\ref{def:completion}; its
+reduction proves that a claim on that column agrees with its definition. Section~\ref{sec:eei}
+shows that $R_\app(G)$ implies an execution of the program under the EEI (E).
+
+\subsection{Generic per-site facts}
+
+\begin{lemma}\label{lem:generic}
+Let $|\K|=2^{128}$. (a) \emph{Sumcheck round.} If the running claim is false and the
+prover sends any round polynomial in the compressed form $(c_0,c_2,\dots,c_d)$, the
+verifier reconstructs $c_1$ from the claim, so the sent polynomial differs from the true
+one; the next claim is false except on at most $d$ challenges. (b) \emph{Independent
+batching.} A vector of false-or-true claims, all absorbed before independent uniform
+$\gamma\in\K^m$ (or $\gamma_0=1$ and $\gamma_1..\gamma_{m-1}$ uniform), with at least
+one false: the combination is false except with probability $1/|\K|$. (c) \emph{MLE
+identity test.} A nonzero multilinear polynomial in $k$ variables fixed before a uniform
+point vanishes there with probability at most $k/|\K|$. (d) \emph{Intersection.} If
+several false claims share one challenge and the defect survives only if \emph{all} of
+them become true, the bad set is contained in the bad set of any one of them, so the
+loss is the maximum, not the sum.
+\end{lemma}
+\begin{proof}
+(a) $c_1$ is determined by $g(0)+g(1)=$ claim (characteristic two), so a false claim
+forces $g\ne g_{\rm true}$; Schwartz--Zippel on the degree-$\le d$ difference. (b) Fix
+a nonzero residual coordinate and condition on the others; one value cancels; with
+$\gamma_0=1$, if only coordinate $0$ is false nothing cancels. (c) Schwartz--Zippel with
+total degree $k$. (d) Set inclusion.
+\end{proof}
+None of these facts divides by a public weight or a challenge, so no nonzero
+condition on challenges is needed anywhere in the frontend (R~5.1 states this for the
+Gruen factorization; it holds for every stage).
+
+\subsection{Virtual Spartan (self-contained)}\label{sec:spartan}
+
+\emph{Input:} the R1CS part of $R_\app$: $R_t(u,\mathrm{row})=(\tilde A_t\tilde B_t+\tilde C_t)(u,\mathrm{row})=0$
+for $t\in\{2,128\}$, all rows and cycles (characteristic two). \emph{Output:} the 30 claims
+$Z_b=\widetilde Z_b(r_y[0..k_b)\Vert r_u)$, one per block, routed by R~5.1 step 9. R2 has
+$7$ row variables ($84\le2^7$ rows) and R128 has $5$ ($23\le2^5$). Write
+$H_t=\sum_{u,\mathrm{row}}\eq(\tau_u,u)\eq(\tau_t,\mathrm{row})R_t(u,\mathrm{row})$, the
+multilinear extension of $R_t$ at $(\tau_u,\tau_t)$.
+
+\emph{Order (``cycles first for F2'').} $\tau\in\K^{n+12}$; the F128 row phase
+(5 rounds, claim $0$, ending at $r_{128}$ with $c_{128}$); $\lambda$; one joint cycle phase
+over $u$ ($n$ rounds) of
+$\sum_u\eq(\tau_u,u)[\lambda\sum_{\mathrm{row}}\eq(\tau_2,\mathrm{row})R_2(u,\mathrm{row})+e_{128}R_{128}(u,r_{128})]=c_{128}$
+with the F2 rows unbound; the prover sends $S_2,a_{128},b_{128},c_{128}$ and the verifier
+checks $f=\eq(\tau_u,r_u)(\lambda S_2+e_{128}(a_{128}b_{128}+c_{128}))$; the F2 row phase
+(7 rounds) of $\sum_{\mathrm{row}}\eq(\tau_2,\mathrm{row})R_2(r_u,\mathrm{row})=S_2$, ending
+with $a_2,b_2,c_2$ and the check $f_2=\eq(\tau_2,r_2)(a_2b_2+c_2)$; $\rho\in\K^6$; the inner
+phase (10 rounds); the segment split.
+
+\begin{lemma}[Spartan]\label{lem:spartan}
+The sites and losses are: $\tau$ ($n+12$; the intersection bound gives $n+7$); F128 row
+rounds $\times5$ ($3$); $\lambda$ ($1$); cycle rounds $\times n$ ($3$); F2 row rounds
+$\times7$ ($3$); $\rho$ ($1$); inner rounds $\times10$ ($2$); the segment split is an
+identity. $\sum L=4n+70$. The same multiset of sites, hence the same total, arises for any
+binding order of the $n+12$ outer variables whose rounds have degree at most $3$ and in
+which $\lambda$ is drawn after both claims it combines are fixed.
+\end{lemma}
+\begin{proof}
+If some $R_t\ne0$, $H_t$ is a nonzero multilinear polynomial in $n+7$ or $n+5$ variables;
+escape needs every nonzero $H_t$ to vanish at $\tau$, probability at most $(n+7)/|\K|\le
+(n+12)/|\K|$ (Lemma~\ref{lem:generic}(c),(d)). Every outer summand is
+$\eq\cdot(\tilde A\tilde B+\tilde C)$, of degree $\le3$ per variable; in the joint cycle
+phase it is, for each $u$, a sum of $2^7+1$ such products, still degree $3$; so every outer
+round costs $3$ (Lemma~\ref{lem:generic}(a)). $\lambda$ is drawn after $c_{128}$ is fixed;
+the true cycle sum is $G(\lambda)=\lambda H_2+e_{128}T_{128}$ with
+$T_{128}=\sum_u\eq(\tau_u,u)R_{128}(u,r_{128})$, and $G(\lambda)-c_{128}$ is affine in
+$\lambda$ and nonzero whenever $H_2\ne0$ or $c_{128}\ne e_{128}T_{128}$, so the loss is
+$1$. A false cycle claim that survives its rounds makes the final check force a wrong
+$S_2$ or a wrong $(a,b,c)_{128}$; no division by $\eq(\tau_u,r_u)$ is needed (if it is
+$0$ the true value is $0$ too). A wrong $S_2$ survives the F2 row rounds only on a root and
+otherwise forces a wrong $(a,b,c)_2$. The six values are absorbed before $\rho$ (loss $1$);
+the inner sumcheck $\sum_y(\sum\rho_{t,M}\tilde M_t(r_t,y))\tilde z(r_u,y)$ has degree $2$.
+Finally $\tilde z(r_u,r_y)=\sum_b\eq(r_{y,\rm high}(b),\mathrm{base}_b/\mathrm{size}_b)Z_b$ is
+exact because blocks are aligned, disjoint, and $z$ is zero outside them;
+\texttt{public.output} and \texttt{const} are evaluated by the verifier.
+\end{proof}
+The implementation grinds $\lceil\log_2(n+12)\rceil$ bits at $\tau$ (\path{spartan.rs:40-41}),
+as specified.
+
+\subsection{Next and boundary (R~5.2)}
+
+\emph{Input:} the three \texttt{next.X} claims from Spartan. $\mu\in\K^3$ batches them
+(loss $1$). The sumcheck $\sum_{u'}\tilde K(r_u,u')\sum_X\mu_X\tilde D.X(u',\cdot)$ has
+degree $2$ ($n$ rounds, loss $2$ each); $\tilde K$ is the multilinear extension of
+$[\mathrm{succ}(u)=u']$, evaluated by the verifier in $O(n)$. \emph{Outputs:} Mosaic
+claims on $D.\mathrm{pc},D.\mathrm{cause},D.\mathrm{halt}$ at $r'$.
+\emph{Boundary:} one site of six elements, $\beta_{\rm pc}\in\K^4$, $\beta_{\rm cause}\in\K^2$.
+If $D.\mathrm{pc}(0,\cdot)\ne0$ its multilinear extension in the 4 bit variables is
+nonzero, and the Mosaic claim $\tilde D.\mathrm{pc}(\beta_{\rm pc}\Vert0)=0$ is false
+except with probability $4/|\K|$; the cause conditions cost $2$; the halt conditions are
+deterministic. Escape needs all false boundary claims to become true, so the site's loss
+is $\max(4,2)=4$ (Lemma~\ref{lem:generic}(d)). $\sum L=2n+5$.
+
+\subsection{Routers and the fresh increment point (R~5.3--5.5)}
+
+Each Router claim is reduced by one sumcheck whose summand is a product of public
+tensors (multilinear in $h,s,i,x,a'$), $\eq(r_t,t)$, and virtual columns; the per-group
+degrees are those of R~5.3--5.5: shift $h,s,i$ $2$ ($15$ rounds), $t$ $4$; load
+$h,x,a'$ $2$ ($12$), $t$ $4$; store $h,x,a'$ $2$ ($12$), $t$ $5$ (the extra factor is
+the committed gate $g=\texttt{memory\_access}$). In the shift relation
+$E_s(t)=\prod_{k<6}(1+s_k+b_k(t))$ is multilinear in $s$, so the $s$-rounds have degree
+$2$. The final values are sent and absorbed in the stated order and become claims of
+the owners listed in R~5.3--5.5. The \emph{fresh increment point}
+$(\nu_t,\nu_o)\in\K^{n+6}$ tests the table identity
+$\mathrm{Inc}_{\rm ram}=$ store-routed table: a nonzero difference is a nonzero
+multilinear polynomial in $n+6$ variables (loss $n+6$). The verifier's check
+$\tilde X_{\rm st}(r'_t,\xi)=(1+\xi_6)\mathrm{ramr\tilde v}+\xi_6\,\mathrm{r\tilde v2}$ is
+the exact multilinear interpolation in $x_6$. $\sum L=4n+30$, $4n+24$ and $6n+30$.
+
+\subsection{Twist (R~5.6--5.7)}
+
+\emph{RAM.} Read checking proves
+$\sum_{k,t}\mathrm{RA}(k,t)[\gamma_1\eq(\rho1_t,t)\mathrm{Val}_{\rho1}(k,t)+\gamma_2\eq(\rho2_t,t)\mathrm{Val}_{\rho2}(k,t)]$:
+$\gamma\in\K^2$ (loss $1$), $n$ cycle rounds of degree $3$, $L=20$ address rounds of
+degree $2$. The sent $\mathrm{Val}$ values are reduced by Val-evaluation,
+$\mathrm{Val}_q(r_k,r_t)-\tilde M_{0,q}(r_k)=\sum_{t'}\widetilde{\mathrm{LT}}(t',r_t)\mathrm{RA}(r_k,t')\mathrm{Inc}_q(t')$,
+batched by $\beta\in\K^2$ (loss $1$), $n$ rounds of degree $3$. These are identities of
+multilinear extensions of the Boolean-index definitions of Definition~\ref{def:completion};
+the verifier evaluates $\widetilde{\mathrm{LT}}$ and the public part of $M_0$ and turns
+the private window into Mosaic claims on PI. Outputs: Mosaic claims on PI and
+$\mathrm{Inc}_{\rm ram}$, and the address claims $\mathrm{RA}(r_t)$, $\mathrm{RA}(r')$
+on \texttt{ramaddr} with $\rho=r_k$. $\sum L=6n+2L+2=6n+42$.
+
+\emph{Register.} The claim list is assembled by the normative rule of R~5.6
+(Spartan's $\mathrm{rv1},\mathrm{rv2},\mathrm{wv}$; the store Router's $\mathrm{rv2}$;
+then DL-B's $\mathrm{rv1},\mathrm{rv2}$; exact duplicates of $c_1..c_4$ dropped, which is
+sound because a duplicate has the truth value of the kept claim). $\gamma\in\K^6$
+(loss $1$), $n$ cycle rounds of degree $3$ (for a $\mathrm{wv}$ claim the factor is
+$\mathrm{WA}\cdot(\mathrm{Val}+\mathrm{Inc})$, still degree $3$ with $\eq$), $5$ address
+rounds of degree $2$, $\beta$ one per value point (loss $1$), $n$ Val rounds of degree
+$3$. $\sum L=6n+12$. The identity holds for arbitrary claim lists; the proof is the same
+multilinear identity term by term.
+
+\subsection{Product trees, groups and merges (R~5.0)}\label{sec:trees}
+
+For address bits $a_0..a_{d-1}$ and $\rho\in\K^d$,
+$\mathrm{RA}_\rho(u)=\prod_t\eq(\rho_t,a_t(u))=\prod_t(1+\rho_t+a_t(u))$ on Boolean $u$
+for \emph{bit-valued} $a_t$, which the completion guarantees. A layer claim
+$\tilde V_l(r_i,r_u)=c$ is reduced by a degree-$3$ sumcheck over $(i,u)$
+($(\log_2D-l)+n$ rounds), the prover sends the two children, and $\sigma$ combines them
+by $(1+\sigma)\mathrm{left}+\sigma\,\mathrm{right}$: if the pair is wrong, this affine
+function of $\sigma$ is nonzero, so loss $1$. In a group of $m$ trees, $\gamma\in\K^m$
+batches the layer claims (loss $1$) and $\sigma\in\K^m$ (one site) gives each tree its
+own line; escape needs every wrong tree's line to vanish, loss $1$
+(Lemma~\ref{lem:generic}(d)). The leaf opening
+$c_0=\sum_{t<d}\eq(r_{\rm idx},t)(1+\rho_t+\tilde a_t(\rho''))+\sum_{d\le t<D}\eq(r_{\rm idx},t)$
+is an exact identity, deterministic. A group with $D=2^d$ costs
+$3(dn+d(d-1)/2)+2d$, whatever its tree count.
+
+\emph{Merge.} For $m$ claims on the same $\mathrm{RA}_\rho$ (same ordered bit columns
+and same $\rho$), $\gamma_0=1$ and $\gamma_1..\gamma_{m-1}$ (one site, loss $1$ by
+Lemma~\ref{lem:generic}(b)), then
+$\sum_u W(u)\mathrm{RA}_\rho(u)$ with $W=\sum_c\gamma_c\eq(r_c,\cdot)$ of degree $2$
+($n$ rounds, loss $2$). The final check $e=(\sum_c\gamma_c\eq(r_c,r^*))\cdot a$ and the
+claim $\widetilde{\mathrm{RA}}_\rho(r^*)=a$ are exact. Merging requires identical bits
+and $\rho$, so it never identifies two different functions.
+
+\subsection{Definition layers (R~5.10)}\label{sec:dl}
+
+\emph{Broadcast layer.} Inputs $c_i$ on blocks $B_i$ at $(\rho_i\Vert r_i)$.
+$\gamma\in\K^m$ (loss $1$). The sumcheck
+$\sum_u\sum_i\gamma_i\eq(r_i,u)\sum_{k<u_{B_i}}\eq(\rho_i,k)F_{B_i,k}(\tilde z(u))$ has
+degree $3$ ($F$ has degree $\le2$ in the column MLEs; loss $3$ per round), and on
+Boolean $u$ the summand is $\sum_k\eq(\rho_i,k)V_{B_i,k}(u)$ because padding columns are
+$0$ by definition. The prover sends $\zeta_c$ for every $c\in S$ (all absorbed), the
+verifier checks the final identity with $\zeta_{\rm const}=1$, and then draws one
+$\kappa_{lw}\in\K^{lw}$ per distinct virtual source width, after grinding
+$\lceil\log_2lw\rceil$ bits.
+
+\begin{lemma}[One $\kappa$ per width]\label{lem:kappa}
+Suppose the final identity passed but the defect survived the rounds. Then some
+$\zeta_c$ is wrong. If $c$ is committed, its Mosaic claim is false with no challenge. If
+the wrong values lie in virtual blocks $B_1..B_m$ of width $lw$, each
+$P_j(\kappa)=\sum_k\eq(\kappa,k)(\zeta_{B_j,k}-\tilde z_{B_j,k}(r'))$ is a nonzero
+multilinear polynomial fixed before $\kappa_{lw}$, and the defect is lost at this site
+only if \emph{every} $P_j(\kappa_{lw})=0$ (and no other block or committed column is
+wrong). Hence the site's loss is $lw$, independent of $m$.
+\end{lemma}
+\begin{proof}
+Lemma~\ref{lem:generic}(c),(d): the bad event is contained in $\{P_1(\kappa_{lw})=0\}$.
+All source values precede all $\kappa$ draws (R~5.10.2 steps 3 and 5), so the
+$P_j$ do not depend on $\kappa$.
+\end{proof}
+In the base execution argument the $\kappa$ sites are $\kappa_7,\kappa_6$ (DL-A), $\kappa_7,\kappa_6$
+(DL-B) and $\kappa_7$ (DL-C), each with $3$ grinding bits.
+
+\emph{Bitwise layer.} Exactly one input claim (the \texttt{and} $Z_b$); the sumcheck
+$\sum_{k,u}\eq((\rho,r),(k,u))\,\widetilde{\mathrm{xa}}(k,u)\,\tilde b(k,u)$ has degree
+$3$ in all $6+n$ variables; no batching and no $\kappa$. It is sound only if the
+\texttt{and} block is $V_k=\mathrm{xa}_k\cdot b_k$ with $\mathrm{xa}_k$, $b_k$ at
+$\mathrm{base}+k$ over the full width; the layer builder, shared by prover and
+verifier, asserts exactly this (\path{dl.rs:106-120}).
+
+\subsection{Shout (R~5.8)}
+
+$\gamma\in\K^9$ (loss $1$) batches the nine ROM-block and selector claims;
+$\sum_{k,t}\mathrm{RA}(k,t)W(k,t)$ with $W=\sum_i\gamma_i\eq(r_{ti},t)\mathrm{Val}_i(k)$ has
+degree $2$ in $k$ ($14$ rounds) and in $t$ ($n$ rounds). The verifier computes
+$\mathrm{Val}_i(r_k)$ from the public program words. Output $\mathrm{RA}(r_k,r'_t)$ goes
+to a $D=16$ product tree whose leaves are Mosaic claims on the committed
+$\mathrm{pc}[2..15]$. $\sum L=2n+29$ plus $12n+26$ for the tree.
+
+\subsection{Mosaic and the width-1 PCS seam (R~7)}
+
+\emph{Mosaic.} For every component $p_i=G(\cdot\Vert s_i)$,
+$\tilde p_i(r)=\tilde G(r\Vert s_i)$ by multilinear interpolation, without any
+requirement on unused slots of $G$. $\alpha\in\K^{73}$ (loss $1$) and a degree-$2$
+sumcheck over $n+8$ variables (loss $2$ each). Output: the bit claim $\tilde G(r_G)=v_G$,
+$r_G\in\K^{n+8}$. \emph{Seam.} The PIOP has no ring switch of its own: the bit claim goes to the
+binary-source opening at word width $\ell=1$, whose carrier field switch is the only switch
+(Lemma~\ref{lem:switch}: with $G(s\Vert i)=\operatorname{bit}_s(d_i)$ the width-1 word claim at
+$(r_{\rm lo}\Vert r_{\rm hi})=r_G$ is exactly $\tilde G(r_G)$, and the carrier map adds no random
+test).
+
+\subsection{Composition of the frontend}\label{sec:fe-compose}
+
+\begin{theorem}[Frontend segment]\label{thm:frontend}
+Fix any bit table $G$ with $R_\app(G)$ false, and the public statement. In the
+stage order of R~5.9, with the routing of R~5.0 (pool, direct hand-over, exhaustion),
+the frontend segment satisfies the hypotheses of Lemma~\ref{lem:defect} with the per-site
+losses of Table~\ref{tab:fe-ledger}: the defect is present before $\tau$, every site's bad
+set is bounded uniformly over prover messages, and a passing transcript whose final claim,
+Mosaic's bit claim $\tilde G(r_G)=v_G$, is true on $G$ has no pending false claim. Consequently the
+interactive error is at most $\sum_sL_s/2^{128}=(103n+418)/2^{128}$ and, in the ROM, (B2)
+of Theorem~\ref{thm:block} holds for these addresses (squeeze runs) with
+$\alpha_a=2^{-b_a}\sum_{s\in a}L_s/2^{128}\le2^{-128}$ (Tables~\ref{tab:fe-ledger} and
+\ref{tab:fe-runs}).
+\end{theorem}
+\begin{proof}
+The defect is the disjunction ``some pending claim is false, or some untested part of
+$R_\app$ is false''. Before $\tau$ either the R1CS residual is nonzero (tested by
+Spartan), the increment table differs (tested by $\nu$), or a boundary condition fails
+(tested by the boundary site); each persists untouched until its test.
+\emph{Acyclic flow.} By E, Lemma~B and the claim-flow table of R~5.9, a stage only
+consumes claims produced earlier. \emph{Absorption.}
+Every claim is absorbed before the coefficient that batches it. A verifier-path audit of the
+implementation confirms this at every stage; in Spartan, $c_{128}$ is fixed by the last F128
+round before $\lambda$, $S_2$ and $(a,b,c)_{128}$ are received before the F2 rounds, all six
+values before $\rho$, and the $Z_b$ before the segment split (\path{spartan.rs:758-812}); the
+grinding nonce of each $\sigma$ (\texttt{G\_SIGMA}) only adds an absorption. Batched claims inside a squeeze run are the same:
+the run's later sites batch claims that were absorbed before the run started. \emph{Exhaustion.} Every virtual claim is taken by its
+owner, single-claim stages reject any other count, the pool must be empty after Shout,
+and every committed claim reaches Mosaic. Hence no false claim can be discarded without a
+challenge. \emph{Per stage} the preceding subsections show that a false input claim
+yields a false output claim except on the listed bad sets, uniformly in prover messages.
+At the end only Mosaic's bit claim $\tilde G(r_G)=v_G$ remains, which is the opening's
+word-width-1 claim; if it is true on $G$ there is no defect.
+Lemma~\ref{lem:defect} gives the interactive bound; the ROM statement is the same bad
+sets with gates, each depending only on the prefix and the fixed $G$.
+\end{proof}
+
+\paragraph{What the theorem does not cover.} The statement binding of R~8 items 2--6
+(parameter-set identity, program digest, public-memory digest, public output, PCS
+commitment) is not in the frontend crate: it absorbs the domain separator (R2) and an
+opaque caller string (\path{protocol.rs:310-327}).
+Theorem~\ref{thm:frontend} holds for the \emph{specified} transcript; it applies to the
+composed system once the composed prover and verifier absorb those items before $\tau$ (R2,
+Section~\ref{sec:changes}).

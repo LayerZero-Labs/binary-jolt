@@ -1,0 +1,414 @@
+\section{BitZ: the M product relation}\label{sec:bitz}
+
+\paragraph{Scope.} This section analyses the BitZ specification \path{specs/binary-jolt/bitz.md}, cited as
+``A~x''. Its stage M9$'$ (stage~5b of M~M11) proves the M table's product relation by three steps:
+\begin{itemize}[leftmargin=*]
+\item the prime-field zerocheck fpcheck (\path{crates/binary-jolt/src/fpcheck/}, design A);
+\item BitZ's commitment-side core (\path{crates/binary-jolt/src/bitz/}): Round~1, the batched grand-product GKR
+  and the post-GKR sumcheck (BitZ, ePrint 2026/2141, Construction~4.4, Theorem~4.7, Lemma~4.3, Lemma~6.3);
+\item a split of BitZ's bit claim into four word claims.
+\end{itemize}
+
+\paragraph{What M9$'$ adds.} M9$'$ adds no committed data, no PCS instance and no lattice instance: the M table, the
+definitions, M-Spartan, the M Router with coverage, DL-M1, DL-M2, Trees~M, the layout of $G$, the PCS and every SIS
+instance are those of Section~\ref{sec:mext}. The parameter set carries BitZ's profile (A~M12$'$; below). Every
+figure below is the ledger's; the totals per configuration are in Sections~\ref{sec:rv64imac} and~\ref{sec:kind1}.
+
+\subsection{The relation and its binding}
+
+For every row $j$ of the $2^\ell$-row M table, M9$'$ proves $A(j)B(j)=LO(j)+2^{64}HI(j)$ over $\Z$, with
+$A=\sum_{f<64}2^fa_f$ and $B$, $LO$, $HI$ likewise, on the $z_M$ words $a,b,lo$ (DL-M2) and $hi$ (DL-M1). This is the
+product relation of Definition~\ref{def:rapp-m}.
+
+\begin{lemma}[Binding]\label{lem:bz-binding}
+Fix the extracted $G$. The bit matrix of M9$'$ is $(a,b,lo,hi)$ of the canonical completion
+(Definition~\ref{def:completion}, extended in Section~\ref{sec:mext-rapp}). It is bit-valued, and it is a function of
+$G$ and the public statement only. In particular it is fixed before every challenge of M9$'$, including Round~1's
+seed, which is BitZ's premise for $\kappa_0$ (proof of Theorem~4.7: the bits are fixed before $q'$ is sampled).
+The canonical completion contains no prover message sent after $G$'s commitment, so $\kappa_0$ rests on the same
+premise as every Schwartz--Zippel term of the frontend and adds no assumption.
+\end{lemma}
+\begin{proof}
+The words are $\F_2$ polynomials in committed bits and Router columns (M5), and the Router columns are CPU columns at
+$\tau(j)$. All of them are functions of $G$ and the public ROM, and bits on the extracted table
+(Lemma~\ref{lem:im-bool}). In particular the Router columns are functions of the committed $\tau$ and of the CPU
+completion, itself a function of the committed trace: no message the prover sends after the commitment enters
+them. $G$'s commitment is absorbed before the frontend's first challenge. No commitment is added:
+the words are bound through $G$ and their definitions, and their claims are discharged against the definitions by
+DL-M2 and DL-M1 (Lemma~\ref{lem:mlayers}).
+\end{proof}
+
+\subsection{fpcheck over $\F_p$}
+
+Let $p=2^{128}-2^{32}+22537$ (fp128). Design A has two constraints of degree~2 on six integer inputs:
+$c_0=AB-L$ with $L=LO+2^{64}HI$, and the parity row $c_1=a_0b_0-lo_0$.
+
+\begin{lemma}[Exactness modulo $p$]\label{lem:bz-exact}
+On bit-valued words, $c_0(j)\equiv c_1(j)\equiv0\pmod p$ implies $c_0(j)=c_1(j)=0$ over $\Z$.
+\end{lemma}
+\begin{proof}
+The residual $h=AB-L$ lies in $[-(2^{128}-1),(2^{64}-1)^2]$. Since $p>(2^{64}-1)^2$ and $2p>2^{128}$, the only
+nonzero multiple of $p$ in that range is $-p$. If $h=-p$, then $L=AB+p$. Because $p$ is odd, $lo_0=a_0b_0\oplus1$, so
+$c_1=\pm1$, which is not $0$ modulo $p$. Finally, $|c_1|\le1<p$.
+\end{proof}
+
+The parity row is load-bearing. Without it, the alias $L=AB+p$ is accepted (A~M14$'$, tested).
+
+\begin{lemma}[fpcheck]\label{lem:bz-fpcheck}
+Fix the table. Suppose some row has $c_0\ne0$ or $c_1\ne0$ modulo $p$. Then, outside losses $\ell+1$ ($\beta_1\Vert\tau$)
+and $3$ per round ($\ell$ rounds), the verifier's six output claims $\widetilde{in}_k(r)=v_k$ are not all true.
+Every loss here is over $|C|=p$.
+\end{lemma}
+\begin{proof}
+$\beta_1$ batches the two constraints (loss 1). $\sum_j\eq(\tau,j)C(j)$ is multilinear of degree $\ell$ in $\tau$ and
+nonzero when $C\not\equiv0$ on the cube, so it costs loss $\ell$ (Lemma~\ref{lem:generic}). Each round polynomial has
+degree $3=\deg(\eq\cdot C)$. The final check evaluates $\eq(\tau,r)C(v)$ itself.
+\end{proof}
+
+The combination $\rho_1,\dots,\rho_5$ draws one $\F_p$ site of loss 1. It turns the six claims into one linear claim
+on the $256\cdot2^\ell$ bits, $\sum_{w,f}\omega_{w,f}\,\widetilde{bit}_{w,f}(r)=\mu$ over $\F_p$.
+
+\subsection{BitZ Round 1, GKR and the split}
+
+The bits form $2^t$ rows by $2^s$ columns, $t+s=\ell+8$ (A~M9$'$ step~4), with $t$ given by the $t$ rule of
+A~M12$'$ for $2^{\ell+8}$ bits,
+\[t=\min\bigl(\mathrm{clamp}(\ell+8-13,\,r_1,\,23),\ \ell+8\bigr),\qquad s=\ell+8-t:\]
+$t=\min(r_1,\ell+8)$ up to $2^{r_1+13}$ bits ($\ell\le r_1+5$), then $s=13$ up to $2^{36}$ bits ($t\le23$), and
+beyond, $t=23$ while the folds grow again (Section~\ref{sec:rv64imac}). Here $r_1$ is a field of the parameter set
+(A~M12$'$): the verifier takes it from its own parameter set, never from the proof or the environment, and the
+stage's label binds $t$ and $s$. The figures below are for the selected $r_1=17$; the next subsection gives the
+admitted range. BitZ's row and fold images are powers of binary-jolt's pinned generator $g$ of $\K^*$ (order
+$2^{128}-1$, all nine prime factors checked).
+
+\begin{lemma}[BitZ, Round 1]\label{lem:bz-round1}
+Suppose the linear claim is false. Then, outside the events below, BitZ's output claim
+$\widetilde{bits}(\beta\Vert\alpha_c)=b_v$ is false:
+\begin{enumerate}[label=(\roman*),leftmargin=*]
+\item \emph{Projection.} $q'$ is drawn from the seed among the primes of $[2^a,2^{128-t})$. A wrong
+  $\mu'\in\Z$, even one that is right modulo $p$, survives with probability at most
+  $\kappa_0=\lfloor\log_2N/a\rfloor/|P|+2^{-148}$, where:
+  \begin{itemize}[leftmargin=*]
+  \item $N=2^{1+(t+s)+256}\ge2\cdot2^{t+s}(p-1)^2$;
+  \item $|P|$ is bounded from below by Dusart's bounds;
+  \item $a$ is chosen to minimise $\kappa_0$ (BitZ Lemma~4.3; \path{bitz::prime::round1_params});
+  \item $2^{-148}=2^{12}\cdot4^{-80}$ bounds the probability that Miller--Rabin accepts a composite $q'$ anywhere in
+    the search ($2^{12}$ candidates, 80 rounds each).
+  \end{itemize}
+  The candidates are fresh uniform odd numbers in $[2^a,2^{128-t})$ from a SHA3-256 counter stream of the seed.
+  $q'$ is uniform over $P$ only if that stream is modelled as a random oracle, a second one besides the transcript
+  sponge (classical XOF-ROM for both). A search that finds no prime in $2^{12}$ candidates (probability below
+  $2^{-140}$) makes the prover fail; it affects completeness only.
+  At $t=17$, $(a,b)=(96,111)$ and $\kappa_0=2^{-103.75}$; at $t=16$ ($\ell=8$),
+  $2^{-104.74}$.
+\item \emph{Exponent step.} There is no error. The verifier range-checks every fold to $[0,(q'-1)2^t]$, and
+  $(q'-1)2^t<2^{128}-1=\mathrm{ord}(g)$, so the exponent equality is one over $\Z$ (BitZ eq.~(45)).
+\item \emph{GKR} (BitZ Lemma~6.3). $\zeta$ has loss $s$; each degree-3 round has loss 3; each line challenge $\beta$
+  has loss 1.
+\item \emph{Post-GKR sumcheck.} Each of its $t$ degree-2 rounds has loss 2.
+\end{enumerate}
+\end{lemma}
+\begin{proof}
+This is BitZ Theorem~4.7 for a prime-field claim ($k=0$ in Lemma~4.3), instantiated on binary-jolt's sumcheck
+conventions. The binding premise is Lemma~\ref{lem:bz-binding}. The round order inside a layer
+(\path{bitz::gkr::layer_order}) is part of the protocol and changes no loss.
+\end{proof}
+
+\begin{lemma}[Split]\label{lem:bz-split}
+Write BitZ's point as $(f\Vert\sigma\Vert r')$, with a 6-coordinate bit point, a 2-coordinate word selector and the
+$\ell$-coordinate M-row point. If $b_v$ is false and $\sum_w\eq(\sigma,w)v_w=b_v$, then some word claim
+$\widetilde W_w(f\Vert r')=v_w$ is false. There is no challenge and no loss.
+\end{lemma}
+\begin{proof}
+By multilinearity, $\widetilde{bits}(f\Vert\sigma\Vert r')=\sum_w\eq(\sigma,w)\widetilde W_w(f\Vert r')$.
+\end{proof}
+
+\begin{proposition}[M9$'$]\label{prop:bz-m9}
+Fix the extracted table and its completion. Suppose some M row violates $AB=LO+2^{64}HI$. Then some output word claim
+($\tilde a,\tilde b,\widetilde{lo}$ for DL-M2, $\widetilde{hi}$ for DL-M1, at one point) is false, outside these
+events:
+\begin{itemize}[leftmargin=*]
+\item the $\F_p$ losses $(\ell+1)+3\ell+1$;
+\item $\kappa_0$;
+\item the $\K$ losses $s+3\bigl(t(t-1)/2+ts\bigr)+t+2t$.
+\end{itemize}
+Every site of M9$'$ is preceded by a prover message or a grinding nonce, so each is its own squeeze run. With its
+grinding, each run has per-query rate at most $2^{-128}$.
+\end{proposition}
+\begin{proof}
+Chain Lemmas~\ref{lem:bz-exact}, \ref{lem:bz-fpcheck}, the combination, \ref{lem:bz-round1} and \ref{lem:bz-split}.
+
+Per query, the sites price as follows:
+\begin{itemize}[leftmargin=*]
+\item An $\F_p$ site of loss $L$ grinds the least $b$ with $p\,2^b\ge L\,2^{128}$. This is one bit more than over $\K$
+  exactly when $L$ is a power of two: $\rho$ grinds 1 bit, and $\beta_1\Vert\tau$ at $\ell=15$ grinds 5.
+\item The seed grinds $\lceil128+\log_2\kappa_0\rceil$ bits (25 at $t=17$).
+\item The $\K$ sites follow BitZ's ledger: $\lceil\log_2s\rceil$ for $\zeta$, 2 bits per GKR round, 1 bit per
+  post-GKR round, and 0 for $\beta$.
+\end{itemize}
+The ledger checks $L_{\rm run}2^{128}\le|C|\,2^{\rm gate}$ exactly for every run.
+\end{proof}
+
+The seed's proof of work is a multi-way search (installed by \texttt{jt::prover}); it keeps the proof bytes unchanged
+and changes no soundness term.
+
+\subsection{Parameter set}
+
+The parameter-set identity frames BitZ's profile among its fields, with $(n,L,\ell)$, $\ell'$ (A~M16), the circuit
+manifest digest and the PCS identities (A~M12$'$); its tag, spec version and separator are the protocol's
+(Sections~\ref{sec:rv64imac} and~\ref{sec:kind1}). The BitZ profile is $r_1$ (u64 LE) followed by the method (one
+byte: Round~1 $=1$, Method~2 $=2$). The parameter sets admit $12\le r_1\le20$ with Round~1; anything else is a
+parameter error on both sides. Here $t\ge8$ keeps whole M rows in every column, and the $t$ rule's cap $T_{\max}=23$
+bounds the verifier's $2^t$ row images and the seed's grinding; the size $t+s=\ell+8$ does not depend on $r_1$. The
+ledger checks the per-query target (every squeeze run at $\le2^{-128}$, grinding counted) at every site for every
+admitted $r_1$ with the $t$ rule, every nonempty operation-set class, $9\le n\le32$ and $1\le\ell\le n-1$, and with a
+pair table (A~M16: the pair stage at the $t$ rule's shape for $2^{\ell'+7}$ bits, the single table as below) for the
+full set and $\{\mathrm{MUL},\mathrm{MULHU}\}$, $L_{\min}\le\ell\le n-1$, $L_{\min}\le\ell'\le n$
+(Section~\ref{sec:rv64imac} gives the count). $\kappa_0$ depends on the shape: on $t$, and on $\ell$ through $\log_2N$. The
+selected profile is $r_1=17$ with Round~1. BitZ adds no other digest and changes no tag (A~M12$'$).
+
+\paragraph{Method~2.} BitZ's Method~2 (Remark~A.1) would remove $\kappa_0$ and its grinding. The BitZ core
+implements both methods, and the profile's method byte carries the choice; the product stage is specified with
+Round~1 only, so a profile with Method~2 is a parameter error (A, open question~1).
+
+\subsection{The frontend error with BitZ}
+
+In Theorem~\ref{thm:frontend-m} the product stage is M9$'$ (Proposition~\ref{prop:bz-m9}), and the interactive error
+is $\kappa_0+\Sigma L/2^{128}$, with $\Sigma L$ taken without $\kappa_0$. M9$'$'s own loss is $4\ell+2$ over $\F_p$
+and $\Lambda(t,s)=s+3\bigl(t(t-1)/2+ts\bigr)+3t$ over $\K$ (Proposition~\ref{prop:bz-m9}); an operation set without a
+division has $\Sigma L-4$, and $P=0$ has no product stage. The closed forms per protocol are in
+Sections~\ref{sec:rv64imac} and~\ref{sec:kind1}.
+
+Every site of M9$'$ is its own squeeze run, and without a pair table DL-M1's $\gamma$ follows M9$'$'s word values
+and is fresh.
+
+With M operations the single-copy frontend error is dominated by the Round~1 projection $\kappa_0$ ($2^{-103.75}$ at
+$t=17$, $2^{-97.82}$ at $t=23$):
+\begin{itemize}[leftmargin=*]
+\item it is reported, not gated;
+\item the gate (every squeeze run at $\le2^{-128}$ per query, grinding counted) holds;
+\item its figures per configuration are in Sections~\ref{sec:rv64imac} and~\ref{sec:kind1}.
+\end{itemize}
+
+\paragraph{Proof size.} The folds dominate: $2^s$ words of 16 bytes, i.e.\ 128~KB at $s=13$, the most the $t$ rule
+allows up to $2^{36}$ bits (A~M12$'$).
+
+\paragraph{Verifier cost.} Per BitZ instance (design C runs a second one, A~M16.6), besides its sumchecks, the
+verifier computes $2^t$ row images and $2^s$ fold images (fixed-base exponentiations in $\K$), builds the claim's
+$2^t$ row weights and reads the $2^s$ folds: $O(2^s+2^t)$ work. The $t$ rule bounds it: at most $2^{13}$ folds up to
+$2^{36}$ bits and at most $2^{23}$ row images per instance; beyond $2^{36}$ bits the folds grow again ($s=16$ at
+$2^{39}$ bits).
+
+\subsection{Design C: the pair table (A~M16)}\label{sec:bitz-pairs}
+
+Design C moves MUL/MULHU pairs on equal operands out of the M table into a pair table of $2^{\ell'}$ slots: slot
+$j<2^{\ell'-1}$ points at pair row $j$'s MUL cycle $\tau'(j)$, slot $j+2^{\ell'-1}$ at its MULHU. Only $\tau'$ is
+committed (component P.T, 32 bits per slot); the blocks PX, PY, PW, PK are the M Router's sources ($\mathrm{rv}_2$,
+$\mathrm{rv}_1$, $\mathrm{wv}$, rom3) read at $\tau'$. The single table is the M table of Section~\ref{sec:mext},
+for every other M cycle. Without a pair table ($\ell'=0$) the proof is that of M9$'$ unchanged.
+
+\begin{lemma}[Layout and PCS]\label{lem:bc-layout}
+With $L_{\min}\le\ell'\le n$ and $\ell\le n-1$, $n_G\in\{n+8,n+9\}$, so $N=2^{n_G-7}$ is one of the certified
+\texttt{wide-c-v1} rows $2^{18},\dots,2^{26}$ for $17\le n\le24$ (for larger $n$: Section~\ref{sec:bitz-sizes}). No PCS
+row, SIS instance or catalog entry is added.
+At $(n,\ell,\ell')=(24,8,22)$: $n_G=32$, $N=2^{25}$.
+\end{lemma}
+\begin{proof}
+The used bits are at most $236\cdot2^n+32\cdot2^{\ell'}+416\cdot2^{\ell}+1024<512\cdot2^n$ (alignment included, since
+every component size is a power of two placed in descending order). $\ell'$ is part of the parameter-set identity
+(A~M12$'$, M16.1), absorbed with the statement before the commitment, and fixes the layout.
+\end{proof}
+
+\begin{lemma}[Two-to-one reduction and the point checks]\label{lem:bc-point}
+Let the pair stage's BitZ end at $(f\Vert\sigma\Vert r)$ with word values $v_x,v_y,v_{lo},v_{hi}$, and let $\beta$ be
+drawn after them. Let $D_x=\mathrm{PX}(\cdot,\cdot\Vert1)-\mathrm{PX}(\cdot,\cdot\Vert0)$, $D_y$ likewise,
+$D_{k0}=\mathrm{PK}(\cdot,\cdot\Vert0)-\eq(\cdot,\mathrm{MUL})$ and $D_{k1}=\mathrm{PK}(\cdot,\cdot\Vert1)-\eq(\cdot,\mathrm{MULHU})$.
+If the four claims $\mathrm{PX}(f,r\Vert\beta)=v_x$, $\mathrm{PY}(f,r\Vert\beta)=v_y$,
+$\mathrm{PW}(f,r\Vert\beta)=(1+\beta)v_{lo}+\beta v_{hi}$, $\mathrm{PK}(\rho_k,r\Vert\beta)=(1+\beta)\eq(\rho_k,\mathrm{MUL})+\beta\eq(\rho_k,\mathrm{MULHU})$
+are true, then outside an event of probability $1/|\K|$ (at $\beta$) the values at $r\Vert0$ and $r\Vert1$ are as
+claimed; and if some $D_i\not\equiv0$, then outside the events below all four $D_i$ cannot vanish at the point:
+loss $+1$ on each of BitZ's $t$ post-GKR rounds and on layer~0's $s$ column rounds.
+\end{lemma}
+\begin{proof}
+Each claim is $(1+\beta)a_0+\beta a_1=(1+\beta)c_0+\beta c_1$ with $(a_0,a_1)$ the true values at $r\Vert0$,
+$r\Vert1$ and $(c_0,c_1)$ the claimed ones, all fixed before $\beta$. A false pair gives a nonzero polynomial of
+degree 1 in $\beta$; the prover needs that claim true, so the bad set is at most one value. For the point, combine
+$D(\sigma,f,r)=\sum_i\eq(\sigma,i)D_i(f,r)$: multilinear, fixed by the extracted $G$ (Lemma~\ref{lem:bz-binding}'s
+argument applies to PX, PY, PW, PK), nonzero iff some $D_i$ is, and zero at BitZ's point if all $D_i$ vanish there.
+Round by round, each coordinate zeroes the restriction with probability at most $1/|\K|$. The coordinates are drawn
+by the post-GKR rounds ($f$, $\sigma$, the low $t-8$ bits of $r$) and layer~0's column rounds ($\alpha_c$, the high
+$s$ bits of $r$), whose losses become $2+1$ (ground 2 bits) and $3+1$ (within 2 bits).
+\end{proof}
+
+\begin{proposition}[Pair table]\label{prop:bc-pairs}
+Fix the extracted $G$. Suppose an M cycle covered by the pair table is computed wrongly, or a slot points at a cycle
+of the wrong kind. Then some claim reaching DL-B's Router, Trees~M or Mosaic is false, outside the events of
+Proposition~\ref{prop:bz-m9} at $\ell'-1$ rows (the pair stage's fpcheck and BitZ, its seed $\kappa_0$ at the $t$
+rule's shape for $2^{\ell'+7}$ bits), Lemma~\ref{lem:bc-point}, and the Router's and trees' losses
+(Section~\ref{sec:mext}).
+\end{proposition}
+\begin{proof}
+Kinds: $D_{k0}\equiv D_{k1}\equiv0$ makes every low slot a cycle whose instruction is MUL and every high slot one
+whose instruction is MULHU ($k$ is rom3 at the fetch; a slot at a non-normal such cycle has $g_m=0$ and covers
+nothing). Operands: $D_x\equiv D_y\equiv0$ gives both cycles of a pair row the same $(\mathrm{rv}_1,\mathrm{rv}_2)$.
+Product: Proposition~\ref{prop:bz-m9} on $(X,Y,W_{lo},W_{hi})$ gives $XY=W_{lo}+2^{64}W_{hi}$ on every pair row, so
+the MUL's rd is the low and the MULHU's rd the high half of one unsigned product of their common operands. If the
+word values are false, the four claims are false at $r\Vert0$ or $r\Vert1$ (Lemma~\ref{lem:bz-split}) and stay
+false at $r\Vert\beta$ outside Lemma~\ref{lem:bc-point}'s event.
+\end{proof}
+
+\begin{lemma}[Single-table row merge]\label{lem:bc-merge}
+After DL-M2, with a pair table and $\ell\le n-3$ (a size rule of the parameters, A~M16.3), the single table's $k$
+Router claims $\tilde B_i(\rho_i,r_i)=v_i$ are reduced to claims at one row
+point $r^*$: $\gamma\in\K^k$, then $\ell$ rounds of degree~2 of
+$\sum_j\sum_i\gamma_i\eq(r_i,j)\,g_i(j)=\sum_i\gamma_i v_i$ with $g_i(j)=\tilde B_i(\rho_i,j)$, then the values
+$v^*_i$ and the check $\sum_i\gamma_i\eq(r_i,r^*)v^*_i$ against the last round. If some $v_i$ is false, some
+$v^*_i\ne\tilde g_i(r^*)$ outside losses $1$ ($\gamma$) and $2$ per round.
+\end{lemma}
+\begin{proof}
+$g_i$ is fixed by the extracted $G$, and $\tilde g_i(r_i)=\tilde B_i(\rho_i,r_i)$ by multilinearity in the row
+variables; the rest is the batched sumcheck of a degree-2 product.
+\end{proof}
+
+\begin{lemma}[Coverage over two tables and $e_p$]\label{lem:bc-cover}
+CPU Spartan checks $g_m(1\oplus\mathrm{mcov})=0$ (row \texttt{m.cover}) and the Router (with coverage, M8, folded in)
+checks that $\mathrm{mcov}(t)$ is the parity of the slots of both tables at $t$, with the coverage pair's weight on
+every slot of both. So every cycle with $g_m=1$ has an odd number of slots, at least one, each checked by its table's
+relations; cycles with $g_m=0$ are unconstrained by coverage, and a slot there only adds that table's relations on
+its values. The honest padding (copies of pair~0, an even number) keeps every parity. The t phase's degree and round
+count are those of Section~\ref{sec:mext}. The prover's $e_p$ splits the
+t phase's final value $e_t$ into the two tables' weighted address claims ($e_t-e_p$ and $e_p$); if $e_t$ is false one
+of them is, and that table's tree rejects (the weighted root per table, Lemma~\ref{lem:mcover}). $e_p$ is a message:
+no loss, and Trees~M's first $\gamma$ becomes fresh.
+\end{lemma}
+
+\paragraph{The single table's shape.} With a pair table, M9$'$ on the single table runs BitZ at
+$t=\min(t_r,\max(8,\ell))$, with $t_r$ the $t$ rule's value for $2^{\ell+8}$ bits, and $s=\ell+8-t$ (bound by its
+label; A~M16.2): Proposition~\ref{prop:bz-m9} holds at any shape, and the seed grinds $\lceil128+\log_2\kappa_0\rceil$
+for that $t$ (16 bits at $\ell=8$).
+
+\paragraph{Ledger.} The pair stage's $\Sigma L$ is $4\ell'-2$ (fpcheck), $2s+3\bigl(t(t-1)/2+ts\bigr)+4t$ (BitZ, with
+the $+1$'s of Lemma~\ref{lem:bc-point}) and 1 ($\beta$): $57\ell'-55$ at $t=17$. $\beta$'s run holds
+DL-M1's $\gamma$ (loss 2, 1 bit). The pair table's tree adds $40+15\ell'$ ($D=32$), and the
+row merge $1+2\ell$ while $\ell\le n-3$ (Lemma~\ref{lem:bc-merge}). In the squeeze runs, $e_p$ separates DL-B's
+$\kappa_4$ from Trees~M's first $\gamma$; $(\beta,\gamma_{\rm DL\text{-}M1})$ and
+$(\kappa_4^{\rm DL\text{-}M2},\gamma_{\rm merge})$ are runs, and the pair tree adds $\lceil\log_2n\rceil-1$ (one run
+fewer without the merge, $\ell>n-3$). Every run is within $2^{-128}$ per query (the ledger, for $9\le n\le32$,
+$L_{\min}\le\ell\le n-1$, $L_{\min}\le\ell'\le n$, the full set and $\{\mathrm{MUL},\mathrm{MULHU}\}$); the census
+checks the verifier against the ledger at $(12,8,\ell'=10)$ and $(12,11,\ell'=9)$. The totals at bignum-mul's shape
+$(n,\ell,\ell')=(24,8,22)$ are in Section~\ref{sec:rv64imac}.
+
+\paragraph{Proof size.} The pair stage sends M9$'$'s words at $\ell'-1$ rows and $e_p$.
+
+\subsection{Admitted trace sizes (A~M17)}\label{sec:bitz-sizes}
+
+$n\ge17$ is admitted when \emph{every} layout of $n$ has a certified, pinned \texttt{wide-c-v1} row for its carrier
+count $N=2^{n_G-7}$ ($N_{\max}=\texttt{LOG\_MAX}-2$, $N\le2^{n+2}$; \path{pcs::PINS}, generated by
+\path{tools/gen_pcs_pins.py} from the binary's own derivation; \path{pcs::log_carriers_with} rejects a layout without
+a row before any key is derived). A row is pinned only with its certification: every SIS instance at $\ge169$ modeled
+quantum bits and every PCS site at $\le2^{-128}$ per query with grinding. The certified rows are listed in a manifest
+generated from that evidence (each row's catalog, its SHA-256 and the plan digest the evidence prices); the generator
+pins exactly those rows and refuses any other, and \path{pcs::tests::pins_are_the_certified_rows} checks every pin
+against them, its row and plan digests recomputed from the certified catalog. Both re-derive the manifest from the
+committed evidence files with the certification script's assertions and refuse one that differs, so a row whose
+recorded evidence is missing or below a threshold is neither pinned nor accepted by the tests (the evidence figures
+themselves come from the scripts that write them and are not recomputed there).
+
+The pinned Akita revision has the rows $2^{18},\dots,2^{32}$, so $17\le n\le30$ and every layout of every admitted
+$n$ has its row (at $n=30$ the M-light layouts take $2^{31}$, divrem's $\ell=n-2$ takes $2^{32}$). A layout has
+$n_G=n+8$ exactly when $232\cdot2^n+416\cdot2^\ell+32\cdot2^{\ell'}+1024\le2^{n+8}$ as placed, the $\ell$ term only
+with an M table and the $\ell'$ term only with a pair table; at $n=27$ the layouts with $\ell\ge23$, $\ell'=n$ or
+$(\ell,\ell')=(22,26)$ take $2^{29}$. $n=31$ is not admitted although its M-light layouts would fit $2^{32}$: the
+target is $2^{30}$ cycles. An audit of the frontend's 32-bit indices finds every cycle and row index below $2^n$, and
+three register accesses per cycle, $3\cdot2^{30}<2^{32}$, at $n=30$; the first 32-bit limits are asserts, not wraps,
+beyond the range: $n\le31$ for the u32 positions (\path{AddrGroups::new}, fails at $n=32$) and $n\le32$ for $\tau$
+(fails at $n=33$).
+
+\paragraph{The rows.} Up to $2^{26}$ nothing is added on the PCS side: the $2^{26}$ row's 46 SIS instances (39 used)
+are all at $\ge169.07$ bits and its 554 sites at $\le2^{-128}$ (interactive error $2^{-115.93}$), from the
+certification of the base execution argument. The single-block rows $2^{27}$ and $2^{28}$ ($C=1024$, $m=32768$ and
+$65536$) are admitted by Akita for binary-jolt's identity only (one P128 polynomial with a word claim on padded-stride
+\texttt{wide-c-v1} columns; every other identity fails closed above $2^{26}$). Their evidence: every SIS instance
+proven at $\ge169$ modeled quantum and $\ge128$ classical bits, the binding one $169.335$ exact at $2^{27}$; 575 and
+665 PCS sites, all at $\le2^{-128}$ per query with grinding (interactive error $2^{-115.84}$ and $2^{-115.43}$; the
+large-row site ledger, whose $2^{26}$ entry equals the base ledger's). The block rows $2^{29},\dots,2^{32}$ are those
+of Section~\ref{sec:bitz-blocks}.
+
+\paragraph{The frontend.} The frontend side is checked for $9\le n\le32$ by the ledger, and the large-trace ledger
+lists the combined figures for $25\le n\le30$: every admitted shape has all runs within $2^{-128}$ per query. In the
+RV64IMAC protocol the single-copy error without M operations is $2^{-115.17}$, $2^{-115.09}$, $2^{-114.82}$,
+$2^{-114.87}$, $2^{-114.81}$, $2^{-114.90}$ at $n=25,\dots,30$. The M shapes follow $\kappa_0$ at BitZ's $t$ rule
+(A~M12$'$): bignum-mul's $(n,8,\ell'=n-2)$ at $n=25,\dots,30$ ($t=17,\dots,22$) has $2^{-103.75}$, $2^{-102.76}$,
+$2^{-101.78}$, $2^{-100.79}$, $2^{-99.80}$, $2^{-98.81}$, divrem's $(n,n-2)$ at $n=24,\dots,30$ ($t=17,\dots,23$)
+$2^{-103.75}$, $2^{-102.77}$, $2^{-101.78}$, $2^{-100.79}$, $2^{-99.80}$, $2^{-98.81}$, $2^{-97.82}$. The rule moves
+BitZ's shape in 1003 admitted full-set configurations of $25\le n\le30$ ($t=18,\dots,23$), changing only BitZ's own
+sites, and 12 design C configurations open $G$ on the row of half the carriers. The worst admitted layout is
+$2^{-98.81}$ at $n=28$ ($t=22$), $2^{-97.82}$ at $n=29$ ($\ell=28$ or $\ell'=29$, $t=23$; 43 configurations) and
+$2^{-97.81}$ at $n=30$ ($\ell=29$ or $\ell'=30$, $t=23$, $s=14$; 88 configurations at $t=23$): $t=23$ holds from
+$2^{36}$ bits on, so from $n=29$. These single-copy figures are reported, not gated; the protocol keeps
+$T_{\max}=23$ (Section~\ref{sec:rv64imac}). $T_{\max}=22$ would restore $\le2^{-98.81}$ for about 128\,KiB of proof at
+$2^{36}$ bits and 256\,KiB at $2^{37}$; grinding cannot, since it lowers only the per-query rate.
+
+\paragraph{Coverage of the evidence.} No prove/verify run exists at $2^{31}$ or $2^{32}$ carriers, in binary-jolt or in
+Akita: those rows (every layout of $n=30$, the M-heavy ones of $n=29$) are admitted on the evidence and the planner
+only (catalogs equal to the evidence, pins, verifier keys that derive and load). Akita's end-to-end runs stop at
+$2^{30}$ ($G=4$), and binary-jolt's only block-row proof is one exploratory run at $n=28$ on $2^{29}$ carriers ($G=2$),
+outside the evidence.
+
+\subsection{Block rows: $2^{29}$ to $2^{32}$ carriers (A~M17$'$)}\label{sec:bitz-blocks}
+
+At $2^{28}$ the single-block root is at its limit: $C=1024$ ($C=2048$ fails the four-digit response tail) and
+$m=N/(4C)=65536$, the widest certified q24 width. The pinned Akita revision keeps one polynomial, one word claim, one
+carrier field switch, one terminal and one U table over all $N$ carriers, and splits each column's $m$ ring rows into
+$G=m/m_A$ blocks of $m_A=\min(m,65536)$ rows, applying the \emph{same} rank-3 q24 matrix $A$ to each block:
+$A'=\mathrm{diag}(A,\dots,A)$, $G=2,4,8,16$ at $N=2^{29},\dots,2^{32}$ (one block, byte for byte, up to $2^{28}$).
+Akita's \path{specs/binary-source-block-rows.md} gives the argument; its parts the analysis above uses are:
+\begin{itemize}[leftmargin=*]
+\item \emph{Binding (Lemma~A).} A nonzero $h$ with $A'h\equiv0$ has a nonzero block $h_g$ with $Ah_g\equiv0$ and
+  $\|h_g\|_\infty\le\|h\|_\infty$: the q24 Module-SIS instance of Lemma~\ref{lem:compare} at width $m_A$ (rank 3,
+  radius $4\Gamma\Delta=1{,}506{,}960$), certified at every width $256..65536$ (212.80 bits exact).
+\item \emph{Extraction (Lemma~B).} The column challenges $c_b$ are shared by all blocks, so a central child and its
+  neighbor for column $b$ give, for every block at once, $A\,a_{g,b}=\iota(s_b)T_{g,b}$ with
+  $\|a_{g,b}\|_\infty\le\Delta$: the flat indexed combiner over $I=C$ coordinates is unchanged, as are the extraction
+  debit $C/|\Sfam|=2^{-126.30}$ per query before work and the column work $g=2$. The binary and prime lifts and
+  agreement read the extracted column (all blocks) as before.
+\item \emph{A-identity projection.} The residual has $GrD$ coordinates per polynomial; each of the seven rows $J_l$ has
+  an independent uniform entry per A owner and A row, so the error stays $q^{-7}$ for any $G$ (one row shared by the
+  blocks would let opposite residuals cancel; Akita tests that forgery). No wrap: $2\mathrm{UJ}<P$ with
+  $\mathrm{UJ}=(q-1)GrD\,LR$, $LR=972\,m_AB_AB_Z+C\Gamma B_T$ ($\log_2\mathrm{UJ}\le99$ at $2^{32}$); $y_l$ is sent in thirteen signed bytes for
+  the block rows (twelve while a column is one block).
+\item \emph{Carries.} The parity identity sums over all $M$ rows: depth $11$ at $2^{29}..2^{31}$ and $12$ at $2^{32}$,
+  every malicious no-wrap bound $3H_{\rm par}+2B_K$ below $P$ (largest $86{,}690{,}837{,}064$); the value lift keeps
+  seven digits.
+\item \emph{Outer commitments.} B binds the image digits of all blocks: width $243\,C\,G$ ($497{,}664$ to
+  $3{,}981{,}312$), P128 rank 2 ($323.30$ to $248.31$ bits exact); the generated SIS table certifies rank two up to
+  width $106{,}021{,}444$ and Akita fails closed above it. D keeps width 2592.
+\item \emph{Admission.} Only the evidenced splits have a descriptor (the default blocks above, the descriptor format
+  version~3 binding $m_A$), and only for binary-jolt's identity (one P128 polynomial with a word claim on padded-stride
+  \texttt{wide-c-v1} columns).
+\item \emph{Response tail.} The honest tail per attempt is $2^{-19.8},\dots,2^{-16.8}$ at $2^{29}..2^{32}$: a
+  rejection only costs a prover retry, not soundness.
+\end{itemize}
+Evidence (copied from Akita's \path{specs/evidence/binary-source-block-rows/}): the four planned catalogs and their
+probe records. Every SIS instance is proven at $\ge169$ modeled quantum and $\ge128.188$
+classical bits; the binding instance is the level-1 setup-prefix A at $169.335$ exact at $2^{29},2^{30},2^{31}$ (the
+$2^{27}$ row's instance and value) and the level-1 shared D at $171.985$ at $2^{32}$. Every Fiat--Shamir run is at
+$\ge128$ bits per query (\texttt{FSMIN} 128.000). The block-row site ledger prices the sites with the model of the
+large-row site ledger (blocks change none of the three unplanned root sites): 584, 587, 593 and 685 sites, all at
+$\le2^{-128}$ per query with grinding, interactive error $2^{-115.54}$, $2^{-115.46}$, $2^{-115.65}$ and
+$2^{-115.35}$; it also asserts the default blocks, the A width and the B width against the cutoff from the probe's
+records. The certification script certifies the four rows from that ledger, and the pins (\path{pcs_pins.rs}) are
+generated from the binary's own planning, whose catalogs equal the evidence byte for byte. The certification and the
+pin test trust the derived site ledger (as the large-row one for $2^{27}$ and $2^{28}$): they check its recorded
+figures, not the probe records it is built from, which only its regeneration (byte for byte) re-reads.
+
+\subsection{Implementation obligations}
+
+\begin{enumerate}[leftmargin=*]
+\item The census of the implementation against the ledger (\path{tests/fs_census_rv64imac.rs}, defaults and
+  \texttt{FS\_CENSUS\_NL}).
+\item The rv64m suite with \texttt{BINARY\_JOLT\_REQUIRE\_ACT=1}, and the product-stage forgeries of A~M14$'$.
+\item Design C (A~M16): the pair-table forgeries of A~M16.7 and the census with pairs; $\ell'$ is part of the
+  parameter-set identity together with $r_1$.
+\end{enumerate}
+Open design question: Method~2 against Round~1, for proof size and verifier cost against grinding and GKR time (A,
+open question~1).

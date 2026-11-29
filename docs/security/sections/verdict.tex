@@ -1,0 +1,90 @@
+\section{Verdict and scope}\label{sec:verdict}
+
+\paragraph{Objects.} The Magnetar protocol as specified in \path{specs/binary-jolt/} and implemented in
+\path{crates/binary-jolt}: the base execution argument (the binary-field CPU circuit, Spartan, Next and the boundary,
+Routers, Twists, Shout and Mosaic, with Mosaic's bit claim handed to the opening through a word-width-1 seam); the M
+extension with BitZ; the RV64IMAC protocol on raw images; and the Jolt-compatible parameter set with its EEI kinds~0
+and~1. The PCS is the Akita binary-source PCS \texttt{akita-B} (the pinned Akita revision with the \texttt{wide-c-v1}
+column rule): one binary group with one polynomial and one claim at word width $\ell=1$ per opening, $N=2^{n+1}$
+carriers for the trace, $C(N)$ columns; the grouped multi-slot opening is Section~\ref{sec:pcs-grouped}.
+
+\paragraph{Security target.} (i) per-query
+Fiat--Shamir rate $\le2^{-128}$ for every challenge role in the classical ROM, with a typed
+first-touch ledger counting every grinding and retry probe; (ii) every induced Module-SIS
+instance $\ge169$ modeled quantum bits at its malicious, verifier-enforced radius, as a
+separate per-instance assumption; (iii) no end-to-end concrete theorem pricing the
+extractor's loss, and no aggregate interactive target; one proof copy. Excluded: QROM,
+hiding, recursion, fallback profiles, ISA extensions beyond RV64IMAC with IALIGN $=16$ (Section~\ref{sec:rv64imac}:
+RV64IMAC is in scope, both A modes being part of the RV64IMAC protocol (not a release admission), A mode~1 proving RV64A
+with Sail's 8-byte reservation granule and A mode~0 RV64IMC images), weakened validation, unpriced preprocessing.
+
+\begin{center}\small
+\begin{longtable}{p{0.33\linewidth}p{0.16\linewidth}p{0.42\linewidth}}
+\caption{Results.}\label{tab:verdict}\\
+\toprule
+Item & Status & Where / note\\
+\midrule\endfirsthead
+\toprule
+Item & Status & Where / note\\
+\midrule\endhead
+Knowledge soundness of the composed frontend reductions (Spartan, Next/boundary, Routers,
+Twists, product trees and merges, definition layers with $\kappa$ sharing, Shout, Mosaic and
+the width-1 seam) & \textbf{proved} & Theorem~\ref{thm:frontend}; Spartan cycles-first for F2
+(Lemma~\ref{lem:spartan}); the seam by Lemma~\ref{lem:switch} (public carrier map, no new
+random test).\\
+Frontend per-query ledger, priced per squeeze run & \textbf{proved}, every run $\le2^{-128}$ &
+Section~\ref{sec:ledger}, re-derived from recorded transcripts; the RV64IMAC protocol and kind~1 re-check every
+site and squeeze run over their configuration grids (Sections~\ref{sec:rv64imac}, \ref{sec:kind1}).\\
+Frontend single-copy interactive error & reported, not gated & closed forms and per-configuration tables in
+Sections~\ref{sec:rv64imac} and~\ref{sec:kind1}.\\
+M extension: the M table, the M Router with coverage, the ROM specialization & analysed &
+Section~\ref{sec:mext}.\\
+BitZ: the M table's product relation (fpcheck, BitZ, the split into word claims) & analysed &
+Section~\ref{sec:bitz}.\\
+The RV64IMAC protocol (IALIGN $=16$): circuit, refinement, reductions, ledger & analysed & Section~\ref{sec:rv64imac}.\\
+Kind~1 (Jolt ELFs): code table, committed program, slots, EEI, RAM, advice, traps, inlines & analysed; not
+admitted & Sections~\ref{sec:kind1}, \ref{sec:kind1-eei}, \ref{sec:kind1-inlines}.\\
+Binary-source interface, field switch, unit differences, root checks, root combiner at the
+\texttt{wide-c-v1} parameters & \textbf{proved} & Lemmas~\ref{lem:compare}--\ref{thm:root-combiner};
+Table~\ref{tab:pcs-params}, $2^{18}..2^{26}$, $C\in\{256,512,1024\}$.\\
+Root column challenges: exact coordinate kernel & \textbf{proved} &
+Lemma~\ref{lem:root-kernel} (direct tape after a $g$-bit gate; rate $2^{-128.30}$ at every $C$);
+seed expansion would not admit one (Proposition~\ref{prop:seed}).\\
+Binary-root composition (open upstream) & \textbf{proved} at \texttt{akita-B} & Theorems~\ref{thm:nested},
+\ref{thm:pcs}; single-group path; the nested checkpoint--star composition is new.\\
+$\tau_1$ and the suffix's loss-1 batches (an open premise upstream) & \textbf{proved} &
+Lemmas~\ref{lem:root-checks}, \ref{lem:ordinary-checks} with Theorem~\ref{thm:block}.\\
+Fixed-candidate defect slices at every ordinary-level site ($\ell_\infty$ and L2 routes, Stage~3
+levels, terminal) & \textbf{proved} & Lemma~\ref{lem:ordinary-checks}, from a verifier-order
+audit of the pinned verifier; \texttt{wide-c-v1} changes only root-level verifier inputs (value-carry depth, column geometry), covered by Lemma~\ref{lem:root-checks}; no plan loss understated.\\
+Root $\alpha$ at loss 648 & \textbf{verified} & residuals are reduced before evaluation.\\
+PCS per-query ledger & every address $\le2^{-128}$ & Tables~\ref{tab:pcs-root},
+\ref{tab:pcs-runs}; no multi-site run beyond the plan's sites; minimum margin $0$ (equality),
+root fold $0.30$.\\
+Single-copy interactive error, frontend $+$ PCS & reported, not gated & per configuration in the tables of
+Sections~\ref{sec:rv64imac} and~\ref{sec:kind1}.\\
+Module-SIS & \textbf{all $\ge169$} & minimum $169.07$ (certified lower bound, every
+$\ell_\infty$ instance incl.\ q24 rank 3, radius $1{,}506{,}960$; B and D rank 2 up to widths
+$248{,}832$ and $2{,}592$); smallest finite $173.575$; estimated by a probe run; an estimator
+assumption under the open structured-ring assumption (Section~\ref{sec:sis}).\\
+Carrier coverage $2^{18}..2^{32}$ & covered & \texttt{wide-c-v1} catalog rows for every size; the rows
+$2^{27}..2^{32}$ are a draft for review (Sections~\ref{sec:bitz-sizes}, \ref{sec:bitz-blocks}); end-to-end runs are
+evidence, not argument.\\
+EEI refinement & cross-referenced & Lemma~B discharged by total decoding; P1 enforced by
+\texttt{Rom::new}.\\
+Binding requirements & PCS-internal: all met; statement binding and registered setup: requirements on the
+composed system &
+Section~\ref{sec:binding}; R1--R6 in Section~\ref{sec:changes}.\\
+WHIR and flock backends & not part of this report & the binary-WHIR backend's analysis is
+\path{docs/notes/binary-whir-adaptation.md}; flock's is not part of this release (Section~\ref{sec:kind1}).\\
+\bottomrule
+\end{longtable}
+\end{center}
+
+\paragraph{Decision.} No step of the argument is open within the scope above. Theorem~\ref{thm:pcs} proves knowledge
+soundness of the base execution argument over \texttt{akita-B} for every $n\in\{17,\dots,24\}$ against the stated
+target (reviewed by agents only; for \texttt{akita-B} and $N\le2^{26}$, the rows $2^{27}\dots2^{32}$ being a draft for
+review); the M extension, BitZ, the RV64IMAC protocol and kind~1 extend it in their sections, each with its own
+obligations, and kind~1 is not admitted. The implementation was checked statically against the ledger and against the
+requirements R1--R6 (Section~\ref{sec:changes}). Open, non-blocking: Akita plan hygiene (P4), runtime SIS admission
+over the exact pinned tree, and the exact transcript-library revision.

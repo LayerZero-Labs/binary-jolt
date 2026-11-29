@@ -1,0 +1,97 @@
+\subsection{PCS sites}
+
+The PCS sites come from the grinding plan of the pinned Akita revision (the binary-root plan
+\texttt{binary\_root\_grinding\_plan}, \texttt{grinding.rs:19-139}, applied to the ordinary
+plan of each catalog schedule), plus the three unplanned sites of order 2 and 6, priced with
+exact cardinalities from this report's probe run of that revision's planner on every
+\texttt{wide-c-v1} row. Over $\F$ the rule
+$|\mathcal C|2^b\ge L2^{128}$ (\texttt{challenge\_order.rs:101-115}) makes every planned site
+meet the target by construction. Table~\ref{tab:pcs-root} lists the root sites; the suffix
+adds, per level, the fold challenges, $\alpha$, $\tau_0$, $\tau_1$, Stage~1/2 (and, where
+the schedule is Euclidean, the L2 merge and physical-L2 rounds) and compression batching.
+
+\begin{table}[h]\centering\small
+\caption{Root sites of the binary-source opening ($n_P=\log_2N$; $r$ range-image and Stage~1/2
+rounds: $23,24,24,24,25,26$ at $N=2^{18}..2^{23}$ and $26,26,27$ at $2^{24},2^{25},2^{26}$;
+$r_3$ Stage~3 rounds: $24,24,24,24,24,25$ and $25,26,26$).}\label{tab:pcs-root}
+\begin{tabular}{llrrrr}
+\toprule
+Order & Site & $|\mathcal C|$ & $L$ & $b$ & margin (bits)\\
+\midrule
+2 & field-switch $\lambda\in\BS^7$ & $2^{162}$ & 7 & 0 & 31.19\\
+2 & field-switch rounds $\times n_P$ & $2^{162}$ & 2 & 0 & 33\\
+4 & column challenges, $I=C$ (work check $+$ tape) & $|\Sfam|=2^{136.30}$ & $C$ & $g$ & 0.300 (code: 0)\\
+6 & projection rows $J$ & $q^7=2^{166.35}$ & 1 & 0 & 38.35\\
+7 & ring-switch $\alpha$ & $P$ & 648 & 10 & 0.660\\
+7 & $\tau_0$ ($r$ coordinates) & $P$ & $r$ & 5 & $\ge0.245$\\
+7 & $\tau_1$ ($K=13$ scalars) & $P$ & 1 & 1 & 1.000\\
+8 & Stage 1 rounds $\times r$ & $P$ & 5 & 3 & 0.678\\
+9 & Stage 2 batch $\gamma$ & $P$ & 1 & 1 & 1.000\\
+9 & Stage 2 rounds $\times r$ & $P$ & 3 & 2 & 0.415\\
+10 & Stage 3 rounds $\times r_3$ & $P$ & 2 & 2 & 1.000\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[h]\centering\small
+\caption{Multi-squeeze addresses of the PCS (from the suffix audit). Every other PCS site
+has $b\ge1$ or is followed by a prover message, so it is alone in its run.}\label{tab:pcs-runs}
+\begin{tabular}{p{0.28\linewidth}p{0.28\linewidth}p{0.16\linewidth}p{0.14\linewidth}}
+\toprule
+Address & squeezes & loss & gate $b$\\
+\midrule
+root order 2, field-switch $\lambda$ & 7 back-to-back $\BS$ squeezes & 7 & 0\\
+root order 4, column challenges & work-check bytes, then the tape & $C$ & $g$\\
+root order 6, $J$ & consecutive 32-byte blocks & $q^{-7}$ (measure) & 0\\
+ordinary fold challenges (level 1) & work check, then one message per group & sum of group coordinates & plan's work bits\\
+\bottomrule
+\end{tabular}
+\end{table}
+Each of these is already one priced site (the plan's ``fold challenges (all groups)'' sums the
+group coordinates under one work gate), so the per-site rates of Table~\ref{tab:pcs-root} and
+of the ledger are the per-query rates; the PCS adds no multi-site run.
+
+\paragraph{Two premises of the plan, settled here.}
+(1) \emph{Loss-1 batches at the root and in the suffix.} The plan rests $\tau_1$ (and the
+suffix's loss-1 batches: CompressionBinary, Stage2Batch, L2NormMerge, L2VirtualBatch) on the
+candidate-comparison premise (\texttt{grinding.rs:68-76}). Lemma~\ref{lem:root-checks} and
+Lemma~\ref{lem:ordinary-checks}, with Theorem~\ref{thm:block}, prove them. Under a coordinate-wise tree model it would cost
+$13/(2P)=2^{-125.30}$, $2.70$ bits over target; that model is not needed.
+(2) \emph{$\alpha$ at loss $648$.} Every residual the root evaluates at $\alpha$ is reduced
+before evaluation: A-image and terminal rows through shifted-remainder evaluations modulo
+the trinomials (\texttt{akita-algebra/src/ring/trinomial/remainder.rs:1-31};
+\texttt{evaluation\_weights.rs:256-262}), B/D rows after negacyclic reduction
+(\texttt{authentication.rs:284}). A nonzero residual therefore has degree at most $647$,
+and $648$ is a valid loss with $10$ bits ($2^{-128.66}$).
+
+\begin{table}[h]\centering\small
+\caption{PCS and combined summaries (generated from the ledger). PCS
+error: $\sum L/|\mathcal C|$ over all PCS sites; combined: base execution argument $+$ PCS,
+single copy.}
+\label{tab:pcs-summary}
+\input{sections/gen-pcs-summary.tex}
+\end{table}
+At $2^{26}$ the PCS error is $2^{-115.93}$. The PCS error is dominated by the suffix
+Stage~1 rounds, the suffix ring-switch $\alpha$ sites (loss $2d-1$ up to $1023$) and the root
+$\alpha$. The smallest strictly positive PCS margin is $0.0014$ bits (level-1 $\alpha$, $L=1023$,
+$b=10$, at $2^{20}..2^{24}$; $0.0028$ at $2^{25}$, $2^{26}$). At the wide rows the root column site
+has $L=C$ and gate $g$, rate $2^{-128.30}$, and the tree factor is $2^{48.05}$ ($2^{24}$) and
+$2^{49.87}$ ($2^{25}$, $2^{26}$).
+
+\subsection{Summary}
+
+\begin{itemize}[leftmargin=*]
+\item \emph{Per-query target (i).} Every site of the frontend and of the PCS, at every
+  $n\in\{17,\dots,24\}$ (and $N=2^{26}$), has rate at most $2^{-128}$. The minimum margin
+  is $0$ bits, met with equality at every power-of-two loss over a power-of-two challenge
+  set (frontend $L\in\{1,2,4\}$ sites; suffix fold challenges with $L=4,8,64$). The binary
+  root fold has exact margin $0.30$ bits (the code floors $|\Sfam|$ to $2^{136}$ and records
+  $0$); with the direct tape this rate is the extraction debit of
+  Lemma~\ref{lem:root-kernel}.
+\item \emph{Grinding cost.} Frontend $\sum2^b=2708..3650$ hash calls at $n=17..24$
+  ($34n+162$ ground sites); the PCS plan adds its own (the root needs $2^g$ at the column challenges,
+  $2^{10}$ at $\alpha$ and $2^5$ at $\tau_0$, the suffix up to $2^{10}$ per level at $\alpha$).
+\item \emph{Single-copy interactive error (reported, not gated).} Frontend
+  $(103n+418)/2^{128}$ ($2^{-116.92}$ to $2^{-116.50}$); with the PCS, $2^{-115.39}$ to $2^{-115.12}$
+  (Table~\ref{tab:pcs-summary}).
+\end{itemize}

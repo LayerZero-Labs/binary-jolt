@@ -1,0 +1,22 @@
+# binary-jolt's fork of Flock
+
+**Upstream:** [succinctlabs/flock](https://github.com/succinctlabs/flock) at `d5050a6baaccec3270c0609dd74c9f8d75dd5f24`
+(main, 2026-11-25), Apache-2.0 OR MIT (`LICENSE-APACHE`, `LICENSE-MIT`; Copyright (c) 2026 Succinct Labs, Benedikt
+Bunz, and William Wang; files derived from binius64 and bcc-research/bolt-rs keep their own headers). This directory is
+built as a path dependency of `crates/binary-jolt` (feature `pcs-flock`) and is never fetched at build time.
+
+**What is imported:** the crates the backend links (`flock-core`, `-field`, `-hash`, `-merkle`, `-multilinear`,
+`-parallel`, `-transcript`), the CUDA kernels (`cuda-ghash/`, a starting point for GPU support), the licences, README,
+the workspace manifest and `docs/128-bit-grinding-audit.md`. `flock-prover` and `flock-cuda-ffi` are not imported.
+The import commit holds the upstream bytes unchanged; every change below is a separate commit, marked
+`BINARY-JOLT FORK` in the source.
+
+| change | files | why |
+|---|---|---|
+| **Out-of-domain draws**: every OOD point of a recursive level is drawn before any OOD answer is absorbed (prover and verifier, level 1 and later levels; the four loops) | `crates/flock-core/src/pcs/ligerito/extension.rs` | Soundness: with the points drawn one after the other, the second point and the first glue form one round and Flock's two-point bound C(L,2)(μ/2^128)^2 does not hold per round. Drawn together, it does (225–237 bits). The intro messages are the round polynomials of each new eq term alone, so moving the draws changes no message. Transcript change only. The affine-fold path (`affine.rs`), which binary-jolt never runs, is unchanged. |
+| **Single claim**: a single claim gets no batching coefficient (γ = 1, nothing squeezed), in the mixed and the merged openings, prover and verifier (four sites) | `crates/flock-core/src/pcs.rs` | Soundness margin: with one claim, Flock squeezed γ right after r'' with nothing absorbed in between, and γ = 0 zeroes the claim, so the ring-switch round was (7 + 1)/2^128 behind its PoW. With γ = 1 the round is 7/2^128. Two or more claims are unchanged. |
+| **Factored binding claims**: packed-direct claims given as `DirectEqInd::EqPoint` ride the general (mixed) combine factored, two √L eq tables with γ in the low half, each entry rebuilt as lo[u & mask]·hi[u >> n_lo]; the fused fast path is skipped when such a claim is present | `crates/flock-core/src/pcs.rs` (`compute_combined_basis_and_target`) | Memory: binary-jolt's two binding claims (the per-proof and the precommitment binding) cost two 2^L-word dense tables (8 GiB at 2^28 carriers). Exact field arithmetic makes the factored entries bitwise the dense ones, so b_combined and every proof byte are unchanged (binary-jolt's test `factored_binding_claims_prove_the_same_bytes`). Upstream accepted EqPoint only alone, with no ring-switched claim. |
+| the workspace lists only the imported crates | `Cargo.toml` | `flock-prover` and `flock-cuda-ffi` are not imported. |
+| `LigeritoLevelConfig::refresh_diagnostics` | `crates/flock-core/src/pcs/ligerito.rs` | binary-jolt re-derives Flock's query counts and grinding at 129 bits (derive at 129, certify at 128); this recomputes the level's declared diagnostics from Flock's own formulas, so `validate()` checks the re-derived values. No behaviour change otherwise. |
+
+Provenance rows: `docs/third-party-provenance.md` (Code table and Ledger).

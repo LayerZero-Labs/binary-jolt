@@ -1,0 +1,216 @@
+\section{Generic extraction and composition in the ROM}\label{sec:generic}
+
+This section collects the model-level results the PCS and frontend proofs use. Lemmas
+\ref{lem:pool}--\ref{lem:defect} and Theorems \ref{thm:block}--\ref{thm:star} restate,
+with proofs, results of an earlier analysis of binary execution arguments over lattice
+commitments \cite{earlier} (source labels \texttt{lem:pool}, \texttt{lem:defect}, \texttt{lem:star},
+\texttt{lem:indexed}, \texttt{lem:gate}, \texttt{thm:rom} and \texttt{thm:block}); they
+are parameter-free, are used here as mathematics only, and are re-proved so that this
+report is self-contained. Theorem~\ref{thm:nested} is the composition step that the earlier
+analysis left open (``nested checkpoints require
+the same contracts \dots; no exact universal multi-checkpoint call count is asserted
+here'') and that upstream Akita lists as a premise of its binary-root checkpoint
+(\texttt{binary-source-checkpoint.md} \S1: ``we do not derive this general
+random-oracle extraction result from scratch'').
+
+\subsection{Exact challenge transport}
+
+\begin{lemma}[Local conditional programming of fixed-length decoders]\label{lem:pool}
+Let a site answer contain independent uniform fixed-width candidate encodings
+$R_1,\dots,R_B\in\mathcal E$ and padding; a fixed accepted subset
+$\mathcal A\subseteq\mathcal E$ maps bijectively onto the challenge set $\mathcal C$;
+the decoder returns the first $W$ accepted candidates and rejects on exhaustion.
+Let $H_0$ be non-exhaustion and let the nuisance $N_0$ be the acceptance pattern, the
+rejected encodings, the accepted values after the first $W$, and the padding. Then
+$\mathcal L(N_0,C_1,\dots,C_W\mid H_0)=\mathcal L(N_0\mid H_0)\otimes U(\mathcal C)^{\otimes W}$,
+and replacing one selected encoding by the encoding of a fresh uniform
+$C\in\mathcal C$, holding $N_0$ and the other selected values, is an exact
+conditional resampling of that coordinate.
+\end{lemma}
+\begin{proof}
+Condition on an acceptance pattern. Independence of the candidates makes the accepted
+encodings independent and uniform in $\mathcal A$ and the rejected ones uniform in its
+complement; the selected positions depend on the pattern only, and $H_0$ restricts only
+the pattern. The bijection transports uniformity to $\mathcal C$, and a replacement
+preserves acceptance and positions.
+\end{proof}
+
+\subsection{Fixed-source defects}
+
+\begin{lemma}[First-defect ledger]\label{lem:defect}
+Fix a key $k$ (a full source). Suppose that, for a false target relation on $k$, a
+defect is present before the first challenge of a segment, and that a passing
+transcript whose terminal rows are true on $k$ ends without a defect. Suppose that at
+each site $a$ of the segment, conditioned on every reachable history with a defect,
+a fresh challenge lies in a bad set of measure at most $\alpha_a$, and outside it every
+allowed prover message preserves the defect. Then such a transcript occurs with
+probability at most $\sum_a\alpha_a$ interactively.
+\end{lemma}
+\begin{proof}
+Every such transcript has a first site that removes the defect, and that site's bad
+event occurred. Condition on its history and sum over sites. Uniformity over all
+allowed prover messages is what makes the conditioning legitimate.
+\end{proof}
+
+\subsection{Trials and their interface}
+
+Fix a deterministic normalized adversary $\mathcal A$ making at most $Q_A$ queries, the
+verifier's completion of at most $R$ queries, and an oracle table $O$. A \emph{position}
+$\pi$ is a fixed message index of the protocol grammar; the \emph{index} of $\pi$ in a
+run is the prefix up to and including that message. Prefixes are canonically and
+injectively encoded, so for a fixed $\pi$ the sets $\mathcal O_i$ of addresses
+extending distinct indices $i$ are disjoint.
+
+\begin{definition}[Trial interface]\label{def:trial}
+A \emph{trial anchored at $\pi$} is a resettable oracle algorithm $T$ such that
+\begin{enumerate}[label=(I\arabic*),leftmargin=*]
+\item it first runs $\mathcal A$ and the verifier against $O$ and records the
+  original index vector $\iota$ of that run, which it reports whatever its output;
+\item it outputs anything other than failure only if that original run accepts;
+\item every oracle answer it changes lies in $\mathcal O_{\iota(\pi)}$, the addresses
+  strictly extending the original index of $\pi$;
+\item it outputs failure, a verified collision in the declared SIS inventory, or a key
+  together with the certificate that the terminal rows of its level hold on that key
+  for the original transcript.
+\end{enumerate}
+Its internal coins are a random function of its complete input, fixed before any
+probability calculation and averaged afterwards.
+\end{definition}
+
+\subsection{Block checkpoints}
+
+\begin{theorem}[Whole-block checkpoint]\label{thm:block}
+Let $T$ be a trial anchored at a position $\pi'$ later than a checkpoint position
+$\pi$, with success (non-failure) probability at least $p_{\acc}-\kappa_T$ and mean
+cost $M_T$. Call the sites strictly between $\pi$ and $\pi'$ the \emph{segment}.
+Assume:
+\begin{enumerate}[label=(B\arabic*),leftmargin=*]
+\item two keys output at the same index $i$ of $\pi$ are compared by a deterministic
+  map that returns a verified collision or certifies equality;
+\item (uniform fixed-key defect slices) for every bad key $k$ (target relation false),
+  every fixing $z$ of the answers outside $\mathcal O_i$, and every segment address
+  $a\in\mathcal O_i$ (a squeeze run), there is a set $B_a=B_a(k,a)$ of answers, determined by
+  the key and by the prefix that $a$ names alone, of measure at most $\alpha_a$ under a fresh
+  answer at $a$; and if $T$ outputs $k$ at $i$, the original run touched some segment address
+  $a$ with answer in $B_a$. (For a run of several sites, $B_a$ is the union of the sites' bad
+  sets; a later site's bad set may depend on the earlier components of the same answer, which
+  is harmless because the components are independent, and its measure is the sum.)
+\end{enumerate}
+Then there is a trial $E$ anchored at $\pi$ that outputs a good key or a collision with
+probability at least $p_{\acc}-\kappa_T-\E\sum_{a}\alpha_a$, the sum running over the
+segment addresses first touched by the original run (completions included), with mean
+cost at most $2M_T+(Q_A+R)\gamma$, where $\gamma$ bounds an early-aborted replay.
+\end{theorem}
+\begin{proof}
+Run $T$. Return a collision or a good key. On a bad key $k$ at index $i$, keep every
+answer outside $\mathcal O_i$, resample $\mathcal O_i$ as a fresh random function and
+re-run $T$ with fresh coins until it returns a key or collision at the same index
+(aborting replays whose original run reports another index after that run), then
+compare and return the collision; fail if the keys are certified equal.
+
+Fix $i$ and the outside table $z$. Let $V_a$ be the event that the original run
+touches $a$; up to its first touch of $a$ the run does not depend on $O_a$, so
+$\Pr[V_a\wedge O_a\in B_a\mid z]\le\alpha_a\Pr[V_a\mid z]$ by (B2). Summing,
+$p_{i,k}(z):=\Pr[T\text{ outputs }k\text{ at }i\mid z]\le\beta_i(z)$, the mean
+$\alpha$-weighted number of segment touches in $\mathcal O_i$, uniformly in $k$.
+Let $b_i(z)$ be the probability of a key or collision at $i$ and $a_i(z)\le b_i(z)$
+that of a bad key. The repeated trials are independent given $z$, so the final failure
+mass from block $i$ is $\sum_{k\text{ bad}}p_{i,k}^2/b_i\le(a_i/b_i)\sup_kp_{i,k}
+\le\beta_i(z)$. Summing over blocks (disjoint) and averaging $z$ gives the error. For
+the cost, renewal gives mean $\mu_i/b_i$ per bad trigger of mass $a_i\le b_i$, with
+$\mu_i$ the mean cost of one replay at $i$; matching replays sum to at most $M_T$
+because a run reports one index, and a mismatched replay at an active block requires
+the original run to have touched that block (changing an entire unqueried block cannot
+change the original run, hence not its reported index), so at most $Q_A+R$ blocks.
+
+$E$ is a trial anchored at $\pi$: (I1) and (I2) are inherited from $T$'s first call;
+its changes are $T$'s and the resampling of $\mathcal O_{\iota(\pi)}$, both inside
+$\mathcal O_{\iota(\pi)}$ because $\pi'$ is later than $\pi$; its outputs are those of
+(I4).
+\end{proof}
+
+\subsection{Gated coordinate stars}
+
+\begin{theorem}[Gated coordinate-star stage]\label{thm:star}
+Let $\sigma$ be a challenge site whose answer at address $i$ is $(G_i,C_i,N_i)$ with
+$G_i$ uniform in $\{0,1\}^g$ and $C_i=(C_{i,u})_{u\in U}$ independent, $C_{i,u}$
+uniform in $\mathcal C_u$, and suppose an \emph{exact coordinate kernel} exists: for
+every $u$, a fresh uniform $C_{i,u}$ can be substituted holding $G_i$, $N_i$ and the
+other coordinates fixed (Lemma~\ref{lem:pool}). Let $T$ be a trial anchored at a
+position later than $\sigma$, with success at least $p_{\acc}-\kappa_T$ and mean cost
+$M_T$, and let a deterministic combiner map any accepted star (a centre and, for each
+$u$, $k_u-1$ further successes at $i$ with distinct values at coordinate $u$ and all
+else equal) to a level output or a verified collision. Put
+$L=\sum_u(k_u-1)$ and $\eta=\sum_u(k_u-1)/|\mathcal C_u|$. Then there is a trial
+anchored at $\sigma$ that succeeds with probability at least
+$p_{\acc}-\kappa_T-2^{-g}\eta\,\E[\#\{\text{original touches of }\sigma\text{-addresses}\}]$
+and mean cost at most $(1+L)M_T+L(Q_A+R)\gamma$.
+\end{theorem}
+\begin{proof}
+Run $T$ once on $O$ (the centre); abort if it fails. For each coordinate $u$, draw
+fresh values of $C_{i,u}$ with the exact kernel, with replacement; if a draw equals the
+centre value, abort the whole extraction (fail); if it equals a value already found, discard
+it and draw again; otherwise re-run $T$, abort that replay as soon as its original run
+reports a $\sigma$-index different from $i$, and keep it if it succeeds, until $k_u-1$
+distinct successes are found; then combine. The loop ends almost surely, since every draw
+hits the centre value with probability $1/|\mathcal C_u|$. For a fixed line (all of $O$ but $C_{i,u}$ fixed) with $m$ successful values
+reporting $i$, a successful centre has probability $m/N$ ($N=|\mathcal C_u|$), the
+discoveries come in uniform order, and death before $k_u-1$ further successes has
+unconditional probability $\min(m,k_u-1)/N\le(k_u-1)/N$; each stage costs at most one
+expected evaluation unconditionally. Summing over $u$ gives the loss $\eta$ per address
+$i$ that has $A_i>0$ (some replacement succeeds reporting $i$) and cost
+$(1+L)M_T$ plus $\gamma$ per mismatched replay.
+If some replacement at $i$ succeeds reporting $i$ then $G_i=0$ (the gate is retained)
+and, by (I1), the original run queried $i$ (a change to an unqueried answer cannot
+change that run or its index). Before its first query at $i$ the run is independent of
+$G_i$, so $\sum_i\Pr[A_i>0]\le2^{-g}\E[\#\text{touches}]$. Mismatched replays occur
+only at addresses the original run touched, at most $Q_A+R$. The construction first
+runs $T$ on $O$, so (I1)--(I2) hold; it changes $C_{i,u}$ and whatever $T$ changes,
+all strictly after the index of $\sigma$, so (I3) holds.
+\end{proof}
+
+\subsection{Nested composition}
+
+\begin{theorem}[Nested checkpoint--star composition]\label{thm:nested}
+Let positions $\pi_1<\pi_2<\dots<\pi_h$ each carry either a block checkpoint
+(Theorem~\ref{thm:block}, with its comparison map and defect slices for the segment
+$(\pi_\ell,\pi_{\ell+1})$) or a gated coordinate-star site (Theorem~\ref{thm:star},
+with exact coordinate kernels and a combiner), and let $T_{h+1}$ be a trial anchored
+after $\pi_h$ with success at least $p_{\acc}-\kappa_{h+1}$ and mean cost $M_{h+1}$.
+Suppose every physical address belongs to at most one segment or star site
+(\emph{disjoint types}). Then applying the constructions from $\ell=h$ down to $1$
+yields a trial $E_1$ anchored at $\pi_1$ whose output is a good level-$1$ key or a
+verified collision except with probability at most
+\[
+ \kappa_{h+1}+\E\sum_{a\in\text{original first-touch support}}\rho_a
+ \;\le\;\kappa_{h+1}+(Q_A+R)\max_a\rho_a ,
+\]
+where $\rho_a=\alpha_a$ on segment addresses and $\rho_a=2^{-g}\eta$ on star
+addresses, and whose mean cost is at most
+$\bigl(\prod_\ell a_\ell\bigr)M_{h+1}+(Q_A+R)\gamma\sum_\ell L_\ell\prod_{\ell'<\ell}a_{\ell'}$
+with $a_\ell=2$, $L_\ell=1$ for a checkpoint and $a_\ell=1+L_\ell$ for a star.
+\end{theorem}
+\begin{proof}
+By induction from $\ell=h$. Theorems~\ref{thm:block} and \ref{thm:star} take a trial
+anchored at a later position and return a trial anchored at $\pi_\ell$, with the stated
+additive loss and cost; their hypotheses on the child are exactly (I1)--(I4) plus its
+success and mean cost, which the induction hypothesis supplies. (I3) of the child
+guarantees that it never touches the answer at the star address or a segment address
+of the current level outside its own block, so the line arguments of
+Theorem~\ref{thm:star} and the slice argument of Theorem~\ref{thm:block} apply
+verbatim with the child's coins frozen as a random function. Each level's loss is an
+expectation over the \emph{original} run's first touches of its own address type, by
+(I1) of its child; disjoint types make the sum over levels the single typed sum
+\eqref{eq:typed}. The cost recursion is $M_\ell\le a_\ell M_{\ell+1}+L_\ell(Q_A+R)\gamma$.
+\end{proof}
+
+\begin{remark}\label{rem:nested-hyp}
+The theorem has two kinds of hypotheses that are \emph{not} model-level and must be
+proved for the concrete protocol: (a) the existence of exact coordinate kernels at every
+star site, which is a property of how the challenge is decoded from the oracle answer;
+and (b) the comparison maps, combiners and defect slices, which are algebraic. For the
+PCS, (b) is Lemmas~\ref{lem:root-checks} and \ref{lem:ordinary-checks} with the comparison maps
+of Sections~\ref{sec:pcs-root}--\ref{sec:pcs-suffix}, and (a) is Lemma~\ref{lem:root-kernel}
+(root) and Lemma~\ref{lem:pool} (ordinary levels), the former holding
+only because the root challenges are decoded from a direct tape (Section~\ref{sec:blocker}).
+\end{remark}

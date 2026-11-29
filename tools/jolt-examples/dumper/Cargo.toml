@@ -1,0 +1,79 @@
+[package]
+name = "j4h-dumper"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT OR Apache-2.0"
+description = "J4h: records Jolt's examples at 44a878f0 as corpus entries (ELF, program.json, inputs, advice, tape)"
+
+# Own workspace. `../jolt` is a symlink to a read-only Jolt checkout at 44a878f0748ccb176064312794d95440f525a180
+# (dump.sh creates it); the example guests are path dependencies in host mode, as Jolt's example hosts use them.
+[workspace]
+
+[dependencies]
+jolt-sdk = { path = "../jolt/jolt-sdk", features = ["host"] }
+jolt-program = { path = "../jolt/crates/jolt-program" }
+serde_json = "1"
+# The inline crates in host mode register their sequences with the tracer, as Jolt's example hosts link them (and
+# jolt-ref links all nine).
+jolt-inlines-sha2 = { path = "../jolt/jolt-inlines/sha2", features = ["host"] }
+jolt-inlines-keccak256 = { path = "../jolt/jolt-inlines/keccak256", features = ["host"] }
+jolt-inlines-blake2 = { path = "../jolt/jolt-inlines/blake2", features = ["host"] }
+jolt-inlines-blake3 = { path = "../jolt/jolt-inlines/blake3", features = ["host"] }
+jolt-inlines-bigint = { path = "../jolt/jolt-inlines/bigint", features = ["host"] }
+jolt-inlines-secp256k1 = { path = "../jolt/jolt-inlines/secp256k1", features = ["host"] }
+jolt-inlines-grumpkin = { path = "../jolt/jolt-inlines/grumpkin", features = ["host"] }
+jolt-inlines-p256 = { path = "../jolt/jolt-inlines/p256", features = ["host"] }
+jolt-inlines-ntt = { path = "../jolt/jolt-inlines/ntt", features = ["host"] }
+
+# The guests, by feature set. One dumper build per set (dump.sh): the provable macro's std mode is a compile-time
+# feature of the SDK (guest-std), so std and no-std guests cannot share a build; `field` enables the field inlines
+# (as Jolt's field-ops host does); `c` needs a RISC-V C compiler for malloc's shim (CC_riscv64imac_unknown_none_elf).
+fibonacci-guest = { path = "../jolt/examples/fibonacci/guest", optional = true }
+collatz-guest = { path = "../jolt/examples/collatz/guest", optional = true }
+alloc-guest = { path = "../jolt/examples/alloc/guest", optional = true }
+muldiv-guest = { path = "../jolt/examples/muldiv/guest", optional = true }
+multi-function-guest = { path = "../jolt/examples/multi-function/guest", optional = true }
+random-guest = { path = "../jolt/examples/random/guest", optional = true }
+overflow-guest = { path = "../jolt/examples/overflow/guest", optional = true }
+memory-ops-guest = { path = "../jolt/examples/memory-ops/guest", optional = true }
+sha2-chain-guest = { path = "../jolt/examples/sha2-chain/guest", optional = true }
+sha3-chain-guest = { path = "../jolt/examples/sha3-chain/guest", optional = true }
+sha2-guest = { path = "../jolt/examples/sha2-ex/guest", optional = true }
+sha3-guest = { path = "../jolt/examples/sha3-ex/guest", optional = true }
+merkle-tree-guest = { path = "../jolt/examples/merkle-tree/guest", optional = true }
+advice-consumer-guest = { path = "../jolt/examples/advice-consumer/guest", optional = true }
+hashbench-guest = { path = "../jolt/examples/hash-bench/guest", optional = true }
+btreemap-guest = { path = "../jolt/examples/btreemap/guest", optional = true }
+secp256k1-ecdsa-verify-guest = { path = "../jolt/examples/secp256k1-ecdsa-verify/guest", optional = true }
+p256-ecdsa-verify-guest = { path = "../jolt/examples/p256-ecdsa-verify/guest", optional = true }
+backtrace-guest-nostd = { path = "../jolt/examples/backtrace/guest-nostd", optional = true }
+recover-ecdsa-guest = { path = "../jolt/examples/recover-ecdsa/guest", optional = true }
+modinv-guest = { path = "../jolt/examples/modinv/guest", optional = true }
+advice-demo-guest = { path = "../jolt/examples/advice-demo/guest", optional = true }
+stdlib-guest = { path = "../jolt/examples/stdlib/guest", optional = true }
+backtrace-guest-std = { path = "../jolt/examples/backtrace/guest-std", optional = true }
+large-alloc-guest = { path = "../jolt/examples/large-alloc/guest", optional = true }
+field-ops-guest = { path = "../jolt/examples/field-ops/guest", optional = true, features = ["field-inline"] }
+field-limbs-guest = { path = "../jolt/examples/field-limbs/guest", optional = true, features = ["field-inline"] }
+malloc-guest = { path = "../jolt/examples/malloc/guest", optional = true }
+# Inputs the hosts compute: recover-ecdsa signs with secp256k1 0.33; field-ops' expected limbs use the SDK's field.
+secp256k1 = { version = "0.33", default-features = false, features = ["alloc", "recovery"], optional = true }
+jolt-field = { path = "../jolt/crates/jolt-field", optional = true }
+
+[features]
+default = ["nostd"]
+nostd = ["dep:fibonacci-guest", "dep:collatz-guest", "dep:alloc-guest", "dep:muldiv-guest", "dep:multi-function-guest", "dep:random-guest", "dep:overflow-guest", "dep:memory-ops-guest", "dep:sha2-chain-guest", "dep:sha3-chain-guest", "dep:sha2-guest", "dep:sha3-guest", "dep:merkle-tree-guest", "dep:advice-consumer-guest", "dep:hashbench-guest", "dep:btreemap-guest", "dep:secp256k1-ecdsa-verify-guest", "dep:p256-ecdsa-verify-guest", "dep:backtrace-guest-nostd", "dep:recover-ecdsa-guest", "dep:secp256k1"]
+std = ["jolt-sdk/guest-std", "dep:modinv-guest", "dep:advice-demo-guest", "dep:stdlib-guest", "dep:backtrace-guest-std", "dep:large-alloc-guest"]
+field = ["jolt-sdk/field-inline", "dep:field-ops-guest", "dep:field-limbs-guest", "dep:jolt-field"]
+c = ["dep:malloc-guest"]
+
+[patch.crates-io]
+ark-bn254 = { git = "https://github.com/a16z/arkworks-algebra", branch = "dev/twist-shout" }
+ark-ff = { git = "https://github.com/a16z/arkworks-algebra", branch = "dev/twist-shout" }
+ark-ec = { git = "https://github.com/a16z/arkworks-algebra", branch = "dev/twist-shout" }
+ark-serialize = { git = "https://github.com/a16z/arkworks-algebra", branch = "dev/twist-shout" }
+
+[profile.release]
+debug = false
+codegen-units = 16

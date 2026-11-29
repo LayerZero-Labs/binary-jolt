@@ -1,0 +1,1058 @@
+#!/usr/bin/env python3
+"""Fiat-Shamir ledger of the Jolt-compatible parameter set (kinds 0 and 1; the Jolt-compatibility specification).
+
+Extends the RV64IMAC protocol's ledger site by site: Shout on the halfword code table of 2^w_f rows, Next and the
+boundary with D.pc_hi, Mosaic's alpha and rounds on the kind-1 layout of G, the per-slot Mosaics of the committed
+program and trusted-advice slots, the RAM size L, and the EEI registry sites (the register Twist's seventh address
+round, the region check's rho_z, the final-RAM point). Everything else is the RV64IMAC protocol's, site for site
+(asserted). Self-checks: every site and every squeeze run within 2^-128 per query on the grid of `check_grid`; the
+closed forms of `delta_closed_form`; G's layout packing; the ordered claim lists of J13.3; every imported WHIR and
+flock row (every site recomputed, every squeeze run at most 2^-129 per query by row_runs).
+
+Output: ledger-jolt.json, ledger-jolt-census.json (the census cases, J13.3) and the sections' generated tables.
+"""
+import hashlib
+import json
+import math
+import os
+import re
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import ledger_rv64m as rv64m  # noqa: E402
+import ledger_bitz as bitz  # noqa: E402
+import ledger_rv64imac as rv64imac  # noqa: E402
+
+ROOT = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
+FULL = rv64m.FULL
+K_LOG2 = 128
+
+W_F_MIN, W_F_MAX = 8, 29          # code-table index width (J9.1): rows 2^w_f, w_pc = w_f + 1 <= 30
+PUBLIC_W_F_MAX = 15               # B5: the verifier-rebuilt table only up to 2^15 rows (the RV64IMAC protocol's 2^16 byte rows)
+L_MIN, L_MAX = 17, 32             # RAM size range (J14: L >= 17): Trees A's RAM group has D = 32
+RV64IMAC_SHOUT_ROUNDS, RV64IMAC_SHOUT_LEAVES, RV64IMAC_SHOUT_D = 16, 16, 16
+RV64IMAC_RAM_L = 20
+AKITA_ROW_MIN = 18                # smallest certified Akita row (certified-rows.json)
+SLOT_CHUNK_BITS = 7               # a carrier is 128 bits
+
+
+def w_hi(w_pc):
+    """B3: D.pc_hi's width: none up to 16 PC bits, else the next power of two above w_pc - 16."""
+    return 0 if w_pc <= 16 else 1 << rv64m.ceil_log2(w_pc - 16)
+
+
+def cpu_components(w_pc, extra=()):
+    """B8: the RV64IMAC protocol's per-cycle components (G order) with D.pc_hi and the per-cycle additions of the EEI and inline parts (name, bits)."""
+    comps = list(rv64imac.CPU_COMPONENTS)
+    h = w_hi(w_pc)
+    if h:
+        comps.insert(5, ("D.pc_hi", h))      # after D.rest1 (16), before D.cause (4): sizes descending, table order
+    comps += list(extra)
+    return tuple(comps)
+
+
+def layout(n, l=0, lp=0, w_pc=16, u_log_bits=None, extra=(), pi=False):
+    """J10.2: the rv64m.md M12 placement rule (sizes descending; ties CPU, M, P.T, U in table order; PI last) on the Jolt-mode
+    components. u_log_bits: untrusted advice U of 2^(d+3) bits (J7.2), None without. pi: the RV64IMAC protocol's private input window
+    (kind 0 only; kind 1 has none, J6.5)."""
+    comps = [(name, bits << n, 0, i) for i, (name, bits) in enumerate(cpu_components(w_pc, extra))]
+    if l:
+        comps += [(name, bits << l, 1, i) for i, (name, bits) in enumerate(rv64m.M_COMPONENTS)]
+    if lp:
+        comps.append(("P.T", bitz.PT_BITS << lp, 2, 0))
+    if u_log_bits is not None:
+        comps.append(("U", 1 << u_log_bits, 3, 0))
+    comps.sort(key=lambda c: (-c[1], c[2], c[3]))
+    base, bases, total = 0, {}, 0
+    for name, size, _, _ in comps + ([("PI", rv64m.PI_BITS, 4, 0)] if pi else []):
+        base = -(-base // size) * size
+        bases[name] = base
+        base += size
+        total += size
+    n_g = rv64m.ceil_log2(base)
+    return dict(used_bits=base, component_bits=total, gap_bits=base - total, n_G=n_g, log_carriers=n_g - 7,
+                crosses=(n_g > n + 8), spare_bits=(1 << (n + 8)) - base, bases=bases)
+
+
+MOSAIC_CPU_RV64IMAC = 72                     # The RV64IMAC protocol's Mosaic list without M operations (README 7.2 as amended by C6)
+
+
+def mosaic_cpu(L, w_f, w_hi_, u_present):
+    """J13.3: kind 1's Mosaic list without M operations, item by item: (1) Spartan Z_b on the direct blocks, 7 + D.pc_hi;
+    (2) Next (pc, pc_hi, cause, halt at r') and the boundary (D.pc(0), D.pc_hi(0), D.cause(0), D.halt(0),
+    D.halt(T-1)); (3) store: Inc_ram(nu), memory_access; (4) RAM Twist: U's two claims (if U), Inc_ram at the two
+    value points and at r_o; (5) Trees A D = 4: six offset bits; (6) DL-A: carry[3..3+L), memory_access;
+    (7) register Twist: 4; (8) DL-C: static_trap, mem_fault, halt, we; (9) Shout tree: pc bits 1..w_f."""
+    k = 1 if w_hi_ else 0
+    return ((7 + k) + (3 + k + 4 + k) + 2 + (3 + (2 if u_present else 0)) + 6 + (L + 1) + 4 + 4 + w_f)
+
+
+def shout_tree_d(w_f):
+    return 1 << rv64m.ceil_log2(w_f)
+
+
+def tree_loss(d_log, n):
+    """A product-tree group of D = 2^d_log (README 5.0): 3 (d n + d (d - 1) / 2) + 2 d."""
+    return 3 * (d_log * n + d_log * (d_log - 1) // 2) + 2 * d_log
+
+
+def frontend_sites(n, l=0, P=0, lp=0, w_f=15, L=RV64IMAC_RAM_L, program=None, ta=None, u_log_bits=None, extra=(),
+                   r1=None, registry=None):
+    """The Jolt-mode frontend sites (the program part plus L), from rv64imac.frontend_sites(n, l, P, lp).
+
+    program: None (public table, w_f <= 15) or (n_P, m_P): the committed program slot's variable count (log2 of its
+    padded bits) and its claim count. ta: None or (n_T, m_T) for the trusted-advice slot (the EEI's claims)."""
+    assert W_F_MIN <= w_f <= W_F_MAX, w_f
+    assert L_MIN <= L <= L_MAX, L
+    assert program is not None or w_f <= PUBLIC_W_F_MAX, (w_f, "a table above 2^15 rows is committed (B5)")
+    w_pc = w_f + 1
+    h = w_hi(w_pc)
+    assert rv64m.ceil_log2(h) <= 4, h
+    old = rv64imac.frontend_sites(n, l, P=P, lp=lp, r1=r1 or rv64imac.BITZ_RULE)
+    lg = bitz.Ledger()
+    seen = dict(mu=0, boundary=0, shout=0, tree=0, alpha=0, rounds=0, ram=0, ramtree=0)
+    d_s = rv64m.ceil_log2(shout_tree_d(w_f))
+    lay = layout(n, l, lp, w_pc, u_log_bits, extra)
+    for site in old.sites:
+        site = dict(site)
+        st, role = site["stage"], site["role"]
+        if st == "5.2 Next" and role == "mu (3)":
+            if h:
+                site["elements"] = 4
+                site["role"] = "mu (4: pc, pc_hi, cause, halt)"
+            seen["mu"] += 1
+        elif st == "5.2 Next" and role == "boundary bit points":
+            assert site["elements"] == 6 and site["loss"] == 4
+            if h:
+                site["elements"] = 6 + rv64m.ceil_log2(h)
+                site["note"] = f"the Jolt mode: + {rv64m.ceil_log2(h)} coordinates for D.pc_hi; loss max(4, log2 w_hi, 2) = 4"
+            seen["boundary"] += 1
+        elif st == "5.7 RAM Twist" and role == "address rounds":
+            assert site["multiplicity"] == RV64IMAC_RAM_L
+            site["multiplicity"] = L
+            seen["ram"] += 1
+        elif st == "Trees A" and "D=32" in role:
+            # J13.3: the RAM group has D = 2^ceil(log2 L) = 32 (17 <= L <= 32) and, in kind 1
+            # (registry), two trees on the same ramaddr columns (RAM Twist's merged RA, the final-RAM RA), whose L leaf
+            # values are sent once.
+            if seen["ramtree"] == 0:
+                d_l = rv64m.ceil_log2(L)
+                rv64m.tree_group(lg, "Trees A", 1 << d_l, 2 if registry is not None else 1, n)
+                for s_ in lg.sites[-3 * d_l:]:
+                    s_.setdefault("field", "K")
+                    s_.setdefault("kind", "site")
+            seen["ramtree"] += 1
+            continue
+        elif st == "5.8 Shout" and role == "address rounds":
+            assert site["multiplicity"] == RV64IMAC_SHOUT_ROUNDS
+            site["multiplicity"] = w_f
+            site["note"] = f"the Jolt mode: 2^{w_f} rows, fetch index pc'[1:{w_f + 1}]"
+            seen["shout"] += 1
+        elif st == "Shout tree":
+            if seen["tree"] == 0:
+                rv64m.tree_group(lg, "Shout tree", 1 << d_s, 1, n)
+                for s in lg.sites[-3 * d_s:]:
+                    s.setdefault("field", "K")
+                    s.setdefault("kind", "site")
+            seen["tree"] += 1
+            continue
+        elif st == "7.2 Mosaic" and role == "alpha":
+            if registry is None:
+                site["elements"] += (3 if h else 0) + (w_f - RV64IMAC_SHOUT_LEAVES)
+            else:
+                # J13.3's kind-1 list: the RV64IMAC protocol's M and design C claims (site["elements"] - 72) on top of the CPU part
+                # mosaic_cpu(L, w_f, w_hi, U present).
+                site["elements"] += mosaic_cpu(L, w_f, h, u_log_bits is not None) - MOSAIC_CPU_RV64IMAC
+                site["role"] = "alpha"
+            seen["alpha"] += 1
+        elif st == "7.2 Mosaic" and role.startswith("rounds"):
+            site["multiplicity"] = lay["n_G"]
+            seen["rounds"] += 1
+        lg.sites.append(site)
+    assert seen["tree"] == 3 * 4, seen                    # The RV64IMAC protocol's D = 16 group: 4 layers x (gamma, rounds, sigma)
+    assert all(seen[k] == 1 for k in ("mu", "boundary", "shout", "alpha", "rounds", "ram")), seen
+    assert seen["ramtree"] == 3 * 5, seen                 # The RV64IMAC protocol's D = 32 group: 5 layers
+    a_deltas(lg, n, l, P, lp, None if registry is None else dict(registry, L=L))
+    c_deltas(lg, n, l, P, lp)
+    for name, slot in (("7.4 program slot Mosaic", program), ("7.4 trusted-advice slot Mosaic", ta)):
+        if slot is None:
+            continue
+        n_s, m_s = slot
+        if m_s == 1 and name.startswith("7.4 trusted"):
+            continue                                      # pass-through needs a single whole-slot claim (B7)
+        lg.add(name, f"alpha ({m_s} claims)", 1, m=m_s, b=0, fresh=True,
+               note="fresh: the previous slot's value (v_G or v_S) was absorbed")
+        lg.add(name, f"rounds ({n_s} logical variables)", 2, rounds=n_s, degree=2)
+    return lg
+
+
+A_REGISTRY = dict(register_cells=128, dl_c_claims=26, dl_a_extra=2, ram_gamma=4, val_beta=3, final_ram_window_log=None)
+
+
+def a_deltas(lg, n, l, P, lp, registry=None):
+    """the EEI's sites, as J6.5 and J8.4 state them; None keeps the program part
+    figures alone. With a registry dict (final_ram_window_log = v, the output block B_o of 2^v words, J6.4):
+    - register Twist K = 128: 7 address rounds (the RV64IMAC protocol: 6); Trees B keep D = 8 (7 leaves); DL-C's gamma takes
+      5 Z_b + 3 x 7 leaves = 26 claims (the RV64IMAC protocol: 23); DL-A's gamma takes RAM Twist's acc_ld, acc_st claims (+2; J6.3;
+      elements only);
+    - RAM Twist step 1 (J6.3, J6.5): the zero-check point rho_z in K^n (loss n), then gamma in K^4, back to back: one
+      squeeze run of loss n + 1, so rho_z grinds ceil(log2(n + 1)) bits (J13.3's rule);
+    - RAM Twist step 2 (J6.4, J6.5): the final-RAM point (r_f, r_o) in K^(v + 6) (loss v + 6), then the Val beta in
+      K^3 (the RV64IMAC protocol: K^2), back to back: one run of loss v + 7, so (r_f, r_o) grinds ceil(log2(v + 7)) bits; the Val
+      rounds are the RV64IMAC protocol's (the final-RAM term joins them, degree 2 <= 3);
+    - Trees A: the final-RAM RA claim is a second tree in the D = 32 group (gamma and sigma have 2 elements);
+    - Mosaic: Inc_ram(r_o || r') one more claim; U's claims replace the RV64IMAC protocol's PI claims (elements only)."""
+    if registry is None:
+        return lg
+    v = registry["final_ram_window_log"]
+    out = []
+    for site in lg.sites:
+        st, role = site["stage"], site["role"]
+        if st == "5.6 register Twist" and role == "address rounds":
+            assert site["multiplicity"] == 6
+            site = dict(site, multiplicity=7, note="kind 1: K = 128 cells (J8.4)")
+        elif st == "DL-C broadcast" and role.startswith("gamma"):
+            site = dict(site, elements=registry["dl_c_claims"], role=f"gamma ({registry['dl_c_claims']} claims)")
+        elif st == "DL-A broadcast" and role.startswith("gamma"):
+            k = 1 + registry["L"] + registry["dl_a_extra"]
+            # the label follows claim_lists' production order (J13.3).
+            site = dict(site, elements=k, role=f"gamma ({k} claims: ramaddr Z_b, acc_ld, acc_st, the L leaves)")
+        elif st == "5.8 Shout" and role == "gamma":
+            site = dict(site, role="gamma (the RV64IMAC protocol's count: no rom2 claim, + the boundary's rom.halt_ok claim at T - 1)")
+        elif st == "5.7 RAM Twist" and role == "read batching gamma":
+            assert site["fresh"]
+            out.append(dict(site, role="region zero-check point rho_z (run with the read gamma: n + 1)", loss=n,
+                            elements=n, grind_bits=rv64m.ceil_log2(n + 1), fresh=True,
+                            rate_log2=math.log2(n) - K_LOG2 - rv64m.ceil_log2(n + 1), note="J6.3, J6.5 step 1"))
+            site = dict(site, elements=registry["ram_gamma"], fresh=False,
+                        role=f"read batching gamma ({registry['ram_gamma']}: 2 values + 2 region terms)")
+        elif st == "5.7 RAM Twist" and role == "Val-evaluation beta":
+            assert site["fresh"] and site["elements"] == 2
+            out.append(dict(site, role=f"final-RAM point (r_f, r_o) ({v} + 6 elements; run with beta: {v + 7})",
+                            loss=v + 6, elements=v + 6, grind_bits=rv64m.ceil_log2(v + 7), fresh=True,
+                            rate_log2=math.log2(v + 6) - K_LOG2 - rv64m.ceil_log2(v + 7), note="J6.4, J6.5 step 2"))
+            site = dict(site, elements=registry["val_beta"], fresh=False,
+                        role=f"Val-evaluation beta ({registry['val_beta']}: 2 value points + final RAM)")
+        out.append(site)
+    lg.sites = out
+    return lg
+
+
+def a_closed_form(n, registry):
+    """sigma_L of a_deltas: register +2, rho_z n, the final-RAM point v + 6."""
+    return 0 if registry is None else 2 + n + registry["final_ram_window_log"] + 6
+
+
+def c_deltas(lg, n, l, P, lp):
+    """the inlines' sites (inline route a+ rows, virtual rows): the identity until the inlines' section fixes them."""
+    return lg
+
+
+def delta_closed_form(n, l, P, lp, w_f, L, program, ta, u_log_bits=None, extra=()):
+    """sigma_L(the Jolt mode, the program part) - sigma_L(the RV64IMAC protocol) at the same (n, l, P, lp), in closed form (B10)."""
+    d_s = rv64m.ceil_log2(shout_tree_d(w_f))
+    dg = layout(n, l, lp, w_f + 1, u_log_bits, extra)["n_G"] - rv64imac.layout(n, l, lp)["n_G"]
+    d_l = rv64m.ceil_log2(L)
+    d = (2 * (w_f - RV64IMAC_SHOUT_ROUNDS) + tree_loss(d_s, n) - tree_loss(4, n) + 2 * dg + 2 * (L - RV64IMAC_RAM_L)
+         + tree_loss(d_l, n) - tree_loss(5, n))
+    if program is not None:
+        d += 1 + 2 * program[0]
+    if ta is not None and ta[1] != 1:
+        d += 1 + 2 * ta[0]
+    return d
+
+
+def grinding_delta(n, l, lp, w_f, L, program, ta, u_log_bits=None, extra=()):
+    """Sites with >= 1 grinding bit, Jolt-mode (the program part) minus the RV64IMAC protocol."""
+    d_s = rv64m.ceil_log2(shout_tree_d(w_f))
+    rounds = lambda d: d * n + d * (d - 1) // 2 + d          # noqa: E731  tree rounds + sigma sites (1 bit)
+    dg = layout(n, l, lp, w_f + 1, u_log_bits, extra)["n_G"] - rv64imac.layout(n, l, lp)["n_G"]
+    g = (w_f - RV64IMAC_SHOUT_ROUNDS) + rounds(d_s) - rounds(4) + dg + (L - RV64IMAC_RAM_L) + rounds(rv64m.ceil_log2(L)) - rounds(5)
+    if program is not None:
+        g += program[0]
+    if ta is not None and ta[1] != 1:
+        g += ta[0]
+    return g
+
+
+def check_against_rv64imac(n, l, P, lp, w_f, L, program, ta, u_log_bits=None):
+    """Site for site: the Jolt mode = RV64IMAC outside the changed sites; sigma_L and the grinding count by the closed forms."""
+    old = rv64imac.frontend_sites(n, l, P=P, lp=lp)
+    new = frontend_sites(n, l, P, lp, w_f, L, program, ta, u_log_bits)
+    keep = lambda s: not (s["stage"] in ("Shout tree", "7.4 program slot Mosaic", "7.4 trusted-advice slot Mosaic")  # noqa: E731
+                          or (s["stage"] == "Trees A" and ("D=32" in s["role"] or "D=16" in s["role"])))
+    a = [s for s in old.sites if keep(s)]
+    b = [s for s in new.sites if keep(s)]
+    assert len(a) == len(b), (n, l, P, lp, w_f)
+    changed = set()
+    for x, y in zip(a, b):
+        if x != y:
+            assert (x["stage"], x["loss"], x["grind_bits"], x["fresh"], x["field"], x["kind"]) == \
+                (y["stage"], y["loss"], y["grind_bits"], y["fresh"], y["field"], y["kind"]), (x, y)
+            changed.add((x["stage"], x["role"]))
+    allowed = {("5.2 Next", "mu (3)"), ("5.2 Next", "boundary bit points"), ("5.7 RAM Twist", "address rounds"),
+               ("5.8 Shout", "address rounds"), ("7.2 Mosaic", "alpha")}
+    allowed |= {(s["stage"], s["role"]) for s in old.sites if s["stage"] == "7.2 Mosaic"}
+    assert changed <= allowed, (changed - allowed)
+    # The M and BitZ sites are the RV64IMAC protocol's verbatim (ledger_rv64imac's profile-range check carries over).
+    m_old = [s for s in old.sites if s["stage"].startswith(("M", "DL-M", "Trees M", "IntMul")) or "BitZ" in s["stage"]]
+    m_new = [s for s in new.sites if s["stage"].startswith(("M", "DL-M", "Trees M", "IntMul")) or "BitZ" in s["stage"]]
+    assert m_old == m_new
+    s_old, s_new = bitz.summary(old), bitz.summary(new)
+    assert s_new["sigma_L"] - s_old["sigma_L"] == delta_closed_form(n, l, P, lp, w_f, L, program, ta, u_log_bits), \
+        (n, l, P, lp, w_f, s_new["sigma_L"] - s_old["sigma_L"])
+    assert s_new["sites_with_grinding"] - s_old["sites_with_grinding"] == \
+        grinding_delta(n, l, lp, w_f, L, program, ta, u_log_bits), (n, l, P, lp, w_f)
+    extra_runs = (max(0, rv64m.ceil_log2(shout_tree_d(w_f)) - 1) - 3     # tree layers l < d: sigma -> next gamma runs
+                  + (rv64m.ceil_log2(L) - 1) - 4)
+    assert s_new["multi_site_runs"] == s_old["multi_site_runs"] + extra_runs, (n, w_f, s_new["multi_site_runs"])
+    return s_new
+
+
+def runs_ok(lg):
+    return all(bitz.rv64m_site_ok(x) for x in lg.sites) and all(r["within_target"] for r in bitz.runs(lg))
+
+
+# B5: the table's per-row column groups in the program part estimate (power-of-two widths): rom0 (W 0..127), rom1 (the W
+# bits after rom0 up to mop: 37 with the narrowed pc4/target of B3 and the EEI's 7-bit register fields, padded to 64),
+# rom3 (mop, 16) and the Router selectors q_kind (8), q_ld (8), q_st (4): 228 bits per row. the inlines' new ROM fields
+# change rom1's fill only while the bits after rom0 stay <= 64 + 16.
+TABLE_GROUPS = (128, 64, 16, 8, 8, 4)
+
+
+def image_block(w, image_words):
+    """J9.5: the aligned block [a0, a0 + 2^M) of window word indices that holds the image [2^w, 2^w + N)."""
+    ram_w, n_ = 1 << w, image_words
+    m = 0
+    while ram_w >> m != (ram_w + n_ - 1) >> m:
+        m += 1
+    a0 = (ram_w >> m) << m
+    assert a0 <= ram_w and ram_w + n_ <= a0 + (1 << m)
+    assert m == (rv64m.ceil_log2(n_) if n_ <= ram_w else rv64m.ceil_log2(ram_w + n_)), (w, n_, m)
+    return m, a0
+
+
+def program_slot_bits(w_f, groups=TABLE_GROUPS, image_words=None, w=None):
+    """J9.3: the program slot's variable count: the table's column groups (each 2^k bits per row, 2^w_f rows) and
+    the image component Prog.img of 2^(M + 6) bits with M from J9.5's aligned block (w = log2 of
+    the I/O block in words), placed by the rv64m.md M12 rule (sizes descending; powers of two pack without gaps)."""
+    sizes = [g << w_f for g in groups]
+    if image_words:
+        m, _ = image_block(w, image_words)
+        sizes.append(64 << m)
+    sizes.sort(reverse=True)
+    base = 0
+    for s in sizes:
+        base = -(-base // s) * s + s
+    return rv64m.ceil_log2(base)
+
+
+def slot_log_carriers(n_s, row_min=AKITA_ROW_MIN):
+    """B11: a slot of 2^n_s bits opens on the smallest certified row with at least its carriers (zero padding)."""
+    return max(n_s - SLOT_CHUNK_BITS, row_min)
+
+
+def check_grid():
+    """Every site and squeeze run within target on the program part grid (see the module docstring). Returns counts."""
+    classes = {}
+    for P in range(1, FULL + 1):
+        classes.setdefault(rv64m.opset_signature(P), []).append(P)
+    assert len(classes) == 5
+    reps = [0] + [m[0] for m in classes.values()]
+    configs = runs = 0
+    worst = -1e9
+
+    def one(n, l, P, lp, w_f, L, program, ta, u=None):
+        nonlocal configs, runs, worst
+        lg = frontend_sites(n, l, P, lp, w_f, L, program, ta, u)
+        assert all(bitz.rv64m_site_ok(x) for x in lg.sites), (n, l, P, lp, w_f)
+        for r in bitz.runs(lg):
+            assert r["within_target"], (n, l, P, lp, w_f, r["sites"][:2])
+            runs += 1
+            worst = max(worst, r["rate_log2"])
+        configs += 1
+
+    def slot_cases(w_f, full=True):
+        """Per-slot Mosaics over the slots' logical sizes (J10.4): the program slot at n_P = w_f + 8 or
+        w_f + 9 with 13 or 14 claims (11 or 12 Shout values + 2 image values), the trusted-advice slot at 2^22, 2^32 or
+        2^6 bits (s_T = 8 bytes)."""
+        out = [(None, None)] if w_f <= PUBLIC_W_F_MAX else []
+        out += [((w_f + 8, 13), None), ((w_f + 9, 14), (22, 2))]
+        if full:
+            out.append(((w_f + 8, 13), (32, 2)))
+            out.append(((w_f + 8, 14), (6, 2)))         # the smallest trusted advice: s_T = 8 bytes, n_T = 6 (J10.4)
+        return out
+
+    # (a) every w_f in [W_F_MIN, W_F_MAX], every slot case, every n, L in {17, 20, 32} (the ends of J14's range):
+    #     P = 0 and the full set at l in {1, n - 5, n - 1} (the M stages are the RV64IMAC protocol's verbatim, asserted in (b)).
+    for w_f in range(W_F_MIN, W_F_MAX + 1):
+        for program, ta in slot_cases(w_f):
+            for n in range(9, 33):
+                for L in (17, 20, 32):
+                    one(n, 0, 0, 0, w_f, L, program, ta)
+                    for l in sorted({1, max(1, n - 5), n - 1}):
+                        one(n, l, FULL, 0, w_f, L, program, ta)
+    # (b) every operation-set class and every l, and design C (every l', l in {L_MIN, n - 2, n - 1}), at
+    #     w_f in {15, 21, 29}, with the RV64IMAC protocol's site-for-site check (which also asserts the M and BitZ sites verbatim).
+    for w_f in (15, 21, 29):
+        for program, ta in slot_cases(w_f, full=False):
+            for n in range(9, 33):
+                check_against_rv64imac(n, 0, 0, 0, w_f, 24, program, ta)
+                for P in reps[1:]:
+                    for l in range(1, n):
+                        one(n, l, P, 0, w_f, 24, program, ta)
+                        check_against_rv64imac(n, l, P, 0, w_f, 24, program, ta)
+                for P in (FULL, 0x0009):
+                    for l in sorted({rv64m.L_MIN, n - 2, n - 1}):
+                        if l < rv64m.L_MIN:
+                            continue
+                        for lp in range(rv64m.L_MIN, n + 1):
+                            one(n, l, P, lp, w_f, 24, program, ta)
+                            check_against_rv64imac(n, l, P, lp, w_f, 24, program, ta)
+    # (c) the EEI's sites (a_deltas, J6.5 and J8.4) on top: every n, w_f in {15, 21, 29}, (window log, L, U) in
+    #     {(1, 24, 2^25 bits), (4, 17, none), (12, 32, 2^16 bits)}, P = 0 and the full set at l in {1, n - 5, n - 1};
+    #     and design C: the full set at l = max(L_MIN, n - 5) with l' in {L_MIN, n} (n > L_MIN).
+    reg_configs = 0
+    for w_f in (15, 21, 29):
+        for program, ta in slot_cases(w_f, full=False):
+            for c, L, u in ((1, 24, 25), (4, 17, None), (12, 32, 16)):
+                reg = dict(A_REGISTRY, final_ram_window_log=c)
+                for n in range(9, 33):
+                    cases = [(0, 0, 0)] + [(l, FULL, 0) for l in sorted({1, max(1, n - 5), n - 1})]
+                    if n > rv64m.L_MIN:
+                        cases += [(max(rv64m.L_MIN, n - 5), FULL, lp) for lp in sorted({rv64m.L_MIN, n})]
+                    for l, P, lp in cases:
+                        lg = frontend_sites(n, l, P, lp, w_f, L, program, ta, u_log_bits=u, registry=reg)
+                        base = frontend_sites(n, l, P, lp, w_f, L, program, ta, u_log_bits=u)
+                        for r in bitz.runs(lg):
+                            assert r["within_target"], (n, l, w_f, c, r["sites"][:2])
+                            runs += 1
+                            worst = max(worst, r["rate_log2"])
+                        sa, sb = bitz.summary(lg), bitz.summary(base)
+                        assert sa["sigma_L"] - sb["sigma_L"] == a_closed_form(n, reg), (n, l, w_f, c)
+                        assert sa["multi_site_runs"] == sb["multi_site_runs"] + 2
+                        configs += 1
+                        reg_configs += 1
+    return dict(configurations=configs, runs_checked=runs, worst_run_rate_log2=worst, registry_configurations=reg_configs)
+
+
+def check_rv64imac_shape():
+    """The RV64IMAC-sized table: w_f = 15 (2^15 halfword rows = the RV64IMAC protocol's 2^16 byte PCs), public, L = 20: two sites differ."""
+    for n in range(9, 33):
+        for l, P in [(0, 0)] + [(l, FULL) for l in range(1, n)]:
+            old, new = rv64imac.frontend_sites(n, l, P=P), frontend_sites(n, l, P, 0, 15)
+            diff = [(x["stage"], x["role"]) for x, y in zip(old.sites, new.sites) if x != y]
+            assert len(old.sites) == len(new.sites) and diff == [("5.8 Shout", "address rounds"), ("7.2 Mosaic", "alpha")], diff
+            assert bitz.summary(new)["sigma_L"] == bitz.summary(old)["sigma_L"] - 2
+            # with the EEI's mandatory sites (the register Twist's seventh round, rho_z, the
+            # final-RAM point) kind 1 at this table is the RV64IMAC protocol's sigma_L + n + v + 6 (A's n + v + 8, minus the 2).
+            for v in (1, 4, 12):
+                reg = dict(A_REGISTRY, final_ram_window_log=v)
+                full = frontend_sites(n, l, P, 0, 15, registry=reg)
+                assert bitz.summary(full)["sigma_L"] == bitz.summary(old)["sigma_L"] + n + v + 6, (n, l, v)
+
+
+def pcs_rows():
+    """The certified Akita rows (ledger_rv64imac_large's merge of the three evidence sets)."""
+    pcs = json.load(open(os.path.join(HERE, "pcs_sites_base.json")))["per_log_carriers"]
+    large = json.load(open(os.path.join(HERE, "large-rows", "pcs_sites_large.json")))["per_log_carriers"]
+    large.update(json.load(open(os.path.join(HERE, "block-rows", "pcs_sites_block.json")))["per_log_carriers"])
+    for log, v in large.items():
+        if log in pcs:
+            assert (pcs[log]["interactive_error_num"], pcs[log]["interactive_error_den"]) == \
+                (v["interactive_error_num"], v["interactive_error_den"]), log
+        pcs.setdefault(log, v)
+    cert = json.load(open(os.path.join(HERE, "certified-rows.json")))["rows"]
+    logs = sorted(r["log_carriers"] for r in cert)
+    assert logs == list(range(AKITA_ROW_MIN, logs[-1] + 1)) and all(str(x) in pcs for x in logs)
+    return {int(k): v for k, v in pcs.items() if int(k) in logs}
+
+
+# The PCS backends' certified rows (J10.5): Akita's certified rows, and the site exports of WHIR and
+# flock imported under backends/ (README there: provenance and sha256). A row is usable for a slot iff it is in
+# the backend's table; every site of every imported row is re-checked here (rate recomputed from loss or error, set
+# and grinding), and every squeeze run, for a per-proof slot and for a precommitted
+# one (WHIR's precommitment OOD: sites.rs slot_sites, the commitment OOD's loss comb2(l0) mu0 with the point from the
+# root; flock's exported precommitted rows).
+BACKENDS = {
+    "whir-r2": ("backends/whir/j7w_sites_r2-k6-d4-f4-pow16-b129.json", "whir"),
+    "whir-r4": ("backends/whir/j7w_sites_r4-k6-d4-f4-pow16-b129.json", "whir"),
+    "flock-slim": ("backends/flock/flock-slim.json", "flock"),
+    "flock-fast": ("backends/flock/flock-fast.json", "flock"),
+    "flock-ud": ("backends/flock/flock-ud.json", "flock"),
+}
+
+
+def site_error_log2(x):
+    """The site's single-copy error (before grinding); -inf for a site of loss 0 (flock's L0 point z0 in the
+    transport's run: no bad event once F1 or W-C1 binds the commitment; docs/flock-backend.md)."""
+    if "loss" in x:
+        return -math.inf if x["loss"] == 0 else math.log2(x["loss"]) - x["card_log2"]
+    return x["error_log2"]
+
+
+def site_rate_log2(x):
+    """Per-query rate of an exported site, recomputed: its error (log2(loss) - set, or error_log2) minus grinding."""
+    return site_error_log2(x) - x["grind_bits"]
+
+
+def row_runs(row):
+    """The squeeze runs of an imported row (J10.5): (membership, [(label, multiplicity,
+    rate_log2, excess_bits)]).
+
+    Exported membership (flock's schema, e2e_bench --pcs-sites): every site has "runs", the run
+    index of each of its `multiplicity` rounds, and the row has "run_grind_bits", each run's PoW. A run's rate is the
+    sum of the errors of the site rounds in it over 2^(its PoW); a site's grind_bits is the least of its runs' PoWs.
+    Without it, the grind-headed joint bound, from the export alone: a proof of work absorbs its
+    nonce (spongefish; flock's schedule.rs every_grind_has_bits), so every round of a grinding site starts a run and two
+    grinding sites never share one, while a non-grinding site may share any run. Each grinding round's run is then at
+    most its own error plus E_0, the errors of every non-grinding site of the row with multiplicity, over 2^grind, and
+    a run of non-grinding sites alone at most E_0 over 1. This uses no order and holds for every placement of the
+    non-grinding sites; excess_bits is what E_0 adds to the grinding round's own rate."""
+    sites = row["sites"]
+    if "run_grind_bits" in row:
+        gates = row["run_grind_bits"]
+        terms = [[] for _ in gates]
+        for x in sites:
+            assert len(x["runs"]) == x["multiplicity"], (x["role"], x["runs"])
+            assert x["grind_bits"] == min(gates[r] for r in x["runs"]), (x["role"], x["runs"])
+            for r in x["runs"]:
+                terms[r].append(x)
+        assert all(terms), "a run without a site"
+        out = []
+        for r, xs in enumerate(terms):
+            e = math.fsum(2.0 ** site_error_log2(x) for x in xs)
+            if e > 0:
+                out.append((f"run {r}: " + " + ".join(x["role"] for x in xs), 1, math.log2(e) - gates[r], 0.0))
+        return "exported", out
+    assert not any("runs" in x for x in sites), "site runs without run_grind_bits"
+    e0 = math.fsum(x["multiplicity"] * 2.0 ** site_error_log2(x) for x in sites if x["grind_bits"] == 0)
+    out = []
+    for x in sites:
+        if x["grind_bits"] > 0 and site_error_log2(x) > -math.inf:   # a loss-0 round's run is within the joint one
+            e = 2.0 ** site_error_log2(x)
+            out.append((x["role"], x["multiplicity"], math.log2(e + e0) - x["grind_bits"],
+                        math.log1p(e0 / e) / math.log(2)))
+    if e0 > 0:
+        out.append(("non-grinding sites, joint", 1, math.log2(e0), 0.0))
+    return "grind-headed bound", out
+
+
+def check_rows(rows):
+    """Every site of every row at most 2^-128 per query (recomputed, and equal to the export's rate); the row's
+    interactive error (sum over sites and multiplicities, before grinding) equal to the export's; every squeeze run
+    (row_runs) at most 2^-128 per query (the target) and at most 2^-129 (the hash backends' derive rule; float
+    tolerance 1e-9 bits, the bound's excess recorded exactly). Returns {log: dict(interactive_error_log2,
+    min_margin_bits (per site), min_run_margin_bits, max_bound_excess_bits, membership, weakest_run, site_count,
+    run_count)}."""
+    out = {}
+    for log, row in rows.items():
+        worst, err = -1e9, 0.0
+        for x in row["sites"]:
+            r = site_rate_log2(x)
+            if r == -math.inf:
+                assert x["rate_log2"] is None, (log, x["role"])
+                continue
+            assert abs(r - x["rate_log2"]) < 1e-9, (log, x["role"], r, x["rate_log2"])
+            assert r <= -128 + 1e-12 and x["meets_target"], (log, x["role"], r)
+            worst = max(worst, r)
+            err += x["multiplicity"] * 2.0 ** site_error_log2(x)
+        assert abs(math.log2(err) - row["interactive_error_log2"]) < 1e-6, (log, math.log2(err), row["interactive_error_log2"])
+        membership, runs = row_runs(row)
+        weakest = max(runs, key=lambda r_: r_[2])
+        assert weakest[2] <= -128 + 1e-12, (log, weakest)
+        assert weakest[2] <= -129 + 1e-9, (log, weakest, "derive@129")
+        out[log] = dict(interactive_error_log2=math.log2(err), min_margin_bits=-128 - worst, site_count=len(row["sites"]),
+                        min_run_margin_bits=-128 - weakest[2], weakest_run=weakest[0], run_count=len(runs),
+                        max_bound_excess_bits=max(r_[3] for r_ in runs), membership=membership)
+    return out
+
+
+def load_backends():
+    """{profile: {"trace": {log: summary}, "precommitted": {log: summary}}}, every row checked."""
+    tables = {}
+    for name, (path, kind) in BACKENDS.items():
+        d = json.load(open(os.path.join(HERE, path)))
+        if kind == "whir":
+            rows = {int(k[3:]): v for k, v in d["rows"].items()}
+            pre = {}
+            for log, row in rows.items():
+                first = row["sites"][0]
+                assert first["role"] == "commitment OOD, uniform point of EF^mu0" and first["level"] == 0, (name, log)
+                # sites.rs slot_sites(g, precommitted = true): the same loss and set, the point from the root (W-C1).
+                pre[log] = dict(row, sites=[dict(first, role="precommitment OOD, point from the slot-local domain and the "
+                                                       "root (random oracle), uniform in EF^mu0")] + row["sites"][1:])
+        else:
+            assert d["backend"] == "flock" and d["profile"] == name, (name, d["profile"])
+            rows = {int(k): v for k, v in d["per_log_carriers"].items()}
+            pre = {int(k): v for k, v in d["precommitted_per_log_carriers"].items()}
+            for log, row in pre.items():
+                if name == "flock-ud":      # P-UD: unique decoding (list <= 1) binds a precommitment as it is (J10.3)
+                    assert row == rows[log], (name, log)
+                else:                       # slim, fast: W-C1 option (a), one binding site <= 2^-235.8 per RO query
+                    assert row["sites"][0]["role"].startswith("precommitment binding"), (name, log)
+                    assert row["sites"][0]["rate_log2"] <= -235.8 + 1e-9, (name, log, row["sites"][0]["rate_log2"])
+        tables[name] = dict(trace=check_rows(rows), precommitted=check_rows(pre))
+        assert sorted(tables[name]["trace"]) == sorted(tables[name]["precommitted"]), name
+    return tables
+
+
+def backend_rows(pcs, tables):
+    """Per backend profile: {"min", "max", "trace", "precommitted"} log-carrier rows (Akita: the certified rows for both)."""
+    out = {"akita": dict(trace={k: dict(interactive_error_log2=v["interactive_error_log2"]) for k, v in pcs.items()})}
+    out["akita"]["precommitted"] = out["akita"]["trace"]
+    out.update(tables)
+    for v in out.values():
+        logs = sorted(v["trace"])
+        assert logs == list(range(logs[0], logs[-1] + 1)), logs
+        v["min"], v["max"] = logs[0], logs[-1]
+    return out
+
+
+def slot_row(rows, n_s):
+    """J10.5: the row a slot of 2^n_s bits opens on, or None (NotAdmitted) when its raised size has no row."""
+    c = max(n_s - SLOT_CHUNK_BITS, rows["min"])
+    return c if c <= rows["max"] else None
+
+
+# Configurations the spec quotes (B8, B10, B11): two parameter points, w_f = 21 (2^21 halfword rows), w_pc = 22,
+# D.pc_hi = 8, trusted advice 2^22 and 2^26 bits.
+FIXTURE_SHAPES = {
+    "point1": dict(w_f=21, L=24, ta_bits=22, w=22, image_words=(2_590_000 + 7) // 8),     # I/O block 2^22 words (J5.3)
+    "point2": dict(w_f=21, L=28, ta_bits=26, w=23, image_words=(2_400_000 + 7) // 8),   # I/O block 2^23 words
+}
+SHOUT_CLAIMS = {0: 11, FULL: 12}        # kind 1's Shout gamma: the RV64IMAC protocol's 11 / 12, minus rom2's claim (no rom2 block, J9.1),
+                                        # plus the boundary's halt_ok claim (J5.7): the same counts
+IMAGE_CLAIMS = 2                        # J3-A: RAM Twist's M0 image claims (two value points); to be confirmed
+FIXTURE_WINDOW_LOG = 1                  # J6.4: points 1 and 2 have no outputs: B_o holds the panic and termination words
+
+
+def mosaic_cpu_list(L, w_f, u_present):
+    """J13.3's Mosaic list of kind 1 without M operations, as ordered claim identifiers (production order; README 7.2
+    as amended by rv64imac.md C6, J9.1's z layout and tie rule, J5.7's boundary, J6.5's RAM Twist, J7.2's U)."""
+    h = w_hi(w_f + 1)
+    z = ["D.rest0", "D.pc", "D.rest1", "D.cause", "D.rest2", "D.halt", "D.rest3"]
+    if h:                                                 # D.pc_hi at its ascending z base (J9.1 tie rule)
+        after = {16: "D.rest1", 8: "D.rest1", 4: "D.cause", 2: "D.rest2"}.get(h, "D.rest3")
+        z.insert(z.index(after) + 1, "D.pc_hi")
+    hi = ["D.pc_hi"] if h else []
+    out = [f"Spartan Z_b {b} (stage 3)" for b in z]
+    out += [f"Next {b}(r')" for b in ["D.pc"] + hi + ["D.cause", "D.halt"]]
+    out += [f"boundary {b}(0)" for b in ["D.pc"] + hi + ["D.cause", "D.halt"]] + ["boundary D.halt(T-1)"]
+    out += ["store Inc_ram(nu_o || nu_t)", "store memory_access(r'_t)"]
+    if u_present:
+        out += ["RAM Twist U(rho1_o || r_k[0..d_U-3))", "RAM Twist U(rho2_o || r_k[0..d_U-3))"]
+    out += ["RAM Twist Inc_ram(rho1_o || r')", "RAM Twist Inc_ram(rho2_o || r')", "RAM Twist Inc_ram(r_o || r')"]
+    out += [f"Trees A D=4 {t} offset bit {i}" for t in ("load", "store") for i in range(3)]
+    out += [f"DL-A carry[{i}]" for i in range(3, 3 + L)] + ["DL-A memory_access"]
+    out += ["register Twist Inc_reg(r_y[0..6) || r_t)"] + \
+           [f"register Twist Inc_reg({q} || r')" for q in ("r_y[0..6)", "xi_0..5", "kappa_6")]
+    out += [f"DL-C {c}" for c in ("static_trap", "mem_fault", "halt", "we")]
+    out += [f"Shout tree pc bit {i} ({'D.pc' if i < 16 else 'D.pc_hi'})" for i in range(1, w_f + 1)]
+    assert len(out) == mosaic_cpu(L, w_f, h, u_present), (len(out), L, w_f, h)
+    return out
+
+
+def shout_list(P):
+    """J13.3's Shout gamma list of kind 1 (production order), as (identifier, ROM group)."""
+    out = [("Spartan rom0 (stage 3)", "rom0"), ("Spartan rom1 (stage 3)", "rom1"), ("Spartan rom3 (stage 3)", "rom3"),
+           ("boundary rom.halt_ok at T-1 (stage 4)", "rom0"), ("shift Router Q_kind (stage 5)", "q_kind"),
+           ("load Router Q_ld (stage 5)", "q_ld"), ("store Router Q_st (stage 9)", "q_st"),
+           ("DL-A rom0 (stage 12)", "rom0"), ("DL-B rom0 (stage 13)", "rom0")]
+    if P:
+        out.append(("M Router rom3 (stage 13, inside DL-B)", "rom3"))
+    out += [("DL-C rom0 (stage 16)", "rom0"), ("DL-C rom3 (stage 16)", "rom3")]
+    assert len(out) == SHOUT_CLAIMS[FULL if P else 0]
+    return out
+
+
+def claim_lists(name):
+    """The normative ordered claim lists of J13.3 (J4.4: the data is normative, J13.3's prose is commentary) at a
+    fixture shape: Mosaic's CPU part (without M operations; with M operations the RV64IMAC protocol's M and design C claims join at
+    their places), DL-A's and DL-C's gamma, Shout's gamma, and the two slots' lists, for P = 0 and the full set."""
+    f = FIXTURE_SHAPES[name]
+    L = f["L"]
+    dl_a = ["Spartan ramaddr Z_b (stage 3)", "RAM Twist acc_ld(r_t) (stage 10)", "RAM Twist acc_st(r_t) (stage 10)"]
+    dl_a += [f"Trees A ramaddr leaf bit {i} (stage 11, sent once for both trees)" for i in range(L)]
+    dl_c = [f"Spartan {b} Z_b" for b in ("mode_guard", "ra1", "ra2", "wa", "static_cause")]
+    dl_c += [f"Trees B {a} leaf bit {i}" for a in ("ra1", "ra2", "wa") for i in range(7)]
+    assert len(dl_a) == 1 + L + A_REGISTRY["dl_a_extra"] and len(dl_c) == A_REGISTRY["dl_c_claims"]
+    out = dict(shape=name, w_f=f["w_f"], L=L, w_hi=w_hi(f["w_f"] + 1),
+               mosaic_cpu_without_U=mosaic_cpu_list(L, f["w_f"], False),
+               mosaic_cpu_with_U=mosaic_cpu_list(L, f["w_f"], True), dl_a=dl_a, dl_c=dl_c,
+               trusted_advice_slot=["T(rho1_o || r_k[0..alpha_T)) (stage 10)", "T(rho2_o || r_k[0..alpha_T)) (stage 10)"])
+    for tag, P in (("P0", 0), ("Pfull", FULL)):
+        sh = shout_list(P)
+        out[f"shout_{tag}"] = [c for c, _ in sh]
+        out[f"program_slot_{tag}"] = ["Prog.img(rho1_o || r_k[0:M]) (stage 10)", "Prog.img(rho2_o || r_k[0:M]) (stage 10)"] + \
+            [f"Prog.{g}(eta_{i} || r_k) = V_{i}: {c} (stage 17)" for i, (c, g) in enumerate(sh, 1)]
+        assert len(out[f"program_slot_{tag}"]) == SHOUT_CLAIMS[P] + IMAGE_CLAIMS
+    return out
+
+
+def check_claim_lists(lists, registry):
+    """The lists' lengths are the ledger's element counts at the fixture shape (P = 0 and the full set, with and
+    without U), site by site: Mosaic's alpha (P = 0), DL-A's and DL-C's gamma, Shout's gamma, the slots' alpha."""
+    name = lists["shape"]
+    f = FIXTURE_SHAPES[name]
+    n_p = program_slot_bits(f["w_f"], image_words=f["image_words"], w=f["w"])
+    for tag, P in (("P0", 0), ("Pfull", FULL)):
+        for u in (None, 16):
+            n, l = 24, (0 if P == 0 else 18)
+            lg = frontend_sites(n, l, P, 0, f["w_f"], f["L"], (n_p, SHOUT_CLAIMS[P] + IMAGE_CLAIMS), (f["ta_bits"], 2),
+                                u_log_bits=u, registry=registry)
+            el = {}
+            for x in lg.sites:
+                el.setdefault((x["stage"], x["role"].split(" (")[0]), x["elements"])
+            assert el[("5.8 Shout", "gamma")] == len(lists[f"shout_{tag}"]), (name, tag)
+            assert el[("DL-A broadcast", "gamma")] == len(lists["dl_a"]), (name, tag)
+            assert el[("DL-C broadcast", "gamma")] == len(lists["dl_c"]), (name, tag)
+            assert el[("7.4 program slot Mosaic", "alpha")] == len(lists[f"program_slot_{tag}"]), (name, tag)
+            assert el[("7.4 trusted-advice slot Mosaic", "alpha")] == len(lists["trusted_advice_slot"]), (name, tag)
+            if P == 0:
+                key = "mosaic_cpu_with_U" if u else "mosaic_cpu_without_U"
+                assert el[("7.2 Mosaic", "alpha")] == len(lists[key]), (name, u, el[("7.2 Mosaic", "alpha")])
+
+
+def shape_entry(name, n, l, P, pcs, lp=0, u_log_bits=None, registry=None, backends=None, L=None):
+    f = FIXTURE_SHAPES[name]
+    L = f["L"] if L is None else L    # the fixture's RAM size unless a run used another (the backends table)
+    n_p = program_slot_bits(f["w_f"], image_words=f["image_words"], w=f["w"])
+    n_p_akita = slot_log_carriers(n_p) + SLOT_CHUNK_BITS
+    n_t_akita = slot_log_carriers(f["ta_bits"]) + SLOT_CHUNK_BITS
+    # J10.4: the per-slot Mosaics run over the logical sizes; only the PCS claims are raised.
+    program = (n_p, SHOUT_CLAIMS[P] + IMAGE_CLAIMS)
+    ta = (f["ta_bits"], 2)
+    lg = frontend_sites(n, l, P, lp, f["w_f"], L, program, ta, u_log_bits, registry=registry)
+    s = bitz.summary(lg)
+    assert s["all_runs_within_target"]
+    lay = layout(n, l, lp, f["w_f"] + 1, u_log_bits)
+    # the trace's PCS row is its raised row (J10.5), as the other slots'; Mosaic stays logical.
+    slots = dict(trace=slot_log_carriers(lay["n_G"]), program=n_p_akita - 7, trusted_advice=n_t_akita - 7)
+    comb = 2.0 ** s["interactive_error_log2"]
+    pcs_terms = {}
+    for slot, log in slots.items():
+        p = pcs[log]
+        pcs_terms[slot] = dict(log_carriers=log, interactive_error_log2=p["interactive_error_log2"])
+        comb += p["interactive_error_num"] / p["interactive_error_den"]
+    old = bitz.summary(rv64imac.frontend_sites(n, l, P=P, lp=lp))
+    # Every backend (J10.4, J10.5): one opening per slot on the slot's raised row; NotAdmitted if a slot has no row.
+    per_backend = {}
+    for b, rows in (backends or {}).items():
+        slot_logs = dict(trace=slot_row(rows, lay["n_G"]), program=slot_row(rows, n_p),
+                         trusted_advice=slot_row(rows, f["ta_bits"]))
+        if any(v_ is None for v_ in slot_logs.values()):
+            per_backend[b] = dict(admitted=False, rows=slot_logs)
+            continue
+        tot = 2.0 ** s["interactive_error_log2"]
+        for slot, log in slot_logs.items():
+            table = rows["trace"] if slot == "trace" else rows["precommitted"]
+            tot += 2.0 ** table[log]["interactive_error_log2"]
+        per_backend[b] = dict(admitted=True, rows=slot_logs, combined_interactive_log2=math.log2(tot))
+    return dict(shape=name, registry=registry is not None, n=n, l=l, P=f"{P:04x}", lp=lp, w_f=f["w_f"], w_pc=f["w_f"] + 1, L=L,
+                n_P_logical=n_p, n_T_logical=f["ta_bits"], backends=per_backend,
+                n_P=n_p, n_T=f["ta_bits"], layout={k: v for k, v in lay.items() if k != "bases"},
+                summary={k: v for k, v in s.items() if k != "multi_site_squeeze_runs"},
+                rv64imac=dict(sigma_L=old["sigma_L"], sites_with_grinding=old["sites_with_grinding"],
+                         n_G=rv64imac.layout(n, l, lp)["n_G"]),
+                akita_slots=pcs_terms, combined_interactive_log2=math.log2(comb))
+
+
+CENSUS_N = (12, 17, 20, 22, 24)
+# the full-program configuration without trusted advice (mode 0: w_f <= 15, no program slot, no
+# per-slot Mosaic; the trace slot alone), the first kind-1 proofs' configuration (J4 plan §1 item 6).
+CENSUS_SMALL = dict(w_f=15, L=20)
+CENSUS_SMALL_N = (12, 17, 20)
+CENSUS_NO_TA_N = (20,)
+# design C in kind 1, the pair table at l' = 9 (point 1, n = 20, the full set at l = 14).
+CENSUS_DESIGN_C = ((20, 9),)
+
+
+def census_specs():
+    """The census cases (J13.3), each (shape, n, P, program mode, trusted advice):
+    - points 1 and 2 (committed program, trusted advice) at n in CENSUS_N;
+    - point 1 (committed program) without trusted advice at n in CENSUS_NO_TA_N;
+    - the small full-program shape (w_f = 15, L = 20) without trusted advice at n in CENSUS_SMALL_N;
+    each for P = 0 without U and for the full set at l = max(L_MIN, n - 6) (L_MIN = 8, mtable::L_MIN)
+    with the fixture's U (none for the small shape), l' = 0; and design C: point 1 with trusted advice at
+    (n, l') in CENSUS_DESIGN_C, the full set at l = n - 6, the fixture's U. The default BitZ rule throughout."""
+    out = [(name, n, P, "committed", True, 0) for name in FIXTURE_SHAPES for n in CENSUS_N for P in (0, FULL)]
+    out += [("point1", n, P, "committed", False, 0) for n in CENSUS_NO_TA_N for P in (0, FULL)]
+    out += [("small", n, P, "full", False, 0) for n in CENSUS_SMALL_N for P in (0, FULL)]
+    out += [("point1", n, FULL, "committed", True, lp) for n, lp in CENSUS_DESIGN_C]
+    return out
+
+
+def census_case(name, n, P, registry, mode="committed", ta=True, lp=0):
+    """One census configuration (J13.3, J4.4): the kind-1 sites in transcript order with A's
+    sites, each with its squeeze runs. P = 0 without U, or the full set at l = max(L_MIN, n - 6) with the fixture's U
+    (as the "shapes" entries; none for the small shape)."""
+    l = 0 if P == 0 else max(rv64m.L_MIN, n - 6)
+    assert P == 0 or rv64m.L_MIN <= l < n, (n, l)
+    if name == "small":
+        assert mode == "full" and not ta
+        f = dict(CENSUS_SMALL, ta_bits=None)
+        program, u = None, None
+    else:
+        f = FIXTURE_SHAPES[name]
+        assert mode == "committed"
+        n_p = program_slot_bits(f["w_f"], image_words=f["image_words"], w=f["w"])
+        program = (n_p, SHOUT_CLAIMS[P] + IMAGE_CLAIMS)
+        u = None if P == 0 else (25 if name == "point1" else 16)
+    assert lp == 0 or (P == FULL and rv64m.L_MIN <= lp <= n), (n, lp)
+    lg = frontend_sites(n, l, P, lp, f["w_f"], f["L"], program, (f["ta_bits"], 2) if ta else None,
+                        u_log_bits=u, registry=registry)
+    sites, runs = [], []
+    for i, x in enumerate(lg.sites):
+        first = len(runs) if x["fresh"] else len(runs) - 1
+        assert first >= 0, x
+        for k in range(x["multiplicity"]):
+            if x["fresh"]:
+                runs.append(dict(gate_bits=x["grind_bits"], loss=0, field=x["field"]))
+            else:
+                assert x["field"] == runs[-1]["field"], x
+            runs[-1]["loss"] += x["loss"]
+        sites.append(dict(index=i, stage=x["stage"], role=x["role"], field=x["field"], kind=x["kind"],
+                          elements=x["elements"], multiplicity=x["multiplicity"], loss=x["loss"], degree=x["degree"],
+                          grind_bits=x["grind_bits"], fresh=x["fresh"], runs=[first, len(runs) - 1]))
+    ref = bitz.runs(lg)
+    assert len(ref) == len(runs)
+    for r, q in zip(runs, ref):
+        assert (r["loss"], r["gate_bits"], r["field"]) == (q["loss"], q["gate"], q["field"]), (r, q)
+        r["rate_log2"], r["within_target"] = q["rate_log2"], q["within_target"]
+        assert q["within_target"], (name, n, P, q["sites"][:2])
+    s = bitz.summary(lg)
+    assert sum(x["loss"] * x["multiplicity"] for x in sites if x["kind"] != "seed") == s["sigma_L"]
+    r1 = rv64imac.BITZ_RULE
+    return dict(shape=name, n=n, l=l, P=f"{P:04x}", lp=lp, w_f=f["w_f"], L=f["L"], u_log_bits=u,
+                program_mode=mode, n_P_logical=program[0] if program else None, trusted_advice=ta,
+                n_T_logical=f["ta_bits"] if ta else None, window_log=registry["final_ram_window_log"],
+                bitz_rule=dict(r1=r1.r1, s_max=r1.s_max, t_max=r1.t_max),
+                n_G=layout(n, l, lp, f["w_f"] + 1, u)["n_G"], sigma_L=s["sigma_L"], site_count=len(sites),
+                run_count=len(runs), sites=sites, runs=runs)
+
+
+def write_census(path, registry):
+    """ledger-jolt-census.json: the census cases, one site or run per line (diffable). Returns its sha256 and a
+    summary per case."""
+    cases = [census_case(name, n, P, registry, mode, ta, lp) for name, n, P, mode, ta, lp in census_specs()]
+    lines = ['{"schema": ' + json.dumps(
+        "per case: the kind-1 frontend sites in transcript order (index, stage, role, field, kind, elements, "
+        "multiplicity = rounds, loss per round, degree, grind_bits, fresh = a prover message or PoW nonce is absorbed "
+        "before each round, runs = [first, last]: a fresh site's round k is run first + k, a non-fresh site joins run "
+        "first), then the squeeze runs (gate_bits = the PoW before the run's first squeeze, loss, field, rate_log2)") +
+             ', "cases": [']
+    for ci, c in enumerate(cases):
+        head = {k: v for k, v in c.items() if k not in ("sites", "runs")}
+        lines.append(" {" + json.dumps(head)[1:-1] + ', "sites": [')
+        lines += ["  " + json.dumps(x, ensure_ascii=False) + ("," if i + 1 < len(c["sites"]) else "")
+                  for i, x in enumerate(c["sites"])]
+        lines.append(' ], "runs": [')
+        lines += ["  " + json.dumps(r) + ("," if i + 1 < len(c["runs"]) else "") for i, r in enumerate(c["runs"])]
+        lines.append(" ]}" + ("," if ci + 1 < len(cases) else ""))
+    lines.append("]}")
+    text = "\n".join(lines) + "\n"
+    json.loads(text)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text)
+    return dict(file=os.path.basename(path), sha256=hashlib.sha256(text.encode("utf-8")).hexdigest(),
+                cases=[dict(shape=c["shape"], n=c["n"], l=c["l"], P=c["P"], lp=c["lp"], program_mode=c["program_mode"],
+                            trusted_advice=c["trusted_advice"], sigma_L=c["sigma_L"], site_count=c["site_count"],
+                            run_count=c["run_count"]) for c in cases])
+
+
+def closed_forms(registry=None):
+    """sigma_L for P = 0 at the fixture shapes' parameters (w_f = 21, committed program, trusted advice; no U, whose
+    claims change only Mosaic's alpha elements while U fits G's spare region), the program part alone (registry None) or with
+    the EEI's sites."""
+    out = {}
+    for name in FIXTURE_SHAPES:
+        f = FIXTURE_SHAPES[name]
+        n_p = program_slot_bits(f["w_f"], image_words=f["image_words"], w=f["w"])     # logical sizes (J10.4)
+        n_t = f["ta_bits"]
+        vals = {n: bitz.summary(frontend_sites(n, 0, 0, 0, f["w_f"], f["L"], (n_p, SHOUT_CLAIMS[0] + IMAGE_CLAIMS),
+                                              (n_t, 2), registry=registry))["sigma_L"] for n in range(17, 33)}
+        a = vals[18] - vals[17]
+        c = vals[17] - 17 * a
+        assert all(vals[n] == a * n + c for n in vals), name
+        out[name] = dict(a=a, c=c, n_P=n_p, n_T=n_t, L=f["L"], w_f=f["w_f"])
+    return out
+
+
+def g_budget_table():
+    """B8: spare bits of G per (n, l) for the 16 + 8 split against the 32-wide block, P = full, no pairs, with
+    untrusted advice U of 2^u bits: the largest u that keeps n_G = n + 8, per n and l."""
+    rows = []
+    for n in range(17, 31):
+        for l in (0, n - 6, n - 5):
+            if l and l < 1:
+                continue
+            best = {}
+            for tag, extra_bits in (("16+8", None), ("32", 16)):
+                w_pc = 22
+                ex = () if extra_bits is None else (("D.pc_32_pad", extra_bits),)
+                lay0 = layout(n, l, 0, w_pc if extra_bits is None else 16, None, ex)
+                if lay0["crosses"]:
+                    best[tag] = None
+                    continue
+                u_max = None
+                for u in range(3, n + 9):
+                    if not layout(n, l, 0, w_pc if extra_bits is None else 16, u, ex)["crosses"]:
+                        u_max = u
+                best[tag] = dict(spare_bits=lay0["spare_bits"], u_max_log_bits=u_max)
+            rows.append(dict(n=n, l=l, **best))
+    return rows
+
+
+def main():
+    check_rv64imac_shape()
+    grid = check_grid()
+    pcs = pcs_rows()
+    forms = closed_forms()
+    reg = dict(A_REGISTRY, final_ram_window_log=FIXTURE_WINDOW_LOG)
+    forms_a = closed_forms(reg)
+    tables = load_backends()
+    backends = backend_rows(pcs, tables)
+    out = dict(version="the Jolt mode: RV64IMAC (ledger_rv64imac.py) with the halfword code table of 2^w_f rows "
+                       "(Shout w_f address rounds, D_S = 2^ceil(log2 w_f)), the PC as D.pc + D.pc_hi, the committed "
+                       "program slot and the trusted-advice slot reduced by per-slot Mosaics, the RAM size L, and the "
+                       "Jolt-mode layout of G. The EEI registry sites: J6.5 and J8.4, in the entries marked registry; the "
+                       "inlines: none (J11/J12: no new site).",
+               target="per-query rate L_run/(|C| 2^gate) <= 2^-128 for every squeeze run",
+               ranges=dict(w_f=[W_F_MIN, W_F_MAX], public_w_f_max=PUBLIC_W_F_MAX, L=[L_MIN, L_MAX], n=[9, 32]),
+               grid=grid, closed_forms=forms, closed_forms_with_a_registry=forms_a,
+               a_registry=reg, shapes=[], g_budget=g_budget_table(),
+               claim_lists={name: claim_lists(name) for name in FIXTURE_SHAPES},
+               backends={b: dict(min_log_carriers=v["min"], max_log_carriers=v["max"],
+                                 rows={kind: {str(k): r for k, r in v[kind].items()} for kind in ("trace", "precommitted")})
+                         for b, v in backends.items() if b != "akita"},
+               backend_sources={b: dict(path=path, sha256=hashlib.sha256(open(os.path.join(HERE, path), "rb").read())
+                                        .hexdigest()) for b, (path, _) in BACKENDS.items()},
+               akita_rows={k: dict(interactive_error_log2=v["interactive_error_log2"],
+                                   min_margin_bits=v["min_margin_bits"]) for k, v in sorted(pcs.items())})
+    for lists in out["claim_lists"].values():
+        check_claim_lists(lists, reg)
+    out["census"] = write_census(os.path.join(HERE, "ledger-jolt-census.json"), reg)
+    for name, f in FIXTURE_SHAPES.items():
+        for n in range(22, 31):
+            out["shapes"].append(shape_entry(name, n, 0, 0, pcs))
+            out["shapes"].append(shape_entry(name, n, n - 6, FULL, pcs, u_log_bits=25 if name == "point1" else 16))
+            out["shapes"].append(shape_entry(name, n, 0, 0, pcs, registry=reg, backends=backends))
+            out["shapes"].append(shape_entry(name, n, n - 6, FULL, pcs, u_log_bits=25 if name == "point1" else 16,
+                                             registry=reg, backends=backends))
+    with open(os.path.join(HERE, "ledger-jolt.json"), "w") as fh:
+        json.dump(out, fh, indent=1)
+    sec = os.path.join(os.path.dirname(HERE), "sections")
+    # Public text names the two fixture shapes by letter only (release overlay); the JSON keeps its keys.
+    show = {"point1": "point 1", "point2": "point 2"}
+    rows = []
+    for e in out["shapes"]:
+        if e["n"] not in (24, 26, 28, 30):
+            continue
+        s = e["summary"]
+        rows.append(f'{show[e["shape"]]}{" + EEI" if e["registry"] else ""}&{e["n"]}&{e["l"]}&{e["w_f"]}&{e["L"]}&{e["rv64imac"]["sigma_L"]}&{s["sigma_L"]}&'
+                    f'{e["rv64imac"]["n_G"]}&{e["layout"]["n_G"]}&{e["akita_slots"]["program"]["log_carriers"]}&'
+                    f'{e["akita_slots"]["trusted_advice"]["log_carriers"]}&$2^{{{s["interactive_error_log2"]:.2f}}}$&'
+                    f'$2^{{{e["combined_interactive_log2"]:.2f}}}$\\\\')
+    with open(os.path.join(sec, "gen-jolt-totals.tex"), "w") as fh:
+        fh.write("% generated by the kind-1 ledger script (+ EEI: with the EEI registry sites); do not edit\n"
+                 "\\begin{tabular}{lrrrrrrrrrrrr}\n\\toprule\n"
+                 "shape & $n$ & $\\ell$ & $w_f$ & $L$ & $\\Sigma L$ (RV64IMAC) & $\\Sigma L$ (kind 1) & $n_G$ (RV64IMAC) & $n_G$ (kind 1) & "
+                 "$\\log N_P$ & $\\log N_T$ & frontend error & with Akita\\\\\n\\midrule\n" + "\n".join(rows) +
+                 "\n\\bottomrule\n\\end{tabular}\n")
+    head = dict(vsxRuns=f'{grid["runs_checked"]:,}', vsxConfigs=f'{grid["configurations"]:,}',
+                vsxWorst=f'{grid["worst_run_rate_log2"]:.2f}',
+                vsxPointOnea=forms["point1"]["a"], vsxPointOnec=forms["point1"]["c"], vsxPointTwoa=forms["point2"]["a"],
+                vsxPointTwoc=forms["point2"]["c"], vsxPointOneaEei=forms_a["point1"]["a"], vsxPointOnecEei=forms_a["point1"]["c"],
+                vsxPointTwoaEei=forms_a["point2"]["a"], vsxPointTwocEei=forms_a["point2"]["c"],
+                vsxRegConfigs=f'{grid["registry_configurations"]:,}')
+    with open(os.path.join(sec, "gen-jolt-headline.tex"), "w") as fh:
+        fh.write("% generated by the kind-1 ledger script: the figures the kind-1 sections quote; do not edit\n"
+                 + "".join(f"\\newcommand{{\\{k}}}{{{v}}}\n" for k, v in head.items()))
+    # Per backend: the certified rows, the weakest site's margin over all rows (per-proof and precommitted slots), and
+    # three point 1 configurations with A's sites (frontend + one opening per slot; the union bound, reported, not gated):
+    # n = 24 without M operations (l = 0); a representative configuration with M operations (n = 24, l = 17, the full M set, L = 23,
+    # U = 2^17 bits); and the worst admitted layout (n = 30, l = 29, the full M set, the fixture's U).
+    brows = []
+    point1_n24 = next(e for e in out["shapes"] if e["shape"] == "point1" and e["n"] == 24 and e["l"] == 0 and e["registry"])
+    proved = shape_entry("point1", 24, 17, FULL, pcs, u_log_bits=17, registry=reg, backends=backends, L=23)
+    worst = shape_entry("point1", 30, 29, FULL, pcs, u_log_bits=25, registry=reg, backends=backends)
+    combined = lambda e: (f'$2^{{{e["combined_interactive_log2"]:.2f}}}$' if e.get("admitted", True) else "--")
+    for b, v in backends.items():
+        margin = "--" if b == "akita" else "{:.3f}".format(min(r["min_run_margin_bits"] for kind in ("trace", "precommitted")
+                                                                 for r in v[kind].values()))
+        e = point1_n24["backends"][b]
+        brows.append(f'{b}&$2^{{{v["min"]}}}\\dots2^{{{v["max"]}}}$&{margin}&'
+                     f'{e["rows"]["trace"]}, {e["rows"]["program"]}, {e["rows"]["trusted_advice"]}&'
+                     f'{combined(e)}&{combined(proved["backends"][b])}&{combined(worst["backends"][b])}\\\\')
+    with open(os.path.join(sec, "gen-jolt-backends.tex"), "w") as fh:
+        fh.write("% generated by the kind-1 ledger script: the backends' certified rows (imported site tables re-checked; "
+                 "row_runs: flock's exported runs exactly, WHIR's by the grind-headed bound); frontend + openings is the "
+                 "single-proof interactive error (union bound, reported, not gated) for point 1 with the EEI registry sites: "
+                 "n = 24 with no M operations (l = 0), as proved (n = 24, l = 17, L = 23), and the worst admitted layout "
+                 "(n = 30, l = 29); -- where a slot has no row; do not edit\n"
+                 "\\begin{tabular}{lp{1.6cm}p{1.3cm}p{1.7cm}p{1.4cm}p{1.7cm}p{1.7cm}}\n\\toprule\n"
+                 "backend & rows (carriers) & weakest run over 128 (bits) & point 1, $n=24$, $\\ell=0$: rows (trace, program, advice) & "
+                 "point 1, $n=24$, no M ops & point 1 as proved ($n=24$, $\\ell=17$, $L=23$) & worst admitted ($n=30$, "
+                 "$\\ell=29$)\\\\\n\\midrule\n"
+                 + "\n".join(brows) + "\n\\bottomrule\n\\end{tabular}\n")
+    out["backend_summary"] = {b: dict(rows=[v["min"], v["max"]], point1_n24=point1_n24["backends"][b]) for b, v in backends.items()}
+    with open(os.path.join(HERE, "ledger-jolt.json"), "w") as fh:
+        json.dump(out, fh, indent=1)
+    print(json.dumps(dict(grid=grid, closed_forms=forms, closed_forms_with_a_registry=forms_a), indent=1))
+    print("\n".join(rows))
+    print("spec quotes", "checked" if check_quotes(out) else "MISSING")
+
+
+def bits_per_cycle_phrase():
+    """J9.1's committed bits per cycle, 232 + w_hi, over the admitted w_pc (W_F_MIN + 1 .. W_F_MAX + 1), as the phrase
+    J18.2 PIOP-B5 quotes: runs of equal values, "232 at w_pc ≤ 16, 233 at 17, ..."."""
+    runs = []
+    for w_pc in range(W_F_MIN + 1, W_F_MAX + 2):
+        b = 232 + w_hi(w_pc)
+        if runs and runs[-1][2] == b:
+            runs[-1][1] = w_pc
+        else:
+            runs.append([w_pc, w_pc, b])
+    parts = []
+    for i, (lo, hi, b) in enumerate(runs):
+        where = f"w_pc ≤ {hi}" if i == 0 else (f"{lo}" if lo == hi else f"{lo}..{hi}")
+        parts.append(f"{b} at {where}")
+    return ", ".join(parts)
+
+
+def check_quotes(out):
+    """J13 and fiat-shamir.md "the Jolt mode" quote ledger-jolt.json's figures verbatim (no recomputation)."""
+    f, fa, g = out["closed_forms"], out["closed_forms_with_a_registry"], out["grid"]
+    point1_n24 = next(e for e in out["shapes"] if e["shape"] == "point1" and e["n"] == 24 and e["l"] == 0 and not e["registry"])
+    point1_n24a = next(e for e in out["shapes"] if e["shape"] == "point1" and e["n"] == 24 and e["l"] == 0 and e["registry"])
+    quotes = {
+        os.path.join("specs", "binary-jolt", "jolt", "J13-fs.md"): [
+            f'**{f["point1"]["a"]}n + {f["point1"]["c"]}**', f'**{fa["point1"]["a"]}n + {fa["point1"]["c"]}**',
+            f'**{f["point2"]["a"]}n + {f["point2"]["c"]}**', f'**{fa["point2"]["a"]}n + {fa["point2"]["c"]}**',
+            f'ΣL = {point1_n24["summary"]["sigma_L"]}', f'(the RV64IMAC protocol: {point1_n24["rv64imac"]["sigma_L"]};',
+            f'{point1_n24a["summary"]["sigma_L"]} with A\'s sites',
+            f'2^{point1_n24["summary"]["interactive_error_log2"]:.2f}', f'2^{point1_n24a["summary"]["interactive_error_log2"]:.2f}',
+            f'2^{point1_n24["combined_interactive_log2"]:.2f}',
+            f'{g["configurations"]:,} configurations ({g["registry_configurations"]:,} with A\'s',
+            f'{g["runs_checked"]:,} squeeze runs', f'2^{g["worst_run_rate_log2"]:.2f}'],
+        os.path.join("specs", "binary-jolt", "jolt", "J18-delta.md"): [f"({bits_per_cycle_phrase()};"],
+        os.path.join("specs", "binary-jolt", "fiat-shamir.md"): [
+            f'**{fa["point1"]["a"]}n + {fa["point1"]["c"]}**', f'(without the sites of J8.4 and J6.5: {f["point1"]["a"]}n + {f["point1"]["c"]})'],
+    }
+    for path, qs in quotes.items():
+        text = open(os.path.join(ROOT, path), encoding="utf-8").read()
+        for q in qs:
+            assert q in text, (path, q)
+    return True
+
+
+def quotes_only():
+    out = json.load(open(os.path.join(HERE, "ledger-jolt.json")))
+    assert check_quotes(out)
+    print("ok: J13-fs.md and fiat-shamir.md quote ledger-jolt.json")
+
+
+if __name__ == "__main__":
+    sys.exit(quotes_only() if "--quotes" in sys.argv[1:] else main())

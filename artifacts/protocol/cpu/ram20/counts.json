@@ -1,0 +1,23 @@
+{
+ "by_kind": {
+  "const": 1,
+  "direct": 104,
+  "public": 64,
+  "virtual": 801
+ },
+ "committed_bits": 232,
+ "direct_bits": 104,
+ "f128_nnz": 2487,
+ "f128_rows": 22,
+ "f2_nnz": 620,
+ "f2_rows": 81,
+ "increment_bits": 128,
+ "liveness": {
+  "dead_direct": 0,
+  "external_claimed_direct": 133,
+  "unconstrained_direct": 0,
+  "unread_nonconstant": 3
+ },
+ "log_ram_words": 20,
+ "version": "magnetar-rv64imac-cpu-proto"
+}
