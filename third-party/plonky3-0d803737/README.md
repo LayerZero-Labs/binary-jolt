@@ -21,7 +21,11 @@
     (`WhirKey::residency`).
   - `p3-sumcheck`: the deferred bit ring switch's `BitRingSwitch::suffix_bank_tensors` computes the suffix banks
     from cache-sized tiles of the word-major packing instead of a bank-major copy of the whole packing per claim
-    (perf, 2026-11-29); every bank sum is the copy's, so the banks are bit for bit the same.
+    (perf, 2026-11-29); every bank sum is the copy's, so the banks are bit for bit the same. The deferred prover
+    (`claims.rs`) computes the banks of all the claims on one packing in one pass,
+    `BitRingSwitch::suffix_bank_tensors_many`, so each tile is gathered once for all of them; each claim's banks are
+    bit for bit the one-claim pass's, and `suffix_bank_tensors` is now that function on one claim, for the tests
+    (perf, 2026-11-29).
 - **Regenerate:** clone Plonky3 at the commit, `git apply local.diff local-prover.diff`, then
   `python3 -I vendor.py <checkout> third-party/plonky3-0d803737` (the notice lines on the changed source files,
   listed in `MODIFICATIONS.md`, are added by hand).
