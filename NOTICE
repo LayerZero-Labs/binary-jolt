@@ -10,7 +10,7 @@ Jolt
   https://github.com/a16z/jolt, commit 92688c2d4618a84e2012cc72c1c46fc2bb1b587b
   Copyright (c) a16z 2023. Copyright (c) a16z. Copyright (c) Microsoft Corporation.
   Licensed under the MIT License or the Apache License, Version 2.0, at your discretion; some crates (among them
-  tracer, jolt-sdk, jolt-platform and jolt-inlines/*) declare the MIT License only.
+  tracer, jolt-platform and jolt-inlines/*) declare the MIT License only.
   tracer/ is derived from riscv-rust: MIT License, Copyright (c) 2020 Takahiro (tracer/LICENSE, kept).
   From Jolt's README: "certain portions of the Jolt codebase are modifications or ports of third party code, as
   indicated in the applicable code headers for such code or in the copyright attribution notices we have included

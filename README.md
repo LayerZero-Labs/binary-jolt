@@ -17,10 +17,12 @@ evaluation claim per committed multilinear bit polynomial: the trace, plus the p
 these are committed. A pluggable polynomial commitment scheme (PCS) then opens those claims.
 
 The code that implements this lives in [`crates/binary-jolt`](crates/binary-jolt). The rest of the tree is the Jolt
-code it builds on: the guest SDK, the tracer, the examples and shared algebra. That code is Jolt at commit
-`92688c2d`, the fork base, with the changes listed in [`MODIFICATIONS.md`](MODIFICATIONS.md). binary-jolt's Jolt
-compatibility (the guest execution environment, the tracer's semantics, the inlines and the example runs below)
-follows the later Jolt commit `44a878f0`, the pin the specification cites.
+code it builds on: the tracer, the guest platform and inline crates, and shared crates for algebra, transcripts and
+RISC-V programs. That code is Jolt at commit `92688c2d`, the fork base, with the changes listed in
+[`MODIFICATIONS.md`](MODIFICATIONS.md). Jolt's prover, verifier, guest SDK and examples are not included. binary-jolt's
+Jolt compatibility (the guest execution environment, the tracer's semantics, the inlines and the example runs below)
+follows the later Jolt commit `44a878f0`, the pin the specification cites; guests are built with Jolt's SDK at that
+commit.
 
 ## Techniques
 
@@ -208,7 +210,7 @@ are not part of this release; `tests/fixtures/` ships a subset of them as prebui
 | `specs/binary-jolt` | the protocol specification |
 | `docs/` | design notes and the security report |
 | `third-party/` | vendored Plonky3 (binary WHIR) and flock, with their licences ([provenance](docs/third-party-provenance.md)) |
-| everything else | the Jolt code base this fork builds on |
+| everything else | the Jolt crates binary-jolt builds on: the tracer, the guest platform and inline crates, shared algebra, transcript and RISC-V program crates |
 
 ## Licence and attribution
 
@@ -218,7 +220,7 @@ binary-jolt is licensed under the MIT License ([`LICENSE-MIT`](LICENSE-MIT)) or 
 ([`LICENSE-APACHE`](LICENSE-APACHE)), at your option.
 
 - **Jolt.** binary-jolt is a fork of a16z's [Jolt](https://github.com/a16z/jolt) (MIT OR Apache-2.0; Copyright (c) a16z,
-  Copyright (c) Microsoft Corporation). Some of Jolt's crates (among them `tracer`, `jolt-sdk`, `jolt-platform` and
+  Copyright (c) Microsoft Corporation). Some of Jolt's crates (among them `tracer`, `jolt-platform` and
   `jolt-inlines`) declare the MIT License only. Jolt's own notices and code headers for ported third-party code are
   kept. The files changed from Jolt are listed in [`MODIFICATIONS.md`](MODIFICATIONS.md).
 - **Third-party code** keeps its own licence. This covers:
