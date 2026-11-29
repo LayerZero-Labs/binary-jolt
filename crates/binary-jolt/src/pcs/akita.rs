@@ -524,6 +524,9 @@ fn registered_setup(geometry: &Geometry, derive: bool) -> Result<Arc<SeedSetup>>
     static MEMO: std::sync::OnceLock<WeakMemo<SeedSetup>> = std::sync::OnceLock::new();
     let id = &geometry.identity;
     let key = digest_framed(b"magnetar/base/registered-setup-memo", &[&id.protocol[..], &id.geometry[..], &id.setup[..]]);
+    // Test builds only: a test that inspects the memo keys its own entries apart from the other tests' (tests::memo_scope).
+    #[cfg(test)]
+    let key = tests::memo_scope::key(key);
     memoized(MEMO.get_or_init(Default::default), key, derive, || derive_setup(geometry, &registered_seed()))
 }
 
@@ -1371,6 +1374,42 @@ pub fn derive_pin(log: usize, scratch: &Path) -> Result<Derived> {
 mod tests {
     use super::*;
 
+    /// A private part of the setup memo for one test thread. The memo is process-wide, and the test runner runs tests
+    /// in parallel, so any other test may hold a key at the same geometry while a test inspects the memo (that it is
+    /// empty with no live key, that the Level 1 artifact is read and rewritten on a miss). Inside [`memo_scope::enter`]
+    /// the calling thread's memo keys are hashed with the scope's name: the memo logic is the same, but no other test's
+    /// entry is visible. Test builds only; outside a scope the key is unchanged.
+    pub(super) mod memo_scope {
+        use std::cell::Cell;
+
+        thread_local! {
+            static SCOPE: Cell<Option<[u8; 32]>> = const { Cell::new(None) };
+        }
+
+        /// `key`, or within a scope `key` hashed with the scope's name.
+        pub(in super::super) fn key(key: [u8; 32]) -> [u8; 32] {
+            match SCOPE.with(Cell::get) {
+                Some(scope) => super::super::sha256(&[key, scope].concat()),
+                None => key,
+            }
+        }
+
+        /// The scope ends when the guard drops (also on a panic).
+        pub(in super::super) struct Guard(());
+
+        impl Drop for Guard {
+            fn drop(&mut self) {
+                SCOPE.with(|scope| scope.set(None));
+            }
+        }
+
+        /// Enter the scope `name` on this thread (names are per test).
+        pub(in super::super) fn enter(name: &str) -> Guard {
+            SCOPE.with(|scope| scope.set(Some(super::super::sha256(name.as_bytes()))));
+            Guard(())
+        }
+    }
+
     /// [`memoized`] derives outside its lock. Caller A derives on a two-worker
     /// pool: its derivation joins a short half (run in place) with a long one (stolen by the other worker), and signals
     /// once the long half is queued. Caller B then enters the pool, so B's job waits in the injector until A's worker,
@@ -1465,6 +1504,8 @@ mod tests {
     /// Key-cache Levels 0 and 1: the artifact rebuilds exactly the setup derived
     /// from the registered seed; a tampered or foreign artifact is never used (the key falls back
     /// to derivation and rewrites the pinned bytes); the memo returns the same setup in-process.
+    /// The test runs in its own memo scope, so a key that another test holds at 2^LOG_MIN at the same time does not
+    /// hide the misses it checks; it holds such a key itself, outside the scope, for its whole run.
     #[test]
     fn verifier_setup_cache_keeps_r3() {
         let n = LOG_MIN;
@@ -1472,7 +1513,11 @@ mod tests {
         let _ = std::fs::remove_dir_all(&scratch);
         std::fs::create_dir_all(&scratch).unwrap();
         let geometry = Geometry::new(n, &scratch).unwrap();
+        // What a test running in parallel may do: hold the 2^LOG_MIN setup in the shared memo throughout.
+        let held_elsewhere = registered_setup(&geometry, true).unwrap();
+        let scope = memo_scope::enter("verifier_setup_cache_keeps_r3");
         let derived = registered_setup(&geometry, true).unwrap();
+        assert!(!Arc::ptr_eq(&derived, &held_elsewhere), "the scope's memo entry is its own");
         // Level 0: a second request in this process returns the same allocation.
         assert!(Arc::ptr_eq(&derived, &registered_setup(&geometry, false).unwrap()));
         let bytes = verifier_artifact(&geometry, &derived.verifier_setup).unwrap();
@@ -1503,6 +1548,9 @@ mod tests {
         // The rewritten artifact now loads (Level 1) and equals the derivation.
         let key = VerifierKey::new(n, &scratch).unwrap();
         assert!(key.equals_registered_derivation().unwrap());
+        drop((key, scope));
+        // Outside the scope, the shared memo still has the entry held elsewhere.
+        assert!(Arc::ptr_eq(&held_elsewhere, &registered_setup(&geometry, false).unwrap()));
         let _ = std::fs::remove_dir_all(&scratch);
     }
 
@@ -1681,8 +1729,7 @@ mod tests {
     }
 
     /// J1 (design §5.1 commit 4): Akita passes the conformance suite on the trace slot alone (encodings, invariance,
-    /// honest openings and every rejection, with no panic), and admits no other layout. At 2^19 carriers, not 2^18:
-    /// `verifier_setup_cache_keeps_r3` needs the 2^18 setup memo to itself in this test process.
+    /// honest openings and every rejection, with no panic), and admits no other layout. At 2^19 carriers.
     #[test]
     fn akita_passes_the_conformance_suite() {
         use super::super::conformance::{self, Keys};
@@ -1711,7 +1758,7 @@ mod tests {
 
     /// J4m (J10.4): Akita with one opening per slot passes the conformance suite on the Jolt mode's layouts, a precommitted
     /// slot (the program; trusted advice) then the trace, every slot on its pinned row, the precommitted slot's
-    /// carriers kept for its opening. At 2^19 and 2^20 carriers, not 2^18 (`verifier_setup_cache_keeps_r3`).
+    /// carriers kept for its opening. At 2^19 and 2^20 carriers.
     #[test]
     fn akita_passes_the_conformance_suite_per_slot() {
         use super::super::conformance::{self, Keys};
