@@ -1,0 +1,267 @@
+name: Full tests
+
+# The full test pass: every library test, and a small guest proved and verified end to end under each PCS backend
+# (WHIR, Akita, flock) with the statement-binding tests. It takes about an hour of runner time, so it runs only where it
+# gates a merge into main or someone asks for it:
+#   - in the merge queue, on the exact tree that lands;
+#   - on a pull request labelled run-full-tests, from the labelling onward;
+#   - on manual dispatch, and nightly on main's head when it has no passing run (nightly-full-tests.yml).
+# Other pull request pushes skip it, and the Full tests gate still reports. The CI workflow runs the light checks on
+# every push.
+#
+# Build once: the build job compiles every test binary, and the test jobs run them from an artifact. The binaries
+# target a fixed x86-64 level (RUSTFLAGS below) instead of the build runner's own CPU, so they run on whichever runner
+# a test job lands on.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+  merge_group:
+  workflow_dispatch:
+    inputs:
+      nightly:
+        description: Report the result in the nightly tracking issue
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  RUST_BACKTRACE: "1"
+  # x86-64-v3 (AVX2, BMI2, FMA) plus carry-less multiplication, which the WHIR field needs. This replaces the crate's
+  # target-cpu=native (crates/binary-jolt/.cargo/config.toml) for every build in this workflow.
+  RUSTFLAGS: -C target-cpu=x86-64-v3 -C target-feature=+pclmulqdq,+vpclmulqdq
+
+concurrency:
+  # Adding any other label must not cancel a running pass.
+  group: >-
+    ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{
+    (github.event.action == 'labeled' && github.event.label.name != 'run-full-tests') && github.run_id || 'tests' }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  policy:
+    name: Select the test pass for this event
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.policy.outputs.run }}
+    steps:
+      - id: policy
+        env:
+          EVENT: ${{ github.event_name }}
+          ACTION: ${{ github.event.action }}
+          ADDED_LABEL: ${{ github.event.label.name }}
+          LABELLED: ${{ contains(github.event.pull_request.labels.*.name, 'run-full-tests') }}
+        run: |
+          run=false
+          case "$EVENT" in
+            merge_group|workflow_dispatch) run=true ;;
+            pull_request)
+              if [ "$ACTION" = labeled ]; then
+                if [ "$ADDED_LABEL" = run-full-tests ]; then run=true; fi
+              elif [ "$LABELLED" = true ]; then
+                run=true
+              fi
+              ;;
+          esac
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "Full test pass for this $EVENT event: $run"
+
+  # The library test binary (default features) and, per backend, the corpus and statement-binding test binaries.
+  # Dependencies build once; only binary-jolt itself recompiles for each backend, because the integration tests prove
+  # with the compile-time default backend (`pcs::DefaultPcs`, chosen by the default-pcs-* feature).
+  build:
+    name: Build the test binaries
+    needs: policy
+    if: needs.policy.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: crates/binary-jolt
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Toolchain (rust-toolchain.toml)
+        run: rustup toolchain install && rustup show active-toolchain
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: crates/binary-jolt -> target
+          shared-key: full-tests
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Build the test binaries
+        run: |
+          out="$RUNNER_TEMP/full-pass-bin"
+          mkdir -p "$out"
+          # Each test executable that cargo reports, as "<target name> <path>".
+          executables() {
+            jq -r 'select(.reason == "compiler-artifact" and .profile.test and .executable != null) | "\(.target.name) \(.executable)"'
+          }
+          cargo test --release --locked --lib --no-run --message-format=json-render-diagnostics |
+            executables | while read -r _ exe; do cp "$exe" "$out/lib-tests"; done
+          for backend in whir akita flock; do
+            cargo test --release --locked --no-default-features \
+              --features "pcs-akita,pcs-whir,pcs-flock,default-pcs-$backend" \
+              --test corpus --test statement_binding --no-run --message-format=json-render-diagnostics |
+              executables | while read -r name exe; do cp "$exe" "$out/$name-$backend"; done
+          done
+          ls -l "$out"
+          test "$(find "$out" -type f | wc -l)" -eq 7
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: full-pass-bin
+          path: ${{ runner.temp }}/full-pass-bin
+          if-no-files-found: error
+          retention-days: 1
+
+  # `cargo test --release --lib`, split by module across runners. The filters cover every test: a test outside pcs::
+  # and jolt_mode:: runs in the last shard.
+  lib-tests:
+    name: Library tests (${{ matrix.shard }})
+    needs: [policy, build]
+    if: needs.policy.outputs.run == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: pcs-akita
+            filter: 'pcs::akita:: --skip pcs::akita::tests::verifier_setup_cache_keeps_r3'
+          - shard: pcs-other
+            filter: 'pcs:: --skip pcs::akita::'
+          - shard: jolt-mode
+            filter: 'jolt_mode::'
+          - shard: rest
+            filter: '--skip pcs:: --skip jolt_mode::'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: crates/binary-jolt
+    steps:
+      # The tests read fixtures from the source tree, at the path the build job compiled in (the same checkout path).
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: CPU features (the binaries need x86-64-v3 with PCLMULQDQ and VPCLMULQDQ)
+        run: |
+          lscpu | grep -E '^(Model name|CPU\(s\))' || true
+          for flag in avx2 bmi1 bmi2 fma movbe f16c pclmulqdq vpclmulqdq; do
+            grep -q -w "$flag" /proc/cpuinfo || { echo "::error::this runner's CPU lacks $flag"; exit 1; }
+          done
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: full-pass-bin
+          path: ${{ runner.temp }}/full-pass-bin
+      - name: cargo test --release --lib (${{ matrix.shard }})
+        env:
+          FILTER: ${{ matrix.filter }}
+        run: |
+          chmod +x "$RUNNER_TEMP"/full-pass-bin/*
+          # shellcheck disable=SC2086 # the filter is several libtest arguments
+          "$RUNNER_TEMP/full-pass-bin/lib-tests" $FILTER
+      # This test checks that the process-wide setup memo empties once its last holder drops the key. Another test at
+      # the same geometry, running concurrently in the same process, keeps the entry alive, so it runs on its own.
+      - name: the setup-memo test, on its own
+        if: matrix.shard == 'pcs-akita'
+        run: '"$RUNNER_TEMP/full-pass-bin/lib-tests" --exact pcs::akita::tests::verifier_setup_cache_keeps_r3'
+
+  full-tests:
+    name: Full tests (${{ matrix.backend }})
+    needs: [policy, build]
+    if: needs.policy.outputs.run == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [whir, akita, flock]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: crates/binary-jolt
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: CPU features (the binaries need x86-64-v3 with PCLMULQDQ and VPCLMULQDQ)
+        run: |
+          lscpu | grep -E '^(Model name|CPU\(s\))' || true
+          for flag in avx2 bmi1 bmi2 fma movbe f16c pclmulqdq vpclmulqdq; do
+            grep -q -w "$flag" /proc/cpuinfo || { echo "::error::this runner's CPU lacks $flag"; exit 1; }
+          done
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: full-pass-bin
+          path: ${{ runner.temp }}/full-pass-bin
+      - name: a small guest proves and verifies end to end
+        timeout-minutes: 30
+        run: |
+          chmod +x "$RUNNER_TEMP"/full-pass-bin/*
+          # The integration tests' scratch directory (CARGO_TARGET_TMPDIR, compiled in).
+          mkdir -p target/tmp
+          "$RUNNER_TEMP/full-pass-bin/corpus-${{ matrix.backend }}" --exact a_small_guest_proves_and_verifies
+      - name: statement binding
+        timeout-minutes: 10
+        run: '"$RUNNER_TEMP/full-pass-bin/statement_binding-${{ matrix.backend }}"'
+
+  # The required status check. It passes a pull request push that skips the pass, and requires the pass wherever the
+  # policy selected it, including the merge queue. A failed or cancelled job fails it; the gate itself is never skipped,
+  # because GitHub counts a skipped required check as passing. A label other than run-full-tests changes nothing, so
+  # that run reports under another name and leaves the commit's Full tests gate as the last pass set it.
+  gate:
+    name: >-
+      ${{ (github.event.action == 'labeled' && github.event.label.name != 'run-full-tests')
+      && 'Full tests (label ignored)' || 'Full tests gate' }}
+    if: always()
+    needs: [policy, build, lib-tests, full-tests]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require the test pass where this event runs it
+        env:
+          RUN: ${{ needs.policy.outputs.run }}
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "full test pass selected: ${RUN:-unknown}"
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          if [ "$RUN" = true ]; then
+            echo "$RESULTS" | jq -e 'all(.[]; .result == "success")' > /dev/null
+          else
+            echo "$RESULTS" | jq -e '.policy.result == "success"' > /dev/null
+          fi
+
+  # A dispatched run notifies nobody, so a nightly run keeps one open issue while main fails: it opens the issue,
+  # comments while the failure persists, and closes it once main passes. A cancelled run reports nothing. The issue is
+  # assigned to the comma-separated logins in the repository variable NIGHTLY_FAILURE_ASSIGNEES, when it is set.
+  nightly-report:
+    name: Report the nightly result
+    needs: [gate]
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.nightly }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open, update or close the tracking issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ github.ref_name }}
+          RESULT: ${{ needs.gate.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          ASSIGNEES: ${{ vars.NIGHTLY_FAILURE_ASSIGNEES }}
+        run: |
+          title="Nightly full tests failing on $BRANCH"
+          issue="$(gh issue list --repo "$REPO" --state open --search "\"$title\" in:title" --json number,title |
+            jq -r --arg title "$title" 'map(select(.title == $title)) | first | .number // empty')"
+          if [ "$RESULT" = success ]; then
+            if [ -n "$issue" ]; then
+              gh issue close "$issue" --repo "$REPO" --comment "Passing again at $GITHUB_SHA: $RUN_URL"
+            fi
+          elif [ -n "$issue" ]; then
+            gh issue comment "$issue" --repo "$REPO" --body "Still failing at $GITHUB_SHA: $RUN_URL"
+          else
+            gh issue create --repo "$REPO" --title "$title" ${ASSIGNEES:+--assignee "$ASSIGNEES"} \
+              --body "The nightly full test pass failed on \`$BRANCH\` at $GITHUB_SHA: $RUN_URL"
+          fi
