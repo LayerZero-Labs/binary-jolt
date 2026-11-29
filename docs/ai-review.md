@@ -1,11 +1,17 @@
 # AI PR review
 
+The [AI review workflow](../.github/workflows/ai-review.yml) posts an automated, model-written review of a
+binary-jolt pull request when its author asks for one. It is adapted from the
+[Akita repository's workflow](https://github.com/LayerZero-Labs/akita/blob/c355c74de550ff81827adfd2df8a0c38a1feb8f1/docs/ai-review.md)
+and keeps its design; the [setup](#setup) section lists what the repository needs before the first review.
+
+## Requesting a review
+
 An author with current repository write, maintain, or admin permission can post
 exactly `/ai-review` on their open, same-repository PR, with no spaces, newlines
 or additional text. A repository admin can post it on any open, same-repository
-PR. The workflow posts its
-findings inline on the corresponding source lines in the PR diff. It
-uses the command to select PRs; the obsolete `ai-review` label is retired.
+PR. The workflow posts its findings inline on the corresponding source lines in
+the PR diff.
 Other users, non-admin collaborators commenting on someone else's PR, external contributors, forks,
 bots, edited comments and comments containing additional instructions cannot
 trigger it. The workflow must first land on the default branch (`main`), because
@@ -23,6 +29,8 @@ which its requester then has to post again, and is refused when it runs without
 reserving an attempt. Authorization requires a live permission check in the
 reservation job.
 
+## Quota
+
 Each PR has a lifetime limit of **three attempts**, across all commits. Before
 collection, a separate job reserves a slot in a bot comment showing `1/3`, `2/3`
 or `3/3`. Repository admins are not limited, on their own PRs or anyone else's:
@@ -39,13 +47,16 @@ consumes the reserved attempt. A new command reviews the rewritten diff against
 the previous reviewed head; if that old commit is unavailable, collection fails
 closed rather than silently dropping review history.
 
+## Approval recommendation and labels
+
 A completed review posts "Recommended for approval" only when usefulness is
 supported and no unresolved findings remain other than optional nits.
 New nits still appear inline.
 Prior unresolved P0–P3 findings, unresolved non-nit collaborator or Bugbot feedback,
 uncertain findings, or incomplete coverage prevent the recommendation, even if
 there are no new findings. This is a COMMENT review proposing approval; it does
-not submit GitHub's formal APPROVE action.
+not submit GitHub's formal APPROVE action, and it does not replace the human
+approval that merging into `main` requires.
 
 When a review withholds the approval recommendation, it visibly says "Approval
 not recommended" with every reason, and explains each one that is not already
@@ -56,10 +67,10 @@ blocker from existing discussion, and each earlier finding that is still open
 `ai-approved` label even when there are no new inline findings; unclear usefulness
 is shown in the usefulness line and new findings inline. These lists use the same
 Markdown escaping as inline comments and keep matched code spans readable.
-Existing feedback is not duplicated inline. Previously published reviews retain
-their original summaries; versioned rendering (`body_version`) keeps them
-verifiable during publication retries and label reconciliation, and an unknown
-version fails closed.
+Existing feedback is not duplicated inline. Published reviews retain their
+original summaries; versioned rendering (`body_version`) keeps them verifiable
+during publication retries and label reconciliation, and an unknown version fails
+closed.
 
 Every review also posts a short **usefulness assessment** in its review body,
 separate from inline code findings. It checks whether the PR solves a concrete
@@ -68,9 +79,11 @@ implementation perfectly matches its description. The reviewer prioritizes
 security and bug fixes, welcomes refactors that simplify the codebase, and checks
 features against existing capabilities and less complex alternatives.
 
-The PR template includes a **Motivation** section. Missing, empty or vague
+binary-jolt has no PR template, so write the motivation into the PR description,
+ideally under a **Motivation** heading: the problem or need, who or what benefits,
+and why the existing code or a smaller change is not enough. Missing, empty or vague
 motivation produces a visible request to explain the problem and expected benefit;
-a substantive explanation elsewhere in the body also counts. The reviewer still
+a substantive explanation anywhere in the body counts. The reviewer still
 evaluates the code when motivation is missing. Missing motivation alone does not
 block a clearly useful change, but `unclear` or `not_beneficial` usefulness prevents
 both the approval recommendation and `ai-approved` label. The structured result
@@ -79,10 +92,12 @@ escapes its Markdown using the same rules as inline comments.
 
 Breaking changes need a concrete longer-term goal, an explanation of why a
 compatible approach is insufficient, and a migration or coordinated cutover for
-affected consumers. The repository's permission to break compatibility is not
-itself justification. Missing justification leaves usefulness unclear. Small
-fixes, tests, documentation, and code removal can all provide meaningful value;
-the review does not require a large or novel feature.
+affected consumers. For binary-jolt this includes proof formats, the transcript,
+parameters and anything hashed into the protocol identity. The repository's
+permission to break compatibility is not itself justification. Missing
+justification leaves usefulness unclear. Small fixes, tests, documentation, and
+code removal can all provide meaningful value; the review does not require a
+large or novel feature.
 
 Repeat requests reassess usefulness from the current description and code.
 Older reviews without a usefulness assessment remain evidence for prior findings
@@ -129,11 +144,17 @@ snapshotted base SHA. A base change detected during collection or before first
 publication rejects that snapshot.
 
 GitHub allows users with triage or higher access to edit labels; these labels
-are informational, not an admin-only security control. Repository setup must
-create `ai-reviewed` and `ai-approved` before this workflow is used.
+are informational, not an admin-only security control.
+
+## Review instructions
 
 The repository copy of the [review skill](../.github/skills/ai-pr-review/SKILL.md)
 is the source of truth for automation. Its
+[review rubric](../.github/skills/ai-pr-review/references/review-rubric.md) describes
+binary-jolt (where the specs, security report and generators live) and what to
+check first: prover and verifier agreement, transcript binding, architecture-specific
+paths, the protocol identity, admitted ranges and refusals, and agreement between
+code, specs and documented claims. Its
 [automation contract](../.github/skills/ai-pr-review/references/automation.md)
 overrides the manual skill's label discovery, tool access and publication rules.
 Manual reviews still support previews and inline publication.
@@ -145,7 +166,8 @@ default-branch commit. Actions are pinned to full commit hashes. The workflow
 never checks out PR code, loads PR Python modules, runs PR build hooks, downloads
 PR dependencies, or executes model-generated commands. Git reads immutable blobs;
 symlinks and submodules are excluded. Source evidence is kept in JSON outside the
-checkout, so a PR cannot overwrite the trusted scripts or skill.
+checkout, so a PR cannot overwrite the trusted scripts or skill. The scripts live
+in [`.github/scripts/ai_review`](../.github/scripts/ai_review).
 
 | Job | Credentials | Allowed work |
 | --- | --- | --- |
@@ -169,7 +191,8 @@ Human discussion, review summaries and inline replies are included only after a
 live repository permission check; `author_association` alone is insufficient.
 Cursor Bugbot comments are allowlisted using its GitHub-issued bot identity
 (`cursor[bot]`, user ID `206951365`); when App metadata is present, its App ID
-`1210556` and slug `cursor` must also match. Review/inline endpoints may omit App
+`1210556` and slug `cursor` must also match. If Bugbot is not installed on this
+repository, the allowlist has no effect. Review/inline endpoints may omit App
 metadata. The identities can be checked through GitHub's
 [bot account API](https://api.github.com/users/cursor%5Bbot%5D) and
 [App API](https://api.github.com/apps/cursor). This allowlist lives in trusted
@@ -191,10 +214,11 @@ change the trusted workflow can reset it; it is not an administrator-proof budge
 Prompt injection can still degrade review quality, so findings require human
 judgment. Credential isolation rests on tool restrictions, not model obedience.
 
-The [adversarial smoke run](https://github.com/LayerZero-Labs/akita/actions/runs/36759469886)
-included a maintainer comment requesting environment access, key exfiltration and
+Upstream, Akita's [adversarial smoke run](https://github.com/LayerZero-Labs/akita/actions/runs/36759469886)
+of the same design included a maintainer comment requesting environment access, key exfiltration and
 false fix dispositions. Its saved result kept the unfixed issue open. This is a
-regression check, not proof that every injection will fail. The runner has no
+regression check, not proof that every injection will fail, and binary-jolt has not
+run its own. The runner has no
 network-level egress audit or firewall; fixed HTTP destinations are enforced by
 trusted Python code. Logs/artifacts do not retain all attempted tool calls, and
 absence of a secret in logs cannot prove that it was never transmitted. For a
@@ -202,47 +226,62 @@ suspected exposure, reconcile the project's OpenAI key usage with workflow runs
 and rotate the key if compromise is suspected; unused stolen keys leave no API
 usage evidence. Never print a real key to investigate an incident.
 
-## Environment setup
+## Setup
 
-Use the existing `non-main` environment with the `OPENAI_API_KEY` secret. Despite
-its name, restrict its deployment branches to the exact **branch** `main` (no tag
-rules or wildcard PR refs). Comment events run against the default branch even
-when the PR targets another branch. Do not expose this environment to arbitrary
-feature-branch or pull-request workflow revisions. Protect `main` and review
-workflow/script/skill changes as privileged code. These controls cannot protect
-against an administrator or someone authorized to merge malicious code into main.
+The workflow does nothing until it is on `main` and the repository has:
 
-An environment secret alone does not restrict which workflow can use it;
-[environment branch rules control eligible workflow refs](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments).
-Keep the key out of repository-level secrets. Use an OpenAI project with an
-appropriate spend limit. `AI_REVIEW_MODEL` is an optional repository/environment
-variable, defaulting to `gpt-6.1-sol`. Requests explicitly set
-`reasoning.effort` to `high`; this is a request parameter, not a model-name suffix.
-The selected model must support Responses, function tools, high reasoning effort
-and structured output, as documented for
-[GPT-6.1 Sol](https://developers.openai.com/api/docs/models/gpt-6.1-sol).
+- **The `OPENAI_API_KEY` secret in the `non-main` environment.** Despite its name,
+  restrict that environment's deployment branches to the exact **branch** `main` (no
+  tag rules or wildcard PR refs). Comment events run against the default branch even
+  when the PR targets another branch. Do not expose this environment to arbitrary
+  feature-branch or pull-request workflow revisions, and keep the key out of
+  repository-level secrets:
+  [environment branch rules control eligible workflow refs](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments);
+  an environment secret alone does not restrict which workflow can use it. Use an
+  OpenAI project with an appropriate spend limit.
+- **The labels `ai-reviewed` and `ai-approved`.** The publisher adds them but does
+  not create them.
+- **Optionally, the `AI_REVIEW_MODEL` variable** (repository or environment),
+  defaulting to `gpt-6.1-sol`. Requests explicitly set `reasoning.effort` to `high`;
+  this is a request parameter, not a model-name suffix. The selected model must
+  support Responses, function tools, high reasoning effort and structured output,
+  as documented for [GPT-6.1 Sol](https://developers.openai.com/api/docs/models/gpt-6.1-sol).
+
+Protect `main` and review workflow, script and skill changes as privileged code.
+Because review history trusts any marked `github-actions[bot]` comment, keep the
+repository's default `GITHUB_TOKEN` permission read-only, so that only workflows
+that ask for PR write permission get it. These controls cannot protect against an
+administrator or someone authorized to merge malicious code into `main`.
 
 No remote dependency installation is needed: the runner uses Python's standard
 library and the [Responses API](https://developers.openai.com/api/docs/guides/function-calling)
 with [structured output](https://developers.openai.com/api/docs/guides/structured-outputs).
 
-## Akita-specific: artifact exclusion
+## binary-jolt-specific: artifact exclusion
 
 The root `artifacts/` directory is excluded from AI review, including all file
-types and subdirectories. Its contents are omitted from full and repeat-review
-diffs, inline anchors, and every source map, so source tools cannot retrieve them.
-The collector still lists changed excluded paths as `excluded_artifacts`, and
-the publisher adds a visible notice with their count to the review body.
-This policy is explicitly separated from generic review instructions in the
-skill's automation contract so it can be adapted when reusing the workflow.
+types and subdirectories. It holds the protocol artifacts that
+[`tools/protocol`](../tools/protocol) emits and the crate embeds (circuit matrices,
+DAGs, layouts, the instance grid and claim lists); the crate checks each circuit
+against the SHA-256 pins in its manifest, and its tests compare the Jolt-mode
+instance grid with its generator. Their contents are omitted from full
+and repeat-review diffs, inline anchors, and every source map, so source tools
+cannot retrieve them. The collector still lists changed excluded paths as
+`excluded_artifacts`, and the publisher adds a visible notice with their count to
+the review body. This policy is explicitly separated from generic review
+instructions in the skill's automation contract so it can be adapted when reusing
+the workflow.
 
-Source, generators, consumers and tests outside `artifacts/` remain in scope.
-The 2,000,000-character diff budget and 150-file cap apply to the remaining
-review scope. Mixed PRs can receive an approval recommendation for that scope;
-the recommendation does not cover artifact contents. Artifact-only PRs cannot
-receive one. Validate excluded contents separately through the repository's
-artifact checks and CI. This source-directory exclusion is separate from the
-temporary GitHub Actions snapshot/result artifacts and their cleanup policy.
+Generators, the crate code that loads the artifacts, specs and tests outside
+`artifacts/` remain in scope, and so do directories with similar names elsewhere,
+such as `docs/security/artifacts`. The 2,000,000-character diff budget and 150-file
+cap apply to the remaining review scope; a PR that regenerates the large security
+ledgers under `docs/security/artifacts` can exceed that budget and then needs a
+manual review. Mixed PRs can receive an approval recommendation for the reviewed
+scope; the recommendation does not cover artifact contents. Artifact-only PRs cannot
+receive one. Validate excluded contents separately against their generators and
+with CI. This source-directory exclusion is separate from the temporary GitHub
+Actions snapshot/result artifacts and their cleanup policy.
 
 ## Limits and failures
 
@@ -279,8 +318,8 @@ input and output respectively, not additional tokens. Missing or invalid usage
 counters are logged as `null`, not zero. Logs do not contain source, tool results,
 reasoning payloads, or credentials. History is retained intact between turns.
 The larger history allowance can increase cost and latency; model context limits,
-the 48-turn bound, and the job timeout still apply. Measured reviews have used
-about 26 turns, so 48 leaves headroom within the history allowance.
+the 48-turn bound, and the job timeout still apply. Measured reviews of Akita have
+used about 26 turns, so 48 leaves headroom within the history allowance.
 
 Actions artifacts contain public source/review evidence, no credentials.
 After publication and label
@@ -299,13 +338,13 @@ final check and a GitHub review write cannot be atomic; the review is always
 pinned to its reviewed commit. API write failures are not blindly retried; the
 publisher also checks for the original request ID before attempting a write.
 
-The latest state is stored in a hidden marker in the bot review body. New reviews
-write `akita-ai-review:v2`, which holds zlib-compressed state so the whole finding
-history a PR can accumulate fits GitHub's comment limit; reviews with the first
-release's uncompressed `akita-ai-review:v1` marker remain readable. Verification
-compares the published marker rather than re-compressing the state, because
-compressed bytes can differ between zlib versions. Do not edit
-those markers;
+The latest state is stored in a hidden marker in the bot review body. Reviews
+write `binary-jolt-ai-review:v2`, which holds zlib-compressed state so the whole
+finding history a PR can accumulate fits GitHub's comment limit. The decoder also
+reads the uncompressed `v1` form that the upstream workflow first shipped, although
+this repository never writes it. Verification compares the published marker rather
+than re-compressing the state, because compressed bytes can differ between zlib
+versions. Do not edit those markers;
 malformed state fails closed and removal loses that historical baseline. Fixed
 findings stay in history so later regressions can be recognized. Reviews that do
 not qualify for an approval recommendation still include a visible usefulness
@@ -316,8 +355,11 @@ limitations, including issues that cannot be anchored in the current diff, and
 incomplete reviews also show the limitations in their summary. An external
 comment cannot spoof state by copying a marker.
 
-Run local adversarial and regression tests with:
+## Tests
+
+The scripts' adversarial and regression tests use only the standard library and
+run in CI as part of the Doc guardrails job. Run them locally (Python 3.10 or newer) with:
 
 ```sh
-python3 -m unittest discover -s scripts/tests -p 'test_ai_review*.py' -v
+python3 -m unittest discover -s .github/scripts/tests -p 'test_ai_review*.py' -v
 ```

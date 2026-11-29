@@ -119,7 +119,7 @@ def source_tool(snapshot, name, args, reads):
 
 def review(snapshot, api_key, model, api=request):
     started = time.monotonic()
-    skill = Path(__file__).resolve().parents[2] / ".github/skills/ai-pr-review"
+    skill = Path(__file__).resolve().parents[3] / ".github/skills/ai-pr-review"
     instructions = (skill / "SKILL.md").read_text() + "\n" + (skill / "references/review-rubric.md").read_text()
     # This trusted automation contract overrides the manual skill's tools/publication mechanics.
     instructions += "\n" + (skill / "references/automation.md").read_text()

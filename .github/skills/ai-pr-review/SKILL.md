@@ -321,4 +321,4 @@ If those conditions are not met, leave explicit, actionable feedback and push fo
 
 ## Distribution
 
-Keep this whole folder together. [README.md](README.md) contains installation and invocation examples; [NOTICE.md](NOTICE.md) records the Cursor source and adaptations. Preserve the bundled Cursor MIT notice when sharing.
+Keep this whole folder together. [NOTICE.md](NOTICE.md) records the Cursor source and adaptations. Preserve the bundled Cursor MIT notice when sharing.

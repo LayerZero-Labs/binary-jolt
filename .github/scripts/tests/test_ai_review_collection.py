@@ -54,7 +54,7 @@ class CollectionTests(unittest.TestCase):
     def test_first_review_excludes_artifacts_from_diffs_anchors_and_source_tools(self):
         old = "old " * 25_000 + "\n"
         new = "new " * 25_000 + "\n"
-        artifacts = ("artifacts/schedules/test.aks", "artifacts/schedule-catalog.tsv")
+        artifacts = ("artifacts/protocol/m/matrices.json", "artifacts/protocol/cpu-jolt/grid.json")
         base = self.commit("base", {**{p: old for p in artifacts}, "source.rs": "old\n"})
         head = self.commit("change", {**{p: new for p in artifacts}, "source.rs": "new\n"})
         value = self.collect(base, head)
@@ -107,8 +107,8 @@ class CollectionTests(unittest.TestCase):
             git.assert_not_called()
 
     def test_artifact_only_change_does_not_expand_empty_paths_to_the_full_diff(self):
-        base = self.commit("base", {"artifacts/schedules/test.aks": "old\n"})
-        head = self.commit("change", {"artifacts/schedules/test.aks": "new\n"})
+        base = self.commit("base", {"artifacts/protocol/m/dag.json": "old\n"})
+        head = self.commit("change", {"artifacts/protocol/m/dag.json": "new\n"})
         value = self.collect(base, head)
         self.assertEqual(value["changed"], [])
         self.assertEqual(value["diff"], "")
@@ -126,23 +126,25 @@ class CollectionTests(unittest.TestCase):
         self.assertNotIn("Recommended for approval", body)
 
     def test_delta_excludes_generated_artifacts_in_previous_and_current_paths(self):
-        base = self.commit("base", {"artifacts/schedules/test.aks": "old\n", "source.rs": "old\n"})
-        previous = self.commit("reviewed", {"artifacts/schedules/test.aks": "reviewed\n", "source.rs": "reviewed\n"})
-        head = self.commit("fix", {"artifacts/schedules/test.aks": "new\n", "source.rs": "fixed\n"})
-        delta = collector.since_previous(base, previous, head, ["source.rs", "artifacts/schedules/test.aks"])
+        base = self.commit("base", {"artifacts/protocol/m/dag.json": "old\n", "source.rs": "old\n"})
+        previous = self.commit("reviewed", {"artifacts/protocol/m/dag.json": "reviewed\n", "source.rs": "reviewed\n"})
+        head = self.commit("fix", {"artifacts/protocol/m/dag.json": "new\n", "source.rs": "fixed\n"})
+        delta = collector.since_previous(base, previous, head, ["source.rs", "artifacts/protocol/m/dag.json"])
         self.assertIn("+fixed", delta)
-        self.assertNotIn("artifacts/schedules/test.aks", delta)
+        self.assertNotIn("artifacts/protocol/m/dag.json", delta)
         self.assertNotIn("+new", delta)
         with patch.object(collector, "previous_state", return_value={"head": previous, "findings": []}):
             value = self.collect(base, head)
         self.assertEqual(value["delta"], delta)
-        self.assertNotIn("artifacts/schedules/test.aks", value["trees"]["previous"]["files"])
+        self.assertNotIn("artifacts/protocol/m/dag.json", value["trees"]["previous"]["files"])
         self.assertIn("error", source_tool(value, "read_file", {
-            "revision": "previous", "path": "artifacts/schedules/test.aks", "start": 1, "end": 1}, set()))
+            "revision": "previous", "path": "artifacts/protocol/m/dag.json", "start": 1, "end": 1}, set()))
 
-    def test_exclusion_is_the_whole_akita_directory_not_similar_names_elsewhere(self):
-        excluded = ("artifacts/generator.rs", "artifacts/schedules/parser.py")
-        paths = ("src/fixture.aks", "schedule-catalog.tsv", "artifacts-helper.rs", "src/artifacts/test.rs")
+    def test_exclusion_is_the_whole_root_artifacts_directory_not_similar_names_elsewhere(self):
+        excluded = ("artifacts/generator.rs", "artifacts/protocol/cpu/ram20/manifest.json")
+        # Same names elsewhere stay reviewable, including the security ledgers and their generators.
+        paths = ("tools/protocol/m/emit_m.py", "manifest.json", "artifacts-helper.rs",
+                 "docs/security/artifacts/ledger.json", "docs/security/artifacts/ledger.py")
         base = self.commit("base", {p: "old\n" for p in paths + excluded})
         head = self.commit("change", {p: "new\n" for p in paths + excluded})
         value = self.collect(base, head)
@@ -152,7 +154,7 @@ class CollectionTests(unittest.TestCase):
     def test_directory_replacements_keep_artifact_contents_out_of_all_review_inputs(self):
         for replacement in ("file", "symlink"):
             with self.subTest(replacement=replacement):
-                base = self.commit("directory", {"artifacts/table.aks": "excluded-directory-payload\n",
+                base = self.commit("directory", {"artifacts/protocol/m/layout.json": "excluded-directory-payload\n",
                                                  "source.rs": f"before {replacement}\n"})
                 self.git("rm", "-r", "artifacts")
                 if replacement == "file":
@@ -161,7 +163,7 @@ class CollectionTests(unittest.TestCase):
                     Path("artifacts").symlink_to("source.rs")
                 middle = self.commit("replace directory", {"source.rs": f"during {replacement}\n"})
                 self.git("rm", "artifacts")
-                restored = self.commit("restore directory", {"artifacts/table.aks": "excluded-restored-payload\n",
+                restored = self.commit("restore directory", {"artifacts/protocol/m/layout.json": "excluded-restored-payload\n",
                                                             "source.rs": f"after {replacement}\n"})
                 for before, after in ((base, middle), (middle, restored)):
                     with self.subTest(before=before, after=after):

@@ -5,7 +5,7 @@ import re
 from common import ReviewError, authorize
 
 MAX_REVIEWS = 3
-ATTEMPT_MARKER = "<!-- akita-ai-review-attempt:v1 request="
+ATTEMPT_MARKER = "<!-- binary-jolt-ai-review-attempt:v1 request="
 
 
 def reserve(github, event):

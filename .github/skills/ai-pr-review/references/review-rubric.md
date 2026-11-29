@@ -2,6 +2,48 @@
 
 This rubric supplements the required Cursor skills with specification, behavior and inline-comment guidance. Read their full instructions embedded in `SKILL.md`; this rubric does not replace them. Apply repository-specific contracts first. The goal is rigorous findings with evidence, not a quota of criticism.
 
+## binary-jolt context
+
+binary-jolt is a research prover and verifier for RV64IMAC programs: a fork of Jolt whose polynomial IOP runs over
+binary fields. The witness is bit-sliced over GF(2), the verifier's challenges live in GF(2^128), and the execution
+argument ends in evaluation claims that a pluggable polynomial commitment scheme opens (binary WHIR by default, or
+Akita/LaBinius, or flock). It is unaudited and claims no production readiness. Start from `README.md`.
+
+Where the contracts live:
+
+- `crates/binary-jolt`: the prover crate, its own Cargo workspace (executor, execution argument, Mosaic packing, the
+  PCS seam and backends, the Jolt-compatibility layer). The rest of the root is the Jolt code base it forks;
+  `MODIFICATIONS.md` lists the files changed from Jolt.
+- `specs/binary-jolt`: the protocol specification. `README.md` holds the security target and scope (section 1), the
+  PCS seam, the transcript and the retained binding requirements. `jolt.md` and `jolt/J*.md` specify Jolt
+  compatibility; `jolt/J14-generality.md` lists every parameter with its range and binding. `rv64imac.md`, `rv64m.md`,
+  `eei.md`, `bitz.md` and `fiat-shamir.md` cover the ISA, the M table, the execution environment and the challenge
+  sites.
+- `docs/security`: the security report (`binary-jolt-security.tex` and `sections/`) and the scripts in
+  `docs/security/artifacts` that compute its ledgers. `docs/notes` and `docs/flock-backend.md` cover the PCS backends.
+- `tools/protocol` generates the circuit artifacts in `artifacts/protocol`, which the crate embeds.
+- `third-party/` holds vendored Plonky3 (binary WHIR) and flock with local changes, each recorded in that tree's
+  `MODIFICATIONS.md`. `NOTICE` and `docs/third-party-provenance.md` record attribution.
+
+Focus on what can break soundness or the documented claims:
+
+- **Prover and verifier agreement.** Trace each changed value through both sides, the transcript (absorption order,
+  challenge order, domain separation) and the statement digest. A check that only the prover makes, or that the
+  verifier makes more weakly than the spec requires, is a soundness finding.
+- **Architecture-specific paths.** Binary-field arithmetic, kernels and hashing have separate x86-64 (VPCLMULQDQ with
+  AVX2 or AVX-512F) and aarch64 implementations. A change to one must keep every path equivalent to the others and to
+  the spec.
+- **Protocol identity.** Some file paths and file contents are hashed into the parameter set, so renaming or editing
+  them changes every Jolt-mode proof. Check that such a change is intended, re-pinned and reflected in the specs.
+- **Admitted ranges and refusals.** Inputs outside the admitted ranges must be refused with a typed error before the
+  transcript, as `J14-generality.md` lists. A panic, a silent acceptance or a widened range without its security
+  evidence is a finding.
+- **Claims.** Code, specs, `README.md` and the security report must agree. A change to a bound, a challenge site, a
+  grinding parameter or a PCS row must update the ledgers and every document that cites it, and no document may claim
+  more than the code enforces.
+- **Jolt compatibility.** Behaviour must match Jolt at the compatibility pin the specification cites unless the spec
+  documents the difference.
+
 ## Usefulness and motivation
 
 Evaluate the value of the PR itself separately from implementation correctness and

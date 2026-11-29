@@ -42,7 +42,7 @@ class AuthorizationTests(unittest.TestCase):
                 if change == "other-author":
                     gh.pr["user"] = {"id": 99}
                 elif change == "fork":
-                    gh.pr["head"]["repo"]["full_name"] = "evil/akita"
+                    gh.pr["head"]["repo"]["full_name"] = "evil/binary-jolt"
                 elif change == "closed":
                     gh.pr["state"] = "closed"
                 elif change == "read-only":
@@ -52,7 +52,7 @@ class AuthorizationTests(unittest.TestCase):
                 elif change == "edited":
                     event["action"] = "edited"
                 elif change == "wrong-repo":
-                    event["repository"]["full_name"] = "evil/akita"
+                    event["repository"]["full_name"] = "evil/binary-jolt"
                 elif change == "wrong-issue":
                     gh.command["issue_url"] += "1"
                 elif change == "sender":
@@ -85,7 +85,7 @@ class AuthorizationTests(unittest.TestCase):
                 gh.pr["user"] = {"id": 99}
                 gh.permission = "admin"
                 if change == "fork":
-                    gh.pr["head"]["repo"]["full_name"] = "evil/akita"
+                    gh.pr["head"]["repo"]["full_name"] = "evil/binary-jolt"
                 elif change == "closed":
                     gh.pr["state"] = "closed"
                 elif change == "bot":
@@ -434,7 +434,7 @@ class ModelTests(unittest.TestCase):
 
 class WorkflowTests(unittest.TestCase):
     def test_every_external_action_is_pinned_to_a_full_commit(self):
-        workflows = Path(__file__).resolve().parents[2] / ".github/workflows"
+        workflows = Path(__file__).resolve().parents[3] / ".github/workflows"
         for path in workflows.glob("*.yml"):
             for action in re.findall(r"\buses:\s*([^\s#]+)", path.read_text()):
                 if not action.startswith("./"):
@@ -443,7 +443,7 @@ class WorkflowTests(unittest.TestCase):
 
 class WorkflowQueueTests(unittest.TestCase):
     def test_only_a_users_exact_command_shares_the_per_pr_comment_queue(self):
-        text = (Path(__file__).resolve().parents[2] / ".github/workflows/ai-review.yml").read_text()
+        text = (Path(__file__).resolve().parents[3] / ".github/workflows/ai-review.yml").read_text()
         group = re.search(r"\n  group: >-\n((?:    .*\n)+)", text)[1]
         group = " ".join(line.strip() for line in group.splitlines())
         self.assertTrue(group.startswith("ai-review-${{ github.event_name }}-${{ github.event.issue.number || "
@@ -452,7 +452,7 @@ class WorkflowQueueTests(unittest.TestCase):
                       "github.event.comment.user.type == 'User')) && 'queue' || github.run_id", group)
 
     def test_workflow_admits_admin_commands_to_authorization_and_defaults_to_sol(self):
-        text = (Path(__file__).resolve().parents[2] / ".github/workflows/ai-review.yml").read_text()
+        text = (Path(__file__).resolve().parents[3] / ".github/workflows/ai-review.yml").read_text()
         reserve_job = text.split("\n  reserve:\n", 1)[1].split("\n  collect:\n", 1)[0]
         self.assertNotIn("github.event.issue.user.id", reserve_job)
         for guard in ("github.event.comment.body == '/ai-review'", "github.event.comment.user.type == 'User'",

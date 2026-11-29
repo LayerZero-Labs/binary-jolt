@@ -150,8 +150,9 @@ def summary(state):
         raise ReviewError("Unsupported review body version")
     body = ""
     if state.get("excluded_artifact_count"):
-        body += (f"\n\nAkita artifacts excluded: {state['excluded_artifact_count']} changed files under `artifacts/`. "
-                 "Their contents were not reviewed; validate them separately with the artifact checks and CI.")
+        body += (f"\n\nGenerated artifacts excluded: {state['excluded_artifact_count']} changed files under `artifacts/`. "
+                 "Their contents were not reviewed; validate them separately against their generators in "
+                 "`tools/protocol` and with the crate's artifact checks in CI.")
     if "usefulness" in state:
         usefulness = state["usefulness"]
         verdict = {"beneficial": "benefit supported", "unclear": "benefit unclear",
@@ -249,7 +250,7 @@ def prepare_review(snapshot, proposal):
             comments.append({"path": finding["path"], "line": finding["line"],
                              "side": "RIGHT" if finding["revision"] == "head" else "LEFT",
                              "body": f"[{finding['priority']}] {review_text(finding['body'])}\n\n"
-                                     f"<!-- akita-ai-review-finding:{finding['id']} -->"})
+                                     f"<!-- binary-jolt-ai-review-finding:{finding['id']} -->"})
     state["inline_digest"] = digest(sorted([c["path"], c["line"], c["side"], c["body"]] for c in comments))
     return {"commit_id": snapshot["revision"]["head"], "event": "COMMENT",
             "body": review_body(state), "comments": comments}

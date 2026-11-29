@@ -124,7 +124,7 @@ recommendation. A later blocking or incomplete review removes `ai-approved`;
 Head changes, retargeting, PR text changes and reopening invalidate approval.
 An ordinary target-branch advance preserves approval of the reviewed PR head;
 the label does not certify the latest merge result. The labels are informational review status, not
-triggers or merge authorization. The old `ai-review` selection label is retired.
+triggers or merge authorization.
 Publication retries must verify the latest review and inline-comment manifest
 before updating labels. PR reopening events invalidate older review approvals
 even when the code and PR text are identical.
@@ -135,17 +135,23 @@ run commands from the model, or write to model-selected destinations. It refuses
 stale snapshots and ambiguous write retries. A rerun of the same event is a no-op
 after successful publication. A new `/ai-review` comment is a new review request.
 
-## Akita-specific: artifact exclusion
+## binary-jolt-specific: artifact exclusion
 
-This is repository-specific policy for `LayerZero-Labs/akita`, not a generic
+This is repository-specific policy for `LayerZero-Labs/binary-jolt`, not a generic
 review rule to copy to other repositories unchanged. The entire root `artifacts/`
-directory is outside the automated review scope. The trusted collector removes
-its contents from the full diff, repeat-review delta, anchors, and source maps
-for every revision. `excluded_artifacts` lists the excluded paths changed by the
-PR; `changed` and `coverage` contain only the remaining reviewable paths.
+directory is outside the automated review scope. It holds the protocol artifacts
+that `tools/protocol` emits and the crate embeds (circuit matrices, DAGs, layouts,
+the instance grid and claim lists). The trusted collector removes its contents
+from the full diff, repeat-review delta, anchors, and source maps for every
+revision. `excluded_artifacts` lists the excluded paths changed by the PR;
+`changed` and `coverage` contain only the remaining reviewable paths. Directories
+with similar names elsewhere, such as `docs/security/artifacts`, stay in scope.
 
-Review the source, generators, consumers, tests and validation logic outside that
-directory. Do not request excluded artifact contents, infer that they are correct,
+Review the generators in `tools/protocol`, the crate code that loads and checks
+the artifacts, and the specs and tests outside that directory. A generator change
+without regenerated artifacts, or regenerated artifacts without a generator or
+spec change that explains them, is visible from the changed paths; point it out
+when the evidence supports it. Do not request excluded artifact contents, infer that they are correct,
 or invent findings anchored to them. The publisher always adds a visible exclusion
 notice when `excluded_artifacts` is nonempty, including the number of changed
 files not reviewed. That deliberate exclusion alone does not make a mixed

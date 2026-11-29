@@ -35,7 +35,7 @@ def main():
                 handle.write("ready=true\n")
         if snapshot:
             print(f"Collection complete: {len(snapshot['changed'])} changed files, "
-                  f"{len(snapshot['excluded_artifacts'])} Akita artifacts excluded, "
+                  f"{len(snapshot['excluded_artifacts'])} artifacts excluded, "
                   f"full={len(snapshot['diff'])}, delta={len(snapshot['delta'])} characters")
         else:
             print("Request already reviewed")

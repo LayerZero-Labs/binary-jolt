@@ -17,8 +17,9 @@ REVIEW_BOTS = {"cursor[bot]": (206951365, 1210556, "cursor")}
 MAX_DIFF_CHARS = 2_000_000
 
 
-def is_akita_artifact(path):
-    """Akita-specific policy; never load exclusions from PR configuration."""
+def is_excluded_artifact(path):
+    """binary-jolt policy: the root artifacts/ directory holds the protocol artifacts that
+    tools/protocol emits and the crate embeds. Never load exclusions from PR configuration."""
     return path == "artifacts" or path.startswith("artifacts/")
 
 
@@ -118,7 +119,7 @@ def tree(commit, blobs):
         info, raw_path = entry.split(b"\t", 1)
         mode, kind, oid, size = info.split()
         path = raw_path.decode("utf-8", errors="strict")
-        if (is_akita_artifact(path) or mode not in (b"100644", b"100755") or kind != b"blob"
+        if (is_excluded_artifact(path) or mode not in (b"100644", b"100755") or kind != b"blob"
                 or int(size) > 250_000):
             excluded.append(path)
             continue
@@ -148,7 +149,7 @@ def since_previous(base, previous, head, changed):
     """
     previous_base = git("merge-base", base, previous).decode().strip()
     before = git("diff", "--no-renames", "--name-only", "-z", previous_base, previous).decode().split("\0")[:-1]
-    paths = sorted(path for path in set(changed) | set(before) if not is_akita_artifact(path))
+    paths = sorted(path for path in set(changed) | set(before) if not is_excluded_artifact(path))
     if len(paths) > 300:
         raise ReviewError(f"Repeat-review path count exceeds budget: {len(paths)} > 300")
     if not paths:
@@ -176,8 +177,8 @@ def collect(github, event):
             f"https://github.com/{REPOSITORY}.git", sha(commit))
     merge_base = git("merge-base", revisions["base"], revisions["head"]).decode().strip()
     all_changed = git("diff", "--no-renames", "--name-only", "-z", merge_base, revisions["head"]).decode().split("\0")[:-1]
-    excluded_artifacts = [path for path in all_changed if is_akita_artifact(path)]
-    changed = [path for path in all_changed if not is_akita_artifact(path)]
+    excluded_artifacts = [path for path in all_changed if is_excluded_artifact(path)]
+    changed = [path for path in all_changed if not is_excluded_artifact(path)]
     # An empty path list would make git diff return the entire excluded diff.
     diff = (git("diff", "--no-ext-diff", "--no-textconv", "--no-renames", merge_base,
                 revisions["head"], "--", *changed).decode() if changed else "")

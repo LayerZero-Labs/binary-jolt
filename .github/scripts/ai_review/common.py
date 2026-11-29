@@ -9,13 +9,14 @@ import urllib.error
 import urllib.request
 import zlib
 
-REPOSITORY = "LayerZero-Labs/akita"
+REPOSITORY = "LayerZero-Labs/binary-jolt"
 WORKFLOW = ".github/workflows/ai-review.yml"
 MAX_BYTES = 32 * 1024 * 1024
-# Every review-state marker starts with this. v1 holds base64 JSON (the first
-# release); v2 holds base64 zlib-compressed JSON, so the carried-over finding
-# history fits GitHub's comment limit.
-MARKER = "<!-- akita-ai-review:v"
+# Every review-state marker starts with this. v2 holds base64 zlib-compressed
+# JSON, so the carried-over finding history fits GitHub's comment limit. v1
+# (base64 JSON) is the format of the upstream Akita workflow's first release;
+# this repository never wrote it, and the decoder keeps it to match upstream.
+MARKER = "<!-- binary-jolt-ai-review:v"
 
 
 class ReviewError(Exception):

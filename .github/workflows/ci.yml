@@ -162,6 +162,9 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - name: links, version labels, placeholders
         run: python3 .github/scripts/doc_guardrails.py
+      # The AI review scripts' tests (docs/ai-review.md): standard library only, offline, a few seconds.
+      - name: AI review script tests
+        run: python3 -m unittest discover -s .github/scripts/tests -p 'test_ai_review*.py'
 
   full-tests-build:
     name: Full tests (${{ matrix.backend }})

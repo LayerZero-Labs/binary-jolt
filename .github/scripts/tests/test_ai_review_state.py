@@ -257,7 +257,7 @@ class StateEncodingTests(unittest.TestCase):
 
         value = snapshot()
         value["prior"] = {"head": "c" * 40, "request": 11, "findings": [
-            {"priority": "P2", "path": f"crates/akita-pcs/src/file_{i}.rs", "revision": "head", "line": 10 + i,
+            {"priority": "P2", "path": f"crates/binary-jolt/src/file_{i}.rs", "revision": "head", "line": 10 + i,
              "root_cause": prose(8), "body": prose(70), "id": f"{i:016x}", "status": "open", "evidence": "",
              "commit": "c" * 40} for i in range(60)]}
         seal(value)

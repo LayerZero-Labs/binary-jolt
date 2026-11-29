@@ -123,7 +123,7 @@ class LabelTests(unittest.TestCase):
             gh = FakeGitHub()
             event = {"repository": {"full_name": REPOSITORY}, "action": "edited", "pull_request": {"number": 7}}
             if change == "repository":
-                event["repository"]["full_name"] = "attacker/akita"
+                event["repository"]["full_name"] = "attacker/binary-jolt"
             elif change == "action":
                 event["action"] = "created"
             else:

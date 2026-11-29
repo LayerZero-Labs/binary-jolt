@@ -24,7 +24,7 @@ concurrency:
 
 jobs:
   invalidate-approval:
-    if: github.repository == 'LayerZero-Labs/akita' && github.event_name == 'pull_request_target'
+    if: github.repository == 'LayerZero-Labs/binary-jolt' && github.event_name == 'pull_request_target'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     concurrency:
@@ -39,17 +39,17 @@ jobs:
         with:
           ref: refs/heads/main
           persist-credentials: false
-          sparse-checkout: scripts/ai_review
+          sparse-checkout: .github/scripts/ai_review
       - name: Reconcile approval against the latest verified review
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/ai_review/run.py reconcile --directory "$RUNNER_TEMP/ai-review"
+        run: python3 .github/scripts/ai_review/run.py reconcile --directory "$RUNNER_TEMP/ai-review"
 
   reserve:
     if: >-
       github.event_name == 'issue_comment' &&
       github.run_attempt == 1 &&
-      github.repository == 'LayerZero-Labs/akita' &&
+      github.repository == 'LayerZero-Labs/binary-jolt' &&
       github.event.issue.pull_request &&
       github.event.comment.body == '/ai-review' &&
       github.event.comment.user.type == 'User'
@@ -69,7 +69,7 @@ jobs:
         id: reserve
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/ai_review/run.py reserve --directory "$RUNNER_TEMP/ai-review"
+        run: python3 .github/scripts/ai_review/run.py reserve --directory "$RUNNER_TEMP/ai-review"
 
   collect:
     needs: reserve
@@ -91,7 +91,7 @@ jobs:
         id: collect
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/ai_review/run.py collect --directory "$RUNNER_TEMP/ai-review"
+        run: python3 .github/scripts/ai_review/run.py collect --directory "$RUNNER_TEMP/ai-review"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: steps.collect.outputs.ready == 'true'
         with:
@@ -121,7 +121,7 @@ jobs:
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           AI_REVIEW_MODEL: ${{ vars.AI_REVIEW_MODEL || 'gpt-6.1-sol' }}
-        run: python3 scripts/ai_review/run.py review --directory "$RUNNER_TEMP/ai-review"
+        run: python3 .github/scripts/ai_review/run.py review --directory "$RUNNER_TEMP/ai-review"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: ai-review-result
@@ -157,7 +157,7 @@ jobs:
       - name: Revalidate request and publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/ai_review/run.py publish --directory "$RUNNER_TEMP/ai-review"
+        run: python3 .github/scripts/ai_review/run.py publish --directory "$RUNNER_TEMP/ai-review"
 
   cleanup:
     needs: publish
