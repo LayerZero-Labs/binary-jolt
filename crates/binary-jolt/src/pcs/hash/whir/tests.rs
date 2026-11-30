@@ -827,3 +827,31 @@ fn every_admitted_role_has_its_own_code() {
         assert!(Layout::new(vec![spec(Role::Precompile(index))]).is_err(), "precompile {index}");
     }
 }
+
+/// Key construction checks the whole derived schedule and its sites, not only the pinned query phases: a derivation
+/// that kept the phases but folded differently (the last fold 3 instead of 4, one more variable in the clear, at
+/// 2^26), moved a round's rate, or priced a site above 2^-128 is refused by the check every
+/// `Geometry::new` ends with. Every certified row passes it.
+#[test]
+fn key_construction_checks_the_whole_schedule() {
+    for profile in Profile::CERTIFIED {
+        for log in params::CERTIFIED_LOGS {
+            assert!(Geometry::new(log, profile).is_ok(), "{} 2^{log}", profile.tag);
+        }
+    }
+    let g = Geometry::new(26, Profile::QUARTER).unwrap();
+    assert!(g.clone().admitted().is_ok());
+    let mut refolded = g.clone();
+    *refolded.folds.last_mut().unwrap() -= 1;
+    refolded.final_vars += 1;
+    assert!(refolded.admitted().is_err(), "a last fold of 3");
+    let mut rerated = g.clone();
+    rerated.rounds[1].log_inv_rate += 1;
+    assert!(rerated.admitted().is_err(), "a round at another rate");
+    let mut fewer = g.clone();
+    fewer.rounds[0].queries -= 2;
+    assert!(fewer.admitted().is_err(), "a query phase below 2^-128");
+    let mut lost = g;
+    lost.final_vars -= 1;
+    assert!(lost.admitted().is_err(), "a variable lost between the folds and the final polynomial");
+}

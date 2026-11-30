@@ -224,7 +224,7 @@ impl Geometry {
             config.terminal().pow_bits,
             config.final_sumcheck_rounds()
         );
-        Ok(Geometry {
+        Geometry {
             log,
             profile,
             words_log: log + 1,
@@ -235,7 +235,32 @@ impl Geometry {
             final_vars: config.final_sumcheck_rounds(),
             folding_pow,
             schedule,
-        })
+        }
+        .admitted()
+    }
+
+    /// Every key's check of the whole derived schedule, not only its query phases (the pin): the shape the site table
+    /// prices (folds [k₀, k, …, k] with the profile's first fold and fold, round i's codeword at log inverse rate
+    /// R₀ + k₀ − d₀ then k − 1 more per round, d₀ the first fold's domain reduction, and the variables the folds leave,
+    /// 3 to 6, sent in the clear), and every Fiat–Shamir site of the row at most 2^-128 per query ([`super::sites`]).
+    /// A derivation that drifts in any of these is refused here, at key construction, not only by the tests.
+    pub(crate) fn admitted(self) -> PcsResult<Self> {
+        let p = self.profile;
+        let folds = self.folds.len() == self.rounds.len() + 1
+            && self.folds.first() == Some(&p.first_fold)
+            && self.folds[1..].iter().all(|&k| k == p.fold);
+        let mut rate = p.log_inv_rate + p.first_fold - p.first_reduction;
+        let mut rates = true;
+        for round in &self.rounds {
+            rates &= round.log_inv_rate == rate;
+            rate += p.fold - 1;
+        }
+        let left = self.words_log.checked_sub(self.folds.iter().sum());
+        if !(folds && rates && left == Some(self.final_vars) && (3..=6).contains(&self.final_vars)) {
+            return Err(PcsError::Setup(format!("binary WHIR 2^{}: the derived schedule ({}) is not the certified shape", self.log, self.schedule)));
+        }
+        super::sites::sites(&self)?;
+        Ok(self)
     }
 
     /// Bit variables: log + 7 (Mosaic's n_G).
