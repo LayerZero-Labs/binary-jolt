@@ -52,6 +52,11 @@ use std::marker::PhantomData;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::OnceLock;
 
+// The verifier turns a panic of Plonky3's verifier on a malformed opening into a rejection with `catch_unwind`
+// (`verify_slot`); under `panic = "abort"` it would abort the process instead, as for flock (`pcs::flock`).
+#[cfg(panic = "abort")]
+compile_error!("pcs::hash::whir needs panic = \"unwind\": its verifier catches Plonky3's panics on malformed openings");
+
 /// A ceiling on any hint; each geometry's own bound, [`max_hint_bytes`], is far smaller (under 1 MiB at 2^32).
 pub const MAX_HINT_BYTES: usize = 16 << 20;
 
