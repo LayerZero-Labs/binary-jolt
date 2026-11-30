@@ -975,11 +975,13 @@ def main():
     # Per backend: the certified rows, the weakest site's margin over all rows (per-proof and precommitted slots), and
     # three point 1 configurations with A's sites (frontend + one opening per slot; the union bound, reported, not gated):
     # n = 24 without M operations (l = 0); a representative configuration with M operations (n = 24, l = 17, the full M set, L = 23,
-    # U = 2^17 bits); and the worst admitted layout (n = 30, l = 29, the full M set, the fixture's U).
+    # U = 2^17 bits); and the worst admitted layout (n = 30, l = 29, the full M set, the fixture's U), maximised over l'
+    # (a pair table of 2^30 slots runs a second BitZ product, with its own Round-1 seed: about one bit worse).
     brows = []
     point1_n24 = next(e for e in out["shapes"] if e["shape"] == "point1" and e["n"] == 24 and e["l"] == 0 and e["registry"])
     proved = shape_entry("point1", 24, 17, FULL, pcs, u_log_bits=17, registry=reg, backends=backends, L=23)
-    worst = shape_entry("point1", 30, 29, FULL, pcs, u_log_bits=25, registry=reg, backends=backends)
+    worst = max((shape_entry("point1", 30, 29, FULL, pcs, lp=lp, u_log_bits=25, registry=reg, backends=backends) for lp in (0, 30)),
+                key=lambda e: e["backends"]["akita"]["combined_interactive_log2"])
     combined = lambda e: (f'$2^{{{e["combined_interactive_log2"]:.2f}}}$' if e.get("admitted", True) else "--")
     for b, v in backends.items():
         margin = "--" if b == "akita" else "{:.3f}".format(min(r["min_run_margin_bits"] for kind in ("trace", "precommitted")
@@ -993,11 +995,11 @@ def main():
                  "row_runs: flock's exported runs exactly, WHIR's by the grind-headed bound); frontend + openings is the "
                  "single-proof interactive error (union bound, reported, not gated) for point 1 with the EEI registry sites: "
                  "n = 24 with no M operations (l = 0), as proved (n = 24, l = 17, L = 23), and the worst admitted layout "
-                 "(n = 30, l = 29); -- where a slot has no row; do not edit\n"
+                 "(n = 30, l = 29, l' = 30: two BitZ products); -- where a slot has no row; do not edit\n"
                  "\\begin{tabular}{lp{1.6cm}p{1.3cm}p{1.7cm}p{1.4cm}p{1.7cm}p{1.7cm}}\n\\toprule\n"
                  "backend & rows (carriers) & weakest run over 128 (bits) & point 1, $n=24$, $\\ell=0$: rows (trace, program, advice) & "
                  "point 1, $n=24$, no M ops & point 1 as proved ($n=24$, $\\ell=17$, $L=23$) & worst admitted ($n=30$, "
-                 "$\\ell=29$)\\\\\n\\midrule\n"
+                 "$\\ell=29$, $\\ell'=30$)\\\\\n\\midrule\n"
                  + "\n".join(brows) + "\n\\bottomrule\n\\end{tabular}\n")
     out["backend_summary"] = {b: dict(rows=[v["min"], v["max"]], point1_n24=point1_n24["backends"][b]) for b, v in backends.items()}
     with open(os.path.join(HERE, "ledger-jolt.json"), "w") as fh:
