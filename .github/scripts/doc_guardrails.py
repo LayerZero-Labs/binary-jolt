@@ -32,6 +32,9 @@ def tracked():
 
 
 def text(path):
+    # A tracked symlink is not followed: it could point outside the checkout.
+    if os.path.islink(path):
+        return None
     try:
         with open(path, encoding="utf-8") as f:
             return f.read()
