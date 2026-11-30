@@ -6,7 +6,7 @@ Copyright (c) a16z and dual licensed under the MIT License (`LICENSE-MIT`) and t
 kept in every file that carries them.
 
 Every file below was taken from Jolt at that commit and changed by LayerZero Labs in 2026 (Apache License 2.0,
-section 4(b)). 1810 other Jolt files are included unchanged. Every other file in this repository that is not under
+section 4(b)). 1809 other Jolt files are included unchanged. Every other file in this repository that is not under
 `third-party/` was written for binary-jolt. The changes to the vendored third-party code are listed in
 `third-party/*/MODIFICATIONS.md`.
 
@@ -14,8 +14,10 @@ section 4(b)). 1810 other Jolt files are included unchanged. Every other file in
 | --- | --- |
 | `.cargo/audit.toml` | drops the advisory exemption that only the removed signature-recovery example needed |
 | `.gitignore` | adds ignore patterns for local build outputs |
+| `.gitmodules` | replaced: declares only the `third-party/jolt` submodule (Jolt's own submodule entries are not included) |
 | `Cargo.lock` | regenerated for the workspace changes |
 | `Cargo.toml` | workspace: adds binary-jolt's crates and features, declares the licence as `MIT OR Apache-2.0`, points the Akita dependency at the binary-jolt-compatible branch, and excludes the `third-party/jolt` submodule |
+| `LICENSE-MIT` | adds the LayerZero Labs copyright line; Jolt's is kept |
 | `README.md` | replaced by binary-jolt's README (Jolt's licensing statement is carried in NOTICE) |
 | `common/Cargo.toml` | marks the package `publish = false` |
 | `crates/jolt-akita/Cargo.toml` | marks the package `publish = false` |
