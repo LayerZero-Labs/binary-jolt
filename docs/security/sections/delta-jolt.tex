@@ -132,10 +132,18 @@ slot binding requirement: every slot is bound before any challenge that depends 
 encoding or by an exchange right after its absorption. Those arguments are separate notes and are not part of this
 report: WHIR's is the adaptation note \path{docs/notes/binary-whir-adaptation.md}, with an independent review and a
 deep review; flock's is a soundness note with an independent review and a deep review, not part of this release; all
-were reviewed by AI agents, and bringing them into this report is open. WHIR and flock (slim, fast) bind a precommitted slot in the
+were reviewed by AI agents, and bringing them into this report is open. WHIR's per-slot extraction reads each committed
+word from the Merkle hash's query log, so it is stated in a model stronger than this report's Merkle collision
+resistance: Keccak-256 is a random oracle visible to the extractor, the queries of whoever produced a precommitment
+included; a position whose path meets a digest with no logged preimage is completed by zero; and the hash bad event
+(a collision, or a first evaluation hitting a digest or root fixed without a logged preimage, roots introduced through
+the transcript included) is charged once over the trees' life, at most $3(Q_h+V)^2/2^{256}+H\cdot T/2^{256}$, beside
+the transcript's per-query bound and the statement-digest term (\path{docs/notes/binary-whir-backend.md}, Section~3.2).
+WHIR and flock (slim, fast) bind a precommitted slot in the
 first form: the out-of-domain points are derived from the commitment itself and a slot-local precommitment identity
 $I_S$ (backend id, profile, the slot's role, its size and row descriptor; never the slot id or the proof's layout, so
-one program commitment serves every trace size, with or without trusted advice, at any slot id; the slot binding is the
+one program commitment serves every trace size, with or without trusted advice, at any slot id the parameter set
+admits for its role (WHIR's per-role default admits J10.1's ids only); the slot binding is the
 seam's absorption of the precommitment in the per-proof transcript; J10.3). WHIR uses a transcript instance of its own
 over $I_S$ and the root; flock, two points from one random-oracle output over $I_S$ and
 the whole cap. The answers are part of the absorbed encoding, each priced by the backend's per-slot

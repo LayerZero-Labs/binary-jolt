@@ -506,6 +506,15 @@ WHIR_R_QUOTED = {("program", "trusted_advice", "trace", 28): (94, -126.21990, -1
                  ("trace", 28): (48, -126.97109, None, None)}
 
 
+# WHIR's first site of a row (sites.rs slot_sites): a per-proof slot's commitment OOD (the export's), and the role and
+# reference sites.rs gives it for a precommitted slot (REF_OOD0, REF_PRE), word for word.
+WHIR_OOD_ROLE = "commitment OOD, uniform point of EF^mu0"
+WHIR_OOD_REF = "binary-whir-adaptation \u00a710.2, Lemma 9's remark: a uniform point of EF^mu0"
+WHIR_PRE_ROLE = "precommitment OOD, point from the root (random oracle), uniform in EF^mu0"
+WHIR_PRE_REF = ("binary-whir-adaptation \u00a710.5: z from a random oracle on (backend id, profile, rows, carrier count, role, "
+                "root), fixed at commit time; per query")
+
+
 def digest_framed(tag, parts):
     """SHA3-256 over u64_le(len x) || x for x in [tag] ++ parts (the specification's digest_framed)."""
     h = hashlib.sha3_256()
@@ -610,10 +619,10 @@ def load_backends():
             pre = {}
             for log, row in rows.items():
                 first = row["sites"][0]
-                assert first["role"] == "commitment OOD, uniform point of EF^mu0" and first["level"] == 0, (name, log)
-                # sites.rs slot_sites(g, precommitted = true): the same loss and set, the point from the root (W-C1).
-                pre[log] = dict(row, sites=[dict(first, role="precommitment OOD, point from the slot-local domain and the "
-                                                       "root (random oracle), uniform in EF^mu0")] + row["sites"][1:])
+                assert first["role"] == WHIR_OOD_ROLE and first["reference"] == WHIR_OOD_REF and first["level"] == 0, (name, log)
+                # sites.rs slot_sites(g, precommitted = true): the same loss, set, multiplicity and grinding, with the
+                # precommitment's role and reference (the point from the root, W-C1).
+                pre[log] = dict(row, sites=[dict(first, role=WHIR_PRE_ROLE, reference=WHIR_PRE_REF)] + row["sites"][1:])
         else:
             assert d["backend"] == "flock" and d["profile"] == name, (name, d["profile"])
             rows = {int(k): v for k, v in d["per_log_carriers"].items()}

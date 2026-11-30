@@ -75,7 +75,16 @@ with a typed error before the transcript (J14.4).
 
 Every other byte value is refused by prover and verifier with a typed error before the transcript (J14.4). The
 backend's **profile** (WHIR's rate 1/4 or 1/16; flock's slim, fast or P-UD; the Merkle hash and leaf format) is not
-part of the byte: flock's is in its protocol digest, WHIR's in each slot's row digest (the geometry below). The byte is a field of the Jolt-compatible parameter-set identity (spec version `magnetar/jolt`) only (J4.1 item 5;
+part of the byte. It is in the PCS identity's digests (below), field by field:
+- WHIR's row digest of each slot (`Geometry::identity().geometry`, in the layout geometry): the log carriers, the
+  profile tag (rate, folds, PoW budget, derivation target), the pinned query phases and the derived schedule;
+- WHIR's protocol digest (`protocol_identity()`): the backend id, the vendored library's revision and local diff, the
+  transport (its row and sibling encodings), the field representations and θ table, the parameter derivation rule,
+  the Merkle hash and tree shape (Keccak-256, cap height 0), the commitment and precommitment OOD rules, one opening
+  per slot, and the site pricing; protocol_R (below) adds the per-role rule;
+- flock's protocol digest: its fork, transcript and analysis, the profile name and the Merkle hash (SHA-256).
+
+The byte is a field of the Jolt-compatible parameter-set identity (spec version `magnetar/jolt`) only (J4.1 item 5;
 J13.1): the RV64IMAC protocol's identity has no backend field and stays byte-identical. `BackendId` (`pcs/mod.rs`) has
 exactly this table's three values, `Akita = 0, BinaryWhir = 1, Ligerito = 2` (flock), and no other.
 
@@ -103,7 +112,11 @@ profile `r2-k6-d4-f4-pow16-b129`.
   are the rate-1/4 parameter set's, byte for byte.
 - **Precommitments.** A precommitment names its rate in its header (the rate byte R of `[0x58, role, L, R]`) and its
   profile in its precommitment domain I_S, so a C_P or C_T committed at rate 1/4 does not decode under R; the program
-  key and the trusted-advice provider commit again, once.
+  key and the trusted-advice provider commit again, once. One made under the uniform rate-1/16 set is already R's
+  (same header and I_S) and decodes unchanged. Before the transcript the seam checks each precommitment against the
+  key (`Pcs::check_precommitment`; WHIR decodes it again under the key and checks that the prover data's OOD answer
+  and Merkle root are the commitment's), so a prover holding a pre-migration C_P or C_T gets a typed refusal, not a
+  failure inside the opening.
 - **Tag.** protocol_R's tag stays in the `magnetar/…` family, as every hash-backend tag does, until the planned
   project-wide tag rename, which renames every tag at once.
 - The uniform parameter sets (`BinaryWhir<Quarter>`, `BinaryWhir<Sixteenth>`: every slot at one rate, today's
@@ -168,7 +181,8 @@ Every slot is therefore bound before τ, in layout order (J10.1).
 **Slot-local identity.** What a backend derives from
 a precommitment at commit time (form 1) depends only on the committed object, never on where or in which layout it is
 used. So one program commitment C_P, or one C_T, serves every proof of its program: every n, with or without trusted
-advice, and at any slot id. That input is the backend's **precommitment domain** I_S, together with the commitment's
+advice, and at any slot id the parameter set admits for its role (WHIR's per-role default admits J10.1's ids only).
+That input is the backend's **precommitment domain** I_S, together with the commitment's
 own data (root, cap). I_S binds exactly:
 - the backend id;
 - the profile with its parameters (WHIR: rate, folds, PoW budget, derivation target, pinned phases);
@@ -180,7 +194,9 @@ bytes: WHIR's `SlotGeometry::precommitment_domain`, whose precommitment encoding
 ([0x58, role, L, R] ‖ root ‖ ã); flock's `precommitment_points_of`. The binding to a specific slot stays in the per-proof instance: the seam absorbs
 `magnetar-pcs/precommitment` ‖ slot id, then the encoding (form 1 above, J13.1 item 2), in layout order (J10.1), under the parameter-set
 identity that names the layout (J4.1, J13.1). A precommitment made for another profile,
-row or role is not reusable (I_S differs), as J10.3's binding requires.
+row or role is not reusable (I_S differs), as J10.3's binding requires. Portability is by role and certified row:
+the same bytes serve every parameter set of the backend that opens that role at that row and profile (WHIR: a C_P or
+C_T made under the uniform rate-1/16 set is the same commitment under the per-role default, and the reverse).
 
 Per backend:
 - **Akita:** nothing beyond the encoding: the SIS commitment binds the committed words under the SIS assumption; the
@@ -367,10 +383,20 @@ opening (not admitted yet) would approach the one-slot proof size.
     decode under the other's id; the order in which the verifier's caller lists the (id, precommitment) pairs does
     not matter, since the seam absorbs them in layout order
     (`per_role_swapped_dropped_or_replayed_precommitments_are_rejected`);
+  - with C_P and C_T fixed, the proof's opening regions swapped, dropped or repeated are rejected
+    (`per_role_opening_regions_cannot_be_swapped_dropped_or_repeated`), and malformed claim vectors are refused at
+    the prover and at the verifier (`per_role_malformed_claim_vectors_are_refused_at_both_endpoints`);
+  - the endpoints refuse a key of another WHIR parameter set, and the verifier derives a precommitment's OOD point
+    from its absorbed bytes, never from a caller's typed value
+    (`per_role_endpoints_refuse_another_sets_key_and_ignore_a_typed_ood_point`);
   - [G] alone: the identity at 2^15 … 2^32 and the NARG byte-identical to the rate-1/4 parameter set's, each
-    verifying under the other (`per_role_trace_alone_is_rate_quarter_byte_for_byte`);
+    verifying under the other (`per_role_trace_alone_is_rate_quarter_byte_for_byte`); at the kind-1 entry points, the
+    statement digest and the NARG equal the rate-1/4 set's (`i1_fibonacci_trace_slot_per_role_is_rate_quarter`);
   - the sites: [P 2^15, T 2^15, G 2^28] has 94, the rate-1/16 precommitted rows and the rate-1/4 trace row, and [G]
-    48 (`per_role_sites_are_the_two_rates_rows`), the counts `ledger_jolt.py` checks;
+    48 (`per_role_sites_are_the_two_rates_rows`), the counts `ledger_jolt.py` checks; the live table equals the
+    imported exports field by field, a precommitted slot's first site carrying the precommitment OOD's role and
+    reference as the ledger does (`per_role_sites_match_the_imported_exports_field_by_field`);
   - two proofs from one C_P and one C_T, through the prover's precommitment cache, both verify
-    (`per_role_two_proofs_from_one_precommitment_cache`); known-answer NARG digests for [G] and [P, T, G] and the C_P
-    and C_T encodings (`per_role_known_answer_transcripts`).
+    (`per_role_two_proofs_from_one_precommitment_cache`); the cache refuses released prover data and commits the
+    slot as specified (`per_role_cache_refuses_released_data_and_precommit_keeps_the_spec`); known-answer NARG
+    digests for [G] and [P, T, G] and the C_P and C_T encodings (`per_role_known_answer_transcripts`).

@@ -258,7 +258,7 @@ against "claim_lists": the producing stage of the claim behind each γ, α and V
 
 `docs/security/artifacts/ledger_jolt.py` (output `ledger-jolt.json`,
 `ledger-jolt-census.json`, `sections/gen-jolt-totals.tex`, `sections/gen-jolt-headline.tex`,
-`sections/gen-jolt-backends.tex`) imports `ledger_rv64imac.py` unchanged and:
+`sections/gen-jolt-backends.tex`, `sections/gen-jolt-whir-r.tex`) imports `ledger_rv64imac.py` unchanged and:
 - builds kind 1's sites from the RV64IMAC protocol's: Shout's w_f rounds and D_S tree, Next's μ and boundary, Mosaic's α and n_G (the
   J10.2 layout, without PI), L with the RAM group's two trees, the per-slot Mosaics over the logical slot sizes, and
   (with `registry`) A's sites of J6.5 and J8.4 and the kind-1 claim counts of J13.3 (`mosaic_cpu`, DL-A's 1 + L + 2,
@@ -299,8 +299,10 @@ against "claim_lists": the producing stage of the claim behind each γ, α and V
   (≤ 2^-235.8 per RO query; none for P-UD). For the two shapes above at 22 ≤ n ≤ 30 the ledger instantiates
   every backend per slot (trace,
   program, trusted advice on their raised rows), marks a layout `NotAdmitted` when a slot has no row, and reports
-  the frontend plus the openings (`ledger-jolt.json` "shapes"/"backends", `gen-jolt-backends.tex`). Under every
-  backend the openings are one per slot (J10.4); a batched multi-slot opening is NotAdmitted until its theorem and
+  the frontend plus the openings (`ledger-jolt.json` "shapes"/"backends", `gen-jolt-backends.tex`). WHIR's
+  per-role default (J10.3) is the backend entry `whir-R`, rate 1/16's precommitted rows with rate 1/4's trace rows;
+  its layouts' opening totals and protocol_R are `ledger-jolt.json` "whir_R" and `gen-jolt-whir-r.tex` (J10.5). Under
+  every backend the openings are one per slot (J10.4); a batched multi-slot opening is NotAdmitted until its theorem and
   per-layout site table exist. No frontend
   site depends on the backend (J10.4's logical sizes): the frontend figures above hold for all three.
 

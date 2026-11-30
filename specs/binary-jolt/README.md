@@ -46,7 +46,12 @@ Jolt-compatible parameter set) unless a section says otherwise:
   rate 1/16 (J10.3); or one rate, 1/4 or 1/16, for every slot) and flock.** Not admitted.
   - *Model and assumptions.* The classical ROM for the Keccak-f[1600] overwrite duplex (the ideal-permutation reduction
     is not priced); collision resistance of the backend's Merkle hash for its binding (about Q²/2^256): Keccak-256 under
-    WHIR, SHA-256 under flock; SHA3-256 statement digests ((Q_h + V)/2^256); no lattice assumption.
+    WHIR, SHA-256 under flock; SHA3-256 statement digests ((Q_h + V)/2^256); no lattice assumption. WHIR's knowledge
+    extraction reads each committed word from the tree hash's query log, so it uses a stronger model than collision
+    resistance: Keccak-256 as a random oracle visible to the extractor, the queries of whoever produced a
+    precommitment included, with erasures completed by zero and a hash bad event (a collision, or a first evaluation
+    hitting a digest or root fixed without a logged preimage) charged once over the trees' life, at most
+    3(Q_h + V)²/2^256 + H·T/2^256 (`docs/notes/binary-whir-backend.md` §3.2).
   - *Proved.* Every Fiat–Shamir squeeze run is at most 2^-128 per random-oracle query, with grinding counted: the frontend
     (worst exactly 2^-128) and every WHIR opening on the certified rows 2^15 … 2^32 (worst 2^-129.08). So a prover making
     Q_A queries (every probe and retry included), against a verifier completing R, succeeds through a challenge with
