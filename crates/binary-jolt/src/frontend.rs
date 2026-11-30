@@ -186,6 +186,15 @@ fn ram_root(addr: &[EqAddrClaim], gamma: K) -> Result<tree::WeightedAddrClaim> {
     })
 }
 
+/// Trees A's lockstep list (README 5.9.1): the RAM tree and the Routers' address claims, deepest first (stable, so
+/// equal depths keep list order); returns the list and the RAM tree's index.
+fn trees_a_lockstep(ram: EqAddrClaim, routers: [EqAddrClaim; 3]) -> (Vec<EqAddrClaim>, usize) {
+    let mut all: Vec<(bool, EqAddrClaim)> = std::iter::once((true, ram)).chain(routers.into_iter().map(|c| (false, c))).collect();
+    all.sort_by_key(|(_, c)| std::cmp::Reverse(c.bits.len().next_power_of_two()));
+    let at = all.iter().position(|(r, _)| *r).expect("the RAM tree");
+    (all.into_iter().map(|(_, c)| c).collect(), at)
+}
+
 fn tree_groups(all: Vec<EqAddrClaim>) -> Vec<Vec<EqAddrClaim>> {
     let mut groups: Vec<(usize, Vec<EqAddrClaim>)> = Vec::new();
     for c in all {
@@ -391,13 +400,15 @@ fn prove_stages_inner<P: ParGrind + Labeled>(
     wit.trace.release_ram();
     _stage = crate::timing::span("stage.trees_a");
     if schedule == Schedule::SharedCycles {
-        // README 5.9.1: no merge sumcheck; RAM's two RA claims are one tree whose root weight is their combination.
-        for g in tree_groups(vec![sh.amount.clone(), ld.offset.clone(), st.offset.clone()]) {
-            split(tree::prove(tr, wit.planes, map, &g)?, &mut committed, &mut pool);
-        }
+        // README 5.9.1: no merge sumcheck (RAM's two RA claims are one tree whose root weight is their combination),
+        // and every tree of Trees A in one lockstep batch, deepest first.
         tr.grind(0);
-        let w = ram_root(&ram.addr, tr.challenges(1)[0])?;
-        split(tree::prove_weighted(tr, wit.planes, map, &w)?, &mut committed, &mut pool);
+        let gamma = tr.challenges(1)[0];
+        let w = ram_root(&ram.addr, gamma)?;
+        let base = EqAddrClaim { bits: w.bits.clone(), rho: w.rho.clone(), point: ram.addr[0].point.clone(), value: ram.addr[0].value };
+        let (claims, ram_at) = trees_a_lockstep(base, [sh.amount.clone(), ld.offset.clone(), st.offset.clone()]);
+        let extra = [tree::ExtraRoot { tree: ram_at, point: ram.addr[1].point.clone(), scale: gamma, value: ram.addr[1].value }];
+        split(tree::prove_lockstep(tr, wit.planes, map, &claims, &extra)?, &mut committed, &mut pool);
     } else {
         let mut ra_a = vec![sh.amount.clone(), ld.offset.clone(), st.offset.clone()];
         ra_a.extend(ram.addr.clone());
@@ -553,12 +564,11 @@ pub fn verify_with_schedule<V: VerifierTr + Labeled>(tr: &mut V, pub_: &Public, 
     let ram = twist::ram::verify(tr, c, pub_.public_memory, &[ld.ramrv.clone(), st.ramrv.clone()])?;
     committed.extend(ram.mosaic.clone());
     if schedule == Schedule::SharedCycles {
-        for g in tree_groups(vec![sh.amount.clone(), ld.offset.clone(), st.offset.clone()]) {
-            split(named_tree(tree::verify(tr, map, &g), "Trees A: product tree layer")?, &mut committed, &mut pool);
-        }
         tr.check_grind(0)?;
         let w = ram_root(&ram.addr, tr.challenges(1)[0]).map_err(|_| Error::Reject("Trees A: RAM address claims"))?;
-        split(named_tree(tree::verify_weighted(tr, map, &w), "Trees A: product tree layer")?, &mut committed, &mut pool);
+        let base = EqAddrClaim { bits: w.bits.clone(), rho: w.rho.clone(), point: vec![zero(); w.n], value: w.value };
+        let (claims, ram_at) = trees_a_lockstep(base, [sh.amount.clone(), ld.offset.clone(), st.offset.clone()]);
+        split(named_tree(tree::verify_lockstep(tr, map, &claims, &[(ram_at, &w.weight)]), "Trees A: product tree layer")?, &mut committed, &mut pool);
     } else {
         let mut ra_a = vec![sh.amount.clone(), ld.offset.clone(), st.offset.clone()];
         ra_a.extend(ram.addr.clone());
