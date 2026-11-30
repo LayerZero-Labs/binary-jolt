@@ -99,7 +99,12 @@ fn elf_file(text: &[u8]) -> Vec<u8> {
 /// termination word, as a Jolt guest does) and the stall `jal x0, 0` (J5.7's halt). Its text of 4·(count + 5) bytes
 /// gives J_G = 2·(count + 5) guest slots: above 2^15 (w_f = 16) for count ≥ 16 380.
 fn long_program(count: usize) -> (Vec<u8>, MemConfig, Fixture) {
-    let config = MemConfig { max_input_size: 64, max_trusted_advice_size: 0, max_untrusted_advice_size: 0, max_output_size: 64, stack_size: 4096, heap_size: 32768, program_size: 0 };
+    long_program_with(count, 0)
+}
+
+/// [`long_program`] with `max_trusted` bytes of trusted advice declared in its memory configuration.
+fn long_program_with(count: usize, max_trusted: u64) -> (Vec<u8>, MemConfig, Fixture) {
+    let config = MemConfig { max_input_size: 64, max_trusted_advice_size: max_trusted, max_untrusted_advice_size: 0, max_output_size: 64, stack_size: 4096, heap_size: 32768, program_size: 0 };
     let text = |termination: u64| -> Vec<u8> {
         // `li x6, termination` (below RAM_START = 2^31): lui's 20 bits, then addiw adds the sign-extended low 12 in 32
         // bits (lui of 0x80000 sign-extends; addiw's 32-bit result does not).
@@ -479,12 +484,55 @@ fn i1_02_fibonacci_committed_under_the_default_backend() {
     fibonacci_committed::<crate::pcs::DefaultPcs>();
 }
 
-/// Committed-program mode under the opt-in per-role WHIR set, selected explicitly: C_P committed at rate 1/16.
+/// Committed-program mode under the opt-in per-role WHIR set, selected explicitly (C_P committed at rate 1/16), on the
+/// in-tree program above full mode's rows: no external guest needed.
 #[cfg(feature = "pcs-whir")]
 #[test]
-fn i1_02_fibonacci_committed_under_whir_per_role() {
-    fibonacci_committed::<crate::pcs::hash::PerRoleHash>();
+fn i1_02_long_program_committed_under_whir_per_role() {
+    long_program_committed::<crate::pcs::hash::PerRoleHash>();
 }
+
+/// A real kind-1 statement with all three slots under the opt-in per-role WHIR set, selected explicitly: the in-tree
+/// program above full mode's rows, in committed-program mode, with trusted advice ([P, T, G]). The statement's PCS
+/// identity binds protocol_R and the layout's rows at their rates, the precommitments' headers name rate 1/16, the
+/// proof verifies, and its statement digest and NARG string are pinned.
+#[cfg(feature = "pcs-whir")]
+#[test]
+fn i1_02_per_role_mixed_statement_known_answer() {
+    use crate::pcs::hash::{whir::protocol_r, PerRoleHash as B};
+    use crate::pcs::PcsKey;
+    use sha2::Digest;
+    let hex = |b: &[u8]| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
+    let (elf, config, mut fixture) = long_program_with(20_000, 64);
+    fixture.trusted_advice = b"per-role known answer: trusted advice".to_vec();
+    let dir = scratch::<B>("mixed-kat");
+    std::fs::create_dir_all(&dir).unwrap();
+    let env = KeyEnv { scratch: &dir };
+    let (mut parts, _, cp) = parts_from_elf_committed::<B>(&elf, config, &fixture, &providers(), &env).unwrap();
+    let (c_t, encoding, carriers) = commit_trusted::<B>(&config, &fixture.trusted_advice, &env);
+    add_trusted_advice::<B>(&mut parts, &fixture.trusted_advice, &encoding, carriers);
+    let ids: Vec<_> = parts.slots.pcs.slots().iter().map(|s| s.id).collect();
+    assert_eq!(ids, [PROGRAM, TRUSTED, TRACE], "[P, T, G]");
+    assert_eq!((cp.encoding[0], cp.encoding[1], cp.encoding[3]), (0x58, 3, 4), "C_P's header: the program at rate 1/16");
+    assert_eq!((encoding[0], encoding[1], encoding[3]), (0x58, 2, 4), "C_T's header: trusted advice at rate 1/16");
+    let (pk, vk) = keys::<B>(&parts.slots.pcs, &env);
+    assert_eq!(vk.identity().protocol, protocol_r(), "the statement's PCS identity binds protocol_R");
+    let public = parts.public();
+    let narg = prove::<B>(&pk, &public, &parts.witness(), vec![cp.precommitment, c_t]).unwrap();
+    verify_unadmitted::<B>(&vk, &public, Some(&encoding), &narg).expect("the mixed proof verifies");
+    let digest = crate::jolt_mode::e2e::instance(&vk, &public).unwrap();
+    let got = [hex(&digest), hex(&sha2::Sha256::digest(&narg)), narg.len().to_string()];
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(got, PER_ROLE_MIXED_KAT, "the per-role [P, T, G] statement digest, NARG SHA-256 and length");
+}
+
+/// [`i1_02_per_role_mixed_statement_known_answer`]'s statement digest, NARG SHA-256 and NARG length.
+#[cfg(feature = "pcs-whir")]
+const PER_ROLE_MIXED_KAT: [&str; 3] = [
+    "b2fd7e3e0854273872d221bd6c3fd4bb6a28eed195d2e709533ba9ee1b5dab13",
+    "26aec5da7775b859d08e3e240c7549834a2c803d3d99c52a5aa280d5dd812dd5",
+    "423226",
+];
 
 #[cfg(all(any(feature = "pcs-whir", feature = "pcs-flock"), not(feature = "default-pcs-akita")))]
 #[test]

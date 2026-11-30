@@ -572,6 +572,13 @@ where
 /// A polynomial commitment scheme for packed binary data, as the seam drives it. Static dispatch: the verifier picks
 /// the backend from its own parameter set, never from the proof.
 ///
+/// **Threat model.** The NARG string, and every object a verifier decodes from it, is untrusted: no bytes may make an
+/// honest verifier, holding an honest key, accept a false claim. Typed objects and prover data passed to this trait by
+/// its caller (keys, parameters, commitments, precommitments and their prover data, claims) are the caller's own,
+/// trusted state: a misused one may make a method fail or panic, but never makes an honest verifier accept a wrong
+/// proof from wire bytes. The checks a backend runs on such objects (WHIR's key and precommitment checks) turn honest
+/// mistakes into typed errors; they are not a defence against crafted caller state.
+///
 /// **Admission.** A backend that does not run the conformance suite (`pcs/conformance.rs`: `encodings`, `invariance`,
 /// `commitments_are_absorbed`, `openings`, and `swapped_commitments` for a layout with two per-proof slots of one
 /// size) in its tests is not admissible. The suite checks canonical encodings; a commitment that depends only on the
@@ -635,10 +642,13 @@ pub trait Pcs: Sized + 'static {
     fn decode(vk: &Self::VerifierKey, slot: SlotId, bytes: &[u8]) -> PcsResult<Self::Commitment>;
 
     /// Checks a precommitment handed to the prover against this key: its commitment is one this key opens for the
-    /// slot (shape, rate, role) and its prover data is that commitment's. The kind-1 prover calls it before its
+    /// slot (role, row and rate) and its prover data is that commitment's. The kind-1 prover calls it before its
     /// transcript exists (`jolt_mode::e2e`); the seam calls it again before its first precommitment absorb, for every
-    /// other caller. A precommitment made under another parameter set is refused here, with a typed error, not inside
-    /// its opening. Default: nothing to check.
+    /// other caller. A precommitment this key's set does not open at that role, row and rate is refused here with a
+    /// typed error, not inside its opening; one made under another set that opens it identically (WHIR: the uniform
+    /// rate-1/16 set under the per-role set) passes. A check on the caller's own state (the trait's threat model):
+    /// it turns honest mistakes into typed errors and is not a defence against crafted prover data. Default: nothing
+    /// to check.
     fn check_precommitment(_pk: &Self::ProverKey, _pre: &Precommitment<Self>) -> PcsResult<()>
     where
         Self: Sized,

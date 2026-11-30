@@ -658,10 +658,14 @@ mod tests {
     }
 
     /// The trusted-advice end-to-end test under the opt-in per-role WHIR set, selected explicitly: C_T committed at rate
-    /// 1/16, the trace at rate 1/4.
+    /// 1/16, the trace at rate 1/4. It needs Jolt's fibonacci example, so it is an explicit run, not a silent skip:
+    /// `BINARY_JOLT_EXTERNAL_GUESTS=<dir> cargo test --release --lib -- --ignored
+    /// i1_fibonacci_with_trusted_advice_under_whir_per_role`.
     #[cfg(feature = "pcs-whir")]
     #[test]
+    #[ignore = "needs Jolt's fibonacci example under BINARY_JOLT_EXTERNAL_GUESTS"]
     fn i1_fibonacci_with_trusted_advice_under_whir_per_role() {
+        example("fibonacci").expect("BINARY_JOLT_EXTERNAL_GUESTS with Jolt's fibonacci example");
         fibonacci_with_trusted_advice::<crate::pcs::hash::PerRoleHash>();
     }
 

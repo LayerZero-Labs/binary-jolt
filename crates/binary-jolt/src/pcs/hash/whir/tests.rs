@@ -854,7 +854,7 @@ fn per_role_refuses_a_rate_quarter_precommitment() {
     let [p, t, g] = j10_1(15, 15, 23);
     let proof: Keys<BinaryWhir<PerRole>> = Keys::new(Layout::new(vec![p, t, g]).unwrap(), &scratch());
     let rate_refusal = |what: &str, result: PcsResult<()>| match result {
-        Err(PcsError::Decode(why)) => assert!(why.contains("another rate") && why.contains("again"), "{what}: {why}"),
+        Err(PcsError::Decode(why)) => assert!(why.contains("another rate") && why.contains("(rate 1/16)") && why.contains("again"), "{what}: {why}"),
         other => panic!("{what}: not the rate refusal: {other:?}"),
     };
     for spec in [p, t] {
@@ -874,6 +874,12 @@ fn per_role_refuses_a_rate_quarter_precommitment() {
         assert_eq!(BinaryWhir::<PerRole>::encode(&BinaryWhir::<PerRole>::commit(&proof.pk, input()).unwrap().0).unwrap(), sixteenth, "slot-local");
         let decoded = BinaryWhir::<PerRole>::decode(&proof.vk, spec.id, &sixteenth).unwrap();
         assert_eq!(BinaryWhir::<PerRole>::encode(&decoded).unwrap(), sixteenth);
+        // The other direction: the per-role (rate-1/16) precommitment at a rate-1/4 key names rate 1/4.
+        let quarter_proof: Keys<BinaryWhir<Quarter>> = Keys::new(Layout::new(vec![p, t, g]).unwrap(), &scratch());
+        match BinaryWhir::<Quarter>::decode(&quarter_proof.vk, spec.id, &sixteenth) {
+            Err(PcsError::Decode(why)) => assert!(why.contains("another rate") && why.contains("(rate 1/4)"), "{why}"),
+            other => panic!("a rate-1/16 precommitment at a rate-1/4 key: {:?}", other.map(|c| c.log_inv_rate)),
+        }
     }
 }
 
@@ -1223,7 +1229,13 @@ fn per_role_cache_refuses_released_data_and_precommit_keeps_the_spec() {
 /// the root, W-C1).
 #[test]
 fn per_role_sites_match_the_imported_exports_field_by_field() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/security/artifacts/binary-whir");
+    // The ledger's inputs (`backends/whir/`), which are the site exports of `binary-whir/` byte for byte.
+    let artifacts = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/security/artifacts");
+    let root = artifacts.join("backends/whir");
+    for profile in [Profile::QUARTER, Profile::SIXTEENTH] {
+        let name = format!("j7w_sites_{}.json", profile.tag);
+        assert!(std::fs::read(root.join(&name)).unwrap() == std::fs::read(artifacts.join("binary-whir").join(&name)).unwrap(), "{name}: the ledger's copy");
+    }
     let export = |profile: Profile, log: u32| -> Vec<serde_json::Value> {
         let text = std::fs::read_to_string(root.join(format!("j7w_sites_{}.json", profile.tag))).unwrap();
         let doc: serde_json::Value = serde_json::from_str(&text).unwrap();
@@ -1256,7 +1268,7 @@ fn per_role_sites_match_the_imported_exports_field_by_field() {
                 // The first sites the ledger publishes for a precommitted slot and for the export's per-proof row,
                 // from the fixture `ledger_jolt.py` reads too (one source for both sides).
                 let fixture: serde_json::Value = serde_json::from_str(
-                    &std::fs::read_to_string(root.join("../backends/whir/whir-r-first-sites.json")).expect("the first-site fixture"),
+                    &std::fs::read_to_string(root.join("whir-r-first-sites.json")).expect("the first-site fixture"),
                 )
                 .unwrap();
                 assert_eq!(role, fixture["precommitted"]["role"], "the precommitted first site's role");
