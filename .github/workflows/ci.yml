@@ -176,6 +176,7 @@ jobs:
     needs: [lint, fast-tests]
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Require lint and the fast tests to pass
         env:
@@ -189,6 +190,7 @@ jobs:
     needs: [portability-ubuntu, portability-macos]
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Require the release build on both platforms
         env:
