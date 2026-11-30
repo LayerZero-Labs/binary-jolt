@@ -24,7 +24,8 @@
 //!
 //! **Profiles** (`params.rs`): `FlockSlim`, `FlockFast` (Johnson, F1 + F2b) and `FlockUd` (P-UD, unique decoding),
 //! all with the flock review's D1-D6 as they apply and derived at 129 (`docs/flock-backend.md`). Precommitted slots are admitted
-//! under P-UD only: F1 binds per-proof slots. The round message after the final fold, which Flock's verifier never
+//! under every profile: F1 binds per-proof slots, and under slim and fast a precommitment is bound when it is committed
+//! (W-C1, [`precommitment_points_of`]); P-UD's list has one member. The round message after the final fold, which Flock's verifier never
 //! checks (flock review m5), is not sent ([`schedule::Op::Unsent`]).
 
 pub mod challenger;

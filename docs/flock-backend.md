@@ -252,7 +252,7 @@ when it produces the same cap, codeword and tree (Flock's CUDA NTT and SHA-256 k
 
 **L0 commit of a slot with N = 2^L carriers** (`third-party/flock/crates/flock-core/src/pcs/commit.rs` `commit`):
 
-- message: t = 2^ik lanes (ik = `initial_k`, 6 for every row in use) × 2^(L − ik) columns, **LSB-lane, position-major
+- message: t = 2^ik lanes (ik = `initial_k`: 6 for every row in use, except slim and fast at 2^21 (4) and 2^22 (5) carriers; the row's descriptor is the source) × 2^(L − ik) columns, **LSB-lane, position-major
   SoA**: element (column p, lane l) = carrier p·t + l, stored at `msg[p·t + l]` (the carrier array as is);
 - encoding: per lane, Flock's additive NTT (`AdditiveNttF128::standard(log_cols + r)`) at rate 2^-r. The message is
   replicated into the 2^r sub-blocks (the state after the first r layers on [z, 0, ..., 0]), then layers r..(cols + r)
@@ -271,7 +271,7 @@ positions and their paths up to the cap) and the carriers again (`wants_carriers
 sumcheck read P). Queries are stratified (Flock's `LevelSchedule`: Q = Σ 2^c_i, one position per depth-c_i subtree per
 summand), drawn after the level's query PoW; rows and paths are emitted in that order.
 
-**Fold schedule** (`schedule.rs` `opening`): L0 has `initial_k` = 6 fold rounds, each recursive level k_l = 4; per level
+**Fold schedule** (`schedule.rs` `opening`): L0 has `initial_k` fold rounds (6, but 4 and 5 for slim and fast at 2^21 and 2^22 carriers), each recursive level k_l = 4; per level
 rate, columns and queries (n = 22..27 are 2^23..2^28 carriers). The final level's last fold sends no round message
 (the unsent final message):
 
