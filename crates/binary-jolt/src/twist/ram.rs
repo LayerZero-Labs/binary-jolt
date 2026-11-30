@@ -83,7 +83,7 @@ pub fn private_window(init: &Init) -> [u64; 16] {
 }
 
 /// z columns of the committed ramaddr bits, low bit first: L of them, 10 <= L <= 30.
-fn ramaddr_bits(c: &Circuit) -> Option<Vec<usize>> {
+pub(crate) fn ramaddr_bits(c: &Circuit) -> Option<Vec<usize>> {
     c.segments.get(roles::RAMADDR).filter(|v| (WINDOW_VARS + 6..=30).contains(&v.len())).cloned()
 }
 
@@ -760,6 +760,37 @@ pub fn prove_bits<P: ProverTr + ?Sized>(
     private_window: &[u64; 16],
     inputs: &[Claim],
 ) -> Result<RamOut> {
+    let read = prove_read(tr, bits, trace, public_memory, private_window, inputs)?;
+    Ok(prove_val(tr, trace, read))
+}
+
+/// RAM Twist after its read-checking sumcheck and its sent values (README 5.7 step 1): what Val evaluation needs.
+pub(crate) struct RamRead {
+    bits: Vec<usize>,
+    pts: [Vec<K>; 4],
+    r_t: Vec<K>,
+    r_k: Vec<K>,
+    opened: Opened,
+    tail: usize,
+}
+
+impl RamRead {
+    /// The read-checking end point (r_t ‖ r_k).
+    pub(crate) fn point(&self) -> Vec<K> {
+        self.r_t.iter().chain(&self.r_k).copied().collect()
+    }
+}
+
+/// README 5.7 step 1 on `tr`: γ, the n cycle rounds, the L address rounds, then Val_1, Val_2, RA and the two PI values.
+/// Under a batch ([`crate::router::joint::JointRounds`]) its rounds carry the batch's other members.
+pub(crate) fn prove_read<P: ProverTr + ?Sized>(
+    tr: &mut P,
+    bits: Vec<usize>,
+    trace: &TraceColumns,
+    public_memory: &[(u64, u64)],
+    private_window: &[u64; 16],
+    inputs: &[Claim],
+) -> Result<RamRead> {
     if !(WINDOW_VARS + 6..=MAX_L).contains(&bits.len()) {
         return Err(Error::Witness("RAM Twist address columns"));
     }
@@ -827,10 +858,18 @@ pub fn prove_bits<P: ProverTr + ?Sized>(
     tr.send(&pi);
     let opened = Opened { val: [fin[1], fin[2]], ra: fin[0], pi };
     ph.mark("address rounds");
+    Ok(RamRead { bits, pts: pts.map(|p| p.to_vec()), r_t, r_k, opened, tail })
+}
 
-    let ve = prove_val_eval_tail(tr, &r_k, &r_t, |u| addr[u] as usize, |u| inc[u], &[rho1_o, rho2_o], tail);
+/// README 5.7 step 2 (Val evaluation) after [`prove_read`], and the stage's outputs.
+pub(crate) fn prove_val<P: ProverTr + ?Sized>(tr: &mut P, trace: &TraceColumns, read: RamRead) -> RamOut {
+    let mut ph = Phases::new("ram twist val");
+    let ramaddr = trace.ramaddr.read();
+    let (addr, inc) = (&ramaddr[..], &trace.inc_ram[..]);
+    let RamRead { bits, pts, r_t, r_k, opened, tail } = read;
+    let ve = prove_val_eval_tail(tr, &r_k, &r_t, |u| addr[u] as usize, |u| inc[u], &[&pts[0][..], &pts[2][..]], tail);
     ph.mark("val evaluation");
-    Ok(output(&bits, pts, r_t, r_k, &opened, ve))
+    output(&bits, [&pts[0][..], &pts[1][..], &pts[2][..], &pts[3][..]], r_t, r_k, &opened, ve)
 }
 
 /// Prover. `cycles` supplies ramaddr and inc_ram (T = 2^n cycles). M0 is `public_memory` (the
@@ -947,6 +986,22 @@ pub fn verify<V: VerifierTr + ?Sized>(
 /// L <= 30).
 #[doc(hidden)]
 pub fn verify_bits<V: VerifierTr + ?Sized>(tr: &mut V, bits: Vec<usize>, public_memory: &[(u64, u64)], inputs: &[Claim]) -> Result<RamOut> {
+    let read = verify_read(tr, bits, public_memory, inputs, 2, zero(), |_, _| Ok(zero()))?;
+    verify_val(tr, public_memory, read)
+}
+
+/// The verifier's README 5.7 step 1. A batch member (README 5.9.1) adds `extra_claim` to the starting claim, raises
+/// the address rounds' degree to `address_degree` (2 alone), and adds `extra_term(tr, r_t ‖ r_k)` (which receives the
+/// member's terminal values after the PI values) to the final identity.
+pub(crate) fn verify_read<V: VerifierTr + ?Sized>(
+    tr: &mut V,
+    bits: Vec<usize>,
+    public_memory: &[(u64, u64)],
+    inputs: &[Claim],
+    address_degree: usize,
+    extra_claim: K,
+    extra_term: impl FnOnce(&mut V, &[K]) -> Result<K>,
+) -> Result<RamRead> {
     if !(WINDOW_VARS + 6..=MAX_L).contains(&bits.len()) {
         return Err(Error::Reject("RAM Twist address columns"));
     }
@@ -958,20 +1013,29 @@ pub fn verify_bits<V: VerifierTr + ?Sized>(tr: &mut V, bits: Vec<usize>, public_
     }
     tr.check_grind(grind_bits(GAMMA_LOSS))?;
     let g = tr.challenges(2);
-    let claim = g[0] * values[0] + g[1] * values[1];
+    let claim = g[0] * values[0] + g[1] * values[1] + extra_claim;
     let (r_t, c) = verify_rounds(tr, claim, n, 3, grind_bits(CYCLE_LOSS))?;
-    let (r_k, c) = verify_rounds(tr, c, l, 2, grind_bits(ADDRESS_LOSS))?;
+    let address_grind = if address_degree == 2 { grind_bits(ADDRESS_LOSS) } else { grind_bits(address_degree as u64) };
+    let (r_k, c) = verify_rounds(tr, c, l, address_degree, address_grind)?;
     let m = tr.recv(3)?;
     let (e1, e2) = (eq_eval(rho1_t, &r_t), eq_eval(rho2_t, &r_t));
-    if c != m[2] * (g[0] * e1 * m[0] + g[1] * e2 * m[1]) {
+    let p = tr.recv(2)?;
+    let point: Vec<K> = r_t.iter().chain(&r_k).copied().collect();
+    let extra = extra_term(tr, &point)?;
+    if c != m[2] * (g[0] * e1 * m[0] + g[1] * e2 * m[1]) + extra {
         return Err(Error::Reject("RAM Twist read-checking final identity"));
     }
-    let p = tr.recv(2)?;
     let o = Opened { val: [m[0], m[1]], ra: m[2], pi: [p[0], p[1]] };
+    Ok(RamRead { bits, pts: pts.map(|p| p.to_vec()), r_t, r_k, opened: o, tail: 0 })
+}
+
+/// The verifier's README 5.7 step 2 after [`verify_read`], and the stage's outputs.
+pub(crate) fn verify_val<V: VerifierTr + ?Sized>(tr: &mut V, public_memory: &[(u64, u64)], read: RamRead) -> Result<RamOut> {
+    let RamRead { bits, pts, r_t, r_k, opened: o, .. } = read;
     let w = window_eq(&r_k);
-    let m0 = [rho1_o, rho2_o].map(|nu| public_m0_eval(&r_k, nu, public_memory));
+    let m0 = [&pts[0][..], &pts[2][..]].map(|nu| public_m0_eval(&r_k, nu, public_memory));
     let ve = verify_val_eval(tr, &r_t, &[o.val[0] + m0[0] + w * o.pi[0], o.val[1] + m0[1] + w * o.pi[1]])?;
-    Ok(output(&bits, pts, r_t, r_k, &o, ve))
+    Ok(output(&bits, [&pts[0][..], &pts[1][..], &pts[2][..], &pts[3][..]], r_t, r_k, &o, ve))
 }
 
 #[cfg(test)]

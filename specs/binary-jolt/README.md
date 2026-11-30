@@ -424,10 +424,20 @@ variables bound first. Its claim is unchanged (Σ_y Π(1 + y_j) = 1); during the
 P·c·(1 + X) with P = Π(1 + r_j) over the padding challenges so far (compressed: c0 = P·c); afterwards its messages are
 scaled by P, and its terminal value is P·(its final value at the last ℓ shared challenges). (Scaling the claim by
 2^{n−ℓ}, the usual padding over large-characteristic fields, would be 0 in K.) A zero-extended member is a sumcheck of the
-same degree over n variables, so the loss per round is unchanged. DL-M2 (5d) and the row merge run right after the shared
-stage; the store Router's outputs enter the pool and the Mosaic list after them, as in the separate schedule.
+same degree over n variables, so the loss per round is unchanged.
 
-Together this saves 3n cycle rounds (shared rounds), 6 + n rounds (the bitwise layer), ℓ rounds (DL-M1), two merge
+**5. DL-M2 inside RAM Twist's read checking.** DL-M2 (5d) takes its claims from the pool right after the shared stage
+and joins RAM Twist's read-checking sumcheck (5.7 step 1, n + L rounds) as a member zero-extended by its first
+n + L − ℓ variables. Order: DL-M2's γ draw; the member's coefficient β (one site, 0 grinding bits); RAM Twist's γ and
+rounds, the batch's message being RAM Twist's plus β times the member's (scaled by its padding factor as above), the L
+address rounds now at degree 3 (grinding as for degree 3); RAM Twist's terminal values and PI values; DL-M2's source
+values; then Val evaluation (5.7 step 2) and DL-M2's κ draws. The verifier checks one final identity: RAM Twist's
+read-checking expression plus β·Π_{j<n+L−ℓ}(1 + r_j)·(DL-M2's final value at the last ℓ challenges). β is drawn after
+DL-M2's claim and before RAM Twist's γ: if RAM Twist's inputs are wrong the batched claim's error is a nonzero affine
+function of RAM Twist's γ, otherwise it is β times DL-M2's error (loss 2 in total). DL-M2's output claims enter the pool
+and the Mosaic list after RAM Twist's; the row merge then follows.
+
+Together this saves 3n cycle rounds (shared rounds), 6 + n rounds (the bitwise layer), 2ℓ rounds (DL-M1, DL-M2), two merge
 sumchecks and five tree layers of Trees A; the 39 local Router rounds stay.
 
 ### 5.10 Definition layers

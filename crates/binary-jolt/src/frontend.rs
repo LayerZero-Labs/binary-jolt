@@ -169,6 +169,83 @@ fn one_claim(claims: &[Claim], seg: Segment) -> Result<Claim> {
 }
 
 /// Group product-tree claims by D = 2^ceil(log2 d), ascending.
+/// README 5.9.1: RAM Twist's read-checking sumcheck (n + L rounds) with DL-M2 (ℓ rounds) as a zero-extended member,
+/// padded by its first n + L − ℓ variables. DL-M2's γ draw, then the member's coefficient β, then RAM Twist's own γ
+/// and rounds (the address rounds at degree 3); DL-M2's source values right after RAM Twist's terminal values, before
+/// Val evaluation; DL-M2's κ draws after Val evaluation.
+#[allow(clippy::too_many_arguments)]
+fn ram_with_dl_m2_prove<P: ParGrind + Labeled>(
+    tr: &mut P,
+    c: &Circuit,
+    mc: &Circuit,
+    mmap: &ColumnMap,
+    wit: &StageWitness,
+    public_memory: &[(u64, u64)],
+    inputs: &[Claim],
+    m2: &[Claim],
+) -> Result<(twist::ram::RamOut, crate::dl::StageOut)> {
+    let bits = twist::ram::ramaddr_bits(c).ok_or(Error::Witness("RAM Twist address columns"))?;
+    let total = inputs[0].point.len() - 6 + bits.len();
+    let run = crate::dl::broadcast_prefix(tr, mc, mmap, wit.mplanes, &DL_M2, m2, true)?;
+    if run.vars() > total {
+        return Err(Error::Witness("DL-M2 has more variables than RAM Twist's read checking"));
+    }
+    let offset = total - run.vars();
+    tr.grind(0);
+    let beta = tr.challenges(1)[0];
+    let (read, rr) = std::thread::scope(|scope| -> Result<_> {
+        let (pipe, worker) = router::joint::spawn(scope, |w| crate::dl::broadcast_cycles(w, &run));
+        let weights = [one(), beta];
+        let peers = vec![router::joint::Peer { pipe, offset, claim: run.claim(), scale: one() }];
+        let mut batch = router::joint::JointRounds::new(&mut *tr, &weights, peers, 3, total, grind_bits(3));
+        let read = twist::ram::prove_read(&mut batch, bits, wit.trace, public_memory, wit.private, inputs);
+        let rr = router::joint::join(worker);
+        Ok((read?, rr?))
+    })?;
+    if rr[..] != read.point()[offset..] {
+        return Err(Error::Witness("DL-M2 worker used other challenges"));
+    }
+    let vals = run.values(&rr);
+    tr.send(&vals);
+    let ram = twist::ram::prove_val(tr, wit.trace, read);
+    let out = run.finish(tr, &rr, &vals);
+    Ok((ram, out))
+}
+
+/// The verifier of [`ram_with_dl_m2_prove`]: one final identity for both members, DL-M2's term scaled by its
+/// zero-extension factor.
+fn ram_with_dl_m2_verify<V: VerifierTr + Labeled>(
+    tr: &mut V,
+    c: &Circuit,
+    mc: &Circuit,
+    mmap: &ColumnMap,
+    public_memory: &[(u64, u64)],
+    inputs: &[Claim],
+    m2: &[Claim],
+) -> Result<(twist::ram::RamOut, crate::dl::StageOut)> {
+    let bits = twist::ram::ramaddr_bits(c).ok_or(Error::Reject("RAM Twist address columns"))?;
+    let t_len = inputs.first().map_or(0, |c| c.point.len()).checked_sub(6).ok_or(Error::Reject("RAM Twist input claim shape"))?;
+    let total = t_len + bits.len();
+    let chk = crate::dl::verify_broadcast_prefix(tr, mc, mmap, &DL_M2, m2, true)?;
+    if chk.vars() > total {
+        return Err(Error::Reject("DL-M2 has more variables than RAM Twist's read checking"));
+    }
+    let offset = total - chk.vars();
+    tr.check_grind(0)?;
+    let beta = tr.challenges(1)[0];
+    let mut vals = None;
+    let read = twist::ram::verify_read(tr, bits, public_memory, inputs, 3, beta * chk.claim(), |tr, point| {
+        let v = tr.recv(chk.values_len())?;
+        let t = beta * router::joint::pad_factor(point, offset) * chk.terminal(&point[offset..], &v);
+        vals = Some(v);
+        Ok(t)
+    })?;
+    let point = read.point();
+    let ram = twist::ram::verify_val(tr, public_memory, read)?;
+    let out = chk.finish(tr, &point[offset..], vals.as_ref().expect("DL-M2 values"))?;
+    Ok((ram, out))
+}
+
 /// RAM Twist's two RA claims (at r_t and r', same bits and ρ) as one weighted address claim (README 5.9.1):
 /// Σ_u (eq(r_t, u) + γ eq(r', u)) RA_ρ(u) = v_t + γ v'. As the merge sumcheck's combination (γ_0 = 1): if only the
 /// first claim is false the combination is false for every γ, else it is a nonzero affine function of γ (loss 1).
@@ -323,6 +400,7 @@ fn prove_stages_inner<P: ParGrind + Labeled>(
     // stage) run right after CPU Spartan, so that DL-M1 joins the shared cycle rounds.
     let shared_m = schedule == Schedule::SharedCycles && !pub_.m_block_skipped();
     let mut m1_claims = None;
+    let mut m2_claims: Option<Vec<Claim>> = None;
     if shared_m {
         mark("m.begin", tr);
         _stage = crate::timing::span("stage.m_spartan");
@@ -380,14 +458,8 @@ fn prove_stages_inner<P: ParGrind + Labeled>(
         // Spartan's mcov claim (honestly 0) is checked by the verifier only.
         pick_one(&mut pool, Segment::Mcov)?;
     } else if shared_m {
-        _stage = crate::timing::span("stage.dl_m");
-        let m2 = pick(&mut pool, &DL_M2);
-        split(crate::dl::prove_broadcast_with(tr, mc, mmap, wit.mplanes, &DL_M2, &m2, true)?.claims, &mut committed, &mut pool);
-        if mstages::row_merge(n, l, pub_.lp) {
-            _stage = crate::timing::span("stage.m_merge");
-            let single = pick(&mut pool, &mstages::ROUTED_SINGLE);
-            pool.extend(mstages::merge_rows_prove(tr, c, wit.planes, wit.tau, l, &single)?);
-        }
+        // README 5.9.1: DL-M2 joins RAM Twist's read-checking sumcheck; the row merge follows RAM Twist.
+        m2_claims = Some(pick(&mut pool, &DL_M2));
     } else {
         _stage = crate::timing::span("stage.m_spartan");
         let msp = spartan::prove(tr, mc, wit.mplanes, l)?;
@@ -427,7 +499,20 @@ fn prove_stages_inner<P: ParGrind + Labeled>(
     pool.push(st.q_st.clone());
     committed.extend([st.inc_ram.clone(), st.memory_access.clone()]);
     _stage = crate::timing::span("stage.ram_twist");
-    let ram = twist::ram::prove(tr, c, wit.trace, pub_.public_memory, wit.private, &[ld.ramrv.clone(), st.ramrv.clone()])?;
+    let ram = match m2_claims.take() {
+        None => twist::ram::prove(tr, c, wit.trace, pub_.public_memory, wit.private, &[ld.ramrv.clone(), st.ramrv.clone()])?,
+        Some(m2) => {
+            let (ram, m2_out) = ram_with_dl_m2_prove(tr, c, mc, mmap, wit, pub_.public_memory, &[ld.ramrv.clone(), st.ramrv.clone()], &m2)?;
+            split(m2_out.claims, &mut committed, &mut pool);
+            if mstages::row_merge(n, l, pub_.lp) {
+                _stage = crate::timing::span("stage.m_merge");
+                let single = pick(&mut pool, &mstages::ROUTED_SINGLE);
+                pool.extend(mstages::merge_rows_prove(tr, c, wit.planes, wit.tau, l, &single)?);
+                _stage = crate::timing::span("stage.ram_twist");
+            }
+            ram
+        }
+    };
     committed.extend(ram.mosaic.clone());
     // fetch, ramrv and ramaddr have no reader after RAM Twist (when the proof owns the columns).
     wit.trace.release_ram();
@@ -554,6 +639,7 @@ pub fn verify_with_schedule<V: VerifierTr + Labeled>(tr: &mut V, pub_: &Public, 
     let ly = pick_one(&mut pool, Segment::Ly)?;
     let shared_m = schedule == Schedule::SharedCycles && !pub_.m_block_skipped();
     let mut m1_claims = None;
+    let mut m2_claims: Option<Vec<Claim>> = None;
     if shared_m {
         let msp = spartan::verify(tr, mc, l, 0)?;
         split(msp.claims, &mut committed, &mut pool);
@@ -588,12 +674,7 @@ pub fn verify_with_schedule<V: VerifierTr + Labeled>(tr: &mut V, pub_: &Public, 
             return Err(Error::Reject("mcov claim without M operations"));
         }
     } else if shared_m {
-        let m2 = pick(&mut pool, &DL_M2);
-        split(crate::dl::verify_broadcast_with(tr, mc, mmap, &DL_M2, &m2, true)?.claims, &mut committed, &mut pool);
-        if mstages::row_merge(n, l, pub_.lp) {
-            let single = pick(&mut pool, &mstages::ROUTED_SINGLE);
-            pool.extend(mstages::merge_rows_verify(tr, c, l, &single)?);
-        }
+        m2_claims = Some(pick(&mut pool, &DL_M2));
     } else {
         let msp = spartan::verify(tr, mc, l, 0)?;
         split(msp.claims, &mut committed, &mut pool);
@@ -616,7 +697,18 @@ pub fn verify_with_schedule<V: VerifierTr + Labeled>(tr: &mut V, pub_: &Public, 
     };
     pool.push(st.q_st.clone());
     committed.extend([st.inc_ram.clone(), st.memory_access.clone()]);
-    let ram = twist::ram::verify(tr, c, pub_.public_memory, &[ld.ramrv.clone(), st.ramrv.clone()])?;
+    let ram = match m2_claims.take() {
+        None => twist::ram::verify(tr, c, pub_.public_memory, &[ld.ramrv.clone(), st.ramrv.clone()])?,
+        Some(m2) => {
+            let (ram, m2_out) = ram_with_dl_m2_verify(tr, c, mc, mmap, pub_.public_memory, &[ld.ramrv.clone(), st.ramrv.clone()], &m2)?;
+            split(m2_out.claims, &mut committed, &mut pool);
+            if mstages::row_merge(n, l, pub_.lp) {
+                let single = pick(&mut pool, &mstages::ROUTED_SINGLE);
+                pool.extend(mstages::merge_rows_verify(tr, c, l, &single)?);
+            }
+            ram
+        }
+    };
     committed.extend(ram.mosaic.clone());
     if schedule == Schedule::SharedCycles {
         tr.check_grind(0)?;

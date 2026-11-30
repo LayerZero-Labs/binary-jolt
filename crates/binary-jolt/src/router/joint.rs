@@ -30,7 +30,7 @@ pub(crate) struct MLayer<'a> {
 }
 
 /// Π_{j<k}(1 + r_j): the zero-extension factor of a member padded by k variables at the point r.
-fn pad_factor(r: &[K], k: usize) -> K {
+pub(crate) fn pad_factor(r: &[K], k: usize) -> K {
     r[..k].iter().fold(one(), |a, &x| a * (one() + x))
 }
 
@@ -85,7 +85,7 @@ pub(crate) fn prove(
             worker
         });
         let (point, next_vals) = {
-            let mut joint = JointRounds { tr, weights: &weights, peers, round: 0 };
+            let mut joint = JointRounds::new(tr, &weights, peers, DEGREE, n, grind_bits(DEGREE as u64));
             next::prove_cycles(&mut joint, circuit, planes, &next_check)
         };
         let shift = join(sh_worker);
@@ -226,12 +226,12 @@ fn combine(weights: &[K], values: &[K]) -> K {
         .fold(zero(), |sum, (&weight, value)| sum + weight * value)
 }
 
-struct RoundPipe {
+pub(crate) struct RoundPipe {
     messages: Receiver<Vec<K>>,
     challenges: Sender<K>,
 }
 
-struct RoundWorker {
+pub(crate) struct RoundWorker {
     messages: Sender<Vec<K>>,
     challenges: Receiver<K>,
 }
@@ -250,7 +250,7 @@ impl ProverTr for RoundWorker {
     }
 }
 
-fn spawn<'scope, R: Send + 'scope>(
+pub(crate) fn spawn<'scope, R: Send + 'scope>(
     scope: &'scope Scope<'scope, '_>,
     run: impl FnOnce(&mut RoundWorker) -> Result<R> + Send + 'scope,
 ) -> (RoundPipe, ScopedJoinHandle<'scope, Result<R>>) {
@@ -273,7 +273,7 @@ fn spawn<'scope, R: Send + 'scope>(
     )
 }
 
-fn join<R>(worker: ScopedJoinHandle<'_, Result<R>>) -> Result<R> {
+pub(crate) fn join<R>(worker: ScopedJoinHandle<'_, Result<R>>) -> Result<R> {
     worker
         .join()
         .map_err(|_| Error::Witness("shared cycle worker panicked"))?
@@ -283,31 +283,50 @@ fn join<R>(worker: ScopedJoinHandle<'_, Result<R>>) -> Result<R> {
 /// a member over n - `offset` variables is Π_{j<offset}(1 + y_j)·g, so for the first `offset` rounds its round
 /// polynomial is scale·claim·(1 + X) (compressed: c0 = scale·claim, nothing else) and every later message is scaled by
 /// scale = Π_{j<offset}(1 + r_j).
-struct Peer {
-    pipe: RoundPipe,
-    offset: usize,
-    claim: K,
-    scale: K,
+pub(crate) struct Peer {
+    pub pipe: RoundPipe,
+    pub offset: usize,
+    pub claim: K,
+    pub scale: K,
 }
 
 impl Peer {
-    fn full(pipe: RoundPipe) -> Self {
+    pub(crate) fn full(pipe: RoundPipe) -> Self {
         Peer { pipe, offset: 0, claim: zero(), scale: one() }
     }
 }
 
-/// All these messages contain only c0, c2, ..., cd. Compression is linear in the round
-/// polynomial and running claim, so the weighted sum can be taken directly on the messages.
-struct JointRounds<'a, P> {
+/// A batched sumcheck driven by one prover (the driver, weight `weights[0]`) on its own transcript calls, with the
+/// peers' messages added (README 5.9.1). All these messages contain only c0, c2, ..., cd. Compression is linear in the
+/// round polynomial and running claim, so the weighted sum can be taken directly on the messages. The first `total`
+/// sends of the driver are its round messages (each followed by its grind and challenge); its other transcript calls,
+/// before and after, pass through unchanged. Every round grinds at least `grind_floor` bits (the batch's degree).
+pub(crate) struct JointRounds<'a, P: ?Sized> {
     tr: &'a mut P,
     weights: &'a [K],
     peers: Vec<Peer>,
+    slots: usize,
+    total: usize,
+    grind_floor: u32,
     round: usize,
+    pending: bool,
 }
 
-impl<P: ProverTr> ProverTr for JointRounds<'_, P> {
+impl<'a, P: ProverTr + ?Sized> JointRounds<'a, P> {
+    pub(crate) fn new(tr: &'a mut P, weights: &'a [K], peers: Vec<Peer>, slots: usize, total: usize, grind_floor: u32) -> Self {
+        assert_eq!(weights.len(), peers.len() + 1, "one weight for the driver and one per peer");
+        JointRounds { tr, weights, peers, slots, total, grind_floor, round: 0, pending: false }
+    }
+}
+
+impl<P: ProverTr + ?Sized> ProverTr for JointRounds<'_, P> {
     fn send(&mut self, message: &[K]) {
-        let mut combined = [zero(); DEGREE];
+        if self.round >= self.total {
+            self.tr.send(message);
+            return;
+        }
+        assert!(message.len() <= self.slots, "batch driver above the batch degree");
+        let mut combined = vec![zero(); self.slots];
         for (slot, &coefficient) in combined.iter_mut().zip(message) {
             *slot = self.weights[0] * coefficient;
         }
@@ -318,7 +337,7 @@ impl<P: ProverTr> ProverTr for JointRounds<'_, P> {
             }
             // A failed kernel closes its channel. The scope joins it and returns its error.
             if let Ok(message) = peer.pipe.messages.recv() {
-                assert!(message.len() <= DEGREE, "shared cycle member above degree {DEGREE}");
+                assert!(message.len() <= self.slots, "batch member above the batch degree");
                 let w = weight * peer.scale;
                 for (slot, coefficient) in combined.iter_mut().zip(message) {
                     *slot += w * coefficient;
@@ -326,10 +345,14 @@ impl<P: ProverTr> ProverTr for JointRounds<'_, P> {
             }
         }
         self.tr.send(&combined);
+        self.pending = true;
     }
 
     fn challenge(&mut self) -> K {
         let r = self.tr.challenge();
+        if !std::mem::take(&mut self.pending) {
+            return r;
+        }
         for peer in &mut self.peers {
             if self.round < peer.offset {
                 peer.scale *= one() + r;
@@ -341,9 +364,13 @@ impl<P: ProverTr> ProverTr for JointRounds<'_, P> {
         r
     }
 
+    fn challenges(&mut self, n: usize) -> Vec<K> {
+        assert!(!self.pending, "a vector draw inside a batch round");
+        self.tr.challenges(n)
+    }
+
     fn grind(&mut self, bits: u32) {
-        debug_assert!(bits <= grind_bits(DEGREE as u64));
-        self.tr.grind(grind_bits(DEGREE as u64));
+        self.tr.grind(if self.pending { bits.max(self.grind_floor) } else { bits });
     }
 }
 
