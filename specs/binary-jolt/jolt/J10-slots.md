@@ -95,8 +95,15 @@ and opens every slot at the rate-1/4 profile `r2-k6-d4-f4-pow16-b129`; the unifo
 **WHIR's per-role parameter set (R), opt-in.** `pcs::hash::PerRoleHash` (`BinaryWhir<PerRole>`; the build's default
 WHIR set under the Cargo feature `whir-per-role`) commits and opens the precommitted slots, Program (lifetime
 Preprocessed) and TrustedAdvice (lifetime Trusted), under the certified rate-1/16 profile, and every per-proof slot
-(today the trace alone, J10.1) under the rate-1/4 profile. A parameter set names its WHIR set, so a statement made
-under R verifies only under R; nothing changes for the default.
+(today the trace alone, J10.1) under the rate-1/4 profile. Nothing changes for the default.
+- **Selection.** Backend byte 1 runs the build's default WHIR set: `BinaryWhir<Quarter>` without the feature
+  `whir-per-role`, `BinaryWhir<PerRole>` with it (`DefaultHash`, `BackendId::BinaryWhir`, the corpus driver);
+  `PerRoleHash` names R in either build. No byte names the set: the PCS identity tells the sets apart where they
+  differ.
+- **Where the sets differ.** A layout with a precommitted slot binds protocol_R and its precommitted rows at rate
+  1/16 under R, so its statement and proofs verify only under R, and the default's only under the default. A
+  trace-only layout has the same identity, statement digest and proof under the default and under R (below), so
+  such a proof verifies under both.
 - **Validation first.** The rate of a slot is chosen only after the layout is validated against J10.1: every slot is
   one of J10.1's (id, role, lifetime) triples, (2, Program, Preprocessed), (1, TrustedAdvice, Trusted) or (0, Trace,
   Proof), in that order, ids unique, and a layout of several slots contains the trace. A one-slot key-generation
@@ -122,8 +129,9 @@ under R verifies only under R; nothing changes for the default.
   I_S) and decodes unchanged. Before the transcript exists, the kind-1 prover
   (`jolt_mode::e2e::prove_on`) checks each precommitment against the key (`Pcs::check_precommitment`; WHIR decodes
   it again under the key and checks that the prover data's OOD answer and Merkle tree are the commitment's); the seam
-  checks again, before its first precommitment absorb, for other callers. A prover holding a C_P or C_T made under
-  another set gets a typed refusal, not a failure inside the opening. This is a prover-side check of the prover's own data; the
+  checks again, before its first precommitment absorb, for other callers. A prover holding a C_P or C_T that the
+  set does not open at its role's row and rate (one made under the default, under R) gets a typed refusal, not a
+  failure inside the opening; one made under the uniform rate-1/16 set passes, being R's. This is a prover-side check of the prover's own data; the
   verifier decodes each precommitment from the bytes it absorbs.
 - **Tag.** protocol_R's tag stays in the `magnetar/…` family, as every hash-backend tag does, until the planned
   project-wide tag rename, which renames every tag at once.
