@@ -41,6 +41,7 @@ pub fn prove<B: Pcs>(key: &B::ProverKey, pub_: &PublicJ, wit: &WitnessJ, pre: Ve
 /// Runs on the prover's rayon pool ([`crate::workers`]: 64 MiB worker stacks).
 pub fn prove_owned<B: Pcs>(key: &B::ProverKey, pub_: &PublicJ, wit: &WitnessJ, g: Vec<u128>, pre: Vec<Precommitment<B>>) -> Result<Vec<u8>> {
     crate::workers::install("jolt_mode::e2e::prove_owned", || {
+        check_parameters(pub_)?;
         let slots = SlotLayout::kind1::<B>(pub_.key, pub_.params, pub_.statement)?;
         Ok(prove_on::<B>(key, pub_, wit, g, pre, &slots, Honest)?.0)
     })
@@ -59,6 +60,7 @@ pub fn verify<B: Pcs>(key: &B::VerifierKey, pub_: &PublicJ, c_t: Option<&[u8]>, 
 /// Runs on the prover's rayon pool ([`crate::workers`]).
 pub fn verify_unadmitted<B: Pcs>(key: &B::VerifierKey, pub_: &PublicJ, c_t: Option<&[u8]>, narg: &[u8]) -> Result<()> {
     crate::workers::install("jolt_mode::e2e::verify_unadmitted", || {
+        check_parameters(pub_)?;
         let slots = SlotLayout::kind1::<B>(pub_.key, pub_.params, pub_.statement)?;
         verify_on::<B>(key, pub_, c_t, narg, &slots)
     })
@@ -74,10 +76,23 @@ pub fn instance(pcs: &impl PcsKey, pub_: &PublicJ) -> Result<[u8; 32]> {
     Ok(statement_digest(&identity, &program, pub_.statement))
 }
 
-/// The refusals before the transcript: the parameter set is admissible, the public input's slots are the parameter
-/// set's (`slots`, from the key, the parameters and the statement) and the PCS key is the key of that layout.
-fn check_before_transcript(pcs: &impl PcsKey, pub_: &PublicJ, slots: &SlotLayout) -> Result<()> {
+/// The refusals of the program key and the parameter set, before anything is derived from them: the key's own ranges
+/// (J14.1), the per-proof ranges against the key (J14.2) and the M block's parameters against the key's operation set
+/// (ℓ, ℓ′ and the BitZ profile, J4.1 items 3-5). The slot layout's arithmetic (`SlotLayout::kind1`, `GLayout::kind1`)
+/// assumes them, so they come first: a key or parameter set outside them is a typed refusal, never a panic, and never
+/// a rejection after the transcript has started.
+fn check_parameters(pub_: &PublicJ) -> Result<()> {
+    pub_.key.check()?;
     pub_.key.check_proof(pub_.params, pub_.statement)?;
+    super::stage::mblock::check(pub_).map_err(|e| format!("the M block's parameters: {e:?}"))?;
+    Ok(())
+}
+
+/// The refusals before the transcript: the parameter set is admissible ([`check_parameters`]), the public input's slots
+/// are the parameter set's (`slots`, from the key, the parameters and the statement) and the PCS key is the key of
+/// that layout.
+fn check_before_transcript(pcs: &impl PcsKey, pub_: &PublicJ, slots: &SlotLayout) -> Result<()> {
+    check_parameters(pub_)?;
     if pub_.slots != slots {
         return Err("the public input's slots are not the parameter set's".into());
     }
@@ -697,6 +712,34 @@ mod tests {
         let alone = SlotLayout { pcs: Layout::trace(4), ..parts.slots.clone() };
         let handed: Vec<SlotId> = piop_carriers(Carriers::Owned(trace.clone()), &witness, &alone).iter().map(|(id, _)| *id).collect();
         assert_eq!(handed, [TRACE], "the trace slot alone");
+    }
+
+    /// A program key outside its own ranges is a typed refusal before anything is derived from it: w_f = 33 (above
+    /// W_F_MAX; D.pc_hi would be 32 bits wide, which `GLayout::kind1` asserts against) is refused as Π2 by both
+    /// entries, not a panic in the slot layout; an ℓ the key's operation set does not admit is refused before the
+    /// transcript, not by the M stage after Spartan. Needs no external guest: the refusals precede every proof byte.
+    #[test]
+    fn parameters_are_refused_before_the_slot_layout() {
+        type W = crate::pcs::hash::DefaultHash;
+        let mut parts = Parts::from_rv64imac(crate::testkit::fixture(10, 1));
+        parts.params.backend = Backend::Whir;
+        parts.key.mode = crate::jolt_mode::params::ProgramMode::Full;
+        parts.key.program_commitment = None;
+        parts.key.image_digest = Some([0; 32]);
+        parts.key.w_f = 33;
+        let dir = scratch::<W>("refusals");
+        let (pk, vk) = keys::<W>(&Layout::trace(17), &KeyEnv { scratch: &dir });
+        let verified = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| verify_unadmitted::<W>(&vk, &parts.public(), None, &[])));
+        refused("a key with w_f above W_F_MAX (verifier)", verified.expect("a refusal, not a panic"), "(Π2)");
+        let proved = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| prove::<W>(&pk, &parts.public(), &parts.witness(), Vec::new()).map(|_| ())));
+        refused("a key with w_f above W_F_MAX (prover)", proved.expect("a refusal, not a panic"), "(Π2)");
+        // ℓ out of range for the key's operation set (ℓ = n), refused before the slot layout and the transcript.
+        parts.key.w_f = crate::jolt_mode::W_F_MIN;
+        parts.key.n_max = 30;
+        parts.params.n = 20;
+        parts.params.l = 20;
+        parts.key.ops = crate::rom::MOP_ALL;
+        refused("ℓ = n", verify_unadmitted::<W>(&vk, &parts.public(), None, &[]), "the M block's parameters");
     }
 
     /// A negative case: `r` must be an error, which is printed (the evidence log lists every rejection's reason).
