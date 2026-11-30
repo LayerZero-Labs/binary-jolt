@@ -54,6 +54,19 @@ Akita (crates/binary-jolt/src/akita_catalog)
   licence texts are in LICENSE-MIT and LICENSE-APACHE at the root of this repository.
 
 ------------------------------------------------------------------------------------------------------------------
+Akita AI PR review (.github/workflows/ai-review.yml, .github/scripts/ai_review/, .github/scripts/tests/ (the
+ai_review_support.py and test_ai_review*.py files), .github/skills/ai-pr-review/, docs/ai-review.md)
+  https://github.com/LayerZero-Labs/akita, branch `dev`, commit c355c74de550ff81827adfd2df8a0c38a1feb8f1.
+  Adapted to binary-jolt: the repository name and paths, the review context in the skill's rubric, the
+  artifact-exclusion policy and the documentation.
+  Copyright (c) 2025 a16z. Licensed under the MIT License or the Apache License, Version 2.0, at your option; the
+  licence texts are in LICENSE-MIT and LICENSE-APACHE at the root of this repository.
+  .github/skills/ai-pr-review/SKILL.md embeds the deslop and thermo-nuclear-code-quality-review skills of Cursor's
+  cursor-team-kit, https://github.com/cursor/plugins, commit ecc249f1e306fc64ddf83c7bed16cacf7c2239db:
+  MIT License, Copyright (c) 2026 Cursor (.github/skills/ai-pr-review/LICENSE.cursor-team-kit, kept with that
+  folder's NOTICE.md).
+
+------------------------------------------------------------------------------------------------------------------
 Dependencies fetched by Cargo are not part of this repository and keep their own licences, among them Akita
 (https://github.com/LayerZero-Labs/akita) and arkworks (https://github.com/a16z/arkworks-algebra). The only Akita
-code in this repository is the four example files listed above.
+code in this repository is the four example files and the AI PR review listed above.

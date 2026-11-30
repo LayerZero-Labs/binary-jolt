@@ -227,9 +227,11 @@ binary-jolt is licensed under the MIT License ([`LICENSE-MIT`](LICENSE-MIT)) or 
     [`third-party/plonky3-0d803737/MODIFICATIONS.md`](third-party/plonky3-0d803737/MODIFICATIONS.md);
   - files adapted from Binius64 and BitZ-pcs inside binary-jolt's own sources, each carrying its upstream notice;
   - four example files copied unchanged from Akita (`crates/binary-jolt/src/akita_catalog/`, MIT OR Apache-2.0,
-    Copyright (c) 2025 a16z).
+    Copyright (c) 2025 a16z);
+  - the AI PR review workflow adapted from Akita ([`docs/ai-review.md`](docs/ai-review.md), MIT OR Apache-2.0,
+    Copyright (c) 2025 a16z), whose review skill embeds two MIT-licensed Cursor skills (Copyright (c) 2026 Cursor).
 - **Cargo dependencies,** among them Akita and arkworks, are not part of this repository and keep their own licences
-  (apart from the four Akita example files above).
+  (apart from the Akita files above).
 
 The full attribution, with every upstream's copyright, licence and commit, is in [`NOTICE`](NOTICE); see also the
 [third-party provenance](docs/third-party-provenance.md).
