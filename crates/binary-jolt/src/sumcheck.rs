@@ -1405,6 +1405,38 @@ impl ProductBatch {
         Ok((b, rs))
     }
 
+    /// The tables of a bound producer stored after challenges drawn elsewhere: the first `round` coordinates of every
+    /// tau are bound in `fill`'s rows, and `rs` (1 <= j < m) more were drawn by the caller, whose rounds (from a
+    /// small-value grid, for example) left every instance's claim and eq prefix at `insts`. One storing pass
+    /// ([`ProductBatch::deep_bound_pass`]) writes the tables at 2^(m - j) positions bound to `rs`, with the next round's
+    /// messages: the batch is where [`ProductBatch::produce_bound_deep_live`] at depth j would be after its rounds.
+    #[allow(clippy::too_many_arguments)]
+    pub fn produce_bound_after<F>(
+        width: usize,
+        m: usize,
+        insts: Vec<ProductInst>,
+        round: usize,
+        bufs: (Vec<u128>, Vec<u128>),
+        fill: F,
+        rs: &[K],
+        tail: std::ops::Range<usize>,
+    ) -> Self
+    where
+        F: Fn(usize, &mut [u128]) + Sync,
+    {
+        let depth = rs.len();
+        assert!(m >= 2 && insts.iter().all(|i| i.tau.len() == round + m), "produce_bound_after: tau length");
+        assert!((1..m).contains(&depth), "produce_bound_after: {depth} challenges with {m} variables");
+        batch_trace("produce_bound_after", width, m, &insts);
+        let (mut vals, spare) = bufs;
+        let len = width << (m - depth);
+        set_len(&mut vals, len);
+        let row = tail_row(width, &tail, &fill);
+        let mut b = ProductBatch { width, vals, cur: 0, len, spare, insts, round: round + depth, msg: None, pending: None, degree: 3, hole: Hole::default(), tail: row };
+        b.msg = Some(b.deep_bound_pass(m, rs, &fill, &tail));
+        b
+    }
+
     /// Per instance (q(0), q_inf) of a pair of tail positions (empty without a tail).
     fn tail_values(&self) -> Vec<K> {
         if self.tail.is_empty() {

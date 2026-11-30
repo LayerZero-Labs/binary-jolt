@@ -63,11 +63,11 @@ fn row_vectors(words: &[u64; MAX_ROWS], rows: usize) -> [[u64; 2]; 64] {
 pub struct Grid {
     pub l: usize,
     /// Base-3 index of each Boolean point b (bit k of b is digit k).
-    binary: Vec<usize>,
+    pub(crate) binary: Vec<usize>,
     /// (dst, src0, src1): dst has its highest inf digit at some k, and src0, src1 replace that digit
     /// by 0 and 1, so the value at dst is their XOR. Sources precede destinations; the dst are
     /// exactly the non-Boolean points.
-    steps: Vec<(usize, usize, usize)>,
+    pub(crate) steps: Vec<(usize, usize, usize)>,
 }
 
 impl Grid {
