@@ -39,6 +39,8 @@ const SHT_PREINIT_ARRAY: u32 = 16;
 const SHF_ALLOC: u64 = 2;
 const SHF_EXECINSTR: u64 = 4;
 const EM_RISCV: u64 = 0xf3;
+/// The size of an ELF64 section header.
+const SHDR_BYTES: usize = 64;
 
 /// One ELF section header (the fields Jolt reads).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -176,6 +178,12 @@ impl Image {
         let entry = field(b, 24, 8)?;
         let shoff = field(b, 40, 8)? as usize;
         let (shentsize, shnum, shstrndx) = (field(b, 58, 2)? as usize, field(b, 60, 2)? as usize, field(b, 62, 2)? as usize);
+        // The tracer walks the section headers 64 bytes apart whatever e_shentsize says (`read_section_headers`), and
+        // Jolt's ELF decoder refuses another entry size: with another stride this parser would read other sections than
+        // the tracer runs.
+        if shnum > 0 && shentsize != SHDR_BYTES {
+            return Err(format!("section header entries of {shentsize} bytes: ELF64's are {SHDR_BYTES}"));
+        }
         // (sh_name, the section) of header i.
         let header = |i: usize| -> Result<(u64, Section), String> {
             let h = shoff + i * shentsize;
@@ -307,5 +315,45 @@ impl Image {
         }
         let keys: std::collections::BTreeSet<u64> = sections.keys().chain(seg.keys()).copied().collect();
         Ok(keys.into_iter().filter(|a| sections.get(a).copied().unwrap_or(0) != seg.get(a).copied().unwrap_or(0)).count() as u64)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A RISC-V ELF64 with one executable section of two NOPs at `RAM_START`, its section headers `stride` bytes
+    /// apart: the null header, a 64-byte zero decoy where a 64-byte stride puts header 1, then (at `stride`) the
+    /// `.text` header.
+    fn elf(stride: u16) -> Vec<u8> {
+        let mut b = vec![0u8; 64];
+        b[..7].copy_from_slice(b"\x7fELF\x02\x01\x01");
+        b[16..18].copy_from_slice(&2u16.to_le_bytes());
+        b[18..20].copy_from_slice(&0xf3u16.to_le_bytes());
+        b[24..32].copy_from_slice(&RAM_START.to_le_bytes());
+        b[40..48].copy_from_slice(&72u64.to_le_bytes());
+        b[52..54].copy_from_slice(&64u16.to_le_bytes());
+        b[58..60].copy_from_slice(&stride.to_le_bytes());
+        b[60..62].copy_from_slice(&2u16.to_le_bytes());
+        b.extend_from_slice(&[0x13, 0, 0, 0, 0x13, 0, 0, 0]);
+        b.resize(72 + usize::from(stride), 0);
+        let mut text = vec![0u8; 64];
+        text[4..8].copy_from_slice(&SHT_PROGBITS.to_le_bytes());
+        text[8..16].copy_from_slice(&(SHF_ALLOC | SHF_EXECINSTR).to_le_bytes());
+        text[16..24].copy_from_slice(&RAM_START.to_le_bytes());
+        text[24..32].copy_from_slice(&64u64.to_le_bytes());
+        text[32..40].copy_from_slice(&8u64.to_le_bytes());
+        b.extend_from_slice(&text);
+        b.resize(b.len().max(72 + 2 * usize::from(stride)), 0);
+        b
+    }
+
+    /// The section table is read at the tracer's 64-byte stride only: another e_shentsize is refused, where it used to
+    /// select other headers (here, the `.text` the tracer never sees) than the tracer runs.
+    #[test]
+    fn section_headers_have_the_tracers_stride() {
+        let image = Image::parse(&elf(64)).expect("a 64-byte stride");
+        assert_eq!((image.text_start, image.text_end), (RAM_START, RAM_START + 8));
+        assert!(Image::parse(&elf(128)).is_err(), "a 128-byte stride");
     }
 }
