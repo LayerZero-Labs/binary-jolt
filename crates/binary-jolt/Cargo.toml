@@ -121,6 +121,17 @@ codegen-units = 16
 [profile.test]
 opt-level = 3
 
+# CI's fast library tests only (`cargo test --profile ci-test`, .github/workflows/ci.yml): release optimization without
+# the release profile's link-time optimization and line tables, and with more codegen units, so the test build costs a
+# fraction of a release build. Debug assertions and overflow checks are on, as in Akita's ci-test profile.
+[profile.ci-test]
+inherits = "release"
+lto = false
+debug = 0
+codegen-units = 256
+debug-assertions = true
+overflow-checks = true
+
 # The root workspace's [patch] of the Jolt crates, so that binary-jolt and Akita resolve one jolt-field / jolt-poly /
 # jolt-transcript identity. The root's other [patch] entries (arkworks, jolt-inlines-ntt) are unused here.
 [patch."https://github.com/a16z/jolt"]
