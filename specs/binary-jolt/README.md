@@ -259,7 +259,7 @@ with h ∈ {0,1}^3, x ∈ {0,1}^6 and E_{a′}(t) = Π_{k<3}(1 + a′_k + offset
    Here g = memory_access (direct), h ∈ {0,1}^2 and x ∈ {0,1}^7.
 4. Run a sumcheck over h, x, a′ (12 rounds, degree 2), then t (n rounds, degree 5).
 5. **Outputs.** The prover sends g̃, Q̃_st, ramrṽ, rṽ2 and Ẽ_α at the final point, in this order.
-   - g̃(r′_t) is a Mosaic claim (column claim on memory_access, D.rest3 offset 1).
+   - g̃(r′_t) is a Mosaic claim (column claim on memory_access, D.rest2 offset 1).
    - Q̃_st(r′_t, η) goes to Shout.
    - The prover sends ramrṽ(r′_t, ξ_{0..5}) and rṽ2(r′_t, ξ_{0..5}). The verifier checks X̃_st(r′_t, ξ) = (1+ξ_6)·ramrv + ξ_6·rv2. These go to RAM Twist (point 2) and to register Twist (fourth claim of its list, 5.6).
    - Ẽ_α(r′_t) is discharged by a product tree (D = 4, Trees A) giving offset-bit claims.
