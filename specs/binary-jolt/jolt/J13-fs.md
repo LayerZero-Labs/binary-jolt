@@ -228,8 +228,12 @@ to 2^18 carriers for the PCS only). With M operations BitZ's κ₀ dominates as 
 **Census (implementation).** `crates/binary-jolt/tests/fs_census_jolt.rs` transcribes the ledger: w_f address rounds, D_S, μ's 4 elements and
 the boundary's coordinates, the claim counts above (Mosaic, DL-A, DL-C, Shout, the slots), the per-slot Mosaics over
 the logical sizes, L, the register Twist's 7 rounds, ρ_z with its gate and γ's 4 elements, (r_f, r_o) with its gate and
-β's 3 elements, the second RAM tree with its leaf values sent once; and checks the implemented verifier site by
-site against the **census data** (a test obligation, J16). The data is `ledger-jolt-census.json`,
+β's 3 elements, the second RAM tree with its leaf values sent once. At this revision it replays the **census data**
+through the recorder (`Recorder<Replay>`: the data's own draws, messages and grinding) and checks the data's runs, the
+recorder and the comparison's fault detection; recording the implemented kind-1 verifier site by site against the
+data (`jolt_mode::sites::{compare, check_runs}` around `jolt_mode::frontend::verify`) is still a test obligation
+(J16). A round message is the compressed polynomial over both fields (`sites::round_words`: d words; fpcheck's F_p
+rounds included, `fpcheck::verify`). The data is `ledger-jolt-census.json`,
 whose sha256 `ledger-jolt.json` records under "census". **Its coverage, exactly** (`census_specs`) is 29 cases. The
 first 28 are each for P = 0 without U and for the full set at
 ℓ = max(8, n − 6) (ℓ ≥ L_MIN = 8, `mtable::L_MIN`) with the shape's U, at ℓ′ = 0:

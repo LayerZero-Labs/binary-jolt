@@ -14,7 +14,7 @@
 //! data draw by draw: elements, grinding, freshness, the challenge set (K, or F_p when the F_p codec announced the draw
 //! through `VerifierTr::observe_draw`), and the round message of every sumcheck round ([`round_words`]),
 //! which fixes each round's degree, hence a lower bound on its loss (a round's loss is at least its degree; a role that
-//! folds further checks into the round adds to it), and tells fpcheck's F_p rounds (d + 1 words) from K rounds (d words). [`check_runs`] forms the squeeze runs from the recording's own boundaries and
+//! folds further checks into the round adds to it); both fields send d words (the compressed polynomial). [`check_runs`] forms the squeeze runs from the recording's own boundaries and
 //! grinding with the ledger's losses, and checks every run within 2^-128 per query, exactly, per challenge set (the live
 //! check, per run rather than per role).
 //!
@@ -151,11 +151,12 @@ impl Case {
     }
 }
 
-/// The words of a sumcheck round's message before its draw: the compressed round polynomial over K (`degree` words,
-/// `protocol::verify_round`), and fpcheck's full one over F_p (`degree + 1` words, `fpcheck::verify`); `None` for a
-/// site that is not a round.
+/// The words of a sumcheck round's message before its draw: the compressed round polynomial, `degree` words, over K
+/// (`protocol::verify_round`: c0, c2, …, cd) and over F_p alike (`fpcheck::verify` reads `sys.degree() + 1` words for a
+/// round of degree `sys.degree() + 1`: the eq factor raises the constraint's degree by one, and `compressed_eval`
+/// recovers c1); `None` for a site that is not a round.
 pub fn round_words(s: &Site) -> Option<usize> {
-    s.degree.map(|d| d as usize + (s.field == Field::Fp) as usize)
+    s.degree.map(|d| d as usize)
 }
 
 /// Every draw of `sites` in transcript order: each site `multiplicity` times, with its round number.
@@ -372,6 +373,50 @@ mod tests {
         assert!(within_target(7, 3, Field::Fp) && !within_target(8, 3, Field::Fp));
         assert!(within_target((1 << 40) - 1, 40, Field::Fp) && !within_target(1 << 40, 40, Field::Fp));
         assert_eq!(P_FP, (1u128 << 127) + ((1u128 << 127) - (1u128 << 32) + 22_537));
+    }
+
+    /// The census's round message is the one the implemented verifier reads: fpcheck's design A (constraint degree 2,
+    /// rounds of degree 3 with eq) recorded on a transcript of zeros reads 3 words before each round draw (c0, c2, c3;
+    /// `compressed_eval` recovers c1), which `round_words` gives for its degree-3 F_p site. The census took 4 (the
+    /// full polynomial), so a live recording of the M block would have failed the comparison its replay passed.
+    #[test]
+    fn round_words_are_what_the_fpcheck_verifier_reads() {
+        struct Zeros;
+        impl VerifierTr for Zeros {
+            fn recv(&mut self, n: usize) -> crate::protocol::Result<Vec<K>> {
+                Ok(vec![K::from_raw(0); n])
+            }
+            fn challenge(&mut self) -> K {
+                K::from_raw(5)
+            }
+            fn check_grind(&mut self, _: u32) -> crate::protocol::Result<()> {
+                Ok(())
+            }
+        }
+        impl Labeled for Zeros {
+            fn label(&mut self, _: &[u8]) {}
+        }
+        let log_n = 4;
+        let mut tr = Recorder::new(Zeros);
+        let _ = crate::fpcheck::verify(&mut tr, &crate::fpcheck::design_a::DesignA::new(), log_n);
+        let (_, draws) = tr.into_parts();
+        let round = Site {
+            index: 0,
+            stage: "M product: fpcheck".into(),
+            role: "rounds".into(),
+            field: Field::Fp,
+            kind: "site".into(),
+            elements: 1,
+            multiplicity: log_n,
+            loss: 3,
+            degree: Some(3),
+            grind_bits: 2,
+            fresh: true,
+            runs: [0, 0],
+        };
+        let rounds: Vec<usize> = draws[1..=log_n].iter().map(|d| d.received).collect();
+        assert_eq!(rounds, vec![round_words(&round).unwrap(); log_n]);
+        assert!(draws[1..=log_n].iter().all(|d| d.field == Field::Fp && d.elements == 1));
     }
 
     #[test]
