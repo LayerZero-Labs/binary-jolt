@@ -1642,6 +1642,59 @@ mod tests {
         (*row.as_bytes(), plan.digest().unwrap())
     }
 
+    /// The binary root's SIS instances at N = 2^log (sis.tex, Table "Induced instances"), from the code's own geometry
+    /// ([`columns`], the source's padded carriers): the outer B (rank 2, width 243 C) and D (rank 2, width ⌈162 C / 64⌉)
+    /// tables at ℓ∞ radius 7 and the q24 root A (rank 3, width m = N / (4 C), radius 4ΓΔ = 1,506,960). Each must have a
+    /// record in `cells` (`base/sis-summary.json`'s `extra_cells`) at >= 169.07 modeled quantum bits.
+    fn root_cells_certified(log: usize, cells: &serde_json::Value) -> std::result::Result<(), String> {
+        let c = columns(log).map_err(|e| e.to_string())?;
+        let m = source_descriptor(log).map_err(|e| e.to_string())?.index_map().padded_carriers() / (4 * c);
+        let required = [
+            (format!("binary B image digits C={c}"), "rank=2".to_string(), format!("width={}", 243 * c), "linf=7".to_string()),
+            (format!("binary D U digits C={c}"), "rank=2".to_string(), format!("width={}", (162 * c).div_ceil(64)), "linf=7".to_string()),
+            ("q24 A".to_string(), "rank=3".to_string(), format!("width={m}"), "eta=1506960".to_string()),
+        ];
+        let bits = |rop: &str| -> Option<f64> { rop.split("log2:").nth(1)?.split('}').next()?.trim().parse().ok() };
+        for (name, rank, width, radius) in required {
+            let record = cells.as_array().into_iter().flatten().find(|cell| {
+                [("name", &name), ("rank", &rank), ("width", &width), ("radius", &radius)]
+                    .iter()
+                    .all(|(key, value)| cell[*key].as_str() == Some(value.as_str()))
+            });
+            let record = record.ok_or(format!("no record for {name} {rank} {width} {radius}"))?;
+            let rop = record["rop"].as_str().unwrap_or_default();
+            match bits(rop) {
+                Some(b) if b >= 169.07 => {}
+                _ => return Err(format!("{name} {rank} {width} {radius}: {rop}")),
+            }
+        }
+        Ok(())
+    }
+
+    /// The base rows' certification checks the binary root's own SIS instances, not only the ordinary schedule's
+    /// summary: every base row has its B, D and q24 A records, and the derivation refuses a row whose q24 A record is
+    /// missing (it used to certify the same rows without any of the 51 extra cells).
+    #[test]
+    fn base_rows_need_the_roots_sis_records() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/security/artifacts/base/sis-summary.json");
+        let summary: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let cells = &summary["extra_cells"];
+        for log in summary["sis_summary"].as_object().unwrap().keys().map(|k| k.parse::<usize>().unwrap()) {
+            assert_eq!(root_cells_certified(log, cells), Ok(()), "2^{log}");
+            let c = columns(log).unwrap();
+            let m = source_descriptor(log).unwrap().index_map().padded_carriers() / (4 * c);
+            let without_a: Vec<serde_json::Value> = cells
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|cell| !(cell["name"] == "q24 A" && cell["width"] == format!("width={m}").as_str()))
+                .cloned()
+                .collect();
+            assert!(root_cells_certified(log, &serde_json::Value::Array(without_a)).is_err(), "2^{log} without its q24 A record");
+            assert!(root_cells_certified(log, &serde_json::Value::Array(Vec::new())).is_err(), "2^{log} without extra cells");
+        }
+    }
+
     /// The certified rows re-derived from the SIS and Fiat–Shamir evidence, with every assertion of
     /// `docs/security/artifacts/certified_rows.py` (`derive`), in the form `certified-rows.json` lists them:
     /// - 2^18..2^26 (T79 the base protocol): `pcs_sites_base.json` has every PCS site at its target and no negative margin, and
@@ -1667,6 +1720,7 @@ mod tests {
             serde_json::from_str::<Value>(&text(&artifacts.join(path))).unwrap()[key].clone()
         };
         let (base_ref, sis32) = (json("pcs_sites_base.json", "per_log_carriers"), json("base/sis-summary.json", "sis_summary"));
+        let root_cells = json("base/sis-summary.json", "extra_cells");
         let listed: std::collections::BTreeMap<String, String> = text(&root.join(format!("{BASE_CATALOGS}.sha256")))
             .lines()
             .filter_map(|line| line.split_once("  ").map(|(sha, name)| (name.to_string(), sha.to_string())))
@@ -1682,6 +1736,10 @@ mod tests {
             let s = &sis32[log.as_str()];
             assert!(sites_meet_target(e), "2^{log}: pcs_sites_base.json");
             assert!(num(&s["min_bits"]) >= 169.07 && s["below169"].as_u64() == Some(0), "2^{log}: base SIS summary");
+            // `sis_summary` covers the ordinary schedule only; the binary root's instances are the extra cells.
+            if let Err(why) = root_cells_certified(log.parse().unwrap(), &root_cells) {
+                panic!("2^{log}: base SIS evidence of the binary root: {why}");
+            }
             let evidence = vec!["pcs_sites_base.json", "base/sis-summary.json"];
             rows.insert(log.parse().unwrap(), (e["plan_digest"].clone(), None, evidence));
         }
