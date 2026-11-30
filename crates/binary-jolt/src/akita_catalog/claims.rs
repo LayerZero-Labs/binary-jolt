@@ -3,7 +3,7 @@ use super::config::F;
 use akita_algebra::binary::BinaryField128;
 use akita_error::{checked, AkitaError};
 use akita_params::binary_setup::BinaryFieldProfile;
-use akita_types::binary_source::{
+use akita_types::binary::{
     BinaryCommittedGroupManifest, BinaryIndexMap, BinaryRootColumnPolicy, BinarySourceDescriptor,
     BinaryWordClaim, PrimeGroupClaim, PrimePlaneClaim,
 };
