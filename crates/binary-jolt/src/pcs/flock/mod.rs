@@ -571,6 +571,17 @@ impl<P: Profile> Flock<P> {
         if commitment.slot != claim.slot || claim.point.len() != LOG_PACKING + row.log_carriers as usize {
             return Err(PcsError::Reject("a claim or commitment of another slot"));
         }
+        // A commitment handed over as a typed object (a precommitment the caller holds) is the slot's: its role, lifetime
+        // and shape are the layout's, as `decode` requires of bytes (the seam absorbed its encoding, which names them).
+        let spec = key.params.layout.slot(claim.slot).ok_or(PcsError::Reject("a slot outside the layout"))?;
+        if commitment.role != spec.role
+            || commitment.precommitted != (spec.lifetime != Lifetime::Proof)
+            || commitment.log_carriers != row.log_carriers
+            || commitment.cap.len() != 1usize << row.cap_depth
+            || (!row.f1 && commitment.ood.is_some())
+        {
+            return Err(PcsError::Reject("a commitment of another role, lifetime or shape than the slot's"));
+        }
         if row.f1 && commitment.ood.is_none() {
             return Err(PcsError::Reject("a Johnson slot without its binding answers"));
         }

@@ -1368,3 +1368,30 @@ fn precommitment_points_are_the_prover_transcripts() {
         }
     }
 }
+
+/// A precommitment the caller hands to `verify_slots` as a typed object is checked against the slot it is opened in, as
+/// `decode` checks bytes: under P-UD (no binding answers to recompute), a program commitment of the same carriers, slot id
+/// and size, handed to a layout's trusted-advice slot, verified before; it is rejected now. The honest case verifies.
+#[test]
+fn a_typed_precommitment_of_another_role_is_rejected() {
+    use crate::pcs::conformance::{Instance, Lie};
+    let advice = SlotSpec { id: SlotId(3), role: Role::TrustedAdvice, lifetime: Lifetime::Trusted, log_carriers: LOG, live_carriers: None };
+    let program = SlotSpec { role: Role::Program, lifetime: Lifetime::Preprocessed, ..advice };
+    let trace = SlotSpec { id: SlotId(0), role: Role::Trace, lifetime: Lifetime::Proof, log_carriers: LOG, live_carriers: None };
+    let keys = Keys::<FlockUd>::new(Layout::new(vec![advice, trace]).unwrap(), &scratch("typed-role"));
+    let other = Keys::<FlockUd>::new(Layout::new(vec![program, trace]).unwrap(), &scratch("typed-role-other"));
+    let words = carriers(LOG, 0x7E1);
+    let all = vec![(advice.id, words.clone()), (trace.id, carriers(LOG, 0x7E2))];
+    let run = |pk: &FlockKey| {
+        let (commitment, data) = FlockUd::commit(pk, SlotInput::new(advice.id, Carriers::Borrowed(&words))).unwrap();
+        let role = commitment.role;
+        let instance = Instance::<FlockUd> { words: all.clone(), pre: vec![(advice.id, commitment.clone())] };
+        let proved = conformance::prove(&keys, &instance, vec![Precommitment { slot: advice.id, commitment, data }], Lie::None);
+        (role, proved.map(|narg| conformance::verify(&keys, &instance.pre, &narg).is_ok()))
+    };
+    let (role, honest) = run(&keys.pk);
+    assert_eq!((role, honest.ok()), (Role::TrustedAdvice, Some(true)), "the slot's own precommitment verifies");
+    let (role, forged) = run(&other.pk);
+    assert_eq!(role, Role::Program);
+    assert!(!forged.unwrap_or(false), "a program commitment verified as the trusted-advice slot's");
+}
