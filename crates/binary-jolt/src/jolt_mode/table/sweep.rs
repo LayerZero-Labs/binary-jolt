@@ -14,8 +14,7 @@
 //!   bytes. Starts at odd addresses have no bit (no guest fetch reaches an odd PC).
 //!
 //! TODO(J9.2, J2F): read the merged ranges from J2F's `Image` API when it lands and keep [`starts_from_elf`] as the
-//! differential oracle. The fixtures in `tests/fixtures/table-model/` come from an independent model of J9.2
-//! (`table_model.py`), written from the spec and not shipped.
+//! differential oracle.
 
 use crate::jolt_eei::image::{Image, Section};
 use crate::jolt_eei::layout::RAM_START;

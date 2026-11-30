@@ -3,7 +3,7 @@
 # files under tests/fixtures. See README.md for what each family needs and where it reproduces exactly.
 # usage: tools/fixture-guests/check.sh <build-dir> [asm] [phase-a] [m-isa]      (default: all three)
 #   asm      tests/fixtures/advice-guests (ELFs by elfs.sha256, program.json, fixture/) and
-#            tests/fixtures/table-model/fixtures/vr40-classes: Python 3 only; exact everywhere.
+#            tests/fixtures/vr40-classes: Python 3 only; exact everywhere.
 #   phase-a  the six ELFs of tests/fixtures/guests-phase-a: Jolt's CLI at 92688c2d (phase-a/build.sh). Exact on macOS;
 #            elsewhere every byte but the .comment section, whose linker string differs between the macOS and Linux
 #            builds of Rust 1.95's rust-lld (same LLD commit).
@@ -38,7 +38,7 @@ asm)
   (cd "$FIX/advice-guests" && find . -type f \( -name program.json -o -path '*/fixture/*' \) | sort) | while read -r f; do
     cmp -s "$FIX/advice-guests/$f" "$B/asm/advice/$f" || echo "  DIFF advice-guests/$f"
   done | tee "$B/asm/diffs"; [ -s "$B/asm/diffs" ] && RC=1
-  for f in program.elf program.json; do same "$FIX/table-model/fixtures/vr40-classes/$f" "$B/asm/fix/vr40-classes/$f" "vr40-classes/$f"; done
+  for f in program.elf program.json; do same "$FIX/vr40-classes/$f" "$B/asm/fix/vr40-classes/$f" "vr40-classes/$f"; done
   echo "  checked: 6 advice ELFs, their program.json and fixture files, vr40-classes" ;;
 phase-a)
   echo "== phase-a: classic guests with Jolt's CLI at 92688c2d"
