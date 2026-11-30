@@ -11,6 +11,8 @@ flock row (every site recomputed, every squeeze run at most 2^-129 per query by 
 
 Output: ledger-jolt.json, ledger-jolt-census.json (the census cases, J13.3) and the sections' generated tables.
 """
+if not __debug__:
+    raise SystemExit("this script's checks are assert statements, which python -O removes: run it without -O")
 import hashlib
 import json
 import math

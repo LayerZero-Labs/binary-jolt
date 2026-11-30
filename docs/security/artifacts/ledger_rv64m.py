@@ -42,6 +42,8 @@ Track A @ 72d58130), whose census test checks them against the implemented verif
 Output: ledger-rv64m.json (its TeX tables are no longer part of the report). Also asserts that fiat-shamir.md and
 rv64m.md quote the closed forms, run counts and n = 12 totals.
 """
+if not __debug__:
+    raise SystemExit("this script's checks are assert statements, which python -O removes: run it without -O")
 import json
 import math
 import os

@@ -24,6 +24,8 @@ the binary root plan): the Rust test recomputes both from the catalog file named
 Output: certified-rows.json, rows contiguous from 2^18, each with log_carriers, catalog (path from the repository
 root), catalog_sha256, plan_digest (the plan the evidence prices; null where it names the catalog only) and evidence.
 """
+if not __debug__:
+    raise SystemExit("this script's checks are assert statements, which python -O removes: run it without -O")
 import hashlib
 import json
 import os
