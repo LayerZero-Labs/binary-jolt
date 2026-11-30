@@ -6,7 +6,8 @@ publish = false
 description = "binary-jolt packed frontend (experimental, non-admitted; specs/binary-jolt)"
 license = "MIT OR Apache-2.0"
 
-# Own workspace root: the root workspace, its Jolt crates, its Akita pin and the root Cargo.lock stay unchanged.
+# Own workspace root, with its own Cargo.lock and Akita pin (the root workspace has neither an Akita dependency nor a
+# [patch] of the Jolt Git source).
 # Shared Jolt crates are consumed read-only by path.
 [workspace]
 
@@ -121,8 +122,8 @@ codegen-units = 16
 [profile.test]
 opt-level = 3
 
-# The root workspace's [patch] of the Jolt crates, so that binary-jolt and Akita resolve one jolt-field / jolt-poly /
-# jolt-transcript identity. The root's other [patch] entries (arkworks, jolt-inlines-ntt) are unused here.
+# The Jolt crates from the Git source Akita names, pointed at the path crates beside this one, so that binary-jolt and
+# Akita resolve one jolt-field / jolt-poly / jolt-transcript identity.
 [patch."https://github.com/a16z/jolt"]
 jolt-field = { path = "../jolt-field" }
 jolt-poly = { path = "../jolt-poly" }

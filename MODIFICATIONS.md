@@ -17,7 +17,7 @@ algebra, transcripts and RISC-V programs).
 | `.cargo/audit.toml` | drops the advisory exemption that only the removed signature-recovery example needed |
 | `.gitignore` | adds ignore patterns for local build outputs |
 | `Cargo.lock` | regenerated for the trimmed workspace |
-| `Cargo.toml` | workspace: trimmed to the Jolt crates binary-jolt builds on (no prover, verifier, guest SDK or examples, so no Akita dependency), declares the licence as `MIT OR Apache-2.0` |
+| `Cargo.toml` | workspace: trimmed to the Jolt crates binary-jolt builds on (no prover, verifier, guest SDK or examples, so no Akita dependency) |
 | `LICENSE-MIT` | adds the LayerZero Labs copyright line; Jolt's is kept |
 | `README.md` | replaced by binary-jolt's README (Jolt's licensing statement is carried in NOTICE) |
 | `common/Cargo.toml` | marks the package `publish = false` |
