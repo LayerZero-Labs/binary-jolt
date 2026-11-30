@@ -1,3 +1,4 @@
+// Modified by LayerZero Labs in 2026 (from Plonky3); see third-party/plonky3-0d803737/MODIFICATIONS.md.
 //! Several bit-alphabet claims about one packing, reduced by one sumcheck.
 //!
 //! One reduction per claim leaves one surviving claim per point:
@@ -539,16 +540,24 @@ where
         }
 
         // Each claim's banks, from the caller where it holds them, from the packing otherwise.
-        let banks = self
+        // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): the claims the packing serves share one pass
+        // over it (`suffix_bank_tensors_many`, bit for bit upstream's per-claim `suffix_bank_tensors`).
+        let held = |index: usize| {
+            suffix_tensors.get(index).copied().flatten().filter(|tensors| tensors.depth() == depth)
+        };
+        let from_packing: Vec<&BitRingSwitch<F, EF>> = self
             .reductions
             .iter()
             .enumerate()
-            .map(
-                |(index, reduction)| match suffix_tensors.get(index).copied().flatten() {
-                    Some(tensors) if tensors.depth() == depth => tensors.banks().to_vec(),
-                    _ => reduction.suffix_bank_tensors(packing, depth),
-                },
-            )
+            .filter(|&(index, _)| held(index).is_none())
+            .map(|(_, reduction)| reduction)
+            .collect();
+        let mut computed = BitRingSwitch::suffix_bank_tensors_many(&from_packing, packing, depth).into_iter();
+        let banks = (0..self.reductions.len())
+            .map(|index| match held(index) {
+                Some(tensors) => tensors.banks().to_vec(),
+                None => computed.next().expect("one computed bank set per claim the caller does not hold"),
+            })
             .collect::<Vec<_>>();
         let claims = self
             .reductions
