@@ -277,7 +277,9 @@ L₀ = V_(μ₀+R₀) and L_i = V_(d_i) with d_i := μ_i + R_i ≤ d_(i−1) −
    stratified indices (O3) of q^(∘k_(i−1))(L_(i−1)) = V_(d_(i−1) − k_(i−1)), opens the leaves of f_(i−1) over them and
    computes g_(i−1)(z_(i,j)) := Σ_b eq(α_(i−1), b)·c_b(z_(i,j)) = Fold_T^(k_(i−1))(f_(i−1), α_(i−1))(z_(i,j))
    (Lemma 2′(d)); V draws γ_i; the weight becomes ŵ_i = ŵ_(i−1)(·, α_(i−1), ·) + γ_i·Z·eq(pow(z_(i,0)), X)
-   + Σ_(j=1..t_i) γ_i^(j+1)·Z·sel(φ(z_(i,j)), X); then k_i sumcheck rounds with α_(i,s) ∈ EF.
+   + Σ_(j=1..t_i) γ_i^(j+1)·Z·sel(φ(z_(i,j)), X) and the target σ_i = σ_(i−1) + γ_i·y_(i,0)
+   + Σ_(j=1..t_i) γ_i^(j+1)·g_(i−1)(z_(i,j)) (σ_(i−1) the carried claim after round i − 1's folds); then k_i sumcheck
+   rounds with α_(i,s) ∈ EF.
 5. *Final.* P sends the table τ_M (m_M variables) in the clear; P grinds; V draws t_M stratified indices r_j of
    V_(d_(M−1) − k_(M−1)) and checks Σ_b τ_M(b)·sel(φ(r_j), b) = g_(M−1)(r_j); then m_M final sumcheck rounds on the
    explicit τ_M and the final check claimed = ŵ(ρ)·τ̃_M(ρ).
