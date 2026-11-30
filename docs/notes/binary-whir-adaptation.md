@@ -174,8 +174,9 @@ any evaluation set D ⊆ E (N = |D|, ρ = K/N) over any finite field E, of any c
   ePrint 2025/2110 (distance 1 − (1 + 1/(2m))√ρ, error O(m^7 N²/ρ^(3/2))/|E|). There is no characteristic hypothesis,
   and D is arbitrary.
 - **Our regime.** δ = 1 − 1.05√ρ = 1 − (1 + 1/(2m))√ρ with m = 10, so every m ≥ 10 applies. **Every fold is priced with
-  m = 20** (the larger count; the literature states the parameter both as ⌈√ρ/(2η)⌉ = 10 and as ⌈√ρ/η⌉ = 20 at
-  η = √ρ/20), with E = EF, |E| = 2^256. The theorem is applied over EF to F- or EF-valued words on V_d ⊂ F ⊂ EF.
+  m = 20**: BCGM26's distance condition δ ≤ 1 − (1 + 1/(2m))√ρ holds at m = 20 (1.025√ρ ≤ 1.05√ρ), and m = 20 gives
+  the larger count. (BCHKS25 states its parameter with ρ₋ = (K − 1)/N, ⌈√ρ₋/η⌉, which can be smaller, e.g. 9 for the
+  last fold at 2^16 carriers; it is not what the fold sites use.) E = EF, |E| = 2^256. The theorem is applied over EF to F- or EF-valued words on V_d ⊂ F ⊂ EF.
 - Sharper counts give the same conclusion with more margin and are **not relied on**: DKT26 (ePrint 2026/2056)
   Thm 5.12's (8/3)·N·(m + ½)³/(ρ₋·|E|), with ρ₋ := (K − 1)/N, and BCHKS25 (ePrint 2025/2055) Thm 1.5 / 4.6. BCIKS20
   Thm 5.1 proves the same count for correlated agreement in any characteristic.
