@@ -169,6 +169,23 @@ fn one_claim(claims: &[Claim], seg: Segment) -> Result<Claim> {
 }
 
 /// Group product-tree claims by D = 2^ceil(log2 d), ascending.
+/// RAM Twist's two RA claims (at r_t and r', same bits and ρ) as one weighted address claim (README 5.9.1):
+/// Σ_u (eq(r_t, u) + γ eq(r', u)) RA_ρ(u) = v_t + γ v'. As the merge sumcheck's combination (γ_0 = 1): if only the
+/// first claim is false the combination is false for every γ, else it is a nonzero affine function of γ (loss 1).
+fn ram_root(addr: &[EqAddrClaim], gamma: K) -> Result<tree::WeightedAddrClaim> {
+    let [a, b] = addr else { return Err(Error::Witness("RAM Twist gives two address claims")) };
+    if a.bits != b.bits || a.rho != b.rho || a.point.len() != b.point.len() {
+        return Err(Error::Witness("RAM address claims on one function"));
+    }
+    Ok(tree::WeightedAddrClaim {
+        bits: a.bits.clone(),
+        rho: a.rho.clone(),
+        weight: tree::RootWeight { terms: vec![(a.point.clone(), one()), (b.point.clone(), gamma)], constant: zero() },
+        n: a.point.len(),
+        value: a.value + gamma * b.value,
+    })
+}
+
 fn tree_groups(all: Vec<EqAddrClaim>) -> Vec<Vec<EqAddrClaim>> {
     let mut groups: Vec<(usize, Vec<EqAddrClaim>)> = Vec::new();
     for c in all {
@@ -373,11 +390,21 @@ fn prove_stages_inner<P: ParGrind + Labeled>(
     // fetch, ramrv and ramaddr have no reader after RAM Twist (when the proof owns the columns).
     wit.trace.release_ram();
     _stage = crate::timing::span("stage.trees_a");
-    let mut ra_a = vec![sh.amount.clone(), ld.offset.clone(), st.offset.clone()];
-    ra_a.extend(ram.addr.clone());
-    let ra_a = tree::merge_prove(tr, wit.planes, &ra_a)?;
-    for g in tree_groups(ra_a) {
-        split(tree::prove(tr, wit.planes, map, &g)?, &mut committed, &mut pool);
+    if schedule == Schedule::SharedCycles {
+        // README 5.9.1: no merge sumcheck; RAM's two RA claims are one tree whose root weight is their combination.
+        for g in tree_groups(vec![sh.amount.clone(), ld.offset.clone(), st.offset.clone()]) {
+            split(tree::prove(tr, wit.planes, map, &g)?, &mut committed, &mut pool);
+        }
+        tr.grind(0);
+        let w = ram_root(&ram.addr, tr.challenges(1)[0])?;
+        split(tree::prove_weighted(tr, wit.planes, map, &w)?, &mut committed, &mut pool);
+    } else {
+        let mut ra_a = vec![sh.amount.clone(), ld.offset.clone(), st.offset.clone()];
+        ra_a.extend(ram.addr.clone());
+        let ra_a = tree::merge_prove(tr, wit.planes, &ra_a)?;
+        for g in tree_groups(ra_a) {
+            split(tree::prove(tr, wit.planes, map, &g)?, &mut committed, &mut pool);
+        }
     }
     _stage = crate::timing::span("stage.dl_a");
     if !shared_bitwise {
@@ -415,7 +442,8 @@ fn prove_stages_inner<P: ParGrind + Labeled>(
     let reg = twist::register::prove(tr, c, wit.trace, &reg_inputs)?;
     committed.extend(reg.mosaic.clone());
     _stage = crate::timing::span("stage.trees_b");
-    let ra_b = tree::merge_prove(tr, wit.planes, &reg.addr)?;
+    // README 5.9.1: no merge sumcheck; the two WA claims are two trees of the D = 8 group.
+    let ra_b = if schedule == Schedule::SharedCycles { reg.addr.clone() } else { tree::merge_prove(tr, wit.planes, &reg.addr)? };
     for g in tree_groups(ra_b) {
         split(tree::prove(tr, wit.planes, map, &g)?, &mut committed, &mut pool);
     }
@@ -524,11 +552,20 @@ pub fn verify_with_schedule<V: VerifierTr + Labeled>(tr: &mut V, pub_: &Public, 
     committed.extend([st.inc_ram.clone(), st.memory_access.clone()]);
     let ram = twist::ram::verify(tr, c, pub_.public_memory, &[ld.ramrv.clone(), st.ramrv.clone()])?;
     committed.extend(ram.mosaic.clone());
-    let mut ra_a = vec![sh.amount.clone(), ld.offset.clone(), st.offset.clone()];
-    ra_a.extend(ram.addr.clone());
-    let ra_a = tree::merge_verify(tr, &ra_a)?;
-    for g in tree_groups(ra_a) {
-        split(named_tree(tree::verify(tr, map, &g), "Trees A: product tree layer")?, &mut committed, &mut pool);
+    if schedule == Schedule::SharedCycles {
+        for g in tree_groups(vec![sh.amount.clone(), ld.offset.clone(), st.offset.clone()]) {
+            split(named_tree(tree::verify(tr, map, &g), "Trees A: product tree layer")?, &mut committed, &mut pool);
+        }
+        tr.check_grind(0)?;
+        let w = ram_root(&ram.addr, tr.challenges(1)[0]).map_err(|_| Error::Reject("Trees A: RAM address claims"))?;
+        split(named_tree(tree::verify_weighted(tr, map, &w), "Trees A: product tree layer")?, &mut committed, &mut pool);
+    } else {
+        let mut ra_a = vec![sh.amount.clone(), ld.offset.clone(), st.offset.clone()];
+        ra_a.extend(ram.addr.clone());
+        let ra_a = tree::merge_verify(tr, &ra_a)?;
+        for g in tree_groups(ra_a) {
+            split(named_tree(tree::verify(tr, map, &g), "Trees A: product tree layer")?, &mut committed, &mut pool);
+        }
     }
     if !shared_bitwise {
         let and_claim = pick_one(&mut pool, Segment::And)?;
@@ -555,7 +592,7 @@ pub fn verify_with_schedule<V: VerifierTr + Labeled>(tr: &mut V, pub_: &Public, 
     let reg_inputs = register_inputs(&mut pool, &st)?;
     let reg = twist::register::verify(tr, c, &reg_inputs)?;
     committed.extend(reg.mosaic.clone());
-    let ra_b = tree::merge_verify(tr, &reg.addr)?;
+    let ra_b = if schedule == Schedule::SharedCycles { reg.addr.clone() } else { tree::merge_verify(tr, &reg.addr)? };
     for g in tree_groups(ra_b) {
         split(named_tree(tree::verify(tr, map, &g), "Trees B: product tree layer")?, &mut committed, &mut pool);
     }
