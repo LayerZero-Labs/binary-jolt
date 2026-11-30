@@ -1399,19 +1399,23 @@ mod tests {
             }
         }
 
-        /// The scope ends when the guard drops (also on a panic).
-        pub(in super::super) struct Guard(());
+        /// The scope ends when the guard drops (also on a panic), back to the scope it was entered from. The guard
+        /// stays on the thread that entered the scope (not `Send`): the scope is that thread's.
+        pub(in super::super) struct Guard {
+            outer: Option<[u8; 32]>,
+            _thread: std::marker::PhantomData<*const ()>,
+        }
 
         impl Drop for Guard {
             fn drop(&mut self) {
-                SCOPE.with(|scope| scope.set(None));
+                SCOPE.with(|scope| scope.set(self.outer));
             }
         }
 
         /// Enter the scope `name` on this thread (names are per test).
         pub(in super::super) fn enter(name: &str) -> Guard {
-            SCOPE.with(|scope| scope.set(Some(super::super::sha256(name.as_bytes()))));
-            Guard(())
+            let outer = SCOPE.with(|scope| scope.replace(Some(super::super::sha256(name.as_bytes()))));
+            Guard { outer, _thread: std::marker::PhantomData }
         }
     }
 
