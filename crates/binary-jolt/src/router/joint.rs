@@ -1,5 +1,5 @@
-//! The raw RV64IMAC shared-cycle schedule. Each Router binds its local variables first.
-//! Next and the three Routers then prove a random linear combination of their four cycle sums.
+//! The raw RV64IMAC shared-cycle schedule. Each Router, and the bitwise layer, binds its local variables first.
+//! Next, the three Routers and the bitwise layer then prove a random linear combination of their five cycle sums.
 use super::*;
 use crate::next::{self, NextOut};
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -12,6 +12,8 @@ pub(crate) struct Outputs {
     pub shift: ShiftOut,
     pub load: LoadOut,
     pub store: StoreOut,
+    /// The bitwise layer's claims on xa and b (README 5.10.3).
+    pub bitwise: crate::dl::StageOut,
 }
 
 pub(crate) fn prove(
@@ -27,6 +29,7 @@ pub(crate) fn prove(
     next_claims: &[Claim],
     rx: &Claim,
     ly: &Claim,
+    and: &Claim,
 ) -> Result<Outputs> {
     let n = log2_len(shift_rows.len());
     let next_check = next::prepare(tr, n, next_claims)?;
@@ -35,13 +38,14 @@ pub(crate) fn prove(
     let sh = shift::prove_prefix(tr, &shift_rows, shift_bit, shift_cycle, ShiftKinds::Rv64);
     let ld = load::prove_prefix(tr, &load_rows, load_bit, load_cycle);
     let (nu, inc, st) = store::prove_prefix(tr, &store_rows);
+    let bw = crate::dl::bitwise_prefix(tr, circuit, planes, Segment::And, and)?;
     tr.grind(0);
-    let weights = tr.challenges(4);
+    let weights = tr.challenges(5);
 
     // The existing cycle kernels each receive the shared challenge and keep their own running
     // claim. Scoped threads wait on the channels outside Rayon, leaving its workers available
     // to run the kernels even when using a one-worker pool.
-    let (point, next_vals, shift_vals, load_vals, store_vals) = std::thread::scope(|scope| {
+    let (point, next_vals, shift_vals, load_vals, store_vals, bw_vals) = std::thread::scope(|scope| {
         let (sh_pipe, sh_worker) = spawn(scope, |tr| {
             shift::prove_cycles(tr, &shift_rows, shift_cycle, &sh)
         });
@@ -50,32 +54,37 @@ pub(crate) fn prove(
         });
         let (st_pipe, st_worker) =
             spawn(scope, |tr| store::prove_cycles(tr, &store_rows, &nu, &st));
+        let (bw_pipe, bw_worker) = spawn(scope, |tr| crate::dl::bitwise_cycles(tr, &bw));
         let (point, next_vals) = {
             let mut joint = JointRounds {
                 tr,
                 weights: &weights,
-                peers: [sh_pipe, ld_pipe, st_pipe],
+                peers: [sh_pipe, ld_pipe, st_pipe, bw_pipe],
             };
             next::prove_cycles(&mut joint, circuit, planes, &next_check)
         };
         let shift = join(sh_worker);
         let load = join(ld_worker);
         let store = join(st_worker);
+        let bitwise = join(bw_worker);
         let (shift_point, shift_vals) = shift?;
         let (load_point, load_vals) = load?;
         let (store_point, store_vals) = store?;
-        if shift_point != point || load_point != point || store_point != point {
+        let (bw_point, bw_vals) = bitwise?;
+        if shift_point != point || load_point != point || store_point != point || bw_point != point {
             return Err(Error::Witness(
                 "shared cycle workers used different challenge points",
             ));
         }
-        Ok((point, next_vals, shift_vals, load_vals, store_vals))
+        Ok((point, next_vals, shift_vals, load_vals, store_vals, bw_vals))
     })?;
 
     tr.send(&shift_vals);
     tr.send(&load_vals);
     tr.send(&store_vals);
+    tr.send(&bw_vals);
     Ok(Outputs {
+        bitwise: bw.out(&point, bw_vals),
         next: next::finish_prove(tr, &next_check, &point, &next_vals),
         shift: shift::out(cols, &sh.small, point.clone(), shift_vals),
         load: load::out(cols, &ld.small, point.clone(), load_vals),
@@ -85,11 +94,13 @@ pub(crate) fn prove(
 
 pub(crate) fn verify(
     tr: &mut impl VerifierTr,
+    circuit: &Circuit,
     cols: &Columns,
     n: usize,
     next_claims: &[Claim],
     rx: &Claim,
     ly: &Claim,
+    and: &Claim,
 ) -> Result<Outputs> {
     let next_check = next::verify_prepare(tr, n, next_claims)?;
     let (shift_bit, shift_cycle) = check_point(rx, Segment::Rx, n)?;
@@ -102,12 +113,13 @@ pub(crate) fn verify(
     let (nu_t, nu_o) = nu.split_at(n);
     let inc = tr.recv(1)?[0];
     let (st, store_claim) = verify_rounds(tr, inc, store::SMALL_VARS, 2, grind)?;
+    let bw = crate::dl::verify_bitwise_prefix(tr, circuit, Segment::And, and)?;
 
     tr.check_grind(0)?;
-    let weights = tr.challenges(4);
+    let weights = tr.challenges(5);
     let claim = combine(
         &weights,
-        [next_check.claim(), shift_claim, load_claim, store_claim],
+        &[next_check.claim(), shift_claim, load_claim, store_claim, bw.claim()],
     );
     let (point, final_claim) = verify_rounds(tr, claim, n, DEGREE, grind_bits(DEGREE as u64))?;
     let shift_vals: [K; 3] = tr
@@ -122,6 +134,10 @@ pub(crate) fn verify(
         .recv(5)?
         .try_into()
         .map_err(|_| Error::Reject("shared store terminal length"))?;
+    let bw_vals: [K; 2] = tr
+        .recv(2)?
+        .try_into()
+        .map_err(|_| Error::Reject("shared bitwise terminal length"))?;
     let next_vals = tr.recv(3)?;
     let terminal = [
         next_check.terminal(&point, &next_vals),
@@ -135,11 +151,13 @@ pub(crate) fn verify(
         ),
         load::terminal(load_bit, load_cycle, &ld, &point, &load_vals),
         store::terminal(nu_o, nu_t, &st, &point, &store_vals),
+        bw.terminal(&point, &bw_vals),
     ];
-    if final_claim != combine(&weights, terminal) {
+    if final_claim != combine(&weights, &terminal) {
         return Err(Error::Reject("shared cycle final identity"));
     }
     Ok(Outputs {
+        bitwise: bw.out(&point, bw_vals),
         next: next::finish_verify(tr, &next_check, &point, &next_vals)?,
         shift: shift::out(cols, &sh, point.clone(), shift_vals),
         load: load::out(cols, &ld, point.clone(), load_vals),
@@ -147,10 +165,11 @@ pub(crate) fn verify(
     })
 }
 
-fn combine(weights: &[K], values: [K; 4]) -> K {
+fn combine(weights: &[K], values: &[K]) -> K {
+    assert_eq!(weights.len(), values.len());
     weights
         .iter()
-        .zip(values)
+        .zip(values.iter().copied())
         .fold(zero(), |sum, (&weight, value)| sum + weight * value)
 }
 
@@ -212,7 +231,7 @@ fn join<R>(worker: ScopedJoinHandle<'_, Result<R>>) -> Result<R> {
 struct JointRounds<'a, P> {
     tr: &'a mut P,
     weights: &'a [K],
-    peers: [RoundPipe; 3],
+    peers: [RoundPipe; 4],
 }
 
 impl<P: ProverTr> ProverTr for JointRounds<'_, P> {
@@ -224,6 +243,7 @@ impl<P: ProverTr> ProverTr for JointRounds<'_, P> {
         for (peer, &weight) in self.peers.iter().zip(&self.weights[1..]) {
             // A failed kernel closes its channel. The scope joins it and returns its error.
             if let Ok(message) = peer.messages.recv() {
+                assert!(message.len() <= DEGREE, "shared cycle member above degree {DEGREE}");
                 for (slot, coefficient) in combined.iter_mut().zip(message) {
                     *slot += weight * coefficient;
                 }
@@ -305,19 +325,23 @@ mod tests {
             &nexts,
             claim(Segment::Rx),
             claim(Segment::Ly),
+            claim(Segment::And),
         )
         .unwrap();
-        assert_eq!(tr.offsets.len(), 39 + 1 + f.n + 4);
+        // 39 Router local rounds, inc, 6 bitwise bit rounds, n shared rounds, 5 terminal sends.
+        assert_eq!(tr.offsets.len(), 39 + 1 + 6 + f.n + 5);
 
         let check = |bytes| {
             let mut v = jt::verifier(b"joint-cycle-test", bytes);
             verify(
                 &mut v,
+                &f.circuit,
                 &cols,
                 f.n,
                 &nexts,
                 claim(Segment::Rx),
                 claim(Segment::Ly),
+                claim(Segment::And),
             )?;
             v.finish()
         };

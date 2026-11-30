@@ -293,13 +293,14 @@ fn prove_stages_inner<P: ParGrind + Labeled>(
     let rx = pick_one(&mut pool, Segment::Rx)?;
     let ly = pick_one(&mut pool, Segment::Ly)?;
     let cols = router::Columns::new(c);
-    let (sh, ld, shared_store) = if schedule == Schedule::SharedCycles {
+    let (sh, ld, shared_store, shared_bitwise) = if schedule == Schedule::SharedCycles {
         _stage = crate::timing::span("stage.shared_cycles");
+        let and_claim = pick_one(&mut pool, Segment::And)?;
         let (sr, lr) = router::shift_load_rows(&cols, pub_.rom, wit.trace, wit.planes);
         let st = router::store_rows_pooled(&cols, pub_.rom, wit.trace, wit.planes);
-        let out = router::joint::prove(tr, c, wit.planes, &cols, (sr, lr, st), &nexts, &rx, &ly)?;
+        let out = router::joint::prove(tr, c, wit.planes, &cols, (sr, lr, st), &nexts, &rx, &ly, &and_claim)?;
         committed.extend(out.next.claims);
-        (out.shift, out.load, Some(out.store))
+        (out.shift, out.load, Some(out.store), Some(out.bitwise))
     } else {
         _stage = crate::timing::span("stage.next");
         committed.extend(next::prove(tr, c, wit.planes, n, &nexts)?.claims);
@@ -315,9 +316,14 @@ fn prove_stages_inner<P: ParGrind + Labeled>(
             router::shift::prove(tr, &cols, router::shift_rows(&cols, pub_.rom, wit.trace, wit.planes), &rx)?,
             router::load::prove(tr, &cols, router::load_rows(&cols, pub_.rom, wit.trace, wit.planes), &ly)?,
         );
-        (sh, ld, None)
+        (sh, ld, None, None)
     };
     pool.extend([sh.q_kind.clone(), sh.xa.clone(), ld.q_ld.clone()]);
+    // Shared schedule: the bitwise layer's claims on xa and b follow the Routers' (README 5.9.1).
+    let shared_bitwise = shared_bitwise.is_some_and(|bw| {
+        split(bw.claims, &mut committed, &mut pool);
+        true
+    });
     // 5a-5g: the M block (M11), unless the image has no M operation.
     mark("m.begin", tr);
     if pub_.m_block_skipped() {
@@ -374,8 +380,10 @@ fn prove_stages_inner<P: ParGrind + Labeled>(
         split(tree::prove(tr, wit.planes, map, &g)?, &mut committed, &mut pool);
     }
     _stage = crate::timing::span("stage.dl_a");
-    let and_claim = pick_one(&mut pool, Segment::And)?;
-    split(crate::dl::prove_bitwise(tr, c, wit.planes, Segment::And, &and_claim)?.claims, &mut committed, &mut pool);
+    if !shared_bitwise {
+        let and_claim = pick_one(&mut pool, Segment::And)?;
+        split(crate::dl::prove_bitwise(tr, c, wit.planes, Segment::And, &and_claim)?.claims, &mut committed, &mut pool);
+    }
     let a_claims = pick(&mut pool, &DL_A);
     split(crate::dl::prove_broadcast(tr, c, map, wit.planes, &DL_A, &a_claims)?.claims, &mut committed, &mut pool);
     _stage = crate::timing::span("stage.dl_b");
@@ -472,15 +480,20 @@ pub fn verify_with_schedule<V: VerifierTr + Labeled>(tr: &mut V, pub_: &Public, 
     let cols = router::Columns::new(c);
     let rx = pick_one(&mut pool, Segment::Rx)?;
     let ly = pick_one(&mut pool, Segment::Ly)?;
-    let (sh, ld, shared_store) = if schedule == Schedule::SharedCycles {
-        let out = router::joint::verify(tr, &cols, n, &nexts, &rx, &ly)?;
+    let (sh, ld, shared_store, shared_bitwise) = if schedule == Schedule::SharedCycles {
+        let and_claim = pick_one(&mut pool, Segment::And)?;
+        let out = router::joint::verify(tr, c, &cols, n, &nexts, &rx, &ly, &and_claim)?;
         committed.extend(out.next.claims);
-        (out.shift, out.load, Some(out.store))
+        (out.shift, out.load, Some(out.store), Some(out.bitwise))
     } else {
         committed.extend(next::verify(tr, n, &nexts)?.claims);
-        (router::shift::verify(tr, &cols, n, &rx)?, router::load::verify(tr, &cols, n, &ly)?, None)
+        (router::shift::verify(tr, &cols, n, &rx)?, router::load::verify(tr, &cols, n, &ly)?, None, None)
     };
     pool.extend([sh.q_kind.clone(), sh.xa.clone(), ld.q_ld.clone()]);
+    let shared_bitwise = shared_bitwise.is_some_and(|bw| {
+        split(bw.claims, &mut committed, &mut pool);
+        true
+    });
     // The M block. Without M operations there is none: g_m = 0 on every cycle (the ROM has no
     // mop bit), so mcov is the public zero column and Spartan's claim on it must be 0.
     if pub_.m_block_skipped() {
@@ -517,8 +530,10 @@ pub fn verify_with_schedule<V: VerifierTr + Labeled>(tr: &mut V, pub_: &Public, 
     for g in tree_groups(ra_a) {
         split(named_tree(tree::verify(tr, map, &g), "Trees A: product tree layer")?, &mut committed, &mut pool);
     }
-    let and_claim = pick_one(&mut pool, Segment::And)?;
-    split(crate::dl::verify_bitwise(tr, c, Segment::And, &and_claim)?.claims, &mut committed, &mut pool);
+    if !shared_bitwise {
+        let and_claim = pick_one(&mut pool, Segment::And)?;
+        split(crate::dl::verify_bitwise(tr, c, Segment::And, &and_claim)?.claims, &mut committed, &mut pool);
+    }
     let a_claims = pick(&mut pool, &DL_A);
     split(crate::dl::verify_broadcast(tr, c, map, &DL_A, &a_claims)?.claims, &mut committed, &mut pool);
     let b_claims = pick(&mut pool, &DL_B);
