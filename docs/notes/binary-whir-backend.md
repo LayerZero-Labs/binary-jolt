@@ -176,7 +176,9 @@ configuration:
 certified rows: rate 1/4, 2^-112.61 (2^15) .. 2^-111.43 (2^23) .. 2^-110.99 (2^32); rate 1/16, 2^-113.04 .. 2^-112.27.
 With grinding counted the union is 2^-128.6 .. 2^-126.7 for both sets. The policy is per site (every site ≤ 2^-128 per
 query after grinding); the sum is reported only, with no extra queries: it is consistent with BitZ's reported
-κ₀ = 2^-97.82 and the per-round ≥ 128-bit convention. Raising it would cost +13 queries at rate 1/4 or +8 at 1/16.
+κ₀ = 2^-97.82 and the per-round ≥ 128-bit convention. Bringing the union with grinding below 2^-128 at every certified
+row would take one more query in phases 3, 4, 5 and 7 at rate 1/4 (worst union 2^-128.04), or in phases 2, 3, 4 and 6
+at rate 1/16 (2^-128.10), at the same PoW: at most four more queries per opening.
 
 ## 5. Fields (W-C4)
 

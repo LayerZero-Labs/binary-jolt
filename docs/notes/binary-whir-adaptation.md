@@ -477,10 +477,13 @@ drops 4. Both then bind k = 4 variables and drop one domain bit per round, and s
 so from round 1 on the two protocols run the same codes. At rate 1/4 the codes have rates 2^-2, 2^-4, 2^-7, 2^-10,
 2^-13, 2^-16, 2^-19 (the rounds present depend on the size).
 
-**Derive at 129 bits, certify at 128.** Query counts and PoW bits are derived at a 129-bit target,
-t = ⌈(129 − 16)/−log₂(1.05√ρ)⌉ and g = ⌈129 + t·log₂(1.05√ρ)⌉, and every site is certified at 128. Derived at
-128, the least query margin would be 0.18 bits (round 3), minimal by construction and flipped by an agreement factor
-of 1.054 instead of 1.05; the extra bit makes every query site clear 128 by more than one bit:
+**Derive at 129 bits, certify at 128.** Query counts and PoW bits are derived at a 129-bit target and every site is
+certified at 128. The pinned values are t = ⌈(129 − 16)/−log₂(1.05√ρ)⌉ and g = ⌈129 + t·log₂(1.05√ρ)⌉; Plonky3's own
+derivation, which for a round's phase grinds against the query error plus the combination error γ (the final phase
+against the query error alone), gives the same integers on every certified row. Derived at 128, the least query
+margin would be 0.155 bits (the seventh phase, reached only at 2^32 carriers; 0.18 bits, round 3, below 2^32), minimal
+by construction and flipped by an agreement factor of 1.054 instead of 1.05; the extra bit makes every query site
+clear 128 by more than one bit:
 
 | rate (phase) | 2^-2 (1) | 2^-4 (2) | 2^-7 (3) | 2^-10 (4) | 2^-13 (5) | 2^-16 (6) | 2^-19 (7) |
 |---|---:|---:|---:|---:|---:|---:|---:|
