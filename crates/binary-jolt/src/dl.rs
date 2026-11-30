@@ -1677,6 +1677,20 @@ mod tests {
         assert!(verify_broadcast(&mut v, &f.circuit, &f.map, &segs, &bad).is_err());
     }
 
+    /// [`batch_depth`]'s automatic choice at the [`DEEP_TABLE_BYTES`] threshold (no override on this thread or in the
+    /// environment): a 5 GiB table (width 40 at 2^23 positions) is stored at depth 1, a 10 GiB one (width 80) one
+    /// challenge deeper at 5 GiB, and the depth stops at [`DEEP_MAX`] (width 32 at m = 29: 16 GiB stored).
+    #[test]
+    fn batch_depth_follows_the_table_threshold() {
+        if depth_override().is_some() {
+            eprintln!("BINARY_JOLT_DL_BATCH_DEPTH set: skipping the automatic depth test");
+            return;
+        }
+        assert_eq!(batch_depth(40, 24), 1);
+        assert_eq!(batch_depth(80, 24), 2);
+        assert_eq!(batch_depth(32, 29), DEEP_MAX);
+    }
+
     /// The broadcast batch stored deeper (G5 lane M1, [`batch_depth`]): DL-B's and DL-C's blocks with claims at two
     /// cycle points, proved with the batch stored after 1 .. 4 bound challenges, give the same proof bytes and output
     /// claims, and the verifier accepts them; the depth the sizes pick is 1 at this n.
