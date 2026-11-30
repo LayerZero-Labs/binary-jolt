@@ -76,8 +76,11 @@ the analysis states today:
     not gated: about 2^-97.8 for the worst admitted layout (the largest M table at 2^30 cycles) under WHIR or Akita.
 - **Binary WHIR and flock (hash-based).**
   - Status: not admitted.
-  - Model: the classical ROM for the Keccak-f[1600] duplex (the transcript); collision resistance of the Merkle hash
-    (Keccak-256 for WHIR, SHA-256 for flock); SHA3-256 statement digests.
+  - Model: the classical ROM for the Keccak-f[1600] duplex (the transcript); the Merkle hash (Keccak-256 for WHIR,
+    SHA-256 for flock, fixed-length inputs) modeled as a random oracle, the BCS16 compilation: a root fixes the word its
+    query log determines when the root is first absorbed, failing only on a collision or an inversion, about
+    (Q² + Q)/2^256 (collision resistance alone does not fix the word before the challenges the bounds are taken over;
+    the compilation's reduction is not priced); SHA3-256 statement digests.
   - WHIR: every Fiat–Shamir run of an opening on its certified rows (2^15 … 2^32 carriers) is at most 2^-128 per query.
   - flock: every Fiat–Shamir squeeze run of an opening on its certified rows (2^15 … 2^31 carriers; profiles slim,
     fast and P-UD) is at most 2^-128 per query, grinding counted (worst 2^-129.0, under P-UD). Slim and fast bind

@@ -70,8 +70,8 @@ with a typed error before the transcript (J14.4).
 | Byte | Backend | Code | Security section |
 |---|---|---|---|
 | 0 | Akita binary source (LaBinius), `wide-c-v1` rows | Akita (`experimental`); binary-jolt's `pcs/akita.rs` | the security report's PCS sections (`pcs-a.tex` … `pcs-suffix.tex` and `sis.tex` in `docs/security/sections/`): every PCS site ≤ 2^-128 per query, every SIS instance ≥ 169 modeled quantum bits |
-| 1 | binary WHIR | `pcs/hash/whir/` (`docs/notes/binary-whir-backend.md`) | the binary-field adaptation of WHIR's soundness (`docs/notes/binary-whir-adaptation.md`) and its site table (J10.5); Merkle hash collision resistance (256-bit digests, classical 128-bit claim) |
-| 2 | flock (binary Ligerito) | `pcs/flock/` (`docs/flock-backend.md`) | flock's soundness for its three profiles (P-UD; slim and fast with their precommitment binding; the soundness argument for this backend is not part of this release) and its site table (J10.5); Merkle hash collision resistance |
+| 1 | binary WHIR | `pcs/hash/whir/` (`docs/notes/binary-whir-backend.md`) | the binary-field adaptation of WHIR's soundness (`docs/notes/binary-whir-adaptation.md`) and its site table (J10.5); its Merkle hash (Keccak-256) modeled as a random oracle, the BCS16 compilation (256-bit digests, about (Q² + Q)/2^256, classical 128-bit claim; README 1) |
+| 2 | flock (binary Ligerito) | `pcs/flock/` (`docs/flock-backend.md`) | flock's soundness for its three profiles (P-UD; slim and fast with their precommitment binding; the soundness argument for this backend is not part of this release) and its site table (J10.5); its Merkle hash (SHA-256) modeled as a random oracle, the BCS16 compilation (README 1) |
 
 Every other byte value is refused by prover and verifier with a typed error before the transcript (J14.4). The
 backend's **profile** (WHIR's rate 1/4 or 1/16; flock's slim, fast or P-UD; the Merkle hash and leaf format) is part
