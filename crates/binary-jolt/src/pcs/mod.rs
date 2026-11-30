@@ -33,6 +33,9 @@ pub use select::*;
 /// The suite every backend passes.
 #[cfg(test)]
 pub(crate) mod conformance;
+/// The verifier on malformed proofs (every registered backend).
+#[cfg(all(test, any(feature = "pcs-akita", feature = "pcs-whir", feature = "pcs-flock")))]
+mod robustness;
 
 #[cfg(feature = "pcs-akita")]
 mod akita;
