@@ -235,7 +235,9 @@ pub fn opening(row: &SlotRow, packed_direct: usize) -> Vec<Op> {
         let k = cfg.recursive_ks[i];
         let level = i + 1;
         for j in 0..k {
-            ops.push(sq(2, SiteKey::Fold { level }));
+            // The level's first fold challenge follows the consistency glue's coefficient with nothing absorbed between
+            // them (Flock's verifier draws beta, then the loop's first `sample_f256`): one squeeze run.
+            ops.push(Op::Squeeze { n: 2, site: SiteKey::Fold { level }, joins: j == 0 });
             if level == rounds && j + 1 == k {
                 // Flock review m5: the round message after the final fold is checked by nothing; it is not sent.
                 ops.push(Op::Unsent { len: 2 });
@@ -284,7 +286,8 @@ pub fn ceil_log2_flock(n: usize) -> usize {
 /// The squeeze runs of a schedule: every squeeze starts a run, except a joined one, which belongs to the run of the
 /// squeeze before it (nothing the prover chooses comes between). Per site, in order of first appearance: the runs its
 /// squeezes belong to (each once, in order) and its number of squeezes. Two sites can share a run (L0's z₀ in the
-/// transport's); a site's two squeezes in one run (F2b's points) are one round of that site.
+/// transport's; a recursive level's first fold round in the consistency glue's run before it); a site's two squeezes
+/// in one run (F2b's points) are one round of that site.
 pub fn site_runs(ops: &[Op]) -> Vec<(SiteKey, Vec<usize>, u64)> {
     let mut out: Vec<(SiteKey, Vec<usize>, u64)> = Vec::new();
     let (mut run, mut next) = (None::<usize>, 0usize);

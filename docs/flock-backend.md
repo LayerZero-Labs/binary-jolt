@@ -168,11 +168,18 @@ dense tables, `factored_binding_claims_prove_the_same_bytes`), and the redundant
 
 **Per-squeeze-run accounting** (the Jolt spec's ledger, J10.5). A squeeze run is a squeeze and any squeeze joined to it
 (nothing the prover chooses in between). The export lists each site row's runs (`runs`) and each run's PoW
-(`run_grind_bits`; `pcs::flock::site_runs`). Rows that share a run add their errors in it. Only one run is shared: the
-transport's, which also holds L0's z_0. Its PoW is 8 bits for slim and fast, so the run stays at least 129 bits
-even if z_0 is charged as much as the batching (at 7 bits slim's run would be 2^-128.36). The test
-`every_squeeze_run_is_derived_at_129` and the checker check every run of every row (2^15..2^31, as the trace and as a
-precommitted slot) at 129.
+(`run_grind_bits`; `pcs::flock::site_runs`). Rows that share a run add their errors in it. Two kinds of run are shared.
+The transport's also holds L0's z_0; its PoW is 8 bits for slim and fast, so the run stays at least 129 bits even if
+z_0 is charged as much as the batching (at 7 bits slim's run would be 2^-128.36). Each consistency glue (into level
+l + 1) also holds level l + 1's first fold round: Flock's verifier draws the glue's coefficient and then the first fold
+challenge with nothing absorbed between them, so the fold round shares the glue's run and its PoW (a fold site's other
+rounds have none). The fold round is at most 2^-40 of the glue's error (2^-90 under P-UD), so slim's and fast's glue
+runs keep their 129.10 bits and more, and P-UD's, whose glue alone is 2^-129 with its one bit, are at most
+2^-129 (1 + 2^-90), less than 10^-26 bits below 129. The test `every_squeeze_run_is_derived_at_129` checks every run
+of every row (2^15..2^31, as the trace and as a precommitted slot) at 129 in f64, and
+`the_exported_runs_are_the_transcripts_squeeze_runs` checks the export's run membership against the schedule's
+absorptions. The imported exports (`docs/security/artifacts/backends/flock/`) and the checker's log predate the
+shared glue runs (they list the glue and the first fold round as two runs) and are to be re-exported.
 
 ## Security
 

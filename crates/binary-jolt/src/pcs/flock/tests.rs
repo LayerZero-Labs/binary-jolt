@@ -809,9 +809,13 @@ fn backend_ids_are_jolt_mode() {
 }
 
 /// J3's per-run accounting (spec review round 3 #6): the sites that share a squeeze run add their errors in it, and every run
-/// is derived at 129 with its PoW: every profile, every size 2^15..2^31, as the trace and as a precommitted slot. The
-/// transport's run also holds L0's z₀; with 8 bits it stays >= 129 even if z₀ were charged as much as the batching
-/// (slim at 7 bits: 2^-128.36). The rows' PoW is their run's.
+/// is derived at 129 with its PoW: every profile, every size 2^15..2^31, as the trace and as a precommitted slot. Two kinds
+/// of run hold two sites: the transport's also holds L0's z₀ (Johnson; with 8 bits it stays >= 129 even if z₀ were
+/// charged as much as the batching; slim at 7 bits: 2^-128.36), and each consistency glue also holds the next level's
+/// first fold round (nothing is absorbed between them). A site's PoW is the least of its runs' (a fold site's first round
+/// has the glue's PoW, its other rounds none). The fold round is at most 2^-40 of the glue's error (2^-90 under P-UD),
+/// so a P-UD glue run, whose glue alone is 2^-129 with its bit, is at most 2^-129 (1 + 2^-90): less than 10^-26 bits
+/// below 129 (the f64 sum rounds to the glue's term).
 #[test]
 fn every_squeeze_run_is_derived_at_129() {
     for kind in [ProfileKind::Slim, ProfileKind::Fast, ProfileKind::Ud] {
@@ -828,24 +832,82 @@ fn every_squeeze_run_is_derived_at_129() {
                 let (rows, grinds) = site_runs(&params).unwrap();
                 assert_eq!(rows.len(), sites.len());
                 let mut error = vec![0f64; grinds.len()];
-                let mut shared = 0;
-                for (site, runs) in sites.iter().zip(&rows) {
+                let mut members: Vec<Vec<usize>> = vec![Vec::new(); grinds.len()];
+                for (i, (site, runs)) in sites.iter().zip(&rows).enumerate() {
                     assert_eq!(runs.len() as u64, site.multiplicity, "{kind:?} 2^{log} {}", site.role);
+                    let least = runs.iter().map(|&r| grinds[r]).min().expect("a site has a run");
+                    assert_eq!(site.grind_bits, least, "{kind:?} 2^{log} {}: the least of its runs' PoW", site.role);
                     for &r in runs {
-                        assert_eq!(site.grind_bits, grinds[r], "{kind:?} 2^{log} {}: the run's PoW", site.role);
                         error[r] += site.error_log2().exp2();
+                        members[r].push(i);
                     }
                 }
+                let (mut transport, mut glue) = (0, 0);
                 for (r, (e, g)) in error.iter().zip(&grinds).enumerate() {
                     let bits = -e.log2() + f64::from(*g);
                     assert!(bits >= 129.0, "{kind:?} 2^{log} run {r}: {bits:.3} bits");
-                    if rows.iter().filter(|runs| runs.contains(&r)).count() > 1 {
-                        shared += 1;
+                    if members[r].len() < 2 {
+                        continue;
+                    }
+                    let roles: Vec<&str> = members[r].iter().map(|&i| sites[i].role.as_str()).collect();
+                    if roles.iter().any(|role| role.ends_with("transport batching")) {
+                        transport += 1;
                         // The transport's run with z0: still >= 129 with z0 charged as the batching.
                         assert!(-(2.0 * e).log2() + f64::from(*g) >= 129.0, "{kind:?} 2^{log} run {r}");
+                    } else {
+                        glue += 1;
+                        assert!(
+                            roles.len() == 2 && roles[0].contains("consistency glue into level") && roles[1].contains("fold rounds of level"),
+                            "{kind:?} 2^{log} run {r}: {roles:?}"
+                        );
+                        let (glue, fold) = (sites[members[r][0]].error_log2(), sites[members[r][1]].error_log2());
+                        let below = if kind == ProfileKind::Ud { 90.0 } else { 40.0 };
+                        assert!(fold <= glue - below, "{kind:?} 2^{log} run {r}: a fold round of 2^{fold:.1} beside 2^{glue:.1}");
                     }
                 }
-                assert_eq!(shared, usize::from(kind.f1()), "{kind:?} 2^{log}: the runs two sites share");
+                let levels = params.rows[0].1.verifier.recursive_steps;
+                assert_eq!((transport, glue), (usize::from(kind.f1()), levels), "{kind:?} 2^{log}: the runs two sites share");
+            }
+        }
+    }
+}
+
+/// The export's squeeze runs are the transcript's: walking a slot's schedule, a squeeze starts a run exactly when the prover
+/// has sent something since the squeeze before it (a message, or a proof-of-work nonce); public absorbs (labels, the cap,
+/// the binding answers already in the NARG), the derived target and the unsent final message are nothing the prover
+/// chooses. Every profile and row, with and without binding claims. Before the fix the schedule split every consistency
+/// glue from the next level's first fold, which follows it with nothing in between.
+#[test]
+fn the_exported_runs_are_the_transcripts_squeeze_runs() {
+    for kind in [ProfileKind::Slim, ProfileKind::Fast, ProfileKind::Ud] {
+        for log in LOG_MIN..=LOG_MAX {
+            let row = SlotRow::new(kind, log).unwrap();
+            for packed in [0, 2] {
+                let ops = schedule::opening(&row, packed);
+                let (mut expected, mut sent, mut next) = (Vec::new(), true, 0usize);
+                for op in &ops {
+                    match op {
+                        Op::Message { .. } | Op::Grind { .. } => sent = true,
+                        Op::Squeeze { .. } => {
+                            if sent {
+                                next += 1;
+                            }
+                            expected.push(next - 1);
+                            sent = false;
+                        }
+                        Op::Public(_) | Op::Derived { .. } | Op::Unsent { .. } => {}
+                    }
+                }
+                let (mut exported, mut next) = (Vec::new(), 0usize);
+                for op in &ops {
+                    if let Op::Squeeze { joins, .. } = *op {
+                        if !joins {
+                            next += 1;
+                        }
+                        exported.push(next - 1);
+                    }
+                }
+                assert_eq!(exported, expected, "{kind:?} 2^{log} with {packed} binding claims");
             }
         }
     }
