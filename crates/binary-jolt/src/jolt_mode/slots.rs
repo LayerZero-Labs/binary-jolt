@@ -4,7 +4,7 @@
 
 use super::params::{Backend, ProgramKey, ProgramMode, ProofParams, Refusal};
 use crate::columns::GLayout;
-use crate::pcs::{Carriers, KeyEnv, Layout, Lifetime, Pcs, PcsError, PcsResult, Precommitment, Role, SlotId, SlotInput, SlotSpec, TRACE};
+use crate::pcs::{Carriers, KeyEnv, Layout, Lifetime, Pcs, PcsError, PcsResult, Precommitment, ReusablePrecommitment, Role, SlotId, SlotInput, SlotSpec, TRACE};
 use crate::statement_jolt::JoltStatement;
 
 /// J10.1's slot ids: the program slot and the trusted-advice slot (the trace is J1's [`TRACE`], id 0).
@@ -277,12 +277,20 @@ pub fn precommit<B: Pcs>(
 /// opening moves its data), so the cache keeps one and hands out copies ([`PrecommitmentCache::issue`]); with binary
 /// WHIR a copy shares the codeword and the tree, so no proof encodes or hashes the slot again. The slot is kept
 /// resident between proofs (the key's default residency).
-pub struct PrecommitmentCache<B: Pcs> {
+///
+/// Under the default WHIR set the precommitted slots are at rate 1/16: their codewords are 4 times rate 1/4's, so a
+/// prover that runs [`precommit`] again for every proof pays that encode and hash each time. The per-proof saving of
+/// the smaller openings comes with the cache: commit once, then [`PrecommitmentCache::issue`] per proof.
+pub struct PrecommitmentCache<B: ReusablePrecommitment>
+where
+    B::Commitment: Clone,
+    B::ProverData: Clone,
+{
     pre: Precommitment<B>,
     encoding: Vec<u8>,
 }
 
-impl<B: Pcs> PrecommitmentCache<B>
+impl<B: ReusablePrecommitment> PrecommitmentCache<B>
 where
     B::Commitment: Clone,
     B::ProverData: Clone,
@@ -290,6 +298,12 @@ where
     /// Commits the slot once ([`precommit`]).
     pub fn new(spec: &SlotSpec, carriers: &[u128], env: &KeyEnv) -> PcsResult<Self> {
         let (pre, encoding) = precommit::<B>(spec, carriers, env)?;
+        Ok(PrecommitmentCache { pre, encoding })
+    }
+
+    /// Keeps a precommitment already made (by [`precommit`], or a program key's), with its encoding.
+    pub fn keep(pre: Precommitment<B>) -> PcsResult<Self> {
+        let encoding = B::encode(&pre.commitment)?;
         Ok(PrecommitmentCache { pre, encoding })
     }
 

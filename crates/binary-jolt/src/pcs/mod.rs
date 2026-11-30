@@ -544,9 +544,20 @@ pub struct Precommitment<B: Pcs> {
     pub data: B::ProverData,
 }
 
-/// A copy of the precommitment for another proof, for a backend whose prover data clones cheaply (binary WHIR's
-/// clone shares the codeword and the tree).
-impl<B: Pcs> Clone for Precommitment<B>
+/// A backend whose precommitment can serve several proofs: a clone of its prover data shares what an opening only
+/// reads (no copy, no re-encoding), no opening mutates state the clones share, and a handle whose data cannot be
+/// shared (a released slot) fails closed instead of corrupting the original. Each backend that implements it is
+/// reviewed for these three conditions (binary WHIR: `pcs::hash::whir`'s
+/// `per_role_two_proofs_from_one_precommitment_cache`); a `Clone` derive alone does not make a backend reusable.
+pub trait ReusablePrecommitment: Pcs
+where
+    Self::Commitment: Clone,
+    Self::ProverData: Clone,
+{
+}
+
+/// A copy of the precommitment for another proof, for a backend reviewed for it ([`ReusablePrecommitment`]).
+impl<B: ReusablePrecommitment> Clone for Precommitment<B>
 where
     B::Commitment: Clone,
     B::ProverData: Clone,

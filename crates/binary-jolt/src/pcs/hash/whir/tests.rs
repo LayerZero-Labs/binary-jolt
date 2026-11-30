@@ -864,7 +864,10 @@ fn per_role_refuses_a_rate_quarter_precommitment() {
     let proof: Keys<BinaryWhir<PerRole>> = Keys::new(Layout::new(vec![t, g]).unwrap(), &scratch());
     let quarter = commit(vec![t], true);
     assert_eq!((quarter[0], quarter[1], quarter[3]), (0x58, 2, 2), "a rate-1/4 precommitment of trusted advice");
-    assert!(BinaryWhir::<PerRole>::decode(&proof.vk, t.id, &quarter).is_err(), "a rate-1/4 C_T under per-role rates");
+    match BinaryWhir::<PerRole>::decode(&proof.vk, t.id, &quarter) {
+        Err(PcsError::Decode(why)) => assert!(why.contains("another rate") && why.contains("again"), "{why}"),
+        other => panic!("a rate-1/4 C_T under per-role rates: {:?}", other.map(|c| c.log_inv_rate)),
+    }
     let sixteenth = commit(vec![t], false);
     assert_eq!(sixteenth[3], 4, "the one-slot per-role layout commits at rate 1/16");
     assert_eq!(commit(vec![t, g], false), sixteenth, "slot-local: the same bytes under the proof's layout");

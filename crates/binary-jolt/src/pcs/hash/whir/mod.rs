@@ -460,6 +460,12 @@ pub fn encode_commitment(c: &WhirCommitment) -> PcsResult<Vec<u8>> {
     Ok(out)
 }
 
+/// Reviewed for reuse: a clone of [`WhirData`] shares the tree and the tables (Plonky3's `Arc`s; table writes copy on
+/// write), no opening mutates them, and [`release`] / [`restore`] need exclusive ownership (`Arc::get_mut`), so a
+/// shared released slot fails closed. A precommitment is committed at the default residency, kept. Evidence:
+/// `per_role_two_proofs_from_one_precommitment_cache`.
+impl<P: WhirProfile> crate::pcs::ReusablePrecommitment for BinaryWhir<P> {}
+
 impl<P: WhirProfile> Pcs for BinaryWhir<P> {
     const ID: BackendId = BackendId::BinaryWhir;
     type Params = WhirParams;
@@ -582,13 +588,20 @@ impl<P: WhirProfile> Pcs for BinaryWhir<P> {
     }
 
     /// The commitment of `slot`: its header, slot and shape checked against the key; a precommitment's OOD point
-    /// derived again from its root.
+    /// derived again from its root. A precommitment of the right role and size at another rate (one made under
+    /// rate 1/4 for every slot, read by the default per-role set) is refused with its own message.
     fn decode(vk: &WhirKey, slot: SlotId, bytes: &[u8]) -> PcsResult<WhirCommitment> {
         let spec = vk.slot(slot).map_err(|_| PcsError::Decode("a WHIR commitment of no slot of the layout"))?;
         let g = &spec.geometry;
         let pre = spec.precommitted();
         // A precommitment names its role, a per-proof commitment its slot.
         let (header, len, owner) = if pre { (PRE_HEADER, 68, role_byte(spec.spec.role)) } else { (HEADER, 36, slot.0) };
+        if pre && bytes.len() == len && bytes[0] == header && bytes[1] == owner && bytes[2] as usize == g.log && bytes[3] as usize != g.profile.log_inv_rate {
+            return Err(PcsError::Decode(
+                "a WHIR precommitment at another rate than this parameter set commits its role at (the default set \
+                 commits the program and trusted advice at rate 1/16): commit the program key or the trusted advice again",
+            ));
+        }
         if bytes.len() != len || bytes[0] != header || bytes[1] != owner || bytes[2] as usize != g.log || bytes[3] as usize != g.profile.log_inv_rate {
             return Err(PcsError::Decode("a WHIR commitment of another slot or shape"));
         }

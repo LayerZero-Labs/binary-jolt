@@ -22,6 +22,9 @@
 //! Driving: `cargo test --release --test corpus -- --ignored --exact corpus` with CORPUS_MANIFEST (lines
 //! `name<TAB>guest dir<TAB>fixture dir or -`), CORPUS_OUT (JSON lines, appended and flushed per entry) and CORPUS_SCRATCH (the
 //! backends' key scratch; default the test's tmp dir). CORPUS_RELEASE_CPU=1 opts in to G5 M2 (off by default).
+//! CORPUS_CACHE_PROOFS=k (binary WHIR default builds): k more proofs of the entry after the first, each from the same
+//! precommitments issued by a keep-mode cache (`jolt_mode::slots::PrecommitmentCache::issue`), timed
+//! (`cached_prove_ms`) and verified; their NARG strings must equal the first's.
 #![cfg(any(feature = "default-pcs-akita", feature = "default-pcs-whir", feature = "default-pcs-flock"))]
 
 use binary_jolt::jolt_eei::inline::Pure;
@@ -532,6 +535,7 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, scratch: &Path, f
             pre.push(cp.precommitment);
             (cp.slot, cp.log_carriers)
         });
+        let t = Instant::now();
         let c_t = if fixture.trusted_advice.is_empty() {
             None
         } else {
@@ -539,6 +543,24 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, scratch: &Path, f
             pre.push(p);
             Some(enc)
         };
+        // C_T's precommitment (the advice provider's work, once per trusted string); C_P's is in program_key_ms.
+        let trusted_precommit_ms = t.elapsed().as_millis();
+        let cache_proofs: usize = std::env::var("CORPUS_CACHE_PROOFS").ok().and_then(|k| k.parse().ok()).unwrap_or(0);
+        #[cfg(feature = "default-pcs-whir")]
+        let caches = if cache_proofs > 0 {
+            let issued: Vec<Precommitment<B>> = pre.clone();
+            issued
+                .into_iter()
+                .map(binary_jolt::jolt_mode::slots::PrecommitmentCache::<B>::keep)
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|e| error("cache", e.to_string()))?
+        } else {
+            Vec::new()
+        };
+        #[cfg(not(feature = "default-pcs-whir"))]
+        if cache_proofs > 0 {
+            return Err(error("cache", "CORPUS_CACHE_PROOFS needs a binary WHIR default build".into()));
+        }
         let t = Instant::now();
         let params = B::params(&parts.slots.pcs).map_err(|e| error("keys", e.to_string()))?;
         let m = binary_jolt::measure::scope("keys.prover_key", None);
@@ -550,7 +572,7 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, scratch: &Path, f
         let keys_ms = t.elapsed().as_millis();
         // M3: the proof owns G (freed at the opening) unless the negatives below prove these parts again.
         let neg = std::env::var("CORPUS_NEG").unwrap_or_default();
-        let g = neg.is_empty().then(|| parts.take_g());
+        let g = (neg.is_empty() && cache_proofs == 0).then(|| parts.take_g());
         // Opt-in and off by default (no memory saving may cost prover time): CORPUS_RELEASE_CPU=1 lets a driver that proves
         // once (no negatives, which prove the same parts again) free the CPU planes and trace columns after their
         // stages.
@@ -578,7 +600,23 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, scratch: &Path, f
                            "keys_ms": keys_ms, "prove_ms": prove_ms, "verify_ms": verify_ms,
                            // P1: the prover's preprocessing (the program key with C_P, then the PCS prover key), as
                            // classic Jolt's preprocessing is apart from its proving time.
-                           "prover_key_ms": prover_key_ms, "preprocess_ms": program_key_ms + prover_key_ms});
+                           "prover_key_ms": prover_key_ms, "preprocess_ms": program_key_ms + prover_key_ms,
+                           "trusted_precommit_ms": trusted_precommit_ms});
+        #[cfg(feature = "default-pcs-whir")]
+        if cache_proofs > 0 {
+            let mut cached = Vec::new();
+            for _ in 0..cache_proofs {
+                let issued: Vec<Precommitment<B>> = caches.iter().map(|c| c.issue()).collect();
+                let t = Instant::now();
+                let again = e2e::prove::<B>(&pk, &public, &witness, issued).map_err(|e| error("prove (cache)", e.to_string()))?;
+                cached.push(t.elapsed().as_millis());
+                e2e::verify_unadmitted::<B>(&vk, &public, c_t.as_deref(), &again).map_err(|e| error("verify (cache)", e.to_string()))?;
+                if again != narg {
+                    return Err(error("cache", "a proof from the cache is another NARG string".into()));
+                }
+            }
+            v["cached_prove_ms"] = json!(cached);
+        }
         if !measured.is_empty() {
             v["measure"] = binary_jolt::measure::json(&measured);
             // The process's peak so far: with the hooks on, /usr/bin/time's maximum understates it (review F2).
