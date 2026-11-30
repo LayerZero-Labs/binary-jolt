@@ -173,19 +173,18 @@ checkout at `44a878f0`) as such guest directories.
 
 **Coverage.** 158 public programs were run under each of the three backends (binary WHIR, Akita and flock), as a
 correctness check only, with identical results under all three. These runs were recorded for the initial release
-(`4f90ff1`), before binary WHIR's per-role default: WHIR ran at rate 1/4 for every slot. The per-role default changes
-only the entries with a precommitted slot, so those were run again under it: the 19 entries in committed-program mode
-or with trusted advice (the 12 Jolt examples named below, 2 synthetic edge programs, and 5 entries with trusted
-advice besides `merkle-tree`, which has both). 17 proved, including `merkle-tree` with all three slots, and 2 are
-refused by design (S1), as in the initial runs; none failed. Every other entry has the trace slot alone, whose proof
-is byte-identical under the per-role default by construction (the backend's tests pin it), so its result is
-unchanged. None fails unexpectedly.
-"Proved" means the proof verifies, and its outputs and panic flag equal those of a reference execution. The step
-count and the trace digest are recorded next to the verdict and compared with the reference's, without gating it; in
-the per-role re-run above, all 17 proved entries match both. To reproduce Jolt's example rows, record Jolt's examples at `44a878f0` with `tools/jolt-examples/dump.sh`
-and run the corpus driver on them (see Building and running). The test-guest rows were produced with guest programs
-and generators that are not part of this release; `tests/fixtures/` ships a subset of them as prebuilt ELFs, which the
-crate's tests use.
+(`4f90ff1`), with binary WHIR at rate 1/4 for every slot, its default. WHIR's opt-in per-role set (feature
+`whir-per-role`) changes only the entries with a precommitted slot, so those were also run under it: the 19 entries in
+committed-program mode or with trusted advice (the 12 Jolt examples named below, 2 synthetic edge programs, and 5
+entries with trusted advice besides `merkle-tree`, which has both). 17 proved, including `merkle-tree` with all three
+slots, and 2 are refused by design (S1), as in the initial runs; none failed. Every other entry has the trace slot
+alone, whose proof is byte-identical under the per-role set by construction (the backend's tests pin it), so its
+result is unchanged. None fails unexpectedly. "Proved" means the proof verifies, and its outputs and panic flag equal
+those of a reference execution. The step count and the trace digest are recorded next to the verdict and compared with
+the reference's, without gating it; in the per-role runs, all 17 proved entries match both. To reproduce
+Jolt's example rows, record Jolt's examples at `44a878f0` with `tools/jolt-examples/dump.sh` and run the corpus driver
+on them (see Building and running). The test-guest rows were produced with guest programs and generators that are not
+part of this release; `tests/fixtures/` ships a subset of them as prebuilt ELFs, which the crate's tests use.
 - **Jolt's examples** (at the compatibility pin `44a878f0`): 32 of 35 proved, 3 refused. `field-limbs` and
   `field-ops` use field-inline instructions, which are not supported. `overflow-stack` overflows its stack, so it has
   no valid trace.
@@ -209,7 +208,7 @@ crate's tests use.
 12 of the 32 proved Jolt examples are too large for full-program mode and prove in committed-program mode:
 `advice-demo`, `backtrace-std`, `hash-bench`, both `large-alloc` variants, `merkle-tree`, `modinv`,
 `p256-ecdsa-verify`, `recover-ecdsa` and the three `stdlib` examples. Under binary WHIR their program slot was opened
-at rate 1/4 in the initial runs and at rate 1/16 in the per-role re-run; the backend's per-role tests
+at rate 1/4 in the initial runs and at rate 1/16 in the per-role runs; the backend's per-role tests
 (`specs/binary-jolt/jolt/J10-slots.md`, J10.6) cover those openings too.
 
 ## Repository layout

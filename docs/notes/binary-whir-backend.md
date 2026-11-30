@@ -26,18 +26,18 @@ Certified rows: 2^15 ..= 2^32 carriers: both sizes `admits_n` asks for (N = 2^(n
 
 | set | type | rate | query phases (t, g), rounds 1.. then final |
 |---|---|---|---|
-| uniform rate 1/4 (`r2-k6-d4-f4-pow16-b129`) | `BinaryWhir<Quarter>` | 1/4 | (122, 16), (59, 16), (33, 16), (23, 16), (18, 14), (15, 11), (12, 16) |
-| uniform rate 1/16 (`r4-k6-d4-f4-pow16-b129`; smallest proofs, multi-GPU nodes) | `BinaryWhir<Sixteenth>` | 1/16 | (59, 16), (39, 15), (26, 14), (20, 11), (16, 11), (13, 13), (11, 15) |
-| default (binary-jolt's default hash backend; `pcs::hash::DefaultHash`) | `BinaryWhir<PerRole>` | per role: 1/16 for Program and TrustedAdvice, 1/4 for per-proof slots | each slot the phases of its rate, above |
+| default (binary-jolt's default hash backend; `pcs::hash::DefaultHash`): uniform rate 1/4 (`r2-k6-d4-f4-pow16-b129`) | `BinaryWhir<Quarter>` | 1/4 | (122, 16), (59, 16), (33, 16), (23, 16), (18, 14), (15, 11), (12, 16) |
+| optional uniform rate 1/16 (`r4-k6-d4-f4-pow16-b129`; smallest proofs, multi-GPU nodes) | `BinaryWhir<Sixteenth>` | 1/16 | (59, 16), (39, 15), (26, 14), (20, 11), (16, 11), (13, 13), (11, 15) |
+| opt-in per-role (`pcs::hash::PerRoleHash`; the default WHIR set under the Cargo feature `whir-per-role`) | `BinaryWhir<PerRole>` | per role: 1/16 for Program and TrustedAdvice, 1/4 for per-proof slots | each slot the phases of its rate, above |
 
-The default sets each slot's profile from its role, after `params::validate_slots` checks the layout against J10.1
+The per-role set sets each slot's profile from its role, after `params::validate_slots` checks the layout against J10.1
 (specs/binary-jolt/jolt/J10-slots.md, J10.3). The precommitted slots are committed once and opened in every proof, so
 rate 1/16 makes their openings smaller, while the trace, committed in every proof, keeps rate 1/4's cheaper
 commitment. Each slot is opened alone on its own row, as under a uniform set. A layout with a precommitted slot binds
 `params::protocol_r()`; a layout without one (the trace alone) binds `protocol_identity()`, so its proofs are the
 uniform rate-1/4 set's, byte for byte. A precommitment names its role, row and rate (§3.1), so it decodes under a set
-exactly when that set opens its role at that row and rate: a rate-1/4 one does not decode under the default, a
-uniform rate-1/16 one does.
+exactly when that set opens its role at that row and rate: under the per-role set a rate-1/4 one (the default's)
+does not decode and a uniform rate-1/16 one does.
 
 A geometry with R rounds uses the first R + 1 phases (R = 1 at 2^15, 2 at 2^16..2^19, 3 at 2^20..2^23, 4 at
 2^24..2^27, 5 at 2^28..2^31, 6 at 2^32; the exact schedule of every row is in the export).
@@ -150,7 +150,7 @@ into the commitment:
    C_P or of trusted advice C_T serves every proof that uses it (`w_c1_a_precommitment_serves_every_trace_size_and_layout`:
    the same bytes verify under a 2^23-trace layout and a 2^24-trace layout with advice, and, under the uniform
    rate-1/4 set, with the program at slot 3 and at slot 2). Which slot ids a parameter set admits is the set's rule:
-   the per-role default admits J10.1's ids only (`validate_slots`).
+   the per-role set admits J10.1's ids only (`validate_slots`).
 2. The commitment is `[0x58, role, L, R₀] ‖ root ‖ ã`. `decode` derives z again from the domain and the root.
 3. The seam's public absorb of `encode(c)` absorbs ã before any per-proof commitment and before the PIOP.
 4. The opening proves (z, ã) as ring-switch claim 2, exactly as for a per-proof slot (c = 2).
@@ -167,8 +167,8 @@ sites are not multiplied by ℓ₀. ã is bound by the seam's absorb (a differen
 precommitment is tied to binary WHIR and to its role, row and profile: `decode` refuses another role, size or rate,
 and the parameter set fixes one backend. It is portable by role and certified row: the bytes made for a role at a
 row under one profile decode wherever a parameter set admits that role at that row and profile. A C_P or C_T made
-under the uniform rate-1/16 set is therefore the same commitment under the per-role default, which opens those roles
-at rate 1/16, and the reverse; one made at rate 1/4 does not decode under the per-role default. Two slots of one role and size get the same point for the same root,
+under the uniform rate-1/16 set is therefore the same commitment under the per-role set, which opens those roles
+at rate 1/16, and the reverse; one made at rate 1/4 (under the default) does not decode under the per-role set. Two slots of one role and size get the same point for the same root,
 which needs nothing: the point only has to be fixed before the PIOP and independent of the committed word, and it is
 a function of the root. The seam is unchanged.
 

@@ -300,7 +300,7 @@ against "claim_lists": the producing stage of the claim behind each γ, α and V
   every backend per slot (trace,
   program, trusted advice on their raised rows), marks a layout `NotAdmitted` when a slot has no row, and reports
   the frontend plus the openings (`ledger-jolt.json` "shapes"/"backends", `gen-jolt-backends.tex`). WHIR's
-  per-role default (J10.3) is the backend entry `whir-R`, rate 1/16's precommitted rows with rate 1/4's trace rows;
+  opt-in per-role set (J10.3) is the backend entry `whir-R`, rate 1/16's precommitted rows with rate 1/4's trace rows;
   its layouts' opening totals and protocol_R are `ledger-jolt.json` "whir_R" and `gen-jolt-whir-r.tex` (J10.5). Under
   every backend the openings are one per slot (J10.4); a batched multi-slot opening is NotAdmitted until its theorem and
   per-layout site table exist. No frontend

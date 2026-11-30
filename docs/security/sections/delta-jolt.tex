@@ -143,7 +143,7 @@ WHIR and flock (slim, fast) bind a precommitted slot in the
 first form: the out-of-domain points are derived from the commitment itself and a slot-local precommitment identity
 $I_S$ (backend id, profile, the slot's role, its size and row descriptor; never the slot id or the proof's layout, so
 one program commitment serves every trace size, with or without trusted advice, at any slot id the parameter set
-admits for its role (WHIR's per-role default admits J10.1's ids only); the slot binding is the
+admits for its role (WHIR's per-role set admits J10.1's ids only); the slot binding is the
 seam's absorption of the precommitment in the per-proof transcript; J10.3). WHIR uses a transcript instance of its own
 over $I_S$ and the root; flock, two points from one random-oracle output over $I_S$ and
 the whole cap. The answers are part of the absorbed encoding, each priced by the backend's per-slot
@@ -220,7 +220,8 @@ commitment's commit-time exchange and the opening at its row).
 \input{sections/gen-jolt-backends.tex}
 \end{center}
 
-\paragraph{WHIR's per-role parameter set R.} WHIR's default parameter set commits and opens the precommitted slots
+\paragraph{WHIR's per-role parameter set R.} WHIR's default parameter set opens every slot at rate $1/4$. Its
+opt-in per-role parameter set R commits and opens the precommitted slots
 (program and trusted advice) at the certified rate-$1/16$ profile and every per-proof slot at rate $1/4$ (J10.3), so
 the row \texttt{whir-R} above reads its precommitted rows from the rate-$1/16$ export and its trace rows from the
 rate-$1/4$ export. R is not a batched opening: each slot is still opened alone, in layout order, by the per-slot

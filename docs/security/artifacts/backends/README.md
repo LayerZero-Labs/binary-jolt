@@ -38,7 +38,7 @@ records the file's SHA-256 (`ledger-jolt.json` `whir_R.first_sites`); the backen
 (`per_role_sites_match_the_imported_exports_field_by_field`) checks the live sites against the same file, so a change
 on either side fails the other's check.
 
-WHIR's default per-role parameter set (J10.3) has no export of its own: the ledger's `whir-R` entry reads the
+WHIR's opt-in per-role parameter set (J10.3) has no export of its own: the ledger's `whir-R` entry reads the
 precommitted rows from the rate-1/16 file and the trace rows from the rate-1/4 file, and
 `tests::per_role_sites_are_the_two_rates_rows` checks that the backend's sites for a per-role layout are exactly those
 rows. `tests::export_per_role_sites` (ignored) writes the sites of [P 2^15, T 2^15, G 2^28] for comparison.

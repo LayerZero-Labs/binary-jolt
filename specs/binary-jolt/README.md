@@ -42,8 +42,9 @@ Jolt-compatible parameter set) unless a section says otherwise:
 - **SIS (Akita only).** Every induced Module-SIS instance has at least 169 modeled quantum bits (Quantum169BitADPS16) at its malicious, verifier-enforced radius. This is a separate estimator assumption per instance; the estimator treats the ring as unstructured (the structured-ring caveat is in the security report). **Scope of the Akita+LaBinius claims:** per-query Fiat–Shamir at most 2^-128 with grinding and every SIS instance at least 169 modeled quantum bits; the composition (`thm:pcs`) proved, reviewed only by AI agents, for commitments of up to 2^26 carriers; the rows 2^27 … 2^32 in draft for review; no end-to-end bound; upstream Akita makes no security claim for this route.
 - **No end-to-end concrete claim.** No end-to-end concrete 128-bit theorem pricing the extractor's reduction loss is claimed. There is no aggregate-interactive target. The single-proof interactive error is computed in [fiat-shamir.md](fiat-shamir.md) and recomputed in the security report.
 - **One proof copy.**
-- **Hash backends: binary WHIR (the default: the trace at rate 1/4, the precommitted program and trusted advice at
-  rate 1/16 (J10.3); or one rate, 1/4 or 1/16, for every slot) and flock.** Not admitted.
+- **Hash backends: binary WHIR (the default, rate 1/4 for every slot; optionally rate 1/16 for every slot, or the
+  opt-in per-role set: the precommitted program and trusted advice at rate 1/16 and the trace at rate 1/4, J10.3)
+  and flock.** Not admitted.
   - *Model and assumptions.* The classical ROM for the Keccak-f[1600] overwrite duplex (the ideal-permutation reduction
     is not priced); collision resistance of the backend's Merkle hash for its binding (about Q²/2^256): Keccak-256 under
     WHIR, SHA-256 under flock; SHA3-256 statement digests ((Q_h + V)/2^256); no lattice assumption. WHIR's knowledge
@@ -57,7 +58,7 @@ Jolt-compatible parameter set) unless a section says otherwise:
     Q_A queries (every probe and retry included), against a verifier completing R, succeeds through a challenge with
     probability at most (Q_A + R)·2^-128, plus the Merkle and digest terms.
   - *Reported (union bound, not gated).* The single-proof interactive error under WHIR is 2^-110.10 (rate 1/4) /
-    2^-110.57 (the default per-role rates) / 2^-111.18 (rate 1/16) at (w_f, L, n_P, n_T) = (21, 24, 29, 22), n = 24,
+    2^-110.57 (the per-role set) / 2^-111.18 (rate 1/16) at (w_f, L, n_P, n_T) = (21, 24, 29, 22), n = 24,
     without M operations, 2^-103.74 at (n, ℓ, L) = (24, 17, 23) with M operations, and about 2^-97.81 for the worst
     admitted layouts (BitZ's κ₀), under each of the three.
   - *Not claimed.* End-to-end concrete soundness or knowledge soundness, an aggregate 2^-128, QROM or **any post-quantum
