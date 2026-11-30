@@ -153,7 +153,8 @@ per-proof commitment OOD. Outside that event at most one list member is consiste
 fixed when the commitment is (before any proof that uses it, so before the PIOP's first challenge), and the PIOP's
 sites are not multiplied by ℓ₀. ã is bound by the seam's absorb (a different ã changes every later challenge;
 `w_c1_precommitments_bind_their_ood_sample`), and a false ã is rejected by the opening's claim 2 (Lemma O4″). The
-precommitment is tied to binary WHIR and to this slot's parameters: `decode` refuses another slot, size or rate,
+precommitment is tied to binary WHIR and to this slot's parameters: `decode` refuses another role, size or rate (the
+encoding names the role, not the slot id, so the same bytes serve the program at any slot id),
 and the parameter set fixes one backend. Two slots of one role and size get the same point for the same root,
 which needs nothing: the point only has to be fixed before the PIOP and independent of the committed word, and it is
 a function of the root. The seam is unchanged.

@@ -713,9 +713,12 @@ that claim.
 
 ### 10.6 Several slots
 
-A layout with several slots (a precommitted program, trusted advice, the trace) is opened by one independent WHIR
-opening per slot, in layout order: each with its own two claims, its own ring switch and its own rounds. The errors
-add, site by site; each slot's sites are those of §7 for its own size. A batched opening of several codewords of
+A layout with several slots (a precommitted program, trusted advice, the trace) is opened by one separate WHIR
+opening per slot, in layout order, all on the proof's one transcript: each with its own two claims, its own ring
+switch and its own rounds. The errors add, site by site, by a union bound, which needs no independence between the
+slots; each slot's sites are those of §7 for its own size. A precommitment's OOD point is a function of its domain and
+root only (§10.5), so the same commitment used at another slot id or in another layout has the same point; it is
+charged once, when its root is first queried. A batched opening of several codewords of
 different sizes is not covered by this note.
 
 ### 10.7 The ledger of the protocol that runs
