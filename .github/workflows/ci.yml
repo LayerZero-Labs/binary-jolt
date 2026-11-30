@@ -43,6 +43,8 @@ jobs:
         working-directory: crates/binary-jolt
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - name: Toolchain (rust-toolchain.toml)
         run: rustup toolchain install && rustup show active-toolchain
       - name: CPU fingerprint (native builds must not be restored on a different CPU)
@@ -74,6 +76,8 @@ jobs:
         working-directory: crates/binary-jolt
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - name: CPU features (the WHIR backend needs VPCLMULQDQ with AVX2 on x86-64)
         run: |
           lscpu | grep -E '^(Model name|CPU\(s\))' || true
@@ -104,6 +108,8 @@ jobs:
         working-directory: crates/binary-jolt
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - name: Toolchain (rust-toolchain.toml)
         run: rustup toolchain install && rustup show active-toolchain
       - name: CPU fingerprint (native builds must not be restored on a different CPU)
@@ -136,6 +142,8 @@ jobs:
         working-directory: crates/binary-jolt
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - name: CPU
         run: |
           uname -m; sysctl -n machdep.cpu.brand_string || true
@@ -156,6 +164,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - name: links, version labels, placeholders
         run: python3 .github/scripts/doc_guardrails.py
 
