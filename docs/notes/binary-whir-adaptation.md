@@ -466,9 +466,11 @@ protocol is round-by-round sound with Π's errors ε_j unchanged, plus ε_OOD,0 
 opening's errors (O4, Thm 11).
 (b) Without it (no OOD, or an OOD drawn at opening time), the bound for each round of Π is ℓ₀·ε_j, ℓ₀ = ℓ(RS_(d₀,μ₀)).
 
-*Proof.* (a) Define the compiled state after z₀ as: 1 if two list members of f₀ agree at pow(z₀) (probability ≤
-ε_OOD,0, Lemma 9); otherwise Π's state for the unique member u with τ̃_u(pow(z₀)) = y₀, and 0 if there is none (then
-every list member fails the OOD claim, and the opening's errors apply to the OOD claim directly). The candidate u is
+*Proof.* (a) Define the compiled state right after the draw z₀ as: 1 if two list members of f₀ agree at pow(z₀)
+(probability ≤ ε_OOD,0, Lemma 9) or some list member has Π's state 1 (the maximum over the answers y₀ the prover may
+send). After y₀: 1 on the collision; otherwise Π's state for the unique member u with τ̃_u(pow(z₀)) = y₀, and 0 if
+there is none (then every list member fails the OOD claim, and the opening's errors apply to the OOD claim directly).
+The prover's answer can only lower the state, so the draw is charged only for the collision. The candidate u is
 fixed before Π's first challenge, so each of Π's rounds has error ε_j. At the end Π's state 0 means the final claim is
 false for u, and no other member satisfies the OOD constraint, so Thm 11's relation (some list member satisfies all
 constraints) fails and the opening's errors apply. (b) Without the OOD the state must be "Π's state is 1 for some list
