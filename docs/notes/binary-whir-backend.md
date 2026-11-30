@@ -128,8 +128,10 @@ the tape must be fully consumed. Then the next slot; then exact EOF.
 
 ### 3.1 Precommitted slots (W-C1)
 
-The seam absorbs a precommitment (the program at key generation, trusted advice from its provider) as a public message,
-`absorb_public(tag ‖ slot ‖ encode(c))`, before the per-proof commitments, and never calls `send_commitment` for it.
+The seam absorbs a precommitment (the program at key generation, trusted advice from its provider) as two public byte
+strings, each framed as a byte string and not written to the NARG: `absorb_public(tag ‖ slot)` with the tag
+`magnetar-pcs/precommitment` and the slot id (1 byte), then `absorb_public(encode(c))` (`seam::absorb_precommitment`;
+J13.1 item 2, J10.3), before the per-proof commitments, and never calls `send_commitment` for it.
 The analysis (§10.2, and §10.5 for precommitted slots) needs every committed slot's OOD sample fixed before the PIOP's first challenge. The backend puts it
 into the commitment:
 
