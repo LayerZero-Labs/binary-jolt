@@ -15,7 +15,7 @@ section 4(b)). 1810 other Jolt files are included unchanged. Every other file in
 | `.cargo/audit.toml` | drops the advisory exemption that only the removed signature-recovery example needed |
 | `.gitignore` | adds ignore patterns for local build outputs |
 | `Cargo.lock` | regenerated for the workspace changes |
-| `Cargo.toml` | workspace: adds binary-jolt's crates and features, declares the licence as `MIT OR Apache-2.0`, and points the Akita dependency at the binary-jolt-compatible branch |
+| `Cargo.toml` | workspace: adds binary-jolt's crates and features, declares the licence as `MIT OR Apache-2.0`, points the Akita dependency at the binary-jolt-compatible branch, and excludes the `third-party/jolt` submodule |
 | `README.md` | replaced by binary-jolt's README (Jolt's licensing statement is carried in NOTICE) |
 | `common/Cargo.toml` | marks the package `publish = false` |
 | `crates/jolt-akita/Cargo.toml` | marks the package `publish = false` |
