@@ -693,6 +693,72 @@ mod tests {
         (narg, wv, words)
     }
 
+    /// [`run_f`] under `schedule`: proves, verifies, and checks that the PCS claim is true (completeness).
+    fn run_sched(f: &Fixture, schedule: Schedule) -> (Vec<u8>, GClaim, Public<'_>) {
+        let private = [0u64; 16];
+        let words = f.pack(&private);
+        let pm = Box::leak(Box::new(twist::ram::public_memory(&crate::exec::Init::eei(&[0; 128], &[0; 128], &[]).unwrap())));
+        let public = f.public(pm);
+        let wit = Witness { stages: f.stages(&private), words: &words };
+        let mut p = jt::prover(b"frontend");
+        let wp = prove_with_schedule(&mut p, &public, &wit, schedule).expect("prove");
+        let narg = p.narg().to_vec();
+        let mut v = jt::verifier(b"frontend", &narg);
+        let wv = verify_with_schedule(&mut v, &public, schedule).expect("verify");
+        v.finish().unwrap();
+        assert_eq!(wp, wv);
+        assert_eq!(wv.v_g, mle(&mosaic::dense_g(&words), &wv.r_g), "the PCS claim is true");
+        (narg, wv, public)
+    }
+
+    /// Completeness of the shared schedule on traces that halt early (padding tails, with and without M operations,
+    /// and an M image with a tail before its last chunk): the proof verifies and ends in a true PCS claim, and the
+    /// padding-aware passes give the dense passes' bytes (the shared stage's workers take the caller's switch).
+    #[test]
+    fn shared_cycles_complete_on_padded_traces() {
+        let hole = (97u64..161)
+            .map(|seed| crate::testkit::fixture_words(11, crate::testkit::random_program_m(seed, (1 << 11) * 3 / 8, 4)))
+            .find(|f| f.planes.tail_chunks().end + 1 == f.planes.words)
+            .expect("an M fixture with a tail before its last chunk");
+        let fixtures = [
+            crate::testkit::fixture_words(10, crate::testkit::random_program(95, (1 << 10) / 8)),
+            crate::testkit::fixture_words(11, crate::testkit::random_program(96, (1 << 11) * 5 / 8)),
+            crate::testkit::fixture_words(11, crate::testkit::random_program_m(97, (1 << 11) * 3 / 8, 4)),
+            hole,
+        ];
+        for f in &fixtures {
+            assert!(!f.planes.tail_chunks().is_empty(), "the trace has a tail");
+            let (padded, gp, _) = run_sched(f, Schedule::SharedCycles);
+            crate::witness::DENSE_PASSES.with(|d| d.set(true));
+            let (dense, gd, _) = run_sched(f, Schedule::SharedCycles);
+            crate::witness::DENSE_PASSES.with(|d| d.set(false));
+            assert_eq!(gp, gd, "n={}: claim", f.n);
+            assert!(padded == dense, "n={}: proof bytes", f.n);
+        }
+    }
+
+    /// Soundness smoke test of the shared schedule, with and without M operations (the M fixture exercises the
+    /// zero-extended DL-M1 member, the lockstep trees and the two-point root): every tampered byte is rejected or
+    /// changes the final PCS claim (which the opening then has to match), and most are rejected outright.
+    #[test]
+    fn shared_cycles_reject_tampered_proofs() {
+        for f in [fixture(9, 94), fixture_m(10, 191)] {
+            let (narg, honest, public) = run_sched(&f, Schedule::SharedCycles);
+            let mut rejected = 0usize;
+            let positions: Vec<usize> = (0..narg.len()).step_by(5).collect();
+            for &pos in &positions {
+                let mut bad = narg.clone();
+                bad[pos] ^= 0x40;
+                let mut v = jt::verifier(b"frontend", &bad);
+                match verify_with_schedule(&mut v, &public, Schedule::SharedCycles).and_then(|w| v.finish().map(|_| w)) {
+                    Err(_) => rejected += 1,
+                    Ok(w) => assert_ne!(w, honest, "n={}: silent tamper at byte {pos}", f.n),
+                }
+            }
+            assert!(rejected * 10 >= positions.len() * 9, "n={}: most tampers rejected outright ({rejected}/{})", f.n, positions.len());
+        }
+    }
+
     fn run(n: usize, seed: u64) -> (Vec<u8>, GClaim, Vec<u128>) {
         run_f(&fixture(n, seed))
     }
