@@ -16,6 +16,8 @@ prover-only ones, each as one patch against the upstream commit. All other inclu
 | `merkle-tree/src/merkle_tree.rs` | adds the prover-only `MerkleTree::{take_leaves, put_leaves}`, so the WHIR prover can release the committed codeword between commitment and opening and restore a bit-identical re-encoding (no transcript, proof or verifier change) |
 | `sumcheck/src/ring_switch/bits/basis.rs` | the ring switch's coordinate buffer grows from 24 to 32 bytes, for a GF(2^256) challenge field |
 | `sumcheck/src/ring_switch/bits/deferred.rs` | adds the read-only accessor `DeferredWeight::into_folded_parts` |
+| `sumcheck/src/ring_switch/bits/claims.rs` | prover-only (`local-prover.diff`): the deferred prover computes the suffix banks of all the claims on one packing in one pass (`BitRingSwitch::suffix_bank_tensors_many`; the same banks bit for bit; no transcript, proof or verifier change) |
+| `sumcheck/src/ring_switch/bits/reduction.rs` | prover-only (`local-prover.diff`): the deferred bit ring switch's `BitRingSwitch::suffix_bank_tensors` computes the suffix banks from cache-sized tiles of the packing instead of a bank-major copy of the whole packing per claim, and adds `suffix_bank_tensors_many`, which does so for several claims in one pass (the same sums bit for bit; no transcript, proof or verifier change) |
 | `util/src/lib.rs` | a slice cast that builds on stable Rust 1.95 (no `maybe_uninit_slice`) |
 | `*/Cargo.toml` (24 manifests) | rewritten to stand alone: workspace fields resolved, path dependencies, no dev-dependencies, benches, examples or tests, `publish = false`, and a first line pointing to this file |
 | `README.md` | replaced: the vendoring notes |

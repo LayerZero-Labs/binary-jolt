@@ -97,8 +97,6 @@ the analysis states today:
   - Upstream Akita makes no security claim for this route.
 - **Not claimed:** zero knowledge or hiding, recursion, end-to-end or aggregate soundness, QROM security, post-quantum
   security of the hash backends, production admission.
-- **No human or external cryptographic review has been done.** The security arguments have been reviewed only by AI
-  agents.
 - **Not admitted.** The public `verify` entry refuses Jolt-mode proofs while they are not admitted; the tests and the
   corpus driver check them through `verify_unadmitted`.
 

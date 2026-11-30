@@ -241,7 +241,7 @@ mod tests {
     }
 
     /// The matrix's conformance entry: the default backend passes the suite on a trace slot of 2^19 carriers (a size
-    /// every backend admits; not 2^18, which `verifier_setup_cache_keeps_r3` needs to itself).
+    /// every backend admits).
     #[test]
     fn the_default_backend_passes_the_conformance_suite() {
         let dir = scratch("conformance");
