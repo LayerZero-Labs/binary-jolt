@@ -477,40 +477,54 @@ impl<P: WhirProfile> crate::pcs::ReusablePrecommitment for BinaryWhir<P> {
 /// refused at the entry points instead of being used. A certified row is derived once per process
 /// ([`certified_geometry`]).
 fn check_key<P: WhirProfile>(key: &WhirKey) -> PcsResult<()> {
-    let refused = || PcsError::NotAdmitted("a WHIR key of another parameter set: its rows or identity are not this set's".into());
-    P::validate(&key.layout)?;
-    if key.slots.len() != key.layout.slots().len() || key.slots.is_empty() {
-        return Err(refused());
-    }
-    let mut rows = Vec::with_capacity(key.slots.len());
-    for (slot, spec) in key.slots.iter().zip(key.layout.slots()) {
-        let geometry = certified_geometry(spec.log_carriers as usize, P::profile_for(spec))?;
-        if slot.spec != *spec || spec.live_carriers.is_some() || slot.geometry != geometry {
-            return Err(refused());
-        }
-        rows.push(geometry.identity().geometry);
-    }
+    let rows = check_rows::<P>(&key.layout, &key.slots)?;
     let identity = PcsIdentity {
         protocol: P::protocol(&key.layout),
         geometry: crate::pcs::layout_geometry(BackendId::BinaryWhir as u8, &key.layout, &rows),
         setup: key.slots[0].geometry.identity().setup,
     };
     if identity != key.identity {
-        return Err(refused());
+        return Err(PcsError::NotAdmitted("a WHIR key of another parameter set: its identity is not this set's".into()));
     }
     Ok(())
+}
+
+/// The layout is `P`'s (validated) and every slot's geometry is its certified row's at `P`'s profile for its role,
+/// field for field; returns the rows' digests in layout order. Keys and parameter objects are one type for every set,
+/// so both are checked this way before use.
+fn check_rows<P: WhirProfile>(layout: &Layout, slots: &[SlotGeometry]) -> PcsResult<Vec<[u8; 32]>> {
+    let refused = || PcsError::NotAdmitted("WHIR parameters of another parameter set: their rows are not this set's".into());
+    P::validate(layout)?;
+    if slots.len() != layout.slots().len() || slots.is_empty() {
+        return Err(refused());
+    }
+    let mut rows = Vec::with_capacity(slots.len());
+    for (slot, spec) in slots.iter().zip(layout.slots()) {
+        let profile = P::profile_for(spec);
+        if slot.spec != *spec || spec.live_carriers.is_some() || slot.geometry.profile != profile {
+            return Err(refused());
+        }
+        let geometry = certified_geometry(spec.log_carriers as usize, profile)?;
+        if slot.geometry != geometry {
+            return Err(refused());
+        }
+        rows.push(geometry.identity().geometry);
+    }
+    Ok(rows)
 }
 
 /// The certified row of 2^log carriers under `profile` ([`Geometry::new`], which re-derives the schedule and checks the
 /// pin), derived once per process and kept.
 fn certified_geometry(log: usize, profile: Profile) -> PcsResult<Geometry> {
-    static ROWS: OnceLock<std::sync::Mutex<std::collections::HashMap<(&'static str, usize), Geometry>>> = OnceLock::new();
+    // Keyed by the whole profile (tag, rate, folds, PoW budget, pins), not its tag: a profile that reuses a tag with
+    // other pins is derived (and refused) on its own.
+    static ROWS: OnceLock<std::sync::Mutex<std::collections::HashMap<(Profile, usize), Geometry>>> = OnceLock::new();
     let rows = ROWS.get_or_init(Default::default);
-    if let Some(row) = rows.lock().map_err(|_| PcsError::Setup("the certified-row cache".into()))?.get(&(profile.tag, log)) {
+    if let Some(row) = rows.lock().map_err(|_| PcsError::Setup("the certified-row cache".into()))?.get(&(profile, log)) {
         return Ok(row.clone());
     }
     let row = Geometry::new(log, profile)?;
-    rows.lock().map_err(|_| PcsError::Setup("the certified-row cache".into()))?.insert((profile.tag, log), row.clone());
+    rows.lock().map_err(|_| PcsError::Setup("the certified-row cache".into()))?.insert((profile, log), row.clone());
     Ok(row)
 }
 
@@ -558,7 +572,7 @@ impl<P: WhirProfile> Pcs for BinaryWhir<P> {
     /// ([`Self::row_digest`]), for one slot as for several.
     fn identity(params: &WhirParams) -> PcsResult<PcsIdentity> {
         let setup = params.slots.first().ok_or(PcsError::NotAdmitted("an empty layout".into()))?.geometry.identity().setup;
-        let rows: Vec<[u8; 32]> = params.slots.iter().map(|s| s.geometry.identity().geometry).collect();
+        let rows = check_rows::<P>(&params.layout, &params.slots)?;
         let geometry = crate::pcs::layout_geometry(BackendId::BinaryWhir as u8, &params.layout, &rows);
         Ok(PcsIdentity { protocol: P::protocol(&params.layout), geometry, setup })
     }
@@ -582,6 +596,7 @@ impl<P: WhirProfile> Pcs for BinaryWhir<P> {
 
     /// Every slot's sites in layout order (one independent opening each), prefixed by the slot when there are several.
     fn sites(params: &WhirParams, _env: &KeyEnv) -> PcsResult<Vec<Site>> {
+        check_rows::<P>(&params.layout, &params.slots)?;
         let many = params.slots.len() > 1;
         let mut out = Vec::new();
         for slot in &params.slots {
@@ -598,6 +613,7 @@ impl<P: WhirProfile> Pcs for BinaryWhir<P> {
     /// The encode and the tree; for a precommitted slot also its OOD point from the root and the answer. The
     /// commitment depends only on the carriers (no hint or shard plan changes a byte).
     fn commit(pk: &WhirKey, input: SlotInput<'_>) -> PcsResult<(WhirCommitment, WhirData)> {
+        check_key::<P>(pk)?;
         let slot = pk.slot(input.slot)?;
         let g = &slot.geometry;
         let words = {
@@ -685,6 +701,7 @@ impl<P: WhirProfile> Pcs for BinaryWhir<P> {
         data: &mut WhirData,
         _carriers: Option<&Carriers<'_>>,
     ) -> PcsResult<Absorbed> {
+        check_key::<P>(pk)?;
         let slot = pk.slot(commitment.slot)?;
         if slot.precommitted() || commitment.precommitted {
             return Err(PcsError::Witness("a precommitted slot is absorbed by the seam, not sent".into()));
@@ -739,18 +756,48 @@ impl<P: WhirProfile> Pcs for BinaryWhir<P> {
         if decoded != pre.commitment || pre.data.ood != pre.commitment.ood {
             return Err(PcsError::Witness(format!("slot {}: the precommitment's OOD sample is not its root's", pre.slot.0)));
         }
-        if <[u8; 32]>::from(pre.data.data.merkle_data.root()) != pre.commitment.root {
-            return Err(PcsError::Witness(format!("slot {}: the precommitment's prover data is another commitment's", pre.slot.0)));
-        }
-        // The tree's shape is the slot's row at its rate: a tree of another rate under a relabelled commitment is
-        // refused here, before the transcript, not inside the opening's Merkle queries.
-        use p3_commit::Mmcs as _;
-        let (rows, width, layers) = codeword_shape(&slot.geometry);
-        let tree = &*pre.data.data.merkle_data;
-        let leaves = mmcs().get_matrices(tree);
-        let kept = leaves.len() == 1 && p3_matrix::Matrix::height(leaves[0]) == rows && p3_matrix::Matrix::width(leaves[0]) == width;
-        if tree.num_layers() != layers || (!pre.data.released && !kept) || (pre.data.released && !leaves.is_empty()) {
-            return Err(PcsError::Witness(format!("slot {}: the precommitment's tree is not its row's shape at its rate", pre.slot.0)));
+        // The prover data is the commitment's and its row's at its rate: the tree's layers, its root, the committed
+        // matrix (rows and width) and the source words (one polynomial of 2^(log+1) words) for a kept slot, no leaves
+        // for a released one, and the tree spot-checked against the root. Checked here, before the transcript, under a
+        // panic guard (a malformed handle is refused, not a panic inside the opening's Merkle queries).
+        let refused = |why: &str| PcsError::Witness(format!("slot {}: the precommitment's {why}", pre.slot.0));
+        let g = &slot.geometry;
+        let (rows, width, layers) = codeword_shape(g);
+        let shape = catch_unwind(AssertUnwindSafe(|| -> Result<(), &'static str> {
+            use p3_commit::Mmcs as _;
+            let tree = &*pre.data.data.merkle_data;
+            if tree.num_layers() != layers {
+                return Err("tree is not its row's shape at its rate");
+            }
+            if <[u8; 32]>::from(tree.root()) != pre.commitment.root {
+                return Err("prover data is another commitment's");
+            }
+            let mmcs = mmcs();
+            let leaves = mmcs.get_matrices(tree);
+            if pre.data.released {
+                return if leaves.is_empty() { Ok(()) } else { Err("released data still holds its codeword") };
+            }
+            if leaves.len() != 1 || p3_matrix::Matrix::height(leaves[0]) != rows || p3_matrix::Matrix::width(leaves[0]) != width {
+                return Err("tree is not its row's shape at its rate");
+            }
+            let table = pre.data.data.table(0);
+            if table.num_polys() != 1 || table.num_variables() != g.words_log {
+                return Err("source words are not its row's size");
+            }
+            let commitment = Root::new(vec![pre.commitment.root]);
+            let dims = [p3_matrix::Dimensions { width, height: rows }];
+            for index in [0, rows / 3, rows / 2, rows - 1] {
+                let opening = mmcs.open_batch(index, tree);
+                if mmcs.verify_batch(&commitment, &dims, index, (&opening).into()).is_err() {
+                    return Err("tree does not open to its root");
+                }
+            }
+            Ok(())
+        }));
+        match shape {
+            Ok(Ok(())) => {}
+            Ok(Err(why)) => return Err(refused(why)),
+            Err(_) => return Err(refused("tree is malformed")),
         }
         Ok(())
     }

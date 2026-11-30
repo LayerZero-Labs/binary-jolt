@@ -1053,6 +1053,7 @@ fn per_role_opening_regions_cannot_be_swapped_dropped_or_repeated() {
     for (bad, what) in [
         ([head, ot, op, og].concat(), "the program's and trusted advice's openings swapped"),
         ([head, op, og].concat(), "trusted advice's opening dropped"),
+        ([head, ot, og].concat(), "the program's opening dropped"),
         ([head, op, op, og].concat(), "the program's opening repeated in trusted advice's place"),
         ([head, ot, ot, og].concat(), "trusted advice's opening repeated in the program's place"),
         ([head, op, ot].concat(), "the trace's opening dropped"),
@@ -1252,15 +1253,16 @@ fn per_role_sites_match_the_imported_exports_field_by_field() {
                 }
             }
             if i == 0 && spec.lifetime != Lifetime::Proof {
-                // The exact strings the ledger publishes for a precommitted slot's first site (ledger_jolt.py
-                // WHIR_PRE_ROLE, WHIR_PRE_REF) and for the export's per-proof one (WHIR_OOD_ROLE, WHIR_OOD_REF).
-                assert_eq!(role, "precommitment OOD, point from the root (random oracle), uniform in EF^mu0");
-                assert_eq!(
-                    got["reference"],
-                    "binary-whir-adaptation §10.5: z from a random oracle on (backend id, profile, rows, carrier count, role, root), fixed at commit time; per query"
-                );
-                assert_eq!(want["role"], "commitment OOD, uniform point of EF^mu0");
-                assert_eq!(want["reference"], "binary-whir-adaptation §10.2, Lemma 9's remark: a uniform point of EF^mu0");
+                // The first sites the ledger publishes for a precommitted slot and for the export's per-proof row,
+                // from the fixture `ledger_jolt.py` reads too (one source for both sides).
+                let fixture: serde_json::Value = serde_json::from_str(
+                    &std::fs::read_to_string(root.join("../backends/whir/whir-r-first-sites.json")).expect("the first-site fixture"),
+                )
+                .unwrap();
+                assert_eq!(role, fixture["precommitted"]["role"], "the precommitted first site's role");
+                assert_eq!(got["reference"], fixture["precommitted"]["reference"], "the precommitted first site's reference");
+                assert_eq!(want["role"], fixture["per_proof"]["role"], "the export's first site's role");
+                assert_eq!(want["reference"], fixture["per_proof"]["reference"], "the export's first site's reference");
             } else {
                 assert_eq!(role, want["role"].as_str().unwrap(), "slot {}, site {i}", spec.id.0);
                 assert_eq!(got["reference"], want["reference"], "slot {}, site {i}: reference", spec.id.0);
@@ -1322,4 +1324,92 @@ fn per_role_refuses_relabelled_precommitment_data() {
         Err(PcsError::Witness(why)) => assert!(why.contains("tree is not its row's shape"), "{why}"),
         other => panic!("relabelled rate-1/4 data at the per-role prover: {:?}", other.map(|_| ())),
     }
+}
+
+
+/// The certified-row cache is keyed by the whole profile: a parameter set that reuses rate 1/4's tag with other pins
+/// is refused, its keys included, whether the cache already holds rate 1/4's row (warm) or not (cold).
+#[test]
+fn per_role_row_cache_is_keyed_by_the_whole_profile() {
+    struct Drifted;
+    impl WhirProfile for Drifted {
+        const PROFILE: Profile = Profile { pinned: &[(121, 16), (59, 16), (33, 16), (23, 16), (18, 14), (15, 11), (12, 16)], ..Profile::QUARTER };
+    }
+    // An odd size no other test uses, so the first check runs on a cold cache.
+    let layout = Layout::trace(31);
+    let quarter = BinaryWhir::<Quarter>::verifier_key(&BinaryWhir::<Quarter>::params(&layout).unwrap(), &KeyEnv { scratch: &scratch() }).unwrap();
+    assert!(check_key::<Drifted>(&quarter).is_err(), "cold: rate 1/4's key under a same-tag profile");
+    check_key::<Quarter>(&quarter).unwrap();
+    assert!(check_key::<Drifted>(&quarter).is_err(), "warm: rate 1/4's key under a same-tag profile");
+    assert!(BinaryWhir::<Drifted>::params(&layout).is_err());
+}
+
+/// The precommitment check reads the prover data's source words as well as the tree: rate 1/4 at 2^17 carriers and
+/// rate 1/16 at 2^15 commit matrices of the same shape (2^14 rows of 64 words, 15 layers), so rate-1/4 data of a 2^17
+/// slot relabelled as a 2^15 rate-1/16 commitment is refused on its word count, not inside the opening.
+#[test]
+fn per_role_refuses_relabelled_data_of_an_equal_shape() {
+    let [_, t, g] = j10_1(15, 15, LOG);
+    let proof: Keys<BinaryWhir<PerRole>> = Keys::new(Layout::new(vec![t, g]).unwrap(), &scratch());
+    let big = SlotSpec { log_carriers: 17, ..t };
+    let quarter: Keys<BinaryWhir<Quarter>> = Keys::new(Layout::new(vec![big]).unwrap(), &scratch());
+    let words = conformance::carriers(17, 0x17);
+    let (q_commitment, mut q_data) = BinaryWhir::<Quarter>::commit(&quarter.pk, SlotInput::new(t.id, Carriers::Borrowed(&words))).unwrap();
+    let slot = proof.pk.slot(t.id).unwrap();
+    assert_eq!(codeword_shape(&slot.geometry), codeword_shape(&quarter.pk.slot(t.id).unwrap().geometry), "the same committed shape");
+    let ood = Some(Ood { z: precommitment_point(slot, &q_commitment.root).unwrap(), answer: EF::ONE });
+    q_data.ood = ood.clone();
+    let relabelled = WhirCommitment { log: 15, log_inv_rate: slot.geometry.profile.log_inv_rate as u8, ood, ..q_commitment };
+    let bytes = BinaryWhir::<PerRole>::encode(&relabelled).unwrap();
+    assert_eq!(BinaryWhir::<PerRole>::decode(&proof.vk, t.id, &bytes).unwrap(), relabelled, "the relabelled bytes are consistent");
+    let pre = crate::pcs::Precommitment::<BinaryWhir<PerRole>> { slot: t.id, commitment: relabelled, data: q_data };
+    match BinaryWhir::<PerRole>::check_precommitment(&proof.pk, &pre) {
+        Err(PcsError::Witness(why)) => assert!(why.contains("source words are not its row's size"), "{why}"),
+        other => panic!("equal-shape relabelled data at the per-role prover: {:?}", other.map(|_| ())),
+    }
+}
+
+/// Malformed precommitment handles are refused by the check before the transcript, not inside the opening: a kept
+/// handle whose codeword was taken out of its tree, and a released handle that still holds its codeword.
+#[test]
+fn per_role_refuses_malformed_precommitment_handles() {
+    let [_, t, g] = j10_1(15, 15, LOG);
+    let proof: Keys<BinaryWhir<PerRole>> = Keys::new(Layout::new(vec![t, g]).unwrap(), &scratch());
+    let words = conformance::carriers(15, 0x4D);
+    let commit = || BinaryWhir::<PerRole>::commit(&proof.pk, SlotInput::new(t.id, Carriers::Borrowed(&words))).unwrap();
+    let check = |commitment: WhirCommitment, data: WhirData| {
+        BinaryWhir::<PerRole>::check_precommitment(&proof.pk, &crate::pcs::Precommitment { slot: t.id, commitment, data })
+    };
+    let (commitment, data) = commit();
+    check(commitment, data).expect("the honest precommitment");
+    let (commitment, mut data) = commit();
+    let _ = std::sync::Arc::get_mut(&mut data.data.merkle_data).unwrap().take_leaves();
+    assert!(matches!(check(commitment, data), Err(PcsError::Witness(_))), "a kept handle without its codeword");
+    let (commitment, mut data) = commit();
+    data.released = true;
+    assert!(matches!(check(commitment, data), Err(PcsError::Witness(_))), "a released handle that still holds its codeword");
+}
+
+/// On a layout with no precommitted slot the prover checks its key too: under per-role rates, a rate-1/16 key and a key
+/// whose trace row was altered (its word count) are refused at the commitment, before any transcript byte, and
+/// parameter objects of another set are refused by the identity and the site table.
+#[test]
+fn per_role_trace_only_prover_and_params_refuse_another_sets_rows() {
+    let layout = Layout::trace(LOG);
+    let k = keys::<PerRole>();
+    let sixteenth = BinaryWhir::<Sixteenth>::verifier_key(&BinaryWhir::<Sixteenth>::params(&layout).unwrap(), &KeyEnv { scratch: &scratch() }).unwrap();
+    let mut altered = k.pk.clone();
+    altered.slots[0].geometry.words_log += 1;
+    for (what, key) in [("a rate-1/16 key", sixteenth), ("an altered words_log", altered)] {
+        let bad: Keys<BinaryWhir<PerRole>> = Keys { pk: key.clone(), vk: key, layout: layout.clone() };
+        let (instance, pre) = conformance::instance(&k, 0x6E);
+        let proved = catch_unwind(AssertUnwindSafe(|| conformance::prove(&bad, &instance, pre, conformance::Lie::None)));
+        assert!(matches!(proved, Ok(Err(_))), "{what}: the trace-only prover did not refuse cleanly");
+        let words = conformance::carriers(LOG, 1);
+        assert!(matches!(BinaryWhir::<PerRole>::commit(&bad.pk, SlotInput::new(crate::pcs::TRACE, Carriers::Borrowed(&words))), Err(PcsError::NotAdmitted(_))), "{what}");
+    }
+    let [_, t, g] = j10_1(15, 15, LOG);
+    let quarter_params = BinaryWhir::<Quarter>::params(&Layout::new(vec![t, g]).unwrap()).unwrap();
+    assert!(BinaryWhir::<PerRole>::identity(&quarter_params).is_err(), "rate 1/4's parameters under per-role rates: identity");
+    assert!(BinaryWhir::<PerRole>::sites(&quarter_params, &KeyEnv { scratch: &scratch() }).is_err(), "rate 1/4's parameters under per-role rates: sites");
 }

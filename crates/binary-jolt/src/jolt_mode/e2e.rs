@@ -221,6 +221,11 @@ fn prove_on<B: Pcs>(
 ) -> Result<(Vec<u8>, Sizes)> {
     check_before_transcript(key, pub_, slots)?;
     check_precommitments(pub_, &pre)?;
+    // The backend's own check of each precommitment (its encoding under the key, its prover data's OOD sample and
+    // tree), before the transcript starts.
+    for p in &pre {
+        B::check_precommitment(key, p)?;
+    }
     // The whole proof's scope (`crate::measure`): its peak covers every phase; the NARG starts empty.
     let total = crate::measure::scope("prove", Some(0));
     let ch = jt::jolt_prover(&instance(key, pub_)?);
@@ -643,6 +648,12 @@ mod tests {
         assert!(r_narg == q_narg, "the trace slot's NARG string under per-role rates");
         let hex = |b: &[u8]| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
         use sha2::Digest;
+        // The base revision's (rate 1/4 for every slot) values for Jolt's fibonacci example at 44a878f0 on the input 50:
+        // a framing change common to both sets cannot leave this test green.
+        assert_eq!(hex(&sha2::Sha256::digest(&elf)), "05fc85263c10f16d6c4e9f1888673ef5d3f04e9d8393f168bc8f464f02077f3b", "the pinned example's ELF");
+        assert_eq!(fixture.input, [50], "the pinned example's input (a postcard u32)");
+        assert_eq!(hex(&q_digest), "24d15fb7f311b53de98c1ff75a1208227ec0a4fb7893a52e1a7fb5ecee7ab09b", "the base revision's statement digest");
+        assert_eq!((hex(&sha2::Sha256::digest(&q_narg)), q_narg.len()), ("0f5fb820dca906660eff07960645c72a384d533c706f4f94ffd9acdaf1ab0788".to_string(), 246403), "the base revision's NARG");
         eprintln!("I1 fibonacci trace slot: statement {} NARG sha256 {} ({} bytes), the same under both sets", hex(&r_digest), hex(&sha2::Sha256::digest(&r_narg)), r_narg.len());
     }
 

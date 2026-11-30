@@ -166,18 +166,21 @@ fn set_residency(_: &mut <B as Pcs>::ProverKey) -> Result<(), String> {
 /// parts of the same run with it: the statement carries C_T's digest under the parameter set's backend byte, the
 /// advice part its trusted term, the slots the trusted slot (before the trace) and the witness T's carriers (as
 /// I1-13's end-to-end test with trusted advice). Returns the precommitment and C_T's encoding.
-fn add_trusted(parts: &mut Parts, trusted: &[u8], env: &KeyEnv) -> Result<(Precommitment<B>, Vec<u8>), String> {
+fn add_trusted(parts: &mut Parts, trusted: &[u8], env: &KeyEnv) -> Result<(Precommitment<B>, Vec<u8>, u128), String> {
     let t = TrustedAdvice::new(trusted, parts.key.config.max_trusted_advice_size).map_err(|e| e.to_string())?;
     let log = committed_log::<B>(TRUSTED, Role::TrustedAdvice, Lifetime::Trusted, t.n_t()).map_err(|e| e.to_string())?;
     let carriers = t.carriers(log).map_err(|e| e.to_string())?;
+    let t0 = Instant::now();
     let (pre, encoding) = precommit::<B>(&trusted_slot_spec(log), &carriers, env).map_err(|e| e.to_string())?;
+    // C_T's commitment alone (the advice provider's one-time work), not the statement and witness updates below.
+    let precommit_ms = t0.elapsed().as_millis();
     parts.statement.trusted_advice = Some(trusted_digest(parts.params.backend as u8, &encoding));
     let d_u = d_u_byte(parts.statement.d_u);
     parts.advice = AdvicePublic::new(&parts.key.config, parts.params.l_ram, d_u, true).map_err(|e| e.to_string())?;
     parts.advice_w.trusted = trusted.to_vec();
     parts.slots = SlotLayout::kind1::<B>(&parts.key, &parts.params, &parts.statement).map_err(|e| format!("{e:?}"))?;
     parts.slots_w.trusted = Some(carriers);
-    Ok((pre, encoding))
+    Ok((pre, encoding, precommit_ms))
 }
 
 /// I1-19's invalid-statement and invalid-witness checks at the entry's own shape (CORPUS_NEG, a comma list):
@@ -535,16 +538,16 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, scratch: &Path, f
             pre.push(cp.precommitment);
             (cp.slot, cp.log_carriers)
         });
-        let t = Instant::now();
+        // C_T's precommitment alone (the advice provider's work, once per trusted string); C_P's is in program_key_ms.
+        let mut trusted_precommit_ms = 0;
         let c_t = if fixture.trusted_advice.is_empty() {
             None
         } else {
-            let (p, enc) = add_trusted(&mut parts, &fixture.trusted_advice, &env).map_err(|e| error("C_T", e))?;
+            let (p, enc, ms) = add_trusted(&mut parts, &fixture.trusted_advice, &env).map_err(|e| error("C_T", e))?;
+            trusted_precommit_ms = ms;
             pre.push(p);
             Some(enc)
         };
-        // C_T's precommitment (the advice provider's work, once per trusted string); C_P's is in program_key_ms.
-        let trusted_precommit_ms = t.elapsed().as_millis();
         let cache_proofs: usize = std::env::var("CORPUS_CACHE_PROOFS").ok().and_then(|k| k.parse().ok()).unwrap_or(0);
         #[cfg(feature = "default-pcs-whir")]
         let caches = if cache_proofs > 0 {

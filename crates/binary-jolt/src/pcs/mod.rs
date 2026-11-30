@@ -634,10 +634,11 @@ pub trait Pcs: Sized + 'static {
     /// The commitment of `slot` that `bytes` encode; fails on any non-canonical encoding or another shape.
     fn decode(vk: &Self::VerifierKey, slot: SlotId, bytes: &[u8]) -> PcsResult<Self::Commitment>;
 
-    /// Checks a precommitment handed to the prover against this key, before the transcript: its commitment is one
-    /// this key opens for the slot (shape, rate, role) and its prover data is that commitment's. A precommitment made
-    /// under another parameter set is refused here, with a typed error, not inside its opening. Default: nothing to
-    /// check.
+    /// Checks a precommitment handed to the prover against this key: its commitment is one this key opens for the
+    /// slot (shape, rate, role) and its prover data is that commitment's. The kind-1 prover calls it before its
+    /// transcript exists (`jolt_mode::e2e`); the seam calls it again before its first precommitment absorb, for every
+    /// other caller. A precommitment made under another parameter set is refused here, with a typed error, not inside
+    /// its opening. Default: nothing to check.
     fn check_precommitment(_pk: &Self::ProverKey, _pre: &Precommitment<Self>) -> PcsResult<()>
     where
         Self: Sized,

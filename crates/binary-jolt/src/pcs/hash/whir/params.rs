@@ -62,7 +62,7 @@ pub const CERTIFIED_LOGS: std::ops::RangeInclusive<usize> = 15..=32;
 
 /// A WHIR schedule: log inverse rate R, first fold k0 dropping `first_reduction` domain bits, later folds `fold`
 /// dropping one, the query PoW budget, and the pinned query phases (rounds 1.., then the final one) as (t, g).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Profile {
     pub tag: &'static str,
     pub log_inv_rate: usize,
