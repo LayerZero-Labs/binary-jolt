@@ -7,7 +7,8 @@ program and trusted-advice slots, the RAM size L, and the EEI registry sites (th
 round, the region check's rho_z, the final-RAM point). Everything else is the RV64IMAC protocol's, site for site
 (asserted). Self-checks: every site and every squeeze run within 2^-128 per query on the grid of `check_grid`; the
 closed forms of `delta_closed_form`; G's layout packing; the ordered claim lists of J13.3; every imported WHIR and
-flock row (every site recomputed, every squeeze run at most 2^-129 per query by row_runs).
+flock row (every site recomputed, every squeeze run at most 2^-129 per query by row_runs); WHIR's per-role parameter
+set R (J10.3: its rows from the two WHIR exports, its protocol digest, and its layouts' totals).
 
 Output: ledger-jolt.json, ledger-jolt-census.json (the census cases, J13.3) and the sections' generated tables.
 """
@@ -483,6 +484,36 @@ BACKENDS = {
     "flock-ud": ("backends/flock/flock-ud.json", "flock"),
 }
 
+# WHIR's per-role parameter set R (J10.3, J10.4): the precommitted slots (Program, TrustedAdvice) are committed and
+# opened at rate 1/16 and every per-proof slot at rate 1/4, each slot alone, in layout order, by the per-slot protocol.
+# So R's table is the rate-1/16 export's precommitted rows with the rate-1/4 export's trace rows, and a layout's sites are
+# its slots' rows side by side: R adds no site and no challenge. A layout with a precommitted slot binds protocol_R; a
+# layout with none ([G]) is whir-r2's, under WHIR's protocol_identity() (params.rs; its hex is pinned in tests.rs).
+WHIR_R = dict(precommitted="whir-r4", trace="whir-r2")
+WHIR_R_TAG = b"magnetar/pcs/binary-whir/protocol-r"
+WHIR_R_RULE = (b"per-role profiles after J10.1 validation: Program (Preprocessed) and TrustedAdvice (Trusted) slots "
+               b"at r4-k6-d4-f4-pow16-b129 (rate 1/16), every per-proof slot at r2-k6-d4-f4-pow16-b129 (rate 1/4); "
+               b"each slot opened alone in layout order; a layout with no precommitted slot runs under the base "
+               b"protocol digest")
+WHIR_PROTOCOL_IDENTITY = "dbe34005c2167a3f204781f38447e418c773b0db8fd22b825b6088f8017731e6"
+WHIR_R_PROTOCOL = "af259b23a7c837f9ee43b1b9eca840294bb57c6e6b729b006cdbc476de82417d"
+# R's layouts: the precommitted slots on their smallest row (2^15 carriers) with the trace on 2^(n+1) carriers, n = 24..27.
+WHIR_R_LOGS = dict(program=15, trusted_advice=15)
+WHIR_R_TRACE_LOGS = (25, 26, 27, 28)
+# The figures the specification and the design notes quote (n = 27: [P 2^15, T 2^15, G 2^28]), asserted below.
+WHIR_R_QUOTED = {("program", "trusted_advice", "trace", 28): (94, -126.21990, -110.65626, -129.17715),
+                 ("program", "trace", 28): (71, -126.54715, None, None),
+                 ("trace", 28): (48, -126.97109, None, None)}
+
+
+def digest_framed(tag, parts):
+    """SHA3-256 over u64_le(len x) || x for x in [tag] ++ parts (the specification's digest_framed)."""
+    h = hashlib.sha3_256()
+    for x in [tag] + list(parts):
+        h.update(len(x).to_bytes(8, "little"))
+        h.update(x)
+    return h.digest()
+
 
 def site_error_log2(x):
     """The site's single-copy error (before grinding); -inf for a site of loss 0 (flock's L0 point z0 in the
@@ -593,9 +624,52 @@ def load_backends():
                 else:                       # slim, fast: W-C1 option (a), one binding site <= 2^-235.8 per RO query
                     assert row["sites"][0]["role"].startswith("precommitment binding"), (name, log)
                     assert row["sites"][0]["rate_log2"] <= -235.8 + 1e-9, (name, log, row["sites"][0]["rate_log2"])
-        tables[name] = dict(trace=check_rows(rows), precommitted=check_rows(pre))
+        tables[name] = dict(trace=check_rows(rows), precommitted=check_rows(pre), raw=dict(trace=rows, precommitted=pre))
         assert sorted(tables[name]["trace"]) == sorted(tables[name]["precommitted"]), name
-    return tables
+    # R: no new row, each slot's row from its role's export (both exports certify 2^15 ... 2^32).
+    r = dict(trace=WHIR_R["trace"], precommitted=WHIR_R["precommitted"])
+    tables["whir-R"] = {kind: tables[b][kind] for kind, b in r.items()}
+    tables["whir-R"]["raw"] = {kind: tables[b]["raw"][kind] for kind, b in r.items()}
+    assert sorted(tables["whir-R"]["trace"]) == sorted(tables["whir-R"]["precommitted"])
+    order = list(BACKENDS)
+    order.insert(order.index(WHIR_R["precommitted"]) + 1, "whir-R")
+    return {name: tables[name] for name in order}
+
+
+def whir_r(tables):
+    """R's identity (its two exports and its protocol digest, recomputed from WHIR's protocol_identity() and the rule)
+    and its layouts: per layout, the site count, the union with grinding (the sum of every site's per-query rate, with
+    multiplicity), the interactive sum (the sum of the errors before grinding) and the weakest squeeze run. Each slot
+    is opened alone and its opening starts with a prover message, so no squeeze run spans two slots and the layout's
+    weakest run is its rows' (row_runs)."""
+    protocol = digest_framed(WHIR_R_TAG, [bytes.fromhex(WHIR_PROTOCOL_IDENTITY), WHIR_R_RULE]).hex()
+    assert protocol == WHIR_R_PROTOCOL, protocol
+    raw = tables["whir-R"]["raw"]
+    layouts = []
+    for log_g in WHIR_R_TRACE_LOGS:
+        for slots in (("program", "trusted_advice", "trace"), ("program", "trace"), ("trusted_advice", "trace"), ("trace",)):
+            rows = [raw["trace"][log_g] if slot == "trace" else raw["precommitted"][WHIR_R_LOGS[slot]] for slot in slots]
+            sites = [x for row in rows for x in row["sites"] if site_error_log2(x) > -math.inf]
+            union = math.log2(math.fsum(x["multiplicity"] * 2.0 ** site_rate_log2(x) for x in sites))
+            interactive = math.log2(math.fsum(x["multiplicity"] * 2.0 ** site_error_log2(x) for x in sites))
+            weakest = max((run for row in rows for run in row_runs(row)[1]), key=lambda r_: r_[2])
+            assert all(site_rate_log2(x) <= -128 + 1e-12 for x in sites) and weakest[2] <= -129 + 1e-9
+            e = dict(slots=list(slots), log_carriers={slot: (log_g if slot == "trace" else WHIR_R_LOGS[slot]) for slot in slots},
+                     profiles={slot: WHIR_R["trace" if slot == "trace" else "precommitted"] for slot in slots},
+                     protocol=protocol if len(slots) > 1 else WHIR_PROTOCOL_IDENTITY,
+                     site_count=sum(len(row["sites"]) for row in rows), union_log2=union, interactive_log2=interactive,
+                     weakest_run_log2=weakest[2], weakest_run=weakest[0])
+            quoted = WHIR_R_QUOTED.get(tuple(slots) + (log_g,))
+            if quoted:
+                count, u, i, w = quoted
+                assert e["site_count"] == count and round(union, 5) == u, (slots, log_g, e)
+                assert i is None or round(interactive, 5) == i, (slots, log_g, interactive)
+                assert w is None or round(weakest[2], 5) == w, (slots, log_g, weakest)
+            if slots == ("trace",):     # [G] under R is whir-r2's row, under today's digest
+                assert rows[0] is tables["whir-r2"]["raw"]["trace"][log_g]
+            layouts.append(e)
+    return dict(tables=WHIR_R, rule=WHIR_R_RULE.decode(), protocol_tag=WHIR_R_TAG.decode(),
+                protocol_identity=WHIR_PROTOCOL_IDENTITY, protocol_R=protocol, layouts=layouts)
 
 
 def backend_rows(pcs, tables):
@@ -924,6 +998,7 @@ def main():
                grid=grid, closed_forms=forms, closed_forms_with_a_registry=forms_a,
                a_registry=reg, shapes=[], g_budget=g_budget_table(),
                claim_lists={name: claim_lists(name) for name in FIXTURE_SHAPES},
+               whir_R=whir_r(tables),
                backends={b: dict(min_log_carriers=v["min"], max_log_carriers=v["max"],
                                  rows={kind: {str(k): r for k, r in v[kind].items()} for kind in ("trace", "precommitted")})
                          for b, v in backends.items() if b != "akita"},
@@ -998,6 +1073,24 @@ def main():
                  "$\\ell=29$)\\\\\n\\midrule\n"
                  + "\n".join(brows) + "\n\\bottomrule\n\\end{tabular}\n")
     out["backend_summary"] = {b: dict(rows=[v["min"], v["max"]], point1_n24=point1_n24["backends"][b]) for b, v in backends.items()}
+    # WHIR's per-role parameter set R: its layouts' PCS sites (the openings alone, no frontend), J10.3 and J10.5.
+    short = dict(program="P", trusted_advice="T", trace="G")
+    rrows = []
+    for e in out["whir_R"]["layouts"]:   # the smallest and largest trace; [T, G] has [P, G]'s figures (one row, 2^15)
+        if e["log_carriers"]["trace"] not in (WHIR_R_TRACE_LOGS[0], WHIR_R_TRACE_LOGS[-1]) or e["slots"][0] == "trusted_advice":
+            continue
+        slots = ", ".join("%s $2^{%d}$" % ("P or T" if x == "program" and len(e["slots"]) == 2 else short[x],
+                                            e["log_carriers"][x]) for x in e["slots"])
+        # braced: a cell opening with "[" right after a row end or \midrule would be read as its optional argument
+        rrows.append(f'{{[{slots}]}}&{e["site_count"]}&$2^{{{e["union_log2"]:.2f}}}$&$2^{{{e["interactive_log2"]:.2f}}}$&'
+                     f'$2^{{{e["weakest_run_log2"]:.2f}}}$&' + ("base" if len(e["slots"]) == 1 else "R") + "\\\\")
+    with open(os.path.join(sec, "gen-jolt-whir-r.tex"), "w") as fh:
+        fh.write("% generated by the kind-1 ledger script: WHIR's per-role parameter set R (precommitted slots at rate 1/16, "
+                 "the trace at rate 1/4, one opening per slot); the openings' sites only, from the two WHIR exports; "
+                 "protocol R or the base digest (no precommitted slot); do not edit\n"
+                 "\\begin{tabular}{lrrrrl}\n\\toprule\n"
+                 "layout (carriers) & sites & union with grinding & interactive & weakest run & protocol\\\\\n\\midrule\n"
+                 + "\n".join(rrows) + "\n\\bottomrule\n\\end{tabular}\n")
     with open(os.path.join(HERE, "ledger-jolt.json"), "w") as fh:
         json.dump(out, fh, indent=1)
     print(json.dumps(dict(grid=grid, closed_forms=forms, closed_forms_with_a_registry=forms_a), indent=1))
@@ -1023,10 +1116,11 @@ def bits_per_cycle_phrase():
 
 
 def check_quotes(out):
-    """J13 and fiat-shamir.md "the Jolt mode" quote ledger-jolt.json's figures verbatim (no recomputation)."""
+    """J10.5, J13 and fiat-shamir.md "the Jolt mode" quote ledger-jolt.json's figures verbatim (no recomputation)."""
     f, fa, g = out["closed_forms"], out["closed_forms_with_a_registry"], out["grid"]
     point1_n24 = next(e for e in out["shapes"] if e["shape"] == "point1" and e["n"] == 24 and e["l"] == 0 and not e["registry"])
     point1_n24a = next(e for e in out["shapes"] if e["shape"] == "point1" and e["n"] == 24 and e["l"] == 0 and e["registry"])
+    r3 = next(e for e in out["whir_R"]["layouts"] if len(e["slots"]) == 3 and e["log_carriers"]["trace"] == WHIR_R_TRACE_LOGS[-1])
     quotes = {
         os.path.join("specs", "binary-jolt", "jolt", "J13-fs.md"): [
             f'**{f["point1"]["a"]}n + {f["point1"]["c"]}**', f'**{fa["point1"]["a"]}n + {fa["point1"]["c"]}**',
@@ -1038,6 +1132,10 @@ def check_quotes(out):
             f'{g["configurations"]:,} configurations ({g["registry_configurations"]:,} with A\'s',
             f'{g["runs_checked"]:,} squeeze runs', f'2^{g["worst_run_rate_log2"]:.2f}'],
         os.path.join("specs", "binary-jolt", "jolt", "J18-delta.md"): [f"({bits_per_cycle_phrase()};"],
+        os.path.join("specs", "binary-jolt", "jolt", "J10-slots.md"): [f'`{out["whir_R"]["protocol_R"]}`'] + [
+            f'{e["site_count"]} sites, union with grinding 2^{e["union_log2"]:.2f}' for e in out["whir_R"]["layouts"]
+            if e["log_carriers"]["trace"] == WHIR_R_TRACE_LOGS[-1] and e["slots"][0] != "trusted_advice"] + [
+            f'interactive sum 2^{r3["interactive_log2"]:.2f}, weakest run 2^{r3["weakest_run_log2"]:.2f}'],
         os.path.join("specs", "binary-jolt", "fiat-shamir.md"): [
             f'**{fa["point1"]["a"]}n + {fa["point1"]["c"]}**', f'(without the sites of J8.4 and J6.5: {f["point1"]["a"]}n + {f["point1"]["c"]})'],
     }
@@ -1051,7 +1149,7 @@ def check_quotes(out):
 def quotes_only():
     out = json.load(open(os.path.join(HERE, "ledger-jolt.json")))
     assert check_quotes(out)
-    print("ok: J13-fs.md and fiat-shamir.md quote ledger-jolt.json")
+    print("ok: J10-slots.md, J13-fs.md and fiat-shamir.md quote ledger-jolt.json")
 
 
 if __name__ == "__main__":

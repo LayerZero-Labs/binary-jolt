@@ -31,6 +31,11 @@ OOD, read as the precommitment OOD (the same loss comb2(l0)·mu0 and set, the po
 the root: `sites.rs` `slot_sites(g, precommitted = true)`; `tests::w_c1_precommitments_bind_their_ood_sample`,
 `tests::w_c1_a_precommitment_serves_every_trace_size_and_layout`). The slot-local domain changes no site.
 
+WHIR's default per-role parameter set (J10.3) has no export of its own: the ledger's `whir-R` entry reads the
+precommitted rows from the rate-1/16 file and the trace rows from the rate-1/4 file, and
+`tests::per_role_sites_are_the_two_rates_rows` checks that the backend's sites for a per-role layout are exactly those
+rows. `tests::export_per_role_sites` (ignored) writes the sites of [P 2^15, T 2^15, G 2^28] for comparison.
+
 **Squeeze runs.** `ledger_jolt.py` `row_runs` checks every squeeze run of every row at 2^-129 per query. flock's
 exports give run membership (per site `runs`, the run index of each of its `multiplicity` rounds; per row
 `run_grind_bits`, each run's PoW), and the ledger sums each run's errors exactly. WHIR's exports give none, so the

@@ -709,8 +709,11 @@ that claim.
 
 A layout with several slots (a precommitted program, trusted advice, the trace) is opened by one independent WHIR
 opening per slot, in layout order: each with its own two claims, its own ring switch and its own rounds. The errors
-add, site by site; each slot's sites are those of §7 for its own size. A batched opening of several codewords of
-different sizes is not covered by this note.
+add, site by site; each slot's sites are those of §7 for its own size and profile. The slots of one layout need not
+share a profile: WHIR's per-role parameter set (J10.3) opens the precommitted slots at the certified rate-1/16 profile
+and the trace at rate 1/4, and nothing above changes, since each opening is the per-slot argument above (Theorem 11
+with §10.3–§10.5) on its own certified row and shares no challenge, OOD point or query with another slot. A batched
+opening of several codewords of different sizes is not covered by this note.
 
 ### 10.7 The ledger of the protocol that runs
 

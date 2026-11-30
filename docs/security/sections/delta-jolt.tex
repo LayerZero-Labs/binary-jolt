@@ -212,6 +212,26 @@ commitment's commit-time exchange and the opening at its row).
 \input{sections/gen-jolt-backends.tex}
 \end{center}
 
+\paragraph{WHIR's per-role parameter set R.} WHIR's default parameter set commits and opens the precommitted slots
+(program and trusted advice) at the certified rate-$1/16$ profile and every per-proof slot at rate $1/4$ (J10.3), so
+the row \texttt{whir-R} above reads its precommitted rows from the rate-$1/16$ export and its trace rows from the
+rate-$1/4$ export. R is not a batched opening: each slot is still opened alone, in layout order, by the per-slot
+protocol on its own certified row (J10.4), and no challenge, out-of-domain sample or query is shared between slots.
+The composition of this section therefore applies unchanged, each slot with the sites of its role's row; no site is
+added, no squeeze run spans two slots (each opening starts with a prover message), and no new lemma is needed. The
+rate is chosen from the slot's role only after the layout is validated against J10.1, so a per-proof slot is never at
+rate $1/16$. A layout with a precommitted slot binds its own protocol digest $\mathrm{protocol}_R$, a framed digest of
+WHIR's protocol digest and the per-role rule (J10.3); a layout without one (the trace alone) binds WHIR's protocol
+digest, so its statement digest and its proofs are those of the single-profile parameter set. A precommitment names
+its rate in its header and in its precommitment domain $I_S$, so a program or advice commitment made at rate $1/4$
+does not decode under R. The ledger recomputes $\mathrm{protocol}_R$ from WHIR's protocol digest and the rule, and
+gives each layout's opening sites (without the frontend; union with grinding, interactive sum, and the weakest squeeze
+run, every run at most $2^{-129}$ per query):
+
+\begin{center}\scriptsize\setlength{\tabcolsep}{3pt}
+\input{sections/gen-jolt-whir-r.tex}
+\end{center}
+
 \subsection{Theorem audit}
 
 \begin{center}\small

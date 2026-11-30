@@ -25,8 +25,16 @@ Certified rows: 2^15 ..= 2^32 carriers: both sizes `admits_n` asks for (N = 2^(n
 
 | set | type | rate | query phases (t, g), rounds 1.. then final |
 |---|---|---|---|
-| default (binary-jolt's default hash backend; `pcs::hash::DefaultHash`) | `BinaryWhir<Quarter>` | 1/4 | (122, 16), (59, 16), (33, 16), (23, 16), (18, 14), (15, 11), (12, 16) |
-| optional smallest-proof profile (multi-GPU nodes) | `BinaryWhir<Sixteenth>` | 1/16 | (59, 16), (39, 15), (26, 14), (20, 11), (16, 11), (13, 13), (11, 15) |
+| uniform rate 1/4 (`r2-k6-d4-f4-pow16-b129`) | `BinaryWhir<Quarter>` | 1/4 | (122, 16), (59, 16), (33, 16), (23, 16), (18, 14), (15, 11), (12, 16) |
+| uniform rate 1/16 (`r4-k6-d4-f4-pow16-b129`; smallest proofs, multi-GPU nodes) | `BinaryWhir<Sixteenth>` | 1/16 | (59, 16), (39, 15), (26, 14), (20, 11), (16, 11), (13, 13), (11, 15) |
+| default (binary-jolt's default hash backend; `pcs::hash::DefaultHash`) | `BinaryWhir<PerRole>` | per role: 1/16 for Program and TrustedAdvice, 1/4 for per-proof slots | each slot the phases of its rate, above |
+
+The default sets each slot's profile from its role, after `params::validate_slots` checks the layout against J10.1
+(specs/binary-jolt/jolt/J10-slots.md, J10.3). The precommitted slots are committed once and opened in every proof, so
+rate 1/16 makes their openings smaller, while the trace, committed in every proof, keeps rate 1/4's cheaper
+commitment. Each slot is opened alone on its own row, as under a uniform set. A layout with a precommitted slot binds
+`params::protocol_r()`; a layout without one (the trace alone) binds `protocol_identity()`, so its proofs are the
+uniform rate-1/4 set's, byte for byte. A precommitment names its rate, so one made under another set does not decode.
 
 A geometry with R rounds uses the first R + 1 phases (R = 1 at 2^15, 2 at 2^16..2^19, 3 at 2^20..2^23, 4 at
 2^24..2^27, 5 at 2^28..2^31, 6 at 2^32; the exact schedule of every row is in the export).

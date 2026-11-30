@@ -74,15 +74,45 @@ with a typed error before the transcript (J14.4).
 | 2 | flock (binary Ligerito) | `pcs/flock/` (`docs/flock-backend.md`) | flock's soundness for its three profiles (P-UD; slim and fast with their precommitment binding; the soundness argument for this backend is not part of this release) and its site table (J10.5); Merkle hash collision resistance |
 
 Every other byte value is refused by prover and verifier with a typed error before the transcript (J14.4). The
-backend's **profile** (WHIR's rate 1/4 or 1/16; flock's slim, fast or P-UD; the Merkle hash and leaf format) is part
-of its protocol digest, not of the byte. The byte is a field of the Jolt-compatible parameter-set identity (spec version `magnetar/jolt`) only (J4.1 item 5;
+backend's **profile** (WHIR's rate 1/4 or 1/16; flock's slim, fast or P-UD; the Merkle hash and leaf format) is not
+part of the byte: flock's is in its protocol digest, WHIR's in each slot's row digest (the geometry below). The byte is a field of the Jolt-compatible parameter-set identity (spec version `magnetar/jolt`) only (J4.1 item 5;
 J13.1): the RV64IMAC protocol's identity has no backend field and stays byte-identical. `BackendId` (`pcs/mod.rs`) has
 exactly this table's three values, `Akita = 0, BinaryWhir = 1, Ligerito = 2` (flock), and no other.
+
+**WHIR's per-role parameter set (R).** WHIR's default parameter set (`pcs::hash::DefaultHash`) commits and opens the
+precommitted slots, Program (lifetime Preprocessed) and TrustedAdvice (lifetime Trusted), under the certified
+rate-1/16 profile `r4-k6-d4-f4-pow16-b129`, and every per-proof slot (today the trace alone, J10.1) under the rate-1/4
+profile `r2-k6-d4-f4-pow16-b129`.
+- **Validation first.** The rate of a slot is chosen only after the layout is validated against J10.1: every slot is
+  one of J10.1's (id, role, lifetime) triples, (2, Program, Preprocessed), (1, TrustedAdvice, Trusted) or (0, Trace,
+  Proof), in that order, ids unique, and a layout of several slots contains the trace. A one-slot key-generation
+  layout ([P] or [T]) is valid and takes its role's profile; a per-proof slot is never at rate 1/16.
+- **Not batched.** Each slot is still opened alone, in layout order, by the per-slot protocol on its own certified
+  row (J10.4); no challenge, out-of-domain point or query is shared between slots.
+- **Protocol digest.** A layout with a precommitted slot binds
+  protocol_R = digest_framed(`magnetar/pcs/binary-whir/protocol-r`, [`protocol_identity()`, RULE]), RULE the ASCII
+  bytes of `params.rs` `PER_ROLE_RULE` (307 bytes, no trailing newline):
+  ```text
+  per-role profiles after J10.1 validation: Program (Preprocessed) and TrustedAdvice (Trusted) slots at r4-k6-d4-f4-pow16-b129 (rate 1/16), every per-proof slot at r2-k6-d4-f4-pow16-b129 (rate 1/4); each slot opened alone in layout order; a layout with no precommitted slot runs under the base protocol digest
+  ```
+  Known answer, over today's `protocol_identity()` (`dbe34005…`):
+  `af259b23a7c837f9ee43b1b9eca840294bb57c6e6b729b006cdbc476de82417d` (pinned by `per_role_rates_follow_the_role`,
+  recomputed by `ledger_jolt.py`). A layout with no precommitted slot (the trace alone: kind 0, or a full-program
+  kind-1 layout without trusted advice) binds today's `protocol_identity()`, so its statement digest and its proofs
+  are the rate-1/4 parameter set's, byte for byte.
+- **Precommitments.** A precommitment names its rate in its header (the rate byte R of `[0x58, role, L, R]`) and its
+  profile in its precommitment domain I_S, so a C_P or C_T committed at rate 1/4 does not decode under R; the program
+  key and the trusted-advice provider commit again, once.
+- **Tag.** protocol_R's tag stays in the `magnetar/…` family, as every hash-backend tag does, until the planned
+  project-wide tag rename, which renames every tag at once.
+- The uniform parameter sets (`BinaryWhir<Quarter>`, `BinaryWhir<Sixteenth>`: every slot at one rate, today's
+  `protocol_identity()`) remain for tests and comparison.
 
 **The PCS identity of a parameter set** (J4.1 item 7, "the PCS identity of every slot of the layout, in slot
 order", is encoded as follows, one backend per parameter set): the triple of `PcsIdentity` (protocol, geometry, setup) with every slot in the geometry
 digest:
-- **protocol**: the backend's protocol digest (Akita: its `protocol_identity`);
+- **protocol**: the backend's protocol digest (Akita: its `protocol_identity`; WHIR: its `protocol_identity()`, or
+  protocol_R for a layout with a precommitted slot under the per-role parameter set, above);
 - **geometry**: digest_framed(`magnetar/jolt/pcs-layout`, parts), **one framed part per field**,
   2 + 5k parts for k slots:
   - the backend byte (1 byte: 0 Akita, 1 WHIR, 2 flock);
@@ -102,7 +132,7 @@ digest:
   with WHIR's real rows at rate 1/4 (program `50a465989aa22d16a07767182717c256c7af28483b140612bccb4f28eac096a3`,
   trusted advice `de2f99782ec78f2b63c70ea5c12d4150fd694c3184c85dd71ea9626282c8ec7f`, trace
   `1f984afe6f9243c553f70d5f370983333e39ecfe1711239bf2fa40cbcc61e19f`), the same three slots give
-  `31c37c538b14c4fdaecb53ad467bd869962081b112ff44fba679de4d5db74399`, which WHIR's identity reproduces
+  `31c37c538b14c4fdaecb53ad467bd869962081b112ff44fba679de4d5db74399`, which the rate-1/4 parameter set's identity reproduces
   (`identity_is_j10_3s_layout_geometry`, `pcs/hash/whir/tests.rs`);
 - **setup**: the backend's setup digest (Akita: the registered seed's digest).
 Kind 0's layout is the trace slot alone, so kind 0's geometry digest is this formula on one slot, except under Akita.
@@ -213,8 +243,13 @@ ending at exact EOF. Under Akita (interim): one Akita binary-source opening per
 slot, in layout order, each on its slot's certified row, each absorbing its own instance descriptor before its first
 challenge (as the single-slot opening does); an Akita multigroup opening replaces them by one grouped opening when its
 rows are certified (a later amendment). **Under WHIR and flock: also one opening per slot**, in layout order, each on
-its slot's certified row with the backend's own site table for that row, each
-absorbing its descriptor first. **A batched multi-slot opening is `NotAdmitted`** for every backend until its
+its slot's certified row (under WHIR's per-role parameter set, J10.3, the precommitted slots' rows at rate 1/16 and
+the trace's at rate 1/4) with the backend's own site table for that row. **Neither absorbs an instance descriptor**:
+a WHIR opening starts with its ring-switch message; a flock opening with its transport's two fixed labels
+(`flock-pcs-open-batch-v0`, `flock-ring-switch-v0`), then its ring-switch message. The slot's row (profile, log
+carriers, schedule) is already bound by the statement's PCS identity (J10.3: WHIR's layout geometry over each slot's
+row digest, flock's own layout encoding, and each backend's protocol digest), and the opening's position in the
+transcript is fixed by the layout. **A batched multi-slot opening is `NotAdmitted`** for every backend until its
 section gives the batched knowledge-soundness theorem and a per-layout site table that the ledger checks.
 
 **Soundness.** Each per-slot Mosaic is README 7.2's batching on another polynomial, and its argument is the same: if
@@ -267,6 +302,18 @@ every imported row (`row_runs`) and requires each ≤ 2^-129 per query (derive@1
   sites. Weakest runs: 129.08 bits at rate 1/16 (2^32's query phase) and 129.16 at rate 1/4; E_0 adds at most
   3.4·10^-7 bits to any run. A WHIR export with run membership would be checked exactly by the same code.
 
+**WHIR's per-role parameter set (R, J10.3) adds no row.** A precommitted slot opens on the rate-1/16 export's
+precommitted row and the trace on the rate-1/4 export's row, both certified at 2^15 … 2^32, so c_min and c_max are
+unchanged. The ledger's `whir-R` entry (`ledger_jolt.py` `WHIR_R`, `whir_r`) takes those two tables (each export's
+sha256 in `backend_sources`), recomputes protocol_R from WHIR's pinned `protocol_identity()` and the rule, and sums each
+layout's openings, without the frontend (`ledger-jolt.json` `whir_R`; `gen-jolt-whir-r.tex`):
+- [P 2^15, T 2^15, G 2^28]: 94 sites, union with grinding 2^-126.22, interactive sum 2^-110.66, weakest run 2^-129.18;
+- [P 2^15, G 2^28] or [T 2^15, G 2^28]: 71 sites, union with grinding 2^-126.55;
+- [G 2^28], the rate-1/4 row alone under WHIR's protocol digest: 48 sites, union with grinding 2^-126.97.
+
+Every site is at most 2^-128 per query and every run at most 2^-129; the weakest run is the trace row's. Each opening
+starts with a prover message, so no squeeze run spans two slots and a layout's runs are its rows' runs.
+
 **Akita: no new row and no new SIS instance.** Every slot of an admitted kind-1 parameter set opens on a row of
 2^18 … 2^32 carriers that the certified-row table above already certifies: the program slot has 2^(n_P − 7)
 carriers for its logical n_P (2^22 at n_P = 29; larger than 2^(w_f+1) when the image block dominates, J9.3), raised to 2^18 when
@@ -304,3 +351,21 @@ opening (not admitted yet) would approach the one-slot proof size.
     and without advice, and slot 3, then slot 2;
   - flock: one C_P across two layouts with different traces, and at a different slot id, is an open test.
     flock's `precommitment_points_of` takes no slot id, so a missing slot-id case is a test gap, not a binding gap.
+- WHIR's per-role parameter set (R, J10.3), in `pcs/hash/whir/tests.rs`:
+  - [G], [P, G], [T, G] and [P, T, G] prove and verify with the precommitted slots at rate 1/16 and the trace at
+    rate 1/4 (`conformance_per_role`); each slot's row is the uniform profile's row of its rate, and protocol_R is
+    bound exactly when a precommitted slot is present and equals `ledger_jolt.py`'s value
+    (`per_role_rates_follow_the_role`);
+  - the rate follows the validated role only: a slot that is not one of J10.1's (id, role, lifetime) triples (a forged
+    or swapped pair, a trace at rate 1/16, another id), a misordered layout and a layout of several slots without the
+    trace are refused before the transcript (`per_role_refuses_what_j10_1_does_not_name`); a repeated id is refused
+    by `Layout::new`;
+  - a C_P or C_T made at rate 1/4 is refused under R (`per_role_refuses_a_rate_quarter_precommitment`); swapped,
+    dropped or replayed precommitments are rejected (`per_role_swapped_dropped_or_replayed_precommitments_are_rejected`);
+  - [G] alone: the identity at 2^15 … 2^32 and the NARG byte-identical to the rate-1/4 parameter set's, each
+    verifying under the other (`per_role_trace_alone_is_rate_quarter_byte_for_byte`);
+  - the sites: [P 2^15, T 2^15, G 2^28] has 94, the rate-1/16 precommitted rows and the rate-1/4 trace row, and [G]
+    48 (`per_role_sites_are_the_two_rates_rows`), the counts `ledger_jolt.py` checks;
+  - two proofs from one C_P and one C_T, through the prover's precommitment cache, both verify
+    (`per_role_two_proofs_from_one_precommitment_cache`); known-answer NARG digests for [G] and [P, T, G] and the C_P
+    and C_T encodings (`per_role_known_answer_transcripts`).
