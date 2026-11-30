@@ -1354,6 +1354,11 @@ impl Pcs for Akita {
         if batch.len() != key.pre.len() + 1 {
             return Err(PcsError::Reject("one opening per slot of the key's layout"));
         }
+        // One opening per slot of the key's layout, in layout order (the seam's batch is; a direct caller's may not be:
+        // the same slot twice would otherwise leave another slot unopened).
+        if !batch.iter().map(|o| o.claim.slot).eq(key.layout().slots().iter().map(|s| s.id)) {
+            return Err(PcsError::Reject("openings out of layout order"));
+        }
         let mut channel = ch.0;
         for opening in earlier {
             let row = key.row(opening.claim.slot)?;
@@ -1903,6 +1908,28 @@ mod tests {
         run(&vk_alone, None).expect("the trace's opening alone verifies");
         let bad = BitClaim { slot: program.id, point: point[..3].to_vec(), value: point[0] };
         assert!(run(&vk_both, Some(bad)).is_err(), "an earlier slot's opening error is dropped");
+        let _ = std::fs::remove_dir_all(&scratch);
+    }
+
+    /// `verify` takes one opening per slot of the key's layout, in layout order, before it reads a byte: a batch that
+    /// names the trace twice (and the program slot not at all), or the slots in another order, is refused as such.
+    #[test]
+    fn openings_must_follow_the_layout() {
+        use super::super::channel::Absorbed;
+        let scratch = std::env::temp_dir().join(format!("binary-jolt-pcs-layout-order-{}", std::process::id()));
+        let env = KeyEnv { scratch: &scratch };
+        let program = SlotSpec { id: SlotId(2), role: Role::Program, lifetime: Lifetime::Preprocessed, log_carriers: 19, live_carriers: None };
+        let params = Akita::params(&Layout::new(vec![program, trace_spec(19)]).unwrap()).unwrap();
+        let (pk, vk) = (Akita::prover_key(&params, &env).unwrap(), Akita::verifier_key(&params, &env).unwrap());
+        let words = super::super::conformance::carriers(19, 0x6C1);
+        let (c, _) = Akita::commit(&pk, SlotInput::new(TRACE, Carriers::Borrowed(&words))).unwrap();
+        let claim = |slot| BitClaim { slot, point: vec![crate::protocol::zero(); 7 + 19], value: crate::protocol::zero() };
+        let opening = |slot| VerifierOpening::<Akita> { claim: claim(slot), commitment: &c, absorbed: Absorbed::forged_for_tests(b"unread") };
+        for slots in [[TRACE, TRACE], [TRACE, program.id], [program.id, program.id]] {
+            let v = crate::protocol::jt::verifier(b"magnetar-pcs-test/layout order", &[]);
+            let got = Akita::verify(&vk, v, slots.iter().map(|&s| opening(s)).collect());
+            assert!(matches!(got, Err(PcsError::Reject("openings out of layout order"))), "{slots:?}: {got:?}");
+        }
         let _ = std::fs::remove_dir_all(&scratch);
     }
 
