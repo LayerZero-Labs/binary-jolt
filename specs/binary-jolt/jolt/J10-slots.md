@@ -422,6 +422,11 @@ opening (not admitted yet) would approach the one-slot proof size.
     (`per_role_two_proofs_from_one_precommitment_cache`); the cache refuses released prover data and commits the
     slot as specified (`per_role_cache_refuses_released_data_and_precommit_keeps_the_spec`); known-answer NARG
     digests for [G] and [P, T, G] and the C_P and C_T encodings (`per_role_known_answer_transcripts`);
-  - end to end, with the per-role set selected explicitly: trusted advice ([T, G];
-    `i1_fibonacci_with_trusted_advice_under_whir_per_role`) and a committed program ([P, G];
-    `i1_02_fibonacci_committed_under_whir_per_role`); the default backend's end-to-end tests run the rate-1/4 set.
+  - end to end, with the per-role set selected explicitly: a committed program ([P, G], the in-tree program;
+    `i1_02_long_program_committed_under_whir_per_role`); a real kind-1 [P, T, G] statement whose PCS identity carries
+    protocol_R, with C_P's and C_T's headers at rate byte 4 and its statement digest and NARG pinned
+    (`i1_02_per_role_mixed_statement_known_answer`); trusted advice on the fibonacci guest ([T, G];
+    `i1_fibonacci_with_trusted_advice_under_whir_per_role`, an explicit run that needs the guest). The default
+    backend's end-to-end tests run the rate-1/4 set;
+  - backend byte 1 runs the build's WHIR set: on [T, G], `protocol_identity()` and rate byte 2 without the feature
+    `whir-per-role`, protocol_R and rate byte 4 with it (`pcs::select::tests::backend_byte_1_runs_the_builds_whir_set`).
