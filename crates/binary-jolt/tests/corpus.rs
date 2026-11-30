@@ -577,7 +577,8 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, scratch: &Path, f
         // once (no negatives, which prove the same parts again) free the CPU planes and trace columns after their
         // stages.
         let release_cpu = std::env::var("CORPUS_RELEASE_CPU").as_deref() == Ok("1");
-        if neg.is_empty() && release_cpu {
+        // Not with cache proofs: they prove the same parts again after the first proof.
+        if neg.is_empty() && release_cpu && cache_proofs == 0 {
             parts.cpu.allow_release();
         }
         let (public, witness) = (parts.public(), parts.witness());

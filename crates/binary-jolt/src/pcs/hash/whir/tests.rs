@@ -1249,9 +1249,15 @@ fn per_role_sites_match_the_imported_exports_field_by_field() {
                 }
             }
             if i == 0 && spec.lifetime != Lifetime::Proof {
-                assert!(role.starts_with("precommitment OOD"), "{role}");
-                assert!(want["role"].as_str().unwrap().starts_with("commitment OOD"));
-                assert_ne!(got["reference"], want["reference"], "the precommitment site names W-C1's argument");
+                // The exact strings the ledger publishes for a precommitted slot's first site (ledger_jolt.py
+                // WHIR_PRE_ROLE, WHIR_PRE_REF) and for the export's per-proof one (WHIR_OOD_ROLE, WHIR_OOD_REF).
+                assert_eq!(role, "precommitment OOD, point from the root (random oracle), uniform in EF^mu0");
+                assert_eq!(
+                    got["reference"],
+                    "binary-whir-adaptation §10.5: z from a random oracle on (backend id, profile, rows, carrier count, role, root), fixed at commit time; per query"
+                );
+                assert_eq!(want["role"], "commitment OOD, uniform point of EF^mu0");
+                assert_eq!(want["reference"], "binary-whir-adaptation §10.2, Lemma 9's remark: a uniform point of EF^mu0");
             } else {
                 assert_eq!(role, want["role"].as_str().unwrap(), "slot {}, site {i}", spec.id.0);
                 assert_eq!(got["reference"], want["reference"], "slot {}, site {i}: reference", spec.id.0);

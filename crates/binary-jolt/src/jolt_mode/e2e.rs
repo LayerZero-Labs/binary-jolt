@@ -628,12 +628,15 @@ mod tests {
 
     /// Per-role WHIR rates leave a trace-only proof unchanged at the real entry points: fibonacci's kind-1 full-mode
     /// proof (the trace slot alone) under the default per-role set has rate 1/4's statement digest and is its NARG
-    /// string byte for byte, and each set's verifier accepts the other's proof.
+    /// string byte for byte, and each set's verifier accepts the other's proof. It needs Jolt's fibonacci example, so
+    /// it is an explicit run, not a silent skip: `BINARY_JOLT_EXTERNAL_GUESTS=<dir> cargo test --release --lib --
+    /// --ignored i1_fibonacci_trace_slot_per_role_is_rate_quarter`.
     #[cfg(feature = "pcs-whir")]
     #[test]
+    #[ignore = "needs Jolt's fibonacci example under BINARY_JOLT_EXTERNAL_GUESTS"]
     fn i1_fibonacci_trace_slot_per_role_is_rate_quarter() {
         use crate::pcs::hash::whir::{BinaryWhir, PerRole, Quarter};
-        let Some((elf, config, fixture)) = example("fibonacci") else { return };
+        let (elf, config, fixture) = example("fibonacci").expect("BINARY_JOLT_EXTERNAL_GUESTS with Jolt's fibonacci example");
         let (q_narg, q_digest) = trace_slot_proof::<BinaryWhir<Quarter>>(&elf, config, &fixture, "w2-quarter");
         let (r_narg, r_digest) = trace_slot_proof::<BinaryWhir<PerRole>>(&elf, config, &fixture, "w2-per-role");
         assert_eq!(r_digest, q_digest, "the trace slot's statement digest under per-role rates");
