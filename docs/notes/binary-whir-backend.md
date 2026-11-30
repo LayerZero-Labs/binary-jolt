@@ -98,8 +98,10 @@ multi-codeword WHIR. Exact EOF after the last slot.
 the slot's absorbed commitment (the channel's token: the commitment message of a per-proof slot, the seam's absorbed
 encoding of a precommitment; both carry the root at bytes 4..36). The verifier reads it with `recv_hint(token, check)`,
 and the check runs the whole opening: it takes the root from the token's data, rebuilds the proof object from the tape
-and the hint, and runs Plonky3's verifier on the tape, so it accepts exactly the hints of an accepting opening (and
-the crate's tests confirm that it rejects every mutation of a hint it accepted). The hint is the
+and the hint, and runs Plonky3's verifier on the tape, so it accepts exactly the hints of an accepting opening. The
+crate's tests probe this with mutations of every hint the check accepts (one flipped bit per byte up to 4 KiB, 256
+sampled positions and both ends above; a byte appended, the last byte removed) and with targeted mutations of every
+hint field (`every_hint_field_is_checked`); they sample, they do not try every mutation. The hint is the
 query phases' Merkle decommitments and nothing else, at fixed width. Per phase (rounds 1.., then the final phase), r
 opened rows of 2^fold elements (8 bytes per `F` in the first phase, 32 bytes per `EF` after: limbs c₀..c₃, 8 bytes
 LE each), then the sibling count (u32 LE) and the digests (32 bytes each, Plonky3's pruned multiproof order). Row

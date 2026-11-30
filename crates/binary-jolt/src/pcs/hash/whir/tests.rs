@@ -165,17 +165,21 @@ fn uncertified_geometries_are_refused() {
     }
 }
 
-/// Both certified sets: every site at most 2^-128 per query at every certified size, and the least margin is the
-/// query phases' (>= 1.17 bits at rate 1/4, by the pin).
+/// Both certified sets: every site at most 2^-128 per query at every certified size, and the least margin over all
+/// rows is a query phase's, by the pin: 1.155 bits at rate 1/4 (the seventh phase, reached at 2^32 carriers; 1.177
+/// below 2^32) and 1.085 bits at rate 1/16 (its sixth phase, from 2^28).
 #[test]
 fn every_certified_row_meets_128_bits() {
-    for profile in [Profile::QUARTER, Profile::SIXTEENTH] {
+    for (profile, worst) in [(Profile::QUARTER, 1.155328), (Profile::SIXTEENTH, 1.084939)] {
+        let mut least = f64::INFINITY;
         for log in params::CERTIFIED_LOGS {
             let g = Geometry::new(log, profile).unwrap();
             let s = sites::sites(&g).unwrap();
-            let least = s.iter().map(Site::margin_bits).fold(f64::INFINITY, f64::min);
-            assert!(least >= 1.0, "{} 2^{log}: least margin {least}", profile.tag);
+            let row = s.iter().map(Site::margin_bits).fold(f64::INFINITY, f64::min);
+            assert!(row >= 1.0, "{} 2^{log}: least margin {row}", profile.tag);
+            least = least.min(row);
         }
+        assert!((least - worst).abs() < 1e-5, "{}: least margin {least}, not {worst}", profile.tag);
     }
 }
 
