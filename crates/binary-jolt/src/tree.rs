@@ -499,9 +499,8 @@ fn prove_with_leaves<P: ProverTr>(tr: &mut P, planes: &Planes, map: &ColumnMap, 
         .collect();
     drop(sp0);
     let sp0 = crate::timing::span("tree.pairs");
-    for (ti, tl) in trees.iter_mut().enumerate() {
-        // A tree with extra root points takes the streamed paths (they prove the same bytes).
-        tl.pairs = if extra.iter().any(|e| e.tree == ti) { None } else { pairs(&tl.addr, tl.d) };
+    for tl in trees.iter_mut() {
+        tl.pairs = pairs(&tl.addr, tl.d);
     }
     assert!(extra.iter().all(|e| e.tree < trees.len() && e.point.len() == n) && (extra.is_empty() || root.is_none()), "extra root points");
     drop(sp0);
@@ -509,14 +508,16 @@ fn prove_with_leaves<P: ProverTr>(tr: &mut P, planes: &Planes, map: &ColumnMap, 
     // Large alphabets: cycles grouped by address once, for the i rounds of every layer below the
     // root; trees on the same bits share their groups.
     let _sg = crate::timing::span("tree.groups");
-    let grouped: Option<Vec<std::sync::Arc<AddrGroups>>> = (dd_log > 1 && trees.iter().any(|tl| tl.pairs.is_none() && tl.d > HIST_BITS)).then(|| {
-        let mut g: Vec<std::sync::Arc<AddrGroups>> = Vec::with_capacity(trees.len());
+    // Only the large alphabets are grouped (a lockstep batch mixes alphabets; the others take address histograms).
+    let grouped: Vec<Option<std::sync::Arc<AddrGroups>>> = {
+        let mut g: Vec<Option<std::sync::Arc<AddrGroups>>> = Vec::with_capacity(trees.len());
         for (i, tl) in trees.iter().enumerate() {
-            let same = (0..i).find(|&k| claims[k].bits == claims[i].bits);
-            g.push(same.map_or_else(|| std::sync::Arc::new(AddrGroups::new(&tl.addr)), |k| g[k].clone()));
+            let large = dds[i] > 1 && tl.pairs.is_none() && tl.d > HIST_BITS;
+            let same = (0..i).find(|&k| g[k].is_some() && claims[k].bits == claims[i].bits);
+            g.push(large.then(|| same.map_or_else(|| std::sync::Arc::new(AddrGroups::new(&tl.addr)), |k| g[k].clone().unwrap())));
         }
         g
-    });
+    };
     drop(_sg);
     let mut out = Vec::new();
     for s_step in 0..dd_log {
@@ -557,13 +558,29 @@ fn prove_with_leaves<P: ProverTr>(tr: &mut P, planes: &Planes, map: &ColumnMap, 
         let sp = crate::timing::span("tree.irounds");
         // Eq-weighted address histograms at the layer's cycle point: every i round and, for small
         // alphabets, the first u round are then sums over addresses instead of passes over cycles.
-        let small = trees.iter().all(|tl| tl.small());
+        // The root layer with extra eq points takes the streamed paths (every path proves the same bytes).
+        let small = trees.iter().all(|tl| tl.small()) && (l != dd_log || extra.is_empty());
         let sph = crate::timing::span("tree.ihist");
-        let hists: Option<Vec<AddrHist>> = match &grouped {
-            Some(g) if ivars > 0 => Some(g.iter().zip(trees.iter()).map(|(g, tl)| g.hist(&tl.point[ivars..])).collect()),
-            Some(_) => None,
-            None => (small || ivars > 0).then(|| addr_hists(trees, ivars, small, &tail2)),
-        };
+        // Per tree: the grouped (large) alphabets' histograms from their groups, the others' from address passes (one
+        // per run of consecutive trees).
+        let hists: Option<Vec<AddrHist>> = (small || ivars > 0).then(|| {
+            let mut hs: Vec<Option<AddrHist>> = (0..trees.len()).map(|ti| grouped[ti].as_ref().filter(|_| ivars > 0).map(|g| g.hist(&trees[ti].point[ivars..]))).collect();
+            let mut ti = 0;
+            while ti < trees.len() {
+                if hs[ti].is_some() {
+                    ti += 1;
+                    continue;
+                }
+                let start = ti;
+                while ti < trees.len() && hs[ti].is_none() {
+                    ti += 1;
+                }
+                for (h, v) in hs[start..ti].iter_mut().zip(addr_hists(&trees[start..ti], ivars, small, &tail2)) {
+                    *h = Some(v);
+                }
+            }
+            hs.into_iter().map(|h| h.expect("a histogram per tree")).collect()
+        });
         drop(sph);
         for j in 0..ivars {
             let mut total = vec![zero(); 4];

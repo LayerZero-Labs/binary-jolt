@@ -377,28 +377,48 @@ Every stage consumes only claims produced earlier. Every claim is absorbed befor
 
 #### 5.9.1 Shared cycle rounds for raw RV64IMAC
 
-An optional raw RV64IMAC schedule replaces entries 4–6 with one stage, for every operation set. It uses
-`magnetar/rv64imac/shared-cycles` as the spec version in the parameter-set digest. The verifier selects the schedule.
+An optional raw RV64IMAC schedule, for every operation set, shortens the stage chain. It uses
+`magnetar/rv64imac/shared-cycles` as the spec version in the parameter-set digest, so a proof under one schedule never
+verifies under the other. The verifier selects the schedule. It changes three places; every other stage, the commitment
+layout, the execution statement and the boundary conditions are as in 5.9.
 
-1. Draw Next's three batching coefficients. Run the shift, load, and store Router local rounds in that order, including the
-   store Router's fresh increment point and claim before its local rounds. The local rounds leave one claim per Router
-   on a sum over the same cycle domain as Next.
-2. Draw four independent coefficients `gamma` over K, in Next, shift, load, store order, after all four starting claims
-   are fixed by the transcript.
-   Run one degree-at-most-five sumcheck on their weighted sum, with three grinding bits per round. For fixed starting claims
-   and summands, a nonzero vector of claim errors cancels with probability at most 1/|K| over the batching coefficients.
-   The interactive loss of each shared sumcheck round is at most 5/|K|.
-3. Send the shift, load, store, and Next terminal values at the common cycle point. The verifier checks their weighted
-   terminal identity. Each term uses the terminal expression of its original reduction. Route all resulting claims to
-   their original consumers, and draw the Next boundary points after the terminal values.
+**1. Shared cycle rounds (replaces entries 4–6 and DL-A's bitwise layer).**
+1. Draw Next's three batching coefficients. Run the shift, load and store Router local rounds in that order, including
+   the store Router's fresh increment point and claim before its local rounds, then the bitwise layer's 6 bit rounds
+   (5.10.3 step 2, the bit variables only). Each leaves one claim on a sum over the same n cycle variables as Next.
+2. Draw five independent coefficients γ over K, in Next, shift, load, store, bitwise order, after all five starting
+   claims are fixed by the transcript. Run one sumcheck of degree at most five on their weighted sum, with three
+   grinding bits per round. Members of lower degree contribute zero coefficients above their degree (the compressed
+   messages of 5.0 are linear in the round polynomial and the running claim, so the batch's message is the γ-weighted
+   sum of the members').
+3. Send the shift, load, store and bitwise (x̃a, b̃) terminal values, then Next's, at the common cycle point. The verifier
+   checks the weighted terminal identity, each term the terminal expression of its own reduction. Route every resulting
+   claim to its original consumer; the bitwise layer's xa and b claims enter the pool right after the Routers' claims
+   (so DL-B's list holds them before the claims of later stages). Draw the Next boundary points after the terminal values.
 
-With M operations the M block (stages 5a–5d of [the M extension](rv64m.md) M11, and the pair table's stages of
-[BitZ](bitz.md) M16) runs unchanged right after the shared stage: it reads no claim of Next or of the Routers, and the
-store Router's outputs enter the pool and the Mosaic list at the same place as in the separate schedule (after the M
-block).
+Soundness: for fixed starting claims and summands, a nonzero vector of claim errors cancels with probability at most
+1/|K| over γ; each shared round loses at most 5/|K|.
 
-This saves 3n cycle rounds and leaves the 39 local Router rounds in place. The commitment layout, execution statement,
-boundary conditions, and downstream reductions use the same definitions. The schedule has its own proof transcript.
+**2. Trees without merge sumchecks.**
+- Trees A: the verifier draws γ ∈ K (one site, 0 grinding bits). RAM Twist's two RA claims (at r_t and r′, same bits and
+  ρ) become one weighted address claim Σ_u (eq(r_t, u) + γ·eq(r′, u))·RA_ρ(u) = v_t + γ·v′, whose tree's root layer uses
+  that weight (the general root weight of the M extension's R6). As for the merge (5.0), if only the first claim is false
+  the combination is false for every γ, otherwise it is a nonzero affine function of γ (loss 1).
+- Trees B: the two WA claims are not merged; they are two trees of the D = 8 group.
+
+**3. Lockstep tree batches (Trees A).** Every Trees A tree (the RAM tree above, the shift amount, the load and store
+offsets) runs in one batch, ordered by D descending (stable). At step s = 0, 1, … every tree with log2 D > s is s layers
+below its root, so it has s index variables and n cycle variables: one sumcheck per step (degree 3, the group batching
+of 5.0 with one γ per active tree, then the child pairs and one σ per active tree) serves every active tree. A tree whose
+last layer was step s opens its leaves (5.0 "Leaf opening") at the start of step s + 1, before that step's γ; the deepest
+trees open theirs after the last step. With equal D this is exactly the group batching of 5.0. Each tree's reduction is
+the one of 5.0, so the soundness loss per step is 3/|K| per round, as for a group.
+
+Together this saves 3n cycle rounds (shared rounds), 6 + n rounds (the bitwise layer), two merge sumchecks and five
+tree layers of Trees A; the 39 local Router rounds stay. With M operations the M block (stages 5a–5d of [the M
+extension](rv64m.md) M11, and the pair table's stages of [BitZ](bitz.md) M16) runs unchanged right after the shared stage:
+it reads no claim of Next, the Routers or the bitwise layer, and the store Router's outputs enter the pool and the Mosaic
+list at the same place as in the separate schedule (after the M block).
 
 ### 5.10 Definition layers
 
