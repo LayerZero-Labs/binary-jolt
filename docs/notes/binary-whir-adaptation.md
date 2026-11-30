@@ -285,7 +285,8 @@ L₀ = V_(μ₀+R₀) and L_i = V_(d_i) with d_i := μ_i + R_i ≤ d_(i−1) −
    rounds with α_(i,s) ∈ EF.
 5. *Final.* P sends the table τ_M (m_M variables) in the clear; P grinds; V draws t_M stratified indices r_j of
    V_(d_(M−1) − k_(M−1)) and checks Σ_b τ_M(b)·sel(φ(r_j), b) = g_(M−1)(r_j); then m_M final sumcheck rounds on the
-   explicit τ_M and the final check claimed = ŵ(ρ)·τ̃_M(ρ).
+   explicit τ_M and the final check claimed = w(ρ)·τ̃_M(ρ), with w the multilinear part of the carried weight
+   ŵ = Z·w (equivalently ŵ(τ̃_M(ρ), ρ)).
 
 Against ACFY25 Construction 5.1 the differences are: smooth domains → Cantor subspaces; the codeword/claim convention
 (Enc and t̃, Lemma 2′) with Fold_T and in-domain weights sel(φ(z), ·) instead of eq(pow(z), ·); the commit-time OOD
@@ -357,7 +358,7 @@ the protocol we write τ_u for its table (u = Enc(τ_u), Lemma 2′(a)).
   Enc(τ_M) on V_(d_(M−1) − k_(M−1)) (a codeword, Lemma 2′(a)) is δ-close to g_(M−1), τ_M fails the carried constraint
   and the state stays 0; if it is δ-far, all t_M indices agree with probability ≤ (1 − δ_(M−1))^(t_M).
 - **Final sumcheck.** A false claim about an explicit table τ_M and a known weight: each round's polynomials have
-  degree ≤ 2, error 2/|EF| per round; the verifier's last check computes ŵ(ρ)·τ̃_M(ρ) itself.
+  degree ≤ 2, error 2/|EF| per round; the verifier's last check computes w(ρ)·τ̃_M(ρ) itself.
 - **Batching λ.** For each list member, two constraints of which at least one fails give a nonzero polynomial of
   degree c − 1 = 1 in λ; union over ℓ_(0,0) members. This per-list-member charge is the correct statement for the
   proximity relation; Puškin's Thm 5.7 (his correction of ACFY25 Thm 5.6) uses an exact-membership state function and
