@@ -11,7 +11,7 @@ tools/fixture-guests/check.sh <build-dir> [asm] [phase-a] [m-isa]
 
 | Family | Committed files | Source | Reproduces |
 |---|---|---|---|
-| `asm` | `advice-guests` (6 ELFs, recorded in `elfs.sha256` but not committed; their `program.json` and `fixture/` files), `table-model/fixtures/vr40-classes` | `asm/`: Python generators with their own RV64 assembler and ELF writer | byte for byte, anywhere (Python 3 only) |
+| `asm` | `advice-guests` (6 ELFs, recorded in `elfs.sha256` but not committed; their `program.json` and `fixture/` files), `vr40-classes` | `asm/`: Python generators with their own RV64 assembler and ELF writer | byte for byte, anywhere (Python 3 only) |
 | `phase-a` | `guests-phase-a/*.elf` (6) | `phase-a/`: Rust guests on Jolt's SDK, built with Jolt's CLI at the fork base `92688c2d` (Rust 1.95) | on Linux, every byte except the `.comment` section; byte for byte on macOS, where they were built |
 | `m-isa` | `m-isa/rv64i`, `m-isa/rv64im` (14 ELFs, 14 ROMs), `guests-phase-a/*.rom` (5, the same as the `rv64im` ROMs) | `m-isa/`: C workloads compiled to RISC-V bitcode by clang, then optimised, linked and laid out by Rust 1.95's `rust-lld` | only with Apple clang 21.0.0 (clang-2100.3.34.2) on macOS |
 
