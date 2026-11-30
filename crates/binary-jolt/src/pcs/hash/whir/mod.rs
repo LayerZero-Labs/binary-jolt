@@ -471,9 +471,11 @@ impl<P: WhirProfile> crate::pcs::ReusablePrecommitment for BinaryWhir<P> {
 }
 
 /// The key is the one parameter set `P` derives for the key's layout: the layout is `P`'s (validated), every slot's
-/// row is its certified row at `P`'s profile for its role, and the identity is the one those rows give. `WhirKey` is
-/// one type for every set, so a key made under another set (another rate for a slot) is refused at the entry points
-/// instead of being used at its own rate. A certified row's digest is derived once per process ([`certified_row`]).
+/// geometry is its certified row's at `P`'s profile for its role, field for field (the folds, the rounds and the final
+/// phase the openings read, not only the digest that names them), and the identity is the one those rows give.
+/// `WhirKey` is one type for every set and its fields are public, so a key made under another set, or altered, is
+/// refused at the entry points instead of being used. A certified row is derived once per process
+/// ([`certified_geometry`]).
 fn check_key<P: WhirProfile>(key: &WhirKey) -> PcsResult<()> {
     let refused = || PcsError::NotAdmitted("a WHIR key of another parameter set: its rows or identity are not this set's".into());
     P::validate(&key.layout)?;
@@ -482,12 +484,11 @@ fn check_key<P: WhirProfile>(key: &WhirKey) -> PcsResult<()> {
     }
     let mut rows = Vec::with_capacity(key.slots.len());
     for (slot, spec) in key.slots.iter().zip(key.layout.slots()) {
-        let profile = P::profile_for(spec);
-        let row = certified_row(spec.log_carriers as usize, profile)?;
-        if slot.spec != *spec || spec.live_carriers.is_some() || slot.geometry.profile != profile || slot.geometry.log != spec.log_carriers as usize || slot.geometry.identity().geometry != row {
+        let geometry = certified_geometry(spec.log_carriers as usize, P::profile_for(spec))?;
+        if slot.spec != *spec || spec.live_carriers.is_some() || slot.geometry != geometry {
             return Err(refused());
         }
-        rows.push(row);
+        rows.push(geometry.identity().geometry);
     }
     let identity = PcsIdentity {
         protocol: P::protocol(&key.layout),
@@ -500,17 +501,26 @@ fn check_key<P: WhirProfile>(key: &WhirKey) -> PcsResult<()> {
     Ok(())
 }
 
-/// The digest of the certified row of 2^log carriers under `profile` ([`Geometry::new`], which re-derives the schedule
-/// and checks the pin), derived once per process and kept.
-fn certified_row(log: usize, profile: Profile) -> PcsResult<[u8; 32]> {
-    static ROWS: OnceLock<std::sync::Mutex<std::collections::HashMap<(&'static str, usize), [u8; 32]>>> = OnceLock::new();
+/// The certified row of 2^log carriers under `profile` ([`Geometry::new`], which re-derives the schedule and checks the
+/// pin), derived once per process and kept.
+fn certified_geometry(log: usize, profile: Profile) -> PcsResult<Geometry> {
+    static ROWS: OnceLock<std::sync::Mutex<std::collections::HashMap<(&'static str, usize), Geometry>>> = OnceLock::new();
     let rows = ROWS.get_or_init(Default::default);
     if let Some(row) = rows.lock().map_err(|_| PcsError::Setup("the certified-row cache".into()))?.get(&(profile.tag, log)) {
-        return Ok(*row);
+        return Ok(row.clone());
     }
-    let row = Geometry::new(log, profile)?.identity().geometry;
-    rows.lock().map_err(|_| PcsError::Setup("the certified-row cache".into()))?.insert((profile.tag, log), row);
+    let row = Geometry::new(log, profile)?;
+    rows.lock().map_err(|_| PcsError::Setup("the certified-row cache".into()))?.insert((profile.tag, log), row.clone());
     Ok(row)
+}
+
+/// The committed codeword's shape under `g`: rows and width of the matrix the tree commits (the 2^(log+1) words as
+/// 2^(folds[0]) columns, each column encoded at the profile's rate), and the tree's digest layers (binary, one per
+/// level from the leaves to the root).
+fn codeword_shape(g: &Geometry) -> (usize, usize, usize) {
+    let fold = g.folds[0];
+    let rows_log = g.words_log - fold + g.profile.log_inv_rate;
+    (1 << rows_log, 1 << fold, rows_log + 1)
 }
 
 impl<P: WhirProfile> Pcs for BinaryWhir<P> {
@@ -731,6 +741,16 @@ impl<P: WhirProfile> Pcs for BinaryWhir<P> {
         }
         if <[u8; 32]>::from(pre.data.data.merkle_data.root()) != pre.commitment.root {
             return Err(PcsError::Witness(format!("slot {}: the precommitment's prover data is another commitment's", pre.slot.0)));
+        }
+        // The tree's shape is the slot's row at its rate: a tree of another rate under a relabelled commitment is
+        // refused here, before the transcript, not inside the opening's Merkle queries.
+        use p3_commit::Mmcs as _;
+        let (rows, width, layers) = codeword_shape(&slot.geometry);
+        let tree = &*pre.data.data.merkle_data;
+        let leaves = mmcs().get_matrices(tree);
+        let kept = leaves.len() == 1 && p3_matrix::Matrix::height(leaves[0]) == rows && p3_matrix::Matrix::width(leaves[0]) == width;
+        if tree.num_layers() != layers || (!pre.data.released && !kept) || (pre.data.released && !leaves.is_empty()) {
+            return Err(PcsError::Witness(format!("slot {}: the precommitment's tree is not its row's shape at its rate", pre.slot.0)));
         }
         Ok(())
     }

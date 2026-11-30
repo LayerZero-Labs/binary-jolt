@@ -1269,3 +1269,57 @@ fn per_role_sites_match_the_imported_exports_field_by_field() {
     }
     assert_eq!(at, live.len(), "no site beyond the three rows");
 }
+
+/// A WHIR key altered in a field the openings read (the trace's folds emptied, a round's query count or the final
+/// phase's changed) is refused cleanly at the per-role endpoints, by the verifier and by the prover, as another set's
+/// key: its geometry is compared with the certified row's field for field, not only through the digest that names it.
+#[test]
+fn per_role_endpoints_refuse_an_altered_key() {
+    let [p, t, g] = j10_1(15, 15, LOG);
+    let k: Keys<BinaryWhir<PerRole>> = Keys::new(Layout::new(vec![p, t, g]).unwrap(), &scratch());
+    let (instance, pre) = conformance::instance(&k, 0xA1);
+    let narg = conformance::prove(&k, &instance, pre, conformance::Lie::None).unwrap();
+    let alter: [(&str, fn(&mut WhirKey)); 3] = [
+        ("the trace's folds emptied", |key| key.slots[2].geometry.folds.clear()),
+        ("the program's first round's query count", |key| key.slots[0].geometry.rounds[0].queries -= 1),
+        ("the trace's final query count", |key| key.slots[2].geometry.final_queries += 1),
+    ];
+    for (what, f) in alter {
+        let mut key = k.vk.clone();
+        f(&mut key);
+        let altered: Keys<BinaryWhir<PerRole>> = Keys { pk: key.clone(), vk: key.clone(), layout: k.layout.clone() };
+        let verdict = catch_unwind(AssertUnwindSafe(|| conformance::verify(&altered, &instance.pre, &narg)));
+        assert!(matches!(verdict, Ok(Err(_))), "{what}: the verifier did not refuse cleanly");
+        let bytes = BinaryWhir::<PerRole>::encode(&instance.pre[0].1).unwrap();
+        assert!(matches!(BinaryWhir::<PerRole>::decode(&key, p.id, &bytes), Err(PcsError::NotAdmitted(_))), "{what}: decoded");
+        let (again, pre) = conformance::instance(&k, 0xA1);
+        let proved = catch_unwind(AssertUnwindSafe(|| conformance::prove(&altered, &again, pre, conformance::Lie::None)));
+        assert!(matches!(proved, Ok(Err(_))), "{what}: the prover did not refuse cleanly");
+    }
+}
+
+/// A precommitment whose prover data is a tree of another rate under a relabelled commitment (a rate-1/4 tree of
+/// trusted advice presented as a rate-1/16 commitment, with its root and an OOD sample recomputed for that root under
+/// the rate-1/16 domain) is consistent in its bytes, so it decodes; the prover's check before the transcript refuses it
+/// on the tree's shape, not the opening's Merkle queries.
+#[test]
+fn per_role_refuses_relabelled_precommitment_data() {
+    let [_, t, g] = j10_1(15, 15, LOG);
+    let proof: Keys<BinaryWhir<PerRole>> = Keys::new(Layout::new(vec![t, g]).unwrap(), &scratch());
+    let quarter: Keys<BinaryWhir<Quarter>> = Keys::new(Layout::new(vec![t]).unwrap(), &scratch());
+    let words = conformance::carriers(15, 0x5E);
+    let (q_commitment, mut q_data) = BinaryWhir::<Quarter>::commit(&quarter.pk, SlotInput::new(t.id, Carriers::Borrowed(&words))).unwrap();
+    let slot = proof.pk.slot(t.id).unwrap();
+    let z = precommitment_point(slot, &q_commitment.root).unwrap();
+    let answer = words_value(q_data.data.table(0).poly(0).into_slice(), &z);
+    let ood = Some(Ood { z, answer });
+    q_data.ood = ood.clone();
+    let relabelled = WhirCommitment { log_inv_rate: slot.geometry.profile.log_inv_rate as u8, ood, ..q_commitment };
+    let bytes = BinaryWhir::<PerRole>::encode(&relabelled).unwrap();
+    assert_eq!(BinaryWhir::<PerRole>::decode(&proof.vk, t.id, &bytes).unwrap(), relabelled, "the relabelled bytes are consistent");
+    let pre = crate::pcs::Precommitment::<BinaryWhir<PerRole>> { slot: t.id, commitment: relabelled, data: q_data };
+    match BinaryWhir::<PerRole>::check_precommitment(&proof.pk, &pre) {
+        Err(PcsError::Witness(why)) => assert!(why.contains("tree is not its row's shape"), "{why}"),
+        other => panic!("relabelled rate-1/4 data at the per-role prover: {:?}", other.map(|_| ())),
+    }
+}
