@@ -94,8 +94,10 @@ the analysis states today:
 - **Akita / LaBinius (lattice).**
   - Every induced Module-SIS instance is estimated at 169 modeled quantum bits or more, the lowest at 169.3 for
     rows from 2^27 to 2^31. The estimator treats the ring as unstructured; the structured-ring caveat is in the report.
-  - The composition theorem is proved for commitments of up to 2^26 carriers. The rows from 2^27 to 2^32 carry
-    estimator and Fiat–Shamir evidence, and their composition argument is a draft. No proof has been produced at
+  - The PCS's binary-source extraction and binary-root composition are proved for commitments of up to 2^26
+    carriers; the theorem composing them with the frontend (`thm:pcs`) covers N = 2^(n+1) for 17 ≤ n ≤ 24, up to 2^25
+    carriers. Larger admitted layouts (2^26 composed, and the rows from 2^27 to 2^32, which carry estimator and
+    Fiat–Shamir evidence) have a draft composition argument. No proof has been produced at
     2^31 or 2^32 carriers yet.
   - Upstream Akita makes no security claim for this route.
 - **Not claimed:** zero knowledge or hiding, recursion, end-to-end or aggregate soundness, QROM security, post-quantum
