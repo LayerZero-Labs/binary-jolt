@@ -86,7 +86,8 @@ profile `r2-k6-d4-f4-pow16-b129`.
 - **Validation first.** The rate of a slot is chosen only after the layout is validated against J10.1: every slot is
   one of J10.1's (id, role, lifetime) triples, (2, Program, Preprocessed), (1, TrustedAdvice, Trusted) or (0, Trace,
   Proof), in that order, ids unique, and a layout of several slots contains the trace. A one-slot key-generation
-  layout ([P] or [T]) is valid and takes its role's profile; a per-proof slot is never at rate 1/16.
+  layout ([P] or [T]) is valid and takes its role's profile; a per-proof slot is never at rate 1/16. So under R a
+  precommitment is used only at its J10.1 slot id; its bytes stay slot-local (I_S names no slot id).
 - **Not batched.** Each slot is still opened alone, in layout order, by the per-slot protocol on its own certified
   row (J10.4); no challenge, out-of-domain point or query is shared between slots.
 - **Protocol digest.** A layout with a precommitted slot binds
@@ -348,7 +349,8 @@ opening (not admitted yet) would approach the one-slot proof size.
   across two trace sizes n, with and without trusted advice, and at a different slot id (I_S is slot-local), and a
   C_P made for another row, profile or role is rejected. The backends' tests:
   - WHIR: `w_c1_a_precommitment_serves_every_trace_size_and_layout` covers two trace sizes, with
-    and without advice, and slot 3, then slot 2;
+    and without advice, and slot 3, then slot 2 (under the uniform rate-1/4 set; the per-role default, J10.3, admits
+    J10.1's ids only);
   - flock: one C_P across two layouts with different traces, and at a different slot id, is an open test.
     flock's `precommitment_points_of` takes no slot id, so a missing slot-id case is a test gap, not a binding gap.
 - WHIR's per-role parameter set (R, J10.3), in `pcs/hash/whir/tests.rs`:
@@ -360,8 +362,11 @@ opening (not admitted yet) would approach the one-slot proof size.
     or swapped pair, a trace at rate 1/16, another id), a misordered layout and a layout of several slots without the
     trace are refused before the transcript (`per_role_refuses_what_j10_1_does_not_name`); a repeated id is refused
     by `Layout::new`;
-  - a C_P or C_T made at rate 1/4 is refused under R (`per_role_refuses_a_rate_quarter_precommitment`); swapped,
-    dropped or replayed precommitments are rejected (`per_role_swapped_dropped_or_replayed_precommitments_are_rejected`);
+  - a C_P or C_T made at rate 1/4 is refused under R (`per_role_refuses_a_rate_quarter_precommitment`);
+  - C_P and C_T swapped, one dropped, or one presented as the other are rejected, and one slot's encoding does not
+    decode under the other's id; the order in which the verifier's caller lists the (id, precommitment) pairs does
+    not matter, since the seam absorbs them in layout order
+    (`per_role_swapped_dropped_or_replayed_precommitments_are_rejected`);
   - [G] alone: the identity at 2^15 … 2^32 and the NARG byte-identical to the rate-1/4 parameter set's, each
     verifying under the other (`per_role_trace_alone_is_rate_quarter_byte_for_byte`);
   - the sites: [P 2^15, T 2^15, G 2^28] has 94, the rate-1/16 precommitted rows and the rate-1/4 trace row, and [G]
