@@ -23,6 +23,8 @@ env:
   CARGO_INCREMENTAL: "0"
   RUST_BACKTRACE: "1"
   # RUSTFLAGS stays unset: crates/binary-jolt/.cargo/config.toml builds for the host CPU (target-cpu=native).
+  # Every x86-64 rust-cache key therefore carries the runner's CPU fingerprint, in `shared-key`: rust-cache ignores its
+  # `key` input whenever `shared-key` is set.
 
 # Every run step uses bash with pipefail. A job that sets its own run defaults repeats this, because job-level run
 # defaults replace these.
@@ -49,8 +51,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: crates/binary-jolt -> target
-          shared-key: lint
-          key: ${{ steps.cpu.outputs.fp }}
+          shared-key: lint-${{ steps.cpu.outputs.fp }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: rustfmt (report only until the crate is formatted)
         run: |
@@ -85,14 +86,14 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: crates/binary-jolt -> target
-          shared-key: portability-ubuntu
-          key: ${{ steps.cpu.outputs.fp }}
+          shared-key: portability-ubuntu-${{ steps.cpu.outputs.fp }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: cargo build --release (as the README says)
         run: cargo build --release
 
-  # The fast library tests, built with the ci-test profile (crates/binary-jolt/Cargo.toml): release optimization
-  # without the release profile's link-time optimization, so the test build costs a fraction of a release build.
+  # The fast library tests, built with the ci-test profile (crates/binary-jolt/Cargo.toml): optimized dependencies
+  # without link-time optimization and binary-jolt itself unoptimized, so the test build costs a fraction of a release
+  # build.
   fast-tests:
     name: Fast tests
     runs-on: ubuntu-latest
@@ -111,14 +112,13 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: crates/binary-jolt -> target
-          shared-key: fast-tests
-          key: ${{ steps.cpu.outputs.fp }}
+          shared-key: fast-tests-${{ steps.cpu.outputs.fp }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      # A fast subset, 125 tests of under 3 seconds each (about 10 seconds together on a 24-core machine): the
-      # statement and parameter-set identities and their known answers, the transcript channel, sumcheck, the PCS seam
-      # and the small PCS fixtures (WHIR field and oracle obligations, Akita's grouped layouts and catalog), the Merkle
-      # tree, the circuit and instruction-set pins, the ROM, and the field and eq kernels. The full pass
-      # (full-tests.yml) runs every library test.
+      # A fast subset: 125 tests of under 3 seconds each in a release build, about half a minute together on 4 cores
+      # under ci-test. It covers the statement and parameter-set identities and their known answers, the transcript
+      # channel, sumcheck, the PCS seam and the small PCS fixtures (WHIR field and oracle obligations, Akita's grouped
+      # layouts and catalog), the Merkle tree, the circuit and instruction-set pins, the ROM, and the field and eq
+      # kernels. The full pass (full-tests.yml) runs every library test.
       - name: fast library tests
         run: >
           cargo test --profile ci-test --locked --lib --
