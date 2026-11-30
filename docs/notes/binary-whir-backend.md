@@ -203,11 +203,11 @@ O1–O5 and m1–m3 are the analysis's obligations; W-* are the review's finding
 | obligation (source) | test |
 |---|---|
 | O1, Lemma A: Cantor recurrence below d₀ (review, recommended) | `oracles::obligation_o1_the_cantor_basis_satisfies_its_recurrence` |
-| O2, Lemma 2′ (M1): stacked leaves, novel basis, T-fold | `oracles::obligation_o2_stacked_leaves_are_the_columns_encodings` |
+| O2, Lemma 2′ (M1): stacked leaves, novel basis, T-fold | `oracles::obligation_o2_stacked_leaves_are_the_columns_encodings` (the committed leaves against an independent encoding; the T-fold identity on those leaves in reference arithmetic, not the verifier's own leaf fold, whose order an honest proof exercises) |
 | O3, Lemma O3: stratified query positions, against the Merkle openings | `oracles::obligation_o3_queries_are_stratified` |
 | O4, Lemma O4″: ring switch with 2 claims, weights, OOD column oracle (recommended) | `oracles::obligation_o4_ring_switch_two_claims_match_the_oracle` |
 | GHASH embedding, reversed point order | `oracles::obligation_embedding_and_reversed_order_carry_g_tilde` |
-| m2: c = 2 claims, live claim structure | `oracles::obligation_m2_the_live_claim_structure` |
+| m2: c = 2 claims, live claim structure | `oracles::obligation_m2_the_live_claim_structure` (the configuration's OOD counts and folding PoW; c = 2 only through the site table's labels: the two claims themselves are built in `open_slot` / `verify_slot` and fixed by the transport schedule) |
 | m3: pinned schedule, drift refused | `oracles::obligation_m3_the_pin_is_enforced` |
 | m1/O5: per-site accounting, ledger from the live configuration | `tests::quarter_sites_equal_the_implementation_ledger`, `tests::every_certified_row_meets_128_bits` |
 | W-P1, W-P2, W-P3: rows for 2^15..2^32, folds by BCGM26, rate 1/16 pinned | `tests::sites_equal_the_deep_review_tables`, `tests::the_site_export_is_the_live_configuration` |
