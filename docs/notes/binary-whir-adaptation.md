@@ -555,7 +555,8 @@ grind for query sites; margin = −128 − rate):
 | final | queries on f₄ (t = 18, ρ = 2^-13) | 1 | −115.73 | 14 | −129.73 | 1.73 |
 | final | final sumcheck rounds | 6 | 1.00 | 0 | −255.00 | 127.00 |
 
-44 sites; every margin ≥ 1.18 bits; the least non-query margin is 35.58 bits (a fold). Over every certified row
+44 sites; every margin ≥ 1.177 bits (the table's values are rounded to the nearest 0.01; the least, round 3's, is
+1.17715); the least non-query margin is 35.58 bits (a fold). Over every certified row
 (2^15 … 2^32 carriers, both profiles):
 
 | profile | sites | least margin (bits) | least non-query margin (bits) | Σ_s ε_s before grinding | union with grinding |
