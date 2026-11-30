@@ -56,7 +56,7 @@ the default. A proof names its backend in the statement.
 
 | Backend | Kind | Notes |
 |---|---|---|
-| **Binary WHIR** (default) | hash-based (Keccak-256 Merkle), Reed–Solomon proximity over binary fields | Plonky3's binary WHIR, vendored with local changes; by default the trace at rate 1/4 and the precommitted program and trusted-advice slots at rate 1/16, each slot opened on its own row; rate 1/4 or 1/16 for every slot optional ([note](docs/notes/binary-whir-backend.md)) |
+| **Binary WHIR** (default) | hash-based (Keccak-256 Merkle), Reed–Solomon proximity over binary fields | Plonky3's binary WHIR, vendored with local changes; rate 1/4 by default; optional: rate 1/16 for every slot, or per-role rates (the precommitted program and trusted-advice slots at rate 1/16, the trace at rate 1/4; feature `whir-per-role`) ([note](docs/notes/binary-whir-backend.md)) |
 | **Akita / LaBinius** | lattice-based (Module-SIS), binary-source opening | Akita with its LaBinius binary-source route, built from a pinned branch of the public Akita repository (`experimental`) |
 | **flock** | hash-based (SHA-256 Merkle), binary Ligerito | a vendored fork of flock; profiles slim, fast and P-UD |
 

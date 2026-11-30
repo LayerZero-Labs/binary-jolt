@@ -13,10 +13,11 @@
 //!   GF(2^256)^(L+1) and sends t~(z), all before the PIOP's first challenge; the opening proves it as the second
 //!   weighted claim of the ring switch (c = 2: Mosaic's claim and the OOD's; review m2, Lemma O4″).
 //! - **Opening.** Plonky3's `open_weighted_deferred` on the two claims, through the transport of [`transport`].
-//! - **Parameters.** Rate 1/4 ([`params::Quarter`]) and rate 1/16 ([`params::Sixteenth`], the optional smallest-proof
-//!   profile for multi-GPU nodes), derived at 129 bits, query phases pinned, every Fiat–Shamir site certified at 128
-//!   bits by [`sites`] from the live configuration. binary-jolt's default hash backend (`super::DefaultHash`) is
-//!   [`params::PerRole`]: the precommitted slots at rate 1/16, the trace at rate 1/4, each slot on its own row.
+//! - **Parameters.** Rate 1/4 ([`params::Quarter`], binary-jolt's default hash backend, `super::DefaultHash`), rate 1/16
+//!   ([`params::Sixteenth`], the optional smallest-proof profile for multi-GPU nodes) and, opt-in, per-role rates
+//!   ([`params::PerRole`], `super::PerRoleHash`: the precommitted slots at rate 1/16, the trace at rate 1/4, each slot on
+//!   its own row), derived at 129 bits, query phases pinned, every Fiat–Shamir site certified at 128 bits by [`sites`]
+//!   from the live configuration.
 //!
 //! Hints: one per slot, after the opening's last message: the Merkle decommitments alone, fixed width ([`codec`]). The
 //! verifier rebuilds the rest of Plonky3's proof object from the messages it absorbed.
@@ -56,8 +57,8 @@ use std::sync::OnceLock;
 /// A ceiling on any hint; each geometry's own bound, [`max_hint_bytes`], is far smaller (under 1 MiB at 2^32).
 pub const MAX_HINT_BYTES: usize = 16 << 20;
 
-/// Binary WHIR under the parameter set `P`; by default per-role rates, as `pcs::hash::DefaultHash`.
-pub struct BinaryWhir<P: WhirProfile = PerRole>(PhantomData<P>);
+/// Binary WHIR under the parameter set `P` (by default rate 1/4 for every slot).
+pub struct BinaryWhir<P: WhirProfile = Quarter>(PhantomData<P>);
 
 /// One slot of a layout under binary WHIR: its spec and its geometry. Every slot is opened on its own (WHIR review W-C3).
 #[derive(Clone, Debug)]
@@ -662,7 +663,7 @@ impl<P: WhirProfile> Pcs for BinaryWhir<P> {
 
     /// The commitment of `slot`: its header, slot and shape checked against the key; a precommitment's OOD point
     /// derived again from its root. A precommitment of the right role and size at another rate (one made under
-    /// rate 1/4 for every slot, read by the default per-role set) is refused with its own message.
+    /// rate 1/4 for every slot, read by the per-role set) is refused with its own message.
     fn decode(vk: &WhirKey, slot: SlotId, bytes: &[u8]) -> PcsResult<WhirCommitment> {
         check_key::<P>(vk)?;
         let spec = vk.slot(slot).map_err(|_| PcsError::Decode("a WHIR commitment of no slot of the layout"))?;
@@ -672,8 +673,8 @@ impl<P: WhirProfile> Pcs for BinaryWhir<P> {
         let (header, len, owner) = if pre { (PRE_HEADER, 68, role_byte(spec.spec.role)) } else { (HEADER, 36, slot.0) };
         if bytes.len() == len && bytes[0] == header && bytes[1] == owner && bytes[2] as usize == g.log && bytes[3] as usize != g.profile.log_inv_rate {
             return Err(PcsError::Decode(if pre {
-                "a WHIR precommitment at another rate than this parameter set commits its role at (the default set \
-                 commits the program and trusted advice at rate 1/16): commit the program key or the trusted advice again"
+                "a WHIR precommitment at another rate than this parameter set commits its role at (the per-role set \
+                 commits the program and trusted advice at rate 1/16): commit the program key or the trusted advice again under it"
             } else {
                 "a WHIR commitment at another rate than its slot's certified row"
             }));

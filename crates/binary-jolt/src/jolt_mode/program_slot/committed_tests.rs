@@ -479,6 +479,13 @@ fn i1_02_fibonacci_committed_under_the_default_backend() {
     fibonacci_committed::<crate::pcs::DefaultPcs>();
 }
 
+/// Committed-program mode under the opt-in per-role WHIR set, selected explicitly: C_P committed at rate 1/16.
+#[cfg(feature = "pcs-whir")]
+#[test]
+fn i1_02_fibonacci_committed_under_whir_per_role() {
+    fibonacci_committed::<crate::pcs::hash::PerRoleHash>();
+}
+
 #[cfg(all(any(feature = "pcs-whir", feature = "pcs-flock"), not(feature = "default-pcs-akita")))]
 #[test]
 fn i1_02_long_program_committed_under_the_default_backend() {

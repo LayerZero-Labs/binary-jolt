@@ -1,14 +1,14 @@
 //! The parameter sets of the binary-WHIR backend: two profiles, their derivation by Plonky3 at 129 bits, the pinned
 //! query phases (certified at 128 bits per site by [`super::sites`]), the certified carrier counts and the identity.
 //!
-//! - **Rate 1/4 ([`Quarter`], uniform: every slot at rate 1/4; the default set is [`PerRole`]).** First fold 6 variables dropping 4 domain bits, then folds of 4 dropping 1;
+//! - **Rate 1/4 ([`Quarter`], the default hash backend).** First fold 6 variables dropping 4 domain bits, then folds of 4 dropping 1;
 //!   query phases t = 122, 59, 33, 23, 18, 15, 12 with g = 16, 16, 16, 16, 14, 11, 16 PoW bits (the review
 //!   m1/m3 of `docs/notes/binary-whir-adaptation.md`; the WHIR review's §5 and W-P1 for the seventh phase at
 //!   2^32 carriers).
 //! - **Rate 1/16 ([`Sixteenth`], the optional smallest-proof profile, for multi-GPU nodes).** The same folds on a 16x codeword; t = 59, 39, 26, 20, 16, 13,
 //!   11 with g = 16, 15, 14, 11, 11, 13, 15: the same derivation (Plonky3's per-term query count at 129 bits with a
 //!   16-bit PoW budget, then the least PoW reaching 129), as WHIR review §5 derives it independently (W-P3).
-//! - **Per role ([`PerRole`], the default hash backend's set).** The precommitted slots (the program, trusted advice) at
+//! - **Per role ([`PerRole`], opt-in).** The precommitted slots (the program, trusted advice) at
 //!   rate 1/16, every per-proof slot (the trace) at rate 1/4, each slot still opened alone on its own certified row
 //!   (nothing is batched). A layout with no precommitted slot is exactly [`Quarter`]'s, protocol
 //!   digest included; a layout with one binds [`protocol_r`].
@@ -133,7 +133,7 @@ impl WhirProfile for Quarter {
     const PROFILE: Profile = Profile::QUARTER;
 }
 
-/// Per-role rates, the default hash backend's set: the precommitted slots,
+/// Per-role rates, an opt-in set (`pcs::hash::PerRoleHash`, or the feature `whir-per-role`): the precommitted slots,
 /// the program (Preprocessed) and trusted advice (Trusted), at [`Profile::SIXTEENTH`], every per-proof slot at
 /// [`Profile::QUARTER`]. Nothing is batched: each slot is opened alone, in layout order, on its own certified row, so
 /// the per-slot argument applies to each opening and the errors add (one independent opening per slot).

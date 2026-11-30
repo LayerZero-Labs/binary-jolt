@@ -18,9 +18,9 @@
 //!   feature", as it should). Cargo unifies features across a build, so two crates that depend on this one and pick
 //!   different `default-pcs-*` features break the build with "more than one default-pcs-* feature": the default is
 //!   chosen once, by the top-level crate.
-//! - **Registration.** Binary WHIR (J7w) and flock (J7f) are registered. WHIR: `pcs-whir`, per-role rates (the
-//!   precommitted slots at 1/16, the trace at 1/4; [`super::hash::DefaultHash`]), and it is the default
-//!   (`default-pcs-whir`); its uniform rate-1/4 and rate-1/16 sets are reached by name, not by id. flock: `pcs-flock`, backend byte 2 runs its slim profile
+//! - **Registration.** Binary WHIR (J7w) and flock (J7f) are registered. WHIR: `pcs-whir`, rate 1/4
+//!   ([`super::hash::DefaultHash`]), and it is the default (`default-pcs-whir`); its rate-1/16 profile and its per-role
+//!   rates (`super::hash::PerRoleHash`, or the feature `whir-per-role`) are reached by name, not by id. flock: `pcs-flock`, backend byte 2 runs its slim profile
 //!   ([`flock::DefaultFlock`]); its fast and P-UD profiles are proved by naming their types. Registering is: the backend's
 //!   dependencies in its `pcs-*` feature (`Cargo.toml`), its `#[cfg(feature = "pcs-…")]` module in `pcs/mod.rs`, its
 //!   arm in [`dispatch`], and its [`DefaultPcs`] alias in place of its `default-pcs-*` compile error here.
@@ -33,8 +33,7 @@ pub type DefaultPcs = Akita;
 /// The default backend: the one `default-pcs-*` feature names (flock's slim profile, [`flock::DefaultFlock`]).
 #[cfg(feature = "default-pcs-flock")]
 pub type DefaultPcs = flock::DefaultFlock;
-/// The default backend: the one `default-pcs-*` feature names (binary WHIR with per-role rates,
-/// [`super::hash::DefaultHash`]).
+/// The default backend: the one `default-pcs-*` feature names (binary WHIR at rate 1/4, [`super::hash::DefaultHash`]).
 #[cfg(feature = "default-pcs-whir")]
 pub type DefaultPcs = super::hash::DefaultHash;
 

@@ -22,6 +22,7 @@
 //! Driving: `cargo test --release --test corpus -- --ignored --exact corpus` with CORPUS_MANIFEST (lines
 //! `name<TAB>guest dir<TAB>fixture dir or -`), CORPUS_OUT (JSON lines, appended and flushed per entry) and CORPUS_SCRATCH (the
 //! backends' key scratch; default the test's tmp dir). CORPUS_RELEASE_CPU=1 opts in to G5 M2 (off by default).
+//! Binary WHIR's opt-in per-role rates run with `--features whir-per-role`.
 //! CORPUS_CACHE_PROOFS=k (binary WHIR default builds): k more proofs of the entry after the first, each from the same
 //! precommitments issued by a keep-mode cache (`jolt_mode::slots::PrecommitmentCache::issue`), timed
 //! (`cached_prove_ms`) and verified; their NARG strings must equal the first's.

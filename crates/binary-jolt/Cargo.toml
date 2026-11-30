@@ -94,6 +94,10 @@ pcs-flock = ["dep:flock-core", "dep:flock-multilinear"]
 default-pcs-akita = ["pcs-akita"]
 default-pcs-whir = ["pcs-whir"]
 default-pcs-flock = ["pcs-flock"]
+# Opt-in: binary WHIR's per-role rates (the program and trusted advice at rate 1/16, the trace at rate 1/4) as the WHIR
+# backend's set (`pcs::hash::DefaultHash`); without it, rate 1/4 for every slot. `pcs::hash::PerRoleHash` names the
+# per-role set either way.
+whir-per-role = ["pcs-whir"]
 # The former name of `pcs-akita`, for scripts that pass `--features pcs`.
 pcs = ["pcs-akita"]
 

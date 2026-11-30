@@ -632,7 +632,7 @@ mod tests {
     }
 
     /// Per-role WHIR rates leave a trace-only proof unchanged at the real entry points: fibonacci's kind-1 full-mode
-    /// proof (the trace slot alone) under the default per-role set has rate 1/4's statement digest and is its NARG
+    /// proof (the trace slot alone) under the per-role set has rate 1/4's statement digest and is its NARG
     /// string byte for byte, and each set's verifier accepts the other's proof. It needs Jolt's fibonacci example, so
     /// it is an explicit run, not a silent skip: `BINARY_JOLT_EXTERNAL_GUESTS=<dir> cargo test --release --lib --
     /// --ignored i1_fibonacci_trace_slot_per_role_is_rate_quarter`.
@@ -655,6 +655,14 @@ mod tests {
         assert_eq!(hex(&q_digest), "24d15fb7f311b53de98c1ff75a1208227ec0a4fb7893a52e1a7fb5ecee7ab09b", "the base revision's statement digest");
         assert_eq!((hex(&sha2::Sha256::digest(&q_narg)), q_narg.len()), ("0f5fb820dca906660eff07960645c72a384d533c706f4f94ffd9acdaf1ab0788".to_string(), 246403), "the base revision's NARG");
         eprintln!("I1 fibonacci trace slot: statement {} NARG sha256 {} ({} bytes), the same under both sets", hex(&r_digest), hex(&sha2::Sha256::digest(&r_narg)), r_narg.len());
+    }
+
+    /// The trusted-advice end-to-end test under the opt-in per-role WHIR set, selected explicitly: C_T committed at rate
+    /// 1/16, the trace at rate 1/4.
+    #[cfg(feature = "pcs-whir")]
+    #[test]
+    fn i1_fibonacci_with_trusted_advice_under_whir_per_role() {
+        fibonacci_with_trusted_advice::<crate::pcs::hash::PerRoleHash>();
     }
 
     /// A forgery: the prover refuses it, or the verifier rejects the NARG it gives; the log names the side.

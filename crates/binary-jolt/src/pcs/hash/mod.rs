@@ -7,10 +7,20 @@
 #[cfg(feature = "pcs-whir")]
 pub mod whir;
 
-/// Binary WHIR's backend with per-role rates ([`whir::PerRole`]: the program and trusted advice at rate 1/16, the trace
-/// at rate 1/4; a trace-only layout is exactly rate 1/4's): what `BackendId::BinaryWhir` dispatches to, and
-/// `pcs::DefaultPcs` under `default-pcs-whir` (binary-jolt's default). Rate 1/4 for every slot ([`whir::Quarter`])
-/// and rate 1/16 for every slot ([`whir::Sixteenth`], the optional smallest-proof profile for multi-GPU nodes) stay
-/// available; Akita/LaBinius and flock stay supported behind the same seam.
-#[cfg(feature = "pcs-whir")]
+/// Binary WHIR's backend at rate 1/4: what `BackendId::BinaryWhir` dispatches to, and `pcs::DefaultPcs` under
+/// `default-pcs-whir` (binary-jolt's default). Rate 1/16 ([`whir::Sixteenth`]) is the optional smallest-proof profile
+/// for multi-GPU nodes, and per-role rates ([`PerRoleHash`]) the optional smaller proofs of layouts with precommitted
+/// slots; Akita/LaBinius and flock stay supported behind the same seam.
+///
+/// The opt-in feature `whir-per-role` makes the per-role set the backend's: `BackendId::BinaryWhir` and the default
+/// then prove under [`PerRoleHash`] (proofs of layouts with a precommitted slot change; trace-only proofs do not).
+#[cfg(all(feature = "pcs-whir", not(feature = "whir-per-role")))]
+pub type DefaultHash = whir::BinaryWhir<whir::Quarter>;
+#[cfg(all(feature = "pcs-whir", feature = "whir-per-role"))]
 pub type DefaultHash = whir::BinaryWhir<whir::PerRole>;
+
+/// Binary WHIR with per-role rates, an opt-in parameter set ([`whir::PerRole`]): the program and trusted advice
+/// committed and opened at the certified rate 1/16, the trace at rate 1/4, each slot on its own row. A trace-only layout
+/// is exactly rate 1/4's; a precommitment made at rate 1/4 must be made again under it.
+#[cfg(feature = "pcs-whir")]
+pub type PerRoleHash = whir::BinaryWhir<whir::PerRole>;
