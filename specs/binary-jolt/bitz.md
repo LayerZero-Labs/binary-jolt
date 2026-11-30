@@ -125,6 +125,12 @@ The events are listed in transcript order:
      stream of the seed. It is uniform over P only if that stream is modelled as a random oracle, a second one
      besides the transcript sponge (classical XOF-ROM for both, as for the frontend). A search that finds no prime
      in 2^12 candidates (probability below 2^-140) makes the prover fail: it affects completeness only.
+     The stream depends on the seed alone, so a seed the adversary expanded before (one of h) has a known q′; µ′ is
+     absorbed before the seed, so such a seed helps only if its q′ divides the fixed difference D. D has at most
+     ⌊log₂ N/a⌋ ≤ 2 prime factors ≥ 2^a, each the q′ of at most M of the h seeds (M ≤ 8 except with probability below
+     h^8/|P|^7 < 2^-51 for h ≤ 2^80, |P| ≥ 2^98.8), so the event adds at most 2·M·2^-128 ≤ 2^-124 per query beyond κ₀
+     (below 2^-148 after the seed's grinding, inside the gate's margin of at least 0.63 bits): neither the grinding
+     nor κ₀ changes.
 
      At t = 17: κ₀ = 2^-103.75, so the seed grinds 25 bits. At t = 16 (ℓ = 8): 2^-104.74, 24 bits.
    - **Exponent step.** The folds are range-checked to [0, (q′ − 1)·2^t]. Since (q′ − 1)·2^t < 2^128 − 1 = ord(g),

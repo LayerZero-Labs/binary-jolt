@@ -98,6 +98,16 @@ $\widetilde{bits}(\beta\Vert\alpha_c)=b_v$ is false:
   $q'$ is uniform over $P$ only if that stream is modelled as a random oracle, a second one besides the transcript
   sponge (classical XOF-ROM for both). A search that finds no prime in $2^{12}$ candidates (probability below
   $2^{-140}$) makes the prover fail; it affects completeness only.
+  \emph{Seeds already expanded.} The stream is a function of the 128-bit seed alone (domain, seed, counter), so an
+  adversary that queried it for $h$ seeds before knows their primes. $\mu'$ is absorbed before the seed, so the
+  difference $D\ne0$ is fixed when the seed is drawn, and a known seed helps only if its prime divides $D$. $D$ has at
+  most $k=\lfloor\log_2N/a\rfloor$ prime factors $\ge2^a$ ($k\le2$ at every admitted shape), and each prime is the
+  $q'$ of at most $M$ of the $h$ seeds, where $M$ is the maximum load of $h$ uniform balls in $|P|$ bins ($M\le8$
+  except with probability below $h^8/|P|^7<2^{-51}$ for $h\le2^{80}$, since $|P|\ge2^{98.8}$ at every admitted shape).
+  A drawn seed is uniform and independent of the earlier queries, so per query the event costs at most
+  $kM\cdot2^{-128}\le2^{-124}$ beyond $\kappa_0$; with the seed's grinding it is below $2^{-148}$, inside the smallest margin of the gate over the
+  admitted shapes (the least $b$ with $\kappa_0 2^{-b}\le2^{-128}$ leaves at least 0.63 bits), so neither the grinding
+  nor the reported $\kappa_0$ changes.
   At $t=17$, $(a,b)=(96,111)$ and $\kappa_0=2^{-103.75}$; at $t=16$ ($\ell=8$),
   $2^{-104.74}$.
 \item \emph{Exponent step.} There is no error. The verifier range-checks every fold to $[0,(q'-1)2^t]$, and
