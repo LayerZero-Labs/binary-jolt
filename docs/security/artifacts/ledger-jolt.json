@@ -7765,6 +7765,10 @@
    "precommitted": "whir-r4",
    "trace": "whir-r2"
   },
+  "first_sites": {
+   "path": "backends/whir/whir-r-first-sites.json",
+   "sha256": "3555a0468cd4dcc5b944f02f450d6917a0728775042e5a6f08931c2ae049c104"
+  },
   "rule": "per-role profiles after J10.1 validation: Program (Preprocessed) and TrustedAdvice (Trusted) slots at r4-k6-d4-f4-pow16-b129 (rate 1/16), every per-proof slot at r2-k6-d4-f4-pow16-b129 (rate 1/4); each slot opened alone in layout order; a layout with no precommitted slot runs under the base protocol digest",
   "protocol_tag": "magnetar/pcs/binary-whir/protocol-r",
   "protocol_identity": "dbe34005c2167a3f204781f38447e418c773b0db8fd22b825b6088f8017731e6",

@@ -507,12 +507,14 @@ WHIR_R_QUOTED = {("program", "trusted_advice", "trace", 28): (94, -126.21990, -1
 
 
 # WHIR's first site of a row (sites.rs slot_sites): a per-proof slot's commitment OOD (the export's), and the role and
-# reference sites.rs gives it for a precommitted slot (REF_OOD0, REF_PRE), word for word.
-WHIR_OOD_ROLE = "commitment OOD, uniform point of EF^mu0"
-WHIR_OOD_REF = "binary-whir-adaptation \u00a710.2, Lemma 9's remark: a uniform point of EF^mu0"
-WHIR_PRE_ROLE = "precommitment OOD, point from the root (random oracle), uniform in EF^mu0"
-WHIR_PRE_REF = ("binary-whir-adaptation \u00a710.5: z from a random oracle on (backend id, profile, rows, carrier count, role, "
-                "root), fixed at commit time; per query")
+# reference a precommitted slot has instead (REF_OOD0, REF_PRE). One fixture holds both; the backend's test
+# (per_role_sites_match_the_imported_exports_field_by_field) checks the live sites against the same file.
+WHIR_FIRST_SITES_PATH = "backends/whir/whir-r-first-sites.json"
+WHIR_FIRST_SITE = json.load(open(os.path.join(HERE, WHIR_FIRST_SITES_PATH), encoding="utf-8"))
+WHIR_OOD_ROLE = WHIR_FIRST_SITE["per_proof"]["role"]
+WHIR_OOD_REF = WHIR_FIRST_SITE["per_proof"]["reference"]
+WHIR_PRE_ROLE = WHIR_FIRST_SITE["precommitted"]["role"]
+WHIR_PRE_REF = WHIR_FIRST_SITE["precommitted"]["reference"]
 
 
 def digest_framed(tag, parts):
@@ -623,6 +625,8 @@ def load_backends():
                 # sites.rs slot_sites(g, precommitted = true): the same loss, set, multiplicity and grinding, with the
                 # precommitment's role and reference (the point from the root, W-C1).
                 pre[log] = dict(row, sites=[dict(first, role=WHIR_PRE_ROLE, reference=WHIR_PRE_REF)] + row["sites"][1:])
+                head = pre[log]["sites"][0]
+                assert {k: head[k] for k in ("role", "reference")} == WHIR_FIRST_SITE["precommitted"], (name, log)
         else:
             assert d["backend"] == "flock" and d["profile"] == name, (name, d["profile"])
             rows = {int(k): v for k, v in d["per_log_carriers"].items()}
@@ -677,7 +681,9 @@ def whir_r(tables):
             if slots == ("trace",):     # [G] under R is whir-r2's row, under today's digest
                 assert rows[0] is tables["whir-r2"]["raw"]["trace"][log_g]
             layouts.append(e)
-    return dict(tables=WHIR_R, rule=WHIR_R_RULE.decode(), protocol_tag=WHIR_R_TAG.decode(),
+    first_sites = dict(path=WHIR_FIRST_SITES_PATH,
+                       sha256=hashlib.sha256(open(os.path.join(HERE, WHIR_FIRST_SITES_PATH), "rb").read()).hexdigest())
+    return dict(tables=WHIR_R, first_sites=first_sites, rule=WHIR_R_RULE.decode(), protocol_tag=WHIR_R_TAG.decode(),
                 protocol_identity=WHIR_PROTOCOL_IDENTITY, protocol_R=protocol, layouts=layouts)
 
 

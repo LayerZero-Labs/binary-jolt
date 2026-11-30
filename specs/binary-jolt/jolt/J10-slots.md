@@ -113,10 +113,12 @@ profile `r2-k6-d4-f4-pow16-b129`.
 - **Precommitments.** A precommitment names its rate in its header (the rate byte R of `[0x58, role, L, R]`) and its
   profile in its precommitment domain I_S, so a C_P or C_T committed at rate 1/4 does not decode under R; the program
   key and the trusted-advice provider commit again, once. One made under the uniform rate-1/16 set is already R's
-  (same header and I_S) and decodes unchanged. Before the transcript the seam checks each precommitment against the
-  key (`Pcs::check_precommitment`; WHIR decodes it again under the key and checks that the prover data's OOD answer
-  and Merkle root are the commitment's), so a prover holding a pre-migration C_P or C_T gets a typed refusal, not a
-  failure inside the opening.
+  (same header and I_S) and decodes unchanged. Before the transcript exists, the kind-1 prover
+  (`jolt_mode::e2e::prove_on`) checks each precommitment against the key (`Pcs::check_precommitment`; WHIR decodes
+  it again under the key and checks that the prover data's OOD answer and Merkle tree are the commitment's); the seam
+  checks again, before its first precommitment absorb, for other callers. A prover holding a pre-migration C_P or C_T
+  gets a typed refusal, not a failure inside the opening. This is a prover-side check of the prover's own data; the
+  verifier decodes each precommitment from the bytes it absorbs.
 - **Tag.** protocol_R's tag stays in the `magnetar/…` family, as every hash-backend tag does, until the planned
   project-wide tag rename, which renames every tag at once.
 - The uniform parameter sets (`BinaryWhir<Quarter>`, `BinaryWhir<Sixteenth>`: every slot at one rate, today's

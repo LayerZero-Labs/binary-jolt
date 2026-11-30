@@ -31,6 +31,13 @@ OOD, read as the precommitment OOD (the same loss comb2(l0)·mu0 and set, the po
 the root: `sites.rs` `slot_sites(g, precommitted = true)`; `tests::w_c1_precommitments_bind_their_ood_sample`,
 `tests::w_c1_a_precommitment_serves_every_trace_size_and_layout`). The slot-local domain changes no site.
 
+`whir/whir-r-first-sites.json` holds the two forms of a WHIR row's first site, as `sites.rs` gives them: a per-proof
+slot's commitment OOD (`REF_OOD0`) and a precommitted slot's precommitment OOD (`REF_PRE`), role and reference.
+`ledger_jolt.py` checks the exports' first site against the first, builds its precommitted rows with the second and
+records the file's SHA-256 (`ledger-jolt.json` `whir_R.first_sites`); the backend's test
+(`per_role_sites_match_the_imported_exports_field_by_field`) checks the live sites against the same file, so a change
+on either side fails the other's check.
+
 WHIR's default per-role parameter set (J10.3) has no export of its own: the ledger's `whir-R` entry reads the
 precommitted rows from the rate-1/16 file and the trace rows from the rate-1/4 file, and
 `tests::per_role_sites_are_the_two_rates_rows` checks that the backend's sites for a per-role layout are exactly those

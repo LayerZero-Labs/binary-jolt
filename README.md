@@ -180,8 +180,9 @@ advice besides `merkle-tree`, which has both). 17 proved, including `merkle-tree
 refused by design (S1), as in the initial runs; none failed. Every other entry has the trace slot alone, whose proof
 is byte-identical under the per-role default by construction (the backend's tests pin it), so its result is
 unchanged. None fails unexpectedly.
-"Proved" means the proof verifies, and its outputs, panic flag, step count and trace digest equal those of a reference
-execution. To reproduce Jolt's example rows, record Jolt's examples at `44a878f0` with `tools/jolt-examples/dump.sh`
+"Proved" means the proof verifies, and its outputs and panic flag equal those of a reference execution. The step
+count and the trace digest are recorded next to the verdict and compared with the reference's, without gating it; in
+the per-role re-run above, all 17 proved entries match both. To reproduce Jolt's example rows, record Jolt's examples at `44a878f0` with `tools/jolt-examples/dump.sh`
 and run the corpus driver on them (see Building and running). The test-guest rows were produced with guest programs
 and generators that are not part of this release; `tests/fixtures/` ships a subset of them as prebuilt ELFs, which the
 crate's tests use.
