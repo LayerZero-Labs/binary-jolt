@@ -12,8 +12,10 @@ commit-time out-of-domain sample in the form the backend runs it (Lemma O4″), 
 rows is at most 2^-128 per random-oracle query, grinding counted (the worst is 2^-129.08, the rate-1/16 profile's
 least query margin of 1.085 bits; §7), in the classical random-oracle model for the
 Keccak-f[1600] overwrite duplex (the reduction from the ideal permutation is not priced); the Merkle binding rests on
-the collision resistance of Keccak-256 (about Q²/2^256 for Q hash queries). The union of the interactive errors is
-reported, not gated. Not claimed: an end-to-end concrete soundness or knowledge-soundness bound (the extractor's
+the collision resistance of Keccak-256 (about Q²/2^256 for Q hash queries), and knowledge extraction, which reads the
+committed word from the tree hash's query log, on the stronger model of `binary-whir-backend.md` §3.2 (Keccak-256 as a
+random oracle visible to the extractor, with a hash term charged once over the trees' life). The union of the
+interactive errors is reported, not gated. Not claimed: an end-to-end concrete soundness or knowledge-soundness bound (the extractor's
 reduction loss is not priced), an aggregate 2^-128, QROM or any post-quantum security (generic quantum attacks on a
 128-bit Fiat–Shamir site cost about 2^64), zero knowledge, recursion, production use.
 
@@ -39,7 +41,7 @@ Thm 5.7 = Thm 5.6). DP24 = Diamond–Posen, ePrint 2024/504. BCGM26 = ePrint 202
 | A | §2–§6 and Thm 11 over any alphabet GF(2^(2^e)) ⊆ EF with d₀ ≤ 2^e (the backend's GF(2^64) words) | proved here (Lemma A, §10.1) |
 | O4″ | k weighted ring-switch claims under one r″ and one λ (the commitment OOD as a second claim) | proved here (Lemma O4″, §10.3) |
 | FS | round-by-round soundness with grinding ⇒ per-site Fiat–Shamir bound | classical random-oracle model (assumption; the duplex reduction is not priced) |
-| hash | Merkle binding (32-byte digests) | collision resistance of Keccak-256 (assumption, separate term) |
+| hash | Merkle binding (32-byte digests); extraction of the committed word from the tree hash's query log | binding: collision resistance of Keccak-256; extraction: Keccak-256 as a random oracle visible to the extractor, the producers' queries for precommitments included, with its lifetime hash term (`binary-whir-backend.md` §3.2) (assumptions, separate terms) |
 | impl | the verifier computes the ring-switch weight, selectors and leaf transform as specified | implementation obligation (§6.4, §8), tested, not a theorem |
 | — | **conjectures** | **none**. Nothing below uses capacity-regime or beyond-Johnson bounds, which are refuted for these domains |
 
@@ -573,7 +575,8 @@ agrees with it.
 3. **ACFY25's text.** Every ACFY25 statement here is used as quoted and corrected in Puškin's thesis, which gives the
    original numbers and marks its corrections. The proofs are re-done here and do not depend on the original numbering.
 4. **Assumptions:** the classical random-oracle model for the transcript's duplex sponge (the ideal-permutation
-   reduction is not priced), with grinding counted per site; collision resistance of the Merkle hash (Keccak-256).
+   reduction is not priced), with grinding counted per site; collision resistance of the Merkle hash (Keccak-256) for
+   binding, and Keccak-256 as a random oracle visible to the extractor for extraction (`binary-whir-backend.md` §3.2).
    No QROM and no post-quantum claim.
 
 ## 9. Sources

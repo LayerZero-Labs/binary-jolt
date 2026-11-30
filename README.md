@@ -75,7 +75,10 @@ the analysis states today:
 - **Binary WHIR and flock (hash-based).**
   - Status: not admitted.
   - Model: the classical ROM for the Keccak-f[1600] duplex (the transcript); collision resistance of the Merkle hash
-    (Keccak-256 for WHIR, SHA-256 for flock); SHA3-256 statement digests.
+    for binding (Keccak-256 for WHIR, SHA-256 for flock); SHA3-256 statement digests. WHIR's knowledge extraction
+    reads each committed word from the tree hash's query log, so it uses a stronger model: Keccak-256 as a random
+    oracle visible to the extractor, including the queries of whoever produced a precommitment, with a hash term
+    charged once over the trees' life ([note](docs/notes/binary-whir-backend.md), §3.2).
   - WHIR: every Fiat–Shamir run of an opening on its certified rows (2^15 … 2^32 carriers) is at most 2^-128 per query.
   - flock: every Fiat–Shamir squeeze run of an opening on its certified rows (2^15 … 2^31 carriers; profiles slim,
     fast and P-UD) is at most 2^-128 per query, grinding counted (worst 2^-129.0, under P-UD). Slim and fast bind
@@ -169,11 +172,13 @@ Each entry yields one JSON line: `proved`, `refused` (with the parameter row) or
 checkout at `44a878f0`) as such guest directories.
 
 **Coverage.** 158 public programs were run under each of the three backends (binary WHIR, Akita and flock), as a
-correctness check only, with identical results under all three. None fails unexpectedly. "Proved" means the proof
-verifies, and its outputs, panic flag, step count and trace digest equal those of a reference execution. To reproduce
-Jolt's example rows, record Jolt's examples at `44a878f0` with `tools/jolt-examples/dump.sh` and run the corpus
-driver on them (see Building and running). The test-guest rows were produced with guest programs and generators that
-are not part of this release; `tests/fixtures/` ships a subset of them as prebuilt ELFs, which the crate's tests use.
+correctness check only, with identical results under all three. These runs were recorded for the initial release
+(`4f90ff1`), before binary WHIR's per-role default: WHIR ran at rate 1/4 for every slot. None fails unexpectedly.
+"Proved" means the proof verifies, and its outputs, panic flag, step count and trace digest equal those of a reference
+execution. To reproduce Jolt's example rows, record Jolt's examples at `44a878f0` with `tools/jolt-examples/dump.sh`
+and run the corpus driver on them (see Building and running). The test-guest rows were produced with guest programs
+and generators that are not part of this release; `tests/fixtures/` ships a subset of them as prebuilt ELFs, which the
+crate's tests use.
 - **Jolt's examples** (at the compatibility pin `44a878f0`): 32 of 35 proved, 3 refused. `field-limbs` and
   `field-ops` use field-inline instructions, which are not supported. `overflow-stack` overflows its stack, so it has
   no valid trace.
@@ -196,7 +201,9 @@ are not part of this release; `tests/fixtures/` ships a subset of them as prebui
 
 12 of the 32 proved Jolt examples are too large for full-program mode and prove in committed-program mode:
 `advice-demo`, `backtrace-std`, `hash-bench`, both `large-alloc` variants, `merkle-tree`, `modinv`,
-`p256-ecdsa-verify`, `recover-ecdsa` and the three `stdlib` examples.
+`p256-ecdsa-verify`, `recover-ecdsa` and the three `stdlib` examples. Under binary WHIR their program slot was opened
+at rate 1/4 in these runs; the per-role default's rate-1/16 openings of the program and trusted advice are covered by
+the backend's per-role tests (`specs/binary-jolt/jolt/J10-slots.md`, J10.6).
 
 ## Repository layout
 
