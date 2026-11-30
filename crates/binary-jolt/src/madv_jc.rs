@@ -6,7 +6,7 @@
 //! **The harness.** RAM Twist kind 1 (J4a) and the kind-1 G layout and per-slot Mosaic (J4m) are not built yet, so a
 //! proof here is the part of a kind-1 proof the advice touches, under the build's default backend ([`HarnessPcs`]: each
 //! `default-pcs-*` build runs it with its own backend and Jolt-mode byte), every slot committed at 2^19 carriers at least
-//! (J10.5's size, raised past 2^18, which `verifier_setup_cache_keeps_r3` keeps to itself), the claims raised to it:
+//! (J10.5's size, raised past 2^18), the claims raised to it:
 //! - the statement digest with J4.3's parts 6-8 ([`statement_parts`]) as the Jolt-mode transcript's instance;
 //! - the trusted slot (slot 1), committed ahead by the provider and bound by the seam as a precommitment, checked
 //!   first by [`accept_trusted`]; a stand-in for G (slot 0, a per-proof commitment): U at base 0 and a block of fixed

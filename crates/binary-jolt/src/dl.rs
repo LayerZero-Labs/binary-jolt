@@ -602,8 +602,10 @@ fn batch_trace_on() -> bool {
     *ON.get_or_init(|| std::env::var_os("BINARY_JOLT_TWIST_TRACE").is_some())
 }
 
-/// The broadcast batch's stored tables beyond this size go one challenge deeper ([`batch_depth`]).
-const DEEP_TABLE_BYTES: usize = 4 << 30;
+/// The broadcast batch's stored tables beyond this size go one challenge deeper ([`batch_depth`]). Each extra depth is
+/// one more streamed `rows` pass over the planes, so a larger limit spends memory to save prove time; the proof bytes
+/// are the same at every depth.
+const DEEP_TABLE_BYTES: usize = 8 << 30;
 /// The deepest store of a broadcast batch ([`batch_depth`]).
 const DEEP_MAX: usize = 4;
 

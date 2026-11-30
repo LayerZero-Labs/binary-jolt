@@ -582,8 +582,7 @@ mod tests {
     /// J1b's review M2-2, the invalid-witness side: the per-slot form's layout of a class (program 2^19, trusted advice
     /// 2^19, trace 2^21 carriers, `kind1::<Akita>`, which the fallback above returns when the batched form refuses)
     /// rejects invalid witnesses: the suite's openings on it (a false claim value, a moved point, flipped bytes, another
-    /// precommitment, a truncated or extended NARG). Slots at 2^19 carriers, not 2^18, which
-    /// `verifier_setup_cache_keeps_r3` keeps to itself.
+    /// precommitment, a truncated or extended NARG). Slots at 2^19 carriers.
     #[cfg(feature = "pcs-akita")]
     #[test]
     fn the_per_slot_akita_layout_rejects_invalid_witnesses() {
@@ -639,8 +638,8 @@ mod tests {
     /// Round 3 #5 under Akita (J4m review m1): the precommitment is made under a key of the slot alone, dropped
     /// before the proof's key exists (Akita's handle belongs to the backend of the key that made it); the opening
     /// commits the kept carriers again under the proof's row and checks the bytes. The slot-local bytes decode under
-    /// the layout, and the proof with them verifies. Slots of 2^19 carriers (`verifier_setup_cache_keeps_r3` keeps
-    /// 2^18 to itself). Another 2^19 key alive in the test process keeps one backend for both keys; `pcs::akita`'s
+    /// the layout, and the proof with them verifies. Slots of 2^19 carriers.
+    /// Another 2^19 key alive in the test process keeps one backend for both keys; `pcs::akita`'s
     /// `a_precommitment_of_another_backend_instance_opens` pins the case with two instances.
     #[cfg(feature = "pcs-akita")]
     #[test]
