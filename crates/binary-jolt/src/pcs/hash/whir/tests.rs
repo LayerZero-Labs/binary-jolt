@@ -845,34 +845,36 @@ fn per_role_refuses_what_j10_1_does_not_name() {
 }
 
 /// A precommitment names its rate (the header's rate byte, and the slot-local domain of its OOD point names the
-/// profile), so under per-role rates a rate-1/4 C_T is refused at decoding, and a C_T made under the one-slot
-/// per-role layout (key generation, the advice provider) decodes, byte for byte, under the proof's key.
+/// profile), so under per-role rates a genuine rate-1/4 C_P or C_T (committed under rate 1/4's one-slot layout, with its
+/// prover data) is refused at both endpoints with the rate message: at the verifier's decoding and at the prover's
+/// check before the transcript. A C_P or C_T made under the one-slot per-role layout (key generation, the advice
+/// provider) is at rate 1/16 and decodes, byte for byte, under the proof's key.
 #[test]
 fn per_role_refuses_a_rate_quarter_precommitment() {
-    let [_, t, g] = j10_1(15, 15, 23);
-    let words = conformance::carriers(15, 0x7A);
-    let commit = |layout: Vec<SlotSpec>, quarter: bool| -> Vec<u8> {
-        let input = SlotInput::new(t.id, Carriers::Borrowed(&words));
-        if quarter {
-            let k: Keys<BinaryWhir<Quarter>> = Keys::new(Layout::new(layout).unwrap(), &scratch());
-            BinaryWhir::<Quarter>::encode(&BinaryWhir::<Quarter>::commit(&k.pk, input).unwrap().0).unwrap()
-        } else {
-            let k: Keys<BinaryWhir<PerRole>> = Keys::new(Layout::new(layout).unwrap(), &scratch());
-            BinaryWhir::<PerRole>::encode(&BinaryWhir::<PerRole>::commit(&k.pk, input).unwrap().0).unwrap()
-        }
+    let [p, t, g] = j10_1(15, 15, 23);
+    let proof: Keys<BinaryWhir<PerRole>> = Keys::new(Layout::new(vec![p, t, g]).unwrap(), &scratch());
+    let rate_refusal = |what: &str, result: PcsResult<()>| match result {
+        Err(PcsError::Decode(why)) => assert!(why.contains("another rate") && why.contains("again"), "{what}: {why}"),
+        other => panic!("{what}: not the rate refusal: {other:?}"),
     };
-    let proof: Keys<BinaryWhir<PerRole>> = Keys::new(Layout::new(vec![t, g]).unwrap(), &scratch());
-    let quarter = commit(vec![t], true);
-    assert_eq!((quarter[0], quarter[1], quarter[3]), (0x58, 2, 2), "a rate-1/4 precommitment of trusted advice");
-    match BinaryWhir::<PerRole>::decode(&proof.vk, t.id, &quarter) {
-        Err(PcsError::Decode(why)) => assert!(why.contains("another rate") && why.contains("again"), "{why}"),
-        other => panic!("a rate-1/4 C_T under per-role rates: {:?}", other.map(|c| c.log_inv_rate)),
+    for spec in [p, t] {
+        let words = conformance::carriers(15, 0x7A + spec.id.0 as u64);
+        let input = || SlotInput::new(spec.id, Carriers::Borrowed(&words));
+        let quarter: Keys<BinaryWhir<Quarter>> = Keys::new(Layout::new(vec![spec]).unwrap(), &scratch());
+        let (commitment, data) = BinaryWhir::<Quarter>::commit(&quarter.pk, input()).unwrap();
+        let bytes = BinaryWhir::<Quarter>::encode(&commitment).unwrap();
+        assert_eq!((bytes[0], bytes[1], bytes[3]), (0x58, role_byte(spec.role), 2), "slot {}: a rate-1/4 precommitment", spec.id.0);
+        rate_refusal("at the per-role verifier", BinaryWhir::<PerRole>::decode(&proof.vk, spec.id, &bytes).map(|_| ()));
+        let pre = crate::pcs::Precommitment::<BinaryWhir<PerRole>> { slot: spec.id, commitment, data };
+        rate_refusal("at the per-role prover", BinaryWhir::<PerRole>::check_precommitment(&proof.pk, &pre));
+
+        let alone: Keys<BinaryWhir<PerRole>> = Keys::new(Layout::new(vec![spec]).unwrap(), &scratch());
+        let sixteenth = BinaryWhir::<PerRole>::encode(&BinaryWhir::<PerRole>::commit(&alone.pk, input()).unwrap().0).unwrap();
+        assert_eq!(sixteenth[3], 4, "slot {}: the one-slot per-role layout commits at rate 1/16", spec.id.0);
+        assert_eq!(BinaryWhir::<PerRole>::encode(&BinaryWhir::<PerRole>::commit(&proof.pk, input()).unwrap().0).unwrap(), sixteenth, "slot-local");
+        let decoded = BinaryWhir::<PerRole>::decode(&proof.vk, spec.id, &sixteenth).unwrap();
+        assert_eq!(BinaryWhir::<PerRole>::encode(&decoded).unwrap(), sixteenth);
     }
-    let sixteenth = commit(vec![t], false);
-    assert_eq!(sixteenth[3], 4, "the one-slot per-role layout commits at rate 1/16");
-    assert_eq!(commit(vec![t, g], false), sixteenth, "slot-local: the same bytes under the proof's layout");
-    let decoded = BinaryWhir::<PerRole>::decode(&proof.vk, t.id, &sixteenth).unwrap();
-    assert_eq!(BinaryWhir::<PerRole>::encode(&decoded).unwrap(), sixteenth);
 }
 
 /// J1's conformance suite under per-role rates on J10.1's layouts: the trace alone, [T, G], [P, G] and [P, T, G] with
@@ -1086,7 +1088,8 @@ fn per_role_opening_regions_cannot_be_swapped_dropped_or_repeated() {
     let (s_instance, s_pre) = conformance::instance(&sixteenth, 0x16);
     let s_narg = conformance::prove(&sixteenth, &s_instance, s_pre, conformance::Lie::None).unwrap();
     assert!(conformance::verify(&sixteenth, &[], &s_narg).is_ok());
-    assert!(conformance::verify(&keys::<PerRole>(), &[], &s_narg).is_err(), "a rate-1/16 trace at the per-role verifier");
+    let refused = conformance::verify(&keys::<PerRole>(), &[], &s_narg).expect_err("a rate-1/16 trace at the per-role verifier");
+    assert!(refused.to_string().contains("another rate than its slot's certified row"), "a rate-1/16 trace: {refused}");
 }
 
 /// The PIOP's claim vector as the seam hands it to the backend, malformed, at both endpoints of a per-role [P, T, G]

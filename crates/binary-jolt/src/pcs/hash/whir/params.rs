@@ -1,7 +1,7 @@
 //! The parameter sets of the binary-WHIR backend: two profiles, their derivation by Plonky3 at 129 bits, the pinned
 //! query phases (certified at 128 bits per site by [`super::sites`]), the certified carrier counts and the identity.
 //!
-//! - **Rate 1/4 ([`Quarter`], the default hash backend).** First fold 6 variables dropping 4 domain bits, then folds of 4 dropping 1;
+//! - **Rate 1/4 ([`Quarter`], uniform: every slot at rate 1/4; the default set is [`PerRole`]).** First fold 6 variables dropping 4 domain bits, then folds of 4 dropping 1;
 //!   query phases t = 122, 59, 33, 23, 18, 15, 12 with g = 16, 16, 16, 16, 14, 11, 16 PoW bits (the review
 //!   m1/m3 of `docs/notes/binary-whir-adaptation.md`; the WHIR review's §5 and W-P1 for the seventh phase at
 //!   2^32 carriers).

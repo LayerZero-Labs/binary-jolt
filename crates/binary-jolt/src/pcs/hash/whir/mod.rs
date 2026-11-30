@@ -644,11 +644,13 @@ impl<P: WhirProfile> Pcs for BinaryWhir<P> {
         let pre = spec.precommitted();
         // A precommitment names its role, a per-proof commitment its slot.
         let (header, len, owner) = if pre { (PRE_HEADER, 68, role_byte(spec.spec.role)) } else { (HEADER, 36, slot.0) };
-        if pre && bytes.len() == len && bytes[0] == header && bytes[1] == owner && bytes[2] as usize == g.log && bytes[3] as usize != g.profile.log_inv_rate {
-            return Err(PcsError::Decode(
+        if bytes.len() == len && bytes[0] == header && bytes[1] == owner && bytes[2] as usize == g.log && bytes[3] as usize != g.profile.log_inv_rate {
+            return Err(PcsError::Decode(if pre {
                 "a WHIR precommitment at another rate than this parameter set commits its role at (the default set \
-                 commits the program and trusted advice at rate 1/16): commit the program key or the trusted advice again",
-            ));
+                 commits the program and trusted advice at rate 1/16): commit the program key or the trusted advice again"
+            } else {
+                "a WHIR commitment at another rate than its slot's certified row"
+            }));
         }
         if bytes.len() != len || bytes[0] != header || bytes[1] != owner || bytes[2] as usize != g.log || bytes[3] as usize != g.profile.log_inv_rate {
             return Err(PcsError::Decode("a WHIR commitment of another slot or shape"));
