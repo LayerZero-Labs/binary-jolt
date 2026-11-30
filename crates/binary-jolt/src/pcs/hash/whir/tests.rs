@@ -744,3 +744,30 @@ fn identity_is_j10_3s_layout_geometry() {
     );
     assert_eq!(hex(&geometry), "31c37c538b14c4fdaecb53ad467bd869962081b112ff44fba679de4d5db74399");
 }
+
+/// Robustness: an observe-run message is refused above `MAX_RUN_ITEMS` items, before it is expanded into the tape (a
+/// malformed opening could otherwise make the verifier hold many copies of a message of any length), and every message
+/// of an honest opening stays far below the cap, at this size and, by the claims' setup growing 8 words per carrier
+/// bit, at 2^32 carriers.
+#[test]
+fn oversized_observe_runs_are_refused() {
+    use transport::{decode_items, Event, MAX_RUN_ITEMS};
+    let words = |n: usize| (0..n as u64).flat_map(|i| [&[1u8][..], &i.to_le_bytes()[..]].concat()).collect::<Vec<u8>>();
+    let roots = |n: usize| (0..n).flat_map(|_| [&[2u8][..], &[7u8; 32][..]].concat()).collect::<Vec<u8>>();
+    assert_eq!(decode_items(&words(MAX_RUN_ITEMS)).unwrap().len(), MAX_RUN_ITEMS);
+    assert!(decode_items(&words(MAX_RUN_ITEMS + 1)).is_err());
+    assert_eq!(decode_items(&roots(MAX_RUN_ITEMS)).unwrap().len(), MAX_RUN_ITEMS);
+    assert!(decode_items(&[roots(MAX_RUN_ITEMS), words(1)].concat()).is_err());
+    assert!(decode_items(&words(4 * MAX_RUN_ITEMS)).is_err());
+
+    let k = keys::<Quarter>();
+    let (_, _, _, tape) = honest_with_regions(&k, 11);
+    let mut largest = 0;
+    let mut run = 0;
+    for event in &tape.events {
+        run = if matches!(event, Event::Observe(_)) { run + 1 } else { 0 };
+        largest = largest.max(run);
+    }
+    assert!(largest > 2 * 256, "the ring switch's message holds both tensors: {largest}");
+    assert!(16 * (largest + 8 * (32 - LOG as usize)) < MAX_RUN_ITEMS, "the largest honest message: {largest} items");
+}

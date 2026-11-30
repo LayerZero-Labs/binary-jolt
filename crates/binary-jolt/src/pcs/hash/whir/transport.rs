@@ -82,8 +82,17 @@ pub(crate) fn encode_item(item: &Item, out: &mut Vec<u8>) {
     }
 }
 
-/// The items of one observe-run message; at least one, and only the two tags.
+/// The most items one observe-run message may hold. The largest honest message, the ring switch's (both claims' setup
+/// and tensors), holds about 1,300 at 2^32 carriers; a longer one is refused before it is expanded into the tape, so a
+/// malformed opening cannot make the verifier allocate many times its own size.
+pub(crate) const MAX_RUN_ITEMS: usize = 1 << 16;
+
+/// The items of one observe-run message; at least one, at most [`MAX_RUN_ITEMS`], and only the two tags.
 pub(crate) fn decode_items(mut bytes: &[u8]) -> PcsResult<Vec<Item>> {
+    // No item is longer than 33 bytes (a tag and a root), so a longer message holds too many.
+    if bytes.len() > 33 * MAX_RUN_ITEMS {
+        return Err(PcsError::Decode("an observe run longer than any opening message"));
+    }
     let mut items = Vec::new();
     while let Some((&tag, rest)) = bytes.split_first() {
         let (item, rest) = match tag {
@@ -92,6 +101,9 @@ pub(crate) fn decode_items(mut bytes: &[u8]) -> PcsResult<Vec<Item>> {
             _ => return Err(PcsError::Decode("an observe run's item")),
         };
         items.push(item);
+        if items.len() > MAX_RUN_ITEMS {
+            return Err(PcsError::Decode("an observe run longer than any opening message"));
+        }
         bytes = rest;
     }
     if items.is_empty() {
