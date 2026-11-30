@@ -8,7 +8,8 @@ in, each with its test (§6). This note fixes the formats a GPU prover must repr
 protocol step to its code.
 Security claim (the spec's README §1, `specs/binary-jolt/README.md`, as the analysis states it): every Fiat–Shamir
 squeeze run is at most 2^-128 per random-oracle query in the classical ROM, grinding counted, so (Q_A + R)·2^-128 for Q_A prover queries and R
-verifier queries; the Merkle binding rests on Keccak-256 collision resistance (about Q²/2^256); no end-to-end bound and
+verifier queries; the Merkle trees are compiled as in BCS16 with Keccak-256 modeled as a random oracle (a root fixes
+the word its query log determines; collision or inversion about (Q² + Q)/2^256; adaptation note, opening); no end-to-end bound and
 no post-quantum claim. Interactive sum (reported, not a gate): Σ_s ε_s without grinding is 2^-112.6 .. 2^-111.0 at
 rate 1/4 and 2^-113.0 .. 2^-112.3 at rate 1/16 over the certified rows (§4).
 
@@ -145,7 +146,9 @@ into the commitment:
 4. The opening proves (z, ã) as ring-switch claim 2, exactly as for a per-proof slot (c = 2).
 
 *Argument.* Model the precommitment transcript as a random oracle H on (domain, root). The extractor reads f₀
-from the Merkle queries; for a fixed root, z = H(·, root) is uniform on EF^μ₀ and independent of everything chosen
+from the provider's hash-oracle queries that built the tree under the root (BCS16, with Keccak-256 modeled as a random
+oracle; the openings alone do not reveal f₀), so f₀ is fixed when the root is first used, except on a hash collision
+or inversion; for a fixed root, z = H(·, root) is uniform on EF^μ₀ and independent of everything chosen
 before the root, so by the analysis's §10.2 two distinct list members u ≠ u′ ∈ Λ(f₀, δ₀) agree at z with probability at most
 C(ℓ₀, 2)·μ₀/|EF|. A provider may try Q roots; each try is one oracle query, so the error is Q·C(ℓ₀, 2)·μ₀/2^256 ≤
 Q·2^-240 at μ₀ ≤ 33, ρ = 1/4: the per-query site "precommitment OOD" of the export, of the same size as the

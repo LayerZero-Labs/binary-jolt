@@ -11,9 +11,14 @@ commit-time out-of-domain sample in the form the backend runs it (Lemma O4″), 
 **What is claimed** (the spec README's security target): every Fiat–Shamir site of a WHIR opening on the certified
 rows is at most 2^-128 per random-oracle query, grinding counted (the worst is 2^-129.08, the rate-1/16 profile's
 least query margin of 1.085 bits; §7), in the classical random-oracle model for the
-Keccak-f[1600] overwrite duplex (the reduction from the ideal permutation is not priced); the Merkle binding rests on
-the collision resistance of Keccak-256 (about Q²/2^256 for Q hash queries). The union of the interactive errors is
-reported, not gated. Not claimed: an end-to-end concrete soundness or knowledge-soundness bound (the extractor's
+Keccak-f[1600] overwrite duplex (the reduction from the ideal permutation is not priced). The Merkle trees are
+compiled as in BCS16 (Ben-Sasson–Chiesa–Spooner, ePrint 2016/116): Keccak-256, the leaf hash and the two-to-one compression, is modeled
+as a random oracle too, not only as a collision-resistant hash. A root then fixes the word its query log determines
+(the straight-line extractor reads every committed function from the hash queries that built the tree under the root,
+when the root is first absorbed; a position with no such query reads as 0), except on a collision or an inversion of
+the hash, about (Q² + Q)/2^256 for Q hash queries; every bound of this note is for that fixed word, and the reduction
+from the compiled argument to it is BCS16's, not priced here. The union of the interactive errors is reported, not
+gated. Not claimed: an end-to-end concrete soundness or knowledge-soundness bound (the extractor's
 reduction loss is not priced), an aggregate 2^-128, QROM or any post-quantum security (generic quantum attacks on a
 128-bit Fiat–Shamir site cost about 2^64), zero knowledge, recursion, production use.
 
@@ -39,7 +44,7 @@ Thm 5.7 = Thm 5.6). DP24 = Diamond–Posen, ePrint 2024/504. BCGM26 = ePrint 202
 | A | §2–§6 and Thm 11 over any alphabet GF(2^(2^e)) ⊆ EF with d₀ ≤ 2^e (the backend's GF(2^64) words) | proved here (Lemma A, §10.1) |
 | O4″ | k weighted ring-switch claims under one r″ and one λ (the commitment OOD as a second claim) | proved here (Lemma O4″, §10.3) |
 | FS | round-by-round soundness with grinding ⇒ per-site Fiat–Shamir bound | classical random-oracle model (assumption; the duplex reduction is not priced) |
-| hash | Merkle binding (32-byte digests) | collision resistance of Keccak-256 (assumption, separate term) |
+| hash | Merkle trees fix the committed words (32-byte digests) | BCS16 compilation, Keccak-256 modeled as a random oracle: collision or inversion, about (Q² + Q)/2^256 (assumption, separate term) |
 | impl | the verifier computes the ring-switch weight, selectors and leaf transform as specified | implementation obligation (§6.4, §8), tested, not a theorem |
 | — | **conjectures** | **none**. Nothing below uses capacity-regime or beyond-Johnson bounds, which are refuted for these domains |
 
@@ -585,7 +590,9 @@ agrees with it.
 3. **ACFY25's text.** Every ACFY25 statement here is used as quoted and corrected in Puškin's thesis, which gives the
    original numbers and marks its corrections. The proofs are re-done here and do not depend on the original numbering.
 4. **Assumptions:** the classical random-oracle model for the transcript's duplex sponge (the ideal-permutation
-   reduction is not priced), with grinding counted per site; collision resistance of the Merkle hash (Keccak-256).
+   reduction is not priced), with grinding counted per site; the Merkle hash (Keccak-256) modeled as a random oracle
+   for the BCS16 compilation (a root fixes the word its query log determines; collision and inversion about
+   (Q² + Q)/2^256).
    No QROM and no post-quantum claim.
 
 ## 9. Sources
@@ -712,7 +719,9 @@ on the proof's transcript. Its commitment is (root, ã): z ∈ EF^(μ₀) is the
 over a slot-local domain (the backend id, the profile, the row descriptor, the carrier count, the role) and the
 root, and ã = t̃(z) is part of the commitment's encoding, which the proof absorbs with the slot's id before any
 per-proof commitment and before the frontend's first challenge. Model that transcript as a random oracle on
-(domain, root): for a fixed root, z is uniform on EF^(μ₀) and independent of the committed word, so §10.2's bound
+(domain, root): the root fixes the committed word (the BCS16 extraction of the summary above, from the provider's hash
+queries before the root is first used), and for a fixed root z is uniform on EF^(μ₀) and independent of that word, so
+§10.2's bound
 holds per root, and a prover grinding Q roots raises it to Q·C(ℓ₀, 2)·μ₀/|EF|. The point only has to be fixed before
 the frontend and independent of the committed word; that it is a function of the root is enough. The opening then
 proves (z, ã) as ring-switch claim 2 exactly as for a per-proof slot (§10.3–§10.4, c = 2); a false ã is rejected by
