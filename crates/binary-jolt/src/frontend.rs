@@ -43,10 +43,10 @@ pub enum Schedule {
 }
 
 impl Schedule {
-    pub(crate) fn check(self, public: &Public<'_>) -> Result<()> {
-        if self == Self::SharedCycles && (public.rom.m_ops() != 0 || !public.m_block_skipped() || public.has_pairs()) {
-            return Err(Error::Reject("the shared-cycle schedule requires an image without M operations"));
-        }
+    /// Every schedule admits every statement: the M block (and the pair table's stages) read no claim of Next or the
+    /// Routers, so under [`Schedule::SharedCycles`] it runs unchanged after the shared cycle rounds, as it runs after
+    /// the load Router otherwise; the store Router's outputs are used from the same point of the stage order.
+    pub(crate) fn check(self, _public: &Public<'_>) -> Result<()> {
         Ok(())
     }
 }
@@ -879,9 +879,20 @@ mod tests {
 
     #[test]
     fn shared_cycles_prove_the_same_execution() {
+        // RV64I, RV64IM (single M table) and RV64IM with the pair table (design C).
+        let n = 12;
+        let pairs = crate::testkit::random_program_pairs(0xC0FFEE, (1 << n) - (1 << n) / 8 - 4, 4, &crate::rom::MOp::ALL, 1);
+        let pm = twist::ram::public_memory(&crate::exec::Init::eei(&[0; 128], &[0; 128], &[]).unwrap());
+        for (k, f) in [fixture(9, 94), fixture_m(10, 191), crate::testkit::fixture_words_pairs(n, pairs, None, Some(10))].iter().enumerate() {
+            let public = f.public(&pm);
+            assert_eq!((public.m_block_skipped(), public.has_pairs()), [(true, false), (false, false), (false, true)][k], "fixture {k}");
+            shared_cycles_on(f);
+        }
+    }
+
+    fn shared_cycles_on(f: &Fixture) {
         use crate::statement::{PcsIdentity, Statement};
 
-        let f = fixture(9, 94);
         let private = [0; 16];
         let words = f.pack(&private);
         let dense = mosaic::dense_g(&words);

@@ -377,7 +377,7 @@ Every stage consumes only claims produced earlier. Every claim is absorbed befor
 
 #### 5.9.1 Shared cycle rounds for raw RV64IMAC
 
-An optional raw RV64IMAC schedule replaces entries 4–6 with one stage for programs without M operations. It uses
+An optional raw RV64IMAC schedule replaces entries 4–6 with one stage, for every operation set. It uses
 `magnetar/rv64imac/shared-cycles` as the spec version in the parameter-set digest. The verifier selects the schedule.
 
 1. Draw Next's three batching coefficients. Run the shift, load, and store Router local rounds in that order, including the
@@ -391,6 +391,11 @@ An optional raw RV64IMAC schedule replaces entries 4–6 with one stage for prog
 3. Send the shift, load, store, and Next terminal values at the common cycle point. The verifier checks their weighted
    terminal identity. Each term uses the terminal expression of its original reduction. Route all resulting claims to
    their original consumers, and draw the Next boundary points after the terminal values.
+
+With M operations the M block (stages 5a–5d of [the M extension](rv64m.md) M11, and the pair table's stages of
+[BitZ](bitz.md) M16) runs unchanged right after the shared stage: it reads no claim of Next or of the Routers, and the
+store Router's outputs enter the pool and the Mosaic list at the same place as in the separate schedule (after the M
+block).
 
 This saves 3n cycle rounds and leaves the 39 local Router rounds in place. The commitment layout, execution statement,
 boundary conditions, and downstream reductions use the same definitions. The schedule has its own proof transcript.
