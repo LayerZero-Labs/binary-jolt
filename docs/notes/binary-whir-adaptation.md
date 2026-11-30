@@ -727,7 +727,9 @@ since each claim sends K = 1 element when there are no successor elements.
   are multilinear, so the sumcheck still has degree 2.
 
 **Soundness does not depend on the low weights being exactly x^v.** For any GF(2)-independent low weights L, the
-reading is Σ_w eq(z₀, w)·ℓ(t(w)) with ℓ: F → EF injective, and the collision bound is the same. A slip in the
+reading is Σ_w eq(z₀, w)·ℓ(t(w)) with ℓ: F → EF injective, and the collision bound is the same, provided the state
+of §10.4 selects the member by that reading (the u with (ℓ∘τ_u)~(z₀) = y₀, and the collision event over ℓ∘τ_u), not
+by τ̃_u(z₀); with x^v, ℓ is the inclusion F ⊂ EF and the two readings coincide. A slip in the
 convention would therefore break only completeness. The prover's cross-check of its OOD answer against the committed
 words would catch it.
 
