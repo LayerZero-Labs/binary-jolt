@@ -6,7 +6,7 @@ Copyright (c) a16z and dual licensed under the MIT License (`LICENSE-MIT`) and t
 kept in every file that carries them.
 
 Every file below was taken from Jolt at that commit and changed by LayerZero Labs in 2026 (Apache License 2.0,
-section 4(b)). 771 other Jolt files are included unchanged. Every other file in this repository that is not under
+section 4(b)). 770 other Jolt files are included unchanged. Every other file in this repository that is not under
 `third-party/` was written for binary-jolt, except the Akita files `NOTICE` lists (`crates/binary-jolt/src/akita_catalog/`). The changes to the vendored third-party code are listed in
 `third-party/*/MODIFICATIONS.md`. Jolt's prover, verifier, guest SDK and examples are not included: the workspace
 keeps the Jolt crates binary-jolt builds on (the tracer, the guest platform and inline crates, and shared crates for
@@ -59,6 +59,7 @@ algebra, transcripts and RISC-V programs).
 | `jolt-platform/src/size_class_alloc.rs` | the module comment describes the allocator's motivation without the upstream workload and its figures |
 | `tracer/Cargo.toml` | marks the package `publish = false` |
 | `tracer/fuzz/Cargo.toml` | marks the package `publish = false` |
+| `tracer/src/lib.rs` | the muldiv test guest is read from the committed corpus (`tests/fixtures/jolt-guests`) instead of being built with Jolt's CLI |
 
 Removed from the fork (not in this repository):
 
