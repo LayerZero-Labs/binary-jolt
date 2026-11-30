@@ -685,12 +685,18 @@ impl<P: Profile> Pcs for Flock<P> {
         })
     }
 
+    /// Both keys re-derive every row from the layout under this profile, as binary WHIR's keys do: the identity hashes
+    /// each row's descriptor (its Ligerito security configuration), while the opening reads the row's derived fields
+    /// (the verifier's and prover's ladders, the commitment parameters), which a caller's `params` could set apart
+    /// from the descriptor (one query fewer at a level under the same identity). The key's rows are then exactly the
+    /// certified rows its identity names.
     fn prover_key(params: &FlockParams, _env: &KeyEnv) -> PcsResult<FlockKey> {
-        Ok(FlockKey { params: params.clone(), identity: Self::identity(params)? })
+        let fresh = Self::params(&params.layout)?;
+        Ok(FlockKey { identity: Self::identity(&fresh)?, params: fresh })
     }
 
-    fn verifier_key(params: &FlockParams, _env: &KeyEnv) -> PcsResult<FlockKey> {
-        Ok(FlockKey { params: params.clone(), identity: Self::identity(params)? })
+    fn verifier_key(params: &FlockParams, env: &KeyEnv) -> PcsResult<FlockKey> {
+        Self::prover_key(params, env)
     }
 
     fn sites(params: &FlockParams, _env: &KeyEnv) -> PcsResult<Vec<Site>> {

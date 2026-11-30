@@ -1316,3 +1316,21 @@ fn the_prover_challenger_records_another_public_value() {
     assert!(bad.is_some_and(|w| w.contains("InitialCap")) && done);
     assert_eq!(after_bad, after_ok, "the held value is absorbed");
 }
+
+/// The keys re-derive their rows from the layout: params whose verifier ladder was edited (one query fewer at level 0)
+/// keep the identity (it hashes each row's security configuration, not the ladder derived from it), and before
+/// re-derivation the key took the edited ladder, so its verifier drew fewer queries than the certified row under the
+/// certified row's identity. Now both keys hold the certified rows.
+#[test]
+fn keys_rederive_their_rows_from_the_layout() {
+    let layout = crate::pcs::Layout::trace(15);
+    let honest = FlockSlim::params(&layout).unwrap();
+    let mut edited = honest.clone();
+    edited.rows[0].1.verifier.queries[0] -= 1;
+    assert_eq!(FlockSlim::identity(&edited).unwrap(), FlockSlim::identity(&honest).unwrap(), "the identity does not see the ladder");
+    let env = KeyEnv { scratch: &scratch("rederive") };
+    for key in [FlockSlim::verifier_key(&edited, &env).unwrap(), FlockSlim::prover_key(&edited, &env).unwrap()] {
+        assert_eq!(key.params.rows[0].1.verifier.queries, honest.rows[0].1.verifier.queries);
+        assert_eq!(key.identity(), FlockSlim::identity(&honest).unwrap());
+    }
+}
