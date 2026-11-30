@@ -434,8 +434,10 @@ extension in r″ of a nonzero function on {0,1}^8: a nonzero polynomial of tota
 
 This is DP24 §3's ring switching (Construction 3.1) with the algebra L ⊗ L replaced by 𝔸 = F ⊗ EF; the proof only uses
 the two coordinate systems of a tensor product of GF(2)-spaces. In the list regime it is applied per list member: ≤
-8ℓ/|EF| without the commit-time OOD's uniqueness, which is how §7 charges it. Plonky3 charges (8 + 2μ)/|EF|
-(`bit_ring_switch_tensors_error`); the 2μ are WHIR's initial sumcheck rounds, charged separately here. The new claim
+8ℓ/|EF| without the commit-time OOD's uniqueness, which is how §7 charges it. Plonky3's
+`bit_ring_switch_tensors_error` charges (8 + 2μ)/|EF| for its standalone reduction, whose own degree-2 sumcheck runs
+μ rounds; the deferred opening the backend runs has no such sumcheck (its weighted claim is WHIR's initial claim,
+discharged by WHIR's fold and final-sumcheck sites of §7), so no 2μ row is added. The new claim
 is about the committed table of packed words τ₀ = t (Lemma 2′), with weight Z·A(X), which is what step 2 batches; Plonky3
 states the same per-candidate charge for its pre-opening claim batch (`boolean.rs`: "charged over every candidate the
 commitment still leaves open").
