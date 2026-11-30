@@ -260,8 +260,9 @@ pub fn precommit<B: Pcs>(
         if spec.lifetime == Lifetime::Proof {
             return Err(PcsError::NotAdmitted(format!("slot {} is committed in the proof, not before it", spec.id.0)));
         }
-        // The spec first (`Layout::new` bounds its log), then the carriers against it.
-        let layout = alone(spec.id, spec.role, spec.lifetime, spec.log_carriers)?;
+        // The spec first, as given (`Layout::new` bounds its log; the backend's `params` refuses what it does not
+        // admit, a length-aware slot included), then the carriers against it.
+        let layout = Layout::new(vec![*spec])?;
         if carriers.len() as u64 != 1u64 << spec.log_carriers {
             return Err(PcsError::Witness(format!("{} carriers for a slot of 2^{}", carriers.len(), spec.log_carriers)));
         }
@@ -298,12 +299,20 @@ where
     /// Commits the slot once ([`precommit`]).
     pub fn new(spec: &SlotSpec, carriers: &[u128], env: &KeyEnv) -> PcsResult<Self> {
         let (pre, encoding) = precommit::<B>(spec, carriers, env)?;
-        Ok(PrecommitmentCache { pre, encoding })
+        Self::kept(pre, encoding)
     }
 
-    /// Keeps a precommitment already made (by [`precommit`], or a program key's), with its encoding.
+    /// Keeps a precommitment already made (by [`precommit`], or a program key's), with its encoding. Refused when its
+    /// prover data cannot be shared ([`ReusablePrecommitment::issuable`]: a released WHIR slot).
     pub fn keep(pre: Precommitment<B>) -> PcsResult<Self> {
         let encoding = B::encode(&pre.commitment)?;
+        Self::kept(pre, encoding)
+    }
+
+    fn kept(pre: Precommitment<B>, encoding: Vec<u8>) -> PcsResult<Self> {
+        if !B::issuable(&pre.data) {
+            return Err(PcsError::Witness(format!("slot {}: this precommitment's data cannot be shared by several proofs", pre.slot.0)));
+        }
         Ok(PrecommitmentCache { pre, encoding })
     }
 

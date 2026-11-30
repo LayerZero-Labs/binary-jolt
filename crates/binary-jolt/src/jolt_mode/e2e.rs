@@ -610,6 +610,39 @@ mod tests {
         fibonacci_with_trusted_advice::<crate::pcs::DefaultPcs>();
     }
 
+    /// fibonacci's trace-slot proof under backend `B` at the real entry points ([`prove`], [`verify_unadmitted`]):
+    /// its NARG string and its statement digest ([`instance`]).
+    #[cfg(feature = "pcs-whir")]
+    fn trace_slot_proof<B: Pcs>(elf: &[u8], config: MemConfig, fixture: &Fixture, what: &str) -> (Vec<u8>, [u8; 32]) {
+        let dir = scratch::<B>(what);
+        let env = KeyEnv { scratch: &dir };
+        let (parts, _) = parts_from_elf::<B>(elf, config, fixture, &providers()).unwrap();
+        let (pk, vk) = keys::<B>(&parts.slots.pcs, &env);
+        let (public, witness) = (parts.public(), parts.witness());
+        let narg = prove::<B>(&pk, &public, &witness, Vec::new()).unwrap();
+        verify_unadmitted::<B>(&vk, &public, None, &narg).expect("the trace-slot proof verifies");
+        let digest = instance(&vk, &public).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        (narg, digest)
+    }
+
+    /// Per-role WHIR rates leave a trace-only proof unchanged at the real entry points: fibonacci's kind-1 full-mode
+    /// proof (the trace slot alone) under the default per-role set has rate 1/4's statement digest and is its NARG
+    /// string byte for byte, and each set's verifier accepts the other's proof.
+    #[cfg(feature = "pcs-whir")]
+    #[test]
+    fn i1_fibonacci_trace_slot_per_role_is_rate_quarter() {
+        use crate::pcs::hash::whir::{BinaryWhir, PerRole, Quarter};
+        let Some((elf, config, fixture)) = example("fibonacci") else { return };
+        let (q_narg, q_digest) = trace_slot_proof::<BinaryWhir<Quarter>>(&elf, config, &fixture, "w2-quarter");
+        let (r_narg, r_digest) = trace_slot_proof::<BinaryWhir<PerRole>>(&elf, config, &fixture, "w2-per-role");
+        assert_eq!(r_digest, q_digest, "the trace slot's statement digest under per-role rates");
+        assert!(r_narg == q_narg, "the trace slot's NARG string under per-role rates");
+        let hex = |b: &[u8]| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
+        use sha2::Digest;
+        eprintln!("I1 fibonacci trace slot: statement {} NARG sha256 {} ({} bytes), the same under both sets", hex(&r_digest), hex(&sha2::Sha256::digest(&r_narg)), r_narg.len());
+    }
+
     /// A forgery: the prover refuses it, or the verifier rejects the NARG it gives; the log names the side.
     fn forgery_rejected(what: &str, proved: Result<(Vec<u8>, Sizes)>, verify: impl FnOnce(&[u8]) -> Result<()>) {
         match proved {

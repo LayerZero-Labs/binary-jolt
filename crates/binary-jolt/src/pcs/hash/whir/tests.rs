@@ -1017,3 +1017,246 @@ const PER_ROLE_TRANSCRIPTS: [&str; 4] = [
     "f6d9bf4c0dce8d3394f602bfd20198217c3ed6d908ee4957849e25097c5736f9",
     "c0f0509bacc8d11ad4aee625ade51ccbd1e11e15a32d50363d36d8a4e863fa4b (404191 bytes)",
 ];
+
+/// The opening regions of a proof of [P, T, G] (layout order): each slot's opening runs from its first message to the
+/// end of its hint; the first opening message is the first message after the trace's OOD answer (the PIOP stand-in's
+/// values are not marked).
+fn opening_regions(regions: &[(&'static str, usize, usize)], narg_len: usize) -> [(usize, usize); 3] {
+    let ood = regions.iter().position(|r| r.0 == "ood-answer").expect("the trace's OOD answer");
+    let start = regions[ood + 1..].iter().find(|r| r.0 == "message").expect("an opening message").1;
+    let hints: Vec<usize> = regions.iter().filter(|r| r.0 == "hint").map(|r| r.2).collect();
+    assert_eq!(hints.len(), 3, "one hint per slot");
+    assert_eq!(hints[2], narg_len, "the trace's hint ends the NARG");
+    [(start, hints[0]), (hints[0], hints[1]), (hints[1], hints[2])]
+}
+
+/// The proof's opening regions themselves, with C_P and C_T fixed: a proof of [P 2^15, T 2^15, G] under per-role rates
+/// whose program and trusted-advice openings (the same row, so the same shape) are swapped, whose trusted-advice
+/// opening is dropped, or whose program opening is repeated in its place, is rejected; so are a genuine rate-1/4
+/// precommitment and a genuine rate-1/16 trace presented to the per-role endpoints (refused by the prover before the
+/// transcript, refused at decoding by the verifier).
+#[test]
+fn per_role_opening_regions_cannot_be_swapped_dropped_or_repeated() {
+    let [p, t, g] = j10_1(15, 15, LOG);
+    let k: Keys<BinaryWhir<PerRole>> = Keys::new(Layout::new(vec![p, t, g]).unwrap(), &scratch());
+    let (instance, pre_data) = conformance::instance(&k, 0x0E);
+    transport::regions::start();
+    let narg = conformance::prove(&k, &instance, pre_data, conformance::Lie::None);
+    let regions = transport::regions::take();
+    let narg = narg.expect("an honest proof");
+    let pre = instance.pre;
+    assert!(conformance::verify(&k, &pre, &narg).is_ok(), "the honest proof");
+    let [rp, rt, rg] = opening_regions(&regions, narg.len());
+    let (head, op, ot, og) = (&narg[..rp.0], &narg[rp.0..rp.1], &narg[rt.0..rt.1], &narg[rg.0..rg.1]);
+    for (bad, what) in [
+        ([head, ot, op, og].concat(), "the program's and trusted advice's openings swapped"),
+        ([head, op, og].concat(), "trusted advice's opening dropped"),
+        ([head, op, op, og].concat(), "the program's opening repeated in trusted advice's place"),
+        ([head, ot, ot, og].concat(), "trusted advice's opening repeated in the program's place"),
+        ([head, op, ot].concat(), "the trace's opening dropped"),
+        ([head, op, ot, og, og].concat(), "the trace's opening repeated"),
+    ] {
+        assert!(conformance::verify(&k, &pre, &bad).is_err(), "{what}: accepted");
+    }
+
+    // A genuine rate-1/4 precommitment of trusted advice, with its prover data, at the per-role prover and verifier.
+    let quarter: Keys<BinaryWhir<Quarter>> = Keys::new(Layout::new(vec![p, t, g]).unwrap(), &scratch());
+    let (q_instance, q_pre) = conformance::instance(&quarter, 0x0E);
+    let mut mixed: Vec<crate::pcs::Precommitment<BinaryWhir<PerRole>>> = Vec::new();
+    for (q, (id, c)) in q_pre.into_iter().zip(&pre) {
+        mixed.push(if q.slot == t.id { crate::pcs::Precommitment { slot: q.slot, commitment: q.commitment, data: q.data } } else {
+            let w = conformance::carriers(p.log_carriers, 0x0E);
+            let (commitment, data) = BinaryWhir::<PerRole>::commit(&k.pk, SlotInput::new(*id, Carriers::Owned(w))).unwrap();
+            assert_eq!(&commitment, c);
+            crate::pcs::Precommitment { slot: *id, commitment, data }
+        });
+    }
+    let words = q_instance.words.clone();
+    let instance = conformance::Instance { words, pre: pre.clone() };
+    match conformance::prove(&k, &instance, mixed, conformance::Lie::None) {
+        Err(e) => assert!(e.to_string().contains("another rate"), "a rate-1/4 C_T at the per-role prover: {e}"),
+        Ok(_) => panic!("a rate-1/4 C_T at the per-role prover: a proof was written"),
+    }
+    let quarter_ct = q_instance.pre.iter().find(|(id, _)| *id == t.id).unwrap().1.clone();
+    let swapped_pre: Vec<_> = pre.iter().map(|(id, c)| if *id == t.id { (*id, quarter_ct.clone()) } else { (*id, c.clone()) }).collect();
+    assert!(conformance::verify(&k, &swapped_pre, &narg).is_err(), "a rate-1/4 C_T at the per-role verifier");
+
+    // A genuine rate-1/16 trace: a proof of the trace alone under rate 1/16 for every slot, at the per-role verifier.
+    let sixteenth: Keys<BinaryWhir<Sixteenth>> = Keys::new(Layout::trace(LOG), &scratch());
+    let (s_instance, s_pre) = conformance::instance(&sixteenth, 0x16);
+    let s_narg = conformance::prove(&sixteenth, &s_instance, s_pre, conformance::Lie::None).unwrap();
+    assert!(conformance::verify(&sixteenth, &[], &s_narg).is_ok());
+    assert!(conformance::verify(&keys::<PerRole>(), &[], &s_narg).is_err(), "a rate-1/16 trace at the per-role verifier");
+}
+
+/// The PIOP's claim vector as the seam hands it to the backend, malformed, at both endpoints of a per-role [P, T, G]
+/// proof: a claim missing, one repeated, the program's claim presented as trusted advice's, or a claim of another
+/// size; the prover writes no proof and the verifier rejects the honest NARG, without a panic.
+#[test]
+fn per_role_malformed_claim_vectors_are_refused_at_both_endpoints() {
+    use crate::pcs::BitClaim;
+    use crate::protocol::{ProverTr, VerifierTr};
+    let [p, t, g] = j10_1(15, 15, LOG);
+    let k: Keys<BinaryWhir<PerRole>> = Keys::new(Layout::new(vec![p, t, g]).unwrap(), &scratch());
+    type Mutate = fn(Vec<BitClaim>) -> Vec<BitClaim>;
+    let cases: [(&str, Mutate); 4] = [
+        ("trusted advice's claim missing", |mut c| {
+            c.retain(|x| x.slot != SlotId(1));
+            c
+        }),
+        ("a claim repeated", |mut c| {
+            let x = c[0].clone();
+            c.push(x);
+            c
+        }),
+        ("the program's claim presented as trusted advice's", |mut c| {
+            let program = c.iter().find(|x| x.slot == SlotId(2)).unwrap().clone();
+            c.retain(|x| x.slot != SlotId(1));
+            c.push(BitClaim { slot: SlotId(1), ..program });
+            c
+        }),
+        ("trusted advice's point on the trace", |mut c| {
+            let advice = c.iter().find(|x| x.slot == SlotId(1)).unwrap().clone();
+            c.retain(|x| x.slot != SlotId(0));
+            c.push(BitClaim { slot: SlotId(0), ..advice });
+            c
+        }),
+    ];
+    let (instance, pre) = conformance::instance(&k, 0x3A);
+    let narg = conformance::prove(&k, &instance, pre, conformance::Lie::None).unwrap();
+    for (what, mutate) in cases {
+        let (instance, pre) = conformance::instance(&k, 0x3A);
+        let inputs: Vec<SlotInput<'_>> = k
+            .layout
+            .slots()
+            .iter()
+            .filter(|s| s.lifetime == Lifetime::Proof)
+            .map(|s| SlotInput::new(s.id, Carriers::Borrowed(&instance.words.iter().find(|(id, _)| *id == s.id).unwrap().1)))
+            .collect();
+        let ch = crate::protocol::jt::prover(b"magnetar-pcs/conformance");
+        let proved = crate::pcs::seam::prove_slots::<BinaryWhir<PerRole>>(&k.pk, ch, inputs, pre, |p, preparations| {
+            for job in preparations {
+                job();
+            }
+            let mut claims = Vec::new();
+            for spec in k.layout.slots() {
+                let words = &instance.words.iter().find(|(id, _)| *id == spec.id).unwrap().1;
+                let point = p.challenges(7 + spec.log_carriers as usize);
+                let value = conformance::bit_mle(words, &point);
+                p.send(&[value]);
+                claims.push(BitClaim { slot: spec.id, point, value });
+            }
+            let carriers = instance.words.iter().map(|(id, w)| (*id, Carriers::Borrowed(w.as_slice()))).collect();
+            Ok(crate::pcs::seam::PiopOutput { claims: mutate(claims), carriers })
+        });
+        assert!(proved.is_err(), "{what}: the prover wrote a proof");
+        let run = || {
+            let ch = crate::protocol::jt::verifier(b"magnetar-pcs/conformance", &narg);
+            let piop = |v: &mut VerifierChannel<'_>| -> crate::pcs::Result<Vec<BitClaim>> {
+                let mut claims = Vec::new();
+                for spec in k.layout.slots() {
+                    let point = v.challenges(7 + spec.log_carriers as usize);
+                    let value = v.recv(1).map_err(|e| format!("{e:?}"))?[0];
+                    claims.push(BitClaim { slot: spec.id, point, value });
+                }
+                Ok(mutate(claims))
+            };
+            crate::pcs::seam::verify_slots::<BinaryWhir<PerRole>>(&k.vk, ch, instance.pre.clone(), piop).map(|_| ())
+        };
+        let verdict = catch_unwind(AssertUnwindSafe(run));
+        assert!(matches!(verdict, Ok(Err(_))), "{what}: the verifier did not reject cleanly");
+    }
+}
+
+/// `WhirKey` is one type for every parameter set: a key of another set (rate 1/16 for every slot, or rate 1/4 for a
+/// layout with precommitted slots) is refused by the per-role endpoints, not used at its own rates; and the verifier
+/// reads a precommitment from the bytes the seam absorbed, so a caller's typed commitment with another OOD point
+/// changes nothing.
+#[test]
+fn per_role_endpoints_refuse_another_sets_key_and_ignore_a_typed_ood_point() {
+    let [p, t, g] = j10_1(15, 15, LOG);
+    let layout = Layout::new(vec![p, t, g]).unwrap();
+    let k: Keys<BinaryWhir<PerRole>> = Keys::new(layout.clone(), &scratch());
+    let (instance, pre) = conformance::instance(&k, 0x1E);
+    let narg = conformance::prove(&k, &instance, pre, conformance::Lie::None).unwrap();
+    for other in [
+        BinaryWhir::<Sixteenth>::verifier_key(&BinaryWhir::<Sixteenth>::params(&layout).unwrap(), &KeyEnv { scratch: &scratch() }).unwrap(),
+        BinaryWhir::<Quarter>::verifier_key(&BinaryWhir::<Quarter>::params(&layout).unwrap(), &KeyEnv { scratch: &scratch() }).unwrap(),
+    ] {
+        let with_other: Keys<BinaryWhir<PerRole>> = Keys { vk: other.clone(), pk: other, layout: layout.clone() };
+        assert!(conformance::verify(&with_other, &instance.pre, &narg).is_err(), "another set's key at the per-role verifier");
+        assert!(matches!(BinaryWhir::<PerRole>::decode(&with_other.vk, p.id, &BinaryWhir::<PerRole>::encode(&instance.pre[0].1).unwrap()), Err(PcsError::NotAdmitted(_))));
+    }
+    let mut typed = instance.pre.clone();
+    typed[0].1.ood.as_mut().unwrap().z[0] += EF::ONE;
+    assert!(conformance::verify(&k, &typed, &narg).is_ok(), "a typed OOD point is not what the verifier reads");
+}
+
+/// Reuse is for kept data only: a released precommitment (committed under a key that releases) is refused by the
+/// cache, and `precommit` commits the spec it is given (a length-aware slot, which no backend admits, is refused, not
+/// committed whole).
+#[test]
+fn per_role_cache_refuses_released_data_and_precommit_keeps_the_spec() {
+    use crate::jolt_mode::slots::{precommit, PrecommitmentCache};
+    let [_, t, _] = j10_1(15, 15, LOG);
+    let words = conformance::carriers(15, 0x7E);
+    let params = BinaryWhir::<PerRole>::params(&Layout::new(vec![t]).unwrap()).unwrap();
+    let mut pk = BinaryWhir::<PerRole>::prover_key(&params, &KeyEnv { scratch: &scratch() }).unwrap();
+    pk.residency = Residency::Release;
+    let (commitment, data) = BinaryWhir::<PerRole>::commit(&pk, SlotInput::new(t.id, Carriers::Borrowed(&words))).unwrap();
+    assert!(data.released);
+    assert!(PrecommitmentCache::<BinaryWhir<PerRole>>::keep(crate::pcs::Precommitment { slot: t.id, commitment, data }).is_err(), "a released precommitment issued to several proofs");
+    let env = KeyEnv { scratch: &scratch() };
+    assert!(PrecommitmentCache::<BinaryWhir<PerRole>>::new(&t, &words, &env).is_ok());
+    let length_aware = SlotSpec { live_carriers: Some(100), ..t };
+    assert!(precommit::<BinaryWhir<PerRole>>(&length_aware, &words, &env).is_err(), "a length-aware slot committed whole");
+}
+
+/// The live per-role site table against the two imported exports, field by field: at [P 2^15, T 2^15, G 2^28] the
+/// program's and trusted advice's sites are the rate-1/16 export's `log15` row and the trace's the rate-1/4 export's
+/// `log28` row (level, set, its size, multiplicity, grinding, loss or error bound, rate, reference), except the first
+/// site of a precommitted slot: the same loss and set, with the precommitment's role and reference (its point from
+/// the root, W-C1).
+#[test]
+fn per_role_sites_match_the_imported_exports_field_by_field() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/security/artifacts/binary-whir");
+    let export = |profile: Profile, log: u32| -> Vec<serde_json::Value> {
+        let text = std::fs::read_to_string(root.join(format!("j7w_sites_{}.json", profile.tag))).unwrap();
+        let doc: serde_json::Value = serde_json::from_str(&text).unwrap();
+        doc["rows"][format!("log{log}")]["sites"].as_array().unwrap().clone()
+    };
+    let env = KeyEnv { scratch: &scratch() };
+    let [p, t, g] = j10_1(15, 15, 28);
+    let params = BinaryWhir::<PerRole>::params(&Layout::new(vec![p, t, g]).unwrap()).unwrap();
+    let live = sites_json(&BinaryWhir::<PerRole>::sites(&params, &env).unwrap());
+    let live = live["sites"].as_array().unwrap();
+    let mut at = 0;
+    for (spec, profile) in [(p, Profile::SIXTEENTH), (t, Profile::SIXTEENTH), (g, Profile::QUARTER)] {
+        let rows = export(profile, spec.log_carriers);
+        for (i, want) in rows.iter().enumerate() {
+            let got = &live[at];
+            at += 1;
+            let prefix = format!("slot {}: ", spec.id.0);
+            let role = got["role"].as_str().unwrap().strip_prefix(&prefix).unwrap_or_else(|| panic!("{got}"));
+            for field in ["level", "set", "card_log2", "multiplicity", "grind_bits", "loss"] {
+                assert_eq!(got[field], want[field], "slot {}, site {i} ({role}): {field}", spec.id.0);
+            }
+            // The rate and an error bound are computed in floating point: equal to within 1e-9 bits.
+            for field in ["rate_log2", "error_log2"] {
+                match (got[field].as_f64(), want[field].as_f64()) {
+                    (Some(a), Some(b)) => assert!((a - b).abs() < 1e-9, "slot {}, site {i} ({role}): {field} {a} against {b}", spec.id.0),
+                    (a, b) => assert_eq!(a, b, "slot {}, site {i} ({role}): {field}", spec.id.0),
+                }
+            }
+            if i == 0 && spec.lifetime != Lifetime::Proof {
+                assert!(role.starts_with("precommitment OOD"), "{role}");
+                assert!(want["role"].as_str().unwrap().starts_with("commitment OOD"));
+                assert_ne!(got["reference"], want["reference"], "the precommitment site names W-C1's argument");
+            } else {
+                assert_eq!(role, want["role"].as_str().unwrap(), "slot {}, site {i}", spec.id.0);
+                assert_eq!(got["reference"], want["reference"], "slot {}, site {i}: reference", spec.id.0);
+            }
+        }
+    }
+    assert_eq!(at, live.len(), "no site beyond the three rows");
+}

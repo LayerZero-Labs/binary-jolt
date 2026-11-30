@@ -56,8 +56,8 @@ use std::sync::OnceLock;
 /// A ceiling on any hint; each geometry's own bound, [`max_hint_bytes`], is far smaller (under 1 MiB at 2^32).
 pub const MAX_HINT_BYTES: usize = 16 << 20;
 
-/// Binary WHIR under the parameter set `P`.
-pub struct BinaryWhir<P: WhirProfile = Quarter>(PhantomData<P>);
+/// Binary WHIR under the parameter set `P`; by default per-role rates, as `pcs::hash::DefaultHash`.
+pub struct BinaryWhir<P: WhirProfile = PerRole>(PhantomData<P>);
 
 /// One slot of a layout under binary WHIR: its spec and its geometry. Every slot is opened on its own (WHIR review W-C3).
 #[derive(Clone, Debug)]
@@ -184,7 +184,7 @@ pub struct Ood {
 
 /// A commitment: the root under its slot and shape, and the OOD sample: for a precommitment fixed at commit time (z
 /// from the root, the answer in the encoding), for a per-proof commitment once sent or received on the transcript.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WhirCommitment {
     pub slot: SlotId,
     pub role: Role,
@@ -464,7 +464,26 @@ pub fn encode_commitment(c: &WhirCommitment) -> PcsResult<Vec<u8>> {
 /// write), no opening mutates them, and [`release`] / [`restore`] need exclusive ownership (`Arc::get_mut`), so a
 /// shared released slot fails closed. A precommitment is committed at the default residency, kept. Evidence:
 /// `per_role_two_proofs_from_one_precommitment_cache`.
-impl<P: WhirProfile> crate::pcs::ReusablePrecommitment for BinaryWhir<P> {}
+impl<P: WhirProfile> crate::pcs::ReusablePrecommitment for BinaryWhir<P> {
+    fn issuable(data: &WhirData) -> bool {
+        !data.released
+    }
+}
+
+/// The key is the one parameter set `P` derives for the key's layout: the same rows (each slot's profile) and the same
+/// identity. `WhirKey` is one type for every set, so a key made under another set (another rate for a slot) is
+/// refused at the entry points instead of being used at its own rate.
+fn check_key<P: WhirProfile>(key: &WhirKey) -> PcsResult<()> {
+    let fresh = BinaryWhir::<P>::params(&key.layout)?;
+    let same_rows = fresh.slots.len() == key.slots.len()
+        && fresh.slots.iter().zip(&key.slots).all(|(a, b)| {
+            a.spec == b.spec && a.geometry.profile == b.geometry.profile && a.geometry.identity().geometry == b.geometry.identity().geometry
+        });
+    if !same_rows || BinaryWhir::<P>::identity(&fresh)? != key.identity {
+        return Err(PcsError::NotAdmitted("a WHIR key of another parameter set: its rows or identity are not this set's".into()));
+    }
+    Ok(())
+}
 
 impl<P: WhirProfile> Pcs for BinaryWhir<P> {
     const ID: BackendId = BackendId::BinaryWhir;
@@ -591,6 +610,7 @@ impl<P: WhirProfile> Pcs for BinaryWhir<P> {
     /// derived again from its root. A precommitment of the right role and size at another rate (one made under
     /// rate 1/4 for every slot, read by the default per-role set) is refused with its own message.
     fn decode(vk: &WhirKey, slot: SlotId, bytes: &[u8]) -> PcsResult<WhirCommitment> {
+        check_key::<P>(vk)?;
         let spec = vk.slot(slot).map_err(|_| PcsError::Decode("a WHIR commitment of no slot of the layout"))?;
         let g = &spec.geometry;
         let pre = spec.precommitted();
@@ -649,6 +669,7 @@ impl<P: WhirProfile> Pcs for BinaryWhir<P> {
     }
 
     fn receive_commitment(vk: &WhirKey, ch: &mut VerifierChannel<'_>, slot: SlotId) -> PcsResult<(WhirCommitment, Absorbed)> {
+        check_key::<P>(vk)?;
         let spec = vk.slot(slot).map_err(|_| PcsError::Decode("a commitment of no slot of the layout"))?;
         if spec.precommitted() {
             return Err(PcsError::Decode("a precommitted slot is not in the NARG"));
@@ -667,8 +688,26 @@ impl<P: WhirProfile> Pcs for BinaryWhir<P> {
         data.released
     }
 
+    /// A precommitment this key opens: its encoding decodes under the key (header, size, rate, role; the OOD point
+    /// derived again from the root) to the same commitment, and its prover data holds that OOD sample and that tree.
+    fn check_precommitment(pk: &WhirKey, pre: &crate::pcs::Precommitment<Self>) -> PcsResult<()> {
+        let slot = pk.slot(pre.slot)?;
+        if !slot.precommitted() || pre.commitment.slot != pre.slot || !pre.commitment.precommitted {
+            return Err(PcsError::Witness(format!("slot {}: not a precommitment of this slot", pre.slot.0)));
+        }
+        let decoded = Self::decode(pk, pre.slot, &encode_commitment(&pre.commitment)?)?;
+        if decoded != pre.commitment || pre.data.ood != pre.commitment.ood {
+            return Err(PcsError::Witness(format!("slot {}: the precommitment's OOD sample is not its root's", pre.slot.0)));
+        }
+        if <[u8; 32]>::from(pre.data.data.merkle_data.root()) != pre.commitment.root {
+            return Err(PcsError::Witness(format!("slot {}: the precommitment's prover data is another commitment's", pre.slot.0)));
+        }
+        Ok(())
+    }
+
     /// One independent opening per slot, in layout order (W-C3), each followed by its hint.
     fn open(pk: &WhirKey, ch: &mut ProverChannel, batch: Vec<ProverOpening<'_, Self>>) -> PcsResult<()> {
+        check_key::<P>(pk)?;
         if batch.len() != pk.slots.len() {
             return Err(PcsError::Witness("one opening per slot of the layout".into()));
         }
@@ -683,6 +722,7 @@ impl<P: WhirProfile> Pcs for BinaryWhir<P> {
     }
 
     fn verify(vk: &WhirKey, mut ch: VerifierChannel<'_>, batch: Vec<VerifierOpening<'_, Self>>) -> PcsResult<()> {
+        check_key::<P>(vk)?;
         if batch.len() != vk.slots.len() {
             return Err(PcsError::Reject("one opening per slot of the layout"));
         }
@@ -690,6 +730,15 @@ impl<P: WhirProfile> Pcs for BinaryWhir<P> {
             if opening.claim.slot != slot.spec.id || opening.commitment.slot != slot.spec.id {
                 return Err(PcsError::Reject("the openings are not in layout order"));
             }
+            // A precommitment is read from the bytes the seam absorbed, decoded under this key (its OOD point derived
+            // from its root), never from the caller's typed object.
+            let decoded;
+            let opening = if slot.precommitted() {
+                decoded = Self::decode(vk, slot.spec.id, opening.absorbed.data())?;
+                VerifierOpening { commitment: &decoded, ..opening }
+            } else {
+                opening
+            };
             verify_slot(&slot.geometry, &mut ch, opening)?;
         }
         ch.finish().map_err(|_| PcsError::Decode("trailing bytes"))

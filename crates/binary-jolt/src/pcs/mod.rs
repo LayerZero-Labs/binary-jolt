@@ -554,6 +554,8 @@ where
     Self::Commitment: Clone,
     Self::ProverData: Clone,
 {
+    /// Whether this prover data can be shared by several proofs (binary WHIR: a kept slot, not a released one).
+    fn issuable(data: &Self::ProverData) -> bool;
 }
 
 /// A copy of the precommitment for another proof, for a backend reviewed for it ([`ReusablePrecommitment`]).
@@ -631,6 +633,17 @@ pub trait Pcs: Sized + 'static {
     fn encode(commitment: &Self::Commitment) -> PcsResult<Vec<u8>>;
     /// The commitment of `slot` that `bytes` encode; fails on any non-canonical encoding or another shape.
     fn decode(vk: &Self::VerifierKey, slot: SlotId, bytes: &[u8]) -> PcsResult<Self::Commitment>;
+
+    /// Checks a precommitment handed to the prover against this key, before the transcript: its commitment is one
+    /// this key opens for the slot (shape, rate, role) and its prover data is that commitment's. A precommitment made
+    /// under another parameter set is refused here, with a typed error, not inside its opening. Default: nothing to
+    /// check.
+    fn check_precommitment(_pk: &Self::ProverKey, _pre: &Precommitment<Self>) -> PcsResult<()>
+    where
+        Self: Sized,
+    {
+        Ok(())
+    }
 
     /// Writes a per-proof slot's commitment as the backend's NARG messages (R2 item 6 for the trace), with any
     /// commit-phase exchange that must precede the PIOP's first challenge (a hash backend's out-of-domain sample and
