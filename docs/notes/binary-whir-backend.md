@@ -34,7 +34,8 @@ The review's independent derivation gives exactly these phases for both sets (W-
 
 **Fold schedule at 2^L carriers** (μ₀ = L + 1 packed variables): folds [6, 4, …, 4] while more than 6 variables
 remain, then the final sumcheck on the rest. Round i's polynomial has μ_i = μ₀ − 6 − 4(i − 1) variables; its codeword
-has rate 2^-R_i with R_i = R₀ + 2 + 3(i − 1) (R₀ = 2 or 4): 4, 7, 10, 13, 16 for rate 1/4 and 6, 9, 12, 15, 18 for 1/16.
+has rate 2^-R_i with R_i = R₀ + 2 + 3(i − 1) (R₀ = 2 or 4): 4, 7, 10, 13, 16, 19 for rate 1/4 and 6, 9, 12, 15, 18, 21
+for 1/16 (the sixth round only at 2^32 carriers).
 
 ## 2. Commitment (a GPU prover reproduces it exactly)
 

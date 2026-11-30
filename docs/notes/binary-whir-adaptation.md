@@ -631,8 +631,9 @@ The backend differs from §5.1 in two places, plus the slots it commits:
   5 variables, and (n + 4, n + 2) drops 4 and 6. So every site from round 1 on is unchanged.
 - **The pinned schedule.** Folds [6, 4, …], one OOD per folded oracle, no folding PoW, and the pinned t and g.
 
-**Bound changes, round 0 only.** There are six fold sites instead of five, on RS[2^(n+3−s), 2^(n+1−s)] for s = 1..6.
-Each is 1 bit worse than the GF(2^128) protocol's fold at the same position (the code is twice as long). For example,
+**Bound changes, round 0 only.** There are six fold sites instead of five, on RS[2^(n+4−s), 2^(n+2−s)] for s = 1..6
+(μ₀ = n + 2, d₀ = n + 4). Each is about 2 bits worse than the GF(2^128) protocol's fold at the same position: the code
+is twice as long at the same rate, and the line-MCA count grows with N². For example,
 fold 1 at 2^27 carriers has 38.08 bits of margin (§7). ℓ₀ = 39 is unchanged.
 
 ### 10.2 The commitment OOD at a uniform multilinear point
@@ -640,7 +641,7 @@ fold 1 at 2^27 carriers has 38.08 bits of margin (§7). ℓ₀ = 39 is unchanged
 **The sample: covered as is.** Lemma 9's last paragraph already allows "a uniform point of EF^μ (error μ/|EF| per
 pair)". In table form the proof is one line. Distinct list members have distinct tables (Lemma 2′(a)), so τ̃_u − τ̃_u′
 is a nonzero multilinear of total degree ≤ μ₀, and Schwartz–Zippel applies. So ε_OOD,0 ≤ C(ℓ₀, 2)·μ₀/|EF|. That is
-2^-241.7 at 2^27 carriers, against 2^-219.5 for pow(z₀).
+2^-241.7 at 2^27 carriers (μ₀ = 28), against C(ℓ₀, 2)·(2^28 − 1)/|EF| = 2^-218.5 for pow(z₀).
 
 **Proving it as a ring-switch claim: O4 needs restating.** O4 is stated for one claim with eq low weights. §5.1
 step 2 instead batches the OOD as an `EqStatement` under WHIR's λ.
