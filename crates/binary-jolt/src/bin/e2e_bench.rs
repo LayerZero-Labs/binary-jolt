@@ -329,9 +329,6 @@ fn main() -> Result<()> {
     // The M circuit of the image's op set (ROM specialization; none used without M operations).
     let ops = rom.m_ops();
     let schedule = if args.iter().any(|a| a == "--shared-cycles") {
-        if ops != 0 {
-            return Err("--shared-cycles requires a program without M-extension instructions".into());
-        }
         Schedule::SharedCycles
     } else {
         Schedule::Separate
