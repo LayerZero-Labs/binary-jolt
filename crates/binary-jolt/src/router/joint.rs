@@ -34,6 +34,7 @@ pub(crate) fn pad_factor(r: &[K], k: usize) -> K {
     r[..k].iter().fold(one(), |a, &x| a * (one() + x))
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn prove(
     tr: &mut impl ProverTr,
     circuit: &Circuit,
@@ -128,6 +129,7 @@ pub(crate) fn prove(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn verify(
     tr: &mut impl VerifierTr,
     circuit: &Circuit,

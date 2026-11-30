@@ -1006,7 +1006,7 @@ pub(crate) fn verify_read<V: VerifierTr + ?Sized>(
         return Err(Error::Reject("RAM Twist address columns"));
     }
     let (pts, values) = parse(inputs)?;
-    let [rho1_o, rho1_t, rho2_o, rho2_t] = pts;
+    let [_, rho1_t, _, rho2_t] = pts;
     let (n, l) = (rho1_t.len(), bits.len());
     if !canonical_public(l, public_memory) {
         return Err(Error::Reject("public RAM memory list"));

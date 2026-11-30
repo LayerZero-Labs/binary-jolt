@@ -2029,11 +2029,6 @@ impl BitwiseRun {
         crate::pool::give(self.yw);
         StageOut { claims: vec![Claim { poly: Poly::Virtual(self.x_seg), point: p1.clone(), value: vals[0] }, Claim { poly: Poly::Virtual(self.y_seg), point: p1, value: vals[1] }] }
     }
-
-    /// The running claim entering the cycle rounds.
-    pub(crate) fn claim(&self) -> K {
-        self.cl
-    }
 }
 
 /// The bit rounds of the bitwise layer (lw rounds, degree 3): the sumcheck of [`prove_bitwise`] up to its cycle rounds.

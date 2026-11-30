@@ -1689,8 +1689,6 @@ fn addr_hists(trees: &[TreeLayer], ivars: usize, pairs: bool, tail: &std::ops::R
         .collect()
 }
 
-/// (log2 D, n) of a tree group: nonempty, one D >= 2 and one n, rho as long as the bits.
-
 /// Verify a batch of trees; returns the Mosaic claims on the bits.
 pub fn verify<V: VerifierTr>(tr: &mut V, map: &ColumnMap, claims: &[EqAddrClaim]) -> Result<TreeOut> {
     verify_with(tr, map, claims, None)
