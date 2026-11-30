@@ -64,6 +64,7 @@ pub fn prover_terms<'a>(p: &PublicJ<'a>, w: &WitnessJ<'a>) -> Result<Terms<'a>> 
 
 /// The input term In (J6.2): the statement's input bytes, zero-padded to s_in, at window indices from k_in.
 /// `words` holds ⌈len/8⌉ little-endian words; the padding words up to s_in/8 are zero and add nothing.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InputTerm {
     pub k_in: u64,
     pub words: Vec<u64>,

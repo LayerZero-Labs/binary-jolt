@@ -19,6 +19,7 @@ use crate::protocol::{one, K};
 use crate::twist::eq_int;
 
 /// RAM Twist's public part of [`crate::jolt_mode::types::PublicJ`] (J4a extends it).
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RamPublic {
     pub window: Window,
     pub masks: Masks,
