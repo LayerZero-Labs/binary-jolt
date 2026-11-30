@@ -589,8 +589,9 @@ fn w_c4_field_representations_are_fixed() {
 
 /// W-I1: the deferred closing weight fails closed. A refused point is an error of the vendored
 /// `verify_weighted_deferred` (the local patch), never a zero weight, and `weight_at` refuses a point of another
-/// length. The structural mutations of `every_hint_field_is_checked` (a sumcheck round fewer, a round dropped) are
-/// rejected before it.
+/// length. The propagation is checked here on the source and the patch (no proof reaches a refused point: the
+/// verifier fixes the point's length); `every_hint_field_is_checked` mutates the hint's rows, siblings, counts and
+/// framing, not the sumcheck rounds.
 #[test]
 fn w_i1_the_closing_weight_fails_closed() {
     let src = include_str!("../../../../../../third-party/plonky3-0d803737/binary-pcs/src/whir/boolean.rs");
