@@ -135,7 +135,7 @@ jobs:
       matrix:
         include:
           - shard: pcs-akita
-            filter: 'pcs::akita:: --skip pcs::akita::tests::verifier_setup_cache_keeps_r3'
+            filter: 'pcs::akita::'
           - shard: pcs-other
             filter: 'pcs:: --skip pcs::akita::'
           - shard: jolt-mode
@@ -168,11 +168,6 @@ jobs:
           chmod +x "$RUNNER_TEMP"/full-pass-bin/*
           # shellcheck disable=SC2086 # the filter is several libtest arguments
           "$RUNNER_TEMP/full-pass-bin/lib-tests" $FILTER
-      # This test checks that the process-wide setup memo empties once its last holder drops the key. Another test at
-      # the same geometry, running concurrently in the same process, keeps the entry alive, so it runs on its own.
-      - name: the setup-memo test, on its own
-        if: matrix.shard == 'pcs-akita'
-        run: '"$RUNNER_TEMP/full-pass-bin/lib-tests" --exact pcs::akita::tests::verifier_setup_cache_keeps_r3'
 
   full-tests:
     name: Full tests (${{ matrix.backend }})
