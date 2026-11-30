@@ -3,6 +3,14 @@
 Part B. Interfaces: J3.4 (committed data), J4 (identity, program key, statement), the PCS interface (the `Pcs` trait
 and its types in `crates/binary-jolt/src/pcs/mod.rs`; its conformance cases in `pcs/conformance.rs`). Sites: J13.
 
+**Threat model of the PCS interface.** Proof and wire bytes, and anything decoded from them (a commitment's or a
+precommitment's encoding, the openings and their hints), are untrusted: a backend checks all of them, and a malformed
+or forged one is a typed rejection. Typed PCS objects and prover-side data passed to the public Rust API (keys and
+parameters, `Commitment` and `ProverData` values, the precommitments handed to the prover) are trusted caller state:
+misusing them may make a call panic or fail, but must never make an honest verifier, holding an honest key, accept a
+wrong proof from wire bytes. The backends' checks of such inputs (a key against its parameter set, a precommitment
+against its key) are typed refusals offered to callers, not part of the soundness argument.
+
 ## J10.1 Slots (role, lifetime, size, absorption order)
 
 A parameter set fixes a **layout**: an ordered list of commitment slots (`Layout`). The order is the absorption
