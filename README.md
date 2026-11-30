@@ -73,7 +73,8 @@ the analysis states today:
   - There is no aggregate 2^-128 claim and no QROM claim. The reduction from the transcript's duplex to an ideal
     permutation, and the extractor's loss, are not priced.
   - The single-proof interactive error (a union bound over all of a proof's challenges, without grinding) is reported,
-    not gated: about 2^-97.8 for the worst admitted layout (the largest M table at 2^30 cycles) under WHIR or Akita.
+    not gated: about 2^-96.8 for the worst admitted layout (the largest M table and pair table at 2^30 cycles, two BitZ
+    projections; about 2^-97.8 with one) under WHIR or Akita.
 - **Binary WHIR and flock (hash-based).**
   - Status: not admitted.
   - Model: the classical ROM for the Keccak-f[1600] duplex (the transcript); the Merkle hash (Keccak-256 for WHIR,

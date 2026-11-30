@@ -57,7 +57,8 @@ Jolt-compatible parameter set) unless a section says otherwise:
     probability at most (Q_A + R)·2^-128, plus the Merkle and digest terms.
   - *Reported (union bound, not gated).* The single-proof interactive error under WHIR is 2^-110.10 (rate 1/4) /
     2^-111.18 (rate 1/16) at (w_f, L, n_P, n_T) = (21, 24, 29, 22), n = 24, without M operations, 2^-103.74 at
-    (n, ℓ, L) = (24, 17, 23) with M operations, and about 2^-97.81 for the worst admitted layouts (BitZ's κ₀).
+    (n, ℓ, L) = (24, 17, 23) with M operations, and about 2^-96.81 for the worst admitted layout ((n, ℓ, ℓ′) = (30, 29, 30):
+    two BitZ projections, each κ₀ = 2^-97.82; 2^-97.81 with one).
   - *Not claimed.* End-to-end concrete soundness or knowledge soundness, an aggregate 2^-128, QROM or **any post-quantum
     claim under WHIR or flock** (about 2^64 generic quantum work per site), zero knowledge, recursion, production
     admission.

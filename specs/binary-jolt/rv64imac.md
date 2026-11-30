@@ -53,8 +53,10 @@ Design choices this part applies:
   − 13, r₁, 23): the shapes of min(r₁, log₂ bits) up to 2^30 bits, then 2^13 folds up to 2^36 bits, so each
   instance's part of the proof stays near 150–160 KB up to n = 30. T_MAX = 23, with the single-proof κ₀ = 2^-97.82 at
   t = 23 for the shapes that reach it: the largest admitted shapes (43 full-set configurations at n = 29 and 88 at
-  n = 30) have a worst single-proof error of 2^-97.82 at n = 29 and 2^-97.81 at n = 30 (2^-98.81 at n = 28).
-  T_MAX = 22 would restore ≤ 2^-98.81 for about 128 KiB more proof at 2^36 bits and 256 KiB at 2^37; grinding cannot
+  n = 30) with one such instance have a single-proof error of 2^-97.82 at n = 29 and 2^-97.81 at n = 30; a layout with a
+  pair table and a large single table runs two, and the worst admitted layout has 2^-97.81 at n = 28 ((ℓ, ℓ′) =
+  (27, 28)), 2^-96.82 at n = 29 ((28, 29)) and 2^-96.81 at n = 30 ((29, 30)).
+  T_MAX = 22 would restore each κ₀ ≤ 2^-98.81 (the two-projection worst ≤ 2^-97.81) for about 128 KiB more proof at 2^36 bits and 256 KiB at 2^37; grinding cannot
   lower κ₀.
 
 ## C1. EEI: RV64IMAC

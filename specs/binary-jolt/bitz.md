@@ -213,10 +213,13 @@ and with them the stage's proof, stay bounded as the M table grows.
 - The per-query target holds at every site (`docs/security/artifacts/ledger_rv64imac.py`: every admitted r₁ with the rule, so t up to 23, for
   9 ≤ n ≤ 32). The single-copy frontend error follows κ₀ (M13′): 2^-98.81 at t = 22 (bignum-mul's pair table at
   n = 30), 2^-97.82 at t = 23 (divrem's table at n = 30). t = 23 holds from 2^36 bits on (ℓ ≥ 28 or ℓ′ ≥ 29), so
-  from n = 29: the worst admitted layout's single-copy error is 2^-98.81 at n = 28 (t = 22), 2^-97.82 at n = 29 and
-  2^-97.81 at n = 30 (t = 23; M17′). Grinding cannot change κ₀: κ₀ is the interactive error of one Round 1
+  from n = 29. A layout with a pair table runs two Round 1 projections (the single table's and the pair table's),
+  so its single-copy error carries both κ₀: the worst admitted layout's single-copy error is 2^-97.81 at n = 28
+  ((ℓ, ℓ′) = (27, 28), two projections at t = 22), 2^-96.82 at n = 29 ((28, 29)) and 2^-96.81 at n = 30 ((29, 30),
+  two projections at t = 23; M17′); with one table at t = 23 (ℓ = 29 without pairs, or ℓ′ = 30 with ℓ = 8) it is
+  2^-97.81. Grinding cannot change κ₀: κ₀ is the interactive error of one Round 1
   projection, and more grinding bits lower only the per-query rate κ₀·2^-grind (M13′). A cap of 22 instead of 23
-  would keep κ₀ ≤ 2^-98.81 at those shapes for proof size: about 128 KiB more at 2^36 bits (2^14 folds of 16 bytes
+  would keep each κ₀ ≤ 2^-98.81 at those shapes (the two-projection worst ≤ 2^-97.81) for proof size: about 128 KiB more at 2^36 bits (2^14 folds of 16 bytes
   instead of 2^13) and 256 KiB more at 2^37. The selected cap is T_MAX = 23.
 - Proof size (the stage's K words, formula below; the instance that grows: bignum-mul's pair table at 2^(n+5) bits,
   divrem's table at 2^(n+6) bits):
@@ -676,8 +679,11 @@ bits per query. `docs/security/artifacts/block-rows/pcs_sites_block.py` prices t
 every admitted shape has all runs within 2^-128 per query; in the RV64IMAC protocol the single-copy error is
 2^-114.87, 2^-114.81 and 2^-114.90 without M operations at n = 28, 29, 30; bignum-mul's (n, 8, ℓ′ = n − 2) at t = 20,
 21, 22 has 2^-100.79, 2^-99.80, 2^-98.81, divrem's (n, n − 2) at t = 21, 22, 23 has 2^-99.80, 2^-98.81, 2^-97.82. The
-worst admitted layout is 2^-98.81 at n = 28 (ℓ = 27 or ℓ′ = 28, t = 22), 2^-97.82 at n = 29 (ℓ = 28 or ℓ′ = 29,
-t = 23: 43 configurations) and 2^-97.81 at n = 30 (ℓ = 29 or ℓ′ = 30, t = 23, s = 14; 88 configurations at t = 23).
+worst admitted layout carries two Round 1 projections (a pair table and a large single table): 2^-97.81 at n = 28
+((ℓ, ℓ′) = (27, 28), t = 22 twice), 2^-96.82 at n = 29 ((28, 29), t = 23 twice) and 2^-96.81 at n = 30 ((29, 30),
+t = 23, s = 14, twice; `ledger_rv64imac.frontend_sites` over every admitted (ℓ, ℓ′)). t = 23 is reached at n = 29 by
+43 configurations (ℓ = 28 or ℓ′ = 29; one of them with both) and at n = 30 by 88 (four with both); with one projection
+at t = 23 the error is 2^-97.82 at n = 29 and 2^-97.81 at n = 30.
 t = 23 holds from 2^36 bits on, so from n = 29. The t rule moves BitZ's shape in 1003 admitted full-set
 configurations of 25 ≤ n ≤ 30 (t = 18 … 23), changing only BitZ's own sites; 12 design C configurations open G on the
 row of half the carriers.
