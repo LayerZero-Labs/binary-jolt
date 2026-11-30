@@ -286,7 +286,8 @@ stratified indices (O3); the final sumcheck on τ_M; stacked leaves (O2); and th
 
 Let ℓ_(i,s) := ℓ(RS_(d_i − s, μ_i − s)) (Theorem 4), err*_(i,s) := the Theorem 3 bound for RS_(d_i − s, μ_i − s) over
 EF, and δ_i := 1 − 1.05√ρ_i. Steps 2–5 form an IOPP for the relation "some codeword Enc(t) ∈ List(RS_(d₀,μ₀), f₀, δ₀)
-satisfies Σ_b ŵ₀(t̃(b), b) = σ₀", with round-by-round soundness errors
+satisfies each of the c claims of step 2" (each one separately: the combined weight ŵ₀ depends on λ, which the
+protocol draws), with round-by-round soundness errors
 
 | verifier message | error |
 |---|---|
@@ -306,7 +307,9 @@ term counts pairs and the exact degree 2^μ − 1; and the shift error is split 
 *Proof.* We use Puškin's state function (§5.4.2) with three edits, and check each case. For a codeword u of a code of
 the protocol we write τ_u for its table (u = Enc(τ_u), Lemma 2′(a)).
 
-- **State.** Initially State = 1 iff some u ∈ List(RS_(d₀,μ₀), f₀, δ₀) satisfies the step-2 constraints. After
+- **State.** Rejection is absorbing: once a check of the verifier has failed on the transcript, State = 0 from then
+  on. Initially State = 1 iff some u ∈ List(RS_(d₀,μ₀), f₀, δ₀) satisfies every step-2 constraint; after λ, iff some
+  list member satisfies the combined constraint ŵ₀ with target σ₀. After
   α_(i,s): State = 1 iff the transcript is sumcheck-valid and some member of List(RS_(d_i−s, μ_i−s), f_(i,s), δ_i)
   satisfies the folded constraint, where f_(i,s) := Fold_T(f_i, (α_(i,1..s))). After z_(i,0): State = 1 iff the
   previous condition holds again, or two members of List(RS_(d_i,μ_i), f_i, δ_i) have τ̃_u(pow(z_(i,0))) equal.
@@ -316,7 +319,8 @@ the protocol we write τ_u for its table (u = Enc(τ_u), Lemma 2′(a)).
   combined constraint ŵ_i (and sumcheck-valid). Only oracle answers (the opened leaves) lie between the indices and γ_i,
   and the PoW nonce is a prover message before the indices, so the intermediate state is admissible.
   **Edit 2 (final).** After the final indices: State = 1 iff all final query checks hold and τ_M satisfies the carried
-  constraint; after each final sumcheck round: the usual sumcheck state for the explicit τ_M. **Edit 3 (convention and
+  constraint; after each final sumcheck round: the usual sumcheck state for the explicit τ_M (0 if a final query check
+  failed, by the absorbing rule). **Edit 3 (convention and
   domain).** Puškin's f̂ becomes τ̃_u, Fold becomes Fold_T (Lemma 7′), and an in-domain value f̂(pow(z)) becomes
   Σ_b t(b)·sel(φ(z), b) = Enc(t)(z) (Lemma 2′(c)); OOD points stay pow(z).
 - **Folds (i, s).** If State = 0 and the transcript is sumcheck-valid, no member of the list of f_(i,s−1) satisfies the
@@ -447,15 +451,18 @@ union over all sites is reported for information, not gated.
 
 ### O6. The commitment's OOD sample, drawn right after the root
 
-**Lemma O6.** Let Π be the frontend, round-by-round sound with errors ε_j for any fixed committed multilinear. Compile
-it with the commitment of step 0 and the opening of steps 1–5.
+**Lemma O6.** Let Π be the frontend, round-by-round sound with errors ε_j for any fixed committed multilinear, with a
+state function that is 0 at the end only if Π's verifier has rejected or the claim Π hands to the opening is false for
+that multilinear (the frontend theorem's property of passing transcripts; with several slots, false for at least one
+slot's fixed word). Compile it with the commitment of step 0 and the opening of steps 1–5.
 (a) With the commit-time OOD (z₀ drawn from the transcript after absorbing the root and before Π's first challenge), the compiled
 protocol is round-by-round sound with Π's errors ε_j unchanged, plus ε_OOD,0 ≤ C(ℓ₀, 2)(2^(μ₀) − 1)/|EF| at z₀, plus the
 opening's errors (O4, Thm 11).
 (b) Without it (no OOD, or an OOD drawn at opening time), the bound for each round of Π is ℓ₀·ε_j, ℓ₀ = ℓ(RS_(d₀,μ₀)).
 
 *Proof.* (a) Define the compiled state after z₀ as: 1 if two list members of f₀ agree at pow(z₀) (probability ≤
-ε_OOD,0, Lemma 9); otherwise Π's state for the unique member u with τ̃_u(pow(z₀)) = y₀ (0 if none). The candidate u is
+ε_OOD,0, Lemma 9); otherwise Π's state for the unique member u with τ̃_u(pow(z₀)) = y₀, and 0 if there is none (then
+every list member fails the OOD claim, and the opening's errors apply to the OOD claim directly). The candidate u is
 fixed before Π's first challenge, so each of Π's rounds has error ε_j. At the end Π's state 0 means the final claim is
 false for u, and no other member satisfies the OOD constraint, so Thm 11's relation (some list member satisfies all
 constraints) fails and the opening's errors apply. (b) Without the OOD the state must be "Π's state is 1 for some list
