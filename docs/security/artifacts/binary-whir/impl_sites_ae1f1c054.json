@@ -1,5 +1,5 @@
 {
- "source": "docs/reviews/binary-whir-adaptation/impl_delta.py",
+ "source": "the prototype backend's ledger script (not included in this repository)",
  "protocol": "the implementation at its pinned parameters: GF(2^64) words, first fold 6 dropping 4 domain bits, commitment OOD at a uniform point of EF^(n+2) proven as a second ring-switch claim, pinned query phases",
  "per_n": {
   "22": {
