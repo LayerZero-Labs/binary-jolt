@@ -1,5 +1,7 @@
 //! The raw RV64IMAC shared-cycle schedule. Each Router, and the bitwise layer, binds its local variables first.
-//! Next, the three Routers and the bitwise layer then prove a random linear combination of their five cycle sums.
+//! Next, the three Routers, the bitwise layer and (with M operations) DL-M1 then prove a random linear combination of
+//! their cycle sums. DL-M1 sums over the M table's ℓ < n row variables: it is zero-extended to n variables,
+//! Π_{j<n-ℓ}(1 + y_j)·g(x), with the padding variables bound first (README 5.9.1).
 use super::*;
 use crate::next::{self, NextOut};
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -14,6 +16,22 @@ pub(crate) struct Outputs {
     pub store: StoreOut,
     /// The bitwise layer's claims on xa and b (README 5.10.3).
     pub bitwise: crate::dl::StageOut,
+    /// DL-M1's output claims (with M operations).
+    pub dl_m1: Option<crate::dl::StageOut>,
+}
+
+/// DL-M1's inputs for the shared stage: the M circuit, its column map, the M table's planes, its segments and claims.
+pub(crate) struct MLayer<'a> {
+    pub circuit: &'a Circuit,
+    pub map: &'a crate::columns::ColumnMap,
+    pub planes: &'a Planes,
+    pub segs: &'a [Segment],
+    pub claims: Vec<Claim>,
+}
+
+/// Π_{j<k}(1 + r_j): the zero-extension factor of a member padded by k variables at the point r.
+fn pad_factor(r: &[K], k: usize) -> K {
+    r[..k].iter().fold(one(), |a, &x| a * (one() + x))
 }
 
 pub(crate) fn prove(
@@ -30,6 +48,7 @@ pub(crate) fn prove(
     rx: &Claim,
     ly: &Claim,
     and: &Claim,
+    m1: Option<MLayer>,
 ) -> Result<Outputs> {
     let n = log2_len(shift_rows.len());
     let next_check = next::prepare(tr, n, next_claims)?;
@@ -39,13 +58,17 @@ pub(crate) fn prove(
     let ld = load::prove_prefix(tr, &load_rows, load_bit, load_cycle);
     let (nu, inc, st) = store::prove_prefix(tr, &store_rows);
     let bw = crate::dl::bitwise_prefix(tr, circuit, planes, Segment::And, and)?;
+    let m1 = m1.map(|m| crate::dl::broadcast_prefix(tr, m.circuit, m.map, m.planes, m.segs, &m.claims, true)).transpose()?;
+    if m1.as_ref().is_some_and(|m| m.vars() > n) {
+        return Err(Error::Witness("DL-M1 has more variables than the cycles"));
+    }
     tr.grind(0);
-    let weights = tr.challenges(5);
+    let weights = tr.challenges(5 + m1.is_some() as usize);
 
     // The existing cycle kernels each receive the shared challenge and keep their own running
     // claim. Scoped threads wait on the channels outside Rayon, leaving its workers available
     // to run the kernels even when using a one-worker pool.
-    let (point, next_vals, shift_vals, load_vals, store_vals, bw_vals) = std::thread::scope(|scope| {
+    let (point, next_vals, shift_vals, load_vals, store_vals, bw_vals, m1_point) = std::thread::scope(|scope| {
         let (sh_pipe, sh_worker) = spawn(scope, |tr| {
             shift::prove_cycles(tr, &shift_rows, shift_cycle, &sh)
         });
@@ -55,37 +78,50 @@ pub(crate) fn prove(
         let (st_pipe, st_worker) =
             spawn(scope, |tr| store::prove_cycles(tr, &store_rows, &nu, &st));
         let (bw_pipe, bw_worker) = spawn(scope, |tr| crate::dl::bitwise_cycles(tr, &bw));
+        let mut peers: Vec<Peer> = [sh_pipe, ld_pipe, st_pipe, bw_pipe].into_iter().map(Peer::full).collect();
+        let m1_worker = m1.as_ref().map(|run| {
+            let (pipe, worker) = spawn(scope, move |tr| crate::dl::broadcast_cycles(tr, run));
+            peers.push(Peer { pipe, offset: n - run.vars(), claim: run.claim(), scale: one() });
+            worker
+        });
         let (point, next_vals) = {
-            let mut joint = JointRounds {
-                tr,
-                weights: &weights,
-                peers: [sh_pipe, ld_pipe, st_pipe, bw_pipe],
-            };
+            let mut joint = JointRounds { tr, weights: &weights, peers, round: 0 };
             next::prove_cycles(&mut joint, circuit, planes, &next_check)
         };
         let shift = join(sh_worker);
         let load = join(ld_worker);
         let store = join(st_worker);
         let bitwise = join(bw_worker);
+        let m1_point = m1_worker.map(join).transpose()?;
         let (shift_point, shift_vals) = shift?;
         let (load_point, load_vals) = load?;
         let (store_point, store_vals) = store?;
         let (bw_point, bw_vals) = bitwise?;
-        if shift_point != point || load_point != point || store_point != point || bw_point != point {
+        let m1_ok = m1_point.as_ref().is_none_or(|p| p[..] == point[n - p.len()..]);
+        if shift_point != point || load_point != point || store_point != point || bw_point != point || !m1_ok {
             return Err(Error::Witness(
                 "shared cycle workers used different challenge points",
             ));
         }
-        Ok((point, next_vals, shift_vals, load_vals, store_vals, bw_vals))
+        Ok((point, next_vals, shift_vals, load_vals, store_vals, bw_vals, m1_point))
     })?;
 
     tr.send(&shift_vals);
     tr.send(&load_vals);
     tr.send(&store_vals);
     tr.send(&bw_vals);
+    // DL-M1's source values at its end point (the last ℓ shared challenges).
+    let m1_vals = m1.as_ref().zip(m1_point.as_ref()).map(|(run, rr)| run.values(rr));
+    if let Some(v) = &m1_vals {
+        tr.send(v);
+    }
+    let next = next::finish_prove(tr, &next_check, &point, &next_vals);
+    // DL-M1's κ draws after every terminal value and Next's boundary points.
+    let dl_m1 = m1.as_ref().zip(m1_point.as_ref()).zip(m1_vals.as_ref()).map(|((run, rr), v)| run.finish(tr, rr, v));
     Ok(Outputs {
         bitwise: bw.out(&point, bw_vals),
-        next: next::finish_prove(tr, &next_check, &point, &next_vals),
+        dl_m1,
+        next,
         shift: shift::out(cols, &sh.small, point.clone(), shift_vals),
         load: load::out(cols, &ld.small, point.clone(), load_vals),
         store: store::out(cols, &nu, &st.small, point, inc, store_vals),
@@ -101,6 +137,7 @@ pub(crate) fn verify(
     rx: &Claim,
     ly: &Claim,
     and: &Claim,
+    m1: Option<(&Circuit, &crate::columns::ColumnMap, &[Segment], &[Claim])>,
 ) -> Result<Outputs> {
     let next_check = next::verify_prepare(tr, n, next_claims)?;
     let (shift_bit, shift_cycle) = check_point(rx, Segment::Rx, n)?;
@@ -114,13 +151,16 @@ pub(crate) fn verify(
     let inc = tr.recv(1)?[0];
     let (st, store_claim) = verify_rounds(tr, inc, store::SMALL_VARS, 2, grind)?;
     let bw = crate::dl::verify_bitwise_prefix(tr, circuit, Segment::And, and)?;
+    let m1 = m1.map(|(c, map, segs, claims)| crate::dl::verify_broadcast_prefix(tr, c, map, segs, claims, true)).transpose()?;
+    if m1.as_ref().is_some_and(|m| m.vars() > n) {
+        return Err(Error::Reject("DL-M1 has more variables than the cycles"));
+    }
 
     tr.check_grind(0)?;
-    let weights = tr.challenges(5);
-    let claim = combine(
-        &weights,
-        &[next_check.claim(), shift_claim, load_claim, store_claim, bw.claim()],
-    );
+    let weights = tr.challenges(5 + m1.is_some() as usize);
+    let mut starts = vec![next_check.claim(), shift_claim, load_claim, store_claim, bw.claim()];
+    starts.extend(m1.as_ref().map(|m| m.claim()));
+    let claim = combine(&weights, &starts);
     let (point, final_claim) = verify_rounds(tr, claim, n, DEGREE, grind_bits(DEGREE as u64))?;
     let shift_vals: [K; 3] = tr
         .recv(3)?
@@ -138,6 +178,7 @@ pub(crate) fn verify(
         .recv(2)?
         .try_into()
         .map_err(|_| Error::Reject("shared bitwise terminal length"))?;
+    let m1_vals = m1.as_ref().map(|m| tr.recv(m.values_len())).transpose()?;
     let next_vals = tr.recv(3)?;
     let terminal = [
         next_check.terminal(&point, &next_vals),
@@ -153,12 +194,24 @@ pub(crate) fn verify(
         store::terminal(nu_o, nu_t, &st, &point, &store_vals),
         bw.terminal(&point, &bw_vals),
     ];
+    let mut terminal = terminal.to_vec();
+    if let (Some(m), Some(v)) = (&m1, &m1_vals) {
+        // Zero-extended: the factor of the n - ℓ padding variables (bound first) times DL-M1's own final value.
+        let k = n - m.vars();
+        terminal.push(pad_factor(&point, k) * m.terminal(&point[k..], v));
+    }
     if final_claim != combine(&weights, &terminal) {
         return Err(Error::Reject("shared cycle final identity"));
     }
+    let next = next::finish_verify(tr, &next_check, &point, &next_vals)?;
+    let dl_m1 = match (&m1, &m1_vals) {
+        (Some(m), Some(v)) => Some(m.finish(tr, &point[n - m.vars()..], v)?),
+        _ => None,
+    };
     Ok(Outputs {
         bitwise: bw.out(&point, bw_vals),
-        next: next::finish_verify(tr, &next_check, &point, &next_vals)?,
+        dl_m1,
+        next,
         shift: shift::out(cols, &sh, point.clone(), shift_vals),
         load: load::out(cols, &ld, point.clone(), load_vals),
         store: store::out(cols, &nu, &st, point, inc, store_vals),
@@ -226,12 +279,30 @@ fn join<R>(worker: ScopedJoinHandle<'_, Result<R>>) -> Result<R> {
         .map_err(|_| Error::Witness("shared cycle worker panicked"))?
 }
 
+/// A member of the shared batch beyond the driver (Next): its message pipe, and its zero-extension (README 5.9.1):
+/// a member over n - `offset` variables is Π_{j<offset}(1 + y_j)·g, so for the first `offset` rounds its round
+/// polynomial is scale·claim·(1 + X) (compressed: c0 = scale·claim, nothing else) and every later message is scaled by
+/// scale = Π_{j<offset}(1 + r_j).
+struct Peer {
+    pipe: RoundPipe,
+    offset: usize,
+    claim: K,
+    scale: K,
+}
+
+impl Peer {
+    fn full(pipe: RoundPipe) -> Self {
+        Peer { pipe, offset: 0, claim: zero(), scale: one() }
+    }
+}
+
 /// All these messages contain only c0, c2, ..., cd. Compression is linear in the round
 /// polynomial and running claim, so the weighted sum can be taken directly on the messages.
 struct JointRounds<'a, P> {
     tr: &'a mut P,
     weights: &'a [K],
-    peers: [RoundPipe; 4],
+    peers: Vec<Peer>,
+    round: usize,
 }
 
 impl<P: ProverTr> ProverTr for JointRounds<'_, P> {
@@ -241,11 +312,16 @@ impl<P: ProverTr> ProverTr for JointRounds<'_, P> {
             *slot = self.weights[0] * coefficient;
         }
         for (peer, &weight) in self.peers.iter().zip(&self.weights[1..]) {
+            if self.round < peer.offset {
+                combined[0] += weight * peer.scale * peer.claim;
+                continue;
+            }
             // A failed kernel closes its channel. The scope joins it and returns its error.
-            if let Ok(message) = peer.messages.recv() {
+            if let Ok(message) = peer.pipe.messages.recv() {
                 assert!(message.len() <= DEGREE, "shared cycle member above degree {DEGREE}");
+                let w = weight * peer.scale;
                 for (slot, coefficient) in combined.iter_mut().zip(message) {
-                    *slot += weight * coefficient;
+                    *slot += w * coefficient;
                 }
             }
         }
@@ -254,9 +330,14 @@ impl<P: ProverTr> ProverTr for JointRounds<'_, P> {
 
     fn challenge(&mut self) -> K {
         let r = self.tr.challenge();
-        for peer in &self.peers {
-            let _ = peer.challenges.send(r);
+        for peer in &mut self.peers {
+            if self.round < peer.offset {
+                peer.scale *= one() + r;
+            } else {
+                let _ = peer.pipe.challenges.send(r);
+            }
         }
+        self.round += 1;
         r
     }
 
@@ -326,6 +407,7 @@ mod tests {
             claim(Segment::Rx),
             claim(Segment::Ly),
             claim(Segment::And),
+            None,
         )
         .unwrap();
         // 39 Router local rounds, inc, 6 bitwise bit rounds, n shared rounds, 5 terminal sends.
@@ -342,6 +424,7 @@ mod tests {
                 claim(Segment::Rx),
                 claim(Segment::Ly),
                 claim(Segment::And),
+                None,
             )?;
             v.finish()
         };

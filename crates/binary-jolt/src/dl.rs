@@ -549,6 +549,135 @@ pub fn prove_broadcast_on<P: ProverTr>(
     Ok(StageOut { claims: out })
 }
 
+/// A broadcast layer split for a batch (README 5.9.1): its γ draw ([`broadcast_prefix`]), its rounds on any transcript
+/// ([`broadcast_cycles`], a member of a shared batch), then its source values and κ draws ([`BroadcastRun::finish`]).
+pub(crate) struct BroadcastRun<'a> {
+    c: &'a Circuit,
+    map: &'a ColumnMap,
+    planes: &'a Planes,
+    blocks: Vec<Block>,
+    claims: Vec<Claim>,
+    gamma: Vec<K>,
+    claim0: K,
+    n: usize,
+    compress: bool,
+}
+
+/// The γ draw of the broadcast layer on `segs` (step 1 of 5.10.2).
+pub(crate) fn broadcast_prefix<'a, P: ProverTr + ?Sized>(tr: &mut P, c: &'a Circuit, map: &'a ColumnMap, planes: &'a Planes, segs: &[Segment], claims: &[Claim], compress: bool) -> Result<BroadcastRun<'a>> {
+    let blocks = broadcast_blocks(c, segs);
+    tr.grind(0);
+    let gamma = tr.challenges(claims.len());
+    let (groups, claim0) = merge(claims, &blocks, &gamma)?;
+    let n = groups[0].r.len();
+    Ok(BroadcastRun { c, map, planes, blocks, claims: claims.to_vec(), gamma, claim0, n, compress })
+}
+
+/// The rounds of the layer (n of its own variables) on `tr`; returns its end point.
+pub(crate) fn broadcast_cycles<P: ProverTr + ?Sized>(tr: &mut P, run: &BroadcastRun) -> Result<Vec<K>> {
+    broadcast_rounds(tr, run.planes, &run.blocks, &run.claims, &run.gamma)
+}
+
+impl BroadcastRun<'_> {
+    pub(crate) fn claim(&self) -> K {
+        self.claim0
+    }
+
+    pub(crate) fn vars(&self) -> usize {
+        self.n
+    }
+
+    /// The source values at the end point `rr` (step 3), to send.
+    pub(crate) fn values(&self, rr: &[K]) -> Vec<K> {
+        crate::spartan2::columns_at(self.planes, &source_columns(&self.blocks, self.c, self.map, self.compress), rr)
+    }
+
+    /// The κ draws and output claims (steps 5 and 6) after `vals` were sent.
+    pub(crate) fn finish<P: ProverTr>(&self, tr: &mut P, rr: &[K], vals: &[K]) -> StageOut {
+        let cols = source_columns(&self.blocks, self.c, self.map, self.compress);
+        let grinds = kappa_grinds(self.map, &cols, self.compress);
+        StageOut { claims: finish_claims(tr_kappa_p(tr, &grinds), self.map, &cols, vals, rr, self.compress) }
+    }
+}
+
+/// The verifier's broadcast layer split as [`BroadcastRun`].
+pub(crate) struct BroadcastCheck<'a> {
+    c: &'a Circuit,
+    map: &'a ColumnMap,
+    blocks: Vec<Block>,
+    groups: Vec<Group>,
+    claim0: K,
+    n: usize,
+    compress: bool,
+}
+
+pub(crate) fn verify_broadcast_prefix<'a, V: VerifierTr + ?Sized>(tr: &mut V, c: &'a Circuit, map: &'a ColumnMap, segs: &[Segment], claims: &[Claim], compress: bool) -> Result<BroadcastCheck<'a>> {
+    let blocks = broadcast_blocks(c, segs);
+    tr.check_grind(0)?;
+    let gamma = tr.challenges(claims.len());
+    let (groups, claim0) = merge(claims, &blocks, &gamma)?;
+    let n = groups[0].r.len();
+    Ok(BroadcastCheck { c, map, blocks, groups, claim0, n, compress })
+}
+
+impl BroadcastCheck<'_> {
+    pub(crate) fn claim(&self) -> K {
+        self.claim0
+    }
+
+    pub(crate) fn vars(&self) -> usize {
+        self.n
+    }
+
+    /// The number of source values the prover sends.
+    pub(crate) fn values_len(&self) -> usize {
+        source_columns(&self.blocks, self.c, self.map, self.compress).len()
+    }
+
+    /// The final value of the layer's sumcheck at `rr` with the sent source values (step 4).
+    pub(crate) fn terminal(&self, rr: &[K], vals: &[K]) -> K {
+        let cols = source_columns(&self.blocks, self.c, self.map, self.compress);
+        stage_final(&self.blocks, &self.groups, self.c, &cols, vals, rr)
+    }
+
+    /// The κ draws and output claims (steps 5 and 6).
+    pub(crate) fn finish<V: VerifierTr + ?Sized>(&self, tr: &mut V, rr: &[K], vals: &[K]) -> Result<StageOut> {
+        let cols = source_columns(&self.blocks, self.c, self.map, self.compress);
+        let grinds = kappa_grinds(self.map, &cols, self.compress);
+        let mut out = Vec::new();
+        let mut cache: Vec<(usize, Vec<K>)> = Vec::new();
+        let mut i = 0;
+        while i < cols.len() {
+            let z = cols[i];
+            match self.map.locate(z).expect("owner") {
+                (poly, _off, lw) if matches!(poly, Poly::Virtual(_)) || self.compress => {
+                    let w = 1usize << lw;
+                    let kap = match cache.iter().find(|(x, _)| *x == lw) {
+                        Some((_, k)) => k.clone(),
+                        None => {
+                            tr.check_grind(grinds.iter().find(|x| x.0 == lw).expect("kappa width").1)?;
+                            let k = tr.challenges(lw);
+                            cache.push((lw, k.clone()));
+                            k
+                        }
+                    };
+                    let e = eq_table(&kap);
+                    let value = (0..w).fold(zero(), |a, k| a + e[k] * vals[i + k]);
+                    let mut point = kap;
+                    point.extend_from_slice(rr);
+                    out.push(Claim { poly, point, value });
+                    i += w;
+                }
+                _ => {
+                    out.push(self.map.column_claim(z, rr, vals[i]));
+                    i += 1;
+                }
+            }
+        }
+        Ok(StageOut { claims: out })
+    }
+}
+
 /// kind 1 (specs/binary-jolt/jolt/J6-ram.md J6.3): DL-A's two virtual-defined columns that are **not** z
 /// blocks, acc_ld = memory_access·rom.ld and acc_st = memory_access·rom.store, as width-1 broadcast blocks (guard
 /// memory_access, source the ROM bit). Their sources are already DL-A's (memory_access is ramaddr's guard, rom0 a

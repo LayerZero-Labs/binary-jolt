@@ -1,6 +1,6 @@
 //! End-to-end frontend timing (no PCS) on a non-repetitive random program (testkit), T = 2^n:
 //! execution + witness, packing, then `frontend::prove` (every stage of README 5.9 up to the
-//! PCS word claim) and the verifier replay. Usage: frontend_bench <n> [reps] [--shared-cycles].
+//! PCS word claim) and the verifier replay. Usage: frontend_bench <n> [reps] [--shared-cycles] [--m].
 //! Set BINARY_JOLT_TIMING=1 for per-stage spans. Excludes the PCS commitment and opening.
 // `binary_jolt_system_alloc` is set through RUSTFLAGS only (no manifest feature declares it).
 #![allow(unexpected_cfgs)]
@@ -25,7 +25,8 @@ fn main() {
         frontend::Schedule::Separate
     };
     let t0 = Instant::now();
-    let f = testkit::fixture(n, 0xC0FFEE);
+    // --m: a random RV64IM program (about a quarter of the body M instructions), so the M block runs.
+    let f = if std::env::args().any(|a| a == "--m") { testkit::fixture_m(n, 0xC0FFEE) } else { testkit::fixture(n, 0xC0FFEE) };
     let t_fix = t0.elapsed().as_secs_f64();
     let mem = f.trace.cycles.iter().filter(|c| c.memory_access()).count();
     let init = exec::Init::eei(&[0; 128], &[0; 128], &[]).unwrap();

@@ -414,11 +414,21 @@ last layer was step s opens its leaves (5.0 "Leaf opening") at the start of step
 trees open theirs after the last step. With equal D this is exactly the group batching of 5.0. Each tree's reduction is
 the one of 5.0, so the soundness loss per step is 3/|K| per round, as for a group.
 
-Together this saves 3n cycle rounds (shared rounds), 6 + n rounds (the bitwise layer), two merge sumchecks and five
-tree layers of Trees A; the 39 local Router rounds stay. With M operations the M block (stages 5a–5d of [the M
-extension](rv64m.md) M11, and the pair table's stages of [BitZ](bitz.md) M16) runs unchanged right after the shared stage:
-it reads no claim of Next, the Routers or the bitwise layer, and the store Router's outputs enter the pool and the Mosaic
-list at the same place as in the separate schedule (after the M block).
+**4. The M block (with M operations).** The input-free M stages, M-Spartan (5a), the product relation (5b) and the
+pair table's stage ([BitZ](bitz.md) M16), run right after CPU Spartan, before the shared stage. DL-M1 (5c) is then a
+member of the shared batch: its γ draw runs after the bitwise layer's bit rounds, its coefficient comes last among the
+batching coefficients, and its source values are sent after the bitwise layer's; its κ draws come after Next's boundary
+points; its output claims enter the pool right after the bitwise layer's. DL-M1 sums over the M table's ℓ < n row
+variables, so it is **zero-extended**: the member is Π_{j<n−ℓ}(1 + y_j)·g(x) over n variables, the n − ℓ padding
+variables bound first. Its claim is unchanged (Σ_y Π(1 + y_j) = 1); during the padding rounds its round polynomial is
+P·c·(1 + X) with P = Π(1 + r_j) over the padding challenges so far (compressed: c0 = P·c); afterwards its messages are
+scaled by P, and its terminal value is P·(its final value at the last ℓ shared challenges). (Scaling the claim by
+2^{n−ℓ}, the usual padding over large-characteristic fields, would be 0 in K.) A zero-extended member is a sumcheck of the
+same degree over n variables, so the loss per round is unchanged. DL-M2 (5d) and the row merge run right after the shared
+stage; the store Router's outputs enter the pool and the Mosaic list after them, as in the separate schedule.
+
+Together this saves 3n cycle rounds (shared rounds), 6 + n rounds (the bitwise layer), ℓ rounds (DL-M1), two merge
+sumchecks and five tree layers of Trees A; the 39 local Router rounds stay.
 
 ### 5.10 Definition layers
 
