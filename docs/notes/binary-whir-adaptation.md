@@ -290,9 +290,10 @@ stratified indices (O3); the final sumcheck on τ_M; stacked leaves (O2); and th
 ### 5.2 Theorem 11 (= ACFY25 Thm 5.2 for the additive protocol)
 
 Let ℓ_(i,s) := ℓ(RS_(d_i − s, μ_i − s)) (Theorem 4), err*_(i,s) := the Theorem 3 bound for RS_(d_i − s, μ_i − s) over
-EF, and δ_i := 1 − 1.05√ρ_i. Steps 2–5 form an IOPP for the relation "some codeword Enc(t) ∈ List(RS_(d₀,μ₀), f₀, δ₀)
-satisfies each of the c claims of step 2" (each one separately: the combined weight ŵ₀ depends on λ, which the
-protocol draws), with round-by-round soundness errors
+EF, and δ_i := 1 − 1.05√ρ_i. Steps 2–5 form an IOPP for the claims of step 2 (each one separately: the combined
+weight ŵ₀ depends on λ, which the protocol draws): perfectly complete when f₀ is an encoding Enc(t) whose t satisfies
+every claim, and round-by-round sound when no member of List(RS_(d₀,μ₀), f₀, δ₀) satisfies them all (a word that is
+only δ₀-close to such an encoding is promised neither), with round-by-round soundness errors
 
 | verifier message | error |
 |---|---|
