@@ -162,6 +162,14 @@ fn check_derived(pub_: &PublicJ) -> Result<()> {
     {
         return refuse("circuit manifest");
     }
+    // The digests do not cover the rows a caller's `Circuit` holds, nor the n the M circuit's row m.tau_zero is
+    // specialized to (`Circuit::m_table_for(n, ops)`; security review E, E-13): compare the rows themselves.
+    let same = |a: &crate::circuit::Circuit, b: &crate::circuit::Circuit| {
+        (a.z_bits, a.const_z) == (b.z_bits, b.const_z) && a.f2 == b.f2 && a.f128 == b.f128
+    };
+    if !same(&pub_.circuits.cpu, &circuits.cpu) || !same(&pub_.circuits.m, &circuits.m) {
+        return refuse("circuit rows");
+    }
     Ok(())
 }
 
@@ -700,10 +708,20 @@ mod tests {
         let mut table = parts.table.clone();
         table.ops ^= 1;
         refused("a table of another operation set", verify_unadmitted::<B>(&vk, &PublicJ { table: Some(&table), ..parts.public() }, None, &narg), "table header");
-        // Circuit rows that are not the manifest's: the verifier checks its own instance, so the honest proof verifies.
-        let mut circuits = CircuitsJ::new(parts.params.n, parts.params.l_ram, parts.table.w_pc(), parts.table.ops).unwrap();
-        circuits.cpu.f128.clear();
-        verify_unadmitted::<B>(&vk, &PublicJ { circuits: &circuits, ..parts.public() }, None, &narg).expect("the verifier's own circuit rows");
+        // Circuits whose rows are not the instance's under the same manifest digests: the M circuit of n + 1 (the digest
+        // does not bind n; finding E-13: with it, prover and verifier accepted the honest run), refused first by the M
+        // block's own check of n (`check_parameters`), and CPU rows dropped.
+        let mut other_n = CircuitsJ::new(parts.params.n, parts.params.l_ram, parts.table.w_pc(), parts.table.ops).unwrap();
+        other_n.m = crate::circuit::Circuit::m_table_for(parts.params.n + 1, parts.table.ops);
+        other_n.mmap = crate::columns::ColumnMap::new(&other_n.m);
+        assert_eq!(other_n.m.manifest_digest, parts.circuits.m.manifest_digest, "the M circuit's digest does not bind n");
+        let public_n = PublicJ { circuits: &other_n, ..parts.public() };
+        let proved = prove::<B>(&pk, &public_n, &witness, Vec::new()).map(|narg| (narg, Sizes::default()));
+        forgery_rejected("the M circuit of n + 1", proved, |bad| verify_unadmitted::<B>(&vk, &public_n, None, bad));
+        refused("the M circuit of n + 1 (verifier)", verify_unadmitted::<B>(&vk, &public_n, None, &narg), "M circuit of another n");
+        let mut dropped = CircuitsJ::new(parts.params.n, parts.params.l_ram, parts.table.w_pc(), parts.table.ops).unwrap();
+        dropped.cpu.f128.clear();
+        refused("CPU rows dropped", verify_unadmitted::<B>(&vk, &PublicJ { circuits: &dropped, ..parts.public() }, None, &narg), "circuit rows");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
