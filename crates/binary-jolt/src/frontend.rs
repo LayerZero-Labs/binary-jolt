@@ -33,6 +33,24 @@ use crate::{mstages, next, shout, spartan, tree, twist};
 /// Why the prover and verifier refuse a statement with more public memory than the EEI allows.
 pub const PUBLIC_MEMORY_CAP: &str = "more than 2^13 public memory words outside the public input window";
 
+/// Proof transcript schedule for raw RV64IMAC.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Schedule {
+    #[default]
+    Separate,
+    /// Batches the cycle rounds of Next and the three Routers. Requires an image without M operations.
+    SharedCycles,
+}
+
+impl Schedule {
+    pub(crate) fn check(self, public: &Public<'_>) -> Result<()> {
+        if self == Self::SharedCycles && (public.rom.m_ops() != 0 || !public.m_block_skipped() || public.has_pairs()) {
+            return Err(Error::Reject("the shared-cycle schedule requires an image without M operations"));
+        }
+        Ok(())
+    }
+}
+
 /// Public inputs of the frontend verifier.
 pub struct Public<'a> {
     pub circuit: &'a Circuit,
@@ -205,20 +223,36 @@ fn named_tree<T>(r: Result<T>, name: &'static str) -> Result<T> {
 
 /// Proves every stage in the order of the module documentation.
 pub fn prove<P: ParGrind + Labeled>(tr: &mut P, pub_: &Public, wit: &Witness) -> Result<GClaim> {
-    let committed = prove_stages(tr, pub_, &wit.stages)?;
+    prove_with_schedule(tr, pub_, wit, Schedule::Separate)
+}
+
+/// Prove on a transcript whose statement binds `schedule`, then return the claim for the PCS.
+pub fn prove_with_schedule<P: ParGrind + Labeled>(tr: &mut P, pub_: &Public, wit: &Witness, schedule: Schedule) -> Result<GClaim> {
+    let committed = prove_stages_with_schedule(tr, pub_, &wit.stages, schedule)?;
     prove_mosaic(tr, pub_, wit.words, &committed)
 }
 
 /// Every stage before Mosaic (Spartan .. Shout); returns the committed claims Mosaic batches.
 /// The stages read the planes, the trace columns and the M table only, not P.
 pub fn prove_stages<P: ParGrind + Labeled>(tr: &mut P, pub_: &Public, wit: &StageWitness) -> Result<Vec<Claim>> {
-    prove_stages_marked(tr, pub_, wit, &mut |_, _| {})
+    prove_stages_with_schedule(tr, pub_, wit, Schedule::Separate)
+}
+
+pub(crate) fn prove_stages_with_schedule<P: ParGrind + Labeled>(tr: &mut P, pub_: &Public, wit: &StageWitness, schedule: Schedule) -> Result<Vec<Claim>> {
+    prove_stages_inner(tr, pub_, wit, schedule, &mut |_, _| {})
 }
 
 /// [`prove_stages`] calling `mark(stage, tr)` at the start of the M block ("m.begin"), after
 /// DL-M2 ("m.end"), before DL-B with the M Router ("m.router") and after Trees M ("m.router.end")
 /// (tests locate the M stages' proof bytes with them; R3 moved the Router and Trees M into DL-B).
 pub fn prove_stages_marked<P: ParGrind + Labeled>(tr: &mut P, pub_: &Public, wit: &StageWitness, mark: &mut dyn FnMut(&'static str, &P)) -> Result<Vec<Claim>> {
+    prove_stages_inner(tr, pub_, wit, Schedule::Separate, mark)
+}
+
+fn prove_stages_inner<P: ParGrind + Labeled>(
+    tr: &mut P, pub_: &Public, wit: &StageWitness, schedule: Schedule, mark: &mut dyn FnMut(&'static str, &P),
+) -> Result<Vec<Claim>> {
+    schedule.check(pub_)?;
     // Empties the table pool if a stage fails; on success the pool is kept for Mosaic. Pooled
     // tables fill only headroom that the stages' own tables open.
     let pool_guard = crate::pool::Session;
@@ -255,25 +289,34 @@ pub fn prove_stages_marked<P: ParGrind + Labeled>(tr: &mut P, pub_: &Public, wit
     let mut _stage = crate::timing::span("stage.spartan");
     let sp = spartan::prove(tr, c, wit.planes, n)?;
     split(sp.claims.clone(), &mut committed, &mut pool);
-    _stage = crate::timing::span("stage.next");
     let nexts = pick(&mut pool, &[Segment::NextPc, Segment::NextCause, Segment::NextHalt]);
-    committed.extend(next::prove(tr, c, wit.planes, n, &nexts)?.claims);
-    _stage = crate::timing::span("stage.routers");
-    let cols = router::Columns::new(c);
     let rx = pick_one(&mut pool, Segment::Rx)?;
     let ly = pick_one(&mut pool, Segment::Ly)?;
-    // x86-64 (memory bandwidth bound): the shift and load rows from one pass over the trace; the
-    // store rows are built in their stage.
-    #[cfg(target_arch = "x86_64")]
-    let (sh, ld) = {
+    let cols = router::Columns::new(c);
+    let (sh, ld, shared_store) = if schedule == Schedule::SharedCycles {
+        _stage = crate::timing::span("stage.shared_cycles");
         let (sr, lr) = router::shift_load_rows(&cols, pub_.rom, wit.trace, wit.planes);
-        let sh = router::shift::prove(tr, &cols, sr, &rx)?;
-        (sh, router::load::prove(tr, &cols, lr, &ly)?)
+        let st = router::store_rows_pooled(&cols, pub_.rom, wit.trace, wit.planes);
+        let out = router::joint::prove(tr, c, wit.planes, &cols, (sr, lr, st), &nexts, &rx, &ly)?;
+        committed.extend(out.next.claims);
+        (out.shift, out.load, Some(out.store))
+    } else {
+        _stage = crate::timing::span("stage.next");
+        committed.extend(next::prove(tr, c, wit.planes, n, &nexts)?.claims);
+        _stage = crate::timing::span("stage.routers");
+        // x86-64 (memory bandwidth bound): shift and load rows share one pass over the trace.
+        #[cfg(target_arch = "x86_64")]
+        let (sh, ld) = {
+            let (sr, lr) = router::shift_load_rows(&cols, pub_.rom, wit.trace, wit.planes);
+            (router::shift::prove(tr, &cols, sr, &rx)?, router::load::prove(tr, &cols, lr, &ly)?)
+        };
+        #[cfg(not(target_arch = "x86_64"))]
+        let (sh, ld) = (
+            router::shift::prove(tr, &cols, router::shift_rows(&cols, pub_.rom, wit.trace, wit.planes), &rx)?,
+            router::load::prove(tr, &cols, router::load_rows(&cols, pub_.rom, wit.trace, wit.planes), &ly)?,
+        );
+        (sh, ld, None)
     };
-    #[cfg(not(target_arch = "x86_64"))]
-    let sh = router::shift::prove(tr, &cols, router::shift_rows(&cols, pub_.rom, wit.trace, wit.planes), &rx)?;
-    #[cfg(not(target_arch = "x86_64"))]
-    let ld = router::load::prove(tr, &cols, router::load_rows(&cols, pub_.rom, wit.trace, wit.planes), &ly)?;
     pool.extend([sh.q_kind.clone(), sh.xa.clone(), ld.q_ld.clone()]);
     // 5a-5g: the M block (M11), unless the image has no M operation.
     mark("m.begin", tr);
@@ -306,11 +349,16 @@ pub fn prove_stages_marked<P: ParGrind + Labeled>(tr: &mut P, pub_: &Public, wit
         // The Router's claims stay in the pool until DL-B (R3).
     }
     mark("m.end", tr);
-    _stage = crate::timing::span("stage.store");
-    #[cfg(target_arch = "x86_64")]
-    let st = router::store::prove(tr, &cols, router::store_rows_pooled(&cols, pub_.rom, wit.trace, wit.planes))?;
-    #[cfg(not(target_arch = "x86_64"))]
-    let st = router::store::prove(tr, &cols, router::store_rows(&cols, pub_.rom, wit.trace, wit.planes))?;
+    let st = if let Some(st) = shared_store {
+        st
+    } else {
+        _stage = crate::timing::span("stage.store");
+        #[cfg(target_arch = "x86_64")]
+        let rows = router::store_rows_pooled(&cols, pub_.rom, wit.trace, wit.planes);
+        #[cfg(not(target_arch = "x86_64"))]
+        let rows = router::store_rows(&cols, pub_.rom, wit.trace, wit.planes);
+        router::store::prove(tr, &cols, rows)?
+    };
     pool.push(st.q_st.clone());
     committed.extend([st.inc_ram.clone(), st.memory_access.clone()]);
     _stage = crate::timing::span("stage.ram_twist");
@@ -407,6 +455,12 @@ fn register_inputs(pool: &mut Vec<Claim>, st: &router::StoreOut) -> Result<Vec<C
 }
 
 pub fn verify<V: VerifierTr + Labeled>(tr: &mut V, pub_: &Public) -> Result<GClaim> {
+    verify_with_schedule(tr, pub_, Schedule::Separate)
+}
+
+/// Replay the frontend on a transcript whose statement binds `schedule`. The caller opens the returned PCS claim.
+pub fn verify_with_schedule<V: VerifierTr + Labeled>(tr: &mut V, pub_: &Public, schedule: Schedule) -> Result<GClaim> {
+    schedule.check(pub_)?;
     pub_.check()?;
     let (c, n, l, map) = (pub_.circuit, pub_.n, pub_.l, pub_.map);
     let (mc, mmap) = (pub_.mcircuit, pub_.mmap);
@@ -415,12 +469,17 @@ pub fn verify<V: VerifierTr + Labeled>(tr: &mut V, pub_: &Public) -> Result<GCla
     let sp = spartan::verify(tr, c, n, pub_.public_output)?;
     split(sp.claims.clone(), &mut committed, &mut pool);
     let nexts = pick(&mut pool, &[Segment::NextPc, Segment::NextCause, Segment::NextHalt]);
-    committed.extend(next::verify(tr, n, &nexts)?.claims);
     let cols = router::Columns::new(c);
     let rx = pick_one(&mut pool, Segment::Rx)?;
     let ly = pick_one(&mut pool, Segment::Ly)?;
-    let sh = router::shift::verify(tr, &cols, n, &rx)?;
-    let ld = router::load::verify(tr, &cols, n, &ly)?;
+    let (sh, ld, shared_store) = if schedule == Schedule::SharedCycles {
+        let out = router::joint::verify(tr, &cols, n, &nexts, &rx, &ly)?;
+        committed.extend(out.next.claims);
+        (out.shift, out.load, Some(out.store))
+    } else {
+        committed.extend(next::verify(tr, n, &nexts)?.claims);
+        (router::shift::verify(tr, &cols, n, &rx)?, router::load::verify(tr, &cols, n, &ly)?, None)
+    };
     pool.extend([sh.q_kind.clone(), sh.xa.clone(), ld.q_ld.clone()]);
     // The M block. Without M operations there is none: g_m = 0 on every cycle (the ROM has no
     // mop bit), so mcov is the public zero column and Spartan's claim on it must be 0.
@@ -444,7 +503,10 @@ pub fn verify<V: VerifierTr + Labeled>(tr: &mut V, pub_: &Public) -> Result<GCla
             pool.extend(mstages::merge_rows_verify(tr, c, l, &single)?);
         }
     }
-    let st = router::store::verify(tr, &cols, n)?;
+    let st = match shared_store {
+        Some(st) => st,
+        None => router::store::verify(tr, &cols, n)?,
+    };
     pool.push(st.q_st.clone());
     committed.extend([st.inc_ram.clone(), st.memory_access.clone()]);
     let ram = twist::ram::verify(tr, c, pub_.public_memory, &[ld.ramrv.clone(), st.ramrv.clone()])?;
@@ -812,6 +874,40 @@ mod tests {
             // Test-only evaluation oracle for the PCS seam: G~(r_G) from the bits of the packed words.
             assert_eq!(gv.r_g.len(), f.layout().n_g);
             assert_eq!(gv.v_g, mle(&mosaic::dense_g(&words), &gv.r_g));
+        }
+    }
+
+    #[test]
+    fn shared_cycles_prove_the_same_execution() {
+        use crate::statement::{PcsIdentity, Statement};
+
+        let f = fixture(9, 94);
+        let private = [0; 16];
+        let words = f.pack(&private);
+        let dense = mosaic::dense_g(&words);
+        let pm = twist::ram::public_memory(&crate::exec::Init::eei(&[0; 128], &[0; 128], &[]).unwrap());
+        let public = f.public(&pm);
+        let wit = Witness { stages: f.stages(&private), words: &words };
+        let pcs = PcsIdentity { protocol: [0; 32], geometry: [0; 32], setup: [0; 32] };
+
+        for (schedule, other) in [(Schedule::Separate, Schedule::SharedCycles), (Schedule::SharedCycles, Schedule::Separate)] {
+            let statement = Statement::new_with_schedule(&public, pcs, schedule).unwrap();
+            let mut p = statement.prover();
+            let claim = prove_with_schedule(&mut p, &public, &wit, schedule).unwrap();
+            let mut v = statement.verifier(p.narg());
+            assert_eq!(claim, verify_with_schedule(&mut v, &public, schedule).unwrap());
+            v.finish().unwrap();
+            assert_eq!(claim.v_g, mle(&dense, &claim.r_g));
+
+            let other_statement = Statement::new_with_schedule(&public, pcs, other).unwrap();
+            assert_ne!(statement.parameter_set, other_statement.parameter_set);
+            let mut v = other_statement.verifier(p.narg());
+            assert!(verify_with_schedule(&mut v, &public, other).is_err());
+
+            let wrong = Public { public_output: public.public_output ^ 1, ..f.public(&pm) };
+            let wrong_statement = Statement::new_with_schedule(&wrong, pcs, schedule).unwrap();
+            let mut v = wrong_statement.verifier(p.narg());
+            assert!(verify_with_schedule(&mut v, &wrong, schedule).is_err());
         }
     }
 

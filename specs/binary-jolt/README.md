@@ -375,6 +375,26 @@ Every stage consumes only claims produced earlier. Every claim is absorbed befor
 | DL-C | Spartan, Trees B | Shout (rom0, rom3), Mosaic (static_trap, mem_fault, halt, we) |
 | Shout and its tree | Spartan, Routers, DL-A, DL-B, DL-C | Mosaic (pc[0..15]) |
 
+#### 5.9.1 Shared cycle rounds for raw RV64IMAC
+
+An optional raw RV64IMAC schedule replaces entries 4–6 with one stage for programs without M operations. It uses
+`magnetar/rv64imac/shared-cycles` as the spec version in the parameter-set digest. The verifier selects the schedule.
+
+1. Draw Next's three batching coefficients. Run the shift, load, and store Router local rounds in that order, including the
+   store Router's fresh increment point and claim before its local rounds. The local rounds leave one claim per Router
+   on a sum over the same cycle domain as Next.
+2. Draw four independent coefficients `gamma` over K, in Next, shift, load, store order, after all four starting claims
+   are fixed by the transcript.
+   Run one degree-at-most-five sumcheck on their weighted sum, with three grinding bits per round. For fixed starting claims
+   and summands, a nonzero vector of claim errors cancels with probability at most 1/|K| over the batching coefficients.
+   The interactive loss of each shared sumcheck round is at most 5/|K|.
+3. Send the shift, load, store, and Next terminal values at the common cycle point. The verifier checks their weighted
+   terminal identity. Each term uses the terminal expression of its original reduction. Route all resulting claims to
+   their original consumers, and draw the Next boundary points after the terminal values.
+
+This saves 3n cycle rounds and leaves the 39 local Router rounds in place. The commitment layout, execution statement,
+boundary conditions, and downstream reductions use the same definitions. The schedule has its own proof transcript.
+
 ### 5.10 Definition layers
 
 A definition layer owns the claims on virtual-defined blocks. It reduces them, by one sumcheck, to claims on the columns the definitions read.
