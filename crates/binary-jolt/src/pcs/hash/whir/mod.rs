@@ -490,7 +490,9 @@ impl<P: WhirProfile> Pcs for BinaryWhir<P> {
 
     /// J10.3's PCS identity: WHIR's protocol and setup digests, and the layout geometry of J10.3 (byte 1,
     /// [`crate::pcs::layout_geometry`]) over every slot's row digest ([`Self::row_digest`]), for one slot as for several.
+    /// Derived again from the layout, as the keys are, whatever the `slots` field of `params` holds.
     fn identity(params: &WhirParams) -> PcsResult<PcsIdentity> {
+        let params = &Self::params(&params.layout)?;
         let setup = params.slots.first().ok_or(PcsError::NotAdmitted("an empty layout".into()))?.geometry.identity().setup;
         let rows: Vec<[u8; 32]> = params.slots.iter().map(|s| s.geometry.identity().geometry).collect();
         let geometry = crate::pcs::layout_geometry(BackendId::BinaryWhir as u8, &params.layout, &rows);
@@ -513,8 +515,10 @@ impl<P: WhirProfile> Pcs for BinaryWhir<P> {
         Self::prover_key(params, env)
     }
 
-    /// Every slot's sites in layout order (one independent opening each), prefixed by the slot when there are several.
+    /// Every slot's sites in layout order (one opening each), prefixed by the slot when there are several. Derived again
+    /// from the layout, as the keys are, so the ledger is the keys' whatever the `slots` field of `params` holds.
     fn sites(params: &WhirParams, _env: &KeyEnv) -> PcsResult<Vec<Site>> {
+        let params = &Self::params(&params.layout)?;
         let many = params.slots.len() > 1;
         let mut out = Vec::new();
         for slot in &params.slots {

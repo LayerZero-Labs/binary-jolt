@@ -859,3 +859,18 @@ fn key_construction_checks_the_whole_schedule() {
     lost.final_vars -= 1;
     assert!(lost.admitted().is_err(), "a variable lost between the folds and the final polynomial");
 }
+
+/// The ledger and the identity are the keys': `Pcs::sites` and `Pcs::identity` derive the geometries from the layout,
+/// as the key constructors do, so a parameter object whose public `slots` no longer match its `layout` cannot report
+/// another row's sites or identity than the key it builds.
+#[test]
+fn sites_and_identity_follow_the_layout() {
+    let env = KeyEnv { scratch: &scratch() };
+    let large = BinaryWhir::<Quarter>::params(&Layout::trace(32)).unwrap();
+    let mut stale = BinaryWhir::<Quarter>::params(&Layout::trace(15)).unwrap();
+    stale.layout = large.layout.clone();
+    let count = |p: &WhirParams| BinaryWhir::<Quarter>::sites(p, &env).unwrap().len();
+    assert_eq!(count(&stale), count(&large), "the sites of the 2^32 row the key would use");
+    assert_eq!(BinaryWhir::<Quarter>::identity(&stale).unwrap(), BinaryWhir::<Quarter>::identity(&large).unwrap());
+    assert_eq!(BinaryWhir::<Quarter>::verifier_key(&stale, &env).unwrap().identity(), BinaryWhir::<Quarter>::identity(&stale).unwrap());
+}
