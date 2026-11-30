@@ -114,7 +114,10 @@ words (bound 2). A 32-bit instruction at 0xFFFE reads 0 as its upper half and ha
 **Public memory.** The initial state's public memory is a canonical sparse list of **at most 2^13 words**:
 aligned byte addresses, ascending, nonzero values, outside the two input windows and below 2^(L+3) bytes. A statement
 with a longer list is outside the EEI: prover and verifier reject it before the transcript starts, as a typed error (`exec::PUBLIC_MEMORY_WORDS` = 2^13, checked by `Init::eei` and by `Public::check` and `Statement::new` on the words
-outside the public input window). A non-canonical list is rejected inside the transcript by RAM Twist's verifier.
+outside the public input window). RAM Twist's verifier rejects, inside the transcript, a list that is not strictly
+ascending, reaches 2^L words or touches the private window (`twist::ram::canonical_public`); it accepts an explicit
+zero value, which leaves M0 unchanged but makes another statement digest (`Init::eei` never writes one, and the
+statement of an `Init` therefore never has one).
 With the public input window's 16 words, RAM Twist's public M0 then has at most 2^13 + 16 words (README 5.7). The
 cap is a constant of spec version `magnetar/rv64imac`, not a parameter-set field; the public-memory digest has the M
 extension's format and tag. The cap holds the data of ACT4's runnable self-checking ELFs (at most 6,762 nonzero data
