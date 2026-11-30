@@ -1457,3 +1457,24 @@ fn a_typed_precommitment_of_another_role_is_rejected() {
     assert_eq!(role, Role::Program);
     assert!(!forged.unwrap_or(false), "a program commitment verified as the trusted-advice slot's");
 }
+
+/// Key construction admits certified rows only (the `Pcs` contract: both keys check the pinned rows): `SlotRow::new`, which
+/// `Pcs::params` builds every row with, requires the row's descriptor to hash to its line of `rows.pins`, and
+/// `check_row_pin` refuses a descriptor one byte off, another profile's line and a size without a line.
+#[test]
+fn a_row_is_admitted_only_with_its_pin() {
+    use super::params::check_row_pin;
+    for kind in [ProfileKind::Slim, ProfileKind::Fast, ProfileKind::Ud] {
+        for log in [LOG_MIN, 21, 22, LOG_MAX] {
+            let descriptor = SlotRow::new(kind, log).unwrap().descriptor().unwrap();
+            assert!(check_row_pin(kind, log, &descriptor).is_ok(), "{kind:?} 2^{log}");
+            let mut moved = descriptor.clone();
+            moved.push(b'\n');
+            assert!(check_row_pin(kind, log, &moved).is_err(), "{kind:?} 2^{log}: a moved row");
+            assert!(check_row_pin(kind, log + 1, &descriptor).is_err() || log == LOG_MAX, "{kind:?} 2^{log}: another size's line");
+            let other = if kind == ProfileKind::Ud { ProfileKind::Slim } else { ProfileKind::Ud };
+            assert!(check_row_pin(other, log, &descriptor).is_err(), "{kind:?} 2^{log}: another profile's line");
+        }
+        assert!(check_row_pin(kind, LOG_MAX + 1, b"").is_err() && check_row_pin(kind, LOG_MIN - 1, b"").is_err());
+    }
+}
