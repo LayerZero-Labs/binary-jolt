@@ -24,7 +24,8 @@ members = [
   "jolt-inlines/p256",
   "jolt-inlines/ntt",
 ]
-exclude = ["jolt-eval/fuzz"]
+# third-party/jolt is the Jolt pin as a git submodule (tools/jolt-examples/generate.sh); it is never built here.
+exclude = ["jolt-eval/fuzz", "third-party/jolt"]
 
 [profile.test]
 opt-level = 3

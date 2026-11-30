@@ -69,7 +69,7 @@ use akita_params::{
 };
 use akita_pcs::AkitaCommitmentScheme;
 use akita_serialization::{AkitaDeserialize, AkitaSerialize, Valid};
-use akita_types::binary_source::{
+use akita_types::binary::{
     BinaryCommittedGroupManifest, BinaryIndexMap, BinaryRootColumnPolicy, BinarySourceDescriptor,
     BinaryTypedPrefix, BinaryWordClaim,
 };
@@ -378,7 +378,7 @@ impl Geometry {
             .and_then(|fold| fold.params.setup_prefix())
             .and_then(|prefix| prefix.slot_id())
             .ok_or("the selected row has no typed setup prefix")?;
-        let typed = BinaryTypedPrefix::new(&manifest, true, 0, schedule.recursive_folds[0].params.d_a())?;
+        let typed = BinaryTypedPrefix::new(&manifest, 0, schedule.recursive_folds[0].params.d_a())?;
         let mut later: Vec<SetupPrefixSlotId> = schedule
             .recursive_folds
             .iter()
@@ -954,7 +954,7 @@ fn commit(key: &ProverKey, carriers: Carriers<'_>) -> Result<Committed> {
 /// One slot's carriers as Akita's one-polynomial `BinaryCarrierSource`.
 struct Source<'a, 'b>(&'a Carriers<'b>);
 
-impl akita_types::binary_source::BinaryCarrierSource for Source<'_, '_> {
+impl akita_types::binary::BinaryCarrierSource for Source<'_, '_> {
     fn polynomials(&self) -> usize {
         1
     }
@@ -980,7 +980,7 @@ fn open_claim(key: &ProverKey, committed: &Committed, carriers: Option<Carriers<
     drop(carriers);
     let groups = vec![PolynomialGroupClaims::new_binary_planes(
         committed.committed_group.clone(),
-        Some(g.word_claim(&claim.point, claim.value)?),
+        g.word_claim(&claim.point, claim.value)?,
         None,
     )?];
     let data = akita_prover::SelectedProverOpeningData::from_committed_claims::<FullSize>(
@@ -1031,7 +1031,7 @@ fn verify_opening_on(
     channel: &mut crate::protocol::jt::VerifierState<'_>,
 ) -> Result<akita_types::PendingEof> {
     let g = &key.geometry;
-    let groups = vec![PolynomialGroupClaims::new_binary_planes(commitment.clone(), Some(g.word_claim(&claim.point, claim.value)?), None)?
+    let groups = vec![PolynomialGroupClaims::new_binary_planes(commitment.clone(), g.word_claim(&claim.point, claim.value)?, None)?
         .map_commitment(|_| commitment)];
     let claims = OpeningClaims::from_groups(groups)?;
     // R3 and R5: the descriptor Akita is about to absorb names the registered seed, the pinned
@@ -1100,7 +1100,7 @@ fn root_grinding_plan(
     let ordinary = akita_config::derive_transcript_grinding_plan::<FullSize>(schedule, &layout, None)?;
     let next = schedule.recursive_folds.first().ok_or("binary root requires an ordinary successor")?;
     let domain_len = akita_params::witness_commitment_domain_len(schedule.root.output_witness_len, next.params.d_a())?;
-    Ok(akita_types::binary_source::binary_root_grinding_plan(&ordinary, &[plannable_columns(log)?], domain_len, 648)?)
+    Ok(akita_types::binary::binary_root_grinding_plan(&ordinary, BinaryFieldProfile::P128, &[plannable_columns(log)?], domain_len, 648)?)
 }
 
 /// The Fiat–Shamir sites of Akita's opening at N = 2^log under `plan`, in the T79 site model: the three root sites
@@ -1637,7 +1637,7 @@ mod tests {
         let domain_len =
             akita_params::witness_commitment_domain_len(schedule.root.output_witness_len, next.params.d_a()).unwrap();
         let plan =
-            akita_types::binary_source::binary_root_grinding_plan(&ordinary, &[columns(log).unwrap()], domain_len, 648)
+            akita_types::binary::binary_root_grinding_plan(&ordinary, BinaryFieldProfile::P128, &[columns(log).unwrap()], domain_len, 648)
                 .unwrap();
         (*row.as_bytes(), plan.digest().unwrap())
     }

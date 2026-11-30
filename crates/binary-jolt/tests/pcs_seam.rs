@@ -6,7 +6,7 @@
 //! Akita's own field-switch reconstruction (the opening's public check on the carrier partials).
 use akita_algebra::binary::field_switch::partial_evaluations;
 use akita_algebra::binary::BinaryField128 as H;
-use akita_types::binary_source::BinaryWordClaim;
+use akita_types::binary::BinaryWordClaim;
 use binary_jolt::protocol::{jt, K};
 use binary_jolt::{exec, frontend, pcs, testkit, twist};
 

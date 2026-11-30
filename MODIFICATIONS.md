@@ -7,7 +7,8 @@ kept in every file that carries them.
 
 Every file below was taken from Jolt at that commit and changed by LayerZero Labs in 2026 (Apache License 2.0,
 section 4(b)). 770 other Jolt files are included unchanged. Every other file in this repository that is not under
-`third-party/` was written for binary-jolt, except the Akita files `NOTICE` lists (`crates/binary-jolt/src/akita_catalog/`). The changes to the vendored third-party code are listed in
+`third-party/` was written for binary-jolt, except the Akita files `NOTICE` lists
+(`crates/binary-jolt/src/akita_catalog/`). The changes to the vendored third-party code are listed in
 `third-party/*/MODIFICATIONS.md`. Jolt's prover, verifier, guest SDK and examples are not included: the workspace
 keeps the Jolt crates binary-jolt builds on (the tracer, the guest platform and inline crates, and shared crates for
 algebra, transcripts and RISC-V programs).
@@ -16,8 +17,9 @@ algebra, transcripts and RISC-V programs).
 | --- | --- |
 | `.cargo/audit.toml` | drops the advisory exemption that only the removed signature-recovery example needed |
 | `.gitignore` | adds ignore patterns for local build outputs |
+| `.gitmodules` | replaced: declares only the `third-party/jolt` submodule (Jolt's own submodule entries are not included) |
 | `Cargo.lock` | regenerated for the trimmed workspace |
-| `Cargo.toml` | workspace: trimmed to the Jolt crates binary-jolt builds on (no prover, verifier, guest SDK or examples, so no Akita dependency) |
+| `Cargo.toml` | workspace: trimmed to the Jolt crates binary-jolt builds on (no prover, verifier, guest SDK or examples, so no Akita dependency) and excludes the `third-party/jolt` submodule |
 | `LICENSE-MIT` | adds the LayerZero Labs copyright line; Jolt's is kept |
 | `README.md` | replaced by binary-jolt's README (Jolt's licensing statement is carried in NOTICE) |
 | `common/Cargo.toml` | marks the package `publish = false` |

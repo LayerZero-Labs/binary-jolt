@@ -1,0 +1,15 @@
+{
+  "j4h": {
+    "args": "collatz_convergence_range(2^68, 2^68 + 100)",
+    "entry": "collatz-range",
+    "source": "jolt examples at 44a878f0"
+  },
+  "mem_conf": {
+    "heap_size": 32768,
+    "max_input_size": 4096,
+    "max_output_size": 4096,
+    "max_trusted_advice_size": 4096,
+    "max_untrusted_advice_size": 4096,
+    "stack_size": 4096
+  }
+}
