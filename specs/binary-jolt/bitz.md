@@ -370,7 +370,9 @@ Modules: `mtable_pair` (the table), `mstages::{pair_prove, pair_verify}` (the st
   j + 2^(ℓ′−1) its MULHU: the pair bit is the top slot bit. Slot j points at a cycle τ′(j).
 - **Committed: τ′ only.** Component P.T holds τ′(j) in 32 bit columns per slot (`Circuit::pair_table`, block
   `p.T`), 32·2^ℓ′ bits. It is placed by the layout rule of rv64m.md M12 (sizes descending; ties CPU, M, P.T; PI last;
-  `GLayout::with_pairs`). Its claims have ℓ′ row variables.
+  `GLayout::with_pairs`). Its claims have ℓ′ row variables. τ′(j) is the low n bits of the column word: the pair
+  table's tree reads bits 0 … n − 1 only (`mstages::pair_tau_bits`), and unlike M.T (the M table's row m.tau_zero,
+  rv64m.md M6) no row constrains bits n … 31, so they carry no meaning (an extractor reads τ′ mod 2^n).
 - **Virtual blocks.** The M Router's sources read at τ′, as for the single table: PX = rv2 (x, ports swapped on M
   rows as in rv64m.md M2), PY = rv1, PW = wv and PK = rom3 at the cycle's fetch (the 16-bit `mop` one-hot), each over
   the 2^ℓ′ slots.
