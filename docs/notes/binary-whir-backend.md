@@ -154,8 +154,9 @@ oracle; the openings alone do not reveal f₀), so f₀ is fixed when the root i
 or inversion; for a fixed root, z = H(·, root) is uniform on EF^μ₀ and independent of everything chosen
 before the root, so by the analysis's §10.2 two distinct list members u ≠ u′ ∈ Λ(f₀, δ₀) agree at z with probability at most
 C(ℓ₀, 2)·μ₀/|EF|. A provider may try Q roots; each try is one oracle query, so the error is Q·C(ℓ₀, 2)·μ₀/2^256 ≤
-Q·2^-240 at μ₀ ≤ 33, ρ = 1/4: the per-query site "precommitment OOD" of the export, of the same size as the
-per-proof commitment OOD. Outside that event at most one list member is consistent with ã, the committed witness is
+Q·2^-240 at μ₀ ≤ 33, ρ = 1/4: the per-query site "precommitment OOD" that `Pcs::sites` lists for a precommitted
+slot, of the same size as the per-proof commitment OOD (the static exports `j7w_sites_*.json` hold the per-proof row
+only; the security ledger maps it to the precommitted slots, `docs/security/artifacts/ledger_jolt.py`). Outside that event at most one list member is consistent with ã, the committed witness is
 fixed when the commitment is (before any proof that uses it, so before the PIOP's first challenge), and the PIOP's
 sites are not multiplied by ℓ₀. ã is bound by the seam's absorb (a different ã changes every later challenge;
 `w_c1_precommitments_bind_their_ood_sample`), and a false ã fails the opening's claim 2, which the opening checks
