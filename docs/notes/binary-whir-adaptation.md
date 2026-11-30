@@ -120,7 +120,8 @@ subcode correlated-agreement theorems hold in arbitrary characteristic.
 **Lemma 2′ (Plonky3's convention).** For a table t: {0,1}^μ → EF let Enc(t) := Σ_b t(b)·X_b on V_d (X_b of
 Lemma 1(c)), and let t̃ be the multilinear extension of t (t̃ = t on {0,1}^μ). Put
 Fold_T(f, α) := (1 + α)·A_f + α·B_f = A_f + α(A_f + B_f) and sel(y, X) := Π_j (1 + X_j(y_j + 1)).
-(a) t ↦ Enc(t) is an EF-linear bijection onto RS_(d,μ), triangular with GF(2) coefficients; Enc(t) is F-valued on V_d
+(a) t ↦ Enc(t) is an EF-linear bijection onto RS_(d,μ) (as polynomials: the novel basis {X_b} is triangular in the
+monomials, with GF(2) coefficients); Enc(t) is F-valued on V_d
 iff t is F-valued.
 (b) A_Enc(t) = Enc(t(0, ·)) and B_Enc(t) = Enc(t(1, ·)) on V_(d−1). Hence Fold_T(Enc(t), α) = Enc(t̃(α, ·)), the
 encoding of the table of t̃(α, ·) on {0,1}^(μ−1).
@@ -145,7 +146,8 @@ degree < 2^k in x with novel-basis coefficients (c_b(y))_b, and Block_k(y) has 2
 Plonky3 @ 0d803737 runs exactly this: it commits the sumcheck table itself (`commit_extension(…,
 sumcheck_prover.evals_view(), …)`, encoded as the coefficient matrix by `encode_extension_batch_padded`), states every
 claim over the table (`Basis::Evaluation`), folds a leaf as an evaluation-form multilinear (`Poly::eval_base`), weights
-an in-domain point by a `SelectStatement` (select(X, Y) = Π_i (X_i·Y_i + 1 − Y_i) at Y = `query_point`(z) = φ(z)), and
+an in-domain point by a `SelectStatement` (select(X, Y) = Π_i (X_i·Y_i + 1 − Y_i) with X = `query_point`(z) = φ(z) and
+Y the table's coordinates, so select(φ(z), b) = sel(φ(z), b) on {0,1}^μ), and
 answers OOD points with t̃(pow(z)) (`expand_from_univariate`, an `EqStatement`). Under its `VariableOrder::Suffix`, the
 variable paired with W₀ = x is the last one in its indexing; that is a relabelling.
 
