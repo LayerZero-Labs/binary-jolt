@@ -19,7 +19,8 @@ use super::field::Poly256;
 use crate::pcs::{PcsError, PcsIdentity, PcsResult};
 use crate::statement::digest_framed;
 use p3_binary_field::Poly64;
-use p3_binary_pcs::whir::{BinaryWhirDomain, BinaryWhirProfile, BooleanWhirDeferredProof};
+use p3_binary_pcs::whir::{BinaryWhirDomain, BooleanWhirDeferredProof};
+pub(crate) use p3_binary_pcs::whir::BinaryWhirProfile;
 use p3_challenger::{FieldChallenger, GrindingChallenger};
 use p3_keccak::Keccak256Hash;
 use p3_merkle_tree::MerkleTreeMmcs;
@@ -125,14 +126,22 @@ pub fn derive<C>(log: usize, profile: Profile) -> PcsResult<WhirConfig<EF, F, C>
 where
     C: FieldChallenger<F> + GrindingChallenger<Witness = F>,
 {
+    derive_from(log, profile, profile.binary_profile())
+}
+
+/// [`derive`] with the derivation given apart from the certified profile it is checked against: the tests reach the
+/// pin comparison through it with a derivation that drifts (another profile is refused before the comparison).
+pub(crate) fn derive_from<C>(log: usize, profile: Profile, derivation: BinaryWhirProfile) -> PcsResult<WhirConfig<EF, F, C>>
+where
+    C: FieldChallenger<F> + GrindingChallenger<Witness = F>,
+{
     if !Profile::CERTIFIED.contains(&profile) {
         return Err(PcsError::NotAdmitted(format!("binary WHIR profile {} is not certified", profile.tag)));
     }
     if !CERTIFIED_LOGS.contains(&log) {
         return Err(PcsError::NotAdmitted(format!("binary WHIR has no certified row for 2^{log} carriers")));
     }
-    let config = profile
-        .binary_profile()
+    let config = derivation
         .config::<EF, F, C, _>(log + 1, &Domain::default())
         .map_err(|e| PcsError::Setup(format!("WHIR schedule: {e}")))?
         .without_commitment_ood();

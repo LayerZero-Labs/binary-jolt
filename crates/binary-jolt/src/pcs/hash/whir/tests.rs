@@ -160,6 +160,25 @@ fn uncertified_geometries_are_refused() {
     assert!(matches!(Geometry::new(LOG as usize, custom), Err(PcsError::NotAdmitted(_))));
     let drifted = Profile { pinned: &[(121, 16), (59, 16), (33, 16), (23, 16), (18, 14), (15, 11), (12, 16)], ..Profile::QUARTER };
     assert!(Geometry::new(LOG as usize, drifted).is_err());
+    // The comparison itself: a certified profile whose derivation drifts (a 128-bit target, or a 15-bit PoW budget)
+    // reaches it and is refused as a pin mismatch; the certified derivation passes.
+    for profile in Profile::CERTIFIED {
+        let drift = [
+            params::BinaryWhirProfile::proven_list_decoding(128, profile.log_inv_rate, profile.fold)
+                .with_first_round(profile.first_fold, profile.first_reduction)
+                .with_query_grinding(profile.query_pow),
+            params::BinaryWhirProfile::proven_list_decoding(params::DERIVATION_BITS, profile.log_inv_rate, profile.fold)
+                .with_first_round(profile.first_fold, profile.first_reduction)
+                .with_query_grinding(profile.query_pow - 1),
+        ];
+        for derivation in drift {
+            match params::derive_from::<transport::NullChallenger>(32, profile, derivation) {
+                Err(PcsError::Setup(e)) => assert!(e.contains("differ from the pin"), "{}: {e}", profile.tag),
+                other => panic!("{}: a drifted derivation gave {:?}", profile.tag, other.map(|_| ())),
+            }
+        }
+        assert!(params::derive::<transport::NullChallenger>(32, profile).is_ok());
+    }
     for log in params::CERTIFIED_LOGS {
         assert!(BinaryWhir::<Sixteenth>::params(&Layout::trace(log as u32)).is_ok(), "2^{log}");
     }
