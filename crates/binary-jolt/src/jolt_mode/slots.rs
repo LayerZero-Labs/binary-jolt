@@ -273,6 +273,42 @@ pub fn precommit<B: Pcs>(
     })
 }
 
+/// A precommitment made once and issued to many proofs. Each proof consumes the precommitment it is given (the
+/// opening moves its data), so the cache keeps one and hands out copies ([`PrecommitmentCache::issue`]); with binary
+/// WHIR a copy shares the codeword and the tree, so no proof encodes or hashes the slot again. The slot is kept
+/// resident between proofs (the key's default residency).
+pub struct PrecommitmentCache<B: Pcs> {
+    pre: Precommitment<B>,
+    encoding: Vec<u8>,
+}
+
+impl<B: Pcs> PrecommitmentCache<B>
+where
+    B::Commitment: Clone,
+    B::ProverData: Clone,
+{
+    /// Commits the slot once ([`precommit`]).
+    pub fn new(spec: &SlotSpec, carriers: &[u128], env: &KeyEnv) -> PcsResult<Self> {
+        let (pre, encoding) = precommit::<B>(spec, carriers, env)?;
+        Ok(PrecommitmentCache { pre, encoding })
+    }
+
+    /// The precommitment's canonical encoding (what the statement or the program key carries).
+    pub fn encoding(&self) -> &[u8] {
+        &self.encoding
+    }
+
+    /// The commitment itself.
+    pub fn commitment(&self) -> &B::Commitment {
+        &self.pre.commitment
+    }
+
+    /// A precommitment for one more proof.
+    pub fn issue(&self) -> Precommitment<B> {
+        self.pre.clone()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

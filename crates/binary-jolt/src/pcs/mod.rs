@@ -544,6 +544,18 @@ pub struct Precommitment<B: Pcs> {
     pub data: B::ProverData,
 }
 
+/// A copy of the precommitment for another proof, for a backend whose prover data clones cheaply (binary WHIR's
+/// clone shares the codeword and the tree).
+impl<B: Pcs> Clone for Precommitment<B>
+where
+    B::Commitment: Clone,
+    B::ProverData: Clone,
+{
+    fn clone(&self) -> Self {
+        Precommitment { slot: self.slot, commitment: self.commitment.clone(), data: self.data.clone() }
+    }
+}
+
 /// A polynomial commitment scheme for packed binary data, as the seam drives it. Static dispatch: the verifier picks
 /// the backend from its own parameter set, never from the proof.
 ///

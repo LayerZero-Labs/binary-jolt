@@ -13,9 +13,10 @@
 //!   GF(2^256)^(L+1) and sends t~(z), all before the PIOP's first challenge; the opening proves it as the second
 //!   weighted claim of the ring switch (c = 2: Mosaic's claim and the OOD's; review m2, Lemma O4″).
 //! - **Opening.** Plonky3's `open_weighted_deferred` on the two claims, through the transport of [`transport`].
-//! - **Parameters.** Rate 1/4 ([`params::Quarter`], binary-jolt's default hash backend, `super::DefaultHash`) and rate 1/16
-//!   ([`params::Sixteenth`], the optional smallest-proof profile for multi-GPU nodes), derived at 129 bits,
-//!   query phases pinned, every Fiat–Shamir site certified at 128 bits by [`sites`] from the live configuration.
+//! - **Parameters.** Rate 1/4 ([`params::Quarter`]) and rate 1/16 ([`params::Sixteenth`], the optional smallest-proof
+//!   profile for multi-GPU nodes), derived at 129 bits, query phases pinned, every Fiat–Shamir site certified at 128
+//!   bits by [`sites`] from the live configuration. binary-jolt's default hash backend (`super::DefaultHash`) is
+//!   [`params::PerRole`]: the precommitted slots at rate 1/16, the trace at rate 1/4, each slot on its own row.
 //!
 //! Hints: one per slot, after the opening's last message: the Merkle decommitments alone, fixed width ([`codec`]). The
 //! verifier rebuilds the rest of Plonky3's proof object from the messages it absorbed.
@@ -32,7 +33,7 @@ mod tests;
 
 pub use codec::{encode_hint, max_hint_bytes, reconstruct};
 pub use field::{GhashEmbedding, Poly256};
-pub use params::{Geometry, Profile, Quarter, Sixteenth, WhirProfile};
+pub use params::{protocol_r, validate_slots, Geometry, PerRole, Profile, Quarter, Sixteenth, WhirProfile};
 
 use crate::pcs::channel::{Absorbed, ProverChannelExt, VerifierChannelExt};
 use crate::pcs::{
@@ -199,6 +200,12 @@ pub struct WhirCommitment {
 /// Between the commit-time exchange and the opening (the whole PIOP) a released slot ([`Residency`]) keeps only the
 /// tree's digest layers: the codeword and the words are released ([`release`]) and re-created bit for bit at the
 /// opening ([`restore`]). Prover-only: no byte of the proof depends on it.
+///
+/// A clone is shallow: it shares the codeword, the tree and the words with the original (Plonky3's prover data shares
+/// its Merkle data and its tables), so a kept precommitment can be handed to many proofs without encoding it again
+/// (`jolt_mode::slots::PrecommitmentCache`). A released slot's clone shares its digest layers, and [`restore`] needs
+/// them exclusively, so only a kept slot is issued that way.
+#[derive(Clone)]
 pub struct WhirData {
     #[doc(hidden)]
     pub data: BooleanWhirData<F, EF, Mmcs>,
@@ -461,12 +468,14 @@ impl<P: WhirProfile> Pcs for BinaryWhir<P> {
     type Commitment = WhirCommitment;
     type ProverData = WhirData;
 
-    /// Every slot whole, each with a certified row of the profile (W-I3); any lifetime: a precommitted slot carries its
-    /// OOD answer in its commitment (W-C1).
+    /// Every slot whole, each with a certified row of its profile (W-I3; [`WhirProfile::profile_for`], chosen only
+    /// after [`WhirProfile::validate`] has checked the layout); any lifetime: a precommitted slot carries its OOD answer
+    /// in its commitment (W-C1).
     fn params(layout: &Layout) -> PcsResult<WhirParams> {
         if layout.slots().is_empty() {
             return Err(PcsError::NotAdmitted("an empty layout".into()));
         }
+        P::validate(layout)?;
         let slots = layout
             .slots()
             .iter()
@@ -474,25 +483,28 @@ impl<P: WhirProfile> Pcs for BinaryWhir<P> {
                 if spec.live_carriers.is_some() {
                     return Err(PcsError::NotAdmitted(format!("slot {}: binary WHIR commits whole slots", spec.id.0)));
                 }
-                Ok(SlotGeometry { spec: *spec, geometry: Geometry::new(spec.log_carriers as usize, P::PROFILE)? })
+                Ok(SlotGeometry { spec: *spec, geometry: Geometry::new(spec.log_carriers as usize, P::profile_for(spec))? })
             })
             .collect::<PcsResult<Vec<_>>>()?;
         Ok(WhirParams { layout: layout.clone(), slots })
     }
 
-    /// J10.3's PCS identity: WHIR's protocol and setup digests, and the layout geometry of J10.3 (byte 1,
-    /// [`crate::pcs::layout_geometry`]) over every slot's row digest ([`Self::row_digest`]), for one slot as for several.
+    /// J10.3's PCS identity: the parameter set's protocol digest for the layout ([`WhirProfile::protocol`]: WHIR's,
+    /// or [`protocol_r`] for a per-role layout with a precommitted slot), WHIR's setup digest, and the layout geometry
+    /// of J10.3 (byte 1, [`crate::pcs::layout_geometry`]) over every slot's row digest at its own profile
+    /// ([`Self::row_digest`]), for one slot as for several.
     fn identity(params: &WhirParams) -> PcsResult<PcsIdentity> {
         let setup = params.slots.first().ok_or(PcsError::NotAdmitted("an empty layout".into()))?.geometry.identity().setup;
         let rows: Vec<[u8; 32]> = params.slots.iter().map(|s| s.geometry.identity().geometry).collect();
         let geometry = crate::pcs::layout_geometry(BackendId::BinaryWhir as u8, &params.layout, &rows);
-        Ok(PcsIdentity { protocol: params::protocol_identity(), geometry, setup })
+        Ok(PcsIdentity { protocol: P::protocol(&params.layout), geometry, setup })
     }
 
-    /// The slot's certified row: its log carriers, the profile (tag and pinned phases) and the derived schedule
-    /// ([`Geometry::identity`]'s geometry digest).
+    /// The slot's certified row at its profile: its log carriers, the profile (tag and pinned phases) and the derived
+    /// schedule ([`Geometry::identity`]'s geometry digest). The slot is checked as a layout of its own first.
     fn row_digest(spec: &SlotSpec) -> PcsResult<[u8; 32]> {
-        Ok(Geometry::new(spec.log_carriers as usize, P::PROFILE)?.identity().geometry)
+        P::validate(&Layout::new(vec![*spec])?)?;
+        Ok(Geometry::new(spec.log_carriers as usize, P::profile_for(spec))?.identity().geometry)
     }
 
     /// Re-derives every geometry (and so re-checks every pin) from the layout.
