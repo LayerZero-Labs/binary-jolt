@@ -75,7 +75,7 @@ Jolt-compatible parameter set) unless a section says otherwise:
   - R2 is over F2: 81 rows, padded to 2^7.
   - R128 is over K: 22 rows, padded to 2^5.
   - Their matrices are `matrices.json`, re-indexed by `layout.json` `column_to_z`.
-- **Parameter set identity.** It is the tuple (spec version, n, L, circuit manifest digest, PCS protocol identity, PCS geometry identity, PCS setup identity), with the A mode ([RV64IMAC](rv64imac.md) C8) and BitZ's profile, r₁ and method ([BitZ](bitz.md)); the RV64IMAC protocol's spec version is `magnetar/rv64imac`; under the Jolt-compatible parameter set (J4.1 of [Jolt compatibility](jolt.md)) kind 0 and kind 1 use the spec version `magnetar/jolt` and the backend byte. Under Akita, the PCS geometry identity names the carriers 2^(n+1) of 128 bits, the opened word width ℓ = 1 and logical length 2^(n+8), the column count C and the geometry label `wide-c-v1`, one polynomial, the field profile, the catalog shape `binary-claim`, and the pinned catalog row and root grinding plan for N = 2^(n+1).
+- **Parameter set identity.** It is the tuple (spec version, n, L, ℓ, ℓ′, circuit manifest digest, PCS protocol identity, PCS geometry identity, PCS setup identity), with the A mode ([RV64IMAC](rv64imac.md) C8) and BitZ's profile, r₁ and method ([BitZ](bitz.md)) (`statement::ParameterSet::identity`); the RV64IMAC protocol's spec version is `magnetar/rv64imac`; under the Jolt-compatible parameter set (J4.1 of [Jolt compatibility](jolt.md)) kind 0 and kind 1 use the spec version `magnetar/jolt` and the backend byte. Under Akita, the PCS geometry identity names the carriers N = 2^(n_G − 7) of 128 bits (2^(n+1) without the M table, up to 2^(n+2) with it: "Admitted sizes" above), the opened word width 1 and logical length 2^n_G, the column count C and the geometry label `wide-c-v1`, one polynomial, the field profile, the catalog shape `binary-claim`, and the pinned catalog row and root grinding plan for N.
 
 ## 3. Execution and witness
 
@@ -161,7 +161,7 @@ The pool rule fixes every claim list of the stages. Sections 5.6, 5.8, 5.10.4 an
   1. The verifier samples γ ∈ K^m, one coefficient per tree, also when m = 1 (one site, 0 grinding bits).
   2. One sumcheck proves Σ_j γ_j·c_j, the γ-combination of the m single-tree layer sums of the reduction above ((log2 D − l) + n rounds, degree 3), where c_j is tree j's current claim. It ends at a point (r′_i, r′_u) shared by the group.
   3. The prover sends the child pairs tree by tree, each left then right. The verifier checks Σ_j γ_j·eq((r_i,j, r_u,j), (r′_i, r′_u))·left_j·right_j against the final claim.
-  4. The verifier samples σ ∈ K^m (one site, 0 grinding bits); tree j continues with σ_j.
+  4. The verifier samples σ ∈ K^m (one site, 1 grinding bit); tree j continues with σ_j. Nothing is absorbed between σ and the next layer's γ (step 1), so the two draws are one squeeze run of loss 2, which σ's bit gates (fiat-shamir.md, "Squeeze runs"); 0 bits would leave that run at 2^-127 per query.
   
   After layer 1 the prover sends the leaf openings tree by tree, each in increasing t. All trees of a group share ρ″ = r′_u of layer 1. Only the trees of one group share sumchecks; trees of different D never do, even where two layers have the same number of variables.
 

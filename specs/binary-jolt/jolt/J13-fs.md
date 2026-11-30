@@ -205,8 +205,8 @@ Every γ and α site has loss 1 whatever its element count, so these counts chan
 transcript's lengths and the census.
 
 **Why every new site meets the target.** Every round site has loss 2 (degree 2) or 3 (degree 3) with 1 or 2 grinding
-bits: rate exactly 2^-128 or 2^-128 · 3/4. Every batching coefficient (α, γ, μ, σ) has loss 1 with 0 bits, alone in its
-run or in a run whose gate covers the run's total (the tree σ-γ runs: loss 2, gate 1; ρ_z-γ: loss n + 1, gate
+bits: rate exactly 2^-128 or 2^-128 · 3/4. Every batching coefficient (α, γ, μ, σ) has loss 1, with 0 bits (σ: 1 bit), alone in its
+run or in a run whose gate covers the run's total (the tree σ-γ runs: loss 2, gate 1, σ's bit; ρ_z-γ: loss n + 1, gate
 ⌈log2(n + 1)⌉; (r_f, r_o)-β: loss v + 7, gate ⌈log2(v + 7)⌉). The point sites (ρ_z, the final-RAM point) are multilinear identity tests with loss equal to their
 coordinate count and ⌈log2⌉ of it in grinding. No new kind of site is added: every row of the table is an existing
 kind of fiat-shamir.md with its existing rule; J13.4's ledger checks each exactly.

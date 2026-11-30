@@ -75,7 +75,10 @@ with a typed error before the transcript (J14.4).
 
 Every other byte value is refused by prover and verifier with a typed error before the transcript (J14.4). The
 backend's **profile** (WHIR's rate 1/4 or 1/16; flock's slim, fast or P-UD; the Merkle hash and leaf format) is part
-of its protocol digest, not of the byte. The byte is a field of the Jolt-compatible parameter-set identity (spec version `magnetar/jolt`) only (J4.1 item 5;
+of its PCS identity, not of the byte: flock names its profile in the protocol digest; binary WHIR has one protocol
+digest for both rates and names the rate in each slot's row digest (the geometry digest: the profile tag, its pinned
+phases and the derived schedule, `pcs/hash/whir/params.rs` `Geometry::identity`), so the two rates differ in the
+geometry, not in the protocol. The byte is a field of the Jolt-compatible parameter-set identity (spec version `magnetar/jolt`) only (J4.1 item 5;
 J13.1): the RV64IMAC protocol's identity has no backend field and stays byte-identical. `BackendId` (`pcs/mod.rs`) has
 exactly this table's three values, `Akita = 0, BinaryWhir = 1, Ligerito = 2` (flock), and no other.
 
