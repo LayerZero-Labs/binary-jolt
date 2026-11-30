@@ -771,3 +771,28 @@ fn oversized_observe_runs_are_refused() {
     assert!(largest > 2 * 256, "the ring switch's message holds both tensors: {largest}");
     assert!(16 * (largest + 8 * (32 - LOG as usize)) < MAX_RUN_ITEMS, "the largest honest message: {largest} items");
 }
+
+/// W-C1 at the verifier: a precommitment's OOD sample is the one its encoding fixes (the point derived from the root,
+/// the answer in the absorbed bytes), whatever commitment object the caller hands the verifier. An object with another
+/// point under the same root and answer (an all-zero advice slot answers 0 at every point, so the absorbed bytes are
+/// the same), opened honestly at that point by the prover, is refused.
+#[test]
+fn a_precommitment_object_with_another_ood_point_is_refused() {
+    let advice = SlotSpec { log_carriers: 15, ..slot(1, Role::TrustedAdvice, Lifetime::Trusted) };
+    let layout = Layout::new(vec![advice, slot(0, Role::Trace, Lifetime::Proof)]).unwrap();
+    let k: Keys<BinaryWhir<Quarter>> = Keys::new(layout, &scratch());
+    let zero = vec![0u128; 1 << advice.log_carriers];
+    let (c, data) = BinaryWhir::<Quarter>::commit(&k.pk, SlotInput::new(advice.id, Carriers::Borrowed(&zero))).unwrap();
+    let words = vec![(advice.id, zero.clone()), (SlotId(0), conformance::carriers(LOG, 0xB2))];
+    let honest = conformance::prove(&k, &conformance::Instance { words: words.clone(), pre: vec![(advice.id, c.clone())] }, vec![crate::pcs::Precommitment { slot: advice.id, commitment: c.clone(), data }], conformance::Lie::None).unwrap();
+    assert!(conformance::verify(&k, &[(advice.id, c.clone())], &honest).is_ok());
+
+    let (mut moved, mut data) = BinaryWhir::<Quarter>::commit(&k.pk, SlotInput::new(advice.id, Carriers::Borrowed(&zero))).unwrap();
+    let z: Vec<EF> = moved.ood.as_ref().unwrap().z.iter().map(|&x| x + EF::ONE).collect();
+    moved.ood.as_mut().unwrap().z = z.clone();
+    data.ood.as_mut().unwrap().z = z;
+    assert_eq!(BinaryWhir::<Quarter>::encode(&moved).unwrap(), BinaryWhir::<Quarter>::encode(&c).unwrap(), "the same absorbed bytes");
+    let narg = conformance::prove(&k, &conformance::Instance { words, pre: vec![(advice.id, moved.clone())] }, vec![crate::pcs::Precommitment { slot: advice.id, commitment: moved.clone(), data }], conformance::Lie::None)
+        .expect("the prover opens the point it is given");
+    assert!(conformance::verify(&k, &[(advice.id, moved)], &narg).is_err(), "an OOD point that is not the root's");
+}

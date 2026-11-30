@@ -665,7 +665,7 @@ impl<P: WhirProfile> Pcs for BinaryWhir<P> {
             if opening.claim.slot != slot.spec.id || opening.commitment.slot != slot.spec.id {
                 return Err(PcsError::Reject("the openings are not in layout order"));
             }
-            verify_slot(&slot.geometry, &mut ch, opening)?;
+            verify_slot(slot, &mut ch, opening)?;
         }
         ch.finish().map_err(|_| PcsError::Decode("trailing bytes"))
     }
@@ -729,13 +729,26 @@ fn absorbed_root(absorbed: &[u8]) -> Option<[u8; 32]> {
 /// object from the tape and the hint, takes the root from the token's data (the absorbed commitment) and runs Plonky3's
 /// verifier on the tape: every decommitment is checked against an absorbed root and every other field against its
 /// absorbed message, so any change to the hint fails it.
-fn verify_slot(g: &Geometry, ch: &mut VerifierChannel<'_>, opening: VerifierOpening<'_, BinaryWhir<impl WhirProfile>>) -> PcsResult<()> {
+fn verify_slot(slot: &SlotGeometry, ch: &mut VerifierChannel<'_>, opening: VerifierOpening<'_, BinaryWhir<impl WhirProfile>>) -> PcsResult<()> {
+    let g = &slot.geometry;
     if opening.claim.point.len() != g.bits_log() {
         return Err(PcsError::Reject("the claim's point does not have the slot's 7 + L coordinates"));
     }
     let ood = opening.commitment.ood.as_ref().ok_or(PcsError::Reject("a commitment without its OOD sample"))?;
     if absorbed_root(opening.absorbed.data()) != Some(opening.commitment.root) {
         return Err(PcsError::Reject("the opening's token is not its commitment"));
+    }
+    // W-C1: a precommitment's OOD sample is its encoding's, whatever object the caller hands over: the point derived
+    // again from the root, the answer the one the seam absorbed (bytes 36..68 of the encoding).
+    if slot.precommitted() != opening.commitment.precommitted {
+        return Err(PcsError::Reject("a commitment of another lifetime"));
+    }
+    if slot.precommitted() {
+        let z = precommitment_point(slot, &opening.commitment.root).map_err(|_| PcsError::Reject("a precommitment's OOD point"))?;
+        let answer = opening.absorbed.data().get(36..68);
+        if z != ood.z || answer != Some(&transport::ef_to_32(ood.answer)[..]) {
+            return Err(PcsError::Reject("a precommitment's OOD sample is not the one its encoding fixes"));
+        }
     }
     let (tape, _) = transport::read_tape(ch, &transport::schedule(g))?;
     let claims = [mosaic_claim(&opening.claim.point, opening.claim.value), WeightedClaim { opening: ood_opening(&ood.z), value: ood.answer }];
