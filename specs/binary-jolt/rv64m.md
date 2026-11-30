@@ -157,8 +157,9 @@ cycle).
   R 5.10.2 step 5 as amended in M10 item 3 (with ⌈log2 lw⌉ = 2 bits that run would have rate 5·2^-130 = 2^-127.68).
   Output claims add rom3 at (κ_4 ‖ r′) → Shout. This holds for every image, including P = 0 (M15).
 - Shout (R 5.8): rom3 is a fourth ROM column group (16 columns). The claim list is, in pool order: rom0, rom1,
-  rom2, rom3 (Spartan); Q_kind (shift Router), Q_ld (load Router); rom3 (M Router, M7, which runs inside DL-B, M11);
-  Q_st (store Router); rom0 (DL-A, DL-B, DL-C); rom3 (DL-C). 12 claims (11 for P = 0: no M Router).
+  rom2, rom3 (Spartan); Q_kind (shift Router), Q_ld (load Router); Q_st (store Router); rom0 (DL-A, DL-B); rom3
+  (M Router, M7, which runs inside DL-B, M11, and whose outputs follow DL-B's); rom0 (DL-C); rom3 (DL-C). 12 claims
+  (11 for P = 0: no M Router).
 - Register Twist (R 5.6): it also reduces the M Router's wv claim at DL-B's point (M7); the Router's rv1 and rv2 are
   DL-B's own claims there. For P = 0 it has no M Router claim.
 - Mosaic (R 7.2): the list gains the M claims (M11). Its sumcheck has n_G rounds (M12).

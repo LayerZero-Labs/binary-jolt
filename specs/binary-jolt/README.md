@@ -327,10 +327,11 @@ with h ∈ {0,1}^3, x ∈ {0,1}^6 and E_{a′}(t) = Π_{k<3}(1 + a′_k + offset
 - **Claims (normative order, which fixes the γ indices).** The Shout stage takes every pool claim on rom0, rom1, rom2, rom3, q_kind, q_ld and q_st, in pool order:
   1. rom0, rom1, rom2, rom3 (Spartan, at (r_y[0..k) ‖ r_u) with k = 7, 6, 2, 4);
   2. Q_kind (shift Router), Q_ld (load Router), at their (η ‖ r′_t);
-  3. rom3 (the M Router, which runs after the load Router and before the store Router; only when the image has M operations);
-  4. Q_st (store Router), at its (η ‖ r′_t);
-  5. rom0 from DL-A, DL-B and DL-C, in this order, each at (κ_7 ‖ r′) of its layer (5.10);
-  6. rom3 from DL-C, at (κ_4 ‖ r′).
+  3. Q_st (store Router), at its (η ‖ r′_t);
+  4. rom0 from DL-A, then rom0 from DL-B, each at (κ_7 ‖ r′) of its layer (5.10);
+  5. rom3 from the M Router, at (κ_4 ‖ r′_B) (only when the image has M operations: the M Router runs inside DL-B and
+     its outputs follow DL-B's, [the M extension](rv64m.md) M7);
+  6. rom0 from DL-C, at (κ_7 ‖ r′), then rom3 from DL-C, at (κ_4 ‖ r′).
 
   That is 12 claims, 11 for an image without M operations.
 - **Protocol.** The verifier samples γ, one per claim (one site). With W(k, t) = Σ_i γ_i·eq(r_ti, t)·Val_i(k), where Val_i(k) = Σ_f eq(η_i, f)·ROM_i(k, f) and ROM_i is the column group of claim i, run
