@@ -1334,3 +1334,37 @@ fn keys_rederive_their_rows_from_the_layout() {
         assert_eq!(key.identity(), FlockSlim::identity(&honest).unwrap());
     }
 }
+
+/// A precommitment's points (W-C1) come from a verifier transcript over an empty NARG string, so the verifier's `decode`
+/// and opening never build a prover transcript (whose private RNG seeds itself from the OS and panics without entropy);
+/// the points are exactly those of the prover transcript they were first derived on, so no commitment or proof byte
+/// moves: every profile, two sizes, two roles, two caps.
+#[test]
+fn precommitment_points_are_the_prover_transcripts() {
+    let reference = |kind: ProfileKind, role: Role, row: &SlotRow, cap: &[flock_core::merkle::Hash]| -> [Vec<crate::protocol::K>; 2] {
+        let descriptor = row.descriptor().unwrap();
+        let slot = crate::statement::digest_framed(
+            b"magnetar/pcs/flock/precommitted-slot-v2",
+            &[&[BackendId::Ligerito as u8], kind.name().as_bytes(), format!("{role:?}").as_bytes(), &row.log_carriers.to_le_bytes(), &descriptor],
+        );
+        let mut ch = jt::prover(PRECOMMITMENT_OOD);
+        crate::pcs::channel::ProverChannelExt::absorb_public(&mut ch, &slot);
+        crate::pcs::channel::ProverChannelExt::absorb_public(&mut ch, cap.as_flattened());
+        let log = row.log_carriers as usize;
+        let z = crate::pcs::channel::ProverChannelExt::challenge_k(&mut ch, 2 * log).unwrap();
+        [z[..log].to_vec(), z[log..].to_vec()]
+    };
+    for kind in [ProfileKind::Slim, ProfileKind::Fast, ProfileKind::Ud] {
+        for log in [LOG, LOG + 3] {
+            let row = SlotRow::new(kind, log).unwrap();
+            for role in [Role::Program, Role::TrustedAdvice] {
+                for byte in [0u8, 0xA5] {
+                    let cap = vec![[byte; 32]; 1usize << row.cap_depth];
+                    let points = precommitment_points_of(kind, role, &row, &cap).unwrap();
+                    assert_eq!(points, reference(kind, role, &row, &cap), "{kind:?} 2^{log} {role:?}");
+                    assert_eq!((points[0].len(), points[1].len()), (log as usize, log as usize));
+                }
+            }
+        }
+    }
+}
