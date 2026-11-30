@@ -177,7 +177,8 @@ pub fn opening(row: &SlotRow, packed_direct: usize) -> Vec<Op> {
         if row.grinding.claim_batch_bits != 0 {
             ops.push(Op::Grind { bits: row.grinding.claim_batch_bits });
         }
-        ops.push(Op::Squeeze { n: claims, site: SiteKey::Transport, joins: false });
+        // Without a batching PoW only public values come between r'' and the coefficients: one run (no row does this).
+        ops.push(Op::Squeeze { n: claims, site: SiteKey::Transport, joins: row.grinding.claim_batch_bits == 0 });
     }
 
     // Ligerito (extension.rs, recursive_verifier_with_basis_succinct).
@@ -189,9 +190,10 @@ pub fn opening(row: &SlotRow, packed_direct: usize) -> Vec<Op> {
     ops.push(Op::Derived { len: 1 });
     ops.push(Op::Public(Public::InitialCap));
     // Nothing the prover chooses enters between the transport's coefficients and L0's point z₀ (the target is derived,
-    // the label and the cap are public): one round. Without the transport squeeze (P-UD) the round before is r''.
-    for j in 0..cfg.ood_samples[0] {
-        ops.push(Op::Squeeze { n: log_n, site: SiteKey::L0Ood, joins: j == 0 && claims > 1 });
+    // the label and the cap are public): one round. Without the transport squeeze the round before is r'', and a
+    // second point would follow the first one's glue: every z₀ joins the squeeze before it.
+    for _ in 0..cfg.ood_samples[0] {
+        ops.push(Op::Squeeze { n: log_n, site: SiteKey::L0Ood, joins: true });
         ops.push(msg(MsgKind::OodValue, 1));
         ops.push(Op::Grind { bits: claim_bits(0) });
         ops.push(sq(1, SiteKey::OodGlue { level: 0 }));

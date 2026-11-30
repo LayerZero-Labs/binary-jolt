@@ -882,7 +882,8 @@ fn the_exported_runs_are_the_transcripts_squeeze_runs() {
     for kind in [ProfileKind::Slim, ProfileKind::Fast, ProfileKind::Ud] {
         for log in LOG_MIN..=LOG_MAX {
             let row = SlotRow::new(kind, log).unwrap();
-            for packed in [0, 2] {
+            // The combination the backend runs first (binding claims exactly under the Johnson profiles), then the other.
+            for packed in [if row.f1 { 2 } else { 0 }, if row.f1 { 0 } else { 2 }] {
                 let ops = schedule::opening(&row, packed);
                 let (mut expected, mut sent, mut next) = (Vec::new(), true, 0usize);
                 for op in &ops {
