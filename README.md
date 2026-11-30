@@ -17,10 +17,12 @@ evaluation claim per committed multilinear bit polynomial: the trace, plus the p
 these are committed. A pluggable polynomial commitment scheme (PCS) then opens those claims.
 
 The code that implements this lives in [`crates/binary-jolt`](crates/binary-jolt). The rest of the tree is the Jolt
-code it builds on: the guest SDK, the tracer, the examples and shared algebra. That code is Jolt at commit
-`92688c2d`, the fork base, with the changes listed in [`MODIFICATIONS.md`](MODIFICATIONS.md). binary-jolt's Jolt
-compatibility (the guest execution environment, the tracer's semantics, the inlines and the example runs below)
-follows the later Jolt commit `44a878f0`, the pin the specification cites.
+code it builds on: the tracer, the guest platform and inline crates, and shared crates for algebra, transcripts and
+RISC-V programs. That code is Jolt at commit `92688c2d`, the fork base, with the changes listed in
+[`MODIFICATIONS.md`](MODIFICATIONS.md). Jolt's prover, verifier, guest SDK and examples are not included. binary-jolt's
+Jolt compatibility (the guest execution environment, the tracer's semantics, the inlines and the example runs below)
+follows the later Jolt commit `44a878f0`, the pin the specification cites. The `third-party/jolt` git submodule is
+checked out at that commit; the committed Jolt guest programs are built from it.
 
 ## Techniques
 
@@ -165,14 +167,24 @@ CORPUS_MANIFEST=manifest.tsv CORPUS_OUT=results.jsonl \
 ```
 
 Each entry yields one JSON line: `proved`, `refused` (with the parameter row) or `failed`.
-[`tools/jolt-examples/dump.sh`](tools/jolt-examples/dump.sh) records Jolt's own examples (from a Jolt
-checkout at `44a878f0`) as such guest directories.
+
+**Jolt's examples.** Built at the Jolt pin, they are committed as such guest directories in
+[`tests/fixtures/jolt-guests`](tests/fixtures/jolt-guests). Without `CORPUS_MANIFEST` the driver proves all of them:
+
+```sh
+CORPUS_OUT=results.jsonl cargo test --release <features> --test corpus -- --ignored --exact corpus
+```
+
+[`tools/jolt-examples/generate.sh`](tools/jolt-examples/generate.sh) rebuilds them from the `third-party/jolt`
+submodule and checks them against the corpus's `MANIFEST`; the corpus's [README](tests/fixtures/jolt-guests/README.md)
+says how to update them or move the pin. The library's tests that run Jolt's examples (fibonacci and others) take
+the corpus directory, as an absolute path, in `BINARY_JOLT_EXTERNAL_GUESTS` and skip without it.
 
 **Coverage.** 158 public programs were run under each of the three backends (binary WHIR, Akita and flock), as a
 correctness check only, with identical results under all three. None fails unexpectedly. "Proved" means the proof
 verifies, and its outputs, panic flag, step count and trace digest equal those of a reference execution. To reproduce
-Jolt's example rows, record Jolt's examples at `44a878f0` with `tools/jolt-examples/dump.sh` and run the corpus
-driver on them (see Building and running). The test-guest rows were produced with guest programs and generators that
+Jolt's example rows, run the corpus driver on the committed corpus `tests/fixtures/jolt-guests` (see Building and
+running). The test-guest rows were produced with guest programs and generators that
 are not part of this release; `tests/fixtures/` ships a subset of them as prebuilt ELFs, which the crate's tests use.
 - **Jolt's examples** (at the compatibility pin `44a878f0`): 32 of 35 proved, 3 refused. `field-limbs` and
   `field-ops` use field-inline instructions, which are not supported. `overflow-stack` overflows its stack, so it has
@@ -205,8 +217,8 @@ are not part of this release; `tests/fixtures/` ships a subset of them as prebui
 | `crates/binary-jolt` | binary-jolt: executor, execution argument, Mosaic, the PCS seam and backends, the Jolt-compatibility layer |
 | `specs/binary-jolt` | the protocol specification |
 | `docs/` | design notes and the security report |
-| `third-party/` | vendored Plonky3 (binary WHIR) and flock, with their licences ([provenance](docs/third-party-provenance.md)) |
-| everything else | the Jolt code base this fork builds on |
+| `third-party/` | vendored Plonky3 (binary WHIR) and flock, with their licences ([provenance](docs/third-party-provenance.md)); Jolt at the pin as a git submodule (`third-party/jolt`), used only to rebuild the guest corpus |
+| everything else | the Jolt crates binary-jolt builds on: the tracer, the guest platform and inline crates, shared algebra, transcript and RISC-V program crates |
 
 ## Licence and attribution
 
@@ -216,7 +228,7 @@ binary-jolt is licensed under the MIT License ([`LICENSE-MIT`](LICENSE-MIT)) or 
 ([`LICENSE-APACHE`](LICENSE-APACHE)), at your option.
 
 - **Jolt.** binary-jolt is a fork of a16z's [Jolt](https://github.com/a16z/jolt) (MIT OR Apache-2.0; Copyright (c) a16z,
-  Copyright (c) Microsoft Corporation). Some of Jolt's crates (among them `tracer`, `jolt-sdk`, `jolt-platform` and
+  Copyright (c) Microsoft Corporation). Some of Jolt's crates (among them `tracer`, `jolt-platform` and
   `jolt-inlines`) declare the MIT License only. Jolt's own notices and code headers for ported third-party code are
   kept. The files changed from Jolt are listed in [`MODIFICATIONS.md`](MODIFICATIONS.md).
 - **Third-party code** keeps its own licence. This covers:
@@ -227,7 +239,10 @@ binary-jolt is licensed under the MIT License ([`LICENSE-MIT`](LICENSE-MIT)) or 
     [`third-party/plonky3-0d803737/MODIFICATIONS.md`](third-party/plonky3-0d803737/MODIFICATIONS.md);
   - files adapted from Binius64 and BitZ-pcs inside binary-jolt's own sources, each carrying its upstream notice;
   - four example files copied unchanged from Akita (`crates/binary-jolt/src/akita_catalog/`, MIT OR Apache-2.0,
-    Copyright (c) 2025 a16z).
+    Copyright (c) 2025 a16z);
+  - the guest programs in `tests/fixtures/jolt-guests`, built from Jolt's examples at the pin (MIT OR Apache-2.0)
+    and the crates and C code they link, which keep their own licences. Jolt itself (`third-party/jolt`) is a git
+    submodule, not part of this repository's tree.
 - **Cargo dependencies,** among them Akita and arkworks, are not part of this repository and keep their own licences
   (apart from the four Akita example files above).
 

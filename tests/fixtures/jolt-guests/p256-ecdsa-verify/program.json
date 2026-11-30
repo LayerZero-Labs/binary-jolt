@@ -1,0 +1,15 @@
+{
+  "j4h": {
+    "args": "p256_ecdsa_verify(z, r, s, q) of the host",
+    "entry": "p256-ecdsa-verify",
+    "source": "jolt examples at 44a878f0"
+  },
+  "mem_conf": {
+    "heap_size": 100000,
+    "max_input_size": 4096,
+    "max_output_size": 4096,
+    "max_trusted_advice_size": 4096,
+    "max_untrusted_advice_size": 4096,
+    "stack_size": 4096
+  }
+}
