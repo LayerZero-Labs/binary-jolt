@@ -45,7 +45,9 @@ the root adds its parity and value rows whenever the word claim exists
 Invertible challenge differences & met & Support-determined signs
 (\path{binary/sign.rs:5-29}); Lemma~\ref{lem:units}.\\
 No-wrap conditions & met & Runtime checks \path{projection.rs:53-90},
-\path{evaluation_bounds.rs:52-117} (rejects $m\ge131072$); Table~\ref{tab:pcs-params},
+\path{evaluation_bounds.rs:52-140} (admits a geometry only when a parity and a value carry depth fit and
+both no-wrap bounds are below $P$; columns longer than $65{,}536$ ring rows, the block rows, may take the
+deeper block parity carries); Table~\ref{tab:pcs-params},
 recomputed independently for every $N$.\\
 SIS priced at malicious verifier-enforced radii & met (evidence) & Section~\ref{sec:sis};
 no runtime admission for the binary instances.\\
