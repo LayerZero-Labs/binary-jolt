@@ -2,7 +2,9 @@
 # Build jolt-rows against a read-only Jolt checkout at 44a878f0.
 # usage: build.sh <jolt-checkout> <cargo-target-dir>
 set -euo pipefail
-JOLT_DIR=$1; TARGET=$2
+# One absolute path for both the commit check and the symlink Cargo resolves (a relative one resolves from the
+# link's directory there).
+JOLT_DIR=$(cd "$1" && pwd); TARGET=$2
 HERE=$(cd "$(dirname "$0")" && pwd)
 test "$(git -C "$JOLT_DIR" rev-parse HEAD)" = 44a878f0748ccb176064312794d95440f525a180
 git -C "$JOLT_DIR" diff --quiet HEAD || { echo "the Jolt checkout has local changes"; exit 1; }
