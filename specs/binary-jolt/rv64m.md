@@ -518,7 +518,10 @@ definitions in bits (E, Lemma B, extended), so they are bits on the extracted ta
    sites cover the widths of virtual and committed source blocks alike (one κ per width);
 3. **grinding of the κ sites (R 5.10.2 step 5, for every broadcast layer):** every κ_lw site grinds ⌈log2 lw⌉ bits,
    except the layer's **last** κ site, which grinds ⌈log2(lw + 1)⌉ bits: no message follows it, so its squeeze run
-   also holds the next stage's batching γ (loss 1). This is ⌈log2 L_run⌉ of the run each site opens. The rule gives
+   also holds the next stage's batching γ (loss 1). This is ⌈log2 L_run⌉ of the run each site opens where such a γ
+   follows; the rule is applied uniformly, so it over-grinds (by at most one bit, conservative) where something is
+   absorbed first: DL-M2's last κ before the store stage's fresh point (its nonce, without the row merge) and the
+   joint DL-B's last κ_4 before e_p (with a pair table, bitz.md M16). The rule gives
    DL-A and DL-B κ_7: 3, κ_6 (last): 3; DL-C κ_7: 3, κ_4 (last): 3; DL-M1 κ_6: 3, κ_4: 2, κ_3 (last): 2; DL-M2
    κ_6: 3, κ_4 (last): 3. The implementation is `dl::kappa_grinds`.
 
