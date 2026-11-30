@@ -810,3 +810,20 @@ fn a_key_of_another_profile_is_refused() {
     let words = &instance.words[0].1;
     assert!(BinaryWhir::<Sixteenth>::commit(&quarter.pk, SlotInput::new(SlotId(0), Carriers::Borrowed(words))).is_err());
 }
+
+/// Every role a layout admits has its own code (J10.3's `role_code`, which the layout digest binds, and the byte a
+/// precommitment's encoding and OOD domain carry): a precompile index of more than seven bits, whose code `0x80 | i`
+/// would be precompile i - 128's, is refused by the layout.
+#[test]
+fn every_admitted_role_has_its_own_code() {
+    let spec = |role| SlotSpec { role, ..slot(1, Role::Trace, Lifetime::Proof) };
+    let mut roles = vec![Role::Trace, Role::UntrustedAdvice, Role::TrustedAdvice, Role::Program];
+    roles.extend((0..0x80).map(Role::Precompile));
+    let codes: std::collections::BTreeSet<u8> = roles.iter().map(|&r| crate::pcs::role_code(r)).collect();
+    assert_eq!(codes.len(), roles.len());
+    assert!(roles.iter().all(|&r| role_byte(r) == crate::pcs::role_code(r)));
+    assert!(Layout::new(vec![spec(Role::Precompile(0x7f))]).is_ok());
+    for index in [0x80, 0x81, 0xff] {
+        assert!(Layout::new(vec![spec(Role::Precompile(index))]).is_err(), "precompile {index}");
+    }
+}

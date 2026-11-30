@@ -125,12 +125,18 @@ pub struct SlotSpec {
 pub struct Layout(Vec<SlotSpec>);
 
 impl Layout {
-    /// A layout of `slots`, in this order. Fails on a repeated slot id or a slot of more than 2^[`MAX_LOG_CARRIERS`]
-    /// carriers.
+    /// A layout of `slots`, in this order. Fails on a repeated slot id, a slot of more than 2^[`MAX_LOG_CARRIERS`]
+    /// carriers, or a precompile index of more than seven bits (its [`role_code`] is `0x80 | i`, so precompiles i and
+    /// i + 128 would share a code, and with it a layout digest and a precommitment identity).
     pub fn new(slots: Vec<SlotSpec>) -> PcsResult<Self> {
         for (i, slot) in slots.iter().enumerate() {
             if slots[..i].iter().any(|other| other.id == slot.id) {
                 return Err(PcsError::NotAdmitted(format!("slot {} appears twice in the layout", slot.id.0)));
+            }
+            if let Role::Precompile(index) = slot.role {
+                if index >= 0x80 {
+                    return Err(PcsError::NotAdmitted(format!("slot {}: precompile {index} has no role code", slot.id.0)));
+                }
             }
             if slot.log_carriers > MAX_LOG_CARRIERS {
                 return Err(PcsError::NotAdmitted(format!("slot {} has 2^{} carriers", slot.id.0, slot.log_carriers)));
