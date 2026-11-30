@@ -7,7 +7,7 @@ kept in every file that carries them.
 
 Every file below was taken from Jolt at that commit and changed by LayerZero Labs in 2026 (Apache License 2.0,
 section 4(b)). 771 other Jolt files are included unchanged. Every other file in this repository that is not under
-`third-party/` was written for binary-jolt. The changes to the vendored third-party code are listed in
+`third-party/` was written for binary-jolt, except the Akita files `NOTICE` lists (`crates/binary-jolt/src/akita_catalog/`). The changes to the vendored third-party code are listed in
 `third-party/*/MODIFICATIONS.md`. Jolt's prover, verifier, guest SDK and examples are not included: the workspace
 keeps the Jolt crates binary-jolt builds on (the tracer, the guest platform and inline crates, and shared crates for
 algebra, transcripts and RISC-V programs).
