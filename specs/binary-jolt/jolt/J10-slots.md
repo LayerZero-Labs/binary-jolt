@@ -216,8 +216,14 @@ ending at exact EOF. Under Akita (interim): one Akita binary-source opening per
 slot, in layout order, each on its slot's certified row, each absorbing its own instance descriptor before its first
 challenge (as the single-slot opening does); an Akita multigroup opening replaces them by one grouped opening when its
 rows are certified (a later amendment). **Under WHIR and flock: also one opening per slot**, in layout order, each on
-its slot's certified row with the backend's own site table for that row, each
-absorbing its descriptor first. **A batched multi-slot opening is `NotAdmitted`** for every backend until its
+its slot's certified row with the backend's own site table for that row. Neither absorbs a separate instance descriptor:
+everything one would carry is in the transcript before the opening's first draw. The row (profile, rate, schedule,
+transport) is in the PCS identity the statement binds (J10.3's layout geometry, the protocol digest); the slot's
+commitment (header with role and size, root) is absorbed at commit time (a per-proof slot, with its OOD point drawn
+after it and its answer absorbed) or by the seam with its slot id (a precommitted slot, its OOD answer in the
+encoding); the claim's point is challenges and its value an absorbed message (Mosaic's v_G, a per-slot Mosaic's v_S);
+the slot an opening is for is its position in the bound layout, which both sides check. flock's opening also absorbs
+its protocol labels before its first draw, and the slot's cap again before L0's point. **A batched multi-slot opening is `NotAdmitted`** for every backend until its
 section gives the batched knowledge-soundness theorem and a per-layout site table that the ledger checks.
 
 **Soundness.** Each per-slot Mosaic is README 7.2's batching on another polynomial, and its argument is the same: if
