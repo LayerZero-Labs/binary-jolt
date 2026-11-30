@@ -59,8 +59,10 @@ values).
      Six inputs, in order: A, B, L, a₀, b₀, lo₀.
    - **Header.** Absorb the label `magnetar/fpcheck/v1` ‖ `/design-a` ‖ ℓ.
    - **Batching and point.** One site draws β₁ and τ ∈ F_p^ℓ.
-   - **Rounds.** ℓ rounds of Σ_j eq(τ, j)·(c₀ + β₁c₁)(j) = 0, low variable first. Each round sends
-     (s(0), s(2), s(3)) as F_p elements (16-byte canonical words), grinds, and draws r_v ∈ F_p.
+   - **Rounds.** ℓ rounds of Σ_j eq(τ, j)·(c₀ + β₁c₁)(j) = 0, low variable first. Each round sends the
+     coefficients (a₀, a₂, a₃) of its cubic s(X) = a₀ + a₁X + a₂X² + a₃X³ as F_p elements (16-byte canonical words;
+     `fpcheck::prove`), grinds, and draws r_v ∈ F_p. The verifier recovers a₁ = claim − 2a₀ − a₂ − a₃ from
+     s(0) + s(1) = claim (`fpcheck::prove::compressed_eval`) and continues with s(r_v).
    - **Final values.** The prover sends the six input values at r. The verifier checks eq(τ, r)·C(values)
      against the last round's claim.
 3. **Combination.** Draw ρ₁, …, ρ₅ ∈ F_p (with ρ₀ = 1). This gives one linear claim on the 256·2^ℓ bits,
