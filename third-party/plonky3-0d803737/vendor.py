@@ -94,6 +94,10 @@ def manifest(path, ws, dirs, here):
 
 
 def main(src, dst):
+    # The crate directories under dst are deleted before they are copied: dst must not overlap the checkout.
+    s, d = os.path.realpath(src), os.path.realpath(dst)
+    if os.path.commonpath([s, d]) in (s, d):
+        sys.exit(f"vendor.py: the output {d} overlaps the Plonky3 checkout {s}")
     ws = tomllib.load(open(os.path.join(src, "Cargo.toml"), "rb"))
     pkgdir = {}
     for m in ws["workspace"]["members"]:
