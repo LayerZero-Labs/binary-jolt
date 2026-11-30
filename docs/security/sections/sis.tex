@@ -61,7 +61,7 @@ come from the same code path and were not re-derived one by one.
 \paragraph{Admission gap (not a soundness gap).} The q24 root $A$ has no runtime SIS
 admission: its rank is frozen at 3 (\texttt{commitment\_manifest.rs:21-31}); the evidence is the
 estimator records above. B and D are admitted at runtime: \path{digit_commitment_rank}
-(\texttt{binary\_setup.rs:85-131}) looks up the generated SIS table at degree 64 and radius 7 for
+(\texttt{binary\_setup.rs:80-128}) looks up the generated SIS table at degree 64 and radius 7 for
 the actual width and rejects a width beyond the certified rank-two cutoff, then returns the frozen
 rank 2. A runtime admission of $A$ over the exact pinned tree must bind it (open).
 
