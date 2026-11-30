@@ -93,7 +93,7 @@ jobs:
           shared-key: portability-ubuntu-${{ steps.cpu.outputs.fp }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: cargo build --release (as the README says)
-        run: cargo build --release
+        run: cargo build --release --locked
 
   # The fast library tests, built with the ci-test profile (crates/binary-jolt/Cargo.toml): optimized dependencies
   # without link-time optimization and binary-jolt itself unoptimized, so the test build costs a fraction of a release
@@ -156,7 +156,7 @@ jobs:
           shared-key: portability-macos
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: cargo build --release (as the README says)
-        run: cargo build --release
+        run: cargo build --release --locked
 
   doc-guardrails:
     name: Doc guardrails
