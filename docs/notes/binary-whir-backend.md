@@ -82,7 +82,7 @@ The draw groups, from the parameters alone (`transport::schedule`):
 
 | step | message before it carries | draws |
 |---|---|---|
-| ring switch | Plonky3's framing, both claims' tensors ŝ₁, ŝ₂ (64 EF each) | r″ (8 EF), λ (1 EF) |
+| ring switch | Plonky3's framing, both claims' tensors ŝ₁, ŝ₂ (each 256 `Poly64` rows in ascending order u = 0..255: bit v of row u is GF(2)-coordinate u, bit u mod 64 of limb ⌊u/64⌋, of the tensor's EF column v) | r″ (8 EF), λ (1 EF) |
 | WHIR batching | framing | 1 EF |
 | first fold, ×6 | the round's sumcheck polynomial | 1 EF |
 | round i: OOD | round i's root | 1 EF per OOD point (one) |
