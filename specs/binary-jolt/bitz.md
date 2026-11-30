@@ -516,8 +516,10 @@ last κ and the row merge's γ), + ⌈log₂ n⌉ − 1 (the pair tree): **27** 
 9 ≤ n ≤ 16, one fewer without the row merge (ℓ > n − 3).
 
 **ΣL (without the κ₀'s).** The pair stage adds fpcheck's 4ℓ′ − 2, BitZ's 2s + 3·(t(t − 1)/2 + t·s) + 4t and β's 1:
-**57ℓ′ − 55** at t = 17 (ℓ′ ≥ 10). The pair tree adds 40 + 15ℓ′ (D = 32) and the row merge 1 + 2ℓ (while ℓ ≤ n − 3).
-For 17 ≤ n ≤ 32, ℓ ≤ n − 3 and ℓ′ ≥ 10: **ΣL = ΣL_M9′(n, ℓ) − 2·[ℓ ≥ n − 4] + 2·(n_G − n − 8) + 72ℓ′ + 2ℓ − 14**
+**57ℓ′ − 55** at t = 17 (10 ≤ ℓ′ ≤ 23 under the shipped profile: the pair table's 2^(ℓ′ + 7) bits reach the t rule's
+t = 18 at ℓ′ = 24, M12′, where the pair stage adds 1354, not 1313; from there BitZ's term is taken at the t rule's
+shape, as the ledger's `pair_loss(ℓ′, TRule)` does). The pair tree adds 40 + 15ℓ′ (D = 32) and the row merge 1 + 2ℓ
+(while ℓ ≤ n − 3). For 17 ≤ n ≤ 32, ℓ ≤ n − 3 and 10 ≤ ℓ′ ≤ 23: **ΣL = ΣL_M9′(n, ℓ) − 2·[ℓ ≥ n − 4] + 2·(n_G − n − 8) + 72ℓ′ + 2ℓ − 14**
 (2ℓ + 1 less for ℓ > n − 3), n_G of the layout with P.T and ΣL_M9′'s BitZ term s + 3·(t(t − 1)/2 + t·s) + 3t taken at
 the single table's shape (100 less at ℓ = 8, none from ℓ = 17 on). At bignum-mul 115000's shape (n = 24, ℓ = 8,
 ℓ′ = 22, P = {MUL, MULHU}), with both seeds (t = 8 and 17), the single-copy interactive error is 2^-103.75. The ledger
