@@ -874,3 +874,11 @@ fn sites_and_identity_follow_the_layout() {
     assert_eq!(BinaryWhir::<Quarter>::identity(&stale).unwrap(), BinaryWhir::<Quarter>::identity(&large).unwrap());
     assert_eq!(BinaryWhir::<Quarter>::verifier_key(&stale, &env).unwrap().identity(), BinaryWhir::<Quarter>::identity(&stale).unwrap());
 }
+
+/// The Johnson list size is priced only where its formula is defined: the constant code (dimension 1, ρ₋ = 0) is
+/// refused instead of read as an infinite list cast to `u64::MAX`; the round-0 code at rate 1/4 has ℓ₀ = 39.
+#[test]
+fn the_list_formula_refuses_the_constant_code() {
+    assert!(sites::code(2, 0).is_err());
+    assert_eq!(sites::code(18, 16).unwrap().list, 39);
+}

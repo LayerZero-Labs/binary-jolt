@@ -31,6 +31,10 @@ pub struct Code {
 }
 
 pub fn code(d: usize, mu: usize) -> PcsResult<Code> {
+    // The formula divides by √ρ₋, which is 0 for the constant code (2^μ = 1); no certified schedule prices one.
+    if mu == 0 {
+        return Err(PcsError::NotAdmitted(format!("RS[2^{d}, 1]: the Johnson list formula needs a dimension above 1")));
+    }
     let n = (d as f64).exp2();
     let k = (mu as f64).exp2();
     let rho = k / n;

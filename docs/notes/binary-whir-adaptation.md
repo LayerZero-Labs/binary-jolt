@@ -180,7 +180,9 @@ any evaluation set D ⊆ E (N = |D|, ρ = K/N) over any finite field E, of any c
   Thm 5.12's (8/3)·N·(m + ½)³/(ρ₋·|E|), with ρ₋ := (K − 1)/N, and BCHKS25 (ePrint 2025/2055) Thm 1.5 / 4.6. BCIKS20
   Thm 5.1 proves the same count for correlated agreement in any characteristic.
 
-**Theorem 4 (Johnson list bound).** For an [N, K] code of relative distance Δ_C = (N − K + 1)/N and
+**Theorem 4 (Johnson list bound).** For an [N, K] code with K > 1 (the simplified bound below divides by √ρ₋, which
+is 0 for K = 1; a constant code has at most ⌊N/⌈(1 − δ)N⌉⌋ members in the list, and no site of the protocol is on
+one) of relative distance Δ_C = (N − K + 1)/N and
 1 − δ > √(1 − Δ_C) = √ρ₋: |List(C, f, δ)| ≤ Δ_C/((1 − δ)² − ρ₋) ≤ 1/(2√ρ₋·η_A), where 1 − δ = √ρ₋ + η_A (Johnson;
 Guruswami–Rudra–Sudan; Puškin Cor. 3.11 / Thm 3.19). We write ℓ(C) := ⌊1/(2√ρ₋·η_A)⌋ (≈ 10/ρ) and use this bound
 throughout. It is conservative: the same counting argument gives (a − ρ₋)/(a² − ρ₋), a = 1 − δ, which is 10 instead of
