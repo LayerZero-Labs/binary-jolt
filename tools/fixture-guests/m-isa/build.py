@@ -13,7 +13,8 @@ the SHA-256 of every source, intermediate and artifact. Also builds a host-nativ
 workload (`native/<workload> N SEED` prints the output).
 
 usage: python3 build.py OUT_DIR    (OUT_DIR must not exist)
-Environment: CLANG (default `clang`; the committed files were built with Apple clang 21.0.0, clang-2100.3.34.2),
+Environment: CLANG (default `clang`; the committed files were built with clang 21.1.8 from LLVM's Linux x86-64 release,
+which m-isa/fetch_llvm.sh fetches),
 CRT_BUILTINS (compiler-rt's lib/builtins at llvmorg-21.1.8; fetch_crt.sh fetches the files used), RUSTUP_HOME as
 rustup uses it: rust-lld and llvm-objcopy/readobj/nm come from Rust 1.95 with its llvm-tools component.
 """
