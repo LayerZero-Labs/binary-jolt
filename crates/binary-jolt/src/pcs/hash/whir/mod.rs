@@ -165,6 +165,14 @@ impl WhirKey {
     }
 }
 
+impl WhirKey {
+    /// Whether every slot is under `P`'s parameter set: `BinaryWhir<Quarter>` and `BinaryWhir<Sixteenth>` share this key
+    /// type, so a key of one profile must not run under the other's type.
+    fn is_of<P: WhirProfile>(&self) -> bool {
+        self.slots.iter().all(|s| s.geometry.profile == P::PROFILE)
+    }
+}
+
 impl PcsKey for WhirKey {
     fn layout(&self) -> Layout {
         self.layout.clone()
@@ -523,6 +531,9 @@ impl<P: WhirProfile> Pcs for BinaryWhir<P> {
     /// The encode and the tree; for a precommitted slot also its OOD point from the root and the answer. The
     /// commitment depends only on the carriers (no hint or shard plan changes a byte).
     fn commit(pk: &WhirKey, input: SlotInput<'_>) -> PcsResult<(WhirCommitment, WhirData)> {
+        if !pk.is_of::<P>() {
+            return Err(PcsError::NotAdmitted(format!("a binary WHIR key of another profile than {}", P::PROFILE.tag)));
+        }
         let slot = pk.slot(input.slot)?;
         let g = &slot.geometry;
         let words = {
@@ -572,6 +583,9 @@ impl<P: WhirProfile> Pcs for BinaryWhir<P> {
     /// The commitment of `slot`: its header, slot and shape checked against the key; a precommitment's OOD point
     /// derived again from its root.
     fn decode(vk: &WhirKey, slot: SlotId, bytes: &[u8]) -> PcsResult<WhirCommitment> {
+        if !vk.is_of::<P>() {
+            return Err(PcsError::Decode("a binary WHIR key of another profile"));
+        }
         let spec = vk.slot(slot).map_err(|_| PcsError::Decode("a WHIR commitment of no slot of the layout"))?;
         let g = &spec.geometry;
         let pre = spec.precommitted();
@@ -644,6 +658,9 @@ impl<P: WhirProfile> Pcs for BinaryWhir<P> {
 
     /// One independent opening per slot, in layout order (W-C3), each followed by its hint.
     fn open(pk: &WhirKey, ch: &mut ProverChannel, batch: Vec<ProverOpening<'_, Self>>) -> PcsResult<()> {
+        if !pk.is_of::<P>() {
+            return Err(PcsError::NotAdmitted(format!("a binary WHIR key of another profile than {}", P::PROFILE.tag)));
+        }
         if batch.len() != pk.slots.len() {
             return Err(PcsError::Witness("one opening per slot of the layout".into()));
         }
@@ -658,6 +675,9 @@ impl<P: WhirProfile> Pcs for BinaryWhir<P> {
     }
 
     fn verify(vk: &WhirKey, mut ch: VerifierChannel<'_>, batch: Vec<VerifierOpening<'_, Self>>) -> PcsResult<()> {
+        if !vk.is_of::<P>() {
+            return Err(PcsError::Reject("a binary WHIR key of another profile"));
+        }
         if batch.len() != vk.slots.len() {
             return Err(PcsError::Reject("one opening per slot of the layout"));
         }

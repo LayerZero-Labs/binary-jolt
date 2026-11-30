@@ -796,3 +796,17 @@ fn a_precommitment_object_with_another_ood_point_is_refused() {
         .expect("the prover opens the point it is given");
     assert!(conformance::verify(&k, &[(advice.id, moved)], &narg).is_err(), "an OOD point that is not the root's");
 }
+
+/// A key runs only under the parameter set it was made for: `BinaryWhir<Quarter>` and `BinaryWhir<Sixteenth>` share the
+/// key type, and a rate-1/4 key handed to the rate-1/16 type is refused (verify, commit) instead of running rate 1/4.
+#[test]
+fn a_key_of_another_profile_is_refused() {
+    let quarter = keys::<Quarter>();
+    let (instance, pre) = conformance::instance(&quarter, 5);
+    let narg = conformance::prove(&quarter, &instance, pre, conformance::Lie::None).unwrap();
+    assert!(conformance::verify(&quarter, &instance.pre, &narg).is_ok());
+    let crossed: Keys<BinaryWhir<Sixteenth>> = Keys { layout: quarter.layout.clone(), pk: quarter.pk.clone(), vk: quarter.vk.clone() };
+    assert!(conformance::verify(&crossed, &instance.pre, &narg).is_err(), "a rate-1/4 key under the rate-1/16 type");
+    let words = &instance.words[0].1;
+    assert!(BinaryWhir::<Sixteenth>::commit(&quarter.pk, SlotInput::new(SlotId(0), Carriers::Borrowed(words))).is_err());
+}
