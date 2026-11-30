@@ -470,19 +470,47 @@ impl<P: WhirProfile> crate::pcs::ReusablePrecommitment for BinaryWhir<P> {
     }
 }
 
-/// The key is the one parameter set `P` derives for the key's layout: the same rows (each slot's profile) and the same
-/// identity. `WhirKey` is one type for every set, so a key made under another set (another rate for a slot) is
-/// refused at the entry points instead of being used at its own rate.
+/// The key is the one parameter set `P` derives for the key's layout: the layout is `P`'s (validated), every slot's
+/// row is its certified row at `P`'s profile for its role, and the identity is the one those rows give. `WhirKey` is
+/// one type for every set, so a key made under another set (another rate for a slot) is refused at the entry points
+/// instead of being used at its own rate. A certified row's digest is derived once per process ([`certified_row`]).
 fn check_key<P: WhirProfile>(key: &WhirKey) -> PcsResult<()> {
-    let fresh = BinaryWhir::<P>::params(&key.layout)?;
-    let same_rows = fresh.slots.len() == key.slots.len()
-        && fresh.slots.iter().zip(&key.slots).all(|(a, b)| {
-            a.spec == b.spec && a.geometry.profile == b.geometry.profile && a.geometry.identity().geometry == b.geometry.identity().geometry
-        });
-    if !same_rows || BinaryWhir::<P>::identity(&fresh)? != key.identity {
-        return Err(PcsError::NotAdmitted("a WHIR key of another parameter set: its rows or identity are not this set's".into()));
+    let refused = || PcsError::NotAdmitted("a WHIR key of another parameter set: its rows or identity are not this set's".into());
+    P::validate(&key.layout)?;
+    if key.slots.len() != key.layout.slots().len() || key.slots.is_empty() {
+        return Err(refused());
+    }
+    let mut rows = Vec::with_capacity(key.slots.len());
+    for (slot, spec) in key.slots.iter().zip(key.layout.slots()) {
+        let profile = P::profile_for(spec);
+        let row = certified_row(spec.log_carriers as usize, profile)?;
+        if slot.spec != *spec || spec.live_carriers.is_some() || slot.geometry.profile != profile || slot.geometry.log != spec.log_carriers as usize || slot.geometry.identity().geometry != row {
+            return Err(refused());
+        }
+        rows.push(row);
+    }
+    let identity = PcsIdentity {
+        protocol: P::protocol(&key.layout),
+        geometry: crate::pcs::layout_geometry(BackendId::BinaryWhir as u8, &key.layout, &rows),
+        setup: key.slots[0].geometry.identity().setup,
+    };
+    if identity != key.identity {
+        return Err(refused());
     }
     Ok(())
+}
+
+/// The digest of the certified row of 2^log carriers under `profile` ([`Geometry::new`], which re-derives the schedule
+/// and checks the pin), derived once per process and kept.
+fn certified_row(log: usize, profile: Profile) -> PcsResult<[u8; 32]> {
+    static ROWS: OnceLock<std::sync::Mutex<std::collections::HashMap<(&'static str, usize), [u8; 32]>>> = OnceLock::new();
+    let rows = ROWS.get_or_init(Default::default);
+    if let Some(row) = rows.lock().map_err(|_| PcsError::Setup("the certified-row cache".into()))?.get(&(profile.tag, log)) {
+        return Ok(*row);
+    }
+    let row = Geometry::new(log, profile)?.identity().geometry;
+    rows.lock().map_err(|_| PcsError::Setup("the certified-row cache".into()))?.insert((profile.tag, log), row);
+    Ok(row)
 }
 
 impl<P: WhirProfile> Pcs for BinaryWhir<P> {
