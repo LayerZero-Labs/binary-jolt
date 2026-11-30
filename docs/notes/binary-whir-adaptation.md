@@ -569,6 +569,15 @@ The backend computes every site from its live geometry with the formulas above, 
 2^-128 per query, and exports the table per profile; an independent recomputation of every query phase and fold
 agrees with it.
 
+**Squeeze runs.** A random-oracle query answers a whole squeeze run (the draws with nothing absorbed between them),
+so a per-query claim needs each run's errors summed, not each site alone. Two runs here hold more than one site: r″
+with λ (at most 9ℓ₀/|EF|), and a round's query indices with its γ after the round's proof of work (at most
+2^(−g_i)·((1.05·2^(−R_(i−1)/2))^(t_i) + ℓ_i·(t_i + 1)/|EF|)); every other draw is a run of its own. The per-site check
+above does not establish these sums by itself; the security ledger's run check does, conservatively
+(`docs/security/artifacts/ledger_jolt.py`, `row_runs`: every grinding round's run charged its own error plus every
+non-grinding site of the row), and every certified row passes it (the least run margins equal the least site margins
+to six decimals).
+
 
 ## 8. Implementation obligations and assumptions
 

@@ -7,7 +7,8 @@ of the protocol as implemented checked; the review itself is not part of this re
 in, each with its test (§6). This note fixes the formats a GPU prover must reproduce bit for bit and maps every
 protocol step to its code.
 Security claim (the spec's README §1, `specs/binary-jolt/README.md`, as the analysis states it): every Fiat–Shamir
-squeeze run is at most 2^-128 per random-oracle query in the classical ROM, grinding counted, so (Q_A + R)·2^-128 for Q_A prover queries and R
+squeeze run is at most 2^-128 per random-oracle query in the classical ROM, grinding counted (runs that hold two sites,
+r″ with λ and a round's indices with γ, are summed by the security ledger's run check; the analysis's §7), so (Q_A + R)·2^-128 for Q_A prover queries and R
 verifier queries; the Merkle trees are compiled as in BCS16 with Keccak-256 modeled as a random oracle (a root fixes
 the word its query log determines; collision or inversion about (Q² + Q)/2^256; adaptation note, opening); no end-to-end bound and
 no post-quantum claim. Interactive sum (reported, not a gate): Σ_s ε_s without grinding is 2^-112.6 .. 2^-111.0 at
