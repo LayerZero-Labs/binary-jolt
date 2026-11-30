@@ -731,8 +731,8 @@ queries before the root is first used), and for a fixed root z is uniform on EF^
 §10.2's bound
 holds per root, and a prover grinding Q roots raises it to Q·C(ℓ₀, 2)·μ₀/|EF|. The point only has to be fixed before
 the frontend and independent of the committed word; that it is a function of the root is enough. The opening then
-proves (z, ã) as ring-switch claim 2 exactly as for a per-proof slot (§10.3–§10.4, c = 2); a false ã is rejected by
-that claim.
+proves (z, ã) as ring-switch claim 2 exactly as for a per-proof slot (§10.3–§10.4, c = 2); a false ã fails that
+claim, which the opening checks with the ring-switch, batching and WHIR errors of §10.4 (not deterministically).
 
 ### 10.6 Several slots
 
