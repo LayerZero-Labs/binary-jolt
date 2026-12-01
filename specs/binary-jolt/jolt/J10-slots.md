@@ -418,16 +418,28 @@ opening (not admitted yet) would approach the one-slot proof size.
     48 (`per_role_sites_are_the_two_rates_rows`), the counts `ledger_jolt.py` checks; the live table equals the
     imported exports field by field, a precommitted slot's first site carrying the precommitment OOD's role and
     reference as the ledger does (`per_role_sites_match_the_imported_exports_field_by_field`);
-  - two proofs from one C_P and one C_T, through the prover's precommitment cache, both verify
+  - two proofs of different traces from one C_P, one C_T and their caches both verify, each NARG carrying its own
+    trace root, and the first instance proved again is byte-identical
     (`per_role_two_proofs_from_one_precommitment_cache`); the cache refuses released prover data and commits the
     slot as specified (`per_role_cache_refuses_released_data_and_precommit_keeps_the_spec`); known-answer NARG
     digests for [G] and [P, T, G] and the C_P and C_T encodings (`per_role_known_answer_transcripts`);
   - end to end, with the per-role set selected explicitly: a committed program ([P, G], the in-tree program;
-    `i1_02_long_program_committed_under_whir_per_role`); a real kind-1 [P, T, G] statement whose PCS identity carries
-    protocol_R, with C_P's and C_T's headers at rate byte 4 and its statement digest and NARG pinned
-    (`i1_02_per_role_mixed_statement_known_answer`); trusted advice on the fibonacci guest ([T, G];
+    `i1_02_long_program_committed_under_whir_per_role`); a small committed program whose slot falls below c_min = 15,
+    committed on the 2^15 row at rate byte 4 (`i1_02_small_program_committed_under_whir_per_role`); a real kind-1
+    [P, T, G] statement whose PCS identity carries protocol_R, with C_P's and C_T's headers at rate byte 4 and its
+    statement digest and NARG pinned (`i1_02_per_role_mixed_statement_known_answer`), whose recorded transcript has
+    exactly the absorbs [`magnetar-pcs/precommitment` ‖ 2, C_P, `magnetar-pcs/precommitment` ‖ 1, C_T] before the
+    openings, P's ring-switch message (10,530 bytes at 2^15) as the first opening message, and the hint tokens
+    [C_P's encoding, C_T's encoding, G's commitment message] on both sides, its prefix through the first opening
+    draw pinned; trusted advice on the fibonacci guest ([T, G];
     `i1_fibonacci_with_trusted_advice_under_whir_per_role`, an explicit run that needs the guest). The default
     backend's end-to-end tests run the build's WHIR set: the rate-1/4 set without the feature `whir-per-role`, the
     per-role set with it (the default [T, G] test then commits T at rate 1/16);
+  - [G]'s transcript prefix at the kind-1 entry points under both the rate-1/4 and the per-role set: no public absorb
+    before the openings, G's header `[0x57, 0, L_G, 2]`, G's ring-switch message (9·(530 + 8·(L_G + 65)) bytes) as the
+    first opening message, the one hint checked against G's commitment message on both sides; the statement digest,
+    the NARG through the first opening message and the first opening draw pinned, and equal (with the whole NARG)
+    under both sets (`i1_per_role_trace_only_transcript_prefix`);
   - backend byte 1 runs the build's WHIR set: on [T, G], `protocol_identity()` and rate byte 2 without the feature
-    `whir-per-role`, protocol_R and rate byte 4 with it (`pcs::select::tests::backend_byte_1_runs_the_builds_whir_set`).
+    `whir-per-role`, protocol_R and rate byte 4 with it (`pcs::select::tests::backend_byte_1_runs_the_builds_whir_set`;
+    the full CI pass runs it in both builds).
