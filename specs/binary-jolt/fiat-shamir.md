@@ -181,6 +181,27 @@ The total is the sum of the 26 rows above (Spartan's 7 rows, 4n + 70 in total, t
 
 **This figure is reported, not gated.** The non-interactive guarantee is the per-query rate above. The PCS adds its own interactive terms (under Akita, for its `wide-c-v1` rows and the width-1 claim). The security report recomputes the sum against the code.
 
+## Shared-cycle schedule (README 5.9.1)
+
+The opt-in schedule changes these sites; every other site of the tables above is unchanged. Grinding follows the
+per-query rule b = ⌈log2 L⌉ of the sites above.
+
+| Stage | Site | Loss L | b |
+| --- | --- | --- | --- |
+| shared | batching coefficients (5, or 6 with M operations; one site, after every member's starting claim) | 1 | 0 |
+| shared | shared rounds (n), replacing the cycle rounds of Next (2), the shift and load Routers (4), the store Router (5), the bitwise layer (3) and, with M operations, DL-M1's ℓ rounds (3, zero-extended) | 5 | 3 |
+| shared | bitwise bit rounds (6), unchanged, now before the batching coefficients | 3 | 2 |
+| Trees A | RAM root coefficient γ (one site), replacing the merge's coefficient and its n merge rounds (loss 2) | 1 | 0 |
+| Trees A | lockstep steps: step s has s + n rounds (3), one γ site and one σ site (1); 5 steps for D_max = 32, replacing the D = 4, 8, 32 groups | 3 / 1 | 2 / 0 |
+| Trees B | no merge (its coefficient and n rounds removed); the D = 8 group has four trees | — | — |
+| RAM Twist | with M operations: DL-M2's coefficient β (one site) | 1 | 0 |
+| RAM Twist | with M operations: address rounds (L) at degree 3, replacing degree 2; DL-M2's ℓ rounds (3) removed | 3 | 2 |
+
+Without M operations the schedule's ΣL is lower by 32n + 22 at D_max = 32: the replaced sites sum to
+18n (cycle rounds) + 2(2n + 1) (two merges) + 30n + 62 (three Trees A groups), the new ones to 5n + 1 (shared rounds and
+coefficients) + 1 (RAM root γ) + 15n + 40 (lockstep Trees A). With M operations the zero-extended members add no
+rounds and remove DL-M1's and DL-M2's 3ℓ each; the address rounds add L (degree 3 instead of 2) and β adds 1.
+
 ## Grinding cost
 
 The expected prover work is Σ 2^b over all sites with b ≥ 1. With the sites above it is 2722, 3112, 3404 and 3664 hash calls at n = 17, 20, 22 and 24. There are 34n + 166 sites with b ≥ 1 (914 at n = 22), including the 17 product-tree σ sites (1 bit each). The verifier checks every nonce. `crates/binary-jolt/tests/fs_census_rv64imac.rs` counts both from the implemented verifier (`FS_CENSUS_NL` selects further (n, ℓ) shapes).

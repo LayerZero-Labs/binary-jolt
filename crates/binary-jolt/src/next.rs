@@ -85,9 +85,43 @@ fn bit_rows(planes: &Planes, cols: &[usize], chunks: usize) -> Vec<u32> {
 
 /// `inputs` are Spartan's three virtual claims (any order); returns Mosaic claims on pc/cause/halt.
 pub fn prove<P: ProverTr>(tr: &mut P, circ: &Circuit, planes: &Planes, n: usize, inputs: &[Claim]) -> Result<NextOut> {
+    let check = prepare(tr, n, inputs)?;
+    let (rp, vals) = prove_cycles(tr, circ, planes, &check);
+    Ok(finish_prove(tr, &check, &rp, &vals))
+}
+
+pub(crate) struct NextCheck {
+    r_u: Vec<K>,
+    parts: Vec<(Vec<K>, K)>,
+    mu: Vec<K>,
+}
+
+impl NextCheck {
+    pub(crate) fn claim(&self) -> K {
+        self.parts.iter().zip(&self.mu).map(|(part, &mu)| part.1 * mu).fold(zero(), |sum, value| sum + value)
+    }
+
+    pub(crate) fn terminal(&self, point: &[K], vals: &[K]) -> K {
+        let value = vals.iter().zip(&self.mu).map(|(&v, &mu)| v * mu).fold(zero(), |sum, value| sum + value);
+        succ_mle(&self.r_u, point) * value
+    }
+}
+
+pub(crate) fn prepare<P: ProverTr + ?Sized>(tr: &mut P, n: usize, inputs: &[Claim]) -> Result<NextCheck> {
     let (r_u, parts) = split_inputs(inputs, n)?;
     tr.grind(0);
-    let mu = tr.challenges(3);
+    Ok(NextCheck { r_u, parts, mu: tr.challenges(3) })
+}
+
+pub(crate) fn verify_prepare<V: VerifierTr>(tr: &mut V, n: usize, inputs: &[Claim]) -> Result<NextCheck> {
+    let (r_u, parts) = split_inputs(inputs, n)?;
+    tr.check_grind(0)?;
+    Ok(NextCheck { r_u, parts, mu: tr.challenges(3) })
+}
+
+pub(crate) fn prove_cycles<P: ProverTr + ?Sized>(tr: &mut P, circ: &Circuit, planes: &Planes, check: &NextCheck) -> (Vec<K>, Vec<K>) {
+    let NextCheck { r_u, parts, mu } = check;
+    let n = r_u.len();
     // D(u') = sum_X mu_X sum_b eq(r_bX, b) bit_X,b(u'): byte tables of the column weights, read
     // through per-cycle rows of the pc, cause and halt bits.
     let (mut cols, mut weights) = (Vec::new(), Vec::new());
@@ -124,7 +158,7 @@ pub fn prove<P: ProverTr>(tr: &mut P, circ: &Circuit, planes: &Planes, n: usize,
             *k.last_mut().unwrap() += last;
         }
     };
-    let claim = (0..3).fold(zero(), |a, x| a + mu[x] * parts[x].1);
+    let claim = check.claim();
     let tail = (live < t).then(|| {
         let other = crate::mosaic::ShiftedEq { alpha: zero(), beta: one(), gamma: last, tau: r_u.clone() };
         (live, crate::mosaic::ProductTail { constant: dt.sum_bits(&[rows[live] as u64]), other, constant_is_a: false })
@@ -142,11 +176,15 @@ pub fn prove<P: ProverTr>(tr: &mut P, circ: &Circuit, planes: &Planes, n: usize,
         vals.push((0..zs.len()).fold(zero(), |a, b| a + e[b] * at[i + b]));
         i += zs.len();
     }
-    tr.send(&vals);
-    let mut claims = mosaic_claims(&parts, &rp, &vals);
+    (rp, vals)
+}
+
+pub(crate) fn finish_prove<P: ProverTr + ?Sized>(tr: &mut P, check: &NextCheck, point: &[K], vals: &[K]) -> NextOut {
+    tr.send(vals);
+    let mut claims = mosaic_claims(&check.parts, point, vals);
     tr.grind(G_BOUNDARY);
-    claims.extend(boundary(tr.challenges(4 + 2), n));
-    Ok(NextOut { claims })
+    claims.extend(boundary(tr.challenges(4 + 2), point.len()));
+    NextOut { claims }
 }
 
 /// The prover before the bit-row tables and the virtual first round (test oracle: same bytes).
@@ -260,20 +298,19 @@ fn boundary(beta: Vec<K>, n: usize) -> Vec<Claim> {
 }
 
 pub fn verify<V: VerifierTr>(tr: &mut V, n: usize, inputs: &[Claim]) -> Result<NextOut> {
-    let (r_u, parts) = split_inputs(inputs, n)?;
-    tr.check_grind(0)?;
-    let mu = tr.challenges(3);
-    let claim = (0..3).fold(zero(), |a, x| a + mu[x] * parts[x].1);
-    let (rp, fin) = verify_rounds(tr, claim, n, 2, G_ROUND)?;
+    let check = verify_prepare(tr, n, inputs)?;
+    let (rp, fin) = verify_rounds(tr, check.claim(), n, 2, G_ROUND)?;
     let vals = tr.recv(3)?;
-    let comb = (0..3).fold(zero(), |a, x| a + mu[x] * vals[x]);
-    if fin != succ_mle(&r_u, &rp) * comb {
+    if fin != check.terminal(&rp, &vals) {
         return Err(Error::Reject("next final check"));
     }
-    let mut claims = mosaic_claims(&parts, &rp, &vals);
+    finish_verify(tr, &check, &rp, &vals)
+}
+
+pub(crate) fn finish_verify<V: VerifierTr>(tr: &mut V, check: &NextCheck, point: &[K], vals: &[K]) -> Result<NextOut> {
+    let mut claims = mosaic_claims(&check.parts, point, vals);
     tr.check_grind(G_BOUNDARY)?;
-    let beta = tr.challenges(4 + 2);
-    claims.extend(boundary(beta, n));
+    claims.extend(boundary(tr.challenges(4 + 2), point.len()));
     Ok(NextOut { claims })
 }
 
