@@ -7,7 +7,7 @@ sizes (M17, M17′). Modules: `crates/binary-jolt/src/fpcheck/`, `crates/binary-
 `mstages::{mul_prove, mul_verify}`.
 
 It defines these sections of the M extension:
-- **M9′**, the product relation (stage 5b of rv64m.md M11);
+- **M9′**, the product relation (README 5.9 item 4, rv64m.md M11);
 - **M11′, M12′, M13′, M14′**: its place in the claim flow, the parameter set (BitZ's profile r₁ and the method, and
   the t rule), its Fiat–Shamir sites and its tests.
 
@@ -19,7 +19,7 @@ product relation adds no committed data and no PCS instance.
 P.T, and no new PCS row). Without a pair table (ℓ′ = 0) every stage is as below; the parameter-set identity frames
 ℓ′ (0 then).
 
-## M9′. The product relation (stage 5b)
+## M9′. The product relation
 
 **Relation.** For every row j of the M table (2^ℓ rows):
 
@@ -93,7 +93,8 @@ values).
    - **Output.** Four claims go to the pool, in this order: ã(f ‖ r′) = v_a, b̃ = v_b, lõ = v_lo (DL-M2) and
      h̃i = v_hi (DL-M1). These are the four words at **one bit point and one row point**.
 
-DL-M1's γ follows the word values. It is therefore fresh.
+The next challenge (Next's μ, or with a pair table the pair stage's first) follows the word values. It is therefore
+fresh.
 
 ### Soundness of M9′
 
@@ -150,12 +151,12 @@ The events are listed in transcript order:
   - Rounds: 2 bits.
   - ρ: 1 bit.
 - **BitZ sites** draw from K. The seed has rate κ₀·2^-25 ≤ 2^-128 at t = 17 (κ₀·2^-grind ≤ 2^-128 at every t).
-- **Every run has rate ≤ 2^-128.** The ledger (`docs/security/artifacts/ledger_bitz.py`; `docs/security/artifacts/ledger_rv64imac.py` with the t rule) checks this
+- **Every run has rate ≤ 2^-128.** The ledger (`docs/security/artifacts/ledger_bitz.py`; `docs/security/artifacts/ledger_rv64imac_shared.py` with the t rule) checks this
   exactly (L·2^128 ≤ |C|·2^b).
 
 **Single copy (reported, not gated).** The interactive error includes κ₀:
 - κ₀ + ΣL/2^128, with ΣL without κ₀ (M13′);
-- at n = 22, ℓ = 20 in the RV64IMAC protocol: 2^-103.75 + 4450·2^-128 = 2^-103.75.
+- at n = 22, ℓ = 20 in the RV64IMAC protocol: 2^-103.75 + 3317·2^-128 = 2^-103.75.
 
 So the single-copy frontend error is dominated by the Round 1 projection. The per-query target (every squeeze run at
 ≤ 2^-128, grinding counted), which gates, holds. Method 2 (BitZ Remark A.1) would remove κ₀ and its grinding; it is
@@ -163,7 +164,7 @@ not selected.
 
 ## M11′. Stage order and claim flow
 
-Stage 5b of the M extension (rv64m.md M11) is M9′:
+M9′ runs right after the batched Spartan (README 5.9 item 4, rv64m.md M11):
 - it takes the M table's word columns;
 - it produces DL-M2 (a, b, lo) and DL-M1 (hi) claims, at one point.
 
@@ -180,10 +181,10 @@ Method 2 = 2). It is part of the verifier's trusted `Public`, like (n, L, ℓ):
   - t ≥ 8 keeps whole M rows in every column.
   - T_MAX = 23 bounds the verifier's 2^t row images and the seed's grinding.
   - The shape's size t + s = ℓ + 8 does not depend on r₁: ℓ ≤ n − 1 bounds it.
-- The ledger (`docs/security/artifacts/ledger_rv64imac.py`, `docs/security/artifacts/ledger-rv64imac.json`) checks the per-query target (≥ 128 bits per squeeze run,
+- The ledger (`docs/security/artifacts/ledger_rv64imac_shared.py`, `docs/security/artifacts/ledger-rv64imac-shared.json`) checks the per-query target (≥ 128 bits per squeeze run,
   grinding counted) at every site for every
   admitted r₁ with the t rule, every nonempty operation-set class, 9 ≤ n ≤ 32 and 1 ≤ ℓ ≤ n − 1, and with a pair
-  table (M16) for the full set and {MUL, MULHU}, 9 ≤ n ≤ 32, L_MIN ≤ ℓ ≤ n − 1 and L_MIN ≤ ℓ′ ≤ n: 215,171,004 squeeze
+  table (M16) for the full set and {MUL, MULHU}, 9 ≤ n ≤ 32, L_MIN ≤ ℓ ≤ n − 1 and L_MIN ≤ ℓ′ ≤ n: 158,928,384 squeeze
   runs, none above 2^-128. κ₀ depends on ℓ only through log₂ N; at (n, ℓ) = (22, 20):
   - r₁ = 12: κ₀ = 2^-108.69, 20 grinding bits;
   - r₁ = 17: κ₀ = 2^-103.75, 25 grinding bits (below);
@@ -216,7 +217,7 @@ and with them the stage's proof, stay bounded as the M table grows.
   | κ₀ | 2^-103.75 | 2^-102.77 | 2^-101.78 | 2^-100.79 | 2^-99.80 | 2^-98.81 | 2^-97.82 |
   | seed grinding (bits) | 25 | 26 | 27 | 28 | 29 | 30 | 31 |
 
-- The per-query target holds at every site (`docs/security/artifacts/ledger_rv64imac.py`: every admitted r₁ with the rule, so t up to 23, for
+- The per-query target holds at every site (`docs/security/artifacts/ledger_rv64imac_shared.py`: every admitted r₁ with the rule, so t up to 23, for
   9 ≤ n ≤ 32). The single-copy frontend error follows κ₀ (M13′): 2^-98.81 at t = 22 (bignum-mul's pair table at
   n = 30), 2^-97.82 at t = 23 (divrem's table at n = 30). t = 23 holds from 2^36 bits on (ℓ ≥ 28 or ℓ′ ≥ 29), so
   from n = 29. A layout with a pair table runs two Round 1 projections (the single table's and the pair table's),
@@ -294,26 +295,26 @@ The product relation's sites (M9′), in the M extension's site list (rv64m.md M
 | BitZ | ζ (s elements, if s > 0) | s | ⌈log₂ s⌉ | K |
 | BitZ | GKR layer level = t − 1 .. 0: t − level − 1 + s rounds, then β | 3; 1 | 2; 0 | K |
 | BitZ | post-GKR rounds (t) | 2 | 1 | K |
-| DL-M1 | γ (5 claims): fresh (the word values precede it) | 1 | 0 | K |
+| Next (shared cycle stage) | μ: fresh (the word values precede it; with a pair table it runs with the pair stage's β, M16.2) | 1 | 0 | K |
 
 The fpcheck and BitZ sites transcribe `fpcheck/ledger.rs` (design A, with the combination) and `bitz/ledger.rs`
 (`sites`, Round 1).
 
-**Squeeze runs.** Every site of M9′ is its own run, and DL-M1's γ is fresh. The totals of the M extension in the
-RV64IMAC protocol are **22** multi-site runs for 17 ≤ n ≤ 32 and **21** for 9 ≤ n ≤ 16 (16 for P = 0).
+**Squeeze runs.** Every site of M9′ is its own run, and Next's μ is fresh. The totals of the M extension in the
+RV64IMAC protocol are **15** multi-site runs for 17 ≤ n ≤ 32 and **14** for 9 ≤ n ≤ 16 (14 for P = 0; rv64m.md M13).
 
 **ΣL (without κ₀).** M9′ contributes, for the full operation set:
 - fpcheck: 4ℓ + 2;
 - BitZ: Λ(t, s) = s + 3·(t(t − 1)/2 + t·s) + 3t.
 
 The frontend's closed forms in the RV64IMAC protocol (rv64imac.md C7), for 17 ≤ n ≤ 32:
-- for 9 ≤ ℓ ≤ min(n − 1, 22) (t = 17, s = ℓ − 9): **103n + 81ℓ + 562 + 2·[ℓ ≥ n − 4]**;
-- for every 1 ≤ ℓ ≤ n − 1: 103n + 29ℓ + 571 + Λ(t, s) + 2·[ℓ ≥ n − 4] at the t rule's shape.
+- for 9 ≤ ℓ ≤ min(n − 1, 22) (t = 17, s = ℓ − 9): **71n + 63ℓ + 493 + 2·[ℓ ≥ n − 4]**;
+- for every 1 ≤ ℓ ≤ n − 1: 71n + 11ℓ + 502 + Λ(t, s) + 2·[ℓ ≥ n − 4] at the t rule's shape.
 
-An operation set without a division has ΣL − 4, and P = 0 has 103n + 428. At n = 22, ℓ = 20 ΣL = 4450. κ₀ is
+An operation set without a division has ΣL − 4, and P = 0 has 71n + 406. At n = 22, ℓ = 20 ΣL = 3317. κ₀ is
 reported apart (2^-103.75 at t = 17). The ledger enumerates and checks every site, every run and these totals
-(`docs/security/artifacts/ledger_bitz.py` and `docs/security/artifacts/ledger-bitz.json` for the product relation's sites, `docs/security/artifacts/ledger_rv64imac.py`
-and `docs/security/artifacts/ledger-rv64imac.json` for the totals); `crates/binary-jolt/tests/fs_census_rv64imac.rs` checks the implemented
+(`docs/security/artifacts/ledger_bitz.py` and `docs/security/artifacts/ledger-bitz.json` for the product relation's sites, `docs/security/artifacts/ledger_rv64imac_shared.py`
+and `docs/security/artifacts/ledger-rv64imac-shared.json` for the totals); `crates/binary-jolt/tests/fs_census_rv64imac.rs` checks the implemented
 verifier against it site by site.
 
 ## M14′. Test obligations
@@ -387,7 +388,7 @@ Modules: `mtable_pair` (the table), `mstages::{pair_prove, pair_verify}` (the st
   (232 + 32 + 208 < 512). So N ∈ {2^(n+1), 2^(n+2)}, as without a pair table; the PCS rows are those of M17 and M17′.
   **No PCS row, SIS instance or catalog entry is added.**
 
-### M16.2 The single table's product; the pair stage (after M9′, before DL-M1)
+### M16.2 The single table's product; the pair stage (after M9′, before the shared cycle stage)
 
 **The single table's BitZ shape.** With a pair table, M9′ on the single table uses t = min(t_rule, max(8, ℓ)) and
 s = ℓ + 8 − t (`mstages::single_bitz_params`; t_rule M12′'s t at 2^(ℓ + 8) bits; the label carries t and s): at least
@@ -412,11 +413,12 @@ Both parties, with a pair table, after M9′'s word values:
    - PW(f, r ‖ β) = (1 + β)·v_lo + β·v_hi;
    - PK(ρ_k, r ‖ β) = (1 + β)·eq(ρ_k, MUL) + β·eq(ρ_k, MULHU).
 
-DL-M1's γ follows β with no message: one squeeze run of loss 2 at 1 bit.
+Next's μ (the shared cycle stage's first site, README 5.9.1) follows β with no message: one squeeze run of loss 2 at
+1 bit.
 
 ### M16.3 The single table's row merge; the M Router, coverage and Trees M over two tables
 
-- **Row merge** (after DL-M2, with a pair table and ℓ ≤ n − 3; `mstages::row_merge`, `merge_rows_prove`). The single
+- **Row merge** (after RAM Twist with DL-M2, README 5.9.5, with a pair table and ℓ ≤ n − 3; `mstages::row_merge`, `merge_rows_prove`). The single
   table's Router claims B̃_i(ρ_i, r_i) = v_i (blocks MX, MY, MW, MCc, MK; the row points of M-Spartan, DL-M1 and DL-M2)
   go to one row point:
   1. draw γ ∈ K^k (k claims; DL-M2's last κ precedes it with no message, one squeeze run of loss 4 + 1 at 3 bits);
@@ -441,8 +443,9 @@ DL-M1's γ follows β with no message: one squeeze run of loss 2 at 1 bit.
 - **e_p.** After DL-B's κ_4, the prover sends e_p = Σ_j W_p(j)·eq(r_t, τ′(j)), the pair table's part of the t
   phase's final value e_t (W_p the pair table's row weight). The single table's weighted address claim has value
   e_t − e_p, the pair table's e_p.
-- **Trees M.** The single table's tree (rv64m.md M10), then the pair table's on the n low bits of P.T with row
-  weight W_p at its root (`tree::prove_weighted` on `Circuit::pair_table`). Its n leaf claims join Mosaic (87 + 2n
+- **Trees M.** The single table's tree (rv64m.md M10) and the pair table's on the n low bits of P.T with row
+  weight W_p at its root (`tree::prove_weighted` on `Circuit::pair_table`), both in the lockstep batch with Trees B
+  (README 5.9.7). Its n leaf claims join Mosaic (87 + 2n
   claims for the full set in the RV64IMAC protocol).
 
 ### M16.4 Soundness
@@ -494,7 +497,7 @@ and is caught there (rv64m.md, M9′).
 7. **The two-table Router and e_p.** The t phase proves the batched claim on Σ over both tables; a false routed
    claim (or false coverage) makes e_t false outside the Router's losses (rv64m.md M7; the t phase's degree is the
    same). e_p is a message: if e_t is false, e_t − e_p or e_p is false, and the tree of that table rejects (the
-   weighted root's argument, rv64m.md M7, per table). No challenge, no loss; e_p makes Trees M's first γ fresh.
+   weighted root's argument, rv64m.md M7, per table). No challenge, no loss; e_p makes the register Twist's γ fresh.
 8. **Binding of ℓ′** (M16.1): absorbed before the first challenge, so the prover cannot pick ℓ′ after a challenge.
 
 **Per query.** Every new site is within 2^-128 (`docs/security/artifacts/ledger_bitz.py`, exact): the pair fpcheck (F_p), the pair BitZ (seed: κ₀
@@ -512,28 +515,32 @@ Sites with a pair table:
 | pair BitZ | seed, ζ, GKR layers t − 1 .. 1, betas | as M9′ | as M9′ | K |
 | pair BitZ | GKR layer 0: column rounds (s) | 4 | 2 | K |
 | pair BitZ | post-GKR rounds (t) | 3 | 2 | K |
-| pair stage | β, then DL-M1's γ in its run | 1 + 1 | 1 | K |
+| pair stage | β, then Next's μ in its run | 1 + 1 | 1 | K |
 | row merge | γ (k: the single table's Router claims; in DL-M2's last κ run), then ℓ rounds of degree 2 | 1; 2 | 0; 1 | K |
 | DL-B + Router | γ: 4 more elements (PX, PY, PW, PK) | 1 | 0 | K |
-| Trees M | first γ: fresh (e_p precedes it) | 1 | 0 | K |
-| Trees M pair | tree D = 2^⌈log₂ n⌉ on ℓ′ rows (as Trees M) | 1, 3, 1 | 0, 2, 1 | K |
+| register Twist | γ: fresh (e_p precedes it) | 1 | 0 | K |
+| Trees B and M | the pair table's tree (D = 2^⌈log₂ n⌉ on ℓ′ rows) in the lockstep (README 5.9.7): one more γ and σ element per step; N_s counts its ℓ′ while it is active | 1, 3, 1 | 0, 2, 1 | K |
 | Mosaic | α: n more elements; rounds n_G of the layout with P.T | 1; 2 | 0; 1 | K |
 
-**Runs.** Against the M extension without a pair table: −1 (κ_4 and Trees M's γ), +1 (β and DL-M1's γ), +1 (DL-M2's
-last κ and the row merge's γ), + ⌈log₂ n⌉ − 1 (the pair tree): **27** multi-site runs for 17 ≤ n ≤ 32 and **25** for
-9 ≤ n ≤ 16, one fewer without the row merge (ℓ > n − 3).
+**Runs.** Against the M extension without a pair table: +1 (β and Next's μ), −1 (DL-B's κ_4 and the register Twist's
+γ: e_p comes between), +1 (DL-M2's last κ and the row merge's γ); the pair tree adds no run (it is in the Trees B and M
+lockstep): **16** multi-site runs for 17 ≤ n ≤ 32 and **15** for 9 ≤ n ≤ 16, one fewer without the row merge
+(ℓ > n − 3).
 
 **ΣL (without the κ₀'s).** The pair stage adds fpcheck's 4ℓ′ − 2, BitZ's 2s + 3·(t(t − 1)/2 + t·s) + 4t and β's 1:
 **57ℓ′ − 55** at t = 17 (10 ≤ ℓ′ ≤ 23 under the shipped profile: the pair table's 2^(ℓ′ + 7) bits reach the t rule's
 t = 18 at ℓ′ = 24, M12′, where the pair stage adds 1354, not 1313; from there BitZ's term is taken at the t rule's
-shape, as the ledger's `pair_loss(ℓ′, TRule)` does). The pair tree adds 40 + 15ℓ′ (D = 32) and the row merge 1 + 2ℓ
-(while ℓ ≤ n − 3). For 17 ≤ n ≤ 32, ℓ ≤ n − 3 and 10 ≤ ℓ′ ≤ 23: **ΣL = ΣL_M9′(n, ℓ) − 2·[ℓ ≥ n − 4] + 2·(n_G − n − 8) + 72ℓ′ + 2ℓ − 14**
+shape, as the ledger's `pair_loss(ℓ′, TRule)` does). The pair tree, in the lockstep, adds 6·max(0, ℓ′ − ℓ) (its rounds
+beyond Trees M's in steps 3 and 4, D = 32; its γ and σ are elements of the steps' sites) and the row merge 1 + 2ℓ
+(while ℓ ≤ n − 3). For 17 ≤ n ≤ 32, ℓ ≤ n − 3 and 10 ≤ ℓ′ ≤ 23:
+**ΣL = ΣL_M9′(n, ℓ) − 2·[ℓ ≥ n − 4] + 2·(n_G − n − 8) + 57ℓ′ + 2ℓ − 54 + 6·max(0, ℓ′ − ℓ)**
 (2ℓ + 1 less for ℓ > n − 3), n_G of the layout with P.T and ΣL_M9′'s BitZ term s + 3·(t(t − 1)/2 + t·s) + 3t taken at
 the single table's shape (100 less at ℓ = 8, none from ℓ = 17 on). At bignum-mul 115000's shape (n = 24, ℓ = 8,
 ℓ′ = 22, P = {MUL, MULHU}), with both seeds (t = 8 and 17), the single-copy interactive error is 2^-103.75. The ledger
 checks every site and run for P ∈ {full set, {MUL, MULHU}}, 9 ≤ n ≤ 32, L_MIN ≤ ℓ ≤ n − 1, L_MIN ≤ ℓ′ ≤ n, and the
 closed form, at r₁ = 17 and at every admitted r₁ ∈ [12, 20] with the t rule, every run within 2^-128 per query
-(`docs/security/artifacts/ledger_bitz.py`; `docs/security/artifacts/ledger_rv64imac.py` with the t rule); `docs/security/artifacts/ledger-bitz.json` lists
+(`docs/security/artifacts/ledger_bitz.py` for the pair stage's sites; `docs/security/artifacts/ledger_rv64imac_shared.py` for the
+RV64IMAC protocol's order, with the t rule); `docs/security/artifacts/ledger-bitz.json` lists
 bignum-mul's shape for n = 17..24 (`pairs`) and two census configurations with pairs;
 `crates/binary-jolt/tests/fs_census_rv64imac.rs` checks the implemented verifier against both, site by site.
 
@@ -622,12 +629,12 @@ the binding instance of all three rows, and 171.455 at 2^26 and 2^28) and every 
 (`docs/security/artifacts/large-rows/`: catalogs, probe and exact probe); `docs/security/artifacts/large-rows/pcs_sites_large.py`
 rebuilds the site ledger with the same site model as the rows up to 2^26 (its 2^26 entry equals theirs): 575 sites
 at 2^27 (interactive error 2^-115.84) and 665 at 2^28 (2^-115.43), every one ≤ 2^-128 per query with grinding.
-`docs/security/artifacts/ledger_bitz.py` (and `docs/security/artifacts/ledger_rv64imac.py`) checks every frontend site and squeeze run for
+`docs/security/artifacts/ledger_bitz.py` (and `docs/security/artifacts/ledger_rv64imac_shared.py`) checks every frontend site and squeeze run for
 n = 9..32 (every ℓ, every op-set class, and design C for every
 ℓ, ℓ′), so the frontend side of every n ≤ 32 is checked; `docs/security/artifacts/ledger_bitz_large.py` and
 `docs/security/artifacts/ledger_rv64imac_large.py` add the combined figures from n = 25 on: every admitted shape
-has all runs within 2^-128 per query; in the RV64IMAC protocol the single-copy error is 2^-115.17, 2^-115.09 and
-2^-114.82 for an image without M operations at n = 25, 26, 27. The M shapes follow κ₀ at the t rule's shapes (M12′):
+has all runs within 2^-128 per query; in the RV64IMAC protocol the single-copy error is 2^-115.34, 2^-115.26 and
+2^-114.97 for an image without M operations at n = 25, 26, 27. The M shapes follow κ₀ at the t rule's shapes (M12′):
 bignum-mul's (n, 8, ℓ′ = n − 2) at n = 25, 26, 27 (its pair stage at t = 17, 18, 19) has 2^-103.75, 2^-102.76 and
 2^-101.78, and divrem's (n, n − 2) at n = 24, 25, 26 (t = 17, 18, 19) 2^-103.75, 2^-102.77 and 2^-101.78. The rule
 moves BitZ's shape in 217 admitted full-set configurations of 25 ≤ n ≤ 27 (t = 18 … 20), and in each only BitZ's own
@@ -687,7 +694,7 @@ bits per query. `docs/security/artifacts/block-rows/pcs_sites_block.py` prices t
 2^-115.65, 2^-115.35. The frontend side is checked for n ≤ 32 as before; `docs/security/artifacts/ledger_rv64imac_large.py`
 (`docs/security/artifacts/ledger-rv64imac-large.json`) lists the combined figures for 25 ≤ n ≤ 30:
 every admitted shape has all runs within 2^-128 per query; in the RV64IMAC protocol the single-copy error is
-2^-114.87, 2^-114.81 and 2^-114.90 without M operations at n = 28, 29, 30; bignum-mul's (n, 8, ℓ′ = n − 2) at t = 20,
+2^-115.03, 2^-114.96 and 2^-115.08 without M operations at n = 28, 29, 30; bignum-mul's (n, 8, ℓ′ = n − 2) at t = 20,
 21, 22 has 2^-100.79, 2^-99.80, 2^-98.81, divrem's (n, n − 2) at t = 21, 22, 23 has 2^-99.80, 2^-98.81, 2^-97.82. The
 worst admitted layout carries two Round 1 projections (a pair table and a large single table): 2^-97.81 at n = 28
 ((ℓ, ℓ′) = (27, 28), t = 22 twice), 2^-96.82 at n = 29 ((28, 29), t = 23 twice) and 2^-96.81 at n = 30 ((29, 30),

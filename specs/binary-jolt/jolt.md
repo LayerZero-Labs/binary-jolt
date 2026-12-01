@@ -15,7 +15,8 @@ the tested programs. Where this spec and the executor differ, the spec names the
 ## J0. Summary
 
 - **Spec version** `magnetar/jolt`, separator `magnetar/jolt/1`. Two EEI kinds (J4): **kind 0**, the RV64IMAC
-  protocol's EEI unchanged (circuit, table, stages, statement fields), and **kind 1**, the Jolt EEI of this text. Both
+  protocol's EEI unchanged (circuit, table, stages in README 5.9's order, statement fields), and **kind 1**, the
+  Jolt EEI of this text, with its own stage order (J13.2). Both
   carry the PCS **backend byte** (J10; Akita, WHIR, flock) in the parameter-set identity. RV64IMAC-protocol proofs are
   unchanged; a kind-0 proof differs from one only through the identity (version, separator, backend byte).
 - **EEI kind 1** (J5): Jolt's tracer at the pin, bit-exact at instruction boundaries, on Jolt's memory layout from a

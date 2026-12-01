@@ -168,7 +168,7 @@ The pool rule fixes every claim list of the stages. Sections 5.6, 5.8, 5.10.4 an
   1. The prover sends ã_t(ρ″) for each t < d, in increasing t.
   2. The verifier checks c_0 = Σ_{t<d} eq(r_idx, t)·(1 + ρ_t + ã_t(ρ″)) + Σ_{d≤t<D} eq(r_idx, t).
   3. Each ã_t(ρ″) becomes the column claim at (bits(o_t) ‖ ρ″) on the polynomial holding bit a_t: a Mosaic claim if the bit is committed, a pool claim on its block if it is virtual or virtual-defined.
-- **Tree groups.** A tree stage receives a list of address claims, all with n cycle variables, and first merges it (below). It then partitions the merged list by D = 2^⌈log2 d⌉ into groups, keeping list order inside each group, and runs the groups one after another in ascending D. Every group needs D ≥ 2.
+- **Tree groups.** A tree stage receives a list of address claims, all with n cycle variables, and partitions it by D = 2^⌈log2 d⌉ into groups, keeping list order inside each group. Every group needs D ≥ 2. Trees A runs its trees in one lockstep batch (5.9.3), Trees B and the Shout tree have one group each, and with M operations Trees B shares a lockstep batch with Trees M (5.9.7). Kind 1's order (J13.2 of [Jolt compatibility](jolt.md)) first merges the list (below) and runs the groups one after another in ascending D.
 - **Batching inside a group.** The m trees of a group (same D) are batched layer by layer, for l = log2 D … 1:
   1. The verifier samples γ ∈ K^m, one coefficient per tree, also when m = 1 (one site, 0 grinding bits).
   2. One sumcheck proves Σ_j γ_j·c_j, the γ-combination of the m single-tree layer sums of the reduction above ((log2 D − l) + n rounds, degree 3), where c_j is tree j's current claim. It ends at a point (r′_i, r′_u) shared by the group.
@@ -177,7 +177,7 @@ The pool rule fixes every claim list of the stages. Sections 5.6, 5.8, 5.10.4 an
   
   After layer 1 the prover sends the leaf openings tree by tree, each in increasing t. All trees of a group share ρ″ = r′_u of layer 1. Only the trees of one group share sumchecks; trees of different D never do, even where two layers have the same number of variables.
 
-**Merging tree claims.** A tree stage first merges address claims on the same function RA_ρ. Two address claims are on the same function iff they have the same bit columns (as an ordered list) and the same ρ.
+**Merging tree claims (kind 1).** In kind 1's order (J13.2) a tree stage first merges address claims on the same function RA_ρ; the RV64IMAC protocol runs no merge sumcheck (5.9.2). Two address claims are on the same function iff they have the same bit columns (as an ordered list) and the same ρ.
 1. Partition the stage's address-claim list into groups of claims on the same function, in order of first occurrence; inside a group keep list order: claims c_0 … c_{m−1} with cycle points r_c and values v_c.
 2. A group with m = 1 passes through unchanged. Nothing is sent or sampled.
 3. For m ≥ 2, the verifier samples γ_1 … γ_{m−1} ∈ K (one site, 0 grinding bits) and sets γ_0 = 1. One sumcheck over u (n rounds, degree 2, low variable first) proves
@@ -185,11 +185,11 @@ The pool rule fixes every claim list of the stages. Sections 5.6, 5.8, 5.10.4 an
    It ends at r* with final claim e. The prover sends a = R̃A_ρ(r*), and the verifier checks e = (Σ_c γ_c·eq(r_c, r*))·a.
 4. The claim R̃A_ρ(r*) = a, on the same bits and ρ, replaces the group at the position of its first claim.
 
-With these claim lists exactly two groups have m = 2: RAM RA at (r_t, r′) (5.7, Trees A) and register WA at (r_t, r′) (5.6, Trees B). Setting γ_0 = 1 loses nothing: if only c_0 is false the combination is false for every γ, and otherwise it is a nonzero affine function of some γ_c (loss 1).
+With kind 1's claim lists the groups with m = 2 are RAM RA at (r_t, r′) (5.7, Trees A) and register WA at (r_t, r′) (5.6, Trees B). Setting γ_0 = 1 loses nothing: if only c_0 is false the combination is false for every γ, and otherwise it is a nonzero affine function of some γ_c (loss 1).
 
 ### 5.1 Virtual Spartan
 
-This section is self-contained: its inputs are the commitment-bound transcript, and its outputs are the Z_b claims of step 8. The F2^128 rows are bound first, then the cycles (jointly), then the F2 rows ("cycles first" for F2). In characteristic 2 the residual A·B − C is A·B + C.
+This section is self-contained: its inputs are the commitment-bound transcript, and its outputs are the Z_b claims of step 8. With M operations it runs as one batched Spartan with M-Spartan (5.9.6). The F2^128 rows are bound first, then the cycles (jointly), then the F2 rows ("cycles first" for F2). In characteristic 2 the residual A·B − C is A·B + C.
 
 1. Sample τ_u ∈ K^n, τ_2 ∈ K^7 and τ_128 ∈ K^5, as one site of n+12 elements. The F2 row count is ⌈log2 81⌉ = 7 variables.
 2. **F2^128 row phase.** Run a sumcheck over row ∈ {0,1}^5 (5 rounds) of
@@ -211,8 +211,8 @@ This section is self-contained: its inputs are the commitment-bound transcript, 
    Z_b is the claim on block b at (r_y[0..k) ‖ r_u), where 2^k = size_b; padding columns of a block are included in Z_b. Routing (5.0):
    - public.output evaluates to out̃(r_y,low); const evaluates to 1. Neither produces a claim.
    - Direct blocks become Mosaic claims on their components.
-   - virtual.rom0, virtual.rom1 and virtual.rom2 go to Shout; rv1, rv2 and wv go to register Twist; rx goes to the shift Router; ly goes to the load Router; next.* goes to Next.
-   - xa and b go to DL-B; and goes to the bitwise layer of DL-A; ramaddr goes to DL-A; ra1, ra2, wa, mode_guard and static_cause go to DL-C (5.10).
+   - virtual.rom0, virtual.rom1 and virtual.rom2 go to Shout; rv1, rv2 and wv go to register Twist; rx goes to the shift Router; ly goes to the load Router; next.* goes to Next (the last three in the shared cycle stage, 5.9.1).
+   - xa and b go to DL-B; and goes to the bitwise layer (the shared cycle stage, 5.9.1); ramaddr goes to DL-A; ra1, ra2, wa, mode_guard and static_cause go to DL-C (5.10).
 
    No R1CS row reads ramaddr, ra1, ra2, wa or rv2 (they are read by the Twists and the definition layers only). Their Z_b claims are still sent and discharged like the others.
 
@@ -232,7 +232,11 @@ This section is self-contained: its inputs are the commitment-bound transcript, 
 
   The bit points are one site of 6 elements, β_pc ∈ K^4 then β_cause ∈ K^2, and the five claims are appended in the order listed.
 
+The n rounds over u′ are rounds of the shared cycle stage (5.9.1), which also fixes when μ and the boundary points are drawn; kind 1 runs them as a sumcheck of their own (J13.2).
+
 ### 5.3 Universal shift Router
+
+The t rounds of the shift, load and store Routers (5.3–5.5) are rounds of the shared cycle stage (5.9.1); their local rounds and outputs are as below. Kind 1 runs each Router's t rounds right after its local rounds (J13.2).
 
 The relation, with the shift tensor R_sh(o, h, s, i) (`onecycle_router.py`), is
 rx(r_t, r_o) = Σ_{t,h,s,i} eq(r_t, t)·R_sh(r_o, h, s, i)·Q_kind(t, h)·XA(t, i)·E_s(t),
@@ -300,7 +304,7 @@ with h ∈ {0,1}^3, x ∈ {0,1}^6 and E_{a′}(t) = Π_{k<3}(1 + a′_k + offset
      - The verifier checks the final claim against LT̃(r′, r_t)·WA·Σ_q β_q Inc_q.
 - **Outputs.**
   - Mosaic claims, in order: Inc_reg(ν_w ‖ r_t) per write point, then Inc_reg(ν_q ‖ r′) per value point.
-  - Address claims, in order: RA_1(r_t), RA_2(r_t), WA(r_t) (each only if read), then WA(r′), all with ρ = r_k. WA(r_t) and WA(r′) are on the same function and are merged (5.0) in Trees B.
+  - Address claims, in order: RA_1(r_t), RA_2(r_t), WA(r_t) (each only if read), then WA(r′), all with ρ = r_k. WA(r_t) and WA(r′) are two trees of Trees B's D = 8 group (5.9.2).
 
 ### 5.7 RAM Twist
 
@@ -316,7 +320,8 @@ with h ∈ {0,1}^3, x ∈ {0,1}^6 and E_{a′}(t) = Π_{k<3}(1 + a′_k + offset
   2. **Val evaluation.** As in 5.6 with RA, batched with β over the two value points ρ1_o, ρ2_o. The prover sends RA(r_k, r′), then Ĩnc_ram(ρ1_o, r′) and Ĩnc_ram(ρ2_o, r′).
 - **Outputs.**
   - Mosaic claims, in order: PI(ρ1_o ‖ r_k,0..3), PI(ρ2_o ‖ r_k,0..3), Inc_ram(ρ1_o ‖ r′), Inc_ram(ρ2_o ‖ r′).
-  - Address claims, in order: RA(r_t), RA(r′), both on ramaddr with ρ = r_k. They are merged (5.0) in Trees A, and the merged claim is a product tree with L leaves (D = 2^⌈log2 L⌉, 32 for L = 20).
+  - Address claims, in order: RA(r_t), RA(r′), both on ramaddr with ρ = r_k. Trees A combines them into one weighted address claim (5.9.2), a product tree with L leaves (D = 2^⌈log2 L⌉, 32 for L = 20).
+- With M operations DL-M2 is a member of step 1's sumcheck (5.9.5).
 
 ### 5.8 Shout (micro-ROM)
 
@@ -351,25 +356,34 @@ with h ∈ {0,1}^3, x ∈ {0,1}^6 and E_{a′}(t) = Π_{k<3}(1 + a′_k + offset
 
 1. Statement absorption.
 2. Commitment.
-3. Virtual Spartan (5.1).
-4. Next/boundary (5.2).
-5. Shift Router (5.3) and load Router (5.4).
-6. Fresh Inc_ram point and store Router (5.5).
-7. RAM Twist (5.7).
-8. **Trees A** (5.0). Input address claims, in order: the shift Router's Ẽ_σ (bits b[0..5]), the load Router's Ẽ_α (offset), the store Router's Ẽ_α (offset), RAM RA(r_t), RAM RA(r′). Merging joins the two RAM claims. The groups run in ascending D:
-   - D = 4: load offset, store offset (leaf claims: Mosaic);
-   - D = 8: shift amount (leaf claims on virtual.b, to DL-B);
-   - D = 32: merged RAM RA (leaf claims on virtual.ramaddr, to DL-A).
-9. **DL-A** (5.10): the bitwise layer on `and`, then the broadcast layer on {ramaddr}.
-10. **DL-B** (5.10): the broadcast layer on {xa, b}.
-11. Register Twist (5.6).
-12. **Trees B** (5.0). Input: RA_1(r_t), RA_2(r_t), WA(r_t), WA(r′). Merging joins the two WA claims. One group, D = 8: RA_1, RA_2, merged WA (6 leaves each; leaf claims on virtual.ra1, ra2, wa, to DL-C).
-13. **DL-C** (5.10): the broadcast layer on {ra1, ra2, wa, mode_guard, static_cause}.
-14. Shout (5.8), then the Shout product tree (D = 16, one group).
-15. Mosaic batching (7.1–7.2).
-16. PCS opening of G̃(r_G) = v_G (7.3).
+3. Virtual Spartan (5.1); with M operations, one batched Spartan for the CPU and the M table (5.9.6).
+4. [M] The product relation ([the M extension](rv64m.md) M9) and, with a pair table, the pair stage ([BitZ](bitz.md)
+   M16.2).
+5. **Shared cycle stage** (5.9.1): Next (5.2), the shift Router (5.3), the load Router (5.4), the fresh Inc_ram point
+   and the store Router (5.5), the bitwise layer (5.10.3) and [M] DL-M1 (5.9.4), with one sumcheck over their common
+   n cycle variables; then Next's boundary points and [M] DL-M1's κ draws.
+6. RAM Twist (5.7); [M] with DL-M2 inside its read checking (5.9.5), then, with a pair table and ℓ ≤ n − 3, the
+   single table's row merge ([BitZ](bitz.md) M16.3).
+7. **Trees A** (5.9.2, 5.9.3). Input address claims, in order: the shift Router's Ẽ_σ (bits b[0..5]), the load
+   Router's Ẽ_α (offset), the store Router's Ẽ_α (offset), RAM RA(r_t), RAM RA(r′). The two RAM claims are one tree
+   with a combined root weight (5.9.2). The four trees run in one lockstep batch, deepest first (5.9.3):
+   - the RAM tree, D = 32 (leaf claims on virtual.ramaddr, to DL-A);
+   - the shift amount, D = 8 (leaf claims on virtual.b, to DL-B);
+   - the load and store offsets, D = 4 (leaf claims: Mosaic).
+8. **DL-A** (5.10): the broadcast layer on {ramaddr}.
+9. **DL-B** (5.10): the broadcast layer on {xa, b}; [M] with the M Router inside ([the M extension](rv64m.md) M7,
+   which also proves coverage, M8).
+10. Register Twist (5.6).
+11. **Trees B** (5.9.2). Input: RA_1(r_t), RA_2(r_t), WA(r_t), WA(r′), not merged: one group, D = 8, of four trees
+    (6 leaves each; leaf claims on virtual.ra1, ra2, wa, to DL-C). [M] Trees M and, with a pair table, the pair
+    table's tree run in one lockstep batch with it (5.9.7).
+12. **DL-C** (5.10): the broadcast layer on {ra1, ra2, wa, mode_guard, static_cause}.
+13. Shout (5.8), then the Shout product tree (D = 16, one group).
+14. Mosaic batching (7.1–7.2).
+15. PCS opening of G̃(r_G) = v_G (7.3).
 
-The M extension inserts its stages (the M Router after the load Router, the M table's Spartan, definition layers, coverage reduction, BitZ and Trees M) as [the M extension](rv64m.md) and [BitZ](bitz.md) specify.
+Stages and members marked [M] run only for an image with M operations ([the M extension](rv64m.md) M11 and M15,
+[BitZ](bitz.md) M16 give their claim lists). Kind 1 has its own order (J13.2 of [Jolt compatibility](jolt.md)).
 
 Every stage consumes only claims produced earlier. Every claim is absorbed before the coefficients that batch it.
 
@@ -377,102 +391,117 @@ Every stage consumes only claims produced earlier. Every claim is absorbed befor
 
 | Stage | Takes claims from | Produces claims for |
 | --- | --- | --- |
-| Spartan | — | Mosaic, Next, Routers, DL-A, DL-B, DL-C, register Twist, Shout |
-| Routers | Spartan (rx, ly) | Shout (Q), DL-B (XA), Trees A (E), RAM Twist (ramrv), register Twist (store rv2), Mosaic |
-| RAM Twist | Routers | Mosaic, Trees A |
-| Trees A | Routers, RAM Twist | Mosaic (offset bits), DL-B (b[0..5]), DL-A (ramaddr bits) |
-| DL-A | Spartan (and, ramaddr), Trees A | DL-B (xa, b), Shout (rom0), Mosaic (carry[3..22], memory_access) |
-| DL-B | Spartan, shift Router, Trees A, DL-A | register Twist (rv1, rv2), Shout (rom0) |
+| Spartan | — | Mosaic, the shared cycle stage (next.*, rx, ly, and), DL-A, DL-B, DL-C, register Twist, Shout |
+| Shared cycle stage | Spartan (next.*, rx, ly, and) | Mosaic (Next, boundary, Inc_ram, memory_access), Shout (Q), DL-B (XA; the bitwise layer's xa, b), Trees A (E), RAM Twist (ramrv), register Twist (store rv2) |
+| RAM Twist | shared cycle stage (ramrv) | Mosaic, Trees A |
+| Trees A | shared cycle stage (E), RAM Twist | Mosaic (offset bits), DL-B (b[0..5]), DL-A (ramaddr bits) |
+| DL-A | Spartan (ramaddr), Trees A | DL-B (xa, b), Shout (rom0), Mosaic (carry[3..22], memory_access) |
+| DL-B | Spartan, shared cycle stage (XA, bitwise xa, b), Trees A, DL-A | register Twist (rv1, rv2), Shout (rom0) |
 | Register Twist | Spartan, store Router, DL-B | Mosaic, Trees B |
 | Trees B | register Twist | DL-C (ra1, ra2, wa bits) |
 | DL-C | Spartan, Trees B | Shout (rom0, rom3), Mosaic (static_trap, mem_fault, halt, we) |
-| Shout and its tree | Spartan, Routers, DL-A, DL-B, DL-C | Mosaic (pc[0..15]) |
+| Shout and its tree | Spartan, shared cycle stage (Q), DL-A, DL-B, DL-C | Mosaic (pc[0..15]) |
 
-#### 5.9.1 Shared cycle rounds for raw RV64IMAC
-
-An optional raw RV64IMAC schedule, for every operation set, shortens the stage chain. It uses
-`magnetar/rv64imac/shared-cycles` as the spec version in the parameter-set digest, so a proof under one schedule never
-verifies under the other. The verifier selects the schedule. It changes three places; every other stage, the commitment
-layout, the execution statement and the boundary conditions are as in 5.9.
-
-**1. Shared cycle rounds (replaces entries 4–6 and DL-A's bitwise layer).**
-1. Draw Next's three batching coefficients. Run the shift, load and store Router local rounds in that order, including
-   the store Router's fresh increment point and claim before its local rounds, then the bitwise layer's 6 bit rounds
-   (5.10.3 step 2, the bit variables only). Each leaves one claim on a sum over the same n cycle variables as Next.
-2. Draw five independent coefficients γ over K, in Next, shift, load, store, bitwise order, after all five starting
-   claims are fixed by the transcript. Run one sumcheck of degree at most five on their weighted sum, with three
-   grinding bits per round. Members of lower degree contribute zero coefficients above their degree (the compressed
-   messages of 5.0 are linear in the round polynomial and the running claim, so the batch's message is the γ-weighted
-   sum of the members').
-3. Send the shift, load, store and bitwise (x̃a, b̃) terminal values, then Next's, at the common cycle point. The verifier
-   checks the weighted terminal identity, each term the terminal expression of its own reduction. Route every resulting
-   claim to its original consumer; the bitwise layer's xa and b claims enter the pool right after the Routers' claims
-   (so DL-B's list holds them before the claims of later stages). Draw the Next boundary points after the terminal values
-   (3 grinding bits without M operations, where RAM Twist's γ follows them with nothing absorbed between; 2 with M
-   operations).
-
-Soundness: for fixed starting claims and summands, a nonzero vector of claim errors cancels with probability at most
-1/|K| over γ; each shared round loses at most 5/|K|.
-
-**2. Trees without merge sumchecks.**
-- Trees A: the verifier draws γ ∈ K (one site, 1 grinding bit: the lockstep's first γ follows it with nothing absorbed
-  between, so it heads a squeeze run of loss 2, [fiat-shamir.md](fiat-shamir.md) "Shared-cycle schedule"). RAM Twist's two RA claims (at r_t and r′, same bits and
-  ρ) become one weighted address claim Σ_u (eq(r_t, u) + γ·eq(r′, u))·RA_ρ(u) = v_t + γ·v′, whose tree's root layer uses
-  that weight (the general root weight of the M extension's R6). As for the merge (5.0), if only the first claim is false
-  the combination is false for every γ, otherwise it is a nonzero affine function of γ (loss 1).
-- Trees B: the two WA claims are not merged; they are two trees of the D = 8 group.
-
-**3. Lockstep tree batches (Trees A).** Every Trees A tree (the RAM tree above, the shift amount, the load and store
-offsets) runs in one batch, ordered by D descending (stable). At step s = 0, 1, … every tree with log2 D > s is s layers
-below its root, so it has s index variables and n cycle variables: one sumcheck per step (degree 3, the group batching
-of 5.0 with one γ per active tree, then the child pairs and one σ per active tree) serves every active tree. A tree whose
-last layer was step s opens its leaves (5.0 "Leaf opening") at the start of step s + 1, before that step's γ; the deepest
-trees open theirs after the last step. With equal D this is exactly the group batching of 5.0. Each tree's reduction is
-the one of 5.0, so the soundness loss per step is 3/|K| per round, as for a group.
-
-**4. The M block (with M operations).** The input-free M stages, M-Spartan (5a, batched with CPU Spartan: paragraph 6), the product relation (5b) and the
-pair table's stage ([BitZ](bitz.md) M16), run right after CPU Spartan, before the shared stage. DL-M1 (5c) is then a
-member of the shared batch: its γ draw (1 grinding bit: it heads a squeeze run with the batching coefficients) runs
-after the bitwise layer's bit rounds, its coefficient comes last among the
-batching coefficients, and its source values are sent after the bitwise layer's; its κ draws come after Next's boundary
-points; its output claims enter the pool right after the bitwise layer's. DL-M1 sums over the M table's ℓ < n row
-variables, so it is **zero-extended**: the member is Π_{j<n−ℓ}(1 + y_j)·g(x) over n variables, the n − ℓ padding
-variables bound first. Its claim is unchanged (Σ_y Π(1 + y_j) = 1); during the padding rounds its round polynomial is
-P·c·(1 + X) with P = Π(1 + r_j) over the padding challenges so far (compressed: c0 = P·c); afterwards its messages are
-scaled by P, and its terminal value is P·(its final value at the last ℓ shared challenges). (Scaling the claim by
-2^{n−ℓ}, the usual padding over large-characteristic fields, would be 0 in K.) A zero-extended member is a sumcheck of the
-same degree over n variables, so the loss per round is unchanged.
-
-**5. DL-M2 inside RAM Twist's read checking.** DL-M2 (5d) takes its claims from the pool right after the shared stage
-and joins RAM Twist's read-checking sumcheck (5.7 step 1, n + L rounds) as a member zero-extended by its first
-n + L − ℓ variables. Order: DL-M2's γ draw; the member's coefficient β (one site, 1 grinding bit: it heads a squeeze run with RAM Twist's γ); RAM Twist's γ and
-rounds, the batch's message being RAM Twist's plus β times the member's (scaled by its padding factor as above), the L
-address rounds now at degree 3 (grinding as for degree 3); RAM Twist's terminal values and PI values; DL-M2's source
-values; then Val evaluation (5.7 step 2) and DL-M2's κ draws. The verifier checks one final identity: RAM Twist's
-read-checking expression plus β·Π_{j<n+L−ℓ}(1 + r_j)·(DL-M2's final value at the last ℓ challenges). β is drawn after
-DL-M2's claim and before RAM Twist's γ: if RAM Twist's inputs are wrong the batched claim's error is a nonzero affine
-function of RAM Twist's γ, otherwise it is β times DL-M2's error (loss 2 in total). DL-M2's output claims enter the pool
-and the Mosaic list right after RAM Twist's read checking and Val evaluation complete, before RAM Twist's own Mosaic
-claims; the row merge then follows.
-
-**Mosaic list under this schedule (normative order).** CPU Spartan's direct Z_b; with M operations M-Spartan's (the
-batched Spartan's second instance, paragraph 6) and the pair table's committed claims; Next and boundary; DL-M1's committed claims (with M operations); the store Router's
-(Inc_ram, memory_access); DL-M2's committed claims (with M operations); RAM Twist's; then the remaining items of R 7.2 in
-their order (Trees A leaves in the lockstep's opening order — the D = 4 trees, the D = 8 tree, then the RAM tree —, DL-A,
-DL-B, the M Router's D.rest0, register Twist, then paragraph 7's lockstep batch in its opening order (Trees B, whose
-leaf claims are virtual, then Trees M and the pair table's tree), DL-C, Shout and its tree). It differs from the separate schedule's list ([the M extension](rv64m.md) M11) by the M-Spartan claims preceding Next's,
-DL-M1's and DL-M2's claims moving to the positions above, and (with M operations, paragraph 7) Trees M's and the pair
-table's tree's leaf claims moving from right after D.rest0 to right after register Twist's claims.
+**Mosaic list (normative order).** Claims are appended in production order: CPU Spartan's direct Z_b; [M] M-Spartan's
+(the batched Spartan's second instance, 5.9.6); Next and boundary; [M] DL-M1's committed claims; the store Router's
+(Inc_ram, memory_access); [M] DL-M2's committed claims; RAM Twist's; Trees A's leaf claims in the lockstep's opening
+order (the D = 4 trees; the D = 8 and RAM trees' leaf claims are virtual); DL-A's; [M] the M Router's D.rest0;
+register Twist's; [M] Trees M's and the pair table's tree's leaf claims (5.9.7; Trees B's are virtual); DL-C's; the
+Shout tree's. 7.2 and [the M extension](rv64m.md) M11 list them claim by claim.
 
 Losses are written over |K|; the challenges are drawn from the challenge set S of [fiat-shamir.md](fiat-shamir.md), so
 each bound reads with |S| in place of |K|.
 
-**6. One Spartan for the CPU and the M table (with M operations).** CPU Spartan (5.1: n cycle variables, 7 F2 and 5
-F2^128 row variables, 10 z variables) and M-Spartan ([the M extension](rv64m.md) M6: ℓ < n row variables, 8, 4 and 11)
-run as one batched Spartan at CPU Spartan's place. Each instance keeps its own τ, λ, ρ, points and outputs; every
-sumcheck phase of the two runs as one sumcheck over the larger instance's variables, the smaller zero-extended (padding
-variables bound first, as in paragraph 4: during padding its round polynomial is P·c·(1 + X), afterwards its messages and
-terminal are scaled by P = Π(1 + r_j)). The transcript, in order:
+**Zero-extension.** A sumcheck member over k variables joins a sumcheck over N > k variables **zero-extended**: the
+member is Π_{j∈pad}(1 + y_j)·g(x) over the N variables, with N − k padding variables at stated positions. Its claim is
+unchanged (Σ_y Π(1 + y_j) = 1 for each padding variable). During a padding round its round polynomial is P·c·(1 + X),
+with c its claim and P = Π(1 + r_j) over the padding challenges so far (compressed: c0 = P·c); in its own rounds its
+messages are scaled by P, and its terminal value is P times its final value at its own challenges. (Scaling the claim
+by 2^{N−k}, the usual padding over large-characteristic fields, would be 0 in K.) A zero-extended member is a
+polynomial of the same degree over the N variables whose sum is the member's, so each round loses at most degree/|K|
+whatever P is: a challenge r_j = 1 makes P = 0, which removes the member from the rest of the sumcheck; that is one
+event of the round's polynomial identity, already inside the round's bound, and no step divides by P.
+
+#### 5.9.1 Shared cycle stage
+
+Next (5.2), the shift Router (5.3), the load Router (5.4), the store Router (5.5) and the bitwise layer (5.10.3) each
+end in a sum over the same n cycle variables. They run their cycle rounds as one sumcheck; every other part of each
+reduction (its relation, local rounds, terminal values and outputs) is its section's.
+1. Draw Next's three batching coefficients μ. Run the shift, load and store Router local rounds in that order, the
+   store Router's fresh increment point ν and its claim Ĩnc_ram(ν_t, ν_o) before its local rounds, then the bitwise
+   layer's 6 bit rounds (5.10.3 step 2, the bit variables only). Each leaves one claim on a sum over the n cycle
+   variables.
+2. Draw five independent coefficients over K, in Next, shift, load, store, bitwise order (six with M operations,
+   DL-M1's last, 5.9.4), after all starting claims are fixed by the transcript. Run one sumcheck of degree at most
+   five on their weighted sum (n rounds, low variable first), with three grinding bits per round. Members of lower
+   degree contribute zero coefficients above their degree (the compressed messages of 5.0 are linear in the round
+   polynomial and the running claim, so the batch's message is the weighted sum of the members').
+3. Send the shift, load, store and bitwise (x̃a, b̃) terminal values, [M] DL-M1's source values, then Next's, at the
+   common cycle point. The
+   verifier checks the weighted terminal identity, each term the terminal expression of its own reduction. Every
+   resulting claim goes to its consumer (5.2–5.5, 5.10.3). The pool receives Q_kind, XA, Q_ld, then the bitwise
+   layer's xa and b, then [M] DL-M1's output claims, then Q_st; the Mosaic list receives Next's claims, [M] DL-M1's
+   committed claims, then Inc_ram(ν) and memory_access.
+4. Draw Next's boundary points (5.2) after the terminal values: 3 grinding bits without M operations, where RAM
+   Twist's γ follows them with nothing absorbed between (loss 4 + 1); 2 with M operations, where DL-M1's κ draws
+   follow.
+
+*Soundness.* For fixed starting claims and summands, a nonzero vector of claim errors cancels with probability at most
+1/|K| over the coefficients; each shared round loses at most 5/|K| (the store Router's t phase has degree 5). The
+terminal identity uses only values absorbed before any later challenge, and a false term is a false claim of its own
+reduction's outputs, caught by their consumers.
+
+#### 5.9.2 Trees without merge sumchecks
+
+- Trees A: the verifier draws γ ∈ K (one site, 1 grinding bit: the lockstep's first γ follows it with nothing absorbed
+  between, so it heads a squeeze run of loss 2, [fiat-shamir.md](fiat-shamir.md) "Squeeze runs"). RAM Twist's two RA
+  claims (at r_t and r′, same bits and ρ) become one weighted address claim
+  Σ_u (eq(r_t, u) + γ·eq(r′, u))·RA_ρ(u) = v_t + γ·v′, whose tree's root layer uses that weight (the weighted root
+  layer of [the M extension](rv64m.md) M10). If only the first claim is false the combination is false for every γ,
+  otherwise it is a nonzero affine function of γ (loss 1).
+- Trees B: the two WA claims are two trees of the D = 8 group.
+
+#### 5.9.3 Lockstep tree batch (Trees A)
+
+Every Trees A tree (the RAM tree above, the shift amount, the load and store offsets) runs in one batch, ordered by D
+descending (stable). At step s = 0, 1, … every tree with log2 D > s is s layers below its root, so it has s index
+variables and n cycle variables: one sumcheck per step (degree 3, the group batching of 5.0 with one γ per active tree,
+then the child pairs and one σ per active tree) serves every active tree. A tree whose last layer was step s opens its
+leaves (5.0 "Leaf opening") at the start of step s + 1, before that step's γ; the deepest trees open theirs after the
+last step. With equal D this is exactly the group batching of 5.0. Each tree's reduction is the one of 5.0, so the
+soundness loss per step is 3/|K| per round, as for a group.
+
+#### 5.9.4 The M block and DL-M1 (with M operations)
+
+The input-free M stages, M-Spartan ([the M extension](rv64m.md) M6, batched with CPU Spartan: 5.9.6), the product
+relation (M9) and the pair table's stage ([BitZ](bitz.md) M16), run right after CPU Spartan, before the shared cycle
+stage; the M table is committed before every challenge, so their inputs are fixed. DL-M1 ([the M extension](rv64m.md)
+M10) is then a member of the shared cycle stage: its γ draw (1 grinding bit: it heads a squeeze run with the batching
+coefficients) runs after the bitwise layer's bit rounds, its coefficient comes last among the batching coefficients,
+and its source values are sent after the bitwise layer's terminal values; its κ draws come after Next's boundary
+points; its output claims enter the pool right after the bitwise layer's. DL-M1 sums over the M table's ℓ < n row
+variables, so it is zero-extended by its first n − ℓ variables (5.9).
+
+#### 5.9.5 DL-M2 inside RAM Twist's read checking (with M operations)
+
+DL-M2 ([the M extension](rv64m.md) M10) takes its claims from the pool right after the shared cycle stage and joins
+RAM Twist's read-checking sumcheck (5.7 step 1, n + L rounds) as a member zero-extended by its first n + L − ℓ
+variables (5.9). Order: DL-M2's γ draw; the member's coefficient β (one site, 1 grinding bit: it heads a squeeze run
+with RAM Twist's γ); RAM Twist's γ and rounds, the batch's message being RAM Twist's plus β times the member's (scaled
+by its padding factor), the L address rounds at degree 3 (grinding as for degree 3); RAM Twist's terminal values and PI
+values; DL-M2's source values; then Val evaluation (5.7 step 2) and DL-M2's κ draws. The verifier checks one final
+identity: RAM Twist's read-checking expression plus β·Π_{j<n+L−ℓ}(1 + r_j)·(DL-M2's final value at the last ℓ
+challenges). β is drawn after DL-M2's claim and before RAM Twist's γ: if RAM Twist's inputs are wrong the batched
+claim's error is a nonzero affine function of RAM Twist's γ, otherwise it is β times DL-M2's error (loss 2 in total).
+DL-M2's output claims enter the pool and the Mosaic list right after RAM Twist's read checking and Val evaluation
+complete, before RAM Twist's own Mosaic claims; the row merge then follows.
+
+#### 5.9.6 One Spartan for the CPU and the M table (with M operations)
+
+CPU Spartan (5.1: n cycle variables, 7 F2 and 5 F2^128 row variables, 10 z variables) and M-Spartan
+([the M extension](rv64m.md) M6: ℓ < n row variables, 8, 4 and 11) run as one batched Spartan. Each instance keeps its
+own τ, λ, ρ, points and outputs; every sumcheck phase of the two runs as one sumcheck over the larger instance's
+variables, the smaller zero-extended (5.9; padding variables bound first). The transcript, in order:
 1. τ_CPU (n + 12 elements, ⌈log2(n + 12)⌉ grinding bits), then τ_M (ℓ + 12 elements, ⌈log2(ℓ + 12)⌉ bits).
 2. F2^128 row phase: 5 rounds (degree 3, 2 bits) of the sum of the two instances' row-phase sums (5.1 step 2), M's
    zero-extended by its first row variable, on the claim 0 + 0. The prover sends c_M, M's row-phase claim at its row
@@ -492,16 +521,10 @@ terminal are scaled by P = Π(1 + r_j)). The transcript, in order:
 9. The CPU's Z_b, then M's (5.1 step 9 per instance, each with its own const and public blocks); the verifier checks the
    final value against P_CPU·W̃_CPU·z̃_CPU at r_y,1.. plus W̃_M·z̃_M at r_y.
 
-The CPU's claims, then M's, are routed as before: they enter the pool and the Mosaic list in the order they had when
-M-Spartan ran right after CPU Spartan (nothing is routed between the two), so every consumer receives the same claim
-list. The 4 + ℓ + 7 + 10 = ℓ + 21 rounds of the smaller instance in each phase are saved, and M-Spartan is no longer a
-stage of its own.
+The CPU's claims, then M's, enter the pool and the Mosaic list (nothing is routed between the two).
 
-*Soundness.* Every round has the degree of the phase it is in (3, or 2 for the inner phase); a zero-extended member is a
-polynomial of the same degree over the batch's variables whose sum is the member's (Σ_y Π(1 + y_j) = 1 for each
-padding variable), so each round loses at most degree/|K| whatever P is (a challenge r_j = 1 makes P = 0, which removes
-the member from the rest of the phase: that is one event of the round's polynomial identity, already inside the round's
-bound, and no step divides by P). For a false statement:
+*Soundness.* Every round has the degree of the phase it is in (3, or 2 for the inner phase), and a zero-extended member
+loses nothing beyond its round's bound (5.9). For a false statement:
 - *τ.* Each instance's zero-check H_X(τ_X) = Σ_x eq(τ_X, x)·R_X(x) of its F2^128 relation is the multilinear extension of
   its residuals R_X. Both relations have a padding row (23 < 2^5 and 14 < 2^4 rows; prover and verifier check this),
   where R_X vanishes at every cycle, so a nonzero H_X is not constant. If H_M ≠ 0 then for any τ_CPU,
@@ -514,51 +537,47 @@ bound, and no step divides by P). For a false statement:
 - *Step 3.* With the errors δ_X = (claimed c_X) − (true row value of X) and H2_X the F2 zero-check of X at τ_X, the batched
   cycle claim's error is (λ_CPU·H2_CPU + δ_CPU) + β_cyc·(λ_M·H2_M + δ_M), a polynomial of total degree 2 in the site's
   three elements, which are drawn after everything it depends on is absorbed; it is the zero polynomial only if every
-  H2_X and δ_X vanishes. Loss 2 (1 grinding bit); this replaces the two λ sites of loss 1.
+  H2_X and δ_X vanishes. Loss 2 (1 grinding bit).
 - *Cycle phase.* Loss 3 per round. Its terminal identity uses only the values of step 5, which are absorbed before
   β_F2; if the identity holds with a wrong value, either S_2,X is wrong, and the F2 row phase starts from a false claim
   except with probability 1/|K| over β_F2 (drawn after both S_2), or an (a, b, c)_128,X is wrong and enters the inner
   claim below.
 - *F2 row phase.* Loss 3 per round; its terminal values (step 7) are absorbed before ρ.
 - *Inner phase.* The claim Σ ρ·v over the twelve values is false except with probability 1/|K| if any value is wrong
-  (one site of loss 1, replacing the two ρ sites); loss 2 per round; the Z_b values are absorbed before any later
-  challenge and become the claims of 5.1 step 9, which later stages discharge.
+  (one site of loss 1); loss 2 per round; the Z_b values are absorbed before any later challenge and become the claims
+  of 5.1 step 9, which later stages discharge.
 - No step uses integer arithmetic or scales by 2^k: the padding factors are products of (1 + r_j), the coefficients are
   challenges or 1.
-- The schedule binding of this section (the spec version in the parameter-set digest) is unchanged, so a proof of one
-  schedule never verifies under the other.
-In total the batched Spartan has the losses of the two Spartans minus the removed rounds' (12 + 3ℓ + 21 + 20 = 3ℓ + 53),
-plus β_F2's 1, minus one ρ site's 1: ΣL is lower by 3ℓ + 53.
+In total the batched Spartan has ΣL = (n + 12) + (ℓ + 12) + 15 + 2 + 3n + 1 + 24 + 1 + 22 = 4n + ℓ + 89.
 
 *Completeness.* Each instance's prover runs unchanged on the batch's challenges; its messages satisfy its own sumcheck
 identities, so the weighted sums of the zero-extended messages satisfy the batch's (the compressed messages are linear
 in the round polynomial and the running claim), its terminal values are its true values at its point, and the
 verifier's c_CPU equals the CPU's own row-phase claim because the final value is exactly c_CPU + P_M·c_M.
 
-**7. Trees M in lockstep with Trees B (with M operations).** Trees M (the M Router's weighted address claim on the M
-table's τ bits, ℓ row variables, D_M = 2^⌈log2 n⌉) and, with a pair table, the pair table's tree (ℓ′ slot variables)
-output only to the Mosaic list, so they move from DL-B's place to Trees B's and run in one lockstep batch with Trees B's
-group(s) (n cycle variables, D = 8). This generalizes paragraph 3 to trees on their own planes, column maps and
-cycle-variable counts n_j. The batch's trees are ordered deepest first (stable on the list Trees M, the pair table's
-tree, Trees B's trees). At step s = 0, 1, …, every tree with log2 D_j > s is active, with s index variables and its n_j
-cycle variables:
+#### 5.9.7 Trees M in lockstep with Trees B (with M operations)
+
+Trees M (the M Router's weighted address claim on the M table's τ bits, ℓ row variables, D_M = 2^⌈log2 n⌉) and, with a
+pair table, the pair table's tree (ℓ′ slot variables) output only to the Mosaic list, so they run at Trees B's place,
+in one lockstep batch with Trees B's group (n cycle variables, D = 8). This generalizes 5.9.3 to trees on their own
+planes, column maps and cycle-variable counts n_j. The batch's trees are ordered deepest first (stable on the list
+Trees M, the pair table's tree, Trees B's trees). At step s = 0, 1, …, every tree with log2 D_j > s is active, with s
+index variables and its n_j cycle variables:
 1. The trees whose last layer was step s − 1 open their leaves (5.0 "Leaf opening"), in list order.
 2. γ: one coefficient per active tree, one site (0 grinding bits).
 3. One sumcheck of s + N_s rounds (degree 3, 2 bits each), N_s = max n_j over the active trees, of Σ_j γ_j·(tree j's layer
-   sum of 5.0, its root layer with its general weight), where tree j is zero-extended by N_s − n_j cycle variables placed
-   right after the s index variables: its member is Π_{k∈pad}(1 + y_k)·g_j(i, u_j), whose sum is g_j's; during those
-   rounds its round polynomial is P·c·(1 + X) and afterwards its messages are scaled by P = Π(1 + r_k).
+   sum of 5.0, its root layer with its general weight), where tree j is zero-extended (5.9) by N_s − n_j cycle
+   variables placed right after the s index variables.
 4. The child pairs of every active tree, one message, in list order. The verifier checks
    final = Σ_j γ_j·P_j·W_j(r_j)·left_j·right_j, where r_j is the step's point without tree j's padding coordinates and W_j
    is eq at tree j's current point (at step 0 its root weight).
 5. σ: one per active tree, one site (1 grinding bit); tree j continues at (σ_j ‖ r_j).
-The deepest trees open their leaves after the last step. With equal n_j this is paragraph 3's lockstep; with one tree it
-is that tree's reduction.
+The deepest trees open their leaves after the last step. With equal n_j this is 5.9.3's lockstep; with one tree it is
+that tree's reduction.
 
 The leaf claims enter the Mosaic list (Trees M's and the pair table's are committed: M.T, P.T) and the pool (Trees B's are
 virtual, for DL-C) in the opening order: Trees B's at the start of step 3, then Trees M's, then the pair table's tree's.
-The pool order of DL-C's claims is unchanged (no other claim enters the pool between register Twist and Trees B); the
-Mosaic list changes as stated in the paragraph above.
+No other claim enters the pool between register Twist and Trees B.
 
 *Soundness.* Every round of a step has degree 3 (each member is eq·left·right in its variables; a padding variable adds
 degree 1 to a product whose other factors are constant in it), so a round loses 3/|K|; P = 0 (some r_k = 1) is an event
@@ -566,18 +585,12 @@ of the round's own polynomial identity, and no step divides by P. γ is drawn af
 fixed (the input claims, or the previous step's child pairs and σ, all absorbed); for a nonzero error vector the γ
 combination vanishes with probability 1/|K| (loss 1 per site). The child pairs are absorbed before σ, and the leaf values
 before the next γ; each tree's reduction is 5.0's, so a false leaf claim of any tree is caught by its leaf check
-(β-free: the check is per tree). No step uses integer arithmetic or 2^k scaling. The schedule binding is unchanged.
-Relative to running Trees M and the pair table's tree alone (after DL-B), the batch removes their rounds of the steps it
-shares with Trees B (each merged step has s + N_s rounds instead of (s + n) + (s + ℓ) [+ (s + ℓ′)]) and their γ and σ
-sites of those steps (merged into one site each).
+(β-free: the check is per tree). No step uses integer arithmetic or 2^k scaling. Each step has s + N_s rounds and one γ
+and one σ site, where its trees run apart would have Σ_j (s + n_j) rounds and one γ and one σ site per tree group.
 
 *Completeness.* Each member's prover runs unchanged on the batch's challenges; the zero-extended messages and the
 weighted sum satisfy the batch identity exactly (5.0's compressed messages are linear), and each tree's child values and
 leaves are the true ones at its own point, which is exactly what the verifier's check of step 4 and the leaf checks use.
-
-Together this saves 3n cycle rounds (shared rounds), 6 + n rounds (the bitwise layer), 2ℓ rounds (DL-M1, DL-M2), two merge
-sumchecks, five tree layers of Trees A, ℓ + 21 Spartan rounds and Trees M's stage of its own (with M operations); the
-39 local Router rounds stay.
 
 ### 5.10 Definition layers
 
@@ -607,11 +620,11 @@ A definition layer owns the claims on virtual-defined blocks. It reduces them, b
 
   ROM fields (br_eq, use_imm, imm, sub, ra1, ra2, wd, mode, scause) are columns of virtual.rom0; `active` is the linear form 1 ⊕ halt. `dag.json` is normative for the exact column lists.
 - **Layer membership (normative).**
-  - **DL-A** = {and (bitwise layer, 5.10.3), ramaddr (broadcast layer)}, run in this order;
+  - **DL-A** = {ramaddr} (broadcast layer); the bitwise layer on and (5.10.3) runs in the shared cycle stage (5.9.1). Kind 1's DL-A runs the bitwise layer, then the broadcast layer on {ramaddr} (J13.2);
   - **DL-B** = {xa, b} (broadcast layer);
   - **DL-C** = {ra1, ra2, wa, mode_guard, static_cause} (broadcast layer).
 
-  The `dag.json` `owner` strings (`dl.operands`, `dl.and`, `dl.addresses`, `dl.control`) are informative; they do not define the layers (ramaddr and ra1 share `dl.addresses` but belong to DL-A and DL-C).
+  The `dag.json` `owner` strings (`dl.operands`, `dl.and`, `dl.addresses`, `dl.control`) are informative; they do not define the layers (ramaddr and ra1 share `dl.addresses` but belong to DL-A and DL-C; `dl.and` is the bitwise layer).
 - **Well-formedness** (checked by the implementation for the emitted circuit; true for `ram20`):
   1. *Broadcast form.* For a broadcast block, a product's A list is the same for every k (the guard G), or its B list is; a select's guard lists are the same for every k. So V_{B,k} = Σ_t G_t·S_{t,k} ⊕ O_k with guards G_t independent of k.
   2. *Bitwise form.* The and block has A_k = {xa_k}, B_k = {b_k} and no offset, for all 64 k; xa and b are full 64-column blocks with xa_k at base(xa) + k and b_k at base(b) + k.
@@ -653,7 +666,7 @@ The bitwise layer owns the and block (V_k = xa_k·b_k, 64 columns).
 1. **Input.** Exactly one claim on and: Spartan's Z_b, at (ρ ‖ r) with ρ ∈ K^6, r ∈ K^n, value v. The verifier rejects any other count.
 2. **Sumcheck.** One sumcheck over (k, u) ∈ {0,1}^6 × {0,1}^n, the 6 bit variables first, then the n cycle variables (6 + n rounds, degree 3), proves
    v = Σ_{k,u} eq((ρ, r), (k, u))·x̃a(k, u)·b̃(k, u),
-   where x̃a and b̃ are the (6+n)-variate block MLEs. It ends at (ρ″, r′) with final claim e. There is no batching coefficient and no κ.
+   where x̃a and b̃ are the (6+n)-variate block MLEs. It ends at (ρ″, r′) with final claim e. There is no batching coefficient and no κ. The 6 bit rounds run before the shared rounds and the n cycle rounds are rounds of the shared cycle stage (5.9.1), whose coefficient batches this claim; kind 1 runs all 6 + n rounds alone, in DL-A (J13.2).
 3. The prover sends x̃a(ρ″, r′), then b̃(ρ″, r′). The verifier checks e = eq((ρ, r), (ρ″, r′))·x̃a·b̃.
 4. **Outputs**, in order: the claim on xa at (ρ″ ‖ r′), then the claim on b at (ρ″ ‖ r′). Both go to the pool (DL-B).
 
@@ -661,7 +674,7 @@ The bitwise layer owns the and block (V_k = xa_k·b_k, 64 columns).
 
 The claim lists follow from the pool rule (5.0). For `ram20` they are as follows; Z_b claims are Spartan's (5.1), "leaf t" is the column claim of tree leaf t at (bits(t) ‖ ρ″) of its tree group.
 
-**DL-A** runs the bitwise layer (input: the and Z_b claim), then the broadcast layer on {ramaddr}:
+**DL-A** runs the broadcast layer on {ramaddr} (kind 1 runs the bitwise layer first, J13.2):
 
 | Item | Value |
 | --- | --- |
@@ -674,7 +687,7 @@ The claim lists follow from the pool rule (5.0). For `ram20` they are as follows
 
 | Item | Value |
 | --- | --- |
-| Input claims (13) | xa Z_b; b Z_b; shift Router XA; b leaves t = 0..5 (Trees A, D = 8); bitwise xa; bitwise b; DL-A xa; DL-A b |
+| Input claims (13) | xa Z_b; b Z_b; shift Router XA; bitwise xa; bitwise b; b leaves t = 0..5 (Trees A, D = 8); DL-A xa; DL-A b (kind 1: the b leaves before the bitwise claims, its bitwise layer running in DL-A) |
 | S (256 values) | virtual.rom0 (z 0..127), virtual.rv1 (256..319), virtual.rv2 (320..383) |
 | κ sites | κ_7 (rom0), then κ_6 (rv1 and rv2) |
 | Output claims | rom0 at (κ_7 ‖ r′) → Shout; rv1, rv2 at (κ_6 ‖ r′) → register Twist |
@@ -683,7 +696,7 @@ The claim lists follow from the pool rule (5.0). For `ram20` they are as follows
 
 | Item | Value |
 | --- | --- |
-| Input claims (23) | mode_guard Z_b; ra1 Z_b; ra2 Z_b; wa Z_b; static_cause Z_b; ra1 leaves t = 0..5, ra2 leaves t = 0..5, wa leaves t = 0..5 (Trees B, D = 8) |
+| Input claims (29) | mode_guard Z_b; ra1 Z_b; ra2 Z_b; wa Z_b; static_cause Z_b; ra1 leaves t = 0..5, ra2 leaves t = 0..5, wa leaves t = 0..5 of WA(r_t)'s tree, wa leaves t = 0..5 of WA(r′)'s tree (Trees B, D = 8) |
 | S (148 values) | virtual.rom0 (z 0..127), static_trap (883, D.rest1 offset 3), mem_fault (890, D.rest1 offset 10), halt (970, D.halt), we (971, D.rest3), virtual.rom3 (976..991) |
 | κ sites | κ_7 (rom0), then κ_4 (rom3), 3 grinding bits each |
 | Output claims | rom0 at (κ_7 ‖ r′), rom3 at (κ_4 ‖ r′) → Shout; static_trap, mem_fault, halt, we → Mosaic |
@@ -718,9 +731,9 @@ This yields r_G and the prover's value G̃(r_G) = v_G, which the verifier checks
 **Mosaic list (normative, `ram20`; 72 claims for an image without M operations).** Claims are appended in production order (5.0):
 1. Spartan Z_b claims on the direct blocks, ascending base: D.rest0, D.pc, D.rest1, D.cause, D.rest2, D.halt, D.rest3 (7).
 2. Next: D.pc, D.cause, D.halt at r′; then the boundary claims D.pc(0), D.cause(0), D.halt(0), D.halt(T−1), D.cause(T−1) (8).
-3. Store stage: Inc_ram(ν_o ‖ ν_t), then memory_access at the store Router's r′_t (2).
+3. Store Router (shared cycle stage): Inc_ram(ν_o ‖ ν_t), then memory_access at the store Router's r′_t (2).
 4. RAM Twist: PI(ρ1_o ‖ r_k,0..3), PI(ρ2_o ‖ r_k,0..3), Inc_ram(ρ1_o ‖ r′), Inc_ram(ρ2_o ‖ r′) (4).
-5. Trees A, group D = 4: load-tree offset bits 0, 1, 2, then store-tree offset bits 0, 1, 2 (6).
+5. Trees A, the D = 4 trees: load-tree offset bits 0, 1, 2, then store-tree offset bits 0, 1, 2 (6).
 6. DL-A: carry[3], …, carry[22], then memory_access (D.rest2 offset 1) (21).
 7. Register Twist: Inc_reg(r_y[0..6) ‖ r_t), then Inc_reg(ν_q ‖ r′) for the value points r_y[0..6), ξ_{0..5}, κ_6 (4).
 8. DL-C: static_trap, mem_fault, halt, we (4).
@@ -755,16 +768,17 @@ Every prover message is then absorbed in order.
 
 **Grinding** precedes each challenge site in [fiat-shamir.md](fiat-shamir.md). The nonce is the jolt-transcript `grind` nonce: it is absorbed as a u64 LE word and written to the NARG string in canonical LEB128. A site with 0 grinding bits absorbs and writes nothing.
 
-**Challenges.** A site draws its m challenges as one jolt-transcript `challenge_vector(m)`; a sumcheck round challenge is m = 1, and a site with m = 0 (a merge group of one claim, κ_0) draws nothing. The sites and their order are the ones of sections 5 and 7, in the stage order of 5.9.
+**Challenges.** A site draws its m challenges as one jolt-transcript `challenge_vector(m)`; a sumcheck round challenge is m = 1, and a site with m = 0 (a merge group of one claim, κ_0) draws nothing. The sites and their order are the ones of sections 5 and 7, in the stage order of 5.9 (kind 1: J13.2).
 
 **Proof bytes** are the exact NARG string of the transcript:
 - K elements are 16 bytes LE in raw polynomial-coefficient order;
 - round messages follow 5.0;
 - the Z_b values come in ascending base order, one per block;
-- product-tree groups run in the order of 5.9; inside a group, each layer's round messages are followed by the child pairs tree by tree (left then right), and after layer 1 the leaf values ã_t(ρ″) follow tree by tree, in increasing t;
-- tree merges: per merged group, n round messages (c0, c2), then R̃A_ρ(r*);
+- shared cycle stage (5.9.1): the shift, load and store Routers' local round messages (Ĩnc_ram(ν) before the store's), the bitwise layer's 6 bit round messages (c0, c2, c3), then n shared round messages (c0, c2, c3, c4, c5), then the terminal values in the order of 5.9.1 step 3;
+- product-tree groups run in the order of 5.9; inside a group, each layer's round messages are followed by the child pairs tree by tree (left then right), and after layer 1 the leaf values ã_t(ρ″) follow tree by tree, in increasing t; a lockstep batch (5.9.3, 5.9.7) sends per step its round messages and the active trees' child pairs, and a tree's leaf values before the next step's γ;
+- tree merges (kind 1): per merged group, n round messages (c0, c2), then R̃A_ρ(r*);
 - broadcast layers: n round messages (c0, c2, c3), then the source values ζ_c in ascending z; the κ sites follow and add only their grinding nonces;
-- bitwise layer: 6 + n round messages (c0, c2, c3), then x̃a(ρ″, r′) and b̃(ρ″, r′);
+- bitwise layer (kind 1): 6 + n round messages (c0, c2, c3), then x̃a(ρ″, r′) and b̃(ρ″, r′);
 - Twist, Router and Shout messages are in the orders stated in 5.3–5.8;
 - the PCS proof is embedded as its canonical self-delimiting bytes;
 - exact EOF is required.
@@ -784,7 +798,7 @@ There is no duplicated data.
 
 **Committed size.** At 2^22 cycles, G has 2^30 bits (2^23 carriers) for an image without M operations: 232 committed bits per cycle, padded to 256.
 
-**Definition layers.** Proving a degree-2-defined word by a definition layer costs one n-round sumcheck plus its source values; committing the word costs 64 bits per cycle of PCS work. The definition layers replace 243 committed bits per cycle by three broadcast layers, one bitwise layer, two tree merges and one extra D = 8 tree group.
+**Definition layers.** Proving a degree-2-defined word by a definition layer costs one n-round sumcheck plus its source values; committing the word costs 64 bits per cycle of PCS work. The definition layers replace 243 committed bits per cycle by three broadcast layers, one bitwise layer (its cycle rounds shared, 5.9.1), the RAM tree's combined root weight (5.9.2) and one extra D = 8 tree group with a second WA tree.
 
 **Shout address handling.** A single sumcheck over the 16 address bits would have degree 17. The product tree (5.0) replaces it.
 
@@ -800,6 +814,5 @@ The items below are orders or layouts that may deserve a change; each change wou
 2. **rom0 sent three times.** Every ROM field a definition reads lies in rom0, so DL-A, DL-B and DL-C each send all 128 rom0 values (about 6 KB in total) and add one Shout claim each. DL-C reads 34 ROM bits (ra1, ra2, wd: 6 each; mode: 12; scause: 4); ordering the W fields so that each layer's ROM sources fill a small block would cut this. It changes the ROM blocks and the transcript.
 3. **Blocks without R1CS readers.** ramaddr, ra1, ra2, wa and rv2 sit in z although no R1CS row reads them. Each costs a Spartan Z_b value and, for the four defined blocks, a definition-layer claim. Taking them out of z changes the layout and the transcript.
 4. **Committed sources.** The committed source columns of one component could be sent whole and κ-compressed like virtual blocks (for example carry[3..22] as one D.rest0 claim instead of 20 Mosaic claims).
-5. **Tree batching across D.** Groups of different D never share a sumcheck (5.0). Batching layers of equal shape across groups of one tree stage would save rounds; the implementation does not do it.
-6. **Artifact ownership.** The `dag.json` `owner` strings do not name the layers of 5.10.1. Emitting the layer (DL-A, DL-B, DL-C) as the owner would let the artifact carry the normative membership.
-7. **n = 16.** n ≥ 17 holds until a 2^17-carrier PCS row is certified (section 2).
+5. **Artifact ownership.** The `dag.json` `owner` strings do not name the layers of 5.10.1. Emitting the layer (DL-A, DL-B, DL-C) as the owner would let the artifact carry the normative membership.
+6. **n = 16.** n ≥ 17 holds until a 2^17-carrier PCS row is certified (section 2).

@@ -85,31 +85,36 @@ Everything a challenge depends on is absorbed before it: every Π-derived quanti
 J6) is a function of the statement digest's inputs (item 1), and every slot's commitment and its binding (data in the
 encoding or an exchange right after it, J10.3; items 2, 3) precede the first challenge of the protocol (τ).
 
-## J13.2 Order of stages (README 5.9 amended, kind 1)
+## J13.2 Order of stages (kind 1)
 
-The RV64IMAC protocol's full order (README 5.9 as amended by the M extension's M11, M11′ and M16, and by the
-RV64IMAC protocol), with kind 1's changes at their places. Stages marked [M] run only for an operation set P ≠ 0 (M15; in committed mode P
+Kind 1 has its own stage order. Its reductions are those of README 5, the M extension (M6 … M16) and the RV64IMAC
+protocol, with kind 1's changes at their places; unlike the RV64IMAC protocol's order (README 5.9), every reduction
+runs its own cycle rounds (Next, the three Routers and the bitwise layer have no shared cycle stage), CPU Spartan and
+M-Spartan are two stages, DL-M1 and DL-M2 are stages of their own, the tree stages merge their claims on the same
+function (README 5.0, "Merging tree claims") and run their groups in ascending D, and Trees M runs after DL-B. Stages
+marked [M] run only for an operation set P ≠ 0 (M15; in committed mode P
 is the program key's, J4.2, J9.3), stages marked [C] only with design C's pair table (M16). M6 … M16 below are the
 M extension's sections.
 1. Statement absorption (J13.1 item 1).
 2. Precommitments, then the trace commitment, each bound as J10.3 requires (J13.1 items 2, 3).
 3. CPU Spartan (5.1; kind 1 without `public.output`, J9.1).
 4. Next and boundary (5.2; four next claims with D.pc_hi; A's kind-1 boundary, J5.7).
-5. Shift Router (5.3) and load Router (5.4).
+5. Shift Router (5.3) and load Router (5.4), each with its t rounds after its local rounds.
 6. [M] M-Spartan (M6).
 7. [M] The product relation M9′ (fpcheck design A over F_p, then BitZ Round 1 at the t rule's shape; M9′, RV64IMAC
    C8); [C] then the pair stage (M16).
 8. [M] DL-M1, then DL-M2 (M10); [C] with ℓ ≤ n − 3, the single table's row merge (M16.3).
-9. Fresh Inc_ram point and store Router (5.5).
+9. Fresh Inc_ram point and store Router (5.5), with its t rounds.
 10. RAM Twist (5.7 as amended by J6.5): step 1 with the region terms at ρ_z and the M0 terms (input, advice, image:
     J9.5); step 2's Val evaluation with the **final-RAM I/O term** (J6.4), which adds no round.
-11. Trees A (5.0): offsets (D = 4), shift amount (D = 8), the RAM group (D = 32 for 17 ≤ L ≤ 32) with two trees,
-    RAM Twist's merged RA and the final-RAM RA (J13.3, "Trees A").
-12. DL-A (bitwise layer, then the broadcast layer on ramaddr, acc_ld, acc_st; J6.3).
+11. Trees A (5.0): the merge of RAM Twist's two RA claims, then the groups in ascending D: offsets (D = 4), shift
+    amount (D = 8), the RAM group (D = 32 for 17 ≤ L ≤ 32) with two trees, RAM Twist's merged RA and the final-RAM RA
+    (J13.3, "Trees A").
+12. DL-A (the bitwise layer, 5.10.3, with its 6 + n rounds, then the broadcast layer on ramaddr, acc_ld, acc_st; J6.3).
 13. DL-B with the M Router (M7, R3: [M] the Router's part, which also proves coverage), then [M] Trees M (M10,
     R6; [C] e_p before it and the pair table's tree after it, M16).
 14. Register Twist (K = 128, J8.4).
-15. Trees B.
+15. Trees B (5.0): the merge of the two WA claims, then one group, D = 8.
 16. DL-C.
 17. **Shout** (J9.4: w_f address rounds; committed mode sends V_i) and the Shout tree (D_S).
 18. Mosaic on G (7.2).
@@ -118,28 +123,33 @@ M extension's sections.
 
 Every stage consumes only claims produced earlier, and every claim is absorbed before the coefficients that batch it
 (README 5.9's rule); the pool is empty after Shout. C's modes add no stage (J11, J12). `ledger_jolt.py` enumerates the
-sites in exactly this order (from `ledger_rv64imac.py`'s, which follows the RV64IMAC protocol's order including the M
-stages).
+sites in exactly this order (from `ledger_rv64imac.py`'s `frontend_sites`, which enumerates it, M stages included,
+with the RV64IMAC protocol's table sizes).
 
 ## J13.3 Sites, kind 0 and kind 1
 
-**Kind 0:** the frontend's sites are the RV64IMAC protocol's, site for site (fiat-shamir.md, RV64IMAC C7;
-`ledger_rv64imac.py`); kind 0 differs from it in the identity only, and ΣL and the runs of the frontend are the RV64IMAC
+**Kind 0:** the frontend's sites are the RV64IMAC protocol's, site for site, in README 5.9's order (fiat-shamir.md,
+RV64IMAC C7; `ledger_rv64imac_shared.py`); kind 0 differs from it in the identity only, and ΣL and the runs of the frontend are the RV64IMAC
 protocol's. The PCS's sites are the backend's: under Akita the RV64IMAC protocol's; under WHIR or flock the trace commitment's commit-time
 binding exchange (J10.3 form 2) and the opening's sites at the trace's row, from the backend's table.
 
-**Kind 1, changed and new sites** against the RV64IMAC protocol (K = GF(2^128) throughout; loss L, grinding
+**The base.** Kind 1's sites are built on the **base**: the sites of J13.2's order at the RV64IMAC protocol's table
+sizes (Shout's 16 address rounds and D = 16 tree, Next's 3 claims, L = 20, the register Twist's K = 64, DL-C's 23
+claims, the RV64IMAC layout's n_G), which `ledger_rv64imac.py`'s `frontend_sites` enumerates; ΣL_base and
+n_G^base are its ΣL and n_G. Without M operations at L = 20, ΣL_base = 103n + 428 (fiat-shamir.md, "Kinds 0 and 1").
+
+**Kind 1, changed and new sites** against the base (K = GF(2^128) throughout; loss L, grinding
 b = ⌈log2 L⌉ unless stated; "fresh" = something is absorbed right before the site's squeeze):
 
-| Stage | Site | RV64IMAC protocol | Kind 1 | Loss | b | Run | Part |
+| Stage | Site | Base | Kind 1 | Loss | b | Run | Part |
 |---|---|---|---|---|---|---|---|
 | 5.8 Shout | address rounds | 16 | **w_f** (e.g. 21) | 2 | 1 | fresh, alone | B (J9.4) |
-| Shout tree | product-tree group | D = 16 (12n + 26) | **D_S = 2^⌈log2 w_f⌉** (D = 32: 15n + 40) | 3 per round, 1 per γ/σ | 2 / 0 / 1 | the RV64IMAC protocol's tree runs: σ_l with the next γ (loss 2, gate 1), one more run for D = 32 | B (J9.4) |
+| Shout tree | product-tree group | D = 16 (12n + 26) | **D_S = 2^⌈log2 w_f⌉** (D = 32: 15n + 40) | 3 per round, 1 per γ/σ | 2 / 0 / 1 | the base's tree runs: σ_l with the next γ (loss 2, gate 1), one more run for D = 32 | B (J9.4) |
 | 5.2 Next | μ | 3 elements | **4** (pc, pc_hi, cause, halt) when w_hi > 0 | 1 | 0 | alone | B (J9.1) |
 | 5.2 Next | boundary bit points | 6 elements | **6 + log2 w_hi** (β_pc, β_pc_hi, β_cause; J5.7's boundary) | 4 (the largest coordinate count, fiat-shamir.md) | 2 | alone | B, A |
 | 5.8 Shout | γ | 11 (+1 with M) | **11** (+1 with M): rom2's claim is gone (no rom2 block, J9.1) and the boundary's rom.halt_ok claim at T − 1 is added (J5.7) | 1 | 0 | the RV64IMAC protocol's (with DL-C's last κ) | A, B |
 | 7.2 Mosaic | α | 72 + … | **the kind-1 list below**: 37 + L + w_f + 2[U] (w_hi > 0; 34 + L + w_f + 2[U] at w_hi = 0) + the M and design C claims as in the RV64IMAC protocol | 1 | 0 | alone | B |
-| 7.2 Mosaic | rounds | n_G (the RV64IMAC protocol's layout) | **n_G (J10.2 layout)**: n + 8 under J10.2's sufficient condition | 2 | 1 | fresh, alone | B |
+| 7.2 Mosaic | rounds | n_G (the RV64IMAC layout) | **n_G (J10.2 layout)**: n + 8 under J10.2's sufficient condition | 2 | 1 | fresh, alone | B |
 | 7.4 program slot | α | — | **new**: m_P = 2 + m_S elements (image claims, Shout's V_i): 13 without M operations, 14 with | 1 | 0 | fresh (after v_G), alone | B (J10.4) |
 | 7.4 program slot | rounds | — | **new**: n_P, the slot's **logical** size (29 at w_f = 21 with an image of at most 2^19 doublewords; J10.4) | 2 | 1 | fresh, alone | B |
 | 7.4 trusted-advice slot | α | — | **new** (C_T present: J7.3's 2 claims): m_T = 2 elements; over n_T variables, n_T ≥ 6 (s_T ≥ 8 bytes; J10.4 for n_T < 7) | 1 | 0 | fresh (after v_P or v_G), alone | B |
@@ -148,7 +158,7 @@ b = ⌈log2 L⌉ unless stated; "fresh" = something is absorbed right before the
 | 5.7 RAM Twist | region zero-check point ρ_z (step 1) | — | **new** (J6.3, J6.5): n elements | n | **⌈log2(n + 1)⌉** | one run with the read γ: loss n + 1 | A |
 | 5.7 RAM Twist | read batching γ | 2 elements, fresh | **4 elements, in ρ_z's run** | 1 | 0 | with ρ_z | A |
 | 5.7 RAM Twist | final-RAM point (r_f, r_o) (step 2) | — | **new** (J6.4, J6.5): v + 6 elements (B_o has 2^v words) | v + 6 | **⌈log2(v + 7)⌉** | one run with the Val β: loss v + 7 | A |
-| 5.7 RAM Twist | Val-evaluation β | 2 elements, fresh | **3 elements** (β_1, β_2, β_f), in (r_f, r_o)'s run; the Val rounds are the RV64IMAC protocol's (the final-RAM term has degree 2) | 1 | 0 | with (r_f, r_o) | A |
+| 5.7 RAM Twist | Val-evaluation β | 2 elements, fresh | **3 elements** (β_1, β_2, β_f), in (r_f, r_o)'s run; the Val rounds are the base's (the final-RAM term has degree 2) | 1 | 0 | with (r_f, r_o) | A |
 | Trees A | RAM group (D = 32) γ, σ | 1 tree | **2 trees** (RAM Twist's merged RA and the final-RAM RA((r_f ‖ c), r′)); the L leaf values sent once (below) | 1 | 0 / 1 | unchanged | A, B |
 | 5.6 register Twist | address rounds | 6 | **7** (K = 128) | 2 | 1 | fresh, alone | A (J8.4) |
 | DL-A | γ | 21 claims (1 + 20 at L = 20) | **1 + L + 2**: the ramaddr Z_b, the L ramaddr leaves (once, below), acc_ld and acc_st from RAM Twist step 1 (J6.3; no CPU row reads them, so Spartan makes no claim on them): 27 at L = 24, 31 at L = 28 | 1 | 0 | unchanged (κ run: `ld` and `store` lie in rom0, J9.1, and memory_access is already a DL-A source, so no new κ) | A, B |
@@ -186,12 +196,12 @@ census checks the implemented verifier's order against the lists:
   present (J7.2; kind 1 has no PI), Inc_ram(ρ1_o ‖ r′), Inc_ram(ρ2_o ‖ r′), Inc_ram(r_o ‖ r′) (3 + 2·[U]); (5) Trees
   A, D = 4: the six offset bits (6); (6) DL-A: carry[3], …, carry[2 + L], then memory_access (L + 1); (7) register
   Twist: 4 (the RV64IMAC protocol's); (8) DL-C: static_trap, mem_fault, halt, we (4); (9) Shout tree: pc bits 1..w_f
-  (w_f); then, for P ≠ 0, the RV64IMAC protocol's M and design C claims at their places (15 + n for the full set, fewer under the ROM specialization;
+  (w_f); then, for P ≠ 0, the base's M and design C claims at their places in J13.2's order (15 + n for the full set, fewer under the ROM specialization;
   n more with a pair table). Without M operations: **37 + L + w_f + 2·[U]** claims with w_hi > 0 (**34** + L + w_f +
   2·[U] with w_hi = 0: 7 + 7 + 2 + 3 + 6 + 1 + 4 + 4); at (L, w_f) = (24, 21) with U present 84, at (28, 21) 88.
 - **DL-A broadcast** γ, in production (pool) order: the ramaddr Z_b (Spartan, stage 3);
   acc_ld, acc_st (RAM Twist step 1, stage 10); the L ramaddr leaves (Trees A, stage 11): **1 + 2 + L** claims (acc_ld
-  and acc_st are not z blocks, so Spartan adds no claim on them, J9.1). **DL-C** γ: 26 (the RV64IMAC protocol's order
+  and acc_st are not z blocks, so Spartan adds no claim on them, J9.1). **DL-C** γ: 26 (the base's order
   with 7-bit addresses).
 - **Shout** γ, in production (pool) order (README 5.0's pool rule with M11's R3, which
   runs the M Router inside DL-B): Spartan's rom0, rom1, rom3 (stage 3); the boundary's rom.halt_ok claim (rom0 at
@@ -212,17 +222,17 @@ coordinate count and ⌈log2⌉ of it in grinding. No new kind of site is added:
 kind of fiat-shamir.md with its existing rule; J13.4's ledger checks each exactly.
 
 **ΣL (kind 1).** For a configuration (n, ℓ, ℓ′, P, w_f, L, n_P, n_T, v), with n_P and n_T the slots' logical sizes:
-  ΣL(kind 1) = ΣL_RV64IMAC(n, ℓ, ℓ′, P) + 2(w_f − 16) + [tree(D_S) − tree(16)] + 2(n_G^{kind 1} − n_G^{RV64IMAC})
+  ΣL(kind 1) = ΣL_base(n, ℓ, ℓ′, P) + 2(w_f − 16) + [tree(D_S) − tree(16)] + 2(n_G^{kind 1} − n_G^base)
                + 2(L − 20) + [committed]·(1 + 2 n_P) + [m_T ≥ 2]·(1 + 2 n_T) + A_sites,
-with ΣL_RV64IMAC and n_G^{RV64IMAC} the RV64IMAC protocol's,
+with ΣL_base and n_G^base the base's,
 with tree(2^d) = 3(dn + d(d − 1)/2) + 2d (README 5.0; 15n + 40 − (12n + 26) = 3n + 14 for 17 ≤ w_f ≤ 29) and
 A_sites = 2 + n + (v + 6) = n + v + 8 (the register Twist's seventh round, ρ_z, the final-RAM point; J6.5, J8.4). For
 an image without M operations at (w_f, L, n_P, n_T) = (21, 24, 29, 22) (n_G = n + 8) this is
-**106n + 564** (part B's sites; the RV64IMAC protocol: 103n + 428) and **107n + 573** with A's sites at v = 1; at
+**106n + 564** (part B's sites; the base: 103n + 428) and **107n + 573** with A's sites at v = 1; at
 (w_f, L, n_P, n_T) = (21, 28, 29, 26) **106n + 580** and **107n + 589**. At (21, 24, 29, 22), n = 24, without
-M operations: ΣL = 3108 (the RV64IMAC protocol: 2900; 3141 with A's sites), single-copy frontend error 2^-116.40
+M operations: ΣL = 3108 (the base: 2900; 3141 with A's sites), single-copy frontend error 2^-116.40
 (2^-116.38 with A's sites), 2^-114.06 with one Akita opening per slot (trace 2^25, program 2^22, trusted advice raised
-to 2^18 carriers for the PCS only). With M operations BitZ's κ₀ dominates as in the RV64IMAC protocol (2^-103.75 at
+to 2^18 carriers for the PCS only). With M operations BitZ's κ₀ dominates as in the base (2^-103.75 at
 ℓ = n − 6 for 24 ≤ n ≤ 28, 2^-101.78 at n = 30; RV64IMAC C7). The per-query gate holds for every configuration of J13.4's grid.
 
 **Census (implementation).** `crates/binary-jolt/tests/fs_census_jolt.rs` transcribes the ledger: w_f address rounds, D_S, μ's 4 elements and
@@ -243,9 +253,9 @@ first 28 are each for P = 0 without U and for the full set at
   n ∈ {12, 17, 20}.
 The 29th is **design C in kind 1**: (w_f, L, n_P, n_T) = (21, 24, 29, 22) at n = 20, the full set at ℓ = 14 with the pair table at
 ℓ′ = 9. Throughout: A's sites at v = 1 and the default BitZ rule (recorded in each case header with ℓ′, the program
-mode and the trusted-advice flag). Design C's own sites are the RV64IMAC protocol's verbatim, which the ledger asserts
+mode and the trusted-advice flag). Design C's own sites are the base's verbatim, which the ledger asserts
 with and without A's sites (J13.4: grid (b), and grid (c) at ℓ′ ∈ {L_MIN, n}); other BitZ profiles change only the M
-stages' sites, which are the RV64IMAC protocol's verbatim and which its census covers. Each case lists its sites in
+stages' sites, which are the base's verbatim and which `ledger_rv64imac.py`'s census covers. Each case lists its sites in
 transcript order,
 and the census compares every field:
 - stage, role, challenge set, element count;
@@ -263,17 +273,17 @@ against "claim_lists": the producing stage of the claim behind each γ, α and V
 `docs/security/artifacts/ledger_jolt.py` (output `ledger-jolt.json`,
 `ledger-jolt-census.json`, `sections/gen-jolt-totals.tex`, `sections/gen-jolt-headline.tex`,
 `sections/gen-jolt-backends.tex`, `sections/gen-jolt-whir-r.tex`) imports `ledger_rv64imac.py` unchanged and:
-- builds kind 1's sites from the RV64IMAC protocol's: Shout's w_f rounds and D_S tree, Next's μ and boundary, Mosaic's α and n_G (the
+- builds kind 1's sites from the base's: Shout's w_f rounds and D_S tree, Next's μ and boundary, Mosaic's α and n_G (the
   J10.2 layout, without PI), L with the RAM group's two trees, the per-slot Mosaics over the logical slot sizes, and
   (with `registry`) A's sites of J6.5 and J8.4 and the kind-1 claim counts of J13.3 (`mosaic_cpu`, DL-A's 1 + L + 2,
   Shout's count, the slot lists, in production order: "claim_lists");
 - asserts that **part B's sites** of kind 1 at the RV64IMAC protocol's table size (w_f = 15, w_pc = 16, full-program
-  mode, L = 20) differ from the RV64IMAC protocol's in exactly two sites (Shout's address rounds 16 → 15 and Mosaic's
+  mode, L = 20) differ from the base's in exactly two sites (Shout's address rounds 16 → 15 and Mosaic's
   α, one Shout leaf fewer): ΣL − 2; with A's mandatory sites (the register Twist's seventh round, ρ_z, the final-RAM
-  point), kind 1 at that table is the RV64IMAC protocol's ΣL **+ n + v + 6** (asserted for 9 ≤ n ≤ 32 and
+  point), kind 1 at that table is the base's ΣL **+ n + v + 6** (asserted for 9 ≤ n ≤ 32 and
   v ∈ {1, 4, 12});
-- asserts, site for site, that outside the changed sites kind 1 is the RV64IMAC protocol (stage, role, loss, grinding,
-  elements, freshness, field), and that every M and BitZ site is the RV64IMAC protocol's verbatim, for P = 0, every operation-set class and every
+- asserts, site for site, that outside the changed sites kind 1 is the base (stage, role, loss, grinding,
+  elements, freshness, field), and that every M and BitZ site is the base's verbatim, for P = 0, every operation-set class and every
   ℓ, design C (every ℓ′ at ℓ ∈ {8, n − 2, n − 1}), 9 ≤ n ≤ 32, w_f ∈ {15, 21, 29}, full-program and committed modes,
   with and without the trusted-advice slot; so ledger_rv64imac.py's profile-range check (every admitted r₁ with the t rule,
   215,171,004 runs) carries over to kind 1 unchanged;

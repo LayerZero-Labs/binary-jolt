@@ -305,8 +305,9 @@ are unchanged.
 - **5.10.1.** ra1, ra2, wa: 8 columns (6 used), definitions of C3 item 3; mode_guard: n·rom.mode_k with
   n = (1 ⊕ halt) ⊕ static_trap ⊕ mem_fault (column 12: n·⊕ mop, the M extension); static_cause: (1 ⊕ halt)·rom.scause_k.
 - **5.10.4 DL-A.** The base argument's, with memory_access at z 969 (D.rest2 offset 1).
-- **5.10.4 DL-C.** Input claims (**23**): mode_guard, ra1, ra2, wa, static_cause Z_b (ascending block base), then
-  the ra1, ra2, wa leaves t = 0..5 (Trees B, D = 8). S (148 values): virtual.rom0 (z 0..127), static_trap (883,
+- **5.10.4 DL-C.** Input claims (**29**): mode_guard, ra1, ra2, wa, static_cause Z_b (ascending block base), then
+  the ra1, ra2 leaves and the two wa trees' leaves t = 0..5 (Trees B, D = 8: WA(r_t) and WA(r′) are two trees, README
+  5.9.2). S (148 values): virtual.rom0 (z 0..127), static_trap (883,
   D.rest1 offset 3), mem_fault (890, D.rest1 offset 10), halt (970, D.halt), we (971, D.rest3), virtual.rom3
   (976..991). κ sites: κ_7 (rom0), then κ_4 (rom3), 3 grinding bits each. Outputs: rom0 and rom3 → Shout;
   static_trap, mem_fault, halt, we → Mosaic.
@@ -317,39 +318,41 @@ are unchanged.
   The M stages and design C add their claims (full operation set: 87 + n; with a pair table n more).
 - **Proof framing (README 8).** The base argument's framing with these values: one Z_b value per block, DL-C's 148
   source values, Shout's 16 and the register Twist's 6 address rounds (degree 2, 2 coefficients each), and the leaf
-  values of the 16-leaf Shout tree and the three 6-leaf register-address trees. The census checks the frontend's
+  values of the 16-leaf Shout tree and the four 6-leaf register-address trees. The census checks the frontend's
   bytes per configuration (`crates/binary-jolt/tests/fs_census_rv64imac.rs`); the PCS opening's size varies with the transcript.
 
 ## C7. Fiat–Shamir sites
 
-`docs/security/artifacts/ledger_rv64imac.py` (`ledger-rv64imac.json`) is the RV64IMAC protocol's ledger (kind 0 has the same sites). It imports `ledger_bitz.py` (the
-M extension's and BitZ's sites) and sets these sites, all of existing kinds with existing grinding rules:
+`docs/security/artifacts/ledger_rv64imac_shared.py` (`ledger-rv64imac-shared.json`) is the RV64IMAC protocol's ledger
+(kind 0 has the same sites). It takes its sites from `docs/security/artifacts/ledger_rv64imac.py`, which sets the
+sites below on `ledger_bitz.py`'s (the M extension's and BitZ's) in the stage order kind 1 builds on (J13.2 of
+[Jolt compatibility](jolt.md)), and orders and replaces them as README 5.9 does ([fiat-shamir.md](fiat-shamir.md)).
+These sites are all of existing kinds with existing grinding rules:
 
 | Site | Rounds or elements | Loss each | b |
 | --- | --- | --- | --- |
 | 5.8 Shout address rounds | 16 | 2 | 1 |
 | 5.6 register Twist address rounds | 6 | 2 | 1 |
-| DL-C γ | 23 elements | 1 | 0 |
+| DL-C γ | 29 elements | 1 | 0 |
 | Mosaic α | 72 + … | 1 | 0 |
 
 Mosaic's rounds follow n_G of the 232-bit layout. Every other site is the M extension's and BitZ's (asserted for
-P = 0, every nonempty operation-set class, design C and n = 9..32); these sites are fresh rounds of their own squeeze
-runs.
+P = 0, every nonempty operation-set class, design C and n = 9..32), in README 5.9's order; these sites are fresh
+rounds of their own squeeze runs.
 Neither A mode adds a site: AMOSWAP is one ordinary row, the sequences are ordinary rows of the public table, and
 both A modes have the same transcript shape. The public-memory cap adds no site either: the public memory
 enters the transcript only as its 32-byte digest (README 8 item 4), and RAM Twist's rounds depend on n and L, not on
 the list, whose M̃0 the verifier evaluates exactly.
 
 **Totals.** For 17 ≤ n ≤ 32 and the full operation set, 9 ≤ ℓ ≤ min(n − 1, 22):
-ΣL = **103n + 81ℓ + 562 + 2·[ℓ ≥ n − 4]** (t = 17; minus 4 without a division); for every 1 ≤ ℓ ≤ n − 1, 103n + 29ℓ + 571 + Λ(t, s) + 2·[ℓ ≥ n − 4]
+ΣL = **71n + 63ℓ + 493 + 2·[ℓ ≥ n − 4]** (t = 17; minus 4 without a division); for every 1 ≤ ℓ ≤ n − 1, 71n + 11ℓ + 502 + Λ(t, s) + 2·[ℓ ≥ n − 4]
 with BitZ's term Λ(t, s) = s + 3·(t(t − 1)/2 + t·s) + 3t at the t rule's shape (C8); for an image without M operations
-**103n + 428**; **22** multi-site runs (16 for P = 0). For the 39 design C configurations whose pair table saves 4 bits
+**71n + 406**; **15** multi-site runs (14 for P = 0). For the 39 design C configurations whose pair table saves 4 bits
 per cycle and lowers n_G by 1, the Mosaic rounds are one fewer.
-At (n, ℓ) = (22, 20) ΣL = 4450, with 1484 grinding sites; the single-proof frontend error is 2^-103.75 (BitZ's κ₀
-dominates). ΣL = 2694 at n = 22 for an RV64I image (no M operations; frontend error 2^-116.60). With a pair table, the 4
+At (n, ℓ) = (22, 20) ΣL = 3317, with 1090 grinding sites; the single-proof frontend error is 2^-103.75 (BitZ's κ₀
+dominates). ΣL = 1968 at n = 22 for an RV64I image (no M operations; frontend error 2^-117.06). With a pair table, the 4
 bits saved per cycle lower n_G by 1 for 39 design C configurations (9 ≤ n ≤ 32; 16 of them with 17 ≤ n ≤ 24, e.g.
-(n, ℓ, ℓ′) = (22, 16, 21)), which then open G on the catalog row of half as many carriers (C8). `gen-rv64imac-totals.tex`
-lists (n, ℓ) = (20, 18), (22, 20), (24, 22), RV64I images at n = 22, 24 and bignum-mul's design C shape at n = 22, 24.
+(n, ℓ, ℓ′) = (22, 16, 21)), which then open G on the catalog row of half as many carriers (C8).
 
 **BitZ's t rule ([BitZ](bitz.md) M12′, C8).** The ledger takes BitZ's t from the rule (`ledger_bitz.TRule`). The
 rule keeps BitZ's shape t = min(r₁, ℓ + 8) up to 2^30 bits. From 2^31 bits on, only BitZ's own sites change:
@@ -357,14 +360,14 @@ it moves BitZ's shape in 1,725 full-set configurations of 9 ≤ n ≤ 32 (33 wit
 1003 admitted configurations of the large traces (25 ≤ n ≤ 30), t = 18 … 23 (`ledger_rv64imac_large.py`).
 At t = 22, κ₀ = 2^-98.81 and 30 grinding bits; 2^-97.82 and 31 bits at t = 23.
 At n = 30 the pair stage of bignum-mul's shape (ℓ′ = 28, t = 22) sends 9,927 words and its single-proof frontend
-error is 2^-98.81; divrem's table (ℓ = 28, t = 23) sends 10,038 words, error 2^-97.82. `gen-rv64imac-trule.tex` lists both for 25 ≤ n ≤ 32. t = 23 holds from 2^36 bits on, so already at n = 29
+error is 2^-98.81; divrem's table (ℓ = 28, t = 23) sends 10,038 words, error 2^-97.82. t = 23 holds from 2^36 bits on, so already at n = 29
 (ℓ = 28 or ℓ′ = 29: 2^-97.82); T_MAX = 23.
 
-**Per-query target.** `ledger_rv64imac.py` checks every site and every squeeze run (exactly, per challenge set, grinding
+**Per-query target.** `ledger_rv64imac_shared.py` checks every site and every squeeze run (exactly, per challenge set, grinding
 counted) for P = 0 and every nonempty operation-set class, 9 ≤ n ≤ 32, 1 ≤ ℓ ≤ n − 1; for design C with the full set
 and {MUL, MULHU}, L_MIN ≤ ℓ ≤ n − 1, L_MIN ≤ ℓ′ ≤ n; and for every admitted r₁ (12..20, each with the t rule, so t up
-to 23) on the same ranges: 215,171,004 squeeze runs, none above 2^-128. `crates/binary-jolt/tests/fs_census_rv64imac.rs` transcribes the ledger (register address 6, Shout
-address 16, DL-C 23, Mosaic 72 and 87 + n) and checks the implemented verifier against it site by site.
+to 23) on the same ranges: 158,928,384 squeeze runs, none above 2^-128. `crates/binary-jolt/tests/fs_census_rv64imac.rs` transcribes the ledger (register address 6, Shout
+address 16, DL-C 29, Mosaic 72 and 87 + n) and checks the implemented verifier against it site by site.
 
 ## C8. Parameter set, separator, statement, PCS
 
@@ -420,7 +423,7 @@ Rust:
 - End to end with the RV64IMAC protocol's artifacts: the rv64im benchmarks and rv64imc builds prove and verify at n = 22–24 under A
   mode 0; ACT4's self-checking ELFs (I, M, Zca, Zaamo, Zalrsc; `I-jal-00` as three ELFs) prove and verify, those with
   A instructions under A mode 1, with public output a0 = 1 (every Sail check passed); the census
-  (`crates/binary-jolt/tests/fs_census_rv64imac.rs`, with `ledger-rv64imac.json`); the suite with `BINARY_JOLT_REQUIRE_ACT=1`.
+  (`crates/binary-jolt/tests/fs_census_rv64imac.rs`, with `ledger-rv64imac-shared.json`); the suite with `BINARY_JOLT_REQUIRE_ACT=1`.
 - **BitZ's t rule** (`madv_bitz` T5, `bitz::tests`): `bitz_params`, `single_bitz_params` and `pair_bitz_params`
   follow the rule for every ℓ and admitted r₁ and change no shape up to 2^(r₁ + 13) bits; a stage proof at the rule's
   shape verifies and one at a neighbouring shape of the same size is rejected by the stage verifier (at ℓ = 8, and at
@@ -431,7 +434,7 @@ Rust:
   rejected there too, for every row at t = 7; the verifier's row images (computed four at a time, never stored) equal
   the prover's; `RemQ` matches a long division on adversarial inputs, and the comb square-and-multiply, with its
   window bound asserted in every build; the census transcription follows the rule to n = 32 and matches
-  `ledger-rv64imac.json`'s `t_rule` entries (`crates/binary-jolt/tests/fs_census_rv64imac.rs`).
+  `ledger-rv64imac-shared.json`'s `t_rule` entries (`crates/binary-jolt/tests/fs_census_rv64imac.rs`).
 - Adversarial (C, `madv_c`): next.pc = pc + 4 on a compressed row and pc + 2 on a 32-bit row; fetching the
   neighbouring halfword's row; an odd PC; a JALR target with bit 0 set; a successor past the image; a jump to
   2 mod 4 accepted; and a witness built from a sibling image's table, whose row at one PC has

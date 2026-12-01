@@ -264,7 +264,7 @@ p̃_c(x_c) = v_c on components p_c at base_c (suffix s_c, README 7.1):
   at r_S; the prover sends v_S = S̃(r_S), which is absorbed; the verifier checks the final identity with v_S and
   computes the eq weights in O(m·n_S). (r_S, v_S) is S's PCS claim.
 
-**Order.** G's Mosaic (README 7.2; stage 15 of README 5.9) first, then the per-slot Mosaics of the other slots in
+**Order.** G's Mosaic (README 7.2; stage 18 of J13.2) first, then the per-slot Mosaics of the other slots in
 layout order (program, then trusted advice), then the opening (J13.2). Each slot's α is drawn after the previous
 slot's value v_G or v_S was absorbed, so it is alone in its squeeze run (J13.3).
 

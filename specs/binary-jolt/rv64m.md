@@ -22,7 +22,7 @@ without M operations.
 | ISA | RV64IM: 13 M operations; an M word is legal | M1, E |
 | ROM W bits | new field `mop` (16 bits, one-hot M operation) in the block rom3 | M2 |
 | CPU circuit | one more F2 row (`m.cover`); `mode_guard` has 13 used columns; `we` reads `mop`; new virtual column `mcov` | M3 |
-| M table | 2^ℓ rows, 416 committed bits per row, 2^11-column witness z_M, its own Spartan (M-Spartan), two definition layers (DL-M1, DL-M2) | M4–M6 |
+| M table | 2^ℓ rows, 416 committed bits per row, 2^11-column witness z_M, its own Spartan instance (M-Spartan, batched with CPU Spartan), two definition layers (DL-M1, DL-M2) | M4–M6 |
 | Router | shift, load, store, plus the **M Router** (M-table rows read their CPU cycle τ(j)), which also proves **coverage** | M7, M8 |
 | Product relation | a·b = 2^64·hi + lo on the M table's words, by fpcheck and BitZ | M9 |
 | Product trees | over the n cycle variables, plus **Trees M** over the ℓ M-row variables (bits τ): one tree | M10 |
@@ -403,7 +403,7 @@ Spartan's Z_b c_cov: m̃cov(r_u) = v_c with r_u ∈ K^n (coverage, M8).
    Σ_r C_r·eq(r, j) + γ_c·eq(r_u, r_t) with C_r = Σ_{i: r_i = r} γ_i·Σ_f eq(ρ_i, f)·ζ_{S(B_i),f}; prover and verifier
    both compute it from ζ. Trees M's root layer proves this sum (M10).
 4. **κ draws.** The κ sites of DL-B (below): κ_6 compresses the 64-wide blocks, κ_4 the rom3 block (**3 grinding
-   bits**: no message follows it, so its squeeze run holds Trees M's first γ, loss 4 + 1 = 5; M13).
+   bits**: no message follows it, so its squeeze run holds the register Twist's γ, loss 4 + 1 = 5; M13).
 5. **Outputs**, in order: D.rest0 at (κ_6 ‖ r_t) with value Σ_f eq(κ_6, f)ζ_{D.rest0,f} → Mosaic; wv at
    (κ_6 ‖ r_t) → pool (register Twist); rom3 at (κ_4 ‖ r_t) → pool (Shout); the **weighted address claim**
    Σ_j E(j)·RA_{r_t}(j) = e_t on the bits τ_0..τ_{n−1} with ρ = r_t and row weight E → Trees M (the only Trees M
@@ -419,8 +419,8 @@ Spartan's Z_b c_cov: m̃cov(r_u) = v_c with r_u ∈ K^n (coverage, M8).
    them is DL-B's sent values).
 4. The verifier computes DL-B's final value f_B(r′_B) from DL-B's values as in R 5.10.2, and the Router's t-phase
    final claim is e_t = fin − f_B(r′_B). Step 3's row weight and step 5's outputs follow from ζ and e_t.
-5. **κ sites:** DL-B's κ_7 (3 bits) and κ_6 (3 bits), then κ_4 (rom3; last, 3 bits: its run holds Trees M's first
-   γ, loss 4 + 1 = 5).
+5. **κ sites:** DL-B's κ_7 (3 bits) and κ_6 (3 bits), then κ_4 (rom3; last, 3 bits: its run holds the register
+   Twist's γ, loss 4 + 1 = 5).
 6. **Outputs:** DL-B's claims (R 5.10.2), then the Router's D.rest0 → Mosaic, wv at (κ_6 ‖ r′_B) → register Twist,
    rom3 at (κ_4 ‖ r′_B) → Shout, the weighted address claim → Trees M. The Router's rv1 and rv2 claims are DL-B's
    rv1, rv2 claims (same point, same values) and are not repeated.
@@ -443,7 +443,7 @@ true sum is the same combination of the true values. Each claim and its error te
 - **t rounds.** The verifier computes the coverage term's U(r_t) = γ_c·eq(r_u, r_t) itself and its row weight is
   the constant of step 3, so no prover value is trusted for it.
 - **Final check.** Made by Trees M's root layer (below); the summand γ_c·eq(r_u, r_t) of E is public.
-- **Squeeze run.** (DL-B's κ_4, Trees M's first γ) is one run of loss 5 at 3 grinding bits, rate 5·2^-131 ≤ 2^-128.
+- **Squeeze run.** (DL-B's κ_4, the register Twist's γ) is one run of loss 5 at 3 grinding bits, rate 5·2^-131 ≤ 2^-128.
 So a false mcov claim is caught by one batching coefficient, and Lemma C (`m.cover`, M8) reads mcov*, which the
 Router certifies.
 
@@ -474,8 +474,8 @@ so a false claim of either list makes claim_B + claim_R differ from the true sum
   rom3) are absorbed after DL-B's and before the κ sites.
 - **κ sites.** κ_6 compresses the 64-wide blocks of both lists at the same point, so one intersection argument covers
   both lists; κ_4 compresses rom3 (loss 4).
-- **Squeeze runs.** (DL-B κ_4, Trees M's first γ) is one run, loss 5 at 3 bits. The store stage's fresh point follows
-  DL-M2's last κ_4, and Trees M's leaf values precede the register Twist's γ, so neither of those sites shares a run.
+- **Squeeze runs.** (DL-B κ_4, the register Twist's γ) is one run, loss 5 at 3 bits (with a pair table e_p is sent
+  between them, [BitZ](bitz.md) M16.3, and κ_4 is alone in its run).
 So the Router's statement is proved inside DL-B's rounds, and DL-B's statement is unchanged.
 
 **Prover (informative).** H_p(t) = Σ_j eq(r_p, j)·[τ(j) = t] per distinct row point r_p (γ folded into U_p),
@@ -503,7 +503,7 @@ hence nonzero, number of M-table rows. Cycles with g_m = 0 are unconstrained, so
 The M table's words a, b, lo (DL-M2) and hi (DL-M1) satisfy a(j)·b(j) = 2^64·hi(j) + lo(j) over the integers for
 every row j. The stage that proves it is specified in [BitZ for the M table](bitz.md), section M9′: fpcheck
 design A over F_p reduces the relation to linear claims on the bits of the four words, and BitZ Round 1 proves those
-claims. It runs on the frontend transcript after M-Spartan's last message (its Z_b values, stage 5b of M11), and
+claims. It runs on the frontend transcript after the batched Spartan's last message (M-Spartan's Z_b values, README 5.9.6; M11), and
 hands four word claims at **one bit point and one row point** to the pool: ã, b̃, lõ (→ DL-M2) and h̃i (→ DL-M1).
 
 **Booleanity.** The relation needs a, b, lo, hi to be bit columns. They are virtual-defined columns with F2
@@ -538,10 +538,10 @@ Well-formedness (R 5.10.1) holds: broadcast form (M5), and every source is const
 **Trees M (README 5.15)** reduce the address claim on the bits τ of M.T. They are the product trees of R 5.0
 with the n cycle variables replaced by the ℓ M-row variables: a layer of a tree with D = 2^d leaves has
 (d − l) + ℓ rounds of degree 3, the leaves are 1 + ρ_i + τ̃_i, padding leaves are 1, and the leaf values become
-column claims on M.T at (bits_5(i) ‖ ρ″) → Mosaic. Merging (R 5.0) applies unchanged. The input list is
+column claims on M.T at (bits_5(i) ‖ ρ″) → Mosaic. The input list is
 [M Router's address claim]: one group with D = 2^⌈log2 n⌉ and **one tree** (its γ and σ have one element):
-D = 32 and 5 layers for 17 ≤ n ≤ 32, D = 16 and 4 layers for 9 ≤ n ≤ 16. Its first γ follows DL-B's κ_4 with no
-message in between (M13).
+D = 32 and 5 layers for 17 ≤ n ≤ 32, D = 16 and 4 layers for 9 ≤ n ≤ 16. It runs in one lockstep batch with
+Trees B (README 5.9.7), after the register Twist.
 
 **Weighted root layer.** The Router's address claim is Σ_u E(u)·RA_{r_t}(u) = e_t with the row weight E of M7 step 3
 (E(u) = Σ_r C_r·eq(r, u) + c, c = γ_c·eq(r_u, r_t)), not a point value. The root layer (l = d: no index rounds)
@@ -552,45 +552,45 @@ running claim), the prover sends L = V(0, r′), R = V(1, r′), and the verifie
 
 ## M11. Order of stages and claim flow (README 5.9)
 
-The base order with the M block inserted after the shift and load Routers (item 5), so that τ_M follows the load
-Router's sent values, and the M Router inside DL-B (the separate schedule; the shared-cycle schedule of README 5.9.1 runs
-M-Spartan and the product relation right after CPU Spartan, which is sound because the M table is committed before every
-challenge):
+The M stages run at the places README 5.9 marks [M] (item numbers of README 5.9):
 
-1–5. Statement, commitment, CPU Spartan, Next/boundary, shift and load Routers (README 5.9).
-5a. M-Spartan (M6).
-5b. The product relation (M9).
-5c. DL-M1, 5d. DL-M2 (M10). Their claims for the M Router stay in the pool.
-6–9. Fresh increment point and store Router, RAM Twist, Trees A, DL-A (README 5.9).
-10. DL-B with the M Router (M7 "Inside DL-B", which also proves coverage, M8), then 10a. Trees M (M10; one tree,
-    its root with the Router's row weight).
-11–16. Register Twist, Trees B, DL-C, Shout and its tree, Mosaic, PCS opening (README 5.9), with the claim lists of M3.
+3. CPU Spartan and M-Spartan (M6) as one batched Spartan (README 5.9.6).
+4. The product relation (M9), then, with a pair table, the pair stage ([BitZ](bitz.md) M16.2). The M table is
+   committed before every challenge, so these input-free stages can run first.
+5. The shared cycle stage (README 5.9.1) with DL-M1 (M10) as its sixth member (README 5.9.4); DL-M1's κ draws follow
+   Next's boundary points.
+6. RAM Twist with DL-M2 (M10) inside its read checking (README 5.9.5), then, with a pair table and ℓ ≤ n − 3, the
+   single table's row merge ([BitZ](bitz.md) M16.3). The claims for the M Router stay in the pool.
+9. DL-B with the M Router (M7 "Inside DL-B", which also proves coverage, M8).
+11. Trees B, with Trees M (M10; one tree, its root with the Router's row weight) and, with a pair table, the pair
+    table's tree in one lockstep batch (README 5.9.7).
 
-For an image with P = 0, stages 5a–5d and the Router's part of 10 and 10a are not run (DL-B runs alone), and the
-verifier checks CPU Spartan's claim on mcov against 0 (M15).
+Every other stage is README 5.9's, with the claim lists of M3. For an image with P = 0, M-Spartan, the product
+relation, DL-M1, DL-M2, the Router's part of DL-B and Trees M are not run (CPU Spartan, the shared cycle stage, RAM
+Twist and DL-B run without their M members, Trees B alone), and the verifier checks CPU Spartan's claim on mcov
+against 0 (M15).
 
 | Stage | Takes claims from | Produces claims for |
 | --- | --- | --- |
 | CPU Spartan | — | as in README 5.9, plus Shout (rom3), M Router (mcov) |
-| M-Spartan | — | Mosaic (M components), DL-M1, DL-M2, M Router |
+| M-Spartan (batched with CPU Spartan) | — | Mosaic (M components), DL-M1, DL-M2, M Router |
 | Product relation (M9) | (the M table's word columns) | DL-M2 (a, b, lo), DL-M1 (hi), at one point |
-| DL-M1 | M-Spartan, product relation | DL-M2, M Router, Mosaic |
-| DL-M2 | M-Spartan, product relation, DL-M1 | M Router, Mosaic |
+| DL-M1 (in the shared cycle stage) | M-Spartan, product relation | DL-M2, M Router, Mosaic |
+| DL-M2 (in RAM Twist) | M-Spartan, product relation, DL-M1 | M Router, Mosaic |
 | M Router (inside DL-B) | M-Spartan, DL-M1, DL-M2, CPU Spartan (mcov) | register Twist (wv; rv1, rv2 are DL-B's), Shout (rom3), Mosaic (D.rest0), Trees M |
-| Trees M | M Router | Mosaic (M.T bits) |
+| Trees M (with Trees B) | M Router | Mosaic (M.T bits) |
 | DL-C | as in README 5.9 | as in README 5.9, plus Shout (rom3) |
 
 Every stage consumes only claims produced earlier, and the pool is empty after Shout.
 
-**Mosaic list (normative order).** The list of R 7.2 (the RV64IMAC protocol's, rv64imac.md C6) with the M claims inserted where they
-are produced (the M block runs after Next and before the store stage): (1) CPU Spartan direct Z_b; (2) Next and
-boundary (8); (3) M-Spartan: M.Q, M.R, M.C1, M.C2, M.C3, M.C4, M.T (7); (4) DL-M1: M.C1, M.C2 (2);
-(5) DL-M2: M.Q, M.R, M.C2, M.C3 (4); then the remaining items of R 7.2, where right after DL-B's items come
-(6) M Router: D.rest0 (1) and (7) Trees M leaves: bits 0..n−1 of its one tree (n), and the register Twist's Inc_reg
-claims are for 2 write points and 3 value points (5). In the RV64IMAC protocol the list has **87 + n claims** for the
-full operation
-set and 72 for P = 0 (rv64imac.md C6). Under the ROM specialization, items (4) and (5) hold only the components in
-the layers' source sets (M15).
+**Mosaic list (normative order).** The list of R 7.2 (rv64imac.md C6) with the M claims inserted where they are
+produced (README 5.9): (1) CPU Spartan direct Z_b (7); (2) M-Spartan: M.Q, M.R, M.C1, M.C2, M.C3, M.C4, M.T (7);
+(3) Next and boundary (8); (4) DL-M1: M.C1, M.C2 (2); (5) store Router: Inc_ram, memory_access (2); (6) DL-M2: M.Q,
+M.R, M.C2, M.C3 (4); (7) RAM Twist (4); (8) Trees A, the D = 4 trees (6); (9) DL-A (21); (10) M Router: D.rest0 (1);
+(11) register Twist: Inc_reg claims for 2 write points and 3 value points (5); (12) Trees M leaves: bits 0..n−1 of its
+one tree (n); (13) DL-C (4); (14) Shout tree (16). The list has **87 + n claims** for the full operation set and 72
+for P = 0 (rv64imac.md C6). Under the ROM specialization, items (4) and (6) hold only the components in the layers'
+source sets (M15).
 
 ## M12. Committed layout, size, carriers and parameters
 
@@ -654,11 +654,12 @@ it from its own trusted (n, L, ℓ) and from P, which it derives from the ROM it
 **Domain separator.** R 8 item 1's: `magnetar/rv64imac/1` in the RV64IMAC protocol (rv64imac.md C8), `magnetar/jolt/1`
 under the Jolt-compatible parameter set ([jolt.md](jolt.md)).
 
-**Proof size (informative).** The M stages add, in K elements: M-Spartan 3ℓ + 65 round coefficients and values plus
-22 Z_b values (const's included) (4ℓ + 72 is its ΣL, not its size); the product relation as in [BitZ for the M table](bitz.md)
-M12′; DL-M1 3ℓ + 472 and DL-M2 3ℓ + 528; the M Router 144 (its rounds are DL-B's, and rv1, rv2 are DL-B's values; it
-sends D.rest0, wv, rom3); Trees M (one tree) 15ℓ + n + 40 (three coefficients per degree-3 round, 10 child values,
-n leaf openings); plus the nonces and the CPU-side extras (the rom3 and mcov Z_b values, DL-C's 16 rom3 values, the
+**Proof size (informative).** The M stages add, in K elements: M-Spartan 8 values (c_M and its terminal values) and 22 Z_b
+values (const's included), plus 5 coefficients for the batched Spartan's eighth F2 row round and eleventh inner round (README 5.9.6); the
+product relation as in [BitZ for the M table](bitz.md) M12′; DL-M1 472 values (its rounds are the shared cycle
+stage's, README 5.9.4) and DL-M2 528 values plus L coefficients (RAM Twist's address rounds at degree 3, README
+5.9.5); the M Router 144 (its rounds are DL-B's, and rv1, rv2 are DL-B's values; it sends D.rest0, wv, rom3); Trees M
+(one tree, D = 32) 6ℓ + n + 31 (its rounds of lockstep steps 3 and 4, README 5.9.7, 10 child values, n leaf openings); plus the nonces and the CPU-side extras (the rom3 and mcov Z_b values, DL-C's 16 rom3 values, the
 register Twist's extra claim). The census (M14) counts the implemented proof exactly.
 
 ## M13. Fiat–Shamir sites (fiat-shamir.md amended)
@@ -669,37 +670,40 @@ M sites for the full operation set, in stage order (ℓ = log2 n_m); M15 lists w
 
 | Stage | Site | Loss | b |
 | --- | --- | --- | --- |
-| M-Spartan | τ_M (ℓ + 12 elements) | ℓ + 12 | ⌈log2(ℓ + 12)⌉ |
-| M-Spartan | K-row rounds (4); λ_M; row rounds (ℓ); F2-row rounds (8) | 3; 1; 3; 3 | 2; 0; 2; 2 |
-| M-Spartan | ρ_M (6); inner rounds (11) | 1; 2 | 0; 1 |
+| Batched Spartan (README 5.9.6) | τ_CPU (n + 12 elements); τ_M (ℓ + 12 elements) | n + 12; ℓ + 12 | ⌈log2(n + 12)⌉; ⌈log2(ℓ + 12)⌉ |
+| Batched Spartan | F2^128 row rounds (5; c_M is absorbed after the last); (λ_CPU, λ_M, β_cyc) (one site); cycle rounds (n) | 3; 2; 3 | 2; 1; 2 |
+| Batched Spartan | β_F2; F2 row rounds (8); (ρ_CPU, ρ_M) (one site of 12); inner rounds (11) | 1; 3; 1; 2 | 0; 2; 0; 1 |
 | Product relation | the sites of [BitZ for the M table](bitz.md) M13′ (fpcheck, then BitZ Round 1) | | |
-| DL-M1 | γ (5, fresh: the word values precede it); rounds (ℓ); κ_6; κ_4; κ_3 | 1; 3; 6; 4; 3 | 0; 2; 3; 2; 2 |
-| DL-M2 | γ (12); rounds (ℓ); κ_6; κ_4 | 1; 3; 6; 4 | 0; 2; 3; 3 |
+| Shared cycle stage (README 5.9.4) | DL-M1's γ (5 claims; after the bitwise bit rounds, its run holds the batching coefficients: loss 2); the batching coefficients gain DL-M1's (6 elements); DL-M1's ℓ rounds are the shared rounds' zero-extended member (no site); κ_6; κ_4; κ_3 (after Next's boundary points, which then grind 2 bits) | 1; 6; 4; 3 | 1; 3; 2; 2 |
+| RAM Twist with DL-M2 (README 5.9.5) | DL-M2's γ (12, in DL-M1's κ_3 run); β (member coefficient; its run holds RAM Twist's γ: loss 2); address rounds (L) at degree 3; κ_6; κ_4 (after Val evaluation) | 1; 1; 3; 6; 4 | 0; 1; 2; 3; 3 |
 | DL-B with the M Router | γ (13 + 13 + 1: DL-B's claims, the routed claims, mcov); joint rounds (n, DL-B's); κ_7, κ_6 (DL-B's); κ_4 (last) | 1; 3; 7, 6; 4 | 0; 2; 3, 3; **3** |
-| Trees M | D = 32, **1 tree**, layers l = 5..1: γ, (5 − l + ℓ) rounds, σ; the first γ follows DL-B's κ_4 (not fresh); the root layer's ℓ rounds carry the Router's row weight | 1, 3, 1 | 0, 2, 1 |
-| register Twist | γ: 7 claims (the Router's rv1, rv2 are DL-B's), fresh (Trees M's leaf values precede it); β: 3 value points | 1 | 0 |
+| register Twist | γ: 7 claims (the Router's rv1, rv2 are DL-B's), in DL-B κ_4's run; β: 3 value points | 1 | 0 |
+| Trees B and M (README 5.9.7) | lockstep step s = 0..d − 1 (d = ⌈log2 n⌉): γ (one per active tree: Trees M and Trees B's four), s + N_s rounds (N_s = n while Trees B is active, ℓ after), σ; the root layer of Trees M carries the Router's row weight | 1, 3, 1 | 0, 2, 1 |
 | DL-C | κ_4 (after κ_7) | 4 | 3 |
 | Mosaic | rounds: n_G (n + 8 or n + 9) | 2 | 1 |
 | Shout, register Twist, Mosaic | γ, β, α: more coefficients | 1 | 0 |
 
-**Squeeze runs.** Besides the runs without M stages (DL-C's is (κ_4, Shout γ), of loss 5 and gate 3), the M stages
-have these multi-site runs: (last K-row round, λ_M) loss 4 gate 2; (DL-M1 κ_3, DL-M2 γ) loss 4 gate 2; (DL-B κ_4,
-Trees M's first γ) loss 5 gate 3; Trees M (σ_l, γ_{l−1}) for l = 5..2 loss 2 gate 1. The store stage's fresh point
-follows DL-M2's κ_4, so that κ_4 is alone in its run, and every site of the product relation is its own run. In the
-RV64IMAC protocol the total is **22** multi-site runs for 17 ≤ n ≤ 32 and 21 for 9 ≤ n ≤ 16 (Trees M with D = 16, hence 4 layers and 3
-tree runs), and 16 for P = 0, every one at rate ≤ 2^-128 (rv64imac.md C7). The ROM specialization keeps the count
-(it removes only DL-M1's κ_4, which is alone in its run).
+**Squeeze runs.** With M operations the multi-site runs are: (DL-M1 γ, batching coefficients) loss 2 gate 1;
+(DL-M1 κ_3, DL-M2 γ) loss 4 gate 2; (DL-M2's β, RAM Twist's γ) loss 2 gate 1; (RAM root γ, Trees A's first lockstep
+γ) loss 2 gate 1; Trees A's σ–γ runs into lockstep steps 1 and 4 (loss 2, gate 1); (DL-A κ_6, DL-B γ) loss 7 gate 3;
+(DL-B κ_4, register Twist γ) loss 5 gate 3; the Trees B and M lockstep's σ–γ runs into every step but step 3, where
+Trees B's leaves open (d − 2, loss 2, gate 1); (DL-C κ_4, Shout γ) loss 5 gate 3; the Shout tree's 3 (loss 2, gate 1).
+The batched Spartan has no row-challenge–λ run (c_M is absorbed between), DL-M1's γ separates the last bitwise bit
+round from the batching coefficients, and DL-M1's κ_6 separates Next's boundary points from RAM Twist's γ. Every site
+of the product relation is its own run. In the RV64IMAC protocol the total is **10 + d** multi-site runs: **15** for
+17 ≤ n ≤ 32 and 14 for 9 ≤ n ≤ 16 (Trees M with D = 16, hence 4 steps), and 14 for P = 0, every one at rate
+≤ 2^-128 (rv64imac.md C7). The ROM specialization keeps the count (it removes only DL-M1's κ_4, which is alone in its
+run).
 
 **Single-copy interactive error (frontend, reported, not gated).** In the RV64IMAC protocol, for 17 ≤ n ≤ 32 and the
-full operation
-set with 9 ≤ ℓ ≤ min(n − 1, 22): ΣL = **103n + 81ℓ + 562 + 2·[ℓ ≥ n − 4]** (BitZ at t = 17); for every
-1 ≤ ℓ ≤ n − 1, 103n + 29ℓ + 571 + Λ(t, s) + 2·[ℓ ≥ n − 4] with BitZ's term Λ(t, s) at its shape; an operation set
-without a division has **ΣL − 4** (it removes DL-M1's κ_4); for P = 0, **103n + 428** (rv64imac.md C7). BitZ's κ₀ is
+full operation set with 9 ≤ ℓ ≤ min(n − 1, 22): ΣL = **71n + 63ℓ + 493 + 2·[ℓ ≥ n − 4]** (BitZ at t = 17); for every
+1 ≤ ℓ ≤ n − 1, 71n + 11ℓ + 502 + Λ(t, s) + 2·[ℓ ≥ n − 4] with BitZ's term Λ(t, s) at its shape; an operation set
+without a division has **ΣL − 4** (it removes DL-M1's κ_4); for P = 0, **71n + 406** (rv64imac.md C7). BitZ's κ₀ is
 reported apart ([BitZ for the M table](bitz.md) M9′). The closed forms hold only for 17 ≤ n ≤ 32; below, the
-enumeration applies. `docs/security/artifacts/ledger_rv64imac.py` enumerates every site for every
+enumeration applies. `docs/security/artifacts/ledger_rv64imac_shared.py` enumerates every site for every
 n = 9..32 and ℓ = 1..n − 1, for every nonempty operation set (the transcript depends on P only through the DL-M
 source sets, and the 8191 sets fall into 5 classes, one enumeration each) and for P = 0, and asserts these totals,
-the grinding counts, the run counts and every run's rate.
+the grinding rule, the run counts and every run's rate.
 
 ## M14. Test obligations
 
@@ -784,7 +788,7 @@ are (n, ℓ, P) = (12, 8 and 11, full), (12, 8 and 11, {MUL}), (12, 8 and 11, {M
 the full set at (17, 15), (20, 18), (22, 20) and other (n, ℓ, P) run with `FS_CENSUS_NL`. A second test reads the
 `census` list of `docs/security/artifacts/ledger-rv64m.json` and compares every listed triple site by site (loss, elements, grinding, freshness),
 so the verifier is checked against the ledger file itself and not only against its transcription. The census pins
-the κ grinding of M10 item 3, the 3 bits of DL-B's κ_4 whose run holds Trees M's first γ, and that non-fresh first γ.
+the κ grinding of M10 item 3, the 3 bits of DL-B's κ_4 whose run holds the register Twist's γ, and that non-fresh γ.
 
 ## M15. ROM specialization (normative)
 
@@ -835,9 +839,9 @@ signed division. The 8191 nonempty sets fall into five classes (Mosaic counts of
 Every loss of C_M(n, P) is at most the full circuit's, every remaining site keeps its grinding, and the deleted κ_4
 is alone in its run, so each class keeps the run count of M13 at rate ≤ 2^-128.
 
-**Images without M operations (P = 0).** There is no M table: ℓ := 0 in the parameter set, stages 5a–5d
-(M-Spartan, the product relation, DL-M1, DL-M2) and the M Router's part of stage 10 (with coverage) and stage 10a
-(Trees M) are not run (DL-B runs alone, M11), and G has no M components (n_G = n + 8, N = 2^(n+1)). The CPU circuit
+**Images without M operations (P = 0).** There is no M table: ℓ := 0 in the parameter set, M-Spartan, the
+product relation, DL-M1, DL-M2, the M Router's part of DL-B (with coverage) and Trees M are not run (CPU Spartan,
+the shared cycle stage, RAM Twist and DL-B run without their M members, Trees B alone, M11), and G has no M components (n_G = n + 8, N = 2^(n+1)). The CPU circuit
 keeps mop/rom3, we, g_m and `m.cover`. mcov is the public zero column: the verifier accepts CPU Spartan's Z_b claim
 on virtual.mcov only with value 0 (the MLE of the zero column). Shout takes 11 claims (no M Router rom3), the register
 Twist has no M Router claim, and Mosaic has the list without M claims (72 in the RV64IMAC protocol). ΣL and the run count are those

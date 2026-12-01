@@ -205,7 +205,7 @@ spaces (K up to 2^28 words and beyond).
   Ĩnc_ram(ρ1_o ‖ r′), Ĩnc_ram(ρ2_o ‖ r′), Ĩnc_ram(r_o ‖ r′).
 - **Outputs.** Mosaic claims, in order: the J7.2 claims on U, Inc_ram(ρ1_o ‖ r′), Inc_ram(ρ2_o ‖ r′),
   Inc_ram(r_o ‖ r′); slot claims: J7.3 (trusted advice), J9 (program); definition-layer claims (DL-A):
-  acc_ld(r_t), acc_st(r_t); address claims on ramaddr: RA(r_t) and RA(r′) with ρ = r_k (merged, as in kind 0), and
+  acc_ld(r_t), acc_st(r_t); address claims on ramaddr: RA(r_t) and RA(r′) with ρ = r_k (merged, README 5.0), and
   RA(r′) with ρ = (r_f ‖ c), a different function (README 5.0, "Merging"), so a second tree in Trees A's D = 32
   group (L leaves), batched with the merged RAM tree. Both trees' leaf openings are the same columns at the group's
   shared ρ″, so **the prover sends the L leaf values once** and the verifier uses them in both trees' leaf checks,
