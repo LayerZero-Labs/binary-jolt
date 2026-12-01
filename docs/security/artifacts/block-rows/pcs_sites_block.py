@@ -17,6 +17,8 @@ radius 7, Exact); root D at 2592.
 
 Output: pcs_sites_block.json (per_log_carriers 29..32; the fields of pcs_sites_large.json plus a_block_rows, blocks).
 """
+if not __debug__:
+    raise SystemExit("this script's checks are assert statements, which python -O removes: run it without -O")
 import json
 import os
 import sys

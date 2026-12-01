@@ -18,9 +18,11 @@
 //!   feature", as it should). Cargo unifies features across a build, so two crates that depend on this one and pick
 //!   different `default-pcs-*` features break the build with "more than one default-pcs-* feature": the default is
 //!   chosen once, by the top-level crate.
-//! - **Registration.** Binary WHIR (J7w) and flock (J7f) are registered. WHIR: `pcs-whir`, rate 1/4
-//!   ([`super::hash::DefaultHash`]), and it is the default (`default-pcs-whir`); its
-//!   rate-1/16 profile is reached by name, not by id. flock: `pcs-flock`, backend byte 2 runs its slim profile
+//! - **Registration.** Binary WHIR (J7w) and flock (J7f) are registered. WHIR: `pcs-whir`; backend byte 1 and
+//!   `default-pcs-whir` run [`super::hash::DefaultHash`]: rate 1/4 for every slot without the feature `whir-per-role`,
+//!   the per-role set (the precommitted slots at rate 1/16, the trace at rate 1/4) with it. The uniform rate-1/16 set,
+//!   and the per-role set in a build without the feature, are reached by name (`BinaryWhir<Sixteenth>`,
+//!   `super::hash::PerRoleHash`), not by id. flock: `pcs-flock`, backend byte 2 runs its slim profile
 //!   ([`flock::DefaultFlock`]); its fast and P-UD profiles are proved by naming their types. Registering is: the backend's
 //!   dependencies in its `pcs-*` feature (`Cargo.toml`), its `#[cfg(feature = "pcs-…")]` module in `pcs/mod.rs`, its
 //!   arm in [`dispatch`], and its [`DefaultPcs`] alias in place of its `default-pcs-*` compile error here.
@@ -33,7 +35,8 @@ pub type DefaultPcs = Akita;
 /// The default backend: the one `default-pcs-*` feature names (flock's slim profile, [`flock::DefaultFlock`]).
 #[cfg(feature = "default-pcs-flock")]
 pub type DefaultPcs = flock::DefaultFlock;
-/// The default backend: the one `default-pcs-*` feature names (binary WHIR at rate 1/4, [`super::hash::DefaultHash`]).
+/// The default backend: the one `default-pcs-*` feature names (binary WHIR, [`super::hash::DefaultHash`]: rate 1/4 for
+/// every slot, or with the feature `whir-per-role` the per-role set, where the precommitted slots are at rate 1/16).
 #[cfg(feature = "default-pcs-whir")]
 pub type DefaultPcs = super::hash::DefaultHash;
 
@@ -219,4 +222,33 @@ mod tests {
     /// matrix checks it under `default-pcs-flock` too).
     const FLOCK_FIXTURE_PROOF_SHA256: &str = "612066fbd4ae4c351e176493f91f291ba7c94a36676336f000fd40bcba8b08ce";
 
+    /// Backend byte 1 runs the build's WHIR set: rate 1/4 for every slot without the feature `whir-per-role`, the
+    /// per-role set with it. On [T, G] the dispatched backend's PCS identity names WHIR's protocol digest or protocol_R,
+    /// and trusted advice's commitment header names rate 1/4 or rate 1/16; the default backend (any `default-pcs-*`)
+    /// plays no part.
+    #[cfg(feature = "pcs-whir")]
+    #[test]
+    fn backend_byte_1_runs_the_builds_whir_set() {
+        use super::super::hash::whir::{params::protocol_identity, protocol_r};
+        struct TrustedAndTrace;
+        impl WithBackend for TrustedAndTrace {
+            type Output = (PcsIdentity, Vec<u8>);
+            fn run<B: Pcs>(self) -> Self::Output {
+                let t = SlotSpec { id: SlotId(1), role: Role::TrustedAdvice, lifetime: Lifetime::Trusted, log_carriers: 15, live_carriers: None };
+                let g = SlotSpec { id: TRACE, role: Role::Trace, lifetime: Lifetime::Proof, log_carriers: 23, live_carriers: None };
+                let params = B::params(&Layout::new(vec![t, g]).unwrap()).unwrap();
+                let dir = scratch("byte-1");
+                let pk = B::prover_key(&params, &KeyEnv { scratch: &dir }).unwrap();
+                let words = conformance::carriers(15, 0xB1);
+                let (c, _) = B::commit(&pk, SlotInput::new(t.id, Carriers::Borrowed(&words))).unwrap();
+                (B::identity(&params).unwrap(), B::encode(&c).unwrap())
+            }
+        }
+        let (identity, c_t) = dispatch(BackendId::BinaryWhir, TrustedAndTrace).unwrap();
+        #[cfg(not(feature = "whir-per-role"))]
+        assert_eq!((identity.protocol, c_t[3]), (protocol_identity(), 2), "without whir-per-role: rate 1/4 for every slot");
+        #[cfg(feature = "whir-per-role")]
+        assert_eq!((identity.protocol, c_t[3]), (protocol_r(), 4), "with whir-per-role: the per-role set");
+        let _ = (protocol_identity, protocol_r);
+    }
 }

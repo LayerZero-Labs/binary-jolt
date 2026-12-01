@@ -3,7 +3,7 @@
 //! (J3).
 //!
 //! - **One grouped opening.** Every slot is one Akita binary group with one width-1 word claim; Akita's grouped P128
-//!   root (`akita_types::binary_source::grouped_root`) opens them together: per slot its field switch, D payload,
+//!   root (`akita_types::binary::grouped_root`) opens them together: per slot its field switch, D payload,
 //!   column tape and projections; shared the response gate, outgoing witness, relation batch, Stage 1/2/3 and the
 //!   successor.
 //! - **Slots.** slot-c-v1 ([`slot_columns`]): the singleton geometry from 2^18 carriers, 32 to 128 columns below,
@@ -28,7 +28,7 @@ use akita_params::{
     ScheduleLookupKey, SetupContributionMode,
 };
 use akita_schedules::{native_root::NativeRootTransition, ResolvedScheduleRow, ValidatedScheduleCatalog};
-use akita_types::binary_source::{
+use akita_types::binary::{
     grouped_envelope_prefix, BinaryIndexMap, BinaryRootWitnessPlan, GroupedRootLayout, GROUPED_ROOT_TARGET_BITS,
     GROUPED_ROOT_VERSION,
 };
@@ -176,7 +176,7 @@ pub struct GroupedClass {
 fn place(descriptors: &[BinarySourceDescriptor]) -> Result<(usize, usize)> {
     let mut end = 0usize;
     for descriptor in descriptors {
-        let plan = BinaryRootWitnessPlan::for_profile(descriptor, 3, 64, BinaryFieldProfile::P128, true, 0)?;
+        let plan = BinaryRootWitnessPlan::for_profile(descriptor, 3, 64, BinaryFieldProfile::P128, 0)?;
         let base = end.div_ceil(1024) * 1024;
         end = base.checked_add(plan.repacking().live_len()).ok_or("grouped live span overflow")?;
     }
@@ -427,7 +427,7 @@ impl GroupedGeometry {
         let ordinary = akita_config::derive_transcript_grinding_plan::<FullSize>(&schedule, &claims_layout, None)?;
         let columns = slots.iter().map(|s| s.descriptor.index_map().columns()).collect::<Vec<_>>();
         let domain_len = akita_params::witness_commitment_domain_len(schedule.root.output_witness_len, destination)?;
-        let grinding_plan = akita_types::binary_source::binary_root_grinding_plan(&ordinary, &columns, domain_len, 648)?
+        let grinding_plan = akita_types::binary::binary_root_grinding_plan(&ordinary, BinaryFieldProfile::P128, &columns, domain_len, 648)?
             .at_target_bits(GROUPED_ROOT_TARGET_BITS)?;
         check_grouped_plan(&grinding_plan)?;
         let identity = grouped_identity(layout, class)?;

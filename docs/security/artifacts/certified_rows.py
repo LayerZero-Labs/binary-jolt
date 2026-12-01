@@ -8,8 +8,9 @@ and refuse a certified-rows.json that differs from that derivation.
 
 Evidence per row (each asserted here):
   2^18..2^26  T79 the base protocol. pcs_sites_base.json: every PCS site <= 2^-128 per query with grinding; its plan_digest is the
-              PLANSUM digest of base/probe-wide.tsv. base/sis-summary.json: every SIS instance >= 169.07 modeled
-              quantum bits, none below 169. The catalogs the probe evaluated are
+              PLANSUM digest of base/probe-wide.tsv. base/sis-summary.json: every SIS instance of the ordinary
+              schedule >= 169.07 modeled quantum bits, none below 169 (sis_summary), and the binary root's B, D and
+              q24 A instances at the row's geometry >= 169.07 (extra_cells, root_cells). The catalogs the probe evaluated are
               tests/fixtures/catalog-cache-wide/ (SHA-256 list catalog-cache-wide.sha256) for
               2^18..2^25; 2^26's are large-rows/catalogs/'s.
   2^26..2^28  Akita 5f3ff8d6. large-rows/pcs_sites_large.json: every PCS site <= 2^-128 per query, every Fiat-Shamir run
@@ -24,6 +25,8 @@ the binary root plan): the Rust test recomputes both from the catalog file named
 Output: certified-rows.json, rows contiguous from 2^18, each with log_carriers, catalog (path from the repository
 root), catalog_sha256, plan_digest (the plan the evidence prices; null where it names the catalog only) and evidence.
 """
+if not __debug__:
+    raise SystemExit("this script's checks are assert statements, which python -O removes: run it without -O")
 import hashlib
 import json
 import os
@@ -47,17 +50,40 @@ def sha256(path):
         return hashlib.sha256(f.read()).hexdigest()
 
 
+def root_cells(log):
+    """The binary root's SIS instances at N = 2^log (sis.tex): the outer B (rank 2, width 243 C) and D (rank 2, width
+    ceil(162 C / 64)) digit tables at l_inf radius 7 and the q24 root A (rank 3, width m = N / (4 C), radius
+    4 Gamma Delta = 1,506,960), C = clamp(N / 2^15, 256, 1024) (pcs-a.tex). sis_summary covers the ordinary schedule
+    only; these are base/sis-summary.json's extra_cells."""
+    n = 1 << log
+    c = min(max(n >> 15, 256), 1024)
+    return [(f"binary B image digits C={c}", "rank=2", f"width={243 * c}", "linf=7"),
+            (f"binary D U digits C={c}", "rank=2", f"width={-(-162 * c // 64)}", "linf=7"),
+            ("q24 A", "rank=3", f"width={n // (4 * c)}", "eta=1506960")]
+
+
+def root_cells_certified(log, cells):
+    """Every root instance of 2^log has a record in cells at >= 169.07 modeled quantum bits."""
+    for want in root_cells(log):
+        found = [x for x in cells if (x["name"], x["rank"], x["width"], x["radius"]) == want]
+        assert found, f"2^{log}: no SIS record for {want}"
+        bits = float(found[0]["rop"].split("log2:")[1].split("}")[0])
+        assert bits >= 169.07, f"2^{log}: {want} at {bits}"
+
+
 def derive():
     """The certified rows as certified-rows.json lists them, every assertion below holding, and a summary line per
     row."""
     base_ledger = json.load(open(os.path.join(HERE, "pcs_sites_base.json")))["per_log_carriers"]
-    sis32 = json.load(open(os.path.join(HERE, "base", "sis-summary.json")))["sis_summary"]
+    summary = json.load(open(os.path.join(HERE, "base", "sis-summary.json")))
+    sis32, cells = summary["sis_summary"], summary["extra_cells"]
     listed = dict(line.split()[::-1] for line in open(os.path.join(ROOT, BASE_CATALOGS + ".sha256")))
     rows = {}
     for log, e in base_ledger.items():
         s = sis32[log]
         assert all(x["meets_target"] for x in e["sites"]) and e["min_margin_bits"] >= 0, log
         assert s["min_bits"] >= 169.07 and s["below169"] == 0, log
+        root_cells_certified(int(log), cells)
         rows[int(log)] = dict(plan_digest=e["plan_digest"],
                               evidence=["pcs_sites_base.json", "base/sis-summary.json"])
     for ledger, catalogs in LARGE:

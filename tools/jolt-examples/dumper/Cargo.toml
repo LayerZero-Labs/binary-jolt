@@ -6,8 +6,8 @@ publish = false
 license = "MIT OR Apache-2.0"
 description = "J4h: records Jolt's examples at 44a878f0 as corpus entries (ELF, program.json, inputs, advice, tape)"
 
-# Own workspace. `../jolt` is a symlink to a read-only Jolt checkout at 44a878f0748ccb176064312794d95440f525a180
-# (dump.sh creates it); the example guests are path dependencies in host mode, as Jolt's example hosts use them.
+# Own workspace. `../jolt` is a symlink to the third-party/jolt submodule, the Jolt pin (generate.sh creates it in its
+# build directory); the example guests are path dependencies in host mode, as Jolt's example hosts use them.
 [workspace]
 
 [dependencies]
@@ -26,7 +26,7 @@ jolt-inlines-grumpkin = { path = "../jolt/jolt-inlines/grumpkin", features = ["h
 jolt-inlines-p256 = { path = "../jolt/jolt-inlines/p256", features = ["host"] }
 jolt-inlines-ntt = { path = "../jolt/jolt-inlines/ntt", features = ["host"] }
 
-# The guests, by feature set. One dumper build per set (dump.sh): the provable macro's std mode is a compile-time
+# The guests, by feature set. One dumper build per set (generate.sh): the provable macro's std mode is a compile-time
 # feature of the SDK (guest-std), so std and no-std guests cannot share a build; `field` enables the field inlines
 # (as Jolt's field-ops host does); `c` needs a RISC-V C compiler for malloc's shim (CC_riscv64imac_unknown_none_elf).
 fibonacci-guest = { path = "../jolt/examples/fibonacci/guest", optional = true }

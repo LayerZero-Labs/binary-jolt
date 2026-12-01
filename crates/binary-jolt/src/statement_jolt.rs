@@ -93,6 +93,12 @@ impl JoltStatement {
 /// identity, program image digest, public memory digest, public output) with the Jolt-mode parameter-set identity of J4.1
 /// (EEI kind 0, the backend byte, the RV64IMAC protocol's circuit manifest digest), under the session tag `magnetar/jolt/1`
 /// (`crate::protocol::jt::jolt_prover`). The checks are the RV64IMAC protocol's `Statement::new`'s.
+///
+/// The returned value is the RV64IMAC protocol's `Statement` type, whose own `prover` and `verifier` start the
+/// RV64IMAC protocol's session (`magnetar/rv64imac/1`, the statement framed twice): a Jolt-mode kind-0 transcript is
+/// `jt::jolt_prover(&statement.encode())` / `jt::jolt_verifier(&statement.encode(), narg)` (J13.1: `magnetar/jolt/1`,
+/// framed once), then `pcs::seam::prove_on` / `verify_on`. `backend` must be the byte of the backend whose identity
+/// `pcs` is (J10.3): this function cannot check it, the caller's key can.
 pub fn kind0_statement(
     public: &crate::frontend::Public,
     pcs: PcsIdentity,

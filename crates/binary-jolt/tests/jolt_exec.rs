@@ -274,6 +274,16 @@ fn jolt_faults() {
     assert!(matches!(r, Err(Fault::Decode { pc: 8, word: 0, .. })), "{r:?}");
 }
 
+/// Security review D, V7: LR and SC check RAM_START <= addr before alignment, as the pin's sequences assert the range
+/// before their memory row; before the fix, LR.W and SC.D at 0x7fff_ffff reported Misaligned.
+#[test]
+fn lr_sc_below_ram_fault_before_alignment() {
+    for op in [0x1005_a2af_u32 /* lr.w x5, (x11) */, 0x18c5_b2af /* sc.d x5, x12, (x11) */] {
+        let r = run(&[li(11, 0x7fff_ffff).to_vec(), vec![op, J_SELF]].concat(), Device::default()).1;
+        assert!(matches!(r, Err(Fault::ReservationOutsideRam { address: 0x7fff_ffff, .. })), "{op:#010x}: {r:?}");
+    }
+}
+
 /// VirtualRev8W, RV64A as Jolt lowers it (LR.W then SC.D fails, LR.D then SC.W succeeds), and an inline through a
 /// backend.
 #[test]

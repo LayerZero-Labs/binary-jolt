@@ -77,13 +77,15 @@ pub struct HonestHost {
     digested: (usize, usize),
     /// The layout for VirtualHostIO's advice writes; `None`: they append nothing (a host for tests).
     host_io: Option<Layout>,
+    /// The device's panic flag: set by any store into the panic doubleword ([`Host::panic_stored`]).
+    panic: bool,
 }
 
 impl HonestHost {
     /// A host for the text bytes at `text_start` with the prover's tape.
     pub fn new(text_start: u64, text: Vec<u8>, tape: Vec<u8>) -> HonestHost {
         let digested = (tape.len(), 0);
-        HonestHost { text_start, text, queue: VecDeque::new(), tape, tape_at: 0, digested, host_io: None }
+        HonestHost { text_start, text, queue: VecDeque::new(), tape, tape_at: 0, digested, host_io: None, panic: false }
     }
 
     /// The host also makes VirtualHostIO's advice writes (J12.3) under `layout`, as the tracer does.
@@ -144,12 +146,20 @@ impl Host for HonestHost {
                 if let Some(l) = &self.host_io {
                     if m.x[10] as u32 == ADVICE_WRITE_CALL_ID {
                         if let Some(range) = advice_write_range(l, m.x[11], m.x[12]) {
-                            // J2 reads the panic and termination doublewords through the device (the flag, zero), not
-                            // as stored: refused rather than appending other bytes than the tracer.
-                            if range.start < l.io_end && l.panic < range.end {
-                                return Err(AdviceError(format!("an advice write at {pc_a:#x} reads the panic or termination word")));
-                            }
-                            let byte = |a: u64| m.ram.index(a & !7).map_or(0, |k| (m.ram.get(k) >> (8 * (a & 7))) as u8);
+                            // The tracer reads the panic and termination doublewords through its device: the panic
+                            // flag in every byte, zero (`JoltDevice::load`; J2 `Device::byte`), not as stored. Before,
+                            // such a write was refused, an honest run the prover could not prove (security review
+                            // D, V4).
+                            let panic = self.panic as u8;
+                            let byte = |a: u64| {
+                                if (l.panic..l.termination).contains(&a) {
+                                    panic
+                                } else if (l.termination..l.io_end).contains(&a) {
+                                    0
+                                } else {
+                                    m.ram.index(a & !7).map_or(0, |k| (m.ram.get(k) >> (8 * (a & 7))) as u8)
+                                }
+                            };
                             self.tape.extend(range.map(byte));
                         }
                     }
@@ -158,6 +168,10 @@ impl Host for HonestHost {
             _ => {}
         }
         Ok(())
+    }
+
+    fn panic_stored(&mut self) {
+        self.panic = true;
     }
 
     fn absorb_tape(&mut self, digest: &mut TraceDigest) {
@@ -169,5 +183,42 @@ impl Host for HonestHost {
             digest.absorb(self.tape_at as u64);
         }
         self.digested = (self.tape.len(), self.tape_at);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::jolt_eei::layout::MemConfig;
+    use crate::jolt_mode::exec::WindowRam;
+
+    /// Security review D, V4: an advice write over the panic and termination doublewords appends the device's bytes,
+    /// the panic flag (set by any store into the panic doubleword, whatever the value) and zero, never the RAM words
+    /// a proof holds there (the termination word holds 1 after the SDK's exit).
+    #[test]
+    fn advice_writes_read_the_device_view_of_panic_and_termination() {
+        let config = MemConfig {
+            max_input_size: 64,
+            max_trusted_advice_size: 0,
+            max_untrusted_advice_size: 0,
+            max_output_size: 64,
+            stack_size: 4096,
+            heap_size: 4096,
+            program_size: 4,
+        };
+        let layout = Layout::new(&config).unwrap();
+        let host_io = 0x5Bu32 | 2 << 12;
+        let mut host = HonestHost::new(CODE_BASE, host_io.to_le_bytes().to_vec(), Vec::new()).with_host_io(layout);
+        let io = layout.io_start();
+        let mut ram = WindowRam::new(io, 17);
+        ram.set((layout.panic - io) / 8, 0x0101);
+        ram.set((layout.termination - io) / 8, 1);
+        let mut m = MachineJ::new(0, 9, ram);
+        (m.x[10], m.x[11], m.x[12]) = (ADVICE_WRITE_CALL_ID as u64, layout.panic, 16);
+        host.begin(&m, 0).unwrap();
+        assert_eq!(host.tape, vec![0; 16], "no store into the panic doubleword yet: flag 0, termination 0");
+        host.panic_stored();
+        host.begin(&m, 0).unwrap();
+        assert_eq!(&host.tape[16..], &[[1u8; 8], [0; 8]].concat()[..], "the flag in every panic byte, termination 0");
     }
 }

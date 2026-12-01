@@ -1,3 +1,4 @@
+// Modified by LayerZero Labs in 2026 (from Jolt); see MODIFICATIONS.md.
 #![cfg_attr(not(feature = "std"), no_std)]
 
 #[cfg(not(feature = "std"))]
@@ -726,57 +727,14 @@ pub fn decode(elf: &[u8]) -> (Vec<Instruction>, Vec<(u64, u8)>, u64, u64) {
 
 #[cfg(test)]
 pub(crate) mod test_utils {
-    /// Build the muldiv guest and return the ELF bytes.
-    /// Mirrors the pattern used by `jolt_host::Program::build()`.
+    /// The muldiv guest's ELF: Jolt's example at the Jolt pin, as the repository commits it in
+    /// `tests/fixtures/jolt-guests/muldiv` (built by `tools/jolt-examples/generate.sh` with a
+    /// 32768-byte heap and the default stack). The test no longer builds it with Jolt's CLI.
     pub(crate) fn build_muldiv_guest() -> Vec<u8> {
-        let guest = "muldiv-guest";
-        let func = "muldiv";
-        let target_dir = std::env::temp_dir()
-            .join("jolt-guest-targets")
-            .join(format!("{guest}-{func}"))
-            .to_string_lossy()
-            .into_owned();
-
-        let output = std::process::Command::new("jolt")
-            .args([
-                "build",
-                "-p",
-                guest,
-                "--stack-size",
-                &common::constants::DEFAULT_STACK_SIZE.to_string(),
-                "--heap-size",
-                "32768",
-                "--",
-                "--release",
-                "--target-dir",
-                &target_dir,
-                "--features",
-                "guest",
-            ])
-            .env("JOLT_FUNC_NAME", func)
-            // The riscv guest must not inherit host coverage instrumentation:
-            // cargo-llvm-cov injects `-C instrument-coverage` via RUSTC_WRAPPER
-            // (and older versions via RUSTFLAGS), which fails the cross-compile
-            // (no profiler_builtins for the guest target).
-            .env_remove("RUSTFLAGS")
-            .env_remove("CARGO_ENCODED_RUSTFLAGS")
-            .env_remove("LLVM_PROFILE_FILE")
-            .env_remove("RUSTC_WRAPPER")
-            .env_remove("__CARGO_LLVM_COV_RUSTC_WRAPPER")
-            .env_remove("__CARGO_LLVM_COV_RUSTC_WRAPPER_RUSTFLAGS")
-            .env_remove("__CARGO_LLVM_COV_RUSTC_WRAPPER_CRATE_NAMES")
-            .output()
-            .expect("failed to run jolt CLI — install with: cargo install --path .");
-
-        if !output.status.success() {
-            panic!(
-                "failed to build muldiv guest:\n{}",
-                String::from_utf8_lossy(&output.stderr)
-            );
-        }
-
-        let elf_path = format!("{target_dir}/riscv64imac-unknown-none-elf/release/{guest}");
-        std::fs::read(&elf_path).unwrap_or_else(|e| panic!("failed to read ELF at {elf_path}: {e}"))
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../tests/fixtures/jolt-guests/muldiv/program.elf");
+        std::fs::read(&path)
+            .unwrap_or_else(|e| panic!("failed to read ELF at {}: {e}", path.display()))
     }
 }
 

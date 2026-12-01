@@ -13,6 +13,8 @@ grind_bits_for_loss); over K = GF(2^128) that is ceil(log2 L).
 
 Output: ledger.json (all sites at n = 17..24 and the summaries), printed checks.
 """
+if not __debug__:
+    raise SystemExit("this script's checks are assert statements, which python -O removes: run it without -O")
 import json
 import math
 import os

@@ -14,7 +14,9 @@
 
 use crate::protocol::K;
 
-#[cfg(target_arch = "aarch64")]
+// PMULL is part of the AES extension, which AArch64 does not guarantee (Linux targets do not enable it by default):
+// without the `aes` target feature the portable `K` arithmetic below is used, as jolt-algebra does.
+#[cfg(all(target_arch = "aarch64", target_feature = "aes"))]
 mod imp {
     use super::K;
     use std::arch::aarch64::*;
@@ -197,7 +199,7 @@ mod imp {
 #[path = "simd_x86.rs"]
 mod imp;
 
-#[cfg(not(any(target_arch = "aarch64", all(target_arch = "x86_64", target_feature = "pclmulqdq"))))]
+#[cfg(not(any(all(target_arch = "aarch64", target_feature = "aes"), all(target_arch = "x86_64", target_feature = "pclmulqdq"))))]
 mod imp {
     use super::K;
 

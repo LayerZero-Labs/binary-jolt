@@ -248,3 +248,188 @@ pub fn width_rule(j_g: u64, r_pool: u64) -> Result<u32, Refusal> {
     }
     Ok(w_f)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::jolt_eei::image::Image;
+    use crate::jolt_eei::layout::{Layout, MemConfig, RAM_START};
+    use crate::jolt_mode::params::{ElfBytes, ProgramMode};
+    use crate::jolt_mode::templates::{Exit, Imm, Provided, Reg, Site, Template, TemplateRow};
+    use wvec::{kflag, kmode};
+
+    /// A little-endian ELF64 RISC-V file: `.text` (PROGBITS, ALLOC | EXECINSTR) holding `text` at RAM_START (file
+    /// offset 0x1000), then the `extra` sections (sh_type, sh_flags, address, bytes), then `.shstrtab`; entry RAM_START.
+    fn elf_file(text: &[u8], extra: &[(u32, u64, u64, &[u8])]) -> Vec<u8> {
+        let names = b"\0.text\0.extra\0.shstrtab\0";
+        let mut f = vec![0u8; 0x1000];
+        // (sh_name, sh_type, sh_flags, sh_addr, sh_offset, sh_size)
+        let mut secs = vec![(0u32, 0u32, 0u64, 0u64, 0u64, 0u64)];
+        secs.push((1, 1, 6, RAM_START, f.len() as u64, text.len() as u64));
+        f.extend_from_slice(text);
+        for &(sh_type, flags, addr, data) in extra {
+            secs.push((7, sh_type, flags, addr, f.len() as u64, data.len() as u64));
+            f.extend_from_slice(data);
+        }
+        secs.push((14, 3, 0, 0, f.len() as u64, names.len() as u64));
+        f.extend_from_slice(names);
+        f.resize(f.len().next_multiple_of(8), 0);
+        let shoff = f.len() as u64;
+        for &(name, sh_type, flags, addr, offset, size) in &secs {
+            let mut h = [0u8; 64];
+            h[0..4].copy_from_slice(&name.to_le_bytes());
+            h[4..8].copy_from_slice(&sh_type.to_le_bytes());
+            h[8..16].copy_from_slice(&flags.to_le_bytes());
+            h[16..24].copy_from_slice(&addr.to_le_bytes());
+            h[24..32].copy_from_slice(&offset.to_le_bytes());
+            h[32..40].copy_from_slice(&size.to_le_bytes());
+            f.extend_from_slice(&h);
+        }
+        f[0..7].copy_from_slice(b"\x7fELF\x02\x01\x01");
+        f[16..18].copy_from_slice(&2u16.to_le_bytes()); // ET_EXEC
+        f[18..20].copy_from_slice(&243u16.to_le_bytes()); // EM_RISCV
+        f[20..24].copy_from_slice(&1u32.to_le_bytes());
+        f[24..32].copy_from_slice(&RAM_START.to_le_bytes());
+        f[40..48].copy_from_slice(&shoff.to_le_bytes());
+        f[52..54].copy_from_slice(&64u16.to_le_bytes());
+        f[58..60].copy_from_slice(&64u16.to_le_bytes());
+        f[60..62].copy_from_slice(&(secs.len() as u16).to_le_bytes());
+        f[62..64].copy_from_slice(&(secs.len() as u16 - 1).to_le_bytes());
+        f
+    }
+
+    /// A program of 32-bit words at RAM_START (one text section), entry at its first word.
+    fn record(words: &[u32]) -> ProgramRecord {
+        record_with(words, &[])
+    }
+
+    /// [`record`] with `extra` sections in its ELF (see [`elf_file`]); the image is parsed from the ELF (J2's parser),
+    /// and the ELF is the record's admission source (`ProgramRecord::elf`, J4s).
+    fn record_with(words: &[u32], extra: &[(u32, u64, u64, &[u8])]) -> ProgramRecord {
+        let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+        let end = RAM_START + bytes.len() as u64;
+        let elf = elf_file(&bytes, extra);
+        let image = Image::parse(&elf).unwrap();
+        let config = MemConfig {
+            max_input_size: 4096,
+            max_trusted_advice_size: 0,
+            max_untrusted_advice_size: 0,
+            max_output_size: 4096,
+            stack_size: 4096,
+            heap_size: 4096,
+            program_size: end - RAM_START,
+        };
+        let layout = Layout::new(&config).unwrap();
+        ProgramRecord {
+            image,
+            elf: Some(ElfBytes::new(elf)),
+            config,
+            layout,
+            mode: ProgramMode::Full,
+            n_max: 20,
+        }
+    }
+
+    /// A provider answering ECALL with a three-row template (an IMM row, a load, a register jump).
+    struct Ecall(TemplateRow);
+    impl TemplateProvider for Ecall {
+        fn name(&self) -> &'static str {
+            "test ECALL"
+        }
+        fn provide(&self, site: &Site) -> Provided {
+            if site.word != 0x0000_0073 {
+                return Provided::NotMine;
+            }
+            let imm = RowJ {
+                flags: kflag::LIVE | kflag::USE_IMM,
+                mode: 1 << kmode::IMM,
+                ..RowJ::default()
+            };
+            let jalr = RowJ {
+                flags: kflag::LIVE | kflag::JUMP | kflag::JALR | kflag::USE_IMM,
+                ..RowJ::default()
+            };
+            let row = |row, ra1, wd| TemplateRow {
+                row,
+                ra1,
+                ra2: Reg::Cell(0),
+                wd,
+                imm: Imm::PcA,
+                sink: false,
+            };
+            Provided::Template(Template {
+                rows: vec![
+                    row(imm, Reg::Cell(0), Reg::Cell(36)),
+                    self.0,
+                    TemplateRow {
+                        imm: Imm::Const(0),
+                        ..row(jalr, Reg::Cell(34), Reg::Cell(0))
+                    },
+                ],
+                exit: Exit::RegisterJump,
+            })
+        }
+    }
+
+    fn load() -> TemplateRow {
+        let ld = RowJ {
+            flags: kflag::LIVE | kflag::MEM | kflag::LD | kflag::USE_IMM,
+            ..RowJ::default()
+        };
+        TemplateRow {
+            row: ld,
+            ra1: Reg::Cell(34),
+            ra2: Reg::Cell(0),
+            wd: Reg::Cell(35),
+            imm: Imm::Const(0),
+            sink: false,
+        }
+    }
+
+    /// The ELF of a `record`.
+    fn elf_of(rec: &ProgramRecord) -> Vec<u8> {
+        rec.elf.as_ref().unwrap().bytes().to_vec()
+    }
+
+    /// The admission-image sweep of a synthetic record (J9.2).
+    fn admission(rec: &ProgramRecord) -> sweep::Starts {
+        sweep::starts_from_elf(&elf_of(rec), &rec.image).unwrap()
+    }
+
+    fn build(rec: &ProgramRecord, providers: &[&dyn TemplateProvider]) -> Result<TableJ, Refusal> {
+        TableJ::build_admitted(rec, &admission(rec), providers, place::Unprovided::Refuse)
+            .map(|(t, _)| t)
+    }
+
+    fn build_with(
+        rec: &ProgramRecord,
+        providers: &[&dyn TemplateProvider],
+        unprovided: place::Unprovided,
+    ) -> Result<(TableJ, sweep::Starts), Refusal> {
+        TableJ::build_admitted(rec, &admission(rec), providers, unprovided)
+    }
+
+    const PROGRAM: [u32; 4] = [0x0010_0513, 0x0000_0073, 0x0000_0013, 0x0000_006f]; // addi, ecall, nop, j .
+
+    #[test]
+    fn premise_mutations_are_refused() {
+        let rec = record(&PROGRAM);
+        // P_mem: a memory row without ld or store.
+        let mut no_ld = load();
+        no_ld.row.flags &= !kflag::LD;
+        assert_eq!(build(&rec, &[&Ecall(no_ld)]).unwrap_err().row, "P_mem");
+        // P_mem (b), (c) (security review D, V6): a store row without q_st, a row that writes RAM through q_st without
+        // `store` (only `ld`), and a load into a register without `ld` (only `store`).
+        let mut no_q_st = load();
+        no_q_st.row.flags |= kflag::STORE;
+        assert_eq!(build(&rec, &[&Ecall(no_q_st)]).unwrap_err().row, "P_mem");
+        let mut hidden_store = load();
+        hidden_store.row.q_st = 1 << 3;
+        assert_eq!(build(&rec, &[&Ecall(hidden_store)]).unwrap_err().row, "P_mem");
+        let mut load_without_ld = load();
+        load_without_ld.row.flags = (load_without_ld.row.flags & !kflag::LD) | kflag::STORE;
+        load_without_ld.row.q_st = 1 << 3;
+        load_without_ld.row.mode = 1 << kmode::LOAD;
+        assert_eq!(build(&rec, &[&Ecall(load_without_ld)]).unwrap_err().row, "P_mem");
+    }
+}

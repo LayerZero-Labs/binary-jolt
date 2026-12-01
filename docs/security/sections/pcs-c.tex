@@ -81,7 +81,10 @@ cap or succeeds; a retry with the next response nonce re-grinds the gate, as at 
 levels. Completeness: an honest attempt exhausts with probability $2^{-1546.8}$, $2^{-1901.8}$,
 $2^{-2679.9}$ ($4C+1024$ slots, acceptance rate $0.6157$, for $C=256,512,1024$). The honest
 response fits the interval $[-2340,1755]$ except
-with probability at most $162M\cdot2\exp(-1755^2/(2\cdot46C))$ per attempt, using the exhaustively
+with probability at most $162M\cdot2\exp(-1755^2/(2\cdot46C))$ per attempt, modeling the signs
+as independent and uniform (the premise upstream states for this bound; the sampler draws the supports
+uniformly and derives each support's signs with SHAKE256, \path{binary/sign.rs}, so the premise is a
+random-oracle heuristic for the sign map, not a property of the code), and using the exhaustively
 checked fact that every challenge term moves a response coefficient by at most one
 (\texttt{response\_term\_reach} $=[1,1]$ in \path{binary_source_checks.json}): $2^{-71.0}$ at
 $2^{24}$, $2^{-23.8}$ at $2^{25}$, $2^{-22.8}$ at $2^{26}$, recomputed independently in exact

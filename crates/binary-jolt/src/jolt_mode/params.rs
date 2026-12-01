@@ -147,9 +147,11 @@ pub struct ProofParams {
     pub backend: Backend,
 }
 
-/// ⌈x⌉₈ (J5.3).
+/// ⌈x⌉₈ (J5.3). A maximum within 7 of u64::MAX has no 8-byte rounding in a u64: it gives u64::MAX & !7, which is not a
+/// power of two (Π4 refuses it as an advice region) and which Jolt's layout refuses as any region (`Layout::new`), instead
+/// of wrapping to 0 (no region: the checks then admitted the key) or panicking in a build with overflow checks.
 fn round8(x: u64) -> u64 {
-    x.div_ceil(8) * 8
+    x.div_ceil(8).checked_mul(8).unwrap_or(u64::MAX & !7)
 }
 
 /// The region sizes of J5.3 from a `MemoryConfig`: s_in, s_out, s_T, s_U.
@@ -251,5 +253,63 @@ impl ProgramKey {
             }
         }
         Ok(())
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::statement_jolt::JoltStatement;
+
+    fn config() -> MemConfig {
+        MemConfig {
+            max_input_size: 112,
+            max_trusted_advice_size: 512 << 10,
+            max_untrusted_advice_size: 16 << 20,
+            max_output_size: 1,
+            stack_size: 8 << 20,
+            heap_size: 81 << 20,
+            program_size: 2_600_000,
+        }
+    }
+
+    fn key() -> ProgramKey {
+        ProgramKey {
+            mode: ProgramMode::Committed,
+            image_digest: None,
+            program_commitment: Some(vec![1, 2, 3]),
+            text_start: super::super::RAM_START,
+            text_end: super::super::RAM_START + 0x26_0000,
+            entry: super::super::RAM_START + 0x100,
+            config: config(),
+            n_max: 30,
+            w_f: 21,
+            j_g: 1_244_008,
+            r_pool: 284_916,
+            n_p: 29,
+            ops: 0x1fff,
+        }
+    }
+
+    /// A maximum near u64::MAX: ⌈x⌉₈ wrapped to 0 (a release build: the trusted region vanished and the key passed
+    /// Π4) or panicked (overflow checks). Now it is refused as Π4, and `check_proof` returns, with no panic.
+    #[test]
+    fn maxima_near_u64_max_are_refused_not_wrapped() {
+        assert_eq!(round8(u64::MAX), u64::MAX & !7);
+        assert_eq!(round8(u64::MAX - 7), u64::MAX & !7);
+        assert_eq!(round8(9), 16);
+        for field in 0..2 {
+            let mut k = key();
+            match field {
+                0 => k.config.max_trusted_advice_size = u64::MAX,
+                _ => k.config.max_untrusted_advice_size = u64::MAX - 3,
+            }
+            assert_eq!(k.check().unwrap_err().row, "Π4", "field {field}");
+        }
+        let mut k = key();
+        k.config.max_input_size = u64::MAX;
+        let p = ProofParams { n: 20, l_ram: 20, l: crate::mtable::NO_TABLE, lp: crate::mtable::NO_TABLE, bitz: Profile::SHIPPED, a_mode: 1, backend: Backend::Akita };
+        let s = JoltStatement { inputs: vec![1; 64], outputs: Vec::new(), panic: false, trusted_advice: None, d_u: None };
+        let _ = k.check_proof(&p, &s);
+        assert!(crate::jolt_eei::layout::Layout::new(&k.config).is_err(), "Jolt's layout refuses the region");
     }
 }

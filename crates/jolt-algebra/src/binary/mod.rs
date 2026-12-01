@@ -65,10 +65,23 @@ fn inverse<F: Field + CanonicalEncoding>(value: F) -> Option<F> {
     if value.is_zero() {
         return None;
     }
-    // After n - 2 iterations the exponent is 2^(n - 1) - 1; square to 2^n - 2.
+    // Itoh–Tsujii: b_k = value^(2^k - 1). Build b_(n-1) by reading
+    // n-1 from the most significant bit: b_(2k) = b_k^(2^k) * b_k,
+    // and b_(2k+1) = b_(2k)^2 * value. The final square gives the inverse.
+    let target = F::MODULUS_BITS - 2;
+    let mut k = 1;
     let mut result = value;
-    for _ in 0..F::MODULUS_BITS - 3 {
-        result = result.square() * value;
+    for bit in (0..target.ilog2()).rev() {
+        let saved = result;
+        for _ in 0..k {
+            result = result.square();
+        }
+        result *= saved;
+        k *= 2;
+        if target & (1 << bit) != 0 {
+            result = result.square() * value;
+            k += 1;
+        }
     }
     Some(result.square())
 }

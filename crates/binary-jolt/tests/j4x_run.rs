@@ -351,9 +351,11 @@ fn w12_accepted_advice_writes_append_j2s_bytes() {
     }
 }
 
-/// Writes Jolt accepts that read the panic or termination doubleword: J2 appends, the honest run refuses (S1).
+/// Writes Jolt accepts that read the panic or termination doubleword: J2 appends the device's bytes (the panic flag,
+/// zero), and so does the honest run, whose outputs (x7 = the byte read back) are J2's (J12.3: the run is provable).
+/// Before the fix (security review D, V4) the honest run refused them (S1).
 #[test]
-fn w12_advice_writes_over_the_panic_or_termination_word_are_refused() {
+fn w12_advice_writes_over_the_panic_or_termination_word_append_the_device_bytes() {
     let cases: [(&str, fn(&Program) -> (u64, u64)); 4] = [
         ("the panic word", |p| (p.layout.panic, 8)),
         ("the termination word", |p| (p.layout.termination, 8)),
@@ -367,11 +369,11 @@ fn w12_advice_writes_over_the_panic_or_termination_word_are_refused() {
             b.push(advice_load(7, 0));
             b
         });
-        let (j2, _, j2_tape) = j2_run(&p, &none());
+        let (j2, j2_out, j2_tape) = j2_run(&p, &none());
         assert!(j2.is_ok() && j2_tape.len() as u64 == range(&p).1, "{name}: J2 accepts the write: {j2:?}, tape {}", j2_tape.len());
         let (record, key, table) = keyed(bytes, &p);
-        let e = run(&record, &key, &table, &none(), opts()).unwrap_err();
-        assert!(e.row == "S1" && e.why.contains("reads the panic or termination word"), "{name}: {e:?}");
+        let r = run(&record, &key, &table, &none(), opts()).unwrap_or_else(|e| panic!("{name}: {e:?}"));
+        assert_eq!(r.honest.outputs, j2_out, "{name}: the outputs (x7 = the byte read back) as J2's");
     }
 }
 

@@ -1,5 +1,6 @@
 //! Flock proof verification with altered openings and precommitted slots.
 
+use super::params::{LOG_MAX, LOG_MIN};
 use super::schedule::{self, MsgKind, Op};
 use super::*;
 use crate::pcs::conformance::{self, bit_mle, carriers, Keys};
@@ -278,4 +279,238 @@ where
         Ok(narg) => assert!(!verify_handed_back(&keys, &instance.pre, &narg), "{name}: other carriers accepted"),
     }
     println!("precommitted opening ({name}): opens, verifies, other carriers refused without a panic");
+}
+
+/// The certified rows are pinned (J3's small program and advice slots down to 2^15 carriers, up to 2^31): every
+/// profile's row descriptor (the Ligerito TOML the prover and verifier are built from, plus binary-jolt's line) hashes to
+/// its line in `rows.pins`, which an external site checker certifies against the
+/// independent re-derivation (every round >= 129 bits, as the trace and as a precommitted slot).
+#[test]
+fn rows_equal_the_pins() {
+    use sha2::Digest;
+    let pins: Vec<(&str, u32, &str)> = include_str!("rows.pins")
+        .lines()
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .map(|l| {
+            let f: Vec<&str> = l.split_whitespace().collect();
+            (f[0], f[1].parse().unwrap(), f[2])
+        })
+        .collect();
+    let mut seen = 0;
+    for (kind, name) in [(ProfileKind::Slim, "slim"), (ProfileKind::Fast, "fast"), (ProfileKind::Ud, "ud")] {
+        for log in LOG_MIN..=LOG_MAX {
+            let descriptor = SlotRow::new(kind, log).unwrap().descriptor().unwrap();
+            let digest: String = sha2::Sha256::digest(&descriptor).iter().map(|b| format!("{b:02x}")).collect();
+            let pin = pins.iter().find(|(p, l, _)| *p == name && *l == log).unwrap_or_else(|| panic!("{name} 2^{log}: no pin"));
+            assert_eq!(pin.2, digest, "{name} 2^{log}: the row moved");
+            seen += 1;
+        }
+    }
+    assert_eq!(seen, pins.len(), "a pin without a row");
+}
+
+/// J3's per-run accounting (spec review round 3 #6): the sites that share a squeeze run add their errors in it, and every run
+/// is derived at 129 with its PoW: every profile, every size 2^15..2^31, as the trace and as a precommitted slot. Two kinds
+/// of run hold two sites: the transport's also holds L0's z₀ (Johnson; with 8 bits it stays >= 129 even if z₀ were
+/// charged as much as the batching; slim at 7 bits: 2^-128.36), and each consistency glue also holds the next level's
+/// first fold round (nothing is absorbed between them). A site's PoW is the least of its runs' (a fold site's first round
+/// has the glue's PoW, its other rounds none). The fold round is at most 2^-40 of the glue's error (2^-90 under P-UD),
+/// so a P-UD glue run, whose glue alone is 2^-129 with its bit, is at most 2^-129 (1 + 2^-90): less than 10^-26 bits
+/// below 129 (the f64 sum rounds to the glue's term).
+#[test]
+fn every_squeeze_run_is_derived_at_129() {
+    for kind in [ProfileKind::Slim, ProfileKind::Fast, ProfileKind::Ud] {
+        for log in LOG_MIN..=LOG_MAX {
+            let program = SlotSpec { id: SlotId(4), role: Role::Program, lifetime: Lifetime::Preprocessed, log_carriers: log, live_carriers: None };
+            for layout in [Layout::trace(log), Layout::new(vec![program]).unwrap()] {
+                let params = match kind {
+                    ProfileKind::Slim => FlockSlim::params(&layout),
+                    ProfileKind::Fast => FlockFast::params(&layout),
+                    ProfileKind::Ud => FlockUd::params(&layout),
+                }
+                .unwrap();
+                let sites = FlockSlim::sites(&params, &KeyEnv { scratch: &scratch("runs") }).unwrap();
+                let (rows, grinds) = site_runs(&params).unwrap();
+                assert_eq!(rows.len(), sites.len());
+                let mut error = vec![0f64; grinds.len()];
+                let mut members: Vec<Vec<usize>> = vec![Vec::new(); grinds.len()];
+                for (i, (site, runs)) in sites.iter().zip(&rows).enumerate() {
+                    assert_eq!(runs.len() as u64, site.multiplicity, "{kind:?} 2^{log} {}", site.role);
+                    let least = runs.iter().map(|&r| grinds[r]).min().expect("a site has a run");
+                    assert_eq!(site.grind_bits, least, "{kind:?} 2^{log} {}: the least of its runs' PoW", site.role);
+                    for &r in runs {
+                        error[r] += site.error_log2().exp2();
+                        members[r].push(i);
+                    }
+                }
+                let (mut transport, mut glue) = (0, 0);
+                for (r, (e, g)) in error.iter().zip(&grinds).enumerate() {
+                    let bits = -e.log2() + f64::from(*g);
+                    assert!(bits >= 129.0, "{kind:?} 2^{log} run {r}: {bits:.3} bits");
+                    if members[r].len() < 2 {
+                        continue;
+                    }
+                    let roles: Vec<&str> = members[r].iter().map(|&i| sites[i].role.as_str()).collect();
+                    if roles.iter().any(|role| role.ends_with("transport batching")) {
+                        transport += 1;
+                        // The transport's run with z0: still >= 129 with z0 charged as the batching.
+                        assert!(-(2.0 * e).log2() + f64::from(*g) >= 129.0, "{kind:?} 2^{log} run {r}");
+                    } else {
+                        glue += 1;
+                        assert!(
+                            roles.len() == 2 && roles[0].contains("consistency glue into level") && roles[1].contains("fold rounds of level"),
+                            "{kind:?} 2^{log} run {r}: {roles:?}"
+                        );
+                        let (glue, fold) = (sites[members[r][0]].error_log2(), sites[members[r][1]].error_log2());
+                        let below = if kind == ProfileKind::Ud { 90.0 } else { 40.0 };
+                        assert!(fold <= glue - below, "{kind:?} 2^{log} run {r}: a fold round of 2^{fold:.1} beside 2^{glue:.1}");
+                    }
+                }
+                let levels = params.rows[0].1.verifier.recursive_steps;
+                assert_eq!((transport, glue), (usize::from(kind.f1()), levels), "{kind:?} 2^{log}: the runs two sites share");
+            }
+        }
+    }
+}
+
+/// The export's squeeze runs are the transcript's: walking a slot's schedule, a squeeze starts a run exactly when the prover
+/// has sent something since the squeeze before it (a message, or a proof-of-work nonce); public absorbs (labels, the cap,
+/// the binding answers already in the NARG), the derived target and the unsent final message are nothing the prover
+/// chooses. Every profile and row, with and without binding claims. Before the fix the schedule split every consistency
+/// glue from the next level's first fold, which follows it with nothing in between.
+#[test]
+fn the_exported_runs_are_the_transcripts_squeeze_runs() {
+    for kind in [ProfileKind::Slim, ProfileKind::Fast, ProfileKind::Ud] {
+        for log in LOG_MIN..=LOG_MAX {
+            let row = SlotRow::new(kind, log).unwrap();
+            // The combination the backend runs first (binding claims exactly under the Johnson profiles), then the other.
+            for packed in [if row.f1 { 2 } else { 0 }, if row.f1 { 0 } else { 2 }] {
+                let ops = schedule::opening(&row, packed);
+                let (mut expected, mut sent, mut next) = (Vec::new(), true, 0usize);
+                for op in &ops {
+                    match op {
+                        Op::Message { .. } | Op::Grind { .. } => sent = true,
+                        Op::Squeeze { .. } => {
+                            if sent {
+                                next += 1;
+                            }
+                            expected.push(next - 1);
+                            sent = false;
+                        }
+                        Op::Public(_) | Op::Derived { .. } | Op::Unsent { .. } => {}
+                    }
+                }
+                let (mut exported, mut next) = (Vec::new(), 0usize);
+                for op in &ops {
+                    if let Op::Squeeze { joins, .. } = *op {
+                        if !joins {
+                            next += 1;
+                        }
+                        exported.push(next - 1);
+                    }
+                }
+                assert_eq!(exported, expected, "{kind:?} 2^{log} with {packed} binding claims");
+            }
+        }
+    }
+}
+
+/// The keys re-derive their rows from the layout: params whose verifier ladder was edited (one query fewer at level 0)
+/// keep the identity (it hashes each row's security configuration, not the ladder derived from it), and before
+/// re-derivation the key took the edited ladder, so its verifier drew fewer queries than the certified row under the
+/// certified row's identity. Now both keys hold the certified rows.
+#[test]
+fn keys_rederive_their_rows_from_the_layout() {
+    let layout = crate::pcs::Layout::trace(15);
+    let honest = FlockSlim::params(&layout).unwrap();
+    let mut edited = honest.clone();
+    edited.rows[0].1.verifier.queries[0] -= 1;
+    assert_eq!(FlockSlim::identity(&edited).unwrap(), FlockSlim::identity(&honest).unwrap(), "the identity does not see the ladder");
+    let env = KeyEnv { scratch: &scratch("rederive") };
+    for key in [FlockSlim::verifier_key(&edited, &env).unwrap(), FlockSlim::prover_key(&edited, &env).unwrap()] {
+        assert_eq!(key.params.rows[0].1.verifier.queries, honest.rows[0].1.verifier.queries);
+        assert_eq!(key.identity(), FlockSlim::identity(&honest).unwrap());
+    }
+}
+
+/// A precommitment's points (W-C1) come from a verifier transcript over an empty NARG string, so the verifier's `decode`
+/// and opening never build a prover transcript (whose private RNG seeds itself from the OS and panics without entropy);
+/// the points are exactly those of the prover transcript they were first derived on, so no commitment or proof byte
+/// moves: every profile, two sizes, two roles, two caps.
+#[test]
+fn precommitment_points_are_the_prover_transcripts() {
+    let reference = |kind: ProfileKind, role: Role, row: &SlotRow, cap: &[flock_core::merkle::Hash]| -> [Vec<crate::protocol::K>; 2] {
+        let descriptor = row.descriptor().unwrap();
+        let slot = crate::statement::digest_framed(
+            b"magnetar/pcs/flock/precommitted-slot-v2",
+            &[&[BackendId::Ligerito as u8], kind.name().as_bytes(), format!("{role:?}").as_bytes(), &row.log_carriers.to_le_bytes(), &descriptor],
+        );
+        let mut ch = jt::prover(PRECOMMITMENT_OOD);
+        crate::pcs::channel::ProverChannelExt::absorb_public(&mut ch, &slot);
+        crate::pcs::channel::ProverChannelExt::absorb_public(&mut ch, cap.as_flattened());
+        let log = row.log_carriers as usize;
+        let z = crate::pcs::channel::ProverChannelExt::challenge_k(&mut ch, 2 * log).unwrap();
+        [z[..log].to_vec(), z[log..].to_vec()]
+    };
+    for kind in [ProfileKind::Slim, ProfileKind::Fast, ProfileKind::Ud] {
+        for log in [LOG, LOG + 3] {
+            let row = SlotRow::new(kind, log).unwrap();
+            for role in [Role::Program, Role::TrustedAdvice] {
+                for byte in [0u8, 0xA5] {
+                    let cap = vec![[byte; 32]; 1usize << row.cap_depth];
+                    let points = precommitment_points_of(kind, role, &row, &cap).unwrap();
+                    assert_eq!(points, reference(kind, role, &row, &cap), "{kind:?} 2^{log} {role:?}");
+                    assert_eq!((points[0].len(), points[1].len()), (log as usize, log as usize));
+                }
+            }
+        }
+    }
+}
+
+/// A precommitment the caller hands to `verify_slots` as a typed object is checked against the slot it is opened in, as
+/// `decode` checks bytes: under P-UD (no binding answers to recompute), a program commitment of the same carriers, slot id
+/// and size, handed to a layout's trusted-advice slot, verified before; it is rejected now. The honest case verifies.
+#[test]
+fn a_typed_precommitment_of_another_role_is_rejected() {
+    use crate::pcs::conformance::{Instance, Lie};
+    let advice = SlotSpec { id: SlotId(3), role: Role::TrustedAdvice, lifetime: Lifetime::Trusted, log_carriers: LOG, live_carriers: None };
+    let program = SlotSpec { role: Role::Program, lifetime: Lifetime::Preprocessed, ..advice };
+    let trace = SlotSpec { id: SlotId(0), role: Role::Trace, lifetime: Lifetime::Proof, log_carriers: LOG, live_carriers: None };
+    let keys = Keys::<FlockUd>::new(Layout::new(vec![advice, trace]).unwrap(), &scratch("typed-role"));
+    let other = Keys::<FlockUd>::new(Layout::new(vec![program, trace]).unwrap(), &scratch("typed-role-other"));
+    let words = carriers(LOG, 0x7E1);
+    let all = vec![(advice.id, words.clone()), (trace.id, carriers(LOG, 0x7E2))];
+    let run = |pk: &FlockKey| {
+        let (commitment, data) = FlockUd::commit(pk, SlotInput::new(advice.id, Carriers::Borrowed(&words))).unwrap();
+        let role = commitment.role;
+        let instance = Instance::<FlockUd> { words: all.clone(), pre: vec![(advice.id, commitment.clone())] };
+        let proved = conformance::prove(&keys, &instance, vec![Precommitment { slot: advice.id, commitment, data }], Lie::None);
+        (role, proved.map(|narg| conformance::verify(&keys, &instance.pre, &narg).is_ok()))
+    };
+    let (role, honest) = run(&keys.pk);
+    assert_eq!((role, honest.ok()), (Role::TrustedAdvice, Some(true)), "the slot's own precommitment verifies");
+    let (role, forged) = run(&other.pk);
+    assert_eq!(role, Role::Program);
+    assert!(!forged.unwrap_or(false), "a program commitment verified as the trusted-advice slot's");
+}
+
+/// Key construction admits certified rows only (the `Pcs` contract: both keys check the pinned rows): `SlotRow::new`, which
+/// `Pcs::params` builds every row with, requires the row's descriptor to hash to its line of `rows.pins`, and
+/// `check_row_pin` refuses a descriptor one byte off, another profile's line and a size without a line.
+#[test]
+fn a_row_is_admitted_only_with_its_pin() {
+    use super::params::check_row_pin;
+    for kind in [ProfileKind::Slim, ProfileKind::Fast, ProfileKind::Ud] {
+        for log in [LOG_MIN, 21, 22, LOG_MAX] {
+            let descriptor = SlotRow::new(kind, log).unwrap().descriptor().unwrap();
+            assert!(check_row_pin(kind, log, &descriptor).is_ok(), "{kind:?} 2^{log}");
+            let mut moved = descriptor.clone();
+            moved.push(b'\n');
+            assert!(check_row_pin(kind, log, &moved).is_err(), "{kind:?} 2^{log}: a moved row");
+            assert!(check_row_pin(kind, log + 1, &descriptor).is_err() || log == LOG_MAX, "{kind:?} 2^{log}: another size's line");
+            let other = if kind == ProfileKind::Ud { ProfileKind::Slim } else { ProfileKind::Ud };
+            assert!(check_row_pin(other, log, &descriptor).is_err(), "{kind:?} 2^{log}: another profile's line");
+        }
+        assert!(check_row_pin(kind, LOG_MAX + 1, b"").is_err() && check_row_pin(kind, LOG_MIN - 1, b"").is_err());
+    }
 }

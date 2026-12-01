@@ -1,0 +1,15 @@
+{
+  "j4h": {
+    "args": "advice_demo(221, [1..5], [0..9])",
+    "entry": "advice-demo",
+    "source": "jolt examples at 44a878f0"
+  },
+  "mem_conf": {
+    "heap_size": 33554432,
+    "max_input_size": 4096,
+    "max_output_size": 4096,
+    "max_trusted_advice_size": 4096,
+    "max_untrusted_advice_size": 4096,
+    "stack_size": 4096
+  }
+}

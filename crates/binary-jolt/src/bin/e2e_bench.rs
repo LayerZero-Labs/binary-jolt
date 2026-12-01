@@ -184,12 +184,42 @@ fn flock_sites<B: pcs::Pcs<Params = pcs::flock::FlockParams>>(layout: &pcs::Layo
     Ok((params, sites))
 }
 
+/// The default scratch directory, `e2e-base-<uid>` in the temporary directory, private to the user. The key setup
+/// writes there under fixed names (the planner's catalog copy, the verifier-setup artifact and its temporary file),
+/// following symlinks: in a shared temporary directory such as Linux's /tmp, a fixed-name directory another user
+/// created first would let that user redirect those writes to any file the benchmark's user can write. The directory
+/// is created with mode 0700, and an existing one must be a real directory owned by the user and closed to group and
+/// others; otherwise pass `--scratch`.
+#[cfg(unix)]
+fn default_scratch() -> Result<std::path::PathBuf> {
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+    // SAFETY: getuid has no preconditions and cannot fail.
+    let uid = unsafe { libc::getuid() };
+    let dir = std::env::temp_dir().join(format!("e2e-base-{uid}"));
+    match std::fs::DirBuilder::new().mode(0o700).create(&dir) {
+        Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => return Err(e.into()),
+        _ => {}
+    }
+    let meta = std::fs::symlink_metadata(&dir)?;
+    if !meta.is_dir() || meta.uid() != uid || meta.mode() & 0o077 != 0 {
+        return Err(format!("{} is not a private directory of this user: pass --scratch", dir.display()).into());
+    }
+    Ok(dir)
+}
+
+/// The default scratch directory: `e2e-base` in the (per-user) temporary directory.
+#[cfg(not(unix))]
+fn default_scratch() -> Result<std::path::PathBuf> {
+    Ok(std::env::temp_dir().join("e2e-base"))
+}
+
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let flag = |name: &str| args.iter().position(|a| a == name).map(|i| args[i + 1].clone());
-    let scratch = std::path::PathBuf::from(
-        flag("--scratch").unwrap_or_else(|| std::env::temp_dir().join("e2e-base").display().to_string()),
-    );
+    let scratch = match flag("--scratch") {
+        Some(dir) => std::path::PathBuf::from(dir),
+        None => default_scratch()?,
+    };
     let logs: Vec<usize> = match flag("--logs") {
         Some(v) => v.split(',').map(|x| x.parse()).collect::<std::result::Result<_, _>>()?,
         None => (pcs::LOG_MIN..=pcs::LOG_MAX).collect(),
@@ -577,4 +607,33 @@ fn main() -> Result<()> {
         );
     }
     Ok(())
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::default_scratch;
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+
+    /// The default scratch directory is created private, and a directory at its name that another user could have
+    /// planted (open to others, or a symlink) is refused, never written into.
+    #[test]
+    fn the_default_scratch_is_private() {
+        let root = std::env::temp_dir().join(format!("e2e-bench-scratch-test-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        // temp_dir() reads TMPDIR on Unix; this binary's only test sets it.
+        std::env::set_var("TMPDIR", &root);
+        let dir = default_scratch().expect("a fresh private directory");
+        assert!(dir.starts_with(&root));
+        assert_eq!(std::fs::metadata(&dir).unwrap().mode() & 0o777, 0o700);
+        assert_eq!(default_scratch().unwrap(), dir, "reused while private");
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o777)).unwrap();
+        assert!(default_scratch().is_err(), "a directory open to others");
+        std::fs::remove_dir(&dir).unwrap();
+        let elsewhere = root.join("elsewhere");
+        std::fs::create_dir(&elsewhere).unwrap();
+        std::fs::set_permissions(&elsewhere, std::fs::Permissions::from_mode(0o700)).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, &dir).unwrap();
+        assert!(default_scratch().is_err(), "a symlink to another directory");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 }

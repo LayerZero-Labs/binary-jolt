@@ -1,0 +1,15 @@
+{
+  "j4h": {
+    "args": "hashbench()",
+    "entry": "hash-bench",
+    "source": "jolt examples at 44a878f0"
+  },
+  "mem_conf": {
+    "heap_size": 33554432,
+    "max_input_size": 4096,
+    "max_output_size": 4096,
+    "max_trusted_advice_size": 4096,
+    "max_untrusted_advice_size": 4096,
+    "stack_size": 10485760
+  }
+}

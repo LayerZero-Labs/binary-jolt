@@ -8,6 +8,8 @@ and writes pcs_bounds.json next to itself.
 Formulas follow specs/binary-source-checkpoint.md (Theorems 1-4) and
 specs/binary-source-wide-root.md of the T75 head, which T79 re-proves.
 """
+if not __debug__:
+    raise SystemExit("this script's checks are assert statements, which python -O removes: run it without -O")
 import json
 import math
 import os

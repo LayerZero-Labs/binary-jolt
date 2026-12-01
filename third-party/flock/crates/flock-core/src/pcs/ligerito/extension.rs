@@ -57,6 +57,14 @@ pub(super) fn split_coordinates(values: &[F256]) -> Vec<F128> {
     split
 }
 
+// BINARY-JOLT FORK (verifier without uninitialized memory): `split_basis` for the verifier's final residual check,
+// built from initialized values only. `split_basis` declares its buffer's length before writing it (`set_len` on
+// uninitialized elements breaks `Vec::set_len`'s contract); the verifier's final basis has 2^(extension_dim + 1)
+// entries, so a safe build costs nothing measurable. Same values as `split_basis`.
+pub(super) fn split_basis_initialized(values: &[F256]) -> Vec<F256> {
+    values.iter().flat_map(|&value| [value, F256::U * value]).collect()
+}
+
 /// Transport an extension-valued basis across the coordinate split. For each
 /// old basis value `B(x)`, the new pair is `(B(x), u B(x))`.
 pub(super) fn split_basis(values: &[F256]) -> Vec<F256> {
@@ -3252,7 +3260,8 @@ where
                 }
             }
 
-            let final_basis = split_basis(&residual);
+            // BINARY-JOLT FORK (verifier without uninitialized memory): the initialized split.
+            let final_basis = split_basis_initialized(&residual);
             let residual_claim = split_inner_product(&proof.final_proof.yr, &final_basis);
             return residual_claim == claim
                 && ood_index == proof.ood_values.len()
@@ -3636,5 +3645,27 @@ mod tests {
                         * row_weight
             });
         assert_eq!(induce_enforced_sum(&rows, &lane_point, &alpha), expected);
+    }
+}
+
+// BINARY-JOLT FORK (verifier without uninitialized memory): the verifier's initialized split equals `split_basis`.
+#[cfg(test)]
+mod binary_jolt_fork_tests {
+    use super::{split_basis, split_basis_initialized, F128, F256};
+
+    #[test]
+    fn the_initialized_split_is_split_basis() {
+        let mut state = 0x9E37_79B9_7F4A_7C15u64;
+        let mut next = || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        for len in [0usize, 1, 2, 3, 32, 64, 257] {
+            let values: Vec<F256> =
+                (0..len).map(|_| F256::new(F128::new(next(), next()), F128::new(next(), next()))).collect();
+            assert_eq!(split_basis_initialized(&values), split_basis(&values), "length {len}");
+        }
     }
 }

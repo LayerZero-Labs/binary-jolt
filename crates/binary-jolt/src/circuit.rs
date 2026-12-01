@@ -240,6 +240,21 @@ impl Circuit {
         Ok(c)
     }
 
+    /// The T = 2^n an M-table circuit was instantiated for ([`Circuit::m_table_from`]), read back from its parametric
+    /// K row `m.tau_zero` (the last one: 1 · Σ_{n <= f < 32} X^f τ_f = 0). The manifest digest does not cover n (the
+    /// parameter set binds n by itself), so a verifier checks with this that the M circuit it evaluates is the one of
+    /// the bound n: an M table built for another n has the same digest and constrains other timestamp bits. `None` for
+    /// a circuit without that row (the CPU circuit, the pair table).
+    pub fn m_table_n(&self) -> Option<usize> {
+        let tau = self.segments.get("m.T").filter(|t| t.len() == 32)?;
+        let [one, row, empty] = self.f128.last()?;
+        let n = 32usize.checked_sub(row.len())?;
+        let parametric = one.as_slice() == [(self.const_z, 1u128)]
+            && empty.is_empty()
+            && row.iter().zip(n..32).all(|(&(z, k), f)| z == tau[f] && k == 1u128 << f);
+        parametric.then_some(n)
+    }
+
     /// ROM specialization of the M table: the image's op set is public, and the guard k_o of an
     /// operation o outside it is rom3(τ(j), o) = 0 on every row the M Router admits. So k_o is
     /// replaced by the constant 0: it leaves every select guard (a case whose guard becomes empty
