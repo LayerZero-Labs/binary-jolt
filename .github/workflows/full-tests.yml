@@ -165,9 +165,10 @@ jobs:
           retention-days: 1
 
   # `cargo test --release --lib`, split by module across runners. The filters select every test exactly once (the library
-  # build job checks it): a test outside pcs:: and jolt_mode:: runs in the last shard. The modules whose tests prove at
-  # full size are split further: Akita's two conformance suites, and jolt_mode::'s advice and slots tests, each took
-  # most of a shard on their own.
+  # build job checks it): a test that no other filter names runs in the last shard. The modules whose tests prove at
+  # full size get shards of their own: Akita's two conformance suites, jolt_mode::'s advice and slots tests, and bitz::,
+  # frontend:: and madv::. Hosted runners differ in CPU, and on the slowest these tests take several times longer, so
+  # a shard holding several of them can become the long pole of the whole pass.
   lib-tests:
     name: Library tests (${{ matrix.shard }})
     needs: [policy, build-lib]
@@ -188,8 +189,15 @@ jobs:
             filter: 'jolt_mode::slots::'
           - shard: jolt-mode-other
             filter: 'jolt_mode:: --skip jolt_mode::advice:: --skip jolt_mode::slots::'
+          # bitz:: also selects madv_bitz::, which the rest shard then skips.
+          - shard: bitz
+            filter: 'bitz::'
+          - shard: frontend
+            filter: 'frontend::'
+          - shard: madv
+            filter: 'madv::'
           - shard: rest
-            filter: '--skip pcs:: --skip jolt_mode::'
+            filter: '--skip pcs:: --skip jolt_mode:: --skip bitz:: --skip frontend:: --skip madv::'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     defaults:
