@@ -193,11 +193,20 @@ jobs:
           retention-days: 1
 
   library-e2e:
-    name: End-to-end library tests
+    name: ${{ matrix.name }}
     needs: [policy, build-lib, prepare-akita-setup]
     if: needs.policy.outputs.run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    # The robustness test times each rejection. Give it a runner without competing guest proofs.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: End-to-end library tests
+            filter: --skip
+          - name: Malformed proof rejection
+            filter: --exact
     defaults:
       run:
         shell: bash
@@ -226,7 +235,7 @@ jobs:
           BINARY_JOLT_AKITA_SETUP_DIR: ${{ runner.temp }}/akita-setup
         run: |
           chmod +x "$RUNNER_TEMP/full-pass-bin/lib-tests"
-          "$RUNNER_TEMP/full-pass-bin/lib-tests"
+          "$RUNNER_TEMP/full-pass-bin/lib-tests" "${{ matrix.filter }}" pcs::robustness::malformed_proofs_are_rejected_without_a_panic
 
   full-tests:
     name: Full tests (${{ matrix.backend }})
