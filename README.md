@@ -177,9 +177,10 @@ correctness check only, with identical results under all three. These runs were 
 `whir-per-role`) changes only the entries with a precommitted slot, so those were also run under it: the 19 entries in
 committed-program mode or with trusted advice (the 12 Jolt examples named below, 2 synthetic edge programs, and 5
 entries with trusted advice besides `merkle-tree`, which has both). 17 proved, including `merkle-tree` with all three
-slots, and 2 are refused by design (S1), as in the initial runs; none failed. Every other entry has the trace slot
-alone, whose proof is byte-identical under the per-role set by construction (the backend's tests pin it), so its
-result is unchanged. None fails unexpectedly. "Proved" means the proof verifies, and its outputs and panic flag equal
+slots, and 2 are refused by design (S1), as in the initial runs; none failed. Of the other 139 entries, the 86 proved
+have the trace slot alone, whose proof is byte-identical under the per-role set by construction (the backend's tests
+pin it), and the 53 refused are refused before any slot layout or proof is built, by checks the per-role set does not
+change; so their results are unchanged. None fails unexpectedly. "Proved" means the proof verifies, and its outputs and panic flag equal
 those of a reference execution. The step count and the trace digest are recorded next to the verdict and compared with
 the reference's, without gating it; in the per-role runs, all 17 proved entries match both. To reproduce
 Jolt's example rows, record Jolt's examples at `44a878f0` with `tools/jolt-examples/dump.sh` and run the corpus driver

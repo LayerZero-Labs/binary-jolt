@@ -18,8 +18,8 @@ order: precommitments first, then the per-proof commitments (`pcs/mod.rs`, "Slot
 
 | Order | Slot (`SlotId`) | Role | Lifetime | Present iff | Polynomial | Size (bits) | Committed by | The verifier has it from |
 |---|---|---|---|---|---|---|---|---|
-| 1 | 2 | Program | Preprocessed | kind 1, program mode 1 (J9.3) | Prog (J9.3) | 2^n_P | key generation, once per (Π, backend) | the program key (J4) |
-| 2 | 1 | TrustedAdvice | Trusted | kind 1 and the statement carries C_T (J7.3: optional, as Jolt; only if s_T > 0) | the trusted-advice bits T (J7.3) | 2^n_T, n_T = ⌈log2(8·s_T)⌉ | the advice provider, before proving, under the same backend | the statement (its digest; J4, J7) |
+| 1 | 2 | Program | Preprocessed | kind 1, program mode 1 (J9.3) | Prog (J9.3) | 2^n_P | key generation, once per program and slot-local commitment parameters (J10.3's I_S: backend, row, profile; WHIR's default and per-role sets commit it at different profiles, and a C_P of the uniform rate-1/16 set serves the per-role set) | the program key (J4) |
+| 2 | 1 | TrustedAdvice | Trusted | kind 1 and the statement carries C_T (J7.3: optional, as Jolt; only if s_T > 0) | the trusted-advice bits T (J7.3) | 2^n_T, n_T = ⌈log2(8·s_T)⌉ | the advice provider, before proving, under the same backend, at the row and profile the parameter set opens it at (J10.3) | the statement (its digest; J4, J7) |
 | 3 | 0 (`TRACE`) | Trace | Proof | always | G (J10.2), packed as P (README 4.3) | 2^n_G | the prover, first NARG message | the NARG |
 
 - **Kind 0** has exactly the RV64IMAC protocol's layout: the trace slot alone.
@@ -427,6 +427,7 @@ opening (not admitted yet) would approach the one-slot proof size.
     protocol_R, with C_P's and C_T's headers at rate byte 4 and its statement digest and NARG pinned
     (`i1_02_per_role_mixed_statement_known_answer`); trusted advice on the fibonacci guest ([T, G];
     `i1_fibonacci_with_trusted_advice_under_whir_per_role`, an explicit run that needs the guest). The default
-    backend's end-to-end tests run the rate-1/4 set;
+    backend's end-to-end tests run the build's WHIR set: the rate-1/4 set without the feature `whir-per-role`, the
+    per-role set with it (the default [T, G] test then commits T at rate 1/16);
   - backend byte 1 runs the build's WHIR set: on [T, G], `protocol_identity()` and rate byte 2 without the feature
     `whir-per-role`, protocol_R and rate byte 4 with it (`pcs::select::tests::backend_byte_1_runs_the_builds_whir_set`).

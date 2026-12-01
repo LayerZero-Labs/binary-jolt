@@ -188,10 +188,13 @@ queries, which collision resistance alone does not provide. So extraction is sta
   row at every erasure (an honest tree has none). The analysis's decoding and its list run on ū.
 - **The hash bad event** E_hash = H1 ∪ H2, over every Keccak-256 evaluation (provers', producers' and verifier's):
   - H1: two distinct inputs with equal outputs;
-  - H2: the first evaluation of an input, whose output equals a target that had no logged well-typed preimage at the
-    binding prefix. The targets are every logged output, both child digests of every evaluated node input, and every
-    root or digest introduced through the jt sponge or the precommitment-OOD oracle rather than as a hash output.
-    Rehashing a logged input, as the verifier does on an opened row, is in neither.
+  - H2: a fresh evaluation (the first evaluation of its input) whose output equals one of the targets fixed
+    immediately before it: the outputs of every earlier evaluation, both child digests of every node input evaluated
+    earlier, and every root or digest introduced earlier through the jt sponge or the precommitment-OOD oracle rather
+    than as a hash output. The query's own output, and anything evaluated or introduced after it, is not among its
+    targets. A digest with no logged well-typed preimage at a binding prefix is such a target for every later fresh
+    evaluation, which is what the completed word above relies on. Rehashing a logged input, as the verifier does on an opened row,
+    is in neither.
 
   Outside E_hash every accepted opening presents ū's row at its position and no erased position is accepted, so an
   accepting transcript on the real tree is one on ū, and the analysis's per-site errors apply to ū.

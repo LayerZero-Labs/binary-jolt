@@ -162,8 +162,11 @@ ideal-permutation analysis of the duplex (Chiesa--Orr\`u 2025, Construction~3.3)
 The layout of $G$ (J10.2), every slot's size and row (J10.5), the program key and the backend byte are functions of
 the parameter-set identity, the program key digest and the statement, all absorbed before any message; the
 precommitments are absorbed (each bound as J10.3 requires) before the trace commitment, and the trace commitment
-before the first challenge. Hence two proofs under different backends, layouts, rows or program keys share no
-transcript state after the instance, and a proof verifies only under its own parameter set.
+before the first challenge. Hence two proofs whose statements differ in backend, layout, rows, PCS identity or
+program key share no transcript state after the instance, and a proof verifies only under a parameter set that
+derives the same identity for its layout. Two parameter sets can derive the same identity for some layouts: a
+trace-only layout has the same PCS identity under WHIR's default rate-$1/4$ set and its per-role set (J10.3), so such
+a proof verifies under both, while every layout with a precommitted slot has different identities under the two.
 \end{lemma}
 \begin{proof}
 The verifier recomputes the layout from its parameter set and statement (the placement rule is deterministic), takes
