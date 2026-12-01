@@ -13,7 +13,8 @@
 //!   is the first NARG message. The verifier rebuilds the manifest and carrier profile itself and
 //!   rejects any other ([`Akita`]'s `decode`).
 //! - **R3.** Both keys derive the public matrix from [`registered_seed`]; neither takes a setup
-//!   argument. Key cache: a process reuses the setup it derived from the registered seed (Level
+//!   argument. Full-test jobs can load a SHA-256-pinned matrix and verifier artifact from the registered seed.
+//!   Key cache: a process reuses the setup it derived from the registered seed (Level
 //!   0), and a verifier may take the prefix part of its setup from a per-n artifact only when the
 //!   artifact's SHA-256 equals the row's `verifier_setup` pin ([`PINS`]) (Level 1), re-deriving the matrix from the
 //!   seed; otherwise it derives everything from the seed. The verifier recomputes the Akita
@@ -41,6 +42,8 @@ mod config;
 #[allow(dead_code, clippy::all)]
 #[path = "../akita_catalog/native_catalog.rs"]
 mod native_catalog;
+mod shared_setup;
+pub use shared_setup::prepare_shared_setup;
 /// Several slots in one grouped opening (J1b).
 #[path = "akita_grouped.rs"]
 mod grouped;
@@ -457,9 +460,7 @@ struct SeedSetup {
     verifier_setup: AkitaVerifierSetup<F>,
 }
 
-/// The whole setup from `seed` alone: public matrix, ordinary prefix commitments and the typed
-/// prefix are all recomputed from the seed (akita-cpu-backend setup/prover.rs with an explicit
-/// seed instead of the default).
+/// Build the prover handles from the seed. A shared artifact can supply the registered matrix and verifier setup.
 fn derive_setup(geometry: &Geometry, seed: &AkitaSetupSeed) -> Result<SeedSetup> {
     let timing = std::env::var_os("BINARY_JOLT_SETUP_TIMING").is_some();
     let started = std::time::Instant::now();
@@ -481,7 +482,11 @@ fn derive_setup(geometry: &Geometry, seed: &AkitaSetupSeed) -> Result<SeedSetup>
         setup_seed: seed.clone(),
     };
     descriptor.check().map_err(|e| format!("setup descriptor: {e}"))?;
-    let matrix = akita_types::derive_public_matrix_prefix::<F>(capacity.num_field_elements, seed);
+    let shared = shared_setup::directory().filter(|_| seed == &registered_seed());
+    let matrix = match &shared {
+        Some(dir) => shared_setup::matrix(dir, capacity.num_field_elements)?,
+        None => akita_types::derive_public_matrix_prefix::<F>(capacity.num_field_elements, seed),
+    };
     step("matrix");
     let expanded = Arc::new(AkitaExpandedSetup::from_trusted_seed_derived_parts_unchecked(descriptor, matrix));
     let mut setup = AkitaProverSetup {
@@ -495,6 +500,10 @@ fn derive_setup(geometry: &Geometry, seed: &AkitaSetupSeed) -> Result<SeedSetup>
     step("typed_prefixes");
     setup.prefix_slots = backend.export_setup_prefixes(&geometry.later)?;
     step("export_prefixes");
+    if let Some(dir) = shared {
+        let verifier_setup = shared_setup::verifier(&dir, geometry)?;
+        return Ok(SeedSetup { setup, backend, prefixes, verifier_setup });
+    }
     let ordinary =
         geometry.scheme.setup_verifier_for_schedule(&setup, &geometry.schedule, &geometry.carrier_layout()?)?;
     step("ordinary_verifier");
@@ -701,6 +710,9 @@ fn verifier_setup(geometry: &Geometry, scratch: &Path) -> Result<AkitaVerifierSe
         Ok(setup) => return Ok(setup.verifier_setup.clone()),
         Err(error) if error.to_string() == NOT_MEMOIZED => {}
         Err(error) => return Err(error),
+    }
+    if let Some(dir) = shared_setup::directory() {
+        return shared_setup::verifier(&dir, geometry);
     }
     let pin = PINS[geometry.log - LOG_MIN].verifier_setup;
     let path = scratch.join(format!("verifier-setup-log{}.bin", geometry.log));

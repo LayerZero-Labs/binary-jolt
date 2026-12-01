@@ -74,6 +74,37 @@ jobs:
           echo "run=$run" >> "$GITHUB_OUTPUT"
           echo "Full test pass for this $EVENT event: $run"
 
+  prepare-akita-setup:
+    name: Prepare shared Akita setup
+    needs: policy
+    if: needs.policy.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+        working-directory: crates/binary-jolt
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: crates/binary-jolt -> target
+          shared-key: full-tests
+          save-if: false
+      - name: Generate the setup and schedule catalogs for the E2E geometries
+        run: |
+          out="$RUNNER_TEMP/akita-setup"
+          mkdir -p "$out"
+          cargo run --release --locked --bin e2e_bench -- \
+            --prepare-shared-setup "$out" --scratch "$RUNNER_TEMP/planner" --logs 18,19
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: akita-setup
+          path: ${{ runner.temp }}/akita-setup
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+
   # Build once, in parallel: one job compiles the library test binary, and one job per backend compiles that backend's
   # corpus and statement-binding test binaries. Each binary is built exactly once and uploaded as its own artifact, so
   # each test job downloads only the binary it runs. Most of a build is compiling binary-jolt itself, and the
@@ -158,7 +189,7 @@ jobs:
 
   library-e2e:
     name: End-to-end library tests
-    needs: [policy, build-lib]
+    needs: [policy, build-lib, prepare-akita-setup]
     if: needs.policy.outputs.run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -179,7 +210,13 @@ jobs:
         with:
           name: full-pass-bin-lib
           path: ${{ runner.temp }}/full-pass-bin
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: akita-setup
+          path: ${{ runner.temp }}/akita-setup
       - name: Run the end-to-end library tests
+        env:
+          BINARY_JOLT_AKITA_SETUP_DIR: ${{ runner.temp }}/akita-setup
         run: |
           chmod +x "$RUNNER_TEMP/full-pass-bin/lib-tests"
           "$RUNNER_TEMP/full-pass-bin/lib-tests"
@@ -191,14 +228,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        backend: [whir, akita, flock]
+        backend: [whir, flock]
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    defaults:
+    defaults: &integration-defaults
       run:
         shell: bash
         working-directory: crates/binary-jolt
-    steps:
+    steps: &integration-steps
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - name: CPU features (the binaries need x86-64-v3 with PCLMULQDQ and VPCLMULQDQ)
         run: |
@@ -210,16 +247,40 @@ jobs:
         with:
           name: full-pass-bin-${{ matrix.backend }}
           path: ${{ runner.temp }}/full-pass-bin
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        if: matrix.backend == 'akita'
+        with:
+          name: akita-setup
+          path: ${{ runner.temp }}/akita-setup
+      - name: Use the shared setup for Akita
+        if: matrix.backend == 'akita'
+        run: echo "BINARY_JOLT_AKITA_SETUP_DIR=$RUNNER_TEMP/akita-setup" >> "$GITHUB_ENV"
       - name: a small guest proves and verifies end to end
         timeout-minutes: 30
         run: |
           chmod +x "$RUNNER_TEMP"/full-pass-bin/*
           # The integration tests' scratch directory (CARGO_TARGET_TMPDIR, compiled in).
           mkdir -p target/tmp
-          "$RUNNER_TEMP/full-pass-bin/corpus-${{ matrix.backend }}" --exact a_small_guest_proves_and_verifies
+          if [[ "${{ matrix.backend }}" == akita ]]; then
+            "$RUNNER_TEMP/full-pass-bin/corpus-akita" --ignored --exact shared_akita_setup_reproduces_the_fresh_guest_proof
+          else
+            "$RUNNER_TEMP/full-pass-bin/corpus-${{ matrix.backend }}" --exact a_small_guest_proves_and_verifies
+          fi
       - name: statement binding
         timeout-minutes: 10
         run: '"$RUNNER_TEMP/full-pass-bin/statement_binding-${{ matrix.backend }}"'
+
+  full-tests-akita:
+    name: Full tests (akita)
+    needs: [policy, build-backends, prepare-akita-setup]
+    if: needs.policy.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      matrix:
+        backend: [akita]
+    defaults: *integration-defaults
+    steps: *integration-steps
 
   # The required status check. It passes a pull request push that skips the pass, and requires the pass wherever the
   # policy selected it, including the merge queue. A failed or cancelled job fails it; the gate itself is never skipped,
@@ -230,7 +291,7 @@ jobs:
       ${{ (github.event.action == 'labeled' && github.event.label.name != 'run-full-tests')
       && 'Full tests (label ignored)' || 'Full tests gate' }}
     if: always()
-    needs: [policy, build-lib, build-backends, library-e2e, full-tests]
+    needs: [policy, prepare-akita-setup, build-lib, build-backends, library-e2e, full-tests, full-tests-akita]
     runs-on: ubuntu-latest
     steps:
       - name: Require the test pass where this event runs it

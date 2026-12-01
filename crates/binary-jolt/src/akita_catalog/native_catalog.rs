@@ -168,6 +168,7 @@ pub(super) fn build(
     } else {
         format!("-{}", geometry.label())
     };
+    let shared = super::shared_setup::directory();
     let cache = std::env::var_os("BINARY_SOURCE_CATALOG_CACHE").map(|cache| {
         Path::new(&cache).join(format!(
             "native-catalog-{}-{log}-{shape}{suffix}.json",
@@ -178,6 +179,7 @@ pub(super) fn build(
             }
         ))
     });
+    let cache = shared.as_ref().map(|dir| dir.join(format!("catalog-log{log}.json"))).or(cache);
     if let Some((path, bytes)) = cache
         .as_ref()
         .and_then(|path| Some((path, std::fs::read(path).ok()?)))
@@ -188,6 +190,11 @@ pub(super) fn build(
                 path.display()
             )
         };
+        if shared.is_some()
+            && hex(&super::sha256(&bytes)) != super::pin(log).map_err(|e| e.to_string())?.catalog_sha256
+        {
+            return Err(format!("shared Akita catalog digest mismatch for log {log}").into());
+        }
         std::fs::write(directory.join("native-catalog.json"), &bytes)?;
         let fixture: FixtureCatalog =
             serde_json::from_slice(&bytes).map_err(|e| rejected(e.into()))?;
@@ -214,6 +221,9 @@ pub(super) fn build(
             fixture.admit(log, shape, geometry).map_err(rejected)?,
             key,
         ));
+    }
+    if shared.is_some() {
+        return Err(format!("missing shared Akita catalog for log {log}").into());
     }
     let (catalog, key) = plan(log, shape, geometry, directory)?;
     if let Some(path) = cache {

@@ -194,6 +194,10 @@ fn main() -> Result<()> {
         Some(v) => v.split(',').map(|x| x.parse()).collect::<std::result::Result<_, _>>()?,
         None => (pcs::LOG_MIN..=pcs::LOG_MAX).collect(),
     };
+    if let Some(output) = flag("--prepare-shared-setup") {
+        pcs::prepare_shared_setup(&logs, &scratch, std::path::Path::new(&output))?;
+        return Ok(());
+    }
     if args.iter().any(|a| a == "--verifier-pins") {
         for &log in &logs {
             let digest = pcs::verifier_artifact_digest(log, &scratch.join(format!("pins-{log}")))?;
