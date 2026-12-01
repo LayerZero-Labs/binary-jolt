@@ -12,7 +12,7 @@
 //! followed by byte strings, each framed as a u64 LE length and its bytes.
 
 use crate::circuit::Circuit;
-use crate::frontend::Public;
+use crate::frontend::{Public, Schedule};
 use crate::protocol::{jt, Error, Result};
 use crate::rom::{AMode, Rom};
 use sha3::Digest;
@@ -20,6 +20,7 @@ use sha3::Digest;
 /// Spec version string of the parameter-set identity (README 2, rv64m.md M12; bitz.md M12′ changes stage 5b's transcript
 /// and adds BitZ's profile; the RV64IMAC protocol gives the same image the RV64IMAC meaning: IALIGN = 16 and the halfword table).
 pub const SPEC_VERSION: &[u8] = b"magnetar/rv64imac";
+const SHARED_CYCLES_VERSION: &[u8] = b"magnetar/rv64imac/shared-cycles";
 
 const PARAMETER_SET_TAG: &[u8] = b"magnetar/rv64imac/parameter-set";
 // The digests below keep their M-extension tags: their inputs and encodings are unchanged, and the parameter-set identity
@@ -98,10 +99,19 @@ impl ParameterSet {
 
     /// The 32-byte parameter-set identity (README 8 item 2).
     pub fn identity(&self) -> [u8; 32] {
+        self.identity_with_schedule(Schedule::Separate)
+    }
+
+    /// The parameter-set identity under the specified raw RV64IMAC proof schedule.
+    pub fn identity_with_schedule(&self, schedule: Schedule) -> [u8; 32] {
+        let version = match schedule {
+            Schedule::Separate => SPEC_VERSION,
+            Schedule::SharedCycles => SHARED_CYCLES_VERSION,
+        };
         digest_framed(
             PARAMETER_SET_TAG,
             &[
-                SPEC_VERSION,
+                version,
                 &(self.n as u64).to_le_bytes(),
                 &(self.log_ram_words as u64).to_le_bytes(),
                 &(self.l as u64).to_le_bytes(),
@@ -146,6 +156,12 @@ impl Statement {
     /// The statement of the frontend instance `public` under the PCS identity `pcs`, computed
     /// from exactly the values the frontend verifier checks.
     pub fn new(public: &Public, pcs: PcsIdentity) -> Result<Self> {
+        Self::new_with_schedule(public, pcs, Schedule::Separate)
+    }
+
+    /// Bind the verifier-chosen proof schedule to the parameter-set identity.
+    pub fn new_with_schedule(public: &Public, pcs: PcsIdentity, schedule: Schedule) -> Result<Self> {
+        schedule.check(public)?;
         public.rom.admit().map_err(Error::Reject)?;
         if crate::exec::public_memory_words(public.public_memory) > crate::exec::PUBLIC_MEMORY_WORDS {
             return Err(Error::Reject(crate::frontend::PUBLIC_MEMORY_CAP));
@@ -153,7 +169,7 @@ impl Statement {
         let parameters =
             ParameterSet::new(public.circuit, public.mcircuit, (public.n, public.l, public.lp), public.bitz, public.rom.a_mode(), pcs)?;
         Ok(Statement {
-            parameter_set: parameters.identity(),
+            parameter_set: parameters.identity_with_schedule(schedule),
             program_image: program_image_digest(public.rom),
             public_memory: public_memory_digest(public.public_memory),
             public_output: public.public_output,
