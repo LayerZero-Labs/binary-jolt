@@ -1,6 +1,8 @@
 # binary-jolt
 
-binary-jolt implements the Magnetar protocol ([ePrint 2026/2423](https://eprint.iacr.org/2026/2423)).
+binary-jolt implements the Magnetar protocol ([ePrint 2026/2423](https://eprint.iacr.org/2026/2423)) adapted for Jolt-compatible RV64IMAC executions.
+
+[binary-jolt: A Binary-Field Proof System for RISC-V Executions](docs/report/binary-jolt.pdf) (companion technical report, PDF)
 
 > [!WARNING]
 > **binary-jolt is a research prototype under heavy development. It has not been audited, its security analysis is
