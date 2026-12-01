@@ -401,14 +401,6 @@ mod tests {
             .map(|(t, _)| t)
     }
 
-    fn build_with(
-        rec: &ProgramRecord,
-        providers: &[&dyn TemplateProvider],
-        unprovided: place::Unprovided,
-    ) -> Result<(TableJ, sweep::Starts), Refusal> {
-        TableJ::build_admitted(rec, &admission(rec), providers, unprovided)
-    }
-
     const PROGRAM: [u32; 4] = [0x0010_0513, 0x0000_0073, 0x0000_0013, 0x0000_006f]; // addi, ecall, nop, j .
 
     #[test]

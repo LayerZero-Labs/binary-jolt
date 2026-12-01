@@ -259,6 +259,7 @@ pub fn precommit<B: Pcs>(
         Ok((Precommitment { slot: spec.id, commitment, data }, encoding))
     })
 }
+
 /// A precommitment made once and issued to many proofs. Each proof consumes the precommitment it is given (the
 /// opening moves its data), so the cache keeps one and hands out copies ([`PrecommitmentCache::issue`]); with binary
 /// WHIR a copy shares the codeword and the tree, so no proof encodes or hashes the slot again. The slot is kept

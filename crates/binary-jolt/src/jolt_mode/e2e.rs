@@ -846,6 +846,7 @@ mod tests {
     /// W_F_MAX; D.pc_hi would be 32 bits wide, which `GLayout::kind1` asserts against) is refused as Π2 by both
     /// entries, not a panic in the slot layout; an ℓ the key's operation set does not admit is refused before the
     /// transcript, not by the M stage after Spartan. Needs no external guest: the refusals precede every proof byte.
+    #[cfg(feature = "pcs-whir")]
     #[test]
     fn parameters_are_refused_before_the_slot_layout() {
         type W = crate::pcs::hash::DefaultHash;
