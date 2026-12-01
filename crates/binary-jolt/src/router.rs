@@ -31,6 +31,8 @@ use jolt_algebra::Accumulator;
 use rayon::prelude::*;
 use std::mem::MaybeUninit;
 
+pub(crate) mod joint;
+
 /// Interactive loss of the small-variable rounds of every Router (fiat-shamir.md).
 const SMALL_ROUND_LOSS: u64 = 2;
 /// Interactive loss of the cycle rounds: the round degree.
@@ -1399,6 +1401,13 @@ pub struct ShiftOut {
     pub amount: EqAddrClaim,
 }
 
+struct CyclePrefix {
+    small: Vec<K>,
+    scale: K,
+    claim: K,
+    tail: std::ops::Range<usize>,
+}
+
 pub mod shift {
     use super::*;
 
@@ -1425,9 +1434,15 @@ pub mod shift {
         input: &Claim,
         kinds: ShiftKinds,
     ) -> Result<ShiftOut> {
-        let rows = &owned_rows;
-        let n = log2_len(rows.len());
+        let n = log2_len(owned_rows.len());
         let (r_o, r_t) = check_point(input, Segment::Rx, n).map_err(|_| Error::Witness("shift input claim shape"))?;
+        let prefix = prove_prefix(tr, &owned_rows, r_o, r_t, kinds);
+        let (rt, vals) = prove_cycles(tr, owned_rows, r_t, &prefix)?;
+        tr.send(&vals);
+        Ok(out(cols, &prefix.small, rt, vals))
+    }
+
+    pub(super) fn prove_prefix<P: ProverTr + ?Sized>(tr: &mut P, rows: &impl Rows<ShiftRow>, r_o: &[K], r_t: &[K], kinds: ShiftKinds) -> CyclePrefix {
         let mut _ph = crate::timing::span("router.shift.scatter");
         let tail = rows_tail(rows);
         let w = scatter(
@@ -1457,7 +1472,14 @@ pub mod shift {
         );
         _ph = crate::timing::span("router.shift.small");
         let (small, c, w_final) = dense_rounds(tr, shift_contract(r_o, kinds), w, grind_bits(SMALL_ROUND_LOSS));
-        _ph = crate::timing::span("router.shift.cycle");
+        CyclePrefix { small, scale: c, claim: c * w_final, tail }
+    }
+
+    pub(super) fn prove_cycles<P: ProverTr + ?Sized>(
+        tr: &mut P, owned_rows: impl Rows<ShiftRow>, r_t: &[K], prefix: &CyclePrefix,
+    ) -> Result<(Vec<K>, [K; 3])> {
+        let _ph = crate::timing::span("router.shift.cycle");
+        let small = &prefix.small;
         let (eta, sigma, iota) = (&small[..3], &small[3..9], &small[9..]);
         let q_of = subset_sums(&eq_table(eta));
         let x_of = WordFold::new(&eq_table(iota));
@@ -1465,17 +1487,16 @@ pub mod shift {
         let (rt, [q, xa, e]) = cycle_rounds(
             tr,
             r_t,
-            c,
+            prefix.scale,
             owned_rows,
             |r: &ShiftRow| [q_of[r.q_kind as usize], x_of.fold(r.xa), e_of[(r.amount & 63) as usize]],
             |r| r.q_kind != 0,
-            c * w_final,
+            prefix.claim,
             grind_bits(SHIFT_CYCLE_LOSS),
             coeffs3,
-            tail,
+            prefix.tail.clone(),
         )?;
-        tr.send(&[q, xa, e]);
-        Ok(out(cols, &small, rt, [q, xa, e]))
+        Ok((rt, [q, xa, e]))
     }
 
     /// [`verify`] over the kind set `kinds`.
@@ -1490,14 +1511,18 @@ pub mod shift {
         let (small, claim) = verify_rounds(tr, input.value, SMALL_VARS, 2, grind_bits(SMALL_ROUND_LOSS))?;
         let (rt, fin) = verify_rounds(tr, claim, n, 4, grind_bits(SHIFT_CYCLE_LOSS))?;
         let v = tr.recv(3)?;
-        let (eta, sigma, iota) = (&small[..3], &small[3..9], &small[9..]);
-        if fin != eq_eval(r_t, &rt) * shift_mle_k(kinds, r_o, eta, sigma, iota) * v[0] * v[1] * v[2] {
+        if fin != terminal(kinds, r_o, r_t, &small, &rt, &v) {
             return Err(Error::Reject("shift Router final identity"));
         }
         Ok(out(cols, &small, rt, [v[0], v[1], v[2]]))
     }
 
-    fn out<C: RouterColumns + ?Sized>(cols: &C, small: &[K], rt: Vec<K>, [q, xa, e]: [K; 3]) -> ShiftOut {
+    pub(super) fn terminal(kinds: ShiftKinds, r_o: &[K], r_t: &[K], small: &[K], rt: &[K], v: &[K]) -> K {
+        let (eta, sigma, iota) = (&small[..3], &small[3..9], &small[9..]);
+        eq_eval(r_t, rt) * shift_mle_k(kinds, r_o, eta, sigma, iota) * v[0] * v[1] * v[2]
+    }
+
+    pub(super) fn out<C: RouterColumns + ?Sized>(cols: &C, small: &[K], rt: Vec<K>, [q, xa, e]: [K; 3]) -> ShiftOut {
         let (eta, sigma, iota) = (&small[..3], &small[3..9], &small[9..]);
         ShiftOut {
             q_kind: Claim { poly: Poly::Virtual(Segment::QKind), point: cat(eta, &rt), value: q },
@@ -1531,9 +1556,15 @@ pub mod load {
     /// Proves ly~(r_o, r_t) = sum_{t,h,x,a'} eq(r_t, t) R_ld(r_o, x, h, a') Q_ld(t, h) ramrv(t, x) E_a'(t).
     /// Sends the 12 small rounds (degree 2), the n cycle rounds (degree 4), then Q_ld, ramrv, E.
     pub fn prove<P: ProverTr + ?Sized, C: RouterColumns + ?Sized>(tr: &mut P, cols: &C, owned_rows: impl Rows<LoadRow>, input: &Claim) -> Result<LoadOut> {
-        let rows = &owned_rows;
-        let n = log2_len(rows.len());
+        let n = log2_len(owned_rows.len());
         let (r_o, r_t) = check_point(input, Segment::Ly, n).map_err(|_| Error::Witness("load input claim shape"))?;
+        let prefix = prove_prefix(tr, &owned_rows, r_o, r_t);
+        let (rt, vals) = prove_cycles(tr, owned_rows, r_t, &prefix)?;
+        tr.send(&vals);
+        Ok(out(cols, &prefix.small, rt, vals))
+    }
+
+    pub(super) fn prove_prefix<P: ProverTr + ?Sized>(tr: &mut P, rows: &impl Rows<LoadRow>, r_o: &[K], r_t: &[K]) -> CyclePrefix {
         let mut _ph = crate::timing::span("router.load.scatter");
         let tail = rows_tail(rows);
         let w = scatter(
@@ -1563,7 +1594,14 @@ pub mod load {
         );
         _ph = crate::timing::span("router.load.small");
         let (small, c, w_final) = dense_rounds(tr, load_contract(r_o), w, grind_bits(SMALL_ROUND_LOSS));
-        _ph = crate::timing::span("router.load.cycle");
+        CyclePrefix { small, scale: c, claim: c * w_final, tail }
+    }
+
+    pub(super) fn prove_cycles<P: ProverTr + ?Sized>(
+        tr: &mut P, owned_rows: impl Rows<LoadRow>, r_t: &[K], prefix: &CyclePrefix,
+    ) -> Result<(Vec<K>, [K; 3])> {
+        let _ph = crate::timing::span("router.load.cycle");
+        let small = &prefix.small;
         let (eta, xi, alpha) = (&small[..3], &small[3..9], &small[9..]);
         let q_of = subset_sums(&eq_table(eta));
         let x_of = WordFold::new(&eq_table(xi));
@@ -1571,17 +1609,16 @@ pub mod load {
         let (rt, [q, x, e]) = cycle_rounds(
             tr,
             r_t,
-            c,
+            prefix.scale,
             owned_rows,
             |r: &LoadRow| [q_of[(r.q_ld & 0x7f) as usize], x_of.fold(r.ramrv), e_of[(r.offset & 7) as usize]],
             |r| r.q_ld & 0x7f != 0,
-            c * w_final,
+            prefix.claim,
             grind_bits(LOAD_CYCLE_LOSS),
             coeffs3,
-            tail,
+            prefix.tail.clone(),
         )?;
-        tr.send(&[q, x, e]);
-        Ok(out(cols, &small, rt, [q, x, e]))
+        Ok((rt, [q, x, e]))
     }
 
     pub fn verify<V: VerifierTr + ?Sized, C: RouterColumns + ?Sized>(tr: &mut V, cols: &C, n: usize, input: &Claim) -> Result<LoadOut> {
@@ -1589,14 +1626,18 @@ pub mod load {
         let (small, claim) = verify_rounds(tr, input.value, SMALL_VARS, 2, grind_bits(SMALL_ROUND_LOSS))?;
         let (rt, fin) = verify_rounds(tr, claim, n, 4, grind_bits(LOAD_CYCLE_LOSS))?;
         let v = tr.recv(3)?;
-        let (eta, xi, alpha) = (&small[..3], &small[3..9], &small[9..]);
-        if fin != eq_eval(r_t, &rt) * load_mle(r_o, xi, eta, alpha) * v[0] * v[1] * v[2] {
+        if fin != terminal(r_o, r_t, &small, &rt, &v) {
             return Err(Error::Reject("load Router final identity"));
         }
         Ok(out(cols, &small, rt, [v[0], v[1], v[2]]))
     }
 
-    fn out<C: RouterColumns + ?Sized>(cols: &C, small: &[K], rt: Vec<K>, [q, x, e]: [K; 3]) -> LoadOut {
+    pub(super) fn terminal(r_o: &[K], r_t: &[K], small: &[K], rt: &[K], v: &[K]) -> K {
+        let (eta, xi, alpha) = (&small[..3], &small[3..9], &small[9..]);
+        eq_eval(r_t, rt) * load_mle(r_o, xi, eta, alpha) * v[0] * v[1] * v[2]
+    }
+
+    pub(super) fn out<C: RouterColumns + ?Sized>(cols: &C, small: &[K], rt: Vec<K>, [q, x, e]: [K; 3]) -> LoadOut {
         let (eta, xi, alpha) = (&small[..3], &small[3..9], &small[9..]);
         LoadOut {
             q_ld: Claim { poly: Poly::Virtual(Segment::QLd), point: cat(eta, &rt), value: q },
@@ -1637,7 +1678,13 @@ pub mod store {
     /// Inc_ram(nu_t, nu_o) = sum_{t,h,x,a'} eq(nu_t, t) g(t) R_st(nu_o, x, h, a') Q_st(t, h) X_st(t, x) E_a'(t):
     /// 12 small rounds (degree 2), n cycle rounds (degree 5), then g, Q_st, ramrv, rv2, E.
     pub fn prove<P: ProverTr + ?Sized, C: RouterColumns + ?Sized>(tr: &mut P, cols: &C, owned_rows: impl Rows<StoreRow>) -> Result<StoreOut> {
-        let rows = &owned_rows;
+        let (nu, inc, prefix) = prove_prefix(tr, &owned_rows);
+        let (rt, vals) = prove_cycles(tr, owned_rows, &nu, &prefix)?;
+        tr.send(&vals);
+        Ok(out(cols, &nu, &prefix.small, rt, inc, vals))
+    }
+
+    pub(super) fn prove_prefix<P: ProverTr + ?Sized>(tr: &mut P, rows: &impl Rows<StoreRow>) -> (Vec<K>, K, CyclePrefix) {
         let n = log2_len(rows.len());
         tr.grind(grind_bits(n as u64 + 6));
         let nu = tr.challenges(n + 6);
@@ -1676,7 +1723,15 @@ pub mod store {
         );
         _ph = crate::timing::span("router.store.small");
         let (small, c, w_final) = dense_rounds(tr, store_contract(nu_o), w, grind_bits(SMALL_ROUND_LOSS));
-        _ph = crate::timing::span("router.store.cycle");
+        (nu, inc, CyclePrefix { small, scale: c, claim: c * w_final, tail })
+    }
+
+    pub(super) fn prove_cycles<P: ProverTr + ?Sized>(
+        tr: &mut P, owned_rows: impl Rows<StoreRow>, nu: &[K], prefix: &CyclePrefix,
+    ) -> Result<(Vec<K>, [K; 5])> {
+        let (nu_t, _) = nu.split_at(log2_len(owned_rows.len()));
+        let _ph = crate::timing::span("router.store.cycle");
+        let small = &prefix.small;
         let (eta, xi, alpha) = (&small[..2], &small[2..9], &small[9..]);
         let q_of = subset_sums(&eq_table(eta));
         let x_of = WordFold::new(&eq_table(&xi[..6]));
@@ -1692,22 +1747,21 @@ pub mod store {
         let (rt, [g, q, x, e, rv]) = cycle_rounds(
             tr,
             nu_t,
-            c,
+            prefix.scale,
             owned_rows,
             |r: &StoreRow| {
                 let (vr, v2) = (x_of.fold(r.ramrv), x_of.fold(r.rv2));
                 [K::from_raw(r.memory_access as u128), q_of[(r.q_st & 0xf) as usize], old * vr + src * v2, e_of[(r.offset & 7) as usize], vr]
             },
             |r| r.memory_access,
-            c * w_final,
+            prefix.claim,
             grind_bits(STORE_CYCLE_LOSS),
             coeffs4,
-            tail,
+            prefix.tail.clone(),
         )?;
         let r2 = (x + old * rv) * src_inv;
         let v = [g, q, rv, r2, e];
-        tr.send(&v);
-        Ok(out(cols, &nu, &small, rt, inc, v))
+        Ok((rt, v))
     }
 
     pub fn verify<V: VerifierTr + ?Sized, C: RouterColumns + ?Sized>(tr: &mut V, cols: &C, n: usize) -> Result<StoreOut> {
@@ -1718,10 +1772,7 @@ pub mod store {
         let (small, claim) = verify_rounds(tr, inc, SMALL_VARS, 2, grind_bits(SMALL_ROUND_LOSS))?;
         let (rt, fin) = verify_rounds(tr, claim, n, 5, grind_bits(STORE_CYCLE_LOSS))?;
         let v = tr.recv(5)?;
-        let (eta, xi, alpha) = (&small[..2], &small[2..9], &small[9..]);
-        // X~_st(r'_t, xi) = (1 + xi_6) ramrv~ + xi_6 rv2~.
-        let x = (one() + xi[6]) * v[2] + xi[6] * v[3];
-        if fin != eq_eval(nu_t, &rt) * store_mle(nu_o, xi, eta, alpha) * v[0] * v[1] * x * v[4] {
+        if fin != terminal(nu_o, nu_t, &small, &rt, &v) {
             return Err(Error::Reject("store Router final identity"));
         }
         Ok(out(cols, &nu, &small, rt, inc, [v[0], v[1], v[2], v[3], v[4]]))
@@ -1754,7 +1805,14 @@ pub mod store {
             .reduce(zero, |a, b| a + b)
     }
 
-    fn out<C: RouterColumns + ?Sized>(cols: &C, nu: &[K], small: &[K], rt: Vec<K>, inc: K, [g, q, rv, r2, e]: [K; 5]) -> StoreOut {
+    pub(super) fn terminal(nu_o: &[K], nu_t: &[K], small: &[K], rt: &[K], v: &[K]) -> K {
+        let (eta, xi, alpha) = (&small[..2], &small[2..9], &small[9..]);
+        // X~_st(r'_t, xi) = (1 + xi_6) ramrv~ + xi_6 rv2~.
+        let x = (one() + xi[6]) * v[2] + xi[6] * v[3];
+        eq_eval(nu_t, rt) * store_mle(nu_o, xi, eta, alpha) * v[0] * v[1] * x * v[4]
+    }
+
+    pub(super) fn out<C: RouterColumns + ?Sized>(cols: &C, nu: &[K], small: &[K], rt: Vec<K>, inc: K, [g, q, rv, r2, e]: [K; 5]) -> StoreOut {
         let n = rt.len();
         let (nu_t, nu_o) = nu.split_at(n);
         let (eta, xi, alpha) = (&small[..2], &small[2..9], &small[9..]);

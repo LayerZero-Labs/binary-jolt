@@ -16,7 +16,7 @@
 use super::channel::Absorbed;
 use super::*;
 use crate::exec::TraceColumns;
-use crate::frontend::{self, Public, Witness};
+use crate::frontend::{self, Public, Schedule, Witness};
 use crate::statement::Statement;
 use crate::witness::Planes;
 use std::time::Instant;
@@ -124,9 +124,20 @@ pub fn prove<B: Pcs>(
     witness: OwnedWitness,
     pairs: Option<OwnedPairs>,
 ) -> Result<(Vec<u8>, Sizes, ProveTimings)> {
+    prove_with_schedule::<B>(key, public, witness, pairs, Schedule::Separate)
+}
+
+/// Prove a raw RV64IMAC statement using the given schedule.
+pub fn prove_with_schedule<B: Pcs>(
+    key: &B::ProverKey,
+    public: &Public,
+    witness: OwnedWitness,
+    pairs: Option<OwnedPairs>,
+    schedule: Schedule,
+) -> Result<(Vec<u8>, Sizes, ProveTimings)> {
     check_frontend_instance::<B>(key, public, &pairs)?;
-    let statement = Statement::new(public, key.identity()).map_err(|e| format!("statement: {e:?}"))?;
-    prove_frontend::<B>(key, statement.prover(), public, witness, pairs)
+    let statement = Statement::new_with_schedule(public, key.identity(), schedule).map_err(|e| format!("statement: {e:?}"))?;
+    prove_frontend::<B>(key, statement.prover(), public, witness, pairs, schedule)
 }
 
 /// [`prove`] on the caller's transcript: the RV64IMAC frontend (the Jolt mode's kind 0) under a statement the caller binds, as
@@ -142,7 +153,7 @@ pub fn prove_on<B: Pcs>(
     pairs: Option<OwnedPairs>,
 ) -> Result<(Vec<u8>, Sizes, ProveTimings)> {
     check_frontend_instance::<B>(key, public, &pairs)?;
-    prove_frontend::<B>(key, transcript, public, witness, pairs)
+    prove_frontend::<B>(key, transcript, public, witness, pairs, Schedule::Separate)
 }
 
 /// The witness's pair table matches the parameters, and R4 ([`check_instance`]).
@@ -161,8 +172,9 @@ fn prove_frontend<B: Pcs>(
     public: &Public,
     witness: OwnedWitness,
     pairs: Option<OwnedPairs>,
+    schedule: Schedule,
 ) -> Result<(Vec<u8>, Sizes, ProveTimings)> {
-    crate::workers::install("pcs::seam::prove_frontend", || prove_frontend_here::<B>(key, transcript, public, witness, pairs))
+    crate::workers::install("pcs::seam::prove_frontend", || prove_frontend_here::<B>(key, transcript, public, witness, pairs, schedule))
 }
 
 fn prove_frontend_here<B: Pcs>(
@@ -171,6 +183,7 @@ fn prove_frontend_here<B: Pcs>(
     public: &Public,
     witness: OwnedWitness,
     pairs: Option<OwnedPairs>,
+    schedule: Schedule,
 ) -> Result<(Vec<u8>, Sizes, ProveTimings)> {
     let OwnedWitness { planes, trace, mplanes, tau, words, private } = witness;
     let input = SlotInput::new(TRACE, Carriers::Owned(words));
@@ -180,7 +193,7 @@ fn prove_frontend_here<B: Pcs>(
         // The proof owns the trace columns: the stages free the RAM-phase ones after RAM Twist.
         trace.allow_release();
         let stages = frontend::StageWitness { planes: &planes, trace: &trace, mplanes: &mplanes, tau: &tau, pair, private: &private };
-        let claims = frontend::prove_stages(p, public, &stages).map_err(fail)?;
+        let claims = frontend::prove_stages_with_schedule(p, public, &stages, schedule).map_err(fail)?;
         let span = crate::timing::span("pcs.repack");
         let words = crate::mosaic::pack_with_pairs(&public.layout(), public.circuit, &planes, &trace, public.mcircuit, &mplanes, pairs.as_ref().map(|q| &q.planes), &private);
         drop((planes, trace, mplanes, tau, pairs));
@@ -216,10 +229,16 @@ pub fn prove_dishonest<B: Pcs>(
 /// Verify an end-to-end proof of `public` (R1–R5): [`verify_on`] on a transcript over `narg` that has absorbed the RV64IMAC protocol's
 /// [`Statement`] of `public` under the key's PCS identity. Returns the authenticated claim.
 pub fn verify<B: Pcs>(key: &B::VerifierKey, public: &Public, narg: &[u8]) -> Result<(GClaim, VerifyTimings)> {
+    verify_with_schedule::<B>(key, public, narg, Schedule::Separate)
+}
+
+/// Verify a raw RV64IMAC proof with the caller's schedule bound into the statement.
+pub fn verify_with_schedule<B: Pcs>(
+    key: &B::VerifierKey, public: &Public, narg: &[u8], schedule: Schedule,
+) -> Result<(GClaim, VerifyTimings)> {
     check_instance::<B>(public, key)?;
-    // R2 items 1-5, from the verifier's own inputs.
-    let statement = Statement::new(public, key.identity()).map_err(|e| format!("statement: {e:?}"))?;
-    verify_frontend::<B>(key, statement.verifier(narg), public)
+    let statement = Statement::new_with_schedule(public, key.identity(), schedule).map_err(|e| format!("statement: {e:?}"))?;
+    verify_frontend::<B>(key, statement.verifier(narg), public, schedule)
 }
 
 /// The verifier's side of [`prove_on`]: `transcript` is over the proof's NARG string and has absorbed the same
@@ -230,7 +249,7 @@ pub fn verify_on<'a, B: Pcs>(
     public: &Public,
 ) -> Result<(GClaim, VerifyTimings)> {
     check_instance::<B>(public, key)?;
-    verify_frontend::<B>(key, transcript, public)
+    verify_frontend::<B>(key, transcript, public, Schedule::Separate)
 }
 
 /// [`verify`]'s check after the instance: the frontend's verifier and the opening through [`verify_slots`], on the
@@ -239,10 +258,11 @@ fn verify_frontend<'a, B: Pcs>(
     key: &B::VerifierKey,
     transcript: VerifierChannel<'a>,
     public: &Public,
+    schedule: Schedule,
 ) -> Result<(GClaim, VerifyTimings)> {
     crate::workers::install("pcs::seam::verify_frontend", || {
         let (claims, timings) = verify_slots::<B>(key, transcript, Vec::new(), |v| {
-            let claim = frontend::verify(v, public).map_err(|e| format!("frontend verify: {e:?}"))?;
+            let claim = frontend::verify_with_schedule(v, public, schedule).map_err(|e| format!("frontend verify: {e:?}"))?;
             Ok(vec![BitClaim::trace(claim)])
         })?;
         let [claim] = <[BitClaim; 1]>::try_from(claims).map_err(|_| "one claim on the trace slot")?;

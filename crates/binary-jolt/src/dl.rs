@@ -549,6 +549,135 @@ pub fn prove_broadcast_on<P: ProverTr>(
     Ok(StageOut { claims: out })
 }
 
+/// A broadcast layer split for a batch (README 5.9.1): its γ draw ([`broadcast_prefix`]), its rounds on any transcript
+/// ([`broadcast_cycles`], a member of a shared batch), then its source values and κ draws ([`BroadcastRun::finish`]).
+pub(crate) struct BroadcastRun<'a> {
+    c: &'a Circuit,
+    map: &'a ColumnMap,
+    planes: &'a Planes,
+    blocks: Vec<Block>,
+    claims: Vec<Claim>,
+    gamma: Vec<K>,
+    claim0: K,
+    n: usize,
+    compress: bool,
+}
+
+/// The γ draw of the broadcast layer on `segs` (step 1 of 5.10.2).
+pub(crate) fn broadcast_prefix<'a, P: ProverTr + ?Sized>(tr: &mut P, c: &'a Circuit, map: &'a ColumnMap, planes: &'a Planes, segs: &[Segment], claims: &[Claim], compress: bool) -> Result<BroadcastRun<'a>> {
+    let blocks = broadcast_blocks(c, segs);
+    tr.grind(0);
+    let gamma = tr.challenges(claims.len());
+    let (groups, claim0) = merge(claims, &blocks, &gamma)?;
+    let n = groups[0].r.len();
+    Ok(BroadcastRun { c, map, planes, blocks, claims: claims.to_vec(), gamma, claim0, n, compress })
+}
+
+/// The rounds of the layer (n of its own variables) on `tr`; returns its end point.
+pub(crate) fn broadcast_cycles<P: ProverTr + ?Sized>(tr: &mut P, run: &BroadcastRun) -> Result<Vec<K>> {
+    broadcast_rounds(tr, run.planes, &run.blocks, &run.claims, &run.gamma)
+}
+
+impl BroadcastRun<'_> {
+    pub(crate) fn claim(&self) -> K {
+        self.claim0
+    }
+
+    pub(crate) fn vars(&self) -> usize {
+        self.n
+    }
+
+    /// The source values at the end point `rr` (step 3), to send.
+    pub(crate) fn values(&self, rr: &[K]) -> Vec<K> {
+        crate::spartan2::columns_at(self.planes, &source_columns(&self.blocks, self.c, self.map, self.compress), rr)
+    }
+
+    /// The κ draws and output claims (steps 5 and 6) after `vals` were sent.
+    pub(crate) fn finish<P: ProverTr>(&self, tr: &mut P, rr: &[K], vals: &[K]) -> StageOut {
+        let cols = source_columns(&self.blocks, self.c, self.map, self.compress);
+        let grinds = kappa_grinds(self.map, &cols, self.compress);
+        StageOut { claims: finish_claims(tr_kappa_p(tr, &grinds), self.map, &cols, vals, rr, self.compress) }
+    }
+}
+
+/// The verifier's broadcast layer split as [`BroadcastRun`].
+pub(crate) struct BroadcastCheck<'a> {
+    c: &'a Circuit,
+    map: &'a ColumnMap,
+    blocks: Vec<Block>,
+    groups: Vec<Group>,
+    claim0: K,
+    n: usize,
+    compress: bool,
+}
+
+pub(crate) fn verify_broadcast_prefix<'a, V: VerifierTr + ?Sized>(tr: &mut V, c: &'a Circuit, map: &'a ColumnMap, segs: &[Segment], claims: &[Claim], compress: bool) -> Result<BroadcastCheck<'a>> {
+    let blocks = broadcast_blocks(c, segs);
+    tr.check_grind(0)?;
+    let gamma = tr.challenges(claims.len());
+    let (groups, claim0) = merge(claims, &blocks, &gamma)?;
+    let n = groups[0].r.len();
+    Ok(BroadcastCheck { c, map, blocks, groups, claim0, n, compress })
+}
+
+impl BroadcastCheck<'_> {
+    pub(crate) fn claim(&self) -> K {
+        self.claim0
+    }
+
+    pub(crate) fn vars(&self) -> usize {
+        self.n
+    }
+
+    /// The number of source values the prover sends.
+    pub(crate) fn values_len(&self) -> usize {
+        source_columns(&self.blocks, self.c, self.map, self.compress).len()
+    }
+
+    /// The final value of the layer's sumcheck at `rr` with the sent source values (step 4).
+    pub(crate) fn terminal(&self, rr: &[K], vals: &[K]) -> K {
+        let cols = source_columns(&self.blocks, self.c, self.map, self.compress);
+        stage_final(&self.blocks, &self.groups, self.c, &cols, vals, rr)
+    }
+
+    /// The κ draws and output claims (steps 5 and 6).
+    pub(crate) fn finish<V: VerifierTr + ?Sized>(&self, tr: &mut V, rr: &[K], vals: &[K]) -> Result<StageOut> {
+        let cols = source_columns(&self.blocks, self.c, self.map, self.compress);
+        let grinds = kappa_grinds(self.map, &cols, self.compress);
+        let mut out = Vec::new();
+        let mut cache: Vec<(usize, Vec<K>)> = Vec::new();
+        let mut i = 0;
+        while i < cols.len() {
+            let z = cols[i];
+            match self.map.locate(z).expect("owner") {
+                (poly, _off, lw) if matches!(poly, Poly::Virtual(_)) || self.compress => {
+                    let w = 1usize << lw;
+                    let kap = match cache.iter().find(|(x, _)| *x == lw) {
+                        Some((_, k)) => k.clone(),
+                        None => {
+                            tr.check_grind(grinds.iter().find(|x| x.0 == lw).expect("kappa width").1)?;
+                            let k = tr.challenges(lw);
+                            cache.push((lw, k.clone()));
+                            k
+                        }
+                    };
+                    let e = eq_table(&kap);
+                    let value = (0..w).fold(zero(), |a, k| a + e[k] * vals[i + k]);
+                    let mut point = kap;
+                    point.extend_from_slice(rr);
+                    out.push(Claim { poly, point, value });
+                    i += w;
+                }
+                _ => {
+                    out.push(self.map.column_claim(z, rr, vals[i]));
+                    i += 1;
+                }
+            }
+        }
+        Ok(StageOut { claims: out })
+    }
+}
+
 /// kind 1 (specs/binary-jolt/jolt/J6-ram.md J6.3): DL-A's two virtual-defined columns that are **not** z
 /// blocks, acc_ld = memory_access·rom.ld and acc_st = memory_access·rom.store, as width-1 broadcast blocks (guard
 /// memory_access, source the ROM bit). Their sources are already DL-A's (memory_access is ramaddr's guard, rom0 a
@@ -1870,6 +1999,40 @@ impl BitRound {
 
 pub fn prove_bitwise<P: ProverTr>(tr: &mut P, c: &Circuit, planes: &Planes, seg: Segment, claim: &Claim) -> Result<StageOut> {
     let _sp = crate::timing::span("dl.bitwise");
+    let b = bitwise_prefix(tr, c, planes, seg, claim)?;
+    let (rr, vals) = bitwise_cycles(tr, &b)?;
+    tr.send(&vals);
+    Ok(b.out(&rr, vals))
+}
+
+/// The bitwise layer after its lw bit rounds: the words, the running claim and eq prefix, and the bound bit
+/// challenges; its n cycle rounds ([`bitwise_cycles`]) are the rest of the sumcheck.
+pub(crate) struct BitwiseRun {
+    x_seg: Segment,
+    y_seg: Segment,
+    r: Vec<K>,
+    xw: Vec<u64>,
+    yw: Vec<u64>,
+    tail: Option<[u64; 2]>,
+    cycles: std::ops::Range<usize>,
+    cl: K,
+    pi: K,
+    pre: Vec<K>,
+}
+
+impl BitwiseRun {
+    /// The claims on x and y at (bit challenges ‖ cycle point `rr`) with the values `vals`.
+    pub(crate) fn out(self, rr: &[K], vals: [K; 2]) -> StageOut {
+        let mut p1 = self.pre.clone();
+        p1.extend_from_slice(rr);
+        crate::pool::give(self.xw);
+        crate::pool::give(self.yw);
+        StageOut { claims: vec![Claim { poly: Poly::Virtual(self.x_seg), point: p1.clone(), value: vals[0] }, Claim { poly: Poly::Virtual(self.y_seg), point: p1, value: vals[1] }] }
+    }
+}
+
+/// The bit rounds of the bitwise layer (lw rounds, degree 3): the sumcheck of [`prove_bitwise`] up to its cycle rounds.
+pub(crate) fn bitwise_prefix<P: ProverTr + ?Sized>(tr: &mut P, c: &Circuit, planes: &Planes, seg: Segment, claim: &Claim) -> Result<BitwiseRun> {
     let Layer::Bitwise(bw) = layer(c, seg) else { panic!("not bitwise") };
     let lw = bw.lw;
     assert_eq!(lw, 6, "bitwise layer over 64-bit words");
@@ -1910,16 +2073,25 @@ pub fn prove_bitwise<P: ProverTr>(tr: &mut P, c: &Circuit, planes: &Planes, seg:
         pre.push(ch);
     }
     drop(spb);
+    Ok(BitwiseRun { x_seg: bw.x_seg, y_seg: bw.y_seg, r: r.to_vec(), xw, yw, tail, cycles, cl, pi, pre })
+}
+
+/// The n cycle rounds of the bitwise layer on `tr` (degree 3), from [`bitwise_prefix`]; returns the cycle point and
+/// the values of x and y there (not sent).
+pub(crate) fn bitwise_cycles<P: ProverTr + ?Sized>(tr: &mut P, b: &BitwiseRun) -> Result<(Vec<K>, [K; 2])> {
+    let (r, xw, yw, tail, cycles, cl, pi, pre) = (&b.r[..], &b.xw, &b.yw, b.tail, b.cycles.clone(), b.cl, b.pi, &b.pre);
+    let n = r.len();
+    let word = |v: &[u64], side: usize, u: usize| if cycles.contains(&u) { tail.map_or(0, |t| t[side]) } else { v[u] };
     let _spc = crate::timing::span("dl.bitwise.cyc");
     // Cycle rounds on x(rho'', u) y(rho'', u), with x(rho'', u) a weighted sum of the word's bits:
     // round 0 streamed from the words, then tables produced already bound to its challenge.
-    let bt = tables16(&ByteTables::new(&eq_table(&pre)));
+    let bt = tables16(&ByteTables::new(&eq_table(pre)));
     let tv = tail.map_or(Vec::new(), |t| vec![sum16(&bt, t[0]) * sum16(&bt, t[1]), zero()]);
     let pt = tail.map(|_| crate::sumcheck::PassTail { pairs: cycles.start / 2..cycles.end / 2, vals: &tv });
     let (q, _) = crate::sumcheck::eq_pass_tail(&[&r[1..]], 2, 1 << (n - 1), &mut [], 0, pt, |j0, _, out| {
         for (k, o) in out.chunks_exact_mut(2).enumerate() {
             let u = 2 * (j0 + k);
-            let (x0, y0, x1, y1) = (word(&xw, 0, u), word(&yw, 1, u), word(&xw, 0, u + 1), word(&yw, 1, u + 1));
+            let (x0, y0, x1, y1) = (word(xw, 0, u), word(yw, 1, u), word(xw, 0, u + 1), word(yw, 1, u + 1));
             let (xs, ys) = (sum16(&bt, x0), sum16(&bt, y0));
             let (xd, yd) = (sum16(&bt, x0 ^ x1), sum16(&bt, y0 ^ y1));
             o[0] = xs * ys;
@@ -1932,7 +2104,7 @@ pub fn prove_bitwise<P: ProverTr>(tr: &mut P, c: &Circuit, planes: &Planes, seg:
     let rows = |p0: usize, rows: &mut [u128]| {
         for (k, row) in rows.chunks_exact_mut(2).enumerate() {
             let u = 2 * (p0 + k);
-            for (side, (o, w)) in row.iter_mut().zip([&xw, &yw]).enumerate() {
+            for (side, (o, w)) in row.iter_mut().zip([xw, yw]).enumerate() {
                 let (w0, w1) = (word(w, side, u), word(w, side, u + 1));
                 *o = (sum16(&bt, w0) + r0 * sum16(&bt, w0 ^ w1)).to_raw();
             }
@@ -1950,17 +2122,46 @@ pub fn prove_bitwise<P: ProverTr>(tr: &mut P, c: &Circuit, planes: &Planes, seg:
     };
     rr.extend(batch.prove_rounds(tr, G_ROUND)?);
     let f = batch.finals();
-    let (xv, yv) = (f[0], f[1]);
-    crate::pool::give(xw);
-    crate::pool::give(yw);
-    tr.send(&[xv, yv]);
-    let mut p1 = pre.clone();
-    p1.extend_from_slice(&rr);
-    Ok(StageOut {
-        claims: vec![Claim { poly: Poly::Virtual(bw.x_seg), point: p1.clone(), value: xv }, Claim { poly: Poly::Virtual(bw.y_seg), point: p1, value: yv }],
-    })
+    Ok((rr, [f[0], f[1]]))
 }
 
+/// The verifier's bitwise layer after its lw bit rounds: the input point, the bit challenges and the running claim.
+pub(crate) struct BitwiseCheck {
+    x_seg: Segment,
+    y_seg: Segment,
+    point: Vec<K>,
+    pre: Vec<K>,
+    claim: K,
+}
+
+impl BitwiseCheck {
+    pub(crate) fn claim(&self) -> K {
+        self.claim
+    }
+
+    /// The final value of the bitwise sumcheck at cycle point `rr` with the sent values x, y.
+    pub(crate) fn terminal(&self, rr: &[K], v: &[K]) -> K {
+        let mut pt = self.pre.clone();
+        pt.extend_from_slice(rr);
+        eq_eval(&self.point, &pt) * v[0] * v[1]
+    }
+
+    pub(crate) fn out(&self, rr: &[K], v: [K; 2]) -> StageOut {
+        let mut pt = self.pre.clone();
+        pt.extend_from_slice(rr);
+        StageOut { claims: vec![Claim { poly: Poly::Virtual(self.x_seg), point: pt.clone(), value: v[0] }, Claim { poly: Poly::Virtual(self.y_seg), point: pt, value: v[1] }] }
+    }
+}
+
+/// The verifier's lw bit rounds of the bitwise layer ([`bitwise_prefix`]).
+pub(crate) fn verify_bitwise_prefix<V: VerifierTr + ?Sized>(tr: &mut V, c: &Circuit, seg: Segment, claim: &Claim) -> Result<BitwiseCheck> {
+    let Layer::Bitwise(bw) = layer(c, seg) else { panic!("not bitwise") };
+    if claim.poly != Poly::Virtual(seg) || claim.point.len() < bw.lw {
+        return Err(Error::Reject("bitwise claim shape"));
+    }
+    let (pre, cl) = verify_rounds(tr, claim.value, bw.lw, 3, G_ROUND)?;
+    Ok(BitwiseCheck { x_seg: bw.x_seg, y_seg: bw.y_seg, point: claim.point.clone(), pre, claim: cl })
+}
 
 pub fn verify_bitwise<V: VerifierTr>(tr: &mut V, c: &Circuit, seg: Segment, claim: &Claim) -> Result<StageOut> {
     let Layer::Bitwise(bw) = layer(c, seg) else { panic!("not bitwise") };

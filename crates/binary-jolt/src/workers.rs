@@ -58,6 +58,27 @@ pub fn companion() -> &'static rayon::ThreadPool {
     COMPANION.get_or_init(|| build("binary-jolt-companion"))
 }
 
+/// Member slots of the batched stages' pools ([`members`]): more than a batch's members.
+pub const MEMBER_SLOTS: usize = 6;
+
+/// The batched stages' member pools (README 5.9.1), one per member slot, built on first use. A member of a batch
+/// (`router::joint`) runs its whole body on its slot's pool and blocks between rounds on its channel. One pool per slot:
+/// a worker waiting in a rayon join may steal any job queued to its pool, and on a shared pool that could be another
+/// member's whole body, which would then block that worker on the other member's channel (the trap the module comment
+/// describes). Each pool has 64 MiB stacks and half the machine's threads (at least two).
+pub fn members(slot: usize) -> &'static rayon::ThreadPool {
+    static MEMBERS: [OnceLock<rayon::ThreadPool>; MEMBER_SLOTS] = [const { OnceLock::new() }; MEMBER_SLOTS];
+    MEMBERS[slot % MEMBER_SLOTS].get_or_init(|| {
+        let n = (std::thread::available_parallelism().map_or(4, |n| n.get()) / 2).max(2);
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(n)
+            .stack_size(WORKER_STACK_BYTES)
+            .thread_name(move |i| format!("binary-jolt-member{}-{i}", slot % MEMBER_SLOTS))
+            .build()
+            .expect("a batch member pool")
+    })
+}
+
 /// Runs `f` on the prover's pool: every rayon call inside it (the backends' included) uses the pool's workers. On one
 /// of them already, `f` runs in place. `site` names the entry point (tests check every site runs on the pool).
 pub fn install<R: Send>(site: &'static str, f: impl FnOnce() -> R + Send) -> R {
