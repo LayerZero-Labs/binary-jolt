@@ -399,7 +399,15 @@ fn prove_stages_inner<P: ParGrind + Labeled>(
     let mut committed: Vec<Claim> = Vec::new();
     let mut pool: Vec<Claim> = Vec::new();
     let mut _stage = crate::timing::span("stage.spartan");
-    let sp = spartan::prove(tr, c, wit.planes, n)?;
+    let shared_m = schedule == Schedule::SharedCycles && !pub_.m_block_skipped();
+    // README 5.9.1 paragraph 6: under the shared schedule CPU Spartan and M-Spartan are one batched Spartan; the M
+    // table's claims follow the CPU's in the pool and the Mosaic list, as when M-Spartan ran after CPU Spartan.
+    let (sp, msp) = if shared_m {
+        let [sp, msp] = crate::spartan_batch::prove(tr, (c, wit.planes, n), (mc, wit.mplanes, l))?;
+        (sp, Some(msp))
+    } else {
+        (spartan::prove(tr, c, wit.planes, n)?, None)
+    };
     split(sp.claims.clone(), &mut committed, &mut pool);
     let nexts = pick(&mut pool, &[Segment::NextPc, Segment::NextCause, Segment::NextHalt]);
     let rx = pick_one(&mut pool, Segment::Rx)?;
@@ -407,13 +415,10 @@ fn prove_stages_inner<P: ParGrind + Labeled>(
     let cols = router::Columns::new(c);
     // README 5.9.1: under the shared schedule the input-free M stages (M-Spartan, the product relation, the pair table's
     // stage) run right after CPU Spartan, so that DL-M1 joins the shared cycle rounds.
-    let shared_m = schedule == Schedule::SharedCycles && !pub_.m_block_skipped();
     let mut m1_claims = None;
     let mut m2_claims: Option<Vec<Claim>> = None;
-    if shared_m {
+    if let Some(msp) = msp {
         mark("m.begin", tr);
-        _stage = crate::timing::span("stage.m_spartan");
-        let msp = spartan::prove(tr, mc, wit.mplanes, l)?;
         split(msp.claims, &mut committed, &mut pool);
         _stage = crate::timing::span("stage.mul");
         let shape = mstages::table_bitz_params(&pub_.bitz, l, pub_.has_pairs()).map_err(|_| Error::Witness("BitZ profile"))?;
@@ -640,17 +645,21 @@ pub fn verify_with_schedule<V: VerifierTr + Labeled>(tr: &mut V, pub_: &Public, 
     let (mc, mmap) = (pub_.mcircuit, pub_.mmap);
     let mut committed: Vec<Claim> = Vec::new();
     let mut pool: Vec<Claim> = Vec::new();
-    let sp = spartan::verify(tr, c, n, pub_.public_output)?;
+    let shared_m = schedule == Schedule::SharedCycles && !pub_.m_block_skipped();
+    let (sp, msp) = if shared_m {
+        let [sp, msp] = crate::spartan_batch::verify(tr, (c, n, pub_.public_output), (mc, l, 0))?;
+        (sp, Some(msp))
+    } else {
+        (spartan::verify(tr, c, n, pub_.public_output)?, None)
+    };
     split(sp.claims.clone(), &mut committed, &mut pool);
     let nexts = pick(&mut pool, &[Segment::NextPc, Segment::NextCause, Segment::NextHalt]);
     let cols = router::Columns::new(c);
     let rx = pick_one(&mut pool, Segment::Rx)?;
     let ly = pick_one(&mut pool, Segment::Ly)?;
-    let shared_m = schedule == Schedule::SharedCycles && !pub_.m_block_skipped();
     let mut m1_claims = None;
     let mut m2_claims: Option<Vec<Claim>> = None;
-    if shared_m {
-        let msp = spartan::verify(tr, mc, l, 0)?;
+    if let Some(msp) = msp {
         split(msp.claims, &mut committed, &mut pool);
         pool.extend(mstages::mul_verify_with(tr, l, &mstages::table_bitz_params(&pub_.bitz, l, pub_.has_pairs())?)?);
         if pub_.has_pairs() {
@@ -872,6 +881,40 @@ mod tests {
                 }
             }
             assert!(rejected * 10 >= positions.len() * 9, "n={}: most tampers rejected outright ({rejected}/{})", f.n, positions.len());
+        }
+    }
+
+    /// Completeness of the shared schedule on every admissible shape with M operations: the smallest n (9, with ℓ = 8 =
+    /// L_MIN = n − 1), ℓ = L_MIN well below n, ℓ = n − 1, a padding tail before the last chunk, and the pair table with the
+    /// row merge forced on and off; each proof verifies, ends in a true PCS claim, and the dense passes and the definition
+    /// layers' grid and depth overrides give the same bytes.
+    #[test]
+    fn shared_cycles_complete_on_every_shape() {
+        use crate::testkit::{fixture_m_l, fixture_words_l, fixture_words_pairs, random_program_m, random_program_pairs};
+        let few = |n: usize, seed| fixture_words_l(n, random_program_m(seed, (1 << n) / 16, 1), Some(crate::mtable::L_MIN));
+        let hole = (97u64..161)
+            .map(|seed| fixture_words_l(11, random_program_m(seed, (1 << 11) * 3 / 8, 4), None))
+            .find(|f| f.planes.tail_chunks().end + 1 == f.planes.words)
+            .expect("an M fixture with a tail before its last chunk");
+        let pairs = fixture_words_pairs(12, random_program_pairs(0xC0FFEE, (1 << 12) - (1 << 12) / 8 - 4, 4, &crate::rom::MOp::ALL, 1), None, Some(10));
+        let cases = [("n=9 l=8", few(9, 301)), ("l=L_MIN", few(11, 302)), ("l=n-1", fixture_m_l(11, 303, 10)), ("tail", hole), ("pairs", pairs)];
+        for (what, f) in &cases {
+            let merges: &[Option<bool>] = if f.lp != crate::mtable::NO_TABLE { &[Some(true), Some(false)] } else { &[None] };
+            for &merge in merges {
+                crate::mstages::MERGE_OVERRIDE.with(|c| c.set(merge));
+                let (narg, claim, _) = run_sched(f, Schedule::SharedCycles);
+                crate::witness::DENSE_PASSES.with(|d| d.set(true));
+                let (dense, dclaim, _) = run_sched(f, Schedule::SharedCycles);
+                crate::witness::DENSE_PASSES.with(|d| d.set(false));
+                assert!(dense == narg && dclaim == claim, "{what} merge {merge:?}: dense passes");
+                crate::dl::GRID_OVERRIDE.with(|c| c.set(Some(0)));
+                crate::dl::DEPTH_OVERRIDE.with(|c| c.set(Some(1)));
+                let (plain, _, _) = run_sched(f, Schedule::SharedCycles);
+                crate::dl::GRID_OVERRIDE.with(|c| c.set(None));
+                crate::dl::DEPTH_OVERRIDE.with(|c| c.set(None));
+                assert!(plain == narg, "{what} merge {merge:?}: grid off, depth 1");
+                crate::mstages::MERGE_OVERRIDE.with(|c| c.set(None));
+            }
         }
     }
 
