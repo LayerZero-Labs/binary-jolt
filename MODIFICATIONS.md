@@ -30,7 +30,7 @@ algebra, transcripts and RISC-V programs).
 | `crates/jolt-algebra/src/binary/accumulator.rs` | adds GF(2^128) operations binary-jolt uses (multiplication by x and by a 64-bit polynomial, accumulator fused multiply-adds), with tests |
 | `crates/jolt-algebra/src/binary/f128.rs` | adds GF(2^128) operations binary-jolt uses (multiplication by x and by a 64-bit polynomial, accumulator fused multiply-adds), with tests |
 | `crates/jolt-algebra/src/binary/kernels.rs` | adds GF(2^128) operations binary-jolt uses (multiplication by x and by a 64-bit polynomial, accumulator fused multiply-adds), with tests |
-| `crates/jolt-algebra/src/binary/mod.rs` | adds GF(2^128) operations binary-jolt uses (multiplication by x and by a 64-bit polynomial, accumulator fused multiply-adds), with tests |
+| `crates/jolt-algebra/src/binary/mod.rs` | adds GF(2^128) operations binary-jolt uses and uses an Itoh–Tsujii addition chain for binary-field inversion |
 | `crates/jolt-algebra/src/binary/portable.rs` | adds GF(2^128) operations binary-jolt uses (multiplication by x and by a 64-bit polynomial, accumulator fused multiply-adds), with tests |
 | `crates/jolt-algebra/src/binary/tests.rs` | adds GF(2^128) operations binary-jolt uses (multiplication by x and by a 64-bit polynomial, accumulator fused multiply-adds), with tests |
 | `crates/jolt-field/Cargo.toml` | marks the package `publish = false` |
