@@ -1,8 +1,8 @@
 {
  "version": "RV64IMAC under the shared-cycle schedule (README 5.9.1): ledger_rv64imac.py's sites re-ordered and replaced as fiat-shamir.md \"Shared-cycle schedule\" states",
  "target": "per-query rate L_run/(|C| 2^gate) <= 2^-128 for every squeeze run (|C| = 2^128 over K, p over F_p)",
- "delta": "sigma_L(separate) - sigma_L(shared) = 32n + 22 without M operations, 32n + 6l + 1 with them (D_max = 32, L = 20)",
- "runs": "14 multi-site runs without M operations; 16 + (d - 1) with them (d = ceil(log2 n)); a pair table adds d - 1 and [l <= n - 3]",
+ "delta": "sigma_L(separate) - sigma_L(shared) = 32n + 22 without M operations, 32n + 9l + 54 with them (D_max = 32, L = 20)",
+ "runs": "14 multi-site runs without M operations; 14 + (d - 1) with them (d = ceil(log2 n)); a pair table adds d - 1 and [l <= n - 3]",
  "configurations_checked": 12764,
  "rv64i": {
   "17": {
@@ -238,18 +238,18 @@
     "P": "1fff",
     "lp": 0,
     "summary": {
-     "site_count": 840,
-     "sigma_L": 2369,
+     "site_count": 810,
+     "sigma_L": 2292,
      "kappa0_log2": -104.73987468802244,
-     "sigma_L_error_log2": -116.78993751675976,
-     "interactive_error_log2": -104.73953452039846,
+     "sigma_L_error_log2": -116.83760867124309,
+     "interactive_error_log2": -104.73954557566215,
      "all_runs_within_target": true,
-     "sites_with_grinding": 791,
-     "grinding_work_sum_2b": 16780258,
-     "challenge_elements": 1240,
+     "sites_with_grinding": 763,
+     "grinding_work_sum_2b": 16780164,
+     "challenge_elements": 1213,
      "fp_sites": 10,
-     "non_fresh_sites": 20,
-     "multi_site_runs": 20,
+     "non_fresh_sites": 18,
+     "multi_site_runs": 18,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -258,7 +258,7 @@
      "grinding_work_sum_2b": 16780948,
      "multi_site_runs": 22
     },
-    "delta_sigma_L": 593
+    "delta_sigma_L": 670
    },
    "13": {
     "n": 17,
@@ -266,18 +266,18 @@
     "P": "1fff",
     "lp": 0,
     "summary": {
-     "site_count": 963,
-     "sigma_L": 2745,
+     "site_count": 928,
+     "sigma_L": 2653,
      "kappa0_log2": -103.75297410214912,
-     "sigma_L_error_log2": -116.57740956610743,
-     "interactive_error_log2": -103.75277521585703,
+     "sigma_L_error_log2": -116.6265910397713,
+     "interactive_error_log2": -103.75278188118307,
      "all_runs_within_target": true,
-     "sites_with_grinding": 913,
-     "grinding_work_sum_2b": 33557958,
-     "challenge_elements": 1376,
+     "sites_with_grinding": 880,
+     "grinding_work_sum_2b": 33557844,
+     "challenge_elements": 1344,
      "fp_sites": 15,
-     "non_fresh_sites": 20,
-     "multi_site_runs": 20,
+     "non_fresh_sites": 18,
+     "multi_site_runs": 18,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -286,7 +286,7 @@
      "grinding_work_sum_2b": 33558688,
      "multi_site_runs": 22
     },
-    "delta_sigma_L": 623
+    "delta_sigma_L": 715
    },
    "15": {
     "n": 17,
@@ -294,18 +294,18 @@
     "P": "1fff",
     "lp": 0,
     "summary": {
-     "site_count": 1011,
-     "sigma_L": 2895,
+     "site_count": 974,
+     "sigma_L": 2797,
      "kappa0_log2": -103.75296765331102,
-     "sigma_L_error_log2": -116.5006523671234,
-     "interactive_error_log2": -103.75275790064308,
+     "sigma_L_error_log2": -116.55033546152382,
+     "interactive_error_log2": -103.75276500058014,
      "all_runs_within_target": true,
-     "sites_with_grinding": 961,
-     "grinding_work_sum_2b": 33558170,
-     "challenge_elements": 1430,
+     "sites_with_grinding": 926,
+     "grinding_work_sum_2b": 33558048,
+     "challenge_elements": 1396,
      "fp_sites": 17,
-     "non_fresh_sites": 20,
-     "multi_site_runs": 20,
+     "non_fresh_sites": 18,
+     "multi_site_runs": 18,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -314,7 +314,7 @@
      "grinding_work_sum_2b": 33558916,
      "multi_site_runs": 22
     },
-    "delta_sigma_L": 635
+    "delta_sigma_L": 733
    }
   },
   "18": {
@@ -324,18 +324,18 @@
     "P": "1fff",
     "lp": 0,
     "summary": {
-     "site_count": 863,
-     "sigma_L": 2440,
+     "site_count": 833,
+     "sigma_L": 2363,
      "kappa0_log2": -104.73987468802244,
-     "sigma_L_error_log2": -116.74733456754976,
-     "interactive_error_log2": -104.73952432665897,
+     "sigma_L_error_log2": -116.79359608602616,
+     "interactive_error_log2": -104.73953538184455,
      "all_runs_within_target": true,
-     "sites_with_grinding": 814,
-     "grinding_work_sum_2b": 16780350,
-     "challenge_elements": 1266,
+     "sites_with_grinding": 786,
+     "grinding_work_sum_2b": 16780256,
+     "challenge_elements": 1239,
      "fp_sites": 10,
-     "non_fresh_sites": 20,
-     "multi_site_runs": 20,
+     "non_fresh_sites": 18,
+     "multi_site_runs": 18,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -344,7 +344,7 @@
      "grinding_work_sum_2b": 16781078,
      "multi_site_runs": 22
     },
-    "delta_sigma_L": 625
+    "delta_sigma_L": 702
    },
    "14": {
     "n": 18,
@@ -352,18 +352,18 @@
     "P": "1fff",
     "lp": 0,
     "summary": {
-     "site_count": 1010,
-     "sigma_L": 2891,
+     "site_count": 974,
+     "sigma_L": 2796,
      "kappa0_log2": -103.75296765331102,
-     "sigma_L_error_log2": -116.50264710652294,
-     "interactive_error_log2": -103.75275819043574,
+     "sigma_L_error_log2": -116.55085135462457,
+     "interactive_error_log2": -103.75276507302867,
      "all_runs_within_target": true,
-     "sites_with_grinding": 960,
-     "grinding_work_sum_2b": 33558150,
-     "challenge_elements": 1429,
+     "sites_with_grinding": 926,
+     "grinding_work_sum_2b": 33558032,
+     "challenge_elements": 1396,
      "fp_sites": 16,
-     "non_fresh_sites": 20,
-     "multi_site_runs": 20,
+     "non_fresh_sites": 18,
+     "multi_site_runs": 18,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -372,7 +372,7 @@
      "grinding_work_sum_2b": 33558926,
      "multi_site_runs": 22
     },
-    "delta_sigma_L": 661
+    "delta_sigma_L": 756
    },
    "16": {
     "n": 18,
@@ -380,18 +380,18 @@
     "P": "1fff",
     "lp": 0,
     "summary": {
-     "site_count": 1058,
-     "sigma_L": 3041,
+     "site_count": 1020,
+     "sigma_L": 2940,
      "kappa0_log2": -103.75296765331102,
-     "sigma_L_error_log2": -116.4296698989692,
-     "interactive_error_log2": -103.75274732325062,
+     "sigma_L_error_log2": -116.47839956027627,
+     "interactive_error_log2": -103.7527546404796,
      "all_runs_within_target": true,
-     "sites_with_grinding": 1008,
-     "grinding_work_sum_2b": 33558358,
-     "challenge_elements": 1483,
+     "sites_with_grinding": 972,
+     "grinding_work_sum_2b": 33558232,
+     "challenge_elements": 1448,
      "fp_sites": 18,
-     "non_fresh_sites": 20,
-     "multi_site_runs": 20,
+     "non_fresh_sites": 18,
+     "multi_site_runs": 18,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -400,7 +400,7 @@
      "grinding_work_sum_2b": 33559150,
      "multi_site_runs": 22
     },
-    "delta_sigma_L": 673
+    "delta_sigma_L": 774
    }
   },
   "19": {
@@ -410,18 +410,18 @@
     "P": "1fff",
     "lp": 0,
     "summary": {
-     "site_count": 886,
-     "sigma_L": 2511,
+     "site_count": 856,
+     "sigma_L": 2434,
      "kappa0_log2": -104.73987468802244,
-     "sigma_L_error_log2": -116.7059536867285,
-     "interactive_error_log2": -104.7395141329915,
+     "sigma_L_error_log2": -116.75088654728627,
+     "interactive_error_log2": -104.73952518809895,
      "all_runs_within_target": true,
-     "sites_with_grinding": 837,
-     "grinding_work_sum_2b": 16780442,
-     "challenge_elements": 1292,
+     "sites_with_grinding": 809,
+     "grinding_work_sum_2b": 16780348,
+     "challenge_elements": 1265,
      "fp_sites": 10,
-     "non_fresh_sites": 20,
-     "multi_site_runs": 20,
+     "non_fresh_sites": 18,
+     "multi_site_runs": 18,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -430,7 +430,7 @@
      "grinding_work_sum_2b": 16781208,
      "multi_site_runs": 22
     },
-    "delta_sigma_L": 657
+    "delta_sigma_L": 734
    },
    "15": {
     "n": 19,
@@ -438,18 +438,18 @@
     "P": "1fff",
     "lp": 0,
     "summary": {
-     "site_count": 1057,
-     "sigma_L": 3037,
+     "site_count": 1020,
+     "sigma_L": 2939,
      "kappa0_log2": -103.75296765331102,
-     "sigma_L_error_log2": -116.43156880683254,
-     "interactive_error_log2": -103.75274761304115,
+     "sigma_L_error_log2": -116.47889035634867,
+     "interactive_error_log2": -103.7527547129276,
      "all_runs_within_target": true,
-     "sites_with_grinding": 1007,
-     "grinding_work_sum_2b": 33558354,
-     "challenge_elements": 1482,
+     "sites_with_grinding": 972,
+     "grinding_work_sum_2b": 33558232,
+     "challenge_elements": 1448,
      "fp_sites": 17,
-     "non_fresh_sites": 20,
-     "multi_site_runs": 20,
+     "non_fresh_sites": 18,
+     "multi_site_runs": 18,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -458,7 +458,7 @@
      "grinding_work_sum_2b": 33559176,
      "multi_site_runs": 22
     },
-    "delta_sigma_L": 699
+    "delta_sigma_L": 797
    },
    "17": {
     "n": 19,
@@ -466,18 +466,18 @@
     "P": "1fff",
     "lp": 0,
     "summary": {
-     "site_count": 1105,
-     "sigma_L": 3187,
+     "site_count": 1066,
+     "sigma_L": 3083,
      "kappa0_log2": -103.75295482817934,
-     "sigma_L_error_log2": -116.36201669622214,
-     "interactive_error_log2": -103.75272392285655,
+     "sigma_L_error_log2": -116.40988082589283,
+     "interactive_error_log2": -103.75273145730733,
      "all_runs_within_target": true,
-     "sites_with_grinding": 1055,
-     "grinding_work_sum_2b": 33558546,
-     "challenge_elements": 1536,
+     "sites_with_grinding": 1018,
+     "grinding_work_sum_2b": 33558416,
+     "challenge_elements": 1500,
      "fp_sites": 19,
-     "non_fresh_sites": 20,
-     "multi_site_runs": 20,
+     "non_fresh_sites": 18,
+     "multi_site_runs": 18,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -486,7 +486,7 @@
      "grinding_work_sum_2b": 33559384,
      "multi_site_runs": 22
     },
-    "delta_sigma_L": 711
+    "delta_sigma_L": 815
    }
   },
   "20": {
@@ -496,18 +496,18 @@
     "P": "1fff",
     "lp": 0,
     "summary": {
-     "site_count": 909,
-     "sigma_L": 2582,
+     "site_count": 879,
+     "sigma_L": 2505,
      "kappa0_log2": -104.73987468802244,
-     "sigma_L_error_log2": -116.66572671469281,
-     "interactive_error_log2": -104.73950393939606,
+     "sigma_L_error_log2": -116.70940511191743,
+     "interactive_error_log2": -104.7395149944254,
      "all_runs_within_target": true,
-     "sites_with_grinding": 860,
-     "grinding_work_sum_2b": 16780534,
-     "challenge_elements": 1318,
+     "sites_with_grinding": 832,
+     "grinding_work_sum_2b": 16780440,
+     "challenge_elements": 1291,
      "fp_sites": 10,
-     "non_fresh_sites": 20,
-     "multi_site_runs": 20,
+     "non_fresh_sites": 18,
+     "multi_site_runs": 18,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -516,7 +516,7 @@
      "grinding_work_sum_2b": 16781338,
      "multi_site_runs": 22
     },
-    "delta_sigma_L": 689
+    "delta_sigma_L": 766
    },
    "16": {
     "n": 20,
@@ -524,18 +524,18 @@
     "P": "1fff",
     "lp": 0,
     "summary": {
-     "site_count": 1104,
-     "sigma_L": 3183,
+     "site_count": 1066,
+     "sigma_L": 3082,
      "kappa0_log2": -103.75296765331102,
-     "sigma_L_error_log2": -116.36382855836408,
-     "interactive_error_log2": -103.75273703572412,
+     "sigma_L_error_log2": -116.41034885348522,
+     "interactive_error_log2": -103.75274435290092,
      "all_runs_within_target": true,
-     "sites_with_grinding": 1054,
-     "grinding_work_sum_2b": 33558542,
-     "challenge_elements": 1535,
+     "sites_with_grinding": 1018,
+     "grinding_work_sum_2b": 33558416,
+     "challenge_elements": 1500,
      "fp_sites": 18,
-     "non_fresh_sites": 20,
-     "multi_site_runs": 20,
+     "non_fresh_sites": 18,
+     "multi_site_runs": 18,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -544,7 +544,7 @@
      "grinding_work_sum_2b": 33559410,
      "multi_site_runs": 22
     },
-    "delta_sigma_L": 737
+    "delta_sigma_L": 838
    },
    "18": {
     "n": 20,
@@ -552,18 +552,18 @@
     "P": "1fff",
     "lp": 0,
     "summary": {
-     "site_count": 1152,
-     "sigma_L": 3333,
+     "site_count": 1112,
+     "sigma_L": 3226,
      "kappa0_log2": -103.75295482817934,
-     "sigma_L_error_log2": -116.29739439788975,
-     "interactive_error_log2": -103.7527133457132,
+     "sigma_L_error_log2": -116.34446927684436,
+     "interactive_error_log2": -103.75272109744766,
      "all_runs_within_target": true,
-     "sites_with_grinding": 1102,
-     "grinding_work_sum_2b": 33558742,
-     "challenge_elements": 1589,
+     "sites_with_grinding": 1064,
+     "grinding_work_sum_2b": 33558608,
+     "challenge_elements": 1552,
      "fp_sites": 20,
-     "non_fresh_sites": 20,
-     "multi_site_runs": 20,
+     "non_fresh_sites": 18,
+     "multi_site_runs": 18,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -572,7 +572,7 @@
      "grinding_work_sum_2b": 33559626,
      "multi_site_runs": 22
     },
-    "delta_sigma_L": 749
+    "delta_sigma_L": 856
    }
   },
   "21": {
@@ -582,18 +582,18 @@
     "P": "1fff",
     "lp": 0,
     "summary": {
-     "site_count": 932,
-     "sigma_L": 2653,
+     "site_count": 902,
+     "sigma_L": 2576,
      "kappa0_log2": -104.73987468802244,
-     "sigma_L_error_log2": -116.6265910397713,
-     "interactive_error_log2": -104.73949374587264,
+     "sigma_L_error_log2": -116.66908312188538,
+     "interactive_error_log2": -104.73950480082387,
      "all_runs_within_target": true,
-     "sites_with_grinding": 883,
-     "grinding_work_sum_2b": 16780658,
-     "challenge_elements": 1344,
+     "sites_with_grinding": 855,
+     "grinding_work_sum_2b": 16780564,
+     "challenge_elements": 1317,
      "fp_sites": 10,
-     "non_fresh_sites": 20,
-     "multi_site_runs": 20,
+     "non_fresh_sites": 18,
+     "multi_site_runs": 18,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -602,7 +602,7 @@
      "grinding_work_sum_2b": 16781500,
      "multi_site_runs": 22
     },
-    "delta_sigma_L": 721
+    "delta_sigma_L": 798
    },
    "17": {
     "n": 21,
@@ -610,18 +610,18 @@
     "P": "1fff",
     "lp": 0,
     "summary": {
-     "site_count": 1151,
-     "sigma_L": 3329,
+     "site_count": 1112,
+     "sigma_L": 3225,
      "kappa0_log2": -103.75295482817934,
-     "sigma_L_error_log2": -116.29912684485974,
-     "interactive_error_log2": -103.75271363549692,
+     "sigma_L_error_log2": -116.34491655480203,
+     "interactive_error_log2": -103.75272116989397,
      "all_runs_within_target": true,
-     "sites_with_grinding": 1101,
-     "grinding_work_sum_2b": 33558762,
-     "challenge_elements": 1588,
+     "sites_with_grinding": 1064,
+     "grinding_work_sum_2b": 33558632,
+     "challenge_elements": 1552,
      "fp_sites": 19,
-     "non_fresh_sites": 20,
-     "multi_site_runs": 20,
+     "non_fresh_sites": 18,
+     "multi_site_runs": 18,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -630,7 +630,7 @@
      "grinding_work_sum_2b": 33559676,
      "multi_site_runs": 22
     },
-    "delta_sigma_L": 775
+    "delta_sigma_L": 879
    },
    "19": {
     "n": 21,
@@ -638,18 +638,18 @@
     "P": "1fff",
     "lp": 0,
     "summary": {
-     "site_count": 1199,
-     "sigma_L": 3479,
+     "site_count": 1158,
+     "sigma_L": 3369,
      "kappa0_log2": -103.75295482817934,
-     "sigma_L_error_log2": -116.23554303638011,
-     "interactive_error_log2": -103.7527027686474,
+     "sigma_L_error_log2": -116.28189528687824,
+     "interactive_error_log2": -103.75271073766237,
      "all_runs_within_target": true,
-     "sites_with_grinding": 1149,
-     "grinding_work_sum_2b": 33558962,
-     "challenge_elements": 1642,
+     "sites_with_grinding": 1110,
+     "grinding_work_sum_2b": 33558824,
+     "challenge_elements": 1604,
      "fp_sites": 21,
-     "non_fresh_sites": 20,
-     "multi_site_runs": 20,
+     "non_fresh_sites": 18,
+     "multi_site_runs": 18,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -658,7 +658,7 @@
      "grinding_work_sum_2b": 33559892,
      "multi_site_runs": 22
     },
-    "delta_sigma_L": 787
+    "delta_sigma_L": 897
    }
   },
   "22": {
@@ -668,18 +668,18 @@
     "P": "1fff",
     "lp": 0,
     "summary": {
-     "site_count": 955,
-     "sigma_L": 2724,
+     "site_count": 925,
+     "sigma_L": 2647,
      "kappa0_log2": -104.73987468802244,
-     "sigma_L_error_log2": -116.58848901198793,
-     "interactive_error_log2": -104.73948355242123,
+     "sigma_L_error_log2": -116.6298575205046,
+     "interactive_error_log2": -104.73949460729436,
      "all_runs_within_target": true,
-     "sites_with_grinding": 906,
-     "grinding_work_sum_2b": 16780750,
-     "challenge_elements": 1370,
+     "sites_with_grinding": 878,
+     "grinding_work_sum_2b": 16780656,
+     "challenge_elements": 1343,
      "fp_sites": 10,
-     "non_fresh_sites": 20,
-     "multi_site_runs": 20,
+     "non_fresh_sites": 18,
+     "multi_site_runs": 18,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -688,7 +688,7 @@
      "grinding_work_sum_2b": 16781630,
      "multi_site_runs": 22
     },
-    "delta_sigma_L": 753
+    "delta_sigma_L": 830
    },
    "18": {
     "n": 22,
@@ -696,18 +696,18 @@
     "P": "1fff",
     "lp": 0,
     "summary": {
-     "site_count": 1198,
-     "sigma_L": 3475,
+     "site_count": 1158,
+     "sigma_L": 3368,
      "kappa0_log2": -103.75295482817934,
-     "sigma_L_error_log2": -116.23720273750178,
-     "interactive_error_log2": -103.75270305842899,
+     "sigma_L_error_log2": -116.2823235769336,
+     "interactive_error_log2": -103.75271081010817,
      "all_runs_within_target": true,
-     "sites_with_grinding": 1148,
-     "grinding_work_sum_2b": 33558958,
-     "challenge_elements": 1641,
+     "sites_with_grinding": 1110,
+     "grinding_work_sum_2b": 33558824,
+     "challenge_elements": 1604,
      "fp_sites": 20,
-     "non_fresh_sites": 20,
-     "multi_site_runs": 20,
+     "non_fresh_sites": 18,
+     "multi_site_runs": 18,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -716,7 +716,7 @@
      "grinding_work_sum_2b": 33559918,
      "multi_site_runs": 22
     },
-    "delta_sigma_L": 813
+    "delta_sigma_L": 920
    },
    "20": {
     "n": 22,
@@ -724,18 +724,18 @@
     "P": "1fff",
     "lp": 0,
     "summary": {
-     "site_count": 1246,
-     "sigma_L": 3625,
+     "site_count": 1204,
+     "sigma_L": 3512,
      "kappa0_log2": -103.75292954054187,
-     "sigma_L_error_log2": -116.17623472021035,
-     "interactive_error_log2": -103.75266690862472,
+     "sigma_L_error_log2": -116.22192287046464,
+     "interactive_error_log2": -103.7526750947736,
      "all_runs_within_target": true,
-     "sites_with_grinding": 1196,
-     "grinding_work_sum_2b": 33559150,
-     "challenge_elements": 1695,
+     "sites_with_grinding": 1156,
+     "grinding_work_sum_2b": 33559008,
+     "challenge_elements": 1656,
      "fp_sites": 22,
-     "non_fresh_sites": 20,
-     "multi_site_runs": 20,
+     "non_fresh_sites": 18,
+     "multi_site_runs": 18,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -744,7 +744,7 @@
      "grinding_work_sum_2b": 33560126,
      "multi_site_runs": 22
     },
-    "delta_sigma_L": 825
+    "delta_sigma_L": 938
    }
   },
   "23": {
@@ -754,18 +754,18 @@
     "P": "1fff",
     "lp": 0,
     "summary": {
-     "site_count": 978,
-     "sigma_L": 2795,
+     "site_count": 948,
+     "sigma_L": 2718,
      "kappa0_log2": -104.73987468802244,
-     "sigma_L_error_log2": -116.55136743226944,
-     "interactive_error_log2": -104.73947335904185,
+     "sigma_L_error_log2": -116.59167025923261,
+     "interactive_error_log2": -104.73948441383688,
      "all_runs_within_target": true,
-     "sites_with_grinding": 929,
-     "grinding_work_sum_2b": 16780842,
-     "challenge_elements": 1396,
+     "sites_with_grinding": 901,
+     "grinding_work_sum_2b": 16780748,
+     "challenge_elements": 1369,
      "fp_sites": 10,
-     "non_fresh_sites": 20,
-     "multi_site_runs": 20,
+     "non_fresh_sites": 18,
+     "multi_site_runs": 18,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -774,7 +774,7 @@
      "grinding_work_sum_2b": 16781760,
      "multi_site_runs": 22
     },
-    "delta_sigma_L": 785
+    "delta_sigma_L": 862
    },
    "19": {
     "n": 23,
@@ -782,18 +782,18 @@
     "P": "1fff",
     "lp": 0,
     "summary": {
-     "site_count": 1245,
-     "sigma_L": 3621,
+     "site_count": 1204,
+     "sigma_L": 3511,
      "kappa0_log2": -103.75295482817934,
-     "sigma_L_error_log2": -116.17782753852381,
-     "interactive_error_log2": -103.7526924814386,
+     "sigma_L_error_log2": -116.22233371911925,
+     "interactive_error_log2": -103.75270045039676,
      "all_runs_within_target": true,
-     "sites_with_grinding": 1195,
-     "grinding_work_sum_2b": 33559146,
-     "challenge_elements": 1694,
+     "sites_with_grinding": 1156,
+     "grinding_work_sum_2b": 33559008,
+     "challenge_elements": 1656,
      "fp_sites": 21,
-     "non_fresh_sites": 20,
-     "multi_site_runs": 20,
+     "non_fresh_sites": 18,
+     "multi_site_runs": 18,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -802,7 +802,7 @@
      "grinding_work_sum_2b": 33560152,
      "multi_site_runs": 22
     },
-    "delta_sigma_L": 851
+    "delta_sigma_L": 961
    },
    "21": {
     "n": 23,
@@ -810,18 +810,18 @@
     "P": "1fff",
     "lp": 0,
     "summary": {
-     "site_count": 1293,
-     "sigma_L": 3771,
+     "site_count": 1250,
+     "sigma_L": 3655,
      "kappa0_log2": -103.75292954054187,
-     "sigma_L_error_log2": -116.11926856485833,
-     "interactive_error_log2": -103.75265633189935,
+     "sigma_L_error_log2": -116.1643443091602,
+     "interactive_error_log2": -103.75266473531865,
      "all_runs_within_target": true,
-     "sites_with_grinding": 1243,
-     "grinding_work_sum_2b": 33559370,
-     "challenge_elements": 1748,
+     "sites_with_grinding": 1202,
+     "grinding_work_sum_2b": 33559224,
+     "challenge_elements": 1708,
      "fp_sites": 23,
-     "non_fresh_sites": 20,
-     "multi_site_runs": 20,
+     "non_fresh_sites": 18,
+     "multi_site_runs": 18,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -830,7 +830,7 @@
      "grinding_work_sum_2b": 33560392,
      "multi_site_runs": 22
     },
-    "delta_sigma_L": 863
+    "delta_sigma_L": 979
    }
   },
   "24": {
@@ -840,18 +840,18 @@
     "P": "1fff",
     "lp": 0,
     "summary": {
-     "site_count": 1001,
-     "sigma_L": 2866,
+     "site_count": 971,
+     "sigma_L": 2789,
      "kappa0_log2": -104.73987468802244,
-     "sigma_L_error_log2": -116.51517710573785,
-     "interactive_error_log2": -104.7394631657345,
+     "sigma_L_error_log2": -116.55446778097169,
+     "interactive_error_log2": -104.73947422045141,
      "all_runs_within_target": true,
-     "sites_with_grinding": 952,
-     "grinding_work_sum_2b": 16780934,
-     "challenge_elements": 1422,
+     "sites_with_grinding": 924,
+     "grinding_work_sum_2b": 16780840,
+     "challenge_elements": 1395,
      "fp_sites": 10,
-     "non_fresh_sites": 20,
-     "multi_site_runs": 20,
+     "non_fresh_sites": 18,
+     "multi_site_runs": 18,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -860,7 +860,7 @@
      "grinding_work_sum_2b": 16781890,
      "multi_site_runs": 22
     },
-    "delta_sigma_L": 817
+    "delta_sigma_L": 894
    },
    "20": {
     "n": 24,
@@ -868,18 +868,18 @@
     "P": "1fff",
     "lp": 0,
     "summary": {
-     "site_count": 1292,
-     "sigma_L": 3767,
+     "site_count": 1250,
+     "sigma_L": 3654,
      "kappa0_log2": -103.75292954054187,
-     "sigma_L_error_log2": -116.1207996820526,
-     "interactive_error_log2": -103.75265662167162,
+     "sigma_L_error_log2": -116.16473908137252,
+     "interactive_error_log2": -103.75266480776213,
      "all_runs_within_target": true,
-     "sites_with_grinding": 1242,
-     "grinding_work_sum_2b": 33559334,
-     "challenge_elements": 1747,
+     "sites_with_grinding": 1202,
+     "grinding_work_sum_2b": 33559192,
+     "challenge_elements": 1708,
      "fp_sites": 22,
-     "non_fresh_sites": 20,
-     "multi_site_runs": 20,
+     "non_fresh_sites": 18,
+     "multi_site_runs": 18,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -888,7 +888,7 @@
      "grinding_work_sum_2b": 33560386,
      "multi_site_runs": 22
     },
-    "delta_sigma_L": 889
+    "delta_sigma_L": 1002
    },
    "22": {
     "n": 24,
@@ -896,18 +896,18 @@
     "P": "1fff",
     "lp": 0,
     "summary": {
-     "site_count": 1340,
-     "sigma_L": 3917,
+     "site_count": 1296,
+     "sigma_L": 3798,
      "kappa0_log2": -103.75292954054187,
-     "sigma_L_error_log2": -116.06446658704925,
-     "interactive_error_log2": -103.75264575525154,
+     "sigma_L_error_log2": -116.1089758098505,
+     "interactive_error_log2": -103.75265437593809,
      "all_runs_within_target": true,
-     "sites_with_grinding": 1290,
-     "grinding_work_sum_2b": 33559558,
-     "challenge_elements": 1801,
+     "sites_with_grinding": 1248,
+     "grinding_work_sum_2b": 33559408,
+     "challenge_elements": 1760,
      "fp_sites": 24,
-     "non_fresh_sites": 20,
-     "multi_site_runs": 20,
+     "non_fresh_sites": 18,
+     "multi_site_runs": 18,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -916,7 +916,7 @@
      "grinding_work_sum_2b": 33560626,
      "multi_site_runs": 22
     },
-    "delta_sigma_L": 901
+    "delta_sigma_L": 1020
    }
   }
  },
@@ -928,18 +928,18 @@
     "P": "0009",
     "lp": 15,
     "summary": {
-     "site_count": 1174,
-     "sigma_L": 3347,
+     "site_count": 1144,
+     "sigma_L": 3270,
      "kappa0_log2": -103.74992166437778,
-     "sigma_L_error_log2": -116.29134716431346,
-     "interactive_error_log2": -103.74967967692291,
+     "sigma_L_error_log2": -116.32492507961456,
+     "interactive_error_log2": -103.74968524355195,
      "all_runs_within_target": true,
-     "sites_with_grinding": 1110,
-     "grinding_work_sum_2b": 33624288,
-     "challenge_elements": 1624,
+     "sites_with_grinding": 1082,
+     "grinding_work_sum_2b": 33624194,
+     "challenge_elements": 1597,
      "fp_sites": 26,
-     "non_fresh_sites": 25,
-     "multi_site_runs": 25,
+     "non_fresh_sites": 23,
+     "multi_site_runs": 23,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -948,7 +948,7 @@
      "grinding_work_sum_2b": 33624978,
      "multi_site_runs": 27
     },
-    "delta_sigma_L": 593
+    "delta_sigma_L": 670
    },
    "16": {
     "n": 17,
@@ -956,18 +956,18 @@
     "P": "0009",
     "lp": 16,
     "summary": {
-     "site_count": 1197,
-     "sigma_L": 3419,
+     "site_count": 1167,
+     "sigma_L": 3342,
      "kappa0_log2": -103.74992166437778,
-     "sigma_L_error_log2": -116.2606412925666,
-     "interactive_error_log2": -103.74967447178274,
+     "sigma_L_error_log2": -116.29350398193881,
+     "interactive_error_log2": -103.74968003839169,
      "all_runs_within_target": true,
-     "sites_with_grinding": 1133,
-     "grinding_work_sum_2b": 33624396,
-     "challenge_elements": 1649,
+     "sites_with_grinding": 1105,
+     "grinding_work_sum_2b": 33624302,
+     "challenge_elements": 1622,
      "fp_sites": 27,
-     "non_fresh_sites": 25,
-     "multi_site_runs": 25,
+     "non_fresh_sites": 23,
+     "multi_site_runs": 23,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -976,7 +976,7 @@
      "grinding_work_sum_2b": 33625086,
      "multi_site_runs": 27
     },
-    "delta_sigma_L": 593
+    "delta_sigma_L": 670
    }
   },
   "18": {
@@ -986,18 +986,18 @@
     "P": "0009",
     "lp": 16,
     "summary": {
-     "site_count": 1220,
-     "sigma_L": 3490,
+     "site_count": 1190,
+     "sigma_L": 3413,
      "kappa0_log2": -103.74992166437778,
-     "sigma_L_error_log2": -116.23098867890299,
-     "interactive_error_log2": -103.74966933895456,
+     "sigma_L_error_log2": -116.26317530090114,
+     "interactive_error_log2": -103.7496749055437,
      "all_runs_within_target": true,
-     "sites_with_grinding": 1156,
-     "grinding_work_sum_2b": 33624488,
-     "challenge_elements": 1676,
+     "sites_with_grinding": 1128,
+     "grinding_work_sum_2b": 33624394,
+     "challenge_elements": 1649,
      "fp_sites": 27,
-     "non_fresh_sites": 25,
-     "multi_site_runs": 25,
+     "non_fresh_sites": 23,
+     "multi_site_runs": 23,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -1006,7 +1006,7 @@
      "grinding_work_sum_2b": 33625216,
      "multi_site_runs": 27
     },
-    "delta_sigma_L": 625
+    "delta_sigma_L": 702
    },
    "17": {
     "n": 18,
@@ -1014,18 +1014,18 @@
     "P": "0009",
     "lp": 17,
     "summary": {
-     "site_count": 1243,
-     "sigma_L": 3562,
+     "site_count": 1213,
+     "sigma_L": 3485,
      "kappa0_log2": -103.74992166437778,
-     "sigma_L_error_log2": -116.20152819889839,
-     "interactive_error_log2": -103.74966413385167,
+     "sigma_L_error_log2": -116.23305705924422,
+     "interactive_error_log2": -103.74966970042072,
      "all_runs_within_target": true,
-     "sites_with_grinding": 1179,
-     "grinding_work_sum_2b": 33624580,
-     "challenge_elements": 1701,
+     "sites_with_grinding": 1151,
+     "grinding_work_sum_2b": 33624486,
+     "challenge_elements": 1674,
      "fp_sites": 28,
-     "non_fresh_sites": 25,
-     "multi_site_runs": 25,
+     "non_fresh_sites": 23,
+     "multi_site_runs": 23,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -1034,7 +1034,7 @@
      "grinding_work_sum_2b": 33625308,
      "multi_site_runs": 27
     },
-    "delta_sigma_L": 625
+    "delta_sigma_L": 702
    }
   },
   "19": {
@@ -1044,18 +1044,18 @@
     "P": "0009",
     "lp": 17,
     "summary": {
-     "site_count": 1266,
-     "sigma_L": 3633,
+     "site_count": 1236,
+     "sigma_L": 3556,
      "kappa0_log2": -103.74992166437778,
-     "sigma_L_error_log2": -116.17305434958452,
-     "interactive_error_log2": -103.74965900106027,
+     "sigma_L_error_log2": -116.20396039117023,
+     "interactive_error_log2": -103.74966456760953,
      "all_runs_within_target": true,
-     "sites_with_grinding": 1202,
-     "grinding_work_sum_2b": 33624672,
-     "challenge_elements": 1728,
+     "sites_with_grinding": 1174,
+     "grinding_work_sum_2b": 33624578,
+     "challenge_elements": 1701,
      "fp_sites": 28,
-     "non_fresh_sites": 25,
-     "multi_site_runs": 25,
+     "non_fresh_sites": 23,
+     "multi_site_runs": 23,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -1064,7 +1064,7 @@
      "grinding_work_sum_2b": 33625438,
      "multi_site_runs": 27
     },
-    "delta_sigma_L": 657
+    "delta_sigma_L": 734
    },
    "18": {
     "n": 19,
@@ -1072,18 +1072,18 @@
     "P": "0009",
     "lp": 18,
     "summary": {
-     "site_count": 1289,
-     "sigma_L": 3705,
+     "site_count": 1259,
+     "sigma_L": 3628,
      "kappa0_log2": -103.74990886629536,
-     "sigma_L_error_log2": -116.1447421728068,
-     "interactive_error_log2": -103.74964100028828,
+     "sigma_L_error_log2": -116.17504125947147,
+     "interactive_error_log2": -103.74964656676808,
      "all_runs_within_target": true,
-     "sites_with_grinding": 1225,
-     "grinding_work_sum_2b": 33624764,
-     "challenge_elements": 1753,
+     "sites_with_grinding": 1197,
+     "grinding_work_sum_2b": 33624670,
+     "challenge_elements": 1726,
      "fp_sites": 29,
-     "non_fresh_sites": 25,
-     "multi_site_runs": 25,
+     "non_fresh_sites": 23,
+     "multi_site_runs": 23,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -1092,7 +1092,7 @@
      "grinding_work_sum_2b": 33625530,
      "multi_site_runs": 27
     },
-    "delta_sigma_L": 657
+    "delta_sigma_L": 734
    }
   },
   "20": {
@@ -1102,18 +1102,18 @@
     "P": "0009",
     "lp": 18,
     "summary": {
-     "site_count": 1312,
-     "sigma_L": 3776,
+     "site_count": 1282,
+     "sigma_L": 3699,
      "kappa0_log2": -103.74990886629536,
-     "sigma_L_error_log2": -116.11735695063815,
-     "interactive_error_log2": -103.74963586757919,
+     "sigma_L_error_log2": -116.147080414876,
+     "interactive_error_log2": -103.74964143403918,
      "all_runs_within_target": true,
-     "sites_with_grinding": 1248,
-     "grinding_work_sum_2b": 33624856,
-     "challenge_elements": 1780,
+     "sites_with_grinding": 1220,
+     "grinding_work_sum_2b": 33624762,
+     "challenge_elements": 1753,
      "fp_sites": 29,
-     "non_fresh_sites": 25,
-     "multi_site_runs": 25,
+     "non_fresh_sites": 23,
+     "multi_site_runs": 23,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -1122,7 +1122,7 @@
      "grinding_work_sum_2b": 33625660,
      "multi_site_runs": 27
     },
-    "delta_sigma_L": 689
+    "delta_sigma_L": 766
    },
    "19": {
     "n": 20,
@@ -1130,18 +1130,18 @@
     "P": "0009",
     "lp": 19,
     "summary": {
-     "site_count": 1335,
-     "sigma_L": 3848,
+     "site_count": 1305,
+     "sigma_L": 3771,
      "kappa0_log2": -103.74990886629536,
-     "sigma_L_error_log2": -116.09010691622996,
-     "interactive_error_log2": -103.74963066259706,
+     "sigma_L_error_log2": -116.11926856485833,
+     "interactive_error_log2": -103.74963622903698,
      "all_runs_within_target": true,
-     "sites_with_grinding": 1271,
-     "grinding_work_sum_2b": 33624956,
-     "challenge_elements": 1805,
+     "sites_with_grinding": 1243,
+     "grinding_work_sum_2b": 33624862,
+     "challenge_elements": 1778,
      "fp_sites": 30,
-     "non_fresh_sites": 25,
-     "multi_site_runs": 25,
+     "non_fresh_sites": 23,
+     "multi_site_runs": 23,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -1150,7 +1150,7 @@
      "grinding_work_sum_2b": 33625760,
      "multi_site_runs": 27
     },
-    "delta_sigma_L": 689
+    "delta_sigma_L": 766
    }
   },
   "21": {
@@ -1160,18 +1160,18 @@
     "P": "0009",
     "lp": 19,
     "summary": {
-     "site_count": 1358,
-     "sigma_L": 3919,
+     "site_count": 1328,
+     "sigma_L": 3842,
      "kappa0_log2": -103.74990886629536,
-     "sigma_L_error_log2": -116.06373014239779,
-     "interactive_error_log2": -103.74962552992474,
+     "sigma_L_error_log2": -116.09235819633447,
+     "interactive_error_log2": -103.74963109634486,
      "all_runs_within_target": true,
-     "sites_with_grinding": 1294,
-     "grinding_work_sum_2b": 33625080,
-     "challenge_elements": 1832,
+     "sites_with_grinding": 1266,
+     "grinding_work_sum_2b": 33624986,
+     "challenge_elements": 1805,
      "fp_sites": 30,
-     "non_fresh_sites": 25,
-     "multi_site_runs": 25,
+     "non_fresh_sites": 23,
+     "multi_site_runs": 23,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -1180,7 +1180,7 @@
      "grinding_work_sum_2b": 33625922,
      "multi_site_runs": 27
     },
-    "delta_sigma_L": 721
+    "delta_sigma_L": 798
    },
    "20": {
     "n": 21,
@@ -1188,18 +1188,18 @@
     "P": "0009",
     "lp": 20,
     "summary": {
-     "site_count": 1381,
-     "sigma_L": 3991,
+     "site_count": 1351,
+     "sigma_L": 3914,
      "kappa0_log2": -103.74990886629536,
-     "sigma_L_error_log2": -116.03746543648873,
-     "interactive_error_log2": -103.74962032497992,
+     "sigma_L_error_log2": -116.0655719593732,
+     "interactive_error_log2": -103.74962589137995,
      "all_runs_within_target": true,
-     "sites_with_grinding": 1317,
-     "grinding_work_sum_2b": 33625172,
-     "challenge_elements": 1857,
+     "sites_with_grinding": 1289,
+     "grinding_work_sum_2b": 33625078,
+     "challenge_elements": 1830,
      "fp_sites": 31,
-     "non_fresh_sites": 25,
-     "multi_site_runs": 25,
+     "non_fresh_sites": 23,
+     "multi_site_runs": 23,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -1208,7 +1208,7 @@
      "grinding_work_sum_2b": 33626014,
      "multi_site_runs": 27
     },
-    "delta_sigma_L": 721
+    "delta_sigma_L": 798
    }
   },
   "22": {
@@ -1218,18 +1218,18 @@
     "P": "0009",
     "lp": 20,
     "summary": {
-     "site_count": 1404,
-     "sigma_L": 4062,
+     "site_count": 1374,
+     "sigma_L": 3985,
      "kappa0_log2": -103.74990886629536,
-     "sigma_L_error_log2": -116.01202547570385,
-     "interactive_error_log2": -103.74961519234438,
+     "sigma_L_error_log2": -116.03963599112217,
+     "interactive_error_log2": -103.7496207587246,
      "all_runs_within_target": true,
-     "sites_with_grinding": 1340,
-     "grinding_work_sum_2b": 33625264,
-     "challenge_elements": 1884,
+     "sites_with_grinding": 1312,
+     "grinding_work_sum_2b": 33625170,
+     "challenge_elements": 1857,
      "fp_sites": 31,
-     "non_fresh_sites": 25,
-     "multi_site_runs": 25,
+     "non_fresh_sites": 23,
+     "multi_site_runs": 23,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -1238,7 +1238,7 @@
      "grinding_work_sum_2b": 33626144,
      "multi_site_runs": 27
     },
-    "delta_sigma_L": 753
+    "delta_sigma_L": 830
    },
    "21": {
     "n": 22,
@@ -1246,18 +1246,18 @@
     "P": "0009",
     "lp": 21,
     "summary": {
-     "site_count": 1427,
-     "sigma_L": 4134,
+     "site_count": 1397,
+     "sigma_L": 4057,
      "kappa0_log2": -103.7498836319909,
-     "sigma_L_error_log2": -115.98667732657455,
-     "interactive_error_log2": -103.7495847583595,
+     "sigma_L_error_log2": -116.01380241279372,
+     "interactive_error_log2": -103.7495903246223,
      "all_runs_within_target": true,
-     "sites_with_grinding": 1363,
-     "grinding_work_sum_2b": 33625356,
-     "challenge_elements": 1909,
+     "sites_with_grinding": 1335,
+     "grinding_work_sum_2b": 33625262,
+     "challenge_elements": 1882,
      "fp_sites": 32,
-     "non_fresh_sites": 25,
-     "multi_site_runs": 25,
+     "non_fresh_sites": 23,
+     "multi_site_runs": 23,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -1266,7 +1266,7 @@
      "grinding_work_sum_2b": 33626236,
      "multi_site_runs": 27
     },
-    "delta_sigma_L": 753
+    "delta_sigma_L": 830
    }
   },
   "23": {
@@ -1276,18 +1276,18 @@
     "P": "0009",
     "lp": 21,
     "summary": {
-     "site_count": 1450,
-     "sigma_L": 4205,
+     "site_count": 1420,
+     "sigma_L": 4128,
      "kappa0_log2": -103.7498836319909,
-     "sigma_L_error_log2": -115.96210991485749,
-     "interactive_error_log2": -103.7495796258505,
+     "sigma_L_error_log2": -115.98877274457675,
+     "interactive_error_log2": -103.74958519209349,
      "all_runs_within_target": true,
-     "sites_with_grinding": 1386,
-     "grinding_work_sum_2b": 33625448,
-     "challenge_elements": 1936,
+     "sites_with_grinding": 1358,
+     "grinding_work_sum_2b": 33625354,
+     "challenge_elements": 1909,
      "fp_sites": 32,
-     "non_fresh_sites": 25,
-     "multi_site_runs": 25,
+     "non_fresh_sites": 23,
+     "multi_site_runs": 23,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -1296,7 +1296,7 @@
      "grinding_work_sum_2b": 33626366,
      "multi_site_runs": 27
     },
-    "delta_sigma_L": 785
+    "delta_sigma_L": 862
    },
    "22": {
     "n": 23,
@@ -1304,18 +1304,18 @@
     "P": "0009",
     "lp": 22,
     "summary": {
-     "site_count": 1473,
-     "sigma_L": 4277,
+     "site_count": 1443,
+     "sigma_L": 4200,
      "kappa0_log2": -103.7498836319909,
-     "sigma_L_error_log2": -115.93761650812367,
-     "interactive_error_log2": -103.74957442107127,
+     "sigma_L_error_log2": -115.96382638744652,
+     "interactive_error_log2": -103.7495799872942,
      "all_runs_within_target": true,
-     "sites_with_grinding": 1409,
-     "grinding_work_sum_2b": 33625540,
-     "challenge_elements": 1961,
+     "sites_with_grinding": 1381,
+     "grinding_work_sum_2b": 33625446,
+     "challenge_elements": 1934,
      "fp_sites": 33,
-     "non_fresh_sites": 25,
-     "multi_site_runs": 25,
+     "non_fresh_sites": 23,
+     "multi_site_runs": 23,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -1324,7 +1324,7 @@
      "grinding_work_sum_2b": 33626458,
      "multi_site_runs": 27
     },
-    "delta_sigma_L": 785
+    "delta_sigma_L": 862
    }
   },
   "24": {
@@ -1334,18 +1334,18 @@
     "P": "0009",
     "lp": 22,
     "summary": {
-     "site_count": 1496,
-     "sigma_L": 4348,
+     "site_count": 1466,
+     "sigma_L": 4271,
      "kappa0_log2": -103.7498836319909,
-     "sigma_L_error_log2": -115.9138637749727,
-     "interactive_error_log2": -103.74956928859905,
+     "sigma_L_error_log2": -115.93964181735785,
+     "interactive_error_log2": -103.74957485480216,
      "all_runs_within_target": true,
-     "sites_with_grinding": 1432,
-     "grinding_work_sum_2b": 33625632,
-     "challenge_elements": 1988,
+     "sites_with_grinding": 1404,
+     "grinding_work_sum_2b": 33625538,
+     "challenge_elements": 1961,
      "fp_sites": 33,
-     "non_fresh_sites": 25,
-     "multi_site_runs": 25,
+     "non_fresh_sites": 23,
+     "multi_site_runs": 23,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -1354,7 +1354,7 @@
      "grinding_work_sum_2b": 33626588,
      "multi_site_runs": 27
     },
-    "delta_sigma_L": 817
+    "delta_sigma_L": 894
    },
    "23": {
     "n": 24,
@@ -1362,18 +1362,18 @@
     "P": "0009",
     "lp": 23,
     "summary": {
-     "site_count": 1519,
-     "sigma_L": 4420,
+     "site_count": 1489,
+     "sigma_L": 4343,
      "kappa0_log2": -103.7498836319909,
-     "sigma_L_error_log2": -115.8901693457212,
-     "interactive_error_log2": -103.74956408385712,
+     "sigma_L_error_log2": -115.9155237625461,
+     "interactive_error_log2": -103.74956965004016,
      "all_runs_within_target": true,
-     "sites_with_grinding": 1455,
-     "grinding_work_sum_2b": 33625724,
-     "challenge_elements": 2013,
+     "sites_with_grinding": 1427,
+     "grinding_work_sum_2b": 33625630,
+     "challenge_elements": 1986,
      "fp_sites": 34,
-     "non_fresh_sites": 25,
-     "multi_site_runs": 25,
+     "non_fresh_sites": 23,
+     "multi_site_runs": 23,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -1382,7 +1382,7 @@
      "grinding_work_sum_2b": 33626680,
      "multi_site_runs": 27
     },
-    "delta_sigma_L": 817
+    "delta_sigma_L": 894
    }
   }
  },
@@ -3949,18 +3949,18 @@
    "P": "1fff",
    "lp": 0,
    "summary": {
-    "site_count": 712,
-    "sigma_L": 1978,
+    "site_count": 682,
+    "sigma_L": 1901,
     "kappa0_log2": -104.73987468802244,
-    "sigma_L_error_log2": -117.05017328924089,
-    "interactive_error_log2": -104.73959065904315,
+    "sigma_L_error_log2": -117.10745718335144,
+    "interactive_error_log2": -104.73960171473703,
     "all_runs_within_target": true,
-    "sites_with_grinding": 664,
-    "grinding_work_sum_2b": 16779750,
-    "challenge_elements": 1097,
+    "sites_with_grinding": 636,
+    "grinding_work_sum_2b": 16779656,
+    "challenge_elements": 1070,
     "fp_sites": 10,
-    "non_fresh_sites": 19,
-    "multi_site_runs": 19,
+    "non_fresh_sites": 17,
+    "multi_site_runs": 17,
     "max_run_rate_log2": -128.0
    },
    "separate": {
@@ -3969,7 +3969,7 @@
     "grinding_work_sum_2b": 16780250,
     "multi_site_runs": 21
    },
-   "delta_sigma_L": 433,
+   "delta_sigma_L": 510,
    "sites": [
     {
      "stage": "5.1 Spartan",
@@ -3981,90 +3981,6 @@
      "grind_bits": 5,
      "fresh": true,
      "rate_log2": -128.41503749927884,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "5.1 Spartan",
-     "role": "F128 row-phase rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 5,
-     "degree": 3,
-     "grind_bits": 2,
-     "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "5.1 Spartan",
-     "role": "lambda",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 0,
-     "fresh": false,
-     "rate_log2": -128.0,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "5.1 Spartan",
-     "role": "joint cycle-phase rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 12,
-     "degree": 3,
-     "grind_bits": 2,
-     "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "5.1 Spartan",
-     "role": "F2 row-phase rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 7,
-     "degree": 3,
-     "grind_bits": 2,
-     "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "5.1 Spartan",
-     "role": "rho (6)",
-     "loss": 1,
-     "elements": 6,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 0,
-     "fresh": true,
-     "rate_log2": -128.0,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "5.1 Spartan",
-     "role": "inner rounds",
-     "loss": 2,
-     "elements": 1,
-     "multiplicity": 10,
-     "degree": 2,
-     "grind_bits": 1,
-     "fresh": true,
-     "rate_log2": -128.0,
      "note": "",
      "field": "K",
      "kind": "site"
@@ -4084,36 +4000,64 @@
      "kind": "site"
     },
     {
-     "stage": "M-Spartan",
-     "role": "K-row phase rounds",
+     "stage": "5.9.1 batched Spartan",
+     "role": "F2^128 row rounds (c_M absorbed after the last)",
      "loss": 3,
      "elements": 1,
-     "multiplicity": 4,
+     "multiplicity": 5,
      "degree": 3,
      "grind_bits": 2,
      "fresh": true,
      "rate_log2": -128.41503749927884,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "M-Spartan",
-     "role": "lambda_M",
+     "stage": "5.9.1 batched Spartan",
+     "role": "(lambda_CPU, lambda_M, beta_cyc)",
+     "loss": 2,
+     "elements": 3,
+     "multiplicity": 1,
+     "degree": null,
+     "grind_bits": 1,
+     "fresh": true,
+     "rate_log2": -128.0,
+     "field": "K",
+     "kind": "site",
+     "note": ""
+    },
+    {
+     "stage": "5.9.1 batched Spartan",
+     "role": "cycle rounds",
+     "loss": 3,
+     "elements": 1,
+     "multiplicity": 12,
+     "degree": 3,
+     "grind_bits": 2,
+     "fresh": true,
+     "rate_log2": -128.41503749927884,
+     "field": "K",
+     "kind": "site",
+     "note": ""
+    },
+    {
+     "stage": "5.9.1 batched Spartan",
+     "role": "beta_F2",
      "loss": 1,
      "elements": 1,
      "multiplicity": 1,
      "degree": null,
      "grind_bits": 0,
-     "fresh": false,
+     "fresh": true,
      "rate_log2": -128.0,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "M-Spartan",
-     "role": "joint row-phase rounds",
+     "stage": "5.9.1 batched Spartan",
+     "role": "F2 row rounds",
      "loss": 3,
      "elements": 1,
      "multiplicity": 8,
@@ -4121,40 +4065,26 @@
      "grind_bits": 2,
      "fresh": true,
      "rate_log2": -128.41503749927884,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "M-Spartan",
-     "role": "F2 row-phase rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 8,
-     "degree": 3,
-     "grind_bits": 2,
-     "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "M-Spartan",
-     "role": "rho_M (6)",
+     "stage": "5.9.1 batched Spartan",
+     "role": "rho_CPU || rho_M (12)",
      "loss": 1,
-     "elements": 6,
+     "elements": 12,
      "multiplicity": 1,
      "degree": null,
      "grind_bits": 0,
      "fresh": true,
      "rate_log2": -128.0,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "M-Spartan",
+     "stage": "5.9.1 batched Spartan",
      "role": "inner rounds",
      "loss": 2,
      "elements": 1,
@@ -4163,9 +4093,9 @@
      "grind_bits": 1,
      "fresh": true,
      "rate_log2": -128.0,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
      "stage": "M product: fpcheck",
@@ -5991,24 +5921,6 @@
    "multi_site_squeeze_runs": [
     {
      "sites": [
-      "5.1 Spartan: F128 row-phase rounds",
-      "5.1 Spartan: lambda"
-     ],
-     "loss": 4,
-     "gate_bits": 2,
-     "rate_log2": -128.0
-    },
-    {
-     "sites": [
-      "M-Spartan: K-row phase rounds",
-      "M-Spartan: lambda_M"
-     ],
-     "loss": 4,
-     "gate_bits": 2,
-     "rate_log2": -128.0
-    },
-    {
-     "sites": [
       "DL-M1: gamma (5 claims; heads the run with the batching coefficients: 2)",
       "5.9.1 shared: batching coefficients (6)"
      ],
@@ -6168,18 +6080,18 @@
    "P": "1fff",
    "lp": 0,
    "summary": {
-    "site_count": 783,
-    "sigma_L": 2193,
+    "site_count": 750,
+    "sigma_L": 2107,
     "kappa0_log2": -103.75297410214912,
-    "sigma_L_error_log2": -116.9013099033264,
-    "interactive_error_log2": -103.75281520827517,
+    "sigma_L_error_log2": -116.9590254011827,
+    "interactive_error_log2": -103.7528214390778,
     "all_runs_within_target": true,
-    "sites_with_grinding": 734,
-    "grinding_work_sum_2b": 33557242,
-    "challenge_elements": 1175,
+    "sites_with_grinding": 703,
+    "grinding_work_sum_2b": 33557136,
+    "challenge_elements": 1145,
     "fp_sites": 13,
-    "non_fresh_sites": 19,
-    "multi_site_runs": 19,
+    "non_fresh_sites": 17,
+    "multi_site_runs": 17,
     "max_run_rate_log2": -128.0
    },
    "separate": {
@@ -6188,7 +6100,7 @@
     "grinding_work_sum_2b": 33557766,
     "multi_site_runs": 21
    },
-   "delta_sigma_L": 451,
+   "delta_sigma_L": 537,
    "sites": [
     {
      "stage": "5.1 Spartan",
@@ -6200,90 +6112,6 @@
      "grind_bits": 5,
      "fresh": true,
      "rate_log2": -128.41503749927884,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "5.1 Spartan",
-     "role": "F128 row-phase rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 5,
-     "degree": 3,
-     "grind_bits": 2,
-     "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "5.1 Spartan",
-     "role": "lambda",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 0,
-     "fresh": false,
-     "rate_log2": -128.0,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "5.1 Spartan",
-     "role": "joint cycle-phase rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 12,
-     "degree": 3,
-     "grind_bits": 2,
-     "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "5.1 Spartan",
-     "role": "F2 row-phase rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 7,
-     "degree": 3,
-     "grind_bits": 2,
-     "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "5.1 Spartan",
-     "role": "rho (6)",
-     "loss": 1,
-     "elements": 6,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 0,
-     "fresh": true,
-     "rate_log2": -128.0,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "5.1 Spartan",
-     "role": "inner rounds",
-     "loss": 2,
-     "elements": 1,
-     "multiplicity": 10,
-     "degree": 2,
-     "grind_bits": 1,
-     "fresh": true,
-     "rate_log2": -128.0,
      "note": "",
      "field": "K",
      "kind": "site"
@@ -6303,50 +6131,64 @@
      "kind": "site"
     },
     {
-     "stage": "M-Spartan",
-     "role": "K-row phase rounds",
+     "stage": "5.9.1 batched Spartan",
+     "role": "F2^128 row rounds (c_M absorbed after the last)",
      "loss": 3,
      "elements": 1,
-     "multiplicity": 4,
+     "multiplicity": 5,
      "degree": 3,
      "grind_bits": 2,
      "fresh": true,
      "rate_log2": -128.41503749927884,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "M-Spartan",
-     "role": "lambda_M",
+     "stage": "5.9.1 batched Spartan",
+     "role": "(lambda_CPU, lambda_M, beta_cyc)",
+     "loss": 2,
+     "elements": 3,
+     "multiplicity": 1,
+     "degree": null,
+     "grind_bits": 1,
+     "fresh": true,
+     "rate_log2": -128.0,
+     "field": "K",
+     "kind": "site",
+     "note": ""
+    },
+    {
+     "stage": "5.9.1 batched Spartan",
+     "role": "cycle rounds",
+     "loss": 3,
+     "elements": 1,
+     "multiplicity": 12,
+     "degree": 3,
+     "grind_bits": 2,
+     "fresh": true,
+     "rate_log2": -128.41503749927884,
+     "field": "K",
+     "kind": "site",
+     "note": ""
+    },
+    {
+     "stage": "5.9.1 batched Spartan",
+     "role": "beta_F2",
      "loss": 1,
      "elements": 1,
      "multiplicity": 1,
      "degree": null,
      "grind_bits": 0,
-     "fresh": false,
-     "rate_log2": -128.0,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "M-Spartan",
-     "role": "joint row-phase rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 11,
-     "degree": 3,
-     "grind_bits": 2,
      "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "note": "",
+     "rate_log2": -128.0,
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "M-Spartan",
-     "role": "F2 row-phase rounds",
+     "stage": "5.9.1 batched Spartan",
+     "role": "F2 row rounds",
      "loss": 3,
      "elements": 1,
      "multiplicity": 8,
@@ -6354,26 +6196,26 @@
      "grind_bits": 2,
      "fresh": true,
      "rate_log2": -128.41503749927884,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "M-Spartan",
-     "role": "rho_M (6)",
+     "stage": "5.9.1 batched Spartan",
+     "role": "rho_CPU || rho_M (12)",
      "loss": 1,
-     "elements": 6,
+     "elements": 12,
      "multiplicity": 1,
      "degree": null,
      "grind_bits": 0,
      "fresh": true,
      "rate_log2": -128.0,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "M-Spartan",
+     "stage": "5.9.1 batched Spartan",
      "role": "inner rounds",
      "loss": 2,
      "elements": 1,
@@ -6382,9 +6224,9 @@
      "grind_bits": 1,
      "fresh": true,
      "rate_log2": -128.0,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
      "stage": "M product: fpcheck",
@@ -8266,24 +8108,6 @@
    "multi_site_squeeze_runs": [
     {
      "sites": [
-      "5.1 Spartan: F128 row-phase rounds",
-      "5.1 Spartan: lambda"
-     ],
-     "loss": 4,
-     "gate_bits": 2,
-     "rate_log2": -128.0
-    },
-    {
-     "sites": [
-      "M-Spartan: K-row phase rounds",
-      "M-Spartan: lambda_M"
-     ],
-     "loss": 4,
-     "gate_bits": 2,
-     "rate_log2": -128.0
-    },
-    {
-     "sites": [
       "DL-M1: gamma (5 claims; heads the run with the batching coefficients: 2)",
       "5.9.1 shared: batching coefficients (6)"
      ],
@@ -8443,18 +8267,18 @@
    "P": "0009",
    "lp": 0,
    "summary": {
-    "site_count": 711,
-    "sigma_L": 1974,
+    "site_count": 681,
+    "sigma_L": 1897,
     "kappa0_log2": -104.73987468802244,
-    "sigma_L_error_log2": -117.0530937255436,
-    "interactive_error_log2": -104.73959123336283,
+    "sigma_L_error_log2": -117.11049603658853,
+    "interactive_error_log2": -104.73960228906111,
     "all_runs_within_target": true,
-    "sites_with_grinding": 663,
-    "grinding_work_sum_2b": 16779746,
-    "challenge_elements": 1087,
+    "sites_with_grinding": 635,
+    "grinding_work_sum_2b": 16779652,
+    "challenge_elements": 1060,
     "fp_sites": 10,
-    "non_fresh_sites": 19,
-    "multi_site_runs": 19,
+    "non_fresh_sites": 17,
+    "multi_site_runs": 17,
     "max_run_rate_log2": -128.0
    },
    "separate": {
@@ -8463,7 +8287,7 @@
     "grinding_work_sum_2b": 16780246,
     "multi_site_runs": 21
    },
-   "delta_sigma_L": 433,
+   "delta_sigma_L": 510,
    "sites": [
     {
      "stage": "5.1 Spartan",
@@ -8475,90 +8299,6 @@
      "grind_bits": 5,
      "fresh": true,
      "rate_log2": -128.41503749927884,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "5.1 Spartan",
-     "role": "F128 row-phase rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 5,
-     "degree": 3,
-     "grind_bits": 2,
-     "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "5.1 Spartan",
-     "role": "lambda",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 0,
-     "fresh": false,
-     "rate_log2": -128.0,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "5.1 Spartan",
-     "role": "joint cycle-phase rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 12,
-     "degree": 3,
-     "grind_bits": 2,
-     "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "5.1 Spartan",
-     "role": "F2 row-phase rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 7,
-     "degree": 3,
-     "grind_bits": 2,
-     "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "5.1 Spartan",
-     "role": "rho (6)",
-     "loss": 1,
-     "elements": 6,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 0,
-     "fresh": true,
-     "rate_log2": -128.0,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "5.1 Spartan",
-     "role": "inner rounds",
-     "loss": 2,
-     "elements": 1,
-     "multiplicity": 10,
-     "degree": 2,
-     "grind_bits": 1,
-     "fresh": true,
-     "rate_log2": -128.0,
      "note": "",
      "field": "K",
      "kind": "site"
@@ -8578,36 +8318,64 @@
      "kind": "site"
     },
     {
-     "stage": "M-Spartan",
-     "role": "K-row phase rounds",
+     "stage": "5.9.1 batched Spartan",
+     "role": "F2^128 row rounds (c_M absorbed after the last)",
      "loss": 3,
      "elements": 1,
-     "multiplicity": 4,
+     "multiplicity": 5,
      "degree": 3,
      "grind_bits": 2,
      "fresh": true,
      "rate_log2": -128.41503749927884,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "M-Spartan",
-     "role": "lambda_M",
+     "stage": "5.9.1 batched Spartan",
+     "role": "(lambda_CPU, lambda_M, beta_cyc)",
+     "loss": 2,
+     "elements": 3,
+     "multiplicity": 1,
+     "degree": null,
+     "grind_bits": 1,
+     "fresh": true,
+     "rate_log2": -128.0,
+     "field": "K",
+     "kind": "site",
+     "note": ""
+    },
+    {
+     "stage": "5.9.1 batched Spartan",
+     "role": "cycle rounds",
+     "loss": 3,
+     "elements": 1,
+     "multiplicity": 12,
+     "degree": 3,
+     "grind_bits": 2,
+     "fresh": true,
+     "rate_log2": -128.41503749927884,
+     "field": "K",
+     "kind": "site",
+     "note": ""
+    },
+    {
+     "stage": "5.9.1 batched Spartan",
+     "role": "beta_F2",
      "loss": 1,
      "elements": 1,
      "multiplicity": 1,
      "degree": null,
      "grind_bits": 0,
-     "fresh": false,
+     "fresh": true,
      "rate_log2": -128.0,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "M-Spartan",
-     "role": "joint row-phase rounds",
+     "stage": "5.9.1 batched Spartan",
+     "role": "F2 row rounds",
      "loss": 3,
      "elements": 1,
      "multiplicity": 8,
@@ -8615,40 +8383,26 @@
      "grind_bits": 2,
      "fresh": true,
      "rate_log2": -128.41503749927884,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "M-Spartan",
-     "role": "F2 row-phase rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 8,
-     "degree": 3,
-     "grind_bits": 2,
-     "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "M-Spartan",
-     "role": "rho_M (6)",
+     "stage": "5.9.1 batched Spartan",
+     "role": "rho_CPU || rho_M (12)",
      "loss": 1,
-     "elements": 6,
+     "elements": 12,
      "multiplicity": 1,
      "degree": null,
      "grind_bits": 0,
      "fresh": true,
      "rate_log2": -128.0,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "M-Spartan",
+     "stage": "5.9.1 batched Spartan",
      "role": "inner rounds",
      "loss": 2,
      "elements": 1,
@@ -8657,9 +8411,9 @@
      "grind_bits": 1,
      "fresh": true,
      "rate_log2": -128.0,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
      "stage": "M product: fpcheck",
@@ -10471,24 +10225,6 @@
    "multi_site_squeeze_runs": [
     {
      "sites": [
-      "5.1 Spartan: F128 row-phase rounds",
-      "5.1 Spartan: lambda"
-     ],
-     "loss": 4,
-     "gate_bits": 2,
-     "rate_log2": -128.0
-    },
-    {
-     "sites": [
-      "M-Spartan: K-row phase rounds",
-      "M-Spartan: lambda_M"
-     ],
-     "loss": 4,
-     "gate_bits": 2,
-     "rate_log2": -128.0
-    },
-    {
-     "sites": [
       "DL-M1: gamma (5 claims; heads the run with the batching coefficients: 2)",
       "5.9.1 shared: batching coefficients (6)"
      ],
@@ -10648,18 +10384,18 @@
    "P": "0040",
    "lp": 0,
    "summary": {
-    "site_count": 783,
-    "sigma_L": 2193,
+    "site_count": 750,
+    "sigma_L": 2107,
     "kappa0_log2": -103.75297410214912,
-    "sigma_L_error_log2": -116.9013099033264,
-    "interactive_error_log2": -103.75281520827517,
+    "sigma_L_error_log2": -116.9590254011827,
+    "interactive_error_log2": -103.7528214390778,
     "all_runs_within_target": true,
-    "sites_with_grinding": 734,
-    "grinding_work_sum_2b": 33557242,
-    "challenge_elements": 1173,
+    "sites_with_grinding": 703,
+    "grinding_work_sum_2b": 33557136,
+    "challenge_elements": 1143,
     "fp_sites": 13,
-    "non_fresh_sites": 19,
-    "multi_site_runs": 19,
+    "non_fresh_sites": 17,
+    "multi_site_runs": 17,
     "max_run_rate_log2": -128.0
    },
    "separate": {
@@ -10668,7 +10404,7 @@
     "grinding_work_sum_2b": 33557766,
     "multi_site_runs": 21
    },
-   "delta_sigma_L": 451,
+   "delta_sigma_L": 537,
    "sites": [
     {
      "stage": "5.1 Spartan",
@@ -10680,90 +10416,6 @@
      "grind_bits": 5,
      "fresh": true,
      "rate_log2": -128.41503749927884,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "5.1 Spartan",
-     "role": "F128 row-phase rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 5,
-     "degree": 3,
-     "grind_bits": 2,
-     "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "5.1 Spartan",
-     "role": "lambda",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 0,
-     "fresh": false,
-     "rate_log2": -128.0,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "5.1 Spartan",
-     "role": "joint cycle-phase rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 12,
-     "degree": 3,
-     "grind_bits": 2,
-     "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "5.1 Spartan",
-     "role": "F2 row-phase rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 7,
-     "degree": 3,
-     "grind_bits": 2,
-     "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "5.1 Spartan",
-     "role": "rho (6)",
-     "loss": 1,
-     "elements": 6,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 0,
-     "fresh": true,
-     "rate_log2": -128.0,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "5.1 Spartan",
-     "role": "inner rounds",
-     "loss": 2,
-     "elements": 1,
-     "multiplicity": 10,
-     "degree": 2,
-     "grind_bits": 1,
-     "fresh": true,
-     "rate_log2": -128.0,
      "note": "",
      "field": "K",
      "kind": "site"
@@ -10783,50 +10435,64 @@
      "kind": "site"
     },
     {
-     "stage": "M-Spartan",
-     "role": "K-row phase rounds",
+     "stage": "5.9.1 batched Spartan",
+     "role": "F2^128 row rounds (c_M absorbed after the last)",
      "loss": 3,
      "elements": 1,
-     "multiplicity": 4,
+     "multiplicity": 5,
      "degree": 3,
      "grind_bits": 2,
      "fresh": true,
      "rate_log2": -128.41503749927884,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "M-Spartan",
-     "role": "lambda_M",
+     "stage": "5.9.1 batched Spartan",
+     "role": "(lambda_CPU, lambda_M, beta_cyc)",
+     "loss": 2,
+     "elements": 3,
+     "multiplicity": 1,
+     "degree": null,
+     "grind_bits": 1,
+     "fresh": true,
+     "rate_log2": -128.0,
+     "field": "K",
+     "kind": "site",
+     "note": ""
+    },
+    {
+     "stage": "5.9.1 batched Spartan",
+     "role": "cycle rounds",
+     "loss": 3,
+     "elements": 1,
+     "multiplicity": 12,
+     "degree": 3,
+     "grind_bits": 2,
+     "fresh": true,
+     "rate_log2": -128.41503749927884,
+     "field": "K",
+     "kind": "site",
+     "note": ""
+    },
+    {
+     "stage": "5.9.1 batched Spartan",
+     "role": "beta_F2",
      "loss": 1,
      "elements": 1,
      "multiplicity": 1,
      "degree": null,
      "grind_bits": 0,
-     "fresh": false,
-     "rate_log2": -128.0,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "M-Spartan",
-     "role": "joint row-phase rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 11,
-     "degree": 3,
-     "grind_bits": 2,
      "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "note": "",
+     "rate_log2": -128.0,
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "M-Spartan",
-     "role": "F2 row-phase rounds",
+     "stage": "5.9.1 batched Spartan",
+     "role": "F2 row rounds",
      "loss": 3,
      "elements": 1,
      "multiplicity": 8,
@@ -10834,26 +10500,26 @@
      "grind_bits": 2,
      "fresh": true,
      "rate_log2": -128.41503749927884,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "M-Spartan",
-     "role": "rho_M (6)",
+     "stage": "5.9.1 batched Spartan",
+     "role": "rho_CPU || rho_M (12)",
      "loss": 1,
-     "elements": 6,
+     "elements": 12,
      "multiplicity": 1,
      "degree": null,
      "grind_bits": 0,
      "fresh": true,
      "rate_log2": -128.0,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "M-Spartan",
+     "stage": "5.9.1 batched Spartan",
      "role": "inner rounds",
      "loss": 2,
      "elements": 1,
@@ -10862,9 +10528,9 @@
      "grind_bits": 1,
      "fresh": true,
      "rate_log2": -128.0,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
      "stage": "M product: fpcheck",
@@ -12746,24 +12412,6 @@
    "multi_site_squeeze_runs": [
     {
      "sites": [
-      "5.1 Spartan: F128 row-phase rounds",
-      "5.1 Spartan: lambda"
-     ],
-     "loss": 4,
-     "gate_bits": 2,
-     "rate_log2": -128.0
-    },
-    {
-     "sites": [
-      "M-Spartan: K-row phase rounds",
-      "M-Spartan: lambda_M"
-     ],
-     "loss": 4,
-     "gate_bits": 2,
-     "rate_log2": -128.0
-    },
-    {
-     "sites": [
       "DL-M1: gamma (5 claims; heads the run with the batching coefficients: 2)",
       "5.9.1 shared: batching coefficients (6)"
      ],
@@ -12923,18 +12571,18 @@
    "P": "0020",
    "lp": 0,
    "summary": {
-    "site_count": 783,
-    "sigma_L": 2193,
+    "site_count": 750,
+    "sigma_L": 2107,
     "kappa0_log2": -103.75297410214912,
-    "sigma_L_error_log2": -116.9013099033264,
-    "interactive_error_log2": -103.75281520827517,
+    "sigma_L_error_log2": -116.9590254011827,
+    "interactive_error_log2": -103.7528214390778,
     "all_runs_within_target": true,
-    "sites_with_grinding": 734,
-    "grinding_work_sum_2b": 33557242,
-    "challenge_elements": 1174,
+    "sites_with_grinding": 703,
+    "grinding_work_sum_2b": 33557136,
+    "challenge_elements": 1144,
     "fp_sites": 13,
-    "non_fresh_sites": 19,
-    "multi_site_runs": 19,
+    "non_fresh_sites": 17,
+    "multi_site_runs": 17,
     "max_run_rate_log2": -128.0
    },
    "separate": {
@@ -12943,7 +12591,7 @@
     "grinding_work_sum_2b": 33557766,
     "multi_site_runs": 21
    },
-   "delta_sigma_L": 451,
+   "delta_sigma_L": 537,
    "sites": [
     {
      "stage": "5.1 Spartan",
@@ -12955,90 +12603,6 @@
      "grind_bits": 5,
      "fresh": true,
      "rate_log2": -128.41503749927884,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "5.1 Spartan",
-     "role": "F128 row-phase rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 5,
-     "degree": 3,
-     "grind_bits": 2,
-     "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "5.1 Spartan",
-     "role": "lambda",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 0,
-     "fresh": false,
-     "rate_log2": -128.0,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "5.1 Spartan",
-     "role": "joint cycle-phase rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 12,
-     "degree": 3,
-     "grind_bits": 2,
-     "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "5.1 Spartan",
-     "role": "F2 row-phase rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 7,
-     "degree": 3,
-     "grind_bits": 2,
-     "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "5.1 Spartan",
-     "role": "rho (6)",
-     "loss": 1,
-     "elements": 6,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 0,
-     "fresh": true,
-     "rate_log2": -128.0,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "5.1 Spartan",
-     "role": "inner rounds",
-     "loss": 2,
-     "elements": 1,
-     "multiplicity": 10,
-     "degree": 2,
-     "grind_bits": 1,
-     "fresh": true,
-     "rate_log2": -128.0,
      "note": "",
      "field": "K",
      "kind": "site"
@@ -13058,50 +12622,64 @@
      "kind": "site"
     },
     {
-     "stage": "M-Spartan",
-     "role": "K-row phase rounds",
+     "stage": "5.9.1 batched Spartan",
+     "role": "F2^128 row rounds (c_M absorbed after the last)",
      "loss": 3,
      "elements": 1,
-     "multiplicity": 4,
+     "multiplicity": 5,
      "degree": 3,
      "grind_bits": 2,
      "fresh": true,
      "rate_log2": -128.41503749927884,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "M-Spartan",
-     "role": "lambda_M",
+     "stage": "5.9.1 batched Spartan",
+     "role": "(lambda_CPU, lambda_M, beta_cyc)",
+     "loss": 2,
+     "elements": 3,
+     "multiplicity": 1,
+     "degree": null,
+     "grind_bits": 1,
+     "fresh": true,
+     "rate_log2": -128.0,
+     "field": "K",
+     "kind": "site",
+     "note": ""
+    },
+    {
+     "stage": "5.9.1 batched Spartan",
+     "role": "cycle rounds",
+     "loss": 3,
+     "elements": 1,
+     "multiplicity": 12,
+     "degree": 3,
+     "grind_bits": 2,
+     "fresh": true,
+     "rate_log2": -128.41503749927884,
+     "field": "K",
+     "kind": "site",
+     "note": ""
+    },
+    {
+     "stage": "5.9.1 batched Spartan",
+     "role": "beta_F2",
      "loss": 1,
      "elements": 1,
      "multiplicity": 1,
      "degree": null,
      "grind_bits": 0,
-     "fresh": false,
-     "rate_log2": -128.0,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "M-Spartan",
-     "role": "joint row-phase rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 11,
-     "degree": 3,
-     "grind_bits": 2,
      "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "note": "",
+     "rate_log2": -128.0,
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "M-Spartan",
-     "role": "F2 row-phase rounds",
+     "stage": "5.9.1 batched Spartan",
+     "role": "F2 row rounds",
      "loss": 3,
      "elements": 1,
      "multiplicity": 8,
@@ -13109,26 +12687,26 @@
      "grind_bits": 2,
      "fresh": true,
      "rate_log2": -128.41503749927884,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "M-Spartan",
-     "role": "rho_M (6)",
+     "stage": "5.9.1 batched Spartan",
+     "role": "rho_CPU || rho_M (12)",
      "loss": 1,
-     "elements": 6,
+     "elements": 12,
      "multiplicity": 1,
      "degree": null,
      "grind_bits": 0,
      "fresh": true,
      "rate_log2": -128.0,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "M-Spartan",
+     "stage": "5.9.1 batched Spartan",
      "role": "inner rounds",
      "loss": 2,
      "elements": 1,
@@ -13137,9 +12715,9 @@
      "grind_bits": 1,
      "fresh": true,
      "rate_log2": -128.0,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
      "stage": "M product: fpcheck",
@@ -15021,24 +14599,6 @@
    "multi_site_squeeze_runs": [
     {
      "sites": [
-      "5.1 Spartan: F128 row-phase rounds",
-      "5.1 Spartan: lambda"
-     ],
-     "loss": 4,
-     "gate_bits": 2,
-     "rate_log2": -128.0
-    },
-    {
-     "sites": [
-      "M-Spartan: K-row phase rounds",
-      "M-Spartan: lambda_M"
-     ],
-     "loss": 4,
-     "gate_bits": 2,
-     "rate_log2": -128.0
-    },
-    {
-     "sites": [
       "DL-M1: gamma (5 claims; heads the run with the batching coefficients: 2)",
       "5.9.1 shared: batching coefficients (6)"
      ],
@@ -15198,18 +14758,18 @@
    "P": "0009",
    "lp": 10,
    "summary": {
-    "site_count": 914,
-    "sigma_L": 2552,
+    "site_count": 884,
+    "sigma_L": 2475,
     "kappa0_log2": -103.74993135339705,
-    "sigma_L_error_log2": -116.68258738623513,
-    "interactive_error_log2": -103.74974683937444,
+    "sigma_L_error_log2": -116.72678719014567,
+    "interactive_error_log2": -103.74975240626263,
     "all_runs_within_target": true,
-    "sites_with_grinding": 852,
-    "grinding_work_sum_2b": 33623254,
-    "challenge_elements": 1335,
+    "sites_with_grinding": 824,
+    "grinding_work_sum_2b": 33623160,
+    "challenge_elements": 1308,
     "fp_sites": 21,
-    "non_fresh_sites": 23,
-    "multi_site_runs": 23,
+    "non_fresh_sites": 21,
+    "multi_site_runs": 21,
     "max_run_rate_log2": -128.0
    },
    "separate": {
@@ -15218,7 +14778,7 @@
     "grinding_work_sum_2b": 33623754,
     "multi_site_runs": 25
    },
-   "delta_sigma_L": 433,
+   "delta_sigma_L": 510,
    "sites": [
     {
      "stage": "5.1 Spartan",
@@ -15230,90 +14790,6 @@
      "grind_bits": 5,
      "fresh": true,
      "rate_log2": -128.41503749927884,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "5.1 Spartan",
-     "role": "F128 row-phase rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 5,
-     "degree": 3,
-     "grind_bits": 2,
-     "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "5.1 Spartan",
-     "role": "lambda",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 0,
-     "fresh": false,
-     "rate_log2": -128.0,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "5.1 Spartan",
-     "role": "joint cycle-phase rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 12,
-     "degree": 3,
-     "grind_bits": 2,
-     "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "5.1 Spartan",
-     "role": "F2 row-phase rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 7,
-     "degree": 3,
-     "grind_bits": 2,
-     "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "5.1 Spartan",
-     "role": "rho (6)",
-     "loss": 1,
-     "elements": 6,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 0,
-     "fresh": true,
-     "rate_log2": -128.0,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "5.1 Spartan",
-     "role": "inner rounds",
-     "loss": 2,
-     "elements": 1,
-     "multiplicity": 10,
-     "degree": 2,
-     "grind_bits": 1,
-     "fresh": true,
-     "rate_log2": -128.0,
      "note": "",
      "field": "K",
      "kind": "site"
@@ -15333,36 +14809,64 @@
      "kind": "site"
     },
     {
-     "stage": "M-Spartan",
-     "role": "K-row phase rounds",
+     "stage": "5.9.1 batched Spartan",
+     "role": "F2^128 row rounds (c_M absorbed after the last)",
      "loss": 3,
      "elements": 1,
-     "multiplicity": 4,
+     "multiplicity": 5,
      "degree": 3,
      "grind_bits": 2,
      "fresh": true,
      "rate_log2": -128.41503749927884,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "M-Spartan",
-     "role": "lambda_M",
+     "stage": "5.9.1 batched Spartan",
+     "role": "(lambda_CPU, lambda_M, beta_cyc)",
+     "loss": 2,
+     "elements": 3,
+     "multiplicity": 1,
+     "degree": null,
+     "grind_bits": 1,
+     "fresh": true,
+     "rate_log2": -128.0,
+     "field": "K",
+     "kind": "site",
+     "note": ""
+    },
+    {
+     "stage": "5.9.1 batched Spartan",
+     "role": "cycle rounds",
+     "loss": 3,
+     "elements": 1,
+     "multiplicity": 12,
+     "degree": 3,
+     "grind_bits": 2,
+     "fresh": true,
+     "rate_log2": -128.41503749927884,
+     "field": "K",
+     "kind": "site",
+     "note": ""
+    },
+    {
+     "stage": "5.9.1 batched Spartan",
+     "role": "beta_F2",
      "loss": 1,
      "elements": 1,
      "multiplicity": 1,
      "degree": null,
      "grind_bits": 0,
-     "fresh": false,
+     "fresh": true,
      "rate_log2": -128.0,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "M-Spartan",
-     "role": "joint row-phase rounds",
+     "stage": "5.9.1 batched Spartan",
+     "role": "F2 row rounds",
      "loss": 3,
      "elements": 1,
      "multiplicity": 8,
@@ -15370,40 +14874,26 @@
      "grind_bits": 2,
      "fresh": true,
      "rate_log2": -128.41503749927884,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "M-Spartan",
-     "role": "F2 row-phase rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 8,
-     "degree": 3,
-     "grind_bits": 2,
-     "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "M-Spartan",
-     "role": "rho_M (6)",
+     "stage": "5.9.1 batched Spartan",
+     "role": "rho_CPU || rho_M (12)",
      "loss": 1,
-     "elements": 6,
+     "elements": 12,
      "multiplicity": 1,
      "degree": null,
      "grind_bits": 0,
      "fresh": true,
      "rate_log2": -128.0,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "M-Spartan",
+     "stage": "5.9.1 batched Spartan",
      "role": "inner rounds",
      "loss": 2,
      "elements": 1,
@@ -15412,9 +14902,9 @@
      "grind_bits": 1,
      "fresh": true,
      "rate_log2": -128.0,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
      "stage": "M product: fpcheck",
@@ -17772,24 +17262,6 @@
    "multi_site_squeeze_runs": [
     {
      "sites": [
-      "5.1 Spartan: F128 row-phase rounds",
-      "5.1 Spartan: lambda"
-     ],
-     "loss": 4,
-     "gate_bits": 2,
-     "rate_log2": -128.0
-    },
-    {
-     "sites": [
-      "M-Spartan: K-row phase rounds",
-      "M-Spartan: lambda_M"
-     ],
-     "loss": 4,
-     "gate_bits": 2,
-     "rate_log2": -128.0
-    },
-    {
-     "sites": [
       "M pairs: 2-to-1: beta (claims at r||0 and r||1 to one at r||beta; run with Next's mu)",
       "5.2 Next: mu (3)"
      ],
@@ -17985,18 +17457,18 @@
    "P": "1fff",
    "lp": 9,
    "summary": {
-    "site_count": 958,
-    "sigma_L": 2693,
+    "site_count": 925,
+    "sigma_L": 2607,
     "kappa0_log2": -104.69350533355951,
-    "sigma_L_error_log2": -116.60500148549832,
-    "interactive_error_log2": -104.69313087777698,
+    "sigma_L_error_log2": -116.65182513246444,
+    "interactive_error_log2": -104.6931428343874,
     "all_runs_within_target": true,
-    "sites_with_grinding": 895,
-    "grinding_work_sum_2b": 17304972,
-    "challenge_elements": 1384,
+    "sites_with_grinding": 864,
+    "grinding_work_sum_2b": 17304866,
+    "challenge_elements": 1354,
     "fp_sites": 23,
-    "non_fresh_sites": 22,
-    "multi_site_runs": 22,
+    "non_fresh_sites": 20,
+    "multi_site_runs": 20,
     "max_run_rate_log2": -128.0
    },
    "separate": {
@@ -18005,7 +17477,7 @@
     "grinding_work_sum_2b": 17305496,
     "multi_site_runs": 24
    },
-   "delta_sigma_L": 451,
+   "delta_sigma_L": 537,
    "sites": [
     {
      "stage": "5.1 Spartan",
@@ -18017,90 +17489,6 @@
      "grind_bits": 5,
      "fresh": true,
      "rate_log2": -128.41503749927884,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "5.1 Spartan",
-     "role": "F128 row-phase rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 5,
-     "degree": 3,
-     "grind_bits": 2,
-     "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "5.1 Spartan",
-     "role": "lambda",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 0,
-     "fresh": false,
-     "rate_log2": -128.0,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "5.1 Spartan",
-     "role": "joint cycle-phase rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 12,
-     "degree": 3,
-     "grind_bits": 2,
-     "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "5.1 Spartan",
-     "role": "F2 row-phase rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 7,
-     "degree": 3,
-     "grind_bits": 2,
-     "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "5.1 Spartan",
-     "role": "rho (6)",
-     "loss": 1,
-     "elements": 6,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 0,
-     "fresh": true,
-     "rate_log2": -128.0,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "5.1 Spartan",
-     "role": "inner rounds",
-     "loss": 2,
-     "elements": 1,
-     "multiplicity": 10,
-     "degree": 2,
-     "grind_bits": 1,
-     "fresh": true,
-     "rate_log2": -128.0,
      "note": "",
      "field": "K",
      "kind": "site"
@@ -18120,50 +17508,64 @@
      "kind": "site"
     },
     {
-     "stage": "M-Spartan",
-     "role": "K-row phase rounds",
+     "stage": "5.9.1 batched Spartan",
+     "role": "F2^128 row rounds (c_M absorbed after the last)",
      "loss": 3,
      "elements": 1,
-     "multiplicity": 4,
+     "multiplicity": 5,
      "degree": 3,
      "grind_bits": 2,
      "fresh": true,
      "rate_log2": -128.41503749927884,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "M-Spartan",
-     "role": "lambda_M",
+     "stage": "5.9.1 batched Spartan",
+     "role": "(lambda_CPU, lambda_M, beta_cyc)",
+     "loss": 2,
+     "elements": 3,
+     "multiplicity": 1,
+     "degree": null,
+     "grind_bits": 1,
+     "fresh": true,
+     "rate_log2": -128.0,
+     "field": "K",
+     "kind": "site",
+     "note": ""
+    },
+    {
+     "stage": "5.9.1 batched Spartan",
+     "role": "cycle rounds",
+     "loss": 3,
+     "elements": 1,
+     "multiplicity": 12,
+     "degree": 3,
+     "grind_bits": 2,
+     "fresh": true,
+     "rate_log2": -128.41503749927884,
+     "field": "K",
+     "kind": "site",
+     "note": ""
+    },
+    {
+     "stage": "5.9.1 batched Spartan",
+     "role": "beta_F2",
      "loss": 1,
      "elements": 1,
      "multiplicity": 1,
      "degree": null,
      "grind_bits": 0,
-     "fresh": false,
-     "rate_log2": -128.0,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "M-Spartan",
-     "role": "joint row-phase rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 11,
-     "degree": 3,
-     "grind_bits": 2,
      "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "note": "",
+     "rate_log2": -128.0,
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "M-Spartan",
-     "role": "F2 row-phase rounds",
+     "stage": "5.9.1 batched Spartan",
+     "role": "F2 row rounds",
      "loss": 3,
      "elements": 1,
      "multiplicity": 8,
@@ -18171,26 +17573,26 @@
      "grind_bits": 2,
      "fresh": true,
      "rate_log2": -128.41503749927884,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "M-Spartan",
-     "role": "rho_M (6)",
+     "stage": "5.9.1 batched Spartan",
+     "role": "rho_CPU || rho_M (12)",
      "loss": 1,
-     "elements": 6,
+     "elements": 12,
      "multiplicity": 1,
      "degree": null,
      "grind_bits": 0,
      "fresh": true,
      "rate_log2": -128.0,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "M-Spartan",
+     "stage": "5.9.1 batched Spartan",
      "role": "inner rounds",
      "loss": 2,
      "elements": 1,
@@ -18199,9 +17601,9 @@
      "grind_bits": 1,
      "fresh": true,
      "rate_log2": -128.0,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
      "stage": "M product: fpcheck",
@@ -20599,24 +20001,6 @@
     }
    ],
    "multi_site_squeeze_runs": [
-    {
-     "sites": [
-      "5.1 Spartan: F128 row-phase rounds",
-      "5.1 Spartan: lambda"
-     ],
-     "loss": 4,
-     "gate_bits": 2,
-     "rate_log2": -128.0
-    },
-    {
-     "sites": [
-      "M-Spartan: K-row phase rounds",
-      "M-Spartan: lambda_M"
-     ],
-     "loss": 4,
-     "gate_bits": 2,
-     "rate_log2": -128.0
-    },
     {
      "sites": [
       "M pairs: 2-to-1: beta (claims at r||0 and r||1 to one at r||beta; run with Next's mu)",

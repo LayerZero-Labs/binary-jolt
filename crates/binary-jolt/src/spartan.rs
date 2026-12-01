@@ -56,12 +56,12 @@ const SMALL_ROUNDS: usize = 5;
 
 /// Grinding per site (fiat-shamir.md). The tau site's loss is its number of coordinates,
 /// n + f2v + 5: the ledger's n + 12 for the base protocol, whose R2 has 7 row variables (binary-jolt: 8, n + 13).
-fn g_tau(n: usize, f2v: usize, f128v: usize) -> u32 {
+pub(crate) fn g_tau(n: usize, f2v: usize, f128v: usize) -> u32 {
     grind_bits((n + f2v + f128v) as u64)
 }
-const G_ROW: u32 = 2; // loss 3
-const G_CYCLE: u32 = 2; // loss 3
-const G_INNER: u32 = 1; // loss 2
+pub(crate) const G_ROW: u32 = 2; // loss 3
+pub(crate) const G_CYCLE: u32 = 2; // loss 3
+pub(crate) const G_INNER: u32 = 1; // loss 2
 
 /// Spartan's output: the points, the relation values and the per-block segment values.
 #[derive(Clone, Debug, PartialEq)]
@@ -973,7 +973,7 @@ pub fn inner_weights(circ: &Circuit, r_2: &[K], r_128: &[K], rho: &[K]) -> Vec<K
 }
 
 /// W~(r_y) evaluated sparsely by the verifier in O(nnz + 2^10).
-fn inner_weight_eval(circ: &Circuit, r_2: &[K], r_128: &[K], rho: &[K], r_y: &[K]) -> K {
+pub(crate) fn inner_weight_eval(circ: &Circuit, r_2: &[K], r_128: &[K], rho: &[K], r_y: &[K]) -> K {
     let ey = eq_table(r_y);
     let e2 = eq_table(r_2);
     let e128 = eq_table(r_128);
@@ -1013,7 +1013,7 @@ pub fn block_order(circ: &Circuit) -> Vec<usize> {
 
 /// Direct blocks become Mosaic claims; virtual blocks go to their owners; public/const blocks
 /// are checked by the verifier and produce no claim.
-fn route_claims(circ: &Circuit, z_blocks: &[(usize, K)], r_u: &[K], r_y: &[K]) -> Vec<Claim> {
+pub(crate) fn route_claims(circ: &Circuit, z_blocks: &[(usize, K)], r_u: &[K], r_y: &[K]) -> Vec<Claim> {
     let mut out = Vec::new();
     for &(bi, zb) in z_blocks {
         let b = &circ.blocks[bi];
@@ -1105,6 +1105,18 @@ pub fn verify_k1<V: VerifierTr>(tr: &mut V, circ: &Circuit, n: usize) -> Result<
         return Err(Error::Reject("kind 1: the CPU circuit has a public block"));
     }
     verify(tr, circ, n, 0)
+}
+
+/// Whether every F2^128 row holds at every cycle of `planes` (test oracle).
+#[cfg(test)]
+pub(crate) fn f128_satisfied(c: &Circuit, planes: &Planes) -> bool {
+    (0..planes.words * 64).all(|u| {
+        let bit = |y: usize| (planes.word(y, u >> 6) >> (u & 63)) & 1 == 1;
+        c.f128.iter().all(|[a, b, cc]| {
+            let lin = |v: &Vec<(usize, u128)>| v.iter().fold(zero(), |s, &(y, k)| if bit(y) { s + K::from_raw(k) } else { s });
+            lin(a) * lin(b) + lin(cc) == zero()
+        })
+    })
 }
 
 #[cfg(test)]
