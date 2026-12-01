@@ -1,5 +1,5 @@
-//! The honest RAM witness's obligations (J6, J5.8's lemmas on the witness side): what an honest kind-1
-//! run must satisfy for RAM Twist kind 1 to accept it. The stage's prover (`crate::prover::stage::ram::prove`) runs
+//! The honest RAM witness's obligations (J6, J5.8's lemmas on the witness side): what an honest Jolt
+//! run must satisfy for RAM Twist Jolt to accept it. The stage's prover (`crate::prover::stage::ram::prove`) runs
 //! [`check`] before the transcript (a failed
 //! check is a witness error, never a proof of a false statement), and the tests run it on every honest J2 run.
 //!
@@ -17,7 +17,7 @@ use crate::protocol::{zero, K};
 use crate::twist::{eq_int, WordFold};
 use std::collections::HashMap;
 
-/// Why a witness fails RAM Twist kind 1 (the first failing obligation and its cycle or index).
+/// Why a witness fails RAM Twist Jolt (the first failing obligation and its cycle or index).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Violation {
     Shape(&'static str),

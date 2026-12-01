@@ -52,12 +52,12 @@ analyse the construction (spongefish states that a formal analysis exists only f
 `DuplexSponge`); its generic terms depend on the number of permutation calls and on the 512-bit capacity. We do not
 re-derive or price that reduction here (adding the reference and quoting its bound is an
 open item of the TeX's model section): the random-oracle abstraction is the baseline (README 1's classical
-random-oracle model, an XOF-ROM), and kind 1 changes neither the sponge nor its use. The proof-of-work steps are priced
+random-oracle model, an XOF-ROM), and Jolt changes neither the sponge nor its use. The proof-of-work steps are priced
 per permutation call as the TeX's model does (`pow.rs`'s security note). The 256-bit statement digests cost
 (Q_h + V)/2^256 per hash query (Theorem `thm:pcs`'s ε_hash). A hash backend's Merkle hash (WHIR, flock) is separate
 from the transcript and priced in its own section.
 
-**Absorption order (kind 1).** The instance, then the precommitments, then the per-proof commitment, then the
+**Absorption order (Jolt).** The instance, then the precommitments, then the per-proof commitment, then the
 protocol (J10.1's absorption order):
 1. the instance: the session tag `magnetar/jolt/1`, then **exactly the 32-byte statement digest of J4.3**
    (`digest_framed(magnetar/jolt/statement, parts)` with J4.3's eight parts in J4.3's order; J4.3 gives the C_T digest's
@@ -80,16 +80,16 @@ Everything a challenge depends on is absorbed before it: every Π-derived quanti
 J6) is a function of the statement digest's inputs (item 1), and every slot's commitment and its binding (data in the
 encoding or an exchange right after it, J10.3; items 2, 3) precede the first challenge of the protocol (τ).
 
-## J13.2 Order of stages (README 5.9 amended, kind 1)
+## J13.2 Order of stages
 
 The RV64IMAC protocol's full order (README 5.9 as amended by the M extension's M11, M11′ and M16, and by the
-RV64IMAC protocol), with kind 1's changes at their places. Stages marked [M] run only for an operation set P ≠ 0 (M15; in committed mode P
+RV64IMAC protocol), with Jolt's changes at their places. Stages marked [M] run only for an operation set P ≠ 0 (M15; in committed mode P
 is the program key's, J4.2, J9.3), stages marked [C] only with design C's pair table (M16). M6 … M16 below are the
 M extension's sections.
 1. Statement absorption (J13.1 item 1).
 2. Precommitments, then the trace commitment, each bound as J10.3 requires (J13.1 items 2, 3).
-3. CPU Spartan (5.1; kind 1 without `public.output`, J9.1).
-4. Next and boundary (5.2; four next claims with D.pc_hi; A's kind-1 boundary, J5.7).
+3. CPU Spartan (5.1; Jolt without `public.output`, J9.1).
+4. Next and boundary (5.2; four next claims with D.pc_hi; A's Jolt boundary, J5.7).
 5. Shift Router (5.3) and load Router (5.4).
 6. [M] M-Spartan (M6).
 7. [M] The product relation M9′ (fpcheck design A over F_p, then BitZ Round 1 at the t rule's shape; M9′, RV64IMAC
@@ -118,17 +118,17 @@ stages).
 
 ## J13.3 Sites
 
-**Kind 1, changed and new sites** against the RV64IMAC protocol (K = GF(2^128) throughout; loss L, grinding
+**Jolt, changed and new sites** against the RV64IMAC protocol (K = GF(2^128) throughout; loss L, grinding
 b = ⌈log2 L⌉ unless stated; "fresh" = something is absorbed right before the site's squeeze):
 
-| Stage | Site | RV64IMAC protocol | Kind 1 | Loss | b | Run | Part |
+| Stage | Site | RV64IMAC protocol | Jolt | Loss | b | Run | Part |
 |---|---|---|---|---|---|---|---|
 | 5.8 Shout | address rounds | 16 | **w_f** (e.g. 21) | 2 | 1 | fresh, alone | B (J9.4) |
 | Shout tree | product-tree group | D = 16 (12n + 26) | **D_S = 2^⌈log2 w_f⌉** (D = 32: 15n + 40) | 3 per round, 1 per γ/σ | 2 / 0 / 1 | the RV64IMAC protocol's tree runs: σ_l with the next γ (loss 2, gate 1), one more run for D = 32 | B (J9.4) |
 | 5.2 Next | μ | 3 elements | **4** (pc, pc_hi, cause, halt) when w_hi > 0 | 1 | 0 | alone | B (J9.1) |
 | 5.2 Next | boundary bit points | 6 elements | **6 + log2 w_hi** (β_pc, β_pc_hi, β_cause; J5.7's boundary) | 4 (the largest coordinate count, fiat-shamir.md) | 2 | alone | B, A |
 | 5.8 Shout | γ | 11 (+1 with M) | **11** (+1 with M): rom2's claim is gone (no rom2 block, J9.1) and the boundary's rom.halt_ok claim at T − 1 is added (J5.7) | 1 | 0 | the RV64IMAC protocol's (with DL-C's last κ) | A, B |
-| 7.2 Mosaic | α | 72 + … | **the kind-1 list below**: 37 + L + w_f + 2[U] (w_hi > 0; 34 + L + w_f + 2[U] at w_hi = 0) + the M and design C claims as in the RV64IMAC protocol | 1 | 0 | alone | B |
+| 7.2 Mosaic | α | 72 + … | **the Jolt list below**: 37 + L + w_f + 2[U] (w_hi > 0; 34 + L + w_f + 2[U] at w_hi = 0) + the M and design C claims as in the RV64IMAC protocol | 1 | 0 | alone | B |
 | 7.2 Mosaic | rounds | n_G (the RV64IMAC protocol's layout) | **n_G (J10.2 layout)**: n + 8 under J10.2's sufficient condition | 2 | 1 | fresh, alone | B |
 | 7.4 program slot | α | — | **new**: m_P = 2 + m_S elements (image claims, Shout's V_i): 13 without M operations, 14 with | 1 | 0 | fresh (after v_G), alone | B (J10.4) |
 | 7.4 program slot | rounds | — | **new**: n_P, the slot's **logical** size (29 at w_f = 21 with an image of at most 2^19 doublewords; J10.4) | 2 | 1 | fresh, alone | B |
@@ -161,19 +161,19 @@ verifier uses them in both trees' leaf checks (README 5.0, leaf opening step 2, 
 r_idx). The L column claims on ramaddr at ρ″ enter the pool once and go to DL-A. (Sending them twice and checking
 equality would be equivalent and cost L more elements.)
 
-**Claim lists of kind 1** (the pool rule of README 5.0 applied to the stages of J13.2: every list is in production
+**Claim lists of Jolt** (the pool rule of README 5.0 applied to the stages of J13.2: every list is in production
 order). This prose is commentary on the normative data (J4.4). `ledger-jolt.json` "claim_lists" gives each list as
 ordered claim identifiers for the shapes (w_f, L, n_P, n_T) = (21, 24, 29, 22) and (w_f, L, n_P, n_T) = (21, 28, 29, 26): Mosaic's CPU part with and without U, DL-A, DL-C, Shout
 and the program slot for P = 0 and the full set, and the trusted-advice slot. Each entry names its producing stage
 and, for the program slot, the ROM group. The ledger asserts every list's length against the site table, and the
 census checks the implemented verifier's order against the lists:
 - **Mosaic on G**, in production order (README 7.2 as amended by RV64IMAC C6): (1) Spartan Z_b on the direct blocks
-  in ascending z base (J9.1's kind-1 layout and tie rule): D.rest0, D.pc, D.rest1, then D.pc_hi at its
+  in ascending z base (J9.1's Jolt layout and tie rule): D.rest0, D.pc, D.rest1, then D.pc_hi at its
   place by w_hi (w_hi ∈ {8, 16}: right after D.rest1; w_hi = 4: after D.cause; w_hi = 2: after D.rest2; w_hi = 1:
   last), D.cause, D.rest2, D.halt, D.rest3 (7 + [w_hi > 0]); (2) Next, in μ's order (pc, pc_hi, cause, halt; J9.1):
   D.pc, D.pc_hi, D.cause, D.halt at r′, then the boundary (J5.7): D.pc(0), D.pc_hi(0), D.cause(0), D.halt(0),
   D.halt(T − 1) (7 + 2·[w_hi > 0]); (3) store: Inc_ram(ν), memory_access (2); (4) RAM Twist: U's two claims if U is
-  present (J7.2; kind 1 has no PI), Inc_ram(ρ1_o ‖ r′), Inc_ram(ρ2_o ‖ r′), Inc_ram(r_o ‖ r′) (3 + 2·[U]); (5) Trees
+  present (J7.2; Jolt has no PI), Inc_ram(ρ1_o ‖ r′), Inc_ram(ρ2_o ‖ r′), Inc_ram(r_o ‖ r′) (3 + 2·[U]); (5) Trees
   A, D = 4: the six offset bits (6); (6) DL-A: carry[3], …, carry[2 + L], then memory_access (L + 1); (7) register
   Twist: 4 (the RV64IMAC protocol's); (8) DL-C: static_trap, mem_fault, halt, we (4); (9) Shout tree: pc bits 1..w_f
   (w_f); then, for P ≠ 0, the RV64IMAC protocol's M and design C claims at their places (15 + n for the full set, fewer under the ROM specialization;
@@ -201,8 +201,8 @@ run or in a run whose gate covers the run's total (the tree σ-γ runs: loss 2, 
 coordinate count and ⌈log2⌉ of it in grinding. No new kind of site is added: every row of the table is an existing
 kind of fiat-shamir.md with its existing rule; J13.4's ledger checks each exactly.
 
-**ΣL (kind 1).** For a configuration (n, ℓ, ℓ′, P, w_f, L, n_P, n_T, v), with n_P and n_T the slots' logical sizes:
-  ΣL(kind 1) = ΣL_RV64IMAC(n, ℓ, ℓ′, P) + 2(w_f − 16) + [tree(D_S) − tree(16)] + 2(n_G^{kind 1} − n_G^{RV64IMAC})
+**ΣL (Jolt).** For a configuration (n, ℓ, ℓ′, P, w_f, L, n_P, n_T, v), with n_P and n_T the slots' logical sizes:
+  ΣL(Jolt) = ΣL_RV64IMAC(n, ℓ, ℓ′, P) + 2(w_f − 16) + [tree(D_S) − tree(16)] + 2(n_G^{Jolt} − n_G^{RV64IMAC})
                + 2(L − 20) + [committed]·(1 + 2 n_P) + [m_T ≥ 2]·(1 + 2 n_T) + A_sites,
 with ΣL_RV64IMAC and n_G^{RV64IMAC} the RV64IMAC protocol's,
 with tree(2^d) = 3(dn + d(d − 1)/2) + 2d (README 5.0; 15n + 40 − (12n + 26) = 3n + 14 for 17 ≤ w_f ≤ 29) and
@@ -220,7 +220,7 @@ the boundary's coordinates, the claim counts above (Mosaic, DL-A, DL-C, Shout, t
 the logical sizes, L, the register Twist's 7 rounds, ρ_z with its gate and γ's 4 elements, (r_f, r_o) with its gate and
 β's 3 elements, the second RAM tree with its leaf values sent once. At this revision it replays the **census data**
 through the recorder (`Recorder<Replay>`: the data's own draws, messages and grinding) and checks the data's runs, the
-recorder and the comparison's fault detection; recording the implemented kind-1 verifier site by site against the
+recorder and the comparison's fault detection; recording the implemented Jolt verifier site by site against the
 data (`prover::sites::{compare, check_runs}` around `prover::frontend::verify`) is still a test obligation
 (J16). A round message is the compressed polynomial over both fields (`sites::round_words`: d words; fpcheck's F_p
 rounds included, `fpcheck::verify`). The data is `ledger-jolt-census.json`,
@@ -231,7 +231,7 @@ first 28 are each for P = 0 without U and for the full set at
 - (w_f, L, n_P) = (21, 24, 29) (committed program) without trusted advice at n = 20;
 - a full-program shape (mode 0: w_f = 15, L = 20, no U, the trace slot alone) without trusted advice at
   n ∈ {12, 17, 20}.
-The 29th is **design C in kind 1**: (w_f, L, n_P, n_T) = (21, 24, 29, 22) at n = 20, the full set at ℓ = 14 with the pair table at
+The 29th is **design C in Jolt**: (w_f, L, n_P, n_T) = (21, 24, 29, 22) at n = 20, the full set at ℓ = 14 with the pair table at
 ℓ′ = 9. Throughout: A's sites at v = 1 and the default BitZ rule (recorded in each case header with ℓ′, the program
 mode and the trusted-advice flag). Design C's own sites are the RV64IMAC protocol's verbatim, which the ledger asserts
 with and without A's sites (J13.4: grid (b), and grid (c) at ℓ′ ∈ {L_MIN, n}); other BitZ profiles change only the M
@@ -253,20 +253,20 @@ against "claim_lists": the producing stage of the claim behind each γ, α and V
 `docs/security/artifacts/ledger_jolt.py` (output `ledger-jolt.json`,
 `ledger-jolt-census.json`, `sections/gen-jolt-totals.tex`, `sections/gen-jolt-headline.tex`,
 `sections/gen-jolt-backends.tex`, `sections/gen-jolt-whir-r.tex`) imports `ledger_rv64imac.py` unchanged and:
-- builds kind 1's sites from the RV64IMAC protocol's: Shout's w_f rounds and D_S tree, Next's μ and boundary, Mosaic's α and n_G (the
+- builds Jolt's sites from the RV64IMAC protocol's: Shout's w_f rounds and D_S tree, Next's μ and boundary, Mosaic's α and n_G (the
   J10.2 layout, without PI), L with the RAM group's two trees, the per-slot Mosaics over the logical slot sizes, and
-  (with `registry`) A's sites of J6.5 and J8.4 and the kind-1 claim counts of J13.3 (`mosaic_cpu`, DL-A's 1 + L + 2,
+  (with `registry`) A's sites of J6.5 and J8.4 and the Jolt claim counts of J13.3 (`mosaic_cpu`, DL-A's 1 + L + 2,
   Shout's count, the slot lists, in production order: "claim_lists");
-- asserts that **part B's sites** of kind 1 at the RV64IMAC protocol's table size (w_f = 15, w_pc = 16, full-program
+- asserts that **part B's sites** of Jolt at the RV64IMAC protocol's table size (w_f = 15, w_pc = 16, full-program
   mode, L = 20) differ from the RV64IMAC protocol's in exactly two sites (Shout's address rounds 16 → 15 and Mosaic's
   α, one Shout leaf fewer): ΣL − 2; with A's mandatory sites (the register Twist's seventh round, ρ_z, the final-RAM
-  point), kind 1 at that table is the RV64IMAC protocol's ΣL **+ n + v + 6** (asserted for 9 ≤ n ≤ 32 and
+  point), Jolt at that table is the RV64IMAC protocol's ΣL **+ n + v + 6** (asserted for 9 ≤ n ≤ 32 and
   v ∈ {1, 4, 12});
-- asserts, site for site, that outside the changed sites kind 1 is the RV64IMAC protocol (stage, role, loss, grinding,
+- asserts, site for site, that outside the changed sites Jolt is the RV64IMAC protocol (stage, role, loss, grinding,
   elements, freshness, field), and that every M and BitZ site is the RV64IMAC protocol's verbatim, for P = 0, every operation-set class and every
   ℓ, design C (every ℓ′ at ℓ ∈ {8, n − 2, n − 1}), 9 ≤ n ≤ 32, w_f ∈ {15, 21, 29}, full-program and committed modes,
   with and without the trusted-advice slot; so ledger_rv64imac.py's profile-range check (every admitted r₁ with the t rule,
-  215,171,004 runs) carries over to kind 1 unchanged;
+  215,171,004 runs) carries over to Jolt unchanged;
 - checks every site and every squeeze run within 2^-128 per query, exactly (per challenge set, grinding counted), on
   the grid: every w_f ∈ [8, 29] × the slot cases × 9 ≤ n ≤ 32 × L ∈ {17, 20, 32} × (P = 0 and the full set at
   ℓ ∈ {1, n − 5, n − 1}), the grid above (at L = 24), and A's sites with (v, L, U) ∈ {(1, 24, 2^25 bits), (4, 17, none),
@@ -306,5 +306,5 @@ against "claim_lists": the producing stage of the claim behind each γ, α and V
 states their lemmas: fetch parity (J9.1), committed Shout and the image term (J9.4, J9.5), the per-slot Mosaic
 (J10.4), the multi-slot composition with Premise K (J9.3), the layout and backend binding (J10.3). Its theorem audit
 lists every theorem and lemma of the report and how it applies to the Jolt-compatible parameter set (unchanged /
-applies per slot / amended / replaced in kind 1 / kind 0 only). A's and C's lemmas (eei.md's Jolt EEI section for
-kind 1, J8, J11, J12) are in the sections that follow it, `delta-jolt-eei.tex` and `delta-jolt-inlines.tex`.
+applies per slot / amended / replaced in Jolt / the historical RV64IMAC protocol only). A's and C's lemmas (eei.md's Jolt EEI section for
+Jolt, J8, J11, J12) are in the sections that follow it, `delta-jolt-eei.tex` and `delta-jolt-inlines.tex`.

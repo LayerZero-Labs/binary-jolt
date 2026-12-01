@@ -1,30 +1,9 @@
-//! RV64I decode and the binary-jolt micro-ROM.
-//!
-//! RV64IMAC (docs/rv64imac-plan.md, specs/binary-jolt/rv64imac.md; IALIGN = 16 for every image):
-//! the provable table is the halfword table of [`Rom::rv64imac`], one row per byte PC (2^16 rows,
-//! fetch index pc[0:16]). Even row k compiles the parcel at halfword k/2 with successor pc4 = k + 2
-//! (a compressed parcel, expanded by [`rvc`]) or k + 4 (a 32-bit instruction, which reads the next
-//! halfword, 0 past the image); an A instruction compiles to one row or to a micro-sequence in the
-//! odd rows ([`atomic`]). No PC or target is ever misaligned (`tmis` is 0 and unread) and register
-//! fields are 6 bits (x32..x63 are the sequences' virtual registers). Premises P2-P5
-//! ([`check_halfword`]) are checked fail-closed when the table is built ([`halfword`]). The table
-//! depends on the A mode (specs/binary-jolt/rv64imac.md C2, C8, part of the parameter set), and
-//! The RV64IMAC protocol proves both: under A mode 1 ([`Rom::rv64imac`], RV64A with the 8-byte reservation granule)
-//! A instructions compile to rows and micro-sequences, under A mode 0 ([`Rom::rv64imc`]) A words are
-//! illegal (cause 2). The RV64IMAC prover and verifier refuse the word table ([`Rom::admit`]).
-//!
-//! The BitZ word table of [`Rom::new`] stays as a test oracle only: row k is the phase-0 row of the
-//! T72 one-cycle table for instruction word k at byte PC 4k
-//! (`onecycle_microcode.compile_instruction(words[k], 4k)[0]`), with fetch index pc[2:16]; the RV64IMAC protocol does
-//! not prove it. Router selectors `q_kind`, `q_st` and `q_ld` are separate table columns read only by
+//! Decode guest instructions into datapath control rows.
 //! the Routers; `nphase` is 0 on every row and is not stored.
 
 pub mod atomic;
-pub mod halfword;
 pub mod rvc;
 
-pub use halfword::{check as check_halfword, check_domain, check_p2 as check_p2_halfword, check_p3, check_p4, check_p5, ImageError};
-pub use halfword::{MAX_SEQUENCE, ROWS as HALFWORD_ROWS};
 
 /// 2^16-byte code image: 2^14 little-endian words (one word-table row per word).
 pub const ROM_WORDS: usize = 1 << 14;
@@ -470,12 +449,6 @@ impl RomRow {
 }
 
 /// Fail closed on a table that breaks the public-ROM lemma of [`RomRow::b_cases_exclusive`].
-fn assert_b_cases_exclusive(rows: &[RomRow]) {
-    if let Some(k) = rows.iter().position(|r| !r.b_cases_exclusive()) {
-        panic!("ROM row {k} sets both br_eq and use_imm");
-    }
-}
-
 /// Universal shift kind index of a shift operation (onecycle_router.KINDS).
 fn shift_kind(op: Op) -> Option<(u8, bool)> {
     use Op::*;
@@ -680,52 +653,7 @@ pub fn m_row(m: MInst, pc: u32) -> RomRow {
     }
 }
 
-/// Premise P2 (M2, review findings 1, 7), fail closed, per word class:
-/// - every row: mop has at most one bit set and bits 13..15 are 0;
-/// - a non-M word (illegal words and the zero padding included) keeps its base row (mop = 0);
-/// - an M word is the M row, field by field: live = last = 1, use_imm = 1, imm = 2^64 - 1,
-///   ra1 = rs2, ra2 = rs1, wd = rd, every other flag 0 (strap, sub, sgn, br_eq, control, memory),
-///   scause = 0, mode = 0, pc4 = pc + 4, target = 0, no Router selector, and mop = e_op (the
-///   [`MOp::MOP_ORDER`] bit of its decoded operation) if rd != x0, mop = 0 if rd = x0.
-pub fn check_p2(words: &[u32], rows: &[RomRow]) -> Result<(), String> {
-    for (k, (&raw, r)) in words.iter().zip(rows).enumerate() {
-        let pc = 4 * k as u32;
-        if r.mop.count_ones() > 1 || r.mop >> 13 != 0 {
-            return Err(format!("ROM row {k}: mop is not one-hot over 13 operations"));
-        }
-        match MOp::decode(raw) {
-            None => {
-                if r.mop != 0 || r.m.is_some() || *r != compile_base(raw, pc) {
-                    return Err(format!("ROM row {k}: a non-M word must keep its base row"));
-                }
-            }
-            Some(op) => {
-                let d = decode(raw);
-                let want_mop = if d.rd != 0 { 1u16 << MOP_BITS[op as usize] } else { 0 };
-                let ok = r.flags == flag::LIVE | flag::LAST | flag::USE_IMM
-                    && r.imm == u64::MAX
-                    && (r.ra1, r.ra2, r.wd) == (d.rs2, d.rs1, d.rd)
-                    && r.scause == 0
-                    && r.mode == 0
-                    && r.pc4 == pc + 4
-                    && r.target == 0
-                    && (r.q_kind, r.q_st, r.q_ld) == (0, 0, 0)
-                    && r.mop == want_mop
-                    && r.m == Some(MInst { op, rd: d.rd, rs1: d.rs1, rs2: d.rs2 });
-                if !ok {
-                    return Err(format!("ROM row {k}: an M word must compile to its M row"));
-                }
-            }
-        }
-    }
-    Ok(())
-}
-
-/// The mop bit of each [`MOp`] (indexed by the enum's declaration order Mul, Mulh, Mulhsu, Mulhu,
-/// Div, Divu, Rem, Remu, Mulw, Divw, Divuw, Remw, Remuw), M2's order: MUL 0, MULH 1, MULHSU 2,
-/// MULHU 3, MULW 4, DIV 5, DIVU 6, REM 7, REMU 8, DIVW 9, DIVUW 10, REMW 11, REMUW 12. The one
-/// explicit table between the two orders (review finding 2): `mop_bit` and `from_mop`
-/// are defined from it and `MOP_ORDER` is its inverse (checked by a test).
+/// Bit index of each M operation in the circuit selector.
 pub const MOP_BITS: [u32; 13] = [0, 1, 2, 3, 5, 6, 7, 8, 4, 9, 10, 11, 12];
 
 /// The op-set mask of every M operation (bits 0..12 of `mop`).
@@ -735,110 +663,16 @@ fn align_masks(width: u32) -> u32 {
     (if width >= 2 { flag::M1 } else { 0 }) | (if width >= 4 { flag::M2 } else { 0 }) | (if width >= 8 { flag::M3 } else { 0 })
 }
 
-/// Why the RV64IMAC prover and verifier refuse an image outside the domain of its A mode ([`check_domain`]).
-pub const OUTSIDE_DOMAIN: &str = "the image is outside the domain of its A mode (more than 2^14 words, or A parcels needing more than the 2^15 odd rows)";
-
-/// The A mode of a halfword table (specs/binary-jolt/rv64imac.md C8): a byte of the parameter set.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[repr(u8)]
-pub enum AMode {
-    /// A mode 0: every A word is an illegal instruction (cause 2): RV64IMC.
-    Illegal = 0,
-    /// A mode 1: RV64A (Zaamo, Zalrsc) with the aligned 8-byte reservation granule (C1, Sail's rule):
-    /// AMOSWAP rows and micro-sequences in the odd rows.
-    Rv64a = 1,
-}
-
-/// How a table maps PCs to rows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Layout {
-    /// BitZ (RV64IM, IALIGN = 32): 2^14 rows, row k at byte PC 4k, fetch index pc[2:16]. A test
-    /// oracle in the RV64IMAC protocol, never proved.
-    Word,
-    /// RV64IMAC (RV64IMAC, IALIGN = 16): 2^16 rows, row k at byte PC k, fetch index pc[0:16]
-    /// ([`Rom::rv64imac`]). The table the RV64IMAC protocol proves.
-    Halfword,
-    /// J2, execute-only (`crate::jolt_eei`): the Jolt-compatible table of a Jolt guest's code image, row k
-    /// at byte PC 0x8000_0000 + 2k ([`Rom::jolt`]). Never proved: the RV64IMAC protocol refuses it ([`JOLT_EXECUTE_ONLY`]).
-    Jolt,
-}
-
-/// Why the RV64IMAC prover and verifier refuse a word table: it is the BitZ oracle.
-pub const WORD_TABLE: &str = "the word table (IALIGN = 32) is a test oracle: the RV64IMAC protocol proves the halfword table";
-
-/// Why the RV64IMAC prover and verifier refuse a Jolt table ([`Layout::Jolt`]): the Jolt-compatible mode is execute-only.
-pub const JOLT_EXECUTE_ONLY: &str = "Jolt-compatible images (jolt_eei) are execute-only: the RV64IMAC protocol proves the halfword table of its own EEI";
-
 /// Byte PC of row 0 of a Jolt table (Jolt's RAM_START_ADDRESS, where guest code is linked).
 pub const JOLT_BASE: u64 = 0x8000_0000;
 
-/// The public table of a program image (zero-padded to 2^14 words). Its fields are only set by
-/// the constructors, so the layout always matches the rows.
+/// Decoded guest instructions, indexed by halfword offset.
 pub struct Rom {
     words: Vec<u32>,
     rows: Vec<RomRow>,
-    layout: Layout,
-    /// The halfword table's A mode (`Illegal` for the word table, where A words are illegal too).
-    a_mode: AMode,
-    /// Even PCs whose 32-bit parcel decodes as A (halfword table; 0 for the word table).
-    a_parcels: usize,
 }
 
 impl Rom {
-    /// The BitZ word table: compiles every row, including illegal-word and zero-padding rows, and
-    /// panics if any row breaks the public-ROM lemma (prover and verifier build the same table).
-    pub fn new(words: &[u32]) -> Rom {
-        assert!(words.len() <= ROM_WORDS, "at most 2^14 instruction words");
-        let mut w = words.to_vec();
-        w.resize(ROM_WORDS, 0);
-        let rows: Vec<RomRow> = w.iter().enumerate().map(|(k, &raw)| compile(raw, 4 * k as u32)).collect();
-        assert_b_cases_exclusive(&rows);
-        if let Err(e) = check_p2(&w, &rows) {
-            panic!("{e}");
-        }
-        Rom { words: w, rows, layout: Layout::Word, a_mode: AMode::Illegal, a_parcels: 0 }
-    }
-
-    /// The RV64IMAC halfword table of an image (A mode 1: AMOSWAP rows and micro-sequences), for
-    /// images with A instructions; an image outside A mode 1's domain is an error.
-    pub fn rv64imac(words: &[u32]) -> Result<Rom, ImageError> {
-        Rom::halfword(words, AMode::Rv64a)
-    }
-
-    /// The halfword table under A mode 0, where every A word is the illegal row (RV64IMC). Every
-    /// image of at most 2^14 words has one.
-    pub fn rv64imc(words: &[u32]) -> Result<Rom, ImageError> {
-        Rom::halfword(words, AMode::Illegal)
-    }
-
-    /// The halfword table of an image under A mode `a` (the 2^14 little-endian words, so the
-    /// program-image digest is unchanged; [`halfword`]). An error, never a panic, for any image:
-    /// more than 2^14 words, A parcels needing more than the 2^15 odd rows (A mode 1, outside the
-    /// image domain), or a row breaking the public-ROM lemma or P2-P5 (a compiler defect).
-    pub fn halfword(words: &[u32], a: AMode) -> Result<Rom, ImageError> {
-        check_domain(words, a)?;
-        let mut w = words.to_vec();
-        w.resize(ROM_WORDS, 0);
-        let rows = halfword::compile(&w, a)?;
-        if let Some(k) = rows.iter().position(|r| !r.b_cases_exclusive()) {
-            return Err(ImageError::Premise(format!("ROM row {k} sets both br_eq and use_imm")));
-        }
-        // The Router selector columns Shout reads: q_kind and q_ld are 8 columns (u8), q_st 4.
-        if let Some(k) = rows.iter().position(|r| r.q_st >> 4 != 0) {
-            return Err(ImageError::Premise(format!("ROM row {k} selects a store kind outside the 4 store columns")));
-        }
-        halfword::check(&w, &rows).map_err(ImageError::Premise)?;
-        let a_parcels = halfword::a_parcels(&w);
-        Ok(Rom { words: w, rows, layout: Layout::Halfword, a_mode: a, a_parcels })
-    }
-
-    /// J2's execute-only Jolt table ([`Layout::Jolt`]) of a code image whose little-endian `words` start at
-    /// [`JOLT_BASE`] (`crate::jolt_eei`): row k compiles the parcel at byte PC `JOLT_BASE + 2k` by the A mode 0
-    /// rule of the halfword table (an RV64IC parcel or M word to its RV64IMAC row with pc4 = pc + 2 or pc + 4, the
-    /// upper half read as 0 past the image; every other parcel to the illegal row, `strap` with cause 2). The
-    /// Jolt EEI runs its own semantics on the `strap` rows (ECALL, EBREAK, A, CSR, MRET, Jolt's 0x5B and inline
-    /// instructions). The RV64IMAC prover, verifier and statement refuse it ([`JOLT_EXECUTE_ONLY`]). An image whose
-    /// rows' successors would not fit 32 bits (pc4) is an error.
     pub fn jolt(words: &[u32]) -> Result<Rom, String> {
         let bytes = 4 * words.len() as u64;
         if JOLT_BASE + bytes + 4 > 1 << 32 {
@@ -846,10 +680,10 @@ impl Rom {
         }
         let parcel = |pc: u64| words.get((pc / 4) as usize).map_or(0, |&w| (w >> (8 * (pc & 2))) as u16);
         let rows = (0..bytes).step_by(2).map(|pc| jolt_row(parcel(pc), parcel(pc + 2), (JOLT_BASE + pc) as u32)).collect();
-        Ok(Rom { words: words.to_vec(), rows, layout: Layout::Jolt, a_mode: AMode::Illegal, a_parcels: 0 })
+        Ok(Rom { words: words.to_vec(), rows })
     }
 
-    /// The 2^14 image words (the program-image digest's input).
+    /// The guest code image.
     #[inline]
     pub fn words(&self) -> &[u32] {
         &self.words
@@ -859,103 +693,6 @@ impl Rom {
     #[inline]
     pub fn rows(&self) -> &[RomRow] {
         &self.rows
-    }
-
-    #[inline]
-    pub fn layout(&self) -> Layout {
-        self.layout
-    }
-
-    /// Why the RV64IMAC protocol does not prove this table, if it does not: a word table (the BitZ
-    /// oracle). Both A modes of the halfword table are proved. Prover and verifier compute it from
-    /// their own table.
-    pub fn refusal(&self) -> Option<&'static str> {
-        match self.layout {
-            Layout::Word => Some(WORD_TABLE),
-            Layout::Halfword => None,
-            Layout::Jolt => Some(JOLT_EXECUTE_ONLY),
-        }
-    }
-
-    /// The image domain rule of the table's A mode ([`check_domain`]) on its image: always holds for a
-    /// constructed table (the constructors check it first); [`Rom::admit`] re-runs it. A Jolt table has no
-    /// RV64IMAC domain (its refusal is [`JOLT_EXECUTE_ONLY`]).
-    pub fn domain(&self) -> Result<(), ImageError> {
-        match self.layout {
-            Layout::Jolt => Ok(()),
-            _ => check_domain(&self.words, self.a_mode),
-        }
-    }
-
-    /// Whether the RV64IMAC prover and verifier take this table, the one check both run before anything
-    /// is proved (`Public::check`, `Statement::new`): the image is in the domain of the table's A mode
-    /// ([`OUTSIDE_DOMAIN`]), then the table is not the word-table oracle ([`Rom::refusal`]).
-    pub fn admit(&self) -> Result<(), &'static str> {
-        self.domain().map_err(|_| OUTSIDE_DOMAIN)?;
-        self.refusal().map_or(Ok(()), Err)
-    }
-
-    /// The table's A mode (the parameter-set byte, C8).
-    pub fn a_mode(&self) -> AMode {
-        self.a_mode
-    }
-
-    /// Whether the RV64IMAC protocol proves this table ([`Rom::refusal`]).
-    pub fn provable(&self) -> bool {
-        self.refusal().is_none()
-    }
-
-    /// Even PCs whose 32-bit parcel decodes as A, including parcels that start inside another
-    /// instruction or in data (0 for the word table); under A mode 0 they are illegal rows.
-    pub fn a_parcels(&self) -> usize {
-        self.a_parcels
-    }
-
-    /// The byte PC of row `k`.
-    #[inline]
-    pub fn row_pc(&self, k: usize) -> u32 {
-        match self.layout {
-            Layout::Word => 4 * k as u32,
-            Layout::Halfword => k as u32,
-            Layout::Jolt => (JOLT_BASE + 2 * k as u64) as u32,
-        }
-    }
-
-    /// The 16-bit parcel at even byte PC `pc` (0 past the image).
-    pub fn parcel(&self, pc: u32) -> u16 {
-        let at = match self.layout {
-            Layout::Jolt => (pc as u64).wrapping_sub(JOLT_BASE) as usize,
-            _ => pc as usize,
-        };
-        halfword::parcel(&self.words, at)
-    }
-
-    /// Rows that belong to an A micro-sequence outside the guest PCs (the live odd rows).
-    pub fn sequence_rows(&self) -> usize {
-        match self.layout {
-            Layout::Word | Layout::Jolt => 0,
-            Layout::Halfword => self.rows.iter().skip(1).step_by(2).filter(|r| r.has(flag::LIVE)).count(),
-        }
-    }
-
-    #[inline]
-    pub fn row(&self, k: usize) -> &RomRow {
-        &self.rows[k]
-    }
-
-    /// The image's set of M operations (ROM specialization): the OR of every ROM row's `mop`
-    /// field, a mask over the M2 bit order ([`MOP_ALL`] is every operation). Public: prover and
-    /// verifier compute it from the program image. Words with rd = x0 (mop = 0) contribute
-    /// nothing; dead code contributes.
-    pub fn m_ops(&self) -> u16 {
-        self.rows.iter().fold(0, |acc, r| acc | r.mop)
-    }
-
-    /// RV64M instructions of the image as (byte PC, instruction), ascending. In the halfword table
-    /// every 32-bit parcel that decodes as M counts, including ones that start inside another
-    /// instruction (plan Q7).
-    pub fn m_instructions(&self) -> impl Iterator<Item = (u32, MInst)> + '_ {
-        self.rows.iter().enumerate().filter_map(|(k, r)| r.m.map(|m| (self.row_pc(k), m)))
     }
 }
 

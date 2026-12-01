@@ -425,7 +425,7 @@ pub struct Machine<'a> {
     pub digest: TraceDigest,
     /// The doublewords the last [`Machine::step`] changed, ascending: (address, value before, value after), as a load
     /// sees them. These are exactly the digest's memory terms of that step, so a caller can rebuild the digest without
-    /// diffing RAM (J4x leaves out the vr40 term: kind 1 has no instruction temporary). Emptied at every step.
+    /// diffing RAM (J4x leaves out the vr40 term: Jolt has no instruction temporary). Emptied at every step.
     pub stores: Vec<(u64, u64, u64)>,
     /// Doublewords stored in the current step, with their value before it (as a load sees it).
     journal: Vec<(u64, u64)>,

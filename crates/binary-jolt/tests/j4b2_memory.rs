@@ -1,4 +1,4 @@
-//! J4b2, J9.4's obligation: Shout kind 1's peak prover memory at w_f = 21 and at the
+//! J4b2, J9.4's obligation: Shout Jolt's peak prover memory at w_f = 21 and at the
 //! largest admitted w_f = 29 (the streamed table and the factored eq table of r_k), with its time. Ignored by default;
 //! run on an otherwise idle host:
 //!

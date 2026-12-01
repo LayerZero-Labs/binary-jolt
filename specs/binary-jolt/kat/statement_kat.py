@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Known-answer values for the Jolt kind-1 statement encoding (specs/binary-jolt/jolt.md J4.3).
+"""Known-answer values for the Jolt statement encoding (specs/binary-jolt/jolt.md J4.3).
 
 Independent of the Rust code: digest_framed(tag, parts) = SHA3-256 over (u64_le(len x) || x) for x in [tag] ++ parts,
 which is `crates/binary-jolt/src/statement.rs` `digest_framed` with jolt-transcript's default digest hash (SHA3-256).

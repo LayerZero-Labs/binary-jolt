@@ -142,8 +142,8 @@ impl Layout {
         Ok(Layout(slots))
     }
 
-    /// The RV64IMAC protocol's layout: the trace slot alone, 2^log_carriers carriers made per proof. The size is a `u32`, so a caller
-    /// converts it explicitly and fails closed on a larger one ([`seam::trace_log_carriers`]); no backend admits a
+    /// A layout with the trace slot alone, 2^log_carriers carriers made per proof. The size is a `u32`, so a caller
+    /// converts it explicitly and fails closed on a larger one; no backend admits a
     /// slot above 2^[`MAX_LOG_CARRIERS`].
     pub fn trace(log_carriers: u32) -> Self {
         Layout(vec![SlotSpec { id: TRACE, role: Role::Trace, lifetime: Lifetime::Proof, log_carriers, live_carriers: None }])
@@ -645,7 +645,7 @@ pub trait Pcs: Sized + 'static {
     fn decode(vk: &Self::VerifierKey, slot: SlotId, bytes: &[u8]) -> PcsResult<Self::Commitment>;
 
     /// Checks a precommitment handed to the prover against this key: its commitment is one this key opens for the
-    /// slot (role, row and rate) and its prover data is that commitment's. The kind-1 prover calls it before its
+    /// slot (role, row and rate) and its prover data is that commitment's. The Jolt prover calls it before its
     /// transcript exists (`prover::e2e`); the seam calls it again before its first precommitment absorb, for every
     /// other caller. A precommitment this key's set does not open at that role, row and rate is refused here with a
     /// typed error, not inside its opening; one made under another set that opens it identically (WHIR: the uniform

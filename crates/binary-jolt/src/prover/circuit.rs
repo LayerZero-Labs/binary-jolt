@@ -1,4 +1,4 @@
-//! The kind-1 circuits of a parameter set and the normative kind-1 data (specs/binary-jolt/jolt.md
+//! The Jolt circuits of a parameter set and the normative Jolt data (specs/binary-jolt/jolt.md
 //! J4.1 item 6, J4.4, pinned at the spec @ 03251a405): the CPU circuit instantiated from the parametric
 //! description for (L, w_pc), the M circuit for the operation set P, their column maps, the circuit manifest digest,
 //! and the claim manifest (with the instance's `layout.json`, the **block manifest** the census checks).
@@ -15,21 +15,21 @@ pub struct ClaimId {
     pub by: String,
 }
 
-/// The ordered claim lists of kind 1 (J4.4: normative, with `ledger-jolt.json`): per consumer (`mosaic`, `shout`,
+/// The ordered claim lists of Jolt (J4.4: normative, with `ledger-jolt.json`): per consumer (`mosaic`, `shout`,
 /// `dl_a`, `dl_b`, `dl_c`, `register`, `slot.program`, `slot.trusted`, ...), its claims in production order.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ClaimManifest {
     pub lists: Vec<(String, Vec<ClaimId>)>,
 }
 
-/// The circuits of a kind-1 parameter set.
+/// The circuits of a Jolt parameter set.
 pub struct CircuitsJ {
     pub cpu: Circuit,
     pub map: ColumnMap,
     /// The RV64IMAC protocol's M circuit specialized to P (`Circuit::m_table_for`), and its map.
     pub m: Circuit,
     pub mmap: ColumnMap,
-    /// J4.1 item 6's kind-1 digest.
+    /// J4.1 item 6's Jolt digest.
     pub manifest: [u8; 32],
     pub claims: ClaimManifest,
 }
@@ -43,7 +43,7 @@ impl ClaimManifest {
     /// J13.3's lists for the CPU instance (L, w_pc) and an operation set (P = 0 or not), from the generator's block
     /// manifest (`crate::circuit::jolt::claim_lists`, equal to ledger-jolt.json's lists at the fixture shapes). Each
     /// claim's `on` is the ledger's identifier and `by` the pool tag of the stage that pushes it.
-    pub fn kind1(l_ram: usize, w_pc: usize, p_nonzero: bool) -> ClaimManifest {
+    pub fn for_program(l_ram: usize, w_pc: usize, p_nonzero: bool) -> ClaimManifest {
         let mut all = crate::circuit::jolt::claim_lists(l_ram, w_pc);
         let tag = if p_nonzero { "Pfull" } else { "P0" };
         let lists = CONSUMERS
@@ -83,6 +83,6 @@ impl CircuitsJ {
         let m = Circuit::m_table_for(n, ops);
         let mmap = ColumnMap::new(&m);
         let manifest = crate::circuit::jolt::circuit_manifest_digest(l, w, &cpu.manifest_digest, &m.manifest_digest);
-        Ok(CircuitsJ { cpu, map, m, mmap, manifest, claims: ClaimManifest::kind1(l, w, ops != 0) })
+        Ok(CircuitsJ { cpu, map, m, mmap, manifest, claims: ClaimManifest::for_program(l, w, ops != 0) })
     }
 }

@@ -226,7 +226,7 @@ at most $2^{32}$ cells, and its class $(L_E,w=\lceil\log_2W\rceil)$ has a certif
 certificate pins the class's \emph{suffix}, planned from $2^w$ physical cells, the role-free envelope
 prefix and the singleton envelope row's ring dimensions, so one certificate serves every layout of the
 class; each layout derives its own root plan at 129. The checkers are \path{grouped_class},
-\path{grouped_class_of_sizes} (Rust) and an independent check in the grouped ledger. Kind~1 (Jolt ELFs) needs 13 classes
+\path{grouped_class_of_sizes} (Rust) and an independent check in the grouped ledger. Jolt guest ELFs needs 13 classes
 (12 under the cap), arbitrary sizes with $k\le3$ need 36 (33 under the cap), with $k\le4$ 45.
 A layout the rule refuses, in particular one with a trace of $2^{32}$ carriers (a common witness above
 $2^{32}$ cells), is refused by the grouped backend; opening it one slot per opening (the trace by its

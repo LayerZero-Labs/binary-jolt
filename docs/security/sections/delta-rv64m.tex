@@ -8,7 +8,7 @@ specialization of the M circuit to the image's operation set (the \emph{ROM spec
 Section~\ref{sec:mext-rom}), with the implementation floor $\ell\ge8$. The M table's product relation is proved by
 BitZ (Section~\ref{sec:bitz}). Everything in Sections~\ref{sec:model}--\ref{sec:changes} not named below is
 unchanged. Security target: unchanged (Section~\ref{sec:verdict}), with the ISA extension M in scope. The RV64IMAC
-protocol (Section~\ref{sec:rv64imac}), kind~0 and kind~1 (Section~\ref{sec:kind1}) keep the M stages verbatim.
+protocol (Section~\ref{sec:rv64imac}), the historical RV64IMAC protocol and Jolt (Section~\ref{sec:kind1}) keep the M stages verbatim.
 
 Three features shape the M Router's stages. \emph{Coverage is folded into the M Router}: CPU Spartan's claim on
 $\mathrm{mcov}$ is the Router's last input, coverage has no sumcheck and no message of its own, and Trees~M runs one
@@ -362,7 +362,7 @@ Router's summand), \ref{lem:mcover} (Trees~M, whose weighted root also checks DL
 claim $\tilde G(r_G)=v_G$, $r_G\in\K^{n_G}$, remains, which is the opening's width-1 claim.
 \end{proof}
 $\Sigma L$ has closed forms per protocol: Section~\ref{sec:rv64imac} (the RV64IMAC protocol) and
-Section~\ref{sec:kind1} (kind~1). For every $P\ne0$ it is the full operation set's minus $4[P$ has no division$]$.
+Section~\ref{sec:kind1} (Jolt). For every $P\ne0$ it is the full operation set's minus $4[P$ has no division$]$.
 
 \subsection{EEI cross-reference}\label{sec:mext-eei}
 
@@ -456,7 +456,7 @@ $232\cdot2^n+416\cdot2^\ell$, and PI starts at the next multiple of $2^{10}$, so
 $|G|_{\rm used}=232\cdot2^n+416\cdot2^\ell+1024$ for $\ell\ge5$, with gaps of 192, 384, 768 and 512 bits before PI
 for $\ell=1..4$. The gaps change no $n_G$ (all such $\ell$ are $\le n-5$) and the implementation's $\ell\ge8$ never
 has one. So $n_G=n+8+[\ell\ge n-4]$ and $N=2^{n_G-7}$; for $P=0$, $n_G=n+8$. The layout does not depend on $P\ne0$.
-Kind~1's layout of $G$ is J10.2's (Section~\ref{sec:kind1}).
+Jolt's layout of $G$ is J10.2's (Section~\ref{sec:kind1}).
 For $n\in\{17,\dots,24\}$, $N\in\{2^{18},\dots,2^{26}\}$, and every such row is certified (\texttt{wide-c-v1},
 $C=256$ up to $2^{23}$, $512$ at $2^{24}$, $1024$ at $2^{25}$ and $2^{26}$; every SIS instance $\ge169.07$; every PCS
 address $\le2^{-128}$, Table~\ref{tab:pcs-summary} and the PCS site ledger at $2^{26}$: 554 sites, error

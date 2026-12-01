@@ -1,5 +1,5 @@
 //! The Jolt statement binding (specs/binary-jolt/jolt.md J4, J13.1): the parameter-set identity
-//! with the EEI kind and backend bytes (J4.1), the kind-1 program key digest (J4.2), the 32-byte kind-1 statement
+//! with the EEI identifier and backend bytes (J4.1), the Jolt program key digest (J4.2), the 32-byte Jolt statement
 //! digest (J4.3) and the trusted-advice commitment digest (J4.3 item 7). Every digest is
 //! `crate::statement::digest_framed` (the tag framed like every part).
 //!
@@ -8,7 +8,7 @@
 
 use crate::statement::{digest_framed, PcsIdentity};
 use crate::prover::params::{Backend, ProgramKey, ProgramMode, ProofParams, Refusal};
-use crate::prover::{EEI_KIND, SPEC_VERSION};
+use crate::prover::{JOLT_EEI_ID, SPEC_VERSION};
 
 /// Tags (J4.1-J4.3, J10.3).
 pub const TAG_PARAMETER_SET: &[u8] = b"magnetar/jolt/parameter-set";
@@ -36,18 +36,18 @@ pub struct JoltParameterSet {
 }
 
 impl JoltParameterSet {
-    /// The 32-byte parameter-set identity (J4.1). Kind 1 admits only A mode 1 (item 4).
+    /// The 32-byte parameter-set identity (J4.1). Jolt admits only A mode 1 (item 4).
     pub fn identity(&self) -> Result<[u8; 32], Refusal> {
         let p = &self.params;
         if p.a_mode != 1 {
-            return Err(Refusal { row: "J4.1", why: format!("kind 1 admits only A mode 1, not {}", p.a_mode) });
+            return Err(Refusal { row: "J4.1", why: format!("the guest protocol admits only A mode 1, not {}", p.a_mode) });
         }
         p.bitz.check().map_err(|_| Refusal { row: "J4.1", why: "unspecified BitZ profile".into() })?;
         Ok(digest_framed(
             TAG_PARAMETER_SET,
             &[
                 SPEC_VERSION,
-                &[EEI_KIND],
+                &[JOLT_EEI_ID],
                 &(p.n as u64).to_le_bytes(),
                 &(p.l_ram as u64).to_le_bytes(),
                 &(p.l as u64).to_le_bytes(),
@@ -64,7 +64,7 @@ impl JoltParameterSet {
     }
 }
 
-/// The kind-1 statement's public values (J4.3 items 3-8).
+/// The Jolt statement's public values (J4.3 items 3-8).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct JoltStatement {
     pub inputs: Vec<u8>,
@@ -99,7 +99,7 @@ pub fn program_image_digest(bytes: &[u8], text_start: u64, text_end: u64, entry:
     )
 }
 
-/// The kind-1 program key digest (J4.2), `TAG_PROGRAM_KEY` over one framed part per field: (1) the mode byte;
+/// The Jolt program key digest (J4.2), `TAG_PROGRAM_KEY` over one framed part per field: (1) the mode byte;
 /// (2) full mode: the program image digest ([`program_image_digest`], one part); committed mode: C_P's canonical
 /// encoding (the backend's own, J10.3: no Jolt backend byte, which the parameter set binds), text_start, text_end,
 /// `e_entry` (four parts); (3) program_size and the six raw `MemoryConfig` maxima in J14.1's order (Π3, Π4; seven
@@ -142,7 +142,7 @@ pub fn trusted_advice_digest(backend: Backend, encoding: &[u8]) -> [u8; 32] {
     digest_framed(TAG_TRUSTED_ADVICE, &[&[backend as u8], encoding])
 }
 
-/// The 32-byte kind-1 statement digest the transcript's instance absorbs (J4.3, J13.1 item 1).
+/// The 32-byte Jolt statement digest the transcript's instance absorbs (J4.3, J13.1 item 1).
 pub fn statement_digest(identity: &[u8; 32], key: &[u8; 32], s: &JoltStatement) -> [u8; 32] {
     let flag = s.trusted_advice.is_some() as u8;
     let ct: &[u8] = s.trusted_advice.as_ref().map_or(&[], |d| &d[..]);

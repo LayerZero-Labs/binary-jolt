@@ -12,16 +12,16 @@ use crate::jolt_eei::layout::Layout;
 use crate::jolt_eei::machine::TraceDigest;
 use crate::jolt_eei::Fixture;
 use crate::mtable;
-use crate::router::kind1::FetchTable;
+use crate::router::rows::FetchTable;
 
-/// The parameter set's choices the run does not make (J4.1): the BitZ profile and the backend. Kind 1's A mode is 1.
+/// The parameter set's choices the run does not make (J4.1): the BitZ profile and the backend. Jolt's A mode is 1.
 #[derive(Clone, Copy, Debug)]
 pub struct RunOptions {
     pub bitz: Profile,
     pub backend: Backend,
 }
 
-/// An honest kind-1 run and its proof parameters. The statement (J4.3) is the caller's: inputs = the fixture's,
+/// An honest Jolt run and its proof parameters. The statement (J4.3) is the caller's: inputs = the fixture's,
 /// outputs and p = `honest.outputs` and `honest.panic`, d_U = `honest.d_u`, C_T from the trusted advice (J4c).
 #[derive(Clone, Debug)]
 pub struct HonestRun {
@@ -157,7 +157,7 @@ pub fn entry_ram(loaded: &[(u64, Vec<u8>)], layout: &Layout, input: &[u8], trust
     ram
 }
 
-/// An honest kind-1 run and its least admitted parameters (J2.3, J14.2), over any code table and regions.
+/// An honest Jolt run and its least admitted parameters (J2.3, J14.2), over any code table and regions.
 #[derive(Clone, Debug)]
 pub struct HonestJ {
     /// The run, padded with the stall to T = 2^n cycles.

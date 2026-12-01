@@ -1,4 +1,4 @@
-//! The fast prover of RAM Twist kind 1 (jolt.md J6.5; the protocol, its verifier and the dense reference prover that
+//! The fast prover of RAM Twist Jolt (jolt.md J6.5; the protocol, its verifier and the dense reference prover that
 //! defines the bytes are `crate::prover::ram::twist1`). The stage calls it through
 //! `prover::stage::ram` (J4a).
 //!
@@ -54,9 +54,9 @@ pub(crate) fn prove<P: ProverTr + ?Sized>(tw: &Twist1, tr: &mut P, trace: &Trace
         && trace.m0.iter().all(|&(k, _)| k >> l == 0)
         && trace.m0.windows(2).all(|w| w[0].0 < w[1].0);
     if !ok {
-        return Err(Error::Witness("RAM Twist kind 1: shapes"));
+        return Err(Error::Witness("RAM Twist: shapes"));
     }
-    let mut ph = Phases::new("ram twist kind 1");
+    let mut ph = Phases::new("guest RAM Twist");
     // M0's nonzero words, ascending.
     let m0: Vec<(u64, u64)> = trace.m0.iter().copied().filter(|w| w.1 != 0).collect();
 

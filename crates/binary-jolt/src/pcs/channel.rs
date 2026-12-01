@@ -226,7 +226,7 @@ fn note_vacuous(check: &impl Fn(&[u8], &[u8]) -> bool, absorbed: &[u8], hint: &[
 }
 
 /// Test-only: the operations on the PCS's transcripts while a test records them (the transcript-prefix vectors), per
-/// transcript and in order. Kind 1's prover and verifier run on the worker pool, so the log is process-wide: one
+/// transcript and in order. Jolt's prover and verifier run on the worker pool, so the log is process-wide: one
 /// recording at a time, and the test picks its own transcripts out of it.
 #[cfg(test)]
 pub(crate) mod record {

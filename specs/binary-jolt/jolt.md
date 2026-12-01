@@ -1,7 +1,7 @@
-# Jolt compatibility (kind 1)
+# Jolt guest execution protocol
 
 Status: research prototype, not admitted: no production admission, QROM, hiding or new security parameter is claimed.
-This specification covers Jolt guest ELFs under EEI kind 1. The base reductions are specified in [RV64IMAC](rv64imac.md).
+This specification covers Jolt guest ELFs in the Jolt execution environment. The base reductions are specified in [RV64IMAC](rv64imac.md).
 J15 lists the open items; none changes a site or a constraint of this text.
 
 **Citations.** Unprefixed paths are this repository. `jolt:` is a16z/jolt at the pin
@@ -12,8 +12,8 @@ the tested programs. Where this spec and the executor differ, the spec names the
 
 ## J0. Summary
 
-- **Spec version** `magnetar/jolt`, separator `magnetar/jolt/1`. The parameter-set identity includes EEI kind 1 and the PCS backend byte.
-- **EEI kind 1** (J5): Jolt's tracer at the pin, bit-exact at instruction boundaries, on Jolt's memory layout from a
+- **Spec version** `magnetar/jolt`, separator `magnetar/jolt/1`. The parameter-set identity includes the fixed EEI identifier 1 and the PCS backend byte.
+- **Guest semantics** (J5): Jolt's tracer at the pin, bit-exact at instruction boundaries, on Jolt's memory layout from a
   per-program `MemoryConfig`; every condition under which the tracer panics is unsatisfiable; the statement is read
   from final RAM as Jolt's verifier reads it.
 - **RAM** (J6): one window of 2^L words from `io_start`, addresses biased in the ROM immediates; a per-cycle region
@@ -77,10 +77,10 @@ instruction, and **no step** where the tracer panics (`jolt_eei::machine::Fault`
 lists the places where it **normalizes** the tracer (where the tracer's device is not a memory, or where Jolt's
 prover could not prove the tracer's run), each a completeness restriction, never a different successor state.
 
-### J2.2 What a kind-1 proof claims (soundness)
+### J2.2 What a Jolt proof claims (soundness)
 
 For a statement (Π, n, L, public I/O (inputs, outputs, panic bit p), trusted-advice commitment, declared untrusted
-advice length) and a satisfying assignment of every kind-1 relation:
+advice length) and a satisfying assignment of every Jolt relation:
 1. there are an untrusted-advice string U (at most the declared length), a trusted-advice string A_T (the one
    committed in the trusted slot) and an initial advice tape (prover-chosen; long enough that no advice read reaches
    its end, so every advice read is free, as in Jolt's proof) such that E_J(Π) with these inputs runs from the entry
@@ -125,7 +125,7 @@ SECP256K1_GLVR_ADV is exact (its pinning check, J11.6).
 
 Jolt's proof is of a **prefix** of the run (its trace may end after any jump). The termination word rules out a
 truncated success claim only under the SDK's convention of writing it last (`jolt:crates/jolt-program/src/preprocess/public_io.rs:47-50`);
-a general ELF need not follow it. Kind 1 proves the whole run to the halt instead (a boundary condition, J5.7), which
+a general ELF need not follow it. Jolt proves the whole run to the halt instead (a boundary condition, J5.7), which
 excludes a prefix for every ELF, because a prefix can claim outputs the tracer's run never ends with; the termination
 word is still checked, as Jolt checks it.
 
@@ -261,11 +261,11 @@ which premise P1 allows). mode_guard stays 16 wide. No committed bit and no new 
 
 | New or changed | Part | Sites (B accounts them) |
 |---|---|---|
-| register Twist K = 128 (7 address rounds) | A | 7 address rounds (kind 0: 6) |
+| register Twist K = 128 (7 address rounds) | A | 7 address rounds |
 | RAM Twist: L address rounds for L up to 32 (J14) | A | L rounds |
-| RAM Twist read checking: region terms, zero-check point ρ_z | A | ρ_z (n elements, loss n) and γ (4 elements; kind 0: 2) in one run of loss n + 1, ρ_z grinding ⌈log2(n + 1)⌉ |
+| RAM Twist read checking: region terms, zero-check point ρ_z | A | ρ_z (n elements, loss n) and γ (4 elements) in one run of loss n + 1, ρ_z grinding ⌈log2(n + 1)⌉ |
 | RAM Twist M0: advice terms | A | none (claims only) |
-| final-RAM I/O check, batched into RAM Twist's Val evaluation | A | (r_f, r_o): v + 6 elements, loss v + 6, and β (3 elements; kind 0: 2) in one run of loss v + 7, grinding ⌈log2(v + 7)⌉; **no new rounds** (J6.4, J6.5) |
+| final-RAM I/O check, batched into RAM Twist's Val evaluation | A | (r_f, r_o): v + 6 elements, loss v + 6, and β (3 elements) in one run of loss v + 7, grinding ⌈log2(v + 7)⌉; **no new rounds** (J6.4, J6.5) |
 | Trees A: a second tree in the D = 32 group (RA at ρ = (r_f ‖ c)) | A | γ, σ of that group: one more element each |
 | DL-A: acc_ld, acc_st | A | DL-A's γ: 2 more claims |
 | boundary: pc(0) = entry, halt(T - 1) = 0, rom.halt_ok(T - 1) = 1 | A | none: known-value claims (J5.7) |
@@ -291,14 +291,14 @@ their J14 ranges are refused before the transcript starts.
 
 Tag `magnetar/jolt/parameter-set`; parts, in order:
 1. spec version `magnetar/jolt`;
-2. **EEI kind**, one byte: 1 = Jolt (J5);
+2. **Execution environment identifier**, one fixed byte: 1 (J5);
 3. n, L, ℓ, ℓ′ (u64 LE each), the BitZ profile (the RV64IMAC protocol's encoding);
 4. A mode, one byte: 1 for RV64A as specified by Jolt (J8.3);
 5. **backend byte** (B, J10): 0 = Akita, 1 = WHIR, 2 = flock, right after the A mode;
 6. the **circuit manifest digest**. `digest_framed(magnetar/jolt/circuit-manifest, [kind (1 byte), L (u64 LE), w_pc (u64 LE),
    A mode (1 byte), the parametric description's digest, the instance's CPU manifest digest, the M circuit's manifest
-   digest for the operation set P])`. Kind-1 CPU circuits are **instantiated from one parametric description**
-   (the kind-1 generator of `tools/protocol/cpu`), which prover and verifier run for their (L, w_pc); they are not
+   digest for the operation set P])`. Jolt CPU circuits are **instantiated from one parametric description**
+   (the Jolt generator of `tools/protocol/cpu`), which prover and verifier run for their (L, w_pc); they are not
    distributed as one artifact set per pair (the 16 × 22 = 352 pairs of J14's ranges). The preimages
    (`tools/protocol/cpu/emit_jolt.py`; the store Router's claims carry the producer `store`, the pool tag):
    - **PD**, the parametric description's digest: `digest_framed(magnetar/jolt/cpu-parametric-description,
@@ -320,13 +320,13 @@ Tag `magnetar/jolt/parameter-set`; parts, in order:
      `identity_known_answers` and `identity_equals_the_spec_pin` of `crates/binary-jolt/src/circuit/jolt.rs`): for (L, w_pc) = (24, 22), IM = `b003af3f…32d688`; the circuit
      manifest is `053d2ecf655c454fc93a104a3f0e316ee48e96ee6b62a6f868d5719e5abcade0` for P = 0 and
      `f170cff9b1093d4d20d768a388a250d4faace5101f34ca1f2a5d0994f225245b` for the full set P = 0x1FFF; the identity of
-     (kind 1, n = 24, L = 24, ℓ = 20, ℓ′ = 0, r₁ = 17 Round1, A mode 1, Akita, that manifest) with placeholder PCS
+     (Jolt, n = 24, L = 24, ℓ = 20, ℓ′ = 0, r₁ = 17 Round1, A mode 1, Akita, that manifest) with placeholder PCS
      digests 0x44/0x55/0x66 × 32 is `976ed27802ad0591cf6737f5dc36dc29be1870265f04e19e314461f80d28473a`, pinned by
      the tests of `crates/binary-jolt/src/statement_jolt.rs`. The generator's tests check every instance against the
      generator byte for byte, and a generator change changes PD and these values;
 7. the PCS identity of every slot of the layout, in slot order (B, J10: protocol, geometry and setup digests).
 
-### J4.2 Program key (kind 1)
+### J4.2 Program key (Jolt)
 
 `digest_framed(magnetar/jolt/program-key, parts)` with **one framed part per field**, in this order (the Π fields of
 J14.1):
@@ -342,7 +342,7 @@ J14.1):
      backend (its table already fixes the live set), then text_start, text_end and `e_entry` (u64 LE each) (B, J9.3).
      C_P's encoding carries **no backend byte**: the statement binds the parameter-set identity (J4.3 item 1, J4.1),
      which fixes the backend (J14 S9), and the verifier interprets C_P only under that backend, so the key and the
-     parameter set together name the commitment and its scheme (kind 1's statement binds the PCS identity and every
+     parameter set together name the commitment and its scheme (Jolt's statement binds the PCS identity and every
      public value). C_T's digest (J4.3 item 7) keeps a backend byte because C_T
      reaches the verifier separately from the key;
 3. seven parts, u64 LE each: program_size, then the six `MemoryConfig` fields in J14.1's order (max_input_size,
@@ -377,7 +377,7 @@ set of keys at the image's inline sites, and the spec version fixes every templa
 
 ### J4.3 Statement
 
-**Kind 1.** The statement is one 32-byte digest (J13.1 absorbs exactly this),
+**Jolt.** The statement is one 32-byte digest (J13.1 absorbs exactly this),
 `digest_framed(magnetar/jolt/statement, parts)` with the parts, in order:
 1. the parameter-set identity (32 bytes, J4.1);
 2. the program key digest (32 bytes, J4.2);
@@ -405,17 +405,17 @@ test obligation (J16).
 
 **Normative data.** For every count the census checks (claim lists and their order, z bases,
 block widths, Mosaic's list, the sites and runs, the packed F128 row count of J9.1), the normative sources are the
-generated **kind-1 block manifest** (the instance's `layout.json` and claim manifest, J4.1 item 6),
+generated **Jolt block manifest** (the instance's `layout.json` and claim manifest, J4.1 item 6),
 `docs/security/artifacts/ledger-jolt.json` and `docs/security/artifacts/ledger-jolt-census.json` (the per-case
 site and claim-list data, J13.3); `crates/binary-jolt/tests/fs_census_jolt.rs` checks the implemented verifier against them,
 site by site. The prose of J9.1 and J13.3 is
 commentary on that data and must agree with it; a disagreement is a spec defect to fix in the prose.
 
-**Kind-1 CPU circuit details** (J9.1 states the same):
-1. **`ebreak_fires` stays.** In kind 1 no row sets the W bit `ebreak` (P_noTrap, J9.2; EBREAK is a self-jump, J8.5),
+**Jolt CPU circuit details** (J9.1 states the same):
+1. **`ebreak_fires` stays.** In Jolt no row sets the W bit `ebreak` (P_noTrap, J9.2; EBREAK is a self-jump, J8.5),
    so its defining row `c0.ebreak_fires` = active·ebreak forces the column to 0 on every satisfying trace; it has no
    reader. It is kept, one committed bit in D.rest1 (the RV64IMAC protocol's layout: offset[0..2], static_trap,
-   ebreak_fires, ...; D.rest3 is `we`), so that the kind-1 circuit is that protocol's rows under substitution and every count (232 + w_hi bits,
+   ebreak_fires, ...; D.rest3 is `we`), so that the Jolt circuit is that protocol's rows under substitution and every count (232 + w_hi bits,
    R2's rows, Mosaic's Z_b claims) holds. Removing it, which would let D.rest3 (`we`) move into D.rest1, would be an
    optimization that changes the circuit, not a soundness question.
 2. **rom1 is a 64-column block for every w_pc**: its 2·w_pc − 2 used columns (16 to 32 for w_pc <= 17) are followed by

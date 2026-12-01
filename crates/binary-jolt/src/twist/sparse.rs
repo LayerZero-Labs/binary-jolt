@@ -921,7 +921,7 @@ pub(crate) fn cycle_rounds_from<P: crate::protocol::ProverTr + ?Sized, L: Source
     run_rounds(tr, Start::Virtual { src, rounds: virtual_rounds, stride }, lay, tau, scale, extras, first, claims, grind, false, None)
 }
 
-/// [`cycle_rounds_from`] with dense [`Products`] (kind 1's region terms) and no per-point claims (their round
+/// [`cycle_rounds_from`] with dense [`Products`] (Jolt's region terms) and no per-point claims (their round
 /// messages come from the tables, as the dense reference's). The products end bound at the returned point.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn cycle_rounds_with_products<P: crate::protocol::ProverTr + ?Sized, L: Source>(
@@ -970,7 +970,7 @@ fn pad_extra(x: &mut Vec<K>, full: usize) {
     x.resize(want, zero());
 }
 
-/// A dense two-table product of the cycle rounds (kind 1's region terms, J6.3, J6.5 step 1):
+/// A dense two-table product of the cycle rounds (Jolt's region terms, J6.3, J6.5 step 1):
 ///   coef eq(tau_j, t) a(t) b(t)
 /// for bit columns a and b (acc and phi_F, one bit per cycle, as a bitmap). Its Q_j share is degree 2
 /// (Q(0), Q(1), Q(inf) per pair: a0 b0, a1 b1, (a0 + a1)(b0 + b1), weighted by e[j]).
@@ -984,7 +984,7 @@ pub(crate) struct BitProduct {
 /// The cycle rounds' [`BitProduct`]s. The first `virt` rounds (at most 4) read the bitmaps: a block of 2^i cycles
 /// bound at the first i challenges is the sum of eq(r[..i], off) over its set bits, looked up by its 2^i-bit
 /// pattern in a table of 2^(2^i) subset sums. Level `virt` is then stored as K tables of T / 2^virt entries
-/// (2 per product: 4 GiB at n = 30 for kind 1's two products and virt = 4) and folded each round.
+/// (2 per product: 4 GiB at n = 30 for Jolt's two products and virt = 4) and folded each round.
 pub(crate) struct Products {
     items: Vec<BitProduct>,
     n: usize,
@@ -1260,7 +1260,7 @@ fn run_rounds<P: crate::protocol::ProverTr + ?Sized, L: Source>(
             big_q[*j][1] += x1;
         }
         if let Some(pr) = prods.as_deref() {
-            // Per-point claims (Gruen) would have to include the products: kind 1 passes none.
+            // Per-point claims (Gruen) would have to include the products: Jolt passes none.
             assert!(claims.is_none(), "products with per-point claims");
             pr.message(&e, &mut big_q);
         }

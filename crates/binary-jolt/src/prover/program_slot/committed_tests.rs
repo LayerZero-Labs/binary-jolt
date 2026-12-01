@@ -145,7 +145,7 @@ fn add_trusted_advice<B: Pcs>(parts: &mut Parts, trusted: &[u8], encoding: &[u8]
     parts.statement.trusted_advice = Some(trusted_digest(parts.params.backend as u8, encoding));
     parts.advice = AdvicePublic::new(&parts.key.config, parts.params.l_ram, d_u_byte(parts.statement.d_u), true).unwrap();
     parts.advice_w.trusted = trusted.to_vec();
-    parts.slots = SlotLayout::kind1::<B>(&parts.key, &parts.params, &parts.statement).unwrap();
+    parts.slots = SlotLayout::for_program::<B>(&parts.key, &parts.params, &parts.statement).unwrap();
     parts.slots_w.trusted = Some(carriers);
 }
 
@@ -155,7 +155,7 @@ fn honest<B: Pcs>(keys: &(B::ProverKey, B::VerifierKey), parts: &Parts, pre: Vec
     let (pk, vk) = keys;
     let (public, witness) = (parts.public(), parts.witness());
     let t = Instant::now();
-    // Kind 1's prover and verifier run on the prover's pool (crate::workers).
+    // Jolt's prover and verifier run on the prover's pool (crate::workers).
     let narg = crate::workers::pins::on_the_pool(&["prover::e2e::prove_owned"], || prove::<B>(pk, &public, &witness, pre)).unwrap_or_else(|e| panic!("{what}: prove: {e:?}"));
     let prove_s = t.elapsed().as_secs_f64();
     crate::workers::pins::on_the_pool(&["prover::e2e::verify_unadmitted"], || verify_unadmitted::<B>(vk, &public, c_t, &narg)).unwrap_or_else(|e| panic!("{what}: verify: {e:?}"));
@@ -362,7 +362,7 @@ fn i1_02_small_program_committed_under_whir_per_role() {
     committed_end_to_end::<B>("a small program on the program row's floor", &elf, config, &fixture, &other, other_config);
 }
 
-/// A real kind-1 statement with all three slots under the opt-in per-role WHIR set, selected explicitly: the in-tree
+/// A real Jolt statement with all three slots under the opt-in per-role WHIR set, selected explicitly: the in-tree
 /// program above full mode's rows, in committed-program mode, with trusted advice ([P, T, G]). The statement's PCS
 /// identity binds protocol_R and the layout's rows at their rates, the precommitments' headers name rate 1/16, the
 /// proof verifies, and its statement digest and NARG string are pinned.
@@ -422,7 +422,7 @@ const PER_ROLE_MIXED_KAT: [&str; 3] = [
 const PER_ROLE_MIXED_PREFIX: [&str; 3] =
     ["2debe9a35d9aadacaa77d06b3b1538c705c94b61d830e72b047a5fdde7d09c43", "59575", "95707d90737e0055679c7a644c679bc9"];
 
-/// The transcript-prefix vector of a trace-only kind-1 statement ([G]: full mode, a small in-tree program) under the
+/// The transcript-prefix vector of a trace-only Jolt statement ([G]: full mode, a small in-tree program) under the
 /// opt-in per-role set and under rate 1/4: nothing is absorbed before the openings, G's ring-switch message opens them,
 /// G's hint is checked against G's commitment message on both sides, and the statement digest, the NARG through the
 /// first opening message, the first opening draw and the whole NARG are rate 1/4's (W2).

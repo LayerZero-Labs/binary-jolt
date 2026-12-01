@@ -1,10 +1,10 @@
-# J5. The Jolt EEI (kind 1)
+# J5. The Jolt EEI
 
 The executable semantics is J2's executor (`crates/binary-jolt/src/jolt_eei/`), which matches Jolt's tracer at the pin
 at every step on the executor's test corpus (input fixtures and generated guests); every rule below
 cites the J2 function that implements it and the Jolt file it reproduces. `jolt:` paths are a16z/jolt at `44a878f0`.
 
-## J5.1 EEI kind
+## J5.1 Execution environment identifier
 
 The parameter set binds the Jolt EEI byte, 1 (J4.1).
 
@@ -172,15 +172,14 @@ byte 1 at the panic address and the runtime loops. The tracer halts at the loop 
 the panic word = p and, if p = 0, the termination word = 1; its io mask covers [input_start, `RAM_START`), so with
 p = 1 the termination word must be 0 (`jolt:crates/jolt-program/src/preprocess/public_io.rs` `PublicIoMemory::new`).
 
-**Boundary (kind 1)**, replacing kind 0's (README 5.2 "Boundary"):
-1. D.pc(0) = the fetch coordinate of `e_entry` (J9 states it for the wide PC), D.cause(0) = 0, D.halt(0) = 0 (as in
-   kind 0). **Admission:** key generation and the verifier refuse a program
+**Execution boundaries**
+1. D.pc(0) = the fetch coordinate of `e_entry` (J9 states it for the wide PC), D.cause(0) = 0, D.halt(0) = 0. **Admission:** key generation and the verifier refuse a program
    whose `e_entry` is odd, outside [text_start, text_end), not an instruction start of Jolt's linear sweep, or not on
    a live guest row (J14 Π1, J9.2's P_entry). Otherwise an odd entry would start the trace on a pool row and an entry
    beyond the window would alias another slot. The sweep-start condition is Jolt's prover's own (its committed
    program needs `entry_bytecode_index`, a sweep instruction) and a completeness restriction against the tracer,
    which can start at any fetchable halfword (J18);
-2. **D.halt(T - 1) = 0** (kind 0: D.halt(T - 1) = 1 and D.cause(T - 1) = 3);
+2. **D.halt(T - 1) = 0**;
 3. **rom.halt_ok(T - 1) = 1**: a claim with known value 1 on the W bit `halt_ok` at cycle T - 1, which goes to Shout.
    `halt_ok` (J3.2 item 7) is 1 exactly on guest rows of single-row instructions that are not a JALR with
    rd = rs1 ≠ x0;

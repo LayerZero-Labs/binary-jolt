@@ -1,6 +1,6 @@
 //! Guest rows (specs/binary-jolt/jolt/J9-program.md J9.1-J9.2 "Guest rows"; jolt.md J3.2
 //! items 1, 3, 5-7 and J3.3 items 1 and 3): the row of a single-row RV64IMC instruction at a guest slot, compiled from
-//! The RV64IMAC protocol's row of the same parcel ([`crate::rom::jolt_row`]) with kind 1's changes:
+//! The RV64IMAC protocol's row of the same parcel ([`crate::rom::jolt_row`]) with Jolt's changes:
 //! - `pc4` and `target` are fetch coordinates (pc_F = pc_A − code_base, w_pc + 1 bits), the out-of-window marker
 //!   2^w_pc when the successor or the static target is outside [code_base, code_base + 2^w_pc);
 //! - AUIPC compiles to mode IMM with imm = pc_A + sext(imm20 << 12) (mod 2^64), so `target` holds control targets only;
@@ -19,7 +19,7 @@ use super::wvec::{kflag, kmode, RowJ};
 use crate::jolt_eei::decode::{self, When};
 use crate::rom::{self, flag, mode, RomRow};
 
-/// The kind-1 constants a guest row depends on.
+/// The Jolt constants a guest row depends on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GuestCtx {
     /// code_base = `RAM_START` (J9.1).
@@ -97,7 +97,7 @@ pub fn guest(p: u16, next: u16, pc_a: u64, ctx: &GuestCtx) -> Guest {
     }
 }
 
-/// Kind 1's row from the RV64IMAC protocol's row of the same instruction (module docs).
+/// Jolt's row from the RV64IMAC protocol's row of the same instruction (module docs).
 fn from_rv64imac(r: &RomRow, w: u32, pc_a: u64, len: u64, ctx: &GuestCtx) -> Option<RowJ> {
     if r.flags & (flag::STRAP | flag::EBREAK | flag::TMIS) != 0 {
         return None; // a plain instruction compiles without a trap; the builder refuses (fail closed)

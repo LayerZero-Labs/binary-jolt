@@ -1,7 +1,7 @@
-//! Kind-1 (Jolt EEI) CPU circuits, instantiated from the parametric description (specs/binary-jolt/jolt.md J4.1
+//! Jolt (Jolt EEI) CPU circuits, instantiated from the parametric description (specs/binary-jolt/jolt.md J4.1
 //! item 6 and J4.4; J9.1).
 //!
-//! The parametric description is the kind-1 generator `tools/protocol/cpu/{datapath_jolt, layout_jolt, emit_jolt}.py`
+//! The parametric description is the Jolt generator `tools/protocol/cpu/{datapath_jolt, layout_jolt, emit_jolt}.py`
 //! with the RV64IMAC protocol and T72 modules it imports. This module is its port: [`instance`] builds, for an admitted (L, w_pc),
 //! the same circuit with the same builder rules (T72's `circuit.py`: linear forms, product folding and CSE, packed
 //! F128 groups with first-fit bins) and emits the same artifacts byte for byte (Python's `json.dumps(indent=1,
@@ -11,7 +11,7 @@
 //! (computed here over the embedded generator sources) must equal the generator's committed record,
 //! `artifacts/protocol/cpu-jolt/grid.json`. The test `every_instance_equals_the_generator` checks all 352 pairs.
 //!
-//! The kind-1 circuit manifest of the parameter set (J4.1 item 6) is [`circuit_manifest_digest`].
+//! The Jolt circuit manifest of the parameter set (J4.1 item 6) is [`circuit_manifest_digest`].
 
 use sha2::Digest;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -19,7 +19,7 @@ use std::fmt::Write as _;
 
 pub const VERSION: &str = "magnetar-jolt-kind1-cpu-proto";
 pub const KIND: u8 = 1;
-/// Kind 1 admits only A mode 1 (RV64A as Jolt, J4.1 item 4).
+/// Jolt admits only A mode 1 (RV64A as Jolt, J4.1 item 4).
 pub const A_MODE: u8 = 1;
 /// RAM_START (J5.3): the code window starts here (J9.1).
 pub const CODE_BASE: u64 = 1 << 31;
@@ -78,15 +78,15 @@ pub fn w_hi(w_pc: usize) -> usize {
 
 pub fn check_params(l: usize, w_pc: usize) -> Result<(), String> {
     if !L_RANGE.contains(&l) {
-        return Err(format!("kind 1 admits L in [17, 32], not {l}"));
+        return Err(format!("the guest protocol admits L in [17, 32], not {l}"));
     }
     if !W_PC_RANGE.contains(&w_pc) {
-        return Err(format!("kind 1 admits w_pc in [9, 30], not {w_pc}"));
+        return Err(format!("the guest protocol admits w_pc in [9, 30], not {w_pc}"));
     }
     Ok(())
 }
 
-/// The kind-1 W vector (J9.1), normative order.
+/// The Jolt W vector (J9.1), normative order.
 pub fn w_fields(w_pc: usize) -> Vec<(&'static str, usize)> {
     vec![
         ("live", 1), ("strap", 1), ("scause", 4), ("ebreak", 1), ("last", 1),
@@ -99,13 +99,13 @@ pub fn w_fields(w_pc: usize) -> Vec<(&'static str, usize)> {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// The interface for the other kind-1 lanes: roles, plane inputs and committed components (first drop, plan W1)
+// The interface for the other Jolt lanes: roles, plane inputs and committed components (first drop, plan W1)
 // ---------------------------------------------------------------------------------------------------------------
 
-/// Segment names of the kind-1 CPU circuit ([`Circuit::jolt`](super::Circuit::jolt)). Every role of the RV64IMAC protocol's
-/// `columns::roles` keeps its name and meaning in kind 1 (xa, b, offset, memory_access, ra1, ra2, wa, ramaddr, the
+/// Segment names of the Jolt CPU circuit ([`Circuit::jolt`](super::Circuit::jolt)). Every role of the RV64IMAC protocol's
+/// `columns::roles` keeps its name and meaning in Jolt (xa, b, offset, memory_access, ra1, ra2, wa, ramaddr, the
 /// state words, the ports, mcov); the widths that change are ra1, ra2, wa (7 bits, J8.4) and ramaddr (L bits, J6.1).
-/// Kind 1 adds the high PC bits and has no `public.output`.
+/// Jolt adds the high PC bits and has no `public.output`.
 pub mod roles {
     pub use crate::columns::roles::*;
     /// pc_F[16 : 16 + w_hi], the committed D.pc_hi; absent when w_hi = 0 (w_pc <= 16).
@@ -122,7 +122,7 @@ pub mod roles {
     pub const STATIC_CAUSE: &str = "c0.static_cause";
 }
 
-/// One per-cycle input of the kind-1 planes: what a witness source fills (`witness::InputSource`) at every cycle. Every
+/// One per-cycle input of the Jolt planes: what a witness source fills (`witness::InputSource`) at every cycle. Every
 /// other column is defined from these (`Circuit::defs`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlaneInput {
@@ -131,7 +131,7 @@ pub struct PlaneInput {
     pub what: &'static str,
 }
 
-/// The kind-1 circuit's per-cycle inputs for w_pc, in `Circuit::inputs` order: the state (D.pc, D.pc_hi, D.halt,
+/// The Jolt circuit's per-cycle inputs for w_pc, in `Circuit::inputs` order: the state (D.pc, D.pc_hi, D.halt,
 /// D.cause), the next state, the W fields of the row at pc_F[1 : w_pc] (J9.1's order), the five virtual ports and
 /// mcov. Independent of L.
 pub fn plane_inputs(w_pc: usize) -> Vec<PlaneInput> {
@@ -158,7 +158,7 @@ pub fn plane_inputs(w_pc: usize) -> Vec<PlaneInput> {
     out
 }
 
-/// The committed per-cycle components of the kind-1 circuit for w_pc, in z-base order, as (z block, bits): D.rest0,
+/// The committed per-cycle components of the Jolt circuit for w_pc, in z-base order, as (z block, bits): D.rest0,
 /// D.pc, D.rest1, D.pc_hi at its place by w_hi, D.cause, D.rest2, D.halt, D.rest3, then the two increments; 232 + w_hi
 /// bits in all (J9.1, J10.2).
 pub fn cpu_components(w_pc: usize) -> Vec<(&'static str, usize)> {
@@ -778,7 +778,7 @@ impl Builder {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// The kind-1 cycle (datapath_jolt.build_cycle)
+// The Jolt cycle (datapath_jolt.build_cycle)
 // ---------------------------------------------------------------------------------------------------------------
 
 fn state_fields(w_pc: usize) -> Vec<(&'static str, usize)> {
@@ -956,7 +956,7 @@ fn build_cycle(c: &mut Builder, st: &HashMap<&'static str, Word>, nx: &HashMap<&
     let ramaddr = c.vdefine(&p("ramaddr"), &g_mem, &sum[3..3 + l], None, "dl.addresses");
     c.require(&g_mem, &sum[3 + l..], &zeros(61 - l), &p("ram.address_bound"));
 
-    // Claims (the RV64IMAC protocol's, with the kind-1 widths).
+    // Claims (the RV64IMAC protocol's, with the Jolt widths).
     c.claim("universal_shift_router", &p("X_sh"), &xa, "direct shift source (alias of ALU operand A)");
     for (k, bk) in b.iter().enumerate().take(6) {
         c.claim("universal_shift_router", &p(&format!("amount[{k}]")), std::slice::from_ref(bk), "independent B_k evaluation");
@@ -1110,7 +1110,7 @@ fn layout(c: &Builder, w_pc: usize) -> Result<Vec<LBlock>, String> {
     let out: Vec<LBlock> = order.iter().map(|&i| placed[i].take().expect("placed once")).collect();
     let got: BTreeMap<String, usize> = out.iter().map(|b| (b.name.clone(), b.base)).collect();
     if got != spec_bases(h) {
-        return Err("the kind-1 layout differs from J9.1's bases".into());
+        return Err("the guest layout differs from J9.1's bases".into());
     }
     Ok(out)
 }
@@ -1239,7 +1239,7 @@ fn last_used_column(blocks: &[LBlock]) -> usize {
 // Instances
 // ---------------------------------------------------------------------------------------------------------------
 
-/// One kind-1 instance: its artifacts (in [`ARTIFACTS`] order) and manifest, exactly as `emit_jolt.instance` writes them.
+/// One Jolt instance: its artifacts (in [`ARTIFACTS`] order) and manifest, exactly as `emit_jolt.instance` writes them.
 pub struct Instance {
     pub l: usize,
     pub w_pc: usize,
@@ -1268,7 +1268,7 @@ pub fn parametric_description_digest() -> [u8; 32] {
     crate::statement::digest_framed(PD_TAG, &parts)
 }
 
-/// The kind-1 circuit manifest digest of the parameter set (J4.1 item 6): digest_framed(magnetar/jolt/circuit-manifest,
+/// The Jolt circuit manifest digest of the parameter set (J4.1 item 6): digest_framed(magnetar/jolt/circuit-manifest,
 /// [kind, L (u64 LE), w_pc (u64 LE), A mode, the parametric description's digest, the instance's CPU manifest digest,
 /// the M circuit's manifest digest for the operation set]).
 pub fn circuit_manifest_digest(l: usize, w_pc: usize, instance_digest: &[u8; 32], m_circuit_digest: &[u8; 32]) -> [u8; 32] {

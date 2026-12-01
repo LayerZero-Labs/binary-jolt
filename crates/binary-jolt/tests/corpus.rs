@@ -68,17 +68,17 @@ fn hex(d: &TraceDigest) -> String {
     format!("{:016x}{:016x}", d.0[0], d.0[1])
 }
 
-/// J2's trace digest as kind 1 defines it: without J2F's vr40 term (Jolt's instruction temporary; kind 1 has none),
+/// J2's trace digest as Jolt defines it: without J2F's vr40 term (Jolt's instruction temporary; Jolt has none),
 /// rebuilt from J2's per-step effects as `tests/j4x_exec.rs`'s `J2View`: after each step the new PC, x1..x39 that
 /// changed (x32, x33 the reservations, x34..x39 the CSRs), J2's store journal (`Machine::stores`), the tape's appended
 /// bytes and read position.
-struct KindOneDigest {
+struct GuestDigest {
     digest: TraceDigest,
     regs: [u64; 39],
     tape: (usize, usize),
 }
 
-impl KindOneDigest {
+impl GuestDigest {
     fn regs(m: &Machine) -> [u64; 39] {
         std::array::from_fn(|i| match i {
             0..=30 => m.x[i + 1],
@@ -88,7 +88,7 @@ impl KindOneDigest {
     }
 
     fn new(m: &Machine) -> Self {
-        KindOneDigest { digest: TraceDigest::default(), regs: Self::regs(m), tape: (m.advice_tape.len(), m.tape_at) }
+        GuestDigest { digest: TraceDigest::default(), regs: Self::regs(m), tape: (m.advice_tape.len(), m.tape_at) }
     }
 
     fn step(&mut self, m: &Machine) {
@@ -117,11 +117,11 @@ impl KindOneDigest {
     }
 }
 
-/// J2's run as `Machine::run(inlines, max_steps, None)` makes it (without its checkpoints), stepped here for kind 1's
+/// J2's run as `Machine::run(inlines, max_steps, None)` makes it (without its checkpoints), stepped here for Jolt's
 /// digest: the fault `Machine::run` returns (none when J2 stalled; `Fault::Steps` at the step limit) and the digest.
 fn j2_run(m: &mut Machine, max_steps: u64) -> (Option<Fault>, TraceDigest) {
     let mut inlines = Pure::default();
-    let mut k1 = KindOneDigest::new(m);
+    let mut k1 = GuestDigest::new(m);
     while !m.stalled {
         if m.steps >= max_steps {
             return (Some(Fault::Steps { limit: max_steps }), k1.digest);
@@ -192,7 +192,7 @@ fn add_trusted(parts: &mut Parts, trusted: &[u8], env: &KeyEnv) -> Result<(Preco
     let d_u = d_u_byte(parts.statement.d_u);
     parts.advice = AdvicePublic::new(&parts.key.config, parts.params.l_ram, d_u, true).map_err(|e| e.to_string())?;
     parts.advice_w.trusted = trusted.to_vec();
-    parts.slots = SlotLayout::kind1::<B>(&parts.key, &parts.params, &parts.statement).map_err(|e| format!("{e:?}"))?;
+    parts.slots = SlotLayout::for_program::<B>(&parts.key, &parts.params, &parts.statement).map_err(|e| format!("{e:?}"))?;
     parts.slots_w.trusted = Some(carriers);
     Ok((pre, encoding, precommit_ms))
 }
@@ -443,7 +443,7 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, scratch: &Path, f
     let program = match Program::read(guest) {
         Ok(p) => p,
         Err(e) => {
-            // Jolt refuses the ELF or its program.json (decode_elf, tohost, MemoryConfig): so does kind 1 (Π1, Π4).
+            // Jolt refuses the ELF or its program.json (decode_elf, tohost, MemoryConfig): so does Jolt (Π1, Π4).
             doc["i1"] = json!({"verdict": "refused", "row": "Π1", "stage": "program", "why": e});
             return doc;
         }
@@ -460,7 +460,7 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, scratch: &Path, f
                            "tape": fixture.advice_tape.as_ref().map(|t| t.len())});
 
     // J2's run (as `Machine::run`, without its checkpoints): the reference outputs and panic flag, whether it halted
-    // (review F2: a J2 that refuses or faults is no reference), its steps, its trace digest and kind 1's (without the
+    // (review F2: a J2 that refuses or faults is no reference), its steps, its trace digest and Jolt's (without the
     // vr40 term), which I1's run must equal. Only these facts are kept.
     let (mut j2_out, mut j2_panic, mut j2_halted, j2_trace) = match program.machine(&fixture) {
         Ok(mut m) => {
@@ -496,7 +496,7 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, scratch: &Path, f
     // first in the layout (CORPUS_COMMITTED=0 keeps the full-mode verdict).
     let t = Instant::now();
     let committed_allowed = std::env::var("CORPUS_COMMITTED").as_deref() != Ok("0");
-    // The J2 digest (kind 1's trace digest, `digest_match_j2`'s evidence) is on by default here;
+    // The J2 digest (Jolt's trace digest, `digest_match_j2`'s evidence) is on by default here;
     // CORPUS_J2_DIGEST=0 skips its absorption (a proving-path timing run, no digest evidence).
     let opts = PartsOptions { j2_digest: std::env::var("CORPUS_J2_DIGEST").as_deref() != Ok("0") };
     // The preprocessing (the program's record, key and table, with C_P in committed mode: once per program, before
@@ -536,7 +536,7 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, scratch: &Path, f
     out.resize(h.outputs.len().max(out.len()), 0);
     let outputs_match = h.outputs == out && h.panic == j2_panic;
     i1["outputs_match_j2"] = json!(outputs_match);
-    // The run's steps and trace digest against J2's, kind 1's digest (the guests' outputs can be empty:
+    // The run's steps and trace digest against J2's, Jolt's digest (the guests' outputs can be empty:
     // max_output_size 0). Recorded, not a verdict: the outputs and the panic flag are.
     i1["steps"] = json!(h.steps);
     i1["digest"] = json!(h.digest.as_ref().map(|d| hex(d)));

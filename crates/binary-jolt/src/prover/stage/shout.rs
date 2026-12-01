@@ -1,4 +1,4 @@
-//! Shout kind 1 (specs/binary-jolt/jolt/J9-program.md J9.4): w_f address rounds over the kind-1
+//! Shout Jolt (specs/binary-jolt/jolt/J9-program.md J9.4): w_f address rounds over the Jolt
 //! table; takes Rom0, Rom1, Rom3, QKind, QLd, QSt and the boundary's halt_ok claim (on rom0) in production order (11
 //! or 12 claims); in committed mode sends the V_i and pushes them as program-slot claims; then the Shout tree (D_S).
 //!
@@ -26,7 +26,7 @@ use rayon::prelude::*;
 /// Grinding bits of each round (degree 2: loss 2), as the RV64IMAC protocol's Shout.
 const G_ROUND: u32 = 1;
 
-/// The segments Shout takes from the pool (kind 1 has no rom2 block, J9.1).
+/// The segments Shout takes from the pool (Jolt has no rom2 block, J9.1).
 pub const SEGMENTS: [Segment; 6] = [Segment::Rom0, Segment::Rom1, Segment::Rom3, Segment::QKind, Segment::QLd, Segment::QSt];
 
 /// The column group a segment's claims read.
@@ -42,7 +42,7 @@ pub fn group_of(seg: Segment) -> Option<ProgGroup> {
     })
 }
 
-/// A kind-1 Shout table: 2^w_f rows, read per column group (column f at bit f).
+/// A Jolt Shout table: 2^w_f rows, read per column group (column f at bit f).
 pub trait GroupRows: Sync {
     fn w_f(&self) -> u32;
     fn group(&self, g: ProgGroup, k: usize) -> u128;
@@ -405,8 +405,8 @@ pub fn slot_claims(claims: &[ShoutClaimJ], out: &CoreOut) -> Vec<SlotClaim> {
         .collect()
 }
 
-/// The fetch columns of the kind-1 CPU circuit (`c0.state.pc`, and `c0.state.pc_hi` when w_pc > 16).
-/// TODO(J4k): the kind-1 segment name of D.pc_hi once the circuit instance lands.
+/// The fetch columns of the Jolt CPU circuit (`c0.state.pc`, and `c0.state.pc_hi` when w_pc > 16).
+/// TODO(J4k): the Jolt segment name of D.pc_hi once the circuit instance lands.
 fn circuit_fetch_columns(p: &PublicJ, w_f: u32) -> Result<Vec<usize>> {
     let segs = &p.circuits.cpu.segments;
     let pc = segs.get(crate::columns::roles::PC).ok_or(Error::Reject("no pc segment"))?;

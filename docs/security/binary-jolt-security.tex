@@ -34,7 +34,7 @@ concrete security report}
 \begin{abstract}
 We analyze the Magnetar protocol~\cite{magnetar} as binary-jolt implements it --- the base execution argument over the binary field (a CPU circuit proved with
 Spartan, Routers, Twists, Shout and Mosaic, whose bit claim goes to the opening through a word-width-1 seam), the M
-extension with BitZ, the RV64IMAC protocol and the Jolt-compatible kinds~0 and~1 --- composed with the Akita
+extension with BitZ, the RV64IMAC protocol and the Jolt guest protocol --- composed with the Akita
 binary-source polynomial commitment \texttt{akita-B} (the pinned Akita revision with the \texttt{wide-c-v1} column
 rule), against the security target: a per-query Fiat--Shamir rate of at most $2^{-128}$ for every challenge role in
 the classical ROM, at least 169 modeled quantum bits for every induced Module-SIS instance at its malicious radius,
@@ -50,7 +50,7 @@ induced SIS instance has at least 169.07 modeled quantum bits, an estimator figu
 assumption (Section~\ref{sec:sis}). The theorem applies to the composed implementation once it meets six stated
 requirements (Section~\ref{sec:changes}).
 The M extension adds RV64M through an M table whose product relation is proved by fpcheck and BitZ, specialized to
-the public operation set of the program image; the RV64IMAC protocol adds RV64C and RV64A with IALIGN $=16$; kind~1
+the public operation set of the program image; the RV64IMAC protocol adds RV64C and RV64A with IALIGN $=16$; Jolt
 proves Jolt ELFs through a halfword code table, committed-program and trusted-advice slots and Jolt's execution
 environment, and is not admitted. For every configuration checked, every squeeze run is at most $2^{-128}$ per
 query; the single-copy interactive errors are reported per configuration and not gated. The arguments of the WHIR

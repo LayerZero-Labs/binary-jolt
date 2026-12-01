@@ -1,6 +1,6 @@
 //! C rows and the inline templates (J11.1-J11.3): the row vocabulary [`CRow`] (the RV64IMAC protocol's row kinds and
 //! C's modes with symbolic operands), the 27 templates built once from the pinned data ([`templates`]), dispatch by
-//! key with S2 / N8 ([`lookup`]) and the premise check ([`check_premises`]). Nothing here depends on the kind-1
+//! key with S2 / N8 ([`lookup`]) and the premise check ([`check_premises`]). Nothing here depends on the Jolt
 //! table types; `lower` maps these rows onto `TemplateRow`s. Jolt's tracer is the oracle for this module
 //! (an external oracle compiles it with its siblings from the same files).
 
@@ -60,7 +60,7 @@ pub enum AluOp {
     Subw,
 }
 
-/// Shift-Router kinds a C row uses (J11.4 item 2): the RV64IMAC protocol's SLL, SRL, SRA, SRLW and kind 1's ROTR, ROTRW/REV8W.
+/// Shift-Router kinds a C row uses (J11.4 item 2): the RV64IMAC protocol's SLL, SRL, SRA, SRLW and Jolt's ROTR, ROTRW/REV8W.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ShiftKind {
     Sll,

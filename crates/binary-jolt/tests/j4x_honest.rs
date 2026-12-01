@@ -73,7 +73,7 @@ fn run_with_is_the_least_honest_trace() {
     use binary_jolt::jolt_eei::machine::Device;
     use binary_jolt::jolt_eei::Fixture;
     use binary_jolt::protocol::TestRng;
-    use binary_jolt::router::kind1::FetchTable;
+    use binary_jolt::router::rows::FetchTable;
     use binary_jolt::prover::advice_source::HonestHost;
     use binary_jolt::prover::exec::{run, DeviceView, MachineJ};
     use binary_jolt::prover::honest::{run_with, Setup};
@@ -140,7 +140,7 @@ fn run_with_is_the_least_honest_trace() {
 fn run_with_reads_p_from_the_device_flag() {
     use binary_jolt::jolt_eei::machine::Device;
     use binary_jolt::jolt_eei::Fixture;
-    use binary_jolt::router::kind1::FetchTable;
+    use binary_jolt::router::rows::FetchTable;
     use binary_jolt::prover::honest::{run_with, Setup};
     use binary_jolt::prover::testkit::honest::gen::*;
     use binary_jolt::prover::testkit::honest::{regions, ProgramFx};

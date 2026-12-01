@@ -4,7 +4,7 @@
 //! - the row form of J8's templates on the 128 register cells (J3.1, J8.4): rows of RV64IMAC kinds, mode IMM and the
 //!   assertion GEU (J12.2), on concrete cells ([`Row`]);
 //! - their translation to the table builder's [`Template`] ([`Instance::template`]): each row's W fields come from
-//!   The RV64IMAC protocol's row compiler (`rom::atomic::Micro::row`) with the kind-1 bit positions and `ld` (J6.3), and its guest
+//!   The RV64IMAC protocol's row compiler (`rom::atomic::Micro::row`) with the Jolt bit positions and `ld` (J6.3), and its guest
 //!   cells become the site's operands ([`Reg::Rd`], [`Reg::Rs1`], [`Reg::Rs2`]);
 //! - premise P5J per instance (J8.4), checked on every template the providers hand out.
 
@@ -107,7 +107,7 @@ impl Row {
         (writes && self.rd != 0).then_some(self.rd)
     }
 
-    /// The row for the table builder: the RV64IMAC protocol's compiled row of the same operation on the same cells, with kind 1's
+    /// The row for the table builder: the RV64IMAC protocol's compiled row of the same operation on the same cells, with Jolt's
     /// bit positions; its register fields through `reg`; the immediate symbolic. A memory row's immediate is
     /// unbiased (the builder adds c_ram, J3.3).
     pub fn template_row(&self, reg: impl Fn(u8) -> Reg) -> TemplateRow {
@@ -128,7 +128,7 @@ impl Row {
     }
 }
 
-// The RV64IMAC protocol's single-bit fields sit at kind 1's bit positions up to `br_inv`; `tmis` (which the RV64IMAC protocol does not read) is dropped,
+// The RV64IMAC protocol's single-bit fields sit at Jolt's bit positions up to `br_inv`; `tmis` (which the RV64IMAC protocol does not read) is dropped,
 // and `mem`, `store` move down one bit.
 const _: () = assert!(
     flag::LIVE == kflag::LIVE
@@ -146,7 +146,7 @@ const _: () = assert!(
 );
 const SAME_BITS: u32 = (flag::BR_INV << 1) - 1;
 
-/// The kind-1 W fields and selectors of an RV64IMAC row (register fields, imm, pc4 and target left 0: the builder sets
+/// The Jolt W fields and selectors of an RV64IMAC row (register fields, imm, pc4 and target left 0: the builder sets
 /// them). `ld` = 1 iff the row reads RAM for the guest: a load (also with rd = x0) or a swap row (J6.3).
 fn kind1_fields(r: &RomRow) -> RowJ {
     let mut flags = r.flags & SAME_BITS;

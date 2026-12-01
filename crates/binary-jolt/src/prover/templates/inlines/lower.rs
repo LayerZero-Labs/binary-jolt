@@ -1,7 +1,7 @@
-//! C rows as the kind-1 table's template rows (plan §2.15 item 1), and the inline provider (J11.1).
+//! C rows as the Jolt table's template rows (plan §2.15 item 1), and the inline provider (J11.1).
 //!
 //! Each [`CRow`] gets the RV64IMAC protocol's encoding of its row kind (`rom::i_row`, `rom::m_row`: flags, one-hot mode, Router
-//! selectors, `mop`) with kind 1's additions (J9.1, J3.3, J11.4): `ld` on loads, `xr` on xor-rotate shift rows, modes
+//! selectors, `mop`) with Jolt's additions (J9.1, J3.3, J11.4): `ld` on loads, `xr` on xor-rotate shift rows, modes
 //! ANDN and ADVICE, shift kinds 6 (ROTR) and 7 (ROTRW/REV8W), and assertion rows as SINK branches (J12.2). Every row
 //! has `live` = `last` = 1; `odd`, `halt_ok`, `pc4` and `target` are the table builder's (J9.2), which also adds
 //! c_ram to memory rows' immediates and checks P_mem. As in the RV64IMAC protocol, a row that writes x0 has mode 0 and wd = x0 (and

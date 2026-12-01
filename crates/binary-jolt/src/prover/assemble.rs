@@ -1,15 +1,15 @@
-//! I1's assembly (docs/j4-implementation-plan.md §3.6): a kind-1 public input and witness ([`Parts`])
+//! I1's assembly (docs/j4-implementation-plan.md §3.6): a Jolt public input and witness ([`Parts`])
 //! from an ELF, its `MemoryConfig` and a fixture, in full-program mode: key generation (J4s-2, J4b1's table with
-//! every provider), the honest run (J4x), the circuits (J4k), the CPU planes (J4x), the kind-1 M table (J4.0), RAM
+//! every provider), the honest run (J4x), the circuits (J4k), the CPU planes (J4x), the Jolt M table (J4.0), RAM
 //! (J4a), advice (J4c), the program term (J4b2) and the slot layout (J4m). [`prove_stages`] runs the frontend stage by
 //! stage and names the first failing stage, the harness I1 reports blockers with.
 //!
-//! Open gap (a typed error, never a panic): the register Twist kind 1 (J4g + J4x).
+//! Open gap (a typed error, never a panic): the register Twist Jolt (J4g + J4x).
 
 use super::advice::{d_u_byte, AdvicePublic, AdviceWitness};
 use super::circuit::CircuitsJ;
 use super::exec::{CycleJ, RunJ, WindowRam};
-use crate::router::kind1::FetchTable;
+use crate::router::rows::FetchTable;
 pub use super::honest::RunFacts;
 use super::honest::{entry_ram, run_with_trace, Setup};
 use super::keygen::{program_key, program_key_committed, program_record_with, runtime_bytes, KeygenOptions};
@@ -52,7 +52,7 @@ impl Default for PartsOptions {
     }
 }
 
-/// The kind-1 parts of `elf` run on `fixture` (full mode, no trusted advice), with `providers`' templates, under
+/// The Jolt parts of `elf` run on `fixture` (full mode, no trusted advice), with `providers`' templates, under
 /// backend `B` (its Jolt byte in the parameter set), and the facts of the honest run (its cycles are freed).
 pub fn parts_from_elf<B: Pcs>(
     elf: &[u8],
@@ -256,7 +256,7 @@ fn parts_of<B: Pcs>(
             ProgramPublic::committed(words.len() as u64, ram_w_index, facts.l_ram, table.w_f).map_err(s("program public"))?
         }
     };
-    let slots = SlotLayout::kind1::<B>(&key, &params, &statement).map_err(s("slot layout"))?;
+    let slots = SlotLayout::for_program::<B>(&key, &params, &statement).map_err(s("slot layout"))?;
     let mut parts = Parts {
         circuits,
         key,
@@ -279,7 +279,7 @@ fn parts_of<B: Pcs>(
         },
         slots_w: SlotWitness { words: Vec::new(), program: None, trusted: None },
     };
-    // G packed in GLayout::kind1's order (J4m's `SlotWitness::kind1`); no U without untrusted advice.
+    // G packed in GLayout::new's order (J4m's `SlotWitness::for_program`); no U without untrusted advice.
     let u: Option<Vec<u64>> = match parts.statement.d_u {
         Some(d) => Some(
             super::advice::UntrustedAdvice::new(&fixture.untrusted_advice, d).map_err(s("untrusted advice"))?.words().to_vec(),
@@ -287,7 +287,7 @@ fn parts_of<B: Pcs>(
         None => None,
     };
     let m = crate::measure::scope("parts.g_pack", None);
-    let mut slots_w = SlotWitness::kind1(&parts.slots.g, &parts.circuits, &parts.cpu, &parts.witness().m, u.as_deref());
+    let mut slots_w = SlotWitness::for_program(&parts.slots.g, &parts.circuits, &parts.cpu, &parts.witness().m, u.as_deref());
     // The program slot's carriers as committed (J10.4: Prog, zero above its 2^n_P bits, at 2^c_P carriers).
     slots_w.program = committed.map(|c| c.slot.committed_carriers(c.log_carriers));
     parts.slots_w = slots_w;
@@ -532,7 +532,7 @@ impl<'a, T: FetchTable + ?Sized> RunWitnessBuilder<'a, T> {
     }
 }
 
-/// The kind-1 M table (J4.0's M block on kind 1): one row per M cycle, ascending, padded with the last cycle's row
+/// The Jolt M table (J4.0's M block on Jolt): one row per M cycle, ascending, padded with the last cycle's row
 /// (M4, as the RV64IMAC protocol's `MTable::honest_cycles`), ports as the RV64IMAC protocol's M2 (x = rv2 = reg[rs1], y = rv1 = reg[rs2]) and cc read
 /// from the CPU planes' `direct.rest0` (the shared adder's carries, the column the M Router links). No table (ℓ =
 /// `NO_TABLE`) without M operations.
@@ -541,7 +541,7 @@ pub fn m_witness(circuits: &CircuitsJ, cpu: &Planes, cycles: &[CycleJ], l: usize
     Ok((table.planes(&circuits.m), table.tau))
 }
 
-/// The kind-1 M table of [`m_witness`].
+/// The Jolt M table of [`m_witness`].
 pub fn m_table(circuits: &CircuitsJ, cpu: &Planes, cycles: &[CycleJ], l: usize) -> Result<MTable, String> {
     let (tau, mcov) = m_rows(cycles, l)?;
     m_table_of(circuits, cpu, l, tau, mcov, |_, t| cycles[t])
@@ -570,7 +570,7 @@ fn m_table_of(circuits: &CircuitsJ, cpu: &Planes, l: usize, tau: Vec<u32>, mcov:
     Ok(MTable { l, tau, rows, mcov })
 }
 
-/// The kind-1 M table's τ (M4: the M cycles ascending, padded with the last cycle to 2^ℓ rows; empty without a table)
+/// The Jolt M table's τ (M4: the M cycles ascending, padded with the last cycle to 2^ℓ rows; empty without a table)
 /// and its coverage mcov(t) = the parity of #{j : τ(j) = t}: 1 on the M cycles and, when the padding rows are odd in
 /// number, on the last cycle too (they repeat its row).
 fn m_rows(cycles: &[CycleJ], l: usize) -> Result<(Vec<u32>, Vec<u64>), String> {
@@ -624,7 +624,7 @@ pub fn m_link_mismatches(circuits: &CircuitsJ, cpu: &Planes, table: &MTable) -> 
         .collect()
 }
 
-/// RAM Twist kind 1's prover columns from the run (J4a's `RamWitness`): ramaddr on an access cycle (0 otherwise),
+/// RAM Twist Jolt's prover columns from the run (J4a's `RamWitness`): ramaddr on an access cycle (0 otherwise),
 /// Inc_ram, acc_ld = memory_access·rom.ld and acc_st = memory_access·store (J6.3), and M0's nonzero words at the
 /// entry state.
 pub fn ram_witness(cycles: &[CycleJ], entry: &WindowRam) -> RamWitness {

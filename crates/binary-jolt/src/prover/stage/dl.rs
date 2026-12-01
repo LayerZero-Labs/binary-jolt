@@ -1,13 +1,13 @@
-//! The kind-1 definition layers (dl.rs on the kind-1 circuit and map): DL-A (the bitwise layer on `and`,
+//! The Jolt definition layers (dl.rs on the Jolt circuit and map): DL-A (the bitwise layer on `and`,
 //! then the broadcast layer on ramaddr, acc_ld, acc_st: 1 + L + 2 claims in production order), DL-B (xa with the `xr`
 //! term, b; with P != 0 the M Router's t phase and Trees M, as the RV64IMAC protocol's R3), DL-C (7-bit ra1, ra2, wa, mode_guard,
 //! static_cause: 26 claims).
 //!
-//! The layers are the RV64IMAC protocol's (`crate::dl`) on the kind-1 circuit: xa's select with the `xr` term (J11.4) is a broadcast
+//! The layers are the RV64IMAC protocol's (`crate::dl`) on the Jolt circuit: xa's select with the `xr` term (J11.4) is a broadcast
 //! form `dl::layer` reads from the circuit, and the 7-bit addresses and the 15-column mode_guard are its blocks. The
-//! one kind-1 addition is DL-A's acc_ld and acc_st (J6.3), virtual-defined columns that are no z blocks
+//! one Jolt addition is DL-A's acc_ld and acc_st (J6.3), virtual-defined columns that are no z blocks
 //! (`dl::acc_blocks`). Each layer takes its claims from the pool in production order and, for DL-A and DL-C, checks
-//! their producers against the kind-1 claim manifest (J13.3, J4.4: normative), so a list in another order is refused
+//! their producers against the Jolt claim manifest (J13.3, J4.4: normative), so a list in another order is refused
 //! before the transcript moves.
 
 use crate::circuit::Circuit;
@@ -24,7 +24,7 @@ pub const STAGE_A: &str = crate::prover::types::tag::DL_A;
 pub const STAGE_B: &str = crate::prover::types::tag::DL_B;
 pub const STAGE_C: &str = crate::prover::types::tag::DL_C;
 
-/// DL-A's broadcast segments in kind 1: ramaddr's block, then the two access kinds of J6.3.
+/// DL-A's broadcast segments in Jolt: ramaddr's block, then the two access kinds of J6.3.
 pub const DL_A: [Segment; 3] = [Segment::RamAddr, Segment::AccLd, Segment::AccSt];
 pub const DL_B: [Segment; 2] = [Segment::Xa, Segment::B];
 pub const DL_C: [Segment; 5] = [Segment::Ra1, Segment::Ra2, Segment::Wa, Segment::ModeGuard, Segment::StaticCause];
@@ -100,7 +100,7 @@ fn push(pool: &mut Pool, stage: &'static str, claims: Vec<Claim>) {
     pool.push(stage, Claims { claims, ..Default::default() });
 }
 
-/// DL-A's blocks in kind 1: ramaddr's (from the circuit), then acc_ld and acc_st.
+/// DL-A's blocks in Jolt: ramaddr's (from the circuit), then acc_ld and acc_st.
 pub fn dl_a_blocks(c: &Circuit) -> Vec<crate::dl::Block> {
     let mut blocks = crate::dl::broadcast_blocks(c, &[Segment::RamAddr]);
     blocks.extend(crate::dl::acc_blocks(c));
@@ -143,7 +143,7 @@ pub fn verify_c_on<V: VerifierJ>(tr: &mut V, c: &Circuit, map: &ColumnMap, manif
     Ok(())
 }
 
-/// DL-B without M operations (P = 0): the RV64IMAC protocol's broadcast layer on xa and b of the kind-1 circuit.
+/// DL-B without M operations (P = 0): the RV64IMAC protocol's broadcast layer on xa and b of the Jolt circuit.
 pub fn prove_b_on<P: ProverJ>(tr: &mut P, c: &Circuit, map: &ColumnMap, planes: &Planes, pool: &mut Pool) -> Result<()> {
     let claims = take_from(pool, &DL_B, &DL_B_PRODUCERS, Side::Prover)?;
     let out = crate::dl::prove_broadcast(tr, c, map, planes, &DL_B, &claims)?;
@@ -158,7 +158,7 @@ pub fn verify_b_on<V: VerifierJ>(tr: &mut V, c: &Circuit, map: &ColumnMap, pool:
     Ok(())
 }
 
-/// The M block runs (P != 0) iff the parameter set has an M table (the RV64IMAC protocol's `m_block_skipped`, kind 1 alike).
+/// The M block runs (P != 0) iff the parameter set has an M table (the RV64IMAC protocol's `m_block_skipped`, Jolt alike).
 fn m_block(pub_: &PublicJ) -> bool {
     pub_.params.l != crate::mtable::NO_TABLE
 }

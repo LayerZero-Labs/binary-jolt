@@ -1,16 +1,16 @@
-//! J4d: the Routers' kind-1 rows over the code table (`router::kind1`; specs/binary-jolt/jolt/J9-program.md J9.1,
-//! J11-inlines.md J11.4). The fixtures are J4d's own until J4k's kind-1 roles and J4x's trace land: fixture columns
+//! J4d: the Routers' Jolt rows over the code table (`router::rows`; specs/binary-jolt/jolt/J9-program.md J9.1,
+//! J11-inlines.md J11.4). The fixtures are J4d's own until J4k's Jolt roles and J4x's trace land: fixture columns
 //! behind `RouterColumns` over synthetic dense planes, a fixture code table behind `FetchTable` (the row at
 //! pc_F[1..w_f+1], as `TableJ::fetch`), and per-cycle fetch coordinates of both parities. The rows must be the table's
-//! selectors and the planes' bits; the three Routers must prove and verify on them under kind 1; and every invalid
+//! selectors and the planes' bits; the three Routers must prove and verify on them under Jolt; and every invalid
 //! witness below must be rejected by the Router or leave a selector claim that differs from the table's (Shout's
 //! binding, J9.4).
 
 use binary_jolt::columns::Component;
 use binary_jolt::exec::{load_route, store_route};
 use binary_jolt::protocol::{jt, mle, one, zero, Claim, Error, Poly, Segment, TestRng, K};
-use binary_jolt::router::kind1::{self, FetchTable};
-use binary_jolt::router::{self, tensor, LoadOut, LoadRow, RouterColumns, Rows, ShiftKinds, ShiftOut, ShiftRow, StoreOut, StoreRow};
+use binary_jolt::router::rows::{self, FetchTable};
+use binary_jolt::router::{self, tensor, LoadOut, LoadRow, RouterColumns, Rows, ShiftOut, ShiftRow, StoreOut, StoreRow};
 use binary_jolt::prover::table::wvec::RowJ;
 use binary_jolt::witness::Planes;
 use std::sync::RwLock;
@@ -95,7 +95,7 @@ fn sel(rng: &mut TestRng, kinds: u32) -> u8 {
     if k == kinds { 0 } else { 1 << k }
 }
 
-/// A kind-1 witness of 2^n cycles with its truth.
+/// A Jolt witness of 2^n cycles with its truth.
 struct Fx {
     n: usize,
     cols: Cols,
@@ -170,7 +170,7 @@ impl Fx {
     }
 
     fn rx(&self, table: &Table) -> Vec<u64> {
-        (0..self.t()).map(|c| tensor::shift_apply(ShiftKinds::Jolt, self.row(table, c).q_kind, self.amount[c], self.xa[c])).collect()
+        (0..self.t()).map(|c| tensor::shift_apply(self.row(table, c).q_kind, self.amount[c], self.xa[c])).collect()
     }
 
     fn ly(&self, table: &Table) -> Vec<u64> {
@@ -190,10 +190,10 @@ fn input(seg: Segment, words: &[u64], rng: &mut TestRng, n: usize) -> Claim {
 
 fn shift_pv<R: Rows<ShiftRow>>(fx: &Fx, rows: R, input: &Claim) -> (Vec<u8>, Result<ShiftOut, Error>) {
     let mut p = jt::prover(STMT);
-    let out = router::shift::prove_k(&mut p, &fx.cols, rows, input, ShiftKinds::Jolt).expect("prove");
+    let out = router::shift::prove(&mut p, &fx.cols, rows, input).expect("prove");
     let narg = p.narg().to_vec();
     let mut v = jt::verifier(STMT, &narg);
-    let vout = router::shift::verify_k(&mut v, &fx.cols, fx.n, input, ShiftKinds::Jolt).and_then(|o| v.finish().map(|_| o));
+    let vout = router::shift::verify(&mut v, &fx.cols, fx.n, input).and_then(|o| v.finish().map(|_| o));
     if let Ok(vo) = &vout {
         assert_eq!(&out, vo, "prover and verifier outputs");
     }
@@ -228,8 +228,8 @@ fn store_pv<R: Rows<StoreRow>>(fx: &Fx, rows: R) -> Result<StoreOut, Error> {
 fn rows_are_the_tables_selectors_and_the_planes_bits() {
     for (n, seed) in [(6, 1u64), (8, 2), (10, 3)] {
         let fx = Fx::new(n, seed);
-        let (sh, ld) = kind1::shift_load_rows(&fx.cols, &fx.table, |c| fx.pc_f[c], fx.ramrv.read().unwrap(), &fx.planes);
-        let st = kind1::store_rows(&fx.cols, &fx.table, |c| fx.pc_f[c], fx.ramrv.read().unwrap(), &fx.inc_ram, &fx.planes);
+        let (sh, ld) = rows::shift_load_rows(&fx.cols, &fx.table, |c| fx.pc_f[c], fx.ramrv.read().unwrap(), &fx.planes);
+        let st = rows::store_rows(&fx.cols, &fx.table, |c| fx.pc_f[c], fx.ramrv.read().unwrap(), &fx.inc_ram, &fx.planes);
         let ramrv = fx.ramrv.read().unwrap();
         assert_eq!((sh.len(), ld.len(), st.len()), (fx.t(), fx.t(), fx.t()));
         for c in 0..fx.t() {
@@ -239,7 +239,7 @@ fn rows_are_the_tables_selectors_and_the_planes_bits() {
             let want = StoreRow { memory_access: fx.g[c], q_st: r.q_st, offset: fx.offset[c] as u8, ramrv: ramrv[c], rv2: fx.rv2[c], inc_ram: fx.inc_ram[c] };
             assert_eq!(st.get(c), want, "store row {c}");
         }
-        // Both parities of pc_F occur (guest slots and pool rows), and the kind-1 kinds 6 and 7.
+        // Both parities of pc_F occur (guest slots and pool rows), and the Jolt kinds 6 and 7.
         assert!(fx.pc_f.iter().any(|p| p & 1 == 1) && fx.pc_f.iter().any(|p| p & 1 == 0));
         assert!((0..fx.t()).any(|c| fx.row(&fx.table, c).q_kind >= 1 << 6));
     }
@@ -249,8 +249,8 @@ fn rows_are_the_tables_selectors_and_the_planes_bits() {
 fn kind1_routers_prove_and_verify_on_the_rows() {
     let fx = Fx::new(8, 4);
     let mut rng = TestRng(0x4d71);
-    let (sh, ld) = kind1::shift_load_rows(&fx.cols, &fx.table, |c| fx.pc_f[c], fx.ramrv.read().unwrap(), &fx.planes);
-    let st = kind1::store_rows(&fx.cols, &fx.table, |c| fx.pc_f[c], fx.ramrv.read().unwrap(), &fx.inc_ram, &fx.planes);
+    let (sh, ld) = rows::shift_load_rows(&fx.cols, &fx.table, |c| fx.pc_f[c], fx.ramrv.read().unwrap(), &fx.planes);
+    let st = rows::store_rows(&fx.cols, &fx.table, |c| fx.pc_f[c], fx.ramrv.read().unwrap(), &fx.inc_ram, &fx.planes);
     // Shift: the outputs are the table's q_kind, the planes' xa and the amount's E.
     let rx = input(Segment::Rx, &fx.rx(&fx.table), &mut rng, fx.n);
     let (_, out) = shift_pv(&fx, &sh, &rx);
@@ -292,8 +292,8 @@ fn forged_table(fx: &Fx, which: usize) -> (Table, usize) {
 fn invalid_witnesses_are_rejected() {
     let fx = Fx::new(8, 5);
     let mut rng = TestRng(0x4d72);
-    let (sh, ld) = kind1::shift_load_rows(&fx.cols, &fx.table, |c| fx.pc_f[c], fx.ramrv.read().unwrap(), &fx.planes);
-    let st = kind1::store_rows(&fx.cols, &fx.table, |c| fx.pc_f[c], fx.ramrv.read().unwrap(), &fx.inc_ram, &fx.planes);
+    let (sh, ld) = rows::shift_load_rows(&fx.cols, &fx.table, |c| fx.pc_f[c], fx.ramrv.read().unwrap(), &fx.planes);
+    let st = rows::store_rows(&fx.cols, &fx.table, |c| fx.pc_f[c], fx.ramrv.read().unwrap(), &fx.inc_ram, &fx.planes);
 
     // A forged rx (a wrong rotate at one cycle) and a forged ly: rejected.
     for c in [0usize, 17, 200] {
@@ -309,8 +309,8 @@ fn invalid_witnesses_are_rejected() {
     // rejected by the Router.
     for which in 0..3 {
         let (forged, _) = forged_table(&fx, which);
-        let (sh2, ld2) = kind1::shift_load_rows(&fx.cols, &forged, |c| fx.pc_f[c], fx.ramrv.read().unwrap(), &fx.planes);
-        let st2 = kind1::store_rows(&fx.cols, &forged, |c| fx.pc_f[c], fx.ramrv.read().unwrap(), &fx.inc_ram, &fx.planes);
+        let (sh2, ld2) = rows::shift_load_rows(&fx.cols, &forged, |c| fx.pc_f[c], fx.ramrv.read().unwrap(), &fx.planes);
+        let st2 = rows::store_rows(&fx.cols, &forged, |c| fx.pc_f[c], fx.ramrv.read().unwrap(), &fx.inc_ram, &fx.planes);
         let honest_rx = input(Segment::Rx, &fx.rx(&fx.table), &mut rng, fx.n);
         let honest_ly = input(Segment::Ly, &fx.ly(&fx.table), &mut rng, fx.n);
         match which {
@@ -331,7 +331,7 @@ fn invalid_witnesses_are_rejected() {
             }
             _ => {
                 let inc = fx.honest_inc_ram(&forged);
-                let st3 = kind1::store_rows(&fx.cols, &forged, |c| fx.pc_f[c], fx.ramrv.read().unwrap(), &inc, &fx.planes);
+                let st3 = rows::store_rows(&fx.cols, &forged, |c| fx.pc_f[c], fx.ramrv.read().unwrap(), &inc, &fx.planes);
                 let out = store_pv(&fx, &st3).expect("consistent forgery");
                 assert_ne!(out.q_st.value, word_mle(&fx.selectors(&fx.table, |r| r.q_st), 2, &out.q_st.point));
             }
@@ -342,11 +342,11 @@ fn invalid_witnesses_are_rejected() {
     let c = (0..fx.t()).find(|&c| fx.g[c] && fx.inc_ram[c] != 0).expect("a storing cycle");
     let mut inc = fx.inc_ram.clone();
     inc[c] ^= 1;
-    let bad = kind1::store_rows(&fx.cols, &fx.table, |c| fx.pc_f[c], fx.ramrv.read().unwrap(), &inc, &fx.planes);
+    let bad = rows::store_rows(&fx.cols, &fx.table, |c| fx.pc_f[c], fx.ramrv.read().unwrap(), &inc, &fx.planes);
     assert!(store_pv(&fx, &bad).is_err(), "forged Inc_ram");
     let mut planes = fx.planes.clone();
     *planes.dense_word_mut(fx.cols.g, c / 64) ^= 1 << (c % 64);
-    let bad = kind1::store_rows(&fx.cols, &fx.table, |c| fx.pc_f[c], fx.ramrv.read().unwrap(), &fx.inc_ram, &planes);
+    let bad = rows::store_rows(&fx.cols, &fx.table, |c| fx.pc_f[c], fx.ramrv.read().unwrap(), &fx.inc_ram, &planes);
     assert!(store_pv(&fx, &bad).is_err(), "flipped g");
     // Honest rows still verify (the forgeries above did not alter the fixture).
     assert!(store_pv(&fx, &st).is_ok());
@@ -358,8 +358,8 @@ fn outputs_reach_the_pool_in_interface_18s_layout() {
     use binary_jolt::prover::types::{tag, Pool};
     let fx = Fx::new(8, 6);
     let mut rng = TestRng(0x4d73);
-    let (sh, ld) = kind1::shift_load_rows(&fx.cols, &fx.table, |c| fx.pc_f[c], fx.ramrv.read().unwrap(), &fx.planes);
-    let st = kind1::store_rows(&fx.cols, &fx.table, |c| fx.pc_f[c], fx.ramrv.read().unwrap(), &fx.inc_ram, &fx.planes);
+    let (sh, ld) = rows::shift_load_rows(&fx.cols, &fx.table, |c| fx.pc_f[c], fx.ramrv.read().unwrap(), &fx.planes);
+    let st = rows::store_rows(&fx.cols, &fx.table, |c| fx.pc_f[c], fx.ramrv.read().unwrap(), &fx.inc_ram, &fx.planes);
     let so = shift_pv(&fx, &sh, &input(Segment::Rx, &fx.rx(&fx.table), &mut rng, fx.n)).1.unwrap();
     let lo = load_pv(&fx, &ld, &input(Segment::Ly, &fx.ly(&fx.table), &mut rng, fx.n)).unwrap();
     let sto = store_pv(&fx, &st).unwrap();

@@ -1,4 +1,4 @@
-//! RAM Twist kind 1 (J6.5): the transcript, the verifier and a dense reference prover. The reference
+//! RAM Twist Jolt (J6.5): the transcript, the verifier and a dense reference prover. The reference
 //! prover defines the bytes; the sparse prover (J6.5's obligations, `crate::twist::ram`, J4a-p) must send the same.
 //!
 //! Inputs, in this order (`Pool::take_exact(Segment::RamRv, &[tag::ROUTERS, tag::STORE])`): ramrv at the load
@@ -94,7 +94,7 @@ pub(crate) fn parse(inputs: &[Claim]) -> Result<([&[K]; 4], [K; 2])> {
         && inputs[0].point.len() > WORD_VARS
         && inputs[1].point.len() == inputs[0].point.len();
     if !ok {
-        return Err(Error::Reject("RAM Twist kind 1 input claims"));
+        return Err(Error::Reject("guest RAM Twist input claims"));
     }
     let (o1, t1) = inputs[0].point.split_at(WORD_VARS);
     let (o2, t2) = inputs[1].point.split_at(WORD_VARS);
@@ -201,7 +201,7 @@ impl Twist1<'_> {
         let [rho1_o, rho1_t, rho2_o, rho2_t] = pts;
         let (n, l, v) = (rho1_t.len(), self.l(), self.output.v as usize);
         if !self.check_shape() {
-            return Err(Error::Reject("RAM Twist kind 1 shape"));
+            return Err(Error::Reject("guest RAM Twist shape"));
         }
         // Step 1.
         tr.check_grind(grind_bits(n as u64 + 1))?;
@@ -213,7 +213,7 @@ impl Twist1<'_> {
         let (e1, e2, ez) = (eq_eval(rho1_t, &r_t), eq_eval(rho2_t, &r_t), eq_eval(&rho_z, &r_t));
         let (f_ld, f_st) = (self.masks.ld.mle(&r_k), self.masks.st.mle(&r_k));
         if c != m[2] * (g[0] * e1 * m[0] + g[1] * e2 * m[1] + ez * (g[2] * m[3] * f_ld + g[3] * m[4] * f_st)) {
-            return Err(Error::Reject("RAM Twist kind 1 read-checking final identity"));
+            return Err(Error::Reject("guest RAM Twist read-checking final identity"));
         }
         let sent = tr.recv(self.sent_terms())?;
         let (m0, terms) = self.m0_terms([rho1_o, rho2_o], &r_k, &sent)?;
@@ -228,13 +228,13 @@ impl Twist1<'_> {
         let (r_val, fin) = verify_rounds(tr, claim, n, 3, grind_bits(VAL_LOSS))?;
         let s2 = tr.recv(5)?;
         if fin != lt_eval(&r_val, &s1.r_t) * s2[0] * (b[0] * s2[2] + b[1] * s2[3]) + b[2] * s2[1] * s2[4] {
-            return Err(Error::Reject("RAM Twist kind 1 Val evaluation final identity"));
+            return Err(Error::Reject("guest RAM Twist Val evaluation final identity"));
         }
         Ok(self.output(pts, &s1, terms, r_f, r_o, &r_val, &s2))
     }
 
     /// Dense reference prover: O(2^(L + n)) memory and time, for tests and as the definition of the bytes. The fast
-    /// prover (`crate::twist::kind1`, J4a-p) sends the same bytes; it uses the pub(crate) pieces above
+    /// prover (`crate::twist::guest_ram`, J4a-p) sends the same bytes; it uses the pub(crate) pieces above
     /// ([`parse`], [`knobs`], [`Step1`], [`Twist1::output`], ...), so both take the transcript from here.
     pub fn prove_reference<P: ProverTr + ?Sized>(&self, tr: &mut P, trace: &Trace1, inputs: &[Claim]) -> Result<Claims> {
         let (pts, _) = parse(inputs)?;
@@ -246,7 +246,7 @@ impl Twist1<'_> {
             && [trace.addr.len(), trace.inc.len(), trace.acc_ld.len(), trace.acc_st.len()] == [t_len; 4]
             && trace.addr.iter().map(|&a| a as u64).chain(trace.m0.iter().map(|&(k, _)| k)).all(|k| k >> l == 0);
         if !ok {
-            return Err(Error::Witness("RAM Twist kind 1 reference: shapes"));
+            return Err(Error::Witness("guest RAM Twist reference: shapes"));
         }
         // Val(k, t) before cycle t, every k: the memory replayed from M0 and the increments.
         let mut mem = vec![0u64; k_len];
@@ -324,7 +324,7 @@ impl Twist1<'_> {
     }
 }
 
-/// A RAM Twist kind-1 prover. Every implementation must send the bytes of [`Reference`] (the oracle) and return
+/// A RAM Twist Jolt prover. Every implementation must send the bytes of [`Reference`] (the oracle) and return
 /// its claims. The stage
 /// (`crate::prover::stage::ram`) proves with [`stage_prover`].
 pub trait Twist1Prove {
@@ -340,11 +340,11 @@ impl Twist1Prove for Reference {
     }
 }
 
-/// The prover the RAM stage uses: J4a-p's fast prover (`crate::twist::kind1::Fast`, reviewed),
+/// The prover the RAM stage uses: J4a-p's fast prover (`crate::twist::guest_ram::Fast`, reviewed),
 /// byte-identical to [`Reference`] (`twist1/tests.rs`, `fast_prover_matches_the_reference`). The reference stays the
 /// definition of the bytes and is limited to small shapes (l + n <= 24).
 pub fn stage_prover() -> impl Twist1Prove {
-    crate::twist::kind1::Fast
+    crate::twist::guest_ram::Fast
 }
 
 /// Step 1's end: its points and the values sent (Val_ρ1, Val_ρ2, RA, acc_ld, acc_st), for [`Twist1::output`].

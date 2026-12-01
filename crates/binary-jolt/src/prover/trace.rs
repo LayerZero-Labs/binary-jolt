@@ -1,19 +1,18 @@
-//! The kind-1 trace columns and their bit planes for the kind-1 z layout (J4k's `layout.json`), with the
+//! Trace columns and their bit planes for the guest circuit (J4k's `layout.json`), with the
 //! committed components G needs (D.pc_hi, U; no PI).
 //!
-//! [`TraceJ`] holds the per-cycle values the kind-1 stages read beside the planes, as the RV64IMAC protocol's
-//! `crate::exec::TraceColumns` does for kind 0: the fetch coordinate (Shout's address and the Routers' selectors, J9.1),
+//! [`TraceJ`] holds the per-cycle values the Jolt stages read beside the planes: the fetch coordinate (Shout's address and the Routers' selectors, J9.1),
 //! the RAM read value, window index and Inc_ram (the Routers and RAM Twist, J6.1), the register ports and Inc_reg (the
-//! register Twist, J8.4: 7-bit cells). The planes come with J4k's kind-1 circuit.
+//! register Twist, J8.4: 7-bit cells). The planes come with J4k's Jolt circuit.
 
 use super::exec::CycleJ;
 use super::table::wvec::RowJ;
 use crate::circuit::Circuit;
 use crate::exec::Col;
-use crate::router::kind1::FetchTable;
+use crate::router::rows::FetchTable;
 use crate::witness::{InputSource, Planes};
 
-/// The kind-1 trace of T = 2^n cycles: the columns the stages read beside the planes. Each column is a [`Col`]: the
+/// The Jolt trace of T = 2^n cycles: the columns the stages read beside the planes. Each column is a [`Col`]: the
 /// stages read it under its guard, and a proof that owns the witness frees it after its last reader
 /// ([`TraceJ::release_routers`], [`TraceJ::release_registers`]; G5 memory lane M2).
 #[derive(Clone, Debug, Default)]
@@ -124,7 +123,7 @@ impl TraceJ {
     }
 }
 
-/// A kind-1 circuit input segment's value source (J4k's kind-1 CPU circuit: the RV64IMAC protocol's ports with the wide PC).
+/// A Jolt circuit input segment's value source (J4k's Jolt CPU circuit: the RV64IMAC protocol's ports with the wide PC).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SourceJ {
     Pc,
@@ -148,7 +147,7 @@ enum SourceJ {
     Mcov,
 }
 
-/// The kind-1 W fields (J9.1's order).
+/// The Jolt W fields (J9.1's order).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum RomField {
     Flag(u32),
@@ -241,8 +240,8 @@ fn source_j(name: &str) -> Option<SourceJ> {
     })
 }
 
-/// The kind-1 circuit's inputs over an executed kind-1 run (as the RV64IMAC protocol's `exec::TraceInputs`): the committed PC as
-/// D.pc = pc_F[0..16] and D.pc_hi = pc_F[16..] (J9.1; halt and cause are 0 on every kind-1 cycle, J5.7), the fetched
+/// The Jolt circuit's inputs over an executed Jolt run (as the RV64IMAC protocol's `exec::TraceInputs`): the committed PC as
+/// D.pc = pc_F[0..16] and D.pc_hi = pc_F[16..] (J9.1; halt and cause are 0 on every Jolt cycle, J5.7), the fetched
 /// row's W fields, the register ports and values, the Routers' outputs, and the M table's coverage bit.
 pub struct TraceInputsJ<'a, T: FetchTable + ?Sized> {
     cycles: &'a [CycleJ],
@@ -302,7 +301,7 @@ impl<T: FetchTable + ?Sized> InputSource for TraceInputsJ<'_, T> {
 }
 
 /// The honest coverage column mcov (rv64m.md M3 item 5) when the run has an M table: 1 exactly on the cycles of M rows
-/// (every kind-1 cycle is normal), as a bit set (bit t % 64 of word t / 64).
+/// (every Jolt cycle is normal), as a bit set (bit t % 64 of word t / 64).
 pub fn mcov_bits(cycles: &[CycleJ]) -> Vec<u64> {
     let mut m = vec![0u64; cycles.len().div_ceil(64)];
     for (t, c) in cycles.iter().enumerate() {
@@ -313,7 +312,7 @@ pub fn mcov_bits(cycles: &[CycleJ]) -> Vec<u64> {
     m
 }
 
-/// The dense kind-1 planes of a padded run (T = 2^n >= 64 cycles) under the kind-1 CPU circuit.
+/// The dense Jolt planes of a padded run (T = 2^n >= 64 cycles) under the Jolt CPU circuit.
 pub fn planes<T: FetchTable + ?Sized>(circuit: &Circuit, cycles: &[CycleJ], table: &T, mcov: Option<&[u64]>) -> Planes {
     let mut src = TraceInputsJ::new(circuit, cycles, table);
     if let Some(m) = mcov {
@@ -378,7 +377,7 @@ fn drop_off_path<V: Send + 'static>(v: V) {
         .unwrap_or_else(|_| ()); // no thread: the closure (and the value) was dropped here, inline
 }
 
-/// The CPU part of [`crate::prover::types::WitnessJ`] (J4x extends it): the kind-1 z planes and the trace columns. The
+/// The CPU part of [`crate::prover::types::WitnessJ`] (J4x extends it): the Jolt z planes and the trace columns. The
 /// stages read the planes under [`CpuWitness::planes`]'s guard; a proof that owns the witness
 /// ([`CpuWitness::allow_release`]) frees them after the last stage that reads them (Shout), before Mosaic and the
 /// openings (G5 memory lane M2).
@@ -427,7 +426,7 @@ impl CpuWitness {
             self.trace.release_registers();
         }
     }
-    /// The CPU witness of an honest run (plan §3.6 item 4): the kind-1 z planes of `circuits.cpu` over the padded run
+    /// The CPU witness of an honest run (plan §3.6 item 4): the Jolt z planes of `circuits.cpu` over the padded run
     /// (the fetched rows from `table`, the coverage column mcov when the run has an M table) and its trace columns.
     /// `circuits` must be [`CircuitsJ::new`](super::circuit::CircuitsJ::new) at the run's n, L, the table's w_pc and P.
     pub fn from_run<T: FetchTable + ?Sized>(h: &super::honest::HonestJ, circuits: &super::circuit::CircuitsJ, table: &T) -> CpuWitness {

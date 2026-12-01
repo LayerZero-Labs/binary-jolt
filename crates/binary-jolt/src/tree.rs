@@ -436,7 +436,7 @@ pub fn prove_at<P: ProverTr>(tr: &mut P, planes: &Planes, map: &ColumnMap, claim
     prove_with(tr, planes, map, claims, Some(addrs), None, Pairs::new)
 }
 
-/// Prove a batch of trees on the same ordered bit columns whose leaf values are sent once (kind 1, J13.3's
+/// Prove a batch of trees on the same ordered bit columns whose leaf values are sent once (Jolt, J13.3's
 /// Trees A RAM group: RAM Twist's merged RA and the final-RAM RA). After the last layer every tree's leaf point
 /// ends with the same cycle point ρ″, so the leaf values ã_t(ρ″) are one list: the prover sends it once, the
 /// verifier checks each tree's leaf with it ([`verify_shared`]), and the column claims enter the pool once.

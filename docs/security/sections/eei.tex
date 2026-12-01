@@ -3,7 +3,7 @@
 Theorem~\ref{thm:frontend} delivers $R_\app(G)$ for the extracted table. The semantic
 step from $R_\app(G)$ to the execution of the RV64I EEI of \texttt{eei.md} is the refinement
 argument of \texttt{eei.md}. This section records how its premises are discharged and where
-this report depends on them; the RV64IMAC protocol and kind~1 amend it as stated at the end.
+this report depends on them; the RV64IMAC protocol and Jolt amend it as stated at the end.
 
 \begin{center}
 \small
@@ -57,10 +57,9 @@ RV64C and on RV64A amend the items above: \texttt{active} is the linear form $1\
 $\mathrm{pc}[0{:}16]$ and the register addresses have 6 bits (64 cells, x32..x63 only for A sequences, premise P5);
 there is no cause~0 (Lemma~\ref{lem:im-parity}); premises P3--P5 join P1 and P2 as fail-closed checks of the public
 compiler; under A mode~0 no A word executes (Lemma~\ref{lem:im-mode0}); under A mode~1 the A argument is
-Lemmas~\ref{lem:im-swap}--\ref{lem:im-templates}, with Sail's 8-byte reservation granule. Kind~0 has the same EEI
-and circuit.
+Lemmas~\ref{lem:im-swap}--\ref{lem:im-templates}, with Sail's 8-byte reservation granule.
 
-\paragraph{Kind 1 (Section~\ref{sec:kind1-eei}).} The kind-1 refinement, against Jolt's tracer, is
+\paragraph{Jolt (Section~\ref{sec:kind1-eei}).} The Jolt refinement, against Jolt's tracer, is
 Theorem~\ref{thm:k1a}; it amends Lemma~B (7-bit register addresses, $\mathrm{acc}_{\mathrm{ld}}$,
 $\mathrm{acc}_{\mathrm{st}}$) and replaces the boundary and template lemmas as that section's theorem audit lists.
 

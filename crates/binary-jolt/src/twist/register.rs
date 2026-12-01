@@ -1,36 +1,5 @@
-//! Register Twist (README 5.6) over any list of read/write claims (the base protocol), for the register file of
-//! either frontend kind (jolt.md J8.4):
-//! - kind 0 (the RV64IMAC protocol, unchanged: the same proof bytes for every input): K = 64 cells (the guest
-//!   registers x0..x31 and the A sequences' virtual registers x32..x63; 32 in BitZ), 6-bit
-//!   addresses and 6 address rounds, M0 with x2 = 8192, x10 = 4096 and every other cell 0
-//!   ([`prove`], [`verify`], [`m0_eval`]);
-//! - kind 1 (jolt.md J8.4): K = 128 cells, 7-bit addresses and 7 address rounds, M0 = 0 on every
-//!   cell ([`prove_k1`], [`verify_k1`], [`m0_eval_k1`]; [`prove_k1_bits`] and [`verify_k1_bits`]
-//!   take the address columns directly instead of a circuit).
+//! Register read and write checks over 128 initially zero cells (J8.4).
 //!
-//! One implementation serves both kinds: the cell count is a const generic C (arrays [T; C]; the
-//! cell-set bitmask is u64 for 64 cells and u128 for 128, see `CellCount`), and M0 is a parameter
-//! (`RegFile`). Addresses ra1, ra2 (reads) and wa (write) have log K bits, RA_s(k, t) =
-//! eq(k, ra_s(t)); Val comes from M0 and Inc_reg.
-//!
-//! Inputs: a nonempty list of claims in the caller's order, each on `Segment::Rv1`, `Rv2` or `Wv`
-//! at a point (o_i ‖ t_i) of 6 word variables then n cycle variables; points may repeat. Claim i
-//! states
-//!   Rv1: sum_t eq(t_i, t) sum_k RA1(k, t) Val_{o_i}(k, t)        (Rv2 likewise with RA2),
-//!   Wv:  sum_t eq(t_i, t) sum_k WA(k, t) (Val_{o_i}(k, t) + Inc_{o_i}(t)).
-//! Distinct cycle points t, value points o, write points (the o of Wv claims) and terms (distinct
-//! (t, o) pairs) are numbered in order of first appearance in the list.
-//!
-//! Proof layout:
-//! 1. gamma_i for every claim, in list order; n cycle rounds (degree 3) and log K address rounds
-//!    (degree 2). The prover sends Val_o(r_k, r_t) for every value point, Inc_reg(o, r_t) for
-//!    every write point, then RA1, RA2, WA at (r_k, r_t), each only if some claim reads it.
-//! 2. beta per value point; n Val-evaluation rounds (degree 3); the prover sends WA(r_k, r') and
-//!    Inc_reg(o, r') for every value point.
-//!
-//! For the binary-jolt list [rv1, rv2, wv at Spartan's point; rv2 at the store point] this is exactly the
-//! README 5.6 proof.
-
 use super::sparse::{cycle_rounds, cycle_rounds_from, CycleMajor, Layout, Level, Meta, MultiFold, Segment as RowSegment, Sink, Source, TailRow};
 use super::{
     eq_int, prove_val_eval_tail, split_point, verify_val_eval, word_mle_multi, Phases, Quadratic, TwistOutput, ValEval, WordFold,
@@ -39,24 +8,17 @@ use super::{
 use crate::circuit::Circuit;
 use crate::columns::{roles, Component};
 use crate::eq::{eq_eval, eq_table, eq_table_par};
-use crate::exec::TraceColumns;
 #[cfg(test)]
-use crate::exec::Cycle;
+use crate::prover::exec::CycleJ as Cycle;
 use crate::protocol::{
     grind_bits, one, verify_rounds, zero, Claim, EqAddrClaim, Error, Poly, ProverTr, Result, Segment, VerifierTr, K,
 };
 use crate::simd::{mul, Mul, Wide, V};
 use rayon::prelude::*;
 
-/// Kind 0 (the RV64IMAC protocol): 64 cells, 6-bit addresses.
-pub const LOG_CELLS: usize = 6;
+/// Jolt (jolt.md J8.4): 128 cells, 7-bit addresses; every cell starts at 0.
+pub const LOG_CELLS: usize = 7;
 pub const CELLS: usize = 1 << LOG_CELLS;
-/// The nonzero initial registers of the binary-jolt EEI (eei.md): sp = x2 = 8192, a0 = x10 = 4096.
-pub const INIT: [(usize, u64); 2] = [(2, 8192), (10, 4096)];
-
-/// Kind 1 (jolt.md J8.4): 128 cells, 7-bit addresses; every cell starts at 0.
-pub const LOG_CELLS_K1: usize = 7;
-pub const CELLS_K1: usize = 1 << LOG_CELLS_K1;
 
 /// Output: Mosaic claims [Inc_reg(o_w ‖ r_t) per write point, then Inc_reg(o_q ‖ r') per value
 /// point] and address claims [RA1(r_t), RA2(r_t), WA(r_t) (each if read), WA(r')], rho = r_k.
@@ -70,10 +32,8 @@ struct RegFile<const C: usize> {
     outside: &'static str,
 }
 
-/// Kind 0's register file.
-const KIND0: RegFile<CELLS> = RegFile { init: &INIT, outside: "register address outside the 64 cells" };
-/// Kind 1's register file (J8.4): M0 = 0.
-const KIND1: RegFile<CELLS_K1> = RegFile { init: &[], outside: "register address outside the 128 cells" };
+/// Jolt's register file (J8.4): M0 = 0.
+const REGISTER_FILE: RegFile<CELLS> = RegFile { init: &[], outside: "register address outside the 128 cells" };
 
 impl<const C: usize> RegFile<C> {
     /// Address bits, and address rounds.
@@ -138,18 +98,15 @@ macro_rules! cell_set {
 }
 cell_set!(u64, u128);
 
-/// A cell count C, for its cell-set type: u64 for kind 0's 64 cells, u128 for kind 1's 128.
+/// A cell count C, for its cell-set type: u64 for the base protocol's 64 cells, u128 for Jolt's 128.
 struct Cells<const C: usize>;
 
 trait CellCount {
     type Set: CellSet;
 }
 
-impl CellCount for Cells<CELLS> {
-    type Set = u64;
-}
 
-impl CellCount for Cells<CELLS_K1> {
+impl CellCount for Cells<CELLS> {
     type Set = u128;
 }
 
@@ -264,14 +221,10 @@ fn fold_word(nu: &[K], v: u64) -> K {
     (0..64).filter(|o| (v >> o) & 1 == 1).fold(zero(), |acc, o| acc + eq_int(nu, o))
 }
 
-/// M0_nu(r_k) of kind 0's register file, O(1): eq(r_k, 2) fold_nu(8192) + eq(r_k, 10) fold_nu(4096).
-pub fn m0_eval(r_k: &[K], nu: &[K]) -> K {
-    KIND0.m0_eval(r_k, nu)
-}
 
-/// M0_nu(r_k) of kind 1's register file: zero (every cell starts at 0).
-pub fn m0_eval_k1(r_k: &[K], nu: &[K]) -> K {
-    KIND1.m0_eval(r_k, nu)
+/// M0_nu(r_k) of Jolt's register file: zero (every cell starts at 0).
+pub fn m0_eval(r_k: &[K], nu: &[K]) -> K {
+    REGISTER_FILE.m0_eval(r_k, nu)
 }
 
 /// Cycles per register-file snapshot of the compact trace.
@@ -310,17 +263,6 @@ impl RegisterColumns<'_> {
     pub fn is_empty(&self) -> bool {
         self.inc_reg.is_empty()
     }
-}
-
-impl<'a> From<&'a TraceColumns> for RegisterColumns<'a> {
-    fn from(c: &'a TraceColumns) -> Self {
-        RegisterColumns { ports: &c.ports, inc_reg: &c.inc_reg }
-    }
-}
-
-/// Kind 0's trace.
-#[cfg(test)]
-impl Trace<CELLS> {
 }
 
 impl<const C: usize> Trace<C> {
@@ -1305,45 +1247,21 @@ fn output(bits: &Bits, plan: &Plan, r_t: Vec<K>, r_k: Vec<K>, o: Opened, ve: Val
     TwistOutput { mosaic, addr: addrs, val: o.val, r_t, r_k, r_val: ve.r_val }
 }
 
-/// Prover of kind 0 (64 cells). `trace` supplies ra1, ra2, wa and inc_reg (T = 2^n cycles); Val
-/// comes from M0 and the increments alone, never from the read values. `circuit` names the
-/// address columns (6 bits each).
-pub fn prove<P: ProverTr + ?Sized>(tr: &mut P, circuit: &Circuit, trace: &TraceColumns, inputs: &[Claim]) -> Result<RegOut> {
+/// [`prove`] on any trace's register columns (the prover's `TraceJ`: the stage, J4g).
+pub fn prove_columns<P: ProverTr + ?Sized>(tr: &mut P, circuit: &Circuit, trace: RegisterColumns<'_>, inputs: &[Claim]) -> Result<RegOut> {
     let n = trace.len().trailing_zeros() as usize;
-    prove_with(tr, circuit, trace, inputs, Some(virtual_rounds(n)), true)
+    prove_file(tr, &REGISTER_FILE, Bits::new(circuit, LOG_CELLS)?, trace, inputs, Some(virtual_rounds(n)), true)
 }
 
-/// Prover of kind 1 (128 cells, M0 = 0; J8.4): [`prove`] with 7-bit address columns.
-pub fn prove_k1<P: ProverTr + ?Sized>(tr: &mut P, circuit: &Circuit, trace: &TraceColumns, inputs: &[Claim]) -> Result<RegOut> {
-    prove_k1_columns(tr, circuit, trace.into(), inputs)
-}
-
-/// [`prove_k1`] on any trace's register columns (the prover's `TraceJ`: the stage, J4g).
-pub fn prove_k1_columns<P: ProverTr + ?Sized>(tr: &mut P, circuit: &Circuit, trace: RegisterColumns<'_>, inputs: &[Claim]) -> Result<RegOut> {
-    let n = trace.len().trailing_zeros() as usize;
-    prove_file(tr, &KIND1, Bits::new(circuit, LOG_CELLS_K1)?, trace, inputs, Some(virtual_rounds(n)), true)
-}
-
-/// [`prove_k1`] with the z columns of the address bits [ra1, ra2, wa] (7 each, low bit first)
-/// given directly instead of a circuit's segments: a test entry point until the kind-1 CPU circuit's register
+/// [`prove`] with the z columns of the address bits [ra1, ra2, wa] (7 each, low bit first)
+/// given directly instead of a circuit's segments: a test entry point until the Jolt CPU circuit's register
 /// segments are wired (J4k), then dropped.
 #[doc(hidden)]
-pub fn prove_k1_bits<P: ProverTr + ?Sized>(tr: &mut P, bits: [Vec<usize>; 3], trace: &TraceColumns, inputs: &[Claim]) -> Result<RegOut> {
+pub fn prove_bits<P: ProverTr + ?Sized>(tr: &mut P, bits: [Vec<usize>; 3], trace: RegisterColumns<'_>, inputs: &[Claim]) -> Result<RegOut> {
     let n = trace.len().trailing_zeros() as usize;
-    prove_file(tr, &KIND1, Bits::of(bits, LOG_CELLS_K1)?, trace.into(), inputs, Some(virtual_rounds(n)), true)
+    prove_file(tr, &REGISTER_FILE, Bits::of(bits, LOG_CELLS)?, trace, inputs, Some(virtual_rounds(n)), true)
 }
 
-/// Kind 0's prover with `virt` virtual cycle rounds (see `prove_file`).
-fn prove_with<P: ProverTr + ?Sized>(
-    tr: &mut P,
-    circuit: &Circuit,
-    columns: &TraceColumns,
-    inputs: &[Claim],
-    virt: Option<usize>,
-    track: bool,
-) -> Result<RegOut> {
-    prove_file(tr, &KIND0, Bits::new(circuit, LOG_CELLS)?, columns.into(), inputs, virt, track)
-}
 
 /// The prover over `file`'s C cells with `virt` virtual cycle rounds, or the generic stored path
 /// for `None`; with `track`, round messages take q(1) from the per-point claims. Every choice
@@ -1504,22 +1422,17 @@ where
     Ok(output(&bits, &plan, r_t, r_k, opened, ve))
 }
 
-/// Verifier of kind 0 (64 cells): O(#claims n) beyond reading the proof (M0 in O(1) per value
-/// point, LT in O(n)).
-pub fn verify<V: VerifierTr + ?Sized>(tr: &mut V, circuit: &Circuit, inputs: &[Claim]) -> Result<RegOut> {
-    verify_file(tr, &KIND0, Bits::new(circuit, LOG_CELLS)?, inputs)
-}
 
-/// Verifier of kind 1 (128 cells, M0 = 0; J8.4): [`verify`] with 7-bit address columns and 7
+/// Verifier of Jolt (128 cells, M0 = 0; J8.4): [`verify`] with 7-bit address columns and 7
 /// address rounds.
-pub fn verify_k1<V: VerifierTr + ?Sized>(tr: &mut V, circuit: &Circuit, inputs: &[Claim]) -> Result<RegOut> {
-    verify_file(tr, &KIND1, Bits::new(circuit, LOG_CELLS_K1)?, inputs)
+pub fn verify<V: VerifierTr + ?Sized>(tr: &mut V, circuit: &Circuit, inputs: &[Claim]) -> Result<RegOut> {
+    verify_file(tr, &REGISTER_FILE, Bits::new(circuit, LOG_CELLS)?, inputs)
 }
 
-/// [`verify_k1`] with the address columns given directly (as [`prove_k1_bits`]).
+/// [`verify_k1`] with the address columns given directly (as [`prove_bits`]).
 #[doc(hidden)]
-pub fn verify_k1_bits<V: VerifierTr + ?Sized>(tr: &mut V, bits: [Vec<usize>; 3], inputs: &[Claim]) -> Result<RegOut> {
-    verify_file(tr, &KIND1, Bits::of(bits, LOG_CELLS_K1)?, inputs)
+pub fn verify_bits<V: VerifierTr + ?Sized>(tr: &mut V, bits: [Vec<usize>; 3], inputs: &[Claim]) -> Result<RegOut> {
+    verify_file(tr, &REGISTER_FILE, Bits::of(bits, LOG_CELLS)?, inputs)
 }
 
 /// The verifier over `file`'s C cells: log C address rounds, M0 from `file`.
@@ -1599,16 +1512,16 @@ mod tests {
         words
     }
 
-    /// A kind-1 trace of 2^n >= 256 cycles over all 128 cells: the first 256 cycles write every
+    /// A Jolt trace of 2^n >= 256 cycles over all 128 cells: the first 256 cycles write every
     /// cell twice (wa = u mod 128, nonzero increments) and read two others; then random ports,
     /// with an increment at about every fourth cycle.
-    fn kind1_cycles(n: usize, seed: u64) -> Vec<Cycle> {
+    fn register_cycles(n: usize, seed: u64) -> Vec<Cycle> {
         let mut rng = TestRng(seed);
-        let cell = |x: u64| (x % CELLS_K1 as u64) as u8;
+        let cell = |x: u64| (x % CELLS as u64) as u8;
         let mut cycles = vec![Cycle::default(); 1 << n];
         for (u, c) in cycles.iter_mut().enumerate() {
             let (r, x) = (rng.next_u64(), u as u64);
-            let sweep = u < 2 * CELLS_K1;
+            let sweep = u < 2 * CELLS;
             (c.ra1, c.ra2, c.wa) = if sweep { (cell(x + 1), cell(x + 77), cell(x)) } else { (cell(r), cell(r >> 7), cell(r >> 14)) };
             c.inc_reg = if sweep || (r >> 32) % 4 == 0 { rng.next_u64() | 1 } else { 0 };
         }
@@ -1619,27 +1532,30 @@ mod tests {
         [0, 1, 2].map(|p| (7 * p..7 * p + 7).collect())
     }
 
-    /// Stack probe (G5's stack overflow in the register stage): the kind-1 address MLEs, then whole kind-1 proofs,
+    /// Stack probe (G5's stack overflow in the register stage): the Jolt address MLEs, then whole Jolt proofs,
     /// on a pool of 32 workers with BINARY_JOLT_PROBE_STACK_KIB of stack each, at n = BINARY_JOLT_PROBE_N (default 20).
     /// Ignored: run one process per stack size (an overflow aborts the process).
     #[test]
     #[ignore]
-    fn probe_kind1_stack() {
+    fn probe_register_stack() {
         let kib: usize = std::env::var("BINARY_JOLT_PROBE_STACK_KIB").expect("BINARY_JOLT_PROBE_STACK_KIB").parse().unwrap();
         let n: usize = std::env::var("BINARY_JOLT_PROBE_N").map(|v| v.parse().unwrap()).unwrap_or(20);
         let pool = rayon::ThreadPoolBuilder::new().num_threads(32).stack_size(kib << 10).build().unwrap();
-        let cycles = kind1_cycles(n, 5);
-        let columns = TraceColumns::new(&cycles);
-        let trace = Trace::of((&columns).into(), &KIND1).unwrap();
+        let cycles = register_cycles(n, 5);
+        let trace_columns = crate::prover::trace::TraceJ::new(&cycles);
+        let ports = trace_columns.ports.read();
+        let inc_reg = trace_columns.inc_reg.read();
+        let columns = RegisterColumns { ports: &ports, inc_reg: &inc_reg };
+        let trace = Trace::of(columns, &REGISTER_FILE).unwrap();
         let r = TestRng(7).ks(n);
         for _ in 0..50 {
             pool.install(|| address_mles(&trace, &r));
         }
         eprintln!("probe address_mles ok n={n} stack={kib}KiB");
-        for (name, inputs) in claim_lists(n, &replay(&cycles, KIND1.regs()), 5) {
+        for (name, inputs) in claim_lists(n, &replay(&cycles, REGISTER_FILE.regs()), 5) {
             pool.install(|| {
                 let mut tr = jt::prover(b"probe");
-                prove_k1_bits(&mut tr, k1_bits(), &columns, &inputs).unwrap();
+                prove_bits(&mut tr, k1_bits(), columns, &inputs).unwrap();
             });
             eprintln!("probe prove ok n={n} stack={kib}KiB {name}");
         }

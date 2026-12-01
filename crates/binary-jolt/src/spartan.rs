@@ -995,7 +995,7 @@ pub(crate) fn route_claims(circ: &Circuit, z_blocks: &[(usize, K)], r_u: &[K], r
         let mut point = r_y[..k].to_vec();
         point.extend_from_slice(r_u);
         if b.name == "direct.state.pc_hi" {
-            // kind 1 (J9.1): D.pc_hi of w_hi = 2^k columns.
+            // Jolt (J9.1): D.pc_hi of w_hi = 2^k columns.
             out.push(Claim { poly: Poly::Committed(Component::PcHi(k as u8)), point, value: zb });
         } else if let Some(comp) = Component::from_z_block(&b.name) {
             out.push(Claim { poly: Poly::Committed(comp), point, value: zb });
@@ -1071,12 +1071,12 @@ pub fn verify<V: VerifierTr>(tr: &mut V, circ: &Circuit, n: usize, public_output
     Ok(SpartanOut { r_u, r_2, r_128, v, r_y, z_blocks, claims })
 }
 
-/// Kind 1 (jolt.md J9.1): the CPU circuit has no `public.output` block and the statement no public output
-/// word, so the verifier has no public block to evaluate. A circuit with a public block is refused (kind 0's goes
+/// Jolt (jolt.md J9.1): the CPU circuit has no `public.output` block and the statement no public output
+/// word, so the verifier has no public block to evaluate. A circuit with a public block is refused (the base protocol's goes
 /// through [`verify`] with the RV64IMAC protocol's public output).
 pub fn verify_k1<V: VerifierTr>(tr: &mut V, circ: &Circuit, n: usize) -> Result<SpartanOut> {
     if circ.blocks.iter().any(|b| b.kind == "public") {
-        return Err(Error::Reject("kind 1: the CPU circuit has a public block"));
+        return Err(Error::Reject("guest CPU circuit: has a public block"));
     }
     verify(tr, circ, n, 0)
 }

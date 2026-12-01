@@ -1,4 +1,4 @@
-//! RAM in kind 1 (specs/binary-jolt/jolt/J6-ram.md): the window of 2^L doublewords from io_start
+//! RAM in Jolt (specs/binary-jolt/jolt/J6-ram.md): the window of 2^L doublewords from io_start
 //! ([`window`]), the region masks F_ld and F_st ([`masks`]), the M0 terms ([`m0`]) and the final-RAM I/O block
 //! ([`final_ram`]). The RAM Twist stage itself is `crate::prover::stage::ram` and `crate::twist::ram`.
 
@@ -59,7 +59,7 @@ pub struct RamWitness {
 }
 
 impl RamWitness {
-    /// The columns as RAM Twist kind 1's trace, with the prover's M0 term sources (one per public term).
+    /// The columns as RAM Twist Jolt's trace, with the prover's M0 term sources (one per public term).
     pub fn trace<'a>(&'a self, terms: &'a [&'a dyn m0::M0Term]) -> twist1::Trace1<'a> {
         twist1::Trace1 { addr: &self.addr, inc: &self.inc, acc_ld: &self.acc_ld, acc_st: &self.acc_st, m0: &self.m0, terms }
     }

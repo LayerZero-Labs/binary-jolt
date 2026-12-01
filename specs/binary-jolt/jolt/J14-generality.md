@@ -56,7 +56,7 @@ can cover everything up to the heap end). k_c0, k_h: J6.1.
 | S8 | initial advice tape | prover (private) | any length | not bound (prover-chosen, as in Jolt's proof; J2.2 item 1) | — |
 | S9 | backend byte | **B** (J10) | Akita, WHIR, flock | parameter set; C_T and the program slot must be made under the same backend | refusal |
 
-## J14.3 Protocol constants of kind 1
+## J14.3 Protocol constants of Jolt
 
 `RAM_START` = 2^31 and the 128-byte stack canary (Jolt's constants); 128 register cells (J8.4); the committed PC
 bits P_W = 16 + w_hi with w_hi derived from w_pc (B, J9.1; 16 + 8 at w_pc 21..24); L in [17, 32]
@@ -116,7 +116,7 @@ Jolt's own, implied by io_start > 0.
 | n_P: program-slot variables | derived: placement of the table's column groups and the image (J9.3) | n_P − 7 ≤ c_max(B) after the raise to c_min(B) (J10.5) | program key (n_P, C_P) and the PCS layout geometry (parameter-set identity) | no certified row for the slot: typed refusal before the transcript |
 | Backend byte | the parameter set | 0 Akita, 1 WHIR, 2 flock | parameter-set identity (right after the A mode) | any other value: typed refusal before the transcript |
 | Backend profile (WHIR rate 1/4 or 1/16, or per role: 1/16 for the precommitted slots and 1/4 for the trace; flock slim, fast, P-UD; Merkle hash and leaf format) | the parameter set | as the backend's section admits | the PCS identity (J10.3 lists each digest's fields): flock's profile and Merkle hash in its protocol digest; WHIR's rate, folds, PoW budget and pinned phases in each slot's row digest (the layout geometry), its Merkle hash and leaf format in its protocol digest, and the per-role rule in protocol_R | an unadmitted profile: the backend's `params` refuses (`NotAdmitted`) |
-| Layout (slots present, order, ids, roles, lifetimes) | derived from the EEI kind, the program mode, cap_T and the statement's C_T presence flag (J10.1: the trusted-advice slot is present iff the statement carries C_T, which needs s_T > 0) | kind 0: trace; kind 1: [program], [trusted advice], trace | PCS layout geometry digest | — |
+| Layout (slots present, order, ids, roles, lifetimes) | derived from the program mode, cap_T and the statement's C_T presence flag (J10.1: the trusted-advice slot is present iff the statement carries C_T, which needs s_T > 0) | [program], [trusted advice], trace | PCS layout geometry digest | — |
 | n_T: trusted-advice slot variables | derived from s_T (A's J7): the logical size ⌈log2(8·s_T)⌉, over which its per-slot Mosaic runs; only the commitment is raised to c_min(B) + 7 (J10.4, J10.5) | n_T ≥ 6 (s_T ≥ 8 bytes; J7.3's 6-variable case); raised size ≤ c_max(B) + 7 | layout geometry digest; the statement's C_T digest | no certified row: typed refusal |
 | n_G (G's variables) and N | derived from (n, ℓ, ℓ′, w_pc, d) by the placement rule (J10.2) | n_G − 7 ≤ c_max(B) | layout geometry digest; the statement's d | no certified row for N: typed refusal; a layout above 2^(n+8) bits is admitted, with n_G = ⌈log2 used length⌉ (J10.2) |
 | D.pc_hi width w_hi | derived from w_pc (J9.1): 0 at w_pc ≤ 16, else 2^⌈log2(w_pc − 16)⌉ (1, 2, 4, 8, 16), so P_W = 16 + w_hi committed PC bits: 16 at w_pc ≤ 16, 24 at w_pc 21..24 (16 + 8), 32 at 25..30 | — | the circuit manifest | — |

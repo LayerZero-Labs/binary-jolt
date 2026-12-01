@@ -1,5 +1,5 @@
-//! The kind-1 slot layout (specs/binary-jolt/jolt/J10-slots.md J10.1, J10.2, J10.5): [program],
-//! [trusted advice], trace, in absorption order; the kind-1 G layout (232 + w_hi bits per cycle, U, no PI); each
+//! The Jolt slot layout (specs/binary-jolt/jolt/J10-slots.md J10.1, J10.2, J10.5): [program],
+//! [trusted advice], trace, in absorption order; the Jolt G layout (232 + w_hi bits per cycle, U, no PI); each
 //! slot's logical size and its committed size c_S = max(n_S − 7, c_min(B)); `NotAdmitted` outside a backend's rows.
 
 use super::params::{Backend, ProgramKey, ProgramMode, ProofParams, Refusal};
@@ -37,7 +37,7 @@ pub fn committed_log<B: Pcs>(id: SlotId, role: Role, lifetime: Lifetime, n_s: u3
     Ok(c)
 }
 
-/// The slots of a kind-1 parameter set.
+/// The slots of a Jolt parameter set.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SlotLayout {
     /// The PCS layout (J1), with every slot's committed carrier count.
@@ -55,7 +55,7 @@ impl SlotLayout {
     /// `max_trusted_advice_size`), then the trace (G of J10.2: w_hi from the key's w_pc = w_f + 1, U from the
     /// statement's d_U). Each slot's committed size is J10.5's [`committed_log`]. Refused before the transcript when
     /// the parameter set names another backend, or a slot has no certified row of `B` (S9, J10.5).
-    pub fn kind1<B: Pcs>(key: &ProgramKey, params: &ProofParams, s: &JoltStatement) -> Result<SlotLayout, Refusal> {
+    pub fn for_program<B: Pcs>(key: &ProgramKey, params: &ProofParams, s: &JoltStatement) -> Result<SlotLayout, Refusal> {
         if Backend::of(B::ID) != Some(params.backend) {
             let why = format!("the parameter set's backend is {:?}, not {:?}", params.backend, B::ID);
             return Err(Refusal { row: "S9", why });
@@ -63,7 +63,7 @@ impl SlotLayout {
         Self::of_backend::<B>(key, params, s)
     }
 
-    /// The layout under `B`, the backend byte checked by the caller ([`SlotLayout::kind1`]).
+    /// The layout under `B`, the backend byte checked by the caller ([`SlotLayout::for_program`]).
     fn of_backend<B: Pcs>(key: &ProgramKey, params: &ProofParams, s: &JoltStatement) -> Result<SlotLayout, Refusal> {
         let refuse = |row: &'static str, why: String| Refusal { row, why };
         // J7.2, J14.2 S7: d_U is none or 3 <= d_U <= log2 s_U, s_U a power of two (J7.1), refused before the
@@ -96,7 +96,7 @@ impl SlotLayout {
             let c = committed_log::<B>(TRUSTED, Role::TrustedAdvice, Lifetime::Trusted, n_t).map_err(not_admitted)?;
             slots.push(SlotSpec { id: TRUSTED, role: Role::TrustedAdvice, lifetime: Lifetime::Trusted, log_carriers: c, live_carriers: None });
         }
-        let g = GLayout::kind1(params.n, params.l, params.lp, log_w_hi(key.w_f + 1), s.d_u);
+        let g = GLayout::new(params.n, params.l, params.lp, log_w_hi(key.w_f + 1), s.d_u);
         let n_g = u32::try_from(g.n_g).map_err(|_| refuse("J14.4", format!("n_G = {}", g.n_g)))?;
         let c = committed_log::<B>(TRACE, Role::Trace, Lifetime::Proof, n_g).map_err(not_admitted)?;
         slots.push(SlotSpec { id: TRACE, role: Role::Trace, lifetime: Lifetime::Proof, log_carriers: c, live_carriers: None });
@@ -166,9 +166,9 @@ impl SlotLayout {
         }
         Self::with_fallback_under::<G, S>(key, params, s, |key, params, s, batched| {
             if batched {
-                SlotLayout::kind1::<G>(key, params, s)
+                SlotLayout::for_program::<G>(key, params, s)
             } else {
-                SlotLayout::kind1::<S>(key, params, s)
+                SlotLayout::for_program::<S>(key, params, s)
             }
         })
     }
@@ -203,11 +203,11 @@ pub struct SlotWitness {
 }
 
 impl SlotWitness {
-    /// The trace slot's bits P for kind 1 (I1): G packed in `g`'s order (J10.2,
-    /// [`crate::mosaic::pack_kind1`]) from the kind-1 CPU planes and increments, the M (and pair) tables, and the
+    /// The trace slot's bits P for Jolt (I1): G packed in `g`'s order (J10.2,
+    /// [`crate::mosaic::pack`]) from the Jolt CPU planes and increments, the M (and pair) tables, and the
     /// untrusted-advice words `u` when the statement declares d_U; the precommitted slots' carriers are their
     /// committers' (J4b2's Prog, J4c's trusted string), `None` here.
-    pub fn kind1(
+    pub fn for_program(
         g: &GLayout,
         circuits: &crate::prover::circuit::CircuitsJ,
         cpu: &crate::prover::trace::CpuWitness,
@@ -215,7 +215,7 @@ impl SlotWitness {
         u: Option<&[u64]>,
     ) -> SlotWitness {
         let pairs = m.pair.as_ref().map(|p| p.planes);
-        let words = crate::mosaic::pack_kind1(
+        let words = crate::mosaic::pack(
             g,
             &circuits.cpu,
             &cpu.planes(),
@@ -369,8 +369,8 @@ mod tests {
         let mut k = key(ProgramMode::Full, 0, 9, 9);
         k.config.max_untrusted_advice_size = 4;
         let backend = Backend::of(<crate::pcs::DefaultPcs as Pcs>::ID).unwrap();
-        let layout = SlotLayout::kind1::<crate::pcs::DefaultPcs>(&k, &params(20, backend), &statement(true, Some(3))).unwrap();
+        let layout = SlotLayout::for_program::<crate::pcs::DefaultPcs>(&k, &params(20, backend), &statement(true, Some(3))).unwrap();
         assert_eq!(layout.n_t, Some(7), "s_T = 16 bytes: 2^7 bits");
-        assert!(SlotLayout::kind1::<crate::pcs::DefaultPcs>(&k, &params(20, backend), &statement(false, Some(4))).is_err(), "d_U above log2 s_U = 3");
+        assert!(SlotLayout::for_program::<crate::pcs::DefaultPcs>(&k, &params(20, backend), &statement(false, Some(4))).is_err(), "d_U above log2 s_U = 3");
     }
 }

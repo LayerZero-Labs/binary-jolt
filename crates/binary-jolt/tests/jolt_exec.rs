@@ -2,7 +2,6 @@
 //! its datapath is the RV64IMAC micro-step's; Jolt's EEI behaviours (halt, CSRs, traps, 0x5B instructions, device,
 //! faults) on small programs. The fixture differential against Jolt's tracer is an external harness (not part of this release).
 
-use binary_jolt::exec::{self, Config, Init};
 use binary_jolt::jolt_eei::inline::{InlineBackend, InlineError, InlineMemory, Unavailable};
 use binary_jolt::jolt_eei::layout::{Layout, MemConfig, MemError, RAM_START};
 use binary_jolt::jolt_eei::machine::{Device, Fault, Machine};
@@ -104,9 +103,7 @@ fn jolt_rows_run_the_rv64imac_datapath() {
         let (m, r) = run(&words, Device::default());
         assert_eq!(r, Ok(()));
         assert_eq!((m.steps, m.magnetar_cycles, m.stalled, m.pc), (steps as u64 + 1, steps as u64 + 1, true, RAM_START + 4 * steps as u64));
-        let rv64imac = exec::run_with(&Rom::rv64imc(&words).unwrap(), steps, &Init::with_memory(Vec::new()), Config::default()).unwrap();
-        // exec's initial sp and a0 are 8192 and 4096; every register is overwritten by the prologue.
-        assert_eq!(&m.x[1..], &rv64imac.machine.regs[1..32]);
+
     }
 }
 
@@ -875,7 +872,7 @@ fn an_inline_with_rs3_x0_reads_vr40() {
 /// The per-step store journal (`Machine::stores`, the hook for J4x): after every step it lists exactly the doublewords
 /// that changed (RAM and device, as a load sees them), ascending, with their old and new values; and the trace digest
 /// rebuilt from the new PC, the changed registers and the journal equals `Machine::digest`, so a caller can rebuild
-/// it without diffing RAM, and leave out vr40 (kind 1's digest).
+/// it without diffing RAM, and leave out vr40 (Jolt's digest).
 #[test]
 fn the_store_journal_is_the_digests_memory_term() {
     use binary_jolt::jolt_eei::machine::TraceDigest;

@@ -3,8 +3,7 @@
 \paragraph{Objects.} The Magnetar protocol as specified in \path{specs/binary-jolt/} and implemented in
 \path{crates/binary-jolt}: the base execution argument (the binary-field CPU circuit, Spartan, Next and the boundary,
 Routers, Twists, Shout and Mosaic, with Mosaic's bit claim handed to the opening through a word-width-1 seam); the M
-extension with BitZ; the RV64IMAC protocol on raw images; and the Jolt-compatible parameter set with its EEI kinds~0
-and~1. The PCS is the Akita binary-source PCS \texttt{akita-B} (the pinned Akita revision with the \texttt{wide-c-v1}
+extension with BitZ; the RV64IMAC protocol on raw images; and the Jolt-compatible parameter set for Jolt guest ELFs. The PCS is the Akita binary-source PCS \texttt{akita-B} (the pinned Akita revision with the \texttt{wide-c-v1}
 column rule): one binary group with one polynomial and one claim at word width $\ell=1$ per opening, $N=2^{n+1}$
 carriers for the trace, $C(N)$ columns; the grouped multi-slot opening is Section~\ref{sec:pcs-grouped}.
 
@@ -33,7 +32,7 @@ the width-1 seam) & \textbf{proved} & Theorem~\ref{thm:frontend}; Spartan cycles
 (Lemma~\ref{lem:spartan}); the seam by Lemma~\ref{lem:switch} (public carrier map, no new
 random test).\\
 Frontend per-query ledger, priced per squeeze run & \textbf{proved}, every run $\le2^{-128}$ &
-Section~\ref{sec:ledger}, re-derived from recorded transcripts; the RV64IMAC protocol and kind~1 re-check every
+Section~\ref{sec:ledger}, re-derived from recorded transcripts; the RV64IMAC protocol and Jolt re-check every
 site and squeeze run over their configuration grids (Sections~\ref{sec:rv64imac}, \ref{sec:kind1}).\\
 Frontend single-copy interactive error & reported, not gated & closed forms and per-configuration tables in
 Sections~\ref{sec:rv64imac} and~\ref{sec:kind1}.\\
@@ -42,7 +41,7 @@ Section~\ref{sec:mext}.\\
 BitZ: the M table's product relation (fpcheck, BitZ, the split into word claims) & analysed &
 Section~\ref{sec:bitz}.\\
 The RV64IMAC protocol (IALIGN $=16$): circuit, refinement, reductions, ledger & analysed & Section~\ref{sec:rv64imac}.\\
-Kind~1 (Jolt ELFs): code table, committed program, slots, EEI, RAM, advice, traps, inlines & analysed; not
+Jolt guest ELFs: code table, committed program, slots, EEI, RAM, advice, traps, inlines & analysed; not
 admitted & Sections~\ref{sec:kind1}, \ref{sec:kind1-eei}, \ref{sec:kind1-inlines}.\\
 Binary-source interface, field switch, unit differences, root checks, root combiner at the
 \texttt{wide-c-v1} parameters & \textbf{proved} & Lemmas~\ref{lem:compare}--\ref{thm:root-combiner};
@@ -84,7 +83,7 @@ WHIR and flock backends & not part of this report & the binary-WHIR backend's an
 \paragraph{Decision.} No step of the argument is open within the scope above. Theorem~\ref{thm:pcs} proves knowledge
 soundness of the base execution argument over \texttt{akita-B} for every $n\in\{17,\dots,24\}$ against the stated
 target (reviewed by agents only; for \texttt{akita-B} and $N\le2^{26}$, the rows $2^{27}\dots2^{32}$ being a draft for
-review); the M extension, BitZ, the RV64IMAC protocol and kind~1 extend it in their sections, each with its own
-obligations, and kind~1 is not admitted. The implementation was checked statically against the ledger and against the
+review); the M extension, BitZ, the RV64IMAC protocol and Jolt extend it in their sections, each with its own
+obligations, and Jolt is not admitted. The implementation was checked statically against the ledger and against the
 requirements R1--R6 (Section~\ref{sec:changes}). Open, non-blocking: Akita plan hygiene (P4), runtime SIS admission
 over the exact pinned tree, and the exact transcript-library revision.

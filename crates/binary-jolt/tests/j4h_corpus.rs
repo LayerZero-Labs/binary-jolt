@@ -1,11 +1,11 @@
 //! J4h: the corpus driver (J4 plan §2.12b, §5.3, §5.4 stage 1). For one corpus entry, a guest directory with
 //! `program.elf` and `program.json` and a fixture directory or none, it runs
 //! - J2 (`jolt_eei::Machine`: Jolt's EEI, which matches Jolt's tracer at the pin on J2's corpus), and
-//! - J4x: the honest run (`prover::honest::run_with`: least n, L, ℓ, ℓ′, d_U, the outputs and p) and the kind-1
-//!   executor (`prover::exec::run_to_halt`) in lockstep with J2, which steps once per kind-1 instruction boundary; the
+//! - J4x: the honest run (`prover::honest::run_with`: least n, L, ℓ, ℓ′, d_U, the outputs and p) and the Jolt
+//!   executor (`prover::exec::run_to_halt`) in lockstep with J2, which steps once per Jolt instruction boundary; the
 //!   PC, x1..x31 and the vr40-free trace digest must agree at every boundary;
 //!
-//! and reports one JSON object: J2's verdict (halts, faults at a PC, refused), the kind-1 verdict (proves at the least
+//! and reports one JSON object: J2's verdict (halts, faults at a PC, refused), the Jolt verdict (proves at the least
 //! admitted parameters; refused with its J14 row; unsatisfiable at a PC with the stopping constraint), the parameters,
 //! the table's shape and the first divergence. The tracer's own verdict comes from its report (jolt-ref), which
 //! `tools/jolt-examples/run.py` compares with J2's.
@@ -24,7 +24,7 @@
 use binary_jolt::jolt_eei::inline::Pure;
 use binary_jolt::jolt_eei::machine::{Fault, Machine, TraceDigest};
 use binary_jolt::jolt_eei::{Fixture, Program};
-use binary_jolt::router::kind1::FetchTable;
+use binary_jolt::router::rows::FetchTable;
 use binary_jolt::prover::advice_source::HonestHost;
 use binary_jolt::prover::exec::{stream_to_halt, DeviceView, MachineJ, CODE_BASE};
 use binary_jolt::prover::honest::{choose_d_u, choose_l_ram, choose_n, entry_ram, run_with, Setup};
@@ -93,7 +93,7 @@ fn ceil_log2(x: u64) -> u32 {
     if x <= 1 { 0 } else { 64 - (x - 1).leading_zeros() }
 }
 
-/// The template providers of kind 1: J4d's inlines and 0x5B rows, J4g's traps, CSRs, atomics, EBREAK and FENCE.
+/// The template providers of Jolt: J4d's inlines and 0x5B rows, J4g's traps, CSRs, atomics, EBREAK and FENCE.
 fn providers() -> Vec<&'static dyn TemplateProvider> {
     let mut v = binary_jolt::prover::testkit::honest::gen::providers();
     v.extend([&Traps as &dyn TemplateProvider, &System, &Atomics]);
@@ -136,8 +136,8 @@ impl J2View {
             self.digest.absorb(address);
             self.digest.absorb(after);
         }
-        // Bytes VirtualHostIO appends to the tape are host-only (J12.3: kind 1's row is a no-op), so the view leaves
-        // them out; kind 1's host starts from the whole tape J2 reads (see `drive`).
+        // Bytes VirtualHostIO appends to the tape are host-only (J12.3: Jolt's row is a no-op), so the view leaves
+        // them out; Jolt's host starts from the whole tape J2 reads (see `drive`).
         if j2.tape_at != self.tape.1 {
             self.digest.absorb(TraceDigest::READ);
             self.digest.absorb(j2.tape_at as u64);
@@ -160,7 +160,7 @@ fn fault_pc(f: &Fault) -> Option<u64> {
     }
 }
 
-/// The kind-1 code table of a program (the test kit's, until J4b1's `TableJ::build`): guest slots from `RAM_START`
+/// The Jolt code table of a program (the test kit's, until J4b1's `TableJ::build`): guest slots from `RAM_START`
 /// to text_end over the runtime image's text bytes (zero outside [text_start, text_end)), Jolt's sweep starts.
 fn table_of(program: &Program) -> Result<TableFx, String> {
     let img = &program.image;
@@ -194,7 +194,7 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, o: &Opts) -> Valu
     let program = match Program::read(guest) {
         Ok(p) => p,
         Err(e) => {
-            // Jolt refuses the ELF (decode_elf, tohost, program.json): so does kind 1 (Π1, Π4).
+            // Jolt refuses the ELF (decode_elf, tohost, program.json): so does Jolt (Π1, Π4).
             doc["j2"] = json!({"verdict": "refused", "why": e});
             refused(&mut doc, "Π1", e);
             return doc;
@@ -346,11 +346,11 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, o: &Opts) -> Valu
     }
     let kind1_steps = lock.as_ref().map(|r| r.steps).ok();
     let halt_cycle = lock.as_ref().map(|r| r.halt_cycle).ok();
-    // J2 to its own end (it stopped at the kind-1 halt, a fault, or the kind-1 stop).
+    // J2 to its own end (it stopped at the Jolt halt, a fault, or the Jolt stop).
     let j2_rest = if j2_fault.is_none() && !j2.stalled { j2.run(&mut pure, 1 << 36, None).err() } else { None };
     let j2_end = j2_fault.as_ref().map(|(_, f)| f.clone()).or(j2_rest);
     doc["j2"] = j2_report(&j2, j2_end.as_ref());
-    // The execution verdicts agree: both halt after the same instructions with the same final state, or kind 1
+    // The execution verdicts agree: both halt after the same instructions with the same final state, or Jolt
     // stops at the instruction J2 faults at.
     let agree = agree_so_far
         && match (&prover["verdict"].as_str(), &j2_end) {
@@ -446,7 +446,7 @@ fn j2_report(j2: &Machine, end: Option<&Fault>) -> Value {
     r
 }
 
-/// The report of an entry kind 1 refuses before running: J2 alone.
+/// The report of an entry Jolt refuses before running: J2 alone.
 fn finish_j2_only(mut doc: Value, j2: &mut Machine, t0: Instant) -> Value {
     let mut pure = Pure::default();
     let end = j2.run(&mut pure, 1 << 36, None).err();
@@ -583,7 +583,7 @@ fn small_elfs_get_the_verdicts_of_j2() {
     assert_eq!(d["kind1"]["verdict"], "unsat", "{d:#}");
     assert_eq!(d["kind1"]["pc"], d["j2"]["fault_pc"], "{d:#}");
     assert_eq!(d["differential"]["agree"], true, "{d:#}");
-    // No termination store: J2 halts, kind 1 refuses (J6.4's E: termination = 1 - p).
+    // No termination store: J2 halts, Jolt refuses (J6.4's E: termination = 1 - p).
     let mut w = sdk_program(&[i(0x13, 0, 7, 0, 5)]);
     let k = w.len() - 2;
     w[k] = i(0x13, 0, 0, 0, 0);

@@ -1,5 +1,5 @@
-//! J4x: the kind-1 planes (`prover::trace::planes`) under J4k's kind-1 CPU circuit (`Circuit::jolt(L, w_pc)`, the
-//! interface @ 5ff346de1). An honest kind-1 run's witness satisfies every F2 and packed F128 row
+//! J4x: the Jolt planes (`prover::trace::planes`) under J4k's Jolt CPU circuit (`Circuit::jolt(L, w_pc)`, the
+//! interface @ 5ff346de1). An honest Jolt run's witness satisfies every F2 and packed F128 row
 //! of the circuit on every cycle (`witness::check_f2`, `trace::check_f128`), across L and w_pc, with inline sequences in the pool and M rows; and each
 //! forged per-cycle value below breaks a row (the planes carry the executor's values, not a completion the circuit
 //! makes itself).
@@ -56,7 +56,7 @@ fn forged_cycle_values_break_a_row() {
     assert_eq!(violations(&fx, &cycles), 0);
     // A register-register ADD/SUB writing a register: rv1, rv2 and wv all enter its rows.
     let is_add = |c: &CycleJ| {
-        use binary_jolt::router::kind1::FetchTable;
+        use binary_jolt::router::rows::FetchTable;
         use binary_jolt::prover::table::wvec::{kflag, kmode};
         let r = fx.table.row_at(c.pc_f);
         c.wa != 0 && r.mode == 1 << kmode::ADD && r.flags & kflag::USE_IMM == 0

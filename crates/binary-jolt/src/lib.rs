@@ -12,11 +12,10 @@ pub mod intmul;
 pub mod jolt_eei;
 pub mod mosaic;
 pub mod mtable;
-pub mod mtable_pair;
 pub mod mstages;
 #[cfg(test)]
 mod madv_bitz;
-// kind 1: invalid-witness tests, one file per part of the prover.
+// Jolt: invalid-witness tests, one file per part of the prover.
 #[cfg(test)]
 mod madv_ja;
 #[cfg(test)]
@@ -38,7 +37,6 @@ pub mod pool;
 pub mod pcs;
 pub mod rom;
 pub mod router;
-pub mod shout;
 pub mod simd;
 pub mod spartan;
 pub mod statement;
@@ -48,13 +46,12 @@ pub mod spartan2;
 pub mod prodtree;
 pub mod protocol;
 pub mod sumcheck;
-pub mod testkit;
 pub mod timing;
 /// J8 measurement hooks (I1-20): per-phase time, peak memory and NARG bytes.
 pub mod measure;
 pub mod tree;
 pub mod twist;
-/// kind 1, the Jolt-compatible mode (J4; not admitted). Ownership per file: the module's documentation.
+/// Jolt, the Jolt-compatible mode (J4; not admitted). Ownership per file: the module's documentation.
 pub mod prover;
 pub mod witness;
 pub mod workers;

@@ -250,9 +250,7 @@ public-memory digests have the M extension's format: the table the verifier buil
 spec version and the A mode, all bound before the first challenge. A statement under another spec version is
 therefore never read with RV64IMAC semantics, and a proof made under one A mode does not verify under the other.
 Soundness does not need this binding (both A modes accept only true RV64IMAC statements, Lemma~\ref{lem:im-mode0}); it
-makes a mismatch fail early. Kind~0 of Section~\ref{sec:kind1} is the same EEI, circuit and statement under the
-Jolt-compatible parameter set: spec version \texttt{magnetar/jolt}, separator \texttt{magnetar/jolt/1}, the EEI kind
-byte and the backend byte.
+makes a mismatch fail early.
 
 \subsection{Obligations}
 

@@ -1,4 +1,4 @@
-//! The kind-1 instance binds the PCS identity, circuit, program and public I/O.
+//! The Jolt instance binds the PCS identity, circuit, program and public I/O.
 #![cfg(any(feature = "pcs-akita", feature = "pcs-whir", feature = "pcs-flock"))]
 
 use binary_jolt::prover::{e2e, frontend, testkit::guest_parts, types::PublicJ};

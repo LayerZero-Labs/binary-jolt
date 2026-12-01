@@ -1,4 +1,4 @@
-//! The kind-1 stages, one file per stage, each owned by one lane (named in its first line). Every stage has one
+//! The Jolt stages, one file per stage, each owned by one lane (named in its first line). Every stage has one
 //! shape (frozen by the J4 skeleton):
 //!
 //! ```text

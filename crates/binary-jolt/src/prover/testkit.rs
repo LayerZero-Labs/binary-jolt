@@ -1,24 +1,28 @@
-//! 0 (the synthetic part), J4x (the honest part: [`honest`], kind-1 programs and witnesses).
+//! 0 (the synthetic part), J4x (the honest part: [`honest`], Jolt programs and witnesses).
 //!
-//! The kind-1 test kit (docs/j4-implementation-plan.md §2.15, §4.1). Until J4x's executor lands, a lane tests its
+//! The Jolt test kit (docs/j4-implementation-plan.md §2.15, §4.1). Until J4x's executor lands, a lane tests its
 //! reduction on synthetic inputs (random tables, traces and claims built in the test, as the RV64IMAC protocol's `tests/twist.rs`
 //! does) through [`prove_verify`], and forges by editing those inputs or the proof ([`flip`]); the forgery tests that
-//! need a whole honest kind-1 witness land at I1 (plan §4.2).
+//! need a whole honest Jolt witness land at I1 (plan §4.2).
 
 use crate::jolt_eei::layout::MemConfig;
 use crate::protocol::{jt, Result, TestRng};
 use crate::prover::advice::{AdvicePublic, AdviceWitness};
-use crate::prover::circuit::{CircuitsJ, ClaimManifest};
-use crate::prover::params::{Backend, ProgramKey, ProgramMode, ProofParams};
+use crate::prover::circuit::CircuitsJ;
+use crate::prover::params::{ProgramKey, ProgramMode, ProofParams};
 use crate::prover::program_slot::{ProgramPublic, ProgramWitness};
+#[cfg(test)]
 use crate::prover::ram::final_ram::OutputBlock;
+#[cfg(test)]
 use crate::prover::ram::m0::InputTerm;
+#[cfg(test)]
 use crate::prover::ram::masks::{Mask, Masks};
+#[cfg(test)]
 use crate::prover::ram::window::Window;
 use crate::prover::ram::{RamPublic, RamWitness};
 use crate::prover::slots::{SlotLayout, SlotWitness};
 use crate::prover::table::TableJ;
-use crate::prover::trace::{CpuWitness, TraceJ};
+use crate::prover::trace::CpuWitness;
 use crate::prover::types::{MWitness, PublicJ, WitnessJ};
 use crate::witness::Planes;
 
@@ -64,10 +68,7 @@ pub(super) fn corpus_guest(name: &str) -> (Vec<u8>, MemConfig, crate::jolt_eei::
     read_guest(&corpus.join(name), None)
 }
 
-/// Owned parts of a kind-1 public input and witness for stage tests: every lane's part, with placeholder values
-/// where a test does not need the real one. Until J4k's circuits and J4x's executor land, [`Parts::from_rv64imac`] takes
-/// the circuits and the CPU and M witnesses from the RV64IMAC protocol's honest fixture (`crate::testkit`): the M block's and the
-/// Routers' inputs have the same shape there. A lane replaces the parts it owns as it implements them.
+/// Public inputs and witness data for the guest prover.
 pub struct Parts {
     pub circuits: CircuitsJ,
     pub key: ProgramKey,
@@ -90,11 +91,12 @@ pub struct Parts {
 }
 
 impl Parts {
-    /// The parts of an RV64IMAC fixture: its circuits, CPU planes and M (and pair) tables, n, ℓ, ℓ′ and the operation set
-    /// P of its image; placeholders elsewhere (L = 20, an empty table and window, no advice, the trace slot alone).
-    pub fn from_rv64imac(f: crate::testkit::Fixture) -> Parts {
-        let crate::testkit::Fixture { n, rom, circuit, planes, map, l, mcircuit, mmap, mt, mplanes, lp, pt, pplanes, .. } = f;
-        let g = crate::columns::GLayout::with_pairs(n, l, lp);
+    #[cfg(test)]
+    pub(crate) fn stage_fixture(n: usize) -> Parts {
+        use super::{params::Backend, trace::TraceJ};
+        let circuits = CircuitsJ::new(n, 20, 16, 0).unwrap();
+        let (l, lp) = (crate::mtable::NO_TABLE, crate::mtable::NO_TABLE);
+        let g = crate::columns::GLayout::new(n, l, lp, None, None);
         let log_carriers = g.log_carriers() as u32;
         let ram_start = crate::prover::RAM_START;
         let config = MemConfig {
@@ -122,7 +124,7 @@ impl Parts {
             k_h: 19,
         };
         Parts {
-            circuits: CircuitsJ { cpu: circuit, map, m: mcircuit, mmap, manifest: [0; 32], claims: ClaimManifest::default() },
+            circuits,
             key: ProgramKey {
                 mode: ProgramMode::Committed,
                 image_digest: None,
@@ -136,7 +138,7 @@ impl Parts {
                 j_g: 0,
                 r_pool: 0,
                 n_p: 0,
-                ops: rom.m_ops(),
+                ops: 0,
             },
             params: ProofParams { n, l_ram: 20, l, lp, bitz: crate::bitz::Profile::SHIPPED, a_mode: 1, backend: Backend::Akita },
             statement: crate::statement_jolt::JoltStatement { inputs: Vec::new(), outputs: Vec::new(), panic: false, trusted_advice: None, d_u: None },
@@ -150,10 +152,10 @@ impl Parts {
             advice: AdvicePublic { d_u: None, untrusted: None, trusted: None },
             program: ProgramPublic::none(),
             slots: SlotLayout { pcs: crate::pcs::Layout::trace(log_carriers), g, n_p: None, n_t: None },
-            cpu: CpuWitness::new(planes, TraceJ::empty(n)),
-            mplanes,
-            tau: mt.tau,
-            pair: (lp != crate::mtable::NO_TABLE).then_some((pt.tau, pplanes)),
+            cpu: CpuWitness::new(Planes::dense(1, 1, vec![0]), TraceJ::empty(n)),
+            mplanes: Planes::dense(1, 1, vec![0]),
+            tau: Vec::new(),
+            pair: None,
             ram_w: RamWitness::default(),
             advice_w: AdviceWitness::default(),
             program_w: ProgramWitness::none(),
@@ -243,13 +245,13 @@ pub fn rng(seed: u64) -> TestRng {
     TestRng(seed)
 }
 
-/// J4x's honest part: kind-1 programs for the executor and its differential against J2, until J4b1's table builder
+/// J4x's honest part: Jolt programs for the executor and its differential against J2, until J4b1's table builder
 /// lands. A program is a list of 32-bit words at `RAM_START` (the text), as J2's `Rom::jolt` takes it.
 pub mod honest {
     use crate::jolt_eei::layout::{Layout, MemConfig};
     use crate::jolt_eei::machine::Device;
     use crate::rom::{self, flag, mode, RomRow};
-    use crate::router::kind1::FetchTable;
+    use crate::router::rows::FetchTable;
     use crate::prover::exec::{IntervalRegions, WindowRam, CODE_BASE};
     use crate::prover::table::wvec::{kflag, kmode, RowJ};
     use crate::prover::templates::{self as tpl, Imm, Provided, Site, TemplateProvider};
@@ -277,8 +279,8 @@ pub mod honest {
         }
     }
 
-    /// The RV64IMAC protocol's flags in kind 1's bit positions (J9.1's W order; the word table's `tmis` has no kind-1 bit).
-    fn kind1_flags(v: u32) -> u32 {
+    /// The RV64IMAC protocol's flags in Jolt's bit positions (J9.1's W order; the word table's `tmis` has no Jolt bit).
+    fn guest_flags(v: u32) -> u32 {
         const MAP: [(u32, u32); 16] = [
             (flag::LIVE, kflag::LIVE),
             (flag::STRAP, kflag::STRAP),
@@ -305,7 +307,7 @@ pub mod honest {
         if v >> w_pc == 0 { v as u32 } else { 1 << w_pc }
     }
 
-    /// A guest row (J9.2) from the RV64IMAC protocol's row of the parcel compiled at pc_F (`rom::jolt_row`): flags in kind 1's
+    /// A guest row (J9.2) from the RV64IMAC protocol's row of the parcel compiled at pc_F (`rom::jolt_row`): flags in Jolt's
     /// positions, `ld` on loads, c_ram on memory immediates, AUIPC as mode IMM with pc_A + imm, targets and pc4 as
     /// fetch coordinates, `halt_ok` unless a JALR with rd = rs1 ≠ x0. A `strap` row (an instruction outside the
     /// test kit's RV64IMC rows) is a zero row (not live).
@@ -314,7 +316,7 @@ pub mod honest {
             return RowJ::default();
         }
         let mut row = RowJ {
-            flags: kind1_flags(r.flags),
+            flags: guest_flags(r.flags),
             scause: 0,
             ra1: r.ra1,
             ra2: r.ra2,
@@ -473,7 +475,7 @@ pub mod honest {
         Ok(TableFx { w_f, rows, j_g, r_pool })
     }
 
-    /// A word program at `RAM_START` with its Jolt layout, kind-1 table, window and J6.3 regions.
+    /// A word program at `RAM_START` with its Jolt layout, Jolt table, window and J6.3 regions.
     pub struct ProgramFx {
         /// The text as 32-bit words (J2's `Rom::jolt` input; the last one zero-padded) and as halfwords.
         pub words: Vec<u32>,
@@ -566,7 +568,7 @@ pub mod honest {
         }
     }
 
-    /// RV64 encoders and random programs for the kind-1 tests (J4x's honest part).
+    /// RV64 encoders and random programs for the Jolt tests (J4x's honest part).
     pub mod gen {
         use crate::jolt_eei::layout::MemConfig;
         use crate::protocol::TestRng;
@@ -812,7 +814,7 @@ pub mod honest {
         pub fn c_sd(rs2: u32, base: u32, off: u32) -> u16 {
             cld(7, rs2, base, off)
         }
-        /// C.SRLI / C.SRAI / C.ANDI (kind 0 / 1 / 2) on rd' in x8..x15.
+        /// C.SRLI / C.SRAI / C.ANDI (selectors 0 / 1 / 2) on rd' in x8..x15.
         pub fn c_cb_alu(kind: u32, rd: u32, imm6: u32) -> u16 {
             (4 << 13 | bit(imm6, 5) << 12 | kind << 10 | (rd - 8) << 7 | (imm6 & 31) << 2 | 1) as u16
         }

@@ -1,5 +1,5 @@
 //! J8 measurement hooks (I1-20): where a proof's time, memory and bytes go. A [`Scope`] around a prover phase (a
-//! kind-1 frontend stage, a slot's commitment or opening) records its wall and CPU seconds, the process's peak
+//! Jolt frontend stage, a slot's commitment or opening) records its wall and CPU seconds, the process's peak
 //! resident memory while it was open, and the NARG bytes it wrote; [`take`] hands the records over and [`json`]
 //! writes them for the CLI and the I1 corpus driver. Prover-only: nothing here reads or changes a transcript.
 //!

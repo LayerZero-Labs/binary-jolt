@@ -18,15 +18,13 @@ use crate::circuit::Circuit;
 use crate::columns::{roles, ColumnMap, Component};
 use crate::eq::{eq_eval, eq_table, Acc};
 use crate::twist::WordFold;
-use crate::exec::TraceColumns;
 use crate::protocol::{
     eq1, gruen_coeffs, grind_bits, one, poly_eval, prove_round, verify_rounds, zero, Claim, EqAddrClaim, Error, Poly,
     ProverTr, Result, Segment, VerifierTr, K,
 };
 use crate::pool::PooledRows;
-use crate::rom::Rom;
 use crate::simd::{mul, Mul, Wide, V};
-use crate::witness::{transpose64, Planes, Reader};
+use crate::witness::{transpose64, Planes};
 use jolt_algebra::Accumulator;
 use rayon::prelude::*;
 use std::mem::MaybeUninit;
@@ -79,8 +77,8 @@ impl Columns {
 }
 
 /// The committed z columns the Routers read and name: the row builders read them from the planes, and the outputs
-/// claim on them. The RV64IMAC protocol's [`Columns`] gives them from its circuit's roles; kind 1 codes against this trait until
-/// J4k's kind-1 roles land, and tests use fixture columns over synthetic planes.
+/// claim on them. The RV64IMAC protocol's [`Columns`] gives them from its circuit's roles; Jolt codes against this trait until
+/// J4k's Jolt roles land, and tests use fixture columns over synthetic planes.
 pub trait RouterColumns: Sync {
     /// c0.xa: 64 columns in bit order.
     fn xa(&self) -> &[usize];
@@ -121,35 +119,12 @@ impl RouterColumns for Columns {
 // Public tensors (T72; exec.rs shift_route / load_route / store_route)
 // ---------------------------------------------------------------------------------------------
 
-/// The universal shift Router's kind set. Kind 0 (the RV64IMAC protocol's EEI) has the six RISC-V kinds, and kinds 6 and 7 are
-/// padding. Kind 1 (specs/binary-jolt/jolt/J11-inlines.md J11.4) adds kind 6 = ROTR (64-bit
-/// rotate right by s) and kind 7 = ROTRW (s < 32: the 32-bit rotation of the low word, zero-extended) / REV8W
-/// (s >= 32: each 32-bit half byte-reversed). Kind 0 takes the RV64IMAC protocol's tensor and code path bit for bit.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ShiftKinds {
-    /// the RV64IMAC protocol and kind 0: SLL64 SRL64 SRA64 SLLW SRLW SRAW.
-    Rv64,
-    /// kind 1: the six, then ROTR and ROTRW/REV8W.
-    Jolt,
-}
-
-impl ShiftKinds {
-    /// Number of kinds the tensor supports (3 kind bits either way).
-    pub const fn count(self) -> usize {
-        match self {
-            ShiftKinds::Rv64 => tensor::SHIFT_KINDS,
-            ShiftKinds::Jolt => tensor::SHIFT_KINDS_JOLT,
-        }
-    }
-}
-
 /// Sources of every Router output bit. Each tensor is 0/1; these list its support.
 pub mod tensor {
-    use super::ShiftKinds;
 
     /// Universal shift kinds SLL64 SRL64 SRA64 SLLW SRLW SRAW (3 kind bits; 6, 7 are padding).
     pub const SHIFT_KINDS: usize = 6;
-    /// Kind 1's shift kinds: the six, then 6 = ROTR and 7 = ROTRW/REV8W (J11.4).
+    /// Jolt's shift kinds: the six, then 6 = ROTR and 7 = ROTRW/REV8W (J11.4).
     pub const SHIFT_KINDS_JOLT: usize = 8;
     /// Kind 6 (ROTR).
     pub const ROTR: usize = 6;
@@ -158,29 +133,29 @@ pub mod tensor {
     /// The amount at which kind 7 is REV8W (J12.3; any s >= 32 is).
     pub const REV8W_AMOUNT: u64 = 32;
 
-    /// R_sh(o, h, s, i) for the kind set `kinds`: the RV64IMAC protocol's [`shift_source`] for h < 6; for kind 1 also
+    /// R_sh(o, h, s, i) for the kind set `kinds`: the RV64IMAC protocol's [`shift_source`] for h < 6; for Jolt also
     /// R_sh(o, 6, s, i) = [i = (o + s) mod 64], R_sh(o, 7, s, i) = [o < 32]·[i = (o + s) mod 32] for s < 32 and
     /// [i = 32·floor(o/32) + 8·(3 - floor((o mod 32)/8)) + o mod 8] for s >= 32 (J11.4 item 2).
-    pub fn shift_source_k(kinds: ShiftKinds, o: usize, h: usize, s: usize) -> Option<usize> {
-        match (kinds, h) {
-            (ShiftKinds::Jolt, ROTR) => Some((o + s) % 64),
-            (ShiftKinds::Jolt, ROTRW_REV8W) if s < 32 => (o < 32).then_some((o + s) % 32),
-            (ShiftKinds::Jolt, ROTRW_REV8W) => Some(32 * (o / 32) + 8 * (3 - (o % 32) / 8) + o % 8),
+    pub fn shift_source_k(o: usize, h: usize, s: usize) -> Option<usize> {
+        match h {
+            ROTR => Some((o + s) % 64),
+            ROTRW_REV8W if s < 32 => (o < 32).then_some((o + s) % 32),
+            ROTRW_REV8W => Some(32 * (o / 32) + 8 * (3 - (o % 32) / 8) + o % 8),
             _ => shift_source(o, h, s),
         }
     }
 
     /// rx for one cycle: the XOR over the set bits of `q_kind` of each kind's route of `x` by s = b & 63, i.e.
-    /// rx_o = XOR_h q_h · x[shift_source_k(kinds, o, h, s)]. For kind 0 it equals `exec::shift_route`; the kind-1
+    /// rx_o = XOR_h q_h · x[shift_source_k(o, h, s)]. For the historical RV64IMAC protocol it equals `exec::shift_route`; the Jolt
     /// executor uses it for ROTR, ROTRW and REV8W rows.
-    pub fn shift_apply(kinds: ShiftKinds, q_kind: u8, b: u64, x: u64) -> u64 {
+    pub fn shift_apply(q_kind: u8, b: u64, x: u64) -> u64 {
         let s = (b & 63) as usize;
         let mut y = 0u64;
         let mut q = q_kind;
         while q != 0 {
             let h = q.trailing_zeros() as usize;
             for o in 0..64 {
-                if let Some(i) = shift_source_k(kinds, o, h, s) {
+                if let Some(i) = shift_source_k(o, h, s) {
                     y ^= ((x >> i) & 1) << o;
                 }
             }
@@ -238,20 +213,15 @@ pub mod tensor {
 
 /// Verifier: R~_sh(r_o, eta, sigma, iota) in O(64 * 6 * 64) from the sparse tensor.
 pub fn shift_mle(r_o: &[K], eta: &[K], sigma: &[K], iota: &[K]) -> K {
-    shift_mle_k(ShiftKinds::Rv64, r_o, eta, sigma, iota)
-}
-
-/// R~_sh of the kind set `kinds` (kind 0: the RV64IMAC protocol's; kind 1: with ROTR and ROTRW/REV8W).
-pub fn shift_mle_k(kinds: ShiftKinds, r_o: &[K], eta: &[K], sigma: &[K], iota: &[K]) -> K {
     assert_eq!((r_o.len(), eta.len(), sigma.len(), iota.len()), (6, 3, 6, 6), "R_sh point arity");
     let (eo, eh, es, ei) = (eq_table(r_o), eq_table(eta), eq_table(sigma), eq_table(iota));
     let mut total = Acc::default();
-    for (h, &e_h) in eh.iter().enumerate().take(kinds.count()) {
+    for (h, &e_h) in eh.iter().enumerate().take(tensor::SHIFT_KINDS_JOLT) {
         let mut by_kind = Acc::default();
         for (s, &e_s) in es.iter().enumerate() {
             let mut inner = Acc::default();
             for (o, &e_o) in eo.iter().enumerate() {
-                if let Some(i) = tensor::shift_source_k(kinds, o, h, s) {
+                if let Some(i) = tensor::shift_source_k(o, h, s) {
                     inner.fmadd(e_o, ei[i]);
                 }
             }
@@ -314,12 +284,12 @@ fn contract(r_o: &[K], size: usize, support: impl Fn(&mut dyn FnMut(usize, usize
 }
 
 /// Shift: index h | s << 3 | i << 9.
-fn shift_contract(r_o: &[K], kinds: ShiftKinds) -> Vec<K> {
+fn shift_contract(r_o: &[K]) -> Vec<K> {
     contract(r_o, 1 << 15, |add| {
-        for h in 0..kinds.count() {
+        for h in 0..tensor::SHIFT_KINDS_JOLT {
             for s in 0..64 {
                 for o in 0..64 {
-                    if let Some(i) = tensor::shift_source_k(kinds, o, h, s) {
+                    if let Some(i) = tensor::shift_source_k(o, h, s) {
                         add(o, h | s << 3 | i << 9);
                     }
                 }
@@ -522,166 +492,14 @@ fn chunk_bits(cw: &[u64], cols: &[usize]) -> [u64; 64] {
 }
 
 /// The store rows read rv2 from the planes: the circuit's c0.rv2 must be 64 columns.
-fn check_rv2(cols: &Columns) {
-    assert_eq!(cols.rv2.len(), 64, "circuit role c0.rv2: 64 columns");
-}
 
-fn check_trace(trace: &TraceColumns, planes: &Planes) {
-    let t = trace.len();
-    assert!(t.is_power_of_two() && t >= 64 && planes.words * 64 == t, "trace and witness of 2^n >= 64 cycles");
-}
-
-/// One row per cycle, built per 64-cycle plane word by `fill(w, chunk words, rows)` into
-/// uninitialized storage (the chunk words of reader `rd`).
-fn build_rows<R: Send>(t: usize, rd: &Reader, fill: impl Fn(usize, &[u64], &mut [MaybeUninit<R>]) + Sync) -> Vec<R> {
-    let mut out: Vec<R> = Vec::with_capacity(t);
-    out.spare_capacity_mut()[..t].par_chunks_mut(64).enumerate().for_each_init(|| rd.buf(), |buf, (w, chunk)| fill(w, rd.chunk(w, buf), chunk));
-    // SAFETY: every 64-cycle chunk was written in full by `fill` (it writes each slot once).
-    unsafe { out.set_len(t) };
-    out
-}
-
-pub fn shift_rows(cols: &Columns, rom: &Rom, trace: &TraceColumns, planes: &Planes) -> Vec<ShiftRow> {
-    let _ph = crate::timing::span("router.rows.shift");
-    check_trace(trace, planes);
-    let (mut xa, mut am) = (cols.xa.clone(), cols.amount.clone());
-    let rd = planes.reader(&mut [&mut xa, &mut am]);
-    let fetch = trace.fetch.read();
-    build_rows(trace.len(), &rd, |w, cw, rows| {
-        let (xa, b) = (chunk_bits(cw, &xa), chunk_bits(cw, &am));
-        for (u, row) in rows.iter_mut().enumerate() {
-            let fetch = fetch[64 * w + u];
-            row.write(ShiftRow { q_kind: rom.row(fetch as usize).q_kind, amount: b[u] as u8, xa: xa[u] });
-        }
-    })
-}
-
-pub fn load_rows(cols: &Columns, rom: &Rom, trace: &TraceColumns, planes: &Planes) -> Vec<LoadRow> {
-    let _ph = crate::timing::span("router.rows.load");
-    check_trace(trace, planes);
-    let mut off = cols.offset.clone();
-    let rd = planes.reader(&mut [&mut off]);
-    let (fetch, ramrv) = (trace.fetch.read(), trace.ramrv.read());
-    build_rows(trace.len(), &rd, |w, cw, rows| {
-        let offset = chunk_bits(cw, &off);
-        for (u, row) in rows.iter_mut().enumerate() {
-            let t = 64 * w + u;
-            row.write(LoadRow { q_ld: rom.row(fetch[t] as usize).q_ld, offset: offset[u] as u8, ramrv: ramrv[t] });
-        }
-    })
-}
-
-pub fn store_rows(cols: &Columns, rom: &Rom, trace: &TraceColumns, planes: &Planes) -> Vec<StoreRow> {
-    let _ph = crate::timing::span("router.rows.store");
-    check_trace(trace, planes);
-    check_rv2(cols);
-    // Bits 0..3: offset, bit 3: memory_access.
-    let (mut bits, mut rv2c): (Vec<usize>, Vec<usize>) = (cols.offset.iter().copied().chain([cols.memory_access]).collect(), cols.rv2.clone());
-    let rd = planes.reader(&mut [&mut bits, &mut rv2c]);
-    let (fetch, ramrv) = (trace.fetch.read(), trace.ramrv.read());
-    build_rows(trace.len(), &rd, |w, cw, rows| {
-        let (v, rv2) = (chunk_bits(cw, &bits), chunk_bits(cw, &rv2c));
-        for (u, row) in rows.iter_mut().enumerate() {
-            let t = 64 * w + u;
-            row.write(StoreRow {
-                memory_access: v[u] >> 3 & 1 == 1,
-                q_st: rom.row(fetch[t] as usize).q_st,
-                offset: (v[u] & 7) as u8,
-                ramrv: ramrv[t],
-                rv2: rv2[u],
-                inc_ram: trace.inc_ram[t],
-            });
-        }
-    })
-}
-
-/// The shift and load rows (as `shift_rows` and `load_rows`) from one pass over the trace columns
-/// and the planes, as columns ([`ShiftCols`], [`LoadCols`]): each cycle's columns and its ROM row
-/// are read once for both, and the rows keep only what the trace columns do not hold.
-pub fn shift_load_rows<'a>(cols: &Columns, rom: &Rom, trace: &'a TraceColumns, planes: &Planes) -> (ShiftCols, LoadCols<'a>) {
-    let _ph = crate::timing::span("router.rows");
-    check_trace(trace, planes);
-    let t = trace.len();
-    let (mut sh_small, mut ld_small, mut xa_col) = (Vec::<u16>::with_capacity(t), Vec::<u16>::with_capacity(t), crate::pool::storage::<u64>(t));
-    let (mut xc, mut am, mut oc) = (cols.xa.clone(), cols.amount.clone(), cols.offset.clone());
-    let rd = planes.reader(&mut [&mut xc, &mut am, &mut oc]);
-    let fetch_col = trace.fetch.read();
-    sh_small.spare_capacity_mut()[..t]
-        .par_chunks_mut(64)
-        .zip(ld_small.spare_capacity_mut()[..t].par_chunks_mut(64))
-        .zip(xa_col.spare_capacity_mut()[..t].par_chunks_mut(64))
-        .enumerate()
-        .for_each_init(|| rd.buf(), |buf, (w, ((ss, ls), xs))| {
-            let cw = rd.chunk(w, buf);
-            let (xa, b, off) = (chunk_bits(cw, &xc), chunk_bits(cw, &am), chunk_bits(cw, &oc));
-            let fetch = &fetch_col[64 * w..64 * w + ss.len()];
-            for u in 0..ss.len() {
-                let row = rom.row(fetch[u] as usize);
-                ss[u].write(row.q_kind as u16 | ((b[u] as u8 as u16) << 8));
-                ls[u].write(row.q_ld as u16 | ((off[u] as u8 as u16) << 8));
-                xs[u].write(xa[u]);
-            }
-        });
-    // SAFETY: every 64-cycle chunk of the three columns was written in full above.
-    unsafe {
-        sh_small.set_len(t);
-        ld_small.set_len(t);
-        xa_col.set_len(t);
-    }
-    (ShiftCols { small: sh_small, xa: xa_col }, LoadCols { small: ld_small, ramrv: trace.ramrv.read() })
-}
-
-/// The store rows (as `store_rows`) as columns ([`StoreCols`]), built when the store Router runs
-/// (after the M block) rather than with the shift and load rows, so they are not held across the
-/// stages between.
-pub fn store_rows_pooled<'a>(cols: &Columns, rom: &Rom, trace: &'a TraceColumns, planes: &Planes) -> StoreCols<'a> {
-    let _ph = crate::timing::span("router.rows.store");
-    check_trace(trace, planes);
-    check_rv2(cols);
-    let t = trace.len();
-    let (mut bits, mut rv2c): (Vec<usize>, Vec<usize>) = (cols.offset.iter().copied().chain([cols.memory_access]).collect(), cols.rv2.clone());
-    let rd = planes.reader(&mut [&mut bits, &mut rv2c]);
-    let (mut small, mut rv2_col) = (Vec::<u8>::with_capacity(t), crate::pool::storage::<u64>(t));
-    let fetch_col = trace.fetch.read();
-    small.spare_capacity_mut()[..t].par_chunks_mut(64).zip(rv2_col.spare_capacity_mut()[..t].par_chunks_mut(64)).enumerate().for_each_init(
-        || rd.buf(),
-        |buf, (w, (ss, rs))| {
-            let cw = rd.chunk(w, buf);
-            let (v, rv2) = (chunk_bits(cw, &bits), chunk_bits(cw, &rv2c));
-            let fetch = &fetch_col[64 * w..64 * w + ss.len()];
-            for u in 0..ss.len() {
-                let q_st = rom.row(fetch[u] as usize).q_st;
-                assert!(q_st < 16, "q_st: 4 bits");
-                ss[u].write((v[u] >> 3 & 1) as u8 | ((v[u] & 7) as u8) << 1 | q_st << 4);
-                rs[u].write(rv2[u]);
-            }
-        },
-    );
-    // SAFETY: every 64-cycle chunk of both columns was written in full above.
-    unsafe {
-        small.set_len(t);
-        rv2_col.set_len(t);
-    }
-    StoreCols { small, rv2: rv2_col, ramrv: trace.ramrv.read(), inc_ram: &trace.inc_ram }
-}
-
-// ---------------------------------------------------------------------------------------------
-// Kind 1: rows over the code table
-// ---------------------------------------------------------------------------------------------
-
-/// The Routers' rows in kind 1 (specs/binary-jolt/jolt/J9-program.md J9.1, J11-inlines.md J11.4): as the RV64IMAC protocol's
-/// [`shift_load_rows`] and [`store_rows_pooled`], with the selectors q_kind, q_ld, q_st of the code-table row each
-/// cycle fetches (the table's column groups) in place of the RV64IMAC protocol's ROM row, and the columns behind [`RouterColumns`].
-/// The rows are the RV64IMAC protocol's structs, so the Routers' sumchecks are unchanged; the shift Router runs with
-/// [`ShiftKinds::Jolt`]. The kind-1 trace (J4x) supplies the per-cycle fetch coordinate pc_F and the ramrv and
-/// Inc_ram columns.
-pub mod kind1 {
+pub mod rows {
     use super::*;
     use crate::prover::table::wvec::RowJ;
     use crate::prover::table::TableJ;
     use std::sync::RwLockReadGuard;
 
-    /// What the Routers read from the kind-1 code table: the row the fetch coordinate pc_F selects (J9.1).
+    /// What the Routers read from the Jolt code table: the row the fetch coordinate pc_F selects (J9.1).
     pub trait FetchTable: Sync {
         fn row_at(&self, pc_f: u64) -> &RowJ;
     }
@@ -1416,32 +1234,21 @@ pub mod shift {
     /// Proves rx~(r_o, r_t) = sum_{t,h,s,i} eq(r_t, t) R_sh(r_o, h, s, i) Q_kind(t, h) XA(t, i) E_s(t).
     /// Sends the 15 small rounds (degree 2), the n cycle rounds (degree 4), then Q, XA, E at the
     /// final point.
-    pub fn prove<P: ProverTr + ?Sized, C: RouterColumns + ?Sized>(tr: &mut P, cols: &C, owned_rows: impl Rows<ShiftRow>, input: &Claim) -> Result<ShiftOut> {
-        prove_k(tr, cols, owned_rows, input, ShiftKinds::Rv64)
-    }
-
-    pub fn verify<V: VerifierTr + ?Sized, C: RouterColumns + ?Sized>(tr: &mut V, cols: &C, n: usize, input: &Claim) -> Result<ShiftOut> {
-        verify_k(tr, cols, n, input, ShiftKinds::Rv64)
-    }
-
-    /// [`prove`] over the kind set `kinds`: only the public tensor differs (kind 1: ROTR, ROTRW/REV8W, J11.4); the
-    /// rounds, degrees, sites and outputs are the RV64IMAC protocol's.
-    pub fn prove_k<P: ProverTr + ?Sized, C: RouterColumns + ?Sized>(
+    pub fn prove<P: ProverTr + ?Sized, C: RouterColumns + ?Sized>(
         tr: &mut P,
         cols: &C,
         owned_rows: impl Rows<ShiftRow>,
         input: &Claim,
-        kinds: ShiftKinds,
     ) -> Result<ShiftOut> {
         let n = log2_len(owned_rows.len());
         let (r_o, r_t) = check_point(input, Segment::Rx, n).map_err(|_| Error::Witness("shift input claim shape"))?;
-        let prefix = prove_prefix(tr, &owned_rows, r_o, r_t, kinds);
+        let prefix = prove_prefix(tr, &owned_rows, r_o, r_t);
         let (rt, vals) = prove_cycles(tr, owned_rows, r_t, &prefix)?;
         tr.send(&vals);
         Ok(out(cols, &prefix.small, rt, vals))
     }
 
-    pub(super) fn prove_prefix<P: ProverTr + ?Sized>(tr: &mut P, rows: &impl Rows<ShiftRow>, r_o: &[K], r_t: &[K], kinds: ShiftKinds) -> CyclePrefix {
+    pub(super) fn prove_prefix<P: ProverTr + ?Sized>(tr: &mut P, rows: &impl Rows<ShiftRow>, r_o: &[K], r_t: &[K]) -> CyclePrefix {
         let mut _ph = crate::timing::span("router.shift.scatter");
         let tail = rows_tail(rows);
         let w = scatter(
@@ -1470,7 +1277,7 @@ pub mod shift {
             &tail,
         );
         _ph = crate::timing::span("router.shift.small");
-        let (small, c, w_final) = dense_rounds(tr, shift_contract(r_o, kinds), w, grind_bits(SMALL_ROUND_LOSS));
+        let (small, c, w_final) = dense_rounds(tr, shift_contract(r_o), w, grind_bits(SMALL_ROUND_LOSS));
         CyclePrefix { small, scale: c, claim: c * w_final, tail }
     }
 
@@ -1499,26 +1306,25 @@ pub mod shift {
     }
 
     /// [`verify`] over the kind set `kinds`.
-    pub fn verify_k<V: VerifierTr + ?Sized, C: RouterColumns + ?Sized>(
+    pub fn verify<V: VerifierTr + ?Sized, C: RouterColumns + ?Sized>(
         tr: &mut V,
         cols: &C,
         n: usize,
         input: &Claim,
-        kinds: ShiftKinds,
     ) -> Result<ShiftOut> {
         let (r_o, r_t) = check_point(input, Segment::Rx, n)?;
         let (small, claim) = verify_rounds(tr, input.value, SMALL_VARS, 2, grind_bits(SMALL_ROUND_LOSS))?;
         let (rt, fin) = verify_rounds(tr, claim, n, 4, grind_bits(SHIFT_CYCLE_LOSS))?;
         let v = tr.recv(3)?;
-        if fin != terminal(kinds, r_o, r_t, &small, &rt, &v) {
+        if fin != terminal(r_o, r_t, &small, &rt, &v) {
             return Err(Error::Reject("shift Router final identity"));
         }
         Ok(out(cols, &small, rt, [v[0], v[1], v[2]]))
     }
 
-    pub(super) fn terminal(kinds: ShiftKinds, r_o: &[K], r_t: &[K], small: &[K], rt: &[K], v: &[K]) -> K {
+    pub(super) fn terminal(r_o: &[K], r_t: &[K], small: &[K], rt: &[K], v: &[K]) -> K {
         let (eta, sigma, iota) = (&small[..3], &small[3..9], &small[9..]);
-        eq_eval(r_t, rt) * shift_mle_k(kinds, r_o, eta, sigma, iota) * v[0] * v[1] * v[2]
+        eq_eval(r_t, rt) * shift_mle(r_o, eta, sigma, iota) * v[0] * v[1] * v[2]
     }
 
     pub(super) fn out<C: RouterColumns + ?Sized>(cols: &C, small: &[K], rt: Vec<K>, [q, xa, e]: [K; 3]) -> ShiftOut {

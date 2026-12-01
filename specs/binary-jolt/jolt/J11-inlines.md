@@ -29,7 +29,7 @@ no inline registered for the key, the tracer panics when the word executes. The 
 **The reference registry.** Registration is link-time, so which keys the tracer runs depends on the host build. The
 reference tracer of the contract (J2.1) is the pin's tracer with **Jolt's all-inlines registry**: the 27 registrations
 of the in-tree crates, all linked (as the fixture crate `jolt-inlines/fixtures` links them, with the profile
-`RV64IMAC_JOLT_ALL_INLINES`). A host that links fewer crates aborts at a key it did not link, where kind 1 proves the
+`RV64IMAC_JOLT_ALL_INLINES`). A host that links fewer crates aborts at a key it did not link, where Jolt proves the
 call. A tracer that links only six crates (sha2, keccak256, blake2, blake3, bigint, secp256k1) would abort on a guest
 using grumpkin, P-256 or NTT (J12.7 row "Inline registry of the reference tracer").
 
@@ -214,7 +214,7 @@ deliberately use the cells it reserves.
 - The shift amount of a `Virtual*` shift is `trailing_zeros(imm)` of that u64, written tz(imm) (64 for imm = 0).
 - "s" is the shift-Router amount (B's low 6 bits, from `imm`).
 - Every binary-jolt row is one of the RV64IMAC protocol's row kinds or a J11.4/J12 mode. rd = x0 writes nothing (as in
-  kind 0).
+  the historical RV64IMAC protocol).
 - **Fields** (J9.2's register-field rule covers the rest). A template M row (`rv64.mul`, `mulhu`, `mulw`
   and muli's `MUL rd, rs1, rd`) is exactly the M extension's `rom::m_row` (M2): ra1 = rs2, ra2 = rs1, wd = rd, use_imm = 1,
   imm = 2^64 - 1, mode 0, `mop` one-hot at the operation's bit and `mop` = 0 when rd = x0 (`rom::check_p2`). A
@@ -276,7 +276,7 @@ existing relation. None adds a committed bit, a block width, a claim or a Fiat-S
    (and_k = xa_k·b_k, DL-A's bitwise layer). On ANDN rows br_eq = use_imm = 0, so xa = rv1 and b = rv2. `we` reads
    the new mode bit like the others: we = n·(⊕mode ⊕ m_any).
 2. **Shift-Router kinds 6 and 7.** The universal shift Router's tensor R_sh(o, h, s, i) (README 5.3;
-   `onecycle_router.py`) has 8 kinds (h ∈ {0,1}^3), of which kind 0's rows use 0..5; the `q_kind` selector already
+   `onecycle_router.py`) has 8 kinds (h ∈ {0,1}^3), of which the base protocol's rows use 0..5; the `q_kind` selector already
    has 8 bits. This section defines, for o, i, s ∈ [0, 64):
    - **kind 6 (ROTR):** R_sh(o, 6, s, i) = [i = (o + s) mod 64], so rx = rotr64(xa, s);
    - **kind 7 (ROTRW / REV8W):** for s < 32, R_sh(o, 7, s, i) = [o < 32]·[i = (o + s) mod 32], so rx is the 32-bit
@@ -304,7 +304,7 @@ existing relation. None adds a committed bit, a block width, a claim or a Fiat-S
    register Twist's write gives, i.e. the prover's. J12.1 states where it is used and how its range is constrained.
    An ADVICE row has mode ADVICE, wd = rd and live = last = 1; every other field is 0.
 
-`mode` gains two values (ANDN, ADVICE). The mode_guard block keeps width 16 (kind 0's 12 modes + 2 + m_any: 15
+`mode` gains two values (ANDN, ADVICE). The mode_guard block keeps width 16 (the base protocol's 12 modes + 2 + m_any: 15
 used). `xr` is one new W bit. The `rom0`/W layout and DL-C's source list are B's (J9, J13).
 
 **GPU (J17).** The new modes are elementwise F2 rows. The tensor kinds are two more entries of the
@@ -316,7 +316,7 @@ section.
 ## J11.5 Refinement
 
 Let σ be a state at the entry of a site of kind k, with operands (r1, r2, r3).
-- **Premises.** The call's memory accesses avoid the restrictions that kind 1 imposes by design (J5.5) and by
+- **Premises.** The call's memory accesses avoid the restrictions that Jolt imposes by design (J5.5) and by
   normalization (J5.6): no store to a doubleword overlapping the text (J5.5 item 2), no load of the panic or
   termination word (N1), no store to the panic doubleword when p = 0 (N2), no access outside the window (N4), and
   the site is not one of J5.6's non-live sites: N8 (rs3 = x0 with an rs3-reading kind) or N9 (an inline word at an even

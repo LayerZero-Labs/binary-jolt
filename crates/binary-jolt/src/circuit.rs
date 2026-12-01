@@ -3,7 +3,7 @@
 use serde::Deserialize;
 use std::collections::HashMap;
 
-/// Kind-1 (Jolt EEI) CPU circuits from the parametric description (jolt.md J4.1 item 6).
+/// Jolt (Jolt EEI) CPU circuits from the parametric description (jolt.md J4.1 item 6).
 pub mod jolt;
 
 #[derive(Deserialize)]
@@ -141,18 +141,7 @@ impl Circuit {
             .unwrap_or_else(|e| panic!("{dir}: {e}"))
     }
 
-    /// The reviewed T73 circuit for L = 20 (artifacts/protocol/cpu/ram20), embedded at build time.
-    pub fn ram20() -> Self {
-        Self::from_manifest(
-            include_str!("../../../artifacts/protocol/cpu/ram20/manifest.json"),
-            include_str!("../../../artifacts/protocol/cpu/ram20/matrices.json"),
-            include_str!("../../../artifacts/protocol/cpu/ram20/dag.json"),
-            include_str!("../../../artifacts/protocol/cpu/ram20/layout.json"),
-        )
-        .expect("embedded ram20 manifest")
-    }
-
-    /// The kind-1 CPU circuit for (L, w_pc) (jolt.md J4.1 item 6, J9.1), instantiated from the parametric description
+    /// The Jolt CPU circuit for (L, w_pc) (jolt.md J4.1 item 6, J9.1), instantiated from the parametric description
     /// ([`jolt::instance`]) and checked, fail-closed, against the generator's record of the instance. Its
     /// `manifest_digest` is the instance's CPU manifest digest; the parameter set's circuit manifest is
     /// [`jolt::circuit_manifest_digest`].
@@ -162,7 +151,7 @@ impl Circuit {
         let text = |name: &str| std::str::from_utf8(inst.artifact(name)).map_err(|e| format!("{name}: {e}"));
         let mut circuit = Self::parse(text("matrices.json")?, text("dag.json")?, text("layout.json")?);
         if circuit.log_ram_words() != Some(l) {
-            return Err("kind-1 instance: ramaddr width differs from L".into());
+            return Err("guest circuit: ramaddr width differs from L".into());
         }
         circuit.manifest_digest = inst.manifest_digest();
         Ok(circuit)

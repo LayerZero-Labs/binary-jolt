@@ -25,7 +25,7 @@
 //! the same as computing q(1) from the tables, so with a wrong input claim the proof fails a
 //! later check instead of the first one.
 
-pub(crate) mod kind1;
+pub(crate) mod guest_ram;
 pub mod ram;
 pub mod register;
 pub(crate) mod sparse;
@@ -735,7 +735,7 @@ pub(crate) fn prove_val_eval_tail<P: ProverTr + ?Sized>(
     ValEval { r_val, addr: wa_r, inc: incs }
 }
 
-/// A term of degree <= 3 that joins the Val evaluation's rounds (kind 1's final-RAM term): its round
+/// A term of degree <= 3 that joins the Val evaluation's rounds (Jolt's final-RAM term): its round
 /// polynomials are added to the triple product's before each round is sent.
 pub(crate) trait ValExtra {
     /// The next round's polynomial, coefficients low first.
@@ -860,7 +860,7 @@ pub(crate) fn val_rounds<P: ProverTr + ?Sized>(
     (r_val, wa_r)
 }
 
-/// kind 1's final-RAM term of the Val evaluation (J6.4, J6.5 step 2): coef * RA(fp, t') Inc_o(t'), degree 2,
+/// Jolt's final-RAM term of the Val evaluation (J6.4, J6.5 step 2): coef * RA(fp, t') Inc_o(t'), degree 2,
 /// with RA(fp, t') = eq(fp, addr(t')) for the point fp = (r_f ‖ c) ([`EqSplit`]) and Inc_o = fold_{r_o}(inc).
 /// RA(fp, .) is not sparse (idle cycles read window word 0, inside the output block when c = 0), so the term is
 /// dense, but no table of T entries is stored: the first `virt` rounds read the trace (a block of 2^i cycles bound

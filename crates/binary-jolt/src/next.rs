@@ -1,25 +1,13 @@
-//! Next and boundary (README 5.2).
-//!
-//! succ(u) = u + 1 for u < T - 1 and succ(T - 1) = T - 1; next_X(u, b) = D.X(succ(u), b) for
-//! X in {pc (16 bits), cause (4), halt (1)}. The three Spartan claims next_X(r_u, r_b) are batched
-//! with mu and reduced by one degree-2 sumcheck over u' (n rounds) of
-//! sum_{u'} K~(r_u, u') sum_X mu_X D~.X(u', r_bX), K(r, u') = sum_u eq(r, u) [succ(u) = u'].
-//! The prover then sends D~.X(r', r_bX) (pc, cause, halt). Boundary: the verifier samples bit
-//! points and adds Mosaic claims D.pc(0, b) = 0, D.cause(0, b) = 0, D.halt(0) = 0,
-//! D.halt(T - 1) = 1 and D.cause(T - 1, b) = 3~(b).
+//! Successor reduction and guest entry and halt checks (J5.7, J9.1).
 
-use crate::circuit::Circuit;
 use crate::columns::Component;
-use crate::eq::{eq_table, eq_table_par, ByteTables};
+use crate::eq::{eq_table, eq_table_par};
 use crate::protocol::*;
-use crate::witness::{transpose64, Planes};
+use crate::witness::Planes;
 use rayon::prelude::*;
 
 const G_ROUND: u32 = 1; // loss 2
 pub(crate) const G_BOUNDARY: u32 = 2; // loss 4 (pc bit point, 4 coordinates)
-
-const PARTS: [(Segment, Component, &str); 3] =
-    [(Segment::NextPc, Component::Pc, "c0.state.pc"), (Segment::NextCause, Component::Cause, "c0.state.cause"), (Segment::NextHalt, Component::Halt, "c0.state.halt")];
 
 /// K~(r, r') = sum_{u < T-1} eq(r, u) eq(r', u+1) + eq(r, T-1) eq(r', T-1), in O(n).
 /// u+1 for u with lowest zero bit j flips bits 0..j: the first sum is
@@ -41,245 +29,31 @@ pub fn succ_mle(r: &[K], rp: &[K]) -> K {
     acc + all_ones
 }
 
-pub struct NextOut {
-    pub claims: Vec<Claim>,
-}
-
-/// Per-cycle rows of up to 32 bit columns: bit i of row u is column `cols[i]` at cycle u (pooled
-/// storage), for the cycles of the first `chunks` chunks (the later rows are not written).
-fn bit_rows(planes: &Planes, cols: &[usize], chunks: usize) -> Vec<u32> {
-    assert!(cols.len() <= 32);
-    let mut out: Vec<u32> = crate::pool::take(planes.words * 64);
-    let mut idx = cols.to_vec();
-    let rd = planes.reader(&mut [&mut idx]);
-    out[..64 * chunks].par_chunks_mut(64).enumerate().for_each_init(|| rd.buf(), |buf, (w, chunk)| {
-        let mut m = [0u64; 64];
-        let cw = rd.chunk(w, buf);
-        for (mi, &z) in m.iter_mut().zip(&idx) {
-            *mi = cw[z];
-        }
-        transpose64(&mut m);
-        for (o, &x) in chunk.iter_mut().zip(&m) {
-            *o = x as u32;
-        }
-    });
-    out
-}
-
-/// `inputs` are Spartan's three virtual claims (any order); returns Mosaic claims on pc/cause/halt.
-pub fn prove<P: ProverTr>(tr: &mut P, circ: &Circuit, planes: &Planes, n: usize, inputs: &[Claim]) -> Result<NextOut> {
-    let check = prepare(tr, n, inputs)?;
-    let (rp, vals) = prove_cycles(tr, circ, planes, &check);
-    Ok(finish_prove(tr, &check, &rp, &vals, G_BOUNDARY))
-}
-
-pub(crate) struct NextCheck {
-    r_u: Vec<K>,
-    parts: Vec<(Vec<K>, K)>,
-    mu: Vec<K>,
-}
-
-impl NextCheck {
-    pub(crate) fn claim(&self) -> K {
-        self.parts.iter().zip(&self.mu).map(|(part, &mu)| part.1 * mu).fold(zero(), |sum, value| sum + value)
-    }
-
-    pub(crate) fn terminal(&self, point: &[K], vals: &[K]) -> K {
-        let value = vals.iter().zip(&self.mu).map(|(&v, &mu)| v * mu).fold(zero(), |sum, value| sum + value);
-        succ_mle(&self.r_u, point) * value
-    }
-}
-
-pub(crate) fn prepare<P: ProverTr + ?Sized>(tr: &mut P, n: usize, inputs: &[Claim]) -> Result<NextCheck> {
-    let (r_u, parts) = split_inputs(inputs, n)?;
-    tr.grind(0);
-    Ok(NextCheck { r_u, parts, mu: tr.challenges(3) })
-}
-
-pub(crate) fn verify_prepare<V: VerifierTr>(tr: &mut V, n: usize, inputs: &[Claim]) -> Result<NextCheck> {
-    let (r_u, parts) = split_inputs(inputs, n)?;
-    tr.check_grind(0)?;
-    Ok(NextCheck { r_u, parts, mu: tr.challenges(3) })
-}
-
-pub(crate) fn prove_cycles<P: ProverTr + ?Sized>(tr: &mut P, circ: &Circuit, planes: &Planes, check: &NextCheck) -> (Vec<K>, Vec<K>) {
-    let NextCheck { r_u, parts, mu } = check;
-    let n = r_u.len();
-    // D(u') = sum_X mu_X sum_b eq(r_bX, b) bit_X,b(u'): byte tables of the column weights, read
-    // through per-cycle rows of the pc, cause and halt bits.
-    let (mut cols, mut weights) = (Vec::new(), Vec::new());
-    for (x, (_, _, seg)) in PARTS.iter().enumerate() {
-        let e = eq_table(&parts[x].0);
-        for (b, &z) in circ.segments[*seg].iter().enumerate() {
-            cols.push(z);
-            weights.push(mu[x] * e[b]);
-        }
-    }
-    // Padding-aware: the cycles from `live` on are the planes' constant tail (pc, cause and halt
-    // constant), when it runs to the end of the trace: D is one value there and K~ has closed
-    // forms (`mosaic::ShiftedEq`), so neither is read; `live` is a multiple of the virtual round's
-    // 256-cycle chunks (or the whole trace without such a tail).
-    let t = 1usize << n;
-    let live = {
-        let tail = planes.tail_chunks();
-        if !tail.is_empty() && tail.end == planes.words { (64 * tail.start).next_multiple_of(256).min(t) } else { t }
-    };
-    let rows = bit_rows(planes, &cols, (live / 64 + 1).min(planes.words));
-    let dt = ByteTables::new(&weights);
-    // K~(r_u, u') = eq(r_u, u' - 1) for u' >= 1, plus eq(r_u, T - 1) at u' = T - 1 (succ_table).
-    let s = n / 2;
-    let (lo, hi) = (eq_table(&r_u[..s]), eq_table_par(&r_u[s..]));
-    let eq_at = |v: usize| lo[v & ((1 << s) - 1)] * hi[v >> s];
-    let last = eq_at(t - 1);
-    let fill = |start: usize, k: &mut [K], d: &mut [K]| {
-        for (i, (kv, dv)) in k.iter_mut().zip(d.iter_mut()).enumerate() {
-            let u = start + i;
-            *kv = if u == 0 { zero() } else { eq_at(u - 1) };
-            *dv = dt.sum_bits(&[rows[u] as u64]);
-        }
-        if start + k.len() == t {
-            *k.last_mut().unwrap() += last;
-        }
-    };
-    let claim = check.claim();
-    let tail = (live < t).then(|| {
-        let other = crate::mosaic::ShiftedEq { alpha: zero(), beta: one(), gamma: last, tau: r_u.clone() };
-        (live, crate::mosaic::ProductTail { constant: dt.sum_bits(&[rows[live] as u64]), other, constant_is_a: false })
-    });
-    let (rp, _, _, _) = crate::mosaic::product_rounds_virtual_tail(tr, n, claim, G_ROUND, fill, tail);
-    crate::pool::give(rows);
-    // D~.X(r', r_bX) for each X, from the column values at r'.
-    let all: Vec<usize> = PARTS.iter().flat_map(|(_, _, seg)| circ.segments[*seg].iter().copied()).collect();
-    let at = crate::spartan2::columns_at(planes, &all, &rp);
-    let mut vals = Vec::with_capacity(3);
-    let mut i = 0;
-    for (x, (_, _, seg)) in PARTS.iter().enumerate() {
-        let zs = &circ.segments[*seg];
-        let e = eq_table(&parts[x].0);
-        vals.push((0..zs.len()).fold(zero(), |a, b| a + e[b] * at[i + b]));
-        i += zs.len();
-    }
-    (rp, vals)
-}
-
-/// The terminal values and the boundary points, whose site grinds `gate` bits: [`G_BOUNDARY`], or more when the
-/// boundary points head a longer squeeze run (README 5.9.1).
-pub(crate) fn finish_prove<P: ProverTr + ?Sized>(tr: &mut P, check: &NextCheck, point: &[K], vals: &[K], gate: u32) -> NextOut {
-    tr.send(vals);
-    let mut claims = mosaic_claims(&check.parts, point, vals);
-    tr.grind(gate);
-    claims.extend(boundary(tr.challenges(4 + 2), point.len()));
-    NextOut { claims }
-}
-
-/// Exactly one claim on each of next.pc, next.cause and next.halt, at one cycle point.
-fn split_inputs(inputs: &[Claim], n: usize) -> Result<(Vec<K>, Vec<(Vec<K>, K)>)> {
-    if inputs.len() != PARTS.len() {
-        return Err(Error::Reject("next claim count"));
-    }
-    let mut parts = Vec::with_capacity(3);
-    let mut r_u: Option<Vec<K>> = None;
-    for (seg, comp, _) in PARTS {
-        let mut on = inputs.iter().filter(|c| c.poly == Poly::Virtual(seg));
-        let (Some(c), None) = (on.next(), on.next()) else { return Err(Error::Reject("next claim per part")) };
-        let k = comp.log_width();
-        if c.point.len() != k + n {
-            return Err(Error::Reject("next claim arity"));
-        }
-        let (b, u) = c.point.split_at(k);
-        match &r_u {
-            None => r_u = Some(u.to_vec()),
-            Some(prev) if prev.as_slice() != u => return Err(Error::Reject("next claims at different cycle points")),
-            _ => {}
-        }
-        parts.push((b.to_vec(), c.value));
-    }
-    Ok((r_u.expect("three parts"), parts))
-}
-
-fn mosaic_claims(parts: &[(Vec<K>, K)], rp: &[K], vals: &[K]) -> Vec<Claim> {
-    PARTS
-        .iter()
-        .zip(parts)
-        .zip(vals)
-        .map(|(((_, comp, _), (b, _)), &v)| {
-            let mut point = b.clone();
-            point.extend_from_slice(rp);
-            Claim { poly: Poly::Committed(*comp), point, value: v }
-        })
-        .collect()
-}
-
-/// Boundary Mosaic claims from bit points beta = (beta_pc[4], beta_cause[2..]) (README 5.2).
-/// The cause bit point has 2 coordinates (cause is 4 bits = 2 variables).
-fn boundary(beta: Vec<K>, n: usize) -> Vec<Claim> {
-    let (b_pc, b_cause) = beta.split_at(4);
-    let first = vec![zero(); n];
-    let last = vec![one(); n];
-    let with = |b: &[K], u: &[K]| {
-        let mut p = b.to_vec();
-        p.extend_from_slice(u);
-        p
-    };
-    // 3~(b) for the 4-bit cause encoded in 2 variables: value 3 = bits (1,1,0,0) of the 4 cause
-    // columns; the cause component has 4 columns indexed by b in {0,1}^2: column j holds bit j.
-    let three: Vec<K> = (0..4).map(|j| K::from_raw(((3u32 >> j) & 1) as u128)).collect();
-    vec![
-        Claim { poly: Poly::Committed(Component::Pc), point: with(b_pc, &first), value: zero() },
-        Claim { poly: Poly::Committed(Component::Cause), point: with(b_cause, &first), value: zero() },
-        Claim { poly: Poly::Committed(Component::Halt), point: first.clone(), value: zero() },
-        Claim { poly: Poly::Committed(Component::Halt), point: last.clone(), value: one() },
-        Claim { poly: Poly::Committed(Component::Cause), point: with(b_cause, &last), value: mle(&three, b_cause) },
-    ]
-}
-
-pub fn verify<V: VerifierTr>(tr: &mut V, n: usize, inputs: &[Claim]) -> Result<NextOut> {
-    let check = verify_prepare(tr, n, inputs)?;
-    let (rp, fin) = verify_rounds(tr, check.claim(), n, 2, G_ROUND)?;
-    let vals = tr.recv(3)?;
-    if fin != check.terminal(&rp, &vals) {
-        return Err(Error::Reject("next final check"));
-    }
-    finish_verify(tr, &check, &rp, &vals, G_BOUNDARY)
-}
-
-pub(crate) fn finish_verify<V: VerifierTr>(tr: &mut V, check: &NextCheck, point: &[K], vals: &[K], gate: u32) -> Result<NextOut> {
-    let mut claims = mosaic_claims(&check.parts, point, vals);
-    tr.check_grind(gate)?;
-    claims.extend(boundary(tr.challenges(4 + 2), point.len()));
-    Ok(NextOut { claims })
-}
-
-// ---------------------------------------------------------------------------------------------
-// kind 1 (specs/binary-jolt/jolt: J9.1, J5.7, J13.3Next). Kind 0 keeps the code
-// above, byte for byte.
-// ---------------------------------------------------------------------------------------------
-
-/// One part of kind 1's Next batch: the virtual segment Spartan claims (next.X), the committed component it shifts
+/// One part of Jolt's Next batch: the virtual segment Spartan claims (next.X), the committed component it shifts
 /// (D.X) and that component's z columns, low bit first.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PartK1 {
+pub struct Part {
     pub seg: Segment,
     pub comp: Component,
     pub cols: Vec<usize>,
 }
 
-/// The kind-1 parts in μ's order (J9.1, J13.3): (pc, pc_hi, cause, halt), without pc_hi when w_hi = 0.
-pub fn parts_k1(pc: Vec<usize>, pc_hi: Vec<usize>, cause: Vec<usize>, halt: Vec<usize>) -> Vec<PartK1> {
-    let mut parts = vec![PartK1 { seg: Segment::NextPc, comp: Component::Pc, cols: pc }];
+/// The Jolt parts in μ's order (J9.1, J13.3): (pc, pc_hi, cause, halt), without pc_hi when w_hi = 0.
+pub fn parts_for_columns(pc: Vec<usize>, pc_hi: Vec<usize>, cause: Vec<usize>, halt: Vec<usize>) -> Vec<Part> {
+    let mut parts = vec![Part { seg: Segment::NextPc, comp: Component::Pc, cols: pc }];
     if !pc_hi.is_empty() {
         let lw = pc_hi.len().trailing_zeros() as u8;
-        parts.push(PartK1 { seg: Segment::NextPcHi, comp: Component::PcHi(lw), cols: pc_hi });
+        parts.push(Part { seg: Segment::NextPcHi, comp: Component::PcHi(lw), cols: pc_hi });
     }
-    parts.push(PartK1 { seg: Segment::NextCause, comp: Component::Cause, cols: cause });
-    parts.push(PartK1 { seg: Segment::NextHalt, comp: Component::Halt, cols: halt });
+    parts.push(Part { seg: Segment::NextCause, comp: Component::Cause, cols: cause });
+    parts.push(Part { seg: Segment::NextHalt, comp: Component::Halt, cols: halt });
     parts
 }
 
-/// The kind-1 boundary's public data (J5.7): the entry's fetch coordinate pc_F = e_entry − code_base (P_entry holds:
+/// The Jolt boundary's public data (J5.7): the entry's fetch coordinate pc_F = e_entry − code_base (P_entry holds:
 /// even, in the text, a sweep start, a live guest row; refused at key generation otherwise) and halt_ok's rom0 column.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct BoundaryK1 {
+pub struct Boundary {
     pub entry: u64,
     pub halt_ok_col: usize,
 }
@@ -287,19 +61,19 @@ pub struct BoundaryK1 {
 /// rom0's width: 128 W columns (J9.1), so 7 column variables.
 const ROM0_VARS: usize = 7;
 
-/// Kind 1's Next output: the Mosaic claims (Next's, in μ's order, then the boundary's, J13.3) and the boundary's
+/// Jolt's Next output: the Mosaic claims (Next's, in μ's order, then the boundary's, J13.3) and the boundary's
 /// known-value claim rom.halt_ok(T − 1) = 1, for Shout (J5.7 item 3).
 #[derive(Clone, Debug, PartialEq)]
-pub struct NextOutK1 {
+pub struct NextOut {
     pub claims: Vec<Claim>,
     pub halt_ok: Claim,
 }
 
 /// The cycle point r_u and, per part, its bit point and claimed value.
-type InputsK1 = (Vec<K>, Vec<(Vec<K>, K)>);
+type NextInputs = (Vec<K>, Vec<(Vec<K>, K)>);
 
 /// Exactly one claim on each part's segment, at one cycle point; the bit points in part order.
-fn split_inputs_k1(inputs: &[Claim], n: usize, parts: &[(Segment, Component)]) -> Result<InputsK1> {
+fn split_inputs(inputs: &[Claim], n: usize, parts: &[(Segment, Component)]) -> Result<NextInputs> {
     if inputs.len() != parts.len() || inputs.iter().any(|c| !parts.iter().any(|p| c.poly == Poly::Virtual(p.0))) {
         return Err(Error::Reject("next claim count"));
     }
@@ -324,11 +98,11 @@ fn split_inputs_k1(inputs: &[Claim], n: usize, parts: &[(Segment, Component)]) -
 }
 
 /// The shape of the parts: (segment, component), μ's order.
-fn shape(parts: &[PartK1]) -> Vec<(Segment, Component)> {
+fn shape(parts: &[Part]) -> Vec<(Segment, Component)> {
     parts.iter().map(|p| (p.seg, p.comp)).collect()
 }
 
-/// A part's shape is kind 1's: pc (16 bits), then pc_hi of w_hi ∈ {1, 2, 4, 8, 16} bits if present, cause (4), halt
+/// A part's shape is Jolt's: pc (16 bits), then pc_hi of w_hi ∈ {1, 2, 4, 8, 16} bits if present, cause (4), halt
 /// (1), in μ's order.
 fn check_shape(parts: &[(Segment, Component)]) -> Result<()> {
     let ok = match parts {
@@ -339,7 +113,7 @@ fn check_shape(parts: &[(Segment, Component)]) -> Result<()> {
     if ok { Ok(()) } else { Err(Error::Reject("next parts")) }
 }
 
-fn mosaic_claims_k1(parts: &[(Segment, Component)], bits: &[(Vec<K>, K)], rp: &[K], vals: &[K]) -> Vec<Claim> {
+fn mosaic_claims(parts: &[(Segment, Component)], bits: &[(Vec<K>, K)], rp: &[K], vals: &[K]) -> Vec<Claim> {
     parts
         .iter()
         .zip(bits)
@@ -348,10 +122,10 @@ fn mosaic_claims_k1(parts: &[(Segment, Component)], bits: &[(Vec<K>, K)], rp: &[
         .collect()
 }
 
-/// Kind 1's boundary (J5.7, J13.3) from the bit points β = (β_pc[4], β_pc_hi[log2 w_hi], β_cause[2]): Mosaic claims
+/// Jolt's boundary (J5.7, J13.3) from the bit points β = (β_pc[4], β_pc_hi[log2 w_hi], β_cause[2]): Mosaic claims
 /// D.pc(0, β_pc) = pc_F[0..16]~(β_pc), D.pc_hi(0, β_pc_hi) = pc_F[16..16 + w_hi]~(β_pc_hi), D.cause(0, β_cause) = 0,
 /// D.halt(0) = 0, D.halt(T − 1) = 0; and the claim rom0(halt_ok, T − 1) = 1 for Shout.
-fn boundary_k1(beta: &[K], n: usize, lw_hi: Option<u8>, b: &BoundaryK1) -> Result<(Vec<Claim>, Claim)> {
+fn boundary(beta: &[K], n: usize, lw_hi: Option<u8>, b: &Boundary) -> Result<(Vec<Claim>, Claim)> {
     let hi_vars = lw_hi.map_or(0, |lw| lw as usize);
     if beta.len() != 4 + hi_vars + 2 || b.halt_ok_col >> ROM0_VARS != 0 {
         return Err(Error::Reject("next boundary shape"));
@@ -377,17 +151,17 @@ fn pc_hi_lw(parts: &[(Segment, Component)]) -> Option<u8> {
     parts.iter().find_map(|p| if let Component::PcHi(lw) = p.1 { Some(lw) } else { None })
 }
 
-/// Kind 1's prover (README 5.2 with J9.1's pc_hi): μ ∈ K^m over the parts in μ's order, one degree-2 sumcheck over u′
+/// Jolt's prover (README 5.2 with J9.1's pc_hi): μ ∈ K^m over the parts in μ's order, one degree-2 sumcheck over u′
 /// (n rounds) of Σ_{u′} K~(r_u, u′) Σ_X μ_X D~.X(u′, r_bX), then D~.X(r′, r_bX) in μ's order; the boundary bit points
-/// (one site, 2 grinding bits) and the boundary claims. A dense pass over the trace (the fast prover of kind 0, with
+/// (one site, 2 grinding bits) and the boundary claims. A dense pass over the trace (the fast prover of the historical RV64IMAC protocol, with
 /// its bit rows and padding-aware tail, is a later, byte-identical optimization).
-pub fn prove_k1<P: ProverTr + ?Sized>(tr: &mut P, planes: &Planes, n: usize, parts: &[PartK1], inputs: &[Claim], b: &BoundaryK1) -> Result<NextOutK1> {
+pub fn prove<P: ProverTr + ?Sized>(tr: &mut P, planes: &Planes, n: usize, parts: &[Part], inputs: &[Claim], b: &Boundary) -> Result<NextOut> {
     let sh = shape(parts);
     check_shape(&sh)?;
     if parts.iter().any(|p| p.cols.len() != 1 << p.comp.log_width()) {
         return Err(Error::Witness("next part columns"));
     }
-    let (r_u, bits) = split_inputs_k1(inputs, n, &sh)?;
+    let (r_u, bits) = split_inputs(inputs, n, &sh)?;
     tr.grind(0);
     let mu = tr.challenges(parts.len());
     let t = 1usize << n;
@@ -411,7 +185,7 @@ pub fn prove_k1<P: ProverTr + ?Sized>(tr: &mut P, planes: &Planes, n: usize, par
             }
         }
     });
-    let kt = succ_table_k1(&r_u);
+    let kt = successors(&r_u);
     let claim = (0..parts.len()).fold(zero(), |a, x| a + mu[x] * bits[x].1);
     let (rp, _, _, _) = crate::sumcheck::dense_product_rounds(tr, kt, d, claim, n, G_ROUND);
     let all: Vec<usize> = parts.iter().flat_map(|p| p.cols.iter().copied()).collect();
@@ -424,17 +198,17 @@ pub fn prove_k1<P: ProverTr + ?Sized>(tr: &mut P, planes: &Planes, n: usize, par
         i += part.cols.len();
     }
     tr.send(&vals);
-    let mut claims = mosaic_claims_k1(&sh, &bits, &rp, &vals);
+    let mut claims = mosaic_claims(&sh, &bits, &rp, &vals);
     tr.grind(G_BOUNDARY);
     let lw = pc_hi_lw(&sh);
     let beta = tr.challenges(4 + lw.map_or(0, |l| l as usize) + 2);
-    let (boundary, halt_ok) = boundary_k1(&beta, n, lw, b)?;
+    let (boundary, halt_ok) = boundary(&beta, n, lw, b)?;
     claims.extend(boundary);
-    Ok(NextOutK1 { claims, halt_ok })
+    Ok(NextOut { claims, halt_ok })
 }
 
 /// K~(r_u, u′) for every u′ (README 5.2's succ, with succ(T − 1) = T − 1).
-fn succ_table_k1(r_u: &[K]) -> Vec<K> {
+fn successors(r_u: &[K]) -> Vec<K> {
     let e = eq_table_par(r_u);
     let t = e.len();
     let mut k = vec![zero(); t];
@@ -443,10 +217,10 @@ fn succ_table_k1(r_u: &[K]) -> Vec<K> {
     k
 }
 
-/// Kind 1's verifier: the mirror of [`prove_k1`]; `parts` is the parts' shape in μ's order (segment, component).
-pub fn verify_k1<V: VerifierTr + ?Sized>(tr: &mut V, n: usize, parts: &[(Segment, Component)], inputs: &[Claim], b: &BoundaryK1) -> Result<NextOutK1> {
+/// Jolt's verifier: the mirror of [`prove`]; `parts` is the parts' shape in μ's order (segment, component).
+pub fn verify<V: VerifierTr + ?Sized>(tr: &mut V, n: usize, parts: &[(Segment, Component)], inputs: &[Claim], b: &Boundary) -> Result<NextOut> {
     check_shape(parts)?;
-    let (r_u, bits) = split_inputs_k1(inputs, n, parts)?;
+    let (r_u, bits) = split_inputs(inputs, n, parts)?;
     tr.check_grind(0)?;
     let mu = tr.challenges(parts.len());
     let claim = (0..parts.len()).fold(zero(), |a, x| a + mu[x] * bits[x].1);
@@ -456,11 +230,11 @@ pub fn verify_k1<V: VerifierTr + ?Sized>(tr: &mut V, n: usize, parts: &[(Segment
     if fin != succ_mle(&r_u, &rp) * comb {
         return Err(Error::Reject("next final check"));
     }
-    let mut claims = mosaic_claims_k1(parts, &bits, &rp, &vals);
+    let mut claims = mosaic_claims(parts, &bits, &rp, &vals);
     tr.check_grind(G_BOUNDARY)?;
     let lw = pc_hi_lw(parts);
     let beta = tr.challenges(4 + lw.map_or(0, |l| l as usize) + 2);
-    let (boundary, halt_ok) = boundary_k1(&beta, n, lw, b)?;
+    let (boundary, halt_ok) = boundary(&beta, n, lw, b)?;
     claims.extend(boundary);
-    Ok(NextOutK1 { claims, halt_ok })
+    Ok(NextOut { claims, halt_ok })
 }
