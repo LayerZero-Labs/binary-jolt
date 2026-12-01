@@ -34,7 +34,7 @@ pub use params::{protocol_r, validate_slots, Geometry, PerRole, Profile, Quarter
 
 use crate::pcs::channel::{Absorbed, ProverChannelExt, VerifierChannelExt};
 use crate::pcs::{
-    BackendId, Carriers, KeyEnv, Layout, Lifetime, Pcs, PcsError, PcsIdentity, PcsKey, PcsResult, ProverChannel, ProverOpening,
+    role_code, BackendId, Carriers, KeyEnv, Layout, Lifetime, Pcs, PcsError, PcsIdentity, PcsKey, PcsResult, ProverChannel, ProverOpening,
     Role, Site, SlotId, SlotInput, SlotSpec, VerifierChannel, VerifierOpening,
 };
 use crate::statement::digest_framed;
@@ -89,20 +89,9 @@ impl SlotGeometry {
                 format!("{:?}", profile.pinned).as_bytes(),
                 ROWS,
                 &(self.geometry.log as u64).to_le_bytes(),
-                &[role_byte(self.spec.role)],
+                &[role_code(self.spec.role)],
             ],
         )
-    }
-}
-
-/// A slot role's byte (identities and the precommitment encoding).
-fn role_byte(role: Role) -> u8 {
-    match role {
-        Role::Trace => 0,
-        Role::UntrustedAdvice => 1,
-        Role::TrustedAdvice => 2,
-        Role::Program => 3,
-        Role::Precompile(i) => 0x80 | i,
     }
 }
 
@@ -468,7 +457,7 @@ pub fn precommitment_point(slot: &SlotGeometry, root: &[u8; 32]) -> PcsResult<Ve
 
 #[doc(hidden)]
 pub fn encode_commitment(c: &WhirCommitment) -> PcsResult<Vec<u8>> {
-    let mut out = if c.precommitted { vec![PRE_HEADER, role_byte(c.role), c.log, c.log_inv_rate] } else { vec![HEADER, c.slot.0, c.log, c.log_inv_rate] };
+    let mut out = if c.precommitted { vec![PRE_HEADER, role_code(c.role), c.log, c.log_inv_rate] } else { vec![HEADER, c.slot.0, c.log, c.log_inv_rate] };
     out.extend_from_slice(&c.root);
     if c.precommitted {
         let ood = c.ood.as_ref().ok_or(PcsError::Witness("a precommitment without its OOD answer".into()))?;
@@ -692,7 +681,7 @@ impl<P: WhirProfile> Pcs for BinaryWhir<P> {
         let g = &spec.geometry;
         let pre = spec.precommitted();
         // A precommitment names its role, a per-proof commitment its slot.
-        let (header, len, owner) = if pre { (PRE_HEADER, 68, role_byte(spec.spec.role)) } else { (HEADER, 36, slot.0) };
+        let (header, len, owner) = if pre { (PRE_HEADER, 68, role_code(spec.spec.role)) } else { (HEADER, 36, slot.0) };
         if bytes.len() == len && bytes[0] == header && bytes[1] == owner && bytes[2] as usize == g.log && bytes[3] as usize != g.profile.log_inv_rate {
             // The expected rate is the receiving slot's row's: the two certified rates are 1/4 (log 2) and 1/16 (log 4).
             return Err(PcsError::Decode(match (pre, g.profile.log_inv_rate) {

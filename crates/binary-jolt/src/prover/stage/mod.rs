@@ -1,17 +1,8 @@
-//! The Jolt stages, one file per stage, each owned by one lane (named in its first line). Every stage has one
-//! shape (frozen by the J4 skeleton):
-//!
-//! ```text
-//! prove(tr, &PublicJ, &WitnessJ, &mut Pool) -> Result<()>
-//! verify(tr, &PublicJ, &mut Pool) -> Result<()>
-//! ```
-//!
-//! A stage takes the claims of the segments it owns from the pool (`Pool::take`, in production order) and pushes
-//! what it produces under its tag (`types::tag`, `Pool::push`). The orchestrator ([`crate::prover::frontend`], J4.0) only fixes
-//! J13.2's order, so implementing a stage never edits it.
+//! Frontend reductions in [`super::frontend`]. Stages consume virtual claims from the pool
+//! in production order and label each output with its producer for the next reduction.
 
-pub mod dl;
-pub mod mblock;
+pub mod definition_layers;
+pub mod multiplication;
 pub mod mosaic;
 pub mod next;
 pub mod ram;
@@ -19,5 +10,5 @@ pub mod register;
 pub mod routers;
 pub mod shout;
 pub mod spartan;
-pub mod trees_a;
-pub mod trees_b;
+pub mod memory_address_trees;
+pub mod register_address_trees;

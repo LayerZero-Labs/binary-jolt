@@ -416,7 +416,7 @@ Rust:
   mode 0; ACT4's self-checking ELFs (I, M, Zca, Zaamo, Zalrsc; `I-jal-00` as three ELFs) prove and verify, those with
   A instructions under A mode 1, with public output a0 = 1 (every Sail check passed); the census
   (`crates/binary-jolt/tests/fs_census_rv64imac.rs`, with `ledger-rv64imac.json`); the suite with `BINARY_JOLT_REQUIRE_ACT=1`.
-- **BitZ's t rule** (`madv_bitz` T5, `bitz::tests`): `bitz_params`, `single_bitz_params` and `pair_bitz_params`
+- **BitZ's t rule** (`bitz::profile_tests` T5, `bitz::tests`): `bitz_params`, `single_bitz_params` and `pair_bitz_params`
   follow the rule for every ℓ and admitted r₁ and change no shape up to 2^(r₁ + 13) bits; a stage proof at the rule's
   shape verifies and one at a neighbouring shape of the same size is rejected by the stage verifier (at ℓ = 8, and at
   ℓ = 23, 2^31 bits, the first table the rule moves, with a fold moved by q′ rejected there too; `--ignored`); honest

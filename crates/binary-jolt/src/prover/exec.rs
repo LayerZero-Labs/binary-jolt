@@ -64,26 +64,6 @@ pub trait Regions: Sync {
     fn store_forbidden(&self, k: u64) -> bool;
 }
 
-/// F_ld and F_st as half-open intervals of window indices (J6.3's form).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct IntervalRegions {
-    pub ld: Vec<(u64, u64)>,
-    pub st: Vec<(u64, u64)>,
-}
-
-fn in_intervals(iv: &[(u64, u64)], k: u64) -> bool {
-    iv.iter().any(|&(a, b)| (a..b).contains(&k))
-}
-
-impl Regions for IntervalRegions {
-    fn load_forbidden(&self, k: u64) -> bool {
-        in_intervals(&self.ld, k)
-    }
-    fn store_forbidden(&self, k: u64) -> bool {
-        in_intervals(&self.st, k)
-    }
-}
-
 const PAGE_BITS: u32 = 12;
 const PAGE: usize = 1 << PAGE_BITS;
 

@@ -38,11 +38,8 @@ use binary_jolt::prover::assemble::{PartsOptions, Preprocessed};
 use binary_jolt::prover::e2e;
 use binary_jolt::prover::program_slot::ProgramSlot;
 use binary_jolt::prover::slots::{committed_log, precommit, SlotLayout, SlotWitness, PROGRAM, TRUSTED};
-use binary_jolt::prover::templates::atomic::Atomics;
-use binary_jolt::prover::templates::system::System;
-use binary_jolt::prover::templates::traps::Traps;
-use binary_jolt::prover::templates::TemplateProvider;
-use binary_jolt::prover::testkit::Parts;
+use binary_jolt::prover::templates::STANDARD_PROVIDERS;
+use binary_jolt::prover::inputs::ProverInputs;
 use binary_jolt::prover::types::{ProgGroup, PublicJ, SlotPoly, WitnessJ};
 use binary_jolt::prover::RAM_START;
 use serde_json::{json, Value};
@@ -52,13 +49,6 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 type B = DefaultPcs;
-
-/// Every template provider (J4d's, then J4g's), as I1's key generation uses them.
-fn providers() -> Vec<&'static dyn TemplateProvider> {
-    let mut v = binary_jolt::prover::testkit::honest::gen::providers();
-    v.extend([&System as &dyn TemplateProvider, &Traps, &Atomics]);
-    v
-}
 
 fn sha(b: &[u8]) -> String {
     Sha256::digest(b).iter().map(|x| format!("{x:02x}")).collect()
@@ -180,7 +170,7 @@ fn set_residency(_: &mut <B as Pcs>::ProverKey) -> Result<(), String> {
 /// parts of the same run with it: the statement carries C_T's digest under the parameter set's backend byte, the
 /// advice part its trusted term, the slots the trusted slot (before the trace) and the witness T's carriers (as
 /// I1-13's end-to-end test with trusted advice). Returns the precommitment and C_T's encoding.
-fn add_trusted(parts: &mut Parts, trusted: &[u8], env: &KeyEnv) -> Result<(Precommitment<B>, Vec<u8>, u128), String> {
+fn add_trusted(parts: &mut ProverInputs, trusted: &[u8], env: &KeyEnv) -> Result<(Precommitment<B>, Vec<u8>, u128), String> {
     let t = TrustedAdvice::new(trusted, parts.key.config.max_trusted_advice_size).map_err(|e| e.to_string())?;
     let log = committed_log::<B>(TRUSTED, Role::TrustedAdvice, Lifetime::Trusted, t.n_t()).map_err(|e| e.to_string())?;
     let carriers = t.carriers(log).map_err(|e| e.to_string())?;
@@ -208,7 +198,7 @@ fn add_trusted(parts: &mut Parts, trusted: &[u8], env: &KeyEnv) -> Result<(Preco
 /// Each row is `rejected` (by the verifier), `refused` (by the prover), `skipped` (not applicable here), or `ACCEPTED`
 /// (a soundness failure: the entry fails).
 struct Negatives<'a> {
-    parts: &'a Parts,
+    parts: &'a ProverInputs,
     pk: &'a <B as Pcs>::ProverKey,
     vk: &'a <B as Pcs>::VerifierKey,
     narg: &'a [u8],
@@ -395,7 +385,7 @@ impl Negatives<'_> {
 }
 
 /// C_T of another trusted string at the same slot size.
-fn other_c_t(parts: &Parts, trusted: &[u8], env: &KeyEnv) -> Result<Vec<u8>, String> {
+fn other_c_t(parts: &ProverInputs, trusted: &[u8], env: &KeyEnv) -> Result<Vec<u8>, String> {
     let t = TrustedAdvice::new(trusted, parts.key.config.max_trusted_advice_size).map_err(|e| e.to_string())?;
     let log = committed_log::<B>(TRUSTED, Role::TrustedAdvice, Lifetime::Trusted, t.n_t()).map_err(|e| e.to_string())?;
     let carriers = t.carriers(log).map_err(|e| e.to_string())?;
@@ -504,9 +494,9 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, scratch: &Path, f
     let parts_in = |committed: bool| -> Result<_, String> {
         let t = Instant::now();
         let pre = if committed {
-            Preprocessed::<B>::committed(&elf, program.config, &providers(), &env)?
+            Preprocessed::<B>::committed(&elf, program.config, STANDARD_PROVIDERS, &env)?
         } else {
-            Preprocessed::<B>::full(&elf, program.config, &providers())?
+            Preprocessed::<B>::full(&elf, program.config, STANDARD_PROVIDERS)?
         };
         let program_key_ms = t.elapsed().as_millis();
         pre.parts(&fixture, opts).map(|(p, h, cp)| (p, h, cp, program_key_ms))

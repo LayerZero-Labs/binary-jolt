@@ -110,9 +110,9 @@ impl<B: Pcs> Keys<B> {
 }
 
 /// A Jolt guest that fits every registered backend's trace slot.
-pub(crate) fn frontend_fixture<B: Pcs>() -> crate::prover::testkit::Parts {
+pub(crate) fn frontend_fixture<B: Pcs>() -> crate::prover::inputs::ProverInputs {
     let guest = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/jolt-guests/fibonacci");
-    crate::prover::testkit::guest_parts::<B>(&guest, None).expect("assemble fibonacci")
+    crate::prover::inputs::guest_parts::<B>(&guest, None).expect("assemble fibonacci")
 }
 
 /// Encode, decode and the rejection of non-canonical bytes, on every slot.

@@ -1,5 +1,4 @@
-//! binary-jolt packed frontend (T74): execution, witness and the frontend reductions of
-//! specs/binary-jolt. Experimental and non-admitted until T85.
+//! Magnetar's bit-sliced RISC-V execution witness, binary-field proof reductions and commitment backends.
 pub mod bitz;
 pub mod circuit;
 pub mod dl;
@@ -8,30 +7,9 @@ pub mod eq;
 pub mod exec;
 pub mod fpcheck;
 pub mod inlines;
-pub mod intmul;
 pub mod jolt_eei;
 pub mod mosaic;
 pub mod mtable;
-pub mod mstages;
-#[cfg(test)]
-mod madv_bitz;
-// Jolt: invalid-witness tests, one file per part of the prover.
-#[cfg(test)]
-mod madv_ja;
-#[cfg(test)]
-mod madv_jb1;
-#[cfg(test)]
-mod madv_jb2;
-#[cfg(test)]
-mod madv_jc;
-#[cfg(test)]
-mod madv_jd;
-#[cfg(test)]
-mod madv_jg;
-#[cfg(test)]
-mod madv_jm;
-#[cfg(test)]
-mod madv_js;
 pub mod next;
 pub mod pool;
 pub mod pcs;
@@ -40,10 +18,8 @@ pub mod router;
 pub mod simd;
 pub mod spartan;
 pub mod statement;
-/// Jolt statement binding (J4s; J4 skeleton).
+/// Public statement binding for Jolt guests.
 pub mod statement_jolt;
-pub mod spartan2;
-pub mod prodtree;
 pub mod protocol;
 pub mod sumcheck;
 pub mod timing;
@@ -51,7 +27,7 @@ pub mod timing;
 pub mod measure;
 pub mod tree;
 pub mod twist;
-/// Jolt, the Jolt-compatible mode (J4; not admitted). Ownership per file: the module's documentation.
+/// Proof construction and verification for Jolt-compatible guests.
 pub mod prover;
 pub mod witness;
 pub mod workers;

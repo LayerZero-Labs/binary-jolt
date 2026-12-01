@@ -665,3 +665,6 @@ impl AdviceWitness {
         Ok(out)
     }
 }
+
+#[cfg(test)]
+mod forgery_tests;

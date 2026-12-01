@@ -88,21 +88,27 @@ fn indices(layout: &Layout, text: (u64, u64)) -> Result<Window, Refusal> {
 impl Window {
     /// The window of a layout and text range at L, refused outside [L_lo(Π), L_hi(Π)] (J14 S2).
     pub fn new(layout: &Layout, text: (u64, u64), l: u32) -> Result<Window, Refusal> {
-        let (lo, hi) = Self::bounds(layout, text)?;
+        let (lo, largest) = Self::largest(layout, text)?;
+        let hi = largest.l;
         if l < lo || l > hi {
             return Err(Refusal { row: "S2", why: format!("L = {l} outside [L_lo, L_hi] = [{lo}, {hi}]") });
         }
-        Ok(Window { l, ..indices(layout, text)? })
+        Ok(Window { l, ..largest })
     }
 
     /// (L_lo(Π), L_hi(Π)) of J14.1: L_lo = max(17, ⌈log2 k_c0⌉) (the window covers the io block and the program
     /// image), L_hi = max(L_lo, ⌈log2 k_h⌉) <= 32 (the window can cover everything up to the heap end).
     pub fn bounds(layout: &Layout, text: (u64, u64)) -> Result<(u32, u32), Refusal> {
+        Self::largest(layout, text).map(|(lo, largest)| (lo, largest.l))
+    }
+
+    /// The lowest permitted L and the full window used before the execution trace is sized.
+    pub(in crate::prover) fn largest(layout: &Layout, text: (u64, u64)) -> Result<(u32, Window), Refusal> {
         let w = indices(layout, text)?;
         let lo = L_MIN.max(ceil_log2(w.k_c0));
         let hi = lo.max(ceil_log2(w.k_h));
         debug_assert!(hi <= L_MAX, "checked by the span bound");
-        Ok((lo, hi))
+        Ok((lo, Window { l: hi, ..w }))
     }
 
     /// The number of doublewords in the window, 2^L.

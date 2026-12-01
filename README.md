@@ -18,13 +18,10 @@ witness is bit-sliced over GF(2), and the verifier's challenges live in GF(2^128
 evaluation claim per committed multilinear bit polynomial: the trace, plus the program and the trusted advice when
 these are committed. A pluggable polynomial commitment scheme (PCS) then opens those claims.
 
-The code that implements this lives in [`crates/binary-jolt`](crates/binary-jolt). The rest of the tree is the Jolt
-code it builds on: the tracer, the guest platform and inline crates, and shared crates for algebra, transcripts and
-RISC-V programs. That code is Jolt at commit `92688c2d`, the fork base, with the changes listed in
-[`MODIFICATIONS.md`](MODIFICATIONS.md). Jolt's prover, verifier, guest SDK and examples are not included. binary-jolt's
-Jolt compatibility (the guest execution environment, the tracer's semantics, the inlines and the example runs below)
-follows the later Jolt commit `44a878f0`, the pin the specification cites. The `third-party/jolt` git submodule is
-checked out at that commit; the committed Jolt guest programs are built from it.
+The implementation lives in `crates/binary-jolt`. Cargo imports Jolt’s tracer, runtime, RISC-V types and inline
+registry at the execution-semantics pin `44a878f0`. The guest corpus is built from the same revision using the
+`third-party/jolt` submodule. The local algebra, field, polynomial and transcript crates derive from the fork base
+`92688c2d`. The polynomial crate imports Jolt’s utilities directly at that revision. [Local changes](MODIFICATIONS.md)
 
 ## Techniques
 
@@ -248,7 +245,7 @@ at rate 1/4 in the initial runs and at rate 1/16 in the per-role runs; the backe
 | `specs/binary-jolt` | the protocol specification |
 | `docs/` | design notes and the security report |
 | `third-party/` | vendored Plonky3 (binary WHIR) and flock, with their licences ([provenance](docs/third-party-provenance.md)); Jolt at the pin as a git submodule (`third-party/jolt`), used only to rebuild the guest corpus |
-| everything else | the Jolt crates binary-jolt builds on: the tracer, the guest platform and inline crates, shared algebra, transcript and RISC-V program crates |
+| `crates/jolt-*`, `common/`, `tracer/`, `jolt-platform/`, `jolt-inlines/` | inherited field and protocol libraries and their root-workspace build and test dependencies |
 
 ## Licence and attribution
 

@@ -214,11 +214,7 @@ fn layout_bytes(layout: &Layout) -> Vec<u8> {
     for s in layout.slots() {
         out.push(s.id.0);
         out.extend_from_slice(&s.log_carriers.to_le_bytes());
-        out.push(match s.lifetime {
-            Lifetime::Preprocessed => 0,
-            Lifetime::Trusted => 1,
-            Lifetime::Proof => 2,
-        });
+        out.push(lifetime_code(s.lifetime));
         out.extend_from_slice(format!("{:?}", s.role).as_bytes());
         out.push(0);
     }
@@ -228,17 +224,6 @@ fn layout_bytes(layout: &Layout) -> Vec<u8> {
 /// The first byte of a precommitment's encoding `[PRE_HEADER, role, log2 N] ‖ cap (‖ y_a ‖ y_b)`; a per-proof
 /// commitment's is `[slot id, log2 N] ‖ cap`. Which one a slot uses comes from the key's layout, never from the bytes.
 const PRE_HEADER: u8 = 0xF7;
-
-/// A slot role's byte in a precommitment's encoding (the same mapping as binary WHIR's).
-fn role_byte(role: Role) -> u8 {
-    match role {
-        Role::Trace => 0,
-        Role::UntrustedAdvice => 1,
-        Role::TrustedAdvice => 2,
-        Role::Program => 3,
-        Role::Precompile(i) => 0x80 | i,
-    }
-}
 
 /// The transcript a precommitted slot's out-of-domain points are squeezed from (W-C1).
 const PRECOMMITMENT_OOD: &[u8] = b"magnetar/pcs/flock/precommitment-ood";
@@ -766,7 +751,7 @@ impl<P: Profile> Pcs for Flock<P> {
 
     fn encode(commitment: &FlockCommitment) -> PcsResult<Vec<u8>> {
         let mut out = if commitment.precommitted {
-            vec![PRE_HEADER, role_byte(commitment.role), commitment.log_carriers as u8]
+            vec![PRE_HEADER, role_code(commitment.role), commitment.log_carriers as u8]
         } else {
             vec![commitment.slot.0, commitment.log_carriers as u8]
         };
@@ -789,7 +774,7 @@ impl<P: Profile> Pcs for Flock<P> {
         let bound = bound_at_commit(&vk.params, slot).map_err(outside)?;
         let precommitted = spec.lifetime != Lifetime::Proof;
         let header: Vec<u8> = if precommitted {
-            vec![PRE_HEADER, role_byte(spec.role), row.log_carriers as u8]
+            vec![PRE_HEADER, role_code(spec.role), row.log_carriers as u8]
         } else {
             vec![slot.0, row.log_carriers as u8]
         };

@@ -1,29 +1,7 @@
-//! binary-jolt (specs/binary-jolt/jolt.md): EEI Jolt, the Jolt-compatible mode. Experimental and
-//! **not admitted** ([`admitted`] is false until J5's review).
+//! Jolt-compatible proof construction and verification (EEI kind 1).
 //!
-//! This module tree fixes the types, the enum variants and the stage signatures of the prover. A stage that is
-//! not implemented yet fails closed: the prover returns
-//! `Error::Witness`, the verifier `Error::Reject`, both with the message [`not_implemented`] gives.
-//!
-//! | Module | Owner | Spec |
-//! |---|---|---|
-//! | [`mod@self`], [`types`], [`frontend`], [`e2e`], [`testkit`] (synthetic part), [`stage::mblock`] | J4.0 | J0, J3, J13.2 |
-//! | [`params`], [`keygen`], `crate::statement_jolt` | J4s | J4, J13.1, J14 |
-//! | [`table`], [`templates`] (the API, `templates/mod.rs`), [`stage::next`] | J4b1 | J9.1-J9.3 (mode 0), J5.7 |
-//! | [`stage::shout`], [`program_slot`], [`shout_sparse`] | J4b2 | J9.3 (mode 1), J9.4, J9.5 |
-//! | [`ram`], [`stage::ram`], [`stage::trees_a`] | J4a | J6 |
-//! | [`advice`] | J4c | J7 |
-//! | [`templates::inlines`], [`templates::virt`], [`stage::routers`] (the Routers' Jolt wiring) | J4d | J11, J12 |
-//! | [`templates::traps`], [`templates::atomic`], [`templates::system`], [`stage::register`], [`stage::trees_b`] | J4g | J8 |
-//! | [`exec`], [`trace`], [`advice_source`], [`honest`], [`testkit`] (honest part) | J4x | J5.2, J5.7, J2.3 |
-//! | [`slots`], [`stage::mosaic`] | J4m | J10 |
-//! | [`circuit`], [`stage::spartan`], [`stage::dl`] (DL-A/B/C wiring) | J4k | J9.1, J6.3, J8.4, J11.4, J4.4 |
-//! | [`sites`] | J4l | J13.3 |
-//!
-//! Shared stage files outside this tree get kind-parametric changes from one owner each (plan §2.14): `shout.rs`
-//! (J4b2), `next.rs` (J4b1), `twist/{ram,mod,sparse}.rs` and `tree.rs` (J4a), `twist/register.rs` (J4g),
-//! `router.rs` (J4d), `circuit.rs`, `spartan.rs`, `dl.rs` (J4k), `columns.rs` (`GLayout`) and `mosaic.rs` (J4m),
-//! `exec.rs` and `witness.rs` (J4x).
+//! [`assemble`] builds the public inputs and witness from a guest program. [`frontend`] runs
+//! the reductions in transcript order and [`e2e`] binds the statement, commitments, and openings.
 
 pub mod advice;
 pub mod advice_source;
@@ -34,6 +12,7 @@ pub mod exec;
 mod guest_trace;
 pub mod frontend;
 pub mod honest;
+pub mod inputs;
 pub mod keygen;
 pub mod params;
 pub mod program_slot;
@@ -50,7 +29,7 @@ pub mod types;
 
 use crate::bitz::ParGrind;
 use crate::fpcheck::Labeled;
-use crate::protocol::{Error, VerifierTr};
+use crate::protocol::VerifierTr;
 
 /// The fixed EEI byte in the parameter-set identity (J4.1).
 pub const JOLT_EEI_ID: u8 = 1;
@@ -105,24 +84,15 @@ impl<T: ParGrind + Labeled> ProverJ for T {}
 pub trait VerifierJ: VerifierTr + Labeled {}
 impl<T: VerifierTr + Labeled> VerifierJ for T {}
 
-/// Which side fails, for [`not_implemented`].
+/// Selects the error for a malformed witness or a rejected proof.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side {
     Prover,
     Verifier,
 }
 
-/// The fail-closed error of a stage that its lane has not implemented yet: the prover reports a witness error,
-/// the verifier rejects. `what` names the lane and the item (e.g. "J4a: RAM Twist Jolt").
-pub fn not_implemented(side: Side, what: &'static str) -> Error {
-    match side {
-        Side::Prover => Error::Witness(what),
-        Side::Verifier => Error::Reject(what),
-    }
-}
-
-/// Jolt is not admitted until J5's review (plan convention 8): the public verifier entry refuses it, and only
-/// tests reach the Jolt stages.
+/// Kind 1 is not admitted until J5's review (plan convention 8): the public verifier entry refuses it, and only
+/// tests reach the kind-1 stages.
 pub const fn admitted() -> bool {
     false
 }

@@ -866,11 +866,11 @@ impl<const NA: usize, const NQ: usize, const NT: usize, const S: usize> Fixed<NA
 
 /// The kernels for a layout: specialized for the shapes in use (RAM; registers with 2, 3 or 4
 /// distinct claim points), the runtime-shaped kernels otherwise. Both compute the same values.
-fn kernels<'a>(lay: &'a Layout<'a>, force_dyn: bool) -> Box<dyn Rounds + 'a> {
+fn kernels<'a>(lay: &'a Layout<'a>) -> Box<dyn Rounds + 'a> {
     macro_rules! fixed {
         ($(($na:literal, $nq:literal, $nt:literal)),*) => {
-            match (force_dyn, lay.ra, lay.folds.len(), lay.terms.len()) {
-                $((false, $na, $nq, $nt) => Box::new(Fixed::<$na, $nq, $nt, { $na + $nq }>::new(lay)),)*
+            match (lay.ra, lay.folds.len(), lay.terms.len()) {
+                $(($na, $nq, $nt) => Box::new(Fixed::<$na, $nq, $nt, { $na + $nq }>::new(lay)),)*
                 _ => Box::new(DynRounds { lay, mf: MultiFold::new(&lay.folds) }),
             }
         };
@@ -897,7 +897,7 @@ pub(crate) fn cycle_rounds<P: crate::protocol::ProverTr + ?Sized>(
     claims: Option<Vec<K>>,
     grind: u32,
 ) -> (Vec<K>, CycleMajor) {
-    run_rounds::<P, NoSource>(tr, Start::Matrix(m), lay, tau, scale, extras, None, claims, grind, false, None)
+    run_rounds::<P, NoSource>(tr, Start::Matrix(m), lay, tau, scale, extras, None, claims, grind, None)
 }
 
 /// The same rounds, with the first `virtual_rounds` rounds' rows built on the fly from `src` and
@@ -918,7 +918,7 @@ pub(crate) fn cycle_rounds_from<P: crate::protocol::ProverTr + ?Sized, L: Source
     claims: Option<Vec<K>>,
     grind: u32,
 ) -> (Vec<K>, CycleMajor) {
-    run_rounds(tr, Start::Virtual { src, rounds: virtual_rounds, stride }, lay, tau, scale, extras, first, claims, grind, false, None)
+    run_rounds(tr, Start::Virtual { src, rounds: virtual_rounds, stride }, lay, tau, scale, extras, first, claims, grind, None)
 }
 
 /// [`cycle_rounds_from`] with dense [`Products`] (Jolt's region terms) and no per-point claims (their round
@@ -935,7 +935,7 @@ pub(crate) fn cycle_rounds_with_products<P: crate::protocol::ProverTr + ?Sized, 
     prods: &mut Products,
     grind: u32,
 ) -> (Vec<K>, CycleMajor) {
-    run_rounds(tr, Start::Virtual { src, rounds: virtual_rounds, stride }, lay, tau, scale, Vec::new(), None, None, grind, false, Some(prods))
+    run_rounds(tr, Start::Virtual { src, rounds: virtual_rounds, stride }, lay, tau, scale, Vec::new(), None, None, grind, Some(prods))
 }
 
 /// A source with no rows (the materialized start).
@@ -1168,11 +1168,10 @@ fn run_rounds<P: crate::protocol::ProverTr + ?Sized, L: Source>(
     first: Option<Vec<(K, K)>>,
     mut claims: Option<Vec<K>>,
     grind: u32,
-    force_dyn: bool,
     mut prods: Option<&mut Products>,
 ) -> (Vec<K>, CycleMajor) {
     use jolt_algebra::Field;
-    let kern = kernels(lay, force_dyn);
+    let kern = kernels(lay);
     use crate::protocol::{eq1, one, prove_round};
     let n = tau[0].len();
     let (mut m, src, virt) = match start {

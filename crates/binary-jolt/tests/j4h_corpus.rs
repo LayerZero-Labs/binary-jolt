@@ -26,6 +26,7 @@ use binary_jolt::jolt_eei::machine::{Fault, Machine, TraceDigest};
 use binary_jolt::jolt_eei::{Fixture, Program};
 use binary_jolt::router::rows::FetchTable;
 use binary_jolt::prover::advice_source::HonestHost;
+use binary_jolt::prover::testkit::honest::IntervalRegions;
 use binary_jolt::prover::exec::{stream_to_halt, DeviceView, MachineJ, CODE_BASE};
 use binary_jolt::prover::honest::{choose_d_u, choose_l_ram, choose_n, entry_ram, run_with, Setup};
 use binary_jolt::prover::params::{ElfBytes, ProgramMode, ProgramRecord, Refusal};
@@ -36,7 +37,7 @@ use binary_jolt::prover::templates::atomic::Atomics;
 use binary_jolt::prover::templates::system::System;
 use binary_jolt::prover::templates::traps::Traps;
 use binary_jolt::prover::templates::TemplateProvider;
-use binary_jolt::prover::testkit::honest::{compile, regions, TableFx};
+use binary_jolt::prover::testkit::honest::{compile, TableFx};
 use binary_jolt::prover::{L_MAX, L_MIN, RAM_START};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -291,7 +292,7 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, o: &Opts) -> Valu
     let ram = entry_ram(&img.loaded, &layout, &fixture.input, &fixture.trusted_advice, &fixture.untrusted_advice, l_hi);
     let mut m = MachineJ::new(entry - CODE_BASE, w_pc, ram);
     let device = DeviceView { panic_k: Some((layout.panic - io) / 8), term_k: Some((layout.termination - io) / 8) };
-    let regions_p1 = regions(&layout, text, l_hi, true);
+    let regions_p1 = IntervalRegions::from_layout(&layout, text, l_hi, true);
     let mut view = J2View::new(&j2);
     let mut pure = Pure::default();
     let mut boundaries = 0u64;
@@ -407,7 +408,7 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, o: &Opts) -> Valu
             n_range: (o.n_min, o.n_max.min(o.max_log2)),
             l_range: (l_lo, l_hi),
         };
-        match run_with(&setup, table, |p| regions(&layout, text, l_hi, p), &fixture) {
+        match run_with(&setup, table, |p| IntervalRegions::from_layout(&layout, text, l_hi, p), &fixture) {
             Ok(h) => {
                 let s_out = (layout.output_end - layout.output_start) as usize;
                 let mut j2_out = j2.device.outputs.clone();

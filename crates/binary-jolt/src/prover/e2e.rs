@@ -36,7 +36,7 @@ pub fn prove<B: Pcs>(key: &B::ProverKey, pub_: &PublicJ, wit: &WitnessJ, pre: Ve
     prove_owned::<B>(key, pub_, wit, wit.slots.words.clone(), pre)
 }
 
-/// [`prove`] with G moved in (M3): `g` is the trace slot's packed bits (`Parts::take_g`; `wit.slots.words` is not
+/// [`prove`] with G moved in (M3): `g` is the trace slot's packed bits (`ProverInputs::take_g`; `wit.slots.words` is not
 /// read). The proof commits G, runs the frontend and Mosaic on it and hands it to the opening owned, so a backend that
 /// copies it at the opening (Akita's kernel-order attachment) frees it before its batched proof, and one that kept its
 /// own copy at the commit frees it before the opening. The NARG is [`prove`]'s.
@@ -93,7 +93,7 @@ pub fn instance(pcs: &impl PcsKey, pub_: &PublicJ) -> Result<[u8; 32]> {
 fn check_parameters(pub_: &PublicJ) -> Result<()> {
     pub_.key.check()?;
     pub_.key.check_proof(pub_.params, pub_.statement)?;
-    super::stage::mblock::check(pub_).map_err(|e| format!("the M block's parameters: {e:?}"))?;
+    super::stage::multiplication::check(pub_).map_err(|e| format!("the M block's parameters: {e:?}"))?;
     Ok(())
 }
 
@@ -372,20 +372,14 @@ mod tests {
     use crate::prover::assemble::parts_from_elf;
     use crate::prover::params::{Backend, ProgramKey, ProofParams};
     use crate::prover::slots::{committed_log, precommit};
-    use crate::prover::templates::TemplateProvider;
+    use crate::prover::templates::STANDARD_PROVIDERS;
     use crate::prover::ram::RamPublic;
-    use crate::prover::testkit::{corpus_guest, Parts};
+    use crate::prover::testkit::corpus_guest;
+    use crate::prover::inputs::ProverInputs;
     use std::path::PathBuf;
     use std::time::Instant;
 
     /// Every template provider (J4d's, then J4g's), as key generation uses them.
-    fn providers() -> Vec<&'static dyn TemplateProvider> {
-        use crate::prover::templates::{atomic::Atomics, system::System, traps::Traps};
-        let mut all = crate::prover::testkit::honest::gen::providers();
-        all.extend([&System as &dyn TemplateProvider, &Traps, &Atomics]);
-        all
-    }
-
     /// The backend's name in the evidence log (its type, without the crate's module path).
     fn name<B: Pcs>() -> String {
         std::any::type_name::<B>().replace("binary_jolt::pcs::", "")
@@ -416,7 +410,7 @@ mod tests {
     /// the statement carries C_T's digest under the parameter set's backend byte, the advice part has its trusted
     /// term, the slots the trusted slot (before the trace) and the witness T's carriers. The run is the same: its
     /// fixture already held `trusted` in the trusted region.
-    fn add_trusted_advice<B: Pcs>(parts: &mut Parts, trusted: &[u8], encoding: &[u8], carriers: Vec<u128>) {
+    fn add_trusted_advice<B: Pcs>(parts: &mut ProverInputs, trusted: &[u8], encoding: &[u8], carriers: Vec<u128>) {
         parts.statement.trusted_advice = Some(trusted_digest(parts.params.backend as u8, encoding));
         let d_u = d_u_byte(parts.statement.d_u);
         parts.advice = AdvicePublic::new(&parts.key.config, parts.params.l_ram, d_u, true).unwrap();
@@ -459,7 +453,7 @@ mod tests {
     /// byte flips aim at; both verify. Returns the second NARG and its sizes.
     fn honest<B: Pcs>(
         keys: &(B::ProverKey, B::VerifierKey),
-        parts: &Parts,
+        parts: &ProverInputs,
         pre: impl Fn() -> Vec<Precommitment<B>>,
         c_t: Option<&[u8]>,
         what: &str,
@@ -511,7 +505,7 @@ mod tests {
         let backend = Backend::of(B::ID).expect("a backend with a Jolt byte");
         let dir = scratch::<B>("trace");
         let env = KeyEnv { scratch: &dir };
-        let (parts, h) = parts_from_elf::<B>(&elf, config, &fixture, &providers()).unwrap();
+        let (parts, h) = parts_from_elf::<B>(&elf, config, &fixture, STANDARD_PROVIDERS).unwrap();
         eprintln!("I1 {}: fibonacci n = {}, L = {}, ℓ = {}, slots {:?}", name::<B>(), h.n, h.l_ram, h.l, parts.slots.pcs.slots());
         let pair = keys::<B>(&parts.slots.pcs, &env);
         let (narg, sizes) = honest::<B>(&pair, &parts, Vec::new, None, "the trace slot");
@@ -526,7 +520,7 @@ mod tests {
         // A splice that reaches the verifier under every backend: this proof's commitment and frontend, then the
         // opening of a second honest proof of the same parameter set (fibonacci on another input: the same n, L, ℓ).
         let other_fixture = Fixture { input: other_fibonacci_input(&fixture.input), ..fixture.clone() };
-        let (other_parts, _) = parts_from_elf::<B>(&elf, config, &other_fixture, &providers()).unwrap();
+        let (other_parts, _) = parts_from_elf::<B>(&elf, config, &other_fixture, STANDARD_PROVIDERS).unwrap();
         assert_eq!((other_parts.params, &other_parts.slots), (parts.params, &parts.slots), "the same parameter set");
         assert_ne!(other_parts.statement, parts.statement, "another statement");
         let (other_public, other_witness) = (other_parts.public(), other_parts.witness());
@@ -599,7 +593,7 @@ mod tests {
         fixture.trusted_advice = trusted.clone();
         let dir = scratch::<B>("trusted");
         let env = KeyEnv { scratch: &dir };
-        let (mut parts, _) = parts_from_elf::<B>(&elf, config, &fixture, &providers()).unwrap();
+        let (mut parts, _) = parts_from_elf::<B>(&elf, config, &fixture, STANDARD_PROVIDERS).unwrap();
         let (_, encoding, carriers) = commit_trusted::<B>(&config, &trusted, &env);
         add_trusted_advice::<B>(&mut parts, &trusted, &encoding, carriers);
         let ids: Vec<SlotId> = parts.slots.pcs.slots().iter().map(|s| s.id).collect();
@@ -637,7 +631,7 @@ mod tests {
         // A splice that reaches the verifier: this proof's commitment and frontend, then the openings of a second honest
         // proof whose C_T commits another trusted string (the same parameter set and layout).
         let other_fixture = Fixture { trusted_advice: other_trusted.clone(), ..fixture.clone() };
-        let (mut other_parts, _) = parts_from_elf::<B>(&elf, config, &other_fixture, &providers()).unwrap();
+        let (mut other_parts, _) = parts_from_elf::<B>(&elf, config, &other_fixture, STANDARD_PROVIDERS).unwrap();
         let (_, other_encoding, other_carriers) = commit_trusted::<B>(&config, &other_trusted, &env);
         add_trusted_advice::<B>(&mut other_parts, &other_trusted, &other_encoding, other_carriers);
         assert_eq!(other_parts.slots, parts.slots, "the same layout");
@@ -664,7 +658,7 @@ mod tests {
         let (elf, config, fixture) = corpus_guest("fibonacci");
         let dir = scratch::<B>("derived");
         let env = KeyEnv { scratch: &dir };
-        let (parts, _) = parts_from_elf::<B>(&elf, config, &fixture, &providers()).unwrap();
+        let (parts, _) = parts_from_elf::<B>(&elf, config, &fixture, STANDARD_PROVIDERS).unwrap();
         let (pk, vk) = keys::<B>(&parts.slots.pcs, &env);
         let (public, witness) = (parts.public(), parts.witness());
         let narg = prove::<B>(&pk, &public, &witness, Vec::new()).unwrap();
@@ -708,7 +702,7 @@ mod tests {
     }
 
     /// Jolt's layout of the parts' program key.
-    fn parts_layout(parts: &Parts) -> crate::jolt_eei::layout::Layout {
+    fn parts_layout(parts: &ProverInputs) -> crate::jolt_eei::layout::Layout {
         crate::jolt_eei::layout::Layout::new(&parts.key.config).unwrap()
     }
 
@@ -750,7 +744,7 @@ mod tests {
     fn trace_slot_proof<B: Pcs>(elf: &[u8], config: MemConfig, fixture: &Fixture, what: &str) -> (Vec<u8>, [u8; 32]) {
         let dir = scratch::<B>(what);
         let env = KeyEnv { scratch: &dir };
-        let (parts, _) = parts_from_elf::<B>(elf, config, fixture, &providers()).unwrap();
+        let (parts, _) = parts_from_elf::<B>(elf, config, fixture, STANDARD_PROVIDERS).unwrap();
         let (pk, vk) = keys::<B>(&parts.slots.pcs, &env);
         let (public, witness) = (parts.public(), parts.witness());
         let narg = prove::<B>(&pk, &public, &witness, Vec::new()).unwrap();
@@ -833,7 +827,7 @@ mod tests {
     #[test]
     fn parameters_are_refused_before_the_slot_layout() {
         type W = crate::pcs::hash::DefaultHash;
-        let mut parts = Parts::stage_fixture(10);
+        let mut parts = ProverInputs::stage_fixture(10);
         parts.params.backend = Backend::Whir;
         parts.key.mode = crate::prover::params::ProgramMode::Full;
         parts.key.program_commitment = None;

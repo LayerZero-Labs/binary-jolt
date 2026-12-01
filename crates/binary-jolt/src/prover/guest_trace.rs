@@ -2,7 +2,7 @@
 //! instructions and the inline advice used by expanded instructions. Both witness passes read
 //! this private, temporary stream. Only one guest instruction's Jolt cycles reside in memory.
 use std::fs::File;
-use std::io::{BufReader, BufWriter, Seek};
+use std::io::{BufRead, BufReader, BufWriter, ErrorKind, Seek};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use bincode::Options;
@@ -48,6 +48,8 @@ pub(super) struct GuestTrace {
     initial_tape_len: usize,
 }
 
+const TRACE_BUFFER_BYTES: usize = 64 * 1024;
+
 impl GuestTrace {
     pub fn generate(
         record: &ProgramRecord,
@@ -79,16 +81,7 @@ impl GuestTrace {
         table: &TableJ,
         max_steps: usize,
     ) -> Result<Self, String> {
-        let c = &record.config;
-        let config = MemoryConfig {
-            max_input_size: c.max_input_size,
-            max_output_size: c.max_output_size,
-            max_trusted_advice_size: c.max_trusted_advice_size,
-            max_untrusted_advice_size: c.max_untrusted_advice_size,
-            stack_size: c.stack_size,
-            heap_size: c.heap_size,
-            program_size: Some(c.program_size),
-        };
+        let config = MemoryConfig::from(&record.config);
         let elf = record
             .elf
             .as_ref()
@@ -104,7 +97,7 @@ impl GuestTrace {
             tape,
         );
         let file = tempfile::tempfile().map_err(|e| format!("guest trace storage: {e}"))?;
-        let mut dst = BufWriter::new(file);
+        let mut dst = BufWriter::with_capacity(TRACE_BUFFER_BYTES, file);
         let mut steps = 0;
         let mut rows = Vec::new();
         let mut step = GuestStep::default();
@@ -189,7 +182,7 @@ impl GuestTrace {
             .rewind()
             .map_err(|e| format!("rewinding guest trace: {e}"))?;
         Ok(TraceReader {
-            input: BufReader::new(&self.file),
+            input: BufReader::with_capacity(TRACE_BUFFER_BYTES, &self.file),
             remaining: self.steps,
             tape: &self.tape[self.initial_tape_len..],
             appended: &[],
@@ -327,9 +320,23 @@ impl TraceReader<'_> {
         if self.remaining == 0 {
             return Err(Unsat::GuestTrace { pc_f: pc });
         }
-        self.step = bincode::DefaultOptions::new()
-            .deserialize_from(&mut self.input)
-            .map_err(|_| Unsat::GuestTrace { pc_f: pc })?;
+        // Decode straight from the available bytes. At a buffer boundary, retry the
+        // spanning step on the reader, whose cursor still points to its beginning.
+        let invalid = || Unsat::GuestTrace { pc_f: pc };
+        let buf = self.input.fill_buf().map_err(|_| invalid())?;
+        let mut tail = buf;
+        let options = bincode::DefaultOptions::new();
+        self.step = match options.deserialize_from(&mut tail) {
+            Ok(step) => {
+                let used = buf.len() - tail.len();
+                self.input.consume(used);
+                step
+            }
+            Err(e) if matches!(*e, bincode::ErrorKind::Io(ref e) if e.kind() == ErrorKind::UnexpectedEof) => {
+                options.deserialize_from(&mut self.input).map_err(|_| invalid())?
+            }
+            Err(_) => return Err(invalid()),
+        };
         if self.step.pc != pc {
             return Err(Unsat::GuestTrace { pc_f: pc });
         }
@@ -346,16 +353,55 @@ impl TraceReader<'_> {
 mod tests {
     use super::*;
     use crate::prover::{honest, keygen, ram::window::Window, templates, testkit};
-    use templates::TemplateProvider;
+    use crate::prover::testkit::honest::IntervalRegions;
+
+    #[test]
+    fn replay_rewinds_after_reading_a_step_larger_than_the_buffer() {
+        let steps = [
+            GuestStep {
+                pc: 4,
+                advice: vec![42],
+                ..Default::default()
+            },
+            GuestStep {
+                pc: 12,
+                advice: vec![u64::MAX; TRACE_BUFFER_BYTES / 8 + 1],
+                appended: 2,
+                ..Default::default()
+            },
+            GuestStep {
+                pc: 8,
+                appended: 1,
+                ..Default::default()
+            },
+        ];
+        let mut writer = BufWriter::new(tempfile::tempfile().unwrap());
+        for step in &steps {
+            bincode::DefaultOptions::new()
+                .serialize_into(&mut writer, step)
+                .unwrap();
+        }
+        let mut trace = GuestTrace {
+            file: writer.into_inner().unwrap(),
+            steps: steps.len(),
+            outputs: Vec::new(),
+            panic: false,
+            tape: vec![9, 1, 2, 3],
+            initial_tape_len: 1,
+        };
+        for _ in 0..2 {
+            let mut reader = trace.reader().unwrap();
+            for (step, appended) in steps.iter().zip([&[][..], &[1, 2], &[3]]) {
+                reader.advance(step.pc).unwrap();
+                assert_eq!(reader.step.advice, step.advice);
+                assert_eq!(reader.appended, appended);
+            }
+            assert!(reader.advance(0).is_err());
+        }
+    }
 
     #[test]
     fn adapted_witness_matches_each_reference_cycle() {
-        let mut providers: Vec<&dyn TemplateProvider> = testkit::honest::gen::providers();
-        providers.extend([
-            &templates::system::System as &dyn TemplateProvider,
-            &templates::traps::Traps,
-            &templates::atomic::Atomics,
-        ]);
         for name in ["muldiv", "sha2-ex", "advice-demo", "secp256k1-ecdsa-verify"] {
             let (elf, config, fixture) = testkit::corpus_guest(name);
             let record = keygen::program_record_with(
@@ -367,10 +413,10 @@ mod tests {
                 },
             )
             .unwrap();
-            let table = TableJ::build(&record, &providers).unwrap();
+            let table = TableJ::build(&record, templates::STANDARD_PROVIDERS).unwrap();
             let text = (record.image.text_start, record.image.text_end);
             let l_range = Window::bounds(&record.layout, text).unwrap();
-            let regions = |panic| testkit::honest::regions(&record.layout, text, l_range.1, panic);
+            let regions = |panic| IntervalRegions::from_layout(&record.layout, text, l_range.1, panic);
             let setup = honest::Setup {
                 entry: record.image.entry,
                 loaded: &record.image.loaded,

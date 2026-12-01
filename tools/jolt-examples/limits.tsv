@@ -36,14 +36,11 @@ const	src/prover/mod.rs	STRICT_S0	120	encoding	J4.4 register-cell map (J3.1, J8.
 const	src/prover/mod.rs	TEMP_START	40	encoding	J4.4 register-cell map (J3.1, J8.4): cells 0..31 guest, 32/33 reservations, 34..39 CSRs, 40.. temporaries, 48.. inline cells, 120.. strict cells
 const	src/prover/mod.rs	W_F_MAX	29	limit	J14.1 Π2: w_f <= 29 (window <= 1 GiB)
 const	src/prover/mod.rs	W_F_MIN	8	limit	J14.1 Π2: 8 <= w_f
-const	src/prover/stage/dl.rs	DL_A	[Segment::RamAddr,Segment::AccLd,Segment::AccSt]	label	J13.2/J13.3: DL-A/B/C stage tags and claim lists (J4k)
-const	src/prover/stage/dl.rs	DL_B	[Segment::Xa,Segment::B]	label	J13.2/J13.3: DL-A/B/C stage tags and claim lists (J4k)
-const	src/prover/stage/dl.rs	DL_C	[Segment::Ra1,Segment::Ra2,Segment::Wa,Segment::ModeGuard,Segment::StaticCause]	label	J13.2/J13.3: DL-A/B/C stage tags and claim lists (J4k)
-const	src/prover/stage/dl.rs	STAGE_A	crate::prover::types::tag::DL_A	label	J13.2/J13.3: DL-A/B/C stage tags and claim lists (J4k)
-const	src/prover/stage/dl.rs	STAGE_B	crate::prover::types::tag::DL_B	label	J13.2/J13.3: DL-A/B/C stage tags and claim lists (J4k)
-const	src/prover/stage/dl.rs	STAGE_C	crate::prover::types::tag::DL_C	label	J13.2/J13.3: DL-A/B/C stage tags and claim lists (J4k)
-const	src/prover/stage/mblock.rs	DL_M1	[Segment::MP,Segment::MPp,Segment::MHi,Segment::MYn]	label	J13.3: the RV64IMAC protocol's M-block claim lists (DL-M1, DL-M2), kind 1 unchanged
-const	src/prover/stage/mblock.rs	DL_M2	[Segment::MA,Segment::MB,Segment::MLo,Segment::ME,Segment::MSg]	label	J13.3: the RV64IMAC protocol's M-block claim lists (DL-M1, DL-M2), kind 1 unchanged
+const	src/prover/stage/definition_layers.rs	DL_A	[Segment::RamAddr,Segment::AccLd,Segment::AccSt]	label	J13.2/J13.3: DL-A/B/C stage tags and claim lists (J4k)
+const	src/prover/stage/definition_layers.rs	DL_B	[Segment::Xa,Segment::B]	label	J13.2/J13.3: DL-A/B/C stage tags and claim lists (J4k)
+const	src/prover/stage/definition_layers.rs	DL_C	[Segment::Ra1,Segment::Ra2,Segment::Wa,Segment::ModeGuard,Segment::StaticCause]	label	J13.2/J13.3: DL-A/B/C stage tags and claim lists (J4k)
+const	src/prover/stage/multiplication.rs	DL_M1	[Segment::MP,Segment::MPp,Segment::MHi,Segment::MYn]	label	J13.3: the RV64IMAC protocol's M-block claim lists (DL-M1, DL-M2), kind 1 unchanged
+const	src/prover/stage/multiplication.rs	DL_M2	[Segment::MA,Segment::MB,Segment::MLo,Segment::ME,Segment::MSg]	label	J13.3: the RV64IMAC protocol's M-block claim lists (DL-M1, DL-M2), kind 1 unchanged
 const	src/prover/stage/spartan.rs	STAGE	crate::prover::types::tag::SPARTAN	label	J13.2: the Spartan stage's pool tag
 const	src/prover/table/wvec.rs	ADVICE	12	encoding	J9.1: the kind-1 W fields (flags, modes and shift kinds in J9.1's order)
 const	src/prover/table/wvec.rs	ANDN	13	encoding	J9.1: the kind-1 W fields (flags, modes and shift kinds in J9.1's order)
@@ -152,7 +149,7 @@ const	src/prover/shout_sparse.rs	STREAM_ABOVE	24	impl	J9.4 (prover memory): abov
 const	src/prover/sites.rs	P_FP	u128::MAX-(1u128<<32)+22_538	data	fpcheck's prime field F_p (the FS-site census's checker field; not a protocol field)
 const	src/prover/slots.rs	PROGRAM	SlotId(2)	encoding	J10.1: the program slot's id (trace 0, trusted advice 1, program 2)
 const	src/prover/slots.rs	TRUSTED	SlotId(1)	encoding	J10.1: the trusted-advice slot's id (trace 0, trusted advice 1, program 2)
-const	src/prover/stage/dl.rs	DL_B_PRODUCERS	[crate::prover::types::tag::SPARTAN,crate::prover::types::tag::ROUTERS,crate::prover::types::tag::TREES_A,crate::prover::types::tag::DL_A,]	label	J13.2: the producers whose claims on xa and b DL-B takes (Spartan, the Routers, Trees A, DL-A)
+const	src/prover/stage/definition_layers.rs	DL_B_PRODUCERS	[tag::SPARTAN,tag::ROUTERS,tag::TREES_A,tag::DL_A,]	label	J13.2: the producers whose claims on xa and b DL-B takes (Spartan, the Routers, Trees A, DL-A)
 const	src/prover/stage/next.rs	PC_HI	"c0.state.pc_hi"	label	J9.1: D.pc_hi's z block in the kind-1 CPU circuit (J4k's segment name c0.state.pc_hi)
 const	src/prover/stage/next.rs	SEGMENTS	[Segment::NextPc,Segment::NextPcHi,Segment::NextCause,Segment::NextHalt]	label	J9.1 / J13.3: the virtual segments Next takes, in mu's order
 const	src/prover/stage/shout.rs	G_ROUND	1	data	J13 (the RV64IMAC protocol, fiat-shamir.md): grinding bits of each Shout round (degree 2, loss 2), as RV64IMAC's Shout
@@ -172,3 +169,11 @@ bound	src/prover/stage/shout.rs	n < 2	1	impl	J9.4: Shout's prover needs T = 2^n 
 const	src/prover/program_slot/committed_tests.rs	PER_ROLE_MIXED_KAT	["b2fd7e3e0854273872d221bd6c3fd4bb6a28eed195d2e709533ba9ee1b5dab13","26aec5da7775b859d08e3e240c7549834a2c803d3d99c52a5aa280d5dd812dd5","423226",]	test	WHIR per-role guest proof reference
 const	src/prover/program_slot/committed_tests.rs	PER_ROLE_MIXED_PREFIX	["2debe9a35d9aadacaa77d06b3b1538c705c94b61d830e72b047a5fdde7d09c43","59575","95707d90737e0055679c7a644c679bc9"]	test	WHIR per-role guest proof reference
 const	src/prover/program_slot/committed_tests.rs	PER_ROLE_TRACE_ONLY_PREFIX	["55998f3ab51ea3019593470d1108c9c9f0253f8cef4a5d8d43cbcadd7474ac8d","b2158cd80bd6fbb523aad1f326f54bd77ace13850313da2adc3fe6262f6f507f","57895","4159820a3bdc1faf3e373e713e3dc50a",]	test	WHIR per-role guest proof reference
+const	src/prover/advice/forgery_tests.rs	N	4	test	J7.5 and J10.4 advice forgery harness
+const	src/prover/advice/forgery_tests.rs	L	17	test	J7.5 and J10.4 advice forgery harness
+const	src/prover/advice/forgery_tests.rs	HARNESS_LOG_MIN	19	test	J7.5 and J10.4 advice forgery harness
+const	src/prover/advice/forgery_tests.rs	ROUND_GRIND	1	test	J7.5 and J10.4 advice forgery harness
+const	src/prover/advice/forgery_tests.rs	VAL_EVAL	"Twist Val evaluation final identity"	test	J7.5 and J10.4 advice forgery harness
+const	src/prover/advice/forgery_tests.rs	SLOT_MOSAIC	"slot Mosaic final check"	test	J7.5 and J10.4 advice forgery harness
+const	src/prover/advice/forgery_tests.rs	OPENING	"the PCS opening"	test	J7.5 and J10.4 advice forgery harness
+const	src/prover/templates/mod.rs	STANDARD_PROVIDERS	&[&inlines::Inlines,&virt::Virtual,&system::System,&traps::Traps,&atomic::Atomics]	impl	J9.2 guest code table template providers
