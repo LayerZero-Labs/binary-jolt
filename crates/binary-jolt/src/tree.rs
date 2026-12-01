@@ -1730,6 +1730,8 @@ fn verify_with_leaves<V: VerifierTr>(tr: &mut V, map: &ColumnMap, claims: &[EqAd
     if root.is_some() && claims.len() != 1 {
         return Err(Error::Reject("product tree root weight"));
     }
+    // One column map: every tree on the same n cycle variables (only the multi-planes lockstep mixes them).
+    check_lockstep(claims)?;
     let roots: Vec<(usize, &RootWeight)> = root.map(|w| (0, w)).into_iter().collect();
     verify_steps(tr, &vec![map; claims.len()], claims, &roots, shared)
 }
@@ -1743,6 +1745,7 @@ pub(crate) fn prove_lockstep<P: ProverTr>(tr: &mut P, planes: &Planes, map: &Col
 
 /// Verify [`prove_lockstep`]; `roots` are the trees with a general root weight (their claims' points unused).
 pub(crate) fn verify_lockstep<V: VerifierTr>(tr: &mut V, map: &ColumnMap, claims: &[EqAddrClaim], roots: &[(usize, &RootWeight)]) -> Result<TreeOut> {
+    check_lockstep(claims)?;
     verify_steps(tr, &vec![map; claims.len()], claims, roots, false)
 }
 
