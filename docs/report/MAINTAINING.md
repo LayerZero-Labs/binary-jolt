@@ -51,7 +51,7 @@ for pair in (0, 30):
 
 Build from `docs/report` with pdfLaTeX, BibTeX and latexmk. The PDF omits build timestamps and identifiers so two clean builds with the same TeX and font versions can be compared by SHA-256.
 
-Versions 0.1 and 0.1.1 used pdfTeX 1.40.29 from TeX Live 2026, supplied by [TinyTeX-1-darwin-v2026.12.tar.xz](https://github.com/rstudio/tinytex-releases/releases/download/v2026.12/TinyTeX-1-darwin-v2026.12.tar.xz). The archive's SHA-256 is `5ef214c3e1fc5de02f8300c766e480a11c1853e51062a80800eeb931cf88a632`. Install the additional `microtype` package at TeX Live revision 78228 (version 3.2d) to reproduce this build. Use `tlmgr info --only-installed microtype` to confirm its revision.
+Version 0.1 used pdfTeX 1.40.29 from TeX Live 2026, supplied by [TinyTeX-1-darwin-v2026.12.tar.xz](https://github.com/rstudio/tinytex-releases/releases/download/v2026.12/TinyTeX-1-darwin-v2026.12.tar.xz). The archive's SHA-256 is `5ef214c3e1fc5de02f8300c766e480a11c1853e51062a80800eeb931cf88a632`. Install the additional `microtype` package at TeX Live revision 78228 (version 3.2d) to reproduce this build. Use `tlmgr info --only-installed microtype` to confirm its revision.
 
 ```sh
 latexmk -pdf -interaction=nonstopmode -halt-on-error binary-jolt.tex
