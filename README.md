@@ -152,7 +152,21 @@ The Akita backend's crates come from the public Akita repository, branch `experi
 `default-pcs-whir` (with `--no-default-features --features pcs-akita,pcs-whir,pcs-flock,…`). The commands below take
 the same feature arguments as the build, written `<features>` (nothing for the default build).
 
+**Running a local RV64IMAC example.** From `crates/binary-jolt`, this builds the Akita E2E runner, proves the
+checked-in division guest, verifies its proof, and checks the expected output. It uses the repository’s schedule
+catalogs and the incremental `build-fast` profile. Run the same command again to reuse the compiled runner.
+
+```sh
+fixtures=../../tests/fixtures
+BINARY_SOURCE_CATALOG_CACHE="$fixtures/catalog-cache-wide" cargo e2e-akita 17 1 \
+  --guest "$fixtures/imac-m0/divrem.rom" \
+  --input "$fixtures/m-isa/inputs/divrem-2310.selected.bin" --expect 7538384211420
+```
+
 **Proving a guest end to end.**
+- For a quick local run of a Jolt-mode guest with binary WHIR, use
+  `cargo test --locked --profile build-fast --no-default-features --features default-pcs-whir --test corpus -- --exact a_small_guest_proves_and_verifies`.
+  The same build flags work with the guest manifest below.
 - The corpus driver proves and verifies a small in-tree guest:
   `cargo test --release <features> --test corpus a_small_guest_proves_and_verifies`.
 - It also proves any guest directory that holds `program.elf` and `program.json`, with an optional fixture directory
