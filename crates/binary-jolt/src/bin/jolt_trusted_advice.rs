@@ -11,9 +11,9 @@
 //! then C_T's encoding (hex, also written to `<out>/trusted_advice.commitment`) and its statement digest
 //! digest_framed(`magnetar/jolt/trusted-advice`, [the Jolt backend byte, encoding]) (J4.3 item 7). A refusal exits 2.
 
-use binary_jolt::jolt_eei::layout::{Layout, MemConfig};
+use binary_jolt::jolt_eei::layout::MemConfig;
 use binary_jolt::pcs::{KeyEnv, Lifetime, Pcs, Role};
-use binary_jolt::prover::advice::{trusted_digest, trusted_slot_spec, AdviceError, TrustedAdvice, TRUSTED_SLOT};
+use binary_jolt::prover::advice::{trusted_digest, trusted_slot_spec, TrustedAdvice, TRUSTED_SLOT};
 use binary_jolt::prover::params::Backend;
 use binary_jolt::prover::slots;
 use sha2::{Digest, Sha256};
@@ -28,20 +28,13 @@ fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
-/// Π4 (Jolt's layout, the maxima rounded up to 8, D1) and the slot's logical slice (J7.3, J7.4).
-#[cfg_attr(not(any(feature = "default-pcs-akita", feature = "default-pcs-whir", feature = "default-pcs-flock")), allow(dead_code))]
-fn slice(config: &MemConfig, string: &[u8]) -> Result<(u64, TrustedAdvice), String> {
-    let layout = Layout::new(config).map_err(|e| AdviceError::Layout(e).to_string())?;
-    let s_t = layout.trusted_advice_end - layout.trusted_advice_start;
-    Ok((s_t, TrustedAdvice::new(string, s_t).map_err(|e| e.to_string())?))
-}
-
 /// Commits `string`'s trusted slot under `B` through J4m's `slots::precommit`; prints the slot, C_T and its digest, and
 /// writes C_T's encoding to `out`.
 #[cfg_attr(not(any(feature = "default-pcs-akita", feature = "default-pcs-whir", feature = "default-pcs-flock")), allow(dead_code))]
 fn commit<B: Pcs>(config: &MemConfig, string: &[u8], out: &Path) -> Result<(), String> {
     let backend = Backend::of(B::ID).ok_or_else(|| format!("{:?} has no Jolt backend byte (S9)", B::ID))?;
-    let (s_t, slice) = slice(config, string)?;
+    let slice = TrustedAdvice::from_config(string, config).map_err(|e| e.to_string())?;
+    let s_t = std::mem::size_of_val(slice.words());
     let c_t = slots::committed_log::<B>(TRUSTED_SLOT, Role::TrustedAdvice, Lifetime::Trusted, slice.n_t()).map_err(|e| e.to_string())?;
     let carriers = slice.carriers(c_t).map_err(|e| e.to_string())?;
     let mut h = Sha256::new();

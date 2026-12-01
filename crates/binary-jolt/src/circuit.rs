@@ -65,7 +65,7 @@ struct Dag {
     definitions: Vec<DefJson>,
 }
 
-#[derive(Deserialize, Clone)]
+#[derive(Deserialize, Clone, PartialEq, Eq)]
 pub struct Block {
     pub name: String,
     pub kind: String,
@@ -83,20 +83,21 @@ struct Layout {
 }
 
 /// One definition in z indices: z[col] = (^a)(^b) ^ (^offset), or a selector sum.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Def {
     Product { col: usize, a: Vec<usize>, b: Vec<usize>, offset: Vec<usize> },
     Select { col: usize, cases: Vec<(Vec<usize>, Vec<usize>)> },
 }
 
 /// One input segment of z, filled from the executor.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InputSegment {
     pub name: String,
     /// z index of each bit, low bit first.
     pub z: Vec<usize>,
 }
 
+#[derive(PartialEq, Eq)]
 pub struct Circuit {
     pub z_bits: usize,
     pub blocks: Vec<Block>,

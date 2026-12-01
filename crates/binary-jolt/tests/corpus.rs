@@ -181,7 +181,7 @@ fn set_residency(_: &mut <B as Pcs>::ProverKey) -> Result<(), String> {
 /// advice part its trusted term, the slots the trusted slot (before the trace) and the witness T's carriers (as
 /// I1-13's end-to-end test with trusted advice). Returns the precommitment and C_T's encoding.
 fn add_trusted(parts: &mut Parts, trusted: &[u8], env: &KeyEnv) -> Result<(Precommitment<B>, Vec<u8>, u128), String> {
-    let t = TrustedAdvice::new(trusted, parts.key.config.max_trusted_advice_size).map_err(|e| e.to_string())?;
+    let t = TrustedAdvice::from_config(trusted, &parts.key.config).map_err(|e| e.to_string())?;
     let log = committed_log::<B>(TRUSTED, Role::TrustedAdvice, Lifetime::Trusted, t.n_t()).map_err(|e| e.to_string())?;
     let carriers = t.carriers(log).map_err(|e| e.to_string())?;
     let t0 = Instant::now();
@@ -396,7 +396,7 @@ impl Negatives<'_> {
 
 /// C_T of another trusted string at the same slot size.
 fn other_c_t(parts: &Parts, trusted: &[u8], env: &KeyEnv) -> Result<Vec<u8>, String> {
-    let t = TrustedAdvice::new(trusted, parts.key.config.max_trusted_advice_size).map_err(|e| e.to_string())?;
+    let t = TrustedAdvice::from_config(trusted, &parts.key.config).map_err(|e| e.to_string())?;
     let log = committed_log::<B>(TRUSTED, Role::TrustedAdvice, Lifetime::Trusted, t.n_t()).map_err(|e| e.to_string())?;
     let carriers = t.carriers(log).map_err(|e| e.to_string())?;
     Ok(precommit::<B>(&trusted_slot_spec(log), &carriers, env).map_err(|e| e.to_string())?.1)
@@ -866,6 +866,18 @@ fn a_small_guest_proves_and_verifies() {
     assert_eq!(d["i1"]["verdict"], "proved", "{d:#}");
     assert_eq!(d["i1"]["outputs_match_j2"], true, "{d:#}");
     println!("verified_guest_sha256={}", d["i1"]["narg_sha256"].as_str().unwrap());
+}
+
+#[test]
+fn trusted_advice_proves_with_an_unaligned_maximum() {
+    let original = committed_corpus().join("advice-consumer");
+    let guest = tempfile::tempdir().unwrap();
+    std::fs::copy(original.join("program.elf"), guest.path().join("program.elf")).unwrap();
+    let mut config: Value = serde_json::from_slice(&std::fs::read(original.join("program.json")).unwrap()).unwrap();
+    config["mem_conf"]["max_trusted_advice_size"] = json!(4095);
+    std::fs::write(guest.path().join("program.json"), serde_json::to_vec(&config).unwrap()).unwrap();
+    let d = drive("rounded-advice", guest.path(), Some(&original.join("fixture")), &guest.path().join("keys"), Faults::default());
+    assert_eq!(d["i1"]["verdict"], "proved", "{d:#}");
 }
 
 /// Separate processes keep the in-memory setup memo out of this comparison.

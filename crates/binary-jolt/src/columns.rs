@@ -179,6 +179,7 @@ pub fn virtual_segment(name: &str) -> Option<Segment> {
 }
 
 /// z column -> (owner polynomial, offset within its block, block log width).
+#[derive(PartialEq, Eq)]
 pub struct ColumnMap {
     entries: Vec<Option<(Poly, usize, usize)>>,
 }

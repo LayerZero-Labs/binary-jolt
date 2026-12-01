@@ -208,7 +208,7 @@ impl Image {
         if shnum > 0 && !table_in_file(b, shoff, shnum, SHDR_BYTES) {
             return Err("the section header table is outside the file".into());
         }
-        if shnum > 0 && shstrndx >= shnum {
+        if shnum > 0 && (shstrndx == 0 || shstrndx >= shnum) {
             return Err(format!("section-name table index {shstrndx} of {shnum} sections"));
         }
         // (sh_name, the section) of header i.
@@ -366,6 +366,8 @@ impl Image {
 mod tests {
     use super::*;
 
+    const SHOFF: usize = 96;
+
     /// A RISC-V ELF64 with one executable section of two NOPs at `RAM_START`, its section headers `stride` bytes
     /// apart: the null header, a 64-byte zero decoy where a 64-byte stride puts header 1, then (at `stride`) the
     /// `.text` header.
@@ -375,20 +377,31 @@ mod tests {
         b[16..18].copy_from_slice(&2u16.to_le_bytes());
         b[18..20].copy_from_slice(&0xf3u16.to_le_bytes());
         b[24..32].copy_from_slice(&RAM_START.to_le_bytes());
-        b[40..48].copy_from_slice(&72u64.to_le_bytes());
+        b[40..48].copy_from_slice(&(SHOFF as u64).to_le_bytes());
         b[52..54].copy_from_slice(&64u16.to_le_bytes());
         b[58..60].copy_from_slice(&stride.to_le_bytes());
-        b[60..62].copy_from_slice(&2u16.to_le_bytes());
+        b[60..62].copy_from_slice(&3u16.to_le_bytes());
+        b[62..64].copy_from_slice(&2u16.to_le_bytes());
         b.extend_from_slice(&[0x13, 0, 0, 0, 0x13, 0, 0, 0]);
-        b.resize(72 + usize::from(stride), 0);
+        let names = b"\0.text\0.shstrtab\0";
+        let names_at = b.len();
+        b.extend_from_slice(names);
+        b.resize(SHOFF + usize::from(stride), 0);
         let mut text = vec![0u8; 64];
+        text[..4].copy_from_slice(&1u32.to_le_bytes());
         text[4..8].copy_from_slice(&SHT_PROGBITS.to_le_bytes());
         text[8..16].copy_from_slice(&(SHF_ALLOC | SHF_EXECINSTR).to_le_bytes());
         text[16..24].copy_from_slice(&RAM_START.to_le_bytes());
         text[24..32].copy_from_slice(&64u64.to_le_bytes());
         text[32..40].copy_from_slice(&8u64.to_le_bytes());
         b.extend_from_slice(&text);
-        b.resize(b.len().max(72 + 2 * usize::from(stride)), 0);
+        b.resize(SHOFF + 2 * usize::from(stride), 0);
+        let mut strtab = [0u8; SHDR_BYTES];
+        strtab[..4].copy_from_slice(&7u32.to_le_bytes());
+        strtab[4..8].copy_from_slice(&SHT_STRTAB.to_le_bytes());
+        strtab[24..32].copy_from_slice(&(names_at as u64).to_le_bytes());
+        strtab[32..40].copy_from_slice(&(names.len() as u64).to_le_bytes());
+        b.extend_from_slice(&strtab);
         b
     }
 
@@ -403,15 +416,16 @@ mod tests {
             b[at..at + bytes.len()].copy_from_slice(bytes);
             b
         };
-        let text = good[136..200].to_vec();
+        let text = SHOFF + SHDR_BYTES;
         for (what, bad) in [
             ("identification version 0", set(6, &[0])),
             ("a program header table past the end", set(32, &(1u64 << 20).to_le_bytes()).iter().copied().collect::<Vec<u8>>()),
-            ("section-name index past the table", set(62, &2u16.to_le_bytes())),
+            ("missing section-name table", set(62, &0u16.to_le_bytes())),
+            ("section-name index past the table", set(62, &3u16.to_le_bytes())),
             ("a section table past the end", set(40, &(good.len() as u64 - 64).to_le_bytes())),
-            ("header 0 a text section", set(72, &text)),
-            ("an executable INIT_ARRAY section", set(140, &SHT_INIT_ARRAY.to_le_bytes())),
-            ("an executable section without file bytes", set(160, &0u64.to_le_bytes())),
+            ("header 0 a text section", set(SHOFF, &good[text..text + SHDR_BYTES])),
+            ("an executable INIT_ARRAY section", set(text + 4, &SHT_INIT_ARRAY.to_le_bytes())),
+            ("an executable section without file bytes", set(text + 24, &0u64.to_le_bytes())),
         ] {
             let bad = if what.starts_with("a program header") {
                 let mut b = bad;
@@ -430,19 +444,15 @@ mod tests {
         symtab[4..8].copy_from_slice(&SHT_SYMTAB.to_le_bytes());
         symtab[24..32].copy_from_slice(&64u64.to_le_bytes());
         symtab[32..40].copy_from_slice(&24u64.to_le_bytes());
-        symtab[40..44].copy_from_slice(&3u32.to_le_bytes());
-        let mut strtab = vec![0u8; 64];
-        strtab[4..8].copy_from_slice(&SHT_STRTAB.to_le_bytes());
-        strtab[24..32].copy_from_slice(&64u64.to_le_bytes());
-        strtab[32..40].copy_from_slice(&1u64.to_le_bytes());
+        symtab[40..44].copy_from_slice(&2u32.to_le_bytes());
+        let sym = b.len();
         b.extend_from_slice(&symtab);
-        b.extend_from_slice(&strtab);
         assert!(Image::parse(&b).is_ok(), "a well-formed symbol table");
         let mut short = b.clone();
-        short[200 + 32..200 + 40].copy_from_slice(&25u64.to_le_bytes());
+        short[sym + 32..sym + 40].copy_from_slice(&25u64.to_le_bytes());
         assert!(Image::parse(&short).is_err(), "a symbol table of 25 bytes");
         let mut unlinked = b.clone();
-        unlinked[200 + 40..200 + 44].copy_from_slice(&1u32.to_le_bytes());
+        unlinked[sym + 40..sym + 44].copy_from_slice(&1u32.to_le_bytes());
         assert!(Image::parse(&unlinked).is_err(), "a symbol table linked to the text section");
     }
 
