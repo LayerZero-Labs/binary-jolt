@@ -435,7 +435,19 @@ values; then Val evaluation (5.7 step 2) and DL-M2's κ draws. The verifier chec
 read-checking expression plus β·Π_{j<n+L−ℓ}(1 + r_j)·(DL-M2's final value at the last ℓ challenges). β is drawn after
 DL-M2's claim and before RAM Twist's γ: if RAM Twist's inputs are wrong the batched claim's error is a nonzero affine
 function of RAM Twist's γ, otherwise it is β times DL-M2's error (loss 2 in total). DL-M2's output claims enter the pool
-and the Mosaic list after RAM Twist's; the row merge then follows.
+and the Mosaic list right after RAM Twist's read checking and Val evaluation complete, before RAM Twist's own Mosaic
+claims; the row merge then follows.
+
+**Mosaic list under this schedule (normative order).** CPU Spartan's direct Z_b; with M operations M-Spartan's (and the
+pair table's) committed claims; Next and boundary; DL-M1's committed claims (with M operations); the store Router's
+(Inc_ram, memory_access); DL-M2's committed claims (with M operations); RAM Twist's; then the remaining items of R 7.2 in
+their order (Trees A leaves in the lockstep's opening order — the D = 4 trees, the D = 8 tree, then the RAM tree —, DL-A,
+DL-B, the M Router's D.rest0, Trees M, register Twist, Trees B, DL-C, Shout and its tree). It differs from the separate
+schedule's list ([the M extension](rv64m.md) M11) only by the M-Spartan claims preceding Next's and DL-M1's and DL-M2's
+claims moving to the positions above.
+
+Losses are written over |K|; the challenges are drawn from the challenge set S of [fiat-shamir.md](fiat-shamir.md), so
+each bound reads with |S| in place of |K|.
 
 Together this saves 3n cycle rounds (shared rounds), 6 + n rounds (the bitwise layer), 2ℓ rounds (DL-M1, DL-M2), two merge
 sumchecks and five tree layers of Trees A; the 39 local Router rounds stay.

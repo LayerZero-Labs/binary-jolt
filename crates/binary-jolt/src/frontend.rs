@@ -38,7 +38,7 @@ pub const PUBLIC_MEMORY_CAP: &str = "more than 2^13 public memory words outside 
 pub enum Schedule {
     #[default]
     Separate,
-    /// Batches the cycle rounds of Next and the three Routers. Requires an image without M operations.
+    /// The shared-cycle schedule (README 5.9.1): Jolt-style batched stages, for every operation set.
     SharedCycles,
 }
 

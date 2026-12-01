@@ -259,13 +259,31 @@ pub(crate) fn spawn<'scope, R: Send + 'scope>(
     let (send_message, messages) = channel();
     let (challenges, receive_challenge) = channel();
     let dense = crate::witness::dense_passes();
-    let handle = scope.spawn(move || {
-        let mut worker = RoundWorker {
-            messages: send_message,
-            challenges: receive_challenge,
-        };
-        crate::witness::inherit_dense_passes(dense, || run(&mut worker))
-    });
+    // Members of one batch get distinct slots (a batch has at most MEMBER_SLOTS members, and batches run one at a time).
+    static NEXT_SLOT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let slot = NEXT_SLOT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % crate::workers::MEMBER_SLOTS;
+    #[cfg(test)]
+    let overrides = (crate::dl::GRID_OVERRIDE.with(|c| c.get()), crate::dl::DEPTH_OVERRIDE.with(|c| c.get()));
+    // A thread of its own (64 MiB stack) that runs the member's body on the member pool (`workers::members`): its rayon
+    // work stays on a prover pool, and its waits on the channels never block a worker the driver's work needs.
+    let handle = std::thread::Builder::new()
+        .name("binary-jolt-batch-member".into())
+        .stack_size(crate::workers::WORKER_STACK_BYTES)
+        .spawn_scoped(scope, move || {
+            let mut worker = RoundWorker {
+                messages: send_message,
+                challenges: receive_challenge,
+            };
+            crate::workers::members(slot).install(move || {
+                #[cfg(test)]
+                {
+                    crate::dl::GRID_OVERRIDE.with(|c| c.set(overrides.0));
+                    crate::dl::DEPTH_OVERRIDE.with(|c| c.set(overrides.1));
+                }
+                crate::witness::inherit_dense_passes(dense, || run(&mut worker))
+            })
+        })
+        .expect("a batch member thread");
     (
         RoundPipe {
             messages,
@@ -403,6 +421,18 @@ mod tests {
         fn grind(&mut self, bits: u32) {
             self.transcript.grind(bits);
         }
+    }
+
+    /// A batch member's rayon work runs on the member pool (`workers::members`, 64 MiB stacks), not on rayon's global
+    /// pool, and its thread has the prover's worker stack.
+    #[test]
+    fn batch_members_run_on_the_member_pool() {
+        use rayon::prelude::*;
+        let names = std::thread::scope(|scope| {
+            let (_pipe, worker) = spawn(scope, |_tr| Ok((0..256).into_par_iter().map(|_| std::thread::current().name().unwrap_or_default().to_string()).collect::<Vec<_>>()));
+            join(worker).unwrap()
+        });
+        assert!(names.iter().all(|n| n.starts_with("binary-jolt-member")), "member work off the member pools: {names:?}");
     }
 
     #[test]

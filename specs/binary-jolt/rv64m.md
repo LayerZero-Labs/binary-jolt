@@ -548,7 +548,9 @@ running claim), the prover sends L = V(0, r′), R = V(1, r′), and the verifie
 ## M11. Order of stages and claim flow (README 5.9)
 
 The base order with the M block inserted after the shift and load Routers (item 5), so that τ_M follows the load
-Router's sent values, and the M Router inside DL-B:
+Router's sent values, and the M Router inside DL-B (the separate schedule; the shared-cycle schedule of README 5.9.1 runs
+M-Spartan and the product relation right after CPU Spartan, which is sound because the M table is committed before every
+challenge):
 
 1–5. Statement, commitment, CPU Spartan, Next/boundary, shift and load Routers (README 5.9).
 5a. M-Spartan (M6).
