@@ -239,6 +239,90 @@ fn note_vacuous(check: &impl Fn(&[u8], &[u8]) -> bool, absorbed: &[u8], hint: &[
     }
 }
 
+/// Test-only: the operations on the PCS's transcripts while a test records them (the transcript-prefix vectors), per
+/// transcript and in order. Kind 1's prover and verifier run on the worker pool, so the log is process-wide: one
+/// recording at a time, and the test picks its own transcripts out of it.
+#[cfg(test)]
+pub(crate) mod record {
+    use crate::protocol::jt::ChannelId;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Mutex;
+
+    /// One operation on a transcript. `end` is the prover's NARG length after it (0 on the verifier's side).
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub(crate) enum Step {
+        /// A public absorb: its bytes.
+        Absorb(Vec<u8>),
+        /// A byte message sent or read: its bytes' SHA-256 and length.
+        Message { sha: [u8; 32], len: usize, end: usize },
+        /// Field elements sent or read: their length in bytes.
+        Elements { len: usize, end: usize },
+        /// `n` field elements squeezed (for positions, `n` positions): the first one.
+        Draw { n: usize, first: u128 },
+        /// A proof of work.
+        Grind { bits: u32, end: usize },
+        /// A hint written or read: the data of the token it is written or checked against, and the hint's SHA-256 and
+        /// length.
+        Hint { token: Vec<u8>, sha: [u8; 32], len: usize, end: usize },
+    }
+
+    pub(crate) fn sha(bytes: &[u8]) -> [u8; 32] {
+        use sha2::Digest;
+        let mut out = [0u8; 32];
+        out.copy_from_slice(&sha2::Sha256::digest(bytes));
+        out
+    }
+
+    static ARMED: AtomicBool = AtomicBool::new(false);
+    static LOG: Mutex<Vec<(ChannelId, Step)>> = Mutex::new(Vec::new());
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+
+    pub(super) fn push(channel: ChannelId, step: impl FnOnce() -> Step) {
+        if ARMED.load(Ordering::SeqCst) {
+            let step = step();
+            LOG.lock().unwrap_or_else(|e| e.into_inner()).push((channel, step));
+        }
+    }
+
+    /// Runs `f` while recording. Returns its result and the steps of each transcript that `f`, or anything running
+    /// meanwhile, used, in the order the transcripts first appeared.
+    pub(crate) fn during<R>(f: impl FnOnce() -> R) -> (R, Vec<Vec<Step>>) {
+        struct Disarm;
+        impl Drop for Disarm {
+            fn drop(&mut self) {
+                ARMED.store(false, Ordering::SeqCst);
+            }
+        }
+        let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        LOG.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        ARMED.store(true, Ordering::SeqCst);
+        let result = {
+            let _disarm = Disarm;
+            f()
+        };
+        let log: Vec<(ChannelId, Step)> = LOG.lock().unwrap_or_else(|e| e.into_inner()).drain(..).collect();
+        let (mut ids, mut steps): (Vec<ChannelId>, Vec<Vec<Step>>) = (Vec::new(), Vec::new());
+        for (id, step) in log {
+            match ids.iter().position(|&i| i == id) {
+                Some(i) => steps[i].push(step),
+                None => {
+                    ids.push(id);
+                    steps.push(vec![step]);
+                }
+            }
+        }
+        (result, steps)
+    }
+}
+
+/// Records a step on transcript `id` in tests; nothing otherwise.
+macro_rules! record {
+    ($id:expr, $step:expr) => {
+        #[cfg(test)]
+        record::push($id, || $step);
+    };
+}
+
 /// The prover's side.
 pub trait ProverChannelExt {
     /// A byte string (a commitment, a Merkle root): absorbed and in the NARG string.
@@ -301,6 +385,7 @@ fn squeeze<T: FieldTranscript<K>>(transcript: &mut T, m: usize) -> PcsResult<Vec
 impl ProverChannelExt for ProverChannel {
     fn send_bytes(&mut self, bytes: &[u8]) -> Absorbed {
         self.0.send(&BytesMsg(bytes));
+        record!(self.id(), record::Step::Message { sha: record::sha(bytes), len: bytes.len(), end: self.narg().len() });
         Absorbed::of(bytes, self.id())
     }
 
@@ -308,16 +393,19 @@ impl ProverChannelExt for ProverChannel {
         for &value in values {
             self.0.send(&k_bytes(value));
         }
+        record!(self.id(), record::Step::Elements { len: 16 * values.len(), end: self.narg().len() });
     }
 
     fn send_k2(&mut self, values: &[K2]) {
         for value in values {
             self.0.send(&value.to_bytes());
         }
+        record!(self.id(), record::Step::Elements { len: 32 * values.len(), end: self.narg().len() });
     }
 
     fn absorb_public(&mut self, bytes: &[u8]) -> Absorbed {
         self.0.append_bytes(bytes);
+        record!(self.id(), record::Step::Absorb(bytes.to_vec()));
         Absorbed::of(bytes, self.id())
     }
 
@@ -327,56 +415,73 @@ impl ProverChannelExt for ProverChannel {
         }
         // The NARG form of a BytesMsg, with nothing absorbed (an empty absorb leaves the sponge unchanged).
         self.0.prover_message_with(&BytesMsg(bytes), |_| [0u8; 0], |message, narg| message.write_narg(narg));
+        record!(
+            self.id(),
+            record::Step::Hint { token: against.data.clone(), sha: record::sha(bytes), len: bytes.len(), end: self.narg().len() }
+        );
         Ok(())
     }
 
     fn challenge_k(&mut self, m: usize) -> PcsResult<Vec<K>> {
-        squeeze(&mut self.0, m)
+        let drawn = squeeze(&mut self.0, m)?;
+        record!(self.id(), record::Step::Draw { n: m, first: drawn.first().map_or(0, |k| k.to_raw()) });
+        Ok(drawn)
     }
 
     fn challenge_k2(&mut self, m: usize) -> PcsResult<Vec<K2>> {
-        Ok(pairs(squeeze(&mut self.0, 2 * m)?))
+        let drawn = squeeze(&mut self.0, 2 * m)?;
+        record!(self.id(), record::Step::Draw { n: 2 * m, first: drawn.first().map_or(0, |k| k.to_raw()) });
+        Ok(pairs(drawn))
     }
 
     fn challenge_positions(&mut self, t: usize, log_len: u32) -> PcsResult<Vec<u64>> {
         let drawn = positions(squeeze(&mut self.0, t)?, log_len)?;
         #[cfg(test)]
         let drawn = moved_for_tests(drawn, log_len);
+        record!(self.id(), record::Step::Draw { n: t, first: drawn.first().map_or(0, |&p| p as u128) });
         Ok(drawn)
     }
 
     fn grind(&mut self, bits: u32) -> PcsResult<()> {
-        self.0.grind(bits).map_err(|_| PcsError::Witness(format!("a proof of work of {bits} bits")))
+        self.0.grind(bits).map_err(|_| PcsError::Witness(format!("a proof of work of {bits} bits")))?;
+        record!(self.id(), record::Step::Grind { bits, end: self.narg().len() });
+        Ok(())
     }
 }
 
 impl VerifierChannelExt for VerifierChannel<'_> {
     fn recv_bytes(&mut self) -> PcsResult<(Vec<u8>, Absorbed)> {
         let BytesMsg(bytes) = self.0.prover_message::<BytesMsg>().map_err(|_| PcsError::Decode("byte string"))?;
+        record!(self.id(), record::Step::Message { sha: record::sha(&bytes), len: bytes.len(), end: 0 });
         let absorbed = Absorbed::of(&bytes, self.id());
         Ok((bytes, absorbed))
     }
 
     fn recv_k(&mut self, n: usize) -> PcsResult<Vec<K>> {
-        (0..n)
+        let read: PcsResult<Vec<K>> = (0..n)
             .map(|_| {
                 let bytes = self.0.prover_message::<[u8; 16]>().map_err(|_| PcsError::Decode("field element"))?;
                 Ok(K::from_raw(u128::from_le_bytes(bytes)))
             })
-            .collect()
+            .collect();
+        record!(self.id(), record::Step::Elements { len: 16 * n, end: 0 });
+        read
     }
 
     fn recv_k2(&mut self, n: usize) -> PcsResult<Vec<K2>> {
-        (0..n)
+        let read: PcsResult<Vec<K2>> = (0..n)
             .map(|_| {
                 let bytes = self.0.prover_message::<[u8; 32]>().map_err(|_| PcsError::Decode("GF(2^256) element"))?;
                 Ok(K2::from_bytes(bytes))
             })
-            .collect()
+            .collect();
+        record!(self.id(), record::Step::Elements { len: 32 * n, end: 0 });
+        read
     }
 
     fn absorb_public(&mut self, bytes: &[u8]) -> Absorbed {
         self.0.append_bytes(bytes);
+        record!(self.id(), record::Step::Absorb(bytes.to_vec()));
         Absorbed::of(bytes, self.id())
     }
 
@@ -396,23 +501,35 @@ impl VerifierChannelExt for VerifierChannel<'_> {
             },
             |_| [0u8; 0],
         );
+        #[cfg(test)]
+        if let Ok(hint) = &message {
+            record::push(self.id(), || record::Step::Hint { token: against.data.clone(), sha: record::sha(hint), len: hint.len(), end: 0 });
+        }
         message.map_err(|_| PcsError::Reject("hint"))
     }
 
     fn challenge_k(&mut self, m: usize) -> PcsResult<Vec<K>> {
-        squeeze(&mut self.0, m)
+        let drawn = squeeze(&mut self.0, m)?;
+        record!(self.id(), record::Step::Draw { n: m, first: drawn.first().map_or(0, |k| k.to_raw()) });
+        Ok(drawn)
     }
 
     fn challenge_k2(&mut self, m: usize) -> PcsResult<Vec<K2>> {
-        Ok(pairs(squeeze(&mut self.0, 2 * m)?))
+        let drawn = squeeze(&mut self.0, 2 * m)?;
+        record!(self.id(), record::Step::Draw { n: 2 * m, first: drawn.first().map_or(0, |k| k.to_raw()) });
+        Ok(pairs(drawn))
     }
 
     fn challenge_positions(&mut self, t: usize, log_len: u32) -> PcsResult<Vec<u64>> {
-        positions(squeeze(&mut self.0, t)?, log_len)
+        let drawn = positions(squeeze(&mut self.0, t)?, log_len)?;
+        record!(self.id(), record::Step::Draw { n: t, first: drawn.first().map_or(0, |&p| p as u128) });
+        Ok(drawn)
     }
 
     fn check_grind(&mut self, bits: u32) -> PcsResult<()> {
-        self.0.check_grind(bits).map_err(|_| PcsError::Reject("proof of work"))
+        self.0.check_grind(bits).map_err(|_| PcsError::Reject("proof of work"))?;
+        record!(self.id(), record::Step::Grind { bits, end: 0 });
+        Ok(())
     }
 }
 

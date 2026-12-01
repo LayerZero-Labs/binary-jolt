@@ -59,7 +59,7 @@ Every reduction has an independent dense oracle, wrong-input and tampered-proof 
 ## End-to-end proofs (feature `pcs-akita`, the base protocol)
 
 PCS backends are features, all on by default: `pcs-akita`, `pcs-whir` (binary WHIR) and `pcs-flock` (flock). Exactly one `default-pcs-*` feature names the default backend, `pcs::DefaultPcs`:
-`default-pcs-whir`, binary WHIR at rate 1/4; switching it is one feature, e.g.
+`default-pcs-whir`, binary WHIR at rate 1/4 (the opt-in feature `whir-per-role` commits and opens the precommitted slots at rate 1/16); switching it is one feature, e.g.
 `--no-default-features --features pcs-akita,pcs-whir,pcs-flock,default-pcs-akita`, and a proof may name another
 backend at run time (`pcs::dispatch`). The RV64IMAC protocol below proves with Akita (`pcs::Rv64imacPcs`) whatever the default: `e2e_bench`
 without `--pcs` is Akita's RV64IMAC-protocol proof under every default (`tests/e2e_bench_rv64imac.rs`), and it refuses `--pcs` naming

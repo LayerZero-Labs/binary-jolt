@@ -42,7 +42,9 @@ Jolt-compatible parameter set) unless a section says otherwise:
 - **SIS (Akita only).** Every induced Module-SIS instance has at least 169 modeled quantum bits (Quantum169BitADPS16) at its malicious, verifier-enforced radius. This is a separate estimator assumption per instance; the estimator treats the ring as unstructured (the structured-ring caveat is in the security report). **Scope of the Akita+LaBinius claims:** per-query Fiat–Shamir at most 2^-128 with grinding and every SIS instance at least 169 modeled quantum bits; the PCS's binary-root composition proved, reviewed only by AI agents, for commitments of up to 2^26 carriers, and its composition with the frontend (`thm:pcs`) at N = 2^(n+1) for 17 ≤ n ≤ 24 (up to 2^25 carriers); larger admitted layouts (2^26 composed, the rows 2^27 … 2^32) in draft for review; no end-to-end bound; upstream Akita makes no security claim for this route.
 - **No end-to-end concrete claim.** No end-to-end concrete 128-bit theorem pricing the extractor's reduction loss is claimed. There is no aggregate-interactive target. The single-proof interactive error is computed in [fiat-shamir.md](fiat-shamir.md) and recomputed in the security report.
 - **One proof copy.**
-- **Hash backends: binary WHIR (the default, rate 1/4, or 1/16) and flock.** Not admitted.
+- **Hash backends: binary WHIR (the default, rate 1/4 for every slot; optionally rate 1/16 for every slot, or the
+  opt-in per-role set: the precommitted program and trusted advice at rate 1/16 and the trace at rate 1/4, J10.3)
+  and flock.** Not admitted.
   - *Model and assumptions.* The classical ROM for the Keccak-f[1600] overwrite duplex (the ideal-permutation reduction
     is not priced); the backend's Merkle hash modeled as a random oracle for its binding (the BCS16 compilation,
     Keccak-256 under WHIR, SHA-256 under flock, both on fixed-length inputs): a commitment's root fixes the word its query
@@ -50,15 +52,19 @@ Jolt-compatible parameter set) unless a section says otherwise:
     inversion, about (Q² + Q)/2^256. The bounds (each query step's disagreement set, the out-of-domain bounds over a list
     fixed before the challenge, a precommitment's point independent of its word) are for that fixed word; collision
     resistance alone does not give it, and the compilation's reduction is not priced. SHA3-256 statement digests
-    ((Q_h + V)/2^256); no lattice assumption.
+    ((Q_h + V)/2^256); no lattice assumption. Under WHIR, `docs/notes/binary-whir-backend.md` §3.2 states the
+    extraction in detail: the queries of whoever produced a precommitment are in the log, and the hash bad event (a
+    collision, or a first evaluation hitting a digest or root fixed before it without a logged preimage) is charged
+    once over the trees' life, at most 3(Q_h + V)²/2^256 + H·T/2^256.
   - *Proved.* Every Fiat–Shamir squeeze run is at most 2^-128 per random-oracle query, with grinding counted: the frontend
     (worst exactly 2^-128) and every WHIR opening on the certified rows 2^15 … 2^32 (worst 2^-129.08). So a prover making
     Q_A queries (every probe and retry included), against a verifier completing R, succeeds through a challenge with
     probability at most (Q_A + R)·2^-128, plus the Merkle and digest terms.
   - *Reported (union bound, not gated).* The single-proof interactive error under WHIR is 2^-110.10 (rate 1/4) /
-    2^-111.18 (rate 1/16) at (w_f, L, n_P, n_T) = (21, 24, 29, 22), n = 24, without M operations, 2^-103.74 at
-    (n, ℓ, L) = (24, 17, 23) with M operations, and about 2^-96.81 for the worst admitted layout ((n, ℓ, ℓ′) = (30, 29, 30):
-    two BitZ projections, each κ₀ = 2^-97.82; 2^-97.81 with one).
+    2^-110.57 (the per-role set) / 2^-111.18 (rate 1/16) at (w_f, L, n_P, n_T) = (21, 24, 29, 22), n = 24, without M
+    operations, 2^-103.74 at (n, ℓ, L) = (24, 17, 23) with M operations, and about 2^-96.81 for the worst admitted
+    layout ((n, ℓ, ℓ′) = (30, 29, 30): two BitZ projections, each κ₀ = 2^-97.82; 2^-97.81 with one), under each of the
+    three.
   - *Not claimed.* End-to-end concrete soundness or knowledge soundness, an aggregate 2^-128, QROM or **any post-quantum
     claim under WHIR or flock** (about 2^64 generic quantum work per site), zero knowledge, recursion, production
     admission.

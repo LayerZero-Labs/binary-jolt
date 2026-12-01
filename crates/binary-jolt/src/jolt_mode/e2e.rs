@@ -307,6 +307,11 @@ fn prove_on<B: Pcs>(
 ) -> Result<(Vec<u8>, Sizes)> {
     check_before_transcript(key, pub_, slots)?;
     check_precommitments(pub_, &pre)?;
+    // The backend's own check of each precommitment (its encoding under the key, its prover data's OOD sample and
+    // tree), before the transcript starts.
+    for p in &pre {
+        B::check_precommitment(key, p)?;
+    }
     // The whole proof's scope (`crate::measure`): its peak covers every phase; the NARG starts empty.
     let total = crate::measure::scope("prove", Some(0));
     let ch = jt::jolt_prover(&instance(key, pub_)?);
@@ -760,6 +765,60 @@ mod tests {
     #[test]
     fn i1_fibonacci_with_trusted_advice_under_the_default_backend() {
         fibonacci_with_trusted_advice::<crate::pcs::DefaultPcs>();
+    }
+
+    /// fibonacci's trace-slot proof under backend `B` at the real entry points ([`prove`], [`verify_unadmitted`]):
+    /// its NARG string and its statement digest ([`instance`]).
+    #[cfg(feature = "pcs-whir")]
+    fn trace_slot_proof<B: Pcs>(elf: &[u8], config: MemConfig, fixture: &Fixture, what: &str) -> (Vec<u8>, [u8; 32]) {
+        let dir = scratch::<B>(what);
+        let env = KeyEnv { scratch: &dir };
+        let (parts, _) = parts_from_elf::<B>(elf, config, fixture, &providers()).unwrap();
+        let (pk, vk) = keys::<B>(&parts.slots.pcs, &env);
+        let (public, witness) = (parts.public(), parts.witness());
+        let narg = prove::<B>(&pk, &public, &witness, Vec::new()).unwrap();
+        verify_unadmitted::<B>(&vk, &public, None, &narg).expect("the trace-slot proof verifies");
+        let digest = instance(&vk, &public).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        (narg, digest)
+    }
+
+    /// Per-role WHIR rates leave a trace-only proof unchanged at the real entry points: fibonacci's kind-1 full-mode
+    /// proof (the trace slot alone) under the per-role set has rate 1/4's statement digest and is its NARG
+    /// string byte for byte, and each set's verifier accepts the other's proof. It needs Jolt's fibonacci example, so
+    /// it is an explicit run, not a silent skip: `BINARY_JOLT_EXTERNAL_GUESTS=<dir> cargo test --release --lib --
+    /// --ignored i1_fibonacci_trace_slot_per_role_is_rate_quarter`.
+    #[cfg(feature = "pcs-whir")]
+    #[test]
+    #[ignore = "needs Jolt's fibonacci example under BINARY_JOLT_EXTERNAL_GUESTS"]
+    fn i1_fibonacci_trace_slot_per_role_is_rate_quarter() {
+        use crate::pcs::hash::whir::{BinaryWhir, PerRole, Quarter};
+        let (elf, config, fixture) = example("fibonacci").expect("BINARY_JOLT_EXTERNAL_GUESTS with Jolt's fibonacci example");
+        let (q_narg, q_digest) = trace_slot_proof::<BinaryWhir<Quarter>>(&elf, config, &fixture, "w2-quarter");
+        let (r_narg, r_digest) = trace_slot_proof::<BinaryWhir<PerRole>>(&elf, config, &fixture, "w2-per-role");
+        assert_eq!(r_digest, q_digest, "the trace slot's statement digest under per-role rates");
+        assert!(r_narg == q_narg, "the trace slot's NARG string under per-role rates");
+        let hex = |b: &[u8]| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
+        use sha2::Digest;
+        // The base revision's (rate 1/4 for every slot) values for Jolt's fibonacci example at 44a878f0 on the input 50:
+        // a framing change common to both sets cannot leave this test green.
+        assert_eq!(hex(&sha2::Sha256::digest(&elf)), "05fc85263c10f16d6c4e9f1888673ef5d3f04e9d8393f168bc8f464f02077f3b", "the pinned example's ELF");
+        assert_eq!(fixture.input, [50], "the pinned example's input (a postcard u32)");
+        assert_eq!(hex(&q_digest), "24d15fb7f311b53de98c1ff75a1208227ec0a4fb7893a52e1a7fb5ecee7ab09b", "the base revision's statement digest");
+        assert_eq!((hex(&sha2::Sha256::digest(&q_narg)), q_narg.len()), ("0f5fb820dca906660eff07960645c72a384d533c706f4f94ffd9acdaf1ab0788".to_string(), 246403), "the base revision's NARG");
+        eprintln!("I1 fibonacci trace slot: statement {} NARG sha256 {} ({} bytes), the same under both sets", hex(&r_digest), hex(&sha2::Sha256::digest(&r_narg)), r_narg.len());
+    }
+
+    /// The trusted-advice end-to-end test under the opt-in per-role WHIR set, selected explicitly: C_T committed at rate
+    /// 1/16, the trace at rate 1/4. It needs Jolt's fibonacci example, so it is an explicit run, not a silent skip:
+    /// `BINARY_JOLT_EXTERNAL_GUESTS=<dir> cargo test --release --lib -- --ignored
+    /// i1_fibonacci_with_trusted_advice_under_whir_per_role`.
+    #[cfg(feature = "pcs-whir")]
+    #[test]
+    #[ignore = "needs Jolt's fibonacci example under BINARY_JOLT_EXTERNAL_GUESTS"]
+    fn i1_fibonacci_with_trusted_advice_under_whir_per_role() {
+        example("fibonacci").expect("BINARY_JOLT_EXTERNAL_GUESTS with Jolt's fibonacci example");
+        fibonacci_with_trusted_advice::<crate::pcs::hash::PerRoleHash>();
     }
 
     /// A forgery: the prover refuses it, or the verifier rejects the NARG it gives; the log names the side.

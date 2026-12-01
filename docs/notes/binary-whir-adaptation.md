@@ -17,7 +17,8 @@ as a random oracle too, not only as a collision-resistant hash. A root then fixe
 (the straight-line extractor reads every committed function from the hash queries that built the tree under the root,
 when the root is first absorbed; a position with no such query reads as 0), except on a collision or an inversion of
 the hash, about (Q² + Q)/2^256 for Q hash queries; every bound of this note is for that fixed word, and the reduction
-from the compiled argument to it is BCS16's, not priced here. The union of the interactive errors is reported, not
+from the compiled argument to it is BCS16's, not priced here (`binary-whir-backend.md` §3.2 states the completed word,
+the hash bad event and its lifetime bound, the producers' queries for precommitments included). The union of the interactive errors is reported, not
 gated. Not claimed: an end-to-end concrete soundness or knowledge-soundness bound (the extractor's
 reduction loss is not priced), an aggregate 2^-128, QROM or any post-quantum security (generic quantum attacks on a
 128-bit Fiat–Shamir site cost about 2^64), zero knowledge, recursion, production use.
@@ -44,7 +45,7 @@ Thm 5.7 = Thm 5.6). DP24 = Diamond–Posen, ePrint 2024/504. BCGM26 = ePrint 202
 | A | §2–§6 and Thm 11 over any alphabet GF(2^(2^e)) ⊆ EF with d₀ ≤ 2^e (the backend's GF(2^64) words) | proved here (Lemma A, §10.1) |
 | O4″ | k weighted ring-switch claims under one r″ and one λ (the commitment OOD as a second claim) | proved here (Lemma O4″, §10.3) |
 | FS | round-by-round soundness with grinding ⇒ per-site Fiat–Shamir bound | classical random-oracle model (assumption; the duplex reduction is not priced) |
-| hash | Merkle trees fix the committed words (32-byte digests) | BCS16 compilation, Keccak-256 modeled as a random oracle: collision or inversion, about (Q² + Q)/2^256 (assumption, separate term) |
+| hash | Merkle trees fix the committed words (32-byte digests) | BCS16 compilation, Keccak-256 modeled as a random oracle: collision or inversion, about (Q² + Q)/2^256 (assumption, separate term; the extraction's form, the producers' queries for precommitments included: `binary-whir-backend.md` §3.2) |
 | impl | the verifier computes the ring-switch weight, selectors and leaf transform as specified | implementation obligation (§6.4, §8), tested, not a theorem |
 | — | **conjectures** | **none**. Nothing below uses capacity-regime or beyond-Johnson bounds, which are refuted for these domains |
 
@@ -613,7 +614,7 @@ to six decimals).
 4. **Assumptions:** the classical random-oracle model for the transcript's duplex sponge (the ideal-permutation
    reduction is not priced), with grinding counted per site; the Merkle hash (Keccak-256) modeled as a random oracle
    for the BCS16 compilation (a root fixes the word its query log determines; collision and inversion about
-   (Q² + Q)/2^256).
+   (Q² + Q)/2^256; `binary-whir-backend.md` §3.2).
    No QROM and no post-quantum claim.
 
 ## 9. Sources
@@ -755,10 +756,13 @@ claim, which the opening checks with the ring-switch, batching and WHIR errors o
 A layout with several slots (a precommitted program, trusted advice, the trace) is opened by one separate WHIR
 opening per slot, in layout order, all on the proof's one transcript: each with its own two claims, its own ring
 switch and its own rounds. The errors add, site by site, by a union bound, which needs no independence between the
-slots; each slot's sites are those of §7 for its own size. A precommitment's OOD point is a function of its domain and
-root only (§10.5), so the same commitment used at another slot id or in another layout has the same point; it is
-charged once, when its root is first queried. A batched opening of several codewords of
-different sizes is not covered by this note.
+slots; each slot's sites are those of §7 for its own size and profile. The slots of one layout need not share a
+profile: WHIR's per-role parameter set (J10.3) opens the precommitted slots at the certified rate-1/16 profile and the
+trace at rate 1/4, and nothing above changes, since each opening is the per-slot argument above (Theorem 11 with
+§10.3–§10.5) on its own certified row and shares no challenge, OOD point or query with another slot. A
+precommitment's OOD point is a function of its domain and root only (§10.5), so the same commitment used at another
+slot id or in another layout has the same point; it is charged once, when its root is first queried. A batched
+opening of several codewords of different sizes is not covered by this note.
 
 ### 10.7 The ledger of the protocol that runs
 

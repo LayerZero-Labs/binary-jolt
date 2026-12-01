@@ -58,7 +58,7 @@ the default. A proof names its backend in the statement.
 
 | Backend | Kind | Notes |
 |---|---|---|
-| **Binary WHIR** (default) | hash-based (Keccak-256 Merkle), Reed–Solomon proximity over binary fields | Plonky3's binary WHIR, vendored with local changes; rate 1/4 by default, 1/16 optional ([note](docs/notes/binary-whir-backend.md)) |
+| **Binary WHIR** (default) | hash-based (Keccak-256 Merkle), Reed–Solomon proximity over binary fields | Plonky3's binary WHIR, vendored with local changes; rate 1/4 by default; optional: rate 1/16 for every slot, or per-role rates (the precommitted program and trusted-advice slots at rate 1/16, the trace at rate 1/4; feature `whir-per-role`) ([note](docs/notes/binary-whir-backend.md)) |
 | **Akita / LaBinius** | lattice-based (Module-SIS), binary-source opening | Akita with its LaBinius binary-source route, built from a pinned branch of the public Akita repository (`experimental`) |
 | **flock** | hash-based (SHA-256 Merkle), binary Ligerito | a vendored fork of flock; profiles slim, fast and P-UD |
 
@@ -81,7 +81,9 @@ the analysis states today:
     SHA-256 for flock, fixed-length inputs) modeled as a random oracle, the BCS16 compilation: a root fixes the word its
     query log determines when the root is first absorbed, failing only on a collision or an inversion, about
     (Q² + Q)/2^256 (collision resistance alone does not fix the word before the challenges the bounds are taken over;
-    the compilation's reduction is not priced); SHA3-256 statement digests.
+    the compilation's reduction is not priced); SHA3-256 statement digests. WHIR's extraction, with the queries of
+    whoever produced a precommitment in the log and a hash term charged once over the trees' life, is stated in the
+    [backend note](docs/notes/binary-whir-backend.md), §3.2.
   - WHIR: every Fiat–Shamir run of an opening on its certified rows (2^15 … 2^32 carriers) is at most 2^-128 per query.
   - flock: every Fiat–Shamir squeeze run of an opening on its certified rows (2^15 … 2^31 carriers; profiles slim,
     fast and P-UD) is at most 2^-128 per query, grinding counted (worst 2^-129.0, under P-UD). Slim and fast bind
@@ -187,11 +189,20 @@ says how to update them or move the pin. The library's tests that run Jolt's exa
 the corpus directory, as an absolute path, in `BINARY_JOLT_EXTERNAL_GUESTS` and skip without it.
 
 **Coverage.** 158 public programs were run under each of the three backends (binary WHIR, Akita and flock), as a
-correctness check only, with identical results under all three. None fails unexpectedly. "Proved" means the proof
-verifies, and its outputs, panic flag, step count and trace digest equal those of a reference execution. To reproduce
-Jolt's example rows, run the corpus driver on the committed corpus `tests/fixtures/jolt-guests` (see Building and
-running). The test-guest rows were produced with guest programs and generators that
-are not part of this release; `tests/fixtures/` ships a subset of them as prebuilt ELFs, which the crate's tests use.
+correctness check only, with identical results under all three. These runs were recorded for the initial release
+(`4f90ff1`), with binary WHIR at rate 1/4 for every slot, its default. WHIR's opt-in per-role set (feature
+`whir-per-role`) changes only the entries with a precommitted slot, so those were also run under it: the 19 entries in
+committed-program mode or with trusted advice (the 12 Jolt examples named below, 2 synthetic edge programs, and 5
+entries with trusted advice besides `merkle-tree`, which has both). 17 proved, including `merkle-tree` with all three
+slots, and 2 are refused by design (S1), as in the initial runs; none failed. Of the other 139 entries, the 86 proved
+have the trace slot alone, whose proof is byte-identical under the per-role set by construction (the backend's tests
+pin it), and the 53 refused are refused before any slot layout or proof is built, by checks the per-role set does not
+change; so their results are unchanged. None fails unexpectedly. "Proved" means the proof verifies, and its outputs
+and panic flag equal those of a reference execution. The step count and the trace digest are recorded next to the
+verdict and compared with the reference's, without gating it; in the per-role runs, all 17 proved entries match both.
+To reproduce Jolt's example rows, run the corpus driver on the committed corpus `tests/fixtures/jolt-guests` (see
+Building and running). The test-guest rows were produced with guest programs and generators that are not part of this
+release; `tests/fixtures/` ships a subset of them as prebuilt ELFs, which the crate's tests use.
 - **Jolt's examples** (at the compatibility pin `44a878f0`): 32 of 35 proved, 3 refused. `field-limbs` and
   `field-ops` use field-inline instructions, which are not supported. `overflow-stack` overflows its stack, so it has
   no valid trace.
@@ -214,7 +225,9 @@ are not part of this release; `tests/fixtures/` ships a subset of them as prebui
 
 12 of the 32 proved Jolt examples are too large for full-program mode and prove in committed-program mode:
 `advice-demo`, `backtrace-std`, `hash-bench`, both `large-alloc` variants, `merkle-tree`, `modinv`,
-`p256-ecdsa-verify`, `recover-ecdsa` and the three `stdlib` examples.
+`p256-ecdsa-verify`, `recover-ecdsa` and the three `stdlib` examples. Under binary WHIR their program slot was opened
+at rate 1/4 in the initial runs and at rate 1/16 in the per-role runs; the backend's per-role tests
+(`specs/binary-jolt/jolt/J10-slots.md`, J10.6) cover those openings too.
 
 ## Repository layout
 

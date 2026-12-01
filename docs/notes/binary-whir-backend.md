@@ -10,9 +10,9 @@ Security claim (the spec's README §1, `specs/binary-jolt/README.md`, as the ana
 squeeze run is at most 2^-128 per random-oracle query in the classical ROM, grinding counted (runs that hold two sites,
 r″ with λ and a round's indices with γ, are summed by the security ledger's run check; the analysis's §7), so (Q_A + R)·2^-128 for Q_A prover queries and R
 verifier queries; the Merkle trees are compiled as in BCS16 with Keccak-256 modeled as a random oracle (a root fixes
-the word its query log determines; collision or inversion about (Q² + Q)/2^256; adaptation note, opening); no end-to-end bound and
-no post-quantum claim. Interactive sum (reported, not a gate): Σ_s ε_s without grinding is 2^-112.6 .. 2^-111.0 at
-rate 1/4 and 2^-113.0 .. 2^-112.3 at rate 1/16 over the certified rows (§4).
+the word its query log determines; collision or inversion about (Q² + Q)/2^256; adaptation note, opening; §3.2 states
+what extraction takes from this model); no end-to-end bound and no post-quantum claim. Interactive sum (reported, not
+a gate): Σ_s ε_s without grinding is 2^-112.6 .. 2^-111.0 at rate 1/4 and 2^-113.0 .. 2^-112.3 at rate 1/16 over the certified rows (§4).
 
 ## 1. Parameter sets
 
@@ -27,8 +27,18 @@ Certified rows: 2^15 ..= 2^32 carriers: both sizes `admits_n` asks for (N = 2^(n
 
 | set | type | rate | query phases (t, g), rounds 1.. then final |
 |---|---|---|---|
-| default (binary-jolt's default hash backend; `pcs::hash::DefaultHash`) | `BinaryWhir<Quarter>` | 1/4 | (122, 16), (59, 16), (33, 16), (23, 16), (18, 14), (15, 11), (12, 16) |
-| optional smallest-proof profile (multi-GPU nodes) | `BinaryWhir<Sixteenth>` | 1/16 | (59, 16), (39, 15), (26, 14), (20, 11), (16, 11), (13, 13), (11, 15) |
+| default (binary-jolt's default hash backend; `pcs::hash::DefaultHash`): uniform rate 1/4 (`r2-k6-d4-f4-pow16-b129`) | `BinaryWhir<Quarter>` | 1/4 | (122, 16), (59, 16), (33, 16), (23, 16), (18, 14), (15, 11), (12, 16) |
+| optional uniform rate 1/16 (`r4-k6-d4-f4-pow16-b129`; smallest proofs, multi-GPU nodes) | `BinaryWhir<Sixteenth>` | 1/16 | (59, 16), (39, 15), (26, 14), (20, 11), (16, 11), (13, 13), (11, 15) |
+| opt-in per-role (`pcs::hash::PerRoleHash`; the default WHIR set under the Cargo feature `whir-per-role`) | `BinaryWhir<PerRole>` | per role: 1/16 for Program and TrustedAdvice, 1/4 for per-proof slots | each slot the phases of its rate, above |
+
+The per-role set sets each slot's profile from its role, after `params::validate_slots` checks the layout against J10.1
+(specs/binary-jolt/jolt/J10-slots.md, J10.3). The precommitted slots are committed once and opened in every proof, so
+rate 1/16 makes their openings smaller, while the trace, committed in every proof, keeps rate 1/4's cheaper
+commitment. Each slot is opened alone on its own row, as under a uniform set. A layout with a precommitted slot binds
+`params::protocol_r()`; a layout without one (the trace alone) binds `protocol_identity()`, so its proofs are the
+uniform rate-1/4 set's, byte for byte. A precommitment names its role, row and rate (§3.1), so it decodes under a set
+exactly when that set opens its role at that row and rate: under the per-role set a rate-1/4 one (the default's)
+does not decode and a uniform rate-1/16 one does.
 
 A geometry with R rounds uses the first R + 1 phases (R = 1 at 2^15, 2 at 2^16..2^19, 3 at 2^20..2^23, 4 at
 2^24..2^27, 5 at 2^28..2^31, 6 at 2^32; the exact schedule of every row is in the export).
@@ -133,6 +143,7 @@ The seam absorbs a precommitment (the program at key generation, trusted advice 
 strings, each framed as a byte string and not written to the NARG: `absorb_public(tag ‖ slot)` with the tag
 `magnetar-pcs/precommitment` and the slot id (1 byte), then `absorb_public(encode(c))` (`seam::absorb_precommitment`;
 J13.1 item 2, J10.3), before the per-proof commitments, and never calls `send_commitment` for it.
+The second absorb's token is the commitment's: the opening's hint is checked against it.
 The analysis (§10.2, and §10.5 for precommitted slots) needs every committed slot's OOD sample fixed before the PIOP's first challenge. The backend puts it
 into the commitment:
 
@@ -142,8 +153,9 @@ into the commitment:
    derivation target, pinned phases), the row descriptor, the slot's carrier count and its role. It does not include
    the slot id, the layout, the trace size or any other slot, so one commitment of the program
    C_P or of trusted advice C_T serves every proof that uses it (`w_c1_a_precommitment_serves_every_trace_size_and_layout`:
-   the same bytes verify under a 2^23-trace layout and a 2^24-trace layout with advice, the program at different
-   slot ids).
+   the same bytes verify under a 2^23-trace layout and a 2^24-trace layout with advice, and, under the uniform
+   rate-1/4 set, with the program at slot 3 and at slot 2). Which slot ids a parameter set admits is the set's rule:
+   the per-role set admits J10.1's ids only (`validate_slots`).
 2. The commitment is `[0x58, role, L, R₀] ‖ root ‖ ã`. `decode` derives z again from the domain and the root.
 3. The seam's public absorb of `encode(c)` absorbs ã before any per-proof commitment and before the PIOP.
 4. The opening proves (z, ã) as ring-switch claim 2, exactly as for a per-proof slot (c = 2).
@@ -151,7 +163,7 @@ into the commitment:
 *Argument.* Model the precommitment transcript as a random oracle H on (domain, root). The extractor reads f₀
 from the provider's hash-oracle queries that built the tree under the root (BCS16, with Keccak-256 modeled as a random
 oracle; the openings alone do not reveal f₀), so f₀ is fixed when the root is first used, except on a hash collision
-or inversion; for a fixed root, z = H(·, root) is uniform on EF^μ₀ and independent of everything chosen
+or inversion (the completed word of §3.2); for a fixed root, z = H(·, root) is uniform on EF^μ₀ and independent of everything chosen
 before the root, so by the analysis's §10.2 two distinct list members u ≠ u′ ∈ Λ(f₀, δ₀) agree at z with probability at most
 C(ℓ₀, 2)·μ₀/|EF|. A provider may try Q roots; each try is one oracle query, so the error is Q·C(ℓ₀, 2)·μ₀/2^256 ≤
 Q·2^-240 at μ₀ ≤ 33, ρ = 1/4: the per-query site "precommitment OOD" that `Pcs::sites` lists for a precommitted
@@ -161,11 +173,51 @@ fixed when the commitment is (before any proof that uses it, so before the PIOP'
 sites are not multiplied by ℓ₀. ã is bound by the seam's absorb (a different ã changes every later challenge;
 `w_c1_precommitments_bind_their_ood_sample`), and a false ã fails the opening's claim 2, which the opening checks
 with the ring-switch, batching and WHIR errors (Lemma O4″, the analysis's §10.4). The
-precommitment is tied to binary WHIR and to this slot's parameters: `decode` refuses another role, size or rate (the
-encoding names the role, not the slot id, so the same bytes serve the program at any slot id),
-and the parameter set fixes one backend. Two slots of one role and size get the same point for the same root,
+precommitment is tied to binary WHIR and to its role, row and profile: `decode` refuses another role, size or rate
+(the encoding names the role, not the slot id, so the same bytes serve the program at any slot id the parameter set
+admits), and the parameter set fixes one backend. It is portable by role and certified row: the bytes made for a role
+at a row under one profile decode wherever a parameter set admits that role at that row and profile. A C_P or C_T
+made under the uniform rate-1/16 set is therefore the same commitment under the per-role set, which opens those roles
+at rate 1/16, and the reverse; one made at rate 1/4 (under the default) does not decode under the per-role set. Two slots of one role and size get the same point for the same root,
 which needs nothing: the point only has to be fixed before the PIOP and independent of the committed word, and it is
 a function of the root. The seam is unchanged.
+
+### 3.2 Merkle extraction model
+
+The Merkle trees are compiled as in BCS16, with Keccak-256 modeled as a random oracle (the header). Knowledge
+extraction, as the analysis's per-slot argument invokes it (Theorem 11 on the committed word, Lemma O4″, §10.5), reads
+the committed word from the tree hash's queries, which collision resistance alone would not provide. This section
+states what extraction takes from the model:
+- **The oracles.** Keccak-256 (the Merkle leaf and node hash) and the jt sponge are random oracles. The tree hash's
+  oracle is visible to the extractor, including the queries of the processes that produced a precommitment (key
+  generation for C_P, the advice provider for C_T): they belong to the adversary's environment, honest or not.
+- **The completed word.** At a tree's binding prefix (the first oracle query that takes its root as input: the
+  precommitment-OOD oracle for C_P and C_T, the commitment message for a per-proof slot, a round's root message),
+  walk down from the root by height. Resolve each digest only by a query logged before that prefix whose input has the
+  shape the height prescribes: a 64-byte node at an internal height, a row of the tree's width at the leaf height. A
+  position whose walk meets a digest with no such preimage is an erasure; ū is the logged word completed by the zero
+  row at every erasure (an honest tree has none). The analysis's decoding and its list run on ū.
+- **The hash bad event** E_hash = H1 ∪ H2, over every Keccak-256 evaluation (provers', producers' and verifier's):
+  - H1: two distinct inputs with equal outputs;
+  - H2: a fresh evaluation (the first evaluation of its input) whose output equals one of the targets fixed
+    immediately before it: the outputs of every earlier evaluation, both child digests of every node input evaluated
+    earlier, and every root or digest introduced earlier through the jt sponge or the precommitment-OOD oracle rather
+    than as a hash output. The query's own output, and anything evaluated or introduced after it, is not among its
+    targets. A digest with no logged well-typed preimage at a binding prefix is such a target for every later fresh
+    evaluation, which is what the completed word above relies on. Rehashing a logged input, as the verifier does on an opened row,
+    is in neither.
+
+  Outside E_hash every accepted opening presents ū's row at its position and no erased position is accepted, so an
+  accepting transcript on the real tree is one on ū, and the analysis's per-site errors apply to ū.
+- **The hash term**, charged once over the life of every tree in play (the producers' queries for C_P and C_T and
+  every proof that reuses them included), not per proof: Pr[E_hash] ≤ 3(Q_h + V)²/2^256 + H·T/2^256. Here Q_h counts
+  the Keccak-256 queries, V the verifier's hash evaluations, H ≤ Q_h + V the fresh ones, and T the distinct 32-byte
+  values parsed as roots in every prefix submitted to the jt sponge or the precommitment-OOD oracle, abandoned
+  prefixes included. It is at most 2^-128 while Q_h + V ≤ 2^63 and T ≤ 2^63. It refines the header's
+  collision-or-inversion estimate (Q² + Q)/2^256: the targets also include the child digests of evaluated nodes and
+  the roots introduced through the transcript, hence the factor 3 and the H·T term.
+- **Separate terms.** This term, the transcript's per-query Fiat–Shamir bound (§4) and the SHA3-256 statement and
+  parameter digests' term are kept apart; none absorbs another.
 
 ## 4. Fiat–Shamir sites and the ledger
 

@@ -371,6 +371,9 @@ pub fn prove_slots<'a, B: Pcs>(
 
     // The commitments made before the proof, bound before anything depends on them.
     pre.sort_by_key(|p| order(p.slot));
+    for p in &pre {
+        B::check_precommitment(key, p)?;
+    }
     for p in pre {
         let m = crate::measure::scope(format!("slot{}.precommitment", p.slot.0), Some(ch.narg().len()));
         let absorbed = absorb_precommitment::<B>(&mut ch, p.slot, &p.commitment)?;

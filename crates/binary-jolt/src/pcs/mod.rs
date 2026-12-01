@@ -553,8 +553,40 @@ pub struct Precommitment<B: Pcs> {
     pub data: B::ProverData,
 }
 
+/// A backend whose precommitment can serve several proofs: a clone of its prover data shares what an opening only
+/// reads (no copy, no re-encoding), no opening mutates state the clones share, and a handle whose data cannot be
+/// shared (a released slot) fails closed instead of corrupting the original. Each backend that implements it is
+/// reviewed for these three conditions (binary WHIR: `pcs::hash::whir`'s
+/// `per_role_two_proofs_from_one_precommitment_cache`); a `Clone` derive alone does not make a backend reusable.
+pub trait ReusablePrecommitment: Pcs
+where
+    Self::Commitment: Clone,
+    Self::ProverData: Clone,
+{
+    /// Whether this prover data can be shared by several proofs (binary WHIR: a kept slot, not a released one).
+    fn issuable(data: &Self::ProverData) -> bool;
+}
+
+/// A copy of the precommitment for another proof, for a backend reviewed for it ([`ReusablePrecommitment`]).
+impl<B: ReusablePrecommitment> Clone for Precommitment<B>
+where
+    B::Commitment: Clone,
+    B::ProverData: Clone,
+{
+    fn clone(&self) -> Self {
+        Precommitment { slot: self.slot, commitment: self.commitment.clone(), data: self.data.clone() }
+    }
+}
+
 /// A polynomial commitment scheme for packed binary data, as the seam drives it. Static dispatch: the verifier picks
 /// the backend from its own parameter set, never from the proof.
+///
+/// **Threat model.** The NARG string, and every object a verifier decodes from it, is untrusted: no bytes may make an
+/// honest verifier, holding an honest key, accept a false claim. Typed objects and prover data passed to this trait by
+/// its caller (keys, parameters, commitments, precommitments and their prover data, claims) are the caller's own,
+/// trusted state: a misused one may make a method fail or panic, but never makes an honest verifier accept a wrong
+/// proof from wire bytes. The checks a backend runs on such objects (WHIR's key and precommitment checks) turn honest
+/// mistakes into typed errors; they are not a defence against crafted caller state.
 ///
 /// **Admission.** A backend that does not run the conformance suite (`pcs/conformance.rs`: `encodings`, `invariance`,
 /// `commitments_are_absorbed`, `openings`, and `swapped_commitments` for a layout with two per-proof slots of one
@@ -617,6 +649,21 @@ pub trait Pcs: Sized + 'static {
     fn encode(commitment: &Self::Commitment) -> PcsResult<Vec<u8>>;
     /// The commitment of `slot` that `bytes` encode; fails on any non-canonical encoding or another shape.
     fn decode(vk: &Self::VerifierKey, slot: SlotId, bytes: &[u8]) -> PcsResult<Self::Commitment>;
+
+    /// Checks a precommitment handed to the prover against this key: its commitment is one this key opens for the
+    /// slot (role, row and rate) and its prover data is that commitment's. The kind-1 prover calls it before its
+    /// transcript exists (`jolt_mode::e2e`); the seam calls it again before its first precommitment absorb, for every
+    /// other caller. A precommitment this key's set does not open at that role, row and rate is refused here with a
+    /// typed error, not inside its opening; one made under another set that opens it identically (WHIR: the uniform
+    /// rate-1/16 set under the per-role set) passes. A check on the caller's own state (the trait's threat model):
+    /// it turns honest mistakes into typed errors and is not a defence against crafted prover data. Default: nothing
+    /// to check.
+    fn check_precommitment(_pk: &Self::ProverKey, _pre: &Precommitment<Self>) -> PcsResult<()>
+    where
+        Self: Sized,
+    {
+        Ok(())
+    }
 
     /// Writes a per-proof slot's commitment as the backend's NARG messages (R2 item 6 for the trace), with any
     /// commit-phase exchange that must precede the PIOP's first challenge (a hash backend's out-of-domain sample and

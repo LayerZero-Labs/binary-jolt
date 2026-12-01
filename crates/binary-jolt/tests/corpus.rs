@@ -23,6 +23,10 @@
 //! JSON lines, appended and flushed per entry (default `corpus/results.jsonl` in the test's tmp dir, printed at the
 //! start); CORPUS_SCRATCH is the backends' key scratch (default the test's tmp dir). CORPUS_RELEASE_CPU=1 opts in to
 //! G5 M2 (off by default).
+//! Binary WHIR's opt-in per-role rates run with `--features whir-per-role`.
+//! CORPUS_CACHE_PROOFS=k (binary WHIR default builds): k more proofs of the entry after the first, each from the same
+//! precommitments issued by a keep-mode cache (`jolt_mode::slots::PrecommitmentCache::issue`), timed
+//! (`cached_prove_ms`) and verified; their NARG strings must equal the first's.
 #![cfg(any(feature = "default-pcs-akita", feature = "default-pcs-whir", feature = "default-pcs-flock"))]
 
 use binary_jolt::jolt_eei::inline::Pure;
@@ -137,6 +141,18 @@ fn refusal_row(e: &str) -> Option<String> {
     Some(e[i..i + j].to_string())
 }
 
+/// CORPUS_CACHE_PROOFS: 0 when it is not set. A set value must be a count: a typo is an error, not the check turned off.
+fn cache_proofs() -> Result<usize, String> {
+    parse_cache_proofs(std::env::var_os("CORPUS_CACHE_PROOFS"))
+}
+
+fn parse_cache_proofs(value: Option<std::ffi::OsString>) -> Result<usize, String> {
+    match value {
+        None => Ok(0),
+        Some(v) => v.to_str().and_then(|k| k.parse().ok()).ok_or_else(|| format!("CORPUS_CACHE_PROOFS={v:?} is not a count")),
+    }
+}
+
 /// The verdict of an error at `step`: `refused` with its row when the error is a typed refusal, else `failed`.
 fn error(step: &str, e: String) -> Value {
     match refusal_row(&e) {
@@ -164,18 +180,21 @@ fn set_residency(_: &mut <B as Pcs>::ProverKey) -> Result<(), String> {
 /// parts of the same run with it: the statement carries C_T's digest under the parameter set's backend byte, the
 /// advice part its trusted term, the slots the trusted slot (before the trace) and the witness T's carriers (as
 /// I1-13's end-to-end test with trusted advice). Returns the precommitment and C_T's encoding.
-fn add_trusted(parts: &mut Parts, trusted: &[u8], env: &KeyEnv) -> Result<(Precommitment<B>, Vec<u8>), String> {
+fn add_trusted(parts: &mut Parts, trusted: &[u8], env: &KeyEnv) -> Result<(Precommitment<B>, Vec<u8>, u128), String> {
     let t = TrustedAdvice::new(trusted, parts.key.config.max_trusted_advice_size).map_err(|e| e.to_string())?;
     let log = committed_log::<B>(TRUSTED, Role::TrustedAdvice, Lifetime::Trusted, t.n_t()).map_err(|e| e.to_string())?;
     let carriers = t.carriers(log).map_err(|e| e.to_string())?;
+    let t0 = Instant::now();
     let (pre, encoding) = precommit::<B>(&trusted_slot_spec(log), &carriers, env).map_err(|e| e.to_string())?;
+    // C_T's commitment alone (the advice provider's one-time work), not the statement and witness updates below.
+    let precommit_ms = t0.elapsed().as_millis();
     parts.statement.trusted_advice = Some(trusted_digest(parts.params.backend as u8, &encoding));
     let d_u = d_u_byte(parts.statement.d_u);
     parts.advice = AdvicePublic::new(&parts.key.config, parts.params.l_ram, d_u, true).map_err(|e| e.to_string())?;
     parts.advice_w.trusted = trusted.to_vec();
     parts.slots = SlotLayout::kind1::<B>(&parts.key, &parts.params, &parts.statement).map_err(|e| format!("{e:?}"))?;
     parts.slots_w.trusted = Some(carriers);
-    Ok((pre, encoding))
+    Ok((pre, encoding, precommit_ms))
 }
 
 /// I1-19's invalid-statement and invalid-witness checks at the entry's own shape (CORPUS_NEG, a comma list):
@@ -533,13 +552,32 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, scratch: &Path, f
             pre.push(cp.precommitment);
             (cp.slot, cp.log_carriers)
         });
+        // C_T's precommitment alone (the advice provider's work, once per trusted string); C_P's is in program_key_ms.
+        let mut trusted_precommit_ms = 0;
         let c_t = if fixture.trusted_advice.is_empty() {
             None
         } else {
-            let (p, enc) = add_trusted(&mut parts, &fixture.trusted_advice, &env).map_err(|e| error("C_T", e))?;
+            let (p, enc, ms) = add_trusted(&mut parts, &fixture.trusted_advice, &env).map_err(|e| error("C_T", e))?;
+            trusted_precommit_ms = ms;
             pre.push(p);
             Some(enc)
         };
+        let cache_proofs = cache_proofs().map_err(|e| error("cache", e))?;
+        #[cfg(feature = "default-pcs-whir")]
+        let caches = if cache_proofs > 0 {
+            let issued: Vec<Precommitment<B>> = pre.clone();
+            issued
+                .into_iter()
+                .map(binary_jolt::jolt_mode::slots::PrecommitmentCache::<B>::keep)
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|e| error("cache", e.to_string()))?
+        } else {
+            Vec::new()
+        };
+        #[cfg(not(feature = "default-pcs-whir"))]
+        if cache_proofs > 0 {
+            return Err(error("cache", "CORPUS_CACHE_PROOFS needs a binary WHIR default build".into()));
+        }
         let t = Instant::now();
         let params = B::params(&parts.slots.pcs).map_err(|e| error("keys", e.to_string()))?;
         let m = binary_jolt::measure::scope("keys.prover_key", None);
@@ -551,12 +589,13 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, scratch: &Path, f
         let keys_ms = t.elapsed().as_millis();
         // M3: the proof owns G (freed at the opening) unless the negatives below prove these parts again.
         let neg = std::env::var("CORPUS_NEG").unwrap_or_default();
-        let g = neg.is_empty().then(|| parts.take_g());
+        let g = (neg.is_empty() && cache_proofs == 0).then(|| parts.take_g());
         // Opt-in and off by default (no memory saving may cost prover time): CORPUS_RELEASE_CPU=1 lets a driver that proves
         // once (no negatives, which prove the same parts again) free the CPU planes and trace columns after their
         // stages.
         let release_cpu = std::env::var("CORPUS_RELEASE_CPU").as_deref() == Ok("1");
-        if neg.is_empty() && release_cpu {
+        // Not with cache proofs: they prove the same parts again after the first proof.
+        if neg.is_empty() && release_cpu && cache_proofs == 0 {
             parts.cpu.allow_release();
         }
         let (public, witness) = (parts.public(), parts.witness());
@@ -579,7 +618,23 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, scratch: &Path, f
                            "keys_ms": keys_ms, "prove_ms": prove_ms, "verify_ms": verify_ms,
                            // P1: the prover's preprocessing (the program key with C_P, then the PCS prover key), as
                            // classic Jolt's preprocessing is apart from its proving time.
-                           "prover_key_ms": prover_key_ms, "preprocess_ms": program_key_ms + prover_key_ms});
+                           "prover_key_ms": prover_key_ms, "preprocess_ms": program_key_ms + prover_key_ms,
+                           "trusted_precommit_ms": trusted_precommit_ms});
+        #[cfg(feature = "default-pcs-whir")]
+        if cache_proofs > 0 {
+            let mut cached = Vec::new();
+            for _ in 0..cache_proofs {
+                let issued: Vec<Precommitment<B>> = caches.iter().map(|c| c.issue()).collect();
+                let t = Instant::now();
+                let again = e2e::prove::<B>(&pk, &public, &witness, issued).map_err(|e| error("prove (cache)", e.to_string()))?;
+                cached.push(t.elapsed().as_millis());
+                e2e::verify_unadmitted::<B>(&vk, &public, c_t.as_deref(), &again).map_err(|e| error("verify (cache)", e.to_string()))?;
+                if again != narg {
+                    return Err(error("cache", "a proof from the cache is another NARG string".into()));
+                }
+            }
+            v["cached_prove_ms"] = json!(cached);
+        }
         if !measured.is_empty() {
             v["measure"] = binary_jolt::measure::json(&measured);
             // The process's peak so far: with the hooks on, /usr/bin/time's maximum understates it (review F2).
@@ -668,6 +723,7 @@ fn corpus() {
     let scratch = std::env::var("CORPUS_SCRATCH")
         .map(PathBuf::from)
         .unwrap_or_else(|_| Path::new(env!("CARGO_TARGET_TMPDIR")).join("corpus"));
+    cache_proofs().expect("CORPUS_CACHE_PROOFS");
     let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&out).expect("CORPUS_OUT");
     for (name, guest, fixture) in manifest_entries() {
         let name = name.as_str();
@@ -689,6 +745,17 @@ fn an_entry_jolt_refuses_is_refused_with_pi1() {
     let doc = drive("no-elf", &dir, None, &dir, Faults::default());
     assert_eq!(doc["i1"]["verdict"], "refused", "{doc}");
     assert_eq!(doc["i1"]["row"], "Π1", "{doc}");
+}
+
+/// CORPUS_CACHE_PROOFS defaults to 0 only when it is not set: a set value that is not a count fails the run instead of
+/// turning the cached proofs and their NARG equality off.
+#[test]
+fn a_cache_proofs_value_that_is_not_a_count_is_an_error() {
+    assert_eq!(parse_cache_proofs(None), Ok(0));
+    assert_eq!(parse_cache_proofs(Some("2".into())), Ok(2));
+    for bad in ["", "two", "-1", " 2"] {
+        assert!(parse_cache_proofs(Some(bad.into())).is_err(), "{bad:?}");
+    }
 }
 
 /// A typed refusal inside an error string of I1's path is read with its row; any other error is a failure.
