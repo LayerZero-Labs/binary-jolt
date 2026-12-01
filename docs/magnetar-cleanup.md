@@ -2,7 +2,7 @@
 
 ## Baseline and scope
 
-The local branch `cleanup/pr47` builds on PR #49 at `467ee0abc644c037ff4c78788492666e4f34a1f9`. That head already includes PR #47 at `149d2e5ec184a588613d9209c04625fe226c9d7d`. Both revisions were verified against the GitHub PR API. The root Cargo workspace contains the inherited Jolt crates. The Magnetar application has its own workspace, profiles and lockfile at `crates/binary-jolt`. [PR #47](https://github.com/LayerZero-Labs/binary-jolt/pull/47) · [PR #49](https://github.com/LayerZero-Labs/binary-jolt/pull/49)
+The cleanup is based on PR #52 at `e79a47c95e400bf9204faf7b91a3ab6c7ca3c4d7`. Its history contains PR #49 at `467ee0abc644c037ff4c78788492666e4f34a1f9` and PR #47 at `149d2e5ec184a588613d9209c04625fe226c9d7d`. PR #52 changes only `.github/workflows/ci.yml`, moving the macOS and Ubuntu portability builds to manual dispatch. The baseline sources, fixtures, lockfiles and compiler settings used for the #49 comparisons below also apply to #52. The root Cargo workspace contains the inherited Jolt crates. The Magnetar application has its own workspace, profiles and lockfile at `crates/binary-jolt`. [PR #47](https://github.com/LayerZero-Labs/binary-jolt/pull/47) · [PR #49](https://github.com/LayerZero-Labs/binary-jolt/pull/49) · [PR #52](https://github.com/LayerZero-Labs/binary-jolt/pull/52)
 
 PR #49 removes raw-image execution and turns on the full backend CI pass by default. The rebase preserves the upstream workflow, the guest-only executor and the removed test inventory. The earlier cleanup's raw trace-column constructor, legacy Mosaic packing, raw multiplication-pair fixture builder, and raw test kit were dropped. The optional guest multiplication pair protocol, Jolt trace adapter, and supported PCS backends remain. All end-to-end measurements below compare against a clean archive of #49.
 
@@ -112,7 +112,7 @@ One candidate scheduler made the serial no-destination case 3–5% slower. The f
 
 ## Verification results
 
-The original PR #47 run passed all 535 inherited-workspace library tests. The root workspace is source-identical in PR #47 and #49. The original run also exercised all 352 circuit manifests, the cold Akita setup-cache case, and a dense oracle for weighted sumcheck. One debug-profile Flock test failed identically on pristine #47 and the cleanup. It supplies different carriers for an existing commitment, reaches a vendor debug assertion, then rejects the resulting schedule error. The PR #49 CI profile inherits release settings.
+All **535 root-workspace library tests** passed on the rebased branch, and its all-targets compile check passed. A pristine PR #49 prover and the cleanup independently produced the same **246,403-byte Fibonacci WHIR proof**. Each revision verified the other's proof. SHA-256: `0f5fb820dca906660eff07960645c72a384d533c706f4f94ffd9acdaf1ab0788`. The PR #47 run also exercised all 352 circuit manifests, the cold Akita setup-cache case, and a dense oracle for weighted sumcheck. One debug-profile Flock test failed identically on pristine #47 and the cleanup. It supplies different carriers for an existing commitment, reaches a vendor debug assertion, then rejects the resulting schedule error. The PR #49 CI profile inherits release settings.
 
 The original census suite exposed a stale checksum inherited from commit `29b27f8`. The fix re-pins the JSON digest to the byte-identical ledger fixture and generator output. All 11 census tests passed after this repair.
 
@@ -129,3 +129,16 @@ target/release/e2e_bench --pcs whir --guest "$FIXTURES/sha2-log23/guest" --fixtu
 target/release/e2e_bench --pcs flock --guest "$FIXTURES/mul-log24/guest" --reps 1
 BINARY_JOLT_AKITA_SETUP_DIR="$AKITA_SETUP" target/release/e2e_bench --pcs akita --guest ../../tests/fixtures/jolt-guests/fibonacci --reps 3
 ```
+
+| Guest and backend | Witness ms | Prove ms | Verify ms | Peak RSS MiB | Proof bytes (both) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Fibonacci · WHIR | 14 → 14 | 121 → 121 | 18 → 19 | 145.6 → 144.2 | 246,403 |
+| muldiv · WHIR | 14 → 14 | 537 → 537.5 | 19 → 19 | 147.6 → 156.7 | 252,259 |
+| sha2-ex · WHIR | 19 → 18.5 | 116 → 116 | 24.5 → 24 | 152.9 → 156.2 | 246,855 |
+| Fibonacci · frontend only | 14.5 → 15 | 767 → 766 | 4 → 4 | 145.1 → 144.5 | 73,239 |
+| Fibonacci · Flock | 14 → 14.5 | 342 → 342 | 17 → 17 | 150.6 → 146.2 | 300,977 |
+| Fibonacci · Akita | 15 → 15 | 671 → 677.5 | 21 → 22 | 2,080.5 → 2,075.4 | 164,221 |
+| SHA-2 log23 · WHIR | 1,297 → 1,126.5 | 4,029 → 4,055 | 20 → 20 | 5,121 → 5,130 | 334,711 |
+| Multiplication log24 · Flock | 2,898 → 2,353 | 7,669.5 → 7,697.5 | 16.5 → 17 | 14,682 → 14,695 | 461,836 |
+
+Each arrow goes from PR #49 to the cleanup. The large SHA-2 and multiplication witnesses took 13.1% and 18.8% less time. Their prove medians rose 0.65% and 0.37%, and peak RSS rose 9.1 and 13.0 MiB (under 0.2% for each). The sum of the three median operation times decreased on both. The CLI records short verifier operations at 1 ms resolution. Every proof length matched. These results cover the stated guests and host, and some individual metric medians rose.
