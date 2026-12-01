@@ -2,7 +2,7 @@
 
 ## Baseline and scope
 
-The implementation baseline is `a8b560f9f027f88fcc968b4c7dd8c072270c9430`, the head of `codex/fast-full-ci` verified through the GitHub PR API. The local branch is `cleanup/pr47`. The root Cargo workspace contains the inherited Jolt crates. The application has its own workspace, profiles, dependency overrides, and lockfile at `crates/binary-jolt`. Run application commands there. [PR #47](https://github.com/LayerZero-Labs/binary-jolt/pull/47)
+The implementation is rebased onto `149d2e5ec184a588613d9209c04625fe226c9d7d`, the head of PR #47 (`codex/fast-full-ci`) verified through the GitHub PR API. The cleanup commit is `04ef922851fde2a04738a99ada792f9ca757887c`, whose direct parent is that exact PR revision. The local branch is `cleanup/pr47`. The root Cargo workspace contains the inherited Jolt crates. The application has its own workspace, profiles, dependency overrides, and lockfile at `crates/binary-jolt`. Run application commands there. [PR #47](https://github.com/LayerZero-Labs/binary-jolt/pull/47)
 
 Two upstream revisions matter. The execution contract is Jolt `44a878f0`. The local arithmetic and transcript family derives from `92688c2d`. The comparison uses those revisions so differences can be attributed to an implementation or protocol decision. The Magnetar paper describes a binary-field RV64I design. This checkout adds Jolt-compatible RV64IMAC guests, advice, and multiple commitment backends. Use the checkout's specifications for wire-format and admission decisions. [Jolt execution source](https://github.com/a16z/jolt/tree/44a878f0748ccb176064312794d95440f525a180) · [Jolt fork base](https://github.com/a16z/jolt/tree/92688c2d4618a84e2012cc72c1c46fc2bb1b587b) · [Magnetar paper](https://eprint.iacr.org/2026/2423.pdf) · [Repository specification](../specs/binary-jolt/README.md)
 
@@ -62,7 +62,7 @@ Eight historical copies accounted for 51 tracked files, including 42 Rust files 
 
 ## Verification method
 
-The baseline release executables came from a clean `git archive` of the PR head. The candidate executables came from this branch. Both used the checked-in lockfiles, Rust 1.95.0, the release profile, and the Apple AArch64 target. The Linux native-CPU fast paths need a separate host for execution.
+The baseline release executables came from a clean `git archive` of the original PR head, `a8b560f9f027f88fcc968b4c7dd8c072270c9430`. Comparing both PR heads, and comparing the cleanup commit before and after rebase, returned exactly one changed file in both cases: `.github/workflows/full-tests.yml`. The updated workflow isolates the timed malformed-proof test on another runner. The Rust source, build configurations, lockfiles and guest fixtures used for the measurements are byte-identical across the rebase. The candidate executables came from this branch. Both used the checked-in lockfiles, Rust 1.95.0, the release profile, and the Apple AArch64 target. The Linux native-CPU fast paths need a separate host for execution.
 
 For an independent proof check, a small temporary driver used `guest_parts::<DefaultPcs>` on the checked-in Fibonacci guest, derived keys from each revision, wrote the result of `e2e::prove_owned`, and fed the serialized bytes to the other revision's `e2e::verify_unadmitted`. This exercises commitments, the Fiat–Shamir transcript, the frontend, PCS openings, and EOF handling. Each direction derives its own verifier key. The ordinary benchmark exercises the same guest through its CLI.
 
@@ -134,3 +134,17 @@ target/release/e2e_bench --pcs whir --guest "$FIXTURES/sha2-log23/guest" --fixtu
 target/release/e2e_bench --pcs flock --guest "$FIXTURES/mul-log24/guest" --reps 1
 BINARY_JOLT_AKITA_SETUP_DIR="$AKITA_SETUP" target/release/e2e_bench --pcs akita --guest ../../tests/fixtures/jolt-guests/fibonacci --reps 3
 ```
+
+
+| Workload | Witness ms | Prove ms | Verify ms | Peak RSS MiB | Proof bytes (both) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| WHIR · Fibonacci | 15 → 15 | 123 → 122 | 19 → 19 | 144.9 → 145.5 | 246,403 |
+| WHIR · muldiv | 14.5 → 15 | 539 → 539 | 19 → 19 | 158.8 → 168.1 | 252,259 |
+| WHIR · sha2-ex | 19 → 19 | 119 → 117 | 24 → 24.5 | 154.7 → 156.4 | 246,855 |
+| Frontend only · Fibonacci | 15 → 15 | 768.5 → 770.5 | 4 → 4 | 144.9 → 144.9 | 73,239 |
+| Flock · Fibonacci | 15 → 15 | 345 → 344 | 17 → 17.5 | 154.9 → 143.9 | 300,977 |
+| Akita · Fibonacci | 15 → 15 | 683 → 679 | 22 → 23 | 2,061.5 → 2,061.5 | 164,221 |
+| WHIR · SHA-2 log23 | 1,077.5 → 1,051 | 4,043.5 → 4,047 | 20 → 20 | 5,158.5 → 5,147.6 | 334,711 |
+| Flock · multiplication log24 | 2,634.5 → 2,383.5 | 7,747.5 → 7,798 | 17 → 17 | 14,685.7 → 14,686.3 | 461,836 |
+
+Each arrow goes from PR #47 to the cleanup. Large-workload witness times fell 2.5% and 9.5%. Prove medians rose 0.09% and 0.65% respectively. Both workloads spent less time overall across the three measured operations. Proof lengths matched in every run. The small WHIR muldiv peak RSS rose 9.3 MiB in the four-process median. The observed ranges overlapped (145.0–169.5 MiB on PR #47 and 163.8–168.3 MiB on the cleanup). Short verifier times are recorded at 1 ms resolution. These measurements establish the tradeoffs for the inputs and hardware above. Strict parity for every metric and CPU remains unverified.
