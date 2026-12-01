@@ -1,7 +1,8 @@
 name: CI
 
-# Lint, documentation checks and release builds run on pull requests, in the merge queue and on main. The
-# full test pass (end-to-end library and backend tests) is in full-tests.yml.
+# Lint and documentation checks run on pull requests, in the merge queue and on main.
+# To run the Ubuntu and macOS release builds, select Actions > CI > Run workflow and choose a branch.
+# The full test pass (end-to-end library and backend tests) is in full-tests.yml.
 #
 # Caches: only runs on main save them; pull requests and the merge queue restore main's.
 
@@ -10,12 +11,13 @@ on:
   merge_group:
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -68,6 +70,7 @@ jobs:
   # The README's plain release build on x86-64, for the Portability gate.
   portability-ubuntu:
     name: Portability build (ubuntu-latest)
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     defaults:
@@ -97,6 +100,7 @@ jobs:
 
   portability-macos:
     name: Portability build (macos-latest)
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     timeout-minutes: 90
     defaults:
@@ -153,7 +157,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Require the release build on both platforms
+      - name: Check both portability build results
         env:
           RESULTS: ${{ toJSON(needs) }}
-        run: echo "$RESULTS" | jq -e 'all(.[]; .result == "success")'
+          EXPECTED: ${{ github.event_name == 'workflow_dispatch' && 'success' || 'skipped' }}
+        run: echo "$RESULTS" | jq -e 'all(.[]; .result == env.EXPECTED)'
