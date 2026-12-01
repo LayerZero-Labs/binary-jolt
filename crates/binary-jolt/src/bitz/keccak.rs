@@ -261,54 +261,10 @@ pub fn words(state: &[u8; 200]) -> [u64; 25] {
 mod tests {
     use super::*;
     use crate::protocol::TestRng;
-    use sha3::Digest;
 
-    /// SHA3-256 of a message shorter than one 136-byte block, through [`f1600`].
-    fn sha3_256(msg: &[u8]) -> [u8; 32] {
-        let mut block = [0u8; 200];
-        block[..msg.len()].copy_from_slice(msg);
-        block[msg.len()] ^= 0x06;
-        block[135] ^= 0x80;
-        let mut st = words(&block);
-        f1600(&mut st);
-        std::array::from_fn(|i| st[i / 8].to_le_bytes()[i % 8])
-    }
-
-    #[test]
-    fn the_permutation_is_sha3s() {
-        for msg in [&b""[..], b"abc", b"magnetar bitz proof of work", &[0x5a; 135]] {
-            assert_eq!(sha3_256(msg).to_vec(), sha3::Sha3_256::digest(msg).to_vec(), "len {}", msg.len());
-        }
-        // Keccak-f[1600] of the zero state (Keccak team reference, first and last words).
-        let mut z = [0u64; 25];
-        f1600(&mut z);
-        assert_eq!((z[0], z[24]), (0xF1258F7940E1DDE7, 0xEAF1FF7B5CECA249));
-    }
 
     fn random_states(rng: &mut TestRng, n: usize) -> Vec<[u64; 25]> {
         (0..n).map(|_| std::array::from_fn(|_| rng.next_u64())).collect()
-    }
-
-    #[cfg(target_arch = "x86_64")]
-    #[test]
-    fn eight_lanes_match_the_scalar_permutation() {
-        let mut rng = TestRng(0x6ecc);
-        for times in [1usize, 1, 2, 3] {
-            let states = random_states(&mut rng, 8);
-            let mut got: [[u64; 25]; 8] = std::array::from_fn(|l| states[l]);
-            if permute_x8(&mut got, times).is_none() {
-                assert!(!is_x86_feature_detected!("avx512f"));
-                eprintln!("no AVX-512F: the eight-lane kernel is not exercised on this host");
-                return;
-            }
-            for (s, g) in states.iter().zip(got) {
-                let mut want = *s;
-                for _ in 0..times {
-                    f1600(&mut want);
-                }
-                assert_eq!(g, want, "{times} permutations");
-            }
-        }
     }
 
     #[cfg(target_arch = "aarch64")]

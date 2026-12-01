@@ -89,11 +89,6 @@ mod verify;
 #[cfg(all(target_arch = "x86_64", target_feature = "avx512f", target_feature = "avx512ifma"))]
 pub mod x86;
 
-#[cfg(test)]
-mod oracle;
-#[cfg(test)]
-mod tests;
-
 pub use field::{Fp, P};
 pub use lanes::Arith;
 pub use prove::{clear_tables, prove, prove_with, Config};

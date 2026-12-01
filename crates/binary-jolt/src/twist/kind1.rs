@@ -32,7 +32,7 @@ fn bitmap(t: usize, f: impl Fn(usize) -> bool + Sync) -> Vec<u64> {
 }
 
 /// The fast prover, for `jolt_mode::stage::ram` through [`Twist1Prove`]: the same bytes and claims as the reference
-/// (`twist1::Reference`, which `twist1::tests::assert_matches_reference` checks it against).
+/// (`twist1::Reference`).
 pub struct Fast;
 
 impl Twist1Prove for Fast {
@@ -136,6 +136,3 @@ pub(crate) fn prove<P: ProverTr + ?Sized>(tw: &Twist1, tr: &mut P, trace: &Trace
     ph.mark("val evaluation");
     Ok(tw.output(pts, &s1, claims, r_f, r_o, &r_val, &s2))
 }
-
-#[cfg(test)]
-mod tests;

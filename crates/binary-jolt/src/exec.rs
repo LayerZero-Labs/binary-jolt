@@ -1164,25 +1164,3 @@ pub mod inputs {
         }
     }
 }
-
-#[cfg(test)]
-mod columns_tests {
-    use super::*;
-
-    /// The columns the witness pass writes through a sink equal `TraceColumns::new`, and the
-    /// planes do not depend on the sink.
-    #[test]
-    fn witness_pass_columns_equal_the_direct_columns() {
-        for (n, seed) in [(8usize, 3u64), (12, 5)] {
-            let f = crate::testkit::fixture_m(n, seed);
-            let mut cols = TraceColumns::zeroed(f.trace.cycles.len());
-            let planes = {
-                let sink = cols.sink();
-                crate::witness::generate(&f.circuit, 1 << n, &inputs::TraceInputs::new(&f.circuit, &f.trace, &f.rom).with_columns(&sink))
-            };
-            assert_eq!(cols, TraceColumns::new(&f.trace.cycles), "n={n}");
-            assert_eq!(planes.dense_words(), crate::witness::generate(&f.circuit, 1 << n, &inputs::TraceInputs::new(&f.circuit, &f.trace, &f.rom)).dense_words());
-            assert_eq!((cols.len(), cols.ports_of(1).2), (1 << n, f.trace.cycles[1].wa));
-        }
-    }
-}

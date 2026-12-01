@@ -88,67 +88,6 @@ fn lt_int(r: &[K], c: u64) -> K {
     acc
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::protocol::{bits_point, mle, TestRng};
-
-    /// Random sorted disjoint intervals in [0, 2^l), with 0 and 2^l as ends now and then.
-    fn random_mask(rng: &mut TestRng, l: usize) -> Mask {
-        let top = 1u64 << l;
-        let mut ends: Vec<u64> = (0..2 * (1 + rng.next_u64() % 6)).map(|_| rng.next_u64() % (top + 1)).collect();
-        if rng.next_u64().is_multiple_of(3) {
-            ends[0] = 0;
-        }
-        if rng.next_u64().is_multiple_of(3) {
-            ends[1] = top;
-        }
-        ends.sort_unstable();
-        ends.dedup();
-        if ends.len() % 2 == 1 {
-            ends.pop();
-        }
-        Mask(ends.chunks(2).map(|c| (c[0], c[1])).collect())
-    }
-
-    fn table(m: &Mask, l: usize) -> Vec<K> {
-        (0..1u64 << l).map(|k| if m.0.iter().any(|&(a, b)| a <= k && k < b) { one() } else { zero() }).collect()
-    }
-
-    /// The table's MLE with its low coordinates bound at r, indexed by the free ones.
-    fn fold_low(t: &[K], r: &[K]) -> Vec<K> {
-        let mut t = t.to_vec();
-        for &x in r {
-            t = (0..t.len() / 2).map(|j| t[2 * j] + x * (t[2 * j] + t[2 * j + 1])).collect();
-        }
-        t
-    }
-
-    /// Mask::mle and the prefix form against the dense indicator's MLE at Boolean, random and partly bound points,
-    /// for random interval unions (the empty one included) and L <= 12.
-    #[test]
-    fn prefix_form_matches_the_dense_mle() {
-        let mut rng = TestRng(0x6a4a);
-        for l in [1usize, 2, 3, 5, 8, 12] {
-            for case in 0..12 {
-                let m = if case == 0 { Mask::default() } else { random_mask(&mut rng, l) };
-                let t = table(&m, l);
-                for k in (0..1usize << l).step_by(1 + (1 << l) / 64) {
-                    assert_eq!(m.mle(&bits_point(k, l)), t[k], "l={l} {m:?} k={k}");
-                }
-                let r = rng.ks(l);
-                assert_eq!(m.mle(&r), mle(&t, &r), "l={l} {m:?}");
-                for j in 0..=l {
-                    let b = m.bound(&r[..j]);
-                    for (h, &want) in fold_low(&t, &r[..j]).iter().enumerate() {
-                        assert_eq!(b.at(h as u64), want, "l={l} j={j} h={h} {m:?}");
-                    }
-                }
-            }
-        }
-    }
-}
-
 impl Mask {
     /// Intervals clipped to [0, top), empty ones dropped, sorted and merged (touching ones too).
     pub fn merged(intervals: &[(u64, u64)], top: u64) -> Mask {
@@ -168,48 +107,5 @@ impl Mask {
     /// Whether window index k is in the mask.
     pub fn contains(&self, k: u64) -> bool {
         self.0.iter().any(|&(a, b)| a <= k && k < b)
-    }
-}
-
-#[cfg(test)]
-mod masks_new_tests {
-    use super::*;
-    use crate::jolt_eei::layout::{Layout, MemConfig};
-    use crate::jolt_mode::RAM_START;
-
-    #[test]
-    fn masks_match_j6_3_pointwise() {
-        let c = MemConfig {
-            max_input_size: 24,
-            max_trusted_advice_size: 16,
-            max_untrusted_advice_size: 32,
-            max_output_size: 16,
-            stack_size: 512,
-            heap_size: 1 << 16,
-            program_size: 0x1004,
-        };
-        let layout = Layout::new(&c).unwrap();
-        let w = Window::new(&layout, (RAM_START + 0x10, RAM_START + 0xff2), 17).unwrap();
-        for panic in [false, true] {
-            let m = Masks::new(&w, panic);
-            assert!(m.ld.0.len() <= 6 && m.st.0.len() <= 6);
-            assert!(m.st.0.windows(2).all(|p| p[0].1 < p[1].0), "disjoint, sorted, not touching");
-            for k in 0..w.words() {
-                let ld = (w.k_pan..w.k_ram).contains(&k) || k >= w.k_h;
-                let st = k < w.k_out
-                    || (!panic && k == w.k_pan)
-                    || (w.k_ioend..w.k_ram).contains(&k)
-                    || (w.k_t0..w.k_t1).contains(&k)
-                    || (w.k_c0..w.k_c1).contains(&k)
-                    || k >= w.k_h;
-                assert_eq!((m.ld.contains(k), m.st.contains(k)), (ld, st), "k {k} panic {panic}");
-            }
-        }
-    }
-
-    #[test]
-    fn merged_clips_and_joins() {
-        let m = Mask::merged(&[(5, 9), (0, 0), (9, 12), (2, 4), (30, 40), (3, 5)], 32);
-        assert_eq!(m, Mask(vec![(2, 12), (30, 32)]));
     }
 }

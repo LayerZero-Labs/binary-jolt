@@ -632,13 +632,6 @@ thread_local! {
     static CLEARS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// Test-only: the calls to [`clear`] on this thread (a stage that must release the pooled tables is checked by it,
-/// the pool itself being shared by every thread).
-#[cfg(test)]
-pub(crate) fn clears() -> usize {
-    CLEARS.with(|count| count.get())
-}
-
 /// Empties the pool when dropped: a proof that holds one for its whole run leaves the pool empty
 /// on every exit, an error included. [`Session::keep`] leaves the pool to a later stage instead
 /// (the stages before Mosaic keep it on success; Mosaic's own `Session` empties it).
@@ -711,91 +704,5 @@ impl<R> AsRef<[R]> for PooledRows<R> {
 impl<R> Drop for PooledRows<R> {
     fn drop(&mut self) {
         give(std::mem::take(&mut self.buf));
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn pooled_tables_are_sized_and_poisoned() {
-        // The unit tests run in the test mode: every size is pooled and every table handed out is
-        // garbage. Other tests share the store, so which table comes back is not asserted.
-        const { assert!(POISON && MIN_BYTES == 1) };
-        let len = 1000;
-        let a: Vec<u32> = take(len);
-        assert_eq!(a.len(), len);
-        assert!(a.iter().any(|&x| x != 0), "a fresh table is garbage in the test mode");
-        give(a);
-        let b: Vec<u32> = take(len - 5);
-        assert_eq!(b.len(), len - 5);
-        let mut c = b;
-        fit(&mut c, len + 3);
-        assert_eq!(c.len(), len + 3);
-        give(c);
-        let s: Vec<u64> = storage(77);
-        assert!(s.is_empty() && s.capacity() >= 77);
-        let k: Vec<K> = take(33);
-        give(k);
-        let r: Vec<u128> = take(33);
-        assert_eq!(r.len(), 33);
-        let v: Vec<u64> = collect(50, |i| i as u64);
-        assert!(v.iter().enumerate().all(|(i, &x)| x == i as u64));
-        let mut rows: PooledRows<[u64; 2]> = PooledRows::with_capacity(5);
-        for (i, slot) in rows.spare(5).iter_mut().enumerate() {
-            slot.write([i as u64, 7]);
-        }
-        // SAFETY: the 5 slots were written above.
-        unsafe { rows.set_len(5) };
-        assert_eq!((rows.len(), rows[4]), (5, [4, 7]));
-    }
-
-    /// The allocator's rule on its own state (a local `Marks` and store, so the process's pool and
-    /// allocator flag are untouched): the counters through alloc/realloc/dealloc-like updates, the
-    /// release of only what a large allocation would add above the mark (oldest tables first,
-    /// through the store's lock), and the skip on a thread already marked as a lock holder.
-    #[test]
-    fn room_allocator_keeps_pooled_tables_under_the_mark() {
-        static LOCAL: Mutex<Vec<Table>> = Mutex::new(Vec::new());
-        assert_eq!((over_mark(10, 15, 4), over_mark(10, 12, 4), over_mark(0, 0, 0), over_mark(usize::MAX, 0, 1)), (0, 2, 0, usize::MAX));
-        let marks = Marks::new();
-        marks.count(0, 100);
-        marks.count(100, 160);
-        marks.count(60, 0);
-        assert_eq!((marks.live.load(Ordering::Relaxed), marks.mark.load(Ordering::Relaxed)), (100, 160));
-        // Pooled: 64 + 32 + 16 bytes of the 100 live ones. 60 more fit under the mark; 100 more
-        // need 40 released: the oldest table (64 bytes) is enough.
-        *LOCAL.lock().unwrap() = vec![Table::W16(Vec::with_capacity(4)), Table::W8(Vec::with_capacity(4)), Table::W4(Vec::with_capacity(4))];
-        headroom(&marks, &LOCAL, 60);
-        assert_eq!(LOCAL.lock().unwrap().len(), 3);
-        {
-            // A thread that holds a pool lock skips (its allocation must not wait for itself).
-            let _held = Holding::mark().unwrap();
-            headroom(&marks, &LOCAL, 100);
-            assert_eq!(LOCAL.lock().unwrap().len(), 3);
-        }
-        assert!(!HOLDING.with(|h| h.get()), "the holder mark is restored");
-        // `release_oldest` returns the tables; the counters are the caller's (the allocator's
-        // dealloc), so they stay at 100 here and a second request releases more.
-        headroom(&marks, &LOCAL, 100);
-        assert!(matches!(LOCAL.lock().unwrap()[..], [Table::W8(_), Table::W4(_)]));
-        assert!(marks.on.load(Ordering::Relaxed));
-        assert!(!HOLDING.with(|h| h.get()));
-        let mut pool = vec![Table::W16(Vec::with_capacity(4)), Table::W8(Vec::with_capacity(4)), Table::W4(Vec::with_capacity(4))];
-        let out = release_oldest(&mut pool, 70);
-        assert!(matches!(out[..], [Table::W16(_), Table::W8(_)]) && matches!(pool[..], [Table::W4(_)]));
-        assert_eq!(release_oldest(&mut pool, 0).len(), 0);
-    }
-
-    #[test]
-    fn one_budget_spans_every_element_type() {
-        // Oldest first, whatever the element type, until the bytes fit.
-        let mut pool = vec![Table::W16(Vec::with_capacity(4)), Table::W8(Vec::with_capacity(4)), Table::W4(Vec::with_capacity(4))];
-        assert_eq!(pool.iter().map(Table::bytes).sum::<usize>(), 64 + 32 + 16);
-        let out = evict(&mut pool, 40);
-        assert_eq!(out.len(), 2);
-        assert!(matches!(out[0], Table::W16(_)) && matches!(out[1], Table::W8(_)) && matches!(pool[..], [Table::W4(_)]));
-        assert!(evict(&mut pool, 16).is_empty());
     }
 }

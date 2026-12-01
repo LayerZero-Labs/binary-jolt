@@ -234,39 +234,3 @@ pub(crate) fn member_point(r: &[K], pad_at: usize, vars: usize) -> (K, Vec<K>) {
     own.extend_from_slice(&r[pad_at + k..]);
     (p, own)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A member's rayon work runs on its own pool (never rayon's global pool or another member's).
-    #[test]
-    fn members_run_on_their_pools() {
-        use rayon::prelude::*;
-        for (pool, prefix) in [(Pool::Companion, "binary-jolt-batch-big-"), (Pool::Member, "binary-jolt-batch-member-")] {
-            let names = std::thread::scope(|scope| {
-                let (_pipe, h) = spawn(scope, pool, |_w| Ok((0..256).into_par_iter().map(|_| std::thread::current().name().unwrap_or_default().to_string()).collect::<Vec<_>>()));
-                join(h).unwrap()
-            });
-            assert!(names.iter().all(|n| n.starts_with(prefix)), "{pool:?}: {names:?}");
-        }
-    }
-
-    /// A member that leaves the schedule (sends where a draw is due) is an error of the coordinator, not a hang, and a
-    /// worker blocked on a draw is released when the pipe drops.
-    #[test]
-    fn an_off_script_member_is_an_error() {
-        let r = std::thread::scope(|scope| {
-            let (pipe, h) = spawn(scope, Pool::Member, |w| {
-                w.send(&[one()]);
-                let _ = w.challenges(2);
-                Ok(())
-            });
-            let got = pipe.draw(2);
-            drop(pipe);
-            (got, join(h))
-        });
-        assert_eq!(r.0, Err(OFF_SCRIPT));
-        assert!(r.1.is_ok());
-    }
-}

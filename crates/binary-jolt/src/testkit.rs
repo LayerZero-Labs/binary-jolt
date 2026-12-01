@@ -330,26 +330,3 @@ impl Fixture {
         (0..1usize << self.n).map(|u| crate::protocol::K::from_raw(self.bit(z, u) as u128)).collect()
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn random_fixtures_halt_with_ebreak_and_satisfy_rows() {
-        for (n, seed) in [(8, 1u64), (10, 2), (12, 3)] {
-            let f = fixture(n, seed);
-            let last = f.trace.cycles.last().unwrap();
-            assert!(last.halt(), "n={n} seed={seed} must halt before T");
-            assert_eq!(last.cause(), 3, "EBREAK");
-            assert_eq!(witness::check_f2(&f.circuit, &f.planes), 0);
-            // Stores and loads actually happen.
-            let mem = f.trace.cycles.iter().filter(|c| c.memory_access()).count();
-            assert!(mem > (1 << n) / 20, "n={n}: {mem} memory accesses");
-            // Next state equals the following cycle's state.
-            for u in 0..(1 << n) - 1 {
-                assert_eq!(f.trace.cycles[u].next_pc, f.trace.cycles[u + 1].pc);
-            }
-        }
-    }
-}

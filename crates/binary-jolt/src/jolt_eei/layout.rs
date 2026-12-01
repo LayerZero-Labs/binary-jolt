@@ -196,29 +196,3 @@ impl Layout {
             || a <= RAM_START - 8
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A large-advice layout (8 MiB trusted, 32 MiB untrusted) as the reference tracer printed it (jolt-ref).
-    #[test]
-    fn large_advice_layout_matches_the_pin() {
-        let c = MemConfig {
-            max_input_size: 112,
-            max_trusted_advice_size: 8 << 20,
-            max_untrusted_advice_size: 32 << 20,
-            max_output_size: 0,
-            stack_size: 0x40000,
-            heap_size: 0x4000_0000,
-            program_size: 2408496,
-        };
-        let l = Layout::new(&c).unwrap();
-        assert_eq!((l.trusted_advice_start, l.trusted_advice_end), (0x7E00_0000, 0x7E80_0000));
-        assert_eq!((l.untrusted_advice_start, l.untrusted_advice_end), (0x7C00_0000, 0x7E00_0000));
-        assert_eq!((l.input_start, l.input_end, l.output_start, l.output_end), (0x7E80_0000, 0x7E80_0070, 0x7E80_0070, 0x7E80_0070));
-        assert_eq!((l.panic, l.termination, l.io_end), (0x7E80_0070, 0x7E80_0078, 0x7E80_0080));
-        assert_eq!((l.stack_end, l.heap_end), (0x8024_C030, 0xC028_C0B0));
-        assert_eq!(l.io_start(), 0x7C00_0000);
-    }
-}

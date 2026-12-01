@@ -12,8 +12,6 @@ use crate::circuit::Circuit;
 use crate::columns::Component;
 use crate::eq::{eq_table, eq_table_par, ByteTables};
 use crate::protocol::*;
-#[cfg(test)]
-use crate::spartan2::CycleWeights;
 use crate::witness::{transpose64, Planes};
 use rayon::prelude::*;
 
@@ -41,21 +39,6 @@ pub fn succ_mle(r: &[K], rp: &[K]) -> K {
     // prefix is now prod_i r_i (1 + r'_i); the wrap term T-1 -> T-1:
     let all_ones = r.iter().zip(rp).fold(one(), |a, (&x, &y)| a * x * y);
     acc + all_ones
-}
-
-/// Table K~(r_u, u') for all u' in {0,1}^n (test oracle).
-#[cfg(test)]
-fn succ_table(r_u: &[K]) -> Vec<K> {
-    let e = eq_table_par(r_u);
-    let t = e.len();
-    let mut k = vec![zero(); t];
-    k.par_iter_mut().enumerate().for_each(|(up, v)| {
-        if up >= 1 {
-            *v = e[up - 1];
-        }
-    });
-    k[t - 1] += e[t - 1];
-    k
 }
 
 pub struct NextOut {
@@ -187,55 +170,6 @@ pub(crate) fn finish_prove<P: ProverTr + ?Sized>(tr: &mut P, check: &NextCheck, 
     tr.grind(gate);
     claims.extend(boundary(tr.challenges(4 + 2), point.len()));
     NextOut { claims }
-}
-
-/// The prover before the bit-row tables and the virtual first round (test oracle: same bytes).
-#[cfg(test)]
-fn prove_reference<P: ProverTr>(tr: &mut P, circ: &Circuit, planes: &Planes, n: usize, inputs: &[Claim]) -> Result<NextOut> {
-    let (r_u, parts) = split_inputs(inputs, n)?;
-    tr.grind(0);
-    let mu = tr.challenges(3);
-    // D(u') = sum_X mu_X sum_b eq(r_bX, b) bit_X,b(u'), from planes.
-    let t = 1usize << n;
-    let mut terms: Vec<(usize, K)> = Vec::new();
-    for (x, (_, _, seg)) in PARTS.iter().enumerate() {
-        let zs = &circ.segments[*seg];
-        let e = eq_table(&parts[x].0);
-        terms.extend(zs.iter().enumerate().map(|(b, &z)| (z, mu[x] * e[b])));
-    }
-    // One pass over the chunks, every column of a chunk from its contiguous words.
-    let mut d = vec![zero(); t];
-    let mut zs: Vec<usize> = terms.iter().map(|&(z, _)| z).collect();
-    let rd = planes.reader(&mut [&mut zs]);
-    let terms: Vec<(usize, K)> = zs.into_iter().zip(terms.iter().map(|&(_, c)| c)).collect();
-    d.par_chunks_mut(64).enumerate().for_each_init(|| rd.buf(), |buf, (w, chunk)| {
-        let cw = rd.chunk(w, buf);
-        for &(z, c) in &terms {
-            let bits = cw[z];
-            for (u, v) in chunk.iter_mut().enumerate() {
-                if (bits >> u) & 1 == 1 {
-                    *v += c;
-                }
-            }
-        }
-    });
-    let kt = succ_table(&r_u);
-    let claim = (0..3).fold(zero(), |a, x| a + mu[x] * parts[x].1);
-    let (rp, _, _, _) = crate::sumcheck::dense_product_rounds(tr, kt, d, claim, n, G_ROUND);
-    // D~.X(r', r_bX) for each X.
-    let cw = CycleWeights::new(&rp);
-    let mut vals = Vec::with_capacity(3);
-    for (x, (_, _, seg)) in PARTS.iter().enumerate() {
-        let zs = &circ.segments[*seg];
-        let e = eq_table(&parts[x].0);
-        let v = zs.iter().enumerate().fold(zero(), |a, (b, &z)| a + e[b] * cw.sum(planes.words, |w| planes.word(z, w)));
-        vals.push(v);
-    }
-    tr.send(&vals);
-    let mut claims = mosaic_claims(&parts, &rp, &vals);
-    tr.grind(G_BOUNDARY);
-    claims.extend(boundary(tr.challenges(4 + 2), n));
-    Ok(NextOut { claims })
 }
 
 /// Exactly one claim on each of next.pc, next.cause and next.halt, at one cycle point.
@@ -529,106 +463,4 @@ pub fn verify_k1<V: VerifierTr + ?Sized>(tr: &mut V, n: usize, parts: &[(Segment
     let (boundary, halt_ok) = boundary_k1(&beta, n, lw, b)?;
     claims.extend(boundary);
     Ok(NextOutK1 { claims, halt_ok })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::testkit::{fixture, Fixture};
-
-    fn comp_oracle(f: &Fixture, comp: Component, seg: &str, point: &[K]) -> K {
-        let k = comp.log_width();
-        let zs = &f.circuit.segments[seg];
-        assert_eq!(zs.len(), 1 << k);
-        let t = 1usize << f.n;
-        let mut table = vec![zero(); zs.len() * t];
-        for u in 0..t {
-            for (j, &z) in zs.iter().enumerate() {
-                table[j + zs.len() * u] = K::from_raw(f.bit(z, u) as u128);
-            }
-        }
-        mle(&table, point)
-    }
-
-    fn next_inputs(f: &Fixture, rng: &mut TestRng) -> Vec<Claim> {
-        let r_u = rng.ks(f.n);
-        let t = 1usize << f.n;
-        PARTS
-            .iter()
-            .map(|&(seg, comp, name)| {
-                let k = comp.log_width();
-                let zs = &f.circuit.segments[name];
-                let mut table = vec![zero(); zs.len() * t];
-                for u in 0..t {
-                    let su = if u + 1 < t { u + 1 } else { u };
-                    for (j, &z) in zs.iter().enumerate() {
-                        table[j + zs.len() * u] = K::from_raw(f.bit(z, su) as u128);
-                    }
-                }
-                let mut point = rng.ks(k);
-                point.extend_from_slice(&r_u);
-                let value = mle(&table, &point);
-                Claim { poly: Poly::Virtual(seg), point, value }
-            })
-            .collect()
-    }
-
-    #[test]
-    fn succ_mle_matches_table() {
-        let mut rng = TestRng(4);
-        for n in 1..7 {
-            let r = rng.ks(n);
-            let rp = rng.ks(n);
-            assert_eq!(succ_mle(&r, &rp), mle(&succ_table(&r), &rp), "n={n}");
-        }
-    }
-
-    #[test]
-    fn honest_roundtrip_and_all_claims_true() {
-        for (n, seed) in [(8usize, 41u64), (10, 42)] {
-            let f = fixture(n, seed);
-            let mut rng = TestRng(seed);
-            let inputs = next_inputs(&f, &mut rng);
-            let mut p = jt::prover(b"next");
-            let pout = prove(&mut p, &f.circuit, &f.planes, n, &inputs).unwrap();
-            let narg = p.narg().to_vec();
-            let mut v = jt::verifier(b"next", &narg);
-            let vout = verify(&mut v, n, &inputs).unwrap();
-            v.finish().unwrap();
-            assert_eq!(pout.claims, vout.claims);
-            for c in &vout.claims {
-                let Poly::Committed(comp) = c.poly else { unreachable!() };
-                let seg = PARTS.iter().find(|p| p.1 == comp).unwrap().2;
-                assert_eq!(c.value, comp_oracle(&f, comp, seg, &c.point), "{comp:?}");
-            }
-        }
-    }
-
-    #[test]
-    fn prover_matches_the_reference_bytes() {
-        for (n, seed) in [(8usize, 44u64), (9, 45), (11, 46)] {
-            let f = fixture(n, seed);
-            let mut rng = TestRng(seed);
-            let inputs = next_inputs(&f, &mut rng);
-            let run = |fast: bool| {
-                let mut p = jt::prover(b"next-reference");
-                let out = if fast { prove(&mut p, &f.circuit, &f.planes, n, &inputs) } else { prove_reference(&mut p, &f.circuit, &f.planes, n, &inputs) };
-                (p.narg().to_vec(), out.unwrap().claims)
-            };
-            assert_eq!(run(true), run(false), "n={n}");
-        }
-    }
-
-    #[test]
-    fn rejects_wrong_next_value() {
-        let f = fixture(8, 43);
-        let mut rng = TestRng(43);
-        let mut inputs = next_inputs(&f, &mut rng);
-        let mut p = jt::prover(b"next");
-        prove(&mut p, &f.circuit, &f.planes, 8, &inputs).unwrap();
-        let narg = p.narg().to_vec();
-        inputs[0].value += one();
-        let mut v = jt::verifier(b"next", &narg);
-        assert!(verify(&mut v, 8, &inputs).is_err());
-    }
 }

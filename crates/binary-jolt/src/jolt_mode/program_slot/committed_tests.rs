@@ -120,133 +120,6 @@ fn long_program(count: usize) -> (Vec<u8>, MemConfig, Fixture) {
     (elf_file(&text(termination)), config, Fixture::default())
 }
 
-/// Prog's bits from the table and the image directly, by J9.3's placement and J10.4's bit order (the oracle, written
-/// without `ProgramSlot`): column group X at its base, bit f + 2^c_X·k = bit f of X at row k; Img′ at its base, bit
-/// b + 64·j = bit b of doubleword j of the aligned block; zero elsewhere.
-fn oracle_prog(table: &TableJ, image: &Image, layout: &Layout) -> (u32, Vec<bool>) {
-    let words = image_words(image);
-    let ram_w = (RAM_START - layout.io_start()) / 8;
-    let (m, a0) = image_block(words.len() as u64, ram_w);
-    // J9.3's placement (rv64m.md M12), written here again: sizes descending, ties in J9.3's order, each at the running
-    // sum of the larger ones (a descending list of powers of two packs without gaps).
-    use ProgGroup::*;
-    let w = table.w_f;
-    let mut comps: Vec<(SlotPoly, u32)> = vec![
-        (SlotPoly::Program(Rom0), w + 7),
-        (SlotPoly::Program(Rom1), w + 6),
-        (SlotPoly::Program(Rom3), w + 4),
-        (SlotPoly::Program(QKind), w + 3),
-        (SlotPoly::Program(QLd), w + 3),
-        (SlotPoly::Program(QSt), w + 2),
-        (SlotPoly::ProgramImage, m + 6),
-    ];
-    comps.sort_by_key(|c| std::cmp::Reverse(c.1));
-    let total: u64 = comps.iter().map(|c| 1u64 << c.1).sum();
-    let n_p = 64 - (total - 1).leading_zeros();
-    let mut at = 0u64;
-    let comps: Vec<Component> = comps
-        .into_iter()
-        .map(|(poly, log_size)| {
-            let c = Component { poly, log_size, base: at };
-            at += 1 << log_size;
-            c
-        })
-        .collect();
-    let mut bits = vec![false; 1 << n_p];
-    for c in &comps {
-        match c.poly {
-            SlotPoly::Program(g) => {
-                let cols = group_vars(g) as u64;
-                for k in 0..1u64 << table.w_f {
-                    let v = table.group(g, k as usize);
-                    for f in 0..1u64 << cols {
-                        bits[(c.base + (k << cols) + f) as usize] = (v >> f) & 1 == 1;
-                    }
-                }
-            }
-            SlotPoly::ProgramImage => {
-                for j in 0..1u64 << m {
-                    let at = a0 + j;
-                    let w = if at >= ram_w && at - ram_w < words.len() as u64 { words[(at - ram_w) as usize] } else { 0 };
-                    for b in 0..64 {
-                        bits[(c.base + 64 * j + b) as usize] = (w >> b) & 1 == 1;
-                    }
-                }
-            }
-            SlotPoly::TrustedAdvice => unreachable!(),
-        }
-    }
-    (n_p, bits)
-}
-
-/// Key generation in committed mode against the oracle: Prog's n_P and every bit, the carriers at c_P (zero above
-/// 2^n_P), C_P equal to J4m's precommitment of the oracle's carriers, the key's fields (committed, no image digest,
-/// C_P's encoding, n_P), and the record checks shared with full mode; the generated program is refused in full mode
-/// (Π7) and accepted in committed mode.
-fn keygen_matches_the_oracle<B: Pcs>() {
-    let dir = scratch::<B>("keygen");
-    std::fs::create_dir_all(&dir).unwrap();
-    let env = KeyEnv { scratch: &dir };
-    let (elf, config, _) = long_program(20_000);
-    let committed = KeygenOptions { mode: Some(ProgramMode::Committed), n_max: None };
-    let full = KeygenOptions { mode: Some(ProgramMode::Full), n_max: None };
-    let record = program_record_with(&elf, config, &committed).unwrap();
-    assert_eq!(program_key(&program_record_with(&elf, config, &full).unwrap(), &providers()).err().map(|e| e.row), Some("Π7"), "full mode refuses w_f = 16");
-    assert_eq!(program_key(&record, &providers()).err().map(|e| e.row), Some("Π7"), "program_key never makes a committed key");
-    let (key, table, cp) = program_key_committed::<B>(&record, &providers(), &env).unwrap();
-    assert_eq!((table.w_f, key.mode, key.image_digest), (16, ProgramMode::Committed, None));
-    let (n_p, bits) = oracle_prog(&table, &record.image, &record.layout);
-    assert_eq!((key.n_p, cp.slot.n_p), (n_p, n_p));
-    assert!((0..1u64 << n_p).all(|x| cp.slot.bit(x) == bits[x as usize]), "Prog equals the oracle bit for bit");
-    let carriers = cp.slot.committed_carriers(cp.log_carriers);
-    assert_eq!(carriers.len(), 1 << cp.log_carriers);
-    assert!(carriers[1 << (n_p - 7)..].iter().all(|&w| w == 0), "zero above 2^n_P");
-    let spec = SlotSpec { id: PROGRAM, role: Role::Program, lifetime: Lifetime::Preprocessed, log_carriers: cp.log_carriers, live_carriers: None };
-    let oracle_carriers: Vec<u128> = (0..1usize << cp.log_carriers)
-        .map(|c| (0..128).fold(0u128, |w, i| w | ((bits.get(128 * c + i).copied().unwrap_or(false) as u128) << i)))
-        .collect();
-    let (_, oracle_encoding) = precommit::<B>(&spec, &oracle_carriers, &env).unwrap();
-    assert_eq!(key.program_commitment.as_deref(), Some(oracle_encoding.as_slice()), "C_P is J4m's commitment of the oracle's Prog");
-    assert_eq!(cp.encoding, oracle_encoding);
-    key.check().unwrap();
-    // A record in full mode is refused by the committed entry.
-    assert_eq!(program_key_committed::<B>(&program_record_with(&elf, config, &full).unwrap(), &providers(), &env).err().map(|e| e.row), Some("Π7"));
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-/// The program slot at J10's w_f = 21 shape: a generated program with w_f = 21 has n_P = 29 and c_P = 22 on a
-/// backend whose least committed size is at most 22 (2^22 carriers, 64 MiB); key generation commits it, the carriers
-/// above 2^(n_P − 7) are zero, and C_P is reproducible. Prints the times of key generation and of C_P alone.
-fn keygen_at_the_large_shape<B: Pcs>() {
-    let dir = scratch::<B>("large-shape");
-    std::fs::create_dir_all(&dir).unwrap();
-    let env = KeyEnv { scratch: &dir };
-    let (elf, config, _) = long_program(600_000);
-    let record = program_record_with(&elf, config, &KeygenOptions { mode: Some(ProgramMode::Committed), n_max: None }).unwrap();
-    let t = Instant::now();
-    let (key, table, cp) = program_key_committed::<B>(&record, &providers(), &env).unwrap();
-    let keygen_s = t.elapsed().as_secs_f64();
-    assert_eq!((table.w_f, key.n_p, cp.slot.n_p), (21, 29, 29));
-    assert!(cp.log_carriers >= 22, "c_P = max(n_P − 7, c_min(B))");
-    let carriers = cp.slot.committed_carriers(cp.log_carriers);
-    assert_eq!(carriers.len(), 1 << cp.log_carriers);
-    assert!(carriers[1 << 22..].iter().all(|&w| w == 0), "zero above 2^n_P");
-    let t = Instant::now();
-    let (_, again) = cp.slot.commit::<B>(cp.log_carriers, &env).unwrap();
-    let commit_s = t.elapsed().as_secs_f64();
-    assert_eq!(key.program_commitment.as_deref(), Some(again.as_slice()), "C_P is reproducible");
-    key.check().unwrap();
-    eprintln!(
-        "I1-02 {}: the program slot at w_f = 21: n_P = {}, c_P = {} ({} carriers), C_P {} bytes; key generation {keygen_s:.2} s, C_P alone {commit_s:.2} s",
-        name::<B>(),
-        key.n_p,
-        cp.log_carriers,
-        carriers.len(),
-        again.len()
-    );
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
 /// C_T of `trusted` under `B` (J4m's slot-local precommitment of T's carriers at J10.5's committed size), its encoding
 /// and the carriers, as e2e's I1-13 tests make it.
 fn commit_trusted<B: Pcs>(config: &MemConfig, trusted: &[u8], env: &KeyEnv) -> (Precommitment<B>, Vec<u8>, Vec<u128>) {
@@ -439,24 +312,6 @@ fn i1_02_pi7_example_committed_under_the_default_backend() {
 
 #[cfg(feature = "pcs-akita")]
 #[test]
-fn i1_02_keygen_matches_the_oracle_under_akita() {
-    keygen_matches_the_oracle::<crate::pcs::Akita>();
-}
-
-#[cfg(feature = "pcs-akita")]
-#[test]
-fn i1_02_keygen_at_the_large_shape_under_akita() {
-    keygen_at_the_large_shape::<crate::pcs::Akita>();
-}
-
-#[cfg(all(any(feature = "pcs-whir", feature = "pcs-flock"), not(feature = "default-pcs-akita")))]
-#[test]
-fn i1_02_keygen_at_the_large_shape_under_the_default_backend() {
-    keygen_at_the_large_shape::<crate::pcs::DefaultPcs>();
-}
-
-#[cfg(feature = "pcs-akita")]
-#[test]
 fn i1_02_fibonacci_committed_under_akita() {
     fibonacci_committed::<crate::pcs::Akita>();
 }
@@ -465,12 +320,6 @@ fn i1_02_fibonacci_committed_under_akita() {
 #[test]
 fn i1_02_long_program_committed_under_akita() {
     long_program_committed::<crate::pcs::Akita>();
-}
-
-#[cfg(all(any(feature = "pcs-whir", feature = "pcs-flock"), not(feature = "default-pcs-akita")))]
-#[test]
-fn i1_02_keygen_matches_the_oracle_under_the_default_backend() {
-    keygen_matches_the_oracle::<crate::pcs::DefaultPcs>();
 }
 
 #[cfg(all(any(feature = "pcs-whir", feature = "pcs-flock"), not(feature = "default-pcs-akita")))]

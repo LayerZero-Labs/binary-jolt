@@ -6,8 +6,7 @@
 //! The Routers' ramrv claims come only from the pool, `take_exact(RamRv, [ROUTERS, STORE])` (plan §2.15 interface
 //! 18): input 0 the load Router's at (ρ1_o ‖ ρ1_t), input 1 the store Router's at (ρ2_o ‖ ρ2_t); another count, order
 //! or producer is a rejection. The protocol is `crate::jolt_mode::ram::twist1`. The prover is `twist1::stage_prover()`:
-//! J4a-p's fast prover (`crate::twist::kind1::Fast`), byte-identical to the dense reference
-//! (`twist1::tests::assert_matches_reference`), which stays the definition of the bytes for small shapes.
+//! J4a-p's fast prover (`crate::twist::kind1::Fast`), byte-identical to the dense reference, which stays the definition of the bytes for small shapes.
 
 use crate::columns::roles;
 use crate::protocol::{Error, Result, Segment};

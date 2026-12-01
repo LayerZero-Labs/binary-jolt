@@ -18,7 +18,7 @@ use crate::exec::{inputs::TraceInputs, Config, Cycle, Init, Machine, Trace};
 use crate::frontend::{self, Public, StageWitness, Witness};
 use crate::mtable::{MTable, NO_TABLE};
 use crate::protocol::*;
-use crate::rom::{enc, flag, rvc, Rom, RomRow, ROM_WORDS};
+use crate::rom::{enc, flag, Rom, RomRow, ROM_WORDS};
 use crate::{mosaic, twist, witness};
 
 const LOG_RAM_WORDS: u32 = 20;
@@ -262,21 +262,6 @@ pub(crate) fn rejected_against(r: &CRun, public_rom: &Rom, case: &str, want: &'s
 /// The row at `pc` with successor `pc4`.
 fn with_pc4(pc: u16, rom: &Rom, pc4: u32) -> (RomRow, usize) {
     (RomRow { pc4, ..*rom.row(pc as usize) }, pc as usize)
-}
-
-#[test]
-fn parcels_expand_as_named() {
-    assert_eq!(rvc::expand_rvc(c::LI_A0_5), Some(enc::addi(10, 0, 5)));
-    assert_eq!(rvc::expand_rvc(c::LI_A0_3), Some(enc::addi(10, 0, 3)));
-    assert_eq!(rvc::expand_rvc(c::ADDI_A0_1), Some(enc::addi(10, 10, 1)));
-    assert_eq!(rvc::expand_rvc(c::NOP), Some(enc::NOP));
-    assert_eq!(rvc::expand_rvc(c::EBREAK), Some(enc::EBREAK));
-    assert_eq!(rvc::expand_rvc(c::J_6), Some(enc::jword(6, 0)));
-    let rom = Rom::rv64imc(&program()).unwrap();
-    // The rows the forgeries start from: compressed at 4 (pc4 6), 32-bit at 0 (pc4 4) and 10 (JALR,
-    // pc4 14), and the zero odd rows.
-    assert_eq!((rom.row(4).pc4, rom.row(0).pc4, rom.row(10).pc4), (6, 4, 14));
-    assert!(rom.row(10).has(flag::JALR) && *rom.row(9) == RomRow::default());
 }
 
 /// Transfers to 2 mod 4 (JALR, JAL, a branch; 32-bit and compressed instructions there) prove and

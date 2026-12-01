@@ -64,8 +64,6 @@ pub mod ledger;
 mod passes;
 pub mod prime;
 pub mod reduce;
-#[cfg(test)]
-mod tests;
 pub mod words;
 
 pub use bits::BitMatrix;

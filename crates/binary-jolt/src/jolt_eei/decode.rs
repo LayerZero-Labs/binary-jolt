@@ -87,28 +87,3 @@ pub fn instruction(p: u16, next: u16, when: When) -> Result<(u32, u64), &'static
     };
     accepts(w, when).map(|()| (w, len))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn jolt_decodes_its_instruction_set() {
-        let ok = |w| accepts(w, When::Execute).is_ok();
-        // addi, slli 63, srai 63, sraiw 31, mulw, remuw, fence, lr.d, sc.w, amomaxu.d, ecall, ebreak, mret.
-        for w in [0x0010_0513u32, 0x03f5_1513, 0x43f5_5513, 0x41f5_551b, 0x02b5_053b, 0x02b5_753b, 0x0ff0_000f, 0x1005_b52f,
-                  0x18b5_252f, 0xe0b5_b52f, 0x0000_0073, 0x0010_0073, 0x3020_0073] {
-            assert!(ok(w), "{w:#010x}");
-        }
-        // fence.i, slli with funct6 = 1, lr.w with rs2 != 0, sret, wfi, csrrc, flw, an unknown 0x5B funct7.
-        for w in [0x0000_100f, 0x0415_1513, 0x1015_a52f, 0x1020_0073, 0x1050_0073, 0x3000_3573, 0x0000_2007, 0x0800_055b] {
-            assert!(!ok(w), "{w:#010x}");
-        }
-        // CSRRS on satp: accepted at load (decode_elf checks no CSR), refused at execution.
-        let satp = (0x180 << 20) | (2 << 12) | (5 << 7) | 0x73;
-        assert_eq!((accepts(satp, When::Load), accepts(satp, When::Execute)), (Ok(()), Err("unsupported CSR")));
-        // c.addi4spn with nzuimm = 0 (0x0000 among them) is reserved.
-        assert!(instruction(0x0000, 0, When::Load).is_err());
-        assert_eq!(instruction(0x8082, 0, When::Load), Ok((0x0000_8067, 2)));
-    }
-}

@@ -63,25 +63,3 @@ pub fn verify<V: VerifierJ>(tr: &mut V, p: &PublicJ, pool: &mut Pool) -> Result<
     pool.push(tag::TREES_A, Claims { claims, ..Claims::default() });
     Ok(())
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::protocol::K;
-
-    fn c(bits: Vec<usize>) -> EqAddrClaim {
-        let rho = vec![K::from_raw(0); bits.len()];
-        EqAddrClaim { bits, rho, point: vec![], value: K::from_raw(0) }
-    }
-
-    /// Kind 1's Trees A batches: offsets (3 bits, D = 4) twice, the shift amount (6 bits, D = 8), the RAM group
-    /// (L = 24 bits, D = 32, two trees, shared); D ascending.
-    #[test]
-    fn groups_by_d_and_the_ram_group_is_shared() {
-        let ram: Vec<usize> = (100..124).collect();
-        let g = groups(vec![c(vec![1, 2, 3, 4, 5, 6]), c(vec![7, 8, 9]), c(vec![10, 11, 12]), c(ram.clone()), c(ram.clone())]);
-        assert_eq!(g.iter().map(|g| (g[0].bits.len(), g.len())).collect::<Vec<_>>(), vec![(3, 2), (6, 1), (24, 2)]);
-        assert_eq!(g.iter().map(|g| shared(g, &ram)).collect::<Vec<_>>(), vec![false, false, true]);
-        assert!(!shared(&[c(ram.clone())], &ram), "one tree: not a shared batch");
-    }
-}

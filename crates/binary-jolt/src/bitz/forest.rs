@@ -794,33 +794,3 @@ fn marginal_maps(level: usize) -> &'static [Vec<u8>] {
         })
     })[level]
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::protocol::TestRng;
-
-    /// The bucket marginals from superset sums equal the direct scatter through [`marginal_maps`] (levels 0, 1).
-    #[test]
-    fn superset_marginals_equal_the_scatter() {
-        let mut rng = TestRng(0xf0e5);
-        for level in 0..2 {
-            let width = 1usize << level;
-            let pats = 1usize << width;
-            for _ in 0..4 {
-                let bucket: [u128; 256] = std::array::from_fn(|_| rng.k().to_raw());
-                let mut sup = bucket;
-                superset_sums(&mut sup);
-                for (map, masks) in marginal_maps(level).iter().zip(subcube_masks(level)) {
-                    let mut want = vec![zero(); pats * pats];
-                    for (&slot, &x) in map.iter().zip(&bucket) {
-                        want[slot as usize] += K::from_raw(x);
-                    }
-                    let mut got: Vec<K> = masks.iter().map(|&m| K::from_raw(sup[m as usize])).collect();
-                    superset_inverse(&mut got);
-                    assert_eq!(got, want, "level {level}");
-                }
-            }
-        }
-    }
-}

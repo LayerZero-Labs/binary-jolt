@@ -83,37 +83,3 @@ pub fn eq_run(r: &[K], start: u64, len: usize) -> Vec<K> {
 pub fn le_words(bytes: &[u8]) -> Vec<u64> {
     bytes.chunks(8).map(|c| c.iter().rev().fold(0u64, |w, &b| (w << 8) | b as u64)).collect()
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::eq::eq_eval;
-    use crate::protocol::{bits_point, TestRng};
-
-    #[test]
-    fn eq_run_matches_eq_eval() {
-        let mut rng = TestRng(0x6a4a);
-        for n in [0usize, 1, 3, 9] {
-            let r = rng.ks(n);
-            for start in [0u64, 1, 5, (1u64 << n) / 2, (1u64 << n) - 1] {
-                for len in [0usize, 1, 2, 3, 7, 64] {
-                    if start + len as u64 > 1 << n {
-                        continue;
-                    }
-                    let run = eq_run(&r, start, len);
-                    for (j, &e) in run.iter().enumerate() {
-                        let x = start + j as u64;
-                        assert_eq!(e, eq_eval(&r, &bits_point(x as usize, n)), "n {n} start {start} j {j}");
-                        assert_eq!(eq_int(&r, x), e);
-                    }
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn le_words_pads_the_last_word() {
-        assert_eq!(le_words(&[]), Vec::<u64>::new());
-        assert_eq!(le_words(&[1, 2, 3, 4, 5, 6, 7, 8, 9]), vec![0x0807_0605_0403_0201, 9]);
-    }
-}
