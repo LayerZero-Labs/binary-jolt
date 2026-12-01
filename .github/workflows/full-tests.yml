@@ -34,6 +34,10 @@ env:
   # x86-64-v3 (AVX2, BMI2, FMA) plus carry-less multiplication, which the WHIR field needs. This replaces the crate's
   # target-cpu=native (crates/binary-jolt/.cargo/config.toml) for every build in this workflow.
   RUSTFLAGS: -C target-cpu=x86-64-v3 -C target-feature=+pclmulqdq,+vpclmulqdq
+  # Temporary, by the owner's decision: the merge queue skips the full pass until the design settles (CI runs lint
+  # only on pull requests and in the queue). Manual dispatch, the nightly run on main and the run-full-tests label
+  # still run it. Set to "true" to run the pass in the merge queue again.
+  FULL_TESTS_IN_MERGE_QUEUE: "false"
 
 concurrency:
   # Adding any other label must not cancel a running pass.
@@ -65,7 +69,8 @@ jobs:
         run: |
           run=false
           case "$EVENT" in
-            merge_group|workflow_dispatch) run=true ;;
+            merge_group) run="$FULL_TESTS_IN_MERGE_QUEUE" ;;
+            workflow_dispatch) run=true ;;
             pull_request)
               if [ "$ACTION" = labeled ]; then
                 if [ "$ADDED_LABEL" = run-full-tests ]; then run=true; fi
