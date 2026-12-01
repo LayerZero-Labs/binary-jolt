@@ -394,13 +394,16 @@ layout, the execution statement and the boundary conditions are as in 5.9.
 3. Send the shift, load, store and bitwise (x̃a, b̃) terminal values, then Next's, at the common cycle point. The verifier
    checks the weighted terminal identity, each term the terminal expression of its own reduction. Route every resulting
    claim to its original consumer; the bitwise layer's xa and b claims enter the pool right after the Routers' claims
-   (so DL-B's list holds them before the claims of later stages). Draw the Next boundary points after the terminal values.
+   (so DL-B's list holds them before the claims of later stages). Draw the Next boundary points after the terminal values
+   (3 grinding bits without M operations, where RAM Twist's γ follows them with nothing absorbed between; 2 with M
+   operations).
 
 Soundness: for fixed starting claims and summands, a nonzero vector of claim errors cancels with probability at most
 1/|K| over γ; each shared round loses at most 5/|K|.
 
 **2. Trees without merge sumchecks.**
-- Trees A: the verifier draws γ ∈ K (one site, 0 grinding bits). RAM Twist's two RA claims (at r_t and r′, same bits and
+- Trees A: the verifier draws γ ∈ K (one site, 1 grinding bit: the lockstep's first γ follows it with nothing absorbed
+  between, so it heads a squeeze run of loss 2, [fiat-shamir.md](fiat-shamir.md) "Shared-cycle schedule"). RAM Twist's two RA claims (at r_t and r′, same bits and
   ρ) become one weighted address claim Σ_u (eq(r_t, u) + γ·eq(r′, u))·RA_ρ(u) = v_t + γ·v′, whose tree's root layer uses
   that weight (the general root weight of the M extension's R6). As for the merge (5.0), if only the first claim is false
   the combination is false for every γ, otherwise it is a nonzero affine function of γ (loss 1).
@@ -416,7 +419,8 @@ the one of 5.0, so the soundness loss per step is 3/|K| per round, as for a grou
 
 **4. The M block (with M operations).** The input-free M stages, M-Spartan (5a), the product relation (5b) and the
 pair table's stage ([BitZ](bitz.md) M16), run right after CPU Spartan, before the shared stage. DL-M1 (5c) is then a
-member of the shared batch: its γ draw runs after the bitwise layer's bit rounds, its coefficient comes last among the
+member of the shared batch: its γ draw (1 grinding bit: it heads a squeeze run with the batching coefficients) runs
+after the bitwise layer's bit rounds, its coefficient comes last among the
 batching coefficients, and its source values are sent after the bitwise layer's; its κ draws come after Next's boundary
 points; its output claims enter the pool right after the bitwise layer's. DL-M1 sums over the M table's ℓ < n row
 variables, so it is **zero-extended**: the member is Π_{j<n−ℓ}(1 + y_j)·g(x) over n variables, the n − ℓ padding
@@ -428,7 +432,7 @@ same degree over n variables, so the loss per round is unchanged.
 
 **5. DL-M2 inside RAM Twist's read checking.** DL-M2 (5d) takes its claims from the pool right after the shared stage
 and joins RAM Twist's read-checking sumcheck (5.7 step 1, n + L rounds) as a member zero-extended by its first
-n + L − ℓ variables. Order: DL-M2's γ draw; the member's coefficient β (one site, 0 grinding bits); RAM Twist's γ and
+n + L − ℓ variables. Order: DL-M2's γ draw; the member's coefficient β (one site, 1 grinding bit: it heads a squeeze run with RAM Twist's γ); RAM Twist's γ and
 rounds, the batch's message being RAM Twist's plus β times the member's (scaled by its padding factor as above), the L
 address rounds now at degree 3 (grinding as for degree 3); RAM Twist's terminal values and PI values; DL-M2's source
 values; then Val evaluation (5.7 step 2) and DL-M2's κ draws. The verifier checks one final identity: RAM Twist's

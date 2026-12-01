@@ -59,7 +59,7 @@ pub(crate) fn prove(
     let ld = load::prove_prefix(tr, &load_rows, load_bit, load_cycle);
     let (nu, inc, st) = store::prove_prefix(tr, &store_rows);
     let bw = crate::dl::bitwise_prefix(tr, circuit, planes, Segment::And, and)?;
-    let m1 = m1.map(|m| crate::dl::broadcast_prefix(tr, m.circuit, m.map, m.planes, m.segs, &m.claims, true)).transpose()?;
+    let m1 = m1.map(|m| crate::dl::broadcast_prefix(tr, m.circuit, m.map, m.planes, m.segs, &m.claims, true, G_M1_GAMMA)).transpose()?;
     if m1.as_ref().is_some_and(|m| m.vars() > n) {
         return Err(Error::Witness("DL-M1 has more variables than the cycles"));
     }
@@ -116,7 +116,7 @@ pub(crate) fn prove(
     if let Some(v) = &m1_vals {
         tr.send(v);
     }
-    let next = next::finish_prove(tr, &next_check, &point, &next_vals);
+    let next = next::finish_prove(tr, &next_check, &point, &next_vals, boundary_gate(m1.is_some()));
     // DL-M1's κ draws after every terminal value and Next's boundary points.
     let dl_m1 = m1.as_ref().zip(m1_point.as_ref()).zip(m1_vals.as_ref()).map(|((run, rr), v)| run.finish(tr, rr, v));
     Ok(Outputs {
@@ -153,7 +153,7 @@ pub(crate) fn verify(
     let inc = tr.recv(1)?[0];
     let (st, store_claim) = verify_rounds(tr, inc, store::SMALL_VARS, 2, grind)?;
     let bw = crate::dl::verify_bitwise_prefix(tr, circuit, Segment::And, and)?;
-    let m1 = m1.map(|(c, map, segs, claims)| crate::dl::verify_broadcast_prefix(tr, c, map, segs, claims, true)).transpose()?;
+    let m1 = m1.map(|(c, map, segs, claims)| crate::dl::verify_broadcast_prefix(tr, c, map, segs, claims, true, G_M1_GAMMA)).transpose()?;
     if m1.as_ref().is_some_and(|m| m.vars() > n) {
         return Err(Error::Reject("DL-M1 has more variables than the cycles"));
     }
@@ -205,7 +205,7 @@ pub(crate) fn verify(
     if final_claim != combine(&weights, &terminal) {
         return Err(Error::Reject("shared cycle final identity"));
     }
-    let next = next::finish_verify(tr, &next_check, &point, &next_vals)?;
+    let next = next::finish_verify(tr, &next_check, &point, &next_vals, boundary_gate(m1.is_some()))?;
     let dl_m1 = match (&m1, &m1_vals) {
         (Some(m), Some(v)) => Some(m.finish(tr, &point[n - m.vars()..], v)?),
         _ => None,
@@ -218,6 +218,21 @@ pub(crate) fn verify(
         load: load::out(cols, &ld, point.clone(), load_vals),
         store: store::out(cols, &nu, &st, point, inc, store_vals),
     })
+}
+
+/// Grinding of DL-M1's γ (README 5.9.1, fiat-shamir.md "Shared-cycle schedule"): nothing is absorbed between the
+/// bitwise layer's last bit round, DL-M1's γ and the batching coefficients, so γ heads the squeeze run {γ,
+/// coefficients} of loss 2 (1 bit); the bit round's own run keeps its loss 3 under its 2 bits.
+const G_M1_GAMMA: u32 = 1;
+
+/// Grinding of Next's boundary points (README 5.9.1): with M operations DL-M1's κ_6 (3 bits) follows them; without,
+/// RAM Twist's γ follows with no absorption between, so the boundary points head the run {points, γ} of loss 4 + 1.
+fn boundary_gate(m1: bool) -> u32 {
+    if m1 {
+        next::G_BOUNDARY
+    } else {
+        grind_bits(5)
+    }
 }
 
 fn combine(weights: &[K], values: &[K]) -> K {
@@ -259,13 +274,12 @@ pub(crate) fn spawn<'scope, R: Send + 'scope>(
     let (send_message, messages) = channel();
     let (challenges, receive_challenge) = channel();
     let dense = crate::witness::dense_passes();
-    // Members of one batch get distinct slots (a batch has at most MEMBER_SLOTS members, and batches run one at a time).
-    static NEXT_SLOT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let slot = NEXT_SLOT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % crate::workers::MEMBER_SLOTS;
     #[cfg(test)]
     let overrides = (crate::dl::GRID_OVERRIDE.with(|c| c.get()), crate::dl::DEPTH_OVERRIDE.with(|c| c.get()));
-    // A thread of its own (64 MiB stack) that runs the member's body on the member pool (`workers::members`): its rayon
-    // work stays on a prover pool, and its waits on the channels never block a worker the driver's work needs.
+    // A thread of its own (64 MiB stack) that runs the member's body on a rayon pool built for this member alone: its
+    // rayon work stays off rayon's global pool, and its waits on the channels block no worker any other job needs. A
+    // shared pool is not enough: a worker waiting in a join may steal any job queued to its pool, and that could be
+    // another member's blocking body (also of another proof running in the same process).
     let handle = std::thread::Builder::new()
         .name("binary-jolt-batch-member".into())
         .stack_size(crate::workers::WORKER_STACK_BYTES)
@@ -274,7 +288,14 @@ pub(crate) fn spawn<'scope, R: Send + 'scope>(
                 messages: send_message,
                 challenges: receive_challenge,
             };
-            crate::workers::members(slot).install(move || {
+            let threads = (std::thread::available_parallelism().map_or(4, |n| n.get()) / 2).max(2);
+            let own = rayon::ThreadPoolBuilder::new()
+                .num_threads(threads)
+                .stack_size(crate::workers::WORKER_STACK_BYTES)
+                .thread_name(|i| format!("binary-jolt-member-{i}"))
+                .build()
+                .map_err(|_| Error::Witness("a batch member pool"))?;
+            own.install(move || {
                 #[cfg(test)]
                 {
                     crate::dl::GRID_OVERRIDE.with(|c| c.set(overrides.0));
@@ -423,7 +444,7 @@ mod tests {
         }
     }
 
-    /// A batch member's rayon work runs on the member pool (`workers::members`, 64 MiB stacks), not on rayon's global
+    /// A batch member's rayon work runs on its own member pool (64 MiB stacks), not on rayon's global
     /// pool, and its thread has the prover's worker stack.
     #[test]
     fn batch_members_run_on_the_member_pool() {

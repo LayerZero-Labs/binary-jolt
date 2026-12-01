@@ -18,7 +18,7 @@ use crate::witness::{transpose64, Planes};
 use rayon::prelude::*;
 
 const G_ROUND: u32 = 1; // loss 2
-const G_BOUNDARY: u32 = 2; // loss 4 (pc bit point, 4 coordinates)
+pub(crate) const G_BOUNDARY: u32 = 2; // loss 4 (pc bit point, 4 coordinates)
 
 const PARTS: [(Segment, Component, &str); 3] =
     [(Segment::NextPc, Component::Pc, "c0.state.pc"), (Segment::NextCause, Component::Cause, "c0.state.cause"), (Segment::NextHalt, Component::Halt, "c0.state.halt")];
@@ -87,7 +87,7 @@ fn bit_rows(planes: &Planes, cols: &[usize], chunks: usize) -> Vec<u32> {
 pub fn prove<P: ProverTr>(tr: &mut P, circ: &Circuit, planes: &Planes, n: usize, inputs: &[Claim]) -> Result<NextOut> {
     let check = prepare(tr, n, inputs)?;
     let (rp, vals) = prove_cycles(tr, circ, planes, &check);
-    Ok(finish_prove(tr, &check, &rp, &vals))
+    Ok(finish_prove(tr, &check, &rp, &vals, G_BOUNDARY))
 }
 
 pub(crate) struct NextCheck {
@@ -179,10 +179,12 @@ pub(crate) fn prove_cycles<P: ProverTr + ?Sized>(tr: &mut P, circ: &Circuit, pla
     (rp, vals)
 }
 
-pub(crate) fn finish_prove<P: ProverTr + ?Sized>(tr: &mut P, check: &NextCheck, point: &[K], vals: &[K]) -> NextOut {
+/// The terminal values and the boundary points, whose site grinds `gate` bits: [`G_BOUNDARY`], or more when the
+/// boundary points head a longer squeeze run (README 5.9.1).
+pub(crate) fn finish_prove<P: ProverTr + ?Sized>(tr: &mut P, check: &NextCheck, point: &[K], vals: &[K], gate: u32) -> NextOut {
     tr.send(vals);
     let mut claims = mosaic_claims(&check.parts, point, vals);
-    tr.grind(G_BOUNDARY);
+    tr.grind(gate);
     claims.extend(boundary(tr.challenges(4 + 2), point.len()));
     NextOut { claims }
 }
@@ -304,12 +306,12 @@ pub fn verify<V: VerifierTr>(tr: &mut V, n: usize, inputs: &[Claim]) -> Result<N
     if fin != check.terminal(&rp, &vals) {
         return Err(Error::Reject("next final check"));
     }
-    finish_verify(tr, &check, &rp, &vals)
+    finish_verify(tr, &check, &rp, &vals, G_BOUNDARY)
 }
 
-pub(crate) fn finish_verify<V: VerifierTr>(tr: &mut V, check: &NextCheck, point: &[K], vals: &[K]) -> Result<NextOut> {
+pub(crate) fn finish_verify<V: VerifierTr>(tr: &mut V, check: &NextCheck, point: &[K], vals: &[K], gate: u32) -> Result<NextOut> {
     let mut claims = mosaic_claims(&check.parts, point, vals);
-    tr.check_grind(G_BOUNDARY)?;
+    tr.check_grind(gate)?;
     claims.extend(boundary(tr.challenges(4 + 2), point.len()));
     Ok(NextOut { claims })
 }
