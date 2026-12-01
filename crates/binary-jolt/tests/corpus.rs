@@ -760,9 +760,33 @@ fn the_stepped_j2_is_machine_run() {
 /// The small guest proves and verifies under the default backend, with J2's outputs (81) and panic flag.
 #[test]
 fn a_small_guest_proves_and_verifies() {
-    let d = run_small("small-honest", Faults::default());
+    let d = run_small(&format!("small-honest-{}", std::process::id()), Faults::default());
     assert_eq!(d["i1"]["verdict"], "proved", "{d:#}");
     assert_eq!(d["i1"]["outputs_match_j2"], true, "{d:#}");
+    println!("verified_guest_sha256={}", d["i1"]["narg_sha256"].as_str().unwrap());
+}
+
+/// Separate processes keep the in-memory setup memo out of this comparison.
+#[cfg(feature = "default-pcs-akita")]
+#[test]
+#[ignore = "requires BINARY_JOLT_AKITA_SETUP_DIR from the setup producer"]
+fn shared_akita_setup_reproduces_the_fresh_guest_proof() {
+    let dir = std::env::var_os("BINARY_JOLT_AKITA_SETUP_DIR").expect("prepared setup directory");
+    let proof_digest = |shared: bool| {
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+        child.args(["--exact", "a_small_guest_proves_and_verifies", "--nocapture"]);
+        child.env_remove("BINARY_SOURCE_CATALOG_CACHE").env_remove("BINARY_JOLT_AKITA_SETUP_DIR");
+        if shared {
+            child.env("BINARY_JOLT_AKITA_SETUP_DIR", &dir);
+        }
+        let result = child.output().unwrap();
+        let stdout = String::from_utf8(result.stdout).unwrap();
+        assert!(result.status.success(), "{stdout}\n{}", String::from_utf8_lossy(&result.stderr));
+        let digest = stdout.lines().find_map(|line| line.strip_prefix("verified_guest_sha256=")).unwrap();
+        assert_eq!(digest.len(), 64);
+        digest.to_owned()
+    };
+    assert_eq!(proof_digest(false), proof_digest(true));
 }
 
 /// Mutant MO: a verified proof whose outputs or panic flag differ from J2's is not proved.
