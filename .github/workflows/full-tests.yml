@@ -293,7 +293,7 @@ jobs:
     steps: *integration-steps
 
   # The required status check. It passes a pull request push that skips the pass, and requires the pass wherever the
-  # policy selected it, including the merge queue. A failed or cancelled job fails it; the gate itself is never skipped,
+  # policy selected it, including the merge queue when enabled. A failed or cancelled job fails it; the gate itself is never skipped,
   # because GitHub counts a skipped required check as passing. A label other than run-full-tests changes nothing, so
   # that run reports under another name and leaves the commit's Full tests gate as the last pass set it.
   gate:

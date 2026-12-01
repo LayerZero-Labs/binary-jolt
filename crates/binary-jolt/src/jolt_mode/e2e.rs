@@ -373,19 +373,20 @@ mod tests {
     use std::path::PathBuf;
     use std::time::Instant;
 
-    /// The external guest program `<name>` (with `BINARY_JOLT_EXTERNAL_GUESTS`): the ELF, its `MemoryConfig` and the fixture; `None`
-    /// (the test skips) without the variable.
-    fn example(name: &str) -> Option<(Vec<u8>, MemConfig, Fixture)> {
-        let Ok(examples) = std::env::var("BINARY_JOLT_EXTERNAL_GUESTS") else {
-            eprintln!("BINARY_JOLT_EXTERNAL_GUESTS unset: skipping the I1 end-to-end tests");
-            return None;
-        };
-        let dir = std::path::Path::new(&examples).join(name);
+    /// Load the committed corpus, with an optional external corpus for compatibility testing.
+    fn example(name: &str) -> (Vec<u8>, MemConfig, Fixture) {
+        let corpus = std::env::var_os("BINARY_JOLT_EXTERNAL_GUESTS").map_or_else(
+            || PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/jolt-guests"),
+            PathBuf::from,
+        );
+        let dir = corpus.join(name);
         let elf = std::fs::read(dir.join("program.elf")).unwrap();
         let json = std::fs::read(dir.join("program.json")).unwrap();
         let image = crate::jolt_eei::image::Image::parse(&elf).unwrap();
         let config = MemConfig::from_program_json(&json, image.program_size()).unwrap();
-        Some((elf, config, Fixture::read(&dir).unwrap()))
+        let fixture_dir = dir.join("fixture");
+        let fixture = Fixture::read(if fixture_dir.is_dir() { &fixture_dir } else { &dir }).unwrap();
+        (elf, config, fixture)
     }
 
     /// Every template provider (J4d's, then J4g's), as key generation uses them.
@@ -517,7 +518,7 @@ mod tests {
     /// no slot for, slots or a PCS key of another layout, a parameter set that names another backend byte (S9), and
     /// kind 1 before admission.
     fn fibonacci_trace_slot<B: Pcs>() {
-        let Some((elf, config, fixture)) = example("fibonacci") else { return };
+        let (elf, config, fixture) = example("fibonacci");
         let backend = Backend::of(B::ID).expect("a backend with a Jolt-mode byte");
         let dir = scratch::<B>("trace");
         let env = KeyEnv { scratch: &dir };
@@ -604,7 +605,7 @@ mod tests {
     /// another C_T, none, or C_T as the program slot at the prover, and the slots in another order (with the parameter
     /// set's PCS key, or with a key of that order when `B` has one).
     fn fibonacci_with_trusted_advice<B: Pcs>() {
-        let Some((elf, config, mut fixture)) = example("fibonacci") else { return };
+        let (elf, config, mut fixture) = example("fibonacci");
         let trusted: Vec<u8> = (1..=24).collect();
         fixture.trusted_advice = trusted.clone();
         let dir = scratch::<B>("trusted");
@@ -671,7 +672,7 @@ mod tests {
     /// canonical ones. Before `check_derived`, a statement claiming another output, paired with the RAM part of the
     /// run's real outputs, was proved by the honest prover and accepted by the verifier given the same pairing.
     fn derived_parts_are_the_statements<B: Pcs>() {
-        let Some((elf, config, fixture)) = example("fibonacci") else { return };
+        let (elf, config, fixture) = example("fibonacci");
         let dir = scratch::<B>("derived");
         let env = KeyEnv { scratch: &dir };
         let (parts, _) = parts_from_elf::<B>(&elf, config, &fixture, &providers()).unwrap();
@@ -772,15 +773,12 @@ mod tests {
 
     /// Per-role WHIR rates leave a trace-only proof unchanged at the real entry points: fibonacci's kind-1 full-mode
     /// proof (the trace slot alone) under the per-role set has rate 1/4's statement digest and is its NARG
-    /// string byte for byte, and each set's verifier accepts the other's proof. It needs Jolt's fibonacci example, so
-    /// it is an explicit run, not a silent skip: `BINARY_JOLT_EXTERNAL_GUESTS=<dir> cargo test --release --lib --
-    /// --ignored i1_fibonacci_trace_slot_per_role_is_rate_quarter`.
+    /// string byte for byte. Each configuration verifies the same bytes against its own derived key.
     #[cfg(feature = "pcs-whir")]
     #[test]
-    #[ignore = "needs Jolt's fibonacci example under BINARY_JOLT_EXTERNAL_GUESTS"]
     fn i1_fibonacci_trace_slot_per_role_is_rate_quarter() {
         use crate::pcs::hash::whir::{BinaryWhir, PerRole, Quarter};
-        let (elf, config, fixture) = example("fibonacci").expect("BINARY_JOLT_EXTERNAL_GUESTS with Jolt's fibonacci example");
+        let (elf, config, fixture) = example("fibonacci");
         let (q_narg, q_digest) = trace_slot_proof::<BinaryWhir<Quarter>>(&elf, config, &fixture, "w2-quarter");
         let (r_narg, r_digest) = trace_slot_proof::<BinaryWhir<PerRole>>(&elf, config, &fixture, "w2-per-role");
         assert_eq!(r_digest, q_digest, "the trace slot's statement digest under per-role rates");
@@ -797,14 +795,10 @@ mod tests {
     }
 
     /// The trusted-advice end-to-end test under the opt-in per-role WHIR set, selected explicitly: C_T committed at rate
-    /// 1/16, the trace at rate 1/4. It needs Jolt's fibonacci example, so it is an explicit run, not a silent skip:
-    /// `BINARY_JOLT_EXTERNAL_GUESTS=<dir> cargo test --release --lib -- --ignored
-    /// i1_fibonacci_with_trusted_advice_under_whir_per_role`.
+    /// 1/16, the trace at rate 1/4.
     #[cfg(feature = "pcs-whir")]
     #[test]
-    #[ignore = "needs Jolt's fibonacci example under BINARY_JOLT_EXTERNAL_GUESTS"]
     fn i1_fibonacci_with_trusted_advice_under_whir_per_role() {
-        example("fibonacci").expect("BINARY_JOLT_EXTERNAL_GUESTS with Jolt's fibonacci example");
         fibonacci_with_trusted_advice::<crate::pcs::hash::PerRoleHash>();
     }
 

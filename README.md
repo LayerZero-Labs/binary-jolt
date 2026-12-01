@@ -201,8 +201,9 @@ CORPUS_OUT=results.jsonl cargo test --release <features> --test corpus -- --igno
 
 [`tools/jolt-examples/generate.sh`](tools/jolt-examples/generate.sh) rebuilds them from the `third-party/jolt`
 submodule and checks them against the corpus's `MANIFEST`; the corpus's [README](tests/fixtures/jolt-guests/README.md)
-says how to update them or move the pin. The library's tests that run Jolt's examples (fibonacci and others) take
-the corpus directory, as an absolute path, in `BINARY_JOLT_EXTERNAL_GUESTS` and skip without it.
+says how to update them or move the pin. The Fibonacci end-to-end tests use the committed corpus by default. Set
+`BINARY_JOLT_EXTERNAL_GUESTS` to an absolute corpus directory to override it. Other external-guest tests opt in
+through that same variable.
 
 **Coverage.** 158 public programs were run under each of the three backends (binary WHIR, Akita and flock), as a
 correctness check only, with identical results under all three. These runs were recorded for the initial release
@@ -273,7 +274,7 @@ binary-jolt is licensed under the MIT License ([`LICENSE-MIT`](LICENSE-MIT)) or 
   - Plonky3 (`third-party/plonky3-0d803737`); its changes are listed in
     [`third-party/plonky3-0d803737/MODIFICATIONS.md`](third-party/plonky3-0d803737/MODIFICATIONS.md);
   - files adapted from Binius64 and BitZ-pcs inside binary-jolt's own sources, each carrying its upstream notice;
-  - four example files copied unchanged from Akita (`crates/binary-jolt/src/akita_catalog/`, MIT OR Apache-2.0,
+  - four files adapted from Akita's binary-source example (`crates/binary-jolt/src/akita_catalog/`, MIT OR Apache-2.0,
     Copyright (c) 2025 a16z);
   - the guest programs in `tests/fixtures/jolt-guests`, built from Jolt's examples at the pin (MIT OR Apache-2.0)
     and the crates and C code they link, which keep their own licences. Jolt itself (`third-party/jolt`) is a git

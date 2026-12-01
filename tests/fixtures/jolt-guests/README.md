@@ -28,6 +28,12 @@ than the submodule's. It needs Linux on x86-64, rustup, network access (the subm
 toolchain, which Jolt's CLI downloads) and a few GB in `<build-dir>`. The guests do not depend on the build
 directory: two builds in different directories on two machines gave the same files.
 
+## Exporting guests
+
+`tools/jolt-examples/generate.sh export <build-dir> <out-dir> [entry filter]` writes guest directories to an external
+destination. To use a separate checkout of the pinned Jolt revision, use
+`tools/jolt-examples/dump.sh <jolt-checkout> <build-dir> <out-dir> [entry filter]`.
+
 ## Rebuilding at the same pin
 
 ```sh
