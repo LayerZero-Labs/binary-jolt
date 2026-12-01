@@ -1,6 +1,6 @@
 name: Nightly full tests
 
-# Run the full test pass on main every night and refresh its build cache. The merge queue can skip the suite.
+# Run the full test pass on main every night and refresh its build cache.
 #
 # The pass is dispatched rather than run here, so it runs main's own full-tests.yml, which reports the result in a
 # tracking issue (nightly=true). A successful previous dispatch on this head closes that issue first.
