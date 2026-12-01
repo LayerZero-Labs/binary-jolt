@@ -11,7 +11,7 @@ use binary_jolt::exec::{load_route, store_route};
 use binary_jolt::protocol::{jt, mle, one, zero, Claim, Error, Poly, Segment, TestRng, K};
 use binary_jolt::router::kind1::{self, FetchTable};
 use binary_jolt::router::{self, tensor, LoadOut, LoadRow, RouterColumns, Rows, ShiftKinds, ShiftOut, ShiftRow, StoreOut, StoreRow};
-use binary_jolt::jolt_mode::table::wvec::RowJ;
+use binary_jolt::prover::table::wvec::RowJ;
 use binary_jolt::witness::Planes;
 use std::sync::RwLock;
 
@@ -354,8 +354,8 @@ fn invalid_witnesses_are_rejected() {
 
 #[test]
 fn outputs_reach_the_pool_in_interface_18s_layout() {
-    use binary_jolt::jolt_mode::stage::routers::{routers_claims, store_claims};
-    use binary_jolt::jolt_mode::types::{tag, Pool};
+    use binary_jolt::prover::stage::routers::{routers_claims, store_claims};
+    use binary_jolt::prover::types::{tag, Pool};
     let fx = Fx::new(8, 6);
     let mut rng = TestRng(0x4d73);
     let (sh, ld) = kind1::shift_load_rows(&fx.cols, &fx.table, |c| fx.pc_f[c], fx.ramrv.read().unwrap(), &fx.planes);

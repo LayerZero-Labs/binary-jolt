@@ -8,7 +8,7 @@
 //! The fixture's `advice_tape.bin`, if present, pre-fills the advice tape; `--advice-tape-out` writes the tape the
 //! run leaves (the SDK's `compute_advice` output). An ELF Jolt refuses gives a report with `refused` and exit
 //! status 3; a fault, a report with `fault` and exit status 2. Inlines run through the inline module
-//! (`binary_jolt::inlines`). `unprovable` counts the inline calls the tracer runs and the Jolt-mode prover makes
+//! (`binary_jolt::inlines`). `unprovable` counts the inline calls the tracer runs and the prover makes
 //! unsatisfiable (J3 spec J5.6: N8, rs3 = x0 on a kind that reads rs3; N9, a call at a PC that is not an
 //! instruction start of Jolt's linear sweep).
 
@@ -114,7 +114,7 @@ fn main() {
         "final": {"pc": h64(m.pc), "x": m.x.iter().map(|&v| h64(v)).collect::<Vec<_>>(),
                   "csr": m.csr.iter().map(|&v| h64(v)).collect::<Vec<_>>(),
                   "reservation": m.reservation.iter().map(|&v| h64(v)).collect::<Vec<_>>(), "vr40": h64(m.vr40)},
-        // Executions the tracer runs and the Jolt-mode prover cannot prove (J3 spec J5.6 N8, N9); J2 only.
+        // Executions the tracer runs and the prover cannot prove (J3 spec J5.6 N8, N9); J2 only.
         "unprovable": {"rs3_x0_inline_calls": m.unprovable.rs3_x0_calls, "n8_calls": m.unprovable.n8_calls,
                        "n8_first_pc": m.unprovable.n8_first_pc.map(h64), "n9_calls": m.unprovable.n9_calls,
                        "n9_first_pc": m.unprovable.n9_first_pc.map(h64)},

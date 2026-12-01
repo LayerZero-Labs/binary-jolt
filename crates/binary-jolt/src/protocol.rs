@@ -394,9 +394,7 @@ pub mod jt {
     /// register Twist's 6).
     pub const SESSION: [u8; 32] = jolt_transcript::protocol_tag(b"magnetar/rv64imac/1");
 
-    /// The Jolt mode's session tag (specs/binary-jolt/jolt/J13-fs.md J13.1 item 1; J4 skeleton): kind 0 and
-    /// kind 1 alike. The instance after it is the 32-byte statement digest (kind 1, J4.3) or the RV64IMAC protocol's statement under
-    /// the Jolt-mode identity (kind 0).
+    /// J13.1 session tag for the Jolt statement digest.
     pub const JOLT_SESSION: [u8; 32] = jolt_transcript::protocol_tag(b"magnetar/jolt/1");
 
     pub type ProverState = jolt_transcript::ProverState<jolt_transcript::Keccak>;
@@ -419,7 +417,7 @@ pub mod jt {
     }
     /// The statement bytes as they are: the instance encoding (`jolt_transcript`'s `Instance`) frames them once, as
     /// J13.1 item 1 specifies (J4s review: the RV64IMAC protocol's `BytesMsg` statement is framed twice, once by `BytesMsg`
-    /// and again by the instance; the RV64IMAC protocol keeps that, the Jolt mode does not).
+    /// and again by the instance; the RV64IMAC protocol keeps that, the prover does not).
     struct Unframed<'a>(&'a [u8]);
 
     impl jolt_transcript::Encoding for Unframed<'_> {
@@ -428,8 +426,8 @@ pub mod jt {
         }
     }
 
-    /// A Jolt-mode prover transcript: [`JOLT_SESSION`], then the statement framed once (a u64 LE length and its bytes, J13.1
-    /// item 1): the 32-byte statement digest in kind 1 (J4.3), the RV64IMAC protocol's statement under the Jolt-mode identity in kind 0.
+    /// A Jolt prover transcript: [`JOLT_SESSION`], then the statement framed once (a u64 LE length and its bytes, J13.1
+    /// item 1). The instance is the 32-byte statement digest (J4.3).
     pub fn jolt_prover(statement: &[u8]) -> P<ProverState> {
         crate::bitz::grind::install();
         P::new(jolt_transcript::prover_transcript::<jolt_transcript::Keccak>(&JOLT_SESSION, &Unframed(statement)))

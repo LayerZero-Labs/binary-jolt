@@ -31,7 +31,6 @@ use jolt_algebra::Accumulator;
 use rayon::prelude::*;
 use std::mem::MaybeUninit;
 
-pub(crate) mod joint;
 
 /// Interactive loss of the small-variable rounds of every Router (fiat-shamir.md).
 const SMALL_ROUND_LOSS: u64 = 2;
@@ -80,7 +79,7 @@ impl Columns {
 }
 
 /// The committed z columns the Routers read and name: the row builders read them from the planes, and the outputs
-/// claim on them. The RV64IMAC protocol's [`Columns`] gives them from its circuit's roles; kind 1 (the Jolt mode) codes against this trait until
+/// claim on them. The RV64IMAC protocol's [`Columns`] gives them from its circuit's roles; kind 1 codes against this trait until
 /// J4k's kind-1 roles land, and tests use fixture columns over synthetic planes.
 pub trait RouterColumns: Sync {
     /// c0.xa: 64 columns in bit order.
@@ -123,7 +122,7 @@ impl RouterColumns for Columns {
 // ---------------------------------------------------------------------------------------------
 
 /// The universal shift Router's kind set. Kind 0 (the RV64IMAC protocol's EEI) has the six RISC-V kinds, and kinds 6 and 7 are
-/// padding. Kind 1 (Jolt mode, specs/binary-jolt/jolt/J11-inlines.md J11.4) adds kind 6 = ROTR (64-bit
+/// padding. Kind 1 (specs/binary-jolt/jolt/J11-inlines.md J11.4) adds kind 6 = ROTR (64-bit
 /// rotate right by s) and kind 7 = ROTRW (s < 32: the 32-bit rotation of the low word, zero-extended) / REV8W
 /// (s >= 32: each 32-bit half byte-reversed). Kind 0 takes the RV64IMAC protocol's tensor and code path bit for bit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -667,7 +666,7 @@ pub fn store_rows_pooled<'a>(cols: &Columns, rom: &Rom, trace: &'a TraceColumns,
 }
 
 // ---------------------------------------------------------------------------------------------
-// Kind 1 (the Jolt mode): rows over the code table
+// Kind 1: rows over the code table
 // ---------------------------------------------------------------------------------------------
 
 /// The Routers' rows in kind 1 (specs/binary-jolt/jolt/J9-program.md J9.1, J11-inlines.md J11.4): as the RV64IMAC protocol's
@@ -678,8 +677,8 @@ pub fn store_rows_pooled<'a>(cols: &Columns, rom: &Rom, trace: &'a TraceColumns,
 /// Inc_ram columns.
 pub mod kind1 {
     use super::*;
-    use crate::jolt_mode::table::wvec::RowJ;
-    use crate::jolt_mode::table::TableJ;
+    use crate::prover::table::wvec::RowJ;
+    use crate::prover::table::TableJ;
     use std::sync::RwLockReadGuard;
 
     /// What the Routers read from the kind-1 code table: the row the fetch coordinate pc_F selects (J9.1).

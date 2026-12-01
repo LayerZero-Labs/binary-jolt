@@ -7,7 +7,7 @@ use binary_jolt::exec::Init;
 use binary_jolt::rom::{atomic::AOp, enc, Rom};
 use binary_jolt::testkit::{self, Fixture};
 use binary_jolt::witness::Planes;
-use binary_jolt::{frontend, mtable, twist};
+use binary_jolt::mtable;
 
 fn fixtures() -> Vec<Fixture> {
     let n = 10;
@@ -104,29 +104,4 @@ fn plans_and_buffers_of_other_planes_are_refused() {
     refused("a plan on dense planes", &|| {
         f.planes.chunk_plan(0, plan.as_ref(), &mut f.planes.buf());
     });
-}
-
-#[test]
-fn frontend_proofs_from_compact_planes_are_byte_identical() {
-    for (k, f) in fixtures().iter().enumerate() {
-        let init = Init::eei(&[0; 128], &[0; 128], &[]).unwrap();
-        let private = twist::ram::private_window(&init);
-        let pm = twist::ram::public_memory(&init);
-        let words = f.pack(&private);
-        let public = f.public(&pm);
-        let prove = |planes: &Planes, mplanes: &Planes| {
-            let mut stages = f.stages(&private);
-            stages.planes = planes;
-            stages.mplanes = mplanes;
-            let mut p = binary_jolt::protocol::jt::prover(b"compact-planes");
-            frontend::prove(&mut p, &public, &frontend::Witness { stages, words: &words }).expect("proves");
-            p.narg().to_vec()
-        };
-        let (planes, mplanes) = f.compact_planes();
-        let (dense, compact) = (prove(&f.planes, &f.mplanes), prove(&planes, &mplanes));
-        assert_eq!(dense, compact, "fixture {k}: proof bytes");
-        let mut v = binary_jolt::protocol::jt::verifier(b"compact-planes", &compact);
-        frontend::verify(&mut v, &public).expect("verifies");
-        v.finish().expect("exact EOF");
-    }
 }

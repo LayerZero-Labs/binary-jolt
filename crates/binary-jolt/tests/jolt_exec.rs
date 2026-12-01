@@ -6,7 +6,7 @@ use binary_jolt::exec::{self, Config, Init};
 use binary_jolt::jolt_eei::inline::{InlineBackend, InlineError, InlineMemory, Unavailable};
 use binary_jolt::jolt_eei::layout::{Layout, MemConfig, MemError, RAM_START};
 use binary_jolt::jolt_eei::machine::{Device, Fault, Machine};
-use binary_jolt::rom::{self, enc, Layout as RomLayout, MOp, Rom};
+use binary_jolt::rom::{self, enc, MOp, Rom};
 
 /// The Jolt table of `words` at 0x8000_0000 and a small layout (program size 4 KiB, 64-byte input, trusted advice
 /// and output, 4 KiB stack and heap), the same for every program of at most 1024 words.
@@ -63,37 +63,6 @@ fn li(rd: u32, v: u64) -> [u32; 4] {
 /// The byte address of word `k` of a program.
 fn at(k: usize) -> u64 {
     RAM_START + 4 * k as u64
-}
-
-/// The RV64IMAC prover, verifier and statement refuse the Jolt table (C10's refusal, as for the word-table oracle),
-/// and the RV64IMAC executor does not run it.
-#[test]
-fn the_rv64imac_prover_refuses_the_jolt_table() {
-    use binary_jolt::{frontend, statement, testkit, twist};
-    let words = vec![enc::addi(10, 0, 7), enc::EBREAK];
-    let init = Init::eei(&[0; 128], &[0; 128], &[]).unwrap();
-    let pm = twist::ram::public_memory(&init);
-    let private = twist::ram::private_window(&init);
-    let pcs = statement::PcsIdentity { protocol: [1; 32], geometry: [2; 32], setup: [3; 32] };
-    let f = testkit::fixture_words(9, words.clone());
-    let packed = f.pack(&private);
-    let wit = frontend::Witness { stages: f.stages(&private), words: &packed };
-    let jolt = Rom::jolt(&words).unwrap();
-    assert_eq!((jolt.layout(), jolt.refusal(), jolt.admit()), (RomLayout::Jolt, Some(rom::JOLT_EXECUTE_ONLY), Err(rom::JOLT_EXECUTE_ONLY)));
-    assert!(!jolt.provable());
-    let public = frontend::Public { rom: &jolt, ..f.public(&pm) };
-    let mut p = binary_jolt::protocol::jt::prover(b"jolt");
-    let err = frontend::prove(&mut p, &public, &wit).expect_err("refused");
-    assert!(format!("{err:?}").contains(rom::JOLT_EXECUTE_ONLY), "{err:?}");
-    let mut v = binary_jolt::protocol::jt::verifier(b"jolt", &[]);
-    assert!(format!("{:?}", frontend::verify(&mut v, &public).expect_err("refused")).contains(rom::JOLT_EXECUTE_ONLY));
-    assert!(format!("{:?}", statement::Statement::new(&public, pcs).expect_err("refused")).contains(rom::JOLT_EXECUTE_ONLY));
-    // The halfword table of the same words still proves (the refusal is the table's, not the image's).
-    assert_eq!(f.rom.admit(), Ok(()));
-    // exec::run_with takes RV64IMAC tables only.
-    assert!(exec::run_with(&jolt, 4, &init, Config::default()).is_err());
-    // Row k of the Jolt table is the parcel at 0x8000_0000 + 2k.
-    assert_eq!((jolt.row_pc(3), jolt.parcel(0x8000_0004), jolt.parcel(0x8000_0006)), (0x8000_0006, 0x0073, 0x0010));
 }
 
 /// Jolt rows are RV64IMAC rows: on random register-only RV64IM programs (ALU, shifts, M, LUI) the Jolt machine at

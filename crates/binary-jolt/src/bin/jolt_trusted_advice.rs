@@ -9,13 +9,13 @@
 //! commits it through J4m's slot-local `slots::precommit` under `pcs::DefaultPcs`, the backend the build's
 //! `default-pcs-*` feature names (plan §2.15 item 17). It prints s_T, n_T, c_T and the SHA-256 of the canonical carriers,
 //! then C_T's encoding (hex, also written to `<out>/trusted_advice.commitment`) and its statement digest
-//! digest_framed(`magnetar/jolt/trusted-advice`, [the Jolt-mode backend byte, encoding]) (J4.3 item 7). A refusal exits 2.
+//! digest_framed(`magnetar/jolt/trusted-advice`, [the Jolt backend byte, encoding]) (J4.3 item 7). A refusal exits 2.
 
 use binary_jolt::jolt_eei::layout::{Layout, MemConfig};
 use binary_jolt::pcs::{KeyEnv, Lifetime, Pcs, Role};
-use binary_jolt::jolt_mode::advice::{trusted_digest, trusted_slot_spec, AdviceError, TrustedAdvice, TRUSTED_SLOT};
-use binary_jolt::jolt_mode::params::Backend;
-use binary_jolt::jolt_mode::slots;
+use binary_jolt::prover::advice::{trusted_digest, trusted_slot_spec, AdviceError, TrustedAdvice, TRUSTED_SLOT};
+use binary_jolt::prover::params::Backend;
+use binary_jolt::prover::slots;
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
@@ -40,7 +40,7 @@ fn slice(config: &MemConfig, string: &[u8]) -> Result<(u64, TrustedAdvice), Stri
 /// writes C_T's encoding to `out`.
 #[cfg_attr(not(any(feature = "default-pcs-akita", feature = "default-pcs-whir", feature = "default-pcs-flock")), allow(dead_code))]
 fn commit<B: Pcs>(config: &MemConfig, string: &[u8], out: &Path) -> Result<(), String> {
-    let backend = Backend::of(B::ID).ok_or_else(|| format!("{:?} has no Jolt-mode backend byte (S9)", B::ID))?;
+    let backend = Backend::of(B::ID).ok_or_else(|| format!("{:?} has no Jolt backend byte (S9)", B::ID))?;
     let (s_t, slice) = slice(config, string)?;
     let c_t = slots::committed_log::<B>(TRUSTED_SLOT, Role::TrustedAdvice, Lifetime::Trusted, slice.n_t()).map_err(|e| e.to_string())?;
     let carriers = slice.carriers(c_t).map_err(|e| e.to_string())?;

@@ -6,10 +6,10 @@
 
 use binary_jolt::eq::eq_table;
 use binary_jolt::protocol::{jt, one, zero, TestRng, K};
-use binary_jolt::jolt_mode::program_slot::{image_block, img_prime, ImageEval, ImageTerm, ProgramSlot, GROUPS};
-use binary_jolt::jolt_mode::ram::m0::M0Term;
-use binary_jolt::jolt_mode::stage::shout::{prove_core, slot_claims, verify_core, GroupRows, ShoutClaimJ};
-use binary_jolt::jolt_mode::types::{ProgGroup, SlotClaim, SlotPoly};
+use binary_jolt::prover::program_slot::{image_block, img_prime, ImageEval, ImageTerm, ProgramSlot, GROUPS};
+use binary_jolt::prover::ram::m0::M0Term;
+use binary_jolt::prover::stage::shout::{prove_core, slot_claims, verify_core, GroupRows, ShoutClaimJ};
+use binary_jolt::prover::types::{ProgGroup, SlotClaim, SlotPoly};
 
 struct Rows {
     w_f: u32,

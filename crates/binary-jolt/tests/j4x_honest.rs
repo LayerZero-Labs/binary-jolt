@@ -3,8 +3,8 @@
 
 use binary_jolt::jolt_eei::machine::TraceDigest;
 use binary_jolt::mtable;
-use binary_jolt::jolt_mode::exec::{CycleJ, RunJ};
-use binary_jolt::jolt_mode::honest::{choose_d_u, choose_l_ram, choose_n, run_stats};
+use binary_jolt::prover::exec::{CycleJ, RunJ};
+use binary_jolt::prover::honest::{choose_d_u, choose_l_ram, choose_n, run_stats};
 
 #[test]
 fn n_is_the_least_admitted() {
@@ -57,8 +57,8 @@ fn run_stats_count_m_cycles_and_the_largest_access() {
 
 #[test]
 fn untrusted_component_is_the_zero_padded_string() {
-    use binary_jolt::jolt_mode::honest::choose_d_u;
-    use binary_jolt::jolt_mode::trace::untrusted_words;
+    use binary_jolt::prover::honest::choose_d_u;
+    use binary_jolt::prover::trace::untrusted_words;
     let s: Vec<u8> = (1..=13u8).collect();
     let d_u = choose_d_u(s.len(), 1 << 10).unwrap().unwrap();
     let w = untrusted_words(&s, d_u);
@@ -74,12 +74,12 @@ fn run_with_is_the_least_honest_trace() {
     use binary_jolt::jolt_eei::Fixture;
     use binary_jolt::protocol::TestRng;
     use binary_jolt::router::kind1::FetchTable;
-    use binary_jolt::jolt_mode::advice_source::HonestHost;
-    use binary_jolt::jolt_mode::exec::{run, DeviceView, MachineJ};
-    use binary_jolt::jolt_mode::honest::{run_with, Setup};
-    use binary_jolt::jolt_mode::testkit::honest::gen::*;
-    use binary_jolt::jolt_mode::testkit::honest::{regions, ProgramFx};
-    use binary_jolt::jolt_mode::RAM_START;
+    use binary_jolt::prover::advice_source::HonestHost;
+    use binary_jolt::prover::exec::{run, DeviceView, MachineJ};
+    use binary_jolt::prover::honest::{run_with, Setup};
+    use binary_jolt::prover::testkit::honest::gen::*;
+    use binary_jolt::prover::testkit::honest::{regions, ProgramFx};
+    use binary_jolt::prover::RAM_START;
     let provs = providers();
     for seed in 0..4u64 {
         let mut rng = TestRng(0x4ac0 + seed);
@@ -141,10 +141,10 @@ fn run_with_reads_p_from_the_device_flag() {
     use binary_jolt::jolt_eei::machine::Device;
     use binary_jolt::jolt_eei::Fixture;
     use binary_jolt::router::kind1::FetchTable;
-    use binary_jolt::jolt_mode::honest::{run_with, Setup};
-    use binary_jolt::jolt_mode::testkit::honest::gen::*;
-    use binary_jolt::jolt_mode::testkit::honest::{regions, ProgramFx};
-    use binary_jolt::jolt_mode::RAM_START;
+    use binary_jolt::prover::honest::{run_with, Setup};
+    use binary_jolt::prover::testkit::honest::gen::*;
+    use binary_jolt::prover::testkit::honest::{regions, ProgramFx};
+    use binary_jolt::prover::RAM_START;
     let provs = providers();
     let l = {
         let mut c = config();

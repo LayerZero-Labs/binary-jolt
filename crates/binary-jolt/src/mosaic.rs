@@ -1450,7 +1450,7 @@ pub fn batch_verify<V: VerifierTr>(tr: &mut V, claims: &[Claim], lay: &GLayout) 
     Ok(GClaim { r_g, v_g })
 }
 
-/// The Jolt mode's per-slot Mosaic (jolt.md J10.4) for a precommitted slot S of 2^n_S bits, its logical size: the claims of
+/// The prover's per-slot Mosaic (jolt.md J10.4) for a precommitted slot S of 2^n_S bits, its logical size: the claims of
 /// the slot's list reduced to one, (r_S, v_S) with v_S = S~(r_S). Variables are G's order (7 bit variables, then the
 /// carrier variables, little-endian). A list of one claim on the whole of S passes through; otherwise the verifier
 /// samples α (one per claim), one degree-2 sumcheck over the n_S variables, low first, proves

@@ -320,10 +320,10 @@ pub fn prove_keeping_addresses<P: ProverTr>(tr: &mut P, c: &Circuit, rom: &Rom, 
     }
     _ph = crate::timing::span("shout.histograms");
     // F_g(k) = sum_t eq(r_g, t) [a(t) = k] = (1 + r_g,0) F_even(k) + r_g,0 F_odd(k). With the sparse switch
-    // (`jolt_mode::shout_sparse`, prover-only) the histograms stay on the executed rows and the address rounds visit
+    // (`prover::shout_sparse`, prover-only) the histograms stay on the executed rows and the address rounds visit
     // only them; the rounds and round 0 below are the same field elements.
     let hs: Vec<&[K]> = groups.iter().map(|(pt, _)| &pt[1..]).collect();
-    let sparse = crate::jolt_mode::shout_sparse::enabled().then(|| crate::jolt_mode::shout_sparse::parity_support(&addr, &hs, tail));
+    let sparse = crate::prover::shout_sparse::enabled().then(|| crate::prover::shout_sparse::parity_support(&addr, &hs, tail));
     let hist: Vec<[Vec<K>; 2]> = if sparse.is_some() { Vec::new() } else { parity_histograms(&addr, &hs, tail) };
     let mut fs: Vec<Vec<K>> = groups
         .iter()
@@ -351,8 +351,8 @@ pub fn prove_keeping_addresses<P: ProverTr>(tr: &mut P, c: &Circuit, rom: &Rom, 
     let mut r_k = Vec::with_capacity(ADDR_BITS);
     if let Some(sup) = &sparse {
         let r0s: Vec<K> = groups.iter().map(|(pt, _)| pt[0]).collect();
-        let mut f = crate::jolt_mode::shout_sparse::SparseHist::combine(sup, &r0s);
-        (r_k, claim) = crate::jolt_mode::shout_sparse::address_rounds(tr, &mut f, &mut vs, claim, G_ROUND);
+        let mut f = crate::prover::shout_sparse::SparseHist::combine(sup, &r0s);
+        (r_k, claim) = crate::prover::shout_sparse::address_rounds(tr, &mut f, &mut vs, claim, G_ROUND);
     }
     for _ in r_k.len()..ADDR_BITS {
         let [c0, c1, c2] = fs

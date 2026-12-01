@@ -1,5 +1,5 @@
-//! The verifier on malformed proofs: every registered backend's end-to-end verifier ([`seam::verify`]) must reject a
-//! mutated proof with an error, never a panic. The mutations start from an honest proof of the M-heavy n = 17 fixture
+//! The verifier on malformed proofs: every registered backend's end-to-end verifier ([`e2e::verify_unadmitted`]) must reject a
+//! mutated proof with an error, never a panic. The mutations start from an honest proof of the Fibonacci guest
 //! and cover each region of the NARG string (the commitment, the frontend, the opening):
 //!
 //! - truncations, and bytes appended;
@@ -12,7 +12,7 @@
 //! A panic is a finding: it is reported with its position and kind.
 
 use super::conformance::{self, Keys};
-use super::seam;
+use crate::prover::e2e;
 use super::*;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
@@ -102,19 +102,19 @@ struct Fuzz<'a>(&'a std::path::Path);
 impl WithBackend for Fuzz<'_> {
     type Output = (usize, Vec<String>);
     fn run<B: Pcs>(self) -> (usize, Vec<String>) {
-        let (f, pm) = conformance::frontend_fixture();
-        let log = seam::trace_log_carriers(f.n, f.l, f.lp).unwrap();
-        let keys = Keys::<B>::new(Layout::trace(log), self.0);
-        let (narg, sizes, _) = seam::prove::<B>(&keys.pk, &f.public(&pm), conformance::owned_witness(&f), None).expect("an honest proof");
-        let public = f.public(&pm);
-        seam::verify::<B>(&keys.vk, &public, &narg).expect("the honest proof verifies");
+        let mut parts = conformance::frontend_fixture::<B>();
+        let keys = Keys::<B>::new(parts.slots.pcs.clone(), self.0);
+        let g = parts.take_g();
+        let public = parts.public();
+        let (narg, sizes) = e2e::prove_owned_with_sizes::<B>(&keys.pk, &public, &parts.witness(), g, vec![]).expect("an honest proof");
+        e2e::verify_unadmitted::<B>(&keys.vk, &public, None, &narg).expect("the honest proof verifies");
         let all = cases(&narg, &sizes);
         let next = std::sync::atomic::AtomicUsize::new(0);
         let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
         let check = |case: &Case| {
             let mut bad = Vec::new();
             let t = std::time::Instant::now();
-            match catch_unwind(AssertUnwindSafe(|| seam::verify::<B>(&keys.vk, &public, &case.narg))) {
+            match catch_unwind(AssertUnwindSafe(|| e2e::verify_unadmitted::<B>(&keys.vk, &public, None, &case.narg))) {
                 Err(panic) => {
                     let message = panic
                         .downcast_ref::<String>()

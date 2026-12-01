@@ -8,8 +8,7 @@ The execution argument is the Magnetar paper's Construction 3; the PCS sits behi
 backends: binary WHIR (the default), Akita's binary-source opening (LaBinius) and flock.
 
 The specification has these parts; where a part amends a section of this file, it takes precedence, and the values
-below are those of the **RV64IMAC protocol** on raw images (and of **kind 0**, the same circuit and statement under the
-Jolt-compatible parameter set) unless a section says otherwise:
+below describe the historical raw RV64IMAC protocol. The implemented prover uses the [Jolt profile](jolt.md) for guest ELFs.
 - **this file:** the CPU circuit with its *virtual-defined* words (nine derived words have a `dag.json` definition, no
   R1CS row, and are proved by a definition layer, 5.10; the one committed bit `we`), the reductions, Mosaic, and the
   PCS seam, where Mosaic's batched claim G̃(r_G) = v_G is itself the PCS statement (7.3);
@@ -19,8 +18,7 @@ Jolt-compatible parameter set) unless a section says otherwise:
 - **[BitZ for the M table](bitz.md):** the M table's product relation is proved by fpcheck design A over F_p
   followed by BitZ Round 1 on the 256 bits of every M row; the parameter set carries BitZ's profile, r₁ and the method
   (r₁ ∈ [12, 20] admitted, r₁ = 17 selected), and BitZ's t follows the instance's size, t = clamp(log₂ bits − 13, r₁, 23);
-- **[RV64IMAC](rv64imac.md):** the RV64IMAC protocol on raw RV64IMAC images with IALIGN = 16 (also kind 0 of the
-  Jolt-compatible parameter set). The code table has one row per byte PC
+- **[RV64IMAC](rv64imac.md):** the RV64IMAC protocol on raw RV64IMAC images with IALIGN = 16. The code table has one row per byte PC
   (2^16 rows, Shout on pc[0:16]): compressed parcels compile as their expansion with successor pc + 2, and A
   instructions as AMOSWAP's one row or as micro-sequences of ordinary rows in odd rows (premises P3–P5), with Sail's
   aligned 8-byte reservation granule. The CPU circuit has no alignment faults, `active` is the linear form 1 ⊕ halt,
@@ -87,7 +85,7 @@ Jolt-compatible parameter set) unless a section says otherwise:
   - R2 is over F2: 81 rows, padded to 2^7.
   - R128 is over K: 22 rows, padded to 2^5.
   - Their matrices are `matrices.json`, re-indexed by `layout.json` `column_to_z`.
-- **Parameter set identity.** It is the tuple (spec version, n, L, ℓ, ℓ′, circuit manifest digest, PCS protocol identity, PCS geometry identity, PCS setup identity), with the A mode ([RV64IMAC](rv64imac.md) C8) and BitZ's profile, r₁ and method ([BitZ](bitz.md)) (`statement::ParameterSet::identity`); the RV64IMAC protocol's spec version is `magnetar/rv64imac`; under the Jolt-compatible parameter set (J4.1 of [Jolt compatibility](jolt.md)) kind 0 and kind 1 use the spec version `magnetar/jolt` and the backend byte. Under Akita, the PCS geometry identity names the carriers N = 2^(n_G − 7) of 128 bits (2^(n+1) without the M table, up to 2^(n+2) with it: "Admitted sizes" above), the opened word width 1 and logical length 2^n_G, the column count C and the geometry label `wide-c-v1`, one polynomial, the field profile, the catalog shape `binary-claim`, and the pinned catalog row and root grinding plan for N.
+- **Parameter set identity.** It is the tuple (spec version, n, L, ℓ, ℓ′, circuit manifest digest, PCS protocol identity, PCS geometry identity, PCS setup identity), with the A mode ([RV64IMAC](rv64imac.md) C8) and BitZ's profile, r₁ and method ([BitZ](bitz.md)) (`statement::ParameterSet::identity`); the RV64IMAC protocol's spec version is `magnetar/rv64imac`; under the Jolt-compatible parameter set (J4.1 of [Jolt compatibility](jolt.md)) kind 1 uses the spec version `magnetar/jolt` and the backend byte. Under Akita, the PCS geometry identity names the carriers N = 2^(n_G − 7) of 128 bits (2^(n+1) without the M table, up to 2^(n+2) with it: "Admitted sizes" above), the opened word width 1 and logical length 2^n_G, the column count C and the geometry label `wide-c-v1`, one polynomial, the field profile, the catalog shape `binary-claim`, and the pinned catalog row and root grinding plan for N.
 
 ## 3. Execution and witness
 
@@ -744,7 +742,7 @@ Under the hash backends (binary WHIR, flock) the same claim is opened by the bac
 Transcript: jolt-transcript Keccak full-prefix Fiat–Shamir. The PCS opening uses the same transcript.
 
 **Absorbed in order:**
-1. the domain separator `magnetar/rv64imac/1` (under the Jolt-compatible parameter set, kind 0 and kind 1: `magnetar/jolt/1`, J13 of [Jolt compatibility](jolt.md));
+1. the domain separator `magnetar/rv64imac/1` (under the Jolt-compatible parameter set, kind 1: `magnetar/jolt/1`, J13 of [Jolt compatibility](jolt.md));
 2. the parameter set identity (32-byte digest, with the spec version `magnetar/rv64imac` and the A mode, [RV64IMAC](rv64imac.md) C8);
 3. the program image digest;
 4. the public initial memory digest;

@@ -10,7 +10,7 @@
 //! each within 2^-128 per query, exactly; the claim lists in production order along the pool tags (J13.2) with
 //! J13.3's counts, tied to the census sites that batch them; the recorder, the comparison and the per-run check on a
 //! replay of every case, with forgeries detected. At I1 the implemented verifier, recorded, runs through the same
-//! `jolt_mode::sites::{compare, check_runs}` against every case.
+//! `prover::sites::{compare, check_runs}` against every case.
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -18,8 +18,8 @@ use std::sync::OnceLock;
 use binary_jolt::fpcheck::field::FpVerifier;
 use binary_jolt::fpcheck::Labeled;
 use binary_jolt::protocol::{Result, VerifierTr, K};
-use binary_jolt::jolt_mode::sites::{self, Case, CensusData, Draw, Recorder, Site};
-use binary_jolt::jolt_mode::types::tag;
+use binary_jolt::prover::sites::{self, Case, CensusData, Draw, Recorder, Site};
+use binary_jolt::prover::types::tag;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 

@@ -138,7 +138,7 @@ Preprocessed) and TrustedAdvice (lifetime Trusted), under the certified rate-1/1
   R, and one made under R does not decode under the default: a deployment that opts into R makes its program keys
   and trusted-advice commitments under R. One made under the uniform rate-1/16 set is already R's (same header and
   I_S) and decodes unchanged. Before the transcript exists, the kind-1 prover
-  (`jolt_mode::e2e::prove_on`) checks each precommitment against the key (`Pcs::check_precommitment`; WHIR decodes
+  (`prover::e2e::prove_on`) checks each precommitment against the key (`Pcs::check_precommitment`; WHIR decodes
   it again under the key and checks that the prover data's OOD answer and Merkle tree are the commitment's); the seam
   checks again, before its first precommitment absorb, for other callers. A prover holding a C_P or C_T that the
   set does not open at its role's row and rate (one made under the default, under R) gets a typed refusal, not a

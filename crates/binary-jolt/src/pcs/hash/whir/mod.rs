@@ -214,7 +214,7 @@ pub struct WhirCommitment {
 ///
 /// A clone is shallow: it shares the codeword, the tree and the words with the original (Plonky3's prover data shares
 /// its Merkle data and its tables), so a kept precommitment can be handed to many proofs without encoding it again
-/// (`jolt_mode::slots::PrecommitmentCache`). A released slot's clone shares its digest layers, and [`restore`] needs
+/// (`prover::slots::PrecommitmentCache`). A released slot's clone shares its digest layers, and [`restore`] needs
 /// them exclusively, so only a kept slot is issued that way.
 #[derive(Clone)]
 pub struct WhirData {

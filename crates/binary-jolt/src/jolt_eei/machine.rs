@@ -33,7 +33,7 @@
 //! Jolt's instruction temporary vr40 ([`super::temps`]): the tracer leaves the values of its expansions'
 //! temporaries in its register file, and an inline whose rs3 field is x0 reads vr40 as its third pointer (J3 spec
 //! J5.6 N8). The machine keeps vr40 as the tracer does ([`Machine::vr40`]) and runs such a call with that pointer;
-//! it counts the calls the Jolt-mode prover cannot prove ([`Unprovable`]: N8, and N9's inline words that are not
+//! it counts the calls the prover cannot prove ([`Unprovable`]: N8, and N9's inline words that are not
 //! instruction starts of Jolt's linear sweep).
 //!
 //! Differential state: [`Machine::state_hash`] (every 2^20 steps, and per step in dumps) commits to the PC, every
@@ -143,7 +143,7 @@ impl Device {
 /// `[ptr, ptr + len)` if the range is nonempty, does not wrap and is host-readable (`identity_loads_succeed`: every byte
 /// below `RAM_START` device-readable, outside the peripherals and in a device-readable doubleword; in RAM, the last byte
 /// within the heap). The byte at `io_end` is readable (it reads 0): Jolt's check is `ea > io_end`. J2 (`Machine`) and
-/// the honest prover's host (J4x, `jolt_mode::advice_source::HonestHost`) share it.
+/// the honest prover's host (J4x, `prover::advice_source::HonestHost`) share it.
 pub fn advice_write_range(layout: &Layout, ptr: u64, len: u64) -> Option<std::ops::Range<u64>> {
     let end = ptr.checked_add(len)?;
     // A host read of byte `ea` below `RAM_START` succeeds (mmu.rs `device_load_succeeds`): `ea` passes the load checks
@@ -361,7 +361,7 @@ impl ExtSlot {
 /// the instruction temporary x40.
 type Registers = [u64; 40];
 
-/// Executions the tracer runs and the Jolt-mode prover makes unsatisfiable by design (J3 spec J5.6).
+/// Executions the tracer runs and the prover makes unsatisfiable by design (J3 spec J5.6).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Unprovable {
     /// Inline calls with rs3 = x0 (every kind; the tracer runs them with rs3 = vr40).

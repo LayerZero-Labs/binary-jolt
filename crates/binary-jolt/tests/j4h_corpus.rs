@@ -1,8 +1,8 @@
 //! J4h: the corpus driver (J4 plan §2.12b, §5.3, §5.4 stage 1). For one corpus entry, a guest directory with
 //! `program.elf` and `program.json` and a fixture directory or none, it runs
 //! - J2 (`jolt_eei::Machine`: Jolt's EEI, which matches Jolt's tracer at the pin on J2's corpus), and
-//! - J4x: the honest run (`jolt_mode::honest::run_with`: least n, L, ℓ, ℓ′, d_U, the outputs and p) and the kind-1
-//!   executor (`jolt_mode::exec::run_to_halt`) in lockstep with J2, which steps once per kind-1 instruction boundary; the
+//! - J4x: the honest run (`prover::honest::run_with`: least n, L, ℓ, ℓ′, d_U, the outputs and p) and the kind-1
+//!   executor (`prover::exec::run_to_halt`) in lockstep with J2, which steps once per kind-1 instruction boundary; the
 //!   PC, x1..x31 and the vr40-free trace digest must agree at every boundary;
 //!
 //! and reports one JSON object: J2's verdict (halts, faults at a PC, refused), the kind-1 verdict (proves at the least
@@ -25,19 +25,19 @@ use binary_jolt::jolt_eei::inline::Pure;
 use binary_jolt::jolt_eei::machine::{Fault, Machine, TraceDigest};
 use binary_jolt::jolt_eei::{Fixture, Program};
 use binary_jolt::router::kind1::FetchTable;
-use binary_jolt::jolt_mode::advice_source::HonestHost;
-use binary_jolt::jolt_mode::exec::{stream_to_halt, DeviceView, MachineJ, CODE_BASE};
-use binary_jolt::jolt_mode::honest::{choose_d_u, choose_l_ram, choose_n, entry_ram, run_with, Setup};
-use binary_jolt::jolt_mode::params::{ElfBytes, ProgramMode, ProgramRecord, Refusal};
-use binary_jolt::jolt_mode::table::place::Unprovided;
-use binary_jolt::jolt_mode::table::wvec::kflag;
-use binary_jolt::jolt_mode::table::TableJ;
-use binary_jolt::jolt_mode::templates::atomic::Atomics;
-use binary_jolt::jolt_mode::templates::system::System;
-use binary_jolt::jolt_mode::templates::traps::Traps;
-use binary_jolt::jolt_mode::templates::TemplateProvider;
-use binary_jolt::jolt_mode::testkit::honest::{compile, regions, TableFx};
-use binary_jolt::jolt_mode::{L_MAX, L_MIN, RAM_START};
+use binary_jolt::prover::advice_source::HonestHost;
+use binary_jolt::prover::exec::{stream_to_halt, DeviceView, MachineJ, CODE_BASE};
+use binary_jolt::prover::honest::{choose_d_u, choose_l_ram, choose_n, entry_ram, run_with, Setup};
+use binary_jolt::prover::params::{ElfBytes, ProgramMode, ProgramRecord, Refusal};
+use binary_jolt::prover::table::place::Unprovided;
+use binary_jolt::prover::table::wvec::kflag;
+use binary_jolt::prover::table::TableJ;
+use binary_jolt::prover::templates::atomic::Atomics;
+use binary_jolt::prover::templates::system::System;
+use binary_jolt::prover::templates::traps::Traps;
+use binary_jolt::prover::templates::TemplateProvider;
+use binary_jolt::prover::testkit::honest::{compile, regions, TableFx};
+use binary_jolt::prover::{L_MAX, L_MIN, RAM_START};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::io::Write;
@@ -95,7 +95,7 @@ fn ceil_log2(x: u64) -> u32 {
 
 /// The template providers of kind 1: J4d's inlines and 0x5B rows, J4g's traps, CSRs, atomics, EBREAK and FENCE.
 fn providers() -> Vec<&'static dyn TemplateProvider> {
-    let mut v = binary_jolt::jolt_mode::testkit::honest::gen::providers();
+    let mut v = binary_jolt::prover::testkit::honest::gen::providers();
     v.extend([&Traps as &dyn TemplateProvider, &System, &Atomics]);
     v
 }
@@ -333,14 +333,14 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, o: &Opts) -> Valu
     });
     let lock_secs = t2.elapsed().as_secs_f64();
     let agree_so_far = divergence.is_none();
-    let mut jolt_mode = json!({});
+    let mut prover = json!({});
     match &lock {
         Ok(r) => {
-            jolt_mode = json!({"verdict": "halts", "steps": r.steps, "halt_cycle": r.halt_cycle, "m_cycles": m_cycles,
+            prover = json!({"verdict": "halts", "steps": r.steps, "halt_cycle": r.halt_cycle, "m_cycles": m_cycles,
                          "max_window_index": max_k, "L_lo": l_lo, "L_hi": l_hi});
         }
         Err(stop) => {
-            jolt_mode = json!({"verdict": "unsat", "unsat": format!("{:?}", stop.unsat), "pc": format!("{:#x}", stop.pc_a),
+            prover = json!({"verdict": "unsat", "unsat": format!("{:?}", stop.unsat), "pc": format!("{:#x}", stop.pc_a),
                          "cycle": stop.cycle, "L_lo": l_lo, "L_hi": l_hi});
         }
     }
@@ -353,16 +353,16 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, o: &Opts) -> Valu
     // The execution verdicts agree: both halt after the same instructions with the same final state, or kind 1
     // stops at the instruction J2 faults at.
     let agree = agree_so_far
-        && match (&jolt_mode["verdict"].as_str(), &j2_end) {
+        && match (&prover["verdict"].as_str(), &j2_end) {
             (Some("halts"), None) => j2.stalled && Some(j2.steps) == kind1_steps,
-            (Some("unsat"), Some(f)) => fault_pc(f).map(|pc| format!("{pc:#x}")) == jolt_mode["pc"].as_str().map(str::to_string),
+            (Some("unsat"), Some(f)) => fault_pc(f).map(|pc| format!("{pc:#x}")) == prover["pc"].as_str().map(str::to_string),
             _ => false,
         };
     doc["differential"] = json!({"boundaries": boundaries, "first_divergence": divergence, "agree": agree, "secs": lock_secs});
 
     // The honest run (S1-S7) when the execution halts: run_with (which keeps the padded run) under the runner's memory
     // cap; above it, the same choices from the streamed run's statistics and the machine's final state.
-    if jolt_mode["verdict"] == "halts" && halt_cycle.is_some_and(|h| h >= 1 << o.max_log2) {
+    if prover["verdict"] == "halts" && halt_cycle.is_some_and(|h| h >= 1 << o.max_log2) {
         let h = halt_cycle.unwrap() as u64;
         let s_out = (layout.output_end - layout.output_start) as usize;
         let s_u = layout.untrusted_advice_end - layout.untrusted_advice_start;
@@ -382,20 +382,20 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, o: &Opts) -> Valu
             Ok(p) => {
                 let mut j2_out = j2.device.outputs.clone();
                 j2_out.resize(s_out.max(j2_out.len()), 0);
-                jolt_mode["verdict"] = json!("proves");
-                jolt_mode["params"] = p;
-                jolt_mode["streamed"] = json!(true);
-                jolt_mode["p"] = json!(panic_store);
-                jolt_mode["outputs_sha256"] = json!(sha(&outputs));
-                jolt_mode["outputs_match_j2"] = json!(outputs == j2_out && panic_store == j2.device.panic);
+                prover["verdict"] = json!("proves");
+                prover["params"] = p;
+                prover["streamed"] = json!(true);
+                prover["p"] = json!(panic_store);
+                prover["outputs_sha256"] = json!(sha(&outputs));
+                prover["outputs_match_j2"] = json!(outputs == j2_out && panic_store == j2.device.panic);
             }
             Err(e) => {
-                jolt_mode["verdict"] = json!("refused");
-                jolt_mode["row"] = json!(e.row);
-                jolt_mode["why"] = json!(e.why);
+                prover["verdict"] = json!("refused");
+                prover["row"] = json!(e.row);
+                prover["why"] = json!(e.why);
             }
         }
-    } else if jolt_mode["verdict"] == "halts" {
+    } else if prover["verdict"] == "halts" {
         let t3 = Instant::now();
         let setup = Setup {
             entry,
@@ -412,21 +412,21 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, o: &Opts) -> Valu
                 let s_out = (layout.output_end - layout.output_start) as usize;
                 let mut j2_out = j2.device.outputs.clone();
                 j2_out.resize(s_out.max(j2_out.len()), 0);
-                jolt_mode["verdict"] = json!("proves");
-                jolt_mode["params"] = json!({"n": h.n, "L": h.l_ram, "l": h.l, "lp": h.lp, "d_u": h.d_u});
-                jolt_mode["p"] = json!(h.panic);
-                jolt_mode["outputs_sha256"] = json!(sha(&h.outputs));
-                jolt_mode["outputs_match_j2"] = json!(h.outputs == j2_out && h.panic == j2.device.panic);
-                jolt_mode["honest_secs"] = json!(t3.elapsed().as_secs_f64());
+                prover["verdict"] = json!("proves");
+                prover["params"] = json!({"n": h.n, "L": h.l_ram, "l": h.l, "lp": h.lp, "d_u": h.d_u});
+                prover["p"] = json!(h.panic);
+                prover["outputs_sha256"] = json!(sha(&h.outputs));
+                prover["outputs_match_j2"] = json!(h.outputs == j2_out && h.panic == j2.device.panic);
+                prover["honest_secs"] = json!(t3.elapsed().as_secs_f64());
             }
             Err(e) => {
-                jolt_mode["verdict"] = json!("refused");
-                jolt_mode["row"] = json!(e.row);
-                jolt_mode["why"] = json!(e.why);
+                prover["verdict"] = json!("refused");
+                prover["row"] = json!(e.row);
+                prover["why"] = json!(e.why);
             }
         }
     }
-    doc["kind1"] = jolt_mode;
+    doc["kind1"] = prover;
     doc["secs"] = json!(t0.elapsed().as_secs_f64());
     doc
 }
@@ -550,7 +550,7 @@ fn io_of(words: usize) -> (u64, u64) {
 /// A body, then the SDK's exit: x9 = output_start; sd x7, 0(x9); x11 = 1; sd x11, (termination - output_start)(x9);
 /// j . (the I/O block depends on the memory configuration only, not on the program size).
 fn sdk_program(body: &[u32]) -> Vec<u32> {
-    use binary_jolt::jolt_mode::testkit::honest::gen::*;
+    use binary_jolt::prover::testkit::honest::gen::*;
     let (out, term) = io_of(0);
     let mut w = body.to_vec();
     w.extend(load_u32(9, out as u32));
@@ -560,7 +560,7 @@ fn sdk_program(body: &[u32]) -> Vec<u32> {
 
 #[test]
 fn small_elfs_get_the_verdicts_of_j2() {
-    use binary_jolt::jolt_mode::testkit::honest::gen::*;
+    use binary_jolt::prover::testkit::honest::gen::*;
     let o = Opts { n_min: 8, n_max: 22, max_log2: 22, kit: false };
     // Proves: arithmetic, a FENCE (J4g's template) and the SDK's exit.
     let body = [i(0x13, 0, 7, 0, 40), i(0x13, 0, 8, 0, 2), r(0x33, 0, 1, 7, 7, 8), 0x0ff0_000f, i(0x13, 0, 7, 7, 1)];
@@ -571,7 +571,7 @@ fn small_elfs_get_the_verdicts_of_j2() {
     assert_eq!(d["kind1"]["outputs_match_j2"], true, "{d:#}");
     // n is the least admitted for the halt and the M cycles (one MUL: the M table's 2^ℓ <= T/2).
     let v = &d["kind1"];
-    let n = binary_jolt::jolt_mode::honest::choose_n(v["halt_cycle"].as_u64().unwrap(), v["m_cycles"].as_u64().unwrap() as usize, d["table"]["ops"].as_u64().unwrap() as u16, 8, 22).unwrap();
+    let n = binary_jolt::prover::honest::choose_n(v["halt_cycle"].as_u64().unwrap(), v["m_cycles"].as_u64().unwrap() as usize, d["table"]["ops"].as_u64().unwrap() as u16, 8, 22).unwrap();
     assert_eq!(v["params"]["n"], n);
     assert!(n <= 9 && v["m_cycles"] == 1, "{d:#}");
     assert_eq!(d["kind1"]["p"], false);

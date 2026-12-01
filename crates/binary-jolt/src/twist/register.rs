@@ -295,7 +295,7 @@ struct Trace<const C: usize> {
 const PORTS_AND_INC_LENGTHS: &str = "register Twist: ports and Inc_reg of different lengths";
 
 /// The trace columns the register Twist reads: per cycle the ports ra1 | ra2 << 8 | wa << 16 and the committed
-/// Inc_reg word. The RV64IMAC protocol's [`TraceColumns`] and the Jolt mode's `TraceJ` (J4x) both carry them.
+/// Inc_reg word. The RV64IMAC protocol's [`TraceColumns`] and the prover's `TraceJ` (J4x) both carry them.
 #[derive(Clone, Copy, Debug)]
 pub struct RegisterColumns<'a> {
     pub ports: &'a [u32],
@@ -1318,7 +1318,7 @@ pub fn prove_k1<P: ProverTr + ?Sized>(tr: &mut P, circuit: &Circuit, trace: &Tra
     prove_k1_columns(tr, circuit, trace.into(), inputs)
 }
 
-/// [`prove_k1`] on any trace's register columns (the Jolt mode's `TraceJ`: the stage, J4g).
+/// [`prove_k1`] on any trace's register columns (the prover's `TraceJ`: the stage, J4g).
 pub fn prove_k1_columns<P: ProverTr + ?Sized>(tr: &mut P, circuit: &Circuit, trace: RegisterColumns<'_>, inputs: &[Claim]) -> Result<RegOut> {
     let n = trace.len().trailing_zeros() as usize;
     prove_file(tr, &KIND1, Bits::new(circuit, LOG_CELLS_K1)?, trace, inputs, Some(virtual_rounds(n)), true)

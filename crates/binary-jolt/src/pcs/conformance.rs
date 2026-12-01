@@ -109,30 +109,10 @@ impl<B: Pcs> Keys<B> {
     }
 }
 
-/// The prover's owned witness of fixture `f` (private input zero).
-pub(crate) fn owned_witness(f: &crate::testkit::Fixture) -> OwnedWitness {
-    let private = [0u64; 16];
-    OwnedWitness {
-        planes: f.planes.clone(),
-        trace: f.columns.clone(),
-        mplanes: f.mplanes.clone(),
-        tau: f.mt.tau.clone(),
-        words: f.pack(&private),
-        private,
-    }
-}
-
-/// An honest proof of fixture `f` under backend `B`, through the seam.
-pub(crate) fn frontend_proof<B: Pcs>(key: &B::ProverKey, f: &crate::testkit::Fixture, pm: &[(u64, u64)]) -> Vec<u8> {
-    seam::prove::<B>(key, &f.public(pm), owned_witness(f), None).expect("an honest proof").0
-}
-
-/// The M-heavy n = 17 fixture (N = 2^19 carriers, a size every backend admits) and its public
-/// memory: the end-to-end fixture of the backend tests.
-pub(crate) fn frontend_fixture() -> (crate::testkit::Fixture, Vec<(u64, u64)>) {
-    let f = crate::testkit::fixture_m(N_MIN, 0xE2E);
-    let pm = crate::twist::ram::public_memory(&crate::exec::Init::eei(&[0; 128], &[0; 128], &[]).unwrap());
-    (f, pm)
+/// A kind-1 guest that fits every registered backend's trace slot.
+pub(crate) fn frontend_fixture<B: Pcs>() -> crate::prover::testkit::Parts {
+    let guest = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/jolt-guests/fibonacci");
+    crate::prover::testkit::guest_parts::<B>(&guest, None).expect("assemble fibonacci")
 }
 
 /// Encode, decode and the rejection of non-canonical bytes, on every slot.

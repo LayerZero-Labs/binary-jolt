@@ -16,14 +16,8 @@
 //!   (the channel's rule).
 //! - **Ledger.** A backend exports the Fiat–Shamir sites of a layout's proof ([`Pcs::sites`], [`sites_json`]), each at
 //!   most 2^-128 per query after grinding.
-//! - **Identity.** The RV64IMAC protocol's [`PcsIdentity`] is unchanged (three digests), so J1 is byte-identical; the backend byte
-//!   ([`BackendId`]) enters the parameter-set identity with the next spec version.
-//!
-//! - **Selection.** Every backend is built; one Cargo feature names the default ([`DefaultPcs`]), and a proof may
-//!   name another at run time ([`dispatch`]); see [`select`].
-//!
-//! Akita's binary-source backend is `Akita` (feature `pcs-akita`), whose module's public items are re-exported here:
-//! they are the RV64IMAC protocol's (`prove`, `verify`, the keys), which proves with Akita whatever the default.
+//! - **Identity.** The Jolt parameter set binds the backend byte, protocol, geometry and setup.
+//! - **Selection.** One Cargo feature names the default backend. See [`select`] for runtime selection.
 
 pub mod channel;
 pub mod seam;
@@ -49,7 +43,7 @@ pub use akita::*;
 pub mod hash;
 
 pub use crate::statement::PcsIdentity;
-pub use seam::{OwnedPairs, OwnedWitness, ProveTimings, Sizes, VerifyTimings};
+pub use seam::{ProveTimings, Sizes, VerifyTimings};
 
 use crate::mosaic::GClaim;
 use crate::protocol::{jt, K};
@@ -71,7 +65,7 @@ pub const MAX_LOG_CARRIERS: u32 = 48;
 pub type ProverChannel = jt::P<jt::ProverState>;
 pub type VerifierChannel<'a> = jt::V<jt::VerifierState<'a>>;
 
-/// A backend's byte in the parameter-set identity, from the spec version that admits a second backend: from the Jolt mode, 0 Akita, 1 binary WHIR (J7w), 2 flock's Ligerito (J13). The RV64IMAC protocol encodes none: Akita is the
+/// A backend's byte in the parameter-set identity, from the spec version that admits a second backend: from the prover, 0 Akita, 1 binary WHIR (J7w), 2 flock's Ligerito (J13). The RV64IMAC protocol encodes none: Akita is the
 /// only admitted backend.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -184,7 +178,7 @@ pub fn lifetime_code(lifetime: Lifetime) -> u8 {
     }
 }
 
-/// J10.3's geometry digest of a Jolt-mode layout under the backend whose Jolt-mode byte is `byte`: `digest_framed`
+/// J10.3's geometry digest of a Jolt layout under the backend whose Jolt byte is `byte`: `digest_framed`
 /// (`magnetar/jolt/pcs-layout`, parts) with one framed part per field, 2 + 5k parts for k slots: the byte, the slot
 /// count (u64 LE), then per slot in layout order its id, role code, lifetime code (one byte each), its committed log
 /// carriers (u64 LE) and the backend's 32-byte geometry digest of the slot's certified row (`rows[i]`).
@@ -652,7 +646,7 @@ pub trait Pcs: Sized + 'static {
 
     /// Checks a precommitment handed to the prover against this key: its commitment is one this key opens for the
     /// slot (role, row and rate) and its prover data is that commitment's. The kind-1 prover calls it before its
-    /// transcript exists (`jolt_mode::e2e`); the seam calls it again before its first precommitment absorb, for every
+    /// transcript exists (`prover::e2e`); the seam calls it again before its first precommitment absorb, for every
     /// other caller. A precommitment this key's set does not open at that role, row and rate is refused here with a
     /// typed error, not inside its opening; one made under another set that opens it identically (WHIR: the uniform
     /// rate-1/16 set under the per-role set) passes. A check on the caller's own state (the trait's threat model):

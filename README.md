@@ -107,8 +107,7 @@ the analysis states today:
   - Upstream Akita makes no security claim for this route.
 - **Not claimed:** zero knowledge or hiding, recursion, end-to-end or aggregate soundness, QROM security, post-quantum
   security of the hash backends, production admission.
-- **Not admitted.** The public `verify` entry refuses Jolt-mode proofs while they are not admitted; the tests and the
-  corpus driver check them through `verify_unadmitted`.
+- **Not admitted.** The public `verify` entry refuses proofs. Tests and the corpus driver use `verify_unadmitted`.
 
 Details are in the [security statement](specs/binary-jolt/README.md#1-security-target-and-scope) and the
 [security report](docs/security/binary-jolt-security.pdf).
@@ -151,7 +150,7 @@ The CPU needs carry-less multiplication: x86-64 with VPCLMULQDQ and AVX2 (or AVX
 builds for the host CPU (a `RUSTFLAGS` environment variable replaces it).
 binary-jolt's crate is its own Cargo workspace. A few file paths and file contents are fixed inputs to the
 protocol identity (they are hashed into the parameter set), so they keep their historical names; changing them would
-change every Jolt-mode proof.
+change every proof.
 
 ```sh
 cd crates/binary-jolt
@@ -164,19 +163,14 @@ The Akita backend's crates come from the public Akita repository, branch `experi
 `default-pcs-whir` (with `--no-default-features --features pcs-akita,pcs-whir,pcs-flock,…`). The commands below take
 the same feature arguments as the build, written `<features>` (nothing for the default build).
 
-**Running a local RV64IMAC example.** From `crates/binary-jolt`, this builds the Akita E2E runner, proves the
-checked-in division guest, verifies its proof, and checks the expected output. It uses the repository’s schedule
-catalogs and the incremental `build-fast` profile. Run the same command again to reuse the compiled runner.
+**Proving a Jolt guest end to end.** The prover accepts guest ELFs. From `crates/binary-jolt`,
+the benchmark below assembles the checked-in Fibonacci guest, proves it, and replays the research verifier.
 
 ```sh
-fixtures=../../tests/fixtures
-BINARY_SOURCE_CATALOG_CACHE="$fixtures/catalog-cache-wide" cargo e2e-akita 17 1 \
-  --guest "$fixtures/imac-m0/divrem.rom" \
-  --input "$fixtures/m-isa/inputs/divrem-2310.selected.bin" --expect 7538384211420
+cargo run --locked --profile build-fast --bin e2e_bench -- --guest ../../tests/fixtures/jolt-guests/fibonacci --reps 1
 ```
 
-**Proving a guest end to end.**
-- For a quick local run of a Jolt-mode guest with binary WHIR, use
+- For a quick local run of a guest with binary WHIR, use
   `cargo test --locked --profile build-fast --no-default-features --features default-pcs-whir --test corpus -- --exact a_small_guest_proves_and_verifies`.
   The same build flags work with the guest manifest below.
 - The corpus driver proves and verifies a small in-tree guest:

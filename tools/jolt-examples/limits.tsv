@@ -2,186 +2,173 @@
 # Classes: limit (a range or bound of J14 or J4.4; the source cites it), encoding (a field, bit or cell of the
 # spec's encodings), label (a tag, domain separator or claim-list name), layout, data (pinned constants), impl (an
 # implementation detail without protocol meaning), test (the test kit). A value's line break is written \n.
-const	src/jolt_mode/assemble.rs	BLOCK	1<<18	impl	G5 M4: cycles per block of the streamed witness (RunWitnessBuilder: 4,096 chunks of the planes filled in parallel); no protocol meaning
-const	src/jolt_mode/assemble.rs	EXECUTOR_STACK_BYTES	crate::workers::WORKER_STACK_BYTES	impl	P1 step 3c: the stack of the pipelined witness pass's executor thread (the prover pool's 64 MiB); no protocol meaning
-const	src/jolt_mode/assemble.rs	HANDOFF	1<<14	impl	P1 step 3: cycles per hand-off from the executor to the witness builder (2 MiB); no protocol meaning
-const	src/jolt_mode/assemble.rs	IN_FLIGHT	2*BLOCK/HANDOFF	impl	P1 step 3: hand-offs in flight (two blocks' worth, so the executor runs while the builder flushes a block); no protocol meaning
-const	src/jolt_mode/assemble.rs	RUN	1<<12	impl	P1 step 1: cycles per parallel run of the streamed witness's trace and RAM columns (fill_columns); no protocol meaning
-const	src/jolt_mode/circuit.rs	CONSUMERS	["mosaic_cpu_without_U","mosaic_cpu_with_U","dl_a","dl_c","shout","program_slot","trusted_advice_slot"]	label	J13.3: the claim-manifest consumers (ledger-jolt.json claim_lists keys)
-const	src/jolt_mode/exec.rs	CODE_BASE	RAM_START	layout	J9.1: code_base = RAM_START (pc_F = pc - code_base)
-const	src/jolt_mode/exec.rs	PAGE	1<<PAGE_BITS	impl	J4x: the executor's window RAM is paged (4 KiB pages allocated on write); no protocol meaning
-const	src/jolt_mode/exec.rs	PAGE_BITS	12	impl	J4x: the executor's window RAM is paged (4 KiB pages allocated on write); no protocol meaning
-const	src/jolt_mode/mod.rs	COUNT	128	limit	J14.3: 128 register cells (J8.4)
-const	src/jolt_mode/mod.rs	FULL_MODE_MAX_IMAGE_WORDS	1<<13	limit	J14.1 Π7 (J9, J4 plan §5.1): mode 0 needs an image of <= 2^13 doublewords
-const	src/jolt_mode/mod.rs	FULL_MODE_MAX_W_F	15	limit	J14.1 Π7 (J9, J4 plan §5.1): mode 0 needs w_f <= 15
-const	src/jolt_mode/mod.rs	GUEST_END	32	encoding	J4.4 register-cell map (J3.1, J8.4): cells 0..31 guest, 32/33 reservations, 34..39 CSRs, 40.. temporaries, 48.. inline cells, 120.. strict cells
-const	src/jolt_mode/mod.rs	INLINE_START	48	encoding	J4.4 register-cell map (J3.1, J8.4): cells 0..31 guest, 32/33 reservations, 34..39 CSRs, 40.. temporaries, 48.. inline cells, 120.. strict cells
-const	src/jolt_mode/mod.rs	L_MAX	32	limit	J14.3: L in [17, 32]
-const	src/jolt_mode/mod.rs	L_MIN	17	limit	J14.3: L in [17, 32] (17: Trees A's D = 32 group)
-const	src/jolt_mode/mod.rs	MAX_SEQ	3_310	limit	J4.4: MAX_SEQ = 3,310 (J9 P4J.5; NTT64_I32_POINTWISE_DOT6 has 3,311 rows)
-const	src/jolt_mode/mod.rs	MCAUSE	37	encoding	J4.4 register-cell map (J3.1, J8.4): cells 0..31 guest, 32/33 reservations, 34..39 CSRs, 40.. temporaries, 48.. inline cells, 120.. strict cells
-const	src/jolt_mode/mod.rs	MEPC	36	encoding	J4.4 register-cell map (J3.1, J8.4): cells 0..31 guest, 32/33 reservations, 34..39 CSRs, 40.. temporaries, 48.. inline cells, 120.. strict cells
-const	src/jolt_mode/mod.rs	MSCRATCH	35	encoding	J4.4 register-cell map (J3.1, J8.4): cells 0..31 guest, 32/33 reservations, 34..39 CSRs, 40.. temporaries, 48.. inline cells, 120.. strict cells
-const	src/jolt_mode/mod.rs	MSTATUS	39	encoding	J4.4 register-cell map (J3.1, J8.4): cells 0..31 guest, 32/33 reservations, 34..39 CSRs, 40.. temporaries, 48.. inline cells, 120.. strict cells
-const	src/jolt_mode/mod.rs	MTVAL	38	encoding	J4.4 register-cell map (J3.1, J8.4): cells 0..31 guest, 32/33 reservations, 34..39 CSRs, 40.. temporaries, 48.. inline cells, 120.. strict cells
-const	src/jolt_mode/mod.rs	MTVEC	34	encoding	J4.4 register-cell map (J3.1, J8.4): cells 0..31 guest, 32/33 reservations, 34..39 CSRs, 40.. temporaries, 48.. inline cells, 120.. strict cells
-const	src/jolt_mode/mod.rs	RAM_START	1<<31	limit	J14.3: RAM_START = 2^31 (J4.4)
-const	src/jolt_mode/mod.rs	REG_BITS	7	encoding	J4.4 register-cell map (J3.1, J8.4): cells 0..31 guest, 32/33 reservations, 34..39 CSRs, 40.. temporaries, 48.. inline cells, 120.. strict cells
-const	src/jolt_mode/mod.rs	RES_D	33	encoding	J4.4 register-cell map (J3.1, J8.4): cells 0..31 guest, 32/33 reservations, 34..39 CSRs, 40.. temporaries, 48.. inline cells, 120.. strict cells
-const	src/jolt_mode/mod.rs	RES_W	32	encoding	J4.4 register-cell map (J3.1, J8.4): cells 0..31 guest, 32/33 reservations, 34..39 CSRs, 40.. temporaries, 48.. inline cells, 120.. strict cells
-const	src/jolt_mode/mod.rs	SEPARATOR	b"magnetar/jolt/1"	label	J4.4 spec-version constants; J4.1 identity (magnetar/jolt)
-const	src/jolt_mode/mod.rs	SPEC_VERSION	b"magnetar/jolt"	label	J4.4 spec-version constants; J4.1 identity (magnetar/jolt)
-const	src/jolt_mode/mod.rs	STRICT_S0	120	encoding	J4.4 register-cell map (J3.1, J8.4): cells 0..31 guest, 32/33 reservations, 34..39 CSRs, 40.. temporaries, 48.. inline cells, 120.. strict cells
-const	src/jolt_mode/mod.rs	TEMP_START	40	encoding	J4.4 register-cell map (J3.1, J8.4): cells 0..31 guest, 32/33 reservations, 34..39 CSRs, 40.. temporaries, 48.. inline cells, 120.. strict cells
-const	src/jolt_mode/mod.rs	W_F_MAX	29	limit	J14.1 Π2: w_f <= 29 (window <= 1 GiB)
-const	src/jolt_mode/mod.rs	W_F_MIN	8	limit	J14.1 Π2: 8 <= w_f
-const	src/jolt_mode/stage/dl.rs	DL_A	[Segment::RamAddr,Segment::AccLd,Segment::AccSt]	label	J13.2/J13.3: DL-A/B/C stage tags and claim lists (J4k)
-const	src/jolt_mode/stage/dl.rs	DL_B	[Segment::Xa,Segment::B]	label	J13.2/J13.3: DL-A/B/C stage tags and claim lists (J4k)
-const	src/jolt_mode/stage/dl.rs	DL_C	[Segment::Ra1,Segment::Ra2,Segment::Wa,Segment::ModeGuard,Segment::StaticCause]	label	J13.2/J13.3: DL-A/B/C stage tags and claim lists (J4k)
-const	src/jolt_mode/stage/dl.rs	STAGE_A	crate::jolt_mode::types::tag::DL_A	label	J13.2/J13.3: DL-A/B/C stage tags and claim lists (J4k)
-const	src/jolt_mode/stage/dl.rs	STAGE_B	crate::jolt_mode::types::tag::DL_B	label	J13.2/J13.3: DL-A/B/C stage tags and claim lists (J4k)
-const	src/jolt_mode/stage/dl.rs	STAGE_C	crate::jolt_mode::types::tag::DL_C	label	J13.2/J13.3: DL-A/B/C stage tags and claim lists (J4k)
-const	src/jolt_mode/stage/mblock.rs	DL_M1	[Segment::MP,Segment::MPp,Segment::MHi,Segment::MYn]	label	J13.3: the RV64IMAC protocol's M-block claim lists (DL-M1, DL-M2), kind 1 unchanged
-const	src/jolt_mode/stage/mblock.rs	DL_M2	[Segment::MA,Segment::MB,Segment::MLo,Segment::ME,Segment::MSg]	label	J13.3: the RV64IMAC protocol's M-block claim lists (DL-M1, DL-M2), kind 1 unchanged
-const	src/jolt_mode/stage/spartan.rs	STAGE	crate::jolt_mode::types::tag::SPARTAN	label	J13.2: the Spartan stage's pool tag
-const	src/jolt_mode/table/wvec.rs	ADVICE	12	encoding	J9.1: the kind-1 W fields (flags, modes and shift kinds in J9.1's order)
-const	src/jolt_mode/table/wvec.rs	ANDN	13	encoding	J9.1: the kind-1 W fields (flags, modes and shift kinds in J9.1's order)
-const	src/jolt_mode/table/wvec.rs	BR_EQ	1<<9	encoding	J9.1: the kind-1 W fields (flags, modes and shift kinds in J9.1's order)
-const	src/jolt_mode/table/wvec.rs	BR_INV	1<<11	encoding	J9.1: the kind-1 W fields (flags, modes and shift kinds in J9.1's order)
-const	src/jolt_mode/table/wvec.rs	BR_LT	1<<10	encoding	J9.1: the kind-1 W fields (flags, modes and shift kinds in J9.1's order)
-const	src/jolt_mode/table/wvec.rs	COUNT	14	encoding	J9.1: the kind-1 W fields (flags, modes and shift kinds in J9.1's order)
-const	src/jolt_mode/table/wvec.rs	EBREAK	1<<2	encoding	J9.1: the kind-1 W fields (flags, modes and shift kinds in J9.1's order)
-const	src/jolt_mode/table/wvec.rs	HALT_OK	1<<20	encoding	J9.1: the kind-1 W fields (flags, modes and shift kinds in J9.1's order)
-const	src/jolt_mode/table/wvec.rs	JALR	1<<8	encoding	J9.1: the kind-1 W fields (flags, modes and shift kinds in J9.1's order)
-const	src/jolt_mode/table/wvec.rs	JUMP	1<<7	encoding	J9.1: the kind-1 W fields (flags, modes and shift kinds in J9.1's order)
-const	src/jolt_mode/table/wvec.rs	LAST	1<<3	encoding	J9.1: the kind-1 W fields (flags, modes and shift kinds in J9.1's order)
-const	src/jolt_mode/table/wvec.rs	LD	1<<14	encoding	J9.1: the kind-1 W fields (flags, modes and shift kinds in J9.1's order)
-const	src/jolt_mode/table/wvec.rs	LIVE	1<<0	encoding	J9.1: the kind-1 W fields (flags, modes and shift kinds in J9.1's order)
-const	src/jolt_mode/table/wvec.rs	M1	1<<15	encoding	J9.1: the kind-1 W fields (flags, modes and shift kinds in J9.1's order)
-const	src/jolt_mode/table/wvec.rs	M2	1<<16	encoding	J9.1: the kind-1 W fields (flags, modes and shift kinds in J9.1's order)
-const	src/jolt_mode/table/wvec.rs	M3	1<<17	encoding	J9.1: the kind-1 W fields (flags, modes and shift kinds in J9.1's order)
-const	src/jolt_mode/table/wvec.rs	MEM	1<<12	encoding	J9.1: the kind-1 W fields (flags, modes and shift kinds in J9.1's order)
-const	src/jolt_mode/table/wvec.rs	ODD	1<<19	encoding	J9.1: the kind-1 W fields (flags, modes and shift kinds in J9.1's order)
-const	src/jolt_mode/table/wvec.rs	ROTR	6	encoding	J9.1: the kind-1 W fields (flags, modes and shift kinds in J9.1's order)
-const	src/jolt_mode/table/wvec.rs	ROTRW	7	encoding	J9.1: the kind-1 W fields (flags, modes and shift kinds in J9.1's order)
-const	src/jolt_mode/table/wvec.rs	SGN	1<<6	encoding	J9.1: the kind-1 W fields (flags, modes and shift kinds in J9.1's order)
-const	src/jolt_mode/table/wvec.rs	STORE	1<<13	encoding	J9.1: the kind-1 W fields (flags, modes and shift kinds in J9.1's order)
-const	src/jolt_mode/table/wvec.rs	STRAP	1<<1	encoding	J9.1: the kind-1 W fields (flags, modes and shift kinds in J9.1's order)
-const	src/jolt_mode/table/wvec.rs	SUB	1<<5	encoding	J9.1: the kind-1 W fields (flags, modes and shift kinds in J9.1's order)
-const	src/jolt_mode/table/wvec.rs	USE_IMM	1<<4	encoding	J9.1: the kind-1 W fields (flags, modes and shift kinds in J9.1's order)
-const	src/jolt_mode/table/wvec.rs	XR	1<<18	encoding	J9.1: the kind-1 W fields (flags, modes and shift kinds in J9.1's order)
-const	src/jolt_mode/templates/atomic.rs	NAMED	[RES_W,RES_D,T0,T1,T2,T3]	encoding	J8.3: the cells the RV64A templates name (reservations, temporaries; P5J)
-const	src/jolt_mode/templates/inlines/data.rs	CANON	(10,11,12)	encoding	J11.1: the canonical operands (rs1, rs2, rd) = (x10, x11, x12) of the template data
-const	src/jolt_mode/templates/inlines/data.rs	JSON	include_str!("../../../../data/jolt-inline-templates-44a878f0.json")	data	J4.4 / J11.2: the 27 inline templates at the pin, by digest
-const	src/jolt_mode/templates/inlines/data.rs	KINDS	["rv64.add","rv64.sub","rv64.xor","rv64.or","rv64.and","rv64.andn","rv64.sltu","rv64.addw","rv64.subw","rv64.addi","rv64.xori","rv64.andi","rv64.addiw","rv64.lui","rv64.mul","rv64.mulhu","rv64.mulw","rv64.ld","rv64.sd","jolt.virtual.advice","jolt.virtual.assert_eq","jolt.virtual.assert_lte","jolt.virtual.muli","jolt.virtual.srli","jolt.virtual.srai","jolt.virtual.srliw","jolt.virtual.rotri","jolt.virtual.rotriw","jolt.virtual.xorrot32","jolt.virtual.xorrot24","jolt.virtual.xorrot16","jolt.virtual.xorrot63","jolt.virtual.xorrotw16","jolt.virtual.xorrotw12","jolt.virtual.xorrotw8","jolt.virtual.xorrotw7","jolt.virtual.xorrotw22","jolt.virtual.xorrotw19","jolt.virtual.xorrotw6","jolt.virtual.xorrotl1","jolt.virtual.rev8_w",]	label	J11.2: the row kinds of the template data
-const	src/jolt_mode/templates/inlines/data.rs	KINDS_MORE	["jolt.virtual.zero_extend_word","jolt.virtual.loadw","jolt.virtual.windowmaskw","jolt.virtual.pextsigned"]	label	J11.2: the row kinds of the template data
-const	src/jolt_mode/templates/inlines/data.rs	SHA256	"502968cd780e69ec80e2d913e8d4377758228673829a3a8f1f495ce545b4c520"	data	J4.4 / J11.2: the 27 inline templates at the pin, by digest
-const	src/jolt_mode/templates/inlines/glv.rs	A1	[0xE86C_90E4_9284_EB15,0x3086_D221_A7D4_6BCD]	data	J11.6: the GLV decomposition constants of secp256k1
-const	src/jolt_mode/templates/inlines/glv.rs	A2	[0x57C1_108D_9D44_CFD8,0x14CA_50F7_A8E2_F3F6,1]	data	J11.6: the GLV decomposition constants of secp256k1
-const	src/jolt_mode/templates/inlines/glv.rs	B1	[0x6F54_7FA9_0ABF_E4C3,0xE443_7ED6_010E_8828]	data	J11.6: the GLV decomposition constants of secp256k1
-const	src/jolt_mode/templates/inlines/glv.rs	END_TEMP	128	encoding	J11.6: the GLV template's cells (J3.1 inline cells)
-const	src/jolt_mode/templates/inlines/glv.rs	EXTRA_ADVICE	16	encoding	J11.6: the GLV check's 16 extra advice words per call
-const	src/jolt_mode/templates/inlines/glv.rs	FIRST_TEMP	59	encoding	J11.6: the GLV template's cells (J3.1 inline cells)
-const	src/jolt_mode/templates/inlines/glv.rs	K_CELLS	[55,56,57,58]	encoding	J11.6: the GLV template's cells (J3.1 inline cells)
-const	src/jolt_mode/templates/inlines/glv.rs	N	[0xBFD2_5E8C_D036_4141,0xBAAE_DCE6_AF48_A03B,0xFFFF_FFFF_FFFF_FFFE,0xFFFF_FFFF_FFFF_FFFF]	data	J11.6: the GLV decomposition constants of secp256k1
-const	src/jolt_mode/templates/inlines/glv.rs	WORDS	[49,50,51,52,53,54]	encoding	J11.6: the GLV template's cells (J3.1 inline cells)
-const	src/jolt_mode/templates/inlines/guard.rs	CELL	49	encoding	J11.5: the guard's cell (J3.1 inline cells)
-const	src/jolt_mode/templates/inlines/rows.rs	PIN	"44a878f0748ccb176064312794d95440f525a180"	data	J4.4 / J11.2: Jolt's pin 44a878f0
-const	src/jolt_mode/templates/inlines/strict.rs	CELLS	[120,121,122,123,124,125,126]	encoding	J11.4: the strict blocks' cells 120..126 (J3.1)
-const	src/jolt_mode/templates/inlines/strict.rs	P256_N	[0xF3B9_CAC2_FC63_2551,0xBCE6_FAAD_A717_9E84,u64::MAX,0xFFFF_FFFF_0000_0000]	data	J12.6 / J11.4: the strict blocks' moduli (secp256k1, P-256)
-const	src/jolt_mode/templates/inlines/strict.rs	P256_P	[u64::MAX,0x0000_0000_FFFF_FFFF,0,0xFFFF_FFFF_0000_0001]	data	J12.6 / J11.4: the strict blocks' moduli (secp256k1, P-256)
-const	src/jolt_mode/templates/inlines/strict.rs	SECP_N	[0xBFD2_5E8C_D036_4141,0xBAAE_DCE6_AF48_A03B,0xFFFF_FFFF_FFFF_FFFE,u64::MAX]	data	J12.6 / J11.4: the strict blocks' moduli (secp256k1, P-256)
-const	src/jolt_mode/templates/inlines/strict.rs	SECP_P	[0xFFFF_FFFE_FFFF_FC2F,u64::MAX,u64::MAX,u64::MAX]	data	J12.6 / J11.4: the strict blocks' moduli (secp256k1, P-256)
-const	src/jolt_mode/templates/inlines/translate.rs	FIRST_INLINE_CELL	48	encoding	J11.3 / J3.1: inline cells from 48
-const	src/jolt_mode/templates/system.rs	EBREAK_WORD	0x0010_0073	encoding	J8.5: EBREAK (a self-jump in kind 1)
-const	src/jolt_mode/templates/system.rs	SAME_BITS	(flag::BR_INV<<1)-1	impl	J4g: RV64IMAC and kind-1 flag bits coincide on the shared rows (compile-time check)
-const	src/jolt_mode/templates/system.rs	T0	TEMP_START	encoding	J8 / J3.1: template temporaries from TEMP_START
-const	src/jolt_mode/templates/system.rs	T1	TEMP_START+1	encoding	J8 / J3.1: template temporaries from TEMP_START
-const	src/jolt_mode/templates/system.rs	T2	TEMP_START+2	encoding	J8 / J3.1: template temporaries from TEMP_START
-const	src/jolt_mode/templates/system.rs	T3	TEMP_START+3	encoding	J8 / J3.1: template temporaries from TEMP_START
-const	src/jolt_mode/templates/system.rs	_	assert!(flag::LIVE==kflag::LIVE&&flag::STRAP==kflag::STRAP&&flag::EBREAK==kflag::EBREAK&&flag::LAST==kflag::LAST&&flag::USE_IMM==kflag::USE_IMM&&flag::SUB==kflag::SUB&&flag::SGN==kflag::SGN&&flag::JUMP==kflag::JUMP&&flag::JALR==kflag::JALR&&flag::BR_EQ==kflag::BR_EQ&&flag::BR_LT==kflag::BR_LT&&flag::BR_INV==kflag::BR_INV)	impl	J4g: RV64IMAC and kind-1 flag bits coincide on the shared rows (compile-time check)
-const	src/jolt_mode/templates/traps.rs	CAUSE_ECALL_M	11	encoding	J8.1: mcause 11 on ECALL from M-mode
-const	src/jolt_mode/templates/traps.rs	MSTATUS_READ_ONES	0x1800	encoding	J8.2: mstatus reads MPP = M (bits 11..12)
-const	src/jolt_mode/templates/traps.rs	MSTATUS_WRITABLE	0x88	encoding	J8.2: mstatus keeps MIE and MPIE (bits 3, 7)
-const	src/jolt_mode/templates/traps.rs	NAMED	[MTVEC,MSCRATCH,MEPC,MCAUSE,MTVAL,MSTATUS,T0,T1,T2,T3]	encoding	J8: the cells the trap templates name (P5J)
-const	src/jolt_mode/templates/virt.rs	OPCODE	0x5B	encoding	J12: Jolt's custom opcode 0x5B
-const	src/jolt_mode/testkit.rs	C_HALT	0xa001	test	test kit (J4x honest part, J4.0): encoders and the kit's statement
-const	src/jolt_mode/testkit.rs	HALT	0x0000_006f	test	test kit (J4x honest part, J4.0): encoders and the kit's statement
-const	src/jolt_mode/testkit.rs	MAP	[(flag::LIVE,kflag::LIVE),(flag::STRAP,kflag::STRAP),(flag::EBREAK,kflag::EBREAK),(flag::LAST,kflag::LAST),(flag::USE_IMM,kflag::USE_IMM),(flag::SUB,kflag::SUB),(flag::SGN,kflag::SGN),(flag::JUMP,kflag::JUMP),(flag::JALR,kflag::JALR),(flag::BR_EQ,kflag::BR_EQ),(flag::BR_LT,kflag::BR_LT),(flag::BR_INV,kflag::BR_INV),(flag::MEM,kflag::MEM),(flag::STORE,kflag::STORE),(flag::M1,kflag::M1),(flag::M2,kflag::M2),]	test	test kit (J4x honest part, J4.0): encoders and the kit's statement
-const	src/jolt_mode/testkit.rs	STATEMENT	b"magnetar/jolt/testkit"	test	test kit (J4x honest part, J4.0): encoders and the kit's statement
-const	src/jolt_mode/types.rs	DL_A	"dl_a"	label	J4 plan §2.15 interface 16: the frozen pool tags and their order (J13.2 stage order)
-const	src/jolt_mode/types.rs	DL_B	"dl_b"	label	J4 plan §2.15 interface 16: the frozen pool tags and their order (J13.2 stage order)
-const	src/jolt_mode/types.rs	DL_C	"dl_c"	label	J4 plan §2.15 interface 16: the frozen pool tags and their order (J13.2 stage order)
-const	src/jolt_mode/types.rs	MBLOCK	"mblock"	label	J4 plan §2.15 interface 16: the frozen pool tags and their order (J13.2 stage order)
-const	src/jolt_mode/types.rs	NEXT	"next"	label	J4 plan §2.15 interface 16: the frozen pool tags and their order (J13.2 stage order)
-const	src/jolt_mode/types.rs	ORDER	[SPARTAN,NEXT,ROUTERS,MBLOCK,STORE,RAM,TREES_A,DL_A,DL_B,REGISTER,TREES_B,DL_C,SHOUT]	label	J4 plan §2.15 interface 16: the frozen pool tags and their order (J13.2 stage order)
-const	src/jolt_mode/types.rs	RAM	"ram"	label	J4 plan §2.15 interface 16: the frozen pool tags and their order (J13.2 stage order)
-const	src/jolt_mode/types.rs	REGISTER	"register"	label	J4 plan §2.15 interface 16: the frozen pool tags and their order (J13.2 stage order)
-const	src/jolt_mode/types.rs	ROUTERS	"routers"	label	J4 plan §2.15 interface 16: the frozen pool tags and their order (J13.2 stage order)
-const	src/jolt_mode/types.rs	SHOUT	"shout"	label	J4 plan §2.15 interface 16: the frozen pool tags and their order (J13.2 stage order)
-const	src/jolt_mode/types.rs	SPARTAN	"spartan"	label	J4 plan §2.15 interface 16: the frozen pool tags and their order (J13.2 stage order)
-const	src/jolt_mode/types.rs	STORE	"store"	label	J4 plan §2.15 interface 16: the frozen pool tags and their order (J13.2 stage order)
-const	src/jolt_mode/types.rs	TREES_A	"trees_a"	label	J4 plan §2.15 interface 16: the frozen pool tags and their order (J13.2 stage order)
-const	src/jolt_mode/types.rs	TREES_B	"trees_b"	label	J4 plan §2.15 interface 16: the frozen pool tags and their order (J13.2 stage order)
-bound	src/jolt_mode/trace.rs	d_u >= 3	1	limit	J14.2 S7: 3 <= d_U <= log2 s_U (J7.2)
-const	src/jolt_mode/table/compile.rs	SAME	[(flag::LIVE,kflag::LIVE),(flag::LAST,kflag::LAST),(flag::USE_IMM,kflag::USE_IMM),(flag::SUB,kflag::SUB),(flag::SGN,kflag::SGN),(flag::JUMP,kflag::JUMP),(flag::JALR,kflag::JALR),(flag::BR_EQ,kflag::BR_EQ),(flag::BR_LT,kflag::BR_LT),(flag::BR_INV,kflag::BR_INV),(flag::MEM,kflag::MEM),(flag::STORE,kflag::STORE),(flag::M1,kflag::M1),(flag::M2,kflag::M2),(flag::M3,kflag::M3),]	encoding	J9.1: RV64IMAC flags in kind 1 W positions (J4b1 guest rows)
-const	src/jolt_mode/table/sweep.rs	SHF_ALLOC	2	encoding	J9.2 / J5.3: ELF section flags of decode_elf sweep (System V gABI)
-const	src/jolt_mode/table/sweep.rs	SHF_EXECINSTR	4	encoding	J9.2 / J5.3: ELF section flags of decode_elf sweep (System V gABI)
-const	src/jolt_mode/table/sweep.rs	SHT_NOBITS	8	encoding	J9.2 / J5.3: ELF section types of the admission image (System V gABI)
-const	src/jolt_mode/table/sweep.rs	SHT_PROGBITS	1	encoding	J9.2 / J5.3: ELF section types of the admission image (System V gABI)
-const	src/jolt_mode/table/sweep.rs	TAG_INSTRUCTION_STARTS	b"magnetar/jolt/instruction-starts"	label	J9.2: the instruction-start map digest tag (J4.2 item 2)
-const	src/jolt_mode/table/wvec.rs	MOP_BITS	16	encoding	J9.1: the mop field (16 bits, rom3)
-const	src/jolt_mode/table/wvec.rs	REG_BITS	7	encoding	J9.1 / J3.1: 7-bit register fields (128 cells)
-const	src/jolt_mode/table/wvec.rs	ROM0_BITS	128	encoding	J9.1: rom0 is W bits 0..127
-const	src/jolt_mode/table/wvec.rs	ROM1_COLUMNS	64	encoding	J4.4 answer 2: rom1 is a 64-column block for every w_pc
-const	src/jolt_mode/table/wvec.rs	W_FIELDS_J	[(WFieldJ::Live,"live",Some(1)),(WFieldJ::Strap,"strap",Some(1)),(WFieldJ::Scause,"scause",Some(4)),(WFieldJ::Ebreak,"ebreak",Some(1)),(WFieldJ::Last,"last",Some(1)),(WFieldJ::Ra1,"ra1",Some(REG_BITS)),(WFieldJ::Ra2,"ra2",Some(REG_BITS)),(WFieldJ::Wd,"wd",Some(REG_BITS)),(WFieldJ::UseImm,"use_imm",Some(1)),(WFieldJ::Sub,"sub",Some(1)),(WFieldJ::Sgn,"sgn",Some(1)),(WFieldJ::Jump,"jump",Some(1)),(WFieldJ::Jalr,"jalr",Some(1)),(WFieldJ::BrEq,"br_eq",Some(1)),(WFieldJ::BrLt,"br_lt",Some(1)),(WFieldJ::BrInv,"br_inv",Some(1)),(WFieldJ::Mem,"mem",Some(1)),(WFieldJ::Store,"store",Some(1)),(WFieldJ::Ld,"ld",Some(1)),(WFieldJ::M1,"m1",Some(1)),(WFieldJ::M2,"m2",Some(1)),(WFieldJ::M3,"m3",Some(1)),(WFieldJ::Mode,"mode",Some(kmode::COUNT)),(WFieldJ::Xr,"xr",Some(1)),(WFieldJ::Odd,"odd",Some(1)),(WFieldJ::HaltOk,"halt_ok",Some(1)),(WFieldJ::Imm,"imm",Some(64)),(WFieldJ::Pc4,"pc4",None),(WFieldJ::Target,"target",None),(WFieldJ::Mop,"mop",Some(MOP_BITS)),]	encoding	J9.1: the kind-1 W fields in order with their widths
-bound	src/jolt_mode/table/mod.rs	w_pc <= 16	1	encoding	J9.1 O4: D.pc_hi has w_hi = 0 bits for w_pc <= 16 (the committed PC has 16 + w_hi bits)
-const	src/jolt_mode/advice.rs	CARRIER_VARS	7	encoding	J7 (the advice strings as polynomials over bit variables): a 128-bit carrier has 2^7 bit variables
-const	src/jolt_mode/advice.rs	MIN_D_U	3	limit	J14.2 S7: d_U >= 3, the smallest declared untrusted length (one doubleword, J7.2)
-const	src/jolt_mode/advice.rs	NO_UNTRUSTED	0xFF	encoding	J4.3 item 8: the statement byte of d_U when there is no untrusted string
-const	src/jolt_mode/advice.rs	TRUSTED_ADVICE_TAG	b"magnetar/jolt/trusted-advice"	label	J4.3 item 7: the tag of C_T's digest in the statement (statement_jolt::TAG_TRUSTED_ADVICE)
-const	src/jolt_mode/advice.rs	TRUSTED_SLOT	super::slots::TRUSTED	encoding	J10.1: the trusted-advice slot's id (slots::TRUSTED)
-const	src/jolt_mode/advice.rs	WORD_VARS	6	encoding	J7 (the advice strings as polynomials over bit variables): a doubleword has 2^6 bit variables
-const	src/jolt_mode/keygen.rs	DEFAULT_N_MAX	crate::pcs::seam::N_LIMITasu8	limit	J14.1 Π5: n_max(Π) when the caller gives none = pcs::seam::N_LIMIT (46), the largest n any trace layout describes. Not a certified bound: 46 lies above Akita's certified rows, while Π5 admits n_max only up to the backend's certified rows; open until J4m's certified rows give the backend's bound
-const	src/jolt_mode/keygen.rs	KAT_JSON	br#"{"mem_conf": {"max_input_size": 100, "max_output_size": 4, "max_trusted_advice_size": 0,\n        "max_untrusted_advice_size": 8, "stack_size": 4096, "heap_size": 1048576}}"#	test	keygen.rs w19_tests: the key-generation KAT's program.json (a test fixture)
-const	src/jolt_mode/program_slot.rs	GROUPS	[(ProgGroup::Rom0,7),(ProgGroup::Rom1,6),(ProgGroup::Rom3,4),(ProgGroup::QKind,3),(ProgGroup::QLd,3),(ProgGroup::QSt,2)]	encoding	J9.3: Prog's column groups in placement (tie) order with their log2 column counts c_X
-const	src/jolt_mode/ram/twist1.rs	ADDRESS_LOSS	2	data	J13 (the RV64IMAC protocol, fiat-shamir.md 5.7): RAM Twist's address-round degree loss 2
-const	src/jolt_mode/ram/twist1.rs	CYCLE_LOSS	3	data	J13 (the RV64IMAC protocol, fiat-shamir.md 5.7): RAM Twist's cycle-round degree loss 3
-const	src/jolt_mode/ram/twist1.rs	VAL_LOSS	3	data	J13 (the RV64IMAC protocol, fiat-shamir.md 5.7): RAM Twist's Val-round degree loss 3
-const	src/jolt_mode/ram/twist1/tests.rs	ADV	0..4	test	twist1/tests.rs: the RAM Twist kind-1 tests' toy window and fixtures (a test file)
-const	src/jolt_mode/ram/twist1/tests.rs	CANARY	(40,42)	test	twist1/tests.rs: the RAM Twist kind-1 tests' toy window and fixtures (a test file)
-const	src/jolt_mode/ram/twist1/tests.rs	IMAGE	16	test	twist1/tests.rs: the RAM Twist kind-1 tests' toy window and fixtures (a test file)
-const	src/jolt_mode/ram/twist1/tests.rs	K_H	56	test	twist1/tests.rs: the RAM Twist kind-1 tests' toy window and fixtures (a test file)
-const	src/jolt_mode/ram/twist1/tests.rs	K_IN	4	test	twist1/tests.rs: the RAM Twist kind-1 tests' toy window and fixtures (a test file)
-const	src/jolt_mode/ram/twist1/tests.rs	K_IOEND	14	test	twist1/tests.rs: the RAM Twist kind-1 tests' toy window and fixtures (a test file)
-const	src/jolt_mode/ram/twist1/tests.rs	K_OUT	8	test	twist1/tests.rs: the RAM Twist kind-1 tests' toy window and fixtures (a test file)
-const	src/jolt_mode/ram/twist1/tests.rs	K_PAN	12	test	twist1/tests.rs: the RAM Twist kind-1 tests' toy window and fixtures (a test file)
-const	src/jolt_mode/ram/twist1/tests.rs	K_RAM	16	test	twist1/tests.rs: the RAM Twist kind-1 tests' toy window and fixtures (a test file)
-const	src/jolt_mode/ram/twist1/tests.rs	K_TERM	13	test	twist1/tests.rs: the RAM Twist kind-1 tests' toy window and fixtures (a test file)
-const	src/jolt_mode/ram/twist1/tests.rs	L	6	test	twist1/tests.rs: the RAM Twist kind-1 tests' toy window and fixtures (a test file)
-const	src/jolt_mode/ram/twist1/tests.rs	N	6	test	twist1/tests.rs: the RAM Twist kind-1 tests' toy window and fixtures (a test file)
-const	src/jolt_mode/ram/twist1/tests.rs	RESTORE	u64::MAX-0x5e	test	twist1/tests.rs: the RAM Twist kind-1 tests' toy window and fixtures (a test file)
-const	src/jolt_mode/ram/twist1/tests.rs	TEXT	(16,20)	test	twist1/tests.rs: the RAM Twist kind-1 tests' toy window and fixtures (a test file)
-const	src/jolt_mode/shout_sparse.rs	STREAM_ABOVE	24	impl	J9.4 (prover memory): above w_f = 24 address variables the value tables are streamed, not materialized
-const	src/jolt_mode/sites.rs	P_FP	u128::MAX-(1u128<<32)+22_538	data	fpcheck's prime field F_p (the FS-site census's checker field; not a protocol field)
-const	src/jolt_mode/slots.rs	PROGRAM	SlotId(2)	encoding	J10.1: the program slot's id (trace 0, trusted advice 1, program 2)
-const	src/jolt_mode/slots.rs	TRUSTED	SlotId(1)	encoding	J10.1: the trusted-advice slot's id (trace 0, trusted advice 1, program 2)
-const	src/jolt_mode/stage/dl.rs	DL_B_PRODUCERS	[crate::jolt_mode::types::tag::SPARTAN,crate::jolt_mode::types::tag::ROUTERS,crate::jolt_mode::types::tag::TREES_A,crate::jolt_mode::types::tag::DL_A,]	label	J13.2: the producers whose claims on xa and b DL-B takes (Spartan, the Routers, Trees A, DL-A)
-const	src/jolt_mode/stage/next.rs	PC_HI	"c0.state.pc_hi"	label	J9.1: D.pc_hi's z block in the kind-1 CPU circuit (J4k's segment name c0.state.pc_hi)
-const	src/jolt_mode/stage/next.rs	SEGMENTS	[Segment::NextPc,Segment::NextPcHi,Segment::NextCause,Segment::NextHalt]	label	J9.1 / J13.3: the virtual segments Next takes, in mu's order
-const	src/jolt_mode/stage/shout.rs	G_ROUND	1	data	J13 (the RV64IMAC protocol, fiat-shamir.md): grinding bits of each Shout round (degree 2, loss 2), as RV64IMAC's Shout
-const	src/jolt_mode/stage/shout.rs	SEGMENTS	[Segment::Rom0,Segment::Rom1,Segment::Rom3,Segment::QKind,Segment::QLd,Segment::QSt]	label	J9.1: the segments Shout takes from the pool (kind 1 has no rom2 block)
-const	src/jolt_mode/stage/shout.rs	STREAM_BLOCK	12	impl	J9.4 (prover memory): the streamed blocks' least log size (2^12 rows)
-bound	src/jolt_mode/advice.rs	l > 63	1	impl	J7: a carrier index fits in 64 bits (the string's log length l <= 63) before the shifts
-bound	src/jolt_mode/advice.rs	s_t < 8	1	limit	J14.1 Π4: s_T is 0 or a power of two >= 8 (one doubleword)
-bound	src/jolt_mode/advice.rs	s_u >= 8	1	limit	J14.2 S7: d_U <= log2 s_U for s_U a power of two >= 8
-bound	src/jolt_mode/keygen.rs	1 << 20	1	test	keygen.rs w19_tests: the KAT's heap_size (a test fixture)
-bound	src/jolt_mode/program_slot/committed_tests.rs	1 << 20	1	test	committed_tests.rs long_program: the I-type immediate 1 (bits 20..31) of `addi x7, x0, 1` in the generated test program (a test fixture)
-bound	src/jolt_mode/program_slot/committed_tests.rs	1 << 22	1	test	committed_tests.rs keygen_at_the_large_shape: 2^(n_P − 7) carriers for the generated w_f = 21 program (n_P = 29), above which the committed carriers are zero (a test assertion)
-bound	src/jolt_mode/ram/mod.rs	n < 64	1	impl	J6.5: a run of window indices lies in {0,1}^n with n < 64 (a u64 index)
-bound	src/jolt_mode/ram/twist1.rs	n <= 24	1	impl	RAM Twist kind 1's dense reference prover (tests and the definition of the bytes): L + n <= 24
-bound	src/jolt_mode/ram/window.rs	k_h > 1u64	1	limit	J14.1 Π4: the window spans at most 2^32 doublewords (k_h <= 2^L_MAX, L <= 32)
-bound	src/jolt_mode/shout_sparse.rs	1 << 31	1	impl	J9.1: a fetch address is below 2^31 (w_pc <= 30 bits, packed in u32 pairs)
-bound	src/jolt_mode/sites.rs	n > 0	2	test	sites.rs: the FS-site census recorder forwards only non-empty receives and challenges (a checker)
-bound	src/jolt_mode/slots.rs	w_pc > 16	1	encoding	J9.1 O4: D.pc_hi has w_hi = 0 bits for w_pc <= 16, else 2^ceil(log2(w_pc - 16))
-bound	src/jolt_mode/stage/shout.rs	n < 2	1	impl	J9.4: Shout's prover needs T = 2^n >= 4 cycles (n >= 2, every claim point of length n)
+const	src/prover/assemble.rs	BLOCK	1<<18	impl	G5 M4: cycles per block of the streamed witness (RunWitnessBuilder: 4,096 chunks of the planes filled in parallel); no protocol meaning
+const	src/prover/assemble.rs	EXECUTOR_STACK_BYTES	crate::workers::WORKER_STACK_BYTES	impl	P1 step 3c: the stack of the pipelined witness pass's executor thread (the prover pool's 64 MiB); no protocol meaning
+const	src/prover/assemble.rs	HANDOFF	1<<14	impl	P1 step 3: cycles per hand-off from the executor to the witness builder (2 MiB); no protocol meaning
+const	src/prover/assemble.rs	IN_FLIGHT	2*BLOCK/HANDOFF	impl	P1 step 3: hand-offs in flight (two blocks' worth, so the executor runs while the builder flushes a block); no protocol meaning
+const	src/prover/assemble.rs	RUN	1<<12	impl	P1 step 1: cycles per parallel run of the streamed witness's trace and RAM columns (fill_columns); no protocol meaning
+const	src/prover/circuit.rs	CONSUMERS	["mosaic_cpu_without_U","mosaic_cpu_with_U","dl_a","dl_c","shout","program_slot","trusted_advice_slot"]	label	J13.3: the claim-manifest consumers (ledger-jolt.json claim_lists keys)
+const	src/prover/exec.rs	CODE_BASE	RAM_START	layout	J9.1: code_base = RAM_START (pc_F = pc - code_base)
+const	src/prover/exec.rs	PAGE	1<<PAGE_BITS	impl	J4x: the executor's window RAM is paged (4 KiB pages allocated on write); no protocol meaning
+const	src/prover/exec.rs	PAGE_BITS	12	impl	J4x: the executor's window RAM is paged (4 KiB pages allocated on write); no protocol meaning
+const	src/prover/mod.rs	COUNT	128	limit	J14.3: 128 register cells (J8.4)
+const	src/prover/mod.rs	EEI_KIND	1	encoding	J4.1: Jolt EEI byte in the parameter-set identity
+const	src/prover/mod.rs	FULL_MODE_MAX_IMAGE_WORDS	1<<13	limit	J14.1 Π7 (J9, J4 plan §5.1): mode 0 needs an image of <= 2^13 doublewords
+const	src/prover/mod.rs	FULL_MODE_MAX_W_F	15	limit	J14.1 Π7 (J9, J4 plan §5.1): mode 0 needs w_f <= 15
+const	src/prover/mod.rs	GUEST_END	32	encoding	J4.4 register-cell map (J3.1, J8.4): cells 0..31 guest, 32/33 reservations, 34..39 CSRs, 40.. temporaries, 48.. inline cells, 120.. strict cells
+const	src/prover/mod.rs	INLINE_START	48	encoding	J4.4 register-cell map (J3.1, J8.4): cells 0..31 guest, 32/33 reservations, 34..39 CSRs, 40.. temporaries, 48.. inline cells, 120.. strict cells
+const	src/prover/mod.rs	L_MAX	32	limit	J14.3: L in [17, 32]
+const	src/prover/mod.rs	L_MIN	17	limit	J14.3: L in [17, 32] (17: Trees A's D = 32 group)
+const	src/prover/mod.rs	MAX_SEQ	3_310	limit	J4.4: MAX_SEQ = 3,310 (J9 P4J.5; NTT64_I32_POINTWISE_DOT6 has 3,311 rows)
+const	src/prover/mod.rs	MCAUSE	37	encoding	J4.4 register-cell map (J3.1, J8.4): cells 0..31 guest, 32/33 reservations, 34..39 CSRs, 40.. temporaries, 48.. inline cells, 120.. strict cells
+const	src/prover/mod.rs	MEPC	36	encoding	J4.4 register-cell map (J3.1, J8.4): cells 0..31 guest, 32/33 reservations, 34..39 CSRs, 40.. temporaries, 48.. inline cells, 120.. strict cells
+const	src/prover/mod.rs	MSCRATCH	35	encoding	J4.4 register-cell map (J3.1, J8.4): cells 0..31 guest, 32/33 reservations, 34..39 CSRs, 40.. temporaries, 48.. inline cells, 120.. strict cells
+const	src/prover/mod.rs	MSTATUS	39	encoding	J4.4 register-cell map (J3.1, J8.4): cells 0..31 guest, 32/33 reservations, 34..39 CSRs, 40.. temporaries, 48.. inline cells, 120.. strict cells
+const	src/prover/mod.rs	MTVAL	38	encoding	J4.4 register-cell map (J3.1, J8.4): cells 0..31 guest, 32/33 reservations, 34..39 CSRs, 40.. temporaries, 48.. inline cells, 120.. strict cells
+const	src/prover/mod.rs	MTVEC	34	encoding	J4.4 register-cell map (J3.1, J8.4): cells 0..31 guest, 32/33 reservations, 34..39 CSRs, 40.. temporaries, 48.. inline cells, 120.. strict cells
+const	src/prover/mod.rs	RAM_START	1<<31	limit	J14.3: RAM_START = 2^31 (J4.4)
+const	src/prover/mod.rs	REG_BITS	7	encoding	J4.4 register-cell map (J3.1, J8.4): cells 0..31 guest, 32/33 reservations, 34..39 CSRs, 40.. temporaries, 48.. inline cells, 120.. strict cells
+const	src/prover/mod.rs	RES_D	33	encoding	J4.4 register-cell map (J3.1, J8.4): cells 0..31 guest, 32/33 reservations, 34..39 CSRs, 40.. temporaries, 48.. inline cells, 120.. strict cells
+const	src/prover/mod.rs	RES_W	32	encoding	J4.4 register-cell map (J3.1, J8.4): cells 0..31 guest, 32/33 reservations, 34..39 CSRs, 40.. temporaries, 48.. inline cells, 120.. strict cells
+const	src/prover/mod.rs	SEPARATOR	b"magnetar/jolt/1"	label	J4.4 spec-version constants; J4.1 identity (magnetar/jolt)
+const	src/prover/mod.rs	SPEC_VERSION	b"magnetar/jolt"	label	J4.4 spec-version constants; J4.1 identity (magnetar/jolt)
+const	src/prover/mod.rs	STRICT_S0	120	encoding	J4.4 register-cell map (J3.1, J8.4): cells 0..31 guest, 32/33 reservations, 34..39 CSRs, 40.. temporaries, 48.. inline cells, 120.. strict cells
+const	src/prover/mod.rs	TEMP_START	40	encoding	J4.4 register-cell map (J3.1, J8.4): cells 0..31 guest, 32/33 reservations, 34..39 CSRs, 40.. temporaries, 48.. inline cells, 120.. strict cells
+const	src/prover/mod.rs	W_F_MAX	29	limit	J14.1 Π2: w_f <= 29 (window <= 1 GiB)
+const	src/prover/mod.rs	W_F_MIN	8	limit	J14.1 Π2: 8 <= w_f
+const	src/prover/stage/dl.rs	DL_A	[Segment::RamAddr,Segment::AccLd,Segment::AccSt]	label	J13.2/J13.3: DL-A/B/C stage tags and claim lists (J4k)
+const	src/prover/stage/dl.rs	DL_B	[Segment::Xa,Segment::B]	label	J13.2/J13.3: DL-A/B/C stage tags and claim lists (J4k)
+const	src/prover/stage/dl.rs	DL_C	[Segment::Ra1,Segment::Ra2,Segment::Wa,Segment::ModeGuard,Segment::StaticCause]	label	J13.2/J13.3: DL-A/B/C stage tags and claim lists (J4k)
+const	src/prover/stage/dl.rs	STAGE_A	crate::prover::types::tag::DL_A	label	J13.2/J13.3: DL-A/B/C stage tags and claim lists (J4k)
+const	src/prover/stage/dl.rs	STAGE_B	crate::prover::types::tag::DL_B	label	J13.2/J13.3: DL-A/B/C stage tags and claim lists (J4k)
+const	src/prover/stage/dl.rs	STAGE_C	crate::prover::types::tag::DL_C	label	J13.2/J13.3: DL-A/B/C stage tags and claim lists (J4k)
+const	src/prover/stage/mblock.rs	DL_M1	[Segment::MP,Segment::MPp,Segment::MHi,Segment::MYn]	label	J13.3: the RV64IMAC protocol's M-block claim lists (DL-M1, DL-M2), kind 1 unchanged
+const	src/prover/stage/mblock.rs	DL_M2	[Segment::MA,Segment::MB,Segment::MLo,Segment::ME,Segment::MSg]	label	J13.3: the RV64IMAC protocol's M-block claim lists (DL-M1, DL-M2), kind 1 unchanged
+const	src/prover/stage/spartan.rs	STAGE	crate::prover::types::tag::SPARTAN	label	J13.2: the Spartan stage's pool tag
+const	src/prover/table/wvec.rs	ADVICE	12	encoding	J9.1: the kind-1 W fields (flags, modes and shift kinds in J9.1's order)
+const	src/prover/table/wvec.rs	ANDN	13	encoding	J9.1: the kind-1 W fields (flags, modes and shift kinds in J9.1's order)
+const	src/prover/table/wvec.rs	BR_EQ	1<<9	encoding	J9.1: the kind-1 W fields (flags, modes and shift kinds in J9.1's order)
+const	src/prover/table/wvec.rs	BR_INV	1<<11	encoding	J9.1: the kind-1 W fields (flags, modes and shift kinds in J9.1's order)
+const	src/prover/table/wvec.rs	BR_LT	1<<10	encoding	J9.1: the kind-1 W fields (flags, modes and shift kinds in J9.1's order)
+const	src/prover/table/wvec.rs	COUNT	14	encoding	J9.1: the kind-1 W fields (flags, modes and shift kinds in J9.1's order)
+const	src/prover/table/wvec.rs	EBREAK	1<<2	encoding	J9.1: the kind-1 W fields (flags, modes and shift kinds in J9.1's order)
+const	src/prover/table/wvec.rs	HALT_OK	1<<20	encoding	J9.1: the kind-1 W fields (flags, modes and shift kinds in J9.1's order)
+const	src/prover/table/wvec.rs	JALR	1<<8	encoding	J9.1: the kind-1 W fields (flags, modes and shift kinds in J9.1's order)
+const	src/prover/table/wvec.rs	JUMP	1<<7	encoding	J9.1: the kind-1 W fields (flags, modes and shift kinds in J9.1's order)
+const	src/prover/table/wvec.rs	LAST	1<<3	encoding	J9.1: the kind-1 W fields (flags, modes and shift kinds in J9.1's order)
+const	src/prover/table/wvec.rs	LD	1<<14	encoding	J9.1: the kind-1 W fields (flags, modes and shift kinds in J9.1's order)
+const	src/prover/table/wvec.rs	LIVE	1<<0	encoding	J9.1: the kind-1 W fields (flags, modes and shift kinds in J9.1's order)
+const	src/prover/table/wvec.rs	M1	1<<15	encoding	J9.1: the kind-1 W fields (flags, modes and shift kinds in J9.1's order)
+const	src/prover/table/wvec.rs	M2	1<<16	encoding	J9.1: the kind-1 W fields (flags, modes and shift kinds in J9.1's order)
+const	src/prover/table/wvec.rs	M3	1<<17	encoding	J9.1: the kind-1 W fields (flags, modes and shift kinds in J9.1's order)
+const	src/prover/table/wvec.rs	MEM	1<<12	encoding	J9.1: the kind-1 W fields (flags, modes and shift kinds in J9.1's order)
+const	src/prover/table/wvec.rs	ODD	1<<19	encoding	J9.1: the kind-1 W fields (flags, modes and shift kinds in J9.1's order)
+const	src/prover/table/wvec.rs	ROTR	6	encoding	J9.1: the kind-1 W fields (flags, modes and shift kinds in J9.1's order)
+const	src/prover/table/wvec.rs	ROTRW	7	encoding	J9.1: the kind-1 W fields (flags, modes and shift kinds in J9.1's order)
+const	src/prover/table/wvec.rs	SGN	1<<6	encoding	J9.1: the kind-1 W fields (flags, modes and shift kinds in J9.1's order)
+const	src/prover/table/wvec.rs	STORE	1<<13	encoding	J9.1: the kind-1 W fields (flags, modes and shift kinds in J9.1's order)
+const	src/prover/table/wvec.rs	STRAP	1<<1	encoding	J9.1: the kind-1 W fields (flags, modes and shift kinds in J9.1's order)
+const	src/prover/table/wvec.rs	SUB	1<<5	encoding	J9.1: the kind-1 W fields (flags, modes and shift kinds in J9.1's order)
+const	src/prover/table/wvec.rs	USE_IMM	1<<4	encoding	J9.1: the kind-1 W fields (flags, modes and shift kinds in J9.1's order)
+const	src/prover/table/wvec.rs	XR	1<<18	encoding	J9.1: the kind-1 W fields (flags, modes and shift kinds in J9.1's order)
+const	src/prover/templates/atomic.rs	NAMED	[RES_W,RES_D,T0,T1,T2,T3]	encoding	J8.3: the cells the RV64A templates name (reservations, temporaries; P5J)
+const	src/prover/templates/inlines/data.rs	CANON	(10,11,12)	encoding	J11.1: the canonical operands (rs1, rs2, rd) = (x10, x11, x12) of the template data
+const	src/prover/templates/inlines/data.rs	JSON	include_str!("../../../../data/jolt-inline-templates-44a878f0.json")	data	J4.4 / J11.2: the 27 inline templates at the pin, by digest
+const	src/prover/templates/inlines/data.rs	KINDS	["rv64.add","rv64.sub","rv64.xor","rv64.or","rv64.and","rv64.andn","rv64.sltu","rv64.addw","rv64.subw","rv64.addi","rv64.xori","rv64.andi","rv64.addiw","rv64.lui","rv64.mul","rv64.mulhu","rv64.mulw","rv64.ld","rv64.sd","jolt.virtual.advice","jolt.virtual.assert_eq","jolt.virtual.assert_lte","jolt.virtual.muli","jolt.virtual.srli","jolt.virtual.srai","jolt.virtual.srliw","jolt.virtual.rotri","jolt.virtual.rotriw","jolt.virtual.xorrot32","jolt.virtual.xorrot24","jolt.virtual.xorrot16","jolt.virtual.xorrot63","jolt.virtual.xorrotw16","jolt.virtual.xorrotw12","jolt.virtual.xorrotw8","jolt.virtual.xorrotw7","jolt.virtual.xorrotw22","jolt.virtual.xorrotw19","jolt.virtual.xorrotw6","jolt.virtual.xorrotl1","jolt.virtual.rev8_w",]	label	J11.2: the row kinds of the template data
+const	src/prover/templates/inlines/data.rs	KINDS_MORE	["jolt.virtual.zero_extend_word","jolt.virtual.loadw","jolt.virtual.windowmaskw","jolt.virtual.pextsigned"]	label	J11.2: the row kinds of the template data
+const	src/prover/templates/inlines/data.rs	SHA256	"502968cd780e69ec80e2d913e8d4377758228673829a3a8f1f495ce545b4c520"	data	J4.4 / J11.2: the 27 inline templates at the pin, by digest
+const	src/prover/templates/inlines/glv.rs	A1	[0xE86C_90E4_9284_EB15,0x3086_D221_A7D4_6BCD]	data	J11.6: the GLV decomposition constants of secp256k1
+const	src/prover/templates/inlines/glv.rs	A2	[0x57C1_108D_9D44_CFD8,0x14CA_50F7_A8E2_F3F6,1]	data	J11.6: the GLV decomposition constants of secp256k1
+const	src/prover/templates/inlines/glv.rs	B1	[0x6F54_7FA9_0ABF_E4C3,0xE443_7ED6_010E_8828]	data	J11.6: the GLV decomposition constants of secp256k1
+const	src/prover/templates/inlines/glv.rs	END_TEMP	128	encoding	J11.6: the GLV template's cells (J3.1 inline cells)
+const	src/prover/templates/inlines/glv.rs	EXTRA_ADVICE	16	encoding	J11.6: the GLV check's 16 extra advice words per call
+const	src/prover/templates/inlines/glv.rs	FIRST_TEMP	59	encoding	J11.6: the GLV template's cells (J3.1 inline cells)
+const	src/prover/templates/inlines/glv.rs	K_CELLS	[55,56,57,58]	encoding	J11.6: the GLV template's cells (J3.1 inline cells)
+const	src/prover/templates/inlines/glv.rs	N	[0xBFD2_5E8C_D036_4141,0xBAAE_DCE6_AF48_A03B,0xFFFF_FFFF_FFFF_FFFE,0xFFFF_FFFF_FFFF_FFFF]	data	J11.6: the GLV decomposition constants of secp256k1
+const	src/prover/templates/inlines/glv.rs	WORDS	[49,50,51,52,53,54]	encoding	J11.6: the GLV template's cells (J3.1 inline cells)
+const	src/prover/templates/inlines/guard.rs	CELL	49	encoding	J11.5: the guard's cell (J3.1 inline cells)
+const	src/prover/templates/inlines/rows.rs	PIN	"44a878f0748ccb176064312794d95440f525a180"	data	J4.4 / J11.2: Jolt's pin 44a878f0
+const	src/prover/templates/inlines/strict.rs	CELLS	[120,121,122,123,124,125,126]	encoding	J11.4: the strict blocks' cells 120..126 (J3.1)
+const	src/prover/templates/inlines/strict.rs	P256_N	[0xF3B9_CAC2_FC63_2551,0xBCE6_FAAD_A717_9E84,u64::MAX,0xFFFF_FFFF_0000_0000]	data	J12.6 / J11.4: the strict blocks' moduli (secp256k1, P-256)
+const	src/prover/templates/inlines/strict.rs	P256_P	[u64::MAX,0x0000_0000_FFFF_FFFF,0,0xFFFF_FFFF_0000_0001]	data	J12.6 / J11.4: the strict blocks' moduli (secp256k1, P-256)
+const	src/prover/templates/inlines/strict.rs	SECP_N	[0xBFD2_5E8C_D036_4141,0xBAAE_DCE6_AF48_A03B,0xFFFF_FFFF_FFFF_FFFE,u64::MAX]	data	J12.6 / J11.4: the strict blocks' moduli (secp256k1, P-256)
+const	src/prover/templates/inlines/strict.rs	SECP_P	[0xFFFF_FFFE_FFFF_FC2F,u64::MAX,u64::MAX,u64::MAX]	data	J12.6 / J11.4: the strict blocks' moduli (secp256k1, P-256)
+const	src/prover/templates/inlines/translate.rs	FIRST_INLINE_CELL	48	encoding	J11.3 / J3.1: inline cells from 48
+const	src/prover/templates/system.rs	EBREAK_WORD	0x0010_0073	encoding	J8.5: EBREAK (a self-jump in kind 1)
+const	src/prover/templates/system.rs	SAME_BITS	(flag::BR_INV<<1)-1	impl	J4g: RV64IMAC and kind-1 flag bits coincide on the shared rows (compile-time check)
+const	src/prover/templates/system.rs	T0	TEMP_START	encoding	J8 / J3.1: template temporaries from TEMP_START
+const	src/prover/templates/system.rs	T1	TEMP_START+1	encoding	J8 / J3.1: template temporaries from TEMP_START
+const	src/prover/templates/system.rs	T2	TEMP_START+2	encoding	J8 / J3.1: template temporaries from TEMP_START
+const	src/prover/templates/system.rs	T3	TEMP_START+3	encoding	J8 / J3.1: template temporaries from TEMP_START
+const	src/prover/templates/system.rs	_	assert!(flag::LIVE==kflag::LIVE&&flag::STRAP==kflag::STRAP&&flag::EBREAK==kflag::EBREAK&&flag::LAST==kflag::LAST&&flag::USE_IMM==kflag::USE_IMM&&flag::SUB==kflag::SUB&&flag::SGN==kflag::SGN&&flag::JUMP==kflag::JUMP&&flag::JALR==kflag::JALR&&flag::BR_EQ==kflag::BR_EQ&&flag::BR_LT==kflag::BR_LT&&flag::BR_INV==kflag::BR_INV)	impl	J4g: RV64IMAC and kind-1 flag bits coincide on the shared rows (compile-time check)
+const	src/prover/templates/traps.rs	CAUSE_ECALL_M	11	encoding	J8.1: mcause 11 on ECALL from M-mode
+const	src/prover/templates/traps.rs	MSTATUS_READ_ONES	0x1800	encoding	J8.2: mstatus reads MPP = M (bits 11..12)
+const	src/prover/templates/traps.rs	MSTATUS_WRITABLE	0x88	encoding	J8.2: mstatus keeps MIE and MPIE (bits 3, 7)
+const	src/prover/templates/traps.rs	NAMED	[MTVEC,MSCRATCH,MEPC,MCAUSE,MTVAL,MSTATUS,T0,T1,T2,T3]	encoding	J8: the cells the trap templates name (P5J)
+const	src/prover/templates/virt.rs	OPCODE	0x5B	encoding	J12: Jolt's custom opcode 0x5B
+const	src/prover/testkit.rs	C_HALT	0xa001	test	test kit (J4x honest part, J4.0): encoders and the kit's statement
+const	src/prover/testkit.rs	HALT	0x0000_006f	test	test kit (J4x honest part, J4.0): encoders and the kit's statement
+const	src/prover/testkit.rs	MAP	[(flag::LIVE,kflag::LIVE),(flag::STRAP,kflag::STRAP),(flag::EBREAK,kflag::EBREAK),(flag::LAST,kflag::LAST),(flag::USE_IMM,kflag::USE_IMM),(flag::SUB,kflag::SUB),(flag::SGN,kflag::SGN),(flag::JUMP,kflag::JUMP),(flag::JALR,kflag::JALR),(flag::BR_EQ,kflag::BR_EQ),(flag::BR_LT,kflag::BR_LT),(flag::BR_INV,kflag::BR_INV),(flag::MEM,kflag::MEM),(flag::STORE,kflag::STORE),(flag::M1,kflag::M1),(flag::M2,kflag::M2),]	test	test kit (J4x honest part, J4.0): encoders and the kit's statement
+const	src/prover/testkit.rs	STATEMENT	b"magnetar/jolt/testkit"	test	test kit (J4x honest part, J4.0): encoders and the kit's statement
+const	src/prover/types.rs	DL_A	"dl_a"	label	J4 plan §2.15 interface 16: the frozen pool tags and their order (J13.2 stage order)
+const	src/prover/types.rs	DL_B	"dl_b"	label	J4 plan §2.15 interface 16: the frozen pool tags and their order (J13.2 stage order)
+const	src/prover/types.rs	DL_C	"dl_c"	label	J4 plan §2.15 interface 16: the frozen pool tags and their order (J13.2 stage order)
+const	src/prover/types.rs	MBLOCK	"mblock"	label	J4 plan §2.15 interface 16: the frozen pool tags and their order (J13.2 stage order)
+const	src/prover/types.rs	NEXT	"next"	label	J4 plan §2.15 interface 16: the frozen pool tags and their order (J13.2 stage order)
+const	src/prover/types.rs	ORDER	[SPARTAN,NEXT,ROUTERS,MBLOCK,STORE,RAM,TREES_A,DL_A,DL_B,REGISTER,TREES_B,DL_C,SHOUT]	label	J4 plan §2.15 interface 16: the frozen pool tags and their order (J13.2 stage order)
+const	src/prover/types.rs	RAM	"ram"	label	J4 plan §2.15 interface 16: the frozen pool tags and their order (J13.2 stage order)
+const	src/prover/types.rs	REGISTER	"register"	label	J4 plan §2.15 interface 16: the frozen pool tags and their order (J13.2 stage order)
+const	src/prover/types.rs	ROUTERS	"routers"	label	J4 plan §2.15 interface 16: the frozen pool tags and their order (J13.2 stage order)
+const	src/prover/types.rs	SHOUT	"shout"	label	J4 plan §2.15 interface 16: the frozen pool tags and their order (J13.2 stage order)
+const	src/prover/types.rs	SPARTAN	"spartan"	label	J4 plan §2.15 interface 16: the frozen pool tags and their order (J13.2 stage order)
+const	src/prover/types.rs	STORE	"store"	label	J4 plan §2.15 interface 16: the frozen pool tags and their order (J13.2 stage order)
+const	src/prover/types.rs	TREES_A	"trees_a"	label	J4 plan §2.15 interface 16: the frozen pool tags and their order (J13.2 stage order)
+const	src/prover/types.rs	TREES_B	"trees_b"	label	J4 plan §2.15 interface 16: the frozen pool tags and their order (J13.2 stage order)
+bound	src/prover/trace.rs	d_u >= 3	1	limit	J14.2 S7: 3 <= d_U <= log2 s_U (J7.2)
+const	src/prover/table/compile.rs	SAME	[(flag::LIVE,kflag::LIVE),(flag::LAST,kflag::LAST),(flag::USE_IMM,kflag::USE_IMM),(flag::SUB,kflag::SUB),(flag::SGN,kflag::SGN),(flag::JUMP,kflag::JUMP),(flag::JALR,kflag::JALR),(flag::BR_EQ,kflag::BR_EQ),(flag::BR_LT,kflag::BR_LT),(flag::BR_INV,kflag::BR_INV),(flag::MEM,kflag::MEM),(flag::STORE,kflag::STORE),(flag::M1,kflag::M1),(flag::M2,kflag::M2),(flag::M3,kflag::M3),]	encoding	J9.1: RV64IMAC flags in kind 1 W positions (J4b1 guest rows)
+const	src/prover/table/sweep.rs	SHF_ALLOC	2	encoding	J9.2 / J5.3: ELF section flags of decode_elf sweep (System V gABI)
+const	src/prover/table/sweep.rs	SHF_EXECINSTR	4	encoding	J9.2 / J5.3: ELF section flags of decode_elf sweep (System V gABI)
+const	src/prover/table/sweep.rs	SHT_NOBITS	8	encoding	J9.2 / J5.3: ELF section types of the admission image (System V gABI)
+const	src/prover/table/sweep.rs	SHT_PROGBITS	1	encoding	J9.2 / J5.3: ELF section types of the admission image (System V gABI)
+const	src/prover/table/sweep.rs	TAG_INSTRUCTION_STARTS	b"magnetar/jolt/instruction-starts"	label	J9.2: the instruction-start map digest tag (J4.2 item 2)
+const	src/prover/table/wvec.rs	MOP_BITS	16	encoding	J9.1: the mop field (16 bits, rom3)
+const	src/prover/table/wvec.rs	REG_BITS	7	encoding	J9.1 / J3.1: 7-bit register fields (128 cells)
+const	src/prover/table/wvec.rs	ROM0_BITS	128	encoding	J9.1: rom0 is W bits 0..127
+const	src/prover/table/wvec.rs	ROM1_COLUMNS	64	encoding	J4.4 answer 2: rom1 is a 64-column block for every w_pc
+const	src/prover/table/wvec.rs	W_FIELDS_J	[(WFieldJ::Live,"live",Some(1)),(WFieldJ::Strap,"strap",Some(1)),(WFieldJ::Scause,"scause",Some(4)),(WFieldJ::Ebreak,"ebreak",Some(1)),(WFieldJ::Last,"last",Some(1)),(WFieldJ::Ra1,"ra1",Some(REG_BITS)),(WFieldJ::Ra2,"ra2",Some(REG_BITS)),(WFieldJ::Wd,"wd",Some(REG_BITS)),(WFieldJ::UseImm,"use_imm",Some(1)),(WFieldJ::Sub,"sub",Some(1)),(WFieldJ::Sgn,"sgn",Some(1)),(WFieldJ::Jump,"jump",Some(1)),(WFieldJ::Jalr,"jalr",Some(1)),(WFieldJ::BrEq,"br_eq",Some(1)),(WFieldJ::BrLt,"br_lt",Some(1)),(WFieldJ::BrInv,"br_inv",Some(1)),(WFieldJ::Mem,"mem",Some(1)),(WFieldJ::Store,"store",Some(1)),(WFieldJ::Ld,"ld",Some(1)),(WFieldJ::M1,"m1",Some(1)),(WFieldJ::M2,"m2",Some(1)),(WFieldJ::M3,"m3",Some(1)),(WFieldJ::Mode,"mode",Some(kmode::COUNT)),(WFieldJ::Xr,"xr",Some(1)),(WFieldJ::Odd,"odd",Some(1)),(WFieldJ::HaltOk,"halt_ok",Some(1)),(WFieldJ::Imm,"imm",Some(64)),(WFieldJ::Pc4,"pc4",None),(WFieldJ::Target,"target",None),(WFieldJ::Mop,"mop",Some(MOP_BITS)),]	encoding	J9.1: the kind-1 W fields in order with their widths
+bound	src/prover/table/mod.rs	w_pc <= 16	1	encoding	J9.1 O4: D.pc_hi has w_hi = 0 bits for w_pc <= 16 (the committed PC has 16 + w_hi bits)
+const	src/prover/advice.rs	CARRIER_VARS	7	encoding	J7 (the advice strings as polynomials over bit variables): a 128-bit carrier has 2^7 bit variables
+const	src/prover/advice.rs	MIN_D_U	3	limit	J14.2 S7: d_U >= 3, the smallest declared untrusted length (one doubleword, J7.2)
+const	src/prover/advice.rs	NO_UNTRUSTED	0xFF	encoding	J4.3 item 8: the statement byte of d_U when there is no untrusted string
+const	src/prover/advice.rs	TRUSTED_ADVICE_TAG	b"magnetar/jolt/trusted-advice"	label	J4.3 item 7: the tag of C_T's digest in the statement (statement_jolt::TAG_TRUSTED_ADVICE)
+const	src/prover/advice.rs	TRUSTED_SLOT	super::slots::TRUSTED	encoding	J10.1: the trusted-advice slot's id (slots::TRUSTED)
+const	src/prover/advice.rs	WORD_VARS	6	encoding	J7 (the advice strings as polynomials over bit variables): a doubleword has 2^6 bit variables
+const	src/prover/keygen.rs	DEFAULT_N_MAX	crate::pcs::seam::N_LIMITasu8	limit	J14.1 Π5: n_max(Π) when the caller gives none = pcs::seam::N_LIMIT (46), the largest n any trace layout describes. Not a certified bound: 46 lies above Akita's certified rows, while Π5 admits n_max only up to the backend's certified rows; open until J4m's certified rows give the backend's bound
+const	src/prover/program_slot.rs	GROUPS	[(ProgGroup::Rom0,7),(ProgGroup::Rom1,6),(ProgGroup::Rom3,4),(ProgGroup::QKind,3),(ProgGroup::QLd,3),(ProgGroup::QSt,2)]	encoding	J9.3: Prog's column groups in placement (tie) order with their log2 column counts c_X
+const	src/prover/ram/twist1.rs	ADDRESS_LOSS	2	data	J13 (the RV64IMAC protocol, fiat-shamir.md 5.7): RAM Twist's address-round degree loss 2
+const	src/prover/ram/twist1.rs	CYCLE_LOSS	3	data	J13 (the RV64IMAC protocol, fiat-shamir.md 5.7): RAM Twist's cycle-round degree loss 3
+const	src/prover/ram/twist1.rs	VAL_LOSS	3	data	J13 (the RV64IMAC protocol, fiat-shamir.md 5.7): RAM Twist's Val-round degree loss 3
+const	src/prover/shout_sparse.rs	STREAM_ABOVE	24	impl	J9.4 (prover memory): above w_f = 24 address variables the value tables are streamed, not materialized
+const	src/prover/sites.rs	P_FP	u128::MAX-(1u128<<32)+22_538	data	fpcheck's prime field F_p (the FS-site census's checker field; not a protocol field)
+const	src/prover/slots.rs	PROGRAM	SlotId(2)	encoding	J10.1: the program slot's id (trace 0, trusted advice 1, program 2)
+const	src/prover/slots.rs	TRUSTED	SlotId(1)	encoding	J10.1: the trusted-advice slot's id (trace 0, trusted advice 1, program 2)
+const	src/prover/stage/dl.rs	DL_B_PRODUCERS	[crate::prover::types::tag::SPARTAN,crate::prover::types::tag::ROUTERS,crate::prover::types::tag::TREES_A,crate::prover::types::tag::DL_A,]	label	J13.2: the producers whose claims on xa and b DL-B takes (Spartan, the Routers, Trees A, DL-A)
+const	src/prover/stage/next.rs	PC_HI	"c0.state.pc_hi"	label	J9.1: D.pc_hi's z block in the kind-1 CPU circuit (J4k's segment name c0.state.pc_hi)
+const	src/prover/stage/next.rs	SEGMENTS	[Segment::NextPc,Segment::NextPcHi,Segment::NextCause,Segment::NextHalt]	label	J9.1 / J13.3: the virtual segments Next takes, in mu's order
+const	src/prover/stage/shout.rs	G_ROUND	1	data	J13 (the RV64IMAC protocol, fiat-shamir.md): grinding bits of each Shout round (degree 2, loss 2), as RV64IMAC's Shout
+const	src/prover/stage/shout.rs	SEGMENTS	[Segment::Rom0,Segment::Rom1,Segment::Rom3,Segment::QKind,Segment::QLd,Segment::QSt]	label	J9.1: the segments Shout takes from the pool (kind 1 has no rom2 block)
+const	src/prover/stage/shout.rs	STREAM_BLOCK	12	impl	J9.4 (prover memory): the streamed blocks' least log size (2^12 rows)
+bound	src/prover/advice.rs	l > 63	1	impl	J7: a carrier index fits in 64 bits (the string's log length l <= 63) before the shifts
+bound	src/prover/advice.rs	s_t < 8	1	limit	J14.1 Π4: s_T is 0 or a power of two >= 8 (one doubleword)
+bound	src/prover/advice.rs	s_u >= 8	1	limit	J14.2 S7: d_U <= log2 s_U for s_U a power of two >= 8
+bound	src/prover/program_slot/committed_tests.rs	1 << 20	1	test	committed_tests.rs long_program: the I-type immediate 1 (bits 20..31) of `addi x7, x0, 1` in the generated test program (a test fixture)
+bound	src/prover/ram/mod.rs	n < 64	1	impl	J6.5: a run of window indices lies in {0,1}^n with n < 64 (a u64 index)
+bound	src/prover/ram/twist1.rs	n <= 24	1	impl	RAM Twist kind 1's dense reference prover (tests and the definition of the bytes): L + n <= 24
+bound	src/prover/ram/window.rs	k_h > 1u64	1	limit	J14.1 Π4: the window spans at most 2^32 doublewords (k_h <= 2^L_MAX, L <= 32)
+bound	src/prover/shout_sparse.rs	1 << 31	1	impl	J9.1: a fetch address is below 2^31 (w_pc <= 30 bits, packed in u32 pairs)
+bound	src/prover/sites.rs	n > 0	2	test	sites.rs: the FS-site census recorder forwards only non-empty receives and challenges (a checker)
+bound	src/prover/slots.rs	w_pc > 16	1	encoding	J9.1 O4: D.pc_hi has w_hi = 0 bits for w_pc <= 16, else 2^ceil(log2(w_pc - 16))
+bound	src/prover/stage/shout.rs	n < 2	1	impl	J9.4: Shout's prover needs T = 2^n >= 4 cycles (n >= 2, every claim point of length n)
+const	src/prover/program_slot/committed_tests.rs	PER_ROLE_MIXED_KAT	["b2fd7e3e0854273872d221bd6c3fd4bb6a28eed195d2e709533ba9ee1b5dab13","26aec5da7775b859d08e3e240c7549834a2c803d3d99c52a5aa280d5dd812dd5","423226",]	test	WHIR per-role guest proof reference
+const	src/prover/program_slot/committed_tests.rs	PER_ROLE_MIXED_PREFIX	["2debe9a35d9aadacaa77d06b3b1538c705c94b61d830e72b047a5fdde7d09c43","59575","95707d90737e0055679c7a644c679bc9"]	test	WHIR per-role guest proof reference
+const	src/prover/program_slot/committed_tests.rs	PER_ROLE_TRACE_ONLY_PREFIX	["55998f3ab51ea3019593470d1108c9c9f0253f8cef4a5d8d43cbcadd7474ac8d","b2158cd80bd6fbb523aad1f326f54bd77ace13850313da2adc3fe6262f6f507f","57895","4159820a3bdc1faf3e373e713e3dc50a",]	test	WHIR per-role guest proof reference

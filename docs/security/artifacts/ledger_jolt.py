@@ -56,7 +56,7 @@ def cpu_components(w_pc, extra=()):
 
 
 def layout(n, l=0, lp=0, w_pc=16, u_log_bits=None, extra=(), pi=False):
-    """J10.2: the rv64m.md M12 placement rule (sizes descending; ties CPU, M, P.T, U in table order; PI last) on the Jolt-mode
+    """J10.2: the rv64m.md M12 placement rule (sizes descending; ties CPU, M, P.T, U in table order; PI last) on the Jolt
     components. u_log_bits: untrusted advice U of 2^(d+3) bits (J7.2), None without. pi: the RV64IMAC protocol's private input window
     (kind 0 only; kind 1 has none, J6.5)."""
     comps = [(name, bits << n, 0, i) for i, (name, bits) in enumerate(cpu_components(w_pc, extra))]
@@ -102,7 +102,7 @@ def tree_loss(d_log, n):
 
 def frontend_sites(n, l=0, P=0, lp=0, w_f=15, L=RV64IMAC_RAM_L, program=None, ta=None, u_log_bits=None, extra=(),
                    r1=None, registry=None):
-    """The Jolt-mode frontend sites (the program part plus L), from rv64imac.frontend_sites(n, l, P, lp).
+    """The Jolt frontend sites (the program part plus L), from rv64imac.frontend_sites(n, l, P, lp).
 
     program: None (public table, w_f <= 15) or (n_P, m_P): the committed program slot's variable count (log2 of its
     padded bits) and its claim count. ta: None or (n_T, m_T) for the trusted-advice slot (the EEI's claims)."""
@@ -129,7 +129,7 @@ def frontend_sites(n, l=0, P=0, lp=0, w_f=15, L=RV64IMAC_RAM_L, program=None, ta
             assert site["elements"] == 6 and site["loss"] == 4
             if h:
                 site["elements"] = 6 + rv64m.ceil_log2(h)
-                site["note"] = f"the Jolt mode: + {rv64m.ceil_log2(h)} coordinates for D.pc_hi; loss max(4, log2 w_hi, 2) = 4"
+                site["note"] = f"the prover: + {rv64m.ceil_log2(h)} coordinates for D.pc_hi; loss max(4, log2 w_hi, 2) = 4"
             seen["boundary"] += 1
         elif st == "5.7 RAM Twist" and role == "address rounds":
             assert site["multiplicity"] == RV64IMAC_RAM_L
@@ -150,7 +150,7 @@ def frontend_sites(n, l=0, P=0, lp=0, w_f=15, L=RV64IMAC_RAM_L, program=None, ta
         elif st == "5.8 Shout" and role == "address rounds":
             assert site["multiplicity"] == RV64IMAC_SHOUT_ROUNDS
             site["multiplicity"] = w_f
-            site["note"] = f"the Jolt mode: 2^{w_f} rows, fetch index pc'[1:{w_f + 1}]"
+            site["note"] = f"the prover: 2^{w_f} rows, fetch index pc'[1:{w_f + 1}]"
             seen["shout"] += 1
         elif st == "Shout tree":
             if seen["tree"] == 0:
@@ -253,7 +253,7 @@ def c_deltas(lg, n, l, P, lp):
 
 
 def delta_closed_form(n, l, P, lp, w_f, L, program, ta, u_log_bits=None, extra=()):
-    """sigma_L(the Jolt mode, the program part) - sigma_L(the RV64IMAC protocol) at the same (n, l, P, lp), in closed form (B10)."""
+    """sigma_L(the prover, the program part) - sigma_L(the RV64IMAC protocol) at the same (n, l, P, lp), in closed form (B10)."""
     d_s = rv64m.ceil_log2(shout_tree_d(w_f))
     dg = layout(n, l, lp, w_f + 1, u_log_bits, extra)["n_G"] - rv64imac.layout(n, l, lp)["n_G"]
     d_l = rv64m.ceil_log2(L)
@@ -267,7 +267,7 @@ def delta_closed_form(n, l, P, lp, w_f, L, program, ta, u_log_bits=None, extra=(
 
 
 def grinding_delta(n, l, lp, w_f, L, program, ta, u_log_bits=None, extra=()):
-    """Sites with >= 1 grinding bit, Jolt-mode (the program part) minus the RV64IMAC protocol."""
+    """Sites with >= 1 grinding bit, the prover (the program part) minus the RV64IMAC protocol."""
     d_s = rv64m.ceil_log2(shout_tree_d(w_f))
     rounds = lambda d: d * n + d * (d - 1) // 2 + d          # noqa: E731  tree rounds + sigma sites (1 bit)
     dg = layout(n, l, lp, w_f + 1, u_log_bits, extra)["n_G"] - rv64imac.layout(n, l, lp)["n_G"]
@@ -280,7 +280,7 @@ def grinding_delta(n, l, lp, w_f, L, program, ta, u_log_bits=None, extra=()):
 
 
 def check_against_rv64imac(n, l, P, lp, w_f, L, program, ta, u_log_bits=None):
-    """Site for site: the Jolt mode = RV64IMAC outside the changed sites; sigma_L and the grinding count by the closed forms."""
+    """Site for site: the prover = RV64IMAC outside the changed sites; sigma_L and the grinding count by the closed forms."""
     old = rv64imac.frontend_sites(n, l, P=P, lp=lp)
     new = frontend_sites(n, l, P, lp, w_f, L, program, ta, u_log_bits)
     keep = lambda s: not (s["stage"] in ("Shout tree", "7.4 program slot Mosaic", "7.4 trusted-advice slot Mosaic")  # noqa: E731
@@ -1005,10 +1005,10 @@ def main():
     forms_a = closed_forms(reg)
     tables = load_backends()
     backends = backend_rows(pcs, tables)
-    out = dict(version="the Jolt mode: RV64IMAC (ledger_rv64imac.py) with the halfword code table of 2^w_f rows "
+    out = dict(version="the prover: RV64IMAC (ledger_rv64imac.py) with the halfword code table of 2^w_f rows "
                        "(Shout w_f address rounds, D_S = 2^ceil(log2 w_f)), the PC as D.pc + D.pc_hi, the committed "
                        "program slot and the trusted-advice slot reduced by per-slot Mosaics, the RAM size L, and the "
-                       "Jolt-mode layout of G. The EEI registry sites: J6.5 and J8.4, in the entries marked registry; the "
+                       "Jolt layout of G. The EEI registry sites: J6.5 and J8.4, in the entries marked registry; the "
                        "inlines: none (J11/J12: no new site).",
                target="per-query rate L_run/(|C| 2^gate) <= 2^-128 for every squeeze run",
                ranges=dict(w_f=[W_F_MIN, W_F_MAX], public_w_f_max=PUBLIC_W_F_MAX, L=[L_MIN, L_MAX], n=[9, 32]),
@@ -1135,7 +1135,7 @@ def bits_per_cycle_phrase():
 
 
 def check_quotes(out):
-    """J10.5, J13 and fiat-shamir.md "the Jolt mode" quote ledger-jolt.json's figures verbatim (no recomputation)."""
+    """J10.5, J13 and fiat-shamir.md "the prover" quote ledger-jolt.json's figures verbatim (no recomputation)."""
     f, fa, g = out["closed_forms"], out["closed_forms_with_a_registry"], out["grid"]
     point1_n24 = next(e for e in out["shapes"] if e["shape"] == "point1" and e["n"] == 24 and e["l"] == 0 and not e["registry"])
     point1_n24a = next(e for e in out["shapes"] if e["shape"] == "point1" and e["n"] == 24 and e["l"] == 0 and e["registry"])

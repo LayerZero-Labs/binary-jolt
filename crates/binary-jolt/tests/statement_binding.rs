@@ -1,63 +1,78 @@
-//! README 8 items 1-5 without the PCS: a frontend proof made under one statement is rejected
-//! under any other, including changes the frontend's own checks never read (unreachable ROM words,
-//! the circuit manifest digest, the PCS identity).
-use binary_jolt::circuit::Circuit;
-use binary_jolt::frontend::{self, Public, Witness};
-use binary_jolt::rom::Rom;
-use binary_jolt::statement::{PcsIdentity, Statement};
-use binary_jolt::{exec, testkit, twist};
+//! The kind-1 instance binds the PCS identity, circuit, program and public I/O.
+#![cfg(any(feature = "pcs-akita", feature = "pcs-whir", feature = "pcs-flock"))]
 
-const PCS: PcsIdentity = PcsIdentity { protocol: [1; 32], geometry: [2; 32], setup: [3; 32] };
+use binary_jolt::prover::{e2e, frontend, testkit::guest_parts, types::PublicJ};
+use binary_jolt::pcs::{DefaultPcs, Layout, PcsIdentity, PcsKey};
+use binary_jolt::protocol::jt;
 
-fn accepts(public: &Public, pcs: PcsIdentity, narg: &[u8]) -> bool {
-    let mut v = Statement::new(public, pcs).unwrap().verifier(narg);
-    frontend::verify(&mut v, public).and_then(|_| v.finish()).is_ok()
+struct Key(Layout, PcsIdentity);
+impl PcsKey for Key {
+    fn layout(&self) -> Layout {
+        self.0.clone()
+    }
+    fn identity(&self) -> PcsIdentity {
+        self.1
+    }
+}
+
+fn accepts(public: &PublicJ, key: &Key, narg: &[u8]) -> bool {
+    let instance = e2e::instance(key, public).unwrap();
+    let mut v = jt::jolt_verifier(&instance, narg);
+    frontend::verify(&mut v, public).is_ok() && v.finish().is_ok()
 }
 
 #[test]
 fn every_statement_field_is_bound_before_the_first_challenge() {
-    let n = 10;
-    let f = testkit::fixture(n, 0xB1D);
-    let init = exec::Init::eei(&[0; 128], &[0; 128], &[]).unwrap();
-    let pm = twist::ram::public_memory(&init);
-    let private = twist::ram::private_window(&init);
-    let words = f.pack(&private);
-    let public = f.public(&pm);
-    let wit = Witness { stages: f.stages(&private), words: &words };
-    let mut p = Statement::new(&public, PCS).unwrap().prover();
-    frontend::prove(&mut p, &public, &wit).unwrap();
-    let narg = p.narg().to_vec();
-    assert!(accepts(&public, PCS, &narg));
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/jolt-guests/fibonacci");
+    let mut parts = guest_parts::<DefaultPcs>(&dir, None).unwrap();
+    let id = PcsIdentity {
+        protocol: [1; 32],
+        geometry: [2; 32],
+        setup: [3; 32],
+    };
+    let key = Key(parts.slots.pcs.clone(), id);
+    let mut p = jt::jolt_prover(&e2e::instance(&key, &parts.public()).unwrap());
+    frontend::prove(&mut p, &parts.public(), &parts.witness()).unwrap();
+    let narg = p.narg();
+    assert!(accepts(&parts.public(), &key, narg));
 
-    // Item 2: every parameter-set component.
     for i in 0..3 {
-        let mut pcs = PCS;
-        [&mut pcs.protocol, &mut pcs.geometry, &mut pcs.setup][i][31] ^= 0x80;
-        assert!(!accepts(&public, pcs, &narg), "PCS identity component {i}");
+        let mut changed = id;
+        [
+            &mut changed.protocol,
+            &mut changed.geometry,
+            &mut changed.setup,
+        ][i][0] ^= 1;
+        assert!(!accepts(&parts.public(), &Key(key.layout(), changed), narg));
     }
-    let mut renamed = Circuit::ram20();
-    renamed.manifest_digest[0] ^= 1;
-    assert!(!accepts(&Public { circuit: &renamed, ..public }, PCS, &narg), "circuit manifest digest");
-    // the M extension: the M-table manifest (with the image's op set, here none) is part of the circuit digest.
-    let mut mrenamed = Circuit::m_table_for(n, f.rom.m_ops());
-    mrenamed.manifest_digest[0] ^= 1;
-    assert!(!accepts(&Public { mcircuit: &mrenamed, ..public }, PCS, &narg), "M circuit manifest digest");
-    // Item 3: a word past the program that no cycle reads.
-    let mut image = f.rom.words().to_vec();
-    *image.last_mut().unwrap() = 0x0000_0013;
-    let rom = Rom::rv64imc(&image).unwrap();
-    assert!(!accepts(&Public { rom: &rom, ..public }, PCS, &narg), "program image");
-    // Item 4: one more public word, and one changed input byte.
-    let mut extra = pm.clone();
-    extra.push((1 << 19, 5));
-    assert!(!accepts(&Public { public_memory: &extra, ..public }, PCS, &narg), "public memory word");
-    let mut input = [0u8; 128];
-    input[0] = 1;
-    let pm2 = twist::ram::public_memory(&exec::Init::eei(&input, &[0; 128], &[]).unwrap());
-    assert!(!accepts(&Public { public_memory: &pm2, ..public }, PCS, &narg), "public input window");
-    // Item 5.
-    assert!(!accepts(&Public { public_output: public.public_output ^ 1, ..public }, PCS, &narg), "public output");
-    // The bare frontend session (no statement) differs too.
-    let mut v = binary_jolt::protocol::jt::verifier(b"", &narg);
-    assert!(frontend::verify(&mut v, &public).and_then(|_| v.finish()).is_err());
+    parts.params.bitz.r1 = 12;
+    assert!(!accepts(&parts.public(), &key, narg));
+    parts.params.bitz = binary_jolt::bitz::Profile::SHIPPED;
+    parts.circuits.manifest[0] ^= 1;
+    assert!(!accepts(&parts.public(), &key, narg));
+    parts.circuits.manifest[0] ^= 1;
+    parts.key.image_digest.as_mut().unwrap()[0] ^= 1;
+    assert!(!accepts(&parts.public(), &key, narg));
+    parts.key.image_digest.as_mut().unwrap()[0] ^= 1;
+
+    let mutations: [fn(&mut binary_jolt::statement_jolt::JoltStatement); 5] = [
+        |s: &mut binary_jolt::statement_jolt::JoltStatement| s.inputs.push(1),
+        |s| s.outputs.push(1),
+        |s| s.panic = !s.panic,
+        |s| s.trusted_advice = Some([3; 32]),
+        |s| s.d_u = Some(8),
+    ];
+    for mutate in mutations {
+        let mut statement = parts.statement.clone();
+        mutate(&mut statement);
+        assert!(!accepts(
+            &PublicJ {
+                statement: &statement,
+                ..parts.public()
+            },
+            &key,
+            narg
+        ));
+    }
 }

@@ -1,5 +1,5 @@
 //! J4g (plan §4.4: the template lemmas of J8.2 and J8.3): the J8 templates (traps, CSRs, RV64A, EBREAK,
-//! FENCE) as the table builder receives them from the three providers (`jolt_mode::templates::{traps::Traps,
+//! FENCE) as the table builder receives them from the three providers (`prover::templates::{traps::Traps,
 //! atomic::Atomics, system::System}`), against J2's machine, which is the pin's tracer on these instructions
 //! (`jolt_eei::machine::Machine::{ext_exec, csr_op, amo}`); premise P5J; the template premises of J9.2 and J6.3 that
 //! concern the rows themselves.
@@ -16,11 +16,11 @@ use binary_jolt::jolt_eei::layout::{Layout, MemConfig, RAM_START};
 use binary_jolt::jolt_eei::machine::{Device, Machine};
 use binary_jolt::rom::atomic::{AKind, AOp};
 use binary_jolt::rom::{Op, Rom};
-use binary_jolt::jolt_mode::cells;
-use binary_jolt::jolt_mode::table::wvec::{kflag, kmode};
-use binary_jolt::jolt_mode::templates::system::{self as sys, Kind, Row, T0, T3};
-use binary_jolt::jolt_mode::templates::{atomic, traps, Exit, Imm, Provided, Reg, Site, Template, TemplateProvider};
-use binary_jolt::jolt_mode::MAX_SEQ;
+use binary_jolt::prover::cells;
+use binary_jolt::prover::table::wvec::{kflag, kmode};
+use binary_jolt::prover::templates::system::{self as sys, Kind, Row, T0, T3};
+use binary_jolt::prover::templates::{atomic, traps, Exit, Imm, Provided, Reg, Site, Template, TemplateProvider};
+use binary_jolt::prover::MAX_SEQ;
 
 // ---------------------------------------------------------------------------------------------------------------------
 // J2: one instruction
