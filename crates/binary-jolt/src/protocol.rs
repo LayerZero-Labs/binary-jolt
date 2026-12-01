@@ -241,22 +241,21 @@ pub fn verify_rounds<V: VerifierTr + ?Sized>(
 /// nonzero except with probability ~2^-128 per factor; the prover reports `Error::Witness` then.
 pub fn gruen_coeffs(claim: K, pi: K, tau: K, q0: K, q_hi: &[K]) -> Result<Vec<K>> {
     use jolt_algebra::Field;
-    let pi_inv = pi.inverse().ok_or(Error::Witness("zero eq prefix"))?;
-    let tau_inv = tau.inverse().ok_or(Error::Witness("zero tau"))?;
-    // claim = pi * ((1+tau) q(0) + tau q(1))  =>  q(1) = (claim/pi + (1+tau) q0) / tau.
-    let q1_val = (claim * pi_inv + (one() + tau) * q0) * tau_inv;
-    let q1 = q_hi.iter().fold(q1_val + q0, |acc, &c| acc + c);
-    let mut q = Vec::with_capacity(q_hi.len() + 2);
-    q.push(q0);
-    q.push(q1);
-    q.extend_from_slice(q_hi);
-    // s = pi * ((1+tau) + X) * q
-    let a = one() + tau;
-    let mut s = vec![zero(); q.len() + 1];
-    for (i, &qi) in q.iter().enumerate() {
-        s[i] += pi * a * qi;
-        s[i + 1] += pi * qi;
+    if pi == zero() {
+        return Err(Error::Witness("zero eq prefix"));
     }
+    let at_one_inv = (pi * tau).inverse().ok_or(Error::Witness("zero tau"))?;
+    let at_zero = pi * (one() + tau);
+    // claim = at_zero * q(0) + pi * tau * q(1).
+    let q_at_one = (claim + at_zero * q0) * at_one_inv;
+    let q1 = q_hi.iter().fold(q_at_one + q0, |acc, &c| acc + c);
+    let mut s = Vec::with_capacity(q_hi.len() + 3);
+    let mut carry = zero();
+    for qi in [q0, q1].into_iter().chain(q_hi.iter().copied()) {
+        s.push(carry + at_zero * qi);
+        carry = pi * qi;
+    }
+    s.push(carry);
     Ok(s)
 }
 

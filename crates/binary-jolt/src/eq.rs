@@ -33,12 +33,16 @@ pub fn eq_table_par(r: &[F128]) -> Vec<F128> {
     let split = r.len() / 2;
     let lo = eq_table(&r[..split]);
     let hi = eq_table(&r[split..]);
-    let mut out = vec![F128::from_raw(0); 1 << r.len()];
-    out.par_chunks_mut(lo.len()).zip(hi.par_iter()).for_each(|(chunk, &h)| {
-        for (o, &l) in chunk.iter_mut().zip(&lo) {
-            *o = l * h;
+    let len = 1usize << r.len();
+    let mut out: Vec<F128> = crate::pool::storage(len);
+    out.spare_capacity_mut()[..len].par_chunks_mut(lo.len()).zip(hi.par_iter()).for_each(|(chunk, &h)| {
+        let multiplier = crate::simd::Mul::new(h);
+        for (slot, &l) in chunk.iter_mut().zip(&lo) {
+            slot.write(multiplier.mul(crate::simd::V::of(l)).get());
         }
     });
+    // SAFETY: each pair of high and low weights initializes its own slot.
+    unsafe { out.set_len(len) };
     out
 }
 
@@ -185,8 +189,9 @@ pub fn eq_suffix_mass(r: &[F128], from: usize) -> F128 {
     let (mut prefix, mut above) = (F128::from_raw(0), one());
     for j in (0..r.len()).rev() {
         if from >> j & 1 == 1 {
-            prefix += (one() + r[j]) * above;
-            above *= r[j];
+            let selected = above * r[j];
+            prefix += above + selected;
+            above = selected;
         } else {
             above *= one() + r[j];
         }
@@ -198,7 +203,7 @@ pub fn eq_suffix_mass(r: &[F128], from: usize) -> F128 {
 pub fn eq_eval(a: &[F128], b: &[F128]) -> F128 {
     let mut acc = one();
     for (&x, &y) in a.iter().zip(b) {
-        acc = acc * (x * y + (one() + x) * (one() + y));
+        acc *= crate::protocol::eq1(x, y);
     }
     acc
 }
