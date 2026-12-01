@@ -255,15 +255,38 @@ fn ledger_in(schedule: Schedule, n: usize, l: usize, ops: u16, lp: usize) -> Vec
     let (m, div, sdiv) = (ops & MUL_OPS != 0, ops & DIV_OPS != 0, ops & SIGNED_DIV_OPS != 0);
     let l_ram = 20usize;
     let mut lg = Ledger(Vec::new());
-    lg.one("5.1 Spartan tau", (n + 12) as u64, n + 12);
-    lg.rounds("5.1 Spartan F128 rows", 3, 5);
-    lg.add("5.1 Spartan lambda", 1, 1, 1, Some(0), false);
-    lg.rounds("5.1 Spartan cycle", 3, n);
-    lg.rounds("5.1 Spartan F2 rows", 3, 7);
-    lg.add("5.1 Spartan rho", 1, 6, 1, Some(0), true);
-    lg.rounds("5.1 Spartan inner", 2, 10);
+    if shared && ops != 0 {
+        // README 5.9.1 paragraph 6: CPU Spartan and M-Spartan batched. τ_CPU, τ_M; 5 F2^128 row rounds (c_M absorbed
+        // after them); (λ_CPU, λ_M, β_cyc), one site of loss 2; n cycle rounds; β_F2; 8 F2 row rounds; ρ_CPU ‖ ρ_M (12);
+        // 11 inner rounds.
+        lg.one("5.1 Spartan tau", (n + 12) as u64, n + 12);
+        lg.one("M-Spartan tau_M", (l + 12) as u64, l + 12);
+        lg.rounds("batched Spartan F128 rows", 3, 5);
+        lg.add("batched Spartan (lambda, lambda_M, beta_cyc)", 2, 3, 1, Some(1), true);
+        lg.rounds("batched Spartan cycle", 3, n);
+        lg.add("batched Spartan beta_F2", 1, 1, 1, Some(0), true);
+        lg.rounds("batched Spartan F2 rows", 3, 8);
+        lg.add("batched Spartan rho (12)", 1, 12, 1, Some(0), true);
+        lg.rounds("batched Spartan inner", 2, 11);
+    } else {
+        lg.one("5.1 Spartan tau", (n + 12) as u64, n + 12);
+        lg.rounds("5.1 Spartan F128 rows", 3, 5);
+        lg.add("5.1 Spartan lambda", 1, 1, 1, Some(0), false);
+        lg.rounds("5.1 Spartan cycle", 3, n);
+        lg.rounds("5.1 Spartan F2 rows", 3, 7);
+        lg.add("5.1 Spartan rho", 1, 6, 1, Some(0), true);
+        lg.rounds("5.1 Spartan inner", 2, 10);
+    }
     // 5a M-Spartan, 5b the product relation (bitz.md M9′): fpcheck + BitZ, design C's pair stage.
     let m_stages = |lg: &mut Ledger| {
+        if shared {
+            // M-Spartan is the batched Spartan's second instance (above).
+            mul_sites(lg, l, pairs);
+            if pairs {
+                pair_sites(lg, lp);
+            }
+            return;
+        }
         lg.one("M-Spartan tau_M", (l + 12) as u64, l + 12);
         lg.rounds("M-Spartan K rows", 3, 4);
         lg.add("M-Spartan lambda_M", 1, 1, 1, Some(0), false);
@@ -758,7 +781,9 @@ fn the_t_rule_transcription_matches_ledger_rv64imac_json() {
 /// lockstep batch, 15n + 40) and, with M operations, by 6ℓ − 21 more (DL-M1's and DL-M2's 3ℓ rounds removed; RAM
 /// Twist's L = 20 address rounds at loss 3, +20; β, +1).
 fn shared_delta(n: usize, l: usize, ops: u16) -> u64 {
-    32 * n as u64 + 22 + if ops != 0 { 6 * l as u64 - 21 } else { 0 }
+    // With M operations the batched Spartan (README 5.9.1 paragraph 6) removes 3ℓ + 53 more: the smaller instance's
+    // 4 + ℓ + 7 rounds of loss 3 and 10 of loss 2 and one ρ site, against β_F2's 1.
+    32 * n as u64 + 22 + if ops != 0 { 6 * l as u64 - 21 + 3 * l as u64 + 53 } else { 0 }
 }
 
 /// The grinding rule at the head of every squeeze run over K: b = ⌈log2 L_run⌉ (so b = ⌈log2 L⌉ for a site alone in its
@@ -819,7 +844,9 @@ fn shared_runs(n: usize, ops: u16, lp: usize, l: usize) -> usize {
         return 14;
     }
     let d = n.next_power_of_two().trailing_zeros() as usize;
-    16 + d - 1 + if lp != NO_TABLE { d - 1 + (l + 3 <= n) as usize } else { 0 }
+    // The batched Spartan has no run of the last F2^128 row challenge with λ (c_M is absorbed between): CPU Spartan's
+    // and M-Spartan's runs are gone.
+    14 + d - 1 + if lp != NO_TABLE { d - 1 + (l + 3 <= n) as usize } else { 0 }
 }
 
 #[test]

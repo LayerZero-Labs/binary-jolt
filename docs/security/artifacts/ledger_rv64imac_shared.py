@@ -30,7 +30,10 @@ Every other site is the separate schedule's, with the same loss, grinding and fr
 
 So sigma_L(shared) = sigma_L(separate) - (32n + 22) without M operations (D_max = 32: the replaced sites sum to
 18n + 2(2n + 1) + 30n + 62, the new ones to 5n + 1 + 1 + 15n + 40), and - (32n + 22) - (6l - 21) with M operations
-(DL-M1's and DL-M2's 3l rounds removed, RAM Twist's L = 20 address rounds one loss higher, beta's 1).
+(DL-M1's and DL-M2's 3l rounds removed, RAM Twist's L = 20 address rounds one loss higher, beta's 1), and - (3l + 53)
+more for the batched Spartan of README 5.9.1 paragraph 6 (tau_CPU, tau_M; 5 F2^128 row rounds; c_M absorbed; one site
+(lambda_CPU, lambda_M, beta_cyc) of loss 2 and 1 bit; n cycle rounds; beta_F2; 8 F2 row rounds; rho_CPU || rho_M, one site
+of 12; 11 inner rounds).
 
 Self-checks (asserted), for P = 0, every nonempty op-set class (5), n = 9..32, l = 1..n-1, and design C with P in {full
 set, {MUL, MULHU}}, l = L_MIN..n-1, l' = L_MIN..n: every site and squeeze run within the per-query target; the grinding
@@ -83,10 +86,20 @@ def frontend_sites(n, l, P=FULL, lp=0, r1=rv64imac.BITZ_RULE):
     pairs = lp != 0
     lg = bitz.Ledger()
     out = lg.sites
-    out += by["5.1 Spartan"]
     if m_ops:
-        out += [s for s in old if s["stage"] == "M-Spartan" or s["stage"].startswith("M product") or
-                s["stage"].startswith("M pairs")]
+        # README 5.9.1 paragraph 6: CPU Spartan and M-Spartan batched.
+        out.append(one("5.1 Spartan", "tau"))
+        out.append(one("M-Spartan", "tau_M"))
+        out.append(site("5.9.1 batched Spartan", "F2^128 row rounds (c_M absorbed after the last)", 3, rounds=5, degree=3))
+        out.append(site("5.9.1 batched Spartan", "(lambda_CPU, lambda_M, beta_cyc)", 2, m=3, b=1))
+        out.append(site("5.9.1 batched Spartan", "cycle rounds", 3, rounds=n, degree=3))
+        out.append(site("5.9.1 batched Spartan", "beta_F2", 1, b=0))
+        out.append(site("5.9.1 batched Spartan", "F2 row rounds", 3, rounds=8, degree=3))
+        out.append(site("5.9.1 batched Spartan", "rho_CPU || rho_M (12)", 1, m=12, b=0))
+        out.append(site("5.9.1 batched Spartan", "inner rounds", 2, rounds=11, degree=2))
+        out += [s for s in old if s["stage"].startswith("M product") or s["stage"].startswith("M pairs")]
+    else:
+        out += by["5.1 Spartan"]
     mu = one("5.2 Next", "mu")
     mu["fresh"] = not pairs
     if pairs:
@@ -151,16 +164,17 @@ def frontend_sites(n, l, P=FULL, lp=0, r1=rv64imac.BITZ_RULE):
 
 def delta(n, l, P):
     """sigma_L(separate) - sigma_L(shared) (fiat-shamir.md "Shared-cycle schedule")."""
-    return 32 * n + 22 + ((6 * l - 21) if P else 0)
+    return 32 * n + 22 + ((6 * l - 21 + 3 * l + 53) if P else 0)
 
 
 def runs_count(n, l, P, lp):
-    """Multi-site squeeze runs: 14 without M operations; 16 + (d - 1) with them (d = log2 of Trees M's D); a pair table
+    """Multi-site squeeze runs: 14 without M operations; 14 + (d - 1) with them (the batched Spartan has no
+    row-challenge-lambda run) (d = log2 of Trees M's D); a pair table
     adds the pair tree's d - 1 and, while l <= n - 3, DL-M2's kappa_4 with the row merge's gamma."""
     if not P:
         return 14
     d = rv64m.ceil_log2(n)
-    return 16 + d - 1 + ((d - 1 + (l + 3 <= n)) if lp else 0)
+    return 14 + d - 1 + ((d - 1 + (l + 3 <= n)) if lp else 0)
 
 
 def grinding_rule_ok(lg):
@@ -215,8 +229,8 @@ def check_quotes(out):
     quotes = [f"| {n} | {rv[n]['summary']['sigma_L']} | {rv[n]['separate']['sigma_L']} | "
               f"2^{rv[n]['summary']['interactive_error_log2']:.2f} | {rv[n]['summary']['grinding_work_sum_2b']} |"
               for n in (17, 20, 22, 24)]
-    quotes += ["ΣL is lower by **32n + 22**", "with M operations ΣL is lower by\n**32n + 6ℓ + 1**",
-               "14 multi-site squeeze runs", "16 + (d − 1)"]
+    quotes += ["ΣL is lower by **32n + 22**", "with M operations ΣL is lower by\n**32n + 9ℓ + 54**",
+               "14 multi-site squeeze runs", "14 + (d − 1)"]
     for q in quotes:
         assert q in fs, ("fiat-shamir.md", q)
 
@@ -242,9 +256,9 @@ def main():
     out = dict(version="RV64IMAC under the shared-cycle schedule (README 5.9.1): ledger_rv64imac.py's sites re-ordered "
                        "and replaced as fiat-shamir.md \"Shared-cycle schedule\" states",
                target="per-query rate L_run/(|C| 2^gate) <= 2^-128 for every squeeze run (|C| = 2^128 over K, p over F_p)",
-               delta="sigma_L(separate) - sigma_L(shared) = 32n + 22 without M operations, 32n + 6l + 1 with them "
+               delta="sigma_L(separate) - sigma_L(shared) = 32n + 22 without M operations, 32n + 9l + 54 with them "
                      "(D_max = 32, L = 20)",
-               runs="14 multi-site runs without M operations; 16 + (d - 1) with them (d = ceil(log2 n)); a pair "
+               runs="14 multi-site runs without M operations; 14 + (d - 1) with them (d = ceil(log2 n)); a pair "
                     "table adds d - 1 and [l <= n - 3]",
                configurations_checked=checked,
                rv64i={n: entry(n, 0, 0) for n in range(17, 25)},
