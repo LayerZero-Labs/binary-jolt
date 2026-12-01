@@ -1762,7 +1762,7 @@ pub(crate) fn verify_lockstep_multi<V: VerifierTr>(tr: &mut V, maps: &[&ColumnMa
 
 /// The verifier's lockstep layers and leaf openings; tree j has the column map `maps[j]` and n_j = its claim's point
 /// length cycle variables (zero-extended to the batch's max, README 5.9.7; with equal n_j, the lockstep of
-/// paragraph 3).
+/// README 5.9.3).
 fn verify_steps<V: VerifierTr>(tr: &mut V, maps: &[&ColumnMap], claims: &[EqAddrClaim], roots: &[(usize, &RootWeight)], shared: bool) -> Result<TreeOut> {
     let (dds, ns, n) = check_lockstep_multi(claims)?;
     let dd_log = dds[0];

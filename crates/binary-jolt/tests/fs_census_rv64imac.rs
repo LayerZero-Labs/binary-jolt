@@ -768,12 +768,8 @@ fn check_shared(n: usize, l: usize, ops: u16, lp: usize) {
 /// The RV64IMAC frontend's multi-site squeeze runs (fiat-shamir.md "Squeeze runs"). Without M operations 14: Spartan's λ; the bitwise layer's last bit round
 /// with the coefficients; the boundary points with RAM Twist's γ; the RAM root γ with the lockstep's first γ; the
 /// lockstep's σ–γ runs into steps 1 and 4 (leaves open before steps 2 and 3); DL-A's and DL-B's κ_6 with the next γ;
-/// Trees B 2, the Shout tree 3; DL-C's κ_4 with Shout's γ. With M operations 16 + (d − 1), d = log2 of Trees M's D: the
-/// first two of those runs go (DL-M1's 1-bit γ and DL-M1's κ's between) and so does DL-B's κ_6 run (the register γ
-/// follows Trees M's leaves); M-Spartan's λ_M, DL-M1's γ with the coefficients, κ_3 with DL-M2's γ, β with RAM Twist's
-/// γ, DL-B's κ_4 with Trees M's first γ and Trees M's d − 1 σ–γ runs come. A pair table moves DL-B's κ_4 run (e_p
-/// between) to the pair stage's β with μ and adds the pair tree's d − 1 and, while ℓ ≤ n − 3, DL-M2's κ_4 with the row
-/// merge's γ.
+/// Trees B 2, the Shout tree 3; DL-C's κ_4 with Shout's γ. With M operations 10 + d, d = log2 of Trees M's D (derivation
+/// below); a pair table adds, while ℓ ≤ n − 3, DL-M2's κ_4 with the row merge's γ.
 fn shared_runs(n: usize, ops: u16, lp: usize, l: usize) -> usize {
     if ops == 0 {
         return 14;
@@ -793,7 +789,9 @@ fn frontend_census_matches_the_ledger() {
         (13, NO_TABLE, 0, NO_TABLE),
         (12, 8, MOP_ALL, NO_TABLE),
         (12, 11, MOP_ALL, NO_TABLE),
+        (12, 8, 0x0001, NO_TABLE),
         (12, 8, 0x0009, NO_TABLE),
+        (12, 11, 0x1ff6, NO_TABLE),
         (12, 11, 0x0040, NO_TABLE),
         (12, 11, 0x0020, NO_TABLE),
         (12, 8, 0x0009, 10),

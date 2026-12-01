@@ -1,5 +1,5 @@
 {
- "version": "the Jolt mode: RV64IMAC (ledger_rv64imac.py) with the halfword code table of 2^w_f rows (Shout w_f address rounds, D_S = 2^ceil(log2 w_f)), the PC as D.pc + D.pc_hi, the committed program slot and the trusted-advice slot reduced by per-slot Mosaics, the RAM size L, and the Jolt-mode layout of G. The EEI registry sites: J6.5 and J8.4, in the entries marked registry; the inlines: none (J11/J12: no new site).",
+ "version": "the Jolt mode: the base (ledger_rv64imac.py, J13.2's order at the RV64IMAC table sizes) with the halfword code table of 2^w_f rows (Shout w_f address rounds, D_S = 2^ceil(log2 w_f)), the PC as D.pc + D.pc_hi, the committed program slot and the trusted-advice slot reduced by per-slot Mosaics, the RAM size L, and the Jolt-mode layout of G. The EEI registry sites: J6.5 and J8.4, in the entries marked registry; the inlines: none (J11/J12: no new site).",
  "target": "per-query rate L_run/(|C| 2^gate) <= 2^-128 for every squeeze run",
  "ranges": {
   "w_f": [

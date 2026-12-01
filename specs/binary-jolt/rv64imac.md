@@ -44,7 +44,7 @@ Design choices this part applies:
   fetch index is pc[0:16]. **232 committed bits per cycle**, 81 F2 rows and 22 F128 rows (padded to 2^7 and 2^5).
   Every row and definition is the base circuit's under the substitution of C3.
 - **Reductions (C6).** Shout's table has 2^16 rows (16 address rounds); the register Twist has K = 64 (6 address
-  rounds); DL-C takes 23 claims; Mosaic takes 72 CPU claims; G's components are packed as in C3. The M stages, the
+  rounds); DL-C takes 29 claims; Mosaic takes 72 CPU claims; G's components are packed as in C3. The M stages, the
   Routers, RAM Twist, Next, the PCS and every SIS instance are the base argument's.
 - **Fiat–Shamir (C7).** No new kind of site; every squeeze run within 2^-128 per query.
 - **Parameter set (C8).** Spec version `magnetar/rv64imac`, domain separator `magnetar/rv64imac/1`, the circuit manifest, and

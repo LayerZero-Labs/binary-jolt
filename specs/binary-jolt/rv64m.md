@@ -781,12 +781,12 @@ M row like any other row (`exec.rs`).
   of the image with operation set P; an M row with a k bit outside P is rejected.
 
 **Census.** `crates/binary-jolt/tests/fs_census_rv64imac.rs` wraps the implemented verifier and checks its sites, grinding checks and absorptions
-site by site against a transcription of `docs/security/artifacts/ledger_rv64m.py`'s `frontend_sites(n, ℓ, P)`, recomputing every squeeze run. It
-compares against the **enumeration**, not the closed form: at n = 12 Trees M has D = 16. The default configurations
-are (n, ℓ, P) = (12, 8 and 11, full), (12, 8 and 11, {MUL}), (12, 8 and 11, {MUL, MULHU}), (12, 11, divrem's set
-`1ff6`), (12, 8 and 11, {DIVU}), (12, 11, {DIV}) and RV64I at n = 12 and 13, so every class of M15 has at least one;
-the full set at (17, 15), (20, 18), (22, 20) and other (n, ℓ, P) run with `FS_CENSUS_NL`. A second test reads the
-`census` list of `docs/security/artifacts/ledger-rv64m.json` and compares every listed triple site by site (loss, elements, grinding, freshness),
+site by site against a transcription of `docs/security/artifacts/ledger_rv64imac_shared.py`'s `frontend_sites(n, ℓ, P, ℓ′)`, recomputing every
+squeeze run. It compares against the **enumeration**, not the closed form: at n = 12 Trees M has D = 16. The default configurations
+are (n, ℓ, P) = (12, 8 and 11, full), (12, 8, {MUL}), (12, 8, {MUL, MULHU}), (12, 11, divrem's set `1ff6`), (12, 11, {DIVU}),
+(12, 11, {DIV}), RV64I at n = 12 and 13, and design C at (12, 8, {MUL, MULHU}, ℓ′ = 10) and (12, 11, full, ℓ′ = 9), so every
+class of M15 has at least one; other (n, ℓ, P[, ℓ′]) run with `FS_CENSUS_NL`. A second test reads the `census` list of
+`docs/security/artifacts/ledger-rv64imac-shared.json` and compares every listed configuration site by site (loss, elements, grinding, freshness),
 so the verifier is checked against the ledger file itself and not only against its transcription. The census pins
 the κ grinding of M10 item 3, the 3 bits of DL-B's κ_4 whose run holds the register Twist's γ, and that non-fresh γ.
 

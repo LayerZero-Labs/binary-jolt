@@ -17,7 +17,7 @@ use crate::protocol::{jt, Error, Result};
 use crate::rom::{AMode, Rom};
 use sha3::Digest;
 
-/// Spec version string of the parameter-set identity (README 2, rv64m.md M12; bitz.md M12′ changes stage 5b's transcript
+/// Spec version string of the parameter-set identity (README 2, rv64m.md M12; bitz.md M12′ changes the product relation's transcript
 /// and adds BitZ's profile; the RV64IMAC protocol gives the same image the RV64IMAC meaning: IALIGN = 16 and the halfword table).
 pub const SPEC_VERSION: &[u8] = b"magnetar/rv64imac";
 
