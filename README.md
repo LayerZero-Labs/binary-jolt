@@ -1,6 +1,7 @@
 # binary-jolt
 
 binary-jolt implements the Magnetar protocol ([ePrint 2026/2423](https://eprint.iacr.org/2026/2423)).
+See the [companion technical report](docs/report/binary-jolt.pdf) for the implementation and the scope of its security evidence.
 
 > [!WARNING]
 > **binary-jolt is a research prototype under heavy development. It has not been audited, its security analysis is

@@ -1,0 +1,56 @@
+% Keep the archival PDF byte-reproducible with a fixed TeX distribution.
+\pdfinfoomitdate=1
+\pdftrailerid{}
+\pdfsuppressptexinfo=15
+\documentclass[11pt,letterpaper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern,microtype,amsmath,amssymb,booktabs,longtable,array,tabularx}
+\usepackage[margin=1.04in]{geometry}
+\usepackage{color}
+\usepackage[colorlinks,linkcolor=black,citecolor=black]{hyperref}
+\definecolor{sourceblue}{rgb}{0.08,0.24,0.42}
+\input{macros}
+\hypersetup{urlcolor=sourceblue}
+\hypersetup{
+  pdftitle={\reporttitle},
+  pdfauthor={LayerZero Labs}
+}
+\urlstyle{same}
+\setcounter{tocdepth}{2}
+\setlength{\emergencystretch}{2em}
+\title{\reporttitle}
+\author{LayerZero Labs}
+\date{}
+\begin{document}
+\maketitle
+\begin{center}\small Work in progress. Version \docversion. This report describes \binaryjolt{} at
+commit \href{https://github.com/LayerZero-Labs/binary-jolt/commit/\sourcepin}{\texttt{\shortpin}}
+(\pindate). Appendix~\ref{app:revisions} records revisions to this report as the implementation evolves.\end{center}
+\begin{quote}\small
+\textbf{Report preparation.} AI systems drafted most of this report from the public source code, specifications and security analysis. Engineers at LayerZero Labs are reviewing the implementation and revising its design.
+\end{quote}
+\begin{abstract}
+\binaryjolt{} adapts Magnetar's binary-field polynomial interactive oracle proof (PIOP) to Jolt-compatible RV64IMAC executions. Given the guest program, its public inputs and any trusted-advice commitment, the PIOP checks a trace from program entry to a permitted halt with the stated outputs and panic flag. It reduces verification of instruction fetch and execution, state continuity, and register and memory consistency to one multilinear evaluation claim per committed slot.
+
+A common interface for authenticating these claims allows users to select a polynomial commitment scheme (PCS) from current research on post-quantum commitments while preserving the execution relation. The lattice-based backend uses Akita with the LaBinius binary-source opening. The two hash-based backends are binary WHIR and flock's implementation of binary Ligerito. We describe the changes from Jolt and the reductions and prover optimizations that support RV64IMAC. The end-to-end security discussion covers statement binding, Fiat--Shamir challenges and the opening argument for each backend.
+\end{abstract}
+\tableofcontents
+\input{sections/execution}
+\input{sections/reductions}
+\input{sections/backends}
+\input{sections/security}
+\input{sections/literature}
+\bibliographystyle{alpha}
+\bibliography{references}
+\appendix
+\input{sections/parameters}
+\input{sections/map}
+\section{Revisions}\label{app:revisions}
+\begin{tabularx}{\linewidth}{lllX}
+\toprule Version & Implementation & Date & Revision\\\midrule
+0.1 & \texttt{c99d4ef15216} & 2026-12-01 & Initial account of Jolt-compatible execution, per-slot openings, the three backends and the scope of their security evidence.\\
+0.1.1 & \texttt{c99d4ef15216} & 2026-12-01 & Removed the subtitle, set the project name in monospace and added a report-preparation note. Rewrote the abstract around the execution relation, backend choice and scope of the security discussion. Corrected the broadcast-grid account in \S\S3.1 and~6. Clarified the source of the flock lemma in \S4.4 and the post-quantum claims for all backends in \S5.4.\\
+\bottomrule
+\end{tabularx}
+\end{document}
