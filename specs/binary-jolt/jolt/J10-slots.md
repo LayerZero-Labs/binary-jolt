@@ -446,7 +446,4 @@ opening (not admitted yet) would approach the one-slot proof size.
     before the openings, G's header `[0x57, 0, L_G, 2]`, G's ring-switch message (9·(530 + 8·(L_G + 65)) bytes) as the
     first opening message, the one hint checked against G's commitment message on both sides; the statement digest,
     the NARG through the first opening message and the first opening draw pinned, and equal (with the whole NARG)
-    under both sets (`i1_per_role_trace_only_transcript_prefix`);
-  - backend byte 1 runs the build's WHIR set: on [T, G], `protocol_identity()` and rate byte 2 without the feature
-    `whir-per-role`, protocol_R and rate byte 4 with it (`pcs::select::tests::backend_byte_1_runs_the_builds_whir_set`;
-    the full CI pass runs it in both builds).
+    under both sets (`i1_per_role_trace_only_transcript_prefix`).

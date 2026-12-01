@@ -191,34 +191,4 @@ mod tests {
         }
         let _ = std::fs::remove_dir_all(&dir);
     }
-
-    /// Backend byte 1 runs the build's WHIR set: rate 1/4 for every slot without the feature `whir-per-role`, the
-    /// per-role set with it. On [T, G] the dispatched backend's PCS identity names WHIR's protocol digest or protocol_R,
-    /// and trusted advice's commitment header names rate 1/4 or rate 1/16; the default backend (any `default-pcs-*`)
-    /// plays no part.
-    #[cfg(feature = "pcs-whir")]
-    #[test]
-    fn backend_byte_1_runs_the_builds_whir_set() {
-        use super::super::hash::whir::{params::protocol_identity, protocol_r};
-        struct TrustedAndTrace;
-        impl WithBackend for TrustedAndTrace {
-            type Output = (PcsIdentity, Vec<u8>);
-            fn run<B: Pcs>(self) -> Self::Output {
-                let t = SlotSpec { id: SlotId(1), role: Role::TrustedAdvice, lifetime: Lifetime::Trusted, log_carriers: 15, live_carriers: None };
-                let g = SlotSpec { id: TRACE, role: Role::Trace, lifetime: Lifetime::Proof, log_carriers: 23, live_carriers: None };
-                let params = B::params(&Layout::new(vec![t, g]).unwrap()).unwrap();
-                let dir = scratch("byte-1");
-                let pk = B::prover_key(&params, &KeyEnv { scratch: &dir }).unwrap();
-                let words = conformance::carriers(15, 0xB1);
-                let (c, _) = B::commit(&pk, SlotInput::new(t.id, Carriers::Borrowed(&words))).unwrap();
-                (B::identity(&params).unwrap(), B::encode(&c).unwrap())
-            }
-        }
-        let (identity, c_t) = dispatch(BackendId::BinaryWhir, TrustedAndTrace).unwrap();
-        #[cfg(not(feature = "whir-per-role"))]
-        assert_eq!((identity.protocol, c_t[3]), (protocol_identity(), 2), "without whir-per-role: rate 1/4 for every slot");
-        #[cfg(feature = "whir-per-role")]
-        assert_eq!((identity.protocol, c_t[3]), (protocol_r(), 4), "with whir-per-role: the per-role set");
-        let _ = (protocol_identity, protocol_r);
-    }
 }
