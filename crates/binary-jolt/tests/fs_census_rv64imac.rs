@@ -30,11 +30,20 @@
 //! set; lp, default none). `the_census_matches_ledger_rv64imac_json` checks every (n, ℓ, P, ℓ′) of the ledger's own
 //! `census` list (`ledger-rv64imac.json`) against the recorded verifier, and `the_t_rule_transcription_matches_ledger_rv64imac_json`
 //! the transcription at the t rule's shapes against the file's `t_rule` section (so not only against `t_for`).
+//!
+//! Shared-cycle schedule (README 5.9.1, fiat-shamir.md "Shared-cycle schedule"): the same recording under
+//! `Schedule::SharedCycles` against `ledger_in(Schedule::SharedCycles, ..)`, a transcription of
+//! `docs/security/artifacts/ledger_rv64imac_shared.py` (`shared_cycles_census_matches_the_ledger`: RV64I at n = 12, 13,
+//! RV64IM op sets, design C), every run on the grinding rule (b = ⌈log2 L_run⌉ at its head) and ΣL the separate
+//! schedule's minus 32n + 22 (32n + 6ℓ + 1 with M operations); `the_shared_ledger_meets_the_delta_and_the_grinding_rule`
+//! checks the transcription for n = 9..32 and `the_shared_census_matches_ledger_rv64imac_shared_json` the recorded
+//! verifier against `ledger-rv64imac-shared.json`'s `census` list.
 use binary_jolt::fpcheck::field::grind_bits_fp;
 use binary_jolt::fpcheck::Labeled;
 use binary_jolt::mtable::NO_TABLE;
 use binary_jolt::protocol::{grind_bits, jt, Result, VerifierTr, K};
 use binary_jolt::rom::{MOP_ALL, Rom};
+use binary_jolt::frontend::Schedule;
 use binary_jolt::{exec, frontend, testkit, twist};
 
 /// Op-set classes the specialized ledger depends on (`mop` bit order).
@@ -227,77 +236,168 @@ fn ledger(n: usize, l: usize, ops: u16) -> Vec<Site> {
 
 /// `ledger_rv64imac.frontend_sites(n, l, P, lp)`: [`ledger`] with a pair table of 2^ℓ′ slots (`lp != NO_TABLE`).
 fn ledger_pairs(n: usize, l: usize, ops: u16, lp: usize) -> Vec<Site> {
+    ledger_in(Schedule::Separate, n, l, ops, lp)
+}
+
+/// [`ledger_pairs`] under `schedule`. `Schedule::SharedCycles` is `ledger_rv64imac_shared.frontend_sites(n, l, P, lp)`
+/// (README 5.9.1, fiat-shamir.md "Shared-cycle schedule"): the M stages' input-free part right after CPU Spartan; Next's
+/// μ, the shift, load and store Routers' local rounds (with ν), the bitwise layer's 6 bit rounds, DL-M1's γ (1 bit: it
+/// heads the run with the coefficients), the batching coefficients (5, or 6 with M operations) and n shared rounds of
+/// loss 5; Next's boundary points (3 bits without M operations: RAM Twist's γ joins their run), DL-M1's κ's; DL-M2's γ,
+/// its coefficient β (1 bit: it heads the run with RAM Twist's γ), RAM Twist with its address rounds at degree 3 and
+/// DL-M2's κ's after Val evaluation, then the row merge; Trees A as the RAM root γ (1 bit: it heads the run with the
+/// lockstep's first γ) and one lockstep batch (5 steps, leaves opened between steps); no bitwise layer in DL-A; Trees B
+/// without merge (four trees at D = 8, so DL-C's γ has 6 more claims: the second WA tree's leaves).
+fn ledger_in(schedule: Schedule, n: usize, l: usize, ops: u16, lp: usize) -> Vec<Site> {
     assert_eq!(ops == 0, l == NO_TABLE);
+    let shared = schedule == Schedule::SharedCycles;
     let pairs = lp != NO_TABLE;
     let (m, div, sdiv) = (ops & MUL_OPS != 0, ops & DIV_OPS != 0, ops & SIGNED_DIV_OPS != 0);
     let l_ram = 20usize;
     let mut lg = Ledger(Vec::new());
-    lg.one("5.1 Spartan tau", (n + 12) as u64, n + 12);
-    lg.rounds("5.1 Spartan F128 rows", 3, 5);
-    lg.add("5.1 Spartan lambda", 1, 1, 1, Some(0), false);
-    lg.rounds("5.1 Spartan cycle", 3, n);
-    lg.rounds("5.1 Spartan F2 rows", 3, 7);
-    lg.add("5.1 Spartan rho", 1, 6, 1, Some(0), true);
-    lg.rounds("5.1 Spartan inner", 2, 10);
-    lg.add("5.2 Next mu", 1, 3, 1, Some(0), true);
-    lg.rounds("5.2 Next rounds", 2, n);
-    lg.one("5.2 Next boundary points", 4, 6);
-    lg.rounds("5.3 shift h,s,i", 2, 15);
-    lg.rounds("5.3 shift t", 4, n);
-    lg.rounds("5.4 load h,x,a'", 2, 12);
-    lg.rounds("5.4 load t", 4, n);
-    if ops != 0 {
-    // 5a M-Spartan
-    lg.one("M-Spartan tau_M", (l + 12) as u64, l + 12);
-    lg.rounds("M-Spartan K rows", 3, 4);
-    lg.add("M-Spartan lambda_M", 1, 1, 1, Some(0), false);
-    lg.rounds("M-Spartan rows", 3, l);
-    lg.rounds("M-Spartan F2 rows", 3, 8);
-    lg.add("M-Spartan rho_M", 1, 6, 1, Some(0), true);
-    lg.rounds("M-Spartan inner", 2, 11);
-    // 5b the product relation (bitz.md M9′): fpcheck + BitZ; the four word values precede DL-M1's γ
-    mul_sites(&mut lg, l, pairs);
-    // Design C: the pair stage; its β's run holds DL-M1's γ.
-    if pairs {
-        pair_sites(&mut lg, lp);
+    if shared && ops != 0 {
+        // README 5.9.1 paragraph 6: CPU Spartan and M-Spartan batched. τ_CPU, τ_M; 5 F2^128 row rounds (c_M absorbed
+        // after them); (λ_CPU, λ_M, β_cyc), one site of loss 2; n cycle rounds; β_F2; 8 F2 row rounds; ρ_CPU ‖ ρ_M (12);
+        // 11 inner rounds.
+        lg.one("5.1 Spartan tau", (n + 12) as u64, n + 12);
+        lg.one("M-Spartan tau_M", (l + 12) as u64, l + 12);
+        lg.rounds("batched Spartan F128 rows", 3, 5);
+        lg.add("batched Spartan (lambda, lambda_M, beta_cyc)", 2, 3, 1, Some(1), true);
+        lg.rounds("batched Spartan cycle", 3, n);
+        lg.add("batched Spartan beta_F2", 1, 1, 1, Some(0), true);
+        lg.rounds("batched Spartan F2 rows", 3, 8);
+        lg.add("batched Spartan rho (12)", 1, 12, 1, Some(0), true);
+        lg.rounds("batched Spartan inner", 2, 11);
+    } else {
+        lg.one("5.1 Spartan tau", (n + 12) as u64, n + 12);
+        lg.rounds("5.1 Spartan F128 rows", 3, 5);
+        lg.add("5.1 Spartan lambda", 1, 1, 1, Some(0), false);
+        lg.rounds("5.1 Spartan cycle", 3, n);
+        lg.rounds("5.1 Spartan F2 rows", 3, 7);
+        lg.add("5.1 Spartan rho", 1, 6, 1, Some(0), true);
+        lg.rounds("5.1 Spartan inner", 2, 10);
     }
-    // 5c, 5d DL-M1, DL-M2
-    lg.add("DL-M1 gamma", 1, 5, 1, Some(0), !pairs);
-    lg.rounds("DL-M1 rounds", 3, l);
-    lg.add("DL-M1 kappa_6", 6, 6, 1, Some(3), true);
-    if div {
-        // k is a DL-M1 source only through yn's d64 and dW cases.
-        lg.add("DL-M1 kappa_4", 4, 4, 1, Some(2), true);
-    }
-    lg.add("DL-M1 kappa_3", 3, 3, 1, Some(2), true);
-    lg.add("DL-M2 gamma", 1, 12, 1, Some(0), false);
-    lg.rounds("DL-M2 rounds", 3, l);
-    lg.add("DL-M2 kappa_6", 6, 6, 1, Some(3), true);
-    lg.add("DL-M2 kappa_4", 4, 4, 1, Some(3), true);
+    // 5a M-Spartan, 5b the product relation (bitz.md M9′): fpcheck + BitZ, design C's pair stage.
+    let m_stages = |lg: &mut Ledger| {
+        if shared {
+            // M-Spartan is the batched Spartan's second instance (above).
+            mul_sites(lg, l, pairs);
+            if pairs {
+                pair_sites(lg, lp);
+            }
+            return;
+        }
+        lg.one("M-Spartan tau_M", (l + 12) as u64, l + 12);
+        lg.rounds("M-Spartan K rows", 3, 4);
+        lg.add("M-Spartan lambda_M", 1, 1, 1, Some(0), false);
+        lg.rounds("M-Spartan rows", 3, l);
+        lg.rounds("M-Spartan F2 rows", 3, 8);
+        lg.add("M-Spartan rho_M", 1, 6, 1, Some(0), true);
+        lg.rounds("M-Spartan inner", 2, 11);
+        mul_sites(lg, l, pairs);
+        if pairs {
+            pair_sites(lg, lp);
+        }
+    };
+    let dl_m1_kappas = |lg: &mut Ledger| {
+        lg.add("DL-M1 kappa_6", 6, 6, 1, Some(3), true);
+        if div {
+            // k is a DL-M1 source only through yn's d64 and dW cases.
+            lg.add("DL-M1 kappa_4", 4, 4, 1, Some(2), true);
+        }
+        lg.add("DL-M1 kappa_3", 3, 3, 1, Some(2), true);
+    };
     // Design C (M16.3): the single table's Router claims (as many as the Router's γ counts for them) at one row point,
-    // while ℓ ≤ n − 3.
-    if pairs && l + 3 <= n {
-        let k = 9 + m as usize + 3 * div as usize;
-        // γ runs with DL-M2's last κ (no message between; that κ grinds for its loss + 1).
-        lg.add("M16 row merge gamma", 1, k, 1, Some(0), false);
-        lg.add("M16 row merge rounds", 2, 1, l, Some(1), true);
-    }
-    // R3: the M Router (and Trees M) run with DL-B, after DL-A.
+    // while ℓ ≤ n − 3; γ runs with DL-M2's last κ (no message between; that κ grinds for its loss + 1).
+    let row_merge = |lg: &mut Ledger| {
+        if pairs && l + 3 <= n {
+            lg.add("M16 row merge gamma", 1, 9 + m as usize + 3 * div as usize, 1, Some(0), false);
+            lg.add("M16 row merge rounds", 2, 1, l, Some(1), true);
+        }
+    };
+    if shared {
+        if ops != 0 {
+            m_stages(&mut lg);
+        }
+        // The pair stage's β (no message after it) runs with μ.
+        lg.add("5.2 Next mu", 1, 3, 1, Some(0), !pairs);
+        lg.rounds("5.3 shift h,s,i", 2, 15);
+        lg.rounds("5.4 load h,x,a'", 2, 12);
+        lg.one("5.5 store fresh point", (n + 6) as u64, n + 6);
+        lg.rounds("5.5 store h,x,a'", 2, 12);
+        lg.rounds("5.10.3 bitwise bit rounds", 3, 6);
+        if ops != 0 {
+            lg.add("DL-M1 gamma (heads the coefficients' run)", 1, 5, 1, Some(1), true);
+        }
+        lg.add("shared batching coefficients", 1, 5 + (ops != 0) as usize, 1, Some(0), false);
+        lg.rounds("shared cycle rounds", 5, n);
+        // Without M operations RAM Twist's γ joins the boundary points' run (4 + 1).
+        lg.add("5.2 Next boundary points", 4, 6, 1, Some(if ops != 0 { 2 } else { 3 }), true);
+        if ops != 0 {
+            dl_m1_kappas(&mut lg);
+            // DL-M2's γ runs with DL-M1's κ_3 (3 + 1); β heads the run with RAM Twist's γ (1 + 1).
+            lg.add("DL-M2 gamma", 1, 12, 1, Some(0), false);
+            lg.add("DL-M2 beta (member coefficient)", 1, 1, 1, Some(1), true);
+        }
+        lg.add("5.7 RAM gamma", 1, 2, 1, Some(0), false);
+        lg.rounds("5.7 RAM cycle", 3, n);
+        // With DL-M2 as a member the address rounds have degree 3.
+        lg.rounds("5.7 RAM address", if ops != 0 { 3 } else { 2 }, l_ram);
+        lg.add("5.7 RAM beta", 1, 2, 1, Some(0), true);
+        lg.rounds("5.7 RAM val", 3, n);
+        if ops != 0 {
+            lg.add("DL-M2 kappa_6", 6, 6, 1, Some(3), true);
+            lg.add("DL-M2 kappa_4", 4, 4, 1, Some(3), true);
+            row_merge(&mut lg);
+        }
+        // The RAM root coefficient (1 bit: it heads the run with the lockstep's first γ).
+        lg.add("Trees A RAM root gamma", 1, 1, 1, Some(1), true);
+        // The lockstep batch, deepest first: RAM (D = 32), the shift amount (8), the load and store offsets (4).
+        let dds = [l_ram.next_power_of_two().trailing_zeros() as usize, 3, 2, 2];
+        for s in 0..dds[0] {
+            let k = dds.iter().filter(|&&d| d > s).count();
+            let k_prev = dds.iter().filter(|&&d| d + 1 > s).count();
+            // Step 0's γ runs with the root γ; a later step's with the previous σ unless a tree opened its leaves.
+            lg.add(&format!("Trees A lockstep step {s} gamma"), 1, k, 1, Some(0), s > 0 && k < k_prev);
+            lg.rounds(&format!("Trees A lockstep step {s} rounds"), 3, s + n);
+            lg.add(&format!("Trees A lockstep step {s} sigma"), 1, k, 1, Some(1), true);
+        }
+    } else {
+        lg.add("5.2 Next mu", 1, 3, 1, Some(0), true);
+        lg.rounds("5.2 Next rounds", 2, n);
+        lg.one("5.2 Next boundary points", 4, 6);
+        lg.rounds("5.3 shift h,s,i", 2, 15);
+        lg.rounds("5.3 shift t", 4, n);
+        lg.rounds("5.4 load h,x,a'", 2, 12);
+        lg.rounds("5.4 load t", 4, n);
+        if ops != 0 {
+            m_stages(&mut lg);
+            // 5c, 5d DL-M1, DL-M2; design C: the pair stage's β's run holds DL-M1's γ.
+            lg.add("DL-M1 gamma", 1, 5, 1, Some(0), !pairs);
+            lg.rounds("DL-M1 rounds", 3, l);
+            dl_m1_kappas(&mut lg);
+            lg.add("DL-M2 gamma", 1, 12, 1, Some(0), false);
+            lg.rounds("DL-M2 rounds", 3, l);
+            lg.add("DL-M2 kappa_6", 6, 6, 1, Some(3), true);
+            lg.add("DL-M2 kappa_4", 4, 4, 1, Some(3), true);
+            row_merge(&mut lg);
+            // R3: the M Router (and Trees M) run with DL-B, after DL-A.
+        }
+        lg.one("5.5 store fresh point", (n + 6) as u64, n + 6);
+        lg.rounds("5.5 store h,x,a'", 2, 12);
+        lg.rounds("5.5 store t", 5, n);
+        lg.add("5.7 RAM gamma", 1, 2, 1, Some(0), true);
+        lg.rounds("5.7 RAM cycle", 3, n);
+        lg.rounds("5.7 RAM address", 2, l_ram);
+        lg.add("5.7 RAM beta", 1, 2, 1, Some(0), true);
+        lg.rounds("5.7 RAM val", 3, n);
+        lg.merge("RAM RA", 2, n);
+        lg.tree_group("Trees A", 4, 2, n);
+        lg.tree_group("Trees A", 8, 1, n);
+        lg.tree_group("Trees A", l_ram.next_power_of_two(), 1, n);
+        lg.rounds("DL-A bitwise", 3, 6 + n);
     }
     // base stages 6..16
-    lg.one("5.5 store fresh point", (n + 6) as u64, n + 6);
-    lg.rounds("5.5 store h,x,a'", 2, 12);
-    lg.rounds("5.5 store t", 5, n);
-    lg.add("5.7 RAM gamma", 1, 2, 1, Some(0), true);
-    lg.rounds("5.7 RAM cycle", 3, n);
-    lg.rounds("5.7 RAM address", 2, l_ram);
-    lg.add("5.7 RAM beta", 1, 2, 1, Some(0), true);
-    lg.rounds("5.7 RAM val", 3, n);
-    lg.merge("RAM RA", 2, n);
-    lg.tree_group("Trees A", 4, 2, n);
-    lg.tree_group("Trees A", 8, 1, n);
-    lg.tree_group("Trees A", l_ram.next_power_of_two(), 1, n);
-    lg.rounds("DL-A bitwise", 3, 6 + n);
     lg.add("DL-A gamma", 1, 1 + l_ram, 1, Some(0), true);
     lg.rounds("DL-A rounds", 3, n);
     lg.add("DL-A kappa_7", 7, 7, 1, Some(3), true);
@@ -335,10 +435,14 @@ fn ledger_pairs(n: usize, l: usize, ops: u16, lp: usize) -> Vec<Site> {
     // Value points: Spartan's, the store's and DL-B's κ_6 (the Router's wv shares it since R3).
     lg.add("register beta", 1, 3, 1, Some(0), true);
     lg.rounds("register val", 3, n);
-    lg.merge("WA", 2, n);
-    lg.tree_group("Trees B", 8, 3, n);
-    // rv64imac.md C6: 5 Z_b claims and the 6 leaves of each register address.
-    lg.add("DL-C gamma", 1, 23, 1, Some(0), true);
+    if shared {
+        lg.tree_group("Trees B", 8, 4, n);
+    } else {
+        lg.merge("WA", 2, n);
+        lg.tree_group("Trees B", 8, 3, n);
+    }
+    // rv64imac.md C6: 5 Z_b claims and the 6 leaves of each register address tree (4 trees under the shared schedule).
+    lg.add("DL-C gamma", 1, if shared { 29 } else { 23 }, 1, Some(0), true);
     lg.rounds("DL-C rounds", 3, n);
     lg.add("DL-C kappa_7", 7, 7, 1, Some(3), true);
     lg.add("DL-C kappa_4", 4, 4, 1, Some(3), true);
@@ -392,6 +496,11 @@ fn sigma_l(sites: &[Site]) -> u64 {
 /// dead-code word of every operation of `ops` (an all-padding M table), at larger ℓ an RV64IM
 /// program executing operations of `ops` (all of them present, in the body or in dead code).
 fn census(n: usize, l: usize, ops: u16, lp: usize) -> (Vec<Site>, usize, usize) {
+    census_in(Schedule::Separate, n, l, ops, lp)
+}
+
+/// [`census`] with the proof and its verification under `schedule`.
+fn census_in(schedule: Schedule, n: usize, l: usize, ops: u16, lp: usize) -> (Vec<Site>, usize, usize) {
     let set = testkit::ops_of(ops);
     let target = (1 << n) - (1 << n) / 8 - 4;
     let words = if lp != NO_TABLE {
@@ -414,10 +523,10 @@ fn census(n: usize, l: usize, ops: u16, lp: usize) -> (Vec<Site>, usize, usize) 
     let words = f.pack(&private);
     let wit = frontend::Witness { stages: f.stages(&private), words: &words };
     let mut p = jt::prover(b"census");
-    let claimed = frontend::prove(&mut p, &public, &wit).unwrap();
+    let claimed = frontend::prove_with_schedule(&mut p, &public, &wit, schedule).unwrap();
     let narg = p.narg().to_vec();
     let mut v = Counting(jt::verifier(b"census", &narg), Census::default());
-    assert_eq!(frontend::verify(&mut v, &public).unwrap(), claimed);
+    assert_eq!(frontend::verify_with_schedule(&mut v, &public, schedule).unwrap(), claimed);
     v.0.finish().unwrap();
     (v.1.sites, v.1.elements, narg.len())
 }
@@ -664,4 +773,162 @@ fn the_t_rule_transcription_matches_ledger_rv64imac_json() {
         }
     }
     assert_eq!(count, 48);
+}
+
+/// The shared schedule's ΣL against the separate one's (fiat-shamir.md "Shared-cycle schedule"), D_max = 32: lower by
+/// 32n + 22 (the cycle rounds of Next, the Routers' t phases and the bitwise layer, 18n; two merges, 2(2n + 1); the three
+/// Trees A groups, 30n + 62; against n shared rounds of loss 5 and their coefficients, 5n + 1; the RAM root γ, 1; the
+/// lockstep batch, 15n + 40) and, with M operations, by 6ℓ − 21 more (DL-M1's and DL-M2's 3ℓ rounds removed; RAM
+/// Twist's L = 20 address rounds at loss 3, +20; β, +1).
+fn shared_delta(n: usize, l: usize, ops: u16) -> u64 {
+    // With M operations the batched Spartan (README 5.9.1 paragraph 6) removes 3ℓ + 53 more: the smaller instance's
+    // 4 + ℓ + 7 rounds of loss 3 and 10 of loss 2 and one ρ site, against β_F2's 1.
+    32 * n as u64 + 22 + if ops != 0 { 6 * l as u64 - 21 + 3 * l as u64 + 53 } else { 0 }
+}
+
+/// The grinding rule at the head of every squeeze run over K: b = ⌈log2 L_run⌉ (so b = ⌈log2 L⌉ for a site alone in its
+/// run), but a product-tree σ grinds 1 bit whether or not the next layer's γ joins its run and a definition layer's last
+/// κ_lw grinds ⌈log2(lw + 1)⌉ whether or not the next stage's γ joins it (README 5.0, 5.10.2 step 5).
+fn check_grinding_rule(sites: &[Site], tag: &str) {
+    for (i, k, loss, gate) in runs(sites) {
+        let s = &sites[i];
+        if s.field != Field::K {
+            continue;
+        }
+        let rule = ceil_log2(loss);
+        let fixed = (s.role.contains("sigma") && gate == 1) || (s.role.contains("kappa") && gate == ceil_log2(s.loss + 1));
+        assert!(gate == rule || (fixed && gate >= rule), "{tag}: run at {} ({k} sites, loss {loss}) grinds {gate}, rule {rule}", s.role);
+    }
+}
+
+/// The recorded verifier under `Schedule::SharedCycles` against the shared ledger, site by site (elements, grinding,
+/// freshness), every run within the per-query target and on the grinding rule, and ΣL the separate ledger's minus
+/// [`shared_delta`].
+fn check_shared(n: usize, l: usize, ops: u16, lp: usize) {
+    let (got, elements, bytes) = census_in(Schedule::SharedCycles, n, l, ops, lp);
+    let want = ledger_in(Schedule::SharedCycles, n, l, ops, lp);
+    let tag = format!("shared n={n} l={l} ops={ops:#06x} lp={lp}");
+    for (i, (g, w)) in got.iter().zip(&want).enumerate() {
+        assert_eq!((g.elements, g.grind, g.fresh), (w.elements, w.grind, w.fresh), "{tag}: site {i} ({}) differs from the ledger", w.role);
+    }
+    assert_eq!(got.len(), want.len(), "{tag}: site count");
+    let rs = runs(&want);
+    for &(i, k, loss, gate) in &rs {
+        assert!(within_target(want[i].field, loss, gate), "{tag}: run at {} ({k} sites) loss {loss} gate {gate}", want[i].role);
+    }
+    check_grinding_rule(&want, &tag);
+    let sigma = sigma_l(&want);
+    assert_eq!(sigma + shared_delta(n, l, ops), sigma_l(&ledger_pairs(n, l, ops, lp)), "{tag}: ΣL against the separate schedule");
+    let multi = rs.iter().filter(|r| r.1 > 1).count();
+    assert_eq!(multi, shared_runs(n, ops, lp, l), "{tag}: multi-site runs");
+    let nonces = want.iter().filter(|s| s.grind > 0).count();
+    let work: u64 = want.iter().filter(|s| s.grind > 0).map(|s| 1u64 << s.grind).sum();
+    println!(
+        "census shared n={n} l={l} lp={lp} ops={ops:#06x} narg_bytes={bytes} k_elements={elements} sites={} sigma_L={sigma} separate_sigma_L={} nonce_sites={nonces} grind_work={work} multi_site_runs={multi}",
+        got.len(),
+        sigma + shared_delta(n, l, ops)
+    );
+}
+
+/// The shared schedule's multi-site squeeze runs. Without M operations 14: Spartan's λ; the bitwise layer's last bit round
+/// with the coefficients; the boundary points with RAM Twist's γ; the RAM root γ with the lockstep's first γ; the
+/// lockstep's σ–γ runs into steps 1 and 4 (leaves open before steps 2 and 3); DL-A's and DL-B's κ_6 with the next γ;
+/// Trees B 2, the Shout tree 3; DL-C's κ_4 with Shout's γ. With M operations 16 + (d − 1), d = log2 of Trees M's D: the
+/// first two of those runs go (DL-M1's 1-bit γ and DL-M1's κ's between) and so does DL-B's κ_6 run (the register γ
+/// follows Trees M's leaves); M-Spartan's λ_M, DL-M1's γ with the coefficients, κ_3 with DL-M2's γ, β with RAM Twist's
+/// γ, DL-B's κ_4 with Trees M's first γ and Trees M's d − 1 σ–γ runs come. A pair table moves DL-B's κ_4 run (e_p
+/// between) to the pair stage's β with μ and adds the pair tree's d − 1 and, while ℓ ≤ n − 3, DL-M2's κ_4 with the row
+/// merge's γ.
+fn shared_runs(n: usize, ops: u16, lp: usize, l: usize) -> usize {
+    if ops == 0 {
+        return 14;
+    }
+    let d = n.next_power_of_two().trailing_zeros() as usize;
+    // The batched Spartan has no run of the last F2^128 row challenge with λ (c_M is absorbed between): CPU Spartan's
+    // and M-Spartan's runs are gone.
+    14 + d - 1 + if lp != NO_TABLE { d - 1 + (l + 3 <= n) as usize } else { 0 }
+}
+
+#[test]
+fn shared_cycles_census_matches_the_ledger() {
+    for (n, l, ops, lp) in [
+        (12, NO_TABLE, 0, NO_TABLE),
+        (13, NO_TABLE, 0, NO_TABLE),
+        (12, 8, MOP_ALL, NO_TABLE),
+        (12, 11, MOP_ALL, NO_TABLE),
+        (12, 8, 0x0009, NO_TABLE),
+        (12, 11, 0x0040, NO_TABLE),
+        (12, 11, 0x0020, NO_TABLE),
+        (12, 8, 0x0009, 10),
+        (12, 11, MOP_ALL, 9),
+    ] {
+        check_shared(n, l, ops, lp);
+    }
+    if let Ok(v) = std::env::var("FS_CENSUS_NL") {
+        for item in v.split(',') {
+            let f: Vec<&str> = item.trim().split(':').collect();
+            let ops = f.get(2).map_or(MOP_ALL, |p| u16::from_str_radix(p.trim_start_matches("0x"), 16).unwrap());
+            let lp = f.get(3).map_or(NO_TABLE, |p| p.parse().unwrap());
+            check_shared(f[0].parse().unwrap(), f[1].parse().unwrap(), ops, lp);
+        }
+    }
+}
+
+/// The shared ledger's transcription over n = 9..32, every ℓ and op-set class, and design C (bignum-mul's set and the
+/// full set, ℓ = L_MIN .. n − 1, ℓ′ = L_MIN .. n): every run within the per-query target and on the grinding rule, ΣL
+/// the separate ledger's minus [`shared_delta`], and the run count of [`shared_runs`]; the separate ledger is on the
+/// grinding rule too.
+#[test]
+fn the_shared_ledger_meets_the_delta_and_the_grinding_rule() {
+    let l_min = binary_jolt::mtable::L_MIN;
+    for n in 9..=32usize {
+        let single = (1..n).flat_map(|l| [MOP_ALL, 0x0001, 0x0009, 0x0040, 0x1ff6, 0x0020].map(|o| (l, o, NO_TABLE))).chain([(NO_TABLE, 0, NO_TABLE)]);
+        let pairs = (l_min..n).flat_map(|l| [0x0009u16, MOP_ALL].map(move |o| (l, o))).flat_map(|(l, o)| (l_min..=n).map(move |lp| (l, o, lp)));
+        for (l, ops, lp) in single.chain(pairs) {
+            let tag = format!("n={n} l={l} ops={ops:#06x} lp={lp}");
+            let sep = ledger_pairs(n, l, ops, lp);
+            check_grinding_rule(&sep, &tag);
+            let lg = ledger_in(Schedule::SharedCycles, n, l, ops, lp);
+            let rs = runs(&lg);
+            assert!(rs.iter().all(|&(i, _, loss, gate)| within_target(lg[i].field, loss, gate)), "{tag}");
+            check_grinding_rule(&lg, &tag);
+            assert_eq!(sigma_l(&lg) + shared_delta(n, l, ops), sigma_l(&sep), "{tag}");
+            assert_eq!(rs.iter().filter(|r| r.1 > 1).count(), shared_runs(n, ops, lp, l), "{tag}");
+        }
+    }
+}
+
+/// The recorded verifier under `Schedule::SharedCycles` against the shared ledger file itself: every (n, ℓ, P, ℓ′) of
+/// `census` in docs/security/artifacts/ledger-rv64imac-shared.json (written by ledger_rv64imac_shared.py), site by
+/// site after expanding multiplicities: elements, grinding bits and freshness as recorded, loss as transcribed, and ΣL
+/// and the separate schedule's ΣL as the file states.
+#[test]
+fn the_shared_census_matches_ledger_rv64imac_shared_json() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/security/artifacts/ledger-rv64imac-shared.json");
+    let json: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).expect("ledger-rv64imac-shared.json")).unwrap();
+    let entries = json["census"].as_array().expect("census list");
+    assert!(entries.len() >= 9);
+    for e in entries {
+        let (n, l) = (e["n"].as_u64().unwrap() as usize, e["l"].as_u64().unwrap() as usize);
+        let ops = u16::from_str_radix(e["P"].as_str().unwrap(), 16).unwrap();
+        let lp = e["lp"].as_u64().map_or(NO_TABLE, |x| x as usize);
+        let mut want: Vec<(usize, u32, bool, u64)> = Vec::new();
+        for s in e["sites"].as_array().unwrap() {
+            let k = s["multiplicity"].as_u64().unwrap();
+            let site = (s["elements"].as_u64().unwrap() as usize, s["grind_bits"].as_u64().unwrap() as u32, s["fresh"].as_bool().unwrap(), s["loss"].as_u64().unwrap());
+            want.extend((0..k).map(|_| site));
+        }
+        let (got, _, _) = census_in(Schedule::SharedCycles, n, l, ops, lp);
+        let ours = ledger_in(Schedule::SharedCycles, n, l, ops, lp);
+        let tag = format!("shared n={n} l={l} P={ops:#06x} lp={lp}");
+        assert_eq!((got.len(), ours.len()), (want.len(), want.len()), "{tag}: site count");
+        for (i, ((g, o), w)) in got.iter().zip(&ours).zip(&want).enumerate() {
+            assert_eq!((g.elements, g.grind, g.fresh), (w.0, w.1, w.2), "{tag}: recorded site {i} ({})", o.role);
+            let close = if o.field == Field::Seed { o.loss.abs_diff(w.3) <= 1 } else { o.loss == w.3 };
+            assert!(close, "{tag}: loss of site {i} ({}): {} vs {}", o.role, o.loss, w.3);
+        }
+        assert_eq!(sigma_l(&ours), e["summary"]["sigma_L"].as_u64().unwrap(), "{tag}: ΣL");
+        assert_eq!(sigma_l(&ledger_pairs(n, l, ops, lp)), e["separate"]["sigma_L"].as_u64().unwrap(), "{tag}: separate ΣL");
+        println!("ledger-rv64imac-shared.json census {tag}: {} sites identical", want.len());
+    }
 }

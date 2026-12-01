@@ -4,6 +4,7 @@ pub mod bitz;
 pub mod circuit;
 pub mod dl;
 pub mod columns;
+pub(crate) mod coord;
 pub mod eq;
 pub mod exec;
 pub mod frontend;
@@ -52,6 +53,7 @@ pub mod router;
 pub mod shout;
 pub mod simd;
 pub mod spartan;
+pub(crate) mod spartan_batch;
 pub mod statement;
 /// Jolt-mode statement binding (J4s; J4 skeleton).
 pub mod statement_jolt;

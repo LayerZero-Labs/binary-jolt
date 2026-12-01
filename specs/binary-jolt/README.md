@@ -407,13 +407,16 @@ layout, the execution statement and the boundary conditions are as in 5.9.
 3. Send the shift, load, store and bitwise (x̃a, b̃) terminal values, then Next's, at the common cycle point. The verifier
    checks the weighted terminal identity, each term the terminal expression of its own reduction. Route every resulting
    claim to its original consumer; the bitwise layer's xa and b claims enter the pool right after the Routers' claims
-   (so DL-B's list holds them before the claims of later stages). Draw the Next boundary points after the terminal values.
+   (so DL-B's list holds them before the claims of later stages). Draw the Next boundary points after the terminal values
+   (3 grinding bits without M operations, where RAM Twist's γ follows them with nothing absorbed between; 2 with M
+   operations).
 
 Soundness: for fixed starting claims and summands, a nonzero vector of claim errors cancels with probability at most
 1/|K| over γ; each shared round loses at most 5/|K|.
 
 **2. Trees without merge sumchecks.**
-- Trees A: the verifier draws γ ∈ K (one site, 0 grinding bits). RAM Twist's two RA claims (at r_t and r′, same bits and
+- Trees A: the verifier draws γ ∈ K (one site, 1 grinding bit: the lockstep's first γ follows it with nothing absorbed
+  between, so it heads a squeeze run of loss 2, [fiat-shamir.md](fiat-shamir.md) "Shared-cycle schedule"). RAM Twist's two RA claims (at r_t and r′, same bits and
   ρ) become one weighted address claim Σ_u (eq(r_t, u) + γ·eq(r′, u))·RA_ρ(u) = v_t + γ·v′, whose tree's root layer uses
   that weight (the general root weight of the M extension's R6). As for the merge (5.0), if only the first claim is false
   the combination is false for every γ, otherwise it is a nonzero affine function of γ (loss 1).
@@ -427,9 +430,10 @@ last layer was step s opens its leaves (5.0 "Leaf opening") at the start of step
 trees open theirs after the last step. With equal D this is exactly the group batching of 5.0. Each tree's reduction is
 the one of 5.0, so the soundness loss per step is 3/|K| per round, as for a group.
 
-**4. The M block (with M operations).** The input-free M stages, M-Spartan (5a), the product relation (5b) and the
+**4. The M block (with M operations).** The input-free M stages, M-Spartan (5a, batched with CPU Spartan: paragraph 6), the product relation (5b) and the
 pair table's stage ([BitZ](bitz.md) M16), run right after CPU Spartan, before the shared stage. DL-M1 (5c) is then a
-member of the shared batch: its γ draw runs after the bitwise layer's bit rounds, its coefficient comes last among the
+member of the shared batch: its γ draw (1 grinding bit: it heads a squeeze run with the batching coefficients) runs
+after the bitwise layer's bit rounds, its coefficient comes last among the
 batching coefficients, and its source values are sent after the bitwise layer's; its κ draws come after Next's boundary
 points; its output claims enter the pool right after the bitwise layer's. DL-M1 sums over the M table's ℓ < n row
 variables, so it is **zero-extended**: the member is Π_{j<n−ℓ}(1 + y_j)·g(x) over n variables, the n − ℓ padding
@@ -441,7 +445,7 @@ same degree over n variables, so the loss per round is unchanged.
 
 **5. DL-M2 inside RAM Twist's read checking.** DL-M2 (5d) takes its claims from the pool right after the shared stage
 and joins RAM Twist's read-checking sumcheck (5.7 step 1, n + L rounds) as a member zero-extended by its first
-n + L − ℓ variables. Order: DL-M2's γ draw; the member's coefficient β (one site, 0 grinding bits); RAM Twist's γ and
+n + L − ℓ variables. Order: DL-M2's γ draw; the member's coefficient β (one site, 1 grinding bit: it heads a squeeze run with RAM Twist's γ); RAM Twist's γ and
 rounds, the batch's message being RAM Twist's plus β times the member's (scaled by its padding factor as above), the L
 address rounds now at degree 3 (grinding as for degree 3); RAM Twist's terminal values and PI values; DL-M2's source
 values; then Val evaluation (5.7 step 2) and DL-M2's κ draws. The verifier checks one final identity: RAM Twist's
@@ -451,8 +455,8 @@ function of RAM Twist's γ, otherwise it is β times DL-M2's error (loss 2 in to
 and the Mosaic list right after RAM Twist's read checking and Val evaluation complete, before RAM Twist's own Mosaic
 claims; the row merge then follows.
 
-**Mosaic list under this schedule (normative order).** CPU Spartan's direct Z_b; with M operations M-Spartan's (and the
-pair table's) committed claims; Next and boundary; DL-M1's committed claims (with M operations); the store Router's
+**Mosaic list under this schedule (normative order).** CPU Spartan's direct Z_b; with M operations M-Spartan's (the
+batched Spartan's second instance, paragraph 6) and the pair table's committed claims; Next and boundary; DL-M1's committed claims (with M operations); the store Router's
 (Inc_ram, memory_access); DL-M2's committed claims (with M operations); RAM Twist's; then the remaining items of R 7.2 in
 their order (Trees A leaves in the lockstep's opening order — the D = 4 trees, the D = 8 tree, then the RAM tree —, DL-A,
 DL-B, the M Router's D.rest0, Trees M, register Twist, Trees B, DL-C, Shout and its tree). It differs from the separate
@@ -462,8 +466,76 @@ claims moving to the positions above.
 Losses are written over |K|; the challenges are drawn from the challenge set S of [fiat-shamir.md](fiat-shamir.md), so
 each bound reads with |S| in place of |K|.
 
+**6. One Spartan for the CPU and the M table (with M operations).** CPU Spartan (5.1: n cycle variables, 7 F2 and 5
+F2^128 row variables, 10 z variables) and M-Spartan ([the M extension](rv64m.md) M6: ℓ < n row variables, 8, 4 and 11)
+run as one batched Spartan at CPU Spartan's place. Each instance keeps its own τ, λ, ρ, points and outputs; every
+sumcheck phase of the two runs as one sumcheck over the larger instance's variables, the smaller zero-extended (padding
+variables bound first, as in paragraph 4: during padding its round polynomial is P·c·(1 + X), afterwards its messages and
+terminal are scaled by P = Π(1 + r_j)). The transcript, in order:
+1. τ_CPU (n + 12 elements, ⌈log2(n + 12)⌉ grinding bits), then τ_M (ℓ + 12 elements, ⌈log2(ℓ + 12)⌉ bits).
+2. F2^128 row phase: 5 rounds (degree 3, 2 bits) of the sum of the two instances' row-phase sums (5.1 step 2), M's
+   zero-extended by its first row variable, on the claim 0 + 0. The prover sends c_M, M's row-phase claim at its row
+   point (the last 4 challenges); the verifier sets c_CPU = (final value) + (1 + r_0)·c_M. The CPU, which has the most
+   row variables, is not padded, so no padding factor is divided by.
+3. One site of three elements (λ_CPU, λ_M, β_cyc), 1 grinding bit.
+4. Cycle phase: n rounds (degree 3, 2 bits) of G_CPU + β_cyc·Π_{j<n−ℓ}(1 + u_j)·G_M on the claim c_CPU + β_cyc·c_M,
+   where G_X is instance X's cycle-phase summand (5.1 step 4) with its own λ_X, e_128,X and τ_u,X.
+5. The CPU's (S_2, a_128, b_128, c_128), then M's. The verifier checks the final value against
+   T_CPU(r) + β_cyc·P_M·T_M(r_{n−ℓ..}), T_X the expression of 5.1 step 5.
+6. β_F2 (one element, 0 bits); F2 row phase: 8 rounds (degree 3, 2 bits) of (1 + y_0)·F_CPU + β_F2·F_M on the claim
+   S_2,CPU + β_F2·S_2,M (F_X the summand of 5.1 step 6; the CPU's 7 row variables zero-extended by the first).
+7. The CPU's (a_2, b_2, c_2), then M's; the verifier checks the final value against the β_F2-combination of 5.1 step 6's
+   terminal expressions, the CPU's scaled by its padding factor.
+8. ρ = (ρ_CPU, ρ_M), one site of 6 + 6 elements (0 bits); inner phase: 11 rounds (degree 2, 1 bit) of
+   (1 + y_0)·W_CPU·z̃_CPU + W_M·z̃_M on the claim Σ ρ_CPU·v_CPU + Σ ρ_M·v_M (5.1 step 8 per instance; ρ already batches).
+9. The CPU's Z_b, then M's (5.1 step 9 per instance, each with its own const and public blocks); the verifier checks the
+   final value against P_CPU·W̃_CPU·z̃_CPU at r_y,1.. plus W̃_M·z̃_M at r_y.
+
+The CPU's claims, then M's, are routed as before: they enter the pool and the Mosaic list in the order they had when
+M-Spartan ran right after CPU Spartan (nothing is routed between the two), so every consumer receives the same claim
+list. The 4 + ℓ + 7 + 10 = ℓ + 21 rounds of the smaller instance in each phase are saved, and M-Spartan is no longer a
+stage of its own.
+
+*Soundness.* Every round has the degree of the phase it is in (3, or 2 for the inner phase); a zero-extended member is a
+polynomial of the same degree over the batch's variables whose sum is the member's (Σ_y Π(1 + y_j) = 1 for each
+padding variable), so each round loses at most degree/|K| whatever P is (a challenge r_j = 1 makes P = 0, which removes
+the member from the rest of the phase: that is one event of the round's polynomial identity, already inside the round's
+bound, and no step divides by P). For a false statement:
+- *τ.* Each instance's zero-check H_X(τ_X) = Σ_x eq(τ_X, x)·R_X(x) of its F2^128 relation is the multilinear extension of
+  its residuals R_X. Both relations have a padding row (23 < 2^5 and 14 < 2^4 rows; prover and verifier check this),
+  where R_X vanishes at every cycle, so a nonzero H_X is not constant. If H_M ≠ 0 then for any τ_CPU,
+  H_CPU(τ_CPU) + H_M(τ_M) = 0 is a nonzero polynomial equation in τ_M (loss ℓ + 12 at τ_M's site, the conservative count
+  of 5.1); if H_M = 0 and H_CPU ≠ 0 the sum is H_CPU(τ_CPU), nonzero but with loss n + 12 at τ_CPU's site. So the
+  coefficients (1, 1) of step 2 lose nothing beyond the two τ sites (both claims are the constant 0, fixed before any
+  challenge).
+- *Row phase.* A false 0 + 0 survives the 5 rounds with loss 3 per round. Afterwards the verifier's (c_CPU, c_M) satisfy
+  c_CPU + P_M·c_M = (true value) when the final value is true; c_M is absorbed before step 3.
+- *Step 3.* With the errors δ_X = (claimed c_X) − (true row value of X) and H2_X the F2 zero-check of X at τ_X, the batched
+  cycle claim's error is (λ_CPU·H2_CPU + δ_CPU) + β_cyc·(λ_M·H2_M + δ_M), a polynomial of total degree 2 in the site's
+  three elements, which are drawn after everything it depends on is absorbed; it is the zero polynomial only if every
+  H2_X and δ_X vanishes. Loss 2 (1 grinding bit); this replaces the two λ sites of loss 1.
+- *Cycle phase.* Loss 3 per round. Its terminal identity uses only the values of step 5, which are absorbed before
+  β_F2; if the identity holds with a wrong value, either S_2,X is wrong, and the F2 row phase starts from a false claim
+  except with probability 1/|K| over β_F2 (drawn after both S_2), or an (a, b, c)_128,X is wrong and enters the inner
+  claim below.
+- *F2 row phase.* Loss 3 per round; its terminal values (step 7) are absorbed before ρ.
+- *Inner phase.* The claim Σ ρ·v over the twelve values is false except with probability 1/|K| if any value is wrong
+  (one site of loss 1, replacing the two ρ sites); loss 2 per round; the Z_b values are absorbed before any later
+  challenge and become the claims of 5.1 step 9, which later stages discharge.
+- No step uses integer arithmetic or scales by 2^k: the padding factors are products of (1 + r_j), the coefficients are
+  challenges or 1.
+- The schedule binding of this section (the spec version in the parameter-set digest) is unchanged, so a proof of one
+  schedule never verifies under the other.
+In total the batched Spartan has the losses of the two Spartans minus the removed rounds' (12 + 3ℓ + 21 + 20 = 3ℓ + 53),
+plus β_F2's 1, minus one ρ site's 1: ΣL is lower by 3ℓ + 53.
+
+*Completeness.* Each instance's prover runs unchanged on the batch's challenges; its messages satisfy its own sumcheck
+identities, so the weighted sums of the zero-extended messages satisfy the batch's (the compressed messages are linear
+in the round polynomial and the running claim), its terminal values are its true values at its point, and the
+verifier's c_CPU equals the CPU's own row-phase claim because the final value is exactly c_CPU + P_M·c_M.
+
 Together this saves 3n cycle rounds (shared rounds), 6 + n rounds (the bitwise layer), 2ℓ rounds (DL-M1, DL-M2), two merge
-sumchecks and five tree layers of Trees A; the 39 local Router rounds stay.
+sumchecks, five tree layers of Trees A and ℓ + 21 Spartan rounds (with M operations); the 39 local Router rounds stay.
 
 ### 5.10 Definition layers
 

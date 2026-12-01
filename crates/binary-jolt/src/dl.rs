@@ -563,10 +563,12 @@ pub(crate) struct BroadcastRun<'a> {
     compress: bool,
 }
 
-/// The γ draw of the broadcast layer on `segs` (step 1 of 5.10.2).
-pub(crate) fn broadcast_prefix<'a, P: ProverTr + ?Sized>(tr: &mut P, c: &'a Circuit, map: &'a ColumnMap, planes: &'a Planes, segs: &[Segment], claims: &[Claim], compress: bool) -> Result<BroadcastRun<'a>> {
+/// The γ draw of the broadcast layer on `segs` (step 1 of 5.10.2), after a `gate`-bit grinding check: 0 for γ alone
+/// (loss 1), more when γ heads a longer squeeze run (README 5.9.1: DL-M1's γ and the shared batching coefficients).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn broadcast_prefix<'a, P: ProverTr + ?Sized>(tr: &mut P, c: &'a Circuit, map: &'a ColumnMap, planes: &'a Planes, segs: &[Segment], claims: &[Claim], compress: bool, gate: u32) -> Result<BroadcastRun<'a>> {
     let blocks = broadcast_blocks(c, segs);
-    tr.grind(0);
+    tr.grind(gate);
     let gamma = tr.challenges(claims.len());
     let (groups, claim0) = merge(claims, &blocks, &gamma)?;
     let n = groups[0].r.len();
@@ -611,9 +613,10 @@ pub(crate) struct BroadcastCheck<'a> {
     compress: bool,
 }
 
-pub(crate) fn verify_broadcast_prefix<'a, V: VerifierTr + ?Sized>(tr: &mut V, c: &'a Circuit, map: &'a ColumnMap, segs: &[Segment], claims: &[Claim], compress: bool) -> Result<BroadcastCheck<'a>> {
+/// The verifier of [`broadcast_prefix`].
+pub(crate) fn verify_broadcast_prefix<'a, V: VerifierTr + ?Sized>(tr: &mut V, c: &'a Circuit, map: &'a ColumnMap, segs: &[Segment], claims: &[Claim], compress: bool, gate: u32) -> Result<BroadcastCheck<'a>> {
     let blocks = broadcast_blocks(c, segs);
-    tr.check_grind(0)?;
+    tr.check_grind(gate)?;
     let gamma = tr.challenges(claims.len());
     let (groups, claim0) = merge(claims, &blocks, &gamma)?;
     let n = groups[0].r.len();
