@@ -107,7 +107,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # Build once, in parallel: one job compiles the library test binary, and one job per backend compiles that backend's
+  # Build once, in parallel: one job compiles both library test variants, and one job per backend compiles that backend's
   # corpus and statement-binding test binaries. Each binary is built exactly once and uploaded as its own artifact, so
   # each test job downloads only the binary it runs. Most of a build is compiling binary-jolt itself, and the
   # integration tests need it once per backend because they prove with the compile-time default backend
@@ -134,15 +134,20 @@ jobs:
           workspaces: crates/binary-jolt -> target
           shared-key: full-tests
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Build the library test binary
+      - name: Build the default and per-role WHIR library test binaries
         run: |
           out="$RUNNER_TEMP/full-pass-bin"
           mkdir -p "$out"
-          cargo test --release --locked --lib --no-run --message-format=json-render-diagnostics |
-            jq -r 'select(.reason == "compiler-artifact" and .profile.test and .executable != null) | .executable' |
-            while read -r exe; do cp "$exe" "$out/lib-tests"; done
-          ls -l "$out"
-          test -x "$out/lib-tests"
+          build_library_tests() {
+            local name="$1"
+            shift
+            cargo test --release --locked --lib --no-run --message-format=json-render-diagnostics "$@" |
+              jq -r 'select(.reason == "compiler-artifact" and .profile.test and .executable != null) | .executable' |
+              while read -r exe; do cp "$exe" "$out/$name"; done
+            test -x "$out/$name"
+          }
+          build_library_tests lib-tests
+          build_library_tests lib-tests-whir-per-role --features whir-per-role
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: full-pass-bin-lib
@@ -226,8 +231,10 @@ jobs:
         env:
           BINARY_JOLT_AKITA_SETUP_DIR: ${{ runner.temp }}/akita-setup
         run: |
-          chmod +x "$RUNNER_TEMP/full-pass-bin/lib-tests"
+          chmod +x "$RUNNER_TEMP/full-pass-bin/"*
           "$RUNNER_TEMP/full-pass-bin/lib-tests"
+      - name: Verify backend selection with the per-role WHIR feature
+        run: '"$RUNNER_TEMP/full-pass-bin/lib-tests-whir-per-role" --exact pcs::select::tests::backend_byte_1_runs_the_builds_whir_set'
 
   full-tests:
     name: Full tests (${{ matrix.backend }})
