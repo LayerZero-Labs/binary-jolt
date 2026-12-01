@@ -209,6 +209,8 @@ their own loss needs (marked †).
 | Spartan | with M operations: β_F2 (new); batched F2 row rounds (8), replacing 7 + 8 | 1; 3 | 0; 2 |
 | Spartan | with M operations: (ρ_CPU, ρ_M), one site of 12 elements, replacing two | 1 | 0 |
 | Spartan | with M operations: batched inner rounds (11), replacing 10 + 11 | 2 | 1 |
+| Trees B and M | with M operations, Trees M and the pair table's tree in lockstep with Trees B (README 5.9.1 paragraph 7), after register Twist: per step one γ site and one σ site over every active tree (Trees M, the pair tree, Trees B's four), replacing one each per tree group; DL-B's κ_4 now runs with register Twist's γ (run: 5, as with Trees M's first γ before; fresh with a pair table, e_p between); Trees B's leaves open before step 3's γ | 1 | 0 / 1 |
+| Trees B and M | with M operations: step s has s + N_s rounds, N_s the most cycle variables of its active trees (Trees M and the pair tree zero-extended), replacing (s + n), (s + ℓ) [and (s + ℓ′)] | 3 | 2 |
 
 ΣL is lower by **32n + 22** without M operations at D_max = 32: the replaced sites sum to 18n (cycle rounds) + 2(2n + 1)
 (two merges) + 30n + 62 (three Trees A groups), the new ones to 5n + 1 (shared rounds and coefficients) + 1 (RAM root
