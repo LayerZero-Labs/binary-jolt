@@ -106,16 +106,12 @@ impl Poly256 {
     /// The 2^64-power Frobenius: linear over Poly64.
     #[inline]
     pub fn frobenius(self) -> Self {
-        let mut out = [Poly64::ZERO; 4];
-        for (i, &ai) in self.0.iter().enumerate() {
-            if ai == Poly64::ZERO {
-                continue;
-            }
-            for j in 0..4 {
-                out[j] += ai * b(FROB[i][j]);
-            }
-        }
-        Self(out)
+        let [a0, a1, a2, a3] = self.0;
+        let coords = [a1, a2, a3];
+        let column = |j: usize| B::dot_product::<3>(&coords, &[b(FROB[1][j]), b(FROB[2][j]), b(FROB[3][j])]);
+        // Frobenius fixes the base field. Columns 1 and 2 differ by [0, 1, 1, 0].
+        let y = column(1);
+        Self([a0 + column(0), y, y + a1 + a2, column(3)])
     }
 
     /// Fold the seven product coefficients d_0..d_6 into four.
