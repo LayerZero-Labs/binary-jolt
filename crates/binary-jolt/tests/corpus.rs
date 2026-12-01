@@ -140,6 +140,18 @@ fn refusal_row(e: &str) -> Option<String> {
     Some(e[i..i + j].to_string())
 }
 
+/// CORPUS_CACHE_PROOFS: 0 when it is not set. A set value must be a count: a typo is an error, not the check turned off.
+fn cache_proofs() -> Result<usize, String> {
+    parse_cache_proofs(std::env::var_os("CORPUS_CACHE_PROOFS"))
+}
+
+fn parse_cache_proofs(value: Option<std::ffi::OsString>) -> Result<usize, String> {
+    match value {
+        None => Ok(0),
+        Some(v) => v.to_str().and_then(|k| k.parse().ok()).ok_or_else(|| format!("CORPUS_CACHE_PROOFS={v:?} is not a count")),
+    }
+}
+
 /// The verdict of an error at `step`: `refused` with its row when the error is a typed refusal, else `failed`.
 fn error(step: &str, e: String) -> Value {
     match refusal_row(&e) {
@@ -549,7 +561,7 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, scratch: &Path, f
             pre.push(p);
             Some(enc)
         };
-        let cache_proofs: usize = std::env::var("CORPUS_CACHE_PROOFS").ok().and_then(|k| k.parse().ok()).unwrap_or(0);
+        let cache_proofs = cache_proofs().map_err(|e| error("cache", e))?;
         #[cfg(feature = "default-pcs-whir")]
         let caches = if cache_proofs > 0 {
             let issued: Vec<Precommitment<B>> = pre.clone();
@@ -671,6 +683,7 @@ fn corpus() {
     let scratch = std::env::var("CORPUS_SCRATCH")
         .map(PathBuf::from)
         .unwrap_or_else(|_| Path::new(env!("CARGO_TARGET_TMPDIR")).join("corpus"));
+    cache_proofs().expect("CORPUS_CACHE_PROOFS");
     let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&out).expect("CORPUS_OUT");
     for line in std::fs::read_to_string(&manifest).expect("manifest").lines() {
         if line.trim().is_empty() || line.starts_with('#') {
@@ -697,6 +710,17 @@ fn an_entry_jolt_refuses_is_refused_with_pi1() {
     let doc = drive("no-elf", &dir, None, &dir, Faults::default());
     assert_eq!(doc["i1"]["verdict"], "refused", "{doc}");
     assert_eq!(doc["i1"]["row"], "Π1", "{doc}");
+}
+
+/// CORPUS_CACHE_PROOFS defaults to 0 only when it is not set: a set value that is not a count fails the run instead of
+/// turning the cached proofs and their NARG equality off.
+#[test]
+fn a_cache_proofs_value_that_is_not_a_count_is_an_error() {
+    assert_eq!(parse_cache_proofs(None), Ok(0));
+    assert_eq!(parse_cache_proofs(Some("2".into())), Ok(2));
+    for bad in ["", "two", "-1", " 2"] {
+        assert!(parse_cache_proofs(Some(bad.into())).is_err(), "{bad:?}");
+    }
 }
 
 /// A typed refusal inside an error string of I1's path is read with its row; any other error is a failure.

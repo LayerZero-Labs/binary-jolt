@@ -16,6 +16,8 @@ pub mod whir;
 /// then prove under [`PerRoleHash`] (proofs of layouts with a precommitted slot change; trace-only proofs do not).
 #[cfg(all(feature = "pcs-whir", not(feature = "whir-per-role")))]
 pub type DefaultHash = whir::BinaryWhir<whir::Quarter>;
+/// Binary WHIR's backend under the opt-in feature `whir-per-role`: the per-role set ([`PerRoleHash`]), what
+/// `BackendId::BinaryWhir` dispatches to and `pcs::DefaultPcs` under `default-pcs-whir` in this build.
 #[cfg(all(feature = "pcs-whir", feature = "whir-per-role"))]
 pub type DefaultHash = whir::BinaryWhir<whir::PerRole>;
 

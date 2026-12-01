@@ -969,9 +969,11 @@ fn export_per_role_sites() {
 }
 
 /// The keep-mode cache: the program and trusted advice committed once ([`crate::jolt_mode::slots::PrecommitmentCache`],
-/// under their one-slot layouts, as key generation and the advice provider make them), then two proofs of [P, T, G]
-/// from them. Each proof gets its own handle (a shallow copy), both verify, the second is the first byte for byte, and
-/// the cached encodings are what the proof's key commits.
+/// under their one-slot layouts, as key generation and the advice provider make them), then proofs of [P, T, G] from
+/// them. Each proof gets its own handle (a shallow copy). The second proof has another trace (one carrier changed)
+/// under the same C_P, C_T and caches: both verify against the cached commitments, and each carries its own trace
+/// root. A third proof of the first instance from the same caches is the first byte for byte, and the cached encodings
+/// are what the proof's key commits.
 #[test]
 fn per_role_two_proofs_from_one_precommitment_cache() {
     use crate::jolt_mode::slots::PrecommitmentCache;
@@ -987,13 +989,28 @@ fn per_role_two_proofs_from_one_precommitment_cache() {
         assert_eq!(BinaryWhir::<PerRole>::encode(&direct).unwrap(), cache.encoding(), "slot {}: the cached precommitment", id.0);
     }
     let pre: Vec<(SlotId, WhirCommitment)> = caches.iter().map(|c| (c.issue().slot, c.commitment().clone())).collect();
-    let instance = conformance::Instance { words, pre: pre.clone() };
+    let mut other_trace = words.clone();
+    other_trace[2].1[0] ^= 1;
+    let trace_root = |w: &[(SlotId, Vec<u128>)]| {
+        BinaryWhir::<PerRole>::commit(&k.pk, SlotInput::new(g.id, Carriers::Borrowed(&w[2].1))).unwrap().0.root
+    };
+    let roots = [trace_root(&words), trace_root(&other_trace)];
+    assert_ne!(roots[0], roots[1], "the second instance's trace commitment is another one");
+    let instances = [
+        conformance::Instance { words, pre: pre.clone() },
+        conformance::Instance { words: other_trace, pre: pre.clone() },
+    ];
     let issue = || caches.iter().map(|c| c.issue()).collect::<Vec<_>>();
-    let first = conformance::prove(&k, &instance, issue(), conformance::Lie::None).unwrap();
-    let second = conformance::prove(&k, &instance, issue(), conformance::Lie::None).unwrap();
-    assert!(conformance::verify(&k, &pre, &first).is_ok(), "the first proof from the cache");
-    assert!(conformance::verify(&k, &pre, &second).is_ok(), "the second proof from the cache");
-    assert!(first == second, "the second proof from the same cache is another NARG string");
+    let first = conformance::prove(&k, &instances[0], issue(), conformance::Lie::None).unwrap();
+    let second = conformance::prove(&k, &instances[1], issue(), conformance::Lie::None).unwrap();
+    let has = |narg: &[u8], root: &[u8; 32]| narg.windows(32).any(|w| w == root);
+    for (i, (narg, root)) in [(&first, &roots[0]), (&second, &roots[1])].into_iter().enumerate() {
+        assert!(conformance::verify(&k, &pre, narg).is_ok(), "proof {} from the cache", i + 1);
+        assert!(has(narg, root), "proof {} sends its own trace's root", i + 1);
+        assert!(!has(narg, &roots[1 - i]), "proof {} does not send the other trace's root", i + 1);
+    }
+    let again = conformance::prove(&k, &instances[0], issue(), conformance::Lie::None).unwrap();
+    assert!(again == first, "the first instance proved again from the same caches is another NARG string");
 }
 
 /// Known answers of the per-role transcript: the conformance proof (a fixed witness, every message and draw of the

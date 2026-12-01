@@ -35,7 +35,8 @@ pub type DefaultPcs = Akita;
 /// The default backend: the one `default-pcs-*` feature names (flock's slim profile, [`flock::DefaultFlock`]).
 #[cfg(feature = "default-pcs-flock")]
 pub type DefaultPcs = flock::DefaultFlock;
-/// The default backend: the one `default-pcs-*` feature names (binary WHIR at rate 1/4, [`super::hash::DefaultHash`]).
+/// The default backend: the one `default-pcs-*` feature names (binary WHIR, [`super::hash::DefaultHash`]: rate 1/4 for
+/// every slot, or with the feature `whir-per-role` the per-role set, where the precommitted slots are at rate 1/16).
 #[cfg(feature = "default-pcs-whir")]
 pub type DefaultPcs = super::hash::DefaultHash;
 

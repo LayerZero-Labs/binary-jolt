@@ -77,7 +77,8 @@ jobs:
           echo "run=$run" >> "$GITHUB_OUTPUT"
           echo "Full test pass for this $EVENT event: $run"
 
-  # The library test binary (default features) and, per backend, the corpus and statement-binding test binaries.
+  # The library test binary (default features, and again with the opt-in feature whir-per-role) and, per backend, the
+  # corpus and statement-binding test binaries.
   # Dependencies build once; only binary-jolt itself recompiles for each backend, because the integration tests prove
   # with the compile-time default backend (`pcs::DefaultPcs`, chosen by the default-pcs-* feature).
   build:
@@ -109,6 +110,8 @@ jobs:
           }
           cargo test --release --locked --lib --no-run --message-format=json-render-diagnostics |
             executables | while read -r _ exe; do cp "$exe" "$out/lib-tests"; done
+          cargo test --release --locked --lib --features whir-per-role --no-run --message-format=json-render-diagnostics |
+            executables | while read -r _ exe; do cp "$exe" "$out/lib-tests-whir-per-role"; done
           for backend in whir akita flock; do
             cargo test --release --locked --no-default-features \
               --features "pcs-akita,pcs-whir,pcs-flock,default-pcs-$backend" \
@@ -116,7 +119,7 @@ jobs:
               executables | while read -r name exe; do cp "$exe" "$out/$name-$backend"; done
           done
           ls -l "$out"
-          test "$(find "$out" -type f | wc -l)" -eq 7
+          test "$(find "$out" -type f | wc -l)" -eq 8
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: full-pass-bin
@@ -173,6 +176,11 @@ jobs:
       - name: the setup-memo test, on its own
         if: matrix.shard == 'pcs-akita'
         run: '"$RUNNER_TEMP/full-pass-bin/lib-tests" --exact pcs::akita::tests::verifier_setup_cache_keeps_r3'
+      # Backend byte 1 runs the build's WHIR set. The default build checks the rate-1/4 half of this test; the half for
+      # the opt-in per-role set needs a build with the feature whir-per-role.
+      - name: backend byte 1 under the feature whir-per-role
+        if: matrix.shard == 'pcs-other'
+        run: '"$RUNNER_TEMP/full-pass-bin/lib-tests-whir-per-role" --exact pcs::select::tests::backend_byte_1_runs_the_builds_whir_set'
 
   full-tests:
     name: Full tests (${{ matrix.backend }})
