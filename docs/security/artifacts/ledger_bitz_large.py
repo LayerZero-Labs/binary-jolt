@@ -16,6 +16,8 @@ n = k - 1; e2e_bench's l and l').
 Output: ledger-bitz-large.json. Asserts: every listed shape has all runs within the per-query target, and every
 admitted shape's carrier count has a row.
 """
+if not __debug__:
+    raise SystemExit("this script's checks are assert statements, which python -O removes: run it without -O")
 import json
 import os
 import re

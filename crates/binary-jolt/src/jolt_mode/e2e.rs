@@ -11,7 +11,11 @@
 //!
 //! Kind 1 is not admitted ([`super::admitted`]): [`verify`] refuses it; tests use [`verify_unadmitted`].
 
-use super::advice::{accept_trusted, trusted_digest, AdviceLayout};
+use super::advice::{accept_trusted, d_u_byte, trusted_digest, AdviceLayout, AdvicePublic};
+use super::circuit::CircuitsJ;
+use super::params::ProgramMode;
+use super::program_slot::{ImageTerm, ProgramPublic};
+use super::ram::RamPublic;
 use super::slots::{SlotLayout, PROGRAM, TRUSTED};
 use super::types::{PublicJ, WitnessJ};
 use super::Kind;
@@ -41,6 +45,7 @@ pub fn prove<B: Pcs>(key: &B::ProverKey, pub_: &PublicJ, wit: &WitnessJ, pre: Ve
 /// Runs on the prover's rayon pool ([`crate::workers`]: 64 MiB worker stacks).
 pub fn prove_owned<B: Pcs>(key: &B::ProverKey, pub_: &PublicJ, wit: &WitnessJ, g: Vec<u128>, pre: Vec<Precommitment<B>>) -> Result<Vec<u8>> {
     crate::workers::install("jolt_mode::e2e::prove_owned", || {
+        check_parameters(pub_)?;
         let slots = SlotLayout::kind1::<B>(pub_.key, pub_.params, pub_.statement)?;
         Ok(prove_on::<B>(key, pub_, wit, g, pre, &slots, Honest)?.0)
     })
@@ -59,6 +64,7 @@ pub fn verify<B: Pcs>(key: &B::VerifierKey, pub_: &PublicJ, c_t: Option<&[u8]>, 
 /// Runs on the prover's rayon pool ([`crate::workers`]).
 pub fn verify_unadmitted<B: Pcs>(key: &B::VerifierKey, pub_: &PublicJ, c_t: Option<&[u8]>, narg: &[u8]) -> Result<()> {
     crate::workers::install("jolt_mode::e2e::verify_unadmitted", || {
+        check_parameters(pub_)?;
         let slots = SlotLayout::kind1::<B>(pub_.key, pub_.params, pub_.statement)?;
         verify_on::<B>(key, pub_, c_t, narg, &slots)
     })
@@ -74,15 +80,95 @@ pub fn instance(pcs: &impl PcsKey, pub_: &PublicJ) -> Result<[u8; 32]> {
     Ok(statement_digest(&identity, &program, pub_.statement))
 }
 
-/// The refusals before the transcript: the parameter set is admissible, the public input's slots are the parameter
+/// The refusals of the program key and the parameter set, before anything is derived from them: the key's own ranges
+/// (J14.1), the per-proof ranges against the key (J14.2) and the M block's parameters against the key's operation set
+/// (ℓ, ℓ′ and the BitZ profile, J4.1 items 3-5). The slot layout's arithmetic (`SlotLayout::kind1`, `GLayout::kind1`)
+/// assumes them, so they come first: a key or parameter set outside them is a typed refusal, never a panic, and never
+/// a rejection after the transcript has started.
+fn check_parameters(pub_: &PublicJ) -> Result<()> {
+    pub_.key.check()?;
+    pub_.key.check_proof(pub_.params, pub_.statement)?;
+    super::stage::mblock::check(pub_).map_err(|e| format!("the M block's parameters: {e:?}"))?;
+    Ok(())
+}
+
+/// The refusals before the transcript: the parameter set is admissible ([`check_parameters`]), the public input's
+/// derived parts are the key's, the parameter set's and the statement's ([`check_derived`]), its slots are the parameter
 /// set's (`slots`, from the key, the parameters and the statement) and the PCS key is the key of that layout.
 fn check_before_transcript(pcs: &impl PcsKey, pub_: &PublicJ, slots: &SlotLayout) -> Result<()> {
-    pub_.key.check_proof(pub_.params, pub_.statement)?;
+    check_parameters(pub_)?;
+    check_derived(pub_)?;
     if pub_.slots != slots {
         return Err("the public input's slots are not the parameter set's".into());
     }
     if pcs.layout() != slots.pcs {
         return Err("the PCS key is not the key of the parameter set's layout".into());
+    }
+    Ok(())
+}
+
+/// The parts of the public input that are functions of the program key, the parameter set and the statement (J4:
+/// "every field is computed by the verifier from its program key, its parameter set and the statement, never from
+/// the proof"), checked against their canonical derivation before the transcript, so that the relation the stages
+/// check is the one the statement digest names: the RAM window (L in [L_lo(Π), L_hi(Π)], J14 S2), the masks for the
+/// statement's panic bit, the output block of its outputs and the input term of its inputs (J6); the advice terms of
+/// its d_U and C_T presence (J7); the image term's block (J9.5) and, in committed mode, the whole program part; in full
+/// mode a table whose header (w_f, J_G, R_pool, P) is the key's (J9.3: P is recomputed from the table), in committed
+/// mode no table; and the circuit manifest of (n, L, w_pc, P) (J4.1 item 6).
+///
+/// Not covered (the caller's obligation, J9.3): in full mode the table's rows and Img′ are bound to the key's image
+/// digest only through the ELF they are built from (`keygen::program_key`), which `PublicJ` does not carry.
+fn check_derived(pub_: &PublicJ) -> Result<()> {
+    let (key, params, statement) = (pub_.key, pub_.params, pub_.statement);
+    // The key's own ranges first (w_f, the mode's fields, the advice capacities): the derivations below index by them.
+    key.check()?;
+    let refuse = |what: &str| -> Result<()> { Err(format!("the public input's {what} is not the one the key, the parameter set and the statement give").into()) };
+    let layout = crate::jolt_eei::layout::Layout::new(&key.config)?;
+    if *pub_.ram != RamPublic::new(&layout, (key.text_start, key.text_end), params.l_ram, statement)? {
+        return refuse("RAM part (window, masks, output block or input term)");
+    }
+    let advice = AdvicePublic::new(&key.config, params.l_ram, d_u_byte(statement.d_u), statement.trusted_advice.is_some())
+        .map_err(|e| e.to_string())?;
+    if *pub_.advice != advice {
+        return refuse("advice part");
+    }
+    let n_image = key.config.program_size.div_ceil(8);
+    let ram_w = (super::RAM_START - layout.io_start()) / 8;
+    match key.mode {
+        ProgramMode::Full => {
+            let Some(table) = pub_.table else { return refuse("table (none in full-program mode)") };
+            if (table.w_f, table.j_g, table.r_pool, table.ops) != (key.w_f, key.j_g, key.r_pool, key.ops) || table.rows().len() != 1usize << key.w_f {
+                return refuse("table header (w_f, J_G, R_pool, P)");
+            }
+            let program = pub_.program;
+            let image = ImageTerm::new(n_image, ram_w, params.l_ram, false)?;
+            if program.image != image || program.w_f != key.w_f || program.img.as_ref().map(Vec::len) != Some(1usize << image.m) {
+                return refuse("program part (image block)");
+            }
+        }
+        ProgramMode::Committed => {
+            if pub_.table.is_some() {
+                return refuse("table (committed-program mode has none)");
+            }
+            if *pub_.program != ProgramPublic::committed(n_image, ram_w, params.l_ram, key.w_f)? {
+                return refuse("program part");
+            }
+        }
+    }
+    let circuits = CircuitsJ::new(params.n, params.l_ram, key.w_f + 1, key.ops)?;
+    if pub_.circuits.manifest != circuits.manifest
+        || pub_.circuits.cpu.manifest_digest != circuits.cpu.manifest_digest
+        || pub_.circuits.m.manifest_digest != circuits.m.manifest_digest
+    {
+        return refuse("circuit manifest");
+    }
+    // The digests do not cover the rows a caller's `Circuit` holds, nor the n the M circuit's row m.tau_zero is
+    // specialized to (`Circuit::m_table_for(n, ops)`; security review E, E-13): compare the rows themselves.
+    let same = |a: &crate::circuit::Circuit, b: &crate::circuit::Circuit| {
+        (a.z_bits, a.const_z) == (b.z_bits, b.const_z) && a.f2 == b.f2 && a.f128 == b.f128
+    };
+    if !same(&pub_.circuits.cpu, &circuits.cpu) || !same(&pub_.circuits.m, &circuits.m) {
+        return refuse("circuit rows");
     }
     Ok(())
 }
@@ -267,6 +353,10 @@ fn piop_carriers<'a>(trace: Carriers<'a>, wit: &'a WitnessJ, slots: &SlotLayout)
 /// then J1's seam with the kind-1 frontend's verifier; the backend's verifier consumes the NARG with exact EOF.
 fn verify_on<B: Pcs>(key: &B::VerifierKey, pub_: &PublicJ, c_t: Option<&[u8]>, narg: &[u8], slots: &SlotLayout) -> Result<()> {
     check_before_transcript(key, pub_, slots)?;
+    // The verifier checks the circuits it instantiates itself, never the caller's rows: `check_derived` compares
+    // only the manifest digests, which the caller's `Circuit` rows need not match.
+    let circuits = CircuitsJ::new(pub_.params.n, pub_.params.l_ram, pub_.key.w_f + 1, pub_.key.ops)?;
+    let pub_ = &PublicJ { circuits: &circuits, ..*pub_ };
     let pre = precommitments::<B>(key, pub_, c_t)?;
     let ch = jt::jolt_verifier(&instance(key, pub_)?, narg);
     verify_slots::<B>(key, ch, pre, |v| Ok(super::frontend::verify(v, pub_).map_err(|e| format!("kind-1 frontend verify: {e:?}"))?))?;
@@ -286,6 +376,7 @@ mod tests {
     use crate::jolt_mode::params::{Backend, ProgramKey, ProofParams};
     use crate::jolt_mode::slots::{committed_log, precommit};
     use crate::jolt_mode::templates::TemplateProvider;
+    use crate::jolt_mode::ram::RamPublic;
     use crate::jolt_mode::testkit::Parts;
     use std::path::PathBuf;
     use std::time::Instant;
@@ -583,6 +674,67 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Security review D, V1: the parts of the public input derived from the key, the parameter set and the statement
+    /// (the RAM part, the advice part, the program part, the full-mode table's header, the circuits) must be the
+    /// canonical ones. Before `check_derived`, a statement claiming another output, paired with the RAM part of the
+    /// run's real outputs, was proved by the honest prover and accepted by the verifier given the same pairing.
+    fn derived_parts_are_the_statements<B: Pcs>() {
+        let Some((elf, config, fixture)) = example("fibonacci") else { return };
+        let dir = scratch::<B>("derived");
+        let env = KeyEnv { scratch: &dir };
+        let (parts, _) = parts_from_elf::<B>(&elf, config, &fixture, &providers()).unwrap();
+        let (pk, vk) = keys::<B>(&parts.slots.pcs, &env);
+        let (public, witness) = (parts.public(), parts.witness());
+        let narg = prove::<B>(&pk, &public, &witness, Vec::new()).unwrap();
+        verify_unadmitted::<B>(&vk, &public, None, &narg).expect("the honest proof verifies");
+
+        // Another output in the statement, the run's own RAM part (masks, output block, input term).
+        let mut outputs = parts.statement.outputs.clone();
+        outputs[0] ^= 1;
+        let claimed = JoltStatement { outputs, ..parts.statement.clone() };
+        let forged = PublicJ { statement: &claimed, ..parts.public() };
+        let proved = prove::<B>(&pk, &forged, &witness, Vec::new()).map(|narg| (narg, Sizes::default()));
+        forgery_rejected("another output with the run's RAM part", proved, |bad| verify_unadmitted::<B>(&vk, &forged, None, bad));
+        refused("another output with the run's RAM part (verifier)", verify_unadmitted::<B>(&vk, &forged, None, &narg), "RAM part");
+        // A RAM part of another window (L + 1) under the proof's parameter set.
+        let wider = RamPublic::new(&parts_layout(&parts), (parts.key.text_start, parts.key.text_end), parts.params.l_ram + 1, &parts.statement);
+        if let Ok(wider) = wider {
+            refused("a RAM part of another L", verify_unadmitted::<B>(&vk, &PublicJ { ram: &wider, ..parts.public() }, None, &narg), "RAM part");
+        }
+        // An advice part with a declared d_U the statement does not carry.
+        let advice = AdvicePublic { d_u: Some(3), ..parts.advice.clone() };
+        refused("another advice part", verify_unadmitted::<B>(&vk, &PublicJ { advice: &advice, ..parts.public() }, None, &narg), "advice part");
+        // A full-mode table whose operation set is not the key's.
+        let mut table = parts.table.clone();
+        table.ops ^= 1;
+        refused("a table of another operation set", verify_unadmitted::<B>(&vk, &PublicJ { table: Some(&table), ..parts.public() }, None, &narg), "table header");
+        // Circuits whose rows are not the instance's under the same manifest digests: the M circuit of n + 1 (the digest
+        // does not bind n; finding E-13: with it, prover and verifier accepted the honest run), refused first by the M
+        // block's own check of n (`check_parameters`), and CPU rows dropped.
+        let mut other_n = CircuitsJ::new(parts.params.n, parts.params.l_ram, parts.table.w_pc(), parts.table.ops).unwrap();
+        other_n.m = crate::circuit::Circuit::m_table_for(parts.params.n + 1, parts.table.ops);
+        other_n.mmap = crate::columns::ColumnMap::new(&other_n.m);
+        assert_eq!(other_n.m.manifest_digest, parts.circuits.m.manifest_digest, "the M circuit's digest does not bind n");
+        let public_n = PublicJ { circuits: &other_n, ..parts.public() };
+        let proved = prove::<B>(&pk, &public_n, &witness, Vec::new()).map(|narg| (narg, Sizes::default()));
+        forgery_rejected("the M circuit of n + 1", proved, |bad| verify_unadmitted::<B>(&vk, &public_n, None, bad));
+        refused("the M circuit of n + 1 (verifier)", verify_unadmitted::<B>(&vk, &public_n, None, &narg), "M circuit of another n");
+        let mut dropped = CircuitsJ::new(parts.params.n, parts.params.l_ram, parts.table.w_pc(), parts.table.ops).unwrap();
+        dropped.cpu.f128.clear();
+        refused("CPU rows dropped", verify_unadmitted::<B>(&vk, &PublicJ { circuits: &dropped, ..parts.public() }, None, &narg), "circuit rows");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Jolt's layout of the parts' program key.
+    fn parts_layout(parts: &Parts) -> crate::jolt_eei::layout::Layout {
+        crate::jolt_eei::layout::Layout::new(&parts.key.config).unwrap()
+    }
+
+    #[test]
+    fn derived_parts_are_the_statements_under_the_default_backend() {
+        derived_parts_are_the_statements::<crate::pcs::DefaultPcs>();
+    }
+
     /// I1-13 under Akita (multi-slot Akita: one opening per slot; J4m), the trace slot alone.
     #[cfg(feature = "pcs-akita")]
     #[test]
@@ -697,6 +849,34 @@ mod tests {
         let alone = SlotLayout { pcs: Layout::trace(4), ..parts.slots.clone() };
         let handed: Vec<SlotId> = piop_carriers(Carriers::Owned(trace.clone()), &witness, &alone).iter().map(|(id, _)| *id).collect();
         assert_eq!(handed, [TRACE], "the trace slot alone");
+    }
+
+    /// A program key outside its own ranges is a typed refusal before anything is derived from it: w_f = 33 (above
+    /// W_F_MAX; D.pc_hi would be 32 bits wide, which `GLayout::kind1` asserts against) is refused as Π2 by both
+    /// entries, not a panic in the slot layout; an ℓ the key's operation set does not admit is refused before the
+    /// transcript, not by the M stage after Spartan. Needs no external guest: the refusals precede every proof byte.
+    #[test]
+    fn parameters_are_refused_before_the_slot_layout() {
+        type W = crate::pcs::hash::DefaultHash;
+        let mut parts = Parts::from_rv64imac(crate::testkit::fixture(10, 1));
+        parts.params.backend = Backend::Whir;
+        parts.key.mode = crate::jolt_mode::params::ProgramMode::Full;
+        parts.key.program_commitment = None;
+        parts.key.image_digest = Some([0; 32]);
+        parts.key.w_f = 33;
+        let dir = scratch::<W>("refusals");
+        let (pk, vk) = keys::<W>(&Layout::trace(17), &KeyEnv { scratch: &dir });
+        let verified = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| verify_unadmitted::<W>(&vk, &parts.public(), None, &[])));
+        refused("a key with w_f above W_F_MAX (verifier)", verified.expect("a refusal, not a panic"), "(Π2)");
+        let proved = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| prove::<W>(&pk, &parts.public(), &parts.witness(), Vec::new()).map(|_| ())));
+        refused("a key with w_f above W_F_MAX (prover)", proved.expect("a refusal, not a panic"), "(Π2)");
+        // ℓ out of range for the key's operation set (ℓ = n), refused before the slot layout and the transcript.
+        parts.key.w_f = crate::jolt_mode::W_F_MIN;
+        parts.key.n_max = 30;
+        parts.params.n = 20;
+        parts.params.l = 20;
+        parts.key.ops = crate::rom::MOP_ALL;
+        refused("ℓ = n", verify_unadmitted::<W>(&vk, &parts.public(), None, &[]), "the M block's parameters");
     }
 
     /// A negative case: `r` must be an error, which is printed (the evidence log lists every rejection's reason).

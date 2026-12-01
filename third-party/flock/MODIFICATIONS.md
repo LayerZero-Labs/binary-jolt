@@ -10,13 +10,14 @@ Ron Rothblum". Those headers are unchanged.
 Only part of Flock is included: the crates binary-jolt links (`flock-core`, `flock-field`, `flock-hash`,
 `flock-merkle`, `flock-multilinear`, `flock-parallel`, `flock-transcript`), `cuda-ghash/`, the licences, the README,
 the workspace manifest and `docs/128-bit-grinding-audit.md`. The files below were changed by LayerZero Labs in 2026
-(Apache License 2.0, section 4(b)); each change is marked `BINARY-JOLT FORK` in the source. All other included files
-are unchanged.
+(Apache License 2.0, section 4(b)); each change is marked `BINARY-JOLT FORK` in the source, except the comment edit
+noted below. All other included files are unchanged.
 
 | File | Change |
 | --- | --- |
 | `crates/flock-core/src/pcs/ligerito/extension.rs` | every out-of-domain point of a recursive level is drawn before any out-of-domain answer is absorbed, in the prover and the verifier (transcript order only) |
+| `crates/flock-core/src/pcs/ligerito/extension.rs` | the verifier's final residual check builds its split basis from initialized values (`split_basis_initialized`) instead of `split_basis`, whose buffer length is set before its elements are written; same values |
 | `crates/flock-core/src/pcs.rs` | a single claim gets no batching coefficient (γ = 1, nothing drawn), in the mixed and merged openings, prover and verifier; packed-direct claims given as `EqPoint` are combined from two factored eq tables instead of a dense table (same bytes, less memory) |
-| `crates/flock-core/src/pcs/ligerito.rs` | adds `LigeritoLevelConfig::refresh_diagnostics`, which recomputes a level's declared diagnostics after its query counts and grinding are re-derived |
+| `crates/flock-core/src/pcs/ligerito.rs` | adds `LigeritoLevelConfig::refresh_diagnostics`, which recomputes a level's declared diagnostics after its query counts and grinding are re-derived; drops one word from a comment on `soundcalc`'s convention (no code change, no marker) |
 | `Cargo.toml` | the workspace lists only the included crates |
 | `FORK.md` | added: notes on the changes above |

@@ -25,14 +25,16 @@ pub struct OutputBlock {
 }
 
 impl OutputBlock {
-    /// J6.4's block for the window and the statement's outputs and panic bit. Refused (J14 S4) when the outputs
-    /// are longer than the output region s_out = 8·(k_pan - k_out).
+    /// J6.4's block for the window and the statement's outputs and panic bit. Refused (J14 S4) when the outputs,
+    /// trailing zero bytes removed as the statement digest and `check_proof` take them (J4.3 item 4), are longer than
+    /// the output region s_out = 8·(k_pan - k_out). Trailing zeros change no expected word.
     pub fn new(w: &Window, s: &JoltStatement) -> Result<OutputBlock, Refusal> {
         let s_out = 8 * (w.k_pan - w.k_out);
-        if s.outputs.len() as u64 > s_out {
-            return Err(Refusal { row: "S4", why: format!("{} output bytes exceed s_out = {s_out}", s.outputs.len()) });
+        let outputs = s.trimmed_outputs();
+        if outputs.len() as u64 > s_out {
+            return Err(Refusal { row: "S4", why: format!("{} output bytes exceed s_out = {s_out}", outputs.len()) });
         }
-        let mut expected = le_words(&s.outputs);
+        let mut expected = le_words(outputs);
         expected.resize((w.k_pan - w.k_out) as usize, 0);
         expected.extend([s.panic as u64, !s.panic as u64]);
         debug_assert_eq!(w.k_out + expected.len() as u64, w.k_ioend);
@@ -114,8 +116,13 @@ mod tests {
         assert_eq!(b.expected, vec![0x0807_0605_0403_0201, 9, 0, 0, 0, 0, 1]);
         let b = OutputBlock::new(&w, &statement(vec![], true)).unwrap();
         assert_eq!(b.expected, vec![0, 0, 0, 0, 0, 1, 0]);
-        let long = OutputBlock::new(&w, &statement(vec![0; 41], false));
+        let long = OutputBlock::new(&w, &statement(vec![1; 41], false));
         assert_eq!(long.unwrap_err().row, "S4");
+        // Trailing zero bytes carry nothing (J4.3 item 4): 41 bytes that trim to 1 fit, with [7]'s block; the
+        // statement digest and `check_proof` see the same bytes (the block refused them before).
+        let mut padded = vec![0u8; 41];
+        padded[0] = 7;
+        assert_eq!(OutputBlock::new(&w, &statement(padded, false)).unwrap(), OutputBlock::new(&w, &statement(vec![7], false)).unwrap());
     }
 
     #[test]

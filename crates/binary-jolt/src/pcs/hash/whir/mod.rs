@@ -52,6 +52,11 @@ use std::marker::PhantomData;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::OnceLock;
 
+// The verifier turns a panic of Plonky3's verifier on a malformed opening into a rejection with `catch_unwind`
+// (`verify_slot`); under `panic = "abort"` it would abort the process instead, as for flock (`pcs::flock`).
+#[cfg(panic = "abort")]
+compile_error!("pcs::hash::whir needs panic = \"unwind\": its verifier catches Plonky3's panics on malformed openings");
+
 /// A ceiling on any hint; each geometry's own bound, [`max_hint_bytes`], is far smaller (under 1 MiB at 2^32).
 pub const MAX_HINT_BYTES: usize = 16 << 20;
 
@@ -162,6 +167,14 @@ impl std::str::FromStr for Residency {
 impl WhirKey {
     fn slot(&self, id: SlotId) -> PcsResult<&SlotGeometry> {
         self.slots.iter().find(|s| s.spec.id == id).ok_or_else(|| PcsError::NotAdmitted(format!("the layout has no slot {}", id.0)))
+    }
+}
+
+impl WhirKey {
+    /// Whether every slot is under `P`'s parameter set: `BinaryWhir<Quarter>` and `BinaryWhir<Sixteenth>` share this key
+    /// type, so a key of one profile must not run under the other's type.
+    fn is_of<P: WhirProfile>(&self) -> bool {
+        self.slots.iter().all(|s| s.geometry.profile == P::PROFILE)
     }
 }
 
@@ -482,7 +495,9 @@ impl<P: WhirProfile> Pcs for BinaryWhir<P> {
 
     /// J10.3's PCS identity: WHIR's protocol and setup digests, and the layout geometry of J10.3 (byte 1,
     /// [`crate::pcs::layout_geometry`]) over every slot's row digest ([`Self::row_digest`]), for one slot as for several.
+    /// Derived again from the layout, as the keys are, whatever the `slots` field of `params` holds.
     fn identity(params: &WhirParams) -> PcsResult<PcsIdentity> {
+        let params = &Self::params(&params.layout)?;
         let setup = params.slots.first().ok_or(PcsError::NotAdmitted("an empty layout".into()))?.geometry.identity().setup;
         let rows: Vec<[u8; 32]> = params.slots.iter().map(|s| s.geometry.identity().geometry).collect();
         let geometry = crate::pcs::layout_geometry(BackendId::BinaryWhir as u8, &params.layout, &rows);
@@ -505,8 +520,10 @@ impl<P: WhirProfile> Pcs for BinaryWhir<P> {
         Self::prover_key(params, env)
     }
 
-    /// Every slot's sites in layout order (one independent opening each), prefixed by the slot when there are several.
+    /// Every slot's sites in layout order (one opening each), prefixed by the slot when there are several. Derived again
+    /// from the layout, as the keys are, so the ledger is the keys' whatever the `slots` field of `params` holds.
     fn sites(params: &WhirParams, _env: &KeyEnv) -> PcsResult<Vec<Site>> {
+        let params = &Self::params(&params.layout)?;
         let many = params.slots.len() > 1;
         let mut out = Vec::new();
         for slot in &params.slots {
@@ -523,6 +540,9 @@ impl<P: WhirProfile> Pcs for BinaryWhir<P> {
     /// The encode and the tree; for a precommitted slot also its OOD point from the root and the answer. The
     /// commitment depends only on the carriers (no hint or shard plan changes a byte).
     fn commit(pk: &WhirKey, input: SlotInput<'_>) -> PcsResult<(WhirCommitment, WhirData)> {
+        if !pk.is_of::<P>() {
+            return Err(PcsError::NotAdmitted(format!("a binary WHIR key of another profile than {}", P::PROFILE.tag)));
+        }
         let slot = pk.slot(input.slot)?;
         let g = &slot.geometry;
         let words = {
@@ -572,6 +592,9 @@ impl<P: WhirProfile> Pcs for BinaryWhir<P> {
     /// The commitment of `slot`: its header, slot and shape checked against the key; a precommitment's OOD point
     /// derived again from its root.
     fn decode(vk: &WhirKey, slot: SlotId, bytes: &[u8]) -> PcsResult<WhirCommitment> {
+        if !vk.is_of::<P>() {
+            return Err(PcsError::Decode("a binary WHIR key of another profile"));
+        }
         let spec = vk.slot(slot).map_err(|_| PcsError::Decode("a WHIR commitment of no slot of the layout"))?;
         let g = &spec.geometry;
         let pre = spec.precommitted();
@@ -644,6 +667,9 @@ impl<P: WhirProfile> Pcs for BinaryWhir<P> {
 
     /// One independent opening per slot, in layout order (W-C3), each followed by its hint.
     fn open(pk: &WhirKey, ch: &mut ProverChannel, batch: Vec<ProverOpening<'_, Self>>) -> PcsResult<()> {
+        if !pk.is_of::<P>() {
+            return Err(PcsError::NotAdmitted(format!("a binary WHIR key of another profile than {}", P::PROFILE.tag)));
+        }
         if batch.len() != pk.slots.len() {
             return Err(PcsError::Witness("one opening per slot of the layout".into()));
         }
@@ -658,6 +684,9 @@ impl<P: WhirProfile> Pcs for BinaryWhir<P> {
     }
 
     fn verify(vk: &WhirKey, mut ch: VerifierChannel<'_>, batch: Vec<VerifierOpening<'_, Self>>) -> PcsResult<()> {
+        if !vk.is_of::<P>() {
+            return Err(PcsError::Reject("a binary WHIR key of another profile"));
+        }
         if batch.len() != vk.slots.len() {
             return Err(PcsError::Reject("one opening per slot of the layout"));
         }
@@ -665,7 +694,7 @@ impl<P: WhirProfile> Pcs for BinaryWhir<P> {
             if opening.claim.slot != slot.spec.id || opening.commitment.slot != slot.spec.id {
                 return Err(PcsError::Reject("the openings are not in layout order"));
             }
-            verify_slot(&slot.geometry, &mut ch, opening)?;
+            verify_slot(slot, &mut ch, opening)?;
         }
         ch.finish().map_err(|_| PcsError::Decode("trailing bytes"))
     }
@@ -729,13 +758,26 @@ fn absorbed_root(absorbed: &[u8]) -> Option<[u8; 32]> {
 /// object from the tape and the hint, takes the root from the token's data (the absorbed commitment) and runs Plonky3's
 /// verifier on the tape: every decommitment is checked against an absorbed root and every other field against its
 /// absorbed message, so any change to the hint fails it.
-fn verify_slot(g: &Geometry, ch: &mut VerifierChannel<'_>, opening: VerifierOpening<'_, BinaryWhir<impl WhirProfile>>) -> PcsResult<()> {
+fn verify_slot(slot: &SlotGeometry, ch: &mut VerifierChannel<'_>, opening: VerifierOpening<'_, BinaryWhir<impl WhirProfile>>) -> PcsResult<()> {
+    let g = &slot.geometry;
     if opening.claim.point.len() != g.bits_log() {
         return Err(PcsError::Reject("the claim's point does not have the slot's 7 + L coordinates"));
     }
     let ood = opening.commitment.ood.as_ref().ok_or(PcsError::Reject("a commitment without its OOD sample"))?;
     if absorbed_root(opening.absorbed.data()) != Some(opening.commitment.root) {
         return Err(PcsError::Reject("the opening's token is not its commitment"));
+    }
+    // W-C1: a precommitment's OOD sample is its encoding's, whatever object the caller hands over: the point derived
+    // again from the root, the answer the one the seam absorbed (bytes 36..68 of the encoding).
+    if slot.precommitted() != opening.commitment.precommitted {
+        return Err(PcsError::Reject("a commitment of another lifetime"));
+    }
+    if slot.precommitted() {
+        let z = precommitment_point(slot, &opening.commitment.root).map_err(|_| PcsError::Reject("a precommitment's OOD point"))?;
+        let answer = opening.absorbed.data().get(36..68);
+        if z != ood.z || answer != Some(&transport::ef_to_32(ood.answer)[..]) {
+            return Err(PcsError::Reject("a precommitment's OOD sample is not the one its encoding fixes"));
+        }
     }
     let (tape, _) = transport::read_tape(ch, &transport::schedule(g))?;
     let claims = [mosaic_claim(&opening.claim.point, opening.claim.value), WeightedClaim { opening: ood_opening(&ood.z), value: ood.answer }];

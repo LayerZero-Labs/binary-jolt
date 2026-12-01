@@ -909,6 +909,11 @@ impl<'a> Machine<'a> {
     fn amo(&mut self, pc: u64, a: AInst) -> Result<(), Fault> {
         let (addr, src) = (self.x[a.rs1 as usize], self.x[a.rs2 as usize]);
         let wide = a.op.wide();
+        // LR and SC assert RAM_START <= addr before their memory row (the pin's `expand_lrw`, `expand_sc_success`), so an
+        // address below RAM_START faults there even when it is also misaligned (security review D, V7).
+        if matches!(a.op.kind(), AKind::Lr | AKind::Sc) && addr < RAM_START {
+            return Err(Fault::ReservationOutsideRam { pc, address: addr });
+        }
         if addr & (if wide { 7 } else { 3 }) != 0 {
             return Err(Fault::Misaligned { pc, address: addr });
         }

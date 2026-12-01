@@ -22,6 +22,7 @@ use std::borrow::Cow;
 /// The program part of [`crate::jolt_mode::types::PublicJ`]: the image term's shape and, in full mode, Img′ (the verifier
 /// builds it from Π, as it builds the table; J9.3 mode 0). Built through its constructors (J4.0's test kit uses
 /// [`ProgramPublic::none`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProgramPublic {
     pub image: ImageTerm,
     /// Img′ (2^M doublewords) in full mode; `None` in committed mode, whose verifier has the program key, not the
@@ -323,6 +324,7 @@ pub fn img_prime(words: &[u64], ram_w: u64, m: u32, a0: u64) -> Vec<u64> {
 /// Img (J9.5): the verifier's own evaluation in full mode, the prover's u_q and their slot claims in committed mode.
 /// The shape of the term (frozen by the J4 skeleton); the image data it evaluates is held by [`ImageEval`]. Alone it
 /// is the committed-mode verifier's term, which has the program key, not the image.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ImageTerm {
     /// M and a₀ of J9.5's aligned block.
     pub m: u32,

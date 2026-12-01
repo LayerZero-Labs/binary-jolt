@@ -84,6 +84,9 @@ impl Public<'_> {
         if self.mcircuit.m_ops != Some(ops) || self.mcircuit.z_bits != 11 {
             return Err(Error::Reject("M circuit of another op set"));
         }
+        if self.mcircuit.m_table_n() != Some(self.n) {
+            return Err(Error::Reject("M circuit of another n"));
+        }
         let l_ok = if ops == 0 {
             self.l == crate::mtable::NO_TABLE
         } else {
@@ -516,6 +519,29 @@ mod tests {
 
     fn run(n: usize, seed: u64) -> (Vec<u8>, GClaim, Vec<u128>) {
         run_f(&fixture(n, seed))
+    }
+
+    /// The M circuit's manifest digest does not cover n (its parametric row `m.tau_zero` is added for n after
+    /// hashing), so the verifier checks the n of the M circuit it is handed against the bound n: an M table built for
+    /// n + 1 has the same digest, so the same statement, and constrains other timestamp bits. Without the check the
+    /// honest proof verified against it (an image without M operations reads nothing else of the M circuit).
+    #[test]
+    fn an_m_circuit_of_another_n_is_refused() {
+        for n in [1usize, 10, 31, 32] {
+            assert_eq!(Circuit::m_table_for(n, crate::rom::MOP_ALL).m_table_n(), Some(n));
+            assert_eq!(Circuit::m_table_for(n, 0).m_table_n(), Some(n));
+        }
+        assert_eq!(Circuit::ram20().m_table_n(), None);
+        assert_eq!(Circuit::pair_table().m_table_n(), None);
+        let f = fixture(10, 3);
+        let (narg, _, _) = run_f(&f);
+        let pm = twist::ram::public_memory(&crate::exec::Init::eei(&[0; 128], &[0; 128], &[]).unwrap());
+        let public = f.public(&pm);
+        let other = Circuit::m_table_for(f.n + 1, f.rom.m_ops());
+        assert_eq!(other.manifest_digest, f.mcircuit.manifest_digest, "the digest does not cover n");
+        let mut v = jt::verifier(b"frontend", &narg);
+        let got = verify(&mut v, &Public { mcircuit: &other, ..public }).map(|_| ());
+        assert_eq!(got, Err(Error::Reject("M circuit of another n")));
     }
 
     /// The padding-aware passes against the dense ones (`witness::DENSE_PASSES`): the same proof on

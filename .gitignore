@@ -98,5 +98,7 @@ scripts/ci-local.sh
 # Keep binary-jolt authority and the audited upstream archive reviewable.
 !/docs/
 !/docs/upstream/
+# ... and the vendored trees' documentation (the generated-docs rule above matches any docs/ directory).
+!/third-party/*/docs/
 !/docs/upstream/jolt/
 !/docs/upstream/jolt/**

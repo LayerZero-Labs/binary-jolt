@@ -7,8 +7,10 @@ of the protocol as implemented checked; the review itself is not part of this re
 in, each with its test (§6). This note fixes the formats a GPU prover must reproduce bit for bit and maps every
 protocol step to its code.
 Security claim (the spec's README §1, `specs/binary-jolt/README.md`, as the analysis states it): every Fiat–Shamir
-squeeze run is at most 2^-128 per random-oracle query in the classical ROM, grinding counted, so (Q_A + R)·2^-128 for Q_A prover queries and R
-verifier queries; the Merkle binding rests on Keccak-256 collision resistance (about Q²/2^256); no end-to-end bound and
+squeeze run is at most 2^-128 per random-oracle query in the classical ROM, grinding counted (runs that hold two sites,
+r″ with λ and a round's indices with γ, are summed by the security ledger's run check; the analysis's §7), so (Q_A + R)·2^-128 for Q_A prover queries and R
+verifier queries; the Merkle trees are compiled as in BCS16 with Keccak-256 modeled as a random oracle (a root fixes
+the word its query log determines; collision or inversion about (Q² + Q)/2^256; adaptation note, opening); no end-to-end bound and
 no post-quantum claim. Interactive sum (reported, not a gate): Σ_s ε_s without grinding is 2^-112.6 .. 2^-111.0 at
 rate 1/4 and 2^-113.0 .. 2^-112.3 at rate 1/16 over the certified rows (§4).
 
@@ -34,7 +36,8 @@ The review's independent derivation gives exactly these phases for both sets (W-
 
 **Fold schedule at 2^L carriers** (μ₀ = L + 1 packed variables): folds [6, 4, …, 4] while more than 6 variables
 remain, then the final sumcheck on the rest. Round i's polynomial has μ_i = μ₀ − 6 − 4(i − 1) variables; its codeword
-has rate 2^-R_i with R_i = R₀ + 2 + 3(i − 1) (R₀ = 2 or 4): 4, 7, 10, 13, 16 for rate 1/4 and 6, 9, 12, 15, 18 for 1/16.
+has rate 2^-R_i with R_i = R₀ + 2 + 3(i − 1) (R₀ = 2 or 4): 4, 7, 10, 13, 16, 19 for rate 1/4 and 6, 9, 12, 15, 18, 21
+for 1/16 (the sixth round only at 2^32 carriers).
 
 ## 2. Commitment (a GPU prover reproduces it exactly)
 
@@ -79,7 +82,7 @@ The draw groups, from the parameters alone (`transport::schedule`):
 
 | step | message before it carries | draws |
 |---|---|---|
-| ring switch | Plonky3's framing, both claims' tensors ŝ₁, ŝ₂ (64 EF each) | r″ (8 EF), λ (1 EF) |
+| ring switch | Plonky3's framing, both claims' tensors ŝ₁, ŝ₂ (each 256 `Poly64` rows in ascending order u = 0..255: bit v of row u is GF(2)-coordinate u, bit u mod 64 of limb ⌊u/64⌋, of the tensor's EF column v) | r″ (8 EF), λ (1 EF) |
 | WHIR batching | framing | 1 EF |
 | first fold, ×6 | the round's sumcheck polynomial | 1 EF |
 | round i: OOD | round i's root | 1 EF per OOD point (one) |
@@ -98,8 +101,10 @@ multi-codeword WHIR. Exact EOF after the last slot.
 the slot's absorbed commitment (the channel's token: the commitment message of a per-proof slot, the seam's absorbed
 encoding of a precommitment; both carry the root at bytes 4..36). The verifier reads it with `recv_hint(token, check)`,
 and the check runs the whole opening: it takes the root from the token's data, rebuilds the proof object from the tape
-and the hint, and runs Plonky3's verifier on the tape, so it accepts exactly the hints of an accepting opening (and
-the crate's tests confirm that it rejects every mutation of a hint it accepted). The hint is the
+and the hint, and runs Plonky3's verifier on the tape, so it accepts exactly the hints of an accepting opening. The
+crate's tests probe this with mutations of every hint the check accepts (one flipped bit per byte up to 4 KiB, 256
+sampled positions and both ends above; a byte appended, the last byte removed) and with targeted mutations of every
+hint field (`every_hint_field_is_checked`); they sample, they do not try every mutation. The hint is the
 query phases' Merkle decommitments and nothing else, at fixed width. Per phase (rounds 1.., then the final phase), r
 opened rows of 2^fold elements (8 bytes per `F` in the first phase, 32 bytes per `EF` after: limbs c₀..c₃, 8 bytes
 LE each), then the sibling count (u32 LE) and the digests (32 bytes each, Plonky3's pruned multiproof order). Row
@@ -124,8 +129,10 @@ the tape must be fully consumed. Then the next slot; then exact EOF.
 
 ### 3.1 Precommitted slots (W-C1)
 
-The seam absorbs a precommitment (the program at key generation, trusted advice from its provider) as a public message,
-`absorb_public(tag ‖ slot ‖ encode(c))`, before the per-proof commitments, and never calls `send_commitment` for it.
+The seam absorbs a precommitment (the program at key generation, trusted advice from its provider) as two public byte
+strings, each framed as a byte string and not written to the NARG: `absorb_public(tag ‖ slot)` with the tag
+`magnetar-pcs/precommitment` and the slot id (1 byte), then `absorb_public(encode(c))` (`seam::absorb_precommitment`;
+J13.1 item 2, J10.3), before the per-proof commitments, and never calls `send_commitment` for it.
 The analysis (§10.2, and §10.5 for precommitted slots) needs every committed slot's OOD sample fixed before the PIOP's first challenge. The backend puts it
 into the commitment:
 
@@ -142,15 +149,20 @@ into the commitment:
 4. The opening proves (z, ã) as ring-switch claim 2, exactly as for a per-proof slot (c = 2).
 
 *Argument.* Model the precommitment transcript as a random oracle H on (domain, root). The extractor reads f₀
-from the Merkle queries; for a fixed root, z = H(·, root) is uniform on EF^μ₀ and independent of everything chosen
+from the provider's hash-oracle queries that built the tree under the root (BCS16, with Keccak-256 modeled as a random
+oracle; the openings alone do not reveal f₀), so f₀ is fixed when the root is first used, except on a hash collision
+or inversion; for a fixed root, z = H(·, root) is uniform on EF^μ₀ and independent of everything chosen
 before the root, so by the analysis's §10.2 two distinct list members u ≠ u′ ∈ Λ(f₀, δ₀) agree at z with probability at most
 C(ℓ₀, 2)·μ₀/|EF|. A provider may try Q roots; each try is one oracle query, so the error is Q·C(ℓ₀, 2)·μ₀/2^256 ≤
-Q·2^-240 at μ₀ ≤ 33, ρ = 1/4: the per-query site "precommitment OOD" of the export, of the same size as the
-per-proof commitment OOD. Outside that event at most one list member is consistent with ã, the committed witness is
+Q·2^-240 at μ₀ ≤ 33, ρ = 1/4: the per-query site "precommitment OOD" that `Pcs::sites` lists for a precommitted
+slot, of the same size as the per-proof commitment OOD (the static exports `j7w_sites_*.json` hold the per-proof row
+only; the security ledger maps it to the precommitted slots, `docs/security/artifacts/ledger_jolt.py`). Outside that event at most one list member is consistent with ã, the committed witness is
 fixed when the commitment is (before any proof that uses it, so before the PIOP's first challenge), and the PIOP's
 sites are not multiplied by ℓ₀. ã is bound by the seam's absorb (a different ã changes every later challenge;
-`w_c1_precommitments_bind_their_ood_sample`), and a false ã is rejected by the opening's claim 2 (Lemma O4″). The
-precommitment is tied to binary WHIR and to this slot's parameters: `decode` refuses another slot, size or rate,
+`w_c1_precommitments_bind_their_ood_sample`), and a false ã fails the opening's claim 2, which the opening checks
+with the ring-switch, batching and WHIR errors (Lemma O4″, the analysis's §10.4). The
+precommitment is tied to binary WHIR and to this slot's parameters: `decode` refuses another role, size or rate (the
+encoding names the role, not the slot id, so the same bytes serve the program at any slot id),
 and the parameter set fixes one backend. Two slots of one role and size get the same point for the same root,
 which needs nothing: the point only has to be fixed before the PIOP and independent of the committed word, and it is
 a function of the root. The seam is unchanged.
@@ -173,7 +185,9 @@ configuration:
 certified rows: rate 1/4, 2^-112.61 (2^15) .. 2^-111.43 (2^23) .. 2^-110.99 (2^32); rate 1/16, 2^-113.04 .. 2^-112.27.
 With grinding counted the union is 2^-128.6 .. 2^-126.7 for both sets. The policy is per site (every site ≤ 2^-128 per
 query after grinding); the sum is reported only, with no extra queries: it is consistent with BitZ's reported
-κ₀ = 2^-97.82 and the per-round ≥ 128-bit convention. Raising it would cost +13 queries at rate 1/4 or +8 at 1/16.
+κ₀ = 2^-97.82 and the per-round ≥ 128-bit convention. Bringing the union with grinding below 2^-128 at every certified
+row would take one more query in phases 3, 4, 5 and 7 at rate 1/4 (worst union 2^-128.04), or in phases 2, 3, 4 and 6
+at rate 1/16 (2^-128.10), at the same PoW: at most four more queries per opening.
 
 ## 5. Fields (W-C4)
 
@@ -190,11 +204,11 @@ O1–O5 and m1–m3 are the analysis's obligations; W-* are the review's finding
 | obligation (source) | test |
 |---|---|
 | O1, Lemma A: Cantor recurrence below d₀ (review, recommended) | `oracles::obligation_o1_the_cantor_basis_satisfies_its_recurrence` |
-| O2, Lemma 2′ (M1): stacked leaves, novel basis, T-fold | `oracles::obligation_o2_stacked_leaves_are_the_columns_encodings` |
+| O2, Lemma 2′ (M1): stacked leaves, novel basis, T-fold | `oracles::obligation_o2_stacked_leaves_are_the_columns_encodings` (the committed leaves against an independent encoding; the T-fold identity on those leaves in reference arithmetic, not the verifier's own leaf fold, whose order an honest proof exercises) |
 | O3, Lemma O3: stratified query positions, against the Merkle openings | `oracles::obligation_o3_queries_are_stratified` |
 | O4, Lemma O4″: ring switch with 2 claims, weights, OOD column oracle (recommended) | `oracles::obligation_o4_ring_switch_two_claims_match_the_oracle` |
 | GHASH embedding, reversed point order | `oracles::obligation_embedding_and_reversed_order_carry_g_tilde` |
-| m2: c = 2 claims, live claim structure | `oracles::obligation_m2_the_live_claim_structure` |
+| m2: c = 2 claims, live claim structure | `oracles::obligation_m2_the_live_claim_structure` (the configuration's OOD counts and folding PoW; c = 2 only through the site table's labels: the two claims themselves are built in `open_slot` / `verify_slot` and fixed by the transport schedule) |
 | m3: pinned schedule, drift refused | `oracles::obligation_m3_the_pin_is_enforced` |
 | m1/O5: per-site accounting, ledger from the live configuration | `tests::quarter_sites_equal_the_implementation_ledger`, `tests::every_certified_row_meets_128_bits` |
 | W-P1, W-P2, W-P3: rows for 2^15..2^32, folds by BCGM26, rate 1/16 pinned | `tests::sites_equal_the_deep_review_tables`, `tests::the_site_export_is_the_live_configuration` |

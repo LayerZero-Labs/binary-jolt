@@ -39,20 +39,26 @@ Jolt-compatible parameter set) unless a section says otherwise:
 ## 1. Security target and scope
 
 - **Fiat–Shamir.** In the classical random-oracle model, every challenge role has a per-query rate of at most 2^-128. Equivalently, for interactive loss L over challenge set C with b grinding bits, L/(|C|·2^b) ≤ 2^-128. The query ledger is typed, first-touch, includes sites the verifier completes, and counts every grinding and retry probe in Q.
-- **SIS (Akita only).** Every induced Module-SIS instance has at least 169 modeled quantum bits (Quantum169BitADPS16) at its malicious, verifier-enforced radius. This is a separate estimator assumption per instance; the estimator treats the ring as unstructured (the structured-ring caveat is in the security report). **Scope of the Akita+LaBinius claims:** per-query Fiat–Shamir at most 2^-128 with grinding and every SIS instance at least 169 modeled quantum bits; the composition (`thm:pcs`) proved, reviewed only by AI agents, for commitments of up to 2^26 carriers; the rows 2^27 … 2^32 in draft for review; no end-to-end bound; upstream Akita makes no security claim for this route.
+- **SIS (Akita only).** Every induced Module-SIS instance has at least 169 modeled quantum bits (Quantum169BitADPS16) at its malicious, verifier-enforced radius. This is a separate estimator assumption per instance; the estimator treats the ring as unstructured (the structured-ring caveat is in the security report). **Scope of the Akita+LaBinius claims:** per-query Fiat–Shamir at most 2^-128 with grinding and every SIS instance at least 169 modeled quantum bits; the PCS's binary-root composition proved, reviewed only by AI agents, for commitments of up to 2^26 carriers, and its composition with the frontend (`thm:pcs`) at N = 2^(n+1) for 17 ≤ n ≤ 24 (up to 2^25 carriers); larger admitted layouts (2^26 composed, the rows 2^27 … 2^32) in draft for review; no end-to-end bound; upstream Akita makes no security claim for this route.
 - **No end-to-end concrete claim.** No end-to-end concrete 128-bit theorem pricing the extractor's reduction loss is claimed. There is no aggregate-interactive target. The single-proof interactive error is computed in [fiat-shamir.md](fiat-shamir.md) and recomputed in the security report.
 - **One proof copy.**
 - **Hash backends: binary WHIR (the default, rate 1/4, or 1/16) and flock.** Not admitted.
   - *Model and assumptions.* The classical ROM for the Keccak-f[1600] overwrite duplex (the ideal-permutation reduction
-    is not priced); collision resistance of the backend's Merkle hash for its binding (about Q²/2^256): Keccak-256 under
-    WHIR, SHA-256 under flock; SHA3-256 statement digests ((Q_h + V)/2^256); no lattice assumption.
+    is not priced); the backend's Merkle hash modeled as a random oracle for its binding (the BCS16 compilation,
+    Keccak-256 under WHIR, SHA-256 under flock, both on fixed-length inputs): a commitment's root fixes the word its query
+    log determines when the root is first absorbed (unqueried positions read as 0), failing only on a collision or an
+    inversion, about (Q² + Q)/2^256. The bounds (each query step's disagreement set, the out-of-domain bounds over a list
+    fixed before the challenge, a precommitment's point independent of its word) are for that fixed word; collision
+    resistance alone does not give it, and the compilation's reduction is not priced. SHA3-256 statement digests
+    ((Q_h + V)/2^256); no lattice assumption.
   - *Proved.* Every Fiat–Shamir squeeze run is at most 2^-128 per random-oracle query, with grinding counted: the frontend
     (worst exactly 2^-128) and every WHIR opening on the certified rows 2^15 … 2^32 (worst 2^-129.08). So a prover making
     Q_A queries (every probe and retry included), against a verifier completing R, succeeds through a challenge with
     probability at most (Q_A + R)·2^-128, plus the Merkle and digest terms.
   - *Reported (union bound, not gated).* The single-proof interactive error under WHIR is 2^-110.10 (rate 1/4) /
     2^-111.18 (rate 1/16) at (w_f, L, n_P, n_T) = (21, 24, 29, 22), n = 24, without M operations, 2^-103.74 at
-    (n, ℓ, L) = (24, 17, 23) with M operations, and about 2^-97.81 for the worst admitted layouts (BitZ's κ₀).
+    (n, ℓ, L) = (24, 17, 23) with M operations, and about 2^-96.81 for the worst admitted layout ((n, ℓ, ℓ′) = (30, 29, 30):
+    two BitZ projections, each κ₀ = 2^-97.82; 2^-97.81 with one).
   - *Not claimed.* End-to-end concrete soundness or knowledge soundness, an aggregate 2^-128, QROM or **any post-quantum
     claim under WHIR or flock** (about 2^64 generic quantum work per site), zero knowledge, recursion, production
     admission.
@@ -66,7 +72,7 @@ Jolt-compatible parameter set) unless a section says otherwise:
 - **Trace.** The trace has T = 2^n cycles with n ≥ 17 and a pinned PCS row for its carriers under the parameter set's backend (n ∈ {17, …, 30} today). Cycles are indexed by u ∈ {0,1}^n.
   - **Admitted sizes.** n ≥ 17 is admitted when *every* layout of n has a pinned PCS row for its carrier count N = 2^(n_G − 7) ([the M extension](rv64m.md) M12, [BitZ](bitz.md) M16, the 232-bit layout of [RV64IMAC](rv64imac.md)). Every layout has N ≤ 2^(n+2), so `pcs::N_MAX` = LOG_MAX − 2, the last row's log minus 2; `pcs::log_carriers_with` still rejects a layout without a row before any key is derived. Under Akita the rows pinned are exactly the certified rows of `docs/security/artifacts/certified-rows.json` (generated from the SIS and Fiat–Shamir evidence; the pin generator and a test enforce it): 2^18 … 2^32 carriers, that is the analyzed rows 2^18 … 2^26, the single-block `wide-c-v1` rows 2^27 and 2^28, and the block rows 2^29 … 2^32 (the same q24 A on 2, 4, 8, 16 blocks of 65536 ring rows per column); Akita admits the rows above 2^26 for binary-jolt's identity only (one P128 polynomial, word claim, padded stride). So n ∈ {17, …, 30}, with every layout of each (at n = 30 the M-light layouts take 2^31 carriers, a layout with ℓ = n − 2 takes 2^32). n = 31 is refused by the N_MAX rule, although its M-light layouts would fit 2^32. The rows 2^27 … 2^32 add catalog rows, pins and SIS instances, each with estimator and Fiat–Shamir evidence, not a proof (every SIS instance ≥ 169 modeled quantum bits, the lowest exact 169.335 at 2^27 and 2^29 … 2^31, a 0.34-bit margin; every PCS site ≤ 2^-128 per query with grinding; the composition for these rows is a draft for review); no Fiat–Shamir site outside the ledgers' checked range (n ≤ 32) is added. No prove/verify run exists yet at 2^31 or 2^32 carriers: those rows are admitted on the evidence and the planner. The hash backends' rows are J10.5's of [Jolt compatibility](jolt.md) (WHIR 2^15 … 2^32, flock 2^15 … 2^31).
 - **RAM.** L = log2 RAM words. The default is 20, and the circuit and layout are emitted per L.
-- **Witness columns.** The per-cycle witness z has 2^10 columns y (`layout.json`); for L = 20, 976 of them lie in blocks. Every column has one kind:
+- **Witness columns.** The per-cycle witness z has 2^10 columns y (`layout.json`); for L = 20, 991 of them lie in its 31 blocks (970 used columns and 21 padding columns of their blocks; z 974, 975 and 993 … 1023 lie in no block). Every column has one kind:
   - **committed** (`direct`): a column of a committed component (4.1);
   - **virtual**: a column whose claims a later reduction owns (Shout, a Twist, a Router, Next);
   - **virtual-defined**: a virtual column with a `dag.json` definition marked `virtual: true` and no R1CS row; its owner is a definition layer (5.10);
@@ -75,7 +81,7 @@ Jolt-compatible parameter set) unless a section says otherwise:
   - R2 is over F2: 81 rows, padded to 2^7.
   - R128 is over K: 22 rows, padded to 2^5.
   - Their matrices are `matrices.json`, re-indexed by `layout.json` `column_to_z`.
-- **Parameter set identity.** It is the tuple (spec version, n, L, circuit manifest digest, PCS protocol identity, PCS geometry identity, PCS setup identity), with the A mode ([RV64IMAC](rv64imac.md) C8) and BitZ's profile, r₁ and method ([BitZ](bitz.md)); the RV64IMAC protocol's spec version is `magnetar/rv64imac`; under the Jolt-compatible parameter set (J4.1 of [Jolt compatibility](jolt.md)) kind 0 and kind 1 use the spec version `magnetar/jolt` and the backend byte. Under Akita, the PCS geometry identity names the carriers 2^(n+1) of 128 bits, the opened word width ℓ = 1 and logical length 2^(n+8), the column count C and the geometry label `wide-c-v1`, one polynomial, the field profile, the catalog shape `binary-claim`, and the pinned catalog row and root grinding plan for N = 2^(n+1).
+- **Parameter set identity.** It is the tuple (spec version, n, L, ℓ, ℓ′, circuit manifest digest, PCS protocol identity, PCS geometry identity, PCS setup identity), with the A mode ([RV64IMAC](rv64imac.md) C8) and BitZ's profile, r₁ and method ([BitZ](bitz.md)) (`statement::ParameterSet::identity`); the RV64IMAC protocol's spec version is `magnetar/rv64imac`; under the Jolt-compatible parameter set (J4.1 of [Jolt compatibility](jolt.md)) kind 0 and kind 1 use the spec version `magnetar/jolt` and the backend byte. Under Akita, the PCS geometry identity names the carriers N = 2^(n_G − 7) of 128 bits (2^(n+1) without the M table, up to 2^(n+2) with it: "Admitted sizes" above), the opened word width 1 and logical length 2^n_G, the column count C and the geometry label `wide-c-v1`, one polynomial, the field profile, the catalog shape `binary-claim`, and the pinned catalog row and root grinding plan for N.
 
 ## 3. Execution and witness
 
@@ -114,10 +120,10 @@ There are 232 committed bits per cycle (104 direct, 128 increments), plus 1024 f
 
 - G has n+8 variables (256 bits per cycle).
 - Per-cycle components are sorted by size, descending, with ties broken by table order; PI comes last. Each is placed at the next base that is a multiple of its size.
-- G(x ‖ s_i) = p_i(x), where s_i is the binary suffix of base_i/|p_i|. Every other index of G is zero.
+- G(x ‖ s_i) = p_i(x), where s_i is the binary suffix of base_i/|p_i|. Every other index of G is zero in the honest packing; no claim reads those indices (every lifted claim's weight vanishes there), so a proof establishes the components only, not the zero tail.
 - The resulting bases, in bits per cycle (multiply by T for G indices), are: D.rest0 0, Inc_reg 64, Inc_ram 128, D.pc 192, D.rest1 208, D.cause 224, D.rest2 228, D.halt 230, D.rest3 231. PI starts at G index 232·T, which is a multiple of 2^10 because n ≥ 8. G is zero on [232·T + 2^10, 256·T).
 - The `committed_components` list in `layout.json` names the committed z-blocks; it is not the G order. The G order is the one above.
-- With M components (and design C's pair table P.T) the placement rule of [the M extension](rv64m.md) M12 applies to these components; n_G never grows ([RV64IMAC](rv64imac.md) C8).
+- With M components (and design C's pair table P.T) the placement rule of [the M extension](rv64m.md) M12 applies to these components, and n_G = ⌈log2 of the placed size⌉, which can exceed n + 8 (for example (n, ℓ) = (17, 13): n_G = 26); against the 236-bit layout it replaces, n_G never grows ([RV64IMAC](rv64imac.md) C8).
 
 ### 4.3 Packing and the seam
 
@@ -161,7 +167,7 @@ The pool rule fixes every claim list of the stages. Sections 5.6, 5.8, 5.10.4 an
   1. The verifier samples γ ∈ K^m, one coefficient per tree, also when m = 1 (one site, 0 grinding bits).
   2. One sumcheck proves Σ_j γ_j·c_j, the γ-combination of the m single-tree layer sums of the reduction above ((log2 D − l) + n rounds, degree 3), where c_j is tree j's current claim. It ends at a point (r′_i, r′_u) shared by the group.
   3. The prover sends the child pairs tree by tree, each left then right. The verifier checks Σ_j γ_j·eq((r_i,j, r_u,j), (r′_i, r′_u))·left_j·right_j against the final claim.
-  4. The verifier samples σ ∈ K^m (one site, 0 grinding bits); tree j continues with σ_j.
+  4. The verifier samples σ ∈ K^m (one site, 1 grinding bit); tree j continues with σ_j. Nothing is absorbed between σ and the next layer's γ (step 1), so the two draws are one squeeze run of loss 2, which σ's bit gates (fiat-shamir.md, "Squeeze runs"); 0 bits would leave that run at 2^-127 per query.
   
   After layer 1 the prover sends the leaf openings tree by tree, each in increasing t. All trees of a group share ρ″ = r′_u of layer 1. Only the trees of one group share sumchecks; trees of different D never do, even where two layers have the same number of variables.
 
@@ -254,7 +260,7 @@ with h ∈ {0,1}^3, x ∈ {0,1}^6 and E_{a′}(t) = Π_{k<3}(1 + a′_k + offset
    Here g = memory_access (direct), h ∈ {0,1}^2 and x ∈ {0,1}^7.
 4. Run a sumcheck over h, x, a′ (12 rounds, degree 2), then t (n rounds, degree 5).
 5. **Outputs.** The prover sends g̃, Q̃_st, ramrṽ, rṽ2 and Ẽ_α at the final point, in this order.
-   - g̃(r′_t) is a Mosaic claim (column claim on memory_access, D.rest3 offset 1).
+   - g̃(r′_t) is a Mosaic claim (column claim on memory_access, D.rest2 offset 1).
    - Q̃_st(r′_t, η) goes to Shout.
    - The prover sends ramrṽ(r′_t, ξ_{0..5}) and rṽ2(r′_t, ξ_{0..5}). The verifier checks X̃_st(r′_t, ξ) = (1+ξ_6)·ramrv + ξ_6·rv2. These go to RAM Twist (point 2) and to register Twist (fourth claim of its list, 5.6).
    - Ẽ_α(r′_t) is discharged by a product tree (D = 4, Trees A) giving offset-bit claims.
@@ -322,10 +328,11 @@ with h ∈ {0,1}^3, x ∈ {0,1}^6 and E_{a′}(t) = Π_{k<3}(1 + a′_k + offset
 - **Claims (normative order, which fixes the γ indices).** The Shout stage takes every pool claim on rom0, rom1, rom2, rom3, q_kind, q_ld and q_st, in pool order:
   1. rom0, rom1, rom2, rom3 (Spartan, at (r_y[0..k) ‖ r_u) with k = 7, 6, 2, 4);
   2. Q_kind (shift Router), Q_ld (load Router), at their (η ‖ r′_t);
-  3. rom3 (the M Router, which runs after the load Router and before the store Router; only when the image has M operations);
-  4. Q_st (store Router), at its (η ‖ r′_t);
-  5. rom0 from DL-A, DL-B and DL-C, in this order, each at (κ_7 ‖ r′) of its layer (5.10);
-  6. rom3 from DL-C, at (κ_4 ‖ r′).
+  3. Q_st (store Router), at its (η ‖ r′_t);
+  4. rom0 from DL-A, then rom0 from DL-B, each at (κ_7 ‖ r′) of its layer (5.10);
+  5. rom3 from the M Router, at (κ_4 ‖ r′_B) (only when the image has M operations: the M Router runs inside DL-B and
+     its outputs follow DL-B's, [the M extension](rv64m.md) M7);
+  6. rom0 from DL-C, at (κ_7 ‖ r′), then rom3 from DL-C, at (κ_4 ‖ r′).
 
   That is 12 claims, 11 for an image without M operations.
 - **Protocol.** The verifier samples γ, one per claim (one site). With W(k, t) = Σ_i γ_i·eq(r_ti, t)·Val_i(k), where Val_i(k) = Σ_f eq(η_i, f)·ROM_i(k, f) and ROM_i is the column group of claim i, run

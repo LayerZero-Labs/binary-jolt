@@ -53,7 +53,9 @@ segment's terminal rows: the child trial (level~1's star) certifies them on the 
 extracts from the same commitments, which equals $\sigma_{\rm out}$ (comparison), and on the
 setup-prefix source, which equals the registered public prefix or yields a collision
 (Akita Theorem~10.29, setup offloading). Every bad set depends only on $\sigma_{\rm out}$,
-the public setup and the address prefix, hence is uniform over the other answers. So a passing
+the public setup, the address prefix and the earlier challenges of the segment (the answers at the
+address's strict prefixes, which the sumcheck's running claim uses), which (B2) allows; its measure
+bound holds for every value of those earlier answers. So a passing
 transcript whose terminal rows hold has no defect.
 \end{proof}
 

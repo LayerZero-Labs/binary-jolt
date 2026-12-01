@@ -73,11 +73,15 @@ the analysis states today:
   - There is no aggregate 2^-128 claim and no QROM claim. The reduction from the transcript's duplex to an ideal
     permutation, and the extractor's loss, are not priced.
   - The single-proof interactive error (a union bound over all of a proof's challenges, without grinding) is reported,
-    not gated: about 2^-97.8 for the worst admitted layout (the largest M table at 2^30 cycles) under WHIR or Akita.
+    not gated: about 2^-96.8 for the worst admitted layout (the largest M table and pair table at 2^30 cycles, two BitZ
+    projections; about 2^-97.8 with one) under WHIR or Akita.
 - **Binary WHIR and flock (hash-based).**
   - Status: not admitted.
-  - Model: the classical ROM for the Keccak-f[1600] duplex (the transcript); collision resistance of the Merkle hash
-    (Keccak-256 for WHIR, SHA-256 for flock); SHA3-256 statement digests.
+  - Model: the classical ROM for the Keccak-f[1600] duplex (the transcript); the Merkle hash (Keccak-256 for WHIR,
+    SHA-256 for flock, fixed-length inputs) modeled as a random oracle, the BCS16 compilation: a root fixes the word its
+    query log determines when the root is first absorbed, failing only on a collision or an inversion, about
+    (Q² + Q)/2^256 (collision resistance alone does not fix the word before the challenges the bounds are taken over;
+    the compilation's reduction is not priced); SHA3-256 statement digests.
   - WHIR: every Fiat–Shamir run of an opening on its certified rows (2^15 … 2^32 carriers) is at most 2^-128 per query.
   - flock: every Fiat–Shamir squeeze run of an opening on its certified rows (2^15 … 2^31 carriers; profiles slim,
     fast and P-UD) is at most 2^-128 per query, grinding counted (worst 2^-129.0, under P-UD). Slim and fast bind
@@ -91,8 +95,10 @@ the analysis states today:
 - **Akita / LaBinius (lattice).**
   - Every induced Module-SIS instance is estimated at 169 modeled quantum bits or more, the lowest at 169.3 for
     rows from 2^27 to 2^31. The estimator treats the ring as unstructured; the structured-ring caveat is in the report.
-  - The composition theorem is proved for commitments of up to 2^26 carriers. The rows from 2^27 to 2^32 carry
-    estimator and Fiat–Shamir evidence, and their composition argument is a draft. No proof has been produced at
+  - The PCS's binary-source extraction and binary-root composition are proved for commitments of up to 2^26
+    carriers; the theorem composing them with the frontend (`thm:pcs`) covers N = 2^(n+1) for 17 ≤ n ≤ 24, up to 2^25
+    carriers. Larger admitted layouts (2^26 composed, and the rows from 2^27 to 2^32, which carry estimator and
+    Fiat–Shamir evidence) have a draft composition argument. No proof has been produced at
     2^31 or 2^32 carriers yet.
   - Upstream Akita makes no security claim for this route.
 - **Not claimed:** zero knowledge or hiding, recursion, end-to-end or aggregate soundness, QROM security, post-quantum

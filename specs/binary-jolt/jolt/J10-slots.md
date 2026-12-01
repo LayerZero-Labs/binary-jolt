@@ -70,12 +70,15 @@ with a typed error before the transcript (J14.4).
 | Byte | Backend | Code | Security section |
 |---|---|---|---|
 | 0 | Akita binary source (LaBinius), `wide-c-v1` rows | Akita (`experimental`); binary-jolt's `pcs/akita.rs` | the security report's PCS sections (`pcs-a.tex` … `pcs-suffix.tex` and `sis.tex` in `docs/security/sections/`): every PCS site ≤ 2^-128 per query, every SIS instance ≥ 169 modeled quantum bits |
-| 1 | binary WHIR | `pcs/hash/whir/` (`docs/notes/binary-whir-backend.md`) | the binary-field adaptation of WHIR's soundness (`docs/notes/binary-whir-adaptation.md`) and its site table (J10.5); Merkle hash collision resistance (256-bit digests, classical 128-bit claim) |
-| 2 | flock (binary Ligerito) | `pcs/flock/` (`docs/flock-backend.md`) | flock's soundness for its three profiles (P-UD; slim and fast with their precommitment binding; the soundness argument for this backend is not part of this release) and its site table (J10.5); Merkle hash collision resistance |
+| 1 | binary WHIR | `pcs/hash/whir/` (`docs/notes/binary-whir-backend.md`) | the binary-field adaptation of WHIR's soundness (`docs/notes/binary-whir-adaptation.md`) and its site table (J10.5); its Merkle hash (Keccak-256) modeled as a random oracle, the BCS16 compilation (256-bit digests, about (Q² + Q)/2^256, classical 128-bit claim; README 1) |
+| 2 | flock (binary Ligerito) | `pcs/flock/` (`docs/flock-backend.md`) | flock's soundness for its three profiles (P-UD; slim and fast with their precommitment binding; the soundness argument for this backend is not part of this release) and its site table (J10.5); its Merkle hash (SHA-256) modeled as a random oracle, the BCS16 compilation (README 1) |
 
 Every other byte value is refused by prover and verifier with a typed error before the transcript (J14.4). The
 backend's **profile** (WHIR's rate 1/4 or 1/16; flock's slim, fast or P-UD; the Merkle hash and leaf format) is part
-of its protocol digest, not of the byte. The byte is a field of the Jolt-compatible parameter-set identity (spec version `magnetar/jolt`) only (J4.1 item 5;
+of its PCS identity, not of the byte: flock names its profile in the protocol digest; binary WHIR has one protocol
+digest for both rates and names the rate in each slot's row digest (the geometry digest: the profile tag, its pinned
+phases and the derived schedule, `pcs/hash/whir/params.rs` `Geometry::identity`), so the two rates differ in the
+geometry, not in the protocol. The byte is a field of the Jolt-compatible parameter-set identity (spec version `magnetar/jolt`) only (J4.1 item 5;
 J13.1): the RV64IMAC protocol's identity has no backend field and stays byte-identical. `BackendId` (`pcs/mod.rs`) has
 exactly this table's three values, `Akita = 0, BinaryWhir = 1, Ligerito = 2` (flock), and no other.
 
@@ -213,8 +216,14 @@ ending at exact EOF. Under Akita (interim): one Akita binary-source opening per
 slot, in layout order, each on its slot's certified row, each absorbing its own instance descriptor before its first
 challenge (as the single-slot opening does); an Akita multigroup opening replaces them by one grouped opening when its
 rows are certified (a later amendment). **Under WHIR and flock: also one opening per slot**, in layout order, each on
-its slot's certified row with the backend's own site table for that row, each
-absorbing its descriptor first. **A batched multi-slot opening is `NotAdmitted`** for every backend until its
+its slot's certified row with the backend's own site table for that row. Neither absorbs a separate instance descriptor:
+everything one would carry is in the transcript before the opening's first draw. The row (profile, rate, schedule,
+transport) is in the PCS identity the statement binds (J10.3's layout geometry, the protocol digest); the slot's
+commitment (header with role and size, root) is absorbed at commit time (a per-proof slot, with its OOD point drawn
+after it and its answer absorbed) or by the seam with its slot id (a precommitted slot, its OOD answer in the
+encoding); the claim's point is challenges and its value an absorbed message (Mosaic's v_G, a per-slot Mosaic's v_S);
+the slot an opening is for is its position in the bound layout, which both sides check. flock's opening also absorbs
+its protocol labels before its first draw, and the slot's cap again before L0's point. **A batched multi-slot opening is `NotAdmitted`** for every backend until its
 section gives the batched knowledge-soundness theorem and a per-layout site table that the ledger checks.
 
 **Soundness.** Each per-slot Mosaic is README 7.2's batching on another polynomial, and its argument is the same: if

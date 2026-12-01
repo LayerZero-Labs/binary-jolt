@@ -11,9 +11,14 @@ commit-time out-of-domain sample in the form the backend runs it (Lemma O4″), 
 **What is claimed** (the spec README's security target): every Fiat–Shamir site of a WHIR opening on the certified
 rows is at most 2^-128 per random-oracle query, grinding counted (the worst is 2^-129.08, the rate-1/16 profile's
 least query margin of 1.085 bits; §7), in the classical random-oracle model for the
-Keccak-f[1600] overwrite duplex (the reduction from the ideal permutation is not priced); the Merkle binding rests on
-the collision resistance of Keccak-256 (about Q²/2^256 for Q hash queries). The union of the interactive errors is
-reported, not gated. Not claimed: an end-to-end concrete soundness or knowledge-soundness bound (the extractor's
+Keccak-f[1600] overwrite duplex (the reduction from the ideal permutation is not priced). The Merkle trees are
+compiled as in BCS16 (Ben-Sasson–Chiesa–Spooner, ePrint 2016/116): Keccak-256, the leaf hash and the two-to-one compression, is modeled
+as a random oracle too, not only as a collision-resistant hash. A root then fixes the word its query log determines
+(the straight-line extractor reads every committed function from the hash queries that built the tree under the root,
+when the root is first absorbed; a position with no such query reads as 0), except on a collision or an inversion of
+the hash, about (Q² + Q)/2^256 for Q hash queries; every bound of this note is for that fixed word, and the reduction
+from the compiled argument to it is BCS16's, not priced here. The union of the interactive errors is reported, not
+gated. Not claimed: an end-to-end concrete soundness or knowledge-soundness bound (the extractor's
 reduction loss is not priced), an aggregate 2^-128, QROM or any post-quantum security (generic quantum attacks on a
 128-bit Fiat–Shamir site cost about 2^64), zero knowledge, recursion, production use.
 
@@ -39,7 +44,7 @@ Thm 5.7 = Thm 5.6). DP24 = Diamond–Posen, ePrint 2024/504. BCGM26 = ePrint 202
 | A | §2–§6 and Thm 11 over any alphabet GF(2^(2^e)) ⊆ EF with d₀ ≤ 2^e (the backend's GF(2^64) words) | proved here (Lemma A, §10.1) |
 | O4″ | k weighted ring-switch claims under one r″ and one λ (the commitment OOD as a second claim) | proved here (Lemma O4″, §10.3) |
 | FS | round-by-round soundness with grinding ⇒ per-site Fiat–Shamir bound | classical random-oracle model (assumption; the duplex reduction is not priced) |
-| hash | Merkle binding (32-byte digests) | collision resistance of Keccak-256 (assumption, separate term) |
+| hash | Merkle trees fix the committed words (32-byte digests) | BCS16 compilation, Keccak-256 modeled as a random oracle: collision or inversion, about (Q² + Q)/2^256 (assumption, separate term) |
 | impl | the verifier computes the ring-switch weight, selectors and leaf transform as specified | implementation obligation (§6.4, §8), tested, not a theorem |
 | — | **conjectures** | **none**. Nothing below uses capacity-regime or beyond-Johnson bounds, which are refuted for these domains |
 
@@ -120,7 +125,8 @@ subcode correlated-agreement theorems hold in arbitrary characteristic.
 **Lemma 2′ (Plonky3's convention).** For a table t: {0,1}^μ → EF let Enc(t) := Σ_b t(b)·X_b on V_d (X_b of
 Lemma 1(c)), and let t̃ be the multilinear extension of t (t̃ = t on {0,1}^μ). Put
 Fold_T(f, α) := (1 + α)·A_f + α·B_f = A_f + α(A_f + B_f) and sel(y, X) := Π_j (1 + X_j(y_j + 1)).
-(a) t ↦ Enc(t) is an EF-linear bijection onto RS_(d,μ), triangular with GF(2) coefficients; Enc(t) is F-valued on V_d
+(a) t ↦ Enc(t) is an EF-linear bijection onto RS_(d,μ) (as polynomials: the novel basis {X_b} is triangular in the
+monomials, with GF(2) coefficients); Enc(t) is F-valued on V_d
 iff t is F-valued.
 (b) A_Enc(t) = Enc(t(0, ·)) and B_Enc(t) = Enc(t(1, ·)) on V_(d−1). Hence Fold_T(Enc(t), α) = Enc(t̃(α, ·)), the
 encoding of the table of t̃(α, ·) on {0,1}^(μ−1).
@@ -145,7 +151,8 @@ degree < 2^k in x with novel-basis coefficients (c_b(y))_b, and Block_k(y) has 2
 Plonky3 @ 0d803737 runs exactly this: it commits the sumcheck table itself (`commit_extension(…,
 sumcheck_prover.evals_view(), …)`, encoded as the coefficient matrix by `encode_extension_batch_padded`), states every
 claim over the table (`Basis::Evaluation`), folds a leaf as an evaluation-form multilinear (`Poly::eval_base`), weights
-an in-domain point by a `SelectStatement` (select(X, Y) = Π_i (X_i·Y_i + 1 − Y_i) at Y = `query_point`(z) = φ(z)), and
+an in-domain point by a `SelectStatement` (select(X, Y) = Π_i (X_i·Y_i + 1 − Y_i) with X = `query_point`(z) = φ(z) and
+Y the table's coordinates, so select(φ(z), b) = sel(φ(z), b) on {0,1}^μ), and
 answers OOD points with t̃(pow(z)) (`expand_from_univariate`, an `EqStatement`). Under its `VariableOrder::Suffix`, the
 variable paired with W₀ = x is the last one in its indexing; that is a relabelling.
 
@@ -167,13 +174,16 @@ any evaluation set D ⊆ E (N = |D|, ρ = K/N) over any finite field E, of any c
   ePrint 2025/2110 (distance 1 − (1 + 1/(2m))√ρ, error O(m^7 N²/ρ^(3/2))/|E|). There is no characteristic hypothesis,
   and D is arbitrary.
 - **Our regime.** δ = 1 − 1.05√ρ = 1 − (1 + 1/(2m))√ρ with m = 10, so every m ≥ 10 applies. **Every fold is priced with
-  m = 20** (the larger count; the literature states the parameter both as ⌈√ρ/(2η)⌉ = 10 and as ⌈√ρ/η⌉ = 20 at
-  η = √ρ/20), with E = EF, |E| = 2^256. The theorem is applied over EF to F- or EF-valued words on V_d ⊂ F ⊂ EF.
+  m = 20**: BCGM26's distance condition δ ≤ 1 − (1 + 1/(2m))√ρ holds at m = 20 (1.025√ρ ≤ 1.05√ρ), and m = 20 gives
+  the larger count. (BCHKS25 states its parameter with ρ₋ = (K − 1)/N, ⌈√ρ₋/η⌉, which can be smaller, e.g. 9 for the
+  last fold at 2^16 carriers; it is not what the fold sites use.) E = EF, |E| = 2^256. The theorem is applied over EF to F- or EF-valued words on V_d ⊂ F ⊂ EF.
 - Sharper counts give the same conclusion with more margin and are **not relied on**: DKT26 (ePrint 2026/2056)
   Thm 5.12's (8/3)·N·(m + ½)³/(ρ₋·|E|), with ρ₋ := (K − 1)/N, and BCHKS25 (ePrint 2025/2055) Thm 1.5 / 4.6. BCIKS20
   Thm 5.1 proves the same count for correlated agreement in any characteristic.
 
-**Theorem 4 (Johnson list bound).** For an [N, K] code of relative distance Δ_C = (N − K + 1)/N and
+**Theorem 4 (Johnson list bound).** For an [N, K] code with K > 1 (the simplified bound below divides by √ρ₋, which
+is 0 for K = 1; a constant code has at most ⌊N/⌈(1 − δ)N⌉⌋ members in the list, and no site of the protocol is on
+one) of relative distance Δ_C = (N − K + 1)/N and
 1 − δ > √(1 − Δ_C) = √ρ₋: |List(C, f, δ)| ≤ Δ_C/((1 − δ)² − ρ₋) ≤ 1/(2√ρ₋·η_A), where 1 − δ = √ρ₋ + η_A (Johnson;
 Guruswami–Rudra–Sudan; Puškin Cor. 3.11 / Thm 3.19). We write ℓ(C) := ⌊1/(2√ρ₋·η_A)⌋ (≈ 10/ρ) and use this bound
 throughout. It is conservative: the same counting argument gives (a − ρ₋)/(a² − ρ₋), a = 1 − δ, which is 10 instead of
@@ -270,10 +280,13 @@ L₀ = V_(μ₀+R₀) and L_i = V_(d_i) with d_i := μ_i + R_i ≤ d_(i−1) −
    stratified indices (O3) of q^(∘k_(i−1))(L_(i−1)) = V_(d_(i−1) − k_(i−1)), opens the leaves of f_(i−1) over them and
    computes g_(i−1)(z_(i,j)) := Σ_b eq(α_(i−1), b)·c_b(z_(i,j)) = Fold_T^(k_(i−1))(f_(i−1), α_(i−1))(z_(i,j))
    (Lemma 2′(d)); V draws γ_i; the weight becomes ŵ_i = ŵ_(i−1)(·, α_(i−1), ·) + γ_i·Z·eq(pow(z_(i,0)), X)
-   + Σ_(j=1..t_i) γ_i^(j+1)·Z·sel(φ(z_(i,j)), X); then k_i sumcheck rounds with α_(i,s) ∈ EF.
+   + Σ_(j=1..t_i) γ_i^(j+1)·Z·sel(φ(z_(i,j)), X) and the target σ_i = σ_(i−1) + γ_i·y_(i,0)
+   + Σ_(j=1..t_i) γ_i^(j+1)·g_(i−1)(z_(i,j)) (σ_(i−1) the carried claim after round i − 1's folds); then k_i sumcheck
+   rounds with α_(i,s) ∈ EF.
 5. *Final.* P sends the table τ_M (m_M variables) in the clear; P grinds; V draws t_M stratified indices r_j of
    V_(d_(M−1) − k_(M−1)) and checks Σ_b τ_M(b)·sel(φ(r_j), b) = g_(M−1)(r_j); then m_M final sumcheck rounds on the
-   explicit τ_M and the final check claimed = ŵ(ρ)·τ̃_M(ρ).
+   explicit τ_M and the final check claimed = w(ρ)·τ̃_M(ρ), with w the multilinear part of the carried weight
+   ŵ = Z·w (equivalently ŵ(τ̃_M(ρ), ρ)).
 
 Against ACFY25 Construction 5.1 the differences are: smooth domains → Cantor subspaces; the codeword/claim convention
 (Enc and t̃, Lemma 2′) with Fold_T and in-domain weights sel(φ(z), ·) instead of eq(pow(z), ·); the commit-time OOD
@@ -283,8 +296,10 @@ stratified indices (O3); the final sumcheck on τ_M; stacked leaves (O2); and th
 ### 5.2 Theorem 11 (= ACFY25 Thm 5.2 for the additive protocol)
 
 Let ℓ_(i,s) := ℓ(RS_(d_i − s, μ_i − s)) (Theorem 4), err*_(i,s) := the Theorem 3 bound for RS_(d_i − s, μ_i − s) over
-EF, and δ_i := 1 − 1.05√ρ_i. Steps 2–5 form an IOPP for the relation "some codeword Enc(t) ∈ List(RS_(d₀,μ₀), f₀, δ₀)
-satisfies Σ_b ŵ₀(t̃(b), b) = σ₀", with round-by-round soundness errors
+EF, and δ_i := 1 − 1.05√ρ_i. Steps 2–5 form an IOPP for the claims of step 2 (each one separately: the combined
+weight ŵ₀ depends on λ, which the protocol draws): perfectly complete when f₀ is an encoding Enc(t) whose t satisfies
+every claim, and round-by-round sound when no member of List(RS_(d₀,μ₀), f₀, δ₀) satisfies them all (a word that is
+only δ₀-close to such an encoding is promised neither), with round-by-round soundness errors
 
 | verifier message | error |
 |---|---|
@@ -304,7 +319,9 @@ term counts pairs and the exact degree 2^μ − 1; and the shift error is split 
 *Proof.* We use Puškin's state function (§5.4.2) with three edits, and check each case. For a codeword u of a code of
 the protocol we write τ_u for its table (u = Enc(τ_u), Lemma 2′(a)).
 
-- **State.** Initially State = 1 iff some u ∈ List(RS_(d₀,μ₀), f₀, δ₀) satisfies the step-2 constraints. After
+- **State.** Rejection is absorbing: once a check of the verifier has failed on the transcript, State = 0 from then
+  on. Initially State = 1 iff some u ∈ List(RS_(d₀,μ₀), f₀, δ₀) satisfies every step-2 constraint; after λ, iff some
+  list member satisfies the combined constraint ŵ₀ with target σ₀. After
   α_(i,s): State = 1 iff the transcript is sumcheck-valid and some member of List(RS_(d_i−s, μ_i−s), f_(i,s), δ_i)
   satisfies the folded constraint, where f_(i,s) := Fold_T(f_i, (α_(i,1..s))). After z_(i,0): State = 1 iff the
   previous condition holds again, or two members of List(RS_(d_i,μ_i), f_i, δ_i) have τ̃_u(pow(z_(i,0))) equal.
@@ -314,7 +331,8 @@ the protocol we write τ_u for its table (u = Enc(τ_u), Lemma 2′(a)).
   combined constraint ŵ_i (and sumcheck-valid). Only oracle answers (the opened leaves) lie between the indices and γ_i,
   and the PoW nonce is a prover message before the indices, so the intermediate state is admissible.
   **Edit 2 (final).** After the final indices: State = 1 iff all final query checks hold and τ_M satisfies the carried
-  constraint; after each final sumcheck round: the usual sumcheck state for the explicit τ_M. **Edit 3 (convention and
+  constraint; after each final sumcheck round: the usual sumcheck state for the explicit τ_M (0 if a final query check
+  failed, by the absorbing rule). **Edit 3 (convention and
   domain).** Puškin's f̂ becomes τ̃_u, Fold becomes Fold_T (Lemma 7′), and an in-domain value f̂(pow(z)) becomes
   Σ_b t(b)·sel(φ(z), b) = Enc(t)(z) (Lemma 2′(c)); OOD points stay pow(z).
 - **Folds (i, s).** If State = 0 and the transcript is sumcheck-valid, no member of the list of f_(i,s−1) satisfies the
@@ -340,7 +358,7 @@ the protocol we write τ_u for its table (u = Enc(τ_u), Lemma 2′(a)).
   Enc(τ_M) on V_(d_(M−1) − k_(M−1)) (a codeword, Lemma 2′(a)) is δ-close to g_(M−1), τ_M fails the carried constraint
   and the state stays 0; if it is δ-far, all t_M indices agree with probability ≤ (1 − δ_(M−1))^(t_M).
 - **Final sumcheck.** A false claim about an explicit table τ_M and a known weight: each round's polynomials have
-  degree ≤ 2, error 2/|EF| per round; the verifier's last check computes ŵ(ρ)·τ̃_M(ρ) itself.
+  degree ≤ 2, error 2/|EF| per round; the verifier's last check computes w(ρ)·τ̃_M(ρ) itself.
 - **Batching λ.** For each list member, two constraints of which at least one fails give a nonzero polynomial of
   degree c − 1 = 1 in λ; union over ℓ_(0,0) members. This per-list-member charge is the correct statement for the
   proximity relation; Puškin's Thm 5.7 (his correction of ACFY25 Thm 5.6) uses an exact-membership state function and
@@ -420,8 +438,10 @@ extension in r″ of a nonzero function on {0,1}^8: a nonzero polynomial of tota
 
 This is DP24 §3's ring switching (Construction 3.1) with the algebra L ⊗ L replaced by 𝔸 = F ⊗ EF; the proof only uses
 the two coordinate systems of a tensor product of GF(2)-spaces. In the list regime it is applied per list member: ≤
-8ℓ/|EF| without the commit-time OOD's uniqueness, which is how §7 charges it. Plonky3 charges (8 + 2μ)/|EF|
-(`bit_ring_switch_tensors_error`); the 2μ are WHIR's initial sumcheck rounds, charged separately here. The new claim
+8ℓ/|EF| without the commit-time OOD's uniqueness, which is how §7 charges it. Plonky3's
+`bit_ring_switch_tensors_error` charges (8 + 2μ)/|EF| for its standalone reduction, whose own degree-2 sumcheck runs
+μ rounds; the deferred opening the backend runs has no such sumcheck (its weighted claim is WHIR's initial claim,
+discharged by WHIR's fold and final-sumcheck sites of §7), so no 2μ row is added. The new claim
 is about the committed table of packed words τ₀ = t (Lemma 2′), with weight Z·A(X), which is what step 2 batches; Plonky3
 states the same per-candidate charge for its pre-opening claim batch (`boolean.rs`: "charged over every candidate the
 commitment still leaves open").
@@ -445,15 +465,20 @@ union over all sites is reported for information, not gated.
 
 ### O6. The commitment's OOD sample, drawn right after the root
 
-**Lemma O6.** Let Π be the frontend, round-by-round sound with errors ε_j for any fixed committed multilinear. Compile
-it with the commitment of step 0 and the opening of steps 1–5.
+**Lemma O6.** Let Π be the frontend, round-by-round sound with errors ε_j for any fixed committed multilinear, with a
+state function that is 0 at the end only if Π's verifier has rejected or the claim Π hands to the opening is false for
+that multilinear (the frontend theorem's property of passing transcripts; with several slots, false for at least one
+slot's fixed word). Compile it with the commitment of step 0 and the opening of steps 1–5.
 (a) With the commit-time OOD (z₀ drawn from the transcript after absorbing the root and before Π's first challenge), the compiled
 protocol is round-by-round sound with Π's errors ε_j unchanged, plus ε_OOD,0 ≤ C(ℓ₀, 2)(2^(μ₀) − 1)/|EF| at z₀, plus the
 opening's errors (O4, Thm 11).
 (b) Without it (no OOD, or an OOD drawn at opening time), the bound for each round of Π is ℓ₀·ε_j, ℓ₀ = ℓ(RS_(d₀,μ₀)).
 
-*Proof.* (a) Define the compiled state after z₀ as: 1 if two list members of f₀ agree at pow(z₀) (probability ≤
-ε_OOD,0, Lemma 9); otherwise Π's state for the unique member u with τ̃_u(pow(z₀)) = y₀ (0 if none). The candidate u is
+*Proof.* (a) Define the compiled state right after the draw z₀ as: 1 if two list members of f₀ agree at pow(z₀)
+(probability ≤ ε_OOD,0, Lemma 9) or some list member has Π's state 1 (the maximum over the answers y₀ the prover may
+send). After y₀: 1 on the collision; otherwise Π's state for the unique member u with τ̃_u(pow(z₀)) = y₀, and 0 if
+there is none (then every list member fails the OOD claim, and the opening's errors apply to the OOD claim directly).
+The prover's answer can only lower the state, so the draw is charged only for the collision. The candidate u is
 fixed before Π's first challenge, so each of Π's rounds has error ε_j. At the end Π's state 0 means the final claim is
 false for u, and no other member satisfies the OOD constraint, so Thm 11's relation (some list member satisfies all
 constraints) fails and the opening's errors apply. (b) Without the OOD the state must be "Π's state is 1 for some list
@@ -475,10 +500,13 @@ drops 4. Both then bind k = 4 variables and drop one domain bit per round, and s
 so from round 1 on the two protocols run the same codes. At rate 1/4 the codes have rates 2^-2, 2^-4, 2^-7, 2^-10,
 2^-13, 2^-16, 2^-19 (the rounds present depend on the size).
 
-**Derive at 129 bits, certify at 128.** Query counts and PoW bits are derived at a 129-bit target,
-t = ⌈(129 − 16)/−log₂(1.05√ρ)⌉ and g = ⌈129 + t·log₂(1.05√ρ)⌉, and every site is certified at 128. Derived at
-128, the least query margin would be 0.18 bits (round 3), minimal by construction and flipped by an agreement factor
-of 1.054 instead of 1.05; the extra bit makes every query site clear 128 by more than one bit:
+**Derive at 129 bits, certify at 128.** Query counts and PoW bits are derived at a 129-bit target and every site is
+certified at 128. The pinned values are t = ⌈(129 − 16)/−log₂(1.05√ρ)⌉ and g = ⌈129 + t·log₂(1.05√ρ)⌉; Plonky3's own
+derivation, which for a round's phase grinds against the query error plus the combination error γ (the final phase
+against the query error alone), gives the same integers on every certified row. Derived at 128, the least query
+margin would be 0.155 bits (the seventh phase, reached only at 2^32 carriers; 0.18 bits, round 3, below 2^32), minimal
+by construction and flipped by an agreement factor of 1.054 instead of 1.05; the extra bit makes every query site
+clear 128 by more than one bit:
 
 | rate (phase) | 2^-2 (1) | 2^-4 (2) | 2^-7 (3) | 2^-10 (4) | 2^-13 (5) | 2^-16 (6) | 2^-19 (7) |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -531,7 +559,8 @@ grind for query sites; margin = −128 − rate):
 | final | queries on f₄ (t = 18, ρ = 2^-13) | 1 | −115.73 | 14 | −129.73 | 1.73 |
 | final | final sumcheck rounds | 6 | 1.00 | 0 | −255.00 | 127.00 |
 
-44 sites; every margin ≥ 1.18 bits; the least non-query margin is 35.58 bits (a fold). Over every certified row
+44 sites; every margin ≥ 1.177 bits (the table's values are rounded to the nearest 0.01; the least, round 3's, is
+1.17715); the least non-query margin is 35.58 bits (a fold). Over every certified row
 (2^15 … 2^32 carriers, both profiles):
 
 | profile | sites | least margin (bits) | least non-query margin (bits) | Σ_s ε_s before grinding | union with grinding |
@@ -543,6 +572,15 @@ The per-site policy is the claim (every site ≤ 2^-128 per query after grinding
 The backend computes every site from its live geometry with the formulas above, refuses a row with a site above
 2^-128 per query, and exports the table per profile; an independent recomputation of every query phase and fold
 agrees with it.
+
+**Squeeze runs.** A random-oracle query answers a whole squeeze run (the draws with nothing absorbed between them),
+so a per-query claim needs each run's errors summed, not each site alone. Two runs here hold more than one site: r″
+with λ (at most 9ℓ₀/|EF|), and a round's query indices with its γ after the round's proof of work (at most
+2^(−g_i)·((1.05·2^(−R_(i−1)/2))^(t_i) + ℓ_i·(t_i + 1)/|EF|)); every other draw is a run of its own. The per-site check
+above does not establish these sums by itself; the security ledger's run check does, conservatively
+(`docs/security/artifacts/ledger_jolt.py`, `row_runs`: every grinding round's run charged its own error plus every
+non-grinding site of the row), and every certified row passes it (the least run margins equal the least site margins
+to six decimals).
 
 
 ## 8. Implementation obligations and assumptions
@@ -573,7 +611,9 @@ agrees with it.
 3. **ACFY25's text.** Every ACFY25 statement here is used as quoted and corrected in Puškin's thesis, which gives the
    original numbers and marks its corrections. The proofs are re-done here and do not depend on the original numbering.
 4. **Assumptions:** the classical random-oracle model for the transcript's duplex sponge (the ideal-permutation
-   reduction is not priced), with grinding counted per site; collision resistance of the Merkle hash (Keccak-256).
+   reduction is not priced), with grinding counted per site; the Merkle hash (Keccak-256) modeled as a random oracle
+   for the BCS16 compilation (a root fixes the word its query log determines; collision and inversion about
+   (Q² + Q)/2^256).
    No QROM and no post-quantum claim.
 
 ## 9. Sources
@@ -631,8 +671,9 @@ The backend differs from §5.1 in two places, plus the slots it commits:
   5 variables, and (n + 4, n + 2) drops 4 and 6. So every site from round 1 on is unchanged.
 - **The pinned schedule.** Folds [6, 4, …], one OOD per folded oracle, no folding PoW, and the pinned t and g.
 
-**Bound changes, round 0 only.** There are six fold sites instead of five, on RS[2^(n+3−s), 2^(n+1−s)] for s = 1..6.
-Each is 1 bit worse than the GF(2^128) protocol's fold at the same position (the code is twice as long). For example,
+**Bound changes, round 0 only.** There are six fold sites instead of five, on RS[2^(n+4−s), 2^(n+2−s)] for s = 1..6
+(μ₀ = n + 2, d₀ = n + 4). Each is about 2 bits worse than the GF(2^128) protocol's fold at the same position: the code
+is twice as long at the same rate, and the line-MCA count grows with N². For example,
 fold 1 at 2^27 carriers has 38.08 bits of margin (§7). ℓ₀ = 39 is unchanged.
 
 ### 10.2 The commitment OOD at a uniform multilinear point
@@ -640,7 +681,7 @@ fold 1 at 2^27 carriers has 38.08 bits of margin (§7). ℓ₀ = 39 is unchanged
 **The sample: covered as is.** Lemma 9's last paragraph already allows "a uniform point of EF^μ (error μ/|EF| per
 pair)". In table form the proof is one line. Distinct list members have distinct tables (Lemma 2′(a)), so τ̃_u − τ̃_u′
 is a nonzero multilinear of total degree ≤ μ₀, and Schwartz–Zippel applies. So ε_OOD,0 ≤ C(ℓ₀, 2)·μ₀/|EF|. That is
-2^-241.7 at 2^27 carriers, against 2^-219.5 for pow(z₀).
+2^-241.7 at 2^27 carriers (μ₀ = 28), against C(ℓ₀, 2)·(2^28 − 1)/|EF| = 2^-218.5 for pow(z₀).
 
 **Proving it as a ring-switch claim: O4 needs restating.** O4 is stated for one claim with eq low weights. §5.1
 step 2 instead batches the OOD as an `EqStatement` under WHIR's λ.
@@ -688,7 +729,9 @@ since each claim sends K = 1 element when there are no successor elements.
   are multilinear, so the sumcheck still has degree 2.
 
 **Soundness does not depend on the low weights being exactly x^v.** For any GF(2)-independent low weights L, the
-reading is Σ_w eq(z₀, w)·ℓ(t(w)) with ℓ: F → EF injective, and the collision bound is the same. A slip in the
+reading is Σ_w eq(z₀, w)·ℓ(t(w)) with ℓ: F → EF injective, and the collision bound is the same, provided the state
+of §10.4 selects the member by that reading (the u with (ℓ∘τ_u)~(z₀) = y₀, and the collision event over ℓ∘τ_u), not
+by τ̃_u(z₀); with x^v, ℓ is the inclusion F ⊂ EF and the two readings coincide. A slip in the
 convention would therefore break only completeness. The prover's cross-check of its OOD answer against the committed
 words would catch it.
 
@@ -699,17 +742,22 @@ on the proof's transcript. Its commitment is (root, ã): z ∈ EF^(μ₀) is the
 over a slot-local domain (the backend id, the profile, the row descriptor, the carrier count, the role) and the
 root, and ã = t̃(z) is part of the commitment's encoding, which the proof absorbs with the slot's id before any
 per-proof commitment and before the frontend's first challenge. Model that transcript as a random oracle on
-(domain, root): for a fixed root, z is uniform on EF^(μ₀) and independent of the committed word, so §10.2's bound
+(domain, root): the root fixes the committed word (the BCS16 extraction of the summary above, from the provider's hash
+queries before the root is first used), and for a fixed root z is uniform on EF^(μ₀) and independent of that word, so
+§10.2's bound
 holds per root, and a prover grinding Q roots raises it to Q·C(ℓ₀, 2)·μ₀/|EF|. The point only has to be fixed before
 the frontend and independent of the committed word; that it is a function of the root is enough. The opening then
-proves (z, ã) as ring-switch claim 2 exactly as for a per-proof slot (§10.3–§10.4, c = 2); a false ã is rejected by
-that claim.
+proves (z, ã) as ring-switch claim 2 exactly as for a per-proof slot (§10.3–§10.4, c = 2); a false ã fails that
+claim, which the opening checks with the ring-switch, batching and WHIR errors of §10.4 (not deterministically).
 
 ### 10.6 Several slots
 
-A layout with several slots (a precommitted program, trusted advice, the trace) is opened by one independent WHIR
-opening per slot, in layout order: each with its own two claims, its own ring switch and its own rounds. The errors
-add, site by site; each slot's sites are those of §7 for its own size. A batched opening of several codewords of
+A layout with several slots (a precommitted program, trusted advice, the trace) is opened by one separate WHIR
+opening per slot, in layout order, all on the proof's one transcript: each with its own two claims, its own ring
+switch and its own rounds. The errors add, site by site, by a union bound, which needs no independence between the
+slots; each slot's sites are those of §7 for its own size. A precommitment's OOD point is a function of its domain and
+root only (§10.5), so the same commitment used at another slot id or in another layout has the same point; it is
+charged once, when its root is first queried. A batched opening of several codewords of
 different sizes is not covered by this note.
 
 ### 10.7 The ledger of the protocol that runs

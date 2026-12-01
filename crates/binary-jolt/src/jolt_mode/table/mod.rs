@@ -518,6 +518,19 @@ mod tests {
         let mut no_ld = load();
         no_ld.row.flags &= !kflag::LD;
         assert_eq!(build(&rec, &[&Ecall(no_ld)]).unwrap_err().row, "P_mem");
+        // P_mem (b), (c) (security review D, V6): a store row without q_st, a row that writes RAM through q_st without
+        // `store` (only `ld`), and a load into a register without `ld` (only `store`).
+        let mut no_q_st = load();
+        no_q_st.row.flags |= kflag::STORE;
+        assert_eq!(build(&rec, &[&Ecall(no_q_st)]).unwrap_err().row, "P_mem");
+        let mut hidden_store = load();
+        hidden_store.row.q_st = 1 << 3;
+        assert_eq!(build(&rec, &[&Ecall(hidden_store)]).unwrap_err().row, "P_mem");
+        let mut load_without_ld = load();
+        load_without_ld.row.flags = (load_without_ld.row.flags & !kflag::LD) | kflag::STORE;
+        load_without_ld.row.q_st = 1 << 3;
+        load_without_ld.row.mode = 1 << kmode::LOAD;
+        assert_eq!(build(&rec, &[&Ecall(load_without_ld)]).unwrap_err().row, "P_mem");
         // P4J.3: a LINK row in a sequence.
         let mut link = load();
         link.row = RowJ {

@@ -206,13 +206,16 @@ $25\le n\le30$, $t=18,\dots,23$, Section~\ref{sec:bitz-sizes}). At $t=22$, $\kap
 ($\vimTGrindTT$ grinding bits); at $t=23$, $2^{\vimTKappaTop}$ ($\vimTGrindTop$ bits). The single-copy frontend error
 follows: $2^{\vimTBigErr}$ for bignum-mul's shape at $n=30$ (\vimTBigElems{} words for the pair stage) and
 $2^{\vimTDivErr}$ for divrem's (\vimTDivElems{} words). $t=23$ holds from $2^{36}$ bits on ($\ell\ge28$ or
-$\ell'\ge29$), so already at $n=29$: the worst admitted layout's single-copy error is $2^{-98.81}$ at $n=28$,
-$2^{-97.82}$ at $n=29$ and $2^{-97.81}$ at $n=30$ (Section~\ref{sec:bitz-sizes}). The parameter sets admit $n\le30$
+$\ell'\ge29$), so already at $n=29$: a layout with one such projection has the single-copy error $2^{-97.82}$ at
+$n=29$ and $2^{-97.81}$ at $n=30$, and the worst admitted layout, with a pair table and a large single table (two
+projections), $2^{-97.81}$ at $n=28$, $2^{-96.82}$ at $n=29$ and $2^{-96.81}$ at $n=30$
+(Section~\ref{sec:bitz-sizes}). The parameter sets admit $n\le30$
 with these single-copy figures; the rows $n=31,32$ below are analysis only (the PCS rows reach $2^{32}$ carriers,
 $n\le30$; Sections~\ref{sec:bitz-sizes} and~\ref{sec:bitz-blocks}). The protocol keeps $T_{\max}=23$, with the
 single-copy $\kappa_0=2^{\vimTKappaTop}$ at $t=23$ for the shapes that reach it. The choice matters only from
 $2^{36}$ bits on ($n\ge29$), where those shapes are admitted (43 full-set configurations at $n=29$, 88 at $n=30$;
-Section~\ref{sec:bitz-sizes}). There $T_{\max}=22$ would restore $\le2^{-98.81}$ for about 128\,KiB more proof at
+Section~\ref{sec:bitz-sizes}). There $T_{\max}=22$ would restore $\kappa_0\le2^{-98.81}$ per projection
+($\le2^{-97.81}$ with two) for about 128\,KiB more proof at
 $2^{36}$ bits and 256\,KiB at $2^{37}$; grinding cannot lower $\kappa_0$, it lowers only the per-query rate, and
 every site stays at $\ge128$ bits per query. The $t$ rule changes no committed data, so the SIS instances do not
 depend on it.

@@ -157,8 +157,9 @@ cycle).
   R 5.10.2 step 5 as amended in M10 item 3 (with ⌈log2 lw⌉ = 2 bits that run would have rate 5·2^-130 = 2^-127.68).
   Output claims add rom3 at (κ_4 ‖ r′) → Shout. This holds for every image, including P = 0 (M15).
 - Shout (R 5.8): rom3 is a fourth ROM column group (16 columns). The claim list is, in pool order: rom0, rom1,
-  rom2, rom3 (Spartan); Q_kind (shift Router), Q_ld (load Router); rom3 (M Router, M7, which runs inside DL-B, M11);
-  Q_st (store Router); rom0 (DL-A, DL-B, DL-C); rom3 (DL-C). 12 claims (11 for P = 0: no M Router).
+  rom2, rom3 (Spartan); Q_kind (shift Router), Q_ld (load Router); Q_st (store Router); rom0 (DL-A, DL-B); rom3
+  (M Router, M7, which runs inside DL-B, M11, and whose outputs follow DL-B's); rom0 (DL-C); rom3 (DL-C). 12 claims
+  (11 for P = 0: no M Router).
 - Register Twist (R 5.6): it also reduces the M Router's wv claim at DL-B's point (M7); the Router's rv1 and rv2 are
   DL-B's own claims there. For P = 0 it has no M Router claim.
 - Mosaic (R 7.2): the list gains the M claims (M11). Its sumcheck has n_G rounds (M12).
@@ -352,15 +353,16 @@ honest values of M4 (Q, R the RISC-V quotient and remainder on (x′, y′), or 
 carries; z_R = [R = 0]; ov = [DIV or REM with x = 2^63, y = 2^64 − 1]).
 
 **M-Spartan** is R 5.1 with these substitutions: cycles u ∈ {0,1}^n → M rows j ∈ {0,1}^ℓ; R2, R128 → R2_M,
-R128_M (8 and 4 row variables); z → z_M (2^11 columns, so 11 inner rounds); the segment split runs over the 21
-blocks of M4 other than const, in ascending base. In order:
+R128_M (8 and 4 row variables); z → z_M (2^11 columns, so 11 inner rounds); the segment split runs over all 22
+blocks of M4, const included, in ascending base (as R 5.1 step 9: const's value must be 1 and gives no claim). In
+order:
 1. τ_M = (τ_j ∈ K^ℓ, τ_2 ∈ K^8, τ_128 ∈ K^4): one site of ℓ + 12 elements.
 2. The K-row phase (4 rounds, degree 3); λ_M; the joint phase over j (ℓ rounds, degree 3) with the F2 rows
    unbound; the prover's S_2, a_128, b_128, c_128; the F2-row phase (8 rounds, degree 3) and a_2, b_2, c_2,
    exactly as R 5.1 steps 2–6.
 3. ρ_M ∈ K^6, then the inner sumcheck over y ∈ {0,1}^11 (11 rounds, degree 2). The verifier evaluates the sparse
    MLEs of R2_M and R128_M.
-4. The Z_b values of the 21 blocks, in ascending base. Routing: M.Q, M.R, M.C1, M.C2, M.C3, M.C4, M.T → Mosaic;
+4. The Z_b values of the 22 blocks, in ascending base (const's checked to be 1; the other 21 are claims). Routing: M.Q, M.R, M.C1, M.C2, M.C3, M.C4, M.T → Mosaic;
    x, y, w, cc, k → pool (M Router); a, b, lo, E, sg → pool (DL-M2); p, pp, hi, yn → pool (DL-M1).
 
 The soundness argument of R 5.1 ("Soundness of the order") carries over with n → ℓ and (7, 5) → (8, 4).
@@ -516,7 +518,10 @@ definitions in bits (E, Lemma B, extended), so they are bits on the extracted ta
    sites cover the widths of virtual and committed source blocks alike (one κ per width);
 3. **grinding of the κ sites (R 5.10.2 step 5, for every broadcast layer):** every κ_lw site grinds ⌈log2 lw⌉ bits,
    except the layer's **last** κ site, which grinds ⌈log2(lw + 1)⌉ bits: no message follows it, so its squeeze run
-   also holds the next stage's batching γ (loss 1). This is ⌈log2 L_run⌉ of the run each site opens. The rule gives
+   also holds the next stage's batching γ (loss 1). This is ⌈log2 L_run⌉ of the run each site opens where such a γ
+   follows; the rule is applied uniformly, so it over-grinds (by at most one bit, conservative) where something is
+   absorbed first: DL-M2's last κ before the store stage's fresh point (its nonce, without the row merge) and the
+   joint DL-B's last κ_4 before e_p (with a pair table, bitz.md M16). The rule gives
    DL-A and DL-B κ_7: 3, κ_6 (last): 3; DL-C κ_7: 3, κ_4 (last): 3; DL-M1 κ_6: 3, κ_4: 2, κ_3 (last): 2; DL-M2
    κ_6: 3, κ_4 (last): 3. The implementation is `dl::kappa_grinds`.
 
@@ -648,7 +653,7 @@ it from its own trusted (n, L, ℓ) and from P, which it derives from the ROM it
 under the Jolt-compatible parameter set ([jolt.md](jolt.md)).
 
 **Proof size (informative).** The M stages add, in K elements: M-Spartan 3ℓ + 65 round coefficients and values plus
-21 Z_b values (4ℓ + 72 is its ΣL, not its size); the product relation as in [BitZ for the M table](bitz.md)
+22 Z_b values (const's included) (4ℓ + 72 is its ΣL, not its size); the product relation as in [BitZ for the M table](bitz.md)
 M12′; DL-M1 3ℓ + 472 and DL-M2 3ℓ + 528; the M Router 144 (its rounds are DL-B's, and rv1, rv2 are DL-B's values; it
 sends D.rest0, wv, rom3); Trees M (one tree) 15ℓ + n + 40 (three coefficients per degree-3 round, 10 child values,
 n leaf openings); plus the nonces and the CPU-side extras (the rom3 and mcov Z_b values, DL-C's 16 rom3 values, the
@@ -802,7 +807,7 @@ every k_o, o ∉ P:
 **What the stages derive from C_M(n, P).** Every layer builds its claim plumbing from the specialized circuit by the
 rules of R 5.10.2 step 3 and M10: S is the set of blocks read by the remaining guards and sources (virtual blocks
 whole, committed blocks whole and compressed), one κ per distinct width in S, one output claim per block of S.
-M-Spartan still sends the Z_b values of all 21 blocks, so the M Router always has claims on all five of its sources.
+M-Spartan still sends the Z_b values of all 22 blocks (the 21 claims and const), so the M Router always has claims on all five of its sources.
 The source sets reduce to:
 - **DL-M1:** S = {cc, M.C1, M.C2, a, b, E, sg} ∪ ({y, k} if P contains a division). The only k-guarded cases of
   DL-M1 are yn's d64 and dW cases; cc stays through yn's s_y64 and s_yW cases. So **DL-M1's κ_4 (loss 4, 2 bits)

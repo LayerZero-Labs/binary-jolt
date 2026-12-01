@@ -24,7 +24,9 @@ binary-jolt verifier must build it from the registered seed.\\
 Disjoint setup and FS namespaces & met & Setup streams: SHAKE256 under
 \texttt{akita/binary-source/setup/shake256/v1} with typed role, group, rank, row, column,
 ring and modulus (\path{binary_setup.rs:444-470}); transcript: Keccak duplex sponge tagged
-\texttt{akita-pcs/transcript/v8/keccak}, frontend tag \texttt{magnetar/rv64imac/1} or
+\texttt{akita-pcs/transcript/v8/sha3} (the tag names the digest hash, SHA3-256 in this build;
+\texttt{.../v8/keccak} only under the \texttt{keccak256-digests} feature, which binary-jolt does not
+enable; \path{proof_stream.rs:55-68}), frontend tag \texttt{magnetar/rv64imac/1} or
 \texttt{magnetar/jolt/1} (R2). Modeled as independent oracles as in Akita Theorem~10.31 Step~1.\\
 Direct binary challenge tape & \textbf{met} & \path{fold_draw.rs:122,227-228},
 \path{root_family.rs:40,51}, \path{binary/direct.rs:34-84}; tape of $18(4C+1024)$ bytes after a
@@ -43,7 +45,9 @@ the root adds its parity and value rows whenever the word claim exists
 Invertible challenge differences & met & Support-determined signs
 (\path{binary/sign.rs:5-29}); Lemma~\ref{lem:units}.\\
 No-wrap conditions & met & Runtime checks \path{projection.rs:53-90},
-\path{evaluation_bounds.rs:52-117} (rejects $m\ge131072$); Table~\ref{tab:pcs-params},
+\path{evaluation_bounds.rs:52-140} (admits a geometry only when a parity and a value carry depth fit and
+both no-wrap bounds are below $P$; columns longer than $65{,}536$ ring rows, the block rows, may take the
+deeper block parity carries); Table~\ref{tab:pcs-params},
 recomputed independently for every $N$.\\
 SIS priced at malicious verifier-enforced radii & met (evidence) & Section~\ref{sec:sis};
 no runtime admission for the binary instances.\\
