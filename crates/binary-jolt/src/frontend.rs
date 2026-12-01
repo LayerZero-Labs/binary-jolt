@@ -168,6 +168,15 @@ fn one_claim(claims: &[Claim], seg: Segment) -> Result<Claim> {
     Ok(v.into_iter().next().unwrap())
 }
 
+/// Grinding of DL-M2's coefficient β (README 5.9.1, fiat-shamir.md "Shared-cycle schedule"): nothing is absorbed
+/// between DL-M1's last κ (κ_3, 2 bits), DL-M2's γ, β and RAM Twist's γ, so β heads the squeeze run {β, γ} of loss 2
+/// (1 bit) and κ_3's run {κ_3, DL-M2's γ} keeps the separate schedule's loss 4.
+const G_M2_BETA: u32 = 1;
+
+/// Grinding of Trees A's RAM root coefficient (README 5.9.1): the lockstep's first γ follows it with no absorption
+/// between, so it heads the squeeze run {root γ, step-0 γ} of loss 2 (1 bit).
+const G_RAM_ROOT: u32 = 1;
+
 /// Group product-tree claims by D = 2^ceil(log2 d), ascending.
 /// README 5.9.1: RAM Twist's read-checking sumcheck (n + L rounds) with DL-M2 (ℓ rounds) as a zero-extended member,
 /// padded by its first n + L − ℓ variables. DL-M2's γ draw, then the member's coefficient β, then RAM Twist's own γ
@@ -186,12 +195,12 @@ fn ram_with_dl_m2_prove<P: ParGrind + Labeled>(
 ) -> Result<(twist::ram::RamOut, crate::dl::StageOut)> {
     let bits = twist::ram::ramaddr_bits(c).ok_or(Error::Witness("RAM Twist address columns"))?;
     let total = inputs[0].point.len() - 6 + bits.len();
-    let run = crate::dl::broadcast_prefix(tr, mc, mmap, wit.mplanes, &DL_M2, m2, true)?;
+    let run = crate::dl::broadcast_prefix(tr, mc, mmap, wit.mplanes, &DL_M2, m2, true, 0)?;
     if run.vars() > total {
         return Err(Error::Witness("DL-M2 has more variables than RAM Twist's read checking"));
     }
     let offset = total - run.vars();
-    tr.grind(0);
+    tr.grind(G_M2_BETA);
     let beta = tr.challenges(1)[0];
     let (read, rr) = std::thread::scope(|scope| -> Result<_> {
         let (pipe, worker) = router::joint::spawn(scope, |w| crate::dl::broadcast_cycles(w, &run));
@@ -226,12 +235,12 @@ fn ram_with_dl_m2_verify<V: VerifierTr + Labeled>(
     let bits = twist::ram::ramaddr_bits(c).ok_or(Error::Reject("RAM Twist address columns"))?;
     let t_len = inputs.first().map_or(0, |c| c.point.len()).checked_sub(6).ok_or(Error::Reject("RAM Twist input claim shape"))?;
     let total = t_len + bits.len();
-    let chk = crate::dl::verify_broadcast_prefix(tr, mc, mmap, &DL_M2, m2, true)?;
+    let chk = crate::dl::verify_broadcast_prefix(tr, mc, mmap, &DL_M2, m2, true, 0)?;
     if chk.vars() > total {
         return Err(Error::Reject("DL-M2 has more variables than RAM Twist's read checking"));
     }
     let offset = total - chk.vars();
-    tr.check_grind(0)?;
+    tr.check_grind(G_M2_BETA)?;
     let beta = tr.challenges(1)[0];
     let mut vals = None;
     let read = twist::ram::verify_read(tr, bits, public_memory, inputs, 3, beta * chk.claim(), |tr, point| {
@@ -520,7 +529,7 @@ fn prove_stages_inner<P: ParGrind + Labeled>(
     if schedule == Schedule::SharedCycles {
         // README 5.9.1: no merge sumcheck (RAM's two RA claims are one tree whose root weight is their combination),
         // and every tree of Trees A in one lockstep batch, deepest first.
-        tr.grind(0);
+        tr.grind(G_RAM_ROOT);
         let gamma = tr.challenges(1)[0];
         let w = ram_root(&ram.addr, gamma)?;
         let base = EqAddrClaim { bits: w.bits.clone(), rho: w.rho.clone(), point: ram.addr[0].point.clone(), value: ram.addr[0].value };
@@ -711,7 +720,7 @@ pub fn verify_with_schedule<V: VerifierTr + Labeled>(tr: &mut V, pub_: &Public, 
     };
     committed.extend(ram.mosaic.clone());
     if schedule == Schedule::SharedCycles {
-        tr.check_grind(0)?;
+        tr.check_grind(G_RAM_ROOT)?;
         let w = ram_root(&ram.addr, tr.challenges(1)[0]).map_err(|_| Error::Reject("Trees A: RAM address claims"))?;
         let base = EqAddrClaim { bits: w.bits.clone(), rho: w.rho.clone(), point: vec![zero(); w.n], value: w.value };
         let (claims, ram_at) = trees_a_lockstep(base, [sh.amount.clone(), ld.offset.clone(), st.offset.clone()]);

@@ -59,7 +59,7 @@ pub(crate) fn prove(
     let ld = load::prove_prefix(tr, &load_rows, load_bit, load_cycle);
     let (nu, inc, st) = store::prove_prefix(tr, &store_rows);
     let bw = crate::dl::bitwise_prefix(tr, circuit, planes, Segment::And, and)?;
-    let m1 = m1.map(|m| crate::dl::broadcast_prefix(tr, m.circuit, m.map, m.planes, m.segs, &m.claims, true)).transpose()?;
+    let m1 = m1.map(|m| crate::dl::broadcast_prefix(tr, m.circuit, m.map, m.planes, m.segs, &m.claims, true, G_M1_GAMMA)).transpose()?;
     if m1.as_ref().is_some_and(|m| m.vars() > n) {
         return Err(Error::Witness("DL-M1 has more variables than the cycles"));
     }
@@ -116,7 +116,7 @@ pub(crate) fn prove(
     if let Some(v) = &m1_vals {
         tr.send(v);
     }
-    let next = next::finish_prove(tr, &next_check, &point, &next_vals);
+    let next = next::finish_prove(tr, &next_check, &point, &next_vals, boundary_gate(m1.is_some()));
     // DL-M1's κ draws after every terminal value and Next's boundary points.
     let dl_m1 = m1.as_ref().zip(m1_point.as_ref()).zip(m1_vals.as_ref()).map(|((run, rr), v)| run.finish(tr, rr, v));
     Ok(Outputs {
@@ -153,7 +153,7 @@ pub(crate) fn verify(
     let inc = tr.recv(1)?[0];
     let (st, store_claim) = verify_rounds(tr, inc, store::SMALL_VARS, 2, grind)?;
     let bw = crate::dl::verify_bitwise_prefix(tr, circuit, Segment::And, and)?;
-    let m1 = m1.map(|(c, map, segs, claims)| crate::dl::verify_broadcast_prefix(tr, c, map, segs, claims, true)).transpose()?;
+    let m1 = m1.map(|(c, map, segs, claims)| crate::dl::verify_broadcast_prefix(tr, c, map, segs, claims, true, G_M1_GAMMA)).transpose()?;
     if m1.as_ref().is_some_and(|m| m.vars() > n) {
         return Err(Error::Reject("DL-M1 has more variables than the cycles"));
     }
@@ -205,7 +205,7 @@ pub(crate) fn verify(
     if final_claim != combine(&weights, &terminal) {
         return Err(Error::Reject("shared cycle final identity"));
     }
-    let next = next::finish_verify(tr, &next_check, &point, &next_vals)?;
+    let next = next::finish_verify(tr, &next_check, &point, &next_vals, boundary_gate(m1.is_some()))?;
     let dl_m1 = match (&m1, &m1_vals) {
         (Some(m), Some(v)) => Some(m.finish(tr, &point[n - m.vars()..], v)?),
         _ => None,
@@ -218,6 +218,21 @@ pub(crate) fn verify(
         load: load::out(cols, &ld, point.clone(), load_vals),
         store: store::out(cols, &nu, &st, point, inc, store_vals),
     })
+}
+
+/// Grinding of DL-M1's γ (README 5.9.1, fiat-shamir.md "Shared-cycle schedule"): nothing is absorbed between the
+/// bitwise layer's last bit round, DL-M1's γ and the batching coefficients, so γ heads the squeeze run {γ,
+/// coefficients} of loss 2 (1 bit); the bit round's own run keeps its loss 3 under its 2 bits.
+const G_M1_GAMMA: u32 = 1;
+
+/// Grinding of Next's boundary points (README 5.9.1): with M operations DL-M1's κ_6 (3 bits) follows them; without,
+/// RAM Twist's γ follows with no absorption between, so the boundary points head the run {points, γ} of loss 4 + 1.
+fn boundary_gate(m1: bool) -> u32 {
+    if m1 {
+        next::G_BOUNDARY
+    } else {
+        grind_bits(5)
+    }
 }
 
 fn combine(weights: &[K], values: &[K]) -> K {
