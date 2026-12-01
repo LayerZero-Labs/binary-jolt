@@ -177,7 +177,8 @@ pub fn opening(row: &SlotRow, packed_direct: usize) -> Vec<Op> {
         if row.grinding.claim_batch_bits != 0 {
             ops.push(Op::Grind { bits: row.grinding.claim_batch_bits });
         }
-        ops.push(Op::Squeeze { n: claims, site: SiteKey::Transport, joins: false });
+        // Without a batching PoW only public values come between r'' and the coefficients: one run (no row does this).
+        ops.push(Op::Squeeze { n: claims, site: SiteKey::Transport, joins: row.grinding.claim_batch_bits == 0 });
     }
 
     // Ligerito (extension.rs, recursive_verifier_with_basis_succinct).
@@ -189,9 +190,10 @@ pub fn opening(row: &SlotRow, packed_direct: usize) -> Vec<Op> {
     ops.push(Op::Derived { len: 1 });
     ops.push(Op::Public(Public::InitialCap));
     // Nothing the prover chooses enters between the transport's coefficients and L0's point z₀ (the target is derived,
-    // the label and the cap are public): one round. Without the transport squeeze (P-UD) the round before is r''.
-    for j in 0..cfg.ood_samples[0] {
-        ops.push(Op::Squeeze { n: log_n, site: SiteKey::L0Ood, joins: j == 0 && claims > 1 });
+    // the label and the cap are public): one round. Without the transport squeeze the round before is r'', and a
+    // second point would follow the first one's glue: every z₀ joins the squeeze before it.
+    for _ in 0..cfg.ood_samples[0] {
+        ops.push(Op::Squeeze { n: log_n, site: SiteKey::L0Ood, joins: true });
         ops.push(msg(MsgKind::OodValue, 1));
         ops.push(Op::Grind { bits: claim_bits(0) });
         ops.push(sq(1, SiteKey::OodGlue { level: 0 }));
@@ -235,7 +237,9 @@ pub fn opening(row: &SlotRow, packed_direct: usize) -> Vec<Op> {
         let k = cfg.recursive_ks[i];
         let level = i + 1;
         for j in 0..k {
-            ops.push(sq(2, SiteKey::Fold { level }));
+            // The level's first fold challenge follows the consistency glue's coefficient with nothing absorbed between
+            // them (Flock's verifier draws beta, then the loop's first `sample_f256`): one squeeze run.
+            ops.push(Op::Squeeze { n: 2, site: SiteKey::Fold { level }, joins: j == 0 });
             if level == rounds && j + 1 == k {
                 // Flock review m5: the round message after the final fold is checked by nothing; it is not sent.
                 ops.push(Op::Unsent { len: 2 });
@@ -284,7 +288,8 @@ pub fn ceil_log2_flock(n: usize) -> usize {
 /// The squeeze runs of a schedule: every squeeze starts a run, except a joined one, which belongs to the run of the
 /// squeeze before it (nothing the prover chooses comes between). Per site, in order of first appearance: the runs its
 /// squeezes belong to (each once, in order) and its number of squeezes. Two sites can share a run (L0's z₀ in the
-/// transport's); a site's two squeezes in one run (F2b's points) are one round of that site.
+/// transport's; a recursive level's first fold round in the consistency glue's run before it); a site's two squeezes
+/// in one run (F2b's points) are one round of that site.
 pub fn site_runs(ops: &[Op]) -> Vec<(SiteKey, Vec<usize>, u64)> {
     let mut out: Vec<(SiteKey, Vec<usize>, u64)> = Vec::new();
     let (mut run, mut next) = (None::<usize>, 0usize);

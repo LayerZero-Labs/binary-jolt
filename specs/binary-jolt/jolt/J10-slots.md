@@ -78,14 +78,15 @@ with a typed error before the transcript (J14.4).
 | Byte | Backend | Code | Security section |
 |---|---|---|---|
 | 0 | Akita binary source (LaBinius), `wide-c-v1` rows | Akita (`experimental`); binary-jolt's `pcs/akita.rs` | the security report's PCS sections (`pcs-a.tex` … `pcs-suffix.tex` and `sis.tex` in `docs/security/sections/`): every PCS site ≤ 2^-128 per query, every SIS instance ≥ 169 modeled quantum bits |
-| 1 | binary WHIR | `pcs/hash/whir/` (`docs/notes/binary-whir-backend.md`) | the binary-field adaptation of WHIR's soundness (`docs/notes/binary-whir-adaptation.md`) and its site table (J10.5); Merkle hash collision resistance for binding (256-bit digests, classical 128-bit claim); for knowledge extraction, Keccak-256 as a random oracle visible to the extractor, the producers' queries for precommitments included, with its lifetime hash term (`binary-whir-backend.md` §3.2) |
-| 2 | flock (binary Ligerito) | `pcs/flock/` (`docs/flock-backend.md`) | flock's soundness for its three profiles (P-UD; slim and fast with their precommitment binding; the soundness argument for this backend is not part of this release) and its site table (J10.5); Merkle hash collision resistance |
+| 1 | binary WHIR | `pcs/hash/whir/` (`docs/notes/binary-whir-backend.md`) | the binary-field adaptation of WHIR's soundness (`docs/notes/binary-whir-adaptation.md`) and its site table (J10.5); its Merkle hash (Keccak-256) modeled as a random oracle, the BCS16 compilation (256-bit digests, about (Q² + Q)/2^256, classical 128-bit claim; README 1); extraction, with the producers' queries for precommitments and its lifetime hash term: `binary-whir-backend.md` §3.2 |
+| 2 | flock (binary Ligerito) | `pcs/flock/` (`docs/flock-backend.md`) | flock's soundness for its three profiles (P-UD; slim and fast with their precommitment binding; the soundness argument for this backend is not part of this release) and its site table (J10.5); its Merkle hash (SHA-256) modeled as a random oracle, the BCS16 compilation (README 1) |
 
 Every other byte value is refused by prover and verifier with a typed error before the transcript (J14.4). The
 backend's **profile** (WHIR's rate 1/4 or 1/16; flock's slim, fast or P-UD; the Merkle hash and leaf format) is not
 part of the byte. It is in the PCS identity's digests (below), field by field:
 - WHIR's row digest of each slot (`Geometry::identity().geometry`, in the layout geometry): the log carriers, the
-  profile tag (rate, folds, PoW budget, derivation target), the pinned query phases and the derived schedule;
+  profile tag (rate, folds, PoW budget, derivation target), the pinned query phases and the derived schedule, so
+  WHIR's uniform sets differ in the geometry, not in the protocol digest;
 - WHIR's protocol digest (`protocol_identity()`): the backend id, the vendored library's revision and local diff, the
   transport (its row and sibling encodings), the field representations and θ table, the parameter derivation rule,
   the Merkle hash and tree shape (Keccak-256, cap height 0), the commitment and precommitment OOD rules, one opening
@@ -283,12 +284,16 @@ slot, in layout order, each on its slot's certified row, each absorbing its own 
 challenge (as the single-slot opening does); an Akita multigroup opening replaces them by one grouped opening when its
 rows are certified (a later amendment). **Under WHIR and flock: also one opening per slot**, in layout order, each on
 its slot's certified row (under WHIR's per-role parameter set, J10.3, the precommitted slots' rows at rate 1/16 and
-the trace's at rate 1/4) with the backend's own site table for that row. **Neither absorbs an instance descriptor**:
-a WHIR opening starts with its ring-switch message; a flock opening with its transport's two fixed labels
-(`flock-pcs-open-batch-v0`, `flock-ring-switch-v0`), then its ring-switch message. The slot's row (profile, log
-carriers, schedule) is already bound by the statement's PCS identity (J10.3: WHIR's layout geometry over each slot's
-row digest, flock's own layout encoding, and each backend's protocol digest), and the opening's position in the
-transcript is fixed by the layout. **A batched multi-slot opening is `NotAdmitted`** for every backend until its
+the trace's at rate 1/4) with the backend's own site table for that row. Neither absorbs a separate instance descriptor:
+everything one would carry is in the transcript before the opening's first draw. The row (profile, rate, schedule,
+transport) is in the PCS identity the statement binds (J10.3's layout geometry, the protocol digest); the slot's
+commitment (header with role and size, root) is absorbed at commit time (a per-proof slot, with its OOD point drawn
+after it and its answer absorbed) or by the seam with its slot id (a precommitted slot, its OOD answer in the
+encoding); the claim's point is challenges and its value an absorbed message (Mosaic's v_G, a per-slot Mosaic's v_S);
+the slot an opening is for is its position in the bound layout, which both sides check. A WHIR opening starts with
+its ring-switch message; a flock opening absorbs its two fixed protocol labels (`flock-pcs-open-batch-v0`,
+`flock-ring-switch-v0`) before its ring-switch message and first draw, and the slot's cap again before L0's point.
+**A batched multi-slot opening is `NotAdmitted`** for every backend until its
 section gives the batched knowledge-soundness theorem and a per-layout site table that the ledger checks.
 
 **Soundness.** Each per-slot Mosaic is README 7.2's batching on another polynomial, and its argument is the same: if

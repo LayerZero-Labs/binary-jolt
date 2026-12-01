@@ -47,6 +47,10 @@ pub trait Host: AdviceSource {
     /// Absorbs the instruction's tape effects into the trace digest (J2: the appended bytes, then the read position
     /// if it moved), after the registers and memory.
     fn absorb_tape(&mut self, _digest: &mut TraceDigest) {}
+
+    /// A cycle stored into the panic doubleword: the device's panic flag is set from now on, whatever the value
+    /// (J5.4; the tracer's `JoltDevice::store`). A host read of the panic word sees the flag (J12.3's advice writes).
+    fn panic_stored(&mut self) {}
 }
 
 /// The doublewords of the window a load or a store may not touch (J6.3's F_ld and F_st), by window index.
@@ -537,6 +541,9 @@ pub fn stream_to_halt_with<T: FetchTable + ?Sized, R: Regions + ?Sized>(
             return Err(Stop { unsat: Unsat::NoHalt { cycles: t }, pc_a: CODE_BASE + m.pc_f, cycle: t });
         }
         let c = m.step(table, regions, host).map_err(|u| stop(m, u, n))?;
+        if c.memory_access && c.store && Some(c.ramaddr) == device.panic_k {
+            host.panic_stored();
+        }
         if with_digest && (c.inc_ram != 0 || (c.memory_access && c.store && Some(c.ramaddr) == device.panic_k)) {
             journal.push((c.ramaddr, c.ramrv));
         }

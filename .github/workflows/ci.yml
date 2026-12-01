@@ -43,6 +43,8 @@ jobs:
         working-directory: crates/binary-jolt
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - name: Toolchain (rust-toolchain.toml)
         run: rustup toolchain install && rustup show active-toolchain
       - name: CPU fingerprint (native builds must not be restored on a different CPU)
@@ -74,6 +76,8 @@ jobs:
         working-directory: crates/binary-jolt
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - name: CPU features (the WHIR backend needs VPCLMULQDQ with AVX2 on x86-64)
         run: |
           lscpu | grep -E '^(Model name|CPU\(s\))' || true
@@ -89,7 +93,7 @@ jobs:
           shared-key: portability-ubuntu-${{ steps.cpu.outputs.fp }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: cargo build --release (as the README says)
-        run: cargo build --release
+        run: cargo build --release --locked
 
   # The fast library tests, built with the ci-test profile (crates/binary-jolt/Cargo.toml): optimized dependencies
   # without link-time optimization and binary-jolt itself unoptimized, so the test build costs a fraction of a release
@@ -104,6 +108,8 @@ jobs:
         working-directory: crates/binary-jolt
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - name: Toolchain (rust-toolchain.toml)
         run: rustup toolchain install && rustup show active-toolchain
       - name: CPU fingerprint (native builds must not be restored on a different CPU)
@@ -136,6 +142,8 @@ jobs:
         working-directory: crates/binary-jolt
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - name: CPU
         run: |
           uname -m; sysctl -n machdep.cpu.brand_string || true
@@ -148,7 +156,7 @@ jobs:
           shared-key: portability-macos
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: cargo build --release (as the README says)
-        run: cargo build --release
+        run: cargo build --release --locked
 
   doc-guardrails:
     name: Doc guardrails
@@ -156,6 +164,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - name: links, version labels, placeholders
         run: python3 .github/scripts/doc_guardrails.py
 
@@ -166,6 +176,7 @@ jobs:
     needs: [lint, fast-tests]
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Require lint and the fast tests to pass
         env:
@@ -179,6 +190,7 @@ jobs:
     needs: [portability-ubuntu, portability-macos]
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Require the release build on both platforms
         env:

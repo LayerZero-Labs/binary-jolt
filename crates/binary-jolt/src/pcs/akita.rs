@@ -69,7 +69,7 @@ use akita_params::{
 };
 use akita_pcs::AkitaCommitmentScheme;
 use akita_serialization::{AkitaDeserialize, AkitaSerialize, Valid};
-use akita_types::binary_source::{
+use akita_types::binary::{
     BinaryCommittedGroupManifest, BinaryIndexMap, BinaryRootColumnPolicy, BinarySourceDescriptor,
     BinaryTypedPrefix, BinaryWordClaim,
 };
@@ -378,7 +378,7 @@ impl Geometry {
             .and_then(|fold| fold.params.setup_prefix())
             .and_then(|prefix| prefix.slot_id())
             .ok_or("the selected row has no typed setup prefix")?;
-        let typed = BinaryTypedPrefix::new(&manifest, true, 0, schedule.recursive_folds[0].params.d_a())?;
+        let typed = BinaryTypedPrefix::new(&manifest, 0, schedule.recursive_folds[0].params.d_a())?;
         let mut later: Vec<SetupPrefixSlotId> = schedule
             .recursive_folds
             .iter()
@@ -954,7 +954,7 @@ fn commit(key: &ProverKey, carriers: Carriers<'_>) -> Result<Committed> {
 /// One slot's carriers as Akita's one-polynomial `BinaryCarrierSource`.
 struct Source<'a, 'b>(&'a Carriers<'b>);
 
-impl akita_types::binary_source::BinaryCarrierSource for Source<'_, '_> {
+impl akita_types::binary::BinaryCarrierSource for Source<'_, '_> {
     fn polynomials(&self) -> usize {
         1
     }
@@ -980,7 +980,7 @@ fn open_claim(key: &ProverKey, committed: &Committed, carriers: Option<Carriers<
     drop(carriers);
     let groups = vec![PolynomialGroupClaims::new_binary_planes(
         committed.committed_group.clone(),
-        Some(g.word_claim(&claim.point, claim.value)?),
+        g.word_claim(&claim.point, claim.value)?,
         None,
     )?];
     let data = akita_prover::SelectedProverOpeningData::from_committed_claims::<FullSize>(
@@ -1031,7 +1031,7 @@ fn verify_opening_on(
     channel: &mut crate::protocol::jt::VerifierState<'_>,
 ) -> Result<akita_types::PendingEof> {
     let g = &key.geometry;
-    let groups = vec![PolynomialGroupClaims::new_binary_planes(commitment.clone(), Some(g.word_claim(&claim.point, claim.value)?), None)?
+    let groups = vec![PolynomialGroupClaims::new_binary_planes(commitment.clone(), g.word_claim(&claim.point, claim.value)?, None)?
         .map_commitment(|_| commitment)];
     let claims = OpeningClaims::from_groups(groups)?;
     // R3 and R5: the descriptor Akita is about to absorb names the registered seed, the pinned
@@ -1100,7 +1100,7 @@ fn root_grinding_plan(
     let ordinary = akita_config::derive_transcript_grinding_plan::<FullSize>(schedule, &layout, None)?;
     let next = schedule.recursive_folds.first().ok_or("binary root requires an ordinary successor")?;
     let domain_len = akita_params::witness_commitment_domain_len(schedule.root.output_witness_len, next.params.d_a())?;
-    Ok(akita_types::binary_source::binary_root_grinding_plan(&ordinary, &[plannable_columns(log)?], domain_len, 648)?)
+    Ok(akita_types::binary::binary_root_grinding_plan(&ordinary, BinaryFieldProfile::P128, &[plannable_columns(log)?], domain_len, 648)?)
 }
 
 /// The Fiat–Shamir sites of Akita's opening at N = 2^log under `plan`, in the T79 site model: the three root sites
@@ -1354,6 +1354,11 @@ impl Pcs for Akita {
         if batch.len() != key.pre.len() + 1 {
             return Err(PcsError::Reject("one opening per slot of the key's layout"));
         }
+        // One opening per slot of the key's layout, in layout order (the seam's batch is; a direct caller's may not be:
+        // the same slot twice would otherwise leave another slot unopened).
+        if !batch.iter().map(|o| o.claim.slot).eq(key.layout().slots().iter().map(|s| s.id)) {
+            return Err(PcsError::Reject("openings out of layout order"));
+        }
         let mut channel = ch.0;
         for opening in earlier {
             let row = key.row(opening.claim.slot)?;
@@ -1394,19 +1399,23 @@ mod tests {
             }
         }
 
-        /// The scope ends when the guard drops (also on a panic).
-        pub(in super::super) struct Guard(());
+        /// The scope ends when the guard drops (also on a panic), back to the scope it was entered from. The guard
+        /// stays on the thread that entered the scope (not `Send`): the scope is that thread's.
+        pub(in super::super) struct Guard {
+            outer: Option<[u8; 32]>,
+            _thread: std::marker::PhantomData<*const ()>,
+        }
 
         impl Drop for Guard {
             fn drop(&mut self) {
-                SCOPE.with(|scope| scope.set(None));
+                SCOPE.with(|scope| scope.set(self.outer));
             }
         }
 
         /// Enter the scope `name` on this thread (names are per test).
         pub(in super::super) fn enter(name: &str) -> Guard {
-            SCOPE.with(|scope| scope.set(Some(super::super::sha256(name.as_bytes()))));
-            Guard(())
+            let outer = SCOPE.with(|scope| scope.replace(Some(super::super::sha256(name.as_bytes()))));
+            Guard { outer, _thread: std::marker::PhantomData }
         }
     }
 
@@ -1637,9 +1646,62 @@ mod tests {
         let domain_len =
             akita_params::witness_commitment_domain_len(schedule.root.output_witness_len, next.params.d_a()).unwrap();
         let plan =
-            akita_types::binary_source::binary_root_grinding_plan(&ordinary, &[columns(log).unwrap()], domain_len, 648)
+            akita_types::binary::binary_root_grinding_plan(&ordinary, BinaryFieldProfile::P128, &[columns(log).unwrap()], domain_len, 648)
                 .unwrap();
         (*row.as_bytes(), plan.digest().unwrap())
+    }
+
+    /// The binary root's SIS instances at N = 2^log (sis.tex, Table "Induced instances"), from the code's own geometry
+    /// ([`columns`], the source's padded carriers): the outer B (rank 2, width 243 C) and D (rank 2, width ⌈162 C / 64⌉)
+    /// tables at ℓ∞ radius 7 and the q24 root A (rank 3, width m = N / (4 C), radius 4ΓΔ = 1,506,960). Each must have a
+    /// record in `cells` (`base/sis-summary.json`'s `extra_cells`) at >= 169.07 modeled quantum bits.
+    fn root_cells_certified(log: usize, cells: &serde_json::Value) -> std::result::Result<(), String> {
+        let c = columns(log).map_err(|e| e.to_string())?;
+        let m = source_descriptor(log).map_err(|e| e.to_string())?.index_map().padded_carriers() / (4 * c);
+        let required = [
+            (format!("binary B image digits C={c}"), "rank=2".to_string(), format!("width={}", 243 * c), "linf=7".to_string()),
+            (format!("binary D U digits C={c}"), "rank=2".to_string(), format!("width={}", (162 * c).div_ceil(64)), "linf=7".to_string()),
+            ("q24 A".to_string(), "rank=3".to_string(), format!("width={m}"), "eta=1506960".to_string()),
+        ];
+        let bits = |rop: &str| -> Option<f64> { rop.split("log2:").nth(1)?.split('}').next()?.trim().parse().ok() };
+        for (name, rank, width, radius) in required {
+            let record = cells.as_array().into_iter().flatten().find(|cell| {
+                [("name", &name), ("rank", &rank), ("width", &width), ("radius", &radius)]
+                    .iter()
+                    .all(|(key, value)| cell[*key].as_str() == Some(value.as_str()))
+            });
+            let record = record.ok_or(format!("no record for {name} {rank} {width} {radius}"))?;
+            let rop = record["rop"].as_str().unwrap_or_default();
+            match bits(rop) {
+                Some(b) if b >= 169.07 => {}
+                _ => return Err(format!("{name} {rank} {width} {radius}: {rop}")),
+            }
+        }
+        Ok(())
+    }
+
+    /// The base rows' certification checks the binary root's own SIS instances, not only the ordinary schedule's
+    /// summary: every base row has its B, D and q24 A records, and the derivation refuses a row whose q24 A record is
+    /// missing (it used to certify the same rows without any of the 51 extra cells).
+    #[test]
+    fn base_rows_need_the_roots_sis_records() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/security/artifacts/base/sis-summary.json");
+        let summary: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let cells = &summary["extra_cells"];
+        for log in summary["sis_summary"].as_object().unwrap().keys().map(|k| k.parse::<usize>().unwrap()) {
+            assert_eq!(root_cells_certified(log, cells), Ok(()), "2^{log}");
+            let c = columns(log).unwrap();
+            let m = source_descriptor(log).unwrap().index_map().padded_carriers() / (4 * c);
+            let without_a: Vec<serde_json::Value> = cells
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|cell| !(cell["name"] == "q24 A" && cell["width"] == format!("width={m}").as_str()))
+                .cloned()
+                .collect();
+            assert!(root_cells_certified(log, &serde_json::Value::Array(without_a)).is_err(), "2^{log} without its q24 A record");
+            assert!(root_cells_certified(log, &serde_json::Value::Array(Vec::new())).is_err(), "2^{log} without extra cells");
+        }
     }
 
     /// The certified rows re-derived from the SIS and Fiat–Shamir evidence, with every assertion of
@@ -1667,6 +1729,7 @@ mod tests {
             serde_json::from_str::<Value>(&text(&artifacts.join(path))).unwrap()[key].clone()
         };
         let (base_ref, sis32) = (json("pcs_sites_base.json", "per_log_carriers"), json("base/sis-summary.json", "sis_summary"));
+        let root_cells = json("base/sis-summary.json", "extra_cells");
         let listed: std::collections::BTreeMap<String, String> = text(&root.join(format!("{BASE_CATALOGS}.sha256")))
             .lines()
             .filter_map(|line| line.split_once("  ").map(|(sha, name)| (name.to_string(), sha.to_string())))
@@ -1682,6 +1745,10 @@ mod tests {
             let s = &sis32[log.as_str()];
             assert!(sites_meet_target(e), "2^{log}: pcs_sites_base.json");
             assert!(num(&s["min_bits"]) >= 169.07 && s["below169"].as_u64() == Some(0), "2^{log}: base SIS summary");
+            // `sis_summary` covers the ordinary schedule only; the binary root's instances are the extra cells.
+            if let Err(why) = root_cells_certified(log.parse().unwrap(), &root_cells) {
+                panic!("2^{log}: base SIS evidence of the binary root: {why}");
+            }
             let evidence = vec!["pcs_sites_base.json", "base/sis-summary.json"];
             rows.insert(log.parse().unwrap(), (e["plan_digest"].clone(), None, evidence));
         }
@@ -1845,6 +1912,28 @@ mod tests {
         run(&vk_alone, None).expect("the trace's opening alone verifies");
         let bad = BitClaim { slot: program.id, point: point[..3].to_vec(), value: point[0] };
         assert!(run(&vk_both, Some(bad)).is_err(), "an earlier slot's opening error is dropped");
+        let _ = std::fs::remove_dir_all(&scratch);
+    }
+
+    /// `verify` takes one opening per slot of the key's layout, in layout order, before it reads a byte: a batch that
+    /// names the trace twice (and the program slot not at all), or the slots in another order, is refused as such.
+    #[test]
+    fn openings_must_follow_the_layout() {
+        use super::super::channel::Absorbed;
+        let scratch = std::env::temp_dir().join(format!("binary-jolt-pcs-layout-order-{}", std::process::id()));
+        let env = KeyEnv { scratch: &scratch };
+        let program = SlotSpec { id: SlotId(2), role: Role::Program, lifetime: Lifetime::Preprocessed, log_carriers: 19, live_carriers: None };
+        let params = Akita::params(&Layout::new(vec![program, trace_spec(19)]).unwrap()).unwrap();
+        let (pk, vk) = (Akita::prover_key(&params, &env).unwrap(), Akita::verifier_key(&params, &env).unwrap());
+        let words = super::super::conformance::carriers(19, 0x6C1);
+        let (c, _) = Akita::commit(&pk, SlotInput::new(TRACE, Carriers::Borrowed(&words))).unwrap();
+        let claim = |slot| BitClaim { slot, point: vec![crate::protocol::zero(); 7 + 19], value: crate::protocol::zero() };
+        let opening = |slot| VerifierOpening::<Akita> { claim: claim(slot), commitment: &c, absorbed: Absorbed::forged_for_tests(b"unread") };
+        for slots in [[TRACE, TRACE], [TRACE, program.id], [program.id, program.id]] {
+            let v = crate::protocol::jt::verifier(b"magnetar-pcs-test/layout order", &[]);
+            let got = Akita::verify(&vk, v, slots.iter().map(|&s| opening(s)).collect());
+            assert!(matches!(got, Err(PcsError::Reject("openings out of layout order"))), "{slots:?}: {got:?}");
+        }
         let _ = std::fs::remove_dir_all(&scratch);
     }
 

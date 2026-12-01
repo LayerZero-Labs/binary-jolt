@@ -84,6 +84,14 @@ pub fn check(table: &TableJ) -> Result<(), Refusal> {
         if mem != (r.flags & (kflag::LD | kflag::STORE) != 0) {
             return Err(refuse("P_mem", j, "mem != ld or store"));
         }
+        // J6.3 P_mem (b) and (c): the region check's acc_st and acc_ld cover every RAM write the store Router makes
+        // (q_st != 0) and every loaded value a register receives (mode LOAD) (security review D, V6).
+        if (r.flags & kflag::STORE != 0) != (r.q_st != 0) {
+            return Err(refuse("P_mem", j, "store != (q_st != 0)"));
+        }
+        if r.mode & (1 << kmode::LOAD) != 0 && r.flags & kflag::LD == 0 {
+            return Err(refuse("P_mem", j, "mode LOAD without ld"));
+        }
         if is_static_control(r) && r.target & 1 == 1 && r.target != marker {
             return Err(refuse("P4J.4", j, "an odd static target"));
         }

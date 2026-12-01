@@ -98,6 +98,16 @@ $\widetilde{bits}(\beta\Vert\alpha_c)=b_v$ is false:
   $q'$ is uniform over $P$ only if that stream is modelled as a random oracle, a second one besides the transcript
   sponge (classical XOF-ROM for both). A search that finds no prime in $2^{12}$ candidates (probability below
   $2^{-140}$) makes the prover fail; it affects completeness only.
+  \emph{Seeds already expanded.} The stream is a function of the 128-bit seed alone (domain, seed, counter), so an
+  adversary that queried it for $h$ seeds before knows their primes. $\mu'$ is absorbed before the seed, so the
+  difference $D\ne0$ is fixed when the seed is drawn, and a known seed helps only if its prime divides $D$. $D$ has at
+  most $k=\lfloor\log_2N/a\rfloor$ prime factors $\ge2^a$ ($k\le2$ at every admitted shape), and each prime is the
+  $q'$ of at most $M$ of the $h$ seeds, where $M$ is the maximum load of $h$ uniform balls in $|P|$ bins ($M\le8$
+  except with probability below $h^8/|P|^7<2^{-51}$ for $h\le2^{80}$, since $|P|\ge2^{98.8}$ at every admitted shape).
+  A drawn seed is uniform and independent of the earlier queries, so per query the event costs at most
+  $kM\cdot2^{-128}\le2^{-124}$ beyond $\kappa_0$; with the seed's grinding it is below $2^{-148}$, inside the smallest margin of the gate over the
+  admitted shapes (the least $b$ with $\kappa_0 2^{-b}\le2^{-128}$ leaves at least 0.63 bits), so neither the grinding
+  nor the reported $\kappa_0$ changes.
   At $t=17$, $(a,b)=(96,111)$ and $\kappa_0=2^{-103.75}$; at $t=16$ ($\ell=8$),
   $2^{-104.74}$.
 \item \emph{Exponent step.} There is no error. The verifier range-checks every fold to $[0,(q'-1)2^t]$, and
@@ -341,11 +351,14 @@ $2^{-114.87}$, $2^{-114.81}$, $2^{-114.90}$ at $n=25,\dots,30$. The M shapes fol
 $2^{-101.78}$, $2^{-100.79}$, $2^{-99.80}$, $2^{-98.81}$, divrem's $(n,n-2)$ at $n=24,\dots,30$ ($t=17,\dots,23$)
 $2^{-103.75}$, $2^{-102.77}$, $2^{-101.78}$, $2^{-100.79}$, $2^{-99.80}$, $2^{-98.81}$, $2^{-97.82}$. The rule moves
 BitZ's shape in 1003 admitted full-set configurations of $25\le n\le30$ ($t=18,\dots,23$), changing only BitZ's own
-sites, and 12 design C configurations open $G$ on the row of half the carriers. The worst admitted layout is
-$2^{-98.81}$ at $n=28$ ($t=22$), $2^{-97.82}$ at $n=29$ ($\ell=28$ or $\ell'=29$, $t=23$; 43 configurations) and
-$2^{-97.81}$ at $n=30$ ($\ell=29$ or $\ell'=30$, $t=23$, $s=14$; 88 configurations at $t=23$): $t=23$ holds from
-$2^{36}$ bits on, so from $n=29$. These single-copy figures are reported, not gated; the protocol keeps
-$T_{\max}=23$ (Section~\ref{sec:rv64imac}). $T_{\max}=22$ would restore $\le2^{-98.81}$ for about 128\,KiB of proof at
+sites, and 12 design C configurations open $G$ on the row of half the carriers. A layout with a pair table and a large
+single table runs two Round~1 projections, each with its own $\kappa_0$; the worst admitted layout is
+$2^{-97.81}$ at $n=28$ ($(\ell,\ell')=(27,28)$, $t=22$ twice), $2^{-96.82}$ at $n=29$ ($(28,29)$, $t=23$ twice) and
+$2^{-96.81}$ at $n=30$ ($(29,30)$, $t=23$, $s=14$, twice). $t=23$ is reached by 43 configurations at $n=29$
+($\ell=28$ or $\ell'=29$; one with both) and 88 at $n=30$ (four with both); with one projection at $t=23$ the error is
+$2^{-97.82}$ and $2^{-97.81}$: $t=23$ holds from $2^{36}$ bits on, so from $n=29$. These single-copy figures are reported, not gated; the protocol keeps
+$T_{\max}=23$ (Section~\ref{sec:rv64imac}). $T_{\max}=22$ would restore $\kappa_0\le2^{-98.81}$ per projection
+($\le2^{-97.81}$ with two) for about 128\,KiB of proof at
 $2^{36}$ bits and 256\,KiB at $2^{37}$; grinding cannot, since it lowers only the per-query rate.
 
 \paragraph{Coverage of the evidence.} No prove/verify run exists at $2^{31}$ or $2^{32}$ carriers, in binary-jolt or in

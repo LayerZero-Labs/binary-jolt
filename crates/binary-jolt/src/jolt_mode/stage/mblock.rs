@@ -26,6 +26,9 @@ pub fn check(pub_: &PublicJ) -> Result<()> {
     if m.m_ops != Some(ops) || m.z_bits != 11 {
         return Err(Error::Reject("M circuit of another op set"));
     }
+    if m.m_table_n() != Some(p.n) {
+        return Err(Error::Reject("M circuit of another n"));
+    }
     let l_ok = if ops == 0 { p.l == NO_TABLE } else { p.l >= L_MIN && p.l < p.n };
     if !l_ok {
         return Err(Error::Reject("parameters (n, l)"));

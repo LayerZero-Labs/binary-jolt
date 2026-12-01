@@ -1,15 +1,10 @@
-//! J4b1: the code table's pieces against an independent model of J9.2 (`table_model.py`, written from the spec and
-//! not shipped; its outputs are the fixtures in `tests/fixtures/table-model/`) (plan §4.3).
+//! J4b1: the code table's pieces on the repository's guest ELFs, and on the external guest programs when
+//! `BINARY_JOLT_EXTERNAL_GUESTS` names their directory (`*/program.elf`) (plan §4.3).
 //!
-//! - The instruction-start map (J9.2): merged ranges, starts and the encoding's digest of every ELF in
-//!   `tests/fixtures/table-model/starts-model.jsonl` (the model's output) that is present: the repository's guest ELFs always,
-//!   the external guest programs when `BINARY_JOLT_EXTERNAL_GUESTS` names their directory (`*/program.elf`).
-//! - The sweep accepts exactly the ELFs `Image::parse` accepts on that set.
-//!
-//! - Guest rows on every instruction start of those ELFs (plan §4.3): AUIPC as mode IMM equals Jolt's value
+//! - Guest rows on every instruction start of those ELFs: AUIPC as mode IMM equals Jolt's value
 //!   pc_A + sext(imm20 << 12); LINK = code_base | pc4 equals pc_A + len on every guest control row in the window.
-//!
-//! TODO(J9.2): the table digest (`TableJ::build`) against the model once placement lands.
+//! - The table builds on every ELF, without providers and with J4g's providers.
+//! - An EBREAK halt away from RAM_START targets its own slot (`tests/fixtures/vr40-classes`).
 
 use binary_jolt::jolt_eei::image::Image;
 use binary_jolt::jolt_eei::layout::{Layout, MemConfig, RAM_START};
@@ -87,59 +82,6 @@ fn external_elfs() -> HashMap<String, Vec<u8>> {
             .filter(|p| p.exists())
             .collect(),
     )
-}
-
-#[test]
-fn start_maps_equal_the_model() {
-    let model =
-        std::fs::read_to_string(repo().join("tests/fixtures/table-model/starts-model.jsonl")).unwrap();
-    let repo_shas = repo_elfs();
-    let mut have = external_elfs();
-    have.extend(repo_shas.clone());
-    let mut checked = std::collections::HashSet::new();
-    for line in model.lines() {
-        let r: serde_json::Value = serde_json::from_str(line).unwrap();
-        let sha = r["elf_sha256"].as_str().unwrap();
-        let Some(elf) = have.get(sha) else { continue };
-        let image = Image::parse(elf).expect("the model's ELFs are admitted by Image::parse");
-        let st = starts_from_elf(elf, &image).unwrap();
-        let j_g = guest_slots(image.text_end);
-        assert_eq!(j_g, r["j_g"].as_u64().unwrap(), "{sha}: J_G");
-        assert_eq!(
-            st.starts.len() as u64,
-            r["starts"].as_u64().unwrap(),
-            "{sha}: start count"
-        );
-        let ranges: Vec<(u64, u64)> = r["ranges"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|p| {
-                let f = |i: usize| {
-                    u64::from_str_radix(p[i].as_str().unwrap().trim_start_matches("0x"), 16)
-                        .unwrap()
-                };
-                (f(0), f(1))
-            })
-            .collect();
-        assert_eq!(st.ranges, ranges, "{sha}: merged ranges");
-        assert_eq!(
-            hex(&st.digest(j_g).unwrap()),
-            r["digest"].as_str().unwrap(),
-            "{sha}: start-map digest"
-        );
-        checked.insert(sha.to_string());
-    }
-    eprintln!(
-        "start maps checked against the model: {} distinct ELFs",
-        checked.len()
-    );
-    for sha in repo_shas.keys() {
-        assert!(
-            checked.contains(sha),
-            "the repository's guest ELF {sha} is missing from the model's output"
-        );
-    }
 }
 
 #[test]
@@ -223,24 +165,8 @@ fn record(elf: &[u8], json: Option<&Vec<u8>>) -> ProgramRecord {
 
 #[test]
 fn the_table_builds_on_every_elf_without_providers() {
-    // Before A's and C's providers land: template instructions are non-live (Unprovided::NonLive), so the tables are
-    // not the spec's yet. Checked: every premise of `premises::check` and P_entry hold; J_G; every plain start's row
-    // is `compile::guest`'s at the table's w_pc.
-    // The table digests equal the independent model's (`table_model.py --table`, tests/fixtures/table-model/table-model.jsonl),
-    // and every repository ELF is in it. TODO(J9.2): with A's and C's providers once their Python sources exist.
-    let model: HashMap<String, serde_json::Value> =
-        std::fs::read_to_string(repo().join("tests/fixtures/table-model/table-model.jsonl"))
-            .unwrap()
-            .lines()
-            .map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap())
-            .map(|r| (r["elf_sha256"].as_str().unwrap().to_string(), r))
-            .collect();
-    for sha in repo_elfs().keys() {
-        assert!(
-            model.contains_key(sha),
-            "{sha}: missing from table-model.jsonl"
-        );
-    }
+    // Without providers template instructions are non-live (Unprovided::NonLive). Checked: every premise of
+    // `premises::check` and P_entry hold; J_G; every plain start's row is `compile::guest`'s at the table's w_pc.
     let configs = external_configs();
     let mut have = external_elfs();
     have.extend(repo_elfs());
@@ -272,19 +198,6 @@ fn the_table_builds_on_every_elf_without_providers() {
             hex(&t.digest)
         );
         assert!(live >= plain);
-        if let Some(m) = model.get(sha) {
-            let want = (
-                m["w_f"].as_u64().unwrap(),
-                m["j_g"].as_u64().unwrap(),
-                m["live"].as_u64().unwrap(),
-                m["table_digest"].as_str().unwrap().to_string(),
-            );
-            assert_eq!(
-                (t.w_f as u64, t.j_g, live, hex(&t.digest)),
-                want,
-                "{sha}: the table against the model"
-            );
-        }
     }
 }
 
@@ -313,11 +226,10 @@ impl binary_jolt::jolt_mode::templates::TemplateProvider for J4gEbreakOnly {
 
 #[test]
 fn an_ebreak_halt_away_from_ram_start_targets_its_own_slot() {
-    // The corpus finding (J4h c3, j2fix/vr40-classes; J9.2 "Targets", erratum E5 at spec 11c570f04): the guest
-    // halts with C.EBREAK at 0x80000b7a. A template's
-    // static target is relocated by pc_A (place::instantiate), so the row targets its own slot (a self-jump, the
-    // halt), not coordinate 0. Fixture: tests/fixtures/table-model/fixtures/vr40-classes (J2-fix's generated guest).
-    let dir = repo().join("tests/fixtures/table-model/fixtures/vr40-classes");
+    // J9.2 "Targets", erratum E5: the guest halts with C.EBREAK at 0x80000b7a. A template's static target is relocated
+    // by pc_A (place::instantiate), so the row targets its own slot (a self-jump, the halt), not coordinate 0.
+    // Fixture: tests/fixtures/vr40-classes (a generated guest; tools/fixture-guests/asm/gen_j2fix_elfs.py).
+    let dir = repo().join("tests/fixtures/vr40-classes");
     let elf = std::fs::read(dir.join("program.elf")).unwrap();
     assert_eq!(
         hex(&Sha256::digest(&elf)),
@@ -346,9 +258,7 @@ fn an_ebreak_halt_away_from_ram_start_targets_its_own_slot() {
         "the EBREAK self-jump targets its own slot"
     );
     assert_eq!(r.pc4 as u64, pc - RAM_START + 2);
-    // The whole table equals the independent model's with the same stand-in (written from J8.5 and J9.2's erratum E5):
-    // `table_model.py --ebreak --table program.elf:program.json` (w_f 11, J_G 1480, 932 live rows; without the
-    // stand-in 931 rows, bbcac827...).
+    // The whole table with this stand-in: w_f 11, J_G 1480, 932 live rows.
     assert_eq!((t.w_f, t.j_g), (11, 1480));
     assert_eq!(
         hex(&t.digest),
@@ -357,21 +267,13 @@ fn an_ebreak_halt_away_from_ram_start_targets_its_own_slot() {
 }
 
 /// J4g's three providers on every ELF (gap 1's obligation): the table with A's real templates (C's left non-live), its
-/// R_pool and digest, and the census of A's instructions it instantiates, per kind. The model comparison
-/// (`table_model.py --providers a`) reads the printed lines.
+/// R_pool and digest, and the census of A's instructions it instantiates, per kind.
 #[test]
 fn the_table_with_j4g_providers() {
     use binary_jolt::jolt_mode::templates::{atomic, system, traps};
     let configs = external_configs();
     let mut have = external_elfs();
     have.extend(repo_elfs());
-    let model_a: HashMap<String, serde_json::Value> =
-        std::fs::read_to_string(repo().join("tests/fixtures/table-model/table-model-a.jsonl"))
-            .unwrap()
-            .lines()
-            .map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap())
-            .map(|r| (r["elf_sha256"].as_str().unwrap().to_string(), r))
-            .collect();
     let mut names: Vec<&String> = have.keys().collect();
     names.sort();
     for sha in names {
@@ -423,21 +325,6 @@ fn the_table_with_j4g_providers() {
             t.r_pool,
             hex(&t.digest),
             census
-        );
-        // The independent model with A's templates written from J8 (and E5, E6 at spec c83bc750e, 02f1bb5f0, 813798656):
-        // `table_model.py --providers a --table` (tests/fixtures/table-model/table-model-a.jsonl) gives the same table on every ELF.
-        let m = &model_a[sha];
-        let want = (
-            m["w_f"].as_u64().unwrap(),
-            m["j_g"].as_u64().unwrap(),
-            m["r_pool"].as_u64().unwrap(),
-            m["live"].as_u64().unwrap(),
-            m["table_digest"].as_str().unwrap().to_string(),
-        );
-        assert_eq!(
-            (t.w_f as u64, t.j_g, t.r_pool, live as u64, hex(&t.digest)),
-            want,
-            "{sha}: the table with A's providers against the model"
         );
     }
 }

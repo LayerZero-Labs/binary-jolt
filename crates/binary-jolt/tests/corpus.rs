@@ -16,12 +16,13 @@
 //! and n, L, ℓ, d_U, the NARG's size and the times. A panic inside an entry is that entry's `crash`; the run goes on.
 //! The driver's own tests prove a small in-tree guest and inject faults (a reference output or panic flag changed, J2
 //! not halting, a NARG byte flipped), each of which must turn the verified proof into a failure (review F1, F2).
-//! `tools/jolt-examples/prove/run.py` builds the manifest from J4h's corpus and joins the lines with the expected
-//! verdicts (`expected.tsv`) into the stage-2 table.
 //!
-//! Driving: `cargo test --release --test corpus -- --ignored --exact corpus` with CORPUS_MANIFEST (lines
-//! `name<TAB>guest dir<TAB>fixture dir or -`), CORPUS_OUT (JSON lines, appended and flushed per entry) and CORPUS_SCRATCH (the
-//! backends' key scratch; default the test's tmp dir). CORPUS_RELEASE_CPU=1 opts in to G5 M2 (off by default).
+//! Driving: `cargo test --release --test corpus -- --ignored --exact corpus`. Without CORPUS_MANIFEST it runs the
+//! committed corpus, Jolt's examples at the Jolt pin (`tests/fixtures/jolt-guests`, one directory per entry with its
+//! `fixture/`); CORPUS_MANIFEST names another (lines `name<TAB>guest dir<TAB>fixture dir or -`). CORPUS_OUT receives the
+//! JSON lines, appended and flushed per entry (default `corpus/results.jsonl` in the test's tmp dir, printed at the
+//! start); CORPUS_SCRATCH is the backends' key scratch (default the test's tmp dir). CORPUS_RELEASE_CPU=1 opts in to
+//! G5 M2 (off by default).
 //! Binary WHIR's opt-in per-role rates run with `--features whir-per-role`.
 //! CORPUS_CACHE_PROOFS=k (binary WHIR default builds): k more proofs of the entry after the first, each from the same
 //! precommitments issued by a keep-mode cache (`jolt_mode::slots::PrecommitmentCache::issue`), timed
@@ -673,26 +674,60 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, scratch: &Path, f
     doc
 }
 
-/// Runs every entry of CORPUS_MANIFEST into CORPUS_OUT (see the module doc). A panic inside an entry is reported as that
+/// The committed corpus: Jolt's examples at the Jolt pin, built by `tools/jolt-examples/generate.sh`.
+fn committed_corpus() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/jolt-guests")
+}
+
+/// The manifest's entries (name, guest directory, fixture directory or none): CORPUS_MANIFEST's lines, else every
+/// entry of the committed corpus in name order.
+fn manifest_entries() -> Vec<(String, PathBuf, Option<PathBuf>)> {
+    if let Ok(manifest) = std::env::var("CORPUS_MANIFEST") {
+        return std::fs::read_to_string(&manifest)
+            .expect("manifest")
+            .lines()
+            .filter(|line| !line.trim().is_empty() && !line.starts_with('#'))
+            .map(|line| {
+                let cols: Vec<&str> = line.split('\t').collect();
+                let fx = cols.get(2).copied().unwrap_or("-");
+                (cols[0].to_string(), PathBuf::from(cols[1]), (fx != "-").then(|| PathBuf::from(fx)))
+            })
+            .collect();
+    }
+    let mut dirs: Vec<PathBuf> = std::fs::read_dir(committed_corpus())
+        .expect("tests/fixtures/jolt-guests")
+        .map(|e| e.unwrap().path())
+        .filter(|d| d.join("program.elf").is_file())
+        .collect();
+    dirs.sort();
+    dirs.into_iter()
+        .map(|d| {
+            let name = d.file_name().unwrap().to_string_lossy().into_owned();
+            let fixture = Some(d.join("fixture")).filter(|f| f.is_dir());
+            (name, d, fixture)
+        })
+        .collect()
+}
+
+/// Runs every entry of the manifest into CORPUS_OUT (see the module doc). A panic inside an entry is reported as that
 /// entry's `crash` and the run goes on.
 #[test]
 #[ignore]
 fn corpus() {
-    let manifest = std::env::var("CORPUS_MANIFEST").expect("CORPUS_MANIFEST");
-    let out = std::env::var("CORPUS_OUT").expect("CORPUS_OUT");
+    let out = std::env::var("CORPUS_OUT").map(PathBuf::from).unwrap_or_else(|_| {
+        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("corpus");
+        std::fs::create_dir_all(&dir).unwrap();
+        dir.join("results.jsonl")
+    });
+    eprintln!("corpus results: {}", out.display());
     let scratch = std::env::var("CORPUS_SCRATCH")
         .map(PathBuf::from)
         .unwrap_or_else(|_| Path::new(env!("CARGO_TARGET_TMPDIR")).join("corpus"));
     cache_proofs().expect("CORPUS_CACHE_PROOFS");
     let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&out).expect("CORPUS_OUT");
-    for line in std::fs::read_to_string(&manifest).expect("manifest").lines() {
-        if line.trim().is_empty() || line.starts_with('#') {
-            continue;
-        }
-        let cols: Vec<&str> = line.split('\t').collect();
-        let (name, guest, fx) = (cols[0], Path::new(cols[1]), cols.get(2).copied().unwrap_or("-"));
-        let fixture = (fx != "-").then(|| Path::new(fx));
-        let doc = std::panic::catch_unwind(|| drive(name, guest, fixture, &scratch, Faults::default())).unwrap_or_else(|e| {
+    for (name, guest, fixture) in manifest_entries() {
+        let name = name.as_str();
+        let doc = std::panic::catch_unwind(|| drive(name, &guest, fixture.as_deref(), &scratch, Faults::default())).unwrap_or_else(|e| {
             let msg = e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string()));
             json!({"schema": "i1-corpus/v2", "name": name, "i1": {"verdict": "failed", "stage": "crash", "why": msg}})
         });

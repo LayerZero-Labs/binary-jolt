@@ -24,8 +24,9 @@ applies to the composed system exactly when all of the following hold.
   \path{VerifierKey::new}, digest asserted). With the key cache, R3 holds, by four conditions checked in the code:
   the Level-1 verifier artifact is a deterministic
   function of the registered seed (the public matrix is re-derived from the seed on load); its
-  SHA-256 pins are a build constant, \path{VERIFIER_SETUP_PINS}, all \texttt{None} today, so Level 1
-  is inert until pins are generated with \path{e2e_bench --verifier-pins}; a mismatch, a missing
+  SHA-256 pins are a build constant, the \texttt{verifier\_setup} field of every \path{PINS} row
+  (\path{pcs_pins.rs}, generated with \path{e2e_bench --verifier-pins}), set for every admitted row,
+  so Level 1 is active: a verifier loads the artifact only when its SHA-256 equals the row's pin; a mismatch, a missing
   file or a parse error falls back to re-derivation from the registered seed; and the artifact is
   read only from the verifier's own scratch directory, never from the proof or the prover. A
   tampered cache would need a SHA-256 second preimage of a pinned digest, a standard hash

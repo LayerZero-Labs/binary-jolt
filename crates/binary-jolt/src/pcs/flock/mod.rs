@@ -24,7 +24,8 @@
 //!
 //! **Profiles** (`params.rs`): `FlockSlim`, `FlockFast` (Johnson, F1 + F2b) and `FlockUd` (P-UD, unique decoding),
 //! all with the flock review's D1-D6 as they apply and derived at 129 (`docs/flock-backend.md`). Precommitted slots are admitted
-//! under P-UD only: F1 binds per-proof slots. The round message after the final fold, which Flock's verifier never
+//! under every profile: F1 binds per-proof slots, and under slim and fast a precommitment is bound when it is committed
+//! (W-C1, [`precommitment_points_of`]); P-UD's list has one member. The round message after the final fold, which Flock's verifier never
 //! checks (flock review m5), is not sent ([`schedule::Op::Unsent`]).
 
 pub mod challenger;
@@ -272,7 +273,10 @@ pub fn precommitment_points_of(kind: ProfileKind, role: Role, row: &SlotRow, cap
             &descriptor,
         ],
     );
-    let mut ch = crate::protocol::jt::prover(PRECOMMITMENT_OOD);
+    // A verifier transcript over an empty NARG string: the same sponge and the same points as a prover transcript, without
+    // the prover's private RNG, which seeds itself from the OS and panics when the OS has no entropy (both the
+    // verifier's `decode` and its opening reach this derivation).
+    let mut ch = crate::protocol::jt::verifier(PRECOMMITMENT_OOD, &[]);
     ch.absorb_public(&slot);
     ch.absorb_public(cap.as_flattened());
     let log = row.log_carriers as usize;
@@ -568,6 +572,17 @@ impl<P: Profile> Flock<P> {
         if commitment.slot != claim.slot || claim.point.len() != LOG_PACKING + row.log_carriers as usize {
             return Err(PcsError::Reject("a claim or commitment of another slot"));
         }
+        // A commitment handed over as a typed object (a precommitment the caller holds) is the slot's: its role, lifetime
+        // and shape are the layout's, as `decode` requires of bytes (the seam absorbed its encoding, which names them).
+        let spec = key.params.layout.slot(claim.slot).ok_or(PcsError::Reject("a slot outside the layout"))?;
+        if commitment.role != spec.role
+            || commitment.precommitted != (spec.lifetime != Lifetime::Proof)
+            || commitment.log_carriers != row.log_carriers
+            || commitment.cap.len() != 1usize << row.cap_depth
+            || (!row.f1 && commitment.ood.is_some())
+        {
+            return Err(PcsError::Reject("a commitment of another role, lifetime or shape than the slot's"));
+        }
         if row.f1 && commitment.ood.is_none() {
             return Err(PcsError::Reject("a Johnson slot without its binding answers"));
         }
@@ -685,12 +700,18 @@ impl<P: Profile> Pcs for Flock<P> {
         })
     }
 
+    /// Both keys re-derive every row from the layout under this profile, as binary WHIR's keys do: the identity hashes
+    /// each row's descriptor (its Ligerito security configuration), while the opening reads the row's derived fields
+    /// (the verifier's and prover's ladders, the commitment parameters), which a caller's `params` could set apart
+    /// from the descriptor (one query fewer at a level under the same identity). The key's rows are then exactly the
+    /// certified rows its identity names.
     fn prover_key(params: &FlockParams, _env: &KeyEnv) -> PcsResult<FlockKey> {
-        Ok(FlockKey { params: params.clone(), identity: Self::identity(params)? })
+        let fresh = Self::params(&params.layout)?;
+        Ok(FlockKey { identity: Self::identity(&fresh)?, params: fresh })
     }
 
-    fn verifier_key(params: &FlockParams, _env: &KeyEnv) -> PcsResult<FlockKey> {
-        Ok(FlockKey { params: params.clone(), identity: Self::identity(params)? })
+    fn verifier_key(params: &FlockParams, env: &KeyEnv) -> PcsResult<FlockKey> {
+        Self::prover_key(params, env)
     }
 
     fn sites(params: &FlockParams, _env: &KeyEnv) -> PcsResult<Vec<Site>> {

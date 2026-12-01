@@ -45,7 +45,8 @@ quantum target.
 
 ## Fiat–Shamir
 
-`FSMIN` is 128.000 in every row: proof-of-work runs whose grind equals `log2(loss)` have exactly
-`log2 P = 128 - 1.2e-36` bits per query (the established convention), and fold-challenge work
-runs have `set_bits + g - log2(loss) >= 128` (the root column work `136 + 2 - 10 = 128` against
-the floored family size `2^136`, 128.30 bits unfloored).
+`FSMIN` is 128.000 in every row, from fold-challenge work runs, which have
+`set_bits + g - log2(loss) >= 128` with equality at some suffix folds (and the root column work
+`136 + 2 - 10 = 128` against the floored family size `2^136`, 128.30 bits unfloored). No proof-of-work run
+over P128 is at 128.000: the grinding rule gives a P128 run one bit more than `log2(loss)` for a
+power-of-two loss (`model.tex`, `P < 2^128`), so such a run has more than 128 bits per query.

@@ -8,6 +8,8 @@ the ordinary plan of each wide-c-v1 catalog row. Adds the three unplanned root s
 field sites, |S46| for the root fold, 2^set_bits for ordinary sparse families.
 Output: pcs_sites_base.json (same shape as pcs_sites.json).
 """
+if not __debug__:
+    raise SystemExit("this script's checks are assert statements, which python -O removes: run it without -O")
 import json
 import math
 import os

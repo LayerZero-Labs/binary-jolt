@@ -11,7 +11,7 @@
 //! batching coefficients λ ∈ F_p^nw drawn after them, Σ_w λ_w·W̃_w(r) = Σ_{b,c} u1[b]·u2[c]·bit(b, c) with
 //! u1[f + 64w + 64·nw·j_low] = 2^f·λ_w·eq_p(r_low, j_low) and u2[c] = eq_p(r_high, c), all mod p ([`word_claim`]).
 
-use super::arith::Mont;
+use super::arith::{add_mod, Mont};
 use super::bits::{BitMatrix, WORD_ROWS};
 use super::LinearClaim;
 use crate::protocol::K;
@@ -44,11 +44,12 @@ pub fn eq_table_p(m: &Mont, r: &[u128]) -> Vec<u128> {
     let mut t = vec![1u128 % q; 1 << r.len()];
     for (i, &ri) in r.iter().enumerate() {
         let half = 1usize << i;
-        let (r_m, one_minus_m) = (m.to_m(ri), m.to_m(m.add(1, q - ri % q)));
+        let r_m = m.to_m(ri);
         let (lo, hi) = t.split_at_mut(half);
         for (a, b) in lo.iter_mut().zip(hi.iter_mut()) {
             *b = m.mul_m(*a, r_m);
-            *a = m.mul_m(*a, one_minus_m);
+            // The siblings sum to their parent: a * (1 - r) = a - a * r.
+            *a = if *a >= *b { *a - *b } else { q - (*b - *a) };
         }
     }
     t
@@ -57,7 +58,15 @@ pub fn eq_table_p(m: &Mont, r: &[u128]) -> Vec<u128> {
 /// The linear claim of Σ_w λ_w·W̃_w(r) = Σ_w λ_w·values[w] (mod p) on [`word_matrix`]'s bits with 2^t rows.
 pub fn word_claim(m: &Mont, r: &[u128], lambda: &[u128], values: &[u128], t: usize) -> LinearClaim {
     assert_eq!(values.len(), lambda.len());
-    let weights: Vec<[u128; 64]> = lambda.iter().map(|&l| std::array::from_fn(|f| m.mul(m.pow(2, f as u128), l))).collect();
+    let q = m.modulus();
+    let weights: Vec<[u128; 64]> = lambda.iter().map(|&l| {
+        let mut weight = l % q;
+        std::array::from_fn(|_| {
+            let current = weight;
+            weight = add_mod(weight, weight, q);
+            current
+        })
+    }).collect();
     let target = lambda.iter().zip(values).fold(0u128, |acc, (&l, &x)| m.add(acc, m.mul(l, x)));
     bit_claim(m, r, &weights, target, t)
 }

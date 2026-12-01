@@ -2,7 +2,7 @@
 
 The binary-jolt packed frontend implements `specs/binary-jolt` from execution to the single PCS word claim. It is experimental and non-admitted, and it carries no security claim of its own; the security report is `docs/security`.
 
-This crate is its own Cargo workspace root. It keeps copies of the root `[patch]` sections, so binary-jolt and Akita resolve to one `jolt-field`/`jolt-transcript` identity, and it has its own lockfile, seeded from the root lock. The root workspace, its Jolt crates and its Akita pin are unchanged.
+This crate is its own Cargo workspace root, with its own lockfile and its own Akita pin (`Cargo.toml`). Its `[patch]` of the Jolt Git source points `jolt-field`, `jolt-poly` and `jolt-transcript` at the path crates beside it, so binary-jolt and Akita resolve to one `jolt-field`/`jolt-transcript` identity. The root workspace holds only the Jolt crates binary-jolt builds on; it has no Akita dependency and no `[patch]` of the Jolt Git source.
 
 ## Modules and the specification
 

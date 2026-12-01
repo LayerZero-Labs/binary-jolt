@@ -192,6 +192,8 @@ impl Params {
     fn check(&self) -> Result<()> {
         let ok = self.t >= bits::MIN_T
             && self.t + self.s <= 40
+            // The post-GKR rounds have loss 2: fewer than G_POST bits would leave each above 2^-128 per query.
+            && self.post_grind >= reduce::G_POST
             && self.q > 2
             && self.q & 1 == 1
             && prime::is_probable_prime(self.q, (0..prime::MR_ROUNDS as u128).map(|i| 0x9e37_79b9_7f4a_7c15 * (i + 1)))

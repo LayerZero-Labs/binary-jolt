@@ -110,6 +110,21 @@ fn honest_round_trips_match_the_oracle() {
     }
 }
 
+/// The post-GKR rounds' grinding is at least [`reduce::G_POST`] (their loss is 2): both parties refuse parameters
+/// with less, before any message (a caller-supplied `post_grind` of 0 would price each round at 2^-127).
+#[test]
+fn post_grind_below_its_loss_is_refused() {
+    let mut rng = TestRng(0x9057);
+    let mut p = Params::new(7, 3, Method::Round1);
+    let bits = random_bits(&mut rng, p.t, p.s);
+    let claim = random_claim(&mut rng, &p, &bits);
+    let (narg, out) = run(&p, &claim, &bits);
+    assert_eq!(check(&p, &claim, &narg), Ok(out), "honest at G_POST");
+    p.post_grind = reduce::G_POST - 1;
+    assert_eq!(check(&p, &claim, &narg), Err(Error::Reject("bitz: unsupported parameters")));
+    assert!(prove(&mut jt::prover(&statement(&p, &claim)), &p, &claim, &bits).is_err(), "prover");
+}
+
 #[test]
 fn extreme_weights_and_bits() {
     // All-ones bits with weights q − 1 (the largest folds), all-zero bits, and zero weights.

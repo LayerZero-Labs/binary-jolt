@@ -39,6 +39,8 @@ Output: ledger-rv64imac.json and sections/gen-rv64imac-totals.tex, sections/gen-
 (the t rule's shapes for 25 <= n <= 32). Asserts that rv64imac.md quotes the closed forms, run counts, totals and
 the t rule's figures, and bitz.md (M12' as amended) the t rule's kappa_0 and seed grinding.
 """
+if not __debug__:
+    raise SystemExit("this script's checks are assert statements, which python -O removes: run it without -O")
 import json
 import math
 import os

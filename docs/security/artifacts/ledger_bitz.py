@@ -25,6 +25,8 @@ run counts, totals and the kappa_0 of the admitted range's ends.
 
 Output: ledger-bitz.json (its TeX tables are no longer part of the report).
 """
+if not __debug__:
+    raise SystemExit("this script's checks are assert statements, which python -O removes: run it without -O")
 import json
 import math
 import os

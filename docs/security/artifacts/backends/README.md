@@ -9,7 +9,7 @@ them. `ledger-jolt.json` records each file's SHA-256 (`backend_sources`).
 |---|---|
 | `whir/j7w_sites_r2-k6-d4-f4-pow16-b129.json` | binary WHIR at rate 1/4, `CERTIFIED_LOGS = 15..=32`: the export `tests::the_site_export_is_the_live_configuration` writes; the same bytes as `docs/security/artifacts/binary-whir/j7w_sites_r2-k6-d4-f4-pow16-b129.json` |
 | `whir/j7w_sites_r4-k6-d4-f4-pow16-b129.json` | the same, rate 1/16 |
-| `flock/flock-slim.json` | `e2e_bench --pcs-sites --pcs flock-slim --logs 15..31`: per-proof and precommitted rows, with the per-squeeze-run export (`runs` per site, `run_grind_bits` per row; transport PoW 8) |
+| `flock/flock-slim.json` | `e2e_bench --pcs-sites --pcs flock-slim --logs 15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31` (`--logs` takes a comma list): per-proof and precommitted rows, with the per-squeeze-run export (`runs` per site, `run_grind_bits` per row; transport PoW 8) |
 | `flock/flock-fast.json` | the same, `flock-fast` |
 | `flock/flock-ud.json` | the same, `flock-ud` (P-UD) |
 | `flock/flock-sites-check.log` | the site checker's run on those exports: 102 rows equal to the configuration and pinned, every squeeze run >= 129 bits |

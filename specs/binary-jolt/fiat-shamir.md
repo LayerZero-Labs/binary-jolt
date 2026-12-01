@@ -183,4 +183,4 @@ The total is the sum of the 26 rows above (Spartan's 7 rows, 4n + 70 in total, t
 
 ## Grinding cost
 
-The expected prover work is Σ 2^b over all sites with b ≥ 1. With the sites above it is 2722, 3112, 3404 and 3664 hash calls at n = 17, 20, 22 and 24. There are 34n + 166 sites with b ≥ 1 (914 at n = 22), including the 17 product-tree σ sites (1 bit each). The verifier checks every nonce. `crates/binary-jolt/tests/fs_census_rv64imac.rs` counts both from the implemented verifier (`FS_CENSUS_NS` prints them per n).
+The expected prover work is Σ 2^b over all sites with b ≥ 1. With the sites above it is 2722, 3112, 3404 and 3664 hash calls at n = 17, 20, 22 and 24. There are 34n + 166 sites with b ≥ 1 (914 at n = 22), including the 17 product-tree σ sites (1 bit each). The verifier checks every nonce. `crates/binary-jolt/tests/fs_census_rv64imac.rs` counts both from the implemented verifier (`FS_CENSUS_NL` selects further (n, ℓ) shapes).

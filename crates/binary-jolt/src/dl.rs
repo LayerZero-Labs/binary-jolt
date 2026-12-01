@@ -23,7 +23,7 @@ use crate::circuit::{Circuit, Def};
 use crate::columns::ColumnMap;
 use crate::eq::{eq_eval, eq_table, ByteTables, MultiByteTables, MAX_COLS};
 use crate::protocol::*;
-use crate::simd::{Wide, V};
+use crate::simd::{Mul, Wide, V};
 use crate::witness::Planes;
 use rayon::prelude::*;
 use std::collections::BTreeSet;
@@ -479,6 +479,9 @@ impl Pack {
 /// produce 15 ms, so the M4 value stays.)
 const BYTE_TABLES_MAX: usize = 256 << 10;
 
+/// A table source: its word's slot and the output slots it adds to, with their weights.
+type Source<'a> = (Slot, Vec<(usize, &'a [K])>);
+
 /// One source term of a block: its word and its guard.
 struct Term {
     slot: Slot,
@@ -623,6 +626,397 @@ fn depth_override() -> Option<usize> {
     *ENV.get_or_init(|| std::env::var("BINARY_JOLT_DL_BATCH_DEPTH").ok().and_then(|v| v.trim().parse().ok()))
 }
 
+/// A test's grid depth for the broadcast stages run on its thread (`Some(0)`: off; `None`: [`grid_depth`]'s choice).
+#[cfg(test)]
+thread_local!(pub(crate) static GRID_OVERRIDE: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) });
+
+/// The grid pass's byte tables up to this size beat nibble tables (measured on the M4 at 2^22: the DL select stage's
+/// 512 KiB of byte tables against 64 KiB of nibbles, 33 against 41 ms).
+const GRID_BYTE_TABLES_MAX: usize = 1 << 20;
+
+/// The deepest small-value grid of a broadcast stage (3^l moments per point; the guard patterns of a block are u32 keys).
+const GRID_MAX: usize = 5;
+
+/// The default grid depth: on the M4 at 2^24 the frontend's three broadcast stages take 400 ms at l = 3 against 514 ms
+/// with round 0 from the guard-masked words and 432 ms at l = 4 (the select stage reads every case's word wherever its
+/// guard is set in the block, so wider blocks read more).
+const GRID_DEFAULT: usize = 3;
+
+/// The low cycle variables whose rounds come from one small-value grid pass ([`grid_rounds`]), or `None` for round 0
+/// from the guard-masked words. [`GRID_DEFAULT`], or BINARY_JOLT_DL_GRID=l (0: off; clamped to 2 ..= 5), or a test's
+/// [`GRID_OVERRIDE`]. The tables are then stored after l - 1 more challenges, at least [`batch_depth`]'s. The proof
+/// bytes are the same either way.
+fn grid_depth(n: usize, width: usize) -> Option<usize> {
+    static ENV: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    let env = || *ENV.get_or_init(|| std::env::var("BINARY_JOLT_DL_GRID").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(GRID_DEFAULT));
+    #[cfg(test)]
+    let l = GRID_OVERRIDE.with(|c| c.get()).unwrap_or_else(env);
+    #[cfg(not(test))]
+    let l = env();
+    if l == 0 || n < 8 {
+        return None;
+    }
+    let l = l.clamp(2, GRID_MAX).max((batch_depth(width, n - 1) + 1).min(GRID_MAX));
+    (n > l + 1).then_some(l)
+}
+
+/// Guard pattern -> 2^l unreduced sums (open addressing; key 0 is empty, and a key's pattern is never 0).
+struct PatternSums {
+    width: usize,
+    keys: Vec<u64>,
+    slots: Vec<u32>,
+    patterns: Vec<u64>,
+    sums: Vec<Wide>,
+}
+
+impl PatternSums {
+    fn new(width: usize) -> Self {
+        PatternSums { width, keys: vec![0; 64], slots: vec![0; 64], patterns: Vec::new(), sums: Vec::new() }
+    }
+
+    #[inline]
+    fn hash(p: u64, mask: usize) -> usize {
+        (p.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 40) as usize & mask
+    }
+
+    #[inline]
+    fn get(&mut self, p: u64) -> &mut [Wide] {
+        let mask = self.keys.len() - 1;
+        let mut i = Self::hash(p, mask);
+        loop {
+            if self.keys[i] == p {
+                let s = self.slots[i] as usize * self.width;
+                return &mut self.sums[s..s + self.width];
+            }
+            if self.keys[i] == 0 {
+                if 2 * (self.patterns.len() + 1) > self.keys.len() {
+                    self.grow();
+                    return self.get(p);
+                }
+                self.keys[i] = p;
+                self.slots[i] = self.patterns.len() as u32;
+                self.patterns.push(p);
+                self.sums.resize(self.sums.len() + self.width, Wide::zero());
+                let s = self.sums.len() - self.width;
+                return &mut self.sums[s..];
+            }
+            i = (i + 1) & mask;
+        }
+    }
+
+    fn grow(&mut self) {
+        let size = 2 * self.keys.len();
+        self.keys = vec![0; size];
+        self.slots = vec![0; size];
+        for (s, &p) in self.patterns.iter().enumerate() {
+            let mut i = Self::hash(p, size - 1);
+            while self.keys[i] != 0 {
+                i = (i + 1) & (size - 1);
+            }
+            self.keys[i] = p;
+            self.slots[i] = s as u32;
+        }
+    }
+}
+
+/// Nanosecond counters of the grid pass's parts (chunk loads, value lookups, weighted bucket sums, expansion), summed
+/// over threads; on with BINARY_JOLT_GRID_PROF (profiling only, printed per pass).
+mod grid_prof {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    pub static NS: [AtomicU64; 4] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
+    pub fn on() -> bool {
+        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *ON.get_or_init(|| std::env::var_os("BINARY_JOLT_GRID_PROF").is_some())
+    }
+    #[inline]
+    pub fn t(on: bool) -> u64 {
+        static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+        if on {
+            START.get_or_init(std::time::Instant::now).elapsed().as_nanos() as u64
+        } else {
+            0
+        }
+    }
+    pub fn add(on: bool, d: [u64; 4]) {
+        if on {
+            for (a, x) in NS.iter().zip(d) {
+                a.fetch_add(x, Ordering::Relaxed);
+            }
+        }
+    }
+    pub fn dump() {
+        if on() {
+            let v: Vec<f64> = NS.iter().map(|a| a.swap(0, Ordering::Relaxed) as f64 / 1e6).collect();
+            eprintln!("[grid-prof] thread-ms load={:.1} values={:.1} weigh={:.1} expand={:.1}", v[0], v[1], v[2], v[3]);
+        }
+    }
+}
+
+/// Small-value grid moments of a broadcast stage over the low l cycle variables: for every point p and grid point
+/// w in {0,1,inf}^l (base 3, digit k for variable k, 2 = inf),
+///   M_p(w) = sum_beta eq(r_p[l..], beta) [ sum_g G_g(w, beta) L_{p,g}(w, beta) + [w Boolean] O_p(w, beta) ],
+/// beta indexing blocks of 2^l cycles. Over F2 the extension of a bit column to the grid is bit valued (the inf
+/// value is a XOR), and L_{p,g}, O_p are F2-linear in the source bits, so L_{p,g}(w) is the XOR (field sum) of its
+/// values at the cycles w covers. G_g on the whole grid is a function of the block's 2^l guard bits only: per task,
+/// blocks are summed per (value slot, guard pattern) with their eq weight (2^l unreduced products per block and
+/// slot), and the grid is expanded once per distinct pattern. O_p has no inf coordinate (it is linear), so it adds
+/// to the Boolean points only. Padding-aware: the tasks inside the tail chunks are the tail row, whose blocks add
+/// its value times their eq mass at each Boolean point and nothing elsewhere (a XOR of equal cycles is 0).
+#[allow(clippy::too_many_arguments)]
+fn grid_moments(
+    planes: &Planes,
+    layout: &Layout,
+    sources: &[Source],
+    slot_info: &[(usize, Option<usize>)],
+    ng: usize,
+    points: &[Vec<K>],
+    grid: &crate::spartan2::Grid,
+    tail: &std::ops::Range<usize>,
+) -> Vec<K> {
+    let (np, l, size) = (points.len(), grid.l, grid.points());
+    let bw = 1usize << l;
+    let n = points[0].len();
+    let task = n.min(crate::spartan2::TASK_BITS);
+    let lo: Vec<Vec<K>> = points.iter().map(|r| eq_table(&r[l..task])).collect();
+    let hi: Vec<Vec<K>> = points.iter().map(|r| crate::eq::eq_table_par(&r[task..])).collect();
+    let chunks = 1usize << (task - 6);
+    let per_chunk = 64 >> l;
+    let bmask = (1u64 << bw) - 1;
+    let hole = crate::eq::hole_blocks(hi[0].len(), chunks, tail);
+    let items: Vec<_> = sources.iter().map(|(sl, outs)| (sl.used, outs.clone())).collect();
+    // Byte tables up to GRID_BYTE_TABLES_MAX: this loop reads one table set per source and cycle, and bytes (half
+    // the lookups of nibbles) win there past `Pack::build`'s limit.
+    let packs = Pack::build_with(&items, false);
+    let packs = if packs.iter().map(|p| p.tables.bytes()).sum::<usize>() > GRID_BYTE_TABLES_MAX { Pack::build_with(&items, true) } else { packs };
+    let nv = slot_info.len() - ng;
+    // Each source's guard (all its output slots share it; None for a linear part).
+    let source_guard: Vec<Option<usize>> = sources.iter().map(|(_, outs)| slot_info[outs[0].0].1).collect();
+    // The value slots' values at the cycles of one block (slot-major, 2^l per slot). A source whose guard is 0 on
+    // the whole block adds to no grid point (every grid value of its guard is a XOR of zeros), so it is not read.
+    let block_values = |ch: &Chunk, u0: usize, vals: &mut [K]| {
+        vals.iter_mut().for_each(|v| *v = zero());
+        let live: u64 = source_guard.iter().enumerate().fold(0, |m, (i, g)| {
+            let on = g.is_none_or(|g| (ch.guards[g] >> u0) & bmask != 0);
+            m | (on as u64) << (i % 64)
+        });
+        let live = |i: usize| sources.len() > 64 || (live >> i) & 1 == 1;
+        for b in 0..bw {
+            for pk in &packs {
+                let word = pk.word(|i| if live(i) { ch.word(sources[i].0, u0 + b) } else { 0 });
+                if word == 0 {
+                    continue;
+                }
+                let v = pk.tables.sums(word);
+                for (cc, &s) in pk.outs.iter().enumerate() {
+                    vals[(s - ng) * bw + b] += v[cc];
+                }
+            }
+        }
+    };
+    let blocks: Vec<usize> = crate::eq::outside(hi[0].len(), &hole).collect();
+    let mut moments = blocks
+        .into_par_iter()
+        .map(|h| {
+            let mut ch = Chunk::new(layout);
+            let mut vals = vec![zero(); nv * 64];
+            let mut buckets = PatternSums::new(bw);
+            let mut lin = vec![Wide::zero(); np * bw];
+            let mut ws = vec![Mul::new(zero()); np];
+            let prof = grid_prof::on();
+            for c in 0..chunks {
+                let t0 = grid_prof::t(prof);
+                ch.load(layout, planes, h * chunks + c);
+                let t1 = grid_prof::t(prof);
+                for blk in 0..per_chunk {
+                    block_values(&ch, blk << l, &mut vals[blk * nv * bw..(blk + 1) * nv * bw]);
+                }
+                let t2 = grid_prof::t(prof);
+                for blk in 0..per_chunk {
+                    let vals = &vals[blk * nv * bw..(blk + 1) * nv * bw];
+                    for (w, lo) in ws.iter_mut().zip(&lo) {
+                        *w = Mul::new(lo[c * per_chunk + blk]);
+                    }
+                    for (j, &(p, g)) in slot_info[ng..].iter().enumerate() {
+                        let v = &vals[j * bw..(j + 1) * bw];
+                        let sums = match g {
+                            Some(g) => {
+                                // Every grid value of G_g is a XOR of the block's guard bits.
+                                let pattern = (ch.guards[g] >> (blk << l)) & bmask;
+                                if pattern == 0 {
+                                    continue;
+                                }
+                                buckets.get(((j as u64) << 32) | pattern)
+                            }
+                            None => &mut lin[p * bw..(p + 1) * bw],
+                        };
+                        for (s, &x) in sums.iter_mut().zip(v) {
+                            if x != zero() {
+                                s.madd(&ws[p], V::of(x));
+                            }
+                        }
+                    }
+                }
+                let t3 = grid_prof::t(prof);
+                grid_prof::add(prof, [t1 - t0, t2 - t1, t3 - t2, 0]);
+            }
+            let te = grid_prof::t(prof);
+            // One grid expansion per distinct (slot, pattern), on reduced values.
+            let mut acc = vec![V::zero(); np * size];
+            let (mut pv, mut gb) = (vec![V::zero(); size], vec![0u8; size]);
+            for (k, &key) in buckets.patterns.iter().enumerate() {
+                let (j, pattern) = ((key >> 32) as usize, key & 0xFFFF_FFFF);
+                let acc = &mut acc[slot_info[ng + j].0 * size..][..size];
+                for (b, &i) in grid.binary.iter().enumerate() {
+                    let x = buckets.sums[k * bw + b].reduced();
+                    let bit = ((pattern >> b) & 1) as u8;
+                    (pv[i], gb[i]) = (x, bit);
+                    if bit == 1 {
+                        acc[i] = acc[i].add(x);
+                    }
+                }
+                for &(d, s0, s1) in &grid.steps {
+                    let (x, bit) = (pv[s0].add(pv[s1]), gb[s0] ^ gb[s1]);
+                    (pv[d], gb[d]) = (x, bit);
+                    if bit == 1 {
+                        acc[d] = acc[d].add(x);
+                    }
+                }
+            }
+            for p in 0..np {
+                for (b, &i) in grid.binary.iter().enumerate() {
+                    acc[p * size + i] = acc[p * size + i].add(lin[p * bw + b].reduced());
+                }
+            }
+            grid_prof::add(prof, [0, 0, 0, grid_prof::t(prof) - te]);
+            (0..np * size).map(|i| hi[i / size][h] * acc[i].get()).collect::<Vec<K>>()
+        })
+        .reduce(
+            || vec![zero(); np * size],
+            |mut a, b| {
+                for (x, y) in a.iter_mut().zip(b) {
+                    *x += y;
+                }
+                a
+            },
+        );
+    if !hole.is_empty() {
+        // The tail row's value per point: sum_g G_g L_{p,g} + O_p at a tail cycle.
+        let mut ch = Chunk::new(layout);
+        ch.load(layout, planes, tail.end - 1);
+        let mut vals = vec![zero(); nv * bw];
+        block_values(&ch, 0, &mut vals);
+        let mut value = vec![zero(); np];
+        for (j, &(p, g)) in slot_info[ng..].iter().enumerate() {
+            if g.is_none_or(|g| ch.guard(g, 0) == 1) {
+                value[p] += vals[j * bw];
+            }
+        }
+        for p in 0..np {
+            let v = crate::eq::hole_mass(&hi[p], hole.clone()) * value[p];
+            for &i in &grid.binary {
+                moments[p * size + i] += v;
+            }
+        }
+    }
+    moments
+}
+
+/// (q(0), q_inf) of round `round` < l of one point from its grid moments: the bound variables k < round weigh the
+/// digits (0, 1, inf) by (1 + r_k, r_k, r_k + r_k^2) (a product of two multilinear factors at r_k), the free ones
+/// k > round by eq (1 + tau_k, tau_k, 0); the round's own digit 0 gives q(0) and inf gives q_inf.
+fn grid_message(moments: &[K], l: usize, round: usize, rs: &[K], tau: &[K]) -> (K, K) {
+    let (mut q0, mut qi) = (zero(), zero());
+    let weights: Vec<[K; 3]> = (0..l)
+        .map(|k| match k.cmp(&round) {
+            std::cmp::Ordering::Less => [one() + rs[k], rs[k], rs[k] + rs[k] * rs[k]],
+            std::cmp::Ordering::Greater => [one() + tau[k], tau[k], zero()],
+            std::cmp::Ordering::Equal => [one(); 3],
+        })
+        .collect();
+    for (at, &m) in moments.iter().enumerate() {
+        if m == zero() {
+            continue;
+        }
+        let (mut term, mut x, mut own) = (m, at, 0);
+        for (k, w) in weights.iter().enumerate() {
+            let d = x % 3;
+            x /= 3;
+            if k == round {
+                own = d;
+            } else {
+                term *= w[d];
+            }
+        }
+        match own {
+            0 => q0 += term,
+            2 => qi += term,
+            _ => {}
+        }
+    }
+    (q0, qi)
+}
+
+/// Rounds 0 .. l of a broadcast stage from one small-value grid pass ([`grid_moments`]): the same round polynomials
+/// as round 0 from the guard-masked words followed by the batch's rounds (exact field arithmetic), so the same proof
+/// bytes. Returns the l challenges and every point's claim and eq prefix after them.
+#[allow(clippy::too_many_arguments)]
+fn grid_rounds<P: ProverTr + ?Sized>(
+    tr: &mut P,
+    planes: &Planes,
+    layout: &Layout,
+    sources: &[Source],
+    slot_l: &[Vec<Option<usize>>],
+    slot_o: &[Option<usize>],
+    width: usize,
+    points: &[Vec<K>],
+    claim_p: &[K],
+    l: usize,
+    tail: &std::ops::Range<usize>,
+) -> Result<(Vec<K>, Vec<K>, Vec<K>)> {
+    let ng = slot_l[0].len();
+    // Table slot -> (point, guard), None for a point's linear part.
+    let mut slot_info = vec![(usize::MAX, None); width];
+    for (p, gs) in slot_l.iter().enumerate() {
+        for (g, s) in gs.iter().enumerate() {
+            if let Some(s) = *s {
+                slot_info[s] = (p, Some(g));
+            }
+        }
+        if let Some(s) = slot_o[p] {
+            slot_info[s] = (p, None);
+        }
+    }
+    let grid = crate::spartan2::Grid::new(l);
+    let size = grid.points();
+    let moments = grid_moments(planes, layout, sources, &slot_info, ng, points, &grid, tail);
+    grid_prof::dump();
+    let (mut claims, mut pis) = (claim_p.to_vec(), vec![one(); points.len()]);
+    let mut rs = Vec::with_capacity(l);
+    for k in 0..l {
+        let polys: Vec<Vec<K>> = points
+            .iter()
+            .enumerate()
+            .map(|(p, r)| {
+                let (q0, qi) = grid_message(&moments[p * size..(p + 1) * size], l, k, &rs, r);
+                gruen_coeffs(claims[p], pis[p], r[k], q0, &[qi])
+            })
+            .collect::<Result<_>>()?;
+        let mut total = [zero(); 4];
+        for s in &polys {
+            for (t, &c) in total.iter_mut().zip(s) {
+                *t += c;
+            }
+        }
+        let r = prove_round(tr, &total, G_ROUND);
+        for (p, s) in polys.iter().enumerate() {
+            claims[p] = poly_eval(s, r);
+            pis[p] *= eq1(points[p][k], r);
+        }
+        rs.push(r);
+    }
+    Ok((rs, claims, pis))
+}
+
 /// The n rounds of a broadcast stage for `claims` batched by `gamma`; returns the end point r'.
 fn broadcast_rounds<P: ProverTr + ?Sized>(tr: &mut P, planes: &Planes, blocks: &[Block], claims: &[Claim], gamma: &[K]) -> Result<Vec<K>> {
     let (groups, claim0) = merge(claims, blocks, gamma)?;
@@ -672,61 +1066,6 @@ fn broadcast_rounds<P: ProverTr + ?Sized>(tr: &mut P, planes: &Planes, blocks: &
     // Padding-aware: the planes' constant tail chunks (a trace's halted padding); every pass reads
     // the other pairs and weighs the tail pair by its eq mass.
     let tail = planes.tail_chunks();
-    let pc = crate::timing::span("dl.broadcast.r0");
-    // Round 0: per point (q(0), q_inf) of v_p = sum_g G_g L_{p,g} + O_p, from guard-masked words.
-    let r0_items: Vec<(usize, Vec<(usize, &[K])>)> = members.iter().map(|m| (m.used, m.groups.iter().map(|(p, w)| (*p, &w[..])).collect())).collect();
-    let r0_packs = Pack::build(&r0_items, 1);
-    let rests: Vec<&[K]> = points.iter().map(|r| &r[1..]).collect();
-    let r0_fill = |j0: usize, _: &mut [u128], out: &mut [K]| {
-        let mut ch = Chunk::new(&layout);
-        let mut mw = vec![(0u64, 0u64); members.len()];
-        out.iter_mut().for_each(|o| *o = zero());
-        for (k, row) in out.chunks_exact_mut(2 * np).enumerate() {
-            let u0 = 2 * (j0 + k);
-            ch.load(&layout, planes, u0 / 64);
-            let (i0, i1) = (u0 % 64, u0 % 64 + 1);
-            for (m, x) in members.iter().zip(mw.iter_mut()) {
-                let (mut m0, mut mi) = match m.linear {
-                    Some(sl) => (ch.word(sl, i0), 0),
-                    None => (0, 0),
-                };
-                for tm in &m.terms {
-                    let (g0, g1) = (ch.guard(tm.guard, i0), ch.guard(tm.guard, i1));
-                    let (w0, w1) = (ch.word(tm.slot, i0), ch.word(tm.slot, i1));
-                    m0 ^= mask(g0) & w0;
-                    mi ^= mask(g0 ^ g1) & (w0 ^ w1);
-                }
-                *x = (m0, mi);
-            }
-            for pk in &r0_packs {
-                let (v0, vi) = (pk.tables.sums(pk.word(|i| mw[i].0)), pk.tables.sums(pk.word(|i| mw[i].1)));
-                for (cc, &p) in pk.outs.iter().enumerate() {
-                    row[2 * p] += v0[cc];
-                    row[2 * p + 1] += vi[cc];
-                }
-            }
-        }
-    };
-    // The tail pair's values (the tail's first two cycles).
-    let tail0 = if tail.is_empty() {
-        Vec::new()
-    } else {
-        let mut out = vec![zero(); 2 * np];
-        r0_fill(32 * tail.start, &mut [], &mut out);
-        out
-    };
-    let r0_tail = (!tail.is_empty()).then(|| crate::sumcheck::PassTail { pairs: 32 * tail.start..32 * tail.end, vals: &tail0 });
-    let (q, _) = crate::sumcheck::eq_pass_tail(&rests, 2, t / 2, &mut [], 0, r0_tail, r0_fill);
-    let polys: Vec<Vec<K>> = (0..np).map(|p| gruen_coeffs(claim_p[p], one(), points[p][0], q[2 * p], &[q[2 * p + 1]])).collect::<Result<_>>()?;
-    let mut total = [zero(); 4];
-    for s in &polys {
-        for k in 0..4 {
-            total[k] += s[k];
-        }
-    }
-    let r0 = prove_round(tr, &total, G_ROUND);
-    drop(pc);
-    let pr = crate::timing::span("dl.broadcast.rounds");
     // Tables: one per guard, one per (point, guard used at the point), one per point with a linear
     // part; one batch instance per point.
     let ng = layout.guards.len();
@@ -734,7 +1073,7 @@ fn broadcast_rounds<P: ProverTr + ?Sized>(tr: &mut P, planes: &Planes, blocks: &
     let mut slot_l: Vec<Vec<Option<usize>>> = vec![vec![None; ng]; np];
     let mut slot_o: Vec<Option<usize>> = vec![None; np];
     // Sources (terms, then linear parts) with their output slots.
-    let mut sources: Vec<(Slot, Vec<(usize, &[K])>)> = Vec::new();
+    let mut sources: Vec<Source> = Vec::new();
     for m in &members {
         let srcs = m.terms.iter().map(|tm| (tm.slot, Some(tm.guard))).chain(m.linear.map(|sl| (sl, None)));
         for (sl, guard) in srcs {
@@ -753,6 +1092,74 @@ fn broadcast_rounds<P: ProverTr + ?Sized>(tr: &mut P, planes: &Planes, blocks: &
             sources.push((sl, outs));
         }
     }
+    // Rounds 0 .. j: from a small-value grid over the low l cycle variables (one pass, [`grid_rounds`]), or round 0
+    // from the guard-masked words. Either way every point's running claim and eq prefix after them.
+    let (rs0, claim_after, pi_after): (Vec<K>, Vec<K>, Vec<K>) = match grid_depth(n, width) {
+        Some(l) => {
+            let _sp = crate::timing::span("dl.broadcast.grid");
+            grid_rounds(tr, planes, &layout, &sources, &slot_l, &slot_o, width, &points, &claim_p, l, &tail)?
+        }
+        None => {
+            let pc = crate::timing::span("dl.broadcast.r0");
+            // Round 0: per point (q(0), q_inf) of v_p = sum_g G_g L_{p,g} + O_p, from guard-masked words.
+            let r0_items: Vec<(usize, Vec<(usize, &[K])>)> = members.iter().map(|m| (m.used, m.groups.iter().map(|(p, w)| (*p, &w[..])).collect())).collect();
+            let r0_packs = Pack::build(&r0_items, 1);
+            let rests: Vec<&[K]> = points.iter().map(|r| &r[1..]).collect();
+            let r0_fill = |j0: usize, _: &mut [u128], out: &mut [K]| {
+                let mut ch = Chunk::new(&layout);
+                let mut mw = vec![(0u64, 0u64); members.len()];
+                out.iter_mut().for_each(|o| *o = zero());
+                for (k, row) in out.chunks_exact_mut(2 * np).enumerate() {
+                    let u0 = 2 * (j0 + k);
+                    ch.load(&layout, planes, u0 / 64);
+                    let (i0, i1) = (u0 % 64, u0 % 64 + 1);
+                    for (m, x) in members.iter().zip(mw.iter_mut()) {
+                        let (mut m0, mut mi) = match m.linear {
+                            Some(sl) => (ch.word(sl, i0), 0),
+                            None => (0, 0),
+                        };
+                        for tm in &m.terms {
+                            let (g0, g1) = (ch.guard(tm.guard, i0), ch.guard(tm.guard, i1));
+                            let (w0, w1) = (ch.word(tm.slot, i0), ch.word(tm.slot, i1));
+                            m0 ^= mask(g0) & w0;
+                            mi ^= mask(g0 ^ g1) & (w0 ^ w1);
+                        }
+                        *x = (m0, mi);
+                    }
+                    for pk in &r0_packs {
+                        let (v0, vi) = (pk.tables.sums(pk.word(|i| mw[i].0)), pk.tables.sums(pk.word(|i| mw[i].1)));
+                        for (cc, &p) in pk.outs.iter().enumerate() {
+                            row[2 * p] += v0[cc];
+                            row[2 * p + 1] += vi[cc];
+                        }
+                    }
+                }
+            };
+            // The tail pair's values (the tail's first two cycles).
+            let tail0 = if tail.is_empty() {
+                Vec::new()
+            } else {
+                let mut out = vec![zero(); 2 * np];
+                r0_fill(32 * tail.start, &mut [], &mut out);
+                out
+            };
+            let r0_tail = (!tail.is_empty()).then(|| crate::sumcheck::PassTail { pairs: 32 * tail.start..32 * tail.end, vals: &tail0 });
+            let (q, _) = crate::sumcheck::eq_pass_tail(&rests, 2, t / 2, &mut [], 0, r0_tail, r0_fill);
+            let polys: Vec<Vec<K>> = (0..np).map(|p| gruen_coeffs(claim_p[p], one(), points[p][0], q[2 * p], &[q[2 * p + 1]])).collect::<Result<_>>()?;
+            let mut total = [zero(); 4];
+            for s in &polys {
+                for k in 0..4 {
+                    total[k] += s[k];
+                }
+            }
+            let r0 = prove_round(tr, &total, G_ROUND);
+            drop(pc);
+            let claims = polys.iter().map(|s| poly_eval(s, r0)).collect();
+            (vec![r0], claims, points.iter().map(|r| eq1(r[0], r0)).collect())
+        }
+    };
+    let r0 = rs0[0];
+    let pr = crate::timing::span("dl.broadcast.rounds");
     // Tables bound at r0: L(r0) = W . S(u0) + r0 W . (S(u0) + S(u1)) = ((1 + r0) W) . S(u0) +
     // (r0 W) . S(u1), so one paired lookup per source gives the bound value without a product.
     let scaled = |f: K| -> Vec<Vec<Vec<K>>> { sources.iter().map(|(_, outs)| outs.iter().map(|(_, w)| w.iter().map(|&x| f * x).collect()).collect()).collect() };
@@ -767,13 +1174,13 @@ fn broadcast_rounds<P: ProverTr + ?Sized>(tr: &mut P, planes: &Planes, blocks: &
         .map(|p| crate::sumcheck::ProductInst {
             tau: points[p].clone(),
             coef: one(),
-            claim: poly_eval(&polys[p], r0),
-            pi: eq1(points[p][0], r0),
+            claim: claim_after[p],
+            pi: pi_after[p],
             prods: (0..ng).filter_map(|g| slot_l[p][g].map(|s| (g, s))).collect(),
             lin: slot_o[p].into_iter().collect(),
         })
         .collect();
-    let mut rr = vec![r0];
+    let mut rr = rs0.clone();
     if n > 1 {
         let (r0_raw, one_r0) = (r0.to_raw(), (one() + r0).to_raw());
         let _prod = crate::timing::span("dl.broadcast.produce");
@@ -850,7 +1257,10 @@ fn broadcast_rounds<P: ProverTr + ?Sized>(tr: &mut P, planes: &Planes, blocks: &
         // Positions are cycle pairs: 32 per tail chunk.
         // Large batches are stored deeper (G5 lane M1: DL-B's batch was the frontend's working-set peak, about 146 B per
         // cycle at n = 27): `batch_depth` challenges bound before the store, one more `rows` pass per extra one.
-        let mut batch = if n > 2 {
+        let mut batch = if rs0.len() > 1 {
+            // The grid drew r_1 .. r_{l-1}: store the tables bound to them in one pass.
+            ProductBatch::produce_bound_after(width, n - 1, insts, 1, bufs, rows, &rs0[1..], 32 * tail.start..32 * tail.end)
+        } else if n > 2 {
             let depth = batch_depth(width, n - 1);
             if batch_trace_on() {
                 eprintln!("[dl-batch] width={width} m={} depth={depth} stored_mib={}", n - 1, (width << (n - 1 - depth)) * 16 >> 20);
@@ -1677,6 +2087,20 @@ mod tests {
         assert!(verify_broadcast(&mut v, &f.circuit, &f.map, &segs, &bad).is_err());
     }
 
+    /// [`batch_depth`]'s automatic choice at the [`DEEP_TABLE_BYTES`] threshold (no override on this thread or in the
+    /// environment): a 5 GiB table (width 40 at 2^23 positions) is stored at depth 1, a 10 GiB one (width 80) one
+    /// challenge deeper at 5 GiB, and the depth stops at [`DEEP_MAX`] (width 32 at m = 29: 16 GiB stored).
+    #[test]
+    fn batch_depth_follows_the_table_threshold() {
+        if depth_override().is_some() {
+            eprintln!("BINARY_JOLT_DL_BATCH_DEPTH set: skipping the automatic depth test");
+            return;
+        }
+        assert_eq!(batch_depth(40, 24), 1);
+        assert_eq!(batch_depth(80, 24), 2);
+        assert_eq!(batch_depth(32, 29), DEEP_MAX);
+    }
+
     /// The broadcast batch stored deeper (G5 lane M1, [`batch_depth`]): DL-B's and DL-C's blocks with claims at two
     /// cycle points, proved with the batch stored after 1 .. 4 bound challenges, give the same proof bytes and output
     /// claims, and the verifier accepts them; the depth the sizes pick is 1 at this n.
@@ -1712,6 +2136,57 @@ mod tests {
             let (narg_d, out_d) = prove(Some(depth));
             assert!(narg_d == narg, "depth {depth}: the proof bytes moved");
             assert_eq!(out_d, out, "depth {depth}: output claims");
+        }
+    }
+
+    /// Rounds 0 .. l from the small-value grid ([`grid_rounds`], the tables stored after l - 1 more challenges by
+    /// `ProductBatch::produce_bound_after`): DL-B's and DL-C's blocks with claims at two cycle points give the same proof
+    /// bytes and output claims as round 0 from the guard-masked words, for l = 2 .. 5, at sizes with and without halted
+    /// padding and with deeper stores asked for; the verifier accepts them.
+    #[test]
+    fn broadcast_grid_keeps_the_bytes() {
+        // The last case halts after about a quarter of its cycles: whole grid tasks lie in the tail.
+        for (n, seed, short) in [(10, 103, false), (12, 7, false), (13, 11, false), (14, 5, true)] {
+            let f = if short { crate::testkit::fixture_words(n, crate::testkit::random_program(seed, 1 << (n - 2))) } else { fixture(n, seed) };
+            if short {
+                let tail = f.planes.tail_chunks();
+                assert!(!crate::eq::hole_blocks(1 << (n - crate::spartan2::TASK_BITS), 1 << (crate::spartan2::TASK_BITS - 6), &tail).is_empty(), "tail {tail:?} holds a whole task");
+            }
+            let mut rng = TestRng(seed);
+            let segs = [Segment::Xa, Segment::B, Segment::Ra1, Segment::Ra2, Segment::Wa];
+            let (r1, r2) = (rng.ks(f.n), rng.ks(f.n));
+            let mut claims = Vec::new();
+            for &s in &segs {
+                let b = f.circuit.blocks.iter().find(|b| crate::columns::virtual_segment(&b.name) == Some(s)).unwrap();
+                let lw = b.size.trailing_zeros() as usize;
+                for r in [&r1, &r2] {
+                    let mut pt = rng.ks(lw);
+                    pt.extend_from_slice(r);
+                    claims.push(Claim { poly: Poly::Virtual(s), point: pt.clone(), value: block_mle(&f, s, &pt) });
+                }
+            }
+            let prove = |grid: usize, depth: Option<usize>| {
+                GRID_OVERRIDE.with(|c| c.set(Some(grid)));
+                DEPTH_OVERRIDE.with(|c| c.set(depth));
+                let mut p = jt::prover(b"dl-grid");
+                let po = prove_broadcast(&mut p, &f.circuit, &f.map, &f.planes, &segs, &claims).unwrap();
+                GRID_OVERRIDE.with(|c| c.set(None));
+                DEPTH_OVERRIDE.with(|c| c.set(None));
+                (p.narg().to_vec(), po.claims)
+            };
+            let (narg, out) = prove(0, None);
+            let tail = f.planes.tail_chunks();
+            for l in 2..=GRID_MAX {
+                for depth in [None, Some(3)] {
+                    let (narg_g, out_g) = prove(l, depth);
+                    assert!(narg_g == narg, "n {n} (tail chunks {tail:?}) grid l = {l}, depth {depth:?}: the proof bytes moved");
+                    assert_eq!(out_g, out, "n {n} grid l = {l}: output claims");
+                }
+            }
+            let (narg_g, _) = prove(4, None);
+            let mut v = jt::verifier(b"dl-grid", &narg_g);
+            assert_eq!(verify_broadcast(&mut v, &f.circuit, &f.map, &segs, &claims).unwrap().claims, out);
+            v.finish().unwrap();
         }
     }
 

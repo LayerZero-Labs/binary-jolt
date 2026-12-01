@@ -89,9 +89,10 @@ Assume:
   map that returns a verified collision or certifies equality;
 \item (uniform fixed-key defect slices) for every bad key $k$ (target relation false),
   every fixing $z$ of the answers outside $\mathcal O_i$, and every segment address
-  $a\in\mathcal O_i$ (a squeeze run), there is a set $B_a=B_a(k,a)$ of answers, determined by
-  the key and by the prefix that $a$ names alone, of measure at most $\alpha_a$ under a fresh
-  answer at $a$; and if $T$ outputs $k$ at $i$, the original run touched some segment address
+  $a\in\mathcal O_i$ (a squeeze run), there is a set $B_a=B_a(k,a,O_{<a})$ of answers, determined by
+  the key, by the prefix that $a$ names and by the answers $O_{<a}$ at the addresses that are strict
+  prefixes of $a$ (the earlier challenges, which a sumcheck verifier's running claim uses), of
+  measure at most $\alpha_a$ under a fresh answer at $a$ for every value of $O_{<a}$; and if $T$ outputs $k$ at $i$, the original run touched some segment address
   $a$ with answer in $B_a$. (For a run of several sites, $B_a$ is the union of the sites' bad
   sets; a later site's bad set may depend on the earlier components of the same answer, which
   is harmless because the components are independent, and its measure is the sum.)
@@ -109,7 +110,8 @@ re-run $T$ with fresh coins until it returns a key or collision at the same inde
 compare and return the collision; fail if the keys are certified equal.
 
 Fix $i$ and the outside table $z$. Let $V_a$ be the event that the original run
-touches $a$; up to its first touch of $a$ the run does not depend on $O_a$, so
+touches $a$; up to its first touch of $a$ the run does not depend on $O_a$, and by then the
+answers $O_{<a}$ that $B_a$ depends on are fixed, so
 $\Pr[V_a\wedge O_a\in B_a\mid z]\le\alpha_a\Pr[V_a\mid z]$ by (B2). Summing,
 $p_{i,k}(z):=\Pr[T\text{ outputs }k\text{ at }i\mid z]\le\beta_i(z)$, the mean
 $\alpha$-weighted number of segment touches in $\mathcal O_i$, uniformly in $k$.

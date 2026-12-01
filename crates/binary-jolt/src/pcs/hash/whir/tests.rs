@@ -160,22 +160,45 @@ fn uncertified_geometries_are_refused() {
     assert!(matches!(Geometry::new(LOG as usize, custom), Err(PcsError::NotAdmitted(_))));
     let drifted = Profile { pinned: &[(121, 16), (59, 16), (33, 16), (23, 16), (18, 14), (15, 11), (12, 16)], ..Profile::QUARTER };
     assert!(Geometry::new(LOG as usize, drifted).is_err());
+    // The comparison itself: a certified profile whose derivation drifts (a 128-bit target, or a 15-bit PoW budget)
+    // reaches it and is refused as a pin mismatch; the certified derivation passes.
+    for profile in Profile::CERTIFIED {
+        let drift = [
+            params::BinaryWhirProfile::proven_list_decoding(128, profile.log_inv_rate, profile.fold)
+                .with_first_round(profile.first_fold, profile.first_reduction)
+                .with_query_grinding(profile.query_pow),
+            params::BinaryWhirProfile::proven_list_decoding(params::DERIVATION_BITS, profile.log_inv_rate, profile.fold)
+                .with_first_round(profile.first_fold, profile.first_reduction)
+                .with_query_grinding(profile.query_pow - 1),
+        ];
+        for derivation in drift {
+            match params::derive_from::<transport::NullChallenger>(32, profile, derivation) {
+                Err(PcsError::Setup(e)) => assert!(e.contains("differ from the pin"), "{}: {e}", profile.tag),
+                other => panic!("{}: a drifted derivation gave {:?}", profile.tag, other.map(|_| ())),
+            }
+        }
+        assert!(params::derive::<transport::NullChallenger>(32, profile).is_ok());
+    }
     for log in params::CERTIFIED_LOGS {
         assert!(BinaryWhir::<Sixteenth>::params(&Layout::trace(log as u32)).is_ok(), "2^{log}");
     }
 }
 
-/// Both certified sets: every site at most 2^-128 per query at every certified size, and the least margin is the
-/// query phases' (>= 1.17 bits at rate 1/4, by the pin).
+/// Both certified sets: every site at most 2^-128 per query at every certified size, and the least margin over all
+/// rows is a query phase's, by the pin: 1.155 bits at rate 1/4 (the seventh phase, reached at 2^32 carriers; 1.177
+/// below 2^32) and 1.085 bits at rate 1/16 (its sixth phase, from 2^28).
 #[test]
 fn every_certified_row_meets_128_bits() {
-    for profile in [Profile::QUARTER, Profile::SIXTEENTH] {
+    for (profile, worst) in [(Profile::QUARTER, 1.155328), (Profile::SIXTEENTH, 1.084939)] {
+        let mut least = f64::INFINITY;
         for log in params::CERTIFIED_LOGS {
             let g = Geometry::new(log, profile).unwrap();
             let s = sites::sites(&g).unwrap();
-            let least = s.iter().map(Site::margin_bits).fold(f64::INFINITY, f64::min);
-            assert!(least >= 1.0, "{} 2^{log}: least margin {least}", profile.tag);
+            let row = s.iter().map(Site::margin_bits).fold(f64::INFINITY, f64::min);
+            assert!(row >= 1.0, "{} 2^{log}: least margin {row}", profile.tag);
+            least = least.min(row);
         }
+        assert!((least - worst).abs() < 1e-5, "{}: least margin {least}, not {worst}", profile.tag);
     }
 }
 
@@ -566,8 +589,9 @@ fn w_c4_field_representations_are_fixed() {
 
 /// W-I1: the deferred closing weight fails closed. A refused point is an error of the vendored
 /// `verify_weighted_deferred` (the local patch), never a zero weight, and `weight_at` refuses a point of another
-/// length. The structural mutations of `every_hint_field_is_checked` (a sumcheck round fewer, a round dropped) are
-/// rejected before it.
+/// length. The propagation is checked here on the source and the patch (no proof reaches a refused point: the
+/// verifier fixes the point's length); `every_hint_field_is_checked` mutates the hint's rows, siblings, counts and
+/// framing, not the sumcheck rounds.
 #[test]
 fn w_i1_the_closing_weight_fails_closed() {
     let src = include_str!("../../../../../../third-party/plonky3-0d803737/binary-pcs/src/whir/boolean.rs");
@@ -1420,8 +1444,9 @@ fn per_role_refuses_malformed_precommitment_handles() {
 }
 
 /// On a layout with no precommitted slot the prover checks its key too: under per-role rates, a rate-1/16 key and a key
-/// whose trace row was altered (its word count) are refused at the commitment, before any transcript byte, and
-/// parameter objects of another set are refused by the identity and the site table.
+/// whose trace row was altered (its word count) are refused at the commitment, before any transcript byte. A parameter
+/// object of another set cannot make the identity or the site table another set's: both are derived again from the
+/// layout (`sites_and_identity_follow_the_layout`), so rate 1/4's parameters give the per-role set's.
 #[test]
 fn per_role_trace_only_prover_and_params_refuse_another_sets_rows() {
     let layout = Layout::trace(LOG);
@@ -1439,6 +1464,154 @@ fn per_role_trace_only_prover_and_params_refuse_another_sets_rows() {
     }
     let [_, t, g] = j10_1(15, 15, LOG);
     let quarter_params = BinaryWhir::<Quarter>::params(&Layout::new(vec![t, g]).unwrap()).unwrap();
-    assert!(BinaryWhir::<PerRole>::identity(&quarter_params).is_err(), "rate 1/4's parameters under per-role rates: identity");
-    assert!(BinaryWhir::<PerRole>::sites(&quarter_params, &KeyEnv { scratch: &scratch() }).is_err(), "rate 1/4's parameters under per-role rates: sites");
+    let per_role_params = BinaryWhir::<PerRole>::params(&quarter_params.layout).unwrap();
+    let env = KeyEnv { scratch: &scratch() };
+    let identity = BinaryWhir::<PerRole>::identity(&quarter_params).unwrap();
+    assert_eq!(identity, BinaryWhir::<PerRole>::identity(&per_role_params).unwrap(), "rate 1/4's parameters under per-role rates: identity");
+    assert_ne!(identity, BinaryWhir::<Quarter>::identity(&quarter_params).unwrap(), "not rate 1/4's identity");
+    assert!(
+        BinaryWhir::<PerRole>::sites(&quarter_params, &env).unwrap() == BinaryWhir::<PerRole>::sites(&per_role_params, &env).unwrap(),
+        "rate 1/4's parameters under per-role rates: sites"
+    );
+}
+
+/// Robustness: an observe-run message is refused above `MAX_RUN_ITEMS` items, before it is expanded into the tape (a
+/// malformed opening could otherwise make the verifier hold many copies of a message of any length), and every message
+/// of an honest opening stays far below the cap, at this size and, by the claims' setup growing 8 words per carrier
+/// bit, at 2^32 carriers.
+#[test]
+fn oversized_observe_runs_are_refused() {
+    use transport::{decode_items, Event, MAX_RUN_ITEMS};
+    let words = |n: usize| (0..n as u64).flat_map(|i| [&[1u8][..], &i.to_le_bytes()[..]].concat()).collect::<Vec<u8>>();
+    let roots = |n: usize| (0..n).flat_map(|_| [&[2u8][..], &[7u8; 32][..]].concat()).collect::<Vec<u8>>();
+    assert_eq!(decode_items(&words(MAX_RUN_ITEMS)).unwrap().len(), MAX_RUN_ITEMS);
+    assert!(decode_items(&words(MAX_RUN_ITEMS + 1)).is_err());
+    assert_eq!(decode_items(&roots(MAX_RUN_ITEMS)).unwrap().len(), MAX_RUN_ITEMS);
+    assert!(decode_items(&[roots(MAX_RUN_ITEMS), words(1)].concat()).is_err());
+    assert!(decode_items(&words(4 * MAX_RUN_ITEMS)).is_err());
+
+    let k = keys::<Quarter>();
+    let (_, _, _, tape) = honest_with_regions(&k, 11);
+    let mut largest = 0;
+    let mut run = 0;
+    for event in &tape.events {
+        run = if matches!(event, Event::Observe(_)) { run + 1 } else { 0 };
+        largest = largest.max(run);
+    }
+    assert!(largest > 2 * 256, "the ring switch's message holds both tensors: {largest}");
+    assert!(16 * (largest + 8 * (32 - LOG as usize)) < MAX_RUN_ITEMS, "the largest honest message: {largest} items");
+}
+
+/// W-C1 at the verifier: a precommitment's OOD sample is the one its encoding fixes (the point derived from the root,
+/// the answer in the absorbed bytes), whatever commitment object the caller hands the verifier. An object with another
+/// point under the same root and answer (an all-zero advice slot answers 0 at every point, so the absorbed bytes are
+/// the same), opened honestly at that point by the prover, is refused.
+#[test]
+fn a_precommitment_object_with_another_ood_point_is_refused() {
+    let advice = SlotSpec { log_carriers: 15, ..slot(1, Role::TrustedAdvice, Lifetime::Trusted) };
+    let layout = Layout::new(vec![advice, slot(0, Role::Trace, Lifetime::Proof)]).unwrap();
+    let k: Keys<BinaryWhir<Quarter>> = Keys::new(layout, &scratch());
+    let zero = vec![0u128; 1 << advice.log_carriers];
+    let (c, data) = BinaryWhir::<Quarter>::commit(&k.pk, SlotInput::new(advice.id, Carriers::Borrowed(&zero))).unwrap();
+    let words = vec![(advice.id, zero.clone()), (SlotId(0), conformance::carriers(LOG, 0xB2))];
+    let honest = conformance::prove(&k, &conformance::Instance { words: words.clone(), pre: vec![(advice.id, c.clone())] }, vec![crate::pcs::Precommitment { slot: advice.id, commitment: c.clone(), data }], conformance::Lie::None).unwrap();
+    assert!(conformance::verify(&k, &[(advice.id, c.clone())], &honest).is_ok());
+
+    let (mut moved, mut data) = BinaryWhir::<Quarter>::commit(&k.pk, SlotInput::new(advice.id, Carriers::Borrowed(&zero))).unwrap();
+    let z: Vec<EF> = moved.ood.as_ref().unwrap().z.iter().map(|&x| x + EF::ONE).collect();
+    moved.ood.as_mut().unwrap().z = z.clone();
+    data.ood.as_mut().unwrap().z = z;
+    assert_eq!(BinaryWhir::<Quarter>::encode(&moved).unwrap(), BinaryWhir::<Quarter>::encode(&c).unwrap(), "the same absorbed bytes");
+    // The prover refuses such an object before its transcript (`check_precommitment`); a prover without that check
+    // opens the point it is given, and the verifier refuses what it writes.
+    let instance = conformance::Instance { words, pre: vec![(advice.id, moved.clone())] };
+    let pre = || vec![crate::pcs::Precommitment { slot: advice.id, commitment: moved.clone(), data: data.clone() }];
+    assert!(conformance::prove(&k, &instance, pre(), conformance::Lie::None).is_err(), "the prover refuses an OOD point that is not the root's");
+    lie::set(lie::Lie::UncheckedPrecommitment);
+    let narg = conformance::prove(&k, &instance, pre(), conformance::Lie::None);
+    lie::set(lie::Lie::None);
+    let narg = narg.expect("a prover without the check opens the point it is given");
+    assert!(conformance::verify(&k, &[(advice.id, moved)], &narg).is_err(), "an OOD point that is not the root's");
+}
+
+/// A key runs only under the parameter set it was made for: `BinaryWhir<Quarter>` and `BinaryWhir<Sixteenth>` share the
+/// key type, and a rate-1/4 key handed to the rate-1/16 type is refused (verify, commit) instead of running rate 1/4.
+#[test]
+fn a_key_of_another_profile_is_refused() {
+    let quarter = keys::<Quarter>();
+    let (instance, pre) = conformance::instance(&quarter, 5);
+    let narg = conformance::prove(&quarter, &instance, pre, conformance::Lie::None).unwrap();
+    assert!(conformance::verify(&quarter, &instance.pre, &narg).is_ok());
+    let crossed: Keys<BinaryWhir<Sixteenth>> = Keys { layout: quarter.layout.clone(), pk: quarter.pk.clone(), vk: quarter.vk.clone() };
+    assert!(conformance::verify(&crossed, &instance.pre, &narg).is_err(), "a rate-1/4 key under the rate-1/16 type");
+    let words = &instance.words[0].1;
+    assert!(BinaryWhir::<Sixteenth>::commit(&quarter.pk, SlotInput::new(SlotId(0), Carriers::Borrowed(words))).is_err());
+}
+
+/// Every role a layout admits has its own code (J10.3's `role_code`, which the layout digest binds, and the byte a
+/// precommitment's encoding and OOD domain carry): a precompile index of more than seven bits, whose code `0x80 | i`
+/// would be precompile i - 128's, is refused by the layout.
+#[test]
+fn every_admitted_role_has_its_own_code() {
+    let spec = |role| SlotSpec { role, ..slot(1, Role::Trace, Lifetime::Proof) };
+    let mut roles = vec![Role::Trace, Role::UntrustedAdvice, Role::TrustedAdvice, Role::Program];
+    roles.extend((0..0x80).map(Role::Precompile));
+    let codes: std::collections::BTreeSet<u8> = roles.iter().map(|&r| crate::pcs::role_code(r)).collect();
+    assert_eq!(codes.len(), roles.len());
+    assert!(roles.iter().all(|&r| role_byte(r) == crate::pcs::role_code(r)));
+    assert!(Layout::new(vec![spec(Role::Precompile(0x7f))]).is_ok());
+    for index in [0x80, 0x81, 0xff] {
+        assert!(Layout::new(vec![spec(Role::Precompile(index))]).is_err(), "precompile {index}");
+    }
+}
+
+/// Key construction checks the whole derived schedule and its sites, not only the pinned query phases: a derivation
+/// that kept the phases but folded differently (the last fold 3 instead of 4, one more variable in the clear, at
+/// 2^26), moved a round's rate, or priced a site above 2^-128 is refused by the check every
+/// `Geometry::new` ends with. Every certified row passes it.
+#[test]
+fn key_construction_checks_the_whole_schedule() {
+    for profile in Profile::CERTIFIED {
+        for log in params::CERTIFIED_LOGS {
+            assert!(Geometry::new(log, profile).is_ok(), "{} 2^{log}", profile.tag);
+        }
+    }
+    let g = Geometry::new(26, Profile::QUARTER).unwrap();
+    assert!(g.clone().admitted().is_ok());
+    let mut refolded = g.clone();
+    *refolded.folds.last_mut().unwrap() -= 1;
+    refolded.final_vars += 1;
+    assert!(refolded.admitted().is_err(), "a last fold of 3");
+    let mut rerated = g.clone();
+    rerated.rounds[1].log_inv_rate += 1;
+    assert!(rerated.admitted().is_err(), "a round at another rate");
+    let mut fewer = g.clone();
+    fewer.rounds[0].queries -= 2;
+    assert!(fewer.admitted().is_err(), "a query phase below 2^-128");
+    let mut lost = g;
+    lost.final_vars -= 1;
+    assert!(lost.admitted().is_err(), "a variable lost between the folds and the final polynomial");
+}
+
+/// The ledger and the identity are the keys': `Pcs::sites` and `Pcs::identity` derive the geometries from the layout,
+/// as the key constructors do, so a parameter object whose public `slots` no longer match its `layout` cannot report
+/// another row's sites or identity than the key it builds.
+#[test]
+fn sites_and_identity_follow_the_layout() {
+    let env = KeyEnv { scratch: &scratch() };
+    let large = BinaryWhir::<Quarter>::params(&Layout::trace(32)).unwrap();
+    let mut stale = BinaryWhir::<Quarter>::params(&Layout::trace(15)).unwrap();
+    stale.layout = large.layout.clone();
+    let count = |p: &WhirParams| BinaryWhir::<Quarter>::sites(p, &env).unwrap().len();
+    assert_eq!(count(&stale), count(&large), "the sites of the 2^32 row the key would use");
+    assert_eq!(BinaryWhir::<Quarter>::identity(&stale).unwrap(), BinaryWhir::<Quarter>::identity(&large).unwrap());
+    assert_eq!(BinaryWhir::<Quarter>::verifier_key(&stale, &env).unwrap().identity(), BinaryWhir::<Quarter>::identity(&stale).unwrap());
+}
+
+/// The Johnson list size is priced only where its formula is defined: the constant code (dimension 1, ρ₋ = 0) is
+/// refused instead of read as an infinite list cast to `u64::MAX`; the round-0 code at rate 1/4 has ℓ₀ = 39.
+#[test]
+fn the_list_formula_refuses_the_constant_code() {
+    assert!(sites::code(2, 0).is_err());
+    assert_eq!(sites::code(18, 16).unwrap().list, 39);
 }
