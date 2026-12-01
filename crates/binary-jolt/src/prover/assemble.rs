@@ -11,7 +11,7 @@ use super::circuit::CircuitsJ;
 use super::exec::{CycleJ, RunJ, WindowRam};
 use crate::router::kind1::FetchTable;
 pub use super::honest::RunFacts;
-use super::honest::{entry_ram, run_streamed, run_with, Setup};
+use super::honest::{entry_ram, run_with_trace, Setup};
 use super::keygen::{program_key, program_key_committed, program_record_with, runtime_bytes, KeygenOptions};
 use super::params::{Backend, ProgramKey, ProgramMode, ProgramRecord, ProofParams};
 use super::program_slot::{image_and_ram_w, CommittedProgram, ProgramPublic, ProgramWitness};
@@ -167,9 +167,9 @@ impl<B: Pcs> Preprocessed<B> {
     }
 }
 
-/// The parts of a record's run under its key and table; `committed` is the program slot in committed mode. The run's
-/// cycles are never stored (G5's M4): a first pass of the run gives its facts (n, L, ℓ, d_U, the outputs), which fix
-/// the circuits and the planes' size; a second pass streams the same cycles into the witness that reads them
+/// Build the parts of a record's run under its key and table. `committed` supplies the program slot.
+/// Jolt executes the guest once. A first pass over its trace gives n, L, ℓ, d_U and the outputs. A second pass
+/// expands the same recorded instructions into the sized witness
 /// ([`RunWitnessBuilder`]). `stored` builds from the stored run instead and returns it (the tests' oracle).
 fn parts_of<B: Pcs>(
     record: &ProgramRecord,
@@ -197,14 +197,16 @@ fn parts_of<B: Pcs>(
     let regions = |p| super::testkit::honest::regions(layout, text, l_hi, p);
     // Measurement scopes (`crate::measure`, I1-20; nothing when off): the witness's phases, by time and memory.
     let m = crate::measure::scope("parts.honest_run", None);
+    let mut trace = super::guest_trace::GuestTrace::generate(record, fixture, &table, 1usize << key.n_max)?;
     let (mut facts, run) = if stored {
-        let h = run_with(&setup, &table, regions, fixture).map_err(s("honest run"))?;
-        (RunFacts::of(&h), Some(h.run))
+        let (facts, run) = super::honest::collect_run(&setup, &table, regions, fixture, Some(&mut trace.reader()?)).map_err(s("honest run"))?;
+        (facts, Some(run))
     } else {
         // The first pass: the facts only (J2's digest, if asked for, is the witness pass's).
-        (run_streamed(&setup, &table, regions, fixture, false, |_| {}).map_err(s("honest run"))?, None)
+        (run_with_trace(&setup, &table, regions, fixture, false, Some(&mut trace.reader()?), |_| {}).map_err(s("honest run"))?, None)
     };
     m.end(None);
+    trace.check_outcome(&facts)?;
     let statement = JoltStatement {
         inputs: fixture.input.clone(),
         outputs: facts.outputs.clone(),
@@ -223,10 +225,10 @@ fn parts_of<B: Pcs>(
     let RunWitness { cpu, mplanes, tau, ram_w } = match &run {
         Some(run) => RunWitness::of_cycles(&circuits, &table, &run.cycles, facts.l, &entry)?,
         None => {
-            // The second pass: the executor is deterministic, so the same cycles, checked by the same facts (and J2's
-            // digest when asked for); the builder takes them on its own thread as the executor runs ([`pipelined`]).
+            // Replay the recorded guest trace into the sized witness builder.
             let built = RunWitnessBuilder::new(&circuits, &table, facts.n, facts.l);
-            let (again, built) = pipelined(built, |sink| run_streamed(&setup, &table, regions, fixture, opts.j2_digest, sink));
+            let mut replay = trace.reader()?;
+            let (again, built) = pipelined(built, |sink| run_with_trace(&setup, &table, regions, fixture, opts.j2_digest, Some(&mut replay), sink));
             let mut again = again.map_err(s("honest run (witness pass)"))?;
             let digest = again.digest.take();
             if again != facts {

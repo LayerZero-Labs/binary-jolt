@@ -85,7 +85,10 @@ fn keyed(elf: Vec<u8>, p: &Program) -> (ProgramRecord, ProgramKey, TableJ) {
         mode: ProgramMode::Full,
         n_max: 22,
     };
-    let table = TableJ::build_elf(&elf, &record, &providers()).expect("the table");
+    let mut templates = providers();
+    templates.push(&binary_jolt::prover::templates::atomic::Atomics);
+    templates.push(&binary_jolt::prover::templates::traps::Traps);
+    let table = TableJ::build_elf(&elf, &record, &templates).expect("the table");
     let key = ProgramKey {
         mode: ProgramMode::Full,
         image_digest: None,
@@ -298,6 +301,26 @@ fn sdk_elf_at(body: impl Fn(&Program) -> Vec<u32>) -> (Vec<u8>, Program) {
     let (bytes, q) = sdk_elf(&body(&p));
     assert_eq!(q.layout.heap_end, p.layout.heap_end, "the body's length does not depend on the layout");
     (bytes, q)
+}
+
+#[test]
+fn upstream_atomic_and_csr_results_reach_the_witness() {
+    let (elf, program) = sdk_elf_at(|p| {
+        let addr = (p.layout.heap_end - 8) & !7;
+        let mut words = store_at(addr, 7); // x13 = 7, x14 = the aligned address
+        words.extend([
+            r(0x2f, 3, 0, 15, 14, 13), // amoadd.d x15,x13,(x14): old 7, memory 14
+            i(0x73, 1, 0, 15, 0x340), // csrrw x0,mscratch,x15
+            i(0x73, 2, 7, 0, 0x340),  // csrrs x7,mscratch,x0
+            i(0x03, 3, 15, 14, 0),    // ld x15,0(x14)
+            r(0x33, 0, 0, 7, 7, 15), // add x7,x7,x15
+        ]);
+        words
+    });
+    let (record, key, table) = keyed(elf, &program);
+    let result = run(&record, &key, &table, &none(), opts()).unwrap();
+    assert_eq!(u64::from_le_bytes(result.honest.outputs[..8].try_into().unwrap()), 21);
+    assert_eq!(result.honest.outputs, j2_run(&program, &none()).1);
 }
 
 /// J2 on the ELF: its run's result, its outputs (padded to the output region) and its whole tape.

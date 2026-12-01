@@ -31,6 +31,7 @@ pub mod assemble;
 pub mod circuit;
 pub mod e2e;
 pub mod exec;
+mod guest_trace;
 pub mod frontend;
 pub mod honest;
 pub mod keygen;
