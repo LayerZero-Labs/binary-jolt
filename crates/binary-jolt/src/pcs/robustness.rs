@@ -14,7 +14,6 @@
 use super::conformance::{self, Keys};
 use super::seam;
 use super::*;
-use rayon::prelude::*;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
 /// One mutated proof: what was done, and the bytes.
@@ -92,7 +91,12 @@ fn cases(narg: &[u8], sizes: &Sizes) -> Vec<Case> {
     out
 }
 
-/// Runs every case against `B`'s verifier; returns the cases that panicked or were accepted.
+/// Runs every case against `B`'s verifier; returns the cases that panicked, were accepted, or took over a minute to
+/// reject.
+///
+/// The cases run on plain threads, not as rayon jobs: a rayon job that waits inside the verifier's own parallel work
+/// runs other queued jobs meanwhile, so a timer around a case that is itself a rayon job also counts the other cases it
+/// ran, and every case of a large batch would read about as long as the whole batch.
 struct Fuzz<'a>(&'a std::path::Path);
 
 impl WithBackend for Fuzz<'_> {
@@ -105,30 +109,43 @@ impl WithBackend for Fuzz<'_> {
         let public = f.public(&pm);
         seam::verify::<B>(&keys.vk, &public, &narg).expect("the honest proof verifies");
         let all = cases(&narg, &sizes);
-        let bad: Vec<String> = all
-            .par_iter()
-            .flat_map_iter(|case| {
-                let mut bad = Vec::new();
-                let t = std::time::Instant::now();
-                match catch_unwind(AssertUnwindSafe(|| seam::verify::<B>(&keys.vk, &public, &case.narg))) {
-                    Err(panic) => {
-                        let message = panic
-                            .downcast_ref::<String>()
-                            .cloned()
-                            .or_else(|| panic.downcast_ref::<&str>().map(|s| s.to_string()))
-                            .unwrap_or_default();
-                        bad.push(format!("{}: {}: panicked: {message}", B::ID, case.what));
-                    }
-                    Ok(Ok(_)) => bad.push(format!("{}: {}: accepted", B::ID, case.what)),
-                    Ok(Err(_)) => {}
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
+        let check = |case: &Case| {
+            let mut bad = Vec::new();
+            let t = std::time::Instant::now();
+            match catch_unwind(AssertUnwindSafe(|| seam::verify::<B>(&keys.vk, &public, &case.narg))) {
+                Err(panic) => {
+                    let message = panic
+                        .downcast_ref::<String>()
+                        .cloned()
+                        .or_else(|| panic.downcast_ref::<&str>().map(|s| s.to_string()))
+                        .unwrap_or_default();
+                    bad.push(format!("{}: {}: panicked: {message}", B::ID, case.what));
                 }
-                let seconds = t.elapsed().as_secs_f64();
-                if seconds > 60.0 {
-                    bad.push(format!("{}: {}: {seconds:.1} s to reject", B::ID, case.what));
-                }
-                bad
-            })
-            .collect();
+                Ok(Ok(_)) => bad.push(format!("{}: {}: accepted", B::ID, case.what)),
+                Ok(Err(_)) => {}
+            }
+            let seconds = t.elapsed().as_secs_f64();
+            if seconds > 60.0 {
+                bad.push(format!("{}: {}: {seconds:.1} s to reject", B::ID, case.what));
+            }
+            bad
+        };
+        let bad: Vec<String> = std::thread::scope(|scope| {
+            let workers: Vec<_> = (0..threads)
+                .map(|_| {
+                    scope.spawn(|| {
+                        let mut bad = Vec::new();
+                        while let Some(case) = all.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                            bad.extend(check(case));
+                        }
+                        bad
+                    })
+                })
+                .collect();
+            workers.into_iter().flat_map(|worker| worker.join().expect("a case worker")).collect()
+        });
         (all.len(), bad)
     }
 }
