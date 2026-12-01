@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Fiat-Shamir ledger of the Jolt-compatible parameter set (kinds 0 and 1; the Jolt-compatibility specification).
 
-Extends the RV64IMAC protocol's ledger site by site: Shout on the halfword code table of 2^w_f rows, Next and the
-boundary with D.pc_hi, Mosaic's alpha and rounds on the kind-1 layout of G, the per-slot Mosaics of the committed
-program and trusted-advice slots, the RAM size L, and the EEI registry sites (the register Twist's seventh address
-round, the region check's rho_z, the final-RAM point). Everything else is the RV64IMAC protocol's, site for site
-(asserted). Self-checks: every site and every squeeze run within 2^-128 per query on the grid of `check_grid`; the
+Kind 1's sites, built site by site on the base: ledger_rv64imac.frontend_sites, the separate stage order (J13.2: every
+reduction with its own cycle rounds, the tree merges, Trees M after DL-B) at the RV64IMAC protocol's table sizes. Kind 1
+changes Shout to the halfword code table of 2^w_f rows, Next and the boundary to D.pc_hi, Mosaic's alpha and rounds to
+the kind-1 layout of G, adds the per-slot Mosaics of the committed program and trusted-advice slots, the RAM size L,
+and the EEI registry sites (the register Twist's seventh address round, the region check's rho_z, the final-RAM point).
+Everything else is the base's, site for site (asserted). Kind 0 has the RV64IMAC protocol's sites
+(ledger_rv64imac_shared.py, README 5.9's order); this ledger does not enumerate them. Self-checks: every site and every squeeze run within 2^-128 per query on the grid of `check_grid`; the
 closed forms of `delta_closed_form`; G's layout packing; the ordered claim lists of J13.3; every imported WHIR and
 flock row (every site recomputed, every squeeze run at most 2^-129 per query by row_runs); WHIR's per-role parameter
 set R (J10.3: its rows from the two WHIR exports, its protocol digest, and its layouts' totals).
@@ -34,7 +36,7 @@ K_LOG2 = 128
 W_F_MIN, W_F_MAX = 8, 29          # code-table index width (J9.1): rows 2^w_f, w_pc = w_f + 1 <= 30
 PUBLIC_W_F_MAX = 15               # B5: the verifier-rebuilt table only up to 2^15 rows (the RV64IMAC protocol's 2^16 byte rows)
 L_MIN, L_MAX = 17, 32             # RAM size range (J14: L >= 17): Trees A's RAM group has D = 32
-RV64IMAC_SHOUT_ROUNDS, RV64IMAC_SHOUT_LEAVES, RV64IMAC_SHOUT_D = 16, 16, 16
+RV64IMAC_SHOUT_ROUNDS, RV64IMAC_SHOUT_LEAVES, RV64IMAC_SHOUT_D = 16, 16, 16  # the base's (the RV64IMAC table sizes)
 RV64IMAC_RAM_L = 20
 AKITA_ROW_MIN = 18                # smallest certified Akita row (certified-rows.json)
 SLOT_CHUNK_BITS = 7               # a carrier is 128 bits
@@ -102,7 +104,7 @@ def tree_loss(d_log, n):
 
 def frontend_sites(n, l=0, P=0, lp=0, w_f=15, L=RV64IMAC_RAM_L, program=None, ta=None, u_log_bits=None, extra=(),
                    r1=None, registry=None):
-    """The Jolt-mode frontend sites (the program part plus L), from rv64imac.frontend_sites(n, l, P, lp).
+    """The Jolt-mode frontend sites (the program part plus L), from the base rv64imac.frontend_sites(n, l, P, lp) (J13.2's order).
 
     program: None (public table, w_f <= 15) or (n_P, m_P): the committed program slot's variable count (log2 of its
     padded bits) and its claim count. ta: None or (n_T, m_T) for the trusted-advice slot (the EEI's claims)."""
@@ -173,9 +175,9 @@ def frontend_sites(n, l=0, P=0, lp=0, w_f=15, L=RV64IMAC_RAM_L, program=None, ta
             site["multiplicity"] = lay["n_G"]
             seen["rounds"] += 1
         lg.sites.append(site)
-    assert seen["tree"] == 3 * 4, seen                    # The RV64IMAC protocol's D = 16 group: 4 layers x (gamma, rounds, sigma)
+    assert seen["tree"] == 3 * 4, seen                    # The base's D = 16 group: 4 layers x (gamma, rounds, sigma)
     assert all(seen[k] == 1 for k in ("mu", "boundary", "shout", "alpha", "rounds", "ram")), seen
-    assert seen["ramtree"] == 3 * 5, seen                 # The RV64IMAC protocol's D = 32 group: 5 layers
+    assert seen["ramtree"] == 3 * 5, seen                 # The base's D = 32 group: 5 layers
     a_deltas(lg, n, l, P, lp, None if registry is None else dict(registry, L=L))
     c_deltas(lg, n, l, P, lp)
     for name, slot in (("7.4 program slot Mosaic", program), ("7.4 trusted-advice slot Mosaic", ta)):
@@ -197,13 +199,13 @@ def a_deltas(lg, n, l, P, lp, registry=None):
     """the EEI's sites, as J6.5 and J8.4 state them; None keeps the program part
     figures alone. With a registry dict (final_ram_window_log = v, the output block B_o of 2^v words, J6.4):
     - register Twist K = 128: 7 address rounds (the RV64IMAC protocol: 6); Trees B keep D = 8 (7 leaves); DL-C's gamma takes
-      5 Z_b + 3 x 7 leaves = 26 claims (the RV64IMAC protocol: 23); DL-A's gamma takes RAM Twist's acc_ld, acc_st claims (+2; J6.3;
+      5 Z_b + 3 x 7 leaves = 26 claims (the base: 23); DL-A's gamma takes RAM Twist's acc_ld, acc_st claims (+2; J6.3;
       elements only);
     - RAM Twist step 1 (J6.3, J6.5): the zero-check point rho_z in K^n (loss n), then gamma in K^4, back to back: one
       squeeze run of loss n + 1, so rho_z grinds ceil(log2(n + 1)) bits (J13.3's rule);
     - RAM Twist step 2 (J6.4, J6.5): the final-RAM point (r_f, r_o) in K^(v + 6) (loss v + 6), then the Val beta in
       K^3 (the RV64IMAC protocol: K^2), back to back: one run of loss v + 7, so (r_f, r_o) grinds ceil(log2(v + 7)) bits; the Val
-      rounds are the RV64IMAC protocol's (the final-RAM term joins them, degree 2 <= 3);
+      rounds are the base's (the final-RAM term joins them, degree 2 <= 3);
     - Trees A: the final-RAM RA claim is a second tree in the D = 32 group (gamma and sigma have 2 elements);
     - Mosaic: Inc_ram(r_o || r') one more claim; U's claims replace the RV64IMAC protocol's PI claims (elements only)."""
     if registry is None:
@@ -253,7 +255,7 @@ def c_deltas(lg, n, l, P, lp):
 
 
 def delta_closed_form(n, l, P, lp, w_f, L, program, ta, u_log_bits=None, extra=()):
-    """sigma_L(the Jolt mode, the program part) - sigma_L(the RV64IMAC protocol) at the same (n, l, P, lp), in closed form (B10)."""
+    """sigma_L(the Jolt mode, the program part) - sigma_L(the base) at the same (n, l, P, lp), in closed form (B10)."""
     d_s = rv64m.ceil_log2(shout_tree_d(w_f))
     dg = layout(n, l, lp, w_f + 1, u_log_bits, extra)["n_G"] - rv64imac.layout(n, l, lp)["n_G"]
     d_l = rv64m.ceil_log2(L)
@@ -267,7 +269,7 @@ def delta_closed_form(n, l, P, lp, w_f, L, program, ta, u_log_bits=None, extra=(
 
 
 def grinding_delta(n, l, lp, w_f, L, program, ta, u_log_bits=None, extra=()):
-    """Sites with >= 1 grinding bit, Jolt-mode (the program part) minus the RV64IMAC protocol."""
+    """Sites with >= 1 grinding bit, Jolt-mode (the program part) minus the base."""
     d_s = rv64m.ceil_log2(shout_tree_d(w_f))
     rounds = lambda d: d * n + d * (d - 1) // 2 + d          # noqa: E731  tree rounds + sigma sites (1 bit)
     dg = layout(n, l, lp, w_f + 1, u_log_bits, extra)["n_G"] - rv64imac.layout(n, l, lp)["n_G"]
@@ -280,7 +282,7 @@ def grinding_delta(n, l, lp, w_f, L, program, ta, u_log_bits=None, extra=()):
 
 
 def check_against_rv64imac(n, l, P, lp, w_f, L, program, ta, u_log_bits=None):
-    """Site for site: the Jolt mode = RV64IMAC outside the changed sites; sigma_L and the grinding count by the closed forms."""
+    """Site for site: the Jolt mode = the base outside the changed sites; sigma_L and the grinding count by the closed forms."""
     old = rv64imac.frontend_sites(n, l, P=P, lp=lp)
     new = frontend_sites(n, l, P, lp, w_f, L, program, ta, u_log_bits)
     keep = lambda s: not (s["stage"] in ("Shout tree", "7.4 program slot Mosaic", "7.4 trusted-advice slot Mosaic")  # noqa: E731
@@ -298,7 +300,7 @@ def check_against_rv64imac(n, l, P, lp, w_f, L, program, ta, u_log_bits=None):
                ("5.8 Shout", "address rounds"), ("7.2 Mosaic", "alpha")}
     allowed |= {(s["stage"], s["role"]) for s in old.sites if s["stage"] == "7.2 Mosaic"}
     assert changed <= allowed, (changed - allowed)
-    # The M and BitZ sites are the RV64IMAC protocol's verbatim (ledger_rv64imac's profile-range check carries over).
+    # The M and BitZ sites are the base's verbatim (ledger_rv64imac's profile-range check carries over).
     m_old = [s for s in old.sites if s["stage"].startswith(("M", "DL-M", "Trees M", "IntMul")) or "BitZ" in s["stage"]]
     m_new = [s for s in new.sites if s["stage"].startswith(("M", "DL-M", "Trees M", "IntMul")) or "BitZ" in s["stage"]]
     assert m_old == m_new
@@ -388,7 +390,7 @@ def check_grid():
         return out
 
     # (a) every w_f in [W_F_MIN, W_F_MAX], every slot case, every n, L in {17, 20, 32} (the ends of J14's range):
-    #     P = 0 and the full set at l in {1, n - 5, n - 1} (the M stages are the RV64IMAC protocol's verbatim, asserted in (b)).
+    #     P = 0 and the full set at l in {1, n - 5, n - 1} (the M stages are the base's verbatim, asserted in (b)).
     for w_f in range(W_F_MIN, W_F_MAX + 1):
         for program, ta in slot_cases(w_f):
             for n in range(9, 33):
@@ -397,7 +399,7 @@ def check_grid():
                     for l in sorted({1, max(1, n - 5), n - 1}):
                         one(n, l, FULL, 0, w_f, L, program, ta)
     # (b) every operation-set class and every l, and design C (every l', l in {L_MIN, n - 2, n - 1}), at
-    #     w_f in {15, 21, 29}, with the RV64IMAC protocol's site-for-site check (which also asserts the M and BitZ sites verbatim).
+    #     w_f in {15, 21, 29}, with the base's site-for-site check (which also asserts the M and BitZ sites verbatim).
     for w_f in (15, 21, 29):
         for program, ta in slot_cases(w_f, full=False):
             for n in range(9, 33):
@@ -441,7 +443,8 @@ def check_grid():
 
 
 def check_rv64imac_shape():
-    """The RV64IMAC-sized table: w_f = 15 (2^15 halfword rows = the RV64IMAC protocol's 2^16 byte PCs), public, L = 20: two sites differ."""
+    """The RV64IMAC-sized table: w_f = 15 (2^15 halfword rows = the RV64IMAC protocol's 2^16 byte PCs), public, L = 20: two sites
+    differ from the base's."""
     for n in range(9, 33):
         for l, P in [(0, 0)] + [(l, FULL) for l in range(1, n)]:
             old, new = rv64imac.frontend_sites(n, l, P=P), frontend_sites(n, l, P, 0, 15)
@@ -449,7 +452,7 @@ def check_rv64imac_shape():
             assert len(old.sites) == len(new.sites) and diff == [("5.8 Shout", "address rounds"), ("7.2 Mosaic", "alpha")], diff
             assert bitz.summary(new)["sigma_L"] == bitz.summary(old)["sigma_L"] - 2
             # with the EEI's mandatory sites (the register Twist's seventh round, rho_z, the
-            # final-RAM point) kind 1 at this table is the RV64IMAC protocol's sigma_L + n + v + 6 (A's n + v + 8, minus the 2).
+            # final-RAM point) kind 1 at this table is the base's sigma_L + n + v + 6 (A's n + v + 8, minus the 2).
             for v in (1, 4, 12):
                 reg = dict(A_REGISTRY, final_ram_window_log=v)
                 full = frontend_sites(n, l, P, 0, 15, registry=reg)
@@ -1005,7 +1008,7 @@ def main():
     forms_a = closed_forms(reg)
     tables = load_backends()
     backends = backend_rows(pcs, tables)
-    out = dict(version="the Jolt mode: RV64IMAC (ledger_rv64imac.py) with the halfword code table of 2^w_f rows "
+    out = dict(version="the Jolt mode: the base (ledger_rv64imac.py, J13.2's order at the RV64IMAC table sizes) with the halfword code table of 2^w_f rows "
                        "(Shout w_f address rounds, D_S = 2^ceil(log2 w_f)), the PC as D.pc + D.pc_hi, the committed "
                        "program slot and the trusted-advice slot reduced by per-slot Mosaics, the RAM size L, and the "
                        "Jolt-mode layout of G. The EEI registry sites: J6.5 and J8.4, in the entries marked registry; the "
@@ -1050,7 +1053,7 @@ def main():
     with open(os.path.join(sec, "gen-jolt-totals.tex"), "w") as fh:
         fh.write("% generated by the kind-1 ledger script (+ EEI: with the EEI registry sites); do not edit\n"
                  "\\begin{tabular}{lrrrrrrrrrrrr}\n\\toprule\n"
-                 "shape & $n$ & $\\ell$ & $w_f$ & $L$ & $\\Sigma L$ (RV64IMAC) & $\\Sigma L$ (kind 1) & $n_G$ (RV64IMAC) & $n_G$ (kind 1) & "
+                 "shape & $n$ & $\\ell$ & $w_f$ & $L$ & $\\Sigma L$ (base) & $\\Sigma L$ (kind 1) & $n_G$ (base) & $n_G$ (kind 1) & "
                  "$\\log N_P$ & $\\log N_T$ & frontend error & with Akita\\\\\n\\midrule\n" + "\n".join(rows) +
                  "\n\\bottomrule\n\\end{tabular}\n")
     head = dict(vsxRuns=f'{grid["runs_checked"]:,}', vsxConfigs=f'{grid["configurations"]:,}',
@@ -1144,7 +1147,7 @@ def check_quotes(out):
         os.path.join("specs", "binary-jolt", "jolt", "J13-fs.md"): [
             f'**{f["point1"]["a"]}n + {f["point1"]["c"]}**', f'**{fa["point1"]["a"]}n + {fa["point1"]["c"]}**',
             f'**{f["point2"]["a"]}n + {f["point2"]["c"]}**', f'**{fa["point2"]["a"]}n + {fa["point2"]["c"]}**',
-            f'ΣL = {point1_n24["summary"]["sigma_L"]}', f'(the RV64IMAC protocol: {point1_n24["rv64imac"]["sigma_L"]};',
+            f'ΣL = {point1_n24["summary"]["sigma_L"]}', f'(the base: {point1_n24["rv64imac"]["sigma_L"]};',
             f'{point1_n24a["summary"]["sigma_L"]} with A\'s sites',
             f'2^{point1_n24["summary"]["interactive_error_log2"]:.2f}', f'2^{point1_n24a["summary"]["interactive_error_log2"]:.2f}',
             f'2^{point1_n24["combined_interactive_log2"]:.2f}',

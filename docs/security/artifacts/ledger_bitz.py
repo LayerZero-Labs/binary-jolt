@@ -20,8 +20,8 @@ sigma_L / 2^128 + kappa_0.
 Self-checks (asserted): the non-M part and P = 0 are the M extension's site for site; for every nonempty P (the 5 classes of
 the M extension) and n = 9..32, l = 1..n-1: every site and every run within the per-query target (exactly, per challenge
 set); the same for every admitted r1 (bitz::Profile::R1_RANGE = 12..=20, bitz.md M12'); for 17 <= n <= 32 the
-closed forms below and 22 multi-site runs, 21 for 9 <= n <= 16, 16 for P = 0; bitz.md quotes the closed form,
-run counts, totals and the kappa_0 of the admitted range's ends.
+closed forms below and 22 multi-site runs, 21 for 9 <= n <= 16, 16 for P = 0 (in this ledger's stage order); bitz.md
+quotes the order-independent figures (kappa_0 and seed grinding, the admitted range's ends, design C's pair stage).
 
 Output: ledger-bitz.json (its TeX tables are no longer part of the report).
 """
@@ -542,25 +542,25 @@ def check_quotes(h):
     """bitz.md's quotes of this ledger's figures, verbatim.
 
     The spec gives current values only. The figures of this ledger that hold unchanged in the RV64IMAC protocol are
-    quoted below. The superseded ones are quoted nowhere, and the spec gives the current values from ledger-rv64imac.json:
+    quoted below. The superseded ones are quoted nowhere, and the spec gives the current values from ledger-rv64imac-shared.json:
     - the closed form (vbzCf*), ΣL at (22, 20) (vbzSigmaTT) and the n = 12 totals (vbzSmall*): M13′ gives the RV64IMAC
-      protocol's closed forms and ΣL = 4450 at (22, 20) (as rv64imac.md C7 does, where ledger_rv64imac.py checks them);
+      protocol's closed forms and ΣL at (22, 20) (as rv64imac.md C7 does, where ledger_rv64imac_shared.py checks them);
     - the costs at ℓ = 31 without the t rule (vbzMaxS, vbzMaxExps, vbzMaxFoldMiB, vbzMaxElems, vbzMaxMiB): M12′'s t
       rule bounds the folds (s ≤ 13 up to 2^36 bits), and rv64imac.md C7 gives the largest stages' words;
     - the runs checked over the admitted r₁ (vbzRangeRuns): M12′ gives the count with the t rule;
     - the M extension's error beside κ₀ (vbzErrThreeThree): M13′ states the current error only;
-    - design C's ΣL and its error at bignum-mul's shape (vbcSigmaBig, vbcSigmaErrBig): M16.5 gives the closed form.
+    - design C's ΣL and its error at bignum-mul's shape (vbcSigmaBig, vbcSigmaErrBig): M16.5 gives the closed form;
+    - the multi-site run counts (vbzRuns, vbzRunsSmall, vbcRuns, vbcRunsSmall) depend on the stage order: M13′ and M16.5
+      give the RV64IMAC protocol's (README 5.9), which ledger_rv64imac_shared.py checks.
     """
     with open(os.path.join(HERE, "..", "..", "..", "specs", "binary-jolt", "bitz.md"), encoding="utf-8") as f:
         text = f.read()
-    for q in [f"**{h['vbzRuns']}** multi-site runs for 17 ≤ n ≤ 32", f"**{h['vbzRunsSmall']}** for 9 ≤ n ≤ 16",
-              f"κ₀ = 2^{h['vbzKappaSeventeen']}, so the seed grinds {h['vbzSeedGrindSeventeen']} bits",
+    for q in [f"κ₀ = 2^{h['vbzKappaSeventeen']}, so the seed grinds {h['vbzSeedGrindSeventeen']} bits",
               f"At t = 16 (ℓ = 8): 2^{h['vbzKappaSixteen']}, {h['vbzSeedGrindSixteen']} bits",
               f"r₁ ∈ [{h['vbzRangeLo']}, {h['vbzRangeHi']}]",
               f"r₁ = {h['vbzRangeLo']}: κ₀ = 2^{h['vbzKappaRangeLo']}, {h['vbzSeedRangeLo']} grinding bits",
               f"r₁ = {h['vbzRangeHi']}: κ₀ = 2^{h['vbzKappaRangeHi']}, {h['vbzSeedRangeHi']} grinding bits",
               # M16 (design C)
-              f"**{h['vbcRuns']}** multi-site runs for 17 ≤ n ≤ 32 and **{h['vbcRunsSmall']}** for\n9 ≤ n ≤ 16",
               f"**{h['vbcPairA']}ℓ′ − {h['vbcPairB']}** at t = 17",
               f"interactive error is 2^{h['vbcErrBig']}",
               f"n_G = {h['vbcNgBig']} and N = 2^{h['vbcLogNBig']}",

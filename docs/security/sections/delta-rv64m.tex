@@ -18,7 +18,7 @@ with $E$ as its row weight (Lemmas~\ref{lem:mrouter}, \ref{lem:mcover}; M~M7, M~
 inside DL-B's sumcheck}: one $\gamma$ site for both claim lists, $n$ joint rounds of degree 3, DL-B's sent values
 supply the Router's $\mathrm{rv1}$ and $\mathrm{rv2}$, the Router adds $D.\mathrm{rest0}$, $\mathrm{wv}$ and
 $\mathrm{rom3}$, and the $\kappa$ sites are DL-B's $\kappa_7,\kappa_6$ and $\kappa_4$ (Lemma~\ref{lem:dlbrouter};
-M~M7, M~M11); the Router and Trees~M run after DL-A. None of the three adds committed data or a PCS instance.
+M~M7, M~M11); the Router runs after DL-A, inside DL-B. None of the three adds committed data or a PCS instance.
 
 \subsection{Overview}
 
@@ -339,10 +339,11 @@ itself; the binding makes a proof for another operation set fail from the first 
 
 \begin{theorem}[Frontend segment with the M extension]\label{thm:frontend-m}
 Fix any bit table $G$ of the shape for $(n,\ell,P)$ with $R^{\mathrm M}_\app(G)$ false, and the public statement.
-In the stage order of M~M11 (with stages 5a--5d and the Router's part of stages 10 and 10a absent for $P=0$)
+In the stage order of M~M11 (with M-Spartan, the product relation, DL-M1, DL-M2, the Router's part of DL-B and Trees~M
+absent for $P=0$)
 with the routing of R~5.0, the frontend
 satisfies the hypotheses of Lemma~\ref{lem:defect} with the per-site losses of the ledger, those of the product stage
-(stage~5b) being BitZ's (Section~\ref{sec:bitz}). Its interactive error is at most
+(the product relation) being BitZ's (Section~\ref{sec:bitz}). Its interactive error is at most
 $\kappa_0+\Sigma L(n,\ell,P)/2^{128}$, where $\kappa_0$ is the product stage's projection error
 (Lemma~\ref{lem:bz-round1}; with a pair table, plus the pair stage's, Proposition~\ref{prop:bc-pairs}; none for
 $P=0$) and $\Sigma L$ is the sum of the per-site losses without $\kappa_0$; and in the ROM (B2) of

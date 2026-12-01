@@ -1,5 +1,5 @@
 {
- "version": "RV64IMAC RV64IMAC: BitZ (ledger_bitz.py) with Shout on pc[0:16] (16 address rounds), the register Twist on 64 cells (6 address rounds), DL-C's 23 claims, Mosaic's 72 CPU claims and the 232-bit committed layout",
+ "version": "the separate stage order with the RV64IMAC CPU shape (kind 1's base; ledger_rv64imac_shared.py derives the RV64IMAC protocol's order from it): BitZ (ledger_bitz.py) with Shout on pc[0:16] (16 address rounds), the register Twist on 64 cells (6 address rounds), DL-C's 23 claims, Mosaic's 72 CPU claims and the 232-bit committed layout",
  "target": "per-query rate L_run/(|C| 2^gate) <= 2^-128 for every squeeze run (|C| = 2^128 over K, p over F_p)",
  "changes": {
   "shout_address_rounds": [

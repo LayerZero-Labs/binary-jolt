@@ -1,13 +1,21 @@
 #!/usr/bin/env python3
-"""T79 RV64IMAC Fiat-Shamir ledger: RV64IMAC (specs/binary-jolt/rv64imac.md) on top of BitZ.
+"""Fiat-Shamir sites of the separate stage order with the RV64IMAC CPU shape (specs/binary-jolt/rv64imac.md) on top of BitZ.
+
+frontend_sites below enumerates the separate stage order: every reduction with its own cycle rounds (Next, the shift,
+load and store Routers, the bitwise layer in DL-A), CPU Spartan and M-Spartan apart, DL-M1 and DL-M2 as stages of
+their own, the tree merges and groups by ascending D, Trees M after DL-B. It is kind 1's base (ledger_jolt.py,
+specs/binary-jolt/jolt/J13-fs.md J13.2, J13.3) and the base from which ledger_rv64imac_shared.py derives the RV64IMAC
+protocol's order (README 5.9) and its ledger. The paper's RV64IMAC section (sections/delta-rv64imac.tex) analyses this
+order, so the generated tables written here (gen-rv64imac-*.tex) are its figures.
 
 The BitZ ledger (ledger_bitz.py, imported unchanged, with the M extension's ledger_rv64m.py under it) enumerates every frontend
-site. The RV64IMAC protocol changes the CPU shape (rv64imac.md C3, C7) and adds no new kind of site:
+site. The RV64IMAC CPU shape (rv64imac.md C3, C7) changes these sites and adds no new kind of site:
 - Shout (README 5.8): the table has one row per byte PC, 2^16 rows; the address rounds go from 14 to 16 (loss 2,
   1 bit each). The product tree keeps D = 16 (16 leaves, pc bits 0..15, instead of 14 padded to 16);
 - register Twist (README 5.6): K = 64 cells; the address rounds go from 5 to 6 (loss 2, 1 bit). Trees B keep D = 8
   (6 leaves per address instead of 5);
-- DL-C (README 5.10.4): its gamma has 23 elements instead of 20 (one more tree leaf per register address);
+- DL-C: its gamma has 23 elements instead of 20 (one more tree leaf per register address; three merged register
+  address trees);
 - Mosaic (README 7.2): alpha has 72 CPU elements instead of 73 (direct blocks 7, not 8: the RV64IMAC re-pack; DL-C
   sends static_trap, mem_fault, halt and we, not also active and target_fault; the Shout tree gives pc bits
   0..15, not 2..15). Every M and design C term is BitZ's;
@@ -36,8 +44,9 @@ here (232 bits, W = 212, 81 F2 rows and 22 F128 rows in the same padded sizes, 6
 Shout on pc[0:16]); n_G(the RV64IMAC protocol) <= n_G(BitZ) everywhere and = for every configuration without a pair table.
 
 Output: ledger-rv64imac.json and sections/gen-rv64imac-totals.tex, sections/gen-rv64imac-headline.tex, sections/gen-rv64imac-trule.tex
-(the t rule's shapes for 25 <= n <= 32). Asserts that rv64imac.md quotes the closed forms, run counts, totals and
-the t rule's figures, and bitz.md (M12' as amended) the t rule's kappa_0 and seed grinding.
+(the t rule's shapes for 25 <= n <= 32). Asserts that bitz.md (M12' as amended) quotes the t rule's kappa_0 and seed
+grinding (order-independent); the RV64IMAC protocol's figures in rv64imac.md and fiat-shamir.md are
+ledger_rv64imac_shared.py's, which checks them.
 """
 if not __debug__:
     raise SystemExit("this script's checks are assert statements, which python -O removes: run it without -O")
@@ -182,7 +191,7 @@ def check_t_rule(n, l, P, lp=0):
 
 
 def check_against_bitz(n, l, P, lp=0):
-    """Site for site: the RV64IMAC protocol = BitZ (both under the t rule) outside the four changed sites and Mosaic's rounds."""
+    """Site for site: this order = BitZ (both under the t rule) outside the four changed sites and Mosaic's rounds."""
     old = list(bitz.frontend_sites(n, l, P=P, lp=lp, r1=BITZ_RULE).sites)
     new = list(frontend_sites(n, l, P=P, lp=lp).sites)
     assert len(old) == len(new)
@@ -220,9 +229,10 @@ def check_frontend(n, l, P, lg, s, lp=0):
         assert s["multi_site_runs"] == 21, (n, l, P, s["multi_site_runs"])
 
 
-def check_profile_range(classes):
+def check_profile_range(classes, sites=None):
     """bitz.check_profile_range on the RV64IMAC sites: every admitted r1 with the t rule (t up to 23 from 2^36 bits on),
-    every class, design C."""
+    every class, design C. sites: the site generator (default frontend_sites, the separate order)."""
+    frontend_sites_ = sites or frontend_sites
     checked, worst = 0, -1e9
 
     def check(lg, where):
@@ -237,21 +247,23 @@ def check_profile_range(classes):
         for members in classes.values():
             for n in range(9, 33):
                 for l in range(1, n):
-                    check(frontend_sites(n, l, P=members[0], r1=r1), (r1, n, l, members[0]))
+                    check(frontend_sites_(n, l, P=members[0], r1=r1), (r1, n, l, members[0]))
         for n in range(9, 33):
-            check(frontend_sites(n, 0, P=0, r1=r1), (r1, n, 0, 0))
+            check(frontend_sites_(n, 0, P=0, r1=r1), (r1, n, 0, 0))
         for P in (FULL, 0x0009):
             for n in range(9, 33):
                 for l in range(rv64m.L_MIN, n):
                     for lp in range(rv64m.L_MIN, n + 1):
-                        check(frontend_sites(n, l, P=P, lp=lp, r1=r1), (r1, n, l, P, lp))
+                        check(frontend_sites_(n, l, P=P, lp=lp, r1=r1), (r1, n, l, P, lp))
     return checked, worst
 
 
-def entry_for(n, l, P, pcs, with_sites, lp=0):
-    lg = frontend_sites(n, l, P=P, lp=lp)
+def entry_for(n, l, P, pcs, with_sites, lp=0, sites=None, check=None):
+    """One configuration's figures with the PCS's (sites: the site generator, default frontend_sites; check: its
+    per-configuration assertion, default check_frontend)."""
+    lg = (sites or frontend_sites)(n, l, P=P, lp=lp)
     s = bitz.summary(lg)
-    check_frontend(n, l, P, lg, s, lp)
+    (check or check_frontend)(n, l, P, lg, s, lp)
     lay = layout(n, l, lp)
     p = pcs[str(lay["log_carriers"])]
     comb = 2.0 ** s["interactive_error_log2"] + p["interactive_error_num"] / p["interactive_error_den"]
@@ -281,10 +293,10 @@ def bitz_figures(t, s_, elements, old):
                 proof_elements=elements, exponentiations=2 ** t + 2 ** s_, bitz=old)
 
 
-def t_rule_entry(n, l, P, lp=0):
+def t_rule_entry(n, l, P, lp=0, sites=None):
     """A configuration under the t rule: its BitZ instances (bitz_figures) and the frontend's summary (sigma_L,
-    the single-copy error with every kappa_0, the runs)."""
-    lg = frontend_sites(n, l, P=P, lp=lp)
+    the single-copy error with every kappa_0, the runs); sites: the site generator (default frontend_sites)."""
+    lg = (sites or frontend_sites)(n, l, P=P, lp=lp)
     s = bitz.summary(lg)
     assert s["all_runs_within_target"], (n, l, P, lp)
     e = dict(n=n, l=l, P=f"{P:04x}", lp=lp, n_G=layout(n, l, lp)["n_G"],
@@ -349,43 +361,9 @@ def headline(out):
 
 
 def check_quotes(h, out):
-    """rv64imac.md quotes the closed forms, run counts and totals verbatim; fiat-shamir.md its base tables."""
-    path = os.path.join(ROOT, "specs", "binary-jolt", "rv64imac.md")
-    if not os.path.exists(path):
-        return False
-    with open(path, encoding="utf-8") as f:
-        text = f.read()
-    for q in [f"**{h['vimCfN']}n + {h['vimCfL']}ℓ + {h['vimCfC']} + 2·[ℓ ≥ n − 4]**",
-              f"**{h['vimCfZeroN']}n + {h['vimCfZeroC']}**",
-              f"At (n, ℓ) = (22, 20) ΣL = {h['vimSigmaTT']}, with {h['vimGrindSitesTT']} grinding sites; "
-              f"the single-proof frontend error is 2^{h['vimErrTT']}",
-              f"ΣL = {h['vimSigmaRV']} at n = 22 for an RV64I image",
-              f"{h['vimMovedAll']} design C configurations",
-              f"{h['vimRangeRuns']} squeeze runs",
-              # The t rule (C7).
-              f"it moves BitZ's shape in {h['vimTMoved']} full-set configurations",
-              f"({h['vimTMovedAdm']} with n ≤ 24: ℓ = 23 or ℓ′ = 24)",
-              f"κ₀ = 2^{h['vimTKappaTT']} and {h['vimTGrindTT']} grinding bits",
-              f"2^{h['vimTKappaTop']} and {h['vimTGrindTop']} bits at t = 23",
-              f"sends {h['vimTBigElems']} words and its single-proof frontend",
-              f"error is 2^{h['vimTBigErr']}; divrem's table",
-              f"sends {h['vimTDivElems']} words, error 2^{h['vimTDivErr']}"]:
-        assert q in text, ("rv64imac.md", q)
-    # fiat-shamir.md's base tables: an image without M operations (op set 0000, L_ram = 20) at n = 17, 20, 22, 24:
-    # ΣL and the single-copy frontend error, the grinding work, and the sites with b ≥ 1 (linear in n).
-    base = {n: out["op_sets"]["0000"][n][0]["summary"] for n in range(17, 25)}
-    ga = base[18]["sites_with_grinding"] - base[17]["sites_with_grinding"]
-    gc = base[17]["sites_with_grinding"] - 17 * ga
-    assert all(s["sites_with_grinding"] == ga * n + gc for n, s in base.items()), "grinding sites not linear in n"
-    ns = (17, 20, 22, 24)
-    work = [str(base[n]["grinding_work_sum_2b"]) for n in ns]
-    with open(os.path.join(ROOT, "specs", "binary-jolt", "fiat-shamir.md"), encoding="utf-8") as f:
-        fs = f.read()
-    for q in [f"| {n} | {base[n]['sigma_L']} | 2^{base[n]['interactive_error_log2']:.2f} |" for n in ns] + [
-              f"it is {', '.join(work[:-1])} and {work[-1]} hash calls at n = 17, 20, 22 and 24",
-              f"There are {ga}n + {gc} sites with b ≥ 1 ({base[22]['sites_with_grinding']} at n = 22)"]:
-        assert q in fs, ("fiat-shamir.md", q)
-    # bitz.md M12' as amended: the t rule's kappa_0 and seed grinding.
+    """bitz.md (M12' as amended) quotes the t rule's kappa_0 and seed grinding, which do not depend on the stage order.
+    rv64imac.md, fiat-shamir.md, rv64m.md and bitz.md give the RV64IMAC protocol's totals from ledger_rv64imac_shared.py,
+    which checks them."""
     with open(os.path.join(ROOT, "specs", "binary-jolt", "bitz.md"), encoding="utf-8") as f:
         bz = f.read()
     for q in [h["vimTKappaRow"], h["vimTGrindRow"]]:
@@ -407,12 +385,12 @@ def quotes_only():
     """--quotes: re-derive the headline from ledger-rv64imac.json (no recomputation) and check the spec's quotes."""
     out = _ints(json.load(open(os.path.join(HERE, "ledger-rv64imac.json"))))
     head = headline(out)
-    assert check_quotes(head, out), "rv64imac.md is missing"
+    assert check_quotes(head, out)
     sec = os.path.join(os.path.dirname(HERE), "sections")
     with open(os.path.join(sec, "gen-rv64imac-headline.tex"), "w") as f:
         f.write("% generated by the RV64IMAC ledger script: the figures the RV64IMAC section quotes; do not edit\n"
                 + "".join(f"\\newcommand{{\\{k}}}{{{v}}}\n" for k, v in head.items() if not k.endswith("Row")))
-    print("ok: rv64imac.md quotes ledger-rv64imac.json")
+    print("ok: bitz.md quotes ledger-rv64imac.json's t rule figures")
 
 
 def write_tex(out):
@@ -497,7 +475,8 @@ def main():
                     check_frontend(n, l, P, lg, bitz.summary(lg), lp)
     range_runs, range_worst = check_profile_range(classes)
 
-    out = dict(version="RV64IMAC RV64IMAC: BitZ (ledger_bitz.py) with Shout on pc[0:16] (16 address rounds), the "
+    out = dict(version="the separate stage order with the RV64IMAC CPU shape (kind 1's base; ledger_rv64imac_shared.py derives "
+                       "the RV64IMAC protocol's order from it): BitZ (ledger_bitz.py) with Shout on pc[0:16] (16 address rounds), the "
                        "register Twist on 64 cells (6 address rounds), DL-C's 23 claims, Mosaic's 72 CPU claims and "
                        "the 232-bit committed layout",
                target="per-query rate L_run/(|C| 2^gate) <= 2^-128 for every squeeze run (|C| = 2^128 over K, p over F_p)",
@@ -546,7 +525,7 @@ def main():
 
     rows, head = write_tex(out)
     quoted = check_quotes(head, out)
-    print("ok: the RV64IMAC protocol = BitZ outside Shout's and the register Twist's address rounds, DL-C's gamma and Mosaic "
+    print("ok: the separate order = BitZ outside Shout's and the register Twist's address rounds, DL-C's gamma and Mosaic "
           f"(n = 9..32, P = 0, 5 classes, design C); the t rule moves BitZ's shape in {len(t_moved)} full-set "
           f"configurations (only its sites change); every admitted r1 with the t rule ({range_runs} runs, worst "
           f"2^{range_worst:.2f}); n_G drops by 1 for {len(moved)} design C configurations; spec quotes "

@@ -10,8 +10,8 @@ sumcheck (one gamma site, the n rounds joint, DL-B's kappa_7, kappa_6 and a new 
 move after DL-A, the register Twist takes the Router's wv at DL-B's point (7 claims, 3 value points) and Mosaic
 one Inc_reg claim fewer (88 + n).
 
-Every frontend challenge site is enumerated in transcript order (rv64m.md M11, M13, M15; README 5.9
-for the base stages), with an explicit `fresh` flag: True iff a prover message or a grinding nonce is
+Every frontend challenge site is enumerated in transcript order, in the separate stage order (kind 1's,
+specs/binary-jolt/jolt/J13-fs.md J13.2; the sites of rv64m.md M13, M15), with an explicit `fresh` flag: True iff a prover message or a grinding nonce is
 absorbed between the previous challenge and this one. A squeeze run is a maximal sequence of sites whose
 later members are not fresh; its gate is the grinding of its first site, and its rate is
 L_run / 2^(128 + gate). Every run must have rate <= 2^-128.
@@ -528,10 +528,10 @@ def check_quotes(h):
     The specs give current values only, and this ledger's own closed form, run counts and totals (the M extension
     with IntMul: vtCfN/vtCfL/vtCfC, vtRuns, vtRunsSmall, the n = 12 totals, vtSigmaTT; P = 0: vtCfZeroN/vtCfZeroC,
     vtRunsZero) are superseded, so no spec quotes them any more and the lists below are empty:
-    - rv64m.md M13 gives the RV64IMAC protocol's closed forms (103n + 81ℓ + 562 + 2·[ℓ ≥ n − 4]; 103n + 428 for
-      P = 0), run counts and totals, from ledger-rv64imac.json (bitz.md M13′, rv64imac.md C7);
-    - fiat-shamir.md's base tables (ΣL, frontend error, grinding work and sites for an image without M operations)
-      are the RV64IMAC protocol's too: ledger_rv64imac.py's check_quotes checks them against ledger-rv64imac.json.
+    - rv64m.md M13 gives the RV64IMAC protocol's closed forms (71n + 63ℓ + 493 + 2·[ℓ ≥ n − 4]; 71n + 406 for
+      P = 0), run counts and totals in README 5.9's order, from ledger-rv64imac-shared.json (bitz.md M13′, rv64imac.md C7);
+    - fiat-shamir.md's tables (ΣL, frontend error, grinding work and sites for an image without M operations)
+      are the RV64IMAC protocol's too: ledger_rv64imac_shared.py's check_quotes checks them.
     """
     spec = os.path.join(HERE, "..", "..", "..", "specs", "binary-jolt")
     want = {"fiat-shamir.md": [], "rv64m.md": []}
@@ -635,7 +635,7 @@ def main():
     head = headline(out)
     check_quotes(head)
     print("ok: base reproduced; layout checked (n = 17..32); every nonempty P (5 classes) checked for "
-          "n = 9..32, l = 1..n-1; RV64I checked (the specs quote ledger-rv64imac.json's figures: ledger_rv64imac.py checks them)")
+          "n = 9..32, l = 1..n-1; RV64I checked (the specs quote ledger-rv64imac-shared.json's figures: ledger_rv64imac_shared.py checks them)")
     for c in class_rows:
         print(c)
     print("\n".join(rows))

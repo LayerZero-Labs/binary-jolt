@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """RV64IMAC Fiat-Shamir ledger for large traces (bitz.md M17 under the RV64IMAC protocol).
 
-ledger_rv64imac.py already checks every frontend site and squeeze run for n = 9..32 (every l, every op-set class, and
-design C's pair table for every l, l'; every admitted r1), so admitting larger n adds no frontend site outside its
-check. Its ledger-rv64imac.json lists the combined (frontend + PCS) figures for n = 17..24 only. This script adds them,
-unchanged in method (ledger_rv64imac.entry_for), for every n from 25 up to the largest admitted one: the shapes whose
+ledger_rv64imac_shared.py, the RV64IMAC protocol's ledger (README 5.9's order), already checks every frontend site and
+squeeze run for n = 9..32 (every l, every op-set class, and design C's pair table for every l, l'; every admitted r1),
+so admitting larger n adds no frontend site outside its check. This script adds the combined (frontend + PCS) figures
+(ledger_rv64imac.entry_for on ledger_rv64imac_shared.frontend_sites, with ledger_rv64imac_shared.check_frontend) for
+every n from 25 up to the largest admitted one: the shapes whose
 carrier count N = 2^(n_G - 7) (RV64IMAC layout, 232 committed bits) has a pinned row (crates/binary-jolt/src/pcs_pins.rs).
 N_MAX = LOG_MAX - 2 (pcs::N_MAX): every layout of an admitted n has a row (N <= 2^(n+2)); with the rows to 2^32, n <= 30.
 A shape without a row is listed as rejected. PCS figures: T79 the base protocol's rows 2^18..2^26 (pcs_sites_base.json), the rows
@@ -15,7 +16,7 @@ As pcs_bounds.py's rv64imac_instances does for 17 <= n <= 24, it also asserts fo
 1 <= l <= n - 1, and design C's L_MIN <= l, l' <= n) that the RV64IMAC carrier count is at most BitZ's and differs only
 with a pair table: the RV64IMAC protocol adds no catalog row or SIS instance at large n either.
 
-BitZ's t rule (bitz.md M12' as amended by the RV64IMAC protocol) is in force: ledger_rv64imac.frontend_sites takes t from it. For the
+BitZ's t rule (bitz.md M12' as amended by the RV64IMAC protocol) is in force: the site generators take t from it. For the
 admitted full-set layouts of 25 <= n <= N_MAX (l = 1 .. n - 1 without pairs, design C's l, l' with pairs) it runs
 ledger_rv64imac.check_t_rule (the rule changes only BitZ's own sites, and only where it moves a shape) and counts those
 whose shape moves, with the range of t they reach.
@@ -23,7 +24,7 @@ whose shape moves, with the range of t they reach.
 Also listed: the campaign's shapes at classic k = 25, 26, 27 (arithmetic and bignum-mul at n = k, divrem at
 n = k - 1; e2e_bench's l and l') and the same three workloads' shapes at n = 28, 29, 30 (arithmetic without M
 operations, bignum-mul's design C l = 8, l' = n - 2, divrem's l = n - 2), each with its BitZ instances under the rule
-(ledger_rv64imac.t_rule_entry: t, s, kappa_0, the seed's grinding and the stage's words, BitZ's beside).
+(ledger_rv64imac.t_rule_entry on the RV64IMAC protocol's sites: t, s, kappa_0, the seed's grinding and the stage's words, BitZ's beside).
 
 Output: ledger-rv64imac-large.json. Asserts: every listed shape has all runs within the per-query target, and every
 admitted shape's carrier count has a row.
@@ -40,6 +41,7 @@ sys.path.insert(0, HERE)
 import ledger_rv64m as rv64m  # noqa: E402
 import ledger_bitz as bitz  # noqa: E402
 import ledger_rv64imac as rv64imac  # noqa: E402
+import ledger_rv64imac_shared as shared  # noqa: E402
 
 PINS = os.path.join(HERE, "..", "..", "..", "crates", "binary-jolt", "src", "pcs_pins.rs")
 # (workload, n, l, P, lp) of the large-n campaign (classic k = 25, 26, 27).
@@ -57,12 +59,12 @@ CAMPAIGN += [(f"{w}-n{n}", n, l, P, lp) for n in (28, 29, 30)
 def entry(n, l, P, pcs, log_max, lp=0):
     lay = rv64imac.layout(n, l, lp)
     if lay["log_carriers"] > log_max:
-        lg = rv64imac.frontend_sites(n, l, P=P, lp=lp)
+        lg = shared.frontend_sites(n, l, P=P, lp=lp)
         s = bitz.summary(lg)
-        rv64imac.check_frontend(n, l, P, lg, s, lp)
+        shared.check_frontend(n, l, P, lg, s, lp)
         return dict(layout={k: v for k, v in lay.items() if k != "bases"}, admitted=False,
                     reason=f"N = 2^{lay['log_carriers']} has no pinned row")
-    e = rv64imac.entry_for(n, l, P, pcs, False, lp)
+    e = rv64imac.entry_for(n, l, P, pcs, False, lp, sites=shared.frontend_sites, check=shared.check_frontend)
     e["admitted"] = True
     return e
 
@@ -108,7 +110,7 @@ def main():
     n_max = log_max - 2
     moved = rows_not_added(n_max)
     t_moved = t_rule_moved(n_max, log_max)
-    out = dict(version="RV64IMAC large traces: ledger_rv64imac.entry_for for n = 25..N_MAX on the pinned rows "
+    out = dict(version="RV64IMAC large traces (README 5.9's order): ledger_rv64imac.entry_for on ledger_rv64imac_shared's sites for n = 25..N_MAX on the pinned rows "
                        f"2^18..2^{log_max} (T79 the base protocol to 2^26, Akita 5f3ff8d6 rows 2^27/2^28, Akita 84695eaa block rows "
                        "2^29..2^32), BitZ's t rule in force",
                log_max=log_max, n_max=n_max,
@@ -145,7 +147,7 @@ def main():
         assert e["admitted"], name
         t_rule = {}
         if l:
-            t = rv64imac.t_rule_entry(n, l, P, lp)
+            t = rv64imac.t_rule_entry(n, l, P, lp, sites=shared.frontend_sites)
             t_rule = {k: t[k] for k in ("product", "pairs") if k in t}
         out["campaign"][name] = dict(n=n, l=l, P=f"{P:04x}", lp=lp, t_rule=t_rule, **e)
         s = e["summary"]
