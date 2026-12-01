@@ -1,22 +1,22 @@
-//! The M-extension frontend in protocol order (README 5.9 with specs/binary-jolt/rv64m.md M11),
-//! from the committed polynomial to the single PCS claim. The caller creates the transcript
-//! (statement absorbed) and absorbs the PCS commitment before calling `prove`/`verify`; the PCS
-//! opening runs on the same transcript afterwards against the returned claim.
+//! The RV64IMAC frontend in protocol order (README 5.9 with specs/binary-jolt/rv64m.md M11), from the committed
+//! polynomial to the single PCS claim. The caller creates the transcript (statement absorbed) and absorbs the PCS
+//! commitment before calling `prove`/`verify`; the PCS opening runs on the same transcript afterwards against the
+//! returned claim.
 //!
-//! Stages: Spartan; Next/boundary; shift and load Routers; the M block (M-Spartan, the product
-//! relation by fpcheck and BitZ (bitz.md M9′), DL-M1, DL-M2, M Router with coverage, Trees M) on the M
-//! circuit specialized to the image's op set, or, for an image without M operations, no M block
-//! (ℓ = `mtable::NO_TABLE`, mcov = 0: [`Public::m_block_skipped`]); the fresh Inc_ram point and
-//! store Router; RAM
-//! Twist; Trees A (merge, then product trees by ascending D); DL-A (bitwise layer on and, then the
-//! broadcast layer on ramaddr); DL-B (xa, b); register Twist; Trees B; DL-C (ra1, ra2, wa,
-//! mode_guard, static_cause); Shout and its product tree; Mosaic batching. Mosaic's claim
-//! G~(r_G) = v_G on the n_G bit variables of G is the PCS claim (an Akita word claim of width 1,
-//! README 7.3); there is no ring switch.
+//! Stages: Spartan (with M operations CPU Spartan and M-Spartan as one batched Spartan, 5.9.6); with M operations the
+//! product relation by fpcheck and BitZ (bitz.md M9′) and the pair table's stage; the shared cycle stage (5.9.1: Next,
+//! the shift, load and store Routers with the fresh Inc_ram point, the bitwise layer on `and` and, with M operations,
+//! DL-M1 zero-extended, 5.9.4); RAM Twist (with DL-M2 inside its read checking, 5.9.5, then the row merge); Trees A
+//! (the RAM root combination and one lockstep batch, 5.9.2–5.9.3); DL-A (ramaddr); DL-B (xa, b; with M operations the
+//! M Router's t phase inside it, with coverage); register Twist; Trees B (with M operations in lockstep with Trees M
+//! and the pair table's tree, 5.9.7); DL-C (ra1, ra2, wa, mode_guard, static_cause); Shout and its product tree;
+//! Mosaic batching. An image without M operations has no M stages (ℓ = `mtable::NO_TABLE`, mcov = 0:
+//! [`Public::m_block_skipped`]). Mosaic's claim G~(r_G) = v_G on the n_G bit variables of G is the PCS claim (an
+//! Akita word claim of width 1, README 7.3); there is no ring switch.
 //!
-//! Virtual claims go through one ordered pool (README 5.0): each stage takes every pool claim on
-//! the blocks it owns; the Routers, coverage and the bitwise layer reject unless they get exactly
-//! one claim where one is specified, and claims left in the pool after Shout are rejected.
+//! Virtual claims go through one ordered pool (README 5.0): each stage takes every pool claim on the blocks it owns;
+//! the Routers, coverage and the bitwise layer reject unless they get exactly one claim where one is specified, and
+//! claims left in the pool after Shout are rejected.
 
 use crate::circuit::Circuit;
 use crate::columns::{ColumnMap, GLayout};
@@ -28,28 +28,10 @@ use crate::protocol::*;
 use crate::rom::Rom;
 use crate::router;
 use crate::witness::Planes;
-use crate::{mstages, next, shout, spartan, tree, twist};
+use crate::{mstages, shout, spartan, tree, twist};
 
 /// Why the prover and verifier refuse a statement with more public memory than the EEI allows.
 pub const PUBLIC_MEMORY_CAP: &str = "more than 2^13 public memory words outside the public input window";
-
-/// Proof transcript schedule for raw RV64IMAC.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Schedule {
-    #[default]
-    Separate,
-    /// The shared-cycle schedule (README 5.9.1): Jolt-style batched stages, for every operation set.
-    SharedCycles,
-}
-
-impl Schedule {
-    /// Every schedule admits every statement: the M block (and the pair table's stages) read no claim of Next or the
-    /// Routers, so under [`Schedule::SharedCycles`] it runs unchanged after the shared cycle rounds, as it runs after
-    /// the load Router otherwise; the store Router's outputs are used from the same point of the stage order.
-    pub(crate) fn check(self, _public: &Public<'_>) -> Result<()> {
-        Ok(())
-    }
-}
 
 /// Public inputs of the frontend verifier.
 pub struct Public<'a> {
@@ -171,17 +153,16 @@ fn one_claim(claims: &[Claim], seg: Segment) -> Result<Claim> {
     Ok(v.into_iter().next().unwrap())
 }
 
-/// Grinding of DL-M2's coefficient β (README 5.9.1, fiat-shamir.md "Shared-cycle schedule"): nothing is absorbed
+/// Grinding of DL-M2's coefficient β (README 5.9.5, fiat-shamir.md "Squeeze runs"): nothing is absorbed
 /// between DL-M1's last κ (κ_3, 2 bits), DL-M2's γ, β and RAM Twist's γ, so β heads the squeeze run {β, γ} of loss 2
-/// (1 bit) and κ_3's run {κ_3, DL-M2's γ} keeps the separate schedule's loss 4.
+/// (1 bit) and κ_3's run {κ_3, DL-M2's γ} has loss 4.
 const G_M2_BETA: u32 = 1;
 
-/// Grinding of Trees A's RAM root coefficient (README 5.9.1): the lockstep's first γ follows it with no absorption
+/// Grinding of Trees A's RAM root coefficient (README 5.9.2): the lockstep's first γ follows it with no absorption
 /// between, so it heads the squeeze run {root γ, step-0 γ} of loss 2 (1 bit).
 const G_RAM_ROOT: u32 = 1;
 
-/// Group product-tree claims by D = 2^ceil(log2 d), ascending.
-/// README 5.9.1: RAM Twist's read-checking sumcheck (n + L rounds) with DL-M2 (ℓ rounds) as a zero-extended member,
+/// README 5.9: RAM Twist's read-checking sumcheck (n + L rounds) with DL-M2 (ℓ rounds) as a zero-extended member,
 /// padded by its first n + L − ℓ variables. DL-M2's γ draw, then the member's coefficient β, then RAM Twist's own γ
 /// and rounds (the address rounds at degree 3); DL-M2's source values right after RAM Twist's terminal values, before
 /// Val evaluation; DL-M2's κ draws after Val evaluation.
@@ -258,7 +239,7 @@ fn ram_with_dl_m2_verify<V: VerifierTr + Labeled>(
     Ok((ram, out))
 }
 
-/// RAM Twist's two RA claims (at r_t and r', same bits and ρ) as one weighted address claim (README 5.9.1):
+/// RAM Twist's two RA claims (at r_t and r', same bits and ρ) as one weighted address claim (README 5.9.2):
 /// Σ_u (eq(r_t, u) + γ eq(r', u)) RA_ρ(u) = v_t + γ v'. As the merge sumcheck's combination (γ_0 = 1): if only the
 /// first claim is false the combination is false for every γ, else it is a nonzero affine function of γ (loss 1).
 fn ram_root(addr: &[EqAddrClaim], gamma: K) -> Result<tree::WeightedAddrClaim> {
@@ -275,7 +256,7 @@ fn ram_root(addr: &[EqAddrClaim], gamma: K) -> Result<tree::WeightedAddrClaim> {
     })
 }
 
-/// Trees A's lockstep list (README 5.9.1): the RAM tree and the Routers' address claims, deepest first (stable, so
+/// Trees A's lockstep list (README 5.9.3): the RAM tree and the Routers' address claims, deepest first (stable, so
 /// equal depths keep list order); returns the list and the RAM tree's index.
 fn trees_a_lockstep(ram: EqAddrClaim, routers: [EqAddrClaim; 3]) -> (Vec<EqAddrClaim>, usize) {
     let mut all: Vec<(bool, EqAddrClaim)> = std::iter::once((true, ram)).chain(routers.into_iter().map(|c| (false, c))).collect();
@@ -284,6 +265,7 @@ fn trees_a_lockstep(ram: EqAddrClaim, routers: [EqAddrClaim; 3]) -> (Vec<EqAddrC
     (all.into_iter().map(|(_, c)| c).collect(), at)
 }
 
+/// Group product-tree claims by D = 2^ceil(log2 d), ascending.
 fn tree_groups(all: Vec<EqAddrClaim>) -> Vec<Vec<EqAddrClaim>> {
     let mut groups: Vec<(usize, Vec<EqAddrClaim>)> = Vec::new();
     for c in all {
@@ -297,7 +279,7 @@ fn tree_groups(all: Vec<EqAddrClaim>) -> Vec<Vec<EqAddrClaim>> {
     groups.into_iter().map(|(_, g)| g).collect()
 }
 
-/// A lockstep list deepest first (README 5.9.1 paragraphs 3 and 7): stable, so equal depths keep list order.
+/// A lockstep list deepest first (README 5.9.3 and 5.9.7): stable, so equal depths keep list order.
 fn deepest_first<T>(mut items: Vec<T>, bits: impl Fn(&T) -> usize) -> Vec<T> {
     items.sort_by_key(|it| std::cmp::Reverse(bits(it).next_power_of_two()));
     items
@@ -349,36 +331,26 @@ fn named_tree<T>(r: Result<T>, name: &'static str) -> Result<T> {
 
 /// Proves every stage in the order of the module documentation.
 pub fn prove<P: ParGrind + Labeled>(tr: &mut P, pub_: &Public, wit: &Witness) -> Result<GClaim> {
-    prove_with_schedule(tr, pub_, wit, Schedule::Separate)
-}
-
-/// Prove on a transcript whose statement binds `schedule`, then return the claim for the PCS.
-pub fn prove_with_schedule<P: ParGrind + Labeled>(tr: &mut P, pub_: &Public, wit: &Witness, schedule: Schedule) -> Result<GClaim> {
-    let committed = prove_stages_with_schedule(tr, pub_, &wit.stages, schedule)?;
+    let committed = prove_stages(tr, pub_, &wit.stages)?;
     prove_mosaic(tr, pub_, wit.words, &committed)
 }
 
 /// Every stage before Mosaic (Spartan .. Shout); returns the committed claims Mosaic batches.
 /// The stages read the planes, the trace columns and the M table only, not P.
 pub fn prove_stages<P: ParGrind + Labeled>(tr: &mut P, pub_: &Public, wit: &StageWitness) -> Result<Vec<Claim>> {
-    prove_stages_with_schedule(tr, pub_, wit, Schedule::Separate)
+    prove_stages_inner(tr, pub_, wit, &mut |_, _| {})
 }
 
-pub(crate) fn prove_stages_with_schedule<P: ParGrind + Labeled>(tr: &mut P, pub_: &Public, wit: &StageWitness, schedule: Schedule) -> Result<Vec<Claim>> {
-    prove_stages_inner(tr, pub_, wit, schedule, &mut |_, _| {})
-}
-
-/// [`prove_stages`] calling `mark(stage, tr)` at the start of the M block ("m.begin"), after
-/// DL-M2 ("m.end"), before DL-B with the M Router ("m.router") and after Trees M ("m.router.end")
-/// (tests locate the M stages' proof bytes with them; R3 moved the Router and Trees M into DL-B).
+/// [`prove_stages`] calling `mark(stage, tr)` (with M operations only): before the batched Spartan ("m.begin"), after
+/// RAM Twist with DL-M2 and the row merge ("m.end"), before DL-B with the M Router ("m.router") and after the Trees B
+/// and M lockstep ("m.router.end"). Tests locate the M stages' proof bytes with them: [m.begin, m.end) holds the
+/// batched Spartan, the product relation, the pair stage, the shared stage with DL-M1 and RAM Twist with DL-M2;
+/// [m.router, m.router.end) holds DL-B with the M Router, register Twist and the lockstep with Trees M.
 pub fn prove_stages_marked<P: ParGrind + Labeled>(tr: &mut P, pub_: &Public, wit: &StageWitness, mark: &mut dyn FnMut(&'static str, &P)) -> Result<Vec<Claim>> {
-    prove_stages_inner(tr, pub_, wit, Schedule::Separate, mark)
+    prove_stages_inner(tr, pub_, wit, mark)
 }
 
-fn prove_stages_inner<P: ParGrind + Labeled>(
-    tr: &mut P, pub_: &Public, wit: &StageWitness, schedule: Schedule, mark: &mut dyn FnMut(&'static str, &P),
-) -> Result<Vec<Claim>> {
-    schedule.check(pub_)?;
+fn prove_stages_inner<P: ParGrind + Labeled>(tr: &mut P, pub_: &Public, wit: &StageWitness, mark: &mut dyn FnMut(&'static str, &P)) -> Result<Vec<Claim>> {
     // Empties the table pool if a stage fails; on success the pool is kept for Mosaic. Pooled
     // tables fill only headroom that the stages' own tables open.
     let pool_guard = crate::pool::Session;
@@ -410,16 +382,15 @@ fn prove_stages_inner<P: ParGrind + Labeled>(
     if !pair_ok {
         return Err(Error::Witness("pair table size differs from 2^l'"));
     }
+    let with_m = !pub_.m_block_skipped();
     let mut committed: Vec<Claim> = Vec::new();
     let mut pool: Vec<Claim> = Vec::new();
-    // Under the shared schedule, Trees M's claims wait for Trees B (README 5.9.1 paragraph 7).
-    let mut trees_m: Option<(tree::WeightedAddrClaim, Option<tree::WeightedAddrClaim>)> = None;
     let pmap = ColumnMap::new(&Circuit::pair_table());
     let mut _stage = crate::timing::span("stage.spartan");
-    let shared_m = schedule == Schedule::SharedCycles && !pub_.m_block_skipped();
-    // README 5.9.1 paragraph 6: under the shared schedule CPU Spartan and M-Spartan are one batched Spartan; the M
-    // table's claims follow the CPU's in the pool and the Mosaic list, as when M-Spartan ran after CPU Spartan.
-    let (sp, msp) = if shared_m {
+    // README 5.9: with M operations CPU Spartan and M-Spartan are one batched Spartan; the M table's claims follow the
+    // CPU's in the pool and the Mosaic list.
+    let (sp, msp) = if with_m {
+        mark("m.begin", tr);
         let [sp, msp] = crate::spartan_batch::prove(tr, (c, wit.planes, n), (mc, wit.mplanes, l))?;
         (sp, Some(msp))
     } else {
@@ -430,70 +401,10 @@ fn prove_stages_inner<P: ParGrind + Labeled>(
     let rx = pick_one(&mut pool, Segment::Rx)?;
     let ly = pick_one(&mut pool, Segment::Ly)?;
     let cols = router::Columns::new(c);
-    // README 5.9.1: under the shared schedule the input-free M stages (M-Spartan, the product relation, the pair table's
-    // stage) run right after CPU Spartan, so that DL-M1 joins the shared cycle rounds.
+    // README 5.9: the input-free M stages (the product relation, the pair table's stage) run right after Spartan, so
+    // that DL-M1 joins the shared cycle rounds.
     let mut m1_claims = None;
-    let mut m2_claims: Option<Vec<Claim>> = None;
     if let Some(msp) = msp {
-        mark("m.begin", tr);
-        split(msp.claims, &mut committed, &mut pool);
-        _stage = crate::timing::span("stage.mul");
-        let shape = mstages::table_bitz_params(&pub_.bitz, l, pub_.has_pairs()).map_err(|_| Error::Witness("BitZ profile"))?;
-        pool.extend(mstages::mul_prove_with(tr, mc, wit.mplanes, &shape)?);
-        if let Some(pw) = wit.pair {
-            _stage = crate::timing::span("stage.pair");
-            pool.extend(mstages::pair_prove(tr, c, wit.planes, pw.tau, pub_.lp, &pub_.bitz)?);
-        }
-        m1_claims = Some(pick(&mut pool, &DL_M1));
-    }
-    let (sh, ld, shared_store, shared_bitwise, shared_m1) = if schedule == Schedule::SharedCycles {
-        _stage = crate::timing::span("stage.shared_cycles");
-        let and_claim = pick_one(&mut pool, Segment::And)?;
-        let (sr, lr) = router::shift_load_rows(&cols, pub_.rom, wit.trace, wit.planes);
-        let st = router::store_rows_pooled(&cols, pub_.rom, wit.trace, wit.planes);
-        let m1 = m1_claims.map(|claims| router::joint::MLayer { circuit: mc, map: mmap, planes: wit.mplanes, segs: &DL_M1, claims });
-        let out = router::joint::prove(tr, c, wit.planes, &cols, (sr, lr, st), &nexts, &rx, &ly, &and_claim, m1)?;
-        committed.extend(out.next.claims);
-        (out.shift, out.load, Some(out.store), Some(out.bitwise), out.dl_m1)
-    } else {
-        _stage = crate::timing::span("stage.next");
-        committed.extend(next::prove(tr, c, wit.planes, n, &nexts)?.claims);
-        _stage = crate::timing::span("stage.routers");
-        // x86-64 (memory bandwidth bound): shift and load rows share one pass over the trace.
-        #[cfg(target_arch = "x86_64")]
-        let (sh, ld) = {
-            let (sr, lr) = router::shift_load_rows(&cols, pub_.rom, wit.trace, wit.planes);
-            (router::shift::prove(tr, &cols, sr, &rx)?, router::load::prove(tr, &cols, lr, &ly)?)
-        };
-        #[cfg(not(target_arch = "x86_64"))]
-        let (sh, ld) = (
-            router::shift::prove(tr, &cols, router::shift_rows(&cols, pub_.rom, wit.trace, wit.planes), &rx)?,
-            router::load::prove(tr, &cols, router::load_rows(&cols, pub_.rom, wit.trace, wit.planes), &ly)?,
-        );
-        (sh, ld, None, None, None)
-    };
-    pool.extend([sh.q_kind.clone(), sh.xa.clone(), ld.q_ld.clone()]);
-    // Shared schedule: the bitwise layer's claims on xa and b follow the Routers', then DL-M1's (README 5.9.1).
-    let shared_bitwise = shared_bitwise.is_some_and(|bw| {
-        split(bw.claims, &mut committed, &mut pool);
-        true
-    });
-    if let Some(m1) = shared_m1 {
-        split(m1.claims, &mut committed, &mut pool);
-    }
-    // 5a-5g: the M block (M11), unless the image has no M operation.
-    if !shared_m {
-        mark("m.begin", tr);
-    }
-    if pub_.m_block_skipped() {
-        // Spartan's mcov claim (honestly 0) is checked by the verifier only.
-        pick_one(&mut pool, Segment::Mcov)?;
-    } else if shared_m {
-        // README 5.9.1: DL-M2 joins RAM Twist's read-checking sumcheck; the row merge follows RAM Twist.
-        m2_claims = Some(pick(&mut pool, &DL_M2));
-    } else {
-        _stage = crate::timing::span("stage.m_spartan");
-        let msp = spartan::prove(tr, mc, wit.mplanes, l)?;
         split(msp.claims, &mut committed, &mut pool);
         _stage = crate::timing::span("stage.mul");
         let shape = mstages::table_bitz_params(&pub_.bitz, l, pub_.has_pairs()).map_err(|_| Error::Witness("BitZ profile"))?;
@@ -503,44 +414,45 @@ fn prove_stages_inner<P: ParGrind + Labeled>(
             _stage = crate::timing::span("stage.pair");
             pool.extend(mstages::pair_prove(tr, c, wit.planes, pw.tau, pub_.lp, &pub_.bitz)?);
         }
-        _stage = crate::timing::span("stage.dl_m");
-        let m1 = pick(&mut pool, &DL_M1);
-        split(crate::dl::prove_broadcast_with(tr, mc, mmap, wit.mplanes, &DL_M1, &m1, true)?.claims, &mut committed, &mut pool);
-        let m2 = pick(&mut pool, &DL_M2);
-        split(crate::dl::prove_broadcast_with(tr, mc, mmap, wit.mplanes, &DL_M2, &m2, true)?.claims, &mut committed, &mut pool);
-        if mstages::row_merge(n, l, pub_.lp) {
-            // Design C (bitz.md M16.3): the single table's Router claims at one row point.
-            _stage = crate::timing::span("stage.m_merge");
-            let single = pick(&mut pool, &mstages::ROUTED_SINGLE);
-            pool.extend(mstages::merge_rows_prove(tr, c, wit.planes, wit.tau, l, &single)?);
-        }
-        // The Router's claims stay in the pool until DL-B (R3).
+        m1_claims = Some(pick(&mut pool, &DL_M1));
     }
-    mark("m.end", tr);
-    let st = if let Some(st) = shared_store {
-        st
+    _stage = crate::timing::span("stage.shared_cycles");
+    let and_claim = pick_one(&mut pool, Segment::And)?;
+    let (sr, lr) = router::shift_load_rows(&cols, pub_.rom, wit.trace, wit.planes);
+    let st = router::store_rows_pooled(&cols, pub_.rom, wit.trace, wit.planes);
+    let m1 = m1_claims.map(|claims| router::joint::MLayer { circuit: mc, map: mmap, planes: wit.mplanes, segs: &DL_M1, claims });
+    let out = router::joint::prove(tr, c, wit.planes, &cols, (sr, lr, st), &nexts, &rx, &ly, &and_claim, m1)?;
+    committed.extend(out.next.claims);
+    let (sh, ld, st) = (out.shift, out.load, out.store);
+    pool.extend([sh.q_kind.clone(), sh.xa.clone(), ld.q_ld.clone()]);
+    // The bitwise layer's claims on xa and b follow the Routers', then DL-M1's (README 5.9).
+    split(out.bitwise.claims, &mut committed, &mut pool);
+    if let Some(m1) = out.dl_m1 {
+        split(m1.claims, &mut committed, &mut pool);
+    }
+    // DL-M2 joins RAM Twist's read-checking sumcheck; the row merge follows RAM Twist. Without M operations Spartan's
+    // mcov claim (honestly 0) is checked by the verifier only.
+    let m2_claims = if with_m {
+        Some(pick(&mut pool, &DL_M2))
     } else {
-        _stage = crate::timing::span("stage.store");
-        #[cfg(target_arch = "x86_64")]
-        let rows = router::store_rows_pooled(&cols, pub_.rom, wit.trace, wit.planes);
-        #[cfg(not(target_arch = "x86_64"))]
-        let rows = router::store_rows(&cols, pub_.rom, wit.trace, wit.planes);
-        router::store::prove(tr, &cols, rows)?
+        pick_one(&mut pool, Segment::Mcov)?;
+        None
     };
     pool.push(st.q_st.clone());
     committed.extend([st.inc_ram.clone(), st.memory_access.clone()]);
     _stage = crate::timing::span("stage.ram_twist");
-    let ram = match m2_claims.take() {
+    let ram = match m2_claims {
         None => twist::ram::prove(tr, c, wit.trace, pub_.public_memory, wit.private, &[ld.ramrv.clone(), st.ramrv.clone()])?,
         Some(m2) => {
             let (ram, m2_out) = ram_with_dl_m2_prove(tr, c, mc, mmap, wit, pub_.public_memory, &[ld.ramrv.clone(), st.ramrv.clone()], &m2)?;
             split(m2_out.claims, &mut committed, &mut pool);
             if mstages::row_merge(n, l, pub_.lp) {
+                // Design C (bitz.md M16.3): the single table's Router claims at one row point.
                 _stage = crate::timing::span("stage.m_merge");
                 let single = pick(&mut pool, &mstages::ROUTED_SINGLE);
                 pool.extend(mstages::merge_rows_prove(tr, c, wit.planes, wit.tau, l, &single)?);
-                _stage = crate::timing::span("stage.ram_twist");
             }
+            mark("m.end", tr);
             ram
         }
     };
@@ -548,38 +460,23 @@ fn prove_stages_inner<P: ParGrind + Labeled>(
     // fetch, ramrv and ramaddr have no reader after RAM Twist (when the proof owns the columns).
     wit.trace.release_ram();
     _stage = crate::timing::span("stage.trees_a");
-    if schedule == Schedule::SharedCycles {
-        // README 5.9.1: no merge sumcheck (RAM's two RA claims are one tree whose root weight is their combination),
-        // and every tree of Trees A in one lockstep batch, deepest first.
-        tr.grind(G_RAM_ROOT);
-        let gamma = tr.challenges(1)[0];
-        let w = ram_root(&ram.addr, gamma)?;
-        let base = EqAddrClaim { bits: w.bits.clone(), rho: w.rho.clone(), point: ram.addr[0].point.clone(), value: ram.addr[0].value };
-        let (claims, ram_at) = trees_a_lockstep(base, [sh.amount.clone(), ld.offset.clone(), st.offset.clone()]);
-        let extra = [tree::ExtraRoot { tree: ram_at, point: ram.addr[1].point.clone(), scale: gamma, value: ram.addr[1].value }];
-        split(tree::prove_lockstep(tr, wit.planes, map, &claims, &extra)?, &mut committed, &mut pool);
-    } else {
-        let mut ra_a = vec![sh.amount.clone(), ld.offset.clone(), st.offset.clone()];
-        ra_a.extend(ram.addr.clone());
-        let ra_a = tree::merge_prove(tr, wit.planes, &ra_a)?;
-        for g in tree_groups(ra_a) {
-            split(tree::prove(tr, wit.planes, map, &g)?, &mut committed, &mut pool);
-        }
-    }
+    // README 5.9: RAM's two RA claims are one tree whose root weight is their combination, and every tree of Trees A
+    // runs in one lockstep batch, deepest first.
+    tr.grind(G_RAM_ROOT);
+    let gamma = tr.challenges(1)[0];
+    let w = ram_root(&ram.addr, gamma)?;
+    let base = EqAddrClaim { bits: w.bits.clone(), rho: w.rho.clone(), point: ram.addr[0].point.clone(), value: ram.addr[0].value };
+    let (claims, ram_at) = trees_a_lockstep(base, [sh.amount.clone(), ld.offset.clone(), st.offset.clone()]);
+    let extra = [tree::ExtraRoot { tree: ram_at, point: ram.addr[1].point.clone(), scale: gamma, value: ram.addr[1].value }];
+    split(tree::prove_lockstep(tr, wit.planes, map, &claims, &extra)?, &mut committed, &mut pool);
     _stage = crate::timing::span("stage.dl_a");
-    if !shared_bitwise {
-        let and_claim = pick_one(&mut pool, Segment::And)?;
-        split(crate::dl::prove_bitwise(tr, c, wit.planes, Segment::And, &and_claim)?.claims, &mut committed, &mut pool);
-    }
     let a_claims = pick(&mut pool, &DL_A);
     split(crate::dl::prove_broadcast(tr, c, map, wit.planes, &DL_A, &a_claims)?.claims, &mut committed, &mut pool);
     _stage = crate::timing::span("stage.dl_b");
     let b_claims = pick(&mut pool, &DL_B);
-    if pub_.m_block_skipped() {
-        split(crate::dl::prove_broadcast(tr, c, map, wit.planes, &DL_B, &b_claims)?.claims, &mut committed, &mut pool);
-    } else {
-        // R3: the M Router's t phase runs inside DL-B's sumcheck; it also takes Spartan's mcov claim
-        // (coverage, M8). Then Trees M on its weighted address claim (R6).
+    let mut trees_m = None;
+    if with_m {
+        // R3: the M Router's t phase runs inside DL-B's sumcheck; it also takes Spartan's mcov claim (coverage, M8).
         mark("m.router", tr);
         let mr_in = pick(&mut pool, &mstages::ROUTED);
         let mcov = pick_one(&mut pool, Segment::Mcov)?;
@@ -588,40 +485,34 @@ fn prove_stages_inner<P: ParGrind + Labeled>(
         split(bc, &mut committed, &mut pool);
         committed.push(mr.rest0.clone());
         pool.extend(mr.pool.clone());
-        if schedule == Schedule::SharedCycles {
-            // README 5.9.1 paragraph 7: Trees M (and the pair table's tree) run in lockstep with Trees B.
-            trees_m = Some((mr.addr.clone(), mr.pair_addr.clone()));
-        } else {
-            _stage = crate::timing::span("stage.trees_m");
-            split(tree::prove_weighted(tr, wit.mplanes, mmap, &mr.addr)?, &mut committed, &mut pool);
-            if let (Some(pa), Some(pw)) = (&mr.pair_addr, wit.pair) {
-                // The pair table's tree, on the bits of P.T (bitz.md M16).
-                split(tree::prove_weighted(tr, pw.planes, &pmap, pa)?, &mut committed, &mut pool);
-            }
-        }
-        mark("m.router.end", tr);
+        // README 5.9: Trees M (and the pair table's tree) run in lockstep with Trees B.
+        trees_m = Some((mr.addr, mr.pair_addr));
+    } else {
+        split(crate::dl::prove_broadcast(tr, c, map, wit.planes, &DL_B, &b_claims)?.claims, &mut committed, &mut pool);
     }
     _stage = crate::timing::span("stage.reg_twist");
     let reg_inputs = register_inputs(&mut pool, &st)?;
     let reg = twist::register::prove(tr, c, wit.trace, &reg_inputs)?;
     committed.extend(reg.mosaic.clone());
     _stage = crate::timing::span("stage.trees_b");
-    // README 5.9.1: no merge sumcheck; the two WA claims are two trees of the D = 8 group.
-    let ra_b = if schedule == Schedule::SharedCycles { reg.addr.clone() } else { tree::merge_prove(tr, wit.planes, &reg.addr)? };
-    if let Some((m_addr, pair_addr)) = trees_m.take() {
-        // README 5.9.1 paragraph 7: Trees M, the pair table's tree and Trees B's groups in one lockstep batch over their
-        // own planes and cycle variables, deepest first.
-        let mut members = vec![tree::LockMember::weighted(wit.mplanes, mmap, &m_addr)];
-        if let (Some(pa), Some(pw)) = (&pair_addr, wit.pair) {
+    // README 5.9: no merge sumcheck; the two WA claims are two trees of the D = 8 group. With M operations, Trees M,
+    // the pair table's tree and Trees B's group in one lockstep batch over their own planes and cycle variables,
+    // deepest first.
+    if let Some((m_addr, pair_addr)) = &trees_m {
+        let mut members = vec![tree::LockMember::weighted(wit.mplanes, mmap, m_addr)];
+        if let (Some(pa), Some(pw)) = (pair_addr, wit.pair) {
             members.push(tree::LockMember::weighted(pw.planes, &pmap, pa));
         }
-        members.extend(tree_groups(ra_b).into_iter().map(|g| tree::LockMember { planes: wit.planes, map, claims: g, root: None }));
+        members.extend(tree_groups(reg.addr.clone()).into_iter().map(|g| tree::LockMember { planes: wit.planes, map, claims: g, root: None }));
         let members = deepest_first(members, |m| m.claims[0].bits.len());
         split(tree::prove_lockstep_multi(tr, &members)?, &mut committed, &mut pool);
     } else {
-        for g in tree_groups(ra_b) {
+        for g in tree_groups(reg.addr.clone()) {
             split(tree::prove(tr, wit.planes, map, &g)?, &mut committed, &mut pool);
         }
+    }
+    if with_m {
+        mark("m.router.end", tr);
     }
     _stage = crate::timing::span("stage.dl_c");
     let c_claims = pick(&mut pool, &DL_C);
@@ -666,22 +557,16 @@ fn register_inputs(pool: &mut Vec<Claim>, st: &router::StoreOut) -> Result<Vec<C
     Ok(out)
 }
 
+/// Replay the frontend in the order of the module documentation. The caller opens the returned PCS claim.
 pub fn verify<V: VerifierTr + Labeled>(tr: &mut V, pub_: &Public) -> Result<GClaim> {
-    verify_with_schedule(tr, pub_, Schedule::Separate)
-}
-
-/// Replay the frontend on a transcript whose statement binds `schedule`. The caller opens the returned PCS claim.
-pub fn verify_with_schedule<V: VerifierTr + Labeled>(tr: &mut V, pub_: &Public, schedule: Schedule) -> Result<GClaim> {
-    schedule.check(pub_)?;
     pub_.check()?;
     let (c, n, l, map) = (pub_.circuit, pub_.n, pub_.l, pub_.map);
     let (mc, mmap) = (pub_.mcircuit, pub_.mmap);
+    let with_m = !pub_.m_block_skipped();
     let mut committed: Vec<Claim> = Vec::new();
     let mut pool: Vec<Claim> = Vec::new();
-    let mut trees_m: Option<(tree::WeightedAddrClaim, Option<tree::WeightedAddrClaim>)> = None;
     let pmap = ColumnMap::new(&Circuit::pair_table());
-    let shared_m = schedule == Schedule::SharedCycles && !pub_.m_block_skipped();
-    let (sp, msp) = if shared_m {
+    let (sp, msp) = if with_m {
         let [sp, msp] = crate::spartan_batch::verify(tr, (c, n, pub_.public_output), (mc, l, 0))?;
         (sp, Some(msp))
     } else {
@@ -693,7 +578,6 @@ pub fn verify_with_schedule<V: VerifierTr + Labeled>(tr: &mut V, pub_: &Public, 
     let rx = pick_one(&mut pool, Segment::Rx)?;
     let ly = pick_one(&mut pool, Segment::Ly)?;
     let mut m1_claims = None;
-    let mut m2_claims: Option<Vec<Claim>> = None;
     if let Some(msp) = msp {
         split(msp.claims, &mut committed, &mut pool);
         pool.extend(mstages::mul_verify_with(tr, l, &mstages::table_bitz_params(&pub_.bitz, l, pub_.has_pairs())?)?);
@@ -702,55 +586,29 @@ pub fn verify_with_schedule<V: VerifierTr + Labeled>(tr: &mut V, pub_: &Public, 
         }
         m1_claims = Some(pick(&mut pool, &DL_M1));
     }
-    let (sh, ld, shared_store, shared_bitwise, shared_m1) = if schedule == Schedule::SharedCycles {
-        let and_claim = pick_one(&mut pool, Segment::And)?;
-        let m1 = m1_claims.as_ref().map(|claims| (mc, mmap, &DL_M1[..], &claims[..]));
-        let out = router::joint::verify(tr, c, &cols, n, &nexts, &rx, &ly, &and_claim, m1)?;
-        committed.extend(out.next.claims);
-        (out.shift, out.load, Some(out.store), Some(out.bitwise), out.dl_m1)
-    } else {
-        committed.extend(next::verify(tr, n, &nexts)?.claims);
-        (router::shift::verify(tr, &cols, n, &rx)?, router::load::verify(tr, &cols, n, &ly)?, None, None, None)
-    };
+    let and_claim = pick_one(&mut pool, Segment::And)?;
+    let m1 = m1_claims.as_ref().map(|claims| (mc, mmap, &DL_M1[..], &claims[..]));
+    let out = router::joint::verify(tr, c, &cols, n, &nexts, &rx, &ly, &and_claim, m1)?;
+    committed.extend(out.next.claims);
+    let (sh, ld, st) = (out.shift, out.load, out.store);
     pool.extend([sh.q_kind.clone(), sh.xa.clone(), ld.q_ld.clone()]);
-    let shared_bitwise = shared_bitwise.is_some_and(|bw| {
-        split(bw.claims, &mut committed, &mut pool);
-        true
-    });
-    if let Some(m1) = shared_m1 {
+    split(out.bitwise.claims, &mut committed, &mut pool);
+    if let Some(m1) = out.dl_m1 {
         split(m1.claims, &mut committed, &mut pool);
     }
-    // The M block. Without M operations there is none: g_m = 0 on every cycle (the ROM has no
-    // mop bit), so mcov is the public zero column and Spartan's claim on it must be 0.
-    if pub_.m_block_skipped() {
+    // Without M operations g_m = 0 on every cycle (the ROM has no mop bit), so mcov is the public zero column and
+    // Spartan's claim on it must be 0.
+    let m2_claims = if with_m {
+        Some(pick(&mut pool, &DL_M2))
+    } else {
         if pick_one(&mut pool, Segment::Mcov)?.value != zero() {
             return Err(Error::Reject("mcov claim without M operations"));
         }
-    } else if shared_m {
-        m2_claims = Some(pick(&mut pool, &DL_M2));
-    } else {
-        let msp = spartan::verify(tr, mc, l, 0)?;
-        split(msp.claims, &mut committed, &mut pool);
-        pool.extend(mstages::mul_verify_with(tr, l, &mstages::table_bitz_params(&pub_.bitz, l, pub_.has_pairs())?)?);
-        if pub_.has_pairs() {
-            pool.extend(mstages::pair_verify(tr, pub_.lp, &pub_.bitz)?);
-        }
-        let m1 = pick(&mut pool, &DL_M1);
-        split(crate::dl::verify_broadcast_with(tr, mc, mmap, &DL_M1, &m1, true)?.claims, &mut committed, &mut pool);
-        let m2 = pick(&mut pool, &DL_M2);
-        split(crate::dl::verify_broadcast_with(tr, mc, mmap, &DL_M2, &m2, true)?.claims, &mut committed, &mut pool);
-        if mstages::row_merge(n, l, pub_.lp) {
-            let single = pick(&mut pool, &mstages::ROUTED_SINGLE);
-            pool.extend(mstages::merge_rows_verify(tr, c, l, &single)?);
-        }
-    }
-    let st = match shared_store {
-        Some(st) => st,
-        None => router::store::verify(tr, &cols, n)?,
+        None
     };
     pool.push(st.q_st.clone());
     committed.extend([st.inc_ram.clone(), st.memory_access.clone()]);
-    let ram = match m2_claims.take() {
+    let ram = match m2_claims {
         None => twist::ram::verify(tr, c, pub_.public_memory, &[ld.ramrv.clone(), st.ramrv.clone()])?,
         Some(m2) => {
             let (ram, m2_out) = ram_with_dl_m2_verify(tr, c, mc, mmap, pub_.public_memory, &[ld.ramrv.clone(), st.ramrv.clone()], &m2)?;
@@ -763,56 +621,36 @@ pub fn verify_with_schedule<V: VerifierTr + Labeled>(tr: &mut V, pub_: &Public, 
         }
     };
     committed.extend(ram.mosaic.clone());
-    if schedule == Schedule::SharedCycles {
-        tr.check_grind(G_RAM_ROOT)?;
-        let w = ram_root(&ram.addr, tr.challenges(1)[0]).map_err(|_| Error::Reject("Trees A: RAM address claims"))?;
-        let base = EqAddrClaim { bits: w.bits.clone(), rho: w.rho.clone(), point: vec![zero(); w.n], value: w.value };
-        let (claims, ram_at) = trees_a_lockstep(base, [sh.amount.clone(), ld.offset.clone(), st.offset.clone()]);
-        split(named_tree(tree::verify_lockstep(tr, map, &claims, &[(ram_at, &w.weight)]), "Trees A: product tree layer")?, &mut committed, &mut pool);
-    } else {
-        let mut ra_a = vec![sh.amount.clone(), ld.offset.clone(), st.offset.clone()];
-        ra_a.extend(ram.addr.clone());
-        let ra_a = tree::merge_verify(tr, &ra_a)?;
-        for g in tree_groups(ra_a) {
-            split(named_tree(tree::verify(tr, map, &g), "Trees A: product tree layer")?, &mut committed, &mut pool);
-        }
-    }
-    if !shared_bitwise {
-        let and_claim = pick_one(&mut pool, Segment::And)?;
-        split(crate::dl::verify_bitwise(tr, c, Segment::And, &and_claim)?.claims, &mut committed, &mut pool);
-    }
+    tr.check_grind(G_RAM_ROOT)?;
+    let w = ram_root(&ram.addr, tr.challenges(1)[0]).map_err(|_| Error::Reject("Trees A: RAM address claims"))?;
+    let base = EqAddrClaim { bits: w.bits.clone(), rho: w.rho.clone(), point: vec![zero(); w.n], value: w.value };
+    let (claims, ram_at) = trees_a_lockstep(base, [sh.amount.clone(), ld.offset.clone(), st.offset.clone()]);
+    split(named_tree(tree::verify_lockstep(tr, map, &claims, &[(ram_at, &w.weight)]), "Trees A: product tree layer")?, &mut committed, &mut pool);
     let a_claims = pick(&mut pool, &DL_A);
     split(crate::dl::verify_broadcast(tr, c, map, &DL_A, &a_claims)?.claims, &mut committed, &mut pool);
     let b_claims = pick(&mut pool, &DL_B);
-    if pub_.m_block_skipped() {
-        split(crate::dl::verify_broadcast(tr, c, map, &DL_B, &b_claims)?.claims, &mut committed, &mut pool);
-    } else {
+    let mut trees_m = None;
+    if with_m {
         let mr_in = pick(&mut pool, &mstages::ROUTED);
         let mcov = pick_one(&mut pool, Segment::Mcov)?;
         let (bc, mr) = mstages::router_with_dlb_verify(tr, c, mc, map, (n, [l, pub_.lp]), (&DL_B, &b_claims), &mr_in, &mcov)?;
         split(bc, &mut committed, &mut pool);
         committed.push(mr.rest0.clone());
         pool.extend(mr.pool.clone());
-        if schedule == Schedule::SharedCycles {
-            trees_m = Some((mr.addr.clone(), mr.pair_addr.clone()));
-        } else {
-            split(named_tree(tree::verify_weighted(tr, mmap, &mr.addr), "Trees M: product tree layer")?, &mut committed, &mut pool);
-            if let Some(pa) = &mr.pair_addr {
-                split(named_tree(tree::verify_weighted(tr, &pmap, pa), "Trees M pair: product tree layer")?, &mut committed, &mut pool);
-            }
-        }
+        trees_m = Some((mr.addr, mr.pair_addr));
+    } else {
+        split(crate::dl::verify_broadcast(tr, c, map, &DL_B, &b_claims)?.claims, &mut committed, &mut pool);
     }
     let reg_inputs = register_inputs(&mut pool, &st)?;
     let reg = twist::register::verify(tr, c, &reg_inputs)?;
     committed.extend(reg.mosaic.clone());
-    let ra_b = if schedule == Schedule::SharedCycles { reg.addr.clone() } else { tree::merge_verify(tr, &reg.addr)? };
-    if let Some((m_addr, pair_addr)) = trees_m.take() {
-        // README 5.9.1 paragraph 7: (claims, map, root weight) per member, in the prover's member order.
-        let mut members: Vec<(Vec<EqAddrClaim>, &ColumnMap, Option<&tree::RootWeight>)> = vec![(vec![tree_claim(&m_addr)], mmap, Some(&m_addr.weight))];
-        if let Some(pa) = &pair_addr {
+    if let Some((m_addr, pair_addr)) = &trees_m {
+        // README 5.9: (claims, map, root weight) per member, in the prover's member order.
+        let mut members: Vec<(Vec<EqAddrClaim>, &ColumnMap, Option<&tree::RootWeight>)> = vec![(vec![tree_claim(m_addr)], mmap, Some(&m_addr.weight))];
+        if let Some(pa) = pair_addr {
             members.push((vec![tree_claim(pa)], &pmap, Some(&pa.weight)));
         }
-        members.extend(tree_groups(ra_b).into_iter().map(|g| (g, map, None)));
+        members.extend(tree_groups(reg.addr.clone()).into_iter().map(|g| (g, map, None)));
         let members = deepest_first(members, |m| m.0[0].bits.len());
         let (mut claims, mut maps, mut roots) = (Vec::new(), Vec::new(), Vec::new());
         for (cs, mp, w) in &members {
@@ -827,7 +665,7 @@ pub fn verify_with_schedule<V: VerifierTr + Labeled>(tr: &mut V, pub_: &Public, 
         }
         split(named_tree(tree::verify_lockstep_multi(tr, &maps, &claims, &roots), "Trees B and M: product tree layer")?, &mut committed, &mut pool);
     } else {
-        for g in tree_groups(ra_b) {
+        for g in tree_groups(reg.addr.clone()) {
             split(named_tree(tree::verify(tr, map, &g), "Trees B: product tree layer")?, &mut committed, &mut pool);
         }
     }
@@ -863,79 +701,53 @@ mod tests {
         (narg, wv, words)
     }
 
-    /// [`run_f`] under `schedule`: proves, verifies, and checks that the PCS claim is true (completeness).
-    fn run_sched(f: &Fixture, schedule: Schedule) -> (Vec<u8>, GClaim, Public<'_>) {
+    /// [`run_f`] returning the public inputs: proves, verifies, and checks that the PCS claim is true (completeness).
+    fn run_pub(f: &Fixture) -> (Vec<u8>, GClaim, Public<'_>) {
         let private = [0u64; 16];
         let words = f.pack(&private);
         let pm = Box::leak(Box::new(twist::ram::public_memory(&crate::exec::Init::eei(&[0; 128], &[0; 128], &[]).unwrap())));
         let public = f.public(pm);
         let wit = Witness { stages: f.stages(&private), words: &words };
         let mut p = jt::prover(b"frontend");
-        let wp = prove_with_schedule(&mut p, &public, &wit, schedule).expect("prove");
+        let wp = prove(&mut p, &public, &wit).expect("prove");
         let narg = p.narg().to_vec();
         let mut v = jt::verifier(b"frontend", &narg);
-        let wv = verify_with_schedule(&mut v, &public, schedule).expect("verify");
+        let wv = verify(&mut v, &public).expect("verify");
         v.finish().unwrap();
         assert_eq!(wp, wv);
         assert_eq!(wv.v_g, mle(&mosaic::dense_g(&words), &wv.r_g), "the PCS claim is true");
         (narg, wv, public)
     }
 
-    /// Completeness of the shared schedule on traces that halt early (padding tails, with and without M operations,
-    /// and an M image with a tail before its last chunk): the proof verifies and ends in a true PCS claim, and the
-    /// padding-aware passes give the dense passes' bytes (the shared stage's workers take the caller's switch).
-    #[test]
-    fn shared_cycles_complete_on_padded_traces() {
-        let hole = (97u64..161)
-            .map(|seed| crate::testkit::fixture_words(11, crate::testkit::random_program_m(seed, (1 << 11) * 3 / 8, 4)))
-            .find(|f| f.planes.tail_chunks().end + 1 == f.planes.words)
-            .expect("an M fixture with a tail before its last chunk");
-        let fixtures = [
-            crate::testkit::fixture_words(10, crate::testkit::random_program(95, (1 << 10) / 8)),
-            crate::testkit::fixture_words(11, crate::testkit::random_program(96, (1 << 11) * 5 / 8)),
-            crate::testkit::fixture_words(11, crate::testkit::random_program_m(97, (1 << 11) * 3 / 8, 4)),
-            hole,
-        ];
-        for f in &fixtures {
-            assert!(!f.planes.tail_chunks().is_empty(), "the trace has a tail");
-            let (padded, gp, _) = run_sched(f, Schedule::SharedCycles);
-            crate::witness::DENSE_PASSES.with(|d| d.set(true));
-            let (dense, gd, _) = run_sched(f, Schedule::SharedCycles);
-            crate::witness::DENSE_PASSES.with(|d| d.set(false));
-            assert_eq!(gp, gd, "n={}: claim", f.n);
-            assert!(padded == dense, "n={}: proof bytes", f.n);
-        }
-    }
-
-    /// Two shared-schedule proofs at once in one process (as parallel tests or a proving service run them): each batch
+    /// Two proofs at once in one process (as parallel tests or a proving service run them): each batch
     /// member runs on a pool of its own, so neither proof can block the other's members (a shared member pool could:
     /// a worker waiting in a join may steal another member's blocking body).
     #[test]
-    fn shared_cycles_prove_concurrently() {
+    fn frontend_proves_concurrently() {
         let (a, b) = (fixture_m(10, 191), fixture(9, 94));
         std::thread::scope(|s| {
-            let ha = s.spawn(|| run_sched(&a, Schedule::SharedCycles).1);
-            let hb = s.spawn(|| run_sched(&b, Schedule::SharedCycles).1);
+            let ha = s.spawn(|| run_pub(&a).1);
+            let hb = s.spawn(|| run_pub(&b).1);
             let (ga, gb) = (ha.join().unwrap(), hb.join().unwrap());
-            assert_eq!(ga, run_sched(&a, Schedule::SharedCycles).1, "deterministic under concurrency");
-            assert_eq!(gb, run_sched(&b, Schedule::SharedCycles).1, "deterministic under concurrency");
+            assert_eq!(ga, run_pub(&a).1, "deterministic under concurrency");
+            assert_eq!(gb, run_pub(&b).1, "deterministic under concurrency");
         });
     }
 
-    /// Soundness smoke test of the shared schedule, with and without M operations (the M fixture exercises the
-    /// zero-extended DL-M1 member, the lockstep trees and the two-point root): every tampered byte is rejected or
+    /// Soundness smoke test, with and without M operations (the M fixture exercises the zero-extended DL-M1 member,
+    /// the batched Spartan, DL-M2 inside RAM Twist, the lockstep trees and the two-point root): every tampered byte is rejected or
     /// changes the final PCS claim (which the opening then has to match), and most are rejected outright.
     #[test]
-    fn shared_cycles_reject_tampered_proofs() {
+    fn frontend_rejects_tampered_proofs() {
         for f in [fixture(9, 94), fixture_m(10, 191)] {
-            let (narg, honest, public) = run_sched(&f, Schedule::SharedCycles);
+            let (narg, honest, public) = run_pub(&f);
             let mut rejected = 0usize;
             let positions: Vec<usize> = (0..narg.len()).step_by(5).collect();
             for &pos in &positions {
                 let mut bad = narg.clone();
                 bad[pos] ^= 0x40;
                 let mut v = jt::verifier(b"frontend", &bad);
-                match verify_with_schedule(&mut v, &public, Schedule::SharedCycles).and_then(|w| v.finish().map(|_| w)) {
+                match verify(&mut v, &public).and_then(|w| v.finish().map(|_| w)) {
                     Err(_) => rejected += 1,
                     Ok(w) => assert_ne!(w, honest, "n={}: silent tamper at byte {pos}", f.n),
                 }
@@ -944,12 +756,12 @@ mod tests {
         }
     }
 
-    /// Completeness of the shared schedule on every admissible shape with M operations: the smallest n (9, with ℓ = 8 =
+    /// Completeness on every admissible shape with M operations: the smallest n (9, with ℓ = 8 =
     /// L_MIN = n − 1), ℓ = L_MIN well below n, ℓ = n − 1, a padding tail before the last chunk, and the pair table with the
     /// row merge forced on and off; each proof verifies, ends in a true PCS claim, and the dense passes and the definition
     /// layers' grid and depth overrides give the same bytes.
     #[test]
-    fn shared_cycles_complete_on_every_shape() {
+    fn frontend_complete_on_every_shape() {
         use crate::testkit::{fixture_m_l, fixture_words_l, fixture_words_pairs, random_program_m, random_program_pairs};
         let few = |n: usize, seed| fixture_words_l(n, random_program_m(seed, (1 << n) / 16, 1), Some(crate::mtable::L_MIN));
         let hole = (97u64..161)
@@ -962,14 +774,14 @@ mod tests {
             let merges: &[Option<bool>] = if f.lp != crate::mtable::NO_TABLE { &[Some(true), Some(false)] } else { &[None] };
             for &merge in merges {
                 crate::mstages::MERGE_OVERRIDE.with(|c| c.set(merge));
-                let (narg, claim, _) = run_sched(f, Schedule::SharedCycles);
+                let (narg, claim, _) = run_pub(f);
                 crate::witness::DENSE_PASSES.with(|d| d.set(true));
-                let (dense, dclaim, _) = run_sched(f, Schedule::SharedCycles);
+                let (dense, dclaim, _) = run_pub(f);
                 crate::witness::DENSE_PASSES.with(|d| d.set(false));
                 assert!(dense == narg && dclaim == claim, "{what} merge {merge:?}: dense passes");
                 crate::dl::GRID_OVERRIDE.with(|c| c.set(Some(0)));
                 crate::dl::DEPTH_OVERRIDE.with(|c| c.set(Some(1)));
-                let (plain, _, _) = run_sched(f, Schedule::SharedCycles);
+                let (plain, _, _) = run_pub(f);
                 crate::dl::GRID_OVERRIDE.with(|c| c.set(None));
                 crate::dl::DEPTH_OVERRIDE.with(|c| c.set(None));
                 assert!(plain == narg, "{what} merge {merge:?}: grid off, depth 1");
@@ -1291,48 +1103,32 @@ mod tests {
         }
     }
 
+    /// Statement-bound proofs on RV64I, RV64IM (single M table) and RV64IM with the pair table (design C): each
+    /// verifies under its statement and ends in a true PCS claim, and a wrong public output is rejected.
     #[test]
-    fn shared_cycles_prove_the_same_execution() {
-        // RV64I, RV64IM (single M table) and RV64IM with the pair table (design C).
+    fn statement_bound_proofs_on_every_op_set_shape() {
+        use crate::statement::{PcsIdentity, Statement};
         let n = 12;
         let pairs = crate::testkit::random_program_pairs(0xC0FFEE, (1 << n) - (1 << n) / 8 - 4, 4, &crate::rom::MOp::ALL, 1);
         let pm = twist::ram::public_memory(&crate::exec::Init::eei(&[0; 128], &[0; 128], &[]).unwrap());
+        let pcs = PcsIdentity { protocol: [0; 32], geometry: [0; 32], setup: [0; 32] };
         for (k, f) in [fixture(9, 94), fixture_m(10, 191), crate::testkit::fixture_words_pairs(n, pairs, None, Some(10))].iter().enumerate() {
             let public = f.public(&pm);
             assert_eq!((public.m_block_skipped(), public.has_pairs()), [(true, false), (false, false), (false, true)][k], "fixture {k}");
-            shared_cycles_on(f);
-        }
-    }
-
-    fn shared_cycles_on(f: &Fixture) {
-        use crate::statement::{PcsIdentity, Statement};
-
-        let private = [0; 16];
-        let words = f.pack(&private);
-        let dense = mosaic::dense_g(&words);
-        let pm = twist::ram::public_memory(&crate::exec::Init::eei(&[0; 128], &[0; 128], &[]).unwrap());
-        let public = f.public(&pm);
-        let wit = Witness { stages: f.stages(&private), words: &words };
-        let pcs = PcsIdentity { protocol: [0; 32], geometry: [0; 32], setup: [0; 32] };
-
-        for (schedule, other) in [(Schedule::Separate, Schedule::SharedCycles), (Schedule::SharedCycles, Schedule::Separate)] {
-            let statement = Statement::new_with_schedule(&public, pcs, schedule).unwrap();
+            let private = [0; 16];
+            let words = f.pack(&private);
+            let wit = Witness { stages: f.stages(&private), words: &words };
+            let statement = Statement::new(&public, pcs).unwrap();
             let mut p = statement.prover();
-            let claim = prove_with_schedule(&mut p, &public, &wit, schedule).unwrap();
+            let claim = prove(&mut p, &public, &wit).unwrap();
             let mut v = statement.verifier(p.narg());
-            assert_eq!(claim, verify_with_schedule(&mut v, &public, schedule).unwrap());
+            assert_eq!(claim, verify(&mut v, &public).unwrap());
             v.finish().unwrap();
-            assert_eq!(claim.v_g, mle(&dense, &claim.r_g));
-
-            let other_statement = Statement::new_with_schedule(&public, pcs, other).unwrap();
-            assert_ne!(statement.parameter_set, other_statement.parameter_set);
-            let mut v = other_statement.verifier(p.narg());
-            assert!(verify_with_schedule(&mut v, &public, other).is_err());
-
+            assert_eq!(claim.v_g, mle(&mosaic::dense_g(&words), &claim.r_g), "fixture {k}: the PCS claim is true");
             let wrong = Public { public_output: public.public_output ^ 1, ..f.public(&pm) };
-            let wrong_statement = Statement::new_with_schedule(&wrong, pcs, schedule).unwrap();
+            let wrong_statement = Statement::new(&wrong, pcs).unwrap();
             let mut v = wrong_statement.verifier(p.narg());
-            assert!(verify_with_schedule(&mut v, &wrong, schedule).is_err());
+            assert!(verify(&mut v, &wrong).is_err(), "fixture {k}: wrong public output");
         }
     }
 
@@ -1349,25 +1145,11 @@ mod tests {
     }
 
     #[test]
-    fn frontend_rejects_tampered_proofs_and_statements() {
+    fn frontend_rejects_wrong_statements() {
         let n = 9;
         let f = fixture(n, 94);
-        let (narg, honest, _) = run(n, 94);
+        let (narg, _, _) = run(n, 94);
         let pm = twist::ram::public_memory(&crate::exec::Init::eei(&[0; 128], &[0; 128], &[]).unwrap());
-        let public = f.public(&pm);
-        // Every tampered byte is rejected or changes the final claim (which the PCS opening then
-        // has to match against the commitment).
-        let mut rejected = 0usize;
-        for pos in (0..narg.len()).step_by(3) {
-            let mut bad = narg.clone();
-            bad[pos] ^= 0x40;
-            let mut v = jt::verifier(b"frontend", &bad);
-            match verify(&mut v, &public).and_then(|w| v.finish().map(|_| w)) {
-                Err(_) => rejected += 1,
-                Ok(w) => assert_ne!(w, honest, "silent tamper at byte {pos}"),
-            }
-        }
-        assert!(rejected * 10 >= (narg.len() / 3) * 9, "most tampers rejected outright");
         // Wrong public output and a different program are rejected.
         let bad_out = Public { public_output: f.trace.public_output ^ 1, ..f.public(&pm) };
         let mut v = jt::verifier(b"frontend", &narg);

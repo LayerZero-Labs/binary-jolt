@@ -1,6 +1,5 @@
-//! CPU Spartan and M-Spartan as one batched Spartan (README 5.9.1 paragraph 6), under the shared-cycle schedule for an
-//! image with M operations. Each instance is [`spartan::prove`] on its own circuit (CPU: n cycle variables; the M
-//! table: ℓ < n rows) and keeps its own τ, λ and ρ; every sumcheck phase of the two instances runs as one batched
+//! CPU Spartan and M-Spartan as one batched Spartan (README 5.9), for an image with M operations. Each instance is
+//! [`spartan::prove`] on its own circuit (CPU: n cycle variables; the M table: ℓ < n rows) and keeps its own τ, λ and ρ; every sumcheck phase of the two instances runs as one batched
 //! sumcheck over the larger instance's variables, the smaller instance zero-extended (padding variables bound first):
 //!
 //! 1. τ_CPU (its site, ⌈log2(n + 12)⌉ bits), then τ_M (⌈log2(ℓ + 12)⌉ bits).
@@ -53,7 +52,7 @@ impl Dims {
 /// The F2^128 row phase starts both members from the zero claim with coefficients (1, 1): sound because each
 /// instance's zero-check H(τ) = Σ_x eq(τ, x)·R(x) is the multilinear extension of its residuals, which vanish on a
 /// padding row (a row index of the F2^128 relation beyond its rows), so a nonzero H is not constant and
-/// H_CPU(τ_CPU) + H_M(τ_M) = 0 has probability at most the τ sites' losses (README 5.9.1 paragraph 6). Both circuits
+/// H_CPU(τ_CPU) + H_M(τ_M) = 0 has probability at most the τ sites' losses (README 5.9.6). Both circuits
 /// must have such a row.
 fn has_padding_row(c: &Circuit) -> bool {
     c.f128.len() < 1 << spartan::f128_row_vars(c)
@@ -218,7 +217,7 @@ fn drive<P: ProverTr>(tr: &mut P, pipes: [Pipe; 2], d: [Dims; 2], circ: [&Circui
 }
 
 /// Prove CPU Spartan (`cpu` = circuit, planes, n) and M-Spartan (`m` = circuit, planes, ℓ) as one batched Spartan;
-/// returns the two instances' outputs, the CPU's first. Under the separate schedule each runs [`spartan::prove`] alone.
+/// returns the two instances' outputs, the CPU's first. Without M operations CPU Spartan is [`spartan::prove`] alone.
 pub(crate) fn prove<P: ProverTr>(tr: &mut P, cpu: (&Circuit, &Planes, usize), m: (&Circuit, &Planes, usize)) -> Result<[SpartanOut; 2]> {
     if !has_padding_row(cpu.0) || !has_padding_row(m.0) {
         return Err(Error::Witness("batched Spartan needs a padding row in each F2^128 relation"));

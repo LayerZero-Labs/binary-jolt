@@ -34,7 +34,8 @@ const DL_B: [Segment; 2] = [Segment::Xa, Segment::B];
 const DL_C: [Segment; 5] = [Segment::Ra1, Segment::Ra2, Segment::Wa, Segment::ModeGuard, Segment::StaticCause];
 
 const DL_FINAL: Error = Error::Reject("definition layer final check");
-const BITWISE_FINAL: Error = Error::Reject("bitwise layer final check");
+/// The bitwise layer is a member of the shared cycle rounds (README 5.9).
+const SHARED_FINAL: Error = Error::Reject("shared cycle final identity");
 const MOSAIC_FINAL: Error = Error::Reject("mosaic final check");
 
 // ---------------------------------------------------------------------------------------------
@@ -440,7 +441,7 @@ fn forged_and_bit_is_rejected_by_the_bitwise_layer() {
     assert_eq!(prove_and_verify(&r), ACCEPTED);
     assert_eq!(r.value("c0.and", 0), 0);
     r.forge_column("c0.and", 0, 1);
-    assert_forgery_rejected(&r, "c0.and", BITWISE_FINAL);
+    assert_forgery_rejected(&r, "c0.and", SHARED_FINAL);
 }
 
 #[test]

@@ -3,7 +3,7 @@
 //! `binary_jolt::pcs`. Experimental, non-admitted.
 //!
 //! usage: e2e_bench <n> [reps] [--guest ROM --input INPUT128 [--expect U64]] [--a-mode 0|1] [--l L] [--scratch DIR]
-//!                  [--pcs akita|whir|whir16|flock-slim|flock-fast|flock-ud [--rv64imac-any-backend]] [--prover-mode repeated|single] [--shared-cycles]
+//!                  [--pcs akita|whir|whir16|flock-slim|flock-fast|flock-ud [--rv64imac-any-backend]] [--prover-mode repeated|single]
 //!        e2e_bench --pins
 //!        e2e_bench --pcs-sites [--logs L1,L2,...]
 //!        e2e_bench --pcs-sites --pcs flock-slim|flock-fast|flock-ud [--logs L1,L2,...]   (feature `pcs-flock`, J7f)
@@ -49,7 +49,7 @@ use binary_jolt::bitz;
 use binary_jolt::circuit::Circuit;
 use binary_jolt::columns::ColumnMap;
 use binary_jolt::exec::{self, inputs::TraceInputs, Config, Init};
-use binary_jolt::frontend::{Public, Schedule};
+use binary_jolt::frontend::Public;
 use binary_jolt::pcs::{self, OwnedPairs, OwnedWitness, PcsIdentity, ProveTimings, ProverKey, Sizes, VerifierKey, VerifyTimings};
 use binary_jolt::mtable::{self, MTable};
 use binary_jolt::mtable_pair::{self, PairTable};
@@ -136,35 +136,35 @@ impl Backend {
         }
     }
 
-    fn prove(&self, public: &Public, witness: OwnedWitness, pairs: Option<OwnedPairs>, schedule: Schedule) -> Result<(Vec<u8>, Sizes, ProveTimings)> {
+    fn prove(&self, public: &Public, witness: OwnedWitness, pairs: Option<OwnedPairs>) -> Result<(Vec<u8>, Sizes, ProveTimings)> {
         Ok(match self {
-            Backend::Akita(p, _) => pcs::seam::prove_with_schedule::<pcs::Akita>(p, public, witness, pairs, schedule)?,
+            Backend::Akita(p, _) => pcs::seam::prove::<pcs::Akita>(p, public, witness, pairs)?,
             #[cfg(feature = "pcs-whir")]
-            Backend::Whir(p, _) => pcs::seam::prove_with_schedule::<pcs::hash::DefaultHash>(p, public, witness, pairs, schedule)?,
+            Backend::Whir(p, _) => pcs::seam::prove::<pcs::hash::DefaultHash>(p, public, witness, pairs)?,
             #[cfg(feature = "pcs-whir")]
-            Backend::Whir16(p, _) => pcs::seam::prove_with_schedule::<pcs::hash::whir::BinaryWhir<pcs::hash::whir::Sixteenth>>(p, public, witness, pairs, schedule)?,
+            Backend::Whir16(p, _) => pcs::seam::prove::<pcs::hash::whir::BinaryWhir<pcs::hash::whir::Sixteenth>>(p, public, witness, pairs)?,
             #[cfg(feature = "pcs-flock")]
-            Backend::FlockSlim(key) => pcs::seam::prove_with_schedule::<pcs::flock::FlockSlim>(key, public, witness, pairs, schedule)?,
+            Backend::FlockSlim(key) => pcs::seam::prove::<pcs::flock::FlockSlim>(key, public, witness, pairs)?,
             #[cfg(feature = "pcs-flock")]
-            Backend::FlockFast(key) => pcs::seam::prove_with_schedule::<pcs::flock::FlockFast>(key, public, witness, pairs, schedule)?,
+            Backend::FlockFast(key) => pcs::seam::prove::<pcs::flock::FlockFast>(key, public, witness, pairs)?,
             #[cfg(feature = "pcs-flock")]
-            Backend::FlockUd(key) => pcs::seam::prove_with_schedule::<pcs::flock::FlockUd>(key, public, witness, pairs, schedule)?,
+            Backend::FlockUd(key) => pcs::seam::prove::<pcs::flock::FlockUd>(key, public, witness, pairs)?,
         })
     }
 
-    fn verify(&self, public: &Public, proof: &[u8], schedule: Schedule) -> Result<VerifyTimings> {
+    fn verify(&self, public: &Public, proof: &[u8]) -> Result<VerifyTimings> {
         Ok(match self {
-            Backend::Akita(_, v) => pcs::seam::verify_with_schedule::<pcs::Akita>(v, public, proof, schedule)?.1,
+            Backend::Akita(_, v) => pcs::seam::verify::<pcs::Akita>(v, public, proof)?.1,
             #[cfg(feature = "pcs-whir")]
-            Backend::Whir(_, v) => pcs::seam::verify_with_schedule::<pcs::hash::DefaultHash>(v, public, proof, schedule)?.1,
+            Backend::Whir(_, v) => pcs::seam::verify::<pcs::hash::DefaultHash>(v, public, proof)?.1,
             #[cfg(feature = "pcs-whir")]
-            Backend::Whir16(_, v) => pcs::seam::verify_with_schedule::<pcs::hash::whir::BinaryWhir<pcs::hash::whir::Sixteenth>>(v, public, proof, schedule)?.1,
+            Backend::Whir16(_, v) => pcs::seam::verify::<pcs::hash::whir::BinaryWhir<pcs::hash::whir::Sixteenth>>(v, public, proof)?.1,
             #[cfg(feature = "pcs-flock")]
-            Backend::FlockSlim(key) => pcs::seam::verify_with_schedule::<pcs::flock::FlockSlim>(key, public, proof, schedule)?.1,
+            Backend::FlockSlim(key) => pcs::seam::verify::<pcs::flock::FlockSlim>(key, public, proof)?.1,
             #[cfg(feature = "pcs-flock")]
-            Backend::FlockFast(key) => pcs::seam::verify_with_schedule::<pcs::flock::FlockFast>(key, public, proof, schedule)?.1,
+            Backend::FlockFast(key) => pcs::seam::verify::<pcs::flock::FlockFast>(key, public, proof)?.1,
             #[cfg(feature = "pcs-flock")]
-            Backend::FlockUd(key) => pcs::seam::verify_with_schedule::<pcs::flock::FlockUd>(key, public, proof, schedule)?.1,
+            Backend::FlockUd(key) => pcs::seam::verify::<pcs::flock::FlockUd>(key, public, proof)?.1,
         })
     }
 }
@@ -308,7 +308,7 @@ fn main() -> Result<()> {
         return Ok(());
     }
     // Flags without a value; every other flag takes the next argument.
-    const SWITCHES: [&str; 3] = ["--verifier-first", "--rv64imac-any-backend", "--shared-cycles"];
+    const SWITCHES: [&str; 2] = ["--verifier-first", "--rv64imac-any-backend"];
     let positional: Vec<&String> = {
         let mut out = Vec::new();
         let mut i = 0;
@@ -362,11 +362,6 @@ fn main() -> Result<()> {
     let map = ColumnMap::new(&circuit);
     // The M circuit of the image's op set (ROM specialization; none used without M operations).
     let ops = rom.m_ops();
-    let schedule = if args.iter().any(|a| a == "--shared-cycles") {
-        Schedule::SharedCycles
-    } else {
-        Schedule::Separate
-    };
     let mcircuit = Circuit::m_table_for(n, ops);
     let mmap = ColumnMap::new(&mcircuit);
     let expect: Option<u64> = flag("--expect").map(|s| s.parse()).transpose()?;
@@ -463,7 +458,7 @@ fn main() -> Result<()> {
         }
     };
     println!(
-        "n={n} l={l} lp={lp} pairs={live_pairs} m_ops={ops:#06x} m_cycles={m_count} a_mode={} n_g={} carriers=2^{log} committed_bits={} m_row_bits=416 threads={threads} workload={label} program_words={} prover_key={}ms verifier_key={}ms allocator={} prover_mode={} schedule={schedule:?} pcs={}",
+        "n={n} l={l} lp={lp} pairs={live_pairs} m_ops={ops:#06x} m_cycles={m_count} a_mode={} n_g={} carriers=2^{log} committed_bits={} m_row_bits=416 threads={threads} workload={label} program_words={} prover_key={}ms verifier_key={}ms allocator={} prover_mode={} pcs={}",
         a_mode as u8,
         layout.n_g,
         layout.used_bits,
@@ -486,7 +481,7 @@ fn main() -> Result<()> {
     let parameters = binary_jolt::statement::ParameterSet::new(&circuit, &mcircuit, (n, l, lp), bitz, rom.a_mode(), id).map_err(|e| format!("{e:?}"))?;
     println!(
         "identity parameter_set={} bitz_r1={} circuit_manifest={} pcs_protocol={} pcs_geometry={} pcs_setup={} program_image={} public_memory={}",
-        pcs::hex(&parameters.identity_with_schedule(schedule)),
+        pcs::hex(&parameters.identity()),
         bitz.r1,
         pcs::hex(&parameters.circuit_manifest),
         pcs::hex(&id.protocol),
@@ -570,12 +565,12 @@ fn main() -> Result<()> {
         let witness = pcs::OwnedWitness { planes, trace: columns, mplanes, tau, words: packed, private };
         let span = binary_jolt::timing::span("e2e.prove_call");
         let t = Instant::now();
-        let (proof, sizes, pt) = backend.prove(&public, witness, pairs, schedule)?;
+        let (proof, sizes, pt) = backend.prove(&public, witness, pairs)?;
         let t_prove = t.elapsed().as_secs_f64();
         drop(span);
         let span = binary_jolt::timing::span("e2e.verify");
         let t = Instant::now();
-        let vt = backend.verify(&public, &proof, schedule)?;
+        let vt = backend.verify(&public, &proof)?;
         let t_verify = t.elapsed().as_secs_f64();
         drop(span);
         {

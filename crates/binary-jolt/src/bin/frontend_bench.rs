@@ -1,6 +1,6 @@
 //! End-to-end frontend timing (no PCS) on a non-repetitive random program (testkit), T = 2^n:
 //! execution + witness, packing, then `frontend::prove` (every stage of README 5.9 up to the
-//! PCS word claim) and the verifier replay. Usage: frontend_bench <n> [reps] [--shared-cycles] [--m].
+//! PCS word claim) and the verifier replay. Usage: frontend_bench <n> [reps] [--m].
 //! Set BINARY_JOLT_TIMING=1 for per-stage spans. Excludes the PCS commitment and opening.
 // `binary_jolt_system_alloc` is set through RUSTFLAGS only (no manifest feature declares it).
 #![allow(unexpected_cfgs)]
@@ -19,11 +19,6 @@ static ALLOCATOR: binary_jolt::pool::RoomAllocator = binary_jolt::pool::RoomAllo
 fn main() {
     let n: usize = std::env::args().nth(1).map(|s| s.parse().unwrap()).unwrap_or(20);
     let reps: usize = std::env::args().nth(2).map(|s| s.parse().unwrap()).unwrap_or(3);
-    let schedule = if std::env::args().any(|a| a == "--shared-cycles") {
-        frontend::Schedule::SharedCycles
-    } else {
-        frontend::Schedule::Separate
-    };
     let t0 = Instant::now();
     // --m: a random RV64IM program (about a quarter of the body M instructions), so the M block runs.
     let f = if std::env::args().any(|a| a == "--m") { testkit::fixture_m(n, 0xC0FFEE) } else { testkit::fixture(n, 0xC0FFEE) };
@@ -45,12 +40,12 @@ fn main() {
         let wit = frontend::Witness { stages: f.stages(&private), words: &words };
         let mut p = jt::prover(b"bench");
         let t = Instant::now();
-        let wp = frontend::prove_with_schedule(&mut p, &public, &wit, schedule).expect("prove");
+        let wp = frontend::prove(&mut p, &public, &wit).expect("prove");
         let t_prove = t.elapsed().as_secs_f64();
         let narg = p.narg().to_vec();
         let t = Instant::now();
         let mut v = jt::verifier(b"bench", &narg);
-        let wv = frontend::verify_with_schedule(&mut v, &public, schedule).expect("verify");
+        let wv = frontend::verify(&mut v, &public).expect("verify");
         v.finish().expect("eof");
         let t_verify = t.elapsed().as_secs_f64();
         assert_eq!(wp, wv);

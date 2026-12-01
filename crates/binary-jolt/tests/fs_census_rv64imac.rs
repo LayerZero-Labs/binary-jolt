@@ -1,49 +1,40 @@
-//! Fiat–Shamir census of the RV64IMAC frontend verifier as implemented (specs/binary-jolt/rv64m.md
-//! M13, M14; rv64imac.md C7): every challenge site the verifier draws, with its element count, the grinding bits
-//! checked immediately before it and whether a prover message or nonce was absorbed since the
-//! previous site, recorded by wrapping the verifier transcript, and compared site by site with a
-//! transcription of `docs/security/artifacts/ledger_rv64imac.py` (`frontend_sites(n, l)`: BitZ's
-//! `ledger_bitz.py`, itself the M extension's `ledger_rv64m.py` with stage 5b replaced by the product relation of bitz.md M9′,
-//! with the RV64IMAC CPU shape: Shout's 16 address rounds, the register Twist's 6, DL-C's 23 claims and Mosaic's 72 CPU
-//! claims). The squeeze runs are recomputed and checked against the per-query target.
+//! Fiat–Shamir census of the RV64IMAC frontend verifier as implemented (specs/binary-jolt/README.md 5.9,
+//! fiat-shamir.md; rv64m.md M11, M13, M14; rv64imac.md C7): every challenge site the verifier draws, with its element
+//! count, the grinding bits checked immediately before it and whether a prover message or nonce was absorbed since the
+//! previous site, recorded by wrapping the verifier transcript, and compared site by site with [`ledger_shared`], a
+//! transcription of `docs/security/artifacts/ledger_rv64imac_shared.py` (`frontend_sites(n, l, P, lp)`). The squeeze
+//! runs are recomputed and checked against the per-query target and the grinding rule (b = ⌈log2 L_run⌉ at a run's
+//! head).
 //!
-//! ROM specialization: the M circuit is the image's op set P, and the ledger depends on P
-//! (`frontend_sites(n, l, P)`): DL-M1's κ_4 exists iff P has a division, the M Router's γ has
-//! 9 + [multiplication] + 3 [division] elements, Mosaic's α drops the DL-M2 claims on M.R, M.C3
-//! (no division) and M.C2 (no signed division); P = 0 has no M block (ℓ = 0).
+//! The RV64IMAC ledger derives its sites from the separate stage order, `docs/security/artifacts/ledger_rv64imac.py`
+//! (also the base of kind 1's ledger, jolt/J13-fs.md): BitZ's `ledger_bitz.py`, itself the M extension's
+//! `ledger_rv64m.py` with stage 5b replaced by the product relation of bitz.md M9′, with the RV64IMAC CPU shape
+//! (Shout's 16 address rounds, the register Twist's 6, DL-C's 23 claims and Mosaic's 72 CPU claims). [`ledger_pairs`]
+//! transcribes that base; `the_transcribed_ledger_reproduces_ledger_rv64imac`, `the_transcription_matches_ledger_rv64imac_json`
+//! and `the_t_rule_transcription_matches_ledger_rv64imac_json` check it against the Python ledger, and
+//! [`ledger_shared`] is that base re-ordered and with its replaced sites, ΣL lower by [`shared_delta`].
 //!
-//! The product relation (bitz.md M9′, BitZ milestone A): fpcheck's sites draw from F_p (a site of loss L
-//! grinds the least b with p·2^b >= L·2^128), and BitZ's Round 1 seed carries the loss bound ⌈2^128·κ₀⌉,
-//! reported apart from ΣL.
+//! ROM specialization: the M circuit is the image's op set P, and the ledger depends on P: DL-M1's κ_4 exists iff P has
+//! a division, the M Router's γ has 9 + [multiplication] + 3 [division] elements, Mosaic's α drops the DL-M2 claims on
+//! M.R, M.C3 (no division) and M.C2 (no signed division); P = 0 has no M block (ℓ = 0).
 //!
-//! Design C (bitz.md M16): with a pair table of 2^ℓ′ slots (`frontend_sites(n, l, P, lp)`) the pair stage follows the
-//! product relation (fpcheck on ℓ′ − 1 row variables, BitZ with its post-GKR rounds and layer 0's column rounds
-//! one loss higher, then β, whose run holds DL-M1's γ), the single table's row merge follows DL-M2 (γ over the
-//! single table's Router claims, ℓ rounds of degree 2), the Router's γ has 4 more elements, e_p makes Trees M's
-//! first γ fresh, the pair table's tree follows Trees M, Mosaic's α has n more elements and its rounds follow the
-//! layout with P.T.
+//! The product relation (bitz.md M9′, BitZ milestone A): fpcheck's sites draw from F_p (a site of loss L grinds the
+//! least b with p·2^b >= L·2^128), and BitZ's Round 1 seed carries the loss bound ⌈2^128·κ₀⌉, reported apart from ΣL.
 //!
-//! Default configurations (n, ℓ, P): the full set at (12, 8) and (12, 11); {MUL}, {MUL, MULHU} at
-//! (12, 8) and (12, 11); divrem's set 0x1ff6 at (12, 11); {DIVU} at (12, 8) and (12, 11); {DIV} at
-//! (12, 11); RV64I at (12, 0) and (13, 0); with pairs, {MUL, MULHU} at (12, 8, ℓ′ = 10) and the full set at
-//! (12, 11, ℓ′ = 9). With FS_CENSUS_NL="17:15,20:18[:P[:lp]]" further sizes are checked (P hex, default the full
-//! set; lp, default none). `the_census_matches_ledger_rv64imac_json` checks every (n, ℓ, P, ℓ′) of the ledger's own
-//! `census` list (`ledger-rv64imac.json`) against the recorded verifier, and `the_t_rule_transcription_matches_ledger_rv64imac_json`
-//! the transcription at the t rule's shapes against the file's `t_rule` section (so not only against `t_for`).
+//! Design C (bitz.md M16): with a pair table of 2^ℓ′ slots the pair stage follows the product relation, the single
+//! table's row merge follows RAM Twist with DL-M2, the Router's γ has 4 more elements, the pair table's tree joins the
+//! Trees B and M lockstep, Mosaic's α has n more elements and its rounds follow the layout with P.T.
 //!
-//! Shared-cycle schedule (README 5.9.1, fiat-shamir.md "Shared-cycle schedule"): the same recording under
-//! `Schedule::SharedCycles` against `ledger_in(Schedule::SharedCycles, ..)`, a transcription of
-//! `docs/security/artifacts/ledger_rv64imac_shared.py` (`shared_cycles_census_matches_the_ledger`: RV64I at n = 12, 13,
-//! RV64IM op sets, design C), every run on the grinding rule (b = ⌈log2 L_run⌉ at its head) and ΣL the separate
-//! schedule's minus 32n + 22 (32n + 6ℓ + 1 with M operations); `the_shared_ledger_meets_the_delta_and_the_grinding_rule`
-//! checks the transcription for n = 9..32 and `the_shared_census_matches_ledger_rv64imac_shared_json` the recorded
-//! verifier against `ledger-rv64imac-shared.json`'s `census` list.
+//! `frontend_census_matches_the_ledger` records RV64I at n = 12, 13, RV64IM op sets and design C (with
+//! FS_CENSUS_NL="17:15,20:18[:P[:lp]]" further sizes: P hex, default the full set; lp, default none);
+//! `the_shared_ledger_meets_the_delta_and_the_grinding_rule` checks the transcription for n = 9..32 and
+//! `the_shared_census_matches_ledger_rv64imac_shared_json` the recorded verifier against
+//! `ledger-rv64imac-shared.json`'s `census` list.
 use binary_jolt::fpcheck::field::grind_bits_fp;
 use binary_jolt::fpcheck::Labeled;
 use binary_jolt::mtable::NO_TABLE;
-use binary_jolt::protocol::{grind_bits, jt, Result, VerifierTr, K};
+use binary_jolt::protocol::{jt, Result, VerifierTr, K};
 use binary_jolt::rom::{MOP_ALL, Rom};
-use binary_jolt::frontend::Schedule;
 use binary_jolt::{exec, frontend, testkit, twist};
 
 /// Op-set classes the specialized ledger depends on (`mop` bit order).
@@ -236,11 +227,16 @@ fn ledger(n: usize, l: usize, ops: u16) -> Vec<Site> {
 
 /// `ledger_rv64imac.frontend_sites(n, l, P, lp)`: [`ledger`] with a pair table of 2^ℓ′ slots (`lp != NO_TABLE`).
 fn ledger_pairs(n: usize, l: usize, ops: u16, lp: usize) -> Vec<Site> {
-    ledger_in(Schedule::Separate, n, l, ops, lp)
+    ledger_in(false, n, l, ops, lp)
 }
 
-/// [`ledger_pairs`] under `schedule`. `Schedule::SharedCycles` is `ledger_rv64imac_shared.frontend_sites(n, l, P, lp)`
-/// (README 5.9.1, fiat-shamir.md "Shared-cycle schedule"): the M stages' input-free part right after CPU Spartan; Next's
+/// The RV64IMAC protocol's ledger, `ledger_rv64imac_shared.frontend_sites(n, l, P, lp)`.
+fn ledger_shared(n: usize, l: usize, ops: u16, lp: usize) -> Vec<Site> {
+    ledger_in(true, n, l, ops, lp)
+}
+
+/// [`ledger_pairs`] (`shared` false) or [`ledger_shared`] (`shared` true: `ledger_rv64imac_shared.frontend_sites(n, l,
+/// P, lp)`, README 5.9): the M stages' input-free part right after CPU Spartan; Next's
 /// μ, the shift, load and store Routers' local rounds (with ν), the bitwise layer's 6 bit rounds, DL-M1's γ (1 bit: it
 /// heads the run with the coefficients), the batching coefficients (5, or 6 with M operations) and n shared rounds of
 /// loss 5; Next's boundary points (3 bits without M operations: RAM Twist's γ joins their run), DL-M1's κ's; DL-M2's γ,
@@ -248,15 +244,14 @@ fn ledger_pairs(n: usize, l: usize, ops: u16, lp: usize) -> Vec<Site> {
 /// DL-M2's κ's after Val evaluation, then the row merge; Trees A as the RAM root γ (1 bit: it heads the run with the
 /// lockstep's first γ) and one lockstep batch (5 steps, leaves opened between steps); no bitwise layer in DL-A; Trees B
 /// without merge (four trees at D = 8, so DL-C's γ has 6 more claims: the second WA tree's leaves).
-fn ledger_in(schedule: Schedule, n: usize, l: usize, ops: u16, lp: usize) -> Vec<Site> {
+fn ledger_in(shared: bool, n: usize, l: usize, ops: u16, lp: usize) -> Vec<Site> {
     assert_eq!(ops == 0, l == NO_TABLE);
-    let shared = schedule == Schedule::SharedCycles;
     let pairs = lp != NO_TABLE;
     let (m, div, sdiv) = (ops & MUL_OPS != 0, ops & DIV_OPS != 0, ops & SIGNED_DIV_OPS != 0);
     let l_ram = 20usize;
     let mut lg = Ledger(Vec::new());
     if shared && ops != 0 {
-        // README 5.9.1 paragraph 6: CPU Spartan and M-Spartan batched. τ_CPU, τ_M; 5 F2^128 row rounds (c_M absorbed
+        // README 5.9.6: CPU Spartan and M-Spartan batched. τ_CPU, τ_M; 5 F2^128 row rounds (c_M absorbed
         // after them); (λ_CPU, λ_M, β_cyc), one site of loss 2; n cycle rounds; β_F2; 8 F2 row rounds; ρ_CPU ‖ ρ_M (12);
         // 11 inner rounds.
         lg.one("5.1 Spartan tau", (n + 12) as u64, n + 12);
@@ -417,7 +412,7 @@ fn ledger_in(schedule: Schedule, n: usize, l: usize, ops: u16, lp: usize) -> Vec
         lg.add("DL-B kappa_6", 6, 6, 1, Some(3), true);
         lg.add("DL-B kappa_4", 4, 4, 1, Some(3), true);
         if shared {
-            // README 5.9.1 paragraph 7: Trees M (and the pair tree) run in lockstep with Trees B, after register Twist,
+            // README 5.9.7: Trees M (and the pair tree) run in lockstep with Trees B, after register Twist,
             // whose γ then runs with κ_4 unless e_p is sent between.
             lg.add("register gamma", 1, 7, 1, Some(0), pairs);
         } else {
@@ -464,7 +459,7 @@ fn ledger_in(schedule: Schedule, n: usize, l: usize, ops: u16, lp: usize) -> Vec
         lg.merge("WA", 2, n);
         lg.tree_group("Trees B", 8, 3, n);
     }
-    // rv64imac.md C6: 5 Z_b claims and the 6 leaves of each register address tree (4 trees under the shared schedule).
+    // rv64imac.md C6: 5 Z_b claims and the 6 leaves of each register address tree (4 trees: the two WA claims are not merged).
     lg.add("DL-C gamma", 1, if shared { 29 } else { 23 }, 1, Some(0), true);
     lg.rounds("DL-C rounds", 3, n);
     lg.add("DL-C kappa_7", 7, 7, 1, Some(3), true);
@@ -519,11 +514,6 @@ fn sigma_l(sites: &[Site]) -> u64 {
 /// dead-code word of every operation of `ops` (an all-padding M table), at larger ℓ an RV64IM
 /// program executing operations of `ops` (all of them present, in the body or in dead code).
 fn census(n: usize, l: usize, ops: u16, lp: usize) -> (Vec<Site>, usize, usize) {
-    census_in(Schedule::Separate, n, l, ops, lp)
-}
-
-/// [`census`] with the proof and its verification under `schedule`.
-fn census_in(schedule: Schedule, n: usize, l: usize, ops: u16, lp: usize) -> (Vec<Site>, usize, usize) {
     let set = testkit::ops_of(ops);
     let target = (1 << n) - (1 << n) / 8 - 4;
     let words = if lp != NO_TABLE {
@@ -546,10 +536,10 @@ fn census_in(schedule: Schedule, n: usize, l: usize, ops: u16, lp: usize) -> (Ve
     let words = f.pack(&private);
     let wit = frontend::Witness { stages: f.stages(&private), words: &words };
     let mut p = jt::prover(b"census");
-    let claimed = frontend::prove_with_schedule(&mut p, &public, &wit, schedule).unwrap();
+    let claimed = frontend::prove(&mut p, &public, &wit).unwrap();
     let narg = p.narg().to_vec();
     let mut v = Counting(jt::verifier(b"census", &narg), Census::default());
-    assert_eq!(frontend::verify_with_schedule(&mut v, &public, schedule).unwrap(), claimed);
+    assert_eq!(frontend::verify(&mut v, &public).unwrap(), claimed);
     v.0.finish().unwrap();
     (v.1.sites, v.1.elements, narg.len())
 }
@@ -581,10 +571,6 @@ fn closed_form(n: usize, l: usize, ops: u16) -> u64 {
     }
 }
 
-fn check(n: usize, l: usize, ops: u16) {
-    check_pairs(n, l, ops, NO_TABLE)
-}
-
 /// ΣL (without the κ₀'s) with a pair table, 17 <= n <= 32 and ℓ′ >= 10 (`ledger_rv64imac.closed_form_pairs`): the
 /// closed form above with its crossing term replaced by 2(n_G − n − 8) of the layout with P.T and the single table's
 /// BitZ at its shape (t = min(t_rule, max(8, ℓ)), s = ℓ + 8 − t), plus the pair stage's fpcheck 4ℓ′ − 2, BitZ
@@ -602,92 +588,6 @@ fn closed_form_pairs(n: usize, l: usize, ops: u16, lp: usize) -> u64 {
         assert_eq!(pair, 57 * lp as u64 - 55);
     }
     base + pair + 40 + 15 * lp as u64 + (2 * lu + 1) * (l + 3 <= n) as u64
-}
-
-fn check_pairs(n: usize, l: usize, ops: u16, lp: usize) {
-    let pairs = lp != NO_TABLE;
-    let (got, elements, bytes) = census(n, l, ops, lp);
-    let want = ledger_pairs(n, l, ops, lp);
-    for (i, (g, w)) in got.iter().zip(&want).enumerate() {
-        assert_eq!(
-            (g.elements, g.grind, g.fresh),
-            (w.elements, w.grind, w.fresh),
-            "n={n} l={l} ops={ops:#06x}: site {i} ({}) differs from the ledger",
-            w.role
-        );
-    }
-    assert_eq!(got.len(), want.len(), "n={n} l={l} ops={ops:#06x}: site count");
-    // Every run meets the per-query target L_run / (|C|·2^gate) <= 2^-128.
-    let rs = runs(&want);
-    for &(i, k, loss, gate) in &rs {
-        assert!(within_target(want[i].field, loss, gate), "run at {} ({k} sites) loss {loss} gate {gate}", want[i].role);
-    }
-    for s in want.iter().filter(|s| s.fresh) {
-        let need = if s.field == Field::Fp { grind_bits_fp(s.loss) } else { grind_bits(s.loss) };
-        assert!(s.grind >= need, "{}", s.role);
-    }
-    let multi = rs.iter().filter(|r| r.1 > 1).count();
-    let sigma = sigma_l(&want);
-    if pairs {
-        // −1 (κ_4 and Trees M's γ: e_p between), +1 (β, DL-M1's γ), +1 (DL-M2's last κ, the row merge's γ, while
-        // ℓ ≤ n − 3), + the pair tree's d − 1.
-        let d = n.next_power_of_two().trailing_zeros() as usize;
-        assert_eq!(multi, if n >= 17 { 22 } else { 21 } + d - 1 + (l + 3 <= n) as usize, "n={n} l={l} lp={lp}");
-        if n >= 17 && lp >= 10 {
-            assert_eq!(sigma, closed_form_pairs(n, l, ops, lp), "closed form with pairs");
-        }
-    } else if ops == 0 {
-        // The base runs (DL-C's last κ, now κ_4 of rom3, still runs with Shout's γ).
-        assert_eq!((multi, sigma), (16, closed_form(n, l, ops)), "n={n} RV64I");
-    } else if n >= 17 {
-        // 22 runs: R3's 28 without IntMul's five (σ_j, next coefficients) and (κ_I, DL-M1 γ); the product
-        // stage's sites are each fresh.
-        assert_eq!(multi, 22, "n={n} l={l}");
-        assert_eq!(sigma, closed_form(n, l, ops), "closed form (17 <= n)");
-    } else {
-        // Review finding 6: at n = 12 Trees M has D = 16 (4 layers): one run fewer, 21.
-        assert_eq!(multi, 21, "n={n} l={l}");
-    }
-    let nonces = want.iter().filter(|s| s.grind > 0).count();
-    let work: u64 = want.iter().filter(|s| s.grind > 0).map(|s| 1u64 << s.grind).sum();
-    let kappa0 = want.iter().filter(|s| s.field == Field::Seed).map(|s| (s.loss as f64) * 2f64.powi(-128)).sum::<f64>().log2();
-    println!(
-        "census n={n} l={l} lp={lp} ops={ops:#06x} narg_bytes={bytes} k_elements={elements} sites={} sigma_L={sigma} sigma_L_log2={:.2} kappa0_log2={kappa0:.2} interactive_log2={:.2} nonce_sites={nonces} grind_work={work} multi_site_runs={multi}",
-        got.len(),
-        (sigma as f64).log2() - 128.0,
-        ((sigma as f64) * 2f64.powi(-128) + 2f64.powf(kappa0)).log2()
-    );
-}
-
-#[test]
-fn m_ext_frontend_census_matches_the_ledger() {
-    for (n, l, ops) in [
-        (12, 8, MOP_ALL),
-        (12, 11, MOP_ALL),
-        (12, 8, 0x0001),
-        (12, 11, 0x0001),
-        (12, 8, 0x0009),
-        (12, 11, 0x0009),
-        (12, 11, 0x1ff6),
-        (12, 8, 0x0040),
-        (12, 11, 0x0040),
-        (12, 11, 0x0020),
-        (12, NO_TABLE, 0),
-        (13, NO_TABLE, 0),
-    ] {
-        check(n, l, ops);
-    }
-    for (n, l, ops, lp) in [(12, 8, 0x0009, 10), (12, 11, MOP_ALL, 9)] {
-        check_pairs(n, l, ops, lp);
-    }
-    if let Ok(v) = std::env::var("FS_CENSUS_NL") {
-        for item in v.split(',') {
-            let f: Vec<&str> = item.trim().split(':').collect();
-            let ops = f.get(2).map_or(MOP_ALL, |p| u16::from_str_radix(p.trim_start_matches("0x"), 16).unwrap());
-            let lp = f.get(3).map_or(NO_TABLE, |p| p.parse().unwrap());
-            check_pairs(f[0].parse().unwrap(), f[1].parse().unwrap(), ops, lp);
-        }
-    }
 }
 
 /// The transcription reproduces ledger_rv64imac.py for the full set: at n = 12 its own enumeration (21
@@ -719,11 +619,11 @@ fn the_transcribed_ledger_reproduces_ledger_rv64imac() {
     }
 }
 
-/// The recorded verifier against the ledger file itself: every (n, ℓ, P) of `census` in
-/// docs/security/artifacts/ledger-rv64imac.json (written by ledger_rv64imac.py), site by site after
-/// expanding multiplicities: elements, grinding bits and freshness as recorded, loss as transcribed.
+/// The separate-order transcription (the base of the RV64IMAC ledger's derivation and of kind 1's) against the ledger
+/// file itself: every (n, ℓ, P) of `census` in docs/security/artifacts/ledger-rv64imac.json (written by
+/// ledger_rv64imac.py), site by site after expanding multiplicities: elements, grinding bits, freshness and loss.
 #[test]
-fn the_census_matches_ledger_rv64imac_json() {
+fn the_transcription_matches_ledger_rv64imac_json() {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/security/artifacts/ledger-rv64imac.json");
     let text = std::fs::read_to_string(path).expect("ledger-rv64imac.json");
     let json: serde_json::Value = serde_json::from_str(&text).unwrap();
@@ -739,18 +639,17 @@ fn the_census_matches_ledger_rv64imac_json() {
             let site = (s["elements"].as_u64().unwrap() as usize, s["grind_bits"].as_u64().unwrap() as u32, s["fresh"].as_bool().unwrap(), s["loss"].as_u64().unwrap());
             want.extend((0..k).map(|_| site));
         }
-        let (got, _, _) = census(n, l, ops, lp);
         let ours = ledger_pairs(n, l, ops, lp);
-        assert_eq!((got.len(), ours.len()), (want.len(), want.len()), "n={n} l={l} P={ops:#06x} lp={lp}: site count");
-        for (i, ((g, o), w)) in got.iter().zip(&ours).zip(&want).enumerate() {
-            assert_eq!((g.elements, g.grind, g.fresh), (w.0, w.1, w.2), "n={n} l={l} P={ops:#06x}: recorded site {i} ({})", o.role);
+        assert_eq!(ours.len(), want.len(), "n={n} l={l} P={ops:#06x} lp={lp}: site count");
+        for (i, (o, w)) in ours.iter().zip(&want).enumerate() {
+            assert_eq!((o.elements, o.grind, o.fresh), (w.0, w.1, w.2), "n={n} l={l} P={ops:#06x}: site {i} ({})", o.role);
             // κ₀'s bound ⌈2^(128 + log2 κ₀)⌉ is computed in f64 on both sides (Python, Rust): within one.
             let close = if o.field == Field::Seed { o.loss.abs_diff(w.3) <= 1 } else { o.loss == w.3 };
             assert!(close, "n={n} l={l} P={ops:#06x}: loss of site {i} ({}): {} vs {}", o.role, o.loss, w.3);
         }
         let seed = |i: usize| ours[i].field == Field::Seed;
         assert_eq!(want.iter().enumerate().filter(|(i, _)| !seed(*i)).map(|(_, w)| w.3).sum::<u64>(), e["summary"]["sigma_L"].as_u64().unwrap());
-        println!("ledger-rv64imac.json census n={n} l={l} P={ops:#06x} lp={lp}: {} sites identical", want.len());
+        println!("ledger-rv64imac.json n={n} l={l} P={ops:#06x} lp={lp}: {} sites identical", want.len());
     }
 }
 
@@ -798,13 +697,13 @@ fn the_t_rule_transcription_matches_ledger_rv64imac_json() {
     assert_eq!(count, 48);
 }
 
-/// The shared schedule's ΣL against the separate one's (fiat-shamir.md "Shared-cycle schedule"), D_max = 32: lower by
+/// The RV64IMAC ledger's ΣL against the separate-order base's (README 5.9, fiat-shamir.md "Sites"), D_max = 32: lower by
 /// 32n + 22 (the cycle rounds of Next, the Routers' t phases and the bitwise layer, 18n; two merges, 2(2n + 1); the three
 /// Trees A groups, 30n + 62; against n shared rounds of loss 5 and their coefficients, 5n + 1; the RAM root γ, 1; the
 /// lockstep batch, 15n + 40) and, with M operations, by 6ℓ − 21 more (DL-M1's and DL-M2's 3ℓ rounds removed; RAM
 /// Twist's L = 20 address rounds at loss 3, +20; β, +1).
 fn shared_delta(n: usize, l: usize, ops: u16, lp: usize) -> u64 {
-    // With M operations the batched Spartan (README 5.9.1 paragraph 6) removes 3ℓ + 53 more: the smaller instance's
+    // With M operations the batched Spartan (README 5.9.6) removes 3ℓ + 53 more: the smaller instance's
     // 4 + ℓ + 7 rounds of loss 3 and 10 of loss 2 and one ρ site, against β_F2's 1; Trees M in lockstep with Trees B
     // (paragraph 7) removes Trees M's γ, σ and s + ℓ rounds of Trees B's 3 steps (9ℓ + 15) and, with a pair tree, its γ
     // and σ at every step, its s + ℓ′ rounds in Trees B's steps and min(s + ℓ, s + ℓ′) in the later ones.
@@ -837,12 +736,12 @@ fn check_grinding_rule(sites: &[Site], tag: &str) {
     }
 }
 
-/// The recorded verifier under `Schedule::SharedCycles` against the shared ledger, site by site (elements, grinding,
+/// The recorded verifier against the RV64IMAC ledger, site by site (elements, grinding,
 /// freshness), every run within the per-query target and on the grinding rule, and ΣL the separate ledger's minus
 /// [`shared_delta`].
 fn check_shared(n: usize, l: usize, ops: u16, lp: usize) {
-    let (got, elements, bytes) = census_in(Schedule::SharedCycles, n, l, ops, lp);
-    let want = ledger_in(Schedule::SharedCycles, n, l, ops, lp);
+    let (got, elements, bytes) = census(n, l, ops, lp);
+    let want = ledger_shared(n, l, ops, lp);
     let tag = format!("shared n={n} l={l} ops={ops:#06x} lp={lp}");
     for (i, (g, w)) in got.iter().zip(&want).enumerate() {
         assert_eq!((g.elements, g.grind, g.fresh), (w.elements, w.grind, w.fresh), "{tag}: site {i} ({}) differs from the ledger", w.role);
@@ -854,7 +753,7 @@ fn check_shared(n: usize, l: usize, ops: u16, lp: usize) {
     }
     check_grinding_rule(&want, &tag);
     let sigma = sigma_l(&want);
-    assert_eq!(sigma + shared_delta(n, l, ops, lp), sigma_l(&ledger_pairs(n, l, ops, lp)), "{tag}: ΣL against the separate schedule");
+    assert_eq!(sigma + shared_delta(n, l, ops, lp), sigma_l(&ledger_pairs(n, l, ops, lp)), "{tag}: ΣL against the separate-order base");
     let multi = rs.iter().filter(|r| r.1 > 1).count();
     assert_eq!(multi, shared_runs(n, ops, lp, l), "{tag}: multi-site runs");
     let nonces = want.iter().filter(|s| s.grind > 0).count();
@@ -866,7 +765,7 @@ fn check_shared(n: usize, l: usize, ops: u16, lp: usize) {
     );
 }
 
-/// The shared schedule's multi-site squeeze runs. Without M operations 14: Spartan's λ; the bitwise layer's last bit round
+/// The RV64IMAC frontend's multi-site squeeze runs (fiat-shamir.md "Squeeze runs"). Without M operations 14: Spartan's λ; the bitwise layer's last bit round
 /// with the coefficients; the boundary points with RAM Twist's γ; the RAM root γ with the lockstep's first γ; the
 /// lockstep's σ–γ runs into steps 1 and 4 (leaves open before steps 2 and 3); DL-A's and DL-B's κ_6 with the next γ;
 /// Trees B 2, the Shout tree 3; DL-C's κ_4 with Shout's γ. With M operations 16 + (d − 1), d = log2 of Trees M's D: the
@@ -888,7 +787,7 @@ fn shared_runs(n: usize, ops: u16, lp: usize, l: usize) -> usize {
 }
 
 #[test]
-fn shared_cycles_census_matches_the_ledger() {
+fn frontend_census_matches_the_ledger() {
     for (n, l, ops, lp) in [
         (12, NO_TABLE, 0, NO_TABLE),
         (13, NO_TABLE, 0, NO_TABLE),
@@ -926,7 +825,7 @@ fn the_shared_ledger_meets_the_delta_and_the_grinding_rule() {
             let tag = format!("n={n} l={l} ops={ops:#06x} lp={lp}");
             let sep = ledger_pairs(n, l, ops, lp);
             check_grinding_rule(&sep, &tag);
-            let lg = ledger_in(Schedule::SharedCycles, n, l, ops, lp);
+            let lg = ledger_shared(n, l, ops, lp);
             let rs = runs(&lg);
             assert!(rs.iter().all(|&(i, _, loss, gate)| within_target(lg[i].field, loss, gate)), "{tag}");
             check_grinding_rule(&lg, &tag);
@@ -936,10 +835,10 @@ fn the_shared_ledger_meets_the_delta_and_the_grinding_rule() {
     }
 }
 
-/// The recorded verifier under `Schedule::SharedCycles` against the shared ledger file itself: every (n, ℓ, P, ℓ′) of
+/// The recorded verifier against the RV64IMAC ledger file itself: every (n, ℓ, P, ℓ′) of
 /// `census` in docs/security/artifacts/ledger-rv64imac-shared.json (written by ledger_rv64imac_shared.py), site by
 /// site after expanding multiplicities: elements, grinding bits and freshness as recorded, loss as transcribed, and ΣL
-/// and the separate schedule's ΣL as the file states.
+/// and the separate-order base's ΣL as the file states.
 #[test]
 fn the_shared_census_matches_ledger_rv64imac_shared_json() {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/security/artifacts/ledger-rv64imac-shared.json");
@@ -956,8 +855,8 @@ fn the_shared_census_matches_ledger_rv64imac_shared_json() {
             let site = (s["elements"].as_u64().unwrap() as usize, s["grind_bits"].as_u64().unwrap() as u32, s["fresh"].as_bool().unwrap(), s["loss"].as_u64().unwrap());
             want.extend((0..k).map(|_| site));
         }
-        let (got, _, _) = census_in(Schedule::SharedCycles, n, l, ops, lp);
-        let ours = ledger_in(Schedule::SharedCycles, n, l, ops, lp);
+        let (got, _, _) = census(n, l, ops, lp);
+        let ours = ledger_shared(n, l, ops, lp);
         let tag = format!("shared n={n} l={l} P={ops:#06x} lp={lp}");
         assert_eq!((got.len(), ours.len()), (want.len(), want.len()), "{tag}: site count");
         for (i, ((g, o), w)) in got.iter().zip(&ours).zip(&want).enumerate() {
@@ -966,7 +865,7 @@ fn the_shared_census_matches_ledger_rv64imac_shared_json() {
             assert!(close, "{tag}: loss of site {i} ({}): {} vs {}", o.role, o.loss, w.3);
         }
         assert_eq!(sigma_l(&ours), e["summary"]["sigma_L"].as_u64().unwrap(), "{tag}: ΣL");
-        assert_eq!(sigma_l(&ledger_pairs(n, l, ops, lp)), e["separate"]["sigma_L"].as_u64().unwrap(), "{tag}: separate ΣL");
+        assert_eq!(sigma_l(&ledger_pairs(n, l, ops, lp)), e["base"]["sigma_L"].as_u64().unwrap(), "{tag}: base ΣL");
         println!("ledger-rv64imac-shared.json census {tag}: {} sites identical", want.len());
     }
 }

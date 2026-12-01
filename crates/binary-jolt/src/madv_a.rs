@@ -16,9 +16,10 @@ use crate::rom::atomic::{AOp, TAG, VRES};
 use crate::rom::{enc, flag, Rom, RomRow};
 
 /// The checks the forgeries pin, besides Spartan's.
-const STORE_ROUTER: &str = "store Router final identity";
-const LOAD_ROUTER: &str = "load Router final identity";
-const TREES_B_MERGE: &str = "tree merge final check";
+/// The Routers run in the shared cycle rounds (README 5.9): one final identity for Next, the Routers and the bitwise
+/// layer; the register address trees are Trees B's lockstep (no merge).
+const SHARED_CYCLES: &str = "shared cycle final identity";
+const TREES_B: &str = "Trees B: product tree layer";
 
 /// x6 = 0x2000 (a doubleword in RAM), x7 = rs2, x8 = the initial memory word stored there, then
 /// `body`, a0 = x9 ^ the word now in memory, EBREAK.
@@ -118,7 +119,7 @@ fn a_forged_ram_increment_is_rejected() {
                 m.ram[c.ramaddr as usize] ^= 1 << 8;
             }
         });
-        rejected(&r, &format!("{name}: new value + 2^8"), STORE_ROUTER, false);
+        rejected(&r, &format!("{name}: new value + 2^8"), SHARED_CYCLES, false);
     }
 }
 
@@ -207,7 +208,7 @@ fn a_guest_row_writing_x32_or_above_is_rejected() {
                 write(c, m, v, w);
             }
         });
-        rejected(&r, &format!("addi writes x{v}"), TREES_B_MERGE, false);
+        rejected(&r, &format!("addi writes x{v}"), TREES_B, false);
     }
 }
 
@@ -249,7 +250,7 @@ fn an_a_mode_1_execution_under_the_a_mode_0_table_is_rejected() {
     assert!(r.trace.cycles.iter().any(|c| c.wa >= 32), "and writes virtual registers");
     let a0 = Rom::rv64imc(&words).unwrap();
     assert!(a0.row(16).has(flag::STRAP) && a0.row(16).scause == 2, "A mode 0: the AMO is the illegal row");
-    rejected_against(&r, &a0, "A mode 1 run, A mode 0 table", LOAD_ROUTER, false);
+    rejected_against(&r, &a0, "A mode 1 run, A mode 0 table", SHARED_CYCLES, false);
 }
 
 /// The mirror case: the A mode 0 execution of the same image (the AMO traps with cause 2, every R1CS

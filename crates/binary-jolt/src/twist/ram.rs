@@ -888,7 +888,7 @@ pub fn verify_bits<V: VerifierTr + ?Sized>(tr: &mut V, bits: Vec<usize>, public_
     verify_val(tr, public_memory, read)
 }
 
-/// The verifier's README 5.7 step 1. A batch member (README 5.9.1) adds `extra_claim` to the starting claim, raises
+/// The verifier's README 5.7 step 1. A batch member (README 5.9.5) adds `extra_claim` to the starting claim, raises
 /// the address rounds' degree to `address_degree` (2 alone), and adds `extra_term(tr, r_t ‖ r_k)` (which receives the
 /// member's terminal values after the PI values) to the final identity.
 pub(crate) fn verify_read<V: VerifierTr + ?Sized>(

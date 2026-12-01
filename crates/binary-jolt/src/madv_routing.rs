@@ -159,8 +159,8 @@ impl crate::bitz::ParGrind for Rec {
     }
 }
 
-/// T2 (review m3): truncations at every message and nonce boundary of the joint stage and Trees M
-/// ([m.router, m.router.end)), each nonce byte there flipped in its low and high bit, and one
+/// T2 (review m3): truncations at every message and nonce boundary of the joint stage, register Twist and the Trees B
+/// and M lockstep ([m.router, m.router.end)), each nonce byte there flipped in its low and high bit, and one
 /// trailing byte: each is an error, and the verifier never panics.
 #[test]
 fn t2_truncations_and_nonce_flips_in_the_joint_stage_and_trees_m_are_rejected() {

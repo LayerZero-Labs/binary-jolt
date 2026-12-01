@@ -1,4 +1,4 @@
-//! Batch coordination of unchanged provers (README 5.9.1 paragraphs 6 and 7). Each member prover runs on a worker
+//! Batch coordination of unchanged provers (README 5.9.6 and 5.9.7). Each member prover runs on a worker
 //! thread whose transcript is a channel: its sends, grinds and draws become events, and its draws wait for the
 //! coordinator's answer. The coordinator owns the real transcript: it adds the members' compressed round messages
 //! (linear in the round polynomial and the running claim, README 5.0), zero-extends a member over a window of padding

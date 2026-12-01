@@ -1,7 +1,7 @@
-//! The raw RV64IMAC shared-cycle schedule. Each Router, and the bitwise layer, binds its local variables first.
+//! The shared cycle stage of the RV64IMAC protocol (README 5.9.1). Each Router, and the bitwise layer, binds its local variables first.
 //! Next, the three Routers, the bitwise layer and (with M operations) DL-M1 then prove a random linear combination of
 //! their cycle sums. DL-M1 sums over the M table's ℓ < n row variables: it is zero-extended to n variables,
-//! Π_{j<n-ℓ}(1 + y_j)·g(x), with the padding variables bound first (README 5.9.1).
+//! Π_{j<n-ℓ}(1 + y_j)·g(x), with the padding variables bound first (README 5.9.4).
 use super::*;
 use crate::next::{self, NextOut};
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -220,7 +220,7 @@ pub(crate) fn verify(
     })
 }
 
-/// Grinding of DL-M1's γ (README 5.9.1, fiat-shamir.md "Shared-cycle schedule"): nothing is absorbed between the
+/// Grinding of DL-M1's γ (README 5.9.4, fiat-shamir.md "Squeeze runs"): nothing is absorbed between the
 /// bitwise layer's last bit round, DL-M1's γ and the batching coefficients, so γ heads the squeeze run {γ,
 /// coefficients} of loss 2 (1 bit); the bit round's own run keeps its loss 3 under its 2 bits.
 const G_M1_GAMMA: u32 = 1;
@@ -320,7 +320,7 @@ pub(crate) fn join<R>(worker: ScopedJoinHandle<'_, Result<R>>) -> Result<R> {
         .map_err(|_| Error::Witness("shared cycle worker panicked"))?
 }
 
-/// A member of the shared batch beyond the driver (Next): its message pipe, and its zero-extension (README 5.9.1):
+/// A member of the shared batch beyond the driver (Next): its message pipe, and its zero-extension (README 5.9.4):
 /// a member over n - `offset` variables is Π_{j<offset}(1 + y_j)·g, so for the first `offset` rounds its round
 /// polynomial is scale·claim·(1 + X) (compressed: c0 = scale·claim, nothing else) and every later message is scaled by
 /// scale = Π_{j<offset}(1 + r_j).

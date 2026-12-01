@@ -406,8 +406,8 @@ pub fn prove_weighted<P: ProverTr>(tr: &mut P, planes: &Planes, map: &ColumnMap,
 
 #[cfg(test)]
 thread_local! {
-    /// Test hook (madv_routing T1): sees every weighted claim [`prove_weighted`] is asked to prove
-    /// (with the planes of its bits); returning true stops the prover with an error.
+    /// Test hook (madv_routing T1): sees every weighted claim [`prove_weighted`] or [`prove_lockstep_multi`] is asked
+    /// to prove (with the planes of its bits); returning true stops the prover with an error.
     #[allow(clippy::type_complexity)]
     pub(crate) static WEIGHT_HOOK: std::cell::RefCell<Option<Box<dyn FnMut(&Planes, &WeightedAddrClaim) -> bool>>> = const { std::cell::RefCell::new(None) };
 }
@@ -478,7 +478,7 @@ pub fn prove_weighted_points<P: ProverTr>(tr: &mut P, planes: &Planes, map: &Col
 /// [`prove_with`], with the leaf values sent once for the whole batch when `shared` ([`prove_shared`]).
 #[allow(clippy::too_many_arguments)]
 fn prove_with_leaves<P: ProverTr>(tr: &mut P, planes: &Planes, map: &ColumnMap, claims: &[EqAddrClaim], addrs: Option<Vec<Vec<u32>>>, root: Option<&RootWeight>, pairs: fn(&[u32], usize) -> Option<Pairs>, shared: bool, extra: &[ExtraRoot]) -> Result<TreeOut> {
-    // Lockstep (README 5.9.1): trees of different depths, deepest first; equal depths are one tree group.
+    // Lockstep (README 5.9.3): trees of different depths, deepest first; equal depths are one tree group.
     let (dds, n) = check_lockstep(claims)?;
     let dd_log = dds[0];
     assert!(root.is_none() || claims.len() == 1, "a general root weight is for one tree");
@@ -848,7 +848,7 @@ fn open_leaves<P: ProverTr>(tr: &mut P, planes: &Planes, map: &ColumnMap, trees:
     }
 }
 
-/// A lockstep batch of trees on their own cycle-variable counts (README 5.9.1 paragraph 7): depths (log2 D)
+/// A lockstep batch of trees on their own cycle-variable counts (README 5.9.7): depths (log2 D)
 /// non-increasing (deepest first), each claim's point its n_j cycle variables; returns the depths, the n_j and their max.
 fn check_lockstep_multi(claims: &[EqAddrClaim]) -> Result<(Vec<usize>, Vec<usize>, usize)> {
     if claims.is_empty() {
@@ -1736,7 +1736,7 @@ fn verify_with_leaves<V: VerifierTr>(tr: &mut V, map: &ColumnMap, claims: &[EqAd
     verify_steps(tr, &vec![map; claims.len()], claims, &roots, shared)
 }
 
-/// Prove a lockstep batch of trees (README 5.9.1): trees of different depths, deepest first, share one sumcheck per
+/// Prove a lockstep batch of trees (README 5.9.3): trees of different depths, deepest first, share one sumcheck per
 /// step (at step s every active tree has s index variables and n cycle variables); a tree opens its leaves after its
 /// last layer. `extra` adds eq points to trees' root weights ([`prove_weighted_points`]).
 pub(crate) fn prove_lockstep<P: ProverTr>(tr: &mut P, planes: &Planes, map: &ColumnMap, claims: &[EqAddrClaim], extra: &[ExtraRoot]) -> Result<TreeOut> {
@@ -1749,7 +1749,7 @@ pub(crate) fn verify_lockstep<V: VerifierTr>(tr: &mut V, map: &ColumnMap, claims
     verify_steps(tr, &vec![map; claims.len()], claims, roots, false)
 }
 
-/// Verify [`prove_lockstep_multi`] (README 5.9.1 paragraph 7): trees on their own column maps and cycle-variable counts
+/// Verify [`prove_lockstep_multi`] (README 5.9.7): trees on their own column maps and cycle-variable counts
 /// n_j (each claim's point length), deepest first; at step s the sumcheck has s + max n_j rounds (max over the active
 /// trees) and tree j is zero-extended by the max n_j − n_j cycle variables right after the s index variables (its padding factor
 /// Π(1 + r_k) over them multiplies its term of the final identity, never divided by).
@@ -1761,7 +1761,7 @@ pub(crate) fn verify_lockstep_multi<V: VerifierTr>(tr: &mut V, maps: &[&ColumnMa
 }
 
 /// The verifier's lockstep layers and leaf openings; tree j has the column map `maps[j]` and n_j = its claim's point
-/// length cycle variables (zero-extended to the batch's max, README 5.9.1 paragraph 7; with equal n_j, the lockstep of
+/// length cycle variables (zero-extended to the batch's max, README 5.9.7; with equal n_j, the lockstep of
 /// paragraph 3).
 fn verify_steps<V: VerifierTr>(tr: &mut V, maps: &[&ColumnMap], claims: &[EqAddrClaim], roots: &[(usize, &RootWeight)], shared: bool) -> Result<TreeOut> {
     let (dds, ns, n) = check_lockstep_multi(claims)?;
@@ -1882,7 +1882,7 @@ pub(crate) fn lockstep_list<'a>(members: &'a [LockMember<'a>]) -> (Vec<EqAddrCla
     (claims, maps, roots)
 }
 
-/// Prove a lockstep batch of trees on several planes with their own cycle-variable counts (README 5.9.1 paragraph 7).
+/// Prove a lockstep batch of trees on several planes with their own cycle-variable counts (README 5.9.7).
 /// Members are ordered deepest first (stable); each runs its own unchanged prover ([`prove_with`]: a group of equal-depth
 /// trees, or one weighted tree) on a worker thread ([`crate::coord`]). Per step s: the trees that finished at the
 /// previous step open their leaves (members in order); one γ site for every active tree (members in order, each
@@ -1895,6 +1895,15 @@ pub(crate) fn prove_lockstep_multi<P: ProverTr>(tr: &mut P, members: &[LockMembe
         || members.windows(2).any(|w| w[1].depth() > w[0].depth());
     if bad {
         return Err(Error::Witness("multi-planes lockstep members"));
+    }
+    #[cfg(test)]
+    for m in members {
+        if let (Some(weight), [c]) = (&m.root, &m.claims[..]) {
+            let claim = WeightedAddrClaim { bits: c.bits.clone(), rho: c.rho.clone(), weight: weight.clone(), n: c.point.len(), value: c.value };
+            if WEIGHT_HOOK.with(|h| h.borrow_mut().as_mut().is_some_and(|f| f(m.planes, &claim))) {
+                return Err(Error::Witness("test: stopped at the weighted tree"));
+            }
+        }
     }
     std::thread::scope(|scope| {
         let mut pipes = Vec::with_capacity(members.len());

@@ -117,8 +117,8 @@ impl bitz::ParGrind for Rec {
     }
 }
 
-/// T2 (review m3): truncations at every message and nonce boundary of the M block [m.begin, m.end) (M-Spartan,
-/// fpcheck, BitZ, the word values, DL-M1 and DL-M2), and one byte past each; every byte of every nonce there flipped
+/// T2 (review m3): truncations at every message and nonce boundary of the M stages [m.begin, m.end) (the batched
+/// Spartan, fpcheck, BitZ, the word values, the shared stage with DL-M1, RAM Twist with DL-M2), and one byte past each; every byte of every nonce there flipped
 /// in its low and high bit; a trailing byte. Each is an error, and the verifier never panics. ℓ = 10 makes t = 17,
 /// so Round 1's seed nonce is the 25-bit one of the shipped profile.
 #[test]

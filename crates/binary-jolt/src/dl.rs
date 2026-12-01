@@ -526,7 +526,7 @@ pub fn prove_broadcast_on<P: ProverTr>(
     Ok(StageOut { claims: out })
 }
 
-/// A broadcast layer split for a batch (README 5.9.1): its γ draw ([`broadcast_prefix`]), its rounds on any transcript
+/// A broadcast layer split for a batch (README 5.9.4, 5.9.5): its γ draw ([`broadcast_prefix`]), its rounds on any transcript
 /// ([`broadcast_cycles`], a member of a shared batch), then its source values and κ draws ([`BroadcastRun::finish`]).
 pub(crate) struct BroadcastRun<'a> {
     c: &'a Circuit,
@@ -541,7 +541,7 @@ pub(crate) struct BroadcastRun<'a> {
 }
 
 /// The γ draw of the broadcast layer on `segs` (step 1 of 5.10.2), after a `gate`-bit grinding check: 0 for γ alone
-/// (loss 1), more when γ heads a longer squeeze run (README 5.9.1: DL-M1's γ and the shared batching coefficients).
+/// (loss 1), more when γ heads a longer squeeze run (README 5.9.4: DL-M1's γ and the shared batching coefficients).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn broadcast_prefix<'a, P: ProverTr + ?Sized>(tr: &mut P, c: &'a Circuit, map: &'a ColumnMap, planes: &'a Planes, segs: &[Segment], claims: &[Claim], compress: bool, gate: u32) -> Result<BroadcastRun<'a>> {
     let blocks = broadcast_blocks(c, segs);

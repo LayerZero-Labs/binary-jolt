@@ -244,8 +244,8 @@ thread_local! {
 /// The rejecting checks the forgeries pin (`Error::Reject` messages; the trees are named by `frontend`).
 const SPARTAN: &str = "spartan cycle-phase final check";
 const FPCHECK: &str = "fpcheck final evaluation";
-const TREES_M: &str = "Trees M: product tree layer";
-const TREES_M_PAIR: &str = "Trees M pair: product tree layer";
+/// Trees M and the pair table's tree run in lockstep with Trees B (README 5.9): one step identity for every member.
+const TREES_BM: &str = "Trees B and M: product tree layer";
 const MERGE: &str = "single-table row merge final check";
 
 /// Whether [`both_op_sets`] runs the full op set (dead code) now.
@@ -269,7 +269,7 @@ fn rejected(r: &MRun, case: &str, want: &str) {
 
 /// `want` as one of the pinned messages (`Error::Reject` holds a `&'static str`).
 fn want_static(want: &str) -> &'static str {
-    [SPARTAN, FPCHECK, TREES_M, TREES_M_PAIR, MERGE, "mcov claim without M operations"]
+    [SPARTAN, FPCHECK, TREES_BM, MERGE, "mcov claim without M operations"]
         .into_iter()
         .find(|w| *w == want)
         .unwrap_or_else(|| panic!("unpinned rejection {want}"))
@@ -396,7 +396,7 @@ fn router_forgeries_are_rejected() {
         let (j, other) = (mr[1], mr[0]);
         let (x, y, cc, t) = (r.rows[other].x, r.rows[j].y, r.rows[j].cc, r.rows[j].t);
         r.rows[j] = row_for(MOp::Mul, x, y, cc, t);
-        rejected(&r, "x read from another cycle", TREES_M);
+        rejected(&r, "x read from another cycle", TREES_BM);
         // A padding row pointing at a non-M cycle with a forged k (MUL of that cycle's ports).
         let mut r = MRun::honest(&words, N, L);
         let pad = r.rows.len() - 1;
@@ -404,20 +404,20 @@ fn router_forgeries_are_rejected() {
         let c = r.trace.cycles[t2 as usize];
         let cc2 = mtable::cpu_carries(&c, r.rom.row(c.fetch as usize));
         r.rows[pad] = row_for(MOp::Mul, c.rv2, c.rv1, cc2, t2);
-        rejected(&r, "row at a non-M cycle with forged k", TREES_M);
+        rejected(&r, "row at a non-M cycle with forged k", TREES_BM);
         // A wrong kind selector: the DIVU cycle's row as a REMU row.
         let mut r = MRun::honest(&words, N, L);
         let j = mr[2];
         let (x, y, cc, t) = (r.rows[j].x, r.rows[j].y, r.rows[j].cc, r.rows[j].t);
         r.rows[j] = row_for(MOp::Remu, x, y, cc, t);
         // The programs' own op set has no REMU rows, so Spartan rejects the row; with every op set the Router does.
-        rejected(&r, "k of another operation", if full_op_set() { TREES_M } else { SPARTAN });
+        rejected(&r, "k of another operation", if full_op_set() { TREES_BM } else { SPARTAN });
         // x and y swapped.
         let mut r = MRun::honest(&words, N, L);
         let j = mr[2];
         let (x, y, t) = (r.rows[j].x, r.rows[j].y, r.rows[j].t);
         r.rows[j] = row_for(MOp::Divu, y, x, carries(x, u64::MAX, false), t);
-        rejected(&r, "x and y swapped", TREES_M);
+        rejected(&r, "x and y swapped", TREES_BM);
         // w different from the CPU's wv (the M row alone).
         let mut r = MRun::honest(&words, N, L);
         let j = mr[0];
@@ -429,7 +429,7 @@ fn router_forgeries_are_rejected() {
         let j = mr[2];
         let (x, y, cc, t) = (r.rows[j].x, r.rows[j].y, r.rows[j].cc, r.rows[j].t);
         r.rows[j] = row_for(MOp::Divu, x, y, cc ^ (1 << 40), t);
-        rejected(&r, "forged cc", TREES_M);
+        rejected(&r, "forged cc", TREES_BM);
         // Two M cycles routed to each other's rows: τ swapped, the row values kept. Every M cycle
         // still has exactly one row (coverage holds), but each row's x, y, w are not its cycle's.
         let mut r = MRun::honest(&words, N, L);
@@ -437,7 +437,7 @@ fn router_forgeries_are_rejected() {
         let (t0, t1) = (r.rows[j0].t, r.rows[j1].t);
         r.rows[j0].t = t1;
         r.rows[j1].t = t0;
-        rejected(&r, "two M cycles routed to each other's rows", TREES_M);
+        rejected(&r, "two M cycles routed to each other's rows", TREES_BM);
     });
 }
 
@@ -470,17 +470,17 @@ fn coverage_forgeries_are_rejected() {
         rejected(&r, "M cycle without a row (mcov = parity)", SPARTAN);
         // ... and with mcov forged to 1 there, coverage fails.
         r.mcov_flip.push(t);
-        rejected(&r, "M cycle without a row (mcov forged)", TREES_M);
+        rejected(&r, "M cycle without a row (mcov forged)", TREES_BM);
         // Two rows for one M cycle (parity 0), with and without forged mcov.
         let mut r = MRun::honest(&words, N, L);
         r.rows[pad] = r.rows[j];
         rejected(&r, "two rows for one M cycle (mcov = parity)", SPARTAN);
         r.mcov_flip.push(t);
-        rejected(&r, "two rows for one M cycle (mcov forged)", TREES_M);
+        rejected(&r, "two rows for one M cycle (mcov forged)", TREES_BM);
         // mcov forged on a cycle with g_m = 0.
         let mut r = MRun::honest(&words, N, L);
         r.mcov_flip.push(5);
-        rejected(&r, "mcov forged on a non-M cycle", TREES_M);
+        rejected(&r, "mcov forged on a non-M cycle", TREES_BM);
     });
 }
 
@@ -508,7 +508,7 @@ fn absent_op_forgeries_are_rejected() {
     let j = r.m_rows()[0];
     r.rows[j].k |= 1 << MOp::Rem.mop_bit();
     assert!(r.violations().0.is_empty(), "the specialized rows do not read k_REM");
-    rejected(&r, "absent op: k_REM set on a MUL row", TREES_M);
+    rejected(&r, "absent op: k_REM set on a MUL row", TREES_BM);
     // A padding row pointing at a non-M cycle with an absent operation's honest row.
     let mut r = MRun::honest(&program(&ops), N, L);
     let pad = r.rows.len() - 1;
@@ -516,7 +516,7 @@ fn absent_op_forgeries_are_rejected() {
     let c = r.trace.cycles[t2 as usize];
     let cc2 = mtable::cpu_carries(&c, r.rom.row(c.fetch as usize));
     r.rows[pad] = honest_with(MOp::Remu, c.rv2, c.rv1, MOp::Remu.eval(c.rv2, c.rv1), cc2, t2);
-    rejected(&r, "absent op: REMU row at a non-M cycle", TREES_M);
+    rejected(&r, "absent op: REMU row at a non-M cycle", TREES_BM);
     eprintln!("absent operations: {} forged witnesses rejected", REJECTED.with(|c| c.get()) - before);
 }
 
@@ -600,8 +600,8 @@ fn byte_flips_run(r: &MRun) {
     let claims = frontend::prove_stages_marked(&mut p, &public, &stages, &mut |_, tr: &jt::P<jt::ProverState>| marks.push(tr.narg().len())).unwrap();
     let honest = frontend::prove_mosaic(&mut p, &public, &words, &claims).unwrap();
     let narg = p.narg().to_vec();
-    // The M block (M-Spartan .. DL-M2, and with a pair table the pair stage and the row merge) and, since R3, DL-B
-    // with the M Router (e_p) and Trees M (both trees).
+    // The M stages (the batched Spartan .. RAM Twist with DL-M2, and with a pair table the pair stage and the row
+    // merge) and DL-B with the M Router (e_p), register Twist and the Trees B and M lockstep (both M trees).
     assert_eq!(marks.len(), 4, "m.begin, m.end, m.router, m.router.end");
     let (lo, hi) = (marks[0], marks[1]);
     let stride: usize = std::env::var("MADV_STRIDE").ok().and_then(|s| s.parse().ok()).unwrap_or(3);
@@ -777,11 +777,11 @@ fn pair_table_forgeries_are_rejected() {
         let mut r = MRun::honest_paired(&words, NP, L, LP);
         (r.ptau[3], r.ptau[h + 3]) = (r.cycle_of(MOp::Mul, 2, 3), r.cycle_of(MOp::Mulhu, 1, 6));
         r.resingle();
-        rejected(&r, "pair with different operands (the product holds)", TREES_M);
+        rejected(&r, "pair with different operands (the product holds)", TREES_BM);
         // Pairs 2 = (7, 9) and 5 = (5, 0) both have MULHU 0: swapped, each product still holds.
         let mut r = MRun::honest_paired(&words, NP, L, LP);
         r.ptau.swap(h + 2, h + 5);
-        rejected(&r, "MULHU paired with the wrong MUL (the products hold)", TREES_M);
+        rejected(&r, "MULHU paired with the wrong MUL (the products hold)", TREES_BM);
         // Pairs 0 and 1 have different MULHUs: the product fails too.
         let mut r = MRun::honest_paired(&words, NP, L, LP);
         r.ptau.swap(h, h + 1);
@@ -795,14 +795,14 @@ fn pair_table_forgeries_are_rejected() {
         r.rows.push(MRow { t: last, ..pad });
         rejected(&r, "an M operation in neither table (mcov the tables' parity)", SPARTAN);
         r.honest_mcov(&honest);
-        rejected(&r, "an M operation in neither table (mcov honest)", TREES_M);
+        rejected(&r, "an M operation in neither table (mcov honest)", TREES_BM);
         // A MUL whose partner slot points at a non-M cycle (no product half from a MULHU).
         let mut r = MRun::honest_paired(&words, NP, L, LP);
         let non_m = (0..r.trace.cycles.len() as u32).find(|&t| r.rom.row(r.trace.cycles[t as usize].fetch as usize).mop == 0).unwrap();
         r.ptau[h + 2] = non_m;
         // Pair 2's MULHU goes back to the single table.
         r.resingle();
-        rejected(&r, "a MUL paired with a non-M cycle", TREES_M);
+        rejected(&r, "a MUL paired with a non-M cycle", TREES_BM);
         // Slot coverage.
         // Slot coverage, with mcov the tables' parity (Spartan) and honest (the Router's coverage sum).
         let p = pairs.len() + 1;
@@ -824,7 +824,7 @@ fn pair_table_forgeries_are_rejected() {
             forge(&mut r);
             rejected(&r, &format!("{case}, mcov the tables' parity"), SPARTAN);
             r.honest_mcov(&honest);
-            rejected(&r, &format!("{case}, mcov honest"), TREES_M);
+            rejected(&r, &format!("{case}, mcov honest"), TREES_BM);
         }
         let mut r = MRun::honest_paired(&words, NP, L, LP);
         r.ptau.swap(4, h + 4);
@@ -832,7 +832,7 @@ fn pair_table_forgeries_are_rejected() {
         // Pair 5 = (5, 0): both halves are 0, so swapped the product holds; only the kinds are wrong.
         let mut r = MRun::honest_paired(&words, NP, L, LP);
         r.ptau.swap(5, h + 5);
-        rejected(&r, "a low-half slot pointing at a MULHU (the product holds)", TREES_M);
+        rejected(&r, "a low-half slot pointing at a MULHU (the product holds)", TREES_BM);
         // The single table's row merge (M16.3): a forged value at the merged row point.
         mstages::FORGE_MERGE.with(|c| c.set(Some(|v: &mut [K]| v[0] += one())));
         rejected(&honest, "a forged value at the single table's merged row point", MERGE);
@@ -916,8 +916,8 @@ fn pair_stage_forged_messages_and_results_are_rejected() {
             eprintln!("{case}: {got:?}");
             assert_eq!(got, Err(Error::Reject(want_static(want))), "{case}");
         };
-        forged(&|on| mstages::FORGE_WORDS.with(|c| c.set(on.then_some(forge_pair_along_selector as mstages::WordForgery))), "pair word values along the selector kernel", TREES_M);
-        forged(&|on| mstages::FORGE_EP.with(|c| c.set(on)), "e_p + 1", TREES_M);
+        forged(&|on| mstages::FORGE_WORDS.with(|c| c.set(on.then_some(forge_pair_along_selector as mstages::WordForgery))), "pair word values along the selector kernel", TREES_BM);
+        forged(&|on| mstages::FORGE_EP.with(|c| c.set(on)), "e_p + 1", TREES_BM);
         // A paired MULHU of (7, 9) writes 1; a paired MUL with bit 37 flipped.
         let hi = honest.cycle_of(MOp::Mulhu, 7, 9) as usize;
         let r = paired_forged(&words, &[(hi, 1)]);
