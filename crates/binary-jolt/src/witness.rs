@@ -878,16 +878,16 @@ impl DenseBuilder {
     pub fn push(&mut self, c: &Circuit, src: &dyn InputSource, chunks: usize) {
         assert!(self.filled + chunks <= self.words, "chunks beyond the planes");
         let z_cols = self.z_cols;
-        let out = &mut self.chunk[self.filled * z_cols..(self.filled + chunks) * z_cols];
-        out.par_chunks_mut(GEN_CHUNKS * z_cols).enumerate().for_each(|(b, blk)| {
-            let w0 = b * GEN_CHUNKS;
-            for (k, z) in blk.chunks_exact_mut(z_cols).enumerate() {
-                z[c.const_z] = u64::MAX;
-                src.fill_z(c, w0 + k, z);
-                eval_defs(c, z);
-            }
-        });
+        fill_chunks(c, z_cols, &mut self.chunk[self.filled * z_cols..(self.filled + chunks) * z_cols], src);
         self.filled += chunks;
+    }
+
+    /// Every chunk's storage at once, chunk-major (chunk w at [w·z_cols, (w + 1)·z_cols)), with z_cols: for a caller
+    /// that fills disjoint ranges of chunks in parallel with [`fill_chunks`] (the tracer path's stage 2). The planes then count
+    /// as filled; the caller fills every chunk.
+    pub fn all_chunks_mut(&mut self) -> (usize, &mut [u64]) {
+        self.filled = self.words;
+        (self.z_cols, &mut self.chunk)
     }
 
     /// The planes, once every chunk is filled.
@@ -895,6 +895,20 @@ impl DenseBuilder {
         assert_eq!(self.filled, self.words, "every chunk filled");
         Planes::dense(self.z_cols, self.words, self.chunk)
     }
+}
+
+/// Fills `out`, whole chunks of `z_cols` words, from `src` (its chunk 0 is `out`'s first), as [`DenseBuilder::push`]
+/// does: each chunk's constant, `src`'s inputs, then the definitions.
+pub fn fill_chunks(c: &Circuit, z_cols: usize, out: &mut [u64], src: &dyn InputSource) {
+    debug_assert!(out.len() % z_cols == 0, "whole chunks");
+    out.par_chunks_mut(GEN_CHUNKS * z_cols).enumerate().for_each(|(b, blk)| {
+        let w0 = b * GEN_CHUNKS;
+        for (k, z) in blk.chunks_exact_mut(z_cols).enumerate() {
+            z[c.const_z] = u64::MAX;
+            src.fill_z(c, w0 + k, z);
+            eval_defs(c, z);
+        }
+    });
 }
 
 /// [`generate`] into compact planes ([`Planes`]): only the stored columns are kept (the inputs

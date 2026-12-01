@@ -71,6 +71,27 @@ rand = { version = "0.10.1", optional = true, default-features = false, features
 # dependencies only: nothing is fetched from the upstream repository at build time.
 flock-core = { path = "../../third-party/flock/crates/flock-core", optional = true }
 flock-multilinear = { path = "../../third-party/flock/crates/flock-multilinear", optional = true }
+# The tracer path: kind 1's parts from Jolt's tracer (the workspace member `tracer/`, its code upstream Jolt 033a2f096
+# plus upstream ee8dddb8f; used through its public API only) plus a translation layer; `common` for its MemoryConfig
+# and JoltDevice. Both inherit from the root workspace. Their keys sort after `flock-*` (cargo loads dependencies by
+# key), so cargo caches flock's own workspace root before the root workspace's; the root's would otherwise claim
+# third-party/flock.
+tracer = { path = "../../tracer", default-features = false, features = ["std"] }
+jolt-common = { package = "common", path = "../../common", default-features = false, features = ["std"] }
+# The tracer expands the guest's inline instructions through the inline crates' registered recipes (`inventory`):
+# every inline crate of the workspace, host side, linked (lib.rs names them) so that the registrations are present.
+jolt-inlines-bigint = { path = "../../jolt-inlines/bigint", features = ["host"] }
+jolt-inlines-blake2 = { path = "../../jolt-inlines/blake2", features = ["host"] }
+jolt-inlines-blake3 = { path = "../../jolt-inlines/blake3", features = ["host"] }
+jolt-inlines-grumpkin = { path = "../../jolt-inlines/grumpkin", features = ["host"] }
+jolt-inlines-keccak256 = { path = "../../jolt-inlines/keccak256", features = ["host"] }
+jolt-inlines-ntt = { path = "../../jolt-inlines/ntt", features = ["host"] }
+jolt-inlines-p256 = { path = "../../jolt-inlines/p256", features = ["host"] }
+jolt-inlines-secp256k1 = { path = "../../jolt-inlines/secp256k1", features = ["host"] }
+jolt-inlines-sha2 = { path = "../../jolt-inlines/sha2", features = ["host"] }
+# The tracer path's layer: the tracer's rows expose their RAM accesses as jolt-riscv's `RamAccess`, which the tracer
+# does not re-export.
+jolt-riscv = { path = "../jolt-riscv", default-features = false }
 
 [features]
 # The PCS backends and the default one (src/pcs/select.rs). Every backend is built by default; the default is binary

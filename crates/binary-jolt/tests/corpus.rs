@@ -498,7 +498,15 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, scratch: &Path, f
     let committed_allowed = std::env::var("CORPUS_COMMITTED").as_deref() != Ok("0");
     // The J2 digest (kind 1's trace digest, `digest_match_j2`'s evidence) is on by default here;
     // CORPUS_J2_DIGEST=0 skips its absorption (a proving-path timing run, no digest evidence).
-    let opts = PartsOptions { j2_digest: std::env::var("CORPUS_J2_DIGEST").as_deref() != Ok("0") };
+    // CORPUS_TRACER=1: the tracer path, the run from the in-repo Jolt tracer plus the per-group layer (no J2 digest on
+    // that path), falling back to the executor on the tracer path's own refusal (recorded as `tracer_fallback`);
+    // CORPUS_TRACER=strict refuses instead.
+    let tracer = match std::env::var("CORPUS_TRACER").as_deref() {
+        Ok("1") => Some(binary_jolt::jolt_mode::tracer_orchestrate::TracerOptions::default()),
+        Ok("strict") => Some(binary_jolt::jolt_mode::tracer_orchestrate::TracerOptions { strict: true, ..Default::default() }),
+        _ => None,
+    };
+    let opts = PartsOptions { j2_digest: std::env::var("CORPUS_J2_DIGEST").as_deref() != Ok("0") && tracer.is_none(), tracer };
     // The preprocessing (the program's record, key and table, with C_P in committed mode: once per program, before
     // any input) is timed apart, `program_key_ms` inside `parts_ms` (P1); the parts are reached the same way.
     let parts_in = |committed: bool| -> Result<_, String> {
@@ -530,8 +538,10 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, scratch: &Path, f
         }
     };
     let mode = if c_p.is_some() { "committed" } else { "full" };
+    let tracer_fallback = binary_jolt::jolt_mode::tracer_orchestrate::take_fallback().map(|r| format!("{}: {}", r.row, r.why));
     let mut i1 = json!({"mode": mode, "n": h.n, "L": h.l_ram, "l": h.l, "d_u": h.d_u, "p": h.panic,
-                        "w_f": parts.table.w_f, "parts_ms": t.elapsed().as_millis(), "program_key_ms": program_key_ms});
+                        "w_f": parts.table.w_f, "parts_ms": t.elapsed().as_millis(), "program_key_ms": program_key_ms,
+                        "tracer": tracer.map(|o| if o.strict { "strict" } else { "1" }), "tracer_fallback": tracer_fallback});
     let mut out = j2_out.clone();
     out.resize(h.outputs.len().max(out.len()), 0);
     let outputs_match = h.outputs == out && h.panic == j2_panic;

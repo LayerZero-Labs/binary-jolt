@@ -44,11 +44,14 @@ pub struct PartsOptions {
     /// default (the corpus, W1 and gate drivers compare it, `digest_match_j2`); off is the explicit choice of a timed
     /// proving path (P1), whose facts then carry no digest.
     pub j2_digest: bool,
+    /// The tracer path: the run from the in-repo Jolt tracer plus the per-group layer ([`super::tracer_orchestrate`]), with
+    /// these options; `None` runs kind 1's executor (the differential oracle). The tracer path computes no J2 digest.
+    pub tracer: Option<super::tracer_orchestrate::TracerOptions>,
 }
 
 impl Default for PartsOptions {
     fn default() -> Self {
-        PartsOptions { j2_digest: true }
+        PartsOptions { j2_digest: true, tracer: None }
     }
 }
 
@@ -180,6 +183,9 @@ fn parts_of<B: Pcs>(
     stored: bool,
     opts: PartsOptions,
 ) -> Result<(Parts, RunFacts, Option<RunJ>), String> {
+    if opts.tracer.is_some() && opts.j2_digest {
+        return Err("the tracer path computes no J2 digest: ask for it with j2_digest off".into());
+    }
     let backend = Backend::of(B::ID).ok_or("the backend has no Jolt-mode byte")?;
     let layout = &record.layout;
     let text = (record.image.text_start, record.image.text_end);
@@ -195,13 +201,35 @@ fn parts_of<B: Pcs>(
         l_range: (l_lo, l_hi),
     };
     let regions = |p| super::testkit::honest::regions(layout, text, l_hi, p);
+    let mut tracer_run = None;
     // Measurement scopes (`crate::measure`, I1-20; nothing when off): the witness's phases, by time and memory.
     let m = crate::measure::scope("parts.honest_run", None);
     let (mut facts, run) = if stored {
         let h = run_with(&setup, &table, regions, fixture).map_err(s("honest run"))?;
         (RunFacts::of(&h), Some(h.run))
+    } else if let Some(b) = opts.tracer {
+        // The tracer path: the tracer's pass 1 and the layer's chunks; the witness is filled from the staging below. On
+        // the tracer path's own refusal (the tracer, the layer or the orchestration could not reproduce the run)
+        // production falls back to the executor's two passes, noted for the drivers (`tracer_orchestrate::take_fallback`);
+        // strict mode (tests, the corpus driver's strict mode) and the guest's J14 refusals fail as refusals.
+        let _ = super::tracer_orchestrate::take_fallback();
+        let elf = record.elf.as_ref().ok_or("the tracer path needs the record's ELF")?;
+        match super::tracer_orchestrate::run(&setup, elf.bytes(), &record.config, &table, &regions(true), fixture, b) {
+            Ok(run) => {
+                let facts = run.facts.clone();
+                tracer_run = Some(run);
+                (facts, None)
+            }
+            Err(r) if !b.strict && super::tracer_orchestrate::is_internal(&r) => {
+                super::tracer_orchestrate::note_fallback(r);
+                let _s = crate::timing::span("parts.facts");
+                (run_streamed(&setup, &table, regions, fixture, false, |_| {}).map_err(s("honest run"))?, None)
+            }
+            Err(r) => return Err(s("honest run (tracer)")(r)),
+        }
     } else {
         // The first pass: the facts only (J2's digest, if asked for, is the witness pass's).
+        let _s = crate::timing::span("parts.facts");
         (run_streamed(&setup, &table, regions, fixture, false, |_| {}).map_err(s("honest run"))?, None)
     };
     m.end(None);
@@ -220,19 +248,27 @@ fn parts_of<B: Pcs>(
     // G5 M4 builds the CPU, M and RAM witnesses in one pass (the second run), so I1-20's parts.cpu_witness,
     // parts.m_witness and parts.ram_witness are one scope.
     let m = crate::measure::scope("parts.witness", None);
-    let RunWitness { cpu, mplanes, tau, ram_w } = match &run {
-        Some(run) => RunWitness::of_cycles(&circuits, &table, &run.cycles, facts.l, &entry)?,
-        None => {
+    let RunWitness { cpu, mplanes, tau, ram_w } = match (&run, tracer_run) {
+        (Some(run), _) => RunWitness::of_cycles(&circuits, &table, &run.cycles, facts.l, &entry)?,
+        (None, Some(b)) => {
+            let super::tracer_orchestrate::TracerRun { chunks, stall, m_total, .. } = b;
+            let staged = chunks.into_iter().map(|c| (c.first_cycle as usize, c.cycles)).collect();
+            staged_witness(&circuits, &table, staged, stall, m_total, &facts, &entry)?
+        }
+        (None, None) => {
             // The second pass: the executor is deterministic, so the same cycles, checked by the same facts (and J2's
             // digest when asked for); the builder takes them on its own thread as the executor runs ([`pipelined`]).
-            let built = RunWitnessBuilder::new(&circuits, &table, facts.n, facts.l);
-            let (again, built) = pipelined(built, |sink| run_streamed(&setup, &table, regions, fixture, opts.j2_digest, sink));
+            let mut built = RunWitnessBuilder::new(&circuits, &table, facts.n, facts.l);
+            let witness_span = crate::timing::span("parts.witness");
+            let again = pipelined(|cycles| cycles.drain(..).for_each(|c| built.push(c)), |sink| run_streamed(&setup, &table, regions, fixture, opts.j2_digest, sink));
+            drop(witness_span);
             let mut again = again.map_err(s("honest run (witness pass)"))?;
             let digest = again.digest.take();
             if again != facts {
                 return Err(format!("the witness pass's run differs from the first: {again:?}, not {facts:?}"));
             }
             facts.digest = digest;
+            let _s = crate::timing::span("parts.finish");
             built.finish(&entry)?
         }
     };
@@ -284,6 +320,7 @@ fn parts_of<B: Pcs>(
         ),
         None => None,
     };
+    let _s = crate::timing::span("parts.slots");
     let m = crate::measure::scope("parts.g_pack", None);
     let mut slots_w = SlotWitness::kind1(&parts.slots.g, &parts.circuits, &parts.cpu, &parts.witness().m, u.as_deref());
     // The program slot's carriers as committed (J10.4: Prog, zero above its 2^n_P bits, at 2^c_P carriers).
@@ -291,6 +328,206 @@ fn parts_of<B: Pcs>(
     parts.slots_w = slots_w;
     m.end(None);
     Ok((parts, facts, run))
+}
+
+/// The trace and RAM columns, allocated at 2^n and filled in place (the tracer path's stage 2).
+struct Columns {
+    fetch: Vec<u32>,
+    ramrv: Vec<u64>,
+    ramaddr: Vec<u32>,
+    inc_ram: Vec<u64>,
+    inc_reg: Vec<u64>,
+    ports: Vec<u32>,
+    addr: Vec<u32>,
+    acc_ld: Vec<bool>,
+    acc_st: Vec<bool>,
+}
+
+impl Columns {
+    fn new(t: usize) -> Columns {
+        Columns {
+            fetch: vec![0; t],
+            ramrv: vec![0; t],
+            ramaddr: vec![0; t],
+            inc_ram: vec![0; t],
+            inc_reg: vec![0; t],
+            ports: vec![0; t],
+            addr: vec![0; t],
+            acc_ld: vec![false; t],
+            acc_st: vec![false; t],
+        }
+    }
+
+    /// The columns' slices of consecutive ranges of the given lengths.
+    fn split(&mut self, lens: &[usize]) -> Vec<BlockColumns<'_>> {
+        let mut rest: BlockColumns<'_> = (
+            &mut self.fetch[..],
+            &mut self.ramrv[..],
+            &mut self.ramaddr[..],
+            &mut self.inc_ram[..],
+            &mut self.inc_reg[..],
+            &mut self.ports[..],
+            &mut self.addr[..],
+            &mut self.acc_ld[..],
+            &mut self.acc_st[..],
+        );
+        let mut out = Vec::with_capacity(lens.len());
+        for &len in lens {
+            let (fe, a0) = std::mem::take(&mut rest.0).split_at_mut(len);
+            let (rv, a1) = std::mem::take(&mut rest.1).split_at_mut(len);
+            let (ra, a2) = std::mem::take(&mut rest.2).split_at_mut(len);
+            let (ir, a3) = std::mem::take(&mut rest.3).split_at_mut(len);
+            let (ig, a4) = std::mem::take(&mut rest.4).split_at_mut(len);
+            let (po, a5) = std::mem::take(&mut rest.5).split_at_mut(len);
+            let (ad, a6) = std::mem::take(&mut rest.6).split_at_mut(len);
+            let (ld, a7) = std::mem::take(&mut rest.7).split_at_mut(len);
+            let (st, a8) = std::mem::take(&mut rest.8).split_at_mut(len);
+            out.push((fe, rv, ra, ir, ig, po, ad, ld, st));
+            rest = (a0, a1, a2, a3, a4, a5, a6, a7, a8);
+        }
+        out
+    }
+}
+
+/// The slices of `c` for the cycles `r` of its range.
+fn columns_at<'c>(c: &'c mut BlockColumns<'_>, r: std::ops::Range<usize>) -> BlockColumns<'c> {
+    (&mut c.0[r.clone()], &mut c.1[r.clone()], &mut c.2[r.clone()], &mut c.3[r.clone()], &mut c.4[r.clone()], &mut c.5[r.clone()], &mut c.6[r.clone()], &mut c.7[r.clone()], &mut c.8[r])
+}
+
+/// The tracer path's stage 2: the witness of the run from its staged cycles, n and L now known. The ranges are the
+/// chunks (64-aligned starts; the last extended with the stall to the next multiple of 64) and then the stall to T
+/// in blocks; each task fills only its own slices of the planes (chunk-major), the trace and RAM columns and mcov,
+/// a sub-block at a time, as the stored run's builders do. Across the tasks: τ and the M cycles concatenated in
+/// order (τ padded with T - 1, as [`m_rows`]); mcov's bit at T - 1 XORed with the M table's padding parity before
+/// its chunk's planes; the last cycle; then the M table. The staged cycles already carry the temps' fix-up.
+fn staged_witness<T: FetchTable + ?Sized + Sync>(
+    circuits: &CircuitsJ,
+    table: &T,
+    staged: Vec<(usize, Vec<CycleJ>)>,
+    stall: Option<CycleJ>,
+    staged_m: usize,
+    facts: &RunFacts,
+    entry: &WindowRam,
+) -> Result<RunWitness, String> {
+    use rayon::prelude::*;
+    let _s = crate::timing::span("tracer.witness");
+    const SUB: usize = 1 << 14;
+    const STALL_BLOCK: usize = 1 << 20;
+    let (n, l, halt) = (facts.n, facts.l, facts.halt_cycle);
+    let t_len = 1usize << n;
+    // τ's M cycles: the run's to the halt and, if the stall is an M row, every cycle after it.
+    let m_total = staged_m + if stall.is_some_and(|c| c.mop != 0) { t_len - halt - 1 } else { 0 };
+    let parity = if l == mtable::NO_TABLE {
+        if m_total != 0 {
+            return Err("M cycles without an M table".into());
+        }
+        0u64
+    } else {
+        if m_total > 1 << l {
+            return Err("more M cycles than M rows".into());
+        }
+        (((1usize << l) - m_total) % 2) as u64
+    };
+    // The ranges: [start, end) and the chunk whose staged cycles begin it.
+    let mut ranges: Vec<(usize, usize, Option<usize>)> = Vec::new();
+    for (k, (first, cycles)) in staged.iter().enumerate() {
+        let start = *first;
+        let end = start + cycles.len();
+        if start % 64 != 0 || ranges.last().map_or(start != 0, |r| r.1 != start) || end > t_len {
+            return Err(format!("chunk {k} covers {start}..{end}: not from cycle 0, not 64-aligned, not contiguous or beyond 2^{n}"));
+        }
+        ranges.push((start, end, Some(k)));
+    }
+    if ranges.last().map(|r| r.1) != Some(halt + 1) {
+        return Err("the chunks do not end at the halting cycle".into());
+    }
+    let tail = (halt + 1).next_multiple_of(64).min(t_len);
+    if let Some(last) = ranges.last_mut() {
+        last.1 = tail;
+    }
+    let mut at = tail;
+    while at < t_len {
+        let end = (at + STALL_BLOCK).min(t_len);
+        ranges.push((at, end, None));
+        at = end;
+    }
+    if tail < t_len || halt + 1 < t_len {
+        stall.ok_or("the run is padded but has no stall cycle")?;
+    }
+    let cpu = &circuits.cpu;
+    let mut planes = DenseBuilder::new(cpu, t_len);
+    let mut mcov = vec![0u64; t_len / 64];
+    let mut columns = Columns::new(t_len);
+    let lens: Vec<usize> = ranges.iter().map(|r| r.1 - r.0).collect();
+    // Each chunk's staging moves into its task and is freed when the task ends.
+    let last_staged = staged.last().and_then(|c| c.1.last()).copied();
+    let mut staging: Vec<Vec<CycleJ>> = staged.into_iter().map(|c| c.1).collect();
+    let task = |(start, end): (usize, usize), staged: Vec<CycleJ>, planes: &mut [u64], z_cols: usize, mcov: &mut [u64], mut cols: BlockColumns<'_>| -> Result<Vec<(u32, CycleJ)>, String> {
+        let staged: &[CycleJ] = &staged;
+        let mut m = Vec::new();
+        let mut buf: Vec<CycleJ> = Vec::new();
+        let mut a = start;
+        while a < end {
+            let e = (a + SUB).min(end);
+            let block: &[CycleJ] = if e - start <= staged.len() {
+                &staged[a - start..e - start]
+            } else {
+                buf.clear();
+                for t in a..e {
+                    buf.push(if t - start < staged.len() { staged[t - start] } else { stall.ok_or("no stall cycle")? });
+                }
+                &buf
+            };
+            for (i, c) in block.iter().enumerate() {
+                if c.mop != 0 {
+                    let t = a + i;
+                    m.push((t as u32, *c));
+                    mcov[(t - start) / 64] |= 1 << (t % 64);
+                }
+            }
+            if (a..e).contains(&(t_len - 1)) {
+                mcov[(t_len - 1 - start) / 64] ^= parity << ((t_len - 1) % 64);
+            }
+            let (w0, w1) = ((a - start) / 64, (e - start) / 64);
+            fill_columns(block, columns_at(&mut cols, a - start..e - start));
+            let src = TraceInputsJ::new(cpu, block, table).with_mcov(&mcov[w0..w1]);
+            crate::witness::fill_chunks(cpu, z_cols, &mut planes[w0 * z_cols..w1 * z_cols], &src);
+            a = e;
+        }
+        Ok(m)
+    };
+    let (z_cols, words) = planes.all_chunks_mut();
+    let mut parts = Vec::with_capacity(ranges.len());
+    {
+        let (mut p_rest, mut m_rest) = (words, &mut mcov[..]);
+        for (r, cols) in ranges.iter().zip(columns.split(&lens)) {
+            let len = r.1 - r.0;
+            let (p, p_next) = std::mem::take(&mut p_rest).split_at_mut(len / 64 * z_cols);
+            let (mc, m_next) = std::mem::take(&mut m_rest).split_at_mut(len / 64);
+            let staged = r.2.map(|k| std::mem::take(&mut staging[k])).unwrap_or_default();
+            parts.push(((r.0, r.1), staged, p, mc, cols));
+            (p_rest, m_rest) = (p_next, m_next);
+        }
+    }
+    let ms: Vec<Vec<(u32, CycleJ)>> = parts.into_par_iter().map(|(r, staged, p, mc, cols)| task(r, staged, p, z_cols, mc, cols)).collect::<Result<_, String>>()?;
+    let mut tau = Vec::with_capacity(m_total);
+    let mut m_cycles = Vec::with_capacity(m_total);
+    for (t, c) in ms.into_iter().flatten() {
+        tau.push(t);
+        m_cycles.push(c);
+    }
+    if l != mtable::NO_TABLE {
+        if tau.len() > 1 << l {
+            return Err("more M cycles than M rows".into());
+        }
+        tau.resize(1 << l, (t_len - 1) as u32);
+    }
+    let last = if t_len - 1 > halt { stall.ok_or("no stall cycle")? } else { last_staged.ok_or("an empty run")? };
+    let Columns { fetch, ramrv, ramaddr, inc_ram, inc_reg, ports, addr, acc_ld, acc_st } = columns;
+    let ram_w = RamWitness { addr, inc: inc_ram.clone(), acc_ld, acc_st, m0: entry.nonzero() };
+    let cpu_w = CpuWitness::new(planes.finish(), TraceJ::from_columns(n, fetch, ramrv, ramaddr, inc_ram, inc_reg, ports));
+    let m = m_table_of(circuits, &cpu_w.planes(), l, tau, mcov, |j, _| m_cycles.get(j).copied().unwrap_or(last))?;
+    Ok(RunWitness { cpu: cpu_w, mplanes: m.planes(&circuits.m), tau: m.tau, ram_w })
 }
 
 /// The witness parts that read the run's cycles: the CPU witness (planes and trace columns), the M table's planes and
@@ -331,10 +568,7 @@ const IN_FLIGHT: usize = 2 * BLOCK / HANDOFF;
 /// to the same pool (the `workers` rule), with one worker or many. The builder sees the same cycles in the same order
 /// as a direct sink; the hand-off buffers go back to the executor for reuse. A panic on either side ends the other
 /// (its channel end drops) and is raised again here.
-fn pipelined<'a, T: FetchTable + ?Sized + Sync, E: Send>(
-    mut built: RunWitnessBuilder<'a, T>,
-    run: impl FnOnce(&mut dyn FnMut(CycleJ)) -> E + Send,
-) -> (E, RunWitnessBuilder<'a, T>) {
+fn pipelined<E: Send>(mut consume: impl FnMut(&mut Vec<CycleJ>), run: impl FnOnce(&mut dyn FnMut(CycleJ)) -> E + Send) -> E {
     use std::sync::mpsc;
     std::thread::scope(|scope| {
         let (full_tx, full_rx) = mpsc::sync_channel::<Vec<CycleJ>>(IN_FLIGHT);
@@ -356,10 +590,11 @@ fn pipelined<'a, T: FetchTable + ?Sized + Sync, E: Send>(
         });
         let executor = executor.expect("the executor's thread");
         for mut cycles in full_rx {
-            cycles.drain(..).for_each(|c| built.push(c));
+            consume(&mut cycles);
+            cycles.clear();
             let _ = empty_tx.send(cycles);
         }
-        (executor.join().unwrap_or_else(|p| std::panic::resume_unwind(p)), built)
+        executor.join().unwrap_or_else(|p| std::panic::resume_unwind(p))
     })
 }
 
@@ -783,7 +1018,7 @@ mod tests {
         assert_ne!(facts.l, crate::mtable::NO_TABLE, "fibonacci has M rows (mcov's padding parity is exercised)");
         assert_eq!(dropped.cpu.trace.n, 17, "fibonacci at 2^17: 8 blocks of 2^14");
         // P1: without J2's digest (the proving path's opt-out), the same parts and facts, and no digest.
-        let (off, off_facts) = parts_from_elf_with::<crate::pcs::DefaultPcs>(&elf, config, &fixture, &all, PartsOptions { j2_digest: false }).unwrap();
+        let (off, off_facts) = parts_from_elf_with::<crate::pcs::DefaultPcs>(&elf, config, &fixture, &all, PartsOptions { j2_digest: false, ..PartsOptions::default() }).unwrap();
         assert_eq!(off_facts, RunFacts { digest: None, ..facts.clone() }, "the same facts, without the digest");
         assert_eq!(off.slots_w.words, parts.slots_w.words, "the same G without the digest");
         assert_eq!(off.cpu.trace, parts.cpu.trace, "the same trace columns without the digest");
@@ -791,6 +1026,90 @@ mod tests {
         assert!(same(&off.cpu.planes(), &parts.cpu.planes()), "the same CPU planes without the digest");
         assert!(same(&off.mplanes, &parts.mplanes), "the same M planes without the digest");
         assert_eq!(off.tau, parts.tau, "the same τ without the digest");
+    }
+
+    /// The tracer path's oracle: its kind-1 cycles (the staged chunks with the temps' carry fixed up, then the stall)
+    /// are the executor's stored run, cycle for cycle, and its parts are the stored run's, word for word, at chunk sizes
+    /// that cut the run into many chunks (64 cycles: every 64-aligned instruction boundary) and into one; on
+    /// the external guest programs fibonacci, inlines and sha2-chain-advice.
+    #[test]
+    fn tracer_path_is_the_stored_run() {
+        let Ok(examples) = std::env::var("BINARY_JOLT_EXTERNAL_GUESTS") else {
+            eprintln!("BINARY_JOLT_EXTERNAL_GUESTS unset: skipping the tracer path's oracle");
+            return;
+        };
+        let names: Vec<String> = std::env::var("TRACER_ORACLE").map(|v| v.split(',').map(str::to_string).collect()).unwrap_or_else(|_| vec!["fibonacci".into(), "inlines".into(), "sha2-chain-advice".into()]);
+        let mut all: Vec<&dyn TemplateProvider> = super::super::testkit::honest::gen::providers();
+        all.extend([&super::super::templates::system::System as &dyn TemplateProvider, &super::super::templates::traps::Traps, &super::super::templates::atomic::Atomics]);
+        // TRACER_ORACLE_CHUNKS: the chunk sizes (default 64, 2^10, 2^14 and whole).
+        let sizes: Vec<u64> = std::env::var("TRACER_ORACLE_CHUNKS").map(|v| v.split(',').map(|x| x.parse().expect("a chunk size")).collect()).unwrap_or_else(|_| vec![64, 1 << 10, 1 << 14, 1 << 40]);
+        for entry in &names {
+            // `name@dir`: the program from BINARY_JOLT_EXTERNAL_GUESTS (or, for an absolute `name`, that guest
+            // directory: the J4h review guests), the fixture (an advice tape, say) from dir.
+            let (name, fixture_dir) = entry.split_once('@').map_or((entry.as_str(), None), |(n, d)| (n, Some(d)));
+            let dir = if name.starts_with('/') { std::path::PathBuf::from(name) } else { std::path::Path::new(&examples).join(name) };
+            assert!(dir.exists(), "{name} is neither in BINARY_JOLT_EXTERNAL_GUESTS nor a guest directory");
+            let elf = std::fs::read(dir.join("program.elf")).unwrap();
+            let json = std::fs::read(dir.join("program.json")).unwrap();
+            let fixture = Fixture::read(fixture_dir.map_or(dir.as_path(), std::path::Path::new)).unwrap();
+            let name = entry;
+            let image = crate::jolt_eei::image::Image::parse(&elf).unwrap();
+            let config = MemConfig::from_program_json(&json, image.program_size()).unwrap();
+            let scratch = std::env::temp_dir().join(format!("tracer-oracle-{}-{}", name.replace(['/', '@'], "_"), std::process::id()));
+            let env = crate::pcs::KeyEnv { scratch: &scratch };
+            let pre = || match Preprocessed::<crate::pcs::DefaultPcs>::full(&elf, config, &all) {
+                Err(e) if e.contains("Π7") => Preprocessed::<crate::pcs::DefaultPcs>::committed(&elf, config, &all, &env),
+                r => r,
+            };
+            let (parts, facts, run, _) = pre().unwrap().assemble(&fixture, true, PartsOptions::default()).unwrap();
+            let run = run.unwrap();
+            let same = |a: &Planes, b: &Planes| a.z_cols == b.z_cols && a.words == b.words && a.is_dense() && b.is_dense() && a.dense_words() == b.dense_words();
+            let ram = |r: &RamWitness| (r.addr.clone(), r.inc.clone(), r.acc_ld.clone(), r.acc_st.clone(), r.m0.clone());
+            for &chunk_cycles in &sizes {
+                let b = super::super::tracer_orchestrate::TracerOptions { chunk_cycles, in_flight: 4, strict: true };
+                let what = format!("{name} at chunks of {chunk_cycles} cycles");
+                // The stream, from the tracer path's run directly (the first difference names its cycle).
+                let pre_b = pre().unwrap();
+                let Preprocessed { ref record, ref key, ref table, .. } = pre_b;
+                let layout = &record.layout;
+                let text = (record.image.text_start, record.image.text_end);
+                let (l_lo, l_hi) = window::Window::bounds(layout, text).unwrap();
+                let setup = Setup {
+                    entry: record.image.entry,
+                    loaded: &record.image.loaded,
+                    text,
+                    layout,
+                    w_pc: table.w_pc(),
+                    ops: table.ops,
+                    n_range: (crate::pcs::N_MIN, key.n_max as usize),
+                    l_range: (l_lo, l_hi),
+                };
+                let regions = super::super::testkit::honest::regions(layout, text, l_hi, true);
+                let elf_bytes = record.elf.as_ref().unwrap().bytes().to_vec();
+                let trun = super::super::tracer_orchestrate::run(&setup, &elf_bytes, &record.config, table, &regions, &fixture, b).unwrap_or_else(|e| panic!("{what}: {e:?}"));
+                let staged: Vec<CycleJ> = trun.chunks.iter().flat_map(|c| c.cycles.iter().copied()).collect();
+                assert_eq!(staged.len(), run.halt_cycle + 1, "{what}: the cycles to the halt");
+                if let Some(t) = (0..staged.len()).find(|&t| staged[t] != run.cycles[t]) {
+                    panic!("{what}: cycle {t} differs: the tracer path {:?}, the executor {:?}", staged[t], run.cycles[t]);
+                }
+                if run.cycles.len() > run.halt_cycle + 1 {
+                    assert_eq!(trun.stall, Some(run.cycles[run.halt_cycle + 1]), "{what}: the stall");
+                }
+                assert_eq!(trun.facts, RunFacts { digest: None, ..facts.clone() }, "{what}: the facts");
+                eprintln!("tracer oracle {what}: {} chunks, {} cycles equal", trun.chunks.len(), staged.len());
+                // The parts.
+                let opts = PartsOptions { j2_digest: false, tracer: Some(b) };
+                let (p, f, _, _) = pre().unwrap().assemble(&fixture, false, opts).unwrap();
+                assert_eq!(f, RunFacts { digest: None, ..facts.clone() }, "{what}: the facts");
+                assert_eq!(p.slots_w.words, parts.slots_w.words, "{what}: G");
+                assert_eq!(p.cpu.trace, parts.cpu.trace, "{what}: the trace columns");
+                assert!(ram(&p.ram_w) == ram(&parts.ram_w), "{what}: the RAM witness");
+                assert!(same(&p.cpu.planes(), &parts.cpu.planes()), "{what}: the CPU planes");
+                assert!(same(&p.mplanes, &parts.mplanes), "{what}: the M planes");
+                assert_eq!(p.tau, parts.tau, "{what}: τ");
+            }
+            let _ = std::fs::remove_dir_all(&scratch);
+        }
     }
 
     /// P1 step 3 on a one-worker rayon pool: the pipelined witness pass returns (the builder, on the pool's only
