@@ -6,7 +6,7 @@ Copyright (c) a16z and dual licensed under the MIT License (`LICENSE-MIT`) and t
 kept in every file that carries them.
 
 Every file below was taken from Jolt at that commit and changed by LayerZero Labs in 2026 (Apache License 2.0,
-section 4(b)). 1810 other Jolt files are included unchanged. Every other file in this repository that is not under
+section 4(b)). 1809 other Jolt files are included unchanged. Every other file in this repository that is not under
 `third-party/` was written for binary-jolt. The changes to the vendored third-party code are listed in
 `third-party/*/MODIFICATIONS.md`.
 
@@ -22,6 +22,7 @@ section 4(b)). 1810 other Jolt files are included unchanged. Every other file in
 | `crates/jolt-akita/src/configs.rs` | follows the Akita version binary-jolt uses (the fold-challenge configuration type) |
 | `crates/jolt-algebra/Cargo.toml` | marks the package `publish = false` |
 | `crates/jolt-algebra/benches/binary_kernels.rs` | adds benchmarks for the new binary-field kernels |
+| `crates/jolt-algebra/build.rs` | tracks the Fp64 certification inputs when the proof-linkage feature uses them |
 | `crates/jolt-algebra/fuzz/Cargo.toml` | marks the package `publish = false` |
 | `crates/jolt-algebra/src/algebra.rs` | documentation link fix |
 | `crates/jolt-algebra/src/binary/accumulator.rs` | adds GF(2^128) operations binary-jolt uses (multiplication by x and by a 64-bit polynomial, accumulator fused multiply-adds), with tests |

@@ -1,3 +1,4 @@
+// Modified by LayerZero Labs in 2026 (from Jolt); see MODIFICATIONS.md.
 use std::env;
 use std::error::Error;
 use std::io::{Error as IoError, ErrorKind};
@@ -66,8 +67,6 @@ fn require_fp64_registered_target() -> Result<(), Box<dyn Error>> {
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
-    println!("cargo:rerun-if-changed=../../proofs/hol-light/fp64-certified-builds.json");
-    println!("cargo:rerun-if-changed=../../scripts/fp64_certified_matrix.py");
     for variable in [
         "TARGET",
         "CARGO_CFG_TARGET_ARCH",
@@ -146,6 +145,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
 
     if fp64_linkage {
+        println!("cargo:rerun-if-changed=../../proofs/hol-light/fp64-certified-builds.json");
+        println!("cargo:rerun-if-changed=../../scripts/fp64_certified_matrix.py");
         require_fp64_registered_target()?;
     }
 

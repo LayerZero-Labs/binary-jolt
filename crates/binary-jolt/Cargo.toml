@@ -118,6 +118,13 @@ debug = 1
 lto = "thin"
 codegen-units = 16
 
+# Release optimization for local guest proofs, with faster links and incremental rebuilds.
+[profile.build-fast]
+inherits = "release"
+debug = 0
+lto = "off"
+incremental = true
+
 [profile.test]
 opt-level = 3
 
