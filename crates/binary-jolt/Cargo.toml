@@ -90,8 +90,7 @@ pcs-whir = [
 # The flock backend (pcs::flock): Flock's binary Ligerito, the vendored fork in third-party/flock.
 pcs-flock = ["dep:flock-core", "dep:flock-multilinear"]
 # The default backend, `pcs::DefaultPcs`: exactly one. Switching it is this one feature, e.g.
-# `--no-default-features --features pcs-akita,pcs-whir,pcs-flock,default-pcs-whir`; no code changes. RV64IMAC (the
-# reference digests) proves with Akita whatever the default.
+# `--no-default-features --features pcs-akita,pcs-whir,pcs-flock,default-pcs-whir`; no code changes.
 default-pcs-akita = ["pcs-akita"]
 default-pcs-whir = ["pcs-whir"]
 default-pcs-flock = ["pcs-flock"]
@@ -102,20 +101,8 @@ whir-per-role = ["pcs-whir"]
 # The former name of `pcs-akita`, for scripts that pass `--features pcs`.
 pcs = ["pcs-akita"]
 
-[[bin]]
-name = "e2e_bench"
-required-features = ["pcs-akita"]
-
 [[test]]
 name = "pcs_seam"
-required-features = ["pcs-akita"]
-
-[[test]]
-name = "e2e_binding"
-required-features = ["pcs-akita"]
-
-[[test]]
-name = "e2e_bench_rv64imac"
 required-features = ["pcs-akita"]
 
 [profile.release]

@@ -1,7 +1,7 @@
 //! J4c: the trusted-advice provider's tool (`jolt_trusted_advice`) end to end under the build's default backend
 //! (`pcs::DefaultPcs`, plan §2.15 item 17), through J4m's slot-local `slots::precommit` at `slots::committed_log`'s
 //! size (J7.3, J10.3, J10.5):
-//! - the tool commits C_T and prints J4.3 item 7's digest of its encoding under the Jolt-mode backend byte, which is J4s's
+//! - the tool commits C_T and prints J4.3 item 7's digest of its encoding under the Jolt backend byte, which is J4s's
 //!   `statement_jolt::trusted_advice_digest`; the encoding decodes as the trusted slot under the backend's key for the
 //!   slot's one-slot layout, and equals an in-process precommit of the same string (deterministic, slot-local);
 //! - another string gives another C_T; a string longer than s_T and a configuration Jolt's layout refuses are refused
@@ -12,9 +12,9 @@
 #![cfg(any(feature = "default-pcs-akita", feature = "default-pcs-whir", feature = "default-pcs-flock"))]
 
 use binary_jolt::pcs::{DefaultPcs, KeyEnv, Layout, Lifetime, Pcs, Role};
-use binary_jolt::jolt_mode::advice::{trusted_digest, trusted_slot_spec, TrustedAdvice, TRUSTED_SLOT};
-use binary_jolt::jolt_mode::params::Backend;
-use binary_jolt::jolt_mode::slots;
+use binary_jolt::prover::advice::{trusted_digest, trusted_slot_spec, TrustedAdvice, TRUSTED_SLOT};
+use binary_jolt::prover::params::Backend;
+use binary_jolt::prover::slots;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -53,7 +53,7 @@ fn tool(dir: &Path, max_trusted: u64, s: &[u8]) -> (i32, String, Option<Vec<u8>>
 
 #[test]
 fn the_tool_commits_c_t_under_the_default_backend() {
-    let backend = Backend::of(DefaultPcs::ID).expect("the default backend has a Jolt-mode byte");
+    let backend = Backend::of(DefaultPcs::ID).expect("the default backend has a Jolt byte");
     let dir = scratch("tool");
     let a = string(7, 40);
     let (code, stdout, enc) = tool(&dir, 64, &a);

@@ -5,7 +5,7 @@
 //! manifest format) the driver runs
 //! - J2 (`jolt_eei::Machine`, Jolt's EEI, equal to Jolt's tracer at the pin on J2's corpus): the reference outputs
 //!   and panic flag;
-//! - I1's path, as I1-13's end-to-end tests run it on fibonacci (`jolt_mode::e2e`'s tests): `assemble::parts_from_elf`
+//! - I1's path, as I1-13's end-to-end tests run it on fibonacci (`prover::e2e`'s tests): `assemble::parts_from_elf`
 //!   (key generation in full mode, the honest run, the parts), C_T through J4m's `slots::precommit` when the fixture
 //!   has a trusted string (the trusted slot before the trace, J10.1), the backend's keys for the parts' slot layout,
 //!   `e2e::prove` and `e2e::verify_unadmitted`;
@@ -25,7 +25,7 @@
 //! G5 M2 (off by default).
 //! Binary WHIR's opt-in per-role rates run with `--features whir-per-role`.
 //! CORPUS_CACHE_PROOFS=k (binary WHIR default builds): k more proofs of the entry after the first, each from the same
-//! precommitments issued by a keep-mode cache (`jolt_mode::slots::PrecommitmentCache::issue`), timed
+//! precommitments issued by a keep-mode cache (`prover::slots::PrecommitmentCache::issue`), timed
 //! (`cached_prove_ms`) and verified; their NARG strings must equal the first's.
 #![cfg(any(feature = "default-pcs-akita", feature = "default-pcs-whir", feature = "default-pcs-flock"))]
 
@@ -33,18 +33,18 @@ use binary_jolt::jolt_eei::inline::Pure;
 use binary_jolt::jolt_eei::machine::{Fault, Machine, TraceDigest};
 use binary_jolt::jolt_eei::{Fixture, Program};
 use binary_jolt::pcs::{DefaultPcs, KeyEnv, Lifetime, Pcs, Precommitment, Role, SlotSpec};
-use binary_jolt::jolt_mode::advice::{d_u_byte, trusted_digest, trusted_slot_spec, AdvicePublic, TrustedAdvice};
-use binary_jolt::jolt_mode::assemble::{PartsOptions, Preprocessed};
-use binary_jolt::jolt_mode::e2e;
-use binary_jolt::jolt_mode::program_slot::ProgramSlot;
-use binary_jolt::jolt_mode::slots::{committed_log, precommit, SlotLayout, SlotWitness, PROGRAM, TRUSTED};
-use binary_jolt::jolt_mode::templates::atomic::Atomics;
-use binary_jolt::jolt_mode::templates::system::System;
-use binary_jolt::jolt_mode::templates::traps::Traps;
-use binary_jolt::jolt_mode::templates::TemplateProvider;
-use binary_jolt::jolt_mode::testkit::Parts;
-use binary_jolt::jolt_mode::types::{ProgGroup, PublicJ, SlotPoly, WitnessJ};
-use binary_jolt::jolt_mode::RAM_START;
+use binary_jolt::prover::advice::{d_u_byte, trusted_digest, trusted_slot_spec, AdvicePublic, TrustedAdvice};
+use binary_jolt::prover::assemble::{PartsOptions, Preprocessed};
+use binary_jolt::prover::e2e;
+use binary_jolt::prover::program_slot::ProgramSlot;
+use binary_jolt::prover::slots::{committed_log, precommit, SlotLayout, SlotWitness, PROGRAM, TRUSTED};
+use binary_jolt::prover::templates::atomic::Atomics;
+use binary_jolt::prover::templates::system::System;
+use binary_jolt::prover::templates::traps::Traps;
+use binary_jolt::prover::templates::TemplateProvider;
+use binary_jolt::prover::testkit::Parts;
+use binary_jolt::prover::types::{ProgGroup, PublicJ, SlotPoly, WitnessJ};
+use binary_jolt::prover::RAM_START;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::io::Write;
@@ -55,7 +55,7 @@ type B = DefaultPcs;
 
 /// Every template provider (J4d's, then J4g's), as I1's key generation uses them.
 fn providers() -> Vec<&'static dyn TemplateProvider> {
-    let mut v = binary_jolt::jolt_mode::testkit::honest::gen::providers();
+    let mut v = binary_jolt::prover::testkit::honest::gen::providers();
     v.extend([&System as &dyn TemplateProvider, &Traps, &Atomics]);
     v
 }
@@ -291,7 +291,7 @@ impl Negatives<'_> {
     }
 
     /// The prover on one invalid witness part (everything else honest), then the verifier on its NARG.
-    fn forged_witness(&self, what: &str, slots: Option<&SlotWitness>, advice: Option<&binary_jolt::jolt_mode::advice::AdviceWitness>) -> Value {
+    fn forged_witness(&self, what: &str, slots: Option<&SlotWitness>, advice: Option<&binary_jolt::prover::advice::AdviceWitness>) -> Value {
         let pre = match self.pre() {
             Ok(p) => p,
             Err(e) => return json!({"what": what, "result": "error", "why": e}),
@@ -568,7 +568,7 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, scratch: &Path, f
             let issued: Vec<Precommitment<B>> = pre.clone();
             issued
                 .into_iter()
-                .map(binary_jolt::jolt_mode::slots::PrecommitmentCache::<B>::keep)
+                .map(binary_jolt::prover::slots::PrecommitmentCache::<B>::keep)
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(|e| error("cache", e.to_string()))?
         } else {
@@ -817,7 +817,7 @@ fn elf(text: &[u8]) -> Vec<u8> {
 /// A guest directory: arithmetic with one MUL (x7 = 40 * 2 + 1 = 81), then the SDK's exit (x7 to the output region,
 /// termination = 1, `j .`), as J4h's small-ELF test.
 fn small_guest(name: &str) -> PathBuf {
-    use binary_jolt::jolt_mode::testkit::honest::gen::*;
+    use binary_jolt::prover::testkit::honest::gen::*;
     let mut c = binary_jolt::jolt_eei::layout::MemConfig::from_program_json(MEM_CONF.as_bytes(), 0).unwrap();
     c.program_size = 0;
     let l = binary_jolt::jolt_eei::layout::Layout::new(&c).unwrap();

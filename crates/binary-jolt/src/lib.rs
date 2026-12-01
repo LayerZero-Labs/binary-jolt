@@ -4,10 +4,8 @@ pub mod bitz;
 pub mod circuit;
 pub mod dl;
 pub mod columns;
-pub(crate) mod coord;
 pub mod eq;
 pub mod exec;
-pub mod frontend;
 pub mod fpcheck;
 pub mod inlines;
 pub mod intmul;
@@ -17,16 +15,8 @@ pub mod mtable;
 pub mod mtable_pair;
 pub mod mstages;
 #[cfg(test)]
-mod madv;
-#[cfg(test)]
 mod madv_bitz;
-#[cfg(test)]
-mod madv_a;
-#[cfg(test)]
-mod madv_c;
-#[cfg(test)]
-mod madv_routing;
-// kind 1: invalid-witness tests, one file per part of the Jolt mode.
+// kind 1: invalid-witness tests, one file per part of the prover.
 #[cfg(test)]
 mod madv_ja;
 #[cfg(test)]
@@ -51,9 +41,8 @@ pub mod router;
 pub mod shout;
 pub mod simd;
 pub mod spartan;
-pub(crate) mod spartan_batch;
 pub mod statement;
-/// Jolt-mode statement binding (J4s; J4 skeleton).
+/// Jolt statement binding (J4s; J4 skeleton).
 pub mod statement_jolt;
 pub mod spartan2;
 pub mod prodtree;
@@ -66,6 +55,6 @@ pub mod measure;
 pub mod tree;
 pub mod twist;
 /// kind 1, the Jolt-compatible mode (J4; not admitted). Ownership per file: the module's documentation.
-pub mod jolt_mode;
+pub mod prover;
 pub mod witness;
 pub mod workers;

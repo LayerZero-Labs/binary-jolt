@@ -848,24 +848,6 @@ fn open_leaves<P: ProverTr>(tr: &mut P, planes: &Planes, map: &ColumnMap, trees:
     }
 }
 
-/// A lockstep batch of trees on their own cycle-variable counts (README 5.9.1 paragraph 7): depths (log2 D)
-/// non-increasing (deepest first), each claim's point its n_j cycle variables; returns the depths, the n_j and their max.
-fn check_lockstep_multi(claims: &[EqAddrClaim]) -> Result<(Vec<usize>, Vec<usize>, usize)> {
-    if claims.is_empty() {
-        return Err(Error::Reject("product tree group empty"));
-    }
-    let dds: Vec<usize> = claims.iter().map(|c| log_d(c.bits.len())).collect();
-    if claims.iter().any(|c| c.bits.is_empty()) || dds.iter().any(|&d| d < 1) || dds.windows(2).any(|w| w[1] > w[0]) {
-        return Err(Error::Reject("product tree group width"));
-    }
-    if claims.iter().any(|c| c.point.is_empty() || c.rho.len() != c.bits.len()) {
-        return Err(Error::Reject("product tree claim arity"));
-    }
-    let ns: Vec<usize> = claims.iter().map(|c| c.point.len()).collect();
-    let n = *ns.iter().max().expect("a claim");
-    Ok((dds, ns, n))
-}
-
 /// A lockstep batch of trees: every claim on n cycle variables, depths (log2 D) non-increasing (deepest first).
 fn check_lockstep(claims: &[EqAddrClaim]) -> Result<(Vec<usize>, usize)> {
     let first = claims.first().ok_or(Error::Reject("product tree group empty"))?;
@@ -1730,43 +1712,18 @@ fn verify_with_leaves<V: VerifierTr>(tr: &mut V, map: &ColumnMap, claims: &[EqAd
     if root.is_some() && claims.len() != 1 {
         return Err(Error::Reject("product tree root weight"));
     }
-    // One column map: every tree on the same n cycle variables (only the multi-planes lockstep mixes them).
-    check_lockstep(claims)?;
     let roots: Vec<(usize, &RootWeight)> = root.map(|w| (0, w)).into_iter().collect();
     verify_steps(tr, &vec![map; claims.len()], claims, &roots, shared)
 }
 
-/// Prove a lockstep batch of trees (README 5.9.1): trees of different depths, deepest first, share one sumcheck per
-/// step (at step s every active tree has s index variables and n cycle variables); a tree opens its leaves after its
-/// last layer. `extra` adds eq points to trees' root weights ([`prove_weighted_points`]).
-pub(crate) fn prove_lockstep<P: ProverTr>(tr: &mut P, planes: &Planes, map: &ColumnMap, claims: &[EqAddrClaim], extra: &[ExtraRoot]) -> Result<TreeOut> {
-    prove_with_leaves(tr, planes, map, claims, None, None, Pairs::new, false, extra)
-}
-
-/// Verify [`prove_lockstep`]; `roots` are the trees with a general root weight (their claims' points unused).
-pub(crate) fn verify_lockstep<V: VerifierTr>(tr: &mut V, map: &ColumnMap, claims: &[EqAddrClaim], roots: &[(usize, &RootWeight)]) -> Result<TreeOut> {
-    check_lockstep(claims)?;
-    verify_steps(tr, &vec![map; claims.len()], claims, roots, false)
-}
-
-/// Verify [`prove_lockstep_multi`] (README 5.9.1 paragraph 7): trees on their own column maps and cycle-variable counts
-/// n_j (each claim's point length), deepest first; at step s the sumcheck has s + max n_j rounds (max over the active
-/// trees) and tree j is zero-extended by the max n_j − n_j cycle variables right after the s index variables (its padding factor
-/// Π(1 + r_k) over them multiplies its term of the final identity, never divided by).
-pub(crate) fn verify_lockstep_multi<V: VerifierTr>(tr: &mut V, maps: &[&ColumnMap], claims: &[EqAddrClaim], roots: &[(usize, &RootWeight)]) -> Result<TreeOut> {
-    if maps.len() != claims.len() {
-        return Err(Error::Reject("product tree group width"));
-    }
-    verify_steps(tr, maps, claims, roots, false)
-}
-
-/// The verifier's lockstep layers and leaf openings; tree j has the column map `maps[j]` and n_j = its claim's point
-/// length cycle variables (zero-extended to the batch's max, README 5.9.1 paragraph 7; with equal n_j, the lockstep of
-/// paragraph 3).
+/// Verify the layers and leaf openings of trees sharing the same cycle variables.
 fn verify_steps<V: VerifierTr>(tr: &mut V, maps: &[&ColumnMap], claims: &[EqAddrClaim], roots: &[(usize, &RootWeight)], shared: bool) -> Result<TreeOut> {
-    let (dds, ns, n) = check_lockstep_multi(claims)?;
+    let (dds, n) = check_lockstep(claims)?;
+    if n == 0 {
+        return Err(Error::Reject("product tree claim arity"));
+    }
     let dd_log = dds[0];
-    if roots.iter().any(|(j, w)| *j >= claims.len() || w.terms.iter().any(|(p, _)| p.len() != ns[*j])) {
+    if roots.iter().any(|(j, w)| *j >= claims.len() || w.terms.iter().any(|(p, _)| p.len() != n)) {
         return Err(Error::Reject("product tree root weight arity"));
     }
     let mut points: Vec<Vec<K>> = claims.iter().map(|c| c.point.clone()).collect();
@@ -1782,17 +1739,13 @@ fn verify_steps<V: VerifierTr>(tr: &mut V, maps: &[&ColumnMap], claims: &[EqAddr
         tr.check_grind(0)?;
         let gamma = tr.challenges(k);
         let claim = gamma.iter().zip(&vals).fold(zero(), |a, (&g, &v)| a + g * v);
-        // The step's cycle rounds: the most of its active trees (with equal n_j, n).
-        let n_s = ns[..k].iter().copied().max().unwrap_or(n);
-        let (r, fin) = verify_rounds(tr, claim, s + n_s, 3, G_ROUND)?;
+        let (r, fin) = verify_rounds(tr, claim, s + n, 3, G_ROUND)?;
         let msg = tr.recv(2 * k)?;
-        // Tree j's own point (its s index variables, then its last n_j cycle variables) and its padding factor.
-        let own: Vec<(K, Vec<K>)> = (0..k).map(|j| crate::coord::member_point(&r, s, s + ns[j])).collect();
         let weight = |j: usize| match roots.iter().find(|(t, _)| *t == j) {
-            Some((_, w)) if s == 0 => w.eval(&own[j].1),
-            _ => eq_eval(&points[j], &own[j].1),
+            Some((_, w)) if s == 0 => w.eval(&r),
+            _ => eq_eval(&points[j], &r),
         };
-        let expect = (0..k).fold(zero(), |a, j| a + gamma[j] * own[j].0 * weight(j) * msg[2 * j] * msg[2 * j + 1]);
+        let expect = (0..k).fold(zero(), |a, j| a + gamma[j] * weight(j) * msg[2 * j] * msg[2 * j + 1]);
         if fin != expect {
             return Err(Error::Reject("product tree layer"));
         }
@@ -1801,7 +1754,7 @@ fn verify_steps<V: VerifierTr>(tr: &mut V, maps: &[&ColumnMap], claims: &[EqAddr
         for j in 0..k {
             vals[j] = (one() + sigma[j]) * msg[2 * j] + sigma[j] * msg[2 * j + 1];
             let mut p = vec![sigma[j]];
-            p.extend_from_slice(&own[j].1);
+            p.extend_from_slice(&r);
             points[j] = p;
         }
     }
@@ -1839,184 +1792,6 @@ fn verify_leaves<V: VerifierTr>(tr: &mut V, maps: &[&ColumnMap], claims: &[EqAdd
         }
     }
     Ok(())
-}
-
-/// One member of a multi-planes lockstep batch ([`prove_lockstep_multi`]): trees of equal depth on one planes and column
-/// map, all on the same n_m cycle variables (their claims' point length), or one tree with a general root weight.
-pub(crate) struct LockMember<'a> {
-    pub planes: &'a Planes,
-    pub map: &'a ColumnMap,
-    pub claims: Vec<EqAddrClaim>,
-    pub root: Option<RootWeight>,
-}
-
-impl<'a> LockMember<'a> {
-    /// A weighted address claim as a member (its root layer uses the claim's weight).
-    pub(crate) fn weighted(planes: &'a Planes, map: &'a ColumnMap, claim: &WeightedAddrClaim) -> Self {
-        LockMember { planes, map, claims: vec![claim.as_tree_claim()], root: Some(claim.weight.clone()) }
-    }
-
-    fn depth(&self) -> usize {
-        log_d(self.claims[0].bits.len())
-    }
-
-    fn vars(&self) -> usize {
-        self.claims[0].point.len()
-    }
-}
-
-/// The members' trees as the verifier's flat list (members in order, each member's trees in order), their maps and
-/// their root weights: the arguments of [`verify_lockstep_multi`] (tests; the frontend builds the same list).
-#[cfg(test)]
-pub(crate) fn lockstep_list<'a>(members: &'a [LockMember<'a>]) -> (Vec<EqAddrClaim>, Vec<&'a ColumnMap>, Vec<(usize, &'a RootWeight)>) {
-    let (mut claims, mut maps, mut roots) = (Vec::new(), Vec::new(), Vec::new());
-    for m in members {
-        if let Some(w) = &m.root {
-            roots.push((claims.len(), w));
-        }
-        for c in &m.claims {
-            claims.push(c.clone());
-            maps.push(m.map);
-        }
-    }
-    (claims, maps, roots)
-}
-
-/// Prove a lockstep batch of trees on several planes with their own cycle-variable counts (README 5.9.1 paragraph 7).
-/// Members are ordered deepest first (stable); each runs its own unchanged prover ([`prove_with`]: a group of equal-depth
-/// trees, or one weighted tree) on a worker thread ([`crate::coord`]). Per step s: the trees that finished at the
-/// previous step open their leaves (members in order); one γ site for every active tree (members in order, each
-/// member's trees in order); one sumcheck of s + max n_m rounds (degree 3; the max over the active members), member m
-/// zero-extended by its max n − n_m cycle variables right after the s index variables; the child pairs (members in order); one σ site.
-/// The deepest open their leaves after the last step. Returns the leaf claims in opening order, as the verifier.
-pub(crate) fn prove_lockstep_multi<P: ProverTr>(tr: &mut P, members: &[LockMember]) -> Result<TreeOut> {
-    let bad = members.is_empty()
-        || members.iter().any(|m| m.claims.is_empty() || m.claims.iter().any(|c| log_d(c.bits.len()) != m.depth() || c.point.len() != m.vars()) || (m.root.is_some() && m.claims.len() != 1))
-        || members.windows(2).any(|w| w[1].depth() > w[0].depth());
-    if bad {
-        return Err(Error::Witness("multi-planes lockstep members"));
-    }
-    std::thread::scope(|scope| {
-        let mut pipes = Vec::with_capacity(members.len());
-        let mut handles = Vec::with_capacity(members.len());
-        // The member with the most cycle variables and trees on a full-size pool, the others on half-size ones.
-        let big = (0..members.len()).max_by_key(|&i| (members[i].vars(), members[i].claims.len())).expect("a member");
-        for (i, m) in members.iter().enumerate() {
-            let pool = if i == big { crate::coord::Pool::Companion } else { crate::coord::Pool::Member };
-            let (pipe, h) = crate::coord::spawn(scope, pool, move |w| prove_with(w, m.planes, m.map, &m.claims, None, m.root.as_ref(), Pairs::new));
-            pipes.push(pipe);
-            handles.push(h);
-        }
-        // `drive_lockstep` consumes the pipes, so a worker blocked on a draw is released when it returns.
-        let order = drive_lockstep(tr, pipes, members);
-        let outs: Vec<Result<TreeOut>> = handles.into_iter().map(crate::coord::join).collect();
-        let mut outs: Vec<TreeOut> = outs.into_iter().collect::<Result<_>>()?;
-        let mut all = Vec::new();
-        for m in order? {
-            all.append(&mut outs[m]);
-        }
-        Ok(all)
-    })
-}
-
-/// Test forgeries of a cheating coordinator: member m's first leaf value + 1, or its first child value at step s + 1.
-#[cfg(test)]
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum LockForge {
-    None,
-    Leaf(usize),
-    Child(usize, usize),
-}
-
-#[cfg(test)]
-thread_local! {
-    pub(crate) static LOCK_FORGE: std::cell::Cell<LockForge> = const { std::cell::Cell::new(LockForge::None) };
-}
-
-/// The coordinator of [`prove_lockstep_multi`]; returns the members in leaf-opening order.
-fn drive_lockstep<P: ProverTr>(tr: &mut P, pipes: Vec<crate::coord::Pipe>, members: &[LockMember]) -> Result<Vec<usize>> {
-    use crate::coord::{phase, Member, OFF_SCRIPT};
-    let depth = members[0].depth();
-    let mut claims: Vec<Vec<K>> = members.iter().map(|m| m.claims.iter().map(|c| c.value).collect()).collect();
-    let mut order = Vec::with_capacity(members.len());
-    let leaves = |tr: &mut P, order: &mut Vec<usize>, s: usize| -> Result<()> {
-        for (i, m) in members.iter().enumerate().filter(|(_, m)| m.depth() == s) {
-            for c in &m.claims {
-                #[allow(unused_mut)]
-                let mut v = pipes[i].sent()?;
-                if v.len() != c.bits.len() {
-                    return Err(OFF_SCRIPT);
-                }
-                #[cfg(test)]
-                if LOCK_FORGE.with(|f| f.get()) == LockForge::Leaf(i) {
-                    v[0] += one();
-                }
-                tr.send(&v);
-            }
-            order.push(i);
-        }
-        Ok(())
-    };
-    for s in 0..depth {
-        if s > 0 {
-            leaves(tr, &mut order, s)?;
-        }
-        let active: Vec<usize> = (0..members.len()).filter(|&i| members[i].depth() > s).collect();
-        let k: Vec<usize> = active.iter().map(|&i| members[i].claims.len()).collect();
-        for &i in &active {
-            if pipes[i].draw(members[i].claims.len())? != 0 {
-                return Err(OFF_SCRIPT);
-            }
-        }
-        tr.grind(0);
-        let gamma = tr.challenges(k.iter().sum());
-        let mut ms = Vec::with_capacity(active.len());
-        let mut at = 0;
-        for (&i, &ki) in active.iter().zip(&k) {
-            let g = &gamma[at..at + ki];
-            pipes[i].answer(g.to_vec());
-            let claim = g.iter().zip(&claims[i]).fold(zero(), |a, (&x, &c)| a + x * c);
-            ms.push(Member { pipe: &pipes[i], rounds: s + members[i].vars(), pad_at: s, weight: one(), claim });
-            at += ki;
-        }
-        phase(tr, &mut ms, 3, G_ROUND)?;
-        // The child pairs of every active tree, as one message (members in order).
-        let mut msgs = Vec::with_capacity(active.len());
-        for (&i, &ki) in active.iter().zip(&k) {
-            let v = pipes[i].sent()?;
-            if v.len() != 2 * ki {
-                return Err(OFF_SCRIPT);
-            }
-            msgs.push(v);
-        }
-        #[cfg(test)]
-        if let LockForge::Child(i, step) = LOCK_FORGE.with(|f| f.get()) {
-            if step == s {
-                if let Some(a) = active.iter().position(|&x| x == i) {
-                    msgs[a][0] += one();
-                }
-            }
-        }
-        tr.send(&msgs.concat());
-        for &i in &active {
-            if pipes[i].draw(members[i].claims.len())? != G_SIGMA {
-                return Err(OFF_SCRIPT);
-            }
-        }
-        tr.grind(G_SIGMA);
-        let sigma = tr.challenges(k.iter().sum());
-        let mut at = 0;
-        for ((&i, &ki), v) in active.iter().zip(&k).zip(&msgs) {
-            let sg = &sigma[at..at + ki];
-            pipes[i].answer(sg.to_vec());
-            for (j, &x) in sg.iter().enumerate() {
-                claims[i][j] = (one() + x) * v[2 * j] + x * v[2 * j + 1];
-            }
-            at += ki;
-        }
-    }
-    leaves(tr, &mut order, depth)?;
-    Ok(order)
 }
 
 /// Honest RA claim value (oracle helper): sum_u eq(point, u) prod_t eq(rho_t, a_t(u)), with the

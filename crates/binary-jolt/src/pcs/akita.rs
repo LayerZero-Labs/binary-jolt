@@ -54,14 +54,12 @@ mod metrics {
     }
 }
 
-use super::seam::{self, OwnedPairs, OwnedWitness, ProveTimings, Sizes, VerifyTimings};
+use super::seam;
 use super::{
     BackendId, BitClaim, Carriers, ChallengeSet, KeyEnv, Layout, Lifetime, Pcs, PcsError, PcsKey, PcsResult, ProverChannel,
     Preparation, ProverOpening, Result, Role, Site, SiteError, SlotId, SlotInput, SlotSpec, VerifierChannel, VerifierOpening,
     N_MIN, TRACE,
 };
-use crate::frontend::{Public, Witness};
-use crate::mosaic::GClaim;
 use crate::protocol::K;
 use crate::statement::{digest_framed, PcsIdentity};
 use akita_challenges::FoldChallengeDistribution;
@@ -767,7 +765,7 @@ pub struct ProverKey {
     mode: ProverMode,
     /// The slot this row's key commits and opens (the RV64IMAC protocol: the trace).
     slot: SlotSpec,
-    /// Jolt-mode (J4m): the layout's precommitted slots before this one, each with its own row's key, in layout order;
+    /// Jolt (J4m): the layout's precommitted slots before this one, each with its own row's key, in layout order;
     /// empty for a one-slot layout (the RV64IMAC protocol's).
     pre: Vec<ProverKey>,
     /// The layout's identity when it has several slots (J10.3's layout geometry); else the row's.
@@ -902,40 +900,6 @@ fn commitment_bytes(commitment: &CommittedGroup<F>) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
     commitment.serialize_compressed(&mut bytes)?;
     Ok(bytes)
-}
-
-/// [`prove_with_pairs`] for parameters without a pair table.
-pub fn prove(key: &ProverKey, public: &Public, witness: OwnedWitness) -> Result<(Vec<u8>, Sizes, ProveTimings)> {
-    prove_with_pairs(key, public, witness, None)
-}
-
-/// Commit to P, prove the frontend and open its claim, all on one transcript (R1, R2): the seam's
-/// [`seam::prove`] with Akita. P moves into the commitment (Akita keeps its own kernel-order copy) and
-/// is freed again after Mosaic, before the opening. `pairs` is the pair table, present iff `public.lp`
-/// is not `NO_TABLE`.
-pub fn prove_with_pairs(key: &ProverKey, public: &Public, witness: OwnedWitness, pairs: Option<OwnedPairs>) -> Result<(Vec<u8>, Sizes, ProveTimings)> {
-    seam::prove::<Akita>(key, public, witness, pairs)
-}
-
-/// A prover that commits `committed` instead of `witness.words` and opens `open(claim)` instead
-/// of the frontend's claim ([`seam::prove_dishonest`] with Akita). Only for negative tests: an honest
-/// verifier must reject every proof whose opened claim is not the frontend's claim or is false for
-/// the committed words.
-#[doc(hidden)]
-pub fn prove_dishonest(
-    key: &ProverKey,
-    public: &Public,
-    witness: &Witness,
-    committed: &[u128],
-    open: impl FnOnce(&GClaim) -> GClaim,
-) -> Result<(Vec<u8>, Sizes, ProveTimings)> {
-    seam::prove_dishonest::<Akita>(key, public, witness, committed, open)
-}
-
-/// Verify an end-to-end proof of `public` (R1–R5): the seam's [`seam::verify`] with Akita. Returns
-/// the authenticated claim.
-pub fn verify(key: &VerifierKey, public: &Public, narg: &[u8]) -> Result<(GClaim, VerifyTimings)> {
-    seam::verify::<Akita>(key, public, narg)
 }
 
 type Committed = akita_cpu_backend::CommitOutput<F, F>;
@@ -1181,7 +1145,7 @@ pub struct AkitaParams {
 }
 
 /// The slots Akita commits whole (`live_carriers` none), each on a pinned row: the trace (J1's `TRACE`), made in the
-/// proof, last; before it, the Jolt mode's precommitted slots (J10.1: the program, made at key generation, and trusted advice,
+/// proof, last; before it, the prover's precommitted slots (J10.1: the program, made at key generation, and trusted advice,
 /// made by its provider). A precommitted slot also stands alone: the layout its precommitment is made under (slot-local,
 /// J10.3).
 fn admitted_slot(slot: &SlotSpec, last: bool) -> PcsResult<&'static Pin> {
@@ -1215,7 +1179,7 @@ impl Pcs for Akita {
     type Commitment = CommittedGroup<F>;
     type ProverData = AkitaData;
 
-    /// The RV64IMAC protocol's layout (the trace alone), the Jolt mode's (precommitted slots, then the trace: one opening per slot, J10.4), or
+    /// The RV64IMAC protocol's layout (the trace alone), the prover's (precommitted slots, then the trace: one opening per slot, J10.4), or
     /// one precommitted slot alone; every slot on a pinned row.
     fn params(layout: &Layout) -> PcsResult<AkitaParams> {
         let (last, pre) = layout.slots().split_last().ok_or_else(|| PcsError::NotAdmitted("an empty layout".into()))?;

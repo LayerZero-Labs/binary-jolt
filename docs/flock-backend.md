@@ -70,7 +70,7 @@ the bytes are refused as trusted advice of the same size, and another program's 
 trusted-advice slot beside the trace for every profile.
 
 **Backend id**: `BackendId::Ligerito = 2`, the one `BackendId` enum every backend uses (0 Akita, 1 binary WHIR,
-2 flock's Ligerito, and no other; `backend_ids_are_jolt_mode`). The RV64IMAC protocol (domain separator `magnetar/rv64imac/1`)
+2 flock's Ligerito, as encoded by `prover::params::Backend`). The RV64IMAC protocol (domain separator `magnetar/rv64imac/1`)
 encodes no backend byte, so its Akita proof bytes do not move.
 
 ## Protocol-to-code map

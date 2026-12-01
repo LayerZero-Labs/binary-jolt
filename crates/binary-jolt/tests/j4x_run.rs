@@ -5,13 +5,13 @@
 use binary_jolt::bitz::Profile;
 use binary_jolt::jolt_eei::{Fixture, Program};
 use binary_jolt::mtable;
-use binary_jolt::jolt_mode::circuit::CircuitsJ;
-use binary_jolt::jolt_mode::honest::{choose_l_ram, choose_n, run, run_stats, RunOptions};
-use binary_jolt::jolt_mode::params::{Backend, ElfBytes, ProgramKey, ProgramMode, ProgramRecord};
-use binary_jolt::jolt_mode::table::TableJ;
-use binary_jolt::jolt_mode::testkit::honest::gen::*;
-use binary_jolt::jolt_mode::trace::{check_f128, CpuWitness, TraceJ};
-use binary_jolt::jolt_mode::RAM_START;
+use binary_jolt::prover::circuit::CircuitsJ;
+use binary_jolt::prover::honest::{choose_l_ram, choose_n, run, run_stats, RunOptions};
+use binary_jolt::prover::params::{Backend, ElfBytes, ProgramKey, ProgramMode, ProgramRecord};
+use binary_jolt::prover::table::TableJ;
+use binary_jolt::prover::testkit::honest::gen::*;
+use binary_jolt::prover::trace::{check_f128, CpuWitness, TraceJ};
+use binary_jolt::prover::RAM_START;
 use binary_jolt::witness::check_f2;
 
 const MEM_CONF: &[u8] = br#"{"mem_conf": {"max_input_size": 64, "max_output_size": 64, "max_trusted_advice_size": 0,
@@ -134,7 +134,7 @@ fn run_takes_pi_the_key_and_the_table() {
     let (m, k) = run_stats(&h.run);
     assert_eq!(m, 1, "one M cycle");
     assert_eq!(h.n, choose_n(r.cycles, m, table.ops, binary_jolt::pcs::N_MIN, 22).unwrap());
-    let (l_lo, l_hi) = binary_jolt::jolt_mode::ram::window::Window::bounds(&p.layout, (p.image.text_start, p.image.text_end)).unwrap();
+    let (l_lo, l_hi) = binary_jolt::prover::ram::window::Window::bounds(&p.layout, (p.image.text_start, p.image.text_end)).unwrap();
     assert_eq!(h.l_ram, choose_l_ram(k, l_lo, l_hi).unwrap());
     assert_eq!(h.l, mtable::choose_l(h.n, table.ops, m).unwrap());
     assert_eq!(h.lp, mtable::NO_TABLE);

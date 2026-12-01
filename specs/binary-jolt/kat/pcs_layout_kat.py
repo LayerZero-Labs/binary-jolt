@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Known-answer values for the Jolt-mode PCS layout geometry digest (specs/binary-jolt/jolt/J10-slots.md J10.3).
+"""Known-answer values for the Jolt PCS layout geometry digest (specs/binary-jolt/jolt/J10-slots.md J10.3).
 
 geometry = digest_framed(b"magnetar/jolt/pcs-layout", parts), digest_framed as in statement_kat.py (SHA3-256 over
 u64_le(len x) || x for x in [tag] ++ parts), with one framed part per field:

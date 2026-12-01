@@ -8,7 +8,7 @@ use akita_algebra::binary::field_switch::partial_evaluations;
 use akita_algebra::binary::BinaryField128 as H;
 use akita_types::binary::BinaryWordClaim;
 use binary_jolt::protocol::{jt, K};
-use binary_jolt::{exec, frontend, pcs, testkit, twist};
+use binary_jolt::{prover::{frontend, testkit::guest_parts}, pcs};
 
 fn host(value: u128) -> H {
     H::from_words([value as u64, (value >> 64) as u64])
@@ -53,19 +53,14 @@ fn field_encodings_agree() {
 
 #[test]
 fn frontend_claim_is_the_akita_bit_claim_of_packed_p() {
-    let n = pcs::N_MIN;
-    let f = testkit::fixture(n, 0xC0FFEE);
-    let init = exec::Init::eei(&[0; 128], &[0; 128], &[]).unwrap();
-    let pm = twist::ram::public_memory(&init);
-    let private = twist::ram::private_window(&init);
-    let public = f.public(&pm);
-    let words = f.pack(&private);
-    let log = pcs::log_carriers(n, f.l).unwrap();
-    let count = 1usize << log;
-    assert_eq!((words.len(), log), (count, n + 1));
-    let wit = frontend::Witness { stages: f.stages(&private), words: &words };
-    let mut p = jt::prover(b"seam");
-    let claim = frontend::prove(&mut p, &public, &wit).unwrap();
+    let guest = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/jolt-guests/fibonacci");
+    let parts = guest_parts::<pcs::Akita>(&guest, None).unwrap();
+    let words = &parts.slots_w.words;
+    let count = words.len();
+    let log = count.ilog2() as usize;
+    let mut p = jt::jolt_prover(b"seam");
+    let [claim]: [pcs::BitClaim; 1] = frontend::prove(&mut p, &parts.public(), &parts.witness()).unwrap().try_into().unwrap();
+    let claim = claim.into_gclaim();
     assert_eq!(claim.r_g.len(), log + 7);
     assert_eq!(akita_bit_mle(&words, &claim.r_g), claim.v_g.to_raw());
     // The reversed variable order, the carrier coordinates first, and a changed bit all disagree.

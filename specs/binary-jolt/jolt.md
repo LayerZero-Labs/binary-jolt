@@ -1,9 +1,7 @@
 # Jolt compatibility (kind 1)
 
 Status: research prototype, not admitted: no production admission, QROM, hiding or new security parameter is claimed.
-This part specifies the Jolt-compatible parameter set and its kind 1, Jolt ELFs; kind 0 is the RV64IMAC protocol's EEI
-under the same parameter set. It is this file (J0–J4, J15, J16) and the section files J5–J14, J17 and J18 (listed
-below). Base: the RV64IMAC protocol ([rv64imac.md](rv64imac.md), [eei.md](eei.md), [fiat-shamir.md](fiat-shamir.md)).
+This specification covers Jolt guest ELFs under EEI kind 1. The base reductions are specified in [RV64IMAC](rv64imac.md).
 J15 lists the open items; none changes a site or a constraint of this text.
 
 **Citations.** Unprefixed paths are this repository. `jolt:` is a16z/jolt at the pin
@@ -14,10 +12,7 @@ the tested programs. Where this spec and the executor differ, the spec names the
 
 ## J0. Summary
 
-- **Spec version** `magnetar/jolt`, separator `magnetar/jolt/1`. Two EEI kinds (J4): **kind 0**, the RV64IMAC
-  protocol's EEI unchanged (circuit, table, stages, statement fields), and **kind 1**, the Jolt EEI of this text. Both
-  carry the PCS **backend byte** (J10; Akita, WHIR, flock) in the parameter-set identity. RV64IMAC-protocol proofs are
-  unchanged; a kind-0 proof differs from one only through the identity (version, separator, backend byte).
+- **Spec version** `magnetar/jolt`, separator `magnetar/jolt/1`. The parameter-set identity includes EEI kind 1 and the PCS backend byte.
 - **EEI kind 1** (J5): Jolt's tracer at the pin, bit-exact at instruction boundaries, on Jolt's memory layout from a
   per-program `MemoryConfig`; every condition under which the tracer panics is unsatisfiable; the statement is read
   from final RAM as Jolt's verifier reads it.
@@ -206,7 +201,7 @@ premises the table builder checks. What A and C rely on:
 3. **Constants.** Every sequence row can use the instruction's pc_A (or pc_A + len) as its 64-bit `imm` (mode IMM);
    LINK is not used in sequences (J9's P4J.3), and AUIPC compiles to mode IMM (J9.1).
 4. **Exits.** A sequence ends (a) sequentially at pc_A + len, or (b) at a dynamic target through JALR on a register
-   (ECALL → mtvec, MRET → mepc: J8). The RV64IMAC protocol's P4 forbids control rows in sequences; B's Jolt-mode premise replaces it
+   (ECALL → mtvec, MRET → mepc: J8). The RV64IMAC protocol's P4 forbids control rows in sequences; B's premise replaces it
    for (b). Asserts (C) are branch rows to an unsatisfiable target (below).
 5. **Transfers.** A taken JAL, branch or JALR target must lie in the code window and on a live guest row
    (unsatisfiable otherwise); B states the bound rows for code_base = `RAM_START` = 2^31.
@@ -296,13 +291,11 @@ their J14 ranges are refused before the transcript starts.
 
 Tag `magnetar/jolt/parameter-set`; parts, in order:
 1. spec version `magnetar/jolt`;
-2. **EEI kind**, one byte: 0 = the RV64IMAC protocol's EEI ([eei.md](eei.md)), 1 = Jolt (J5);
+2. **EEI kind**, one byte: 1 = Jolt (J5);
 3. n, L, ℓ, ℓ′ (u64 LE each), the BitZ profile (the RV64IMAC protocol's encoding);
-4. A mode, one byte: kind 0 as in the RV64IMAC protocol (0 = RV64IMC, 1 = RV64IMAC with the granule); kind 1
-   admits only 1, which there means RV64A as Jolt (J8.3);
+4. A mode, one byte: 1 for RV64A as specified by Jolt (J8.3);
 5. **backend byte** (B, J10): 0 = Akita, 1 = WHIR, 2 = flock, right after the A mode;
-6. the **circuit manifest digest**. Kind 0: the RV64IMAC protocol's (`statement.rs` `circuits_digest`: the
-   `ram<L>` CPU manifest and the M circuit's). Kind 1: `digest_framed(magnetar/jolt/circuit-manifest, [kind (1 byte), L (u64 LE), w_pc (u64 LE),
+6. the **circuit manifest digest**. `digest_framed(magnetar/jolt/circuit-manifest, [kind (1 byte), L (u64 LE), w_pc (u64 LE),
    A mode (1 byte), the parametric description's digest, the instance's CPU manifest digest, the M circuit's manifest
    digest for the operation set P])`. Kind-1 CPU circuits are **instantiated from one parametric description**
    (the kind-1 generator of `tools/protocol/cpu`), which prover and verifier run for their (L, w_pc); they are not
@@ -407,9 +400,6 @@ the statement digest is `89f3a4f8afd2dee1f013c18576adb746605688583f0f7c7cfe40584
 key, inputs and outputs, p = 1, flag 0 (empty part) and d_U = 0xFF it is
 `10b0095f95198aa55b997d1dfd04f4ee765d64d792b9f2e4d818040c0623cf1d`. A transcript vector through the first challenge is a
 test obligation (J16).
-
-**Kind 0.** The RV64IMAC protocol's statement (parameter-set identity, program image digest, public memory digest,
-public output) with the identity of J4.1 and the separator `magnetar/jolt/1`.
 
 ### J4.4 Normative data and spec-version constants
 

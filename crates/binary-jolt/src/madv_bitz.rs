@@ -1,13 +1,6 @@
-//! Full frontend proofs check transcript tampering and the M product parameter set.
-//! An opt-in test exercises the stage at a large input size.
-
+//! Shared M-stage BitZ profile and shape checks.
 use crate::bitz::{self, Method, Profile};
-use crate::fpcheck::Labeled;
-use crate::frontend::{self, Public, Witness};
-use crate::mosaic::GClaim;
-use crate::protocol::*;
-use crate::testkit::{self, Fixture};
-use crate::{exec, mstages, twist};
+use crate::{mstages, protocol::*};
 use rayon::prelude::*;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
@@ -35,145 +28,6 @@ fn product_words(seed: u64, zero_b: bool) -> [Vec<u64>; 4] {
     }
     w
 }
-
-// ---------------------------------------------------------------------------------------------
-// T2: truncations and nonces of the M block
-// ---------------------------------------------------------------------------------------------
-
-/// The frontend fixtures' n.
-const N: usize = 11;
-
-/// Public memory and private window of the fixtures' (zero) inputs.
-fn io() -> (Vec<(u64, u64)>, [u64; 16]) {
-    let init = exec::Init::eei(&[0; 128], &[0; 128], &[]).unwrap();
-    (twist::ram::public_memory(&init), twist::ram::private_window(&init))
-}
-
-/// The frontend verifier on `narg`, then the end-of-proof check. A panic fails the test.
-fn verify_narg(public: &Public, narg: &[u8]) -> Result<GClaim> {
-    catch_unwind(AssertUnwindSafe(|| {
-        let mut v = jt::verifier(b"bitz-m-block", narg);
-        frontend::verify(&mut v, public).and_then(|g| v.finish().map(|_| g))
-    }))
-    .unwrap_or_else(|_| panic!("the frontend verifier panicked"))
-}
-
-/// The frontend prover: the NARG, or the prover's error. A panic fails the test.
-fn prove_narg(f: &Fixture, public: &Public, private: &[u64; 16]) -> Result<Vec<u8>> {
-    let words = f.pack(private);
-    catch_unwind(AssertUnwindSafe(|| {
-        let mut p = jt::prover(b"bitz-m-block");
-        frontend::prove(&mut p, public, &Witness { stages: f.stages(private), words: &words })
-            .map(|_| p.narg().to_vec())
-    }))
-    .unwrap_or_else(|_| panic!("the frontend prover panicked"))
-}
-
-/// A prover transcript that records the proof offset of every message and the proof range and difficulty of every
-/// nonce (grinding with at least one bit).
-struct Rec {
-    p: jt::P<jt::ProverState>,
-    msgs: Vec<usize>,
-    nonces: Vec<(usize, usize, u32)>,
-}
-
-impl Rec {
-    fn record(&mut self, at: usize, bits: u32) {
-        if bits > 0 {
-            self.nonces.push((at, self.p.narg().len(), bits));
-        }
-    }
-}
-
-impl ProverTr for Rec {
-    fn send(&mut self, v: &[K]) {
-        self.msgs.push(self.p.narg().len());
-        self.p.send(v)
-    }
-    fn challenge(&mut self) -> K {
-        self.p.challenge()
-    }
-    fn challenges(&mut self, n: usize) -> Vec<K> {
-        self.p.challenges(n)
-    }
-    fn grind(&mut self, bits: u32) {
-        let at = self.p.narg().len();
-        self.p.grind(bits);
-        self.record(at, bits);
-    }
-}
-
-impl Labeled for Rec {
-    fn label(&mut self, bytes: &[u8]) {
-        self.p.label(bytes)
-    }
-}
-
-impl bitz::ParGrind for Rec {
-    fn grind_par(&mut self, bits: u32) {
-        let at = self.p.narg().len();
-        self.p.grind_par(bits);
-        self.record(at, bits);
-    }
-}
-
-/// T2 (review m3): truncations at every message and nonce boundary of the M block [m.begin, m.end) (M-Spartan,
-/// fpcheck, BitZ, the word values, DL-M1 and DL-M2), and one byte past each; every byte of every nonce there flipped
-/// in its low and high bit; a trailing byte. Each is an error, and the verifier never panics. ℓ = 10 makes t = 17,
-/// so Round 1's seed nonce is the 25-bit one of the shipped profile.
-#[test]
-fn t2_truncations_and_nonce_flips_in_the_m_block_are_rejected() {
-    let f = testkit::fixture_m_l(N, 0xb172, 10);
-    let (pm, private) = io();
-    let public = f.public(&pm);
-    let words = f.pack(&private);
-    let mut rec = Rec { p: jt::prover(b"bitz-m-block"), msgs: Vec::new(), nonces: Vec::new() };
-    let mut marks: Vec<usize> = Vec::new();
-    let claims = frontend::prove_stages_marked(&mut rec, &public, &f.stages(&private), &mut |_, tr: &Rec| {
-        marks.push(tr.p.narg().len())
-    })
-    .unwrap();
-    frontend::prove_mosaic(&mut rec, &public, &words, &claims).unwrap();
-    let narg = rec.p.narg().to_vec();
-    assert_eq!(marks.len(), 4, "m.begin, m.end, m.router, m.router.end");
-    let (lo, hi) = (marks[0], marks[1]);
-    verify_narg(&public, &narg).expect("the honest proof verifies");
-    let seed_bits = mstages::bitz_params(&Profile::SHIPPED, f.l).unwrap().round1().grind_bits;
-    assert_eq!(seed_bits, 25, "t = 17");
-    let nonces: Vec<(usize, usize, u32)> =
-        rec.nonces.iter().copied().filter(|&(a, _, _)| (lo..hi).contains(&a)).collect();
-    assert!(nonces.iter().any(|&(_, _, bits)| bits == seed_bits), "Round 1's seed nonce is in the M block");
-    let mut cuts: Vec<usize> = rec
-        .msgs
-        .iter()
-        .copied()
-        .chain(nonces.iter().flat_map(|&(a, b, _)| [a, b]))
-        .filter(|&o| (lo..=hi).contains(&o))
-        .collect();
-    cuts.sort_unstable();
-    cuts.dedup();
-    assert!(cuts.len() > 100, "the M block's messages and nonces: {}", cuts.len());
-    cuts.par_iter().for_each(|&o| {
-        for len in [o, o + 1] {
-            assert!(verify_narg(&public, &narg[..len]).is_err(), "proof truncated to {len} bytes accepted");
-        }
-    });
-    let flips: Vec<(usize, u8)> =
-        nonces.iter().flat_map(|&(a, b, _)| (a..b).flat_map(|pos| [(pos, 0x01u8), (pos, 0x80)])).collect();
-    assert!(flips.len() >= 2 * nonces.len());
-    flips.par_iter().for_each(|&(pos, bit)| {
-        let mut bad = narg.clone();
-        bad[pos] ^= bit;
-        assert!(verify_narg(&public, &bad).is_err(), "nonce byte {pos} flipped by {bit:#x} accepted");
-    });
-    let mut long = narg.clone();
-    long.push(0);
-    assert!(verify_narg(&public, &long).is_err(), "a trailing byte is accepted");
-}
-
-// ---------------------------------------------------------------------------------------------
-// T3: r₁ in the parameter set
-// ---------------------------------------------------------------------------------------------
 
 /// The stage's honest proof of `words` under `profile`, or the prover's error.
 fn stage_proof(words: &[Vec<u64>; 4], profile: &Profile) -> Result<Vec<u8>> {
@@ -204,9 +58,7 @@ fn unspecified() -> Vec<Profile> {
     ]
 }
 
-/// T3 (review M1): a proof at r₁ = 12 verifies at 12 and not at 17, at the stage and end to end, and the two
-/// parameter-set identities differ. Unspecified profiles are parameter errors for the prover and the verifier, never
-/// panics.
+/// The product stage checks the selected profile and rejects unsupported parameters.
 #[test]
 fn t3_r1_is_part_of_the_parameter_set() {
     let words = product_words(0x75, false);
@@ -219,37 +71,7 @@ fn t3_r1_is_part_of_the_parameter_set() {
         let p = catch_unwind(AssertUnwindSafe(|| stage_proof(&words, &bad))).expect("the stage prover does not panic");
         assert!(matches!(p, Err(Error::Witness(_))), "{bad:?}: {p:?}");
     }
-    // End to end: the profile travels in `Public`.
-    let f = testkit::fixture_m(N, 0x5eef);
-    let (pm, private) = io();
-    let at12 = Public { bitz: profile(12), ..f.public(&pm) };
-    let at17 = f.public(&pm);
-    let narg = prove_narg(&f, &at12, &private).unwrap();
-    verify_narg(&at12, &narg).expect("verified at its own r₁");
-    assert!(verify_narg(&at17, &narg).is_err(), "a proof at r₁ = 12 verified at 17");
-    let pcs = crate::statement::PcsIdentity { protocol: [1; 32], geometry: [2; 32], setup: [3; 32] };
-    let st = |p: &Public| crate::statement::Statement::new(p, pcs).unwrap().parameter_set;
-    assert_ne!(st(&at12), st(&at17), "r₁ is in the parameter-set identity");
-    for bad in unspecified() {
-        let public = Public { bitz: bad, ..f.public(&pm) };
-        assert!(verify_narg(&public, &narg).is_err(), "{bad:?}");
-        let want = if bad.method == Method::Round1 {
-            "BitZ profile: r₁ outside 12..=20"
-        } else {
-            "BitZ profile: only Round 1 is specified"
-        };
-        assert_eq!(
-            prove_narg(&f, &public, &private),
-            Err(Error::Witness(want)),
-            "{bad:?}: the prover names the profile"
-        );
-        assert!(crate::statement::Statement::new(&public, pcs).is_err(), "{bad:?}");
-    }
 }
-
-// ---------------------------------------------------------------------------------------------
-// T5: the t rule
-// ---------------------------------------------------------------------------------------------
 
 /// The stage's proof of `words` at BitZ's shape `p` (any (t, s) of the table's size), and its verifier at shape `v`.
 fn stage_at(words: &[Vec<u64>; 4], p: &bitz::Params) -> Vec<u8> {
@@ -315,7 +137,3 @@ fn t5_rule_shape_at_two_to_the_31_bits() {
     bitz::forge::reset();
     assert!(stage_verdict(&narg, l, &rule).is_err(), "a fold moved by q′ at t = 18, s = 13");
 }
-
-// ---------------------------------------------------------------------------------------------
-// T4: the proof-of-work hook engages
-// ---------------------------------------------------------------------------------------------

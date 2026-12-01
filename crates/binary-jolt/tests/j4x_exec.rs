@@ -1,4 +1,4 @@
-//! J4x: the kind-1 executor (`jolt_mode::exec`) against J2's `jolt_eei::machine::Machine` (plan §4.3): on random RV64IM
+//! J4x: the kind-1 executor (`prover::exec`) against J2's `jolt_eei::machine::Machine` (plan §4.3): on random RV64IM
 //! programs and on inline calls (J4d's templates in the pool), J2 steps once per kind-1 instruction boundary and the
 //! PC, the guest registers and J2's `TraceDigest` must agree at every boundary; the run halts where the tracer does
 //! and pads with the stall. Unsatisfiable runs stop with the constraint that refutes them, against J2's `Fault`
@@ -9,13 +9,13 @@ use binary_jolt::jolt_eei::layout::Layout;
 use binary_jolt::jolt_eei::machine::{Device, Fault, Machine, TraceDigest};
 use binary_jolt::protocol::TestRng;
 use binary_jolt::rom::Rom;
-use binary_jolt::jolt_mode::advice_source::{HonestHost, QueueAdvice};
-use binary_jolt::jolt_mode::exec::{run, DeviceView, Host, MachineJ, RunJ, Stop, Unsat, CODE_BASE};
-use binary_jolt::jolt_mode::testkit::honest::ProgramFx;
-use binary_jolt::jolt_mode::trace::TraceJ;
-use binary_jolt::jolt_mode::RAM_START;
+use binary_jolt::prover::advice_source::{HonestHost, QueueAdvice};
+use binary_jolt::prover::exec::{run, DeviceView, Host, MachineJ, RunJ, Stop, Unsat, CODE_BASE};
+use binary_jolt::prover::testkit::honest::ProgramFx;
+use binary_jolt::prover::trace::TraceJ;
+use binary_jolt::prover::RAM_START;
 
-use binary_jolt::jolt_mode::testkit::honest::gen::*;
+use binary_jolt::prover::testkit::honest::gen::*;
 
 /// J2's trace digest without J2F's vr40 term (Jolt's instruction temporary, which kind 1 does not have: its N8 sites
 /// are non-live), rebuilt from J2's own per-step effects (review m5): after each step the new PC; x1..x39 (x32, x33
@@ -376,14 +376,14 @@ fn panic_runs_match_j2() {
 /// be refuted by the template's own rows whatever the advice (review m4).
 struct AnyAdvice(Option<TestRng>, std::collections::VecDeque<u64>);
 
-impl binary_jolt::jolt_mode::advice_source::AdviceSource for AnyAdvice {
-    fn next(&mut self, _: u64, _: usize) -> Result<u64, binary_jolt::jolt_mode::advice_source::AdviceError> {
+impl binary_jolt::prover::advice_source::AdviceSource for AnyAdvice {
+    fn next(&mut self, _: u64, _: usize) -> Result<u64, binary_jolt::prover::advice_source::AdviceError> {
         Ok(self.1.pop_front().unwrap_or(0))
     }
 }
 
 impl Host for AnyAdvice {
-    fn begin(&mut self, _: &MachineJ, _: u64) -> Result<(), binary_jolt::jolt_mode::advice_source::AdviceError> {
+    fn begin(&mut self, _: &MachineJ, _: u64) -> Result<(), binary_jolt::prover::advice_source::AdviceError> {
         self.1.clear();
         let words: Vec<u64> = match &mut self.0 {
             Some(rng) => (0..64).map(|_| rng.next_u64()).collect(),
@@ -435,7 +435,7 @@ fn aborting_inlines_are_refuted_by_their_rows() {
 
 #[test]
 fn a_row_writing_cell_0_is_refused() {
-    use binary_jolt::jolt_mode::table::wvec::kmode;
+    use binary_jolt::prover::table::wvec::kmode;
     let provs = providers();
     let mut fx = ProgramFx::new(program(&[i(0x13, 0, 7, 0, 5)]), config(), Device::default(), false, &provs);
     // The row of `addi x7, x0, 5` (slot 8, after the 4-word prologue) with wd forced to x0 but mode ADD kept.
@@ -453,7 +453,7 @@ fn a_row_writing_cell_0_is_refused() {
 /// instruction, then copies of it (J5.7), `t - from` cycles.
 #[test]
 fn streamed_padding_equals_stored_padding() {
-    use binary_jolt::jolt_mode::exec::{pad, pad_stream, run_to_halt, stream_to_halt};
+    use binary_jolt::prover::exec::{pad, pad_stream, run_to_halt, stream_to_halt};
     let provs = providers();
     for seed in 0..4u64 {
         let mut rng = TestRng(0x6b0 + seed);
@@ -482,7 +482,7 @@ fn streamed_padding_equals_stored_padding() {
 /// as `run_to_halt`, and the same verdict on a run that does not halt within t_max.
 #[test]
 fn streamed_runs_equal_stored_runs() {
-    use binary_jolt::jolt_mode::exec::{run_to_halt, stream_to_halt};
+    use binary_jolt::prover::exec::{run_to_halt, stream_to_halt};
     let provs = providers();
     for seed in 0..4u64 {
         let mut rng = TestRng(0x5a0 + seed);

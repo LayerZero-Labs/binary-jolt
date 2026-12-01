@@ -1,4 +1,4 @@
-# J6. RAM in Jolt mode: window, remap with parametric L, M0, region check, final-RAM I/O check
+# J6. RAM in the prover: window, remap with parametric L, M0, region check, final-RAM I/O check
 
 Base: README 5.4, 5.5, 5.7 as amended by [the RV64IMAC spec](../rv64imac.md) C6. Code:
 `crates/binary-jolt/src/twist/ram.rs`, `twist/mod.rs`, `twist/sparse.rs`, `src/rom/` (biased immediates), the CPU

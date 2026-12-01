@@ -143,7 +143,7 @@ impl WordFold {
 /// entries above [`EqSplit::DENSE_VARS`] variables: eq(r, a) = eq(r_lo, a_lo) eq(r_hi, a_hi) from
 /// two tables of about 2^(len(r)/2) entries (jolt.md J6.5: the Val evaluation's dense eq(r_k, .) is
 /// 64 GiB at L = 32). Field products are exact, so every value is the dense table's. For a point
-/// whose high coordinates are Boolean (the Jolt mode's final-RAM point (r_f ‖ c)) the high table is the
+/// whose high coordinates are Boolean (the prover's final-RAM point (r_f ‖ c)) the high table is the
 /// indicator of c.
 pub(crate) struct EqSplit {
     /// Low variables (all of them when `hi` is empty).

@@ -15,10 +15,10 @@
 
 use binary_jolt::eq::eq_table;
 use binary_jolt::protocol::{jt, one, zero, TestRng, K};
-use binary_jolt::jolt_mode::program_slot::GROUPS;
-use binary_jolt::jolt_mode::shout_sparse::{parity_support, SparseHist};
-use binary_jolt::jolt_mode::stage::shout::{prove_core, GroupRows, ShoutClaimJ};
-use binary_jolt::jolt_mode::types::ProgGroup;
+use binary_jolt::prover::program_slot::GROUPS;
+use binary_jolt::prover::shout_sparse::{parity_support, SparseHist};
+use binary_jolt::prover::stage::shout::{prove_core, GroupRows, ShoutClaimJ};
+use binary_jolt::prover::types::ProgGroup;
 use std::time::Instant;
 
 /// A procedural table of 2^w_f rows: rows at or above 3/4 of the index space are zero (past the code and the pool).

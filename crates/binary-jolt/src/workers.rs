@@ -12,13 +12,13 @@
 //! depend on the pools.
 //!
 //! What runs on the prover's pool ([`pool`], workers `binary-jolt-prover-N`), each entry point through [`install`]:
-//! - kind 1: [`crate::jolt_mode::e2e::prove_owned`] (so [`crate::jolt_mode::e2e::prove`]) and
-//!   [`crate::jolt_mode::e2e::verify_unadmitted`] (so [`crate::jolt_mode::e2e::verify`]);
+//! - kind 1: [`crate::prover::e2e::prove_owned`] (so [`crate::prover::e2e::prove`]) and
+//!   [`crate::prover::e2e::verify_unadmitted`] (so [`crate::prover::e2e::verify`]);
 //! - kind 0: `pcs::seam`'s frontend prover and verifier, under [`crate::pcs::seam::prove`], `prove_on`, `verify` and
 //!   `verify_on` (so `pcs::akita::prove` and `verify`);
-//! - the I1 path before the proof: [`crate::jolt_mode::assemble::Preprocessed`]'s `full` and `committed` (the program
+//! - the I1 path before the proof: [`crate::prover::assemble::Preprocessed`]'s `full` and `committed` (the program
 //!   key) and its assembly of the parts (the honest run, the planes; `parts_from_elf*` run through it),
-//!   [`crate::jolt_mode::keygen::program_key_committed`] (C_P), [`crate::jolt_mode::slots::precommit`] (C_T), and the backends' key
+//!   [`crate::prover::keygen::program_key_committed`] (C_P), [`crate::prover::slots::precommit`] (C_T), and the backends' key
 //!   generation (`Pcs::prover_key` and `verifier_key` of Akita and grouped Akita; WHIR's and flock's keys copy their
 //!   parameters and run no rayon work);
 //! - the backends' preparations beside Mosaic (`pcs::seam::alongside`), as jobs of a scope on this pool.

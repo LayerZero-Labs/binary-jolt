@@ -273,23 +273,6 @@ impl Fixture {
         GLayout::with_pairs(self.n, self.l, self.lp)
     }
 
-    /// The frontend's public inputs for this fixture.
-    pub fn public<'a>(&'a self, public_memory: &'a [(u64, u64)]) -> crate::frontend::Public<'a> {
-        crate::frontend::Public {
-            circuit: &self.circuit,
-            map: &self.map,
-            mcircuit: &self.mcircuit,
-            mmap: &self.mmap,
-            rom: &self.rom,
-            n: self.n,
-            l: self.l,
-            lp: self.lp,
-            bitz: crate::bitz::Profile::SHIPPED,
-            public_output: self.trace.public_output,
-            public_memory,
-        }
-    }
-
     /// The CPU and M planes as compact planes, as the benchmark prover makes them
     /// ([`witness::generate_compact`]).
     pub fn compact_planes(&self) -> (crate::witness::Planes, crate::witness::Planes) {
@@ -297,12 +280,6 @@ impl Fixture {
         let src = TraceInputs::new(&self.circuit, &self.trace, &self.rom).with_mcov(&mcov);
         let planes = witness::generate_compact(&self.circuit, 1 << self.n, &src, &crate::mstages::stored_cpu_blocks());
         (planes, self.mt.planes_compact(&self.mcircuit))
-    }
-
-    /// The stages' witness.
-    pub fn stages<'a>(&'a self, private: &'a [u64; 16]) -> crate::frontend::StageWitness<'a> {
-        let pair = (self.lp != mtable::NO_TABLE).then_some(crate::frontend::PairWitness { tau: &self.pt.tau, planes: &self.pplanes });
-        crate::frontend::StageWitness { planes: &self.planes, trace: &self.columns, mplanes: &self.mplanes, tau: &self.mt.tau, pair, private }
     }
 
     /// P for this fixture and private window.

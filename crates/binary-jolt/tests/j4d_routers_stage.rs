@@ -1,4 +1,4 @@
-//! J4d: the kind-1 Router stage (`jolt_mode::stage::routers`, J13.2 stages 5 and 9) on real kind-1 witnesses: an honest
+//! J4d: the kind-1 Router stage (`prover::stage::routers`, J13.2 stages 5 and 9) on real kind-1 witnesses: an honest
 //! run of the J4x executor (inline sequences in the pool included), its planes under J4k's kind-1 circuit
 //! (`Circuit::jolt`), its `TraceJ`, and the J4x test kit's code table. Spartan's Rx and Ly claims are made here at
 //! random points. The stage proves and verifies, both sides' pools agree, RAM Twist's two ramrv inputs come out in
@@ -9,14 +9,14 @@ use binary_jolt::circuit::Circuit;
 use binary_jolt::jolt_eei::machine::Device;
 use binary_jolt::protocol::{jt, mle, one, zero, Claim, Poly, Segment, TestRng, K};
 use binary_jolt::router::Columns;
-use binary_jolt::jolt_mode::advice_source::HonestHost;
-use binary_jolt::jolt_mode::exec::{run, CycleJ, DeviceView, MachineJ};
-use binary_jolt::jolt_mode::stage::routers::{prove_shift_load_with, prove_store_with, verify_shift_load_with, verify_store_with};
-use binary_jolt::jolt_mode::testkit::honest::gen::*;
-use binary_jolt::jolt_mode::testkit::honest::ProgramFx;
-use binary_jolt::jolt_mode::trace::{mcov_bits, planes, TraceJ};
-use binary_jolt::jolt_mode::types::{tag, Claims, Pool};
-use binary_jolt::jolt_mode::RAM_START;
+use binary_jolt::prover::advice_source::HonestHost;
+use binary_jolt::prover::exec::{run, CycleJ, DeviceView, MachineJ};
+use binary_jolt::prover::stage::routers::{prove_shift_load_with, prove_store_with, verify_shift_load_with, verify_store_with};
+use binary_jolt::prover::testkit::honest::gen::*;
+use binary_jolt::prover::testkit::honest::ProgramFx;
+use binary_jolt::prover::trace::{mcov_bits, planes, TraceJ};
+use binary_jolt::prover::types::{tag, Claims, Pool};
+use binary_jolt::prover::RAM_START;
 use binary_jolt::witness::Planes;
 
 const STMT: &[u8] = b"magnetar jolt Router stage test";

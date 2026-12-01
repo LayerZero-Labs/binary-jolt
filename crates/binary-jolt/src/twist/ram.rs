@@ -742,7 +742,7 @@ pub fn prove<P: ProverTr + ?Sized>(
 
 /// [`prove`] with the address columns given instead of read from an RV64IMAC circuit (which has
 /// L <= 30): any 10 <= L <= [`MAX_L`] (the private window needs L >= 10, as the RV64IMAC protocol's circuits). A test and benchmark entry for J6.5's prover obligations at
-/// The Jolt mode's L_hi = 32, not an RV64IMAC entry point. `inputs` are README 5.7's inputs 0 and 1 in this
+/// The prover's L_hi = 32, not an RV64IMAC entry point. `inputs` are README 5.7's inputs 0 and 1 in this
 /// order, as kind 1's `Pool::take_exact(Segment::RamRv, &[tag::ROUTERS, tag::STORE])` hands them
 /// over (plan §2.15 interface 18).
 #[doc(hidden)]
@@ -768,15 +768,7 @@ pub(crate) struct RamRead {
     tail: usize,
 }
 
-impl RamRead {
-    /// The read-checking end point (r_t ‖ r_k).
-    pub(crate) fn point(&self) -> Vec<K> {
-        self.r_t.iter().chain(&self.r_k).copied().collect()
-    }
-}
-
 /// README 5.7 step 1 on `tr`: γ, the n cycle rounds, the L address rounds, then Val_1, Val_2, RA and the two PI values.
-/// Under a batch ([`crate::router::joint::JointRounds`]) its rounds carry the batch's other members.
 pub(crate) fn prove_read<P: ProverTr + ?Sized>(
     tr: &mut P,
     bits: Vec<usize>,

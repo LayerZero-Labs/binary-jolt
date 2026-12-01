@@ -4,20 +4,9 @@ The executable semantics is J2's executor (`crates/binary-jolt/src/jolt_eei/`), 
 at every step on the executor's test corpus (input fixtures and generated guests); every rule below
 cites the J2 function that implements it and the Jolt file it reproduces. `jolt:` paths are a16z/jolt at `44a878f0`.
 
-## J5.1 EEI kinds
+## J5.1 EEI kind
 
-The parameter set carries one **EEI kind** byte (J4):
-- **kind 0**: the RV64IMAC EEI on raw images ([eei.md](../eei.md),
-  [the RV64IMAC spec](../rv64imac.md) C1) with that protocol's circuit, table, stages, statement and A mode,
-  unchanged, except the parameter-set identity, which is J4's (version, separator, backend byte). In particular
-  nothing kind 1 adds to shared machinery reaches kind 0: the universal shift Router's tensor keeps kinds 6 and 7 at
-  zero (kind 0's padding; kind 1 defines them, J11.4), so kind 0's verifier evaluates the RV64IMAC protocol's R̃_sh;
-  kind 0 has no ADVICE or ANDN mode, no W bit `ld`, `xr`, `odd` or `halt_ok`, and DL-B's xa select has no `xr` term.
-- **kind 1, Jolt EEI**: this section. Everything in J5-J8, J11 and J12 applies to kind 1 only.
-
-A proof made under one kind does not verify under the other: the kind is in the identity, among the first absorbed
-bytes (J13), and the two kinds build different tables from different inputs (J9). As with the RV64IMAC protocol's A mode, the binding is
-not what makes either kind sound; it makes a mismatch fail early.
+The parameter set binds the Jolt EEI byte, 1 (J4.1).
 
 ## J5.2 The machine
 

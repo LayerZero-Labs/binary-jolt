@@ -1,15 +1,14 @@
-//! The Jolt-mode statement binding (specs/binary-jolt/jolt.md J4, J13.1): the parameter-set identity
+//! The Jolt statement binding (specs/binary-jolt/jolt.md J4, J13.1): the parameter-set identity
 //! with the EEI kind and backend bytes (J4.1), the kind-1 program key digest (J4.2), the 32-byte kind-1 statement
 //! digest (J4.3) and the trusted-advice commitment digest (J4.3 item 7). Every digest is
-//! `crate::statement::digest_framed` (the tag framed like every part). The RV64IMAC protocol's `crate::statement` is unchanged; kind 0
-//! under the Jolt mode is the RV64IMAC protocol's statement with [`JoltParameterSet::identity`] as its parameter-set identity.
+//! `crate::statement::digest_framed` (the tag framed like every part).
 //!
 //! The verifier computes every field from its own program key, parameter set and statement values, never from the
-//! proof, and refuses out-of-range values before the transcript starts (`crate::jolt_mode::params`).
+//! proof, and refuses out-of-range values before the transcript starts (`crate::prover::params`).
 
 use crate::statement::{digest_framed, PcsIdentity};
-use crate::jolt_mode::params::{Backend, ProgramKey, ProgramMode, ProofParams, Refusal};
-use crate::jolt_mode::{Kind, SPEC_VERSION};
+use crate::prover::params::{Backend, ProgramKey, ProgramMode, ProofParams, Refusal};
+use crate::prover::{EEI_KIND, SPEC_VERSION};
 
 /// Tags (J4.1-J4.3, J10.3).
 pub const TAG_PARAMETER_SET: &[u8] = b"magnetar/jolt/parameter-set";
@@ -23,13 +22,12 @@ pub const TAG_CIRCUIT_MANIFEST: &[u8] = b"magnetar/jolt/circuit-manifest";
 /// d_U's encoding when the statement declares no untrusted advice (J4.3 item 8).
 pub const D_U_NONE: u8 = 0xFF;
 
-/// The Jolt-mode parameter-set identity's inputs (J4.1, in order).
+/// The Jolt parameter-set identity's inputs (J4.1, in order).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct JoltParameterSet {
-    pub kind: Kind,
     /// n, L, ℓ, ℓ′ and the BitZ profile, the A mode and the backend (items 3-5).
     pub params: ProofParams,
-    /// The circuit manifest digest (item 6): kind 0, the RV64IMAC protocol's `circuits_digest`; kind 1, `TAG_CIRCUIT_MANIFEST` over
+    /// The circuit manifest digest (item 6): `TAG_CIRCUIT_MANIFEST` over
     /// (kind, L, w_pc, A mode, the parametric description's digest, the instance's CPU manifest digest, the M
     /// circuit's manifest digest), computed by J4k's `CircuitsJ`.
     pub circuit_manifest: [u8; 32],
@@ -41,7 +39,7 @@ impl JoltParameterSet {
     /// The 32-byte parameter-set identity (J4.1). Kind 1 admits only A mode 1 (item 4).
     pub fn identity(&self) -> Result<[u8; 32], Refusal> {
         let p = &self.params;
-        if self.kind == Kind::Jolt && p.a_mode != 1 {
+        if p.a_mode != 1 {
             return Err(Refusal { row: "J4.1", why: format!("kind 1 admits only A mode 1, not {}", p.a_mode) });
         }
         p.bitz.check().map_err(|_| Refusal { row: "J4.1", why: "unspecified BitZ profile".into() })?;
@@ -49,7 +47,7 @@ impl JoltParameterSet {
             TAG_PARAMETER_SET,
             &[
                 SPEC_VERSION,
-                &[self.kind as u8],
+                &[EEI_KIND],
                 &(p.n as u64).to_le_bytes(),
                 &(p.l_ram as u64).to_le_bytes(),
                 &(p.l as u64).to_le_bytes(),
@@ -89,57 +87,11 @@ impl JoltStatement {
     }
 }
 
-/// The kind-0 Jolt-mode statement (J4.3 "Kind 0"): the RV64IMAC protocol's statement (`crate::statement::Statement`: parameter-set
-/// identity, program image digest, public memory digest, public output) with the Jolt-mode parameter-set identity of J4.1
-/// (EEI kind 0, the backend byte, the RV64IMAC protocol's circuit manifest digest), under the session tag `magnetar/jolt/1`
-/// (`crate::protocol::jt::jolt_prover`). The checks are the RV64IMAC protocol's `Statement::new`'s.
-///
-/// The returned value is the RV64IMAC protocol's `Statement` type, whose own `prover` and `verifier` start the
-/// RV64IMAC protocol's session (`magnetar/rv64imac/1`, the statement framed twice): a Jolt-mode kind-0 transcript is
-/// `jt::jolt_prover(&statement.encode())` / `jt::jolt_verifier(&statement.encode(), narg)` (J13.1: `magnetar/jolt/1`,
-/// framed once), then `pcs::seam::prove_on` / `verify_on`. `backend` must be the byte of the backend whose identity
-/// `pcs` is (J10.3): this function cannot check it, the caller's key can.
-pub fn kind0_statement(
-    public: &crate::frontend::Public,
-    pcs: PcsIdentity,
-    backend: Backend,
-) -> crate::protocol::Result<crate::statement::Statement> {
-    use crate::protocol::Error;
-    public.rom.admit().map_err(Error::Reject)?;
-    if crate::exec::public_memory_words(public.public_memory) > crate::exec::PUBLIC_MEMORY_WORDS {
-        return Err(Error::Reject(crate::frontend::PUBLIC_MEMORY_CAP));
-    }
-    let l_ram = public.circuit.log_ram_words().ok_or(Error::Reject("circuit has no RAM address segment"))?;
-    let params = ProofParams {
-        n: public.n,
-        l_ram: l_ram as u32,
-        l: public.l,
-        lp: public.lp,
-        bitz: public.bitz,
-        a_mode: public.rom.a_mode() as u8,
-        backend,
-    };
-    let identity = JoltParameterSet {
-        kind: Kind::BinaryJolt,
-        params,
-        circuit_manifest: crate::statement::circuits_digest(public.circuit, public.mcircuit),
-        pcs,
-    }
-    .identity()
-    .map_err(|_| Error::Reject("Jolt-mode parameter-set identity"))?;
-    Ok(crate::statement::Statement {
-        parameter_set: identity,
-        program_image: crate::statement::program_image_digest(public.rom),
-        public_memory: crate::statement::public_memory_digest(public.public_memory),
-        public_output: public.public_output,
-    })
-}
-
 /// The full-mode program image digest (J4.2 item 2): `TAG_PROGRAM_IMAGE` over the runtime image's loaded bytes of
 /// [`RAM_START`, stack_end) (J5.3), text_start, text_end and `e_entry` (u64 LE each), and the 32-byte J9.2
 /// instruction-start digest (J4b1's `table::sweep::Starts::digest`) as the last part.
 ///
-/// [`RAM_START`]: crate::jolt_mode::RAM_START
+/// [`RAM_START`]: crate::prover::RAM_START
 pub fn program_image_digest(bytes: &[u8], text_start: u64, text_end: u64, entry: u64, starts: &[u8; 32]) -> [u8; 32] {
     digest_framed(
         TAG_PROGRAM_IMAGE,
@@ -149,7 +101,7 @@ pub fn program_image_digest(bytes: &[u8], text_start: u64, text_end: u64, entry:
 
 /// The kind-1 program key digest (J4.2), `TAG_PROGRAM_KEY` over one framed part per field: (1) the mode byte;
 /// (2) full mode: the program image digest ([`program_image_digest`], one part); committed mode: C_P's canonical
-/// encoding (the backend's own, J10.3: no Jolt-mode backend byte, which the parameter set binds), text_start, text_end,
+/// encoding (the backend's own, J10.3: no Jolt backend byte, which the parameter set binds), text_start, text_end,
 /// `e_entry` (four parts); (3) program_size and the six raw `MemoryConfig` maxima in J14.1's order (Π3, Π4; seven
 /// parts, u64 LE); (4) n_max, one byte; (5) w_f, J_G, R_pool, n_P (u64 LE) and the operation set P (u16 LE).
 ///

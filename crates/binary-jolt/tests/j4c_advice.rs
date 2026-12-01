@@ -1,5 +1,5 @@
 //! J4c's differential against Jolt's tracer at 44a878f0 (the J4 plan's §4.3 J4c row, J7.5): the advice part of
-//! RAM Twist's M0 that `jolt_mode::advice` builds (honest d_U, C_T present iff the trusted string is nonempty) equals the
+//! RAM Twist's M0 that `prover::advice` builds (honest d_U, C_T present iff the trusted string is nonempty) equals the
 //! advice regions as the tracer's loads see them.
 //!
 //! - **Generated advice guests** (built by an external generator and run through the tracer and J2;
@@ -15,7 +15,7 @@
 
 use binary_jolt::jolt_eei::layout::{Layout, MemConfig, RAM_START};
 use binary_jolt::jolt_eei::Fixture;
-use binary_jolt::jolt_mode::advice::{honest_d_u, AdviceError, AdviceLayout, AdvicePublic, AdviceWitness, Region};
+use binary_jolt::prover::advice::{honest_d_u, AdviceError, AdviceLayout, AdvicePublic, AdviceWitness, Region};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

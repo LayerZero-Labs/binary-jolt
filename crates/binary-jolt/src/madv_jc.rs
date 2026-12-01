@@ -5,9 +5,9 @@
 //!
 //! **The harness.** RAM Twist kind 1 (J4a) and the kind-1 G layout and per-slot Mosaic (J4m) are not built yet, so a
 //! proof here is the part of a kind-1 proof the advice touches, under the build's default backend ([`HarnessPcs`]: each
-//! `default-pcs-*` build runs it with its own backend and Jolt-mode byte), every slot committed at 2^19 carriers at least
+//! `default-pcs-*` build runs it with its own backend and Jolt byte), every slot committed at 2^19 carriers at least
 //! (J10.5's size, raised past 2^18), the claims raised to it:
-//! - the statement digest with J4.3's parts 6-8 ([`statement_parts`]) as the Jolt-mode transcript's instance;
+//! - the statement digest with J4.3's parts 6-8 ([`statement_parts`]) as the Jolt transcript's instance;
 //! - the trusted slot (slot 1), committed ahead by the provider and bound by the seam as a precommitment, checked
 //!   first by [`accept_trusted`]; a stand-in for G (slot 0, a per-proof commitment): U at base 0 and a block of fixed
 //!   bits above it that stands for G's other components;
@@ -36,23 +36,23 @@ use crate::pcs::{
 use crate::protocol::{bits_point, jt, one, prove_round, verify_rounds, zero, Claim, ProverTr, TestRng, VerifierTr, K};
 use crate::statement::digest_framed;
 use crate::twist::{eq_int, lt_eval, prove_val_eval, verify_val_eval, WordFold};
-use crate::jolt_mode::advice::*;
-use crate::jolt_mode::types::SlotClaim;
+use crate::prover::advice::*;
+use crate::prover::types::SlotClaim;
 use std::collections::BTreeMap;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
 /// The toy run: 2^N cycles.
 const N: usize = 4;
-/// The window: L = 17, the Jolt mode's smallest (J14.3).
+/// The window: L = 17, the prover's smallest (J14.3).
 const L: u32 = 17;
 /// The harness's backend: the build's default (Akita, binary WHIR or flock).
 type HarnessPcs = crate::pcs::DefaultPcs;
 /// The smallest committed slot of the harness, in log2 carriers.
 const HARNESS_LOG_MIN: u32 = 19;
 
-/// The harness backend's Jolt-mode byte (J10.3), which C_T's digest binds.
+/// The harness backend's Jolt byte (J10.3), which C_T's digest binds.
 fn harness_byte() -> u8 {
-    crate::jolt_mode::params::Backend::of(<HarnessPcs as Pcs>::ID).expect("a Jolt-mode backend") as u8
+    crate::prover::params::Backend::of(<HarnessPcs as Pcs>::ID).expect("a Jolt backend") as u8
 }
 /// The per-slot Mosaic's rounds: loss 2, one grinding bit (J10.4, J13.3).
 const ROUND_GRIND: u32 = 1;
@@ -199,7 +199,7 @@ fn keys(layout: PcsLayout) -> std::rc::Rc<Keys<HarnessPcs>> {
 
 /// A slot's committed size in the harness: J10.5's under the harness backend, at least 2^19 carriers.
 fn harness_log(id: crate::pcs::SlotId, role: Role, lifetime: Lifetime, n_s: u32) -> u32 {
-    crate::jolt_mode::slots::committed_log::<HarnessPcs>(id, role, lifetime, n_s).expect("a certified row").max(HARNESS_LOG_MIN)
+    crate::prover::slots::committed_log::<HarnessPcs>(id, role, lifetime, n_s).expect("a certified row").max(HARNESS_LOG_MIN)
 }
 
 /// The trusted slot's committed size.
@@ -392,11 +392,11 @@ fn prove(case: &Case) -> std::result::Result<(Vec<u8>, Statement), AdviceError> 
         t_committed = Some(carriers.clone());
         let backend = |e: crate::pcs::PcsError| AdviceError::Backend(e.to_string());
         let (c, data, enc) = if case.via_precommit {
-            let c_t = crate::jolt_mode::slots::committed_log::<HarnessPcs>(TRUSTED_SLOT, Role::TrustedAdvice, Lifetime::Trusted, committed.n_t()).map_err(backend)?;
+            let c_t = crate::prover::slots::committed_log::<HarnessPcs>(TRUSTED_SLOT, Role::TrustedAdvice, Lifetime::Trusted, committed.n_t()).map_err(backend)?;
             assert!(c_t <= log, "J4m's c_T, raised to the harness's size");
             let dir = scratch();
             let env = KeyEnv { scratch: &dir };
-            let (p, enc) = crate::jolt_mode::slots::precommit::<HarnessPcs>(&trusted_slot_spec(log), &carriers, &env).map_err(backend)?;
+            let (p, enc) = crate::prover::slots::precommit::<HarnessPcs>(&trusted_slot_spec(log), &carriers, &env).map_err(backend)?;
             (p.commitment, p.data, enc)
         } else {
             let (c, data) = HarnessPcs::commit(&keys.pk, SlotInput::new(TRUSTED_SLOT, Carriers::Owned(carriers))).map_err(backend)?;
@@ -639,9 +639,9 @@ fn the_provider_precommits_c_t() {
     // The same C_T as the harness's own commitment under its two-slot layout: slot-local (J10.3).
     let (_, direct) = prove(&Case { via_precommit: false, ..honest.clone() }).unwrap();
     assert_eq!((st.encoding.clone(), st.trusted), (direct.encoding, direct.trusted));
-    // J4.3 item 7's digest of the encoding, under each Jolt-mode backend byte, is J4s's.
+    // J4.3 item 7's digest of the encoding, under each Jolt backend byte, is J4s's.
     let enc = st.encoding.clone().unwrap();
-    for b in [crate::jolt_mode::params::Backend::Akita, crate::jolt_mode::params::Backend::Whir, crate::jolt_mode::params::Backend::Flock] {
+    for b in [crate::prover::params::Backend::Akita, crate::prover::params::Backend::Whir, crate::prover::params::Backend::Flock] {
         assert_eq!(trusted_digest(b as u8, &enc), crate::statement_jolt::trusted_advice_digest(b, &enc));
     }
     // Invalid witness: the run reads B where the provider committed A.

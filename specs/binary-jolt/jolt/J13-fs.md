@@ -76,11 +76,6 @@ protocol (J10.1's absorption order):
    when the backend has one (WHIR's commit-time OOD sample and answers; flock's commit-time samples);
 4. the protocol's messages and challenges in the stage order of J13.2, then the opening (J10.4).
 
-**Kind 0:** the RV64IMAC protocol's items (README 8) under the Jolt-compatible parameter set's identity: the domain
-separator `magnetar/jolt/1`, the parameter-set identity
-with the EEI kind byte (0) and the backend byte, the program image digest, the public memory digest, the public output,
-then the trace commitment; no precommitment.
-
 Everything a challenge depends on is absorbed before it: every Π-derived quantity (w_f, the layout, n_P, the masks of
 J6) is a function of the statement digest's inputs (item 1), and every slot's commitment and its binding (data in the
 encoding or an exchange right after it, J10.3; items 2, 3) precede the first challenge of the protocol (τ).
@@ -121,12 +116,7 @@ Every stage consumes only claims produced earlier, and every claim is absorbed b
 sites in exactly this order (from `ledger_rv64imac.py`'s, which follows the RV64IMAC protocol's order including the M
 stages).
 
-## J13.3 Sites, kind 0 and kind 1
-
-**Kind 0:** the frontend's sites are the RV64IMAC protocol's, site for site (fiat-shamir.md, RV64IMAC C7;
-`ledger_rv64imac.py`); kind 0 differs from it in the identity only, and ΣL and the runs of the frontend are the RV64IMAC
-protocol's. The PCS's sites are the backend's: under Akita the RV64IMAC protocol's; under WHIR or flock the trace commitment's commit-time
-binding exchange (J10.3 form 2) and the opening's sites at the trace's row, from the backend's table.
+## J13.3 Sites
 
 **Kind 1, changed and new sites** against the RV64IMAC protocol (K = GF(2^128) throughout; loss L, grinding
 b = ⌈log2 L⌉ unless stated; "fresh" = something is absorbed right before the site's squeeze):
@@ -231,7 +221,7 @@ the logical sizes, L, the register Twist's 7 rounds, ρ_z with its gate and γ's
 β's 3 elements, the second RAM tree with its leaf values sent once. At this revision it replays the **census data**
 through the recorder (`Recorder<Replay>`: the data's own draws, messages and grinding) and checks the data's runs, the
 recorder and the comparison's fault detection; recording the implemented kind-1 verifier site by site against the
-data (`jolt_mode::sites::{compare, check_runs}` around `jolt_mode::frontend::verify`) is still a test obligation
+data (`prover::sites::{compare, check_runs}` around `prover::frontend::verify`) is still a test obligation
 (J16). A round message is the compressed polynomial over both fields (`sites::round_words`: d words; fpcheck's F_p
 rounds included, `fpcheck::verify`). The data is `ledger-jolt-census.json`,
 whose sha256 `ledger-jolt.json` records under "census". **Its coverage, exactly** (`census_specs`) is 29 cases. The

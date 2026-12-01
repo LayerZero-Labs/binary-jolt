@@ -5,13 +5,11 @@
 //! - **The default.** Exactly one of `default-pcs-akita`, `default-pcs-whir`, `default-pcs-flock` is on: a build with
 //!   a backend and no default, or with two defaults, does not compile. Switching the default is that one feature,
 //!   with no code change. Callers prove with [`DefaultPcs`] (generic code) or [`DEFAULT_BACKEND`] (code that runs a
-//!   backend by id); only a backend's own tests and the RV64IMAC protocol's reference path name a backend: the RV64IMAC protocol's statement has no
-//!   backend byte, so `pcs::{prove, verify}`, `e2e_bench` and the reference digests are Akita's whatever the default.
-//! - **The RV64IMAC protocol.** The RV64IMAC protocol's path names [`Rv64imacPcs`] / [`RV64IMAC_BACKEND`] (Akita), never the default.
-//! - **Per proof.** The Jolt mode's parameter set carries the backend byte, so a verifier runs the backend the proof names, and
+//!   backend by id).
+//! - **Per proof.** The prover's parameter set carries the backend byte, so a verifier runs the backend the proof names, and
 //!   a prover may override the default: [`choose`] picks the backend of a proof, [`dispatch`] runs a [`WithBackend`]
-//!   job with it, and [`BackendId::from_name`] reads a command-line choice. The byte's mapping to [`BackendId`] is
-//!   The Jolt mode's (`jolt_mode::params`, J4s): this module never reads it.
+//!   job with it, and [`BackendId::from_name`] reads a command-line choice. The prover maps this byte to [`BackendId`]
+//!   in `prover::params` (J4s).
 //! - **Builds.** A plain build compiles Akita (and every registered backend): `default` turns them on. The frontend
 //!   alone is `--no-default-features`; a backend without the default is `--no-default-features --features
 //!   pcs-akita,default-pcs-akita` (the former `--no-default-features --features pcs` now stops at "no default-pcs-*
@@ -54,19 +52,9 @@ compile_error!(
 ))]
 compile_error!("no default-pcs-* feature: enable exactly one (default-pcs-akita, default-pcs-whir or default-pcs-flock)");
 
-/// The default backend's id. The Jolt mode only: nothing on the RV64IMAC protocol's path reads it ([`Rv64imacPcs`]).
+/// The default backend's id.
 #[cfg(any(feature = "pcs-akita", feature = "pcs-whir", feature = "pcs-flock"))]
 pub const DEFAULT_BACKEND: BackendId = <DefaultPcs as Pcs>::ID;
-
-/// The RV64IMAC protocol's backend, whatever the default: the RV64IMAC protocol's statement has no backend byte, so its proofs (`pcs::{prove, verify}`,
-/// `e2e_bench`'s RV64IMAC mode, the 31 reference digests and every gate built on them) are Akita's. RV64IMAC code names this
-/// alias or [`RV64IMAC_BACKEND`], never [`DefaultPcs`] or [`DEFAULT_BACKEND`], so switching the default cannot move an RV64IMAC
-/// byte.
-#[cfg(feature = "pcs-akita")]
-pub type Rv64imacPcs = Akita;
-/// The RV64IMAC protocol's backend id ([`Rv64imacPcs`]).
-#[cfg(feature = "pcs-akita")]
-pub const RV64IMAC_BACKEND: BackendId = BackendId::Akita;
 
 /// The backend of one proof: the caller's explicit choice (a command-line flag, an API argument), else the default.
 #[cfg(any(feature = "pcs-akita", feature = "pcs-whir", feature = "pcs-flock"))]
@@ -170,20 +158,22 @@ mod tests {
         std::env::temp_dir().join(format!("binary-jolt-pcs-select-{name}-{}", std::process::id()))
     }
 
-    /// An end-to-end proof of the M-heavy fixture (N = 2^19) through the seam with backend `B`, verified: its NARG
+    /// An end-to-end proof of the Fibonacci guest through the seam with backend `B`, verified: its NARG
     /// string.
     struct EndToEnd<'a>(&'a std::path::Path);
 
     impl WithBackend for EndToEnd<'_> {
         type Output = Vec<u8>;
         fn run<B: Pcs>(self) -> Vec<u8> {
-            let (f, pm) = conformance::frontend_fixture();
-            let log = seam::trace_log_carriers(f.n, f.l, f.lp).unwrap();
-            let keys = Keys::<B>::new(Layout::trace(log), self.0);
-            // Kind 0's prover and verifier run on the prover's pool (crate::workers).
-            let narg = crate::workers::pins::on_the_pool(&["pcs::seam::prove_frontend"], || conformance::frontend_proof::<B>(&keys.pk, &f, &pm));
-            crate::workers::pins::on_the_pool(&["pcs::seam::verify_frontend"], || seam::verify::<B>(&keys.vk, &f.public(&pm), &narg).map(|_| ()))
-                .expect("verifies");
+            let mut parts = conformance::frontend_fixture::<B>();
+            let keys = Keys::<B>::new(parts.slots.pcs.clone(), self.0);
+            let g = parts.take_g();
+            let narg = crate::workers::pins::on_the_pool(&["prover::e2e::prove_owned"], || {
+                crate::prover::e2e::prove_owned::<B>(&keys.pk, &parts.public(), &parts.witness(), g, vec![])
+            }).expect("prove");
+            crate::workers::pins::on_the_pool(&["prover::e2e::verify_unadmitted"], || {
+                crate::prover::e2e::verify_unadmitted::<B>(&keys.vk, &parts.public(), None, &narg)
+            }).expect("verify");
             narg
         }
     }
@@ -198,29 +188,9 @@ mod tests {
         for id in registered() {
             let narg = if id == DEFAULT_BACKEND { by_default.clone() } else { dispatch(choose(Some(id)), EndToEnd(&dir)).unwrap() };
             assert_eq!(narg == by_default, id == DEFAULT_BACKEND, "{id}");
-            // Every backend's proof bytes are recorded (the test backend's, which had none, is gone).
-            let recorded = match id {
-                BackendId::Akita => AKITA_FIXTURE_PROOF_SHA256,
-                BackendId::BinaryWhir => WHIR_FIXTURE_PROOF_SHA256,
-                BackendId::Ligerito => FLOCK_FIXTURE_PROOF_SHA256,
-            };
-            use sha2::Digest;
-            let digest: [u8; 32] = sha2::Sha256::digest(&narg).into();
-            let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
-            assert_eq!(hex, recorded, "{id}'s proof bytes");
         }
         let _ = std::fs::remove_dir_all(&dir);
     }
-
-    /// SHA-256 of Akita's proof of `conformance::frontend_fixture` (recorded under `default-pcs-akita`).
-    const AKITA_FIXTURE_PROOF_SHA256: &str = "faf0b64c2e10d60fc1599e3a92462d4b59b31e0f02cba5842b8d6778d39f7616";
-
-    /// SHA-256 of binary WHIR's (rate 1/4) proof of `conformance::frontend_fixture` (recorded under `default-pcs-whir`).
-    const WHIR_FIXTURE_PROOF_SHA256: &str = "1e3a13c2b3852f9f2ffca2f74606a37662d00144e80f138a7a8e936b1e671e52";
-
-    /// SHA-256 of flock's (slim) proof of `conformance::frontend_fixture` (recorded under `default-pcs-akita`; the
-    /// matrix checks it under `default-pcs-flock` too).
-    const FLOCK_FIXTURE_PROOF_SHA256: &str = "612066fbd4ae4c351e176493f91f291ba7c94a36676336f000fd40bcba8b08ce";
 
     /// Backend byte 1 runs the build's WHIR set: rate 1/4 for every slot without the feature `whir-per-role`, the
     /// per-role set with it. On [T, G] the dispatched backend's PCS identity names WHIR's protocol digest or protocol_R,

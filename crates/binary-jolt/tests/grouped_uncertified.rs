@@ -15,7 +15,7 @@ fn the_environment_cannot_admit_an_uncertified_grouped_class() {
     ])
     .unwrap();
     assert!(matches!(AkitaGrouped::params(&uncertified), Err(PcsError::NotAdmitted(_))));
-    // A certified Jolt-mode layout is admitted: [Program 2^22, Trace 2^18], class (22, 25).
+    // A certified Jolt layout is admitted: [Program 2^22, Trace 2^18], class (22, 25).
     let certified = Layout::new(vec![
         slot(1, Role::Program, Lifetime::Preprocessed, 22),
         slot(0, Role::Trace, Lifetime::Proof, 18),
