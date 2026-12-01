@@ -429,9 +429,9 @@ opening (not admitted yet) would approach the one-slot proof size.
     [P, T, G] statement whose PCS identity carries protocol_R, with C_P's and C_T's headers at rate byte 4 and its
     statement digest and NARG pinned (`i1_02_per_role_mixed_statement_known_answer`), whose recorded transcript has
     exactly the absorbs [`magnetar-pcs/precommitment` ‖ 2, C_P, `magnetar-pcs/precommitment` ‖ 1, C_T] before the
-    openings, P's ring-switch message (10,530 bytes at 2^15) as the first opening message, and the hint tokens
-    [C_P's encoding, C_T's encoding, G's commitment message] on both sides, its prefix through the first opening
-    draw pinned; trusted advice on the fibonacci guest ([T, G];
+    openings, P's ring-switch message (10,674 bytes: the program slot at 2^17 carriers, 18 packed variables) as the
+    first opening message, and the hint tokens [C_P's encoding, C_T's encoding, G's commitment message] on both
+    sides, its prefix through the first opening draw pinned; trusted advice on the fibonacci guest ([T, G];
     `i1_fibonacci_with_trusted_advice_under_whir_per_role`, an explicit run that needs the guest). The default
     backend's end-to-end tests run the build's WHIR set: the rate-1/4 set without the feature `whir-per-role`, the
     per-role set with it (the default [T, G] test then commits T at rate 1/16);
