@@ -25,6 +25,9 @@ env:
   # RUSTFLAGS stays unset: crates/binary-jolt/.cargo/config.toml builds for the host CPU (target-cpu=native).
   # Every x86-64 rust-cache key therefore carries the runner's CPU fingerprint, in `shared-key`: rust-cache ignores its
   # `key` input whenever `shared-key` is set.
+  # Temporary, by the owner's decision: pull requests and the merge queue run lint only (Lint and Doc guardrails) until
+  # the design settles; pushes to main still run every job. Set to "true" to run every job on those events again.
+  FULL_CHECKS_ON_PRS: "false"
 
 # Every run step uses bash with pipefail. A job that sets its own run defaults repeats this, because job-level run
 # defaults replace these.
@@ -33,6 +36,27 @@ defaults:
     shell: bash
 
 jobs:
+  # Which jobs this event runs: every job, except on pull requests and in the merge queue while FULL_CHECKS_ON_PRS
+  # (above) is "false", which run lint only. A job's `if` cannot read `env`, so this job turns it into an output.
+  mode:
+    name: Select the checks for this event
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      full: ${{ steps.mode.outputs.full }}
+    steps:
+      - id: mode
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          full=true
+          case "$EVENT" in
+            pull_request|merge_group) full="$FULL_CHECKS_ON_PRS" ;;
+          esac
+          test "$full" = true || test "$full" = false
+          echo "full=$full" >> "$GITHUB_OUTPUT"
+          echo "Every check for this $EVENT event: $full"
+
   lint:
     name: Lint
     runs-on: ubuntu-latest
@@ -68,6 +92,8 @@ jobs:
   # The README's plain release build on x86-64, for the Portability gate.
   portability-ubuntu:
     name: Portability build (ubuntu-latest)
+    needs: mode
+    if: needs.mode.outputs.full == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     defaults:
@@ -100,6 +126,8 @@ jobs:
   # build.
   fast-tests:
     name: Fast tests
+    needs: mode
+    if: needs.mode.outputs.full == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     defaults:
@@ -134,6 +162,8 @@ jobs:
 
   portability-macos:
     name: Portability build (macos-latest)
+    needs: mode
+    if: needs.mode.outputs.full == 'true'
     runs-on: macos-latest
     timeout-minutes: 90
     defaults:
@@ -173,28 +203,38 @@ jobs:
   # skipped, which GitHub would count as passing; a failed or cancelled job fails it.
   ci-gate:
     name: CI gate
-    needs: [lint, fast-tests]
+    needs: [mode, lint, fast-tests]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      # A job that `mode` skipped counts as passed; every other result must be success.
       - name: Require lint and the fast tests to pass
         env:
+          FULL: ${{ needs.mode.outputs.full }}
           RESULTS: ${{ toJSON(needs) }}
         run: |
+          echo "every check: ${FULL:-unknown}"
           echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
-          echo "$RESULTS" | jq -e 'all(.[]; .result == "success")' > /dev/null
+          echo "$RESULTS" | jq -e --arg full "$FULL" --argjson optional '["fast-tests"]' \
+            'to_entries | all(.value.result == "success"
+              or (.value.result == "skipped" and $full == "false" and (.key as $k | $optional | index($k) != null)))' > /dev/null
 
   portability-gate:
     name: Portability gate
-    needs: [portability-ubuntu, portability-macos]
+    needs: [mode, portability-ubuntu, portability-macos]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      # A job that `mode` skipped counts as passed; every other result must be success.
       - name: Require the release build on both platforms
         env:
+          FULL: ${{ needs.mode.outputs.full }}
           RESULTS: ${{ toJSON(needs) }}
         run: |
+          echo "every check: ${FULL:-unknown}"
           echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
-          echo "$RESULTS" | jq -e 'all(.[]; .result == "success")' > /dev/null
+          echo "$RESULTS" | jq -e --arg full "$FULL" --argjson optional '["portability-ubuntu", "portability-macos"]' \
+            'to_entries | all(.value.result == "success"
+              or (.value.result == "skipped" and $full == "false" and (.key as $k | $optional | index($k) != null)))' > /dev/null

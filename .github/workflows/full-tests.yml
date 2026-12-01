@@ -5,13 +5,13 @@ name: Full tests
 # gates a merge into main or someone asks for it:
 #   - in the merge queue, on the exact tree that lands;
 #   - on a pull request labelled run-full-tests, from the labelling onward;
-#   - on manual dispatch, and nightly on main's head when it has no passing run (nightly-full-tests.yml).
+#   - on manual dispatch, and nightly on main's head (nightly-full-tests.yml).
 # Other pull request pushes skip it, and the Full tests gate still reports. The CI workflow runs the light checks on
 # every push.
 #
-# Build once: the build job compiles every test binary, and the test jobs run them from an artifact. The binaries
-# target a fixed x86-64 level (RUSTFLAGS below) instead of the build runner's own CPU, so they run on whichever runner
-# a test job lands on.
+# Build once: the build jobs compile every test binary once, in parallel, and the test jobs run them from artifacts. The
+# binaries target a fixed x86-64 level (RUSTFLAGS below) instead of the build runner's own CPU, so they run on whichever
+# runner a test job lands on.
 
 on:
   pull_request:
@@ -34,6 +34,10 @@ env:
   # x86-64-v3 (AVX2, BMI2, FMA) plus carry-less multiplication, which the WHIR field needs. This replaces the crate's
   # target-cpu=native (crates/binary-jolt/.cargo/config.toml) for every build in this workflow.
   RUSTFLAGS: -C target-cpu=x86-64-v3 -C target-feature=+pclmulqdq,+vpclmulqdq
+  # Temporary, by the owner's decision: the merge queue skips the full pass until the design settles (CI runs lint
+  # only on pull requests and in the queue). Manual dispatch, the nightly run on main and the run-full-tests label
+  # still run it. Set to "true" to run the pass in the merge queue again.
+  FULL_TESTS_IN_MERGE_QUEUE: "false"
 
 concurrency:
   # Adding any other label must not cancel a running pass.
@@ -65,7 +69,8 @@ jobs:
         run: |
           run=false
           case "$EVENT" in
-            merge_group|workflow_dispatch) run=true ;;
+            merge_group) run="$FULL_TESTS_IN_MERGE_QUEUE" ;;
+            workflow_dispatch) run=true ;;
             pull_request)
               if [ "$ACTION" = labeled ]; then
                 if [ "$ADDED_LABEL" = run-full-tests ]; then run=true; fi
@@ -77,16 +82,19 @@ jobs:
           echo "run=$run" >> "$GITHUB_OUTPUT"
           echo "Full test pass for this $EVENT event: $run"
 
-  # The library test binary (default features, and again with the opt-in feature whir-per-role) and, per backend, the
-  # corpus and statement-binding test binaries.
-  # Dependencies build once; only binary-jolt itself recompiles for each backend, because the integration tests prove
-  # with the compile-time default backend (`pcs::DefaultPcs`, chosen by the default-pcs-* feature).
-  build:
-    name: Build the test binaries
+  # Build once, in parallel: one job compiles the library test binaries (default features, and again with the opt-in
+  # feature whir-per-role), and one job per backend compiles that backend's corpus and statement-binding test
+  # binaries. Each binary is built exactly once and uploaded as its job's artifact, so each test job downloads only
+  # the binaries it runs. Most of a build is compiling binary-jolt itself, and the integration tests need it once per
+  # backend because they prove with the compile-time default backend (`pcs::DefaultPcs`, chosen by the default-pcs-*
+  # feature); in parallel, those compiles no longer add up.
+  # All four restore the same cache; only the library job saves it (on main), so they never race on one key.
+  build-lib:
+    name: Build the library tests
     needs: policy
     if: needs.policy.outputs.run == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 60
     defaults:
       run:
         shell: bash
@@ -102,51 +110,111 @@ jobs:
           workspaces: crates/binary-jolt -> target
           shared-key: full-tests
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Build the test binaries
+      - name: Build the library test binaries
         run: |
           out="$RUNNER_TEMP/full-pass-bin"
           mkdir -p "$out"
-          # Each test executable that cargo reports, as "<target name> <path>".
+          # Each test executable that cargo reports.
           executables() {
-            jq -r 'select(.reason == "compiler-artifact" and .profile.test and .executable != null) | "\(.target.name) \(.executable)"'
+            jq -r 'select(.reason == "compiler-artifact" and .profile.test and .executable != null) | .executable'
           }
           cargo test --release --locked --lib --no-run --message-format=json-render-diagnostics |
-            executables | while read -r _ exe; do cp "$exe" "$out/lib-tests"; done
+            executables | while read -r exe; do cp "$exe" "$out/lib-tests"; done
           cargo test --release --locked --lib --features whir-per-role --no-run --message-format=json-render-diagnostics |
-            executables | while read -r _ exe; do cp "$exe" "$out/lib-tests-whir-per-role"; done
-          for backend in whir akita flock; do
-            cargo test --release --locked --no-default-features \
-              --features "pcs-akita,pcs-whir,pcs-flock,default-pcs-$backend" \
-              --test corpus --test statement_binding --no-run --message-format=json-render-diagnostics |
-              executables | while read -r name exe; do cp "$exe" "$out/$name-$backend"; done
-          done
+            executables | while read -r exe; do cp "$exe" "$out/lib-tests-whir-per-role"; done
           ls -l "$out"
-          test "$(find "$out" -type f | wc -l)" -eq 8
+          test -x "$out/lib-tests"
+          test -x "$out/lib-tests-whir-per-role"
+          test "$(find "$out" -type f | wc -l)" -eq 2
+      # The lib-tests shards below must select every library test exactly once; this lists them (no test runs).
+      - name: Check that the library-test shards cover every test once
+        run: |
+          yq -o=json '.jobs["lib-tests"].strategy.matrix.include' "$GITHUB_WORKSPACE/.github/workflows/full-tests.yml" |
+            python3 "$GITHUB_WORKSPACE/.github/scripts/check_lib_test_shards.py" "$RUNNER_TEMP/full-pass-bin/lib-tests"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: full-pass-bin
+          name: full-pass-bin-lib
           path: ${{ runner.temp }}/full-pass-bin
           if-no-files-found: error
           retention-days: 1
 
-  # `cargo test --release --lib`, split by module across runners. The filters cover every test: a test outside pcs::
-  # and jolt_mode:: runs in the last shard.
+  build-backends:
+    name: Build the integration tests (${{ matrix.backend }})
+    needs: policy
+    if: needs.policy.outputs.run == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [whir, akita, flock]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+        working-directory: crates/binary-jolt
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Toolchain (rust-toolchain.toml)
+        run: rustup toolchain install && rustup show active-toolchain
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: crates/binary-jolt -> target
+          shared-key: full-tests
+          save-if: false
+      - name: Build the corpus and statement-binding test binaries (${{ matrix.backend }})
+        run: |
+          out="$RUNNER_TEMP/full-pass-bin"
+          mkdir -p "$out"
+          cargo test --release --locked --no-default-features \
+            --features "pcs-akita,pcs-whir,pcs-flock,default-pcs-${{ matrix.backend }}" \
+            --test corpus --test statement_binding --no-run --message-format=json-render-diagnostics |
+            jq -r 'select(.reason == "compiler-artifact" and .profile.test and .executable != null) | "\(.target.name) \(.executable)"' |
+            while read -r name exe; do cp "$exe" "$out/$name-${{ matrix.backend }}"; done
+          ls -l "$out"
+          test "$(find "$out" -type f | wc -l)" -eq 2
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: full-pass-bin-${{ matrix.backend }}
+          path: ${{ runner.temp }}/full-pass-bin
+          if-no-files-found: error
+          retention-days: 1
+
+  # `cargo test --release --lib`, split by module across runners. The filters select every test exactly once (the library
+  # build job checks it): a test that no other filter names runs in the last shard. The modules whose tests prove at
+  # full size get shards of their own: Akita's two conformance suites, jolt_mode::'s advice and slots tests, and bitz::,
+  # frontend:: and madv::. Hosted runners differ in CPU, and on the slowest these tests take several times longer, so
+  # a shard holding several of them can become the long pole of the whole pass.
   lib-tests:
     name: Library tests (${{ matrix.shard }})
-    needs: [policy, build]
+    needs: [policy, build-lib]
     if: needs.policy.outputs.run == 'true'
     strategy:
       fail-fast: false
       matrix:
         include:
+          - shard: pcs-akita-conformance
+            filter: 'pcs::akita::tests::akita_passes_the_conformance_suite'
           - shard: pcs-akita
-            filter: 'pcs::akita::'
+            filter: 'pcs::akita:: --skip pcs::akita::tests::akita_passes_the_conformance_suite'
           - shard: pcs-other
             filter: 'pcs:: --skip pcs::akita::'
-          - shard: jolt-mode
-            filter: 'jolt_mode::'
+          - shard: jolt-mode-advice
+            filter: 'jolt_mode::advice::'
+          - shard: jolt-mode-slots
+            filter: 'jolt_mode::slots::'
+          - shard: jolt-mode-other
+            filter: 'jolt_mode:: --skip jolt_mode::advice:: --skip jolt_mode::slots::'
+          # bitz:: also selects madv_bitz::, which the rest shard then skips.
+          - shard: bitz
+            filter: 'bitz::'
+          - shard: frontend
+            filter: 'frontend::'
+          - shard: madv
+            filter: 'madv::'
           - shard: rest
-            filter: '--skip pcs:: --skip jolt_mode::'
+            filter: '--skip pcs:: --skip jolt_mode:: --skip bitz:: --skip frontend:: --skip madv::'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     defaults:
@@ -166,7 +234,7 @@ jobs:
           done
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          name: full-pass-bin
+          name: full-pass-bin-lib
           path: ${{ runner.temp }}/full-pass-bin
       - name: cargo test --release --lib (${{ matrix.shard }})
         env:
@@ -183,7 +251,7 @@ jobs:
 
   full-tests:
     name: Full tests (${{ matrix.backend }})
-    needs: [policy, build]
+    needs: [policy, build-backends]
     if: needs.policy.outputs.run == 'true'
     strategy:
       fail-fast: false
@@ -207,7 +275,7 @@ jobs:
           done
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          name: full-pass-bin
+          name: full-pass-bin-${{ matrix.backend }}
           path: ${{ runner.temp }}/full-pass-bin
       - name: a small guest proves and verifies end to end
         timeout-minutes: 30
@@ -229,7 +297,7 @@ jobs:
       ${{ (github.event.action == 'labeled' && github.event.label.name != 'run-full-tests')
       && 'Full tests (label ignored)' || 'Full tests gate' }}
     if: always()
-    needs: [policy, build, lib-tests, full-tests]
+    needs: [policy, build-lib, build-backends, lib-tests, full-tests]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
