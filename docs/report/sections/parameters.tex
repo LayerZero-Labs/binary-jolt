@@ -1,0 +1,37 @@
+\section{Parameters and regenerated bounds}\label{app:param}
+Rows refer to carriers in \emph{one slot}. Trace length is measured in micro-cycles. The exponent for a slot row is the larger of its logical bit dimension minus seven and the backend's minimum carrier exponent. Here \emph{certified row} means a pinned geometry for which the ledger verifies the recorded security evidence against the applicable thresholds. The verifier needs a certified row for every slot, as well as a valid program key and execution layout. Section~\ref{sec:security} gives the independent range of the composition theorem.
+
+\begin{center}
+\begin{tabular}{@{}llrrr@{}}\toprule
+Backend & Initial rate & $\log_2\carriers$ & Min. PCS margin & Max. $\log_2$ sum\\\midrule
+WHIR, uniform & $1/4$ & 15--32 & 1.155 & $-110.991$\\
+WHIR, uniform & $1/16$ & 15--32 & 1.085 & $-112.273$\\
+WHIR, per role & $1/16,1/4$ & 15--32 & 1.085 & $-110.991$\\
+flock, slim & $1/4$ & 15--31 & 1.116 & $-110.582$\\
+flock, fast & $1/2$ & 15--31 & 1.101 & $-110.848$\\
+flock, P-UD & $1/4$ & 15--31 & 1.000 & $-110.442$\\
+Akita & --- & 18--32 & 0.000 & $-115.345$\\\bottomrule
+\end{tabular}
+\end{center}
+The last two columns apply to a single slot's PCS, including its commitment binding where applicable. The minimum margin in bits measures how far the worst charged opening run falls below the per-query target on a negative base-two logarithmic scale. The last column instead maximizes the base-two logarithm of the interactive sum, with its site multiplicities and without grinding, over the profile's supported rows and roles. Both columns are rounded to three decimals. For flock the table uses fresh exports of the live schedule and the ledger's run check. All 102 shipped row exports separate the consistency glue from the next level's first fold, although the verifier draws them in one run. Adding the fold term leaves all three displayed margins unchanged at the stated precision. In P-UD the exact shared-run bound is slightly above $2^{-129}$ and remains below $\target$. For WHIR the run check conservatively adds a row's non-grinding terms to each grind-headed run. For slim and fast the worst precommitment OOD site has rate at most $2^{-235.8}$ per query. These numbers are bounds on query events. They are not counts of bits hidden by a commitment.
+
+\hdr{Two projections in one proof.} The kind-1 ledger's configuration grid checks 88,306,740 squeeze runs of the specified schedule across 60,562 configurations. Its separate 29-case census replays the ledger's own site data. A site-by-site recording of the implemented kind-1 verifier against this census remains an outstanding test. The raw-image RV64IMAC census records its verifier. \specsec{jolt/J13-fs.md}{Census coverage, J13.3}. Only 3,024 configurations in the grid use the environment sites mandatory in kind~1, including the seventh register-address round, the region check and the final-RAM point. The other 57,538 exercise the program-part schedules in isolation. Over the entire grid the worst run has log-rate $-128$. The single-proof interactive union for the largest M table at $\ncycles=30$, $\mlog=29$, with the largest pair table $\pairlog=30$, is approximately $2^{-96.8}$ for WHIR or Akita. With just the single table it is approximately $2^{-97.8}$. For example, evaluating the ledger at a full-program trace-only layout with $\fetchwidth=8$, $\ramlog=17$, the full M-operation set and a two-word final-I/O window gives the following exponents. The accompanying \path{docs/report/MAINTAINING.md} gives the call sequence for the pinned ledger's \texttt{frontend\_sites}, \texttt{layout} and \texttt{backend\_rows} operations. No guest execution or timing enters the calculation.
+\begin{center}\begin{tabular}{@{}lrr@{}}\toprule
+& \multicolumn{2}{c}{$\log_2\proofunion$ for frontend and opening}\\
+\cmidrule(l){2-3}Opening & Single table & Single and pair tables\\\midrule
+Akita & $-97.8100$ & $-96.8100$\\
+WHIR, rate $1/4$ & $-97.8098$ & $-96.8099$\\
+WHIR, rate $1/16$ & $-97.8099$ & $-96.8099$\\\bottomrule
+\end{tabular}\end{center}
+The trace-only per-role configuration uses the rate-$1/4$ row. These layouts require more carriers than flock's last row. The additional BitZ projection introduces another bad-prime term of comparable size. It is the sum of these interactive errors that changes the exponent, even though each projection's own gate still meets the per-query target.
+
+\hdr{Akita estimator margins.} All induced instances meet the target of 169 modeled quantum bits. A pruned certificate can return a lower bound of 169.07 when the search can already certify the threshold. The table gives the completed quantum searches available for the large certified geometries, rounded as in the public inventory. The fold number is the level of the induced short-vector instance. Its name identifies the matrix or matrix family in the \src{docs/security/sections/sis.tex}{Module-SIS inventory}. The classical column of the underlying search gives a lower bound of 128.188 for each binding instance.
+\begin{center}\begin{tabular}{@{}lllrr@{}}
+\toprule $\log_2\carriers$ & Binding level & Instance & Quantum estimate & Margin\\\midrule
+26 & Fold 0 & setup prefix A & 171.455 & 2.455\\
+27 & Fold 1 & setup prefix A & 169.335 & 0.335\\
+28 & Fold 2 & final group B & 171.455 & 2.455\\
+29--31 & Fold 1 & setup prefix A & 169.335 & 0.335\\
+32 & Fold 1 & shared D & 171.985 & 2.985\\\bottomrule
+\end{tabular}\end{center}
+At carrier exponents 29 through 32 the root uses respectively two, four, eight and sixteen blocks. A wider matrix changes the induced instances, so the minimum need not be monotone as a function of carrier count. These entries apply to the listed geometries. The narrower proved composition range is given in Section~\ref{sec:security}. The values come from the regenerated \src{docs/security/artifacts/certified-rows.json}{row inventory}, \src{docs/security/artifacts/large-rows/pcs_sites_large.json}{single-block evidence} and \src{docs/security/artifacts/block-rows/pcs_sites_block.json}{block-row evidence}. The challenge figures come from the \src{docs/security/artifacts/ledger_jolt.py}{kind-1 ledger}.
