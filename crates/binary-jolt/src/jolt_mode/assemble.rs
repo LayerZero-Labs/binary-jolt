@@ -675,20 +675,10 @@ pub fn prove_stages<P: ProverJ>(tr: &mut P, pub_: &PublicJ, wit: &WitnessJ) -> (
 mod tests {
     use super::*;
 
-    /// I1 on the external guest program `fibonacci` (with `BINARY_JOLT_EXTERNAL_GUESTS`): the parts assemble, and the frontend's prover runs
-    /// stage by stage under the Jolt-mode transcript; the first failing stage is printed (the I1 blocker report).
+    /// Assemble the Fibonacci fixture and run the frontend's prover stage by stage.
     #[test]
     fn i1_fibonacci_stage_by_stage() {
-        let Ok(examples) = std::env::var("BINARY_JOLT_EXTERNAL_GUESTS") else {
-            eprintln!("BINARY_JOLT_EXTERNAL_GUESTS unset: skipping I1");
-            return;
-        };
-        let dir = std::path::Path::new(&examples).join("fibonacci");
-        let elf = std::fs::read(dir.join("program.elf")).unwrap();
-        let json = std::fs::read(dir.join("program.json")).unwrap();
-        let fixture = Fixture::read(&dir).unwrap();
-        let image = crate::jolt_eei::image::Image::parse(&elf).unwrap();
-        let config = MemConfig::from_program_json(&json, image.program_size()).unwrap();
+        let (elf, config, fixture) = crate::jolt_mode::testkit::corpus_guest("fibonacci");
         let provs = super::super::testkit::honest::gen::providers();
         let mut all: Vec<&dyn TemplateProvider> = provs.clone();
         all.extend([&super::super::templates::system::System as &dyn TemplateProvider, &super::super::templates::traps::Traps, &super::super::templates::atomic::Atomics]);

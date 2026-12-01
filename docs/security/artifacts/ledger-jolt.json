@@ -227,6 +227,15 @@
      },
      "combined_interactive_log2": -111.19257619704402
     },
+    "whir-R": {
+     "admitted": true,
+     "rows": {
+      "trace": 23,
+      "program": 22,
+      "trusted_advice": 15
+     },
+     "combined_interactive_log2": -110.60993519391519
+    },
     "flock-slim": {
      "admitted": true,
      "rows": {
@@ -341,6 +350,15 @@
       "trusted_advice": 15
      },
      "combined_interactive_log2": -103.74457793974182
+    },
+    "whir-R": {
+     "admitted": true,
+     "rows": {
+      "trace": 23,
+      "program": 22,
+      "trusted_advice": 15
+     },
+     "combined_interactive_log2": -103.74047253778305
     },
     "flock-slim": {
      "admitted": true,
@@ -577,6 +595,15 @@
      },
      "combined_interactive_log2": -111.18422531319003
     },
+    "whir-R": {
+     "admitted": true,
+     "rows": {
+      "trace": 24,
+      "program": 22,
+      "trusted_advice": 15
+     },
+     "combined_interactive_log2": -110.56824650676303
+    },
     "flock-slim": {
      "admitted": true,
      "rows": {
@@ -691,6 +718,15 @@
       "trusted_advice": 15
      },
      "combined_interactive_log2": -103.7445113909225
+    },
+    "whir-R": {
+     "admitted": true,
+     "rows": {
+      "trace": 24,
+      "program": 22,
+      "trusted_advice": 15
+     },
+     "combined_interactive_log2": -103.7400923170476
     },
     "flock-slim": {
      "admitted": true,
@@ -927,6 +963,15 @@
      },
      "combined_interactive_log2": -111.18288778051206
     },
+    "whir-R": {
+     "admitted": true,
+     "rows": {
+      "trace": 25,
+      "program": 22,
+      "trusted_advice": 15
+     },
+     "combined_interactive_log2": -110.5673736434253
+    },
     "flock-slim": {
      "admitted": true,
      "rows": {
@@ -1041,6 +1086,15 @@
       "trusted_advice": 15
      },
      "combined_interactive_log2": -103.74449784836403
+    },
+    "whir-R": {
+     "admitted": true,
+     "rows": {
+      "trace": 25,
+      "program": 22,
+      "trusted_advice": 15
+     },
+     "combined_interactive_log2": -103.74007881590727
     },
     "flock-slim": {
      "admitted": true,
@@ -1277,6 +1331,15 @@
      },
      "combined_interactive_log2": -111.1815514867215
     },
+    "whir-R": {
+     "admitted": true,
+     "rows": {
+      "trace": 26,
+      "program": 22,
+      "trusted_advice": 15
+     },
+     "combined_interactive_log2": -110.56650130787045
+    },
     "flock-slim": {
      "admitted": true,
      "rows": {
@@ -1391,6 +1454,15 @@
       "trusted_advice": 15
      },
      "combined_interactive_log2": -103.74448430593269
+    },
+    "whir-R": {
+     "admitted": true,
+     "rows": {
+      "trace": 26,
+      "program": 22,
+      "trusted_advice": 15
+     },
+     "combined_interactive_log2": -103.74006531489327
     },
     "flock-slim": {
      "admitted": true,
@@ -1627,6 +1699,15 @@
      },
      "combined_interactive_log2": -111.18021642952542
     },
+    "whir-R": {
+     "admitted": true,
+     "rows": {
+      "trace": 27,
+      "program": 22,
+      "trusted_advice": 15
+     },
+     "combined_interactive_log2": -110.56562949946061
+    },
     "flock-slim": {
      "admitted": true,
      "rows": {
@@ -1741,6 +1822,15 @@
       "trusted_advice": 15
      },
      "combined_interactive_log2": -103.74444562426247
+    },
+    "whir-R": {
+     "admitted": true,
+     "rows": {
+      "trace": 27,
+      "program": 22,
+      "trusted_advice": 15
+     },
+     "combined_interactive_log2": -103.74002675152258
     },
     "flock-slim": {
      "admitted": true,
@@ -1977,6 +2067,15 @@
      },
      "combined_interactive_log2": -111.13154996610238
     },
+    "whir-R": {
+     "admitted": true,
+     "rows": {
+      "trace": 28,
+      "program": 22,
+      "trusted_advice": 15
+     },
+     "combined_interactive_log2": -110.560432362506
+    },
     "flock-slim": {
      "admitted": true,
      "rows": {
@@ -2091,6 +2190,15 @@
       "trusted_advice": 15
      },
      "combined_interactive_log2": -103.74415393812114
+    },
+    "whir-R": {
+     "admitted": true,
+     "rows": {
+      "trace": 28,
+      "program": 22,
+      "trusted_advice": 15
+     },
+     "combined_interactive_log2": -103.73997503329713
     },
     "flock-slim": {
      "admitted": true,
@@ -2327,6 +2435,15 @@
      },
      "combined_interactive_log2": -111.13026036689145
     },
+    "whir-R": {
+     "admitted": true,
+     "rows": {
+      "trace": 29,
+      "program": 22,
+      "trusted_advice": 15
+     },
+     "combined_interactive_log2": -110.5595642127046
+    },
     "flock-slim": {
      "admitted": true,
      "rows": {
@@ -2441,6 +2558,15 @@
       "trusted_advice": 15
      },
      "combined_interactive_log2": -103.74414039891764
+    },
+    "whir-R": {
+     "admitted": true,
+     "rows": {
+      "trace": 29,
+      "program": 22,
+      "trusted_advice": 15
+     },
+     "combined_interactive_log2": -103.7399615332543
     },
     "flock-slim": {
      "admitted": true,
@@ -2677,6 +2803,15 @@
      },
      "combined_interactive_log2": -111.1289719193906
     },
+    "whir-R": {
+     "admitted": true,
+     "rows": {
+      "trace": 30,
+      "program": 22,
+      "trusted_advice": 15
+     },
+     "combined_interactive_log2": -110.55869658500298
+    },
     "flock-slim": {
      "admitted": true,
      "rows": {
@@ -2791,6 +2926,15 @@
       "trusted_advice": 15
      },
      "combined_interactive_log2": -102.76155465598472
+    },
+    "whir-R": {
+     "admitted": true,
+     "rows": {
+      "trace": 30,
+      "program": 22,
+      "trusted_advice": 15
+     },
+     "combined_interactive_log2": -102.75943833671982
     },
     "flock-slim": {
      "admitted": true,
@@ -3027,6 +3171,15 @@
      },
      "combined_interactive_log2": -111.12768462151425
     },
+    "whir-R": {
+     "admitted": true,
+     "rows": {
+      "trace": 31,
+      "program": 22,
+      "trusted_advice": 15
+     },
+     "combined_interactive_log2": -110.55782947877337
+    },
     "flock-slim": {
      "admitted": true,
      "rows": {
@@ -3141,6 +3294,15 @@
       "trusted_advice": 15
      },
      "combined_interactive_log2": -101.77690264475055
+    },
+    "whir-R": {
+     "admitted": true,
+     "rows": {
+      "trace": 31,
+      "program": 22,
+      "trusted_advice": 15
+     },
+     "combined_interactive_log2": -101.77583277987212
     },
     "flock-slim": {
      "admitted": true,
@@ -3377,6 +3539,15 @@
      },
      "combined_interactive_log2": -111.10357897344956
     },
+    "whir-R": {
+     "admitted": true,
+     "rows": {
+      "trace": 23,
+      "program": 22,
+      "trusted_advice": 19
+     },
+     "combined_interactive_log2": -110.54990340300705
+    },
     "flock-slim": {
      "admitted": true,
      "rows": {
@@ -3491,6 +3662,15 @@
       "trusted_advice": 19
      },
      "combined_interactive_log2": -103.7440522969273
+    },
+    "whir-R": {
+     "admitted": true,
+     "rows": {
+      "trace": 23,
+      "program": 22,
+      "trusted_advice": 19
+     },
+     "combined_interactive_log2": -103.7399483883653
     },
     "flock-slim": {
      "admitted": true,
@@ -3727,6 +3907,15 @@
      },
      "combined_interactive_log2": -111.09572631568643
     },
+    "whir-R": {
+     "admitted": true,
+     "rows": {
+      "trace": 24,
+      "program": 22,
+      "trusted_advice": 19
+     },
+     "combined_interactive_log2": -110.50989048105147
+    },
     "flock-slim": {
      "admitted": true,
      "rows": {
@@ -3841,6 +4030,15 @@
       "trusted_advice": 19
      },
      "combined_interactive_log2": -103.7439857723499
+    },
+    "whir-R": {
+     "admitted": true,
+     "rows": {
+      "trace": 24,
+      "program": 22,
+      "trusted_advice": 19
+     },
+     "combined_interactive_log2": -103.73956830572558
     },
     "flock-slim": {
      "admitted": true,
@@ -4077,6 +4275,15 @@
      },
      "combined_interactive_log2": -111.09446833051071
     },
+    "whir-R": {
+     "admitted": true,
+     "rows": {
+      "trace": 25,
+      "program": 22,
+      "trusted_advice": 19
+     },
+     "combined_interactive_log2": -110.5090522098517
+    },
     "flock-slim": {
      "admitted": true,
      "rows": {
@@ -4191,6 +4398,15 @@
       "trusted_advice": 19
      },
      "combined_interactive_log2": -103.7439722347245
+    },
+    "whir-R": {
+     "admitted": true,
+     "rows": {
+      "trace": 25,
+      "program": 22,
+      "trusted_advice": 19
+     },
+     "combined_interactive_log2": -103.73955480948817
     },
     "flock-slim": {
      "admitted": true,
@@ -4427,6 +4643,15 @@
      },
      "combined_interactive_log2": -111.09321144130331
     },
+    "whir-R": {
+     "admitted": true,
+     "rows": {
+      "trace": 26,
+      "program": 22,
+      "trusted_advice": 19
+     },
+     "combined_interactive_log2": -110.50821442544266
+    },
     "flock-slim": {
      "admitted": true,
      "rows": {
@@ -4541,6 +4766,15 @@
       "trusted_advice": 19
      },
      "combined_interactive_log2": -103.74395869722612
+    },
+    "whir-R": {
+     "admitted": true,
+     "rows": {
+      "trace": 26,
+      "program": 22,
+      "trusted_advice": 19
+     },
+     "combined_interactive_log2": -103.73954131337702
     },
     "flock-slim": {
      "admitted": true,
@@ -4777,6 +5011,15 @@
      },
      "combined_interactive_log2": -111.09195564615625
     },
+    "whir-R": {
+     "admitted": true,
+     "rows": {
+      "trace": 27,
+      "program": 22,
+      "trusted_advice": 19
+     },
+     "combined_interactive_log2": -110.50737712725929
+    },
     "flock-slim": {
      "admitted": true,
      "rows": {
@@ -4891,6 +5134,15 @@
       "trusted_advice": 19
      },
      "combined_interactive_log2": -103.74392002964579
+    },
+    "whir-R": {
+     "admitted": true,
+     "rows": {
+      "trace": 27,
+      "program": 22,
+      "trusted_advice": 19
+     },
+     "combined_interactive_log2": -103.73950276401021
     },
     "flock-slim": {
      "admitted": true,
@@ -5127,6 +5379,15 @@
      },
      "combined_interactive_log2": -111.0461318729494
     },
+    "whir-R": {
+     "admitted": true,
+     "rows": {
+      "trace": 28,
+      "program": 22,
+      "trusted_advice": 19
+     },
+     "combined_interactive_log2": -110.50238530204017
+    },
     "flock-slim": {
      "admitted": true,
      "rows": {
@@ -5241,6 +5502,15 @@
       "trusted_advice": 19
      },
      "combined_interactive_log2": -103.74362844973986
+    },
+    "whir-R": {
+     "admitted": true,
+     "rows": {
+      "trace": 28,
+      "program": 22,
+      "trusted_advice": 19
+     },
+     "combined_interactive_log2": -103.73945106456509
     },
     "flock-slim": {
      "admitted": true,
@@ -5477,6 +5747,15 @@
      },
      "combined_interactive_log2": -111.04491637982593
     },
+    "whir-R": {
+     "admitted": true,
+     "rows": {
+      "trace": 29,
+      "program": 22,
+      "trusted_advice": 19
+     },
+     "combined_interactive_log2": -110.50155137910933
+    },
     "flock-slim": {
      "admitted": true,
      "rows": {
@@ -5591,6 +5870,15 @@
       "trusted_advice": 19
      },
      "combined_interactive_log2": -103.74361491546696
+    },
+    "whir-R": {
+     "admitted": true,
+     "rows": {
+      "trace": 29,
+      "program": 22,
+      "trusted_advice": 19
+     },
+     "combined_interactive_log2": -103.73943756942441
     },
     "flock-slim": {
      "admitted": true,
@@ -5827,6 +6115,15 @@
      },
      "combined_interactive_log2": -111.0437019099029
     },
+    "whir-R": {
+     "admitted": true,
+     "rows": {
+      "trace": 30,
+      "program": 22,
+      "trusted_advice": 19
+     },
+     "combined_interactive_log2": -110.50071793793356
+    },
     "flock-slim": {
      "admitted": true,
      "rows": {
@@ -5941,6 +6238,15 @@
       "trusted_advice": 19
      },
      "combined_interactive_log2": -102.76128869965821
+    },
+    "whir-R": {
+     "admitted": true,
+     "rows": {
+      "trace": 30,
+      "program": 22,
+      "trusted_advice": 19
+     },
+     "combined_interactive_log2": -102.75917277020827
     },
     "flock-slim": {
      "admitted": true,
@@ -6177,6 +6483,15 @@
      },
      "combined_interactive_log2": -111.04248846143054
     },
+    "whir-R": {
+     "admitted": true,
+     "rows": {
+      "trace": 31,
+      "program": 22,
+      "trusted_advice": 19
+     },
+     "combined_interactive_log2": -110.49988497795641
+    },
     "flock-slim": {
      "admitted": true,
      "rows": {
@@ -6291,6 +6606,15 @@
       "trusted_advice": 19
      },
      "combined_interactive_log2": -101.77676823823083
+    },
+    "whir-R": {
+     "admitted": true,
+     "rows": {
+      "trace": 31,
+      "program": 22,
+      "trusted_advice": 19
+     },
+     "combined_interactive_log2": -101.77569847298318
     },
     "flock-slim": {
      "admitted": true,
@@ -7436,6 +7760,342 @@
    ]
   }
  },
+ "whir_R": {
+  "tables": {
+   "precommitted": "whir-r4",
+   "trace": "whir-r2"
+  },
+  "first_sites": {
+   "path": "backends/whir/whir-r-first-sites.json",
+   "sha256": "3555a0468cd4dcc5b944f02f450d6917a0728775042e5a6f08931c2ae049c104"
+  },
+  "rule": "per-role profiles after J10.1 validation: Program (Preprocessed) and TrustedAdvice (Trusted) slots at r4-k6-d4-f4-pow16-b129 (rate 1/16), every per-proof slot at r2-k6-d4-f4-pow16-b129 (rate 1/4); each slot opened alone in layout order; a layout with no precommitted slot runs under the base protocol digest",
+  "protocol_tag": "magnetar/pcs/binary-whir/protocol-r",
+  "protocol_identity": "dbe34005c2167a3f204781f38447e418c773b0db8fd22b825b6088f8017731e6",
+  "protocol_R": "af259b23a7c837f9ee43b1b9eca840294bb57c6e6b729b006cdbc476de82417d",
+  "layouts": [
+   {
+    "slots": [
+     "program",
+     "trusted_advice",
+     "trace"
+    ],
+    "log_carriers": {
+     "program": 15,
+     "trusted_advice": 15,
+     "trace": 25
+    },
+    "profiles": {
+     "program": "whir-r4",
+     "trusted_advice": "whir-r4",
+     "trace": "whir-r2"
+    },
+    "protocol": "af259b23a7c837f9ee43b1b9eca840294bb57c6e6b729b006cdbc476de82417d",
+    "site_count": 88,
+    "union_log2": -126.33340827253434,
+    "interactive_log2": -110.66087989540968,
+    "weakest_run_log2": -129.17715217958386,
+    "weakest_run": "query phase (t = 33, rho = 2^-7)"
+   },
+   {
+    "slots": [
+     "program",
+     "trace"
+    ],
+    "log_carriers": {
+     "program": 15,
+     "trace": 25
+    },
+    "profiles": {
+     "program": "whir-r4",
+     "trace": "whir-r2"
+    },
+    "protocol": "af259b23a7c837f9ee43b1b9eca840294bb57c6e6b729b006cdbc476de82417d",
+    "site_count": 65,
+    "union_log2": -126.69104147114591,
+    "interactive_log2": -110.96967653197756,
+    "weakest_run_log2": -129.17715217958386,
+    "weakest_run": "query phase (t = 33, rho = 2^-7)"
+   },
+   {
+    "slots": [
+     "trusted_advice",
+     "trace"
+    ],
+    "log_carriers": {
+     "trusted_advice": 15,
+     "trace": 25
+    },
+    "profiles": {
+     "trusted_advice": "whir-r4",
+     "trace": "whir-r2"
+    },
+    "protocol": "af259b23a7c837f9ee43b1b9eca840294bb57c6e6b729b006cdbc476de82417d",
+    "site_count": 65,
+    "union_log2": -126.69104147114591,
+    "interactive_log2": -110.96967653197756,
+    "weakest_run_log2": -129.17715217958386,
+    "weakest_run": "query phase (t = 33, rho = 2^-7)"
+   },
+   {
+    "slots": [
+     "trace"
+    ],
+    "log_carriers": {
+     "trace": 25
+    },
+    "profiles": {
+     "trace": "whir-r2"
+    },
+    "protocol": "dbe34005c2167a3f204781f38447e418c773b0db8fd22b825b6088f8017731e6",
+    "site_count": 42,
+    "union_log2": -127.16762426354184,
+    "interactive_log2": -111.3630904319212,
+    "weakest_run_log2": -129.17715217958386,
+    "weakest_run": "query phase (t = 33, rho = 2^-7)"
+   },
+   {
+    "slots": [
+     "program",
+     "trusted_advice",
+     "trace"
+    ],
+    "log_carriers": {
+     "program": 15,
+     "trusted_advice": 15,
+     "trace": 26
+    },
+    "profiles": {
+     "program": "whir-r4",
+     "trusted_advice": "whir-r4",
+     "trace": "whir-r2"
+    },
+    "protocol": "af259b23a7c837f9ee43b1b9eca840294bb57c6e6b729b006cdbc476de82417d",
+    "site_count": 89,
+    "union_log2": -126.33340827253129,
+    "interactive_log2": -110.66087989540968,
+    "weakest_run_log2": -129.17715217958386,
+    "weakest_run": "query phase (t = 33, rho = 2^-7)"
+   },
+   {
+    "slots": [
+     "program",
+     "trace"
+    ],
+    "log_carriers": {
+     "program": 15,
+     "trace": 26
+    },
+    "profiles": {
+     "program": "whir-r4",
+     "trace": "whir-r2"
+    },
+    "protocol": "af259b23a7c837f9ee43b1b9eca840294bb57c6e6b729b006cdbc476de82417d",
+    "site_count": 66,
+    "union_log2": -126.69104147114199,
+    "interactive_log2": -110.96967653197756,
+    "weakest_run_log2": -129.17715217958386,
+    "weakest_run": "query phase (t = 33, rho = 2^-7)"
+   },
+   {
+    "slots": [
+     "trusted_advice",
+     "trace"
+    ],
+    "log_carriers": {
+     "trusted_advice": 15,
+     "trace": 26
+    },
+    "profiles": {
+     "trusted_advice": "whir-r4",
+     "trace": "whir-r2"
+    },
+    "protocol": "af259b23a7c837f9ee43b1b9eca840294bb57c6e6b729b006cdbc476de82417d",
+    "site_count": 66,
+    "union_log2": -126.69104147114199,
+    "interactive_log2": -110.96967653197756,
+    "weakest_run_log2": -129.17715217958386,
+    "weakest_run": "query phase (t = 33, rho = 2^-7)"
+   },
+   {
+    "slots": [
+     "trace"
+    ],
+    "log_carriers": {
+     "trace": 26
+    },
+    "profiles": {
+     "trace": "whir-r2"
+    },
+    "protocol": "dbe34005c2167a3f204781f38447e418c773b0db8fd22b825b6088f8017731e6",
+    "site_count": 43,
+    "union_log2": -127.1676242635364,
+    "interactive_log2": -111.3630904319212,
+    "weakest_run_log2": -129.17715217958386,
+    "weakest_run": "query phase (t = 33, rho = 2^-7)"
+   },
+   {
+    "slots": [
+     "program",
+     "trusted_advice",
+     "trace"
+    ],
+    "log_carriers": {
+     "program": 15,
+     "trusted_advice": 15,
+     "trace": 27
+    },
+    "profiles": {
+     "program": "whir-r4",
+     "trusted_advice": "whir-r4",
+     "trace": "whir-r2"
+    },
+    "protocol": "af259b23a7c837f9ee43b1b9eca840294bb57c6e6b729b006cdbc476de82417d",
+    "site_count": 90,
+    "union_log2": -126.33340827251904,
+    "interactive_log2": -110.66087989540968,
+    "weakest_run_log2": -129.17715217958386,
+    "weakest_run": "query phase (t = 33, rho = 2^-7)"
+   },
+   {
+    "slots": [
+     "program",
+     "trace"
+    ],
+    "log_carriers": {
+     "program": 15,
+     "trace": 27
+    },
+    "profiles": {
+     "program": "whir-r4",
+     "trace": "whir-r2"
+    },
+    "protocol": "af259b23a7c837f9ee43b1b9eca840294bb57c6e6b729b006cdbc476de82417d",
+    "site_count": 67,
+    "union_log2": -126.6910414711263,
+    "interactive_log2": -110.96967653197756,
+    "weakest_run_log2": -129.17715217958386,
+    "weakest_run": "query phase (t = 33, rho = 2^-7)"
+   },
+   {
+    "slots": [
+     "trusted_advice",
+     "trace"
+    ],
+    "log_carriers": {
+     "trusted_advice": 15,
+     "trace": 27
+    },
+    "profiles": {
+     "trusted_advice": "whir-r4",
+     "trace": "whir-r2"
+    },
+    "protocol": "af259b23a7c837f9ee43b1b9eca840294bb57c6e6b729b006cdbc476de82417d",
+    "site_count": 67,
+    "union_log2": -126.6910414711263,
+    "interactive_log2": -110.96967653197756,
+    "weakest_run_log2": -129.17715217958386,
+    "weakest_run": "query phase (t = 33, rho = 2^-7)"
+   },
+   {
+    "slots": [
+     "trace"
+    ],
+    "log_carriers": {
+     "trace": 27
+    },
+    "profiles": {
+     "trace": "whir-r2"
+    },
+    "protocol": "dbe34005c2167a3f204781f38447e418c773b0db8fd22b825b6088f8017731e6",
+    "site_count": 44,
+    "union_log2": -127.16762426351457,
+    "interactive_log2": -111.3630904319212,
+    "weakest_run_log2": -129.17715217958386,
+    "weakest_run": "query phase (t = 33, rho = 2^-7)"
+   },
+   {
+    "slots": [
+     "program",
+     "trusted_advice",
+     "trace"
+    ],
+    "log_carriers": {
+     "program": 15,
+     "trusted_advice": 15,
+     "trace": 28
+    },
+    "profiles": {
+     "program": "whir-r4",
+     "trusted_advice": "whir-r4",
+     "trace": "whir-r2"
+    },
+    "protocol": "af259b23a7c837f9ee43b1b9eca840294bb57c6e6b729b006cdbc476de82417d",
+    "site_count": 94,
+    "union_log2": -126.21989856302022,
+    "interactive_log2": -110.65625648270976,
+    "weakest_run_log2": -129.1771521795838,
+    "weakest_run": "query phase (t = 33, rho = 2^-7)"
+   },
+   {
+    "slots": [
+     "program",
+     "trace"
+    ],
+    "log_carriers": {
+     "program": 15,
+     "trace": 28
+    },
+    "profiles": {
+     "program": "whir-r4",
+     "trace": "whir-r2"
+    },
+    "protocol": "af259b23a7c837f9ee43b1b9eca840294bb57c6e6b729b006cdbc476de82417d",
+    "site_count": 71,
+    "union_log2": -126.54714514765759,
+    "interactive_log2": -110.96395181724571,
+    "weakest_run_log2": -129.1771521795838,
+    "weakest_run": "query phase (t = 33, rho = 2^-7)"
+   },
+   {
+    "slots": [
+     "trusted_advice",
+     "trace"
+    ],
+    "log_carriers": {
+     "trusted_advice": 15,
+     "trace": 28
+    },
+    "profiles": {
+     "trusted_advice": "whir-r4",
+     "trace": "whir-r2"
+    },
+    "protocol": "af259b23a7c837f9ee43b1b9eca840294bb57c6e6b729b006cdbc476de82417d",
+    "site_count": 71,
+    "union_log2": -126.54714514765759,
+    "interactive_log2": -110.96395181724571,
+    "weakest_run_log2": -129.1771521795838,
+    "weakest_run": "query phase (t = 33, rho = 2^-7)"
+   },
+   {
+    "slots": [
+     "trace"
+    ],
+    "log_carriers": {
+     "trace": 28
+    },
+    "profiles": {
+     "trace": "whir-r2"
+    },
+    "protocol": "dbe34005c2167a3f204781f38447e418c773b0db8fd22b825b6088f8017731e6",
+    "site_count": 48,
+    "union_log2": -126.97109060010698,
+    "interactive_log2": -111.3555756980658,
+    "weakest_run_log2": -129.1771521795838,
+    "weakest_run": "query phase (t = 33, rho = 2^-7)"
+   }
+  ]
+ },
  "backends": {
   "whir-r2": {
    "min_log_carriers": 15,
@@ -7990,6 +8650,376 @@
       "weakest_run": "query phase (t = 13, rho = 2^-18)",
       "run_count": 8,
       "max_bound_excess_bits": 3.411713796659467e-07,
+      "membership": "grind-headed bound"
+     }
+    },
+    "precommitted": {
+     "15": {
+      "interactive_error_log2": -113.03656272254067,
+      "min_margin_bits": 1.2548162122354825,
+      "site_count": 23,
+      "min_run_margin_bits": 1.2548162122354825,
+      "weakest_run": "final query phase (t = 39, rho = 2^-6)",
+      "run_count": 3,
+      "max_bound_excess_bits": 3.786574507084149e-21,
+      "membership": "grind-headed bound"
+     },
+     "16": {
+      "interactive_error_log2": -112.7403302224766,
+      "min_margin_bits": 1.169877474823636,
+      "site_count": 27,
+      "min_run_margin_bits": 1.169877474823636,
+      "weakest_run": "final query phase (t = 26, rho = 2^-9)",
+      "run_count": 4,
+      "max_bound_excess_bits": 3.3439065607426466e-20,
+      "membership": "grind-headed bound"
+     },
+     "17": {
+      "interactive_error_log2": -112.7403302224766,
+      "min_margin_bits": 1.169877474823636,
+      "site_count": 28,
+      "min_run_margin_bits": 1.169877474823636,
+      "weakest_run": "final query phase (t = 26, rho = 2^-9)",
+      "run_count": 4,
+      "max_bound_excess_bits": 1.3375626242970384e-19,
+      "membership": "grind-headed bound"
+     },
+     "18": {
+      "interactive_error_log2": -112.7403302224766,
+      "min_margin_bits": 1.169877474823636,
+      "site_count": 29,
+      "min_run_margin_bits": 1.169877474823636,
+      "weakest_run": "final query phase (t = 26, rho = 2^-9)",
+      "run_count": 4,
+      "max_bound_excess_bits": 5.350250497188109e-19,
+      "membership": "grind-headed bound"
+     },
+     "19": {
+      "interactive_error_log2": -112.7403302224766,
+      "min_margin_bits": 1.169877474823636,
+      "site_count": 30,
+      "min_run_margin_bits": 1.169877474823636,
+      "weakest_run": "final query phase (t = 26, rho = 2^-9)",
+      "run_count": 4,
+      "max_bound_excess_bits": 2.140100198875234e-18,
+      "membership": "grind-headed bound"
+     },
+     "20": {
+      "interactive_error_log2": -112.71556460110887,
+      "min_margin_bits": 1.169877474823636,
+      "site_count": 34,
+      "min_run_margin_bits": 1.169877474823636,
+      "weakest_run": "query phase (t = 26, rho = 2^-9)",
+      "run_count": 5,
+      "max_bound_excess_bits": 1.6751375623364137e-16,
+      "membership": "grind-headed bound"
+     },
+     "21": {
+      "interactive_error_log2": -112.71556460110887,
+      "min_margin_bits": 1.169877474823636,
+      "site_count": 35,
+      "min_run_margin_bits": 1.169877474823636,
+      "weakest_run": "query phase (t = 26, rho = 2^-9)",
+      "run_count": 5,
+      "max_bound_excess_bits": 6.700550249345637e-16,
+      "membership": "grind-headed bound"
+     },
+     "22": {
+      "interactive_error_log2": -112.71556460110887,
+      "min_margin_bits": 1.169877474823636,
+      "site_count": 36,
+      "min_run_margin_bits": 1.169877474823636,
+      "weakest_run": "query phase (t = 26, rho = 2^-9)",
+      "run_count": 5,
+      "max_bound_excess_bits": 2.6802200997382504e-15,
+      "membership": "grind-headed bound"
+     },
+     "23": {
+      "interactive_error_log2": -112.71556460110887,
+      "min_margin_bits": 1.169877474823636,
+      "site_count": 37,
+      "min_run_margin_bits": 1.169877474823636,
+      "weakest_run": "query phase (t = 26, rho = 2^-9)",
+      "run_count": 5,
+      "max_bound_excess_bits": 1.0720880398952962e-14,
+      "membership": "grind-headed bound"
+     },
+     "24": {
+      "interactive_error_log2": -112.69550386673795,
+      "min_margin_bits": 1.169877474823636,
+      "site_count": 41,
+      "min_run_margin_bits": 1.169877474823636,
+      "weakest_run": "query phase (t = 26, rho = 2^-9)",
+      "run_count": 6,
+      "max_bound_excess_bits": 1.8544533687746982e-13,
+      "membership": "grind-headed bound"
+     },
+     "25": {
+      "interactive_error_log2": -112.69550386673795,
+      "min_margin_bits": 1.169877474823636,
+      "site_count": 42,
+      "min_run_margin_bits": 1.1698774748235792,
+      "weakest_run": "query phase (t = 26, rho = 2^-9)",
+      "run_count": 6,
+      "max_bound_excess_bits": 7.417813475097361e-13,
+      "membership": "grind-headed bound"
+     },
+     "26": {
+      "interactive_error_log2": -112.69550386673791,
+      "min_margin_bits": 1.169877474823636,
+      "site_count": 43,
+      "min_run_margin_bits": 1.1698774748234086,
+      "weakest_run": "query phase (t = 26, rho = 2^-9)",
+      "run_count": 6,
+      "max_bound_excess_bits": 2.9671253900366562e-12,
+      "membership": "grind-headed bound"
+     },
+     "27": {
+      "interactive_error_log2": -112.6955038667378,
+      "min_margin_bits": 1.169877474823636,
+      "site_count": 44,
+      "min_run_margin_bits": 1.1698774748227265,
+      "weakest_run": "query phase (t = 26, rho = 2^-9)",
+      "run_count": 6,
+      "max_bound_excess_bits": 1.186850156011001e-11,
+      "membership": "grind-headed bound"
+     },
+     "28": {
+      "interactive_error_log2": -112.5640084479907,
+      "min_margin_bits": 1.084938737411818,
+      "site_count": 48,
+      "min_run_margin_bits": 1.0849387373770014,
+      "weakest_run": "final query phase (t = 13, rho = 2^-18)",
+      "run_count": 7,
+      "max_bound_excess_bits": 2.405422040495099e-10,
+      "membership": "grind-headed bound"
+     },
+     "29": {
+      "interactive_error_log2": -112.56400844798159,
+      "min_margin_bits": 1.084938737411818,
+      "site_count": 49,
+      "min_run_margin_bits": 1.08493873727258,
+      "weakest_run": "final query phase (t = 13, rho = 2^-18)",
+      "run_count": 7,
+      "max_bound_excess_bits": 9.621688159574043e-10,
+      "membership": "grind-headed bound"
+     },
+     "30": {
+      "interactive_error_log2": -112.56400844794521,
+      "min_margin_bits": 1.084938737411818,
+      "site_count": 50,
+      "min_run_margin_bits": 1.0849387368548946,
+      "weakest_run": "final query phase (t = 13, rho = 2^-18)",
+      "run_count": 7,
+      "max_bound_excess_bits": 3.848675259979453e-09,
+      "membership": "grind-headed bound"
+     },
+     "31": {
+      "interactive_error_log2": -112.56400844779967,
+      "min_margin_bits": 1.084938737411818,
+      "site_count": 51,
+      "min_run_margin_bits": 1.0849387351841528,
+      "weakest_run": "final query phase (t = 13, rho = 2^-18)",
+      "run_count": 7,
+      "max_bound_excess_bits": 1.5394700978315183e-08,
+      "membership": "grind-headed bound"
+     },
+     "32": {
+      "interactive_error_log2": -112.27300451442916,
+      "min_margin_bits": 1.084938737411818,
+      "site_count": 55,
+      "min_run_margin_bits": 1.0849386880432519,
+      "weakest_run": "query phase (t = 13, rho = 2^-18)",
+      "run_count": 8,
+      "max_bound_excess_bits": 3.411713796659467e-07,
+      "membership": "grind-headed bound"
+     }
+    }
+   }
+  },
+  "whir-R": {
+   "min_log_carriers": 15,
+   "max_log_carriers": 32,
+   "rows": {
+    "trace": {
+     "15": {
+      "interactive_error_log2": -112.61346777975719,
+      "min_margin_bits": 1.41250199724945,
+      "site_count": 23,
+      "min_run_margin_bits": 1.41250199724945,
+      "weakest_run": "query phase (t = 122, rho = 2^-2)",
+      "run_count": 3,
+      "max_bound_excess_bits": 2.2298751684924925e-23,
+      "membership": "grind-headed bound"
+     },
+     "16": {
+      "interactive_error_log2": -111.86795324918891,
+      "min_margin_bits": 1.1771521795838567,
+      "site_count": 27,
+      "min_run_margin_bits": 1.1771521795838567,
+      "weakest_run": "final query phase (t = 33, rho = 2^-7)",
+      "run_count": 4,
+      "max_bound_excess_bits": 1.0443048382577411e-22,
+      "membership": "grind-headed bound"
+     },
+     "17": {
+      "interactive_error_log2": -111.86795324918891,
+      "min_margin_bits": 1.1771521795838567,
+      "site_count": 28,
+      "min_run_margin_bits": 1.1771521795838567,
+      "weakest_run": "final query phase (t = 33, rho = 2^-7)",
+      "run_count": 4,
+      "max_bound_excess_bits": 4.1772193530304576e-22,
+      "membership": "grind-headed bound"
+     },
+     "18": {
+      "interactive_error_log2": -111.86795324918891,
+      "min_margin_bits": 1.1771521795838567,
+      "site_count": 29,
+      "min_run_margin_bits": 1.1771521795838567,
+      "weakest_run": "final query phase (t = 33, rho = 2^-7)",
+      "run_count": 4,
+      "max_bound_excess_bits": 1.6708877412120725e-21,
+      "membership": "grind-headed bound"
+     },
+     "19": {
+      "interactive_error_log2": -111.86795324918891,
+      "min_margin_bits": 1.1771521795838567,
+      "site_count": 30,
+      "min_run_margin_bits": 1.1771521795838567,
+      "weakest_run": "final query phase (t = 33, rho = 2^-7)",
+      "run_count": 4,
+      "max_bound_excess_bits": 6.683550964848057e-21,
+      "membership": "grind-headed bound"
+     },
+     "20": {
+      "interactive_error_log2": -111.43460974240628,
+      "min_margin_bits": 1.1771521795838567,
+      "site_count": 34,
+      "min_run_margin_bits": 1.1771521795838567,
+      "weakest_run": "query phase (t = 33, rho = 2^-7)",
+      "run_count": 5,
+      "max_bound_excess_bits": 4.879753142350658e-20,
+      "membership": "grind-headed bound"
+     },
+     "21": {
+      "interactive_error_log2": -111.43460974240628,
+      "min_margin_bits": 1.1771521795838567,
+      "site_count": 35,
+      "min_run_margin_bits": 1.1771521795838567,
+      "weakest_run": "query phase (t = 33, rho = 2^-7)",
+      "run_count": 5,
+      "max_bound_excess_bits": 1.951901256940229e-19,
+      "membership": "grind-headed bound"
+     },
+     "22": {
+      "interactive_error_log2": -111.43460974240628,
+      "min_margin_bits": 1.1771521795838567,
+      "site_count": 36,
+      "min_run_margin_bits": 1.1771521795838567,
+      "weakest_run": "query phase (t = 33, rho = 2^-7)",
+      "run_count": 5,
+      "max_bound_excess_bits": 7.807605027760841e-19,
+      "membership": "grind-headed bound"
+     },
+     "23": {
+      "interactive_error_log2": -111.43460974240628,
+      "min_margin_bits": 1.1771521795838567,
+      "site_count": 37,
+      "min_run_margin_bits": 1.1771521795838567,
+      "weakest_run": "query phase (t = 33, rho = 2^-7)",
+      "run_count": 5,
+      "max_bound_excess_bits": 3.1230420111043206e-18,
+      "membership": "grind-headed bound"
+     },
+     "24": {
+      "interactive_error_log2": -111.3630904319212,
+      "min_margin_bits": 1.1771521795838567,
+      "site_count": 41,
+      "min_run_margin_bits": 1.1771521795838567,
+      "weakest_run": "query phase (t = 33, rho = 2^-7)",
+      "run_count": 6,
+      "max_bound_excess_bits": 1.6426209686568358e-16,
+      "membership": "grind-headed bound"
+     },
+     "25": {
+      "interactive_error_log2": -111.3630904319212,
+      "min_margin_bits": 1.1771521795838567,
+      "site_count": 42,
+      "min_run_margin_bits": 1.1771521795838567,
+      "weakest_run": "query phase (t = 33, rho = 2^-7)",
+      "run_count": 6,
+      "max_bound_excess_bits": 6.570483874627333e-16,
+      "membership": "grind-headed bound"
+     },
+     "26": {
+      "interactive_error_log2": -111.3630904319212,
+      "min_margin_bits": 1.1771521795838567,
+      "site_count": 43,
+      "min_run_margin_bits": 1.1771521795838567,
+      "weakest_run": "query phase (t = 33, rho = 2^-7)",
+      "run_count": 6,
+      "max_bound_excess_bits": 2.6281935498509297e-15,
+      "membership": "grind-headed bound"
+     },
+     "27": {
+      "interactive_error_log2": -111.3630904319212,
+      "min_margin_bits": 1.1771521795838567,
+      "site_count": 44,
+      "min_run_margin_bits": 1.1771521795838567,
+      "weakest_run": "query phase (t = 33, rho = 2^-7)",
+      "run_count": 6,
+      "max_bound_excess_bits": 1.0512774199403686e-14,
+      "membership": "grind-headed bound"
+     },
+     "28": {
+      "interactive_error_log2": -111.3555756980658,
+      "min_margin_bits": 1.1771521795838567,
+      "site_count": 48,
+      "min_run_margin_bits": 1.1771521795837998,
+      "weakest_run": "query phase (t = 33, rho = 2^-7)",
+      "run_count": 7,
+      "max_bound_excess_bits": 1.973197767756793e-12,
+      "membership": "grind-headed bound"
+     },
+     "29": {
+      "interactive_error_log2": -111.35557569806578,
+      "min_margin_bits": 1.1771521795838567,
+      "site_count": 49,
+      "min_run_margin_bits": 1.1771521795837145,
+      "weakest_run": "query phase (t = 33, rho = 2^-7)",
+      "run_count": 7,
+      "max_bound_excess_bits": 7.892791071010979e-12,
+      "membership": "grind-headed bound"
+     },
+     "30": {
+      "interactive_error_log2": -111.35557569806566,
+      "min_margin_bits": 1.1771521795838567,
+      "site_count": 50,
+      "min_run_margin_bits": 1.1771521795832882,
+      "weakest_run": "query phase (t = 33, rho = 2^-7)",
+      "run_count": 7,
+      "max_bound_excess_bits": 3.1571164283784834e-11,
+      "membership": "grind-headed bound"
+     },
+     "31": {
+      "interactive_error_log2": -111.35557569806517,
+      "min_margin_bits": 1.1771521795838567,
+      "site_count": 51,
+      "min_run_margin_bits": 1.177152179581526,
+      "weakest_run": "query phase (t = 33, rho = 2^-7)",
+      "run_count": 7,
+      "max_bound_excess_bits": 1.2628465713099402e-10,
+      "membership": "grind-headed bound"
+     },
+     "32": {
+      "interactive_error_log2": -110.99131269642126,
+      "min_margin_bits": 1.1553280653032232,
+      "site_count": 55,
+      "min_run_margin_bits": 1.1553280652526041,
+      "weakest_run": "final query phase (t = 12, rho = 2^-19)",
+      "run_count": 8,
+      "max_bound_excess_bits": 2.798671802025385e-09,
       "membership": "grind-headed bound"
      }
     },
@@ -9710,6 +10740,21 @@
      "trusted_advice": 15
     },
     "combined_interactive_log2": -111.18288778051206
+   }
+  },
+  "whir-R": {
+   "rows": [
+    15,
+    32
+   ],
+   "point1_n24": {
+    "admitted": true,
+    "rows": {
+     "trace": 25,
+     "program": 22,
+     "trusted_advice": 15
+    },
+    "combined_interactive_log2": -110.5673736434253
    }
   },
   "flock-slim": {

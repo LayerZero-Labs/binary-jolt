@@ -1,3 +1,4 @@
+// Modified by LayerZero Labs in 2026 (from Plonky3); see third-party/plonky3-0d803737/MODIFICATIONS.md.
 //! A bit witness committed narrow, and opened through WHIR over the additive binary domain.
 //!
 //! ```text

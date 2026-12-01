@@ -4,7 +4,7 @@
 
 use super::params::{Backend, ProgramKey, ProgramMode, ProofParams, Refusal};
 use crate::columns::GLayout;
-use crate::pcs::{Carriers, KeyEnv, Layout, Lifetime, Pcs, PcsError, PcsResult, Precommitment, Role, SlotId, SlotInput, SlotSpec, TRACE};
+use crate::pcs::{Carriers, KeyEnv, Layout, Lifetime, Pcs, PcsError, PcsResult, Precommitment, ReusablePrecommitment, Role, SlotId, SlotInput, SlotSpec, TRACE};
 use crate::statement_jolt::JoltStatement;
 
 /// J10.1's slot ids: the program slot and the trusted-advice slot (the trace is J1's [`TRACE`], id 0).
@@ -68,8 +68,11 @@ impl SlotLayout {
         let refuse = |row: &'static str, why: String| Refusal { row, why };
         // J7.2, J14.2 S7: d_U is none or 3 <= d_U <= log2 s_U, s_U a power of two (J7.1), refused before the
         // transcript (and before G's layout, which places U at 2^(d_U + 3) bits).
+        // The capacities are the 8-rounded maxima s_U, s_T of Jolt's layout (J5.3, J14.4 D1), not the raw maxima: a raw
+        // maximum need not be a multiple of 8 (security review D, V3).
+        let regions = crate::jolt_mode::params::RegionSizes::of(&key.config);
         if let Some(d) = s.d_u {
-            let s_u = key.config.max_untrusted_advice_size;
+            let s_u = regions.s_u;
             if s_u == 0 || !s_u.is_power_of_two() || d < 3 || u32::from(d) > s_u.trailing_zeros() {
                 return Err(refuse("S7", format!("d_U = {d} with s_U = {s_u} (J7.2: 3 <= d_U <= log2 s_U)")));
             }
@@ -81,7 +84,7 @@ impl SlotLayout {
             let c = committed_log::<B>(PROGRAM, Role::Program, Lifetime::Preprocessed, n_p).map_err(not_admitted)?;
             slots.push(SlotSpec { id: PROGRAM, role: Role::Program, lifetime: Lifetime::Preprocessed, log_carriers: c, live_carriers: None });
         }
-        let s_t = key.config.max_trusted_advice_size;
+        let s_t = regions.s_t;
         let n_t = match s.trusted_advice {
             Some(_) if s_t == 0 || !s_t.is_power_of_two() => {
                 return Err(refuse("J7.3", format!("C_T present with s_T = {s_t} (J7.3: s_T > 0, a power of two)")));
@@ -243,8 +246,9 @@ pub fn precommit<B: Pcs>(
         if spec.lifetime == Lifetime::Proof {
             return Err(PcsError::NotAdmitted(format!("slot {} is committed in the proof, not before it", spec.id.0)));
         }
-        // The spec first (`Layout::new` bounds its log), then the carriers against it.
-        let layout = alone(spec.id, spec.role, spec.lifetime, spec.log_carriers)?;
+        // The spec first, as given (`Layout::new` bounds its log; the backend's `params` refuses what it does not
+        // admit, a length-aware slot included), then the carriers against it.
+        let layout = Layout::new(vec![*spec])?;
         if carriers.len() as u64 != 1u64 << spec.log_carriers {
             return Err(PcsError::Witness(format!("{} carriers for a slot of 2^{}", carriers.len(), spec.log_carriers)));
         }
@@ -254,4 +258,119 @@ pub fn precommit<B: Pcs>(
         let encoding = B::encode(&commitment)?;
         Ok((Precommitment { slot: spec.id, commitment, data }, encoding))
     })
+}
+
+/// A precommitment made once and issued to many proofs. Each proof consumes the precommitment it is given (the
+/// opening moves its data), so the cache keeps one and hands out copies ([`PrecommitmentCache::issue`]); with binary
+/// WHIR a copy shares the codeword and the tree, so no proof encodes or hashes the slot again. The slot is kept
+/// resident between proofs (the key's default residency).
+///
+/// Under WHIR's per-role set (`pcs::hash::PerRoleHash`, or the default WHIR set with the feature `whir-per-role`) the
+/// precommitted slots are at rate 1/16, under the default rate-1/4 set at rate 1/4. At rate 1/16 their codewords are 4
+/// times rate 1/4's, so a prover that runs [`precommit`] again for every proof pays that encode and hash each time; the
+/// per-proof saving of the smaller openings comes with the cache: commit once, then [`PrecommitmentCache::issue`] per
+/// proof.
+pub struct PrecommitmentCache<B: ReusablePrecommitment>
+where
+    B::Commitment: Clone,
+    B::ProverData: Clone,
+{
+    pre: Precommitment<B>,
+    encoding: Vec<u8>,
+}
+
+impl<B: ReusablePrecommitment> PrecommitmentCache<B>
+where
+    B::Commitment: Clone,
+    B::ProverData: Clone,
+{
+    /// Commits the slot once ([`precommit`]).
+    pub fn new(spec: &SlotSpec, carriers: &[u128], env: &KeyEnv) -> PcsResult<Self> {
+        let (pre, encoding) = precommit::<B>(spec, carriers, env)?;
+        Self::kept(pre, encoding)
+    }
+
+    /// Keeps a precommitment already made (by [`precommit`], or a program key's), with its encoding. Refused when its
+    /// prover data cannot be shared ([`ReusablePrecommitment::issuable`]: a released WHIR slot).
+    pub fn keep(pre: Precommitment<B>) -> PcsResult<Self> {
+        let encoding = B::encode(&pre.commitment)?;
+        Self::kept(pre, encoding)
+    }
+
+    fn kept(pre: Precommitment<B>, encoding: Vec<u8>) -> PcsResult<Self> {
+        if !B::issuable(&pre.data) {
+            return Err(PcsError::Witness(format!("slot {}: this precommitment's data cannot be shared by several proofs", pre.slot.0)));
+        }
+        Ok(PrecommitmentCache { pre, encoding })
+    }
+
+    /// The precommitment's canonical encoding (what the statement or the program key carries).
+    pub fn encoding(&self) -> &[u8] {
+        &self.encoding
+    }
+
+    /// The commitment itself.
+    pub fn commitment(&self) -> &B::Commitment {
+        &self.pre.commitment
+    }
+
+    /// A precommitment for one more proof.
+    pub fn issue(&self) -> Precommitment<B> {
+        self.pre.clone()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::jolt_eei::layout::MemConfig;
+    use crate::mtable::NO_TABLE;
+
+    fn key(mode: ProgramMode, n_p: u32, w_f: u32, s_t: u64) -> ProgramKey {
+        let config = MemConfig {
+            max_input_size: 4096,
+            max_trusted_advice_size: s_t,
+            max_untrusted_advice_size: 4096,
+            max_output_size: 4096,
+            stack_size: 4096,
+            heap_size: 4096,
+            program_size: 4096,
+        };
+        ProgramKey {
+            mode,
+            image_digest: None,
+            program_commitment: None,
+            text_start: 0x8000_0000,
+            text_end: 0x8000_1000,
+            entry: 0x8000_0000,
+            config,
+            n_max: 20,
+            w_f,
+            j_g: 0,
+            r_pool: 0,
+            n_p,
+            ops: 0,
+        }
+    }
+
+    fn params(n: usize, backend: Backend) -> ProofParams {
+        ProofParams { n, l_ram: 20, l: NO_TABLE, lp: NO_TABLE, bitz: crate::bitz::Profile::SHIPPED, a_mode: 1, backend }
+    }
+
+    fn statement(c_t: bool, d_u: Option<u8>) -> JoltStatement {
+        JoltStatement { inputs: Vec::new(), outputs: Vec::new(), panic: false, trusted_advice: c_t.then_some([7; 32]), d_u }
+    }
+
+    /// Security review D, V3: the advice capacities are Jolt's 8-rounded s_U and s_T (J5.3, J14.4 D1), not the raw
+    /// maxima. Before the fix, a raw untrusted maximum of 4 (s_U = 8) refused d_U = 3, and a raw trusted maximum of 9
+    /// (s_T = 16) refused C_T.
+    #[test]
+    fn advice_capacities_are_rounded() {
+        let mut k = key(ProgramMode::Full, 0, 9, 9);
+        k.config.max_untrusted_advice_size = 4;
+        let backend = Backend::of(<crate::pcs::DefaultPcs as Pcs>::ID).unwrap();
+        let layout = SlotLayout::kind1::<crate::pcs::DefaultPcs>(&k, &params(20, backend), &statement(true, Some(3))).unwrap();
+        assert_eq!(layout.n_t, Some(7), "s_T = 16 bytes: 2^7 bits");
+        assert!(SlotLayout::kind1::<crate::pcs::DefaultPcs>(&k, &params(20, backend), &statement(false, Some(4))).is_err(), "d_U above log2 s_U = 3");
+    }
 }

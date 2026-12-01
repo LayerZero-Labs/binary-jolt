@@ -16,6 +16,8 @@ pinned ones (crates/binary-jolt/src/pcs_pins.rs).
 
 Output: pcs_sites_large.json (per_log_carriers 26, 27, 28; same fields as pcs_sites_base.json).
 """
+if not __debug__:
+    raise SystemExit("this script's checks are assert statements, which python -O removes: run it without -O")
 import hashlib
 import json
 import math

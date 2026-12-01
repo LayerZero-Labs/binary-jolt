@@ -53,8 +53,10 @@ Design choices this part applies:
   − 13, r₁, 23): the shapes of min(r₁, log₂ bits) up to 2^30 bits, then 2^13 folds up to 2^36 bits, so each
   instance's part of the proof stays near 150–160 KB up to n = 30. T_MAX = 23, with the single-proof κ₀ = 2^-97.82 at
   t = 23 for the shapes that reach it: the largest admitted shapes (43 full-set configurations at n = 29 and 88 at
-  n = 30) have a worst single-proof error of 2^-97.82 at n = 29 and 2^-97.81 at n = 30 (2^-98.81 at n = 28).
-  T_MAX = 22 would restore ≤ 2^-98.81 for about 128 KiB more proof at 2^36 bits and 256 KiB at 2^37; grinding cannot
+  n = 30) with one such instance have a single-proof error of 2^-97.82 at n = 29 and 2^-97.81 at n = 30; a layout with a
+  pair table and a large single table runs two, and the worst admitted layout has 2^-97.81 at n = 28 ((ℓ, ℓ′) =
+  (27, 28)), 2^-96.82 at n = 29 ((28, 29)) and 2^-96.81 at n = 30 ((29, 30)).
+  T_MAX = 22 would restore each κ₀ ≤ 2^-98.81 (the two-projection worst ≤ 2^-97.81) for about 128 KiB more proof at 2^36 bits and 256 KiB at 2^37; grinding cannot
   lower κ₀.
 
 ## C1. EEI: RV64IMAC
@@ -112,7 +114,10 @@ words (bound 2). A 32-bit instruction at 0xFFFE reads 0 as its upper half and ha
 **Public memory.** The initial state's public memory is a canonical sparse list of **at most 2^13 words**:
 aligned byte addresses, ascending, nonzero values, outside the two input windows and below 2^(L+3) bytes. A statement
 with a longer list is outside the EEI: prover and verifier reject it before the transcript starts, as a typed error (`exec::PUBLIC_MEMORY_WORDS` = 2^13, checked by `Init::eei` and by `Public::check` and `Statement::new` on the words
-outside the public input window). A non-canonical list is rejected inside the transcript by RAM Twist's verifier.
+outside the public input window). RAM Twist's verifier rejects, inside the transcript, a list that is not strictly
+ascending, reaches 2^L words or touches the private window (`twist::ram::canonical_public`); it accepts an explicit
+zero value, which leaves M0 unchanged but makes another statement digest (`Init::eei` never writes one, and the
+statement of an `Init` therefore never has one).
 With the public input window's 16 words, RAM Twist's public M0 then has at most 2^13 + 16 words (README 5.7). The
 cap is a constant of spec version `magnetar/rv64imac`, not a parameter-set field; the public-memory digest has the M
 extension's format and tag. The cap holds the data of ACT4's runnable self-checking ELFs (at most 6,762 nonzero data

@@ -132,10 +132,18 @@ slot binding requirement: every slot is bound before any challenge that depends 
 encoding or by an exchange right after its absorption. Those arguments are separate notes and are not part of this
 report: WHIR's is the adaptation note \path{docs/notes/binary-whir-adaptation.md}, with an independent review and a
 deep review; flock's is a soundness note with an independent review and a deep review, not part of this release; all
-were reviewed by AI agents, and bringing them into this report is open. WHIR and flock (slim, fast) bind a precommitted slot in the
+were reviewed by AI agents, and bringing them into this report is open. WHIR's per-slot extraction reads each committed
+word from the Merkle hash's query log: the Merkle trees are compiled as in BCS16, with Keccak-256 a random oracle
+visible to the extractor (collision resistance alone would not fix the word), the queries of whoever produced a
+precommitment included; a position whose path meets a digest with no logged preimage is completed by zero; and the hash bad event
+(a collision, or a first evaluation hitting a digest or root fixed before it without a logged preimage, roots
+introduced through the transcript included) is charged once over the trees' life, at most $3(Q_h+V)^2/2^{256}+H\cdot T/2^{256}$, beside
+the transcript's per-query bound and the statement-digest term (\path{docs/notes/binary-whir-backend.md}, Section~3.2).
+WHIR and flock (slim, fast) bind a precommitted slot in the
 first form: the out-of-domain points are derived from the commitment itself and a slot-local precommitment identity
 $I_S$ (backend id, profile, the slot's role, its size and row descriptor; never the slot id or the proof's layout, so
-one program commitment serves every trace size, with or without trusted advice, at any slot id; the slot binding is the
+one program commitment serves every trace size, with or without trusted advice, at any slot id the parameter set
+admits for its role (WHIR's per-role set admits J10.1's ids only); the slot binding is the
 seam's absorption of the precommitment in the per-proof transcript; J10.3). WHIR uses a transcript instance of its own
 over $I_S$ and the root; flock, two points from one random-oracle output over $I_S$ and
 the whole cap. The answers are part of the absorbed encoding, each priced by the backend's per-slot
@@ -154,8 +162,11 @@ ideal-permutation analysis of the duplex (Chiesa--Orr\`u 2025, Construction~3.3)
 The layout of $G$ (J10.2), every slot's size and row (J10.5), the program key and the backend byte are functions of
 the parameter-set identity, the program key digest and the statement, all absorbed before any message; the
 precommitments are absorbed (each bound as J10.3 requires) before the trace commitment, and the trace commitment
-before the first challenge. Hence two proofs under different backends, layouts, rows or program keys share no
-transcript state after the instance, and a proof verifies only under its own parameter set.
+before the first challenge. Hence two proofs whose statements differ in backend, layout, rows, PCS identity or
+program key share no transcript state after the instance, and a proof verifies only under a parameter set that
+derives the same identity for its layout. Two parameter sets can derive the same identity for some layouts: a
+trace-only layout has the same PCS identity under WHIR's default rate-$1/4$ set and its per-role set (J10.3), so such
+a proof verifies under both, while every layout with a precommitted slot has different identities under the two.
 \end{lemma}
 \begin{proof}
 The verifier recomputes the layout from its parameter set and statement (the placement rule is deterministic), takes
@@ -210,6 +221,27 @@ commitment's commit-time exchange and the opening at its row).
 
 \begin{center}\scriptsize\setlength{\tabcolsep}{3pt}
 \input{sections/gen-jolt-backends.tex}
+\end{center}
+
+\paragraph{WHIR's per-role parameter set R.} WHIR's default parameter set opens every slot at rate $1/4$. Its
+opt-in per-role parameter set R commits and opens the precommitted slots
+(program and trusted advice) at the certified rate-$1/16$ profile and every per-proof slot at rate $1/4$ (J10.3), so
+the row \texttt{whir-R} above reads its precommitted rows from the rate-$1/16$ export and its trace rows from the
+rate-$1/4$ export. R is not a batched opening: each slot is still opened alone, in layout order, by the per-slot
+protocol on its own certified row (J10.4), and no challenge, out-of-domain sample or query is shared between slots.
+The composition of this section therefore applies unchanged, each slot with the sites of its role's row; no site is
+added, no squeeze run spans two slots (each opening starts with a prover message), and no new lemma is needed. The
+rate is chosen from the slot's role only after the layout is validated against J10.1, so a per-proof slot is never at
+rate $1/16$. A layout with a precommitted slot binds its own protocol digest $\mathrm{protocol}_R$, a framed digest of
+WHIR's protocol digest and the per-role rule (J10.3); a layout without one (the trace alone) binds WHIR's protocol
+digest, so its statement digest and its proofs are those of the single-profile parameter set. A precommitment names
+its rate in its header and in its precommitment domain $I_S$, so a program or advice commitment made at rate $1/4$
+does not decode under R. The ledger recomputes $\mathrm{protocol}_R$ from WHIR's protocol digest and the rule, and
+gives each layout's opening sites (without the frontend; union with grinding, interactive sum, and the weakest squeeze
+run, every run at most $2^{-129}$ per query):
+
+\begin{center}\scriptsize\setlength{\tabcolsep}{3pt}
+\input{sections/gen-jolt-whir-r.tex}
 \end{center}
 
 \subsection{Theorem audit}

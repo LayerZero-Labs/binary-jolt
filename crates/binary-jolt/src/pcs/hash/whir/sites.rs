@@ -8,7 +8,8 @@
 //! - ring switch r″ (8 coordinates): 8ℓ₀ / |EF|; its λ over c = 2 claims: ℓ₀ / |EF| (Lemma O4″, §10.3);
 //! - fold s of a round (one variable, a line): (2ℓ_prev + E) / |EF| with BCGM26's line-MCA count (Thm 5, the line
 //!   case; Haböck ePrint 2025/2110) E = (m + ½)^7·n²/(3ρ^(3/2)) on the folded code (n = 2^(d−s), rate ρ), at
-//!   m = 20 (BCHKS25's ⌈√ρ/η⌉ at η = √ρ/20; m = 10, the least m the agreement admits, gives a smaller E). DKT26's
+//!   m = 20 (BCGM26's distance condition δ ≤ 1 − (1 + 1/(2m))√ρ holds at m = 20; m = 10, the least m the agreement
+//!   admits, gives a smaller E). DKT26's
 //!   sharper count is not used;
 //! - round i's OOD: C(ℓ_i, 2)·(2^μ_i − 1) / |EF|; its combination γ: ℓ_i·(t_i + 1) / |EF|;
 //! - a query phase on a codeword of rate 2^-R: (1.05·2^(-R/2))^t, after g bits of PoW (stratified, Lemma O3);
@@ -31,6 +32,10 @@ pub struct Code {
 }
 
 pub fn code(d: usize, mu: usize) -> PcsResult<Code> {
+    // The formula divides by √ρ₋, which is 0 for the constant code (2^μ = 1); no certified schedule prices one.
+    if mu == 0 {
+        return Err(PcsError::NotAdmitted(format!("RS[2^{d}, 1]: the Johnson list formula needs a dimension above 1")));
+    }
     let n = (d as f64).exp2();
     let k = (mu as f64).exp2();
     let rho = k / n;

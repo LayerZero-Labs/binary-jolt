@@ -10,8 +10,10 @@
 //!
 //! A compressed parcel is first expanded; binary-jolt's [`rvc::expand_rvc`] stands in for Jolt's
 //! `uncompress_instruction`. An external harness checks [`instruction`] against the pin on every 16-bit
-//! parcel and on 2^21 structured 32-bit words: the same parcels are accepted at load and at execution, and where
-//! the two expansions differ (Jolt turns HINTs into `addi x0, x0, 0`) both are instructions without effect.
+//! parcel and on 2^21 structured 32-bit words: the same parcels are accepted at load and at execution. Where the two
+//! expansions differ they have the same effect: Jolt turns HINTs into `addi x0, x0, 0` (both expansions are
+//! instructions without effect), and C.BEQZ/C.BNEZ compare rs1′ with x0 here (`beq rs1′, x0`) where Jolt writes
+//! `beq x0, rs1′` (equality is symmetric; the row's register fields differ, not its effect).
 
 use super::ext::CSRS;
 use crate::rom::rvc;

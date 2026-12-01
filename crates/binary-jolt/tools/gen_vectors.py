@@ -303,6 +303,7 @@ def main():
     head = subprocess.run(["git", "-C", ROOT, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
     data = dict(version=d.VERSION, reference_head=head, log_ram_words=L, input_segments=INPUT_SEGMENTS, manifest=MANIFEST,
                 w_fields=W_FIELDS, programs=programs, rom_rows=roms)
+    os.makedirs(os.path.dirname(os.path.abspath(OUT)), exist_ok=True)  # tests/data/ is not in the repository
     with open(OUT, "w") as fh:
         json.dump(data, fh)
     summary = [(p["name"], len(p["records"]), p["unsat"]["cycle"] if p["unsat"] else None,

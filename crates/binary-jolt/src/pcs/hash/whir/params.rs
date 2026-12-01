@@ -8,6 +8,10 @@
 //! - **Rate 1/16 ([`Sixteenth`], the optional smallest-proof profile, for multi-GPU nodes).** The same folds on a 16x codeword; t = 59, 39, 26, 20, 16, 13,
 //!   11 with g = 16, 15, 14, 11, 11, 13, 15: the same derivation (Plonky3's per-term query count at 129 bits with a
 //!   16-bit PoW budget, then the least PoW reaching 129), as WHIR review §5 derives it independently (W-P3).
+//! - **Per role ([`PerRole`], opt-in).** The precommitted slots (the program, trusted advice) at
+//!   rate 1/16, every per-proof slot (the trace) at rate 1/4, each slot still opened alone on its own certified row
+//!   (nothing is batched). A layout with no precommitted slot is exactly [`Quarter`]'s, protocol
+//!   digest included; a layout with one binds [`protocol_r`].
 //!
 //! Certified rows: 2^15 ..= 2^32 carriers: both sizes J1's `admits_n` asks for (N = 2^(n+1) and 2^(n+2)) at n = 22..30
 //! (W-P1), and the small program and advice slots of J3's layouts down to 2^15. Every key the prover or the verifier builds re-derives the schedule with Plonky3 and refuses it
@@ -16,10 +20,11 @@
 //! commitment OOD; W-I3, W-I4); the pin and the schedule are bound into the geometry identity.
 
 use super::field::Poly256;
-use crate::pcs::{PcsError, PcsIdentity, PcsResult};
+use crate::pcs::{Layout, Lifetime, PcsError, PcsIdentity, PcsResult, Role, SlotId, SlotSpec};
 use crate::statement::digest_framed;
 use p3_binary_field::Poly64;
-use p3_binary_pcs::whir::{BinaryWhirDomain, BinaryWhirProfile, BooleanWhirDeferredProof};
+use p3_binary_pcs::whir::{BinaryWhirDomain, BooleanWhirDeferredProof};
+pub(crate) use p3_binary_pcs::whir::BinaryWhirProfile;
 use p3_challenger::{FieldChallenger, GrindingChallenger};
 use p3_keccak::Keccak256Hash;
 use p3_merkle_tree::MerkleTreeMmcs;
@@ -58,7 +63,7 @@ pub const CERTIFIED_LOGS: std::ops::RangeInclusive<usize> = 15..=32;
 
 /// A WHIR schedule: log inverse rate R, first fold k0 dropping `first_reduction` domain bits, later folds `fold`
 /// dropping one, the query PoW budget, and the pinned query phases (rounds 1.., then the final one) as (t, g).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Profile {
     pub tag: &'static str,
     pub log_inv_rate: usize,
@@ -99,16 +104,112 @@ impl Profile {
     }
 }
 
-/// A parameter set at the type level: the backend is `BinaryWhir<P>`.
+/// A parameter set at the type level: the backend is `BinaryWhir<P>`. A set gives every slot one profile unless it
+/// overrides [`WhirProfile::profile_for`]; such a set reads the slots' roles, so it validates the layout first
+/// ([`WhirProfile::validate`]) and names its rule in its protocol digest ([`WhirProfile::protocol`]).
 pub trait WhirProfile: Send + Sync + 'static {
+    /// The set's base profile: every slot's, unless [`WhirProfile::profile_for`] says otherwise.
     const PROFILE: Profile;
+
+    /// Checks a layout before any slot's profile is chosen. A uniform set has nothing to check.
+    fn validate(_layout: &Layout) -> PcsResult<()> {
+        Ok(())
+    }
+
+    /// The profile of a slot of a validated layout.
+    fn profile_for(_spec: &SlotSpec) -> Profile {
+        Self::PROFILE
+    }
+
+    /// The protocol digest of a validated layout.
+    fn protocol(_layout: &Layout) -> [u8; 32] {
+        protocol_identity()
+    }
 }
 
-/// Rate 1/4, the default hash backend's set.
+/// Rate 1/4 for every slot.
 #[derive(Clone, Copy, Debug)]
 pub struct Quarter;
 impl WhirProfile for Quarter {
     const PROFILE: Profile = Profile::QUARTER;
+}
+
+/// Per-role rates, an opt-in set (`pcs::hash::PerRoleHash`, or the feature `whir-per-role`): the precommitted slots,
+/// the program (Preprocessed) and trusted advice (Trusted), at [`Profile::SIXTEENTH`], every per-proof slot at
+/// [`Profile::QUARTER`]. Nothing is batched: each slot is opened alone, in layout order, on its own certified row, so
+/// the per-slot argument applies to each opening and the errors add (one independent opening per slot).
+///
+/// The rate follows the role, so the layout is checked against J10.1 first ([`validate_slots`]). A layout with no
+/// precommitted slot (the trace alone) is [`Quarter`]'s, rows and protocol digest included, so its proofs and its
+/// statement digest are unchanged; a layout with a precommitted slot binds [`protocol_r`].
+#[derive(Clone, Copy, Debug)]
+pub struct PerRole;
+impl WhirProfile for PerRole {
+    const PROFILE: Profile = Profile::QUARTER;
+
+    fn validate(layout: &Layout) -> PcsResult<()> {
+        validate_slots(layout)
+    }
+
+    fn profile_for(spec: &SlotSpec) -> Profile {
+        if spec.lifetime == Lifetime::Proof {
+            Profile::QUARTER
+        } else {
+            Profile::SIXTEENTH
+        }
+    }
+
+    fn protocol(layout: &Layout) -> [u8; 32] {
+        if layout.slots().iter().any(|s| s.lifetime != Lifetime::Proof) {
+            protocol_r()
+        } else {
+            protocol_identity()
+        }
+    }
+}
+
+/// [`PerRole`]'s rule, bound into [`protocol_r`].
+pub const PER_ROLE_RULE: &[u8] = b"per-role profiles after J10.1 validation: Program (Preprocessed) and TrustedAdvice (Trusted) slots at r4-k6-d4-f4-pow16-b129 (rate 1/16), every per-proof slot at r2-k6-d4-f4-pow16-b129 (rate 1/4); each slot opened alone in layout order; a layout with no precommitted slot runs under the base protocol digest";
+
+/// The protocol digest of a [`PerRole`] layout with a precommitted slot: the base protocol and the per-role rule.
+pub fn protocol_r() -> [u8; 32] {
+    digest_framed(b"magnetar/pcs/binary-whir/protocol-r", &[&protocol_identity(), PER_ROLE_RULE])
+}
+
+/// J10.1's slots, checked before a per-role set reads any role: every slot is one of the three, (program: id 2,
+/// Program, Preprocessed), (trusted advice: id 1, TrustedAdvice, Trusted), (trace: id 0, Trace, Proof), in J10.1's
+/// order (program, trusted advice, trace), and a layout of more than one slot has the trace. A one-slot layout of the
+/// program or of trusted advice is admitted: it is the layout a precommitment is made under.
+pub fn validate_slots(layout: &Layout) -> PcsResult<()> {
+    const J10_1: [(SlotId, Role, Lifetime); 3] = [
+        (SlotId(2), Role::Program, Lifetime::Preprocessed),
+        (SlotId(1), Role::TrustedAdvice, Lifetime::Trusted),
+        (SlotId(0), Role::Trace, Lifetime::Proof),
+    ];
+    let slots = layout.slots();
+    if slots.is_empty() {
+        return Err(PcsError::NotAdmitted("an empty layout".into()));
+    }
+    let mut last = None;
+    for spec in slots {
+        let rank = J10_1
+            .iter()
+            .position(|&(id, role, lifetime)| (id, role, lifetime) == (spec.id, spec.role, spec.lifetime))
+            .ok_or_else(|| {
+                PcsError::NotAdmitted(format!(
+                    "slot {} ({:?}, {:?}) is not one of J10.1's slots",
+                    spec.id.0, spec.role, spec.lifetime
+                ))
+            })?;
+        if last.is_some_and(|l| rank <= l) {
+            return Err(PcsError::NotAdmitted(format!("slot {} is out of J10.1's order", spec.id.0)));
+        }
+        last = Some(rank);
+    }
+    if slots.len() > 1 && !slots.iter().any(|s| s.role == Role::Trace) {
+        return Err(PcsError::NotAdmitted("a layout of several slots without the trace".into()));
+    }
+    Ok(())
 }
 
 /// Rate 1/16, the optional smallest-proof set (multi-GPU nodes).
@@ -125,14 +226,22 @@ pub fn derive<C>(log: usize, profile: Profile) -> PcsResult<WhirConfig<EF, F, C>
 where
     C: FieldChallenger<F> + GrindingChallenger<Witness = F>,
 {
+    derive_from(log, profile, profile.binary_profile())
+}
+
+/// [`derive`] with the derivation given apart from the certified profile it is checked against: the tests reach the
+/// pin comparison through it with a derivation that drifts (another profile is refused before the comparison).
+pub(crate) fn derive_from<C>(log: usize, profile: Profile, derivation: BinaryWhirProfile) -> PcsResult<WhirConfig<EF, F, C>>
+where
+    C: FieldChallenger<F> + GrindingChallenger<Witness = F>,
+{
     if !Profile::CERTIFIED.contains(&profile) {
         return Err(PcsError::NotAdmitted(format!("binary WHIR profile {} is not certified", profile.tag)));
     }
     if !CERTIFIED_LOGS.contains(&log) {
         return Err(PcsError::NotAdmitted(format!("binary WHIR has no certified row for 2^{log} carriers")));
     }
-    let config = profile
-        .binary_profile()
+    let config = derivation
         .config::<EF, F, C, _>(log + 1, &Domain::default())
         .map_err(|e| PcsError::Setup(format!("WHIR schedule: {e}")))?
         .without_commitment_ood();
@@ -214,7 +323,7 @@ impl Geometry {
             config.terminal().pow_bits,
             config.final_sumcheck_rounds()
         );
-        Ok(Geometry {
+        Geometry {
             log,
             profile,
             words_log: log + 1,
@@ -225,7 +334,32 @@ impl Geometry {
             final_vars: config.final_sumcheck_rounds(),
             folding_pow,
             schedule,
-        })
+        }
+        .admitted()
+    }
+
+    /// Every key's check of the whole derived schedule, not only its query phases (the pin): the shape the site table
+    /// prices (folds [k₀, k, …, k] with the profile's first fold and fold, round i's codeword at log inverse rate
+    /// R₀ + k₀ − d₀ then k − 1 more per round, d₀ the first fold's domain reduction, and the variables the folds leave,
+    /// 3 to 6, sent in the clear), and every Fiat–Shamir site of the row at most 2^-128 per query ([`super::sites`]).
+    /// A derivation that drifts in any of these is refused here, at key construction, not only by the tests.
+    pub(crate) fn admitted(self) -> PcsResult<Self> {
+        let p = self.profile;
+        let folds = self.folds.len() == self.rounds.len() + 1
+            && self.folds.first() == Some(&p.first_fold)
+            && self.folds[1..].iter().all(|&k| k == p.fold);
+        let mut rate = p.log_inv_rate + p.first_fold - p.first_reduction;
+        let mut rates = true;
+        for round in &self.rounds {
+            rates &= round.log_inv_rate == rate;
+            rate += p.fold - 1;
+        }
+        let left = self.words_log.checked_sub(self.folds.iter().sum());
+        if !(folds && rates && left == Some(self.final_vars) && (3..=6).contains(&self.final_vars)) {
+            return Err(PcsError::Setup(format!("binary WHIR 2^{}: the derived schedule ({}) is not the certified shape", self.log, self.schedule)));
+        }
+        super::sites::sites(&self)?;
+        Ok(self)
     }
 
     /// Bit variables: log + 7 (Mosaic's n_G).
@@ -274,4 +408,14 @@ pub fn protocol_identity() -> [u8; 32] {
             b"sites: folds priced by BCGM26's line-MCA count at m = 20 (W-P2)",
         ],
     )
+}
+
+/// Plonky3's configuration at any size, without the certified-range and pin checks: only for the oracle tests, which
+/// run the library's code at sizes below the certified rows.
+#[cfg(test)]
+pub(crate) fn derive_any<C>(log: usize, profile: Profile) -> WhirConfig<EF, F, C>
+where
+    C: FieldChallenger<F> + GrindingChallenger<Witness = F>,
+{
+    profile.binary_profile().config::<EF, F, C, _>(log + 1, &Domain::default()).expect("a WHIR schedule").without_commitment_ood()
 }

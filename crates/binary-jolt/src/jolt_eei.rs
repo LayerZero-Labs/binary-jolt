@@ -89,11 +89,14 @@ impl Program {
     /// A machine at the entry point with the fixture in the device and on the advice tape (`create_emulator`'s
     /// size checks; the tape's read position starts at 0, `AdviceTape::from_bytes`).
     pub fn machine(&self, fixture: &Fixture) -> Result<Machine<'_>, String> {
+        // The capacities s_in, s_T, s_U: the maxima rounded up to 8, as Jolt's `create_emulator` under the SDK's rounded
+        // `MemoryConfig` (J7.1's "J2 fix", J14.4 D1).
         let c = &self.config;
+        let round8 = |x: u64| x.div_ceil(8) * 8;
         for (name, len, max) in [
-            ("input", fixture.input.len(), c.max_input_size),
-            ("trusted advice", fixture.trusted_advice.len(), c.max_trusted_advice_size),
-            ("untrusted advice", fixture.untrusted_advice.len(), c.max_untrusted_advice_size),
+            ("input", fixture.input.len(), round8(c.max_input_size)),
+            ("trusted advice", fixture.trusted_advice.len(), round8(c.max_trusted_advice_size)),
+            ("untrusted advice", fixture.untrusted_advice.len(), round8(c.max_untrusted_advice_size)),
         ] {
             if len as u64 > max {
                 return Err(format!("{name} too long: {len} bytes, max {max}"));

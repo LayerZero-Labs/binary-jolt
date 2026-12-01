@@ -149,6 +149,30 @@ pub fn security_config(kind: ProfileKind, m: usize) -> Result<LigeritoSecurityCo
     Ok(sec)
 }
 
+/// The certified rows: per line the profile (`slim`, `fast`, `ud`), log2 carriers and the SHA-256 of the row's
+/// descriptor ([`SlotRow::descriptor`]), as the site checker certified them (`rows.pins`).
+const ROW_PINS: &str = include_str!("rows.pins");
+
+/// The row of `kind` at 2^log carriers is a certified one: `descriptor` hashes to its line of `rows.pins`.
+pub fn check_row_pin(kind: ProfileKind, log: u32, descriptor: &[u8]) -> Result<(), String> {
+    use sha2::Digest;
+    let name = match kind {
+        ProfileKind::Slim => "slim",
+        ProfileKind::Fast => "fast",
+        ProfileKind::Ud => "ud",
+    };
+    let digest: String = sha2::Sha256::digest(descriptor).iter().map(|b| format!("{b:02x}")).collect();
+    let pin = ROW_PINS.lines().filter(|l| !l.is_empty() && !l.starts_with('#')).find_map(|l| {
+        let f: Vec<&str> = l.split_whitespace().collect();
+        (f.len() == 3 && f[0] == name && f[1].parse::<u32>().ok() == Some(log)).then_some(f[2])
+    });
+    match pin {
+        Some(pin) if pin == digest => Ok(()),
+        Some(_) => Err(format!("the {} row for 2^{log} carriers is not its certified (pinned) row", kind.name())),
+        None => Err(format!("no certified {} row for 2^{log} carriers", kind.name())),
+    }
+}
+
 /// One slot's certified row: Flock's commitment parameters, the Ligerito ladder for the prover and the verifier, the
 /// L0 cap depth and the transport's grinding.
 #[derive(Clone, Debug)]
@@ -195,6 +219,9 @@ impl SlotRow {
         if !super::schedule::every_grind_has_bits(&super::schedule::opening(&row, if row.f1 { 2 } else { 0 })) {
             return Err("a zero-bit proof of work in the schedule".into());
         }
+        // The certified row, not merely the derived one: both keys are built from rows that pass this check (the `Pcs`
+        // contract), so a drift of the derivation fails here instead of yielding a new identity.
+        check_row_pin(kind, log_carriers, &row.descriptor()?)?;
         Ok(row)
     }
 

@@ -721,7 +721,7 @@ const DEEP_TABLE_BYTES: usize = 8 << 30;
 /// The deepest store of a broadcast batch ([`batch_depth`]).
 const DEEP_MAX: usize = 4;
 
-/// A test's batch depth for the broadcast stages run on its thread (`None`: [`batch_depth`]'s choice).
+// A test's batch depth for the broadcast stages run on its thread (`None`: [`batch_depth`]'s choice).
 #[cfg(test)]
 thread_local!(pub(crate) static DEPTH_OVERRIDE: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) });
 
@@ -735,7 +735,7 @@ fn depth_override() -> Option<usize> {
     *ENV.get_or_init(|| std::env::var("BINARY_JOLT_DL_BATCH_DEPTH").ok().and_then(|v| v.trim().parse().ok()))
 }
 
-/// A test's grid depth for the broadcast stages run on its thread (`Some(0)`: off; `None`: [`grid_depth`]'s choice).
+// A test's grid depth for the broadcast stages run on its thread (`Some(0)`: off; `None`: [`grid_depth`]'s choice).
 #[cfg(test)]
 thread_local!(pub(crate) static GRID_OVERRIDE: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) });
 
@@ -2158,4 +2158,22 @@ pub fn verify_bitwise<V: VerifierTr>(tr: &mut V, c: &Circuit, seg: Segment, clai
     Ok(StageOut {
         claims: vec![Claim { poly: Poly::Virtual(bw.x_seg), point: pt.clone(), value: v[0] }, Claim { poly: Poly::Virtual(bw.y_seg), point: pt, value: v[1] }],
     })
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// [`batch_depth`]'s automatic choice at the [`DEEP_TABLE_BYTES`] threshold (no override on this thread or in the
+    /// environment): a 5 GiB table (width 40 at 2^23 positions) is stored at depth 1, a 10 GiB one (width 80) one
+    /// challenge deeper at 5 GiB, and the depth stops at [`DEEP_MAX`] (width 32 at m = 29: 16 GiB stored).
+    #[test]
+    fn batch_depth_follows_the_table_threshold() {
+        if depth_override().is_some() {
+            eprintln!("BINARY_JOLT_DL_BATCH_DEPTH set: skipping the automatic depth test");
+            return;
+        }
+        assert_eq!(batch_depth(40, 24), 1);
+        assert_eq!(batch_depth(80, 24), 2);
+        assert_eq!(batch_depth(32, 29), DEEP_MAX);
+    }
 }

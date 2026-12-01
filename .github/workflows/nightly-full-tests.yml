@@ -1,12 +1,9 @@
 name: Nightly full tests
 
-# Each night, run the full test pass on main's head, even when it already passed (the merge queue tests every head it
-# merges). The run is also what keeps the build cache current: full-tests.yml saves its cache only on main, and the
-# merge queue's refs cannot save one that later queue runs could read, so this nightly run on main is the only writer
-# of the cache that queue runs restore.
+# Run the full test pass on main every night and refresh its build cache. The merge queue can skip the suite.
 #
 # The pass is dispatched rather than run here, so it runs main's own full-tests.yml, which reports the result in a
-# tracking issue (nightly=true). A head that already passed (in the merge queue or a dispatch) closes that issue first.
+# tracking issue (nightly=true). A successful previous dispatch on this head closes that issue first.
 
 on:
   schedule:
@@ -34,7 +31,7 @@ jobs:
         run: |
           sha="$(gh api "repos/$REPO/branches/$BRANCH" --jq .commit.sha)"
           passed="$(gh api "repos/$REPO/actions/workflows/full-tests.yml/runs?head_sha=$sha&status=success&per_page=100" \
-            --jq '[.workflow_runs[] | select(.event == "merge_group" or .event == "workflow_dispatch")] | first | .html_url // empty')"
+            --jq '[.workflow_runs[] | select(.event == "workflow_dispatch")] | first | .html_url // empty')"
           if [ -n "$passed" ]; then
             echo "$BRANCH at $sha already passed the full test pass: $passed"
             # The title that full-tests.yml gives the tracking issue.

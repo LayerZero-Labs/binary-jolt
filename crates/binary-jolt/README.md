@@ -2,7 +2,7 @@
 
 The binary-jolt packed frontend implements `specs/binary-jolt` from execution to the single PCS word claim. It is experimental and non-admitted, and it carries no security claim of its own; the security report is `docs/security`.
 
-This crate is its own Cargo workspace root. It keeps copies of the root `[patch]` sections, so binary-jolt and Akita resolve to one `jolt-field`/`jolt-transcript` identity, and it has its own lockfile, seeded from the root lock. The root workspace, its Jolt crates and its Akita pin are unchanged.
+This crate is its own Cargo workspace root, with its own lockfile and its own Akita pin (`Cargo.toml`). Its `[patch]` of the Jolt Git source points `jolt-field`, `jolt-poly` and `jolt-transcript` at the path crates beside it, so binary-jolt and Akita resolve to one `jolt-field`/`jolt-transcript` identity. The root workspace holds only the Jolt crates binary-jolt builds on; it has no Akita dependency and no `[patch]` of the Jolt Git source.
 
 ## Modules and the specification
 
@@ -59,7 +59,7 @@ Every reduction has an independent dense oracle, wrong-input and tampered-proof 
 ## End-to-end proofs (feature `pcs-akita`, the base protocol)
 
 PCS backends are features, all on by default: `pcs-akita`, `pcs-whir` (binary WHIR) and `pcs-flock` (flock). Exactly one `default-pcs-*` feature names the default backend, `pcs::DefaultPcs`:
-`default-pcs-whir`, binary WHIR at rate 1/4; switching it is one feature, e.g.
+`default-pcs-whir`, binary WHIR at rate 1/4 (the opt-in feature `whir-per-role` commits and opens the precommitted slots at rate 1/16); switching it is one feature, e.g.
 `--no-default-features --features pcs-akita,pcs-whir,pcs-flock,default-pcs-akita`, and a proof may name another
 backend at run time (`pcs::dispatch`). The RV64IMAC protocol below proves with Akita (`pcs::Rv64imacPcs`) whatever the default: `e2e_bench`
 without `--pcs` is Akita's RV64IMAC-protocol proof under every default (`tests/e2e_bench_rv64imac.rs`), and it refuses `--pcs` naming

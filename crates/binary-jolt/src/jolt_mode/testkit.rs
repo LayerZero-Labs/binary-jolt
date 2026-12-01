@@ -22,6 +22,33 @@ use crate::jolt_mode::trace::{CpuWitness, TraceJ};
 use crate::jolt_mode::types::{MWitness, PublicJ, WitnessJ};
 use crate::witness::Planes;
 
+/// Read a corpus entry. Older exported entries keep the fixture files beside the ELF.
+#[cfg(test)]
+pub(super) fn read_guest(
+    dir: &std::path::Path,
+    fixture: Option<&std::path::Path>,
+) -> (Vec<u8>, MemConfig, crate::jolt_eei::Fixture) {
+    let elf = std::fs::read(dir.join("program.elf")).unwrap();
+    let json = std::fs::read(dir.join("program.json")).unwrap();
+    let image = crate::jolt_eei::image::Image::parse(&elf).unwrap();
+    let config = MemConfig::from_program_json(&json, image.program_size()).unwrap();
+    let nested = dir.join("fixture");
+    let fixture_dir = fixture.unwrap_or_else(|| if nested.is_dir() { &nested } else { dir });
+    let fixture = crate::jolt_eei::Fixture::read(fixture_dir).unwrap();
+    (elf, config, fixture)
+}
+
+#[cfg(test)]
+pub(super) fn corpus_guest(name: &str) -> (Vec<u8>, MemConfig, crate::jolt_eei::Fixture) {
+    use std::path::PathBuf;
+
+    let corpus = std::env::var_os("BINARY_JOLT_EXTERNAL_GUESTS").map_or_else(
+        || PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/jolt-guests"),
+        PathBuf::from,
+    );
+    read_guest(&corpus.join(name), None)
+}
+
 /// Owned parts of a kind-1 public input and witness for stage tests: every lane's part, with placeholder values
 /// where a test does not need the real one. Until J4k's circuits and J4x's executor land, [`Parts::from_rv64imac`] takes
 /// the circuits and the CPU and M witnesses from the RV64IMAC protocol's honest fixture (`crate::testkit`): the M block's and the

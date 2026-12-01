@@ -28,6 +28,8 @@ operations, bignum-mul's design C l = 8, l' = n - 2, divrem's l = n - 2), each w
 Output: ledger-rv64imac-large.json. Asserts: every listed shape has all runs within the per-query target, and every
 admitted shape's carrier count has a row.
 """
+if not __debug__:
+    raise SystemExit("this script's checks are assert statements, which python -O removes: run it without -O")
 import json
 import os
 import re

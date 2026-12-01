@@ -10,12 +10,20 @@ Jolt
   https://github.com/a16z/jolt, commit 92688c2d4618a84e2012cc72c1c46fc2bb1b587b
   Copyright (c) a16z 2023. Copyright (c) a16z. Copyright (c) Microsoft Corporation.
   Licensed under the MIT License or the Apache License, Version 2.0, at your discretion; some crates (among them
-  tracer, jolt-sdk, jolt-platform and jolt-inlines/*) declare the MIT License only.
+  tracer, jolt-platform and jolt-inlines/*) declare the MIT License only.
   tracer/ is derived from riscv-rust: MIT License, Copyright (c) 2020 Takahiro (tracer/LICENSE, kept).
   From Jolt's README: "certain portions of the Jolt codebase are modifications or ports of third party code, as
   indicated in the applicable code headers for such code or in the copyright attribution notices we have included
   in the directories for such code." Those headers and notices are kept.
   The files changed from Jolt are listed in MODIFICATIONS.md.
+
+------------------------------------------------------------------------------------------------------------------
+Jolt guest programs (tests/fixtures/jolt-guests)
+  Built from Jolt's examples at commit 44a878f0748ccb176064312794d95440f525a180, the commit of the third-party/jolt
+  git submodule (https://github.com/a16z/jolt; the submodule is not part of this repository's tree). Jolt's
+  copyright and licence are as above. The ELF files also contain compiled code of the crates and C libraries the
+  examples link (Rust's standard library, Jolt's guest SDK, ZeroOS (Apache-2.0), and for some guests musl and
+  libsecp256k1), each under its own licence.
 
 ------------------------------------------------------------------------------------------------------------------
 Flock (third-party/flock)
@@ -37,7 +45,8 @@ Plonky3 (third-party/plonky3-0d803737)
 ------------------------------------------------------------------------------------------------------------------
 Code adapted inside binary-jolt's own sources (each file carries the upstream notice):
   - BitZ-pcs, https://github.com/albert-garreta/BitZ-pcs, commit 318ea393d124a933e64b69a8bea0c0c4d91add0a
-    MIT License, Copyright (c) 2026 The BitZ authors: parts of the projection-prime sampler.
+    MIT License, Copyright (c) 2026 The BitZ authors: parts of crates/binary-jolt/src/bitz/ (the integer folds,
+    the batched grand-product GKR prover and the projection-prime sampler; the licence text is in prime.rs).
   - Binius64, https://github.com/binius-zk/binius64, commits 19b8f6fe9c09df4e8e19574573007d11fe47b2d9 and
     ce21fc8910d61f57593e99a3f1e01fe579002639, used under either of its licences (Apache-2.0 OR MIT):
     Copyright (c) 2025 The Binius Developers; Copyright (c) 2025 Irreducible, Inc.: GF(2^128) constants and the
@@ -46,10 +55,12 @@ Code adapted inside binary-jolt's own sources (each file carries the upstream no
 
 ------------------------------------------------------------------------------------------------------------------
 Akita (crates/binary-jolt/src/akita_catalog)
-  https://github.com/LayerZero-Labs/akita, crates/akita-pcs/examples/binary_source_full_size/
-  catalog.rs, claims.rs, config.rs and native_catalog.rs are copied unchanged from an unpublished development
-  revision of that example. Commit a60a0ade86791a719dbb2d15625e029ff606958e (branch `experimental`), which
-  binary-jolt depends on, has the same config.rs and later versions of the other three.
+  https://github.com/LayerZero-Labs/akita, crates/akita-pcs/examples/binary_full_size/ (formerly
+  binary_source_full_size/)
+  catalog.rs, claims.rs, config.rs and native_catalog.rs derive from that example: copied from an unpublished
+  development revision, then adapted to the `binary` module names and word-claim API of commit
+  90af197f0671d5ddbfaa531597d8a8b66048734e (branch `experimental`), which binary-jolt depends on. That
+  commit's example is generic over the root field; these copies keep the P128 configuration.
   Copyright (c) 2025 a16z. Licensed under the MIT License or the Apache License, Version 2.0, at your option; the
   licence texts are in LICENSE-MIT and LICENSE-APACHE at the root of this repository.
 

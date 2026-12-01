@@ -1310,7 +1310,7 @@ fn run_rounds<P: crate::protocol::ProverTr + ?Sized, L: Source>(
         }
         let t_b = std::time::Instant::now();
         // The next round's s1, as the next iteration derives it.
-        let s1_next = || claims.is_none() || pi.iter().zip(tau).any(|(&p, t)| (p * t[i + 1]).inverse().is_none());
+        let s1_next = || claims.is_none() || pi.iter().zip(tau).any(|(&p, t)| p == zero() || t[i + 1] == zero());
         if i + 1 == virt && i + 1 < n {
             // Materialize the first stored level directly, with its round's message per segment.
             let s1n = s1_next();

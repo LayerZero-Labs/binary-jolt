@@ -154,7 +154,7 @@ b = ⌈log2 L⌉ unless stated; "fresh" = something is absorbed right before the
 | DL-A | γ | 21 claims (1 + 20 at L = 20) | **1 + L + 2**: the ramaddr Z_b, the L ramaddr leaves (once, below), acc_ld and acc_st from RAM Twist step 1 (J6.3; no CPU row reads them, so Spartan makes no claim on them): 27 at L = 24, 31 at L = 28 | 1 | 0 | unchanged (κ run: `ld` and `store` lie in rom0, J9.1, and memory_access is already a DL-A source, so no new κ) | A, B |
 | DL-C | γ | 23 claims | **26** (5 Z_b + 3 × 7 leaves) | 1 | 0 | unchanged | A |
 | PCS | slot binding (J10.3) | — | Akita: none. WHIR: one **"precommitment OOD" site per precommitted slot** (z from a transcript instance of its own, `magnetar/pcs/binary-whir/precommitment-ood`, over (I_S, root), I_S J10.3's slot-local precommitment domain, without the slot id; ã in the encoding; proved in the opening as ring-switch claim 2), and the trace's commit-time OOD sample. flock slim/fast: one **"precommitment OOD" site per precommitted slot** (two K points from one RO output over (I_S, the whole cap), I_S = `magnetar/pcs/flock/precommitted-slot-v2` over backend, profile, role, size, row descriptor; 32 B of answers in the encoding; a union over RO queries, ≤ 2^-235.8 per query), and D1's samples for the trace; flock P-UD: none | per backend (each OOD term at the slot's row) | per the backend's plan | the commitment itself (precommitments: the RO over the commitment); right after the commitment (per-proof) | B (J10), J7 |
-| PCS | the openings | one Akita opening | **one per slot under every backend** (J10.4), each with its row's sites from the backend's table; a batched multi-slot opening is NotAdmitted (J10.4) | per backend | per plan | each opening absorbs its descriptor first | B (J10) |
+| PCS | the openings | one Akita opening | **one per slot under every backend** (J10.4), each with its row's sites from the backend's table; a batched multi-slot opening is NotAdmitted (J10.4) | per backend | per plan | Akita: each opening absorbs its instance descriptor first; WHIR, flock: no separate descriptor, the row, commitment and claim are already absorbed (J10.4); each opening starts with its ring-switch message (flock: after its two fixed labels) | B (J10) |
 
 **The two new runs.** J6.5 draws ρ_z and then the read batching γ back to back (nothing absorbed between), so they are
 one squeeze run of loss n + 1, and **ρ_z grinds ⌈log2(n + 1)⌉ bits** (one more than ⌈log2 n⌉ when n is a power of
@@ -205,8 +205,8 @@ Every γ and α site has loss 1 whatever its element count, so these counts chan
 transcript's lengths and the census.
 
 **Why every new site meets the target.** Every round site has loss 2 (degree 2) or 3 (degree 3) with 1 or 2 grinding
-bits: rate exactly 2^-128 or 2^-128 · 3/4. Every batching coefficient (α, γ, μ, σ) has loss 1 with 0 bits, alone in its
-run or in a run whose gate covers the run's total (the tree σ-γ runs: loss 2, gate 1; ρ_z-γ: loss n + 1, gate
+bits: rate exactly 2^-128 or 2^-128 · 3/4. Every batching coefficient (α, γ, μ, σ) has loss 1, with 0 bits (σ: 1 bit), alone in its
+run or in a run whose gate covers the run's total (the tree σ-γ runs: loss 2, gate 1, σ's bit; ρ_z-γ: loss n + 1, gate
 ⌈log2(n + 1)⌉; (r_f, r_o)-β: loss v + 7, gate ⌈log2(v + 7)⌉). The point sites (ρ_z, the final-RAM point) are multilinear identity tests with loss equal to their
 coordinate count and ⌈log2⌉ of it in grinding. No new kind of site is added: every row of the table is an existing
 kind of fiat-shamir.md with its existing rule; J13.4's ledger checks each exactly.
@@ -228,8 +228,12 @@ to 2^18 carriers for the PCS only). With M operations BitZ's κ₀ dominates as 
 **Census (implementation).** `crates/binary-jolt/tests/fs_census_jolt.rs` transcribes the ledger: w_f address rounds, D_S, μ's 4 elements and
 the boundary's coordinates, the claim counts above (Mosaic, DL-A, DL-C, Shout, the slots), the per-slot Mosaics over
 the logical sizes, L, the register Twist's 7 rounds, ρ_z with its gate and γ's 4 elements, (r_f, r_o) with its gate and
-β's 3 elements, the second RAM tree with its leaf values sent once; and checks the implemented verifier site by
-site against the **census data** (a test obligation, J16). The data is `ledger-jolt-census.json`,
+β's 3 elements, the second RAM tree with its leaf values sent once. At this revision it replays the **census data**
+through the recorder (`Recorder<Replay>`: the data's own draws, messages and grinding) and checks the data's runs, the
+recorder and the comparison's fault detection; recording the implemented kind-1 verifier site by site against the
+data (`jolt_mode::sites::{compare, check_runs}` around `jolt_mode::frontend::verify`) is still a test obligation
+(J16). A round message is the compressed polynomial over both fields (`sites::round_words`: d words; fpcheck's F_p
+rounds included, `fpcheck::verify`). The data is `ledger-jolt-census.json`,
 whose sha256 `ledger-jolt.json` records under "census". **Its coverage, exactly** (`census_specs`) is 29 cases. The
 first 28 are each for P = 0 without U and for the full set at
 ℓ = max(8, n − 6) (ℓ ≥ L_MIN = 8, `mtable::L_MIN`) with the shape's U, at ℓ′ = 0:
@@ -258,7 +262,7 @@ against "claim_lists": the producing stage of the claim behind each γ, α and V
 
 `docs/security/artifacts/ledger_jolt.py` (output `ledger-jolt.json`,
 `ledger-jolt-census.json`, `sections/gen-jolt-totals.tex`, `sections/gen-jolt-headline.tex`,
-`sections/gen-jolt-backends.tex`) imports `ledger_rv64imac.py` unchanged and:
+`sections/gen-jolt-backends.tex`, `sections/gen-jolt-whir-r.tex`) imports `ledger_rv64imac.py` unchanged and:
 - builds kind 1's sites from the RV64IMAC protocol's: Shout's w_f rounds and D_S tree, Next's μ and boundary, Mosaic's α and n_G (the
   J10.2 layout, without PI), L with the RAM group's two trees, the per-slot Mosaics over the logical slot sizes, and
   (with `registry`) A's sites of J6.5 and J8.4 and the kind-1 claim counts of J13.3 (`mosaic_cpu`, DL-A's 1 + L + 2,
@@ -299,8 +303,10 @@ against "claim_lists": the producing stage of the claim behind each γ, α and V
   (≤ 2^-235.8 per RO query; none for P-UD). For the two shapes above at 22 ≤ n ≤ 30 the ledger instantiates
   every backend per slot (trace,
   program, trusted advice on their raised rows), marks a layout `NotAdmitted` when a slot has no row, and reports
-  the frontend plus the openings (`ledger-jolt.json` "shapes"/"backends", `gen-jolt-backends.tex`). Under every
-  backend the openings are one per slot (J10.4); a batched multi-slot opening is NotAdmitted until its theorem and
+  the frontend plus the openings (`ledger-jolt.json` "shapes"/"backends", `gen-jolt-backends.tex`). WHIR's
+  opt-in per-role set (J10.3) is the backend entry `whir-R`, rate 1/16's precommitted rows with rate 1/4's trace rows;
+  its layouts' opening totals and protocol_R are `ledger-jolt.json` "whir_R" and `gen-jolt-whir-r.tex` (J10.5). Under
+  every backend the openings are one per slot (J10.4); a batched multi-slot opening is NotAdmitted until its theorem and
   per-layout site table exist. No frontend
   site depends on the backend (J10.4's logical sizes): the frontend figures above hold for all three.
 

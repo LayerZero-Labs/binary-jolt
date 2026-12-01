@@ -13,7 +13,9 @@ one sign pattern per support:
  |\Sfam|=\sum_{j=0}^{46}\binom{162}{j}=107268495235892251993000716928106195079952,
 \]
 so $\log_2|\Sfam|=136.30027830\ldots$
-Multilinear extensions use little-endian variables; $\eq(x,y)=\prod_i(x_iy_i+(1+x_i)(1+y_i))$.
+Multilinear extensions use little-endian variables; $\eq(x,y)=\prod_i(x_iy_i+(1-x_i)(1-y_i))$, which
+over $\K$ and $\BS$ (characteristic~2) is $\prod_i(x_iy_i+(1+x_i)(1+y_i))$; over $\F$ (the P128 checks)
+the minus signs matter.
 Over $\F_2$, $\eq(\rho,a)=1+\rho+a$ for a bit $a$.
 
 \paragraph{Random-oracle model, logical addresses and squeeze runs.}

@@ -59,8 +59,10 @@ values).
      Six inputs, in order: A, B, L, a₀, b₀, lo₀.
    - **Header.** Absorb the label `magnetar/fpcheck/v1` ‖ `/design-a` ‖ ℓ.
    - **Batching and point.** One site draws β₁ and τ ∈ F_p^ℓ.
-   - **Rounds.** ℓ rounds of Σ_j eq(τ, j)·(c₀ + β₁c₁)(j) = 0, low variable first. Each round sends
-     (s(0), s(2), s(3)) as F_p elements (16-byte canonical words), grinds, and draws r_v ∈ F_p.
+   - **Rounds.** ℓ rounds of Σ_j eq(τ, j)·(c₀ + β₁c₁)(j) = 0, low variable first. Each round sends the
+     coefficients (a₀, a₂, a₃) of its cubic s(X) = a₀ + a₁X + a₂X² + a₃X³ as F_p elements (16-byte canonical words;
+     `fpcheck::prove`), grinds, and draws r_v ∈ F_p. The verifier recovers a₁ = claim − 2a₀ − a₂ − a₃ from
+     s(0) + s(1) = claim (`fpcheck::prove::compressed_eval`) and continues with s(r_v).
    - **Final values.** The prover sends the six input values at r. The verifier checks eq(τ, r)·C(values)
      against the last round's claim.
 3. **Combination.** Draw ρ₁, …, ρ₅ ∈ F_p (with ρ₀ = 1). This gives one linear claim on the 256·2^ℓ bits,
@@ -123,6 +125,12 @@ The events are listed in transcript order:
      stream of the seed. It is uniform over P only if that stream is modelled as a random oracle, a second one
      besides the transcript sponge (classical XOF-ROM for both, as for the frontend). A search that finds no prime
      in 2^12 candidates (probability below 2^-140) makes the prover fail: it affects completeness only.
+     The stream depends on the seed alone, so a seed the adversary expanded before (one of h) has a known q′; µ′ is
+     absorbed before the seed, so such a seed helps only if its q′ divides the fixed difference D. D has at most
+     ⌊log₂ N/a⌋ ≤ 2 prime factors ≥ 2^a, each the q′ of at most M of the h seeds (M ≤ 8 except with probability below
+     h^8/|P|^7 < 2^-51 for h ≤ 2^80, |P| ≥ 2^98.8), so the event adds at most 2·M·2^-128 ≤ 2^-124 per query beyond κ₀
+     (below 2^-148 after the seed's grinding, inside the gate's margin of at least 0.63 bits): neither the grinding
+     nor κ₀ changes.
 
      At t = 17: κ₀ = 2^-103.75, so the seed grinds 25 bits. At t = 16 (ℓ = 8): 2^-104.74, 24 bits.
    - **Exponent step.** The folds are range-checked to [0, (q′ − 1)·2^t]. Since (q′ − 1)·2^t < 2^128 − 1 = ord(g),
@@ -211,10 +219,13 @@ and with them the stage's proof, stay bounded as the M table grows.
 - The per-query target holds at every site (`docs/security/artifacts/ledger_rv64imac.py`: every admitted r₁ with the rule, so t up to 23, for
   9 ≤ n ≤ 32). The single-copy frontend error follows κ₀ (M13′): 2^-98.81 at t = 22 (bignum-mul's pair table at
   n = 30), 2^-97.82 at t = 23 (divrem's table at n = 30). t = 23 holds from 2^36 bits on (ℓ ≥ 28 or ℓ′ ≥ 29), so
-  from n = 29: the worst admitted layout's single-copy error is 2^-98.81 at n = 28 (t = 22), 2^-97.82 at n = 29 and
-  2^-97.81 at n = 30 (t = 23; M17′). Grinding cannot change κ₀: κ₀ is the interactive error of one Round 1
+  from n = 29. A layout with a pair table runs two Round 1 projections (the single table's and the pair table's),
+  so its single-copy error carries both κ₀: the worst admitted layout's single-copy error is 2^-97.81 at n = 28
+  ((ℓ, ℓ′) = (27, 28), two projections at t = 22), 2^-96.82 at n = 29 ((28, 29)) and 2^-96.81 at n = 30 ((29, 30),
+  two projections at t = 23; M17′); with one table at t = 23 (ℓ = 29 without pairs, or ℓ′ = 30 with ℓ = 8) it is
+  2^-97.81. Grinding cannot change κ₀: κ₀ is the interactive error of one Round 1
   projection, and more grinding bits lower only the per-query rate κ₀·2^-grind (M13′). A cap of 22 instead of 23
-  would keep κ₀ ≤ 2^-98.81 at those shapes for proof size: about 128 KiB more at 2^36 bits (2^14 folds of 16 bytes
+  would keep each κ₀ ≤ 2^-98.81 at those shapes (the two-projection worst ≤ 2^-97.81) for proof size: about 128 KiB more at 2^36 bits (2^14 folds of 16 bytes
   instead of 2^13) and 256 KiB more at 2^37. The selected cap is T_MAX = 23.
 - Proof size (the stage's K words, formula below; the instance that grows: bignum-mul's pair table at 2^(n+5) bits,
   divrem's table at 2^(n+6) bits):
@@ -359,7 +370,9 @@ Modules: `mtable_pair` (the table), `mstages::{pair_prove, pair_verify}` (the st
   j + 2^(ℓ′−1) its MULHU: the pair bit is the top slot bit. Slot j points at a cycle τ′(j).
 - **Committed: τ′ only.** Component P.T holds τ′(j) in 32 bit columns per slot (`Circuit::pair_table`, block
   `p.T`), 32·2^ℓ′ bits. It is placed by the layout rule of rv64m.md M12 (sizes descending; ties CPU, M, P.T; PI last;
-  `GLayout::with_pairs`). Its claims have ℓ′ row variables.
+  `GLayout::with_pairs`). Its claims have ℓ′ row variables. τ′(j) is the low n bits of the column word: the pair
+  table's tree reads bits 0 … n − 1 only (`mstages::pair_tau_bits`), and unlike M.T (the M table's row m.tau_zero,
+  rv64m.md M6) no row constrains bits n … 31, so they carry no meaning (an extractor reads τ′ mod 2^n).
 - **Virtual blocks.** The M Router's sources read at τ′, as for the single table: PX = rv2 (x, ports swapped on M
   rows as in rv64m.md M2), PY = rv1, PW = wv and PK = rom3 at the cycle's fetch (the 16-bit `mop` one-hot), each over
   the 2^ℓ′ slots.
@@ -511,8 +524,10 @@ last κ and the row merge's γ), + ⌈log₂ n⌉ − 1 (the pair tree): **27** 
 9 ≤ n ≤ 16, one fewer without the row merge (ℓ > n − 3).
 
 **ΣL (without the κ₀'s).** The pair stage adds fpcheck's 4ℓ′ − 2, BitZ's 2s + 3·(t(t − 1)/2 + t·s) + 4t and β's 1:
-**57ℓ′ − 55** at t = 17 (ℓ′ ≥ 10). The pair tree adds 40 + 15ℓ′ (D = 32) and the row merge 1 + 2ℓ (while ℓ ≤ n − 3).
-For 17 ≤ n ≤ 32, ℓ ≤ n − 3 and ℓ′ ≥ 10: **ΣL = ΣL_M9′(n, ℓ) − 2·[ℓ ≥ n − 4] + 2·(n_G − n − 8) + 72ℓ′ + 2ℓ − 14**
+**57ℓ′ − 55** at t = 17 (10 ≤ ℓ′ ≤ 23 under the shipped profile: the pair table's 2^(ℓ′ + 7) bits reach the t rule's
+t = 18 at ℓ′ = 24, M12′, where the pair stage adds 1354, not 1313; from there BitZ's term is taken at the t rule's
+shape, as the ledger's `pair_loss(ℓ′, TRule)` does). The pair tree adds 40 + 15ℓ′ (D = 32) and the row merge 1 + 2ℓ
+(while ℓ ≤ n − 3). For 17 ≤ n ≤ 32, ℓ ≤ n − 3 and 10 ≤ ℓ′ ≤ 23: **ΣL = ΣL_M9′(n, ℓ) − 2·[ℓ ≥ n − 4] + 2·(n_G − n − 8) + 72ℓ′ + 2ℓ − 14**
 (2ℓ + 1 less for ℓ > n − 3), n_G of the layout with P.T and ΣL_M9′'s BitZ term s + 3·(t(t − 1)/2 + t·s) + 3t taken at
 the single table's shape (100 less at ℓ = 8, none from ℓ = 17 on). At bignum-mul 115000's shape (n = 24, ℓ = 8,
 ℓ′ = 22, P = {MUL, MULHU}), with both seeds (t = 8 and 17), the single-copy interactive error is 2^-103.75. The ledger
@@ -674,8 +689,11 @@ bits per query. `docs/security/artifacts/block-rows/pcs_sites_block.py` prices t
 every admitted shape has all runs within 2^-128 per query; in the RV64IMAC protocol the single-copy error is
 2^-114.87, 2^-114.81 and 2^-114.90 without M operations at n = 28, 29, 30; bignum-mul's (n, 8, ℓ′ = n − 2) at t = 20,
 21, 22 has 2^-100.79, 2^-99.80, 2^-98.81, divrem's (n, n − 2) at t = 21, 22, 23 has 2^-99.80, 2^-98.81, 2^-97.82. The
-worst admitted layout is 2^-98.81 at n = 28 (ℓ = 27 or ℓ′ = 28, t = 22), 2^-97.82 at n = 29 (ℓ = 28 or ℓ′ = 29,
-t = 23: 43 configurations) and 2^-97.81 at n = 30 (ℓ = 29 or ℓ′ = 30, t = 23, s = 14; 88 configurations at t = 23).
+worst admitted layout carries two Round 1 projections (a pair table and a large single table): 2^-97.81 at n = 28
+((ℓ, ℓ′) = (27, 28), t = 22 twice), 2^-96.82 at n = 29 ((28, 29), t = 23 twice) and 2^-96.81 at n = 30 ((29, 30),
+t = 23, s = 14, twice; `ledger_rv64imac.frontend_sites` over every admitted (ℓ, ℓ′)). t = 23 is reached at n = 29 by
+43 configurations (ℓ = 28 or ℓ′ = 29; one of them with both) and at n = 30 by 88 (four with both); with one projection
+at t = 23 the error is 2^-97.82 at n = 29 and 2^-97.81 at n = 30.
 t = 23 holds from 2^36 bits on, so from n = 29. The t rule moves BitZ's shape in 1003 admitted full-set
 configurations of 25 ≤ n ≤ 30 (t = 18 … 23), changing only BitZ's own sites; 12 design C configurations open G on the
 row of half the carriers.

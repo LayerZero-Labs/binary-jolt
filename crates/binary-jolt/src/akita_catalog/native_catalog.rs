@@ -7,7 +7,7 @@ use akita_params::{
     ScheduleLookupKey, SetupContributionMode,
 };
 use akita_planner::native_root::{find_native_root_schedule, NativeRootTransition};
-use akita_types::binary_source::BinaryRootColumnPolicy;
+use akita_types::binary::BinaryRootColumnPolicy;
 use akita_schedules::{
     policy_digest, PlannerPolicy, RecursiveSetupSearchPolicy, ResolvedScheduleRow,
     SelectionPolicyId, ValidatedScheduleCatalog,

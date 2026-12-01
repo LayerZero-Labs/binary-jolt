@@ -8,14 +8,17 @@ built as a path dependency of `crates/binary-jolt` (feature `pcs-flock`) and is 
 **What is imported:** the crates the backend links (`flock-core`, `-field`, `-hash`, `-merkle`, `-multilinear`,
 `-parallel`, `-transcript`), the CUDA kernels (`cuda-ghash/`, a starting point for GPU support), the licences, README,
 the workspace manifest and `docs/128-bit-grinding-audit.md`. `flock-prover` and `flock-cuda-ffi` are not imported.
-The import commit holds the upstream bytes unchanged; every change below is a separate commit, marked
-`BINARY-JOLT FORK` in the source.
+This repository's history starts from a single snapshot, so the changes are not separate commits here: every
+change below is listed against the upstream commit and marked `BINARY-JOLT FORK` in the source (the comment edit
+in `ligerito.rs` has no marker).
 
 | change | files | why |
 |---|---|---|
 | **Out-of-domain draws**: every OOD point of a recursive level is drawn before any OOD answer is absorbed (prover and verifier, level 1 and later levels; the four loops) | `crates/flock-core/src/pcs/ligerito/extension.rs` | Soundness: with the points drawn one after the other, the second point and the first glue form one round and Flock's two-point bound C(L,2)(μ/2^128)^2 does not hold per round. Drawn together, it does (225–237 bits). The intro messages are the round polynomials of each new eq term alone, so moving the draws changes no message. Transcript change only. The affine-fold path (`affine.rs`), which binary-jolt never runs, is unchanged. |
 | **Single claim**: a single claim gets no batching coefficient (γ = 1, nothing squeezed), in the mixed and the merged openings, prover and verifier (four sites) | `crates/flock-core/src/pcs.rs` | Soundness margin: with one claim, Flock squeezed γ right after r'' with nothing absorbed in between, and γ = 0 zeroes the claim, so the ring-switch round was (7 + 1)/2^128 behind its PoW. With γ = 1 the round is 7/2^128. Two or more claims are unchanged. |
 | **Factored binding claims**: packed-direct claims given as `DirectEqInd::EqPoint` ride the general (mixed) combine factored, two √L eq tables with γ in the low half, each entry rebuilt as lo[u & mask]·hi[u >> n_lo]; the fused fast path is skipped when such a claim is present | `crates/flock-core/src/pcs.rs` (`compute_combined_basis_and_target`) | Memory: binary-jolt's two binding claims (the per-proof and the precommitment binding) cost two 2^L-word dense tables (8 GiB at 2^28 carriers). Exact field arithmetic makes the factored entries bitwise the dense ones, so b_combined and every proof byte are unchanged (binary-jolt's test `factored_binding_claims_prove_the_same_bytes`). Upstream accepted EqPoint only alone, with no ring-switched claim. |
+| **Initialized verifier split**: the verifier's final residual check builds its split basis with `split_basis_initialized` (a plain collect) instead of `split_basis`, which calls `set_len` on an uninitialized buffer before writing it (outside `Vec::set_len`'s contract); the prover keeps `split_basis` | `crates/flock-core/src/pcs/ligerito/extension.rs` | Rust soundness on the verifier path. Same values (`binary_jolt_fork_tests::the_initialized_split_is_split_basis`); no proof byte changes. |
+| a comment: one word dropped from the sentence on `soundcalc`'s convention ("hash-based IOPs"); no code change | `crates/flock-core/src/pcs/ligerito.rs` | wording only. |
 | the workspace lists only the imported crates | `Cargo.toml` | `flock-prover` and `flock-cuda-ffi` are not imported. |
 | `LigeritoLevelConfig::refresh_diagnostics` | `crates/flock-core/src/pcs/ligerito.rs` | binary-jolt re-derives Flock's query counts and grinding at 129 bits (derive at 129, certify at 128); this recomputes the level's declared diagnostics from Flock's own formulas, so `validate()` checks the re-derived values. No behaviour change otherwise. |
 
