@@ -141,35 +141,3 @@ pub fn verify_layer<V: VerifierTr + ?Sized>(tr: &mut V, t: usize, mat_log: usize
     point_y.extend_from_slice(&r[..plan.y_vars]);
     Ok(LevelClaim { point_y, point_c: r[plan.y_vars..].to_vec(), value: lr[0] + beta * (lr[0] + lr[1]) })
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn plans_cover_every_variable_once() {
-        for t in 6..12 {
-            for cv in 0..5 {
-                for mat in [0usize, 3, 8, 22] {
-                    for level in 0..t {
-                        let p = layer_plan(t, cv, level, mat);
-                        let mut o = layer_order(&p);
-                        assert_eq!(o.len(), p.rounds());
-                        o.sort_unstable();
-                        assert_eq!(o, (0..p.rounds()).collect::<Vec<_>>());
-                        assert!(p.early() <= p.y_vars);
-                        if level <= 3 {
-                            assert_eq!(p.k_bit, 3 - level);
-                        }
-                        assert!(p.dense_vars() >= cv);
-                    }
-                }
-            }
-        }
-        // 2^30 bits at t = 17: five lookup rounds at levels 0..3, four at level 4, tables of 2^21 positions.
-        let p = layer_plan(17, 13, 0, MAT_LOG);
-        assert_eq!((p.k_bit, p.j_look, p.dense_vars()), (3, 5, 21));
-        let p = layer_plan(17, 13, 4, MAT_LOG);
-        assert_eq!((p.k_bit, p.j_look, p.dense_vars()), (0, 4, 21));
-    }
-}

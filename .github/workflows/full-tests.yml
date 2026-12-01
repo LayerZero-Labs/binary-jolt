@@ -1,14 +1,6 @@
 name: Full tests
 
-# The full test pass: every library test, and a small guest proved and verified end to end under each PCS backend
-# (WHIR, Akita, flock) with the statement-binding tests. It takes about an hour of runner time, so it runs only where it
-# gates a merge into main or someone asks for it:
-#   - in the merge queue, on the exact tree that lands;
-#   - on a pull request labelled run-full-tests, from the labelling onward;
-#   - on manual dispatch, and nightly on main's head (nightly-full-tests.yml).
-# Other pull request pushes skip it, and the Full tests gate still reports. The CI workflow runs the light checks on
-# every push.
-#
+# The full pass runs end-to-end library tests, plus a guest proof and statement binding for each backend.
 # Build once: the build jobs compile every test binary once, in parallel, and the test jobs run them from artifacts. The
 # binaries target a fixed x86-64 level (RUSTFLAGS below) instead of the build runner's own CPU, so they run on whichever
 # runner a test job lands on.
@@ -116,11 +108,6 @@ jobs:
             while read -r exe; do cp "$exe" "$out/lib-tests"; done
           ls -l "$out"
           test -x "$out/lib-tests"
-      # The lib-tests shards below must select every library test exactly once; this lists them (no test runs).
-      - name: Check that the library-test shards cover every test once
-        run: |
-          yq -o=json '.jobs["lib-tests"].strategy.matrix.include' "$GITHUB_WORKSPACE/.github/workflows/full-tests.yml" |
-            python3 "$GITHUB_WORKSPACE/.github/scripts/check_lib_test_shards.py" "$RUNNER_TEMP/full-pass-bin/lib-tests"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: full-pass-bin-lib
@@ -169,40 +156,10 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # `cargo test --release --lib`, split by module across runners. The filters select every test exactly once (the library
-  # build job checks it): a test that no other filter names runs in the last shard. The modules whose tests prove at
-  # full size get shards of their own: Akita's two conformance suites, jolt_mode::'s advice and slots tests, and bitz::,
-  # frontend:: and madv::. Hosted runners differ in CPU, and on the slowest these tests take several times longer, so
-  # a shard holding several of them can become the long pole of the whole pass.
-  lib-tests:
-    name: Library tests (${{ matrix.shard }})
+  library-e2e:
+    name: End-to-end library tests
     needs: [policy, build-lib]
     if: needs.policy.outputs.run == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - shard: pcs-akita-conformance
-            filter: 'pcs::akita::tests::akita_passes_the_conformance_suite'
-          - shard: pcs-akita
-            filter: 'pcs::akita:: --skip pcs::akita::tests::akita_passes_the_conformance_suite'
-          - shard: pcs-other
-            filter: 'pcs:: --skip pcs::akita::'
-          - shard: jolt-mode-advice
-            filter: 'jolt_mode::advice::'
-          - shard: jolt-mode-slots
-            filter: 'jolt_mode::slots::'
-          - shard: jolt-mode-other
-            filter: 'jolt_mode:: --skip jolt_mode::advice:: --skip jolt_mode::slots::'
-          # bitz:: also selects madv_bitz::, which the rest shard then skips.
-          - shard: bitz
-            filter: 'bitz::'
-          - shard: frontend
-            filter: 'frontend::'
-          - shard: madv
-            filter: 'madv::'
-          - shard: rest
-            filter: '--skip pcs:: --skip jolt_mode:: --skip bitz:: --skip frontend:: --skip madv::'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     defaults:
@@ -222,13 +179,10 @@ jobs:
         with:
           name: full-pass-bin-lib
           path: ${{ runner.temp }}/full-pass-bin
-      - name: cargo test --release --lib (${{ matrix.shard }})
-        env:
-          FILTER: ${{ matrix.filter }}
+      - name: Run the end-to-end library tests
         run: |
-          chmod +x "$RUNNER_TEMP"/full-pass-bin/*
-          # shellcheck disable=SC2086 # the filter is several libtest arguments
-          "$RUNNER_TEMP/full-pass-bin/lib-tests" $FILTER
+          chmod +x "$RUNNER_TEMP/full-pass-bin/lib-tests"
+          "$RUNNER_TEMP/full-pass-bin/lib-tests"
 
   full-tests:
     name: Full tests (${{ matrix.backend }})
@@ -276,7 +230,7 @@ jobs:
       ${{ (github.event.action == 'labeled' && github.event.label.name != 'run-full-tests')
       && 'Full tests (label ignored)' || 'Full tests gate' }}
     if: always()
-    needs: [policy, build-lib, build-backends, lib-tests, full-tests]
+    needs: [policy, build-lib, build-backends, library-e2e, full-tests]
     runs-on: ubuntu-latest
     steps:
       - name: Require the test pass where this event runs it

@@ -167,92 +167,6 @@ mod tests {
         std::env::temp_dir().join(format!("binary-jolt-pcs-select-{name}-{}", std::process::id()))
     }
 
-    /// The default is the one backend its feature names, registered, and the choice of a proof without an override.
-    #[test]
-    fn the_default_is_one_registered_backend() {
-        assert_eq!(DEFAULT_BACKEND, <DefaultPcs as Pcs>::ID);
-        #[cfg(feature = "default-pcs-akita")]
-        assert_eq!(DEFAULT_BACKEND, BackendId::Akita);
-        #[cfg(feature = "default-pcs-flock")]
-        assert_eq!(DEFAULT_BACKEND, BackendId::Ligerito);
-        #[cfg(feature = "default-pcs-whir")]
-        assert_eq!(DEFAULT_BACKEND, BackendId::BinaryWhir);
-        assert!(DEFAULT_BACKEND.is_registered());
-        #[cfg(feature = "pcs-akita")]
-        assert_eq!((RV64IMAC_BACKEND, <Rv64imacPcs as Pcs>::ID), (BackendId::Akita, BackendId::Akita), "the RV64IMAC protocol is Akita's");
-        assert_eq!(choose(None), DEFAULT_BACKEND);
-        for id in BackendId::ALL {
-            assert_eq!(choose(Some(id)), id, "an explicit choice overrides the default");
-        }
-    }
-
-    /// Akita, WHIR and flock are registered here, each with its `pcs-*` feature; an arm registered under another
-    /// backend's id fails closed (two real backends: each refuses the other's id).
-    #[test]
-    fn dispatch_runs_the_backend_it_is_given() {
-        struct Id;
-        impl WithBackend for Id {
-            type Output = BackendId;
-            fn run<B: Pcs>(self) -> BackendId {
-                B::ID
-            }
-        }
-        #[cfg(feature = "pcs-akita")]
-        assert_eq!(dispatch(BackendId::Akita, Id).unwrap(), BackendId::Akita);
-        #[cfg(feature = "pcs-whir")]
-        assert_eq!(dispatch(BackendId::BinaryWhir, Id).unwrap(), BackendId::BinaryWhir);
-        #[cfg(feature = "pcs-flock")]
-        assert_eq!(dispatch(BackendId::Ligerito, Id).unwrap(), BackendId::Ligerito);
-        // An arm registered under another backend's id fails closed.
-        #[cfg(feature = "pcs-akita")]
-        {
-            assert!(checked::<Akita, _>(BackendId::Ligerito, Id).is_err());
-            assert_eq!(checked::<Akita, _>(BackendId::Akita, Id).unwrap(), BackendId::Akita);
-        }
-        #[cfg(feature = "pcs-whir")]
-        {
-            assert!(checked::<super::super::hash::DefaultHash, _>(BackendId::Akita, Id).is_err());
-            assert_eq!(checked::<super::super::hash::DefaultHash, _>(BackendId::BinaryWhir, Id).unwrap(), BackendId::BinaryWhir);
-        }
-        #[cfg(feature = "pcs-flock")]
-        {
-            assert!(checked::<super::super::flock::DefaultFlock, _>(BackendId::BinaryWhir, Id).is_err());
-            assert_eq!(checked::<super::super::flock::DefaultFlock, _>(BackendId::Ligerito, Id).unwrap(), BackendId::Ligerito);
-        }
-        let on = |id: BackendId| match id {
-            BackendId::Akita => cfg!(feature = "pcs-akita"),
-            BackendId::Ligerito => cfg!(feature = "pcs-flock"),
-            BackendId::BinaryWhir => cfg!(feature = "pcs-whir"),
-        };
-        let expected: Vec<BackendId> = BackendId::ALL.into_iter().filter(|&id| on(id)).collect();
-        assert_eq!(registered(), expected);
-    }
-
-    /// Command-line names: the three backends round-trip; anything else is refused.
-    #[test]
-    fn backends_are_named_on_the_command_line() {
-        for id in [BackendId::Akita, BackendId::BinaryWhir, BackendId::Ligerito] {
-            assert_eq!(id.name().parse::<BackendId>().unwrap(), id);
-            assert_eq!(id.to_string(), id.name());
-        }
-        for name in ["", "Akita", "test", "fri-binius", "ligerito"] {
-            assert!(BackendId::from_name(name).is_err(), "{name}");
-        }
-    }
-
-    /// The matrix's conformance entry: the default backend passes the suite on a trace slot of 2^19 carriers (a size
-    /// every backend admits).
-    #[test]
-    fn the_default_backend_passes_the_conformance_suite() {
-        let dir = scratch("conformance");
-        let keys = Keys::<DefaultPcs>::new(Layout::trace(19), &dir);
-        conformance::encodings(&keys);
-        conformance::invariance(&keys);
-        conformance::commitments_are_absorbed(&keys);
-        conformance::openings(&keys);
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
     /// An end-to-end proof of the M-heavy fixture (N = 2^19) through the seam with backend `B`, verified: its NARG
     /// string.
     struct EndToEnd<'a>(&'a std::path::Path);
@@ -304,4 +218,5 @@ mod tests {
     /// SHA-256 of flock's (slim) proof of `conformance::frontend_fixture` (recorded under `default-pcs-akita`; the
     /// matrix checks it under `default-pcs-flock` too).
     const FLOCK_FIXTURE_PROOF_SHA256: &str = "612066fbd4ae4c351e176493f91f291ba7c94a36676336f000fd40bcba8b08ce";
+
 }

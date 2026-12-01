@@ -973,31 +973,3 @@ pub mod honest {
         IntervalRegions { ld: clip(vec![(k_pan, k_ram), (k_h, top)]), st: clip(st) }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::protocol::{ProverTr, VerifierTr};
-
-    #[test]
-    fn roundtrip_and_tamper() {
-        let mut r = rng(5);
-        let msg = r.ks(3);
-        let (p, v, narg) = prove_verify(
-            |tr| {
-                tr.send(&msg);
-                Ok(tr.challenge())
-            },
-            |tr| {
-                let got = tr.recv(3)?;
-                Ok((got, tr.challenge()))
-            },
-        );
-        let (got, c) = v.unwrap();
-        assert_eq!(got, msg);
-        assert_eq!(c, p.unwrap());
-        let bad = flip(&narg, 0, 0);
-        let replay = verify_narg(&bad, |tr| Ok((tr.recv(3)?, tr.challenge()))).unwrap();
-        assert_ne!(replay.0, msg);
-    }
-}

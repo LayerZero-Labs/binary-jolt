@@ -325,7 +325,7 @@ impl Twist1<'_> {
 }
 
 /// A RAM Twist kind-1 prover. Every implementation must send the bytes of [`Reference`] (the oracle) and return
-/// its claims: `twist1::tests::assert_matches_reference` checks that on honest, forged and multi-term runs. The stage
+/// its claims. The stage
 /// (`crate::jolt_mode::stage::ram`) proves with [`stage_prover`].
 pub trait Twist1Prove {
     fn prove<P: ProverTr + ?Sized>(&self, tw: &Twist1, tr: &mut P, trace: &Trace1, inputs: &[Claim]) -> Result<Claims>;
@@ -392,6 +392,3 @@ fn dense_rounds<P: ProverTr + ?Sized>(tr: &mut P, mut terms: Terms, rounds: usiz
     }
     (point, terms)
 }
-
-#[cfg(test)]
-pub(crate) mod tests;

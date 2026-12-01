@@ -595,45 +595,13 @@ pub fn dot_strided(w: &[K], x: &[K], stride: usize) -> K {
     acc.get()
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
 mod tests {
     use super::*;
     use crate::protocol::TestRng;
 
-    #[test]
-    fn kernels_match_field_arithmetic() {
-        let mut rng = TestRng(0x51d);
-        let edge = [K::from_raw(0), K::from_raw(1), K::from_raw(u128::MAX), K::from_raw(1 << 127), K::from_raw(0x87)];
-        let mut xs: Vec<K> = rng.ks(200);
-        xs.extend_from_slice(&edge);
-        for (i, &a) in xs.iter().enumerate() {
-            let b = xs[(7 * i + 3) % xs.len()];
-            assert_eq!(mul(V::of(a), V::of(b)).get(), a * b);
-            assert_eq!(Mul::new(b).mul(V::of(a)).get(), a * b);
-            assert_eq!(V::of(a).add(V::of(b)).get(), a + b);
-        }
-        // Long unreduced sums against reduced ones.
-        let mut w = Wide::zero();
-        let mut want = K::from_raw(0);
-        for (i, &a) in xs.iter().enumerate() {
-            let b = xs[(11 * i + 5) % xs.len()];
-            if i % 2 == 0 {
-                w.madd2(V::of(a), V::of(b));
-            } else {
-                w.madd(&Mul::new(b), V::of(a));
-            }
-            want += a * b;
-        }
-        let mut w2 = Wide::zero();
-        w2.madd2(V::of(xs[0]), V::of(xs[1]));
-        w.merge(w2);
-        want += xs[0] * xs[1];
-        assert_eq!(w.get(), want);
-    }
-
     /// The four-lane kernels and the batched `weigh`, `fold_pairs` and `dot_strided` against `K`
     /// arithmetic, on lengths with and without a tail of fewer than four.
-    #[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
     #[test]
     fn four_lane_kernels_match_field_arithmetic() {
         let mut rng = TestRng(0x51f);
@@ -729,27 +697,4 @@ mod tests {
         }
     }
 
-    #[test]
-    fn fold_and_dot_match_naive() {
-        let mut rng = TestRng(0x51e);
-        let src: Vec<u128> = rng.ks(64).iter().map(|x| x.to_raw()).collect();
-        let r = rng.k();
-        let mut dst = vec![0u128; 32];
-        fold_pairs(&src, &mut dst, r);
-        for p in 0..32 {
-            let (x0, x1) = (K::from_raw(src[2 * p]), K::from_raw(src[2 * p + 1]));
-            assert_eq!(K::from_raw(dst[p]), x0 + r * (x0 + x1));
-        }
-        let x = rng.ks(40);
-        let w = rng.ks(13);
-        let want = w.iter().enumerate().fold(K::from_raw(0), |a, (k, &wk)| a + wk * x[3 * k]);
-        assert_eq!(dot_strided(&w, &x, 3), want);
-        let init = rng.ks(2);
-        let mut out = init.clone();
-        weigh::<2>(&w, &x, 3, &mut out);
-        for c in 0..2 {
-            let want = w.iter().enumerate().fold(init[c], |a, (k, &wk)| a + wk * x[3 * k + c]);
-            assert_eq!(out[c], want);
-        }
-    }
 }

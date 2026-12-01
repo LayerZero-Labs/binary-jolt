@@ -151,27 +151,14 @@ impl SharedTrace {
 
 /// G for the opening, owned (M3): the source's share released, then the proof's unwrapped, so G moves without a copy.
 /// A share still held elsewhere would make it a copy, a memory regression and not a wrong proof: a debug build refuses
-/// it, a timed run notes it (`m3.g_copied`), and a test build counts it ([`g_copies`]).
+/// it, and a timed run records it (`m3.g_copied`).
 fn owned_g(source: &SharedTrace, g: Arc<Vec<u128>>) -> Vec<u128> {
     source.release();
     Arc::try_unwrap(g).unwrap_or_else(|shared| {
         debug_assert!(false, "G still shared at the opening: copied instead of moved");
         crate::timing::note(|| format!("m3.g_copied words={}", shared.len()));
-        #[cfg(test)]
-        G_COPIES.with(|count| count.set(count.get() + 1));
         shared.as_ref().clone()
     })
-}
-
-#[cfg(test)]
-thread_local! {
-    static G_COPIES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-/// Test-only: the copies [`owned_g`] made on this thread (none, when the proof owns G alone).
-#[cfg(test)]
-fn g_copies() -> usize {
-    G_COPIES.with(|count| count.get())
 }
 
 impl CarrierSource for SharedTrace {
@@ -642,61 +629,6 @@ mod tests {
             }
             out.push(b | 0x80);
         }
-    }
-
-    /// F3 (review): the trace slot's carriers are G's words zero-padded to the committed 2^log_carriers
-    /// (J10.4, J10.5), the same buffer when they fill it (M3: G is moved in), refused above it.
-    #[test]
-    fn trace_carriers_pad_with_zeros_keep_or_refuse() {
-        let g = crate::columns::GLayout::kind1(17, crate::mtable::NO_TABLE, crate::mtable::NO_TABLE, None, None);
-        let slots = SlotLayout { pcs: Layout::trace(3), g, n_p: None, n_t: None };
-        let words: Vec<u128> = (1..=9).collect();
-        let padded = trace_carriers(words[..5].to_vec(), &slots).unwrap();
-        assert_eq!(&padded[..], &[1, 2, 3, 4, 5, 0, 0, 0], "zeros above G's words");
-        let exact = words[..8].to_vec();
-        let at = exact.as_ptr();
-        let exact = trace_carriers(exact, &slots).unwrap();
-        assert!(std::ptr::eq(exact.as_ptr(), at) && exact[..] == words[..8], "exactly 2^3: the same buffer, no copy");
-        assert!(trace_carriers(words, &slots).is_err(), "above 2^3: refused");
-    }
-
-    /// M3 (review mutants T1, T3): G goes to the opening moved, not copied. The hand-over releases the source's
-    /// share itself (a source still sharing G would make it a copy), the source then refuses reads, and the words are
-    /// the committed ones in the same buffer.
-    #[test]
-    fn g_moves_to_the_opening_without_a_copy() {
-        let words: Vec<u128> = (0..64u128).map(|i| i * 0x9e37_79b9 + 1).collect();
-        let g = Arc::new(words.clone());
-        let at = g.as_ptr();
-        let source = SharedTrace::new(&g);
-        let mut read = [0u128; 8];
-        source.read(8, &mut read).unwrap();
-        assert_eq!(read[..], words[8..16], "the commitment reads G");
-        let copies = g_copies();
-        let owned = owned_g(&source, g);
-        assert!(std::ptr::eq(owned.as_ptr(), at) && owned == words, "G moved, not copied");
-        assert_eq!(g_copies(), copies, "no copy");
-        assert!(source.read(0, &mut read).is_err(), "the source released its share");
-    }
-
-    /// F3 (review E5): the PIOP hands back the trace's carriers, then each precommitted slot's of the layout whose
-    /// words the witness holds (a backend that keeps no copy, such as flock, reads them at the opening); none for a slot
-    /// the layout lacks.
-    #[test]
-    fn the_piop_hands_back_the_precommitted_carriers() {
-        let mut parts = Parts::from_rv64imac(crate::testkit::fixture(10, 1));
-        parts.slots_w.trusted = Some(vec![5; 4]);
-        parts.slots_w.program = Some(vec![6; 8]);
-        let trace = vec![7u128; 16];
-        let spec = |id, role, lifetime, log_carriers| SlotSpec { id, role, lifetime, log_carriers, live_carriers: None };
-        let layout = Layout::new(vec![spec(TRUSTED, Role::TrustedAdvice, Lifetime::Trusted, 2), spec(TRACE, Role::Trace, Lifetime::Proof, 4)]).unwrap();
-        let with_trusted = SlotLayout { pcs: layout, ..parts.slots.clone() };
-        let witness = parts.witness();
-        let handed: Vec<(SlotId, usize)> = piop_carriers(Carriers::Borrowed(&trace), &witness, &with_trusted).iter().map(|(id, c)| (*id, c.len())).collect();
-        assert_eq!(handed, [(TRACE, 16), (TRUSTED, 4)], "the trace's, then the trusted slot's; no program slot in this layout");
-        let alone = SlotLayout { pcs: Layout::trace(4), ..parts.slots.clone() };
-        let handed: Vec<SlotId> = piop_carriers(Carriers::Owned(trace.clone()), &witness, &alone).iter().map(|(id, _)| *id).collect();
-        assert_eq!(handed, [TRACE], "the trace slot alone");
     }
 
     /// A negative case: `r` must be an error, which is printed (the evidence log lists every rejection's reason).

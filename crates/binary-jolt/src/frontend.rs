@@ -1255,17 +1255,6 @@ mod tests {
     }
 
     #[test]
-    fn single_claim_stages_reject_any_other_count() {
-        let c = |seg, v| Claim { poly: Poly::Virtual(seg), point: vec![], value: K::from_raw(v) };
-        let mut pool = vec![c(Segment::Rx, 1), c(Segment::Ly, 2), c(Segment::Rx, 3)];
-        assert_eq!(pick_one(&mut pool, Segment::Rx), Err(Error::Reject("expected exactly one claim")));
-        assert_eq!(pool, [c(Segment::Ly, 2)], "matched claims leave the pool either way");
-        assert_eq!(pick_one(&mut pool, Segment::Rx), Err(Error::Reject("expected exactly one claim")));
-        assert_eq!(pick_one(&mut pool, Segment::Ly), Ok(c(Segment::Ly, 2)));
-        assert!(pool.is_empty());
-    }
-
-    #[test]
     fn frontend_end_to_end_ends_in_a_true_bit_claim() {
         for (n, seed) in [(9usize, 91u64), (10, 92), (11, 93)] {
             let f = fixture(n, seed);

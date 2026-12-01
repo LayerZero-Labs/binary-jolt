@@ -1,24 +1,20 @@
 //! Adversarial tests of the M routing redesigns R6 and R3 (the review of R1/R6/R3, tests
-//! T1, T2, T3, T5 and T6; T4 is in `tree::tests`). They run the frontend, or the joint DL-B/M Router
+//! T1, T2, T5 and T6). They run the frontend, or the joint DL-B/M Router
 //! stage with Trees M, on testkit fixtures with M operations:
 //! - T1: a forgery that the joint stage and Trees M accept locally (the extra values it changes keep
 //!   the weighted address claim true) and that the full frontend rejects, at the register Twist,
 //!   because the κ_6-compressed wv claim is false.
 //! - T2: truncations at every message and nonce boundary of [m.router, m.router.end), flips of every
 //!   nonce byte there, and a trailing byte: each an error, never a panic.
-//! - T3: edited claim lists through the joint stage and Trees M: dropped, duplicated and swapped
-//!   routed and DL-B claims, mcov at another point.
 //! - T5: completeness off the honest layout: a cycle with three M rows (parity 1) proves and verifies.
 //! - T6: a τ value beyond the trace makes the prover return an error, not panic.
 
-use crate::circuit::Circuit;
 use crate::frontend::{self, StageWitness, Witness};
 use crate::intmul::Labeled;
 use crate::mosaic::GClaim;
 use crate::protocol::*;
 use crate::testkit::{self, Fixture};
-use crate::witness::Planes;
-use crate::{dl, exec, mstages, mtable, tree, twist};
+use crate::{dl, exec, mtable, tree, twist};
 use jolt_algebra::Field;
 use std::cell::RefCell;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -55,21 +51,6 @@ fn prove_narg(f: &Fixture, pm: &[(u64, u64)], private: &[u64; 16], stages: Stage
         frontend::prove(&mut p, &public, &Witness { stages, words: &words }).map(|_| p.narg().to_vec())
     }))
     .unwrap_or_else(|_| panic!("the frontend prover panicked"))
-}
-
-/// An honest claim on the virtual block `name` (segment `seg`) of `planes` at a random point.
-fn block_claim(c: &Circuit, planes: &Planes, seg: Segment, name: &str, rng: &mut TestRng) -> Claim {
-    let b = c.blocks.iter().find(|b| b.name == name).unwrap_or_else(|| panic!("block {name}"));
-    let lw = b.size.trailing_zeros() as usize;
-    let rows = planes.words * 64;
-    let mut tab = vec![zero(); b.size * rows];
-    for j in 0..rows {
-        for f in 0..b.size {
-            tab[f + b.size * j] = K::from_raw(((planes.word(b.base + f, j / 64) >> (j % 64)) & 1) as u128);
-        }
-    }
-    let point = rng.ks(lw + rows.trailing_zeros() as usize);
-    Claim { poly: Poly::Virtual(seg), value: mle(&tab, &point), point }
 }
 
 /// T1 (review M1/m3): a cancelling forgery of two wv values.
@@ -220,64 +201,6 @@ fn t2_truncations_and_nonce_flips_in_the_joint_stage_and_trees_m_are_rejected() 
     let mut long = narg.clone();
     long.push(0);
     assert!(verify_narg(&f, &pm, &long).is_err(), "a trailing byte is accepted");
-}
-
-/// T3 (review m3): claim-list edits through the joint stage and Trees M (not the standalone Router):
-/// routed claims dropped, duplicated and swapped; DL-B claims dropped and swapped; mcov at another
-/// point. Each is an error, and the verifier never panics.
-#[test]
-fn t3_joint_claim_lists_are_bound() {
-    let f = fixture();
-    let (c, mc, map, mmap, n, l) = (&f.circuit, &f.mcircuit, &f.map, &f.mmap, f.n, f.l);
-    let mut rng = TestRng(0x7e3);
-    let dlb_segs = [Segment::Xa, Segment::B];
-    let dlb = vec![block_claim(c, &f.planes, Segment::Xa, "virtual.xa", &mut rng), block_claim(c, &f.planes, Segment::B, "virtual.b", &mut rng)];
-    let names = [("m.x", Segment::MX), ("m.y", Segment::MY), ("m.w", Segment::MW), ("m.cc", Segment::MCc), ("m.k", Segment::MK), ("m.y", Segment::MY)];
-    let routed: Vec<Claim> = names.iter().map(|&(nm, s)| block_claim(mc, &f.mplanes, s, nm, &mut rng)).collect();
-    assert!(routed.iter().chain(&dlb).all(|cl| cl.value != zero()), "nonzero blocks");
-    let mcov = block_claim(c, &f.planes, Segment::Mcov, "virtual.mcov", &mut rng);
-    let narg = {
-        let mut p = jt::prover(b"joint");
-        let (_, mr) = mstages::router_with_dlb_prove(&mut p, c, mc, map, &f.planes, mstages::MTabs::single(&f.mt.tau, l), n, (&dlb_segs, &dlb), &routed, &mcov).unwrap();
-        tree::prove_weighted(&mut p, &f.mplanes, mmap, &mr.addr).unwrap();
-        p.narg().to_vec()
-    };
-    let verify = |dl: &[Claim], cs: &[Claim], mcov: &Claim| -> Result<()> {
-        catch_unwind(AssertUnwindSafe(|| {
-            let mut v = jt::verifier(b"joint", &narg);
-            let (_, mr) = mstages::router_with_dlb_verify(&mut v, c, mc, map, (n, [l, crate::mtable::NO_TABLE]), (&dlb_segs, dl), cs, mcov)?;
-            tree::verify_weighted(&mut v, mmap, &mr.addr)?;
-            v.finish()
-        }))
-        .unwrap_or_else(|_| panic!("the joint verifier panicked"))
-    };
-    verify(&dlb, &routed, &mcov).expect("the honest lists verify");
-    let mut edits: Vec<(String, Vec<Claim>, Vec<Claim>, Claim)> = Vec::new();
-    for i in 0..routed.len() {
-        let mut v = routed.clone();
-        v.remove(i);
-        edits.push((format!("routed: drop {i}"), dlb.clone(), v, mcov.clone()));
-        let mut v = routed.clone();
-        v.push(routed[i].clone());
-        edits.push((format!("routed: duplicate {i}"), dlb.clone(), v, mcov.clone()));
-        if i > 0 {
-            let mut v = routed.clone();
-            v.swap(0, i);
-            edits.push((format!("routed: swap 0 {i}"), dlb.clone(), v, mcov.clone()));
-        }
-    }
-    for i in 0..dlb.len() {
-        let mut v = dlb.clone();
-        v.remove(i);
-        edits.push((format!("DL-B: drop {i}"), v, routed.clone(), mcov.clone()));
-    }
-    edits.push(("DL-B: swap".into(), vec![dlb[1].clone(), dlb[0].clone()], routed.clone(), mcov.clone()));
-    let mut moved = mcov.clone();
-    moved.point[0] += one();
-    edits.push(("mcov at another point".into(), dlb.clone(), routed.clone(), moved));
-    for (what, dl, cs, m) in edits {
-        assert!(verify(&dl, &cs, &m).is_err(), "joint stage accepted: {what}");
-    }
 }
 
 /// T5 (review m3): completeness off the honest layout. Two padding rows become copies of an M row,

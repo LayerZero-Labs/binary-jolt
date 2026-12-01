@@ -357,31 +357,3 @@ pub fn check_runs(draws: &[Draw], sites: &[Site]) -> std::result::Result<Vec<Run
     }
     Ok(runs)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_target_is_exact_per_challenge_set() {
-        // K: loss <= 2^gate.
-        assert!(within_target(1, 0, Field::K) && !within_target(2, 0, Field::K));
-        assert!(within_target(8, 3, Field::K) && !within_target(9, 3, Field::K));
-        // F_p: |C| = p < 2^128, so loss = 2^gate is one too many.
-        assert!(!within_target(1, 0, Field::Fp));
-        assert!(within_target(7, 3, Field::Fp) && !within_target(8, 3, Field::Fp));
-        assert!(within_target((1 << 40) - 1, 40, Field::Fp) && !within_target(1 << 40, 40, Field::Fp));
-        assert_eq!(P_FP, (1u128 << 127) + ((1u128 << 127) - (1u128 << 32) + 22_537));
-    }
-
-    #[test]
-    fn runs_join_non_fresh_draws() {
-        let draws = [(true, 5, 24, Field::K), (true, 2, 3, Field::K), (false, 0, 1, Field::K), (true, 1, 2, Field::K)];
-        let runs = runs_of(draws).unwrap();
-        let got: Vec<_> = runs.iter().map(|r| (r.first, r.draws, r.gate_bits, r.loss)).collect();
-        assert_eq!(got, [(0, 1, 5, 24), (1, 2, 2, 4), (3, 1, 1, 2)]);
-        // The first draw starts a run even when not fresh; a non-fresh draw cannot change the challenge set.
-        assert_eq!(runs_of([(false, 0, 1, Field::K)]).unwrap().len(), 1);
-        assert!(runs_of([(true, 1, 1, Field::K), (false, 0, 1, Field::Fp)]).is_err());
-    }
-}

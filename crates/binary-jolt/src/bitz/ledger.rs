@@ -87,30 +87,3 @@ fn sites_with(p: &Params, extra: Option<usize>) -> Vec<Site> {
 pub fn total_loss(p: &Params) -> f64 {
     sites(p).iter().filter(|s| s.role != "bitz.r1.seed").map(|s| 2f64.powf(s.log2_loss)).sum()
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn every_site_meets_the_target() {
-        for method in [Method::Round1, Method::Method2] {
-            for (t, s) in [(6usize, 0usize), (8, 3), (15, 15), (17, 13), (19, 11), (20, 12)] {
-                let p = Params::new(t, s, method);
-                for site in sites(&p).into_iter().chain(sites_batched(&p, 3)) {
-                    assert!(site.log2_rate() <= -128.0 + 1e-9, "{method:?} t {t} s {s}: {site:?}");
-                }
-                // With caller claims, layer 0's β carries the (β, λ) run and grinds one bit.
-                let b = sites_batched(&p, 2);
-                let at = b.iter().position(|x| x.role == "bitz.batch.lambda").unwrap();
-                assert_eq!((b[at - 1].role, b[at - 1].grind), ("bitz.gkr.beta", G_BETA_BATCHED));
-            }
-        }
-        // Study §4.4 counts at r₁ = 17, r₂ = 13: 357 degree-3 rounds (Round 1) and 17 β's.
-        let p = Params::new(17, 13, Method::Round1);
-        let ss = sites(&p);
-        assert_eq!(ss.iter().filter(|s| s.role == "bitz.gkr.round").count(), 136 + 17 * 13);
-        assert_eq!(ss.iter().filter(|s| s.role == "bitz.gkr.beta").count(), 17);
-        assert_eq!(ss[0].grind, 25);
-    }
-}

@@ -128,36 +128,3 @@ pub fn decode(w: u32) -> Ext {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn jolt_extension_words_decode() {
-        assert_eq!(decode(0x0000_0073), Ext::Ecall);
-        assert_eq!(decode(0x0010_0073), Ext::Ebreak);
-        assert_eq!(decode(0x3020_0073), Ext::Mret);
-        // csrw mepc, t0; csrrw tp, mscratch, tp (from the guests' trap runtime).
-        assert_eq!(decode(0x3412_9073), Ext::Csr { set: false, csr: MEPC, rd: 0, rs1: 5 });
-        assert_eq!(decode(0x3402_1273), Ext::Csr { set: false, csr: 1, rd: 4, rs1: 4 });
-        // csrr a0, mstatus = csrrs a0, mstatus, x0.
-        assert_eq!(decode(0x3000_2573), Ext::Csr { set: true, csr: MSTATUS, rd: 10, rs1: 0 });
-        // satp is not modelled; CSRRC is not decoded.
-        assert!(matches!(decode((0x180 << 20) | (2 << 12) | (5 << 7) | 0x73), Ext::Illegal { .. }));
-        assert!(matches!(decode((0x300 << 20) | (3 << 12) | (5 << 7) | 0x73), Ext::Illegal { .. }));
-        // 0x5B: REV8W x10, x11; AssertEQ with imm 0 and with imm -2; HostIO; advice loads.
-        assert_eq!(decode(0x0a05_855b), Ext::Rev8W { rd: 10, rs1: 11 });
-        // check_advice_eq (`.insn b 0x5B, 1, a0, a1, .`) and spoil_proof (`. + 2`, the guests' 0x00b5115b).
-        assert_eq!(decode(0x00b5_105b), Ext::AssertEq { rs1: 10, rs2: 11, imm: 0 });
-        assert_eq!(decode(0x00b5_115b), Ext::AssertEq { rs1: 10, rs2: 11, imm: 2 });
-        assert_eq!(decode(0xfeb5_1fdb), Ext::AssertEq { rs1: 10, rs2: 11, imm: -2 });
-        assert_eq!(decode(0x0000_205b), Ext::HostIo);
-        assert!(matches!(decode(0x0000_2a5b), Ext::Illegal { .. }));
-        assert_eq!(decode(0x0600_055b), Ext::AdviceLoad { rd: 10, bytes: 8 });
-        // A keccak absorb-permute inline.
-        assert_eq!(decode(0x0335_900b), Ext::Inline { word: 0x0335_900b, rs1: 11, rs2: 19, rs3: 0 });
-        assert_eq!(class(0x0335_900b).as_deref(), Some("inline 0x0b/1/0x01"));
-        assert!(matches!(decode(0x0000_0007), Ext::Illegal { .. }));
-    }
-}

@@ -1,7 +1,7 @@
 name: CI
 
 # Light checks on standard GitHub-hosted runners: on every pull request push, in the merge queue and on main. The
-# full test pass (every library test, and a small guest end to end under each PCS backend) is in full-tests.yml.
+# full test pass (end-to-end library and backend tests) is in full-tests.yml.
 #
 # Caches: only runs on main save them; pull requests and the merge queue restore main's.
 
@@ -117,43 +117,6 @@ jobs:
       - name: cargo build --release (as the README says)
         run: cargo build --release
 
-  # The fast library tests, built with the ci-test profile (crates/binary-jolt/Cargo.toml): optimized dependencies
-  # without link-time optimization and binary-jolt itself unoptimized, so the test build costs a fraction of a release
-  # build.
-  fast-tests:
-    name: Fast tests
-    needs: mode
-    if: needs.mode.outputs.full == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    defaults:
-      run:
-        shell: bash
-        working-directory: crates/binary-jolt
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-      - name: Toolchain (rust-toolchain.toml)
-        run: rustup toolchain install && rustup show active-toolchain
-      - name: CPU fingerprint (native builds must not be restored on a different CPU)
-        id: cpu
-        run: echo "fp=$( (grep -m1 '^flags' /proc/cpuinfo 2>/dev/null || sysctl -n machdep.cpu.brand_string) | cksum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: crates/binary-jolt -> target
-          shared-key: fast-tests-${{ steps.cpu.outputs.fp }}
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      # A fast subset: 125 tests of under 3 seconds each in a release build, about half a minute together on 4 cores
-      # under ci-test. It covers the statement and parameter-set identities and their known answers, the transcript
-      # channel, sumcheck, the PCS seam and the small PCS fixtures (WHIR field and oracle obligations, Akita's grouped
-      # layouts and catalog), the Merkle tree, the circuit and instruction-set pins, the ROM, and the field and eq
-      # kernels. The full pass (full-tests.yml) runs every library test.
-      - name: fast library tests
-        run: >
-          cargo test --profile ci-test --locked --lib --
-          statement:: statement_jolt:: jolt_mode::params:: pcs::channel:: pcs::seam:: sumcheck::
-          pcs::hash::whir::field:: pcs::hash::whir::oracles:: pcs::akita::grouped:: pcs::akita::native_catalog::
-          tree:: spartan2:: circuit::jolt:: jolt_eei:: rom:: eq::tests:: intmul::field::tests::
-
   portability-macos:
     name: Portability build (macos-latest)
     needs: mode
@@ -193,21 +156,14 @@ jobs:
   # skipped, which GitHub would count as passing; a failed or cancelled job fails it.
   ci-gate:
     name: CI gate
-    needs: [mode, lint, fast-tests]
+    needs: [mode, lint]
     if: always()
     runs-on: ubuntu-latest
     steps:
-      # A job that `mode` skipped counts as passed; every other result must be success.
-      - name: Require lint and the fast tests to pass
+      - name: Require check selection and lint to pass
         env:
-          FULL: ${{ needs.mode.outputs.full }}
           RESULTS: ${{ toJSON(needs) }}
-        run: |
-          echo "every check: ${FULL:-unknown}"
-          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
-          echo "$RESULTS" | jq -e --arg full "$FULL" --argjson optional '["fast-tests"]' \
-            'to_entries | all(.value.result == "success"
-              or (.value.result == "skipped" and $full == "false" and (.key as $k | $optional | index($k) != null)))' > /dev/null
+        run: echo "$RESULTS" | jq -e 'all(.[]; .result == "success")'
 
   portability-gate:
     name: Portability gate

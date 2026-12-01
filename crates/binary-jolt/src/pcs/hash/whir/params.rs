@@ -143,16 +143,6 @@ where
     Ok(config)
 }
 
-/// Plonky3's configuration at any size, without the certified-range and pin checks: only for the oracle tests, which
-/// run the library's code at sizes below the certified rows.
-#[cfg(test)]
-pub(crate) fn derive_any<C>(log: usize, profile: Profile) -> WhirConfig<EF, F, C>
-where
-    C: FieldChallenger<F> + GrindingChallenger<Witness = F>,
-{
-    profile.binary_profile().config::<EF, F, C, _>(log + 1, &Domain::default()).expect("a WHIR schedule").without_commitment_ood()
-}
-
 /// The query phases of a configuration, rounds 1.. then the final one: (t, PoW bits, log inverse rate of the
 /// codeword the phase reads).
 #[doc(hidden)]

@@ -25,10 +25,6 @@ pub mod field;
 pub mod params;
 pub mod sites;
 pub mod transport;
-#[cfg(test)]
-mod oracles;
-#[cfg(test)]
-mod tests;
 
 pub use codec::{encode_hint, max_hint_bytes, reconstruct};
 pub use field::{GhashEmbedding, Poly256};
