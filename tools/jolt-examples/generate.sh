@@ -57,7 +57,8 @@ if [ "$MODE" = verify ]; then
 fi
 
 mkdir -p "$B" || exit 1
-B=$(cd "$B" && pwd); OUT=$B/out; T=${CARGO_TARGET_DIR:-$B/target}
+B=$(cd "$B" && pwd -P) || exit 1
+OUT=$B/out; T=${CARGO_TARGET_DIR:-$B/target}
 if [ "$MODE" = export ]; then
   mkdir -p "$EXPORT" || exit 1
   EXPORT=$(cd "$EXPORT" && pwd -P) || exit 1

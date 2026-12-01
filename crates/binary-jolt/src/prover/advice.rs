@@ -309,6 +309,12 @@ pub struct TrustedAdvice {
 }
 
 impl TrustedAdvice {
+    /// Build T at the trusted region size derived from the program's memory configuration (J5.3).
+    pub fn from_config(string: &[u8], config: &MemConfig) -> AResult<Self> {
+        let layout = Layout::new(config).map_err(AdviceError::Layout)?;
+        Self::new(string, layout.trusted_advice_end - layout.trusted_advice_start)
+    }
+
     /// T for `string` in a region of s_T bytes (0 or a power of two >= 8). A longer string is refused (J7.4).
     pub fn new(string: &[u8], s_t: u64) -> AResult<Self> {
         if s_t == 0 {

@@ -233,6 +233,8 @@ jobs:
         run: |
           chmod +x "$RUNNER_TEMP/full-pass-bin/"*
           "$RUNNER_TEMP/full-pass-bin/lib-tests"
+      - name: Exercise the local Akita verifier setup cache
+        run: '"$RUNNER_TEMP/full-pass-bin/lib-tests" --exact pcs::akita::tests::verifier_setup_cache_keeps_r3'
       - name: Verify backend selection with the per-role WHIR feature
         run: '"$RUNNER_TEMP/full-pass-bin/lib-tests-whir-per-role" --exact pcs::select::tests::backend_byte_1_runs_the_builds_whir_set'
 

@@ -130,7 +130,7 @@ fn long_program_with(count: usize, max_trusted: u64) -> (Vec<u8>, MemConfig, Fix
 /// C_T of `trusted` under `B` (J4m's slot-local precommitment of T's carriers at J10.5's committed size), its encoding
 /// and the carriers, as e2e's I1-13 tests make it.
 fn commit_trusted<B: Pcs>(config: &MemConfig, trusted: &[u8], env: &KeyEnv) -> (Precommitment<B>, Vec<u8>, Vec<u128>) {
-    let t = TrustedAdvice::new(trusted, config.max_trusted_advice_size).unwrap();
+    let t = TrustedAdvice::from_config(trusted, config).unwrap();
     let log = committed_log::<B>(TRUSTED, Role::TrustedAdvice, Lifetime::Trusted, t.n_t()).unwrap();
     let carriers = t.carriers(log).unwrap();
     let (pre, encoding) = precommit::<B>(&trusted_slot_spec(log), &carriers, env).unwrap();

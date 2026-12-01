@@ -23,6 +23,7 @@ pub struct ClaimManifest {
 }
 
 /// The circuits of a kind-1 parameter set.
+#[derive(PartialEq, Eq)]
 pub struct CircuitsJ {
     pub cpu: Circuit,
     pub map: ColumnMap,

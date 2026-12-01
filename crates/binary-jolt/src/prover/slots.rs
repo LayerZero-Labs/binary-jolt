@@ -2,6 +2,7 @@
 //! [trusted advice], trace, in absorption order; the kind-1 G layout (232 + w_hi bits per cycle, U, no PI); each
 //! slot's logical size and its committed size c_S = max(n_S − 7, c_min(B)); `NotAdmitted` outside a backend's rows.
 
+use super::advice::AdviceLayout;
 use super::params::{Backend, ProgramKey, ProgramMode, ProofParams, Refusal};
 use crate::columns::GLayout;
 use crate::pcs::{Carriers, KeyEnv, Layout, Lifetime, Pcs, PcsError, PcsResult, Precommitment, ReusablePrecommitment, Role, SlotId, SlotInput, SlotSpec, TRACE};
@@ -51,8 +52,8 @@ pub struct SlotLayout {
 
 impl SlotLayout {
     /// J10.1's layout under backend `B`, in absorption order: the program slot (committed program mode, logical n_P
-    /// of the key), the trusted-advice slot (when the statement carries C_T; 8·s_T bits, s_T the key's
-    /// `max_trusted_advice_size`), then the trace (G of J10.2: w_hi from the key's w_pc = w_f + 1, U from the
+    /// of the key), the trusted-advice slot (when the statement carries C_T; 8·s_T bits, s_T the rounded
+    /// trusted region size), then the trace (G of J10.2: w_hi from the key's w_pc = w_f + 1, U from the
     /// statement's d_U). Each slot's committed size is J10.5's [`committed_log`]. Refused before the transcript when
     /// the parameter set names another backend, or a slot has no certified row of `B` (S9, J10.5).
     pub fn kind1<B: Pcs>(key: &ProgramKey, params: &ProofParams, s: &JoltStatement) -> Result<SlotLayout, Refusal> {
@@ -68,12 +69,10 @@ impl SlotLayout {
         let refuse = |row: &'static str, why: String| Refusal { row, why };
         // J7.2, J14.2 S7: d_U is none or 3 <= d_U <= log2 s_U, s_U a power of two (J7.1), refused before the
         // transcript (and before G's layout, which places U at 2^(d_U + 3) bits).
-        // The capacities are the 8-rounded maxima s_U, s_T of Jolt's layout (J5.3, J14.4 D1), not the raw maxima: a raw
-        // maximum need not be a multiple of 8 (security review D, V3).
-        let regions = crate::prover::params::RegionSizes::of(&key.config);
+        let advice = AdviceLayout::from_config(&key.config, params.l_ram)?;
         if let Some(d) = s.d_u {
-            let s_u = regions.s_u;
-            if s_u == 0 || !s_u.is_power_of_two() || d < 3 || u32::from(d) > s_u.trailing_zeros() {
+            let s_u = advice.s_u();
+            if s_u == 0 || d < 3 || u32::from(d) > s_u.ilog2() {
                 return Err(refuse("S7", format!("d_U = {d} with s_U = {s_u} (J7.2: 3 <= d_U <= log2 s_U)")));
             }
         }
@@ -84,12 +83,8 @@ impl SlotLayout {
             let c = committed_log::<B>(PROGRAM, Role::Program, Lifetime::Preprocessed, n_p).map_err(not_admitted)?;
             slots.push(SlotSpec { id: PROGRAM, role: Role::Program, lifetime: Lifetime::Preprocessed, log_carriers: c, live_carriers: None });
         }
-        let s_t = regions.s_t;
         let n_t = match s.trusted_advice {
-            Some(_) if s_t == 0 || !s_t.is_power_of_two() => {
-                return Err(refuse("J7.3", format!("C_T present with s_T = {s_t} (J7.3: s_T > 0, a power of two)")));
-            }
-            Some(_) => Some((8 * s_t).trailing_zeros()),
+            Some(_) => Some(advice.n_t().ok_or_else(|| refuse("J7.3", "C_T present with s_T = 0".into()))?),
             None => None,
         };
         if let Some(n_t) = n_t {
@@ -359,6 +354,14 @@ mod tests {
 
     fn statement(c_t: bool, d_u: Option<u8>) -> JoltStatement {
         JoltStatement { inputs: Vec::new(), outputs: Vec::new(), panic: false, trusted_advice: c_t.then_some([7; 32]), d_u }
+    }
+
+    #[test]
+    fn advice_regions_must_fit_the_io_window() {
+        let backend = Backend::of(<crate::pcs::DefaultPcs as Pcs>::ID).unwrap();
+        let k = key(ProgramMode::Full, 0, 9, crate::prover::RAM_START);
+        let error = SlotLayout::kind1::<crate::pcs::DefaultPcs>(&k, &params(20, backend), &statement(true, None)).unwrap_err();
+        assert_eq!(error.row, "Π4");
     }
 
     /// Security review D, V3: the advice capacities are Jolt's 8-rounded s_U and s_T (J5.3, J14.4 D1), not the raw
