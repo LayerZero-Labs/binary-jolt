@@ -59,11 +59,7 @@ fn example(name: &str) -> Option<(Vec<u8>, MemConfig, Fixture)> {
         return None;
     };
     let dir = std::path::Path::new(&examples).join(name);
-    let elf = std::fs::read(dir.join("program.elf")).unwrap();
-    let json = std::fs::read(dir.join("program.json")).unwrap();
-    let image = crate::jolt_eei::image::Image::parse(&elf).unwrap();
-    let config = MemConfig::from_program_json(&json, image.program_size()).unwrap();
-    Some((elf, config, Fixture::read(&dir).unwrap()))
+    Some(crate::jolt_mode::testkit::read_guest(&dir, None))
 }
 
 /// A little-endian ELF64 RISC-V file with `.text` (PROGBITS, ALLOC | EXECINSTR) holding `text` at RAM_START, then
@@ -282,7 +278,7 @@ fn long_program_committed<B: Pcs>() {
 }
 
 /// A program full mode refuses with Π7 (w_f > 15), from `J4B2_PI7_GUEST` (a guest directory with `program.elf` and
-/// `program.json`) and `J4B2_PI7_FIXTURE` (its fixture directory; default the guest directory): e.g. the J4h corpus's
+/// `program.json`) and `J4B2_PI7_FIXTURE` (an optional fixture directory override): e.g. the J4h corpus's
 /// `jolt-examples/merkle-tree` (I1-18's r2 table). `None` (the test skips) without the variable.
 fn pi7_example() -> Option<(String, Vec<u8>, MemConfig, Fixture)> {
     let Ok(guest) = std::env::var("J4B2_PI7_GUEST") else {
@@ -290,12 +286,9 @@ fn pi7_example() -> Option<(String, Vec<u8>, MemConfig, Fixture)> {
         return None;
     };
     let guest = std::path::PathBuf::from(guest);
-    let fixture = std::env::var("J4B2_PI7_FIXTURE").map(std::path::PathBuf::from).unwrap_or_else(|_| guest.clone());
-    let elf = std::fs::read(guest.join("program.elf")).unwrap();
-    let json = std::fs::read(guest.join("program.json")).unwrap();
-    let image = crate::jolt_eei::image::Image::parse(&elf).unwrap();
-    let config = MemConfig::from_program_json(&json, image.program_size()).unwrap();
-    Some((guest.display().to_string(), elf, config, Fixture::read(&fixture).unwrap()))
+    let fixture = std::env::var_os("J4B2_PI7_FIXTURE").map(PathBuf::from);
+    let (elf, config, fixture) = crate::jolt_mode::testkit::read_guest(&guest, fixture.as_deref());
+    Some((guest.display().to_string(), elf, config, fixture))
 }
 
 /// A corpus program full mode refuses (Π7, w_f > 15) proves and verifies in committed mode, with the program slot's

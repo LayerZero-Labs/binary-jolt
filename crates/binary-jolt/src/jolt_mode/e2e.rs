@@ -369,25 +369,9 @@ mod tests {
     use crate::jolt_mode::slots::{committed_log, precommit};
     use crate::jolt_mode::templates::TemplateProvider;
     use crate::jolt_mode::ram::RamPublic;
-    use crate::jolt_mode::testkit::Parts;
+    use crate::jolt_mode::testkit::{corpus_guest, Parts};
     use std::path::PathBuf;
     use std::time::Instant;
-
-    /// Load the committed corpus, with an optional external corpus for compatibility testing.
-    fn example(name: &str) -> (Vec<u8>, MemConfig, Fixture) {
-        let corpus = std::env::var_os("BINARY_JOLT_EXTERNAL_GUESTS").map_or_else(
-            || PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/jolt-guests"),
-            PathBuf::from,
-        );
-        let dir = corpus.join(name);
-        let elf = std::fs::read(dir.join("program.elf")).unwrap();
-        let json = std::fs::read(dir.join("program.json")).unwrap();
-        let image = crate::jolt_eei::image::Image::parse(&elf).unwrap();
-        let config = MemConfig::from_program_json(&json, image.program_size()).unwrap();
-        let fixture_dir = dir.join("fixture");
-        let fixture = Fixture::read(if fixture_dir.is_dir() { &fixture_dir } else { &dir }).unwrap();
-        (elf, config, fixture)
-    }
 
     /// Every template provider (J4d's, then J4g's), as key generation uses them.
     fn providers() -> Vec<&'static dyn TemplateProvider> {
@@ -518,7 +502,7 @@ mod tests {
     /// no slot for, slots or a PCS key of another layout, a parameter set that names another backend byte (S9), and
     /// kind 1 before admission.
     fn fibonacci_trace_slot<B: Pcs>() {
-        let (elf, config, fixture) = example("fibonacci");
+        let (elf, config, fixture) = corpus_guest("fibonacci");
         let backend = Backend::of(B::ID).expect("a backend with a Jolt-mode byte");
         let dir = scratch::<B>("trace");
         let env = KeyEnv { scratch: &dir };
@@ -605,7 +589,7 @@ mod tests {
     /// another C_T, none, or C_T as the program slot at the prover, and the slots in another order (with the parameter
     /// set's PCS key, or with a key of that order when `B` has one).
     fn fibonacci_with_trusted_advice<B: Pcs>() {
-        let (elf, config, mut fixture) = example("fibonacci");
+        let (elf, config, mut fixture) = corpus_guest("fibonacci");
         let trusted: Vec<u8> = (1..=24).collect();
         fixture.trusted_advice = trusted.clone();
         let dir = scratch::<B>("trusted");
@@ -672,7 +656,7 @@ mod tests {
     /// canonical ones. Before `check_derived`, a statement claiming another output, paired with the RAM part of the
     /// run's real outputs, was proved by the honest prover and accepted by the verifier given the same pairing.
     fn derived_parts_are_the_statements<B: Pcs>() {
-        let (elf, config, fixture) = example("fibonacci");
+        let (elf, config, fixture) = corpus_guest("fibonacci");
         let dir = scratch::<B>("derived");
         let env = KeyEnv { scratch: &dir };
         let (parts, _) = parts_from_elf::<B>(&elf, config, &fixture, &providers()).unwrap();
@@ -778,7 +762,7 @@ mod tests {
     #[test]
     fn i1_fibonacci_trace_slot_per_role_is_rate_quarter() {
         use crate::pcs::hash::whir::{BinaryWhir, PerRole, Quarter};
-        let (elf, config, fixture) = example("fibonacci");
+        let (elf, config, fixture) = corpus_guest("fibonacci");
         let (q_narg, q_digest) = trace_slot_proof::<BinaryWhir<Quarter>>(&elf, config, &fixture, "w2-quarter");
         let (r_narg, r_digest) = trace_slot_proof::<BinaryWhir<PerRole>>(&elf, config, &fixture, "w2-per-role");
         assert_eq!(r_digest, q_digest, "the trace slot's statement digest under per-role rates");
