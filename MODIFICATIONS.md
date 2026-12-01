@@ -6,12 +6,13 @@ Copyright (c) a16z and dual licensed under the MIT License (`LICENSE-MIT`) and t
 kept in every file that carries them.
 
 Every file below was taken from Jolt at that commit and changed by LayerZero Labs in 2026 (Apache License 2.0,
-section 4(b)). 769 other Jolt files are included unchanged. Every other file in this repository that is not under
+section 4(b)). Other Jolt files are included unchanged. Every other file in this repository that is not under
 `third-party/` was written for binary-jolt, except the Akita files `NOTICE` lists
 (`crates/binary-jolt/src/akita_catalog/`). The changes to the vendored third-party code are listed in
 `third-party/*/MODIFICATIONS.md`. Jolt's prover, verifier, guest SDK and examples are not included: the workspace
-keeps the Jolt crates binary-jolt builds on (the tracer, the guest platform and inline crates, and shared crates for
-algebra, transcripts and RISC-V programs).
+keeps local algebra, field, polynomial and transcript types, plus their workspace dependencies. The application imports
+the tracer, common runtime, inline registry and RISC-V types at its execution pin. Polynomial utilities come from
+Jolt at the fork base.
 
 | File | Change |
 | --- | --- |
@@ -38,7 +39,7 @@ algebra, transcripts and RISC-V programs).
 | `crates/jolt-field/Cargo.toml` | marks the package `publish = false` |
 | `crates/jolt-poly/Cargo.toml` | marks the package `publish = false` |
 | `crates/jolt-poly/fuzz/Cargo.toml` | marks the package `publish = false` |
-| `crates/jolt-poly/src/split_eq.rs` | split-eq tables over the binary field |
+| `crates/jolt-poly/src/split_eq.rs`, `crates/jolt-poly/src/split_eq/tests.rs` | split-eq tables over the binary field, with the existing test module in a separate file |
 | `crates/jolt-program/Cargo.toml` | marks the package `publish = false` |
 | `crates/jolt-riscv/Cargo.toml` | marks the package `publish = false` |
 | `crates/jolt-transcript/Cargo.toml` | marks the package `publish = false` |
@@ -47,23 +48,16 @@ algebra, transcripts and RISC-V programs).
 | `crates/jolt-transcript/src/lib.rs` | exports the grinding-bits module, a full-prefix helper and the prover's proof-of-work API |
 | `crates/jolt-transcript/src/pow.rs` | adds a configurable proof-of-work search for the prover |
 | `crates/jolt-transcript/src/prover.rs` | the proof-of-work search starts from the sponge state |
-| `crates/jolt-utils/Cargo.toml` | marks the package `publish = false` |
-| `jolt-inlines/bigint/Cargo.toml` | marks the package `publish = false` |
 | `jolt-inlines/blake2/Cargo.toml` | marks the package `publish = false` |
-| `jolt-inlines/blake3/Cargo.toml` | marks the package `publish = false` |
-| `jolt-inlines/fixtures/Cargo.toml` | marks the package `publish = false` |
-| `jolt-inlines/grumpkin/Cargo.toml` | marks the package `publish = false` |
 | `jolt-inlines/keccak256/Cargo.toml` | marks the package `publish = false` |
-| `jolt-inlines/ntt/Cargo.toml` | marks the package `publish = false` |
-| `jolt-inlines/p256/Cargo.toml` | marks the package `publish = false` |
 | `jolt-inlines/sdk/Cargo.toml` | marks the package `publish = false` |
-| `jolt-inlines/secp256k1/Cargo.toml` | marks the package `publish = false` |
 | `jolt-inlines/sha2/Cargo.toml` | marks the package `publish = false` |
 | `jolt-platform/Cargo.toml` | marks the package `publish = false` |
 | `jolt-platform/src/size_class_alloc.rs` | the module comment describes the allocator's motivation without the upstream workload and its figures |
 | `tracer/Cargo.toml` | marks the package `publish = false` |
 | `tracer/fuzz/Cargo.toml` | marks the package `publish = false` |
-| `tracer/src/lib.rs` | the muldiv test guest is read from the committed corpus (`tests/fixtures/jolt-guests`) instead of being built with Jolt's CLI |
+| `tracer/src/lib.rs` | the muldiv test guest is read from the committed corpus (`tests/fixtures/jolt-guests`) instead of being built with Jolt's CLI; replay fault tests configure each trace independently |
+| `tracer/src/parallel.rs` | scopes injected replay faults to the individual two-pass trace in test builds |
 
 Removed from the fork (not in this repository):
 

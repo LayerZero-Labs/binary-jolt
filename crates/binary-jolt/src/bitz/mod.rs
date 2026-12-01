@@ -444,7 +444,7 @@ pub(crate) fn prove_split<P: ParGrind>(
 }
 
 /// Tests: a cheating Round 1 prover and a verifier without the fold range check, for the stage-level forgeries of
-/// `madv_bitz` (review T1). The cheating prover of µ′ and the folds changes only what it sends: its images, and so
+/// `bitz::profile_tests` (review T1). The cheating prover of µ′ and the folds changes only what it sends: its images, and so
 /// its GKR, stay the honest ones; the image forgery changes the row images its GKR and post-GKR sumcheck run on.
 #[cfg(test)]
 pub(crate) mod forge {
@@ -582,3 +582,6 @@ fn verify_inner<V: VerifierTr + ?Sized>(tr: &mut V, p: &Params, claim: &LinearCl
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod profile_tests;

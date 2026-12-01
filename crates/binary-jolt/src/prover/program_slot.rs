@@ -15,7 +15,7 @@ use crate::eq::{eq_table, eq_table_par, ByteTables};
 use crate::jolt_eei::image::Image;
 use crate::protocol::{eq1, zero, Error, Result, K};
 use crate::prover::params::Refusal;
-use crate::prover::{not_implemented, Side, RAM_START};
+use crate::prover::RAM_START;
 use rayon::prelude::*;
 use std::borrow::Cow;
 
@@ -108,7 +108,7 @@ impl ProgramWitness {
         }
         match &public.img {
             Some(img) => Ok(Box::new(ImageEval { term, img: Cow::Borrowed(img.as_slice()) })),
-            None => Err(not_implemented(Side::Prover, "image term: no program image (ProgramPublic::none)")),
+            None => Err(Error::Witness("image term: no program image (ProgramPublic::none)")),
         }
     }
 }

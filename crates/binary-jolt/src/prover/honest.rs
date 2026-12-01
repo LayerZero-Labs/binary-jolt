@@ -2,7 +2,7 @@
 //! choose the least admitted n, L, ℓ (ℓ′ = 0 without an M16 matching) and d_U.
 
 use super::advice_source::HonestHost;
-use super::exec::{pad_stream, stream_rows, CycleJ, DeviceView, IntervalRegions, MachineJ, Regions, RunJ, Stop, WindowRam, CODE_BASE};
+use super::exec::{pad_stream, stream_rows, CycleJ, DeviceView, MachineJ, Regions, RunJ, Stop, WindowRam, CODE_BASE};
 use super::params::{Backend, ProgramKey, ProgramRecord, ProofParams, Refusal};
 use super::ram::masks::Masks;
 use super::ram::window::Window;
@@ -49,8 +49,8 @@ pub fn run(record: &ProgramRecord, key: &ProgramKey, table: &TableJ, fixture: &F
     if (key.w_f, key.j_g, key.r_pool, key.ops) != (table.w_f, table.j_g, table.r_pool, table.ops) {
         return Err(Refusal { row: "J4.2", why: "the program key is not the table's".into() });
     }
-    let (l_lo, l_hi) = Window::bounds(&record.layout, text)?;
-    let window = Window::new(&record.layout, text, l_hi)?;
+    let (l_lo, window) = Window::largest(&record.layout, text)?;
+    let l_hi = window.l;
     let setup = Setup {
         entry: img.entry,
         loaded: &img.loaded,
@@ -61,10 +61,7 @@ pub fn run(record: &ProgramRecord, key: &ProgramKey, table: &TableJ, fixture: &F
         n_range: (crate::pcs::N_MIN, record.n_max as usize),
         l_range: (l_lo, l_hi),
     };
-    let regions = |p: bool| {
-        let m = Masks::new(&window, p);
-        IntervalRegions { ld: m.ld.0, st: m.st.0 }
-    };
+    let regions = |panic| Masks::new(&window, panic);
     let trace_error = |why| Refusal { row: "S1", why };
     let mut trace = super::guest_trace::GuestTrace::generate(record, fixture, table, 1usize << key.n_max).map_err(trace_error)?;
     let (facts, run) = collect_run(&setup, table, regions, fixture, Some(&mut trace.reader().map_err(trace_error)?))?;

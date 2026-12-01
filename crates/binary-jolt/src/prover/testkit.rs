@@ -1,60 +1,12 @@
-//! 0 (the synthetic part), J4x (the honest part: [`honest`], Jolt programs and witnesses).
-//!
-//! The Jolt test kit (docs/j4-implementation-plan.md §2.15, §4.1). Until J4x's executor lands, a lane tests its
-//! reduction on synthetic inputs (random tables, traces and claims built in the test, as the RV64IMAC protocol's `tests/twist.rs`
-//! does) through [`prove_verify`], and forges by editing those inputs or the proof ([`flip`]); the forgery tests that
-//! need a whole honest Jolt witness land at I1 (plan §4.2).
+//! Synthetic witnesses, guest fixture builders, and transcript checks for stage tests.
 
-use crate::jolt_eei::layout::MemConfig;
 use crate::protocol::{jt, Result, TestRng};
-use crate::prover::advice::{AdvicePublic, AdviceWitness};
-use crate::prover::circuit::CircuitsJ;
-use crate::prover::params::{ProgramKey, ProgramMode, ProofParams};
-use crate::prover::program_slot::{ProgramPublic, ProgramWitness};
 #[cfg(test)]
-use crate::prover::ram::final_ram::OutputBlock;
-#[cfg(test)]
-use crate::prover::ram::m0::InputTerm;
-#[cfg(test)]
-use crate::prover::ram::masks::{Mask, Masks};
-#[cfg(test)]
-use crate::prover::ram::window::Window;
-use crate::prover::ram::{RamPublic, RamWitness};
-use crate::prover::slots::{SlotLayout, SlotWitness};
-use crate::prover::table::TableJ;
-use crate::prover::trace::CpuWitness;
-use crate::prover::types::{MWitness, PublicJ, WitnessJ};
-use crate::witness::Planes;
-
-/// Read a corpus entry. Older exported entries keep the fixture files beside the ELF.
-pub fn load_guest(
-    dir: &std::path::Path,
-    fixture: Option<&std::path::Path>,
-) -> crate::pcs::Result<(Vec<u8>, MemConfig, crate::jolt_eei::Fixture)> {
-    let elf = std::fs::read(dir.join("program.elf"))?;
-    let json = std::fs::read(dir.join("program.json"))?;
-    let image = crate::jolt_eei::image::Image::parse(&elf)?;
-    let config = MemConfig::from_program_json(&json, image.program_size())?;
-    let nested = dir.join("fixture");
-    let fixture_dir = fixture.unwrap_or_else(|| if nested.is_dir() { &nested } else { dir });
-    Ok((elf, config, crate::jolt_eei::Fixture::read(fixture_dir)?))
-}
-
-/// Assemble a full-program guest with the standard instruction templates.
-pub fn guest_parts<B: crate::pcs::Pcs>(
-    dir: &std::path::Path, fixture: Option<&std::path::Path>,
-) -> crate::pcs::Result<Parts> {
-    use super::templates::{atomic::Atomics, system::System, traps::Traps, TemplateProvider};
-    let (elf, config, input) = load_guest(dir, fixture)?;
-    let mut providers = honest::gen::providers();
-    providers.extend([&System as &dyn TemplateProvider, &Traps, &Atomics]);
-    let opts = super::assemble::PartsOptions { j2_digest: false };
-    Ok(super::assemble::parts_from_elf_with::<B>(&elf, config, &input, &providers, opts)?.0)
-}
+use crate::jolt_eei::layout::MemConfig;
 
 #[cfg(test)]
 pub(super) fn read_guest(dir: &std::path::Path, fixture: Option<&std::path::Path>) -> (Vec<u8>, MemConfig, crate::jolt_eei::Fixture) {
-    load_guest(dir, fixture).expect("read guest fixture")
+    super::inputs::load_guest(dir, fixture).expect("read guest fixture")
 }
 
 #[cfg(test)]
@@ -68,32 +20,24 @@ pub(super) fn corpus_guest(name: &str) -> (Vec<u8>, MemConfig, crate::jolt_eei::
     read_guest(&corpus.join(name), None)
 }
 
-/// Public inputs and witness data for the guest prover.
-pub struct Parts {
-    pub circuits: CircuitsJ,
-    pub key: ProgramKey,
-    pub params: ProofParams,
-    pub statement: crate::statement_jolt::JoltStatement,
-    pub table: TableJ,
-    pub ram: RamPublic,
-    pub advice: AdvicePublic,
-    pub program: ProgramPublic,
-    pub slots: SlotLayout,
-    pub cpu: CpuWitness,
-    pub mplanes: Planes,
-    pub tau: Vec<u32>,
-    /// The pair table's τ′ and planes (design C).
-    pub pair: Option<(Vec<u32>, Planes)>,
-    pub ram_w: RamWitness,
-    pub advice_w: AdviceWitness,
-    pub program_w: ProgramWitness,
-    pub slots_w: SlotWitness,
-}
+#[cfg(test)]
+impl super::inputs::ProverInputs {
+    pub(crate) fn stage_fixture(n: usize) -> Self {
+        use super::params::Backend;
+        use crate::prover::advice::{AdvicePublic, AdviceWitness};
+        use crate::prover::circuit::CircuitsJ;
+        use crate::prover::params::{ProgramKey, ProgramMode, ProofParams};
+        use crate::prover::program_slot::{ProgramPublic, ProgramWitness};
+        use crate::prover::ram::final_ram::OutputBlock;
+        use crate::prover::ram::m0::InputTerm;
+        use crate::prover::ram::masks::{Mask, Masks};
+        use crate::prover::ram::window::Window;
+        use crate::prover::ram::{RamPublic, RamWitness};
+        use crate::prover::slots::{SlotLayout, SlotWitness};
+        use crate::prover::table::TableJ;
+        use crate::prover::trace::{CpuWitness, TraceJ};
+        use crate::witness::Planes;
 
-impl Parts {
-    #[cfg(test)]
-    pub(crate) fn stage_fixture(n: usize) -> Parts {
-        use super::{params::Backend, trace::TraceJ};
         let circuits = CircuitsJ::new(n, 20, 16, 0).unwrap();
         let (l, lp) = (crate::mtable::NO_TABLE, crate::mtable::NO_TABLE);
         let g = crate::columns::GLayout::new(n, l, lp, None, None);
@@ -123,7 +67,7 @@ impl Parts {
             k_c1: 19,
             k_h: 19,
         };
-        Parts {
+        Self {
             circuits,
             key: ProgramKey {
                 mode: ProgramMode::Committed,
@@ -162,51 +106,6 @@ impl Parts {
             slots_w: SlotWitness { words: Vec::new(), program: None, trusted: None },
         }
     }
-
-    pub fn public(&self) -> PublicJ<'_> {
-        PublicJ {
-            circuits: &self.circuits,
-            key: &self.key,
-            params: &self.params,
-            statement: &self.statement,
-            // The verifier's own code table in full-program mode (J9.3 mode 0: it rebuilds the table from the public
-            // program); none in committed mode, where the program slot replaces it.
-            table: (self.key.mode == ProgramMode::Full).then_some(&self.table),
-            ram: &self.ram,
-            advice: &self.advice,
-            program: &self.program,
-            slots: &self.slots,
-        }
-    }
-
-    /// G, the trace slot's packed bits, moved out for `e2e::prove_owned`, which frees it at the opening (M3); the
-    /// witness's `slots.words` is then empty, and Mosaic refuses to read it.
-    pub fn take_g(&mut self) -> Vec<u128> {
-        std::mem::take(&mut self.slots_w.words)
-    }
-
-    pub fn witness(&self) -> WitnessJ<'_> {
-        WitnessJ {
-            cpu: &self.cpu,
-            table: &self.table,
-            m: MWitness {
-                mplanes: &self.mplanes,
-                tau: &self.tau,
-                pair: self.pair.as_ref().map(|(tau, planes)| super::types::PairWitness { tau, planes }),
-            },
-            ram: &self.ram_w,
-            advice: &self.advice_w,
-            program: &self.program_w,
-            slots: &self.slots_w,
-        }
-    }
-}
-
-/// A code table from given rows (zero rows up to 2^w_f; P = the OR of `mop`; digest zero) for stage tests until J4b1's
-/// `TableJ::build` lands.
-#[cfg(test)]
-pub fn table_from_rows(w_f: u32, rows: Vec<crate::prover::table::wvec::RowJ>, j_g: u64, r_pool: u64) -> TableJ {
-    TableJ::from_rows(w_f, rows, j_g, r_pool)
 }
 
 /// The statement of the kit's transcripts (Jolt session tag, `jt::JOLT_SESSION`).
@@ -252,10 +151,51 @@ pub mod honest {
     use crate::jolt_eei::machine::Device;
     use crate::rom::{self, flag, mode, RomRow};
     use crate::router::rows::FetchTable;
-    use crate::prover::exec::{IntervalRegions, WindowRam, CODE_BASE};
+    use crate::prover::exec::{Regions, WindowRam, CODE_BASE};
     use crate::prover::table::wvec::{kflag, kmode, RowJ};
     use crate::prover::templates::{self as tpl, Imm, Provided, Site, TemplateProvider};
     use crate::prover::RAM_START;
+
+    /// Independent access-region oracle for execution fixtures (J6.3).
+    #[derive(Clone, Debug, Default, PartialEq, Eq)]
+    pub struct IntervalRegions {
+        pub ld: Vec<(u64, u64)>,
+        pub st: Vec<(u64, u64)>,
+    }
+
+    impl IntervalRegions {
+        /// J6.3's F_ld and F_st of a layout, text and window at panic bit p, as window-index intervals clipped to 2^L.
+        pub fn from_layout(layout: &crate::jolt_eei::layout::Layout, text: (u64, u64), l: u32, panic: bool) -> Self {
+            let io = layout.io_start();
+            let k = |a: u64| (a - io) / 8;
+            let up = |a: u64| (a - io).div_ceil(8);
+            let top = 1u64 << l;
+            let (k_out, k_pan) = (k(layout.output_start), k(layout.panic));
+            let (k_ioend, k_ram) = (k_pan + 2, k(RAM_START));
+            let (k_t0, k_t1) = ((text.0 - io) / 8, up(text.1));
+            let (k_c0, k_c1) = (up(layout.stack_end), up(layout.stack_end + 128));
+            let k_h = up(layout.heap_end);
+            let clip = |v: Vec<(u64, u64)>| v.into_iter().map(|(a, b)| (a.min(top), b.min(top))).filter(|(a, b)| a < b).collect();
+            let mut st = vec![(0, k_out), (k_ioend, k_ram), (k_t0, k_t1), (k_c0, k_c1), (k_h, top)];
+            if !panic {
+                st.push((k_pan, k_pan + 1));
+            }
+            Self { ld: clip(vec![(k_pan, k_ram), (k_h, top)]), st: clip(st) }
+        }
+    }
+
+    fn in_intervals(iv: &[(u64, u64)], k: u64) -> bool {
+        iv.iter().any(|&(a, b)| (a..b).contains(&k))
+    }
+
+    impl Regions for IntervalRegions {
+        fn load_forbidden(&self, k: u64) -> bool {
+            in_intervals(&self.ld, k)
+        }
+        fn store_forbidden(&self, k: u64) -> bool {
+            in_intervals(&self.st, k)
+        }
+    }
 
     /// A code table of 2^w_f rows (J9.1): the row at pc_F[1..w_f+1].
     #[derive(Clone, Debug)]
@@ -534,7 +474,7 @@ pub mod honest {
             // The least window holding everything up to the heap end (J6.1), at least L_MIN.
             let k_h = (layout.heap_end - io_start).div_ceil(8);
             let l = crate::prover::L_MIN.max(64 - (k_h - 1).leading_zeros());
-            let regions = regions(&layout, text, l, panic);
+            let regions = IntervalRegions::from_layout(&layout, text, l, panic);
             let words = parcels.chunks(2).map(|c| c[0] as u32 | (c.get(1).copied().unwrap_or(0) as u32) << 16).collect();
             ProgramFx { words, parcels, starts, config, layout, text, table, l, regions, device, panic }
         }
@@ -996,24 +936,5 @@ pub mod honest {
             body.extend_from_slice(calls);
             program(&body)
         }
-    }
-
-    /// J6.3's F_ld and F_st of a layout, text and window at panic bit p, as window-index intervals clipped to 2^L.
-    pub fn regions(layout: &Layout, text: (u64, u64), l: u32, panic: bool) -> IntervalRegions {
-        let io = layout.io_start();
-        let k = |a: u64| (a - io) / 8;
-        let up = |a: u64| (a - io).div_ceil(8);
-        let top = 1u64 << l;
-        let (k_out, k_pan) = (k(layout.output_start), k(layout.panic));
-        let (k_ioend, k_ram) = (k_pan + 2, k(RAM_START));
-        let (k_t0, k_t1) = ((text.0 - io) / 8, up(text.1));
-        let (k_c0, k_c1) = (up(layout.stack_end), up(layout.stack_end + 128));
-        let k_h = up(layout.heap_end);
-        let clip = |v: Vec<(u64, u64)>| v.into_iter().map(|(a, b)| (a.min(top), b.min(top))).filter(|(a, b)| a < b).collect();
-        let mut st = vec![(0, k_out), (k_ioend, k_ram), (k_t0, k_t1), (k_c0, k_c1), (k_h, top)];
-        if !panic {
-            st.push((k_pan, k_pan + 1));
-        }
-        IntervalRegions { ld: clip(vec![(k_pan, k_ram), (k_h, top)]), st: clip(st) }
     }
 }

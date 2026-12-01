@@ -1,10 +1,4 @@
-//! I1's assembly (docs/j4-implementation-plan.md §3.6): a Jolt public input and witness ([`Parts`])
-//! from an ELF, its `MemoryConfig` and a fixture, in full-program mode: key generation (J4s-2, J4b1's table with
-//! every provider), the honest run (J4x), the circuits (J4k), the CPU planes (J4x), the Jolt M table (J4.0), RAM
-//! (J4a), advice (J4c), the program term (J4b2) and the slot layout (J4m). [`prove_stages`] runs the frontend stage by
-//! stage and names the first failing stage, the harness I1 reports blockers with.
-//!
-//! Open gap (a typed error, never a panic): the register Twist Jolt (J4g + J4x).
+//! Prepare the public inputs and witness from a guest ELF, its memory configuration, and a fixture.
 
 use super::advice::{d_u_byte, AdvicePublic, AdviceWitness};
 use super::circuit::CircuitsJ;
@@ -18,16 +12,13 @@ use super::program_slot::{image_and_ram_w, CommittedProgram, ProgramPublic, Prog
 use super::table::TableJ;
 use super::ram::{window, RamPublic, RamWitness};
 use super::slots::{SlotLayout, SlotWitness};
-use super::stage;
 use super::templates::TemplateProvider;
-use super::testkit::Parts;
+use super::inputs::ProverInputs;
 use super::trace::{planes, CpuWitness, TraceInputsJ, TraceJ};
-use super::types::{Pool, PublicJ, WitnessJ};
-use super::ProverJ;
 use crate::jolt_eei::layout::MemConfig;
 use crate::jolt_eei::Fixture;
 use crate::mtable::{self, honest_row, MRow, MTable};
-use crate::pcs::{BitClaim, Pcs};
+use crate::pcs::Pcs;
 use crate::rom::MOp;
 use crate::statement_jolt::JoltStatement;
 use crate::prover::RAM_START;
@@ -59,7 +50,7 @@ pub fn parts_from_elf<B: Pcs>(
     config: MemConfig,
     fixture: &Fixture,
     providers: &[&dyn TemplateProvider],
-) -> Result<(Parts, RunFacts), String> {
+) -> Result<(ProverInputs, RunFacts), String> {
     parts_from_elf_with::<B>(elf, config, fixture, providers, PartsOptions::default())
 }
 
@@ -70,7 +61,7 @@ pub fn parts_from_elf_with<B: Pcs>(
     fixture: &Fixture,
     providers: &[&dyn TemplateProvider],
     opts: PartsOptions,
-) -> Result<(Parts, RunFacts), String> {
+) -> Result<(ProverInputs, RunFacts), String> {
     let (parts, facts, _) = Preprocessed::<B>::full(elf, config, providers)?.parts(fixture, opts)?;
     Ok((parts, facts))
 }
@@ -83,7 +74,7 @@ pub fn parts_and_run_from_elf<B: Pcs>(
     config: MemConfig,
     fixture: &Fixture,
     providers: &[&dyn TemplateProvider],
-) -> Result<(Parts, RunFacts, RunJ), String> {
+) -> Result<(ProverInputs, RunFacts, RunJ), String> {
     let (parts, facts, run, _) = Preprocessed::<B>::full(elf, config, providers)?.assemble(fixture, true, PartsOptions::default())?;
     Ok((parts, facts, run.ok_or("the run was not kept")?))
 }
@@ -99,7 +90,7 @@ pub fn parts_from_elf_committed<B: Pcs>(
     fixture: &Fixture,
     providers: &[&dyn TemplateProvider],
     env: &crate::pcs::KeyEnv,
-) -> Result<(Parts, RunFacts, CommittedProgram<B>), String> {
+) -> Result<(ProverInputs, RunFacts, CommittedProgram<B>), String> {
     parts_from_elf_committed_with::<B>(elf, config, fixture, providers, env, PartsOptions::default())
 }
 
@@ -111,7 +102,7 @@ pub fn parts_from_elf_committed_with<B: Pcs>(
     providers: &[&dyn TemplateProvider],
     env: &crate::pcs::KeyEnv,
     opts: PartsOptions,
-) -> Result<(Parts, RunFacts, CommittedProgram<B>), String> {
+) -> Result<(ProverInputs, RunFacts, CommittedProgram<B>), String> {
     let (parts, facts, committed) = Preprocessed::<B>::committed(elf, config, providers, env)?.parts(fixture, opts)?;
     Ok((parts, facts, committed.ok_or("committed mode without its committed program")?))
 }
@@ -152,12 +143,12 @@ impl<B: Pcs> Preprocessed<B> {
 
     /// The parts of the program's run on `fixture`, the run's facts and, in committed mode, the committed program,
     /// whose precommitment is the program slot's entry of `e2e::prove`'s list.
-    pub fn parts(self, fixture: &Fixture, opts: PartsOptions) -> Result<(Parts, RunFacts, Option<CommittedProgram<B>>), String> {
+    pub fn parts(self, fixture: &Fixture, opts: PartsOptions) -> Result<(ProverInputs, RunFacts, Option<CommittedProgram<B>>), String> {
         let (parts, facts, _, committed) = self.assemble(fixture, false, opts)?;
         Ok((parts, facts, committed))
     }
 
-    fn assemble(self, fixture: &Fixture, stored: bool, opts: PartsOptions) -> Result<(Parts, RunFacts, Option<RunJ>, Option<CommittedProgram<B>>), String> {
+    fn assemble(self, fixture: &Fixture, stored: bool, opts: PartsOptions) -> Result<(ProverInputs, RunFacts, Option<RunJ>, Option<CommittedProgram<B>>), String> {
         // On the prover's rayon pool ([`crate::workers`]): the honest run and the planes.
         crate::workers::install("prover::assemble::Preprocessed::assemble", || {
             let Preprocessed { record, key, table, committed } = self;
@@ -179,11 +170,12 @@ fn parts_of<B: Pcs>(
     committed: Option<&CommittedProgram<B>>,
     stored: bool,
     opts: PartsOptions,
-) -> Result<(Parts, RunFacts, Option<RunJ>), String> {
+) -> Result<(ProverInputs, RunFacts, Option<RunJ>), String> {
     let backend = Backend::of(B::ID).ok_or("the backend has no Jolt byte")?;
     let layout = &record.layout;
     let text = (record.image.text_start, record.image.text_end);
-    let (l_lo, l_hi) = window::Window::bounds(layout, text).map_err(s("L bounds"))?;
+    let (l_lo, largest_window) = window::Window::largest(layout, text).map_err(s("L bounds"))?;
+    let l_hi = largest_window.l;
     let setup = Setup {
         entry: record.image.entry,
         loaded: &record.image.loaded,
@@ -194,7 +186,7 @@ fn parts_of<B: Pcs>(
         n_range: (crate::pcs::N_MIN, key.n_max as usize),
         l_range: (l_lo, l_hi),
     };
-    let regions = |p| super::testkit::honest::regions(layout, text, l_hi, p);
+    let regions = |panic| super::ram::masks::Masks::new(&largest_window, panic);
     // Measurement scopes (`crate::measure`, I1-20; nothing when off): the witness's phases, by time and memory.
     let m = crate::measure::scope("parts.honest_run", None);
     let mut trace = super::guest_trace::GuestTrace::generate(record, fixture, &table, 1usize << key.n_max)?;
@@ -243,10 +235,7 @@ fn parts_of<B: Pcs>(
     let advice_w = AdviceWitness { untrusted: fixture.untrusted_advice.clone(), trusted: Vec::new() };
     let program = match committed {
         None => {
-            let words: Vec<u64> = runtime_bytes(record)
-                .chunks(8)
-                .map(|c| c.iter().rev().fold(0u64, |a, &b| a << 8 | b as u64))
-                .collect();
+            let words = super::ram::le_words(&runtime_bytes(record));
             let ram_w_index = (RAM_START - layout.io_start()) / 8;
             ProgramPublic::full(&words, ram_w_index, facts.l_ram, table.w_f).map_err(s("program public"))?
         }
@@ -257,7 +246,7 @@ fn parts_of<B: Pcs>(
         }
     };
     let slots = SlotLayout::for_program::<B>(&key, &params, &statement).map_err(s("slot layout"))?;
-    let mut parts = Parts {
+    let mut parts = ProverInputs {
         circuits,
         key,
         params,
@@ -596,35 +585,7 @@ pub fn m_coverage(cycles: &[CycleJ], l: usize) -> Result<Vec<u64>, String> {
     Ok(m_rows(cycles, l)?.1)
 }
 
-/// The M Router's links (M7): for every M row j, the CPU blocks at τ(j) against the row (rv2 = x, rv1 = y, wv = w,
-/// D.rest0 = cc, rom3 = k); the count of rows whose field differs, per field. A diagnostic for I1.
-pub fn m_link_mismatches(circuits: &CircuitsJ, cpu: &Planes, table: &MTable) -> Vec<(&'static str, usize, Option<(usize, u64, u64)>)> {
-    // z positions base..base + size (a block's `columns` are wire ids, not z positions).
-    let col = |name: &str| circuits.cpu.blocks.iter().find(|b| b.name == name).map(|b| (b.base..b.base + b.size).collect::<Vec<usize>>());
-    let val = |cols: &[usize], t: usize| cols.iter().enumerate().fold(0u64, |a, (j, &y)| a | ((cpu.word(y, t / 64) >> (t % 64)) & 1) << j);
-    let fields: [(&'static str, &str, fn(&MRow) -> u64); 5] = [
-        ("x/rv2", "virtual.rv2", |r| r.x),
-        ("y/rv1", "virtual.rv1", |r| r.y),
-        ("w/wv", "virtual.wv", |r| r.w),
-        ("cc/rest0", "direct.rest0", |r| r.cc),
-        ("k/rom3", "virtual.rom3", |r| r.k as u64),
-    ];
-    fields
-        .iter()
-        .map(|(label, block, get)| match col(block) {
-            None => (*label, usize::MAX, None),
-            Some(cols) => {
-                let bad: Vec<(usize, u64, u64)> = table.rows.iter().enumerate().filter_map(|(j, r)| {
-                    let cpu_v = val(&cols, table.tau[j] as usize);
-                    (cpu_v != get(r)).then_some((j, get(r), cpu_v))
-                }).collect();
-                (*label, bad.len(), bad.first().copied())
-            }
-        })
-        .collect()
-}
-
-/// RAM Twist Jolt's prover columns from the run (J4a's `RamWitness`): ramaddr on an access cycle (0 otherwise),
+/// RAM Twist kind 1's prover columns from the run (J4a's `RamWitness`): ramaddr on an access cycle (0 otherwise),
 /// Inc_ram, acc_ld = memory_access·rom.ld and acc_st = memory_access·store (J6.3), and M0's nonzero words at the
 /// entry state.
 pub fn ram_witness(cycles: &[CycleJ], entry: &WindowRam) -> RamWitness {
@@ -637,99 +598,34 @@ pub fn ram_witness(cycles: &[CycleJ], entry: &WindowRam) -> RamWitness {
     }
 }
 
-/// The frontend's prover ([`super::frontend::prove`]) stage by stage: the stages that ran, then the first error with
-/// its stage, or the bit claims.
-pub fn prove_stages<P: ProverJ>(tr: &mut P, pub_: &PublicJ, wit: &WitnessJ) -> (Vec<&'static str>, Result<Vec<BitClaim>, String>) {
-    let mut pool = Pool::default();
-    let mut done = Vec::new();
-    macro_rules! step {
-        ($name:literal, $e:expr) => {
-            let waiting = pool.producers();
-            if let Err(e) = $e {
-                return (done, Err(format!("{}: {e:?}; waiting virtual claims (producer, poly): {waiting:?}", $name)));
-            }
-            done.push($name);
-        };
-    }
-    step!("spartan", stage::spartan::prove(tr, pub_, wit, &mut pool));
-    step!("next", stage::next::prove(tr, pub_, wit, &mut pool));
-    step!("routers(shift,load)", stage::routers::prove_shift_load(tr, pub_, wit, &mut pool));
-    step!("mblock", stage::mblock::prove(tr, pub_, wit, &mut pool));
-    step!("routers(store)", stage::routers::prove_store(tr, pub_, wit, &mut pool));
-    step!("ram", stage::ram::prove(tr, pub_, wit, &mut pool));
-    step!("trees_a", stage::trees_a::prove(tr, pub_, wit, &mut pool));
-    step!("dl_a", stage::dl::prove_a(tr, pub_, wit, &mut pool));
-    step!("dl_b", stage::dl::prove_b(tr, pub_, wit, &mut pool));
-    step!("register", stage::register::prove(tr, pub_, wit, &mut pool));
-    step!("trees_b", stage::trees_b::prove(tr, pub_, wit, &mut pool));
-    step!("dl_c", stage::dl::prove_c(tr, pub_, wit, &mut pool));
-    step!("shout", stage::shout::prove(tr, pub_, wit, &mut pool));
-    match stage::mosaic::prove(tr, pub_, wit, pool) {
-        Ok(claims) => {
-            done.push("mosaic");
-            (done, Ok(claims))
-        }
-        Err(e) => (done, Err(format!("mosaic: {e:?}"))),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// Assemble the Fibonacci fixture and run the frontend's prover stage by stage.
+    use crate::prover::{frontend, templates::STANDARD_PROVIDERS, types::PublicJ};
+
     #[test]
-    fn i1_fibonacci_stage_by_stage() {
+    fn fibonacci_frontend_rejects_tampered_program() {
         let (elf, config, fixture) = crate::prover::testkit::corpus_guest("fibonacci");
-        let provs = super::super::testkit::honest::gen::providers();
-        let mut all: Vec<&dyn TemplateProvider> = provs.clone();
-        all.extend([&super::super::templates::system::System as &dyn TemplateProvider, &super::super::templates::traps::Traps, &super::super::templates::atomic::Atomics]);
-        let built = parts_and_run_from_elf::<crate::pcs::DefaultPcs>(&elf, config, &fixture, &all);
-        let (parts, h, run) = match built {
-            Ok(x) => x,
-            Err(e) => panic!("I1 assembly blocker: {e}"),
-        };
-        eprintln!("I1 fibonacci: n = {}, L = {}, ℓ = {}, cycles to halt {}", h.n, h.l_ram, h.l, h.halt_cycle);
-        {
-            let cpu_planes = parts.cpu.planes();
-            if let Ok(t) = m_table(&parts.circuits, &cpu_planes, &run.cycles, h.l) {
-                let m_cycles = run.cycles.iter().filter(|c| c.mop != 0).count();
-                eprintln!("I1 M rows: {} (M cycles {m_cycles}); link mismatches (field, rows, first (j, row, cpu)): {:?}", t.rows.len(), m_link_mismatches(&parts.circuits, &cpu_planes, &t));
-            }
-        }
+        let (parts, _, run) = parts_and_run_from_elf::<crate::pcs::DefaultPcs>(&elf, config, &fixture, STANDARD_PROVIDERS)
+            .expect("assemble Fibonacci");
         let digest = crate::statement_jolt::statement_digest(&[0; 32], &[0; 32], &parts.statement);
         let mut tr = crate::protocol::jt::jolt_prover(&digest);
-        let (public, witness) = (parts.public(), parts.witness());
-        let (done, res) = prove_stages(&mut tr, &public, &witness);
-        eprintln!("I1 stages passed: {done:?}");
-        let claims = res.unwrap_or_else(|e| panic!("I1 prover blocker: {e}"));
-        // The verifier on the prover's NARG: every stage accepts and draws the same bit claims (the frontend level of
-        // I1; the openings through J1's seam are I1-13).
-        let narg = tr.narg().to_vec();
-        let mut vt = crate::protocol::jt::jolt_verifier(&digest, &narg);
-        match super::super::frontend::verify(&mut vt, &public) {
-            Ok(vclaims) => {
-                eprintln!("I1 verifier: accepted, {} bit claims, NARG {} bytes", vclaims.len(), narg.len());
-                assert_eq!(format!("{vclaims:?}"), format!("{claims:?}"), "the verifier's bit claims are the prover's");
-                vt.finish().expect("the verifier reads the whole NARG");
-                eprintln!("I1 frontend: PROVED AND VERIFIED (fibonacci, kind 1)");
-                // Invalid witness: the verifier's table with the row cycle 0 fetches tampered (imm ^ 1) rejects the
-                // same NARG.
-                assert_eq!(parts.key.mode, ProgramMode::Full, "fibonacci runs in full mode");
-                let t = &parts.table;
-                let fetched = t.fetch(run.cycles[0].pc_f);
-                let j = t.rows().iter().position(|r| std::ptr::eq(r, fetched)).expect("the fetched row is a table row");
-                let mut rows = t.rows().to_vec();
-                rows[j].imm ^= 1;
-                let tampered = crate::prover::table::TableJ::from_rows(t.w_f, rows, t.j_g, t.r_pool);
-                let bad = PublicJ { table: Some(&tampered), ..parts.public() };
-                let mut vt = crate::protocol::jt::jolt_verifier(&digest, &narg);
-                let r = super::super::frontend::verify(&mut vt, &bad).and_then(|_| vt.finish());
-                assert!(r.is_err(), "a tampered table entry (row {j}) is accepted");
-                eprintln!("I1 tampered table (row {j}, imm ^ 1): {:?}", r.err());
-            }
-            Err(e) => panic!("I1 verifier blocker: {e:?}"),
-        }
-    }
+        let public = parts.public();
+        let claims = frontend::prove(&mut tr, &public, &parts.witness()).expect("prove Fibonacci");
+        let mut verifier = crate::protocol::jt::jolt_verifier(&digest, tr.narg());
+        assert_eq!(frontend::verify(&mut verifier, &public).unwrap(), claims);
+        verifier.finish().expect("read the whole NARG");
 
+        assert_eq!(parts.key.mode, ProgramMode::Full);
+        let table = &parts.table;
+        let fetched = table.fetch(run.cycles[0].pc_f);
+        let index = table.rows().iter().position(|row| std::ptr::eq(row, fetched)).unwrap();
+        let mut rows = table.rows().to_vec();
+        rows[index].imm ^= 1;
+        let tampered = TableJ::from_rows(table.w_f, rows, table.j_g, table.r_pool);
+        let public = PublicJ { table: Some(&tampered), ..public };
+        let mut verifier = crate::protocol::jt::jolt_verifier(&digest, tr.narg());
+        assert!(frontend::verify(&mut verifier, &public).and_then(|_| verifier.finish()).is_err());
+    }
 }

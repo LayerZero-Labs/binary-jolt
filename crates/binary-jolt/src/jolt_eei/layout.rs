@@ -5,10 +5,8 @@
 //! termination bit; its size rounds up to a power of two words and it ends at `RAM_START`. From `RAM_START` the
 //! program image (`program_size` bytes), a 128-byte stack canary, the stack and the heap follow.
 
-/// Jolt's `RAM_START_ADDRESS`.
-pub const RAM_START: u64 = 0x8000_0000;
-/// Jolt's `STACK_CANARY_SIZE`.
-pub const STACK_CANARY: u64 = 128;
+pub use jolt_common::constants::{RAM_START_ADDRESS as RAM_START, STACK_CANARY_SIZE as STACK_CANARY};
+use jolt_common::jolt_device::{MemoryConfig, MemoryLayout};
 
 /// Why an access leaves Jolt's memory layout: the first check of the tracer's access path that panics
 /// (tracer/src/emulator/mmu.rs `AddressFault` and `unsupported_peripheral`, memory.rs `out_of_bounds`,
@@ -104,64 +102,41 @@ pub struct Layout {
     pub heap_end: u64,
 }
 
-fn align8(v: u64, region: &str) -> Result<u64, String> {
-    v.checked_add(7).map(|x| x & !7).ok_or_else(|| format!("{region} size overflows"))
+impl From<&MemConfig> for MemoryConfig {
+    fn from(config: &MemConfig) -> Self {
+        Self {
+            max_input_size: config.max_input_size,
+            max_output_size: config.max_output_size,
+            max_trusted_advice_size: config.max_trusted_advice_size,
+            max_untrusted_advice_size: config.max_untrusted_advice_size,
+            stack_size: config.stack_size,
+            heap_size: config.heap_size,
+            program_size: Some(config.program_size),
+        }
+    }
 }
 
 impl Layout {
-    /// `MemoryLayout::try_new`: sizes rounded up to 8 bytes, advice sizes zero or powers of two, the I/O region
-    /// padded to a power of two words below `RAM_START` and above address 0.
-    pub fn new(c: &MemConfig) -> Result<Layout, String> {
-        let trusted = align8(c.max_trusted_advice_size, "trusted advice")?;
-        let untrusted = align8(c.max_untrusted_advice_size, "untrusted advice")?;
-        let input = align8(c.max_input_size, "input")?;
-        let output = align8(c.max_output_size, "output")?;
-        let stack_size = align8(c.stack_size, "stack")?;
-        let heap_size = align8(c.heap_size, "heap")?;
-        for (name, size) in [("trusted", trusted), ("untrusted", untrusted)] {
-            if size != 0 && !size.is_power_of_two() {
-                return Err(format!("{name} advice size must be a power of two (got {size})"));
-            }
-        }
-        let io_bytes = [input, trusted, untrusted, output, 16]
-            .iter()
-            .try_fold(0u64, |a, &b| a.checked_add(b))
-            .ok_or("I/O size overflows")?;
-        let io_words = (io_bytes / 8).checked_next_power_of_two().ok_or("I/O size overflows")?;
-        let io_start = io_words
-            .checked_mul(8)
-            .and_then(|b| RAM_START.checked_sub(b))
-            .filter(|&s| s != 0)
-            .ok_or("the padded I/O region reaches address 0")?;
-        let (trusted_advice_start, untrusted_advice_start) =
-            if trusted >= untrusted { (io_start, io_start + trusted) } else { (io_start + untrusted, io_start) };
-        let (trusted_advice_end, untrusted_advice_end) = (trusted_advice_start + trusted, untrusted_advice_start + untrusted);
-        let input_start = trusted_advice_end.max(untrusted_advice_end);
-        let output_start = input_start + input;
-        let panic = output_start + output;
-        let stack_end = RAM_START.checked_add(c.program_size).ok_or("program size overflows")?;
-        let heap_end = stack_end
-            .checked_add(STACK_CANARY)
-            .and_then(|s| s.checked_add(stack_size))
-            .and_then(|s| s.checked_add(heap_size))
-            .ok_or("heap end overflows")?;
-        Ok(Layout {
-            program_size: c.program_size,
-            trusted_advice_start,
-            trusted_advice_end,
-            untrusted_advice_start,
-            untrusted_advice_end,
-            input_start,
-            input_end: output_start,
-            output_start,
-            output_end: panic,
-            panic,
-            termination: panic + 8,
-            io_end: panic + 16,
-            stack_size,
-            stack_end,
-            heap_size,
-            heap_end,
+    /// Project Jolt's checked guest layout onto the boundaries consumed by the executor and proof.
+    pub fn new(config: &MemConfig) -> Result<Self, String> {
+        let layout = MemoryLayout::try_new(&config.into()).map_err(|err| err.to_string())?;
+        Ok(Self {
+            program_size: layout.program_size,
+            trusted_advice_start: layout.trusted_advice_start,
+            trusted_advice_end: layout.trusted_advice_end,
+            untrusted_advice_start: layout.untrusted_advice_start,
+            untrusted_advice_end: layout.untrusted_advice_end,
+            input_start: layout.input_start,
+            input_end: layout.input_end,
+            output_start: layout.output_start,
+            output_end: layout.output_end,
+            panic: layout.panic,
+            termination: layout.termination,
+            io_end: layout.io_end,
+            stack_size: layout.stack_size,
+            stack_end: layout.stack_end,
+            heap_size: layout.heap_size,
+            heap_end: layout.heap_end,
         })
     }
 

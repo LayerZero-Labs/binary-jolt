@@ -308,7 +308,7 @@ fn per_role_refuses_a_rate_quarter_precommitment() {
         let quarter: Keys<BinaryWhir<Quarter>> = Keys::new(Layout::new(vec![spec]).unwrap(), &scratch());
         let (commitment, data) = BinaryWhir::<Quarter>::commit(&quarter.pk, input()).unwrap();
         let bytes = BinaryWhir::<Quarter>::encode(&commitment).unwrap();
-        assert_eq!((bytes[0], bytes[1], bytes[3]), (0x58, role_byte(spec.role), 2), "slot {}: a rate-1/4 precommitment", spec.id.0);
+        assert_eq!((bytes[0], bytes[1], bytes[3]), (0x58, role_code(spec.role), 2), "slot {}: a rate-1/4 precommitment", spec.id.0);
         rate_refusal("at the per-role verifier", BinaryWhir::<PerRole>::decode(&proof.vk, spec.id, &bytes).map(|_| ()));
         let pre = crate::pcs::Precommitment::<BinaryWhir<PerRole>> { slot: spec.id, commitment, data };
         rate_refusal("at the per-role prover", BinaryWhir::<PerRole>::check_precommitment(&proof.pk, &pre));
@@ -989,9 +989,8 @@ fn every_admitted_role_has_its_own_code() {
     let spec = |role| SlotSpec { role, ..slot(1, Role::Trace, Lifetime::Proof) };
     let mut roles = vec![Role::Trace, Role::UntrustedAdvice, Role::TrustedAdvice, Role::Program];
     roles.extend((0..0x80).map(Role::Precompile));
-    let codes: std::collections::BTreeSet<u8> = roles.iter().map(|&r| crate::pcs::role_code(r)).collect();
-    assert_eq!(codes.len(), roles.len());
-    assert!(roles.iter().all(|&r| role_byte(r) == crate::pcs::role_code(r)));
+    let codes = roles.into_iter().map(role_code);
+    assert!(codes.eq((0..4).chain(0x80..=0xff)));
     assert!(Layout::new(vec![spec(Role::Precompile(0x7f))]).is_ok());
     for index in [0x80, 0x81, 0xff] {
         assert!(Layout::new(vec![spec(Role::Precompile(index))]).is_err(), "precompile {index}");

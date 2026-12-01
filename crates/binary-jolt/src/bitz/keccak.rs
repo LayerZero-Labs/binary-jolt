@@ -257,17 +257,15 @@ pub fn words(state: &[u8; 200]) -> [u64; 25] {
     std::array::from_fn(|i| u64::from_le_bytes(state[8 * i..8 * i + 8].try_into().unwrap()))
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_arch = "aarch64"))]
 mod tests {
     use super::*;
     use crate::protocol::TestRng;
-
 
     fn random_states(rng: &mut TestRng, n: usize) -> Vec<[u64; 25]> {
         (0..n).map(|_| std::array::from_fn(|_| rng.next_u64())).collect()
     }
 
-    #[cfg(target_arch = "aarch64")]
     #[test]
     fn two_lanes_match_the_scalar_permutation() {
         use std::arch::aarch64::*;

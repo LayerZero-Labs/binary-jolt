@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
+// GF(2^128) generator from binius-zk/binius64 crates/field/src/fields/ghash.rs @ 19b8f6fe9c09df4e8e19574573007d11fe47b2d9.
+// Copyright 2023-2025 Irreducible Inc. and 2026 The Binius Developers (Apache-2.0 OR MIT).
 //! Fixed-base exponentiation g^e in K* for public 128-bit exponents: the row images g^(γ_b) and the column images
 //! g^(µ_c) of BitZ's exponent step (BitZ §2.1 Step 3; BitZ-pcs `FixedBasePow` uses 8-bit windows). Variable time:
 //! every exponent is a transcript value or a sent fold value.
@@ -21,6 +23,9 @@
 use crate::protocol::{one, K};
 use crate::simd::{mul, V};
 use rayon::prelude::*;
+
+/// Generator of the multiplicative group of the GHASH field (order 2^128 − 1).
+pub const GENERATOR: K = K::from_raw(0x494e_f997_94d5_244f_9152_df59_d87a_9186);
 
 /// Bits per window.
 pub const WINDOW: usize = 12;
@@ -63,10 +68,10 @@ impl Comb {
         Comb(t)
     }
 
-    /// The comb over binary-jolt's generator (`intmul::field::GENERATOR`, of order 2^128 − 1).
+    /// The comb over binary-jolt's generator ([`GENERATOR`], of order 2^128 − 1).
     pub fn generator() -> &'static Comb {
         static C: std::sync::OnceLock<Comb> = std::sync::OnceLock::new();
-        C.get_or_init(|| Comb::new(crate::intmul::field::generator()))
+        C.get_or_init(|| Comb::new(GENERATOR))
     }
 
     /// The windows that cover every exponent below 2^bits (at least one).
@@ -153,5 +158,50 @@ impl Comb {
     /// g^e for every exponent, in parallel.
     pub fn pows(&self, exps: &[u128]) -> Vec<K> {
         self.pows_below(exps, 128)
+    }
+}
+
+#[cfg(test)]
+mod speed {
+    use super::GENERATOR;
+    use crate::protocol::K;
+    use jolt_algebra::Ring;
+    use std::time::Instant;
+
+    /// Latency vs throughput of square and multiply (run with --ignored --nocapture).
+    #[test]
+    #[ignore]
+    fn square_and_mul_latency_vs_throughput() {
+        const N: usize = 20_000_000;
+        let mut x = GENERATOR;
+        let t = Instant::now();
+        for _ in 0..N {
+            x = x.square();
+        }
+        let chain = t.elapsed().as_secs_f64() * 1e9 / N as f64;
+        let mut v = [GENERATOR, GENERATOR.square(), K::from_raw(3), K::from_raw(5), K::from_raw(7), K::from_raw(11), K::from_raw(13), K::from_raw(17)];
+        let t = Instant::now();
+        for _ in 0..N / 8 {
+            for y in v.iter_mut() {
+                *y = y.square();
+            }
+        }
+        let tp = t.elapsed().as_secs_f64() * 1e9 / N as f64;
+        let g = GENERATOR;
+        let mut y = g;
+        let t = Instant::now();
+        for _ in 0..N {
+            y *= g;
+        }
+        let mchain = t.elapsed().as_secs_f64() * 1e9 / N as f64;
+        let mut w = v;
+        let t = Instant::now();
+        for _ in 0..N / 8 {
+            for z in w.iter_mut() {
+                *z *= g;
+            }
+        }
+        let mtp = t.elapsed().as_secs_f64() * 1e9 / N as f64;
+        println!("square: chain {chain:.2} ns, 8-way {tp:.2} ns; mul: chain {mchain:.2} ns, 8-way {mtp:.2} ns ({x:?} {y:?} {:?} {:?})", v[0], w[0]);
     }
 }

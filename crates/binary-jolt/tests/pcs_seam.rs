@@ -8,7 +8,7 @@ use akita_algebra::binary::field_switch::partial_evaluations;
 use akita_algebra::binary::BinaryField128 as H;
 use akita_types::binary::BinaryWordClaim;
 use binary_jolt::protocol::{jt, K};
-use binary_jolt::{prover::{frontend, testkit::guest_parts}, pcs};
+use binary_jolt::{prover::{frontend, inputs::guest_parts}, pcs};
 
 fn host(value: u128) -> H {
     H::from_words([value as u64, (value >> 64) as u64])

@@ -1,0 +1,128 @@
+//! Pack the committed component planes into Mosaic carriers.
+
+use super::LO;
+use crate::circuit::Circuit;
+use crate::columns::{Component, GLayout};
+use crate::protocol::K;
+use crate::witness::{transpose64, Planes};
+use rayon::prelude::*;
+
+/// The bits of block `zb..zb + width` of `planes`, row-major (bit f of row u at f + width u), into
+/// `region` (128-bit words; width a power of two <= 64 dividing 128, region covering every row).
+fn pack_block(planes: &Planes, zb: usize, width: usize, region: &mut [u128]) {
+    assert!(width.is_power_of_two() && width <= 64 && region.len() * 128 == planes.words * 64 * width);
+    let per_word = 128 / width;
+    // Committed blocks are stored columns (also in compact planes): read their slots in place.
+    let sb = planes.stored_range(zb, width);
+    if width == 1 {
+        region.par_iter_mut().enumerate().for_each(|(w, out)| {
+            *out = planes.stored_chunk(2 * w)[sb] as u128 | ((planes.stored_chunk(2 * w + 1)[sb] as u128) << 64);
+        });
+        return;
+    }
+    let mask = if width == 64 { u64::MAX } else { (1u64 << width) - 1 };
+    region.par_chunks_mut(64 * width / 128).enumerate().for_each(|(chunk, out)| {
+        let cw = planes.stored_chunk(chunk);
+        let mut m = [0u64; 64];
+        for (i, mi) in m.iter_mut().enumerate().take(width) {
+            *mi = cw[sb + i];
+        }
+        transpose64(&mut m);
+        out.iter_mut().for_each(|o| *o = 0);
+        for (u, &row) in m.iter().enumerate() {
+            out[u / per_word] |= ((row & mask) as u128) << ((u % per_word) * width);
+        }
+    });
+}
+
+/// The pair table's τ′ bits (P.T, bitz.md M16) into its region: block p.T of the pair planes.
+fn pack_pairs(lay: &GLayout, pplanes: Option<&Planes>, region: &mut [u128]) {
+    let pl = pplanes.expect("a layout with P.T needs the pair-table planes");
+    assert_eq!(pl.words * 64, 1 << lay.lp);
+    let c = Circuit::pair_table();
+    let blk = c.blocks.iter().find(|b| Some(b.name.as_str()) == Component::PT.z_block()).expect("p.T");
+    pack_block(pl, blk.base, blk.size, region);
+}
+/// Pack CPU columns, M tables and untrusted advice into their aligned regions in G.
+#[allow(clippy::too_many_arguments)]
+pub fn pack(
+    lay: &GLayout,
+    circ: &Circuit,
+    planes: &Planes,
+    inc_reg: &[u64],
+    inc_ram: &[u64],
+    mcirc: &Circuit,
+    mplanes: &Planes,
+    pplanes: Option<&Planes>,
+    u: Option<&[u64]>,
+) -> Vec<u128> {
+    let (n, l) = (lay.n, lay.l);
+    let t = 1usize << n;
+    assert_eq!((inc_reg.len(), inc_ram.len()), (t, t), "one increment per cycle");
+    assert_eq!(planes.words * 64, t);
+    assert_eq!(mplanes.words * 64, if l == crate::mtable::NO_TABLE { 0 } else { 1 << l });
+    let mut words = par_zeros_u128(1 << (lay.n_g - LO));
+    let mut rest: &mut [u128] = &mut words;
+    let mut at = 0usize;
+    for &(comp, base, size) in &lay.placed {
+        let (start, len) = (base / 128, ((1usize << size) / 128).max(1));
+        let (_, tail) = rest.split_at_mut(start - at);
+        let (region, tail) = tail.split_at_mut(len);
+        rest = tail;
+        at = start + len;
+        let width = 1usize << comp.log_width();
+        match comp {
+            Component::IncReg | Component::IncRam => {
+                let inc = if comp == Component::IncReg { inc_reg } else { inc_ram };
+                region.par_iter_mut().enumerate().for_each(|(w, out)| *out = inc[2 * w] as u128 | ((inc[2 * w + 1] as u128) << 64));
+            }
+            Component::U => {
+                let u = u.expect("a layout with U needs the untrusted-advice words");
+                assert_eq!(u.len() * 64, 1 << size, "U holds 2^(d_U - 3) words of 64 bits");
+                for (j, &word) in u.iter().enumerate() {
+                    region[j / 2] |= (word as u128) << (64 * (j % 2));
+                }
+            }
+            Component::PT => pack_pairs(lay, pplanes, region),
+            Component::PcHi(_) => {
+                let blk = circ.blocks.iter().find(|b| b.name == "direct.state.pc_hi").expect("the guest circuit's D.pc_hi block");
+                assert_eq!(blk.size, width, "D.pc_hi's width");
+                pack_block(planes, blk.base, width, region);
+            }
+            c => {
+                let (pl, cc) = if c.is_m() { (mplanes, mcirc) } else { (planes, circ) };
+                let blk = cc.blocks.iter().find(|b| Some(b.name.as_str()) == c.z_block()).expect("block");
+                assert_eq!(blk.size, width);
+                pack_block(pl, blk.base, width, region);
+            }
+        }
+    }
+    words
+}
+
+#[cfg(not(target_arch = "x86_64"))]
+fn par_zeros_u128(len: usize) -> Vec<u128> {
+    crate::pool::reserve(len * 16);
+    let mut v = Vec::with_capacity(len);
+    v.par_extend(rayon::iter::repeat_n(0u128, len));
+    v
+}
+
+/// Zeroed pages from the allocator: the regions are then written once, by the packing tasks,
+/// instead of after a pass of zero stores (memory bandwidth bounds the x86 prover).
+#[cfg(target_arch = "x86_64")]
+fn par_zeros_u128(len: usize) -> Vec<u128> {
+    crate::pool::reserve(len * 16);
+    vec![0u128; len]
+}
+
+/// Dense G as K values (test oracle only; 2^(n+8) entries).
+pub fn dense_g(words: &[u128]) -> Vec<K> {
+    let mut g = Vec::with_capacity(words.len() * 128);
+    for &w in words {
+        for j in 0..128 {
+            g.push(K::from_raw((w >> j) & 1));
+        }
+    }
+    g
+}

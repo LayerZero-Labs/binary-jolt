@@ -3,6 +3,7 @@
 
 use binary_jolt::jolt_eei::machine::TraceDigest;
 use binary_jolt::mtable;
+use binary_jolt::prover::testkit::honest::IntervalRegions;
 use binary_jolt::prover::exec::{CycleJ, RunJ};
 use binary_jolt::prover::honest::{choose_d_u, choose_l_ram, choose_n, run_stats};
 
@@ -78,7 +79,7 @@ fn run_with_is_the_least_honest_trace() {
     use binary_jolt::prover::exec::{run, DeviceView, MachineJ};
     use binary_jolt::prover::honest::{run_with, Setup};
     use binary_jolt::prover::testkit::honest::gen::*;
-    use binary_jolt::prover::testkit::honest::{regions, ProgramFx};
+    use binary_jolt::prover::testkit::honest::ProgramFx;
     use binary_jolt::prover::RAM_START;
     let provs = providers();
     for seed in 0..4u64 {
@@ -106,7 +107,7 @@ fn run_with_is_the_least_honest_trace() {
         let image = fx.image();
         let setup = Setup { entry: RAM_START, loaded: &image, text: fx.text, layout: &fx.layout, w_pc: fx.table.w_pc(), ops, n_range: (8, 22), l_range: (17, 32) };
         let fixture = Fixture { input: vec![], trusted_advice: vec![], untrusted_advice: vec![], advice_tape: None };
-        let h = run_with(&setup, &fx.table, |p| regions(&fx.layout, fx.text, fx.l, p), &fixture).expect("honest");
+        let h = run_with(&setup, &fx.table, |p| IntervalRegions::from_layout(&fx.layout, fx.text, fx.l, p), &fixture).expect("honest");
         // T = 2^n is the least n admitted for the halting cycle and the M cycles; the stall fills the rest.
         assert_eq!(h.run.cycles.len(), 1 << h.n);
         let (m, k) = run_stats(&h.run);
@@ -143,7 +144,7 @@ fn run_with_reads_p_from_the_device_flag() {
     use binary_jolt::router::rows::FetchTable;
     use binary_jolt::prover::honest::{run_with, Setup};
     use binary_jolt::prover::testkit::honest::gen::*;
-    use binary_jolt::prover::testkit::honest::{regions, ProgramFx};
+    use binary_jolt::prover::testkit::honest::ProgramFx;
     use binary_jolt::prover::RAM_START;
     let provs = providers();
     let l = {
@@ -174,7 +175,7 @@ fn run_with_reads_p_from_the_device_flag() {
         let image = fx.image();
         let setup = Setup { entry: RAM_START, loaded: &image, text: fx.text, layout: &fx.layout, w_pc: fx.table.w_pc(), ops, n_range: (8, 22), l_range: (17, 32) };
         let fixture = Fixture { input: vec![], trusted_advice: vec![], untrusted_advice: vec![], advice_tape: None };
-        let got = run_with(&setup, &fx.table, |p| regions(&fx.layout, fx.text, fx.l, p), &fixture);
+        let got = run_with(&setup, &fx.table, |p| IntervalRegions::from_layout(&fx.layout, fx.text, fx.l, p), &fixture);
         match (got, want) {
             (Ok(h), Ok(p)) => assert_eq!(h.panic, p, "case {k}"),
             (Err(e), Err(row)) => assert_eq!(e.row, row, "case {k}: {}", e.why),

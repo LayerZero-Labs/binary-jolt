@@ -178,7 +178,7 @@ fn rowside_mode(t: usize, reps: usize) {
     let k = |x: u128| K::from_raw(x);
     let alpha: Vec<K> = (0..t).map(|_| k(wide())).collect();
     let beta: Vec<K> = (0..t).map(|_| k(wide())).collect();
-    let old_comb = OldComb::new(binary_jolt::intmul::field::generator());
+    let old_comb = OldComb::new(binary_jolt::bitz::expo::GENERATOR);
     let all = rayon::current_num_threads();
     for threads in [1, all] {
         let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();

@@ -8,7 +8,7 @@ license = "MIT OR Apache-2.0"
 
 # Own workspace root, with its own Cargo.lock and Akita pin (the root workspace has neither an Akita dependency nor a
 # [patch] of the Jolt Git source).
-# Shared Jolt crates are consumed read-only by path.
+# Execution semantics come from pinned Jolt Git crates. The local field and transcript forks are shared with Akita.
 [workspace]
 
 [dependencies]

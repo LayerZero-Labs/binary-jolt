@@ -1432,6 +1432,7 @@ dependencies = [
 [[package]]
 name = "jolt-utils"
 version = "0.1.0"
+source = "git+https://github.com/a16z/jolt?rev=92688c2d4618a84e2012cc72c1c46fc2bb1b587b#92688c2d4618a84e2012cc72c1c46fc2bb1b587b"
 dependencies = [
  "num-traits",
 ]

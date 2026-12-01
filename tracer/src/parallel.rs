@@ -1,3 +1,4 @@
+// Modified by LayerZero Labs in 2026 (from Jolt); see MODIFICATIONS.md.
 //! Two-pass parallel tracing internals.
 //!
 //! Pass-1 drives the execute-only path (bit-identical CPU state to trace
@@ -331,6 +332,13 @@ pub const DEFAULT_CHUNK_ROWS: usize = 1 << 20;
 /// slower) — see `run_two_pass`; `JOLT_TRACER_CAPACITY_ROWS` overrides.
 pub const DEFAULT_CAPACITY_ROWS: usize = 1 << 24;
 
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ReplayFault {
+    RowCount,
+    BoundaryState,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct TwoPassConfig {
     pub workers: usize,
@@ -340,6 +348,8 @@ pub struct TwoPassConfig {
     /// directly into disjoint windows of it; if the trace outgrows it, the
     /// remaining chunks are assembled by copy instead.
     pub capacity_rows: usize,
+    #[cfg(test)]
+    pub(crate) replay_fault: Option<ReplayFault>,
 }
 
 impl Default for TwoPassConfig {
@@ -348,6 +358,8 @@ impl Default for TwoPassConfig {
             workers: 1,
             chunk_rows: DEFAULT_CHUNK_ROWS,
             capacity_rows: DEFAULT_CAPACITY_ROWS,
+            #[cfg(test)]
+            replay_fault: None,
         }
     }
 }
@@ -382,20 +394,6 @@ impl Drop for PanicGuard<'_> {
         }
     }
 }
-
-/// Test-only fault injection: inflate every chunk's expected row count so
-/// replay workers trip the divergence tripwire (exercises the panic
-/// propagation path, which no divergence-free gate reaches).
-#[cfg(test)]
-pub(crate) static TEST_CORRUPT_ROW_COUNTS: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
-
-/// Test-only fault injection: flip one worker register after replay (row
-/// counts preserved) so the boundary-state verification trips (exercises the
-/// tripwire that a count-preserving divergence must hit).
-#[cfg(test)]
-pub(crate) static TEST_CORRUPT_BOUNDARY_STATE: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
 
 /// Two-pass parallel trace: pass-1 executes on the calling thread, cutting
 /// row-bounded chunks into a bounded job queue; `workers` threads re-trace
@@ -488,7 +486,7 @@ pub fn run_two_pass(emulator: Emulator, config: &TwoPassConfig) -> (Vec<Cycle>, 
                         }
                     }
                     #[cfg(test)]
-                    if TEST_CORRUPT_BOUNDARY_STATE.load(std::sync::atomic::Ordering::Relaxed) {
+                    if config.replay_fault == Some(ReplayFault::BoundaryState) {
                         worker.cpu.x[31] ^= 1;
                     }
                     // Boundary verification: the replay must land exactly on
@@ -571,8 +569,7 @@ pub fn run_two_pass(emulator: Emulator, config: &TwoPassConfig) -> (Vec<Cycle>, 
                 break;
             }
             #[cfg(test)]
-            let rows = rows
-                + usize::from(TEST_CORRUPT_ROW_COUNTS.load(std::sync::atomic::Ordering::Relaxed));
+            let rows = rows + usize::from(config.replay_fault == Some(ReplayFault::RowCount));
             // Once a chunk misses the reserved capacity, all later chunks
             // fall back too — the windowed region must stay a contiguous,
             // in-order prefix for the final set_len.
