@@ -44,6 +44,11 @@ pub trait Host: AdviceSource {
         Ok(())
     }
 
+    /// Start a Magnetar expansion using the advice values emitted by this Jolt instruction.
+    fn begin_traced(&mut self, m: &MachineJ, pc_f: u64, _words: &[u64], _appended: &[u8]) -> Result<(), AdviceError> {
+        self.begin(m, pc_f)
+    }
+
     /// Absorbs the instruction's tape effects into the trace digest (J2: the appended bytes, then the read position
     /// if it moved), after the registers and memory.
     fn absorb_tape(&mut self, _digest: &mut TraceDigest) {}
@@ -145,6 +150,8 @@ impl WindowRam {
 /// Why a step is unsatisfiable: a constraint of the kind-1 circuit no assignment meets there.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Unsat {
+    /// The recorded instruction boundary disagrees with the program table.
+    GuestTrace { pc_f: u64 },
     /// The fetched row is not live (`fetch.live_slot`: a zero row, a non-live slot of J9.2).
     NonLive { pc_f: u64 },
     /// The row's `odd` bit differs from pc_F[0] (`fetch.parity`).
@@ -246,6 +253,11 @@ impl MachineJ {
 
     /// One cycle: the row at pc_F. On `Err` the machine is unchanged.
     pub fn step<T: FetchTable + ?Sized, R: Regions + ?Sized>(&mut self, table: &T, regions: &R, advice: &mut dyn Host) -> Result<CycleJ, Unsat> {
+        self.row(table, regions, advice, None)
+    }
+
+    fn row<T: FetchTable + ?Sized, R: Regions + ?Sized>(&mut self, table: &T, regions: &R, advice: &mut dyn Host, trace: Option<&super::guest_trace::TraceReader<'_>>) -> Result<CycleJ, Unsat> {
+        let traced = trace.map(|t| &t.step);
         let pc_f = self.pc_f;
         let f: &RowJ = table.row_at(pc_f);
         let has = |b: u32| f.flags & b != 0;
@@ -260,11 +272,17 @@ impl MachineJ {
         }
         let guest = pc_f & 1 == 0;
         if guest {
-            advice.begin(self, pc_f).map_err(Unsat::Advice)?;
+            match trace {
+                Some(t) => advice.begin_traced(self, pc_f, &t.step.advice, t.appended),
+                None => advice.begin(self, pc_f),
+            }.map_err(Unsat::Advice)?;
         }
         let (inst_pc_f, inst_row) = if guest { (pc_f, 0) } else { (self.inst_pc_f, self.inst_row) };
         let (ra1, ra2) = (f.ra1 & 127, f.ra2 & 127);
-        let (rv1, rv2) = (self.x[ra1 as usize], self.x[ra2 as usize]);
+        // Single-row architectural instructions take their operands and writeback from Jolt.
+        // Expanded instructions use Magnetar's own temporary cells and intermediate writes.
+        let direct = traced.filter(|_| guest && super::guest_trace::direct_guest_row(f));
+        let [rv1, rv2] = direct.map(|s| s.reads).unwrap_or_else(|| [self.x[ra1 as usize], self.x[ra2 as usize]]);
 
         // The shared adder (the RV64IMAC protocol) with kind 1's xa select.
         let br_eq = has(kflag::BR_EQ);
@@ -299,6 +317,10 @@ impl MachineJ {
             f.pc4 as u64
         };
 
+        if next_pc_f & 1 == 0 && traced.is_some_and(|s| s.next != next_pc_f) {
+            return Err(Unsat::GuestTrace { pc_f });
+        }
+
         // Memory (J6.1, J6.3).
         let g_mem = has(kflag::MEM);
         let ramaddr = if g_mem {
@@ -318,12 +340,29 @@ impl MachineJ {
         let ramrv = self.ram.get(ramaddr);
         let offset = (s & 7) as u32;
         let ly = load_route(ramrv, f.q_ld, offset);
-        let inc_ram = if g_mem { store_route(ramrv, rv2, f.q_st, offset) } else { 0 };
+        let traced_store = traced.and_then(|s| s.stores.binary_search_by_key(&inst_row, |e| e.0).ok().map(|i| s.stores[i]));
+        let inc_ram = if let Some((_, address, after)) = traced_store {
+            if !has(kflag::STORE) || self.ram.index(address) != Some(ramaddr) {
+                return Err(Unsat::GuestTrace { pc_f });
+            }
+            ramrv ^ after
+        } else if g_mem {
+            store_route(ramrv, rv2, f.q_st, offset)
+        } else {
+            0
+        };
         let rx = tensor::shift_apply(ShiftKinds::Jolt, f.q_kind, b, xa);
 
         let we = f.mode != 0 || f.mop != 0;
+        let traced_write = direct.map(|step| step.write).or_else(|| {
+            let step = traced?;
+            let i = step.writes.binary_search_by_key(&inst_row, |e| e.0).ok()?;
+            Some(step.writes[i].1)
+        });
         let wv = if !we {
             0
+        } else if let Some(value) = traced_write.filter(|_| f.mode != 1 << kmode::ADVICE) {
+            value
         } else if f.mop != 0 {
             // M row: rv2 = x = reg[rs1], rv1 = y = reg[rs2] (ports swapped, rv64m.md M2).
             MOp::from_mop(f.mop).ok_or(Unsat::Mode { pc_f })?.eval(rv2, rv1)
@@ -518,6 +557,21 @@ pub fn stream_to_halt_with<T: FetchTable + ?Sized, R: Regions + ?Sized>(
     device: DeviceView,
     t_max: usize,
     with_digest: bool,
+    on_boundary: impl FnMut(&MachineJ, &Boundary, &TraceDigest),
+    sink: impl FnMut(CycleJ),
+) -> Result<StreamEnd, Stop> {
+    stream_rows(m, table, regions, host, device, t_max, with_digest, None, on_boundary, sink)
+}
+
+pub(super) fn stream_rows<T: FetchTable + ?Sized, R: Regions + ?Sized>(
+    m: &mut MachineJ,
+    table: &T,
+    regions: &R,
+    host: &mut dyn Host,
+    device: DeviceView,
+    t_max: usize,
+    with_digest: bool,
+    mut trace: Option<&mut super::guest_trace::TraceReader<'_>>,
     mut on_boundary: impl FnMut(&MachineJ, &Boundary, &TraceDigest),
     mut sink: impl FnMut(CycleJ),
 ) -> Result<StreamEnd, Stop> {
@@ -540,7 +594,12 @@ pub fn stream_to_halt_with<T: FetchTable + ?Sized, R: Regions + ?Sized>(
         if n == t {
             return Err(Stop { unsat: Unsat::NoHalt { cycles: t }, pc_a: CODE_BASE + m.pc_f, cycle: t });
         }
-        let c = m.step(table, regions, host).map_err(|u| stop(m, u, n))?;
+        if m.pc_f & 1 == 0 {
+            if let Some(input) = trace.as_mut() {
+                input.advance(m.pc_f).map_err(|u| stop(m, u, n))?;
+            }
+        }
+        let c = m.row(table, regions, host, trace.as_deref()).map_err(|u| stop(m, u, n))?;
         if c.memory_access && c.store && Some(c.ramaddr) == device.panic_k {
             host.panic_stored();
         }

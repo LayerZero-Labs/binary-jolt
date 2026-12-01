@@ -58,8 +58,8 @@ impl j2i::InlineMemory for WindowView<'_> {
     }
 }
 
-/// The honest prover's host (J11.5, J12.1). Per inline call, at its guest row: the tracer's advice words (J2F's
-/// builders, `inlines::advice::for_word`, read from the operands and memory before the call) and, for
+/// The honest prover's host (J11.5, J12.1). Per inline call, at its guest row: the upstream tracer's advice words
+/// (the reference row evaluator derives them from the operands and memory) and, for
 /// SECP256K1_GLVR_ADV, the pinning check's 16 words (J4d's `glv::advice` of the scalar at x[rs1]), in the order of
 /// the template's ADVICE rows (`InlineTemplate::advice_rows`). Per AdviceLB/LH/LW/LD: the next 1, 2, 4 or 8 bytes of
 /// the runtime tape (zero-extended; the template's SLLI/SRAI sign-extend), also for rd = x0, whose read only moves
@@ -107,8 +107,8 @@ impl AdviceSource for HonestHost {
     }
 }
 
-impl Host for HonestHost {
-    fn begin(&mut self, m: &MachineJ, pc_f: u64) -> Result<(), AdviceError> {
+impl HonestHost {
+    fn prepare(&mut self, m: &MachineJ, pc_f: u64, traced: Option<(&[u64], &[u8])>) -> Result<(), AdviceError> {
         let pc_a = CODE_BASE + pc_f;
         if !self.queue.is_empty() {
             return Err(AdviceError(format!("{} advice words left over before {pc_a:#x}", self.queue.len())));
@@ -119,8 +119,12 @@ impl Host for HonestHost {
                 let reg = |shift: u32| m.x[((w >> shift) & 31) as usize];
                 let ops = InlineOperands { rs1: reg(15), rs2: reg(20), rs3: reg(7) };
                 let mut view = WindowView(m);
-                let words = j2i::advice::for_word(w, ops, &mut view).map_err(|f| AdviceError(format!("the inline at {pc_a:#x} aborts: {f:?}")))?;
-                self.queue.extend(words);
+                if let Some((words, _)) = traced {
+                    self.queue.extend(words);
+                } else {
+                    let words = j2i::advice::for_word(w, ops, &mut view).map_err(|f| AdviceError(format!("the inline at {pc_a:#x} aborts: {f:?}")))?;
+                    self.queue.extend(words);
+                }
                 if (w & 0x7f, (w >> 12) & 7, w >> 25) == (0x0b, 7, 5) {
                     // SECP256K1_GLVR_ADV: the pinning check's words for the scalar at x[rs1] (J11.6).
                     let mut k = [0u64; 4];
@@ -143,7 +147,9 @@ impl Host for HonestHost {
             }
             0x5b if (w >> 12) & 7 == 2 && (w >> 7) & 31 == 0 => {
                 // VirtualHostIO with x10 = ADVICE_WRITE_CALL_ID: append the guest bytes [x11, x11 + x12) (J12.3).
-                if let Some(l) = &self.host_io {
+                if let Some((_, appended)) = traced {
+                    self.tape.extend_from_slice(appended);
+                } else if let Some(l) = &self.host_io {
                     if m.x[10] as u32 == ADVICE_WRITE_CALL_ID {
                         if let Some(range) = advice_write_range(l, m.x[11], m.x[12]) {
                             // The tracer reads the panic and termination doublewords through its device: the panic
@@ -168,6 +174,16 @@ impl Host for HonestHost {
             _ => {}
         }
         Ok(())
+    }
+}
+
+impl Host for HonestHost {
+    fn begin(&mut self, m: &MachineJ, pc_f: u64) -> Result<(), AdviceError> {
+        self.prepare(m, pc_f, None)
+    }
+
+    fn begin_traced(&mut self, m: &MachineJ, pc_f: u64, words: &[u64], appended: &[u8]) -> Result<(), AdviceError> {
+        self.prepare(m, pc_f, Some((words, appended)))
     }
 
     fn panic_stored(&mut self) {
