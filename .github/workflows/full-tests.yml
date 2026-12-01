@@ -5,7 +5,7 @@ name: Full tests
 # gates a merge into main or someone asks for it:
 #   - in the merge queue, on the exact tree that lands;
 #   - on a pull request labelled run-full-tests, from the labelling onward;
-#   - on manual dispatch, and nightly on main's head when it has no passing run (nightly-full-tests.yml).
+#   - on manual dispatch, and nightly on main's head (nightly-full-tests.yml).
 # Other pull request pushes skip it, and the Full tests gate still reports. The CI workflow runs the light checks on
 # every push.
 #
@@ -117,6 +117,11 @@ jobs:
           done
           ls -l "$out"
           test "$(find "$out" -type f | wc -l)" -eq 7
+      # The lib-tests shards below must select every library test exactly once; this lists them (no test runs).
+      - name: Check that the library-test shards cover every test once
+        run: |
+          yq -o=json '.jobs["lib-tests"].strategy.matrix.include' "$GITHUB_WORKSPACE/.github/workflows/full-tests.yml" |
+            python3 "$GITHUB_WORKSPACE/.github/scripts/check_lib_test_shards.py" "$RUNNER_TEMP/full-pass-bin/lib-tests"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: full-pass-bin
@@ -124,8 +129,9 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # `cargo test --release --lib`, split by module across runners. The filters cover every test: a test outside pcs::
-  # and jolt_mode:: runs in the last shard.
+  # `cargo test --release --lib`, split by module across runners. The filters select every test exactly once (the build
+  # job checks it): a test outside pcs:: and jolt_mode:: runs in the last shard. jolt_mode:: is three shards, since
+  # its advice, slots and program-slot tests prove at full size: alone it was the pass's long pole (about 31 minutes).
   lib-tests:
     name: Library tests (${{ matrix.shard }})
     needs: [policy, build]
@@ -135,11 +141,15 @@ jobs:
       matrix:
         include:
           - shard: pcs-akita
-            filter: 'pcs::akita:: --skip pcs::akita::tests::verifier_setup_cache_keeps_r3'
+            filter: 'pcs::akita::'
           - shard: pcs-other
             filter: 'pcs:: --skip pcs::akita::'
-          - shard: jolt-mode
-            filter: 'jolt_mode::'
+          - shard: jolt-mode-advice
+            filter: 'jolt_mode::advice::'
+          - shard: jolt-mode-slots
+            filter: 'jolt_mode::slots::'
+          - shard: jolt-mode-other
+            filter: 'jolt_mode:: --skip jolt_mode::advice:: --skip jolt_mode::slots::'
           - shard: rest
             filter: '--skip pcs:: --skip jolt_mode::'
     runs-on: ubuntu-latest
@@ -168,11 +178,6 @@ jobs:
           chmod +x "$RUNNER_TEMP"/full-pass-bin/*
           # shellcheck disable=SC2086 # the filter is several libtest arguments
           "$RUNNER_TEMP/full-pass-bin/lib-tests" $FILTER
-      # This test checks that the process-wide setup memo empties once its last holder drops the key. Another test at
-      # the same geometry, running concurrently in the same process, keeps the entry alive, so it runs on its own.
-      - name: the setup-memo test, on its own
-        if: matrix.shard == 'pcs-akita'
-        run: '"$RUNNER_TEMP/full-pass-bin/lib-tests" --exact pcs::akita::tests::verifier_setup_cache_keeps_r3'
 
   full-tests:
     name: Full tests (${{ matrix.backend }})
