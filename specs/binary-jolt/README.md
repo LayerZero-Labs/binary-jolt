@@ -446,9 +446,10 @@ claims; the row merge then follows.
 batched Spartan's second instance, paragraph 6) and the pair table's committed claims; Next and boundary; DL-M1's committed claims (with M operations); the store Router's
 (Inc_ram, memory_access); DL-M2's committed claims (with M operations); RAM Twist's; then the remaining items of R 7.2 in
 their order (Trees A leaves in the lockstep's opening order — the D = 4 trees, the D = 8 tree, then the RAM tree —, DL-A,
-DL-B, the M Router's D.rest0, Trees M, register Twist, Trees B, DL-C, Shout and its tree). It differs from the separate
-schedule's list ([the M extension](rv64m.md) M11) only by the M-Spartan claims preceding Next's and DL-M1's and DL-M2's
-claims moving to the positions above.
+DL-B, the M Router's D.rest0, register Twist, then paragraph 7's lockstep batch in its opening order (Trees B, whose
+leaf claims are virtual, then Trees M and the pair table's tree), DL-C, Shout and its tree). It differs from the separate schedule's list ([the M extension](rv64m.md) M11) by the M-Spartan claims preceding Next's,
+DL-M1's and DL-M2's claims moving to the positions above, and (with M operations, paragraph 7) Trees M's and the pair
+table's tree's leaf claims moving from right after D.rest0 to right after register Twist's claims.
 
 Losses are written over |K|; the challenges are drawn from the challenge set S of [fiat-shamir.md](fiat-shamir.md), so
 each bound reads with |S| in place of |K|.
@@ -521,8 +522,49 @@ identities, so the weighted sums of the zero-extended messages satisfy the batch
 in the round polynomial and the running claim), its terminal values are its true values at its point, and the
 verifier's c_CPU equals the CPU's own row-phase claim because the final value is exactly c_CPU + P_M·c_M.
 
+**7. Trees M in lockstep with Trees B (with M operations).** Trees M (the M Router's weighted address claim on the M
+table's τ bits, ℓ row variables, D_M = 2^⌈log2 n⌉) and, with a pair table, the pair table's tree (ℓ′ slot variables)
+output only to the Mosaic list, so they move from DL-B's place to Trees B's and run in one lockstep batch with Trees B's
+group(s) (n cycle variables, D = 8). This generalizes paragraph 3 to trees on their own planes, column maps and
+cycle-variable counts n_j. The batch's trees are ordered deepest first (stable on the list Trees M, the pair table's
+tree, Trees B's trees). At step s = 0, 1, …, every tree with log2 D_j > s is active, with s index variables and its n_j
+cycle variables:
+1. The trees whose last layer was step s − 1 open their leaves (5.0 "Leaf opening"), in list order.
+2. γ: one coefficient per active tree, one site (0 grinding bits).
+3. One sumcheck of s + N_s rounds (degree 3, 2 bits each), N_s = max n_j over the active trees, of Σ_j γ_j·(tree j's layer
+   sum of 5.0, its root layer with its general weight), where tree j is zero-extended by N_s − n_j cycle variables placed
+   right after the s index variables: its member is Π_{k∈pad}(1 + y_k)·g_j(i, u_j), whose sum is g_j's; during those
+   rounds its round polynomial is P·c·(1 + X) and afterwards its messages are scaled by P = Π(1 + r_k).
+4. The child pairs of every active tree, one message, in list order. The verifier checks
+   final = Σ_j γ_j·P_j·W_j(r_j)·left_j·right_j, where r_j is the step's point without tree j's padding coordinates and W_j
+   is eq at tree j's current point (at step 0 its root weight).
+5. σ: one per active tree, one site (1 grinding bit); tree j continues at (σ_j ‖ r_j).
+The deepest trees open their leaves after the last step. With equal n_j this is paragraph 3's lockstep; with one tree it
+is that tree's reduction.
+
+The leaf claims enter the Mosaic list (Trees M's and the pair table's are committed: M.T, P.T) and the pool (Trees B's are
+virtual, for DL-C) in the opening order: Trees B's at the start of step 3, then Trees M's, then the pair table's tree's.
+The pool order of DL-C's claims is unchanged (no other claim enters the pool between register Twist and Trees B); the
+Mosaic list changes as stated in the paragraph above.
+
+*Soundness.* Every round of a step has degree 3 (each member is eq·left·right in its variables; a padding variable adds
+degree 1 to a product whose other factors are constant in it), so a round loses 3/|K|; P = 0 (some r_k = 1) is an event
+of the round's own polynomial identity, and no step divides by P. γ is drawn after every active tree's current claim is
+fixed (the input claims, or the previous step's child pairs and σ, all absorbed); for a nonzero error vector the γ
+combination vanishes with probability 1/|K| (loss 1 per site). The child pairs are absorbed before σ, and the leaf values
+before the next γ; each tree's reduction is 5.0's, so a false leaf claim of any tree is caught by its leaf check
+(β-free: the check is per tree). No step uses integer arithmetic or 2^k scaling. The schedule binding is unchanged.
+Relative to running Trees M and the pair table's tree alone (after DL-B), the batch removes their rounds of the steps it
+shares with Trees B (each merged step has s + N_s rounds instead of (s + n) + (s + ℓ) [+ (s + ℓ′)]) and their γ and σ
+sites of those steps (merged into one site each).
+
+*Completeness.* Each member's prover runs unchanged on the batch's challenges; the zero-extended messages and the
+weighted sum satisfy the batch identity exactly (5.0's compressed messages are linear), and each tree's child values and
+leaves are the true ones at its own point, which is exactly what the verifier's check of step 4 and the leaf checks use.
+
 Together this saves 3n cycle rounds (shared rounds), 6 + n rounds (the bitwise layer), 2ℓ rounds (DL-M1, DL-M2), two merge
-sumchecks, five tree layers of Trees A and ℓ + 21 Spartan rounds (with M operations); the 39 local Router rounds stay.
+sumchecks, five tree layers of Trees A, ℓ + 21 Spartan rounds and Trees M's stage of its own (with M operations); the
+39 local Router rounds stay.
 
 ### 5.10 Definition layers
 

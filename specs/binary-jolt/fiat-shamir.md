@@ -209,18 +209,24 @@ their own loss needs (marked †).
 | Spartan | with M operations: β_F2 (new); batched F2 row rounds (8), replacing 7 + 8 | 1; 3 | 0; 2 |
 | Spartan | with M operations: (ρ_CPU, ρ_M), one site of 12 elements, replacing two | 1 | 0 |
 | Spartan | with M operations: batched inner rounds (11), replacing 10 + 11 | 2 | 1 |
+| Trees B and M | with M operations, Trees M and the pair table's tree in lockstep with Trees B (README 5.9.1 paragraph 7), after register Twist: per step one γ site and one σ site over every active tree (Trees M, the pair tree, Trees B's four), replacing one each per tree group; DL-B's κ_4 now runs with register Twist's γ (run: 5, as with Trees M's first γ before; fresh with a pair table, e_p between); Trees B's leaves open before step 3's γ | 1 | 0 / 1 |
+| Trees B and M | with M operations: step s has s + N_s rounds, N_s the most cycle variables of its active trees (Trees M and the pair tree zero-extended), replacing (s + n), (s + ℓ) [and (s + ℓ′)] | 3 | 2 |
 
 ΣL is lower by **32n + 22** without M operations at D_max = 32: the replaced sites sum to 18n (cycle rounds) + 2(2n + 1)
 (two merges) + 30n + 62 (three Trees A groups), the new ones to 5n + 1 (shared rounds and coefficients) + 1 (RAM root
 γ) + 15n + 40 (lockstep Trees A). With M operations the zero-extended members add no rounds and remove DL-M1's and
 DL-M2's 3ℓ each, the address rounds add L = 20 (degree 3 instead of 2) and β adds 1: with M operations ΣL is lower by
-**32n + 9ℓ + 54** (32n + 22 + 6ℓ − 21, with or without a pair table, plus the batched Spartan's 3ℓ + 53: the smaller
-instance's 4 + ℓ + 7 rounds of loss 3 and 10 of loss 2 and one ρ site removed, β_F2 added). The frontend has 14 multi-site squeeze runs
+**32n + 18ℓ + 69** without a pair table (32n + 22 + 6ℓ − 21, plus the batched Spartan's 3ℓ + 53: the smaller
+instance's 4 + ℓ + 7 rounds of loss 3 and 10 of loss 2 and one ρ site removed, β_F2 added; plus 9ℓ + 15 for Trees M in
+lockstep with Trees B: Trees M's γ, σ and s + ℓ rounds in Trees B's 3 steps). A pair table adds, for the pair tree in
+the same batch, 2d + Σ_{s<3} 3(s + ℓ′) + Σ_{3≤s<d} 3(s + min(ℓ, ℓ′)) (its γ and σ at every step, its rounds in Trees
+B's steps, and the shorter of its and Trees M's rounds in the later ones). The frontend has 14 multi-site squeeze runs
 without M operations (Spartan's λ; the last bitwise bit round with the coefficients; the boundary points with RAM
 Twist's γ; the RAM root γ with step 0's γ; the σ–γ runs into lockstep steps 1 and 4; DL-A's and DL-B's κ_6, DL-C's κ_4
-with the next γ; Trees B 2; the Shout tree 3) and 14 + (d − 1) with M operations (the batched Spartan has no row-challenge–λ run: CPU Spartan's and M-Spartan's are
-gone), d = ⌈log2 n⌉ the depth of Trees M (a
-pair table adds the pair tree's d − 1 and, while ℓ ≤ n − 3, DL-M2's κ_4 with the row merge's γ); every run is within
+with the next γ; Trees B 2; the Shout tree 3) and 10 + d with M operations (the batched Spartan has no row-challenge–λ run: CPU Spartan's and M-Spartan's are gone;
+the Trees B + M lockstep has σ–γ runs into every step but step 3, where Trees B's leaves open: d − 2, replacing Trees
+B's 2 and Trees M's d − 1; DL-B's κ_4 runs with register Twist's γ instead of Trees M's first), d = ⌈log2 n⌉ the depth of Trees M (a
+pair table adds, while ℓ ≤ n − 3, DL-M2's κ_4 with the row merge's γ; its tree is in the lockstep); every run is within
 2^-128 per query. For an image without M operations:
 
 | n | ΣL (shared) | ΣL (separate) | Interactive error (frontend) | Grinding work |

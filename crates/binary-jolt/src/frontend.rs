@@ -294,6 +294,17 @@ fn tree_groups(all: Vec<EqAddrClaim>) -> Vec<Vec<EqAddrClaim>> {
     groups.into_iter().map(|(_, g)| g).collect()
 }
 
+/// A lockstep list deepest first (README 5.9.1 paragraphs 3 and 7): stable, so equal depths keep list order.
+fn deepest_first<T>(mut items: Vec<T>, bits: impl Fn(&T) -> usize) -> Vec<T> {
+    items.sort_by_key(|it| std::cmp::Reverse(bits(it).next_power_of_two()));
+    items
+}
+
+/// A weighted address claim as a tree claim (placeholder cycle point of its n variables; the root layer uses its weight).
+fn tree_claim(w: &tree::WeightedAddrClaim) -> EqAddrClaim {
+    EqAddrClaim { bits: w.bits.clone(), rho: w.rho.clone(), point: vec![zero(); w.n], value: w.value }
+}
+
 /// Route a list of claims: committed claims to `committed`, virtual ones by segment.
 fn split(claims: Vec<Claim>, committed: &mut Vec<Claim>, virt: &mut Vec<Claim>) {
     for c in claims {
@@ -398,6 +409,9 @@ fn prove_stages_inner<P: ParGrind + Labeled>(
     }
     let mut committed: Vec<Claim> = Vec::new();
     let mut pool: Vec<Claim> = Vec::new();
+    // Under the shared schedule, Trees M's claims wait for Trees B (README 5.9.1 paragraph 7).
+    let mut trees_m: Option<(tree::WeightedAddrClaim, Option<tree::WeightedAddrClaim>)> = None;
+    let pmap = ColumnMap::new(&Circuit::pair_table());
     let mut _stage = crate::timing::span("stage.spartan");
     let shared_m = schedule == Schedule::SharedCycles && !pub_.m_block_skipped();
     // README 5.9.1 paragraph 6: under the shared schedule CPU Spartan and M-Spartan are one batched Spartan; the M
@@ -571,12 +585,16 @@ fn prove_stages_inner<P: ParGrind + Labeled>(
         split(bc, &mut committed, &mut pool);
         committed.push(mr.rest0.clone());
         pool.extend(mr.pool.clone());
-        _stage = crate::timing::span("stage.trees_m");
-        split(tree::prove_weighted(tr, wit.mplanes, mmap, &mr.addr)?, &mut committed, &mut pool);
-        if let (Some(pa), Some(pw)) = (&mr.pair_addr, wit.pair) {
-            // The pair table's tree, on the bits of P.T (bitz.md M16).
-            let pmap = ColumnMap::new(&Circuit::pair_table());
-            split(tree::prove_weighted(tr, pw.planes, &pmap, pa)?, &mut committed, &mut pool);
+        if schedule == Schedule::SharedCycles {
+            // README 5.9.1 paragraph 7: Trees M (and the pair table's tree) run in lockstep with Trees B.
+            trees_m = Some((mr.addr.clone(), mr.pair_addr.clone()));
+        } else {
+            _stage = crate::timing::span("stage.trees_m");
+            split(tree::prove_weighted(tr, wit.mplanes, mmap, &mr.addr)?, &mut committed, &mut pool);
+            if let (Some(pa), Some(pw)) = (&mr.pair_addr, wit.pair) {
+                // The pair table's tree, on the bits of P.T (bitz.md M16).
+                split(tree::prove_weighted(tr, pw.planes, &pmap, pa)?, &mut committed, &mut pool);
+            }
         }
         mark("m.router.end", tr);
     }
@@ -587,8 +605,20 @@ fn prove_stages_inner<P: ParGrind + Labeled>(
     _stage = crate::timing::span("stage.trees_b");
     // README 5.9.1: no merge sumcheck; the two WA claims are two trees of the D = 8 group.
     let ra_b = if schedule == Schedule::SharedCycles { reg.addr.clone() } else { tree::merge_prove(tr, wit.planes, &reg.addr)? };
-    for g in tree_groups(ra_b) {
-        split(tree::prove(tr, wit.planes, map, &g)?, &mut committed, &mut pool);
+    if let Some((m_addr, pair_addr)) = trees_m.take() {
+        // README 5.9.1 paragraph 7: Trees M, the pair table's tree and Trees B's groups in one lockstep batch over their
+        // own planes and cycle variables, deepest first.
+        let mut members = vec![tree::LockMember::weighted(wit.mplanes, mmap, &m_addr)];
+        if let (Some(pa), Some(pw)) = (&pair_addr, wit.pair) {
+            members.push(tree::LockMember::weighted(pw.planes, &pmap, pa));
+        }
+        members.extend(tree_groups(ra_b).into_iter().map(|g| tree::LockMember { planes: wit.planes, map, claims: g, root: None }));
+        let members = deepest_first(members, |m| m.claims[0].bits.len());
+        split(tree::prove_lockstep_multi(tr, &members)?, &mut committed, &mut pool);
+    } else {
+        for g in tree_groups(ra_b) {
+            split(tree::prove(tr, wit.planes, map, &g)?, &mut committed, &mut pool);
+        }
     }
     _stage = crate::timing::span("stage.dl_c");
     let c_claims = pick(&mut pool, &DL_C);
@@ -645,6 +675,8 @@ pub fn verify_with_schedule<V: VerifierTr + Labeled>(tr: &mut V, pub_: &Public, 
     let (mc, mmap) = (pub_.mcircuit, pub_.mmap);
     let mut committed: Vec<Claim> = Vec::new();
     let mut pool: Vec<Claim> = Vec::new();
+    let mut trees_m: Option<(tree::WeightedAddrClaim, Option<tree::WeightedAddrClaim>)> = None;
+    let pmap = ColumnMap::new(&Circuit::pair_table());
     let shared_m = schedule == Schedule::SharedCycles && !pub_.m_block_skipped();
     let (sp, msp) = if shared_m {
         let [sp, msp] = crate::spartan_batch::verify(tr, (c, n, pub_.public_output), (mc, l, 0))?;
@@ -758,18 +790,43 @@ pub fn verify_with_schedule<V: VerifierTr + Labeled>(tr: &mut V, pub_: &Public, 
         split(bc, &mut committed, &mut pool);
         committed.push(mr.rest0.clone());
         pool.extend(mr.pool.clone());
-        split(named_tree(tree::verify_weighted(tr, mmap, &mr.addr), "Trees M: product tree layer")?, &mut committed, &mut pool);
-        if let Some(pa) = &mr.pair_addr {
-            let pmap = ColumnMap::new(&Circuit::pair_table());
-            split(named_tree(tree::verify_weighted(tr, &pmap, pa), "Trees M pair: product tree layer")?, &mut committed, &mut pool);
+        if schedule == Schedule::SharedCycles {
+            trees_m = Some((mr.addr.clone(), mr.pair_addr.clone()));
+        } else {
+            split(named_tree(tree::verify_weighted(tr, mmap, &mr.addr), "Trees M: product tree layer")?, &mut committed, &mut pool);
+            if let Some(pa) = &mr.pair_addr {
+                split(named_tree(tree::verify_weighted(tr, &pmap, pa), "Trees M pair: product tree layer")?, &mut committed, &mut pool);
+            }
         }
     }
     let reg_inputs = register_inputs(&mut pool, &st)?;
     let reg = twist::register::verify(tr, c, &reg_inputs)?;
     committed.extend(reg.mosaic.clone());
     let ra_b = if schedule == Schedule::SharedCycles { reg.addr.clone() } else { tree::merge_verify(tr, &reg.addr)? };
-    for g in tree_groups(ra_b) {
-        split(named_tree(tree::verify(tr, map, &g), "Trees B: product tree layer")?, &mut committed, &mut pool);
+    if let Some((m_addr, pair_addr)) = trees_m.take() {
+        // README 5.9.1 paragraph 7: (claims, map, root weight) per member, in the prover's member order.
+        let mut members: Vec<(Vec<EqAddrClaim>, &ColumnMap, Option<&tree::RootWeight>)> = vec![(vec![tree_claim(&m_addr)], mmap, Some(&m_addr.weight))];
+        if let Some(pa) = &pair_addr {
+            members.push((vec![tree_claim(pa)], &pmap, Some(&pa.weight)));
+        }
+        members.extend(tree_groups(ra_b).into_iter().map(|g| (g, map, None)));
+        let members = deepest_first(members, |m| m.0[0].bits.len());
+        let (mut claims, mut maps, mut roots) = (Vec::new(), Vec::new(), Vec::new());
+        for (cs, mp, w) in &members {
+            // A weighted member is one tree; verify_steps checks its weight's arity.
+            if let Some(w) = w {
+                roots.push((claims.len(), *w));
+            }
+            for c in cs {
+                claims.push(c.clone());
+                maps.push(*mp);
+            }
+        }
+        split(named_tree(tree::verify_lockstep_multi(tr, &maps, &claims, &roots), "Trees B and M: product tree layer")?, &mut committed, &mut pool);
+    } else {
+        for g in tree_groups(ra_b) {
+            split(named_tree(tree::verify(tr, map, &g), "Trees B: product tree layer")?, &mut committed, &mut pool);
+        }
     }
     let c_claims = pick(&mut pool, &DL_C);
     split(crate::dl::verify_broadcast(tr, c, map, &DL_C, &c_claims)?.claims, &mut committed, &mut pool);

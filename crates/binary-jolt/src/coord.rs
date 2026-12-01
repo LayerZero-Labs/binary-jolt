@@ -226,6 +226,15 @@ pub(crate) fn phase<P: ProverTr + ?Sized>(tr: &mut P, members: &mut [Member], de
     Ok((point, members.iter().zip(scale).map(|(m, scale)| Ended { claim: m.claim, scale }).collect()))
 }
 
+/// The padding factor Π_{j∈window}(1 + r_j) and a member's own point (r without its window).
+pub(crate) fn member_point(r: &[K], pad_at: usize, vars: usize) -> (K, Vec<K>) {
+    let k = r.len() - vars;
+    let p = r[pad_at..pad_at + k].iter().fold(one(), |a, &x| a * (one() + x));
+    let mut own = r[..pad_at].to_vec();
+    own.extend_from_slice(&r[pad_at + k..]);
+    (p, own)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
