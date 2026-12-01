@@ -44,6 +44,8 @@ fiat-shamir.md's per-stage rows.
 Output: ledger-rv64imac-shared.json (with the census list and the t rule's entries). Asserts that fiat-shamir.md,
 rv64imac.md C7, rv64m.md M13 and bitz.md quote the closed forms, totals, run counts and runs checked.
 """
+if not __debug__:
+    raise SystemExit("this script's checks are assert statements, which python -O removes: run it without -O")
 import json
 import math
 import os

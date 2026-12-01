@@ -213,14 +213,14 @@ mod tests {
     }
 
     /// SHA-256 of Akita's proof of `conformance::frontend_fixture` (recorded under `default-pcs-akita`).
-    const AKITA_FIXTURE_PROOF_SHA256: &str = "faf0b64c2e10d60fc1599e3a92462d4b59b31e0f02cba5842b8d6778d39f7616";
+    const AKITA_FIXTURE_PROOF_SHA256: &str = "e5d4e55492440c2abe2cafe2c635d97105bc06d95039aec768a3189d163ccb5f";
 
     /// SHA-256 of binary WHIR's (rate 1/4) proof of `conformance::frontend_fixture` (recorded under `default-pcs-whir`).
-    const WHIR_FIXTURE_PROOF_SHA256: &str = "1e3a13c2b3852f9f2ffca2f74606a37662d00144e80f138a7a8e936b1e671e52";
+    const WHIR_FIXTURE_PROOF_SHA256: &str = "9a18dde77ed8764a4fa648ae12133e7ba9a321b3e33a3c71b5958918a6ce955b";
 
     /// SHA-256 of flock's (slim) proof of `conformance::frontend_fixture` (recorded under `default-pcs-akita`; the
     /// matrix checks it under `default-pcs-flock` too).
-    const FLOCK_FIXTURE_PROOF_SHA256: &str = "612066fbd4ae4c351e176493f91f291ba7c94a36676336f000fd40bcba8b08ce";
+    const FLOCK_FIXTURE_PROOF_SHA256: &str = "9d6ca2e9264c2fdb8104efc9648c43f02acec3059d2083a248956035002605e6";
 
     /// Backend byte 1 runs the build's WHIR set: rate 1/4 for every slot without the feature `whir-per-role`, the
     /// per-role set with it. On [T, G] the dispatched backend's PCS identity names WHIR's protocol digest or protocol_R,
