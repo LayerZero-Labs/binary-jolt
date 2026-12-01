@@ -1531,6 +1531,18 @@ fn a_precommitment_object_with_another_ood_point_is_refused() {
     let narg = conformance::prove(&k, &instance, pre(), conformance::Lie::None);
     lie::set(lie::Lie::None);
     let narg = narg.expect("a prover without the check opens the point it is given");
+    // The verifier reads a precommitment from the absorbed bytes, so the rejection above comes from the replay at the
+    // root's point. The W-C1 comparison itself, on the object as handed over with its encoding's token, refuses it by
+    // name before any tape is read.
+    let spec = k.vk.slot(advice.id).unwrap();
+    let mut ch = crate::protocol::jt::verifier(b"W-C1", &[]);
+    let absorbed = crate::pcs::channel::VerifierChannelExt::absorb_public(&mut ch, &BinaryWhir::<Quarter>::encode(&moved).unwrap());
+    let claim = crate::pcs::BitClaim { slot: advice.id, point: vec![crate::protocol::K::from_raw(0); spec.geometry.bits_log()], value: crate::protocol::K::from_raw(0) };
+    let opening: crate::pcs::VerifierOpening<'_, BinaryWhir<Quarter>> = crate::pcs::VerifierOpening { claim, commitment: &moved, absorbed };
+    assert!(
+        matches!(verify_slot(spec, &mut ch, opening), Err(PcsError::Reject("a precommitment's OOD sample is not the one its encoding fixes"))),
+        "W-C1: the moved OOD point, refused by the comparison"
+    );
     assert!(conformance::verify(&k, &[(advice.id, moved)], &narg).is_err(), "an OOD point that is not the root's");
 }
 

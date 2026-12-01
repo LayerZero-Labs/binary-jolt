@@ -97,9 +97,11 @@ The byte is a field of the Jolt-compatible parameter-set identity (spec version 
 J13.1): the RV64IMAC protocol's identity has no backend field and stays byte-identical. `BackendId` (`pcs/mod.rs`) has
 exactly this table's three values, `Akita = 0, BinaryWhir = 1, Ligerito = 2` (flock), and no other.
 
-**WHIR's parameter sets.** WHIR's default parameter set (`pcs::hash::DefaultHash`, `BinaryWhir<Quarter>`) commits
-and opens every slot at the rate-1/4 profile `r2-k6-d4-f4-pow16-b129`; the uniform rate-1/16 set
-(`BinaryWhir<Sixteenth>`, profile `r4-k6-d4-f4-pow16-b129`) is optional. Both bind today's `protocol_identity()`.
+**WHIR's parameter sets.** The uniform rate-1/4 set `BinaryWhir<Quarter>` commits and opens every slot at the
+rate-1/4 profile `r2-k6-d4-f4-pow16-b129`; the uniform rate-1/16 set `BinaryWhir<Sixteenth>` (profile
+`r4-k6-d4-f4-pow16-b129`) is optional. Both bind today's `protocol_identity()`. The build's default WHIR set, the
+alias `pcs::hash::DefaultHash`, depends on the Cargo feature `whir-per-role`: without it (the default build) it is
+`BinaryWhir<Quarter>`; with it, the per-role set `BinaryWhir<PerRole>` (below).
 
 **WHIR's per-role parameter set (R), opt-in.** `pcs::hash::PerRoleHash` (`BinaryWhir<PerRole>`; the build's default
 WHIR set under the Cargo feature `whir-per-role`) commits and opens the precommitted slots, Program (lifetime
