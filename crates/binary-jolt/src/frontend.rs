@@ -838,6 +838,21 @@ mod tests {
         }
     }
 
+    /// Two shared-schedule proofs at once in one process (as parallel tests or a proving service run them): each batch
+    /// member runs on a pool of its own, so neither proof can block the other's members (a shared member pool could:
+    /// a worker waiting in a join may steal another member's blocking body).
+    #[test]
+    fn shared_cycles_prove_concurrently() {
+        let (a, b) = (fixture_m(10, 191), fixture(9, 94));
+        std::thread::scope(|s| {
+            let ha = s.spawn(|| run_sched(&a, Schedule::SharedCycles).1);
+            let hb = s.spawn(|| run_sched(&b, Schedule::SharedCycles).1);
+            let (ga, gb) = (ha.join().unwrap(), hb.join().unwrap());
+            assert_eq!(ga, run_sched(&a, Schedule::SharedCycles).1, "deterministic under concurrency");
+            assert_eq!(gb, run_sched(&b, Schedule::SharedCycles).1, "deterministic under concurrency");
+        });
+    }
+
     /// Soundness smoke test of the shared schedule, with and without M operations (the M fixture exercises the
     /// zero-extended DL-M1 member, the lockstep trees and the two-point root): every tampered byte is rejected or
     /// changes the final PCS claim (which the opening then has to match), and most are rejected outright.

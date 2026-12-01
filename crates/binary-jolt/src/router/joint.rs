@@ -274,13 +274,12 @@ pub(crate) fn spawn<'scope, R: Send + 'scope>(
     let (send_message, messages) = channel();
     let (challenges, receive_challenge) = channel();
     let dense = crate::witness::dense_passes();
-    // Members of one batch get distinct slots (a batch has at most MEMBER_SLOTS members, and batches run one at a time).
-    static NEXT_SLOT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let slot = NEXT_SLOT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % crate::workers::MEMBER_SLOTS;
     #[cfg(test)]
     let overrides = (crate::dl::GRID_OVERRIDE.with(|c| c.get()), crate::dl::DEPTH_OVERRIDE.with(|c| c.get()));
-    // A thread of its own (64 MiB stack) that runs the member's body on the member pool (`workers::members`): its rayon
-    // work stays on a prover pool, and its waits on the channels never block a worker the driver's work needs.
+    // A thread of its own (64 MiB stack) that runs the member's body on a rayon pool built for this member alone: its
+    // rayon work stays off rayon's global pool, and its waits on the channels block no worker any other job needs. A
+    // shared pool is not enough: a worker waiting in a join may steal any job queued to its pool, and that could be
+    // another member's blocking body (also of another proof running in the same process).
     let handle = std::thread::Builder::new()
         .name("binary-jolt-batch-member".into())
         .stack_size(crate::workers::WORKER_STACK_BYTES)
@@ -289,7 +288,14 @@ pub(crate) fn spawn<'scope, R: Send + 'scope>(
                 messages: send_message,
                 challenges: receive_challenge,
             };
-            crate::workers::members(slot).install(move || {
+            let threads = (std::thread::available_parallelism().map_or(4, |n| n.get()) / 2).max(2);
+            let own = rayon::ThreadPoolBuilder::new()
+                .num_threads(threads)
+                .stack_size(crate::workers::WORKER_STACK_BYTES)
+                .thread_name(|i| format!("binary-jolt-member-{i}"))
+                .build()
+                .map_err(|_| Error::Witness("a batch member pool"))?;
+            own.install(move || {
                 #[cfg(test)]
                 {
                     crate::dl::GRID_OVERRIDE.with(|c| c.set(overrides.0));
@@ -438,7 +444,7 @@ mod tests {
         }
     }
 
-    /// A batch member's rayon work runs on the member pool (`workers::members`, 64 MiB stacks), not on rayon's global
+    /// A batch member's rayon work runs on its own member pool (64 MiB stacks), not on rayon's global
     /// pool, and its thread has the prover's worker stack.
     #[test]
     fn batch_members_run_on_the_member_pool() {
