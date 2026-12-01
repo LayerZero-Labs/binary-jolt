@@ -1,8 +1,8 @@
 {
  "version": "RV64IMAC under the shared-cycle schedule (README 5.9.1): ledger_rv64imac.py's sites re-ordered and replaced as fiat-shamir.md \"Shared-cycle schedule\" states",
  "target": "per-query rate L_run/(|C| 2^gate) <= 2^-128 for every squeeze run (|C| = 2^128 over K, p over F_p)",
- "delta": "sigma_L(separate) - sigma_L(shared) = 32n + 22 without M operations, 32n + 9l + 54 with them (D_max = 32, L = 20)",
- "runs": "14 multi-site runs without M operations; 14 + (d - 1) with them (d = ceil(log2 n)); a pair table adds d - 1 and [l <= n - 3]",
+ "delta": "sigma_L(separate) - sigma_L(shared) = 32n + 22 without M operations, 32n + 18l + 69 with them (plus the pair tree's term) (D_max = 32, L = 20)",
+ "runs": "14 multi-site runs without M operations; 10 + d with them (d = ceil(log2 n)); a pair table adds [l <= n - 3]",
  "configurations_checked": 12764,
  "rv64i": {
   "17": {
@@ -238,18 +238,18 @@
     "P": "1fff",
     "lp": 0,
     "summary": {
-     "site_count": 810,
-     "sigma_L": 2292,
+     "site_count": 777,
+     "sigma_L": 2205,
      "kappa0_log2": -104.73987468802244,
-     "sigma_L_error_log2": -116.83760867124309,
-     "interactive_error_log2": -104.73954557566215,
+     "sigma_L_error_log2": -116.89343705955511,
+     "interactive_error_log2": -104.7395580667763,
      "all_runs_within_target": true,
-     "sites_with_grinding": 763,
-     "grinding_work_sum_2b": 16780164,
-     "challenge_elements": 1213,
+     "sites_with_grinding": 733,
+     "grinding_work_sum_2b": 16780050,
+     "challenge_elements": 1186,
      "fp_sites": 10,
-     "non_fresh_sites": 18,
-     "multi_site_runs": 18,
+     "non_fresh_sites": 15,
+     "multi_site_runs": 15,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -258,7 +258,7 @@
      "grinding_work_sum_2b": 16780948,
      "multi_site_runs": 22
     },
-    "delta_sigma_L": 670
+    "delta_sigma_L": 757
    },
    "13": {
     "n": 17,
@@ -266,18 +266,18 @@
     "P": "1fff",
     "lp": 0,
     "summary": {
-     "site_count": 928,
-     "sigma_L": 2653,
+     "site_count": 880,
+     "sigma_L": 2521,
      "kappa0_log2": -103.75297410214912,
-     "sigma_L_error_log2": -116.6265910397713,
-     "interactive_error_log2": -103.75278188118307,
+     "sigma_L_error_log2": -116.70021959714146,
+     "interactive_error_log2": -103.75279144453073,
      "all_runs_within_target": true,
-     "sites_with_grinding": 880,
-     "grinding_work_sum_2b": 33557844,
-     "challenge_elements": 1344,
+     "sites_with_grinding": 835,
+     "grinding_work_sum_2b": 33557670,
+     "challenge_elements": 1302,
      "fp_sites": 15,
-     "non_fresh_sites": 18,
-     "multi_site_runs": 18,
+     "non_fresh_sites": 15,
+     "multi_site_runs": 15,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -286,7 +286,7 @@
      "grinding_work_sum_2b": 33558688,
      "multi_site_runs": 22
     },
-    "delta_sigma_L": 715
+    "delta_sigma_L": 847
    },
    "15": {
     "n": 17,
@@ -294,18 +294,18 @@
     "P": "1fff",
     "lp": 0,
     "summary": {
-     "site_count": 974,
-     "sigma_L": 2797,
+     "site_count": 920,
+     "sigma_L": 2647,
      "kappa0_log2": -103.75296765331102,
-     "sigma_L_error_log2": -116.55033546152382,
-     "interactive_error_log2": -103.75276500058014,
+     "sigma_L_error_log2": -116.6298575205046,
+     "interactive_error_log2": -103.75277586789844,
      "all_runs_within_target": true,
-     "sites_with_grinding": 926,
-     "grinding_work_sum_2b": 33558048,
-     "challenge_elements": 1396,
+     "sites_with_grinding": 875,
+     "grinding_work_sum_2b": 33557850,
+     "challenge_elements": 1348,
      "fp_sites": 17,
-     "non_fresh_sites": 18,
-     "multi_site_runs": 18,
+     "non_fresh_sites": 15,
+     "multi_site_runs": 15,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -314,7 +314,7 @@
      "grinding_work_sum_2b": 33558916,
      "multi_site_runs": 22
     },
-    "delta_sigma_L": 733
+    "delta_sigma_L": 883
    }
   },
   "18": {
@@ -324,18 +324,18 @@
     "P": "1fff",
     "lp": 0,
     "summary": {
-     "site_count": 833,
-     "sigma_L": 2363,
+     "site_count": 800,
+     "sigma_L": 2276,
      "kappa0_log2": -104.73987468802244,
-     "sigma_L_error_log2": -116.79359608602616,
-     "interactive_error_log2": -104.73953538184455,
+     "sigma_L_error_log2": -116.84771515769341,
+     "interactive_error_log2": -104.73954787287043,
      "all_runs_within_target": true,
-     "sites_with_grinding": 786,
-     "grinding_work_sum_2b": 16780256,
-     "challenge_elements": 1239,
+     "sites_with_grinding": 756,
+     "grinding_work_sum_2b": 16780142,
+     "challenge_elements": 1212,
      "fp_sites": 10,
-     "non_fresh_sites": 18,
-     "multi_site_runs": 18,
+     "non_fresh_sites": 15,
+     "multi_site_runs": 15,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -344,7 +344,7 @@
      "grinding_work_sum_2b": 16781078,
      "multi_site_runs": 22
     },
-    "delta_sigma_L": 702
+    "delta_sigma_L": 789
    },
    "14": {
     "n": 18,
@@ -352,18 +352,18 @@
     "P": "1fff",
     "lp": 0,
     "summary": {
-     "site_count": 974,
-     "sigma_L": 2796,
+     "site_count": 923,
+     "sigma_L": 2655,
      "kappa0_log2": -103.75296765331102,
-     "sigma_L_error_log2": -116.55085135462457,
-     "interactive_error_log2": -103.75276507302867,
+     "sigma_L_error_log2": -116.62550385430848,
+     "interactive_error_log2": -103.75277528830605,
      "all_runs_within_target": true,
-     "sites_with_grinding": 926,
-     "grinding_work_sum_2b": 33558032,
-     "challenge_elements": 1396,
+     "sites_with_grinding": 878,
+     "grinding_work_sum_2b": 33557846,
+     "challenge_elements": 1351,
      "fp_sites": 16,
-     "non_fresh_sites": 18,
-     "multi_site_runs": 18,
+     "non_fresh_sites": 15,
+     "multi_site_runs": 15,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -372,7 +372,7 @@
      "grinding_work_sum_2b": 33558926,
      "multi_site_runs": 22
     },
-    "delta_sigma_L": 756
+    "delta_sigma_L": 897
    },
    "16": {
     "n": 18,
@@ -380,18 +380,18 @@
     "P": "1fff",
     "lp": 0,
     "summary": {
-     "site_count": 1020,
-     "sigma_L": 2940,
+     "site_count": 963,
+     "sigma_L": 2781,
      "kappa0_log2": -103.75296765331102,
-     "sigma_L_error_log2": -116.47839956027627,
-     "interactive_error_log2": -103.7527546404796,
+     "sigma_L_error_log2": -116.55861197065332,
+     "interactive_error_log2": -103.75276615975686,
      "all_runs_within_target": true,
-     "sites_with_grinding": 972,
-     "grinding_work_sum_2b": 33558232,
-     "challenge_elements": 1448,
+     "sites_with_grinding": 918,
+     "grinding_work_sum_2b": 33558022,
+     "challenge_elements": 1397,
      "fp_sites": 18,
-     "non_fresh_sites": 18,
-     "multi_site_runs": 18,
+     "non_fresh_sites": 15,
+     "multi_site_runs": 15,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -400,7 +400,7 @@
      "grinding_work_sum_2b": 33559150,
      "multi_site_runs": 22
     },
-    "delta_sigma_L": 774
+    "delta_sigma_L": 933
    }
   },
   "19": {
@@ -410,18 +410,18 @@
     "P": "1fff",
     "lp": 0,
     "summary": {
-     "site_count": 856,
-     "sigma_L": 2434,
+     "site_count": 823,
+     "sigma_L": 2347,
      "kappa0_log2": -104.73987468802244,
-     "sigma_L_error_log2": -116.75088654728627,
-     "interactive_error_log2": -104.73952518809895,
+     "sigma_L_error_log2": -116.80339787347683,
+     "interactive_error_log2": -104.73953767903659,
      "all_runs_within_target": true,
-     "sites_with_grinding": 809,
-     "grinding_work_sum_2b": 16780348,
-     "challenge_elements": 1265,
+     "sites_with_grinding": 779,
+     "grinding_work_sum_2b": 16780234,
+     "challenge_elements": 1238,
      "fp_sites": 10,
-     "non_fresh_sites": 18,
-     "multi_site_runs": 18,
+     "non_fresh_sites": 15,
+     "multi_site_runs": 15,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -430,7 +430,7 @@
      "grinding_work_sum_2b": 16781208,
      "multi_site_runs": 22
     },
-    "delta_sigma_L": 734
+    "delta_sigma_L": 821
    },
    "15": {
     "n": 19,
@@ -438,18 +438,18 @@
     "P": "1fff",
     "lp": 0,
     "summary": {
-     "site_count": 1020,
-     "sigma_L": 2939,
+     "site_count": 966,
+     "sigma_L": 2789,
      "kappa0_log2": -103.75296765331102,
-     "sigma_L_error_log2": -116.47889035634867,
-     "interactive_error_log2": -103.7527547129276,
+     "sigma_L_error_log2": -116.55446778097169,
+     "interactive_error_log2": -103.75276558016839,
      "all_runs_within_target": true,
-     "sites_with_grinding": 972,
-     "grinding_work_sum_2b": 33558232,
-     "challenge_elements": 1448,
+     "sites_with_grinding": 921,
+     "grinding_work_sum_2b": 33558034,
+     "challenge_elements": 1400,
      "fp_sites": 17,
-     "non_fresh_sites": 18,
-     "multi_site_runs": 18,
+     "non_fresh_sites": 15,
+     "multi_site_runs": 15,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -458,7 +458,7 @@
      "grinding_work_sum_2b": 33559176,
      "multi_site_runs": 22
     },
-    "delta_sigma_L": 797
+    "delta_sigma_L": 947
    },
    "17": {
     "n": 19,
@@ -466,18 +466,18 @@
     "P": "1fff",
     "lp": 0,
     "summary": {
-     "site_count": 1066,
-     "sigma_L": 3083,
+     "site_count": 1006,
+     "sigma_L": 2915,
      "kappa0_log2": -103.75295482817934,
-     "sigma_L_error_log2": -116.40988082589283,
-     "interactive_error_log2": -103.75273145730733,
+     "sigma_L_error_log2": -116.49071983191214,
+     "interactive_error_log2": -103.75274362842632,
      "all_runs_within_target": true,
-     "sites_with_grinding": 1018,
-     "grinding_work_sum_2b": 33558416,
-     "challenge_elements": 1500,
+     "sites_with_grinding": 961,
+     "grinding_work_sum_2b": 33558194,
+     "challenge_elements": 1446,
      "fp_sites": 19,
-     "non_fresh_sites": 18,
-     "multi_site_runs": 18,
+     "non_fresh_sites": 15,
+     "multi_site_runs": 15,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -486,7 +486,7 @@
      "grinding_work_sum_2b": 33559384,
      "multi_site_runs": 22
     },
-    "delta_sigma_L": 815
+    "delta_sigma_L": 983
    }
   },
   "20": {
@@ -496,18 +496,18 @@
     "P": "1fff",
     "lp": 0,
     "summary": {
-     "site_count": 879,
-     "sigma_L": 2505,
+     "site_count": 846,
+     "sigma_L": 2418,
      "kappa0_log2": -104.73987468802244,
-     "sigma_L_error_log2": -116.70940511191743,
-     "interactive_error_log2": -104.7395149944254,
+     "sigma_L_error_log2": -116.76040147075088,
+     "interactive_error_log2": -104.73952748527478,
      "all_runs_within_target": true,
-     "sites_with_grinding": 832,
-     "grinding_work_sum_2b": 16780440,
-     "challenge_elements": 1291,
+     "sites_with_grinding": 802,
+     "grinding_work_sum_2b": 16780326,
+     "challenge_elements": 1264,
      "fp_sites": 10,
-     "non_fresh_sites": 18,
-     "multi_site_runs": 18,
+     "non_fresh_sites": 15,
+     "multi_site_runs": 15,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -516,7 +516,7 @@
      "grinding_work_sum_2b": 16781338,
      "multi_site_runs": 22
     },
-    "delta_sigma_L": 766
+    "delta_sigma_L": 853
    },
    "16": {
     "n": 20,
@@ -524,18 +524,18 @@
     "P": "1fff",
     "lp": 0,
     "summary": {
-     "site_count": 1066,
-     "sigma_L": 3082,
+     "site_count": 1009,
+     "sigma_L": 2923,
      "kappa0_log2": -103.75296765331102,
-     "sigma_L_error_log2": -116.41034885348522,
-     "interactive_error_log2": -103.75274435290092,
+     "sigma_L_error_log2": -116.48676588619395,
+     "interactive_error_log2": -103.75275587209605,
      "all_runs_within_target": true,
-     "sites_with_grinding": 1018,
-     "grinding_work_sum_2b": 33558416,
-     "challenge_elements": 1500,
+     "sites_with_grinding": 964,
+     "grinding_work_sum_2b": 33558206,
+     "challenge_elements": 1449,
      "fp_sites": 18,
-     "non_fresh_sites": 18,
-     "multi_site_runs": 18,
+     "non_fresh_sites": 15,
+     "multi_site_runs": 15,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -544,7 +544,7 @@
      "grinding_work_sum_2b": 33559410,
      "multi_site_runs": 22
     },
-    "delta_sigma_L": 838
+    "delta_sigma_L": 997
    },
    "18": {
     "n": 20,
@@ -552,18 +552,18 @@
     "P": "1fff",
     "lp": 0,
     "summary": {
-     "site_count": 1112,
-     "sigma_L": 3226,
+     "site_count": 1049,
+     "sigma_L": 3049,
      "kappa0_log2": -103.75295482817934,
-     "sigma_L_error_log2": -116.34446927684436,
-     "interactive_error_log2": -103.75272109744766,
+     "sigma_L_error_log2": -116.42587956499025,
+     "interactive_error_log2": -103.7527339205017,
      "all_runs_within_target": true,
-     "sites_with_grinding": 1064,
-     "grinding_work_sum_2b": 33558608,
-     "challenge_elements": 1552,
+     "sites_with_grinding": 1004,
+     "grinding_work_sum_2b": 33558374,
+     "challenge_elements": 1495,
      "fp_sites": 20,
-     "non_fresh_sites": 18,
-     "multi_site_runs": 18,
+     "non_fresh_sites": 15,
+     "multi_site_runs": 15,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -572,7 +572,7 @@
      "grinding_work_sum_2b": 33559626,
      "multi_site_runs": 22
     },
-    "delta_sigma_L": 856
+    "delta_sigma_L": 1033
    }
   },
   "21": {
@@ -582,18 +582,18 @@
     "P": "1fff",
     "lp": 0,
     "summary": {
-     "site_count": 902,
-     "sigma_L": 2576,
+     "site_count": 869,
+     "sigma_L": 2489,
      "kappa0_log2": -104.73987468802244,
-     "sigma_L_error_log2": -116.66908312188538,
-     "interactive_error_log2": -104.73950480082387,
+     "sigma_L_error_log2": -116.71864948501897,
+     "interactive_error_log2": -104.73951729158499,
      "all_runs_within_target": true,
-     "sites_with_grinding": 855,
-     "grinding_work_sum_2b": 16780564,
-     "challenge_elements": 1317,
+     "sites_with_grinding": 825,
+     "grinding_work_sum_2b": 16780450,
+     "challenge_elements": 1290,
      "fp_sites": 10,
-     "non_fresh_sites": 18,
-     "multi_site_runs": 18,
+     "non_fresh_sites": 15,
+     "multi_site_runs": 15,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -602,7 +602,7 @@
      "grinding_work_sum_2b": 16781500,
      "multi_site_runs": 22
     },
-    "delta_sigma_L": 798
+    "delta_sigma_L": 885
    },
    "17": {
     "n": 21,
@@ -610,18 +610,18 @@
     "P": "1fff",
     "lp": 0,
     "summary": {
-     "site_count": 1112,
-     "sigma_L": 3225,
+     "site_count": 1052,
+     "sigma_L": 3057,
      "kappa0_log2": -103.75295482817934,
-     "sigma_L_error_log2": -116.34491655480203,
-     "interactive_error_log2": -103.75272116989397,
+     "sigma_L_error_log2": -116.42209916311303,
+     "interactive_error_log2": -103.75273334092617,
      "all_runs_within_target": true,
-     "sites_with_grinding": 1064,
-     "grinding_work_sum_2b": 33558632,
-     "challenge_elements": 1552,
+     "sites_with_grinding": 1007,
+     "grinding_work_sum_2b": 33558410,
+     "challenge_elements": 1498,
      "fp_sites": 19,
-     "non_fresh_sites": 18,
-     "multi_site_runs": 18,
+     "non_fresh_sites": 15,
+     "multi_site_runs": 15,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -630,7 +630,7 @@
      "grinding_work_sum_2b": 33559676,
      "multi_site_runs": 22
     },
-    "delta_sigma_L": 879
+    "delta_sigma_L": 1047
    },
    "19": {
     "n": 21,
@@ -638,18 +638,18 @@
     "P": "1fff",
     "lp": 0,
     "summary": {
-     "site_count": 1158,
-     "sigma_L": 3369,
+     "site_count": 1092,
+     "sigma_L": 3183,
      "kappa0_log2": -103.75295482817934,
-     "sigma_L_error_log2": -116.28189528687824,
-     "interactive_error_log2": -103.75271073766237,
+     "sigma_L_error_log2": -116.36382855836408,
+     "interactive_error_log2": -103.75272421264239,
      "all_runs_within_target": true,
-     "sites_with_grinding": 1110,
-     "grinding_work_sum_2b": 33558824,
-     "challenge_elements": 1604,
+     "sites_with_grinding": 1047,
+     "grinding_work_sum_2b": 33558578,
+     "challenge_elements": 1544,
      "fp_sites": 21,
-     "non_fresh_sites": 18,
-     "multi_site_runs": 18,
+     "non_fresh_sites": 15,
+     "multi_site_runs": 15,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -658,7 +658,7 @@
      "grinding_work_sum_2b": 33559892,
      "multi_site_runs": 22
     },
-    "delta_sigma_L": 897
+    "delta_sigma_L": 1083
    }
   },
   "22": {
@@ -668,18 +668,18 @@
     "P": "1fff",
     "lp": 0,
     "summary": {
-     "site_count": 925,
-     "sigma_L": 2647,
+     "site_count": 892,
+     "sigma_L": 2560,
      "kappa0_log2": -104.73987468802244,
-     "sigma_L_error_log2": -116.6298575205046,
-     "interactive_error_log2": -104.73949460729436,
+     "sigma_L_error_log2": -116.67807190511263,
+     "interactive_error_log2": -104.73950709796722,
      "all_runs_within_target": true,
-     "sites_with_grinding": 878,
-     "grinding_work_sum_2b": 16780656,
-     "challenge_elements": 1343,
+     "sites_with_grinding": 848,
+     "grinding_work_sum_2b": 16780542,
+     "challenge_elements": 1316,
      "fp_sites": 10,
-     "non_fresh_sites": 18,
-     "multi_site_runs": 18,
+     "non_fresh_sites": 15,
+     "multi_site_runs": 15,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -688,7 +688,7 @@
      "grinding_work_sum_2b": 16781630,
      "multi_site_runs": 22
     },
-    "delta_sigma_L": 830
+    "delta_sigma_L": 917
    },
    "18": {
     "n": 22,
@@ -696,18 +696,18 @@
     "P": "1fff",
     "lp": 0,
     "summary": {
-     "site_count": 1158,
-     "sigma_L": 3368,
+     "site_count": 1095,
+     "sigma_L": 3191,
      "kappa0_log2": -103.75295482817934,
-     "sigma_L_error_log2": -116.2823235769336,
-     "interactive_error_log2": -103.75271081010817,
+     "sigma_L_error_log2": -116.3602071067207,
+     "interactive_error_log2": -103.75272363307077,
      "all_runs_within_target": true,
-     "sites_with_grinding": 1110,
-     "grinding_work_sum_2b": 33558824,
-     "challenge_elements": 1604,
+     "sites_with_grinding": 1050,
+     "grinding_work_sum_2b": 33558590,
+     "challenge_elements": 1547,
      "fp_sites": 20,
-     "non_fresh_sites": 18,
-     "multi_site_runs": 18,
+     "non_fresh_sites": 15,
+     "multi_site_runs": 15,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -716,7 +716,7 @@
      "grinding_work_sum_2b": 33559918,
      "multi_site_runs": 22
     },
-    "delta_sigma_L": 920
+    "delta_sigma_L": 1097
    },
    "20": {
     "n": 22,
@@ -724,18 +724,18 @@
     "P": "1fff",
     "lp": 0,
     "summary": {
-     "site_count": 1204,
-     "sigma_L": 3512,
+     "site_count": 1135,
+     "sigma_L": 3317,
      "kappa0_log2": -103.75292954054187,
-     "sigma_L_error_log2": -116.22192287046464,
-     "interactive_error_log2": -103.7526750947736,
+     "sigma_L_error_log2": -116.30433670321197,
+     "interactive_error_log2": -103.75268922142295,
      "all_runs_within_target": true,
-     "sites_with_grinding": 1156,
-     "grinding_work_sum_2b": 33559008,
-     "challenge_elements": 1656,
+     "sites_with_grinding": 1090,
+     "grinding_work_sum_2b": 33558750,
+     "challenge_elements": 1593,
      "fp_sites": 22,
-     "non_fresh_sites": 18,
-     "multi_site_runs": 18,
+     "non_fresh_sites": 15,
+     "multi_site_runs": 15,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -744,7 +744,7 @@
      "grinding_work_sum_2b": 33560126,
      "multi_site_runs": 22
     },
-    "delta_sigma_L": 938
+    "delta_sigma_L": 1133
    }
   },
   "23": {
@@ -754,18 +754,18 @@
     "P": "1fff",
     "lp": 0,
     "summary": {
-     "site_count": 948,
-     "sigma_L": 2718,
+     "site_count": 915,
+     "sigma_L": 2631,
      "kappa0_log2": -104.73987468802244,
-     "sigma_L_error_log2": -116.59167025923261,
-     "interactive_error_log2": -104.73948441383688,
+     "sigma_L_error_log2": -116.63860446683411,
+     "interactive_error_log2": -104.73949690442149,
      "all_runs_within_target": true,
-     "sites_with_grinding": 901,
-     "grinding_work_sum_2b": 16780748,
-     "challenge_elements": 1369,
+     "sites_with_grinding": 871,
+     "grinding_work_sum_2b": 16780634,
+     "challenge_elements": 1342,
      "fp_sites": 10,
-     "non_fresh_sites": 18,
-     "multi_site_runs": 18,
+     "non_fresh_sites": 15,
+     "multi_site_runs": 15,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -774,7 +774,7 @@
      "grinding_work_sum_2b": 16781760,
      "multi_site_runs": 22
     },
-    "delta_sigma_L": 862
+    "delta_sigma_L": 949
    },
    "19": {
     "n": 23,
@@ -782,18 +782,18 @@
     "P": "1fff",
     "lp": 0,
     "summary": {
-     "site_count": 1204,
-     "sigma_L": 3511,
+     "site_count": 1138,
+     "sigma_L": 3325,
      "kappa0_log2": -103.75295482817934,
-     "sigma_L_error_log2": -116.22233371911925,
-     "interactive_error_log2": -103.75270045039676,
+     "sigma_L_error_log2": -116.3008613747241,
+     "interactive_error_log2": -103.75271392528069,
      "all_runs_within_target": true,
-     "sites_with_grinding": 1156,
-     "grinding_work_sum_2b": 33559008,
-     "challenge_elements": 1656,
+     "sites_with_grinding": 1093,
+     "grinding_work_sum_2b": 33558762,
+     "challenge_elements": 1596,
      "fp_sites": 21,
-     "non_fresh_sites": 18,
-     "multi_site_runs": 18,
+     "non_fresh_sites": 15,
+     "multi_site_runs": 15,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -802,7 +802,7 @@
      "grinding_work_sum_2b": 33560152,
      "multi_site_runs": 22
     },
-    "delta_sigma_L": 961
+    "delta_sigma_L": 1147
    },
    "21": {
     "n": 23,
@@ -810,18 +810,18 @@
     "P": "1fff",
     "lp": 0,
     "summary": {
-     "site_count": 1250,
-     "sigma_L": 3655,
+     "site_count": 1178,
+     "sigma_L": 3451,
      "kappa0_log2": -103.75292954054187,
-     "sigma_L_error_log2": -116.1643443091602,
-     "interactive_error_log2": -103.75266473531865,
+     "sigma_L_error_log2": -116.24720124156448,
+     "interactive_error_log2": -103.75267951386442,
      "all_runs_within_target": true,
-     "sites_with_grinding": 1202,
-     "grinding_work_sum_2b": 33559224,
-     "challenge_elements": 1708,
+     "sites_with_grinding": 1133,
+     "grinding_work_sum_2b": 33558954,
+     "challenge_elements": 1642,
      "fp_sites": 23,
-     "non_fresh_sites": 18,
-     "multi_site_runs": 18,
+     "non_fresh_sites": 15,
+     "multi_site_runs": 15,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -830,7 +830,7 @@
      "grinding_work_sum_2b": 33560392,
      "multi_site_runs": 22
     },
-    "delta_sigma_L": 979
+    "delta_sigma_L": 1183
    }
   },
   "24": {
@@ -840,18 +840,18 @@
     "P": "1fff",
     "lp": 0,
     "summary": {
-     "site_count": 971,
-     "sigma_L": 2789,
+     "site_count": 938,
+     "sigma_L": 2702,
      "kappa0_log2": -104.73987468802244,
-     "sigma_L_error_log2": -116.55446778097169,
-     "interactive_error_log2": -104.73947422045141,
+     "sigma_L_error_log2": -116.60018804067431,
+     "interactive_error_log2": -104.73948671094777,
      "all_runs_within_target": true,
-     "sites_with_grinding": 924,
-     "grinding_work_sum_2b": 16780840,
-     "challenge_elements": 1395,
+     "sites_with_grinding": 894,
+     "grinding_work_sum_2b": 16780726,
+     "challenge_elements": 1368,
      "fp_sites": 10,
-     "non_fresh_sites": 18,
-     "multi_site_runs": 18,
+     "non_fresh_sites": 15,
+     "multi_site_runs": 15,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -860,7 +860,7 @@
      "grinding_work_sum_2b": 16781890,
      "multi_site_runs": 22
     },
-    "delta_sigma_L": 894
+    "delta_sigma_L": 981
    },
    "20": {
     "n": 24,
@@ -868,18 +868,18 @@
     "P": "1fff",
     "lp": 0,
     "summary": {
-     "site_count": 1250,
-     "sigma_L": 3654,
+     "site_count": 1181,
+     "sigma_L": 3459,
      "kappa0_log2": -103.75292954054187,
-     "sigma_L_error_log2": -116.16473908137252,
-     "interactive_error_log2": -103.75266480776213,
+     "sigma_L_error_log2": -116.24386070162707,
+     "interactive_error_log2": -103.75267893431077,
      "all_runs_within_target": true,
-     "sites_with_grinding": 1202,
-     "grinding_work_sum_2b": 33559192,
-     "challenge_elements": 1708,
+     "sites_with_grinding": 1136,
+     "grinding_work_sum_2b": 33558934,
+     "challenge_elements": 1645,
      "fp_sites": 22,
-     "non_fresh_sites": 18,
-     "multi_site_runs": 18,
+     "non_fresh_sites": 15,
+     "multi_site_runs": 15,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -888,7 +888,7 @@
      "grinding_work_sum_2b": 33560386,
      "multi_site_runs": 22
     },
-    "delta_sigma_L": 1002
+    "delta_sigma_L": 1197
    },
    "22": {
     "n": 24,
@@ -896,18 +896,18 @@
     "P": "1fff",
     "lp": 0,
     "summary": {
-     "site_count": 1296,
-     "sigma_L": 3798,
+     "site_count": 1221,
+     "sigma_L": 3585,
      "kappa0_log2": -103.75292954054187,
-     "sigma_L_error_log2": -116.1089758098505,
-     "interactive_error_log2": -103.75265437593809,
+     "sigma_L_error_log2": -116.19224259641074,
+     "interactive_error_log2": -103.75266980637122,
      "all_runs_within_target": true,
-     "sites_with_grinding": 1248,
-     "grinding_work_sum_2b": 33559408,
-     "challenge_elements": 1760,
+     "sites_with_grinding": 1176,
+     "grinding_work_sum_2b": 33559126,
+     "challenge_elements": 1691,
      "fp_sites": 24,
-     "non_fresh_sites": 18,
-     "multi_site_runs": 18,
+     "non_fresh_sites": 15,
+     "multi_site_runs": 15,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -916,7 +916,7 @@
      "grinding_work_sum_2b": 33560626,
      "multi_site_runs": 22
     },
-    "delta_sigma_L": 1020
+    "delta_sigma_L": 1233
    }
   }
  },
@@ -928,18 +928,18 @@
     "P": "0009",
     "lp": 15,
     "summary": {
-     "site_count": 1144,
-     "sigma_L": 3270,
+     "site_count": 1030,
+     "sigma_L": 2960,
      "kappa0_log2": -103.74992166437778,
-     "sigma_L_error_log2": -116.32492507961456,
-     "interactive_error_log2": -103.74968524355195,
+     "sigma_L_error_log2": -116.46861853948369,
+     "interactive_error_log2": -103.74970765487315,
      "all_runs_within_target": true,
-     "sites_with_grinding": 1082,
-     "grinding_work_sum_2b": 33624194,
-     "challenge_elements": 1597,
+     "sites_with_grinding": 976,
+     "grinding_work_sum_2b": 33623786,
+     "challenge_elements": 1499,
      "fp_sites": 26,
-     "non_fresh_sites": 23,
-     "multi_site_runs": 23,
+     "non_fresh_sites": 16,
+     "multi_site_runs": 16,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -948,7 +948,7 @@
      "grinding_work_sum_2b": 33624978,
      "multi_site_runs": 27
     },
-    "delta_sigma_L": 670
+    "delta_sigma_L": 980
    },
    "16": {
     "n": 17,
@@ -956,18 +956,18 @@
     "P": "0009",
     "lp": 16,
     "summary": {
-     "site_count": 1167,
-     "sigma_L": 3342,
+     "site_count": 1050,
+     "sigma_L": 3023,
      "kappa0_log2": -103.74992166437778,
-     "sigma_L_error_log2": -116.29350398193881,
-     "interactive_error_log2": -103.74968003839169,
+     "sigma_L_error_log2": -116.4382347363723,
+     "interactive_error_log2": -103.74970310028614,
      "all_runs_within_target": true,
-     "sites_with_grinding": 1105,
-     "grinding_work_sum_2b": 33624302,
-     "challenge_elements": 1622,
+     "sites_with_grinding": 996,
+     "grinding_work_sum_2b": 33623882,
+     "challenge_elements": 1521,
      "fp_sites": 27,
-     "non_fresh_sites": 23,
-     "multi_site_runs": 23,
+     "non_fresh_sites": 16,
+     "multi_site_runs": 16,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -976,7 +976,7 @@
      "grinding_work_sum_2b": 33625086,
      "multi_site_runs": 27
     },
-    "delta_sigma_L": 670
+    "delta_sigma_L": 989
    }
   },
   "18": {
@@ -986,18 +986,18 @@
     "P": "0009",
     "lp": 16,
     "summary": {
-     "site_count": 1190,
-     "sigma_L": 3413,
+     "site_count": 1073,
+     "sigma_L": 3094,
      "kappa0_log2": -103.74992166437778,
-     "sigma_L_error_log2": -116.26317530090114,
-     "interactive_error_log2": -103.7496749055437,
+     "sigma_L_error_log2": -116.40474251855096,
+     "interactive_error_log2": -103.7496979673561,
      "all_runs_within_target": true,
-     "sites_with_grinding": 1128,
-     "grinding_work_sum_2b": 33624394,
-     "challenge_elements": 1649,
+     "sites_with_grinding": 1019,
+     "grinding_work_sum_2b": 33623974,
+     "challenge_elements": 1548,
      "fp_sites": 27,
-     "non_fresh_sites": 23,
-     "multi_site_runs": 23,
+     "non_fresh_sites": 16,
+     "multi_site_runs": 16,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -1006,7 +1006,7 @@
      "grinding_work_sum_2b": 33625216,
      "multi_site_runs": 27
     },
-    "delta_sigma_L": 702
+    "delta_sigma_L": 1021
    },
    "17": {
     "n": 18,
@@ -1014,18 +1014,18 @@
     "P": "0009",
     "lp": 17,
     "summary": {
-     "site_count": 1213,
-     "sigma_L": 3485,
+     "site_count": 1093,
+     "sigma_L": 3157,
      "kappa0_log2": -103.74992166437778,
-     "sigma_L_error_log2": -116.23305705924422,
-     "interactive_error_log2": -103.74966970042072,
+     "sigma_L_error_log2": -116.37566145468702,
+     "interactive_error_log2": -103.74969341279967,
      "all_runs_within_target": true,
-     "sites_with_grinding": 1151,
-     "grinding_work_sum_2b": 33624486,
-     "challenge_elements": 1674,
+     "sites_with_grinding": 1039,
+     "grinding_work_sum_2b": 33624054,
+     "challenge_elements": 1570,
      "fp_sites": 28,
-     "non_fresh_sites": 23,
-     "multi_site_runs": 23,
+     "non_fresh_sites": 16,
+     "multi_site_runs": 16,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -1034,7 +1034,7 @@
      "grinding_work_sum_2b": 33625308,
      "multi_site_runs": 27
     },
-    "delta_sigma_L": 702
+    "delta_sigma_L": 1030
    }
   },
   "19": {
@@ -1044,18 +1044,18 @@
     "P": "0009",
     "lp": 17,
     "summary": {
-     "site_count": 1236,
-     "sigma_L": 3556,
+     "site_count": 1116,
+     "sigma_L": 3228,
      "kappa0_log2": -103.74992166437778,
-     "sigma_L_error_log2": -116.20396039117023,
-     "interactive_error_log2": -103.74966456760953,
+     "sigma_L_error_log2": -116.34357513672222,
+     "interactive_error_log2": -103.7496882799041,
      "all_runs_within_target": true,
-     "sites_with_grinding": 1174,
-     "grinding_work_sum_2b": 33624578,
-     "challenge_elements": 1701,
+     "sites_with_grinding": 1062,
+     "grinding_work_sum_2b": 33624146,
+     "challenge_elements": 1597,
      "fp_sites": 28,
-     "non_fresh_sites": 23,
-     "multi_site_runs": 23,
+     "non_fresh_sites": 16,
+     "multi_site_runs": 16,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -1064,7 +1064,7 @@
      "grinding_work_sum_2b": 33625438,
      "multi_site_runs": 27
     },
-    "delta_sigma_L": 734
+    "delta_sigma_L": 1062
    },
    "18": {
     "n": 19,
@@ -1072,18 +1072,18 @@
     "P": "0009",
     "lp": 18,
     "summary": {
-     "site_count": 1259,
-     "sigma_L": 3628,
+     "site_count": 1136,
+     "sigma_L": 3291,
      "kappa0_log2": -103.74990886629536,
-     "sigma_L_error_log2": -116.17504125947147,
-     "interactive_error_log2": -103.74964656676808,
+     "sigma_L_error_log2": -116.31568968887565,
+     "interactive_error_log2": -103.7496709294064,
      "all_runs_within_target": true,
-     "sites_with_grinding": 1197,
-     "grinding_work_sum_2b": 33624670,
-     "challenge_elements": 1726,
+     "sites_with_grinding": 1082,
+     "grinding_work_sum_2b": 33624226,
+     "challenge_elements": 1619,
      "fp_sites": 29,
-     "non_fresh_sites": 23,
-     "multi_site_runs": 23,
+     "non_fresh_sites": 16,
+     "multi_site_runs": 16,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -1092,7 +1092,7 @@
      "grinding_work_sum_2b": 33625530,
      "multi_site_runs": 27
     },
-    "delta_sigma_L": 734
+    "delta_sigma_L": 1071
    }
   },
   "20": {
@@ -1102,18 +1102,18 @@
     "P": "0009",
     "lp": 18,
     "summary": {
-     "site_count": 1282,
-     "sigma_L": 3699,
+     "site_count": 1159,
+     "sigma_L": 3362,
      "kappa0_log2": -103.74990886629536,
-     "sigma_L_error_log2": -116.147080414876,
-     "interactive_error_log2": -103.74964143403918,
+     "sigma_L_error_log2": -116.28489599076383,
+     "interactive_error_log2": -103.74966579659083,
      "all_runs_within_target": true,
-     "sites_with_grinding": 1220,
-     "grinding_work_sum_2b": 33624762,
-     "challenge_elements": 1753,
+     "sites_with_grinding": 1105,
+     "grinding_work_sum_2b": 33624318,
+     "challenge_elements": 1646,
      "fp_sites": 29,
-     "non_fresh_sites": 23,
-     "multi_site_runs": 23,
+     "non_fresh_sites": 16,
+     "multi_site_runs": 16,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -1122,7 +1122,7 @@
      "grinding_work_sum_2b": 33625660,
      "multi_site_runs": 27
     },
-    "delta_sigma_L": 766
+    "delta_sigma_L": 1103
    },
    "19": {
     "n": 20,
@@ -1130,18 +1130,18 @@
     "P": "0009",
     "lp": 19,
     "summary": {
-     "site_count": 1305,
-     "sigma_L": 3771,
+     "site_count": 1179,
+     "sigma_L": 3425,
      "kappa0_log2": -103.74990886629536,
-     "sigma_L_error_log2": -116.11926856485833,
-     "interactive_error_log2": -103.74963622903698,
+     "sigma_L_error_log2": -116.25811172726475,
+     "interactive_error_log2": -103.74966124213596,
      "all_runs_within_target": true,
-     "sites_with_grinding": 1243,
-     "grinding_work_sum_2b": 33624862,
-     "challenge_elements": 1778,
+     "sites_with_grinding": 1125,
+     "grinding_work_sum_2b": 33624406,
+     "challenge_elements": 1668,
      "fp_sites": 30,
-     "non_fresh_sites": 23,
-     "multi_site_runs": 23,
+     "non_fresh_sites": 16,
+     "multi_site_runs": 16,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -1150,7 +1150,7 @@
      "grinding_work_sum_2b": 33625760,
      "multi_site_runs": 27
     },
-    "delta_sigma_L": 766
+    "delta_sigma_L": 1112
    }
   },
   "21": {
@@ -1160,18 +1160,18 @@
     "P": "0009",
     "lp": 19,
     "summary": {
-     "site_count": 1328,
-     "sigma_L": 3842,
+     "site_count": 1202,
+     "sigma_L": 3496,
      "kappa0_log2": -103.74990886629536,
-     "sigma_L_error_log2": -116.09235819633447,
-     "interactive_error_log2": -103.74963109634486,
+     "sigma_L_error_log2": -116.2285105304994,
+     "interactive_error_log2": -103.74965610935485,
      "all_runs_within_target": true,
-     "sites_with_grinding": 1266,
-     "grinding_work_sum_2b": 33624986,
-     "challenge_elements": 1805,
+     "sites_with_grinding": 1148,
+     "grinding_work_sum_2b": 33624530,
+     "challenge_elements": 1695,
      "fp_sites": 30,
-     "non_fresh_sites": 23,
-     "multi_site_runs": 23,
+     "non_fresh_sites": 16,
+     "multi_site_runs": 16,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -1180,7 +1180,7 @@
      "grinding_work_sum_2b": 33625922,
      "multi_site_runs": 27
     },
-    "delta_sigma_L": 798
+    "delta_sigma_L": 1144
    },
    "20": {
     "n": 21,
@@ -1188,18 +1188,18 @@
     "P": "0009",
     "lp": 20,
     "summary": {
-     "site_count": 1351,
-     "sigma_L": 3914,
+     "site_count": 1222,
+     "sigma_L": 3559,
      "kappa0_log2": -103.74990886629536,
-     "sigma_L_error_log2": -116.0655719593732,
-     "interactive_error_log2": -103.74962589137995,
+     "sigma_L_error_log2": -116.20274378249022,
+     "interactive_error_log2": -103.74965155493057,
      "all_runs_within_target": true,
-     "sites_with_grinding": 1289,
-     "grinding_work_sum_2b": 33625078,
-     "challenge_elements": 1830,
+     "sites_with_grinding": 1168,
+     "grinding_work_sum_2b": 33624610,
+     "challenge_elements": 1717,
      "fp_sites": 31,
-     "non_fresh_sites": 23,
-     "multi_site_runs": 23,
+     "non_fresh_sites": 16,
+     "multi_site_runs": 16,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -1208,7 +1208,7 @@
      "grinding_work_sum_2b": 33626014,
      "multi_site_runs": 27
     },
-    "delta_sigma_L": 798
+    "delta_sigma_L": 1153
    }
   },
   "22": {
@@ -1218,18 +1218,18 @@
     "P": "0009",
     "lp": 20,
     "summary": {
-     "site_count": 1374,
-     "sigma_L": 3985,
+     "site_count": 1245,
+     "sigma_L": 3630,
      "kappa0_log2": -103.74990886629536,
-     "sigma_L_error_log2": -116.03963599112217,
-     "interactive_error_log2": -103.7496207587246,
+     "sigma_L_error_log2": -116.17424616711689,
+     "interactive_error_log2": -103.74964642218391,
      "all_runs_within_target": true,
-     "sites_with_grinding": 1312,
-     "grinding_work_sum_2b": 33625170,
-     "challenge_elements": 1857,
+     "sites_with_grinding": 1191,
+     "grinding_work_sum_2b": 33624702,
+     "challenge_elements": 1744,
      "fp_sites": 31,
-     "non_fresh_sites": 23,
-     "multi_site_runs": 23,
+     "non_fresh_sites": 16,
+     "multi_site_runs": 16,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -1238,7 +1238,7 @@
      "grinding_work_sum_2b": 33626144,
      "multi_site_runs": 27
     },
-    "delta_sigma_L": 830
+    "delta_sigma_L": 1185
    },
    "21": {
     "n": 22,
@@ -1246,18 +1246,18 @@
     "P": "0009",
     "lp": 21,
     "summary": {
-     "site_count": 1397,
-     "sigma_L": 4057,
+     "site_count": 1265,
+     "sigma_L": 3693,
      "kappa0_log2": -103.7498836319909,
-     "sigma_L_error_log2": -116.01380241279372,
-     "interactive_error_log2": -103.7495903246223,
+     "sigma_L_error_log2": -116.14942245279438,
+     "interactive_error_log2": -103.74961663815536,
      "all_runs_within_target": true,
-     "sites_with_grinding": 1335,
-     "grinding_work_sum_2b": 33625262,
-     "challenge_elements": 1882,
+     "sites_with_grinding": 1211,
+     "grinding_work_sum_2b": 33624782,
+     "challenge_elements": 1766,
      "fp_sites": 32,
-     "non_fresh_sites": 23,
-     "multi_site_runs": 23,
+     "non_fresh_sites": 16,
+     "multi_site_runs": 16,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -1266,7 +1266,7 @@
      "grinding_work_sum_2b": 33626236,
      "multi_site_runs": 27
     },
-    "delta_sigma_L": 830
+    "delta_sigma_L": 1194
    }
   },
   "23": {
@@ -1276,18 +1276,18 @@
     "P": "0009",
     "lp": 21,
     "summary": {
-     "site_count": 1420,
-     "sigma_L": 4128,
+     "site_count": 1288,
+     "sigma_L": 3764,
      "kappa0_log2": -103.7498836319909,
-     "sigma_L_error_log2": -115.98877274457675,
-     "interactive_error_log2": -103.74958519209349,
+     "sigma_L_error_log2": -116.12194908727146,
+     "interactive_error_log2": -103.74961150553294,
      "all_runs_within_target": true,
-     "sites_with_grinding": 1358,
-     "grinding_work_sum_2b": 33625354,
-     "challenge_elements": 1909,
+     "sites_with_grinding": 1234,
+     "grinding_work_sum_2b": 33624874,
+     "challenge_elements": 1793,
      "fp_sites": 32,
-     "non_fresh_sites": 23,
-     "multi_site_runs": 23,
+     "non_fresh_sites": 16,
+     "multi_site_runs": 16,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -1296,7 +1296,7 @@
      "grinding_work_sum_2b": 33626366,
      "multi_site_runs": 27
     },
-    "delta_sigma_L": 862
+    "delta_sigma_L": 1226
    },
    "22": {
     "n": 23,
@@ -1304,18 +1304,18 @@
     "P": "0009",
     "lp": 22,
     "summary": {
-     "site_count": 1443,
-     "sigma_L": 4200,
+     "site_count": 1308,
+     "sigma_L": 3827,
      "kappa0_log2": -103.7498836319909,
-     "sigma_L_error_log2": -115.96382638744652,
-     "interactive_error_log2": -103.7495799872942,
+     "sigma_L_error_log2": -116.0980018143315,
+     "interactive_error_log2": -103.74960695124946,
      "all_runs_within_target": true,
-     "sites_with_grinding": 1381,
-     "grinding_work_sum_2b": 33625446,
-     "challenge_elements": 1934,
+     "sites_with_grinding": 1254,
+     "grinding_work_sum_2b": 33624954,
+     "challenge_elements": 1815,
      "fp_sites": 33,
-     "non_fresh_sites": 23,
-     "multi_site_runs": 23,
+     "non_fresh_sites": 16,
+     "multi_site_runs": 16,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -1324,7 +1324,7 @@
      "grinding_work_sum_2b": 33626458,
      "multi_site_runs": 27
     },
-    "delta_sigma_L": 862
+    "delta_sigma_L": 1235
    }
   },
   "24": {
@@ -1334,18 +1334,18 @@
     "P": "0009",
     "lp": 22,
     "summary": {
-     "site_count": 1466,
-     "sigma_L": 4271,
+     "site_count": 1331,
+     "sigma_L": 3898,
      "kappa0_log2": -103.7498836319909,
-     "sigma_L_error_log2": -115.93964181735785,
-     "interactive_error_log2": -103.74957485480216,
+     "sigma_L_error_log2": -116.0714816247421,
+     "interactive_error_log2": -103.7496018186615,
      "all_runs_within_target": true,
-     "sites_with_grinding": 1404,
-     "grinding_work_sum_2b": 33625538,
-     "challenge_elements": 1961,
+     "sites_with_grinding": 1277,
+     "grinding_work_sum_2b": 33625046,
+     "challenge_elements": 1842,
      "fp_sites": 33,
-     "non_fresh_sites": 23,
-     "multi_site_runs": 23,
+     "non_fresh_sites": 16,
+     "multi_site_runs": 16,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -1354,7 +1354,7 @@
      "grinding_work_sum_2b": 33626588,
      "multi_site_runs": 27
     },
-    "delta_sigma_L": 894
+    "delta_sigma_L": 1267
    },
    "23": {
     "n": 24,
@@ -1362,18 +1362,18 @@
     "P": "0009",
     "lp": 23,
     "summary": {
-     "site_count": 1489,
-     "sigma_L": 4343,
+     "site_count": 1351,
+     "sigma_L": 3961,
      "kappa0_log2": -103.7498836319909,
-     "sigma_L_error_log2": -115.9155237625461,
-     "interactive_error_log2": -103.74956965004016,
+     "sigma_L_error_log2": -116.04835101409537,
+     "interactive_error_log2": -103.7495972644086,
      "all_runs_within_target": true,
-     "sites_with_grinding": 1427,
-     "grinding_work_sum_2b": 33625630,
-     "challenge_elements": 1986,
+     "sites_with_grinding": 1297,
+     "grinding_work_sum_2b": 33625126,
+     "challenge_elements": 1864,
      "fp_sites": 34,
-     "non_fresh_sites": 23,
-     "multi_site_runs": 23,
+     "non_fresh_sites": 16,
+     "multi_site_runs": 16,
      "max_run_rate_log2": -128.0
     },
     "separate": {
@@ -1382,7 +1382,7 @@
      "grinding_work_sum_2b": 33626680,
      "multi_site_runs": 27
     },
-    "delta_sigma_L": 894
+    "delta_sigma_L": 1276
    }
   }
  },
@@ -3949,18 +3949,18 @@
    "P": "1fff",
    "lp": 0,
    "summary": {
-    "site_count": 682,
-    "sigma_L": 1901,
+    "site_count": 649,
+    "sigma_L": 1814,
     "kappa0_log2": -104.73987468802244,
-    "sigma_L_error_log2": -117.10745718335144,
-    "interactive_error_log2": -104.73960171473703,
+    "sigma_L_error_log2": -117.17504125947147,
+    "interactive_error_log2": -104.73961420633725,
     "all_runs_within_target": true,
-    "sites_with_grinding": 636,
-    "grinding_work_sum_2b": 16779656,
-    "challenge_elements": 1070,
+    "sites_with_grinding": 606,
+    "grinding_work_sum_2b": 16779542,
+    "challenge_elements": 1043,
     "fp_sites": 10,
-    "non_fresh_sites": 17,
-    "multi_site_runs": 17,
+    "non_fresh_sites": 14,
+    "multi_site_runs": 14,
     "max_run_rate_log2": -128.0
    },
    "separate": {
@@ -3969,7 +3969,7 @@
     "grinding_work_sum_2b": 16780250,
     "multi_site_runs": 21
    },
-   "delta_sigma_L": 510,
+   "delta_sigma_L": 597,
    "sites": [
     {
      "stage": "5.1 Spartan",
@@ -5260,174 +5260,6 @@
      "kind": "site"
     },
     {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 4 batching gamma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 0,
-     "fresh": false,
-     "rate_log2": -128.0,
-     "note": "one site per layer per group; joins sigma_(l+1)'s run for l < d",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 4 rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 8,
-     "degree": 3,
-     "grind_bits": 2,
-     "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 4 sigma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 1,
-     "fresh": true,
-     "rate_log2": -129.0,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 3 batching gamma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 0,
-     "fresh": false,
-     "rate_log2": -128.0,
-     "note": "one site per layer per group; joins sigma_(l+1)'s run for l < d",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 3 rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 9,
-     "degree": 3,
-     "grind_bits": 2,
-     "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 3 sigma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 1,
-     "fresh": true,
-     "rate_log2": -129.0,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 2 batching gamma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 0,
-     "fresh": false,
-     "rate_log2": -128.0,
-     "note": "one site per layer per group; joins sigma_(l+1)'s run for l < d",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 2 rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 10,
-     "degree": 3,
-     "grind_bits": 2,
-     "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 2 sigma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 1,
-     "fresh": true,
-     "rate_log2": -129.0,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 1 batching gamma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 0,
-     "fresh": false,
-     "rate_log2": -128.0,
-     "note": "one site per layer per group; joins sigma_(l+1)'s run for l < d",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 1 rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 11,
-     "degree": 3,
-     "grind_bits": 2,
-     "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 1 sigma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 1,
-     "fresh": true,
-     "rate_log2": -129.0,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
      "stage": "5.6 register Twist",
      "role": "read/write batching gamma",
      "loss": 1,
@@ -5435,7 +5267,7 @@
      "multiplicity": 1,
      "degree": null,
      "grind_bits": 0,
-     "fresh": true,
+     "fresh": false,
      "rate_log2": -128.0,
      "note": "",
      "field": "K",
@@ -5498,22 +5330,22 @@
      "kind": "site"
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 3 batching gamma",
+     "stage": "Trees B and M",
+     "role": "lockstep step 0 batching gamma (5 trees)",
      "loss": 1,
-     "elements": 4,
+     "elements": 5,
      "multiplicity": 1,
      "degree": null,
      "grind_bits": 0,
      "fresh": true,
      "rate_log2": -128.0,
-     "note": "one site per layer per group; joins sigma_(l+1)'s run for l < d",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 3 rounds",
+     "stage": "Trees B and M",
+     "role": "lockstep step 0 rounds",
      "loss": 3,
      "elements": 1,
      "multiplicity": 12,
@@ -5521,41 +5353,41 @@
      "grind_bits": 2,
      "fresh": true,
      "rate_log2": -128.41503749927884,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 3 sigma",
+     "stage": "Trees B and M",
+     "role": "lockstep step 0 sigma",
      "loss": 1,
-     "elements": 4,
+     "elements": 5,
      "multiplicity": 1,
      "degree": null,
      "grind_bits": 1,
      "fresh": true,
      "rate_log2": -129.0,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 2 batching gamma",
+     "stage": "Trees B and M",
+     "role": "lockstep step 1 batching gamma (5 trees)",
      "loss": 1,
-     "elements": 4,
+     "elements": 5,
      "multiplicity": 1,
      "degree": null,
      "grind_bits": 0,
      "fresh": false,
      "rate_log2": -128.0,
-     "note": "one site per layer per group; joins sigma_(l+1)'s run for l < d",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 2 rounds",
+     "stage": "Trees B and M",
+     "role": "lockstep step 1 rounds",
      "loss": 3,
      "elements": 1,
      "multiplicity": 13,
@@ -5563,41 +5395,41 @@
      "grind_bits": 2,
      "fresh": true,
      "rate_log2": -128.41503749927884,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 2 sigma",
+     "stage": "Trees B and M",
+     "role": "lockstep step 1 sigma",
      "loss": 1,
-     "elements": 4,
+     "elements": 5,
      "multiplicity": 1,
      "degree": null,
      "grind_bits": 1,
      "fresh": true,
      "rate_log2": -129.0,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 1 batching gamma",
+     "stage": "Trees B and M",
+     "role": "lockstep step 2 batching gamma (5 trees)",
      "loss": 1,
-     "elements": 4,
+     "elements": 5,
      "multiplicity": 1,
      "degree": null,
      "grind_bits": 0,
      "fresh": false,
      "rate_log2": -128.0,
-     "note": "one site per layer per group; joins sigma_(l+1)'s run for l < d",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 1 rounds",
+     "stage": "Trees B and M",
+     "role": "lockstep step 2 rounds",
      "loss": 3,
      "elements": 1,
      "multiplicity": 14,
@@ -5605,23 +5437,65 @@
      "grind_bits": 2,
      "fresh": true,
      "rate_log2": -128.41503749927884,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 1 sigma",
+     "stage": "Trees B and M",
+     "role": "lockstep step 2 sigma",
      "loss": 1,
-     "elements": 4,
+     "elements": 5,
      "multiplicity": 1,
      "degree": null,
      "grind_bits": 1,
      "fresh": true,
      "rate_log2": -129.0,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
+    },
+    {
+     "stage": "Trees B and M",
+     "role": "lockstep step 3 batching gamma (1 trees)",
+     "loss": 1,
+     "elements": 1,
+     "multiplicity": 1,
+     "degree": null,
+     "grind_bits": 0,
+     "fresh": true,
+     "rate_log2": -128.0,
+     "field": "K",
+     "kind": "site",
+     "note": ""
+    },
+    {
+     "stage": "Trees B and M",
+     "role": "lockstep step 3 rounds",
+     "loss": 3,
+     "elements": 1,
+     "multiplicity": 11,
+     "degree": 3,
+     "grind_bits": 2,
+     "fresh": true,
+     "rate_log2": -128.41503749927884,
+     "field": "K",
+     "kind": "site",
+     "note": ""
+    },
+    {
+     "stage": "Trees B and M",
+     "role": "lockstep step 3 sigma",
+     "loss": 1,
+     "elements": 1,
+     "multiplicity": 1,
+     "degree": null,
+     "grind_bits": 1,
+     "fresh": true,
+     "rate_log2": -129.0,
+     "field": "K",
+     "kind": "site",
+     "note": ""
     },
     {
      "stage": "DL-C broadcast",
@@ -5985,7 +5859,7 @@
     {
      "sites": [
       "DL-B + M Router: kappa_4 (last; run with the next gamma: 5)",
-      "Trees M: product-tree D=16 layer 4 batching gamma"
+      "5.6 register Twist: read/write batching gamma"
      ],
      "loss": 5,
      "gate_bits": 3,
@@ -5993,8 +5867,8 @@
     },
     {
      "sites": [
-      "Trees M: product-tree D=16 layer 4 sigma",
-      "Trees M: product-tree D=16 layer 3 batching gamma"
+      "Trees B and M: lockstep step 0 sigma",
+      "Trees B and M: lockstep step 1 batching gamma (5 trees)"
      ],
      "loss": 2,
      "gate_bits": 1,
@@ -6002,35 +5876,8 @@
     },
     {
      "sites": [
-      "Trees M: product-tree D=16 layer 3 sigma",
-      "Trees M: product-tree D=16 layer 2 batching gamma"
-     ],
-     "loss": 2,
-     "gate_bits": 1,
-     "rate_log2": -128.0
-    },
-    {
-     "sites": [
-      "Trees M: product-tree D=16 layer 2 sigma",
-      "Trees M: product-tree D=16 layer 1 batching gamma"
-     ],
-     "loss": 2,
-     "gate_bits": 1,
-     "rate_log2": -128.0
-    },
-    {
-     "sites": [
-      "Trees B: product-tree D=8 layer 3 sigma",
-      "Trees B: product-tree D=8 layer 2 batching gamma"
-     ],
-     "loss": 2,
-     "gate_bits": 1,
-     "rate_log2": -128.0
-    },
-    {
-     "sites": [
-      "Trees B: product-tree D=8 layer 2 sigma",
-      "Trees B: product-tree D=8 layer 1 batching gamma"
+      "Trees B and M: lockstep step 1 sigma",
+      "Trees B and M: lockstep step 2 batching gamma (5 trees)"
      ],
      "loss": 2,
      "gate_bits": 1,
@@ -6080,18 +5927,18 @@
    "P": "1fff",
    "lp": 0,
    "summary": {
-    "site_count": 750,
-    "sigma_L": 2107,
+    "site_count": 708,
+    "sigma_L": 1993,
     "kappa0_log2": -103.75297410214912,
-    "sigma_L_error_log2": -116.9590254011827,
-    "interactive_error_log2": -103.7528214390778,
+    "sigma_L_error_log2": -117.03927400516095,
+    "interactive_error_log2": -103.75282969855535,
     "all_runs_within_target": true,
-    "sites_with_grinding": 703,
-    "grinding_work_sum_2b": 33557136,
-    "challenge_elements": 1145,
+    "sites_with_grinding": 664,
+    "grinding_work_sum_2b": 33556986,
+    "challenge_elements": 1109,
     "fp_sites": 13,
-    "non_fresh_sites": 17,
-    "multi_site_runs": 17,
+    "non_fresh_sites": 14,
+    "multi_site_runs": 14,
     "max_run_rate_log2": -128.0
    },
    "separate": {
@@ -6100,7 +5947,7 @@
     "grinding_work_sum_2b": 33557766,
     "multi_site_runs": 21
    },
-   "delta_sigma_L": 537,
+   "delta_sigma_L": 651,
    "sites": [
     {
      "stage": "5.1 Spartan",
@@ -7447,174 +7294,6 @@
      "kind": "site"
     },
     {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 4 batching gamma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 0,
-     "fresh": false,
-     "rate_log2": -128.0,
-     "note": "one site per layer per group; joins sigma_(l+1)'s run for l < d",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 4 rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 11,
-     "degree": 3,
-     "grind_bits": 2,
-     "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 4 sigma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 1,
-     "fresh": true,
-     "rate_log2": -129.0,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 3 batching gamma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 0,
-     "fresh": false,
-     "rate_log2": -128.0,
-     "note": "one site per layer per group; joins sigma_(l+1)'s run for l < d",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 3 rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 12,
-     "degree": 3,
-     "grind_bits": 2,
-     "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 3 sigma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 1,
-     "fresh": true,
-     "rate_log2": -129.0,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 2 batching gamma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 0,
-     "fresh": false,
-     "rate_log2": -128.0,
-     "note": "one site per layer per group; joins sigma_(l+1)'s run for l < d",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 2 rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 13,
-     "degree": 3,
-     "grind_bits": 2,
-     "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 2 sigma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 1,
-     "fresh": true,
-     "rate_log2": -129.0,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 1 batching gamma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 0,
-     "fresh": false,
-     "rate_log2": -128.0,
-     "note": "one site per layer per group; joins sigma_(l+1)'s run for l < d",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 1 rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 14,
-     "degree": 3,
-     "grind_bits": 2,
-     "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 1 sigma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 1,
-     "fresh": true,
-     "rate_log2": -129.0,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
      "stage": "5.6 register Twist",
      "role": "read/write batching gamma",
      "loss": 1,
@@ -7622,7 +7301,7 @@
      "multiplicity": 1,
      "degree": null,
      "grind_bits": 0,
-     "fresh": true,
+     "fresh": false,
      "rate_log2": -128.0,
      "note": "",
      "field": "K",
@@ -7685,22 +7364,22 @@
      "kind": "site"
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 3 batching gamma",
+     "stage": "Trees B and M",
+     "role": "lockstep step 0 batching gamma (5 trees)",
      "loss": 1,
-     "elements": 4,
+     "elements": 5,
      "multiplicity": 1,
      "degree": null,
      "grind_bits": 0,
      "fresh": true,
      "rate_log2": -128.0,
-     "note": "one site per layer per group; joins sigma_(l+1)'s run for l < d",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 3 rounds",
+     "stage": "Trees B and M",
+     "role": "lockstep step 0 rounds",
      "loss": 3,
      "elements": 1,
      "multiplicity": 12,
@@ -7708,41 +7387,41 @@
      "grind_bits": 2,
      "fresh": true,
      "rate_log2": -128.41503749927884,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 3 sigma",
+     "stage": "Trees B and M",
+     "role": "lockstep step 0 sigma",
      "loss": 1,
-     "elements": 4,
+     "elements": 5,
      "multiplicity": 1,
      "degree": null,
      "grind_bits": 1,
      "fresh": true,
      "rate_log2": -129.0,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 2 batching gamma",
+     "stage": "Trees B and M",
+     "role": "lockstep step 1 batching gamma (5 trees)",
      "loss": 1,
-     "elements": 4,
+     "elements": 5,
      "multiplicity": 1,
      "degree": null,
      "grind_bits": 0,
      "fresh": false,
      "rate_log2": -128.0,
-     "note": "one site per layer per group; joins sigma_(l+1)'s run for l < d",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 2 rounds",
+     "stage": "Trees B and M",
+     "role": "lockstep step 1 rounds",
      "loss": 3,
      "elements": 1,
      "multiplicity": 13,
@@ -7750,41 +7429,41 @@
      "grind_bits": 2,
      "fresh": true,
      "rate_log2": -128.41503749927884,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 2 sigma",
+     "stage": "Trees B and M",
+     "role": "lockstep step 1 sigma",
      "loss": 1,
-     "elements": 4,
+     "elements": 5,
      "multiplicity": 1,
      "degree": null,
      "grind_bits": 1,
      "fresh": true,
      "rate_log2": -129.0,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 1 batching gamma",
+     "stage": "Trees B and M",
+     "role": "lockstep step 2 batching gamma (5 trees)",
      "loss": 1,
-     "elements": 4,
+     "elements": 5,
      "multiplicity": 1,
      "degree": null,
      "grind_bits": 0,
      "fresh": false,
      "rate_log2": -128.0,
-     "note": "one site per layer per group; joins sigma_(l+1)'s run for l < d",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 1 rounds",
+     "stage": "Trees B and M",
+     "role": "lockstep step 2 rounds",
      "loss": 3,
      "elements": 1,
      "multiplicity": 14,
@@ -7792,23 +7471,65 @@
      "grind_bits": 2,
      "fresh": true,
      "rate_log2": -128.41503749927884,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 1 sigma",
+     "stage": "Trees B and M",
+     "role": "lockstep step 2 sigma",
      "loss": 1,
-     "elements": 4,
+     "elements": 5,
      "multiplicity": 1,
      "degree": null,
      "grind_bits": 1,
      "fresh": true,
      "rate_log2": -129.0,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
+    },
+    {
+     "stage": "Trees B and M",
+     "role": "lockstep step 3 batching gamma (1 trees)",
+     "loss": 1,
+     "elements": 1,
+     "multiplicity": 1,
+     "degree": null,
+     "grind_bits": 0,
+     "fresh": true,
+     "rate_log2": -128.0,
+     "field": "K",
+     "kind": "site",
+     "note": ""
+    },
+    {
+     "stage": "Trees B and M",
+     "role": "lockstep step 3 rounds",
+     "loss": 3,
+     "elements": 1,
+     "multiplicity": 14,
+     "degree": 3,
+     "grind_bits": 2,
+     "fresh": true,
+     "rate_log2": -128.41503749927884,
+     "field": "K",
+     "kind": "site",
+     "note": ""
+    },
+    {
+     "stage": "Trees B and M",
+     "role": "lockstep step 3 sigma",
+     "loss": 1,
+     "elements": 1,
+     "multiplicity": 1,
+     "degree": null,
+     "grind_bits": 1,
+     "fresh": true,
+     "rate_log2": -129.0,
+     "field": "K",
+     "kind": "site",
+     "note": ""
     },
     {
      "stage": "DL-C broadcast",
@@ -8172,7 +7893,7 @@
     {
      "sites": [
       "DL-B + M Router: kappa_4 (last; run with the next gamma: 5)",
-      "Trees M: product-tree D=16 layer 4 batching gamma"
+      "5.6 register Twist: read/write batching gamma"
      ],
      "loss": 5,
      "gate_bits": 3,
@@ -8180,8 +7901,8 @@
     },
     {
      "sites": [
-      "Trees M: product-tree D=16 layer 4 sigma",
-      "Trees M: product-tree D=16 layer 3 batching gamma"
+      "Trees B and M: lockstep step 0 sigma",
+      "Trees B and M: lockstep step 1 batching gamma (5 trees)"
      ],
      "loss": 2,
      "gate_bits": 1,
@@ -8189,35 +7910,8 @@
     },
     {
      "sites": [
-      "Trees M: product-tree D=16 layer 3 sigma",
-      "Trees M: product-tree D=16 layer 2 batching gamma"
-     ],
-     "loss": 2,
-     "gate_bits": 1,
-     "rate_log2": -128.0
-    },
-    {
-     "sites": [
-      "Trees M: product-tree D=16 layer 2 sigma",
-      "Trees M: product-tree D=16 layer 1 batching gamma"
-     ],
-     "loss": 2,
-     "gate_bits": 1,
-     "rate_log2": -128.0
-    },
-    {
-     "sites": [
-      "Trees B: product-tree D=8 layer 3 sigma",
-      "Trees B: product-tree D=8 layer 2 batching gamma"
-     ],
-     "loss": 2,
-     "gate_bits": 1,
-     "rate_log2": -128.0
-    },
-    {
-     "sites": [
-      "Trees B: product-tree D=8 layer 2 sigma",
-      "Trees B: product-tree D=8 layer 1 batching gamma"
+      "Trees B and M: lockstep step 1 sigma",
+      "Trees B and M: lockstep step 2 batching gamma (5 trees)"
      ],
      "loss": 2,
      "gate_bits": 1,
@@ -8267,18 +7961,18 @@
    "P": "0009",
    "lp": 0,
    "summary": {
-    "site_count": 681,
-    "sigma_L": 1897,
+    "site_count": 648,
+    "sigma_L": 1810,
     "kappa0_log2": -104.73987468802244,
-    "sigma_L_error_log2": -117.11049603658853,
-    "interactive_error_log2": -104.73960228906111,
+    "sigma_L_error_log2": -117.17822601802943,
+    "interactive_error_log2": -104.7396147806663,
     "all_runs_within_target": true,
-    "sites_with_grinding": 635,
-    "grinding_work_sum_2b": 16779652,
-    "challenge_elements": 1060,
+    "sites_with_grinding": 605,
+    "grinding_work_sum_2b": 16779538,
+    "challenge_elements": 1033,
     "fp_sites": 10,
-    "non_fresh_sites": 17,
-    "multi_site_runs": 17,
+    "non_fresh_sites": 14,
+    "multi_site_runs": 14,
     "max_run_rate_log2": -128.0
    },
    "separate": {
@@ -8287,7 +7981,7 @@
     "grinding_work_sum_2b": 16780246,
     "multi_site_runs": 21
    },
-   "delta_sigma_L": 510,
+   "delta_sigma_L": 597,
    "sites": [
     {
      "stage": "5.1 Spartan",
@@ -9564,174 +9258,6 @@
      "kind": "site"
     },
     {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 4 batching gamma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 0,
-     "fresh": false,
-     "rate_log2": -128.0,
-     "note": "one site per layer per group; joins sigma_(l+1)'s run for l < d",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 4 rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 8,
-     "degree": 3,
-     "grind_bits": 2,
-     "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 4 sigma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 1,
-     "fresh": true,
-     "rate_log2": -129.0,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 3 batching gamma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 0,
-     "fresh": false,
-     "rate_log2": -128.0,
-     "note": "one site per layer per group; joins sigma_(l+1)'s run for l < d",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 3 rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 9,
-     "degree": 3,
-     "grind_bits": 2,
-     "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 3 sigma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 1,
-     "fresh": true,
-     "rate_log2": -129.0,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 2 batching gamma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 0,
-     "fresh": false,
-     "rate_log2": -128.0,
-     "note": "one site per layer per group; joins sigma_(l+1)'s run for l < d",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 2 rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 10,
-     "degree": 3,
-     "grind_bits": 2,
-     "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 2 sigma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 1,
-     "fresh": true,
-     "rate_log2": -129.0,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 1 batching gamma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 0,
-     "fresh": false,
-     "rate_log2": -128.0,
-     "note": "one site per layer per group; joins sigma_(l+1)'s run for l < d",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 1 rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 11,
-     "degree": 3,
-     "grind_bits": 2,
-     "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 1 sigma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 1,
-     "fresh": true,
-     "rate_log2": -129.0,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
      "stage": "5.6 register Twist",
      "role": "read/write batching gamma",
      "loss": 1,
@@ -9739,7 +9265,7 @@
      "multiplicity": 1,
      "degree": null,
      "grind_bits": 0,
-     "fresh": true,
+     "fresh": false,
      "rate_log2": -128.0,
      "note": "",
      "field": "K",
@@ -9802,22 +9328,22 @@
      "kind": "site"
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 3 batching gamma",
+     "stage": "Trees B and M",
+     "role": "lockstep step 0 batching gamma (5 trees)",
      "loss": 1,
-     "elements": 4,
+     "elements": 5,
      "multiplicity": 1,
      "degree": null,
      "grind_bits": 0,
      "fresh": true,
      "rate_log2": -128.0,
-     "note": "one site per layer per group; joins sigma_(l+1)'s run for l < d",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 3 rounds",
+     "stage": "Trees B and M",
+     "role": "lockstep step 0 rounds",
      "loss": 3,
      "elements": 1,
      "multiplicity": 12,
@@ -9825,41 +9351,41 @@
      "grind_bits": 2,
      "fresh": true,
      "rate_log2": -128.41503749927884,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 3 sigma",
+     "stage": "Trees B and M",
+     "role": "lockstep step 0 sigma",
      "loss": 1,
-     "elements": 4,
+     "elements": 5,
      "multiplicity": 1,
      "degree": null,
      "grind_bits": 1,
      "fresh": true,
      "rate_log2": -129.0,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 2 batching gamma",
+     "stage": "Trees B and M",
+     "role": "lockstep step 1 batching gamma (5 trees)",
      "loss": 1,
-     "elements": 4,
+     "elements": 5,
      "multiplicity": 1,
      "degree": null,
      "grind_bits": 0,
      "fresh": false,
      "rate_log2": -128.0,
-     "note": "one site per layer per group; joins sigma_(l+1)'s run for l < d",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 2 rounds",
+     "stage": "Trees B and M",
+     "role": "lockstep step 1 rounds",
      "loss": 3,
      "elements": 1,
      "multiplicity": 13,
@@ -9867,41 +9393,41 @@
      "grind_bits": 2,
      "fresh": true,
      "rate_log2": -128.41503749927884,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 2 sigma",
+     "stage": "Trees B and M",
+     "role": "lockstep step 1 sigma",
      "loss": 1,
-     "elements": 4,
+     "elements": 5,
      "multiplicity": 1,
      "degree": null,
      "grind_bits": 1,
      "fresh": true,
      "rate_log2": -129.0,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 1 batching gamma",
+     "stage": "Trees B and M",
+     "role": "lockstep step 2 batching gamma (5 trees)",
      "loss": 1,
-     "elements": 4,
+     "elements": 5,
      "multiplicity": 1,
      "degree": null,
      "grind_bits": 0,
      "fresh": false,
      "rate_log2": -128.0,
-     "note": "one site per layer per group; joins sigma_(l+1)'s run for l < d",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 1 rounds",
+     "stage": "Trees B and M",
+     "role": "lockstep step 2 rounds",
      "loss": 3,
      "elements": 1,
      "multiplicity": 14,
@@ -9909,23 +9435,65 @@
      "grind_bits": 2,
      "fresh": true,
      "rate_log2": -128.41503749927884,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 1 sigma",
+     "stage": "Trees B and M",
+     "role": "lockstep step 2 sigma",
      "loss": 1,
-     "elements": 4,
+     "elements": 5,
      "multiplicity": 1,
      "degree": null,
      "grind_bits": 1,
      "fresh": true,
      "rate_log2": -129.0,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
+    },
+    {
+     "stage": "Trees B and M",
+     "role": "lockstep step 3 batching gamma (1 trees)",
+     "loss": 1,
+     "elements": 1,
+     "multiplicity": 1,
+     "degree": null,
+     "grind_bits": 0,
+     "fresh": true,
+     "rate_log2": -128.0,
+     "field": "K",
+     "kind": "site",
+     "note": ""
+    },
+    {
+     "stage": "Trees B and M",
+     "role": "lockstep step 3 rounds",
+     "loss": 3,
+     "elements": 1,
+     "multiplicity": 11,
+     "degree": 3,
+     "grind_bits": 2,
+     "fresh": true,
+     "rate_log2": -128.41503749927884,
+     "field": "K",
+     "kind": "site",
+     "note": ""
+    },
+    {
+     "stage": "Trees B and M",
+     "role": "lockstep step 3 sigma",
+     "loss": 1,
+     "elements": 1,
+     "multiplicity": 1,
+     "degree": null,
+     "grind_bits": 1,
+     "fresh": true,
+     "rate_log2": -129.0,
+     "field": "K",
+     "kind": "site",
+     "note": ""
     },
     {
      "stage": "DL-C broadcast",
@@ -10289,7 +9857,7 @@
     {
      "sites": [
       "DL-B + M Router: kappa_4 (last; run with the next gamma: 5)",
-      "Trees M: product-tree D=16 layer 4 batching gamma"
+      "5.6 register Twist: read/write batching gamma"
      ],
      "loss": 5,
      "gate_bits": 3,
@@ -10297,8 +9865,8 @@
     },
     {
      "sites": [
-      "Trees M: product-tree D=16 layer 4 sigma",
-      "Trees M: product-tree D=16 layer 3 batching gamma"
+      "Trees B and M: lockstep step 0 sigma",
+      "Trees B and M: lockstep step 1 batching gamma (5 trees)"
      ],
      "loss": 2,
      "gate_bits": 1,
@@ -10306,35 +9874,8 @@
     },
     {
      "sites": [
-      "Trees M: product-tree D=16 layer 3 sigma",
-      "Trees M: product-tree D=16 layer 2 batching gamma"
-     ],
-     "loss": 2,
-     "gate_bits": 1,
-     "rate_log2": -128.0
-    },
-    {
-     "sites": [
-      "Trees M: product-tree D=16 layer 2 sigma",
-      "Trees M: product-tree D=16 layer 1 batching gamma"
-     ],
-     "loss": 2,
-     "gate_bits": 1,
-     "rate_log2": -128.0
-    },
-    {
-     "sites": [
-      "Trees B: product-tree D=8 layer 3 sigma",
-      "Trees B: product-tree D=8 layer 2 batching gamma"
-     ],
-     "loss": 2,
-     "gate_bits": 1,
-     "rate_log2": -128.0
-    },
-    {
-     "sites": [
-      "Trees B: product-tree D=8 layer 2 sigma",
-      "Trees B: product-tree D=8 layer 1 batching gamma"
+      "Trees B and M: lockstep step 1 sigma",
+      "Trees B and M: lockstep step 2 batching gamma (5 trees)"
      ],
      "loss": 2,
      "gate_bits": 1,
@@ -10384,18 +9925,18 @@
    "P": "0040",
    "lp": 0,
    "summary": {
-    "site_count": 750,
-    "sigma_L": 2107,
+    "site_count": 708,
+    "sigma_L": 1993,
     "kappa0_log2": -103.75297410214912,
-    "sigma_L_error_log2": -116.9590254011827,
-    "interactive_error_log2": -103.7528214390778,
+    "sigma_L_error_log2": -117.03927400516095,
+    "interactive_error_log2": -103.75282969855535,
     "all_runs_within_target": true,
-    "sites_with_grinding": 703,
-    "grinding_work_sum_2b": 33557136,
-    "challenge_elements": 1143,
+    "sites_with_grinding": 664,
+    "grinding_work_sum_2b": 33556986,
+    "challenge_elements": 1107,
     "fp_sites": 13,
-    "non_fresh_sites": 17,
-    "multi_site_runs": 17,
+    "non_fresh_sites": 14,
+    "multi_site_runs": 14,
     "max_run_rate_log2": -128.0
    },
    "separate": {
@@ -10404,7 +9945,7 @@
     "grinding_work_sum_2b": 33557766,
     "multi_site_runs": 21
    },
-   "delta_sigma_L": 537,
+   "delta_sigma_L": 651,
    "sites": [
     {
      "stage": "5.1 Spartan",
@@ -11751,174 +11292,6 @@
      "kind": "site"
     },
     {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 4 batching gamma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 0,
-     "fresh": false,
-     "rate_log2": -128.0,
-     "note": "one site per layer per group; joins sigma_(l+1)'s run for l < d",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 4 rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 11,
-     "degree": 3,
-     "grind_bits": 2,
-     "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 4 sigma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 1,
-     "fresh": true,
-     "rate_log2": -129.0,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 3 batching gamma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 0,
-     "fresh": false,
-     "rate_log2": -128.0,
-     "note": "one site per layer per group; joins sigma_(l+1)'s run for l < d",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 3 rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 12,
-     "degree": 3,
-     "grind_bits": 2,
-     "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 3 sigma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 1,
-     "fresh": true,
-     "rate_log2": -129.0,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 2 batching gamma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 0,
-     "fresh": false,
-     "rate_log2": -128.0,
-     "note": "one site per layer per group; joins sigma_(l+1)'s run for l < d",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 2 rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 13,
-     "degree": 3,
-     "grind_bits": 2,
-     "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 2 sigma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 1,
-     "fresh": true,
-     "rate_log2": -129.0,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 1 batching gamma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 0,
-     "fresh": false,
-     "rate_log2": -128.0,
-     "note": "one site per layer per group; joins sigma_(l+1)'s run for l < d",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 1 rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 14,
-     "degree": 3,
-     "grind_bits": 2,
-     "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 1 sigma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 1,
-     "fresh": true,
-     "rate_log2": -129.0,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
      "stage": "5.6 register Twist",
      "role": "read/write batching gamma",
      "loss": 1,
@@ -11926,7 +11299,7 @@
      "multiplicity": 1,
      "degree": null,
      "grind_bits": 0,
-     "fresh": true,
+     "fresh": false,
      "rate_log2": -128.0,
      "note": "",
      "field": "K",
@@ -11989,22 +11362,22 @@
      "kind": "site"
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 3 batching gamma",
+     "stage": "Trees B and M",
+     "role": "lockstep step 0 batching gamma (5 trees)",
      "loss": 1,
-     "elements": 4,
+     "elements": 5,
      "multiplicity": 1,
      "degree": null,
      "grind_bits": 0,
      "fresh": true,
      "rate_log2": -128.0,
-     "note": "one site per layer per group; joins sigma_(l+1)'s run for l < d",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 3 rounds",
+     "stage": "Trees B and M",
+     "role": "lockstep step 0 rounds",
      "loss": 3,
      "elements": 1,
      "multiplicity": 12,
@@ -12012,41 +11385,41 @@
      "grind_bits": 2,
      "fresh": true,
      "rate_log2": -128.41503749927884,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 3 sigma",
+     "stage": "Trees B and M",
+     "role": "lockstep step 0 sigma",
      "loss": 1,
-     "elements": 4,
+     "elements": 5,
      "multiplicity": 1,
      "degree": null,
      "grind_bits": 1,
      "fresh": true,
      "rate_log2": -129.0,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 2 batching gamma",
+     "stage": "Trees B and M",
+     "role": "lockstep step 1 batching gamma (5 trees)",
      "loss": 1,
-     "elements": 4,
+     "elements": 5,
      "multiplicity": 1,
      "degree": null,
      "grind_bits": 0,
      "fresh": false,
      "rate_log2": -128.0,
-     "note": "one site per layer per group; joins sigma_(l+1)'s run for l < d",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 2 rounds",
+     "stage": "Trees B and M",
+     "role": "lockstep step 1 rounds",
      "loss": 3,
      "elements": 1,
      "multiplicity": 13,
@@ -12054,41 +11427,41 @@
      "grind_bits": 2,
      "fresh": true,
      "rate_log2": -128.41503749927884,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 2 sigma",
+     "stage": "Trees B and M",
+     "role": "lockstep step 1 sigma",
      "loss": 1,
-     "elements": 4,
+     "elements": 5,
      "multiplicity": 1,
      "degree": null,
      "grind_bits": 1,
      "fresh": true,
      "rate_log2": -129.0,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 1 batching gamma",
+     "stage": "Trees B and M",
+     "role": "lockstep step 2 batching gamma (5 trees)",
      "loss": 1,
-     "elements": 4,
+     "elements": 5,
      "multiplicity": 1,
      "degree": null,
      "grind_bits": 0,
      "fresh": false,
      "rate_log2": -128.0,
-     "note": "one site per layer per group; joins sigma_(l+1)'s run for l < d",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 1 rounds",
+     "stage": "Trees B and M",
+     "role": "lockstep step 2 rounds",
      "loss": 3,
      "elements": 1,
      "multiplicity": 14,
@@ -12096,23 +11469,65 @@
      "grind_bits": 2,
      "fresh": true,
      "rate_log2": -128.41503749927884,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 1 sigma",
+     "stage": "Trees B and M",
+     "role": "lockstep step 2 sigma",
      "loss": 1,
-     "elements": 4,
+     "elements": 5,
      "multiplicity": 1,
      "degree": null,
      "grind_bits": 1,
      "fresh": true,
      "rate_log2": -129.0,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
+    },
+    {
+     "stage": "Trees B and M",
+     "role": "lockstep step 3 batching gamma (1 trees)",
+     "loss": 1,
+     "elements": 1,
+     "multiplicity": 1,
+     "degree": null,
+     "grind_bits": 0,
+     "fresh": true,
+     "rate_log2": -128.0,
+     "field": "K",
+     "kind": "site",
+     "note": ""
+    },
+    {
+     "stage": "Trees B and M",
+     "role": "lockstep step 3 rounds",
+     "loss": 3,
+     "elements": 1,
+     "multiplicity": 14,
+     "degree": 3,
+     "grind_bits": 2,
+     "fresh": true,
+     "rate_log2": -128.41503749927884,
+     "field": "K",
+     "kind": "site",
+     "note": ""
+    },
+    {
+     "stage": "Trees B and M",
+     "role": "lockstep step 3 sigma",
+     "loss": 1,
+     "elements": 1,
+     "multiplicity": 1,
+     "degree": null,
+     "grind_bits": 1,
+     "fresh": true,
+     "rate_log2": -129.0,
+     "field": "K",
+     "kind": "site",
+     "note": ""
     },
     {
      "stage": "DL-C broadcast",
@@ -12476,7 +11891,7 @@
     {
      "sites": [
       "DL-B + M Router: kappa_4 (last; run with the next gamma: 5)",
-      "Trees M: product-tree D=16 layer 4 batching gamma"
+      "5.6 register Twist: read/write batching gamma"
      ],
      "loss": 5,
      "gate_bits": 3,
@@ -12484,8 +11899,8 @@
     },
     {
      "sites": [
-      "Trees M: product-tree D=16 layer 4 sigma",
-      "Trees M: product-tree D=16 layer 3 batching gamma"
+      "Trees B and M: lockstep step 0 sigma",
+      "Trees B and M: lockstep step 1 batching gamma (5 trees)"
      ],
      "loss": 2,
      "gate_bits": 1,
@@ -12493,35 +11908,8 @@
     },
     {
      "sites": [
-      "Trees M: product-tree D=16 layer 3 sigma",
-      "Trees M: product-tree D=16 layer 2 batching gamma"
-     ],
-     "loss": 2,
-     "gate_bits": 1,
-     "rate_log2": -128.0
-    },
-    {
-     "sites": [
-      "Trees M: product-tree D=16 layer 2 sigma",
-      "Trees M: product-tree D=16 layer 1 batching gamma"
-     ],
-     "loss": 2,
-     "gate_bits": 1,
-     "rate_log2": -128.0
-    },
-    {
-     "sites": [
-      "Trees B: product-tree D=8 layer 3 sigma",
-      "Trees B: product-tree D=8 layer 2 batching gamma"
-     ],
-     "loss": 2,
-     "gate_bits": 1,
-     "rate_log2": -128.0
-    },
-    {
-     "sites": [
-      "Trees B: product-tree D=8 layer 2 sigma",
-      "Trees B: product-tree D=8 layer 1 batching gamma"
+      "Trees B and M: lockstep step 1 sigma",
+      "Trees B and M: lockstep step 2 batching gamma (5 trees)"
      ],
      "loss": 2,
      "gate_bits": 1,
@@ -12571,18 +11959,18 @@
    "P": "0020",
    "lp": 0,
    "summary": {
-    "site_count": 750,
-    "sigma_L": 2107,
+    "site_count": 708,
+    "sigma_L": 1993,
     "kappa0_log2": -103.75297410214912,
-    "sigma_L_error_log2": -116.9590254011827,
-    "interactive_error_log2": -103.7528214390778,
+    "sigma_L_error_log2": -117.03927400516095,
+    "interactive_error_log2": -103.75282969855535,
     "all_runs_within_target": true,
-    "sites_with_grinding": 703,
-    "grinding_work_sum_2b": 33557136,
-    "challenge_elements": 1144,
+    "sites_with_grinding": 664,
+    "grinding_work_sum_2b": 33556986,
+    "challenge_elements": 1108,
     "fp_sites": 13,
-    "non_fresh_sites": 17,
-    "multi_site_runs": 17,
+    "non_fresh_sites": 14,
+    "multi_site_runs": 14,
     "max_run_rate_log2": -128.0
    },
    "separate": {
@@ -12591,7 +11979,7 @@
     "grinding_work_sum_2b": 33557766,
     "multi_site_runs": 21
    },
-   "delta_sigma_L": 537,
+   "delta_sigma_L": 651,
    "sites": [
     {
      "stage": "5.1 Spartan",
@@ -13938,174 +13326,6 @@
      "kind": "site"
     },
     {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 4 batching gamma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 0,
-     "fresh": false,
-     "rate_log2": -128.0,
-     "note": "one site per layer per group; joins sigma_(l+1)'s run for l < d",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 4 rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 11,
-     "degree": 3,
-     "grind_bits": 2,
-     "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 4 sigma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 1,
-     "fresh": true,
-     "rate_log2": -129.0,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 3 batching gamma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 0,
-     "fresh": false,
-     "rate_log2": -128.0,
-     "note": "one site per layer per group; joins sigma_(l+1)'s run for l < d",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 3 rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 12,
-     "degree": 3,
-     "grind_bits": 2,
-     "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 3 sigma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 1,
-     "fresh": true,
-     "rate_log2": -129.0,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 2 batching gamma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 0,
-     "fresh": false,
-     "rate_log2": -128.0,
-     "note": "one site per layer per group; joins sigma_(l+1)'s run for l < d",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 2 rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 13,
-     "degree": 3,
-     "grind_bits": 2,
-     "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 2 sigma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 1,
-     "fresh": true,
-     "rate_log2": -129.0,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 1 batching gamma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 0,
-     "fresh": false,
-     "rate_log2": -128.0,
-     "note": "one site per layer per group; joins sigma_(l+1)'s run for l < d",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 1 rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 14,
-     "degree": 3,
-     "grind_bits": 2,
-     "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 1 sigma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 1,
-     "fresh": true,
-     "rate_log2": -129.0,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
      "stage": "5.6 register Twist",
      "role": "read/write batching gamma",
      "loss": 1,
@@ -14113,7 +13333,7 @@
      "multiplicity": 1,
      "degree": null,
      "grind_bits": 0,
-     "fresh": true,
+     "fresh": false,
      "rate_log2": -128.0,
      "note": "",
      "field": "K",
@@ -14176,22 +13396,22 @@
      "kind": "site"
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 3 batching gamma",
+     "stage": "Trees B and M",
+     "role": "lockstep step 0 batching gamma (5 trees)",
      "loss": 1,
-     "elements": 4,
+     "elements": 5,
      "multiplicity": 1,
      "degree": null,
      "grind_bits": 0,
      "fresh": true,
      "rate_log2": -128.0,
-     "note": "one site per layer per group; joins sigma_(l+1)'s run for l < d",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 3 rounds",
+     "stage": "Trees B and M",
+     "role": "lockstep step 0 rounds",
      "loss": 3,
      "elements": 1,
      "multiplicity": 12,
@@ -14199,41 +13419,41 @@
      "grind_bits": 2,
      "fresh": true,
      "rate_log2": -128.41503749927884,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 3 sigma",
+     "stage": "Trees B and M",
+     "role": "lockstep step 0 sigma",
      "loss": 1,
-     "elements": 4,
+     "elements": 5,
      "multiplicity": 1,
      "degree": null,
      "grind_bits": 1,
      "fresh": true,
      "rate_log2": -129.0,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 2 batching gamma",
+     "stage": "Trees B and M",
+     "role": "lockstep step 1 batching gamma (5 trees)",
      "loss": 1,
-     "elements": 4,
+     "elements": 5,
      "multiplicity": 1,
      "degree": null,
      "grind_bits": 0,
      "fresh": false,
      "rate_log2": -128.0,
-     "note": "one site per layer per group; joins sigma_(l+1)'s run for l < d",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 2 rounds",
+     "stage": "Trees B and M",
+     "role": "lockstep step 1 rounds",
      "loss": 3,
      "elements": 1,
      "multiplicity": 13,
@@ -14241,41 +13461,41 @@
      "grind_bits": 2,
      "fresh": true,
      "rate_log2": -128.41503749927884,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 2 sigma",
+     "stage": "Trees B and M",
+     "role": "lockstep step 1 sigma",
      "loss": 1,
-     "elements": 4,
+     "elements": 5,
      "multiplicity": 1,
      "degree": null,
      "grind_bits": 1,
      "fresh": true,
      "rate_log2": -129.0,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 1 batching gamma",
+     "stage": "Trees B and M",
+     "role": "lockstep step 2 batching gamma (5 trees)",
      "loss": 1,
-     "elements": 4,
+     "elements": 5,
      "multiplicity": 1,
      "degree": null,
      "grind_bits": 0,
      "fresh": false,
      "rate_log2": -128.0,
-     "note": "one site per layer per group; joins sigma_(l+1)'s run for l < d",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 1 rounds",
+     "stage": "Trees B and M",
+     "role": "lockstep step 2 rounds",
      "loss": 3,
      "elements": 1,
      "multiplicity": 14,
@@ -14283,23 +13503,65 @@
      "grind_bits": 2,
      "fresh": true,
      "rate_log2": -128.41503749927884,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 1 sigma",
+     "stage": "Trees B and M",
+     "role": "lockstep step 2 sigma",
      "loss": 1,
-     "elements": 4,
+     "elements": 5,
      "multiplicity": 1,
      "degree": null,
      "grind_bits": 1,
      "fresh": true,
      "rate_log2": -129.0,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
+    },
+    {
+     "stage": "Trees B and M",
+     "role": "lockstep step 3 batching gamma (1 trees)",
+     "loss": 1,
+     "elements": 1,
+     "multiplicity": 1,
+     "degree": null,
+     "grind_bits": 0,
+     "fresh": true,
+     "rate_log2": -128.0,
+     "field": "K",
+     "kind": "site",
+     "note": ""
+    },
+    {
+     "stage": "Trees B and M",
+     "role": "lockstep step 3 rounds",
+     "loss": 3,
+     "elements": 1,
+     "multiplicity": 14,
+     "degree": 3,
+     "grind_bits": 2,
+     "fresh": true,
+     "rate_log2": -128.41503749927884,
+     "field": "K",
+     "kind": "site",
+     "note": ""
+    },
+    {
+     "stage": "Trees B and M",
+     "role": "lockstep step 3 sigma",
+     "loss": 1,
+     "elements": 1,
+     "multiplicity": 1,
+     "degree": null,
+     "grind_bits": 1,
+     "fresh": true,
+     "rate_log2": -129.0,
+     "field": "K",
+     "kind": "site",
+     "note": ""
     },
     {
      "stage": "DL-C broadcast",
@@ -14663,7 +13925,7 @@
     {
      "sites": [
       "DL-B + M Router: kappa_4 (last; run with the next gamma: 5)",
-      "Trees M: product-tree D=16 layer 4 batching gamma"
+      "5.6 register Twist: read/write batching gamma"
      ],
      "loss": 5,
      "gate_bits": 3,
@@ -14671,8 +13933,8 @@
     },
     {
      "sites": [
-      "Trees M: product-tree D=16 layer 4 sigma",
-      "Trees M: product-tree D=16 layer 3 batching gamma"
+      "Trees B and M: lockstep step 0 sigma",
+      "Trees B and M: lockstep step 1 batching gamma (5 trees)"
      ],
      "loss": 2,
      "gate_bits": 1,
@@ -14680,35 +13942,8 @@
     },
     {
      "sites": [
-      "Trees M: product-tree D=16 layer 3 sigma",
-      "Trees M: product-tree D=16 layer 2 batching gamma"
-     ],
-     "loss": 2,
-     "gate_bits": 1,
-     "rate_log2": -128.0
-    },
-    {
-     "sites": [
-      "Trees M: product-tree D=16 layer 2 sigma",
-      "Trees M: product-tree D=16 layer 1 batching gamma"
-     ],
-     "loss": 2,
-     "gate_bits": 1,
-     "rate_log2": -128.0
-    },
-    {
-     "sites": [
-      "Trees B: product-tree D=8 layer 3 sigma",
-      "Trees B: product-tree D=8 layer 2 batching gamma"
-     ],
-     "loss": 2,
-     "gate_bits": 1,
-     "rate_log2": -128.0
-    },
-    {
-     "sites": [
-      "Trees B: product-tree D=8 layer 2 sigma",
-      "Trees B: product-tree D=8 layer 1 batching gamma"
+      "Trees B and M: lockstep step 1 sigma",
+      "Trees B and M: lockstep step 2 batching gamma (5 trees)"
      ],
      "loss": 2,
      "gate_bits": 1,
@@ -14758,18 +13993,18 @@
    "P": "0009",
    "lp": 10,
    "summary": {
-    "site_count": 884,
-    "sigma_L": 2475,
+    "site_count": 799,
+    "sigma_L": 2248,
     "kappa0_log2": -103.74993135339705,
-    "sigma_L_error_log2": -116.72678719014567,
-    "interactive_error_log2": -103.74975240626263,
+    "sigma_L_error_log2": -116.86557367977908,
+    "interactive_error_log2": -103.7497688178632,
     "all_runs_within_target": true,
-    "sites_with_grinding": 824,
-    "grinding_work_sum_2b": 33623160,
-    "challenge_elements": 1308,
+    "sites_with_grinding": 746,
+    "grinding_work_sum_2b": 33622862,
+    "challenge_elements": 1237,
     "fp_sites": 21,
-    "non_fresh_sites": 21,
-    "multi_site_runs": 21,
+    "non_fresh_sites": 15,
+    "multi_site_runs": 15,
     "max_run_rate_log2": -128.0
    },
    "separate": {
@@ -14778,7 +14013,7 @@
     "grinding_work_sum_2b": 33623754,
     "multi_site_runs": 25
    },
-   "delta_sigma_L": 510,
+   "delta_sigma_L": 737,
    "sites": [
     {
      "stage": "5.1 Spartan",
@@ -16433,342 +15668,6 @@
      "kind": "site"
     },
     {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 4 batching gamma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 0,
-     "fresh": true,
-     "rate_log2": -128.0,
-     "note": "e_p (the pair table's part of the Router's final value) precedes it (M16)",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 4 rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 8,
-     "degree": 3,
-     "grind_bits": 2,
-     "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 4 sigma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 1,
-     "fresh": true,
-     "rate_log2": -129.0,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 3 batching gamma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 0,
-     "fresh": false,
-     "rate_log2": -128.0,
-     "note": "one site per layer per group; joins sigma_(l+1)'s run for l < d",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 3 rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 9,
-     "degree": 3,
-     "grind_bits": 2,
-     "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 3 sigma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 1,
-     "fresh": true,
-     "rate_log2": -129.0,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 2 batching gamma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 0,
-     "fresh": false,
-     "rate_log2": -128.0,
-     "note": "one site per layer per group; joins sigma_(l+1)'s run for l < d",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 2 rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 10,
-     "degree": 3,
-     "grind_bits": 2,
-     "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 2 sigma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 1,
-     "fresh": true,
-     "rate_log2": -129.0,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 1 batching gamma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 0,
-     "fresh": false,
-     "rate_log2": -128.0,
-     "note": "one site per layer per group; joins sigma_(l+1)'s run for l < d",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 1 rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 11,
-     "degree": 3,
-     "grind_bits": 2,
-     "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 1 sigma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 1,
-     "fresh": true,
-     "rate_log2": -129.0,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M pair",
-     "role": "product-tree D=16 layer 4 batching gamma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 0,
-     "fresh": true,
-     "rate_log2": -128.0,
-     "field": "K",
-     "kind": "site",
-     "note": "one site per layer per group; joins sigma_(l+1)'s run for l < d"
-    },
-    {
-     "stage": "Trees M pair",
-     "role": "product-tree D=16 layer 4 rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 10,
-     "degree": 3,
-     "grind_bits": 2,
-     "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "field": "K",
-     "kind": "site",
-     "note": ""
-    },
-    {
-     "stage": "Trees M pair",
-     "role": "product-tree D=16 layer 4 sigma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 1,
-     "fresh": true,
-     "rate_log2": -129.0,
-     "field": "K",
-     "kind": "site",
-     "note": ""
-    },
-    {
-     "stage": "Trees M pair",
-     "role": "product-tree D=16 layer 3 batching gamma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 0,
-     "fresh": false,
-     "rate_log2": -128.0,
-     "field": "K",
-     "kind": "site",
-     "note": "one site per layer per group; joins sigma_(l+1)'s run for l < d"
-    },
-    {
-     "stage": "Trees M pair",
-     "role": "product-tree D=16 layer 3 rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 11,
-     "degree": 3,
-     "grind_bits": 2,
-     "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "field": "K",
-     "kind": "site",
-     "note": ""
-    },
-    {
-     "stage": "Trees M pair",
-     "role": "product-tree D=16 layer 3 sigma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 1,
-     "fresh": true,
-     "rate_log2": -129.0,
-     "field": "K",
-     "kind": "site",
-     "note": ""
-    },
-    {
-     "stage": "Trees M pair",
-     "role": "product-tree D=16 layer 2 batching gamma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 0,
-     "fresh": false,
-     "rate_log2": -128.0,
-     "field": "K",
-     "kind": "site",
-     "note": "one site per layer per group; joins sigma_(l+1)'s run for l < d"
-    },
-    {
-     "stage": "Trees M pair",
-     "role": "product-tree D=16 layer 2 rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 12,
-     "degree": 3,
-     "grind_bits": 2,
-     "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "field": "K",
-     "kind": "site",
-     "note": ""
-    },
-    {
-     "stage": "Trees M pair",
-     "role": "product-tree D=16 layer 2 sigma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 1,
-     "fresh": true,
-     "rate_log2": -129.0,
-     "field": "K",
-     "kind": "site",
-     "note": ""
-    },
-    {
-     "stage": "Trees M pair",
-     "role": "product-tree D=16 layer 1 batching gamma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 0,
-     "fresh": false,
-     "rate_log2": -128.0,
-     "field": "K",
-     "kind": "site",
-     "note": "one site per layer per group; joins sigma_(l+1)'s run for l < d"
-    },
-    {
-     "stage": "Trees M pair",
-     "role": "product-tree D=16 layer 1 rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 13,
-     "degree": 3,
-     "grind_bits": 2,
-     "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "field": "K",
-     "kind": "site",
-     "note": ""
-    },
-    {
-     "stage": "Trees M pair",
-     "role": "product-tree D=16 layer 1 sigma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 1,
-     "fresh": true,
-     "rate_log2": -129.0,
-     "field": "K",
-     "kind": "site",
-     "note": ""
-    },
-    {
      "stage": "5.6 register Twist",
      "role": "read/write batching gamma",
      "loss": 1,
@@ -16839,22 +15738,22 @@
      "kind": "site"
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 3 batching gamma",
+     "stage": "Trees B and M",
+     "role": "lockstep step 0 batching gamma (6 trees)",
      "loss": 1,
-     "elements": 4,
+     "elements": 6,
      "multiplicity": 1,
      "degree": null,
      "grind_bits": 0,
      "fresh": true,
      "rate_log2": -128.0,
-     "note": "one site per layer per group; joins sigma_(l+1)'s run for l < d",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 3 rounds",
+     "stage": "Trees B and M",
+     "role": "lockstep step 0 rounds",
      "loss": 3,
      "elements": 1,
      "multiplicity": 12,
@@ -16862,41 +15761,41 @@
      "grind_bits": 2,
      "fresh": true,
      "rate_log2": -128.41503749927884,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 3 sigma",
+     "stage": "Trees B and M",
+     "role": "lockstep step 0 sigma",
      "loss": 1,
-     "elements": 4,
+     "elements": 6,
      "multiplicity": 1,
      "degree": null,
      "grind_bits": 1,
      "fresh": true,
      "rate_log2": -129.0,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 2 batching gamma",
+     "stage": "Trees B and M",
+     "role": "lockstep step 1 batching gamma (6 trees)",
      "loss": 1,
-     "elements": 4,
+     "elements": 6,
      "multiplicity": 1,
      "degree": null,
      "grind_bits": 0,
      "fresh": false,
      "rate_log2": -128.0,
-     "note": "one site per layer per group; joins sigma_(l+1)'s run for l < d",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 2 rounds",
+     "stage": "Trees B and M",
+     "role": "lockstep step 1 rounds",
      "loss": 3,
      "elements": 1,
      "multiplicity": 13,
@@ -16904,41 +15803,41 @@
      "grind_bits": 2,
      "fresh": true,
      "rate_log2": -128.41503749927884,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 2 sigma",
+     "stage": "Trees B and M",
+     "role": "lockstep step 1 sigma",
      "loss": 1,
-     "elements": 4,
+     "elements": 6,
      "multiplicity": 1,
      "degree": null,
      "grind_bits": 1,
      "fresh": true,
      "rate_log2": -129.0,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 1 batching gamma",
+     "stage": "Trees B and M",
+     "role": "lockstep step 2 batching gamma (6 trees)",
      "loss": 1,
-     "elements": 4,
+     "elements": 6,
      "multiplicity": 1,
      "degree": null,
      "grind_bits": 0,
      "fresh": false,
      "rate_log2": -128.0,
-     "note": "one site per layer per group; joins sigma_(l+1)'s run for l < d",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 1 rounds",
+     "stage": "Trees B and M",
+     "role": "lockstep step 2 rounds",
      "loss": 3,
      "elements": 1,
      "multiplicity": 14,
@@ -16946,23 +15845,65 @@
      "grind_bits": 2,
      "fresh": true,
      "rate_log2": -128.41503749927884,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 1 sigma",
+     "stage": "Trees B and M",
+     "role": "lockstep step 2 sigma",
      "loss": 1,
-     "elements": 4,
+     "elements": 6,
      "multiplicity": 1,
      "degree": null,
      "grind_bits": 1,
      "fresh": true,
      "rate_log2": -129.0,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
+    },
+    {
+     "stage": "Trees B and M",
+     "role": "lockstep step 3 batching gamma (2 trees)",
+     "loss": 1,
+     "elements": 2,
+     "multiplicity": 1,
+     "degree": null,
+     "grind_bits": 0,
+     "fresh": true,
+     "rate_log2": -128.0,
+     "field": "K",
+     "kind": "site",
+     "note": ""
+    },
+    {
+     "stage": "Trees B and M",
+     "role": "lockstep step 3 rounds",
+     "loss": 3,
+     "elements": 1,
+     "multiplicity": 13,
+     "degree": 3,
+     "grind_bits": 2,
+     "fresh": true,
+     "rate_log2": -128.41503749927884,
+     "field": "K",
+     "kind": "site",
+     "note": ""
+    },
+    {
+     "stage": "Trees B and M",
+     "role": "lockstep step 3 sigma",
+     "loss": 1,
+     "elements": 2,
+     "multiplicity": 1,
+     "degree": null,
+     "grind_bits": 1,
+     "fresh": true,
+     "rate_log2": -129.0,
+     "field": "K",
+     "kind": "site",
+     "note": ""
     },
     {
      "stage": "DL-C broadcast",
@@ -17343,8 +16284,8 @@
     },
     {
      "sites": [
-      "Trees M: product-tree D=16 layer 4 sigma",
-      "Trees M: product-tree D=16 layer 3 batching gamma"
+      "Trees B and M: lockstep step 0 sigma",
+      "Trees B and M: lockstep step 1 batching gamma (6 trees)"
      ],
      "loss": 2,
      "gate_bits": 1,
@@ -17352,62 +16293,8 @@
     },
     {
      "sites": [
-      "Trees M: product-tree D=16 layer 3 sigma",
-      "Trees M: product-tree D=16 layer 2 batching gamma"
-     ],
-     "loss": 2,
-     "gate_bits": 1,
-     "rate_log2": -128.0
-    },
-    {
-     "sites": [
-      "Trees M: product-tree D=16 layer 2 sigma",
-      "Trees M: product-tree D=16 layer 1 batching gamma"
-     ],
-     "loss": 2,
-     "gate_bits": 1,
-     "rate_log2": -128.0
-    },
-    {
-     "sites": [
-      "Trees M pair: product-tree D=16 layer 4 sigma",
-      "Trees M pair: product-tree D=16 layer 3 batching gamma"
-     ],
-     "loss": 2,
-     "gate_bits": 1,
-     "rate_log2": -128.0
-    },
-    {
-     "sites": [
-      "Trees M pair: product-tree D=16 layer 3 sigma",
-      "Trees M pair: product-tree D=16 layer 2 batching gamma"
-     ],
-     "loss": 2,
-     "gate_bits": 1,
-     "rate_log2": -128.0
-    },
-    {
-     "sites": [
-      "Trees M pair: product-tree D=16 layer 2 sigma",
-      "Trees M pair: product-tree D=16 layer 1 batching gamma"
-     ],
-     "loss": 2,
-     "gate_bits": 1,
-     "rate_log2": -128.0
-    },
-    {
-     "sites": [
-      "Trees B: product-tree D=8 layer 3 sigma",
-      "Trees B: product-tree D=8 layer 2 batching gamma"
-     ],
-     "loss": 2,
-     "gate_bits": 1,
-     "rate_log2": -128.0
-    },
-    {
-     "sites": [
-      "Trees B: product-tree D=8 layer 2 sigma",
-      "Trees B: product-tree D=8 layer 1 batching gamma"
+      "Trees B and M: lockstep step 1 sigma",
+      "Trees B and M: lockstep step 2 batching gamma (6 trees)"
      ],
      "loss": 2,
      "gate_bits": 1,
@@ -17457,18 +16344,18 @@
    "P": "1fff",
    "lp": 9,
    "summary": {
-    "site_count": 925,
-    "sigma_L": 2607,
+    "site_count": 833,
+    "sigma_L": 2359,
     "kappa0_log2": -104.69350533355951,
-    "sigma_L_error_log2": -116.65182513246444,
-    "interactive_error_log2": -104.6931428343874,
+    "sigma_L_error_log2": -116.79604029676054,
+    "interactive_error_log2": -104.69317731447005,
     "all_runs_within_target": true,
-    "sites_with_grinding": 864,
-    "grinding_work_sum_2b": 17304866,
-    "challenge_elements": 1354,
+    "sites_with_grinding": 779,
+    "grinding_work_sum_2b": 17304540,
+    "challenge_elements": 1276,
     "fp_sites": 23,
-    "non_fresh_sites": 20,
-    "multi_site_runs": 20,
+    "non_fresh_sites": 14,
+    "multi_site_runs": 14,
     "max_run_rate_log2": -128.0
    },
    "separate": {
@@ -17477,7 +16364,7 @@
     "grinding_work_sum_2b": 17305496,
     "multi_site_runs": 24
    },
-   "delta_sigma_L": 537,
+   "delta_sigma_L": 785,
    "sites": [
     {
      "stage": "5.1 Spartan",
@@ -19174,342 +18061,6 @@
      "kind": "site"
     },
     {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 4 batching gamma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 0,
-     "fresh": true,
-     "rate_log2": -128.0,
-     "note": "e_p (the pair table's part of the Router's final value) precedes it (M16)",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 4 rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 11,
-     "degree": 3,
-     "grind_bits": 2,
-     "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 4 sigma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 1,
-     "fresh": true,
-     "rate_log2": -129.0,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 3 batching gamma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 0,
-     "fresh": false,
-     "rate_log2": -128.0,
-     "note": "one site per layer per group; joins sigma_(l+1)'s run for l < d",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 3 rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 12,
-     "degree": 3,
-     "grind_bits": 2,
-     "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 3 sigma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 1,
-     "fresh": true,
-     "rate_log2": -129.0,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 2 batching gamma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 0,
-     "fresh": false,
-     "rate_log2": -128.0,
-     "note": "one site per layer per group; joins sigma_(l+1)'s run for l < d",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 2 rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 13,
-     "degree": 3,
-     "grind_bits": 2,
-     "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 2 sigma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 1,
-     "fresh": true,
-     "rate_log2": -129.0,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 1 batching gamma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 0,
-     "fresh": false,
-     "rate_log2": -128.0,
-     "note": "one site per layer per group; joins sigma_(l+1)'s run for l < d",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 1 rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 14,
-     "degree": 3,
-     "grind_bits": 2,
-     "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M",
-     "role": "product-tree D=16 layer 1 sigma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 1,
-     "fresh": true,
-     "rate_log2": -129.0,
-     "note": "",
-     "field": "K",
-     "kind": "site"
-    },
-    {
-     "stage": "Trees M pair",
-     "role": "product-tree D=16 layer 4 batching gamma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 0,
-     "fresh": true,
-     "rate_log2": -128.0,
-     "field": "K",
-     "kind": "site",
-     "note": "one site per layer per group; joins sigma_(l+1)'s run for l < d"
-    },
-    {
-     "stage": "Trees M pair",
-     "role": "product-tree D=16 layer 4 rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 9,
-     "degree": 3,
-     "grind_bits": 2,
-     "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "field": "K",
-     "kind": "site",
-     "note": ""
-    },
-    {
-     "stage": "Trees M pair",
-     "role": "product-tree D=16 layer 4 sigma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 1,
-     "fresh": true,
-     "rate_log2": -129.0,
-     "field": "K",
-     "kind": "site",
-     "note": ""
-    },
-    {
-     "stage": "Trees M pair",
-     "role": "product-tree D=16 layer 3 batching gamma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 0,
-     "fresh": false,
-     "rate_log2": -128.0,
-     "field": "K",
-     "kind": "site",
-     "note": "one site per layer per group; joins sigma_(l+1)'s run for l < d"
-    },
-    {
-     "stage": "Trees M pair",
-     "role": "product-tree D=16 layer 3 rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 10,
-     "degree": 3,
-     "grind_bits": 2,
-     "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "field": "K",
-     "kind": "site",
-     "note": ""
-    },
-    {
-     "stage": "Trees M pair",
-     "role": "product-tree D=16 layer 3 sigma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 1,
-     "fresh": true,
-     "rate_log2": -129.0,
-     "field": "K",
-     "kind": "site",
-     "note": ""
-    },
-    {
-     "stage": "Trees M pair",
-     "role": "product-tree D=16 layer 2 batching gamma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 0,
-     "fresh": false,
-     "rate_log2": -128.0,
-     "field": "K",
-     "kind": "site",
-     "note": "one site per layer per group; joins sigma_(l+1)'s run for l < d"
-    },
-    {
-     "stage": "Trees M pair",
-     "role": "product-tree D=16 layer 2 rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 11,
-     "degree": 3,
-     "grind_bits": 2,
-     "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "field": "K",
-     "kind": "site",
-     "note": ""
-    },
-    {
-     "stage": "Trees M pair",
-     "role": "product-tree D=16 layer 2 sigma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 1,
-     "fresh": true,
-     "rate_log2": -129.0,
-     "field": "K",
-     "kind": "site",
-     "note": ""
-    },
-    {
-     "stage": "Trees M pair",
-     "role": "product-tree D=16 layer 1 batching gamma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 0,
-     "fresh": false,
-     "rate_log2": -128.0,
-     "field": "K",
-     "kind": "site",
-     "note": "one site per layer per group; joins sigma_(l+1)'s run for l < d"
-    },
-    {
-     "stage": "Trees M pair",
-     "role": "product-tree D=16 layer 1 rounds",
-     "loss": 3,
-     "elements": 1,
-     "multiplicity": 12,
-     "degree": 3,
-     "grind_bits": 2,
-     "fresh": true,
-     "rate_log2": -128.41503749927884,
-     "field": "K",
-     "kind": "site",
-     "note": ""
-    },
-    {
-     "stage": "Trees M pair",
-     "role": "product-tree D=16 layer 1 sigma",
-     "loss": 1,
-     "elements": 1,
-     "multiplicity": 1,
-     "degree": null,
-     "grind_bits": 1,
-     "fresh": true,
-     "rate_log2": -129.0,
-     "field": "K",
-     "kind": "site",
-     "note": ""
-    },
-    {
      "stage": "5.6 register Twist",
      "role": "read/write batching gamma",
      "loss": 1,
@@ -19580,22 +18131,22 @@
      "kind": "site"
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 3 batching gamma",
+     "stage": "Trees B and M",
+     "role": "lockstep step 0 batching gamma (6 trees)",
      "loss": 1,
-     "elements": 4,
+     "elements": 6,
      "multiplicity": 1,
      "degree": null,
      "grind_bits": 0,
      "fresh": true,
      "rate_log2": -128.0,
-     "note": "one site per layer per group; joins sigma_(l+1)'s run for l < d",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 3 rounds",
+     "stage": "Trees B and M",
+     "role": "lockstep step 0 rounds",
      "loss": 3,
      "elements": 1,
      "multiplicity": 12,
@@ -19603,41 +18154,41 @@
      "grind_bits": 2,
      "fresh": true,
      "rate_log2": -128.41503749927884,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 3 sigma",
+     "stage": "Trees B and M",
+     "role": "lockstep step 0 sigma",
      "loss": 1,
-     "elements": 4,
+     "elements": 6,
      "multiplicity": 1,
      "degree": null,
      "grind_bits": 1,
      "fresh": true,
      "rate_log2": -129.0,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 2 batching gamma",
+     "stage": "Trees B and M",
+     "role": "lockstep step 1 batching gamma (6 trees)",
      "loss": 1,
-     "elements": 4,
+     "elements": 6,
      "multiplicity": 1,
      "degree": null,
      "grind_bits": 0,
      "fresh": false,
      "rate_log2": -128.0,
-     "note": "one site per layer per group; joins sigma_(l+1)'s run for l < d",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 2 rounds",
+     "stage": "Trees B and M",
+     "role": "lockstep step 1 rounds",
      "loss": 3,
      "elements": 1,
      "multiplicity": 13,
@@ -19645,41 +18196,41 @@
      "grind_bits": 2,
      "fresh": true,
      "rate_log2": -128.41503749927884,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 2 sigma",
+     "stage": "Trees B and M",
+     "role": "lockstep step 1 sigma",
      "loss": 1,
-     "elements": 4,
+     "elements": 6,
      "multiplicity": 1,
      "degree": null,
      "grind_bits": 1,
      "fresh": true,
      "rate_log2": -129.0,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 1 batching gamma",
+     "stage": "Trees B and M",
+     "role": "lockstep step 2 batching gamma (6 trees)",
      "loss": 1,
-     "elements": 4,
+     "elements": 6,
      "multiplicity": 1,
      "degree": null,
      "grind_bits": 0,
      "fresh": false,
      "rate_log2": -128.0,
-     "note": "one site per layer per group; joins sigma_(l+1)'s run for l < d",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 1 rounds",
+     "stage": "Trees B and M",
+     "role": "lockstep step 2 rounds",
      "loss": 3,
      "elements": 1,
      "multiplicity": 14,
@@ -19687,23 +18238,65 @@
      "grind_bits": 2,
      "fresh": true,
      "rate_log2": -128.41503749927884,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
     },
     {
-     "stage": "Trees B",
-     "role": "product-tree D=8 layer 1 sigma",
+     "stage": "Trees B and M",
+     "role": "lockstep step 2 sigma",
      "loss": 1,
-     "elements": 4,
+     "elements": 6,
      "multiplicity": 1,
      "degree": null,
      "grind_bits": 1,
      "fresh": true,
      "rate_log2": -129.0,
-     "note": "",
      "field": "K",
-     "kind": "site"
+     "kind": "site",
+     "note": ""
+    },
+    {
+     "stage": "Trees B and M",
+     "role": "lockstep step 3 batching gamma (2 trees)",
+     "loss": 1,
+     "elements": 2,
+     "multiplicity": 1,
+     "degree": null,
+     "grind_bits": 0,
+     "fresh": true,
+     "rate_log2": -128.0,
+     "field": "K",
+     "kind": "site",
+     "note": ""
+    },
+    {
+     "stage": "Trees B and M",
+     "role": "lockstep step 3 rounds",
+     "loss": 3,
+     "elements": 1,
+     "multiplicity": 14,
+     "degree": 3,
+     "grind_bits": 2,
+     "fresh": true,
+     "rate_log2": -128.41503749927884,
+     "field": "K",
+     "kind": "site",
+     "note": ""
+    },
+    {
+     "stage": "Trees B and M",
+     "role": "lockstep step 3 sigma",
+     "loss": 1,
+     "elements": 2,
+     "multiplicity": 1,
+     "degree": null,
+     "grind_bits": 1,
+     "fresh": true,
+     "rate_log2": -129.0,
+     "field": "K",
+     "kind": "site",
+     "note": ""
     },
     {
      "stage": "DL-C broadcast",
@@ -20075,8 +18668,8 @@
     },
     {
      "sites": [
-      "Trees M: product-tree D=16 layer 4 sigma",
-      "Trees M: product-tree D=16 layer 3 batching gamma"
+      "Trees B and M: lockstep step 0 sigma",
+      "Trees B and M: lockstep step 1 batching gamma (6 trees)"
      ],
      "loss": 2,
      "gate_bits": 1,
@@ -20084,62 +18677,8 @@
     },
     {
      "sites": [
-      "Trees M: product-tree D=16 layer 3 sigma",
-      "Trees M: product-tree D=16 layer 2 batching gamma"
-     ],
-     "loss": 2,
-     "gate_bits": 1,
-     "rate_log2": -128.0
-    },
-    {
-     "sites": [
-      "Trees M: product-tree D=16 layer 2 sigma",
-      "Trees M: product-tree D=16 layer 1 batching gamma"
-     ],
-     "loss": 2,
-     "gate_bits": 1,
-     "rate_log2": -128.0
-    },
-    {
-     "sites": [
-      "Trees M pair: product-tree D=16 layer 4 sigma",
-      "Trees M pair: product-tree D=16 layer 3 batching gamma"
-     ],
-     "loss": 2,
-     "gate_bits": 1,
-     "rate_log2": -128.0
-    },
-    {
-     "sites": [
-      "Trees M pair: product-tree D=16 layer 3 sigma",
-      "Trees M pair: product-tree D=16 layer 2 batching gamma"
-     ],
-     "loss": 2,
-     "gate_bits": 1,
-     "rate_log2": -128.0
-    },
-    {
-     "sites": [
-      "Trees M pair: product-tree D=16 layer 2 sigma",
-      "Trees M pair: product-tree D=16 layer 1 batching gamma"
-     ],
-     "loss": 2,
-     "gate_bits": 1,
-     "rate_log2": -128.0
-    },
-    {
-     "sites": [
-      "Trees B: product-tree D=8 layer 3 sigma",
-      "Trees B: product-tree D=8 layer 2 batching gamma"
-     ],
-     "loss": 2,
-     "gate_bits": 1,
-     "rate_log2": -128.0
-    },
-    {
-     "sites": [
-      "Trees B: product-tree D=8 layer 2 sigma",
-      "Trees B: product-tree D=8 layer 1 batching gamma"
+      "Trees B and M: lockstep step 1 sigma",
+      "Trees B and M: lockstep step 2 batching gamma (6 trees)"
      ],
      "loss": 2,
      "gate_bits": 1,

@@ -33,7 +33,8 @@ So sigma_L(shared) = sigma_L(separate) - (32n + 22) without M operations (D_max 
 (DL-M1's and DL-M2's 3l rounds removed, RAM Twist's L = 20 address rounds one loss higher, beta's 1), and - (3l + 53)
 more for the batched Spartan of README 5.9.1 paragraph 6 (tau_CPU, tau_M; 5 F2^128 row rounds; c_M absorbed; one site
 (lambda_CPU, lambda_M, beta_cyc) of loss 2 and 1 bit; n cycle rounds; beta_F2; 8 F2 row rounds; rho_CPU || rho_M, one site
-of 12; 11 inner rounds).
+of 12; 11 inner rounds), and - trees_bm_delta more for Trees M (and the pair tree) in lockstep with Trees B (README 5.9.1
+paragraph 7: after register Twist, whose gamma then runs with DL-B's kappa_4 unless e_p comes between).
 
 Self-checks (asserted), for P = 0, every nonempty op-set class (5), n = 9..32, l = 1..n-1, and design C with P in {full
 set, {MUL, MULHU}}, l = L_MIN..n-1, l' = L_MIN..n: every site and squeeze run within the per-query target; the grinding
@@ -149,7 +150,20 @@ def frontend_sites(n, l, P=FULL, lp=0, r1=rv64imac.BITZ_RULE):
         out.append(site("Trees A", f"lockstep step {s_} rounds", 3, rounds=s_ + n, degree=3))
         out.append(site("Trees A", f"lockstep step {s_} sigma", 1, m=k, b=1))
     i = next(j for j, s in enumerate(old) if s["stage"] == "DL-A broadcast")
+    lockstep_done = False
     for s in old[i:]:
+        if m_ops and s["stage"] in ("Trees M", "Trees M pair"):
+            # README 5.9.1 paragraph 7: Trees M and the pair tree run in lockstep with Trees B, after register Twist.
+            continue
+        if m_ops and s["stage"] == "5.6 register Twist" and s["role"].startswith("read/write batching gamma"):
+            # It follows DL-B's last kappa_4 with nothing absorbed (run 4 + 1 = 5 within kappa_4's 3 bits), unless the
+            # pair table's e_p is sent between.
+            s = dict(s, fresh=pairs)
+        if m_ops and s["stage"] == "Trees B":
+            if not lockstep_done:
+                out.extend(trees_bm_lockstep(n, l, lp))
+                lockstep_done = True
+            continue
         if s["stage"] == "Trees B":
             if s["role"].startswith("tree-merge"):
                 continue
@@ -162,19 +176,52 @@ def frontend_sites(n, l, P=FULL, lp=0, r1=rv64imac.BITZ_RULE):
     return lg
 
 
-def delta(n, l, P):
+def trees_bm_lockstep(n, l, lp):
+    """README 5.9.1 paragraph 7: Trees M (D = 2^ceil(log2 n), l row variables), the pair tree (same D, l' variables) and
+    Trees B's four D = 8 trees (n variables), deepest first. Step s: Trees B's leaves before step 3's gamma (fresh), else
+    the gamma runs with the previous sigma (step 0's is fresh: register Twist's values precede it); one gamma and one
+    sigma over the active trees; s + N_s rounds, N_s the most cycle variables of the active trees."""
+    d = rv64m.ceil_log2(n)
+    trees = [(d, l)] + ([(d, lp)] if lp else []) + [(3, n)] * 4
+    sites = []
+    for s_ in range(d):
+        active = [t for t in trees if t[0] > s_]
+        k, k_prev = len(active), sum(1 for t in trees if t[0] + 1 > s_)
+        n_s = max(v for _, v in active)
+        sites.append(site("Trees B and M", f"lockstep step {s_} batching gamma ({k} trees)", 1, m=k, b=0,
+                          fresh=s_ == 0 or k < k_prev))
+        sites.append(site("Trees B and M", f"lockstep step {s_} rounds", 3, rounds=s_ + n_s, degree=3))
+        sites.append(site("Trees B and M", f"lockstep step {s_} sigma", 1, m=k, b=1))
+    return sites
+
+
+def trees_bm_delta(n, l, lp):
+    """sigma_L of Trees M (and the pair tree) and Trees B run apart minus run in one lockstep batch: Trees M's gamma, sigma
+    and s + l rounds of Trees B's 3 steps (9l + 15), and with a pair tree its gamma and sigma at every step, its s + l'
+    rounds in Trees B's steps and min(s + l, s + l') in the later ones."""
+    d = rv64m.ceil_log2(n)
+    out = 9 * l + 15
+    if lp:
+        out += 2 * d + sum(3 * (s + lp) for s in range(3)) + sum(3 * (s + min(l, lp)) for s in range(3, d))
+    return out
+
+
+def delta(n, l, P, lp=0):
     """sigma_L(separate) - sigma_L(shared) (fiat-shamir.md "Shared-cycle schedule")."""
-    return 32 * n + 22 + ((6 * l - 21 + 3 * l + 53) if P else 0)
+    return 32 * n + 22 + ((6 * l - 21 + 3 * l + 53 + trees_bm_delta(n, l, lp)) if P else 0)
 
 
 def runs_count(n, l, P, lp):
-    """Multi-site squeeze runs: 14 without M operations; 14 + (d - 1) with them (the batched Spartan has no
-    row-challenge-lambda run) (d = log2 of Trees M's D); a pair table
-    adds the pair tree's d - 1 and, while l <= n - 3, DL-M2's kappa_4 with the row merge's gamma."""
+    """Multi-site squeeze runs: 14 without M operations; 10 + d with them (the batched Spartan has no
+    row-challenge-lambda run; Trees B + M in one lockstep) (d = log2 of Trees M's D); a pair table
+    adds, while l <= n - 3, DL-M2's kappa_4 with the row merge's gamma (its tree is in the lockstep)."""
     if not P:
         return 14
     d = rv64m.ceil_log2(n)
-    return 14 + d - 1 + ((d - 1 + (l + 3 <= n)) if lp else 0)
+    # Trees B + M in one lockstep (README 5.9.1 paragraph 7): its sigma-gamma runs into every step but step 3 (Trees B's
+    # leaves open there), d - 2, replace Trees B's 2 and Trees M's (and the pair tree's) d - 1 each; DL-B's kappa_4 runs
+    # with register Twist's gamma instead of Trees M's first (fresh with a pair table, as before).
+    return 10 + d + ((l + 3 <= n) if lp else 0)
 
 
 def grinding_rule_ok(lg):
@@ -204,7 +251,7 @@ def check(n, l, P, lp=0):
     sep = bitz.summary(rv64imac.frontend_sites(n, l, P=P, lp=lp))
     assert s["all_runs_within_target"], (n, l, P, lp)
     assert grinding_rule_ok(lg), (n, l, P, lp)
-    assert sep["sigma_L"] - s["sigma_L"] == delta(n, l, P), (n, l, P, lp, sep["sigma_L"] - s["sigma_L"])
+    assert sep["sigma_L"] - s["sigma_L"] == delta(n, l, P, lp), (n, l, P, lp, sep["sigma_L"] - s["sigma_L"])
     assert s["multi_site_runs"] == runs_count(n, l, P, lp), (n, l, P, lp, s["multi_site_runs"])
     return lg, s, sep
 
@@ -229,8 +276,8 @@ def check_quotes(out):
     quotes = [f"| {n} | {rv[n]['summary']['sigma_L']} | {rv[n]['separate']['sigma_L']} | "
               f"2^{rv[n]['summary']['interactive_error_log2']:.2f} | {rv[n]['summary']['grinding_work_sum_2b']} |"
               for n in (17, 20, 22, 24)]
-    quotes += ["ΣL is lower by **32n + 22**", "with M operations ΣL is lower by\n**32n + 9ℓ + 54**",
-               "14 multi-site squeeze runs", "14 + (d − 1)"]
+    quotes += ["ΣL is lower by **32n + 22**", "with M operations ΣL is lower by\n**32n + 18ℓ + 69**",
+               "14 multi-site squeeze runs", "10 + d with M operations"]
     for q in quotes:
         assert q in fs, ("fiat-shamir.md", q)
 
@@ -256,10 +303,10 @@ def main():
     out = dict(version="RV64IMAC under the shared-cycle schedule (README 5.9.1): ledger_rv64imac.py's sites re-ordered "
                        "and replaced as fiat-shamir.md \"Shared-cycle schedule\" states",
                target="per-query rate L_run/(|C| 2^gate) <= 2^-128 for every squeeze run (|C| = 2^128 over K, p over F_p)",
-               delta="sigma_L(separate) - sigma_L(shared) = 32n + 22 without M operations, 32n + 9l + 54 with them "
+               delta="sigma_L(separate) - sigma_L(shared) = 32n + 22 without M operations, 32n + 18l + 69 with them (plus the pair tree's term) "
                      "(D_max = 32, L = 20)",
-               runs="14 multi-site runs without M operations; 14 + (d - 1) with them (d = ceil(log2 n)); a pair "
-                    "table adds d - 1 and [l <= n - 3]",
+               runs="14 multi-site runs without M operations; 10 + d with them (d = ceil(log2 n)); a pair "
+                    "table adds [l <= n - 3]",
                configurations_checked=checked,
                rv64i={n: entry(n, 0, 0) for n in range(17, 25)},
                full={n: {l: entry(n, l, FULL) for l in (8, n - 4, n - 2)} for n in range(17, 25)},

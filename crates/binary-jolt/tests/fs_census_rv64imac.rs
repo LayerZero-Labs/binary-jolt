@@ -416,12 +416,18 @@ fn ledger_in(schedule: Schedule, n: usize, l: usize, ops: u16, lp: usize) -> Vec
         lg.add("DL-B kappa_7", 7, 7, 1, Some(3), true);
         lg.add("DL-B kappa_6", 6, 6, 1, Some(3), true);
         lg.add("DL-B kappa_4", 4, 4, 1, Some(3), true);
-        lg.tree_group_after("Trees M", n.next_power_of_two(), 1, l, pairs);
-        if pairs {
-            lg.tree_group_after("Trees M pair", n.next_power_of_two(), 1, lp, true);
+        if shared {
+            // README 5.9.1 paragraph 7: Trees M (and the pair tree) run in lockstep with Trees B, after register Twist,
+            // whose γ then runs with κ_4 unless e_p is sent between.
+            lg.add("register gamma", 1, 7, 1, Some(0), pairs);
+        } else {
+            lg.tree_group_after("Trees M", n.next_power_of_two(), 1, l, pairs);
+            if pairs {
+                lg.tree_group_after("Trees M pair", n.next_power_of_two(), 1, lp, true);
+            }
+            // Spartan's rv1, rv2, wv, the store's rv2, DL-B's rv1, rv2 and the Router's wv.
+            lg.add("register gamma", 1, 7, 1, Some(0), true);
         }
-        // Spartan's rv1, rv2, wv, the store's rv2, DL-B's rv1, rv2 and the Router's wv.
-        lg.add("register gamma", 1, 7, 1, Some(0), true);
     } else {
         lg.add("DL-B gamma", 1, 13, 1, Some(0), false);
         lg.rounds("DL-B rounds", 3, n);
@@ -435,7 +441,24 @@ fn ledger_in(schedule: Schedule, n: usize, l: usize, ops: u16, lp: usize) -> Vec
     // Value points: Spartan's, the store's and DL-B's κ_6 (the Router's wv shares it since R3).
     lg.add("register beta", 1, 3, 1, Some(0), true);
     lg.rounds("register val", 3, n);
-    if shared {
+    if shared && ops != 0 {
+        // The Trees B + M lockstep, deepest first: Trees M (ℓ), the pair tree (ℓ′), Trees B's four D = 8 trees (n).
+        let d = n.next_power_of_two().trailing_zeros() as usize;
+        let mut trees = vec![(d, l)];
+        if pairs {
+            trees.push((d, lp));
+        }
+        trees.extend([(3, n); 4]);
+        for s in 0..d {
+            let active: Vec<&(usize, usize)> = trees.iter().filter(|t| t.0 > s).collect();
+            let (k, k_prev) = (active.len(), trees.iter().filter(|t| t.0 + 1 > s).count());
+            let n_s = active.iter().map(|t| t.1).max().unwrap();
+            // Step 0's γ follows register Twist's values; step 3's follows Trees B's leaves; the others run with σ.
+            lg.add(&format!("Trees B+M lockstep step {s} gamma"), 1, k, 1, Some(0), s == 0 || k < k_prev);
+            lg.rounds(&format!("Trees B+M lockstep step {s} rounds"), 3, s + n_s);
+            lg.add(&format!("Trees B+M lockstep step {s} sigma"), 1, k, 1, Some(1), true);
+        }
+    } else if shared {
         lg.tree_group("Trees B", 8, 4, n);
     } else {
         lg.merge("WA", 2, n);
@@ -780,10 +803,23 @@ fn the_t_rule_transcription_matches_ledger_rv64imac_json() {
 /// Trees A groups, 30n + 62; against n shared rounds of loss 5 and their coefficients, 5n + 1; the RAM root γ, 1; the
 /// lockstep batch, 15n + 40) and, with M operations, by 6ℓ − 21 more (DL-M1's and DL-M2's 3ℓ rounds removed; RAM
 /// Twist's L = 20 address rounds at loss 3, +20; β, +1).
-fn shared_delta(n: usize, l: usize, ops: u16) -> u64 {
+fn shared_delta(n: usize, l: usize, ops: u16, lp: usize) -> u64 {
     // With M operations the batched Spartan (README 5.9.1 paragraph 6) removes 3ℓ + 53 more: the smaller instance's
-    // 4 + ℓ + 7 rounds of loss 3 and 10 of loss 2 and one ρ site, against β_F2's 1.
-    32 * n as u64 + 22 + if ops != 0 { 6 * l as u64 - 21 + 3 * l as u64 + 53 } else { 0 }
+    // 4 + ℓ + 7 rounds of loss 3 and 10 of loss 2 and one ρ site, against β_F2's 1; Trees M in lockstep with Trees B
+    // (paragraph 7) removes Trees M's γ, σ and s + ℓ rounds of Trees B's 3 steps (9ℓ + 15) and, with a pair tree, its γ
+    // and σ at every step, its s + ℓ′ rounds in Trees B's steps and min(s + ℓ, s + ℓ′) in the later ones.
+    if ops == 0 {
+        return 32 * n as u64 + 22;
+    }
+    let (n, l) = (n as u64, l as u64);
+    let d = n.next_power_of_two().trailing_zeros() as u64;
+    let pair = if lp != NO_TABLE {
+        let lp = lp as u64;
+        2 * d + (0..3).map(|s| 3 * (s + lp)).sum::<u64>() + (3..d).map(|s| 3 * (s + l.min(lp))).sum::<u64>()
+    } else {
+        0
+    };
+    32 * n + 22 + 6 * l - 21 + 3 * l + 53 + 9 * l + 15 + pair
 }
 
 /// The grinding rule at the head of every squeeze run over K: b = ⌈log2 L_run⌉ (so b = ⌈log2 L⌉ for a site alone in its
@@ -818,7 +854,7 @@ fn check_shared(n: usize, l: usize, ops: u16, lp: usize) {
     }
     check_grinding_rule(&want, &tag);
     let sigma = sigma_l(&want);
-    assert_eq!(sigma + shared_delta(n, l, ops), sigma_l(&ledger_pairs(n, l, ops, lp)), "{tag}: ΣL against the separate schedule");
+    assert_eq!(sigma + shared_delta(n, l, ops, lp), sigma_l(&ledger_pairs(n, l, ops, lp)), "{tag}: ΣL against the separate schedule");
     let multi = rs.iter().filter(|r| r.1 > 1).count();
     assert_eq!(multi, shared_runs(n, ops, lp, l), "{tag}: multi-site runs");
     let nonces = want.iter().filter(|s| s.grind > 0).count();
@@ -826,7 +862,7 @@ fn check_shared(n: usize, l: usize, ops: u16, lp: usize) {
     println!(
         "census shared n={n} l={l} lp={lp} ops={ops:#06x} narg_bytes={bytes} k_elements={elements} sites={} sigma_L={sigma} separate_sigma_L={} nonce_sites={nonces} grind_work={work} multi_site_runs={multi}",
         got.len(),
-        sigma + shared_delta(n, l, ops)
+        sigma + shared_delta(n, l, ops, lp)
     );
 }
 
@@ -845,8 +881,10 @@ fn shared_runs(n: usize, ops: u16, lp: usize, l: usize) -> usize {
     }
     let d = n.next_power_of_two().trailing_zeros() as usize;
     // The batched Spartan has no run of the last F2^128 row challenge with λ (c_M is absorbed between): CPU Spartan's
-    // and M-Spartan's runs are gone.
-    14 + d - 1 + if lp != NO_TABLE { d - 1 + (l + 3 <= n) as usize } else { 0 }
+    // and M-Spartan's runs are gone. The Trees B + M lockstep has σ–γ runs into every step but step 3 (Trees B's leaves
+    // open there), d − 2, replacing Trees B's 2 and Trees M's (and the pair tree's) d − 1; DL-B's κ_4 runs with register
+    // Twist's γ instead of Trees M's first (with a pair table e_p comes between, as before).
+    10 + d + if lp != NO_TABLE { (l + 3 <= n) as usize } else { 0 }
 }
 
 #[test]
@@ -892,7 +930,7 @@ fn the_shared_ledger_meets_the_delta_and_the_grinding_rule() {
             let rs = runs(&lg);
             assert!(rs.iter().all(|&(i, _, loss, gate)| within_target(lg[i].field, loss, gate)), "{tag}");
             check_grinding_rule(&lg, &tag);
-            assert_eq!(sigma_l(&lg) + shared_delta(n, l, ops), sigma_l(&sep), "{tag}");
+            assert_eq!(sigma_l(&lg) + shared_delta(n, l, ops, lp), sigma_l(&sep), "{tag}");
             assert_eq!(rs.iter().filter(|r| r.1 > 1).count(), shared_runs(n, ops, lp, l), "{tag}");
         }
     }
