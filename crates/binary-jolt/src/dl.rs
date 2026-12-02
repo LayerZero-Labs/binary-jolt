@@ -399,7 +399,7 @@ pub fn prove_broadcast_on<P: ProverTr>(
 /// Jolt (specs/binary-jolt/jolt/J6-ram.md J6.3): DL-A's two virtual-defined columns that are **not** z
 /// blocks, acc_ld = memory_access·rom.ld and acc_st = memory_access·rom.store, as width-1 broadcast blocks (guard
 /// memory_access, source the ROM bit). Their sources are already DL-A's (memory_access is ramaddr's guard, rom0 a
-/// source of the adder bits), so no source column and no κ site is added (J13.3). `base` is unused (no z block).
+/// source of the adder bits), so no source column and no κ site is added (J13.3).
 pub fn acc_blocks(c: &Circuit) -> Vec<Block> {
     let z = |name: &str| -> usize {
         let v = c.segments.get(name).unwrap_or_else(|| panic!("kind-1 circuit segment {name}"));
@@ -409,7 +409,7 @@ pub fn acc_blocks(c: &Circuit) -> Vec<Block> {
     let g = vec![z("c0.memory_access")];
     [(Segment::AccLd, "c0.rom.ld"), (Segment::AccSt, "c0.rom.store")]
         .into_iter()
-        .map(|(seg, rom)| Block { seg, base: usize::MAX, lw: 0, used: 1, terms: vec![(g.clone(), vec![vec![z(rom)]])], linear: vec![Vec::new()] })
+        .map(|(seg, rom)| Block { seg, lw: 0, used: 1, terms: vec![(g.clone(), vec![vec![z(rom)]])], linear: vec![Vec::new()] })
         .collect()
 }
 
@@ -430,7 +430,7 @@ pub fn broadcast_source_columns(c: &Circuit, map: &ColumnMap, segs: &[Segment]) 
 }
 
 /// The broadcast batch's tables (`width` values at 2^m positions after round 0) are stored after this many bound
-/// challenges ([`crate::sumcheck::ProductBatch::produce_with_bound_deep_live`]): 1 (2^(m-1) positions, half the
+/// challenges ([`crate::sumcheck::ProductBatch::produce_with_bound`]): 1 (2^(m-1) positions, half the
 /// positions) unless they would then exceed [`DEEP_TABLE_BYTES`], one more per halving needed, at most [`DEEP_MAX`].
 /// Each extra challenge costs one more pass over the planes; the proof bytes do not depend on it. Benchmarks can set it
 /// with BINARY_JOLT_DL_BATCH_DEPTH (clamped to the valid range).
@@ -713,16 +713,16 @@ fn broadcast_rounds<P: ProverTr + ?Sized>(tr: &mut P, planes: &Planes, blocks: &
                 eprintln!("[dl-batch] width={width} m={} depth={depth} stored_mib={}", n - 1, (width << (n - 1 - depth)) * 16 >> 20);
             }
             let (b, rs) = if products > np {
-                ProductBatch::produce_with_bound_deep_live(width, n - 1, insts, 1, bufs, 4, fill, finish, rows, tr, G_ROUND, 32 * tail.start..32 * tail.end, depth)?
+                ProductBatch::produce_with_bound(width, n - 1, insts, 1, bufs, 4, fill, finish, rows, tr, G_ROUND, 32 * tail.start..32 * tail.end, depth)?
             } else {
-                ProductBatch::produce_bound_deep_live(width, n - 1, insts, 1, bufs, rows, tr, G_ROUND, 32 * tail.start..32 * tail.end, depth)?
+                ProductBatch::produce_bound(width, n - 1, insts, 1, bufs, rows, tr, G_ROUND, 32 * tail.start..32 * tail.end, depth)?
             };
             rr.extend(rs);
             b
         } else if products > np {
             ProductBatch::produce_with(width, n - 1, insts, 1, bufs, 4, fill, finish)
         } else {
-            ProductBatch::produce(width, n - 1, insts, 1, bufs, rows)
+            ProductBatch::produce(width, n - 1, insts, 1, bufs, rows, 0..0)
         };
         drop(_prod);
         rr.extend(batch.prove_rounds(tr, G_ROUND)?);

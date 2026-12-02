@@ -465,44 +465,6 @@ impl Mul {
     }
 }
 
-/// dst[p] = src[2p] + r (src[2p] + src[2p + 1]) over raw tables (`dst.len()` outputs).
-#[cfg(not(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq")))]
-#[inline]
-pub fn fold_pairs(src: &[u128], dst: &mut [u128], r: K) {
-    assert!(src.len() >= 2 * dst.len());
-    let m = Mul::new(r);
-    for (p, o) in dst.iter_mut().enumerate() {
-        // SAFETY: 2p + 1 < src.len() (asserted), and `o` is a valid element of dst.
-        unsafe {
-            let x0 = V::load(src.as_ptr().add(2 * p));
-            let x1 = V::load(src.as_ptr().add(2 * p + 1));
-            x0.add(m.mul(x0.add(x1))).store(o);
-        }
-    }
-}
-
-/// `fold_pairs` four outputs per ZMM product.
-#[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
-#[inline]
-pub fn fold_pairs(src: &[u128], dst: &mut [u128], r: K) {
-    assert!(src.len() >= 2 * dst.len());
-    let m = Mul::new(r);
-    let m4 = Mul4::splat(&m);
-    let n4 = dst.len() & !3;
-    let (s, d) = (src.as_ptr(), dst.as_mut_ptr());
-    for p in (0..n4).step_by(4) {
-        // SAFETY: 2p + 7 < 2 dst.len() <= src.len(), and p + 3 < dst.len().
-        unsafe {
-            let (a, b) = (V4::load(s.add(2 * p)), V4::load(s.add(2 * p + 4)));
-            m4.fold(V4::evens(a, b), V4::odds(a, b)).store(d.add(p));
-        }
-    }
-    for p in n4..dst.len() {
-        // SAFETY: 2p + 1 < src.len() and p < dst.len().
-        unsafe { m.fold(V::load(s.add(2 * p)), V::load(s.add(2 * p + 1))).store(d.add(p)) };
-    }
-}
-
 /// dst[p] = src[2p] + r (src[2p] + src[2p + 1]) for p < n, four outputs per ZMM product, with
 /// non-temporal stores (fenced) when `nt`.
 ///
@@ -602,7 +564,7 @@ mod tests {
     use super::*;
     use crate::protocol::TestRng;
 
-    /// The four-lane kernels and the batched `weigh`, `fold_pairs` and `dot_strided` against `K`
+    /// The four-lane kernels and the batched `weigh`, `fold_pairs_raw` and `dot_strided` against `K`
     /// arithmetic, on lengths with and without a tail of fewer than four.
     #[test]
     fn four_lane_kernels_match_field_arithmetic() {
@@ -657,7 +619,8 @@ mod tests {
             let src: Vec<u128> = rng.ks(2 * len + 1).iter().map(|x| x.to_raw()).collect();
             let r = rng.k();
             let mut dst = vec![0u128; len];
-            fold_pairs(&src, &mut dst, r);
+            // SAFETY: src holds 2 len + 1 entries, dst len; they do not overlap.
+            unsafe { fold_pairs_raw(src.as_ptr(), dst.as_mut_ptr(), len, r, false) };
             for p in 0..len {
                 let (x0, x1) = (K::from_raw(src[2 * p]), K::from_raw(src[2 * p + 1]));
                 assert_eq!(K::from_raw(dst[p]), x0 + r * (x0 + x1));

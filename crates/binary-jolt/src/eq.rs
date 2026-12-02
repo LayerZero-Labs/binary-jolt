@@ -288,10 +288,6 @@ impl MultiByteTables {
         MultiByteTables { cols, chunks, shift, tab }
     }
 
-    pub fn cols(&self) -> usize {
-        self.cols
-    }
-
     /// Size of the tables in bytes.
     pub fn bytes(&self) -> usize {
         self.tab.len() * 8
@@ -375,18 +371,6 @@ impl MultiByteTables {
         }
         out
     }
-}
-
-#[inline]
-pub fn acc_zero() -> Acc {
-    Acc::default()
-}
-
-/// A zero vector written in parallel, so that first-touch page faults are spread over threads.
-pub fn par_zeros(len: usize) -> Vec<F128> {
-    let mut v = Vec::with_capacity(len);
-    v.par_extend(rayon::iter::repeat_n(F128::from_raw(0), len));
-    v
 }
 
 /// Make a scratch buffer `len` elements long (stale contents), reusing its pages when it is long
