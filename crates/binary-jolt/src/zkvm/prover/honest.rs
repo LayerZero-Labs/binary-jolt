@@ -51,8 +51,10 @@ pub fn run(record: &ProgramRecord, key: &ProgramKey, table: &TableJ, fixture: &F
     let (setup, window) = Setup::of(record, table, key.n_max)?;
     let regions = |panic| Masks::new(&window, panic);
     let trace_error = |why| Refusal { row: "S1", why };
-    let mut trace = super::guest_trace::GuestTrace::generate(record, fixture, table, 1usize << key.n_max).map_err(trace_error)?;
-    let (facts, run) = collect_run(&setup, table, regions, fixture, Some(&mut trace.reader().map_err(trace_error)?))?;
+    let trace =
+        super::guest_trace::GuestTrace::generate(record, fixture, table, 1usize << key.n_max)
+            .map_err(trace_error)?;
+    let (facts, run) = collect_run(&setup, table, regions, fixture, Some(&mut trace.reader()))?;
     trace.check_outcome(&facts).map_err(trace_error)?;
     let honest = HonestJ::from_run(facts, run);
     let params = ProofParams { n: honest.n, l_ram: honest.l_ram, l: honest.l, lp: honest.lp, bitz: opts.bitz, a_mode: 1, backend: opts.backend };

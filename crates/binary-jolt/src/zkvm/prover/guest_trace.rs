@@ -1,17 +1,15 @@
 //! Jolt executes each guest instruction once. Save the architectural values used by single-row
-//! instructions and the inline advice used by expanded instructions. Both witness passes read
-//! this private, temporary stream. Only one guest instruction's Jolt cycles reside in memory.
-use std::fs::File;
-use std::io::{BufRead, BufReader, BufWriter, ErrorKind, Seek};
+//! instructions and the inline advice used by expanded instructions, in memory, for both witness
+//! passes to read. Only one guest instruction's Jolt cycles reside in memory at a time; the saved
+//! trace takes 56 bytes per guest instruction, plus its advice, register writes and stores.
+use std::ops::Range;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
-use bincode::Options;
 use jolt_common::jolt_device::MemoryConfig;
 use jolt_inlines_fixtures as _;
 use jolt_riscv::RamAccess;
 use jolt_tracer::emulator::cpu::{AdviceTape, Cpu};
 use jolt_tracer::instruction::Cycle;
-use serde::{Deserialize, Serialize};
 
 use super::exec::{Unsat, CODE_BASE};
 use super::params::ProgramRecord;
@@ -22,32 +20,54 @@ use super::table::{
 use super::templates::inlines::{glv, lookup, InlineTemplate, Lookup, Origin};
 use crate::zkvm::jolt_eei::Fixture;
 
-/// A guest instruction, before translation to the circuit's row sequence.
-#[derive(Default, Serialize, Deserialize)]
-pub(super) struct GuestStep {
-    pub pc: u64,
+/// A guest instruction, before translation to the circuit's row sequence ([`TraceReader::advance`]
+/// has checked its PC).
+#[derive(Clone, Copy, Default)]
+pub(super) struct GuestStep<'a> {
     pub next: u64,
     pub reads: [u64; 2],
     pub write: u64,
-    pub advice: Vec<u64>,
-    pub appended: usize,
+    pub advice: &'a [u64],
     /// Register writes whose Jolt row survives lowering. A split row forwards its final result;
     /// Magnetar computes the newly introduced intermediate. Indexed by Magnetar template row.
-    pub writes: Vec<(usize, u64)>,
+    pub writes: &'a [(usize, u64)],
     /// Ordinary RAM stores. Device writes must use the proof's panic/termination semantics.
-    pub stores: Vec<(usize, u64, u64)>,
+    pub stores: &'a [(usize, u64, u64)],
+}
+
+/// A recorded guest instruction: its fixed fields and the lengths of its variable ones, which are
+/// stored in order in [`GuestTrace`]'s shared vectors.
+#[derive(Clone, Copy)]
+struct Recorded {
+    pc: u64,
+    next: u64,
+    reads: [u64; 2],
+    write: u64,
+    /// Bytes the instruction appended to the advice tape.
+    appended: u32,
+    advice: u32,
+    writes: u32,
+    stores: u32,
+}
+
+/// The variable fields of the instruction being traced.
+#[derive(Default)]
+struct Effects {
+    advice: Vec<u64>,
+    writes: Vec<(usize, u64)>,
+    stores: Vec<(usize, u64, u64)>,
 }
 
 pub(super) struct GuestTrace {
-    file: File,
-    steps: usize,
+    steps: Vec<Recorded>,
+    advice: Vec<u64>,
+    writes: Vec<(usize, u64)>,
+    stores: Vec<(usize, u64, u64)>,
     outputs: Vec<u8>,
     panic: bool,
     tape: Vec<u8>,
     initial_tape_len: usize,
 }
-
-const TRACE_BUFFER_BYTES: usize = 64 * 1024;
 
 impl GuestTrace {
     pub fn generate(
@@ -95,23 +115,23 @@ impl GuestTrace {
             &config,
             tape,
         );
-        let file = tempfile::tempfile().map_err(|e| format!("guest trace storage: {e}"))?;
-        let mut dst = BufWriter::with_capacity(TRACE_BUFFER_BYTES, file);
-        let mut steps = 0;
+        let mut trace = Self::empty(fixture.advice_tape.as_ref().map_or(0, Vec::len));
         let mut rows = Vec::new();
-        let mut step = GuestStep::default();
+        let mut effects = Effects::default();
+        // Only a direct row's operands and writeback are read; the others keep the last ones.
+        let (mut reads, mut write) = ([0u64; 2], 0u64);
         while !emu.get_cpu().has_stalled() {
-            if steps == max_steps {
+            if trace.steps.len() == max_steps {
                 return Err("guest trace exceeds the program's cycle bound".into());
             }
             let pc = emu.get_cpu().read_pc();
-            step.pc = pc
+            let pc_f = pc
                 .checked_sub(CODE_BASE)
                 .ok_or("guest PC below the code window")?;
-            if step.pc >= 1 << table.w_pc() || step.pc & 1 != 0 {
+            if pc_f >= 1 << table.w_pc() || pc_f & 1 != 0 {
                 return Err(format!("guest PC outside the program table: {pc:#x}"));
             }
-            let row = table.fetch(step.pc);
+            let row = table.fetch(pc_f);
             if row.flags & kflag::LIVE == 0 {
                 return Err(format!("non-live guest row at {pc:#x}"));
             }
@@ -122,7 +142,7 @@ impl GuestTrace {
             };
             let direct = direct_guest_row(row);
             if direct {
-                step.reads = [row.ra1, row.ra2].map(|r| emu.get_cpu().read_register(r) as u64);
+                reads = [row.ra1, row.ra2].map(|r| emu.get_cpu().read_register(r) as u64);
             }
             let tape_len = emu.get_cpu().advice_tape.len();
             rows.clear();
@@ -130,63 +150,99 @@ impl GuestTrace {
             if rows.is_empty() {
                 return Err(format!("Jolt produced no trace for instruction at {pc:#x}"));
             }
-            step.next = emu
+            let next = emu
                 .get_cpu()
                 .read_pc()
                 .checked_sub(CODE_BASE)
                 .ok_or("guest successor below code window")?;
             if direct {
-                step.write = emu.get_cpu().read_register(row.wd) as u64;
+                write = emu.get_cpu().read_register(row.wd) as u64;
             }
-            step.appended = emu.get_cpu().advice_tape.len() - tape_len;
-            step.advice.clear();
-            step.advice.extend(rows.iter().filter_map(|r| match r {
+            let appended = emu.get_cpu().advice_tape.len() - tape_len;
+            effects.advice.clear();
+            effects.advice.extend(rows.iter().filter_map(|r| match r {
                 Cycle::VirtualAdvice(c) => Some(c.instruction.advice),
                 _ => None,
             }));
-            step.writes.clear();
-            step.stores.clear();
+            effects.writes.clear();
+            effects.stores.clear();
             if let Some(template) = inline {
-                step.inline_effects(template, &rows)?;
+                effects.inline_effects(template, &rows)?;
             } else if row.pc4 & 1 != 0 || row.flags & kflag::STORE != 0 {
-                step.architectural_effects(table, emu.get_cpu(), &rows);
+                effects.architectural_effects(table, pc_f, emu.get_cpu(), &rows);
             }
-            bincode::DefaultOptions::new()
-                .serialize_into(&mut dst, &step)
-                .map_err(|e| format!("writing guest trace: {e}"))?;
-            steps += 1;
+            trace.record(pc_f, next, reads, write, appended, &effects)?;
         }
-        let tape = std::mem::take(&mut emu.get_mut_cpu().advice_tape).into_bytes();
+        trace.tape = std::mem::take(&mut emu.get_mut_cpu().advice_tape).into_bytes();
         let device = emu
             .get_cpu()
             .mmu
             .jolt_device
             .as_ref()
             .ok_or("guest device missing")?;
-        let file = dst
-            .into_inner()
-            .map_err(|e| format!("flushing guest trace: {e}"))?;
-        Ok(Self {
-            file,
-            steps,
-            outputs: device.outputs.clone(),
-            panic: device.panic,
-            tape,
-            initial_tape_len: fixture.advice_tape.as_ref().map_or(0, Vec::len),
-        })
+        trace.outputs = device.outputs.clone();
+        trace.panic = device.panic;
+        Ok(trace)
     }
 
-    pub fn reader(&mut self) -> Result<TraceReader<'_>, String> {
-        self.file
-            .rewind()
-            .map_err(|e| format!("rewinding guest trace: {e}"))?;
-        Ok(TraceReader {
-            input: BufReader::with_capacity(TRACE_BUFFER_BYTES, &self.file),
-            remaining: self.steps,
+    fn empty(initial_tape_len: usize) -> Self {
+        Self {
+            steps: Vec::new(),
+            advice: Vec::new(),
+            writes: Vec::new(),
+            stores: Vec::new(),
+            outputs: Vec::new(),
+            panic: false,
+            tape: Vec::new(),
+            initial_tape_len,
+        }
+    }
+
+    /// Append one traced instruction.
+    fn record(
+        &mut self,
+        pc: u64,
+        next: u64,
+        reads: [u64; 2],
+        write: u64,
+        appended: usize,
+        effects: &Effects,
+    ) -> Result<(), String> {
+        let len = |n: usize| {
+            u32::try_from(n).map_err(|_| {
+                format!(
+                    "guest instruction at {:#x}: a trace field exceeds 2^32 entries",
+                    CODE_BASE + pc
+                )
+            })
+        };
+        self.steps.push(Recorded {
+            pc,
+            next,
+            reads,
+            write,
+            appended: len(appended)?,
+            advice: len(effects.advice.len())?,
+            writes: len(effects.writes.len())?,
+            stores: len(effects.stores.len())?,
+        });
+        self.advice.extend_from_slice(&effects.advice);
+        self.writes.extend_from_slice(&effects.writes);
+        self.stores.extend_from_slice(&effects.stores);
+        Ok(())
+    }
+
+    pub fn reader(&self) -> TraceReader<'_> {
+        TraceReader {
+            trace: self,
+            next: 0,
+            advice_at: 0,
+            writes_at: 0,
+            stores_at: 0,
             tape: &self.tape[self.initial_tape_len..],
             appended: &[],
             step: GuestStep::default(),
-        })
+        }
     }
 
     pub fn check_outcome(&self, facts: &super::honest::RunFacts) -> Result<(), String> {
@@ -194,7 +250,7 @@ impl GuestTrace {
             .outputs
             .strip_prefix(self.outputs.as_slice())
             .is_some_and(|padding| padding.iter().all(|&b| b == 0));
-        if !same_output || self.panic != facts.panic || self.steps as u64 != facts.steps {
+        if !same_output || self.panic != facts.panic || self.steps.len() as u64 != facts.steps {
             return Err("Magnetar's adapted trace differs from Jolt's guest outcome".into());
         }
         Ok(())
@@ -236,12 +292,12 @@ pub(super) fn direct_guest_row(row: &RowJ) -> bool {
     row.pc4 & 1 == 0 && row.ra1 < 32 && row.ra2 < 32 && row.wd < 32
 }
 
-impl GuestStep {
+impl Effects {
     /// CSR, atomic and advice-load instructions have Magnetar-specific microcode. Inject
     /// the architectural result at its last destination write and the actual RAM store
     /// at the template's memory row. Intermediate cells belong to the circuit.
-    fn architectural_effects(&mut self, table: &TableJ, cpu: &Cpu, rows: &[Cycle]) {
-        let mut row = table.fetch(self.pc);
+    fn architectural_effects(&mut self, table: &TableJ, pc: u64, cpu: &Cpu, rows: &[Cycle]) {
+        let mut row = table.fetch(pc);
         let mut index = 0;
         let mut dest = None;
         let mut store = None;
@@ -305,44 +361,48 @@ impl GuestStep {
     }
 }
 
+/// A pass over a [`GuestTrace`], one guest instruction at a time.
 pub(super) struct TraceReader<'a> {
-    input: BufReader<&'a File>,
-    remaining: usize,
+    trace: &'a GuestTrace,
+    /// The next instruction, and where its advice, register writes and stores start.
+    next: usize,
+    advice_at: usize,
+    writes_at: usize,
+    stores_at: usize,
     tape: &'a [u8],
     pub appended: &'a [u8],
-    pub step: GuestStep,
+    pub step: GuestStep<'a>,
 }
 
-impl TraceReader<'_> {
+/// The next `len` entries after `*at`, advancing `*at` past them.
+fn take(at: &mut usize, len: u32) -> Range<usize> {
+    let range = *at..*at + len as usize;
+    *at = range.end;
+    range
+}
+
+impl<'a> TraceReader<'a> {
     pub fn advance(&mut self, pc: u64) -> Result<(), Unsat> {
-        if self.remaining == 0 {
-            return Err(Unsat::GuestTrace { pc_f: pc });
-        }
-        // Decode straight from the available bytes. At a buffer boundary, retry the
-        // spanning step on the reader, whose cursor still points to its beginning.
         let invalid = || Unsat::GuestTrace { pc_f: pc };
-        let buf = self.input.fill_buf().map_err(|_| invalid())?;
-        let mut tail = buf;
-        let options = bincode::DefaultOptions::new();
-        self.step = match options.deserialize_from(&mut tail) {
-            Ok(step) => {
-                let used = buf.len() - tail.len();
-                self.input.consume(used);
-                step
-            }
-            Err(e) if matches!(*e, bincode::ErrorKind::Io(ref e) if e.kind() == ErrorKind::UnexpectedEof) => {
-                options.deserialize_from(&mut self.input).map_err(|_| invalid())?
-            }
-            Err(_) => return Err(invalid()),
-        };
-        if self.step.pc != pc {
-            return Err(Unsat::GuestTrace { pc_f: pc });
-        }
+        let trace = self.trace;
+        let s = trace
+            .steps
+            .get(self.next)
+            .filter(|s| s.pc == pc)
+            .ok_or_else(invalid)?;
         (self.appended, self.tape) = self
             .tape
-            .split_at_checked(self.step.appended)
-            .ok_or(Unsat::GuestTrace { pc_f: pc })?;
-        self.remaining -= 1;
+            .split_at_checked(s.appended as usize)
+            .ok_or_else(invalid)?;
+        self.step = GuestStep {
+            next: s.next,
+            reads: s.reads,
+            write: s.write,
+            advice: &trace.advice[take(&mut self.advice_at, s.advice)],
+            writes: &trace.writes[take(&mut self.writes_at, s.writes)],
+            stores: &trace.stores[take(&mut self.stores_at, s.stores)],
+        };
+        self.next += 1;
         Ok(())
     }
 }
@@ -354,48 +414,53 @@ mod tests {
     use crate::zkvm::prover::testkit::honest::IntervalRegions;
 
     #[test]
-    fn replay_rewinds_after_reading_a_step_larger_than_the_buffer() {
-        let steps = [
-            GuestStep {
-                pc: 4,
+    fn each_pass_replays_every_step_with_its_own_fields() {
+        let effects = [
+            Effects {
                 advice: vec![42],
-                ..Default::default()
+                writes: vec![(0, 7)],
+                stores: Vec::new(),
             },
-            GuestStep {
-                pc: 12,
-                advice: vec![u64::MAX; TRACE_BUFFER_BYTES / 8 + 1],
-                appended: 2,
-                ..Default::default()
+            Effects {
+                advice: vec![u64::MAX; 1000],
+                writes: Vec::new(),
+                stores: vec![(1, 0x8000_0000, 5), (3, 0x8000_0008, 6)],
             },
-            GuestStep {
-                pc: 8,
-                appended: 1,
-                ..Default::default()
-            },
+            Effects::default(),
         ];
-        let mut writer = BufWriter::new(tempfile::tempfile().unwrap());
-        for step in &steps {
-            bincode::DefaultOptions::new()
-                .serialize_into(&mut writer, step)
-                .unwrap();
+        // (pc, next, reads, write, bytes appended to the advice tape)
+        let fixed = [
+            (4, 12, [1, 2], 3, 0),
+            (12, 8, [4, 5], 6, 2),
+            (8, 8, [7, 8], 9, 1),
+        ];
+        let mut trace = GuestTrace::empty(1);
+        trace.tape = vec![9, 1, 2, 3];
+        for (&(pc, next, reads, write, appended), e) in fixed.iter().zip(&effects) {
+            trace.record(pc, next, reads, write, appended, e).unwrap();
         }
-        let mut trace = GuestTrace {
-            file: writer.into_inner().unwrap(),
-            steps: steps.len(),
-            outputs: Vec::new(),
-            panic: false,
-            tape: vec![9, 1, 2, 3],
-            initial_tape_len: 1,
-        };
         for _ in 0..2 {
-            let mut reader = trace.reader().unwrap();
-            for (step, appended) in steps.iter().zip([&[][..], &[1, 2], &[3]]) {
-                reader.advance(step.pc).unwrap();
-                assert_eq!(reader.step.advice, step.advice);
+            let mut reader = trace.reader();
+            for ((&(pc, next, reads, write, _), e), appended) in
+                fixed.iter().zip(&effects).zip([&[][..], &[1, 2], &[3]])
+            {
+                reader.advance(pc).unwrap();
+                let s = reader.step;
+                assert_eq!((s.next, s.reads, s.write), (next, reads, write));
+                assert_eq!(
+                    (s.advice, s.writes, s.stores),
+                    (&e.advice[..], &e.writes[..], &e.stores[..])
+                );
                 assert_eq!(reader.appended, appended);
             }
-            assert!(reader.advance(0).is_err());
+            assert!(reader.advance(8).is_err(), "past the last step");
         }
+        // Another PC than the recorded one, or an append past the tape's end, is a refusal.
+        assert!(trace.reader().advance(8).is_err());
+        trace.tape.truncate(2);
+        let mut reader = trace.reader();
+        reader.advance(4).unwrap();
+        assert!(reader.advance(12).is_err());
     }
 
     #[test]
@@ -426,14 +491,14 @@ mod tests {
                 l_range,
             };
             let reference = honest::run_with(&setup, &table, regions, &fixture).unwrap();
-            let mut trace = GuestTrace::generate(&record, &fixture, &table, 1 << 24).unwrap();
+            let trace = GuestTrace::generate(&record, &fixture, &table, 1 << 24).unwrap();
             let mut index = 0;
             let actual = honest::run_with_trace(
                 &setup,
                 &table,
                 regions,
                 &fixture,
-                Some(&mut trace.reader().unwrap()),
+                Some(&mut trace.reader()),
                 |row| {
                     assert_eq!(reference.run.cycles[index], row, "{name}, cycle {index}");
                     index += 1;
