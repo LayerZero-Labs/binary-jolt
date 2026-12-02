@@ -157,7 +157,7 @@ class Ledger(rv64m.Ledger):
 
 def single_shape(l, r1=BITZ_R1):
     """Design C (M16.2): the single table's BitZ shape with a pair table, t = min(bitz_t(l + 8, r1), max(8, l)),
-    s = l + 8 - t (mtable::product::single_bitz_params; BitZ: min(r1, max(8, l)))."""
+    s = l + 8 - t (mtable::product::table_bitz_params with pairs; BitZ: min(r1, max(8, l)))."""
     t = min(bitz_t(l + 8, r1), max(8, l))
     return t, l + 8 - t
 
@@ -429,7 +429,8 @@ def check_profile_range(classes, profiles=R1_RANGE):
     return checked, worst
 
 
-# Design C census configurations (n, l, P, lp) (crates/binary-jolt/tests/fs_census_rv64imac.rs): bignum-mul's op set with
+# Design C census configurations (n, l, P, lp) of crates/binary-jolt/tests/fs_census_rv64imac.rs (removed with the raw
+# RV64IMAC proof path): bignum-mul's op set with
 # every M operation paired (an all-padding single table), and the full set with single operations too.
 CENSUS_PAIRS = [(12, 8, 0x0009, 10), (12, 11, FULL, 9)]
 

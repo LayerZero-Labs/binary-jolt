@@ -768,7 +768,7 @@ Every prover message is then absorbed in order.
 
 There is no duplicated data.
 
-**Frontend size (informative).** Up to the PCS proof, the NARG string's K elements and grinding nonces are linear in n; the counts per configuration are fixed by the ledger ([fiat-shamir.md](fiat-shamir.md)) and cross-checked against the implementation by `crates/binary-jolt/tests/fs_census_rv64imac.rs`.
+**Frontend size (informative).** Up to the PCS proof, the NARG string's K elements and grinding nonces are linear in n; the counts per configuration are fixed by the ledger ([fiat-shamir.md](fiat-shamir.md)). `crates/binary-jolt/tests/fs_census_rv64imac.rs`, which cross-checked them against the implementation, was removed with the raw RV64IMAC proof path.
 
 ## 9. Retained binding requirements
 

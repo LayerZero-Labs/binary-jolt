@@ -325,8 +325,9 @@ only in Mosaic's n_G rounds (the ledger asserts it; the census asserts both n_G)
 Throughout: A's sites at v = 1 and the default BitZ rule (recorded in each case header with ℓ′, the program
 mode and the trusted-advice flag). Design C's own sites are the RV64IMAC protocol's verbatim, which the ledger asserts
 with and without A's sites (J13.4: grid (b), and grid (c) at ℓ′ ∈ {L_MIN, n}); other BitZ profiles change only the M
-stages' sites, which are the RV64IMAC protocol's verbatim and which its census covers. Each case lists its sites in
-serial stage order,
+stages' sites, which are the RV64IMAC protocol's verbatim and which its ledger checks for every admitted r₁
+(`ledger_rv64imac.py`; the RV64IMAC census that also covered them was removed with the raw RV64IMAC proof path).
+Each case lists its sites in serial stage order,
 and the census compares every field:
 - stage, role, challenge set, element count;
 - multiplicity (rounds), loss per round, degree, grind bits;

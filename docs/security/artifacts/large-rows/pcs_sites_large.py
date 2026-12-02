@@ -62,7 +62,7 @@ def site_ledger(probe, exact, catalogs):
             q = float(re.fullmatch(r"quantum=exact:([\d.]+)", t[2]).group(1))
             c = float(re.fullmatch(r"classical=>=([\d.]+)", t[4]).group(1))
             rows[int(t[1])]["exact"] = dict(quantum_bits=q, instance=t[3], classical_bits_at_least=c)
-    pins = open(os.path.join(ROOT, "crates", "binary-jolt", "src", "pcs_pins.rs")).read()
+    pins = open(os.path.join(ROOT, "crates", "binary-jolt", "src", "pcs", "pins.rs")).read()
     pinned = dict(re.findall(r'log_carriers: (\d+),.*?catalog_sha256: "(\w+)"', pins, re.S))
     out = {}
     for log, r in sorted(rows.items()):

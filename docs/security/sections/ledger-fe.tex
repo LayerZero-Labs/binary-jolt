@@ -12,10 +12,11 @@ margin $b-\log_2L\ge0$.
 
 \emph{Provenance and checks.} The ledger is generated from the base specification, with one
 grinding bit at every product-tree $\sigma$ (\texttt{G\_SIGMA}, \path{tree.rs:23,249,631}). A
-dynamic census of the verifier transcript (\path{tests/fs_census_rv64imac.rs}) gives, at $n=17,20,22,24$,
+dynamic census of the verifier transcript (\path{tests/fs_census_rv64imac.rs}, since removed with the raw RV64IMAC
+proof path) gave, at $n=17,20,22,24$,
 $771/873/941/1009$ challenge sites, $34n+162$ nonce sites, $\sum2^b=2708/3098/3390/3650$ and the
 16 multi-site runs (12 of gate 1, 1 of gate 2, 3 of gate 3), all equal to the ledger; it also
-counts $101n+1170$ $\K$ elements, i.e.\ a frontend NARG string of $46{,}932$ / $55{,}182$ /
+counted $101n+1170$ $\K$ elements, i.e.\ a frontend NARG string of $46{,}932$ / $55{,}182$ /
 $58{,}482$ bytes at $n=17/22/24$. The runs are also derived from recorded prover and verifier
 transcripts at every $n=17..24$: every challenge event is aligned with a ledger site (element
 counts equal) and the runs follow from the absorb/squeeze events, giving exactly the 16

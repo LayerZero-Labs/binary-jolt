@@ -152,9 +152,11 @@ into the commitment:
    The domain (`SlotGeometry::precommitment_domain`) is the backend id, the profile (rate, folds, PoW budget,
    derivation target, pinned phases), the row descriptor, the slot's carrier count and its role. It does not include
    the slot id, the layout, the trace size or any other slot, so one commitment of the program
-   C_P or of trusted advice C_T serves every proof that uses it (`w_c1_a_precommitment_serves_every_trace_size_and_layout`:
-   the same bytes verify under a 2^23-trace layout and a 2^24-trace layout with advice, and, under the uniform
-   rate-1/4 set, with the program at slot 3 and at slot 2). Which slot ids a parameter set admits is the set's rule:
+   C_P or of trusted advice C_T serves every proof that uses it (the removed test
+   `w_c1_a_precommitment_serves_every_trace_size_and_layout` checked that the same bytes verify under a 2^23-trace
+   layout and a 2^24-trace layout with advice, and, under the uniform rate-1/4 set, with the program at slot 3 and
+   at slot 2; `tests::per_role::per_role_two_proofs_from_one_precommitment_cache` still checks two proofs with
+   different traces of one size against one cached C_P and C_T). Which slot ids a parameter set admits is the set's rule:
    the per-role set admits J10.1's ids only (`validate_slots`).
 2. The commitment is `[0x58, role, L, R₀] ‖ root ‖ ã`. `decode` derives z again from the domain and the root.
 3. The seam's public absorb of `encode(c)` absorbs ã before any per-proof commitment and before the PIOP.
@@ -171,7 +173,8 @@ slot, of the same size as the per-proof commitment OOD (the static exports `j7w_
 only; the security ledger maps it to the precommitted slots, `docs/security/artifacts/ledger_jolt.py`). Outside that event at most one list member is consistent with ã, the committed witness is
 fixed when the commitment is (before any proof that uses it, so before the PIOP's first challenge), and the PIOP's
 sites are not multiplied by ℓ₀. ã is bound by the seam's absorb (a different ã changes every later challenge;
-`w_c1_precommitments_bind_their_ood_sample`), and a false ã fails the opening's claim 2, which the opening checks
+checked by the removed test `w_c1_precommitments_bind_their_ood_sample`; the verifier refuses a precommitment object
+whose OOD point is not its root's, `tests::a_precommitment_object_with_another_ood_point_is_refused`), and a false ã fails the opening's claim 2, which the opening checks
 with the ring-switch, batching and WHIR errors (Lemma O4″, the analysis's §10.4). The
 precommitment is tied to binary WHIR and to its role, row and profile: `decode` refuses another role, size or rate
 (the encoding names the role, not the slot id, so the same bytes serve the program at any slot id the parameter set
@@ -225,13 +228,18 @@ states what extraction takes from the model:
 switch r″ and λ with c = 2, per-round OOD and γ, query phases, final sumcheck), and the folds priced with BCGM26's
 line-MCA count (m + ½)^7·n²/(3ρ^(3/2)) at m = 20 (W-P2; DKT26's sharper count is not used); `Pcs::sites` lists every
 slot's sites in layout order and refuses a row with a site above 2^-128 per query. The export is
-`docs/security/artifacts/binary-whir/j7w_sites_<profile>.json` (both sets, 2^15..2^32). Checks against the live
-configuration:
+`docs/security/artifacts/binary-whir/j7w_sites_<profile>.json` (both sets, 2^15..2^32). The backend's library tests
+once checked the live configuration against:
 - the implementation ledger `docs/security/artifacts/binary-whir/impl_sites_ae1f1c054.json` (rate 1/4,
   2^23..2^31): every non-fold site row for row;
 - the review's independent tables (`docs/security/artifacts/binary-whir/dr_w_sites_b2ebe6c2a_r{2,4}_bcgm26_m20.json`,
   both sets, 2^15..2^32): geometry, every query phase and every fold;
-- the export file equals what the live configuration computes now.
+- the export file, which one of those tests also wrote.
+
+Those tests have been removed, and nothing in the code regenerates the export now. Two checks remain:
+`tests::every_certified_row_meets_128_bits` (every site of every certified row of both sets against the per-query
+target, with the least margin pinned) and `per_role_sites_match_the_imported_exports_field_by_field` (the per-role
+sites of [P 2^15, T 2^15, G 2^28] against the export's rate-1/16 2^15 row and rate-1/4 2^28 row, field by field).
 
 **Interactive sum (reported, not a gate).** The export's `interactive_error_log2` (Σ_s ε_s, before grinding) over the
 certified rows: rate 1/4, 2^-112.61 (2^15) .. 2^-111.43 (2^23) .. 2^-110.99 (2^32); rate 1/16, 2^-113.04 .. 2^-112.27.
@@ -251,7 +259,10 @@ wire as its four limbs. The protocol identity binds these descriptions and the �
 
 ## 6. Obligations → tests
 
-O1–O5 and m1–m3 are the analysis's obligations; W-* are the review's findings.
+O1–O5 and m1–m3 are the analysis's obligations; W-* are the review's findings. Most tests the table names were
+removed with the backend's library tests. Of those named, `tests::uncertified_geometries_are_refused`,
+`tests::every_certified_row_meets_128_bits`, `tests::every_hint_field_is_checked`,
+`tests::w_i1_the_closing_weight_fails_closed` and `pcs::conformance::openings` remain.
 
 | obligation (source) | test |
 |---|---|
@@ -263,7 +274,7 @@ O1–O5 and m1–m3 are the analysis's obligations; W-* are the review's finding
 | m2: c = 2 claims, live claim structure | `oracles::obligation_m2_the_live_claim_structure` (the configuration's OOD counts and folding PoW; c = 2 only through the site table's labels: the two claims themselves are built in `open_slot` / `verify_slot` and fixed by the transport schedule) |
 | m3: pinned schedule, drift refused | `oracles::obligation_m3_the_pin_is_enforced` |
 | m1/O5: per-site accounting, ledger from the live configuration | `tests::quarter_sites_equal_the_implementation_ledger`, `tests::every_certified_row_meets_128_bits` |
-| W-P1, W-P2, W-P3: rows for 2^15..2^32, folds by BCGM26, rate 1/16 pinned | `tests::sites_equal_the_deep_review_tables`, `tests::the_site_export_is_the_live_configuration` |
+| W-P1, W-P2, W-P3: rows for 2^15..2^32, folds by BCGM26, rate 1/16 pinned | removed: `tests::sites_equal_the_deep_review_tables`, `tests::the_site_export_is_the_live_configuration`; the remaining checks are in §4 |
 | W-C1: precommitted slots bind an OOD sample before the PIOP; slot-local, reusable across n and layouts | `tests::w_c1_precommitments_bind_their_ood_sample`, `tests::w_c1_a_precommitment_serves_every_trace_size_and_layout`, `tests::conformance_with_precommitted_slots` |
 | W-C2: every message absorbed before the next draw; the hint is Merkle data only | `tests::every_transcript_element_is_bound`, `tests::every_hint_field_is_checked`, `tests::the_transport_schedule_is_the_provers` |
 | W-C3: one opening per slot | `tests::conformance_with_precommitted_slots`, `tests::swapped_commitments_are_rejected` |

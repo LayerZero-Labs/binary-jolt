@@ -41,7 +41,7 @@ import ledger_rv64m as rv64m  # noqa: E402
 import ledger_bitz as bitz  # noqa: E402
 import ledger_rv64imac as rv64imac  # noqa: E402
 
-PINS = os.path.join(HERE, "..", "..", "..", "crates", "binary-jolt", "src", "pcs_pins.rs")
+PINS = os.path.join(HERE, "..", "..", "..", "crates", "binary-jolt", "src", "pcs", "pins.rs")
 # (workload, n, l, P, lp) of the large-n campaign (classic k = 25, 26, 27).
 CAMPAIGN = [("arithmetic-3690000", 25, 0, 0x0000, 0), ("divrem-208000", 24, 22, 0x1FF6, 0),
             ("bignum-mul-230000", 25, 8, 0x0009, 23),

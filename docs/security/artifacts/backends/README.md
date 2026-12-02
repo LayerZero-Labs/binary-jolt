@@ -7,19 +7,23 @@ them. `ledger-jolt.json` records each file's SHA-256 (`backend_sources`).
 
 | File | Source |
 |---|---|
-| `whir/j7w_sites_r2-k6-d4-f4-pow16-b129.json` | binary WHIR at rate 1/4, `CERTIFIED_LOGS = 15..=32`: the export `tests::the_site_export_is_the_live_configuration` writes; the same bytes as `docs/security/artifacts/binary-whir/j7w_sites_r2-k6-d4-f4-pow16-b129.json` |
+| `whir/j7w_sites_r2-k6-d4-f4-pow16-b129.json` | binary WHIR at rate 1/4, `CERTIFIED_LOGS = 15..=32`: the export of a backend test that has since been removed (see `binary-whir/README.md`; nothing in the code regenerates it now); the same bytes as `docs/security/artifacts/binary-whir/j7w_sites_r2-k6-d4-f4-pow16-b129.json` |
 | `whir/j7w_sites_r4-k6-d4-f4-pow16-b129.json` | the same, rate 1/16 |
 | `flock/flock-slim.json` | `e2e_bench --pcs-sites --pcs flock-slim --logs 15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31` (`--logs` takes a comma list): per-proof and precommitted rows, with the per-squeeze-run export (`runs` per site, `run_grind_bits` per row; transport PoW 8) |
 | `flock/flock-fast.json` | the same, `flock-fast` |
 | `flock/flock-ud.json` | the same, `flock-ud` (P-UD) |
 | `flock/flock-sites-check.log` | the site checker's run on those exports: 102 rows equal to the configuration and pinned, every squeeze run >= 129 bits |
 
-Regenerating the flock exports from the current code gives the same bytes for flock-slim and flock-fast. flock-ud
-differs only at 2^31, in both the per-proof and the precommitted row, by 1 ULP in `interactive_error_log2`
-(-110.46135969967938 imported, -110.46135969967936 regenerated) and in one site's `error_log2` (-113.40341803317138,
--113.40341803317136); every site, multiplicity, grinding, run and descriptor is identical. The ledger reads the
-imports, so it is unaffected. A deterministic f64 summation order in the export, or a check at a stated tolerance,
-would remove the difference.
+Regenerating the flock exports from the current code with the command above does not give the same bytes. In every
+row of all three profiles the run membership differs (`runs` per site, `run_grind_bits` per row): the live schedule
+draws each "consistency glue into level k" site and the first round of level k's folds in one squeeze run, which the
+imported exports list as two runs (flock-slim's per-proof 2^20 row: 43 runs imported, 40 regenerated). Every site,
+multiplicity, grinding and descriptor is otherwise identical, except that flock-ud's two 2^31 rows (per-proof and
+precommitted) differ by 1 ULP in `interactive_error_log2` (-110.46135969967938 imported, -110.46135969967936
+regenerated) and in one site's `error_log2` (-113.40341803317138, -113.40341803317136). The ledger reads the imports.
+Its run check (`ledger_jolt.check_rows`) also passes on the regenerated exports, with the same least run margin per
+profile to six decimals (flock-slim 1.115835 bits, flock-fast 1.101168, flock-ud 1.000000). A deterministic f64
+summation order in the export, or a check at a stated tolerance, would remove the ULP difference.
 
 **Re-export with the shipped references.** The two WHIR files were re-exported with each site's `reference`
 pointing at the shipped analysis (`docs/notes/binary-whir-adaptation.md`): the folds now cite "binary-whir-adaptation
@@ -28,8 +32,9 @@ pointing at the shipped analysis (`docs/notes/binary-whir-adaptation.md`): the f
 
 WHIR's export lists per-proof slots; a precommitted slot's table is the same row with its first site, the commitment
 OOD, read as the precommitment OOD (the same loss comb2(l0)·mu0 and set, the point from the slot-local domain and
-the root: `sites.rs` `slot_sites(g, precommitted = true)`; `tests::w_c1_precommitments_bind_their_ood_sample`,
-`tests::w_c1_a_precommitment_serves_every_trace_size_and_layout`). The slot-local domain changes no site.
+the root: `sites.rs` `slot_sites(g, precommitted = true)`; `tests::a_precommitment_object_with_another_ood_point_is_refused`
+refuses a precommitment whose OOD point is not its root's; the two `w_c1_*` tests that checked the binding and the
+reuse have been removed). The slot-local domain changes no site.
 
 `whir/whir-r-first-sites.json` holds the two forms of a WHIR row's first site, as `sites.rs` gives them: a per-proof
 slot's commitment OOD (`REF_OOD0`) and a precommitted slot's precommitment OOD (`REF_PRE`), role and reference.

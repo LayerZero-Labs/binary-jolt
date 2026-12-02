@@ -85,7 +85,7 @@ NOBITS sections (`.bss`) and every other byte read 0. program_size = (the larges
 `RAM_START`, NOBITS included) - `RAM_START`. The **text** [text_start, text_end) is the hull of the loaded sections
 with SHF_EXECINSTR. Jolt refuses the ELF, and so does binary-jolt's preprocessing (J14), if a nonzero parcel of its
 executable sections does not decode (`image::decode_sweep`, `When::Load`). binary-jolt also refuses an ELF that defines a
-nonzero `tohost` symbol (`image::tohost`, as J2 does): Jolt's tracer does not refuse it but runs it in riscv-tests
+nonzero `tohost` symbol (`image::tohost`): Jolt's tracer does not refuse it but runs it in riscv-tests
 mode, with a warning and its memory sized to the test capacity instead of the layout
 (`jolt:tracer/src/emulator/mod.rs:219-234`); this is a binary-jolt admission restriction (J18).
 

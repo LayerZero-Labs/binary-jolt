@@ -215,7 +215,8 @@ deliberately use the cells it reserves.
   the historical RV64IMAC protocol).
 - **Fields** (J9.2's register-field rule covers the rest). A template M row (`rv64.mul`, `mulhu`, `mulw`
   and muli's `MUL rd, rs1, rd`) is exactly the M extension's `rom::m_row` (M2): ra1 = rs2, ra2 = rs1, wd = rd, use_imm = 1,
-  imm = 2^64 - 1, mode 0, `mop` one-hot at the operation's bit and `mop` = 0 when rd = x0 (`rom::check_p2`). A
+  imm = 2^64 - 1, mode 0, `mop` one-hot at the operation's bit and `mop` = 0 when rd = x0 (`templates::inlines::lower`; `table::premises::check` refuses a `mop` that is not
+  one-hot or 0 on any row, J9.2's P2J). A
   template SRAI row (here and J12.1's AdviceL*) has imm = s, the shift amount, not RV64's I-immediate 0x400 + s, with
   ra1 = rs1, ra2 = 0, wd = rd, use_imm = 1, q_kind = 1 ≪ 2 and mode SHIFT (an SLLI, SRLI or SRLIW I-immediate is its
   amount already).

@@ -122,7 +122,7 @@ words).
 only where a jump could land (inside another instruction) also takes odd rows. An image is in A mode 1's domain iff
 it has at most 2^14 words and its A parcels need at most 2^15 odd rows (`halfword::odd_rows_needed(words) ≤ 2^15`);
 every image of at most 2^14 words is in A mode 0's. Prover and verifier evaluate this rule (`halfword::check_domain`,
-through `Rom::admit`) on the statement's image and A mode before anything is proved, and reject an image outside the
+through `Rom::admit`; both removed with raw-image execution) on the statement's image and A mode before anything is proved, and reject an image outside the
 domain as a typed parameter error, never a panic. Real images are far inside it (the benchmark ROMs need 0 odd
 rows, the atomics guest 96; random data about one phantom A parcel per ~1500 even PCs).
 
@@ -156,12 +156,14 @@ sequence entries.
 **Premises.** Prover and verifier build the same table from the public image and A mode, and
 `Rom::halfword(words, A mode)` (`Rom::rv64imc` for A mode 0, `Rom::rv64imac` for A mode 1) checks every premise on
 every row, fail closed: P1 (`b_cases_exclusive`) and P2–P5 (`halfword::check`). Like P1 and P2 they are properties
-of the public ROM compiler, enforced on every accepted run; the refinement argument (C4, C5) cites them.
+of the public ROM compiler, enforced on every accepted run; the refinement argument (C4, C5) cites them. These
+builders were removed with raw-image execution; Jolt's table builder checks Jolt's premises
+([J9.2](jolt/J9-program.md): `table::premises::check`).
 - **P1** (every row): br_eq·use_imm = 0.
 - **P2** ([the M extension](rv64m.md) M2, on the halfword table): `mop` is one-hot over the 13 operations or 0; a 32-bit M parcel at an
   even PC compiles to its M row; no other row (no odd row) is an M row.
-- **P2′ (store selector).** Every row's `q_st` is below 16; `Rom::halfword` refuses a table that breaks it, and
-  Shout's verifier relies on it for the selector column's width.
+- **P2′ (store selector).** Every row's `q_st` is below 16; `Rom::halfword` refuses a table that breaks it (in Jolt,
+  `table::premises::check`), and Shout's verifier relies on it for the selector column's width.
 - **P3 (even rows).** On every even row: pc4 = pc + len(parcel at pc), unless pc4 is odd, in which case the parcel
   is 32-bit and the row is a sequence entry (P4); every static control target is even, on every row whose target the
   circuit can take (any of jump, br_eq, br_lt, br_inv set and jalr clear: the circuit's ctl = jump ⊕ br_inv ⊕
@@ -312,8 +314,9 @@ are unchanged.
   The M stages and design C add their claims (full operation set: 87 + n; with a pair table n more).
 - **Proof framing (README 8).** The base argument's framing with these values: one Z_b value per block, DL-C's 148
   source values, Shout's 16 and the register Twist's 6 address rounds (degree 2, 2 coefficients each), and the leaf
-  values of the 16-leaf Shout tree and the three 6-leaf register-address trees. The census checks the frontend's
-  bytes per configuration (`crates/binary-jolt/tests/fs_census_rv64imac.rs`); the PCS opening's size varies with the transcript.
+  values of the 16-leaf Shout tree and the three 6-leaf register-address trees. The census checked the frontend's
+  bytes per configuration (`crates/binary-jolt/tests/fs_census_rv64imac.rs`, removed with the raw RV64IMAC proof
+  path); the PCS opening's size varies with the transcript.
 
 ## C7. Fiat–Shamir sites
 
@@ -358,8 +361,9 @@ error is 2^-98.81; divrem's table (ℓ = 28, t = 23) sends 10,038 words, error 2
 **Per-query target.** `ledger_rv64imac.py` checks every site and every squeeze run (exactly, per challenge set, grinding
 counted) for P = 0 and every nonempty operation-set class, 9 ≤ n ≤ 32, 1 ≤ ℓ ≤ n − 1; for design C with the full set
 and {MUL, MULHU}, L_MIN ≤ ℓ ≤ n − 1, L_MIN ≤ ℓ′ ≤ n; and for every admitted r₁ (12..20, each with the t rule, so t up
-to 23) on the same ranges: 215,171,004 squeeze runs, none above 2^-128. `crates/binary-jolt/tests/fs_census_rv64imac.rs` transcribes the ledger (register address 6, Shout
-address 16, DL-C 23, Mosaic 72 and 87 + n) and checks the implemented verifier against it site by site.
+to 23) on the same ranges: 215,171,004 squeeze runs, none above 2^-128. `crates/binary-jolt/tests/fs_census_rv64imac.rs` transcribed the ledger (register address 6, Shout
+address 16, DL-C 23, Mosaic 72 and 87 + n) and checked the implemented verifier against it site by site; it was
+removed with the raw RV64IMAC proof path.
 
 ## C8. Parameter set, separator, statement, PCS
 
@@ -372,7 +376,7 @@ address 16, DL-C 23, Mosaic 72 and 87 + n) and checks the implemented verifier a
   under the other (C9). The binding is not needed for soundness: both A modes accept only true RV64IMAC statements
   (C4); it makes a mismatch fail early and explicitly, as the M operation set's binding does ([the M extension](rv64m.md) M15).
 - **Image domain.** Before anything is proved, prover and verifier run the same check on the statement's image
-  and A mode (`Rom::admit`: `halfword::check_domain`, then the table kind): at most 2^14 words, and under A mode 1
+  and A mode (`Rom::admit`: `halfword::check_domain`, then the table kind; removed with raw-image execution): at most 2^14 words, and under A mode 1
   `odd_rows_needed(words) ≤ 2^15`. Outside the domain the prover returns a typed error and the verifier rejects;
   neither panics.
 - **Separator.** `magnetar/rv64imac/1`. The program-image digest's input is the 2^14 image words; the spec version, the
@@ -408,15 +412,22 @@ executions against the independent reference oracle.
 
 Rust:
 - `Rom` builds the halfword table for every image of A mode 0 and every in-domain image of A mode 1, checks P1–P5,
-  and refuses out-of-domain images with a typed error in prover and verifier alike (`Rom::admit`).
+  and refuses out-of-domain images with a typed error in prover and verifier alike (`Rom::admit`). `Rom` was
+  removed with raw-image execution, and these tests before it.
 - Executor against `crates/binary-jolt/tests/data/vectors.json` regenerated by `crates/binary-jolt/tools/gen_vectors.py` (fetch = pc,
   `outside` records) and against the independent byte-level interpreter (`crates/binary-jolt/tests/imac_ref/`), with the granule
-  reservation.
+  reservation. The vectors file and the interpreter were removed with the raw RV64IMAC proof path;
+  `gen_vectors.py` remains, and no test reads its output.
 - End to end with the RV64IMAC protocol's artifacts: the rv64im benchmarks and rv64imc builds prove and verify at n = 22–24 under A
   mode 0; ACT4's self-checking ELFs (I, M, Zca, Zaamo, Zalrsc; `I-jal-00` as three ELFs) prove and verify, those with
   A instructions under A mode 1, with public output a0 = 1 (every Sail check passed); the census
   (`crates/binary-jolt/tests/fs_census_rv64imac.rs`, with `ledger-rv64imac.json`); the suite with `BINARY_JOLT_REQUIRE_ACT=1`.
-- **BitZ's t rule** (`bitz::profile_tests` T5, `bitz::tests`): `bitz_params`, `single_bitz_params` and `pair_bitz_params`
+  These end-to-end tests, the census and the suite were removed with the raw RV64IMAC proof path.
+- **BitZ's t rule.** One test remains: `bitz::profile_tests::t5_rule_shape_at_two_to_the_31_bits` (`--ignored`)
+  checks `bitz_params` at ℓ = 23 (t = 18, s = 13), that a stage proof at the rule's shape verifies and one at a
+  neighbouring shape of the same size is rejected by the stage verifier, and that a fold moved by q′ is rejected.
+  The other checks were removed (`bitz::tests` now holds only `post_grind_below_its_loss_is_refused`, and
+  `single_bitz_params` is now `table_bitz_params` with `pairs`): `bitz_params`, `single_bitz_params` and `pair_bitz_params`
   follow the rule for every ℓ and admitted r₁ and change no shape up to 2^(r₁ + 13) bits; a stage proof at the rule's
   shape verifies and one at a neighbouring shape of the same size is rejected by the stage verifier (at ℓ = 8, and at
   ℓ = 23, 2^31 bits, the first table the rule moves, with a fold moved by q′ rejected there too; `--ignored`); honest
@@ -425,21 +436,23 @@ Rust:
   the post-GKR check's final product, for pairs across the verifier's blocks; a claim with one row changed is
   rejected there too, for every row at t = 7; the verifier's row images (computed four at a time, never stored) equal
   the prover's; `RemQ` matches a long division on adversarial inputs, and the comb square-and-multiply, with its
-  window bound asserted in every build; the census transcription follows the rule to n = 32 and matches
-  `ledger-rv64imac.json`'s `t_rule` entries (`crates/binary-jolt/tests/fs_census_rv64imac.rs`).
-- Adversarial (C, `madv_c`): next.pc = pc + 4 on a compressed row and pc + 2 on a 32-bit row; fetching the
+  window bound asserted in every build; the census transcription followed the rule to n = 32 and matched
+  `ledger-rv64imac.json`'s `t_rule` entries (`crates/binary-jolt/tests/fs_census_rv64imac.rs`, removed with the raw
+  RV64IMAC proof path).
+- Adversarial (C, `madv_c`, removed with the raw RV64IMAC proof path): next.pc = pc + 4 on a compressed row and pc + 2 on a 32-bit row; fetching the
   neighbouring halfword's row; an odd PC; a JALR target with bit 0 set; a successor past the image; a jump to
   2 mod 4 accepted; and a witness built from a sibling image's table, whose row at one PC has
   the other length, checked against the claimed image's table, which only P3 and Shout can reject.
-- Adversarial (A, `madv_a`, under A mode 1): rd ≠ old on a swap row; a forged new value in the RAM increment; SC
+- Adversarial (A, `madv_a`, under A mode 1; removed with the raw RV64IMAC proof path): rd ≠ old on a swap row; a forged new value in the RAM increment; SC
   success without a reservation or with a forged x63; leaving a sequence early; guest code jumping into an odd row; a
   guest row writing x32+; a forged misaligned-AMO cause; `Rom` refusing tables that break P3, P4 or P5.
 - **A-mode separation, both directions.** An A mode 1 execution (one that runs a sequence) checked against the image's
   A mode 0 table is rejected, and an A mode 0 execution (an A word trapping as illegal) checked against the A mode 1
-  table is rejected. Both directions are runnable tests. By C4 the
-  separation is not a soundness requirement; it makes a mismatch fail early. Evidence: `madv_a` (an A mode 1 run against
-  the A mode 0 table is rejected by the load Router, the converse by Shout), `e2e_binding` (an A mode 0 proof
-  rejected under A mode 1), and every ACT4 self-checking proof rejected when verified under the other A mode.
+  table is rejected. Both directions were runnable tests on the raw proof path. By C4 the separation is not a
+  soundness requirement; it makes a mismatch fail early. Evidence, removed with the raw RV64IMAC proof path: `madv_a`
+  (an A mode 1 run against the A mode 0 table is rejected by the load Router, the converse by Shout), `e2e_binding`
+  (an A mode 0 proof rejected under A mode 1), and every ACT4 self-checking proof rejected when verified under the
+  other A mode.
 
 ## C10. A mode 1
 
@@ -448,7 +461,7 @@ A mode 1 is part of the protocol (release admission is a separate decision):
    aligned 8-byte granule; the templates implement it (LR tags `rs1 | 7` for both widths, one compare, SC.W and SC.D
    11 rows each), as do C1's reservation paragraph, C5's template and reservation lemmas, P4's x63 condition and
    eei.md.
-2. **Adversarial tests.** `madv_a` runs under A mode 1 (C9).
+2. **Adversarial tests.** `madv_a` ran under A mode 1 (C9); it was removed with the raw RV64IMAC proof path.
 
 Neither the circuit, the stages, the ledger nor the census depends on A: A is ROM rows. A mode 0 stays enabled: images
 without A instructions are proved under it.

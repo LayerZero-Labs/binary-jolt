@@ -79,7 +79,7 @@ Challenges drawn back to back with nothing absorbed between them (a 0-bit grindi
 
 Every other site is alone in its run, and the per-site rows below are the per-query rates. The interactive error (sum of losses) does not depend on how sites group into runs.
 
-**The seam.** The last frontend site is Mosaic's last high round (loss 2, 1 bit). The prover then sends v_G, which is absorbed, so that round's challenge is alone in its run and no frontend challenge shares a squeeze with the PCS: the PCS opening absorbs its own order-0 data and the binary statement before its first challenge (its sites are priced by its grinding plan, below). `crates/binary-jolt/tests/fs_census_rv64imac.rs` records the implemented verifier's sites, grinding checks and absorptions and checks these 16 runs (12 of gate 1, one of gate 2, three of gate 3) and no other.
+**The seam.** The last frontend site is Mosaic's last high round (loss 2, 1 bit). The prover then sends v_G, which is absorbed, so that round's challenge is alone in its run and no frontend challenge shares a squeeze with the PCS: the PCS opening absorbs its own order-0 data and the binary statement before its first challenge (its sites are priced by its grinding plan, below). `crates/binary-jolt/tests/fs_census_rv64imac.rs` recorded the implemented verifier's sites, grinding checks and absorptions and checked these 16 runs (12 of gate 1, one of gate 2, three of gate 3) and no other; it was removed with the raw RV64IMAC proof path.
 
 ## Sites
 
@@ -239,10 +239,10 @@ pair table adds, while ℓ ≤ n − 3, DL-M2's κ_4 with the row merge's γ; it
 The ledger is `docs/security/artifacts/ledger_rv64imac_shared.py` (`docs/security/artifacts/ledger-rv64imac-shared.json`),
 which imports `ledger_rv64imac.py` unchanged, re-orders and replaces its sites as above and checks the deltas, the run
 counts, the grinding rule and the per-query target for P = 0, every op-set class and design C, n = 9..32.
-`crates/binary-jolt/tests/fs_census_rv64imac.rs` records the implemented verifier under the shared schedule
-(`shared_cycles_census_matches_the_ledger`: RV64I, RV64IM op sets, with and without a pair table) and checks it site by
-site against its transcription and against the JSON's `census` list.
+`crates/binary-jolt/tests/fs_census_rv64imac.rs` recorded the implemented verifier under the shared schedule
+(`shared_cycles_census_matches_the_ledger`: RV64I, RV64IM op sets, with and without a pair table) and checked it site by
+site against its transcription and against the JSON's `census` list; it was removed with the raw RV64IMAC proof path.
 
 ## Grinding cost
 
-The expected prover work is Σ 2^b over all sites with b ≥ 1. With the sites above it is 2722, 3112, 3404 and 3664 hash calls at n = 17, 20, 22 and 24. There are 34n + 166 sites with b ≥ 1 (914 at n = 22), including the 17 product-tree σ sites (1 bit each). The verifier checks every nonce. `crates/binary-jolt/tests/fs_census_rv64imac.rs` counts both from the implemented verifier (`FS_CENSUS_NL` selects further (n, ℓ) shapes).
+The expected prover work is Σ 2^b over all sites with b ≥ 1. With the sites above it is 2722, 3112, 3404 and 3664 hash calls at n = 17, 20, 22 and 24. There are 34n + 166 sites with b ≥ 1 (914 at n = 22), including the 17 product-tree σ sites (1 bit each). The verifier checks every nonce. `crates/binary-jolt/tests/fs_census_rv64imac.rs` counted both from the implemented verifier (`FS_CENSUS_NL` selected further (n, ℓ) shapes); it was removed with the raw RV64IMAC proof path.
