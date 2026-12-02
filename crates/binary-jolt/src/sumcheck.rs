@@ -4,6 +4,7 @@ mod batch;
 mod dense;
 mod passes;
 mod rows;
+pub mod tail;
 
 pub use batch::{gruen_round, ProductBatch, ProductInst};
 pub use dense::{dense_product_rounds, fold_in_place, GruenClaim};

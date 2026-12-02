@@ -551,7 +551,7 @@ where
             .enumerate()
             .map(|(t, &(j, _, q))| {
                 let x = cells.iter().fold(zero(), |acc, (_, _, ra, val)| acc + ra[t] * val[q]);
-                let v = crate::eq::hole_mass(&e[j], live..pairs) * x;
+                let v = crate::sumcheck::tail::hole_mass(&e[j], live..pairs) * x;
                 [v, if s1 { v } else { zero() }, zero()]
             })
             .collect()
@@ -1218,7 +1218,7 @@ fn address_mles<const C: usize>(trace: &Trace<C>, r: &[K]) -> [Vec<K>; 3] {
         .reduce(|| vec![zero(); PORTS * C], add);
     let mut sums: [Vec<K>; 3] = std::array::from_fn(|s| acc[s * C..(s + 1) * C].to_vec());
     if live < hi.len() {
-        let (mass, a) = (crate::eq::hole_mass(&hi, live..hi.len()), trace.ports(trace.len() - 1));
+        let (mass, a) = (crate::sumcheck::tail::hole_mass(&hi, live..hi.len()), trace.ports(trace.len() - 1));
         for s in 0..PORTS {
             sums[s][a[s]] += mass;
         }

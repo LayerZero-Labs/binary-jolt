@@ -345,7 +345,7 @@ pub(super) fn addr_hists(trees: &[TreeLayer], ivars: usize, pairs: bool, tail: &
     // Per tree: pair bins (one per pair), or even and odd single bins (2 x 2^d).
     let bins: Vec<usize> = trees.iter().map(|tl| if pairs { tl.pairs.as_ref().expect("small alphabet").count() } else { 2 << tl.d }).collect();
     let init = || -> Vec<Vec<K>> { bins.iter().map(|&b| vec![zero(); b]).collect() };
-    let hole = crate::eq::hole_blocks(hi[0].len(), lo_len, tail);
+    let hole = crate::sumcheck::tail::hole_blocks(hi[0].len(), lo_len, tail);
     let mut hs = (0..hi[0].len())
         .into_par_iter()
         .with_min_len((1usize << 12).div_ceil(lo_len).max(1))
@@ -391,7 +391,7 @@ pub(super) fn addr_hists(trees: &[TreeLayer], ivars: usize, pairs: bool, tail: &
     if !hole.is_empty() {
         let j = tail.start;
         for (ti, tl) in trees.iter().enumerate() {
-            let mass = crate::eq::hole_mass(&hi[ti], hole.clone());
+            let mass = crate::sumcheck::tail::hole_mass(&hi[ti], hole.clone());
             let hst = &mut hs[ti];
             match (pairs, &tl.pairs) {
                 (true, Some(Pairs::Numbered { id, .. })) => hst[id[j] as usize] += mass,

@@ -51,7 +51,7 @@ pub struct PassTail<'a> {
 /// (pairs per block, the skipped blocks).
 pub(crate) fn pass_blocks(pairs: usize, tail: Option<&std::ops::Range<usize>>) -> (usize, std::ops::Range<usize>) {
     let lo_len = 1usize << (pairs.trailing_zeros() / 2);
-    (lo_len, tail.map_or(0..0, |t| crate::eq::hole_blocks(pairs / lo_len, lo_len, t)))
+    (lo_len, tail.map_or(0..0, |t| crate::sumcheck::tail::hole_blocks(pairs / lo_len, lo_len, t)))
 }
 
 /// out[i * comps + c] += (the eq mass of the blocks of `hole`) * tail value: the skipped pairs'
@@ -60,7 +60,7 @@ fn add_tail(out: &mut [K], hi: &[Vec<K>], comps: usize, hole: &std::ops::Range<u
     if let Some(t) = tail.filter(|_| !hole.is_empty()) {
         assert_eq!(t.vals.len(), out.len(), "tail values per instance and component");
         for (i, h) in hi.iter().enumerate() {
-            let mass = crate::eq::hole_mass(h, hole.clone());
+            let mass = crate::sumcheck::tail::hole_mass(h, hole.clone());
             for c in 0..comps {
                 out[i * comps + c] += mass * t.vals[i * comps + c];
             }
@@ -180,7 +180,7 @@ where
             .filter(|(h, _)| !hole.contains(h))
             .fold(init, body), width),
         BlockOrder::Independent => {
-            let active: Vec<_> = crate::eq::outside(blocks, &hole).collect();
+            let active: Vec<_> = crate::sumcheck::tail::outside(blocks, &hole).collect();
             let sums = active.into_par_iter().with_min_len(min_h).map(|h| (h, &mut [][..])).fold(init, body);
             sum_blocks(sums, width)
         }

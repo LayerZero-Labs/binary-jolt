@@ -114,8 +114,8 @@ fn inc_eval(rows: &impl Rows<StoreRow>, nu_t: &[K], nu_o: &[K], tail: &std::ops:
     let bytes = WordFold::new(&eq_table(nu_o));
     let lo_len = e_lo.len();
     // Padding-aware: the tail blocks add the tail row's Inc_ram times their eq mass.
-    let hole = crate::eq::hole_blocks(e_hi.len(), lo_len, tail);
-    let tail_inc = if hole.is_empty() { zero() } else { crate::eq::hole_mass(&e_hi, hole.clone()) * bytes.fold(rows.get(tail.start).inc_ram) };
+    let hole = crate::sumcheck::tail::hole_blocks(e_hi.len(), lo_len, tail);
+    let tail_inc = if hole.is_empty() { zero() } else { crate::sumcheck::tail::hole_mass(&e_hi, hole.clone()) * bytes.fold(rows.get(tail.start).inc_ram) };
     tail_inc
         + e_hi
             .par_iter()

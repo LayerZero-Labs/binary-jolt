@@ -550,7 +550,7 @@ trait Rounds: Sync {
     /// tail): two equal rows, weighted by the eq mass of their pairs.
     fn tail_message(&self, m: &CycleMajor, e: &[Vec<K>], s1: bool) -> Option<Vec<[K; 3]>> {
         let (pairs, row) = m.tail_pairs()?;
-        let w: Vec<K> = e.iter().map(|x| crate::eq::hole_mass(x, pairs.clone())).collect();
+        let w: Vec<K> = e.iter().map(|x| crate::sumcheck::tail::hole_mass(x, pairs.clone())).collect();
         Some(self.pair_message(&w, row, row, s1))
     }
 }

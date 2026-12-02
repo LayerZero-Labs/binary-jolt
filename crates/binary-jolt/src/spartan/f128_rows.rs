@@ -4,7 +4,8 @@
 
 use super::{f128_row_vars, kernels::TASK_BITS};
 use crate::circuit::Circuit;
-use crate::eq::{eq_table, eq_table_par, hole_blocks, hole_mass, Acc, ByteTables, Hole};
+use crate::eq::{eq_table, eq_table_par, Acc, ByteTables};
+use crate::sumcheck::tail::{hole_blocks, hole_mass, Hole};
 use crate::protocol::*;
 use crate::simd::{mul, Mul, Wide};
 #[cfg(not(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq")))]
@@ -498,7 +499,7 @@ impl F128Cycle {
         let m = 2 * e_lo.len();
         let h = self.t[0].len() / 2;
         for s in self.spare.iter_mut() {
-            crate::eq::reuse(s, h);
+            crate::pool::fit(s, h);
         }
         let hb = self.skip_blocks(m);
         let rm = Mul::new(r);

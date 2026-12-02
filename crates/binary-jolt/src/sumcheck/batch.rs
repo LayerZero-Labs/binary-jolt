@@ -2,7 +2,7 @@
 
 use super::passes::{eq_pass, eq_pass_tail, eq_pass_waves_tail, pass_blocks, PassTail};
 use super::rows::{fold_chain, fold_rows, fold_rows_in_place, streamed, streams, with_scratch};
-use crate::eq::Hole;
+use crate::sumcheck::tail::Hole;
 use crate::protocol::{eq1, gruen_coeffs, poly_eval, prove_round, zero, ProverTr, K};
 use crate::simd::{Wide, V};
 

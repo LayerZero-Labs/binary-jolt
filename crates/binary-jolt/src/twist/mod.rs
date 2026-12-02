@@ -689,7 +689,7 @@ pub(crate) fn halted_tail(len: usize, halted: impl Fn(usize) -> bool + Sync) -> 
     if crate::witness::dense_passes() {
         return len;
     }
-    crate::eq::run_start(len, halted)
+    crate::sumcheck::tail::run_start(len, halted)
 }
 
 /// Prover of the Val evaluation (README 5.6 step 2, 5.7 step 2), from batching onwards:

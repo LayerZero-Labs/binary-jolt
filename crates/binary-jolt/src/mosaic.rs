@@ -295,7 +295,7 @@ fn weighted_pairs(words: &[u128], hs: &[&[K]], tail: usize) -> Vec<([K; 128], [K
     if live < blocks {
         let last = words[words.len() - 1];
         for (eh, a) in e_hi.iter().zip(acc.chunks_exact_mut(256)) {
-            let mass = crate::eq::hole_mass(eh, live..blocks);
+            let mass = crate::sumcheck::tail::hole_mass(eh, live..blocks);
             for x in (0..128).filter(|&x| last >> x & 1 == 1) {
                 a[x] += mass;
                 a[128 + x] += mass;
@@ -325,7 +325,7 @@ fn region_tail(words: &[u128]) -> usize {
         return n;
     }
     let last = words[n - 1];
-    crate::eq::run_start(n, |i| words[i] == last)
+    crate::sumcheck::tail::run_start(n, |i| words[i] == last)
 }
 
 /// Padding-aware: each placed component's word range (start, end) of G and the start of its
@@ -524,8 +524,8 @@ fn product_rounds_holes<P: ProverTr + ?Sized>(
         claim = c0 + r * (c1 + r * c2);
         point.push(r);
         let half = len / 2;
-        crate::eq::reuse(&mut spare.0, half);
-        crate::eq::reuse(&mut spare.1, half);
+        crate::pool::fit(&mut spare.0, half);
+        crate::pool::fit(&mut spare.1, half);
         (c0, c2) = (zero(), zero());
         // The positions outside the holes, folded with the next message.
         let mut at = 0;
@@ -706,7 +706,7 @@ pub(crate) fn product_rounds_after<P: ProverTr + ?Sized>(
         }
         let half = len / 2;
         for s in spare.iter_mut() {
-            crate::eq::reuse(s, half);
+            crate::pool::fit(s, half);
         }
         let ([a, b], [sa, sb]) = (&cur, &mut spare);
         (c0, c2) = fold_msg(&a[..len], &b[..len], &mut sa[..half], &mut sb[..half], r);
@@ -823,7 +823,7 @@ pub(crate) fn product_rounds_tail<P: ProverTr + ?Sized>(
         let out = stored / 2;
         let next = if stored == len { half } else { tail_stored(out, half) };
         for s in spare.iter_mut() {
-            crate::eq::reuse(s, next);
+            crate::pool::fit(s, next);
         }
         let ([a, b], [sa, sb]) = (&cur, &mut spare);
         (c0, c2) = fold_msg(&a[..stored], &b[..stored], &mut sa[..out], &mut sb[..out], r);
