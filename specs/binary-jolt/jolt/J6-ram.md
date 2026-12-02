@@ -66,7 +66,7 @@ gap words, stack and heap included):
 **Lemma M0.** M0 is the entry state's memory as the tracer's loads see it, on every doubleword of W_L the region check
 lets a load read (J6.3).
 *Proof.* Inputs and advice: `JoltDevice::load` returns the string's byte or 0 past it (J5.4), the regions are those of
-J5.3. Image: `Machine::new` writes the loaded sections into zeroed RAM. Outputs: no bytes at entry, so 0. Panic and
+J5.3. Image: the tracer's `setup_program` writes the loaded sections into zeroed RAM. Outputs: no bytes at entry, so 0. Panic and
 termination: load-forbidden. Gap and beyond ⌈heap_end⌉₈: load-forbidden. Stack and heap: 0. ∎
 
 ## J6.3 The region check

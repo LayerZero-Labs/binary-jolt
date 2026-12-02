@@ -70,10 +70,10 @@ tracer never produces, may be provable, with the single exception of J2.2 ("The 
 
 The **Jolt EEI** E_J(Π) of a program Π (J14) is the partial transition system that Jolt's tracer at the pin, built
 with Jolt's full inline registry (`jolt-inlines/fixtures`, profile `RV64IMAC_JOLT_ALL_INLINES`: the 27 0x0B kinds of
-J11.1), implements for Π's ELF and `MemoryConfig`, as J2's executor reproduces it (`jolt_eei::machine::Machine::step`): an
+J11.1), implements for Π's ELF and `MemoryConfig` (`jolt_eei::reference` steps it per guest instruction): an
 architectural state σ = (pc, x1..x31, the reservation registers v32, v33, the six CSR registers v34..v39, RAM from
 `RAM_START` to the heap end, the I/O device below it, the advice tape and its read position), one step per guest
-instruction, and **no step** where the tracer panics (`jolt_eei::machine::Fault`). J5 states E_J normatively; J5.6
+instruction, and **no step** where the tracer panics (`jolt_eei::reference::Fault`). J5 states E_J normatively; J5.6
 lists the places where it **normalizes** the tracer (where the tracer's device is not a memory, or where Jolt's
 prover could not prove the tracer's run), each a completeness restriction, never a different successor state.
 
@@ -85,7 +85,7 @@ advice length) and a satisfying assignment of every Jolt relation:
    committed in the trusted slot) and an initial advice tape (prover-chosen; long enough that no advice read reaches
    its end, so every advice read is free, as in Jolt's proof) such that E_J(Π) with these inputs runs from the entry
    state **to the tracer's halt** (the first step that leaves the PC unchanged and would leave it unchanged again,
-   `jolt_eei::machine::Machine::step`, `stalled`), whose halting step is executed at one of the T = 2^n cycles,
+   `Cpu::tick`, `has_stalled`), whose halting step is executed at one of the T = 2^n cycles,
    without reaching a state with no step;
 2. the projection of the assignment onto the architectural state at instruction boundaries is that run, step for
    step (every register, CSR register, reservation and the PC equal; every RAM doubleword from `RAM_START` equal;
@@ -249,7 +249,7 @@ and the helper rows are ROM fields or virtual-defined columns.
 ### J3.5 New row kinds and modes (part C, J11, J12; used by A)
 
 C defines the mode ADVICE (no wv row: the written value is the prover's, within the
-range the tracer can produce: for AdviceL{B,H,W,D} the sign extension of 1, 2, 4 or 8 bytes, J2 `Machine::ext_exec`);
+range the tracer can produce: for AdviceL{B,H,W,D} the sign extension of 1, 2, 4 or 8 bytes);
 the mode ANDN (wv = xa ^ and); the shift-Router kinds 6 = ROTR and 7 = ROTRW (zero-extended; an amount >= 32 gives
 REV8W); the W bit `xr` (xa = rv1 ^ rv2); `VirtualHostIO` as a no-op row; and **asserts as ordinary branch rows to an
 unsatisfiable SINK target** (below code_base, so the transfer bound of J3.2 item 5 fails when the branch is taken):

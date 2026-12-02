@@ -11,7 +11,6 @@ const	src/prover/circuit.rs	CONSUMERS	["mosaic_cpu_without_U","mosaic_cpu_with_U
 const	src/prover/exec.rs	CODE_BASE	RAM_START	layout	J9.1: code_base = RAM_START (pc_F = pc - code_base)
 const	src/prover/exec.rs	PAGE	1<<PAGE_BITS	impl	J4x: the executor's window RAM is paged (4 KiB pages allocated on write); no protocol meaning
 const	src/prover/exec.rs	PAGE_BITS	12	impl	J4x: the executor's window RAM is paged (4 KiB pages allocated on write); no protocol meaning
-const	src/prover/guest_trace.rs	TRACE_BUFFER_BYTES	64*1024	impl	Buffered I/O capacity for the private guest trace. Records may span buffers.
 const	src/prover/mod.rs	COUNT	128	limit	J14.3: 128 register cells (J8.4)
 const	src/prover/mod.rs	JOLT_EEI_ID	1	encoding	J4.1: Jolt EEI byte in the parameter-set identity
 const	src/prover/mod.rs	FULL_MODE_MAX_IMAGE_WORDS	1<<13	limit	J14.1 Π7 (J9, J4 plan §5.1): mode 0 needs an image of <= 2^13 doublewords
@@ -178,3 +177,4 @@ const	src/prover/advice/forgery_tests.rs	VAL_EVAL	"Twist Val evaluation final id
 const	src/prover/advice/forgery_tests.rs	SLOT_MOSAIC	"slot Mosaic final check"	test	J7.5 and J10.4 advice forgery harness
 const	src/prover/advice/forgery_tests.rs	OPENING	"the PCS opening"	test	J7.5 and J10.4 advice forgery harness
 const	src/prover/templates/mod.rs	STANDARD_PROVIDERS	&[&inlines::Inlines,&virt::Virtual,&system::System,&traps::Traps,&atomic::Atomics]	impl	J9.2 guest code table template providers
+const	src/prover/guest_trace.rs	TRACE_BUFFER_BYTES	64*1024	impl	buffer size of the temporary guest-trace file; no protocol meaning

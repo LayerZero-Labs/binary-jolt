@@ -144,8 +144,7 @@ is not architectural state, in J2 or here. Hence:
   rename r3 → vr40 and a first-occurrence renaming of 40..47. The site gets M_k with x10 and x11 renamed; its x12 is
   never named.
 
-J2's executor keeps vr40 as the tracer does (`jolt_eei::machine`, `Machine::vr40`) and runs such a call with that
-pointer, so it is bit-exact here.
+The tracer keeps vr40 and runs such a call with that pointer.
 
 **Table rows.** Per-site instantiation adds Σ_sites (|M_k| - 1) sequence rows to Π's table (B's code-size
 parameter, J14). The sites are the live inline words of J11.1: instruction starts of the sweep, registered keys, not

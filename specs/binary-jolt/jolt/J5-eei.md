@@ -1,8 +1,7 @@
 # J5. The Jolt EEI
 
-The executable semantics is J2's executor (`crates/binary-jolt/src/jolt_eei/`), which matches Jolt's tracer at the pin
-at every step on the executor's test corpus (input fixtures and generated guests); every rule below
-cites the J2 function that implements it and the Jolt file it reproduces. `jolt:` paths are a16z/jolt at `44a878f0`.
+The executable semantics is Jolt's tracer at the pin (`crates/binary-jolt/src/jolt_eei/reference.rs` steps it per guest
+instruction); every rule below cites the Jolt file that implements it. `jolt:` paths are a16z/jolt at `44a878f0`.
 
 ## J5.1 Execution environment identifier
 
@@ -22,21 +21,20 @@ structured 32-bit words).
 (x0 = 0); v32, v33 the word and doubleword LR/SC reservations (J8.3); v34..v39 = mtvec, mscratch, mepc, mcause, mtval,
 mstatus, where v39 holds only MIE (bit 3) and MPIE (bit 7) (J8.1); RAM the doublewords from `RAM_START` to the heap
 end (J5.3); the device, i.e. the I/O block below `RAM_START` (inputs, advice, outputs, the panic flag); the runtime
-advice tape and its read position (J12). These are the fields of `jolt_eei::machine::Machine` (`pc`, `x`,
-`reservation`, `csr`, `ram`, `device`, `advice_tape`, `tape_at`) and of its state hash (`Machine::state_hash`).
+advice tape and its read position (J12). These are the tracer's `Cpu` state (`pc`, `x[1..40]`, the MMU's memory and
+`JoltDevice`, `advice_tape`).
 
-**Entry state** (`jolt_eei::Program::machine`, `Machine::new`; `jolt:tracer/src/emulator/mod.rs` `setup_program`):
+**Entry state** (`jolt_eei::Program::reference`; `jolt:tracer/src/emulator/mod.rs` `setup_program`):
 pc = the ELF's `e_entry`; every register, reservation and CSR register 0 (so mstatus reads 0x1800, J8.1); RAM holds the
 program image (J5.3) and 0 elsewhere; the device holds the statement's inputs and the two advice strings, no output,
 the panic flag clear; the tape holds the prover's initial tape, read position 0.
 
 **Step.** One step executes the instruction at pc, as one tick of Jolt's tracer (`jolt:tracer/src/emulator/cpu.rs`
-`Cpu::tick`; J2 `Machine::step`): RV64I, M and C as the unprivileged ISA (20240411); A, CSRs, traps as J8; customs
+`Cpu::tick`): RV64I, M and C as the unprivileged ISA (20240411); A, CSRs, traps as J8; customs
 and inlines as J12 and J11. The instruction is the one in the program image as loaded (J5.5 items 1 and 2).
 
 **Halt.** The tracer stops after the first step that leaves pc unchanged and would leave it unchanged again
-(`Cpu::tick`, `jolt:tracer/src/emulator/cpu.rs:570`: `stalled = pc == instruction_address && self_jump_repeats`;
-J2 `Machine::step`, `Machine::repeats`): for a JALR with rd = rs1 ≠ x0 the repeated step must land on pc again; for
+(`Cpu::tick`, `jolt:tracer/src/emulator/cpu.rs:570`: `stalled = pc == instruction_address && self_jump_repeats`): for a JALR with rd = rs1 ≠ x0 the repeated step must land on pc again; for
 every other instruction a step from pc to pc suffices. EBREAK is such a step (J8.5). The SDK exits through `j .`
 (J5.7).
 
@@ -93,12 +91,11 @@ mode, with a warning and its memory sized to the test capacity instead of the la
 
 ## J5.4 Memory accesses and the device
 
-Every guest access is to the aligned doubleword d containing its address a (`jolt_eei::machine`, module text):
+Every guest access is to the aligned doubleword d containing its address a:
 LH/LHU/SH need 2-byte, LW/LWU/SW 4-byte, LD/SD 8-byte alignment, and a narrow store reads, merges and writes back its
 whole doubleword. The tracer serves or refuses an access as follows (`jolt:tracer/src/emulator/mmu.rs`
 `address_fault`, `device_readable`, `unsupported_peripheral`; `jolt:tracer/src/emulator/memory.rs` `out_of_bounds`;
-`jolt:common/src/jolt_device.rs` `JoltDevice::load`, `JoltDevice::store`; J2 `Machine::peek`, `device_doubleword`,
-`store`):
+`jolt:common/src/jolt_device.rs` `JoltDevice::load`, `JoltDevice::store`):
 
 | Region of d | Load | Store |
 |---|---|---|
@@ -111,16 +108,14 @@ whole doubleword. The tracer serves or refuses an access as follows (`jolt:trace
 | [`RAM_START`, ⌈heap_end⌉₈) | RAM | RAM, except a doubleword d with stack_end <= d < stack_end + 128 (`StackCanary`) |
 | at or above ⌈heap_end⌉₈ | fault (`OutOfBounds`) | fault (`HeapOverflow`) |
 
-A misaligned access faults (`Fault::Misaligned`). The fetch reads the four bytes at pc from memory
-(`Machine::fetch_word`; Jolt's `Mmu::fetch_word`).
+A misaligned access faults. The fetch reads the four bytes at pc from memory (Jolt's `Mmu::fetch_word`).
 
 ## J5.5 Unsatisfiable by design
 
 The Jolt EEI has **no step** from a state where the tracer panics, and binary-jolt makes every such step unsatisfiable
-(J5.8). The list is `jolt_eei::machine::Fault`, which J2 states to be exhaustive ("every condition under which the
-tracer panics is a Fault, and there is no other fault"):
+(J5.8). The tracer panics exactly in these cases:
 
-| Fault (J2) | Mechanism in binary-jolt |
+| Tracer fault | Mechanism in binary-jolt |
 |---|---|
 | `Decode`: a word Jolt does not decode, an unsupported CSR, a reserved compressed parcel | at a sweep start of the text (J9.2) no such word of the admission image exists in an admitted ELF (where a non-whitelisted section overlaps the text, J5.3, the runtime word there can differ, and its row is then non-live): Jolt's `decode_elf` refuses the ELF at any swept parcel its decoder rejects, and so does binary-jolt (J5.3), among them field-inline opcodes (outside 0x0B/0x2B, feature-gated off at the pin), FENCE.I and invalid 0x5B words. Elsewhere (a PC that is not a sweep start, outside the text) the row at that PC is non-live (J3.2 item 1, J9): fetching it fails `fetch.live_slot`. An unsupported CSR, and an unregistered 0x0B/0x2B key, decode at admission and are refused by Jolt's expansion even in code that never runs; binary-jolt admits the program, gives the slot a non-live row and refuses only executing it (J18) |
 | `Fetch`: a fetch byte outside readable memory | the PC leaves the code window or reaches a non-live row (J9) |
@@ -236,15 +231,13 @@ cycle that executes s* to be < T, cycles counted in rows (J8, J11 and J12 give e
 
 ## J5.9 Tests
 
-- **Completeness oracle.** Every J2 corpus run (the input fixtures, the trapping guests, the generated guests that halt)
-  proves at J14's parameters, and its statement is J2's run: the outputs (J2's `Device::outputs`, trailing zero bytes
-  removed) and p (`Device::panic`) are the run's, and the proof's final words on W_o are J6.4's E (the outputs
-  zero-padded to s_out, the panic word p, the termination word 1 - p). J2's `Machine::io_digest` is not this
-  comparison: it hashes the I/O region as a load sees it, where the panic word reads the flag in every byte and the
-  termination word reads 0 (N1).
+- **Completeness oracle.** Every corpus run (the input fixtures, the trapping guests, the generated guests that halt)
+  proves at J14's parameters, and its statement is the tracer's run: the outputs (`JoltDevice::outputs`, trailing
+  zero bytes removed) and p (`JoltDevice::panic`) are the run's, and the proof's final words on W_o are J6.4's E (the
+  outputs zero-padded to s_out, the panic word p, the termination word 1 - p).
 - **Dead-code CSR**: an ELF with a CSRRW on an unsupported CSR (no virtual register) in code that never
   runs proves, and the same ELF with a run that executes it has no satisfying trace (the slot is non-live).
-- **Section order (J2):** `Image::parse` and `Machine::new` apply the loaded sections in header order (J5.3); a test ELF
+- **Section order:** `Image::parse` applies the loaded sections in header order (J5.3); a test ELF
   with two overlapping loaded sections in non-address header order gives the tracer's initial memory and table.
 - **Adversarial** (each rejected): a trap on any cycle (a misaligned load at T - 3; a live illegal row); a last cycle
   that is not a stall, or a stall on a JALR with rd = rs1; a trace that ends before the halt with the termination word
