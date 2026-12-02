@@ -33,7 +33,7 @@ pub(crate) mod sparse;
 mod val;
 mod word;
 
-pub(crate) use dense::{chunk_len, fold_table, Quadratic};
+pub(crate) use dense::{chunk_len, fold_table};
 #[cfg(test)]
 pub(crate) use val::prove_val_eval;
 pub use val::lt_eval;

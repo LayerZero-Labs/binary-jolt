@@ -3,9 +3,10 @@
 mod rows;
 mod trace;
 
-use super::sparse::{cycle_rounds, cycle_rounds_from, CycleMajor, Layout, Meta, MultiFold};
+use super::ram::{address_rounds, AddressTerms};
+use super::sparse::{cycle_rounds_from, CycleMajor, Layout, MultiFold};
 use super::{
-    prove_val_eval_tail, split_point, verify_val_eval, word_mle_multi, Phases, Quadratic, TwistOutput, ValEval, WordFold,
+    prove_val_eval_tail, split_point, verify_val_eval, word_mle_multi, Phases, TwistOutput, ValEval, WordFold,
     ADDRESS_LOSS, CYCLE_LOSS, GAMMA_LOSS, WORD_VARS,
 };
 use crate::circuit::Circuit;
@@ -17,7 +18,7 @@ use crate::protocol::{
 use crate::simd::{Wide, V};
 use rayon::prelude::*;
 use rows::{virtual_rounds, Rows};
-use trace::{mask_of, Trace, PORTS, WRITE};
+use trace::{Trace, PORTS, WRITE};
 pub use trace::RegisterColumns;
 
 /// Jolt (jolt.md J8.4): 128 cells, 7-bit addresses; every cell starts at 0 (M0 = 0).
@@ -110,6 +111,11 @@ impl<'a> Plan<'a> {
             p.values.push(c.value);
             p.used[port] = true;
         }
+        // The stage's shapes: Spartan's claims and the store Router's, and the M Router's when the image has M
+        // instructions; each at its own (value, cycle) point.
+        if !matches!((p.terms.len(), p.value.len()), (2, 2) | (3, 3)) {
+            return Err(Error::Reject("register Twist claim shape"));
+        }
         Ok(p)
     }
 
@@ -168,8 +174,7 @@ fn extra_with_sums(f: &WordFold, inc: &[u64], tau: &[K], live: usize) -> (Vec<K>
     (x, sums)
 }
 
-/// Run the cycle rounds with the first `virt` built from the trace, for the shapes with a
-/// specialized row builder; `None` otherwise.
+/// Run the cycle rounds with the first `virt` built from the trace.
 #[allow(clippy::too_many_arguments)]
 fn rounds_from_trace<P: ProverTr + ?Sized>(
     tr: &mut P,
@@ -179,23 +184,23 @@ fn rounds_from_trace<P: ProverTr + ?Sized>(
     lay: &Layout,
     cycle: &[&[K]],
     scale: &[K],
-    extras: &mut Extras,
+    extras: Extras,
     first: Vec<(K, K)>,
-    claims: &mut Vec<K>,
+    claims: Vec<K>,
     virt: usize,
-) -> Option<(Vec<K>, CycleMajor)> {
+) -> (Vec<K>, CycleMajor) {
     macro_rules! shapes {
-        ($(($nt:literal, $nq:literal)),*) => {
-            match (comb.len(), lay.folds.len()) {
-                $(($nt, $nq) => {
-                    let rows = Rows::<$nt, $nq> { trace, comb: comb.try_into().unwrap(), mf };
-                    Some(cycle_rounds_from(tr, &rows, virt, lay.stride(), lay, cycle, scale, std::mem::take(extras), Some(first), Some(std::mem::take(claims)), grind_bits(CYCLE_LOSS)))
+        ($($n:literal),*) => {
+            match comb.len() {
+                $($n => {
+                    let rows = Rows::<$n, $n> { trace, comb: comb.try_into().unwrap(), mf };
+                    cycle_rounds_from(tr, &rows, virt, lay.stride(), lay, cycle, scale, extras, Some(first), Some(claims), grind_bits(CYCLE_LOSS))
                 })*
-                _ => None,
+                _ => unreachable!("Plan admits two shapes"),
             }
         };
     }
-    shapes!((1, 1), (2, 2), (3, 3), (4, 4), (4, 3), (6, 6))
+    shapes!(2, 3)
 }
 
 /// [RA1, RA2, WA](k, r) for every cell k: bucketed sums of eq(r, t). Padding-aware: the blocks of
@@ -279,6 +284,13 @@ pub fn prove_bits<P: ProverTr + ?Sized>(tr: &mut P, bits: [Vec<usize>; 3], trace
     prove_file(tr, Bits::of(bits)?, trace, inputs)
 }
 
+/// The address rounds over the 128 cells of the S slot tables `slots`; returns r_k and the slots there.
+fn cell_rounds<P: ProverTr + ?Sized, const S: usize>(tr: &mut P, slots: &[Vec<K>], terms: &AddressTerms) -> (Vec<K>, Vec<K>) {
+    let entries = (0..CELLS).map(|k| (k as u64, std::array::from_fn(|s| slots[s][k]))).collect();
+    let (r_k, fin) = address_rounds::<P, S>(tr, entries, LOG_CELLS, terms, grind_bits(ADDRESS_LOSS));
+    (r_k, fin.to_vec())
+}
+
 fn prove_file<P: ProverTr + ?Sized>(tr: &mut P, bits: Bits, columns: RegisterColumns<'_>, inputs: &[Claim]) -> Result<RegOut> {
     if columns.ports.len() != columns.len() {
         return Err(Error::Witness("register Twist: ports and Inc_reg of different lengths"));
@@ -313,10 +325,8 @@ fn prove_file<P: ProverTr + ?Sized>(tr: &mut P, bits: Bits, columns: RegisterCol
     ph.mark("trace");
     let mf = MultiFold::new(&lay.folds);
     // Dense increment terms: per cycle point with writes, sum_{Wv claims there} gamma_i Inc_{o_i}(t)
-    // (sum_k WA(k, t) = 1).
-    // The first-round sums are computed here for every path; the stored path below (`cycle_rounds`)
-    // ignores them and recomputes its round 0.
-    let (mut extras, first): (Extras, Vec<(K, K)>) = (0..plan.cycle.len())
+    // (sum_k WA(k, t) = 1), with their first-round sums.
+    let (extras, first): (Extras, Vec<(K, K)>) = (0..plan.cycle.len())
         .filter_map(|j| {
             let mut wsum = vec![zero(); 64];
             let mut any = false;
@@ -341,50 +351,19 @@ fn prove_file<P: ProverTr + ?Sized>(tr: &mut P, bits: Bits, columns: RegisterCol
     for (&(_, j, _, _), (&gi, &v)) in plan.claims.iter().zip(g.iter().zip(&plan.values)) {
         claims[j] += gi * v;
     }
-    let fast = rounds_from_trace(tr, &trace, &comb, &mf, &lay, &plan.cycle, &scale, &mut extras, first, &mut claims, virtual_rounds(n));
-    let (r_t, m) = if let Some(out) = fast {
-        out
-    } else {
-        // Other shapes: store level 0, one entry per distinct cell of {ra1, ra2, wa}.
-        let count = |u: usize| {
-            let a = trace.ports(u);
-            1 + (a[1] != a[0]) as usize + (a[2] != a[0] && a[2] != a[1]) as usize
-        };
-        let m = CycleMajor::build_with(trace.len(), lay.stride(), count, |u| trace.regs_at(u), |regs, u, w| {
-            let (a, inc) = (trace.ports(u), trace.inc[u]);
-            let mut cols = [(a[0], regs[a[0]]), (a[1], regs[a[1]]), (a[2], regs[a[2]])];
-            cols.sort_unstable_by_key(|x| x.0);
-            for j in 0..PORTS {
-                let (col, prev) = cols[j];
-                if j > 0 && cols[j - 1].0 == col {
-                    continue;
-                }
-                let mask = mask_of(&a, col);
-                let next = if col == a[WRITE] { prev ^ inc } else { prev };
-                w.push(Meta { prev, next, col: col as u32 }, |s| if s < nt { comb[s][mask] } else { folds[s - nt].fold(prev) });
-            }
-            regs[a[WRITE]] ^= inc;
-        });
-        cycle_rounds(tr, m, &lay, &plan.cycle, &scale, extras, Some(claims), grind_bits(CYCLE_LOSS))
-    };
+    let (r_t, m) = rounds_from_trace(tr, &trace, &comb, &mf, &lay, &plan.cycle, &scale, extras, first, claims, virtual_rounds(n));
     ph.mark("cycle rounds");
 
     // Address rounds over the 128 cells.
     let ports = address_mles(&trace, &r_t);
     let write_folds: Vec<&WordFold> = plan.write.iter().map(|&q| &folds[q]).collect();
     let inc_rt = if write_folds.is_empty() { vec![] } else { word_mle_multi(&r_t, |u| trace.inc[u], &MultiFold::new(&write_folds), trace.tail) };
-    let coeff: Vec<Vec<K>> = weights
-        .iter()
-        .map(|w| (0..CELLS).map(|k| (0..PORTS).fold(zero(), |a, s| a + w[s] * ports[s][k])).collect())
-        .collect();
-    // Cells no cycle touches keep M0 = 0.
+    // Slots [RA1, RA2, WA, Val_q..] over the 128 cells; cells no cycle touches keep M0 = 0.
     let mut vals = vec![vec![zero(); CELLS]; nq];
     let (ks, metas) = m.into_row();
     for (e, meta) in ks.chunks(lay.stride()).zip(&metas) {
-        let k = meta.col as usize;
-        debug_assert!((0..nt).all(|tau| e[tau] == coeff[tau][k]));
         for q in 0..nq {
-            vals[q][k] = e[nt + q];
+            vals[q][meta.col as usize] = e[nt + q];
         }
     }
     let e_r: Vec<K> = plan.cycle.iter().map(|t| eq_eval(t, &r_t)).collect();
@@ -394,14 +373,24 @@ fn prove_file<P: ProverTr + ?Sized>(tr: &mut P, bits: Bits, columns: RegisterCol
         .zip(&g)
         .filter(|((port, ..), _)| *port == WRITE)
         .fold(zero(), |a, (&(_, j, q, _), &gi)| a + gi * e_r[j] * inc_rt[plan.write_index(q)]);
-    let quad = Quadratic {
-        vecs: [ports.to_vec(), coeff, vals].concat(),
-        prods: plan.terms.iter().enumerate().map(|(tau, &(j, q))| (e_r[j], PORTS + tau, PORTS + nt + q)).collect(),
+    // Term tau = (j, q): e_r[j] (sum_ports w_tau,s RA_s) Val_q, one product per port it reads.
+    let terms = AddressTerms {
+        prods: plan
+            .terms
+            .iter()
+            .zip(&weights)
+            .flat_map(|(&(j, q), w)| { let e = e_r[j]; (0..PORTS).filter(|&s| w[s] != zero()).map(move |s| (e * w[s], s, PORTS + q)) })
+            .collect(),
         lins: if plan.used[WRITE] { vec![(lin, WRITE)] } else { vec![] },
+        masks: vec![],
     };
-    let (r_k, fin) = quad.prove(tr, grind_bits(ADDRESS_LOSS));
+    let slots = [ports.to_vec(), vals].concat();
+    let (r_k, fin) = match nq {
+        2 => cell_rounds::<P, 5>(tr, &slots, &terms),
+        _ => cell_rounds::<P, 6>(tr, &slots, &terms),
+    };
     let opened = Opened {
-        val: fin[PORTS + nt..].to_vec(),
+        val: fin[PORTS..].to_vec(),
         inc: inc_rt,
         addr: std::array::from_fn(|s| plan.used[s].then_some(fin[s])),
     };

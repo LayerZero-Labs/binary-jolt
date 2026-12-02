@@ -1,5 +1,4 @@
-//! The per-round kernels over the stored matrix: specialized to the layouts in use (`Fixed`), with
-//! runtime-shaped ones (`DynRounds`) for the rest; both compute the same values.
+//! The per-round kernels over the stored matrix, specialized to the layouts in use (`Fixed`).
 
 use super::matrix::{union, CycleMajor, Row, RowWriter, Segment, MIN_SEG_ROWS};
 use super::{Layout, Meta, MultiFold};
@@ -16,14 +15,9 @@ pub(super) trait Rounds: Sync {
     fn bind(&self, m: CycleMajor, r: K, counts: Vec<Vec<u32>>) -> CycleMajor;
     /// `bind`, and the next round's `message` over the bound rows (eq weights `e`) in the same
     /// pass; None when the kernels do not fuse the two (the caller then calls `message`).
-    fn bind_message(&self, m: CycleMajor, r: K, counts: Vec<Vec<u32>>, _e: &[Vec<K>], _s1: bool) -> (CycleMajor, Option<Msg>) {
-        (self.bind(m, r, counts), None)
-    }
-    /// The message terms and union sizes of one segment's row pairs (global pairs first, ..),
-    /// if the kernels compute messages per segment.
-    fn segment_message(&self, _seg: &Segment, _first: usize, _e: &[Vec<K>], _s1: bool) -> Option<(Vec<[K; 3]>, Vec<u32>)> {
-        None
-    }
+    fn bind_message(&self, m: CycleMajor, r: K, counts: Vec<Vec<u32>>, e: &[Vec<K>], s1: bool) -> (CycleMajor, Option<Msg>);
+    /// The message terms and union sizes of one segment's row pairs (global pairs first, ..).
+    fn segment_message(&self, seg: &Segment, first: usize, e: &[Vec<K>], s1: bool) -> (Vec<[K; 3]>, Vec<u32>);
     /// The message terms of one pair of rows (even, odd), weighted per eq point j by `w[j]`.
     fn pair_message(&self, w: &[K], even: Row, odd: Row, s1: bool) -> Vec<[K; 3]>;
     /// The message terms of the matrix's tail pairs (`CycleMajor::tail_pairs`; zero without a
@@ -48,114 +42,6 @@ pub(super) fn reduce_terms(accs: Vec<Vec<[K; 3]>>, nt: usize) -> Vec<[K; 3]> {
         }
     }
     total
-}
-
-/// Kernels for any layout (runtime slot and term counts).
-struct DynRounds<'a> {
-    lay: &'a Layout<'a>,
-    mf: MultiFold,
-}
-
-/// Per-task state of the runtime-shaped message: totals, pair sums, implicit values.
-type DynState = (Vec<[K; 3]>, Vec<[K; 3]>, Vec<K>);
-
-impl DynRounds<'_> {
-    fn state(&self) -> DynState {
-        let (nt, nq) = (self.lay.terms.len(), self.lay.folds.len());
-        (vec![[zero(); 3]; nt], vec![[zero(); 3]; nt], vec![zero(); nq])
-    }
-
-    /// Add pair m's contribution to the totals; returns its column-union size.
-    #[inline(always)]
-    fn pair_msg(&self, e: &[Vec<K>], mi: usize, even: Row, odd: Row, (g, s, imp): &mut DynState, s1: bool) -> u32 {
-        let (lay, na) = (self.lay, self.lay.ra);
-        let stride = lay.stride();
-        s.iter_mut().for_each(|x| *x = [zero(); 3]);
-        let mut k = 0u32;
-        union(even.1, odd.1, |ei, oi| {
-            k += 1;
-            match (ei, oi) {
-                (Some(ei), Some(oi)) => {
-                    let (ev, od) = (&even.0[ei * stride..], &odd.0[oi * stride..]);
-                    for (x, &(_, a, q)) in s.iter_mut().zip(&lay.terms) {
-                        let (fe, fo, ve, vo) = (ev[a], od[a], ev[na + q], od[na + q]);
-                        x[0] += fe * ve;
-                        if s1 {
-                            x[1] += fo * vo;
-                        }
-                        x[2] += (fe + fo) * (ve + vo);
-                    }
-                }
-                (Some(ei), None) => {
-                    let ev = &even.0[ei * stride..];
-                    self.mf.fold_into(even.1[ei].next, imp);
-                    for (x, &(_, a, q)) in s.iter_mut().zip(&lay.terms) {
-                        let (fe, ve) = (ev[a], ev[na + q]);
-                        x[0] += fe * ve;
-                        x[2] += fe * (ve + imp[q]);
-                    }
-                }
-                (None, Some(oi)) => {
-                    let od = &odd.0[oi * stride..];
-                    self.mf.fold_into(odd.1[oi].prev, imp);
-                    for (x, &(_, a, q)) in s.iter_mut().zip(&lay.terms) {
-                        let (fo, vo) = (od[a], od[na + q]);
-                        if s1 {
-                            x[1] += fo * vo;
-                        }
-                        x[2] += fo * (imp[q] + vo);
-                    }
-                }
-                (None, None) => unreachable!(),
-            }
-        });
-        for ((gt, st), &(j, _, _)) in g.iter_mut().zip(s.iter()).zip(&lay.terms) {
-            for x in 0..3 {
-                if x != 1 || s1 {
-                    gt[x] += e[j][mi] * st[x];
-                }
-            }
-        }
-        k
-    }
-}
-
-impl Rounds for DynRounds<'_> {
-    fn pair_message(&self, w: &[K], even: Row, odd: Row, s1: bool) -> Vec<[K; 3]> {
-        let e: Vec<Vec<K>> = w.iter().map(|&x| vec![x]).collect();
-        let mut st = self.state();
-        self.pair_msg(&e, 0, even, odd, &mut st, s1);
-        st.0
-    }
-
-    fn message(&self, m: &CycleMajor, e: &[Vec<K>], s1: bool) -> (Vec<[K; 3]>, Vec<Vec<u32>>) {
-        assert!(m.stride == self.lay.stride() && e.iter().all(|x| x.len() == m.rows() / 2));
-        let (states, counts) = m.pairs(|| self.state(), |st, mi, even, odd| self.pair_msg(e, mi, even, odd, st, s1));
-        (reduce_terms(states.into_iter().map(|(g, _, _)| g).collect(), self.lay.terms.len()), counts)
-    }
-
-    fn bind(&self, m: CycleMajor, r: K, counts: Vec<Vec<u32>>) -> CycleMajor {
-        let (stride, na, nq) = (m.stride, self.lay.ra, self.lay.folds.len());
-        m.rebind(counts, || vec![zero(); nq], |imp, even, odd, w| {
-            union(even.1, odd.1, |ei, oi| match (ei, oi) {
-                (Some(i), Some(j)) => {
-                    let (e, o) = (&even.0[i * stride..(i + 1) * stride], &odd.0[j * stride..(j + 1) * stride]);
-                    w.push(Meta { prev: even.1[i].prev, next: odd.1[j].next, col: even.1[i].col }, |s| e[s] + r * (e[s] + o[s]));
-                }
-                (Some(i), None) => {
-                    let (e, meta) = (&even.0[i * stride..(i + 1) * stride], even.1[i]);
-                    self.mf.fold_into(meta.next, imp);
-                    w.push(meta, |s| if s < na { e[s] + r * e[s] } else { e[s] + r * (e[s] + imp[s - na]) });
-                }
-                (None, Some(j)) => {
-                    let (o, meta) = (&odd.0[j * stride..(j + 1) * stride], odd.1[j]);
-                    self.mf.fold_into(meta.prev, imp);
-                    w.push(meta, |s| if s < na { r * o[s] } else { imp[s - na] + r * (imp[s - na] + o[s]) });
-                }
-                (None, None) => unreachable!(),
-            })
-        })
-    }
 }
 
 /// Kernels specialized to a layout shape: NA address slots, NQ value slots, NT terms, stride
@@ -284,9 +170,9 @@ impl<const NA: usize, const NQ: usize, const NT: usize, const S: usize> Rounds f
         (m, Some((reduce_terms(gs.into_iter().map(|g| g.to_vec()).collect(), NT), cs)))
     }
 
-    fn segment_message(&self, seg: &Segment, first: usize, e: &[Vec<K>], s1: bool) -> Option<(Vec<[K; 3]>, Vec<u32>)> {
+    fn segment_message(&self, seg: &Segment, first: usize, e: &[Vec<K>], s1: bool) -> (Vec<[K; 3]>, Vec<u32>) {
         let (g, c) = if s1 { self.segment_pairs::<true>(e, seg, first) } else { self.segment_pairs::<false>(e, seg, first) };
-        Some((g.to_vec(), c))
+        (g.to_vec(), c)
     }
 }
 
@@ -344,20 +230,13 @@ impl<const NA: usize, const NQ: usize, const NT: usize, const S: usize> Fixed<NA
     }
 }
 
-/// The kernels for a layout: specialized for the shapes in use (RAM; registers with 2, 3 or 4
-/// distinct claim points), the runtime-shaped kernels otherwise. Both compute the same values.
+/// The kernels for a layout: the RAM Twist's (one address slot, two value points) and the register
+/// Twist's two claim shapes (`register::Plan`).
 pub(super) fn kernels<'a>(lay: &'a Layout<'a>) -> Box<dyn Rounds + 'a> {
-    macro_rules! fixed {
-        ($(($na:literal, $nq:literal, $nt:literal)),*) => {
-            match (lay.ra, lay.folds.len(), lay.terms.len()) {
-                $(($na, $nq, $nt) => Box::new(Fixed::<$na, $nq, $nt, { $na + $nq }>::new(lay)),)*
-                _ => Box::new(DynRounds { lay, mf: MultiFold::new(&lay.folds) }),
-            }
-        };
+    match (lay.ra, lay.folds.len(), lay.terms.len()) {
+        (1, 2, 2) => Box::new(Fixed::<1, 2, 2, 3>::new(lay)),
+        (2, 2, 2) => Box::new(Fixed::<2, 2, 2, 4>::new(lay)),
+        (3, 3, 3) => Box::new(Fixed::<3, 3, 3, 6>::new(lay)),
+        shape => panic!("no cycle-round kernel for the layout {shape:?}"),
     }
-    // x86-64: also the register Twist's six-term shape of images with M instructions.
-    #[cfg(target_arch = "x86_64")]
-    return fixed!((1, 2, 2), (2, 2, 2), (3, 3, 3), (4, 4, 4), (6, 6, 6));
-    #[cfg(not(target_arch = "x86_64"))]
-    fixed!((1, 2, 2), (2, 2, 2), (3, 3, 3), (4, 4, 4))
 }
