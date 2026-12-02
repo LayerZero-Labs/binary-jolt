@@ -35,9 +35,8 @@
 //! **Modules.** [`arith`] (u128 Montgomery, naturals), [`prime`] (q′ sampling, κ₀ and grinding bits), [`fold`]
 //! (integer folds and their messages), [`expo`] (fixed-base g^e), [`bits`] (the matrix layout and bit selections),
 //! [`gkr`] (round schedule, verifier), [`forest`] (the low-entropy prover; its lookup passes in `passes`),
-//! [`kernels`] (GF(2^128) vector kernels), [`reduce`] (post-GKR sumcheck), [`grind`] (the fast proof-of-work search
-//! and its `jolt-transcript` hook), [`keccak`] (multi-way Keccak-f[1600]), [`words`] (design A: word columns, the
-//! F_p bit claim, the point split).
+//! [`kernels`] (GF(2^128) vector kernels), [`reduce`] (post-GKR sumcheck), [`words`] (design A: word columns, the
+//! F_p bit claim, the point split). Round 1's grinding runs on [`crate::pow`]'s parallel search.
 
 pub mod arith;
 pub mod bits;
@@ -45,8 +44,6 @@ pub mod expo;
 pub mod fold;
 pub mod forest;
 pub mod gkr;
-pub mod grind;
-pub mod keccak;
 pub mod kernels;
 mod passes;
 pub mod prime;
@@ -54,10 +51,10 @@ pub mod reduce;
 pub mod words;
 
 pub use bits::BitMatrix;
-pub use grind::ParGrind;
 pub use reduce::BitClaim;
 
 use crate::eq::eq_table;
+use crate::pow::ParGrind;
 use crate::protocol::{grind_bits, Error, Result, VerifierTr, K};
 use arith::Mont;
 use expo::Comb;

@@ -26,7 +26,8 @@
 //! the sequential scan's rests on the hook returning the least accepting nonce: [`least`] guarantees it by
 //! construction and the tests check it against the sequential scan, but no run-time check enforces it.
 
-use super::keccak;
+pub mod keccak;
+
 use crate::protocol::{jt, ProverTr};
 use jolt_transcript::{PowProbe, ProverTranscript};
 use rayon::prelude::*;

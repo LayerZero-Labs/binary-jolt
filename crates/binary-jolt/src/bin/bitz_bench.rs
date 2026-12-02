@@ -12,7 +12,8 @@
 //! the per-hash cost and the expected time at that difficulty (one proof's search time is a single geometric draw).
 //! BITZ_VERIFY_THREADS (a comma list, e.g. `1,16`) verifies each proof once more per listed thread count, in a pool
 //! of its own (`verify_ms_<n>`).
-use binary_jolt::bitz::{self, arith::Mont, fold, keccak, BitMatrix, LinearClaim, Params, Q};
+use binary_jolt::bitz::{self, arith::Mont, fold, BitMatrix, LinearClaim, Params, Q};
+use binary_jolt::pow::{self, keccak};
 use binary_jolt::protocol::jt;
 use std::time::Instant;
 
@@ -42,8 +43,8 @@ fn median(v: &[f64]) -> f64 {
 fn grind_mode(bits: u32, samples: usize, oracle: bool) {
     let threads = rayon::current_num_threads();
     let kind = if oracle { "oracle" } else { "fast" };
-    let kernel = format!("{:?}", bitz::grind::Kernel::detect());
-    let runs = bitz::grind::calibrate(bits, samples, oracle);
+    let kernel = format!("{:?}", pow::Kernel::detect());
+    let runs = pow::calibrate(bits, samples, oracle);
     let (hashes, secs): (f64, f64) = runs.iter().fold((0.0, 0.0), |(h, s), &(n, t)| (h + n as f64 + 1.0, s + t));
     let per_hash = secs / hashes;
     for (i, (n, t)) in runs.iter().enumerate() {

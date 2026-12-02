@@ -402,7 +402,7 @@ pub mod jt {
 
     pub fn prover(statement: &[u8]) -> P<ProverState> {
         // Every prover-side proof of work of this process uses BitZ's fast nonce search (same bytes).
-        crate::bitz::grind::install();
+        crate::pow::install();
         P::new(jolt_transcript::prover_transcript::<jolt_transcript::Keccak>(
             &SESSION,
             &jolt_transcript::BytesMsg(statement),
@@ -429,7 +429,7 @@ pub mod jt {
     /// A Jolt prover transcript: [`JOLT_SESSION`], then the statement framed once (a u64 LE length and its bytes, J13.1
     /// item 1). The instance is the 32-byte statement digest (J4.3).
     pub fn jolt_prover(statement: &[u8]) -> P<ProverState> {
-        crate::bitz::grind::install();
+        crate::pow::install();
         P::new(jolt_transcript::prover_transcript::<jolt_transcript::Keccak>(&JOLT_SESSION, &Unframed(statement)))
     }
     /// The verifier's side of [`jolt_prover`].

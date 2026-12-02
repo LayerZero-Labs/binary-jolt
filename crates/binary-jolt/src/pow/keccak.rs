@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Keccak-f[1600] on several states at once, for the proof-of-work search ([`super::grind`]).
+//! Keccak-f[1600] on several states at once, for the proof-of-work search ([`super`]).
 //!
 //! One generic round function over a [`Lane`] type: `u64` (one state, the portable fallback), `__m512i` (eight
 //! states, x86-64 with AVX-512F: `vpternlogq` for θ's three-way XOR and χ, `vprolvq` for the rotations) and
@@ -116,7 +116,7 @@ mod x86 {
 
     // SAFETY (every method): `Lane` is crate-private, and the crate uses the `__m512i` lane only inside
     // `#[target_feature(enable = "avx512f")]` functions entered after detecting AVX-512F at run time
-    // (`grind::Kernel::scan`, [`super::permute_x8`], the tests).
+    // (`pow::Kernel::scan`, [`super::permute_x8`], the tests).
     impl Lane for __m512i {
         #[inline(always)]
         fn xor(self, o: Self) -> Self {

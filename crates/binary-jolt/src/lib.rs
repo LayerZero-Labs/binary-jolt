@@ -12,6 +12,7 @@ pub mod mosaic;
 pub mod mtable;
 pub mod next;
 pub mod pool;
+pub mod pow;
 pub mod pcs;
 pub mod rom;
 pub mod router;

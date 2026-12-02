@@ -1,6 +1,7 @@
 //! Product relations for single and paired M-extension rows using fpcheck and BitZ.
 
-use crate::bitz::{self, ParGrind};
+use crate::bitz;
+use crate::pow::ParGrind;
 use crate::circuit::Circuit;
 use crate::eq::{eq_eval, eq_table, ByteTables};
 use crate::fpcheck::{self, design_a::DesignA, Labeled};
