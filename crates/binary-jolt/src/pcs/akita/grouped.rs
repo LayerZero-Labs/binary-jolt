@@ -918,24 +918,10 @@ fn verify_grouped(key: &GroupedVerifierKey, v: VerifierChannel<'_>, batch: Vec<V
 fn grouped_sites_of_plan(g: &GroupedGeometry) -> Result<Vec<Site>> {
     let mut sites = Vec::new();
     for slot in &g.slots {
-        let log = slot.spec.log_carriers as u64;
-        let root = |role: String, set, multiplicity, loss| Site {
-            level: 0,
-            role,
-            set,
-            multiplicity,
-            error: SiteError::Loss(loss),
-            grind_bits: 0,
-            reference: ROOT_SITES,
-        };
-        sites.push(root(format!("slot {} field-switch lambda (7 coords)", slot.spec.id.0), sets::FIELD_SWITCH, 1, 7));
-        sites.push(root(format!("slot {} field-switch sumcheck rounds", slot.spec.id.0), sets::FIELD_SWITCH, log, 2));
-        sites.push(root(format!("slot {} J: seven uniform q-valued rows", slot.spec.id.0), sets::q7(), 1, 1));
+        sites.extend(root_sites(&format!("slot {} ", slot.spec.id.0), u64::from(slot.spec.log_carriers)));
     }
-    // The plan's runs, as for a singleton row (a level-0 work run prices every slot's tape at once).
-    let mut runs = sites_of_plan(LOG_MIN, &g.grinding_plan)?;
-    runs.retain(|site| site.reference == PLAN_SITES);
-    sites.extend(runs);
+    // A level-0 work run prices every slot's tape at once.
+    sites.extend(plan_sites(&g.grinding_plan)?);
     Ok(sites)
 }
 
