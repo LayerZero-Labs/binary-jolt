@@ -152,7 +152,7 @@ pub(super) fn coeffs4(a: &[V; 4], s: &[V; 4]) -> [V; 4] {
 /// filled in parallel chunks: `fill(start, chunks)` writes every entry start.. of every table, into
 /// storage that is not initialized first. One buffer of N tables is large enough for the table
 /// pool, so its pages are reused across stages instead of faulted in again.
-#[cfg_attr(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"), allow(dead_code))]
+#[cfg_attr(zmm, allow(dead_code))]
 fn fill_tables<const N: usize>(len: usize, fill: impl Fn(usize, &mut [&mut [MaybeUninit<K>]; N]) + Sync) -> Vec<K> {
     const CHUNK: usize = 1 << 12;
     let mut buf: Vec<K> = crate::pool::storage(N * len);
@@ -221,7 +221,7 @@ fn round_coeffs<const M: usize>(
 }
 
 /// dst <- src(r, .): bind the low variable into a buffer of half the length.
-#[cfg_attr(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"), allow(dead_code))]
+#[cfg_attr(zmm, allow(dead_code))]
 fn fold_into(src: &[K], dst: &mut [K], r: K) {
     let m = Mul::new(r);
     dst.par_chunks_mut(1 << 12).zip(src.par_chunks(1 << 13)).for_each(|(d, p)| {
@@ -322,7 +322,7 @@ fn rounds_from_rows<R, const N: usize, const M: usize>(
 /// r_0..r_{k-1} (T/2^k entries each); later rounds fold between two buffers per table allocated
 /// once. `coeffs` gives (q0, q2..qM) of one pair's product. Returns the point and every table at
 /// it.
-#[cfg(not(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq")))]
+#[cfg(not(zmm))]
 #[allow(clippy::too_many_arguments)]
 pub(super) fn cycle_rounds<P: ProverTr + ?Sized, R, const N: usize, const M: usize>(
     tr: &mut P,
@@ -417,13 +417,13 @@ pub(super) fn cycle_rounds<P: ProverTr + ?Sized, R, const N: usize, const M: usi
 }
 
 /// N tables of field values in one buffer, written by the tasks of a fused pass.
-#[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+#[cfg(zmm)]
 #[derive(Clone, Copy)]
 struct SharedTables<const N: usize>([*mut K; N]);
 // SAFETY: the tasks of a fused pass write disjoint entries (their own pairs).
-#[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+#[cfg(zmm)]
 unsafe impl<const N: usize> Send for SharedTables<N> {}
-#[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+#[cfg(zmm)]
 unsafe impl<const N: usize> Sync for SharedTables<N> {}
 
 /// `round_coeffs` over the pairs (2m, 2m+1) of new tables whose entries `src(m)` computes, which
@@ -434,7 +434,7 @@ unsafe impl<const N: usize> Sync for SharedTables<N> {}
 /// # Safety
 /// dst[i] + e is writable for i < N and e < 2^(len(rest) + 1), and no one else accesses it during
 /// the pass.
-#[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+#[cfg(zmm)]
 ///
 /// Padding-aware: the blocks of pairs inside `tail` (pairs of tail entries, whose one pair has the
 /// unweighted coefficients `tail_q`) are neither computed nor written, and add `tail_q` times their
@@ -518,7 +518,7 @@ unsafe fn fused_coeffs<const N: usize, const M: usize>(
 ///
 /// # Safety
 /// Every entry of `range` is in bounds of every table of `t`, and no one else accesses them.
-#[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+#[cfg(zmm)]
 unsafe fn pad_tables<const N: usize>(t: SharedTables<N>, range: std::ops::Range<usize>, v: &[K; N]) {
     for (i, &x) in v.iter().enumerate() {
         for e in range.clone() {
@@ -532,7 +532,7 @@ unsafe fn pad_tables<const N: usize>(t: SharedTables<N>, range: std::ops::Range<
 /// materialized together with round k's coefficients, and each later
 /// pass folds them and computes the following round's. Large tables are written with
 /// non-temporal stores. Same rounds, point and values.
-#[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+#[cfg(zmm)]
 #[allow(clippy::too_many_arguments)]
 pub(super) fn cycle_rounds<P: ProverTr + ?Sized, R, const N: usize, const M: usize>(
     tr: &mut P,

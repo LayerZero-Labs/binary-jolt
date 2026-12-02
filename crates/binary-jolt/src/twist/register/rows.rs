@@ -372,7 +372,7 @@ fn products<const NT: usize, const NQ: usize, const S1: bool>(
 }
 
 /// Lane l of group g is f(4g + l) for 4g + l < NT, zero beyond.
-#[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+#[cfg(zmm)]
 #[inline(always)]
 fn lanes<const NT: usize>(g: usize, f: impl Fn(usize) -> K) -> crate::simd::V4 {
     crate::simd::V4::from_lanes(std::array::from_fn(|l| if 4 * g + l < NT { V::of(f(4 * g + l)) } else { V::zero() }))
@@ -380,7 +380,7 @@ fn lanes<const NT: usize>(g: usize, f: impl Fn(usize) -> K) -> crate::simd::V4 {
 
 /// `products` with term t in lane t mod 4 of group t / 4 (LG groups): S0 += ra_e ve, S1 += ra_o
 /// vo, S_inf += (ra_e + ra_o)(ve + vo) lane by lane, `qs[t]` the value slot of term t.
-#[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+#[cfg(zmm)]
 #[inline(always)]
 fn products4<const NT: usize, const NQ: usize, const S1: bool, const LG: usize>(
     s: &mut [[crate::simd::Wide4; LG]; 3],
@@ -447,7 +447,7 @@ impl<const NT: usize, const NQ: usize> RowsLevel<'_, NT, NQ> {
     /// comb[t][ports on it at 2m + 1]. Equal to the general pair messages, value for value.
     #[allow(clippy::needless_range_loop)]
     fn message_cycles<const S1: bool>(&self, terms: &[(usize, usize, usize); NT], e: &[Vec<K>]) -> Vec<[K; 3]> {
-        #[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+        #[cfg(zmm)]
         if NT <= 4 {
             return self.message_cycles4::<S1, 1>(terms, e);
         } else if NT <= 8 {
@@ -503,7 +503,7 @@ impl<const NT: usize, const NQ: usize> RowsLevel<'_, NT, NQ> {
     }
 
     /// `message_cycles` with the terms in the lanes of LG ZMM registers (at most 4 LG terms).
-    #[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+    #[cfg(zmm)]
     fn message_cycles4<const S1: bool, const LG: usize>(&self, terms: &[(usize, usize, usize); NT], e: &[Vec<K>]) -> Vec<[K; 3]> {
         use crate::simd::{mul4, Mul4, Wide4, V4};
         let (tr, comb, mf) = (self.src.trace, &self.src.comb, self.src.mf);
@@ -563,7 +563,7 @@ impl<const NT: usize, const NQ: usize> RowsLevel<'_, NT, NQ> {
             return self.message_cycles::<S1>(terms, e);
         }
         let qs: [usize; NT] = std::array::from_fn(|t| terms[t].2);
-        #[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+        #[cfg(zmm)]
         if NT <= 4 {
             return self.message_impl4::<S1, 1>(terms, e);
         } else if NT <= 8 {
@@ -594,7 +594,7 @@ impl<const NT: usize, const NQ: usize> RowsLevel<'_, NT, NQ> {
     /// `message_impl` with the terms in the lanes of LG ZMM registers (at most 4 LG terms): each
     /// cell's products and each block's weighting are one ZMM product per sum and group instead
     /// of one per term.
-    #[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+    #[cfg(zmm)]
     fn message_impl4<const S1: bool, const LG: usize>(&self, terms: &[(usize, usize, usize); NT], e: &[Vec<K>]) -> Vec<[K; 3]> {
         use crate::simd::{Mul4, Wide4};
         let (b, tr, mf) = (self.block, self.src.trace, self.src.mf);

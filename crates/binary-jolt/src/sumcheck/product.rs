@@ -2,7 +2,9 @@
 //! variable first, each round folding and computing the next message in one pass between two buffers.
 
 use crate::protocol::*;
-use crate::simd::{Mul, Wide};
+use crate::simd::Mul;
+#[cfg(not(zmm))]
+use crate::simd::Wide;
 use rayon::prelude::*;
 
 
@@ -24,7 +26,7 @@ pub(crate) fn pair_chunk(items: usize) -> usize {
 
 /// Bind the low variable of a and b at r into oa, ob (half length, even) and return the next
 /// round's (c0, c2) of sum a b from the bound pairs.
-#[cfg(not(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq")))]
+#[cfg(not(zmm))]
 pub(crate) fn fold_msg(a: &[K], b: &[K], oa: &mut [K], ob: &mut [K], r: K) -> (K, K) {
     let half = oa.len();
     debug_assert!(half >= 2 && half.is_multiple_of(2) && a.len() == 2 * half && b.len() == a.len() && ob.len() == half);
@@ -55,7 +57,7 @@ pub(crate) fn fold_msg(a: &[K], b: &[K], oa: &mut [K], ob: &mut [K], r: K) -> (K
 
 /// `fold_msg` with four pairs per ZMM product; large tables are written with non-temporal stores
 /// (the next round reads them from memory anyway).
-#[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+#[cfg(zmm)]
 pub(crate) fn fold_msg(a: &[K], b: &[K], oa: &mut [K], ob: &mut [K], r: K) -> (K, K) {
     use crate::simd::{Mul4, Wide4, V4};
     let half = oa.len();

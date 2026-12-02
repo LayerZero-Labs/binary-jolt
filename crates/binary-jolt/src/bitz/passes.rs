@@ -262,8 +262,8 @@ impl<const PER: usize> Units for Products<'_, PER> {
 #[inline(always)]
 fn products<const PER: usize, const ASSIGN: bool>(words: &[u64], tabs: &[*const u128; PER], shifts: &[u32; PER], out: *mut u128) {
     // The columns the vector kernel covers; the scalar loop does the rest.
-    let done = if cfg!(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq")) { words.len() & !3 } else { 0 };
-    #[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+    let done = if cfg!(zmm) { words.len() & !3 } else { 0 };
+    #[cfg(zmm)]
     {
         use crate::simd::{mul4, V4};
         for i in (0..done).step_by(4) {

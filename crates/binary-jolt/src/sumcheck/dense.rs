@@ -4,7 +4,7 @@ use crate::protocol::{eq1, gruen_coeffs, poly_eval, prove_round, zero, ProverTr,
 use rayon::prelude::*;
 
 /// Bind the low variable of a dense table to r: v'[j] = v[2j] + r (v[2j] + v[2j+1]).
-#[cfg(not(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq")))]
+#[cfg(not(zmm))]
 pub fn fold_in_place(v: &mut Vec<K>, r: K) {
     let half = v.len() / 2;
     if half <= 1 << 12 {
@@ -20,7 +20,7 @@ pub fn fold_in_place(v: &mut Vec<K>, r: K) {
 }
 
 /// Bind the low variable of a dense table to r: v'[j] = v[2j] + r (v[2j] + v[2j+1]).
-#[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+#[cfg(zmm)]
 pub fn fold_in_place(v: &mut Vec<K>, r: K) {
     let half = v.len() / 2;
     if half <= 1 << 12 {
@@ -38,7 +38,7 @@ pub fn fold_in_place(v: &mut Vec<K>, r: K) {
 
 /// [v[2j] + r (v[2j] + v[2j+1]) for j < v.len() / 2] in a new table (pool storage, written in
 /// parallel; non-temporal stores when it is large).
-#[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+#[cfg(zmm)]
 pub(crate) fn folded(v: &[K], r: K) -> Vec<K> {
     const CHUNK: usize = 1 << 12;
     let half = v.len() / 2;

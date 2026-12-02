@@ -94,7 +94,7 @@ impl Grid {
 /// tasks within the tail chunks are not read; a block of 2^l equal cycles (the tail's)
 /// adds nothing to any non-Boolean point, where the extension's inf coordinate is the XOR of
 /// equal rows, 0.
-#[cfg(not(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq")))]
+#[cfg(not(zmm))]
 pub fn small_value_sums(rows: &F2Rows, planes: &Planes, grid: &Grid, tau_u: &[K], weights: &[K], tail: &Range<usize>) -> Vec<K> {
     let plan = planes.plan(&f2_columns(rows));
     let (n, l) = (tau_u.len(), grid.l);
@@ -156,7 +156,7 @@ pub fn small_value_sums(rows: &F2Rows, planes: &Planes, grid: &Grid, tau_u: &[K]
 
 /// `small_value_sums` with the grid steps' weighted sums in ZMM lanes: four consecutive steps (each
 /// destination point is one step's) per product with the block weight, instead of one each.
-#[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+#[cfg(zmm)]
 pub fn small_value_sums(rows: &F2Rows, planes: &Planes, grid: &Grid, tau_u: &[K], weights: &[K], tail: &Range<usize>) -> Vec<K> {
     let plan = planes.plan(&f2_columns(rows));
     use crate::simd::{Mul4, Wide4, V4};
@@ -291,7 +291,7 @@ pub fn sum_weighted(parts: impl ParallelIterator<Item = (K, K, K)>) -> (K, K) {
 /// outputs where block h/2 read its inputs (and behind its own reads for h = 0) never overwrites a
 /// value before it is read, and the writes of a wave never meet its reads. The sums are exact field
 /// sums, so they equal `sum_weighted`'s in any order.
-#[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+#[cfg(zmm)]
 pub fn sum_weighted_waves(blocks: usize, f: impl Fn(usize) -> (K, K, K) + Sync + Send) -> (K, K) {
     let (mut a, mut b) = (zero(), zero());
     let mut start = 0;
@@ -306,13 +306,13 @@ pub fn sum_weighted_waves(blocks: usize, f: impl Fn(usize) -> (K, K, K) + Sync +
 }
 
 /// A table base shared by the blocks of a fold in place ([`sum_weighted_waves`]).
-#[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+#[cfg(zmm)]
 #[derive(Clone, Copy)]
 pub struct InPlace(pub *mut u128);
 // SAFETY: the blocks of a wave read and write disjoint entries (see `sum_weighted_waves`).
-#[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+#[cfg(zmm)]
 unsafe impl Send for InPlace {}
-#[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+#[cfg(zmm)]
 unsafe impl Sync for InPlace {}
 
 /// The table entries of the 64 >> l blocks of one chunk (see `F2Tables`), with `tabs` the byte
@@ -486,7 +486,7 @@ impl F2Tables {
     }
 
     /// For adjacent entries (x, y) of `r` rows: sum_r A B + C at x, and sum_r (A_x + A_y)(B_x + B_y).
-    #[cfg(not(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq")))]
+    #[cfg(not(zmm))]
     #[inline]
     fn pair(r: usize, x: &[K], y: &[K]) -> (K, K) {
         // The row products are added unreduced (one reduction per sum).
@@ -500,7 +500,7 @@ impl F2Tables {
     }
 
     /// `pair` on four rows per ZMM product.
-    #[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+    #[cfg(zmm)]
     #[inline]
     fn pair(r: usize, x: &[K], y: &[K]) -> (K, K) {
         use crate::simd::{Wide4, V4};
@@ -525,7 +525,7 @@ impl F2Tables {
     }
 
     /// Bind the low variable to c and return the next variable's message, eq weights over `rest`.
-    #[cfg(not(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq")))]
+    #[cfg(not(zmm))]
     pub fn fold_message(&mut self, c: K, rest: &[K]) -> (K, K) {
         let w = self.width();
         let split = rest.len() / 2;
@@ -557,7 +557,7 @@ impl F2Tables {
     /// for tables larger than the caches, non-temporal stores. The fold runs in place (the bound
     /// entries go to the first half of the table, in dependency waves), so the table never needs
     /// a second buffer of half its size.
-    #[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+    #[cfg(zmm)]
     pub fn fold_message(&mut self, c: K, rest: &[K]) -> (K, K) {
         use crate::simd::{Mul4, V4};
         let w = self.width();

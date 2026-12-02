@@ -19,7 +19,7 @@ pub(super) struct AddrHist {
 
 impl AddrHist {
     /// sum_a single[a] f(a) over the histogram's addresses (in parallel).
-    #[cfg(not(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq")))]
+    #[cfg(not(zmm))]
     pub(super) fn sum2(&self, f: impl Fn(u32) -> (K, K) + Sync) -> (K, K) {
         let addr = |k: usize| self.addrs.as_ref().map_or(k as u32, |a| a[k]);
         self.single
@@ -37,7 +37,7 @@ impl AddrHist {
 impl AddrHist {
     /// `sum2(|a| i_round_value(bs, a, nrest))` with four addresses in the lanes of ZMM registers:
     /// their rest products and their histogram weights are one ZMM product per sum.
-    #[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+    #[cfg(zmm)]
     pub(super) fn isum(&self, bs: &ByteSlots, nrest: usize) -> (K, K) {
         use crate::simd::{Mul4, Wide4, V, V4};
         assert!(4 * nrest <= 32);
@@ -153,7 +153,7 @@ impl AddrGroups {
         let (b0, b1) = (if self.big == 0 { 0 } else { self.groups[self.big - 1].1 as usize }, self.groups[self.big].1 as usize);
         let chunks: Vec<(usize, usize)> =
             [(0, b0), (b1, self.order.len())].into_iter().flat_map(|(lo, hi)| (lo..hi).step_by(CHUNK).map(move |s| (s, (s + CHUNK).min(hi)))).collect();
-        #[cfg(not(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq")))]
+        #[cfg(not(zmm))]
         let single = {
             let parts: Vec<Vec<(usize, K)>> = chunks
                 .into_par_iter()
@@ -182,7 +182,7 @@ impl AddrGroups {
         // x86-64: each chunk writes the sums of the groups that start in it straight into `single`
         // (four cycles' eq products per ZMM product), and returns only the partial sum of the group
         // it starts inside of; no per-group list and no serial pass over the groups.
-        #[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+        #[cfg(zmm)]
         let single = {
             use crate::simd::{mul4, V4, V};
             #[derive(Clone, Copy)]

@@ -8,14 +8,14 @@ pub(crate) fn chunk_len(items: usize) -> usize {
 }
 
 /// Fold the low variable of a dense table at r.
-#[cfg(not(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq")))]
+#[cfg(not(zmm))]
 fn fold_low(v: &[K], r: K) -> Vec<K> {
     let m = crate::simd::Mul::new(r);
     crate::pool::collect(v.len() / 2, |j| m.fold_at(v, 2 * j).get())
 }
 
 /// Fold the low variable of a dense table at r.
-#[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+#[cfg(zmm)]
 fn fold_low(v: &[K], r: K) -> Vec<K> {
     crate::sumcheck::folded(v, r)
 }

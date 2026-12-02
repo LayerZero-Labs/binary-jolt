@@ -27,7 +27,7 @@ fn cubic_round<P: ProverTr>(tr: &mut P, claim: &mut K, [c0, c2, c3]: [K; 3]) -> 
 /// pairs consecutively; four pairs per ZMM product on x86-64.
 fn cubic_sum(w: &[K], l: &[K], r: &[K]) -> [K; 3] {
     debug_assert!(w.len() == l.len() && l.len() == r.len() && w.len().is_multiple_of(2));
-    #[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+    #[cfg(zmm)]
     let (mut acc, done) = {
         use crate::simd::{mul4, Wide4, V4};
         let n8 = w.len() & !7;
@@ -48,7 +48,7 @@ fn cubic_sum(w: &[K], l: &[K], r: &[K]) -> [K; 3] {
         }
         ([a0.sum().get(), a2.sum().get(), a3.sum().get()], n8)
     };
-    #[cfg(not(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq")))]
+    #[cfg(not(zmm))]
     let (mut acc, done) = ([zero(); 3], 0);
     for i in (done..w.len()).step_by(2) {
         acc = add3(acc, cubic([w[i], w[i + 1]], [l[i], l[i + 1]], [r[i], r[i + 1]]));
@@ -64,7 +64,7 @@ fn fold3_cubic(src: [&[K]; 3], dst: [&mut [K]; 3], r: K, nt: bool, msg: bool) ->
     let len = dst[0].len();
     debug_assert!(src.iter().all(|s| s.len() == 2 * len) && dst.iter().all(|d| d.len() == len));
     let [dw, dl, dr] = dst;
-    #[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+    #[cfg(zmm)]
     let (mut acc, done) = {
         use crate::simd::{mul4, Mul, Mul4, Wide4, V4};
         let m4 = Mul4::splat(&Mul::new(r));
@@ -105,7 +105,7 @@ fn fold3_cubic(src: [&[K]; 3], dst: [&mut [K]; 3], r: K, nt: bool, msg: bool) ->
         }
         ([a0.sum().get(), a2.sum().get(), a3.sum().get()], n8)
     };
-    #[cfg(not(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq")))]
+    #[cfg(not(zmm))]
     let (mut acc, done, _) = ([zero(); 3], 0, nt);
     let bind = |t: &[K], i: usize| t[2 * i] + r * (t[2 * i] + t[2 * i + 1]);
     for i in done..len {

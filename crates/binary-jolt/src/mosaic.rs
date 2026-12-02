@@ -393,7 +393,7 @@ fn accumulate_weight(w: &mut [K], h: &[K], c: K, at: usize, holes: &[std::ops::R
             return;
         }
         let s = c * eh;
-        #[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+        #[cfg(zmm)]
         let done = {
             // Four entries per ZMM product.
             use crate::simd::{Mul, Mul4, V4};
@@ -406,7 +406,7 @@ fn accumulate_weight(w: &mut [K], h: &[K], c: K, at: usize, holes: &[std::ops::R
             }
             n4
         };
-        #[cfg(not(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq")))]
+        #[cfg(not(zmm))]
         let done = 0;
         for (x, &el) in chunk.iter_mut().zip(&e_lo).skip(done) {
             *x += s * el;
@@ -677,7 +677,7 @@ pub fn batch_prove<P: ProverTr>(tr: &mut P, words: &[u128], claims: &[Claim], la
                 return (zero(), zero());
             }
             let (mut s0, mut s2) = (Wide::zero(), Wide::zero());
-            #[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+            #[cfg(zmm)]
             let start = {
                 // Eight outputs (four pairs) per step: the folds and the pair products on ZMM.
                 use crate::simd::{Mul4, Wide4, V4};
@@ -710,7 +710,7 @@ pub fn batch_prove<P: ProverTr>(tr: &mut P, words: &[u128], claims: &[Claim], la
                 s2.merge(a2.sum());
                 n8
             };
-            #[cfg(not(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq")))]
+            #[cfg(not(zmm))]
             let start = 0;
             for i in (start..op.len()).step_by(2) {
                 let (p0, p1) = (V::of(pl_at(k * ch + i)), V::of(pl_at(k * ch + i + 1)));

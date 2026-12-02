@@ -9,7 +9,7 @@ use crate::field::WordAcc;
 use crate::sumcheck::tail::{hole_blocks, hole_mass, Hole};
 use crate::protocol::*;
 use crate::simd::{mul, Mul, Wide};
-#[cfg(not(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq")))]
+#[cfg(not(zmm))]
 use crate::simd::V;
 use crate::sumcheck::fold_in_place;
 use crate::witness::{transpose64, Planes};
@@ -389,7 +389,7 @@ pub(super) fn f128_bound(rows: &F128Rows, planes: &Planes, r_128: &[K], rest: &[
             |(words, buf), (w, ((ac, bc), cc))| {
                 values(w, words, buf, ac, bc, cc);
                 // The chunk's eq-weighted pair sums stay unreduced (one reduction each).
-                #[cfg(not(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq")))]
+                #[cfg(not(zmm))]
                 let (s0, si) = {
                     let (mut s0, mut si) = (Wide::zero(), Wide::zero());
                     for k in 0..32 {
@@ -400,7 +400,7 @@ pub(super) fn f128_bound(rows: &F128Rows, planes: &Planes, r_128: &[K], rest: &[
                     }
                     (s0, si)
                 };
-                #[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+                #[cfg(zmm)]
                 let (s0, si) = cycle_pair_sums(ac, bc, cc, &e_lo[(32 * w) & mask..][..32]);
                 let eh = e_hi[(32 * w) >> split];
                 (eh * s0.get(), eh * si.get())
@@ -420,7 +420,7 @@ pub(super) fn f128_bound(rows: &F128Rows, planes: &Planes, r_128: &[K], rest: &[
 
 /// sum_k e[k] (A B + C)(2k) and sum_k e[k] ((A(2k) + A(2k+1)) (B(2k) + B(2k+1))) over the 32 cycle
 /// pairs of a chunk (unreduced), four pairs per ZMM product.
-#[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+#[cfg(zmm)]
 #[inline]
 fn cycle_pair_sums(a: &[K], b: &[K], c: &[K], e: &[K]) -> (Wide, Wide) {
     use crate::simd::{mul4, Mul4, Wide4, V4};
@@ -492,7 +492,7 @@ impl F128Cycle {
     }
 
     /// Bind the low variable to r and return the next variable's message, eq weights over `rest`.
-    #[cfg(not(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq")))]
+    #[cfg(not(zmm))]
     pub(super) fn fold_message(&mut self, r: K, rest: &[K]) -> (K, K) {
         let split = rest.len() / 2;
         let (e_lo, e_hi) = (eq_table(&rest[..split]), eq_table_par(&rest[split..]));
@@ -536,7 +536,7 @@ impl F128Cycle {
     /// non-temporal stores (the next round reads them from memory anyway). The fold runs in
     /// place: the bound entries go to the first half of each table, in dependency waves
     /// (`kernels::sum_weighted_waves`), so no second set of tables is allocated.
-    #[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+    #[cfg(zmm)]
     pub(super) fn fold_message(&mut self, r: K, rest: &[K]) -> (K, K) {
         use crate::simd::{mul4, Mul4, Wide4, V, V4};
         use super::kernels::{sum_weighted_waves, InPlace};

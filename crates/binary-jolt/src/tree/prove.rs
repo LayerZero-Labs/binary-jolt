@@ -252,9 +252,9 @@ impl Layer<'_> {
             let bs = i_round_slots(tl, &self.child_tabs[ti], r_pre, j, self.ivars, self.cw[ti]);
             let nrest = 1usize << (self.ivars - 1 - j);
             let _sps = crate::measure::span("tree.isum");
-            #[cfg(not(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq")))]
+            #[cfg(not(zmm))]
             let (q0, qi) = hists[ti].sum2(|a| i_round_value(&bs, a, nrest));
-            #[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+            #[cfg(zmm)]
             let (q0, qi) = hists[ti].isum(&bs, nrest);
             q.extend([q0, qi]);
         }

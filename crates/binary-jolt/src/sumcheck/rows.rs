@@ -11,7 +11,7 @@ use crate::simd::{Mul, V};
 /// `base` points to at least 2 * range.end * width values, no other thread touches the rows of
 /// positions `range` or 2 * range, and every position in p / 2 for p in `range`, p > 0, outside
 /// `range` has been folded already.
-#[cfg(not(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq")))]
+#[cfg(not(zmm))]
 #[inline]
 pub(super) unsafe fn fold_rows_in_place(base: *mut u128, range: std::ops::Range<usize>, width: usize, r: K) {
     let m = Mul::new(r);
@@ -33,7 +33,7 @@ pub(super) unsafe fn fold_rows_in_place(base: *mut u128, range: std::ops::Range<
 ///
 /// # Safety
 /// As `fold_rows_in_place`.
-#[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+#[cfg(zmm)]
 #[inline]
 pub(super) unsafe fn fold_rows_in_place(base: *mut u128, range: std::ops::Range<usize>, width: usize, r: K) {
     fold_rows_x4(base, base, range, width, r)
@@ -46,7 +46,7 @@ pub(super) unsafe fn fold_rows_in_place(base: *mut u128, range: std::ops::Range<
 /// # Safety
 /// `src` holds positions up to 2 range.end - 1 and `dst` up to range.end - 1. When they overlap,
 /// `dst == src` and every position written was read before (as `fold_rows_in_place`).
-#[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+#[cfg(zmm)]
 #[inline]
 unsafe fn fold_rows_x4(src: *const u128, dst: *mut u128, range: std::ops::Range<usize>, width: usize, r: K) {
     use crate::simd::{Mul4, V4};
@@ -122,7 +122,7 @@ unsafe fn fold_rows_x4(src: *const u128, dst: *mut u128, range: std::ops::Range<
 }
 /// Fold the low variable of interleaved tables (`width` raw values per position) by r: position p
 /// of `dst` from positions 2p, 2p+1 of `src`, for dst positions p0 .. p0 + dst.len() / width.
-#[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+#[cfg(zmm)]
 #[inline]
 pub(super) fn fold_rows(src: &[u128], dst: &mut [u128], p0: usize, width: usize, r: K) {
     let rows = dst.len() / width;
@@ -134,7 +134,7 @@ pub(super) fn fold_rows(src: &[u128], dst: &mut [u128], p0: usize, width: usize,
 
 /// Fold the low variable of interleaved tables (`width` raw values per position) by r: position p
 /// of `dst` from positions 2p, 2p+1 of `src`, for dst positions p0 .. p0 + dst.len() / width.
-#[cfg(not(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq")))]
+#[cfg(not(zmm))]
 #[inline]
 pub(super) fn fold_rows(src: &[u128], dst: &mut [u128], p0: usize, width: usize, r: K) {
     let m = Mul::new(r);
@@ -176,7 +176,7 @@ const STREAM_BYTES: usize = if cfg!(test) { 1 << 10 } else { 64 << 20 };
 /// stores directly).
 #[inline]
 pub(crate) fn streams(len: usize) -> bool {
-    cfg!(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq")) && len * 16 > STREAM_BYTES
+    cfg!(zmm) && len * 16 > STREAM_BYTES
 }
 
 /// `f` on a per-thread scratch table of `len` values (stale contents), whose values then go to
@@ -188,12 +188,12 @@ pub(crate) fn streams(len: usize) -> bool {
 pub(super) unsafe fn streamed<R>(dst: *mut u128, len: usize, f: impl FnOnce(&mut [u128]) -> R) -> R {
     with_scratch(len, |buf| {
         let r = f(buf);
-        #[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+        #[cfg(zmm)]
         {
             crate::simd::stream_copy(dst, buf.as_ptr(), len);
             crate::simd::stream_fence();
         }
-        #[cfg(not(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq")))]
+        #[cfg(not(zmm))]
         std::ptr::copy_nonoverlapping(buf.as_ptr(), dst, len);
         r
     })

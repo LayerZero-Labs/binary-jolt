@@ -21,11 +21,11 @@ fn weigh_block(inner: &mut [K], vals: &[K], lo: &[Vec<K>], lo0: usize, comps: us
             2 => crate::simd::weigh::<2>(w, v, width, acc),
             4 => crate::simd::weigh::<4>(w, v, width, acc),
             // x86-64: one pass over the weights for all components (the weights' lanes shared).
-            #[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+            #[cfg(zmm)]
             3 => crate::simd::weigh::<3>(w, v, width, acc),
-            #[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+            #[cfg(zmm)]
             6 => crate::simd::weigh::<6>(w, v, width, acc),
-            #[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+            #[cfg(zmm)]
             8 => crate::simd::weigh::<8>(w, v, width, acc),
             _ => {
                 for (c, a) in acc.iter_mut().enumerate() {

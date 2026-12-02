@@ -67,9 +67,9 @@ pub fn gruen_round<P: ProverTr + ?Sized>(tr: &mut P, insts: &mut [ProductInst], 
 #[inline(always)]
 fn pair_values(insts: &[ProductInst], rows: &[u128], width: usize, out: &mut [K]) {
     let ni = insts.len();
-    #[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+    #[cfg(zmm)]
     let done = pair_values_x4(insts, rows, width, out);
-    #[cfg(not(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq")))]
+    #[cfg(not(zmm))]
     let done = 0;
     for (k, rows) in rows.chunks_exact(2 * width).enumerate().skip(done) {
         let (v0, v1) = rows.split_at(width);
@@ -83,7 +83,7 @@ fn pair_values(insts: &[ProductInst], rows: &[u128], width: usize, out: &mut [K]
 
 /// `pair_values` on four pairs per ZMM product, for the pairs in groups of four; returns how many
 /// pairs it did.
-#[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+#[cfg(zmm)]
 #[inline]
 fn pair_values_x4(insts: &[ProductInst], rows: &[u128], width: usize, out: &mut [K]) -> usize {
     use crate::simd::{Wide4, V4};
@@ -507,12 +507,12 @@ impl ProductBatch {
                     // SAFETY: the pairs of this call own positions 2 j0 .. 2 (j0 + cnt) of the
                     // bound tables (2^(m-j) positions).
                     unsafe {
-                        #[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+                        #[cfg(zmm)]
                         {
                             crate::simd::stream_copy(tab.0.add(2 * j0 * width), bound.as_ptr(), bound.len());
                             crate::simd::stream_fence();
                         }
-                        #[cfg(not(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq")))]
+                        #[cfg(not(zmm))]
                         std::ptr::copy_nonoverlapping(bound.as_ptr(), tab.0.add(2 * j0 * width), bound.len());
                     }
                 })

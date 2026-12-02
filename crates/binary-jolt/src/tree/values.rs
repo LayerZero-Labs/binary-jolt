@@ -178,7 +178,7 @@ pub(super) fn i_round_slots(tl: &TreeLayer, child_tabs: &[Vec<K>], r_pre: &[K], 
 
 /// (s0, s_inf) of an i round at one address: sum_rest L_{0,rest} R_{0,rest} and
 /// sum_rest (L_0 + L_1)(R_0 + R_1).
-#[cfg(not(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq")))]
+#[cfg(not(zmm))]
 #[inline]
 pub(super) fn i_round_value(bs: &ByteSlots, a: u32, nrest: usize) -> (K, K) {
     let mut buf = [zero(); 32];

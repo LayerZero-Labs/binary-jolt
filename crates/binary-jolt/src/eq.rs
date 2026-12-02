@@ -25,7 +25,7 @@ pub fn eq_table(r: &[F128]) -> Vec<F128> {
     t
 }
 
-#[cfg(not(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq")))]
+#[cfg(not(zmm))]
 pub fn eq_table_par(r: &[F128]) -> Vec<F128> {
     if r.len() < 16 {
         return eq_table(r);
@@ -48,7 +48,7 @@ pub fn eq_table_par(r: &[F128]) -> Vec<F128> {
 
 /// `eq_table` in parallel for long points: lo x hi products four per ZMM product, written once
 /// into unfilled storage (non-temporal stores when the table exceeds the caches).
-#[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+#[cfg(zmm)]
 pub fn eq_table_par(r: &[F128]) -> Vec<F128> {
     use crate::simd::{Mul, Mul4, V4};
     if r.len() < 16 {

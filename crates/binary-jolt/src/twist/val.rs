@@ -74,11 +74,11 @@ impl Cubic {
 }
 
 /// `Cubic` for four pairs at once (lane by lane), on ZMM products.
-#[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+#[cfg(zmm)]
 #[derive(Clone, Copy)]
 struct Cubic4([crate::simd::Wide4; 4]);
 
-#[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+#[cfg(zmm)]
 impl Cubic4 {
     #[inline(always)]
     fn zero() -> Self {
@@ -237,7 +237,7 @@ fn stored(entries: usize, len: usize) -> usize {
 
 /// One task of [`lt_pair_rounds`]: outputs base .. base + ob.len() of b and c bound at r, and their
 /// pairs' cubic with LT from `rest`.
-#[cfg(not(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq")))]
+#[cfg(not(zmm))]
 #[allow(clippy::too_many_arguments)]
 fn lt_pass(b: &[K], cc: &[K], ob: &mut [K], oc: &mut [K], base: usize, r: K, rest: &LtRest, _nt: bool) -> [K; 4] {
     let m = Mul::new(r);
@@ -258,7 +258,7 @@ fn lt_pass(b: &[K], cc: &[K], ob: &mut [K], oc: &mut [K], base: usize, r: K, res
 /// `lt_pass` with four pairs per ZMM product (LT from the split tables: one product per four
 /// outputs within a block of `rest`) and, for tables larger than the caches, non-temporal stores
 /// of the bound tables.
-#[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+#[cfg(zmm)]
 #[allow(clippy::too_many_arguments)]
 fn lt_pass(b: &[K], cc: &[K], ob: &mut [K], oc: &mut [K], base: usize, r: K, rest: &LtRest, nt: bool) -> [K; 4] {
     use crate::simd::{Mul4, V4};

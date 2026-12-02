@@ -11,7 +11,7 @@
 //! benchmark hosts): `cfg(target_feature)` rather than runtime detection, so no dispatch sits in the hot loops.
 
 use crate::protocol::K;
-#[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+#[cfg(zmm)]
 use crate::simd::{mul4, Mul4, V4};
 use crate::simd::{Mul, V};
 
@@ -21,8 +21,8 @@ pub fn mul_elems(a: &[u128], b: &[u128], out: &mut [u128]) {
     let n = out.len();
     assert!(a.len() >= n && b.len() >= n);
     // The elements the vector kernel covers; the scalar loop does the rest.
-    let done = if cfg!(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq")) { n & !3 } else { 0 };
-    #[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+    let done = if cfg!(zmm) { n & !3 } else { 0 };
+    #[cfg(zmm)]
     {
         let (pa, pb, po) = (a.as_ptr(), b.as_ptr(), out.as_mut_ptr());
         for i in (0..done).step_by(4) {
@@ -41,8 +41,8 @@ pub fn mul_assign_elems(a: &mut [u128], b: &[u128]) {
     let n = a.len();
     assert!(b.len() >= n);
     // The elements the vector kernel covers; the scalar loop does the rest.
-    let done = if cfg!(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq")) { n & !3 } else { 0 };
-    #[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+    let done = if cfg!(zmm) { n & !3 } else { 0 };
+    #[cfg(zmm)]
     {
         let (pa, pb) = (a.as_mut_ptr(), b.as_ptr());
         for i in (0..done).step_by(4) {
@@ -62,8 +62,8 @@ pub fn scale_into(src: &[u128], m: K, dst: &mut [u128]) {
     assert!(src.len() >= n);
     let mm = Mul::new(m);
     // The elements the vector kernel covers; the scalar loop does the rest.
-    let done = if cfg!(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq")) { n & !3 } else { 0 };
-    #[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+    let done = if cfg!(zmm) { n & !3 } else { 0 };
+    #[cfg(zmm)]
     {
         let m4 = Mul4::splat(&mm);
         let (ps, pd) = (src.as_ptr(), dst.as_mut_ptr());
@@ -84,8 +84,8 @@ pub fn pair_sums(e0: &[u128], o0: &[u128], e1: &[u128], o1: &[u128], eq: &[K]) -
     assert!(e0.len() >= n && o0.len() >= n && e1.len() >= n && o1.len() >= n);
     let (mut a, mut c) = (crate::simd::Wide::zero(), crate::simd::Wide::zero());
     // The elements the vector kernel covers; the scalar loop does the rest.
-    let done = if cfg!(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq")) { n & !3 } else { 0 };
-    #[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+    let done = if cfg!(zmm) { n & !3 } else { 0 };
+    #[cfg(zmm)]
     {
         use crate::simd::Wide4;
         let (mut a4, mut c4) = (Wide4::zero(), Wide4::zero());
@@ -120,8 +120,8 @@ pub fn pair_sums_rows(r0: &[u128], r1: &[u128], eq: &[K]) -> [K; 2] {
     assert!(r0.len() >= 2 * n && r1.len() >= 2 * n);
     let (mut a, mut c) = (crate::simd::Wide::zero(), crate::simd::Wide::zero());
     // The positions the vector kernel covers; the scalar loop does the rest.
-    let done = if cfg!(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq")) { n & !3 } else { 0 };
-    #[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+    let done = if cfg!(zmm) { n & !3 } else { 0 };
+    #[cfg(zmm)]
     {
         use crate::simd::Wide4;
         let (mut a4, mut c4) = (Wide4::zero(), Wide4::zero());
@@ -156,8 +156,8 @@ pub fn fold_into(a: &[u128], b: &[u128], x: K, out: &mut [u128]) {
     assert!(a.len() >= n && b.len() >= n);
     let m = Mul::new(x);
     // The elements the vector kernel covers; the scalar loop does the rest.
-    let done = if cfg!(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq")) { n & !3 } else { 0 };
-    #[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+    let done = if cfg!(zmm) { n & !3 } else { 0 };
+    #[cfg(zmm)]
     {
         let m4 = Mul4::splat(&m);
         for i in (0..done).step_by(4) {
@@ -177,9 +177,9 @@ pub fn fold_into(a: &[u128], b: &[u128], x: K, out: &mut [u128]) {
 /// dst .. dst + src.len() is writable, 16-byte aligned and does not overlap `src`.
 #[inline]
 pub unsafe fn stream_into(dst: *mut u128, src: &[u128]) {
-    #[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+    #[cfg(zmm)]
     crate::simd::stream_copy(dst, src.as_ptr(), src.len());
-    #[cfg(not(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq")))]
+    #[cfg(not(zmm))]
     std::ptr::copy_nonoverlapping(src.as_ptr(), dst, src.len());
 }
 
@@ -197,7 +197,7 @@ pub fn interleave(e: &[u128], o: &[u128], out: &mut [u128]) {
 #[inline]
 pub fn acc_bits(words: &[u64], eq: &[K], acc: &mut [u128; 64]) {
     assert_eq!(words.len(), eq.len());
-    #[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+    #[cfg(zmm)]
     {
         use std::arch::x86_64::*;
         // Each bit selects one 128-bit lane, i.e. two 64-bit mask bits.

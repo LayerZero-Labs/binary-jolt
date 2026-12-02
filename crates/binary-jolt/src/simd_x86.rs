@@ -78,7 +78,7 @@ impl V {
 }
 
 /// Order the calling thread's earlier [`V::stream`] stores before its later stores (SFENCE).
-#[cfg_attr(not(all(target_feature = "avx512f", target_feature = "vpclmulqdq")), allow(dead_code))]
+#[cfg_attr(not(zmm), allow(dead_code))]
 #[inline(always)]
 pub fn stream_fence() {
     // SAFETY: SSE is baseline on x86_64.
@@ -208,7 +208,7 @@ impl Wide {
 }
 
 /// Four field elements per ZMM register (lane i the element i), with AVX-512F and VPCLMULQDQ.
-#[cfg(all(target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+#[cfg(zmm)]
 pub mod x4 {
     use super::{Mul, Wide, V};
     use std::arch::x86_64::*;

@@ -296,7 +296,7 @@ mod imp {
 }
 
 pub use imp::{mul, Mul, Wide, V};
-#[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+#[cfg(zmm)]
 pub use imp::{
     stream_fence,
     x4::{mul4, Mul4, Wide4, V4},
@@ -339,7 +339,7 @@ impl V {
     /// with AVX-512 here; the writer calls [`stream_fence`] before handing the table over).
     #[inline(always)]
     pub fn write_to(self, slot: &mut std::mem::MaybeUninit<K>, nt: bool) {
-        #[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+        #[cfg(zmm)]
         {
             // SAFETY: the slot is 16 writable, 16-byte aligned bytes (K is a u128 wrapper).
             unsafe {
@@ -350,7 +350,7 @@ impl V {
                 }
             }
         }
-        #[cfg(not(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq")))]
+        #[cfg(not(zmm))]
         {
             let _ = nt;
             slot.write(self.get());
@@ -360,13 +360,13 @@ impl V {
 
 /// Order this thread's earlier non-temporal stores (`V::write_to`) before its later stores; a
 /// no-op on targets without them.
-#[cfg(not(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq")))]
+#[cfg(not(zmm))]
 #[inline(always)]
 pub fn stream_fence() {}
 
 /// out[c] += sum_k w[k] vals[k * stride + c] for c < C: the C sums stay unreduced in registers
 /// over the whole run of weights (one reduction each).
-#[cfg(not(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq")))]
+#[cfg(not(zmm))]
 #[inline(always)]
 pub fn weigh<const C: usize>(w: &[K], vals: &[K], stride: usize, out: &mut [K]) {
     assert!(C <= stride && out.len() >= C && (w.is_empty() || (w.len() - 1) * stride + C <= vals.len()));
@@ -385,7 +385,7 @@ pub fn weigh<const C: usize>(w: &[K], vals: &[K], stride: usize, out: &mut [K]) 
 
 /// `weigh` on four weights per ZMM product: C a multiple of 4 multiplies four values of a weight at
 /// once, C = 2 the two values of two weights, other C gather the values of four weights.
-#[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+#[cfg(zmm)]
 #[inline(always)]
 pub fn weigh<const C: usize>(w: &[K], vals: &[K], stride: usize, out: &mut [K]) {
     assert!(C <= stride && out.len() >= C && (w.is_empty() || (w.len() - 1) * stride + C <= vals.len()));
@@ -445,7 +445,7 @@ pub fn weigh<const C: usize>(w: &[K], vals: &[K], stride: usize, out: &mut [K]) 
 }
 
 /// The four lanes of a reduced `Wide4`.
-#[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+#[cfg(zmm)]
 #[inline(always)]
 fn a4_lanes(a: Wide4) -> [K; 4] {
     a.reduced().lanes().map(V::get)
@@ -472,7 +472,7 @@ impl Mul {
 /// src .. src + 2n is readable, dst .. dst + n writable (16-byte aligned when `nt`), and they do
 /// not overlap, or dst == src (in place: outputs go up behind the inputs, each group of four
 /// outputs written after the eight inputs that cover it are read).
-#[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+#[cfg(zmm)]
 #[inline]
 pub unsafe fn fold_pairs_raw(src: *const u128, dst: *mut u128, n: usize, r: K, nt: bool) {
     let m = Mul::new(r);
@@ -501,7 +501,7 @@ pub unsafe fn fold_pairs_raw(src: *const u128, dst: *mut u128, n: usize, r: K, n
 }
 
 /// sum_k w[k] x[k * stride] (k < w.len()), one reduction.
-#[cfg(not(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq")))]
+#[cfg(not(zmm))]
 #[inline]
 pub fn dot_strided(w: &[K], x: &[K], stride: usize) -> K {
     assert!(w.is_empty() || (w.len() - 1) * stride < x.len());
@@ -521,7 +521,7 @@ pub fn dot_strided(w: &[K], x: &[K], stride: usize) -> K {
 ///
 /// # Safety
 /// src .. src + len is readable, dst .. dst + len writable (16-byte aligned), not overlapping.
-#[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+#[cfg(zmm)]
 #[inline]
 pub unsafe fn stream_copy(dst: *mut u128, src: *const u128, len: usize) {
     let mut i = 0;
@@ -540,7 +540,7 @@ pub unsafe fn stream_copy(dst: *mut u128, src: *const u128, len: usize) {
 }
 
 /// `dot_strided` on four weights per ZMM product.
-#[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+#[cfg(zmm)]
 #[inline]
 pub fn dot_strided(w: &[K], x: &[K], stride: usize) -> K {
     assert!(w.is_empty() || (w.len() - 1) * stride < x.len());
@@ -559,7 +559,7 @@ pub fn dot_strided(w: &[K], x: &[K], stride: usize) -> K {
     acc.get()
 }
 
-#[cfg(all(test, target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+#[cfg(all(test, zmm))]
 mod tests {
     use super::*;
     use crate::protocol::TestRng;

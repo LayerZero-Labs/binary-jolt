@@ -20,7 +20,7 @@ mod matrix;
 
 pub(crate) use extras::{BitProduct, Products, EXTRA_CHUNK};
 pub(crate) use matrix::{CycleMajor, Segment};
-#[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+#[cfg(zmm)]
 use extras::fold_extra;
 
 use super::WordFold;
@@ -316,14 +316,14 @@ fn run_rounds<P: crate::protocol::ProverTr + ?Sized, L: Source>(
             pr.bind(r);
         }
         if i + 1 < n {
-            #[cfg(not(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq")))]
+            #[cfg(not(zmm))]
             for ej in e.iter_mut() {
                 let next = crate::pool::collect(ej.len() / 2, |j| ej[2 * j] + ej[2 * j + 1]);
                 crate::pool::give(std::mem::replace(ej, next));
             }
             // e[j] summed over its low variable is eq(tau_j[i + 2..], .): computed afresh (one
             // product per entry, written once) instead of a pass reading the old table.
-            #[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+            #[cfg(zmm)]
             for (ej, t) in e.iter_mut().zip(tau) {
                 let next = crate::eq::eq_table_par(&t[i + 2..]);
                 crate::pool::give(std::mem::replace(ej, next));
@@ -353,7 +353,7 @@ fn run_rounds<P: crate::protocol::ProverTr + ?Sized, L: Source>(
             m = Some(kern.bind(m.take().unwrap(), r, counts.unwrap()));
         }
         let t_bind = t_b.elapsed().as_secs_f64();
-        #[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+        #[cfg(zmm)]
         if i + 1 < n {
             // Fold each extra and sum the next round's pairs (weights e, already updated) in the
             // same pass, instead of a fold pass and a message pass reading the folded table.
@@ -372,7 +372,7 @@ fn run_rounds<P: crate::protocol::ProverTr + ?Sized, L: Source>(
                 super::fold_table(x, r);
             }
         }
-        #[cfg(not(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq")))]
+        #[cfg(not(zmm))]
         for (j, x) in extras.iter_mut() {
             super::fold_table(x, r);
             if i + 1 < n {

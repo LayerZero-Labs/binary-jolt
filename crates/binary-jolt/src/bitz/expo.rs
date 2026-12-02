@@ -110,7 +110,7 @@ impl Comb {
     }
 
     /// [`Comb::pow4`] without the check: the portable path, lane by lane.
-    #[cfg(not(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq")))]
+    #[cfg(not(zmm))]
     #[inline]
     fn pow4_in(&self, e: [u128; 4], windows: usize) -> [K; 4] {
         e.map(|x| self.pow_in(x, windows))
@@ -118,7 +118,7 @@ impl Comb {
 
     /// [`Comb::pow4`] without the check: x86 AVX-512 VPCLMULQDQ (selected at compile time), one ZMM product per tree
     /// node.
-    #[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+    #[cfg(zmm)]
     #[inline]
     fn pow4_in(&self, e: [u128; 4], windows: usize) -> [K; 4] {
         use crate::simd::{mul4, V4};

@@ -2,7 +2,7 @@
 
 use crate::protocol::{zero, K};
 use rayon::prelude::*;
-#[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+#[cfg(zmm)]
 use crate::simd::Mul;
 
 /// Dense extras (`run_rounds`) may be stored only up to their zero tail (a halted trace's zero
@@ -136,7 +136,7 @@ impl Products {
 /// Fold a dense extra table at r (low variable, into a new table) and return the next round's
 /// (sum_p e[p] x'(2p), sum_p e[p] x'(2p + 1)) over the folded table x', in one pass: four pairs
 /// per ZMM product, the folded table streamed when large.
-#[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
+#[cfg(zmm)]
 pub(super) fn fold_extra(x: &mut Vec<K>, r: K, e: &[K]) -> (K, K) {
     use crate::simd::{Mul4, Wide4, V4};
     const CH: usize = 1 << 11;
