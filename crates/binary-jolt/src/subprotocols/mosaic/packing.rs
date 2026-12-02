@@ -10,10 +10,22 @@ use rayon::prelude::*;
 /// The bits of block `zb..zb + width` of `planes`, row-major (bit f of row u at f + width u), into
 /// `region` (128-bit words; width a power of two <= 64 dividing 128, region covering every row).
 fn pack_block(planes: &Planes, zb: usize, width: usize, region: &mut [u128]) {
-    assert!(width.is_power_of_two() && width <= 64 && region.len() * 128 == planes.words * 64 * width);
+    pack_block_prefix(planes, zb, width, planes.words * 64, region);
+}
+
+/// [`pack_block`] of the first `rows` rows only (a multiple of 64, `region` covering them): the general-row prefix of
+/// the single M table (MR, MC1..MC4 on 2^ℓ_g rows). The rows beyond are zero (the assembly refuses a table where they
+/// are not, `mtable::prefix::check_prefix`); debug builds check it here again.
+fn pack_block_prefix(planes: &Planes, zb: usize, width: usize, rows: usize, region: &mut [u128]) {
+    assert!(width.is_power_of_two() && width <= 64 && rows.is_multiple_of(64) && rows <= planes.words * 64);
+    assert_eq!(region.len() * 128, rows * width, "the region covers the packed rows");
     let per_word = 128 / width;
     // Committed blocks are stored columns (also in compact planes): read their slots in place.
     let sb = planes.stored_range(zb, width);
+    debug_assert!(
+        (rows / 64..planes.words).into_par_iter().all(|w| planes.stored_chunk(w)[sb..sb + width].iter().all(|&x| x == 0)),
+        "block {zb} holds a nonzero bit beyond its first {rows} rows"
+    );
     if width == 1 {
         region.par_iter_mut().enumerate().for_each(|(w, out)| {
             *out = planes.stored_chunk(2 * w)[sb] as u128 | ((planes.stored_chunk(2 * w + 1)[sb] as u128) << 64);
@@ -93,7 +105,8 @@ pub fn pack(
                 let (pl, cc) = if c.is_m() { (mplanes, mcirc) } else { (planes, circ) };
                 let blk = cc.blocks.iter().find(|b| Some(b.name.as_str()) == c.z_block()).expect("block");
                 assert_eq!(blk.size, width);
-                pack_block(pl, blk.base, width, region);
+                // MR, MC1..MC4 on the first 2^ℓ_g rows of the single table (J10.2); every other block on all its rows.
+                pack_block_prefix(pl, blk.base, width, 1 << lay.row_vars(c), region);
             }
         }
     }

@@ -53,7 +53,8 @@ K_LOG2 = 128
 TARGET = 128
 L_RAM = 20
 L_MIN = 8                 # implementation floor of l (mtable::L_MIN); the analysis covers l >= 1
-M_ROW_BITS = 416          # committed bits per M-table row (M4)
+M_ROW_BITS = 416          # committed bits per M-table row (M4); the frontend of specs/binary-jolt/jolt/ commits R and
+                          # C1..C4 on a 2^l_g-row prefix instead (J10.2, ledger_jolt.layout)
 CPU_BITS = 236            # committed bits per cycle (R 4.1)
 PI_BITS = 1024
 

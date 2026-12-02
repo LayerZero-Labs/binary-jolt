@@ -6,8 +6,12 @@
 //! columns of an M row are Q, R (quotient and remainder, or the unused product half), the carry
 //! chains C1..C4 (with z_R in C1[63] and ov in C2[63]) and the 32 bits of τ. The Router blocks x,
 //! y, w, cc, k are the CPU values at τ(j); the DL blocks are evaluated from the definitions.
+//!
+//! The Jolt frontend (specs/binary-jolt/jolt/) commits R and C1..C4 only on a prefix of 2^ℓ_g rows and orders the
+//! rows [general | simple | padding] ([`prefix`]).
 
 pub mod pairs;
+pub mod prefix;
 pub mod product;
 pub mod router;
 pub mod row_merge;
@@ -25,6 +29,10 @@ pub const L_MIN: usize = 8;
 /// ℓ without an M table, hence no M block: an image without M operations (ROM specialization) or a run without M
 /// cycles (`pairs::choose`; the frontend's admission, J2.3).
 pub const NO_TABLE: usize = 0;
+
+/// Smallest ℓ_g, the general-row prefix of the single M table (R and C1..C4 committed on its first 2^ℓ_g
+/// rows): one 64-row word of the planes.
+pub const L_G_MIN: usize = 6;
 
 /// One M-table row: Router values (CPU cycle τ(j)) and the committed words.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -60,10 +68,12 @@ fn sext32(v: u64) -> u64 {
 }
 
 /// The honest committed words of an M row (M4, completeness of Lemma M) for x = reg[rs1],
-/// y = reg[rs2] and the written value w = op(x, y); cc = carry[1..64] of y + (2^64 − 1).
+/// y = reg[rs2] and the written value w = op(x, y); cc = carry[1..64] of y + (2^64 − 1). z_R = [R = 0] on the
+/// general operations and 0 on the simple ones (MUL, MULHU, MULW: R = 0 there and z_R is a one-sided hint, M6), so a
+/// simple row has R = C1 = … = C4 = 0 ([`prefix`]).
 pub fn honest_row(op: MOp, x: u64, y: u64, w: u64, cc: u64, t: u32) -> MRow {
     let (q, r, ov) = honest_qr(op, x, y);
-    complete_row(op, x, y, w, cc, q, r, r == 0, ov, t)
+    complete_row(op, x, y, w, cc, q, r, prefix::is_general(op) && r == 0, ov, t)
 }
 
 /// The honest (Q, R, ov) of an M row: the quotient and remainder of (x′, y′), or the unused

@@ -87,11 +87,12 @@ fn the_census_data_is_the_ledgers() {
     let listed = summary["cases"].as_array().expect("census cases");
     assert_eq!(listed.len(), d.census.cases.len());
     for (s, c) in listed.iter().zip(&d.census.cases) {
-        let got = (c.shape.as_str(), c.n as u64, c.l as u64, c.ops.as_str(), c.program_mode.as_str(), c.trusted_advice);
+        let got = (c.shape.as_str(), c.n as u64, c.l as u64, c.l_g as u64, c.ops.as_str(), c.program_mode.as_str(), c.trusted_advice);
         let want = (
             s["shape"].as_str().unwrap(),
             s["n"].as_u64().unwrap(),
             s["l"].as_u64().unwrap(),
+            s["l_g"].as_u64().unwrap(),
             s["P"].as_str().unwrap(),
             s["program_mode"].as_str().unwrap(),
             s["trusted_advice"].as_bool().unwrap(),
@@ -105,22 +106,34 @@ fn the_census_data_is_the_ledgers() {
     // J13.3's rules for every case: P = 0 without U or the M table, or at l = max(L_MIN, n - 6) the full set or (design
     // C) the paired guests' classes' sets 0009 and 0049, or the full set without U or the M table (l = l' = 0, a run
     // without M cycles, J2.3); a pair table only for a set with MUL and MULHU; the slot sizes exactly when the slots
-    // exist; no two cases alike.
+    // exist; no two cases alike. The general-row prefix: ℓ_g = ℓ (the full table), except the census pair of the split
+    // layout, the small full-program shape at n = 17 with an explicit ℓ = 14 and ℓ_g in {L_G_MIN, ℓ}, whose n_G differ
+    // (25 and 26).
+    use binary_jolt::subprotocols::mtable::{L_G_MIN, L_MIN};
+    let split_pair = |c: &Case| (c.shape.as_str(), c.n, c.ops(), c.l, c.lp, c.program_mode.as_str(), c.trusted_advice) == ("small", 17, FULL, 14, 0, "full", false);
     let mut keys = std::collections::BTreeSet::new();
     let mut above = std::collections::BTreeSet::new();
+    let mut pair_n_g = Vec::new();
     for c in &d.census.cases {
-        let what = format!("{} n = {} P = {}", c.shape, c.n, c.ops);
+        let what = format!("{} n = {} P = {} l = {} l_g = {}", c.shape, c.n, c.ops, c.l, c.l_g);
         match c.ops() {
-            0 => assert!(c.l == 0 && c.u_log_bits.is_none(), "{what}"),
-            0x1fff if c.l == 0 => assert!(c.lp == 0 && c.u_log_bits.is_none(), "{what}"),
-            0x1fff | 0x0009 | 0x0049 => assert_eq!(c.l, binary_jolt::subprotocols::mtable::L_MIN.max(c.n - 6), "{what}"),
+            0 => assert!(c.l == 0 && c.l_g == 0 && c.u_log_bits.is_none(), "{what}"),
+            0x1fff if c.l == 0 => assert!(c.lp == 0 && c.l_g == 0 && c.u_log_bits.is_none(), "{what}"),
+            0x1fff | 0x0009 | 0x0049 if split_pair(c) => {
+                assert!(c.l_g == L_G_MIN || c.l_g == c.l, "{what}");
+                pair_n_g.push((c.l_g, c.n_g));
+            }
+            0x1fff | 0x0009 | 0x0049 => {
+                assert_eq!(c.l, L_MIN.max(c.n - 6), "{what}");
+                assert_eq!(c.l_g, c.l, "{what}: the full table");
+            }
             other => panic!("{what}: P = {other:#x}"),
         }
         assert!(c.lp == 0 || c.ops() & PAIR == PAIR, "{what}: a pair table without MUL and MULHU");
         assert!(matches!(c.program_mode.as_str(), "committed" | "full"), "{what}");
         assert_eq!(c.n_p_logical.is_some(), c.program_mode == "committed", "{what}");
         assert_eq!(c.n_t_logical.is_some(), c.trusted_advice, "{what}");
-        let key = (c.shape.clone(), c.n, c.ops.clone(), c.l, c.lp, c.program_mode.clone(), c.trusted_advice);
+        let key = (c.shape.clone(), c.n, c.ops.clone(), c.l, c.lp, c.l_g, c.program_mode.clone(), c.trusted_advice);
         assert!(keys.insert(key), "{what}: twice");
         // The BitZ rule is the crate's default profile (BitZ's t rule: r1 = 17, S_MAX, T_MAX).
         let p = binary_jolt::subprotocols::bitz::Profile::SHIPPED;
@@ -136,6 +149,8 @@ fn the_census_data_is_the_ledgers() {
             }
         }
     }
+    pair_n_g.sort_unstable();
+    assert_eq!(pair_n_g, [(L_G_MIN, 25), (14, 26)], "the split layout's census pair");
     eprintln!("J4l: {} census cases, as the ledger lists them; round sites with loss above their degree: {above:?}", d.census.cases.len());
 }
 
@@ -352,7 +367,8 @@ fn the_recorder_and_the_comparison_on_a_replay_of_every_case() {
 // The implemented verifier, recorded (J16)
 // ---------------------------------------------------------------------------------------------------------------------
 
-/// A census case by its parameters: the shape, n, P, ℓ and ℓ′ (0: no table), U (log2 bits) and the trusted-advice flag.
+/// A census case by its parameters: the shape, n, P, ℓ and ℓ′ (0: no table), U (log2 bits), the trusted-advice flag
+/// and ℓ_g (none: ℓ_g = ℓ, the full table).
 #[derive(Clone, Copy, Debug)]
 struct Key {
     shape: &'static str,
@@ -362,12 +378,21 @@ struct Key {
     lp: usize,
     u: Option<u32>,
     ta: bool,
+    l_g: Option<usize>,
+}
+
+impl Key {
+    /// The case with the general-row prefix ℓ_g.
+    const fn prefix(self, l_g: usize) -> Key {
+        Key { l_g: Some(l_g), ..self }
+    }
 }
 
 /// The one census case of `k`.
 fn case_of(k: Key) -> &'static Case {
+    let l_g = k.l_g.unwrap_or(k.l);
     let mut it = data().census.cases.iter().filter(|c| {
-        (c.shape.as_str(), c.n, c.ops(), c.l, c.lp, c.u_log_bits, c.trusted_advice) == (k.shape, k.n, k.ops, k.l, k.lp, k.u, k.ta)
+        (c.shape.as_str(), c.n, c.ops(), c.l, c.lp, c.l_g, c.u_log_bits, c.trusted_advice) == (k.shape, k.n, k.ops, k.l, k.lp, l_g, k.u, k.ta)
     });
     let c = it.next().unwrap_or_else(|| panic!("no census case {k:?}"));
     assert!(it.next().is_none(), "two census cases {k:?}");
@@ -380,7 +405,7 @@ fn case_of(k: Key) -> &'static Case {
 /// query (`sites::check_runs`).
 fn live(k: Key) {
     let c = case_of(k);
-    let what = format!("{} n = {} P = {} l = {} l' = {}", c.shape, c.n, c.ops, c.l, c.lp);
+    let what = format!("{} n = {} P = {} l = {} l' = {} l_g = {}", c.shape, c.n, c.ops, c.l, c.lp, c.l_g);
     let start = std::time::Instant::now();
     let plan = census::Plan::of(c);
     let parts = census::parts::<binary_jolt::pcs::hash::DefaultHash>(&plan).unwrap_or_else(|e| panic!("{what}: {e}"));
@@ -398,7 +423,7 @@ fn live(k: Key) {
             && (o.shape.as_str(), o.n, o.lp, o.u_log_bits, o.trusted_advice, o.w_f, o.l_ram, o.program_mode.as_str())
                 == (c.shape.as_str(), c.n, c.lp, c.u_log_bits, c.trusted_advice, c.w_f, c.l_ram, c.program_mode.as_str());
         let matches = sites::compare(&draws, &o.sites).is_ok();
-        assert_eq!(matches, twin, "{what}: against {} n = {} P = {} l = {} l' = {}", o.shape, o.n, o.ops, o.l, o.lp);
+        assert_eq!(matches, twin, "{what}: against {} n = {} P = {} l = {} l' = {} l_g = {}", o.shape, o.n, o.ops, o.l, o.lp, o.l_g);
     }
     eprintln!(
         "J16: {what}: the live verifier's {} draws and {} squeeze runs are the census case's (parts {built:.1} s, prove and record {:.1} s)",
@@ -424,7 +449,7 @@ macro_rules! live {
 const FULL: u16 = 0x1fff;
 
 const fn key(shape: &'static str, n: usize, ops: u16, l: usize, lp: usize, u: Option<u32>, ta: bool) -> Key {
-    Key { shape, n, ops, l, lp, u, ta }
+    Key { shape, n, ops, l, lp, u, ta, l_g: None }
 }
 
 live! {
@@ -432,6 +457,8 @@ live! {
     live_small_n20_p0: key("small", 20, 0, 0, 0, None, false);
     live_small_n17_full: key("small", 17, FULL, 11, 0, None, false);
     live_small_n20_full: key("small", 20, FULL, 14, 0, None, false);
+    live_small_n17_full_split_prefix: key("small", 17, FULL, 14, 0, None, false).prefix(6);
+    live_small_n17_full_whole_prefix: key("small", 17, FULL, 14, 0, None, false).prefix(14);
     live_point1_n17_p0: key("point1", 17, 0, 0, 0, None, true);
     live_point1_n17_full: key("point1", 17, FULL, 11, 0, Some(25), true);
     live_point1_n20_p0: key("point1", 20, 0, 0, 0, None, true);

@@ -10,11 +10,14 @@
 //! - **Trusted advice** (J7.3): its claims are on T, the whole slot (no suffix), over its logical n_T variables.
 //! - **Program** (J9.3-J9.5): its claims are on Prog's components, placed by `ProgramPublic::place`: a component's point, then the bits of its base above its size. The layout's logical n_P must be
 //!   the program key's (`ProgramPublic::n_p`), checked before anything is sent.
+//! - **General-row prefix** (J10.2, J10.4): the M stages claim MR, MC1..MC4 on the whole single table; G commits them on
+//!   their first 2^ℓ_g rows, so each such claim is moved to that prefix ([`prefix_claims`]) before G's Mosaic.
 
 use crate::subprotocols::mosaic::slot_mosaic::{self, SlotLift};
 use crate::subprotocols::mosaic::{batch_prove, batch_verify};
 use crate::pcs::{BitClaim, SlotId, TRACE};
-use crate::protocol::{Claim, Error, Result, K};
+use crate::protocol::{one, Claim, Error, Poly, Result, K};
+use crate::zkvm::columns::GLayout;
 use crate::zkvm::prover::slots::{raised_claim, PROGRAM, TRUSTED};
 use crate::zkvm::prover::types::{Pool, PublicJ, SlotClaim, SlotPoly, WitnessJ};
 use crate::zkvm::prover::{ProverJ, Side, VerifierJ};
@@ -38,7 +41,8 @@ pub fn prove_with_g<P: ProverJ>(tr: &mut P, pub_: &PublicJ, wit: &WitnessJ, g_wo
     let (committed, slots) = pool.into_mosaic()?;
     unclaimed(pub_, &slots.program, &slots.trusted, Side::Prover)?;
     program_size(pub_, Side::Prover)?;
-    let claims: Vec<Claim> = committed.into_iter().map(|(_, c)| c).collect();
+    let mut claims: Vec<Claim> = committed.into_iter().map(|(_, c)| c).collect();
+    prefix_claims(&mut claims, &pub_.slots.g, Side::Prover)?;
     let g = batch_prove(tr, g_words, &claims, &pub_.slots.g)?;
     let mut out = Vec::with_capacity(pub_.slots.pcs.slots().len());
     for (id, log_carriers) in precommitted(pub_) {
@@ -61,7 +65,8 @@ pub fn verify<V: VerifierJ>(tr: &mut V, pub_: &PublicJ, pool: Pool) -> Result<Ve
     let (committed, slots) = pool.into_mosaic()?;
     unclaimed(pub_, &slots.program, &slots.trusted, Side::Verifier)?;
     program_size(pub_, Side::Verifier)?;
-    let claims: Vec<Claim> = committed.into_iter().map(|(_, c)| c).collect();
+    let mut claims: Vec<Claim> = committed.into_iter().map(|(_, c)| c).collect();
+    prefix_claims(&mut claims, &pub_.slots.g, Side::Verifier)?;
     let g = batch_verify(tr, &claims, &pub_.slots.g)?;
     let mut out = Vec::with_capacity(pub_.slots.pcs.slots().len());
     for (id, log_carriers) in precommitted(pub_) {
@@ -73,6 +78,30 @@ pub fn verify<V: VerifierJ>(tr: &mut V, pub_: &PublicJ, pool: Pool) -> Result<Ve
     }
     out.push(raised(TRACE, &g.r_g, g.v_g, trace_log(pub_)?, Side::Verifier)?);
     Ok(out)
+}
+
+/// The claims on the general-row prefix (MR, MC1..MC4) moved to the 2^ℓ_g rows G commits (J10.4), before the lift.
+/// The M stages claim them on the whole single table, at a point (r_col, r_lo, r_hi) of exactly 6 + ℓ coordinates (any
+/// other arity is refused); the rows from 2^ℓ_g on are zero, so the claimed value is v = P(r_col, r_lo) · eq(r_hi, 0)
+/// with eq(r_hi, 0) = Π (1 + r_hi,i), and the claim becomes (r_col, r_lo) with value v · eq(r_hi, 0)^(-1). A point with
+/// eq(r_hi, 0) = 0 (some r_hi,i = 1) is refused (it would leave P on the prefix unconstrained). With ℓ_g = ℓ it is the
+/// identity. The same function on both sides.
+pub(crate) fn prefix_claims(claims: &mut [Claim], g: &GLayout, side: Side) -> Result<()> {
+    for c in claims.iter_mut() {
+        let Poly::Committed(comp) = c.poly else { continue };
+        if !comp.is_m_general() {
+            continue;
+        }
+        if c.point.len() != comp.log_width() + g.l {
+            return Err(fail(side, "a claim on R or a carry chain whose point is not the single table's"));
+        }
+        let keep = comp.log_width() + g.l_g;
+        let eq = c.point[keep..].iter().fold(one(), |a, &r| a * (one() + r));
+        let inv = jolt_algebra::Field::inverse(&eq).ok_or_else(|| fail(side, "a claim on R or a carry chain at eq(r_hi, 0) = 0"))?;
+        c.point.truncate(keep);
+        c.value *= inv;
+    }
+    Ok(())
 }
 
 /// [`raised_claim`], refused when the layout commits the slot below its logical size.
@@ -170,7 +199,7 @@ mod tests {
     use crate::subprotocols::mtable::NO_TABLE;
     use crate::pcs::conformance::bit_mle;
     use crate::pcs::{Layout, Lifetime, Role, SlotSpec};
-    use crate::protocol::{zero, Poly, TestRng};
+    use crate::protocol::{zero, TestRng};
     use crate::zkvm::prover::slots::SlotLayout;
     use crate::zkvm::prover::testkit::{prove_verify, rng, verify_narg};
     use crate::zkvm::prover::inputs::ProverInputs;
@@ -189,7 +218,7 @@ mod tests {
     /// trusted-advice slot of 64 bytes (n_T = 9 on 2^2 carriers, a synthetic committed size: the stage reads sizes from the layout).
     fn parts(trusted: bool) -> ProverInputs {
         let mut p = ProverInputs::stage_fixture(crate::pcs::N_MIN);
-        let g = GLayout::new(10, NO_TABLE, NO_TABLE, None, None);
+        let g = GLayout::new(10, NO_TABLE, NO_TABLE, NO_TABLE, None, None);
         let trace = spec(TRACE, Role::Trace, Lifetime::Proof, g.n_g as u32 - 7);
         let slots = if trusted { vec![spec(TRUSTED, Role::TrustedAdvice, Lifetime::Trusted, 2), trace] } else { vec![trace] };
         p.slots_w.words = random_words(1 << (g.n_g - 7), 1);
@@ -308,5 +337,109 @@ mod tests {
         s.program = claims.to_vec();
         let (_, _, narg) = prove_verify(|tr| prove(tr, &q.public(), &q.witness(), rebuild(c, s)), |_| Ok(()));
         narg
+    }
+
+    /// eq(r_hi, 0) = Π (1 + r_i) (characteristic 2).
+    fn eq_zero(r_hi: &[K]) -> K {
+        r_hi.iter().fold(one(), |a, &r| a * (one() + r))
+    }
+
+    /// The parts with a small G holding an M table (n = 10, ℓ = 8) whose general-row prefix has 2^ℓ_g rows.
+    fn parts_m(l_g: usize) -> ProverInputs {
+        let mut p = parts(false);
+        let g = GLayout::new(10, 8, NO_TABLE, l_g, None, None);
+        let trace = spec(TRACE, Role::Trace, Lifetime::Proof, g.n_g as u32 - 7);
+        p.slots_w.words = random_words(1 << (g.n_g - 7), 3);
+        p.slots = SlotLayout { pcs: Layout::new(vec![trace]).unwrap(), g, n_p: None, n_t: None };
+        p
+    }
+
+    /// A true claim as the M stages make it: on MR, MC1..MC4 over the whole single table (6 + ℓ coordinates, the value
+    /// of the zero extension of the 2^ℓ_g committed rows: theirs at (r_col, r_lo) times eq(r_hi, 0)); on any other
+    /// component at its own size.
+    fn table_claim(p: &ProverInputs, comp: Component, r: &mut TestRng) -> Claim {
+        let g = &p.slots.g;
+        let mut c = Claim { poly: Poly::Committed(comp), point: r.ks(comp.log_width() + g.row_vars(comp)), value: zero() };
+        c.value = bit_mle(&p.slots_w.words, &lift(&c, g));
+        if comp.is_m_general() {
+            let r_hi = r.ks(g.l - g.l_g);
+            c.value *= eq_zero(&r_hi);
+            c.point.extend(r_hi);
+        }
+        c
+    }
+
+    /// §6.2 of the split-table design: a component zero beyond its first 2^ℓ_g rows evaluates, at a random point of the
+    /// whole table, as eq(r_hi, 0) times its prefix at (r_col, r_lo); the conversion turns the first claim into the
+    /// second, and is the identity at ℓ_g = ℓ and on every other component.
+    #[test]
+    fn a_component_zero_beyond_its_prefix_is_its_prefix_times_eq() {
+        let (l, l_g) = (9usize, 6usize);
+        let mut r = rng(21);
+        let prefix = random_words(1 << (6 + l_g - 7), 5);
+        let mut table = prefix.clone();
+        table.resize(1 << (6 + l - 7), 0);
+        let split = GLayout::new(10, l, NO_TABLE, l_g, None, None);
+        let full = GLayout::new(10, l, NO_TABLE, l, None, None);
+        for comp in Component::M_GENERAL {
+            for _ in 0..4 {
+                let point = r.ks(6 + l);
+                let value = bit_mle(&table, &point);
+                let short = bit_mle(&prefix, &point[..6 + l_g]);
+                assert_eq!(value, eq_zero(&point[6 + l_g..]) * short);
+                let claim = Claim { poly: Poly::Committed(comp), point: point.clone(), value };
+                let mut moved = vec![claim.clone()];
+                prefix_claims(&mut moved, &split, Side::Verifier).unwrap();
+                assert_eq!((&moved[0].point[..], moved[0].value), (&point[..6 + l_g], short));
+                let mut same = vec![claim.clone()];
+                prefix_claims(&mut same, &full, Side::Verifier).unwrap();
+                assert_eq!(same, vec![claim], "the identity at ℓ_g = ℓ");
+            }
+        }
+        for comp in [Component::MQ, Component::MT, Component::Rest0] {
+            let claim = Claim { poly: Poly::Committed(comp), point: r.ks(comp.log_width() + split.row_vars(comp)), value: r.k() };
+            let mut same = vec![claim.clone()];
+            prefix_claims(&mut same, &split, Side::Verifier).unwrap();
+            assert_eq!(same, vec![claim], "{comp:?} is not on the prefix");
+        }
+    }
+
+    /// The stage end to end with a split layout (ℓ = 8, ℓ_g = 6): true claims on MR, MC3 over the whole table and on MQ
+    /// are accepted. §6.4(b): the same MR claim given to Mosaic without the conversion (6 + ℓ coordinates) is refused by
+    /// its point-length check, and an already-short claim (6 + ℓ_g) by the conversion's arity check. §6.4(e): a point
+    /// with some r_hi,i = 1 (eq(r_hi, 0) = 0) is refused with v = 0 and with v ≠ 0.
+    #[test]
+    fn the_general_claims_reach_mosaic_on_their_prefix() {
+        let p = parts_m(6);
+        let g = &p.slots.g;
+        assert_eq!((g.l, g.l_g), (8, 6));
+        let mut r = rng(23);
+        let claims: Vec<Claim> = [Component::MR, Component::MC3, Component::MQ].into_iter().map(|c| table_claim(&p, c, &mut r)).collect();
+        let pool_of = |claims: Vec<Claim>| {
+            let mut pool = Pool::default();
+            pool.push(tag::MBLOCK, Claims { claims, ..Claims::default() });
+            pool
+        };
+        let (proved, verified, narg) =
+            prove_verify(|tr| prove(tr, &p.public(), &p.witness(), pool_of(claims.clone())), |tr| verify(tr, &p.public(), pool_of(claims.clone())));
+        assert_eq!(proved.unwrap(), verified.unwrap(), "prover and verifier agree");
+        // Without the conversion: Mosaic's own point-length check.
+        assert!(matches!(verify_narg(&narg, |tr| batch_verify(tr, &claims, g)), Err(Error::Reject(_))));
+        // Already short: the conversion's arity check, on both sides.
+        let mut short = claims.clone();
+        prefix_claims(&mut short[..1], g, Side::Verifier).unwrap();
+        assert_eq!(short[0].point.len(), 6 + 6);
+        let mut again = short.clone();
+        assert!(matches!(prefix_claims(&mut again, g, Side::Verifier), Err(Error::Reject(_))));
+        assert!(matches!(prefix_claims(&mut short.clone(), g, Side::Prover), Err(Error::Witness(_))));
+        assert!(verify_narg(&narg, |tr| verify(tr, &p.public(), pool_of(short.clone()))).is_err());
+        // eq(r_hi, 0) = 0, with v = 0 and v ≠ 0.
+        for value in [zero(), r.k()] {
+            let mut at_one = claims.clone();
+            at_one[0].point[6 + 7] = one();
+            at_one[0].value = value;
+            assert!(matches!(prefix_claims(&mut at_one.clone(), g, Side::Verifier), Err(Error::Reject(_))), "v = {value:?}");
+            assert!(verify_narg(&narg, |tr| verify(tr, &p.public(), pool_of(at_one.clone()))).is_err());
+        }
     }
 }

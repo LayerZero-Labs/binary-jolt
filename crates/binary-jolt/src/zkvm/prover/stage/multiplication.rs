@@ -7,7 +7,7 @@
 
 use crate::subprotocols::dl;
 use crate::subprotocols::mtable::{product, row_merge};
-use crate::subprotocols::mtable::{L_MIN, NO_TABLE};
+use crate::subprotocols::mtable::{L_G_MIN, L_MIN, NO_TABLE};
 use crate::protocol::{zero, Claim, Error, Result, Segment};
 use crate::zkvm::rom::MOp;
 use crate::zkvm::prover::types::{tag, Claims, Pool, PublicJ, WitnessJ};
@@ -21,7 +21,8 @@ const DL_M2: [Segment; 5] = [Segment::MA, Segment::MB, Segment::MLo, Segment::ME
 /// 5): the M circuit is the one of P (z_bits 11); ℓ = `NO_TABLE` (no M table) for every P, the only choice for P = 0,
 /// or `L_MIN` <= ℓ <= n − 1 for P ≠ 0 (J2.3: this frontend admits ℓ = 0 for every P, while the RV64IMAC protocol
 /// keeps ℓ = 0 iff P = 0); a pair table only beside an M table and for an operation set with MUL and MULHU, with
-/// `L_MIN` <= ℓ′ <= n; a specified BitZ profile.
+/// `L_MIN` <= ℓ′ <= n; the general-row prefix (J2.3, J10.2) `L_G_MIN` <= ℓ_g <= ℓ with an M table and
+/// ℓ_g = `NO_TABLE` without one; a specified BitZ profile.
 pub fn check(pub_: &PublicJ) -> Result<()> {
     let (p, ops) = (pub_.params, pub_.key.ops);
     let m = &pub_.circuits.m;
@@ -38,6 +39,10 @@ pub fn check(pub_: &PublicJ) -> Result<()> {
     let both = (1u16 << MOp::Mul.mop_bit()) | (1u16 << MOp::Mulhu.mop_bit());
     if p.lp != NO_TABLE && (p.l == NO_TABLE || ops & both != both || !(L_MIN..=p.n).contains(&p.lp)) {
         return Err(Error::Reject("parameters (n, l, l')"));
+    }
+    let l_g_ok = if p.l == NO_TABLE { p.l_g == NO_TABLE } else { (L_G_MIN..=p.l).contains(&p.l_g) };
+    if !l_g_ok {
+        return Err(Error::Reject("parameters (l, l_g)"));
     }
     p.bitz.check()
 }
@@ -118,4 +123,39 @@ pub fn verify<V: VerifierJ>(tr: &mut V, pub_: &PublicJ, pool: &mut Pool) -> Resu
         push(pool, row_merge::merge_rows_verify(tr, c, p.l, &single)?);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::zkvm::prover::circuit::CircuitsJ;
+    use crate::zkvm::prover::inputs::ProverInputs;
+
+    /// §6.4(d) of the split-table design: with an M table, ℓ_g below L_G_MIN or above ℓ is refused and every ℓ_g between
+    /// them is admitted; without one (P = 0, or P ≠ 0 on a run without M cycles), only ℓ_g = NO_TABLE.
+    #[test]
+    fn the_general_row_prefix_is_checked() {
+        let mut parts = ProverInputs::stage_fixture(17);
+        parts.key.ops = crate::zkvm::rom::MOP_ALL;
+        parts.circuits = CircuitsJ::new(17, 20, 16, parts.key.ops, true).unwrap();
+        parts.params.l = 12;
+        for (l_g, admitted) in [(NO_TABLE, false), (L_G_MIN - 1, false), (L_G_MIN, true), (9, true), (12, true), (13, false)] {
+            parts.params.l_g = l_g;
+            match check(&parts.public()) {
+                Ok(()) => assert!(admitted, "ℓ_g = {l_g} admitted"),
+                Err(e) => assert!(!admitted && matches!(e, Error::Reject("parameters (l, l_g)")), "ℓ_g = {l_g}: {e:?}"),
+            }
+        }
+        let mut none = ProverInputs::stage_fixture(17);
+        assert_eq!((none.key.ops, none.params.l), (0, NO_TABLE));
+        assert!(check(&none.public()).is_ok());
+        none.params.l_g = L_G_MIN;
+        assert!(matches!(check(&none.public()), Err(Error::Reject("parameters (l, l_g)"))));
+        parts.params.l = NO_TABLE;
+        parts.circuits = CircuitsJ::new(17, 20, 16, parts.key.ops, false).unwrap();
+        for (l_g, admitted) in [(NO_TABLE, true), (L_G_MIN, false)] {
+            parts.params.l_g = l_g;
+            assert_eq!(check(&parts.public()).is_ok(), admitted, "P ≠ 0 without an M table, ℓ_g = {l_g}");
+        }
+    }
 }

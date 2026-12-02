@@ -102,13 +102,13 @@ fn m_cover_row(c: &Circuit) -> usize {
 /// the M table removed and the parameter set's ℓ forced to 0), its CPU planes with the given mcov column; then the
 /// verifier on the proof. Returns the verifier's verdict and the violated CPU F2 rows of the witness.
 fn forged_without_m_table(parts: &ProverInputs, cycles: &[CycleJ], mcov: Option<&[u64]>) -> (crate::protocol::Result<()>, BTreeSet<usize>) {
-    let params = ProofParams { l: NO_TABLE, lp: NO_TABLE, ..parts.params };
+    let params = ProofParams { l: NO_TABLE, lp: NO_TABLE, l_g: NO_TABLE, ..parts.params };
     let circuits = CircuitsJ::new(params.n, params.l_ram, parts.table.w_pc(), parts.table.ops, false).unwrap();
     let slots = SlotLayout::for_program::<B>(&parts.key, &params, &parts.statement).unwrap();
     let cpu = CpuWitness::new(planes(&circuits.cpu, cycles, &parts.table, mcov), TraceJ::new(cycles));
     let violated = violated_f2_rows(&circuits.cpu, &cpu.planes());
     assert_eq!(crate::zkvm::prover::trace::check_f128(&circuits.cpu, &cpu.planes()), 0, "the F128 rows hold");
-    let table = m_table_of(&circuits, &cpu.planes(), Vec::new(), |_, t| cycles[t]).unwrap();
+    let table = m_table_of(&circuits, &cpu.planes(), Vec::new(), NO_TABLE, |_, t| cycles[t]).unwrap();
     let mplanes = table.planes(&circuits.m);
     let m = MWitness { mplanes: &mplanes, tau: &[], pair: None };
     let slots_w = SlotWitness::for_program(&slots.g, &circuits, &cpu, &m, None);
@@ -161,6 +161,8 @@ fn proofs_with_and_without_an_m_table_do_not_cross_verify() {
     let (without, f0) = parts_from_elf::<B>(&elf, config, &fixture, STANDARD_PROVIDERS).unwrap();
     assert_ne!(without.key.ops, 0, "fibonacci's image has M operations");
     assert_eq!((f8.l, f0.l, f8.lp, f0.lp), (L_MIN, NO_TABLE, NO_TABLE, NO_TABLE));
+    // The general-row prefix follows the table: the least prefix beside the padding rows, none without a table.
+    assert_eq!((f8.l_g, f0.l_g), (crate::subprotocols::mtable::L_G_MIN, NO_TABLE));
     assert_eq!((with.circuits.claims.list("shout").unwrap().len(), without.circuits.claims.list("shout").unwrap().len()), (12, 11));
     let (k8, k0) = (Keys::of(&with, "with"), Keys::of(&without, "without"));
     let (n8, n0) = (prove_verify(&with, &k8), prove_verify(&without, &k0));

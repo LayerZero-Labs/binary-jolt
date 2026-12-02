@@ -78,6 +78,27 @@ class MTable(unittest.TestCase):
                 _, z = m.honest_z(op, xv, yv)
                 self.assertEqual((m.check_rows(z), m.intmul_ok(z)), ([], True), (op, hex(xv), hex(yv)))
 
+    def test_simple_rows_need_no_general_prefix(self):
+        """The general-row prefix of the frontend of specs/binary-jolt/jolt/ (J2.3, J10.2): on every simple operation
+        (MUL, MULHU, MULW) the honest row with z_R = 0 has R = C1 = ... = C4 = 0 and satisfies every row, so it is
+        valid beyond the prefix; on every general operation some row of the grid needs R or a chain."""
+        rng = random.Random(13)
+        pairs = [(x, y) for x in m.edge_values() for y in m.edge_values()]
+        pairs += [(rng.getrandbits(64), rng.getrandbits(64)) for _ in range(100)]
+        simple = ("MUL", "MULHU", "MULW")
+        for op in m.M_OPS:
+            needs = 0
+            for xv, yv in pairs:
+                row, chains = m.honest_row(op, xv, yv)
+                nonzero = row["R"] != 0 or any(any(chains[c]) for c in ("C1", "C2", "C3", "C4")) or chains["ov"]
+                needs += bool(nonzero)
+                if op in simple:
+                    self.assertFalse(nonzero, (op, hex(xv), hex(yv)))
+                    z = m.solve_row(row, dict(chains, zr=0))
+                    self.assertEqual((m.check_rows(z), m.intmul_ok(z)), ([], True), (op, hex(xv), hex(yv)))
+            if op not in simple:
+                self.assertGreater(needs, 0, op)
+
     def test_padding_rows_are_inert(self):
         row = dict(x=0x1234, y=MASK, w=0, cc=m.bits_to_int(m.carries(MASK, MASK)), k=0, Q=0, R=0, T=5)
         z = m.solve_row(row, dict(C1=[0] * 64, C2=[0] * 64, C3=[0] * 64, C4=[0] * 64, zr=0, ov=0))

@@ -38,6 +38,8 @@ RV64IMAC_SHOUT_ROUNDS, RV64IMAC_SHOUT_LEAVES, RV64IMAC_SHOUT_D = 16, 16, 16
 RV64IMAC_RAM_L = 20
 AKITA_ROW_MIN = 18                # smallest certified Akita row (certified-rows.json)
 SLOT_CHUNK_BITS = 7               # a carrier is 128 bits
+L_G_MIN = 6                       # the general-row prefix's least l_g (J10.2, mtable::L_G_MIN): one 64-row word
+M_GENERAL = ("M.R", "M.C1", "M.C2", "M.C3", "M.C4")   # committed on the first 2^l_g rows only (J10.2)
 
 
 def w_hi(w_pc):
@@ -55,13 +57,26 @@ def cpu_components(w_pc, extra=()):
     return tuple(comps)
 
 
-def layout(n, l=0, lp=0, w_pc=16, u_log_bits=None, extra=(), pi=False):
+def resolve_l_g(l, l_g):
+    """J10.2's general-row prefix: l_g = l for None (the full table, the RV64IMAC protocol's 416-bit rows), 0 without an
+    M table, else min(L_G_MIN, l) <= l_g <= l (below L_G_MIN, as on the historical grid's l < 6, only l_g = l)."""
+    if l_g is None:
+        return l
+    assert (l_g == 0) if l == 0 else (min(L_G_MIN, l) <= l_g <= l), (l, l_g)
+    return l_g
+
+
+def layout(n, l=0, lp=0, w_pc=16, u_log_bits=None, extra=(), pi=False, l_g=None):
     """J10.2: the rv64m.md M12 placement rule (sizes descending; ties CPU, M, P.T, U in table order; PI last) on the Jolt
     components. u_log_bits: untrusted advice U of 2^(d+3) bits (J7.2), None without. pi: the RV64IMAC protocol's private input window
-    (the historical RV64IMAC protocol only; Jolt has none, J6.5)."""
+    (the historical RV64IMAC protocol only; Jolt has none, J6.5). l_g: the general-row prefix (J10.2): MR, MC1..MC4 on
+    2^l_g rows, MQ and MT on 2^l; None is the full table (every M component on 2^l rows, M4)."""
     comps = [(name, bits << n, 0, i) for i, (name, bits) in enumerate(cpu_components(w_pc, extra))]
     if l:
-        comps += [(name, bits << l, 1, i) for i, (name, bits) in enumerate(rv64m.M_COMPONENTS)]
+        rows = lambda name: l if l_g is None or name not in M_GENERAL else resolve_l_g(l, l_g)  # noqa: E731
+        comps += [(name, bits << rows(name), 1, i) for i, (name, bits) in enumerate(rv64m.M_COMPONENTS)]
+    else:
+        resolve_l_g(l, l_g)
     if lp:
         comps.append(("P.T", bitz.PT_BITS << lp, 2, 0))
     if u_log_bits is not None:
@@ -101,8 +116,11 @@ def tree_loss(d_log, n):
 
 
 def frontend_sites(n, l=0, P=0, lp=0, w_f=15, L=RV64IMAC_RAM_L, program=None, ta=None, u_log_bits=None, extra=(),
-                   r1=None, registry=None):
+                   r1=None, registry=None, l_g=None):
     """The Jolt frontend sites (the program part plus L), from rv64imac.frontend_sites(n, l, P_e, lp).
+
+    l_g: the general-row prefix (J10.2; None: l_g = l). It changes no site but Mosaic's n_G rounds (through G's layout);
+    the claim conversion of J10.4 sends and samples nothing.
 
     program: None (public table, w_f <= 15) or (n_P, m_P): the committed program slot's variable count (log2 of its
     padded bits) and its claim count. ta: None or (n_T, m_T) for the trusted-advice slot (the EEI's claims).
@@ -123,7 +141,7 @@ def frontend_sites(n, l=0, P=0, lp=0, w_f=15, L=RV64IMAC_RAM_L, program=None, ta
     lg = bitz.Ledger()
     seen = dict(mu=0, boundary=0, shout=0, tree=0, alpha=0, rounds=0, ram=0, ramtree=0)
     d_s = rv64m.ceil_log2(shout_tree_d(w_f))
-    lay = layout(n, l, lp, w_pc, u_log_bits, extra)
+    lay = layout(n, l, lp, w_pc, u_log_bits, extra, l_g=l_g)
     for site in old.sites:
         site = dict(site)
         st, role = site["stage"], site["role"]
@@ -259,10 +277,11 @@ def c_deltas(lg, n, l, P, lp):
     return lg
 
 
-def delta_closed_form(n, l, P, lp, w_f, L, program, ta, u_log_bits=None, extra=()):
-    """sigma_L(the prover, the program part) - sigma_L(the RV64IMAC protocol) at the same (n, l, P, lp), in closed form (B10)."""
+def delta_closed_form(n, l, P, lp, w_f, L, program, ta, u_log_bits=None, extra=(), l_g=None):
+    """sigma_L(the prover, the program part) - sigma_L(the RV64IMAC protocol) at the same (n, l, P, lp), in closed form (B10);
+    the prover's n_G at the general-row prefix l_g."""
     d_s = rv64m.ceil_log2(shout_tree_d(w_f))
-    dg = layout(n, l, lp, w_f + 1, u_log_bits, extra)["n_G"] - rv64imac.layout(n, l, lp)["n_G"]
+    dg = layout(n, l, lp, w_f + 1, u_log_bits, extra, l_g=l_g)["n_G"] - rv64imac.layout(n, l, lp)["n_G"]
     d_l = rv64m.ceil_log2(L)
     d = (2 * (w_f - RV64IMAC_SHOUT_ROUNDS) + tree_loss(d_s, n) - tree_loss(4, n) + 2 * dg + 2 * (L - RV64IMAC_RAM_L)
          + tree_loss(d_l, n) - tree_loss(5, n))
@@ -273,11 +292,11 @@ def delta_closed_form(n, l, P, lp, w_f, L, program, ta, u_log_bits=None, extra=(
     return d
 
 
-def grinding_delta(n, l, lp, w_f, L, program, ta, u_log_bits=None, extra=()):
+def grinding_delta(n, l, lp, w_f, L, program, ta, u_log_bits=None, extra=(), l_g=None):
     """Sites with >= 1 grinding bit, the prover (the program part) minus the RV64IMAC protocol."""
     d_s = rv64m.ceil_log2(shout_tree_d(w_f))
     rounds = lambda d: d * n + d * (d - 1) // 2 + d          # noqa: E731  tree rounds + sigma sites (1 bit)
-    dg = layout(n, l, lp, w_f + 1, u_log_bits, extra)["n_G"] - rv64imac.layout(n, l, lp)["n_G"]
+    dg = layout(n, l, lp, w_f + 1, u_log_bits, extra, l_g=l_g)["n_G"] - rv64imac.layout(n, l, lp)["n_G"]
     g = (w_f - RV64IMAC_SHOUT_ROUNDS) + rounds(d_s) - rounds(4) + dg + (L - RV64IMAC_RAM_L) + rounds(rv64m.ceil_log2(L)) - rounds(5)
     if program is not None:
         g += program[0]
@@ -286,11 +305,12 @@ def grinding_delta(n, l, lp, w_f, L, program, ta, u_log_bits=None, extra=()):
     return g
 
 
-def check_against_rv64imac(n, l, P, lp, w_f, L, program, ta, u_log_bits=None):
+def check_against_rv64imac(n, l, P, lp, w_f, L, program, ta, u_log_bits=None, l_g=None):
     """Site for site: the prover = RV64IMAC outside the changed sites; sigma_L and the grinding count by the closed forms.
-    The Jolt side takes the real P, the RV64IMAC side the effective P_e = P if l else 0 (frontend_sites)."""
+    The Jolt side takes the real P and the general-row prefix l_g, the RV64IMAC side the effective P_e = P if l else 0
+    and its full table (frontend_sites)."""
     old = rv64imac.frontend_sites(n, l, P=P if l else 0, lp=lp)
-    new = frontend_sites(n, l, P, lp, w_f, L, program, ta, u_log_bits)
+    new = frontend_sites(n, l, P, lp, w_f, L, program, ta, u_log_bits, l_g=l_g)
     keep = lambda s: not (s["stage"] in ("Shout tree", "7.4 program slot Mosaic", "7.4 trusted-advice slot Mosaic")  # noqa: E731
                           or (s["stage"] == "Trees A" and ("D=32" in s["role"] or "D=16" in s["role"])))
     a = [s for s in old.sites if keep(s)]
@@ -311,10 +331,10 @@ def check_against_rv64imac(n, l, P, lp, w_f, L, program, ta, u_log_bits=None):
     m_new = [s for s in new.sites if s["stage"].startswith(("M", "DL-M", "Trees M", "IntMul")) or "BitZ" in s["stage"]]
     assert m_old == m_new
     s_old, s_new = bitz.summary(old), bitz.summary(new)
-    assert s_new["sigma_L"] - s_old["sigma_L"] == delta_closed_form(n, l, P, lp, w_f, L, program, ta, u_log_bits), \
-        (n, l, P, lp, w_f, s_new["sigma_L"] - s_old["sigma_L"])
+    assert s_new["sigma_L"] - s_old["sigma_L"] == delta_closed_form(n, l, P, lp, w_f, L, program, ta, u_log_bits, l_g=l_g), \
+        (n, l, P, lp, w_f, l_g, s_new["sigma_L"] - s_old["sigma_L"])
     assert s_new["sites_with_grinding"] - s_old["sites_with_grinding"] == \
-        grinding_delta(n, l, lp, w_f, L, program, ta, u_log_bits), (n, l, P, lp, w_f)
+        grinding_delta(n, l, lp, w_f, L, program, ta, u_log_bits, l_g=l_g), (n, l, P, lp, w_f, l_g)
     extra_runs = (max(0, rv64m.ceil_log2(shout_tree_d(w_f)) - 1) - 3     # tree layers l < d: sigma -> next gamma runs
                   + (rv64m.ceil_log2(L) - 1) - 4)
     assert s_new["multi_site_runs"] == s_old["multi_site_runs"] + extra_runs, (n, w_f, s_new["multi_site_runs"])
@@ -364,8 +384,35 @@ def slot_log_carriers(n_s, row_min=AKITA_ROW_MIN):
     return max(n_s - SLOT_CHUNK_BITS, row_min)
 
 
+_L_G_ENDPOINTS = {}
+
+
+def l_g_endpoints(n, l, lp=0, w_pc=16, u_log_bits=None):
+    """The general-row prefixes the grid enumerates at (n, l, l', w_pc, U): (l,) without an M table or at l <= L_G_MIN
+    (below L_G_MIN only l_g = l is admitted), else (L_G_MIN, l). They cover every admitted l_g: the sites depend on l_g
+    only through n_G (frontend_sites), the placement is gap-free so the used length grows with l_g, and the endpoint
+    lengths differ by 320 (2^l - 2^L_G_MIN) < 160 2^n bits while the CPU alone takes at least 232 2^n, so they are
+    within a factor of two and every intermediate n_G is an endpoint's (asserted, and each intermediate l_g checked
+    directly). At l_g = l the layout is the full table's (asserted)."""
+    key = (n, l, lp, w_pc, u_log_bits)
+    if key not in _L_G_ENDPOINTS:
+        full = layout(n, l, lp, w_pc, u_log_bits)
+        assert layout(n, l, lp, w_pc, u_log_bits, l_g=l) == full, key
+        if l <= L_G_MIN:
+            _L_G_ENDPOINTS[key] = (l,)
+        else:
+            lo = layout(n, l, lp, w_pc, u_log_bits, l_g=L_G_MIN)
+            assert lo["gap_bits"] == 0 and full["gap_bits"] == 0, key
+            assert full["used_bits"] < 2 * lo["used_bits"] and full["n_G"] - lo["n_G"] <= 1, key
+            for l_g in range(L_G_MIN + 1, l):
+                assert layout(n, l, lp, w_pc, u_log_bits, l_g=l_g)["n_G"] in (lo["n_G"], full["n_G"]), (key, l_g)
+            _L_G_ENDPOINTS[key] = (L_G_MIN, l)
+    return _L_G_ENDPOINTS[key]
+
+
 def check_grid():
-    """Every site and squeeze run within target on the program part grid (see the module docstring). Returns counts."""
+    """Every site and squeeze run within target on the program part grid (see the module docstring), each configuration
+    with an M table at both general-row prefixes of l_g_endpoints. Returns counts."""
     classes = {}
     for P in range(1, FULL + 1):
         classes.setdefault(rv64m.opset_signature(P), []).append(P)
@@ -380,14 +427,16 @@ def check_grid():
     worst = -1e9
 
     def one(n, l, P, lp, w_f, L, program, ta, u=None):
+        """The configuration at each general-row prefix of l_g_endpoints; returns the full table's (l_g = l) sites."""
         nonlocal configs, runs, worst
-        lg = frontend_sites(n, l, P, lp, w_f, L, program, ta, u)
-        assert all(bitz.rv64m_site_ok(x) for x in lg.sites), (n, l, P, lp, w_f)
-        for r in bitz.runs(lg):
-            assert r["within_target"], (n, l, P, lp, w_f, r["sites"][:2])
-            runs += 1
-            worst = max(worst, r["rate_log2"])
-        configs += 1
+        for l_g in l_g_endpoints(n, l, lp, w_f + 1, u):
+            lg = frontend_sites(n, l, P, lp, w_f, L, program, ta, u, l_g=l_g)
+            assert all(bitz.rv64m_site_ok(x) for x in lg.sites), (n, l, P, lp, w_f, l_g)
+            for r in bitz.runs(lg):
+                assert r["within_target"], (n, l, P, lp, w_f, l_g, r["sites"][:2])
+                runs += 1
+                worst = max(worst, r["rate_log2"])
+            configs += 1
         return lg
 
     def no_table(n, w_f, L, program, ta, u=None):
@@ -433,12 +482,14 @@ def check_grid():
                 for P in reps[1:]:
                     for l in range(1, n):
                         one(n, l, P, 0, w_f, 24, program, ta)
-                        check_against_rv64imac(n, l, P, 0, w_f, 24, program, ta)
+                        for l_g in l_g_endpoints(n, l, 0, w_f + 1):
+                            check_against_rv64imac(n, l, P, 0, w_f, 24, program, ta, l_g=l_g)
                 for P in design_c:
                     for l in range(rv64m.L_MIN, n):
                         for lp in range(rv64m.L_MIN, n + 1):
                             one(n, l, P, lp, w_f, 24, program, ta)
-                            check_against_rv64imac(n, l, P, lp, w_f, 24, program, ta)
+                            for l_g in l_g_endpoints(n, l, lp, w_f + 1):
+                                check_against_rv64imac(n, l, P, lp, w_f, 24, program, ta, l_g=l_g)
     # (c) the EEI's sites (a_deltas, J6.5 and J8.4) on top: every n, w_f in {15, 21, 29}, (window log, L, U) in
     #     {(1, 24, 2^25 bits), (4, 17, none), (12, 32, 2^16 bits)}, P = 0 and the full set at l in {1, n - 5, n - 1};
     #     and design C: the full set at l = max(L_MIN, n - 5) with l' in {L_MIN, n} (n > L_MIN).
@@ -452,31 +503,46 @@ def check_grid():
                     if n > rv64m.L_MIN:
                         cases += [(max(rv64m.L_MIN, n - 5), FULL, lp) for lp in sorted({rv64m.L_MIN, n})]
                     for l, P, lp in cases:
-                        lg = frontend_sites(n, l, P, lp, w_f, L, program, ta, u_log_bits=u, registry=reg)
-                        base = frontend_sites(n, l, P, lp, w_f, L, program, ta, u_log_bits=u)
-                        for r in bitz.runs(lg):
-                            assert r["within_target"], (n, l, w_f, c, r["sites"][:2])
-                            runs += 1
-                            worst = max(worst, r["rate_log2"])
-                        sa, sb = bitz.summary(lg), bitz.summary(base)
-                        assert sa["sigma_L"] - sb["sigma_L"] == a_closed_form(n, reg), (n, l, w_f, c)
-                        if l == 0:
-                            # no M table: P = 0's sites with the registry on, at the same window, slots and U
-                            assert lg.sites == frontend_sites(n, 0, 0, 0, w_f, L, program, ta, u_log_bits=u, registry=reg).sites
-                        assert sa["multi_site_runs"] == sb["multi_site_runs"] + 2
-                        configs += 1
-                        reg_configs += 1
+                        for l_g in l_g_endpoints(n, l, lp, w_f + 1, u):
+                            lg = frontend_sites(n, l, P, lp, w_f, L, program, ta, u_log_bits=u, registry=reg, l_g=l_g)
+                            base = frontend_sites(n, l, P, lp, w_f, L, program, ta, u_log_bits=u, l_g=l_g)
+                            for r in bitz.runs(lg):
+                                assert r["within_target"], (n, l, l_g, w_f, c, r["sites"][:2])
+                                runs += 1
+                                worst = max(worst, r["rate_log2"])
+                            sa, sb = bitz.summary(lg), bitz.summary(base)
+                            assert sa["sigma_L"] - sb["sigma_L"] == a_closed_form(n, reg), (n, l, l_g, w_f, c)
+                            if l == 0:
+                                # no M table: P = 0's sites with the registry on, at the same window, slots and U
+                                assert lg.sites == frontend_sites(n, 0, 0, 0, w_f, L, program, ta, u_log_bits=u, registry=reg).sites
+                            assert sa["multi_site_runs"] == sb["multi_site_runs"] + 2
+                            configs += 1
+                            reg_configs += 1
     return dict(configurations=configs, runs_checked=runs, worst_run_rate_log2=worst, registry_configurations=reg_configs)
 
 
 def check_rv64imac_shape():
-    """The RV64IMAC-sized table: w_f = 15 (2^15 halfword rows = the RV64IMAC protocol's 2^16 byte PCs), public, L = 20: two sites differ."""
+    """The RV64IMAC-sized table: w_f = 15 (2^15 halfword rows = the RV64IMAC protocol's 2^16 byte PCs), public, L = 20: two sites
+    differ with the full table (l_g = l). With a shorter general-row prefix (l_g = L_G_MIN) Mosaic's rounds differ too
+    when n_G does: one unit less of n_G is one degree-2 round less, sigma_L - 2 more (-4 in all at the census pair)."""
+    two = [("5.8 Shout", "address rounds"), ("7.2 Mosaic", "alpha")]
     for n in range(9, 33):
         for l, P in [(0, 0)] + [(l, FULL) for l in range(1, n)]:
             old, new = rv64imac.frontend_sites(n, l, P=P), frontend_sites(n, l, P, 0, 15)
             diff = [(x["stage"], x["role"]) for x, y in zip(old.sites, new.sites) if x != y]
-            assert len(old.sites) == len(new.sites) and diff == [("5.8 Shout", "address rounds"), ("7.2 Mosaic", "alpha")], diff
+            assert len(old.sites) == len(new.sites) and diff == two, diff
             assert bitz.summary(new)["sigma_L"] == bitz.summary(old)["sigma_L"] - 2
+            if l > L_G_MIN:
+                split = frontend_sites(n, l, P, 0, 15, l_g=L_G_MIN)
+                dg = rv64imac.layout(n, l, 0)["n_G"] - layout(n, l, 0, 16, l_g=L_G_MIN)["n_G"]
+                assert dg in (0, 1), (n, l, dg)
+                diff = [(x["stage"], x["role"]) for x, y in zip(old.sites, split.sites) if x != y]
+                assert len(old.sites) == len(split.sites) and [d for d in diff if d not in two] == \
+                    ([("7.2 Mosaic", next(x["role"] for x in old.sites if x["stage"] == "7.2 Mosaic" and
+                                         x["role"].startswith("rounds")))] if dg else []), (n, l, diff)
+                assert bitz.summary(split)["sigma_L"] == bitz.summary(old)["sigma_L"] - 2 - 2 * dg, (n, l)
+                if (n, l) == (17, 14):
+                    assert dg == 1 and bitz.summary(split)["sigma_L"] == bitz.summary(old)["sigma_L"] - 4
             # with the EEI's mandatory sites (the register Twist's seventh round, rho_z, the
             # final-RAM point) Jolt at this table is the RV64IMAC protocol's sigma_L + n + v + 6 (A's n + v + 8, minus the 2).
             for v in (1, 4, 12):
@@ -835,7 +901,8 @@ def check_claim_lists(lists, registry):
                 assert el[("7.2 Mosaic", "alpha")] == len(lists[key]), (name, u, el[("7.2 Mosaic", "alpha")])
 
 
-def shape_entry(name, n, l, P, pcs, lp=0, u_log_bits=None, registry=None, backends=None, L=None):
+def shape_entry(name, n, l, P, pcs, lp=0, u_log_bits=None, registry=None, backends=None, L=None, l_g=None):
+    """One fixture configuration with its PCS slot rows; l_g None is the full table (l_g = l, the largest G)."""
     f = FIXTURE_SHAPES[name]
     L = f["L"] if L is None else L    # the fixture's RAM size unless a run used another (the backends table)
     n_p = program_slot_bits(f["w_f"], image_words=f["image_words"], w=f["w"])
@@ -845,10 +912,10 @@ def shape_entry(name, n, l, P, pcs, lp=0, u_log_bits=None, registry=None, backen
     p_e = P if l else 0           # the effective operation set (frontend_sites): no M table, P = 0's sites
     program = (n_p, SHOUT_CLAIMS[FULL if p_e else 0] + IMAGE_CLAIMS)
     ta = (f["ta_bits"], 2)
-    lg = frontend_sites(n, l, P, lp, f["w_f"], L, program, ta, u_log_bits, registry=registry)
+    lg = frontend_sites(n, l, P, lp, f["w_f"], L, program, ta, u_log_bits, registry=registry, l_g=l_g)
     s = bitz.summary(lg)
     assert s["all_runs_within_target"]
-    lay = layout(n, l, lp, f["w_f"] + 1, u_log_bits)
+    lay = layout(n, l, lp, f["w_f"] + 1, u_log_bits, l_g=l_g)
     # the trace's PCS row is its raised row (J10.5), as the other slots'; Mosaic stays logical.
     slots = dict(trace=slot_log_carriers(lay["n_G"]), program=n_p_akita - 7, trusted_advice=n_t_akita - 7)
     comb = 2.0 ** s["interactive_error_log2"]
@@ -871,7 +938,7 @@ def shape_entry(name, n, l, P, pcs, lp=0, u_log_bits=None, registry=None, backen
             table = rows["trace"] if slot == "trace" else rows["precommitted"]
             tot += 2.0 ** table[log]["interactive_error_log2"]
         per_backend[b] = dict(admitted=True, rows=slot_logs, combined_interactive_log2=math.log2(tot))
-    return dict(shape=name, registry=registry is not None, n=n, l=l, P=f"{P:04x}", lp=lp, w_f=f["w_f"], w_pc=f["w_f"] + 1, L=L,
+    return dict(shape=name, registry=registry is not None, n=n, l=l, l_g=resolve_l_g(l, l_g), P=f"{P:04x}", lp=lp, w_f=f["w_f"], w_pc=f["w_f"] + 1, L=L,
                 n_P_logical=n_p, n_T_logical=f["ta_bits"], backends=per_backend,
                 n_P=n_p, n_T=f["ta_bits"], layout={k: v for k, v in lay.items() if k != "bases"},
                 summary={k: v for k, v in s.items() if k != "multi_site_squeeze_runs"},
@@ -895,6 +962,9 @@ CENSUS_DESIGN_C_OPS = (FULL, 0x0009, 0x0049)
 # the full set without an M table (l = l' = 0, no U): a run without M cycles (J2.3), whose sites are those of the
 # P = 0 case at the same (shape, n) (J13.2); point 1 with trusted advice.
 CENSUS_NO_TABLE_N = (17, 20)
+# the general-row prefix (J10.2): the small shape at n = 17 with an explicit l = 14, P = full, l' = 0, no U, at
+# l_g = L_G_MIN and its twin l_g = l, whose layouts differ in n_G (25 and 26). Every other case has l_g = l.
+CENSUS_SPLIT = ("small", 17, 14, {L_G_MIN: 25, 14: 26})
 
 
 def census_table(name, n, P):
@@ -906,7 +976,7 @@ def census_table(name, n, P):
 
 
 def census_specs():
-    """The census cases (J13.3), each (shape, n, P, program mode, trusted advice, l', l, U):
+    """The census cases (J13.3), each (shape, n, P, program mode, trusted advice, l', l, U, l_g):
     - points 1 and 2 (committed program, trusted advice) at n in CENSUS_N;
     - point 1 (committed program) without trusted advice at n in CENSUS_NO_TA_N;
     - the small full-program shape (w_f = 15, L = 20) without trusted advice at n in CENSUS_SMALL_N;
@@ -914,21 +984,27 @@ def census_specs():
     with the fixture's U (none for the small shape), l' = 0; and design C: point 1 with trusted advice at
     (n, l') in CENSUS_DESIGN_C, P in CENSUS_DESIGN_C_OPS at l = n - 6, the fixture's U; and the full set without an
     M table: point 1 with trusted advice at n in CENSUS_NO_TABLE_N, l = l' = 0, no U (the twins of the P = 0 cases
-    there). The default BitZ rule throughout."""
+    there); l_g = l (the full table) in each; and the general-row prefix pair CENSUS_SPLIT: the small shape at its n
+    and explicit l, the full set, l' = 0, no U, at l_g = L_G_MIN and l_g = l. The default BitZ rule throughout."""
     out = [(name, n, P, "committed", True, 0) for name in FIXTURE_SHAPES for n in CENSUS_N for P in (0, FULL)]
     out += [("point1", n, P, "committed", False, 0) for n in CENSUS_NO_TA_N for P in (0, FULL)]
     out += [("small", n, P, "full", False, 0) for n in CENSUS_SMALL_N for P in (0, FULL)]
     out += [("point1", n, P, "committed", True, lp) for n, lp in CENSUS_DESIGN_C for P in CENSUS_DESIGN_C_OPS]
     out = [c + census_table(c[0], c[1], c[2]) for c in out]
     out += [("point1", n, FULL, "committed", True, 0, 0, None) for n in CENSUS_NO_TABLE_N]
+    out = [c + (c[6],) for c in out]
+    name, n, l, n_g = CENSUS_SPLIT
+    out += [(name, n, FULL, "full", False, 0, l, None, l_g) for l_g in sorted(n_g)]
     return out
 
 
-def census_case(name, n, P, registry, mode="committed", ta=True, lp=0, l=0, u=None):
+def census_case(name, n, P, registry, mode="committed", ta=True, lp=0, l=0, u=None, l_g=None):
     """One census configuration (J13.3, J4.4): the Jolt sites in transcript order with A's
-    sites, each with its squeeze runs, at (l, l', U) as given (census_specs). Shout's gamma, hence the program slot's
-    claims, is the same for every run with an M table (12 Shout claims) and for every run without one (11)."""
+    sites, each with its squeeze runs, at (l, l', U, l_g) as given (census_specs; l_g None: l). Shout's gamma, hence the
+    program slot's claims, is the same for every run with an M table (12 Shout claims) and for every run without one
+    (11)."""
     assert l == 0 or (P != 0 and rv64m.L_MIN <= l < n), (n, P, l)
+    l_g = resolve_l_g(l, l_g)
     assert l != 0 or lp == 0, (n, l, lp)
     assert P != 0 or u is None, (n, P, u)
     if name == "small":
@@ -944,7 +1020,10 @@ def census_case(name, n, P, registry, mode="committed", ta=True, lp=0, l=0, u=No
     pair = (1 << rv64m.OPS.index("MUL")) | (1 << rv64m.OPS.index("MULHU"))
     assert lp == 0 or (P & pair == pair and rv64m.L_MIN <= lp <= n), (n, P, lp)
     lg = frontend_sites(n, l, P, lp, f["w_f"], f["L"], program, (f["ta_bits"], 2) if ta else None,
-                        u_log_bits=u, registry=registry)
+                        u_log_bits=u, registry=registry, l_g=l_g)
+    n_g = layout(n, l, lp, f["w_f"] + 1, u, l_g=l_g)["n_G"]
+    if (name, n, l) == CENSUS_SPLIT[:3]:
+        assert n_g == CENSUS_SPLIT[3][l_g], (name, n, l, l_g, n_g)
     sites, runs = [], []
     for i, x in enumerate(lg.sites):
         first = len(runs) if x["fresh"] else len(runs) - 1
@@ -967,18 +1046,27 @@ def census_case(name, n, P, registry, mode="committed", ta=True, lp=0, l=0, u=No
     s = bitz.summary(lg)
     assert sum(x["loss"] * x["multiplicity"] for x in sites if x["kind"] != "seed") == s["sigma_L"]
     r1 = rv64imac.BITZ_RULE
-    return dict(shape=name, n=n, l=l, P=f"{P:04x}", lp=lp, w_f=f["w_f"], L=f["L"], u_log_bits=u,
+    return dict(shape=name, n=n, l=l, l_g=l_g, P=f"{P:04x}", lp=lp, w_f=f["w_f"], L=f["L"], u_log_bits=u,
                 program_mode=mode, n_P_logical=program[0] if program else None, trusted_advice=ta,
                 n_T_logical=f["ta_bits"] if ta else None, window_log=registry["final_ram_window_log"],
                 bitz_rule=dict(r1=r1.r1, s_max=r1.s_max, t_max=r1.t_max),
-                n_G=layout(n, l, lp, f["w_f"] + 1, u)["n_G"], sigma_L=s["sigma_L"], site_count=len(sites),
+                n_G=n_g, sigma_L=s["sigma_L"], site_count=len(sites),
                 run_count=len(runs), sites=sites, runs=runs)
 
 
 def write_census(path, registry):
     """ledger-jolt-census.json: the census cases, one site or run per line (diffable). Returns its sha256 and a
     summary per case."""
-    cases = [census_case(name, n, P, registry, mode, ta, lp, l, u) for name, n, P, mode, ta, lp, l, u in census_specs()]
+    cases = [census_case(name, n, P, registry, mode, ta, lp, l, u, l_g) for name, n, P, mode, ta, lp, l, u, l_g in census_specs()]
+    # the general-row prefix pair differs only in Mosaic's n_G rounds (one round per unit of n_G; the later sites' run
+    # indices shift with them)
+    lo, hi = [c for c in cases if (c["shape"], c["n"], c["l"]) == CENSUS_SPLIT[:3]]
+    assert (lo["l_g"], hi["l_g"]) == (L_G_MIN, CENSUS_SPLIT[2]) and len(lo["sites"]) == len(hi["sites"])
+    strip = lambda x: {k: v for k, v in x.items() if k != "runs"}  # noqa: E731
+    diff = [(x["stage"], x["role"], x["multiplicity"], y["multiplicity"]) for x, y in zip(lo["sites"], hi["sites"])
+            if strip(x) != strip(y)]
+    assert len(diff) == 1 and diff[0][0] == "7.2 Mosaic" and diff[0][1].startswith("rounds") and \
+        diff[0][3] - diff[0][2] == hi["n_G"] - lo["n_G"] == 1, diff
     lines = ['{"schema": ' + json.dumps(
         "per case: the kind-1 frontend sites in transcript order (index, stage, role, field, kind, elements, "
         "multiplicity = rounds, loss per round, degree, grind_bits, fresh = a prover message or PoW nonce is absorbed "
@@ -999,7 +1087,7 @@ def write_census(path, registry):
     with open(path, "w", encoding="utf-8") as fh:
         fh.write(text)
     return dict(file=os.path.basename(path), sha256=hashlib.sha256(text.encode("utf-8")).hexdigest(),
-                cases=[dict(shape=c["shape"], n=c["n"], l=c["l"], P=c["P"], lp=c["lp"], program_mode=c["program_mode"],
+                cases=[dict(shape=c["shape"], n=c["n"], l=c["l"], l_g=c["l_g"], P=c["P"], lp=c["lp"], program_mode=c["program_mode"],
                             trusted_advice=c["trusted_advice"], sigma_L=c["sigma_L"], site_count=c["site_count"],
                             run_count=c["run_count"]) for c in cases])
 
