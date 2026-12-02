@@ -5,7 +5,7 @@
 //!
 //! One step executes the row at the fetch coordinate pc_F, as the Jolt CPU circuit relates the row to the cycle:
 //! The RV64IMAC protocol's datapath (the shared adder with `br_eq`, the comparator, the shift, load and store Routers, the M
-//! evaluator; `crate::exec::Machine::micro_step`) with Jolt's changes:
+//! evaluator) with Jolt's changes:
 //! - **fetch** (J9.1, J9.2): the row at index pc_F[1..w_f+1]; a row that is not live (`fetch.live_slot`) or whose
 //!   `odd` bit is not pc_F[0] (`fetch.parity`) is unsatisfiable;
 //! - **no trap** (J5.7: no Jolt cycle traps): a `strap` row or a misaligned access is unsatisfiable;

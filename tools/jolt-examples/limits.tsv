@@ -16,7 +16,6 @@ const	src/prover/mod.rs	JOLT_EEI_ID	1	encoding	J4.1: Jolt EEI byte in the parame
 const	src/prover/mod.rs	FULL_MODE_MAX_IMAGE_WORDS	1<<13	limit	J14.1 Π7 (J9, J4 plan §5.1): mode 0 needs an image of <= 2^13 doublewords
 const	src/prover/mod.rs	FULL_MODE_MAX_W_F	15	limit	J14.1 Π7 (J9, J4 plan §5.1): mode 0 needs w_f <= 15
 const	src/prover/mod.rs	GUEST_END	32	encoding	J4.4 register-cell map (J3.1, J8.4): cells 0..31 guest, 32/33 reservations, 34..39 CSRs, 40.. temporaries, 48.. inline cells, 120.. strict cells
-const	src/prover/mod.rs	INLINE_START	48	encoding	J4.4 register-cell map (J3.1, J8.4): cells 0..31 guest, 32/33 reservations, 34..39 CSRs, 40.. temporaries, 48.. inline cells, 120.. strict cells
 const	src/prover/mod.rs	L_MAX	32	limit	J14.3: L in [17, 32]
 const	src/prover/mod.rs	L_MIN	17	limit	J14.3: L in [17, 32] (17: Trees A's D = 32 group)
 const	src/prover/mod.rs	MAX_SEQ	3_310	limit	J4.4: MAX_SEQ = 3,310 (J9 P4J.5; NTT64_I32_POINTWISE_DOT6 has 3,311 rows)
@@ -30,9 +29,7 @@ const	src/prover/mod.rs	RAM_START	1<<31	limit	J14.3: RAM_START = 2^31 (J4.4)
 const	src/prover/mod.rs	REG_BITS	7	encoding	J4.4 register-cell map (J3.1, J8.4): cells 0..31 guest, 32/33 reservations, 34..39 CSRs, 40.. temporaries, 48.. inline cells, 120.. strict cells
 const	src/prover/mod.rs	RES_D	33	encoding	J4.4 register-cell map (J3.1, J8.4): cells 0..31 guest, 32/33 reservations, 34..39 CSRs, 40.. temporaries, 48.. inline cells, 120.. strict cells
 const	src/prover/mod.rs	RES_W	32	encoding	J4.4 register-cell map (J3.1, J8.4): cells 0..31 guest, 32/33 reservations, 34..39 CSRs, 40.. temporaries, 48.. inline cells, 120.. strict cells
-const	src/prover/mod.rs	SEPARATOR	b"magnetar/jolt/1"	label	J4.4 spec-version constants; J4.1 identity (magnetar/jolt)
 const	src/prover/mod.rs	SPEC_VERSION	b"magnetar/jolt"	label	J4.4 spec-version constants; J4.1 identity (magnetar/jolt)
-const	src/prover/mod.rs	STRICT_S0	120	encoding	J4.4 register-cell map (J3.1, J8.4): cells 0..31 guest, 32/33 reservations, 34..39 CSRs, 40.. temporaries, 48.. inline cells, 120.. strict cells
 const	src/prover/mod.rs	TEMP_START	40	encoding	J4.4 register-cell map (J3.1, J8.4): cells 0..31 guest, 32/33 reservations, 34..39 CSRs, 40.. temporaries, 48.. inline cells, 120.. strict cells
 const	src/prover/mod.rs	W_F_MAX	29	limit	J14.1 Π2: w_f <= 29 (window <= 1 GiB)
 const	src/prover/mod.rs	W_F_MIN	8	limit	J14.1 Π2: 8 <= w_f
@@ -129,15 +126,11 @@ const	src/prover/table/sweep.rs	SHT_NOBITS	8	encoding	J9.2 / J5.3: ELF section t
 const	src/prover/table/sweep.rs	SHT_PROGBITS	1	encoding	J9.2 / J5.3: ELF section types of the admission image (System V gABI)
 const	src/prover/table/sweep.rs	TAG_INSTRUCTION_STARTS	b"magnetar/jolt/instruction-starts"	label	J9.2: the instruction-start map digest tag (J4.2 item 2)
 const	src/prover/table/wvec.rs	MOP_BITS	16	encoding	J9.1: the mop field (16 bits, rom3)
-const	src/prover/table/wvec.rs	REG_BITS	7	encoding	J9.1 / J3.1: 7-bit register fields (128 cells)
 const	src/prover/table/wvec.rs	ROM0_BITS	128	encoding	J9.1: rom0 is W bits 0..127
 const	src/prover/table/wvec.rs	ROM1_COLUMNS	64	encoding	J4.4 answer 2: rom1 is a 64-column block for every w_pc
 const	src/prover/table/wvec.rs	W_FIELDS_J	[(WFieldJ::Live,"live",Some(1)),(WFieldJ::Strap,"strap",Some(1)),(WFieldJ::Scause,"scause",Some(4)),(WFieldJ::Ebreak,"ebreak",Some(1)),(WFieldJ::Last,"last",Some(1)),(WFieldJ::Ra1,"ra1",Some(REG_BITS)),(WFieldJ::Ra2,"ra2",Some(REG_BITS)),(WFieldJ::Wd,"wd",Some(REG_BITS)),(WFieldJ::UseImm,"use_imm",Some(1)),(WFieldJ::Sub,"sub",Some(1)),(WFieldJ::Sgn,"sgn",Some(1)),(WFieldJ::Jump,"jump",Some(1)),(WFieldJ::Jalr,"jalr",Some(1)),(WFieldJ::BrEq,"br_eq",Some(1)),(WFieldJ::BrLt,"br_lt",Some(1)),(WFieldJ::BrInv,"br_inv",Some(1)),(WFieldJ::Mem,"mem",Some(1)),(WFieldJ::Store,"store",Some(1)),(WFieldJ::Ld,"ld",Some(1)),(WFieldJ::M1,"m1",Some(1)),(WFieldJ::M2,"m2",Some(1)),(WFieldJ::M3,"m3",Some(1)),(WFieldJ::Mode,"mode",Some(kmode::COUNT)),(WFieldJ::Xr,"xr",Some(1)),(WFieldJ::Odd,"odd",Some(1)),(WFieldJ::HaltOk,"halt_ok",Some(1)),(WFieldJ::Imm,"imm",Some(64)),(WFieldJ::Pc4,"pc4",None),(WFieldJ::Target,"target",None),(WFieldJ::Mop,"mop",Some(MOP_BITS)),]	encoding	J9.1: the kind-1 W fields in order with their widths
-bound	src/prover/table/mod.rs	w_pc <= 16	1	encoding	J9.1 O4: D.pc_hi has w_hi = 0 bits for w_pc <= 16 (the committed PC has 16 + w_hi bits)
 const	src/prover/advice.rs	CARRIER_VARS	7	encoding	J7 (the advice strings as polynomials over bit variables): a 128-bit carrier has 2^7 bit variables
 const	src/prover/advice.rs	MIN_D_U	3	limit	J14.2 S7: d_U >= 3, the smallest declared untrusted length (one doubleword, J7.2)
-const	src/prover/advice.rs	NO_UNTRUSTED	0xFF	encoding	J4.3 item 8: the statement byte of d_U when there is no untrusted string
-const	src/prover/advice.rs	TRUSTED_ADVICE_TAG	b"magnetar/jolt/trusted-advice"	label	J4.3 item 7: the tag of C_T's digest in the statement (statement_jolt::TAG_TRUSTED_ADVICE)
 const	src/prover/advice.rs	TRUSTED_SLOT	super::slots::TRUSTED	encoding	J10.1: the trusted-advice slot's id (slots::TRUSTED)
 const	src/prover/advice.rs	WORD_VARS	6	encoding	J7 (the advice strings as polynomials over bit variables): a doubleword has 2^6 bit variables
 const	src/prover/keygen.rs	DEFAULT_N_MAX	crate::pcs::seam::N_LIMITasu8	limit	J14.1 Π5: n_max(Π) when the caller gives none = pcs::seam::N_LIMIT (46), the largest n any trace layout describes. Not a certified bound: 46 lies above Akita's certified rows, while Π5 admits n_max only up to the backend's certified rows; open until J4m's certified rows give the backend's bound

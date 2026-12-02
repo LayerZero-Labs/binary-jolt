@@ -199,7 +199,7 @@ pub struct PublicJ<'a> {
     pub slots: &'a SlotLayout,
 }
 
-/// The M table's witness, as the RV64IMAC protocol's `crate::frontend::StageWitness` holds it (J4.0: the M block is the RV64IMAC protocol's).
+/// The M table's witness (J4.0: the M block is the RV64IMAC protocol's).
 pub struct MWitness<'a> {
     pub mplanes: &'a Planes,
     pub tau: &'a [u32],

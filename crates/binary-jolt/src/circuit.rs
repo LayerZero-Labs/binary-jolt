@@ -234,7 +234,7 @@ impl Circuit {
     }
 
     /// The M-extension M table (artifacts/protocol/m, specs/binary-jolt/rv64m.md M4-M6) for
-    /// T = 2^n, specialized to the op set `ops` (`Rom::m_ops` of the image): z_M (2^11 columns),
+    /// T = 2^n, specialized to the op set `ops` (the program key's operation set P): z_M (2^11 columns),
     /// R2_M (254 F2 rows), R128_M (13 emitted K rows plus the parametric row 14 `m.tau_zero`:
     /// 1 . sum_{n <= f < 32} X^f tau_f = 0) and the DL-M2, DL-M1 definitions, with k_o := 0 for
     /// every operation o outside `ops` ([`Circuit::specialize`]). The manifest pins the three

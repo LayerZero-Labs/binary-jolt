@@ -2,7 +2,7 @@
 //! Router's rv2) in production order.
 //!
 //! The stage is `crate::twist::register`'s Jolt (`prove`, `verify_k1`) on the Jolt CPU circuit's 7-bit address
-//! columns. Its inputs keep the RV64IMAC protocol's order (`crate::frontend`'s `register_inputs`): the first claim on each of Rv1, Rv2
+//! columns. Its inputs keep the RV64IMAC protocol's order ([`inputs`]): the first claim on each of Rv1, Rv2
 //! and Wv (Spartan's), then every other claim on these segments in production order (the store Router's rv2, then the
 //! M Router's). It pushes the Twist's Mosaic claims (4, as the RV64IMAC protocol's; J13.3) and its address claims RA1, RA2, WA for
 //! Trees B.

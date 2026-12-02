@@ -23,7 +23,7 @@ thread_local! {
     pub static SPARSE_SHOUT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// Whether the RV64IMAC protocol's Shout prover (`crate::shout`) runs its address rounds here instead of densely: the process-wide
+/// Whether the RV64IMAC protocol's Shout prover (`prover::stage::shout`) runs its address rounds here instead of densely: the process-wide
 /// switch `BINARY_JOLT_SHOUT_SPARSE=1` (read once), or a test's [`SPARSE_SHOUT`]. Prover-only: the proof bytes are the
 /// same either way.
 pub fn enabled() -> bool {

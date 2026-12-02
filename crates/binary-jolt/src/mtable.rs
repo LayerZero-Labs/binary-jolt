@@ -182,12 +182,9 @@ pub fn complete_row(op: MOp, x: u64, y: u64, w: u64, cc: u64, q: u64, r: u64, zr
 
 /// The honest M table of a trace.
 pub struct MTable {
-    pub l: usize,
     /// τ(j) for every row.
     pub tau: Vec<u32>,
     pub rows: Vec<MRow>,
-    /// mcov(t) = parity of #{j : τ(j) = t}, one bit per cycle.
-    pub mcov: Vec<u64>,
 }
 
 /// Choose the smallest supported table with space for `count` rows; `None` if it exceeds n − 1 (the trace must be padded to a larger n).

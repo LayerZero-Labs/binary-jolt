@@ -459,11 +459,11 @@ impl<'a, T: FetchTable + ?Sized> RunWitnessBuilder<'a, T> {
             self.tau.resize(1 << self.l, (t_len - 1) as u32);
         }
         self.flush();
-        let RunWitnessBuilder { circuits, n, l, planes, mcov, fetch, ramrv, ramaddr, inc_ram, inc_reg, ports, addr, acc_ld, acc_st, tau, m_cycles, last, .. } = self;
+        let RunWitnessBuilder { circuits, n, planes, fetch, ramrv, ramaddr, inc_ram, inc_reg, ports, addr, acc_ld, acc_st, tau, m_cycles, last, .. } = self;
         let ram_w = RamWitness { addr, inc: inc_ram.clone(), acc_ld, acc_st, m0: entry.nonzero() };
         let cpu = CpuWitness::new(planes.finish(), TraceJ::from_columns(n, fetch, ramrv, ramaddr, inc_ram, inc_reg, ports));
         let last = last.ok_or("an empty run")?;
-        let m = m_table_of(circuits, &cpu.planes(), l, tau, mcov, |j, _| m_cycles.get(j).copied().unwrap_or(last))?;
+        let m = m_table_of(circuits, &cpu.planes(), tau, |j, _| m_cycles.get(j).copied().unwrap_or(last))?;
         Ok(RunWitness { cpu, mplanes: m.planes(&circuits.m), tau: m.tau, ram_w })
     }
 }
@@ -479,13 +479,13 @@ pub fn m_witness(circuits: &CircuitsJ, cpu: &Planes, cycles: &[CycleJ], l: usize
 
 /// The Jolt M table of [`m_witness`].
 pub fn m_table(circuits: &CircuitsJ, cpu: &Planes, cycles: &[CycleJ], l: usize) -> Result<MTable, String> {
-    let (tau, mcov) = m_rows(cycles, l)?;
-    m_table_of(circuits, cpu, l, tau, mcov, |_, t| cycles[t])
+    let (tau, _) = m_rows(cycles, l)?;
+    m_table_of(circuits, cpu, tau, |_, t| cycles[t])
 }
 
-/// The M table of τ and mcov ([`m_rows`]'s), its row j from `cycle(j, τ(j))`, the cycle at τ(j) (the
+/// The M table of τ ([`m_rows`]'s), its row j from `cycle(j, τ(j))`, the cycle at τ(j) (the
 /// streamed witness keeps the M cycles only).
-fn m_table_of(circuits: &CircuitsJ, cpu: &Planes, l: usize, tau: Vec<u32>, mcov: Vec<u64>, cycle: impl Fn(usize, usize) -> CycleJ + Sync) -> Result<MTable, String> {
+fn m_table_of(circuits: &CircuitsJ, cpu: &Planes, tau: Vec<u32>, cycle: impl Fn(usize, usize) -> CycleJ + Sync) -> Result<MTable, String> {
     use rayon::prelude::*;
     // D.rest0's bit j is at z = base + j (the M Router's `source_blocks` reads it there). A block's `columns` are the
     // generator's wire ids, not z positions: planes are indexed by z (`Circuit::parse` maps wires through column_to_z).
@@ -503,7 +503,7 @@ fn m_table_of(circuits: &CircuitsJ, cpu: &Planes, l: usize, tau: Vec<u32>, mcov:
         }
     };
     let rows = tau.par_iter().enumerate().map(|(j, &t)| row(j, t as usize)).collect();
-    Ok(MTable { l, tau, rows, mcov })
+    Ok(MTable { tau, rows })
 }
 
 /// The Jolt M table's τ (M4: the M cycles ascending, padded with the last cycle to 2^ℓ rows; empty without a table)
