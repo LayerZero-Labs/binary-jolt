@@ -7,7 +7,7 @@
 //! proof, and refuses out-of-range values before the transcript starts (`crate::prover::params`).
 
 use crate::statement::{digest_framed, PcsIdentity};
-use crate::prover::params::{Backend, ProgramKey, ProgramMode, ProofParams, Refusal};
+use crate::prover::params::{ProgramKey, ProgramMode, ProofParams, Refusal};
 use crate::prover::{JOLT_EEI_ID, SPEC_VERSION};
 
 /// Tags (J4.1-J4.3, J10.3).
@@ -29,7 +29,7 @@ pub struct JoltParameterSet {
     pub params: ProofParams,
     /// The circuit manifest digest (item 6): `TAG_CIRCUIT_MANIFEST` over
     /// (kind, L, w_pc, A mode, the parametric description's digest, the instance's CPU manifest digest, the M
-    /// circuit's manifest digest), computed by J4k's `CircuitsJ`.
+    /// circuit's manifest digest), computed by `CircuitsJ`.
     pub circuit_manifest: [u8; 32],
     /// The PCS identity of the layout (item 7; J10.3): protocol, geometry over every slot, setup.
     pub pcs: PcsIdentity,
@@ -89,7 +89,7 @@ impl JoltStatement {
 
 /// The full-mode program image digest (J4.2 item 2): `TAG_PROGRAM_IMAGE` over the runtime image's loaded bytes of
 /// [`RAM_START`, stack_end) (J5.3), text_start, text_end and `e_entry` (u64 LE each), and the 32-byte J9.2
-/// instruction-start digest (J4b1's `table::sweep::Starts::digest`) as the last part.
+/// instruction-start digest (`table::sweep::Starts::digest`) as the last part.
 ///
 /// [`RAM_START`]: crate::prover::RAM_START
 pub fn program_image_digest(bytes: &[u8], text_start: u64, text_end: u64, entry: u64, starts: &[u8; 32]) -> [u8; 32] {
@@ -138,8 +138,8 @@ pub fn program_key_digest(key: &ProgramKey) -> Result<[u8; 32], Refusal> {
 }
 
 /// C_T's digest: `TAG_TRUSTED_ADVICE` over (the backend byte, the backend's canonical encoding of C_T) (J4.3 item 7).
-pub fn trusted_advice_digest(backend: Backend, encoding: &[u8]) -> [u8; 32] {
-    digest_framed(TAG_TRUSTED_ADVICE, &[&[backend as u8], encoding])
+pub fn trusted_advice_digest(backend_byte: u8, encoding: &[u8]) -> [u8; 32] {
+    digest_framed(TAG_TRUSTED_ADVICE, &[&[backend_byte], encoding])
 }
 
 /// The 32-byte Jolt statement digest the transcript's instance absorbs (J4.3, J13.1 item 1).

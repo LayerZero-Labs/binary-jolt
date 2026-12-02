@@ -18,7 +18,6 @@ fn xor_forms(a: &[usize], b: &[usize]) -> Form {
 #[derive(Clone, Debug)]
 pub struct Block {
     pub seg: Segment,
-    pub base: usize,
     pub lw: usize,
     pub used: usize,
     /// (guard, source form per k)
@@ -30,8 +29,6 @@ pub struct Block {
 /// Bitwise block: V_k = x_k y_k with x, y given as the z columns of two words.
 #[derive(Clone, Debug)]
 pub struct Bitwise {
-    pub seg: Segment,
-    pub base: usize,
     pub lw: usize,
     pub x: Vec<usize>,
     pub y: Vec<usize>,
@@ -49,7 +46,7 @@ pub fn layer(c: &Circuit, seg: Segment) -> Layer {
     let blk = c
         .blocks
         .iter()
-        .find(|b| crate::columns::virtual_segment(&b.name) == Some(seg))
+        .find(|b| b.poly == Some(crate::protocol::Poly::Virtual(seg)))
         .unwrap_or_else(|| panic!("block for {seg:?}"));
     let lw = blk.size.trailing_zeros() as usize;
     let used = blk.columns.len();
@@ -76,7 +73,7 @@ pub fn layer(c: &Circuit, seg: Segment) -> Layer {
             if a_same || b_same {
                 let (guard, src): (Form, Vec<Form>) =
                     if a_same { (parts[0].0.clone(), parts.iter().map(|p| p.1.clone()).collect()) } else { (parts[0].1.clone(), parts.iter().map(|p| p.0.clone()).collect()) };
-                Layer::Broadcast(Block { seg, base: blk.base, lw, used, terms: vec![(guard, src)], linear: parts.iter().map(|p| p.2.clone()).collect() })
+                Layer::Broadcast(Block { seg, lw, used, terms: vec![(guard, src)], linear: parts.iter().map(|p| p.2.clone()).collect() })
             } else {
                 // Bitwise product of two words: identify the words by the single columns.
                 assert!(parts.iter().all(|p| p.0.len() == 1 && p.1.len() == 1 && p.2.is_empty()), "bitwise product of single columns");
@@ -95,7 +92,7 @@ pub fn layer(c: &Circuit, seg: Segment) -> Layer {
                     assert_eq!(map.locate(x[k]), Some((Poly::Virtual(x_seg), k, lw)), "bitwise {seg:?} bit {k}: x column");
                     assert_eq!(map.locate(y[k]), Some((Poly::Virtual(y_seg), k, lw)), "bitwise {seg:?} bit {k}: y column");
                 }
-                Layer::Bitwise(Bitwise { seg, base: blk.base, lw, x_seg, y_seg, x, y })
+                Layer::Bitwise(Bitwise { lw, x_seg, y_seg, x, y })
             }
         }
         Def::Select { .. } => {
@@ -115,10 +112,10 @@ pub fn layer(c: &Circuit, seg: Segment) -> Layer {
                 let last = m - 1;
                 let terms = (0..last).map(|j| (guards[j].clone(), cases.iter().map(|cs| xor_forms(&cs[j].1, &cs[last].1)).collect())).collect();
                 let linear = cases.iter().map(|cs| cs[last].1.clone()).collect();
-                Layer::Broadcast(Block { seg, base: blk.base, lw, used, terms, linear })
+                Layer::Broadcast(Block { seg, lw, used, terms, linear })
             } else {
                 let terms = (0..m).map(|j| (guards[j].clone(), cases.iter().map(|cs| cs[j].1.clone()).collect())).collect();
-                Layer::Broadcast(Block { seg, base: blk.base, lw, used, terms, linear: vec![Vec::new(); used] })
+                Layer::Broadcast(Block { seg, lw, used, terms, linear: vec![Vec::new(); used] })
             }
         }
     }

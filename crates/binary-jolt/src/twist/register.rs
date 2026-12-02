@@ -1,22 +1,27 @@
 //! Register read and write checks over 128 initially zero cells (J8.4).
-//!
-use super::sparse::{cycle_rounds, cycle_rounds_from, CycleMajor, Layout, Level, Meta, MultiFold, Segment as RowSegment, Sink, Source, TailRow};
+
+mod rows;
+mod trace;
+
+use super::ram::{address_rounds, AddressTerms};
+use super::sparse::{cycle_rounds_from, CycleMajor, Layout, MultiFold};
 use super::{
-    eq_int, prove_val_eval_tail, split_point, verify_val_eval, word_mle_multi, Phases, Quadratic, TwistOutput, ValEval, WordFold,
+    prove_val_eval_tail, split_point, verify_val_eval, word_mle_multi, Phases, TwistOutput, ValEval, WordFold,
     ADDRESS_LOSS, CYCLE_LOSS, GAMMA_LOSS, WORD_VARS,
 };
 use crate::circuit::Circuit;
 use crate::columns::{roles, Component};
 use crate::eq::{eq_eval, eq_table, eq_table_par};
-#[cfg(test)]
-use crate::prover::exec::CycleJ as Cycle;
 use crate::protocol::{
     grind_bits, one, verify_rounds, zero, Claim, EqAddrClaim, Error, Poly, ProverTr, Result, Segment, VerifierTr, K,
 };
-use crate::simd::{mul, Mul, Wide, V};
+use crate::simd::{Wide, V};
 use rayon::prelude::*;
+use rows::{virtual_rounds, Rows};
+use trace::{Trace, PORTS, WRITE};
+pub use trace::RegisterColumns;
 
-/// Jolt (jolt.md J8.4): 128 cells, 7-bit addresses; every cell starts at 0.
+/// Jolt (jolt.md J8.4): 128 cells, 7-bit addresses; every cell starts at 0 (M0 = 0).
 pub const LOG_CELLS: usize = 7;
 pub const CELLS: usize = 1 << LOG_CELLS;
 
@@ -24,114 +29,22 @@ pub const CELLS: usize = 1 << LOG_CELLS;
 /// point] and address claims [RA1(r_t), RA2(r_t), WA(r_t) (each if read), WA(r')], rho = r_k.
 pub type RegOut = TwistOutput;
 
-/// A register file of C = 2^log cells: the Twist's address space and its initial values M0.
-struct RegFile<const C: usize> {
-    /// The nonzero cells of M0, (cell, word).
-    init: &'static [(usize, u64)],
-    /// The witness error of a trace address outside the C cells.
-    outside: &'static str,
-}
-
-/// Jolt's register file (J8.4): M0 = 0.
-const REGISTER_FILE: RegFile<CELLS> = RegFile { init: &[], outside: "register address outside the 128 cells" };
-
-impl<const C: usize> RegFile<C> {
-    /// Address bits, and address rounds.
-    const LOG: usize = {
-        assert!(C.is_power_of_two());
-        C.trailing_zeros() as usize
-    };
-
-    /// M0_nu(r_k), O(1) per nonzero cell: sum_k eq(r_k, k) fold_nu(M0(k)).
-    fn m0_eval(&self, r_k: &[K], nu: &[K]) -> K {
-        self.init.iter().fold(zero(), |acc, &(k, v)| acc + eq_int(r_k, k as u64) * fold_word(nu, v))
-    }
-
-    /// The register file before the first cycle.
-    fn regs(&self) -> [u64; C] {
-        let mut r = [0u64; C];
-        for &(k, v) in self.init {
-            r[k] = v;
-        }
-        r
-    }
-}
-
-/// A set of cells, bit k for cell k.
-trait CellSet: Copy + Default + Send + Sync {
-    fn has(self, k: usize) -> bool;
-    fn insert(&mut self, k: usize);
-    fn len(self) -> usize;
-    /// Remove and return the lowest cell.
-    fn pop(&mut self) -> Option<usize>;
-}
-
-macro_rules! cell_set {
-    ($($t:ty),*) => {$(
-        impl CellSet for $t {
-            #[inline(always)]
-            fn has(self, k: usize) -> bool {
-                self >> k & 1 != 0
-            }
-
-            #[inline(always)]
-            fn insert(&mut self, k: usize) {
-                *self |= 1 << k;
-            }
-
-            #[inline(always)]
-            fn len(self) -> usize {
-                self.count_ones() as usize
-            }
-
-            #[inline(always)]
-            fn pop(&mut self) -> Option<usize> {
-                if *self == 0 {
-                    return None;
-                }
-                let k = self.trailing_zeros() as usize;
-                *self &= *self - 1;
-                Some(k)
-            }
-        }
-    )*};
-}
-cell_set!(u64, u128);
-
-/// A cell count C, for its cell-set type: u64 for the base protocol's 64 cells, u128 for Jolt's 128.
-struct Cells<const C: usize>;
-
-trait CellCount {
-    type Set: CellSet;
-}
-
-
-impl CellCount for Cells<CELLS> {
-    type Set = u128;
-}
-
-type CellSetOf<const C: usize> = <Cells<C> as CellCount>::Set;
-
-/// Address ports, in slot order: RA1 (rv1), RA2 (rv2), WA (wv).
-const PORTS: usize = 3;
-const WRITE: usize = 2;
-
 /// z columns of the committed address bits ra1, ra2, wa, low bit first.
 struct Bits([Vec<usize>; PORTS]);
 
 impl Bits {
-    /// The circuit's ra1, ra2, wa segments, `log` bits each.
-    fn new(c: &Circuit, log: usize) -> Result<Self> {
+    /// The circuit's ra1, ra2, wa segments, 7 bits each.
+    fn new(c: &Circuit) -> Result<Self> {
         let seg = |name: &str| match c.segments.get(name) {
-            Some(v) if v.len() == log => Ok(v.clone()),
+            Some(v) if v.len() == LOG_CELLS => Ok(v.clone()),
             _ => Err(Error::Reject("register address columns")),
         };
         Ok(Bits([seg(roles::RA1)?, seg(roles::RA2)?, seg(roles::WA)?]))
     }
 
-    /// The columns given directly, `log` bits per port.
-    fn of(bits: [Vec<usize>; PORTS], log: usize) -> Result<Self> {
-        if bits.iter().all(|b| b.len() == log) {
+    /// The columns given directly, 7 bits per port.
+    fn of(bits: [Vec<usize>; PORTS]) -> Result<Self> {
+        if bits.iter().all(|b| b.len() == LOG_CELLS) {
             Ok(Bits(bits))
         } else {
             Err(Error::Reject("register address columns"))
@@ -198,6 +111,11 @@ impl<'a> Plan<'a> {
             p.values.push(c.value);
             p.used[port] = true;
         }
+        // The stage's shapes: Spartan's claims and the store Router's, and the M Router's when the image has M
+        // instructions; each at its own (value, cycle) point.
+        if !matches!((p.terms.len(), p.value.len()), (2, 2) | (3, 3)) {
+            return Err(Error::Reject("register Twist claim shape"));
+        }
         Ok(p)
     }
 
@@ -213,894 +131,6 @@ impl<'a> Plan<'a> {
     /// Position of value point q among the write points.
     fn write_index(&self, q: usize) -> usize {
         self.write.iter().position(|&w| w == q).expect("write point")
-    }
-}
-
-/// sum_o eq(nu, o) bit_o(v), from the set bits of v.
-fn fold_word(nu: &[K], v: u64) -> K {
-    (0..64).filter(|o| (v >> o) & 1 == 1).fold(zero(), |acc, o| acc + eq_int(nu, o))
-}
-
-
-/// M0_nu(r_k) of Jolt's register file: zero (every cell starts at 0).
-pub fn m0_eval(r_k: &[K], nu: &[K]) -> K {
-    REGISTER_FILE.m0_eval(r_k, nu)
-}
-
-/// Cycles per register-file snapshot of the compact trace.
-const SNAP_BITS: usize = 12;
-
-/// The register trace of a file of C cells, compact: per cycle the packed port addresses (ra1,
-/// ra2, wa; log C bits each) and the increment written at wa, plus the register file before every
-/// 2^SNAP_BITS-th cycle. Val(k, t) = M0(k) + sum_{t' < t, wa(t') = k} Inc(t'), so the words before
-/// any cycle follow by replaying the increments from the snapshot below it.
-struct Trace<const C: usize> {
-    addr: Vec<u32>,
-    inc: Vec<u64>,
-    snaps: Vec<[u64; C]>,
-    /// Padding-aware: every cycle from `tail` on has the last cycle's ports and a zero increment
-    /// (a halted trace's padding; a data check). `len()` without such a run, or with the padding-aware
-    /// passes off (`witness::dense_passes`).
-    tail: usize,
-}
-
-/// The prover's refusal of register columns whose ports and Inc_reg differ in length (checked before the trace is built).
-const PORTS_AND_INC_LENGTHS: &str = "register Twist: ports and Inc_reg of different lengths";
-
-/// The trace columns the register Twist reads: per cycle the ports ra1 | ra2 << 8 | wa << 16 and the committed
-/// Inc_reg word from the guest trace.
-#[derive(Clone, Copy, Debug)]
-pub struct RegisterColumns<'a> {
-    pub ports: &'a [u32],
-    pub inc_reg: &'a [u64],
-}
-
-impl RegisterColumns<'_> {
-    pub fn len(&self) -> usize {
-        self.inc_reg.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.inc_reg.is_empty()
-    }
-}
-
-impl<const C: usize> Trace<C> {
-    /// Bits per packed port address.
-    const FIELD: usize = RegFile::<C>::LOG;
-
-    /// The trace of `file`, or None when some port address is not below C (checked in the same
-    /// pass over the trace columns).
-    fn of(columns: RegisterColumns<'_>, file: &RegFile<C>) -> Option<Self> {
-        if columns.ports.len() != columns.len() {
-            return None;
-        }
-        // One pass over the ports and increments: the compact columns and each snapshot chunk's
-        // write delta.
-        let (t, snap) = (columns.len(), 1usize << SNAP_BITS);
-        let (mut addr, mut inc): (Vec<u32>, Vec<u64>) = (Vec::with_capacity(t), crate::pool::storage(t));
-        // Per chunk: its write delta, and its last run of equal packed ports with zero increments
-        // (start within the chunk, ports; NO_RUN when the last cycle writes).
-        const NO_RUN: u32 = u32::MAX;
-        type ChunkSummary<const C: usize> = Option<([u64; C], (usize, u32))>;
-        let chunks: Vec<ChunkSummary<C>> = addr.spare_capacity_mut()[..t]
-            .par_chunks_mut(snap)
-            .zip(inc.spare_capacity_mut()[..t].par_chunks_mut(snap))
-            .zip(columns.ports.par_chunks(snap).zip(columns.inc_reg.par_chunks(snap)))
-            .map(|((a, i), (p, x))| {
-                let mut d = [0u64; C];
-                let mut ports = 0u32;
-                let (mut start, mut key) = (0, NO_RUN);
-                for (k, ((a, i), (&p, &x))) in a.iter_mut().zip(i.iter_mut()).zip(p.iter().zip(x)).enumerate() {
-                    let (ra1, ra2, wa) = (p & 0xff, (p >> 8) & 0xff, p >> 16);
-                    ports |= ra1 | ra2 | wa;
-                    let packed = ra1 | ra2 << Self::FIELD | wa << (2 * Self::FIELD);
-                    a.write(packed);
-                    i.write(x);
-                    d[wa as usize % C] ^= x;
-                    if x != 0 {
-                        (start, key) = (k + 1, NO_RUN);
-                    } else if packed != key {
-                        (start, key) = (k, packed);
-                    }
-                }
-                ((ports as usize) < C).then_some((d, (start, key)))
-            })
-            .collect();
-        let chunks: Vec<([u64; C], (usize, u32))> = chunks.into_iter().collect::<Option<_>>()?;
-        // The tail: from the last chunk back, the chunks wholly in the last run, then where it
-        // starts in the chunk before them.
-        let mut tail = t;
-        if let Some(&(_, (_, last))) = chunks.last().filter(|_| !crate::witness::dense_passes()) {
-            for (c, &(_, (start, key))) in chunks.iter().enumerate().rev() {
-                if key != last || last == NO_RUN {
-                    break;
-                }
-                tail = c * snap + start;
-                if start > 0 {
-                    break;
-                }
-            }
-        }
-        let deltas: Vec<[u64; C]> = chunks.into_iter().map(|(d, _)| d).collect();
-        // SAFETY: the chunks partition the first t slots and every slot was written.
-        unsafe {
-            addr.set_len(t);
-            inc.set_len(t);
-        }
-        let mut snaps = Vec::with_capacity(deltas.len());
-        let mut s = file.regs();
-        for d in &deltas {
-            snaps.push(s);
-            for k in 0..C {
-                s[k] ^= d[k];
-            }
-        }
-        Some(Trace { addr, inc, snaps, tail })
-    }
-
-    fn len(&self) -> usize {
-        self.inc.len()
-    }
-
-    /// (ra1, ra2, wa) of cycle u.
-    #[inline(always)]
-    fn ports(&self, u: usize) -> [usize; PORTS] {
-        let a = self.addr[u] as usize;
-        [a & (C - 1), (a >> Self::FIELD) & (C - 1), a >> (2 * Self::FIELD)]
-    }
-
-    #[inline(always)]
-    fn wa(&self, u: usize) -> usize {
-        (self.addr[u] >> (2 * Self::FIELD)) as usize
-    }
-
-    /// The register file before cycle u.
-    fn regs_at(&self, u: usize) -> [u64; C] {
-        let s = u >> SNAP_BITS;
-        let mut r = self.snaps[s];
-        for v in s << SNAP_BITS..u {
-            r[self.wa(v)] ^= self.inc[v];
-        }
-        r
-    }
-}
-
-/// A walk over consecutive cycles: the register words and their folds at every value slot.
-struct Walk<const C: usize, const NQ: usize> {
-    regs: [u64; C],
-    folded: [[K; NQ]; C],
-}
-
-impl<const C: usize, const NQ: usize> Walk<C, NQ> {
-    /// The walk before cycle u.
-    fn at(tr: &Trace<C>, mf: &MultiFold, u: usize) -> Self {
-        let regs = tr.regs_at(u);
-        Walk { regs, folded: regs.map(|v| mf.fold::<NQ>(v)) }
-    }
-
-    /// Apply the write of increment `inc` (nonzero, folds `f`) to cell `col`.
-    #[inline(always)]
-    fn write(&mut self, col: usize, inc: u64, f: &[K; NQ]) {
-        self.regs[col] ^= inc;
-        for q in 0..NQ {
-            self.folded[col][q] += f[q];
-        }
-    }
-}
-
-/// Cycle rounds whose rows are built from the trace instead of stored: the matrix is first
-/// materialized at this level. A virtual round costs a pass over the compact trace; the
-/// materialized level halves with every extra one (measured on the M4: 6 at 2^21..2^22, 7 from
-/// 2^23 on; on Zen 5, 7 from 2^22 on, which shortens bignum-mul's cycle rounds at n = 22,
-/// while 6, 7 and 8 are within noise at n = 24).
-fn virtual_rounds(n: usize) -> usize {
-    #[cfg(target_arch = "x86_64")]
-    let seven = 22;
-    #[cfg(not(target_arch = "x86_64"))]
-    let seven = 23;
-    match n {
-        n if n >= seven => 7,
-        21.. => 6,
-        _ => 5,
-    }
-}
-
-/// The rows of any level, built from the trace (`sparse::Source`) for NT terms and NQ value
-/// points. A row of level i is a block of B = 2^i cycles bound at r with weights w_c = eq(r, c):
-///   ra_tau(k) = sum_c w_c comb_tau[ports of cycle c at k],
-///   Val_q(k) = fold_q(k's word at the block start) + sum_{writes to k at c} S_c fold_q(inc_c),
-/// with S_c = sum_{c' > c} w_c' (fold_q is F2-linear and Val changes only at writes). Passes walk
-/// the trace in order and keep every register's fold current (one fold per write), so a cell's
-/// value at a block start is read, not folded.
-struct Rows<'a, const C: usize, const NT: usize, const NQ: usize> {
-    trace: &'a Trace<C>,
-    comb: [[K; 8]; NT],
-    mf: &'a MultiFold,
-}
-
-struct RowsLevel<'a, const C: usize, const NT: usize, const NQ: usize> {
-    src: &'a Rows<'a, C, NT, NQ>,
-    block: usize,
-    /// w_c comb_tau[mask] at (c 8 + mask).
-    wcomb: Vec<[K; NT]>,
-    /// S_c = sum_{c' > c} w_c'.
-    suffix: Vec<K>,
-}
-
-impl<const C: usize, const NT: usize, const NQ: usize> Source for Rows<'_, C, NT, NQ>
-where
-    Cells<C>: CellCount,
-{
-    type Level<'s>
-        = RowsLevel<'s, C, NT, NQ>
-    where
-        Self: 's;
-
-    fn level(&self, r: &[K]) -> RowsLevel<'_, C, NT, NQ> {
-        let w = eq_table(r);
-        let block = w.len();
-        let mut suffix = vec![zero(); block];
-        let mut acc = zero();
-        for c in (0..block).rev() {
-            suffix[c] = acc;
-            acc += w[c];
-        }
-        let wcomb = (0..block * 8).map(|i| std::array::from_fn(|t| w[i / 8] * self.comb[t][i % 8])).collect();
-        RowsLevel { src: self, block, wcomb, suffix }
-    }
-}
-
-/// Access mask of cell c in a cycle's ports: bit s set when port s addresses c.
-#[inline(always)]
-fn mask_of(a: &[usize; PORTS], c: usize) -> usize {
-    (a[0] == c) as usize | ((a[1] == c) as usize) << 1 | ((a[2] == c) as usize) << 2
-}
-
-/// Parallel tasks over `items` units of `unit` cycles each: (first unit, end unit) ranges.
-fn tasks(items: usize, unit: usize) -> impl IndexedParallelIterator<Item = (usize, usize)> {
-    // Whole snapshot chunks per task when they fit, so walks start at a snapshot.
-    let ch = super::chunk_len(items).next_multiple_of(((1usize << SNAP_BITS) / unit).max(1));
-    (0..items.div_ceil(ch)).into_par_iter().map(move |k| (k * ch, ((k + 1) * ch).min(items)))
-}
-
-impl<const C: usize, const NT: usize, const NQ: usize> RowsLevel<'_, C, NT, NQ>
-where
-    Cells<C>: CellCount,
-{
-    /// Push row `row`'s entries, with `walk` at the row's first cycle (advanced past it).
-    fn row_walk<W: Sink>(&self, walk: &mut Walk<C, NQ>, row: usize, w: &mut W) {
-        use std::mem::MaybeUninit;
-        let (b, tr, mf) = (self.block, self.src.trace, self.src.mf);
-        // Per-cell accumulators, initialized on a cell's first touch in this row.
-        let mut ra: [MaybeUninit<[K; NT]>; C] = [const { MaybeUninit::uninit() }; C];
-        let mut val: [MaybeUninit<[K; NQ]>; C] = [const { MaybeUninit::uninit() }; C];
-        let mut first: [MaybeUninit<u64>; C] = [const { MaybeUninit::uninit() }; C];
-        let mut touched: CellSetOf<C> = Default::default();
-        for c in 0..b {
-            let u = row * b + c;
-            let a = tr.ports(u);
-            for p in 0..PORTS {
-                let col = a[p];
-                if !touched.has(col) {
-                    touched.insert(col);
-                    first[col].write(walk.regs[col]);
-                    ra[col].write([zero(); NT]);
-                    val[col].write(walk.folded[col]);
-                }
-                if (p > 0 && a[0] == a[p]) || (p > 1 && a[1] == a[p]) {
-                    continue;
-                }
-                let wc = &self.wcomb[c * 8 + mask_of(&a, col)];
-                // SAFETY: cell `col` was initialized above (touched).
-                let acc = unsafe { ra[col].assume_init_mut() };
-                for t in 0..NT {
-                    acc[t] += wc[t];
-                }
-            }
-            let inc = tr.inc[u];
-            if inc != 0 {
-                let col = a[WRITE];
-                let f = mf.fold::<NQ>(inc);
-                let sw = self.suffix[c];
-                if sw != zero() {
-                    // SAFETY: the written cell is one of this cycle's (touched) cells.
-                    let acc = unsafe { val[col].assume_init_mut() };
-                    for q in 0..NQ {
-                        acc[q] += sw * f[q];
-                    }
-                }
-                walk.write(col, inc, &f);
-            }
-        }
-        while let Some(col) = touched.pop() {
-            // SAFETY: every cell of `touched` is initialized.
-            let (ra, val, first) = unsafe { (ra[col].assume_init_ref(), val[col].assume_init_ref(), first[col].assume_init()) };
-            w.push(Meta { prev: first, next: walk.regs[col], col: col as u32 }, ra, val);
-        }
-    }
-}
-
-impl<const C: usize, const NT: usize, const NQ: usize> RowsLevel<'_, C, NT, NQ>
-where
-    Cells<C>: CellCount,
-{
-    /// Padding-aware: the halted tail's cells (its ports' distinct cells, ascending) with their
-    /// words, ra (comb of the cell's access mask: a row's eq weights sum to 1) and folded values.
-    fn tail_cells(&self) -> Vec<(usize, u64, [K; NT], [K; NQ])> {
-        let tr = self.src.trace;
-        let (a, regs) = (tr.ports(tr.len() - 1), tr.regs_at(tr.tail));
-        let mut cells: Vec<usize> = a.to_vec();
-        cells.sort_unstable();
-        cells.dedup();
-        cells.into_iter().map(|c| (c, regs[c], std::array::from_fn(|t| self.src.comb[t][mask_of(&a, c)]), self.src.mf.fold::<NQ>(regs[c]))).collect()
-    }
-
-    /// The tail's pairs of rows of this level (pairs from the first one holding only tail cycles):
-    /// each is two equal rows, so it adds its eq weight times (X, X, 0) per term, X = sum over the
-    /// tail's cells of ra Val (q(1) left zero without `s1`).
-    fn tail_message(&self, terms: &[(usize, usize, usize)], e: &[Vec<K>], s1: bool) -> Vec<[K; 3]> {
-        let tr = self.src.trace;
-        let (live, pairs) = (tr.tail.div_ceil(2 * self.block), tr.len() / (2 * self.block));
-        if live >= pairs {
-            return vec![[zero(); 3]; terms.len()];
-        }
-        let cells = self.tail_cells();
-        terms
-            .iter()
-            .enumerate()
-            .map(|(t, &(j, _, q))| {
-                let x = cells.iter().fold(zero(), |acc, (_, _, ra, val)| acc + ra[t] * val[q]);
-                let v = crate::eq::hole_mass(&e[j], live..pairs) * x;
-                [v, if s1 { v } else { zero() }, zero()]
-            })
-            .collect()
-    }
-}
-
-impl<const C: usize, const NT: usize, const NQ: usize> Level for RowsLevel<'_, C, NT, NQ>
-where
-    Cells<C>: CellCount,
-{
-    fn tail(&self) -> Option<TailRow> {
-        let tr = self.src.trace;
-        let from = tr.tail.div_ceil(self.block);
-        (from < tr.len() / self.block).then(|| {
-            let cells = self.tail_cells();
-            let ks = cells.iter().flat_map(|(_, _, ra, val)| ra.iter().chain(val).copied()).collect();
-            let meta = cells.iter().map(|&(c, w, _, _)| Meta { prev: w, next: w, col: c as u32 }).collect();
-            TailRow { from, ks, meta }
-        })
-    }
-
-    fn count(&self, row: usize) -> usize {
-        let b = self.block;
-        let mut cells: CellSetOf<C> = Default::default();
-        for u in row * b..(row + 1) * b {
-            for a in self.src.trace.ports(u) {
-                cells.insert(a);
-            }
-        }
-        cells.len()
-    }
-
-    fn row<W: Sink>(&self, row: usize, w: &mut W) {
-        let mut walk = Walk::at(self.src.trace, self.src.mf, row * self.block);
-        self.row_walk(&mut walk, row, w);
-    }
-
-    /// Segments walk their rows in order from one register snapshot.
-    fn materialize(&self, rows: usize, stride: usize) -> CycleMajor {
-        self.materialize_then(rows, stride, |_, _| ()).0
-    }
-
-    fn materialize_then<B: Send>(&self, rows: usize, stride: usize, after: impl Fn(usize, &RowSegment) -> B + Sync) -> (CycleMajor, Vec<B>) {
-        let (tr, mf, b) = (self.src.trace, self.src.mf, self.block);
-        CycleMajor::build_with_then(rows, stride, |row| self.count(row), |row| Walk::<C, NQ>::at(tr, mf, row * b), |walk, row, w| self.row_walk(walk, row, w), after, self.tail())
-    }
-
-    /// The pair messages directly from the trace. In the block of rows 2m, 2m+1, a cell's even
-    /// value is fold(start) + its even write terms, its odd value fold(start) + sum of the even
-    /// writes' fold(inc) + its odd write terms; a cell absent from a half has ra = 0 there and
-    /// the same formula gives its constant value. Equal, value for value, to the stored rows.
-    ///
-    /// Padding-aware: the passes read the pairs up to the tail's and add the tail's pairs in closed
-    /// form (`tail_message`).
-    fn message(&self, terms: &[(usize, usize, usize)], e: &[Vec<K>], s1: bool) -> Vec<[K; 3]> {
-        let mut q = if s1 { self.message_impl::<true>(terms, e) } else { self.message_impl::<false>(terms, e) };
-        for (a, b) in q.iter_mut().zip(self.tail_message(terms, e, s1)) {
-            for x in 0..3 {
-                a[x] += b[x];
-            }
-        }
-        q
-    }
-}
-
-/// A block's pair sum, as unreduced products reduced once per block (register virtual rounds
-/// 1.08x on the M4 at 2^24).
-#[derive(Clone, Copy, Default)]
-struct PairSum(crate::eq::Acc);
-
-impl PairSum {
-    #[inline(always)]
-    fn madd(&mut self, a: K, b: K) {
-        jolt_algebra::Accumulator::fmadd(&mut self.0, a, b);
-    }
-
-    #[inline(always)]
-    fn get(self) -> K {
-        jolt_algebra::Accumulator::reduce(self.0)
-    }
-}
-
-/// Lane l of group g is f(4g + l) for 4g + l < NT, zero beyond.
-#[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
-#[inline(always)]
-fn lanes<const NT: usize>(g: usize, f: impl Fn(usize) -> K) -> crate::simd::V4 {
-    crate::simd::V4::from_lanes(std::array::from_fn(|l| if 4 * g + l < NT { V::of(f(4 * g + l)) } else { V::zero() }))
-}
-
-/// `products` with term t in lane t mod 4 of group t / 4 (LG groups): S0 += ra_e ve, S1 += ra_o
-/// vo, S_inf += (ra_e + ra_o)(ve + vo) lane by lane, `qs[t]` the value slot of term t.
-#[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
-#[inline(always)]
-fn products4<const C: usize, const NT: usize, const NQ: usize, const S1: bool, const LG: usize>(
-    s: &mut [[crate::simd::Wide4; LG]; 3],
-    qs: &[usize; NT],
-    ra: &[[std::mem::MaybeUninit<[K; NT]>; C]; 2],
-    in_h: [CellSetOf<C>; 2],
-    col: usize,
-    ve: &[K; NQ],
-    vo: &[K; NQ],
-) where
-    Cells<C>: CellCount,
-{
-    let (ie, io) = (in_h[0].has(col), in_h[1].has(col));
-    // SAFETY: ra[h][col] is set exactly when cell `col` is in in_h[h].
-    let (re, ro) = unsafe { (ie.then(|| ra[0][col].assume_init_ref()), io.then(|| ra[1][col].assume_init_ref())) };
-    for g in 0..LG {
-        let (ve4, vo4) = (lanes::<NT>(g, |t| ve[qs[t]]), lanes::<NT>(g, |t| vo[qs[t]]));
-        let vs4 = ve4.add(vo4);
-        match (re, ro) {
-            (Some(re), Some(ro)) => {
-                let (re4, ro4) = (lanes::<NT>(g, |t| re[t]), lanes::<NT>(g, |t| ro[t]));
-                s[0][g].madd2(re4, ve4);
-                if S1 {
-                    s[1][g].madd2(ro4, vo4);
-                }
-                s[2][g].madd2(re4.add(ro4), vs4);
-            }
-            (Some(re), None) => {
-                let re4 = lanes::<NT>(g, |t| re[t]);
-                s[0][g].madd2(re4, ve4);
-                s[2][g].madd2(re4, vs4);
-            }
-            (None, Some(ro)) => {
-                let ro4 = lanes::<NT>(g, |t| ro[t]);
-                if S1 {
-                    s[1][g].madd2(ro4, vo4);
-                }
-                s[2][g].madd2(ro4, vs4);
-            }
-            (None, None) => unreachable!(),
-        }
-    }
-}
-
-/// Add one cell's products to the pair sums: S0 += ra_e ve, S1 += ra_o vo, S_inf += (ra_e + ra_o)
-/// (ve + vo), with ra = 0 in a half the cell is absent from (those products are skipped).
-#[inline(always)]
-fn products<const C: usize, const NT: usize, const NQ: usize, const S1: bool>(
-    s: &mut [[PairSum; 3]; NT],
-    terms: &[(usize, usize, usize); NT],
-    ra: &[[std::mem::MaybeUninit<[K; NT]>; C]; 2],
-    in_h: [CellSetOf<C>; 2],
-    col: usize,
-    ve: &[K; NQ],
-    vo: &[K; NQ],
-) where
-    Cells<C>: CellCount,
-{
-    let (ie, io) = (in_h[0].has(col), in_h[1].has(col));
-    // SAFETY: ra[h][col] is set exactly when cell `col` is in in_h[h].
-    let (re, ro) = unsafe { (ie.then(|| ra[0][col].assume_init_ref()), io.then(|| ra[1][col].assume_init_ref())) };
-    for t in 0..NT {
-        let q = terms[t].2;
-        let vs = ve[q] + vo[q];
-        match (re, ro) {
-            (Some(re), Some(ro)) => {
-                s[t][0].madd(re[t], ve[q]);
-                if S1 {
-                    s[t][1].madd(ro[t], vo[q]);
-                }
-                s[t][2].madd(re[t] + ro[t], vs);
-            }
-            (Some(re), None) => {
-                s[t][0].madd(re[t], ve[q]);
-                s[t][2].madd(re[t], vs);
-            }
-            (None, Some(ro)) => {
-                if S1 {
-                    s[t][1].madd(ro[t], vo[q]);
-                }
-                s[t][2].madd(ro[t], vs);
-            }
-            (None, None) => unreachable!(),
-        }
-    }
-}
-
-/// Sum per-task message parts.
-fn sum_parts<const NT: usize>(parts: Vec<[[K; 3]; NT]>) -> Vec<[K; 3]> {
-    let mut total = [[zero(); 3]; NT];
-    for g in parts {
-        for t in 0..NT {
-            for x in 0..3 {
-                total[t][x] += g[t][x];
-            }
-        }
-    }
-    total.to_vec()
-}
-
-impl<const C: usize, const NT: usize, const NQ: usize> RowsLevel<'_, C, NT, NQ>
-where
-    Cells<C>: CellCount,
-{
-    /// The first round's message (level 0, one cycle per row) in closed form. With w_t(p) the
-    /// weight of port p in term t's address slot (comb[t][1 << p]) and F_q the fold of value
-    /// slot q, a cycle's cells contribute sum_p w_t(p) F_q(prev_p) (ports on one cell share its
-    /// value, and comb adds their weights), so for the pair (2m, 2m+1):
-    ///   S0 = sum_p w_t(p) F_q(prev_p(2m)),   S1 = sum_p w_t(p) F_q(prev_p(2m + 1)),
-    /// and in S_inf = sum_cells (ra_e + ra_o)(v_e + v_o) only the cell written at 2m changes
-    /// value (v_e + v_o = F_q(inc(2m))), with ra_e + ra_o = comb[t][ports on it at 2m] +
-    /// comb[t][ports on it at 2m + 1]. Equal to the general pair messages, value for value.
-    #[allow(clippy::needless_range_loop)]
-    fn message_cycles<const S1: bool>(&self, terms: &[(usize, usize, usize); NT], e: &[Vec<K>]) -> Vec<[K; 3]> {
-        #[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
-        if NT <= 4 {
-            return self.message_cycles4::<S1, 1>(terms, e);
-        } else if NT <= 8 {
-            return self.message_cycles4::<S1, 2>(terms, e);
-        }
-        let (tr, comb, mf) = (self.src.trace, &self.src.comb, self.src.mf);
-        let pw: [[Mul; PORTS]; NT] = std::array::from_fn(|t| [1, 2, 4].map(|mask| Mul::new(comb[t][mask])));
-        // sum_p w_t(p) F_q(prev_p) at a cycle with ports `a`, one reduction.
-        let ports_sum = |fr: &[[K; NQ]; C], a: &[usize; PORTS], t: usize| -> V {
-            let q = terms[t].2;
-            let mut s = Wide::zero();
-            for p in 0..PORTS {
-                s.madd(&pw[t][p], V::of(fr[a[p]][q]));
-            }
-            s.reduced()
-        };
-        let parts: Vec<[[K; 3]; NT]> = tasks(tr.tail.div_ceil(2), 2)
-            .map(|(lo, hi)| {
-                let mut walk = Walk::<C, NQ>::at(tr, mf, 2 * lo);
-                // The task's eq-weighted sums stay unreduced (one reduction each at the end).
-                let mut g = [[Wide::zero(); 3]; NT];
-                for m in lo..hi {
-                    let (a0, a1) = (tr.ports(2 * m), tr.ports(2 * m + 1));
-                    let w: [Mul; NT] = std::array::from_fn(|t| Mul::new(e[terms[t].0][m]));
-                    for t in 0..NT {
-                        g[t][0].madd(&w[t], ports_sum(&walk.folded, &a0, t));
-                    }
-                    let inc0 = tr.inc[2 * m];
-                    if inc0 != 0 {
-                        let c = a0[WRITE];
-                        let f = mf.fold::<NQ>(inc0);
-                        let (m0, m1) = (mask_of(&a0, c), mask_of(&a1, c));
-                        for t in 0..NT {
-                            let q = terms[t].2;
-                            g[t][2].madd(&w[t], mul(V::of(comb[t][m0]).add(V::of(comb[t][m1])), V::of(f[q])));
-                        }
-                        walk.write(c, inc0, &f);
-                    }
-                    if S1 {
-                        for t in 0..NT {
-                            g[t][1].madd(&w[t], ports_sum(&walk.folded, &a1, t));
-                        }
-                    }
-                    let inc1 = tr.inc[2 * m + 1];
-                    if inc1 != 0 {
-                        walk.write(a1[WRITE], inc1, &mf.fold::<NQ>(inc1));
-                    }
-                }
-                g.map(|x| x.map(Wide::get))
-            })
-            .collect();
-        sum_parts(parts)
-    }
-
-    /// `message_cycles` with the terms in the lanes of LG ZMM registers (at most 4 LG terms).
-    #[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
-    fn message_cycles4<const S1: bool, const LG: usize>(&self, terms: &[(usize, usize, usize); NT], e: &[Vec<K>]) -> Vec<[K; 3]> {
-        use crate::simd::{mul4, Mul4, Wide4, V4};
-        let (tr, comb, mf) = (self.src.trace, &self.src.comb, self.src.mf);
-        let qs: [usize; NT] = std::array::from_fn(|t| terms[t].2);
-        let pw: [[Mul4; LG]; PORTS] = std::array::from_fn(|p| std::array::from_fn(|g| Mul4::of(lanes::<NT>(g, |t| comb[t][1 << p]))));
-        // sum_p w_t(p) F_q(prev_p) at a cycle with ports `a`, term lanes of group g, one reduction.
-        let ports_sum = |fr: &[[K; NQ]; C], a: &[usize; PORTS], g: usize| -> V4 {
-            let mut s = Wide4::zero();
-            for p in 0..PORTS {
-                s.madd(&pw[p][g], lanes::<NT>(g, |t| fr[a[p]][qs[t]]));
-            }
-            s.reduced()
-        };
-        let parts: Vec<[[K; 3]; NT]> = tasks(tr.tail.div_ceil(2), 2)
-            .map(|(lo, hi)| {
-                let mut walk = Walk::<C, NQ>::at(tr, mf, 2 * lo);
-                let mut acc = [[Wide4::zero(); LG]; 3];
-                for m in lo..hi {
-                    let (a0, a1) = (tr.ports(2 * m), tr.ports(2 * m + 1));
-                    let w: [Mul4; LG] = std::array::from_fn(|g| Mul4::of(lanes::<NT>(g, |t| e[terms[t].0][m])));
-                    for g in 0..LG {
-                        acc[0][g].madd(&w[g], ports_sum(&walk.folded, &a0, g));
-                    }
-                    let inc0 = tr.inc[2 * m];
-                    if inc0 != 0 {
-                        let c = a0[WRITE];
-                        let f = mf.fold::<NQ>(inc0);
-                        let (m0, m1) = (mask_of(&a0, c), mask_of(&a1, c));
-                        for g in 0..LG {
-                            acc[2][g].madd(&w[g], mul4(lanes::<NT>(g, |t| comb[t][m0] + comb[t][m1]), lanes::<NT>(g, |t| f[qs[t]])));
-                        }
-                        walk.write(c, inc0, &f);
-                    }
-                    if S1 {
-                        for g in 0..LG {
-                            acc[1][g].madd(&w[g], ports_sum(&walk.folded, &a1, g));
-                        }
-                    }
-                    let inc1 = tr.inc[2 * m + 1];
-                    if inc1 != 0 {
-                        walk.write(a1[WRITE], inc1, &mf.fold::<NQ>(inc1));
-                    }
-                }
-                let r = acc.map(|x| x.map(|y| y.reduced().lanes()));
-                std::array::from_fn(|t| std::array::from_fn(|x| r[x][t / 4][t % 4].get()))
-            })
-            .collect();
-        sum_parts(parts)
-    }
-
-    fn message_impl<const S1: bool>(&self, terms: &[(usize, usize, usize)], e: &[Vec<K>]) -> Vec<[K; 3]> {
-        #[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
-        if NT <= 4 {
-            return self.message_impl4::<S1, 1>(terms, e);
-        } else if NT <= 8 {
-            return self.message_impl4::<S1, 2>(terms, e);
-        }
-        use std::mem::MaybeUninit;
-        let (b, tr, mf) = (self.block, self.src.trace, self.src.mf);
-        let terms: [(usize, usize, usize); NT] = terms.try_into().expect("term count");
-        assert!(terms.iter().enumerate().all(|(t, &(_, a, q))| a == t && q < NQ), "register layout");
-        if b == 1 {
-            return self.message_cycles::<S1>(&terms, e);
-        }
-        let parts: Vec<[[K; 3]; NT]> = tasks(tr.tail.div_ceil(2 * b), 2 * b)
-            .map(|(lo, hi)| {
-                let mut walk = Walk::<C, NQ>::at(tr, mf, 2 * lo * b);
-                let mut g = [[zero(); 3]; NT];
-                for m in lo..hi {
-                    // Per cell and half: ra and write terms, set on first use (masks `in_h`,
-                    // `wr_h`); the sum of the even writes' fold(inc) (set with `wr_0`); the
-                    // folded word at the block start.
-                    let mut ra: [[MaybeUninit<[K; NT]>; C]; 2] = [[const { MaybeUninit::uninit() }; C]; 2];
-                    let mut wv: [[MaybeUninit<[K; NQ]>; C]; 2] = [[const { MaybeUninit::uninit() }; C]; 2];
-                    let mut finc: [MaybeUninit<[K; NQ]>; C] = [const { MaybeUninit::uninit() }; C];
-                    let mut start: [MaybeUninit<[K; NQ]>; C] = [const { MaybeUninit::uninit() }; C];
-                    let (mut touched, mut in_h, mut wr_h): (CellSetOf<C>, [CellSetOf<C>; 2], [CellSetOf<C>; 2]) = Default::default();
-                    for c in 0..2 * b {
-                        let u = 2 * m * b + c;
-                        let (half, cc) = (c / b, c % b);
-                        let a = tr.ports(u);
-                        for p in 0..PORTS {
-                            let col = a[p];
-                            if !touched.has(col) {
-                                touched.insert(col);
-                                start[col].write(walk.folded[col]);
-                            }
-                            if (p > 0 && a[0] == a[p]) || (p > 1 && a[1] == a[p]) {
-                                continue;
-                            }
-                            let wc = &self.wcomb[cc * 8 + mask_of(&a, col)];
-                            if !in_h[half].has(col) {
-                                in_h[half].insert(col);
-                                ra[half][col].write(*wc);
-                            } else {
-                                // SAFETY: set on this half's first use of the cell (in_h).
-                                let acc = unsafe { ra[half][col].assume_init_mut() };
-                                for t in 0..NT {
-                                    acc[t] += wc[t];
-                                }
-                            }
-                        }
-                        let inc = tr.inc[u];
-                        if inc != 0 {
-                            let col = a[WRITE];
-                            let sw = self.suffix[cc];
-                            let f = mf.fold::<NQ>(inc);
-                            if half == 0 || sw != zero() {
-                                let term: [K; NQ] = std::array::from_fn(|q| sw * f[q]);
-                                if !wr_h[half].has(col) {
-                                    wr_h[half].insert(col);
-                                    wv[half][col].write(term);
-                                    if half == 0 {
-                                        finc[col].write(f);
-                                    }
-                                } else {
-                                    // SAFETY: set on this half's first write to the cell (wr_h).
-                                    let acc = unsafe { wv[half][col].assume_init_mut() };
-                                    for q in 0..NQ {
-                                        acc[q] += term[q];
-                                    }
-                                    if half == 0 {
-                                        let fi = unsafe { finc[col].assume_init_mut() };
-                                        for q in 0..NQ {
-                                            fi[q] += f[q];
-                                        }
-                                    }
-                                }
-                            }
-                            walk.write(col, inc, &f);
-                        }
-                    }
-                    let mut s = [[PairSum::default(); 3]; NT];
-                    while let Some(col) = touched.pop() {
-                        // SAFETY: each read below is guarded by the mask that records its write.
-                        let fs = unsafe { start[col].assume_init() };
-                        let mut ve = fs;
-                        let mut vo = fs;
-                        if wr_h[0].has(col) {
-                            let (w0, fi) = unsafe { (wv[0][col].assume_init_ref(), finc[col].assume_init_ref()) };
-                            for q in 0..NQ {
-                                ve[q] += w0[q];
-                                vo[q] += fi[q];
-                            }
-                        }
-                        if wr_h[1].has(col) {
-                            let w1 = unsafe { wv[1][col].assume_init_ref() };
-                            for q in 0..NQ {
-                                vo[q] += w1[q];
-                            }
-                        }
-                        products::<C, NT, NQ, S1>(&mut s, &terms, &ra, in_h, col, &ve, &vo);
-                    }
-                    for t in 0..NT {
-                        let w = e[terms[t].0][m];
-                        for x in 0..3 {
-                            if x != 1 || S1 {
-                                g[t][x] += w * s[t][x].get();
-                            }
-                        }
-                    }
-                }
-                g
-            })
-            .collect();
-        sum_parts(parts)
-    }
-
-
-    /// `message_impl` with the terms in the lanes of LG ZMM registers (at most 4 LG terms): each
-    /// cell's products and each block's weighting are one ZMM product per sum and group instead
-    /// of one per term.
-    #[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
-    fn message_impl4<const S1: bool, const LG: usize>(&self, terms: &[(usize, usize, usize)], e: &[Vec<K>]) -> Vec<[K; 3]> {
-        use crate::simd::{Mul4, Wide4};
-        use std::mem::MaybeUninit;
-        let (b, tr, mf) = (self.block, self.src.trace, self.src.mf);
-        let terms: [(usize, usize, usize); NT] = terms.try_into().expect("term count");
-        assert!(terms.iter().enumerate().all(|(t, &(_, a, q))| a == t && q < NQ), "register layout");
-        if b == 1 {
-            return self.message_cycles::<S1>(&terms, e);
-        }
-        let qs: [usize; NT] = std::array::from_fn(|t| terms[t].2);
-        let parts: Vec<[[K; 3]; NT]> = tasks(tr.tail.div_ceil(2 * b), 2 * b)
-            .map(|(lo, hi)| {
-                let mut walk = Walk::<C, NQ>::at(tr, mf, 2 * lo * b);
-                let mut g4 = [[Wide4::zero(); LG]; 3];
-                for m in lo..hi {
-                    // Per cell and half: ra and write terms, set on first use (masks `in_h`,
-                    // `wr_h`); the sum of the even writes' fold(inc) (set with `wr_0`); the
-                    // folded word at the block start.
-                    let mut ra: [[MaybeUninit<[K; NT]>; C]; 2] = [[const { MaybeUninit::uninit() }; C]; 2];
-                    let mut wv: [[MaybeUninit<[K; NQ]>; C]; 2] = [[const { MaybeUninit::uninit() }; C]; 2];
-                    let mut finc: [MaybeUninit<[K; NQ]>; C] = [const { MaybeUninit::uninit() }; C];
-                    let mut start: [MaybeUninit<[K; NQ]>; C] = [const { MaybeUninit::uninit() }; C];
-                    let (mut touched, mut in_h, mut wr_h): (CellSetOf<C>, [CellSetOf<C>; 2], [CellSetOf<C>; 2]) = Default::default();
-                    for c in 0..2 * b {
-                        let u = 2 * m * b + c;
-                        let (half, cc) = (c / b, c % b);
-                        let a = tr.ports(u);
-                        for p in 0..PORTS {
-                            let col = a[p];
-                            if !touched.has(col) {
-                                touched.insert(col);
-                                start[col].write(walk.folded[col]);
-                            }
-                            if (p > 0 && a[0] == a[p]) || (p > 1 && a[1] == a[p]) {
-                                continue;
-                            }
-                            let wc = &self.wcomb[cc * 8 + mask_of(&a, col)];
-                            if !in_h[half].has(col) {
-                                in_h[half].insert(col);
-                                ra[half][col].write(*wc);
-                            } else {
-                                // SAFETY: set on this half's first use of the cell (in_h).
-                                let acc = unsafe { ra[half][col].assume_init_mut() };
-                                for t in 0..NT {
-                                    acc[t] += wc[t];
-                                }
-                            }
-                        }
-                        let inc = tr.inc[u];
-                        if inc != 0 {
-                            let col = a[WRITE];
-                            let sw = self.suffix[cc];
-                            let f = mf.fold::<NQ>(inc);
-                            if half == 0 || sw != zero() {
-                                let term: [K; NQ] = std::array::from_fn(|q| sw * f[q]);
-                                if !wr_h[half].has(col) {
-                                    wr_h[half].insert(col);
-                                    wv[half][col].write(term);
-                                    if half == 0 {
-                                        finc[col].write(f);
-                                    }
-                                } else {
-                                    // SAFETY: set on this half's first write to the cell (wr_h).
-                                    let acc = unsafe { wv[half][col].assume_init_mut() };
-                                    for q in 0..NQ {
-                                        acc[q] += term[q];
-                                    }
-                                    if half == 0 {
-                                        let fi = unsafe { finc[col].assume_init_mut() };
-                                        for q in 0..NQ {
-                                            fi[q] += f[q];
-                                        }
-                                    }
-                                }
-                            }
-                            walk.write(col, inc, &f);
-                        }
-                    }
-                    let mut s = [[Wide4::zero(); LG]; 3];
-                    while let Some(col) = touched.pop() {
-                        // SAFETY: each read below is guarded by the mask that records its write.
-                        let fs = unsafe { start[col].assume_init() };
-                        let mut ve = fs;
-                        let mut vo = fs;
-                        if wr_h[0].has(col) {
-                            let (w0, fi) = unsafe { (wv[0][col].assume_init_ref(), finc[col].assume_init_ref()) };
-                            for q in 0..NQ {
-                                ve[q] += w0[q];
-                                vo[q] += fi[q];
-                            }
-                        }
-                        if wr_h[1].has(col) {
-                            let w1 = unsafe { wv[1][col].assume_init_ref() };
-                            for q in 0..NQ {
-                                vo[q] += w1[q];
-                            }
-                        }
-                        products4::<C, NT, NQ, S1, LG>(&mut s, &qs, &ra, in_h, col, &ve, &vo);
-                    }
-                    for g in 0..LG {
-                        let w = Mul4::of(lanes::<NT>(g, |t| e[terms[t].0][m]));
-                        for x in 0..3 {
-                            if x != 1 || S1 {
-                                g4[x][g].madd(&w, s[x][g].reduced());
-                            }
-                        }
-                    }
-                }
-                let r = g4.map(|a| a.map(|y| y.reduced().lanes()));
-                std::array::from_fn(|t| std::array::from_fn(|x| r[x][t / 4][t % 4].get()))
-            })
-            .collect();
-        sum_parts(parts)
     }
 }
 
@@ -1144,51 +174,46 @@ fn extra_with_sums(f: &WordFold, inc: &[u64], tau: &[K], live: usize) -> (Vec<K>
     (x, sums)
 }
 
-/// Run the cycle rounds with the first `virt` built from the trace, for the shapes with a
-/// specialized row builder; `None` otherwise.
+/// Run the cycle rounds with the first `virt` built from the trace.
 #[allow(clippy::too_many_arguments)]
-fn rounds_from_trace<P: ProverTr + ?Sized, const C: usize>(
+fn rounds_from_trace<P: ProverTr + ?Sized>(
     tr: &mut P,
-    trace: &Trace<C>,
+    trace: &Trace,
     comb: &[[K; 8]],
     mf: &MultiFold,
     lay: &Layout,
     cycle: &[&[K]],
     scale: &[K],
-    extras: &mut Extras,
+    extras: Extras,
     first: Vec<(K, K)>,
-    claims: &mut Vec<K>,
+    claims: Vec<K>,
     virt: usize,
-) -> Option<(Vec<K>, CycleMajor)>
-where
-    Cells<C>: CellCount,
-{
+) -> (Vec<K>, CycleMajor) {
     macro_rules! shapes {
-        ($(($nt:literal, $nq:literal)),*) => {
-            match (comb.len(), lay.folds.len()) {
-                $(($nt, $nq) => {
-                    let rows = Rows::<C, $nt, $nq> { trace, comb: comb.try_into().unwrap(), mf };
-                    Some(cycle_rounds_from(tr, &rows, virt, lay.stride(), lay, cycle, scale, std::mem::take(extras), Some(first), Some(std::mem::take(claims)), grind_bits(CYCLE_LOSS)))
+        ($($n:literal),*) => {
+            match comb.len() {
+                $($n => {
+                    let rows = Rows::<$n, $n> { trace, comb: comb.try_into().unwrap(), mf };
+                    cycle_rounds_from(tr, &rows, virt, lay.stride(), lay, cycle, scale, extras, Some(first), Some(claims), grind_bits(CYCLE_LOSS))
                 })*
-                _ => None,
+                _ => unreachable!("Plan admits two shapes"),
             }
         };
     }
-    shapes!((1, 1), (2, 2), (3, 3), (4, 4), (4, 3), (6, 6))
+    shapes!(2, 3)
 }
 
 /// [RA1, RA2, WA](k, r) for every cell k: bucketed sums of eq(r, t). Padding-aware: the blocks of
 /// cycles inside the halted tail are not read; their eq mass goes to the tail's ports.
-fn address_mles<const C: usize>(trace: &Trace<C>, r: &[K]) -> [Vec<K>; 3] {
+fn address_mles(trace: &Trace, r: &[K]) -> [Vec<K>; 3] {
     let lo_vars = r.len() / 2;
     let lo = eq_table(&r[..lo_vars]);
     let hi = eq_table_par(&r[lo_vars..]);
     let w = lo.len();
     let live = trace.tail.div_ceil(w);
-    // Per task a heap accumulator of the 3 C sums and a heap row of one block's bucket sums: no C-sized value crosses
-    // rayon's split recursion. The map/reduce over [[K; C]; 3] values it replaces put several such values in every
-    // recursion frame (the folder inlined there): over 1 MiB of worker stack at n = 20, C = 128, and an overflow of
-    // the 2 MiB rayon worker stack at n = 26 (G5). The sums are the same field values (exact addition).
+    // Per task a heap accumulator of the 3 C sums (C = 128 cells) and a heap row of one block's bucket sums: no
+    // C-sized value crosses rayon's split recursion (a map/reduce over [[K; C]; 3] values puts several in every
+    // recursion frame and overflowed the 2 MiB rayon worker stack at n = 26).
     let add = |mut a: Vec<K>, b: Vec<K>| {
         for (x, y) in a.iter_mut().zip(&b) {
             *x += *y;
@@ -1199,13 +224,13 @@ fn address_mles<const C: usize>(trace: &Trace<C>, r: &[K]) -> [Vec<K>; 3] {
         .par_iter()
         .enumerate()
         .fold(
-            || (vec![zero(); PORTS * C], vec![zero(); PORTS * C]),
+            || (vec![zero(); PORTS * CELLS], vec![zero(); PORTS * CELLS]),
             |(mut acc, mut b), (h, &eh)| {
                 b.fill(zero());
                 for (l, &el) in lo.iter().enumerate() {
                     let a = trace.ports(h * w + l);
                     for s in 0..PORTS {
-                        b[s * C + a[s]] += el;
+                        b[s * CELLS + a[s]] += el;
                     }
                 }
                 for (x, y) in acc.iter_mut().zip(&b) {
@@ -1215,10 +240,10 @@ fn address_mles<const C: usize>(trace: &Trace<C>, r: &[K]) -> [Vec<K>; 3] {
             },
         )
         .map(|(acc, _)| acc)
-        .reduce(|| vec![zero(); PORTS * C], add);
-    let mut sums: [Vec<K>; 3] = std::array::from_fn(|s| acc[s * C..(s + 1) * C].to_vec());
+        .reduce(|| vec![zero(); PORTS * CELLS], add);
+    let mut sums: [Vec<K>; 3] = std::array::from_fn(|s| acc[s * CELLS..(s + 1) * CELLS].to_vec());
     if live < hi.len() {
-        let (mass, a) = (crate::eq::hole_mass(&hi, live..hi.len()), trace.ports(trace.len() - 1));
+        let (mass, a) = (crate::sumcheck::tail::hole_mass(&hi, live..hi.len()), trace.ports(trace.len() - 1));
         for s in 0..PORTS {
             sums[s][a[s]] += mass;
         }
@@ -1249,28 +274,26 @@ fn output(bits: &Bits, plan: &Plan, r_t: Vec<K>, r_k: Vec<K>, o: Opened, ve: Val
 
 /// Prove the guest trace's register claims.
 pub fn prove_columns<P: ProverTr + ?Sized>(tr: &mut P, circuit: &Circuit, trace: RegisterColumns<'_>, inputs: &[Claim]) -> Result<RegOut> {
-    prove_file(tr, &REGISTER_FILE, Bits::new(circuit, LOG_CELLS)?, trace, inputs)
+    prove_file(tr, Bits::new(circuit)?, trace, inputs)
 }
 
 /// [`prove_columns`] with the z columns of the address bits [ra1, ra2, wa] (7 each, low bit first)
 /// supplied directly by the caller.
 #[doc(hidden)]
 pub fn prove_bits<P: ProverTr + ?Sized>(tr: &mut P, bits: [Vec<usize>; 3], trace: RegisterColumns<'_>, inputs: &[Claim]) -> Result<RegOut> {
-    prove_file(tr, &REGISTER_FILE, Bits::of(bits, LOG_CELLS)?, trace, inputs)
+    prove_file(tr, Bits::of(bits)?, trace, inputs)
 }
 
-fn prove_file<P: ProverTr + ?Sized, const C: usize>(
-    tr: &mut P,
-    file: &RegFile<C>,
-    bits: Bits,
-    columns: RegisterColumns<'_>,
-    inputs: &[Claim],
-) -> Result<RegOut>
-where
-    Cells<C>: CellCount,
-{
+/// The address rounds over the 128 cells of the S slot tables `slots`; returns r_k and the slots there.
+fn cell_rounds<P: ProverTr + ?Sized, const S: usize>(tr: &mut P, slots: &[Vec<K>], terms: &AddressTerms) -> (Vec<K>, Vec<K>) {
+    let entries = (0..CELLS).map(|k| (k as u64, std::array::from_fn(|s| slots[s][k]))).collect();
+    let (r_k, fin) = address_rounds::<P, S>(tr, entries, LOG_CELLS, terms, grind_bits(ADDRESS_LOSS));
+    (r_k, fin.to_vec())
+}
+
+fn prove_file<P: ProverTr + ?Sized>(tr: &mut P, bits: Bits, columns: RegisterColumns<'_>, inputs: &[Claim]) -> Result<RegOut> {
     if columns.ports.len() != columns.len() {
-        return Err(Error::Witness(PORTS_AND_INC_LENGTHS));
+        return Err(Error::Witness("register Twist: ports and Inc_reg of different lengths"));
     }
     let plan = Plan::new(inputs)?;
     let n = plan.cycle[0].len();
@@ -1298,14 +321,12 @@ where
         .map(|w| std::array::from_fn(|mask| (0..PORTS).filter(|s| mask >> s & 1 == 1).fold(zero(), |a, s| a + w[s])))
         .collect();
 
-    let trace = Trace::of(columns, file).ok_or(Error::Witness(file.outside))?;
+    let trace = Trace::of(columns).ok_or(Error::Witness("register address outside the 128 cells"))?;
     ph.mark("trace");
     let mf = MultiFold::new(&lay.folds);
     // Dense increment terms: per cycle point with writes, sum_{Wv claims there} gamma_i Inc_{o_i}(t)
-    // (sum_k WA(k, t) = 1).
-    // The first-round sums are computed here for every path; the stored path below (`cycle_rounds`)
-    // ignores them and recomputes its round 0.
-    let (mut extras, first): (Extras, Vec<(K, K)>) = (0..plan.cycle.len())
+    // (sum_k WA(k, t) = 1), with their first-round sums.
+    let (extras, first): (Extras, Vec<(K, K)>) = (0..plan.cycle.len())
         .filter_map(|j| {
             let mut wsum = vec![zero(); 64];
             let mut any = false;
@@ -1330,54 +351,19 @@ where
     for (&(_, j, _, _), (&gi, &v)) in plan.claims.iter().zip(g.iter().zip(&plan.values)) {
         claims[j] += gi * v;
     }
-    let fast = rounds_from_trace(tr, &trace, &comb, &mf, &lay, &plan.cycle, &scale, &mut extras, first, &mut claims, virtual_rounds(n));
-    let (r_t, m) = if let Some(out) = fast {
-        out
-    } else {
-        // Other shapes: store level 0, one entry per distinct cell of {ra1, ra2, wa}.
-        let count = |u: usize| {
-            let a = trace.ports(u);
-            1 + (a[1] != a[0]) as usize + (a[2] != a[0] && a[2] != a[1]) as usize
-        };
-        let m = CycleMajor::build_with(trace.len(), lay.stride(), count, |u| trace.regs_at(u), |regs, u, w| {
-            let (a, inc) = (trace.ports(u), trace.inc[u]);
-            let mut cols = [(a[0], regs[a[0]]), (a[1], regs[a[1]]), (a[2], regs[a[2]])];
-            cols.sort_unstable_by_key(|x| x.0);
-            for j in 0..PORTS {
-                let (col, prev) = cols[j];
-                if j > 0 && cols[j - 1].0 == col {
-                    continue;
-                }
-                let mask = mask_of(&a, col);
-                let next = if col == a[WRITE] { prev ^ inc } else { prev };
-                w.push(Meta { prev, next, col: col as u32 }, |s| if s < nt { comb[s][mask] } else { folds[s - nt].fold(prev) });
-            }
-            regs[a[WRITE]] ^= inc;
-        });
-        cycle_rounds(tr, m, &lay, &plan.cycle, &scale, extras, Some(claims), grind_bits(CYCLE_LOSS))
-    };
+    let (r_t, m) = rounds_from_trace(tr, &trace, &comb, &mf, &lay, &plan.cycle, &scale, extras, first, claims, virtual_rounds(n));
     ph.mark("cycle rounds");
 
-    // Address rounds over the C cells.
+    // Address rounds over the 128 cells.
     let ports = address_mles(&trace, &r_t);
     let write_folds: Vec<&WordFold> = plan.write.iter().map(|&q| &folds[q]).collect();
     let inc_rt = if write_folds.is_empty() { vec![] } else { word_mle_multi(&r_t, |u| trace.inc[u], &MultiFold::new(&write_folds), trace.tail) };
-    let coeff: Vec<Vec<K>> = weights
-        .iter()
-        .map(|w| (0..C).map(|k| (0..PORTS).fold(zero(), |a, s| a + w[s] * ports[s][k])).collect())
-        .collect();
-    let mut vals = vec![vec![zero(); C]; nq];
-    for (q, f) in folds.iter().enumerate() {
-        for &(k, v) in file.init {
-            vals[q][k] = f.fold(v);
-        }
-    }
+    // Slots [RA1, RA2, WA, Val_q..] over the 128 cells; cells no cycle touches keep M0 = 0.
+    let mut vals = vec![vec![zero(); CELLS]; nq];
     let (ks, metas) = m.into_row();
     for (e, meta) in ks.chunks(lay.stride()).zip(&metas) {
-        let k = meta.col as usize;
-        debug_assert!((0..nt).all(|tau| e[tau] == coeff[tau][k]));
         for q in 0..nq {
-            vals[q][k] = e[nt + q];
+            vals[q][meta.col as usize] = e[nt + q];
         }
     }
     let e_r: Vec<K> = plan.cycle.iter().map(|t| eq_eval(t, &r_t)).collect();
@@ -1387,14 +373,24 @@ where
         .zip(&g)
         .filter(|((port, ..), _)| *port == WRITE)
         .fold(zero(), |a, (&(_, j, q, _), &gi)| a + gi * e_r[j] * inc_rt[plan.write_index(q)]);
-    let quad = Quadratic {
-        vecs: [ports.to_vec(), coeff, vals].concat(),
-        prods: plan.terms.iter().enumerate().map(|(tau, &(j, q))| (e_r[j], PORTS + tau, PORTS + nt + q)).collect(),
+    // Term tau = (j, q): e_r[j] (sum_ports w_tau,s RA_s) Val_q, one product per port it reads.
+    let terms = AddressTerms {
+        prods: plan
+            .terms
+            .iter()
+            .zip(&weights)
+            .flat_map(|(&(j, q), w)| { let e = e_r[j]; (0..PORTS).filter(|&s| w[s] != zero()).map(move |s| (e * w[s], s, PORTS + q)) })
+            .collect(),
         lins: if plan.used[WRITE] { vec![(lin, WRITE)] } else { vec![] },
+        masks: vec![],
     };
-    let (r_k, fin) = quad.prove(tr, grind_bits(ADDRESS_LOSS));
+    let slots = [ports.to_vec(), vals].concat();
+    let (r_k, fin) = match nq {
+        2 => cell_rounds::<P, 5>(tr, &slots, &terms),
+        _ => cell_rounds::<P, 6>(tr, &slots, &terms),
+    };
     let opened = Opened {
-        val: fin[PORTS + nt..].to_vec(),
+        val: fin[PORTS..].to_vec(),
         inc: inc_rt,
         addr: std::array::from_fn(|s| plan.used[s].then_some(fin[s])),
     };
@@ -1410,27 +406,25 @@ where
     Ok(output(&bits, &plan, r_t, r_k, opened, ve))
 }
 
-
 /// Verify the guest register file using seven address rounds for its 128 cells.
 pub fn verify<V: VerifierTr + ?Sized>(tr: &mut V, circuit: &Circuit, inputs: &[Claim]) -> Result<RegOut> {
-    verify_file(tr, &REGISTER_FILE, Bits::new(circuit, LOG_CELLS)?, inputs)
+    verify_file(tr, Bits::new(circuit)?, inputs)
 }
 
 /// [`verify`] with the address columns given directly (as [`prove_bits`]).
 #[doc(hidden)]
 pub fn verify_bits<V: VerifierTr + ?Sized>(tr: &mut V, bits: [Vec<usize>; 3], inputs: &[Claim]) -> Result<RegOut> {
-    verify_file(tr, &REGISTER_FILE, Bits::of(bits, LOG_CELLS)?, inputs)
+    verify_file(tr, Bits::of(bits)?, inputs)
 }
 
-/// The verifier over `file`'s C cells: log C address rounds, M0 from `file`.
-fn verify_file<V: VerifierTr + ?Sized, const C: usize>(tr: &mut V, file: &RegFile<C>, bits: Bits, inputs: &[Claim]) -> Result<RegOut> {
+fn verify_file<V: VerifierTr + ?Sized>(tr: &mut V, bits: Bits, inputs: &[Claim]) -> Result<RegOut> {
     let plan = Plan::new(inputs)?;
     let n = plan.cycle[0].len();
     tr.check_grind(grind_bits(GAMMA_LOSS))?;
     let g = tr.challenges(inputs.len());
     let claim = g.iter().zip(&plan.values).fold(zero(), |acc, (&gi, &v)| acc + gi * v);
     let (r_t, c) = verify_rounds(tr, claim, n, 3, grind_bits(CYCLE_LOSS))?;
-    let (r_k, c) = verify_rounds(tr, c, RegFile::<C>::LOG, 2, grind_bits(ADDRESS_LOSS))?;
+    let (r_k, c) = verify_rounds(tr, c, LOG_CELLS, 2, grind_bits(ADDRESS_LOSS))?;
     let val = tr.recv(plan.value.len())?;
     let inc = tr.recv(plan.write.len())?;
     let mut addr = [None; PORTS];
@@ -1448,105 +442,7 @@ fn verify_file<V: VerifierTr + ?Sized, const C: usize>(tr: &mut V, file: &RegFil
     if c != want {
         return Err(Error::Reject("register Twist read/write final identity"));
     }
-    let v: Vec<K> = val.iter().zip(&plan.value).map(|(&x, nu)| x + file.m0_eval(&r_k, nu)).collect();
-    let ve = verify_val_eval(tr, &r_t, &v)?;
+    // Val - M0 = Val: every cell starts at 0.
+    let ve = verify_val_eval(tr, &r_t, &val)?;
     Ok(output(&bits, &plan, r_t, r_k, Opened { val, inc, addr }, ve))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    use crate::protocol::{jt, TestRng};
-
-    /// The claim on word segment `s` at point (o ‖ t): the MLE of the words' bits.
-    fn word_claim(s: Segment, words: &[u64], point: &[K]) -> Claim {
-        let table: Vec<K> = words.iter().flat_map(|&x| (0..64).map(move |o| K::from_raw(((x >> o) & 1) as u128))).collect();
-        Claim { poly: Poly::Virtual(s), point: point.to_vec(), value: crate::protocol::mle(&table, point) }
-    }
-
-    /// Claim lists by name over the words [rv1, rv2, wv] of 2^n cycles, at points drawn from
-    /// TestRng(seed): the six-claim list of `virtual_and_stored_rounds_give_identical_proofs`
-    /// (3 terms), its first four (2 terms), its write claim alone (1 term), and six and five
-    /// claims at distinct points (6 terms; 5 terms, a shape without a trace row builder: the
-    /// generic stored path).
-    fn claim_lists(n: usize, words: &[Vec<u64>; 3], seed: u64) -> Vec<(&'static str, Vec<Claim>)> {
-        let segs = [Segment::Rv1, Segment::Rv2, Segment::Wv];
-        let claim = |port: usize, p: &[K]| word_claim(segs[port], &words[port], p);
-        let mut rng = TestRng(seed);
-        let (p1, p2, p3) = (rng.ks(6 + n), rng.ks(6 + n), rng.ks(6 + n));
-        let six = vec![claim(0, &p1), claim(1, &p1), claim(2, &p1), claim(1, &p2), claim(0, &p3), claim(1, &p3)];
-        let distinct: Vec<Claim> = (0..6).map(|i| claim(i % 3, &rng.ks(6 + n))).collect();
-        vec![
-            ("six", six.clone()),
-            ("four", six[..4].to_vec()),
-            ("write", vec![six[2].clone()]),
-            ("distinct6", distinct.clone()),
-            ("distinct5", distinct[..5].to_vec()),
-        ]
-    }
-
-    /// [rv1, rv2, wv] of `cycles` from the register file `regs` before the first cycle: reads see
-    /// Val, a write stores Val + Inc.
-    fn replay<const C: usize>(cycles: &[Cycle], mut regs: [u64; C]) -> [Vec<u64>; 3] {
-        let mut words: [Vec<u64>; 3] = Default::default();
-        for c in cycles {
-            words[0].push(regs[c.ra1 as usize]);
-            words[1].push(regs[c.ra2 as usize]);
-            regs[c.wa as usize] ^= c.inc_reg;
-            words[2].push(regs[c.wa as usize]);
-        }
-        words
-    }
-
-    /// A Jolt trace of 2^n >= 256 cycles over all 128 cells: the first 256 cycles write every
-    /// cell twice (wa = u mod 128, nonzero increments) and read two others; then random ports,
-    /// with an increment at about every fourth cycle.
-    fn register_cycles(n: usize, seed: u64) -> Vec<Cycle> {
-        let mut rng = TestRng(seed);
-        let cell = |x: u64| (x % CELLS as u64) as u8;
-        let mut cycles = vec![Cycle::default(); 1 << n];
-        for (u, c) in cycles.iter_mut().enumerate() {
-            let (r, x) = (rng.next_u64(), u as u64);
-            let sweep = u < 2 * CELLS;
-            (c.ra1, c.ra2, c.wa) = if sweep { (cell(x + 1), cell(x + 77), cell(x)) } else { (cell(r), cell(r >> 7), cell(r >> 14)) };
-            c.inc_reg = if sweep || (r >> 32) % 4 == 0 { rng.next_u64() | 1 } else { 0 };
-        }
-        cycles
-    }
-
-    fn k1_bits() -> [Vec<usize>; 3] {
-        [0, 1, 2].map(|p| (7 * p..7 * p + 7).collect())
-    }
-
-    /// Stack probe (G5's stack overflow in the register stage): the Jolt address MLEs, then whole Jolt proofs,
-    /// on a pool of 32 workers with BINARY_JOLT_PROBE_STACK_KIB of stack each, at n = BINARY_JOLT_PROBE_N (default 20).
-    /// Ignored: run one process per stack size (an overflow aborts the process).
-    #[test]
-    #[ignore]
-    fn probe_register_stack() {
-        let kib: usize = std::env::var("BINARY_JOLT_PROBE_STACK_KIB").expect("BINARY_JOLT_PROBE_STACK_KIB").parse().unwrap();
-        let n: usize = std::env::var("BINARY_JOLT_PROBE_N").map(|v| v.parse().unwrap()).unwrap_or(20);
-        let pool = rayon::ThreadPoolBuilder::new().num_threads(32).stack_size(kib << 10).build().unwrap();
-        let cycles = register_cycles(n, 5);
-        let trace_columns = crate::prover::trace::TraceJ::new(&cycles);
-        let ports = trace_columns.ports.read();
-        let inc_reg = trace_columns.inc_reg.read();
-        let columns = RegisterColumns { ports: &ports, inc_reg: &inc_reg };
-        let trace = Trace::of(columns, &REGISTER_FILE).unwrap();
-        let r = TestRng(7).ks(n);
-        for _ in 0..50 {
-            pool.install(|| address_mles(&trace, &r));
-        }
-        eprintln!("probe address_mles ok n={n} stack={kib}KiB");
-        for (name, inputs) in claim_lists(n, &replay(&cycles, REGISTER_FILE.regs()), 5) {
-            pool.install(|| {
-                let mut tr = jt::prover(b"probe");
-                prove_bits(&mut tr, k1_bits(), columns, &inputs).unwrap();
-            });
-            eprintln!("probe prove ok n={n} stack={kib}KiB {name}");
-        }
-    }
-
-
 }

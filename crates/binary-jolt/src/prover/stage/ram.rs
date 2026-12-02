@@ -6,7 +6,7 @@
 //! The Routers' ramrv claims come only from the pool, `take_exact(RamRv, [ROUTERS, STORE])` (plan §2.15 interface
 //! 18): input 0 the load Router's at (ρ1_o ‖ ρ1_t), input 1 the store Router's at (ρ2_o ‖ ρ2_t); another count, order
 //! or producer is a rejection. The protocol is `crate::prover::ram::twist1`. The prover is `twist1::stage_prover()`:
-//! J4a-p's fast prover (`crate::twist::guest_ram::Fast`), byte-identical to the dense reference, which stays the definition of the bytes for small shapes.
+//! fast prover (`crate::twist::guest_ram::Fast`), byte-identical to the dense reference, which stays the definition of the bytes for small shapes.
 
 use crate::columns::roles;
 use crate::protocol::{Error, Result, Segment};
@@ -22,7 +22,7 @@ pub(crate) fn ramaddr_bits<'a>(p: &'a PublicJ) -> Option<&'a [usize]> {
     (bits.len() == p.ram.window.l as usize).then_some(bits.as_slice())
 }
 
-/// Borrows a side's M0 terms (interface 20's boxes) as the `&dyn M0Term` slice `Twist1` and `Trace1` take.
+/// Borrows a side's M0 terms as the `&dyn M0Term` slice `Twist1` and `Trace1` take.
 fn refs<'a>(terms: &'a m0::Terms) -> Vec<&'a dyn M0Term> {
     terms.iter().map(|b| b.as_ref() as &dyn M0Term).collect()
 }
@@ -30,8 +30,8 @@ fn refs<'a>(terms: &'a m0::Terms) -> Vec<&'a dyn M0Term> {
 pub fn prove<P: ProverJ>(tr: &mut P, p: &PublicJ, wit: &WitnessJ, pool: &mut Pool) -> Result<()> {
     let inputs = pool.take_exact(Segment::RamRv, &[tag::ROUTERS, tag::STORE]).map_err(|_| Error::Witness("RAM Twist inputs"))?;
     let bits = ramaddr_bits(p).ok_or(Error::Witness("RAM Twist address columns"))?;
-    // Interface 20 (review M2): the verifier's terms, from PublicJ alone, and the prover's sources, built by each
-    // owner from its witness (J4c's AdU/AdT, J4b2's Img; a part not built yet fails closed with a witness error).
+    // The verifier's terms, from PublicJ alone, and the prover's sources, built by each
+    // owner from its witness (AdU/AdT, Img; a part not built yet fails closed with a witness error).
     // Twist1::prover_values checks them term by term against the verifier's.
     let (public, sources) = (m0::verifier_terms(p)?, m0::prover_terms(p, wit)?);
     let (public, sources) = (refs(&public), refs(&sources));

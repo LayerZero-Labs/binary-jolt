@@ -12,7 +12,7 @@ Two upstream revisions matter. The execution contract is Jolt `44a878f0`. The lo
 
 | Component | Upstream comparison and resulting decision |
 | --- | --- |
-| Guest loading and execution | PR #47 already uses Jolt's tracer, common runtime, RISC-V types and inline registry at the execution pin. Both Magnetar's checked address-layout constructor and tracer setup now consume the same Jolt memory configuration. The checked constructor delegates boundary calculation to Jolt. Invalid configurations surface Jolt's diagnostic text. The local machine still exposes typed faults and differential state digests, and the ROM supplies Magnetar witness rows. The executor's census and digests live in `jolt_eei/machine/diagnostics.rs`. |
+| Guest loading and execution | PR #47 already uses Jolt's tracer, common runtime, RISC-V types and inline registry at the execution pin. Both Magnetar's checked address-layout constructor and tracer setup now consume the same Jolt memory configuration. The checked constructor delegates boundary calculation to Jolt. Invalid configurations surface Jolt's diagnostic text. The second local emulator (`jolt_eei::machine`) and its digests are gone: tests and corpus drivers step Jolt's tracer itself (`jolt_eei::reference`), and the ROM supplies Magnetar witness rows ([execution cleanup](cleanup/execution.md)). |
 | Program image, decoder, ROM and inline templates | Keep the ELF checks, guest table compiler, placement, admission premises, and bit-vector row schema. Jolt's decoded instruction and expanded trace types do not carry Magnetar's ROM commitments, selector planes, or template premises. One canonical provider list now drives production and fixture assembly. |
 | Circuit and witness | The differential contract for the circuit generator is the committed Python artifact grid. Serde's serializer with a one-space formatter, sorted maps and trailing newline replaces the local JSON writer. Matrix emission counts nonzero coefficients and members while producing rows. The compiler and artifact encoder are separate files. The bit-plane witness, sparse storage, and transposition stay local. Jolt's witness extraction uses a different trace-row model. The surviving guest witness streams through `prover/assemble.rs`. |
 | Owned inputs and stage order | `prover/inputs.rs` owns the public/witness views and guest fixture loading. The Fibonacci assembly test now calls the production frontend instead of maintaining its own 14-stage copy. The benchmark already used the production schedule and now imports its loader from the input module. The memory-access mask constructor serves both assembly and honest execution. Jolt's stage driver batches sumchecks through its own field, claim and transcript interfaces. Magnetar retains an explicit order at `prover/frontend.rs`, where a reader can follow the handoff from committed inputs to slot openings. |
@@ -66,17 +66,17 @@ Eight historical copies accounted for 51 tracked files, including 42 Rust files 
 
 Both release binaries are built with Rust 1.95.0, locked dependencies and the release profile for Apple AArch64. The comparison starts from a clean archive of PR #49 and uses identical guest bytes, worker counts, and backend settings. CI runs on Linux x86-64. Its host timings require a separate execution run.
 
-For an independent proof check, a small temporary driver used `guest_parts::<DefaultPcs>` on the checked-in Fibonacci guest, derived keys from each revision, wrote the result of `e2e::prove_owned`, and fed the serialized bytes to the other revision's `e2e::verify_unadmitted`. This exercises commitments, the Fiat–Shamir transcript, the frontend, PCS openings, and EOF handling. Each direction derives its own verifier key. The ordinary benchmark exercises the same guest through its CLI.
+For an independent proof check, a small temporary driver used `guest_parts::<DefaultPcs>` on the checked-in Fibonacci guest, derived keys from each revision, wrote the result of `e2e::prove`, and fed the serialized bytes to the other revision's `e2e::verify_unadmitted`. This exercises commitments, the Fiat–Shamir transcript, the frontend, PCS openings, and EOF handling. Each direction derives its own verifier key. The ordinary benchmark exercises the same guest through its CLI.
 
 The reference for the circuit artifacts is `artifacts/protocol/cpu-jolt/grid.json`. The exhaustive check constructs every admitted pair of RAM width and PC width and verifies all six generated artifact hashes, the manifest hash and digest, and the digest of the embedded generator sources. The heavier check can be run explicitly from the application workspace.
 
 ```sh
 cargo test --locked --lib every_instance_equals_the_generator -- --ignored
-cargo test --locked --test router --test jolt_exec --test exec_review --test j4d_routers_stage --test statement_binding
+cargo test --locked --test router --test j4x_exec --test j4g_traps --test j4d_routers_stage --test statement_binding
 RAYON_NUM_THREADS=4 cargo run --locked --release --bin e2e_bench -- --pcs whir --guest ../../tests/fixtures/jolt-guests/fibonacci --reps 3
 ```
 
-For the root workspace, use `cargo test --locked --workspace --lib` and `cargo check --locked --workspace --all-targets`. The change to fault injection fixes a baseline failure that can otherwise make a parallel tracer parity test observe another test's injected row count. The same failure was reproduced on the archived PR source.
+The transcript fork is its own small workspace: `cd crates/jolt-transcript && cargo test --locked --all-features`. (The former root workspace, with the local tracer and its fault-injection tests, was removed later; see [the root-workspace cleanup](cleanup/root-jolt-forks.md).)
 
 ## Performance decisions
 

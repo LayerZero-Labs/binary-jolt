@@ -1,7 +1,6 @@
 //! Dense product round messages and in-place multilinear binding.
 
-use crate::eq::eq_table_par;
-use crate::protocol::{prove_round, zero, ProverTr, K};
+use crate::protocol::{eq1, gruen_coeffs, poly_eval, prove_round, zero, ProverTr, Result, K};
 use rayon::prelude::*;
 
 /// Bind the low variable of a dense table to r: v'[j] = v[2j] + r (v[2j] + v[2j+1]).
@@ -137,115 +136,22 @@ pub fn dense_product_rounds<P: ProverTr + ?Sized>(
     (point, a[0], b[0], claim)
 }
 
-/// Gruen rounds for sum_u eq(tau, u) L(u) R(u) with a running claim: per round the prover sends
-/// s(X) = pi eq(tau_k, X) q(X). `pi` is the eq prefix already accumulated by the caller (e.g.
-/// from earlier variables of the same sumcheck); returns challenges, final L, R, claim and pi.
-/// `combine` lets a caller batch several such instances: it receives each instance's s coefficients
-/// and must return the round challenge (it sends the batched message itself).
-pub struct EqProduct {
-    pub l: Vec<K>,
-    pub r: Vec<K>,
-    pub tau: Vec<K>,
+/// The running claim of one eq-weighted sumcheck sum_x eq(tau, x) f(x) in Gruen form: after binding variables to
+/// r_<k, claim = sum over the rest, of which pi = eq(tau_<k, r_<k) is the bound eq prefix.
+#[derive(Clone, Copy, Debug)]
+pub struct GruenClaim {
     pub claim: K,
     pub pi: K,
-    round: usize,
-    pending: Option<(K, K)>,
 }
 
-impl EqProduct {
-    pub fn new(l: Vec<K>, r: Vec<K>, tau: Vec<K>, claim: K, pi: K) -> Self {
-        assert_eq!(l.len(), 1 << tau.len());
-        EqProduct { l, r, tau, claim, pi, round: 0, pending: None }
+impl GruenClaim {
+    /// Send s(X) = pi eq(tau_k, X) q(X), with q(0) = `q0` and higher coefficients `q_hi` (q_inf for degree 3), and
+    /// bind the variable to the challenge, which it returns.
+    pub fn round<P: ProverTr + ?Sized>(&mut self, tr: &mut P, tau_k: K, q0: K, q_hi: &[K], grind: u32) -> Result<K> {
+        let s = gruen_coeffs(self.claim, self.pi, tau_k, q0, q_hi)?;
+        let r = prove_round(tr, &s, grind);
+        self.claim = poly_eval(&s, r);
+        self.pi *= eq1(tau_k, r);
+        Ok(r)
     }
-
-    /// Coefficients of this round's s(X) (degree 3).
-    pub fn round_poly(&mut self) -> crate::protocol::Result<Vec<K>> {
-        let (q0, qi) = match self.pending.take() {
-            Some(m) => m,
-            None => eq_msg(&self.l, &self.r, &self.tau[self.round + 1..]),
-        };
-        crate::protocol::gruen_coeffs(self.claim, self.pi, self.tau[self.round], q0, &[qi])
-    }
-
-    /// Bind this round's variable to `ch`, given this round's s coefficients.
-    pub fn bind(&mut self, s: &[K], ch: K) {
-        self.claim = crate::protocol::poly_eval(s, ch);
-        self.pi *= crate::protocol::eq1(self.tau[self.round], ch);
-        self.round += 1;
-        if self.round < self.tau.len() {
-            let rest = &self.tau[self.round + 1..];
-            self.pending = Some(fold_and_eq_msg(&mut self.l, &mut self.r, ch, rest));
-        } else {
-            fold_in_place(&mut self.l, ch);
-            fold_in_place(&mut self.r, ch);
-        }
-    }
-}
-
-/// (q0, q_inf) with split-eq weights over `rest` (variables above the current one).
-fn eq_msg(l: &[K], r: &[K], rest: &[K]) -> (K, K) {
-    let split = rest.len() / 2;
-    let e_lo = eq_table_par(&rest[..split]);
-    let e_hi = eq_table_par(&rest[split..]);
-    let lo_len = e_lo.len();
-    let (a, b) = e_hi
-        .par_iter()
-        .enumerate()
-        .fold(
-            || (zero(), zero()),
-            |(a0, ai), (h, &eh)| {
-                let (mut s0, mut si) = (zero(), zero());
-                for (lo, &el) in e_lo.iter().enumerate() {
-                    let j = h * lo_len + lo;
-                    let (l0, l1, r0, r1) = (l[2 * j], l[2 * j + 1], r[2 * j], r[2 * j + 1]);
-                    s0 += el * (l0 * r0);
-                    si += el * ((l0 + l1) * (r0 + r1));
-                }
-                (a0 + eh * s0, ai + eh * si)
-            },
-        )
-        .reduce(|| (zero(), zero()), |(a, b), (c, d)| (a + c, b + d));
-    (a, b)
-}
-
-/// Fold by ch and compute the next (q0, q_inf) in one pass.
-fn fold_and_eq_msg(l: &mut Vec<K>, r: &mut Vec<K>, ch: K, rest: &[K]) -> (K, K) {
-    let h = l.len() / 2; // new length
-    let mut nl = crate::pool::take(h);
-    let mut nr = crate::pool::take(h);
-    let split = rest.len() / 2;
-    let e_lo = eq_table_par(&rest[..split]);
-    let e_hi = eq_table_par(&rest[split..]);
-    let lo_len = e_lo.len();
-    // new pair j = (nl[2j], nl[2j+1]) from old l[4j..4j+4]; j = hi * lo_len + lo.
-    let (a, b) = nl
-        .par_chunks_mut(2 * lo_len)
-        .zip(nr.par_chunks_mut(2 * lo_len))
-        .zip(e_hi.par_iter())
-        .enumerate()
-        .fold(
-            || (zero(), zero()),
-            |(a0, ai), (hi, ((cl, cr), &eh))| {
-                let (mut s0, mut si) = (zero(), zero());
-                for (lo, &el) in e_lo.iter().enumerate() {
-                    let j = hi * lo_len + lo;
-                    let i = 4 * j;
-                    let l0 = l[i] + ch * (l[i] + l[i + 1]);
-                    let l1 = l[i + 2] + ch * (l[i + 2] + l[i + 3]);
-                    let r0 = r[i] + ch * (r[i] + r[i + 1]);
-                    let r1 = r[i + 2] + ch * (r[i + 2] + r[i + 3]);
-                    cl[2 * lo] = l0;
-                    cl[2 * lo + 1] = l1;
-                    cr[2 * lo] = r0;
-                    cr[2 * lo + 1] = r1;
-                    s0 += el * (l0 * r0);
-                    si += el * ((l0 + l1) * (r0 + r1));
-                }
-                (a0 + eh * s0, ai + eh * si)
-            },
-        )
-        .reduce(|| (zero(), zero()), |(a, b), (c, d)| (a + c, b + d));
-    crate::pool::give(std::mem::replace(l, nl));
-    crate::pool::give(std::mem::replace(r, nr));
-    (a, b)
 }

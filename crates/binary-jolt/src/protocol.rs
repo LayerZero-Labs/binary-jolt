@@ -44,10 +44,9 @@ pub enum Poly {
 /// Virtual polynomials whose claims are discharged by a later stage.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Segment {
-    /// virtual.rom0 / rom1 / rom2 blocks (128, 64, 2 columns), owned by Shout.
+    /// virtual.rom0 / rom1 blocks (128, 64 columns), owned by Shout.
     Rom0,
     Rom1,
-    Rom2,
     Rv1,
     Rv2,
     Wv,
@@ -97,7 +96,7 @@ pub enum Segment {
     PY,
     PW,
     PK,
-    /// Jolt (J4 skeleton, J4.0; specs/binary-jolt/jolt/J9-program.md J9.1): the next state's high PC
+    /// Jolt (specs/binary-jolt/jolt/J9-program.md J9.1): the next state's high PC
     /// bits (virtual block `next.pc_hi`), owned by Next.
     NextPcHi,
     /// Jolt (J6.3): the virtual-defined access kinds acc_ld = memory_access·rom.ld and
@@ -158,7 +157,7 @@ pub trait VerifierTr {
     }
     fn check_grind(&mut self, bits: u32) -> Result<()>;
 
-    /// Observer hook for J13.3's census (J4l's recorder; J4 plan Appendix A, J4l review M1). The F_p codec
+    /// Observer hook for J13.3's Fiat-Shamir census (a recording transcript wrapper). The F_p codec
     /// (`FpVerifier`) calls it with (`DrawField::Fp`, n) immediately before the K draw(s) of every F_p draw of n
     /// elements, a rejection redraw included (probability below 2^-96 per element). A K draw needs no call: it is this
     /// trait's own `challenge`/`challenges`, which a recording wrapper sees directly, so a draw not announced here is
@@ -402,7 +401,7 @@ pub mod jt {
 
     pub fn prover(statement: &[u8]) -> P<ProverState> {
         // Every prover-side proof of work of this process uses BitZ's fast nonce search (same bytes).
-        crate::bitz::grind::install();
+        crate::pow::install();
         P::new(jolt_transcript::prover_transcript::<jolt_transcript::Keccak>(
             &SESSION,
             &jolt_transcript::BytesMsg(statement),
@@ -416,8 +415,8 @@ pub mod jt {
         ))
     }
     /// The statement bytes as they are: the instance encoding (`jolt_transcript`'s `Instance`) frames them once, as
-    /// J13.1 item 1 specifies (J4s review: the RV64IMAC protocol's `BytesMsg` statement is framed twice, once by `BytesMsg`
-    /// and again by the instance; the RV64IMAC protocol keeps that, the prover does not).
+    /// J13.1 item 1 specifies (the RV64IMAC session's `BytesMsg` statement is framed twice, once by `BytesMsg` and again
+    /// by the instance).
     struct Unframed<'a>(&'a [u8]);
 
     impl jolt_transcript::Encoding for Unframed<'_> {
@@ -429,7 +428,7 @@ pub mod jt {
     /// A Jolt prover transcript: [`JOLT_SESSION`], then the statement framed once (a u64 LE length and its bytes, J13.1
     /// item 1). The instance is the 32-byte statement digest (J4.3).
     pub fn jolt_prover(statement: &[u8]) -> P<ProverState> {
-        crate::bitz::grind::install();
+        crate::pow::install();
         P::new(jolt_transcript::prover_transcript::<jolt_transcript::Keccak>(&JOLT_SESSION, &Unframed(statement)))
     }
     /// The verifier's side of [`jolt_prover`].

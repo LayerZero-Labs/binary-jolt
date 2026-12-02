@@ -38,8 +38,8 @@ impl<T: M0Term + ?Sized> M0Term for &T {
 /// M0's terms as one side uses them, in J6.5's order: In, then AdU and AdT when present, then Img.
 pub type Terms<'a> = Vec<Box<dyn M0Term + 'a>>;
 
-/// Interface 20 (J4 plan §2.15), the verifier's M0 terms: from [`PublicJ`] alone, holding no witness data. In is
-/// J4a's, AdU and AdT J4c's ([`crate::prover::advice::AdvicePublic::verifier_terms`]), Img J4b2's
+/// The verifier's M0 terms: from [`PublicJ`] alone, holding no witness data. In is RAM's, AdU and AdT
+/// ([`crate::prover::advice::AdvicePublic::verifier_terms`]), Img the program slot's
 /// ([`crate::prover::program_slot::ProgramPublic::verifier_term`], with Img′ in full mode).
 pub fn verifier_terms<'a>(p: &PublicJ<'a>) -> Result<Terms<'a>> {
     let mut terms: Terms<'a> = vec![Box::new(&p.ram.input)];
@@ -48,7 +48,7 @@ pub fn verifier_terms<'a>(p: &PublicJ<'a>) -> Result<Terms<'a>> {
     Ok(terms)
 }
 
-/// Interface 20, the prover's M0 terms: each owner builds its terms from its public part and its witness part, so
+/// The prover's M0 terms: each owner builds its terms from its public part and its witness part, so
 /// `prover_values` reads the witness there (U's and T's words, Img′), never through [`PublicJ`], whose terms are the
 /// verifier's and hold none. In is the public term (it sends nothing); AdU and AdT come from
 /// [`crate::prover::advice::AdviceWitness::prover_terms`], Img from

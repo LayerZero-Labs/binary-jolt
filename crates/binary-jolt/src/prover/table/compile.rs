@@ -8,12 +8,10 @@
 //!   `ld` (a load, rd = x0 included) and `store` (J3.3 item 3);
 //! - `halt_ok` = 1 except on a JALR with rd = rs1 != x0 (J9.1, J5.7); `odd` = 0; register fields are 7 bits wide.
 //!
-//! The other instructions Jolt decodes are templates: A's system instructions, FENCE and RV64A (J8; J4g's
-//! providers) and C's inlines and 0x5B virtual instructions (J11, J12; J4d's providers). An instruction Jolt does not
-//! decode at execution is a non-live row ([`Guest::NonLive`]).
-//!
-//! TODO(J9.2): phantom inline words (N9) and straddling slots are decided by the builder (`place.rs`) from the
-//! instruction starts ([`super::sweep`]) and the text range.
+//! The other instructions Jolt decodes are templates: A's system instructions, FENCE and RV64A (J8)
+//! and C's inlines and 0x5B virtual instructions (J11, J12). An instruction Jolt does not
+//! decode at execution is a non-live row ([`Guest::NonLive`]). Phantom inline words (N9) and straddling slots are
+//! decided by the builder (`place.rs`) from the instruction starts ([`super::sweep`]) and the text range.
 
 use super::wvec::{kflag, kmode, RowJ};
 use crate::jolt_eei::decode::{self, When};

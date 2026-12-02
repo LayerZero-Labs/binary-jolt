@@ -2,14 +2,13 @@
 //! choose the least admitted n, L, ℓ (ℓ′ = 0 without an M16 matching) and d_U.
 
 use super::advice_source::HonestHost;
-use super::exec::{pad_stream, stream_rows, CycleJ, DeviceView, MachineJ, Regions, RunJ, Stop, WindowRam, CODE_BASE};
+use super::exec::{pad_stream, stream_rows, CycleJ, MachineJ, Regions, RunJ, Stop, WindowRam, CODE_BASE};
 use super::params::{Backend, ProgramKey, ProgramRecord, ProofParams, Refusal};
 use super::ram::masks::Masks;
 use super::ram::window::Window;
 use super::table::TableJ;
 use crate::bitz::Profile;
 use crate::jolt_eei::layout::Layout;
-use crate::jolt_eei::machine::TraceDigest;
 use crate::jolt_eei::Fixture;
 use crate::mtable;
 use crate::router::rows::FetchTable;
@@ -22,7 +21,7 @@ pub struct RunOptions {
 }
 
 /// An honest Jolt run and its proof parameters. The statement (J4.3) is the caller's: inputs = the fixture's,
-/// outputs and p = `honest.outputs` and `honest.panic`, d_U = `honest.d_u`, C_T from the trusted advice (J4c).
+/// outputs and p = `honest.outputs` and `honest.panic`, d_U = `honest.d_u`, C_T from the trusted advice.
 #[derive(Clone, Debug)]
 pub struct HonestRun {
     /// The run padded to T = 2^n cycles, its least n, L, ℓ, ℓ′ and d_U, the output bytes and p.
@@ -49,18 +48,7 @@ pub fn run(record: &ProgramRecord, key: &ProgramKey, table: &TableJ, fixture: &F
     if (key.w_f, key.j_g, key.r_pool, key.ops) != (table.w_f, table.j_g, table.r_pool, table.ops) {
         return Err(Refusal { row: "J4.2", why: "the program key is not the table's".into() });
     }
-    let (l_lo, window) = Window::largest(&record.layout, text)?;
-    let l_hi = window.l;
-    let setup = Setup {
-        entry: img.entry,
-        loaded: &img.loaded,
-        text,
-        layout: &record.layout,
-        w_pc: table.w_pc(),
-        ops: table.ops,
-        n_range: (crate::pcs::N_MIN, record.n_max as usize),
-        l_range: (l_lo, l_hi),
-    };
+    let (setup, window) = Setup::of(record, table, key.n_max)?;
     let regions = |panic| Masks::new(&window, panic);
     let trace_error = |why| Refusal { row: "S1", why };
     let mut trace = super::guest_trace::GuestTrace::generate(record, fixture, table, 1usize << key.n_max).map_err(trace_error)?;
@@ -174,6 +162,7 @@ pub struct HonestJ {
 }
 
 /// What [`run_with`] needs of the program and the parameter set's ranges.
+#[derive(Clone, Copy)]
 pub struct Setup<'a> {
     /// e_entry, the runtime image's loaded runs in section-header order (`Image::loaded`), the text range.
     pub entry: u64,
@@ -186,6 +175,27 @@ pub struct Setup<'a> {
     /// S1's and S2's ranges: N_MIN..=n_max(Π), L_lo(Π)..=L_hi(Π).
     pub n_range: (usize, usize),
     pub l_range: (u32, u32),
+}
+
+impl<'a> Setup<'a> {
+    /// A record's run under its code table and n_max, with the largest window (L_hi), whose masks the run executes
+    /// under.
+    pub fn of(record: &'a ProgramRecord, table: &TableJ, n_max: u8) -> Result<(Self, Window), Refusal> {
+        let img = &record.image;
+        let text = (img.text_start, img.text_end);
+        let (l_lo, window) = Window::largest(&record.layout, text)?;
+        let setup = Setup {
+            entry: img.entry,
+            loaded: &img.loaded,
+            text,
+            layout: &record.layout,
+            w_pc: table.w_pc(),
+            ops: table.ops,
+            n_range: (crate::pcs::N_MIN, n_max as usize),
+            l_range: (l_lo, window.l),
+        };
+        Ok((setup, window))
+    }
 }
 
 /// J5.7's honest trace for a fixture: run the semantics from the entry state to the tracer's halt (the J4x executor
@@ -213,8 +223,8 @@ pub(super) fn collect_run<T: FetchTable + ?Sized, R: Regions>(
     s: &Setup, table: &T, regions: impl Fn(bool) -> R, fixture: &Fixture, trace: Option<&mut super::guest_trace::TraceReader<'_>>,
 ) -> Result<(RunFacts, RunJ), Refusal> {
     let mut cycles = Vec::new();
-    let f = run_with_trace(s, table, regions, fixture, true, trace, |c| cycles.push(c))?;
-    let run = RunJ { cycles, halt_cycle: f.halt_cycle, steps: f.steps, digest: f.digest.clone().expect("collect_run requests the digest") };
+    let f = run_with_trace(s, table, regions, fixture, trace, |c| cycles.push(c))?;
+    let run = RunJ { cycles, halt_cycle: f.halt_cycle, steps: f.steps };
     Ok((f, run))
 }
 
@@ -233,13 +243,10 @@ pub struct RunFacts {
     /// The output region's bytes at the halt (s_out of them) and the panic flag.
     pub outputs: Vec<u8>,
     pub panic: bool,
-    /// The index of the cycle that executes the halting instruction first (`exec::stream_to_halt`'s halt cycle), the
-    /// guest instructions to the halt (Jolt's steps) and J2's trace digest of the run to the halt ([`RunJ`]'s), when the
-    /// run was asked for it ([`run_streamed`]'s `with_digest`; `None` otherwise, so no comparison mistakes a default
-    /// digest for a match).
+    /// The index of the cycle that executes the halting instruction first (`exec::stream_to_halt`'s halt cycle) and
+    /// the guest instructions to the halt (Jolt's steps).
     pub halt_cycle: usize,
     pub steps: u64,
-    pub digest: Option<TraceDigest>,
 }
 
 impl RunFacts {
@@ -255,32 +262,19 @@ impl RunFacts {
             panic: h.panic,
             halt_cycle: h.run.halt_cycle,
             steps: h.run.steps,
-            digest: Some(h.run.digest),
         }
     }
 }
 
-/// [`run_with`] streamed (G5's M4): the run's cycles, padded with the stall to T = 2^n, go to `sink` in order as they
-/// are executed, so the run needs memory for the machine only; the choices and refusals are [`run_with`]'s, which is
-/// this into a vector. The executor is deterministic: a second call with the same arguments streams the same cycles
-/// and returns the same facts (the assembly builds the witness on that second pass, once n and L are known).
-pub fn run_streamed<T: FetchTable + ?Sized, R: Regions>(
-    s: &Setup,
-    table: &T,
-    regions: impl Fn(bool) -> R,
-    fixture: &Fixture,
-    with_digest: bool,
-    sink: impl FnMut(CycleJ),
-) -> Result<RunFacts, Refusal> {
-    run_with_trace(s, table, regions, fixture, with_digest, None, sink)
-}
-
+/// [`run_with`] with the run's cycles, padded with the stall to T = 2^n, streamed to `sink` in order as they are
+/// executed, so the run needs memory for the machine only. The executor is deterministic: a second call with the same
+/// arguments streams the same cycles and returns the same facts (the assembly builds the witness on that second pass,
+/// once n and L are known).
 pub(super) fn run_with_trace<T: FetchTable + ?Sized, R: Regions>(
     s: &Setup,
     table: &T,
     regions: impl Fn(bool) -> R,
     fixture: &Fixture,
-    with_digest: bool,
     trace: Option<&mut super::guest_trace::TraceReader<'_>>,
     mut sink: impl FnMut(CycleJ),
 ) -> Result<RunFacts, Refusal> {
@@ -301,18 +295,18 @@ pub(super) fn run_with_trace<T: FetchTable + ?Sized, R: Regions>(
     let mut host = HonestHost::new(s.text.0, text, fixture.advice_tape.clone().unwrap_or_default()).with_host_io(*layout);
     let mut m = MachineJ::new(s.entry - CODE_BASE, s.w_pc, ram);
     let io = layout.io_start();
-    let device = DeviceView { panic_k: Some((layout.panic - io) / 8), term_k: Some((layout.termination - io) / 8) };
+    let panic_k = Some((layout.panic - io) / 8);
     let refused = |e: Stop| Refusal { row: "S1", why: format!("the run is unsatisfiable at {:#x} (cycle {}): {:?}", e.pc_a, e.cycle, e.unsat) };
     let regions = regions(true);
     // The run to its halt, with what the choices read of it: its M cycles, the largest window index it accesses, the
     // device's flag (any store into the panic doubleword, J5.4 N2, whatever the value) and the halting instruction.
     let (mut m_cycles, mut max_k, mut panic, mut halt_pc, mut streamed) = (0usize, None, false, 0u64, 0usize);
-    let end = stream_rows(&mut m, table, &regions, &mut host, device, 1usize << n_max, with_digest, trace, |_, _, _| {}, |c| {
+    let end = stream_rows(&mut m, table, &regions, &mut host, panic_k, 1usize << n_max, trace, |_, _| {}, |c| {
         m_cycles += (c.mop != 0) as usize;
         if c.memory_access {
             max_k = max_k.max(Some(c.ramaddr));
         }
-        panic |= c.memory_access && c.store && Some(c.ramaddr) == device.panic_k;
+        panic |= c.memory_access && c.store && Some(c.ramaddr) == panic_k;
         halt_pc = c.pc_f;
         streamed += 1;
         sink(c);
@@ -339,5 +333,5 @@ pub(super) fn run_with_trace<T: FetchTable + ?Sized, R: Regions>(
     if (w_pan, w_term) != (panic as u64, !panic as u64) {
         return Err(Refusal { row: "S5", why: format!("p = {}: the final panic word is {w_pan:#x} and the termination word {w_term:#x} (J6.4 needs {} and {})", panic as u8, panic as u8, !panic as u8) });
     }
-    Ok(RunFacts { n, l_ram, l, lp: mtable::NO_TABLE, d_u, outputs, panic, halt_cycle: end.halt_cycle, steps: end.steps, digest: with_digest.then_some(end.digest) })
+    Ok(RunFacts { n, l_ram, l, lp: mtable::NO_TABLE, d_u, outputs, panic, halt_cycle: end.halt_cycle, steps: end.steps })
 }

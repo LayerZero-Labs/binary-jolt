@@ -4,13 +4,13 @@
 //! [`tag::NEXT`], the Mosaic claims (D.pc, D.pc_hi, D.cause, D.halt at r′, then the boundary's) and rom0's halt_ok claim.
 //!
 //! The reduction is `crate::next::{prove, verify_k1}`; this file reads its inputs from the parts: D's z columns from
-//! the Jolt CPU circuit (J4k), w_hi from the key's w_f (`table::w_hi`, J9.1), pc_F = e_entry − code_base (J5.7; the
+//! the Jolt CPU circuit, w_hi from the key's w_f (`circuit::jolt::w_hi`, J9.1), pc_F = e_entry − code_base (J5.7; the
 //! key's P_entry holds) and halt_ok's rom0 column (`wvec::w_offset`, J9.1's W order).
 
 use crate::columns::roles;
 use crate::next::{self, Boundary, NextOut, Part};
 use crate::protocol::{Claim, Error, Result, Segment};
-use crate::prover::table::{self, wvec, wvec::WFieldJ};
+use crate::prover::table::{wvec, wvec::WFieldJ};
 use crate::prover::types::{tag, Claims, Pool, PublicJ, WitnessJ};
 use crate::prover::{ProverJ, VerifierJ, RAM_START};
 
@@ -25,7 +25,7 @@ const SEGMENTS: [Segment; 4] = [Segment::NextPc, Segment::NextPcHi, Segment::Nex
 fn setup(pub_: &PublicJ) -> Result<(Vec<Part>, Boundary)> {
     let seg = |name: &str| pub_.circuits.cpu.segments.get(name).cloned().ok_or(Error::Reject("next: a D block is missing from the circuit"));
     let w_pc = pub_.key.w_f + 1;
-    let w_hi = table::w_hi(w_pc) as usize;
+    let w_hi = crate::circuit::jolt::w_hi(w_pc as usize);
     let pc_hi = if w_hi == 0 { Vec::new() } else { seg(PC_HI)? };
     if pc_hi.len() != w_hi {
         return Err(Error::Reject("next: D.pc_hi's width is not w_hi"));

@@ -1,9 +1,10 @@
 //! Product relations for single and paired M-extension rows using fpcheck and BitZ.
 
-use crate::bitz::{self, arith::Mont, ParGrind};
+use crate::bitz;
+use crate::pow::ParGrind;
 use crate::circuit::Circuit;
 use crate::eq::{eq_eval, eq_table, ByteTables};
-use crate::fpcheck::{self, design_a::DesignA, Labeled};
+use crate::fpcheck::{self, Labeled};
 use crate::protocol::*;
 use crate::rom::MOp;
 use crate::witness::{transpose64, Planes};
@@ -16,34 +17,28 @@ use rayon::prelude::*;
 pub fn bitz_params(profile: &bitz::Profile, l: usize) -> Result<bitz::Params> {
     profile.check()?;
     let t = profile.t_for(l + 8);
-    Ok(bitz::Params::new(t, l + 8 - t, profile.method))
+    Ok(bitz::Params::new(t, l + 8 - t))
 }
 
-/// Design C (bitz.md M16.2): BitZ's shape for the single table when there is a pair table: t = min(t_rule, max(8, ℓ))
-/// (t_rule: [`bitz_params`]' t, min(r₁, ℓ + 8) up to ℓ = r₁ + 5), s = ℓ + 8 − t. The single table is then small
-/// (bignum: the setup MULs at ℓ = L_MIN), and at least 8 column variables keep the seed's grinding ⌈128 + log₂ κ₀⌉
-/// near t + 8 bits (16 at ℓ = 8, against 24 at t = ℓ + 8) for 2^8 folds; from ℓ = r₁ on it is [`bitz_params`]' shape.
-pub fn single_bitz_params(profile: &bitz::Profile, l: usize) -> Result<bitz::Params> {
-    let p = bitz_params(profile, l)?;
-    let t = p.t.min(8.max(l));
-    Ok(bitz::Params::new(t, l + 8 - t, p.method))
-}
-
-/// The single table's BitZ shape for the parameters: [`single_bitz_params`] with a pair table, else [`bitz_params`].
+/// The single table's BitZ shape: [`bitz_params`], except with a pair table (design C, bitz.md M16.2), where
+/// t = min(t_rule, max(8, ℓ)), s = ℓ + 8 − t. The single table is then small (bignum: the setup MULs at ℓ = L_MIN),
+/// and at least 8 column variables keep the seed's grinding ⌈128 + log₂ κ₀⌉ near t + 8 bits (16 at ℓ = 8, against
+/// 24 at t = ℓ + 8) for 2^8 folds; from ℓ = r₁ on it is [`bitz_params`]' shape.
 pub fn table_bitz_params(profile: &bitz::Profile, l: usize, pairs: bool) -> Result<bitz::Params> {
-    if pairs {
-        single_bitz_params(profile, l)
-    } else {
-        bitz_params(profile, l)
+    let p = bitz_params(profile, l)?;
+    if !pairs {
+        return Ok(p);
     }
+    let t = p.t.min(8.max(l));
+    Ok(bitz::Params::new(t, l + 8 - t))
 }
 
-/// The stage's domain separator: label ‖ t (u64 LE) ‖ s (u64 LE) ‖ method (Round 1 = 1).
+/// The stage's domain separator: label ‖ t (u64 LE) ‖ s (u64 LE) ‖ method (Round 1 = 1, the only one).
 fn mul_label(p: &bitz::Params) -> Vec<u8> {
     let mut v = b"magnetar/m-mul/fpcheck-bitz/v1".to_vec();
     v.extend_from_slice(&(p.t as u64).to_le_bytes());
     v.extend_from_slice(&(p.s as u64).to_le_bytes());
-    v.push((p.method == bitz::Method::Round1) as u8);
+    v.push(1);
     v
 }
 
@@ -66,15 +61,6 @@ fn block_words4(mc: &Circuit, planes: &Planes, names: [&str; 4]) -> [Vec<u64>; 4
         }
     });
     out
-}
-
-/// fpcheck's combined claim Σ_{w,f} weight[w][f]·bit~_{w,f}(r) = µ (over F_p) as BitZ's linear claim on
-/// [`bitz::words::word_matrix`]`([a, b, lo, hi], t)`.
-fn bitz_claim(bc: &fpcheck::BitClaim, t: usize) -> bitz::LinearClaim {
-    let m = Mont::new(fpcheck::P);
-    let r: Vec<u128> = bc.point.iter().map(|&x| fpcheck::field::canon(x)).collect();
-    let weights: Vec<[u128; 64]> = bc.weights.iter().map(|w| std::array::from_fn(|f| fpcheck::field::canon(w[f]))).collect();
-    bitz::words::bit_claim(&m, &r, &weights, fpcheck::field::canon(bc.value), t)
 }
 
 /// W̃_w(f ‖ r) for each word column w: Σ_j eq(r, j)·Σ_f eq(f, bit)·bit_f(word_w[j]), with the bit point and the
@@ -128,37 +114,21 @@ fn report_bitz_times(t: &bitz::ProveTimes) {
 }
 
 /// The product relation a·b = lo + 2^64·hi (and the parity row) on every M row: fpcheck design A over F_p, its
-/// claims combined into one linear claim on the 256 bits per row, BitZ (Round 1) on those bits, then the four
-/// word values at BitZ's output point. Returns the word claims on (a, b, lo, hi) for DL-M2 and DL-M1.
-pub fn mul_prove<P: ParGrind + Labeled>(tr: &mut P, mc: &Circuit, planes: &Planes, l: usize, profile: &bitz::Profile) -> Result<Vec<Claim>> {
-    let p = bitz_params(profile, l).map_err(|_| Error::Witness("BitZ profile"))?;
-    mul_prove_with(tr, mc, planes, &p)
-}
-
-/// [`mul_prove`] with BitZ's shape `p` (2^(t+s−8) rows; [`table_bitz_params`]).
-pub fn mul_prove_with<P: ParGrind + Labeled>(tr: &mut P, mc: &Circuit, planes: &Planes, p: &bitz::Params) -> Result<Vec<Claim>> {
+/// claims combined into one linear claim on the 256 bits per row, BitZ (Round 1, shape `p`: 2^(t+s−8) rows,
+/// [`table_bitz_params`]) on those bits, then the four word values at BitZ's output point. Returns the word claims on
+/// (a, b, lo, hi) for DL-M2 and DL-M1.
+pub fn mul_prove<P: ParGrind + Labeled>(tr: &mut P, mc: &Circuit, planes: &Planes, p: &bitz::Params) -> Result<Vec<Claim>> {
     let [a, b, lo, hi] = block_words4(mc, planes, ["m.a", "m.b", "m.lo", "m.hi"]);
-    if a.len() != 1 << (p.t + p.s - 8) {
-        return Err(Error::Witness("M table size differs from 2^l"));
-    }
-    mul_prove_words_with(tr, [&a, &b, &lo, &hi], p)
+    mul_prove_words(tr, [&a, &b, &lo, &hi], p)
 }
 
-/// [`mul_prove`] on the word columns [a, b, lo, hi] (2^ℓ words each).
-pub fn mul_prove_words<P: ParGrind + Labeled>(tr: &mut P, words: [&[u64]; 4], profile: &bitz::Profile) -> Result<Vec<Claim>> {
-    let l = words[0].len().trailing_zeros() as usize;
-    let p = bitz_params(profile, l).map_err(|_| Error::Witness("BitZ profile"))?;
-    mul_prove_words_with(tr, words, &p)
-}
-
-/// [`mul_prove_words`] with BitZ's shape `p`.
-pub fn mul_prove_words_with<P: ParGrind + Labeled>(tr: &mut P, words: [&[u64]; 4], p: &bitz::Params) -> Result<Vec<Claim>> {
-    let p = *p;
+/// [`mul_prove`] on the word columns [a, b, lo, hi].
+pub fn mul_prove_words<P: ParGrind + Labeled>(tr: &mut P, words: [&[u64]; 4], p: &bitz::Params) -> Result<Vec<Claim>> {
     if words[0].len() != 1 << (p.t + p.s - 8) {
-        return Err(Error::Witness("word columns differ from BitZ's shape"));
+        return Err(Error::Witness("M table size differs from BitZ's shape"));
     }
-    tr.label(&mul_label(&p));
-    let (out, values) = product_core_prove(tr, words, &p)?;
+    tr.label(&mul_label(p));
+    let (out, values) = product_core_prove(tr, words, p)?;
     Ok(word_claims(&out, &values))
 }
 
@@ -166,15 +136,14 @@ pub fn mul_prove_words_with<P: ParGrind + Labeled>(tr: &mut P, words: [&[u64]; 4
 /// word values at BitZ's point, sent): BitZ's output claim and the values. Shared by the single table (M9′) and the
 /// pair table (M16).
 fn product_core_prove<P: ParGrind + Labeled>(tr: &mut P, words: [&[u64]; 4], p: &bitz::Params) -> Result<(bitz::BitClaim, [K; 4])> {
-    let sys = DesignA::new();
     let claims = {
         let _s = crate::timing::span("mul.fpcheck");
-        fpcheck::prove(tr, &sys, &fpcheck::design_a::Words { a: words[0], b: words[1], lo: words[2], hi: words[3] })?
+        fpcheck::prove(tr, &fpcheck::design_a::Words { a: words[0], b: words[1], lo: words[2], hi: words[3] })?
     };
-    let bc = fpcheck::combine_prove(tr, &sys, &claims);
+    let bc = fpcheck::combine_prove(tr, &claims);
     let (out, times) = {
         let _s = crate::timing::span("mul.bitz");
-        let claim = bitz_claim(&bc, p.t);
+        let claim = bitz::words::bit_claim(&bc, p.t);
         let bits = bitz::words::word_matrix(&words, p.t);
         bitz::prove(tr, p, &claim, &bits)?
     };
@@ -188,10 +157,9 @@ fn product_core_prove<P: ParGrind + Labeled>(tr: &mut P, words: [&[u64]; 4], p: 
 
 /// Verifier of [`product_core_prove`] on 2^l rows: BitZ's output claim and the checked word values.
 fn product_core_verify<V: VerifierTr + Labeled>(tr: &mut V, l: usize, p: &bitz::Params) -> Result<(bitz::BitClaim, Vec<K>)> {
-    let sys = DesignA::new();
-    let claims = fpcheck::verify(tr, &sys, l)?;
-    let bc = fpcheck::combine_verify(tr, &sys, &claims)?;
-    let out = bitz::verify(tr, p, &bitz_claim(&bc, p.t))?;
+    let claims = fpcheck::verify(tr, l)?;
+    let bc = fpcheck::combine_verify(tr, &claims)?;
+    let out = bitz::verify(tr, p, &bitz::words::bit_claim(&bc, p.t))?;
     let values = tr.recv(4)?;
     split_check(&out, &values)?;
     Ok((out, values))
@@ -219,13 +187,13 @@ pub fn pair_bitz_params(profile: &bitz::Profile, lp: usize) -> Result<bitz::Para
     Ok(p)
 }
 
-/// The pair stage's domain separator: label ‖ ℓ′ ‖ t ‖ s (u64 LE) ‖ method.
+/// The pair stage's domain separator: label ‖ ℓ′ ‖ t ‖ s (u64 LE) ‖ method (Round 1 = 1).
 fn pair_label(lp: usize, p: &bitz::Params) -> Vec<u8> {
     let mut v = b"magnetar/m-pair/fpcheck-bitz/v1".to_vec();
     for x in [lp, p.t, p.s] {
         v.extend_from_slice(&(x as u64).to_le_bytes());
     }
-    v.push((p.method == bitz::Method::Round1) as u8);
+    v.push(1);
     v
 }
 
@@ -253,7 +221,7 @@ fn pair_claims(point: &[K], values: &[K], beta: K) -> Vec<Claim> {
 /// The pair table's words: x, y and the MUL's w at the low half's cycles, and the MULHU's w at the high half's,
 /// read from the CPU planes (the rv1, rv2 and wv columns of `circuit`). A task transposes a 64-cycle chunk's
 /// three words once for the consecutive slots in it (τ′ is ascending in each half on the honest table).
-pub fn pair_words(circuit: &crate::circuit::Circuit, planes: &crate::witness::Planes, ptau: &[u32]) -> [Vec<u64>; 4] {
+fn pair_words(circuit: &crate::circuit::Circuit, planes: &crate::witness::Planes, ptau: &[u32]) -> [Vec<u64>; 4] {
     use crate::columns::roles;
     let seg = |r: &str| circuit.segments.get(r).filter(|v| v.len() == 64).expect("64-bit register column").clone();
     let (rv1, rv2, wv) = (seg(roles::RV1), seg(roles::RV2), seg(roles::WV));
@@ -325,13 +293,8 @@ pub fn pair_verify<V: VerifierTr + Labeled>(tr: &mut V, lp: usize, profile: &bit
     Ok(pair_claims(&out.point, &values, beta))
 }
 
-/// Verifier of [`mul_prove`].
-pub fn mul_verify<V: VerifierTr + Labeled>(tr: &mut V, l: usize, profile: &bitz::Profile) -> Result<Vec<Claim>> {
-    mul_verify_with(tr, l, &bitz_params(profile, l)?)
-}
-
-/// [`mul_verify`] with BitZ's shape `p` ([`table_bitz_params`]).
-pub fn mul_verify_with<V: VerifierTr + Labeled>(tr: &mut V, l: usize, p: &bitz::Params) -> Result<Vec<Claim>> {
+/// Verifier of [`mul_prove`] on 2^l rows.
+pub fn mul_verify<V: VerifierTr + Labeled>(tr: &mut V, l: usize, p: &bitz::Params) -> Result<Vec<Claim>> {
     if p.t + p.s != l + 8 {
         return Err(Error::Reject("BitZ's shape differs from the M table"));
     }
@@ -344,7 +307,7 @@ pub fn mul_verify_with<V: VerifierTr + Labeled>(tr: &mut V, l: usize, p: &bitz::
 mod tests {
     use super::*;
     use crate::prover::advice_source::HonestHost;
-    use crate::prover::exec::{run, DeviceView, MachineJ};
+    use crate::prover::exec::{run, MachineJ};
     use crate::prover::testkit::{honest::{gen, ProgramFx}, prove_verify};
     use crate::prover::{trace, RAM_START};
 
@@ -361,7 +324,7 @@ mod tests {
         let guest = ProgramFx::new(words, gen::config(), Default::default(), false, &gen::providers());
         let mut machine = MachineJ::new(0, guest.table.w_pc(), guest.ram());
         let mut host = HonestHost::new(RAM_START, guest.bytes(), Vec::new());
-        let exec = run(&mut machine, &guest.table, &guest.regions, &mut host, DeviceView::default(), 1 << 9, |_, _, _| {}).unwrap();
+        let exec = run(&mut machine, &guest.table, &guest.regions, &mut host, None, 1 << 9, |_, _| {}).unwrap();
         let cpu = Circuit::jolt(guest.l as usize, guest.table.w_pc() as usize).unwrap();
         let planes = trace::planes(&cpu, &exec.cycles, &guest.table, None);
         let tau: Vec<_> = [MOp::Mul, MOp::Mulhu].into_iter().flat_map(|op| {

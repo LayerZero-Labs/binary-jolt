@@ -91,39 +91,6 @@ impl PatternSums {
     }
 }
 
-/// Nanosecond counters of the grid pass's parts (chunk loads, value lookups, weighted bucket sums, expansion), summed
-/// over threads; on with BINARY_JOLT_GRID_PROF (profiling only, printed per pass).
-mod grid_prof {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    pub static NS: [AtomicU64; 4] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
-    pub fn on() -> bool {
-        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        *ON.get_or_init(|| std::env::var_os("BINARY_JOLT_GRID_PROF").is_some())
-    }
-    #[inline]
-    pub fn t(on: bool) -> u64 {
-        static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-        if on {
-            START.get_or_init(std::time::Instant::now).elapsed().as_nanos() as u64
-        } else {
-            0
-        }
-    }
-    pub fn add(on: bool, d: [u64; 4]) {
-        if on {
-            for (a, x) in NS.iter().zip(d) {
-                a.fetch_add(x, Ordering::Relaxed);
-            }
-        }
-    }
-    pub fn dump() {
-        if on() {
-            let v: Vec<f64> = NS.iter().map(|a| a.swap(0, Ordering::Relaxed) as f64 / 1e6).collect();
-            eprintln!("[grid-prof] thread-ms load={:.1} values={:.1} weigh={:.1} expand={:.1}", v[0], v[1], v[2], v[3]);
-        }
-    }
-}
-
 /// Small-value grid moments of a broadcast stage over the low l cycle variables: for every point p and grid point
 /// w in {0,1,inf}^l (base 3, digit k for variable k, 2 = inf),
 ///   M_p(w) = sum_beta eq(r_p[l..], beta) [ sum_g G_g(w, beta) L_{p,g}(w, beta) + [w Boolean] O_p(w, beta) ],
@@ -154,7 +121,7 @@ fn grid_moments(
     let chunks = 1usize << (task - 6);
     let per_chunk = 64 >> l;
     let bmask = (1u64 << bw) - 1;
-    let hole = crate::eq::hole_blocks(hi[0].len(), chunks, tail);
+    let hole = crate::sumcheck::tail::hole_blocks(hi[0].len(), chunks, tail);
     let items: Vec<_> = sources.iter().map(|(sl, outs)| (sl.used, outs.clone())).collect();
     // Byte tables up to GRID_BYTE_TABLES_MAX: this loop reads one table set per source and cycle, and bytes (half
     // the lookups of nibbles) win there past `Pack::build`'s limit.
@@ -185,7 +152,7 @@ fn grid_moments(
             }
         }
     };
-    let blocks: Vec<usize> = crate::eq::outside(hi[0].len(), &hole).collect();
+    let blocks: Vec<usize> = crate::sumcheck::tail::outside(hi[0].len(), &hole).collect();
     let mut moments = blocks
         .into_par_iter()
         .map(|h| {
@@ -194,15 +161,11 @@ fn grid_moments(
             let mut buckets = PatternSums::new(bw);
             let mut lin = vec![Wide::zero(); np * bw];
             let mut ws = vec![Mul::new(zero()); np];
-            let prof = grid_prof::on();
             for c in 0..chunks {
-                let t0 = grid_prof::t(prof);
                 ch.load(layout, planes, h * chunks + c);
-                let t1 = grid_prof::t(prof);
                 for blk in 0..per_chunk {
                     block_values(&ch, blk << l, &mut vals[blk * nv * bw..(blk + 1) * nv * bw]);
                 }
-                let t2 = grid_prof::t(prof);
                 for blk in 0..per_chunk {
                     let vals = &vals[blk * nv * bw..(blk + 1) * nv * bw];
                     for (w, lo) in ws.iter_mut().zip(&lo) {
@@ -228,10 +191,7 @@ fn grid_moments(
                         }
                     }
                 }
-                let t3 = grid_prof::t(prof);
-                grid_prof::add(prof, [t1 - t0, t2 - t1, t3 - t2, 0]);
             }
-            let te = grid_prof::t(prof);
             // One grid expansion per distinct (slot, pattern), on reduced values.
             let mut acc = vec![V::zero(); np * size];
             let (mut pv, mut gb) = (vec![V::zero(); size], vec![0u8; size]);
@@ -259,7 +219,6 @@ fn grid_moments(
                     acc[p * size + i] = acc[p * size + i].add(lin[p * bw + b].reduced());
                 }
             }
-            grid_prof::add(prof, [0, 0, 0, grid_prof::t(prof) - te]);
             (0..np * size).map(|i| hi[i / size][h] * acc[i].get()).collect::<Vec<K>>()
         })
         .reduce(
@@ -284,7 +243,7 @@ fn grid_moments(
             }
         }
         for p in 0..np {
-            let v = crate::eq::hole_mass(&hi[p], hole.clone()) * value[p];
+            let v = crate::sumcheck::tail::hole_mass(&hi[p], hole.clone()) * value[p];
             for &i in &grid.binary {
                 moments[p * size + i] += v;
             }
@@ -361,7 +320,6 @@ pub(super) fn grid_rounds<P: ProverTr + ?Sized>(
     let grid = crate::spartan::kernels::Grid::new(l);
     let size = grid.points();
     let moments = grid_moments(planes, layout, sources, &slot_info, ng, points, &grid, tail);
-    grid_prof::dump();
     let (mut claims, mut pis) = (claim_p.to_vec(), vec![one(); points.len()]);
     let mut rs = Vec::with_capacity(l);
     for k in 0..l {

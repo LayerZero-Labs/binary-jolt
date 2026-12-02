@@ -12,9 +12,7 @@
 //!   count (u64 LE) then each range's start and end (u64 LE, ascending); `bitmap` has one bit per guest slot j < J_G
 //!   (pc_A = code_base + 2j, J9.1), bit j at byte j >> 3, bit j & 7, set iff code_base + 2j is a start, in ⌈J_G/8⌉
 //!   bytes. Starts at odd addresses have no bit (no guest fetch reaches an odd PC).
-//!
-//! TODO(J9.2, J2F): read the merged ranges from J2F's `Image` API when it lands and keep [`starts_from_elf`] as the
-//! differential oracle.
+
 
 use crate::jolt_eei::image::{Image, Section};
 use crate::jolt_eei::layout::RAM_START;

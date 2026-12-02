@@ -43,7 +43,7 @@ impl Mask {
         self.bound(r).at(0)
     }
 
-    /// The prefix form (J6.5, J4a-p): F~(r ‖ h) for the low coordinates bound at r and the free ones h (an integer
+    /// The prefix form (J6.5): F~(r ‖ h) for the low coordinates bound at r and the free ones h (an integer
     /// below 2^(L - len(r)), low bit first). [a, b) has the MLE LT_b + LT_a, and LT_c(r ‖ h) = [h < c_hi] +
     /// [h = c_hi] LT_{c_lo}(r) with c_hi = c >> len(r) and c_lo = c mod 2^len(r): the high part decides unless it is
     /// equal (also for c = 2^L, where LT_c = 1). O(len(r)·m) here, then O(m) per h.

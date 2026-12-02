@@ -1,4 +1,4 @@
-//! The prover's rayon pools: worker stacks of [`WORKER_STACK_BYTES`] (G5: rare rayon worker stack overflows at
+//! The prover's rayon pools: worker stacks of [`WORKER_STACK_BYTES`] (rare rayon worker stack overflows at
 //! n = 27, about 1 in 13 runs).
 //!
 //! Rayon's workers get 2 MiB stacks by default. A worker blocked in `join` runs stolen jobs on its own stack, and a
@@ -12,9 +12,9 @@
 //! depend on the pools.
 //!
 //! What runs on the prover's pool ([`pool`], workers `binary-jolt-prover-N`), each entry point through [`install`]:
-//! - [`crate::prover::e2e::prove_owned`] (so [`crate::prover::e2e::prove`]) and
+//! - [`crate::prover::e2e::prove`] and
 //!   [`crate::prover::e2e::verify_unadmitted`] (so [`crate::prover::e2e::verify`]);
-//! - the I1 path before the proof: [`crate::prover::assemble::Preprocessed`]'s `full` and `committed` (the program
+//! - the assembly before the proof: [`crate::prover::assemble::Preprocessed`]'s `full` and `committed` (the program
 //!   key) and its assembly of the parts (the honest run, the planes; `parts_from_elf*` run through it),
 //!   [`crate::prover::keygen::program_key_committed`] (C_P), [`crate::prover::slots::precommit`] (C_T), and the backends' key
 //!   generation (`Pcs::prover_key` and `verifier_key` of Akita and grouped Akita; WHIR's and flock's keys copy their

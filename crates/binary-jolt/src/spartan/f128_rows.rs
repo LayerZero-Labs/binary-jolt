@@ -4,14 +4,15 @@
 
 use super::{f128_row_vars, kernels::TASK_BITS};
 use crate::circuit::Circuit;
-use crate::eq::{eq_table, eq_table_par, hole_blocks, hole_mass, Acc, ByteTables, Hole};
+use crate::eq::{eq_table, eq_table_par, ByteTables};
+use crate::field::WordAcc;
+use crate::sumcheck::tail::{hole_blocks, hole_mass, Hole};
 use crate::protocol::*;
 use crate::simd::{mul, Mul, Wide};
 #[cfg(not(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq")))]
 use crate::simd::V;
 use crate::sumcheck::fold_in_place;
 use crate::witness::{transpose64, Planes};
-use jolt_algebra::Accumulator;
 use rayon::prelude::*;
 use std::ops::Range;
 
@@ -174,7 +175,7 @@ struct Buckets {
     keys: Vec<u64>,
     slots: Vec<usize>,
     patterns: Vec<u64>,
-    acc: Vec<Acc>,
+    acc: Vec<WordAcc>,
 }
 
 impl Buckets {
@@ -185,7 +186,7 @@ impl Buckets {
     }
 
     #[inline]
-    fn get(&mut self, p: u64) -> &mut [Acc] {
+    fn get(&mut self, p: u64) -> &mut [WordAcc] {
         let mask = self.keys.len() - 1;
         let mut i = (p.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 40) as usize & mask;
         let s = loop {
@@ -196,7 +197,7 @@ impl Buckets {
                 self.keys[i] = p;
                 self.slots[i] = self.patterns.len();
                 self.patterns.push(p);
-                self.acc.resize(self.acc.len() + self.rows, Acc::default());
+                self.acc.resize(self.acc.len() + self.rows, WordAcc::default());
                 if 2 * self.patterns.len() > self.keys.len() {
                     self.grow();
                 }
@@ -240,7 +241,7 @@ pub(super) fn f128_moments(rows: &F128Rows, planes: &Planes, tau_u: &[K], tail: 
         .filter(|(h, _)| !hole.contains(h))
         .map(|(h, &eh)| {
             let mut buckets = Buckets::new(r);
-            let mut lacc = vec![Acc::default(); r];
+            let mut lacc = vec![WordAcc::default(); r];
             let (mut words, mut g) = (vec![[0u64; 64]; rows.slots.len()], [0u64; 64]);
             let mut buf = planes.buf();
             for c in 0..chunks {
@@ -360,7 +361,7 @@ pub(super) fn f128_bound(rows: &F128Rows, planes: &Planes, r_128: &[K], rest: &[
         for t in 0..64 {
             ac[t] = guard_tabs.sum_bits(&[g[t]]);
             // Unreduced word products, one reduction per side; zero words add nothing.
-            let (mut ab, mut acx) = (Acc::default(), Acc::default());
+            let (mut ab, mut acx) = (WordAcc::default(), WordAcc::default());
             for (&ej, lane) in e.iter().zip(&rows.b) {
                 let w = lane.get(words, t);
                 if w != 0 {
@@ -498,7 +499,7 @@ impl F128Cycle {
         let m = 2 * e_lo.len();
         let h = self.t[0].len() / 2;
         for s in self.spare.iter_mut() {
-            crate::eq::reuse(s, h);
+            crate::pool::fit(s, h);
         }
         let hb = self.skip_blocks(m);
         let rm = Mul::new(r);

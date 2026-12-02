@@ -52,7 +52,7 @@ impl ProverInputs {
         }
     }
 
-    /// G, the trace slot's packed bits, moved out for `e2e::prove_owned`, which frees it at the opening (M3); the
+    /// G, the trace slot's packed bits, moved out for `e2e::prove`, which frees it at the opening; the
     /// witness's `slots.words` is then empty, and Mosaic refuses to read it.
     pub fn take_g(&mut self) -> Vec<u128> {
         std::mem::take(&mut self.slots_w.words)
@@ -94,6 +94,5 @@ pub fn guest_parts<B: crate::pcs::Pcs>(
     dir: &std::path::Path, fixture: Option<&std::path::Path>,
 ) -> crate::pcs::Result<ProverInputs> {
     let (elf, config, input) = load_guest(dir, fixture)?;
-    let opts = super::assemble::PartsOptions { j2_digest: false };
-    Ok(super::assemble::parts_from_elf_with::<B>(&elf, config, &input, STANDARD_PROVIDERS, opts)?.0)
+    Ok(super::assemble::parts_from_elf::<B>(&elf, config, &input, STANDARD_PROVIDERS)?.0)
 }

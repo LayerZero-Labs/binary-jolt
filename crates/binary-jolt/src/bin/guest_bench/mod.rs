@@ -102,7 +102,7 @@ impl WithBackend for Bench {
                 let g = parts.take_g();
                 let start = Instant::now();
                 let proof =
-                    e2e::prove_owned::<B>(pk, &parts.public(), &parts.witness(), g, vec![])?;
+                    e2e::prove::<B>(pk, &parts.public(), &parts.witness(), g, vec![])?.0;
                 let prove_ms = start.elapsed().as_millis();
                 let start = Instant::now();
                 e2e::verify_unadmitted::<B>(vk, &parts.public(), None, &proof)?;

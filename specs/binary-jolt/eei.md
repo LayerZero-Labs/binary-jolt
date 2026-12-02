@@ -387,7 +387,7 @@ prover and verifier check before anything is proved.
 ## The Jolt EEI
 
 The [guest protocol](jolt.md) uses Jolt's tracer at the pin
-`44a878f0`, stated in [J5](jolt/J5-eei.md) with J2's executor (`crates/binary-jolt/src/jolt_eei/`) as the
+`44a878f0`, stated in [J5](jolt/J5-eei.md) with the tracer itself (`crates/binary-jolt/src/jolt_eei/reference.rs`) as the
 executable semantics; this section is its refinement argument. Section numbers J2-J14 are those of
 [Jolt compatibility](jolt.md).
 
@@ -446,5 +446,6 @@ for a sequence, the template lemma gives σ_{i+1} at the sequence's exit. By 2 t
 tracer's halting step, which changes nothing, so the final state is the halt state, and 10 gives the I/O words; the
 panic flag equals p by J5.7. ∎
 
-**Honest machine.** J2's `Machine::step` is the reference for every Jolt step; the Jolt witness generator must
-produce, on every J2 corpus run, the projection J2's state hash commits to (J5.9).
+**Honest machine.** The tracer's `Cpu::tick` is the reference for every Jolt step; the Jolt witness generator must
+produce, on every corpus run, the tracer's PC, registers x1..x39 and stored doublewords at every instruction boundary
+(J5.9).

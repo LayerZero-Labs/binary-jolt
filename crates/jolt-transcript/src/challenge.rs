@@ -15,7 +15,7 @@
 //! A protocol's session/version must bind the field, message lengths, and codec
 //! rules; changing any of these changes the Fiat-Shamir decoding map.
 
-#[cfg(any(feature = "solinas", feature = "bn254", feature = "binary"))]
+#[cfg(any(feature = "solinas", feature = "binary"))]
 use jolt_field::CanonicalEncoding;
 #[cfg(feature = "solinas")]
 use jolt_field::{
@@ -23,8 +23,6 @@ use jolt_field::{
     Prime30Offset35, Prime31Offset19, Prime32Offset99, Prime40Offset195, Prime48Offset59,
     Prime56Offset27, Prime64Offset59, PseudoMersenne,
 };
-#[cfg(feature = "bn254")]
-use jolt_field::{Fq, Fr};
 #[cfg(feature = "binary")]
 use jolt_field::{F128, F192, F64, F8};
 #[cfg(feature = "transcript-keccak")]
@@ -33,8 +31,6 @@ use spongefish::{DuplexSpongeInterface, VerificationError};
 
 #[cfg(any(feature = "solinas", feature = "binary"))]
 use crate::codec::WORD_BYTES;
-#[cfg(feature = "transcript-blake2b")]
-use crate::Blake2b512;
 use crate::ChallengeSetSize;
 
 use sealed::Sealed;
@@ -79,17 +75,6 @@ mod sealed {
 /// and it runs out only if the smaller pool does. The extra candidate only
 /// adds rejection reserve.
 ///
-/// # BN254 (`bn254`)
-///
-/// `Fr` and `Fq` reduce each consecutive 56-byte little-endian chunk
-/// independently, whatever the message length. For M = 2^448 and
-/// r = M mod p, reduction has exact conventional TV
-/// δ = r(p-r)/(pM) ≤ p/(4M) < 2^254 / 2^450 = 2^-196, since r(p-r) ≤ p²/4.
-/// For len independent reductions, TV ≤ len·δ. The [`MAX_CHALLENGE_BYTES`]
-/// cap allows at most 299,593 < 2^19 elements, so the whole message has
-/// TV < 2^-177, within the 2^-161 budget; the width would meet the budget up
-/// to 2^35 elements.
-///
 /// # Binary fields (`binary`)
 ///
 /// `F8`, `F64`, `F128`, and `F192` decode consecutive `NUM_BYTES` chunks with
@@ -129,9 +114,6 @@ pub trait ChallengeCodec: Sized + Sealed {
 /// security. Field challenges are decoded from raw squeezed bytes, so the
 /// codecs' TV bounds hold only on such a sponge.
 ///
-/// `PoseidonSponge` is not one: each block it squeezes is the little-endian
-/// encoding of a BN254 scalar, whose top bits are far from uniform.
-///
 /// It is public because it bounds the sponge of the public
 /// `FieldTranscript<F>` implementations. Callers name it only as that bound
 /// and cannot implement it.
@@ -141,10 +123,6 @@ pub trait UniformBytes: DuplexSpongeInterface<U = u8> + Sealed {}
 impl Sealed for Keccak {}
 #[cfg(feature = "transcript-keccak")]
 impl UniformBytes for Keccak {}
-#[cfg(feature = "transcript-blake2b")]
-impl Sealed for Blake2b512 {}
-#[cfg(feature = "transcript-blake2b")]
-impl UniformBytes for Blake2b512 {}
 
 /// Largest challenge message, in squeezed bytes. Larger requests are rejected
 /// before touching the sponge, so a length taken from the input cannot make
@@ -290,40 +268,6 @@ extension_codec!(Ext2, 2);
 extension_codec!(FpExt4, 4);
 #[cfg(feature = "solinas")]
 extension_codec!(FpExt8, 8);
-
-/// Bytes per BN254 element in every message: seven words.
-#[cfg(feature = "bn254")]
-const BN254_ELEMENT_BYTES: usize = 56;
-
-#[cfg(feature = "bn254")]
-macro_rules! reduction_codec {
-    ($($field:ident),+ $(,)?) => {$(
-        impl Sealed for $field {}
-
-        impl ChallengeCodec for $field {
-            const CHALLENGE_SET_SIZE: ChallengeSetSize =
-                ChallengeSetSize::from_limbs(<Self as CanonicalEncoding>::CHALLENGE_SET_LIMBS);
-
-            fn challenge_bytes(len: usize) -> Option<usize> {
-                len.checked_mul(BN254_ELEMENT_BYTES)
-            }
-
-            fn decode_challenges(bytes: &[u8], len: usize) -> Option<Vec<Self>> {
-                if bytes.len() != Self::challenge_bytes(len)? {
-                    return None;
-                }
-                let mut result = Vec::with_capacity(len);
-                for chunk in bytes.chunks_exact(BN254_ELEMENT_BYTES) {
-                    result.push(Self::from_bytes_le_reduced(chunk));
-                }
-                Some(result)
-            }
-        }
-    )+};
-}
-
-#[cfg(feature = "bn254")]
-reduction_codec!(Fr, Fq);
 
 // F8/F64/F128 checked decoding wraps the entire little-endian integer;
 // F192 checked decoding accepts every 24-byte tuple of three F64 coordinates.

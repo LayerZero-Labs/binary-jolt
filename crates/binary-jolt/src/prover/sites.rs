@@ -152,7 +152,7 @@ impl Case {
 }
 
 /// The words of a sumcheck round's message before its draw: the compressed round polynomial, `degree` words, over K
-/// (`protocol::verify_round`: c0, c2, …, cd) and over F_p alike (`fpcheck::verify` reads `sys.degree() + 1` words for a
+/// (`protocol::verify_round`: c0, c2, …, cd) and over F_p alike (`fpcheck::verify` reads `design_a::DEGREE + 1` words for a
 /// round of degree `sys.degree() + 1`: the eq factor raises the constraint's degree by one, and `compressed_eval`
 /// recovers c1); `None` for a site that is not a round.
 pub fn round_words(s: &Site) -> Option<usize> {
@@ -385,7 +385,7 @@ mod tests {
         }
         let log_n = 4;
         let mut tr = Recorder::new(Zeros);
-        let _ = crate::fpcheck::verify(&mut tr, &crate::fpcheck::design_a::DesignA::new(), log_n);
+        let _ = crate::fpcheck::verify(&mut tr, log_n);
         let (_, draws) = tr.into_parts();
         let round = Site {
             index: 0,

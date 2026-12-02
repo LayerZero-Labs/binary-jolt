@@ -8,7 +8,7 @@
 //! Trees B.
 //!
 //! The prover reads the run's register ports (ra1 | ra2 << 8 | wa << 16 per cycle, 7-bit cells: J3.1's 128) and
-//! Inc_reg from J4x's `TraceJ` (`ports`, `inc_reg`), the same columns the RV64IMAC protocol's `TraceColumns` gives the historical RV64IMAC protocol.
+//! Inc_reg from `TraceJ` (`ports`, `inc_reg`), the same columns the RV64IMAC protocol's `TraceColumns` gives the historical RV64IMAC protocol.
 
 use crate::protocol::{Claim, Error, Poly, Result, Segment};
 use crate::twist::register;

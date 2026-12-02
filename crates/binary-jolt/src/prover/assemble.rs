@@ -10,7 +10,7 @@ use super::keygen::{program_key, program_key_committed, program_record_with, run
 use super::params::{Backend, ProgramKey, ProgramMode, ProgramRecord, ProofParams};
 use super::program_slot::{image_and_ram_w, CommittedProgram, ProgramPublic, ProgramWitness};
 use super::table::TableJ;
-use super::ram::{window, RamPublic, RamWitness};
+use super::ram::{RamPublic, RamWitness};
 use super::slots::{SlotLayout, SlotWitness};
 use super::templates::TemplateProvider;
 use super::inputs::ProverInputs;
@@ -28,21 +28,6 @@ fn s<E: std::fmt::Debug>(what: &'static str) -> impl Fn(E) -> String {
     move |e| format!("{what}: {e:?}")
 }
 
-/// How the parts are assembled, beyond the program and its input.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PartsOptions {
-    /// J2's trace digest of the honest run (`RunFacts::digest`): a check against J2, which no proof reads. On by
-    /// default (the corpus, W1 and gate drivers compare it, `digest_match_j2`); off is the explicit choice of a timed
-    /// proving path (P1), whose facts then carry no digest.
-    pub j2_digest: bool,
-}
-
-impl Default for PartsOptions {
-    fn default() -> Self {
-        PartsOptions { j2_digest: true }
-    }
-}
-
 /// The Jolt parts of `elf` run on `fixture` (full mode, no trusted advice), with `providers`' templates, under
 /// backend `B` (its Jolt byte in the parameter set), and the facts of the honest run (its cycles are freed).
 pub fn parts_from_elf<B: Pcs>(
@@ -51,18 +36,7 @@ pub fn parts_from_elf<B: Pcs>(
     fixture: &Fixture,
     providers: &[&dyn TemplateProvider],
 ) -> Result<(ProverInputs, RunFacts), String> {
-    parts_from_elf_with::<B>(elf, config, fixture, providers, PartsOptions::default())
-}
-
-/// [`parts_from_elf`] with `opts`.
-pub fn parts_from_elf_with<B: Pcs>(
-    elf: &[u8],
-    config: MemConfig,
-    fixture: &Fixture,
-    providers: &[&dyn TemplateProvider],
-    opts: PartsOptions,
-) -> Result<(ProverInputs, RunFacts), String> {
-    let (parts, facts, _) = Preprocessed::<B>::full(elf, config, providers)?.parts(fixture, opts)?;
+    let (parts, facts, _) = Preprocessed::<B>::full(elf, config, providers)?.parts(fixture)?;
     Ok((parts, facts))
 }
 
@@ -75,11 +49,11 @@ pub fn parts_and_run_from_elf<B: Pcs>(
     fixture: &Fixture,
     providers: &[&dyn TemplateProvider],
 ) -> Result<(ProverInputs, RunFacts, RunJ), String> {
-    let (parts, facts, run, _) = Preprocessed::<B>::full(elf, config, providers)?.assemble(fixture, true, PartsOptions::default())?;
+    let (parts, facts, run, _) = Preprocessed::<B>::full(elf, config, providers)?.assemble(fixture, true)?;
     Ok((parts, facts, run.ok_or("the run was not kept")?))
 }
 
-/// [`parts_from_elf`] in committed-program mode (J9.3 mode 1; J4b2's I1-02): the key with C_P under `B` (key
+/// [`parts_from_elf`] in committed-program mode (J9.3 mode 1): the key with C_P under `B` (key
 /// generation in `env`, [`program_key_committed`]), the program part's committed term (u_q sent, Prog's claims on the
 /// program slot), the witness's Prog, and the program slot first in the layout with Prog's carriers at its committed
 /// size. Also returns the facts of the honest run (its cycles are freed) and the committed program, whose
@@ -91,26 +65,14 @@ pub fn parts_from_elf_committed<B: Pcs>(
     providers: &[&dyn TemplateProvider],
     env: &crate::pcs::KeyEnv,
 ) -> Result<(ProverInputs, RunFacts, CommittedProgram<B>), String> {
-    parts_from_elf_committed_with::<B>(elf, config, fixture, providers, env, PartsOptions::default())
-}
-
-/// [`parts_from_elf_committed`] with `opts`.
-pub fn parts_from_elf_committed_with<B: Pcs>(
-    elf: &[u8],
-    config: MemConfig,
-    fixture: &Fixture,
-    providers: &[&dyn TemplateProvider],
-    env: &crate::pcs::KeyEnv,
-    opts: PartsOptions,
-) -> Result<(ProverInputs, RunFacts, CommittedProgram<B>), String> {
-    let (parts, facts, committed) = Preprocessed::<B>::committed(elf, config, providers, env)?.parts(fixture, opts)?;
+    let (parts, facts, committed) = Preprocessed::<B>::committed(elf, config, providers, env)?.parts(fixture)?;
     Ok((parts, facts, committed.ok_or("committed mode without its committed program")?))
 }
 
 /// A program's preprocessing, once per program and before any input: its record, its key and its table, with C_P
 /// under `B` in committed mode ([`program_key_committed`]). [`Preprocessed::parts`] then assembles the parts of a run;
 /// [`parts_from_elf`] and [`parts_from_elf_committed`] are the two in turn, and a driver that times the preprocessing
-/// apart from the run calls them itself (P1). No proof reads how the parts were reached.
+/// apart from the run calls them itself. No proof reads how the parts were reached.
 pub struct Preprocessed<B: Pcs> {
     record: ProgramRecord,
     key: ProgramKey,
@@ -130,7 +92,7 @@ impl<B: Pcs> Preprocessed<B> {
         })
     }
 
-    /// Committed-program mode (J9.3 mode 1; J4b2's I1-02): the key with C_P under `B`, key generation in `env`.
+    /// Committed-program mode (J9.3 mode 1): the key with C_P under `B`, key generation in `env`.
     pub fn committed(elf: &[u8], config: MemConfig, providers: &[&dyn TemplateProvider], env: &crate::pcs::KeyEnv) -> Result<Self, String> {
         // On the prover's rayon pool ([`crate::workers`]): the program record and the key with C_P.
         crate::workers::install("prover::assemble::Preprocessed::committed", || {
@@ -143,16 +105,16 @@ impl<B: Pcs> Preprocessed<B> {
 
     /// The parts of the program's run on `fixture`, the run's facts and, in committed mode, the committed program,
     /// whose precommitment is the program slot's entry of `e2e::prove`'s list.
-    pub fn parts(self, fixture: &Fixture, opts: PartsOptions) -> Result<(ProverInputs, RunFacts, Option<CommittedProgram<B>>), String> {
-        let (parts, facts, _, committed) = self.assemble(fixture, false, opts)?;
+    pub fn parts(self, fixture: &Fixture) -> Result<(ProverInputs, RunFacts, Option<CommittedProgram<B>>), String> {
+        let (parts, facts, _, committed) = self.assemble(fixture, false)?;
         Ok((parts, facts, committed))
     }
 
-    fn assemble(self, fixture: &Fixture, stored: bool, opts: PartsOptions) -> Result<(ProverInputs, RunFacts, Option<RunJ>, Option<CommittedProgram<B>>), String> {
+    fn assemble(self, fixture: &Fixture, stored: bool) -> Result<(ProverInputs, RunFacts, Option<RunJ>, Option<CommittedProgram<B>>), String> {
         // On the prover's rayon pool ([`crate::workers`]): the honest run and the planes.
         crate::workers::install("prover::assemble::Preprocessed::assemble", || {
             let Preprocessed { record, key, table, committed } = self;
-            let (parts, facts, run) = parts_of::<B>(&record, key, table, fixture, committed.as_ref(), stored, opts)?;
+            let (parts, facts, run) = parts_of::<B>(&record, key, table, fixture, committed.as_ref(), stored)?;
             Ok((parts, facts, run, committed))
         })
     }
@@ -169,33 +131,21 @@ fn parts_of<B: Pcs>(
     fixture: &Fixture,
     committed: Option<&CommittedProgram<B>>,
     stored: bool,
-    opts: PartsOptions,
 ) -> Result<(ProverInputs, RunFacts, Option<RunJ>), String> {
-    let backend = Backend::of(B::ID).ok_or("the backend has no Jolt byte")?;
+    let backend = Backend::of(B::ID);
     let layout = &record.layout;
     let text = (record.image.text_start, record.image.text_end);
-    let (l_lo, largest_window) = window::Window::largest(layout, text).map_err(s("L bounds"))?;
-    let l_hi = largest_window.l;
-    let setup = Setup {
-        entry: record.image.entry,
-        loaded: &record.image.loaded,
-        text,
-        layout,
-        w_pc: table.w_pc(),
-        ops: table.ops,
-        n_range: (crate::pcs::N_MIN, key.n_max as usize),
-        l_range: (l_lo, l_hi),
-    };
+    let (setup, largest_window) = Setup::of(record, &table, key.n_max).map_err(s("L bounds"))?;
     let regions = |panic| super::ram::masks::Masks::new(&largest_window, panic);
-    // Measurement scopes (`crate::measure`, I1-20; nothing when off): the witness's phases, by time and memory.
+    // Measurement scopes (`crate::measure`; nothing when off): the witness's phases, by time and memory.
     let m = crate::measure::scope("parts.honest_run", None);
     let mut trace = super::guest_trace::GuestTrace::generate(record, fixture, &table, 1usize << key.n_max)?;
-    let (mut facts, run) = if stored {
+    let (facts, run) = if stored {
         let (facts, run) = super::honest::collect_run(&setup, &table, regions, fixture, Some(&mut trace.reader()?)).map_err(s("honest run"))?;
         (facts, Some(run))
     } else {
-        // The first pass: the facts only (J2's digest, if asked for, is the witness pass's).
-        (run_with_trace(&setup, &table, regions, fixture, false, Some(&mut trace.reader()?), |_| {}).map_err(s("honest run"))?, None)
+        // The first pass: the facts only.
+        (run_with_trace(&setup, &table, regions, fixture, Some(&mut trace.reader()?), |_| {}).map_err(s("honest run"))?, None)
     };
     m.end(None);
     trace.check_outcome(&facts)?;
@@ -211,8 +161,7 @@ fn parts_of<B: Pcs>(
     let circuits = CircuitsJ::new(facts.n, facts.l_ram, table.w_pc(), table.ops).map_err(s("circuits"))?;
     let ram = RamPublic::new(layout, text, facts.l_ram, &statement).map_err(s("RAM public"))?;
     let entry = entry_ram(&record.image.loaded, layout, &fixture.input, &fixture.trusted_advice, &fixture.untrusted_advice, facts.l_ram);
-    // G5 M4 builds the CPU, M and RAM witnesses in one pass (the second run), so I1-20's parts.cpu_witness,
-    // parts.m_witness and parts.ram_witness are one scope.
+    // The CPU, M and RAM witnesses are built in one pass (the second run), so they share one scope.
     let m = crate::measure::scope("parts.witness", None);
     let RunWitness { cpu, mplanes, tau, ram_w } = match &run {
         Some(run) => RunWitness::of_cycles(&circuits, &table, &run.cycles, facts.l, &entry)?,
@@ -220,13 +169,11 @@ fn parts_of<B: Pcs>(
             // Replay the recorded guest trace into the sized witness builder.
             let built = RunWitnessBuilder::new(&circuits, &table, facts.n, facts.l);
             let mut replay = trace.reader()?;
-            let (again, built) = pipelined(built, |sink| run_with_trace(&setup, &table, regions, fixture, opts.j2_digest, Some(&mut replay), sink));
-            let mut again = again.map_err(s("honest run (witness pass)"))?;
-            let digest = again.digest.take();
+            let (again, built) = pipelined(built, |sink| run_with_trace(&setup, &table, regions, fixture, Some(&mut replay), sink));
+            let again = again.map_err(s("honest run (witness pass)"))?;
             if again != facts {
                 return Err(format!("the witness pass's run differs from the first: {again:?}, not {facts:?}"));
             }
-            facts.digest = digest;
             built.finish(&entry)?
         }
     };
@@ -268,7 +215,7 @@ fn parts_of<B: Pcs>(
         },
         slots_w: SlotWitness { words: Vec::new(), program: None, trusted: None },
     };
-    // G packed in GLayout::new's order (J4m's `SlotWitness::for_program`); no U without untrusted advice.
+    // G packed in GLayout::new's order (`SlotWitness::for_program`); no U without untrusted advice.
     let u: Option<Vec<u64>> = match parts.statement.d_u {
         Some(d) => Some(
             super::advice::UntrustedAdvice::new(&fixture.untrusted_advice, d).map_err(s("untrusted advice"))?.words().to_vec(),
@@ -315,7 +262,7 @@ const HANDOFF: usize = 1 << 14;
 const EXECUTOR_STACK_BYTES: usize = crate::workers::WORKER_STACK_BYTES;
 const IN_FLIGHT: usize = 2 * BLOCK / HANDOFF;
 
-/// The witness pass pipelined (P1): `run`, the executor (which uses no rayon), executes on a scoped std thread, off
+/// The witness pass pipelined: `run`, the executor (which uses no rayon), executes on a scoped std thread, off
 /// every rayon pool, and its sink hands the cycles, [`HANDOFF`] at a time, to `built` on the calling thread, which
 /// pushes them and flushes its blocks (rayon joins on the caller's pool, the prover's pool under `workers::install`).
 /// The builder waits only on that channel, fed by a thread outside the pool, so nothing on a pool waits on work queued
@@ -354,9 +301,9 @@ fn pipelined<'a, T: FetchTable + ?Sized + Sync, E: Send>(
     })
 }
 
-/// [`RunWitness::of_cycles`] as the run streams (G5's M4), without the run: each cycle's M-row bookkeeping as it
+/// [`RunWitness::of_cycles`] as the run streams, without the run: each cycle's M-row bookkeeping as it
 /// arrives; the planes ([`DenseBuilder`], each 64-cycle chunk filled as `witness::generate` fills it) and the trace and
-/// RAM columns a block of cycles at a time, in parallel (P1); mcov's bit at T − 1 (the M table's padding parity) and
+/// RAM columns a block of cycles at a time, in parallel; mcov's bit at T − 1 (the M table's padding parity) and
 /// the M table at the end, from the M cycles kept (the rows read nothing else of the run). The same parts as from the
 /// stored run.
 struct RunWitnessBuilder<'a, T: FetchTable + ?Sized> {
@@ -468,10 +415,10 @@ impl<'a, T: FetchTable + ?Sized> RunWitnessBuilder<'a, T> {
     }
 
     /// The block into the planes (its chunks, with their mcov words) and into the trace and RAM columns (TraceJ::new's
-    /// and ram_witness's per-cycle values at the block's indices), all in parallel (P1).
+    /// and ram_witness's per-cycle values at the block's indices), all in parallel.
     fn flush(&mut self) {
         let first = self.seen - self.block.len();
-        debug_assert!(first % 64 == 0 && self.block.len() % 64 == 0, "blocks of whole chunks");
+        debug_assert!(first.is_multiple_of(64) && self.block.len().is_multiple_of(64), "blocks of whole chunks");
         let r = first..first + self.block.len();
         let block = &self.block;
         let mcov = &self.mcov[first / 64..(first + block.len()) / 64];
@@ -536,7 +483,7 @@ pub fn m_table(circuits: &CircuitsJ, cpu: &Planes, cycles: &[CycleJ], l: usize) 
     m_table_of(circuits, cpu, l, tau, mcov, |_, t| cycles[t])
 }
 
-/// The M table of τ and mcov ([`m_rows`]'s), its row j from `cycle(j, τ(j))`, the cycle at τ(j) (G5's M4: the
+/// The M table of τ and mcov ([`m_rows`]'s), its row j from `cycle(j, τ(j))`, the cycle at τ(j) (the
 /// streamed witness keeps the M cycles only).
 fn m_table_of(circuits: &CircuitsJ, cpu: &Planes, l: usize, tau: Vec<u32>, mcov: Vec<u64>, cycle: impl Fn(usize, usize) -> CycleJ + Sync) -> Result<MTable, String> {
     use rayon::prelude::*;
@@ -585,7 +532,7 @@ pub fn m_coverage(cycles: &[CycleJ], l: usize) -> Result<Vec<u64>, String> {
     Ok(m_rows(cycles, l)?.1)
 }
 
-/// RAM Twist kind 1's prover columns from the run (J4a's `RamWitness`): ramaddr on an access cycle (0 otherwise),
+/// RAM Twist kind 1's prover columns from the run (`RamWitness`): ramaddr on an access cycle (0 otherwise),
 /// Inc_ram, acc_ld = memory_access·rom.ld and acc_st = memory_access·store (J6.3), and M0's nonzero words at the
 /// entry state.
 pub fn ram_witness(cycles: &[CycleJ], entry: &WindowRam) -> RamWitness {

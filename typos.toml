@@ -1,9 +1,7 @@
 [files]
-# golden_bytes.rs is hex fixture data (byte-encoding pins); hex substrings
-# trigger false positives ("ede", "ba").
+# Patch files are not prose.
 extend-exclude = [
   "patches/*.patch",
-  "crates/jolt-algebra/tests/golden_bytes.rs",
   "**/fuzz/artifacts/**",
   "**/fuzz/corpus/**",
   "**/fuzz/fixtures/**",

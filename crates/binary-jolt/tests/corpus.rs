@@ -3,19 +3,19 @@
 //!
 //! For one corpus entry (a guest directory with `program.elf` and `program.json`, a fixture directory or none; J4h's
 //! manifest format) the driver runs
-//! - J2 (`jolt_eei::Machine`, Jolt's EEI, equal to Jolt's tracer at the pin on J2's corpus): the reference outputs
-//!   and panic flag;
+//! - Jolt's tracer at the pin (`jolt_eei::reference`): the reference outputs and panic flag;
 //! - I1's path, as I1-13's end-to-end tests run it on fibonacci (`prover::e2e`'s tests): `assemble::parts_from_elf`
 //!   (key generation in full mode, the honest run, the parts), C_T through J4m's `slots::precommit` when the fixture
 //!   has a trusted string (the trusted slot before the trace, J10.1), the backend's keys for the parts' slot layout,
 //!   `e2e::prove` and `e2e::verify_unadmitted`;
 //!
-//! and writes one JSON line: `proved` (the proof verifies, J2 halted, and the statement's outputs and panic flag are
-//! J2's), `refused` (a typed refusal before the transcript, with its J14 row), or `failed` (the first failing step: the
-//! parts, C_T, the keys, the prover, the verifier, J2 not halting, or outputs that differ from J2's; with the error),
+//! and writes one JSON line: `proved` (the proof verifies, the tracer halted, and the statement's outputs and panic
+//! flag are the tracer's), `refused` (a typed refusal before the transcript, with its J14 row), or `failed` (the first
+//! failing step: the parts, C_T, the keys, the prover, the verifier, the tracer not halting, or outputs that differ
+//! from the tracer's; with the error),
 //! and n, L, ℓ, d_U, the NARG's size and the times. A panic inside an entry is that entry's `crash`; the run goes on.
-//! The driver's own tests prove a small in-tree guest and inject faults (a reference output or panic flag changed, J2
-//! not halting, a NARG byte flipped), each of which must turn the verified proof into a failure (review F1, F2).
+//! The driver's own tests prove a small in-tree guest and inject faults (a reference output or panic flag changed, the
+//! tracer not halting, a NARG byte flipped), each of which must turn the verified proof into a failure (review F1, F2).
 //!
 //! Driving: `cargo test --release --test corpus -- --ignored --exact corpus`. Without CORPUS_MANIFEST it runs the
 //! committed corpus, Jolt's examples at the Jolt pin (`tests/fixtures/jolt-guests`, one directory per entry with its
@@ -26,21 +26,19 @@
 //! CORPUS_CACHE_PROOFS=k (binary WHIR only): k more proofs of the entry after the first, each from the same
 //! precommitments issued by a keep-mode cache (`prover::slots::PrecommitmentCache::issue`), timed
 //! (`cached_prove_ms`) and verified; their NARG strings must equal the first's.
-use binary_jolt::jolt_eei::inline::Pure;
-use binary_jolt::jolt_eei::machine::{Fault, Machine, TraceDigest};
 use binary_jolt::jolt_eei::{Fixture, Program};
 use binary_jolt::pcs::{Akita, BackendId, KeyEnv, Lifetime, Pcs, Precommitment, Role, SlotSpec};
 use binary_jolt::pcs::{flock::DefaultFlock, hash::DefaultHash};
+use binary_jolt::prover::advice::{d_u_byte, trusted_slot_spec, AdvicePublic, TrustedAdvice};
 use binary_jolt::prover::slots::PrecommitmentCache;
-use binary_jolt::prover::advice::{d_u_byte, trusted_digest, trusted_slot_spec, AdvicePublic, TrustedAdvice};
-use binary_jolt::prover::assemble::{PartsOptions, Preprocessed};
+use binary_jolt::statement_jolt::trusted_advice_digest;
+use binary_jolt::prover::assemble::Preprocessed;
 use binary_jolt::prover::e2e;
 use binary_jolt::prover::program_slot::ProgramSlot;
 use binary_jolt::prover::slots::{committed_log, precommit, SlotLayout, SlotWitness, PROGRAM, TRUSTED};
 use binary_jolt::prover::templates::STANDARD_PROVIDERS;
 use binary_jolt::prover::inputs::ProverInputs;
 use binary_jolt::prover::types::{ProgGroup, PublicJ, SlotPoly, WitnessJ};
-use binary_jolt::prover::RAM_START;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::io::Write;
@@ -96,76 +94,6 @@ fn sha(b: &[u8]) -> String {
     Sha256::digest(b).iter().map(|x| format!("{x:02x}")).collect()
 }
 
-fn hex(d: &TraceDigest) -> String {
-    format!("{:016x}{:016x}", d.0[0], d.0[1])
-}
-
-/// J2's trace digest as Jolt defines it: without J2F's vr40 term (Jolt's instruction temporary; Jolt has none),
-/// rebuilt from J2's per-step effects as `tests/j4x_exec.rs`'s `J2View`: after each step the new PC, x1..x39 that
-/// changed (x32, x33 the reservations, x34..x39 the CSRs), J2's store journal (`Machine::stores`), the tape's appended
-/// bytes and read position.
-struct GuestDigest {
-    digest: TraceDigest,
-    regs: [u64; 39],
-    tape: (usize, usize),
-}
-
-impl GuestDigest {
-    fn regs(m: &Machine) -> [u64; 39] {
-        std::array::from_fn(|i| match i {
-            0..=30 => m.x[i + 1],
-            31 | 32 => m.reservation[i - 31],
-            _ => m.csr[i - 33],
-        })
-    }
-
-    fn new(m: &Machine) -> Self {
-        GuestDigest { digest: TraceDigest::default(), regs: Self::regs(m), tape: (m.advice_tape.len(), m.tape_at) }
-    }
-
-    fn step(&mut self, m: &Machine) {
-        self.digest.absorb(m.pc);
-        let regs = Self::regs(m);
-        for (r, (&a, &b)) in self.regs.iter().zip(&regs).enumerate() {
-            if a != b {
-                self.digest.absorb(TraceDigest::REGISTER | (r + 1) as u64);
-                self.digest.absorb(b);
-            }
-        }
-        self.regs = regs;
-        for &(address, _, after) in &m.stores {
-            self.digest.absorb(TraceDigest::MEMORY);
-            self.digest.absorb(address);
-            self.digest.absorb(after);
-        }
-        if m.advice_tape.len() > self.tape.0 {
-            self.digest.absorb_tape(&m.advice_tape[self.tape.0..]);
-        }
-        if m.tape_at != self.tape.1 {
-            self.digest.absorb(TraceDigest::READ);
-            self.digest.absorb(m.tape_at as u64);
-        }
-        self.tape = (m.advice_tape.len(), m.tape_at);
-    }
-}
-
-/// J2's run as `Machine::run(inlines, max_steps, None)` makes it (without its checkpoints), stepped here for Jolt's
-/// digest: the fault `Machine::run` returns (none when J2 stalled; `Fault::Steps` at the step limit) and the digest.
-fn j2_run(m: &mut Machine, max_steps: u64) -> (Option<Fault>, TraceDigest) {
-    let mut inlines = Pure::default();
-    let mut k1 = GuestDigest::new(m);
-    while !m.stalled {
-        if m.steps >= max_steps {
-            return (Some(Fault::Steps { limit: max_steps }), k1.digest);
-        }
-        if let Err(f) = m.step(&mut inlines) {
-            return (Some(f), k1.digest);
-        }
-        k1.step(m);
-    }
-    (None, k1.digest)
-}
-
 /// The J14 row of a typed refusal inside an error of I1's path (`Refusal { row: "Π7", .. }`), if there is one.
 fn refusal_row(e: &str) -> Option<String> {
     let i = e.find("row: \"")? + 6;
@@ -205,7 +133,7 @@ fn add_trusted<B: Pcs>(parts: &mut ProverInputs, trusted: &[u8], env: &KeyEnv) -
     let (pre, encoding) = precommit::<B>(&trusted_slot_spec(log), &carriers, env).map_err(|e| e.to_string())?;
     // C_T's commitment alone (the advice provider's one-time work), not the statement and witness updates below.
     let precommit_ms = t0.elapsed().as_millis();
-    parts.statement.trusted_advice = Some(trusted_digest(parts.params.backend as u8, &encoding));
+    parts.statement.trusted_advice = Some(trusted_advice_digest(parts.params.backend as u8, &encoding));
     let d_u = d_u_byte(parts.statement.d_u);
     parts.advice = AdvicePublic::new(&parts.key.config, parts.params.l_ram, d_u, true).map_err(|e| e.to_string())?;
     parts.advice_w.trusted = trusted.to_vec();
@@ -222,6 +150,7 @@ fn add_trusted<B: Pcs>(parts: &mut ProverInputs, trusted: &[u8], env: &KeyEnv) -
 /// - the prover with one invalid witness each, everything else honest: `g` (one bit of G's packed words), `u` (one
 ///   byte of the untrusted advice string), `t` (one bit of the trusted slot's carriers under the honest C_T), `prog`
 ///   (one bit of Prog's carriers under the honest C_P); `table` (the unfetched-row table) is in-crate only.
+///
 /// Each row is `rejected` (by the verifier), `refused` (by the prover), `skipped` (not applicable here), or `ACCEPTED`
 /// (a soundness failure: the entry fails).
 struct Negatives<'a, B: Pcs> {
@@ -316,9 +245,9 @@ impl<B: Pcs> Negatives<'_, B> {
         let honest = self.parts.witness();
         let wit = WitnessJ { slots: slots.unwrap_or(honest.slots), advice: advice.unwrap_or(honest.advice), ..honest };
         let public = self.parts.public();
-        match e2e::prove::<B>(self.pk, &public, &wit, pre) {
+        match e2e::prove::<B>(self.pk, &public, &wit, wit.slots.words.clone(), pre) {
             Err(e) => json!({"what": what, "result": "refused", "why": short(&e.to_string())}),
-            Ok(bad) => verdict(what, e2e::verify_unadmitted::<B>(self.vk, &public, self.c_t, &bad).map_err(|e| e.to_string())),
+            Ok((bad, _)) => verdict(what, e2e::verify_unadmitted::<B>(self.vk, &public, self.c_t, &bad).map_err(|e| e.to_string())),
         }
     }
 
@@ -376,7 +305,7 @@ impl<B: Pcs> Negatives<'_, B> {
             match other_c_t::<B>(parts, &trusted, self.env) {
                 Ok(other) => {
                     let mut st = parts.statement.clone();
-                    st.trusted_advice = Some(trusted_digest(parts.params.backend as u8, &other));
+                    st.trusted_advice = Some(trusted_advice_digest(parts.params.backend as u8, &other));
                     rows.push(self.verify("another trusted string's C_T (its digest in the statement)", &PublicJ { statement: &st, ..parts.public() }, Some(&other), narg));
                 }
                 Err(e) => rows.push(json!({"what": "another trusted string's C_T", "result": "error", "why": e})),
@@ -438,12 +367,12 @@ fn short(e: &str) -> String {
 /// runs with none.
 #[derive(Clone, Copy, Default)]
 struct Faults {
-    /// J2's first output byte flipped: the reference no longer matches the statement's outputs.
-    j2_output: bool,
-    /// J2's panic flag flipped.
-    j2_panic: bool,
-    /// J2 reported as not halted.
-    j2_fault: bool,
+    /// The tracer's first output byte flipped: the reference no longer matches the statement's outputs.
+    tracer_output: bool,
+    /// The tracer's panic flag flipped.
+    tracer_panic: bool,
+    /// The tracer reported as not halted.
+    tracer_fault: bool,
     /// One byte of the NARG flipped before the verifier reads it.
     narg: bool,
 }
@@ -485,30 +414,29 @@ fn drive_with<B: CorpusPcs>(name: &str, guest: &Path, fixture_dir: Option<&Path>
     doc["advice"] = json!({"trusted": fixture.trusted_advice.len(), "untrusted": fixture.untrusted_advice.len(),
                            "tape": fixture.advice_tape.as_ref().map(|t| t.len())});
 
-    // J2's run (as `Machine::run`, without its checkpoints): the reference outputs and panic flag, whether it halted
-    // (review F2: a J2 that refuses or faults is no reference), its steps, its trace digest and Jolt's (without the
-    // vr40 term), which I1's run must equal. Only these facts are kept.
-    let (mut j2_out, mut j2_panic, mut j2_halted, j2_trace) = match program.machine(&fixture) {
+    // The tracer's run: the reference outputs and panic flag, whether it halted (review F2: a tracer that refuses
+    // or faults is no reference) and its steps, which I1's run must equal. Only these facts are kept.
+    let (mut tracer_out, mut tracer_panic, mut tracer_halted, tracer_steps) = match program.reference(&fixture) {
         Ok(mut m) => {
-            let (end, k1) = j2_run(&mut m, 1 << 36);
-            let halted = end.is_none() && m.stalled;
-            doc["j2"] = json!({"steps": m.steps, "halted": halted, "fault": end.as_ref().map(|f| format!("{f:?}")), "panic": m.device.panic,
-                               "outputs_sha256": sha(&m.device.outputs), "digest": hex(&m.digest), "digest_kind1": hex(&k1)});
-            (m.device.outputs.clone(), m.device.panic, halted, Some((m.steps, k1)))
+            let end = m.run(1 << 36);
+            let halted = end == Ok(true);
+            doc["tracer"] = json!({"steps": m.steps, "halted": halted, "fault": end.err().map(|f| f.to_string()), "panic": m.panicked(),
+                                   "outputs_sha256": sha(m.outputs())});
+            (m.outputs().to_vec(), m.panicked(), halted, Some(m.steps))
         }
         Err(e) => {
-            doc["j2"] = json!({"refused": e, "halted": false});
+            doc["tracer"] = json!({"refused": e, "halted": false});
             (Vec::new(), false, false, None)
         }
     };
-    if faults.j2_output {
-        if j2_out.is_empty() {
-            j2_out.push(0);
+    if faults.tracer_output {
+        if tracer_out.is_empty() {
+            tracer_out.push(0);
         }
-        j2_out[0] ^= 1;
+        tracer_out[0] ^= 1;
     }
-    j2_panic ^= faults.j2_panic;
-    j2_halted &= !faults.j2_fault;
+    tracer_panic ^= faults.tracer_panic;
+    tracer_halted &= !faults.tracer_fault;
 
     // CORPUS_SHARED_SCRATCH=1: one key scratch for every entry, kept (the backends' verified setup artifacts, such as
     // Akita's pinned `verifier-setup-log<n>.bin`, then serve the next entry of the same slot sizes); else per entry.
@@ -522,9 +450,6 @@ fn drive_with<B: CorpusPcs>(name: &str, guest: &Path, fixture_dir: Option<&Path>
     // first in the layout (CORPUS_COMMITTED=0 keeps the full-mode verdict).
     let t = Instant::now();
     let committed_allowed = std::env::var("CORPUS_COMMITTED").as_deref() != Ok("0");
-    // The J2 digest (Jolt's trace digest, `digest_match_j2`'s evidence) is on by default here;
-    // CORPUS_J2_DIGEST=0 skips its absorption (a proving-path timing run, no digest evidence).
-    let opts = PartsOptions { j2_digest: std::env::var("CORPUS_J2_DIGEST").as_deref() != Ok("0") };
     // The preprocessing (the program's record, key and table, with C_P in committed mode: once per program, before
     // any input) is timed apart, `program_key_ms` inside `parts_ms` (P1); the parts are reached the same way.
     let parts_in = |committed: bool| -> Result<_, String> {
@@ -535,7 +460,7 @@ fn drive_with<B: CorpusPcs>(name: &str, guest: &Path, fixture_dir: Option<&Path>
             Preprocessed::<B>::full(&elf, program.config, STANDARD_PROVIDERS)?
         };
         let program_key_ms = t.elapsed().as_millis();
-        pre.parts(&fixture, opts).map(|(p, h, cp)| (p, h, cp, program_key_ms))
+        pre.parts(&fixture).map(|(p, h, cp)| (p, h, cp, program_key_ms))
     };
     let (mut parts, h, c_p, program_key_ms) = match parts_in(false) {
         Ok(x) => x,
@@ -558,17 +483,14 @@ fn drive_with<B: CorpusPcs>(name: &str, guest: &Path, fixture_dir: Option<&Path>
     let mode = if c_p.is_some() { "committed" } else { "full" };
     let mut i1 = json!({"mode": mode, "n": h.n, "L": h.l_ram, "l": h.l, "d_u": h.d_u, "p": h.panic,
                         "w_f": parts.table.w_f, "parts_ms": t.elapsed().as_millis(), "program_key_ms": program_key_ms});
-    let mut out = j2_out.clone();
+    let mut out = tracer_out.clone();
     out.resize(h.outputs.len().max(out.len()), 0);
-    let outputs_match = h.outputs == out && h.panic == j2_panic;
-    i1["outputs_match_j2"] = json!(outputs_match);
-    // The run's steps and trace digest against J2's, Jolt's digest (the guests' outputs can be empty:
-    // max_output_size 0). Recorded, not a verdict: the outputs and the panic flag are.
+    let outputs_match = h.outputs == out && h.panic == tracer_panic;
+    i1["outputs_match_tracer"] = json!(outputs_match);
+    // The run's steps against the tracer's. Recorded, not a verdict: the outputs and the panic flag are.
     i1["steps"] = json!(h.steps);
-    i1["digest"] = json!(h.digest.as_ref().map(|d| hex(d)));
-    if let Some((steps, digest)) = j2_trace {
-        i1["steps_match_j2"] = json!(h.steps == steps);
-        i1["digest_match_j2"] = json!(h.digest.map(|d| d == digest));
+    if let Some(steps) = tracer_steps {
+        i1["steps_match_tracer"] = json!(h.steps == steps);
     }
 
     let result = (|| -> Result<Value, Value> {
@@ -613,10 +535,11 @@ fn drive_with<B: CorpusPcs>(name: &str, guest: &Path, fixture_dir: Option<&Path>
         let (public, witness) = (parts.public(), parts.witness());
         let t = Instant::now();
         let mut narg = match g {
-            Some(g) => e2e::prove_owned::<B>(&pk, &public, &witness, g, pre),
-            None => e2e::prove::<B>(&pk, &public, &witness, pre),
+            Some(g) => e2e::prove::<B>(&pk, &public, &witness, g, pre),
+            None => e2e::prove::<B>(&pk, &public, &witness, witness.slots.words.clone(), pre),
         }
-        .map_err(|e| error("prove", e.to_string()))?;
+        .map_err(|e| error("prove", e.to_string()))?
+        .0;
         let prove_ms = t.elapsed().as_millis();
         let measured = binary_jolt::measure::take();
         if faults.narg {
@@ -637,7 +560,7 @@ fn drive_with<B: CorpusPcs>(name: &str, guest: &Path, fixture_dir: Option<&Path>
             for _ in 0..cache_proofs {
                 let issued = B::issue(caches);
                 let t = Instant::now();
-                let again = e2e::prove::<B>(&pk, &public, &witness, issued).map_err(|e| error("prove (cache)", e.to_string()))?;
+                let again = e2e::prove::<B>(&pk, &public, &witness, witness.slots.words.clone(), issued).map_err(|e| error("prove (cache)", e.to_string()))?.0;
                 cached.push(t.elapsed().as_millis());
                 e2e::verify_unadmitted::<B>(&vk, &public, c_t.as_deref(), &again).map_err(|e| error("verify (cache)", e.to_string()))?;
                 if again != narg {
@@ -663,14 +586,14 @@ fn drive_with<B: CorpusPcs>(name: &str, guest: &Path, fixture_dir: Option<&Path>
             }
             v["negatives"] = json!(rows);
         }
-        if !j2_halted {
+        if !tracer_halted {
             v["verdict"] = json!("failed");
-            v["stage"] = json!("j2");
-            v["why"] = json!("the proof verifies, but J2 did not halt: there is no reference for the outputs");
+            v["stage"] = json!("tracer");
+            v["why"] = json!("the proof verifies, but the tracer did not halt: there is no reference for the outputs");
         } else if !outputs_match {
             v["verdict"] = json!("failed");
             v["stage"] = json!("outputs");
-            v["why"] = json!("the proof verifies, but the statement's outputs or panic flag differ from J2's");
+            v["why"] = json!("the proof verifies, but the statement's outputs or panic flag differ from the tracer's");
         }
         Ok(v)
     })();
@@ -783,48 +706,6 @@ fn errors_are_refusals_only_with_a_row() {
 const MEM_CONF: &str = r#"{"mem_conf": {"max_input_size": 64, "max_output_size": 64, "max_trusted_advice_size": 0,
     "max_untrusted_advice_size": 0, "stack_size": 4096, "heap_size": 32768}}"#;
 
-/// A minimal ELF64 RISC-V executable: one `.text` section at `RAM_START`, entry there (as `tests/j4h_corpus.rs`).
-fn elf(text: &[u8]) -> Vec<u8> {
-    let shstrtab = b"\0.text\0.shstrtab\0".to_vec();
-    let mut out = vec![0u8; 64];
-    let place = |data: &[u8], out: &mut Vec<u8>| {
-        let at = out.len().next_multiple_of(8);
-        out.resize(at, 0);
-        out.extend(data);
-        at as u64
-    };
-    let (t, sh) = (place(text, &mut out), place(&shstrtab, &mut out));
-    let shoff = out.len().next_multiple_of(8) as u64;
-    out.resize(shoff as usize, 0);
-    type Header = (u32, u32, u64, u64, u64, u64);
-    let headers: [Header; 3] = [(0, 0, 0, 0, 0, 0), (1, 1, 6, RAM_START, t, text.len() as u64), (7, 3, 0, 0, sh, shstrtab.len() as u64)];
-    for (name, ty, flags, addr, offset, size) in headers {
-        for x in [name.to_le_bytes(), ty.to_le_bytes()] {
-            out.extend(x);
-        }
-        for x in [flags, addr, offset, size] {
-            out.extend(x.to_le_bytes());
-        }
-        out.extend([0u8; 8]);
-        out.extend(8u64.to_le_bytes());
-        out.extend(0u64.to_le_bytes());
-    }
-    let mut h = b"\x7fELF\x02\x01\x01".to_vec();
-    h.resize(16, 0);
-    h.extend(2u16.to_le_bytes());
-    h.extend(0xf3u16.to_le_bytes());
-    h.extend(1u32.to_le_bytes());
-    h.extend(RAM_START.to_le_bytes());
-    h.extend(0u64.to_le_bytes());
-    h.extend(shoff.to_le_bytes());
-    h.extend(0u32.to_le_bytes());
-    for v in [64u16, 56, 0, 64, 3, 2] {
-        h.extend(v.to_le_bytes());
-    }
-    out[..64].copy_from_slice(&h);
-    out
-}
-
 /// A guest directory: arithmetic with one MUL (x7 = 40 * 2 + 1 = 81), then the SDK's exit (x7 to the output region,
 /// termination = 1, `j .`), as J4h's small-ELF test.
 fn small_guest(name: &str) -> PathBuf {
@@ -839,7 +720,7 @@ fn small_guest(name: &str) -> PathBuf {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("corpus").join(name);
     std::fs::create_dir_all(&dir).unwrap();
     let text: Vec<u8> = w.iter().flat_map(|x| x.to_le_bytes()).collect();
-    std::fs::write(dir.join("program.elf"), elf(&text)).unwrap();
+    std::fs::write(dir.join("program.elf"), binary_jolt::jolt_eei::reference::minimal_elf(&text)).unwrap();
     std::fs::write(dir.join("program.json"), MEM_CONF).unwrap();
     dir
 }
@@ -847,35 +728,16 @@ fn small_guest(name: &str) -> PathBuf {
 fn run_small(name: &str, faults: Faults) -> Value {
     let dir = small_guest(name);
     let d = drive(name, &dir, None, &dir.join("keys"), faults);
-    assert_eq!(d["j2"]["halted"], true, "{d:#}");
+    assert_eq!(d["tracer"]["halted"], true, "{d:#}");
     d
 }
 
-/// The driver's stepped J2 ([`j2_run`]) is `Machine::run`: the same fault, as the JSON's `fault` writes it, at a step
-/// limit and to the stall; the same steps, stall and J2 digest.
-#[test]
-fn the_stepped_j2_is_machine_run() {
-    let dir = small_guest("small-j2-run");
-    let program = Program::read(&dir).unwrap();
-    let fixture = Fixture::default();
-    for limit in [5u64, 1 << 36] {
-        let mut a = program.machine(&fixture).unwrap();
-        let ra = a.run(&mut Pure::default(), limit, None).err();
-        let mut b = program.machine(&fixture).unwrap();
-        let (rb, _) = j2_run(&mut b, limit);
-        assert_eq!(ra.as_ref().map(|f| format!("{f:?}")), rb.as_ref().map(|f| format!("{f:?}")), "limit {limit}");
-        assert_eq!((a.steps, a.stalled, a.digest), (b.steps, b.stalled, b.digest), "limit {limit}");
-    }
-    let mut m = program.machine(&fixture).unwrap();
-    assert_eq!(j2_run(&mut m, 5).0.map(|f| format!("{f:?}")), Some(format!("{:?}", Fault::Steps { limit: 5 })), "the step limit's fault");
-}
-
-/// The small guest proves and verifies under the default backend, with J2's outputs (81) and panic flag.
+/// The small guest proves and verifies under the default backend, with the tracer's outputs (81) and panic flag.
 #[test]
 fn a_small_guest_proves_and_verifies() {
     let d = run_small(&format!("small-honest-{}", std::process::id()), Faults::default());
     assert_eq!(d["i1"]["verdict"], "proved", "{d:#}");
-    assert_eq!(d["i1"]["outputs_match_j2"], true, "{d:#}");
+    assert_eq!(d["i1"]["outputs_match_tracer"], true, "{d:#}");
     println!("verified_guest_sha256={}", d["i1"]["narg_sha256"].as_str().unwrap());
 }
 
@@ -902,13 +764,13 @@ fn shared_akita_setup_reproduces_the_fresh_guest_proof() {
     assert_eq!(proof_digest(false), proof_digest(true));
 }
 
-/// Mutant MO: a verified proof whose outputs or panic flag differ from J2's is not proved.
+/// Mutant MO: a verified proof whose outputs or panic flag differ from the tracer's is not proved.
 #[test]
 fn a_reference_that_differs_is_not_proved() {
-    for (what, f) in [("output", Faults { j2_output: true, ..Faults::default() }), ("panic", Faults { j2_panic: true, ..Faults::default() })] {
+    for (what, f) in [("output", Faults { tracer_output: true, ..Faults::default() }), ("panic", Faults { tracer_panic: true, ..Faults::default() })] {
         let d = run_small(&format!("small-{what}"), f);
         assert_eq!((d["i1"]["verdict"].as_str(), d["i1"]["stage"].as_str()), (Some("failed"), Some("outputs")), "{what}: {d:#}");
-        assert_eq!(d["i1"]["outputs_match_j2"], false, "{what}: {d:#}");
+        assert_eq!(d["i1"]["outputs_match_tracer"], false, "{what}: {d:#}");
     }
 }
 
@@ -919,10 +781,10 @@ fn a_proof_the_verifier_rejects_is_not_proved() {
     assert_eq!((d["i1"]["verdict"].as_str(), d["i1"]["stage"].as_str()), (Some("failed"), Some("verify")), "{d:#}");
 }
 
-/// A proof is not proved when J2 did not halt (no reference), even with outputs that match.
+/// A proof is not proved when the tracer did not halt (no reference), even with outputs that match.
 #[test]
-fn proved_needs_j2_to_halt() {
-    let d = run_small("small-j2", Faults { j2_fault: true, ..Faults::default() });
-    assert_eq!((d["i1"]["verdict"].as_str(), d["i1"]["stage"].as_str()), (Some("failed"), Some("j2")), "{d:#}");
-    assert_eq!(d["i1"]["outputs_match_j2"], true, "{d:#}");
+fn proved_needs_the_tracer_to_halt() {
+    let d = run_small("small-tracer", Faults { tracer_fault: true, ..Faults::default() });
+    assert_eq!((d["i1"]["verdict"].as_str(), d["i1"]["stage"].as_str()), (Some("failed"), Some("tracer")), "{d:#}");
+    assert_eq!(d["i1"]["outputs_match_tracer"], true, "{d:#}");
 }

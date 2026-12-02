@@ -10,7 +10,8 @@
 //! The proof-level forgeries through precommit (a run reading another string than the committed one) are in
 //! `prover::advice::forgery_tests::the_provider_precommits_c_t` (the default backend too). Set BINARY_SOURCE_CATALOG_CACHE for Akita's catalog.
 use binary_jolt::pcs::{KeyEnv, Layout, Lifetime, Pcs, Role};
-use binary_jolt::prover::advice::{trusted_digest, trusted_slot_spec, TrustedAdvice, TRUSTED_SLOT};
+use binary_jolt::prover::advice::{trusted_slot_spec, TrustedAdvice, TRUSTED_SLOT};
+use binary_jolt::statement_jolt::trusted_advice_digest;
 use binary_jolt::prover::params::Backend;
 use binary_jolt::prover::slots;
 use std::path::{Path, PathBuf};
@@ -55,15 +56,14 @@ fn the_tool_commits_c_t_under_the_default_backend() {
 }
 
 fn commits_c_t<B: Pcs>() {
-    let backend = Backend::of(B::ID).expect("the default backend has a Jolt byte");
+    let backend = Backend::of(B::ID);
     let dir = scratch("tool");
     let a = string(7, 40);
     let (code, stdout, enc) = tool(&dir, 64, &a);
     assert_eq!(code, 0, "{stdout}");
     let enc = enc.expect("C_T's encoding written");
-    // J4.3 item 7: the printed digest, J4c's trusted_digest and J4s's trusted_advice_digest agree.
-    let digest = trusted_digest(backend as u8, &enc);
-    assert_eq!(digest, binary_jolt::statement_jolt::trusted_advice_digest(backend, &enc));
+    // J4.3 item 7: the printed digest is the statement's.
+    let digest = trusted_advice_digest(backend as u8, &enc);
     assert!(stdout.contains(&format!("C_T digest (J4.3 item 7) = {}", hex(&digest))), "{stdout}");
     assert!(stdout.contains(&format!("C_T = {}", hex(&enc))), "{stdout}");
 

@@ -17,7 +17,7 @@ use super::{Provided, Site, TemplateProvider};
 /// The major opcode of Jolt's custom/virtual guest instructions.
 pub const OPCODE: u32 = 0x5B;
 
-/// A 0x5B instruction as the tracer decodes it (`jolt:tracer/src/instruction/mod.rs:1339-1374`; J2's
+/// A 0x5B instruction as the tracer decodes it (`jolt:tracer/src/instruction/mod.rs:1339-1374`;
 /// `jolt_eei::ext::decode`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Virt {

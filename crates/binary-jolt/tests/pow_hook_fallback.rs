@@ -1,10 +1,10 @@
 //! `jolt-transcript`'s proof-of-work hook falls back to the sequential scan whenever an installed search declines
 //! (`None`), answers with a nonce outside the range, or answers with a nonce in the range whose check fails (review
 //! m3): the proof bytes must be the sequential scan's, and the verifier accepts them. (A search that returns a
-//! passing nonce other than the least would change the bytes: that is its contract, which `bitz::grind`'s tests
+//! passing nonce other than the least would change the bytes: that is its contract, which `pow`'s tests
 //! check.) Its own process, because the hook is process-wide; the transcripts are built without `jt::prover`, which
 //! would install BitZ's search.
-use binary_jolt::bitz::grind::{search_nonce_oracle, sponge_state, KeccakPow};
+use binary_jolt::pow::{search_nonce_oracle, sponge_state, KeccakPow};
 use binary_jolt::protocol::{jt, ProverTr, VerifierTr, K};
 
 fn leb128(mut v: u64) -> Vec<u8> {

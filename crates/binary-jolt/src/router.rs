@@ -16,7 +16,7 @@
 
 use crate::circuit::Circuit;
 use crate::columns::{roles, ColumnMap, Component};
-use crate::eq::{eq_eval, eq_table, Acc};
+use crate::eq::{eq_eval, eq_table};
 use crate::twist::WordFold;
 use crate::protocol::{
     eq1, gruen_coeffs, grind_bits, one, poly_eval, prove_round, verify_rounds, zero, Claim, EqAddrClaim, Error, Poly,
@@ -25,7 +25,6 @@ use crate::protocol::{
 use crate::pool::PooledRows;
 use crate::simd::{mul, Mul, Wide, V};
 use crate::witness::{transpose64, Planes};
-use jolt_algebra::Accumulator;
 use rayon::prelude::*;
 use std::mem::MaybeUninit;
 
@@ -77,8 +76,7 @@ impl Columns {
 }
 
 /// The committed z columns the Routers read and name: the row builders read them from the planes, and the outputs
-/// claim on them. The RV64IMAC protocol's [`Columns`] gives them from its circuit's roles; Jolt codes against this trait until
-/// J4k's Jolt roles land, and tests use fixture columns over synthetic planes.
+/// claim on them. [`Columns`] gives them from a circuit's roles; tests use fixture columns over synthetic planes.
 pub trait RouterColumns: Sync {
     /// c0.xa: 64 columns in bit order.
     fn xa(&self) -> &[usize];
@@ -115,131 +113,9 @@ impl RouterColumns for Columns {
     }
 }
 
-// ---------------------------------------------------------------------------------------------
-// Public tensors (T72; exec.rs shift_route / load_route / store_route)
-// ---------------------------------------------------------------------------------------------
-
 /// Sources of every Router output bit. Each tensor is 0/1; these list its support.
 pub mod tensor;
-
-/// Verifier: R~_sh(r_o, eta, sigma, iota) in O(64 * 6 * 64) from the sparse tensor.
-pub fn shift_mle(r_o: &[K], eta: &[K], sigma: &[K], iota: &[K]) -> K {
-    assert_eq!((r_o.len(), eta.len(), sigma.len(), iota.len()), (6, 3, 6, 6), "R_sh point arity");
-    let (eo, eh, es, ei) = (eq_table(r_o), eq_table(eta), eq_table(sigma), eq_table(iota));
-    let mut total = Acc::default();
-    for (h, &e_h) in eh.iter().enumerate().take(tensor::SHIFT_KINDS_JOLT) {
-        let mut by_kind = Acc::default();
-        for (s, &e_s) in es.iter().enumerate() {
-            let mut inner = Acc::default();
-            for (o, &e_o) in eo.iter().enumerate() {
-                if let Some(i) = tensor::shift_source_k(o, h, s) {
-                    inner.fmadd(e_o, ei[i]);
-                }
-            }
-            by_kind.fmadd(e_s, inner.reduce());
-        }
-        total.fmadd(e_h, by_kind.reduce());
-    }
-    total.reduce()
-}
-
-/// Verifier: R~_ld(r_o, xi, eta, alpha) in O(64 * 7 * 8) from the sparse tensor.
-pub fn load_mle(r_o: &[K], xi: &[K], eta: &[K], alpha: &[K]) -> K {
-    assert_eq!((r_o.len(), xi.len(), eta.len(), alpha.len()), (6, 6, 3, 3), "R_ld point arity");
-    let (eo, ex, eh, ea) = (eq_table(r_o), eq_table(xi), eq_table(eta), eq_table(alpha));
-    let mut total = Acc::default();
-    for (h, &e_h) in eh.iter().enumerate().take(tensor::LOAD_KINDS) {
-        let mut by_kind = Acc::default();
-        for (a, &e_a) in ea.iter().enumerate() {
-            let mut inner = Acc::default();
-            for (o, &e_o) in eo.iter().enumerate() {
-                if let Some(x) = tensor::load_source(o, h, a) {
-                    inner.fmadd(e_o, ex[x]);
-                }
-            }
-            by_kind.fmadd(e_a, inner.reduce());
-        }
-        total.fmadd(e_h, by_kind.reduce());
-    }
-    total.reduce()
-}
-
-/// Verifier: R~_st(r_o, xi, eta, alpha) in O(64 * 4 * 8) from the sparse tensor; xi has 7
-/// coordinates (x_6 = 0: old word, x_6 = 1: store source).
-pub fn store_mle(r_o: &[K], xi: &[K], eta: &[K], alpha: &[K]) -> K {
-    assert_eq!((r_o.len(), xi.len(), eta.len(), alpha.len()), (6, 7, 2, 3), "R_st point arity");
-    let (eo, ex, eh, ea) = (eq_table(r_o), eq_table(xi), eq_table(eta), eq_table(alpha));
-    let mut total = Acc::default();
-    for (h, &e_h) in eh.iter().enumerate().take(tensor::STORE_KINDS) {
-        let mut by_kind = Acc::default();
-        for (a, &e_a) in ea.iter().enumerate() {
-            let mut inner = Acc::default();
-            for (o, &e_o) in eo.iter().enumerate() {
-                if let Some([old, src]) = tensor::store_sources(o, h, a) {
-                    inner.fmadd(e_o, ex[old] + ex[src]);
-                }
-            }
-            by_kind.fmadd(e_a, inner.reduce());
-        }
-        total.fmadd(e_h, by_kind.reduce());
-    }
-    total.reduce()
-}
-
-/// Prover: R(r_o, .) contracted over o as a dense table in binding order (low variable first).
-fn contract(r_o: &[K], size: usize, support: impl Fn(&mut dyn FnMut(usize, usize))) -> Vec<K> {
-    let eo = eq_table(r_o);
-    let mut t = vec![zero(); size];
-    support(&mut |o, idx| t[idx] += eo[o]);
-    t
-}
-
-/// Shift: index h | s << 3 | i << 9.
-fn shift_contract(r_o: &[K]) -> Vec<K> {
-    contract(r_o, 1 << 15, |add| {
-        for h in 0..tensor::SHIFT_KINDS_JOLT {
-            for s in 0..64 {
-                for o in 0..64 {
-                    if let Some(i) = tensor::shift_source_k(o, h, s) {
-                        add(o, h | s << 3 | i << 9);
-                    }
-                }
-            }
-        }
-    })
-}
-
-/// Load: index h | x << 3 | a << 9.
-fn load_contract(r_o: &[K]) -> Vec<K> {
-    contract(r_o, 1 << 12, |add| {
-        for h in 0..tensor::LOAD_KINDS {
-            for a in 0..8 {
-                for o in 0..64 {
-                    if let Some(x) = tensor::load_source(o, h, a) {
-                        add(o, h | x << 3 | a << 9);
-                    }
-                }
-            }
-        }
-    })
-}
-
-/// Store: index h | x << 2 | a << 9.
-fn store_contract(r_o: &[K]) -> Vec<K> {
-    contract(r_o, 1 << 12, |add| {
-        for h in 0..tensor::STORE_KINDS {
-            for a in 0..8 {
-                for o in 0..64 {
-                    if let Some(xs) = tensor::store_sources(o, h, a) {
-                        for x in xs {
-                            add(o, h | x << 2 | a << 9);
-                        }
-                    }
-                }
-            }
-        }
-    })
-}
+pub use tensor::{load_mle, shift_mle, store_mle};
 
 // ---------------------------------------------------------------------------------------------
 // Prover witness: compact per-cycle rows
@@ -446,6 +322,7 @@ struct CyclePrefix {
 }
 
 pub mod shift;
+mod word;
 
 // ---------------------------------------------------------------------------------------------
 // 5.4 Load Router

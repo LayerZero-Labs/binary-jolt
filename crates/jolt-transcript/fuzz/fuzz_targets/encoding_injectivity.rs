@@ -12,7 +12,7 @@
 //! 32 squeezed bytes.
 
 use jolt_transcript::{
-    protocol_tag, prover_transcript, Blake2b512, Keccak, PoseidonSponge, Transcript,
+    protocol_tag, prover_transcript, Keccak, Transcript,
 };
 use libfuzzer_sys::fuzz_target;
 use spongefish::DuplexSpongeInit;
@@ -76,18 +76,8 @@ fuzz_target!(|data: &[u8]| {
     debug_assert_eq!(original.concat(), morphed.concat());
 
     assert_ne!(
-        framed_state::<Blake2b512>(&original),
-        framed_state::<Blake2b512>(&morphed),
-        "Blake2b framed absorption is not boundary-injective"
-    );
-    assert_ne!(
         framed_state::<Keccak>(&original),
         framed_state::<Keccak>(&morphed),
         "Keccak framed absorption is not boundary-injective"
-    );
-    assert_ne!(
-        framed_state::<PoseidonSponge>(&original),
-        framed_state::<PoseidonSponge>(&morphed),
-        "Poseidon framed absorption is not boundary-injective"
     );
 });

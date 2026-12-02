@@ -1,7 +1,7 @@
 //! Advice forgery tests. Each case binds the statement and commitments, then checks the
 //! advice terms against RAM Twist and opens the resulting claims under the default PCS.
 //!
-//! - the statement digest with J4.3's parts 6-8 ([`statement_parts`]) as the Jolt transcript's instance;
+//! - the statement digest with J4.3's parts 6-8 ([`crate::statement_jolt::statement_digest`]) as the Jolt transcript's instance;
 //! - the trusted slot (slot 1), committed ahead by the provider and bound by the seam as a precommitment, checked
 //!   first by [`accept_trusted`]; a stand-in for G (slot 0, a per-proof commitment): U at base 0 and a block of fixed
 //!   bits above it that stands for G's other components;
@@ -27,7 +27,7 @@ use crate::pcs::{
     SlotSpec, VerifierChannel, TRACE,
 };
 use crate::protocol::{bits_point, jt, one, prove_round, verify_rounds, zero, Claim, ProverTr, TestRng, VerifierTr, K};
-use crate::statement::digest_framed;
+use crate::statement_jolt::{trusted_advice_digest, JoltStatement};
 use crate::twist::{eq_int, lt_eval, prove_val_eval, verify_val_eval, WordFold};
 use crate::prover::advice::*;
 use crate::prover::types::SlotClaim;
@@ -45,7 +45,7 @@ const HARNESS_LOG_MIN: u32 = 19;
 
 /// The harness backend's Jolt byte (J10.3), which C_T's digest binds.
 fn harness_byte() -> u8 {
-    crate::prover::params::Backend::of(<HarnessPcs as Pcs>::ID).expect("a Jolt backend") as u8
+    crate::prover::params::Backend::of(<HarnessPcs as Pcs>::ID) as u8
 }
 /// The per-slot Mosaic's rounds: loss 2, one grinding bit (J10.4, J13.3).
 const ROUND_GRIND: u32 = 1;
@@ -205,10 +205,10 @@ fn trace_log(n_g: usize) -> u32 {
     harness_log(TRACE, Role::Trace, Lifetime::Proof, n_g as u32)
 }
 
-/// The statement digest of the harness (J4.3, with fixed parts 1-5).
+/// The statement digest of the harness (J4.3, with fixed identity, key and IO).
 fn statement_digest(trusted: Option<&[u8; 32]>, d_u: Option<u8>) -> [u8; 32] {
-    let [flag, digest, d] = statement_parts(trusted, d_u);
-    digest_framed(b"magnetar/jolt/statement", &[&[0x11; 32], &[0x22; 32], &[], &[], &[0], &flag, &digest, &d])
+    let s = JoltStatement { inputs: Vec::new(), outputs: Vec::new(), panic: false, trusted_advice: trusted.copied(), d_u };
+    crate::statement_jolt::statement_digest(&[0x11; 32], &[0x22; 32], &s)
 }
 
 /// G's stand-in: U's words at base 0, zero to the half, then fixed bits.
@@ -396,7 +396,7 @@ fn prove(case: &Case) -> std::result::Result<(Vec<u8>, Statement), AdviceError> 
             let enc = HarnessPcs::encode(&c).map_err(backend)?;
             (c, data, enc)
         };
-        trusted = Some(trusted_digest(harness_byte(), &enc));
+        trusted = Some(trusted_advice_digest(harness_byte(), &enc));
         encoding = Some(enc);
         pre.push(Precommitment { slot: TRUSTED_SLOT, commitment: c, data });
     }
@@ -632,11 +632,6 @@ fn the_provider_precommits_c_t() {
     // The same C_T as the harness's own commitment under its two-slot layout: slot-local (J10.3).
     let (_, direct) = prove(&Case { via_precommit: false, ..honest.clone() }).unwrap();
     assert_eq!((st.encoding.clone(), st.trusted), (direct.encoding, direct.trusted));
-    // J4.3 item 7's digest of the encoding, under each Jolt backend byte, is J4s's.
-    let enc = st.encoding.clone().unwrap();
-    for b in [crate::prover::params::Backend::Akita, crate::prover::params::Backend::Whir, crate::prover::params::Backend::Flock] {
-        assert_eq!(trusted_digest(b as u8, &enc), crate::statement_jolt::trusted_advice_digest(b, &enc));
-    }
     // Invalid witness: the run reads B where the provider committed A.
     let layout = layout_of(&config(64, 128));
     let edits = vec![(word(layout.trusted, 2), le_word(&a, 2) ^ 1)];
@@ -729,7 +724,7 @@ fn oversized_strings_are_refused() {
     assert_eq!(verify(&Statement { trusted: None, ..st.clone() }, &narg), Verdict::Refused(AdviceError::TrustedPresence));
     let (_, big) = prove(&Case { config: Some(config(64, 64)), trusted: Some(bytes(2, 64)), ..Case::default() }).unwrap();
     let enc = big.encoding.unwrap();
-    let trusted = Some(trusted_digest(harness_byte(), &enc));
+    let trusted = Some(trusted_advice_digest(harness_byte(), &enc));
     // The harness commits both slots at 2^19 carriers, so the other commitment may decode: refused at decoding or
     // rejected, never accepted (a slot of another committed size is refused at decoding: the conformance suite's
     // encodings).
@@ -827,8 +822,8 @@ fn trusted_presence_is_checked_before_the_transcript() {
     assert_eq!(verify(&Statement { config: config(0, 64), ..st.clone() }, &narg), Verdict::Refused(AdviceError::TrustedWithoutRegion));
     let mut bad = st.encoding.clone().unwrap();
     bad.pop(); // a truncated encoding
-    let trusted = Some(trusted_digest(harness_byte(), &bad));
+    let trusted = Some(trusted_advice_digest(harness_byte(), &bad));
     assert!(matches!(verify(&Statement { trusted, encoding: Some(bad), ..st.clone() }, &narg), Verdict::Refused(AdviceError::Backend(_))));
-    let other = Some(trusted_digest(harness_byte() ^ 1, st.encoding.as_deref().unwrap()));
+    let other = Some(trusted_advice_digest(harness_byte() ^ 1, st.encoding.as_deref().unwrap()));
     assert_eq!(verify(&Statement { trusted: other, ..st }, &narg), Verdict::Refused(AdviceError::TrustedDigest));
 }

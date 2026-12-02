@@ -8,46 +8,6 @@
 pub use jolt_common::constants::{RAM_START_ADDRESS as RAM_START, STACK_CANARY_SIZE as STACK_CANARY};
 use jolt_common::jolt_device::{MemoryConfig, MemoryLayout};
 
-/// Why an access leaves Jolt's memory layout: the first check of the tracer's access path that panics
-/// (tracer/src/emulator/mmu.rs `AddressFault` and `unsupported_peripheral`, memory.rs `out_of_bounds`,
-/// common/src/jolt_device.rs `JoltDevice::load`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MemError {
-    /// A RAM doubleword past the emulator's memory, `div_ceil(heap_end - RAM_START, 8)` doublewords (`out_of_bounds`):
-    /// a load at or above the heap end reads its doubleword before any layout check.
-    OutOfBounds,
-    /// A fetch byte at or above the heap end (`BeyondHeap`).
-    BeyondHeap,
-    /// A store at or above the heap end (`HeapOverflow`).
-    HeapOverflow,
-    /// A store whose doubleword address is in the stack canary `[stack_end, stack_end + 128)` (`StackCanary`).
-    StackCanary,
-    /// Below `RAM_START`, a byte above `io_end` (`IoOverflow`).
-    IoOverflow,
-    /// Below `RAM_START`, a byte the device does not map: a store outside the output, panic and termination words, or
-    /// a load byte above `RAM_START - 8` outside them (`UnmappedDevice`, `JoltDevice::load`'s assertion).
-    UnmappedDevice,
-    /// An emulator peripheral the tracer does not model (dtb, CLINT, PLIC, UART, disk).
-    Peripheral,
-    /// An inline access that is not 8-byte aligned.
-    Misaligned,
-}
-
-impl std::fmt::Display for MemError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
-            MemError::OutOfBounds => "past the emulator's RAM",
-            MemError::BeyondHeap => "fetch at or above the heap end",
-            MemError::HeapOverflow => "store at or above the heap end",
-            MemError::StackCanary => "store into the stack canary",
-            MemError::IoOverflow => "above io_end",
-            MemError::UnmappedDevice => "unmapped device address",
-            MemError::Peripheral => "unsupported peripheral",
-            MemError::Misaligned => "not 8-byte aligned",
-        })
-    }
-}
-
 /// `program.json` `mem_conf` plus the program size (`MemoryConfig`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MemConfig {
@@ -170,4 +130,34 @@ impl Layout {
             || (self.output_start..self.io_end).contains(&a)
             || a <= RAM_START - 8
     }
+}
+
+/// `JOLT_ADVICE_WRITE_CALL_ID` (jolt-platform/src/advice.rs).
+pub const ADVICE_WRITE_CALL_ID: u32 = 0xADBABE;
+
+/// The guest bytes a VirtualHostIO advice write (`x10 = ADVICE_WRITE_CALL_ID`, J12.3) appends to the advice tape, or
+/// `None` where Jolt ignores the call: `handle_advice_write` (cpu.rs; host_io.rs `read_host_bytes`) appends
+/// `[ptr, ptr + len)` if the range is nonempty, does not wrap and is host-readable (`identity_loads_succeed`: every byte
+/// below `RAM_START` device-readable, outside the peripherals and in a device-readable doubleword; in RAM, the last byte
+/// within the heap). The byte at `io_end` is readable (it reads 0): Jolt's check is `ea > io_end`.
+pub fn advice_write_range(layout: &Layout, ptr: u64, len: u64) -> Option<std::ops::Range<u64>> {
+    let end = ptr.checked_add(len)?;
+    // A host read of byte `ea` below `RAM_START` succeeds (mmu.rs `device_load_succeeds`): `ea` passes the load checks
+    // and every byte of its doubleword is device-readable.
+    let host_device_byte = |ea: u64| {
+        let dw = ea & !7;
+        ea <= layout.io_end && layout.device_readable(ea) && !peripheral(ea) && (dw..dw + 8).all(|b| layout.device_readable(b))
+    };
+    if len == 0 || !(ptr..end.min(RAM_START)).all(host_device_byte) {
+        return None;
+    }
+    if end > RAM_START && (end > layout.heap_end || ((end - 1 - RAM_START) >> 3) >= layout.ram_doublewords()) {
+        return None;
+    }
+    Some(ptr..end)
+}
+
+/// The emulator peripherals Jolt's MMU panics on (`unsupported_peripheral`).
+fn peripheral(a: u64) -> bool {
+    matches!(a, 0x1020..=0x1fff | 0x0200_0000..=0x0200_ffff | 0x0C00_0000..=0x0fff_ffff | 0x1000_0000..=0x1000_00ff | 0x1000_1000..=0x1000_1fff)
 }

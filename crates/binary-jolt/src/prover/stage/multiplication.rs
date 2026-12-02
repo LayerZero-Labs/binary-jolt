@@ -75,7 +75,7 @@ pub fn prove<P: ProverJ>(tr: &mut P, pub_: &PublicJ, wit: &WitnessJ, pool: &mut 
     }
     push(pool, crate::spartan::prove(tr, mc, m.mplanes, p.l)?.claims);
     let shape = product::table_bitz_params(&p.bitz, p.l, p.lp != NO_TABLE).map_err(|_| Error::Witness("BitZ profile"))?;
-    push(pool, product::mul_prove_with(tr, mc, m.mplanes, &shape)?);
+    push(pool, product::mul_prove(tr, mc, m.mplanes, &shape)?);
     if let Some(pw) = m.pair {
         push(pool, product::pair_prove(tr, c, planes, pw.tau, p.lp, &p.bitz)?);
     }
@@ -102,7 +102,7 @@ pub fn verify<V: VerifierJ>(tr: &mut V, pub_: &PublicJ, pool: &mut Pool) -> Resu
     }
     let (c, mc, mmap) = (&pub_.circuits.cpu, &pub_.circuits.m, &pub_.circuits.mmap);
     push(pool, crate::spartan::verify(tr, mc, p.l, 0)?.claims);
-    push(pool, product::mul_verify_with(tr, p.l, &product::table_bitz_params(&p.bitz, p.l, p.lp != NO_TABLE)?)?);
+    push(pool, product::mul_verify(tr, p.l, &product::table_bitz_params(&p.bitz, p.l, p.lp != NO_TABLE)?)?);
     if p.lp != NO_TABLE {
         push(pool, product::pair_verify(tr, p.lp, &p.bitz)?);
     }

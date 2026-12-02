@@ -9,7 +9,7 @@
 //! ignored or collide.
 
 use jolt_transcript::{
-    protocol_tag, prover_transcript, Blake2b512, Keccak, PoseidonSponge, Transcript,
+    protocol_tag, prover_transcript, Keccak, Transcript,
 };
 use libfuzzer_sys::fuzz_target;
 use spongefish::DuplexSpongeInit;
@@ -108,7 +108,5 @@ fuzz_target!(|data: &[u8]| {
         })
         .sum();
 
-    check::<Blake2b512>(&ops, total_absorbed, position, mask);
     check::<Keccak>(&ops, total_absorbed, position, mask);
-    check::<PoseidonSponge>(&ops, total_absorbed, position, mask);
 });

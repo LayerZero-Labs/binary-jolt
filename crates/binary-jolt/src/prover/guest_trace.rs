@@ -19,8 +19,7 @@ use super::table::{
     wvec::{kflag, RowJ},
     TableJ,
 };
-use super::templates::inlines::{lookup, InlineTemplate, Lookup, Origin};
-use crate::inlines::{advice, bignum};
+use super::templates::inlines::{glv, lookup, InlineTemplate, Lookup, Origin};
 use crate::jolt_eei::Fixture;
 
 /// A guest instruction, before translation to the circuit's row sequence.
@@ -202,6 +201,10 @@ impl GuestTrace {
     }
 }
 
+/// Grumpkin's base and scalar field moduli (little-endian limbs).
+const GRUMPKIN_Q: [u64; 4] = [0x43E1_F593_F000_0001, 0x2833_E848_79B9_7091, 0xB850_45B6_8181_585D, 0x3064_4E72_E131_A029];
+const GRUMPKIN_R: [u64; 4] = [0x3C20_8C16_D87C_FD47, 0x9781_6A91_6871_CA8D, 0xB850_45B6_8181_585D, 0x3064_4E72_E131_A029];
+
 /// Check D6 before entering the pinned inverse routine, which loops on a nonzero
 /// multiple of the Grumpkin modulus.
 fn inline_site(cpu: &mut Cpu, pc: u64) -> Result<Option<&'static InlineTemplate>, String> {
@@ -216,14 +219,9 @@ fn inline_site(cpu: &mut Cpu, pc: u64) -> Result<Option<&'static InlineTemplate>
                 .map_err(|_| "unreadable Grumpkin divisor")?
                 .0;
         }
-        let m = if word & 0x1000 == 0 {
-            &advice::GRUMPKIN_FQ.m
-        } else {
-            &advice::GRUMPKIN_FR.m
-        };
-        if !bignum::is_zero(&divisor)
-            && bignum::is_zero(&bignum::divrem(&bignum::widen(&divisor), m).1)
-        {
+        let m = if word & 0x1000 == 0 { &GRUMPKIN_Q } else { &GRUMPKIN_R };
+        let zero = |v: &[u64]| v.iter().all(|&l| l == 0);
+        if !zero(&divisor) && zero(&glv::divrem(&divisor, m).1) {
             return Err("nonterminating Grumpkin inverse".into());
         }
     }
@@ -435,7 +433,6 @@ mod tests {
                 &table,
                 regions,
                 &fixture,
-                true,
                 Some(&mut trace.reader().unwrap()),
                 |row| {
                     assert_eq!(reference.run.cycles[index], row, "{name}, cycle {index}");

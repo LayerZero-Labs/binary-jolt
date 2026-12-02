@@ -106,7 +106,7 @@ impl WithBackend for Fuzz<'_> {
         let keys = Keys::<B>::new(parts.slots.pcs.clone(), self.0);
         let g = parts.take_g();
         let public = parts.public();
-        let (narg, sizes) = e2e::prove_owned_with_sizes::<B>(&keys.pk, &public, &parts.witness(), g, vec![]).expect("an honest proof");
+        let (narg, sizes) = e2e::prove::<B>(&keys.pk, &public, &parts.witness(), g, vec![]).expect("an honest proof");
         e2e::verify_unadmitted::<B>(&keys.vk, &public, None, &narg).expect("the honest proof verifies");
         let all = cases(&narg, &sizes);
         let next = std::sync::atomic::AtomicUsize::new(0);

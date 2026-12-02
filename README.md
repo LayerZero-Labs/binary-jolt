@@ -19,9 +19,9 @@ evaluation claim per committed multilinear bit polynomial: the trace, plus the p
 these are committed. A pluggable polynomial commitment scheme (PCS) then opens those claims.
 
 The implementation lives in `crates/binary-jolt`. Cargo imports Jolt’s tracer, runtime, RISC-V types and inline
-registry at the execution-semantics pin `44a878f0`. The guest corpus is built from the same revision using the
-`third-party/jolt` submodule. The local algebra, field, polynomial and transcript crates derive from the fork base
-`92688c2d`. The polynomial crate imports Jolt’s utilities directly at that revision. [Local changes](MODIFICATIONS.md)
+registry at the execution-semantics pin `44a878f0`, and Jolt's field algebra at the fork base `92688c2d`, unmodified.
+The guest corpus is built from the execution pin using the `third-party/jolt` submodule. The one forked Jolt crate is
+the transcript (`crates/jolt-transcript`), shared with Akita. [Local changes](MODIFICATIONS.md)
 
 ## Techniques
 
@@ -145,7 +145,7 @@ target. The Python tools under `tools/` and `docs/security/artifacts` need Pytho
 The CPU needs carry-less multiplication: x86-64 with VPCLMULQDQ and AVX2 (or AVX-512F), or aarch64 with AES.
 `crates/binary-jolt/.cargo/config.toml` sets `-C target-cpu=native` for x86-64, so Cargo run from `crates/binary-jolt`
 builds for the host CPU (a `RUSTFLAGS` environment variable replaces it).
-binary-jolt's crate is its own Cargo workspace. A few file paths and file contents are fixed inputs to the
+`crates/binary-jolt` is the repository's only Cargo workspace. A few file paths and file contents are fixed inputs to the
 protocol identity (they are hashed into the parameter set), so they keep their historical names; changing them would
 change every proof.
 
@@ -243,7 +243,7 @@ at rate 1/4 in the initial runs and at rate 1/16 in the per-role runs; the backe
 | `specs/binary-jolt` | the protocol specification |
 | `docs/` | design notes and the security report |
 | `third-party/` | vendored Plonky3 (binary WHIR) and flock, with their licences ([provenance](docs/third-party-provenance.md)); Jolt at the pin as a git submodule (`third-party/jolt`), used only to rebuild the guest corpus |
-| `crates/jolt-*`, `common/`, `tracer/`, `jolt-platform/`, `jolt-inlines/` | inherited field and protocol libraries and their root-workspace build and test dependencies |
+| `crates/jolt-field`, `crates/jolt-transcript` | the Jolt crates Akita's Jolt pin is redirected to: a re-export of Jolt's `jolt-algebra`, and the transcript fork ([changes](MODIFICATIONS.md)) |
 
 ## Licence and attribution
 
@@ -253,8 +253,7 @@ binary-jolt is licensed under the MIT License ([`LICENSE-MIT`](LICENSE-MIT)) or 
 ([`LICENSE-APACHE`](LICENSE-APACHE)), at your option.
 
 - **Jolt.** binary-jolt is a fork of a16z's [Jolt](https://github.com/a16z/jolt) (MIT OR Apache-2.0; Copyright (c) a16z,
-  Copyright (c) Microsoft Corporation). Some of Jolt's crates (among them `tracer`, `jolt-platform` and
-  `jolt-inlines`) declare the MIT License only. Jolt's own notices and code headers for ported third-party code are
+  Copyright (c) Microsoft Corporation). Jolt's own notices and code headers for ported third-party code are
   kept. The files changed from Jolt are listed in [`MODIFICATIONS.md`](MODIFICATIONS.md).
 - **Third-party code** keeps its own licence. This covers:
   - flock (`third-party/flock`, with Binius64-derived portions and one file derived from bolt-rs,

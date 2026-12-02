@@ -11,7 +11,7 @@
 //! The prover's address rounds are [`crate::prover::shout_sparse`]'s (histograms on the executed rows, values dense).
 //! Above w_f = 24 the table is streamed through the first w_f − 24 address rounds, and the eq table of r_k is factored
 //! (J9.4, round-4 #10). The halted tail (J5.7: the stall repeated to T cycles) enters the histograms and the cycle
-//! rounds in closed form (J4f's padding-aware passes; `BINARY_JOLT_DENSE_PASSES` turns them off).
+//! rounds in closed form (padding-aware passes; `BINARY_JOLT_DENSE_PASSES` turns them off).
 
 use crate::eq::{eq_eval, eq_table, eq_table_par, ByteTables};
 use crate::protocol::*;
@@ -271,12 +271,12 @@ pub fn prove_core<P: ProverTr + ?Sized>(tr: &mut P, table: &impl GroupRows, addr
     let mut _ph = crate::timing::span("shout.k1.histograms");
     let hs: Vec<&[K]> = groups.iter().map(|(pt, _)| &pt[1..]).collect();
     // The halted tail (J5.7's honest trace repeats the stall instruction X until T cycles): from pair `tail` on both
-    // cycles fetch the last cycle's address, found by a data check (`crate::eq::run_start`); `tail` = the pair count
+    // cycles fetch the last cycle's address, found by a data check (`crate::sumcheck::tail::run_start`); `tail` = the pair count
     // without one, or with the dense passes (`BINARY_JOLT_DENSE_PASSES`). Its pairs enter the histograms and the cycle
     // rounds in closed form: the same field elements as the dense passes.
     let pairs = 1usize << (n - 1);
     let last = addr[addr.len() - 1];
-    let tail = if crate::witness::dense_passes() { pairs } else { crate::eq::run_start(pairs, |j| addr[2 * j] == last && addr[2 * j + 1] == last) };
+    let tail = if crate::witness::dense_passes() { pairs } else { crate::sumcheck::tail::run_start(pairs, |j| addr[2 * j] == last && addr[2 * j + 1] == last) };
     let sup = parity_support(addr, &hs, tail);
     let r0: Vec<K> = groups.iter().map(|(pt, _)| pt[0]).collect();
     let mut f = SparseHist::combine(&sup, &r0);

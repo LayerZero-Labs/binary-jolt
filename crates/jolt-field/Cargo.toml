@@ -10,11 +10,8 @@ repository = "https://github.com/a16z/jolt"
 keywords = ["SNARK", "cryptography", "finite-fields", "BN254", "Solinas"]
 categories = ["cryptography"]
 
-[lints]
-workspace = true
-
 [dependencies]
-jolt-algebra = { workspace = true }
+jolt-algebra = { git = "https://github.com/a16z/jolt", rev = "92688c2d4618a84e2012cc72c1c46fc2bb1b587b", default-features = false }
 
 [features]
 default = ["bn254"]

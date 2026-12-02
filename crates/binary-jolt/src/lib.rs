@@ -5,13 +5,14 @@ pub mod dl;
 pub mod columns;
 pub mod eq;
 pub mod exec;
+pub mod field;
 pub mod fpcheck;
-pub mod inlines;
 pub mod jolt_eei;
 pub mod mosaic;
 pub mod mtable;
 pub mod next;
 pub mod pool;
+pub mod pow;
 pub mod pcs;
 pub mod rom;
 pub mod router;
@@ -23,7 +24,7 @@ pub mod statement_jolt;
 pub mod protocol;
 pub mod sumcheck;
 pub mod timing;
-/// J8 measurement hooks (I1-20): per-phase time, peak memory and NARG bytes.
+/// J8 measurement hooks: per-phase time, peak memory and NARG bytes.
 pub mod measure;
 pub mod tree;
 pub mod twist;

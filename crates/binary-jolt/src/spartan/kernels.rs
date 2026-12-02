@@ -1,5 +1,4 @@
-//! Kernels of the virtual Spartan relations (README 5.1), and split-eq cycle weights shared with
-//! other stages.
+//! Kernels of the virtual Spartan relations (README 5.1).
 //!
 //! F2 relation, cycles first. With row weights w_r the cycle phase sums, over u in {0,1}^n,
 //! eq(tau_u, u) sum_r w_r (A_r B_r + C_r)(u), where A_r, B_r, C_r are the multilinear extensions
@@ -11,19 +10,14 @@
 //! points is accumulated. Round l reads the row bit planes again with eq tables of the bound
 //! challenges, and from round l + 1 on per-row tables, built the same way, are folded.
 
-use crate::eq::{eq_table, eq_table_par, hole_blocks, hole_mass, reuse, Acc, ByteTables, Hole};
+use crate::eq::{eq_table, eq_table_par, Acc, ByteTables};
+use crate::sumcheck::tail::{hole_blocks, hole_mass, Hole};
 use std::ops::Range;
 use crate::simd::{Mul, Wide, V};
 use crate::witness::{transpose64, Planes};
-use jolt_algebra::{Accumulator, F128};
+use jolt_algebra::Accumulator;
+use crate::protocol::{zero, K};
 use rayon::prelude::*;
-
-type K = F128;
-
-#[inline]
-fn zero() -> K {
-    K::from_raw(0)
-}
 
 /// Rows of the F2 relation as z indices of (A, B, C).
 pub type F2Rows = [[Vec<usize>; 3]];
@@ -418,21 +412,8 @@ impl F2Tables {
         out
     }
 
-    pub fn new(rows: &F2Rows, planes: &Planes, rho: &[K], weights: &[K]) -> Self {
-        let l = rho.len();
-        assert!((3..=6).contains(&l) && rows.len() <= MAX_ROWS);
-        let width = 2 * rows.len() + 1;
-        let tabs = ByteTables::new(&eq_table(rho));
-        let per_chunk = 64 >> l;
-        let mut data = crate::pool::take(planes.words * per_chunk * width);
-        let plan = planes.plan(&f2_columns(rows));
-        data.par_chunks_mut(per_chunk * width).enumerate().for_each_init(|| planes.buf(), |buf, (w, out)| {
-            chunk_entries(rows, planes.chunk_plan(w, plan.as_ref(), buf), &tabs, l, weights, out);
-        });
-        F2Tables { rows: rows.len(), data, spare: Vec::new(), hole: Hole::default(), tail: Vec::new() }
-    }
-
-    /// `new` and `message(rest)` in one pass: each task fills its entries and adds their pairs.
+    /// The tables of `rows` at `rho` with the first message (eq weights over `rest`), in one pass: each task fills its
+    /// entries and adds their pairs.
     /// Padding-aware: the tasks within the tail chunks are not filled.
     pub fn new_with_message(rows: &F2Rows, planes: &Planes, rho: &[K], weights: &[K], rest: &[K], tail: &Range<usize>) -> (Self, (K, K)) {
         let plan = planes.plan(&f2_columns(rows));
@@ -500,12 +481,8 @@ impl F2Tables {
         2 * self.rows + 1
     }
 
-    pub fn len(&self) -> usize {
+    fn len(&self) -> usize {
         self.data.len() / self.width()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.data.is_empty()
     }
 
     /// For adjacent entries (x, y) of `r` rows: sum_r A B + C at x, and sum_r (A_x + A_y)(B_x + B_y).
@@ -547,31 +524,13 @@ impl F2Tables {
         (s0.get() + x[2 * r], si.get())
     }
 
-    /// (q(0), q(inf)) of the low variable with eq weights over `rest`, the variables above it.
-    pub fn message(&mut self, rest: &[K]) -> (K, K) {
-        self.shrink_hole(0..0);
-        let w = self.width();
-        let split = rest.len() / 2;
-        let (e_lo, e_hi) = (eq_table(&rest[..split]), eq_table_par(&rest[split..]));
-        let parts = self.data.par_chunks(2 * w * e_lo.len()).zip(e_hi.par_iter()).map(|(chunk, &eh)| {
-            let (mut s0, mut si) = (zero(), zero());
-            for (pair, &el) in chunk.chunks(2 * w).zip(&e_lo) {
-                let (x0, xi) = Self::pair(self.rows, &pair[..w], &pair[w..]);
-                s0 += el * x0;
-                si += el * xi;
-            }
-            (eh, s0, si)
-        });
-        sum_weighted(parts)
-    }
-
     /// Bind the low variable to c and return the next variable's message, eq weights over `rest`.
     #[cfg(not(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq")))]
     pub fn fold_message(&mut self, c: K, rest: &[K]) -> (K, K) {
         let w = self.width();
         let split = rest.len() / 2;
         let (e_lo, e_hi) = (eq_table(&rest[..split]), eq_table_par(&rest[split..]));
-        reuse(&mut self.spare, self.data.len() / 2);
+        crate::pool::fit(&mut self.spare, self.data.len() / 2);
         let hb = self.skip_blocks(4 * e_lo.len());
         let rows = self.rows;
         let cm = Mul::new(c);
@@ -671,7 +630,7 @@ impl F2Tables {
     pub fn fold(&mut self, c: K) {
         self.shrink_hole(0..0);
         let w = self.width();
-        reuse(&mut self.spare, self.data.len() / 2);
+        crate::pool::fit(&mut self.spare, self.data.len() / 2);
         let cm = Mul::new(c);
         self.spare.par_chunks_mut(w).zip(self.data.par_chunks(2 * w)).with_min_len(64).for_each(|(o, p)| {
             for k in 0..w {
@@ -768,44 +727,4 @@ pub fn columns_at_many_live(planes: &Planes, items: &[(&[usize], &[K])], tail: &
         }
     }
     acc.into_iter().map(|a| a.into_iter().map(|a| a.reduce()).collect()).collect()
-}
-
-/// Split-eq subset-sum over cycles: sum_u eq(tau_u, u) * bit(u) for a bit plane.
-pub struct CycleWeights {
-    pub lo: Vec<[F128; 256]>, // 32 byte tables for the low 8 cycle bits (one per byte of a 256-bit block)
-    pub hi: Vec<F128>,        // eq over the high n-8 cycle bits, one per 256-cycle block
-}
-
-impl CycleWeights {
-    pub fn new(tau_u: &[F128]) -> Self {
-        let lo_eq = eq_table(&tau_u[..8]);
-        let hi = eq_table_par(&tau_u[8..]);
-        let tabs = ByteTables::new(&lo_eq);
-        let lo = tabs.tables.into_iter().collect();
-        CycleWeights { lo, hi }
-    }
-    /// sum over cycles with the plane given by a closure producing each 64-cycle word.
-    #[inline]
-    pub fn sum(&self, words: usize, word: impl Fn(usize) -> u64 + Sync) -> F128 {
-        let blocks = words / 4;
-        (0..blocks)
-            .into_par_iter()
-            .with_min_len(256)
-            .fold(Acc::default, |mut acc, blk| {
-                let mut s = F128::from_raw(0);
-                for q in 0..4 {
-                    let w = word(blk * 4 + q);
-                    for byte in 0..8 {
-                        s += self.lo[q * 8 + byte][((w >> (8 * byte)) & 0xff) as usize];
-                    }
-                }
-                acc.fmadd(self.hi[blk], s);
-                acc
-            })
-            .reduce(Acc::default, |mut a, b| {
-                a.merge(b);
-                a
-            })
-            .reduce()
-    }
 }

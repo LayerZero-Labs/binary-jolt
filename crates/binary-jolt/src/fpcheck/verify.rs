@@ -3,19 +3,19 @@
 
 use super::field::{eq_eval, one, zero, FpVerifier};
 use super::prove::{compressed_eval, g_round, g_tau};
-use super::{header, Claims, Labeled, System};
+use super::design_a::{self as da, CONSTRAINTS, DEGREE, INPUTS};
+use super::{header, Claims, Labeled};
 use crate::protocol::{Error, Result, VerifierTr};
 
-/// Verify a zerocheck of `sys` on 2^log_n rows; returns the claims the caller must discharge
+/// Verify a zerocheck of design A on 2^log_n rows; returns the claims the caller must discharge
 /// (in_k~(point) = evals[k], on the committed bits).
-pub fn verify<S, T>(tr: &mut T, sys: &S, log_n: usize) -> Result<Claims>
+pub fn verify<T>(tr: &mut T, log_n: usize) -> Result<Claims>
 where
-    S: System,
     T: VerifierTr + Labeled + ?Sized,
 {
     assert!(log_n >= 1, "fpcheck needs at least two rows");
-    let (m, d, nc) = (sys.inputs().len(), sys.degree(), sys.num_constraints());
-    tr.label(&header(&sys.label(), log_n));
+    let (m, d, nc) = (INPUTS, DEGREE, CONSTRAINTS);
+    tr.label(&header(log_n));
     tr.check_grind(g_tau(log_n, nc))?;
     let ch = tr.challenges_fp(nc - 1 + log_n);
     let mut beta = vec![one()];
@@ -32,7 +32,7 @@ where
         point.push(r);
     }
     let evals = tr.recv_fp(m)?;
-    if eq_eval(tau, &point) * sys.eval(&evals, &beta, u32::MAX) != claim {
+    if eq_eval(tau, &point) * da::eval(&evals, &beta) != claim {
         return Err(Error::Reject("fpcheck final evaluation"));
     }
     Ok(Claims { point, evals })

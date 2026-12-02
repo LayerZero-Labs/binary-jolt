@@ -13,7 +13,8 @@
 
 use binary_jolt::jolt_eei::layout::{Layout, MemConfig};
 use binary_jolt::pcs::{KeyEnv, Lifetime, Pcs, Role};
-use binary_jolt::prover::advice::{trusted_digest, trusted_slot_spec, AdviceError, TrustedAdvice, TRUSTED_SLOT};
+use binary_jolt::prover::advice::{trusted_slot_spec, AdviceError, TrustedAdvice, TRUSTED_SLOT};
+use binary_jolt::statement_jolt::trusted_advice_digest;
 use binary_jolt::prover::params::Backend;
 use binary_jolt::prover::slots;
 use sha2::{Digest, Sha256};
@@ -38,7 +39,7 @@ fn slice(config: &MemConfig, string: &[u8]) -> Result<(u64, TrustedAdvice), Stri
 /// Commits `string`'s trusted slot under `B` through J4m's `slots::precommit`; prints the slot, C_T and its digest, and
 /// writes C_T's encoding to `out`.
 fn commit<B: Pcs>(config: &MemConfig, string: &[u8], out: &Path) -> Result<(), String> {
-    let backend = Backend::of(B::ID).ok_or_else(|| format!("{:?} has no Jolt backend byte (S9)", B::ID))?;
+    let backend = Backend::of(B::ID);
     let (s_t, slice) = slice(config, string)?;
     let c_t = slots::committed_log::<B>(TRUSTED_SLOT, Role::TrustedAdvice, Lifetime::Trusted, slice.n_t()).map_err(|e| e.to_string())?;
     let carriers = slice.carriers(c_t).map_err(|e| e.to_string())?;
@@ -54,7 +55,7 @@ fn commit<B: Pcs>(config: &MemConfig, string: &[u8], out: &Path) -> Result<(), S
     let path = out.join("trusted_advice.commitment");
     std::fs::write(&path, &encoding).map_err(|e| format!("{}: {e}", path.display()))?;
     println!("C_T = {}", hex(&encoding));
-    println!("C_T digest (J4.3 item 7) = {}", hex(&trusted_digest(backend as u8, &encoding)));
+    println!("C_T digest (J4.3 item 7) = {}", hex(&trusted_advice_digest(backend as u8, &encoding)));
     Ok(())
 }
 

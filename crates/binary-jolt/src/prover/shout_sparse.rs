@@ -189,7 +189,7 @@ pub fn parity_support(addr: &[u32], hs: &[&[K]], tail: usize) -> ParitySupport {
             }
         };
         for (g, hi) in his.iter().enumerate() {
-            let mass = crate::eq::hole_mass(hi, nblk..all);
+            let mass = crate::sumcheck::tail::hole_mass(hi, nblk..all);
             let v = &mut out.vals[at * ng + g];
             v[0] += mass;
             v[1] += mass;

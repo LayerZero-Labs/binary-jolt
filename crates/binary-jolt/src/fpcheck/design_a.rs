@@ -7,7 +7,7 @@
 //!   c_1 = a_0·b_0 − lo_0 = 0    (parity)
 //! ```
 //!
-//! Inputs (in order): A, B, L, a_0, b_0, lo_0. Degree 2 (3 with eq). There are no guards: padding
+//! Inputs (in order): A, B, L, a_0, b_0, lo_0 ([`load`]). Degree 2 (3 with eq). Padding
 //! rows hold a = b = lo = hi = 0 (M5, "Padding rows").
 //!
 //! **Exactness mod p.** With bit-valued words, h = A·B − L ∈ [−(2^128 − 1), (2^64 − 1)^2]. The only
@@ -15,13 +15,14 @@
 //! L = A·B + p; p is odd, so lo_0 = a_0·b_0 ⊕ 1 and c_1 = ±1 ≠ 0. Hence c_0 ≡ c_1 ≡ 0 (mod p)
 //! implies c_0 = c_1 = 0 over Z (study §4.2).
 
-use super::{Arith, Column, Input, System};
+use super::field::{self, Fp};
 
-/// Column indices.
-pub const COL_A: usize = 0;
-pub const COL_B: usize = 1;
-pub const COL_LO: usize = 2;
-pub const COL_HI: usize = 3;
+/// The constraint set's label in the transcript header.
+pub const LABEL: &[u8] = b"/design-a";
+/// Number of inputs (A, B, L, a₀, b₀, lo₀), constraints and the constraints' degree.
+pub const INPUTS: usize = 6;
+pub const CONSTRAINTS: usize = 2;
+pub const DEGREE: usize = 2;
 
 /// Input indices.
 pub const IN_A: usize = 0;
@@ -40,89 +41,42 @@ pub struct Words<'a> {
     pub hi: &'a [u64],
 }
 
-#[derive(Clone, Debug)]
-pub struct DesignA {
-    columns: Vec<Column>,
-    inputs: Vec<Input>,
-}
-
-impl Default for DesignA {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl DesignA {
-    pub fn new() -> Self {
-        let columns = vec![
-            Column { name: "a", width: 64 },
-            Column { name: "b", width: 64 },
-            Column { name: "lo", width: 64 },
-            Column { name: "hi", width: 64 },
-        ];
-        let mut l = Input::word("L", COL_LO, 0, 64, 0);
-        l.terms.extend(Input::word("", COL_HI, 0, 64, 64).terms);
-        let inputs = vec![
-            Input::word("A", COL_A, 0, 64, 0),
-            Input::word("B", COL_B, 0, 64, 0),
-            l,
-            Input::bit("a0", COL_A, 0),
-            Input::bit("b0", COL_B, 0),
-            Input::bit("lo0", COL_LO, 0),
-        ];
-        DesignA { columns, inputs }
-    }
-}
-
-impl System for DesignA {
-    type Witness<'a> = Words<'a>;
-
-    fn label(&self) -> Vec<u8> {
-        b"/design-a".to_vec()
-    }
-
-    fn columns(&self) -> &[Column] {
-        &self.columns
-    }
-
-    fn inputs(&self) -> &[Input] {
-        &self.inputs
-    }
-
-    fn num_constraints(&self) -> usize {
-        2
-    }
-
-    fn degree(&self) -> usize {
-        2
-    }
-
-    #[inline(always)]
-    fn eval<A: Arith>(&self, x: &[A], beta: &[A], _mask: u32) -> A {
-        let c0 = x[IN_A] * x[IN_B] - x[IN_L];
-        c0 + beta[1] * (x[IN_A0] * x[IN_B0] - x[IN_LO0])
-    }
-
-    fn log_len(&self, w: &Words<'_>) -> usize {
-        let n = w.a.len();
+impl Words<'_> {
+    /// log2 of the number of rows.
+    pub fn log_len(&self) -> usize {
+        let n = self.a.len();
         assert!(n.is_power_of_two(), "row count must be a power of two");
-        assert!(w.b.len() == n && w.lo.len() == n && w.hi.len() == n, "word columns differ in length");
+        assert!(self.b.len() == n && self.lo.len() == n && self.hi.len() == n, "word columns differ in length");
         n.trailing_zeros() as usize
     }
+}
 
-    #[inline(always)]
-    fn load(&self, w: &Words<'_>, j: usize, out: &mut [u128]) -> u32 {
-        let (a, b, lo, hi) = (w.a[j], w.b[j], w.lo[j], w.hi[j]);
-        out[IN_A] = a as u128;
-        out[IN_B] = b as u128;
-        out[IN_L] = lo as u128 | (hi as u128) << 64;
-        out[IN_A0] = (a & 1) as u128;
-        out[IN_B0] = (b & 1) as u128;
-        out[IN_LO0] = (lo & 1) as u128;
-        1
-    }
+/// c_0 + β_1·c_1 on F_p input values (`beta[0] = 1`).
+#[inline(always)]
+pub fn eval(x: &[Fp], beta: &[Fp]) -> Fp {
+    let c0 = x[IN_A] * x[IN_B] - x[IN_L];
+    c0 + beta[1] * (x[IN_A0] * x[IN_B0] - x[IN_LO0])
+}
 
-    fn guarded(&self) -> bool {
-        false
-    }
+/// Row j's input values (integers below 2^128) into `out[..INPUTS]`.
+#[inline(always)]
+pub fn load(w: &Words<'_>, j: usize, out: &mut [u128]) {
+    let (a, b, lo, hi) = (w.a[j], w.b[j], w.lo[j], w.hi[j]);
+    out[IN_A] = a as u128;
+    out[IN_B] = b as u128;
+    out[IN_L] = lo as u128 | (hi as u128) << 64;
+    out[IN_A0] = (a & 1) as u128;
+    out[IN_B0] = (b & 1) as u128;
+    out[IN_LO0] = (lo & 1) as u128;
+}
+
+/// The bit weights of Σ_k ρ_k·in_k over the columns (a, b, lo, hi): A, B and L contribute ρ·2^f to bit f of their
+/// words (L: 2^(64+f) on hi), the parity inputs ρ to bit 0 of a, b and lo.
+pub fn bit_weights(rho: &[Fp; INPUTS]) -> [[Fp; 64]; 4] {
+    let word = |r: Fp, shift: u32| std::array::from_fn(|f| r * field::pow2(f as u32 + shift));
+    let mut w = [word(rho[IN_A], 0), word(rho[IN_B], 0), word(rho[IN_L], 0), word(rho[IN_L], 64)];
+    w[0][0] += rho[IN_A0];
+    w[1][0] += rho[IN_B0];
+    w[2][0] += rho[IN_LO0];
+    w
 }

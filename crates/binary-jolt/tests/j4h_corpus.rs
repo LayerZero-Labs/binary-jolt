@@ -1,14 +1,13 @@
 //! J4h: the corpus driver (J4 plan §2.12b, §5.3, §5.4 stage 1). For one corpus entry, a guest directory with
 //! `program.elf` and `program.json` and a fixture directory or none, it runs
-//! - J2 (`jolt_eei::Machine`: Jolt's EEI, which matches Jolt's tracer at the pin on J2's corpus), and
+//! - Jolt's tracer at the pin (`jolt_eei::reference`), and
 //! - J4x: the honest run (`prover::honest::run_with`: least n, L, ℓ, ℓ′, d_U, the outputs and p) and the Jolt
-//!   executor (`prover::exec::run_to_halt`) in lockstep with J2, which steps once per Jolt instruction boundary; the
-//!   PC, x1..x31 and the vr40-free trace digest must agree at every boundary;
+//!   executor (`prover::exec::stream_to_halt`) in lockstep with the tracer, which steps once per Jolt instruction
+//!   boundary; the PC, x1..x39 and the stored doublewords must agree at every boundary;
 //!
-//! and reports one JSON object: J2's verdict (halts, faults at a PC, refused), the Jolt verdict (proves at the least
-//! admitted parameters; refused with its J14 row; unsatisfiable at a PC with the stopping constraint), the parameters,
-//! the table's shape and the first divergence. The tracer's own verdict comes from its report (jolt-ref), which
-//! `tools/jolt-examples/run.py` compares with J2's.
+//! and reports one JSON object: the tracer's verdict (halts, faults at a PC, refused), the Jolt verdict (proves at the
+//! least admitted parameters; refused with its J14 row; unsatisfiable at a PC with the stopping constraint), the
+//! parameters, the table's shape and the first divergence.
 //!
 //! The code table is J4b1's `TableJ::build_with` (J9.2; instructions no provider answers are non-live rows until
 //! every provider lands) with J4d's and J4g's providers (J4H_TABLE=j4b1, the default), or the test kit's
@@ -21,13 +20,12 @@
 //! cycles the honest parameters come from the streamed run's statistics instead of `run_with`'s stored run, marked
 //! `streamed`).
 
-use binary_jolt::jolt_eei::inline::Pure;
-use binary_jolt::jolt_eei::machine::{Fault, Machine, TraceDigest};
+use binary_jolt::jolt_eei::reference::{minimal_elf as elf, Fault, Reference};
 use binary_jolt::jolt_eei::{Fixture, Program};
 use binary_jolt::router::rows::FetchTable;
 use binary_jolt::prover::advice_source::HonestHost;
 use binary_jolt::prover::testkit::honest::IntervalRegions;
-use binary_jolt::prover::exec::{stream_to_halt, DeviceView, MachineJ, CODE_BASE};
+use binary_jolt::prover::exec::{stream_to_halt, MachineJ, CODE_BASE};
 use binary_jolt::prover::honest::{choose_d_u, choose_l_ram, choose_n, entry_ram, run_with, Setup};
 use binary_jolt::prover::params::{ElfBytes, ProgramMode, ProgramRecord, Refusal};
 use binary_jolt::prover::table::place::Unprovided;
@@ -101,66 +99,6 @@ fn providers() -> Vec<&'static dyn TemplateProvider> {
     v
 }
 
-/// J2's trace digest without J2F's vr40 term, rebuilt from J2's per-step effects (as `tests/j4x_exec.rs`): the new
-/// PC; x1..x39 that changed; J2's store journal; the tape's read position (not the bytes VirtualHostIO appends).
-struct J2View {
-    digest: TraceDigest,
-    regs: [u64; 39],
-    tape: (usize, usize),
-}
-
-fn j2_regs(j2: &Machine) -> [u64; 39] {
-    std::array::from_fn(|i| match i {
-        0..=30 => j2.x[i + 1],
-        31 | 32 => j2.reservation[i - 31],
-        _ => j2.csr[i - 33],
-    })
-}
-
-impl J2View {
-    fn new(j2: &Machine) -> J2View {
-        J2View { digest: TraceDigest::default(), regs: j2_regs(j2), tape: (j2.advice_tape.len(), j2.tape_at) }
-    }
-
-    fn step(&mut self, j2: &Machine) {
-        self.digest.absorb(j2.pc);
-        let regs = j2_regs(j2);
-        for (r, (&a, &b)) in self.regs.iter().zip(&regs).enumerate() {
-            if a != b {
-                self.digest.absorb(TraceDigest::REGISTER | (r + 1) as u64);
-                self.digest.absorb(b);
-            }
-        }
-        self.regs = regs;
-        for &(address, _, after) in &j2.stores {
-            self.digest.absorb(TraceDigest::MEMORY);
-            self.digest.absorb(address);
-            self.digest.absorb(after);
-        }
-        // Bytes VirtualHostIO appends to the tape are host-only (J12.3: Jolt's row is a no-op), so the view leaves
-        // them out; Jolt's host starts from the whole tape J2 reads (see `drive`).
-        if j2.tape_at != self.tape.1 {
-            self.digest.absorb(TraceDigest::READ);
-            self.digest.absorb(j2.tape_at as u64);
-        }
-        self.tape = (j2.advice_tape.len(), j2.tape_at);
-    }
-}
-
-fn fault_pc(f: &Fault) -> Option<u64> {
-    match *f {
-        Fault::Decode { pc, .. }
-        | Fault::Fetch { pc, .. }
-        | Fault::Misaligned { pc, .. }
-        | Fault::Memory { pc, .. }
-        | Fault::AssertEq { pc }
-        | Fault::AdviceTape { pc }
-        | Fault::ReservationOutsideRam { pc, .. }
-        | Fault::Inline { pc, .. } => Some(pc),
-        Fault::Steps { .. } => None,
-    }
-}
-
 /// The Jolt code table of a program (the test kit's, until J4b1's `TableJ::build`): guest slots from `RAM_START`
 /// to text_end over the runtime image's text bytes (zero outside [text_start, text_end)), Jolt's sweep starts.
 fn table_of(program: &Program) -> Result<TableFx, String> {
@@ -195,8 +133,8 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, o: &Opts) -> Valu
     let program = match Program::read(guest) {
         Ok(p) => p,
         Err(e) => {
-            // Jolt refuses the ELF (decode_elf, tohost, program.json): so does Jolt (Π1, Π4).
-            doc["j2"] = json!({"verdict": "refused", "why": e});
+            // Jolt refuses the ELF (decode_elf, tohost, program.json): so does Magnetar (Π1, Π4).
+            doc["tracer"] = json!({"verdict": "refused", "why": e});
             refused(&mut doc, "Π1", e);
             return doc;
         }
@@ -205,10 +143,10 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, o: &Opts) -> Valu
         Some(d) => Fixture::read(d).unwrap_or_else(|e| panic!("{}: {e}", d.display())),
         None => Fixture::default(),
     };
-    let mut j2 = match program.machine(&fixture) {
+    let mut tracer = match program.reference(&fixture) {
         Ok(m) => m,
         Err(e) => {
-            doc["j2"] = json!({"verdict": "refused", "why": e});
+            doc["tracer"] = json!({"verdict": "refused", "why": e});
             refused(&mut doc, "S3", e);
             return doc;
         }
@@ -239,7 +177,7 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, o: &Opts) -> Valu
             Ok(t) => (t as &dyn FetchTable, t.w_pc(), t.rows.iter().fold(0u16, |a, r| a | r.mop)),
             Err(e) => {
                 refused(&mut doc, "Π2", e.clone());
-                return finish_j2_only(doc, &mut j2, t0);
+                return finish_tracer_only(doc, &mut tracer, t0);
             }
         }
     } else {
@@ -247,7 +185,7 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, o: &Opts) -> Valu
             Ok(t) => (t as &dyn FetchTable, t.w_pc(), t.ops),
             Err(e) => {
                 refused(&mut doc, e.row, e.why.clone());
-                return finish_j2_only(doc, &mut j2, t0);
+                return finish_tracer_only(doc, &mut tracer, t0);
             }
         }
     };
@@ -259,7 +197,7 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, o: &Opts) -> Valu
         && table.row_at(entry - CODE_BASE).flags & kflag::LIVE != 0;
     if !entry_ok {
         refused(&mut doc, "Π1", format!("e_entry {entry:#x}: not an even, live sweep start in the text (P_entry)"));
-        return finish_j2_only(doc, &mut j2, t0);
+        return finish_tracer_only(doc, &mut tracer, t0);
     }
     // L's range (J14.1): L_lo = max(17, ⌈log2 k_c0⌉), L_hi = max(L_lo, ⌈log2 k_h⌉) <= 32.
     let up = |a: u64| (a - io).div_ceil(8);
@@ -267,10 +205,10 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, o: &Opts) -> Valu
     let l_hi = l_lo.max(ceil_log2(up(layout.heap_end)));
     if l_hi > L_MAX {
         refused(&mut doc, "Π4", format!("span 2^{l_hi} doublewords > 2^{L_MAX}"));
-        return finish_j2_only(doc, &mut j2, t0);
+        return finish_tracer_only(doc, &mut tracer, t0);
     }
 
-    // The executor in lockstep with J2.
+    // The executor in lockstep with the tracer.
     let t2 = Instant::now();
     let mut text_bytes = vec![0u8; (text.1 - text.0) as usize];
     for (a, run) in &img.loaded {
@@ -280,56 +218,56 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, o: &Opts) -> Valu
             }
         }
     }
-    // The honest prover's tape (J12.1: existential): the bytes J2's run reads, i.e. J2's whole tape at its end (the
-    // fixture's tape and what VirtualHostIO appended), so the advice loads return J2's values.
+    // The honest prover's tape (J12.1: existential): the bytes the tracer's run reads, i.e. its whole tape at its end
+    // (the fixture's tape and what VirtualHostIO appended), so the advice loads return the tracer's values.
     let tape = {
-        let mut pre = program.machine(&fixture).expect("J2 accepted the fixture above");
-        let _ = pre.run(&mut Pure::default(), 1 << 36, None);
-        pre.advice_tape
+        let mut pre = program.reference(&fixture).expect("the tracer accepted the fixture above");
+        let _ = pre.run(1 << 36);
+        pre.take_advice_tape()
     };
     let fixture = Fixture { advice_tape: Some(tape.clone()), ..fixture };
     let mut host = HonestHost::new(text.0, text_bytes, tape);
     let ram = entry_ram(&img.loaded, &layout, &fixture.input, &fixture.trusted_advice, &fixture.untrusted_advice, l_hi);
     let mut m = MachineJ::new(entry - CODE_BASE, w_pc, ram);
-    let device = DeviceView { panic_k: Some((layout.panic - io) / 8), term_k: Some((layout.termination - io) / 8) };
+    let panic_k = Some((layout.panic - io) / 8);
     let regions_p1 = IntervalRegions::from_layout(&layout, text, l_hi, true);
-    let mut view = J2View::new(&j2);
-    let mut pure = Pure::default();
     let mut boundaries = 0u64;
-    let mut j2_fault: Option<(u64, Fault)> = None;
+    let mut tracer_fault: Option<Fault> = None;
     let mut divergence: Option<Value> = None;
     // The lockstep run streams its cycles (no cap but n_max): the statistics the honest parameters need are kept.
     let t_max = 1usize << o.n_max;
     let (mut m_cycles, mut max_k, mut panic_store) = (0usize, None::<u64>, false);
-    let lock = stream_to_halt(&mut m, table, &regions_p1, &mut host, device, t_max, |mj, bd, digest| {
-        if divergence.is_some() || j2_fault.is_some() {
+    let lock = stream_to_halt(&mut m, table, &regions_p1, &mut host, panic_k, t_max, |mj, bd| {
+        if divergence.is_some() || tracer_fault.is_some() {
             return;
         }
         let pc_a = CODE_BASE + bd.pc_f;
-        if let Err(f) = j2.step(&mut pure) {
-            j2_fault = Some((boundaries, f));
-            return;
-        }
+        let stores = match tracer.step() {
+            Ok(stores) => stores,
+            Err(f) => {
+                tracer_fault = Some(f);
+                return;
+            }
+        };
         boundaries += 1;
-        view.step(&j2);
-        let field = if j2.pc != CODE_BASE + mj.pc_f {
-            Some(("pc", format!("{:#x}", j2.pc), format!("{:#x}", CODE_BASE + mj.pc_f)))
-        } else if j2.x[1..] != mj.x[1..32] {
-            let r = (1..32).find(|&r| j2.x[r] != mj.x[r]).unwrap();
-            Some(("register", format!("x{r} = {:#x}", j2.x[r]), format!("x{r} = {:#x}", mj.x[r])))
-        } else if view.digest != *digest {
-            Some(("digest", String::new(), String::new()))
+        let (x, y) = (tracer.registers(), mj.registers());
+        let field = if tracer.pc() != CODE_BASE + mj.pc_f {
+            Some(("pc", format!("{:#x}", tracer.pc()), format!("{:#x}", CODE_BASE + mj.pc_f)))
+        } else if let Some(r) = (0..39).find(|&r| x[r] != y[r]) {
+            Some(("register", format!("x{} = {:#x}", r + 1, x[r]), format!("x{} = {:#x}", r + 1, y[r])))
+        } else if let Some((a, v)) = stores.into_iter().find(|&(a, v)| mj.ram.index(a).map(|k| mj.ram.get(k)) != Some(v)) {
+            Some(("memory", format!("{a:#x} = {v:#x}"), format!("{:?}", mj.ram.index(a).map(|k| mj.ram.get(k)))))
         } else {
             None
         };
         if let Some((what, a, b)) = field {
-            divergence = Some(json!({"boundary": boundaries, "instruction_pc": format!("{pc_a:#x}"), "field": what, "j2": a, "kind1": b}));
+            divergence = Some(json!({"boundary": boundaries, "instruction_pc": format!("{pc_a:#x}"), "field": what, "tracer": a, "kind1": b}));
         }
     }, |c| {
         m_cycles += (c.mop != 0) as usize;
         if c.memory_access {
             max_k = max_k.max(Some(c.ramaddr));
-            panic_store |= c.store && Some(c.ramaddr) == device.panic_k;
+            panic_store |= c.store && Some(c.ramaddr) == panic_k;
         }
     });
     let lock_secs = t2.elapsed().as_secs_f64();
@@ -347,16 +285,18 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, o: &Opts) -> Valu
     }
     let kind1_steps = lock.as_ref().map(|r| r.steps).ok();
     let halt_cycle = lock.as_ref().map(|r| r.halt_cycle).ok();
-    // J2 to its own end (it stopped at the Jolt halt, a fault, or the Jolt stop).
-    let j2_rest = if j2_fault.is_none() && !j2.stalled { j2.run(&mut pure, 1 << 36, None).err() } else { None };
-    let j2_end = j2_fault.as_ref().map(|(_, f)| f.clone()).or(j2_rest);
-    doc["j2"] = j2_report(&j2, j2_end.as_ref());
+    // The tracer to its own end (it stopped at the Jolt halt, a fault, or the Jolt stop).
+    let tracer_end = match tracer_fault {
+        Some(f) => Some(f),
+        None => tracer.run(1 << 36).err(),
+    };
+    doc["tracer"] = tracer_report(&tracer, tracer_end.as_ref());
     // The execution verdicts agree: both halt after the same instructions with the same final state, or Jolt
-    // stops at the instruction J2 faults at.
+    // stops at the instruction the tracer faults at.
     let agree = agree_so_far
-        && match (&prover["verdict"].as_str(), &j2_end) {
-            (Some("halts"), None) => j2.stalled && Some(j2.steps) == kind1_steps,
-            (Some("unsat"), Some(f)) => fault_pc(f).map(|pc| format!("{pc:#x}")) == prover["pc"].as_str().map(str::to_string),
+        && match (&prover["verdict"].as_str(), &tracer_end) {
+            (Some("halts"), None) => tracer.halted() && Some(tracer.steps) == kind1_steps,
+            (Some("unsat"), Some(f)) => Some(format!("{:#x}", f.pc).as_str()) == prover["pc"].as_str(),
             _ => false,
         };
     doc["differential"] = json!({"boundaries": boundaries, "first_divergence": divergence, "agree": agree, "secs": lock_secs});
@@ -381,14 +321,14 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, o: &Opts) -> Valu
         })();
         match params {
             Ok(p) => {
-                let mut j2_out = j2.device.outputs.clone();
-                j2_out.resize(s_out.max(j2_out.len()), 0);
+                let mut tracer_out = tracer.outputs().to_vec();
+                tracer_out.resize(s_out.max(tracer_out.len()), 0);
                 prover["verdict"] = json!("proves");
                 prover["params"] = p;
                 prover["streamed"] = json!(true);
                 prover["p"] = json!(panic_store);
                 prover["outputs_sha256"] = json!(sha(&outputs));
-                prover["outputs_match_j2"] = json!(outputs == j2_out && panic_store == j2.device.panic);
+                prover["outputs_match_tracer"] = json!(outputs == tracer_out && panic_store == tracer.panicked());
             }
             Err(e) => {
                 prover["verdict"] = json!("refused");
@@ -411,13 +351,13 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, o: &Opts) -> Valu
         match run_with(&setup, table, |p| IntervalRegions::from_layout(&layout, text, l_hi, p), &fixture) {
             Ok(h) => {
                 let s_out = (layout.output_end - layout.output_start) as usize;
-                let mut j2_out = j2.device.outputs.clone();
-                j2_out.resize(s_out.max(j2_out.len()), 0);
+                let mut tracer_out = tracer.outputs().to_vec();
+                tracer_out.resize(s_out.max(tracer_out.len()), 0);
                 prover["verdict"] = json!("proves");
                 prover["params"] = json!({"n": h.n, "L": h.l_ram, "l": h.l, "lp": h.lp, "d_u": h.d_u});
                 prover["p"] = json!(h.panic);
                 prover["outputs_sha256"] = json!(sha(&h.outputs));
-                prover["outputs_match_j2"] = json!(h.outputs == j2_out && h.panic == j2.device.panic);
+                prover["outputs_match_tracer"] = json!(h.outputs == tracer_out && h.panic == tracer.panicked());
                 prover["honest_secs"] = json!(t3.elapsed().as_secs_f64());
             }
             Err(e) => {
@@ -432,26 +372,23 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, o: &Opts) -> Valu
     doc
 }
 
-fn j2_report(j2: &Machine, end: Option<&Fault>) -> Value {
+fn tracer_report(tracer: &Reference, end: Option<&Fault>) -> Value {
     let mut r = json!({
-        "verdict": match end { None if j2.stalled => "halts", None => "runs", Some(Fault::Steps { .. }) => "steps", Some(_) => "faults" },
-        "steps": j2.steps, "pc": format!("{:#x}", j2.pc), "panic": j2.device.panic,
-        "outputs_sha256": sha(&j2.device.outputs), "outputs_len": j2.device.outputs.len(),
-        "n8_calls": j2.unprovable.n8_calls, "n9_calls": j2.unprovable.n9_calls,
+        "verdict": match end { None if tracer.halted() => "halts", None => "steps", Some(_) => "faults" },
+        "steps": tracer.steps, "pc": format!("{:#x}", tracer.pc()), "panic": tracer.panicked(),
+        "outputs_sha256": sha(tracer.outputs()), "outputs_len": tracer.outputs().len(),
     });
     if let Some(f) = end {
-        r["fault"] = json!(f.class());
-        r["fault_pc"] = json!(fault_pc(f).map(|pc| format!("{pc:#x}")));
-        r["fault_detail"] = json!(format!("{f:?}"));
+        r["fault_pc"] = json!(format!("{:#x}", f.pc));
+        r["fault_detail"] = json!(f.message);
     }
     r
 }
 
-/// The report of an entry Jolt refuses before running: J2 alone.
-fn finish_j2_only(mut doc: Value, j2: &mut Machine, t0: Instant) -> Value {
-    let mut pure = Pure::default();
-    let end = j2.run(&mut pure, 1 << 36, None).err();
-    doc["j2"] = j2_report(j2, end.as_ref());
+/// The report of an entry Jolt refuses before running: the tracer alone.
+fn finish_tracer_only(mut doc: Value, tracer: &mut Reference, t0: Instant) -> Value {
+    let end = tracer.run(1 << 36).err();
+    doc["tracer"] = tracer_report(tracer, end.as_ref());
     doc["secs"] = json!(t0.elapsed().as_secs_f64());
     doc
 }
@@ -478,7 +415,7 @@ fn corpus() {
         });
         writeln!(f, "{doc}").unwrap();
         f.flush().unwrap();
-        eprintln!("{name}: j2 {} / kind1 {} ({:.1}s)", doc["j2"]["verdict"], doc["kind1"]["verdict"], doc["secs"].as_f64().unwrap_or(0.0));
+        eprintln!("{name}: tracer {} / kind1 {} ({:.1}s)", doc["tracer"]["verdict"], doc["kind1"]["verdict"], doc["secs"].as_f64().unwrap_or(0.0));
     }
 }
 
@@ -486,49 +423,6 @@ fn corpus() {
 
 const MEM_CONF: &str = r#"{"mem_conf": {"max_input_size": 64, "max_output_size": 64, "max_trusted_advice_size": 0,
     "max_untrusted_advice_size": 0, "stack_size": 4096, "heap_size": 32768}}"#;
-
-/// A minimal ELF64 RISC-V executable: one `.text` section at `RAM_START`, entry there.
-fn elf(text: &[u8]) -> Vec<u8> {
-    let shstrtab = b"\0.text\0.shstrtab\0".to_vec();
-    let mut out = vec![0u8; 64];
-    let place = |data: &[u8], out: &mut Vec<u8>| {
-        let at = out.len().next_multiple_of(8);
-        out.resize(at, 0);
-        out.extend(data);
-        at as u64
-    };
-    let (t, sh) = (place(text, &mut out), place(&shstrtab, &mut out));
-    let shoff = out.len().next_multiple_of(8) as u64;
-    out.resize(shoff as usize, 0);
-    type Header = (u32, u32, u64, u64, u64, u64);
-    let headers: [Header; 3] = [(0, 0, 0, 0, 0, 0), (1, 1, 6, RAM_START, t, text.len() as u64), (7, 3, 0, 0, sh, shstrtab.len() as u64)];
-    for (name, ty, flags, addr, offset, size) in headers {
-        out.extend(name.to_le_bytes());
-        out.extend(ty.to_le_bytes());
-        out.extend(flags.to_le_bytes());
-        out.extend(addr.to_le_bytes());
-        out.extend(offset.to_le_bytes());
-        out.extend(size.to_le_bytes());
-        out.extend(0u32.to_le_bytes());
-        out.extend(0u32.to_le_bytes());
-        out.extend(8u64.to_le_bytes());
-        out.extend(0u64.to_le_bytes());
-    }
-    let mut h = b"\x7fELF\x02\x01\x01".to_vec();
-    h.resize(16, 0);
-    h.extend(2u16.to_le_bytes());
-    h.extend(0xf3u16.to_le_bytes());
-    h.extend(1u32.to_le_bytes());
-    h.extend(RAM_START.to_le_bytes());
-    h.extend(0u64.to_le_bytes());
-    h.extend(shoff.to_le_bytes());
-    h.extend(0u32.to_le_bytes());
-    for v in [64u16, 56, 0, 64, 3, 2] {
-        h.extend(v.to_le_bytes());
-    }
-    out[..64].copy_from_slice(&h);
-    out
-}
 
 /// Writes a guest directory for `words` (after the SDK's exit: output words, termination = 1, `j .` when `exit`).
 fn guest(name: &str, words: &[u32]) -> std::path::PathBuf {
@@ -560,39 +454,39 @@ fn sdk_program(body: &[u32]) -> Vec<u32> {
 }
 
 #[test]
-fn small_elfs_get_the_verdicts_of_j2() {
+fn small_elfs_get_the_verdicts_of_the_tracer() {
     use binary_jolt::prover::testkit::honest::gen::*;
     let o = Opts { n_min: 8, n_max: 22, max_log2: 22, kit: false };
     // Proves: arithmetic, a FENCE (J4g's template) and the SDK's exit.
     let body = [i(0x13, 0, 7, 0, 40), i(0x13, 0, 8, 0, 2), r(0x33, 0, 1, 7, 7, 8), 0x0ff0_000f, i(0x13, 0, 7, 7, 1)];
     let d = drive("ok", &guest("ok", &sdk_program(&body)), None, &o);
-    assert_eq!(d["j2"]["verdict"], "halts", "{d:#}");
+    assert_eq!(d["tracer"]["verdict"], "halts", "{d:#}");
     assert_eq!(d["kind1"]["verdict"], "proves", "{d:#}");
     assert_eq!(d["differential"]["agree"], true, "{d:#}");
-    assert_eq!(d["kind1"]["outputs_match_j2"], true, "{d:#}");
+    assert_eq!(d["kind1"]["outputs_match_tracer"], true, "{d:#}");
     // n is the least admitted for the halt and the M cycles (one MUL: the M table's 2^ℓ <= T/2).
     let v = &d["kind1"];
     let n = binary_jolt::prover::honest::choose_n(v["halt_cycle"].as_u64().unwrap(), v["m_cycles"].as_u64().unwrap() as usize, d["table"]["ops"].as_u64().unwrap() as u16, 8, 22).unwrap();
     assert_eq!(v["params"]["n"], n);
     assert!(n <= 9 && v["m_cycles"] == 1, "{d:#}");
     assert_eq!(d["kind1"]["p"], false);
-    // Unsatisfiable where J2 faults: a misaligned load (LD from output_start + 4).
+    // Unsatisfiable where the tracer faults: a misaligned load (LD from output_start + 4).
     let mut body = load_u32(9, io_of(0).0 as u32);
     body.push(i(0x03, 3, 10, 9, 4));
     let d = drive("misaligned", &guest("misaligned", &sdk_program(&body)), None, &o);
-    assert_eq!(d["j2"]["verdict"], "faults", "{d:#}");
+    assert_eq!(d["tracer"]["verdict"], "faults", "{d:#}");
     assert_eq!(d["kind1"]["verdict"], "unsat", "{d:#}");
-    assert_eq!(d["kind1"]["pc"], d["j2"]["fault_pc"], "{d:#}");
+    assert_eq!(d["kind1"]["pc"], d["tracer"]["fault_pc"], "{d:#}");
     assert_eq!(d["differential"]["agree"], true, "{d:#}");
-    // No termination store: J2 halts, Jolt refuses (J6.4's E: termination = 1 - p).
+    // No termination store: the tracer halts, Jolt refuses (J6.4's E: termination = 1 - p).
     let mut w = sdk_program(&[i(0x13, 0, 7, 0, 5)]);
     let k = w.len() - 2;
     w[k] = i(0x13, 0, 0, 0, 0);
     let d = drive("no-exit", &guest("no-exit", &w), None, &o);
-    assert_eq!((d["j2"]["verdict"].as_str(), d["kind1"]["verdict"].as_str(), d["kind1"]["row"].as_str()), (Some("halts"), Some("refused"), Some("S5")), "{d:#}");
+    assert_eq!((d["tracer"]["verdict"].as_str(), d["kind1"]["verdict"].as_str(), d["kind1"]["row"].as_str()), (Some("halts"), Some("refused"), Some("S5")), "{d:#}");
     // An ELF Jolt refuses (a text ending inside a 4-byte instruction): refused by both.
     let dir = guest("refused", &[]);
     std::fs::write(dir.join("program.elf"), elf(&[0x13, 0, 0, 0, 0x13, 0])).unwrap();
     let d = drive("refused", &dir, None, &o);
-    assert_eq!((d["j2"]["verdict"].as_str(), d["kind1"]["verdict"].as_str()), (Some("refused"), Some("refused")), "{d:#}");
+    assert_eq!((d["tracer"]["verdict"].as_str(), d["kind1"]["verdict"].as_str()), (Some("refused"), Some("refused")), "{d:#}");
 }

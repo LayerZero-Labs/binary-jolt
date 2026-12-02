@@ -1,21 +1,20 @@
 //! J4g (plan §4.4: the template lemmas of J8.2 and J8.3): the J8 templates (traps, CSRs, RV64A, EBREAK,
 //! FENCE) as the table builder receives them from the three providers (`prover::templates::{traps::Traps,
-//! atomic::Atomics, system::System}`), against J2's machine, which is the pin's tracer on these instructions
-//! (`jolt_eei::machine::Machine::{ext_exec, csr_op, amo}`); premise P5J; the template premises of J9.2 and J6.3 that
+//! atomic::Atomics, system::System}`), against the pin's tracer (`jolt_eei::reference`); premise P5J; the template premises of J9.2 and J6.3 that
 //! concern the rows themselves.
 //!
-//! Each case runs one instruction on J2 (a two-word program: the instruction, then `j .`) from a chosen state, and
+//! Each case runs one instruction on the tracer (a two-word program: the instruction, then `j .`) from a chosen state, and
 //! runs the provider's template on a 128-cell register file from the same state by its W fields (the RV64IMAC protocol's modes and
 //! flags, the shift kinds, the load and store selectors, the alignment masks, SINK branches). The cells x1..x31,
-//! v32..v39, the PC and memory must agree; a J2 fault must be an unsatisfiable template run. The trap guest runs a
-//! whole program on J2 and compares every J8 instruction on the way.
+//! v32..v39, the PC and memory must agree; a tracer fault must be an unsatisfiable template run. The trap guest runs a
+//! whole program on the tracer and compares every J8 instruction on the way.
 
 use binary_jolt::jolt_eei::ext::{self, Ext};
-use binary_jolt::jolt_eei::inline::Unavailable;
 use binary_jolt::jolt_eei::layout::{Layout, MemConfig, RAM_START};
-use binary_jolt::jolt_eei::machine::{Device, Machine};
+use binary_jolt::jolt_eei::reference::{minimal_elf, Reference};
+use binary_jolt::jolt_eei::Fixture;
 use binary_jolt::rom::atomic::{AKind, AOp};
-use binary_jolt::rom::{Op, Rom};
+use binary_jolt::rom::Op;
 use binary_jolt::prover::cells;
 use binary_jolt::prover::table::wvec::{kflag, kmode};
 use binary_jolt::prover::templates::system::{self as sys, Kind, Row, T0, T3};
@@ -23,7 +22,7 @@ use binary_jolt::prover::templates::{atomic, traps, Exit, Imm, Provided, Reg, Si
 use binary_jolt::prover::MAX_SEQ;
 
 // ---------------------------------------------------------------------------------------------------------------------
-// J2: one instruction
+// The tracer: one instruction
 // ---------------------------------------------------------------------------------------------------------------------
 
 const J_SELF: u32 = 0x0000_006f;
@@ -32,8 +31,8 @@ const MRET: u32 = 0x3020_0073;
 const EBREAK: u32 = 0x0010_0073;
 const FENCE: u32 = 0x0ff0_000f;
 
-fn layout() -> Layout {
-    let config = MemConfig {
+fn config() -> MemConfig {
+    MemConfig {
         max_input_size: 64,
         max_trusted_advice_size: 64,
         max_untrusted_advice_size: 0,
@@ -41,8 +40,15 @@ fn layout() -> Layout {
         stack_size: 4096,
         heap_size: 4096,
         program_size: 4096,
-    };
-    Layout::new(&config).unwrap()
+    }
+}
+
+fn layout() -> Layout {
+    Layout::new(&config()).unwrap()
+}
+
+fn tracer(bytes: &[u8]) -> Reference {
+    Reference::new(&minimal_elf(bytes), &config(), &Fixture::default()).unwrap()
 }
 
 /// The architectural state the comparison covers.
@@ -56,25 +62,29 @@ struct State {
 }
 
 impl State {
-    fn of(m: &Machine) -> State {
-        State { pc: m.pc, x: m.x, reservation: m.reservation, csr: m.csr, ram: m.ram.clone() }
+    /// The tracer's state, with the RAM doublewords from `RAM_START` up to the heap end.
+    fn of(r: &mut Reference) -> State {
+        let x = r.cpu().x.map(|v| v as u64);
+        let mmu = &mut r.cpu().mmu;
+        let ram = (0..layout().ram_doublewords()).map(|k| mmu.memory.read_doubleword(RAM_START + 8 * k)).collect();
+        State { pc: r.pc(), x: x[..32].try_into().unwrap(), reservation: [x[32], x[33]], csr: x[34..40].try_into().unwrap(), ram }
     }
 }
 
-/// J2 runs `word` at RAM_START from `s`. `None`: J2 faults.
-fn j2(word: u32, s: &State) -> Option<State> {
-    let words = [word, J_SELF];
-    let rom = Rom::jolt(&words).unwrap();
-    let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
-    let mut m = Machine::new(layout(), (RAM_START, RAM_START + 8), rom.rows(), rom.words(), &[(RAM_START, bytes)], RAM_START, Device::default()).unwrap();
-    m.x = s.x;
-    m.reservation = s.reservation;
-    m.csr = s.csr;
-    let code = m.ram[0];
-    m.ram.copy_from_slice(&s.ram);
-    m.ram[0] = code;
-    m.step(&mut Unavailable).ok()?;
-    let mut after = State::of(&m);
+/// The tracer runs `word` at RAM_START from `s`. `None`: the tracer faults.
+fn tracer_step(word: u32, s: &State) -> Option<State> {
+    let bytes: Vec<u8> = [word, J_SELF].iter().flat_map(|w| w.to_le_bytes()).collect();
+    let mut r = tracer(&bytes);
+    let cpu = r.cpu();
+    for (i, v) in s.x.iter().chain(&s.reservation).chain(&s.csr).enumerate().skip(1) {
+        cpu.x[i] = *v as i64;
+    }
+    // The code doubleword stays the program's.
+    for (k, &v) in s.ram.iter().enumerate().skip(1) {
+        cpu.mmu.memory.write_doubleword(RAM_START + 8 * k as u64, v);
+    }
+    r.step().ok()?;
+    let mut after = State::of(&mut r);
     after.ram[0] = s.ram[0];
     Some(after)
 }
@@ -131,7 +141,7 @@ fn run(t: &Template, site: &Site, s: &State) -> Result<(State, Vec<u64>), Unsat>
     let (pc_a, len) = (site.pc_a, site.len as u64);
     let mut pc = pc_a.wrapping_add(len);
     // The doubleword of a memory row in RAM below the heap end and outside the stack canary for a store, else a
-    // fault (J6.3's region check on these addresses, as J2's `load`/`store`).
+    // fault (J6.3's region check on these addresses, as the tracer's `load`/`store`).
     let dw = |a: u64, store: bool| -> Result<usize, Unsat> {
         if a < RAM_START || a >= l.heap_end {
             return Err(Unsat("memory row outside RAM"));
@@ -314,7 +324,7 @@ fn premises(t: &Template, site: &Site) -> Result<(), String> {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Comparing with J2
+// Comparing with the tracer
 // ---------------------------------------------------------------------------------------------------------------------
 
 /// J8.1's invariants on the CSR cells: mstatus within MIE | MPIE, bit 1 of mtvec 0, bit 0 of mepc 0.
@@ -328,10 +338,10 @@ fn invariants(s: &State) -> Result<(), String> {
     }
 }
 
-/// Runs `site` on J2 (at RAM_START) and as template `t` from `s`. `Ok(faulted)` when they agree (or both fail) and
+/// Runs `site` on the tracer (at RAM_START) and as template `t` from `s`. `Ok(faulted)` when they agree (or both fail) and
 /// the result keeps J8.1's invariants, else what differs.
 fn agree(site: &Site, t: &Template, s: &State) -> Result<bool, String> {
-    let want = j2(site.word, s);
+    let want = tracer_step(site.word, s);
     let got = run(t, site, s);
     match (want, got) {
         (Some(w), Ok((g, _))) => {
@@ -342,7 +352,7 @@ fn agree(site: &Site, t: &Template, s: &State) -> Result<bool, String> {
             }
         }
         (None, Err(_)) => Ok(true),
-        (w, g) => Err(format!("J2 {} but the template {}", if w.is_some() { "succeeds" } else { "faults" }, if g.is_ok() { "is satisfiable" } else { "is unsatisfiable" })),
+        (w, g) => Err(format!("the tracer {} but the template {}", if w.is_some() { "succeeds" } else { "faults" }, if g.is_ok() { "is satisfiable" } else { "is unsatisfiable" })),
     }
 }
 
@@ -361,7 +371,7 @@ fn template(site: &Site, what: &str) -> Template {
     t
 }
 
-/// Runs `word` on J2 and as J4g's template; asserts they agree. Returns whether J2 faulted.
+/// Runs `word` on the tracer and as J4g's template; asserts they agree. Returns whether the tracer faulted.
 fn check(word: u32, s: &State, what: &str) -> bool {
     let site = site(word);
     let t = template(&site, what);
@@ -425,7 +435,7 @@ fn csr_cells_are_jolts_virtual_registers() {
 }
 
 #[test]
-fn csr_templates_equal_j2_on_every_operand_case() {
+fn csr_templates_equal_the_tracer_on_every_operand_case() {
     let mut r = Rng(0x5EED_0001);
     let mut cases = 0;
     for set in [false, true] {
@@ -447,19 +457,19 @@ fn csr_templates_equal_j2_on_every_operand_case() {
             }
         }
     }
-    eprintln!("J4g: {cases} CSRRW/CSRRS cases equal J2");
+    eprintln!("J4g: {cases} CSRRW/CSRRS cases equal the tracer");
 }
 
 #[test]
-fn ecall_and_mret_round_trips_equal_j2() {
+fn ecall_and_mret_round_trips_equal_the_tracer() {
     let mut r = Rng(0x5EED_0002);
     for k in 0..400 {
         let mut s = random_state(&mut r);
         s.csr[ext::MSTATUS] = [0, 8, 0x80, 0x88][k % 4];
         assert!(!check(ECALL, &s, &format!("ECALL {k}")));
         assert!(!check(MRET, &s, &format!("MRET {k}")));
-        // A round trip: ECALL, then MRET from the trap state, as J2.
-        let after = j2(ECALL, &s).unwrap();
+        // A round trip: ECALL, then MRET from the trap state, as the tracer.
+        let after = tracer_step(ECALL, &s).unwrap();
         assert_eq!(after.csr[ext::MEPC], RAM_START);
         assert!(!check(MRET, &after, &format!("MRET after ECALL {k}")));
     }
@@ -486,7 +496,7 @@ fn ebreak_and_fence_are_one_row() {
 }
 
 #[test]
-fn rv64a_templates_equal_j2_including_faults() {
+fn rv64a_templates_equal_the_tracer_including_faults() {
     let mut r = Rng(0x5EED_0004);
     let l = layout();
     let heap = l.heap_end - 256;
@@ -526,12 +536,12 @@ fn rv64a_templates_equal_j2_including_faults() {
             }
         }
     }
-    eprintln!("J4g: {cases} RV64A cases equal J2 ({faults} faults, all unsatisfiable templates)");
+    eprintln!("J4g: {cases} RV64A cases equal the tracer ({faults} faults, all unsatisfiable templates)");
     assert!(faults > 0);
 }
 
 #[test]
-fn sc_after_lr_and_intervening_sc_as_j2() {
+fn sc_after_lr_and_intervening_sc_as_the_tracer() {
     // LR.W then SC.W succeeds; a second SC.W fails (both reservations cleared); LR.W then SC.D fails (v33 = 0).
     let mut r = Rng(0x5EED_0005);
     let addr = layout().heap_end - 128;
@@ -540,13 +550,13 @@ fn sc_after_lr_and_intervening_sc_as_j2() {
         s.x[6] = addr;
         let lr = amo_word(first, 5, 6, 0);
         check(lr, &s, "LR");
-        let s1 = j2(lr, &s).unwrap();
+        let s1 = tracer_step(lr, &s).unwrap();
         let sc = amo_word(second, 8, 6, 7);
         check(sc, &s1, "SC");
-        let s2 = j2(sc, &s1).unwrap();
+        let s2 = tracer_step(sc, &s1).unwrap();
         assert_eq!(s2.x[8], !ok as u64, "{} then {}", first.name(), second.name());
         check(sc, &s2, "SC after SC");
-        assert_eq!(j2(sc, &s2).unwrap().x[8], 1, "an intervening SC clears the reservation");
+        assert_eq!(tracer_step(sc, &s2).unwrap().x[8], 1, "an intervening SC clears the reservation");
     }
 }
 
@@ -694,7 +704,7 @@ fn p5j_holds_for_every_template_and_refuses_forged_rows() {
 // Mutation check: the comparison catches a wrong row
 // ---------------------------------------------------------------------------------------------------------------------
 
-/// Each template mutated in one row (a constant, an operand, a dropped or reordered row) disagrees with J2 on some
+/// Each template mutated in one row (a constant, an operand, a dropped or reordered row) disagrees with the tracer on some
 /// state of the random sweep: the equality tests above would fail without the row being right.
 #[test]
 fn template_mutations_are_detected() {
@@ -833,7 +843,7 @@ fn trap_guest(handler: u64, cell: u64) -> (Vec<u16>, u64, u64) {
 }
 
 #[test]
-fn trap_guest_equals_j2_at_every_j8_instruction() {
+fn trap_guest_equals_the_tracer_at_every_j8_instruction() {
     let l = layout();
     let cell = (l.heap_end - 64) & !7;
     let (_, h, _) = trap_guest(0, cell);
@@ -842,20 +852,17 @@ fn trap_guest_equals_j2_at_every_j8_instruction() {
     if parcels.len() % 2 == 1 {
         parcels.push(0);
     }
-    let words: Vec<u32> = parcels.chunks(2).map(|p| p[0] as u32 | (p[1] as u32) << 16).collect();
-    let rom = Rom::jolt(&words).unwrap();
-    let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
-    let text = (RAM_START, RAM_START + bytes.len() as u64);
-    let mut m = Machine::new(l, text, rom.rows(), rom.words(), &[(RAM_START, bytes)], RAM_START, Device::default()).unwrap();
-    let mstatus0 = m.csr[ext::MSTATUS];
+    let bytes: Vec<u8> = parcels.iter().flat_map(|p| p.to_le_bytes()).collect();
+    let mut m = tracer(&bytes);
+    let mstatus0 = State::of(&mut m).csr[ext::MSTATUS];
     let (mut steps, mut compared) = (0, 0);
-    while m.pc != RAM_START + end {
+    while m.pc() != RAM_START + end {
         assert!(steps < 1000, "the guest runs away");
-        let k = ((m.pc - RAM_START) / 2) as usize;
+        let k = ((m.pc() - RAM_START) / 2) as usize;
         let word = ext::instruction(parcels[k], parcels.get(k + 1).copied().unwrap_or(0)).unwrap();
         let len = if parcels[k] & 3 == 3 { 4 } else { 2 };
-        let before = State::of(&m);
-        m.step(&mut Unavailable).unwrap_or_else(|e| panic!("J2 faults at {:#x}: {e:?}", before.pc));
+        let before = State::of(&mut m);
+        m.step().unwrap_or_else(|e| panic!("the tracer faults at {:#x}: {e}", before.pc));
         steps += 1;
         let s = Site { pc_a: before.pc, len, word };
         if let Some(t) = provide(&s) {
@@ -863,13 +870,13 @@ fn trap_guest_equals_j2_at_every_j8_instruction() {
             let t = t.unwrap_or_else(|why| panic!("{what}: non-live: {why}"));
             premises(&t, &s).unwrap_or_else(|e| panic!("{what}: {e}"));
             let (after, _) = run(&t, &s, &before).unwrap_or_else(|e| panic!("{what}: {e:?}"));
-            assert_eq!(after, State::of(&m), "{what}");
+            assert_eq!(after, State::of(&mut m), "{what}");
             invariants(&after).unwrap_or_else(|e| panic!("{what}: {e}"));
             compared += 1;
         }
     }
-    eprintln!("J4g: trap guest, {steps} steps, {compared} J8 instructions equal J2");
-    let (x, csr) = (m.x, m.csr);
+    eprintln!("J4g: trap guest, {steps} steps, {compared} J8 instructions equal the tracer's");
+    let State { x, csr, .. } = State::of(&mut m);
     // The spec's WARL examples and the legalised CSRs.
     assert_eq!([x[19], x[20], x[21], x[22]], [1, 9, 5, 13], "mtvec WARL");
     assert_eq!((x[23], x[27]), (!2, !2), "all ones keeps the old MODE");

@@ -8,8 +8,7 @@
 //! returned are in layout order (program, trusted advice, trace), as the seam opens them.
 //!
 //! - **Trusted advice** (J7.3): its claims are on T, the whole slot (no suffix), over its logical n_T variables.
-//! - **Program** (J9.3-J9.5): its claims are on Prog's components, placed by J4b2's `ProgramPublic::place` (plan
-//!   §2.15 item 21): a component's point, then the bits of its base above its size. The layout's logical n_P must be
+//! - **Program** (J9.3-J9.5): its claims are on Prog's components, placed by `ProgramPublic::place`: a component's point, then the bits of its base above its size. The layout's logical n_P must be
 //!   the program key's (`ProgramPublic::n_p`), checked before anything is sent.
 
 use crate::mosaic::slot_mosaic::{self, SlotLift};
@@ -21,7 +20,7 @@ use crate::prover::types::{Pool, PublicJ, SlotClaim, SlotPoly, WitnessJ};
 use crate::prover::{ProverJ, Side, VerifierJ};
 
 /// One bit claim per slot of the layout, in layout order. G is `wit.slots.words` ([`prove_with_g`] when the caller
-/// moved it out: `ProverInputs::take_g`, `e2e::prove_owned`).
+/// moved it out: `ProverInputs::take_g`, `e2e::prove`).
 pub fn prove<P: ProverJ>(tr: &mut P, pub_: &PublicJ, wit: &WitnessJ, pool: Pool) -> Result<Vec<BitClaim>> {
     if wit.slots.words.is_empty() {
         return Err(Error::Witness("G was moved out of the witness (ProverInputs::take_g): Mosaic takes it as an argument"));
@@ -29,11 +28,11 @@ pub fn prove<P: ProverJ>(tr: &mut P, pub_: &PublicJ, wit: &WitnessJ, pool: Pool)
     prove_with_g(tr, pub_, wit, &wit.slots.words, pool)
 }
 
-/// [`prove`] on G given apart from the witness (M3: the proof owns it, `e2e::prove_owned`).
+/// [`prove`] on G given apart from the witness (the proof owns it, `e2e::prove`).
 pub fn prove_with_g<P: ProverJ>(tr: &mut P, pub_: &PublicJ, wit: &WitnessJ, g_words: &[u128], pool: Pool) -> Result<Vec<BitClaim>> {
     // The last frontend stage: release the tables the stages pooled, on success or error, before Mosaic maps its own,
     // as the RV64IMAC protocol's Mosaic does (`frontend::prove_mosaic`); none of them is read again, and the PCS opening that follows
-    // allocates its own (M3: otherwise held through the opening on large traces).
+    // allocates its own (otherwise held through the opening on large traces).
     let _pool = crate::pool::Session;
     crate::pool::clear();
     let (committed, slots) = pool.into_mosaic()?;
@@ -137,7 +136,7 @@ fn lifts(pub_: &PublicJ, id: SlotId, n_s: u32, list: &[SlotClaim], side: Side) -
         .collect()
 }
 
-/// Prog's placement of a component (base bit, log2 size): J4b2's `ProgramPublic::place` (plan §2.15 item 21), the
+/// Prog's placement of a component (base bit, log2 size): `ProgramPublic::place`, the
 /// verifier's own (J9.3), never the proof's; a component Prog lacks is refused.
 fn place(pub_: &PublicJ, poly: SlotPoly, side: Side) -> Result<(usize, usize)> {
     pub_.program.place(poly).ok_or_else(|| fail(side, "a program claim on a component Prog lacks"))
@@ -235,7 +234,7 @@ mod tests {
         pool
     }
 
-    /// Prog committed from a small table and an image (J4b2's `ProgramSlot`, w_f = 8), and the parts with its slot.
+    /// Prog committed from a small table and an image (`ProgramSlot`, w_f = 8), and the parts with its slot.
     fn program_parts(n_p_in_layout: impl Fn(u32) -> u32) -> (ProverInputs, crate::prover::program_slot::ProgramSlot) {
         use crate::prover::program_slot::{ProgramPublic, ProgramSlot};
         let mut r = TestRng(97);
