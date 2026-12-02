@@ -16,12 +16,12 @@ transcript_tests!(Keccak);
 fn test_keccak_known_vector() {
     let mut transcript = transcript(b"Jolt");
     transcript.append(&12345u64);
-    let challenge: Fr = transcript.challenge().unwrap();
+    let challenge: F128 = transcript.challenge().unwrap();
     // Pins the session derived from PROTOCOL_ID, the instance absorb, one
-    // `u64` public message and one 56-byte challenge squeeze reduced mod r.
+    // `u64` public message and one 16-byte challenge squeeze decoded as F128.
     assert_eq!(
         format!("{challenge:?}"),
-        "20976167774209758444602434529208306535997730698984815987397147984409024377219"
+        "F128(321680900893779403836628125431689553705)"
     );
 }
 

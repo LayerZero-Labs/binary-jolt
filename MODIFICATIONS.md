@@ -25,14 +25,15 @@ common runtime, inline registry and RISC-V types at the execution pin `44a878f0`
 | `LICENSE-MIT` | adds the LayerZero Labs copyright line; Jolt's is kept |
 | `README.md` | replaced by binary-jolt's README (Jolt's licensing statement is carried in NOTICE) |
 | `crates/jolt-field/Cargo.toml` | marks the package `publish = false`; a standalone manifest whose `jolt-algebra` is the Git crate at `92688c2d` |
-| `crates/jolt-transcript/Cargo.toml` | marks the package `publish = false`; a standalone workspace (explicit dependency versions, Jolt's workspace lints and arkworks `[patch]`, its own `Cargo.lock`); `jolt-field` from Git at `92688c2d`; drops the `blake2-inline` feature (the RISC-V BLAKE2 inline, guest builds only) |
-| `crates/jolt-transcript/fuzz/Cargo.toml` | marks the package `publish = false` |
+| `crates/jolt-transcript/Cargo.toml` | marks the package `publish = false`; a standalone workspace (explicit dependency versions, Jolt's workspace lints, its own `Cargo.lock`); `jolt-field` from Git at `92688c2d`; keeps only the Keccak sponge and the `solinas`/`binary` fields: drops the `bn254`, `transcript-blake2b`, `transcript-poseidon` and `blake2-inline` features, their dependencies, the arkworks `[patch]` and the benchmark |
+| `crates/jolt-transcript/fuzz/Cargo.toml`, `fuzz/fuzz_targets/*.rs` | marks the package `publish = false`; Keccak only |
+| `crates/jolt-transcript/src/challenge.rs`, `src/grind_bits.rs`, `src/prover.rs`, `src/verifier.rs` | without the BN254 challenge codec, the Blake2b `UniformBytes` impl and their tests and docs |
 | `crates/jolt-transcript/src/full_prefix.rs`, `src/full_prefix/`, `tests/full_prefix.rs` | adds the full-prefix transcript records (Akita's `akita-transcript` re-exports `ChallengeTape`), with tests |
 | `crates/jolt-transcript/src/grind_bits.rs` | adds the computation of proof-of-work bits per Fiat-Shamir challenge from its loss factor, with tests |
-| `crates/jolt-transcript/src/lib.rs` | exports the grinding-bits module, the full-prefix module and the prover's proof-of-work API; Blake2b is always the `blake2` crate (no RISC-V inline) |
+| `crates/jolt-transcript/src/lib.rs` | exports the grinding-bits module, the full-prefix module and the prover's proof-of-work API; no Poseidon sponge (`src/poseidon.rs` removed) or Blake2b bridge |
 | `crates/jolt-transcript/src/pow.rs` | adds a configurable proof-of-work search for the prover |
 | `crates/jolt-transcript/src/prover.rs` | the proof-of-work search starts from the sponge state |
-| `crates/jolt-transcript/tests/pow_tests.rs` | the sponge parameters carry the `'static` bound the prover's proof-of-work search requires |
+| `crates/jolt-transcript/tests/` | `pow_tests.rs`: the `'static` bound of the proof-of-work search, Keccak only; `common/mod.rs`, `keccak_tests.rs` (its known vector re-pinned), `native_traits_tests.rs`, `challenge_tests.rs`: `F128` instead of BN254 `Fr`; `narg_eof_tests.rs`: Keccak instead of Blake2b; `blake2b_tests.rs`, `poseidon_tests.rs` removed |
 
 Removed from the fork (not in this repository):
 

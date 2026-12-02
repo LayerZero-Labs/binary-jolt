@@ -2,11 +2,11 @@
 
 /// Standardized test suite for a sponge `H` with uniform output: the
 /// prover's and verifier's spongefish states over `H`, compared through the
-/// `Fr` challenges they draw.
+/// `F128` challenges they draw.
 #[macro_export]
 macro_rules! transcript_tests {
     ($sponge:ty) => {
-        use jolt_field::Fr;
+        use jolt_field::F128;
         use jolt_transcript::{
             protocol_tag, prover_transcript, verifier_transcript, FieldTranscript, ProverState,
             Transcript,
@@ -19,7 +19,7 @@ macro_rules! transcript_tests {
             prover_transcript::<$sponge>(&SESSION, statement)
         }
 
-        fn challenge_after<F: FnOnce(&mut ProverState<$sponge>)>(statement: &[u8; 4], f: F) -> Fr {
+        fn challenge_after<F: FnOnce(&mut ProverState<$sponge>)>(statement: &[u8; 4], f: F) -> F128 {
             let mut t = transcript(statement);
             f(&mut t);
             t.challenge().unwrap()
@@ -56,17 +56,17 @@ macro_rules! transcript_tests {
             let mut verifier = verifier_transcript::<$sponge>(&SESSION, b"pair", &[]);
             schedule(&mut prover);
             schedule(&mut verifier);
-            let p: Vec<Fr> = prover.challenge_vector(3).unwrap();
-            let v: Vec<Fr> = verifier.challenge_vector(3).unwrap();
+            let p: Vec<F128> = prover.challenge_vector(3).unwrap();
+            let v: Vec<F128> = verifier.challenge_vector(3).unwrap();
             assert_eq!(p, v);
             verifier.check_eof().unwrap();
         }
 
         /// The same message schedule, on either side.
-        fn schedule<T: FieldTranscript<Fr>>(t: &mut T) {
-            t.append(&Fr::from(7u64));
-            t.append_values(&[Fr::from(1u64), Fr::from(2u64)]);
-            let _: Fr = t.challenge().unwrap();
+        fn schedule<T: FieldTranscript<F128>>(t: &mut T) {
+            t.append(&F128::from_raw(7));
+            t.append_values(&[F128::from_raw(1), F128::from_raw(2)]);
+            let _: F128 = t.challenge().unwrap();
             t.append_bytes(b"tail");
         }
 
@@ -75,7 +75,7 @@ macro_rules! transcript_tests {
             let mut transcript = transcript(b"uniq");
             let mut challenges = HashSet::new();
             for i in 0..10_000 {
-                let c: Fr = transcript.challenge().unwrap();
+                let c: F128 = transcript.challenge().unwrap();
                 assert!(
                     challenges.insert(c),
                     "Duplicate challenge found at iteration {i}"
@@ -133,7 +133,7 @@ macro_rules! transcript_tests {
 
         #[test]
         fn test_challenge_vector() {
-            let challenges: Vec<Fr> = transcript(b"vect").challenge_vector(5).unwrap();
+            let challenges: Vec<F128> = transcript(b"vect").challenge_vector(5).unwrap();
             assert_eq!(challenges.len(), 5);
             let unique: HashSet<_> = challenges.iter().collect();
             assert_eq!(unique.len(), 5, "All challenges in vector should be unique");
@@ -141,11 +141,11 @@ macro_rules! transcript_tests {
 
         #[test]
         fn test_challenge_powers() {
-            let powers: Vec<Fr> = transcript(b"powr").challenge_powers(4).unwrap();
-            let gamma: Fr = transcript(b"powr").challenge().unwrap();
+            let powers: Vec<F128> = transcript(b"powr").challenge_powers(4).unwrap();
+            let gamma: F128 = transcript(b"powr").challenge().unwrap();
             assert_eq!(
                 powers,
-                vec![Fr::from(1u64), gamma, gamma * gamma, gamma * gamma * gamma]
+                vec![F128::from_raw(1), gamma, gamma * gamma, gamma * gamma * gamma]
             );
         }
     };

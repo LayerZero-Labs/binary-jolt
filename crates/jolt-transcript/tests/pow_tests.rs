@@ -5,8 +5,8 @@
 use jolt_field::{CanonicalBytes, F8};
 use jolt_transcript::FieldTranscript;
 use jolt_transcript::{
-    protocol_tag, prover_transcript, verifier_transcript, Blake2b512, BytesMsg, PoseidonSponge,
-    ProverState, ProverTranscript, VerifierTranscript, MAX_POW_BITS,
+    protocol_tag, prover_transcript, verifier_transcript, BytesMsg, ProverState, ProverTranscript,
+    VerifierTranscript, MAX_POW_BITS,
 };
 use spongefish::{instantiations::Keccak, DuplexSpongeInit, DuplexSpongeInterface, VerifierState};
 
@@ -167,8 +167,7 @@ fn verify_nonce<H: DuplexSpongeInit<U = u8> + 'static>(
     (passed, next, rest)
 }
 
-/// For each sponge, including Poseidon, which absorbs a length with every
-/// call: the search replays the real send (one absorb of the nonce's word),
+/// For a sponge: the search replays the real send (one absorb of the nonce's word),
 /// the honest nonce round-trips and is the least one, a larger passing nonce
 /// in range is accepted (proof bytes are not unique), and a passing nonce out
 /// of range is rejected and poisons.
@@ -229,10 +228,8 @@ fn sponge_checks<H: DuplexSpongeInit<U = u8> + 'static>() {
 }
 
 #[test]
-fn every_sponge_grinds_and_rejects_forgeries() {
+fn keccak_grinds_and_rejects_forgeries() {
     sponge_checks::<Keccak>();
-    sponge_checks::<Blake2b512>();
-    sponge_checks::<PoseidonSponge>();
 }
 
 #[test]
@@ -415,26 +412,6 @@ fn proofs_below_the_old_cap_are_pinned() {
         18,
         "cf10",
         "7fc406f9a14c9d44b7f31b02949e1bcedaabd985ca19cde57fde896ca8d75300",
-    );
-    golden::<Blake2b512>(
-        8,
-        "27",
-        "245b8f4362b2f535fbe6d082d48411f9bac2f0b3c84714461249d61e2759f686",
-    );
-    golden::<Blake2b512>(
-        12,
-        "27",
-        "245b8f4362b2f535fbe6d082d48411f9bac2f0b3c84714461249d61e2759f686",
-    );
-    golden::<PoseidonSponge>(
-        6,
-        "ba01",
-        "9a34afc198d2655a0adebf24dd29cb2602ad809773612100b5b565c1dbfc4a10",
-    );
-    golden::<PoseidonSponge>(
-        11,
-        "b541",
-        "775eef584f43c79fdd35fcaf2ff8f1e1fc8f074ce6b3cc137488fabf6f5808b8",
     );
 }
 

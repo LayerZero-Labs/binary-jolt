@@ -18,7 +18,7 @@ ignored = ["getrandom_v04"]
 workspace = true
 
 # Standalone: binary-jolt builds this crate as a path dependency (its `[patch]` of Akita's Jolt pin), and its own tests
-# run here (`cargo test --all-features`), with Jolt's workspace lints and arkworks fork.
+# run here (`cargo test --all-features`, CI's transcript-fork job), with Jolt's workspace lints.
 [workspace]
 
 [workspace.lints.clippy]
@@ -83,14 +83,8 @@ expect_used = "deny"
 [workspace.lints.rust]
 unused_results = "warn"
 
-[patch.crates-io]
-ark-bn254 = { git = "https://github.com/a16z/arkworks-algebra", branch = "dev/twist-shout" }
-ark-ff = { git = "https://github.com/a16z/arkworks-algebra", branch = "dev/twist-shout" }
-ark-ec = { git = "https://github.com/a16z/arkworks-algebra", branch = "dev/twist-shout" }
-ark-serialize = { git = "https://github.com/a16z/arkworks-algebra", branch = "dev/twist-shout" }
-
 [features]
-# Keccak is the stock sponge; Blake2b and Poseidon are opt-in.
+# Keccak is the only sponge.
 default = ["transcript-keccak"]
 # The prover's proof-of-work nonce search. It copies the sponge state, which
 # spongefish 0.8.0 exposes only under `yolocrypto`. Dory verifier builds leave
@@ -100,10 +94,7 @@ default = ["transcript-keccak"]
 prover-grinding = ["spongefish/yolocrypto"]
 solinas = ["jolt-field/solinas"]
 binary = ["jolt-field/binary"]
-bn254 = ["dep:ark-bn254", "dep:ark-ff", "jolt-field/bn254"]
-transcript-blake2b = ["dep:blake2"]
 transcript-keccak = ["spongefish/keccak"]
-transcript-poseidon = ["bn254", "dep:light-poseidon"]
 # Keccak-256 (`0x01` pad) instead of SHA3-256 for every digest a statement or
 # key binds (`DigestHasher`). Names itself in `PROTOCOL_ID`.
 keccak256-digests = []
@@ -111,12 +102,8 @@ keccak256-digests = []
 test-utils = []
 
 [dependencies]
-ark-bn254 = { git = "https://github.com/a16z/arkworks-algebra", branch = "dev/twist-shout", default-features = false, optional = true }
-ark-ff = { git = "https://github.com/a16z/arkworks-algebra", branch = "dev/twist-shout", default-features = false, optional = true }
-light-poseidon = { version = "0.4", optional = true }
 spongefish = { version = "=0.8.0", default-features = false, features = ["getrandom"] }
 shake = { version = "=0.1.0", default-features = false }
-blake2 = { version = "0.11.0-rc.6", optional = true }
 jolt-field = { git = "https://github.com/a16z/jolt", rev = "92688c2d4618a84e2012cc72c1c46fc2bb1b587b", default-features = false, features = [
   "spongefish",
 ] }
@@ -128,38 +115,12 @@ sha3 = "=0.12.0"
 getrandom_v04 = { version = "0.4", package = "getrandom", default-features = false, features = ["wasm_js"] }
 
 [dev-dependencies]
-criterion = { version = "0.8.2", features = ["html_reports"] }
 num-bigint = { version = "0.4.6", default-features = false }
-
-[[bench]]
-name = "transcript_ops"
-harness = false
-required-features = [
-  "transcript-blake2b",
-  "transcript-keccak",
-  "transcript-poseidon",
-]
-
-[[test]]
-name = "blake2b_tests"
-required-features = ["bn254", "transcript-blake2b"]
 
 [[test]]
 name = "keccak_tests"
-required-features = ["bn254", "transcript-keccak"]
+required-features = ["binary", "transcript-keccak"]
 
 [[test]]
 name = "pow_tests"
-required-features = [
-  "transcript-keccak",
-  "transcript-blake2b",
-  "transcript-poseidon",
-  "prover-grinding",
-  "bn254",
-  "solinas",
-  "binary",
-]
-
-[[test]]
-name = "poseidon_tests"
-required-features = ["transcript-poseidon"]
+required-features = ["transcript-keccak", "prover-grinding", "binary"]
