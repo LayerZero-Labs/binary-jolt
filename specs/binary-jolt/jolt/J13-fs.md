@@ -224,15 +224,18 @@ recorder and the comparison's fault detection; recording the implemented Jolt ve
 data (`prover::sites::{compare, check_runs}` around `prover::frontend::verify`) is still a test obligation
 (J16). A round message is the compressed polynomial over both fields (`sites::round_words`: d words; fpcheck's F_p
 rounds included, `fpcheck::verify`). The data is `ledger-jolt-census.json`,
-whose sha256 `ledger-jolt.json` records under "census". **Its coverage, exactly** (`census_specs`) is 29 cases. The
+whose sha256 `ledger-jolt.json` records under "census". **Its coverage, exactly** (`census_specs`) is 31 cases. The
 first 28 are each for P = 0 without U and for the full set at
 ℓ = max(8, n − 6) (ℓ ≥ L_MIN = 8, `mtable::L_MIN`) with the shape's U, at ℓ′ = 0:
 - the shapes (w_f, L, n_P, n_T) = (21, 24, 29, 22) and (w_f, L, n_P, n_T) = (21, 28, 29, 26) (committed program, trusted advice) at n ∈ {12, 17, 20, 22, 24};
 - (w_f, L, n_P) = (21, 24, 29) (committed program) without trusted advice at n = 20;
 - a full-program shape (mode 0: w_f = 15, L = 20, no U, the trace slot alone) without trusted advice at
   n ∈ {12, 17, 20}.
-The 29th is **design C in Jolt**: (w_f, L, n_P, n_T) = (21, 24, 29, 22) at n = 20, the full set at ℓ = 14 with the pair table at
-ℓ′ = 9. Throughout: A's sites at v = 1 and the default BitZ rule (recorded in each case header with ℓ′, the program
+The 29th is **design C**: (w_f, L, n_P, n_T) = (21, 24, 29, 22) at n = 20, the full set at ℓ = 14 with the pair table
+at ℓ′ = 9. The 30th and 31st are design C at the same shape (committed program, trusted advice, n = 20, ℓ = 14,
+ℓ′ = 9) for P = 0x0009 (MUL, MULHU: the class without division) and P = 0x0049 (MUL, MULHU, DIVU: the class with
+unsigned division only); the third class with MUL and MULHU (signed division) has the full set's transcript.
+Throughout: A's sites at v = 1 and the default BitZ rule (recorded in each case header with ℓ′, the program
 mode and the trusted-advice flag). Design C's own sites are the RV64IMAC protocol's verbatim, which the ledger asserts
 with and without A's sites (J13.4: grid (b), and grid (c) at ℓ′ ∈ {L_MIN, n}); other BitZ profiles change only the M
 stages' sites, which are the RV64IMAC protocol's verbatim and which its census covers. Each case lists its sites in
@@ -264,21 +267,22 @@ against "claim_lists": the producing stage of the claim behind each γ, α and V
   v ∈ {1, 4, 12});
 - asserts, site for site, that outside the changed sites Jolt is the RV64IMAC protocol (stage, role, loss, grinding,
   elements, freshness, field), and that every M and BitZ site is the RV64IMAC protocol's verbatim, for P = 0, every operation-set class and every
-  ℓ, design C (every ℓ′ at ℓ ∈ {8, n − 2, n − 1}), 9 ≤ n ≤ 32, w_f ∈ {15, 21, 29}, full-program and committed modes,
+  ℓ, design C for the first mask with MUL and MULHU of each pair-capable operation-set class (0x0009, 0x0029,
+  0x0049): every ℓ ∈ [L_MIN, n − 1] and every ℓ′ ∈ [L_MIN, n], 9 ≤ n ≤ 32, w_f ∈ {15, 21, 29}, full-program and committed modes,
   with and without the trusted-advice slot; so ledger_rv64imac.py's profile-range check (every admitted r₁ with the t rule,
   215,171,004 runs) carries over to Jolt unchanged;
 - checks every site and every squeeze run within 2^-128 per query, exactly (per challenge set, grinding counted), on
   the grid: every w_f ∈ [8, 29] × the slot cases × 9 ≤ n ≤ 32 × L ∈ {17, 20, 32} × (P = 0 and the full set at
   ℓ ∈ {1, n − 5, n − 1}), the grid above (at L = 24), and A's sites with (v, L, U) ∈ {(1, 24, 2^25 bits), (4, 17, none),
   (12, 32, 2^16 bits)}, there also with design C (the full set at ℓ = max(8, n − 5), ℓ′ ∈ {8, n};
-  asserting A's ΣL delta n + v + 8 and the two extra runs): **60,562 configurations (3,024 with A's sites), 88,306,740 squeeze runs, the worst at exactly
+  asserting A's ΣL delta n + v + 8 and the two extra runs): **156,252 configurations (3,024 with A's sites), 287,248,256 squeeze runs, the worst at exactly
   2^-128.00** (`ledger-jolt.json` "grid");
 - asserts the closed forms (J13.3) for every configuration it checks, the multi-site run counts (the RV64IMAC
   protocol's + 1 when D_S = 32, + 2 with A's sites: the (ρ_z, γ) and ((r_f, r_o), β) runs), and the layout (J10.2);
 - combines the frontend (its per-slot Mosaics over the logical sizes) with Akita's per-row PCS figures for every slot
   (every slot on its raised row, J10.5: the trace's PCS row is max(n_G − 7, 18), its Mosaic logical) for the two
   shapes above at 22 ≤ n ≤ 30 (`ledger-jolt.json` "shapes", `gen-jolt-totals.tex`);
-- writes the census data (J13.3): `ledger-jolt-census.json`, 29 cases with
+- writes the census data (J13.3): `ledger-jolt-census.json`, 31 cases with
   every site and squeeze run, each run asserted within target and the sites' ΣL equal to the case's; its sha256 and a
   per-case summary in `ledger-jolt.json` "census";
 - **imports and re-checks the hash backends' certified rows** (J10.5): WHIR's per-row site exports

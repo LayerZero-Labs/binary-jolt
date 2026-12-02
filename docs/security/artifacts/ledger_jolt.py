@@ -363,6 +363,11 @@ def check_grid():
         classes.setdefault(rv64m.opset_signature(P), []).append(P)
     assert len(classes) == 5
     reps = [0] + [m[0] for m in classes.values()]
+    # Design C for every class whose sets contain MUL and MULHU (the M stage admits l' for every such P, and the
+    # transcript depends on P only through its class): the first such mask of each class.
+    pair = (1 << rv64m.OPS.index("MUL")) | (1 << rv64m.OPS.index("MULHU"))
+    design_c = sorted(next(P for P in m if P & pair == pair) for m in classes.values() if any(P & pair == pair for P in m))
+    assert design_c == [0x0009, 0x0029, 0x0049], [hex(P) for P in design_c]
     configs = runs = 0
     worst = -1e9
 
@@ -396,8 +401,9 @@ def check_grid():
                     one(n, 0, 0, 0, w_f, L, program, ta)
                     for l in sorted({1, max(1, n - 5), n - 1}):
                         one(n, l, FULL, 0, w_f, L, program, ta)
-    # (b) every operation-set class and every l, and design C (every l', l in {L_MIN, n - 2, n - 1}), at
-    #     w_f in {15, 21, 29}, with the RV64IMAC protocol's site-for-site check (which also asserts the M and BitZ sites verbatim).
+    # (b) every operation-set class and every l, and design C (every l in [L_MIN, n - 1], so every BitZ shape and both
+    #     sides of the row merge l + 3 <= n, and every l') for every class with MUL and MULHU, at w_f in {15, 21, 29},
+    #     with the RV64IMAC protocol's site-for-site check (which also asserts the M and BitZ sites verbatim).
     for w_f in (15, 21, 29):
         for program, ta in slot_cases(w_f, full=False):
             for n in range(9, 33):
@@ -406,10 +412,8 @@ def check_grid():
                     for l in range(1, n):
                         one(n, l, P, 0, w_f, 24, program, ta)
                         check_against_rv64imac(n, l, P, 0, w_f, 24, program, ta)
-                for P in (FULL, 0x0009):
-                    for l in sorted({rv64m.L_MIN, n - 2, n - 1}):
-                        if l < rv64m.L_MIN:
-                            continue
+                for P in design_c:
+                    for l in range(rv64m.L_MIN, n):
                         for lp in range(rv64m.L_MIN, n + 1):
                             one(n, l, P, lp, w_f, 24, program, ta)
                             check_against_rv64imac(n, l, P, lp, w_f, 24, program, ta)
@@ -856,8 +860,12 @@ CENSUS_N = (12, 17, 20, 22, 24)
 CENSUS_SMALL = dict(w_f=15, L=20)
 CENSUS_SMALL_N = (12, 17, 20)
 CENSUS_NO_TA_N = (20,)
-# design C in Jolt, the pair table at l' = 9 (point 1, n = 20, the full set at l = 14).
+# design C, the pair table at l' = 9 (point 1, n = 20, l = 14): the full set, and the operation-set classes of the
+# paired guests (the honest prover's pair table, mtable::pairs): "mult., no division" (0009: the sets of bignum-mul,
+# secp256k1-ecdsa-verify and p256-ecdsa-verify) and "mult., unsigned div. only" (0049: recover-ecdsa's class, its set
+# 011b). The class "mult., signed div." has the full set's transcript.
 CENSUS_DESIGN_C = ((20, 9),)
+CENSUS_DESIGN_C_OPS = (FULL, 0x0009, 0x0049)
 
 
 def census_specs():
@@ -867,18 +875,20 @@ def census_specs():
     - the small full-program shape (w_f = 15, L = 20) without trusted advice at n in CENSUS_SMALL_N;
     each for P = 0 without U and for the full set at l = max(L_MIN, n - 6) (L_MIN = 8, mtable::L_MIN)
     with the fixture's U (none for the small shape), l' = 0; and design C: point 1 with trusted advice at
-    (n, l') in CENSUS_DESIGN_C, the full set at l = n - 6, the fixture's U. The default BitZ rule throughout."""
+    (n, l') in CENSUS_DESIGN_C, P in CENSUS_DESIGN_C_OPS at l = n - 6, the fixture's U. The default BitZ rule
+    throughout."""
     out = [(name, n, P, "committed", True, 0) for name in FIXTURE_SHAPES for n in CENSUS_N for P in (0, FULL)]
     out += [("point1", n, P, "committed", False, 0) for n in CENSUS_NO_TA_N for P in (0, FULL)]
     out += [("small", n, P, "full", False, 0) for n in CENSUS_SMALL_N for P in (0, FULL)]
-    out += [("point1", n, FULL, "committed", True, lp) for n, lp in CENSUS_DESIGN_C]
+    out += [("point1", n, P, "committed", True, lp) for n, lp in CENSUS_DESIGN_C for P in CENSUS_DESIGN_C_OPS]
     return out
 
 
 def census_case(name, n, P, registry, mode="committed", ta=True, lp=0):
     """One census configuration (J13.3, J4.4): the Jolt sites in transcript order with A's
-    sites, each with its squeeze runs. P = 0 without U, or the full set at l = max(L_MIN, n - 6) with the fixture's U
-    (as the "shapes" entries; none for the small shape)."""
+    sites, each with its squeeze runs. P = 0 without U, or P != 0 (the full set; design C also the sets of
+    CENSUS_DESIGN_C_OPS) at l = max(L_MIN, n - 6) with the fixture's U (as the "shapes" entries; none for the small
+    shape). Shout's gamma, hence the program slot's claims, is the same for every P != 0."""
     l = 0 if P == 0 else max(rv64m.L_MIN, n - 6)
     assert P == 0 or rv64m.L_MIN <= l < n, (n, l)
     if name == "small":
@@ -889,9 +899,10 @@ def census_case(name, n, P, registry, mode="committed", ta=True, lp=0):
         f = FIXTURE_SHAPES[name]
         assert mode == "committed"
         n_p = program_slot_bits(f["w_f"], image_words=f["image_words"], w=f["w"])
-        program = (n_p, SHOUT_CLAIMS[P] + IMAGE_CLAIMS)
+        program = (n_p, SHOUT_CLAIMS[FULL if P else 0] + IMAGE_CLAIMS)
         u = None if P == 0 else (25 if name == "point1" else 16)
-    assert lp == 0 or (P == FULL and rv64m.L_MIN <= lp <= n), (n, lp)
+    pair = (1 << rv64m.OPS.index("MUL")) | (1 << rv64m.OPS.index("MULHU"))
+    assert lp == 0 or (P & pair == pair and rv64m.L_MIN <= lp <= n), (n, P, lp)
     lg = frontend_sites(n, l, P, lp, f["w_f"], f["L"], program, (f["ta_bits"], 2) if ta else None,
                         u_log_bits=u, registry=registry)
     sites, runs = [], []

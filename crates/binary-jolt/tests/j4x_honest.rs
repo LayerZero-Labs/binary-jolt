@@ -2,6 +2,7 @@
 //! L and d_U are the least admitted, and a run with more than T/2 M cycles takes the next n (R1 #13).
 
 use binary_jolt::subprotocols::mtable;
+use binary_jolt::subprotocols::mtable::pairs;
 use binary_jolt::zkvm::prover::testkit::honest::IntervalRegions;
 use binary_jolt::zkvm::prover::exec::{CycleJ, RunJ};
 use binary_jolt::zkvm::prover::honest::{choose_d_u, choose_l_ram, choose_n, run_stats};
@@ -112,7 +113,12 @@ fn run_with_is_the_least_honest_trace() {
         let (m, k) = run_stats(&h.run);
         assert_eq!(choose_n(h.run.halt_cycle as u64, m, ops, 8, 22).unwrap(), h.n);
         assert_eq!(choose_l_ram(k, 17, 32).unwrap(), h.l_ram);
-        assert_eq!(mtable::choose_l(h.n, ops, m).unwrap(), h.l);
+        // (ℓ, ℓ′): the pairing rule on the run's M cycles (the unpaired ℓ and no pair table where nothing pairs).
+        let c = pairs::choose(h.n, ops, &pairs::records(&h.run));
+        assert_eq!((h.l, h.lp), (c.l, c.lp));
+        if c.lp == mtable::NO_TABLE {
+            assert_eq!(mtable::choose_l(h.n, ops, m).unwrap(), h.l);
+        }
         if seed == 3 {
             assert!(m >= 300 && (h.l == mtable::L_MIN.max(64 - (m as u64 - 1).leading_zeros() as usize)), "M table holds {m} cycles");
         }
@@ -130,7 +136,6 @@ fn run_with_is_the_least_honest_trace() {
         assert_eq!(u64::from_le_bytes(h.outputs[8..16].try_into().unwrap()), stored(k_out + 1));
         assert!(!h.panic);
         assert_eq!(h.d_u, None);
-        assert_eq!(h.lp, mtable::NO_TABLE);
     }
 }
 
