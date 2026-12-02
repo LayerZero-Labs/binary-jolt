@@ -5,7 +5,7 @@ Branch `cleanup/mul-bitz`, worktree `/Users/omid.bodaghi/Desktop/magnetar/wt-mul
 
 ## 1. Scope
 
-Files (under `crates/binary-jolt/`): `src/bitz/`, `src/fpcheck/`, `src/mtable.rs`, `src/mtable/` (product, row merge,
+Files (under `crates/magnetar/`): `src/bitz/`, `src/fpcheck/`, `src/mtable.rs`, `src/mtable/` (product, row merge,
 router, `router/cycle_sumcheck.rs`, `router/fold_x86.rs`), `src/bin/bitz_bench.rs`, `src/bin/fpcheck_bench.rs`, and
 `src/pow.rs` + `src/pow/keccak.rs` (moved out of `src/bitz/`).
 
@@ -115,7 +115,7 @@ items 5–7).
 
 1. **Use Jolt main's PoW oracle instead of probing spongefish's layout.** `pow::sponge_state` locates spongefish's
    private state bytes by probing; Jolt main's `ProverTranscript::verifier_message_oracle` exposes an owned sponge
-   oracle (spongefish#306). When binary-jolt moves its `jolt-transcript` fork to that API, the probe (~80 lines) and
+   oracle (spongefish#306). When Magnetar moves its `jolt-transcript` fork to that API, the probe (~80 lines) and
    its fallback can go; it needs a jolt-transcript rev change (cross-area, transcript owner).
 2. **Move `fpcheck::Labeled` and the F_p codec next to `protocol`.** `Labeled` is the domain-separator trait of every
    prover/verifier (`ProverJ: ParGrind + Labeled`), not an fpcheck concept; `protocol.rs` is the natural home (with

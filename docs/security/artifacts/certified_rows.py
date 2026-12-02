@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """The certified PCS rows (bitz.md M17): the carrier counts N = 2^log whose `wide-c-v1` catalog row has its SIS and
-Fiat-Shamir certification in this directory, with the catalog and the digests that certification fixes. binary-jolt
-pins exactly these rows: crates/binary-jolt/tools/gen_pcs_pins.py refuses any other row, and the test
-`pcs::tests::pins_are_the_certified_rows` checks crates/binary-jolt/src/pcs/pins.rs against this file. Both also
+Fiat-Shamir certification in this directory, with the catalog and the digests that certification fixes. Magnetar
+pins exactly these rows: crates/magnetar/tools/gen_pcs_pins.py refuses any other row, and the test
+`pcs::tests::pins_are_the_certified_rows` checks crates/magnetar/src/pcs/pins.rs against this file. Both also
 re-derive the rows from the evidence (the generator with derive() below, the test with the same assertions in Rust)
 and refuse a certified-rows.json that differs from that derivation.
 

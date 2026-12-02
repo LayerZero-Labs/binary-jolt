@@ -1,12 +1,12 @@
 #!/bin/bash
-# Layered layout of crates/binary-jolt/src (docs/cleanup/orchestration.md, "Crate layout"). macOS sed (`sed -i ''`).
+# Layered layout of crates/magnetar/src (docs/cleanup/orchestration.md, "Crate layout"). macOS sed (`sed -i ''`).
 #
 # Phase A (default) moves the files and keeps every old path compiling through root re-exports, so it can run on a
 # merged tree without touching any other file's `use` lines. Phase B (`--rewrite`) rewrites `crate::<old>` and
-# `binary_jolt::<old>` paths to the new ones and drops the re-exports. Run on a clean tree, after the per-area cleanup
+# `magnetar::<old>` paths to the new ones and drops the re-exports. Run on a clean tree, after the per-area cleanup
 # branches are merged.
 set -euo pipefail
-cd "$(git rev-parse --show-toplevel)/crates/binary-jolt/src"
+cd "$(git rev-parse --show-toplevel)/crates/magnetar/src"
 
 MOVES="simd:field eq:field
 sumcheck:subprotocols spartan:subprotocols twist:subprotocols tree:subprotocols router:subprotocols dl:subprotocols
@@ -27,8 +27,8 @@ members() { for mv in $MOVES; do [[ ${mv#*:} == "$1" ]] && echo "${mv%%:*}"; don
 if [[ "${1:-}" == "--rewrite" ]]; then
   for mv in $MOVES; do
     m=${mv%%:*} l=${mv#*:}
-    for f in $(grep -rlE "(crate|binary_jolt)::$m\b" . ../tests ../benches 2>/dev/null || true); do
-      sed -i '' -E "s/(crate|binary_jolt)::$m([^a-z_0-9])/\1::$l::$m\2/g" "$f"
+    for f in $(grep -rlE "(crate|magnetar)::$m\b" . ../tests ../benches 2>/dev/null || true); do
+      sed -i '' -E "s/(crate|magnetar)::$m([^a-z_0-9])/\1::$l::$m\2/g" "$f"
     done
   done
   sed -i '' '/^\/\/ Old paths (layout phase A)/,$d' lib.rs

@@ -17,7 +17,7 @@ ignored = ["getrandom_v04"]
 [lints]
 workspace = true
 
-# Standalone: binary-jolt builds this crate as a path dependency (its `[patch]` of Akita's Jolt pin), and its own tests
+# Standalone: magnetar builds this crate as a path dependency (its `[patch]` of Akita's Jolt pin), and its own tests
 # run here (`cargo test --all-features`, CI's transcript-fork job), with Jolt's workspace lints.
 [workspace]
 

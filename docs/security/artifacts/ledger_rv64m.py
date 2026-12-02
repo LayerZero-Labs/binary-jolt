@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""T79 M-extension Fiat-Shamir ledger: binary-jolt (RV64IM) frontend + the unchanged akita-B PCS.
+"""T79 M-extension Fiat-Shamir ledger: Magnetar (RV64IM) frontend + the unchanged akita-B PCS.
 
 Final for the shipped configuration: the M-extension spec (specs/binary-jolt/rv64m.md, variant A: 416-bit
 M rows, the CPU adder reused, IntMul) with the ROM specialization of M15, and routing redesign R1: coverage (M8) folded into the M Router (its gamma takes Spartan's mcov claim; coverage's l rounds
@@ -445,7 +445,7 @@ def check_frontend(n, l, P, lg, s):
 # divrem's image (every division, MULH, MULHSU, MULW), DIV only, DIVU only, and an RV64I image.
 OP_SETS = {"1fff": FULL, "0001": 0x0001, "0009": 0x0009, "1ff6": 0x1FF6, "0020": 0x0020, "0040": 0x0040,
            "0000": 0x0000}
-# Full site lists for the census configurations (n, l, P) of crates/binary-jolt/tests/fs_census_rv64imac.rs (removed
+# Full site lists for the census configurations (n, l, P) of crates/magnetar/tests/fs_census_rv64imac.rs (removed
 # with the raw RV64IMAC proof path).
 CENSUS = [(12, 8, FULL), (12, 11, FULL), (12, 8, 0x0001), (12, 11, 0x0001), (12, 8, 0x0009), (12, 11, 0x0009),
           (12, 11, 0x1FF6), (12, 8, 0x0040), (12, 11, 0x0040), (12, 11, 0x0020), (12, 0, 0x0000), (13, 0, 0x0000)]

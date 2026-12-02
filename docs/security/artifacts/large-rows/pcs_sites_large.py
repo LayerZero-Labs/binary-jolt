@@ -12,7 +12,7 @@ Checks (asserted): every site at <= 2^-128 per query with grinding; every SIS in
 bits (SISMIN, ROOTSIS ProvenAboveTarget: a certified lower bound at the 169-bit target); the exact re-estimate's
 binding instance (EXACTMIN, no early classification) above 169 quantum and 128 classical bits (2^27: 169.335); at 2^26 the result equals T79's pcs_sites_base.json entry (site count,
 interactive error, minimum margin), which validates the reading of the RUN lines; the catalogs' SHA-256 are the
-pinned ones (crates/binary-jolt/src/pcs/pins.rs).
+pinned ones (crates/magnetar/src/pcs/pins.rs).
 
 Output: pcs_sites_large.json (per_log_carriers 26, 27, 28; same fields as pcs_sites_base.json).
 """
@@ -41,7 +41,7 @@ def lg(fr):
 def site_ledger(probe, exact, catalogs):
     """The site ledger of every row of a probe run: {log: entry} as pcs_sites_large.json lists it, with every check of
     the module docstring but T79's. probe/exact: the probe's normal and --exact TSVs; catalogs: the directory of the
-    catalogs it evaluated (their SHA-256 must be the pinned ones where crates/binary-jolt/src/pcs/pins.rs pins the
+    catalogs it evaluated (their SHA-256 must be the pinned ones where crates/magnetar/src/pcs/pins.rs pins the
     row). Also used by ../block-rows/pcs_sites_block.py for the block rows."""
     rows = {}
     for line in open(probe):
@@ -62,7 +62,7 @@ def site_ledger(probe, exact, catalogs):
             q = float(re.fullmatch(r"quantum=exact:([\d.]+)", t[2]).group(1))
             c = float(re.fullmatch(r"classical=>=([\d.]+)", t[4]).group(1))
             rows[int(t[1])]["exact"] = dict(quantum_bits=q, instance=t[3], classical_bits_at_least=c)
-    pins = open(os.path.join(ROOT, "crates", "binary-jolt", "src", "pcs", "pins.rs")).read()
+    pins = open(os.path.join(ROOT, "crates", "magnetar", "src", "pcs", "pins.rs")).read()
     pinned = dict(re.findall(r'log_carriers: (\d+),.*?catalog_sha256: "(\w+)"', pins, re.S))
     out = {}
     for log, r in sorted(rows.items()):

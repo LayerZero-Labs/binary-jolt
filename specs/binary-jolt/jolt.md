@@ -5,9 +5,9 @@ This specification covers Jolt guest ELFs in the Jolt execution environment. The
 J15 lists the open items; none changes a site or a constraint of this text.
 
 **Citations.** Unprefixed paths are this repository. `jolt:` is a16z/jolt at the pin
-`44a878f0748ccb176064312794d95440f525a180`. **The executor `crates/binary-jolt/src/zkvm/jolt_eei/` is the executable
+`44a878f0748ccb176064312794d95440f525a180`. **The executor `crates/magnetar/src/zkvm/jolt_eei/` is the executable
 semantics** of the Jolt EEI (`machine.rs`, `layout.rs`, `image.rs`, `decode.rs`, `ext.rs`, `inline.rs`, with
-`crates/binary-jolt/src/inlines/`), checked by a differential against Jolt's tracer that is bit-exact at every step on
+`crates/magnetar/src/inlines/`), checked by a differential against Jolt's tracer that is bit-exact at every step on
 the tested programs. Where this spec and the executor differ, the spec names the difference in J5.6 or J18.
 
 ## J0. Summary
@@ -156,7 +156,7 @@ RV64IMAC protocol.
 
 ### J2.4 Terms
 
-- **Guest instruction**: one instruction the tracer executes (one tick). **Cycle**: one row of binary-jolt's trace.
+- **Guest instruction**: one instruction the tracer executes (one tick). **Cycle**: one row of Magnetar's trace.
   A guest instruction is one cycle or a **sequence** of cycles (J9 places sequences; A, C and the trap/CSR
   instructions define them).
 - **Guest row**: a code-table row compiled from the instruction at its own PC. **Sequence row**: a row of a sequence
@@ -298,7 +298,7 @@ contributes the code-size, program-mode, backend and slot rows; C the inline-set
 
 Every digest is the RV64IMAC protocol's `digest_framed(tag, parts)` = H(‖_{x ∈ [tag] ++ parts} u64_le(len x) ‖ x), with H
 jolt-transcript's digest hash, SHA3-256 by default: **the tag is length-framed like every part**
-(`crates/binary-jolt/src/zkvm/statement.rs:38-44`). The verifier computes every field from its
+(`crates/magnetar/src/zkvm/statement.rs:38-44`). The verifier computes every field from its
 own inputs (the program key from its caller, the statement's public values), never from the proof. Values outside
 their J14 ranges are refused before the transcript starts.
 
@@ -329,16 +329,16 @@ Tag `magnetar/jolt/parameter-set`; parts, in order:
      `dag.json`, `layout.json`, `rom-schema.json`, `block-manifest.json`, `counts.json`: its SHA-256},
      `parametric_description`: PD (hex), `admitted`: false} with sorted keys, indent 1, ASCII and a trailing newline,
      as the RV64IMAC protocol's CPU manifest digest; `artifacts/protocol/cpu-jolt/grid.json` lists all 352
-     (`identity_known_answers` in `crates/binary-jolt/src/zkvm/circuit/jolt.rs` recomputes IM in this format);
+     (`identity_known_answers` in `crates/magnetar/src/zkvm/circuit/jolt.rs` recomputes IM in this format);
    - **M**, the M circuit's digest for P: `digest_framed(magnetar/rv64m/m-circuit, [SHA3-256(artifacts/protocol/m/
      manifest.json), P as u16 LE])` (`Circuit::m_table_for`'s);
    - **known-answer values** (`specs/binary-jolt/kat/identity_kat.json`, pinned by the tests
-     `identity_known_answers` and `identity_equals_the_spec_pin` of `crates/binary-jolt/src/zkvm/circuit/jolt.rs`): for (L, w_pc) = (24, 22), IM = `b003af3f…32d688`; the circuit
+     `identity_known_answers` and `identity_equals_the_spec_pin` of `crates/magnetar/src/zkvm/circuit/jolt.rs`): for (L, w_pc) = (24, 22), IM = `b003af3f…32d688`; the circuit
      manifest is `053d2ecf655c454fc93a104a3f0e316ee48e96ee6b62a6f868d5719e5abcade0` for P = 0 and
      `f170cff9b1093d4d20d768a388a250d4faace5101f34ca1f2a5d0994f225245b` for the full set P = 0x1FFF; the identity of
      (Jolt, n = 24, L = 24, ℓ = 20, ℓ′ = 0, ℓ_g = 6, r₁ = 17 Round1, A mode 1, Akita, that manifest) with placeholder
      PCS digests 0x44/0x55/0x66 × 32 is `7694a2d565b1e316f5e63c414f572a094029c358ab8dc4ae3c3c360ee2ea10c0`, pinned by
-     the tests of `crates/binary-jolt/src/zkvm/statement.rs`. The generator's tests check every instance against the
+     the tests of `crates/magnetar/src/zkvm/statement.rs`. The generator's tests check every instance against the
      generator byte for byte, and a generator change changes PD and these values;
 7. the PCS identity of every slot of the layout, in slot order (B, J10: protocol, geometry and setup digests).
 
@@ -378,7 +378,7 @@ J14.1):
 
 So a full-mode key has 1 + 1 + 7 + 1 + 5 = 15 parts and a committed-mode key 1 + 4 + 7 + 1 + 5 = 18. The mode byte
 comes first, and every part is length-framed, so the encoding is injective over both modes. **Known-answer values**
-(`specs/binary-jolt/kat/identity_kat.json`; pinned by the tests of `crates/binary-jolt/src/zkvm/statement.rs`). They
+(`specs/binary-jolt/kat/identity_kat.json`; pinned by the tests of `crates/magnetar/src/zkvm/statement.rs`). They
 use a synthetic 12-byte text at `RAM_START` whose sweep (J9.2) the tests check: `addi x0, x0, 0` (0x00000013) at offsets 0
 and 6 and `c.nop` (0x0001) at 4 and 10, so one merged range [RAM_START, RAM_START + 12) with J_G = 6 and starts at
 slots 0, 2, 3 and 5 (bitmap byte 0x2d). Its instruction-start digest is `823661a5e268c5babca7743129bb7e4913ff7177ee1b0cfa0781aee1a5340946`.
@@ -412,7 +412,7 @@ set of keys at the image's inline sites, and the spec version fixes every templa
 The transcript's instance is the session tag `magnetar/jolt/1` followed by this 32-byte digest as its byte string
 (J13.1 item 1). **Known-answer values** (`digest_framed` with SHA3-256, jolt-transcript's digest hash; generated by
 the independent script `specs/binary-jolt/kat/statement_kat.py`, output `specs/binary-jolt/kat/statement_kat.json`,
-pinned by the tests of `crates/binary-jolt/src/zkvm/statement.rs`): with backend byte 0 and a C_T
+pinned by the tests of `crates/magnetar/src/zkvm/statement.rs`): with backend byte 0 and a C_T
 encoding of the four bytes `aabbccdd`, C_T's digest is
 `554c1236f154195340a29aacdda14b5b29bc8369d85ed93d5c2f4d3b81dffaae`; with identity = 32 bytes `0x11`, program key =
 32 bytes `0x22`, inputs `010203`, outputs `070000` (trimmed to `07`), p = 0, flag 1 with that C_T digest and d_U = 3,
@@ -427,7 +427,7 @@ test obligation (J16).
 block widths, Mosaic's list, the sites and runs, the packed F128 row count of J9.1), the normative sources are the
 generated **Jolt block manifest** (the instance's `layout.json` and claim manifest, J4.1 item 6),
 `docs/security/artifacts/ledger-jolt.json` and `docs/security/artifacts/ledger-jolt-census.json` (the per-case
-site and claim-list data, J13.3). `crates/binary-jolt/tests/fs_census_jolt.rs` records the implemented frontend verifier
+site and claim-list data, J13.3). `crates/magnetar/tests/fs_census_jolt.rs` records the implemented frontend verifier
 on honest frontend proofs (placeholder slot commitments, `prover::testkit::census`) of every census case with n ≥ 17
 (J16), among them the full set without an M table (ℓ = 0, a run
 without M cycles, J2.3) at n ∈ {17, 20}, and compares its draws, per transcript instance and in order, with the case's
@@ -507,7 +507,7 @@ Each section lists its own:
 - J5.9 (EEI: the J2 corpus as completeness oracle; traps, truncation, panic, text, entry forgeries), J6.6 (window
   edges, masks, every forbidden access, forged acc and output words), J7.5 (advice), J8.6 (trap/CSR/RV64A templates
   against J2's formulas), J9.6 (table builder, circuit, adversarial fetches, committed program), J10.6 (layouts,
-  per-slot Mosaic, precommitments), J11 and J12 (C), J13 (census against the ledger, as `crates/binary-jolt/tests/fs_census_jolt.rs`).
+  per-slot Mosaic, precommitments), J11 and J12 (C), J13 (census against the ledger, as `crates/magnetar/tests/fs_census_jolt.rs`).
 - Generality corpus (J14): Jolt's examples at the pin and the generated and trapping guests of the executor's corpus
   (J2.1); every run either proves at J14's parameters or is refused or unsatisfiable for a reason J5.5,
   J5.6 or J14 names.

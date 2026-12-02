@@ -1,4 +1,4 @@
-//! The pinning check for SECP256K1_GLVR_ADV (J11.6): binary-jolt rows that make the
+//! The pinning check for SECP256K1_GLVR_ADV (J11.6): magnetar rows that make the
 //! inline's six stored words exactly the tracer's, `glv::decompose_scalar` of k mod n
 //! (`jolt:jolt-inlines/secp256k1/src/glv.rs`).
 //!

@@ -7,7 +7,7 @@ Jolt refinement argument of \path{specs/binary-jolt/eei.md}. The lemmas on the p
 Fiat--Shamir are Section~\ref{sec:kind1}; the sites below are in its ledger (J13).
 
 \paragraph{The reference semantics.} Jolt's EEI is Jolt's tracer at the pin \texttt{44a878f0}, whose executable
-copy is J2's executor (\path{crates/binary-jolt/src/zkvm/jolt_eei/}); J2 matches the tracer at every step on 45 fixtures and
+copy is J2's executor (\path{crates/magnetar/src/zkvm/jolt_eei/}); J2 matches the tracer at every step on 45 fixtures and
 41 generated guests. A state where the tracer panics has no successor. The claim of a Jolt proof (J2.2) is that the
 tracer's run from the entry state reaches the tracer's halt within the trace, with the statement's outputs, panic flag
 and termination word; the proof covers the whole run, not a prefix as Jolt's does.

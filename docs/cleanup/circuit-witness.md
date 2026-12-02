@@ -4,7 +4,7 @@ Branch `cleanup/circuit-witness`, based on `cleanup/pr54-architecture` (2bd0ec3)
 
 ## 1. Scope
 
-`crates/binary-jolt/src/`: `circuit.rs`, `circuit/jolt.rs`, `circuit/jolt/artifacts.rs`, `witness.rs`, `columns.rs`,
+`crates/magnetar/src/`: `circuit.rs`, `circuit/jolt.rs`, `circuit/jolt/artifacts.rs`, `witness.rs`, `columns.rs`,
 `statement.rs`, `statement_jolt.rs`, `protocol.rs`, `prover/table/`, `prover/circuit.rs`, `prover/program_slot.rs` (+
 `program_slot/`), `prover/advice.rs` (+ `advice/`), `prover/advice_source.rs`; the integration tests that exercise them.
 `artifacts/protocol/` and `tools/protocol/` were read only.

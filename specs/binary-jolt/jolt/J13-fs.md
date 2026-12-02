@@ -14,10 +14,10 @@ it. Every number below is the ledger's.
 
 ## J13.1 Transcript: the sponge, the model, the absorption order
 
-**The sponge (from the code, not the docs).** binary-jolt's transcript `jt` (`crates/binary-jolt/src/protocol.rs`,
+**The sponge (from the code, not the docs).** Magnetar's transcript `jt` (`crates/magnetar/src/protocol.rs`,
 module `jt`) is jolt-transcript's `ProverState`/`VerifierState` over `jolt_transcript::Keccak`, which is spongefish
 0.8.0's `instantiations::Keccak` = `DuplexSponge<KeccakF1600, 200, 136>` (`crates/jolt-transcript/src/lib.rs`;
-feature `transcript-keccak`, which `crates/binary-jolt/Cargo.toml` selects):
+feature `transcript-keccak`, which `crates/magnetar/Cargo.toml` selects):
 - **permutation:** Keccak-f[1600], the full 24-round permutation of FIPS 202 (the `keccak` crate's `f1600`) on 25
   64-bit lanes, serialized as 200 bytes little-endian;
 - **mode:** spongefish's **overwrite-mode duplex** (Chiesa and Orrù 2025, eprint 2025/536, Construction 3.3, with
@@ -292,7 +292,7 @@ an M table: ΣL = 3108 (the RV64IMAC protocol: 2900; 3141 with A's sites), singl
 to 2^18 carriers for the PCS only). With an M table BitZ's κ₀ dominates as in the RV64IMAC protocol (2^-103.75 at
 ℓ = n − 6 for 24 ≤ n ≤ 28, 2^-101.78 at n = 30; RV64IMAC C7). The per-query gate holds for every configuration of J13.4's grid.
 
-**Census (implementation).** `crates/binary-jolt/tests/fs_census_jolt.rs` transcribes the ledger: w_f address rounds, D_S, μ's elements (4 with pc_hi, 3 without) and
+**Census (implementation).** `crates/magnetar/tests/fs_census_jolt.rs` transcribes the ledger: w_f address rounds, D_S, μ's elements (4 with pc_hi, 3 without) and
 the boundary's coordinates, the claim counts above (Mosaic, DL-A, DL-C, Shout, the slots), the per-slot Mosaics over
 the logical sizes, L, the register Twist's 7 rounds, ρ_z with its gate and γ's 4 elements, (r_f, r_o) with its gate and
 β's 3 elements, the second RAM tree with its leaf values sent once. At this revision it replays the **census data**

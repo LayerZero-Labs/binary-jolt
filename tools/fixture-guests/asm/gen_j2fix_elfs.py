@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fix-round guests: what a review of the specification (J5.3, J5.6 N8/N9) found binary-jolt's executor had to match in
+"""Fix-round guests: what a review of the specification (J5.3, J5.6 N8/N9) found magnetar's executor had to match in
 Jolt's tracer at 44a878f0, compared at every step. Only vr40-classes is committed (tests/fixtures/vr40-classes).
 
 usage: gen_j2fix_elfs.py <out-dir>

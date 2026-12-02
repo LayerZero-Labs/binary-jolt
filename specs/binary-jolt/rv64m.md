@@ -42,7 +42,7 @@ completion.
 
 **Decoding.** A word is an M word iff its opcode is OP (0x33) or OP-32 (0x3b), funct7 = 0000001, and, for OP-32,
 funct3 ∈ {0, 4, 5, 6, 7}. OP-32 with funct7 = 1 and funct3 ∈ {1, 2, 3} stays an illegal word (cause 2). This is
-`MOp::decode` (`crates/binary-jolt/src/zkvm/rom.rs`).
+`MOp::decode` (`crates/magnetar/src/zkvm/rom.rs`).
 
 **Semantics.** Let x = reg[rs1], y = reg[rs2] (64-bit words), x_s, y_s their two's-complement readings, and
 sext32(v) the sign extension of bit 31 of v. An M instruction writes rd (no write if rd = x0), accesses no memory,
@@ -62,11 +62,11 @@ cannot trap, and continues at pc + 4 (a successor outside the code image is unsa
 | DIVW, REMW | the DIV/REM rules on x′ = sext32(x), y′ = sext32(y) with 32-bit overflow (x′ = −2^31, y′ = −1: DIVW gives sext32(2^31) = −2^31, REMW gives 0), result sext32 of the low word |
 | DIVUW, REMUW | the DIVU/REMU rules on x′ = x mod 2^32, y′ = y mod 2^32, result sext32 of the low word (y′ = 0: DIVUW gives 2^64 − 1, REMUW gives sext32(x)) |
 
-trunc rounds toward zero. The reference semantics is `MOp::eval`. `crates/binary-jolt/tests/rv64m.rs` tested it against
+trunc rounds toward zero. The reference semantics is `MOp::eval`. `crates/magnetar/tests/rv64m.rs` tested it against
 an independent i128/u128 oracle and against the **operand vectors** of the 6,656 riscv-arch-test rv64i/M cases (suite
 revision `a7c99303`; the arch-test sources carry operands, not reference results, so the expected value of each case
-came from the oracle). That harness, with its `BINARY_JOLT_REQUIRE_ACT=1` switch (M14), was removed with the raw
-RV64IMAC proof path. Now `random_programs_match_the_tracer_at_every_boundary` (`crates/binary-jolt/tests/j4x_exec.rs`)
+came from the oracle). That harness, with its `MAGNETAR_REQUIRE_ACT=1` switch (M14), was removed with the raw
+RV64IMAC proof path. Now `random_programs_match_the_tracer_at_every_boundary` (`crates/magnetar/tests/j4x_exec.rs`)
 runs the executor, which computes an M row's result with `MOp::eval`, in lockstep with Jolt's tracer on random RV64IM
 programs whose instruction pool includes all 13 operations, and compares the registers at every instruction boundary.
 
@@ -759,15 +759,15 @@ M row like any other row (`exec.rs`).
 3. P2 in the ROM builder (fail closed; on raw images `Rom::new`, removed with raw-image execution), with tests over
    every M encoding (each of the 13 pinned to its `mop` bit through `MOP_ORDER` and its M row evaluated against
    `MOp::eval`), the reserved OP-32 encodings, illegal and padding words, and rd = x0
-   (`crates/binary-jolt/tests/rv64m.rs`, removed with the raw RV64IMAC proof path). In Jolt,
+   (`crates/magnetar/tests/rv64m.rs`, removed with the raw RV64IMAC proof path). In Jolt,
    `table::premises::check` refuses a table that breaks P2J ([J9.2](jolt/J9-program.md)).
 
-**Honest proofs.** Prove and verify end to end (the `rv64m::` tests named here were in `crates/binary-jolt/tests/rv64m.rs`,
+**Honest proofs.** Prove and verify end to end (the `rv64m::` tests named here were in `crates/magnetar/tests/rv64m.rs`,
 removed with the raw RV64IMAC proof path):
 - the riscv-arch-test rv64i/M operand vectors (all 13 × 512 = 6,656 cases, suite `a7c99303`, each loading its
   operands and running `op rd, rs1, rs2`, folded into public output, batched into programs; the expected output
   is the fold of the independent i128/u128 oracle): `rv64m::act4_rv64im_cases_prove_and_verify`. **The harness
-  fails closed:** with `BINARY_JOLT_REQUIRE_ACT=1` (and `RISCV_ARCH_TEST_DIR` pointing at the suite) a missing vector
+  fails closed:** with `MAGNETAR_REQUIRE_ACT=1` (and `RISCV_ARCH_TEST_DIR` pointing at the suite) a missing vector
   directory fails the test instead of printing SKIPPED, so a passing run with the variable set is evidence that the
   6,656 cases ran. Every evidence run sets it;
 - a program using all 13 operations, including rd = x0, at ℓ = L_MIN and ℓ = n − 1
@@ -810,7 +810,7 @@ were in `src/madv.rs` and `src/tree.rs` and have been removed; each item records
   smaller set for a larger image, or the M stages skipped for an image with M words) is rejected by the verifier
   of the image with operation set P; an M row with a k bit outside P is rejected.
 
-**Census.** `crates/binary-jolt/tests/fs_census_rv64imac.rs`, removed with the raw RV64IMAC proof path, wrapped the
+**Census.** `crates/magnetar/tests/fs_census_rv64imac.rs`, removed with the raw RV64IMAC proof path, wrapped the
 implemented verifier and checked its sites, grinding checks and absorptions site by site against a transcription of
 `docs/security/artifacts/ledger_rv64m.py`'s `frontend_sites(n, ℓ, P)`, recomputing every squeeze run. It compared
 against the **enumeration**, not the closed form: at n = 12 Trees M has D = 16. The default configurations were

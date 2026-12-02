@@ -44,7 +44,7 @@ Plonky3 (third-party/plonky3-0d803737)
 ------------------------------------------------------------------------------------------------------------------
 Code adapted inside binary-jolt's own sources (each file carries the upstream notice):
   - BitZ-pcs, https://github.com/albert-garreta/BitZ-pcs, commit 318ea393d124a933e64b69a8bea0c0c4d91add0a
-    MIT License, Copyright (c) 2026 The BitZ authors: parts of crates/binary-jolt/src/subprotocols/bitz/ (the integer folds,
+    MIT License, Copyright (c) 2026 The BitZ authors: parts of crates/magnetar/src/subprotocols/bitz/ (the integer folds,
     the batched grand-product GKR prover and the projection-prime sampler; the licence text is in prime.rs).
   - Binius64, https://github.com/binius-zk/binius64, commits 19b8f6fe9c09df4e8e19574573007d11fe47b2d9 and
     ce21fc8910d61f57593e99a3f1e01fe579002639, used under either of its licences (Apache-2.0 OR MIT):
@@ -53,7 +53,7 @@ Code adapted inside binary-jolt's own sources (each file carries the upstream no
   - BLAKE3 test vectors, https://github.com/BLAKE3-team/BLAKE3, tag 1.8.2, under CC0-1.0.
 
 ------------------------------------------------------------------------------------------------------------------
-Akita (crates/binary-jolt/src/pcs/akita/catalog)
+Akita (crates/magnetar/src/pcs/akita/catalog)
   https://github.com/LayerZero-Labs/akita, crates/akita-pcs/examples/binary_full_size/ (formerly
   binary_source_full_size/)
   plan.rs (formerly catalog.rs, with claims.rs's descriptor), config.rs and native_catalog.rs derive from that example: copied from an unpublished

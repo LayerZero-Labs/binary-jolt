@@ -1,4 +1,4 @@
-<!-- Copied from the Akita tree binary-jolt builds against, specs/evidence/binary-source-wide-columns/: this README, probe-26-28.tsv, probe-26-28-exact.tsv and catalogs/. The probe/ crate is not copied; relative links resolve in that tree. pcs_sites_large.py (binary-jolt) reads these files. -->
+<!-- Copied from the Akita tree magnetar builds against, specs/evidence/binary-source-wide-columns/: this README, probe-26-28.tsv, probe-26-28-exact.tsv and catalogs/. The probe/ crate is not copied; relative links resolve in that tree. pcs_sites_large.py (binary-jolt) reads these files. -->
 # Evidence: single-block `wide-c-v1` rows up to 2^28 carriers (`binary-source-wide-columns.md`)
 
 Scope: the identity admitted above `2^26` carriers, binary-jolt's `binary-claim` on `wide-c-v1` (one

@@ -8,7 +8,7 @@ Writes <out-dir>/<guest>/{program.elf, program.json, fixture/{trusted_advice.bin
 loads every doubleword of the trusted region, then of the untrusted region (ld, ascending), folds each region into
 an accumulator acc = rotl(acc, 1) ^ word, stores the two accumulators at output[0..8) and output[8..16), then the
 termination word, and halts (`j .`). So Jolt's tracer at 44a878f0 reports, in its outputs and its I/O digest, the
-regions as its loads see them: the strings' bytes, 0 past their ends. crates/binary-jolt/tests/j4c_advice.rs
+regions as its loads see them: the strings' bytes, 0 past their ends. crates/magnetar/tests/j4c_advice.rs
 recomputes both from the advice witness's initial words (`prover::advice::AdviceWitness`) with the honest declared
 length, which is below s_U in most guests, so the words from D/8 on are the zero factor's.
 

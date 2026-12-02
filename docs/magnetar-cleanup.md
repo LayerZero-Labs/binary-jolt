@@ -2,7 +2,7 @@
 
 ## Baseline and scope
 
-The cleanup is based on the landed PR #52 commit `a6eb4d05f9ef46bb0536f18b66cb65e29c442a7f` on `main`. Its tree is identical to the tested #52 feature tip `e79a47c95e400bf9204faf7b91a3ab6c7ca3c4d7`. PR #49 landed as `f01c6d2` and PR #47 as `845c032`. GitHub reported conflicts against the retired stack after the three PRs landed. PR #51 was replayed onto the equivalent landed revision. PR #52 changes only `.github/workflows/ci.yml`, moving the macOS and Ubuntu portability builds to manual dispatch. The baseline sources, fixtures, lockfiles and compiler settings used for the #49 comparisons below also apply to #52. The root Cargo workspace contains the inherited Jolt crates. The Magnetar application has its own workspace, profiles and lockfile at `crates/binary-jolt`. [PR #47](https://github.com/LayerZero-Labs/binary-jolt/pull/47) · [PR #49](https://github.com/LayerZero-Labs/binary-jolt/pull/49) · [PR #52](https://github.com/LayerZero-Labs/binary-jolt/pull/52)
+The cleanup is based on the landed PR #52 commit `a6eb4d05f9ef46bb0536f18b66cb65e29c442a7f` on `main`. Its tree is identical to the tested #52 feature tip `e79a47c95e400bf9204faf7b91a3ab6c7ca3c4d7`. PR #49 landed as `f01c6d2` and PR #47 as `845c032`. GitHub reported conflicts against the retired stack after the three PRs landed. PR #51 was replayed onto the equivalent landed revision. PR #52 changes only `.github/workflows/ci.yml`, moving the macOS and Ubuntu portability builds to manual dispatch. The baseline sources, fixtures, lockfiles and compiler settings used for the #49 comparisons below also apply to #52. The root Cargo workspace contains the inherited Jolt crates. The Magnetar application has its own workspace, profiles and lockfile at `crates/magnetar`. [PR #47](https://github.com/LayerZero-Labs/binary-jolt/pull/47) · [PR #49](https://github.com/LayerZero-Labs/binary-jolt/pull/49) · [PR #52](https://github.com/LayerZero-Labs/binary-jolt/pull/52)
 
 PR #49 removes raw-image execution and turns on the full backend CI pass by default. The rebase preserves the upstream workflow, the guest-only executor and the removed test inventory. The earlier cleanup's raw trace-column constructor, legacy Mosaic packing, raw multiplication-pair fixture builder, and raw test kit were dropped. The optional guest multiplication pair protocol, Jolt trace adapter, and supported PCS backends remain. All end-to-end measurements below compare against a clean archive of #49.
 
@@ -46,7 +46,7 @@ The committed artifact labels and historical timing series still use terms such 
 
 | Crate or family | Disposition and reason |
 | --- | --- |
-| `binary-jolt` | Own the binary-field statement, witness and proof. Reuse Jolt's execution packages and layout calculation directly. See the component decisions above. |
+| `magnetar` | Own the binary-field statement, witness and proof. Reuse Jolt's execution packages and layout calculation directly. See the component decisions above. |
 | `jolt-utils` | Replaced the local source with the original Git dependency at `92688c2d`. The four utility operations checked compiled to identical optimized Apple AArch64 assembly. The old and new application graphs have 262 nodes with matching package features, edges, target kinds and dependency kinds after normalizing that source ID. |
 | `jolt-algebra` | Keep the fork. Magnetar uses GF(2¹²⁸) word products, fused accumulator operations and binary inversion changes. Replacing these would require a kernel-level benchmark and an equivalent implementation at the selected pin. |
 | `jolt-poly` | Keep split-equality evaluation for the binary field. Follow upstream's module organization by putting its 634 lines of tests in `split_eq/tests.rs`. Uses upstream `jolt-utils`. |
@@ -131,7 +131,7 @@ export RAYON_NUM_THREADS=4
 cargo build --release --locked --bin frontend_bench --bin e2e_bench
 target/release/e2e_bench --pcs whir --guest "$FIXTURES/sha2-log23/guest" --fixture "$FIXTURES/sha2-log23/fixture" --reps 1
 target/release/e2e_bench --pcs flock --guest "$FIXTURES/mul-log24/guest" --reps 1
-BINARY_JOLT_AKITA_SETUP_DIR="$AKITA_SETUP" target/release/e2e_bench --pcs akita --guest ../../tests/fixtures/jolt-guests/fibonacci --reps 3
+MAGNETAR_AKITA_SETUP_DIR="$AKITA_SETUP" target/release/e2e_bench --pcs akita --guest ../../tests/fixtures/jolt-guests/fibonacci --reps 3
 ```
 
 | Guest and backend | Witness ms | Prove ms | Verify ms | Peak RSS MiB | Proof bytes (both) |

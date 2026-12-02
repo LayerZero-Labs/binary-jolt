@@ -457,7 +457,7 @@ the backend's reversed variable order (ψ(G~(r)) = G~(ψ(r)) because G is GF(2)-
 
 ### O5. Per-term accounting
 
-binary-jolt's ledger certifies every Fiat–Shamir site separately: rate = loss/|C|·2^(−grind) ≤ 2^-128. Plonky3 offers
+Magnetar's ledger certifies every Fiat–Shamir site separately: rate = loss/|C|·2^(−grind) ≤ 2^-128. Plonky3 offers
 two derivations. `BinaryWhirProfile` → `WhirConfig` makes each term reach the target, which is the ledger's convention;
 `BitCommitment::new` instead raises the per-term target until the union of all terms reaches it. Use the former. The
 discharge is §7: every site of the pinned schedule is listed with its multiplicity, loss, grinding and margin; the

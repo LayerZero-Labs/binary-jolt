@@ -1,0 +1,9 @@
+# magnetar's binary-field arithmetic (the WHIR backend's `PackedPoly64`, via Plonky3's binary-field crate) needs
+# carry-less multiplication: on x86-64, VPCLMULQDQ with AVX2 or AVX-512F, which the default x86-64 target does not
+# enable. Cargo run from this directory therefore builds for the host CPU. A RUSTFLAGS environment variable replaces
+# these flags (for example to build for another CPU that has those features).
+[target.x86_64-unknown-linux-gnu]
+rustflags = ["-C", "target-cpu=native"]
+
+[target.x86_64-apple-darwin]
+rustflags = ["-C", "target-cpu=native"]

@@ -1,7 +1,7 @@
 # J10. Slots, G layout and budget, backend byte
 
 Part B. Interfaces: J3.4 (committed data), J4 (identity, program key, statement), the PCS interface (the `Pcs` trait
-and its types in `crates/binary-jolt/src/pcs/mod.rs`; its conformance cases in `pcs/conformance.rs`). Sites: J13.
+and its types in `crates/magnetar/src/pcs/mod.rs`; its conformance cases in `pcs/conformance.rs`). Sites: J13.
 
 **Threat model of the PCS interface.** Proof and wire bytes, and anything decoded from them (a commitment's or a
 precommitment's encoding, the openings and their hints), are untrusted: a backend checks all of them, and a malformed
@@ -98,7 +98,7 @@ with a typed error before the transcript (J14.4).
 
 | Byte | Backend | Code | Security section |
 |---|---|---|---|
-| 0 | Akita binary source (LaBinius), `wide-c-v1` rows | Akita (`experimental`); binary-jolt's `pcs/akita.rs` | the security report's PCS sections (`pcs-a.tex` … `pcs-suffix.tex` and `sis.tex` in `docs/security/sections/`): every PCS site ≤ 2^-128 per query, every SIS instance ≥ 169 modeled quantum bits |
+| 0 | Akita binary source (LaBinius), `wide-c-v1` rows | Akita (`experimental`); Magnetar's `pcs/akita.rs` | the security report's PCS sections (`pcs-a.tex` … `pcs-suffix.tex` and `sis.tex` in `docs/security/sections/`): every PCS site ≤ 2^-128 per query, every SIS instance ≥ 169 modeled quantum bits |
 | 1 | binary WHIR | `pcs/hash/whir/` (`docs/notes/binary-whir-backend.md`) | the binary-field adaptation of WHIR's soundness (`docs/notes/binary-whir-adaptation.md`) and its site table (J10.5); its Merkle hash (Keccak-256) modeled as a random oracle, the BCS16 compilation (256-bit digests, about (Q² + Q)/2^256, classical 128-bit claim; README 1); extraction, with the producers' queries for precommitments and its lifetime hash term: `binary-whir-backend.md` §3.2 |
 | 2 | flock (binary Ligerito) | `pcs/flock/` (`docs/flock-backend.md`) | flock's soundness for its three profiles (P-UD; slim and fast with their precommitment binding; the soundness argument for this backend is not part of this release) and its site table (J10.5); its Merkle hash (SHA-256) modeled as a random oracle, the BCS16 compilation (README 1) |
 
@@ -208,7 +208,7 @@ non-canonical encoding or another shape) or the digest comparison, before the tr
 
 **Slot binding (every backend; requirement).** A backend may need more than the absorbed commitment to bind a
 committed word to one polynomial (in the list-decoding regime, an out-of-domain evaluation: for WHIR's precommitted slots
-and for flock's per-proof commitments). binary-jolt requires: **every backend binds every
+and for flock's per-proof commitments). Magnetar requires: **every backend binds every
 slot before any challenge that depends on it**, in one of two forms, stated in the backend's section and priced as
 sites of its table (`Pcs::sites`) whenever the backend needs either:
 1. **data carried in the commitment's canonical encoding**, which the seam absorbs (a precommitment as two public byte

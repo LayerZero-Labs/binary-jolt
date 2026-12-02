@@ -1,16 +1,16 @@
 //! The J3 row translation τ (specs/binary-jolt/jolt/J11-inlines.md, J11.3) and its check against Jolt's tracer.
 //!
-//! τ maps an inline's Jolt template (its materialized row sequence, `main.rs`) to binary-jolt rows ([`MRow`]): RV64IMAC row
+//! τ maps an inline's Jolt template (its materialized row sequence, `main.rs`) to magnetar rows ([`MRow`]): RV64IMAC row
 //! kinds plus the J11/J12 modes (ANDN, ADVICE, the rotate kinds 6 and 7 of the shift Router with optional
 //! xor-in of rs2, REV8W, assertions as branches to the unsatisfiable target). Jolt's trailing reset rows are dropped,
 //! a read of an inline cell (48..127) that the sequence has not written reads x0 (Jolt's reset rows keep those cells
 //! zero between inlines), Jolt's lowering of LW (VirtualLoadW, VirtualWindowMaskW, VirtualPextSigned) is one LW row,
-//! and the strict blocks of J12.4 are inserted into the modular-arithmetic kinds. [`interpret`] executes binary-jolt rows
-//! with binary-jolt's row semantics, written here independently of Jolt's instruction code.
+//! and the strict blocks of J12.4 are inserted into the modular-arithmetic kinds. [`interpret`] executes magnetar rows
+//! with magnetar's row semantics, written here independently of Jolt's instruction code.
 //!
 //! `jolt-rows translate [calls]` runs every registered inline on Jolt's tracer at the pin (`INLINE::trace`: the
 //! registered sequence and its runtime advice, on a fresh emulator) and the translated sequence on the interpreter in
-//! lockstep: after the binary-jolt rows of each Jolt row (or LW group), the register the Jolt row wrote must hold the
+//! lockstep: after the magnetar rows of each Jolt row (or LW group), the register the Jolt row wrote must hold the
 //! value Jolt wrote. At the end x1..x31, RAM and the RAM writes must agree and every advice word must be consumed.
 //! The interpreter starts with junk in cells 32..127, so the result cannot depend on them. A call on which the tracer
 //! panics must be unsatisfiable with the advice the tracer computed. For the strict kinds it also runs the relational
@@ -143,7 +143,7 @@ impl MRow {
     }
 }
 
-/// A binary-jolt row in `templates.json`'s row schema `[mnemonic, rd, rs1, rs2, imm]` (imm a decimal u64 string; null where
+/// A magnetar row in `templates.json`'s row schema `[mnemonic, rd, rs1, rs2, imm]` (imm a decimal u64 string; null where
 /// the row has no such operand): Alu `[OP, rd, rs1, rs2, "0"]` or `[OPI, rd, rs1, null, k]`; IMM `[IMM, rd, null, null,
 /// value]`; shifts `[.., rd, rs1, xr or null, s]` (s the shift amount); M rows `[OP, rd, rs1, rs2, "0"]`; loads `[LD|LW,
 /// rd, base, null, off]`; SD `[SD, null, base, src, off]`; ADVICE `[ADVICE, rd, null, null, "0"]`; assertions
@@ -282,7 +282,7 @@ pub fn tau(row: &JRow) -> Result<Vec<MRow>, String> {
 #[derive(Clone, Debug, Default)]
 pub struct Translated {
     pub rows: Vec<MRow>,
-    /// origin[i]: the first Jolt row of the group binary-jolt row i translates; usize::MAX for strict-block rows.
+    /// origin[i]: the first Jolt row of the group magnetar row i translates; usize::MAX for strict-block rows.
     pub origin: Vec<usize>,
     /// (first Jolt row, Jolt rows) of every group, in order.
     pub groups: Vec<(usize, usize)>,
@@ -549,7 +549,7 @@ fn sext32(v: u32) -> u64 {
     v as i32 as i64 as u64
 }
 
-/// binary-jolt's semantics of rows `range` (RV64IMAC rows, J11.4 modes; memory: aligned, inside the harness RAM).
+/// magnetar's semantics of rows `range` (RV64IMAC rows, J11.4 modes; memory: aligned, inside the harness RAM).
 pub fn interpret(rows: &[MRow], range: std::ops::Range<usize>, st: &mut State, advice: &mut VecDeque<u64>, accesses: &mut Vec<Access>) -> Result<(), Unsat> {
     for i in range {
         let x = st.x;
@@ -930,12 +930,12 @@ pub fn run(args: &[String]) -> Result<(), String> {
             let (reads, w) = r.regs();
             for c in reads {
                 if c >= 32 && !written.contains(&c) {
-                    failures.push(format!("{}: binary-jolt row {i} reads x{c} before writing it", reg.name));
+                    failures.push(format!("{}: magnetar row {i} reads x{c} before writing it", reg.name));
                 }
             }
             if let Some(w) = w {
                 if (1..40).contains(&w) {
-                    failures.push(format!("{}: binary-jolt row {i} writes x{w}", reg.name));
+                    failures.push(format!("{}: magnetar row {i} writes x{w}", reg.name));
                 }
                 written.insert(w);
             }
@@ -1158,7 +1158,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         }
         let jolt_ld_sd = template.iter().filter(|r| r.kind == "rv64.ld" || r.kind == "rv64.sd").count();
         println!(
-            "{:<32} jolt {:>5} resets {:>3} binary-jolt {:>5} strict +{:>2} zero-reads {:>2} | calls {} ok {} aborts {} (P-256 off-curve, rows satisfiable (D5): {}) attacks {} (Jolt's rows accept {}, strict rejects {})",
+            "{:<32} jolt {:>5} resets {:>3} magnetar {:>5} strict +{:>2} zero-reads {:>2} | calls {} ok {} aborts {} (P-256 off-curve, rows satisfiable (D5): {}) attacks {} (Jolt's rows accept {}, strict rejects {})",
             reg.name,
             rows.len(),
             strict.dropped_resets,

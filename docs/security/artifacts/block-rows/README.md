@@ -1,4 +1,4 @@
-> Copied from the Akita tree binary-jolt builds against, `specs/evidence/binary-source-block-rows/README.md`, below this
+> Copied from the Akita tree magnetar builds against, `specs/evidence/binary-source-block-rows/README.md`, below this
 > note (one reference to an internal note removed). Its links and paths are relative to that Akita tree and do not
 > resolve in binary-jolt.
 

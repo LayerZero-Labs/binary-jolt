@@ -6,7 +6,7 @@ per item, in the requested order. Every code commit passed the gate: `cargo buil
 `BASELINE.md` unchanged (whir `0f5fb820…`, flock `b643ec9a…`, akita `5c1c0d2c…`, frontend_bench `b8f2b7de…`,
 sha2-chain `dc4f662b…`, muldiv `0424171e…`), plus the tests named per item.
 
-LOC of `crates/binary-jolt/src` (`*.rs`): 60,633 → 60,560 (−73; most items move code rather than delete it, and `build.rs` adds 11 lines outside `src/`).
+LOC of `crates/magnetar/src` (`*.rs`): 60,633 → 60,560 (−73; most items move code rather than delete it, and `build.rs` adds 11 lines outside `src/`).
 
 ## Done
 
@@ -21,7 +21,7 @@ LOC of `crates/binary-jolt/src` (`*.rs`): 60,633 → 60,560 (−73; most items m
 | 7 | 5fc36c0 | one measurement module | `timing.rs` merged into `measure.rs` (shared CPU-time and RSS readers); `crate::timing::span` → `crate::measure::span`. Output formats unchanged (257 `phase=` lines on a whir run with both env vars on). |
 | 9 | 40549a4 | `cfg(zmm)` from `build.rs` | Replaces the four-feature condition (117 sites, incl. `cfg!`, `not(...)`, `all(test, ...)`, and the two-feature form inside `simd_x86.rs`, which is only compiled with pclmulqdq). Verified: `cargo check --target x86_64-apple-darwin --all-targets` with `-C target-cpu=sapphirerapids` (build script emits `zmm`) and with the target CPU and features `full-tests.yml` sets (no `zmm`), both warning-free in this crate; this caught an unused `Wide` import under `zmm` introduced by item 6, fixed in the same commit. |
 | 10 | 4f34e97 | `field.rs` (WordAcc) into `simd` | `field.rs` → `simd_word.rs`, included by `simd.rs` as `simd_x86.rs` is; `crate::field::WordAcc` → `crate::simd::WordAcc` (one caller). x86 checked as in item 9. |
-| 11 | f3946ca | crate layout | `docs/cleanup/orchestration-layout.sh` phase A + B (script updated for the merged tree: no `exec`, `inlines`, `statement_jolt`, `timing`, `akita_catalog`; `pcs_pins.rs` → `pcs/pins.rs` with `pcs/akita/row.rs`'s `include!` and `tools/gen_pcs_pins.py`; `pow` stays at the root beside `protocol`). Root: `field`, `pcs`, `pow`, `protocol`, `runtime`, `subprotocols`, `zkvm`. Three grouped imports fixed by hand. `tests/j4h_limits.rs` scans `src/zkvm/prover`; `limits.tsv` paths and three values (`crate::runtime::workers::…`, `crate::zkvm::prover::…`, the inline-template `include_str!` depth) follow. Doc/spec/tool paths `crates/binary-jolt/src/<module>` rewritten in 19 files (not `docs/report/`, not the historical `docs/cleanup/` reports); two stale `exec.rs`/`statement_jolt.rs` spec references repointed. `doc_guardrails`: 0 findings. |
+| 11 | f3946ca | crate layout | `docs/cleanup/orchestration-layout.sh` phase A + B (script updated for the merged tree: no `exec`, `inlines`, `statement_jolt`, `timing`, `akita_catalog`; `pcs_pins.rs` → `pcs/pins.rs` with `pcs/akita/row.rs`'s `include!` and `tools/gen_pcs_pins.py`; `pow` stays at the root beside `protocol`). Root: `field`, `pcs`, `pow`, `protocol`, `runtime`, `subprotocols`, `zkvm`. Three grouped imports fixed by hand. `tests/j4h_limits.rs` scans `src/zkvm/prover`; `limits.tsv` paths and three values (`crate::runtime::workers::…`, `crate::zkvm::prover::…`, the inline-template `include_str!` depth) follow. Doc/spec/tool paths `crates/magnetar/src/<module>` rewritten in 19 files (not `docs/report/`, not the historical `docs/cleanup/` reports); two stale `exec.rs`/`statement_jolt.rs` spec references repointed. `doc_guardrails`: 0 findings. |
 
 ## Skipped
 

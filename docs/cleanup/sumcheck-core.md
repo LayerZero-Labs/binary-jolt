@@ -1,6 +1,6 @@
 # Cleanup report: sumcheck core
 
-Area: the shared sumcheck machinery of `crates/binary-jolt` and its main users that live next to it: `sumcheck.rs` and
+Area: the shared sumcheck machinery of `crates/magnetar` and its main users that live next to it: `sumcheck.rs` and
 `sumcheck/`, `eq.rs`, `simd.rs`, `simd_x86.rs`, `tree.rs` (now `tree.rs` and `tree/`), `spartan.rs` and `spartan/`,
 `dl.rs` and `dl/` (definition layers). Branch `cleanup/sumcheck-core`, based on `cleanup/pr54-architecture` (2bd0ec3).
 
@@ -21,7 +21,7 @@ structure in `tree/prove.rs` (phase methods with their own signatures and docs, 
 removed 17 net lines.
 
 Counted with `wc -l` over the files above. Largest file before: `tree.rs` (1922 lines); after: `dl.rs` (854); `sumcheck/batch.rs` is 712, `tree/prove.rs` 429.
-No integration test in `crates/binary-jolt/tests/` is specific to this area; the area is exercised end to end by every
+No integration test in `crates/magnetar/tests/` is specific to this area; the area is exercised end to end by every
 proof (the digest gates below) and by `tests/j4b2_memory.rs`, `tests/j4b2_shout.rs`, `tests/j4g_register.rs` and
 `tests/router_row_rounds.rs`.
 
@@ -33,7 +33,7 @@ Jolt references: execution pin `44a878f0` (`third-party/jolt`) and `main` at `70
 | --- | --- | --- | --- |
 | Batched sumcheck driver (`ProductBatch`, `ProductInst`) | `jolt-sumcheck` (`ProveRounds`, `prove_batch`, `BatchPrelude`, `SumcheckVerifier`) on `main`; `jolt-core` `BatchedSumcheck` / `SumcheckInstanceProver` at the pin | **adopted the shape, kept the code** | Jolt's driver owns the transcript protocol: it absorbs the input claims, draws the batching coefficients, scales members of different lengths (`BatchPrelude::member_output_scale`) and appends round polynomials in its own encoding. Our proofs draw coefficients and send coefficient vectors through `ProverTr` with per-round grinding (`prove_round(.., grind)`), so importing it changes every proof byte. Its member trait hands the driver one round polynomial per member per round, which is the shape we now use: `ProductInst` is a member (eq point, coefficient, running claim, eq prefix), `sumcheck::gruen_round` is the one batched round (combine, send, bind every member), and `GruenClaim` the single-member round. The verifier side was already shared: `protocol::verify_rounds` checks every one of these round structures. |
 | Gruen eq-factored rounds | `jolt-poly` `split_eq::GruenSplitEqPolynomial` (`gruen_poly_deg_3`, `bind`) | **kept** | Same algorithm (s(X) = pi eq(tau_k, X) q(X), q from (q(0), q_inf)). Ours binds the low variable first and is little-endian (`eq.rs`: `r[0]` is the lowest index bit); Jolt's split-eq defaults to big-endian binding with `E_out`/`E_in` built in that order. Switching would reorder challenges and change the proof. Our split tables are plain `Vec<F128>` halves consumed by SIMD kernels (`sumcheck/passes.rs`), so a wrapper type would add a layer without removing code. |
-| `eq.rs` eq tables | `jolt-poly` `EqPolynomial::evals`, `split_eq::TensorEqTable` (local fork at `crates/jolt-poly`, already binary-capable) | **kept** | `eq_table` is 13 lines; `eq_table_par` writes the lo x hi product straight into pooled, non-temporal storage with four products per ZMM multiply, which Jolt's generic `Field` code does not do. `jolt-poly` is not a dependency of `binary-jolt` (only Akita's), and the endianness argument above applies. |
+| `eq.rs` eq tables | `jolt-poly` `EqPolynomial::evals`, `split_eq::TensorEqTable` (local fork at `crates/jolt-poly`, already binary-capable) | **kept** | `eq_table` is 13 lines; `eq_table_par` writes the lo x hi product straight into pooled, non-temporal storage with four products per ZMM multiply, which Jolt's generic `Field` code does not do. `jolt-poly` is not a dependency of `magnetar` (only Akita's), and the endianness argument above applies. |
 | `simd.rs`, `simd_x86.rs` (NEON / PCLMULQDQ / VPCLMULQDQ GF(2^128) kernels) | `jolt-algebra` binary field (`binary/kernels.rs`, `F128Accumulator`) | **kept** | jolt-algebra's kernels take and return `u128` in integer registers, one product at a time; ours keep operands in vector registers, cache the multiplier's lane swap per pass (`Mul`), accumulate 255-bit products unreduced across a whole pass (`Wide`, `Wide4`) and run four lanes per ZMM product. These are the hot loops of every pass (see the `simd.rs` module doc). The portable fallback already uses `K` arithmetic. |
 | Product trees (`tree`) | none (Jolt's RA virtualization is `jolt-kernels` `ram_ra_virtualization` / `instruction_ra_virtualization`: one-hot chunks, prime field) | **kept, restructured** | Magnetar's address check is a GKR-style product tree over bit-decomposed addresses (README 5.0) with address histograms and byte-slot lookups; nothing in Jolt has this shape. |
 | Spartan (`spartan`) | `jolt-spartan-prover` / `jolt-spartan-verifier`, `jolt-r1cs`, `jolt-kernels::optimized::spartan_outer` | **kept** | Jolt proves uniform prime-field R1CS with univariate skip and an integer-domain first round. Magnetar's relation is split into F2 rows (small-value grid sums over bit planes, `spartan/kernels.rs`) and F2^128 rows (`spartan/f128_rows.rs`), with its own outer/row/inner schedule (README 5.1). Only the eq-factored round helper is shared now. |
@@ -70,7 +70,7 @@ tests by `rg`).
   never-read fields `dl::layer::{Block::base, Bitwise::{seg, base}}`.
 - `simd::fold_pairs` (two cfg variants) existed only for its own unit test; the test now checks `fold_pairs_raw`, the
   kernel production uses.
-- The `BINARY_JOLT_BATCH_PROF` and `BINARY_JOLT_GRID_PROF` counters (RDTSC/Instant reads threaded through the fill,
+- The `MAGNETAR_BATCH_PROF` and `MAGNETAR_GRID_PROF` counters (RDTSC/Instant reads threaded through the fill,
   fold and weigh closures of every pass, with a hard-coded 4.3 GHz) were an undocumented second profiling mechanism;
   `timing::span` is the crate's one. Removed.
 - `ProductBatch` constructors: `produce`/`produce_live` became `produce(.., tail)`;
@@ -117,7 +117,7 @@ New shared round helpers in `sumcheck` (the Jolt-style member/driver split, see 
 No kernel was changed; the round helpers replace scalar bookkeeping executed once per round. The machine was shared
 with other agents' builds (load average 25 to 60 on 16 cores), so wall-clock `prove_ms` varied 1.5 to 9.5 s for the
 same binary and is not comparable with `BASELINE.md`. The comparison therefore uses the CPU time of the phases this
-area owns (`BINARY_JOLT_TIMING=1`, sum of `cpu=` over the `spartan.*`, `dl.*`, `tree.*` and `treegroup.*` spans),
+area owns (`MAGNETAR_TIMING=1`, sum of `cpu=` over the `spartan.*`, `dl.*`, `tree.*` and `treegroup.*` spans),
 sha2-chain guest, whir, `RAYON_NUM_THREADS=8`, baseline binary built from 2bd0ec3 and this branch run interleaved,
 four pairs:
 
@@ -178,7 +178,7 @@ AVX-512 check clean; clippy has no new findings. sha2-chain wall clock in the qu
 - `sumcheck::gruen_round` and `sumcheck::GruenClaim` are available to other areas: the same hand-written round
   (`gruen_coeffs` + `prove_round` + `poly_eval` + `eq1`) appears in `router/kernels.rs` (2x), `bitz/forest.rs` (2x),
   `dl/grid.rs`, `router.rs`, `mtable/router/*` and `twist/*`.
-- `BINARY_JOLT_TWIST_TRACE` still prints batch shapes from `sumcheck/batch.rs` and `dl.rs`; it is shared with `twist`,
+- `MAGNETAR_TWIST_TRACE` still prints batch shapes from `sumcheck/batch.rs` and `dl.rs`; it is shared with `twist`,
   so it was left.
 
 ## 6. Evidence

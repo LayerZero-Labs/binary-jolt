@@ -1,7 +1,7 @@
-"""Vendor the Plonky3 crates binary-jolt's binary-WHIR backend needs.
+"""Vendor the Plonky3 crates magnetar's binary-WHIR backend needs.
 
 Copies, from a Plonky3 checkout at 0d803737b681774186cd283b1fd2d8e493655c82 with `local.diff` and `local-prover.diff`
-applied, every crate in the dependency closure of the crates `binary-jolt`'s feature `pcs-whir` uses, into this
+applied, every crate in the dependency closure of the crates `magnetar`'s feature `pcs-whir` uses, into this
 directory: `src/`, `build.rs` and `README.md` (the crates' docs include it) only (no benches, examples or integration
 tests). Each manifest is rewritten to stand alone: the workspace-inherited package fields and dependency specs are
 resolved from the Plonky3 workspace, Plonky3 crates become path dependencies on their vendored copies,

@@ -59,7 +59,7 @@ FULL = rv64m.FULL
 L_RAM = rv64m.L_RAM
 DL_C_CLAIMS = 29                       # 5 Z_b claims + 4 register address trees x 6 leaves
 SHARED_DEGREE = 5                      # the store Router's t phase
-# Census configurations (n, l, P, l'), as crates/binary-jolt/tests/fs_census_rv64imac.rs's
+# Census configurations (n, l, P, l'), as crates/magnetar/tests/fs_census_rv64imac.rs's
 # shared_cycles_census_matches_the_ledger had them (that test was removed with the raw RV64IMAC proof path).
 CENSUS = [(12, 0, 0, 0), (13, 0, 0, 0), (12, 8, FULL, 0), (12, 11, FULL, 0), (12, 8, 0x0009, 0),
           (12, 11, 0x0040, 0), (12, 11, 0x0020, 0), (12, 8, 0x0009, 10), (12, 11, FULL, 9)]

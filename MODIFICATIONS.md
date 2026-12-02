@@ -8,12 +8,12 @@ kept in every file that carries them.
 Every file below was taken from Jolt at that commit and changed by LayerZero Labs in 2026 (Apache License 2.0,
 section 4(b)). Other Jolt files are included unchanged. Every other file in this repository that is not under
 `third-party/` was written for binary-jolt, except the Akita files `NOTICE` lists
-(`crates/binary-jolt/src/pcs/akita/catalog/`). The changes to the vendored third-party code are listed in
+(`crates/magnetar/src/pcs/akita/catalog/`). The changes to the vendored third-party code are listed in
 `third-party/*/MODIFICATIONS.md`.
 
 Only two Jolt crates remain in the tree, both because Akita's Jolt pin (`1976ced1`) must be redirected to them through
-the `[patch]` in `crates/binary-jolt/Cargo.toml`: `crates/jolt-field` (Jolt's re-export of `jolt-algebra`) and the
-`crates/jolt-transcript` fork. Everything else binary-jolt uses from Jolt is an unmodified Git dependency: the tracer,
+the `[patch]` in `crates/magnetar/Cargo.toml`: `crates/jolt-field` (Jolt's re-export of `jolt-algebra`) and the
+`crates/jolt-transcript` fork. Everything else Magnetar uses from Jolt is an unmodified Git dependency: the tracer,
 common runtime, inline registry and RISC-V types at the execution pin `44a878f0`, and `jolt-algebra` at the fork base
 `92688c2d`. Akita's `jolt-poly` resolves at Akita's own pin.
 
@@ -39,11 +39,11 @@ Removed from the fork (not in this repository):
 
 - `examples/sig-recovery/`: Jolt's signature-recovery example (guest and host)
 - the root Cargo workspace and its crates `tracer`, `common`, `jolt-platform`, `jolt-inlines/{sdk,sha2,keccak256,blake2}`,
-  `crates/jolt-program` and `crates/jolt-riscv`: binary-jolt imports these from Jolt at the execution pin, and no tool
+  `crates/jolt-program` and `crates/jolt-riscv`: Magnetar imports these from Jolt at the execution pin, and no tool
   built the local copies (`tools/jolt-examples` and `tools/jolt-inlines/jolt-rows` build against a Jolt checkout)
 - `crates/jolt-algebra`: replaced by the unmodified Git crate at `92688c2d`. The fork's GF(2^128) word products
-  (`F128Accumulator::fmadd_word`) are `binary_jolt::field::WordAcc`; its `F128::mul_x` and `F128::mul_word` had no
+  (`F128Accumulator::fmadd_word`) are `magnetar::field::WordAcc`; its `F128::mul_x` and `F128::mul_word` had no
   caller; its Itoh–Tsujii inversion (same results, about twice as fast per inversion) is not on a hot path
-- `crates/jolt-poly`: its only change, split-eq rounds in characteristic two, had no caller (binary-jolt does not use
+- `crates/jolt-poly`: its only change, split-eq rounds in characteristic two, had no caller (Magnetar does not use
   `jolt-poly`, and Akita uses only its univariate types), so Akita resolves the unmodified crate at its own pin
 - `.cargo/audit.toml`: an empty advisory list for the removed root workspace

@@ -4,7 +4,7 @@ This directory is a copy of part of [Plonky3](https://github.com/Plonky3/Plonky3
 `0d803737b681774186cd283b1fd2d8e493655c82`. Plonky3 is Copyright (c) 2022 The Plonky3 Authors and dual licensed
 under the MIT License (`LICENSE-MIT`) and the Apache License, Version 2.0 (`LICENSE-APACHE`).
 
-Only the 24 crates in the dependency closure of the crates binary-jolt's WHIR backend uses are included, and of each only
+Only the 24 crates in the dependency closure of the crates magnetar's WHIR backend uses are included, and of each only
 `src/`, `build.rs` and `README.md`. The changes below were made by LayerZero Labs in 2026 (Apache License 2.0,
 section 4(b)). `local.diff` holds the changes the backend's protocol identity binds and `local-prover.diff` the
 prover-only ones, each as one patch against the upstream commit. All other included source files are unchanged.

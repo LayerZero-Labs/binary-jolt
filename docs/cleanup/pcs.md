@@ -2,7 +2,7 @@
 
 ## 1. Scope
 
-`crates/binary-jolt/src/pcs/` (seam, select, channel, conformance, robustness, `akita` + `akita/`, `flock/`,
+`crates/magnetar/src/pcs/` (seam, select, channel, conformance, robustness, `akita` + `akita/`, `flock/`,
 `hash/whir/`), `src/akita_catalog/` (now `src/pcs/akita/catalog/`), `src/pcs_pins.rs`, `tests/pcs_seam.rs`,
 `tests/grouped_uncertified.rs`.
 
@@ -16,15 +16,15 @@
 
 | component | Jolt counterpart | decision | reason |
 | --- | --- | --- | --- |
-| `Pcs` trait (params, keys, commit/encode/decode, send/receive commitment, open/verify over a layout) | `jolt-openings::CommitmentScheme` + `BatchOpeningScheme` (main 708e6a05), `jolt-crypto::Commitment` | kept | Jolt's trait is over `JoltField` (prime) and `MultilinearPoly<F>`; ours opens GF(2)-valued bit claims on packed 128-bit carriers, binds a slot `Layout` and a parameter identity, and runs on binary-jolt's `jt` transcript with typed hints. Jolt's design point that we already share: stateless, no accumulator (the seam hands the batch explicitly). Jolt splits batching into an extension trait; ours has exactly one batch shape (one claim per slot), so a second trait would only add a layer. |
+| `Pcs` trait (params, keys, commit/encode/decode, send/receive commitment, open/verify over a layout) | `jolt-openings::CommitmentScheme` + `BatchOpeningScheme` (main 708e6a05), `jolt-crypto::Commitment` | kept | Jolt's trait is over `JoltField` (prime) and `MultilinearPoly<F>`; ours opens GF(2)-valued bit claims on packed 128-bit carriers, binds a slot `Layout` and a parameter identity, and runs on Magnetar's `jt` transcript with typed hints. Jolt's design point that we already share: stateless, no accumulator (the seam hands the batch explicitly). Jolt splits batching into an extension trait; ours has exactly one batch shape (one claim per slot), so a second trait would only add a layer. |
 | opening accumulator / batched openings | `jolt-openings::{claims,prefix}` (`PrefixPackedLayout`, `HomomorphicBatch`) | kept | No homomorphic batching across our backends (two hash-based, Akita batches inside its own grouped root); the PIOP reduces every shape to one bit claim per slot. |
 | Akita glue (`pcs/akita*`) | `jolt-akita` (main) | kept | `jolt-akita` targets Akita's prime-field Solinas route with Jolt's one-hot families (`one_hot_family.rs`, `trace_onehot/`), depends on `jolt-openings`/`jolt-crypto` and Akita's main branch. We use Akita's *binary* root (`BinaryCarrierSource`, `binary-claim` shape, `experimental` branch rev 90af197f). No shared code path; importing it would add a second Akita in the graph and none of our routes. |
 | backend shaping (one type per backend behind one trait) | `jolt-dory`, `jolt-hyperkzg` (`scheme.rs` + `types.rs`) | adopted (layout only) | Same idea already in place; `akita` and `whir` now follow the scheme / types / helpers split (`akita/{row,sites,catalog}`, `whir/{adapter,residency,hooks}`). |
-| transcript channel glue (`channel.rs`) | `jolt-transcript` | kept | Built on binary-jolt's `jt` (GF(2^128)/GF(2^256) squeezes, hint tokens bound to absorbed data); other areas own the transcript. |
+| transcript channel glue (`channel.rs`) | `jolt-transcript` | kept | Built on Magnetar's `jt` (GF(2^128)/GF(2^256) squeezes, hint tokens bound to absorbed data); other areas own the transcript. |
 
 ## 3. Changes made
 
-All commits on `cleanup/pcs`; every gate run from `crates/binary-jolt`.
+All commits on `cleanup/pcs`; every gate run from `crates/magnetar`.
 
 1. **b47ab43 `pcs/akita`: Akita catalog moved under `pcs/akita/catalog`, dead code dropped.** The four adapted Akita
    example files were compiled via `#[path = "../akita_catalog/…"]` under `allow(dead_code)`. Removing the allow showed
@@ -32,14 +32,14 @@ All commits on `cleanup/pcs`; every gate run from `crates/binary-jolt`.
    Deleted; `claims.rs`'s one live function (the source descriptor) folded into `plan.rs` (ex-`catalog.rs`); the
    one-function `metrics` module inlined into `akita::hex`. NOTICE, MODIFICATIONS.md, provenance and README paths
    updated.
-2. **c3c3e16 features.** Removed the legacy alias `pcs = ["pcs-akita"]` and the `whir-per-role` mode (later restored as the run-time `BINARY_JOLT_WHIR_RATES=per-role`; see README.md) (it only changed
+2. **c3c3e16 features.** Removed the legacy alias `pcs = ["pcs-akita"]` and the `whir-per-role` mode (later restored as the run-time `MAGNETAR_WHIR_RATES=per-role`; see README.md) (it only changed
    what `DefaultHash` aliases; `PerRoleHash` keeps naming the per-role set, and its tests already name it). Spec J10,
    the WHIR note and the README updated.
 3. **9417416 `pcs/akita` decomposition.** `akita.rs` 1066 → 724: pinned rows and identities to `akita/row.rs`, the T79
    site table to `akita/sites.rs`. Prover and verifier keys share row lookup, layout assembly and `PcsKey`
    (`row_key!`); `prover_key`/`verifier_key` became one-liners. The grouped backend reuses the singleton's
    `root_sites`/`plan_sites` instead of a copy. `equals_registered_derivation` lost its env-gated `eprintln!` debug
-   dump; `setup.rs` lost its `BINARY_JOLT_SETUP_TIMING` step printer (the crate has `timing`).
+   dump; `setup.rs` lost its `MAGNETAR_SETUP_TIMING` step printer (the crate has `timing`).
 4. **63d3a24 `pcs/hash/whir` decomposition.** `mod.rs` 1010 → 715: Plonky3 adapter to `adapter.rs` (now
    `pub(super)`, was `#[doc(hidden)] pub` with no outside user), residency release/restore to `residency.rs`, test
    hooks (`lie`, `verdict`, `lying`) to `hooks.rs`. `tests.rs` → `tests/mod.rs` + `tests/per_role.rs`. Reasoned
@@ -72,12 +72,12 @@ reps above, which were taken while other agents were building (noisy).
    The ranges overlap and swap order between rounds; digests identical (`5c1c0d2c…`). No regression; nothing to bisect.
 6. **30e723e every backend built; run-time default.** The `pcs-akita`/`pcs-whir`/`pcs-flock` and `default-pcs-*`
    features are gone (Cargo.toml has no `[features]`; the backend dependencies are unconditional). The default is
-   `pcs::default_backend()`: `BINARY_JOLT_PCS` = `akita` | `whir` | `flock`, binary WHIR when unset. `dispatch` is
+   `pcs::default_backend()`: `MAGNETAR_PCS` = `akita` | `whir` | `flock`, binary WHIR when unset. `dispatch` is
    total (a const check pins each arm's id), so `registered()`, `is_registered()` and the unreachable arm are gone.
    `DefaultPcs` became `with_default_pcs!` in the default-backend tests (skipped under Akita where an Akita test
    exists), `DefaultHash` where a test needs some backend, and a `CorpusPcs` trait with a run-time match in the corpus
    driver (WHIR's residency and cache stay WHIR-only). `full-tests.yml`: one `build-integration` job builds `corpus`
-   and `statement_binding` once; each backend job sets `BINARY_JOLT_PCS`. The unused `e2e-akita` cargo alias is gone.
+   and `statement_binding` once; each backend job sets `MAGNETAR_PCS`. The unused `e2e-akita` cargo alias is gone.
 7. **830d406 header known answers**, then **a2accf8 the shared header** (`pcs::commitment_header`, used by WHIR's and flock's
    encode and decode), and `channel::record` moved to `channel/record.rs`, which clears clippy's "items after a test
    module" warning.
@@ -85,11 +85,11 @@ reps above, which were taken while other agents were building (noisy).
 Gates for the second round (head a2accf8): bins and all test targets build with no warnings; clippy clean on the
 touched files. Digests unchanged on the head binary: whir `0f5fb820…0788` (prove 153 ms), flock `b643ec9a…e4df`
 (222 ms), akita `5c1c0d2c…22b1` (739 ms), frontend `b8f2b7de…f409`; the run-time default was checked too (no flag:
-whir; `BINARY_JOLT_PCS=flock`: flock's digest). Lib tests: `pcs::select`, `prover::e2e`,
+whir; `MAGNETAR_PCS=flock`: flock's digest). Lib tests: `pcs::select`, `prover::e2e`,
 `prover::program_slot::committed_tests`, `prover::slots`, `prover::assemble`, `prover::advice::forgery_tests`: 34
 passed; `pcs::header_kats`, `pcs::flock`, `pcs::hash`: 42 passed, 1 ignored.
 `statement_binding`, `j4c_precommit`, `pcs_seam`, `grouped_uncertified` and the corpus `a_small_guest_proves_and_verifies`
-pass with `BINARY_JOLT_PCS` set to each of whir, flock and akita.
+pass with `MAGNETAR_PCS` set to each of whir, flock and akita.
 
 Later, after the feature-preservation review, the per-backend features came back as optional `pcs-akita`, `pcs-whir` and
 `pcs-flock` (default: all three), with run-time selection among the built backends; see [README.md](README.md).
@@ -118,7 +118,7 @@ Mechanical edits outside the area: `tests/corpus.rs` (the `whir-per-role` doc li
 `CorpusPcs`, `drive_with`), `tests/{j4c_precommit,statement_binding}.rs`, `src/bin/{e2e_bench,frontend_bench,
 jolt_trusted_advice,guest_bench/mod}.rs`, `src/prover/{e2e,slots,assemble}.rs`, `src/prover/advice/forgery_tests.rs`,
 `src/prover/program_slot/committed_tests.rs` (cfg lines removed, `DefaultPcs` replaced), `.github/workflows/full-tests.yml`,
-`crates/binary-jolt/.cargo/config.toml`, `docs/flock-backend.md`, `README.md`, `NOTICE`, `MODIFICATIONS.md`, `docs/third-party-provenance.md`,
+`crates/magnetar/.cargo/config.toml`, `docs/flock-backend.md`, `README.md`, `NOTICE`, `MODIFICATIONS.md`, `docs/third-party-provenance.md`,
 `docs/notes/binary-whir-backend.md`, `specs/binary-jolt/jolt/J10-slots.md` (feature and path mentions only).
 Public API change: `pcs::DefaultPcs`, `DEFAULT_BACKEND`, `registered()` and `BackendId::is_registered` are gone;
 `choose` returns `Result`, `dispatch` returns `J::Output` directly; new `default_backend`, `DEFAULT_ENV`,

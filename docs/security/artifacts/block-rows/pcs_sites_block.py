@@ -6,7 +6,7 @@ copied here with the catalogs they evaluated). The site model and every check ar
 (site_ledger): the three unplanned root sites (field-switch lambda, its log2 N rounds, J), the planned runs at their
 exact cardinalities, every site at <= 2^-128 per query with grinding, every SIS instance at >= 169.07 modeled quantum
 bits (ProvenAboveTarget), the exact binding instance above 169 quantum and 128 classical bits, and the catalogs'
-SHA-256 equal to the pinned ones (crates/binary-jolt/src/pcs/pins.rs). Blocks change none of the root sites: the column
+SHA-256 equal to the pinned ones (crates/magnetar/src/pcs/pins.rs). Blocks change none of the root sites: the column
 challenges are shared by the blocks (one work run over C = 1024 coordinates), and J has one independent row per A
 owner and A row, so its error stays q^-7 for any number of blocks (Akita specs/binary-source-block-rows.md (b), (c)).
 

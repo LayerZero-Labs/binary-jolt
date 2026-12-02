@@ -19,7 +19,7 @@ LINK = re.compile(r"(?<!\!)\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)|\!\[[^\]]*\
 VERSION = re.compile(r"v[3]\.[0-9]|\bv[3][-_]|\bv[3]\b|_v[3][0-9]?\b|\bV[3][0-9]|v[3][0-9]-|\bv[3][0-9]_|_v[3][0-9]")
 PLACEHOLDER = re.compile(r"<[A-Za-z0-9_.-]+-TBD>")
 # Upstream and vendored code keeps its own names; the binary-jolt sources, specs and docs are scanned.
-VERSION_SCOPE = ("crates/binary-jolt/", "specs/", "docs/", "tools/", "artifacts/", "tests/", "README.md", "MODIFICATIONS.md", "NOTICE")
+VERSION_SCOPE = ("crates/magnetar/", "specs/", "docs/", "tools/", "artifacts/", "tests/", "README.md", "MODIFICATIONS.md", "NOTICE")
 # Register names and format tags that only look like version labels.
 VERSION_KEEP = re.compile(r"\bv[0-3]\.\.v[3]\b|\bv[3] = |jolt-exec/(state/)?v[3]\b|S\{W,D\} v[3]|low w bytes of v[3]|\bv[3][2-9]\b|\bv[4-6][0-9]\b")
 # Documents copied verbatim from another tree: they say so in their first lines, and their relative links resolve there.

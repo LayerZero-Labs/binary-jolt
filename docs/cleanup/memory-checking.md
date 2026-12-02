@@ -4,7 +4,7 @@ Branch `cleanup/memory-checking`, from `cleanup/pr54-architecture` (2bd0ec3).
 
 ## 1. Scope
 
-`crates/binary-jolt/src/`: `twist/` (register, RAM, sparse matrix, Val evaluation), `next.rs`, `rom.rs` + `rom/`,
+`crates/magnetar/src/`: `twist/` (register, RAM, sparse matrix, Val evaluation), `next.rs`, `rom.rs` + `rom/`,
 `router.rs` + `router/`; the integration tests `tests/{router,router_row_rounds,j4d_router,j4d_router_k1,
 j4d_routers_stage,j4b1_next,j4b2_memory,j4b2_shout,j4g_register}.rs`.
 
@@ -89,7 +89,7 @@ proofs (`RAYON_NUM_THREADS=8`, build-fast) against `BASELINE.md`:
 
 Timing (Apple M-series, the machine at load average 30–80 from parallel agents, so 8-thread timings were unusable
 (3.0–8.3 s for a 1.45 s baseline). Measured single-threaded instead, interleaving the baseline binary and ours, sha2-chain
-n = 21, minimum over 6 reps each, `BINARY_JOLT_TWIST_TRACE=1`):
+n = 21, minimum over 6 reps each, `MAGNETAR_TWIST_TRACE=1`):
 
 | | prove_ms | register virtual rounds 0..5, message s | register round-5 materialize s |
 | --- | --- | --- | --- |
@@ -107,7 +107,7 @@ Area source 7368 -> 7049 lines (7781 -> 7049 since the start of this branch). Sa
 7. **twist: fix the register claim shapes; one sparse address-round kernel** (proposals 1 and 2 below). The register
    stage takes Spartan's three claims and the store Router's rv2, plus the M Router's rv1/rv2/wv when the image has
    M instructions, each group at its own (value, cycle) point: (terms, values) is (2, 2) or (3, 3). Every runnable
-   guest of `tests/fixtures/jolt-guests` and `frontend_bench` runs (3, 3) (`BINARY_JOLT_TWIST_TRACE`). `Plan` now
+   guest of `tests/fixtures/jolt-guests` and `frontend_bench` runs (3, 3) (`MAGNETAR_TWIST_TRACE`). `Plan` now
    rejects other shapes, and the stored-level fallback (`CycleMajor::build_with`, the matrix start of the cycle-round
    driver, `NoSource`), `DynRounds`, the (4,4,4)/(6,6,6) `Fixed` instances and three dead helpers went. The RAM
    address rounds became `ram::address_rounds<S>` over `AddressTerms` (slot products, linear slots, masks); the

@@ -185,7 +185,7 @@ class V3Circuit(unittest.TestCase):
         self.assertEqual(missing, [])
 
     def test_forged_out_of_bounds_witnesses_are_rejected_by_rows(self):
-        """Run the unbounded T72 machine and truncate to binary-jolt widths: the bound rows must fail."""
+        """Run the unbounded T72 machine and truncate to magnetar widths: the bound rows must fail."""
         def forged(words, cycles):
             rom, m, out = om.MicroROM(words), dp.initial_machine(None, None), []
             for _ in range(cycles):
@@ -233,7 +233,7 @@ class V3Circuit(unittest.TestCase):
             rec = forged(words, index + 1)[index]
             bad = failing_rows(c.solve(c.inputs_from(values(rec))))
             self.assertTrue(any(row in b for b in bad), (label, bad))
-        # The honest binary-jolt machine refuses to produce them.
+        # The honest magnetar machine refuses to produce them.
         with self.assertRaises(d.Unsatisfiable):
             run(cases[0][1], 8)
         with self.assertRaises(d.Unsatisfiable):
@@ -383,7 +383,7 @@ class CauseZeroTraps(unittest.TestCase):
 
 
 class V3AgainstIndependentOracle(unittest.TestCase):
-    """Whole executions inside the binary-jolt bounds equal the independent T72 RV64I oracle."""
+    """Whole executions inside the magnetar bounds equal the independent T72 RV64I oracle."""
 
     def _compare(self, words, cycles):
         import oracle

@@ -17,7 +17,7 @@ EBREAK with cause 3 is the only successful completion, and a0 is the public outp
 **RV64IM.** The EEI includes the RISC-V M extension (unprivileged ISA 20240411, M chapter): MUL, MULH, MULHSU, MULHU, MULW, DIV, DIVU, REM, REMU, DIVW, DIVUW, REMW and REMUW, with the exact semantics of M M1. This includes division by zero (quotient 2^64 − 1, remainder the dividend; for REMW and REMUW the sign-extended low word of the dividend), signed overflow −2^63 / −1 (quotient −2^63, remainder 0; for DIVW and REMW, −2^31 / −1 gives −2^31 and 0) and the sign extension of every W-form result from bit 31.
 - An M word (`MOp::decode`) is legal. It writes rd (nothing if rd = x0), accesses no memory, never traps and continues at pc + 4; a successor at or above 2^16 is unsatisfiable (bound 1 below).
 - The reserved OP-32 encodings with funct7 = 1 and funct3 ∈ {1, 2, 3} are illegal words.
-- **Reference semantics.** `MOp::eval` (`crates/binary-jolt/src/zkvm/rom.rs`). Its test harness against an independent i128/u128 oracle and the operand vectors of the 6,656 riscv-arch-test rv64i/M cases (`crates/binary-jolt/tests/rv64m.rs`, suite `a7c99303`, M M14) was removed with the raw RV64IMAC proof path. Now `random_programs_match_the_tracer_at_every_boundary` (`crates/binary-jolt/tests/j4x_exec.rs`) checks the executor against Jolt's tracer at every instruction boundary on random RV64IM programs whose instruction pool includes all 13 M operations. The executor (`crates/binary-jolt/src/zkvm/prover/exec.rs`) runs an M row like any other ROM row, with the swapped ports of M M2, and computes its result with `MOp::eval`.
+- **Reference semantics.** `MOp::eval` (`crates/magnetar/src/zkvm/rom.rs`). Its test harness against an independent i128/u128 oracle and the operand vectors of the 6,656 riscv-arch-test rv64i/M cases (`crates/magnetar/tests/rv64m.rs`, suite `a7c99303`, M M14) was removed with the raw RV64IMAC proof path. Now `random_programs_match_the_tracer_at_every_boundary` (`crates/magnetar/tests/j4x_exec.rs`) checks the executor against Jolt's tracer at every instruction boundary on random RV64IM programs whose instruction pool includes all 13 M operations. The executor (`crates/magnetar/src/zkvm/prover/exec.rs`) runs an M row like any other ROM row, with the swapped ports of M M2, and computes its result with `MOp::eval`.
 
 The base EEI differs from the reference in three bounds and one representation:
 
@@ -116,7 +116,7 @@ Each level reads only lower levels: the register addresses use only committed an
    - A test that `Rom::new` rejects a row violating P1, covering illegal and zero-padding words (since removed, with
      `Rom::new`).
    - The honest machine's ports equal the definitions on every cycle class (908 cycles, 3632 port checks, 0 failures).
-3. *Rust integration evidence.* The shift Router integration tests use an oracle for virtual.xa. `crates/binary-jolt/tests/exec_vs_reference.rs`, which ran the executor on the generator's vectors, was removed with the raw RV64IMAC proof path.
+3. *Rust integration evidence.* The shift Router integration tests use an oracle for virtual.xa. `crates/magnetar/tests/exec_vs_reference.rs`, which ran the executor on the generator's vectors, was removed with the raw RV64IMAC proof path.
 4. *Adversarial end-to-end tests* (frontend prove/verify with every owner made consistent with the forgery):
    - one virtual-defined column violating its definition on one cycle: ramaddr redirected to another in-bounds word with the RAM Twist built from the forged address; ra1 = x5 instead of x10 on a halted cycle; wa nonzero on a non-write cycle; xa ignoring br_eq; one and bit; one mode_guard bit; static_cause;
    - claims on padding columns (ramaddr, ra1, ra2, wa, mode_guard) at a Boolean ρ: rejected when the value is nonzero, accepted when zero;
@@ -273,7 +273,7 @@ successor pc4 = pc + 4" replaced by pc4 = pc + 2, and the circuit uses pc4 only 
 pc + 2 and, for C.JALR (JALR x1), link pc + 2: the RISC-V semantics of the compressed instruction. Branch and jump
 offsets of C.J, C.BEQZ, C.BNEZ are even, so their static targets are even (P3). An illegal or reserved parcel
 compiles to the illegal row (cause 2). That E is the ISA's expansion of p was tested evidence, not one of P1–P5: an
-exhaustive check of all 2^16 parcels against the independent table decoder of `crates/binary-jolt/tests/imac_ref`, the differential
+exhaustive check of all 2^16 parcels against the independent table decoder of `crates/magnetar/tests/imac_ref`, the differential
 against Jolt's expander over the 49,152 compressed parcels, and ACT4's Zca files (lockstep runs and signatures
 against Sail). None of these tests remains: `imac_ref` and the ACT4 harness were removed with the raw RV64IMAC
 proof path.
@@ -285,7 +285,7 @@ through these two fields.
 **Honest machine.** `datapath_rv64imac.micro_step` is the reference one-cycle machine under IALIGN = 16: a running cycle is
 active at every PC, and a transfer that the reference traps with cause 0 (target ≡ 2 mod 4) retires (`_retire_transfer`, which writes
 the link and continues at the target). It covers the rows of `datapath_rv64imac.Image` and raises `OutsideReference`
-elsewhere; the Rust executor (`crates/binary-jolt/src/zkvm/prover/exec.rs`, `MachineJ`) is normative for every row (C4). The
+elsewhere; the Rust executor (`crates/magnetar/src/zkvm/prover/exec.rs`, `MachineJ`) is normative for every row (C4). The
 generator's test suite checks the circuit against it: the fault and halted test programs (including transfers to 6 and 10, which reach the
 zero parcel there and trap with cause 2), and the reference's cause-0 traps (a JALR to 6, a branch to 10, a JAL to 2, a running cycle at
 pc 2), which every witness rejects at `next.halt`.
@@ -333,7 +333,7 @@ AMOs (store-cause entry), and an access outside RAM is unsatisfiable at the entr
 holding a, aligned) with any values in x32..x62 and x63 = enc(R) ends at entry + 4 with x1..x31, memory and x63 equal
 to the RISC-V result of the instruction under C1 (rd written last, so rd = rs1 or rd = rs2 aliasing is harmless), and
 x32..x62 arbitrary. Write v0..v3 for x32..x35, w for the width, old = M_w[a], and sext for sext_w (identity for
-w = 8). The base register holds a on every row up to the last memory row (P4: no earlier row writes it). (`crates/binary-jolt/src/zkvm/rom/atomic.rs`,
+w = 8). The base register holds a on every row up to the last memory row (P4: no earlier row writes it). (`crates/magnetar/src/zkvm/rom/atomic.rs`,
 checked by `sequences_compute_the_oracle` on edge and random values at both word offsets.)
 - *AMOSWAP* (1 row): the AMOSWAP lemma.
 - *AMOADD, AMOXOR, AMOAND, AMOOR* (3 rows): L{W,D} v0 (store-cause) gives v0 = sext(old); OP v1, v0, rs2; the swap
@@ -389,7 +389,7 @@ prover and verifier check before anything is proved.
 ## The Jolt EEI
 
 The [guest protocol](jolt.md) uses Jolt's tracer at the pin
-`44a878f0`, stated in [J5](jolt/J5-eei.md) with the tracer itself (`crates/binary-jolt/src/zkvm/jolt_eei/reference.rs`) as the
+`44a878f0`, stated in [J5](jolt/J5-eei.md) with the tracer itself (`crates/magnetar/src/zkvm/jolt_eei/reference.rs`) as the
 executable semantics; this section is its refinement argument. Section numbers J2-J14 are those of
 [Jolt compatibility](jolt.md).
 

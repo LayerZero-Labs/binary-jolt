@@ -3,8 +3,8 @@
 \paragraph{Scope.} This section analyses the BitZ specification \path{specs/binary-jolt/bitz.md}, cited as
 ``A~x''. Its stage M9$'$ (stage~5b of M~M11) proves the M table's product relation by three steps:
 \begin{itemize}[leftmargin=*]
-\item the prime-field zerocheck fpcheck (\path{crates/binary-jolt/src/subprotocols/fpcheck/}, design A);
-\item BitZ's commitment-side core (\path{crates/binary-jolt/src/subprotocols/bitz/}): Round~1, the batched grand-product GKR
+\item the prime-field zerocheck fpcheck (\path{crates/magnetar/src/subprotocols/fpcheck/}, design A);
+\item BitZ's commitment-side core (\path{crates/magnetar/src/subprotocols/bitz/}): Round~1, the batched grand-product GKR
   and the post-GKR sumcheck (BitZ, ePrint 2026/2141, Construction~4.4, Theorem~4.7, Lemma~4.3, Lemma~6.3);
 \item a split of BitZ's bit claim into four word claims.
 \end{itemize}

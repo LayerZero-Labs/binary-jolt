@@ -5,7 +5,7 @@ ledger_bitz.py already checks every frontend site and squeeze run for n = 9..32 
 design C's pair table for every l, l'), so admitting larger n adds no frontend site outside its check. Its
 ledger-bitz.json lists the combined (frontend + PCS) figures for n = 17..24 only. This script adds them, unchanged in
 method (ledger_bitz.entry_for), for every n from 25 up to the largest admitted one: the shapes whose carrier count
-N = 2^(n_G - 7) has a pinned row (crates/binary-jolt/src/pcs/pins.rs; the BitZ record keeps the rows 2^18..2^28 it
+N = 2^(n_G - 7) has a pinned row (crates/magnetar/src/pcs/pins.rs; the BitZ record keeps the rows 2^18..2^28 it
 ran with, BITZ_LOG_MAX). A shape without a row is listed as rejected.
 PCS figures: T79 the base protocol's rows 2^18..2^26 (pcs_sites_base.json) and the rows 2^27, 2^28 of Akita 5f3ff8d6
 (catalogs unchanged from 5c889047; large-rows/pcs_sites_large.json, same site model; its 2^26 entry equals T79's).
@@ -28,7 +28,7 @@ sys.path.insert(0, HERE)
 import ledger_rv64m as rv64m  # noqa: E402
 import ledger_bitz as bitz  # noqa: E402
 
-PINS = os.path.join(HERE, "..", "..", "..", "crates", "binary-jolt", "src", "pcs", "pins.rs")
+PINS = os.path.join(HERE, "..", "..", "..", "crates", "magnetar", "src", "pcs", "pins.rs")
 BITZ_LOG_MAX = 28
 # (workload, n, l, P, lp) of the large-n campaign (classic k = 25, 26, 27).
 CAMPAIGN = [("arithmetic-3690000", 25, 0, 0x0000, 0), ("divrem-208000", 24, 22, 0x1FF6, 0),
@@ -60,7 +60,7 @@ def main():
                 (v["interactive_error_num"], v["interactive_error_den"]), log
         pcs.setdefault(log, v)
     # The BitZ record: the rows pinned when BitZ ran large traces (2^18..2^28). The RV64IMAC protocol's larger range (the block rows
-    # 2^29..2^32) is ledger_rv64imac_large.py's; these rows are still the first ones of crates/binary-jolt/src/pcs/pins.rs.
+    # 2^29..2^32) is ledger_rv64imac_large.py's; these rows are still the first ones of crates/magnetar/src/pcs/pins.rs.
     log_max = BITZ_LOG_MAX
     logs = sorted(int(x) for x in re.findall(r"log_carriers: (\d+),", open(PINS).read()))[:log_max - 17]
     assert logs == list(range(18, log_max + 1)) and all(str(x) in pcs for x in logs), (logs, sorted(pcs))
