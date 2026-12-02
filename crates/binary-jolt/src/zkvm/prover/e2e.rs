@@ -9,6 +9,11 @@
 //! key and C_T's encoding from the statement's side, checked against the statement's digest by J4c's
 //! [`accept_trusted`].
 //!
+//! **The proof bytes.** With an M lane (the parameter set's ℓ ≠ `NO_TABLE`, [`super::frontend::has_m_lane`]) the proof
+//! is `u64 LE len(L) ‖ L ‖ N`: the M lane's NARG string L, then the main NARG string N (commitment, frontend, Mosaic,
+//! openings). Without one it is N alone. Whether the header exists comes from the validated parameter set, never from
+//! the proof ([`split`]).
+//!
 //! Jolt is not admitted ([`super::admitted`]): [`verify`] refuses it; tests use [`verify_unadmitted`].
 
 use super::advice::{accept_trusted, d_u_byte, AdviceLayout, AdvicePublic};
@@ -310,9 +315,11 @@ fn prove_on<B: Pcs>(
         None => SlotInput::new(TRACE, Carriers::Ranged(&source)),
         Some(words) => SlotInput::new(TRACE, Carriers::Borrowed(words.as_slice())),
     };
+    let mut m_lane: Option<Vec<u8>> = None;
     let (narg, sizes, _) = prove_slots::<B>(key, ch, vec![input], pre, |p, preparations| {
         let fail = |e| format!("guest frontend prove: {e:?}");
-        let pool = super::frontend::prove_before_mosaic(p, pub_, wit).map_err(fail)?;
+        let (pool, lane) = super::frontend::prove_before_mosaic(p, pub_, wit).map_err(fail)?;
+        m_lane = lane;
         // Mosaic and the per-slot Mosaics, while the backends prepare their openings.
         let m = crate::runtime::measure::scope("frontend.mosaic", Some(p.narg().len()));
         let claims = alongside(preparations, || super::stage::mosaic::prove_with_g(p, pub_, wit, &g, pool)).map_err(fail)?;
@@ -324,8 +331,36 @@ fn prove_on<B: Pcs>(
         };
         Ok(PiopOutput { claims: opening.open(claims), carriers: piop_carriers(trace, wit, slots) })
     })?;
-    total.end(Some(narg.len()));
-    Ok((narg, sizes))
+    let (proof, sizes) = frame(m_lane, narg, sizes);
+    total.end(Some(proof.len()));
+    Ok((proof, sizes))
+}
+
+/// The proof bytes of a main NARG string and the M lane's ([`split`]'s inverse): `u64 LE len(L) ‖ L ‖ N` with a lane,
+/// N without; `sizes.m_lane` counts the lane's section, its header included.
+fn frame(m_lane: Option<Vec<u8>>, main: Vec<u8>, sizes: Sizes) -> (Vec<u8>, Sizes) {
+    let Some(lane) = m_lane else { return (main, sizes) };
+    let mut proof = Vec::with_capacity(8 + lane.len() + main.len());
+    proof.extend_from_slice(&(lane.len() as u64).to_le_bytes());
+    proof.extend_from_slice(&lane);
+    proof.extend_from_slice(&main);
+    (proof, Sizes { m_lane: 8 + lane.len(), ..sizes })
+}
+
+/// The proof's M lane NARG string and main NARG string. `lane` is whether the validated parameter set has an M lane:
+/// then the first 8 bytes are len(L), a u64 LE that must fit the rest of the proof, followed by L and N; else the
+/// proof is N.
+fn split(proof: &[u8], lane: bool) -> Result<(Option<&[u8]>, &[u8])> {
+    if !lane {
+        return Ok((None, proof));
+    }
+    let (head, rest) = proof.split_first_chunk::<8>().ok_or("a proof shorter than its M lane header")?;
+    let len = usize::try_from(u64::from_le_bytes(*head)).map_err(|_| "an M lane length above usize")?;
+    if len > rest.len() {
+        return Err("an M lane length beyond the proof".into());
+    }
+    let (m_lane, main) = rest.split_at(len);
+    Ok((Some(m_lane), main))
 }
 
 /// The carriers the PIOP still holds, for the backends that read them again at the opening (`Pcs::wants_carriers`):
@@ -346,8 +381,9 @@ fn verify_on<B: Pcs>(key: &B::VerifierKey, pub_: &PublicJ, c_t: Option<&[u8]>, n
     let circuits = CircuitsJ::new(pub_.params.n, pub_.params.l_ram, pub_.key.w_f + 1, pub_.key.ops, pub_.params.l != NO_TABLE)?;
     let pub_ = &PublicJ { circuits: &circuits, ..*pub_ };
     let pre = precommitments::<B>(key, pub_, c_t)?;
-    let ch = jt::verifier(&instance(key, pub_)?, narg);
-    verify_slots::<B>(key, ch, pre, |v| Ok(super::frontend::verify(v, pub_).map_err(|e| format!("guest frontend verify: {e:?}"))?))?;
+    let (m_lane, main) = split(narg, super::frontend::has_m_lane(pub_.params))?;
+    let ch = jt::verifier(&instance(key, pub_)?, main);
+    verify_slots::<B>(key, ch, pre, |v| Ok(super::frontend::verify(v, pub_, m_lane).map_err(|e| format!("guest frontend verify: {e:?}"))?))?;
     Ok(())
 }
 
@@ -475,12 +511,34 @@ mod tests {
     fn flips_rejected(narg: &[u8], sizes: &Sizes, verify: impl Fn(&[u8]) -> Result<()>) {
         rejected("a trailing byte", verify(&[narg, &[0]].concat()));
         rejected("a truncated NARG", verify(&narg[..narg.len() - 1]));
-        let (c, f) = (sizes.commitment, sizes.commitment + sizes.frontend);
-        for (part, at) in [("commitment", 0), ("commitment", c - 1), ("frontend", c), ("frontend", f - 1), ("opening", f), ("opening", (f + narg.len()) / 2), ("opening", narg.len() - 1)] {
+        let (c, f) = (sizes.m_lane + sizes.commitment, sizes.m_lane + sizes.commitment + sizes.frontend);
+        for (part, at) in [("commitment", sizes.m_lane), ("commitment", c - 1), ("frontend", c), ("frontend", f - 1), ("opening", f), ("opening", (f + narg.len()) / 2), ("opening", narg.len() - 1)] {
             let mut bad = narg.to_vec();
             bad[at] ^= 1;
             rejected(&format!("a flipped {part} byte at {at}"), verify(&bad));
         }
+    }
+
+    /// The M lane section's forgeries: its header's length too large (one beyond the proof,
+    /// and u64::MAX, above usize on 32-bit targets), zero, or a byte more or less of lane NARG behind a matching
+    /// header; no section at all; a flipped byte in the header and at each end of the lane NARG; and the lane section
+    /// of another proof of the same parameter set in place of this one's.
+    fn lane_sections_rejected(narg: &[u8], sizes: &Sizes, other: &[u8], other_sizes: &Sizes, verify: impl Fn(&[u8]) -> Result<()>) {
+        assert!(sizes.m_lane > 8, "a lane section");
+        let (lane, main) = (&narg[8..sizes.m_lane], &narg[sizes.m_lane..]);
+        let framed = |len: u64, lane: &[u8]| [&len.to_le_bytes()[..], lane, main].concat();
+        rejected("an M lane length beyond the proof", verify(&framed((lane.len() + main.len() + 1) as u64, lane)));
+        rejected("an M lane length of u64::MAX", verify(&framed(u64::MAX, lane)));
+        rejected("an M lane length of zero", verify(&framed(0, lane)));
+        rejected("a byte appended to the lane NARG", verify(&framed(lane.len() as u64 + 1, &[lane, &[0]].concat())));
+        rejected("a byte removed from the lane NARG", verify(&framed(lane.len() as u64 - 1, &lane[..lane.len() - 1])));
+        rejected("no M lane section with an M table", verify(main));
+        for (part, at) in [("the lane header", 0), ("the lane NARG", 8), ("the lane NARG", sizes.m_lane - 1)] {
+            let mut bad = narg.to_vec();
+            bad[at] ^= 1;
+            rejected(&format!("a flipped byte of {part} at {at}"), verify(&bad));
+        }
+        rejected("another proof's lane section", verify(&[&other[..other_sizes.m_lane], main].concat()));
     }
 
     /// The end-to-end proof on the external guest program `fibonacci` (full mode, the trace slot alone) under `B`: the instance, the trace commitment,
@@ -725,6 +783,89 @@ mod tests {
         crate::with_default_pcs!(fibonacci_with_trusted_advice, |id| id != crate::pcs::BackendId::Akita);
     }
 
+    /// The M lane end to end under `B`, on fibonacci with an M table of 2^L_MIN padding rows (ℓ selected: the honest
+    /// prover takes none) and a second proof of the same parameter set on another input:
+    /// - spec test 4 (J13.2, the fork): σ_M is the main transcript's first squeeze after the commitment exchange. The
+    ///   verifier's channel, replayed through the instance and the commitment exchange of the honest proof and then
+    ///   labelled with the fork's label, squeezes the σ_M the prover's fork squeezed (`frontend::seeds`, a test-only
+    ///   record);
+    /// - spec test 6 end to end: the lane section's forgeries ([`lane_sections_rejected`]).
+    fn m_lane_end_to_end<B: Pcs>() {
+        use crate::protocol::{Labeled, VerifierTr};
+        let (elf, config, fixture) = corpus_guest("fibonacci");
+        let dir = scratch::<B>("m-lane");
+        let env = KeyEnv { scratch: &dir };
+        let with_m_table = |fixture: &Fixture| {
+            parts_from_elf_with_l::<B>(&elf, config, fixture, STANDARD_PROVIDERS, crate::subprotocols::mtable::L_MIN, false).unwrap().0
+        };
+        let parts = with_m_table(&fixture);
+        let other_parts = with_m_table(&Fixture { input: other_fibonacci_input(&fixture.input), ..fixture.clone() });
+        assert!(super::super::frontend::has_m_lane(&parts.params), "an M table");
+        assert_eq!((other_parts.params, &other_parts.slots), (parts.params, &parts.slots), "the same parameter set");
+        let (pk, vk) = keys::<B>(&parts.slots.pcs, &env);
+        let proved = |parts: &ProverInputs| {
+            let (public, witness) = (parts.public(), parts.witness());
+            let (narg, sizes) = prove_on::<B>(&pk, &public, &witness, witness.slots.words.clone(), Vec::new(), &parts.slots, Honest).unwrap();
+            verify_unadmitted::<B>(&vk, &public, None, &narg).expect("the honest proof verifies");
+            (narg, sizes)
+        };
+        let (narg, sizes) = proved(&parts);
+        let (other, other_sizes) = proved(&other_parts);
+        let public = parts.public();
+
+        let (lane, main) = split(&narg, true).unwrap();
+        assert!(lane.is_some_and(|l| !l.is_empty()) && sizes.m_lane == 8 + lane.unwrap().len(), "a lane section");
+        let ch = jt::verifier(&instance(&vk, &public).unwrap(), main);
+        let mut sigma = None;
+        let stopped = verify_slots::<B>(&vk, ch, precommitments::<B>(&vk, &public, None).unwrap(), |v| {
+            v.label(jt::M_LANE_FORK);
+            sigma = Some(jt::m_lane_bytes(&v.challenges(jt::M_LANE_ELEMENTS)));
+            Err(String::from("the replay stops at the fork").into())
+        });
+        assert!(stopped.is_err());
+        let sigma = sigma.expect("the replay reached the frontend");
+        assert!(super::super::frontend::seeds::seen(&sigma), "{}: the prover's fork squeezed another σ_M", name::<B>());
+        eprintln!("I1 {}: σ_M is the first squeeze after the commitment exchange", name::<B>());
+
+        lane_sections_rejected(&narg, &sizes, &other, &other_sizes, |bad| verify_unadmitted::<B>(&vk, &public, None, bad));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn m_lane_end_to_end_under_akita() {
+        m_lane_end_to_end::<crate::pcs::Akita>();
+    }
+
+    #[test]
+    fn m_lane_end_to_end_under_whir() {
+        m_lane_end_to_end::<crate::pcs::hash::DefaultHash>();
+    }
+
+    #[test]
+    fn m_lane_end_to_end_under_flock() {
+        m_lane_end_to_end::<crate::pcs::flock::DefaultFlock>();
+    }
+
+    /// The proof layout's parse: no header without a lane; with one, a checked 8-byte header whose length fits the
+    /// rest. `frame` is its inverse.
+    #[test]
+    fn m_lane_split() {
+        let main = [7u8, 8, 9];
+        assert_eq!(split(&main, false).unwrap(), (None, &main[..]));
+        let (proof, sizes) = frame(Some(vec![1, 2]), main.to_vec(), Sizes::default());
+        assert_eq!((proof.as_slice(), sizes.m_lane), (&[2, 0, 0, 0, 0, 0, 0, 0, 1, 2, 7, 8, 9][..], 10));
+        assert_eq!(split(&proof, true).unwrap(), (Some(&[1u8, 2][..]), &main[..]));
+        assert_eq!(frame(None, main.to_vec(), Sizes::default()).0, main);
+        assert_eq!(split(&[0; 8], true).unwrap(), (Some(&[][..]), &[][..]));
+        for (what, bad) in [
+            ("a proof shorter than the header", vec![0u8; 7]),
+            ("a length one beyond the proof", [&4u64.to_le_bytes()[..], &[0; 3]].concat()),
+            ("a length of u64::MAX", [&u64::MAX.to_le_bytes()[..], &[0; 3]].concat()),
+        ] {
+            assert!(split(&bad, true).is_err(), "{what}");
+        }
+    }
+
     /// fibonacci's trace-slot proof under backend `B` at the real entry points ([`prove`], [`verify_unadmitted`]):
     /// its NARG string and its statement digest ([`instance`]). `l`: the parameter set's ℓ instead of the honest one
     /// (fibonacci executes no M instruction, so the honest ℓ is 0, no M table).
@@ -769,9 +910,9 @@ mod tests {
     }
 
     /// fibonacci with an M table of 2^8 padding rows (ℓ = 8 selected explicitly; fibonacci executes no M instruction),
-    /// its general-row prefix the least, ℓ_g = L_G_MIN.
+    /// its general-row prefix the least, ℓ_g = L_G_MIN. The NARG is in the M lane's layout (len(L) ‖ L ‖ N).
     const FIBONACCI_WITH_M_TABLE: (&str, &str, usize) =
-        ("af601c6fc9fe34ad6997a3a99ef0a3d5bf62a0b9474227e6b3d72d74b774cd91", "f15a4a2ea0578d2a913c1acdc6dc51aa66939b398755de70b9a2809c5305a752", 246148);
+        ("af601c6fc9fe34ad6997a3a99ef0a3d5bf62a0b9474227e6b3d72d74b774cd91", "1e29a42cbaa1b082b44df26a1dc01ba0ccf1ce454a3e3edf5edc6299a30f7caf", 247051);
 
     /// fibonacci as the honest prover proves it: no M table (ℓ = 0), so no M block, M Router or M components in G.
     const FIBONACCI_WITHOUT_M_TABLE: (&str, &str, usize) =
@@ -802,9 +943,10 @@ mod tests {
         }
     }
 
-    /// `narg`'s commitment and frontend, then `other`'s opening.
+    /// `narg`'s M lane section, commitment and frontend, then `other`'s opening.
     fn splice(narg: &[u8], sizes: &Sizes, other: &[u8], other_sizes: &Sizes) -> Vec<u8> {
-        let (head, tail) = (sizes.commitment + sizes.frontend, other_sizes.commitment + other_sizes.frontend);
+        let head = sizes.m_lane + sizes.commitment + sizes.frontend;
+        let tail = other_sizes.m_lane + other_sizes.commitment + other_sizes.frontend;
         [&narg[..head], &other[tail..]].concat()
     }
 
@@ -879,6 +1021,7 @@ mod tests {
             mode: ProgramMode::Full,
             n_t: None,
             d_u: None,
+            m_lane: true,
         };
         let parts = census::parts::<W>(&plan).unwrap();
         assert_eq!((parts.params.l, parts.params.l_g, parts.slots.g.n_g), (14, 6, 25));

@@ -133,6 +133,20 @@ struct Live {
     bytes0: Option<usize>,
 }
 
+/// The calling thread's scope depth, for work it hands to another thread ([`with_depth`]).
+pub fn depth() -> usize {
+    DEPTH.with(|d| d.get())
+}
+
+/// Runs `f` with this thread's scope depth set to `depth`, then restores it: the scopes a thread opens for a phase of
+/// another thread's run (the M lane beside the frontend's main chain) nest at that run's depth.
+pub fn with_depth<R>(depth: usize, f: impl FnOnce() -> R) -> R {
+    let saved = DEPTH.with(|d| d.replace(depth));
+    let out = f();
+    DEPTH.with(|d| d.set(saved));
+    out
+}
+
 /// Opens a scope named `phase`; `bytes` is the NARG length now (when the transcript can tell).
 pub fn scope(phase: impl Into<String>, bytes: Option<usize>) -> Scope {
     if !enabled() {

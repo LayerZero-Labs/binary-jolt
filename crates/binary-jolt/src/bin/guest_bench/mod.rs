@@ -110,18 +110,25 @@ impl WithBackend for Bench {
             } else {
                 let mut p = jt::prover(b"frontend-bench");
                 let start = Instant::now();
-                let claims = frontend::prove(&mut p, &parts.public(), &parts.witness())
+                let proved = frontend::prove(&mut p, &parts.public(), &parts.witness())
                     .map_err(|e| format!("{e:?}"))?;
                 let prove_ms = start.elapsed().as_millis();
-                let proof = p.narg().to_vec();
+                let main = p.narg().to_vec();
                 let start = Instant::now();
-                let mut v = jt::verifier(b"frontend-bench", &proof);
-                let replay =
-                    frontend::verify(&mut v, &parts.public()).map_err(|e| format!("{e:?}"))?;
+                let mut v = jt::verifier(b"frontend-bench", &main);
+                let replay = frontend::verify(&mut v, &parts.public(), proved.m_lane.as_deref())
+                    .map_err(|e| format!("{e:?}"))?;
                 v.finish().map_err(|e| format!("{e:?}"))?;
-                if replay != claims {
+                if replay != proved.claims {
                     return Err("frontend claims differ".into());
                 }
+                // The bytes as e2e frames them: the M lane's length and NARG string first, when there is one.
+                let mut proof = Vec::new();
+                if let Some(lane) = &proved.m_lane {
+                    proof.extend_from_slice(&(lane.len() as u64).to_le_bytes());
+                    proof.extend_from_slice(lane);
+                }
+                proof.extend_from_slice(&main);
                 (proof, prove_ms, start.elapsed().as_millis())
             };
             let sha256: String = {

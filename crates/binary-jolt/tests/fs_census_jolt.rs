@@ -13,13 +13,17 @@
 //! configuration (`prover::testkit::census`), runs through the same `prover::sites::{compare, check_runs}` against
 //! every case with n ≥ 17 but design C at n = 20 with P = 0x0009 and 0x0049 (no proof exists at n = 12; the n = 22
 //! and 24 tests are ignored by default).
+//!
+//! With an M table the frontend draws on two transcript instances (J13.1): the main transcript and the M lane (the M
+//! block and its digest δ_M). Every check below takes one instance at a time (`Case::sites_of`): its runs, its replay,
+//! its recording; the data's runs are indexed globally, the main instance's first.
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use binary_jolt::protocol::{FpVerifier, Labeled};
 use binary_jolt::protocol::{Result, VerifierTr, K};
-use binary_jolt::zkvm::prover::sites::{self, Case, CensusData, Draw, Recorder, Site};
+use binary_jolt::zkvm::prover::sites::{self, Case, CensusData, Draw, Recorder, Run, Site, Transcript};
 use binary_jolt::zkvm::prover::testkit::census;
 use binary_jolt::zkvm::prover::types::tag;
 use serde_json::Value;
@@ -70,8 +74,28 @@ fn data() -> &'static Data {
     })
 }
 
-fn draws_of(case: &Case) -> Vec<Draw> {
-    sites::expand(&case.sites).map(|(s, _)| Draw { elements: s.elements, field: s.field, grind_bits: s.grind_bits, fresh: s.fresh, received: 0 }).collect()
+/// The draws of one instance's sites as the data states them (the words a site fixes received before it).
+fn draws_of(sites: &[Site]) -> Vec<Draw> {
+    sites::expand(sites)
+        .map(|(s, round)| Draw { elements: s.elements, field: s.field, grind_bits: s.grind_bits, fresh: s.fresh, received: if round == 0 { s.message_words.unwrap_or(0) } else { 0 } })
+        .collect()
+}
+
+/// The instances a case draws on, each with its sites and its runs (the data's runs of that instance, in order) and
+/// the global index of its first run.
+fn instances(c: &Case) -> Vec<(Transcript, Vec<Site>, Vec<&Run>, usize)> {
+    let mut out = Vec::new();
+    for t in Transcript::ALL {
+        let sites = c.sites_of(t);
+        if sites.is_empty() {
+            continue;
+        }
+        let first = c.runs.iter().position(|r| r.transcript == t).expect("an instance with sites has runs");
+        let runs: Vec<&Run> = c.runs.iter().filter(|r| r.transcript == t).collect();
+        assert!(c.runs[first..first + runs.len()].iter().all(|r| r.transcript == t), "{} n = {}: {t:?}'s runs are contiguous", c.shape, c.n);
+        out.push((t, sites, runs, first));
+    }
+    out
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -154,36 +178,94 @@ fn the_census_data_is_the_ledgers() {
     eprintln!("J4l: {} census cases, as the ledger lists them; round sites with loss above their degree: {above:?}", d.census.cases.len());
 }
 
-/// Every case's runs, re-formed here from its sites (a fresh draw, and the first, start a run gated by its grinding;
-/// a non-fresh draw joins the run before it): equal to the data's runs and each site's run range, every run within
-/// 2^-128 per query exactly for its challenge set, and ΣL the sites' losses without the seed.
+/// Every case's runs, re-formed here from its sites, per instance (a fresh draw, and an instance's first, start a run
+/// gated by its grinding; a non-fresh draw joins the run before it): equal to the data's runs, the main instance's
+/// first, and to each site's run range in global indices; every run within 2^-128 per query exactly for its challenge
+/// set, its rate null exactly at loss 0; and ΣL the sites' losses without the seed.
 #[test]
 fn every_squeeze_run_is_re_formed_and_within_target() {
-    let (mut runs, mut at_the_target) = (0, 0);
+    let (mut runs, mut at_the_target, mut zero) = (0, 0, 0);
     for c in &data().census.cases {
         let what = format!("{} n = {} P = {}", c.shape, c.n, c.ops);
-        let formed = sites::runs_of(sites::expand(&c.sites).map(|(s, _)| (s.fresh, s.grind_bits, s.loss, s.field))).unwrap();
-        assert_eq!(formed.len(), c.runs.len(), "{what}");
-        for (f, r) in formed.iter().zip(&c.runs) {
-            assert_eq!((f.gate_bits, f.loss, f.field), (r.gate_bits, r.loss, r.field), "{what}: run from draw {}", f.first);
-            assert!(r.within_target && sites::within_target(f.loss, f.gate_bits, f.field), "{what}: run from draw {}", f.first);
-            assert!((sites::rate_log2(f.loss, f.gate_bits) - r.rate_log2).abs() < 1e-9, "{what}");
-            at_the_target += (sites::rate_log2(f.loss, f.gate_bits) == -128.0) as usize;
+        assert!(c.runs.windows(2).all(|w| w[0].transcript <= w[1].transcript), "{what}: the main instance's runs first");
+        let mut total = 0;
+        for (t, inst, data_runs, offset) in instances(c) {
+            assert_eq!(offset, total, "{what}: {t:?}'s runs follow the instances before it");
+            let formed = sites::runs_of(sites::expand(&inst).map(|(s, _)| (s.fresh, s.grind_bits, s.loss, s.field))).unwrap();
+            assert_eq!(formed.len(), data_runs.len(), "{what}: {t:?}");
+            for (f, r) in formed.iter().zip(&data_runs) {
+                assert_eq!((f.gate_bits, f.loss, f.field), (r.gate_bits, r.loss, r.field), "{what}: {t:?} run from draw {}", f.first);
+                assert!(r.within_target && sites::within_target(f.loss, f.gate_bits, f.field), "{what}: {t:?} run from draw {}", f.first);
+                match r.rate_log2 {
+                    None => {
+                        assert_eq!(f.loss, 0, "{what}: {t:?}: a null rate on a run of loss {}", f.loss);
+                        zero += 1;
+                    }
+                    Some(rate) => {
+                        assert!(f.loss > 0 && (sites::rate_log2(f.loss, f.gate_bits) - rate).abs() < 1e-9, "{what}: {t:?}");
+                        at_the_target += (sites::rate_log2(f.loss, f.gate_bits) == -128.0) as usize;
+                    }
+                }
+            }
+            // Each site's [first, last] runs: a fresh site's round k is run first + k, a non-fresh one joins run first.
+            let mut draw = 0;
+            for s in &inst {
+                let run_of = |k: usize| offset + formed.iter().rposition(|r| r.first <= k).unwrap();
+                assert_eq!(s.runs, [run_of(draw), run_of(draw + s.multiplicity - 1)], "{what}: {}: {}", s.stage, s.role);
+                assert!(s.multiplicity == 1 || s.fresh, "{what}: every round of a multi-round site is fresh");
+                draw += s.multiplicity;
+            }
+            total += formed.len();
         }
-        // Each site's [first, last] runs: a fresh site's round k is run first + k, a non-fresh one joins run first.
-        let mut draw = 0;
-        for s in &c.sites {
-            let run_of = |k: usize| formed.iter().rposition(|r| r.first <= k).unwrap();
-            assert_eq!(s.runs, [run_of(draw), run_of(draw + s.multiplicity - 1)], "{what}: {}: {}", s.stage, s.role);
-            assert!(s.multiplicity == 1 || s.fresh, "{what}: every round of a multi-round site is fresh");
-            draw += s.multiplicity;
-        }
+        assert_eq!(total, c.runs.len(), "{what}: the runs are the instances' runs");
         let sigma: u64 = c.sites.iter().filter(|s| s.kind == "site").map(|s| s.loss * s.multiplicity as u64).sum();
         assert_eq!(sigma, c.sigma_l, "{what}");
-        runs += formed.len();
+        runs += total;
     }
     let cases = data().census.cases.len();
-    eprintln!("J4l: {runs} squeeze runs re-formed and within target in {cases} cases ({at_the_target} at exactly 2^-128)");
+    eprintln!("J4l: {runs} squeeze runs re-formed and within target in {cases} cases ({at_the_target} at exactly 2^-128, {zero} of loss 0)");
+}
+
+/// J13.1–J13.3's M lane in the data: a case has one exactly when it has an M table; then σ_M is the main instance's
+/// first site (loss 0, not fresh, 4 elements), the lane holds exactly the M block's sites at their serial place
+/// (between the load Router and the store), then δ_M (loss 0, 4 elements, fresh exactly after the row merge's final
+/// values), and DL-B's first γ, fresh, is the one site that fixes the words before it: δ_M's 4. Without an M table
+/// every site and run is on the main instance and none fixes its words.
+#[test]
+fn the_m_lane_sites_follow_j13_3() {
+    let m_block = ["M-Spartan", "M product", "M pairs", "DL-M1", "DL-M2", "M16 single-table row merge"];
+    let mut lanes = 0;
+    for c in &data().census.cases {
+        let what = format!("{} n = {} P = {} l = {} l' = {}", c.shape, c.n, c.ops, c.l, c.lp);
+        assert_eq!(c.has_m_lane(), c.l != 0, "{what}: an M lane exactly with an M table");
+        let worded: Vec<&Site> = c.sites.iter().filter(|s| s.message_words.is_some()).collect();
+        if !c.has_m_lane() {
+            assert!(worded.is_empty() && c.runs.iter().all(|r| r.transcript == Transcript::Main), "{what}");
+            continue;
+        }
+        lanes += 1;
+        let fork = &c.sites[0];
+        assert_eq!((fork.stage.as_str(), fork.role.as_str(), fork.transcript), ("M lane fork", "sigma_M (4)", Transcript::Main), "{what}");
+        assert_eq!((fork.elements, fork.multiplicity, fork.loss, fork.grind_bits, fork.fresh, fork.runs), (4, 1, 0, 0, false, [0, 0]), "{what}: σ_M");
+        let lane: Vec<usize> = (0..c.sites.len()).filter(|&i| c.sites[i].transcript == Transcript::MLane).collect();
+        let (first, last) = (lane[0], *lane.last().unwrap());
+        assert_eq!(last + 1 - first, lane.len(), "{what}: the lane's sites are contiguous");
+        assert!(lane[..lane.len() - 1].iter().all(|&i| m_block.iter().any(|m| c.sites[i].stage.starts_with(m))), "{what}: the lane holds the M block");
+        assert!(c.sites.iter().filter(|s| m_block.iter().any(|m| s.stage.starts_with(m))).all(|s| s.transcript == Transcript::MLane), "{what}: the whole M block");
+        assert_eq!((c.sites[first - 1].stage.as_str(), c.sites[last + 1].stage.as_str()), ("5.4 load Router", "5.5 store"), "{what}: the M block's serial place");
+        let digest = &c.sites[last];
+        assert_eq!((digest.stage.as_str(), digest.role.as_str()), ("M lane digest", "delta_M (4)"), "{what}");
+        assert_eq!((digest.elements, digest.multiplicity, digest.loss, digest.grind_bits), (4, 1, 0, 0), "{what}: δ_M");
+        let merged = c.sites[last - 1].stage.starts_with("M16");
+        assert_eq!(merged, c.lp > 0 && c.l + 3 <= c.n, "{what}: the row merge runs with a pair table while l <= n - 3");
+        assert_eq!(digest.fresh, merged, "{what}: δ_M follows a message exactly after the row merge");
+        let dl_b = c.sites.iter().find(|s| s.stage.starts_with("DL-B")).unwrap();
+        assert!(dl_b.role.starts_with("gamma") && dl_b.fresh && dl_b.transcript == Transcript::Main, "{what}: DL-B's first γ follows δ_M");
+        assert_eq!(worded.len(), 1, "{what}: one site fixes its words");
+        assert!(std::ptr::eq(worded[0], dl_b) && dl_b.message_words == Some(4), "{what}: δ_M's 4 words before DL-B's γ");
+    }
+    assert!(lanes > 0);
+    eprintln!("J4l: {lanes} census cases with an M lane");
 }
 
 /// The run check is per squeeze run: on every run at exactly 2^-128 with grinding, one grinding bit fewer is above the
@@ -193,25 +275,28 @@ fn every_squeeze_run_is_re_formed_and_within_target() {
 fn a_weaker_gate_or_a_lost_boundary_is_caught_per_run() {
     let (mut gates, mut joins, mut over) = (0, 0, 0);
     for c in &data().census.cases {
-        let what = format!("{} n = {} P = {}", c.shape, c.n, c.ops);
-        let draws = draws_of(c);
-        let runs = sites::check_runs(&draws, &c.sites).expect("the data's own runs");
-        for r in runs.iter().filter(|r| r.gate_bits > 0 && sites::rate_log2(r.loss, r.gate_bits) == -128.0) {
-            let mut weaker = draws.clone();
-            weaker[r.first].grind_bits -= 1;
-            assert!(sites::check_runs(&weaker, &c.sites).is_err(), "{what}: one grinding bit fewer at draw {}", r.first);
-            assert!(sites::compare(&weaker, &c.sites).is_err());
-            gates += 1;
-        }
-        for (i, r) in runs.iter().enumerate().skip(1) {
-            let prev = &runs[i - 1];
-            let mut joined = draws.clone();
-            joined[r.first] = Draw { fresh: false, grind_bits: 0, ..joined[r.first] };
-            let merged_ok = prev.field == r.field && sites::within_target(prev.loss + r.loss, prev.gate_bits, prev.field);
-            assert_eq!(sites::check_runs(&joined, &c.sites).is_ok(), merged_ok, "{what}: run {i} joined to run {}", i - 1);
-            assert!(sites::compare(&joined, &c.sites).is_err(), "{what}: run {i} joined");
-            joins += 1;
-            over += !merged_ok as usize;
+        for (t, inst, _, _) in instances(c) {
+            let what = format!("{} n = {} P = {} ({t:?})", c.shape, c.n, c.ops);
+            let draws = draws_of(&inst);
+            let runs = sites::check_runs(&draws, &inst).expect("the data's own runs");
+            for r in runs.iter().filter(|r| r.gate_bits > 0 && sites::rate_log2(r.loss, r.gate_bits) == -128.0) {
+                let mut weaker = draws.clone();
+                weaker[r.first].grind_bits -= 1;
+                assert!(sites::check_runs(&weaker, &inst).is_err(), "{what}: one grinding bit fewer at draw {}", r.first);
+                assert!(sites::compare(&weaker, &inst).is_err());
+                gates += 1;
+            }
+            // Only within the instance: its first run starts it whatever its boundary.
+            for (i, r) in runs.iter().enumerate().skip(1) {
+                let prev = &runs[i - 1];
+                let mut joined = draws.clone();
+                joined[r.first] = Draw { fresh: false, grind_bits: 0, ..joined[r.first] };
+                let merged_ok = prev.field == r.field && sites::within_target(prev.loss + r.loss, prev.gate_bits, prev.field);
+                assert_eq!(sites::check_runs(&joined, &inst).is_ok(), merged_ok, "{what}: run {i} joined to run {}", i - 1);
+                assert!(sites::compare(&joined, &inst).is_err(), "{what}: run {i} joined");
+                joins += 1;
+                over += !merged_ok as usize;
+            }
         }
     }
     assert!(gates > 0 && over > 0);
@@ -256,14 +341,15 @@ enum Fault {
     OtherField(usize),
 }
 
-/// Drives `Recorder<Replay>` through the case's draws as a verifier would: before a fresh draw a round message
-/// (`sites::round_words`: d words over K, d + 1 over F_p; one element before any other fresh draw), and the grinding
-/// check when the site grinds; then the challenges (single draws through `challenge`, others through `challenges`; an
-/// F_p site's through the F_p codec, `challenge_fp` / `challenges_fp`, which announces them; labels between stages).
-fn replay(c: &Case, fault: Fault) -> Vec<Draw> {
+/// Drives `Recorder<Replay>` through one instance's draws as a verifier would: before a fresh draw a round message
+/// (`sites::round_words`: d words over K, d + 1 over F_p), the words the site fixes (`message_words`: δ_M's 4 before
+/// DL-B's γ), or one element before any other fresh draw, and the grinding check when the site grinds; then the
+/// challenges (single draws through `challenge`, others through `challenges`; an F_p site's through the F_p codec,
+/// `challenge_fp` / `challenges_fp`, which announces them; labels between stages).
+fn replay(sites: &[Site], fault: Fault) -> Vec<Draw> {
     let mut tr = Recorder::new(Replay);
     let mut stage = "";
-    for (k, (s, _)) in sites::expand(&c.sites).enumerate() {
+    for (k, (s, round)) in sites::expand(sites).enumerate() {
         if fault == Fault::Stop(k) {
             break;
         }
@@ -272,7 +358,8 @@ fn replay(c: &Case, fault: Fault) -> Vec<Draw> {
             stage = &s.stage;
         }
         if s.fresh && fault != Fault::NoMessage(k) {
-            let words = sites::round_words(s).unwrap_or(1);
+            let fixed = if round == 0 { s.message_words } else { None };
+            let words = fixed.or(sites::round_words(s)).unwrap_or(1);
             let words = match fault {
                 Fault::RoundWords(at, delta) if at == k => words.checked_add_signed(delta).unwrap(),
                 _ => words,
@@ -319,48 +406,60 @@ fn the_recorder_takes_the_f_p_codecs_announcements() {
 
 #[test]
 fn the_recorder_and_the_comparison_on_a_replay_of_every_case() {
+    let mut fixed = 0;
     for c in &data().census.cases {
-        let what = format!("{} n = {} P = {}", c.shape, c.n, c.ops);
-        let draws = replay(c, Fault::None);
-        sites::compare(&draws, &c.sites).unwrap_or_else(|e| panic!("{what}: {e}"));
-        let runs = sites::check_runs(&draws, &c.sites).unwrap_or_else(|e| panic!("{what}: {e}"));
-        assert_eq!(runs.len(), c.run_count, "{what}");
-        // Every deviation at a draw is reported at that draw: a missing message on a fresh draw, an extra element, other
-        // grinding, the other challenge set, a truncated transcript.
-        let total = draws.len();
-        for k in [0, 1, total / 3, total / 2, total - 1] {
-            let fresh_with_no_grind = {
-                let (s, _) = sites::expand(&c.sites).nth(k).unwrap();
-                s.fresh && s.grind_bits == 0
-            };
-            let mut faults = vec![Fault::OneMore(k), Fault::OtherGrind(k), Fault::OtherField(k), Fault::Stop(k)];
-            if fresh_with_no_grind && k > 0 {
-                faults.push(Fault::NoMessage(k));
-            }
-            for f in faults {
-                let err = sites::compare(&replay(c, f), &c.sites).expect_err("a deviation is detected");
-                if !matches!(f, Fault::Stop(_)) {
-                    assert!(err.starts_with(&format!("draw {k} ")), "{what}: {err}");
+        for (t, inst, data_runs, _) in instances(c) {
+            let what = format!("{} n = {} P = {} ({t:?})", c.shape, c.n, c.ops);
+            let draws = replay(&inst, Fault::None);
+            sites::compare(&draws, &inst).unwrap_or_else(|e| panic!("{what}: {e}"));
+            let runs = sites::check_runs(&draws, &inst).unwrap_or_else(|e| panic!("{what}: {e}"));
+            assert_eq!(runs.len(), data_runs.len(), "{what}");
+            // Every deviation at a draw is reported at that draw: a missing message on a fresh draw, an extra element,
+            // other grinding, the other challenge set, a truncated transcript.
+            let total = draws.len();
+            for k in [0, 1, total / 3, total / 2, total - 1] {
+                let fresh_with_no_grind = {
+                    let (s, _) = sites::expand(&inst).nth(k).unwrap();
+                    s.fresh && s.grind_bits == 0
+                };
+                let mut faults = vec![Fault::OneMore(k), Fault::OtherGrind(k), Fault::OtherField(k), Fault::Stop(k)];
+                if fresh_with_no_grind && k > 0 {
+                    faults.push(Fault::NoMessage(k));
+                }
+                for f in faults {
+                    let err = sites::compare(&replay(&inst, f), &inst).expect_err("a deviation is detected");
+                    if !matches!(f, Fault::Stop(_)) {
+                        assert!(err.starts_with(&format!("draw {k} ")), "{what}: {err}");
+                    }
                 }
             }
-        }
-        // A round of another degree, from a site's second round on: one word more, or one fewer, is reported at that
-        // draw; an F_p round sent in K's compressed format (d words) is reported too.
-        let expanded: Vec<(&Site, usize)> = sites::expand(&c.sites).collect();
-        let mut rounds = 0;
-        for (k, &(s, round)) in expanded.iter().enumerate().filter(|(_, (s, r))| s.degree.is_some() && *r == 1) {
-            for delta in [1isize, -1] {
-                let err = sites::compare(&replay(c, Fault::RoundWords(k, delta)), &c.sites).expect_err("another degree");
-                assert!(err.starts_with(&format!("draw {k} ")), "{what}: {}: {err}", s.role);
+            // A round of another degree, from a site's second round on: one word more, or one fewer, is reported at
+            // that draw; an F_p round sent in K's compressed format (d words) is reported too.
+            let expanded: Vec<(&Site, usize)> = sites::expand(&inst).collect();
+            let mut rounds = 0;
+            for (k, &(s, round)) in expanded.iter().enumerate().filter(|(_, (s, r))| s.degree.is_some() && *r == 1) {
+                for delta in [1isize, -1] {
+                    let err = sites::compare(&replay(&inst, Fault::RoundWords(k, delta)), &inst).expect_err("another degree");
+                    assert!(err.starts_with(&format!("draw {k} ")), "{what}: {}: {err}", s.role);
+                }
+                if s.field == sites::Field::Fp {
+                    assert_eq!(round, 1);
+                    assert!(sites::compare(&replay(&inst, Fault::RoundWords(k, -1)), &inst).is_err(), "{what}: an F_p round as K");
+                }
+                rounds += 1;
             }
-            if s.field == sites::Field::Fp {
-                assert_eq!(round, 1);
-                assert!(sites::compare(&replay(c, Fault::RoundWords(k, -1)), &c.sites).is_err(), "{what}: an F_p round as K");
+            assert!(rounds > 0);
+            // The words a site fixes (δ_M's 4 before DL-B's γ): one word more, or one fewer, is reported at that draw.
+            for (k, &(s, _)) in expanded.iter().enumerate().filter(|(_, (s, r))| s.message_words.is_some() && *r == 0) {
+                for delta in [1isize, -1] {
+                    let err = sites::compare(&replay(&inst, Fault::RoundWords(k, delta)), &inst).expect_err("other words");
+                    assert!(err.starts_with(&format!("draw {k} ")), "{what}: {}: {err}", s.role);
+                }
+                fixed += 1;
             }
-            rounds += 1;
         }
-        assert!(rounds > 0);
     }
+    assert_eq!(fixed, data().census.cases.iter().filter(|c| c.has_m_lane()).count(), "one site fixes its words per lane case");
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -399,10 +498,22 @@ fn case_of(k: Key) -> &'static Case {
     c
 }
 
+/// Whether `rec` matches case `c` on every instance as a pair: each instance the recording has is the case's draw for
+/// draw (`sites::compare`), and the case has sites on exactly the instances recorded (lane presence included).
+fn matches(rec: &census::Recording, c: &Case) -> bool {
+    Transcript::ALL.iter().all(|&t| {
+        let sites = c.sites_of(t);
+        match rec.of(t) {
+            None => sites.is_empty(),
+            Some(draws) => !sites.is_empty() && sites::compare(draws, &sites).is_ok(),
+        }
+    })
+}
+
 /// J16 on one census case: an honest frontend proof of exactly its configuration (`testkit::census`: every dimension
-/// the case fixes checked against it), the implemented verifier (`frontend::verify`) recorded on it, its draws equal
-/// to the case's sites (`sites::compare`) and its own squeeze runs, the case's in number, each within 2^-128 per
-/// query (`sites::check_runs`).
+/// the case fixes checked against it), the implemented verifier (`frontend::verify_with`) recorded on it per transcript
+/// instance, each instance's draws equal to the case's sites of that instance (`sites::compare`) and its own squeeze
+/// runs within 2^-128 per query (`sites::check_runs`), the instances' runs the case's in number.
 fn live(k: Key) {
     let c = case_of(k);
     let what = format!("{} n = {} P = {} l = {} l' = {} l_g = {}", c.shape, c.n, c.ops, c.l, c.lp, c.l_g);
@@ -411,24 +522,32 @@ fn live(k: Key) {
     let parts = census::parts::<binary_jolt::pcs::hash::DefaultHash>(&plan).unwrap_or_else(|e| panic!("{what}: {e}"));
     census::check_shape(&parts, c).unwrap_or_else(|e| panic!("{what}: {e}"));
     let built = start.elapsed().as_secs_f64();
-    let draws = census::record(&parts).unwrap_or_else(|e| panic!("{what}: {e}"));
-    sites::compare(&draws, &c.sites).unwrap_or_else(|e| panic!("{what}: the live verifier differs from the census: {e}"));
-    let runs = sites::check_runs(&draws, &c.sites).unwrap_or_else(|e| panic!("{what}: {e}"));
-    assert_eq!(runs.len(), c.run_count, "{what}");
-    // The recording identifies its case: the comparison fails against every other census case except the twin of a
+    let rec = census::record(&parts).unwrap_or_else(|e| panic!("{what}: {e}"));
+    assert_eq!(rec.m_lane.is_some(), c.has_m_lane(), "{what}: the recording's M lane");
+    let (mut draws, mut runs) = (0, 0);
+    for t in Transcript::ALL {
+        let sites = c.sites_of(t);
+        let Some(got) = rec.of(t) else {
+            assert!(sites.is_empty(), "{what}: no {t:?} recording, {} census sites on it", sites.len());
+            continue;
+        };
+        sites::compare(got, &sites).unwrap_or_else(|e| panic!("{what}: {t:?}: the live verifier differs from the census: {e}"));
+        runs += sites::check_runs(got, &sites).unwrap_or_else(|e| panic!("{what}: {t:?}: {e}")).len();
+        draws += got.len();
+    }
+    assert_eq!(runs, c.run_count, "{what}");
+    // The recording identifies its case: as a pair of instances it matches no other census case except the twin of a
     // case without an M table, which differs from it only in P (J13.2: at ℓ = 0 the sites are P = 0's, P is data).
     for o in data().census.cases.iter().filter(|o| !std::ptr::eq(*o, c)) {
         let twin = c.l == 0
             && o.l == 0
             && (o.shape.as_str(), o.n, o.lp, o.u_log_bits, o.trusted_advice, o.w_f, o.l_ram, o.program_mode.as_str())
                 == (c.shape.as_str(), c.n, c.lp, c.u_log_bits, c.trusted_advice, c.w_f, c.l_ram, c.program_mode.as_str());
-        let matches = sites::compare(&draws, &o.sites).is_ok();
-        assert_eq!(matches, twin, "{what}: against {} n = {} P = {} l = {} l' = {} l_g = {}", o.shape, o.n, o.ops, o.l, o.lp, o.l_g);
+        assert_eq!(matches(&rec, o), twin, "{what}: against {} n = {} P = {} l = {} l' = {} l_g = {}", o.shape, o.n, o.ops, o.l, o.lp, o.l_g);
     }
     eprintln!(
-        "J16: {what}: the live verifier's {} draws and {} squeeze runs are the census case's (parts {built:.1} s, prove and record {:.1} s)",
-        draws.len(),
-        runs.len(),
+        "J16: {what}: the live verifier's {draws} draws ({} on the M lane) and {runs} squeeze runs are the census case's (parts {built:.1} s, prove and record {:.1} s)",
+        rec.m_lane.as_ref().map_or(0, |d| d.len()),
         start.elapsed().as_secs_f64() - built
     );
 }
@@ -682,7 +801,7 @@ fn a_case_without_an_m_table_has_the_sites_of_p_0() {
         assert_eq!(c.sites, control.sites, "{what}: the sites");
         assert_eq!(c.runs, control.runs, "{what}: the runs");
         assert_eq!((c.n_g, c.sigma_l, c.site_count, c.run_count), (control.n_g, control.sigma_l, control.site_count, control.run_count), "{what}");
-        sites::compare(&replay(c, Fault::None), &control.sites).unwrap_or_else(|e| panic!("{what}: {e}"));
+        sites::compare(&replay(&c.sites, Fault::None), &control.sites).unwrap_or_else(|e| panic!("{what}: {e}"));
     }
 }
 

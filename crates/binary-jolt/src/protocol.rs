@@ -487,6 +487,42 @@ pub mod jt {
     /// from [`SESSION`] so that a precommitment's OOD points never coincide with a proof transcript's challenges.
     pub const PRECOMMITMENT_SESSION: [u8; 32] = jolt_transcript::protocol_tag(b"magnetar/jolt/precommitment/1");
 
+    /// The session tag of the M lane (J13.1): the M block's own transcript instance, seeded by σ_M from the main
+    /// transcript after the trace commitment and joined back by its digest δ_M before DL-B.
+    pub const M_LANE_SESSION: [u8; 32] = jolt_transcript::protocol_tag(b"magnetar/piop/m-lane");
+
+    /// The main transcript's label before σ_M (the fork, the frontend's first step).
+    pub const M_LANE_FORK: &[u8] = b"magnetar/piop/m-lane/fork";
+    /// The lane's label before δ_M, after the M block's last message.
+    pub const M_LANE_DIGEST: &[u8] = b"magnetar/piop/m-lane/digest";
+    /// The main transcript's label before δ_M is sent (the join, after DL-A).
+    pub const M_LANE_JOIN: &[u8] = b"magnetar/piop/m-lane/join";
+
+    /// The K elements of σ_M and of δ_M.
+    pub const M_LANE_ELEMENTS: usize = 4;
+
+    /// σ_M or δ_M as bytes: element i at bytes 16i..16i + 15, little-endian raw coefficients (as in the NARG).
+    pub fn m_lane_bytes(elements: &[K]) -> [u8; 64] {
+        assert_eq!(elements.len(), M_LANE_ELEMENTS, "σ_M and δ_M have four elements");
+        let mut out = [0u8; 64];
+        for (chunk, x) in out.chunks_exact_mut(16).zip(elements) {
+            chunk.copy_from_slice(&x.to_raw().to_le_bytes());
+        }
+        out
+    }
+
+    /// The M lane's prover transcript: [`M_LANE_SESSION`], then σ_M (64 bytes) as the instance, framed once, as
+    /// [`prover`] frames the statement.
+    pub fn m_lane_prover(seed: &[u8; 64]) -> P<ProverState> {
+        crate::pow::install();
+        P::new(jolt_transcript::prover_transcript::<jolt_transcript::Keccak>(&M_LANE_SESSION, &Unframed(seed)))
+    }
+
+    /// The verifier's side of [`m_lane_prover`], over the lane's NARG string.
+    pub fn m_lane_verifier<'a>(seed: &[u8; 64], narg: &'a [u8]) -> V<VerifierState<'a>> {
+        V::new(jolt_transcript::verifier_transcript::<jolt_transcript::Keccak>(&M_LANE_SESSION, &Unframed(seed), narg))
+    }
+
     pub type ProverState = jolt_transcript::ProverState<jolt_transcript::Keccak>;
     pub type VerifierState<'a> = jolt_transcript::VerifierState<'a, jolt_transcript::Keccak>;
 

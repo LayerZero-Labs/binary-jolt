@@ -14,10 +14,10 @@ impl PcsKey for Key {
     }
 }
 
-fn accepts(public: &PublicJ, key: &Key, narg: &[u8]) -> bool {
+fn accepts(public: &PublicJ, key: &Key, narg: &[u8], m_lane: Option<&[u8]>) -> bool {
     let instance = e2e::instance(key, public).unwrap();
     let mut v = jt::verifier(&instance, narg);
-    frontend::verify(&mut v, public).is_ok() && v.finish().is_ok()
+    frontend::verify(&mut v, public, m_lane).is_ok() && v.finish().is_ok()
 }
 
 #[test]
@@ -36,9 +36,9 @@ fn bound<B: Pcs>() {
     };
     let key = Key(parts.slots.pcs.clone(), id);
     let mut p = jt::prover(&e2e::instance(&key, &parts.public()).unwrap());
-    frontend::prove(&mut p, &parts.public(), &parts.witness()).unwrap();
-    let narg = p.narg();
-    assert!(accepts(&parts.public(), &key, narg));
+    let lane = frontend::prove(&mut p, &parts.public(), &parts.witness()).unwrap().m_lane;
+    let (narg, lane) = (p.narg(), lane.as_deref());
+    assert!(accepts(&parts.public(), &key, narg, lane));
 
     for i in 0..3 {
         let mut changed = id;
@@ -47,16 +47,16 @@ fn bound<B: Pcs>() {
             &mut changed.geometry,
             &mut changed.setup,
         ][i][0] ^= 1;
-        assert!(!accepts(&parts.public(), &Key(key.layout(), changed), narg));
+        assert!(!accepts(&parts.public(), &Key(key.layout(), changed), narg, lane));
     }
     parts.params.bitz.r1 = 12;
-    assert!(!accepts(&parts.public(), &key, narg));
+    assert!(!accepts(&parts.public(), &key, narg, lane));
     parts.params.bitz = binary_jolt::subprotocols::bitz::Profile::SHIPPED;
     parts.circuits.manifest[0] ^= 1;
-    assert!(!accepts(&parts.public(), &key, narg));
+    assert!(!accepts(&parts.public(), &key, narg, lane));
     parts.circuits.manifest[0] ^= 1;
     parts.key.image_digest.as_mut().unwrap()[0] ^= 1;
-    assert!(!accepts(&parts.public(), &key, narg));
+    assert!(!accepts(&parts.public(), &key, narg, lane));
     parts.key.image_digest.as_mut().unwrap()[0] ^= 1;
 
     let mutations: [fn(&mut binary_jolt::zkvm::statement::JoltStatement); 5] = [
@@ -75,7 +75,8 @@ fn bound<B: Pcs>() {
                 ..parts.public()
             },
             &key,
-            narg
+            narg,
+            lane
         ));
     }
 }

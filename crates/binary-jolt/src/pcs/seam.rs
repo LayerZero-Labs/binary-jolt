@@ -4,9 +4,11 @@ use super::channel::Absorbed;
 use super::*;
 use std::time::Instant;
 
-/// Proof bytes by part.
+/// Proof bytes by part, in proof order: the M lane's section (its 8-byte length header and NARG string; 0 without
+/// one), then the main NARG string's commitment, frontend and opening.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Sizes {
+    pub m_lane: usize,
     pub commitment: usize,
     pub frontend: usize,
     pub opening: usize,
@@ -228,7 +230,7 @@ pub fn prove_slots<'a, B: Pcs>(
     drop(span);
     let t_open = t.elapsed().as_secs_f64();
     let narg = ch.narg().to_vec();
-    let sizes = Sizes { commitment: after_commitment, frontend: after_frontend - after_commitment, opening: narg.len() - after_frontend };
+    let sizes = Sizes { m_lane: 0, commitment: after_commitment, frontend: after_frontend - after_commitment, opening: narg.len() - after_frontend };
     Ok((narg, sizes, ProveTimings { commit: t_commit, frontend: t_frontend, opening: t_open }))
 }
 
