@@ -34,7 +34,7 @@ pub(super) fn prove<R: WordRouter, P: ProverTr + ?Sized, C: RouterColumns + ?Siz
     let (r_o, r_t) = check_point(input, R::OUTPUT, n).map_err(|_| Error::Witness(R::ERRORS[0]))?;
     let t = &R::TENSOR;
     let [_, vm, vx] = t.vars;
-    let mut _ph = crate::timing::span(R::SPANS[0]);
+    let mut _ph = crate::measure::span(R::SPANS[0]);
     let tail = rows_tail(&owned_rows);
     // Scattered in the layout x | m << vx | h << (vx + vm) (one cycle's writes adjacent).
     let w = scatter(
@@ -60,9 +60,9 @@ pub(super) fn prove<R: WordRouter, P: ProverTr + ?Sized, C: RouterColumns + ?Siz
         |k| t.index(k >> (vx + vm), (k >> vx) & ((1 << vm) - 1), k & ((1 << vx) - 1)),
         &tail,
     );
-    _ph = crate::timing::span(R::SPANS[1]);
+    _ph = crate::measure::span(R::SPANS[1]);
     let (small, scale, w_final) = dense_rounds(tr, t.contract(r_o), w, grind_bits(SMALL_ROUND_LOSS));
-    _ph = crate::timing::span(R::SPANS[2]);
+    _ph = crate::measure::span(R::SPANS[2]);
     let (eta, mu, xi) = t.split(&small);
     let (q_of, x_of, e_of) = (subset_sums(&eq_table(eta)), WordFold::new(&eq_table(xi)), eq_table(mu));
     let (rt, vals) = cycle_rounds(

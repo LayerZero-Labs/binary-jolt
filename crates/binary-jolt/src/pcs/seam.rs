@@ -179,7 +179,7 @@ pub fn prove_slots<'a, B: Pcs>(
         let (id, carriers) = (input.slot, input.carriers.lend());
         let t = Instant::now();
         let m = crate::measure::scope(format!("slot{}.commit", id.0), Some(ch.narg().len()));
-        let span = crate::timing::span("pcs.commit");
+        let span = crate::measure::span("pcs.commit");
         let (commitment, mut data) = B::commit(key, input)?;
         drop(span);
         t_commit += t.elapsed().as_secs_f64();
@@ -208,7 +208,7 @@ pub fn prove_slots<'a, B: Pcs>(
     let after_frontend = ch.narg().len();
 
     let t = Instant::now();
-    let span = crate::timing::span("pcs.open");
+    let span = crate::measure::span("pcs.open");
     let mut commitments = Vec::with_capacity(slots.len());
     let mut owned = Vec::with_capacity(slots.len());
     for slot in slots {

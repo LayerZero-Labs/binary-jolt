@@ -11,7 +11,7 @@
 use binary_jolt::fpcheck::design_a::{Words, DEGREE, INPUTS};
 use binary_jolt::fpcheck::{self, combine_prove, combine_verify, prove, verify};
 use binary_jolt::protocol::jt;
-use binary_jolt::timing::resident_bytes;
+use binary_jolt::measure::resident_bytes;
 use rayon::prelude::*;
 use sha2::Digest;
 use std::time::Instant;

@@ -375,12 +375,12 @@ impl<P: WhirProfile> Pcs for BinaryWhir<P> {
         let slot = pk.slot(input.slot)?;
         let g = &slot.geometry;
         let words = {
-            let _span = crate::timing::span("whir.commit.words");
+            let _span = crate::measure::span("whir.commit.words");
             words64(input.carriers, 1 << g.log)?
         };
         let packed = PackedWords::<F>::from_word_vec(words).ok_or(PcsError::Witness("packed words".into()))?;
         let pcs = whir_pcs::<transport::NullChallenger>(g)?;
-        let span = crate::timing::span("whir.commit.encode_tree");
+        let span = crate::measure::span("whir.commit.encode_tree");
         let (root, data) = p3_binary_pcs::BooleanMultilinearPcs::commit_packed(&pcs, packed, &mut transport::NullChallenger)
             .map_err(|e| PcsError::Backend(format!("WHIR commit: {e:?}").into()))?;
         drop(span);
@@ -388,7 +388,7 @@ impl<P: WhirProfile> Pcs for BinaryWhir<P> {
             return Err(PcsError::Backend("the WHIR commitment is not one root".into()));
         };
         let ood = if slot.precommitted() {
-            let _span = crate::timing::span("whir.commit.precommitment_ood");
+            let _span = crate::measure::span("whir.commit.precommitment_ood");
             let z = precommitment_point(slot, root)?;
             let mut answer = words_value(data.table(0).poly(0).into_slice(), &z);
             if lying(Hook::PreOod) {
@@ -470,7 +470,7 @@ impl<P: WhirProfile> Pcs for BinaryWhir<P> {
         let absorbed = ch.send_bytes(&encode_commitment(commitment)?);
         transport::mark("commitment", start, ch.narg().len());
         let z: Vec<EF> = ch.challenge_k2(slot.geometry.words_log)?.into_iter().map(|k2| transport::ef_from_32(k2.to_bytes())).collect();
-        let _span = crate::timing::span("whir.commit.ood_answer");
+        let _span = crate::measure::span("whir.commit.ood_answer");
         let mut answer = words_value(data.data.table(0).poly(0).into_slice(), &z);
         if lying(Hook::PerProofOod) {
             answer += EF::ONE;
@@ -622,7 +622,7 @@ fn open_slot(g: &Geometry, ch: &mut ProverChannel, opening: ProverOpening<'_, Bi
     let openings = [mosaic.opening.clone(), ood_opening(&ood.z)];
     let pcs = whir_pcs::<transport::LiveProver<'_>>(g)?;
     let mut live = transport::LiveProver::new(ch, true);
-    let span = crate::timing::span("whir.open.plonky3");
+    let span = crate::measure::span("whir.open.plonky3");
     let result = pcs.open_weighted_deferred(data.data, &openings, &[], &mut live);
     drop(span);
     let groups: Vec<Vec<transport::Draw>> = live.groups.drain(..).collect();
@@ -641,7 +641,7 @@ fn open_slot(g: &Geometry, ch: &mut ProverChannel, opening: ProverOpening<'_, Bi
     }
     // The hint: the Merkle data alone. The verifier rebuilds the rest from its tape; so does this check, from the
     // prover's own events (the same tape), and the prover refuses a hint that does not rebuild its proof.
-    let _span = crate::timing::span("whir.open.hint");
+    let _span = crate::measure::span("whir.open.hint");
     let hint = encode_hint(g, &proof)?;
     if !codec::rebuilds(&proof, &reconstruct(g, &transport::Tape { events }, &hint)?) {
         return Err(PcsError::Witness("the WHIR hint does not rebuild the proof object from the absorbed messages".into()));

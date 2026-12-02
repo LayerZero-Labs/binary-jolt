@@ -125,7 +125,7 @@ fn prove_live<P: ProverTr>(tr: &mut P, circ: &Circuit, planes: &Planes, n: usize
     let e2: Vec<K> = eq_table(tau_2)[..circ.f2.len()].to_vec();
 
     // 2. F2^128 row phase from one-pass moments.
-    let sp = crate::timing::span("spartan.f128_rows");
+    let sp = crate::measure::span("spartan.f128_rows");
     let rows = F128Rows::new(circ);
     let (mm, ll) = f128_moments(&rows, planes, tau_u, tail);
     let mut g = GruenClaim { claim: zero(), pi: one() };
@@ -140,15 +140,15 @@ fn prove_live<P: ProverTr>(tr: &mut P, circ: &Circuit, planes: &Planes, n: usize
     // 3. Cycle phase.
     tr.grind(0);
     let lambda = tr.challenge();
-    let sp = crate::timing::span("spartan.f128_bound");
+    let sp = crate::measure::span("spartan.f128_bound");
     let (mut f128, mut m128) = f128_bound(&rows, planes, &r_128, &tau_u[1..], tail);
     drop(sp);
-    let sp = crate::timing::span("spartan.f2_small");
+    let sp = crate::measure::span("spartan.f2_small");
     let grid = Grid::new(SMALL_ROUNDS);
     let groups = f2_groups(circ);
     let q = groups.iter().map(|g| small_value_sums(&circ.f2[g.clone()], planes, &grid, tau_u, &e2[g.clone()], tail)).reduce(|a, b| a.iter().zip(&b).map(|(&x, &y)| x + y).collect()).expect("F2 rows");
     drop(sp);
-    let sp = crate::timing::span("spartan.cycle");
+    let sp = crate::measure::span("spartan.cycle");
     let w2: Vec<K> = e2.iter().map(|&e| lambda * e).collect();
     let mut f2: Option<Vec<F2Tables>> = None;
     let add = |a: (K, K), b: (K, K)| (a.0 + b.0, a.1 + b.1);
@@ -174,14 +174,14 @@ fn prove_live<P: ProverTr>(tr: &mut P, circ: &Circuit, planes: &Planes, n: usize
             Some(ts) if i + 1 < n => m2 = ts.iter_mut().map(|t| t.fold_message(r, &tau_u[next..])).fold((zero(), zero()), add),
             Some(ts) => ts.iter_mut().for_each(|t| t.fold(r)),
             None if i + 1 == SMALL_ROUNDS => {
-                let _sp = crate::timing::span("spartan.f2_stream");
+                let _sp = crate::measure::span("spartan.f2_stream");
                 m2 = groups
                     .iter()
                     .map(|g| F2Tables::stream_message(&circ.f2[g.clone()], planes, &r_u, &w2[g.clone()], &tau_u[next..], tail))
                     .fold((zero(), zero()), add);
             }
             None if i == SMALL_ROUNDS => {
-                let _sp = crate::timing::span("spartan.f2_tables");
+                let _sp = crate::measure::span("spartan.f2_tables");
                 // The F128 tables now fill a 2^-(SMALL_ROUNDS + 1) part of their storage: keep that
                 // part and pool the storage, so the F2 tables do not stack on it.
                 f128.compact();
@@ -203,7 +203,7 @@ fn prove_live<P: ProverTr>(tr: &mut P, circ: &Circuit, planes: &Planes, n: usize
     drop(sp);
 
     // Row values at r_u from z~(r_u, y), which the inner phase needs too.
-    let sp = crate::timing::span("spartan.values");
+    let sp = crate::measure::span("spartan.values");
     let zt = z_at(circ, planes, &r_u, tail);
     let rows2 = 1usize << f2v;
     let mut t2: [Vec<K>; 3] = std::array::from_fn(|_| vec![zero(); rows2]);
@@ -227,7 +227,7 @@ fn prove_live<P: ProverTr>(tr: &mut P, circ: &Circuit, planes: &Planes, n: usize
     tr.send(&v2);
     let v = [v2[0], v2[1], v2[2], v128[0], v128[1], v128[2]];
     drop(sp);
-    let sp = crate::timing::span("spartan.inner");
+    let sp = crate::measure::span("spartan.inner");
 
     // 5. Inner phase.
     tr.grind(0);

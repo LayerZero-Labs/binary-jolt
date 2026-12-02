@@ -483,7 +483,7 @@ impl<'a> TPhase<'a> {
 
     /// Round 0: generate U of every occupied block into `u` (stream stores) and return the first message.
     fn first_message(&self, u: &mut [Vec<K>]) -> (K, K) {
-        let _s = crate::timing::span("m.router.u");
+        let _s = crate::measure::span("m.router.u");
         let (nr, np, views, table_of) = (self.nr, self.np, self.views, &self.table_of);
         let stored_len = 64 * self.occupied.len();
         let cov = cov_eq(self.gamma_c, self.r_u, &[]);
@@ -662,10 +662,10 @@ fn t_phase_sorted<P: ProverTr>(tr: &mut P, planes: &Planes, blocks: &[(usize, us
     let stored_len = 64 * phase.occupied.len();
     let mut u: Vec<Vec<K>> = (0..phase.nr).map(|_| crate::pool::storage::<K>(stored_len)).collect();
     let msg = phase.first_message(&mut u);
-    let _s = crate::timing::span("m.router.t");
+    let _s = crate::measure::span("m.router.t");
     let (r, c) = round(tr, msg, claim, grind);
     claim = c;
-    let span_b = crate::timing::span("m.router.t1");
+    let span_b = crate::measure::span("m.router.t1");
     let outs: Vec<Out> = u.iter_mut().map(|v| Out(v.as_mut_ptr())).collect();
     let mut msg = phase.fold_first(&outs, r);
     let mut point = vec![r];
@@ -685,7 +685,7 @@ fn t_phase_sorted<P: ProverTr>(tr: &mut P, planes: &Planes, blocks: &[(usize, us
         crate::pool::give(v);
     }
     drop(span_b);
-    let _span_r = crate::timing::span("m.router.trest");
+    let _span_r = crate::measure::span("m.router.trest");
     let blocks = phase.blocks;
     let first = (0..phase.np).map(|p| pair_msg(compact.table(2 * p), compact.table(2 * p + 1), blocks)).fold((zero(), zero()), add_pair);
     let (rest, claim, _) = rounds_from(tr, vec![compact], claim, first, n - 1 - IN_PLACE, grind);
@@ -965,16 +965,16 @@ pub(super) fn router_t_phase<P: ProverTr>(tr: &mut P, c: &Circuit, planes: &Plan
     let fused = n >= 7;
     Ok(if fused {
         let views: Vec<RowView> = {
-            let _s = crate::timing::span("m.router.views");
+            let _s = crate::measure::span("m.router.views");
             taus[..tables].iter().map(|tau| RowView::new(tau)).collect()
         };
         t_phase_sorted(tr, planes, &blocks, &weights, &points, (gamma_c, r_u), &views, n, claim0, G_T)
     } else {
         let mut u = {
-            let _s = crate::timing::span("m.router.u");
+            let _s = crate::measure::span("m.router.u");
             u_tables(planes, &blocks, &weights, t_len)
         };
-        let span_h = crate::timing::span("m.router.h");
+        let span_h = crate::measure::span("m.router.h");
         let mut pairs: Vec<(Vec<K>, Vec<K>)> = Vec::with_capacity(points.len() + 1);
         for (p, &(table, r)) in points.iter().enumerate() {
             pairs.push((h_table(&RowWeight::Eq(SplitEq::new(r)), taus[table], t_len, sorted(taus[table]))?, std::mem::take(&mut u[p])));
@@ -988,7 +988,7 @@ pub(super) fn router_t_phase<P: ProverTr>(tr: &mut P, c: &Circuit, planes: &Plan
         let cov = cov_eq(gamma_c, r_u, &[]);
         pairs.push((hc, crate::pool::collect(t_len, |t| cov.at(t))));
         drop(span_h);
-        let _s = crate::timing::span("m.router.t");
+        let _s = crate::measure::span("m.router.t");
         let (r_t, e_t, _) = product_rounds(tr, pairs, claim0, n, G_T);
         (r_t, e_t)
     })

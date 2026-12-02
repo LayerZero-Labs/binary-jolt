@@ -569,12 +569,12 @@ pub fn batch_prove<P: ProverTr>(tr: &mut P, words: &[u128], claims: &[Claim], la
     tr.grind(0);
     let alpha = tr.challenges(claims.len());
     let gs = groups(&z, hv);
-    let mut _ph = crate::timing::span("mosaic.columns");
+    let mut _ph = crate::measure::span("mosaic.columns");
     // Padding-aware: every component's constant tail of words (a halted trace's padding).
     let tails = region_tails(words, lay);
     // Per group: C(x_lo), and its region's column sums.
     let cols = region_columns(words, &gs, &tails);
-    _ph = crate::timing::span("mosaic.low");
+    _ph = crate::measure::span("mosaic.low");
     let mut cvec: Vec<Vec<K>> = Vec::with_capacity(gs.len());
     for g in &gs {
         let mut c = vec![zero(); 128];
@@ -629,7 +629,7 @@ pub fn batch_prove<P: ProverTr>(tr: &mut P, words: &[u128], claims: &[Claim], la
     r_g.push(r);
     // W and P' bound at r (2^n entries): a group's region halves, its weight scaled by
     // eq(h_0, r); P'(2j) + r (P'(2j) + P'(2j+1)) from byte tables of (1 + r) eq(r_lo) and r eq(r_lo).
-    _ph = crate::timing::span("mosaic.weights");
+    _ph = crate::measure::span("mosaic.weights");
     let half = 1usize << (hv - 1);
     // One byte-table set (64 KB, cache resident): P'(2j) + r (P'(2j) + P'(2j+1)).
     let bt = Fold128::new(&el);
@@ -659,7 +659,7 @@ pub fn batch_prove<P: ProverTr>(tr: &mut P, words: &[u128], claims: &[Claim], la
             terms.push(WTerm { c, tau: g.hi[1..g.log_size].to_vec(), base: s });
         }
     }
-    _ph = crate::timing::span("mosaic.partial");
+    _ph = crate::measure::span("mosaic.partial");
     let rm = Mul::new(r);
     let pl_at = |j: usize| rm.fold(V::of(bt.fold(words[2 * j])), V::of(bt.fold(words[2 * j + 1]))).get();
     let mut pl: Vec<K> = zeroed(half);
@@ -729,7 +729,7 @@ pub fn batch_prove<P: ProverTr>(tr: &mut P, words: &[u128], claims: &[Claim], la
     unsafe { pl.set_len(half) };
     // The holes' pairs: their P' times W's even sum, nothing to c2.
     let s0 = holes.iter().fold(s0, |a, (h, p)| a + *p * terms.iter().fold(zero(), |b, t| b + t.even_sum(h.start, h.end)));
-    _ph = crate::timing::span("mosaic.high");
+    _ph = crate::measure::span("mosaic.high");
     let (_w_fin, v_g, _fin) = product_rounds_holes(tr, w, pl, (s0, s2), claim, G_HIGH, &mut r_g, holes, terms);
     tr.send(&[v_g]);
     Ok(GClaim { r_g, v_g })

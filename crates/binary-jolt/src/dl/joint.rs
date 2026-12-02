@@ -133,7 +133,7 @@ where
     R: Send,
     F: FnOnce(&[K], &mut ChannelTr) -> Result<R> + Send,
 {
-    let _sp = crate::timing::span("dl.broadcast");
+    let _sp = crate::measure::span("dl.broadcast");
     let blocks = broadcast_blocks(c, segs);
     tr.grind(0);
     let all = tr.challenges(claims.len() + extra_gamma);
@@ -155,7 +155,7 @@ where
         let result = joined.map_err(|_| Error::Witness("joint stage: companion panicked"))??;
         Ok((rr, result))
     })?;
-    let _sp3 = crate::timing::span("dl.broadcast.send");
+    let _sp3 = crate::measure::span("dl.broadcast.send");
     let cols = source_columns(&blocks, c, map, false);
     // Both column sets at r in one walk over the planes.
     let mut both = crate::spartan::kernels::columns_at_many(planes, &[(&cols, &rr), (extra, &rr)]);

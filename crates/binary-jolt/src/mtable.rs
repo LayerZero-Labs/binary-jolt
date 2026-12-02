@@ -199,7 +199,7 @@ pub fn choose_l(n: usize, ops: u16, count: usize) -> Option<usize> {
 impl MTable {
     /// The z_M planes (inputs, then the DL-M2 and DL-M1 definitions).
     pub fn planes(&self, mc: &Circuit) -> Planes {
-        let _s = crate::timing::span("m.table.planes");
+        let _s = crate::measure::span("m.table.planes");
         let src = RowInputs::new(mc, &self.rows);
         witness::generate(mc, self.rows.len(), &src)
     }

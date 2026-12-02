@@ -62,7 +62,7 @@ pub fn merge_prove<P: ProverTr>(tr: &mut P, planes: &Planes, claims: &[EqAddrCla
             out.push(claims[g[0]].clone());
             continue;
         }
-        let _sp = crate::timing::span("tree.merge");
+        let _sp = crate::measure::span("tree.merge");
         tr.grind(0);
         let gm = tr.challenges(g.len() - 1);
         let n = claims[g[0]].point.len();

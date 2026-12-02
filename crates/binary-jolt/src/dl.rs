@@ -381,11 +381,11 @@ pub fn prove_broadcast_on<P: ProverTr>(
     claims: &[Claim],
     compress: bool,
 ) -> Result<StageOut> {
-    let _sp = crate::timing::span("dl.broadcast");
+    let _sp = crate::measure::span("dl.broadcast");
     tr.grind(0);
     let gamma = tr.challenges(claims.len());
     let rr = broadcast_rounds(tr, planes, blocks, claims, &gamma)?;
-    let _sp3 = crate::timing::span("dl.broadcast.send");
+    let _sp3 = crate::measure::span("dl.broadcast.send");
     // Send the source columns at r'.
     let cols = source_columns(blocks, c, map, compress);
     let vals = crate::spartan::kernels::columns_at(planes, &cols, &rr);
@@ -543,11 +543,11 @@ fn broadcast_rounds<P: ProverTr + ?Sized>(tr: &mut P, planes: &Planes, blocks: &
     // from the guard-masked words. Either way every point's running claim and eq prefix after them.
     let (rs0, claim_after, pi_after): (Vec<K>, Vec<K>, Vec<K>) = match grid_depth(n, width) {
         Some(l) => {
-            let _sp = crate::timing::span("dl.broadcast.grid");
+            let _sp = crate::measure::span("dl.broadcast.grid");
             grid_rounds(tr, planes, &layout, &sources, &slot_l, &slot_o, width, &points, &claim_p, l, &tail)?
         }
         None => {
-            let pc = crate::timing::span("dl.broadcast.r0");
+            let pc = crate::measure::span("dl.broadcast.r0");
             // Round 0: per point (q(0), q_inf) of v_p = sum_g G_g L_{p,g} + O_p, from guard-masked words.
             let r0_items: Vec<(usize, Vec<(usize, &[K])>)> = members.iter().map(|m| (m.used, m.groups.iter().map(|(p, w)| (*p, &w[..])).collect())).collect();
             let r0_packs = Pack::build(&r0_items, 1);
@@ -606,7 +606,7 @@ fn broadcast_rounds<P: ProverTr + ?Sized>(tr: &mut P, planes: &Planes, blocks: &
         }
     };
     let r0 = rs0[0];
-    let pr = crate::timing::span("dl.broadcast.rounds");
+    let pr = crate::measure::span("dl.broadcast.rounds");
     // Tables bound at r0: L(r0) = W . S(u0) + r0 W . (S(u0) + S(u1)) = ((1 + r0) W) . S(u0) +
     // (r0 W) . S(u1), so one paired lookup per source gives the bound value without a product.
     let scaled = |f: K| -> Vec<Vec<Vec<K>>> { sources.iter().map(|(_, outs)| outs.iter().map(|(_, w)| w.iter().map(|&x| f * x).collect()).collect()).collect() };
@@ -630,7 +630,7 @@ fn broadcast_rounds<P: ProverTr + ?Sized>(tr: &mut P, planes: &Planes, blocks: &
     let mut rr = rs0.clone();
     if n > 1 {
         let (r0_raw, one_r0) = (r0.to_raw(), (one() + r0).to_raw());
-        let _prod = crate::timing::span("dl.broadcast.produce");
+        let _prod = crate::measure::span("dl.broadcast.produce");
         // The row of one position (cycles u0, u0 + 1 of the current chunk); returns the guard
         // bits (a, a + b) of the position, a and b the guards at u0 and u0 + 1.
         let row_at = |ch: &mut Chunk, u0: usize, row: &mut [u128]| -> (u64, u64) {

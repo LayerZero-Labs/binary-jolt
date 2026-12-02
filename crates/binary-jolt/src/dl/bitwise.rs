@@ -192,7 +192,7 @@ impl BitRound {
 }
 
 pub fn prove_bitwise<P: ProverTr>(tr: &mut P, c: &Circuit, planes: &Planes, seg: Segment, claim: &Claim) -> Result<StageOut> {
-    let _sp = crate::timing::span("dl.bitwise");
+    let _sp = crate::measure::span("dl.bitwise");
     let b = bitwise_prefix(tr, c, planes, seg, claim)?;
     let (rr, vals) = bitwise_cycles(tr, &b)?;
     tr.send(&vals);
@@ -243,7 +243,7 @@ fn bitwise_prefix<P: ProverTr + ?Sized>(tr: &mut P, c: &Circuit, planes: &Planes
     let word = |v: &[u64], side: usize, u: usize| if cycles.contains(&u) { tail.map_or(0, |t| t[side]) } else { v[u] };
     let mut g = crate::sumcheck::GruenClaim { claim: claim.value, pi: one() };
     let mut pre: Vec<K> = Vec::new();
-    let spb = crate::timing::span("dl.bitwise.bits");
+    let spb = crate::measure::span("dl.bitwise.bits");
     for j in 0..lw {
         let round = BitRound::new(j, &eq_table(&pre), &eq_table(&rho[j + 1..]));
         let tv = tail.map_or(Vec::new(), |t| {
@@ -270,7 +270,7 @@ fn bitwise_cycles<P: ProverTr + ?Sized>(tr: &mut P, b: &BitwiseRun) -> Result<(V
     let (r, xw, yw, tail, cycles, g, pre) = (&b.r[..], &b.xw, &b.yw, b.tail, b.cycles.clone(), b.g, &b.pre);
     let n = r.len();
     let word = |v: &[u64], side: usize, u: usize| if cycles.contains(&u) { tail.map_or(0, |t| t[side]) } else { v[u] };
-    let _spc = crate::timing::span("dl.bitwise.cyc");
+    let _spc = crate::measure::span("dl.bitwise.cyc");
     // Cycle rounds on x(rho'', u) y(rho'', u), with x(rho'', u) a weighted sum of the word's bits:
     // round 0 streamed from the words, then tables produced already bound to its challenge.
     let bt = tables16(&ByteTables::new(&eq_table(pre)));

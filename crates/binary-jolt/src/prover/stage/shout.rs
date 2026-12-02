@@ -268,7 +268,7 @@ pub fn prove_core<P: ProverTr + ?Sized>(tr: &mut P, table: &impl GroupRows, addr
     tr.grind(0);
     let gamma = tr.challenges(claims.len());
     let groups = point_groups(claims);
-    let mut _ph = crate::timing::span("shout.k1.histograms");
+    let mut _ph = crate::measure::span("shout.k1.histograms");
     let hs: Vec<&[K]> = groups.iter().map(|(pt, _)| &pt[1..]).collect();
     // The halted tail (J5.7's honest trace repeats the stall instruction X until T cycles): from pair `tail` on both
     // cycles fetch the last cycle's address, found by a data check (`crate::sumcheck::tail::run_start`); `tail` = the pair count
@@ -286,13 +286,13 @@ pub fn prove_core<P: ProverTr + ?Sized>(tr: &mut P, table: &impl GroupRows, addr
     let (r_k, claim, coef) = if w_f > above {
         // Streamed (J9.4): s passes over the table in blocks of 2^b rows, then a stored table of 2^above entries per
         // point.
-        _ph = crate::timing::span("shout.k1.address_streamed");
+        _ph = crate::measure::span("shout.k1.address_streamed");
         let s = w_f - above;
         address_rounds_streamed(tr, &mut f, w_f, s, s.max(stream_block()).min(w_f), |g, start, len| vr.rows(table, g, start, len), claim, G_ROUND)
     } else {
-        _ph = crate::timing::span("shout.k1.values");
+        _ph = crate::measure::span("shout.k1.values");
         let mut vs: Vec<Vec<K>> = (0..groups.len()).map(|g| vr.rows(table, g, 0, 1 << w_f)).collect();
-        _ph = crate::timing::span("shout.k1.address");
+        _ph = crate::measure::span("shout.k1.address");
         let (r_k, claim) = address_rounds(tr, &mut f, &mut vs, claim, G_ROUND);
         (r_k, claim, vs.iter().map(|v| v[0]).collect())
     };
@@ -301,7 +301,7 @@ pub fn prove_core<P: ProverTr + ?Sized>(tr: &mut P, table: &impl GroupRows, addr
     // prover: round 0 from the histograms (c0 = sum_g V_g (1 + r_g,0) <ek, F_even>, c2 = sum_g V_g <ek, F_even +
     // F_odd>), then both factors bound at r_0 (2^(n−1) entries) with each point's eq split at s variables, never a
     // table of 2^n per point.
-    _ph = crate::timing::span("shout.k1.cycle");
+    _ph = crate::measure::span("shout.k1.cycle");
     let ek = FactoredEq::new(&r_k);
     let dots = sup.dots(|k| ek.at(k as usize));
     drop(sup);

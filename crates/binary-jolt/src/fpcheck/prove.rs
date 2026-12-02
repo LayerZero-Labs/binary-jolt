@@ -27,7 +27,7 @@ use crate::protocol::{FpProver, Labeled};
 use super::design_a::{self as da, Words, CONSTRAINTS, DEGREE as D, INPUTS as M};
 use super::{header, Claims};
 use crate::protocol::{Error, ProverTr, Result};
-use crate::timing::span;
+use crate::measure::span;
 use rayon::prelude::*;
 use std::mem::MaybeUninit;
 use std::sync::Mutex;

@@ -27,7 +27,7 @@ pub fn shift_load_rows<'a, C: RouterColumns + ?Sized, T: FetchTable + ?Sized>(
     ramrv: RwLockReadGuard<'a, Vec<u64>>,
     planes: &Planes,
 ) -> (ShiftCols, LoadCols<'a>) {
-    let _ph = crate::timing::span("router.rows.kind1");
+    let _ph = crate::measure::span("router.rows.kind1");
     let t = ramrv.len();
     check_lengths(t, planes);
     let (mut sh_small, mut ld_small, mut xa_col) = (Vec::<u16>::with_capacity(t), Vec::<u16>::with_capacity(t), crate::pool::storage::<u64>(t));
@@ -67,7 +67,7 @@ pub fn store_rows<'a, C: RouterColumns + ?Sized, T: FetchTable + ?Sized>(
     inc_ram: &'a [u64],
     planes: &Planes,
 ) -> StoreCols<'a> {
-    let _ph = crate::timing::span("router.rows.store.kind1");
+    let _ph = crate::measure::span("router.rows.store.kind1");
     let t = ramrv.len();
     check_lengths(t, planes);
     assert_eq!(inc_ram.len(), t, "Inc_ram: one word per cycle");

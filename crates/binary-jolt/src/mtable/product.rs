@@ -138,18 +138,18 @@ pub fn mul_prove_words<P: ParGrind + Labeled>(tr: &mut P, words: [&[u64]; 4], p:
 /// pair table (M16).
 fn product_core_prove<P: ParGrind + Labeled>(tr: &mut P, words: [&[u64]; 4], p: &bitz::Params) -> Result<(bitz::BitClaim, [K; 4])> {
     let claims = {
-        let _s = crate::timing::span("mul.fpcheck");
+        let _s = crate::measure::span("mul.fpcheck");
         fpcheck::prove(tr, &fpcheck::design_a::Words { a: words[0], b: words[1], lo: words[2], hi: words[3] })?
     };
     let bc = fpcheck::combine_prove(tr, &claims);
     let (out, times) = {
-        let _s = crate::timing::span("mul.bitz");
+        let _s = crate::measure::span("mul.bitz");
         let claim = bitz::words::bit_claim(&bc, p.t);
         let bits = bitz::words::word_matrix(&words, p.t);
         bitz::prove(tr, p, &claim, &bits)?
     };
     report_bitz_times(&times);
-    let _s = crate::timing::span("mul.words");
+    let _s = crate::measure::span("mul.words");
     let (fp, _, rp) = bitz::words::split_point(&out.point, 2);
     let values = word_values(&words, fp, rp);
     tr.send(&values);
@@ -275,7 +275,7 @@ pub fn pair_prove<P: ParGrind + Labeled>(tr: &mut P, circuit: &crate::circuit::C
     let p = pair_bitz_params(profile, lp).map_err(|_| Error::Witness("BitZ profile"))?;
     tr.label(&pair_label(lp, &p));
     let words = {
-        let _s = crate::timing::span("pair.words");
+        let _s = crate::measure::span("pair.words");
         pair_words(circuit, planes, ptau)
     };
     let (out, values) = product_core_prove(tr, [&words[0], &words[1], &words[2], &words[3]], &p)?;

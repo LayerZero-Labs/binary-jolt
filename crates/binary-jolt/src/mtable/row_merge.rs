@@ -28,7 +28,7 @@ pub const ROUTED_SINGLE: [Segment; 5] = [Segment::MX, Segment::MY, Segment::MW, 
 /// with g_i(j) = B̃_i(ρ_i, j) = Σ_f eq(ρ_i, f)·B_i,f(τ(j)); the prover then sends v*_i = g̃_i(r*), and the verifier
 /// checks Σ_i γ_i eq(r_i, r*)·v*_i against the last round. Returns the claims B̃_i(ρ_i, r*) = v*_i, in order.
 pub fn merge_rows_prove<P: ProverTr>(tr: &mut P, c: &Circuit, planes: &Planes, tau: &[u32], l: usize, claims: &[Claim]) -> Result<Vec<Claim>> {
-    let _s = crate::timing::span("m.merge");
+    let _s = crate::measure::span("m.merge");
     // The source blocks are stored columns (compact CPU planes keep virtual.rom3): read in place.
     let blocks: Vec<(usize, usize)> = source_blocks(c).into_iter().map(|(b, w)| (planes.stored_range(b, w), w)).collect();
     let parsed = merge_inputs(c, l, claims)?;
@@ -38,7 +38,7 @@ pub fn merge_rows_prove<P: ProverTr>(tr: &mut P, c: &Circuit, planes: &Planes, t
     let gamma = tr.challenges(claims.len());
     // The source words of every row (bit f of block s at cycle τ(j)), read once from the planes.
     let words: Vec<[u64; 5]> = {
-        let _s = crate::timing::span("m.merge.words");
+        let _s = crate::measure::span("m.merge.words");
         tau.par_iter()
             .with_min_len(1 << 10)
             .map(|&t| {

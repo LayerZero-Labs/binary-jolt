@@ -18,10 +18,10 @@ pub(super) fn prove_prefix<P: ProverTr + ?Sized>(tr: &mut P, rows: &impl Rows<St
     tr.grind(grind_bits(n as u64 + 6));
     let nu = tr.challenges(n + 6);
     let (nu_t, nu_o) = nu.split_at(n);
-    let mut _ph = crate::timing::span("router.store.inc");
+    let mut _ph = crate::measure::span("router.store.inc");
     let tail = rows_tail(rows);
     let inc = inc_eval(rows, nu_t, nu_o, &tail);
-    _ph = crate::timing::span("router.store.scatter");
+    _ph = crate::measure::span("router.store.scatter");
     tr.send(&[inc]);
     let w = scatter(
         rows,
@@ -50,7 +50,7 @@ pub(super) fn prove_prefix<P: ProverTr + ?Sized>(tr: &mut P, rows: &impl Rows<St
         |k| (k >> 7 & 3) | (k & 127) << 2 | (k >> 9) << 9,
         &tail,
     );
-    _ph = crate::timing::span("router.store.small");
+    _ph = crate::measure::span("router.store.small");
     let (small, c, w_final) = dense_rounds(tr, tensor::STORE.contract(nu_o), w, grind_bits(SMALL_ROUND_LOSS));
     (nu, inc, CyclePrefix { small, scale: c, claim: c * w_final, tail })
 }
@@ -59,7 +59,7 @@ pub(super) fn prove_cycles<P: ProverTr + ?Sized>(
     tr: &mut P, owned_rows: impl Rows<StoreRow>, nu: &[K], prefix: &CyclePrefix,
 ) -> Result<(Vec<K>, [K; 5])> {
     let (nu_t, _) = nu.split_at(log2_len(owned_rows.len()));
-    let _ph = crate::timing::span("router.store.cycle");
+    let _ph = crate::measure::span("router.store.cycle");
     let small = &prefix.small;
     let (eta, xi, alpha) = (&small[..2], &small[2..9], &small[9..]);
     let q_of = subset_sums(&eq_table(eta));

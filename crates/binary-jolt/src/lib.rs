@@ -20,7 +20,6 @@ pub mod spartan;
 pub mod statement;
 pub mod protocol;
 pub mod sumcheck;
-pub mod timing;
 /// J8 measurement hooks: per-phase time, peak memory and NARG bytes.
 pub mod measure;
 pub mod tree;

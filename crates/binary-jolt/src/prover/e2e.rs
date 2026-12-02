@@ -237,7 +237,7 @@ fn owned_g(source: &SharedTrace, g: Arc<Vec<u128>>) -> Vec<u128> {
     source.release();
     Arc::try_unwrap(g).unwrap_or_else(|shared| {
         debug_assert!(false, "G still shared at the opening: copied instead of moved");
-        crate::timing::note(|| format!("m3.g_copied words={}", shared.len()));
+        crate::measure::note(|| format!("m3.g_copied words={}", shared.len()));
         shared.as_ref().clone()
     })
 }

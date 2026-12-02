@@ -275,7 +275,7 @@ pub fn router_with_dlb_prove<P: ProverTr>(
     claims: &[Claim],
     mcov: &Claim,
 ) -> Result<(Vec<Claim>, MRouterOut)> {
-    let _sp = crate::timing::span("m.router");
+    let _sp = crate::measure::span("m.router");
     router_inputs(c, n, tabs.ls, claims, mcov)?;
     let extra = router_extra(c, map, dlb);
     let out = crate::dl::prove_broadcast_joint(tr, c, map, planes, dlb, dlb_claims, &extra, claims.len() + 1, |gamma_all, ch| router_t_phase(ch, c, planes, tabs, n, claims, mcov, gamma_all))?;

@@ -57,7 +57,7 @@ pub(super) fn prove_with_leaves<P: ProverTr>(tr: &mut P, planes: &Planes, map: &
     let (dds, n) = check_lockstep(claims)?;
     let dd_log = dds[0];
     assert!(root.is_none() || claims.len() == 1, "a general root weight is for one tree");
-    let _group = crate::timing::span(match dd_log { 1 => "treegroup.D2", 2 => "treegroup.D4", 3 => "treegroup.D8", 4 => "treegroup.D16", _ => "treegroup.D32" });
+    let _group = crate::measure::span(match dd_log { 1 => "treegroup.D2", 2 => "treegroup.D4", 3 => "treegroup.D8", 4 => "treegroup.D16", _ => "treegroup.D32" });
     assert_eq!(planes.words * 64, 1usize << n);
     // Padding-aware: the planes' tail chunks hold one address per tree. In cycle pairs (the first
     // u round, the r0-bound tables) and in cycle quadruples (the small alphabets' second round and
@@ -118,7 +118,7 @@ struct Tails {
 
 /// Every tree's addresses (gathered unless the caller has them) and, for small alphabets, its address pairs.
 fn tree_layers(planes: &Planes, claims: &[EqAddrClaim], addrs: Option<Vec<Vec<u32>>>) -> Vec<TreeLayer> {
-    let sp = crate::timing::span("tree.addresses");
+    let sp = crate::measure::span("tree.addresses");
     let addrs: Vec<Vec<u32>> = addrs.unwrap_or_else(|| addresses_all(planes, &claims.iter().map(|c| &c.bits[..]).collect::<Vec<_>>()));
     let mut trees: Vec<TreeLayer> = claims
         .iter()
@@ -126,7 +126,7 @@ fn tree_layers(planes: &Planes, claims: &[EqAddrClaim], addrs: Option<Vec<Vec<u3
         .map(|(c, addr)| TreeLayer { addr, pairs: None, rho: c.rho.clone(), d: c.bits.len(), point: c.point.clone(), claim: c.value })
         .collect();
     drop(sp);
-    let _sp = crate::timing::span("tree.pairs");
+    let _sp = crate::measure::span("tree.pairs");
     for tl in trees.iter_mut() {
         tl.pairs = Pairs::new(&tl.addr, tl.d);
     }
@@ -137,7 +137,7 @@ fn tree_layers(planes: &Planes, claims: &[EqAddrClaim], addrs: Option<Vec<Vec<u3
 /// same bits share their groups. Only the large alphabets are grouped (a lockstep batch mixes alphabets; the others
 /// take address histograms).
 fn address_groups(trees: &[TreeLayer], claims: &[EqAddrClaim], dds: &[usize]) -> Vec<Option<std::sync::Arc<AddrGroups>>> {
-    let _sp = crate::timing::span("tree.groups");
+    let _sp = crate::measure::span("tree.groups");
     let mut g: Vec<Option<std::sync::Arc<AddrGroups>>> = Vec::with_capacity(trees.len());
     for (i, tl) in trees.iter().enumerate() {
         let large = dds[i] > 1 && tl.pairs.is_none() && tl.d > HIST_BITS;
@@ -150,7 +150,7 @@ fn address_groups(trees: &[TreeLayer], claims: &[EqAddrClaim], dds: &[usize]) ->
 /// R6: the root layer with the general row weight `w` (one tree, no i rounds), its children values sent and the
 /// tree's claim moved to the next layer.
 fn weighted_root_layer<P: ProverTr>(tr: &mut P, tl: &mut TreeLayer, child_tabs: &[Vec<K>], cw: usize, w: &RootWeight, gamma: K, n: usize) -> Result<()> {
-    let _sp = crate::timing::span("tree.wroot");
+    let _sp = crate::measure::span("tree.wroot");
     let vals = ChildValues::new(&tl.rho, tl.d, child_tabs, &[one()], cw);
     let (r_u, lr) = weighted_root(tr, &tl.addr, &vals, &w.table(n, gamma), gamma * tl.claim)?;
     tr.send(&lr);
@@ -178,7 +178,7 @@ impl Layer<'_> {
     /// rounds. Returns the children values at the end point and the point (r'_i || r'_u).
     fn prove<P: ProverTr>(&self, tr: &mut P, gamma: &[K], grouped: &[Option<std::sync::Arc<AddrGroups>>], bufs: &mut (Vec<u128>, Vec<u128>)) -> Result<(Vec<K>, Vec<K>)> {
         let (trees, ivars) = (self.trees, self.ivars);
-        let sp = crate::timing::span("tree.irounds");
+        let sp = crate::measure::span("tree.irounds");
         let small = trees.iter().all(|tl| tl.small());
         let hists = self.hists(grouped, small);
         let mut insts: Vec<crate::sumcheck::ProductInst> = trees
@@ -192,7 +192,7 @@ impl Layer<'_> {
             r_pre.push(gruen_round(tr, &mut insts, j, &q, G_ROUND)?);
         }
         drop(sp);
-        let sp = crate::timing::span("tree.uround0");
+        let sp = crate::measure::span("tree.uround0");
         // --- bind i: L(u) = sum_i eq(r'_i, i) V(2i, u) and R alike, as lookups on the address.
         let e = eq_table(&r_pre);
         let vals: Vec<ChildValues> = trees.iter().enumerate().map(|(ti, tl)| ChildValues::new(&tl.rho, tl.d, &self.child_tabs[ti], &e, self.cw[ti])).collect();
@@ -206,7 +206,7 @@ impl Layer<'_> {
         // Small alphabets: (L, R) bound to r0 as one table over the pairs.
         let folded: Vec<Vec<[u128; 2]>> = if small { self.pair_tables(&vals, r0) } else { Vec::new() };
         drop(sp);
-        let _sp = crate::timing::span("tree.urounds");
+        let _sp = crate::measure::span("tree.urounds");
         let mut batch = if small && self.n >= 3 {
             self.small_tables(tr, &folded, insts, &mut r_pre, std::mem::take(bufs))?
         } else {
@@ -224,7 +224,7 @@ impl Layer<'_> {
     /// histograms from their groups, the others' from address passes (one per run of consecutive trees).
     fn hists(&self, grouped: &[Option<std::sync::Arc<AddrGroups>>], small: bool) -> Option<Vec<AddrHist>> {
         let (trees, ivars) = (self.trees, self.ivars);
-        let _sp = crate::timing::span("tree.ihist");
+        let _sp = crate::measure::span("tree.ihist");
         (small || ivars > 0).then(|| {
             let mut hs: Vec<Option<AddrHist>> = (0..trees.len()).map(|ti| grouped[ti].as_ref().filter(|_| ivars > 0).map(|g| g.hist(&trees[ti].point[ivars..]))).collect();
             let mut ti = 0;
@@ -251,7 +251,7 @@ impl Layer<'_> {
         for (ti, tl) in self.trees.iter().enumerate() {
             let bs = i_round_slots(tl, &self.child_tabs[ti], r_pre, j, self.ivars, self.cw[ti]);
             let nrest = 1usize << (self.ivars - 1 - j);
-            let _sps = crate::timing::span("tree.isum");
+            let _sps = crate::measure::span("tree.isum");
             #[cfg(not(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq")))]
             let (q0, qi) = hists[ti].sum2(|a| i_round_value(&bs, a, nrest));
             #[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
