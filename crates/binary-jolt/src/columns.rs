@@ -33,9 +33,8 @@ pub enum Component {
     /// BitZ design C (specs/binary-jolt/bitz.md M16): τ′ of the pair table, 32 bits per slot
     /// (2^ℓ′ slots), p(f, j) at f + 32 j.
     PT,
-    /// Jolt (J4 skeleton; jolt/J9-program.md J9.1, J10-slots.md J10.2): D.pc_hi, the w_hi high PC bits
-    /// per cycle; the field is log2(w_hi) (w_hi in {1, 2, 4, 8, 16}). Owner after the
-    /// skeleton: J4m (the Jolt G layout).
+    /// Jolt (jolt/J9-program.md J9.1, J10-slots.md J10.2): D.pc_hi, the w_hi high PC bits per cycle; the
+    /// field is log2(w_hi) (w_hi in {1, 2, 4, 8, 16}).
     PcHi(u8),
     /// Jolt (J7-advice.md J7.2, J10.2): U, the untrusted advice at the declared length 2^d_U bytes,
     /// U(o ‖ j) = bit o of word j (64 bits per row, 2^(d_U − 3) rows).

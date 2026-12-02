@@ -1,6 +1,6 @@
 //! Where the honest prover's advice values come from (J12.1, J11.5): the runtime advice tape for the
-//! AdviceL* rows, the tracer's advice words per inline call (J2's `inlines::effect`, all 27 kinds after J2F), and
-//! the GLV check's own words (J4d's `templates::inlines::glv`). Frozen by the J4 skeleton.
+//! AdviceL* rows, the tracer's advice words per inline call (`crate::inlines::advice`), and the GLV check's own
+//! words (`templates::inlines::glv`).
 
 /// The next advice value for a mode-ADVICE row.
 pub trait AdviceSource {
@@ -60,7 +60,7 @@ impl j2i::InlineMemory for WindowView<'_> {
 
 /// The honest prover's host (J11.5, J12.1). Per inline call, at its guest row: the upstream tracer's advice words
 /// (the reference row evaluator derives them from the operands and memory) and, for
-/// SECP256K1_GLVR_ADV, the pinning check's 16 words (J4d's `glv::advice` of the scalar at x[rs1]), in the order of
+/// SECP256K1_GLVR_ADV, the pinning check's 16 words (`glv::advice` of the scalar at x[rs1]), in the order of
 /// the template's ADVICE rows (`InlineTemplate::advice_rows`). Per AdviceLB/LH/LW/LD: the next 1, 2, 4 or 8 bytes of
 /// the runtime tape (zero-extended; the template's SLLI/SRAI sign-extend), also for rd = x0, whose read only moves
 /// the tape. Every queued word must be consumed by the instruction that queued it. Per VirtualHostIO advice write
