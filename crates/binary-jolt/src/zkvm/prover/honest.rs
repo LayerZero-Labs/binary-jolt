@@ -1,6 +1,6 @@
 //! The honest prover's run (J5.7, J2.3): execute to the tracer's halt, pad to T with the stall, and
-//! choose the least admitted n, L, d_U and the M tables' (ℓ, ℓ′) (`mtable::pairs::choose`: the design C pair table where
-//! it pays, ℓ′ = 0 otherwise).
+//! choose the least admitted n, L, d_U and the M tables' (ℓ, ℓ′) (`mtable::pairs::choose`: no M table for a run without
+//! M cycles, the design C pair table where it pays, ℓ′ = 0 otherwise).
 
 use super::advice_source::HonestHost;
 use super::exec::{pad_stream, stream_rows, CycleJ, MachineJ, Regions, RunJ, Stop, WindowRam, CODE_BASE};
@@ -154,9 +154,9 @@ pub struct HonestJ {
     pub n: usize,
     /// L: the least admitted window holding every access.
     pub l_ram: u32,
-    /// ℓ (the single M table; `mtable::NO_TABLE` without M operations) and ℓ′ (the pair table of design C,
-    /// `NO_TABLE` without one): `mtable::pairs::choose`'s, which pairs MUL/MULHU on equal operands where that commits
-    /// fewer M bits (J2.3 admits any (ℓ, ℓ′) with a satisfying assignment).
+    /// ℓ (the single M table; `mtable::NO_TABLE` for a run without M cycles, whatever P) and ℓ′ (the pair table of
+    /// design C, `NO_TABLE` without one): `mtable::pairs::choose`'s, which pairs MUL/MULHU on equal operands where that
+    /// commits fewer M bits (J2.3 admits any (ℓ, ℓ′) with a satisfying assignment).
     pub l: usize,
     pub lp: usize,
     /// The declared untrusted length (J7.2).
@@ -205,9 +205,9 @@ impl<'a> Setup<'a> {
 
 /// J5.7's honest trace for a fixture: run the semantics from the entry state to the tracer's halt (the J4x executor
 /// over `table`), then choose the least n holding the run (S1) and pad with the stall to 2^n; choose the least L
-/// holding every access (S2), (ℓ, ℓ′) from the M cycles by the pairing rule (`mtable::pairs::choose`: MUL/MULHU pairs
-/// on equal operands in a pair table of 2^ℓ′ slots where that commits fewer M bits, the other M cycles in the single
-/// table of 2^ℓ rows), and d_U (S7). The statement's outcome is the device's
+/// holding every access (S2), (ℓ, ℓ′) from the M cycles by the pairing rule (`mtable::pairs::choose`: no M table without
+/// M cycles; MUL/MULHU pairs on equal operands in a pair table of 2^ℓ′ slots where that commits fewer M bits, the other
+/// M cycles in the single table of 2^ℓ rows), and d_U (S7). The statement's outcome is the device's
 /// output bytes and panic flag p (S4, S5).
 ///
 /// `regions(p)` gives J6.3's masks at panic bit p. The run executes under p = 1's: the two mask pairs differ only in
@@ -330,7 +330,7 @@ pub(super) fn run_with_trace<T: FetchTable + ?Sized, R: Regions>(
     .map_err(refused)?;
     debug_assert_eq!(streamed, 1 << n, "the sink sees the padded run's 2^n cycles");
     let l_ram = choose_l_ram(max_k, l_lo, l_hi)?;
-    // n admits every M cycle in one table; pairs only shrink ℓ (and ℓ′ <= ℓ0 < n).
+    // n admits every M cycle in one table; pairs only shrink ℓ (and ℓ′ <= ℓ0 < n); a run without M cycles takes none.
     let pairs::Choice { l, lp, .. } = pairs::choose(n, s.ops, &m_recs);
     drop(m_recs);
     let s_u = layout.untrusted_advice_end - layout.untrusted_advice_start;

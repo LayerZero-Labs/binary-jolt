@@ -17,7 +17,7 @@ use crate::zkvm::prover::{ProverJ, Side, VerifierJ};
 
 /// The register Twist's input claims, removed from the pool in the RV64IMAC protocol's order, with their producers checked (as
 /// `Pool::take_exact` does for RAM Twist): Spartan's claims on Rv1, Rv2 and Wv, one each, first;
-/// then the store Router's one claim on Rv2; then only DL-B's (its sources' claims, and the M Router's with P != 0).
+/// then the store Router's one claim on Rv2; then only DL-B's (its sources' claims, and the M Router's with an M table, ℓ ≠ 0).
 /// Any other producer, count or order is refused.
 pub fn inputs(pool: &mut Pool, side: Side) -> Result<Vec<Claim>> {
     let taken = pool.take(&[Segment::Rv1, Segment::Rv2, Segment::Wv]);

@@ -17,10 +17,10 @@
   ]
  },
  "grid": {
-  "configurations": 156252,
-  "runs_checked": 287248256,
+  "configurations": 195348,
+  "runs_checked": 323834509,
   "worst_run_rate_log2": -128.0,
-  "registry_configurations": 3024
+  "registry_configurations": 5544
  },
  "closed_forms": {
   "point1": {
@@ -10344,7 +10344,7 @@
  },
  "census": {
   "file": "ledger-jolt-census.json",
-  "sha256": "a4105e59d5d00db359cbb0072432631df151c9498e653fea253188e86abc4c84",
+  "sha256": "c3b69cb6fd56056071d4b556233a487ede7b43ec84a00b18377706aea7041247",
   "cases": [
    {
     "shape": "point1",
@@ -10717,6 +10717,30 @@
     "sigma_L": 4586,
     "site_count": 229,
     "run_count": 1598
+   },
+   {
+    "shape": "point1",
+    "n": 17,
+    "l": 0,
+    "P": "1fff",
+    "lp": 0,
+    "program_mode": "committed",
+    "trusted_advice": true,
+    "sigma_L": 2392,
+    "site_count": 109,
+    "run_count": 844
+   },
+   {
+    "shape": "point1",
+    "n": 20,
+    "l": 0,
+    "P": "1fff",
+    "lp": 0,
+    "program_mode": "committed",
+    "trusted_advice": true,
+    "sigma_L": 2713,
+    "site_count": 109,
+    "run_count": 949
    }
   ]
  },

@@ -1,9 +1,9 @@
 //! The M block of Jolt (specs/binary-jolt/jolt/J13-fs.md J13.2 items 6-8): the RV64IMAC protocol's M stages
 //! verbatim (rv64m.md M6-M10, bitz.md M9′ and M16, the RV64IMAC protocol's t rule), on the M circuit of the program key's operation set P and
 //! the kind-1 CPU trace: M-Spartan, the product relation (BitZ), [C] the pair stage, DL-M1, DL-M2, [C] the single
-//! table's row merge. The M Router's claims stay in the pool for DL-B (`stage::definition_layers`, the RV64IMAC protocol's R3). Without M operations
-//! (P = 0) there is no M block: the stage takes Spartan's mcov claim, which the verifier checks is 0. Pool tag:
-//! `tag::MBLOCK`.
+//! table's row merge. The M Router's claims stay in the pool for DL-B (`stage::definition_layers`, the RV64IMAC protocol's R3). Without an M
+//! table (ℓ = `NO_TABLE`: P = 0, or a run with no M cycle) there is no M block: the stage takes Spartan's mcov claim,
+//! which the verifier checks is 0. Pool tag: `tag::MBLOCK`.
 
 use crate::subprotocols::dl;
 use crate::subprotocols::mtable::{product, row_merge};
@@ -18,8 +18,10 @@ const DL_M1: [Segment; 4] = [Segment::MP, Segment::MPp, Segment::MHi, Segment::M
 const DL_M2: [Segment; 5] = [Segment::MA, Segment::MB, Segment::MLo, Segment::ME, Segment::MSg];
 
 /// The M block's parameters against the key (the RV64IMAC protocol's `frontend::Public::check`, with P from the program key, J4.2 item
-/// 5): the M circuit is the one of P (z_bits 11); ℓ = `NO_TABLE` iff P = 0, else `L_MIN` <= ℓ <= n − 1; a pair table
-/// only for an operation set with MUL and MULHU, with `L_MIN` <= ℓ′ <= n; a specified BitZ profile.
+/// 5): the M circuit is the one of P (z_bits 11); ℓ = `NO_TABLE` (no M table) for every P, the only choice for P = 0,
+/// or `L_MIN` <= ℓ <= n − 1 for P ≠ 0 (J2.3: this frontend admits ℓ = 0 for every P, while the RV64IMAC protocol
+/// keeps ℓ = 0 iff P = 0); a pair table only beside an M table and for an operation set with MUL and MULHU, with
+/// `L_MIN` <= ℓ′ <= n; a specified BitZ profile.
 pub fn check(pub_: &PublicJ) -> Result<()> {
     let (p, ops) = (pub_.params, pub_.key.ops);
     let m = &pub_.circuits.m;
@@ -29,12 +31,12 @@ pub fn check(pub_: &PublicJ) -> Result<()> {
     if m.m_table_n() != Some(p.n) {
         return Err(Error::Reject("M circuit of another n"));
     }
-    let l_ok = if ops == 0 { p.l == NO_TABLE } else { p.l >= L_MIN && p.l < p.n };
+    let l_ok = p.l == NO_TABLE || (ops != 0 && p.l >= L_MIN && p.l < p.n);
     if !l_ok {
         return Err(Error::Reject("parameters (n, l)"));
     }
     let both = (1u16 << MOp::Mul.mop_bit()) | (1u16 << MOp::Mulhu.mop_bit());
-    if p.lp != NO_TABLE && (ops & both != both || !(L_MIN..=p.n).contains(&p.lp)) {
+    if p.lp != NO_TABLE && (p.l == NO_TABLE || ops & both != both || !(L_MIN..=p.n).contains(&p.lp)) {
         return Err(Error::Reject("parameters (n, l, l')"));
     }
     p.bitz.check()
@@ -54,7 +56,7 @@ pub fn prove<P: ProverJ>(tr: &mut P, pub_: &PublicJ, wit: &WitnessJ, pool: &mut 
         e => e,
     })?;
     let p = pub_.params;
-    if pub_.key.ops == 0 {
+    if p.l == NO_TABLE {
         // Spartan's mcov claim (honestly 0) is checked by the verifier only.
         pool.take_one(Segment::Mcov)?;
         return Ok(());
@@ -93,10 +95,11 @@ pub fn prove<P: ProverJ>(tr: &mut P, pub_: &PublicJ, wit: &WitnessJ, pool: &mut 
 pub fn verify<V: VerifierJ>(tr: &mut V, pub_: &PublicJ, pool: &mut Pool) -> Result<()> {
     check(pub_)?;
     let p = pub_.params;
-    if pub_.key.ops == 0 {
-        // No M operation: g_m = 0 on every cycle, so mcov is the public zero column.
+    if p.l == NO_TABLE {
+        // No M table: mcov is the public zero column, so CPU Spartan's m.cover row proves g_m = 0 on every cycle (no
+        // guarded M cycle), whatever P is.
         if pool.take_one(Segment::Mcov)?.value != zero() {
-            return Err(Error::Reject("mcov claim without M operations"));
+            return Err(Error::Reject("mcov claim without an M table"));
         }
         return Ok(());
     }

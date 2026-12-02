@@ -646,7 +646,8 @@ row is pinned with row digest `dedf41b4b7a0057a6bc37342126c2983c65d3994401bdf134
 and tag are those of rv64imac.md C8 (with BitZ's profile and ℓ′, [BitZ for the M table](bitz.md) M12′). The
 circuit manifest digest is digest_framed(`magnetar/rv64m/circuit-manifests`, [CPU manifest digest, m_circuit(P)]) with
 m_circuit(P) = digest_framed(`magnetar/rv64m/m-circuit`, [M manifest digest, P as u16 LE]), so it binds the operation
-set P (M15); ℓ = 0 iff P = 0. The PCS geometry identity names N = 2^(n_G − 7) carriers of 128 bits, ℓ_PCS = 1 and
+set P (M15); ℓ = 0 iff P = 0. (The parameter set of [jolt.md](jolt.md) extends its own admission, J2.3: there a run
+without M cycles takes ℓ = 0 for every P. This protocol's rule is unchanged.) The PCS geometry identity names N = 2^(n_G − 7) carriers of 128 bits, ℓ_PCS = 1 and
 logical length 2^(n_G), and the backend's own parameters for N (under Akita: C(N), `wide-c-v1`, one polynomial, the
 field profile, `binary-claim`, and the pinned catalog row and root grinding plan for N). The verifier computes all of
 it from its own trusted (n, L, ℓ) and from P, which it derives from the ROM it builds (never from the proof).

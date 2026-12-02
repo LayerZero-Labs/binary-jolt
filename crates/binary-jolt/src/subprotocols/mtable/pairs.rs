@@ -11,11 +11,12 @@
 //! are copies of pair 0. Their number is even, so every cycle keeps the coverage parity of its one real slot. The
 //! single table holds every other M cycle.
 //!
-//! **Choice** ([`choose`]). The prover takes a pair table only where it pays: enough pairs ([`MIN_PAIRS`], a quarter
-//! of the M cycles) and fewer committed M bits than the single table alone. The verifier admits any (ℓ, ℓ′) its M
-//! block accepts (`stage::multiplication::check`); this is the honest prover's policy, not a rule of the protocol. The
-//! choice needs only the number of pairs, which [`count_pairs`] takes without matching; the pairs themselves are
-//! matched once, by [`split`], for a run that takes the table.
+//! **Choice** ([`choose`]). A run without M cycles takes no M table at all (ℓ = ℓ′ = [`NO_TABLE`], whatever the
+//! image's operation set). Otherwise the prover takes a pair table only where it pays: enough pairs ([`MIN_PAIRS`], a
+//! quarter of the M cycles) and fewer committed M bits than the single table alone. The verifier admits any (ℓ, ℓ′)
+//! its M block accepts (`stage::multiplication::check`); this is the honest prover's policy, not a rule of the
+//! protocol. The choice needs only the number of M cycles and of pairs, which [`count_pairs`] takes without matching;
+//! the pairs themselves are matched once, by [`split`], for a run that takes the table.
 //!
 //! **Benchmark switch.** `MAGNETAR_NO_PAIRS` (any value) turns pairing off: the prover then proves every run without a
 //! pair table, as before design C. It is read once per process. It changes only the prover's choice of (ℓ, ℓ′), which
@@ -242,13 +243,17 @@ pub fn choose(n: usize, ops: u16, recs: &[MRecord]) -> Choice {
     choose_with(enabled(), n, ops, recs)
 }
 
-/// [`choose`] with pairing on or off. `choose_n` admitted the M cycles in one table of ℓ0 = `choose_l(n, ops, count)`
-/// rows. Unpaired (ℓ0, no pair table) if pairing is off, `ops` lacks MUL or MULHU, the pairs p ([`count_pairs`]) are
-/// fewer than [`MIN_PAIRS`] or than a quarter of the M cycles (M16.1's heuristic), or ℓ′ = max(L_MIN, 1 + ⌈log2 p⌉)
-/// exceeds n. Else the single table takes the singles at ℓ = `choose_l(n, ops, max(1, singles))` (L_MIN on a fully
-/// paired run), and the pair table is taken iff the committed M bits strictly decrease (G's components are powers of
-/// two placed largest first, so fewer bits never raise n_G).
+/// [`choose`] with pairing on or off. A run without M cycles has no M table: (ℓ, ℓ′) = ([`NO_TABLE`], [`NO_TABLE`]) for
+/// every `ops` (the empty-run rule, on the run's M cycles only). Otherwise `choose_n` admitted the M cycles in one
+/// table of ℓ0 = `choose_l(n, ops, count)` rows. Unpaired (ℓ0, no pair table) if pairing is off, `ops` lacks MUL or
+/// MULHU, the pairs p ([`count_pairs`]) are fewer than [`MIN_PAIRS`] or than a quarter of the M cycles (M16.1's
+/// heuristic), or ℓ′ = max(L_MIN, 1 + ⌈log2 p⌉) exceeds n. Else the single table takes the singles at
+/// ℓ = `choose_l(n, ops, max(1, singles))` (L_MIN on a fully paired run), and the pair table is taken iff the committed
+/// M bits strictly decrease (G's components are powers of two placed largest first, so fewer bits never raise n_G).
 pub fn choose_with(enabled: bool, n: usize, ops: u16, recs: &[MRecord]) -> Choice {
+    if recs.is_empty() {
+        return Choice { l: NO_TABLE, lp: NO_TABLE, p: 0 };
+    }
     let l0 = choose_l(n, ops, recs.len()).expect("choose_n admits the M table");
     let unpaired = || Choice { l: l0, lp: NO_TABLE, p: 0 };
     let both = mul() | mulhu();
@@ -269,7 +274,8 @@ pub fn choose_with(enabled: bool, n: usize, ops: u16, recs: &[MRecord]) -> Choic
     if lp > n {
         return unpaired();
     }
-    // The empty-run rule (`choose_l` of 0 M cycles) applies to the run's M cycles only, never to the singles.
+    // The empty-run rule applies to the run's M cycles only, never to the singles: a fully paired run keeps a single
+    // table of L_MIN padding rows (a pair table needs an M table).
     let l = choose_l(n, ops, (recs.len() - 2 * p).max(1)).expect("fewer singles than M cycles fit");
     if committed_bits(l, lp) >= committed_bits(l0, NO_TABLE) {
         return unpaired();
@@ -544,9 +550,18 @@ mod tests {
         assert_eq!(ch(19, &shaped(29_746, 0)), (L_MIN, 16));
         // secp256k1's shape: 11,940 pairs and one single among 23,881 M cycles.
         assert_eq!(ch(18, &shaped(11_940, 1)), (8, 15));
-        // An empty run: ℓ = L_MIN for ops != 0, no pair table; without M operations no table at all.
-        assert_eq!(ch(n, &[]), (L_MIN, NO_TABLE));
-        assert_eq!(choose_with(true, n, 0, &[]), Choice { l: NO_TABLE, lp: NO_TABLE, p: 0 });
+        // An empty run: no M table for any operation set (the empty-run rule), pairing on or off; `choose_l` alone
+        // still gives L_MIN for ops != 0 (`choose_n`'s admission).
+        let empty = Choice { l: NO_TABLE, lp: NO_TABLE, p: 0 };
+        assert_eq!(ch(n, &[]), (NO_TABLE, NO_TABLE));
+        for (on, ops) in [(true, 0), (true, P_MUL), (false, P_MUL), (true, crate::zkvm::rom::MOP_ALL)] {
+            assert_eq!(choose_with(on, n, ops, &[]), empty, "ops {ops:#x}, pairing {on}");
+        }
+        assert_eq!(choose(n, P_MUL, &[]), empty);
+        assert_eq!(choose_l(n, P_MUL, 0), Some(L_MIN));
+        // A fully paired run keeps its single table of padding rows (p256's shape above: (L_MIN, 16)), and 64 pairs of
+        // 128 M cycles stay in one table: the empty-run rule reads the run's M cycles, never the singles'.
+        assert_eq!(ch(n, &shaped(64, 0)), (L_MIN, NO_TABLE));
         // ops without MULHU (or MUL): no pair table.
         assert_eq!(choose_with(true, n, 0x0001 | 0x0002, &shaped(1000, 0)).lp, NO_TABLE);
         // Pairing off (MAGNETAR_NO_PAIRS): the unpaired ℓ.

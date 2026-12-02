@@ -113,10 +113,13 @@ fn run_with_is_the_least_honest_trace() {
         let (m, k) = run_stats(&h.run);
         assert_eq!(choose_n(h.run.halt_cycle as u64, m, ops, 8, 22).unwrap(), h.n);
         assert_eq!(choose_l_ram(k, 17, 32).unwrap(), h.l_ram);
-        // (ℓ, ℓ′): the pairing rule on the run's M cycles (the unpaired ℓ and no pair table where nothing pairs).
+        // (ℓ, ℓ′): the pairing rule on the run's M cycles: no M table without an M cycle (whatever P), else the least
+        // table that holds them (the unpaired ℓ) and no pair table where nothing pairs.
         let c = pairs::choose(h.n, ops, &pairs::records(&h.run));
         assert_eq!((h.l, h.lp), (c.l, c.lp));
-        if c.lp == mtable::NO_TABLE {
+        if m == 0 {
+            assert_eq!((h.l, h.lp), (mtable::NO_TABLE, mtable::NO_TABLE), "seed {seed}: no M cycle, no M table (P = {ops:#x})");
+        } else if c.lp == mtable::NO_TABLE {
             assert_eq!(mtable::choose_l(h.n, ops, m).unwrap(), h.l);
         }
         if seed == 3 {

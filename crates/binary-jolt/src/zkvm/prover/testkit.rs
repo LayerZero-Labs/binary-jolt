@@ -38,7 +38,7 @@ impl super::inputs::ProverInputs {
         use crate::zkvm::prover::trace::{CpuWitness, TraceJ};
         use crate::zkvm::witness::Planes;
 
-        let circuits = CircuitsJ::new(n, 20, 16, 0).unwrap();
+        let circuits = CircuitsJ::new(n, 20, 16, 0, false).unwrap();
         let (l, lp) = (crate::subprotocols::mtable::NO_TABLE, crate::subprotocols::mtable::NO_TABLE);
         let g = crate::zkvm::columns::GLayout::new(n, l, lp, None, None);
         let log_carriers = g.log_carriers() as u32;

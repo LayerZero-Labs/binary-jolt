@@ -35,17 +35,18 @@ pub struct CircuitsJ {
 }
 
 /// The consumers of the claim manifest, in this order, named as ledger-jolt.json's "claim_lists" keys (the Shout and
-/// program-slot lists of the parameter set's operation set: `_P0` for P = 0, `_Pfull` otherwise).
+/// program-slot lists without or with an M table: `_P0` for ℓ = 0, whose lists are P = 0's, `_Pfull` otherwise).
 pub const CONSUMERS: [&str; 7] =
     ["mosaic_cpu_without_U", "mosaic_cpu_with_U", "dl_a", "dl_c", "shout", "program_slot", "trusted_advice_slot"];
 
 impl ClaimManifest {
-    /// J13.3's lists for the CPU instance (L, w_pc) and an operation set (P = 0 or not), from the generator's block
-    /// manifest (`crate::zkvm::circuit::jolt::claim_lists`, equal to ledger-jolt.json's lists at the fixture shapes). Each
+    /// J13.3's lists for the CPU instance (L, w_pc) without or with an M table (ℓ = 0 or not: the M Router's rom3 claim
+    /// on Shout and the program slot), from the generator's block manifest
+    /// (`crate::zkvm::circuit::jolt::claim_lists`, equal to ledger-jolt.json's lists at the fixture shapes). Each
     /// claim's `on` is the ledger's identifier and `by` the pool tag of the stage that pushes it.
-    pub fn for_program(l_ram: usize, w_pc: usize, p_nonzero: bool) -> ClaimManifest {
+    pub fn for_program(l_ram: usize, w_pc: usize, m_table: bool) -> ClaimManifest {
         let mut all = crate::zkvm::circuit::jolt::claim_lists(l_ram, w_pc);
-        let tag = if p_nonzero { "Pfull" } else { "P0" };
+        let tag = if m_table { "Pfull" } else { "P0" };
         let lists = CONSUMERS
             .iter()
             .map(|&name| {
@@ -68,8 +69,10 @@ impl ClaimManifest {
 
 impl CircuitsJ {
     /// The circuits for (n, L, w_pc, P), the CPU circuit instantiated from the parametric description (and checked
-    /// against the generator's record, `Circuit::jolt`), the M circuit for P at T = 2^n, and J4.1 item 6's digest.
-    pub fn new(n: usize, l_ram: u32, w_pc: u32, ops: u16) -> Result<CircuitsJ, Refusal> {
+    /// against the generator's record, `Circuit::jolt`), the M circuit for P at T = 2^n, and J4.1 item 6's digest; the
+    /// claim manifest of the parameter set, with or without an M table (`m_table`: ℓ ≠ 0). The M circuit and the
+    /// digests depend on P, not on ℓ.
+    pub fn new(n: usize, l_ram: u32, w_pc: u32, ops: u16, m_table: bool) -> Result<CircuitsJ, Refusal> {
         let refuse = |row: &'static str, why: String| Refusal { row, why };
         if !(1..=32).contains(&n) {
             return Err(refuse("J14.3", format!("n = {n}")));
@@ -83,6 +86,6 @@ impl CircuitsJ {
         let m = Circuit::m_table_for(n, ops);
         let mmap = ColumnMap::new(&m);
         let manifest = crate::zkvm::circuit::jolt::circuit_manifest_digest(l, w, &cpu.manifest_digest, &m.manifest_digest);
-        Ok(CircuitsJ { cpu, map, m, mmap, manifest, claims: ClaimManifest::for_program(l, w, ops != 0) })
+        Ok(CircuitsJ { cpu, map, m, mmap, manifest, claims: ClaimManifest::for_program(l, w, m_table) })
     }
 }
