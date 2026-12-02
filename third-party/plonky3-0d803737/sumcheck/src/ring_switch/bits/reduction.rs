@@ -787,6 +787,21 @@ impl<F: TowerLevel, EF: BitCoordinates + ExtensionField<F>> BitRingSwitch<F, EF>
         let (block, blocks) = (heads[0].block_len(), heads[0].outer().len());
         assert!(heads.iter().all(|h| h.block_len() == block && h.outer().len() == blocks), "one block shape");
         assert_eq!(source.len(), banks * blocks * block, "the packing has 2^n words");
+        // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): 64-bit words take the bit-block kernel of
+        // `wide`, split over tiles of rows rather than outer blocks. Its banks are these, bit for bit (see there).
+        #[cfg(all(
+            target_arch = "x86_64",
+            target_feature = "gfni",
+            target_feature = "avx512f",
+            target_feature = "avx512bw",
+            target_feature = "avx512vbmi"
+        ))]
+        if let Some(banks) = super::wide::suffix_banks(&heads, source, banks) {
+            super::KERNEL_BANK_PASSES.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+            return banks;
+        }
+        // BINARY-JOLT FORK (test support, prover-only; `local-prover.diff`): the sweep's count for `super::bank_passes`.
+        super::SWEEP_BANK_PASSES.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
         let inners: Vec<LeftFactors<'_, EF>> = heads.iter().map(|h| LeftFactors::new(h.inner())).collect();
         let claims = reductions.len();
         (0..blocks)
@@ -1511,6 +1526,57 @@ impl<F: TowerLevel, EF: BitCoordinates + ExtensionField<F>> BitRingSwitchBatch<'
                 }
             });
         table
+    }
+
+    /// `sum_c` of [`Self::weights_from_generators`] over `parts` (claim `c`'s batch, equality table and generators), as
+    /// one table: nothing unless every batch is without `alpha` and every table has the same block shape.
+    // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): the deferred weight summed the per-claim tables one
+    // after another on one thread, and each table split over outer blocks only (2^(n - 20) of them at 2^n words). Here
+    // one table is built in one parallel pass over sub-chunks of the blocks; each entry is the same field sum, so the
+    // table is bit for bit the per-claim tables added.
+    pub(super) fn weights_from_generators_sum<R>(parts: &[(&Self, &FactoredEquality<EF>, &[R])]) -> Option<Poly<R>>
+    where
+        EF: Send + Sync,
+        R: IntoTranscriptField<EF> + Sync,
+    {
+        /// Entries of a sub-chunk at least: the coordinate sums are rescaled once per sub-chunk and claim.
+        const MIN_CHUNK: usize = 1 << 12;
+        let &(_, first, _) = parts.first()?;
+        let (block, blocks) = (first.block_len(), first.outer().len());
+        if parts
+            .iter()
+            .any(|(batch, equality, _)| batch.alpha.is_some() || equality.block_len() != block || equality.outer().len() != blocks)
+        {
+            return None;
+        }
+        let sums: Vec<CoordinateSums<EF, R>> = parts
+            .iter()
+            .map(|(_, _, generators)| CoordinateSums::new(&generators[..Coefficients::<EF>::DIMENSION]))
+            .collect();
+        // A power of two at most `block`, so it divides the block: enough sub-chunks for four per thread.
+        let chunk = (block * blocks / (4 * current_num_threads().max(1)))
+            .next_power_of_two()
+            .max(MIN_CHUNK)
+            .min(block);
+        let mut table = Poly::zero(first.num_variables());
+        table.as_mut_slice().par_chunks_mut(chunk).enumerate().for_each_init(
+            || sums.clone(),
+            |scaled, (index, out)| {
+                let (outer, offset) = (index * chunk / block, index * chunk % block);
+                for (claim, ((&(_, equality, _), scaled), sums)) in parts.iter().zip(scaled.iter_mut()).zip(&sums).enumerate() {
+                    scaled_sums_into(scaled, sums, equality.outer()[outer]);
+                    let inner = &equality.inner()[offset..offset + out.len()];
+                    if claim == 0 {
+                        scaled.apply_into(inner, out);
+                    } else {
+                        for (out, &value) in out.iter_mut().zip(inner) {
+                            *out += scaled.sum(value);
+                        }
+                    }
+                }
+            },
+        );
+        Some(table)
     }
 
     /// The sum the reduction's sumcheck starts from.
