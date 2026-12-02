@@ -121,6 +121,10 @@ impl Hole {
         self.0.clone()
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
     /// Keep only the hole's part inside `keep` (the positions a pass is about to skip); returns the
     /// positions that leave the hole, where the caller stores the tail row before the pass reads
     /// them.

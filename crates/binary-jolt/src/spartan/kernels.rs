@@ -1,5 +1,4 @@
-//! Kernels of the virtual Spartan relations (README 5.1), and split-eq cycle weights shared with
-//! other stages.
+//! Kernels of the virtual Spartan relations (README 5.1).
 //!
 //! F2 relation, cycles first. With row weights w_r the cycle phase sums, over u in {0,1}^n,
 //! eq(tau_u, u) sum_r w_r (A_r B_r + C_r)(u), where A_r, B_r, C_r are the multilinear extensions
@@ -15,15 +14,9 @@ use crate::eq::{eq_table, eq_table_par, hole_blocks, hole_mass, reuse, Acc, Byte
 use std::ops::Range;
 use crate::simd::{Mul, Wide, V};
 use crate::witness::{transpose64, Planes};
-use jolt_algebra::{Accumulator, F128};
+use jolt_algebra::Accumulator;
+use crate::protocol::{zero, K};
 use rayon::prelude::*;
-
-type K = F128;
-
-#[inline]
-fn zero() -> K {
-    K::from_raw(0)
-}
 
 /// Rows of the F2 relation as z indices of (A, B, C).
 pub type F2Rows = [[Vec<usize>; 3]];
@@ -487,7 +480,7 @@ impl F2Tables {
         2 * self.rows + 1
     }
 
-    pub fn len(&self) -> usize {
+    fn len(&self) -> usize {
         self.data.len() / self.width()
     }
 
