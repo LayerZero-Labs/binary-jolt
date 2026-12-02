@@ -557,10 +557,10 @@ mod tests {
         let (parts, _, run) = parts_and_run_from_elf::<crate::pcs::hash::DefaultHash>(&elf, config, &fixture, STANDARD_PROVIDERS)
             .expect("assemble Fibonacci");
         let digest = crate::statement::statement_digest(&[0; 32], &[0; 32], &parts.statement);
-        let mut tr = crate::protocol::jt::jolt_prover(&digest);
+        let mut tr = crate::protocol::jt::prover(&digest);
         let public = parts.public();
         let claims = frontend::prove(&mut tr, &public, &parts.witness()).expect("prove Fibonacci");
-        let mut verifier = crate::protocol::jt::jolt_verifier(&digest, tr.narg());
+        let mut verifier = crate::protocol::jt::verifier(&digest, tr.narg());
         assert_eq!(frontend::verify(&mut verifier, &public).unwrap(), claims);
         verifier.finish().expect("read the whole NARG");
 
@@ -572,7 +572,7 @@ mod tests {
         rows[index].imm ^= 1;
         let tampered = TableJ::from_rows(table.w_f, rows, table.j_g, table.r_pool);
         let public = PublicJ { table: Some(&tampered), ..public };
-        let mut verifier = crate::protocol::jt::jolt_verifier(&digest, tr.narg());
+        let mut verifier = crate::protocol::jt::verifier(&digest, tr.narg());
         assert!(frontend::verify(&mut verifier, &public).and_then(|_| verifier.finish()).is_err());
     }
 }

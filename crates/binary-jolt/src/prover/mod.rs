@@ -29,7 +29,7 @@ pub mod trace;
 pub mod types;
 
 use crate::pow::ParGrind;
-use crate::fpcheck::Labeled;
+use crate::protocol::Labeled;
 use crate::protocol::VerifierTr;
 
 /// The fixed EEI byte in the parameter-set identity (J4.1).

@@ -15,8 +15,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use binary_jolt::fpcheck::field::FpVerifier;
-use binary_jolt::fpcheck::Labeled;
+use binary_jolt::protocol::{FpVerifier, Labeled};
 use binary_jolt::protocol::{Result, VerifierTr, K};
 use binary_jolt::prover::sites::{self, Case, CensusData, Draw, Recorder, Site};
 use binary_jolt::prover::types::tag;

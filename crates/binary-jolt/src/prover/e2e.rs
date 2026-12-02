@@ -296,7 +296,7 @@ fn prove_on<B: Pcs>(
     }
     // The whole proof's scope (`crate::measure`): its peak covers every phase; the NARG starts empty.
     let total = crate::measure::scope("prove", Some(0));
-    let ch = jt::jolt_prover(&instance(key, pub_)?);
+    let ch = jt::prover(&instance(key, pub_)?);
     let g = trace_carriers(g, slots)?;
     // A forgery's other carriers (tests); the honest prover commits G itself.
     let other: Option<Vec<u128>> = match opening.commit(Cow::Borrowed(&g)) {
@@ -345,7 +345,7 @@ fn verify_on<B: Pcs>(key: &B::VerifierKey, pub_: &PublicJ, c_t: Option<&[u8]>, n
     let circuits = CircuitsJ::new(pub_.params.n, pub_.params.l_ram, pub_.key.w_f + 1, pub_.key.ops)?;
     let pub_ = &PublicJ { circuits: &circuits, ..*pub_ };
     let pre = precommitments::<B>(key, pub_, c_t)?;
-    let ch = jt::jolt_verifier(&instance(key, pub_)?, narg);
+    let ch = jt::verifier(&instance(key, pub_)?, narg);
     verify_slots::<B>(key, ch, pre, |v| Ok(super::frontend::verify(v, pub_).map_err(|e| format!("guest frontend verify: {e:?}"))?))?;
     Ok(())
 }

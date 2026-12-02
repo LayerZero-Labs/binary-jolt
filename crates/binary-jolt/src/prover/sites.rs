@@ -19,14 +19,14 @@
 //! check, per run rather than per role).
 //!
 //! The challenge set of every draw is observed, rounds and the others alike (fpcheck's β ‖ τ and ρ are K draws mapped
-//! to F_p by `fpcheck::FpVerifier`, a blanket impl over every verifier transcript): the F_p codec announces each F_p draw
+//! to F_p by `protocol::FpVerifier`, a blanket impl over every verifier transcript): the F_p codec announces each F_p draw
 //! with its element count through J4.0's no-op hook `VerifierTr::observe_draw` (skeleton ea8377454), the recorder
 //! takes the announcement at the next draw, and a draw without one is over K. A rejection redraw of the codec
 //! (probability below 2^-96 per element) is a draw of its own and would show as one the ledger does not list.
 
 use serde::Deserialize;
 
-use crate::fpcheck::Labeled;
+use crate::protocol::Labeled;
 use crate::protocol::{DrawField, Result, VerifierTr, K};
 
 /// The challenge set of a site: K = GF(2^128) (|C| = 2^128), or F_p with p = 2^128 − 2^32 + 22537 (fpcheck).

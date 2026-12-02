@@ -58,7 +58,7 @@ fn frontend_claim_is_the_akita_bit_claim_of_packed_p() {
     let words = &parts.slots_w.words;
     let count = words.len();
     let log = count.ilog2() as usize;
-    let mut p = jt::jolt_prover(b"seam");
+    let mut p = jt::prover(b"seam");
     let [claim]: [pcs::BitClaim; 1] = frontend::prove(&mut p, &parts.public(), &parts.witness()).unwrap().try_into().unwrap();
     let claim = claim.into_gclaim();
     assert_eq!(claim.r_g.len(), log + 7);

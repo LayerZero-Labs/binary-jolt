@@ -445,7 +445,10 @@ fn precommitment_points_are_the_prover_transcripts() {
             b"magnetar/pcs/flock/precommitted-slot-v2",
             &[&[BackendId::Ligerito as u8], kind.name().as_bytes(), format!("{role:?}").as_bytes(), &row.log_carriers.to_le_bytes(), &descriptor],
         );
-        let mut ch = jt::prover(PRECOMMITMENT_OOD);
+        let mut ch = jt::P::new(jolt_transcript::prover_transcript::<jolt_transcript::Keccak>(
+            &jt::PRECOMMITMENT_SESSION,
+            &jolt_transcript::BytesMsg(PRECOMMITMENT_OOD),
+        ));
         crate::pcs::channel::ProverChannelExt::absorb_public(&mut ch, &slot);
         crate::pcs::channel::ProverChannelExt::absorb_public(&mut ch, cap.as_flattened());
         let log = row.log_carriers as usize;

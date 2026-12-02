@@ -22,9 +22,10 @@
 //! q_0(1) = 0 follows from the claim). The prover is complete for satisfying witnesses; on any
 //! other witness its proof is rejected like any proof of a false statement.
 
-use super::field::{self, eq1, eq_table, fp_u, inv, one, zero, Acc, Fp, FpProver};
+use super::field::{self, eq1, eq_table, fp_u, inv, one, zero, Acc, Fp};
+use crate::protocol::{FpProver, Labeled};
 use super::design_a::{self as da, Words, CONSTRAINTS, DEGREE as D, INPUTS as M};
-use super::{header, Claims, Labeled};
+use super::{header, Claims};
 use crate::protocol::{Error, ProverTr, Result};
 use crate::timing::span;
 use rayon::prelude::*;

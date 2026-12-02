@@ -292,10 +292,10 @@ fn per_role_known_answer_transcripts() {
 
 /// [G]'s NARG, then C_P's and C_T's encodings and [P, T, G]'s NARG (SHA-256).
 const PER_ROLE_TRANSCRIPTS: [&str; 4] = [
-    "64cd6131151211dabea746fc15326341fcbb55e411c193ff9e133b370e07ed29 (229821 bytes)",
+    "47e23da2bb9b0262d99a05c6f6e003d0d2de2707a1a3334ec7d6fabde04eb433 (229564 bytes)",
     "1ffbebd5d648fda5448317dfa90a9b7d869bce2f4042a380efc1491953c04deb",
     "f6d9bf4c0dce8d3394f602bfd20198217c3ed6d908ee4957849e25097c5736f9",
-    "c0f0509bacc8d11ad4aee625ade51ccbd1e11e15a32d50363d36d8a4e863fa4b (404191 bytes)",
+    "9e58a726e9232f5b2062dc84dc3eecb51c2d9d3a148ded58d544c6ad924babfd (406045 bytes)",
 ];
 
 /// The opening regions of a proof of [P, T, G] (layout order): each slot's opening runs from its first message to the

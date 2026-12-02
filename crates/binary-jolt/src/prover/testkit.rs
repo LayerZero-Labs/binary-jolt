@@ -108,7 +108,7 @@ impl super::inputs::ProverInputs {
     }
 }
 
-/// The statement of the kit's transcripts (Jolt session tag, `jt::JOLT_SESSION`).
+/// The statement of the kit's transcripts (Jolt session tag, `jt::SESSION`).
 pub const STATEMENT: &[u8] = b"magnetar/jolt/testkit";
 
 /// Runs `prove` on a fresh Jolt prover transcript, then `verify` on a verifier transcript over the prover's NARG,
@@ -117,7 +117,7 @@ pub fn prove_verify<A, B>(
     prove: impl FnOnce(&mut jt::P<jt::ProverState>) -> Result<A>,
     verify: impl FnOnce(&mut jt::V<jt::VerifierState<'_>>) -> Result<B>,
 ) -> (Result<A>, Result<B>, Vec<u8>) {
-    let mut p = jt::jolt_prover(STATEMENT);
+    let mut p = jt::prover(STATEMENT);
     let proved = prove(&mut p);
     let narg = p.narg().to_vec();
     let verified = verify_narg(&narg, verify);
@@ -126,7 +126,7 @@ pub fn prove_verify<A, B>(
 
 /// Verifies a NARG (for example a forged one) with `verify`, requiring exact EOF.
 pub fn verify_narg<B>(narg: &[u8], verify: impl FnOnce(&mut jt::V<jt::VerifierState<'_>>) -> Result<B>) -> Result<B> {
-    let mut v = jt::jolt_verifier(STATEMENT, narg);
+    let mut v = jt::verifier(STATEMENT, narg);
     let out = verify(&mut v)?;
     v.finish()?;
     Ok(out)

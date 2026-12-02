@@ -110,7 +110,7 @@ where
 /// fixed before any proof that uses the commitment, as the per-proof commitment's z is fixed before the PIOP's first
 /// challenge (WHIR review Lemma 3.2).
 pub(super) fn precommitment_point(slot: &SlotGeometry, root: &[u8; 32]) -> PcsResult<Vec<EF>> {
-    let mut ch = crate::protocol::jt::prover(PRECOMMITMENT_OOD);
+    let mut ch = crate::protocol::jt::precommitment(PRECOMMITMENT_OOD);
     ch.absorb_public(&[&slot.precommitment_domain()[..], &root[..]].concat());
     Ok(ch.challenge_k2(slot.geometry.words_log)?.into_iter().map(|k2| transport::ef_from_32(k2.to_bytes())).collect())
 }

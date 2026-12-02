@@ -108,14 +108,14 @@ impl WithBackend for Bench {
                 e2e::verify_unadmitted::<B>(vk, &parts.public(), None, &proof)?;
                 (proof, prove_ms, start.elapsed().as_millis())
             } else {
-                let mut p = jt::jolt_prover(b"frontend-bench");
+                let mut p = jt::prover(b"frontend-bench");
                 let start = Instant::now();
                 let claims = frontend::prove(&mut p, &parts.public(), &parts.witness())
                     .map_err(|e| format!("{e:?}"))?;
                 let prove_ms = start.elapsed().as_millis();
                 let proof = p.narg().to_vec();
                 let start = Instant::now();
-                let mut v = jt::jolt_verifier(b"frontend-bench", &proof);
+                let mut v = jt::verifier(b"frontend-bench", &proof);
                 let replay =
                     frontend::verify(&mut v, &parts.public()).map_err(|e| format!("{e:?}"))?;
                 v.finish().map_err(|e| format!("{e:?}"))?;

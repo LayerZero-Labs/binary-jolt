@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The zerocheck verifier: O(ℓ·d) field operations plus one evaluation of the batched constraint.
 
-use super::field::{eq_eval, one, zero, FpVerifier};
+use super::field::{eq_eval, one, zero};
+use crate::protocol::{FpVerifier, Labeled};
 use super::prove::{compressed_eval, g_round, g_tau};
 use super::design_a::{self as da, CONSTRAINTS, DEGREE, INPUTS};
-use super::{header, Claims, Labeled};
+use super::{header, Claims};
 use crate::protocol::{Error, Result, VerifierTr};
 
 /// Verify a zerocheck of design A on 2^log_n rows; returns the claims the caller must discharge

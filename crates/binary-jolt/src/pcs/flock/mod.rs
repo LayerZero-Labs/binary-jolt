@@ -263,10 +263,8 @@ pub fn precommitment_points_of(kind: ProfileKind, role: Role, row: &SlotRow, cap
             &descriptor,
         ],
     );
-    // A verifier transcript over an empty NARG string: the same sponge and the same points as a prover transcript, without
-    // the prover's private RNG, which seeds itself from the OS and panics when the OS has no entropy (both the
-    // verifier's `decode` and its opening reach this derivation).
-    let mut ch = crate::protocol::jt::verifier(PRECOMMITMENT_OOD, &[]);
+    // Reached by the verifier too (its `decode` and its opening).
+    let mut ch = crate::protocol::jt::precommitment(PRECOMMITMENT_OOD);
     ch.absorb_public(&slot);
     ch.absorb_public(cap.as_flattened());
     let log = row.log_carriers as usize;

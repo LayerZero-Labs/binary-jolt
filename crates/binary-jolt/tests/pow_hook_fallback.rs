@@ -33,13 +33,18 @@ fn wrong_search(sponge: &dyn std::any::Any, bits: u32, _: jolt_transcript::PowPr
     }
 }
 
+/// The statement bytes unframed, as `jt::prover` absorbs them.
+struct Unframed<'a>(&'a [u8]);
+
+impl jolt_transcript::Encoding for Unframed<'_> {
+    fn encode(&self) -> impl AsRef<[u8]> {
+        self.0
+    }
+}
+
 /// The prover transcript of `jt::prover`, without installing BitZ's search.
 fn prover(statement: &[u8], pre: usize) -> jt::P<jt::ProverState> {
-    let session = &jt::SESSION;
-    let mut t = jt::P::new(jolt_transcript::prover_transcript::<jolt_transcript::Keccak>(
-        session,
-        &jolt_transcript::BytesMsg(statement),
-    ));
+    let mut t = jt::P::new(jolt_transcript::prover_transcript::<jolt_transcript::Keccak>(&jt::SESSION, &Unframed(statement)));
     for i in 0..pre {
         t.send(&[K::from_raw(0x9e37_79b9 * (i as u128 + 1))]);
     }

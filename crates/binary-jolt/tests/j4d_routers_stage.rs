@@ -84,13 +84,13 @@ fn inputs(w: &Witness, rng: &mut TestRng, delta: [K; 2]) -> Claims {
 fn prove_verify(w: &Witness, trace: &TraceJ, spartan: &Claims, verifier_spartan: &Claims) -> Result<(Pool, Pool), binary_jolt::protocol::Error> {
     let mut pp = Pool::default();
     pp.push(tag::SPARTAN, spartan.clone());
-    let mut p = jt::jolt_prover(STMT);
+    let mut p = jt::prover(STMT);
     prove_shift_load_with(&mut p, &w.cols, &w.fx.table, trace, &w.planes, &mut pp).expect("prover");
     prove_store_with(&mut p, &w.cols, &w.fx.table, trace, &w.planes, &mut pp).expect("prover");
     let narg = p.narg().to_vec();
     let mut pv = Pool::default();
     pv.push(tag::SPARTAN, verifier_spartan.clone());
-    let mut v = jt::jolt_verifier(STMT, &narg);
+    let mut v = jt::verifier(STMT, &narg);
     verify_shift_load_with(&mut v, &w.cols, w.n, &mut pv)?;
     verify_store_with(&mut v, &w.cols, w.n, &mut pv)?;
     v.finish()?;

@@ -16,7 +16,7 @@ impl PcsKey for Key {
 
 fn accepts(public: &PublicJ, key: &Key, narg: &[u8]) -> bool {
     let instance = e2e::instance(key, public).unwrap();
-    let mut v = jt::jolt_verifier(&instance, narg);
+    let mut v = jt::verifier(&instance, narg);
     frontend::verify(&mut v, public).is_ok() && v.finish().is_ok()
 }
 
@@ -35,7 +35,7 @@ fn bound<B: Pcs>() {
         setup: [3; 32],
     };
     let key = Key(parts.slots.pcs.clone(), id);
-    let mut p = jt::jolt_prover(&e2e::instance(&key, &parts.public()).unwrap());
+    let mut p = jt::prover(&e2e::instance(&key, &parts.public()).unwrap());
     frontend::prove(&mut p, &parts.public(), &parts.witness()).unwrap();
     let narg = p.narg();
     assert!(accepts(&parts.public(), &key, narg));

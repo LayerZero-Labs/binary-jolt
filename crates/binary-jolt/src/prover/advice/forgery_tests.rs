@@ -417,7 +417,7 @@ fn prove(case: &Case) -> std::result::Result<(Vec<u8>, Statement), AdviceError> 
     let g_log = trace_log(n_g);
     let mut g_committed = g.clone();
     g_committed.resize(1 << g_log, 0);
-    let ch = jt::jolt_prover(&statement_digest(trusted.as_ref(), d_u));
+    let ch = jt::prover(&statement_digest(trusted.as_ref(), d_u));
     let input = SlotInput::new(TRACE, Carriers::Borrowed(&g_committed));
     let piop_done = std::cell::Cell::new(false);
     let proved = seam::prove_slots::<HarnessPcs>(&keys.pk, ch, vec![input], pre, |p: &mut ProverChannel, preparations: Vec<Preparation<'_>>| {
@@ -508,7 +508,7 @@ fn verify_inner(st: &Statement, narg: &[u8]) -> Verdict {
     };
 
     let run = &st.run;
-    let ch = jt::jolt_verifier(&statement_digest(st.trusted.as_ref(), public.d_u), narg);
+    let ch = jt::verifier(&statement_digest(st.trusted.as_ref(), public.d_u), narg);
     let piop_done = std::cell::Cell::new(false);
     let piop = |v: &mut VerifierChannel<'_>| -> crate::pcs::Result<Vec<BitClaim>> {
         let r_k = v.challenges(L as usize);

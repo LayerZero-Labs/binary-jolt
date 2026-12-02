@@ -9,12 +9,8 @@
 //! This module adds:
 //! - [`Acc`]: unreduced sums of products (one reduction per sum, not per term);
 //! - eq tables and eq evaluations over F_p;
-//! - the transcript codec ([`FpProver`], [`FpVerifier`]): F_p messages travel as K words holding the
-//!   canonical residue (the verifier rejects a word ≥ p), and F_p challenges are K challenges
-//!   rejection-sampled into [0, p);
 //! - [`grind_bits_fp`], the proof-of-work rule for an F_p challenge site.
 
-use crate::protocol::{DrawField, Error, ProverTr, Result, VerifierTr, K};
 use jolt_algebra::{Field, Fp128ProductAccum, One, Ring, Unreduced, Zero};
 
 /// The zerocheck field F_p.
@@ -156,77 +152,6 @@ pub fn eq1(tau: Fp, r: Fp) -> Fp {
 /// The inverse of a nonzero element.
 pub fn inv(v: Fp) -> Option<Fp> {
     v.inverse()
-}
-
-#[inline]
-fn to_k(v: Fp) -> K {
-    K::from_raw(canon(v))
-}
-
-#[inline]
-fn from_k(k: K) -> Option<Fp> {
-    let raw = k.to_raw();
-    (raw < P).then(|| fp_u(raw))
-}
-
-/// Prover side of the F_p codec, on any K transcript.
-pub trait FpProver {
-    /// Send F_p elements: one 16-byte word each, the canonical residue.
-    fn send_fp(&mut self, v: &[Fp]);
-    /// One uniform F_p challenge: K challenges until one is below p (each K challenge is a uniform
-    /// 128-bit word, so the result is exactly uniform on F_p; a draw is rejected with probability
-    /// C/2^128 < 2^-96).
-    fn challenge_fp(&mut self) -> Fp;
-    /// n uniform F_p challenges from one squeeze of n K challenges, each rejected entry redrawn
-    /// alone, in order.
-    fn challenges_fp(&mut self, n: usize) -> Vec<Fp>;
-}
-
-impl<T: ProverTr + ?Sized> FpProver for T {
-    fn send_fp(&mut self, v: &[Fp]) {
-        let ks: Vec<K> = v.iter().map(|&x| to_k(x)).collect();
-        self.send(&ks);
-    }
-    fn challenge_fp(&mut self) -> Fp {
-        loop {
-            if let Some(v) = from_k(self.challenge()) {
-                return v;
-            }
-        }
-    }
-    fn challenges_fp(&mut self, n: usize) -> Vec<Fp> {
-        let ks = self.challenges(n);
-        ks.into_iter().map(|k| from_k(k).unwrap_or_else(|| self.challenge_fp())).collect()
-    }
-}
-
-/// Verifier side of the F_p codec.
-pub trait FpVerifier {
-    /// Read n F_p elements; a word ≥ p is a malformed proof.
-    fn recv_fp(&mut self, n: usize) -> Result<Vec<Fp>>;
-    fn challenge_fp(&mut self) -> Fp;
-    fn challenges_fp(&mut self, n: usize) -> Vec<Fp>;
-}
-
-impl<T: VerifierTr + ?Sized> FpVerifier for T {
-    fn recv_fp(&mut self, n: usize) -> Result<Vec<Fp>> {
-        self.recv(n)?.into_iter().map(|k| from_k(k).ok_or(Error::Decode("non-canonical F_p element"))).collect()
-    }
-    fn challenge_fp(&mut self) -> Fp {
-        loop {
-            self.observe_draw(DrawField::Fp, 1);
-            if let Some(v) = from_k(self.challenge()) {
-                return v;
-            }
-        }
-    }
-    fn challenges_fp(&mut self, n: usize) -> Vec<Fp> {
-        if n > 0 {
-            self.observe_draw(DrawField::Fp, n);
-        }
-        let ks = self.challenges(n);
-        ks.into_iter().map(|k| from_k(k).unwrap_or_else(|| self.challenge_fp())).collect()
-    }
 }
 
 /// Grinding bits for an F_p challenge site of interactive loss `loss`: the least b with

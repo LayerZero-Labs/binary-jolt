@@ -60,7 +60,7 @@
 //!
 //! # Fiat–Shamir sites
 //!
-//! Every challenge is uniform on F_p ([`field::FpProver`]); a site of loss L grinds
+//! Every challenge is uniform on F_p ([`crate::protocol::FpProver`]); a site of loss L grinds
 //! b = [`field::grind_bits_fp`](L): ⌈log2 L⌉, plus one when L is a power of two (p < 2^128).
 //! - β ‖ τ: loss ℓ + 1 (ℓ for τ: Σ_j eq(τ, j)·C(j) is a multilinear polynomial of degree ℓ in τ,
 //!   nonzero when some C(j) ≠ 0; 1 for β: independent coefficients, C(j*) = Σ β_i c_i(j*) vanishes
@@ -85,24 +85,7 @@ pub use prove::prove;
 pub use verify::verify;
 
 use crate::protocol::{ProverTr, Result, VerifierTr};
-use field::{FpProver, FpVerifier};
-
-/// Domain-separation labels: public constants absorbed by both sides (not part of the NARG string).
-pub trait Labeled {
-    fn label(&mut self, bytes: &[u8]);
-}
-
-impl<T: jolt_transcript::Transcript> Labeled for crate::protocol::jt::P<T> {
-    fn label(&mut self, bytes: &[u8]) {
-        self.0.append_bytes(bytes);
-    }
-}
-
-impl<T: jolt_transcript::Transcript> Labeled for crate::protocol::jt::V<T> {
-    fn label(&mut self, bytes: &[u8]) {
-        self.0.append_bytes(bytes);
-    }
-}
+use crate::protocol::{FpProver, FpVerifier};
 
 /// Protocol label; followed by design A's label and ℓ (u64 LE) in the same absorption.
 pub const LABEL: &[u8] = b"magnetar/fpcheck/v1";
