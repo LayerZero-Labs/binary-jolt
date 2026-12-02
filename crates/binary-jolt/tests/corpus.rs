@@ -17,6 +17,11 @@
 //! The driver's own tests prove a small in-tree guest and inject faults (a reference output or panic flag changed, the
 //! tracer not halting, a NARG byte flipped), each of which must turn the verified proof into a failure (review F1, F2).
 //!
+//! Record schema `i1-corpus/v4` (the next number is skipped: the repository reserves that label for protocol
+//! versions). From v2: the reference machine is Jolt's tracer, so `j2` is `tracer`,
+//! `i1.outputs_match_j2` and `i1.steps_match_j2` are `i1.outputs_match_tracer` and `i1.steps_match_tracer`, a failure at
+//! the reference is `stage: "tracer"`, and the trace digest fields (`i1.digest`, `i1.digest_match_j2`) are gone.
+//!
 //! Driving: `cargo test --release --test corpus -- --ignored --exact corpus`. Without CORPUS_MANIFEST it runs the
 //! committed corpus, Jolt's examples at the Jolt pin (`tests/fixtures/jolt-guests`, one directory per entry with its
 //! `fixture/`); CORPUS_MANIFEST names another (lines `name<TAB>guest dir<TAB>fixture dir or -`). CORPUS_OUT receives the
@@ -28,7 +33,7 @@
 //! (`cached_prove_ms`) and verified; their NARG strings must equal the first's.
 use binary_jolt::zkvm::jolt_eei::{Fixture, Program};
 use binary_jolt::pcs::{Akita, BackendId, KeyEnv, Lifetime, Pcs, Precommitment, Role, SlotSpec};
-use binary_jolt::pcs::{flock::DefaultFlock, hash::DefaultHash};
+use binary_jolt::pcs::{flock::DefaultFlock, hash::whir::{BinaryWhir, WhirProfile}, hash::{DefaultHash, PerRoleHash}, WhirRates};
 use binary_jolt::zkvm::prover::advice::{d_u_byte, trusted_slot_spec, AdvicePublic, TrustedAdvice};
 use binary_jolt::zkvm::prover::slots::PrecommitmentCache;
 use binary_jolt::zkvm::statement::trusted_advice_digest;
@@ -59,8 +64,8 @@ trait CorpusPcs: Pcs {
     fn issue(caches: &Self::Caches) -> Vec<Precommitment<Self>>;
 }
 
-impl CorpusPcs for DefaultHash {
-    type Caches = Vec<PrecommitmentCache<DefaultHash>>;
+impl<P: WhirProfile> CorpusPcs for BinaryWhir<P> {
+    type Caches = Vec<PrecommitmentCache<BinaryWhir<P>>>;
     fn set_residency(pk: &mut Self::ProverKey) -> Result<(), String> {
         if let Ok(mode) = std::env::var("CORPUS_WHIR_RESIDENCY") {
             pk.residency = mode.parse()?;
@@ -377,12 +382,15 @@ struct Faults {
     narg: bool,
 }
 
-/// Runs one corpus entry (see the module doc) under the default backend (`BINARY_JOLT_PCS`, binary WHIR when unset).
+/// Runs one corpus entry (see the module doc) under the default backend (`BINARY_JOLT_PCS`, binary WHIR when unset;
+/// binary WHIR under the rate set of `BINARY_JOLT_WHIR_RATES`).
 fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, scratch: &Path, faults: Faults) -> Value {
-    match binary_jolt::pcs::default_backend() {
-        Ok(BackendId::Akita) => drive_with::<Akita>(name, guest, fixture_dir, scratch, faults),
-        Ok(BackendId::BinaryWhir) => drive_with::<DefaultHash>(name, guest, fixture_dir, scratch, faults),
-        Ok(BackendId::Ligerito) => drive_with::<DefaultFlock>(name, guest, fixture_dir, scratch, faults),
+    let choice = binary_jolt::pcs::choose(None).and_then(|id| Ok((id, binary_jolt::pcs::whir_rates()?)));
+    match choice {
+        Ok((BackendId::Akita, _)) => drive_with::<Akita>(name, guest, fixture_dir, scratch, faults),
+        Ok((BackendId::BinaryWhir, WhirRates::Quarter)) => drive_with::<DefaultHash>(name, guest, fixture_dir, scratch, faults),
+        Ok((BackendId::BinaryWhir, WhirRates::PerRole)) => drive_with::<PerRoleHash>(name, guest, fixture_dir, scratch, faults),
+        Ok((BackendId::Ligerito, _)) => drive_with::<DefaultFlock>(name, guest, fixture_dir, scratch, faults),
         Err(e) => json!({"name": name, "i1": error("backend", e.to_string())}),
     }
 }
@@ -392,7 +400,7 @@ fn drive_with<B: CorpusPcs>(name: &str, guest: &Path, fixture_dir: Option<&Path>
     // I1-20's measurement hooks (with BINARY_JOLT_MEASURE): this entry's phases only (parts, keys, the proof).
     let _ = binary_jolt::runtime::measure::take();
     let elf = std::fs::read(guest.join("program.elf")).unwrap_or_default();
-    let mut doc = json!({"schema": "i1-corpus/v2", "name": name, "guest": guest.display().to_string(),
+    let mut doc = json!({"schema": "i1-corpus/v4", "name": name, "guest": guest.display().to_string(),
                          "fixture": fixture_dir.map(|f| f.display().to_string()), "elf_sha256": sha(&elf),
                          "backend": format!("{:?}", B::ID)});
     let program = match Program::read(guest) {
@@ -663,7 +671,7 @@ fn corpus() {
         let name = name.as_str();
         let doc = std::panic::catch_unwind(|| drive(name, &guest, fixture.as_deref(), &scratch, Faults::default())).unwrap_or_else(|e| {
             let msg = e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string()));
-            json!({"schema": "i1-corpus/v2", "name": name, "i1": {"verdict": "failed", "stage": "crash", "why": msg}})
+            json!({"schema": "i1-corpus/v4", "name": name, "i1": {"verdict": "failed", "stage": "crash", "why": msg}})
         });
         writeln!(f, "{doc}").unwrap();
         f.flush().unwrap();

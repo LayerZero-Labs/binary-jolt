@@ -3,7 +3,8 @@
 //! - Jolt's tracer at the pin (`jolt_eei::reference`), and
 //! - J4x: the honest run (`prover::honest::run_with`: least n, L, ℓ, ℓ′, d_U, the outputs and p) and the Jolt
 //!   executor (`prover::exec::stream_to_halt`) in lockstep with the tracer, which steps once per Jolt instruction
-//!   boundary; the PC, x1..x39 and the stored doublewords must agree at every boundary;
+//!   boundary (`testkit::lockstep`); the PC, x1..x39, the set of stored doublewords and their values, and the advice
+//!   tape cursor must agree at every boundary;
 //!
 //! and reports one JSON object: the tracer's verdict (halts, faults at a PC, refused), the Jolt verdict (proves at the
 //! least admitted parameters; refused with its J14 row; unsatisfiable at a PC with the stopping constraint), the
@@ -13,6 +14,11 @@
 //! every provider lands) with J4d's and J4g's providers (J4H_TABLE=j4b1, the default), or the test kit's
 //! (`testkit::honest::compile` over the runtime image's text with Jolt's sweep starts, J4H_TABLE=kit). Both are built
 //! and compared row by row on every entry (`tables`).
+//!
+//! Record schema `j4h-corpus/v2`. From v1: the reference machine is Jolt's tracer, so `j2` is `tracer` (also in
+//! `first_divergence`, whose `field` may now be `stored addresses` or `advice tape cursor`); the tracer's report
+//! carries its fault message instead of a fault class, and the N8/N9 inline-call counters of the retired J2 machine
+//! are gone.
 //!
 //! Driving: `cargo test --release --test j4h_corpus -- --ignored --exact corpus` with J4H_MANIFEST (lines
 //! `name<TAB>guest dir<TAB>fixture dir or -`) and J4H_OUT (JSON lines, appended and flushed per entry); options
@@ -26,6 +32,7 @@ use binary_jolt::subprotocols::router::rows::FetchTable;
 use binary_jolt::zkvm::prover::advice_source::HonestHost;
 use binary_jolt::zkvm::prover::testkit::honest::IntervalRegions;
 use binary_jolt::zkvm::prover::exec::{stream_to_halt, MachineJ, CODE_BASE};
+use binary_jolt::zkvm::prover::testkit::lockstep::{Lockstep, Mismatch};
 use binary_jolt::zkvm::prover::honest::{choose_d_u, choose_l_ram, choose_n, entry_ram, run_with, Setup};
 use binary_jolt::zkvm::prover::params::{ElfBytes, ProgramMode, ProgramRecord, Refusal};
 use binary_jolt::zkvm::prover::table::place::Unprovided;
@@ -125,7 +132,7 @@ fn table_of(program: &Program) -> Result<TableFx, String> {
 fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, o: &Opts) -> Value {
     let t0 = Instant::now();
     let elf = std::fs::read(guest.join("program.elf")).unwrap_or_default();
-    let mut doc = json!({"schema": "j4h-corpus/v1", "name": name, "guest": guest.display().to_string(),
+    let mut doc = json!({"schema": "j4h-corpus/v2", "name": name, "guest": guest.display().to_string(),
                          "fixture": fixture_dir.map(|f| f.display().to_string()), "elf_sha256": sha(&elf)});
     let refused = |doc: &mut Value, row: &str, why: String| {
         doc["kind1"] = json!({"verdict": "refused", "row": row, "why": why});
@@ -237,33 +244,23 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, o: &Opts) -> Valu
     // The lockstep run streams its cycles (no cap but n_max): the statistics the honest parameters need are kept.
     let t_max = 1usize << o.n_max;
     let (mut m_cycles, mut max_k, mut panic_store) = (0usize, None::<u64>, false);
+    let check = Lockstep::new(tracer, m.ram.io_start());
     let lock = stream_to_halt(&mut m, table, &regions_p1, &mut host, panic_k, t_max, |mj, bd| {
         if divergence.is_some() || tracer_fault.is_some() {
             return;
         }
-        let pc_a = CODE_BASE + bd.pc_f;
-        let stores = match tracer.step() {
-            Ok(stores) => stores,
-            Err(f) => {
-                tracer_fault = Some(f);
-                return;
+        match check.boundary(mj, bd) {
+            Err(Mismatch::Fault(f)) => tracer_fault = Some(f),
+            verdict => {
+                boundaries += 1;
+                if let Err(Mismatch::Divergence(d)) = verdict {
+                    divergence = Some(json!({"boundary": boundaries, "instruction_pc": format!("{:#x}", d.instruction_pc),
+                                             "field": d.field, "tracer": d.tracer, "kind1": d.executor}));
+                }
             }
-        };
-        boundaries += 1;
-        let (x, y) = (tracer.registers(), mj.registers());
-        let field = if tracer.pc() != CODE_BASE + mj.pc_f {
-            Some(("pc", format!("{:#x}", tracer.pc()), format!("{:#x}", CODE_BASE + mj.pc_f)))
-        } else if let Some(r) = (0..39).find(|&r| x[r] != y[r]) {
-            Some(("register", format!("x{} = {:#x}", r + 1, x[r]), format!("x{} = {:#x}", r + 1, y[r])))
-        } else if let Some((a, v)) = stores.into_iter().find(|&(a, v)| mj.ram.index(a).map(|k| mj.ram.get(k)) != Some(v)) {
-            Some(("memory", format!("{a:#x} = {v:#x}"), format!("{:?}", mj.ram.index(a).map(|k| mj.ram.get(k)))))
-        } else {
-            None
-        };
-        if let Some((what, a, b)) = field {
-            divergence = Some(json!({"boundary": boundaries, "instruction_pc": format!("{pc_a:#x}"), "field": what, "tracer": a, "kind1": b}));
         }
     }, |c| {
+        check.record(&c);
         m_cycles += (c.mop != 0) as usize;
         if c.memory_access {
             max_k = max_k.max(Some(c.ramaddr));
@@ -271,6 +268,7 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, o: &Opts) -> Valu
         }
     });
     let lock_secs = t2.elapsed().as_secs_f64();
+    let mut tracer = check.into_tracer();
     let agree_so_far = divergence.is_none();
     let mut prover = json!({});
     match &lock {
@@ -411,7 +409,7 @@ fn corpus() {
         let fixture = (fx != "-").then(|| Path::new(fx));
         let doc = std::panic::catch_unwind(|| drive(name, guest, fixture, &o)).unwrap_or_else(|e| {
             let msg = e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string()));
-            json!({"schema": "j4h-corpus/v1", "name": name, "crash": msg})
+            json!({"schema": "j4h-corpus/v2", "name": name, "crash": msg})
         });
         writeln!(f, "{doc}").unwrap();
         f.flush().unwrap();
