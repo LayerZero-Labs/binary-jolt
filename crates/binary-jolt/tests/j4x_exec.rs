@@ -9,8 +9,8 @@ use binary_jolt::jolt_eei::layout::ADVICE_WRITE_CALL_ID;
 use binary_jolt::jolt_eei::reference::{minimal_elf, Reference};
 use binary_jolt::jolt_eei::{Device, Fixture};
 use binary_jolt::protocol::TestRng;
-use binary_jolt::prover::advice_source::{HonestHost, QueueAdvice};
-use binary_jolt::prover::exec::{run, Host, MachineJ, RunJ, Stop, Unsat, CODE_BASE};
+use binary_jolt::prover::advice_source::HonestHost;
+use binary_jolt::prover::exec::{run, MachineJ, RunJ, Stop, Unsat, CODE_BASE};
 use binary_jolt::prover::testkit::honest::ProgramFx;
 use binary_jolt::prover::trace::TraceJ;
 use binary_jolt::prover::RAM_START;
@@ -117,7 +117,7 @@ fn verdicts(body: &[u32], t: usize, device: Device) -> (Unsat, Option<u64>) {
     let fx = ProgramFx::new(program(body), config(), device, false, &provs);
     let mut reference = tracer(&fx, Vec::new());
     let mut m = MachineJ::new(0, fx.table.w_pc(), fx.ram());
-    let k1: Stop = run(&mut m, &fx.table, &fx.regions, &mut QueueAdvice::default(), None, t, |_, _| {}).expect_err("unsatisfiable");
+    let k1: Stop = run(&mut m, &fx.table, &fx.regions, &mut HonestHost::new(RAM_START, fx.bytes(), vec![]), None, t, |_, _| {}).expect_err("unsatisfiable");
     // The tracer step by step: the PCs it executes, then where it faults.
     let mut seen = std::collections::BTreeSet::new();
     let mut fault = None;
@@ -314,24 +314,12 @@ fn panic_runs_match_the_tracer() {
 
 /// A host that supplies arbitrary words for every ADVICE row (all zeros, or random): a call the tracer aborts must
 /// be refuted by the template's own rows whatever the advice (review m4).
-struct AnyAdvice(Option<TestRng>, std::collections::VecDeque<u64>);
-
-impl binary_jolt::prover::advice_source::AdviceSource for AnyAdvice {
-    fn next(&mut self, _: u64, _: usize) -> Result<u64, binary_jolt::prover::advice_source::AdviceError> {
-        Ok(self.1.pop_front().unwrap_or(0))
-    }
-}
-
-impl Host for AnyAdvice {
-    fn begin(&mut self, _: &MachineJ, _: u64) -> Result<(), binary_jolt::prover::advice_source::AdviceError> {
-        self.1.clear();
-        let words: Vec<u64> = match &mut self.0 {
-            Some(rng) => (0..64).map(|_| rng.next_u64()).collect(),
-            None => vec![0; 64],
-        };
-        self.1.extend(words);
-        Ok(())
-    }
+fn any_advice(fx: &ProgramFx, seed: Option<u64>) -> HonestHost {
+    let mut rng = seed.map(TestRng);
+    HonestHost::new(RAM_START, fx.bytes(), vec![]).with_forged_advice(move || match &mut rng {
+        Some(rng) => (0..64).map(|_| rng.next_u64()).collect(),
+        None => vec![0; 64],
+    })
 }
 
 #[test]
@@ -365,7 +353,7 @@ fn aborting_inlines_are_refuted_by_their_rows() {
         }
         assert!(fault.is_some(), "{what}: the tracer aborts the inline");
         for seed in [None, Some(1u64), Some(2), Some(3), Some(4)] {
-            let mut host = AnyAdvice(seed.map(TestRng), Default::default());
+            let mut host = any_advice(&fx, seed);
             let mut m = MachineJ::new(0, fx.table.w_pc(), fx.ram());
             let k1 = run(&mut m, &fx.table, &fx.regions, &mut host, None, 1 << 13, |_, _| {}).expect_err("unsatisfiable");
             assert_eq!(Some(k1.pc_a), fault, "{what}, advice {seed:?}: the refusal is at the call");
@@ -386,7 +374,7 @@ fn a_row_writing_cell_0_is_refused() {
     assert_eq!(row.mode, 1 << kmode::ADD);
     row.wd = 0;
     let mut m = MachineJ::new(0, fx.table.w_pc(), fx.ram());
-    let k1 = run(&mut m, &fx.table, &fx.regions, &mut QueueAdvice::default(), None, 1 << 9, |_, _| {}).expect_err("refused");
+    let k1 = run(&mut m, &fx.table, &fx.regions, &mut HonestHost::new(RAM_START, fx.bytes(), vec![]), None, 1 << 9, |_, _| {}).expect_err("refused");
     assert_eq!(k1.unsat, Unsat::WriteX0 { pc_f: 16 });
     assert_eq!(k1.pc_a, RAM_START + 16);
 }

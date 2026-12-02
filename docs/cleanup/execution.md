@@ -10,7 +10,9 @@ the execution tests (`jolt_exec`, `j4x_exec`, `j4x_run`, `j4x_honest`, `exec_rev
 `fs_census_jolt`, `j4h_limits`). The corpus drivers `tests/corpus.rs` and `tests/j4h_corpus.rs` used the deleted
 machine as their reference and were ported too.
 
-LOC (the files above, `find … -name '*.rs' | xargs wc -l`): **14 658 → 11 448** (−3 210). including the corpus drivers, the other areas' call sites and the specs: see the commit stats in section 3.
+LOC (the files above plus `prover/advice_source.rs`, `find … -name '*.rs' | xargs wc -l`): **14 898 → 9 685**
+(−5 213). First round (machine): −3 210; second round (inlines, advice, `Host`): about −2 000 Rust lines, plus the
+21 900-line `src/inlines/templates-44a878f0.rows` data file only the deleted interpreter read.
 
 ## 2. Jolt comparison
 
@@ -24,7 +26,8 @@ LOC (the files above, `find … -name '*.rs' | xargs wc -l`): **14 658 → 11 44
 | `jolt_eei::image` (ELF admission + runtime image) | `jolt-program` `decode_elf`, `tracer::emulator::setup_program` | **kept**, dead parts deleted | The table builder needs Jolt's *admission* sweep starts and section-order image, which `jolt-program` at the pin does not expose as a reusable value (it builds bytecode directly). Deleted the four functions only the CLI used (`admission_byte_map`, `byte_map`, `code_words`, `segment_mismatches`) and the PT_LOAD parser `exec/elf.rs` they needed. |
 | `jolt_eei::layout` | `common::jolt_device::MemoryLayout` | **kept** (already delegates to Jolt) | Checked constructor over Jolt's layout; `MemError` (machine-only) deleted; the advice-write range check moved here from the machine. |
 | `jolt_eei::decode`, `jolt_eei::ext` | `tracer::instruction::Instruction::decode` | **kept** | Used by the table builder and templates to classify words without running the tracer. |
-| `inlines/` (pure inline semantics and advice) | `jolt-inlines/*` sequence builders and advice closures | **kept** (see 4.2) | Still the advice source of untraced `MachineJ` runs (`HonestHost::begin`) and the oracle of `tests/j4d_inlines.rs`. |
+| `inlines/` (pure re-implementation of 14 inline kinds, their advice, 256-bit arithmetic, an inline-template interpreter; 1 986 lines + a 21 900-line row file) | `tracer` (`Emulator::tick` on the inline word) and `InlineRegistration::build_advice` of the linked `jolt-inlines-*` crates | **imported (deleted ours)** | `tests/j4d_inlines.rs` now runs each call on the tracer (state set through `Reference::cpu()`), taking its RAM and `VirtualAdvice` words; untraced `MachineJ` runs call Jolt's own advice builders (`find_inline_registration(..).build_advice` over the machine's registers and window RAM), which also covers the 13 kinds ours never implemented. The D6 Grumpkin non-termination check in `guest_trace` keeps two moduli constants and uses `glv::divrem`. |
+| `prover::exec::Host` trait, `AdviceSource` trait, `QueueAdvice`, `NoAdvice` | — | **collapsed** into `HonestHost` | One concrete host: `begin(m, pc_f, traced)`, `next`, `panic_stored`. The only other behaviour tests needed (arbitrary advice for refutation tests) is `HonestHost::with_forged_advice`. The executor takes `&mut HonestHost` instead of `&mut dyn Host`. |
 | `prover/templates/` (Magnetar templates) | `jolt-program/src/expand/*` | **kept** | Templates are Magnetar row programs over 128 binary-field cells with Magnetar's modes; Jolt's sequences are the reference they are checked against (`j4g_traps`, `j4d_inlines`, `guest_trace`'s `Origin::Jolt` mapping). |
 | `bin/jolt_trusted_advice` | — | **kept** | Provider tool with its own test (`j4c_precommit`). |
 
@@ -81,32 +84,37 @@ nothing new in touched code (the pre-existing complex-type and doc-indent lints 
 updated. `tools/jolt-examples/limits.tsv`: `EEI_KIND` renamed `JOLT_EEI_ID` and `TRACE_BUFFER_BYTES` added (the
 whitelist test failed on the baseline already).
 
+**Second round (proposals 1 to 3): the tracer as the inline oracle, Jolt's advice builders, one host.**
+
+- `tests/j4d_inlines.rs`: `call()` and `glv_honest()` run the inline word on the tracer (`[inline, j .]`, registers
+  x1..x31 and the operand RAM set through `Reference::cpu()`, stack-resident operands) and compare the template
+  interpreter's RAM, registers and advice consumption with the tracer's; a tracer panic must be an unsatisfiable
+  sequence. Thresholds unchanged (honest calls: > 1 000 matched, > 20 faults; strict edges: > 300 / > 100), all pass.
+  `Reference::advice()` returns the last step's `VirtualAdvice` words.
+- `prover/advice_source.rs`: untraced runs take inline advice from `InlineRegistration::build_advice` (a
+  `MachineView` implements Jolt's `InlineAdviceContext`; a builder panic is an `AdviceError`). `Host`,
+  `AdviceSource`, `QueueAdvice`, `NoAdvice` and `WindowView` deleted; `HonestHost::{begin, next, panic_stored}` are
+  inherent; `with_forged_advice` replaces the test-only `AnyAdvice` host in `j4x_exec`.
+- `src/inlines/` deleted (all of it); `guest_trace`'s D6 check uses `GRUMPKIN_Q`/`GRUMPKIN_R` (whitelisted in
+  `limits.tsv`) and `glv::divrem`.
+- Specs J11/J12 and `docs/third-party-provenance.md` no longer cite the deleted modules.
+
+Evidence: the six digests are again identical to the baseline (whir 0f5fb820…, flock b643ec9a…, akita 5c1c0d2c…,
+frontend b8f2b7de…, sha2-chain dc4f662b…, muldiv 0424171e…). sha2-chain `witness_ms`, 5 reps, interleaved twice:
+baseline 420/587/835/788/537 and 432/332/429/324/292 (medians 587, 332); branch 504/384/319/313/426 and
+309/587/455/312/331 (medians 384, 331). The prover path is traced, so it never calls the advice builders; the
+remaining change on it is static dispatch to `HonestHost`. `guest_trace`'s
+`adapted_witness_matches_each_reference_cycle` (untraced run with Jolt's builders against the traced run, cycle for
+cycle, on muldiv, sha2-ex, advice-demo and secp256k1-ecdsa-verify) and every test listed above pass.
+
 ## 4. Proposed, not done
 
-1. **Make the tracer the oracle of `tests/j4d_inlines.rs` and delete the inline re-implementation.** `inlines::{effect,
-   execute, execute_word, Effect, Access, RegisterUse, JoltCost}`, `inlines/template.rs`, `sha256.rs`, `blake2b.rs`,
-   `blake3.rs` and `keccak.rs` (≈ 980 lines) are used only by that test now. Plan: extend `Reference` with the last
-   instruction's cycles (for the `VirtualAdvice` words); in `call()` build `[inline word, j .]` with `minimal_elf`,
-   set registers through `Reference::cpu().x` and RAM through `cpu().mmu.memory.write_doubleword` as `j4g_traps` does
-   (move the test's RAM window above the code doubleword, e.g. `RAM_LO = RAM_START + 0x1000`, and use a heap of
-   ≥ 1 MiB), take the tracer's stores and advice words, and compare as today; a tracer panic replaces `Err(f)`. Risk:
-   low (test-only); the D6 Grumpkin pre-check in `guest_trace` keeps `bignum` and `advice::GRUMPKIN_*`.
-2. **Take inline advice from Jolt in untraced runs too, then delete `inlines/advice.rs`, `secp256k1.rs` and most of
-   `bignum.rs` (≈ 800 lines).** Untraced `MachineJ` runs (tests, `honest::run_with`, `run_streamed`) compute advice
-   with `advice::for_word`. Either call the advice closures of the pinned `jolt-inlines-*` crates (the registry
-   `jolt-inlines-fixtures` already links), or give untraced runs an advice-only `GuestTrace` (operands and writes
-   computed by `MachineJ`, only `VirtualAdvice` words and tape appends from the tracer), which keeps the
-   lockstep's independence. Verify with `j4x_exec`'s inline tests and `guest_trace`'s
-   `adapted_witness_matches_each_reference_cycle`; digests are unaffected (the prover path is already traced).
-3. **Collapse `Host` into `HonestHost`.** After 2, `Host::begin` and `begin_traced` differ only in where the advice
-   comes from; the `AnyAdvice` test host is the only other implementor. One concrete host with an injectable advice
-   queue removes the trait, `QueueAdvice` and a dynamic dispatch per guest row (≈ 80 lines, small `witness_ms` gain).
-4. **Delete `rom::Rom::jolt` (other area).** Its only callers were the deleted machine and tests; `rom::jolt_row`
+1. **Delete `rom::Rom::jolt` (other area; the coordinator handles it at merge).** Its only callers were the deleted machine and tests; `rom::jolt_row`
    stays (the table compiler uses it).
-5. **Rename `exec.rs`.** After this cleanup it holds only `Col` and the shift/load/store routers; `trace_col.rs` (or
+2. **Rename `exec.rs`.** After this cleanup it holds only `Col` and the shift/load/store routers; `trace_col.rs` (or
    moving the routers next to `router/` and `Col` next to `prover::trace`) would match its content. Pure move,
    touches the router area's imports (6 files).
-6. **Keep `MachineJ` and `jolt_eei::image`.** Deriving Magnetar's rows directly from Jolt's `Cycle`s would need a
+3. **Keep `MachineJ` and `jolt_eei::image`.** Deriving Magnetar's rows directly from Jolt's `Cycle`s would need a
    per-template map from Jolt's virtual-sequence rows to Magnetar rows for every template (the `Origin::Jolt` map
    exists only for inlines) plus the window-RAM and J6.3 checks `MachineJ` performs; it would not shorten the code.
    `jolt-program` at the pin builds bytecode from `decode_elf` but does not expose the admission sweep and section-
@@ -126,6 +134,10 @@ Call-site updates in other areas (mechanical, required by the API change):
   for `DeviceView::default()`, two-argument `on_boundary`.
 - `tests/corpus.rs`, `tests/j4h_corpus.rs`: ported to `jolt_eei::reference` (JSON keys renamed as above).
 - `tools/jolt-examples/limits.tsv`: two entries (pre-existing failure).
+
+Second round: `src/lib.rs` (the `inlines` module line), `tools/jolt-examples/limits.tsv` (two Grumpkin moduli),
+`tools/jolt-inlines/jolt-rows/src/glv.rs` (a doc comment), `docs/third-party-provenance.md` (three rows now say
+removed).
 
 Suggestions: the `rom` area can drop `Rom::jolt` (item 4); `docs/security/sections/delta-jolt-eei.tex` still
 describes the J2 machine (LaTeX left untouched per the brief).

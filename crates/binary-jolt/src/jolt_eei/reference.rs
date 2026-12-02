@@ -99,6 +99,17 @@ impl Reference {
             .collect())
     }
 
+    /// The `VirtualAdvice` words of the last step, in order.
+    pub fn advice(&self) -> Vec<u64> {
+        self.cycles
+            .iter()
+            .filter_map(|c| match c {
+                Cycle::VirtualAdvice(c) => Some(c.instruction.advice),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// Runs to the halt or until `max_steps` instructions have run. Returns whether the tracer halted.
     pub fn run(&mut self, max_steps: u64) -> Result<bool, Fault> {
         while !self.halted() {

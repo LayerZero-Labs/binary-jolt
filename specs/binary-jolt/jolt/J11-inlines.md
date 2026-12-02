@@ -8,9 +8,8 @@ in [J12](J12-virtual.md) and used here.
 tracer at the pin executing the inline (`jolt:tracer/src/instruction/inline.rs`, `INLINE::trace`: Jolt's materialized
 row sequence plus its runtime advice). A call on which the tracer panics is unsatisfiable, and no result the tracer
 never writes is provable, with one exception: the stored words of the four SDK-checked advice-only
-kinds (J11.6, deviations D1-D6; J2.2 "The one deviation"). J2's `crates/binary-jolt/src/inlines/` is the executable
-semantics of 14 of the kinds (checked by a differential against the tracer). `tools/jolt-inlines/` (J11.8) checks this section against the tracer for all
-27 kinds.
+kinds (J11.6, deviations D1-D6; J2.2 "The one deviation"). The tracer is the executable semantics: `tests/j4d_inlines.rs` runs 14 of the kinds
+on it against the templates, and `tools/jolt-inlines/` (J11.8) checks this section against the tracer for all 27 kinds.
 
 **Overview.** Inline words (custom-0 0x0B) of the kinds Jolt registers at the pin become row
 sequences in the code table, one per call site. A site's sequence is built from its kind's **template**: Jolt's own
@@ -369,10 +368,9 @@ The proof composes three lemmas.
 | P256_FAKE_GLV_ADV's host function: the point is not on the curve (`Affine::new`) | **not refuted**: deviation D5 (J11.6) |
 | an unregistered key | non-live row (J11.1) |
 
-**Honest prover.** The advice words are the tracer's: Jolt's `build_advice` at the pin. J2's `inlines::effect`
-reproduces them, in Jolt's order (`Effect::advice`), for the 14 kinds it implements (tested by the differential
-above). The implementation computes them for the other kinds with advice rows (the P-256 kinds and the four
-SDK-checked kinds: Jolt's host functions at the pin), and the GLV check's own advice (J11.6: β1, ρ1, β2, ρ2);
+**Honest prover.** The advice words are the tracer's: Jolt's `build_advice` at the pin, for every kind (the traced
+run reads them from the tracer's `VirtualAdvice` rows; an untraced run calls the registration's `build_advice` on the
+machine's state), and the GLV check's own advice (J11.6: β1, ρ1, β2, ρ2);
 BIGINT256_MUL and the NTT kinds have no advice rows.
 
 ## J11.6 Advice-only kinds
@@ -388,8 +386,8 @@ memory the rows never read. They are handled as follows:
    it is the one deviation of J2.2, listed exactly below.
 
 **SECP256K1_GLVR_ADV: the pinning check** (`tools/jolt-inlines/jolt-rows/src/glv.rs`; 1,039 rows per call against
-Jolt's 13). Jolt's host function (`jolt:jolt-inlines/secp256k1/src/glv.rs` `decompose_scalar`; J2's
-`inlines::secp256k1::glv_decompose`) stores (sign(k1), |k1| low, |k1| high, sign(k2), |k2| low, |k2| high), where:
+Jolt's 13). Jolt's host function (`jolt:jolt-inlines/secp256k1/src/glv.rs` `decompose_scalar`)
+stores (sign(k1), |k1| low, |k1| high, sign(k2), |k2| low, |k2| high), where:
 - k' = k mod n;
 - β_c = div + [2·rem > n] for k'·c = div·n + rem, which equals ⌊(2k'c + n - 1)/(2n)⌋, for c ∈ {A1, B1};
 - k1 = k' - β1·A1 - β2·A2 and k2 = β1·B1 - β2·A1, with sign word 1 iff the value is negative.
@@ -434,7 +432,7 @@ cannot read is unsatisfiable (R5). The stored words W can differ from the tracer
 | D3 | GRUMPKIN_GLVR_ADV (6 words, as secp256k1's) | any 6 words | Jolt's GLV decomposition of k (`grumpkin/src/glv.rs`) | sign words ∈ {0, 1}, canonical magnitude limbs, ±k1 ± λ·k2 ≡ k (`grumpkin/src/sdk.rs:539-565`). **Every other GLV-lattice point** with magnitudes < 2^128 is accepted, and so is a negative zero. |
 | D4 | P256_FAKE_GLV_ADV (14 words: R.x, R.y, a, sign(a), b, sign(b)) | any 14 words | R = s·P (canonical affine coordinates) and Jolt's half-GCD (a, b) with b·s ≡ a mod n (`p256/src/sequence_builder.rs` `FakeGlvAdvBuilder::advice`, `p256/src/fake_glv.rs`) | `verify_ecdsa_inner` (`p256/src/sdk.rs:844-940`; its only caller is `ecdsa_verify`) checks R canonical and on the curve, b ≠ 0, b·u ≡ a mod n and a·P - b·R = O. So R = W_T's R, but **(a, b) can be any solution with \|a\|, \|b\| < 2^128**: always (-a, -b), and other short vectors of the lattice {(a, b) : a ≡ b·u}. |
 | D5 | P256_FAKE_GLV_ADV | any 14 words | none: the tracer aborts when the point P read from rs2 is not on the curve (`ark_secp256r1::Affine::new` asserts) | `ecdsa_verify` checks Q on the curve (and canonical) before the call, and G is on the curve, so through the SDK this case never arises. |
-| D6 | GRUMPKIN_DIVQ_ADV, DIVR_ADV with a raw divisor b = k·m, k ≥ 1 (the Montgomery limbs rs2 points at are a nonzero multiple of the modulus) | any 4 words | none: the tracer **does not terminate**: the advice builder inverts `Fq::new_unchecked(b)`, whose representation is not zero, and its binary inversion halves v = 0 forever (`grumpkin/src/sequence_builder.rs` `GrumpkinDivAdv::advice`); J2 refuses the run at once with `Invalid::NonTerminating` (`inlines/bignum.rs` `inverse`) | unreachable through the SDK's constructors, arithmetic and deserialization, which give canonical limbs (`from_u64_arr` and ark-ff's deserializer go through `from_bigint`, `grumpkin/src/sdk.rs:257-261`); reachable by wrapping a non-canonical arkworks element (`Fp::new_unchecked`, or its public representation) in `GrumpkinField::new` (`sdk.rs:249`) and calling `div`, whose zero test compares the representation (`sdk.rs:353-358`), or `div_assume_nonzero`; and by a hand-written call (D2). Where the SDK's check runs after the call (`sdk.rs:324-347`), it accepts exactly a = 0 (all four limbs of the dividend zero) with any canonical c, and spoils for every other a: arkworks' Montgomery product of b = k·m with a canonical c is exactly 0 (every intermediate of the CIOS is a multiple of m at most k·m < 2^256, the last one is < 2m), and the check compares limbs. |
+| D6 | GRUMPKIN_DIVQ_ADV, DIVR_ADV with a raw divisor b = k·m, k ≥ 1 (the Montgomery limbs rs2 points at are a nonzero multiple of the modulus) | any 4 words | none: the tracer **does not terminate**: the advice builder inverts `Fq::new_unchecked(b)`, whose representation is not zero, and its binary inversion halves v = 0 forever (`grumpkin/src/sequence_builder.rs` `GrumpkinDivAdv::advice`); the honest prover refuses the run before tracing it (`prover::guest_trace`'s D6 check) | unreachable through the SDK's constructors, arithmetic and deserialization, which give canonical limbs (`from_u64_arr` and ark-ff's deserializer go through `from_bigint`, `grumpkin/src/sdk.rs:257-261`); reachable by wrapping a non-canonical arkworks element (`Fp::new_unchecked`, or its public representation) in `GrumpkinField::new` (`sdk.rs:249`) and calling `div`, whose zero test compares the representation (`sdk.rs:353-358`), or `div_assume_nonzero`; and by a hand-written call (D2). Where the SDK's check runs after the call (`sdk.rs:324-347`), it accepts exactly a = 0 (all four limbs of the dividend zero) with any canonical c, and spoils for every other a: arkworks' Montgomery product of b = k·m with a canonical c is exactly 0 (every intermediate of the CIOS is a multiple of m at most k·m < 2^256, the last one is < 2m), and the check compares limbs. |
 | D2 | all four | any words | W_T | a guest that executes the inline word **without** the SDK's check afterwards can prove any stored words |
 
 The SDK's checks are hard: a failing check reaches `spoil_proof`, a hard constraint (J12.2). So for a guest whose

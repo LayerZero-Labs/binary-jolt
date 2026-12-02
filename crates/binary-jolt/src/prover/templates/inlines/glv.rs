@@ -1,7 +1,7 @@
 //! The exact pinning check of SECP256K1_GLVR_ADV (specs/binary-jolt/jolt/J11-inlines.md J11.6), and its honest advice.
 //!
-//! Jolt's host function (`jolt:jolt-inlines/secp256k1/src/glv.rs` `decompose_scalar`;
-//! `inlines::secp256k1::glv_decompose`) stores (sign(k1), |k1| lo, hi, sign(k2), |k2| lo, hi) for k' = k mod n,
+//! Jolt's host function (`jolt:jolt-inlines/secp256k1/src/glv.rs` `decompose_scalar`)
+//! stores (sign(k1), |k1| lo, hi, sign(k2), |k2| lo, hi) for k' = k mod n,
 //! β_c = div + [2·rem > n] = ⌊(2k'c + n - 1)/(2n)⌋ (c ∈ {A1, B1}), k1 = k' - β1·A1 - β2·A2, k2 = β1·B1 - β2·A1.
 //! The check: k is loaded before the template's stores (rs3 may alias rs1); each stored word is copied; k' = k -
 //! n·[k >= n]; advice β1, ρ1, β2, ρ2; (2c)·k' + (n - 1) = (2n)·β_c + ρ_c as 8-limb integers with ρ_c < 2n; k1, k2

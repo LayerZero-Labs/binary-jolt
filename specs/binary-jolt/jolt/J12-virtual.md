@@ -129,8 +129,7 @@ scalar field "R"), the modulus m is one of four primes, each > 2^255:
 
 a, b are the raw 256-bit little-endian words at rs1, rs2, and c is stored at rs3. The tracer computes the advice with
 the shared host functions `mulq_quotient_advice` and `mulq_division_advice` (`jolt-inlines/sdk`; secp256k1 and P-256
-call them with their moduli). J2's `inlines::secp256k1::{mul, div}` is the executable semantics for secp256k1; P-256
-is the same with its moduli. The semantics:
+call them with their moduli). The semantics:
 - **MUL / SQUARE** (b := a): c = a·b mod m. Abort iff ⌊a·b/m⌋ ≥ 2^256 (the quotient advice does not fit).
 - **DIV**: abort iff b ≡ 0 mod m (0/0 included: the inversion panics), or a ≥ m (the honest advice fails Jolt's
   `VirtualAssertEQ`). Otherwise c = a·b^(-1) mod m.

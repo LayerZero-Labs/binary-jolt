@@ -178,3 +178,5 @@ const	src/prover/advice/forgery_tests.rs	SLOT_MOSAIC	"slot Mosaic final check"	t
 const	src/prover/advice/forgery_tests.rs	OPENING	"the PCS opening"	test	J7.5 and J10.4 advice forgery harness
 const	src/prover/templates/mod.rs	STANDARD_PROVIDERS	&[&inlines::Inlines,&virt::Virtual,&system::System,&traps::Traps,&atomic::Atomics]	impl	J9.2 guest code table template providers
 const	src/prover/guest_trace.rs	TRACE_BUFFER_BYTES	64*1024	impl	buffer size of the temporary guest-trace file; no protocol meaning
+const	src/prover/guest_trace.rs	GRUMPKIN_Q	[0x43E1_F593_F000_0001,0x2833_E848_79B9_7091,0xB850_45B6_8181_585D,0x3064_4E72_E131_A029]	data	Grumpkin base field modulus (BN254 r) for the D6 non-termination check, J11.6
+const	src/prover/guest_trace.rs	GRUMPKIN_R	[0x3C20_8C16_D87C_FD47,0x9781_6A91_6871_CA8D,0xB850_45B6_8181_585D,0x3064_4E72_E131_A029]	data	Grumpkin scalar field modulus (BN254 q) for the D6 non-termination check, J11.6

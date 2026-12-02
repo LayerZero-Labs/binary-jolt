@@ -6,7 +6,6 @@ pub mod columns;
 pub mod eq;
 pub mod exec;
 pub mod fpcheck;
-pub mod inlines;
 pub mod jolt_eei;
 pub mod mosaic;
 pub mod mtable;

@@ -212,7 +212,7 @@ impl InlineTemplate {
     }
 
     /// Where the honest prover takes each ADVICE row's value (J11.5, for J4x's advice source): (row index, source),
-    /// in row order. Jolt's `VirtualAdvice` rows take the tracer's words in order (`inlines::effect`); the GLV
+    /// in row order. Jolt's `VirtualAdvice` rows take the tracer's words in order; the GLV
     /// check's rows take [`super::glv::advice`] of the scalar k at x[rs1], read before the call.
     pub fn advice_rows(&self) -> Vec<(usize, AdviceFrom)> {
         let (mut jolt, mut glv) = (0, 0);

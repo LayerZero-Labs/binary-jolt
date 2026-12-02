@@ -10,7 +10,7 @@
 //!   `odd` bit is not pc_F[0] (`fetch.parity`) is unsatisfiable;
 //! - **no trap** (J5.7: no Jolt cycle traps): a `strap` row or a misaligned access is unsatisfiable;
 //! - **xa** (J11.4 item 3): xa = (1 ⊕ br_eq)·rv1 ⊕ xr·rv2; the shift Router has kinds 6 (ROTR) and 7 (ROTRW/REV8W);
-//! - **modes** (J11.4, J12.1): ANDN gives xa ∧ ¬b; ADVICE gives the prover's value (an [`AdviceSource`]); LINK gives
+//! - **modes** (J11.4, J12.1): ANDN gives xa ∧ ¬b; ADVICE gives the prover's value (a [`HonestHost`]); LINK gives
 //!   code_base | pc4 (J9.1); TARGET is never set (P_T);
 //! - **successor** (J9.1): pc4, the static target, or the JALR target (s − code_base)[0..w_pc] with bit 0 cleared;
 //!   a successor at the marker 2^w_pc (a taken SINK branch included) and a JALR target outside the window are
@@ -22,7 +22,7 @@
 //! On an unsatisfiable step the machine is left unchanged and the step returns [`Unsat`]: an honest run of a program
 //! whose execution leaves Jolt's EEI (a tracer panic) or reaches one of J5.6's normalizations stops there.
 
-use super::advice_source::{AdviceError, AdviceSource};
+use super::advice_source::{AdviceError, HonestHost};
 use super::table::wvec::{kflag, kmode, RowJ};
 use super::RAM_START;
 use crate::exec::{load_route, store_route};
@@ -32,24 +32,6 @@ use crate::router::tensor;
 
 /// code_base (J9.1): pc_F = pc_A − code_base.
 pub const CODE_BASE: u64 = RAM_START;
-
-/// The honest prover's side of a run: the advice values ([`AdviceSource`]), prepared per instruction.
-pub trait Host: AdviceSource {
-    /// Called before the guest row at `pc_f` executes, with the machine's state then (an inline call computes its
-    /// advice words here, an AdviceL* takes its tape bytes).
-    fn begin(&mut self, _m: &MachineJ, _pc_f: u64) -> Result<(), AdviceError> {
-        Ok(())
-    }
-
-    /// Start a Magnetar expansion using the advice values emitted by this Jolt instruction.
-    fn begin_traced(&mut self, m: &MachineJ, pc_f: u64, _words: &[u64], _appended: &[u8]) -> Result<(), AdviceError> {
-        self.begin(m, pc_f)
-    }
-
-    /// A cycle stored into the panic doubleword: the device's panic flag is set from now on, whatever the value
-    /// (J5.4; the tracer's `JoltDevice::store`). A host read of the panic word sees the flag (J12.3's advice writes).
-    fn panic_stored(&mut self) {}
-}
 
 /// The doublewords of the window a load or a store may not touch (J6.3's F_ld and F_st), by window index.
 pub trait Regions: Sync {
@@ -225,11 +207,11 @@ impl MachineJ {
     }
 
     /// One cycle: the row at pc_F. On `Err` the machine is unchanged.
-    pub fn step<T: FetchTable + ?Sized, R: Regions + ?Sized>(&mut self, table: &T, regions: &R, advice: &mut dyn Host) -> Result<CycleJ, Unsat> {
+    pub fn step<T: FetchTable + ?Sized, R: Regions + ?Sized>(&mut self, table: &T, regions: &R, advice: &mut HonestHost) -> Result<CycleJ, Unsat> {
         self.row(table, regions, advice, None)
     }
 
-    fn row<T: FetchTable + ?Sized, R: Regions + ?Sized>(&mut self, table: &T, regions: &R, advice: &mut dyn Host, trace: Option<&super::guest_trace::TraceReader<'_>>) -> Result<CycleJ, Unsat> {
+    fn row<T: FetchTable + ?Sized, R: Regions + ?Sized>(&mut self, table: &T, regions: &R, advice: &mut HonestHost, trace: Option<&super::guest_trace::TraceReader<'_>>) -> Result<CycleJ, Unsat> {
         let traced = trace.map(|t| &t.step);
         let pc_f = self.pc_f;
         let f: &RowJ = table.row_at(pc_f);
@@ -246,8 +228,8 @@ impl MachineJ {
         let guest = pc_f & 1 == 0;
         if guest {
             match trace {
-                Some(t) => advice.begin_traced(self, pc_f, &t.step.advice, t.appended),
-                None => advice.begin(self, pc_f),
+                Some(t) => advice.begin(self, pc_f, Some((&t.step.advice, t.appended))),
+                None => advice.begin(self, pc_f, None),
             }.map_err(Unsat::Advice)?;
         }
         let (inst_pc_f, inst_row) = if guest { (pc_f, 0) } else { (self.inst_pc_f, self.inst_row) };
@@ -434,7 +416,7 @@ pub struct RunJ {
 /// Runs the machine from its state to the tracer's halt and pads with the stall to `t` cycles. `on_boundary` sees
 /// the machine after each completed instruction (the tracer differential steps Jolt's tracer there and compares).
 /// `panic_k` is the window index of the panic doubleword: a store there sets the device's panic flag
-/// ([`Host::panic_stored`]).
+/// ([`HonestHost::panic_stored`]).
 ///
 /// The halt is the tracer's (J5.2): the first instruction that lands on its own PC and would again. A single-row
 /// instruction with `halt_ok` halts at once and is repeated to cycle T − 1; a JALR with rd = rs1 ≠ x0 (no
@@ -444,7 +426,7 @@ pub fn run<T: FetchTable + ?Sized, R: Regions + ?Sized>(
     m: &mut MachineJ,
     table: &T,
     regions: &R,
-    host: &mut dyn Host,
+    host: &mut HonestHost,
     panic_k: Option<u64>,
     t: usize,
     on_boundary: impl FnMut(&MachineJ, &Boundary),
@@ -460,7 +442,7 @@ pub fn run_to_halt<T: FetchTable + ?Sized, R: Regions + ?Sized>(
     m: &mut MachineJ,
     table: &T,
     regions: &R,
-    host: &mut dyn Host,
+    host: &mut HonestHost,
     panic_k: Option<u64>,
     t_max: usize,
     on_boundary: impl FnMut(&MachineJ, &Boundary),
@@ -484,7 +466,7 @@ pub fn stream_to_halt<T: FetchTable + ?Sized, R: Regions + ?Sized>(
     m: &mut MachineJ,
     table: &T,
     regions: &R,
-    host: &mut dyn Host,
+    host: &mut HonestHost,
     panic_k: Option<u64>,
     t_max: usize,
     on_boundary: impl FnMut(&MachineJ, &Boundary),
@@ -498,7 +480,7 @@ pub(super) fn stream_rows<T: FetchTable + ?Sized, R: Regions + ?Sized>(
     m: &mut MachineJ,
     table: &T,
     regions: &R,
-    host: &mut dyn Host,
+    host: &mut HonestHost,
     panic_k: Option<u64>,
     t_max: usize,
     mut trace: Option<&mut super::guest_trace::TraceReader<'_>>,
@@ -559,7 +541,7 @@ pub(super) fn stream_rows<T: FetchTable + ?Sized, R: Regions + ?Sized>(
 
 /// Repeats the halting instruction X (a single `halt_ok` row landing on itself) until the run has `t` cycles (J5.7's
 /// honest trace: X again and again, as Jolt pads with the stall). Every repetition after the first is the same cycle.
-pub fn pad<T: FetchTable + ?Sized, R: Regions + ?Sized>(m: &mut MachineJ, table: &T, regions: &R, host: &mut dyn Host, run: &mut RunJ, t: usize) -> Result<(), Stop> {
+pub fn pad<T: FetchTable + ?Sized, R: Regions + ?Sized>(m: &mut MachineJ, table: &T, regions: &R, host: &mut HonestHost, run: &mut RunJ, t: usize) -> Result<(), Stop> {
     let inst = run.cycles[run.halt_cycle].pc_f;
     let from = run.cycles.len();
     if from < t {
@@ -575,7 +557,7 @@ pub fn pad_stream<T: FetchTable + ?Sized, R: Regions + ?Sized>(
     m: &mut MachineJ,
     table: &T,
     regions: &R,
-    host: &mut dyn Host,
+    host: &mut HonestHost,
     inst: u64,
     from: usize,
     t: usize,
