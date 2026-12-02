@@ -517,7 +517,7 @@ impl ColumnMap {
         for &z in c.segments.values().flatten() {
             used[z] = true;
         }
-        for b in c.blocks.iter().filter(|b| b.kind == "direct" || keep.contains(&b.name.as_str())) {
+        for b in c.blocks.iter().filter(|b| b.kind == crate::circuit::BlockKind::Direct || keep.contains(&b.name.as_str())) {
             for z in (b.base..b.base + b.size).filter(|&z| used[z]) {
                 store[z] = true;
             }
@@ -530,7 +530,7 @@ impl ColumnMap {
         for (s, &z) in stored.iter().enumerate() {
             slot[z as usize] = s as u32;
         }
-        let defs: Vec<Def> = c.defs.iter().filter(|d| !store[def_col(d)]).cloned().collect();
+        let defs: Vec<Def> = c.defs.iter().filter(|d| !store[d.col()]).cloned().collect();
         let mut fixed: Vec<(u32, u64)> = fixed.into_iter().map(|(z, w)| (z as u32, w)).collect();
         fixed.push((c.const_z as u32, u64::MAX));
         static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(DENSE + 1);
@@ -549,7 +549,7 @@ impl ColumnMap {
         }
         // Last definition first: a needed rebuilt column needs its operands.
         for d in self.defs.iter().rev() {
-            if need[def_col(d)] {
+            if need[d.col()] {
                 match d {
                     Def::Product { a, b, offset, .. } => a.iter().chain(b).chain(offset).for_each(|&y| need[y] = true),
                     Def::Select { cases, .. } => cases.iter().flat_map(|(g, s)| g.iter().chain(s)).for_each(|&y| need[y] = true),
@@ -564,7 +564,7 @@ impl ColumnMap {
             r.pc.iter().for_each(|&y| need[y] = true);
         }
         let copy = self.stored.iter().enumerate().filter(|(_, &y)| need[y as usize]).map(|(s, &y)| (s as u32, y)).collect();
-        let defs: Vec<Def> = self.defs.iter().filter(|d| need[def_col(d)]).cloned().collect();
+        let defs: Vec<Def> = self.defs.iter().filter(|d| need[d.col()]).cloned().collect();
         Plan { map: self.id, copy, lanes, defs: Program::new(&defs) }
     }
 
@@ -595,12 +595,6 @@ impl ColumnMap {
             }
         }
         plan.defs.eval(z);
-    }
-}
-
-fn def_col(d: &Def) -> usize {
-    match d {
-        Def::Product { col, .. } | Def::Select { col, .. } => *col,
     }
 }
 

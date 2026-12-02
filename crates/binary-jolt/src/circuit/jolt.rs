@@ -5,16 +5,19 @@
 //! with the RV64IMAC protocol and T72 modules it imports. This module is its port: [`instance`] builds, for an admitted (L, w_pc),
 //! the same circuit with the same builder rules (T72's `circuit.py`: linear forms, product folding and CSE, packed
 //! F128 groups with first-fit bins) and emits the same artifacts byte for byte (Python's `json.dumps(indent=1,
-//! sort_keys=True)` plus a newline). [`Circuit::jolt`](super::Circuit::jolt) parses them with the RV64IMAC loader.
+//! sort_keys=True)` plus a newline), which are hashed for the manifest. [`Circuit::jolt`](super::Circuit::jolt) takes
+//! the circuit straight from the builder; the test `every_instance_equals_the_generator` checks that it equals the
+//! circuit the artifacts describe.
 //!
 //! Instantiation is fail-closed: every instance's artifact SHA-256s, its manifest digest and the description's digest
 //! (computed here over the embedded generator sources) must equal the generator's committed record,
-//! `artifacts/protocol/cpu-jolt/grid.json`. The test `every_instance_equals_the_generator` checks all 352 pairs.
+//! `artifacts/protocol/cpu-jolt/grid.json`; the test checks all 352 pairs.
 //!
 //! The Jolt circuit manifest of the parameter set (J4.1 item 6) is [`circuit_manifest_digest`].
 
 mod artifacts;
-pub use artifacts::{check_against_grid, circuit_manifest_digest, instance, parametric_description_digest, Instance};
+pub use artifacts::{circuit_manifest_digest, parametric_description_digest, Instance};
+pub(crate) use artifacts::{check_against_grid, instance};
 use crate::prover::table::wvec;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -31,6 +34,8 @@ pub const L_RANGE: std::ops::RangeInclusive<usize> = 17..=32;
 /// J9.1: w_pc = w_f + 1 with w_f in [8, 29].
 pub const W_PC_RANGE: std::ops::RangeInclusive<usize> = 9..=30;
 const PC_LO: usize = 16;
+/// The z column space: 2^10 columns.
+const Z_BITS: usize = 10;
 /// Packed F128 rows hold at most 64 members (datapath_jolt.Circuit; Spartan's word kernel).
 const PACK: usize = 64;
 const MOP_WIDTH: usize = wvec::MOP_BITS as usize;
@@ -752,7 +757,7 @@ fn layout(c: &Builder, w_pc: usize) -> Result<Vec<LBlock>, String> {
         blocks[i].base = base;
         base += size;
     }
-    if base > 1 << 10 {
+    if base > 1 << Z_BITS {
         return Err("layout exceeds the column space".into());
     }
     let mut placed: Vec<Option<LBlock>> = blocks.into_iter().map(Some).collect();

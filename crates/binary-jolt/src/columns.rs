@@ -84,73 +84,98 @@ impl Component {
         }
     }
 
+    /// The z block that holds the component, if any ([`BLOCKS`]).
     pub fn z_block(self) -> Option<&'static str> {
-        Some(match self {
-            Component::Rest0 => "direct.rest0",
-            Component::Pc => "direct.state.pc",
-            Component::Rest1 => "direct.rest1",
-            Component::Cause => "direct.state.cause",
-            Component::Rest2 => "direct.rest2",
-            Component::Rest3 => "direct.rest3",
-            Component::Halt => "direct.state.halt",
-            Component::MQ => "m.Q",
-            Component::MR => "m.R",
-            Component::MC1 => "m.C1",
-            Component::MC2 => "m.C2",
-            Component::MC3 => "m.C3",
-            Component::MC4 => "m.C4",
-            Component::MT => "m.T",
-            Component::PT => "p.T",
-            _ => return None,
-        })
-    }
-
-    pub fn from_z_block(name: &str) -> Option<Component> {
-        Self::PER_CYCLE.into_iter().chain(Self::M_ROW).chain([Component::PT]).find(|c| c.z_block() == Some(name))
+        BLOCKS.iter().find(|(_, o)| matches!(o, BlockOwner::Committed(c) if *c == self)).map(|&(name, _)| name)
     }
 }
 
-/// Virtual z blocks and the segment that owns their claims.
-pub fn virtual_segment(name: &str) -> Option<Segment> {
-    Some(match name {
-        "virtual.rom0" => Segment::Rom0,
-        "virtual.rom1" => Segment::Rom1,
-        "virtual.rv1" => Segment::Rv1,
-        "virtual.rv2" => Segment::Rv2,
-        "virtual.wv" => Segment::Wv,
-        "virtual.rx" => Segment::Rx,
-        "virtual.ly" => Segment::Ly,
-        "virtual.next.pc" => Segment::NextPc,
-        "virtual.next.cause" => Segment::NextCause,
-        "virtual.next.halt" => Segment::NextHalt,
-        // Jolt (J9.1): the next state's high PC bits, owned by Next. No RV64IMAC circuit has the block.
-        "virtual.next.pc_hi" => Segment::NextPcHi,
-        "virtual.xa" => Segment::Xa,
-        "virtual.b" => Segment::B,
-        "virtual.and" => Segment::And,
-        "virtual.ramaddr" => Segment::RamAddr,
-        "virtual.ra1" => Segment::Ra1,
-        "virtual.ra2" => Segment::Ra2,
-        "virtual.wa" => Segment::Wa,
-        "virtual.mode_guard" => Segment::ModeGuard,
-        "virtual.static_cause" => Segment::StaticCause,
-        "virtual.rom3" => Segment::Rom3,
-        "virtual.mcov" => Segment::Mcov,
-        "m.x" => Segment::MX,
-        "m.y" => Segment::MY,
-        "m.w" => Segment::MW,
-        "m.cc" => Segment::MCc,
-        "m.k" => Segment::MK,
-        "m.a" => Segment::MA,
-        "m.b" => Segment::MB,
-        "m.lo" => Segment::MLo,
-        "m.E" => Segment::ME,
-        "m.sg" => Segment::MSg,
-        "m.p" => Segment::MP,
-        "m.pp" => Segment::MPp,
-        "m.hi" => Segment::MHi,
-        "m.yn" => Segment::MYn,
-        _ => return None,
+/// Where the claims on a z block go.
+#[derive(Clone, Copy, Debug)]
+enum BlockOwner {
+    /// A committed component of G (Mosaic).
+    Committed(Component),
+    /// Jolt's D.pc_hi (J9.1): the component [`Component::PcHi`] of the block's log width.
+    PcHi,
+    /// A virtual segment, discharged by its owning stage.
+    Virtual(Segment),
+}
+
+/// Every z block of the circuits (the Jolt CPU circuit, the M table, the pair table) with the owner of its claims.
+/// The constant block `const.one` has no owner. The only place block names are matched: [`block_poly`] resolves a
+/// circuit's blocks once, when it is built ([`crate::circuit::Block::poly`]).
+const BLOCKS: [(&str, BlockOwner); 52] = {
+    use BlockOwner::{Committed as C, Virtual as V};
+    use Component as K;
+    use Segment as S;
+    [
+        ("direct.rest0", C(K::Rest0)),
+        ("direct.state.pc", C(K::Pc)),
+        ("direct.rest1", C(K::Rest1)),
+        ("direct.state.cause", C(K::Cause)),
+        ("direct.rest2", C(K::Rest2)),
+        ("direct.rest3", C(K::Rest3)),
+        ("direct.state.halt", C(K::Halt)),
+        ("direct.state.pc_hi", BlockOwner::PcHi),
+        ("m.Q", C(K::MQ)),
+        ("m.R", C(K::MR)),
+        ("m.C1", C(K::MC1)),
+        ("m.C2", C(K::MC2)),
+        ("m.C3", C(K::MC3)),
+        ("m.C4", C(K::MC4)),
+        ("m.T", C(K::MT)),
+        ("p.T", C(K::PT)),
+        ("virtual.rom0", V(S::Rom0)),
+        ("virtual.rom1", V(S::Rom1)),
+        ("virtual.rv1", V(S::Rv1)),
+        ("virtual.rv2", V(S::Rv2)),
+        ("virtual.wv", V(S::Wv)),
+        ("virtual.rx", V(S::Rx)),
+        ("virtual.ly", V(S::Ly)),
+        ("virtual.next.pc", V(S::NextPc)),
+        ("virtual.next.cause", V(S::NextCause)),
+        ("virtual.next.halt", V(S::NextHalt)),
+        ("virtual.next.pc_hi", V(S::NextPcHi)),
+        ("virtual.xa", V(S::Xa)),
+        ("virtual.b", V(S::B)),
+        ("virtual.and", V(S::And)),
+        ("virtual.ramaddr", V(S::RamAddr)),
+        ("virtual.ra1", V(S::Ra1)),
+        ("virtual.ra2", V(S::Ra2)),
+        ("virtual.wa", V(S::Wa)),
+        ("virtual.mode_guard", V(S::ModeGuard)),
+        ("virtual.static_cause", V(S::StaticCause)),
+        ("virtual.rom3", V(S::Rom3)),
+        ("virtual.mcov", V(S::Mcov)),
+        ("m.x", V(S::MX)),
+        ("m.y", V(S::MY)),
+        ("m.w", V(S::MW)),
+        ("m.cc", V(S::MCc)),
+        ("m.k", V(S::MK)),
+        ("m.a", V(S::MA)),
+        ("m.b", V(S::MB)),
+        ("m.lo", V(S::MLo)),
+        ("m.E", V(S::ME)),
+        ("m.sg", V(S::MSg)),
+        ("m.p", V(S::MP)),
+        ("m.pp", V(S::MPp)),
+        ("m.hi", V(S::MHi)),
+        ("m.yn", V(S::MYn)),
+    ]
+};
+
+/// The polynomial a z block's claims are on: its committed component (checked against the block's width) or its
+/// virtual segment; `None` for a block without an owner (the constant).
+pub fn block_poly(name: &str, size: usize) -> Option<Poly> {
+    let lw = size.trailing_zeros() as usize;
+    let &(_, owner) = BLOCKS.iter().find(|(n, _)| *n == name)?;
+    Some(match owner {
+        BlockOwner::Committed(c) => {
+            assert_eq!(lw, c.log_width(), "{name} width");
+            Poly::Committed(c)
+        }
+        BlockOwner::PcHi => Poly::Committed(Component::PcHi(lw as u8)),
+        BlockOwner::Virtual(seg) => Poly::Virtual(seg),
     })
 }
 
@@ -164,16 +189,7 @@ impl ColumnMap {
         let mut entries = vec![None; 1 << c.z_bits];
         for b in &c.blocks {
             let lw = b.size.trailing_zeros() as usize;
-            let poly = if b.name == "direct.state.pc_hi" {
-                // Jolt (J9.1): D.pc_hi, w_hi = 2^lw columns. the base protocol's circuits have no such block.
-                Some(Poly::Committed(Component::PcHi(lw as u8)))
-            } else if let Some(comp) = Component::from_z_block(&b.name) {
-                assert_eq!(lw, comp.log_width(), "{} width", b.name);
-                Some(Poly::Committed(comp))
-            } else {
-                virtual_segment(&b.name).map(Poly::Virtual)
-            };
-            if let Some(p) = poly {
+            if let Some(p) = b.poly {
                 for j in 0..b.size {
                     entries[b.base + j] = Some((p, j, lw));
                 }

@@ -49,7 +49,7 @@ pub fn layer(c: &Circuit, seg: Segment) -> Layer {
     let blk = c
         .blocks
         .iter()
-        .find(|b| crate::columns::virtual_segment(&b.name) == Some(seg))
+        .find(|b| b.poly == Some(crate::protocol::Poly::Virtual(seg)))
         .unwrap_or_else(|| panic!("block for {seg:?}"));
     let lw = blk.size.trailing_zeros() as usize;
     let used = blk.columns.len();
