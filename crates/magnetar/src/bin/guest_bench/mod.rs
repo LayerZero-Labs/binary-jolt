@@ -116,15 +116,16 @@ impl WithBackend for Bench {
                 let main = p.narg().to_vec();
                 let start = Instant::now();
                 let mut v = jt::verifier(b"frontend-bench", &main);
-                let replay = frontend::verify(&mut v, &parts.public(), proved.m_lane.as_deref())
+                let replay = frontend::verify(&mut v, &parts.public(), proved.lane_sections())
                     .map_err(|e| format!("{e:?}"))?;
                 v.finish().map_err(|e| format!("{e:?}"))?;
                 if replay != proved.claims {
                     return Err("frontend claims differ".into());
                 }
-                // The bytes as e2e frames them: the M lane's length and NARG string first, when there is one.
+                // The bytes as e2e frames them: each lane's length and NARG string first (the M lane's, then the Trees
+                // M lane's), when there are lanes.
                 let mut proof = Vec::new();
-                if let Some(lane) = &proved.m_lane {
+                for lane in [&proved.m_lane, &proved.trees_m_lane].into_iter().flatten() {
                     proof.extend_from_slice(&(lane.len() as u64).to_le_bytes());
                     proof.extend_from_slice(lane);
                 }

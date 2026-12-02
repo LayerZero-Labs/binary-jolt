@@ -124,22 +124,45 @@ M_LANE_FORK = ("M lane fork", "sigma_M (4)")
 M_LANE_DIGEST = ("M lane digest", "delta_M (4)")
 M_LANE_WORDS = 4                  # sigma_M and delta_M: 4 K elements each; delta_M is sent on main before DL-B's gamma
 # A layer's last kappa grinds for its run with the next stage's gamma (ledger_rv64m.kappa_sites, which labels it so).
-# The lane ends two such runs early, and their labels say so; the loss, grinding and freshness stay the serial ones.
+# The lanes end three such runs early, and their labels say so; the loss, grinding and freshness stay the serial ones.
+# DL-B's kappa_4 is answered at its own address: e_P (with a pair table) or the Trees M fork label (without one) is
+# absorbed before sigma_TM; the census run, which ignores labels, adds sigma_TM and register's gamma without a pair table.
 SERIAL_LAST_KAPPA = " (last; run with the next gamma: {})"
 LANE_LAST_KAPPA = {
     "DL-A broadcast": " (last; run alone, delta_M is received before the next gamma: {})",
     "DL-M2": " (last; run with delta_M: {})",
+    "DL-B + M Router": " (last; its own address, before e_P or the Trees M fork label: {})",
 }
 
 
+# J13.1, J13.2: the Trees M lane. With an M table Trees M, and with a pair table the pair table's tree after it, run on a
+# third instance: the main transcript squeezes sigma_TM right after DL-B's last site (kappa_4), or after e_P with a pair
+# table (the fork), the lane runs the trees and squeezes its digest delta_TM, and the main transcript receives delta_TM
+# right before Mosaic's alpha (the join).
+TREES_M_STAGES = ("Trees M", "Trees M pair")
+TREES_M_LANE_FORK = ("Trees M lane fork", "sigma_TM (4)")
+TREES_M_LANE_DIGEST = ("Trees M lane digest", "delta_TM (4)")
+LANE_SITES = (M_LANE_FORK, M_LANE_DIGEST, TREES_M_LANE_FORK, TREES_M_LANE_DIGEST)
+
+
+def physical_runs(lg):
+    """The physical addresses (model.tex): the squeeze runs split at every absorbed label. Each lane's fork squeeze (on
+    main) and digest squeeze (on the lane) follow a label (J13.1); a join's label is followed by the digest, a message,
+    which already starts a run. The census runs (bitz.runs) group draws across labels, as the recorder does; the rates
+    gated per query are these addresses'. Without an M table the two coincide."""
+    return bitz.runs(lg, split=lambda s: (s["stage"], s["role"]) in LANE_SITES)
+
+
 def has_m_lane(l):
-    """A proof has an M lane iff it has an M table (J13.1)."""
+    """A proof has an M lane iff it has an M table (J13.1); it then has a Trees M lane too."""
     return l != 0
 
 
 def lane_label(site):
-    """A last kappa whose run the lane ends (LANE_LAST_KAPPA): DL-A's runs alone, DL-B's first gamma being fresh after
-    the join; DL-M2's, without the row merge, runs with delta_M (loss 0). The number is the run's loss."""
+    """A last kappa whose run a lane ends (LANE_LAST_KAPPA): DL-A's runs alone, DL-B's first gamma being fresh after
+    the join; DL-M2's, without the row merge, runs with delta_M (loss 0); DL-B's kappa_4 is answered at its own address,
+    Trees M's first gamma being on the Trees M lane. The number is the loss of the kappa's run (its address for
+    kappa_4)."""
     serial_text = SERIAL_LAST_KAPPA.format(site["loss"] + 1)
     assert site["role"].startswith("kappa") and site["role"].endswith(serial_text), site
     return dict(site, role=site["role"][:-len(serial_text)] + LANE_LAST_KAPPA[site["stage"]].format(site["loss"]))
@@ -202,51 +225,124 @@ def m_lane(lg, l):
     return lg
 
 
-def lane_gamma(sites, n, l, lp):
-    """The M lane's structure, asserted before any projection: one fork and one digest site with an M table, none
-    without; every site on the lane iff it is the M block's or the digest; the digest right after the M block, fresh
-    iff the row merge ran; message_words = 4 on exactly DL-B's first gamma, which is fresh, and nowhere else; the lane's
-    labels (lane_label) on exactly DL-A's last kappa, right before that gamma, and without the row merge DL-M2's, right
-    before delta_M. Returns that gamma's index (None without an M table)."""
+def trees_m_lane(lg, l, lp, w_f):
+    """After m_lane; with an M table:
+    - sigma_TM on main right after DL-B's last site (kappa_4), or after e_P with a pair table: loss 0, fresh iff e_P is
+      received after kappa_4; without a pair table it joins kappa_4's run in the census convention (labels are not
+      recorded), while physically the fork label starts the address of sigma_TM and register's gamma (J13.3,
+      physical_runs), both addresses asserted within target here;
+    - kappa_4 relabelled (lane_label): its address is its own;
+    - the trees' sites (Trees M, then Trees M pair) on the Trees M lane, at their serial place; their first gamma is
+      not fresh (nothing is received on the lane before it), every other site keeps its freshness;
+    - delta_TM right after the last tree site: loss 0, fresh (after the last tree's n leaf values);
+    - register's first gamma not fresh: nothing is absorbed on main between sigma_TM and it;
+    - Mosaic's alpha fresh as before, with the Shout tree's w_f leaf values and then delta_TM, 4 words, received
+      before it ("message_words" = w_f + 4)."""
+    if not has_m_lane(l):
+        return lg
+    sites = list(lg.sites)
+    at = [i for i, s in enumerate(sites) if s["stage"] in TREES_M_STAGES]
+    assert at and at == list(range(at[0], at[-1] + 1)), "the trees' sites are contiguous"
+    assert sites[at[0] - 1]["stage"] == "DL-B + M Router", sites[at[0] - 1]
+    first, reg = sites[at[0]], sites[at[-1] + 1]
+    assert first["stage"] == "Trees M" and first["role"].endswith("batching gamma") and first["fresh"] == (lp != 0), (lp, first)
+    assert reg["stage"] == "5.6 register Twist" and reg["role"].startswith("read/write batching gamma") and reg["fresh"] \
+        and reg["loss"] == 1 and reg["grind_bits"] == 0, reg
+    mosaic = [i for i, s in enumerate(sites) if (s["stage"], s["role"]) == ("7.2 Mosaic", "alpha")]
+    assert len(mosaic) == 1 and sites[mosaic[0]]["fresh"] and "message_words" not in sites[mosaic[0]], mosaic
+    kappa_4 = sites[at[0] - 1]
+    assert kappa_4["multiplicity"] == 1 and reg["multiplicity"] == 1, (kappa_4, reg)
+    # The pair-free physical addresses, each at its own rate (the census run does not bound the fork address's).
+    assert bitz.within_target(kappa_4["loss"], kappa_4["grind_bits"], kappa_4["field"]), \
+        ("kappa_4's address, before the Trees M fork label, above 2^-128", kappa_4)
+    assert bitz.within_target(reg["loss"], 0, reg["field"]), \
+        ("the Trees M fork address (sigma_TM, loss 0 and no grinding, then register's gamma) above 2^-128", reg)
+    two = bitz.Ledger()
+    two.add(*TREES_M_LANE_FORK, 0, m=M_LANE_WORDS, b=0, fresh=lp != 0,
+            note="the fork: on main right after DL-B's last site (kappa_4), or after e_P with a pair table; the Trees M "
+                 "lane's seed")
+    two.add(*TREES_M_LANE_DIGEST, 0, m=M_LANE_WORDS, b=0, fresh=True,
+            note="the lane's digest, after the last tree's leaf values; sent on main before Mosaic's alpha (the join)")
+    fork, digest = dict(two.sites[0], transcript=bitz.MAIN), dict(two.sites[1], transcript=bitz.TREES_M_LANE)
+    for i in at:
+        sites[i] = dict(sites[i], transcript=bitz.TREES_M_LANE)
+    sites[at[0]] = dict(sites[at[0]], fresh=False)
+    sites[at[0] - 1] = lane_label(kappa_4)
+    sites[at[-1] + 1] = dict(reg, fresh=False)
+    sites[mosaic[0]] = dict(sites[mosaic[0]], message_words=w_f + M_LANE_WORDS)
+    lg.sites = sites[:at[0]] + [fork] + sites[at[0]:at[-1] + 1] + [digest] + sites[at[-1] + 1:]
+    return lg
+
+
+def check_lanes(sites, n, l, lp, w_f):
+    """Both lanes' structure, asserted before any projection. The M lane: one fork and one digest site with an M table,
+    none without; every site on the lane iff it is the M block's or the digest; the digest right after the M block,
+    fresh iff the row merge ran; DL-B's first gamma fresh; the lanes' labels (lane_label) on exactly DL-A's last kappa,
+    right before that gamma, without the row merge DL-M2's, right before delta_M, and DL-B's kappa_4, right before
+    sigma_TM. The Trees M lane: one sigma_TM site on main right after DL-B's last site, fresh iff l' != 0, and one
+    delta_TM site on the Trees M lane right after the last tree site, fresh, loss 0; the Trees M lane holding exactly
+    the trees' sites and delta_TM; Trees M's first gamma and register's first gamma not fresh. message_words on exactly
+    DL-B's first gamma (4) and Mosaic's alpha (w_f + 4). Returns the indices of DL-B's first gamma, register's first
+    gamma and Trees M's first gamma (None without an M table)."""
     key = lambda s: (s["stage"], s["role"])  # noqa: E731
     forks = [i for i, s in enumerate(sites) if key(s) == M_LANE_FORK]
     digests = [i for i, s in enumerate(sites) if key(s) == M_LANE_DIGEST]
+    tm_forks = [i for i, s in enumerate(sites) if key(s) == TREES_M_LANE_FORK]
+    tm_digests = [i for i, s in enumerate(sites) if key(s) == TREES_M_LANE_DIGEST]
     worded = [i for i, s in enumerate(sites) if "message_words" in s]
     labelled = [i for i, s in enumerate(sites) if is_lane_label(s)]
     if not has_m_lane(l):
-        assert not forks and not digests and not worded and not labelled, (n, l)
+        assert not forks and not digests and not tm_forks and not tm_digests and not worded and not labelled, (n, l)
         assert all(s["transcript"] == bitz.MAIN for s in sites), (n, l)
         return None
     assert forks == [0] and len(digests) == 1, (n, l, forks, digests)
+    assert len(tm_forks) == 1 and len(tm_digests) == 1, (n, l, tm_forks, tm_digests)
     lane = [i for i, s in enumerate(sites) if s["stage"].startswith(MBLOCK_STAGES)] + digests
+    trees = [i for i, s in enumerate(sites) if s["stage"] in TREES_M_STAGES]
     assert [i for i, s in enumerate(sites) if s["transcript"] == bitz.M_LANE] == lane, (n, l)
-    assert all(sites[i]["transcript"] == bitz.MAIN for i in range(len(sites)) if i not in lane), (n, l)
+    assert [i for i, s in enumerate(sites) if s["transcript"] == bitz.TREES_M_LANE] == trees + tm_digests, (n, l, lp)
+    assert all(sites[i]["transcript"] == bitz.MAIN for i in range(len(sites)) if i not in lane + trees + tm_digests), (n, l)
     d = sites[digests[0]]
     assert digests[0] == lane[-2] + 1 and d["fresh"] == row_merge(n, l, lp) and d["loss"] == 0, (n, l, lp, d)
     f = sites[0]
     assert (f["fresh"], f["loss"], f["grind_bits"], f["elements"]) == (False, 0, 0, M_LANE_WORDS), f
     dl_b = next(i for i, s in enumerate(sites) if s["stage"].startswith("DL-B"))
-    assert worded == [dl_b], (n, l, worded, dl_b)
+    mosaic = next(i for i, s in enumerate(sites) if key(s) == ("7.2 Mosaic", "alpha"))
+    assert worded == [dl_b, mosaic], (n, l, worded, dl_b, mosaic)
     g = sites[dl_b]
     assert g["role"].startswith("gamma") and g["fresh"] and g["message_words"] == M_LANE_WORDS, g
     assert sites[dl_b - 1]["stage"] == "DL-A broadcast", sites[dl_b - 1]
-    assert labelled == ([] if row_merge(n, l, lp) else [lane[-2]]) + [dl_b - 1], (n, l, lp, labelled)
-    return dl_b
+    t = tm_forks[0]
+    assert labelled == ([] if row_merge(n, l, lp) else [lane[-2]]) + [dl_b - 1, t - 1], (n, l, lp, labelled)
+    assert sites[t - 1]["stage"] == "DL-B + M Router" and trees[0] == t + 1 and tm_digests[0] == trees[-1] + 1, (n, l, t)
+    tf, td = sites[t], sites[tm_digests[0]]
+    assert (tf["fresh"], tf["loss"], tf["grind_bits"], tf["elements"]) == (lp != 0, 0, 0, M_LANE_WORDS), tf
+    assert (td["fresh"], td["loss"], td["grind_bits"], td["elements"]) == (True, 0, 0, M_LANE_WORDS), td
+    reg = tm_digests[0] + 1
+    assert sites[reg]["stage"] == "5.6 register Twist" and sites[reg]["role"].startswith("read/write batching gamma") \
+        and not sites[reg]["fresh"], sites[reg]
+    assert not sites[trees[0]]["fresh"], sites[trees[0]]
+    assert sites[mosaic]["fresh"] and sites[mosaic]["message_words"] == w_f + M_LANE_WORDS, sites[mosaic]
+    return dict(dl_b=dl_b, register=reg, trees_m=trees[0])
 
 
-def serial(sites, n, l, lp):
-    """The serial projection the RV64IMAC comparisons take (after lane_gamma's assertions): sigma_M and delta_M
-    dropped, "transcript" and "message_words" stripped, the serial labels back (serial_label). Returns the projected sites and DL-B's first gamma among them
-    (None without an M table)."""
-    g = lane_gamma(sites, n, l, lp)
-    out, gamma = [], None
+def serial(sites, n, l, lp, w_f):
+    """The serial projection the RV64IMAC comparisons take (after check_lanes' assertions): sigma_M, delta_M, sigma_TM
+    and delta_TM dropped, "transcript" and "message_words" stripped, the serial labels back (serial_label). Returns the
+    projected sites, DL-B's first gamma among them (None without an M table), and the projected sites the Trees M lane
+    makes not fresh: register's first gamma and, with a pair table, Trees M's first gamma (empty without an M table)."""
+    at = check_lanes(sites, n, l, lp, w_f) or {}
+    unfresh = [at[k] for k in ("register", "trees_m") if k in at and (k == "register" or lp != 0)]
+    out, gamma, unfreshed = [], None, []
     for i, s in enumerate(sites):
-        if (s["stage"], s["role"]) in (M_LANE_FORK, M_LANE_DIGEST):
+        if (s["stage"], s["role"]) in LANE_SITES:
             continue
         out.append(serial_label({k: v for k, v in s.items() if k not in ("transcript", "message_words")}))
-        if i == g:
+        if i == at.get("dl_b"):
             gamma = out[-1]
-    return out, gamma
+        if i in unfresh:
+            unfreshed.append(out[-1])
+    return out, gamma, unfreshed
 
 
 def frontend_sites(n, l=0, P=0, lp=0, w_f=15, L=RV64IMAC_RAM_L, program=None, ta=None, u_log_bits=None, extra=(),
@@ -346,7 +442,7 @@ def frontend_sites(n, l=0, P=0, lp=0, w_f=15, L=RV64IMAC_RAM_L, program=None, ta
         lg.add(name, f"alpha ({m_s} claims)", 1, m=m_s, b=0, fresh=True,
                note="fresh: the previous slot's value (v_G or v_S) was absorbed")
         lg.add(name, f"rounds ({n_s} logical variables)", 2, rounds=n_s, degree=2)
-    return m_lane(lg, l)
+    return trees_m_lane(m_lane(lg, l), l, lp, w_f)
 
 
 A_REGISTRY = dict(register_cells=128, dl_c_claims=26, dl_a_extra=2, ram_gamma=4, val_beta=3, final_ram_window_log=None)
@@ -445,7 +541,7 @@ def check_against_rv64imac(n, l, P, lp, w_f, L, program, ta, u_log_bits=None, l_
     and its full table (frontend_sites)."""
     old = rv64imac.frontend_sites(n, l, P=P if l else 0, lp=lp)
     new = frontend_sites(n, l, P, lp, w_f, L, program, ta, u_log_bits, l_g=l_g)
-    proj, gamma = serial(new.sites, n, l, lp)
+    proj, gamma, unfreshed = serial(new.sites, n, l, lp, w_f)
     keep = lambda s: not (s["stage"] in ("Shout tree", "7.4 program slot Mosaic", "7.4 trusted-advice slot Mosaic")  # noqa: E731
                           or (s["stage"] == "Trees A" and ("D=32" in s["role"] or "D=16" in s["role"])))
     a = [s for s in old.sites if keep(s)]
@@ -456,6 +552,10 @@ def check_against_rv64imac(n, l, P, lp, w_f, L, program, ta, u_log_bits=None, l_
         if y is gamma:
             # The M lane's join: delta_M is received before DL-B's first gamma, which differs in freshness only.
             assert not x["fresh"] and y == dict(x, fresh=True), (n, l, P, lp, x, y)
+        elif any(y is u for u in unfreshed):
+            # The Trees M lane: nothing is absorbed on main between sigma_TM and register's first gamma, nor on the lane
+            # before Trees M's first gamma (fresh after e_p with a pair table); each differs in freshness only.
+            assert x["fresh"] and y == dict(x, fresh=False), (n, l, P, lp, x, y)
         elif x != y:
             assert (x["stage"], x["loss"], x["grind_bits"], x["fresh"], x["field"], x["kind"]) == \
                 (y["stage"], y["loss"], y["grind_bits"], y["fresh"], y["field"], y["kind"]), (x, y)
@@ -464,9 +564,13 @@ def check_against_rv64imac(n, l, P, lp, w_f, L, program, ta, u_log_bits=None, l_
                ("5.8 Shout", "address rounds"), ("7.2 Mosaic", "alpha")}
     allowed |= {(s["stage"], s["role"]) for s in old.sites if s["stage"] == "7.2 Mosaic"}
     assert changed <= allowed, (changed - allowed)
-    # The M and BitZ sites are the RV64IMAC protocol's verbatim (ledger_rv64imac's profile-range check carries over).
-    m_old = [s for s in old.sites if s["stage"].startswith(("M", "DL-M", "Trees M", "IntMul")) or "BitZ" in s["stage"]]
-    m_new = [s for s in proj if s["stage"].startswith(("M", "DL-M", "Trees M", "IntMul")) or "BitZ" in s["stage"]]
+    # The M and BitZ sites are the RV64IMAC protocol's verbatim (ledger_rv64imac's profile-range check carries over),
+    # but for Trees M's first gamma with a pair table, in freshness only (asserted above). The lanes' own sites are no
+    # M sites.
+    m_site = lambda s: ((s["stage"].startswith(("M", "DL-M", "Trees M", "IntMul")) or "BitZ" in s["stage"])  # noqa: E731
+                        and (s["stage"], s["role"]) not in LANE_SITES)
+    m_old = [s for s in old.sites if m_site(s)]
+    m_new = [dict(s, fresh=True) if any(s is u for u in unfreshed) else s for s in proj if m_site(s)]
     assert m_old == m_new
     s_old, s_new = bitz.summary(old), bitz.summary(new)
     assert s_new["sigma_L"] - s_old["sigma_L"] == delta_closed_form(n, l, P, lp, w_f, L, program, ta, u_log_bits, l_g=l_g), \
@@ -476,8 +580,10 @@ def check_against_rv64imac(n, l, P, lp, w_f, L, program, ta, u_log_bits=None, l_
     extra_runs = (max(0, rv64m.ceil_log2(shout_tree_d(w_f)) - 1) - 3     # tree layers l < d: sigma -> next gamma runs
                   + (rv64m.ceil_log2(L) - 1) - 4)
     if has_m_lane(l):
-        # DL-B's gamma leaves DL-A's last kappa run; without the row merge delta_M joins DL-M2's last kappa run.
-        extra_runs += -1 + (not row_merge(n, l, lp))
+        # DL-B's gamma leaves DL-A's last kappa run; without the row merge delta_M joins DL-M2's last kappa run. The
+        # Trees M lane: with a pair table sigma_TM and register's gamma make a run of two; without one DL-B's last kappa
+        # run stays one of several (Trees M's gamma leaves it, sigma_TM and register's gamma join it).
+        extra_runs += -1 + (not row_merge(n, l, lp)) + (lp != 0)
     assert s_new["multi_site_runs"] == s_old["multi_site_runs"] + extra_runs, (n, w_f, s_new["multi_site_runs"])
     return s_new
 
@@ -552,8 +658,10 @@ def l_g_endpoints(n, l, lp=0, w_pc=16, u_log_bits=None):
 
 
 def check_grid():
-    """Every site and squeeze run within target on the program part grid (see the module docstring), each configuration
-    with an M table at both general-row prefixes of l_g_endpoints. Returns counts."""
+    """Every site, squeeze run and physical address (physical_runs) within target on the program part grid (see the
+    module docstring), each configuration with an M table at both general-row prefixes of l_g_endpoints. Returns counts,
+    with the two pair-free Trees M addresses' worst rates (kappa_4's own, and the fork address of sigma_TM and
+    register's gamma)."""
     classes = {}
     for P in range(1, FULL + 1):
         classes.setdefault(rv64m.opset_signature(P), []).append(P)
@@ -566,18 +674,43 @@ def check_grid():
     assert design_c == [0x0009, 0x0029, 0x0049], [hex(P) for P in design_c]
     configs = runs = 0
     worst = -1e9
+    physical = dict(addresses=0, worst=-1e9, pair_free=0, kappa_4=-1e9, fork=-1e9)
+    fork_site = "%s: %s" % TREES_M_LANE_FORK
+
+    def count(lg, l, lp, where):
+        """Every census run and every physical address of lg within target, counted; and without a pair table the two
+        addresses the Trees M fork label separates: kappa_4 alone, then sigma_TM with register's gamma."""
+        nonlocal runs, worst
+        census = bitz.runs(lg)
+        for r in census:
+            assert r["within_target"], where + (r["sites"][:2],)
+            runs += 1
+            if r["rate_log2"] is not None:
+                worst = max(worst, r["rate_log2"])
+        addresses = physical_runs(lg) if has_m_lane(l) else census
+        for r in addresses:
+            assert r["within_target"], where + ("physical address above 2^-128", r["sites"][:2])
+            physical["addresses"] += 1
+            if r["rate_log2"] is not None:
+                physical["worst"] = max(physical["worst"], r["rate_log2"])
+        if has_m_lane(l) and lp == 0:
+            i = next(i for i, r in enumerate(addresses) if r["sites"][0] == fork_site)
+            kappa_4, fork = addresses[i - 1], addresses[i]
+            assert len(kappa_4["sites"]) == 1 and kappa_4["sites"][0].startswith("DL-B + M Router: kappa"), \
+                where + (kappa_4["sites"],)
+            assert len(fork["sites"]) == 2 and fork["sites"][1].startswith("5.6 register Twist: read/write batching gamma") \
+                and fork["gate"] == 0, where + (fork["sites"],)
+            physical["pair_free"] += 1
+            physical["kappa_4"] = max(physical["kappa_4"], kappa_4["rate_log2"])
+            physical["fork"] = max(physical["fork"], fork["rate_log2"])
 
     def one(n, l, P, lp, w_f, L, program, ta, u=None):
         """The configuration at each general-row prefix of l_g_endpoints; returns the full table's (l_g = l) sites."""
-        nonlocal configs, runs, worst
+        nonlocal configs
         for l_g in l_g_endpoints(n, l, lp, w_f + 1, u):
             lg = frontend_sites(n, l, P, lp, w_f, L, program, ta, u, l_g=l_g)
             assert all(bitz.rv64m_site_ok(x) for x in lg.sites), (n, l, P, lp, w_f, l_g)
-            for r in bitz.runs(lg):
-                assert r["within_target"], (n, l, P, lp, w_f, l_g, r["sites"][:2])
-                runs += 1
-                if r["rate_log2"] is not None:
-                    worst = max(worst, r["rate_log2"])
+            count(lg, l, lp, (n, l, P, lp, w_f, l_g))
             configs += 1
         return lg
 
@@ -648,11 +781,7 @@ def check_grid():
                         for l_g in l_g_endpoints(n, l, lp, w_f + 1, u):
                             lg = frontend_sites(n, l, P, lp, w_f, L, program, ta, u_log_bits=u, registry=reg, l_g=l_g)
                             base = frontend_sites(n, l, P, lp, w_f, L, program, ta, u_log_bits=u, l_g=l_g)
-                            for r in bitz.runs(lg):
-                                assert r["within_target"], (n, l, l_g, w_f, c, r["sites"][:2])
-                                runs += 1
-                                if r["rate_log2"] is not None:
-                                    worst = max(worst, r["rate_log2"])
+                            count(lg, l, lp, (n, l, l_g, w_f, c))
                             sa, sb = bitz.summary(lg), bitz.summary(base)
                             assert sa["sigma_L"] - sb["sigma_L"] == a_closed_form(n, reg), (n, l, l_g, w_f, c)
                             if l == 0:
@@ -661,22 +790,30 @@ def check_grid():
                             assert sa["multi_site_runs"] == sb["multi_site_runs"] + 2
                             configs += 1
                             reg_configs += 1
-    return dict(configurations=configs, runs_checked=runs, worst_run_rate_log2=worst, registry_configurations=reg_configs)
+    return dict(configurations=configs, runs_checked=runs, worst_run_rate_log2=worst, registry_configurations=reg_configs,
+                physical_addresses_checked=physical["addresses"], worst_physical_address_rate_log2=physical["worst"],
+                trees_m_fork_without_pair_table=dict(configurations=physical["pair_free"],
+                                                     kappa_4_rate_log2=physical["kappa_4"],
+                                                     fork_address_rate_log2=physical["fork"]))
 
 
 def check_rv64imac_shape():
     """The RV64IMAC-sized table: w_f = 15 (2^15 halfword rows = the RV64IMAC protocol's 2^16 byte PCs), public, L = 20: two sites
-    differ with the full table (l_g = l), and with an M table the M lane's two sites (dropped by the projection,
-    lane_gamma asserting them first) and DL-B's first gamma, in freshness only. With a shorter general-row prefix
+    differ with the full table (l_g = l), and with an M table the lanes' four sites (dropped by the projection,
+    check_lanes asserting them first), DL-B's first gamma and register's first gamma, in freshness only. With a shorter general-row prefix
     (l_g = L_G_MIN) Mosaic's rounds differ too when n_G does: one unit less of n_G is one degree-2 round less, sigma_L - 2
     more (-4 in all at the census pair)."""
     for n in range(9, 33):
         for l, P in [(0, 0)] + [(l, FULL) for l in range(1, n)]:
             old, new = rv64imac.frontend_sites(n, l, P=P), frontend_sites(n, l, P, 0, 15)
-            proj, gamma = serial(new.sites, n, l, 0)
+            proj, gamma, unfreshed = serial(new.sites, n, l, 0, 15)
             assert len(old.sites) == len(proj), (n, l)
             diff = [(x["stage"], x["role"]) for x, y in zip(old.sites, proj) if x != y]
             two = [("5.8 Shout", "address rounds"), ("7.2 Mosaic", "alpha")]
+            for y in reversed(unfreshed):
+                x = old.sites[next(i for i, z in enumerate(proj) if z is y)]
+                assert x["fresh"] and y == dict(x, fresh=False), (n, l, x, y)
+                two.insert(0, (x["stage"], x["role"]))
             if gamma is not None:
                 x = old.sites[next(i for i, y in enumerate(proj) if y is gamma)]
                 assert not x["fresh"] and gamma == dict(x, fresh=True), (n, l, x, gamma)
@@ -687,7 +824,7 @@ def check_rv64imac_shape():
                 split = frontend_sites(n, l, P, 0, 15, l_g=L_G_MIN)
                 dg = rv64imac.layout(n, l, 0)["n_G"] - layout(n, l, 0, 16, l_g=L_G_MIN)["n_G"]
                 assert dg in (0, 1), (n, l, dg)
-                sproj, _ = serial(split.sites, n, l, 0)
+                sproj, _, _ = serial(split.sites, n, l, 0, 15)
                 diff = [(x["stage"], x["role"]) for x, y in zip(old.sites, sproj) if x != y]
                 assert len(old.sites) == len(sproj) and [d for d in diff if d not in two] == \
                     ([("7.2 Mosaic", next(x["role"] for x in old.sites if x["stage"] == "7.2 Mosaic" and
@@ -1176,12 +1313,14 @@ def census_case(name, n, P, registry, mode="committed", ta=True, lp=0, l=0, u=No
     n_g = layout(n, l, lp, f["w_f"] + 1, u, l_g=l_g)["n_G"]
     if (name, n, l) == CENSUS_SPLIT[:3]:
         assert n_g == CENSUS_SPLIT[3][l_g], (name, n, l, l_g, n_g)
-    gamma = lane_gamma(lg.sites, n, l, lp)
-    assert (gamma is None) == (not has_m_lane(l)), "message_words is set on DL-B's first gamma exactly in lane cases"
-    # Runs per transcript instance (J13.1), indexed globally: the main instance's first, then the lane's. A fresh site's
-    # round starts a run, and so does the first site of an instance whatever its freshness (sigma_M on main).
+    lanes = check_lanes(lg.sites, n, l, lp, f["w_f"])
+    assert (lanes is None) == (not has_m_lane(l)), \
+        "message_words is set on DL-B's first gamma and Mosaic's alpha exactly in lane cases"
+    # Runs per transcript instance (J13.1), indexed globally: the main instance's first, then the M lane's, then the
+    # Trees M lane's. A fresh site's round starts a run, and so does the first site of an instance whatever its
+    # freshness (sigma_M on main, Trees M's first gamma on its lane).
     runs, run_of = [], {}
-    for transcript in (bitz.MAIN, bitz.M_LANE):
+    for transcript in bitz.INSTANCES:
         start = len(runs)
         for i, x in enumerate(lg.sites):
             if x["transcript"] != transcript:
@@ -1240,11 +1379,12 @@ def write_census(path, registry):
     lines = ['{"schema": ' + json.dumps(
         "per case: the kind-1 frontend sites in serial stage order (index, stage, role, field, kind, elements, "
         "multiplicity = rounds, loss per round, degree, grind_bits, fresh = a prover message or PoW nonce is absorbed "
-        "before each round, transcript = the instance it is drawn on (main, or m lane: the M block and its digest), "
-        "message_words = the words received before its draw where the ledger fixes them (DL-B's first gamma: delta_M), "
-        "runs = [first, last]: a fresh site's round k is run first + k, a non-fresh site joins run first, and the "
-        "first site of an instance starts a run), then the squeeze runs, per instance (the main transcript's, then the "
-        "lane's; gate_bits = the PoW before the run's first squeeze, loss, field, transcript, rate_log2: null for "
+        "before each round, transcript = the instance it is drawn on (main; m lane: the M block and its digest; trees "
+        "m lane: Trees M, the pair table's tree and their digest), message_words = the words received before its draw "
+        "where the ledger fixes them (DL-B's first gamma: delta_M; Mosaic's alpha: the Shout tree's w_f leaf values, "
+        "then delta_TM), runs = [first, last]: a fresh site's round k is run first + k, a non-fresh site joins run "
+        "first, and the first site of an instance starts a run), then the squeeze runs, per instance (the main "
+        "transcript's, then the M lane's, then the Trees M lane's; gate_bits = the PoW before the run's first squeeze, loss, field, transcript, rate_log2: null for "
         "loss 0)") +
              ', "cases": [']
     for ci, c in enumerate(cases):
@@ -1371,7 +1511,12 @@ def main():
                 vsxPointOnea=forms["point1"]["a"], vsxPointOnec=forms["point1"]["c"], vsxPointTwoa=forms["point2"]["a"],
                 vsxPointTwoc=forms["point2"]["c"], vsxPointOneaEei=forms_a["point1"]["a"], vsxPointOnecEei=forms_a["point1"]["c"],
                 vsxPointTwoaEei=forms_a["point2"]["a"], vsxPointTwocEei=forms_a["point2"]["c"],
-                vsxRegConfigs=f'{grid["registry_configurations"]:,}')
+                vsxRegConfigs=f'{grid["registry_configurations"]:,}',
+                vsxPhysAddresses=f'{grid["physical_addresses_checked"]:,}',
+                vsxPhysWorst=f'{grid["worst_physical_address_rate_log2"]:.2f}',
+                vsxPairFreeConfigs=f'{grid["trees_m_fork_without_pair_table"]["configurations"]:,}',
+                vsxKappaFourRate=f'{grid["trees_m_fork_without_pair_table"]["kappa_4_rate_log2"]:.2f}',
+                vsxForkAddressRate=f'{grid["trees_m_fork_without_pair_table"]["fork_address_rate_log2"]:.2f}')
     with open(os.path.join(sec, "gen-jolt-headline.tex"), "w") as fh:
         fh.write("% generated by the Jolt ledger script: the figures the Jolt sections quote; do not edit\n"
                  + "".join(f"\\newcommand{{\\{k}}}{{{v}}}\n" for k, v in head.items()))
@@ -1452,6 +1597,7 @@ def bits_per_cycle_phrase():
 def check_quotes(out):
     """J10.5, J13 and fiat-shamir.md "the prover" quote ledger-jolt.json's figures verbatim (no recomputation)."""
     f, fa, g = out["closed_forms"], out["closed_forms_with_a_registry"], out["grid"]
+    tm = g["trees_m_fork_without_pair_table"]
     point1_n24 = next(e for e in out["shapes"] if e["shape"] == "point1" and e["n"] == 24 and e["l"] == 0 and not e["registry"])
     point1_n24a = next(e for e in out["shapes"] if e["shape"] == "point1" and e["n"] == 24 and e["l"] == 0 and e["registry"])
     r3 = next(e for e in out["whir_R"]["layouts"] if len(e["slots"]) == 3 and e["log_carriers"]["trace"] == WHIR_R_TRACE_LOGS[-1])
@@ -1464,7 +1610,10 @@ def check_quotes(out):
             f'2^{point1_n24["summary"]["interactive_error_log2"]:.2f}', f'2^{point1_n24a["summary"]["interactive_error_log2"]:.2f}',
             f'2^{point1_n24["combined_interactive_log2"]:.2f}',
             f'{g["configurations"]:,} configurations ({g["registry_configurations"]:,} with A\'s',
-            f'{g["runs_checked"]:,} squeeze runs', f'2^{g["worst_run_rate_log2"]:.2f}'],
+            f'{g["runs_checked"]:,} squeeze runs', f'2^{g["worst_run_rate_log2"]:.2f}',
+            f'{g["physical_addresses_checked"]:,} physical addresses, the worst at exactly 2^{g["worst_physical_address_rate_log2"]:.2f}',
+            f'{tm["configurations"]:,} configurations with an M table and no pair table: κ_4\'s address at '
+            f'2^{tm["kappa_4_rate_log2"]:.2f} and the fork address at 2^{tm["fork_address_rate_log2"]:.2f}'],
         os.path.join("specs", "binary-jolt", "jolt", "J18-delta.md"): [f"({bits_per_cycle_phrase()};"],
         os.path.join("specs", "binary-jolt", "jolt", "J10-slots.md"): [f'`{out["whir_R"]["protocol_R"]}`'] + [
             f'{e["site_count"]} sites, union with grinding 2^{e["union_log2"]:.2f}' for e in out["whir_R"]["layouts"]

@@ -14,10 +14,10 @@ impl PcsKey for Key {
     }
 }
 
-fn accepts(public: &PublicJ, key: &Key, narg: &[u8], m_lane: Option<&[u8]>) -> bool {
+fn accepts(public: &PublicJ, key: &Key, narg: &[u8], lanes: frontend::LaneSections<'_>) -> bool {
     let instance = e2e::instance(key, public).unwrap();
     let mut v = jt::verifier(&instance, narg);
-    frontend::verify(&mut v, public, m_lane).is_ok() && v.finish().is_ok()
+    frontend::verify(&mut v, public, lanes).is_ok() && v.finish().is_ok()
 }
 
 #[test]
@@ -36,8 +36,8 @@ fn bound<B: Pcs>() {
     };
     let key = Key(parts.slots.pcs.clone(), id);
     let mut p = jt::prover(&e2e::instance(&key, &parts.public()).unwrap());
-    let lane = frontend::prove(&mut p, &parts.public(), &parts.witness()).unwrap().m_lane;
-    let (narg, lane) = (p.narg(), lane.as_deref());
+    let proof = frontend::prove(&mut p, &parts.public(), &parts.witness()).unwrap();
+    let (narg, lane) = (p.narg(), proof.lane_sections());
     assert!(accepts(&parts.public(), &key, narg, lane));
 
     for i in 0..3 {
