@@ -314,16 +314,18 @@ impl<'a> Carriers<'a> {
         Ok(())
     }
 
-    /// Every carrier in one vector: moved when owned, copied when lent, read in chunks of 2^16 otherwise.
+    /// Every carrier in one vector: moved when owned, otherwise copied (when lent, collected in place with no zeroing
+    /// pass) or read (by range, in chunks of 2^16 carriers) on the current pool. A whole G is 2^(n_G - 7) carriers
+    /// (1 GiB at n_G 33), so one thread copying it, and taking its fresh pages' faults, would stall the commit.
     pub fn into_vec(self) -> PcsResult<Vec<u128>> {
+        use rayon::prelude::*;
+        const CHUNK: usize = 1 << 16;
         match self {
             Carriers::Owned(words) => Ok(words),
-            Carriers::Borrowed(words) => Ok(words.to_vec()),
+            Carriers::Borrowed(words) => Ok(words.par_iter().copied().collect()),
             Carriers::Ranged(source) => {
                 let mut words = vec![0u128; source.len()];
-                for (i, chunk) in words.chunks_mut(1 << 16).enumerate() {
-                    source.read(i << 16, chunk)?;
-                }
+                words.par_chunks_mut(CHUNK).enumerate().try_for_each(|(i, chunk)| source.read(i * CHUNK, chunk))?;
                 Ok(words)
             }
         }
