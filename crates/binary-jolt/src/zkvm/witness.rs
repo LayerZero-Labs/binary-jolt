@@ -819,35 +819,67 @@ pub fn generate(c: &Circuit, cycles: usize, src: &dyn InputSource) -> Planes {
 /// the dense planes of `cycles` cycles, filled a run of 64-cycle chunks at a time in order, each chunk exactly as
 /// [`generate`] fills it (its inputs, then the definitions), so the words are [`generate`]'s.
 pub struct DenseBuilder {
-    defs: Program,
-    z_cols: usize,
+    fill: ChunkFill,
     words: usize,
     chunk: Vec<u64>,
     filled: usize,
 }
 
+/// One chunk of dense planes as [`generate`] fills it: the constant, the inputs, then the definitions, over a chunk
+/// whose other columns are zero.
+pub struct ChunkFill {
+    defs: Program,
+    z_cols: usize,
+}
+
+impl ChunkFill {
+    pub fn new(c: &Circuit) -> ChunkFill {
+        ChunkFill {
+            defs: Program::new(&c.defs),
+            z_cols: 1usize << c.z_bits,
+        }
+    }
+
+    /// Words per chunk (the circuit's z columns).
+    pub fn z_cols(&self) -> usize {
+        self.z_cols
+    }
+
+    /// Chunk `chunk` of `src` into `z` (`c` is the circuit of [`ChunkFill::new`]).
+    pub fn fill(&self, c: &Circuit, src: &dyn InputSource, chunk: usize, z: &mut [u64]) {
+        z[c.const_z] = u64::MAX;
+        src.fill_z(c, chunk, z);
+        self.defs.eval(z);
+    }
+}
+
 impl DenseBuilder {
     pub fn new(c: &Circuit, cycles: usize) -> DenseBuilder {
         assert!(cycles.is_multiple_of(64));
-        let z_cols = 1usize << c.z_bits;
+        let fill = ChunkFill::new(c);
         let words = cycles / 64;
         // Fresh zeroed pages: columns no input or definition writes stay zero, and the first touch happens in
         // parallel in `push`.
-        DenseBuilder { defs: Program::new(&c.defs), z_cols, words, chunk: vec![0u64; z_cols * words], filled: 0 }
+        let chunk = vec![0u64; fill.z_cols * words];
+        DenseBuilder {
+            fill,
+            words,
+            chunk,
+            filled: 0,
+        }
     }
 
     /// Fills the next `chunks` chunks from `src`, whose chunk 0 is the first of them (`c` is the circuit of
     /// [`DenseBuilder::new`]).
     pub fn push(&mut self, c: &Circuit, src: &dyn InputSource, chunks: usize) {
         assert!(self.filled + chunks <= self.words, "chunks beyond the planes");
-        let z_cols = self.z_cols;
+        let z_cols = self.fill.z_cols;
+        let fill = &self.fill;
         let out = &mut self.chunk[self.filled * z_cols..(self.filled + chunks) * z_cols];
         out.par_chunks_mut(GEN_CHUNKS * z_cols).enumerate().for_each(|(b, blk)| {
             let w0 = b * GEN_CHUNKS;
             for (k, z) in blk.chunks_exact_mut(z_cols).enumerate() {
-                z[c.const_z] = u64::MAX;
-                src.fill_z(c, w0 + k, z);
-                self.defs.eval(z);
+                fill.fill(c, src, w0 + k, z);
             }
         });
         self.filled += chunks;
@@ -856,7 +888,7 @@ impl DenseBuilder {
     /// The planes, once every chunk is filled.
     pub fn finish(self) -> Planes {
         assert_eq!(self.filled, self.words, "every chunk filled");
-        Planes::dense(self.z_cols, self.words, self.chunk)
+        Planes::dense(self.fill.z_cols, self.words, self.chunk)
     }
 }
 

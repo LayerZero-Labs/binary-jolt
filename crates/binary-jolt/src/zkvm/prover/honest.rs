@@ -3,8 +3,11 @@
 //! M cycles, the design C pair table where it pays, ℓ′ = 0 otherwise) and the single table's general-row prefix ℓ_g
 //! (`mtable::prefix::choose_l_g`).
 
-use super::advice_source::HonestHost;
-use super::exec::{pad_stream, stream_rows, CycleJ, MachineJ, Regions, RunJ, Stop, WindowRam, CODE_BASE};
+use super::advice_source::{HonestHost, HostState};
+use super::exec::{
+    pad_stream, run_cycle, stream_rows, CycleJ, MachineJ, Regions, RunJ, Stop, WindowRam, CODE_BASE,
+};
+use super::guest_trace::TraceReader;
 use super::params::{Backend, ProgramKey, ProgramRecord, ProofParams, Refusal};
 use super::ram::masks::Masks;
 use super::ram::window::Window;
@@ -233,7 +236,11 @@ impl HonestJ {
 }
 
 pub(super) fn collect_run<T: FetchTable + ?Sized, R: Regions>(
-    s: &Setup, table: &T, regions: impl Fn(bool) -> R, fixture: &Fixture, trace: Option<&mut super::guest_trace::TraceReader<'_>>,
+    s: &Setup,
+    table: &T,
+    regions: impl Fn(bool) -> R,
+    fixture: &Fixture,
+    trace: Option<&mut TraceReader<'_>>,
 ) -> Result<(RunFacts, RunJ), Refusal> {
     let mut cycles = Vec::new();
     let f = run_with_trace(s, table, regions, fixture, trace, |c| cycles.push(c))?;
@@ -283,16 +290,267 @@ impl RunFacts {
 
 /// [`run_with`] with the run's cycles, padded with the stall to T = 2^n, streamed to `sink` in order as they are
 /// executed, so the run needs memory for the machine only. The executor is deterministic: a second call with the same
-/// arguments streams the same cycles and returns the same facts (the assembly builds the witness on that second pass,
-/// once n and L are known).
+/// arguments streams the same cycles and returns the same facts.
 pub(super) fn run_with_trace<T: FetchTable + ?Sized, R: Regions>(
     s: &Setup,
     table: &T,
     regions: impl Fn(bool) -> R,
     fixture: &Fixture,
-    trace: Option<&mut super::guest_trace::TraceReader<'_>>,
-    mut sink: impl FnMut(CycleJ),
+    trace: Option<&mut TraceReader<'_>>,
+    sink: impl FnMut(CycleJ),
 ) -> Result<RunFacts, Refusal> {
+    Ok(run_core(
+        s,
+        table,
+        regions,
+        fixture,
+        trace,
+        |_, _, _, _| {},
+        sink,
+        false,
+    )?
+    .0)
+}
+
+/// A state of the run before its cycle `at`: the machine, the host and the trace's reader. [`Replay::item`] continues
+/// the run from it.
+pub(super) struct Checkpoint<'a> {
+    pub at: usize,
+    /// The M cycles before it.
+    pub m_before: usize,
+    /// The RAM pages the run allocated before it ([`WindowRam::made_pages`]).
+    made_before: u64,
+    machine: MachineJ,
+    host: HostState,
+    trace: Option<TraceReader<'a>>,
+}
+
+/// Checkpoints are kept at every multiple of `every` cycles (from [`CHECKPOINT_MIN`] cycles); when a new one would make
+/// more than [`CHECKPOINTS`], every other one is dropped and `every` doubles.
+const CHECKPOINT_MIN: usize = 1 << 12;
+const CHECKPOINTS: usize = 512;
+/// The memory the checkpoints may hold (1 GiB): their RAM page tables and the RAM pages they hold beyond the run's
+/// own. A run over a larger window, or whose writes copy more pages, keeps fewer.
+pub(super) const CHECKPOINT_BYTES: usize = 1 << 30;
+
+/// What the witness pass needs of a run besides its facts: checkpoints at every multiple of `every` cycles up to the
+/// halt, the host's tape at the end, the run's first stall cycle (`None` when the halting step is the last cycle),
+/// the M cycles up to the halt, and what the run executed under (the masks and the panic doubleword's index).
+pub(super) struct Replay<'a, R> {
+    pub every: usize,
+    pub checkpoints: Vec<Checkpoint<'a>>,
+    tape: Vec<u8>,
+    pub stall: Option<CycleJ>,
+    pub m_cycles: usize,
+    /// The RAM pages the run allocated in all.
+    made: u64,
+    regions: R,
+    panic_k: Option<u64>,
+}
+
+impl<'a, R: Regions> Replay<'a, R> {
+    /// A bound on the memory [`Self::item`] `i` takes: its copy of the RAM's page table and of the tape, and the pages
+    /// the run allocated from checkpoint `i` to the next (the item writes the same doublewords from the same state, so
+    /// it copies or allocates at most those pages; a page the run wrote between two dropped checkpoints counts twice).
+    pub fn item_bytes(&self, i: usize) -> usize {
+        let ck = &self.checkpoints[i];
+        let made = self
+            .checkpoints
+            .get(i + 1)
+            .map_or(self.made, |next| next.made_before)
+            - ck.made_before;
+        made as usize * WindowRam::PAGE_BYTES + ck.machine.ram.table_bytes() + ck.host.tape_len()
+    }
+
+    /// The cycles from checkpoint `i` up to the halt, at most `len` of them, to `sink`; then whether the run's state
+    /// is checkpoint `i + 1`'s (at its pc_F, cells, instruction row, host and trace position) when that checkpoint
+    /// exists. The same cycles as the run that took the checkpoints: [`run_cycle`] from the same state.
+    pub fn item<T: FetchTable + ?Sized>(
+        &self,
+        table: &T,
+        i: usize,
+        len: usize,
+        halt_cycle: usize,
+        mut sink: impl FnMut(CycleJ),
+    ) -> Result<(), String> {
+        let ck = &self.checkpoints[i];
+        let (mut m, mut host, mut trace) = (
+            ck.machine.clone(),
+            ck.host.resume(&self.tape),
+            ck.trace.clone(),
+        );
+        let end = (ck.at + len).min(halt_cycle + 1);
+        for t in ck.at..end {
+            let c = run_cycle(
+                &mut m,
+                table,
+                &self.regions,
+                &mut host,
+                self.panic_k,
+                trace.as_mut(),
+            )
+            .map_err(|u| format!("the witness pass's run stops at cycle {t}: {u:?}"))?;
+            sink(c);
+        }
+        if let Some(next) = self.checkpoints.get(i + 1).filter(|next| next.at == end) {
+            let same = m.same_point(&next.machine)
+                && host.state() == next.host
+                && trace.as_ref().map(TraceReader::position)
+                    == next.trace.as_ref().map(TraceReader::position);
+            if !same {
+                return Err(format!(
+                    "the witness pass's run differs from the first at cycle {end}"
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// [`run_with_trace`] without its sink, keeping what [`Replay`] needs: a checkpoint before every cycle at a multiple
+/// of `every` (the least power of two from [`CHECKPOINT_MIN`] that keeps at most [`CHECKPOINTS`] within
+/// [`CHECKPOINT_BYTES`]) up to the halt. The
+/// stall padding is not streamed: its cycles are all the first one.
+pub(super) fn run_checkpointed<'a, T: FetchTable + ?Sized, R: Regions>(
+    s: &Setup,
+    table: &T,
+    regions: impl Fn(bool) -> R,
+    fixture: &Fixture,
+    trace: Option<TraceReader<'a>>,
+) -> Result<(RunFacts, Replay<'a, R>), Refusal> {
+    run_checkpointed_with(
+        s,
+        table,
+        regions,
+        fixture,
+        trace,
+        CHECKPOINT_MIN,
+        CHECKPOINTS,
+        CHECKPOINT_BYTES,
+    )
+}
+
+/// [`run_checkpointed`] from a checkpoint every `every` cycles (a power of two, at least 64), keeping at most `kept`
+/// within `budget` bytes (more than two of them only when they fit).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn run_checkpointed_with<'a, T: FetchTable + ?Sized, R: Regions>(
+    s: &Setup,
+    table: &T,
+    regions: impl Fn(bool) -> R,
+    fixture: &Fixture,
+    trace: Option<TraceReader<'a>>,
+    every: usize,
+    kept: usize,
+    budget: usize,
+) -> Result<(RunFacts, Replay<'a, R>), Refusal> {
+    assert!(
+        every.is_power_of_two() && every >= 64 && kept >= 2,
+        "checkpoints at multiples of whole chunks"
+    );
+    let mut trace = trace;
+    let mut every = every;
+    let mut checkpoints: Vec<Checkpoint<'a>> = Vec::new();
+    // The RAM pages the checkpoints hold beyond the run's own are at most the run's page copies less `settled`: a copy
+    // leaves at most one page to the checkpoints, and dropping checkpoints only frees pages. When that bound exceeds
+    // the budget, the pages are counted exactly and `settled` is reset to the copies the count leaves out; the
+    // checkpoints are thinned unless they take at most half the budget, so a count that keeps them all is followed
+    // by half the budget's worth of copies before the next (and a count that thins them doubles `every`).
+    let mut settled = 0u64;
+    // The M cycles so far (the sink sees cycle n before `at_cycle` sees n + 1).
+    let m_seen = std::cell::Cell::new(0usize);
+    let at_cycle = |n: usize, m: &MachineJ, host: &HonestHost, reader: Option<&TraceReader<'a>>| {
+        if !n.is_multiple_of(every) {
+            return;
+        }
+        // The checkpoints' memory with the one taken now: page tables and pages held.
+        let bytes = |pages: u64, kept: usize| {
+            pages as usize * WindowRam::PAGE_BYTES + (kept + 1) * m.ram.table_bytes()
+        };
+        let mut thin = checkpoints.len() == kept;
+        if !thin
+            && checkpoints.len() > 2
+            && bytes(m.ram.copied_pages() - settled, checkpoints.len()) > budget
+        {
+            let held = m
+                .ram
+                .pages_beyond(checkpoints.iter().map(|c| &c.machine.ram))
+                as u64;
+            settled = m.ram.copied_pages() - held;
+            thin = bytes(held, checkpoints.len()) > budget / 2;
+        }
+        if thin {
+            // Keep the multiples of 2·every (the even positions).
+            let mut i = 0;
+            checkpoints.retain(|_| {
+                i += 1;
+                i % 2 == 1
+            });
+            every *= 2;
+            if !n.is_multiple_of(every) {
+                return;
+            }
+        }
+        checkpoints.push(Checkpoint {
+            at: n,
+            m_before: m_seen.get(),
+            made_before: m.ram.made_pages(),
+            machine: m.clone(),
+            host: host.state(),
+            trace: reader.cloned(),
+        });
+    };
+    let m = crate::runtime::measure::scope("parts.facts", None);
+    let count = |c: CycleJ| m_seen.set(m_seen.get() + (c.mop != 0) as usize);
+    let (facts, end) = run_core(
+        s,
+        table,
+        &regions,
+        fixture,
+        trace.as_mut(),
+        at_cycle,
+        count,
+        true,
+    )?;
+    m.end(None);
+    Ok((
+        facts,
+        Replay {
+            every,
+            checkpoints,
+            tape: end.tape,
+            stall: end.stall,
+            m_cycles: end.m_cycles,
+            made: end.made,
+            regions: regions(true),
+            panic_k: end.panic_k,
+        },
+    ))
+}
+
+/// The end of [`run_core`]'s run besides its facts.
+struct RunEnd {
+    tape: Vec<u8>,
+    stall: Option<CycleJ>,
+    m_cycles: usize,
+    /// The RAM pages the run allocated ([`WindowRam::made_pages`]).
+    made: u64,
+    panic_k: Option<u64>,
+}
+
+/// [`run_with_trace`] with `at_cycle(n, machine, host, trace)` before each cycle n up to the halt. With `first_stall`,
+/// the padding stops after its first cycle (the machine and host end as after the whole padding: its later cycles
+/// are copies).
+#[allow(clippy::too_many_arguments)]
+fn run_core<'a, T: FetchTable + ?Sized, R: Regions>(
+    s: &Setup,
+    table: &T,
+    regions: impl Fn(bool) -> R,
+    fixture: &Fixture,
+    trace: Option<&mut TraceReader<'a>>,
+    at_cycle: impl FnMut(usize, &MachineJ, &HonestHost, Option<&TraceReader<'a>>),
+    mut sink: impl FnMut(CycleJ),
+    first_stall: bool,
+) -> Result<(RunFacts, RunEnd), Refusal> {
     let layout = s.layout;
     let (n_min, n_max) = s.n_range;
     let (l_lo, l_hi) = s.l_range;
@@ -317,7 +575,7 @@ pub(super) fn run_with_trace<T: FetchTable + ?Sized, R: Regions>(
     // of the pass), the largest window index it accesses, the device's flag (any store into the panic doubleword, J5.4
     // N2, whatever the value) and the halting instruction. The stall padding has no M cycle.
     let (mut m_recs, mut max_k, mut panic, mut halt_pc, mut streamed) = (Vec::new(), None, false, 0u64, 0usize);
-    let end = stream_rows(&mut m, table, &regions, &mut host, panic_k, 1usize << n_max, trace, |_, _| {}, |c| {
+    let end = stream_rows(&mut m, table, &regions, &mut host, panic_k, 1usize << n_max, trace, |_, _| {}, at_cycle, |c| {
         if c.mop != 0 {
             m_recs.push(pairs::MRecord { t: streamed as u32, mop: c.mop, rv1: c.rv1, rv2: c.rv2 });
         }
@@ -331,14 +589,31 @@ pub(super) fn run_with_trace<T: FetchTable + ?Sized, R: Regions>(
     })
     .map_err(refused)?;
     let n = choose_n(end.halt_cycle as u64, m_recs.len(), s.ops, n_min, n_max)?;
-    pad_stream(&mut m, table, &regions, &mut host, halt_pc, end.halt_cycle + 1, 1 << n, |c| {
-        streamed += 1;
-        sink(c)
-    })
+    let pad_end = if first_stall {
+        (end.halt_cycle + 2).min(1 << n)
+    } else {
+        1 << n
+    };
+    let mut stall = None;
+    pad_stream(
+        &mut m,
+        table,
+        &regions,
+        &mut host,
+        halt_pc,
+        end.halt_cycle + 1,
+        pad_end,
+        |c| {
+            stall.get_or_insert(c);
+            streamed += 1;
+            sink(c)
+        },
+    )
     .map_err(refused)?;
-    debug_assert_eq!(streamed, 1 << n, "the sink sees the padded run's 2^n cycles");
+    debug_assert_eq!(streamed, pad_end, "the sink sees the padded run's cycles");
     let l_ram = choose_l_ram(max_k, l_lo, l_hi)?;
     // n admits every M cycle in one table; pairs only shrink ℓ (and ℓ′ <= ℓ0 < n); a run without M cycles takes none.
+    let m_cycles = m_recs.len();
     let pairs::Choice { l, lp, .. } = pairs::choose(n, s.ops, &m_recs);
     // Pairs take only MUL and MULHU: every general M cycle is a single (J2.3).
     let l_g = crate::subprotocols::mtable::prefix::choose_l_g(l, &m_recs);
@@ -355,5 +630,26 @@ pub(super) fn run_with_trace<T: FetchTable + ?Sized, R: Regions>(
     if (w_pan, w_term) != (panic as u64, !panic as u64) {
         return Err(Refusal { row: "S5", why: format!("p = {}: the final panic word is {w_pan:#x} and the termination word {w_term:#x} (J6.4 needs {} and {})", panic as u8, panic as u8, !panic as u8) });
     }
-    Ok(RunFacts { n, l_ram, l, lp, l_g, d_u, outputs, panic, halt_cycle: end.halt_cycle, steps: end.steps })
+    let facts = RunFacts {
+        n,
+        l_ram,
+        l,
+        lp,
+        l_g,
+        d_u,
+        outputs,
+        panic,
+        halt_cycle: end.halt_cycle,
+        steps: end.steps,
+    };
+    Ok((
+        facts,
+        RunEnd {
+            tape: host.tape,
+            stall,
+            m_cycles,
+            made: m.ram.made_pages(),
+            panic_k,
+        },
+    ))
 }

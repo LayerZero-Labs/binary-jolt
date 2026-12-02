@@ -361,7 +361,8 @@ impl Effects {
     }
 }
 
-/// A pass over a [`GuestTrace`], one guest instruction at a time.
+/// A pass over a [`GuestTrace`], one guest instruction at a time. A clone continues from the same instruction.
+#[derive(Clone)]
 pub(super) struct TraceReader<'a> {
     trace: &'a GuestTrace,
     /// The next instruction, and where its advice, register writes and stores start.
@@ -382,6 +383,17 @@ fn take(at: &mut usize, len: u32) -> Range<usize> {
 }
 
 impl<'a> TraceReader<'a> {
+    /// Where the reader is: the next instruction, the starts of its advice, writes and stores, and the tape left.
+    pub fn position(&self) -> (usize, usize, usize, usize, usize) {
+        (
+            self.next,
+            self.advice_at,
+            self.writes_at,
+            self.stores_at,
+            self.tape.len(),
+        )
+    }
+
     pub fn advance(&mut self, pc: u64) -> Result<(), Unsat> {
         let invalid = || Unsat::GuestTrace { pc_f: pc };
         let trace = self.trace;
@@ -461,6 +473,111 @@ mod tests {
         let mut reader = trace.reader();
         reader.advance(4).unwrap();
         assert!(reader.advance(12).is_err());
+    }
+
+    /// The witness pass's items replay the traced run: from checkpoints taken every 64 cycles and thinned to at most
+    /// 4 by count, or to at most 3 by a zero memory budget (each thinning after an exact count of the pages they
+    /// hold), so that on long runs `every` doubles many times and checkpoints fall inside expanded instructions, the
+    /// items give the run's cycles to the halt; the stall is its next cycle and the M cycles are counted to the halt.
+    #[test]
+    fn checkpointed_items_replay_the_traced_run() {
+        for name in [
+            "fibonacci",
+            "advice-consumer",
+            "advice-demo",
+            "sha2-ex",
+            "secp256k1-ecdsa-verify",
+        ] {
+            let (elf, config, fixture) = testkit::corpus_guest(name);
+            let keygen = keygen::KeygenOptions {
+                mode: Some(super::super::params::ProgramMode::Committed),
+                n_max: None,
+            };
+            let record = keygen::program_record_with(&elf, config, &keygen).unwrap();
+            let table = TableJ::build(&record, templates::STANDARD_PROVIDERS).unwrap();
+            let text = (record.image.text_start, record.image.text_end);
+            let l_range = Window::bounds(&record.layout, text).unwrap();
+            let regions =
+                |panic| IntervalRegions::from_layout(&record.layout, text, l_range.1, panic);
+            let setup = honest::Setup {
+                entry: record.image.entry,
+                loaded: &record.image.loaded,
+                text,
+                layout: &record.layout,
+                w_pc: table.w_pc(),
+                ops: table.ops,
+                n_range: (8, 24),
+                l_range,
+            };
+            let trace = GuestTrace::generate(&record, &fixture, &table, 1 << 24).unwrap();
+            let mut cycles = Vec::new();
+            let facts = honest::run_with_trace(
+                &setup,
+                &table,
+                regions,
+                &fixture,
+                Some(&mut trace.reader()),
+                |c| cycles.push(c),
+            )
+            .unwrap();
+            // Thinned by count (at most 4), then by a zero budget (at most 3).
+            for (kept, budget, most) in [(4, usize::MAX, 4), (512, 0, 3)] {
+                let (again, replay) = honest::run_checkpointed_with(
+                    &setup,
+                    &table,
+                    regions,
+                    &fixture,
+                    Some(trace.reader()),
+                    64,
+                    kept,
+                    budget,
+                )
+                .unwrap();
+                assert_eq!(again, facts, "{name}: the same facts");
+                let halt = facts.halt_cycle;
+                assert!(
+                    replay.checkpoints.len() <= most && (replay.every > 64 || halt < most * 64),
+                    "{name}: thinned checkpoints"
+                );
+                assert!(
+                    replay
+                        .checkpoints
+                        .iter()
+                        .enumerate()
+                        .all(|(i, c)| c.at == i * replay.every),
+                    "{name}: every multiple of `every`"
+                );
+                assert_eq!(
+                    replay.checkpoints.len(),
+                    halt / replay.every + 1,
+                    "{name}: to the halt"
+                );
+                let mut replayed = Vec::new();
+                for i in 0..replay.checkpoints.len() {
+                    replay
+                        .item(&table, i, replay.every, halt, |c| replayed.push(c))
+                        .unwrap();
+                }
+                assert!(
+                    replayed == cycles[..=halt],
+                    "{name}: the run's cycles to the halt"
+                );
+                assert_eq!(
+                    replay.stall,
+                    cycles.get(halt + 1).copied(),
+                    "{name}: the stall"
+                );
+                assert!(
+                    cycles[halt + 1..].iter().all(|c| Some(*c) == replay.stall),
+                    "{name}: the padding repeats the stall"
+                );
+                assert_eq!(
+                    replay.m_cycles,
+                    cycles[..=halt].iter().filter(|c| c.mop != 0).count(),
+                    "{name}: the M cycles"
+                );
+            }
+        }
     }
 
     #[test]

@@ -2,16 +2,12 @@
 # Classes: limit (a range or bound of J14 or J4.4; the source cites it), encoding (a field, bit or cell of the
 # spec's encodings), label (a tag, domain separator or claim-list name), layout, data (pinned constants), impl (an
 # implementation detail without protocol meaning), test (the test kit). A value's line break is written \n.
-const	src/zkvm/prover/assemble.rs	BLOCK	1<<18	impl	G5 M4: cycles per block of the streamed witness (RunWitnessBuilder: 4,096 chunks of the planes filled in parallel); no protocol meaning
-const	src/zkvm/prover/assemble.rs	EXECUTOR_STACK_BYTES	crate::runtime::workers::WORKER_STACK_BYTES	impl	P1 step 3c: the stack of the pipelined witness pass's executor thread (the prover pool's 64 MiB); no protocol meaning
-const	src/zkvm/prover/assemble.rs	HANDOFF	1<<14	impl	P1 step 3: cycles per hand-off from the executor to the witness builder (2 MiB); no protocol meaning
-const	src/zkvm/prover/assemble.rs	IN_FLIGHT	2*BLOCK/HANDOFF	impl	P1 step 3: hand-offs in flight (two blocks' worth, so the executor runs while the builder flushes a block); no protocol meaning
-const	src/zkvm/prover/assemble.rs	RUN	1<<12	impl	P1 step 1: cycles per parallel run of the streamed witness's trace and RAM columns (fill_columns); no protocol meaning
 const	src/zkvm/prover/assemble/pair_tests.rs	MEM_CONF	br#"{"mem_conf": {"max_input_size": 64, "max_output_size": 64, "max_trusted_advice_size": 0,\n    "max_untrusted_advice_size": 0, "stack_size": 4096, "heap_size": 32768}}"#	test	pair_tests.rs: the memory configuration of the generated design C test programs (a test fixture)
 const	src/zkvm/prover/circuit.rs	CONSUMERS	["mosaic_cpu_without_U","mosaic_cpu_with_U","dl_a","dl_c","shout","program_slot","trusted_advice_slot"]	label	J13.3: the claim-manifest consumers (ledger-jolt.json claim_lists keys)
 const	src/zkvm/prover/exec.rs	CODE_BASE	RAM_START	layout	J9.1: code_base = RAM_START (pc_F = pc - code_base)
 const	src/zkvm/prover/exec.rs	PAGE	1<<PAGE_BITS	impl	J4x: the executor's window RAM is paged (4 KiB pages allocated on write); no protocol meaning
 const	src/zkvm/prover/exec.rs	PAGE_BITS	12	impl	J4x: the executor's window RAM is paged (4 KiB pages allocated on write); no protocol meaning
+const	src/zkvm/prover/exec.rs	PAGE_BYTES	PAGE*8	impl	J4x: bytes per window RAM page (a checkpoint's RAM copies a shared page on a write); no protocol meaning
 const	src/zkvm/prover/mod.rs	COUNT	128	limit	J14.3: 128 register cells (J8.4)
 const	src/zkvm/prover/mod.rs	JOLT_EEI_ID	1	encoding	J4.1: Jolt EEI byte in the parameter-set identity
 const	src/zkvm/prover/mod.rs	FULL_MODE_MAX_IMAGE_WORDS	1<<13	limit	J14.1 Π7 (J9, J4 plan §5.1): mode 0 needs an image of <= 2^13 doublewords
@@ -119,6 +115,22 @@ const	src/zkvm/prover/types.rs	SPARTAN	"spartan"	label	J4 plan §2.15 interface 
 const	src/zkvm/prover/types.rs	STORE	"store"	label	J4 plan §2.15 interface 16: the frozen pool tags and their order (J13.2 stage order)
 const	src/zkvm/prover/types.rs	TREES_A	"trees_a"	label	J4 plan §2.15 interface 16: the frozen pool tags and their order (J13.2 stage order)
 const	src/zkvm/prover/types.rs	TREES_B	"trees_b"	label	J4 plan §2.15 interface 16: the frozen pool tags and their order (J13.2 stage order)
+const	src/zkvm/prover/assemble.rs	BATCH	1<<10	impl	witness pass: cycles per batch of an item (mcov words, plane chunks and columns written from one cycle buffer); no protocol meaning
+const	src/zkvm/prover/assemble.rs	ITEM_BYTES	1<<31	impl	witness pass: memory the items running at once may take (their copies of the RAM page table, the tape and the pages they write); no protocol meaning
+const	src/zkvm/prover/honest.rs	CHECKPOINT_MIN	1<<12	impl	witness pass: the least spacing of the run's checkpoints (cycles, a whole number of plane chunks); no protocol meaning
+const	src/zkvm/prover/honest.rs	CHECKPOINTS	512	impl	witness pass: checkpoints kept at most (beyond, every other one is dropped and the spacing doubles); no protocol meaning
+const	src/zkvm/prover/honest.rs	CHECKPOINT_BYTES	1<<30	impl	witness pass: memory the checkpoints may hold (RAM page tables and copied pages); no protocol meaning
+const	src/zkvm/prover/trace.rs	LANE_ROM_A	0	impl	witness planes: the 64-bit input lanes TraceInputsJ::fill_z transposes per 64-cycle chunk; no protocol meaning
+const	src/zkvm/prover/trace.rs	LANE_ROM_B	1	impl	witness planes: the 64-bit input lanes TraceInputsJ::fill_z transposes per 64-cycle chunk; no protocol meaning
+const	src/zkvm/prover/trace.rs	LANE_PC	2	impl	witness planes: the 64-bit input lanes TraceInputsJ::fill_z transposes per 64-cycle chunk; no protocol meaning
+const	src/zkvm/prover/trace.rs	LANE_TARGET	3	impl	witness planes: the 64-bit input lanes TraceInputsJ::fill_z transposes per 64-cycle chunk; no protocol meaning
+const	src/zkvm/prover/trace.rs	LANE_IMM	4	impl	witness planes: the 64-bit input lanes TraceInputsJ::fill_z transposes per 64-cycle chunk; no protocol meaning
+const	src/zkvm/prover/trace.rs	LANE_RV1	5	impl	witness planes: the 64-bit input lanes TraceInputsJ::fill_z transposes per 64-cycle chunk; no protocol meaning
+const	src/zkvm/prover/trace.rs	LANE_RV2	6	impl	witness planes: the 64-bit input lanes TraceInputsJ::fill_z transposes per 64-cycle chunk; no protocol meaning
+const	src/zkvm/prover/trace.rs	LANE_WV	7	impl	witness planes: the 64-bit input lanes TraceInputsJ::fill_z transposes per 64-cycle chunk; no protocol meaning
+const	src/zkvm/prover/trace.rs	LANE_RX	8	impl	witness planes: the 64-bit input lanes TraceInputsJ::fill_z transposes per 64-cycle chunk; no protocol meaning
+const	src/zkvm/prover/trace.rs	LANE_LY	9	impl	witness planes: the 64-bit input lanes TraceInputsJ::fill_z transposes per 64-cycle chunk; no protocol meaning
+const	src/zkvm/prover/trace.rs	LANES	10	impl	witness planes: the 64-bit input lanes TraceInputsJ::fill_z transposes per 64-cycle chunk; no protocol meaning
 bound	src/zkvm/prover/trace.rs	d_u >= 3	1	limit	J14.2 S7: 3 <= d_U <= log2 s_U (J7.2)
 const	src/zkvm/prover/table/compile.rs	SAME	[(flag::LIVE,kflag::LIVE),(flag::LAST,kflag::LAST),(flag::USE_IMM,kflag::USE_IMM),(flag::SUB,kflag::SUB),(flag::SGN,kflag::SGN),(flag::JUMP,kflag::JUMP),(flag::JALR,kflag::JALR),(flag::BR_EQ,kflag::BR_EQ),(flag::BR_LT,kflag::BR_LT),(flag::BR_INV,kflag::BR_INV),(flag::MEM,kflag::MEM),(flag::STORE,kflag::STORE),(flag::M1,kflag::M1),(flag::M2,kflag::M2),(flag::M3,kflag::M3),]	encoding	J9.1: RV64IMAC flags in kind 1 W positions (J4b1 guest rows)
 const	src/zkvm/prover/table/sweep.rs	SHF_ALLOC	2	encoding	J9.2 / J5.3: ELF section flags of decode_elf sweep (System V gABI)

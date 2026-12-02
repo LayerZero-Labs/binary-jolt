@@ -44,12 +44,17 @@ const PAGE: usize = 1 << PAGE_BITS;
 
 /// The window W_L = [io_start, io_start + 2^(L+3)) as 2^L doublewords (L <= 32), allocated by 2^12-doubleword page
 /// on first nonzero write. The pages are a flat table indexed by k >> 12 (2^(L-12) entries: 8 MiB at L = 32), so a
-/// read is one index and no hash (the executor reads RAM on every cycle).
+/// read is one index and no hash (the executor reads RAM on every cycle). A clone shares the pages, and a write copies
+/// a shared page first: the witness pass's checkpoints keep the RAM of their cycle for the price of its page table.
 #[derive(Clone, Debug)]
 pub struct WindowRam {
     io_start: u64,
     l: u32,
-    pages: Vec<Option<Box<[u64; PAGE]>>>,
+    pages: Vec<Option<std::sync::Arc<[u64; PAGE]>>>,
+    /// Shared pages this RAM has copied on a write.
+    copied: u64,
+    /// Pages this RAM has allocated on a write: the copies and the first pages of their index.
+    made: u64,
 }
 
 impl WindowRam {
@@ -57,7 +62,13 @@ impl WindowRam {
         assert!((1..=32).contains(&l), "L in 1..=32");
         assert_eq!(io_start % 8, 0, "io_start is a multiple of 8");
         let pages = 1usize << l.saturating_sub(PAGE_BITS);
-        WindowRam { io_start, l, pages: (0..pages).map(|_| None).collect() }
+        WindowRam {
+            io_start,
+            l,
+            pages: (0..pages).map(|_| None).collect(),
+            copied: 0,
+            made: 0,
+        }
     }
 
     pub fn l(&self) -> u32 {
@@ -82,8 +93,52 @@ impl WindowRam {
         if v == 0 && page.is_none() {
             return;
         }
-        page.get_or_insert_with(|| Box::new([0; PAGE]))[(k as usize) & (PAGE - 1)] = v;
+        let page = page.get_or_insert_with(|| {
+            self.made += 1;
+            std::sync::Arc::new([0; PAGE])
+        });
+        if std::sync::Arc::strong_count(page) > 1 {
+            self.copied += 1;
+            self.made += 1;
+        }
+        std::sync::Arc::make_mut(page)[(k as usize) & (PAGE - 1)] = v;
     }
+
+    /// The pages this RAM (and the RAM it was cloned from) copied on a write because a clone shared them.
+    pub fn copied_pages(&self) -> u64 {
+        self.copied
+    }
+
+    /// The pages this RAM (and the RAM it was cloned from) allocated on a write: [`Self::copied_pages`] and the first
+    /// page of each index written.
+    pub fn made_pages(&self) -> u64 {
+        self.made
+    }
+
+    /// The pages the RAMs `others` hold that this RAM does not hold at the same index, each counted once: what clones
+    /// of this RAM's earlier states keep beyond it.
+    pub fn pages_beyond<'r>(&self, others: impl IntoIterator<Item = &'r WindowRam>) -> usize {
+        let mut seen = std::collections::HashSet::new();
+        for other in others {
+            for (mine, theirs) in self.pages.iter().zip(&other.pages) {
+                if let Some(p) = theirs
+                    .as_ref()
+                    .filter(|p| !mine.as_ref().is_some_and(|q| std::sync::Arc::ptr_eq(p, q)))
+                {
+                    seen.insert(std::sync::Arc::as_ptr(p));
+                }
+            }
+        }
+        seen.len()
+    }
+
+    /// Bytes of the page table (what a clone copies).
+    pub fn table_bytes(&self) -> usize {
+        std::mem::size_of_val(self.pages.as_slice())
+    }
+
+    /// Bytes per page.
+    pub const PAGE_BYTES: usize = PAGE * 8;
 
     /// The window index of the doubleword at byte address `a` (a multiple of 8 inside the window).
     pub fn index(&self, a: u64) -> Option<u64> {
@@ -204,6 +259,13 @@ impl MachineJ {
     /// The guest coordinate of the instruction the machine is in (the last guest row fetched).
     pub fn instruction_pc_f(&self) -> u64 {
         self.inst_pc_f
+    }
+
+    /// Whether two machines are at the same point of a run: the same pc_F, cells and instruction row (RAM is not
+    /// compared).
+    pub(super) fn same_point(&self, other: &MachineJ) -> bool {
+        (self.pc_f, self.x, self.inst_pc_f, self.inst_row)
+            == (other.pc_f, other.x, other.inst_pc_f, other.inst_row)
     }
 
     /// One cycle: the row at pc_F. On `Err` the machine is unchanged.
@@ -473,19 +535,62 @@ pub fn stream_to_halt<T: FetchTable + ?Sized, R: Regions + ?Sized>(
     on_boundary: impl FnMut(&MachineJ, &Boundary),
     sink: impl FnMut(CycleJ),
 ) -> Result<StreamEnd, Stop> {
-    stream_rows(m, table, regions, host, panic_k, t_max, None, on_boundary, sink)
+    stream_rows(
+        m,
+        table,
+        regions,
+        host,
+        panic_k,
+        t_max,
+        None,
+        on_boundary,
+        |_, _, _, _| {},
+        sink,
+    )
 }
 
+/// One cycle of a run: at a guest row the trace's next instruction (when traced), the row, and the device's panic flag
+/// on a store into the panic doubleword ([`HonestHost::panic_stored`]). On `Err` the machine is unchanged.
+#[inline]
+pub(super) fn run_cycle<'a, T: FetchTable + ?Sized, R: Regions + ?Sized>(
+    m: &mut MachineJ,
+    table: &T,
+    regions: &R,
+    host: &mut HonestHost,
+    panic_k: Option<u64>,
+    trace: Option<&mut super::guest_trace::TraceReader<'a>>,
+) -> Result<CycleJ, Unsat> {
+    let mut trace = trace;
+    if m.pc_f & 1 == 0 {
+        if let Some(input) = trace.as_mut() {
+            input.advance(m.pc_f)?;
+        }
+    }
+    let c = m.row(table, regions, host, trace.as_deref())?;
+    if c.memory_access && c.store && Some(c.ramaddr) == panic_k {
+        host.panic_stored();
+    }
+    Ok(c)
+}
+
+/// [`stream_to_halt`] over a recorded guest trace (`trace`), with `at_cycle(n, machine, host, trace)` before each cycle
+/// n (the witness pass's checkpoints).
 #[allow(clippy::too_many_arguments)]
-pub(super) fn stream_rows<T: FetchTable + ?Sized, R: Regions + ?Sized>(
+pub(super) fn stream_rows<'a, T: FetchTable + ?Sized, R: Regions + ?Sized>(
     m: &mut MachineJ,
     table: &T,
     regions: &R,
     host: &mut HonestHost,
     panic_k: Option<u64>,
     t_max: usize,
-    mut trace: Option<&mut super::guest_trace::TraceReader<'_>>,
+    mut trace: Option<&mut super::guest_trace::TraceReader<'a>>,
     mut on_boundary: impl FnMut(&MachineJ, &Boundary),
+    mut at_cycle: impl FnMut(
+        usize,
+        &MachineJ,
+        &HonestHost,
+        Option<&super::guest_trace::TraceReader<'a>>,
+    ),
     mut sink: impl FnMut(CycleJ),
 ) -> Result<StreamEnd, Stop> {
     let t = t_max;
@@ -502,15 +607,9 @@ pub(super) fn stream_rows<T: FetchTable + ?Sized, R: Regions + ?Sized>(
         if n == t {
             return Err(Stop { unsat: Unsat::NoHalt { cycles: t }, pc_a: CODE_BASE + m.pc_f, cycle: t });
         }
-        if m.pc_f & 1 == 0 {
-            if let Some(input) = trace.as_mut() {
-                input.advance(m.pc_f).map_err(|u| stop(m, u, n))?;
-            }
-        }
-        let c = m.row(table, regions, host, trace.as_deref()).map_err(|u| stop(m, u, n))?;
-        if c.memory_access && c.store && Some(c.ramaddr) == panic_k {
-            host.panic_stored();
-        }
+        at_cycle(n, m, host, trace.as_deref());
+        let c = run_cycle(m, table, regions, host, panic_k, trace.as_deref_mut())
+            .map_err(|u| stop(m, u, n))?;
         let inst = m.instruction_pc_f();
         sink(c);
         n += 1;
