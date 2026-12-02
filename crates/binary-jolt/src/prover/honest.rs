@@ -225,7 +225,7 @@ pub(super) fn collect_run<T: FetchTable + ?Sized, R: Regions>(
 ) -> Result<(RunFacts, RunJ), Refusal> {
     let mut cycles = Vec::new();
     let f = run_with_trace(s, table, regions, fixture, true, trace, |c| cycles.push(c))?;
-    let run = RunJ { cycles, halt_cycle: f.halt_cycle, steps: f.steps, digest: f.digest.clone().expect("collect_run requests the digest") };
+    let run = RunJ { cycles, halt_cycle: f.halt_cycle, steps: f.steps, digest: f.digest.expect("collect_run requests the digest") };
     Ok((f, run))
 }
 

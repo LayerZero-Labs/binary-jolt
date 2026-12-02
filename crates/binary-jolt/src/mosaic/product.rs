@@ -27,7 +27,7 @@ pub(super) fn pair_chunk(items: usize) -> usize {
 #[cfg(not(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq")))]
 pub(super) fn fold_msg(a: &[K], b: &[K], oa: &mut [K], ob: &mut [K], r: K) -> (K, K) {
     let half = oa.len();
-    debug_assert!(half >= 2 && half % 2 == 0 && a.len() == 2 * half && b.len() == a.len() && ob.len() == half);
+    debug_assert!(half >= 2 && half.is_multiple_of(2) && a.len() == 2 * half && b.len() == a.len() && ob.len() == half);
     let c = pair_chunk(half);
     let rm = Mul::new(r);
     let (s0, s2) = oa

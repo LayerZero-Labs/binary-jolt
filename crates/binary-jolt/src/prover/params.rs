@@ -205,7 +205,7 @@ impl ProgramKey {
         if (self.n_max as usize) < crate::pcs::N_MIN {
             return Err(refuse("Π5", format!("n_max = {} below N_MIN = {}", self.n_max, crate::pcs::N_MIN)));
         }
-        if !(self.text_start..self.text_end).contains(&self.entry) || self.entry % 2 != 0 {
+        if !(self.text_start..self.text_end).contains(&self.entry) || !self.entry.is_multiple_of(2) {
             return Err(refuse("Π1", format!("e_entry {:#x} odd or outside the text", self.entry)));
         }
         Ok(())

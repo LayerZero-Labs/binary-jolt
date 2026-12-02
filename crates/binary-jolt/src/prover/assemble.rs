@@ -32,7 +32,7 @@ fn s<E: std::fmt::Debug>(what: &'static str) -> impl Fn(E) -> String {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PartsOptions {
     /// J2's trace digest of the honest run (`RunFacts::digest`): a check against J2, which no proof reads. On by
-    /// default (the corpus, W1 and gate drivers compare it, `digest_match_j2`); off is the explicit choice of a timed
+    /// default (the corpus driver compares it, `digest_match_j2`); off is the explicit choice of a timed
     /// proving path, whose facts then carry no digest.
     pub j2_digest: bool,
 }
@@ -68,7 +68,7 @@ pub fn parts_and_run_from_elf<B: Pcs>(
     Ok((parts, facts, run.ok_or("the run was not kept")?))
 }
 
-/// [`parts_from_elf`] in committed-program mode (J9.3 mode 1; I1-02): the key with C_P under `B` (key
+/// [`parts_from_elf`] in committed-program mode (J9.3 mode 1): the key with C_P under `B` (key
 /// generation in `env`, [`program_key_committed`]), the program part's committed term (u_q sent, Prog's claims on the
 /// program slot), the witness's Prog, and the program slot first in the layout with Prog's carriers at its committed
 /// size. Also returns the facts of the honest run (its cycles are freed) and the committed program, whose
@@ -107,7 +107,7 @@ impl<B: Pcs> Preprocessed<B> {
         })
     }
 
-    /// Committed-program mode (J9.3 mode 1; I1-02): the key with C_P under `B`, key generation in `env`.
+    /// Committed-program mode (J9.3 mode 1): the key with C_P under `B`, key generation in `env`.
     pub fn committed(elf: &[u8], config: MemConfig, providers: &[&dyn TemplateProvider], env: &crate::pcs::KeyEnv) -> Result<Self, String> {
         // On the prover's rayon pool ([`crate::workers`]): the program record and the key with C_P.
         crate::workers::install("prover::assemble::Preprocessed::committed", || {
@@ -436,7 +436,7 @@ impl<'a, T: FetchTable + ?Sized> RunWitnessBuilder<'a, T> {
     /// and ram_witness's per-cycle values at the block's indices), all in parallel.
     fn flush(&mut self) {
         let first = self.seen - self.block.len();
-        debug_assert!(first % 64 == 0 && self.block.len() % 64 == 0, "blocks of whole chunks");
+        debug_assert!(first.is_multiple_of(64) && self.block.len().is_multiple_of(64), "blocks of whole chunks");
         let r = first..first + self.block.len();
         let block = &self.block;
         let mcov = &self.mcov[first / 64..(first + block.len()) / 64];

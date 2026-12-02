@@ -1,13 +1,13 @@
 //! J8 measurement hooks: where a proof's time, memory and bytes go. A [`Scope`] around a prover phase (a
 //! Jolt frontend stage, a slot's commitment or opening) records its wall and CPU seconds, the process's peak
 //! resident memory while it was open, and the NARG bytes it wrote; [`take`] hands the records over and [`json`]
-//! writes them for the CLI and the I1 corpus driver. Prover-only: nothing here reads or changes a transcript.
+//! writes them for the CLI and the corpus driver. Prover-only: nothing here reads or changes a transcript.
 //!
 //! Off unless enabled ([`set_enabled`], or the environment variable `BINARY_JOLT_MEASURE`): a disabled scope costs one
 //! check. Peak memory is exact on Linux: at every scope boundary the kernel's high-water mark (`VmHWM`) is read, folded
 //! into every open scope's peak, and reset (`/proc/self/clear_refs`), so nested scopes each get the peak of their own
 //! interval. Elsewhere the peak is the larger resident size at the scope's two ends. Under the pool's
-//! `RoomAllocator` (the benchmark binaries and the I1 corpus driver), each scope also records the peak of the live large
+//! `RoomAllocator` (the benchmark binaries and the corpus driver), each scope also records the peak of the live large
 //! allocations (`pool::take_live_peak`, folded the same way): the stage's own working set, which the resident size
 //! overstates while the pool keeps freed tables in headroom.
 //!

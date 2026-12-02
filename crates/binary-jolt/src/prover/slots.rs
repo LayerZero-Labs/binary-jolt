@@ -127,7 +127,7 @@ pub struct SlotWitness {
 }
 
 impl SlotWitness {
-    /// The trace slot's bits P for Jolt (I1): G packed in `g`'s order (J10.2,
+    /// The trace slot's bits P for Jolt: G packed in `g`'s order (J10.2,
     /// [`crate::mosaic::pack`]) from the Jolt CPU planes and increments, the M (and pair) tables, and the
     /// untrusted-advice words `u` when the statement declares d_U; the precommitted slots' carriers are their
     /// committers' (Prog, trusted string), `None` here.
