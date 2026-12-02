@@ -349,7 +349,7 @@ pub fn compile(raw: u32, pc: u32) -> RomRow {
     }
 }
 
-/// Row of a Jolt table ([`Rom::jolt`]) for the parcel `p` at byte PC `at`, followed by the parcel `next`: by the
+/// Row of a Jolt table for the parcel `p` at byte PC `at`, followed by the parcel `next`: by the
 /// A mode 0 rule of the halfword table, an RV64IC parcel or M word gets its RV64IMAC row with pc4 = at + 2 or at + 4,
 /// every other parcel the illegal row (`strap`, cause 2). `at + 4` must fit 32 bits.
 pub fn jolt_row(p: u16, next: u16, at: u32) -> RomRow {
@@ -531,39 +531,6 @@ fn align_masks(width: u32) -> u32 {
     (if width >= 2 { flag::M1 } else { 0 }) | (if width >= 4 { flag::M2 } else { 0 }) | (if width >= 8 { flag::M3 } else { 0 })
 }
 
-/// Byte PC of row 0 of a Jolt table (Jolt's RAM_START_ADDRESS, where guest code is linked).
-pub const JOLT_BASE: u64 = 0x8000_0000;
-
-/// Decoded guest instructions, indexed by halfword offset.
-pub struct Rom {
-    words: Vec<u32>,
-    rows: Vec<RomRow>,
-}
-
-impl Rom {
-    pub fn jolt(words: &[u32]) -> Result<Rom, String> {
-        let bytes = 4 * words.len() as u64;
-        if JOLT_BASE + bytes + 4 > 1 << 32 {
-            return Err(format!("a Jolt code image ends below 2^32 - 4 (pc4 is 32 bits): {bytes} bytes from {JOLT_BASE:#x}"));
-        }
-        let parcel = |pc: u64| words.get((pc / 4) as usize).map_or(0, |&w| (w >> (8 * (pc & 2))) as u16);
-        let rows = (0..bytes).step_by(2).map(|pc| jolt_row(parcel(pc), parcel(pc + 2), (JOLT_BASE + pc) as u32)).collect();
-        Ok(Rom { words: words.to_vec(), rows })
-    }
-
-    /// The guest code image.
-    #[inline]
-    pub fn words(&self) -> &[u32] {
-        &self.words
-    }
-
-    /// Every row, indexed by the fetch index of the layout.
-    #[inline]
-    pub fn rows(&self) -> &[RomRow] {
-        &self.rows
-    }
-}
-
 /// Raw RV64I encoders (isa_fixtures.py), for tests and benchmarks.
 pub mod enc {
     pub fn iword(major: u32, f3: u32, imm: i32, rd: u32, rs1: u32) -> u32 {
@@ -591,17 +558,6 @@ pub mod enc {
     }
     pub fn addi(rd: u32, rs1: u32, imm: i32) -> u32 {
         iword(0x13, 0, imm, rd, rs1)
-    }
-    /// RV64M word (OP or OP-32, funct7 = 1).
-    pub fn mword(op: super::MOp, rd: u32, rs1: u32, rs2: u32) -> u32 {
-        let k = op as u32;
-        let (f3, word) = if k < 8 { (k, false) } else { ([0, 4, 5, 6, 7][(k - 8) as usize], true) };
-        rword(f3, 1, word, rd, rs1, rs2)
-    }
-    /// RV64A word (opcode 0x2F).
-    pub fn aword(op: super::atomic::AOp, rd: u32, rs1: u32, rs2: u32, aq: bool, rl: bool) -> u32 {
-        let f3 = if op.wide() { 3 } else { 2 };
-        0x2f | (rd << 7) | (f3 << 12) | (rs1 << 15) | (rs2 << 20) | ((rl as u32) << 25) | ((aq as u32) << 26) | (op.funct5() << 27)
     }
     pub const EBREAK: u32 = 0x0010_0073;
     pub const NOP: u32 = 0x13;
