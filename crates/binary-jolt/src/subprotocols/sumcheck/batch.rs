@@ -1,10 +1,86 @@
 //! Batched product sumchecks sharing interleaved witness tables.
 
-use super::passes::{eq_pass_tail, eq_pass_waves_tail, pass_blocks, PassTail};
+use super::passes::{self, eq_pass_tail_grain, eq_pass_waves_tail_grain, pass_blocks, PassTail};
 use super::rows::{fold_chain, fold_rows, fold_rows_in_place, streamed, streams, with_scratch};
 use crate::subprotocols::sumcheck::tail::Hole;
 use crate::protocol::{eq1, gruen_coeffs, poly_eval, prove_round, zero, ProverTr, K};
 use crate::field::simd::{Wide, V};
+
+/// Splitting floors of ProductBatch's passes (`run_pass`'s `min_pairs`, in pairs, rounded up to whole blocks of
+/// 2^(m/2) pairs). Rayon's adaptive splitting stops there, so tasks may be larger; a short wave or the tail's skipped
+/// blocks can leave a task with fewer active pairs. Proof bytes do not depend on them: every producer call,
+/// destination range and block weight is the same under any partition, and a pass's sums are exact (binary field).
+///
+/// A pass's work is estimated on its active pairs, those outside the tail blocks it skips (`active_pairs`): a small
+/// trace pads most of its tables with the tail. A pass estimated under `SERIAL_NS` is one task, since waking workers
+/// costs more than such a pass. Otherwise the floor aims at `TASK_NS` of estimated work (`pair_cost`), at least
+/// `MIN_TASK_PAIRS` pairs. Fold and read passes cost ~15 ns per pair. Fill passes (first, deep, stream) call the
+/// caller's producer, whose cost the batch does not know (from a copy to microseconds per position for DL rows):
+/// their estimate takes a filled position at half a fold pair, and their floor is the active pairs of
+/// `FILL_TASKS_PER_THREAD` tasks per thread, between a fold's `TASK_NS` and a target of `FILL_MAX_POSITIONS` filled
+/// positions (the 32-pair minimum can exceed that target at depth >= 8).
+const TASK_NS: usize = 16_000;
+const SERIAL_NS: usize = 100_000;
+const MIN_TASK_PAIRS: usize = 32;
+const FILL_TASKS_PER_THREAD: usize = 8;
+const FILL_MAX_POSITIONS: usize = 1 << 13;
+
+/// Tables of at most this many bytes are allocated with half again their size, so that their first fold goes out
+/// of place (`messages`' alternating branch) instead of in place by dependency waves. Larger tables fold in place,
+/// which saves the memory. Small in tests, so that both branches run.
+const SPLIT_ROOM_BYTES: usize = if cfg!(test) { 64 << 10 } else { 256 << 20 };
+
+/// Estimated ns per pair of a fold pass (`fold`: fold 2 positions of `width` values) or a read pass (read them),
+/// then every instance's products and linear terms. Calibrated on x86-64: a w=2 fold with one product measures
+/// ~15 ns per pair.
+fn pair_cost(width: usize, insts: &[ProductInst], fold: bool) -> usize {
+    let prods: usize = insts.iter().map(|i| i.prods.len()).sum();
+    let lin: usize = insts.iter().map(|i| i.lin.len()).sum();
+    (if fold { 5 * width } else { width }) + 3 * prods + lin + 4
+}
+
+/// The pairs a pass over `pairs` pairs computes: those outside the tail blocks it skips ([`skipped_pairs`]).
+fn active_pairs(pairs: usize, tail: Option<&PassTail>) -> usize {
+    pairs - tail.map_or(0, |t| skipped_pairs(pairs, &t.pairs).len())
+}
+
+/// Minimum pairs per task of a fold (`fold`) or read pass over `pairs` pairs, `active` of them computed.
+fn fold_task_pairs(pairs: usize, active: usize, width: usize, insts: &[ProductInst], fold: bool) -> usize {
+    if fixed_schedule() {
+        return passes::TASK_PAIRS;
+    }
+    let cost = pair_cost(width, insts, fold);
+    if active.saturating_mul(cost) < SERIAL_NS {
+        return pairs;
+    }
+    (TASK_NS / cost).clamp(MIN_TASK_PAIRS, passes::TASK_PAIRS)
+}
+
+/// Minimum pairs per task of a fill pass over `pairs` pairs, `active` of them computed, `per` filled positions per
+/// pair.
+fn fill_task_pairs(pairs: usize, active: usize, per: usize, width: usize, insts: &[ProductInst]) -> usize {
+    if fixed_schedule() {
+        return passes::TASK_PAIRS;
+    }
+    let cost = pair_cost(width, insts, true);
+    if active.saturating_mul(per * cost / 2) < SERIAL_NS {
+        return pairs;
+    }
+    let floor = (TASK_NS / cost * 2 / per).max(MIN_TASK_PAIRS);
+    let ceil = (FILL_MAX_POSITIONS / per).max(floor);
+    (active / (FILL_TASKS_PER_THREAD * rayon::current_num_threads())).clamp(floor, ceil)
+}
+
+#[cfg(test)]
+thread_local!(static FIXED_SCHEDULE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
+/// Tests: the previous schedule (`TASK_PAIRS`-pair tasks everywhere, no split room), to compare proof bytes against.
+#[inline]
+fn fixed_schedule() -> bool {
+    #[cfg(test)]
+    return FIXED_SCHEDULE.with(|c| c.get());
+    #[cfg(not(test))]
+    false
+}
 
 /// A pointer shared by the tasks of an in-place fold (see `ProductBatch::messages`).
 #[derive(Clone, Copy)]
@@ -171,9 +247,10 @@ fn skipped_pairs(pairs: usize, tail: &std::ops::Range<usize>) -> std::ops::Range
 /// variable first. Each round is one pass that folds the previous challenge into the tables and
 /// computes every instance's message.
 ///
-/// One buffer holds the tables: the first fold runs in place, and later folds alternate between
-/// its low part and the part right after the current tables, so the batch never holds more than
-/// its produced tables.
+/// One buffer holds the tables. Folds alternate between its low part and the part right after the
+/// current tables. A table of at most `SPLIT_ROOM_BYTES` is allocated with half again its size, so
+/// that its first fold goes out of place too; a larger table's first fold runs in place, so that
+/// batch never holds more than its produced tables.
 pub struct ProductBatch {
     width: usize,
     vals: Vec<u128>,
@@ -198,11 +275,13 @@ pub struct ProductBatch {
 }
 
 impl ProductBatch {
-    /// A batch whose tables are `len` raw values of `bufs.0` (stale contents: every producer writes the entries it
-    /// reads), with tail row `tail`.
+    /// A batch whose tables are the first `len` raw values of `bufs.0` (stale contents: every producer writes the
+    /// entries it reads), with tail row `tail`; small tables get room after them for their first fold
+    /// (`SPLIT_ROOM_BYTES`).
     fn new(width: usize, len: usize, bufs: (Vec<u128>, Vec<u128>), insts: Vec<ProductInst>, round: usize, tail: Vec<u128>) -> Self {
         let (mut vals, spare) = bufs;
-        crate::runtime::pool::fit(&mut vals, len);
+        let room = if !fixed_schedule() && len >= 4 * width && len * 16 <= SPLIT_ROOM_BYTES { len / 2 } else { 0 };
+        crate::runtime::pool::fit(&mut vals, len + room);
         ProductBatch { width, vals, cur: 0, len, spare, insts, round, msg: None, pending: None, degree: 3, hole: Hole::default(), tail }
     }
 
@@ -229,7 +308,7 @@ impl ProductBatch {
         let row = if m == 0 { Vec::new() } else { tail_row(width, &tail, &fill) };
         let mut b = Self::new(width, width << m, bufs, insts, round, row);
         if m == 0 {
-            fill(0, &mut b.vals);
+            fill(0, &mut b.vals[..width]);
             return b;
         }
         let tv = b.tail_values();
@@ -296,17 +375,18 @@ impl ProductBatch {
         let (width, ni, pairs) = (self.width, self.insts.len(), 1usize << (m - 1));
         let pt = self.pass_tail(tail_pairs(tail, 2), tail_vals);
         let rests: Vec<&[K]> = self.insts.iter().map(|i| &i.tau[self.round + 1..]).collect();
+        let grain = fill_task_pairs(pairs, active_pairs(pairs, pt.as_ref()), 2, width, &self.insts);
         let insts = &self.insts;
         if !store {
-            return eq_pass_tail(&rests, comps, pairs, &mut [], 0, pt, |j0, _, out| {
+            return eq_pass_tail_grain(&rests, comps, pairs, &mut [], 0, pt, grain, |j0, _, out| {
                 with_scratch(2 * width * (out.len() / (comps * ni)), |rows| fill(2 * j0, rows, insts, out))
             });
         }
         if !streams(width << m) {
-            return eq_pass_tail(&rests, comps, pairs, &mut self.vals, 2 * width, pt, |j0, dst, out| fill(2 * j0, dst, insts, out));
+            return eq_pass_tail_grain(&rests, comps, pairs, &mut self.vals[..width << m], 2 * width, pt, grain, |j0, dst, out| fill(2 * j0, dst, insts, out));
         }
         let tab = SharedRows(self.vals.as_mut_ptr());
-        eq_pass_tail(&rests, comps, pairs, &mut [], 0, pt, |j0, _, out| {
+        eq_pass_tail_grain(&rests, comps, pairs, &mut [], 0, pt, grain, |j0, _, out| {
             let tab = tab;
             let len = 2 * width * (out.len() / (comps * ni));
             // SAFETY: the pairs of this call own positions 2 j0 .. of the table, which holds 2^m positions.
@@ -491,10 +571,12 @@ impl ProductBatch {
         let tv = self.tail_values();
         let tail = self.pass_tail(tail_pairs(tail, per), &tv);
         let rests: Vec<&[K]> = self.insts.iter().map(|i| &i.tau[self.round + 1..]).collect();
+        let pairs = 1usize << (m - 1 - rs.len());
+        let grain = fill_task_pairs(pairs, active_pairs(pairs, tail.as_ref()), per, width, &self.insts);
         let insts = &self.insts;
         let (q, read) = if streams(half) {
             let tab = SharedRows(self.vals.as_mut_ptr());
-            eq_pass_tail(&rests, 2, 1 << (m - 1 - rs.len()), &mut [], 0, tail, |j0, _, out| {
+            eq_pass_tail_grain(&rests, 2, pairs, &mut [], 0, tail, grain, |j0, _, out| {
                 let tab = tab;
                 let cnt = out.len() / (2 * ni);
                 let filled_len = per * cnt * width;
@@ -518,7 +600,7 @@ impl ProductBatch {
                 })
             })
         } else {
-            eq_pass_tail(&rests, 2, 1 << (m - 1 - rs.len()), &mut self.vals[..half], 2 * width, tail, |j0, d, out| {
+            eq_pass_tail_grain(&rests, 2, pairs, &mut self.vals[..half], 2 * width, tail, grain, |j0, d, out| {
                 let filled_len = per / 2 * d.len();
                 with_scratch(filled_len + filled_len / 2, |s| {
                     let (filled, tmp) = s.split_at_mut(filled_len);
@@ -543,8 +625,10 @@ impl ProductBatch {
         let tv = self.tail_values();
         let tail = self.pass_tail(tail_pairs(tail, per), &tv);
         let rests: Vec<&[K]> = self.insts.iter().map(|i| &i.tau[self.round + 1..]).collect();
+        let pairs = 1usize << (m - 1 - rs.len());
+        let grain = fill_task_pairs(pairs, active_pairs(pairs, tail.as_ref()), per, width, &self.insts);
         let insts = &self.insts;
-        let (q, _) = eq_pass_tail(&rests, 2, 1 << (m - 1 - rs.len()), &mut [], 0, tail, |j0, _, out| {
+        let (q, _) = eq_pass_tail_grain(&rests, 2, pairs, &mut [], 0, tail, grain, |j0, _, out| {
             let cnt = out.len() / (2 * ni);
             let filled_len = per * cnt * width;
             with_scratch(filled_len + filled_len / 2 + 2 * cnt * width, |s| {
@@ -582,6 +666,7 @@ impl ProductBatch {
             self.shrink_hole(per * skip.start..per * skip.end);
         }
         let tail = self.pass_tail(tp, &tv);
+        let active = active_pairs(pairs, tail.as_ref());
         let rests: Vec<&[K]> = self.insts.iter().map(|i| &i.tau[self.round + 1..]).collect();
         let insts = &self.insts;
         let ni = insts.len();
@@ -592,9 +677,10 @@ impl ProductBatch {
                 let (src_at, dst_at) = if self.cur == 0 { (0, self.len) } else { (self.cur, 0) };
                 let (low, high) = self.vals.split_at_mut(src_at.max(dst_at));
                 let (src, dst) = if self.cur == 0 { (&low[..self.len], &mut high[..w << m]) } else { (&high[..self.len], &mut low[..w << m]) };
+                let grain = fold_task_pairs(pairs, active, w, insts, true);
                 let q = if streams(w << m) {
                     let tab = SharedRows(dst.as_mut_ptr());
-                    eq_pass_tail(&rests, 2, pairs, &mut [], 0, tail, |j0, _, out| {
+                    eq_pass_tail_grain(&rests, 2, pairs, &mut [], 0, tail, grain, |j0, _, out| {
                         let tab = tab;
                         // SAFETY: the pairs of this call own positions 2 j0 .. of the table.
                         unsafe {
@@ -605,7 +691,7 @@ impl ProductBatch {
                         }
                     })
                 } else {
-                    eq_pass_tail(&rests, 2, pairs, dst, 2 * w, tail, |j0, d, out| {
+                    eq_pass_tail_grain(&rests, 2, pairs, dst, 2 * w, tail, grain, |j0, d, out| {
                         fold_rows(src, d, 2 * j0, w, r);
                         pair_values(insts, d, w, out);
                     })
@@ -617,12 +703,13 @@ impl ProductBatch {
                 // The tables fill the buffer (the first fold): fold in place. The pairs j0 ..
                 // j0 + cnt of a fill write positions 2 j0 .. 2 (j0 + cnt) from positions 4 j0 ..
                 // 4 (j0 + cnt), so the block of pairs h writes where block h/2 read, and
-                // `eq_pass_waves_tail` runs block h after block h/2; within a fill the positions go
+                // `eq_pass_waves_tail_grain` runs block h after block h/2; within a fill the positions go
                 // up, behind the reads.
                 assert!(self.cur == 0 && self.len == 2 * (w << m));
                 let base = SharedRows(self.vals.as_mut_ptr());
                 let stream = streams(self.len);
-                let q = eq_pass_waves_tail(&rests, 2, pairs, tail, |j0, out| {
+                let grain = fold_task_pairs(pairs, active, w, insts, true);
+                let q = eq_pass_waves_tail_grain(&rests, 2, pairs, tail, grain, |j0, out| {
                     let cnt = out.len() / (2 * ni);
                     let base = base;
                     if stream {
@@ -651,7 +738,8 @@ impl ProductBatch {
             }
             None => {
                 let src = &self.vals[self.cur..self.cur + self.len];
-                let (q, _) = eq_pass_tail(&rests, 2, pairs, &mut [], 0, tail, |j0, _, out| {
+                let grain = fold_task_pairs(pairs, active, w, insts, false);
+                let (q, _) = eq_pass_tail_grain(&rests, 2, pairs, &mut [], 0, tail, grain, |j0, _, out| {
                     let cnt = out.len() / (2 * ni);
                     pair_values(insts, &src[2 * j0 * w..2 * (j0 + cnt) * w], w, out);
                 });
@@ -708,5 +796,450 @@ impl Drop for ProductBatch {
     fn drop(&mut self) {
         crate::runtime::pool::give(std::mem::take(&mut self.vals));
         crate::runtime::pool::give(std::mem::take(&mut self.spare));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::protocol::{jt, TestRng};
+
+    type Tr = jt::P<jt::ProverState>;
+    type Bufs = (Vec<u128>, Vec<u128>);
+    /// A batch's `produce*` call on a transcript, from recycled buffers: the batch and the challenges it drew.
+    type Start<'a> = dyn Fn(Bufs, &mut Tr) -> (ProductBatch, Vec<K>) + Sync + 'a;
+    /// A `Start` given the tail of the table's positions.
+    type TailStart<'a> = dyn Fn(std::ops::Range<usize>, Bufs, &mut Tr) -> (ProductBatch, Vec<K>) + Sync + 'a;
+    /// An instance's products and linear terms.
+    type Terms<'a> = (&'a [(usize, usize)], &'a [usize]);
+
+    /// One product of two columns (BitZ's dense layers), w = 2.
+    const ONE_PRODUCT: &[Terms] = &[(&[(0, 1)], &[])];
+    /// Two instances, w = 4.
+    const TWO: &[Terms] = &[(&[(0, 1), (2, 3)], &[0]), (&[(1, 3)], &[2])];
+    /// Three instances of three products and one linear term (adjacent and gathered factors), w = 12.
+    const THREE: &[Terms] = &[(&[(0, 1), (2, 3), (0, 2)], &[3]), (&[(4, 5), (6, 7), (5, 7)], &[11]), (&[(8, 9), (10, 11), (8, 11)], &[1])];
+    /// Two instances, w = 10 (DL's component producers).
+    const COMPONENTS: &[Terms] = &[(&[(0, 1), (2, 3), (4, 6)], &[5]), (&[(6, 7), (8, 9), (1, 8)], &[9])];
+    /// Every product of two columns and a linear term, w = 2.
+    const EVERY_PRODUCT: Terms = (&[(0, 1), (0, 0), (1, 1), (1, 0)], &[0]);
+    /// Sixteen such instances, whose fold pair is estimated at 222 ns: a table small enough for split room (64 KiB in
+    /// tests) has passes estimated above the serial cost.
+    const SIXTEEN: &[Terms] = &[EVERY_PRODUCT; 16];
+
+    /// Sets this thread's schedule for one arm and restores the previous one on drop, so a panicking arm does not
+    /// leak it.
+    struct Schedule(bool);
+
+    impl Schedule {
+        fn fixed(on: bool) -> Self {
+            Schedule(FIXED_SCHEDULE.with(|c| c.replace(on)))
+        }
+    }
+
+    impl Drop for Schedule {
+        fn drop(&mut self) {
+            FIXED_SCHEDULE.with(|c| c.set(self.0));
+        }
+    }
+
+    /// What a proof through a batch shows: its NARG bytes, every challenge and the tables' final values.
+    #[derive(Debug, PartialEq)]
+    struct Outcome {
+        narg: Vec<u8>,
+        rs: Vec<K>,
+        finals: Vec<K>,
+    }
+
+    fn fresh() -> Bufs {
+        (Vec::new(), Vec::new())
+    }
+
+    /// `start` on a fresh transcript from `bufs`, then every remaining round and the finals. Right after the call
+    /// the buffer holds the tables plus, with `room`, half again their size; when the next round's message is cached
+    /// and no fold is pending, the read pass gives that message again.
+    fn run(start: &Start, room: Option<bool>, bufs: Bufs) -> (Outcome, Bufs) {
+        let mut tr = jt::prover(b"product-batch/schedule");
+        let (mut b, mut rs) = start(bufs, &mut tr);
+        if let Some(room) = room {
+            assert_eq!(b.vals.len(), b.len + if room { b.len / 2 } else { 0 }, "table buffer");
+        }
+        if b.pending.is_none() {
+            if let Some(msg) = b.msg.take() {
+                assert_eq!(b.messages(), msg, "read pass");
+                b.msg = Some(msg);
+            }
+        }
+        rs.extend(b.prove_rounds(&mut tr, 0).unwrap());
+        let finals = b.finals();
+        (Outcome { narg: tr.narg().to_vec(), rs, finals }, b.into_buffers())
+    }
+
+    /// `start` proves the same in every arm: the fixed and the cost-aware schedule in pools of 1, 3 and 8 threads,
+    /// each from `bufs` and again from its own recycled buffers. Every arm's outcome (its NARG bytes, which hold every
+    /// round's message, its challenges and its tables' final values) equals the first one's (the fixed schedule on one
+    /// thread from `bufs`), which it returns. `room`: whether the cost-aware schedule gives the table split room (None:
+    /// not checked).
+    fn check(name: &str, room: Option<bool>, bufs: &(dyn Fn() -> Bufs + Sync), start: &Start) -> Outcome {
+        let mut reference: Option<Outcome> = None;
+        for threads in [1, 3, 8] {
+            let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
+            for fixed in [true, false] {
+                let runs = pool.install(|| {
+                    let _arm = Schedule::fixed(fixed);
+                    let room = room.map(|r| r && !fixed);
+                    let (first, used) = run(start, room, bufs());
+                    [first, run(start, room, used).0]
+                });
+                for (outcome, buffers) in runs.into_iter().zip(["given", "recycled"]) {
+                    if let Some(reference) = &reference {
+                        assert_eq!(&outcome, reference, "{name}: {threads} threads, fixed schedule {fixed}, {buffers} buffers");
+                    } else {
+                        reference = Some(outcome);
+                    }
+                }
+            }
+        }
+        reference.unwrap()
+    }
+
+    /// Asserts that the cost-aware schedule splits each pass of a case into two tasks or more, in a pool of 3 threads
+    /// (8 threads give fill passes smaller floors): its fill passes (pairs, active pairs, filled positions per pair)
+    /// and fold passes (pairs, active pairs) on tables of `width` values with instances `insts`. Keeps the cases that
+    /// test split passes above the serial cost.
+    fn assert_splits(name: &str, width: usize, insts: &[ProductInst], fills: &[(usize, usize, usize)], folds: &[(usize, usize)]) {
+        // As `run_pass`: the floor rounded up to whole blocks.
+        let splits = |pairs: usize, floor: usize| {
+            let lo_len = pass_blocks(pairs, None).0;
+            2 * floor.div_ceil(lo_len).max(1) * lo_len <= pairs
+        };
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(3).build().unwrap();
+        pool.install(|| {
+            for &(pairs, active, per) in fills {
+                assert!(splits(pairs, fill_task_pairs(pairs, active, per, width, insts)), "{name}: fill pass over {pairs} pairs");
+            }
+            for &(pairs, active) in folds {
+                assert!(splits(pairs, fold_task_pairs(pairs, active, width, insts, true)), "{name}: fold over {pairs} pairs");
+            }
+        });
+    }
+
+    /// Instances over `vars` variables with random eq points, coefficients, claims and eq prefixes.
+    fn insts(seed: u64, vars: usize, terms: &[Terms]) -> Vec<ProductInst> {
+        let mut rng = TestRng(seed);
+        terms
+            .iter()
+            .map(|&(prods, lin)| ProductInst { tau: rng.ks(vars), coef: rng.k(), claim: rng.k(), pi: rng.k(), prods: prods.to_vec(), lin: lin.to_vec() })
+            .collect()
+    }
+
+    #[derive(Clone, Copy, Debug)]
+    enum Rows {
+        /// Copies of a stored table's rows (BitZ's producers).
+        Stored,
+        /// Values computed with a few field products each, by position (DL's).
+        Computed,
+    }
+
+    const PRODUCERS: [Rows; 2] = [Rows::Stored, Rows::Computed];
+
+    /// A producer of 2^m positions of `width` values whose positions `tail` all hold the row of `tail.start`.
+    struct Table {
+        width: usize,
+        tail: std::ops::Range<usize>,
+        kind: Rows,
+        stored: Vec<u128>,
+    }
+
+    impl Table {
+        fn new(kind: Rows, width: usize, m: usize, tail: std::ops::Range<usize>, seed: u64) -> Self {
+            let mut t = Table { width, tail, kind, stored: Vec::new() };
+            if let Rows::Stored = kind {
+                let mut rng = TestRng(seed);
+                let random: Vec<u128> = (0..width << m).map(|_| rng.k().to_raw()).collect();
+                t.stored = (0..width << m).map(|i| random[t.position(i / width) * width + i % width]).collect();
+            }
+            t
+        }
+
+        /// The position whose row position `p` holds.
+        fn position(&self, p: usize) -> usize {
+            if self.tail.contains(&p) { self.tail.start } else { p }
+        }
+
+        fn fill(&self, p0: usize, rows: &mut [u128]) {
+            let w = self.width;
+            if let Rows::Stored = self.kind {
+                rows.copy_from_slice(&self.stored[p0 * w..p0 * w + rows.len()]);
+                return;
+            }
+            for (k, row) in rows.chunks_exact_mut(w).enumerate() {
+                let p = self.position(p0 + k) as u128;
+                for (c, x) in row.iter_mut().enumerate() {
+                    let (a, b) = (K::from_raw((p << 64) | (c as u128 + 1)), K::from_raw(p.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ ((c as u128) << 32)));
+                    *x = (a * b + a * a * b + b * b).to_raw();
+                }
+            }
+        }
+    }
+
+    /// The last 3/8 of 2^m positions, from `offset` positions further on.
+    fn last_three_eighths(m: usize, offset: usize) -> std::ops::Range<usize> {
+        (5 << m) / 8 + offset..1 << m
+    }
+
+    /// A component producer as DL's: the rows of positions p0 .. (two per pair) and four components per pair and
+    /// instance, (q(0) + r0 y, y, q_inf + r0 z, z) for values y and z of the pair, which `finish` maps to the
+    /// instance's (q(0), q_inf) of the pair.
+    fn components<'a>(t: &'a Table, insts: &'a [ProductInst], r0: K) -> impl Fn(usize, &mut [u128], &mut [K]) + Sync + 'a {
+        move |p0, rows, out| {
+            t.fill(p0, rows);
+            let w = t.width;
+            for (pair, out) in rows.chunks_exact(2 * w).zip(out.chunks_exact_mut(4 * insts.len())) {
+                let (v0, v1) = pair.split_at(w);
+                let (y, z) = (K::from_raw(v0[0]) * K::from_raw(v1[w - 1]), K::from_raw(v1[0]) + K::from_raw(v0[1]));
+                for (inst, o) in insts.iter().zip(out.chunks_exact_mut(4)) {
+                    let (q0, qi) = inst.pair(v0, v1);
+                    o.copy_from_slice(&[q0 + r0 * y, y, qi + r0 * z, z]);
+                }
+            }
+        }
+    }
+
+    /// `produce` then every round, and the read pass right after it: w = 2 with one product at m = 3, 9, 11 (64 KiB,
+    /// the largest table with room in tests: the alternating first fold) and 12 (128 KiB, no room: the waves fold);
+    /// w = 4 with two instances and a tail at m = 11 (no room) and at m = 9 (32 KiB with room, so its first fold has
+    /// room and a hole; streamed on `cfg(zmm)`).
+    #[test]
+    fn produce_proves_the_same_under_every_schedule() {
+        for kind in PRODUCERS {
+            for (m, room) in [(3, true), (9, true), (11, true), (12, false)] {
+                let t = Table::new(kind, 2, m, 0..0, m as u64);
+                let is = insts(m as u64, m, ONE_PRODUCT);
+                check(&format!("produce w=2 m={m} {kind:?}"), Some(room), &fresh, &|bufs, _| {
+                    (ProductBatch::produce(2, m, is.clone(), 0, bufs, |p, r| t.fill(p, r), 0..0), Vec::new())
+                });
+            }
+            for (m, tail, room) in [(11, last_three_eighths(11, 0), false), (9, last_three_eighths(9, 3), true)] {
+                let t = Table::new(kind, 4, m, tail.clone(), m as u64);
+                let is = insts(m as u64, m, TWO);
+                check(&format!("produce w=4 m={m} tail {tail:?} {kind:?}"), Some(room), &fresh, &|bufs, _| {
+                    (ProductBatch::produce(4, m, is.clone(), 0, bufs, |p, r| t.fill(p, r), tail.clone()), Vec::new())
+                });
+            }
+        }
+    }
+
+    /// The deep producers: `produce_bound` at depths 1 and 2 (w = 4, two instances, m = 12; stored 128 and 64 KiB),
+    /// `produce_bound_after` at depth 2 (w = 12, three instances, m = 11; 96 KiB), with and without a tail, and the
+    /// tables with room and a hole: `produce_bound` w = 2, m = 7, depth 2 (1 KiB stored, not streamed even on
+    /// `cfg(zmm)`; a tail in `stream_pass`) and `produce_bound_after` w = 12, m = 10, depth 2 (48 KiB, streamed on
+    /// `cfg(zmm)`), with tails that do not start on a block boundary.
+    #[test]
+    fn deep_producers_prove_the_same_under_every_schedule() {
+        for kind in PRODUCERS {
+            for tail in [0..0, last_three_eighths(12, 0)] {
+                for (depth, room) in [(1, false), (2, true)] {
+                    let t = Table::new(kind, 4, 12, tail.clone(), 12);
+                    let is = insts(12, 12, TWO);
+                    check(&format!("produce_bound w=4 m=12 depth {depth} tail {tail:?} {kind:?}"), Some(room), &fresh, &|bufs, tr| {
+                        ProductBatch::produce_bound(4, 12, is.clone(), 0, bufs, |p, r| t.fill(p, r), tr, 0, tail.clone(), depth).unwrap()
+                    });
+                }
+            }
+            let tail = 77..128;
+            let t = Table::new(kind, 2, 7, tail.clone(), 7);
+            let is = insts(7, 7, ONE_PRODUCT);
+            check(&format!("produce_bound w=2 m=7 depth 2 tail {tail:?} {kind:?}"), Some(true), &fresh, &|bufs, tr| {
+                ProductBatch::produce_bound(2, 7, is.clone(), 0, bufs, |p, r| t.fill(p, r), tr, 0, tail.clone(), 2).unwrap()
+            });
+            for (m, tail, room) in [(11, 0..0, false), (11, last_three_eighths(11, 0), false), (10, last_three_eighths(10, 5), true)] {
+                let t = Table::new(kind, 12, m, tail.clone(), m as u64);
+                let is = insts(m as u64, 1 + m, THREE);
+                check(&format!("produce_bound_after w=12 m={m} depth 2 tail {tail:?} {kind:?}"), Some(room), &fresh, &|bufs, tr| {
+                    let rs = tr.challenges(2);
+                    (ProductBatch::produce_bound_after(12, m, is.clone(), 1, bufs, |p, r| t.fill(p, r), &rs, tail.clone()), rs)
+                });
+            }
+        }
+    }
+
+    /// The component producers, as DL calls them (w = 10, two instances, four components, m = 11): `produce_with`
+    /// (320 KiB, no room) and `produce_with_bound` at depths 1 (160 KiB) and 3 (40 KiB, room), with and without a
+    /// tail.
+    #[test]
+    fn component_producers_prove_the_same_under_every_schedule() {
+        let r0 = TestRng(3).k();
+        let finish = |q: &[K]| (q[0] + r0 * q[1], q[2] + r0 * q[3]);
+        for kind in PRODUCERS {
+            let t = Table::new(kind, 10, 11, 0..0, 11);
+            let is = insts(11, 1 + 11, COMPONENTS);
+            check(&format!("produce_with w=10 m=11 {kind:?}"), Some(false), &fresh, &|bufs, _| {
+                (ProductBatch::produce_with(10, 11, is.clone(), 1, bufs, 4, components(&t, &is, r0), finish), Vec::new())
+            });
+            for tail in [0..0, last_three_eighths(11, 1)] {
+                let t = Table::new(kind, 10, 11, tail.clone(), 11);
+                for (depth, room) in [(1, false), (3, true)] {
+                    check(&format!("produce_with_bound w=10 m=11 depth {depth} tail {tail:?} {kind:?}"), Some(room), &fresh, &|bufs, tr| {
+                        let rows = |p: usize, r: &mut [u128]| t.fill(p, r);
+                        ProductBatch::produce_with_bound(10, 11, is.clone(), 1, bufs, 4, components(&t, &is, r0), finish, rows, tr, 0, tail.clone(), depth).unwrap()
+                    });
+                }
+            }
+        }
+    }
+
+    /// `prove_produced` (w = 2, m = 13): in tests `STREAM_BYTES` is 1 KiB, so on `cfg(zmm)` the streamed branches of
+    /// the first, deep and fold passes run.
+    #[test]
+    fn prove_produced_proves_the_same_under_every_schedule() {
+        for kind in PRODUCERS {
+            let t = Table::new(kind, 2, 13, 0..0, 13);
+            let is = insts(13, 13, ONE_PRODUCT);
+            check(&format!("prove_produced w=2 m=13 {kind:?}"), None, &fresh, &|bufs, tr| {
+                ProductBatch::prove_produced(2, 13, is.clone(), 0, bufs, |p, r| t.fill(p, r), tr, 0).unwrap()
+            });
+        }
+    }
+
+    /// Tables of one and two positions (no room) through `produce`, on the buffers of a larger batch (stale contents,
+    /// a longer Vec).
+    #[test]
+    fn one_and_two_position_tables_on_recycled_buffers() {
+        let larger = || {
+            let t = Table::new(Rows::Stored, 2, 9, 0..0, 9);
+            let mut b = ProductBatch::produce(2, 9, insts(9, 9, ONE_PRODUCT), 0, fresh(), |p, r| t.fill(p, r), 0..0);
+            b.prove_rounds(&mut jt::prover(b"product-batch/larger"), 0).unwrap();
+            b.into_buffers()
+        };
+        for kind in PRODUCERS {
+            for m in [0, 1] {
+                let t = Table::new(kind, 2, m, 0..0, m as u64 + 1);
+                let is = insts(m as u64 + 1, m, ONE_PRODUCT);
+                check(&format!("produce w=2 m={m} {kind:?}"), Some(false), &larger, &|bufs, _| {
+                    (ProductBatch::produce(2, m, is.clone(), 0, bufs, |p, r| t.fill(p, r), 0..0), Vec::new())
+                });
+            }
+        }
+    }
+
+    /// Tables whose passes are estimated above the serial cost, so that the cost-aware schedule splits them
+    /// (`assert_splits`; the fixed one splits passes of 8192 pairs or more), on both producers:
+    /// - `produce` w = 2, one product, m = 16 (2 MiB), dense and with a tail: the first pass, the first fold (in place,
+    ///   by waves) and, dense, the second fold (alternating);
+    /// - `produce` w = 2, sixteen instances, m = 11 (64 KiB with room): the first pass and the first fold, out of place
+    ///   into the room;
+    /// - `produce_bound` w = 2, one product, m = 16, depth 2: the first pass, the streamed round and the deep store;
+    /// - `produce_with_bound` w = 10 (DL's components), m = 14, depth 1: the first pass, the deep store and the first
+    ///   fold (in place, a width of 2 mod 4);
+    /// - `produce_bound_after` w = 12, three instances, m = 15, depth 2: the deep store and the first fold (in place).
+    ///
+    /// The stored tables are above 1 KiB, so on `cfg(zmm)` these passes write through the streamed branches.
+    #[test]
+    fn split_passes_prove_the_same_under_every_schedule() {
+        let r0 = TestRng(3).k();
+        let finish = |q: &[K]| (q[0] + r0 * q[1], q[2] + r0 * q[3]);
+        let one = insts(16, 16, ONE_PRODUCT);
+        assert_splits("produce w=2 m=16", 2, &one, &[(1 << 15, 1 << 15, 2)], &[(1 << 14, 1 << 14), (1 << 13, 1 << 13)]);
+        // With the last 3/8 as a tail, 5/8 of the first pass's and the first fold's pairs are active.
+        assert_splits("produce w=2 m=16 tail", 2, &one, &[(1 << 15, 5 << 12, 2)], &[(1 << 14, 5 << 11)]);
+        let sixteen = insts(11, 11, SIXTEEN);
+        assert_splits("produce w=2 m=11 sixteen instances", 2, &sixteen, &[(1 << 10, 1 << 10, 2)], &[(1 << 9, 1 << 9)]);
+        assert_splits("produce_bound w=2 m=16 depth 2", 2, &one, &[(1 << 15, 1 << 15, 2), (1 << 14, 1 << 14, 4), (1 << 13, 1 << 13, 8)], &[]);
+        let comps = insts(14, 1 + 14, COMPONENTS);
+        assert_splits("produce_with_bound w=10 m=14 depth 1", 10, &comps, &[(1 << 13, 1 << 13, 2), (1 << 12, 1 << 12, 4)], &[(1 << 11, 1 << 11)]);
+        let three = insts(15, 1 + 15, THREE);
+        assert_splits("produce_bound_after w=12 m=15 depth 2", 12, &three, &[(1 << 12, 1 << 12, 8)], &[(1 << 11, 1 << 11)]);
+        for kind in PRODUCERS {
+            for tail in [0..0, last_three_eighths(16, 0)] {
+                let t = Table::new(kind, 2, 16, tail.clone(), 16);
+                check(&format!("produce w=2 m=16 tail {tail:?} {kind:?}"), Some(false), &fresh, &|bufs, _| {
+                    (ProductBatch::produce(2, 16, one.clone(), 0, bufs, |p, r| t.fill(p, r), tail.clone()), Vec::new())
+                });
+            }
+            let t = Table::new(kind, 2, 11, 0..0, 11);
+            check(&format!("produce w=2 m=11 sixteen instances {kind:?}"), Some(true), &fresh, &|bufs, _| {
+                (ProductBatch::produce(2, 11, sixteen.clone(), 0, bufs, |p, r| t.fill(p, r), 0..0), Vec::new())
+            });
+            let t = Table::new(kind, 2, 16, 0..0, 16);
+            check(&format!("produce_bound w=2 m=16 depth 2 {kind:?}"), Some(false), &fresh, &|bufs, tr| {
+                ProductBatch::produce_bound(2, 16, one.clone(), 0, bufs, |p, r| t.fill(p, r), tr, 0, 0..0, 2).unwrap()
+            });
+            let t = Table::new(kind, 10, 14, 0..0, 14);
+            check(&format!("produce_with_bound w=10 m=14 depth 1 {kind:?}"), Some(false), &fresh, &|bufs, tr| {
+                let rows = |p: usize, r: &mut [u128]| t.fill(p, r);
+                ProductBatch::produce_with_bound(10, 14, comps.clone(), 1, bufs, 4, components(&t, &comps, r0), finish, rows, tr, 0, 0..0, 1).unwrap()
+            });
+            let t = Table::new(kind, 12, 15, 0..0, 15);
+            check(&format!("produce_bound_after w=12 m=15 depth 2 {kind:?}"), Some(false), &fresh, &|bufs, tr| {
+                let rs = tr.challenges(2);
+                (ProductBatch::produce_bound_after(12, 15, three.clone(), 1, bufs, |p, r| t.fill(p, r), &rs, 0..0), rs)
+            });
+        }
+    }
+
+    /// `start(tail)` with the tail `0..2^m` (every position) proves the same as with none, in every arm of `check`.
+    fn check_all_tail(name: &str, m: usize, room: bool, start: &TailStart) {
+        let [dense, tail] = [0..0, 0..1 << m].map(|tail| check(&format!("{name} tail {tail:?}"), Some(room), &fresh, &|bufs, tr| start(tail.clone(), bufs, tr)));
+        assert_eq!(tail, dense, "{name}: all tail");
+    }
+
+    /// Tables whose positions are all tail, so that every pass skips every block and nothing is stored before
+    /// `finals`, prove as their dense tables (the same constant row everywhere, without a tail): the same messages,
+    /// challenges and final values in every arm, from poisoned (test mode) and recycled buffers. `produce` w = 4, m = 9
+    /// (room) and w = 2, m = 12 (no room: the waves fold), `produce_bound` w = 4, m = 12, depth 2 (room),
+    /// `produce_with_bound` w = 10, m = 11, depth 3 (room) and `produce_bound_after` w = 12, m = 10, depth 2 (room).
+    #[test]
+    fn all_tail_tables_prove_as_their_dense_tables() {
+        let r0 = TestRng(3).k();
+        let finish = |q: &[K]| (q[0] + r0 * q[1], q[2] + r0 * q[3]);
+        for kind in PRODUCERS {
+            for (w, m, terms, room) in [(4, 9, TWO, true), (2, 12, ONE_PRODUCT, false)] {
+                let t = Table::new(kind, w, m, 0..1 << m, m as u64);
+                let is = insts(m as u64, m, terms);
+                check_all_tail(&format!("produce w={w} m={m} {kind:?}"), m, room, &|tail, bufs, _| {
+                    (ProductBatch::produce(w, m, is.clone(), 0, bufs, |p, r| t.fill(p, r), tail), Vec::new())
+                });
+            }
+            let t = Table::new(kind, 4, 12, 0..1 << 12, 12);
+            let is = insts(12, 12, TWO);
+            check_all_tail(&format!("produce_bound w=4 m=12 depth 2 {kind:?}"), 12, true, &|tail, bufs, tr| {
+                ProductBatch::produce_bound(4, 12, is.clone(), 0, bufs, |p, r| t.fill(p, r), tr, 0, tail, 2).unwrap()
+            });
+            let t = Table::new(kind, 10, 11, 0..1 << 11, 11);
+            let is = insts(11, 1 + 11, COMPONENTS);
+            check_all_tail(&format!("produce_with_bound w=10 m=11 depth 3 {kind:?}"), 11, true, &|tail, bufs, tr| {
+                let rows = |p: usize, r: &mut [u128]| t.fill(p, r);
+                ProductBatch::produce_with_bound(10, 11, is.clone(), 1, bufs, 4, components(&t, &is, r0), finish, rows, tr, 0, tail, 3).unwrap()
+            });
+            let t = Table::new(kind, 12, 10, 0..1 << 10, 10);
+            let is = insts(10, 1 + 10, THREE);
+            check_all_tail(&format!("produce_bound_after w=12 m=10 depth 2 {kind:?}"), 10, true, &|tail, bufs, tr| {
+                let rs = tr.challenges(2);
+                (ProductBatch::produce_bound_after(12, 10, is.clone(), 1, bufs, |p, r| t.fill(p, r), &rs, tail), rs)
+            });
+        }
+    }
+
+    #[test]
+    fn passes_estimated_under_the_serial_cost_are_one_task() {
+        let insts = insts(5, 17, ONE_PRODUCT);
+        let pairs = 1 << 16;
+        // A padded table: all but its first block of 2^8 pairs is skipped tail.
+        let vals = [zero(); 2];
+        let tail = PassTail { pairs: 1 << 8..pairs, vals: &vals };
+        let active = active_pairs(pairs, Some(&tail));
+        assert_eq!(active, 1 << 8);
+        assert_eq!(active_pairs(pairs, None), pairs);
+        assert_eq!(fill_task_pairs(pairs, active, 2, 2, &insts), pairs);
+        assert_eq!(fold_task_pairs(pairs, active, 2, &insts, true), pairs);
+        assert_eq!(fold_task_pairs(pairs, active, 2, &insts, false), pairs);
+        // The same table without the tail is split.
+        assert!(fill_task_pairs(pairs, pairs, 2, 2, &insts) < pairs);
+        assert!(fold_task_pairs(pairs, pairs, 2, &insts, true) < pairs);
+        // Deep fills estimate per filled position: 8 positions per pair cross the serial cost at fewer pairs.
+        let few = SERIAL_NS / (2 * pair_cost(2, &insts, true));
+        assert_eq!(fill_task_pairs(pairs, few, 2, 2, &insts), pairs);
+        assert!(fill_task_pairs(pairs, few, 8, 2, &insts) < pairs);
     }
 }
