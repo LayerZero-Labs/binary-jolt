@@ -7,7 +7,7 @@
 //!   c_1 = a_0·b_0 − lo_0 = 0    (parity)
 //! ```
 //!
-//! Inputs (in order): A, B, L, a_0, b_0, lo_0. Degree 2 (3 with eq). There are no guards: padding
+//! Inputs (in order): A, B, L, a_0, b_0, lo_0. Degree 2 (3 with eq). Padding
 //! rows hold a = b = lo = hi = 0 (M5, "Padding rows").
 //!
 //! **Exactness mod p.** With bit-valued words, h = A·B − L ∈ [−(2^128 − 1), (2^64 − 1)^2]. The only
@@ -15,7 +15,8 @@
 //! L = A·B + p; p is odd, so lo_0 = a_0·b_0 ⊕ 1 and c_1 = ±1 ≠ 0. Hence c_0 ≡ c_1 ≡ 0 (mod p)
 //! implies c_0 = c_1 = 0 over Z (study §4.2).
 
-use super::{Arith, Column, Input, System};
+use super::field::Fp;
+use super::{Column, Input, System};
 
 /// Column indices.
 pub const COL_A: usize = 0;
@@ -98,7 +99,7 @@ impl System for DesignA {
     }
 
     #[inline(always)]
-    fn eval<A: Arith>(&self, x: &[A], beta: &[A], _mask: u32) -> A {
+    fn eval(&self, x: &[Fp], beta: &[Fp]) -> Fp {
         let c0 = x[IN_A] * x[IN_B] - x[IN_L];
         c0 + beta[1] * (x[IN_A0] * x[IN_B0] - x[IN_LO0])
     }
@@ -111,7 +112,7 @@ impl System for DesignA {
     }
 
     #[inline(always)]
-    fn load(&self, w: &Words<'_>, j: usize, out: &mut [u128]) -> u32 {
+    fn load(&self, w: &Words<'_>, j: usize, out: &mut [u128]) {
         let (a, b, lo, hi) = (w.a[j], w.b[j], w.lo[j], w.hi[j]);
         out[IN_A] = a as u128;
         out[IN_B] = b as u128;
@@ -119,10 +120,5 @@ impl System for DesignA {
         out[IN_A0] = (a & 1) as u128;
         out[IN_B0] = (b & 1) as u128;
         out[IN_LO0] = (lo & 1) as u128;
-        1
-    }
-
-    fn guarded(&self) -> bool {
-        false
     }
 }

@@ -15,8 +15,8 @@
 //!
 //! The protocol checks it modulo p. That is exact for the M relations: on bit-valued rows every
 //! residual h of every constraint satisfies |h| < p, except the unsigned 128-bit product, whose only
-//! alias h = −p is excluded by its parity constraint (study §4.2; [`design_a`] and [`design_b`]
-//! state the exact ranges). A zero mod p is then a zero over Z: no fingerprinting error.
+//! alias h = −p is excluded by its parity constraint (study §4.2; [`design_a`] states the exact
+//! range). A zero mod p is then a zero over Z: no fingerprinting error.
 //!
 //! # Protocol (fpcheck v1)
 //!
@@ -39,15 +39,13 @@
 //!
 //! - [`field`]: F_p (`jolt-algebra`'s `Fp128`, BMI2/ADX or AArch64 assembly), unreduced sums, eq
 //!   tables, the F_p transcript codec and grinding rule.
-//! - [`lanes`]: the [`Arith`] abstraction the constraints are written in; eight-lane batching.
-//! - `x86` (x86-64 with AVX-512F and IFMA): `F8`, eight F_p lanes in radix 2^52.
-//! - `prove` / `verify`: the protocol; [`ledger`]: its Fiat–Shamir sites.
-//! - [`design_a`], [`design_b`]: the two constraint systems of the study.
+//! - `prove` / `verify`: the protocol.
+//! - [`design_a`]: the constraint system of the M product (a·b = lo + 2^64·hi).
 //!
 //! # Claim interface (for BitZ)
 //!
 //! [`System::columns`] lists the bit column groups of the M row that the inputs read (for design A:
-//! the words a, b, lo, hi; for design B: x, y, w, Q, R, D, the 13 op bits k and the flags z, ov).
+//! the words a, b, lo, hi).
 //! Column c has `width` bit columns bit_{c,f}, each with its MLE bit~_{c,f} over the 2^ℓ rows.
 //! [`System::inputs`] gives each input as Σ ± 2^e · bit_{c,f} ([`Term`]). The zerocheck's claims
 //! are in_k~(r) = v_k, i.e. linear claims on the bits over F_p. [`combine`] batches them with
@@ -61,7 +59,7 @@
 //! step 2). BitZ must prove it with the integer lift of every weight in [0, p). Coefficients are
 //! exact: ±2^e with e < 128, reduced mod p.
 //!
-//! # Fiat–Shamir sites ([`ledger`])
+//! # Fiat–Shamir sites
 //!
 //! Every challenge is uniform on F_p ([`field::FpProver`]); a site of loss L grinds
 //! b = [`field::grind_bits_fp`](L): ⌈log2 L⌉, plus one when L is a power of two (p < 2^128).
@@ -69,8 +67,7 @@
 //!   nonzero when some C(j) ≠ 0; 1 for β: independent coefficients, C(j*) = Σ β_i c_i(j*) vanishes
 //!   with probability ≤ 1/p for a fixed nonzero row j*). With a single constraint there is no β
 //!   and the loss is ℓ. ℓ = 22: 5 bits, rate 23/(p·2^5) = 2^-128.48.
-//! - each round r_v: loss d + 1 (degree of s_v): design A 3 → 2 bits; design B 4 (multiplications
-//!   and unsigned divisions) or 5 (with a signed division) → 3 bits.
+//! - each round r_v: loss d + 1 (degree of s_v): design A 3 → 2 bits.
 //! - ρ (combination, [`combine_prove`]): loss 1 → 1 bit (a wrong v_k survives only if
 //!   Σ ρ_k (v_k − in_k~(r)) = 0).
 //!
@@ -80,18 +77,12 @@
 //! ΣL = (ℓ + 1) + ℓ·(d + 1) + 1 for the zerocheck plus the combination.
 
 pub mod design_a;
-pub mod design_b;
 pub mod field;
-pub mod lanes;
-pub mod ledger;
 mod prove;
 mod verify;
-#[cfg(all(target_arch = "x86_64", target_feature = "avx512f", target_feature = "avx512ifma"))]
-pub mod x86;
 
 pub use field::{Fp, P};
-pub use lanes::Arith;
-pub use prove::{clear_tables, prove, prove_with, Config};
+pub use prove::prove;
 pub use verify::verify;
 
 use crate::protocol::{ProverTr, Result, VerifierTr};
@@ -173,41 +164,26 @@ impl Input {
 
 /// An integer constraint system on the rows of a table, checked by the zerocheck.
 ///
-/// Contract:
-/// - [`eval`](Self::eval) computes Σ_i β_i c_i on F_p input values, with `beta[0] = 1`;
-/// - every c_i has degree ≤ [`degree`](Self::degree) in the inputs;
-/// - every input is a nonnegative form (no negative [`Term`]), so its values are integers in
-///   [0, 2^128); [`load`](Self::load) returns them exactly, with the row's *guard mask*;
-/// - if [`guarded`](Self::guarded), eval may drop the terms of a constraint whose guard bits are all
-///   0 in its `mask` argument, and a row (or bound subcube) whose mask is 0 must contribute C = 0
-///   (every constraint carries a guard factor that is 0 there). The prover passes the OR of the
-///   masks of the rows it combines, which keeps both rules exact: a guard bit that is 0 on every
-///   row stays 0 under binding. An unguarded system's masks are ignored.
+/// Contract: [`eval`](Self::eval) computes Σ_i β_i c_i on F_p input values, with `beta[0] = 1`;
+/// every c_i has degree ≤ [`degree`](Self::degree) in the inputs; every input is a nonnegative form
+/// (no negative [`Term`]), so its values are integers in [0, 2^128), which [`load`](Self::load)
+/// returns exactly.
 pub trait System: Sync {
     /// The prover's witness (borrowed columns).
     type Witness<'a>: Sync;
 
-    /// Bound in the transcript: the constraint set (and op set) of this instance.
+    /// Bound in the transcript: the constraint set of this instance.
     fn label(&self) -> Vec<u8>;
     fn columns(&self) -> &[Column];
     fn inputs(&self) -> &[Input];
     fn num_constraints(&self) -> usize;
     fn degree(&self) -> usize;
-    /// Σ_i beta[i]·c_i(x), skipping terms whose guard misses `mask`; scalar or in lanes.
-    fn eval<A: Arith>(&self, x: &[A], beta: &[A], mask: u32) -> A;
+    /// Σ_i beta[i]·c_i(x).
+    fn eval(&self, x: &[Fp], beta: &[Fp]) -> Fp;
     /// log2 of the number of rows.
     fn log_len(&self, w: &Self::Witness<'_>) -> usize;
-    /// Row j's input values into `out` (one integer per input) and its guard mask.
-    fn load(&self, w: &Self::Witness<'_>, j: usize, out: &mut [u128]) -> u32;
-    /// Whether the constraints carry op-bit guards (see the contract above).
-    fn guarded(&self) -> bool {
-        true
-    }
-    /// The inputs [`eval`](Self::eval) reads under guard mask `mask`, as a bit set over input
-    /// indices (inputs ≥ 64 are always read). The prover prepares only these per pair.
-    fn reads(&self, _mask: u32) -> u64 {
-        u64::MAX
-    }
+    /// Row j's input values into `out` (one integer per input).
+    fn load(&self, w: &Self::Witness<'_>, j: usize, out: &mut [u128]);
 }
 
 /// The zerocheck's output: in_k~(point) = evals[k] for every input k (point low first).

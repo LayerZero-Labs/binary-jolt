@@ -32,7 +32,7 @@ where
         point.push(r);
     }
     let evals = tr.recv_fp(m)?;
-    if eq_eval(tau, &point) * sys.eval(&evals, &beta, u32::MAX) != claim {
+    if eq_eval(tau, &point) * sys.eval(&evals, &beta) != claim {
         return Err(Error::Reject("fpcheck final evaluation"));
     }
     Ok(Claims { point, evals })

@@ -10,26 +10,19 @@
 //!   a bit costs a masked add, a 64-bit word one 64×128 multiply, and each bound value one
 //!   reduction. No table is written.
 //! - **the materializing round** (v = s): the same, and the two bound rows of every pair are
-//!   written into the table T (2^(ℓ−s) rows of m values, row-major), with their guard masks.
+//!   written into the table T (2^(ℓ−s) rows of m values, row-major).
 //! - **table rounds** (v > s): each pair's rows are bound from four rows of the previous table with
 //!   r_{v−1} on the fly, written into the next table (fold fused with the round) and evaluated.
 //!
 //! eq is split (Gruen, Dao–Thaler): q_v(t) = Σ_{y_hi} E_hi[y_hi]·Σ_{y_lo} E_lo[y_lo]·C(…), with two
 //! tables of about 2^((ℓ−v−1)/2) entries; the inner sums are unreduced ([`Acc`]). The work is split
-//! into tasks of whole y_hi blocks, run on rayon. A pair whose guard mask is 0 contributes nothing
-//! and is not evaluated.
+//! into tasks of whole y_hi blocks, run on rayon.
 //!
 //! Round 0 does not evaluate t = 0: on a satisfying witness every row has C = 0, so q_0(0) = 0 (and
 //! q_0(1) = 0 follows from the claim). The prover is complete for satisfying witnesses; on any
 //! other witness its proof is rejected like any proof of a false statement.
-//!
-//! Per pair, only the inputs the live guards read ([`System::reads`]) are prepared. The points
-//! are evaluated one at a time in scalar F_p (`ScalarSink`) or, on x86-64 with AVX-512 IFMA and
-//! for degree ≥ [`lanes::LANE_MIN_DEGREE`], batched into the eight lanes of an F8: the points of
-//! ⌊8/P⌋ pairs per constraint evaluation (`LaneSink`). Both give the same proof bytes.
 
 use super::field::{self, eq1, eq_table, fp_u, inv, one, zero, Acc, Fp, FpProver};
-use super::lanes::{self, Lanes8, Mode, NativeF8, PortableF8};
 use super::{header, Claims, Labeled, System};
 use crate::protocol::{Error, ProverTr, Result};
 use crate::timing::span;
@@ -37,20 +30,9 @@ use rayon::prelude::*;
 use std::mem::MaybeUninit;
 use std::sync::Mutex;
 
-/// Prover tuning; it never changes the proof bytes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Config {
-    /// Rounds computed straight from the integer rows before the bound table is written.
-    pub small_rounds: usize,
-}
-
-impl Config {
-    /// The default: three small rounds, so the first table has 2^(ℓ−3) rows (ℓ = 22:
-    /// within noise of two for design A, the best for design B).
-    pub fn for_inputs(_inputs: usize) -> Self {
-        Config { small_rounds: 3 }
-    }
-}
+/// Rounds computed straight from the integer rows before the bound table is written: the first table
+/// has 2^(ℓ−3) rows (ℓ = 22: within noise of two).
+const SMALL_ROUNDS: usize = 3;
 
 /// Grinding bits of the β ‖ τ site.
 pub(crate) fn g_tau(log_n: usize, constraints: usize) -> u32 {
@@ -90,17 +72,8 @@ fn kinds<S: System>(sys: &S) -> Vec<Kind> {
         .collect()
 }
 
-/// Prove that `sys` vanishes on every row of `w`, with the default [`Config`].
+/// Prove that `sys` vanishes on every row of `w`.
 pub fn prove<S, T>(tr: &mut T, sys: &S, w: &S::Witness<'_>) -> Result<Claims>
-where
-    S: System,
-    T: ProverTr + Labeled + ?Sized,
-{
-    prove_with(tr, sys, w, Config::for_inputs(sys.inputs().len()))
-}
-
-/// [`prove`] with an explicit configuration.
-pub fn prove_with<S, T>(tr: &mut T, sys: &S, w: &S::Witness<'_>, cfg: Config) -> Result<Claims>
 where
     S: System,
     T: ProverTr + Labeled + ?Sized,
@@ -119,31 +92,27 @@ where
     beta.extend_from_slice(&ch[..nc - 1]);
     let tau = ch[nc - 1..].to_vec();
 
-    let eng = Engine { sys, w, m, d, beta, kinds: kinds(sys), guarded: sys.guarded() };
-    let s = cfg.small_rounds.min(l);
+    let eng = Engine { sys, w, m, d, beta, kinds: kinds(sys) };
+    let s = SMALL_ROUNDS.min(l);
     let lag = lagrange(d);
     let g = g_round(d);
     let (mut claim, mut pi) = (zero(), one());
     let mut r: Vec<Fp> = Vec::with_capacity(l);
-    // Ping-pong tables (reused storage) and their guard masks (empty for unguarded systems).
+    // Ping-pong tables (reused storage).
     let (mut cur, mut spare): (Vec<u128>, Vec<u128>) = (Vec::new(), Vec::new());
-    let (mut cur_mask, mut spare_mask): (Vec<u32>, Vec<u32>) = (Vec::new(), Vec::new());
-    let mask_rows = |rows: usize| if eng.guarded { vec![0u32; rows] } else { Vec::new() };
     for v in 0..l {
         let q = if v < s {
             let _sp = span("fpcheck.small_round");
-            eng.small_round(v, &r, &tau[v + 1..], None, None)
+            eng.small_round(v, &r, &tau[v + 1..], None)
         } else if v == s {
             let _sp = span("fpcheck.materialize");
             let rows = 1usize << (l - s);
             cur = storage(rows * m);
-            cur_mask = mask_rows(rows);
             if l - s >= 2 {
                 spare = storage((rows / 2) * m);
-                spare_mask = mask_rows(rows / 2);
             }
             let out = uninit(&mut cur, rows * m);
-            let q = eng.small_round(v, &r, &tau[v + 1..], Some(out), eng.guarded.then_some(&mut cur_mask[..]));
+            let q = eng.small_round(v, &r, &tau[v + 1..], Some(out));
             // SAFETY: the round wrote every one of the rows·m entries (two rows per pair).
             unsafe { cur.set_len(rows * m) };
             q
@@ -152,18 +121,10 @@ where
             let rows = 1usize << (l - v);
             spare.clear();
             let out = uninit(&mut spare, rows * m);
-            let q = eng.table_round(
-                r[v - 1],
-                as_fp(&cur[..2 * rows * m]),
-                if eng.guarded { &cur_mask[..2 * rows] } else { &[] },
-                &tau[v + 1..],
-                out,
-                eng.guarded.then(|| &mut spare_mask[..rows]),
-            );
+            let q = eng.table_round(r[v - 1], as_fp(&cur[..2 * rows * m]), &tau[v + 1..], out);
             // SAFETY: as above.
             unsafe { spare.set_len(rows * m) };
             std::mem::swap(&mut cur, &mut spare);
-            std::mem::swap(&mut cur_mask, &mut spare_mask);
             q
         };
         let coeffs = round_poly(claim, pi, tau[v], &q, &lag)?;
@@ -220,11 +181,6 @@ fn release(v: Vec<u128>) {
     cache.truncate(2);
 }
 
-/// Free the storage kept by [`prove`] between proofs.
-pub fn clear_tables() {
-    TABLES.lock().unwrap().clear();
-}
-
 /// The first `len` entries of an empty table's capacity, as field-element slots.
 fn uninit(v: &mut Vec<u128>, len: usize) -> &mut [MaybeUninit<Fp>] {
     assert!(v.is_empty() && v.capacity() >= len);
@@ -244,7 +200,7 @@ fn as_fp(v: &[u128]) -> &[Fp] {
 
 /// Per-task scratch.
 struct Scratch {
-    /// A group of rows (rounds 0 and 1); its first two rows hold the pair after folding.
+    /// The pair's two bound rows.
     grp: Vec<Fp>,
     ints: Vec<u128>,
     accs: Vec<Acc>,
@@ -257,28 +213,21 @@ struct Engine<'a, 'w, S: System> {
     d: usize,
     beta: Vec<Fp>,
     kinds: Vec<Kind>,
-    guarded: bool,
 }
 
 type Out<'o> = Option<&'o mut [MaybeUninit<Fp>]>;
-type OutMask<'o> = Option<&'o mut [u32]>;
 
 impl<'a, 'w, S: System> Engine<'a, 'w, S> {
-    fn scratch(&self, group: usize) -> Scratch {
-        Scratch {
-            grp: vec![zero(); group.max(2) * self.m],
-            ints: vec![0; 4 * self.m],
-            accs: vec![Acc::default(); 2 * self.m],
-        }
+    fn scratch(&self) -> Scratch {
+        Scratch { grp: vec![zero(); 2 * self.m], ints: vec![0; 4 * self.m], accs: vec![Acc::default(); 2 * self.m] }
     }
 
     /// The round sum over 2^|tau_rest| pairs. `pair(scratch, y)` leaves pair y's two bound rows in
-    /// `scratch.grp[..2m]` and returns their guard masks; with `out`, they are also written to the
-    /// pair's two output rows (and the masks to `out_mask`). Returns q at t = 0, 2..d (q(0) is left
-    /// 0 when `skip0`).
-    fn round_sum<F>(&self, tau_rest: &[Fp], out: Out<'_>, out_mask: OutMask<'_>, group: usize, skip0: bool, pair: F) -> Vec<Fp>
+    /// `scratch.grp`; with `out`, they are also written to the pair's two output rows. Returns q at
+    /// t = 0, 2..d (q(0) is left 0 when `skip0`).
+    fn round_sum<F>(&self, tau_rest: &[Fp], out: Out<'_>, skip0: bool, pair: F) -> Vec<Fp>
     where
-        F: Fn(&mut Scratch, usize) -> (u32, u32) + Sync,
+        F: Fn(&mut Scratch, usize) + Sync,
     {
         let (m, d) = (self.m, self.d);
         let lr = tau_rest.len();
@@ -293,18 +242,7 @@ impl<'a, 'w, S: System> Engine<'a, 'w, S> {
             Some(o) => o.chunks_mut(geo.task_pairs * 2 * m).map(Some).collect(),
             None => (0..ntask).map(|_| None).collect(),
         };
-        let masks: Vec<OutMask<'_>> = match out_mask {
-            Some(o) => o.chunks_mut(geo.task_pairs * 2).map(Some).collect(),
-            None => (0..ntask).map(|_| None).collect(),
-        };
-        // Read on the calling thread (tests override it per thread).
-        let mode = if d <= 8 { lanes::mode(d) } else { Mode::Scalar };
-        let run = |task: usize, o: Out<'_>, mk: OutMask<'_>| match mode {
-            Mode::Scalar => self.task(&geo, task, o, mk, group, &pair, ScalarSink::new(self, skip0)),
-            Mode::Native => self.task(&geo, task, o, mk, group, &pair, LaneSink::<NativeF8, S>::new(self, skip0)),
-            Mode::Portable => self.task(&geo, task, o, mk, group, &pair, LaneSink::<PortableF8, S>::new(self, skip0)),
-        };
-        let accs = outs.into_par_iter().zip(masks).enumerate().map(|(t, (o, mk))| run(t, o, mk)).reduce(
+        let accs = outs.into_par_iter().enumerate().map(|(t, o)| self.task(&geo, t, o, skip0, &pair)).reduce(
             || vec![Acc::default(); d],
             |mut a, b| {
                 for (x, y) in a.iter_mut().zip(&b) {
@@ -316,52 +254,33 @@ impl<'a, 'w, S: System> Engine<'a, 'w, S> {
         accs.iter().map(Acc::reduce).collect()
     }
 
-    /// One task: its y_hi blocks, each pair through `sink`, each block's sums times E_hi.
-    #[allow(clippy::too_many_arguments)]
-    fn task<F, K>(&self, geo: &Geo, task: usize, mut out: Out<'_>, mut out_mask: OutMask<'_>, group: usize, pair: &F, mut sink: K) -> Vec<Acc>
+    /// One task: its y_hi blocks, each pair through the sink, each block's sums times E_hi.
+    fn task<F>(&self, geo: &Geo, task: usize, mut out: Out<'_>, skip0: bool, pair: &F) -> Vec<Acc>
     where
-        F: Fn(&mut Scratch, usize) -> (u32, u32) + Sync,
-        K: PairSink,
+        F: Fn(&mut Scratch, usize) + Sync,
     {
         let m = self.m;
-        let mut sc = self.scratch(group);
+        let mut sc = self.scratch();
+        let mut sink = Sink::new(self, skip0);
         let mut outer = vec![Acc::default(); self.d];
         let b0 = task * geo.per_task;
         for b in b0..(b0 + geo.per_task).min(geo.nblocks) {
             for (lo, &e) in geo.e_lo.iter().enumerate() {
                 let y = b * geo.block + lo;
-                let (m0, m1) = pair(&mut sc, y);
-                let local = y - task * geo.task_pairs;
+                pair(&mut sc, y);
                 if let Some(rows) = out.as_mut() {
-                    for (slot, &v) in rows[2 * m * local..2 * m * (local + 1)].iter_mut().zip(&sc.grp[..2 * m]) {
+                    let local = y - task * geo.task_pairs;
+                    for (slot, &v) in rows[2 * m * local..2 * m * (local + 1)].iter_mut().zip(&sc.grp) {
                         slot.write(v);
                     }
                 }
-                if let Some(mk) = out_mask.as_mut() {
-                    mk[2 * local] = m0;
-                    mk[2 * local + 1] = m1;
-                }
-                sink.push(&sc.grp[..2 * m], m0 | m1, e);
+                sink.push(&sc.grp, e);
             }
             for (o, v) in outer.iter_mut().zip(sink.finish()) {
                 o.fmadd(geo.e_hi[b], v);
             }
         }
         outer
-    }
-
-    /// Load row j into `out` as field elements; returns its guard mask (1 when unguarded).
-    #[inline(always)]
-    fn load_fp(&self, j: usize, ints: &mut [u128], out: &mut [Fp]) -> u32 {
-        let mk = self.sys.load(self.w, j, ints);
-        for (o, &v) in out.iter_mut().zip(ints.iter()) {
-            *o = fp_u(v);
-        }
-        if self.guarded {
-            mk
-        } else {
-            1
-        }
     }
 
     /// acc[k] += w·ints[k] for every input, by kind.
@@ -377,30 +296,27 @@ impl<'a, 'w, S: System> Engine<'a, 'w, S> {
     }
 
     /// A small round (v < s) or the materializing round (v = s, `out` = the first table).
-    fn small_round(&self, v: usize, r: &[Fp], tau_rest: &[Fp], out: Out<'_>, out_mask: OutMask<'_>) -> Vec<Fp> {
+    fn small_round(&self, v: usize, r: &[Fp], tau_rest: &[Fp], out: Out<'_>) -> Vec<Fp> {
         let m = self.m;
         let g = 1usize << (v + 1);
         let half = g / 2;
         let weights = if v >= 2 { eq_table(&r[..v]) } else { Vec::new() };
         // A bit bound with r_0: (0, 0) → 0, (1, 0) → 1 − r_0, (0, 1) → r_0, (1, 1) → 1.
         let bit_table = if v == 1 { [zero(), one() - r[0], r[0], one()] } else { [zero(); 4] };
-        self.round_sum(tau_rest, out, out_mask, 2, v == 0, |sc, y| {
+        self.round_sum(tau_rest, out, v == 0, |sc, y| {
             let base = y << (v + 1);
-            let (mut m0, mut m1) = (0u32, 0u32);
+            let Scratch { grp, ints, accs } = sc;
             if v == 0 {
-                let Scratch { grp, ints, .. } = &mut *sc;
-                m0 = self.load_fp(base, ints, &mut grp[..m]);
-                m1 = self.load_fp(base + 1, ints, &mut grp[m..2 * m]);
+                for (i, row) in grp.chunks_exact_mut(m).enumerate() {
+                    self.sys.load(self.w, base + i, &mut ints[..m]);
+                    for (o, &x) in row.iter_mut().zip(ints.iter()) {
+                        *o = fp_u(x);
+                    }
+                }
             } else if v == 1 {
                 // Bind the two row pairs with r_0 straight from the integers.
-                let Scratch { grp, ints, .. } = &mut *sc;
                 for i in 0..4 {
-                    let mk = self.sys.load(self.w, base + i, &mut ints[i * m..(i + 1) * m]);
-                    if i < 2 {
-                        m0 |= mk;
-                    } else {
-                        m1 |= mk;
-                    }
+                    self.sys.load(self.w, base + i, &mut ints[i * m..(i + 1) * m]);
                 }
                 for side in 0..2 {
                     let (a, b) = (&ints[2 * side * m..(2 * side + 1) * m], &ints[(2 * side + 1) * m..(2 * side + 2) * m]);
@@ -408,48 +324,29 @@ impl<'a, 'w, S: System> Engine<'a, 'w, S> {
                         grp[side * m + k] = bind_int(self.kinds[k], a[k], b[k], r[0], &bit_table);
                     }
                 }
-                if !self.guarded {
-                    (m0, m1) = (1, 1);
-                }
             } else {
-                let Scratch { grp, ints, accs, .. } = &mut *sc;
                 accs.iter_mut().for_each(|a| *a = Acc::default());
                 for i in 0..g {
-                    let mk = self.sys.load(self.w, base + i, ints);
+                    self.sys.load(self.w, base + i, &mut ints[..m]);
                     let (side, x) = (i / half, i % half);
-                    if side == 0 {
-                        m0 |= mk;
-                    } else {
-                        m1 |= mk;
-                    }
-                    self.accumulate(&mut accs[side * m..(side + 1) * m], ints, weights[x]);
+                    self.accumulate(&mut accs[side * m..(side + 1) * m], &ints[..m], weights[x]);
                 }
-                for (o, a) in grp[..2 * m].iter_mut().zip(accs.iter()) {
+                for (o, a) in grp.iter_mut().zip(accs.iter()) {
                     *o = a.reduce();
                 }
-                if !self.guarded {
-                    (m0, m1) = (1, 1);
-                }
             }
-            (m0, m1)
         })
     }
 
     /// A table round (v > s): bind `src` with r_{v−1} into `dst` and evaluate.
-    fn table_round(&self, rp: Fp, src: &[Fp], src_mask: &[u32], tau_rest: &[Fp], dst: &mut [MaybeUninit<Fp>], dst_mask: OutMask<'_>) -> Vec<Fp> {
+    fn table_round(&self, rp: Fp, src: &[Fp], tau_rest: &[Fp], dst: &mut [MaybeUninit<Fp>]) -> Vec<Fp> {
         let m = self.m;
-        let guarded = self.guarded;
-        self.round_sum(tau_rest, Some(dst), dst_mask, 2, false, |sc, y| {
+        self.round_sum(tau_rest, Some(dst), false, |sc, y| {
             let a = &src[4 * y * m..(4 * y + 4) * m];
             let (lo, hi) = sc.grp.split_at_mut(m);
             for k in 0..m {
                 lo[k] = a[k] + rp * (a[m + k] - a[k]);
                 hi[k] = a[2 * m + k] + rp * (a[3 * m + k] - a[2 * m + k]);
-            }
-            if guarded {
-                (src_mask[4 * y] | src_mask[4 * y + 1], src_mask[4 * y + 2] | src_mask[4 * y + 3])
-            } else {
-                (1, 1)
             }
         })
     }
@@ -460,7 +357,10 @@ impl<'a, 'w, S: System> Engine<'a, 'w, S> {
         let mut t = vec![zero(); n * m];
         let mut ints = vec![0u128; m];
         for j in 0..n {
-            self.load_fp(j, &mut ints, &mut t[j * m..(j + 1) * m]);
+            self.sys.load(self.w, j, &mut ints);
+            for (o, &x) in t[j * m..(j + 1) * m].iter_mut().zip(&ints) {
+                *o = fp_u(x);
+            }
         }
         fold_group(&mut t, m, n, r);
         t.truncate(m);
@@ -478,16 +378,8 @@ struct Geo {
     task_pairs: usize,
 }
 
-/// Where a task sends its pairs: Σ_pairs e·C(x_t) per point t of the round, per y_hi block.
-trait PairSink {
-    /// One pair: x = [x0 | x1] (its rows at X = 0 and 1), its guard mask and its E_lo weight.
-    fn push(&mut self, x: &[Fp], mask: u32, e: Fp);
-    /// The block's sums at t = 0, 2..d (index 0, then t − 1), and a reset.
-    fn finish(&mut self) -> Vec<Fp>;
-}
-
-/// One pair and one point at a time, in scalar F_p.
-struct ScalarSink<'e, 'a, 'w, S: System> {
+/// A task's per-block sums Σ_pairs e·C(x_t) at the round's points t = 0, 2..d.
+struct Sink<'e, 'a, 'w, S: System> {
     eng: &'e Engine<'a, 'w, S>,
     skip0: bool,
     dx: Vec<Fp>,
@@ -495,199 +387,42 @@ struct ScalarSink<'e, 'a, 'w, S: System> {
     acc: Vec<Acc>,
 }
 
-impl<'e, 'a, 'w, S: System> ScalarSink<'e, 'a, 'w, S> {
+impl<'e, 'a, 'w, S: System> Sink<'e, 'a, 'w, S> {
     fn new(eng: &'e Engine<'a, 'w, S>, skip0: bool) -> Self {
-        ScalarSink { eng, skip0, dx: vec![zero(); eng.m], xt: vec![zero(); eng.m], acc: vec![Acc::default(); eng.d] }
+        Sink { eng, skip0, dx: vec![zero(); eng.m], xt: vec![zero(); eng.m], acc: vec![Acc::default(); eng.d] }
     }
-}
 
-impl<S: System> PairSink for ScalarSink<'_, '_, '_, S> {
-    /// acc[0] += e·C(x0) (unless `skip0`), acc[t−1] += e·C(x0 + t·(x1 − x0)) for t = 2..d.
+    /// One pair x = [x0 | x1] (its rows at X = 0 and 1) with E_lo weight e: acc[0] += e·C(x0)
+    /// (unless `skip0`), acc[t−1] += e·C(x0 + t·(x1 − x0)) for t = 2..d.
     #[inline(always)]
-    fn push(&mut self, x: &[Fp], mask: u32, e: Fp) {
-        if mask == 0 {
-            return;
-        }
+    fn push(&mut self, x: &[Fp], e: Fp) {
         let (m, d, sys, beta) = (self.eng.m, self.eng.d, self.eng.sys, &self.eng.beta);
         let (x0, x1) = (&x[..m], &x[m..2 * m]);
         if !self.skip0 {
-            self.acc[0].fmadd(e, sys.eval(x0, beta, mask));
+            self.acc[0].fmadd(e, sys.eval(x0, beta));
         }
         if d < 2 {
             return;
         }
         let (dx, xt) = (&mut self.dx, &mut self.xt);
-        let need = Need::of(sys, mask, m);
-        need.each(|k| {
+        for k in 0..m {
             dx[k] = x1[k] - x0[k];
             xt[k] = x1[k] + dx[k];
-        });
-        self.acc[1].fmadd(e, sys.eval(xt, beta, mask));
+        }
+        self.acc[1].fmadd(e, sys.eval(xt, beta));
         for a in self.acc.iter_mut().take(d).skip(2) {
-            need.each(|k| xt[k] += dx[k]);
-            a.fmadd(e, sys.eval(xt, beta, mask));
+            for k in 0..m {
+                xt[k] += dx[k];
+            }
+            a.fmadd(e, sys.eval(xt, beta));
         }
     }
 
+    /// The block's sums at t = 0, 2..d (index 0, then t − 1), and a reset.
     fn finish(&mut self) -> Vec<Fp> {
         let v = self.acc.iter().map(Acc::reduce).collect();
         self.acc.iter_mut().for_each(|a| *a = Acc::default());
         v
-    }
-}
-
-/// The inputs a pair's evaluation reads ([`System::reads`]): all of them, or a bit set.
-#[derive(Clone, Copy)]
-enum Need {
-    All(usize),
-    Some(u64),
-}
-
-impl Need {
-    #[inline(always)]
-    fn of<S: System>(sys: &S, mask: u32, m: usize) -> Need {
-        let r = sys.reads(mask);
-        if m > 64 || (m == 64 && r == u64::MAX) || (m < 64 && r & ((1u64 << m) - 1) == (1u64 << m) - 1) {
-            Need::All(m)
-        } else {
-            Need::Some(r & if m == 64 { u64::MAX } else { (1u64 << m) - 1 })
-        }
-    }
-
-    #[inline(always)]
-    fn each(self, mut f: impl FnMut(usize)) {
-        match self {
-            Need::All(m) => (0..m).for_each(f),
-            Need::Some(mut bits) => {
-                while bits != 0 {
-                    f(bits.trailing_zeros() as usize);
-                    bits &= bits - 1;
-                }
-            }
-        }
-    }
-}
-
-/// The round's points of several pairs in the eight lanes of `L`: pair j's point p is lane
-/// j·P + p (P points per pair, ⌊8/P⌋ pairs per batch). One lane evaluation of the constraints
-/// serves a whole batch; unused lanes carry weight 0. The pairs are kept until the batch is full,
-/// so that every input the batch's evaluation reads is filled for every lane.
-struct LaneSink<'e, 'a, 'w, L: Lanes8, S: System> {
-    eng: &'e Engine<'a, 'w, S>,
-    /// The points t of the round (0 unless skipped, then 2..d).
-    pts: Vec<usize>,
-    per_batch: usize,
-    /// The batch: its pairs' rows ([x0 | x1] each), weights, the union of their masks.
-    rows: Vec<Fp>,
-    weights: Vec<Fp>,
-    mask: u32,
-    fill: usize,
-    /// Lane values of every input and the lane weights.
-    x: Vec<[Fp; 8]>,
-    e: [Fp; 8],
-    beta: Vec<L>,
-    xl: Vec<L>,
-    acc: L::Acc,
-    adds: usize,
-    sums: Vec<Fp>,
-}
-
-impl<'e, 'a, 'w, L: Lanes8, S: System> LaneSink<'e, 'a, 'w, L, S> {
-    fn new(eng: &'e Engine<'a, 'w, S>, skip0: bool) -> Self {
-        let pts: Vec<usize> = (if skip0 { 2 } else { 0 }..=eng.d).filter(|&t| t != 1).collect();
-        let per_batch = 8 / pts.len();
-        LaneSink {
-            per_batch,
-            pts,
-            rows: vec![zero(); per_batch * 2 * eng.m],
-            weights: vec![zero(); per_batch],
-            mask: 0,
-            fill: 0,
-            x: vec![[zero(); 8]; eng.m],
-            e: [zero(); 8],
-            beta: eng.beta.iter().map(|&b| L::splat(b)).collect(),
-            xl: vec![L::zero(); eng.m],
-            acc: L::Acc::default(),
-            adds: 0,
-            sums: vec![zero(); eng.d],
-            eng,
-        }
-    }
-
-    #[inline(always)]
-    fn flush(&mut self) {
-        if self.fill == 0 {
-            return;
-        }
-        let (m, np) = (self.eng.m, self.pts.len());
-        let need = Need::of(self.eng.sys, self.mask, m);
-        let (rows, pts, x, xl) = (&self.rows, &self.pts, &mut self.x, &mut self.xl);
-        need.each(|k| {
-            for j in 0..self.fill {
-                let (x0, x1) = (rows[2 * m * j + k], rows[2 * m * j + m + k]);
-                let dx = x1 - x0;
-                let mut cur = x1 + dx;
-                for (p, &t) in pts.iter().enumerate() {
-                    x[k][j * np + p] = if t == 0 {
-                        x0
-                    } else {
-                        let v = cur;
-                        cur += dx;
-                        v
-                    };
-                }
-            }
-            xl[k] = L::from_fps(&x[k]);
-        });
-        self.e = [zero(); 8];
-        for j in 0..self.fill {
-            for p in 0..np {
-                self.e[j * np + p] = self.weights[j];
-            }
-        }
-        let c = self.eng.sys.eval(&self.xl, &self.beta, self.mask);
-        L::acc_add(&mut self.acc, c * L::from_fps(&self.e));
-        self.mask = 0;
-        self.fill = 0;
-        self.adds += 1;
-        if self.adds == L::ACC_CAPACITY {
-            self.spill();
-        }
-    }
-
-    /// Move the lane sums into the per-point sums.
-    fn spill(&mut self) {
-        let lanes = L::acc_lanes(&self.acc);
-        let p = self.pts.len();
-        for (i, &v) in lanes.iter().enumerate().take(self.per_batch * p) {
-            let t = self.pts[i % p];
-            self.sums[if t == 0 { 0 } else { t - 1 }] += v;
-        }
-        self.acc = L::Acc::default();
-        self.adds = 0;
-    }
-}
-
-impl<L: Lanes8, S: System> PairSink for LaneSink<'_, '_, '_, L, S> {
-    #[inline(always)]
-    fn push(&mut self, x: &[Fp], mask: u32, e: Fp) {
-        if mask == 0 {
-            return;
-        }
-        let m2 = 2 * self.eng.m;
-        self.rows[self.fill * m2..(self.fill + 1) * m2].copy_from_slice(&x[..m2]);
-        self.weights[self.fill] = e;
-        self.mask |= mask;
-        self.fill += 1;
-        if self.fill == self.per_batch {
-            self.flush();
-        }
-    }
-
-    fn finish(&mut self) -> Vec<Fp> {
-        self.flush();
-        self.spill();
-        std::mem::replace(&mut self.sums, vec![zero(); self.eng.d])
     }
 }
 
