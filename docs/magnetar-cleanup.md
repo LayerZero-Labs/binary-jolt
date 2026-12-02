@@ -66,7 +66,7 @@ Eight historical copies accounted for 51 tracked files, including 42 Rust files 
 
 Both release binaries are built with Rust 1.95.0, locked dependencies and the release profile for Apple AArch64. The comparison starts from a clean archive of PR #49 and uses identical guest bytes, worker counts, and backend settings. CI runs on Linux x86-64. Its host timings require a separate execution run.
 
-For an independent proof check, a small temporary driver used `guest_parts::<DefaultPcs>` on the checked-in Fibonacci guest, derived keys from each revision, wrote the result of `e2e::prove_owned`, and fed the serialized bytes to the other revision's `e2e::verify_unadmitted`. This exercises commitments, the Fiat–Shamir transcript, the frontend, PCS openings, and EOF handling. Each direction derives its own verifier key. The ordinary benchmark exercises the same guest through its CLI.
+For an independent proof check, a small temporary driver used `guest_parts::<DefaultPcs>` on the checked-in Fibonacci guest, derived keys from each revision, wrote the result of `e2e::prove`, and fed the serialized bytes to the other revision's `e2e::verify_unadmitted`. This exercises commitments, the Fiat–Shamir transcript, the frontend, PCS openings, and EOF handling. Each direction derives its own verifier key. The ordinary benchmark exercises the same guest through its CLI.
 
 The reference for the circuit artifacts is `artifacts/protocol/cpu-jolt/grid.json`. The exhaustive check constructs every admitted pair of RAM width and PC width and verifies all six generated artifact hashes, the manifest hash and digest, and the digest of the embedded generator sources. The heavier check can be run explicitly from the application workspace.
 

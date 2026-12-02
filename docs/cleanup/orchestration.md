@@ -112,9 +112,9 @@ interleaved), so timings could not resolve differences below that noise; a re-ru
 6. **`e2e::verify` admission gate.** `prover::admitted()` is `const false`, so `e2e::verify` always refuses and every
    caller uses `verify_unadmitted`. If kind 1 is the only kind, drop the gate and rename `verify_unadmitted` →
    `verify`; that is a policy decision (the gate marks the unreviewed status), so it is left to the owner.
-7. **`e2e::prove*` entry points.** `prove` (clones G), `prove_owned` (moves G) and `prove_owned_with_sizes`
-   (crate-private, for `pcs::robustness`) could be one `prove(key, pub, wit, g, pre) -> (narg, Sizes)`; touches the
-   corpus test, `guest_bench` and `pcs/robustness.rs`.
+7. **`e2e::prove*` entry points.** Done (follow-up commit): `prove`, `prove_owned` and `prove_owned_with_sizes` are
+   one `prove(key, pub, wit, g, pre) -> (narg, Sizes)`; callers that keep G pass `wit.slots.words.clone()`. The
+   workers install site is now `prover::e2e::prove`.
 8. **`prover::honest` naming.** `honest.rs` is the production run (the executor pass that chooses n, L, ℓ, d_U), not
    test scaffolding; `testkit::honest` is unrelated test fixtures. Rename `honest` → `run` and `testkit::honest` →
    `testkit::programs` after merge (touches ~10 integration tests and `trace.rs`/`guest_trace.rs`).
@@ -126,5 +126,8 @@ Mechanical edits outside this area (all from `Backend::of` no longer returning `
 - `src/prover/advice/forgery_tests.rs`: dropped `.expect("a Jolt backend")`.
 - `tests/j4c_precommit.rs`: dropped `.expect(..)`.
 
-For other areas: `pcs/robustness.rs` is the only user of `e2e::prove_owned_with_sizes` (item 7). `mosaic::{product_rounds_tail,
+Follow-up (item 7) call-site edits in other areas: `pcs/robustness.rs`, `pcs/select.rs` (also its workers pin name),
+`prover/program_slot/committed_tests.rs`, `docs/magnetar-cleanup.md`.
+
+For other areas: `mosaic::{product_rounds_tail,
 tail_stored, ProductTail, EqSum}` are still re-exported from `crate::mosaic` for `prover/stage/shout.rs`.

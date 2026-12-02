@@ -20,7 +20,7 @@ use crate::prover::types::{Pool, PublicJ, SlotClaim, SlotPoly, WitnessJ};
 use crate::prover::{ProverJ, Side, VerifierJ};
 
 /// One bit claim per slot of the layout, in layout order. G is `wit.slots.words` ([`prove_with_g`] when the caller
-/// moved it out: `ProverInputs::take_g`, `e2e::prove_owned`).
+/// moved it out: `ProverInputs::take_g`, `e2e::prove`).
 pub fn prove<P: ProverJ>(tr: &mut P, pub_: &PublicJ, wit: &WitnessJ, pool: Pool) -> Result<Vec<BitClaim>> {
     if wit.slots.words.is_empty() {
         return Err(Error::Witness("G was moved out of the witness (ProverInputs::take_g): Mosaic takes it as an argument"));
@@ -28,7 +28,7 @@ pub fn prove<P: ProverJ>(tr: &mut P, pub_: &PublicJ, wit: &WitnessJ, pool: Pool)
     prove_with_g(tr, pub_, wit, &wit.slots.words, pool)
 }
 
-/// [`prove`] on G given apart from the witness (the proof owns it, `e2e::prove_owned`).
+/// [`prove`] on G given apart from the witness (the proof owns it, `e2e::prove`).
 pub fn prove_with_g<P: ProverJ>(tr: &mut P, pub_: &PublicJ, wit: &WitnessJ, g_words: &[u128], pool: Pool) -> Result<Vec<BitClaim>> {
     // The last frontend stage: release the tables the stages pooled, on success or error, before Mosaic maps its own,
     // as the RV64IMAC protocol's Mosaic does (`frontend::prove_mosaic`); none of them is read again, and the PCS opening that follows

@@ -168,8 +168,8 @@ mod tests {
             let mut parts = conformance::frontend_fixture::<B>();
             let keys = Keys::<B>::new(parts.slots.pcs.clone(), self.0);
             let g = parts.take_g();
-            let narg = crate::workers::pins::on_the_pool(&["prover::e2e::prove_owned"], || {
-                crate::prover::e2e::prove_owned::<B>(&keys.pk, &parts.public(), &parts.witness(), g, vec![])
+            let narg = crate::workers::pins::on_the_pool(&["prover::e2e::prove"], || {
+                crate::prover::e2e::prove::<B>(&keys.pk, &parts.public(), &parts.witness(), g, vec![]).map(|(narg, _)| narg)
             }).expect("prove");
             crate::workers::pins::on_the_pool(&["prover::e2e::verify_unadmitted"], || {
                 crate::prover::e2e::verify_unadmitted::<B>(&keys.vk, &parts.public(), None, &narg)

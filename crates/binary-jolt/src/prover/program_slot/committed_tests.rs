@@ -150,7 +150,7 @@ fn honest<B: Pcs>(keys: &(B::ProverKey, B::VerifierKey), parts: &ProverInputs, p
     let (public, witness) = (parts.public(), parts.witness());
     let t = Instant::now();
     // Jolt's prover and verifier run on the prover's pool (crate::workers).
-    let narg = crate::workers::pins::on_the_pool(&["prover::e2e::prove_owned"], || prove::<B>(pk, &public, &witness, pre)).unwrap_or_else(|e| panic!("{what}: prove: {e:?}"));
+    let narg = crate::workers::pins::on_the_pool(&["prover::e2e::prove"], || prove::<B>(pk, &public, &witness, witness.slots.words.clone(), pre).map(|(narg, _)| narg)).unwrap_or_else(|e| panic!("{what}: prove: {e:?}"));
     let prove_s = t.elapsed().as_secs_f64();
     crate::workers::pins::on_the_pool(&["prover::e2e::verify_unadmitted"], || verify_unadmitted::<B>(vk, &public, c_t, &narg)).unwrap_or_else(|e| panic!("{what}: verify: {e:?}"));
     eprintln!(
@@ -229,7 +229,7 @@ fn committed_end_to_end<B: Pcs>(what: &str, elf: &[u8], config: MemConfig, fixtu
     rejected("a wrong C_P in the verifier's key", verify_unadmitted::<B>(vk, &PublicJ { key: &wrong_key, ..parts.public() }, c_t, &narg));
     rejected(
         "the honest C_P against a key with a wrong C_P (prover)",
-        prove::<B>(pk, &PublicJ { key: &wrong_key, ..parts.public() }, &witness, pre(fresh().precommitment)).map(|_| ()),
+        prove::<B>(pk, &PublicJ { key: &wrong_key, ..parts.public() }, &witness, witness.slots.words.clone(), pre(fresh().precommitment)).map(|_| ()),
     );
     // Another program's C_P (its own n_P and encoding).
     let other_record = program_record_with(other, other_config, &KeygenOptions { mode: Some(ProgramMode::Committed), n_max: None }).unwrap();
@@ -240,8 +240,8 @@ fn committed_end_to_end<B: Pcs>(what: &str, elf: &[u8], config: MemConfig, fixtu
     rejected("another program's C_P in the verifier's key", verify_unadmitted::<B>(vk, &swapped_public, c_t, &narg));
     if other_key.n_p == parts.key.n_p {
         // Same slot shape: a prover with that key and C_P but this program's Prog and table.
-        match prove::<B>(pk, &swapped_public, &witness, pre(other_cp.precommitment)) {
-            Ok(bad) => rejected("a proof made against another program's C_P", verify_unadmitted::<B>(vk, &swapped_public, c_t, &bad)),
+        match prove::<B>(pk, &swapped_public, &witness, witness.slots.words.clone(), pre(other_cp.precommitment)) {
+            Ok((bad, _)) => rejected("a proof made against another program's C_P", verify_unadmitted::<B>(vk, &swapped_public, c_t, &bad)),
             Err(e) => eprintln!("  refused at the prover: another program's C_P: {e:?}"),
         }
     }
@@ -252,8 +252,8 @@ fn committed_end_to_end<B: Pcs>(what: &str, elf: &[u8], config: MemConfig, fixtu
     rows[z].imm = 1 << 7;
     let other_table = TableJ::from_rows(parts.table.w_f, rows, parts.table.j_g, parts.table.r_pool);
     let bad_witness = crate::prover::types::WitnessJ { table: &other_table, ..parts.witness() };
-    match prove::<B>(pk, &parts.public(), &bad_witness, pre(fresh().precommitment)) {
-        Ok(bad) => rejected("a prover table that is not the committed one (an unfetched row)", verify_unadmitted::<B>(vk, &parts.public(), c_t, &bad)),
+    match prove::<B>(pk, &parts.public(), &bad_witness, bad_witness.slots.words.clone(), pre(fresh().precommitment)) {
+        Ok((bad, _)) => rejected("a prover table that is not the committed one (an unfetched row)", verify_unadmitted::<B>(vk, &parts.public(), c_t, &bad)),
         Err(e) => panic!("the prover should produce a proof the verifier rejects, not refuse: {e:?}"),
     }
     let _ = std::fs::remove_dir_all(&dir);
@@ -381,7 +381,7 @@ fn i1_02_per_role_mixed_statement_known_answer() {
     let (pk, vk) = keys::<B>(&parts.slots.pcs, &env);
     assert_eq!(vk.identity().protocol, protocol_r(), "the statement's PCS identity binds protocol_R");
     let public = parts.public();
-    let (narg, proving) = record::during(|| prove::<B>(&pk, &public, &parts.witness(), vec![cp.precommitment, c_t]).unwrap());
+    let (narg, proving) = record::during(|| prove::<B>(&pk, &public, &parts.witness(), parts.witness().slots.words.clone(), vec![cp.precommitment, c_t]).unwrap().0);
     let (verdict, verifying) = record::during(|| verify_unadmitted::<B>(&vk, &public, Some(&encoding), &narg));
     verdict.expect("the mixed proof verifies");
     let digest = crate::prover::e2e::instance(&vk, &public).unwrap();
@@ -434,7 +434,7 @@ fn i1_per_role_trace_only_transcript_prefix() {
         assert_eq!(ids, [TRACE], "[G]");
         let (pk, vk) = keys::<B>(&parts.slots.pcs, &env);
         let public = parts.public();
-        let (narg, proving) = record::during(|| prove::<B>(&pk, &public, &parts.witness(), Vec::new()).unwrap());
+        let (narg, proving) = record::during(|| prove::<B>(&pk, &public, &parts.witness(), parts.witness().slots.words.clone(), Vec::new()).unwrap().0);
         let (verdict, verifying) = record::during(|| verify_unadmitted::<B>(&vk, &public, None, &narg));
         verdict.expect("the trace-only proof verifies");
         let prefix = prefix_of(&proving, &narg);

@@ -218,9 +218,9 @@ impl Negatives<'_> {
         let honest = self.parts.witness();
         let wit = WitnessJ { slots: slots.unwrap_or(honest.slots), advice: advice.unwrap_or(honest.advice), ..honest };
         let public = self.parts.public();
-        match e2e::prove::<B>(self.pk, &public, &wit, pre) {
+        match e2e::prove::<B>(self.pk, &public, &wit, wit.slots.words.clone(), pre) {
             Err(e) => json!({"what": what, "result": "refused", "why": short(&e.to_string())}),
-            Ok(bad) => verdict(what, e2e::verify_unadmitted::<B>(self.vk, &public, self.c_t, &bad).map_err(|e| e.to_string())),
+            Ok((bad, _)) => verdict(what, e2e::verify_unadmitted::<B>(self.vk, &public, self.c_t, &bad).map_err(|e| e.to_string())),
         }
     }
 
@@ -513,10 +513,11 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, scratch: &Path, f
         let (public, witness) = (parts.public(), parts.witness());
         let t = Instant::now();
         let mut narg = match g {
-            Some(g) => e2e::prove_owned::<B>(&pk, &public, &witness, g, pre),
-            None => e2e::prove::<B>(&pk, &public, &witness, pre),
+            Some(g) => e2e::prove::<B>(&pk, &public, &witness, g, pre),
+            None => e2e::prove::<B>(&pk, &public, &witness, witness.slots.words.clone(), pre),
         }
-        .map_err(|e| error("prove", e.to_string()))?;
+        .map_err(|e| error("prove", e.to_string()))?
+        .0;
         let prove_ms = t.elapsed().as_millis();
         let measured = binary_jolt::measure::take();
         if faults.narg {
@@ -538,7 +539,7 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, scratch: &Path, f
             for _ in 0..cache_proofs {
                 let issued: Vec<Precommitment<B>> = caches.iter().map(|c| c.issue()).collect();
                 let t = Instant::now();
-                let again = e2e::prove::<B>(&pk, &public, &witness, issued).map_err(|e| error("prove (cache)", e.to_string()))?;
+                let again = e2e::prove::<B>(&pk, &public, &witness, witness.slots.words.clone(), issued).map_err(|e| error("prove (cache)", e.to_string()))?.0;
                 cached.push(t.elapsed().as_millis());
                 e2e::verify_unadmitted::<B>(&vk, &public, c_t.as_deref(), &again).map_err(|e| error("verify (cache)", e.to_string()))?;
                 if again != narg {

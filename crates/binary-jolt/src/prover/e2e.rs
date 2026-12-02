@@ -25,31 +25,21 @@ use crate::protocol::jt;
 use crate::statement_jolt::{program_key_digest, statement_digest, trusted_advice_digest, JoltParameterSet};
 use std::borrow::Cow;
 
-/// A Jolt proof (the NARG string) of `pub_` under backend `B`, whose Jolt byte the parameter set must name (S9).
-/// `pre` are the slots committed before the proof (C_P from key generation in committed-program mode, C_T from its
-/// provider when the statement carries trusted advice), in any order; each must be the one the program key or the
-/// statement binds.
+/// A Jolt proof of `pub_` under backend `B`, whose Jolt byte the parameter set must name (S9): the NARG string and
+/// the sizes of its parts. `pre` are the slots committed before the proof (C_P from key generation in committed-program
+/// mode, C_T from its provider when the statement carries trusted advice), in any order; each must be the one the
+/// program key or the statement binds.
 ///
-/// G, the trace slot's packed bits, is read from `wit.slots.words` and copied: callers that hold G only for the proof
-/// move it in with [`prove_owned`] instead.
-pub fn prove<B: Pcs>(key: &B::ProverKey, pub_: &PublicJ, wit: &WitnessJ, pre: Vec<Precommitment<B>>) -> Result<Vec<u8>> {
-    prove_owned::<B>(key, pub_, wit, wit.slots.words.clone(), pre)
-}
-
-/// [`prove`] with G moved in: `g` is the trace slot's packed bits (`ProverInputs::take_g`; `wit.slots.words` is not
-/// read). The proof commits G, runs the frontend and Mosaic on it and hands it to the opening owned, so a backend that
-/// copies it at the opening (Akita's kernel-order attachment) frees it before its batched proof, and one that kept its
-/// own copy at the commit frees it before the opening. The NARG is [`prove`]'s.
+/// `g` is G, the trace slot's packed bits, moved in (`ProverInputs::take_g`, or a copy of `wit.slots.words`, which is
+/// not read). The proof commits G, runs the frontend and Mosaic on it and hands it to the opening owned, so a backend
+/// that copies it at the opening (Akita's kernel-order attachment) frees it before its batched proof, and one that
+/// kept its own copy at the commit frees it before the opening.
 ///
 /// Runs on the prover's rayon pool ([`crate::workers`]: 64 MiB worker stacks).
-pub fn prove_owned<B: Pcs>(key: &B::ProverKey, pub_: &PublicJ, wit: &WitnessJ, g: Vec<u128>, pre: Vec<Precommitment<B>>) -> Result<Vec<u8>> {
-    Ok(prove_owned_with_sizes::<B>(key, pub_, wit, g, pre)?.0)
-}
-
-pub(crate) fn prove_owned_with_sizes<B: Pcs>(
+pub fn prove<B: Pcs>(
     key: &B::ProverKey, pub_: &PublicJ, wit: &WitnessJ, g: Vec<u128>, pre: Vec<Precommitment<B>>,
 ) -> Result<(Vec<u8>, Sizes)> {
-    crate::workers::install("prover::e2e::prove_owned", || {
+    crate::workers::install("prover::e2e::prove", || {
         check_parameters(pub_)?;
         let slots = SlotLayout::for_program::<B>(pub_.key, pub_.params, pub_.statement)?;
         prove_on::<B>(key, pub_, wit, g, pre, &slots, Honest)
@@ -461,7 +451,7 @@ mod tests {
         let (pk, vk) = keys;
         let (public, witness) = (parts.public(), parts.witness());
         let t = Instant::now();
-        let narg = prove::<B>(pk, &public, &witness, pre()).unwrap();
+        let narg = prove::<B>(pk, &public, &witness, witness.slots.words.clone(), pre()).unwrap().0;
         let prove_s = t.elapsed().as_secs_f64();
         let t = Instant::now();
         verify_unadmitted::<B>(vk, &public, c_t, &narg).expect("the honest proof verifies");
@@ -552,7 +542,7 @@ mod tests {
         // Precommitments the parameter set has no slot for: refused before the transcript, on both sides.
         let log = committed_log::<B>(TRUSTED, Role::TrustedAdvice, Lifetime::Trusted, 6).unwrap();
         let (stray, encoding) = precommit::<B>(&trusted_slot_spec(log), &vec![7u128; 1 << log], &env).unwrap();
-        refused("a precommitment without a slot (prover)", prove::<B>(pk, &public, &witness, vec![stray]).map(|_| ()), NOT_BOUND);
+        refused("a precommitment without a slot (prover)", prove::<B>(pk, &public, &witness, witness.slots.words.clone(), vec![stray]).map(|_| ()), NOT_BOUND);
         refused("a C_T on a statement without one", verify_unadmitted::<B>(vk, &public, Some(&encoding), &narg), "C_T's presence");
 
         // Slots or a PCS key of another layout (the trace one carrier variable larger).
@@ -567,13 +557,13 @@ mod tests {
         let other_byte = if backend == Backend::Akita { Backend::Whir } else { Backend::Akita };
         let other_params = ProofParams { backend: other_byte, ..parts.params };
         let other = PublicJ { params: &other_params, ..parts.public() };
-        refused("another backend byte (prove)", prove::<B>(pk, &other, &witness, Vec::new()).map(|_| ()), "(S9)");
+        refused("another backend byte (prove)", prove::<B>(pk, &other, &witness, witness.slots.words.clone(), Vec::new()).map(|_| ()), "(S9)");
         refused("another backend byte (verify)", verify_unadmitted::<B>(vk, &other, None, &narg), "(S9)");
         refused("kind 1 before admission", super::verify::<B>(vk, &public, None, &narg), "not admitted");
         // a proof that owns the witness frees the CPU planes and the trace columns after their last stages;
         // the NARG is the same bytes, and the columns and planes are gone afterwards.
         parts.cpu.allow_release();
-        let released = prove::<B>(pk, &public, &witness, Vec::new()).unwrap();
+        let released = prove::<B>(pk, &public, &witness, witness.slots.words.clone(), Vec::new()).unwrap().0;
         assert_eq!(released, narg, "releasing the CPU witness changes no proof byte");
         assert!(parts.cpu.trace.ports.read().is_empty() && parts.cpu.trace.inc_ram.read().is_empty() && parts.cpu.trace.fetch.read().is_empty());
         assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| parts.cpu.planes().words)).is_err(), "the planes are released");
@@ -612,10 +602,10 @@ mod tests {
         refused("another C_T at the verifier", verify_unadmitted::<B>(vk, &public, Some(&other_encoding), &narg), "C_T's digest");
         rejected("a trailing byte (with C_T)", verify_unadmitted::<B>(vk, &public, Some(&encoding), &[narg.as_slice(), &[0]].concat()));
         // The prover's precommitments: another C_T, none, or C_T as the program slot.
-        refused("another C_T at the prover", prove::<B>(pk, &public, &witness, vec![other_c_t]).map(|_| ()), NOT_BOUND);
-        refused("no C_T at the prover", prove::<B>(pk, &public, &witness, Vec::new()).map(|_| ()), "the precommitments are not");
+        refused("another C_T at the prover", prove::<B>(pk, &public, &witness, witness.slots.words.clone(), vec![other_c_t]).map(|_| ()), NOT_BOUND);
+        refused("no C_T at the prover", prove::<B>(pk, &public, &witness, witness.slots.words.clone(), Vec::new()).map(|_| ()), "the precommitments are not");
         let as_program = Precommitment { slot: PROGRAM, ..c_t().remove(0) };
-        refused("C_T as the program slot", prove::<B>(pk, &public, &witness, vec![as_program]).map(|_| ()), NOT_BOUND);
+        refused("C_T as the program slot", prove::<B>(pk, &public, &witness, witness.slots.words.clone(), vec![as_program]).map(|_| ()), NOT_BOUND);
         // The slots in another order (the trace first): refused before the transcript.
         let swapped = Layout::new(parts.slots.pcs.slots().iter().rev().copied().collect()).unwrap();
         let swapped_slots = SlotLayout { pcs: swapped.clone(), ..parts.slots.clone() };
@@ -661,7 +651,7 @@ mod tests {
         let (parts, _) = parts_from_elf::<B>(&elf, config, &fixture, STANDARD_PROVIDERS).unwrap();
         let (pk, vk) = keys::<B>(&parts.slots.pcs, &env);
         let (public, witness) = (parts.public(), parts.witness());
-        let narg = prove::<B>(&pk, &public, &witness, Vec::new()).unwrap();
+        let narg = prove::<B>(&pk, &public, &witness, witness.slots.words.clone(), Vec::new()).unwrap().0;
         verify_unadmitted::<B>(&vk, &public, None, &narg).expect("the honest proof verifies");
 
         // Another output in the statement, the run's own RAM part (masks, output block, input term).
@@ -669,7 +659,7 @@ mod tests {
         outputs[0] ^= 1;
         let claimed = JoltStatement { outputs, ..parts.statement.clone() };
         let forged = PublicJ { statement: &claimed, ..parts.public() };
-        let proved = prove::<B>(&pk, &forged, &witness, Vec::new()).map(|narg| (narg, Sizes::default()));
+        let proved = prove::<B>(&pk, &forged, &witness, witness.slots.words.clone(), Vec::new());
         forgery_rejected("another output with the run's RAM part", proved, |bad| verify_unadmitted::<B>(&vk, &forged, None, bad));
         refused("another output with the run's RAM part (verifier)", verify_unadmitted::<B>(&vk, &forged, None, &narg), "RAM part");
         // A RAM part of another window (L + 1) under the proof's parameter set.
@@ -692,7 +682,7 @@ mod tests {
         other_n.mmap = crate::columns::ColumnMap::new(&other_n.m);
         assert_eq!(other_n.m.manifest_digest, parts.circuits.m.manifest_digest, "the M circuit's digest does not bind n");
         let public_n = PublicJ { circuits: &other_n, ..parts.public() };
-        let proved = prove::<B>(&pk, &public_n, &witness, Vec::new()).map(|narg| (narg, Sizes::default()));
+        let proved = prove::<B>(&pk, &public_n, &witness, witness.slots.words.clone(), Vec::new());
         forgery_rejected("the M circuit of n + 1", proved, |bad| verify_unadmitted::<B>(&vk, &public_n, None, bad));
         refused("the M circuit of n + 1 (verifier)", verify_unadmitted::<B>(&vk, &public_n, None, &narg), "M circuit of another n");
         let mut dropped = CircuitsJ::new(parts.params.n, parts.params.l_ram, parts.table.w_pc(), parts.table.ops).unwrap();
@@ -747,7 +737,7 @@ mod tests {
         let (parts, _) = parts_from_elf::<B>(elf, config, fixture, STANDARD_PROVIDERS).unwrap();
         let (pk, vk) = keys::<B>(&parts.slots.pcs, &env);
         let (public, witness) = (parts.public(), parts.witness());
-        let narg = prove::<B>(&pk, &public, &witness, Vec::new()).unwrap();
+        let narg = prove::<B>(&pk, &public, &witness, witness.slots.words.clone(), Vec::new()).unwrap().0;
         verify_unadmitted::<B>(&vk, &public, None, &narg).expect("the trace-slot proof verifies");
         let digest = instance(&vk, &public).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
@@ -837,7 +827,7 @@ mod tests {
         let (pk, vk) = keys::<W>(&Layout::trace(17), &KeyEnv { scratch: &dir });
         let verified = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| verify_unadmitted::<W>(&vk, &parts.public(), None, &[])));
         refused("a key with w_f above W_F_MAX (verifier)", verified.expect("a refusal, not a panic"), "(Π2)");
-        let proved = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| prove::<W>(&pk, &parts.public(), &parts.witness(), Vec::new()).map(|_| ())));
+        let proved = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| prove::<W>(&pk, &parts.public(), &parts.witness(), parts.witness().slots.words.clone(), Vec::new()).map(|_| ())));
         refused("a key with w_f above W_F_MAX (prover)", proved.expect("a refusal, not a panic"), "(Π2)");
         // ℓ out of range for the key's operation set (ℓ = n), refused before the slot layout and the transcript.
         parts.key.w_f = crate::prover::W_F_MIN;
