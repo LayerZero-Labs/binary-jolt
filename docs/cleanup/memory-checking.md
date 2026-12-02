@@ -99,7 +99,35 @@ n = 21, minimum over 6 reps each, `BINARY_JOLT_TWIST_TRACE=1`):
 RAM Twist cycle rounds (0.097 s) and the register Val evaluation (0.128 s) are unchanged too. Re-measure 8-thread
 medians on a quiet machine before merging.
 
+## 3b. Follow-up (after merging `cleanup/pr54-architecture` at d58e5de)
+
+Area source 7368 -> 7049 lines (7781 -> 7049 since the start of this branch). Same gates; all six digests unchanged.
+
+6. **rom: delete `Rom` (`Rom::jolt`), `JOLT_BASE`, `enc::{mword, aword}`**, unused since the execution cleanup.
+7. **twist: fix the register claim shapes; one sparse address-round kernel** (proposals 1 and 2 below). The register
+   stage takes Spartan's three claims and the store Router's rv2, plus the M Router's rv1/rv2/wv when the image has
+   M instructions, each group at its own (value, cycle) point: (terms, values) is (2, 2) or (3, 3). Every runnable
+   guest of `tests/fixtures/jolt-guests` and `frontend_bench` runs (3, 3) (`BINARY_JOLT_TWIST_TRACE`). `Plan` now
+   rejects other shapes, and the stored-level fallback (`CycleMajor::build_with`, the matrix start of the cycle-round
+   driver, `NoSource`), `DynRounds`, the (4,4,4)/(6,6,6) `Fixed` instances and three dead helpers went. The RAM
+   address rounds became `ram::address_rounds<S>` over `AddressTerms` (slot products, linear slots, masks); the
+   register address rounds run it on the 128 cells with slots [RA1, RA2, WA, Val..], one product per (term, port)
+   instead of a coefficient table (equal in exact arithmetic), and `Quadratic` is deleted.
+8. **router: one driver for the shift and load Routers** (proposal 3). `router/word.rs` holds scatter, small rounds,
+   cycle rounds and the verifier; `shift.rs`/`load.rs` (36 lines each) give the row's (Q, m, W) split and outputs.
+   `Tensor` carries its binding order (`index`, `split`) instead of an index closure.
+
+Timing (single-threaded, interleaved, sha2-chain n = 21, minimum of 6): register address rounds 0.031 -> 0.022 s,
+RAM address rounds 0.0071 -> 0.0072 s; router spans identical before and after commit 8 (shift cycle 0.1853 s both,
+load cycle 0.0540/0.0543 s, scatter and small rounds equal). Total prove_ms 10006 (2bd0ec3) vs 9330 (this head; most
+of the gain is from other merged branches).
+
+Note: `e2e_bench --guest .../advice-consumer` fails verification ("guest RAM Twist Val evaluation final identity") on
+the original baseline binary too (probably it needs advice input the bench does not supply); not caused here.
+
 ## 4. Proposed, not done
+
+Items 1-3 were done in the follow-up (3b); 4 waits for AVX-512 timing; 5 is the coordinator's.
 
 1. **Drop the register Twist's stored-level fallback.** `prove_file` keeps a second path for claim shapes without a
    `Rows` instance (level 0 materialized with `CycleMajor::build_with`, `sparse::cycle_rounds`/`Start::Matrix`,
