@@ -1,6 +1,6 @@
 //! The Jolt definition layers (dl.rs on the Jolt circuit and map): DL-A (the bitwise layer on `and`,
 //! then the broadcast layer on ramaddr, acc_ld, acc_st: 1 + L + 2 claims in production order), DL-B (xa with the `xr`
-//! term, b; with P != 0 the M Router's t phase and Trees M, as the RV64IMAC protocol's R3), DL-C (7-bit ra1, ra2, wa, mode_guard,
+//! term, b; with an M table (ℓ ≠ 0) the M Router's t phase and Trees M, as the RV64IMAC protocol's R3), DL-C (7-bit ra1, ra2, wa, mode_guard,
 //! static_cause: 26 claims).
 //!
 //! The layers are the RV64IMAC protocol's (`crate::subprotocols::dl`) on the Jolt circuit: xa's select with the `xr` term (J11.4) is a broadcast
@@ -173,7 +173,7 @@ pub fn verify_operands<V: VerifierJ>(tr: &mut V, public: &PublicJ, pool: &mut Po
     Ok(())
 }
 
-/// DL-B with P != 0 (rv64m.md M11's R3, bitz.md M16): the M Router's t phase inside DL-B's sumcheck, which also takes
+/// DL-B with an M table (ℓ ≠ 0; rv64m.md M11's R3, bitz.md M16): the M Router's t phase inside DL-B's sumcheck, which also takes
 /// Spartan's mcov claim, then Trees M on its weighted address claim (and the pair table's tree with design C).
 fn prove_b_router<P: ProverJ>(tr: &mut P, pub_: &PublicJ, wit: &WitnessJ, pool: &mut Pool) -> Result<()> {
     let k = pub_.circuits;

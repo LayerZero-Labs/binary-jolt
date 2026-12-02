@@ -54,6 +54,25 @@ pub fn parts_and_run_from_elf<B: Pcs>(
     Ok((parts, facts, run.ok_or("the run was not kept")?))
 }
 
+/// [`parts_from_elf`] with the parameter set's ℓ instead of the honest one (tests: an M table of 2^ℓ padding rows on a
+/// run without M cycles, which J2.3 admits; or no M table on a run with M cycles, which the assembly refuses).
+#[cfg(test)]
+pub fn parts_from_elf_with_l<B: Pcs>(
+    elf: &[u8],
+    config: MemConfig,
+    fixture: &Fixture,
+    providers: &[&dyn TemplateProvider],
+    l: usize,
+    stored: bool,
+) -> Result<(ProverInputs, RunFacts), String> {
+    let pre = Preprocessed::<B>::full(elf, config, providers)?;
+    let (parts, facts, _) = crate::runtime::workers::install("prover::assemble::parts_from_elf_with_l", move || {
+        let Preprocessed { record, key, table, committed } = pre;
+        parts_of::<B>(&record, key, table, fixture, committed.as_ref(), stored, Some(l))
+    })?;
+    Ok((parts, facts))
+}
+
 /// [`parts_from_elf`] in committed-program mode (J9.3 mode 1): the key with C_P under `B` (key
 /// generation in `env`, [`program_key_committed`]), the program part's committed term (u_q sent, Prog's claims on the
 /// program slot), the witness's Prog, and the program slot first in the layout with Prog's carriers at its committed
@@ -115,7 +134,7 @@ impl<B: Pcs> Preprocessed<B> {
         // On the prover's rayon pool ([`crate::runtime::workers`]): the honest run and the planes.
         crate::runtime::workers::install("prover::assemble::Preprocessed::assemble", || {
             let Preprocessed { record, key, table, committed } = self;
-            let (parts, facts, run) = parts_of::<B>(&record, key, table, fixture, committed.as_ref(), stored)?;
+            let (parts, facts, run) = parts_of::<B>(&record, key, table, fixture, committed.as_ref(), stored, None)?;
             Ok((parts, facts, run, committed))
         })
     }
@@ -124,7 +143,8 @@ impl<B: Pcs> Preprocessed<B> {
 /// Build the parts of a record's run under its key and table. `committed` supplies the program slot.
 /// Jolt executes the guest once. A first pass over its trace gives n, L, ℓ, d_U and the outputs. A second pass
 /// expands the same recorded instructions into the sized witness
-/// ([`RunWitnessBuilder`]). `stored` builds from the stored run instead and returns it (the tests' oracle).
+/// ([`RunWitnessBuilder`]). `stored` builds from the stored run instead and returns it (the tests' oracle). `l`, when
+/// given, replaces the honest ℓ in both passes' facts (tests only; `None` in every prover path).
 fn parts_of<B: Pcs>(
     record: &ProgramRecord,
     key: ProgramKey,
@@ -132,7 +152,9 @@ fn parts_of<B: Pcs>(
     fixture: &Fixture,
     committed: Option<&CommittedProgram<B>>,
     stored: bool,
+    l: Option<usize>,
 ) -> Result<(ProverInputs, RunFacts, Option<RunJ>), String> {
+    let with_l = |f: RunFacts| RunFacts { l: l.unwrap_or(f.l), ..f };
     let backend = Backend::of(B::ID);
     let layout = &record.layout;
     let text = (record.image.text_start, record.image.text_end);
@@ -143,10 +165,10 @@ fn parts_of<B: Pcs>(
     let trace = super::guest_trace::GuestTrace::generate(record, fixture, &table, 1usize << key.n_max)?;
     let (facts, run) = if stored {
         let (facts, run) = super::honest::collect_run(&setup, &table, regions, fixture, Some(&mut trace.reader())).map_err(s("honest run"))?;
-        (facts, Some(run))
+        (with_l(facts), Some(run))
     } else {
         // The first pass: the facts only.
-        (run_with_trace(&setup, &table, regions, fixture, Some(&mut trace.reader()), |_| {}).map_err(s("honest run"))?, None)
+        (with_l(run_with_trace(&setup, &table, regions, fixture, Some(&mut trace.reader()), |_| {}).map_err(s("honest run"))?), None)
     };
     m.end(None);
     trace.check_outcome(&facts)?;
@@ -159,7 +181,7 @@ fn parts_of<B: Pcs>(
     };
     let params = ProofParams { n: facts.n, l_ram: facts.l_ram, l: facts.l, lp: facts.lp, bitz: crate::subprotocols::bitz::Profile::SHIPPED, a_mode: 1, backend };
     key.check_proof(&params, &statement).map_err(s("proof parameters"))?;
-    let circuits = CircuitsJ::new(facts.n, facts.l_ram, table.w_pc(), table.ops).map_err(s("circuits"))?;
+    let circuits = CircuitsJ::new(facts.n, facts.l_ram, table.w_pc(), table.ops, facts.l != mtable::NO_TABLE).map_err(s("circuits"))?;
     let ram = RamPublic::new(layout, text, facts.l_ram, &statement).map_err(s("RAM public"))?;
     let entry = entry_ram(&record.image.loaded, layout, &fixture.input, &fixture.trusted_advice, &fixture.untrusted_advice, facts.l_ram);
     // The CPU, M and RAM witnesses are built in one pass (the second run), so they share one scope.
@@ -173,7 +195,7 @@ fn parts_of<B: Pcs>(
             let (again, built) = pipelined(built, |sink| run_with_trace(&setup, &table, regions, fixture, Some(&mut replay), sink));
             // Both passes are done: free the recorded trace before the witness planes are finished.
             drop(trace);
-            let again = again.map_err(s("honest run (witness pass)"))?;
+            let again = with_l(again.map_err(s("honest run (witness pass)"))?);
             if again != facts {
                 return Err(format!("the witness pass's run differs from the first: {again:?}, not {facts:?}"));
             }
@@ -599,6 +621,9 @@ pub fn ram_witness(cycles: &[CycleJ], entry: &WindowRam) -> RamWitness {
 
 #[cfg(all(test, feature = "pcs-whir"))]
 mod pair_tests;
+
+#[cfg(all(test, feature = "pcs-whir"))]
+mod no_table_tests;
 
 #[cfg(all(test, feature = "pcs-whir"))]
 mod tests {

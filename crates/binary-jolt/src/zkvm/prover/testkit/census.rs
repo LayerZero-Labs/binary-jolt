@@ -21,7 +21,7 @@
 
 use crate::pcs::Pcs;
 use crate::protocol::jt;
-use crate::subprotocols::mtable::{L_MIN, NO_TABLE};
+use crate::subprotocols::mtable::NO_TABLE;
 use crate::zkvm::jolt_eei::layout::{Layout, MemConfig};
 use crate::zkvm::jolt_eei::reference::minimal_elf;
 use crate::zkvm::jolt_eei::Fixture;
@@ -72,7 +72,8 @@ pub struct Plan {
 
 impl Plan {
     /// The plan of a census case: its parameters, 3·2^(ℓ−2) single M cycles (so ℓ is the least table that holds them,
-    /// the honest prover's ℓ, for ℓ > L_MIN) and 3·2^(ℓ′−3) pairs (the least ℓ′ that holds them).
+    /// the honest prover's ℓ; none at ℓ = 0, the honest ℓ of a run without M cycles for every P) and 3·2^(ℓ′−3) pairs
+    /// (the least ℓ′ that holds them).
     pub fn of(case: &Case) -> Plan {
         let table = |x: usize| if x == 0 { NO_TABLE } else { x };
         let (l, lp) = (table(case.l), table(case.lp));
@@ -334,7 +335,7 @@ pub fn parts<B: Pcs>(plan: &Plan) -> Result<ProverInputs, String> {
     if m_count != plan.singles + 2 * plan.pairs {
         return Err(format!("{m_count} M cycles, the plan has {} singles and {} pairs", plan.singles, plan.pairs));
     }
-    if plan.lp == NO_TABLE && plan.l >= L_MIN && h.l != plan.l {
+    if plan.lp == NO_TABLE && h.l != plan.l {
         return Err(format!("the honest ℓ is {}, the case's {}", h.l, plan.l));
     }
     let mut singles = cycles.clone();
@@ -360,7 +361,7 @@ pub fn parts<B: Pcs>(plan: &Plan) -> Result<ProverInputs, String> {
     key.check_proof(&params, &statement).map_err(refused("proof parameters"))?;
     let layout = &record.layout;
     let text = (record.image.text_start, record.image.text_end);
-    let circuits = CircuitsJ::new(plan.n, plan.l_ram, table.w_pc(), table.ops).map_err(refused("circuits"))?;
+    let circuits = CircuitsJ::new(plan.n, plan.l_ram, table.w_pc(), table.ops, plan.l != NO_TABLE).map_err(refused("circuits"))?;
     let ram = RamPublic::new(layout, text, plan.l_ram, &statement).map_err(refused("RAM public"))?;
     let entry = entry_ram(&record.image.loaded, layout, &g.fixture.input, &g.fixture.trusted_advice, &g.fixture.untrusted_advice, plan.l_ram);
     let cpu = CpuWitness::new(planes(&circuits.cpu, cycles, &table, Some(&mcov)), TraceJ::new(cycles));

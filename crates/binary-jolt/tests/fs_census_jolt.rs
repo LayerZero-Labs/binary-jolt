@@ -103,14 +103,16 @@ fn the_census_data_is_the_ledgers() {
         assert!(c.sites.iter().enumerate().all(|(i, s)| s.index == i), "sites in transcript order");
     }
     // J13.3's rules for every case: P = 0 without U or the M table, or at l = max(L_MIN, n - 6) the full set or (design
-    // C) the paired guests' classes' sets 0009 and 0049; a pair table only for a set with MUL and MULHU; the slot sizes
-    // exactly when the slots exist; no two cases alike.
+    // C) the paired guests' classes' sets 0009 and 0049, or the full set without U or the M table (l = l' = 0, a run
+    // without M cycles, J2.3); a pair table only for a set with MUL and MULHU; the slot sizes exactly when the slots
+    // exist; no two cases alike.
     let mut keys = std::collections::BTreeSet::new();
     let mut above = std::collections::BTreeSet::new();
     for c in &d.census.cases {
         let what = format!("{} n = {} P = {}", c.shape, c.n, c.ops);
         match c.ops() {
             0 => assert!(c.l == 0 && c.u_log_bits.is_none(), "{what}"),
+            0x1fff if c.l == 0 => assert!(c.lp == 0 && c.u_log_bits.is_none(), "{what}"),
             0x1fff | 0x0009 | 0x0049 => assert_eq!(c.l, binary_jolt::subprotocols::mtable::L_MIN.max(c.n - 6), "{what}"),
             other => panic!("{what}: P = {other:#x}"),
         }
@@ -118,7 +120,7 @@ fn the_census_data_is_the_ledgers() {
         assert!(matches!(c.program_mode.as_str(), "committed" | "full"), "{what}");
         assert_eq!(c.n_p_logical.is_some(), c.program_mode == "committed", "{what}");
         assert_eq!(c.n_t_logical.is_some(), c.trusted_advice, "{what}");
-        let key = (c.shape.clone(), c.n, c.ops.clone(), c.lp, c.program_mode.clone(), c.trusted_advice);
+        let key = (c.shape.clone(), c.n, c.ops.clone(), c.l, c.lp, c.program_mode.clone(), c.trusted_advice);
         assert!(keys.insert(key), "{what}: twice");
         // The BitZ rule is the crate's default profile (BitZ's t rule: r1 = 17, S_MAX, T_MAX).
         let p = binary_jolt::subprotocols::bitz::Profile::SHIPPED;
@@ -388,9 +390,15 @@ fn live(k: Key) {
     sites::compare(&draws, &c.sites).unwrap_or_else(|e| panic!("{what}: the live verifier differs from the census: {e}"));
     let runs = sites::check_runs(&draws, &c.sites).unwrap_or_else(|e| panic!("{what}: {e}"));
     assert_eq!(runs.len(), c.run_count, "{what}");
-    // The recording identifies its case: the comparison fails against every other census case.
+    // The recording identifies its case: the comparison fails against every other census case except the twin of a
+    // case without an M table, which differs from it only in P (J13.2: at ℓ = 0 the sites are P = 0's, P is data).
     for o in data().census.cases.iter().filter(|o| !std::ptr::eq(*o, c)) {
-        assert!(sites::compare(&draws, &o.sites).is_err(), "{what}: the recording also matches {} n = {} P = {} l' = {}", o.shape, o.n, o.ops, o.lp);
+        let twin = c.l == 0
+            && o.l == 0
+            && (o.shape.as_str(), o.n, o.lp, o.u_log_bits, o.trusted_advice, o.w_f, o.l_ram, o.program_mode.as_str())
+                == (c.shape.as_str(), c.n, c.lp, c.u_log_bits, c.trusted_advice, c.w_f, c.l_ram, c.program_mode.as_str());
+        let matches = sites::compare(&draws, &o.sites).is_ok();
+        assert_eq!(matches, twin, "{what}: against {} n = {} P = {} l = {} l' = {}", o.shape, o.n, o.ops, o.l, o.lp);
     }
     eprintln!(
         "J16: {what}: the live verifier's {} draws and {} squeeze runs are the census case's (parts {built:.1} s, prove and record {:.1} s)",
@@ -431,6 +439,8 @@ live! {
     live_point1_n20_p0_no_trusted_advice: key("point1", 20, 0, 0, 0, None, false);
     live_point1_n20_full_no_trusted_advice: key("point1", 20, FULL, 14, 0, Some(25), false);
     live_point1_n20_full_design_c: key("point1", 20, FULL, 14, 9, Some(25), true);
+    live_point1_n17_full_without_m_table: key("point1", 17, FULL, 0, 0, None, true);
+    live_point1_n20_full_without_m_table: key("point1", 20, FULL, 0, 0, None, true);
     live_point2_n17_p0: key("point2", 17, 0, 0, 0, None, true);
     live_point2_n17_full: key("point2", 17, FULL, 11, 0, Some(16), true);
     live_point2_n20_p0: key("point2", 20, 0, 0, 0, None, true);
@@ -586,7 +596,8 @@ fn the_census_sites_batch_the_listed_claims() {
     let dl_c = d.ledger["a_registry"]["dl_c_claims"].as_u64().unwrap() as usize;
     for c in &d.census.cases {
         let what = format!("{} n = {} P = {} {} {}", c.shape, c.n, c.ops, c.program_mode, if c.trusted_advice { "with T" } else { "without T" });
-        let (l_ram, w_f, full) = (c.l_ram as usize, c.w_f as usize, c.ops() != 0);
+        // Shout's M Router claim, the claim lists and Mosaic's M claims follow the M table (ℓ ≠ 0), not P.
+        let (l_ram, w_f, full) = (c.l_ram as usize, c.w_f as usize, c.l != 0);
         let w_pc = w_f + 1;
         let w_hi = if w_pc <= 16 { 0 } else { (w_pc - 16).next_power_of_two() };
         let u = c.u_log_bits.is_some();
@@ -619,6 +630,32 @@ fn the_census_sites_batch_the_listed_claims() {
             assert_eq!((list(s, sl).len(), list(s, pl).len()), (shout, 2 + shout), "{what}");
             assert_eq!(list(s, "trusted_advice_slot").len(), 2, "{what}");
         }
+    }
+}
+
+/// A case without an M table under a nonzero P (the full set at ℓ = 0: a run without M cycles, J2.3) has the sites,
+/// the runs and the layout of the P = 0 case at the same shape, n, slots and U, site for site: P is data (the program
+/// key, the statement digest), not a site (J13.2).
+#[test]
+fn a_case_without_an_m_table_has_the_sites_of_p_0() {
+    let cases = &data().census.cases;
+    let without: Vec<&Case> = cases.iter().filter(|c| c.l == 0 && c.ops() != 0).collect();
+    let at: Vec<_> = without.iter().map(|c| (c.shape.as_str(), c.n, c.ops(), c.trusted_advice)).collect();
+    assert_eq!(at, [("point1", 17, 0x1fff, true), ("point1", 20, 0x1fff, true)], "the full set without an M table");
+    for c in without {
+        let twin = |o: &&Case| {
+            o.ops() == 0
+                && (o.shape.as_str(), o.n, o.lp, o.u_log_bits, o.program_mode.as_str(), o.trusted_advice, o.n_p_logical, o.n_t_logical)
+                    == (c.shape.as_str(), c.n, c.lp, c.u_log_bits, c.program_mode.as_str(), c.trusted_advice, c.n_p_logical, c.n_t_logical)
+        };
+        let mut controls = cases.iter().filter(twin);
+        let control = controls.next().unwrap_or_else(|| panic!("{} n = {}: no P = 0 control", c.shape, c.n));
+        assert!(controls.next().is_none());
+        let what = format!("{} n = {}", c.shape, c.n);
+        assert_eq!(c.sites, control.sites, "{what}: the sites");
+        assert_eq!(c.runs, control.runs, "{what}: the runs");
+        assert_eq!((c.n_g, c.sigma_l, c.site_count, c.run_count), (control.n_g, control.sigma_l, control.site_count, control.run_count), "{what}");
+        sites::compare(&replay(c, Fault::None), &control.sites).unwrap_or_else(|e| panic!("{what}: {e}"));
     }
 }
 

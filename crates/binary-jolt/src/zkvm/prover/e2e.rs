@@ -22,6 +22,7 @@ use crate::pcs::seam::{alongside, prove_slots, verify_slots, PiopOutput, Sizes};
 use crate::pcs::{BitClaim, CarrierSource, Carriers, Pcs, PcsError, PcsKey, PcsResult, Precommitment, Result, SlotId, SlotInput, TRACE};
 use std::sync::{Arc, RwLock};
 use crate::protocol::jt;
+use crate::subprotocols::mtable::NO_TABLE;
 use crate::zkvm::statement::{program_key_digest, statement_digest, trusted_advice_digest, JoltParameterSet};
 use std::borrow::Cow;
 
@@ -150,7 +151,7 @@ fn check_derived(pub_: &PublicJ) -> Result<()> {
             }
         }
     }
-    let circuits = CircuitsJ::new(params.n, params.l_ram, key.w_f + 1, key.ops)?;
+    let circuits = CircuitsJ::new(params.n, params.l_ram, key.w_f + 1, key.ops, params.l != NO_TABLE)?;
     if pub_.circuits.manifest != circuits.manifest
         || pub_.circuits.cpu.manifest_digest != circuits.cpu.manifest_digest
         || pub_.circuits.m.manifest_digest != circuits.m.manifest_digest
@@ -342,7 +343,7 @@ fn verify_on<B: Pcs>(key: &B::VerifierKey, pub_: &PublicJ, c_t: Option<&[u8]>, n
     check_before_transcript(key, pub_, slots)?;
     // The verifier checks the circuits it instantiates itself, never the caller's rows: `check_derived` compares
     // only the manifest digests, which the caller's `Circuit` rows need not match.
-    let circuits = CircuitsJ::new(pub_.params.n, pub_.params.l_ram, pub_.key.w_f + 1, pub_.key.ops)?;
+    let circuits = CircuitsJ::new(pub_.params.n, pub_.params.l_ram, pub_.key.w_f + 1, pub_.key.ops, pub_.params.l != NO_TABLE)?;
     let pub_ = &PublicJ { circuits: &circuits, ..*pub_ };
     let pre = precommitments::<B>(key, pub_, c_t)?;
     let ch = jt::verifier(&instance(key, pub_)?, narg);
@@ -359,7 +360,7 @@ mod tests {
     use crate::zkvm::statement::JoltStatement;
     use crate::zkvm::prover::advice::{d_u_byte, trusted_slot_spec, AdvicePublic, TrustedAdvice};
     use crate::zkvm::prover::circuit::CircuitsJ;
-    use crate::zkvm::prover::assemble::parts_from_elf;
+    use crate::zkvm::prover::assemble::{parts_from_elf, parts_from_elf_with_l};
     use crate::zkvm::prover::params::{Backend, ProgramKey, ProofParams};
     use crate::zkvm::prover::slots::{committed_log, precommit};
     use crate::zkvm::prover::templates::STANDARD_PROVIDERS;
@@ -528,7 +529,7 @@ mod tests {
         assert!(other_key.n_max as usize >= h.n, "fibonacci's n_max leaves room for another key");
         rejected("another program key (n_max - 1)", verify_unadmitted::<B>(vk, &PublicJ { key: &other_key, ..parts.public() }, None, &narg));
         // ... and the parameter set: another circuit manifest, another L or ℓ within the key's range.
-        let mut other_circuits = CircuitsJ::new(parts.params.n, parts.params.l_ram, parts.table.w_pc(), parts.table.ops).unwrap();
+        let mut other_circuits = CircuitsJ::new(parts.params.n, parts.params.l_ram, parts.table.w_pc(), parts.table.ops, parts.params.l != NO_TABLE).unwrap();
         other_circuits.manifest[0] ^= 1;
         rejected("another circuit manifest", verify_unadmitted::<B>(vk, &PublicJ { circuits: &other_circuits, ..parts.public() }, None, &narg));
         let other_l_ram = ProofParams { l_ram: parts.params.l_ram + 1, ..parts.params };
@@ -677,7 +678,7 @@ mod tests {
         // Circuits whose rows are not the instance's under the same manifest digests: the M circuit of n + 1 (the digest
         // does not bind n; finding E-13: with it, prover and verifier accepted the honest run), refused first by the M
         // block's own check of n (`check_parameters`), and CPU rows dropped.
-        let mut other_n = CircuitsJ::new(parts.params.n, parts.params.l_ram, parts.table.w_pc(), parts.table.ops).unwrap();
+        let mut other_n = CircuitsJ::new(parts.params.n, parts.params.l_ram, parts.table.w_pc(), parts.table.ops, parts.params.l != NO_TABLE).unwrap();
         other_n.m = crate::zkvm::circuit::Circuit::m_table_for(parts.params.n + 1, parts.table.ops);
         other_n.mmap = crate::zkvm::columns::ColumnMap::new(&other_n.m);
         assert_eq!(other_n.m.manifest_digest, parts.circuits.m.manifest_digest, "the M circuit's digest does not bind n");
@@ -685,7 +686,7 @@ mod tests {
         let proved = prove::<B>(&pk, &public_n, &witness, witness.slots.words.clone(), Vec::new());
         forgery_rejected("the M circuit of n + 1", proved, |bad| verify_unadmitted::<B>(&vk, &public_n, None, bad));
         refused("the M circuit of n + 1 (verifier)", verify_unadmitted::<B>(&vk, &public_n, None, &narg), "M circuit of another n");
-        let mut dropped = CircuitsJ::new(parts.params.n, parts.params.l_ram, parts.table.w_pc(), parts.table.ops).unwrap();
+        let mut dropped = CircuitsJ::new(parts.params.n, parts.params.l_ram, parts.table.w_pc(), parts.table.ops, parts.params.l != NO_TABLE).unwrap();
         dropped.cpu.f128.clear();
         refused("CPU rows dropped", verify_unadmitted::<B>(&vk, &PublicJ { circuits: &dropped, ..parts.public() }, None, &narg), "circuit rows");
         let _ = std::fs::remove_dir_all(&dir);
@@ -725,11 +726,17 @@ mod tests {
     }
 
     /// fibonacci's trace-slot proof under backend `B` at the real entry points ([`prove`], [`verify_unadmitted`]):
-    /// its NARG string and its statement digest ([`instance`]).
-    fn trace_slot_proof<B: Pcs>(elf: &[u8], config: MemConfig, fixture: &Fixture, what: &str) -> (Vec<u8>, [u8; 32]) {
+    /// its NARG string and its statement digest ([`instance`]). `l`: the parameter set's ℓ instead of the honest one
+    /// (fibonacci executes no M instruction, so the honest ℓ is 0, no M table).
+    fn trace_slot_proof<B: Pcs>(elf: &[u8], config: MemConfig, fixture: &Fixture, l: Option<usize>, what: &str) -> (Vec<u8>, [u8; 32]) {
         let dir = scratch::<B>(what);
         let env = KeyEnv { scratch: &dir };
-        let (parts, _) = parts_from_elf::<B>(elf, config, fixture, STANDARD_PROVIDERS).unwrap();
+        let (parts, facts) = match l {
+            Some(l) => parts_from_elf_with_l::<B>(elf, config, fixture, STANDARD_PROVIDERS, l, false).unwrap(),
+            None => parts_from_elf::<B>(elf, config, fixture, STANDARD_PROVIDERS).unwrap(),
+        };
+        assert_eq!(parts.params.l, l.unwrap_or(NO_TABLE), "fibonacci's ℓ");
+        assert_eq!(facts.lp, NO_TABLE);
         let (pk, vk) = keys::<B>(&parts.slots.pcs, &env);
         let (public, witness) = (parts.public(), parts.witness());
         let narg = prove::<B>(&pk, &public, &witness, witness.slots.words.clone(), Vec::new()).unwrap().0;
@@ -740,25 +747,44 @@ mod tests {
     }
 
     /// Per-role WHIR rates leave a trace-only proof unchanged at the real entry points: fibonacci's Jolt full-mode
-    /// proof (the trace slot alone) under the per-role set has rate 1/4's statement digest and is its NARG
-    /// string byte for byte. Each configuration verifies the same bytes against its own derived key.
-    #[test]
-    fn i1_fibonacci_trace_slot_per_role_is_rate_quarter() {
+    /// proof (the trace slot alone) under the per-role set has rate 1/4's statement digest and is its NARG string byte
+    /// for byte. Each configuration verifies the same bytes against its own derived key. `l` selects ℓ (`None`: the
+    /// honest one); `pinned` is rate 1/4's (statement digest, NARG SHA-256, NARG length).
+    fn fibonacci_trace_slot_vector(l: Option<usize>, tag: &str, pinned: (&str, &str, usize)) {
         use crate::pcs::hash::whir::{BinaryWhir, PerRole, Quarter};
         let (elf, config, fixture) = corpus_guest("fibonacci");
-        let (q_narg, q_digest) = trace_slot_proof::<BinaryWhir<Quarter>>(&elf, config, &fixture, "w2-quarter");
-        let (r_narg, r_digest) = trace_slot_proof::<BinaryWhir<PerRole>>(&elf, config, &fixture, "w2-per-role");
+        let (q_narg, q_digest) = trace_slot_proof::<BinaryWhir<Quarter>>(&elf, config, &fixture, l, &format!("w2-quarter-{tag}"));
+        let (r_narg, r_digest) = trace_slot_proof::<BinaryWhir<PerRole>>(&elf, config, &fixture, l, &format!("w2-per-role-{tag}"));
         assert_eq!(r_digest, q_digest, "the trace slot's statement digest under per-role rates");
         assert!(r_narg == q_narg, "the trace slot's NARG string under per-role rates");
         let hex = |b: &[u8]| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
         use sha2::Digest;
-        // The base revision's (rate 1/4 for every slot) values for Jolt's fibonacci example at 44a878f0 on the input 50:
-        // a framing change common to both sets cannot leave this test green.
+        // Rate 1/4's values for Jolt's fibonacci example at 44a878f0 on the input 50: a framing change common to both
+        // sets cannot leave this test green.
         assert_eq!(hex(&sha2::Sha256::digest(&elf)), "05fc85263c10f16d6c4e9f1888673ef5d3f04e9d8393f168bc8f464f02077f3b", "the pinned example's ELF");
         assert_eq!(fixture.input, [50], "the pinned example's input (a postcard u32)");
-        assert_eq!(hex(&q_digest), "24d15fb7f311b53de98c1ff75a1208227ec0a4fb7893a52e1a7fb5ecee7ab09b", "the base revision's statement digest");
-        assert_eq!((hex(&sha2::Sha256::digest(&q_narg)), q_narg.len()), ("0f5fb820dca906660eff07960645c72a384d533c706f4f94ffd9acdaf1ab0788".to_string(), 246403), "the base revision's NARG");
-        eprintln!("I1 fibonacci trace slot: statement {} NARG sha256 {} ({} bytes), the same under both sets", hex(&r_digest), hex(&sha2::Sha256::digest(&r_narg)), r_narg.len());
+        eprintln!("I1 fibonacci trace slot {tag}: statement {} NARG sha256 {} ({} bytes), the same under both sets", hex(&r_digest), hex(&sha2::Sha256::digest(&r_narg)), r_narg.len());
+        assert_eq!(hex(&q_digest), pinned.0, "{tag}: the pinned statement digest");
+        assert_eq!((hex(&sha2::Sha256::digest(&q_narg)), q_narg.len()), (pinned.1.to_string(), pinned.2), "{tag}: the pinned NARG");
+    }
+
+    /// fibonacci with an M table of 2^8 padding rows (ℓ = 8 selected explicitly; fibonacci executes no M instruction):
+    /// the base revision's vector, from before the honest prover dropped the table on such runs.
+    const FIBONACCI_WITH_M_TABLE: (&str, &str, usize) =
+        ("24d15fb7f311b53de98c1ff75a1208227ec0a4fb7893a52e1a7fb5ecee7ab09b", "0f5fb820dca906660eff07960645c72a384d533c706f4f94ffd9acdaf1ab0788", 246403);
+
+    /// fibonacci as the honest prover proves it: no M table (ℓ = 0), so no M block, M Router or M components in G.
+    const FIBONACCI_WITHOUT_M_TABLE: (&str, &str, usize) =
+        ("780be53c5a5c0e7c41602ff557d6efaea65bade796757459e5dbc3cc42c8c456", "517850b1347787070d6e28c71d272e35c187f960e05bccdd319cfd2334adbc80", 221187);
+
+    #[test]
+    fn i1_fibonacci_trace_slot_per_role_is_rate_quarter() {
+        fibonacci_trace_slot_vector(Some(crate::subprotocols::mtable::L_MIN), "with-m-table", FIBONACCI_WITH_M_TABLE);
+    }
+
+    #[test]
+    fn i1_fibonacci_without_m_table_per_role_is_rate_quarter() {
+        fibonacci_trace_slot_vector(None, "without-m-table", FIBONACCI_WITHOUT_M_TABLE);
     }
 
     /// The trusted-advice end-to-end test under the opt-in per-role WHIR set, selected explicitly: C_T committed at rate

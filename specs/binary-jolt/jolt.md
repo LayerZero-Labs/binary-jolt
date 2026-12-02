@@ -136,7 +136,10 @@ at a cycle < T = 2^n for an admitted n, with the termination word 1 - p and the 
 declared window 2^L (J6.1), and whose M operations fit the M table of the parameter set (at most 2^ℓ rows with
 ℓ <= n - 1, so at most T/2 M cycles, the M extension's M4), has a satisfying assignment **for some admitted (ℓ, ℓ′)**: the honest
 prover takes ℓ′ = 0 (no pair table) whenever BitZ's M16 matching does not exist for the run, for example an image
-that contains MULHU but executes only MUL. The restrictions against the tracer are exactly J5.5 and J5.6, each also a restriction of Jolt's prover
+that contains MULHU but executes only MUL. In this frontend ℓ = 0 (no M table, no M stage) is admitted for every P,
+an extension of the RV64IMAC protocol's admission, whose M12 keeps ℓ = 0 iff P = 0: the honest prover takes ℓ = 0
+(and ℓ′ = 0) iff the run has no M cycle, and Spartan's m.cover row with the public zero mcov column then proves that no
+cycle is a guarded M cycle (J13.2). The restrictions against the tracer are exactly J5.5 and J5.6, each also a restriction of Jolt's prover
 at the pin or listed in J18 as a difference.
 
 ### J2.4 Terms
@@ -354,7 +357,8 @@ J14.1):
 5. five parts (B, J9.3): w_f, J_G, R_pool and n_P (u64 LE each; n_P = 0 in full mode, which has no program slot),
    then the operation set P (u16 LE: bit o set iff some row of the table has `mop` bit o, the M extension's M15), which prover and
    verifier recompute from Π in full mode and take from the key in committed mode (Premise K, J9.3: the verifier has
-   no table there, and P selects the M circuit of J4.1 item 6 and the M stages).
+   no table there; the image's real P selects the M circuit of J4.1 item 6 and stays bound in the key, while ℓ, from the
+   parameter set, selects whether the M stages run, J2.3).
 
 So a full-mode key has 1 + 1 + 7 + 1 + 5 = 15 parts and a committed-mode key 1 + 4 + 7 + 1 + 5 = 18. The mode byte
 comes first, and every part is length-framed, so the encoding is injective over both modes. **Known-answer values**
@@ -408,7 +412,8 @@ block widths, Mosaic's list, the sites and runs, the packed F128 row count of J9
 generated **Jolt block manifest** (the instance's `layout.json` and claim manifest, J4.1 item 6),
 `docs/security/artifacts/ledger-jolt.json` and `docs/security/artifacts/ledger-jolt-census.json` (the per-case
 site and claim-list data, J13.3); `crates/binary-jolt/tests/fs_census_jolt.rs` checks the implemented verifier against them,
-site by site. The prose of J9.1 and J13.3 is
+site by site, recording it on honest proofs of the census cases J13.3 lists (J16), among them the full set without an
+M table (ℓ = 0, a run without M cycles, J2.3) at n ∈ {17, 20}. The prose of J9.1 and J13.3 is
 commentary on that data and must agree with it; a disagreement is a spec defect to fix in the prose.
 
 **Jolt CPU circuit details** (J9.1 states the same):

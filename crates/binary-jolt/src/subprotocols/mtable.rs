@@ -22,7 +22,8 @@ use rayon::prelude::*;
 /// parameter set of the spec (1 <= ℓ <= n − 1); programs with fewer than 256 M cycles use it.
 pub const L_MIN: usize = 8;
 
-/// ℓ of an image without M operations: no M table, no M block (ROM specialization).
+/// ℓ without an M table, hence no M block: an image without M operations (ROM specialization) or a run without M
+/// cycles (`pairs::choose`; the frontend's admission, J2.3).
 pub const NO_TABLE: usize = 0;
 
 /// One M-table row: Router values (CPU cycle τ(j)) and the committed words.
@@ -189,6 +190,8 @@ pub struct MTable {
 }
 
 /// Choose the smallest supported table with space for `count` rows; `None` if it exceeds n − 1 (the trace must be padded to a larger n).
+/// For an image with M operations this is at least `L_MIN`, also for `count` = 0 (the admission `choose_n` checks; the
+/// honest prover's empty-run rule is `pairs::choose`'s).
 pub fn choose_l(n: usize, ops: u16, count: usize) -> Option<usize> {
     if ops == 0 {
         return Some(NO_TABLE);

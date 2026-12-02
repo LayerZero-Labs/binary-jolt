@@ -306,8 +306,8 @@ of at most 2^19 doublewords (M = 19, a block of 2^25 bits): table 228·2^21 bits
 forms Prog and commits it under the parameter set's backend on the slot's certified row: C_P = Commit(Prog). The
 **program key** (J4.2) holds Π's digest fields, w_f, J_G, R_pool, the program mode, n_P (0 in full mode), the
 operation set P (the OR of `mop` over the whole table, pool rows included: P2J) and the canonical encoding of C_P. In
-committed mode the verifier has no table, so it takes P from the key under Premise K (P selects the M circuit, J4.1
-item 6, and the M stages, J13.2); in full mode it recomputes P from the table it builds. The commitment is deterministic, so anyone holding Π can recompute and audit it. A program key is tied to one
+committed mode the verifier has no table, so it takes P from the key under Premise K (the image's real P selects the M
+circuit, J4.1 item 6, and stays bound in the key; ℓ selects whether the M stages run, J2.3 and J13.2); in full mode it recomputes P from the table it builds. The commitment is deterministic, so anyone holding Π can recompute and audit it. A program key is tied to one
 backend (J10.3).
 
 **Premise K (honest program key).** The verifier trusts its program key as it trusts Π: C_P commits to the Prog the
@@ -327,10 +327,11 @@ CPU row (`fetch.parity`, J9.1), not part of Shout.
 
 **Claims.** As in the historical RV64IMAC protocol (README 5.8, 5.0 "Taking"): the stage takes every pool claim on the table's column groups (the
 ROM blocks and q_kind, q_ld, q_st), in pool order; claim i is on column group X_i at (η_i ‖ r_ti),
-η_i ∈ K^{c_{X_i}}. In Jolt that is **11 claims without M operations and 12 with**: Spartan's rom0,
+η_i ∈ K^{c_{X_i}}. In Jolt that is **11 claims without an M table (ℓ = 0) and 12 with**: Spartan's rom0,
 rom1 and rom3 (Jolt has no rom2 block, J9.1), the three Router selectors, rom0 from DL-A, DL-B and DL-C, rom3 from
-DL-C, the boundary's `halt_ok` claim on rom0 at cycle T − 1 (J5.7), and rom3 from the M Router when P ≠ 0 (J13.3
-lists them in order).
+DL-C, the boundary's `halt_ok` claim on rom0 at cycle T − 1 (J5.7), and rom3 from the M Router when ℓ ≠ 0 (J13.3
+lists them in order). In this frontend ℓ = 0 is admitted for every P, and the honest prover takes it iff the run has no
+M cycle (J2.3); the RV64IMAC protocol requires the Router claim whenever P ≠ 0.
 
 **Protocol.** The verifier samples γ ∈ K^m (one site). One sumcheck proves Σ_i γ_i v_i = Σ_{k,t} RA(k, t)·W(k, t),
 W(k, t) = Σ_i γ_i·eq(r_ti, t)·X̃_i(η_i, k), over k (**w_f rounds**, degree 2), then t (n rounds, degree 2), ending at

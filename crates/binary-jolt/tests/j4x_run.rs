@@ -163,7 +163,7 @@ fn cpu_witness_of_a_run_satisfies_the_circuit() {
         let (record, key, table) = keyed(bytes, &p);
         let r = run(&record, &key, &table, &none(), opts()).unwrap();
         let h = &r.honest;
-        let circuits = CircuitsJ::new(h.n, h.l_ram, table.w_pc(), table.ops).unwrap();
+        let circuits = CircuitsJ::new(h.n, h.l_ram, table.w_pc(), table.ops, h.l != mtable::NO_TABLE).unwrap();
         let w = CpuWitness::from_run(h, &circuits, &table);
         assert_eq!(check_f2(&circuits.cpu, &w.planes()) + check_f128(&circuits.cpu, &w.planes()), 0, "the planes satisfy the kind-1 CPU circuit");
         assert_eq!(w.trace, TraceJ::new(&h.run.cycles));
@@ -394,7 +394,7 @@ fn the_cpu_witness_is_released_only_when_its_owner_allows() {
     let (record, key, table) = keyed(bytes, &p);
     let r = run(&record, &key, &table, &none(), opts()).unwrap();
     let h = &r.honest;
-    let circuits = CircuitsJ::new(h.n, h.l_ram, table.w_pc(), table.ops).unwrap();
+    let circuits = CircuitsJ::new(h.n, h.l_ram, table.w_pc(), table.ops, h.l != mtable::NO_TABLE).unwrap();
     let w = CpuWitness::from_run(h, &circuits, &table);
     let (t, words) = (1usize << h.n, w.planes().words);
     let full = |w: &CpuWitness| [w.trace.fetch.read().len(), w.trace.ramrv.read().len(), w.trace.ramaddr.read().len(), w.trace.inc_ram.read().len(), w.trace.ports.read().len(), w.trace.inc_reg.read().len()];

@@ -386,7 +386,8 @@ Modules: `mtable::pairs` (the table), `mtable::product::{pair_prove, pair_verify
   2^(ℓ′−1) ≥ m, at least L_MIN (and at most n), and ℓ is the single table's for the count − 2m singles (`choose_l`, at
   least L_MIN). It pairs only when the committed M bits strictly decrease, 32·2^ℓ′ + 416·2^ℓ < 416·2^ℓ0 with ℓ0 the
   single table's ℓ for all count M cycles; otherwise it proves at (ℓ0, 0). With a pair table it fills the 2^(ℓ′−1) − m
-  padding rows of each half with copies of pair 0. That number is even.
+  padding rows of each half with copies of pair 0. That number is even. In the Jolt frontend a run without M cycles
+  never reaches this choice: it takes no M table, ℓ = ℓ′ = 0, for every P (jolt.md J2.3).
 - **Layout.** At n = 24, ℓ = 8, ℓ′ = 22 (with the RV64IMAC protocol's 232 bits per cycle):
   232·2^24 + 32·2^22 + 416·2^8 + 1024 < 2^32, so n_G = 32 and N = 2^25 (without a pair table, ℓ = 22: n_G = 33,
   N = 2^26). In general 32·2^ℓ′ + 416·2^ℓ < 2^(n+8) − 232·2^n − 1024 keeps n_G = n + 8, and n_G ≤ n + 9 always

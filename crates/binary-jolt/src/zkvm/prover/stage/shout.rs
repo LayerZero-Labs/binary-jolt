@@ -15,6 +15,7 @@
 
 use crate::field::eq::{eq_eval, eq_table, eq_table_par, ByteTables};
 use crate::protocol::*;
+use crate::subprotocols::mtable::NO_TABLE;
 use crate::zkvm::prover::params::ProgramMode;
 use crate::zkvm::prover::program_slot::{group_vars, GROUPS};
 use crate::zkvm::prover::shout_sparse::{address_rounds, address_rounds_streamed, parity_support, SparseHist, STREAM_ABOVE};
@@ -242,9 +243,10 @@ fn stream_block() -> usize {
     STREAM_BLOCK
 }
 
-/// Shout's claim count (J9.4, J13.3): 11 without M operations, 12 with (the M Router's rom3 claim).
-pub fn expected_claims(ops: u16) -> usize {
-    11 + (ops != 0) as usize
+/// Shout's claim count (J9.4, J13.3): 11 without an M table, 12 with one (the M Router's rom3 claim, which DL-B pushes
+/// only with an M table).
+pub fn expected_claims(m_table: bool) -> usize {
+    11 + m_table as usize
 }
 
 /// What Shout ends with: the RA claim's point and value, and V_i(r_k) per claim.
@@ -419,8 +421,8 @@ pub fn prove<P: ProverJ>(tr: &mut P, p: &PublicJ, wit: &WitnessJ, pool: &mut Poo
     let n = p.params.n;
     let claims: Vec<Claim> = pool.take(&SEGMENTS).into_iter().map(|(_, c)| c).collect();
     let claims = parse(&claims, n).map_err(|_| Error::Witness("shout claims"))?;
-    if claims.len() != expected_claims(p.key.ops) {
-        return Err(Error::Witness("shout: claim count (11, or 12 with M operations)"));
+    if claims.len() != expected_claims(p.params.l != NO_TABLE) {
+        return Err(Error::Witness("shout: claim count (11, or 12 with an M table)"));
     }
     let w_f = wit.table.w_f;
     if w_f != p.key.w_f {
@@ -442,8 +444,8 @@ pub fn verify<V: VerifierJ>(tr: &mut V, p: &PublicJ, pool: &mut Pool) -> Result<
     let n = p.params.n;
     let claims: Vec<Claim> = pool.take(&SEGMENTS).into_iter().map(|(_, c)| c).collect();
     let claims = parse(&claims, n)?;
-    if claims.len() != expected_claims(p.key.ops) {
-        return Err(Error::Reject("shout: claim count (11, or 12 with M operations)"));
+    if claims.len() != expected_claims(p.params.l != NO_TABLE) {
+        return Err(Error::Reject("shout: claim count (11, or 12 with an M table)"));
     }
     let w_f = p.key.w_f;
     let committed = p.key.mode == ProgramMode::Committed;
