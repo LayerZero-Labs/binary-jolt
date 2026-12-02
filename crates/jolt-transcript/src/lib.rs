@@ -13,11 +13,10 @@
 //! and every absorb and squeeze is a whole number of eight-byte words
 //! ([`PROTOCOL_ID`] lists the layout).
 //!
-//! Three sponges are feature-gated: `transcript-keccak` (spongefish `Keccak`,
-//! the default), `transcript-blake2b` (spongefish `Blake2b512`) and
-//! `transcript-poseidon` (a Circom-compatible BN254 [`PoseidonSponge`]).
-//! Field challenges need uniform squeezed bytes ([`UniformBytes`]), which
-//! Poseidon does not give, so a Poseidon transcript cannot draw them.
+//! The sponge is spongefish's `Keccak` (`transcript-keccak`, the default).
+//! Field challenges need uniform squeezed bytes ([`UniformBytes`]). This fork
+//! keeps only the Keccak sponge and the binary and Solinas fields that
+//! binary-jolt and Akita use (MODIFICATIONS.md).
 
 #![deny(missing_docs)]
 // In the jolt-verifier runtime closure: stricter panic and unsafe discipline
@@ -41,8 +40,6 @@ mod codec;
 mod digest_hash;
 pub mod full_prefix;
 pub mod grind_bits;
-#[cfg(feature = "transcript-poseidon")]
-mod poseidon;
 mod pow;
 mod prover;
 #[cfg(feature = "test-utils")]
@@ -59,11 +56,9 @@ pub use grind_bits::{
     grind_bits_for_loss, require_no_pow, ChallengeSetSize, GrindBitsError, MAX_POW_BITS,
     SECURITY_BITS,
 };
-#[cfg(feature = "transcript-poseidon")]
-pub use poseidon::PoseidonSponge;
-pub use prover::{ProverInit, ProverTranscript};
 #[cfg(feature = "prover-grinding")]
 pub use pow::{set_pow_search, PowProbe, PowSearch};
+pub use prover::{ProverInit, ProverTranscript};
 #[cfg(feature = "test-utils")]
 pub use scripted::{Script, ScriptedTranscript, TranscriptEvent};
 pub use setup::{prover_transcript, session_id, verifier_transcript, PROTOCOL_ID};
@@ -71,30 +66,6 @@ pub use shake128::{ProverState, Shake128, Shake128Hasher};
 pub use spongefish::{Encoding, VerificationError, VerifierState};
 pub use transcript::{FieldTranscript, Transcript};
 pub use verifier::{VerifierInit, VerifierTranscript};
-
-#[cfg(all(
-    feature = "transcript-blake2b",
-    not(all(feature = "blake2-inline", target_arch = "riscv64"))
-))]
-use blake2::Blake2b512 as Blake2b512Digest;
-#[cfg(all(
-    feature = "transcript-blake2b",
-    feature = "blake2-inline",
-    target_arch = "riscv64"
-))]
-use jolt_inlines_blake2::digest_adapter::{Blake2b, U64};
-#[cfg(all(
-    feature = "transcript-blake2b",
-    feature = "blake2-inline",
-    target_arch = "riscv64"
-))]
-type Blake2b512Digest = Blake2b<U64>;
-#[cfg(feature = "transcript-blake2b")]
-use spongefish::instantiations::Hash;
-
-/// Spongefish's fixed-output hash bridge instantiated with Blake2b-512.
-#[cfg(feature = "transcript-blake2b")]
-pub type Blake2b512 = Hash<Blake2b512Digest>;
 
 /// Spongefish's Keccak-f[1600] duplex sponge.
 #[cfg(feature = "transcript-keccak")]

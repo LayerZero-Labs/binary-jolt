@@ -76,7 +76,7 @@ cargo test --locked --test router --test jolt_exec --test exec_review --test j4d
 RAYON_NUM_THREADS=4 cargo run --locked --release --bin e2e_bench -- --pcs whir --guest ../../tests/fixtures/jolt-guests/fibonacci --reps 3
 ```
 
-For the root workspace, use `cargo test --locked --workspace --lib` and `cargo check --locked --workspace --all-targets`. The change to fault injection fixes a baseline failure that can otherwise make a parallel tracer parity test observe another test's injected row count. The same failure was reproduced on the archived PR source.
+The transcript fork is its own small workspace: `cd crates/jolt-transcript && cargo test --locked --all-features`. (The former root workspace, with the local tracer and its fault-injection tests, was removed later; see [the root-workspace cleanup](cleanup/root-jolt-forks.md).)
 
 ## Performance decisions
 

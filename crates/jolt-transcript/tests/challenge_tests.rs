@@ -1,6 +1,6 @@
 #![cfg(all(
     feature = "transcript-keccak",
-    any(feature = "solinas", feature = "bn254", feature = "binary")
+    any(feature = "solinas", feature = "binary")
 ))]
 #![expect(clippy::unwrap_used, reason = "tests")]
 
@@ -20,8 +20,6 @@ use jolt_field::{
     Prime30Offset35, Prime31Offset19, Prime32Offset99, Prime40Offset195, Prime48Offset59,
     Prime56Offset27, Prime64Offset59,
 };
-#[cfg(feature = "bn254")]
-use jolt_field::{Fq, Fr};
 #[cfg(feature = "binary")]
 use jolt_field::{F128, F192, F64, F8};
 const SESSION: [u8; 32] = protocol_tag(b"jolt/challenge-codecs/v1");
@@ -78,25 +76,6 @@ fn registered_primes_and_valid_towers_round_trip() {
         Prime128Offset275,
     );
     round_trip::<Prime128OffsetA7F7>();
-}
-
-#[cfg(feature = "bn254")]
-#[test]
-fn bn254_round_trip() {
-    round_trip::<Fr>();
-    round_trip::<Fq>();
-    // 56 bytes, seven words, per element at every length up to the byte cap.
-    let longest = MAX_CHALLENGE_BYTES / 56;
-    assert_eq!(longest, 299_593);
-    for len in (1..=2048).chain([longest - 1, longest]) {
-        assert_eq!(Fr::challenge_bytes(len), Some(len * 56));
-        assert_eq!(Fq::challenge_bytes(len), Some(len * 56));
-    }
-    // The TV bound needs 8 * 56 >= 254 + 159 + ceil(log2(len)): at the cap
-    // len < 2^19, and 448 >= 254 + 159 + 19 = 432.
-    const { assert!(MAX_CHALLENGE_BYTES / 56 < 1 << 19 && 8 * 56 >= 254 + 159 + 19) };
-    assert!(Fr::challenge_bytes(longest + 1).unwrap() > MAX_CHALLENGE_BYTES);
-    assert_eq!(Fr::challenge_bytes(usize::MAX), None);
 }
 
 #[cfg(feature = "binary")]
@@ -208,18 +187,16 @@ fn messages_above_the_byte_cap_are_rejected_before_touching_the_sponge() {
     }
 }
 
-/// An empty message skips the squeeze, so it leaves every sponge untouched,
-/// including the Blake2b bridge, where an empty squeeze is not a no-op.
-#[cfg(all(feature = "bn254", feature = "transcript-blake2b"))]
+/// An empty message skips the squeeze, so it leaves the sponge untouched.
+#[cfg(feature = "binary")]
 #[test]
 fn empty_messages_leave_the_sponge_untouched() {
-    use jolt_transcript::Blake2b512;
     use jolt_transcript::UniformBytes;
     use spongefish::DuplexSpongeInit;
 
     fn check<H: DuplexSpongeInit<U = u8> + UniformBytes>() {
         let mut prover = prover_transcript::<H>(&SESSION, &INSTANCE);
-        assert!(FieldTranscript::<Fr>::challenge_vector(&mut prover, 0)
+        assert!(FieldTranscript::<F128>::challenge_vector(&mut prover, 0)
             .unwrap()
             .is_empty());
         let mut fresh = prover_transcript::<H>(&SESSION, &INSTANCE);
@@ -228,7 +205,7 @@ fn empty_messages_leave_the_sponge_untouched() {
             fresh.verifier_message::<[u8; 16]>()
         );
         let mut verifier = verifier_transcript::<H>(&SESSION, &INSTANCE, &[]);
-        assert!(FieldTranscript::<Fr>::challenge_vector(&mut verifier, 0)
+        assert!(FieldTranscript::<F128>::challenge_vector(&mut verifier, 0)
             .unwrap()
             .is_empty());
         let mut fresh = verifier_transcript::<H>(&SESSION, &INSTANCE, &[]);
@@ -238,7 +215,6 @@ fn empty_messages_leave_the_sponge_untouched() {
         );
     }
     check::<Keccak>();
-    check::<Blake2b512>();
 }
 
 #[cfg(feature = "solinas")]
@@ -400,22 +376,6 @@ fn solinas_known_answers() {
     feature = "keccak256-digests",
     ignore = "pinned for SHA3-256 digests; keccak256-digests changes the session identifier"
 )]
-#[cfg(feature = "bn254")]
-#[test]
-fn bn254_known_answer() {
-    // One element squeezes a fixed 56 bytes (R5), so the next squeeze starts
-    // at byte 56.
-    known_answer::<Fr>(
-        1,
-        "19726053acccc3deea86bae864e97dfddb01905d53d6899046819f89f9527906",
-        "6f0832afec310e0b705df269fea7021a",
-    );
-}
-
-#[cfg_attr(
-    feature = "keccak256-digests",
-    ignore = "pinned for SHA3-256 digests; keccak256-digests changes the session identifier"
-)]
 #[cfg(feature = "binary")]
 #[test]
 fn binary_known_answer() {
@@ -464,7 +424,7 @@ fn keccak_rate_boundary_known_answers() {
 
 /// `append_values` against one absorb per value: the challenge after each is
 /// the same exactly when every value's encoding is a whole number of words.
-#[cfg(all(feature = "solinas", feature = "bn254"))]
+#[cfg(feature = "solinas")]
 fn append_values_matches_per_value_absorbs<M: Encoding>(values: &[M]) {
     let width = values[0].encode().as_ref().len();
     assert_eq!(width % 8, 0, "{width}-byte encoding");
@@ -482,10 +442,10 @@ fn append_values_matches_per_value_absorbs<M: Encoding>(values: &[M]) {
 }
 
 /// For every production width the one padded absorb is byte-identical to the
-/// per-value absorbs it replaced: BN254 `Fr` and `Fq` (32 bytes), `Fp64` (8),
+/// per-value absorbs it replaced: `Fp64` (8),
 /// `Fp128` (16), their extensions, and Dory's compressed G1, G2 and GT bytes
 /// (32, 64 and 384 one-byte values).
-#[cfg(all(feature = "solinas", feature = "bn254"))]
+#[cfg(feature = "solinas")]
 #[test]
 fn append_values_is_unchanged_for_whole_word_encodings() {
     use jolt_field::Ring;
@@ -495,8 +455,6 @@ fn append_values_is_unchanged_for_whole_word_encodings() {
             .collect()
     }
     for len in [1, 3, 8] {
-        append_values_matches_per_value_absorbs(&elements::<Fr>(len));
-        append_values_matches_per_value_absorbs(&elements::<Fq>(len));
         append_values_matches_per_value_absorbs(&elements::<Prime64Offset59>(len));
         append_values_matches_per_value_absorbs(&elements::<Prime128OffsetA7F7>(len));
         append_values_matches_per_value_absorbs(&elements::<Prime128Offset275>(len));

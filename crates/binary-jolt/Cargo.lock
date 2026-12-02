@@ -570,7 +570,6 @@ dependencies = [
  "flock-core",
  "flock-multilinear",
  "jolt-algebra",
- "jolt-field",
  "jolt-inlines-fixtures",
  "jolt-riscv",
  "jolt-transcript",
@@ -1228,6 +1227,7 @@ checksum = "92ecc6618181def0457392ccd0ee51198e065e016d1d527a7ac1b6dc7c1f09d2"
 [[package]]
 name = "jolt-algebra"
 version = "0.1.0"
+source = "git+https://github.com/a16z/jolt?rev=92688c2d4618a84e2012cc72c1c46fc2bb1b587b#92688c2d4618a84e2012cc72c1c46fc2bb1b587b"
 dependencies = [
  "cc",
  "num-traits",
@@ -1384,6 +1384,7 @@ dependencies = [
 [[package]]
 name = "jolt-poly"
 version = "0.1.0"
+source = "git+https://github.com/a16z/jolt?rev=1976ced1bb8777af51c706c9c2fee15b3de5a10a#1976ced1bb8777af51c706c9c2fee15b3de5a10a"
 dependencies = [
  "jolt-field",
  "jolt-utils",
@@ -1432,7 +1433,7 @@ dependencies = [
 [[package]]
 name = "jolt-utils"
 version = "0.1.0"
-source = "git+https://github.com/a16z/jolt?rev=92688c2d4618a84e2012cc72c1c46fc2bb1b587b#92688c2d4618a84e2012cc72c1c46fc2bb1b587b"
+source = "git+https://github.com/a16z/jolt?rev=1976ced1bb8777af51c706c9c2fee15b3de5a10a#1976ced1bb8777af51c706c9c2fee15b3de5a10a"
 dependencies = [
  "num-traits",
 ]

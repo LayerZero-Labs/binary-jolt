@@ -803,26 +803,6 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "bn254")]
-    #[test]
-    fn bn254_codecs_count_their_fields() {
-        use crate::ChallengeCodec;
-        use jolt_field::{Fq, Fr};
-
-        let r: &[u8] =
-            b"21888242871839275222246405745257275088548364400416034343698204186575808495617";
-        let q: &[u8] =
-            b"21888242871839275222246405745257275088696311157297823662689037894645226208583";
-        for (size, modulus) in [(Fr::CHALLENGE_SET_SIZE, r), (Fq::CHALLENGE_SET_SIZE, q)] {
-            assert_eq!(big(size), BigUint::parse_bytes(modulus, 10).unwrap());
-            for d in [2, 3, 8, u64::MAX] {
-                assert_eq!(grind_bits_for_loss(d, size, 128), Ok(0), "d={d}");
-            }
-            // 4 · |F| < (2^64 - 1) · 2^192 ≤ 8 · |F|.
-            assert_eq!(grind_bits_for_loss(u64::MAX, size, 192), Ok(3));
-        }
-    }
-
     /// fp128 challenges are priced at the full order `p = 2^128 − 275`: a
     /// loss factor that is not a power of two needs `⌈log₂ L⌉` bits.
     #[cfg(feature = "solinas")]

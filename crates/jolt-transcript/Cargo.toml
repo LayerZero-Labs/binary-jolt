@@ -17,8 +17,74 @@ ignored = ["getrandom_v04"]
 [lints]
 workspace = true
 
+# Standalone: binary-jolt builds this crate as a path dependency (its `[patch]` of Akita's Jolt pin), and its own tests
+# run here (`cargo test --all-features`, CI's transcript-fork job), with Jolt's workspace lints.
+[workspace]
+
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+
+# Pedantic overrides — suppressed because they're too noisy for math-heavy ZK code
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+must_use_candidate = "allow"
+doc_markdown = "allow"
+similar_names = "allow"
+too_many_lines = "allow"
+module_name_repetitions = "allow"
+struct_excessive_bools = "allow"
+fn_params_excessive_bools = "allow"
+items_after_statements = "allow"
+uninlined_format_args = "allow"
+return_self_not_must_use = "allow"
+default_trait_access = "allow"
+match_same_arms = "allow"
+manual_let_else = "allow"
+used_underscore_binding = "allow"
+no_effect_underscore_binding = "allow"
+needless_pass_by_value = "allow"
+trivially_copy_pass_by_ref = "allow"
+redundant_closure_for_method_calls = "allow"
+unnecessary_wraps = "allow"
+if_not_else = "allow"
+
+# Numeric/math code — ZK cryptography uses these patterns pervasively
+float_cmp = "allow"
+many_single_char_names = "allow"
+wildcard_imports = "allow"
+inline_always = "allow"
+checked_conversions = "allow"
+
+# Cast lints — field arithmetic requires intentional casting
+cast_possible_truncation = "allow"
+cast_sign_loss = "allow"
+cast_precision_loss = "allow"
+cast_possible_wrap = "allow"
+cast_lossless = "allow"
+
+# Pedantic overrides — noisy for generic/math code
+implicit_hasher = "allow"
+ref_option_ref = "allow"
+significant_drop_tightening = "allow"
+result_large_err = "allow"
+
+# Code quality — hard denies to catch AI-generated slop
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
+print_stdout = "deny"
+print_stderr = "deny"
+undocumented_unsafe_blocks = "deny"
+allow_attributes = "deny"
+panic = "deny"
+unwrap_used = "deny"
+expect_used = "deny"
+
+[workspace.lints.rust]
+unused_results = "warn"
+
 [features]
-# Keccak is the stock sponge; Blake2b and Poseidon are opt-in.
+# Keccak is the only sponge.
 default = ["transcript-keccak"]
 # The prover's proof-of-work nonce search. It copies the sponge state, which
 # spongefish 0.8.0 exposes only under `yolocrypto`. Dory verifier builds leave
@@ -28,16 +94,7 @@ default = ["transcript-keccak"]
 prover-grinding = ["spongefish/yolocrypto"]
 solinas = ["jolt-field/solinas"]
 binary = ["jolt-field/binary"]
-bn254 = ["dep:ark-bn254", "dep:ark-ff", "jolt-field/bn254"]
-transcript-blake2b = ["dep:blake2"]
-# Identical BLAKE2b-512 bytes through the existing RISC-V inline.
-blake2-inline = [
-  "transcript-blake2b",
-  "dep:jolt-inlines-blake2",
-  "jolt-inlines-blake2/digest",
-]
 transcript-keccak = ["spongefish/keccak"]
-transcript-poseidon = ["bn254", "dep:light-poseidon"]
 # Keccak-256 (`0x01` pad) instead of SHA3-256 for every digest a statement or
 # key binds (`DigestHasher`). Names itself in `PROTOCOL_ID`.
 keccak256-digests = []
@@ -45,56 +102,25 @@ keccak256-digests = []
 test-utils = []
 
 [dependencies]
-jolt-inlines-blake2 = { workspace = true, optional = true }
-ark-bn254 = { workspace = true, optional = true }
-ark-ff = { workspace = true, optional = true }
-light-poseidon = { workspace = true, optional = true }
-spongefish = { workspace = true, features = ["getrandom"] }
-shake.workspace = true
-blake2 = { workspace = true, optional = true }
-jolt-field = { path = "../jolt-field", default-features = false, features = [
+spongefish = { version = "=0.8.0", default-features = false, features = ["getrandom"] }
+shake = { version = "=0.1.0", default-features = false }
+jolt-field = { git = "https://github.com/a16z/jolt", rev = "92688c2d4618a84e2012cc72c1c46fc2bb1b587b", default-features = false, features = [
   "spongefish",
 ] }
-sha3.workspace = true
+sha3 = "=0.12.0"
 
 # spongefish seeds the prover's private RNG from getrandom 0.4, which needs
 # an explicit backend on wasm32-unknown-unknown.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-getrandom_v04 = { workspace = true, features = ["wasm_js"] }
+getrandom_v04 = { version = "0.4", package = "getrandom", default-features = false, features = ["wasm_js"] }
 
 [dev-dependencies]
-criterion = { workspace = true }
-num-bigint = { workspace = true }
-
-[[bench]]
-name = "transcript_ops"
-harness = false
-required-features = [
-  "transcript-blake2b",
-  "transcript-keccak",
-  "transcript-poseidon",
-]
-
-[[test]]
-name = "blake2b_tests"
-required-features = ["bn254", "transcript-blake2b"]
+num-bigint = { version = "0.4.6", default-features = false }
 
 [[test]]
 name = "keccak_tests"
-required-features = ["bn254", "transcript-keccak"]
+required-features = ["binary", "transcript-keccak"]
 
 [[test]]
 name = "pow_tests"
-required-features = [
-  "transcript-keccak",
-  "transcript-blake2b",
-  "transcript-poseidon",
-  "prover-grinding",
-  "bn254",
-  "solinas",
-  "binary",
-]
-
-[[test]]
-name = "poseidon_tests"
-required-features = ["transcript-poseidon"]
+required-features = ["transcript-keccak", "prover-grinding", "binary"]
