@@ -64,6 +64,25 @@ def within_target(loss, gate, field):
     return loss << K_LOG2 <= (P_FP if field == "Fp" else 1 << K_LOG2) << gate
 
 
+def rate_log2(loss, gate):
+    """log2(L / 2^(128 + gate)), the ledger's per-query rate; None for loss 0 (no bad event: the rate is 0)."""
+    return None if loss == 0 else math.log2(loss) - K_LOG2 - gate
+
+
+# J13.1: the transcript instances. A site without "transcript" is on the main transcript; the M lane (ledger_jolt.py)
+# is an instance of its own, seeded from the main transcript after the commitment and joined back before DL-B.
+MAIN, M_LANE = "main", "m lane"
+
+
+def instances(lg):
+    """The expanded sites per transcript instance, main first, then the M lane (if any site is on it)."""
+    ex = list(lg.expanded())
+    assert all(s.get("transcript", MAIN) in (MAIN, M_LANE) for s in ex)
+    out = [(MAIN, [s for s in ex if s.get("transcript", MAIN) == MAIN])]
+    lane = [s for s in ex if s.get("transcript", MAIN) == M_LANE]
+    return out + ([(M_LANE, lane)] if lane else [])
+
+
 # BitZ Round 1 (bitz/prime.rs): kappa_0 and its grinding, in the same f64 operations.
 def log2_pi_lower(k):
     ln_x = k * math.log(2)
@@ -126,11 +145,14 @@ class Ledger(rv64m.Ledger):
         """rv64m's add with the challenge set (K or Fp) and the kind ("seed": BitZ's Round 1 seed)."""
         if rounds == 0:
             return
-        if b is None:
+        if loss == 0:
+            assert not b, "a site of loss 0 has no bad event, so it grinds nothing"
+            b = 0
+        elif b is None:
             b = rv64m.ceil_log2(loss) if field == "K" else grind_fp(loss)
         self.sites.append(dict(stage=stage, role=role, loss=loss, elements=m, multiplicity=rounds,
                                degree=degree, grind_bits=b, fresh=fresh if rounds == 1 else True,
-                               rate_log2=math.log2(loss) - K_LOG2 - b, field=field, kind=kind, note=note))
+                               rate_log2=rate_log2(loss, b), field=field, kind=kind, note=note))
 
 
 def single_shape(l, r1=BITZ_R1):
@@ -276,17 +298,21 @@ def layout(n, l, lp=0):
 
 
 def runs(lg):
+    """The squeeze runs, per transcript instance (main first, then the M lane): a fresh round, and the first round of
+    an instance, starts a run; a run never crosses instances."""
     out = []
-    for s in lg.expanded():
-        if out and not s["fresh"]:
-            assert out[-1]["field"] == s["field"], s
-            out[-1]["sites"].append(f'{s["stage"]}: {s["role"]}')
-            out[-1]["loss"] += s["loss"]
-        else:
-            out.append(dict(sites=[f'{s["stage"]}: {s["role"]}'], loss=s["loss"], gate=s["grind_bits"],
-                            field=s["field"]))
+    for transcript, ex in instances(lg):
+        start = len(out)
+        for s in ex:
+            if len(out) > start and not s["fresh"]:
+                assert out[-1]["field"] == s["field"], s
+                out[-1]["sites"].append(f'{s["stage"]}: {s["role"]}')
+                out[-1]["loss"] += s["loss"]
+            else:
+                out.append(dict(sites=[f'{s["stage"]}: {s["role"]}'], loss=s["loss"], gate=s["grind_bits"],
+                                field=s["field"], transcript=transcript))
     for r in out:
-        r["rate_log2"] = math.log2(r["loss"]) - K_LOG2 - r["gate"]
+        r["rate_log2"] = rate_log2(r["loss"], r["gate"])
         r["within_target"] = within_target(r["loss"], r["gate"], r["field"])
     return out
 
@@ -307,7 +333,8 @@ def summary(lg):
                 challenge_elements=sum(s["elements"] for s in ex),
                 fp_sites=sum(1 for s in ex if s["field"] == "Fp"),
                 non_fresh_sites=sum(1 for s in ex if not s["fresh"]),
-                multi_site_runs=len(multi), max_run_rate_log2=max(r["rate_log2"] for r in rs),
+                multi_site_runs=len(multi),
+                max_run_rate_log2=max(r["rate_log2"] for r in rs if r["rate_log2"] is not None),
                 multi_site_squeeze_runs=[dict(sites=r["sites"], loss=r["loss"], gate_bits=r["gate"],
                                               rate_log2=r["rate_log2"]) for r in multi])
 

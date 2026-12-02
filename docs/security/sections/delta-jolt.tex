@@ -101,17 +101,22 @@ is exact (README 7.1).
 
 \begin{theorem}[Knowledge soundness with several slots, Akita]\label{thm:k1-slots}
 Consider Jolt with layout $(\mathrm{Prog},\mathrm{TA},G)$ (each present or not, J10.1) over Akita, each slot opened
-by its own binary-source opening on its certified row (J10.4, J10.5), in layout order, on the one transcript.
+by its own binary-source opening on its certified row (J10.4, J10.5), in layout order, on the main transcript, with
+an M table plus the M lane under Lemma~\ref{lem:fork-join} (J13.1, J13.2).
 Assume Premise K (the program key's commitment commits to the table and image the builder produces from $\Pi$,
 J9.3). Then the statement of Theorem~\ref{thm:pcs} holds with: the frontend's sites now those of
 the Jolt ledger (below); the PCS sites of every slot's row; the extractor outputting,
 besides a bit table $G$, the trusted-advice polynomial consistent with $C_T$ (its logical slice, the bits below $2^{n_T}$: the PCS claim's high coordinates are $0$, so no claim reads a raised slot's padding, J10.4), such that the Jolt relation holds
 for $(G,\mathrm{Prog},\mathrm{TA})$ with $\mathrm{Prog}$ the honest program polynomial; or an SIS collision in one of
-the slots' rows; or a digest collision.
+the slots' rows; or a digest collision; except with the additional probability $\kappa_{\rm bind}$ of
+Lemma~\ref{lem:fork-join} ($0$ without an M table), on top of the explicit bound that Theorem~\ref{thm:pcs} gives.
 \end{theorem}
 \begin{proof}[Proof sketch]
 The protocol is a sequence of segments: the frontend (with the per-slot Mosaics as its last stages) and one opening
-per slot. Theorem~\ref{thm:nested} composes a sequence of checkpoint and star segments over one transcript; each
+per slot. Theorem~\ref{thm:nested} composes a sequence of checkpoint and star segments over one transcript; with an
+M table it does so over the logical oracle of Lemma~\ref{lem:fork-join} (Remark~\ref{rem:fork-join}: ancestors and
+descendants for prefixes and extensions, the lane's sites in the application checkpoint's segment, $\kappa_{\rm bind}$
+charged once on the original run), and the lane's sites keep their per-site losses (J13.3); each
 opening is the segment Theorem~\ref{thm:pcs} analyses for a single polynomial, at the slot's row, with its instance
 descriptor absorbed first, and the slots' commitments are all absorbed before the first frontend challenge (J13.1).
 Running the single-slot extractor of Theorem~\ref{thm:pcs} per opening yields, for each slot, the committed
@@ -245,7 +250,8 @@ run, every run at most $2^{-129}$ per query):
 \toprule
 Result & Jolt (the historical RV64IMAC protocol: Section~\ref{sec:rv64imac} throughout)\\
 \midrule
-Lemmas~\ref{lem:pool}, \ref{lem:defect}; Theorems~\ref{thm:block}, \ref{thm:star}, \ref{thm:nested} & Unchanged; applied to the longer sequence of segments (per-slot Mosaics, one opening per slot), Theorem~\ref{thm:k1-slots}.\\
+Lemmas~\ref{lem:pool}, \ref{lem:defect}; Theorems~\ref{thm:block}, \ref{thm:star}, \ref{thm:nested} & Unchanged; applied to the longer sequence of segments (per-slot Mosaics, one opening per slot), Theorem~\ref{thm:k1-slots}; with an M table over the logical oracle of Lemma~\ref{lem:fork-join} (Remark~\ref{rem:fork-join}).\\
+Definition~\ref{def:logical}, Lemma~\ref{lem:fork-join}, Remark~\ref{rem:fork-join} & New in Jolt: the M lane's fork and join (J13.1, J13.2), $\kappa_{\rm bind}\le3(Q_A+R)^2/2^{512}$.\\
 Lemmas~\ref{lem:compare}, \ref{lem:units}, \ref{lem:switch}, \ref{lem:root-checks}, \ref{thm:root-combiner}, \ref{lem:ordinary-checks}, \ref{lem:root-kernel}; Proposition~\ref{prop:seed} & PCS-internal, per row: unchanged; they apply to each slot's opening at its certified row.\\
 Theorem~\ref{thm:pcs} & Amended by Theorem~\ref{thm:k1-slots} (several slots, Premise K).\\
 Lemmas~\ref{lem:generic}, \ref{lem:spartan}, \ref{lem:kappa}; Theorem~\ref{thm:frontend} & Parametric in widths and claim lists: unchanged; the per-site losses and $\Sigma L$ are the Jolt ledger's. Spartan's row counts stay within $2^7$ ($\F_2$) and $2^5$ ($\K$) after \texttt{fetch.parity} and the rows of Sections~\ref{sec:kind1-eei} and~\ref{sec:kind1-inlines} (to be re-asserted on the complete circuit).\\

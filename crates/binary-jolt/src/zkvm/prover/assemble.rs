@@ -1146,9 +1146,10 @@ mod tests {
         let digest = crate::zkvm::statement::statement_digest(&[0; 32], &[0; 32], &parts.statement);
         let mut tr = crate::protocol::jt::prover(&digest);
         let public = parts.public();
-        let claims = frontend::prove(&mut tr, &public, &parts.witness()).expect("prove Fibonacci");
+        let proof = frontend::prove(&mut tr, &public, &parts.witness()).expect("prove Fibonacci");
+        let m_lane = proof.m_lane.as_deref();
         let mut verifier = crate::protocol::jt::verifier(&digest, tr.narg());
-        assert_eq!(frontend::verify(&mut verifier, &public).unwrap(), claims);
+        assert_eq!(frontend::verify(&mut verifier, &public, m_lane).unwrap(), proof.claims);
         verifier.finish().expect("read the whole NARG");
 
         assert_eq!(parts.key.mode, ProgramMode::Full);
@@ -1160,6 +1161,6 @@ mod tests {
         let tampered = TableJ::from_rows(table.w_f, rows, table.j_g, table.r_pool);
         let public = PublicJ { table: Some(&tampered), ..public };
         let mut verifier = crate::protocol::jt::verifier(&digest, tr.narg());
-        assert!(frontend::verify(&mut verifier, &public).and_then(|_| verifier.finish()).is_err());
+        assert!(frontend::verify(&mut verifier, &public, m_lane).and_then(|_| verifier.finish()).is_err());
     }
 }

@@ -146,8 +146,9 @@ Apply Theorem~\ref{thm:nested} with four levels in transcript order:
 \begin{enumerate}[leftmargin=*]
 \item \emph{Application checkpoint} at the statement and initial commitment (order 0).
   Key: the full key of the initial source. Comparison: outer-B binding for the image
-  digits, then Lemma~\ref{lem:compare}. Segment: every frontend site and the field
-  switch. Defect slices: Theorem~\ref{thm:frontend} for the frontend, whose terminal claim
+  digits, then Lemma~\ref{lem:compare}. Segment: every frontend site, with an M table the M
+  lane's included (its index is an ancestor of every fork, lane and post-join address,
+  Remark~\ref{rem:fork-join}), and the field switch. Defect slices: Theorem~\ref{thm:frontend} for the frontend, whose terminal claim
   $\tilde G(r_G)=v_G$ is the word-width-1 claim of the opening, and Lemma~\ref{lem:switch}
   for the switch, whose terminal is the level's terminal row.
 \item \emph{Binary fold star} at order 4: $C$ coordinates, $k_u=2$, gate $g=\log_2(C/256)$ bits,
@@ -159,7 +160,8 @@ Apply Theorem~\ref{thm:nested} with four levels in transcript order:
   checkpoint at its outgoing commitment (Section~\ref{sec:pcs-suffix}); the base trial is the
   terminal, whose clear response is checked deterministically.
 \end{enumerate}
-Every physical address (squeeze run) is a site of exactly one level, so types are disjoint.
+Every logical address (squeeze run; Definition~\ref{def:logical} with an M lane) is a site of exactly one level, so
+types are disjoint.
 The setup is idealized as in Akita Theorem~10.31 Step~1, contributing $\Delta_{\rm setup}$;
 $\varepsilon_{\rm hash}$ covers the digests that stand for absorbed data. The level-1 output is a source whose decoded table satisfies
 every frontend terminal row; Theorem~\ref{thm:frontend} and the first-defect slices

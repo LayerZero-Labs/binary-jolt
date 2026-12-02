@@ -12,7 +12,8 @@
 //! parts at the case's (ℓ, ℓ′, ℓ_g) from the stored run, splitting the M cycles into the pair table (the live pairs, the
 //! rest of each half copies of pair 0) and the single table, whose general-row prefix of 2^ℓ_g rows must hold the
 //! run's general rows (a case's ℓ_g may exceed the honest least one: any prefix that holds them is admitted, J2.3). [`check_shape`] compares every derived dimension with
-//! the case; [`record`] proves the frontend and records the verifier.
+//! the case; [`record`] proves the frontend and records the verifier, on each transcript instance: the main one and,
+//! with an M table, the M lane (J13.1).
 //!
 //! The frontend reads no commitment, so in committed-program mode the key carries a placeholder C_P, and the
 //! statement a placeholder C_T digest (`e2e` binds both; the census is of the frontend's sites, J13.3).
@@ -38,7 +39,7 @@ use crate::zkvm::prover::params::{Backend, ProgramKey, ProgramMode, ProgramRecor
 use crate::zkvm::prover::program_slot::{image_and_ram_w, ProgramPublic, ProgramSlot, ProgramWitness};
 use crate::zkvm::prover::ram::window::Window;
 use crate::zkvm::prover::ram::{le_words, RamPublic};
-use crate::zkvm::prover::sites::{Case, Draw, Recorder};
+use crate::zkvm::prover::sites::{Case, Draw, Recorder, Transcript};
 use crate::zkvm::prover::slots::{SlotLayout, SlotWitness, PROGRAM, TRUSTED};
 use crate::zkvm::prover::table::{place::Unprovided, TableJ};
 use crate::zkvm::prover::templates::STANDARD_PROVIDERS;
@@ -70,15 +71,19 @@ pub struct Plan {
     pub n_t: Option<u32>,
     /// d_U (U of 2^(d_U + 3) bits); none without untrusted advice.
     pub d_u: Option<u8>,
+    /// Whether the proof has an M lane (J13.1): the case has sites on it.
+    pub m_lane: bool,
 }
 
 impl Plan {
     /// The plan of a census case: its parameters, 3·2^(ℓ−2) single M cycles (so ℓ is the least table that holds them,
     /// the honest prover's ℓ; none at ℓ = 0, the honest ℓ of a run without M cycles for every P) and 3·2^(ℓ′−3) pairs
-    /// (the least ℓ′ that holds them).
+    /// (the least ℓ′ that holds them). The case has an M lane exactly when it has an M table, the protocol's rule.
     pub fn of(case: &Case) -> Plan {
         let table = |x: usize| if x == 0 { NO_TABLE } else { x };
         let (l, lp) = (table(case.l), table(case.lp));
+        let m_lane = case.has_m_lane();
+        assert_eq!(m_lane, l != NO_TABLE, "{} n = {}: an M lane exactly with an M table", case.shape, case.n);
         Plan {
             n: case.n,
             ops: case.ops(),
@@ -92,6 +97,7 @@ impl Plan {
             mode: if case.program_mode == "full" { ProgramMode::Full } else { ProgramMode::Committed },
             n_t: case.n_t_logical.map(|n| n as u32),
             d_u: case.u_log_bits.map(|bits| (bits - 3) as u8),
+            m_lane,
         }
     }
 }
@@ -366,6 +372,9 @@ pub fn parts<B: Pcs>(plan: &Plan) -> Result<ProverInputs, String> {
     let params = ProofParams { n: plan.n, l_ram: plan.l_ram, l: plan.l, lp: plan.lp, l_g: plan.l_g, bitz: run.params.bitz, a_mode: 1, backend };
     let refused = |what: &'static str| move |e: crate::zkvm::prover::params::Refusal| format!("{what}: {e}");
     key.check_proof(&params, &statement).map_err(refused("proof parameters"))?;
+    if frontend::has_m_lane(&params) != plan.m_lane {
+        return Err(format!("the parameters have an M lane: {}, the plan: {}", frontend::has_m_lane(&params), plan.m_lane));
+    }
     let layout = &record.layout;
     let text = (record.image.text_start, record.image.text_end);
     let circuits = CircuitsJ::new(plan.n, plan.l_ram, table.w_pc(), table.ops, plan.l != NO_TABLE).map_err(refused("circuits"))?;
@@ -430,7 +439,7 @@ pub fn parts<B: Pcs>(plan: &Plan) -> Result<ProverInputs, String> {
 }
 
 /// Every dimension of `parts` the census case fixes, against the case: n, P, ℓ, ℓ′, ℓ_g, w_f, L, the program mode and
-/// n_P, n_T, U, v (the output block), n_G and the BitZ rule.
+/// n_P, n_T, U, v (the output block), n_G, the BitZ rule and the M lane.
 pub fn check_shape(parts: &ProverInputs, case: &Case) -> Result<(), String> {
     let table = |x: usize| if x == NO_TABLE { 0 } else { x };
     let (p, key) = (&parts.params, &parts.key);
@@ -440,12 +449,14 @@ pub fn check_shape(parts: &ProverInputs, case: &Case) -> Result<(), String> {
         (if key.mode == ProgramMode::Full { "full" } else { "committed" }, parts.slots.n_p.map(|n| n as usize), parts.slots.n_t.map(|n| n as usize)),
         (parts.statement.d_u.map(|d| d as u32 + 3), parts.ram.output.v, parts.slots.g.n_g),
         (profile.r1, crate::subprotocols::bitz::Profile::S_MAX, crate::subprotocols::bitz::Profile::T_MAX),
+        frontend::has_m_lane(p),
     );
     let want = (
         (case.n, case.ops(), case.l, case.lp, case.l_g, case.w_f, case.l_ram),
         (case.program_mode.as_str(), case.n_p_logical, case.n_t_logical),
         (case.u_log_bits, case.window_log, case.n_g),
         (case.bitz_rule.r1, case.bitz_rule.s_max, case.bitz_rule.t_max),
+        case.has_m_lane(),
     );
     if got != want {
         return Err(format!("the proof's configuration {got:?} is not the census case's {want:?}"));
@@ -453,20 +464,56 @@ pub fn check_shape(parts: &ProverInputs, case: &Case) -> Result<(), String> {
     Ok(())
 }
 
+/// The implemented verifier's draws on one proof, per transcript instance.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Recording {
+    /// The main transcript's draws.
+    pub main: Vec<Draw>,
+    /// The M lane's draws; none without an M lane.
+    pub m_lane: Option<Vec<Draw>>,
+}
+
+impl Recording {
+    /// The draws of instance `t`; none for the lane of a proof without one.
+    pub fn of(&self, t: Transcript) -> Option<&[Draw]> {
+        match t {
+            Transcript::Main => Some(&self.main),
+            Transcript::MLane => self.m_lane.as_deref(),
+        }
+    }
+}
+
 /// The frontend proof of `parts` on a transcript of its statement, and the implemented verifier's draws on it
-/// ([`Recorder`] around [`frontend::verify`]); the verifier must accept, return the prover's claims and read the
-/// whole NARG.
-pub fn record(parts: &ProverInputs) -> Result<Vec<Draw>, String> {
+/// ([`Recorder`] around the main transcript and, with an M lane, around the lane's, through
+/// `frontend::verify_with`); the verifier must accept, return the prover's claims and read both NARGs whole.
+pub fn record(parts: &ProverInputs) -> Result<Recording, String> {
     let digest = statement_digest(&[0; 32], &[0; 32], &parts.statement);
     let (public, witness) = (parts.public(), parts.witness());
     let mut p = jt::prover(&digest);
-    let claims = frontend::prove(&mut p, &public, &witness).map_err(|e| format!("frontend::prove: {e:?}"))?;
+    let proof = frontend::prove(&mut p, &public, &witness).map_err(|e| format!("frontend::prove: {e:?}"))?;
+    if proof.m_lane.is_some() != frontend::has_m_lane(&parts.params) {
+        return Err(format!("the prover's M lane: {}, the parameters': {}", proof.m_lane.is_some(), frontend::has_m_lane(&parts.params)));
+    }
+    let lane = proof.m_lane.as_deref().unwrap_or_default();
     let mut v = Recorder::new(jt::verifier(&digest, p.narg()));
-    let verified = frontend::verify(&mut v, &public).map_err(|e| format!("frontend::verify: {e:?}"))?;
-    if verified != claims {
+    let (verified, m_lane) = frontend::verify_with(
+        &mut v,
+        &public,
+        |sigma| Recorder::new(jt::m_lane_verifier(sigma, lane)),
+        |recorder| {
+            let (inner, draws) = recorder.into_parts();
+            inner.finish()?;
+            Ok(draws)
+        },
+    )
+    .map_err(|e| format!("frontend::verify: {e:?}"))?;
+    if verified != proof.claims {
         return Err("the verifier's slot claims are not the prover's".into());
     }
-    let (inner, draws) = v.into_parts();
+    let (inner, main) = v.into_parts();
     inner.finish().map_err(|e| format!("the verifier left NARG bytes: {e:?}"))?;
-    Ok(draws)
+    if m_lane.is_some() != proof.m_lane.is_some() {
+        return Err("the verifier's M lane is not the prover's".into());
+    }
+    Ok(Recording { main, m_lane })
 }

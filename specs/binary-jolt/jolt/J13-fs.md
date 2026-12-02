@@ -35,7 +35,10 @@ initialization (`irtf-cfrg-fiat-shamir/session-id` absorbed padded to one 168-by
 (`a16z/jolt-transcript/v2/sha3`, zero-padded to 32 bytes), then 32 squeezed bytes (known answer in `setup.rs`'s test).
 The duplex starts from the zero state and absorbs that 32-byte identifier, then the **instance**: the caller's 32-byte
 session tag (`protocol_tag(b"magnetar/jolt/1")`, zero-padded) followed by the statement as a byte string (a u64 LE
-length, the bytes, zero padding to a multiple of 8). **Encodings:** every absorb and squeeze is a whole number of
+length, the bytes, zero padding to a multiple of 8). Two other kinds of instance use the same initialization with their
+own session tag and instance: the precommitment transcripts (session `magnetar/jolt/precommitment/1`, J10.3) and, with
+an M table, the **M lane** (session tag `protocol_tag(b"magnetar/piop/m-lane")`, instance σ_M as one framed 64-byte
+string; item 3a below). **Encodings:** every absorb and squeeze is a whole number of
 8-byte words; a K element is 16 bytes LE in raw coefficient order (absorbed and in the NARG); a byte string is framed
 as above; a proof-of-work nonce is one u64 LE word in the sponge and canonical LEB128 in the NARG, and the check reads
 the next 8 squeezed bytes as a u64 LE whose low b bits must be 0 (`pow.rs`); m K challenges are one
@@ -54,7 +57,14 @@ re-derive or price that reduction here (adding the reference and quoting its bou
 open item of the TeX's model section): the random-oracle abstraction is the baseline (README 1's classical
 random-oracle model, an XOF-ROM), and Jolt changes neither the sponge nor its use. The proof-of-work steps are priced
 per permutation call as the TeX's model does (`pow.rs`'s security note). The 256-bit statement digests cost
-(Q_h + V)/2^256 per hash query (Theorem `thm:pcs`'s ε_hash). A hash backend's Merkle hash (WHIR, flock) is separate
+(Q_h + V)/2^256 per hash query (Theorem `thm:pcs`'s ε_hash). **Two instances (the M lane).** With an M table the
+frontend draws on two transcript instances, the main one and the M lane (item 3a, J13.2). A lane address carries only
+σ_M, and an address after the join only δ_M, so the TeX's fork/join lemma (`composition.tex`, Lemma `lem:fork-join`)
+moves the run to a logical oracle in which every address names its whole history (the main prefix through the fork,
+the lane's transcript, the main suffix after the join) and charges the move once: **κ_bind ≤ 3(Q_A + R)²/2^512**
+(a hit or a collision of the 512-bit seed σ_M or digest δ_M), at most 3(Q_A + R)/2^512 per query, within 2^-128
+while Q_A + R ≤ 2^382. It is a typed term of its own in eq. `typed`, kept apart from the site rates of J13.3 and from
+the unpriced ideal-permutation bridge above. A hash backend's Merkle hash (WHIR, flock) is separate
 from the transcript and priced in its own section.
 
 **Absorption order (Jolt).** The instance, then the precommitments, then the per-proof commitment, then the
@@ -74,11 +84,24 @@ protocol (J10.1's absorption order):
    absorption; Akita and flock P-UD need neither;
 3. **the trace commitment** (the first NARG message; `Pcs::send_commitment`), with its binding exchange right after it
    when the backend has one (WHIR's commit-time OOD sample and answers; flock's commit-time samples);
+3a. [M] **the fork** (with an M table, ℓ ≠ `NO_TABLE`; J13.2 item 2a): the label `magnetar/piop/m-lane/fork` (public,
+   framed, not in the NARG), then **σ_M**, 4 K challenges (element i at bytes 16i..16i + 15 LE), the frontend's first
+   squeeze, before Spartan's grinding and τ. σ_M seeds the **M lane**, a transcript instance of its own (the
+   initialization above with session tag `magnetar/piop/m-lane` and σ_M as its one framed byte string). The lane runs
+   J13.2's items 6–8, then the label `magnetar/piop/m-lane/digest` and **δ_M**, 4 K challenges squeezed after its last
+   message: the digest of the completed lane transcript. The verifier finishes the lane (no trailing bytes). The main
+   transcript receives δ_M as a 4-element message at the join (J13.2 item 12a, after the label
+   `magnetar/piop/m-lane/join`), and the verifier rejects unless the lane accepted and the received δ′_M equals δ_M in
+   all four elements. The proof is `u64 LE len(L) ‖ L ‖ N`, with L the lane's NARG and N the main one; whether the
+   header exists follows from the validated parameter set, and without an M table the proof is N alone, unchanged;
 4. the protocol's messages and challenges in the stage order of J13.2, then the opening (J10.4).
 
-Everything a challenge depends on is absorbed before it: every Π-derived quantity (w_f, the layout, n_P, the masks of
-J6) is a function of the statement digest's inputs (item 1), and every slot's commitment and its binding (data in the
-encoding or an exchange right after it, J10.3; items 2, 3) precede the first challenge of the protocol (τ).
+Everything a challenge depends on is absorbed before it, **in its own instance**: every Π-derived quantity (w_f, the
+layout, n_P, the masks of J6) is a function of the statement digest's inputs (item 1), and every slot's commitment and
+its binding (data in the encoding or an exchange right after it, J10.3; items 2, 3) precede the first challenge of the
+protocol (σ_M with an M table, else τ). A lane challenge depends on σ_M, hence on items 1–3, and on the lane's own
+messages; a main challenge before the join depends on the main messages; from the join on, the main challenges depend
+on the lane through δ_M.
 
 ## J13.2 Order of stages
 
@@ -90,22 +113,27 @@ no M cycle (J2.3): the [M] stages do not run, G has no M components, and the ver
 virtual.mcov only with value 0 (M15's public zero column), so `m.cover` makes g_m ≡ 0, i.e. the run has no guarded M
 cycle (M15's Lemma S3, with g_m ≡ 0 proved by Spartan rather than read off the ROM). The sites are then those of P = 0
 site for site. P (in committed mode the program key's, J4.2, J9.3) still selects the M circuit and stays bound in the
-program key.
+program key. With an M table, items 6–8 (the M block) run on
+the **M lane** (J13.1 item 3a), a transcript instance of their own between the fork (2a) and the join (12a); every
+other item runs on the main transcript. With ℓ = 0 there is no M block and no lane.
 1. Statement absorption (J13.1 item 1).
 2. Precommitments, then the trace commitment, each bound as J10.3 requires (J13.1 items 2, 3).
+2a. [M] The fork (J13.1 item 3a): σ_M on the main transcript, which seeds the M lane.
 3. CPU Spartan (5.1; Jolt without `public.output`, J9.1).
 4. Next and boundary (5.2; four next claims with D.pc_hi; A's Jolt boundary, J5.7).
 5. Shift Router (5.3) and load Router (5.4).
-6. [M] M-Spartan (M6).
+6. [M] M-Spartan (M6), on the M lane.
 7. [M] The product relation M9′ (fpcheck design A over F_p, then BitZ Round 1 at the t rule's shape; M9′, RV64IMAC
-   C8); [C] then the pair stage (M16).
-8. [M] DL-M1, then DL-M2 (M10); [C] with ℓ ≤ n − 3, the single table's row merge (M16.3).
+   C8); [C] then the pair stage (M16); on the M lane.
+8. [M] DL-M1, then DL-M2 (M10); [C] with ℓ ≤ n − 3, the single table's row merge (M16.3); on the M lane, which then
+   squeezes its digest δ_M.
 9. Fresh Inc_ram point and store Router (5.5).
 10. RAM Twist (5.7 as amended by J6.5): step 1 with the region terms at ρ_z and the M0 terms (input, advice, image:
     J9.5); step 2's Val evaluation with the **final-RAM I/O term** (J6.4), which adds no round.
 11. Trees A (5.0): offsets (D = 4), shift amount (D = 8), the RAM group (D = 32 for 17 ≤ L ≤ 32) with two trees,
     RAM Twist's merged RA and the final-RAM RA (J13.3, "Trees A").
 12. DL-A (bitwise layer, then the broadcast layer on ramaddr, acc_ld, acc_st; J6.3).
+12a. [M] The join: δ_M received on the main transcript (J13.1 item 3a), before DL-B's first challenge.
 13. DL-B with the M Router (M7, R3: [M] the Router's part, which also proves coverage), then [M] Trees M (M10,
     R6; [C] e_p before it and the pair table's tree after it, M16).
 14. Register Twist (K = 128, J8.4).
@@ -116,10 +144,18 @@ program key.
 19. **Per-slot Mosaics** in layout order: program, trusted advice (J10.4), each over the slot's logical size.
 20. **The openings**: one per slot, in layout order (J10.4), under every backend.
 
-Every stage consumes only claims produced earlier, and every claim is absorbed before the coefficients that batch it
-(README 5.9's rule); the pool is empty after Shout. C's modes add no stage (J11, J12). `ledger_jolt.py` enumerates the
-sites in exactly this order (from `ledger_rv64imac.py`'s, which follows the RV64IMAC protocol's order including the M
-stages).
+With an M table the order is a **partial order**: the main chain (items 3–5 and 9–12) and the lane (items 6–8) are
+unordered between the fork and the join, and the join precedes item 13. The M block makes claims on M segments only and
+takes only its own claims (with an M table, none of Spartan's), and no stage from item 9 to item 12 takes an M-segment
+claim; DL-B with the M Router is the first stage that takes claims from both branches (the lane's routed claims and
+Spartan's mcov), all fixed before its first challenge, which follows δ_M. The lane's claims enter the pool at item 6's
+place, so the pool, Mosaic's claim order and the claim lists of J13.3 are those of the serial order 1–20.
+
+Every stage consumes only claims produced earlier (in that partial order), and every claim is absorbed before the
+coefficients that batch it (README 5.9's rule); the pool is empty after Shout. C's modes add no stage (J11, J12).
+`ledger_jolt.py` enumerates the sites in the serial order 1–20 (from `ledger_rv64imac.py`'s, which follows the RV64IMAC
+protocol's order including the M stages), each with its instance (main or M lane), and forms the squeeze runs per
+instance.
 
 ## J13.3 Sites
 
@@ -148,6 +184,10 @@ b = ⌈log2 L⌉ unless stated; "fresh" = something is absorbed right before the
 | 5.6 register Twist | address rounds | 6 | **7** (K = 128) | 2 | 1 | fresh, alone | A (J8.4) |
 | DL-A | γ | 21 claims (1 + 20 at L = 20) | **1 + L + 2**: the ramaddr Z_b, the L ramaddr leaves (once, below), acc_ld and acc_st from RAM Twist step 1 (J6.3; no CPU row reads them, so Spartan makes no claim on them): 27 at L = 24, 31 at L = 28 | 1 | 0 | unchanged (κ run: `ld` and `store` lie in rom0, J9.1, and memory_access is already a DL-A source, so no new κ) | A, B |
 | DL-C | γ | 23 claims | **26** (5 Z_b + 3 × 7 leaves) | 1 | 0 | unchanged | A |
+| M lane fork | σ_M (4), main | — | **new** with an M table (J13.1 item 3a): 4 elements, the main transcript's first squeeze; not fresh (a label is not a message, and the census frame starts at the frontend) | 0 | 0 | starts the main instance's first run, of loss 0 (Spartan's τ stays fresh by its own grinding) | B (J13.1) |
+| M block | every site of items 6–8 | main transcript | **on the M lane**: stage, role, loss, degree, grinding and freshness unchanged; τ_M, the lane's first site, is fresh by its own positive grinding | as before | as before | the M block's runs, on the lane | B (J13.2) |
+| M lane digest | δ_M (4), M lane | — | **new** with an M table: 4 elements, right after the M block's last site | 0 | 0 | with the row merge (ℓ ≤ n − 3 with a pair table) fresh after the merge's final values, alone (loss 0); otherwise in DL-M2's last κ run, whose loss is unchanged | B (J13.1) |
+| DL-B + M Router | γ (the first site) | in DL-A's last κ run (loss 7, gate 3) | **fresh** with an M table: δ′_M, 4 words, is received before it (`message_words` = 4) | 1 | 0 | alone: loss 1, gate 0, exactly 2^-128, like every fresh batching γ of grind 0 (Trees A, Trees M, register); DL-A's last κ run goes from loss 7 to 6 at gate 3 | B (J13.2) |
 | PCS | slot binding (J10.3) | — | Akita: none. WHIR: one **"precommitment OOD" site per precommitted slot** (z from a transcript instance of its own, session `magnetar/jolt/precommitment/1`, domain `magnetar/pcs/binary-whir/precommitment-ood`, over (I_S, root), I_S J10.3's slot-local precommitment domain, without the slot id; ã in the encoding; proved in the opening as ring-switch claim 2), and the trace's commit-time OOD sample. flock slim/fast: one **"precommitment OOD" site per precommitted slot** (two K points from one RO output of a session-`magnetar/jolt/precommitment/1` transcript over (I_S, the whole cap), I_S = `magnetar/pcs/flock/precommitted-slot-v2` over backend, profile, role, size, row descriptor; 32 B of answers in the encoding; a union over RO queries, ≤ 2^-235.8 per query), and D1's samples for the trace; flock P-UD: none | per backend (each OOD term at the slot's row) | per the backend's plan | the commitment itself (precommitments: the RO over the commitment); right after the commitment (per-proof) | B (J10), J7 |
 | PCS | the openings | one Akita opening | **one per slot under every backend** (J10.4), each with its row's sites from the backend's table; a batched multi-slot opening is NotAdmitted (J10.4) | per backend | per plan | Akita: each opening absorbs its instance descriptor first; WHIR, flock: no separate descriptor, the row, commitment and claim are already absorbed (J10.4); each opening starts with its ring-switch message (flock: after its two fixed labels) | B (J10) |
 
@@ -156,6 +196,20 @@ one squeeze run of loss n + 1, and **ρ_z grinds ⌈log2(n + 1)⌉ bits** (one m
 two). Likewise (r_f, r_o) and then the Val β: one run of loss v + 7, so **(r_f, r_o) grinds ⌈log2(v + 7)⌉ bits**. These
 are this section's rules for J6.5 (the first site of a run grinds for the run's total loss, as a definition layer's
 last κ does).
+
+**The M lane's sites (normative for J13.1, J13.2).** With an M table the frontend's sites keep their serial position
+and each names its instance: σ_M first (main), the M block at its place between the load Router and the store (M
+lane), δ_M right after the M block's last site (M lane), and DL-B's first γ fresh (main). Squeeze runs are formed per
+instance: the first site of an instance starts a run whatever its freshness, and a run never crosses instances. The
+main instance's runs are today's minus the M block's, plus σ_M's run and DL-B's γ split off DL-A's last κ run; the
+lane's are the M block's, plus δ_M's run with the row merge. So every census case with an M table (ℓ ≠ 0: 19 of the 35)
+gains 2 sites and 2 runs, or 3 with the row merge, and keeps ΣL; σ_M and δ_M have loss 0, so they add no error and no
+grinding, and a run of loss 0 has no rate (`null` in the data). For example, point 1 at n = 20 with the full set has
+183 sites and 1385 runs (main 1039, lane 346), and design C at n = 20 with the full set has 231 sites and 1601 runs
+(main 1101, lane 500). Every run stays within 2^-128 per query; the worst stays exactly 2^-128 (DL-A's last κ run and
+DL-B's γ run change individually). Without an M table nothing changes. The single-copy interactive error
+L_K/2^128 + L_Fp/p + Σκ₀ is unchanged (ΣL·2^-128 + κ₀ is its reporting shorthand); the fork/join term κ_bind (J13.1)
+is reported apart.
 
 **Trees A, the RAM group (normative for J6.5).** The group has D = 32 and two trees on the same
 ordered bit columns (ramaddr bits 0..L − 1): RAM Twist's merged RA at ρ = r_k and the final-RAM RA at ρ = (r_f ‖ c).
@@ -204,7 +258,9 @@ bits: rate exactly 2^-128 or 2^-128 · 3/4. Every batching coefficient (α, γ, 
 run or in a run whose gate covers the run's total (the tree σ-γ runs: loss 2, gate 1, σ's bit; ρ_z-γ: loss n + 1, gate
 ⌈log2(n + 1)⌉; (r_f, r_o)-β: loss v + 7, gate ⌈log2(v + 7)⌉). The point sites (ρ_z, the final-RAM point) are multilinear identity tests with loss equal to their
 coordinate count and ⌈log2⌉ of it in grinding. No new kind of site is added: every row of the table is an existing
-kind of fiat-shamir.md with its existing rule; J13.4's ledger checks each exactly.
+kind of fiat-shamir.md with its existing rule; J13.4's ledger checks each exactly. The M lane's σ_M and δ_M test
+nothing (loss 0, no grinding, no rate): what binds the lane to the main transcript is the fork/join lemma's κ_bind
+(J13.1), not a site.
 
 **ΣL (Jolt).** For a configuration (n, ℓ, ℓ′, ℓ_g, P, w_f, L, n_P, n_T, v, d_U), with n_P and n_T the slots' logical
 sizes, ℓ_g the single table's general-row prefix (J10.2; ℓ_g = ℓ is the full table) and d_U the declared
@@ -235,7 +291,12 @@ recorder and the comparison's fault detection. It also records the implemented v
 data (J16): `prover::frontend::verify` under a `Recorder` on an honest frontend proof built to the case's exact
 configuration (`prover::testkit::census`), then `prover::sites::{compare, check_runs}`; each recording matches its
 own case and no other, except that a case without an M table also matches the P = 0 case that differs from it only
-in P (J13.2). The cases recorded, each for P = 0 and the full set: the full-program shape at n ∈ {17, 20};
+in P (J13.2). With an M table the verifier draws on two instances: the census records both (`frontend::verify_with`, a
+`Recorder` around the main transcript and one around the lane's, finished at the join), compares and run-checks each
+against the case's sites of that instance (`Case::sites_of`), and requires the instances' runs to number the case's;
+"no other case" compares the recording as a pair, lane presence included. The words received before DL-B's first γ
+are checked exactly (`message_words` = 4: δ′_M), which certifies the join's width. The cases recorded, each for P = 0
+and the full set: the full-program shape at n ∈ {17, 20};
 both committed shapes with trusted advice at n ∈ {17, 20, 22, 24} (the n ∈ {22, 24} tests are ignored by default:
 T = 2^22, 2^24); the committed shape without trusted advice at n = 20; design C, whose proof uses the pair table
 at ℓ′ = 9 as the case defines it; the full set without an M table at n ∈ {17, 20}, proved from a run without M
@@ -265,14 +326,17 @@ Throughout: A's sites at v = 1 and the default BitZ rule (recorded in each case 
 mode and the trusted-advice flag). Design C's own sites are the RV64IMAC protocol's verbatim, which the ledger asserts
 with and without A's sites (J13.4: grid (b), and grid (c) at ℓ′ ∈ {L_MIN, n}); other BitZ profiles change only the M
 stages' sites, which are the RV64IMAC protocol's verbatim and which its census covers. Each case lists its sites in
-transcript order,
+serial stage order,
 and the census compares every field:
 - stage, role, challenge set, element count;
 - multiplicity (rounds), loss per round, degree, grind bits;
 - `fresh`: whether a prover message or PoW nonce is absorbed before each round (the absorb boundary);
-- the squeeze runs it belongs to.
-Each case also lists its runs (gate bits, loss, rate), so the census checks the transcript's absorb/squeeze
-structure, not only the totals. For any other configuration the normative data is `ledger_jolt.py`'s
+- `transcript`: the instance it is drawn on (`main`, or `m lane` for the M block and δ_M);
+- `message_words`, where the ledger fixes the words received before a site that is not a round (only DL-B's first γ
+  with an M table: 4);
+- the squeeze runs it belongs to, as global indices into the case's runs (the main instance's first, then the lane's).
+Each case also lists its runs (gate bits, loss, challenge set, instance, rate; the rate is `null` exactly at loss 0), so
+the census checks the transcript's absorb/squeeze structure, not only the totals. For any other configuration the normative data is `ledger_jolt.py`'s
 `frontend_sites` with that configuration's parameters (n, ℓ, P, ℓ′, ℓ_g, w_f, L, the slots, U, the BitZ rule, A's
 registry) at the spec's commit. At these shapes the census also checks the claims' order
 against "claim_lists": the producing stage of the claim behind each γ, α and V_i index.
@@ -286,15 +350,24 @@ against "claim_lists": the producing stage of the claim behind each γ, α and V
   J10.2 layout, without PI), L with the RAM group's two trees, the per-slot Mosaics over the logical slot sizes, and
   (with `registry`) A's sites of J6.5 and J8.4 and the Jolt claim counts of J13.3 (`mosaic_cpu`, DL-A's 1 + L + 2,
   Shout's count, the slot lists, in production order: "claim_lists");
+- forms the squeeze runs **per transcript instance** (main first, then the M lane; a run never crosses instances, and
+  an instance's first site starts a run), with `rate_log2` null for a run of loss 0 and maxima over the finite rates;
+- asserts the M lane's structure before any comparison (J13.3): with an M table exactly one σ_M site (main, first) and
+  one δ_M site (the lane, right after the M block, fresh exactly after the row merge), the lane holding exactly the M
+  block and δ_M, and `message_words` = 4 on DL-B's first γ, which is fresh, and nowhere else; without an M table none
+  of these and every site on main. The comparisons below take the **serial projection**: σ_M and δ_M dropped,
+  `transcript` and `message_words` stripped;
 - asserts that **part B's sites** of Jolt at the RV64IMAC protocol's table size (w_f = 15, w_pc = 16, full-program
   mode, L = 20) with the full table (ℓ_g = ℓ) differ from the RV64IMAC protocol's in exactly two sites (Shout's address
-  rounds 16 → 15 and Mosaic's α, one Shout leaf fewer): ΣL − 2; with a shorter general-row prefix (ℓ_g = 6 < ℓ) also
+  rounds 16 → 15 and Mosaic's α, one Shout leaf fewer), plus, with an M table, the lane's two sites and DL-B's first γ, which
+  differs in freshness only: ΣL − 2; with a shorter general-row prefix (ℓ_g = 6 < ℓ) also
   in Mosaic's rounds whenever n_G drops (by at most one: one degree-2 round, ΣL − 2 more; −4 in all for the ℓ_g = 6
   census case, n = 17, ℓ = 14), asserted for 9 ≤ n ≤ 32 and every ℓ; with A's mandatory sites (the register Twist's seventh round, ρ_z, the final-RAM
   point), Jolt at that table is the RV64IMAC protocol's ΣL **+ n + v + 6** (asserted for 9 ≤ n ≤ 32 and
   v ∈ {1, 4, 12});
 - asserts, site for site, that outside the changed sites Jolt is the RV64IMAC protocol (stage, role, loss, grinding,
-  elements, freshness, field), and that every M and BitZ site is the RV64IMAC protocol's verbatim, for P = 0, every operation-set class and every
+  elements, freshness, field; DL-B's first γ differing in freshness only, false → true, with an M table), and that every
+  M and BitZ site is the RV64IMAC protocol's verbatim apart from its instance, for P = 0, every operation-set class and every
   ℓ, design C for the first mask with MUL and MULHU of each pair-capable operation-set class (0x0009, 0x0029,
   0x0049): every ℓ ∈ [L_MIN, n − 1] and every ℓ′ ∈ [L_MIN, n], 9 ≤ n ≤ 32, w_f ∈ {15, 21, 29}, full-program and committed modes,
   with and without the trusted-advice slot; so ledger_rv64imac.py's profile-range check (every admitted r₁ with the t rule,
@@ -311,16 +384,20 @@ against "claim_lists": the producing stage of the claim behind each γ, α and V
   ℓ_g only through n_G, the placement is gap-free so G's used length grows with ℓ_g, and the two ends differ by
   320·(2^ℓ − 2^6) < 160·2^n bits against at least 232·2^n bits of CPU components, so every intermediate n_G is an
   end's (asserted per configuration, each intermediate ℓ_g's n_G checked too; at ℓ_g = ℓ the layout is the full
-  table's, asserted): **330,801 configurations (7,497 with A's sites), 590,096,660 squeeze runs, the worst at exactly
+  table's, asserted): **330,801 configurations (7,497 with A's sites), 590,858,354 squeeze runs, the worst at exactly
   2^-128.00** (`ledger-jolt.json` "grid");
-- asserts the closed forms (J13.3) for every configuration it checks, the multi-site run counts (the RV64IMAC
-  protocol's + 1 when D_S = 32, + 2 with A's sites: the (ρ_z, γ) and ((r_f, r_o), β) runs), and the layout (J10.2);
+- asserts the closed forms (J13.3) for every configuration it checks (ΣL and the grinding count unchanged by the M lane),
+  the multi-site run counts (the RV64IMAC protocol's + 1 when D_S = 32, + 2 with A's sites: the (ρ_z, γ) and
+  ((r_f, r_o), β) runs; with an M table − 1, DL-B's γ leaving DL-A's last κ run, and + 1 more without the row merge,
+  δ_M joining DL-M2's last κ run), and the layout (J10.2);
 - combines the frontend (its per-slot Mosaics over the logical sizes) with Akita's per-row PCS figures for every slot
   (every slot on its raised row, J10.5: the trace's PCS row is max(n_G − 7, 18), its Mosaic logical) for the two
   shapes above at 22 ≤ n ≤ 30 (`ledger-jolt.json` "shapes", `gen-jolt-totals.tex`);
 - writes the census data (J13.3): `ledger-jolt-census.json`, 35 cases with
-  every site and squeeze run, each run asserted within target and the sites' ΣL equal to the case's; its sha256 and a
-  per-case summary in `ledger-jolt.json` "census";
+  every site and squeeze run, each run asserted within target and the sites' ΣL equal to the case's; the writer forms
+  the runs itself, per instance with global indices (the main instance's runs first, then the lane's), cross-checks
+  them against `ledger_bitz.runs`, and asserts `message_words` on DL-B's first γ in every case with an M table; its
+  sha256 and a per-case summary in `ledger-jolt.json` "census";
 - **imports and re-checks the hash backends' certified rows** (J10.5): WHIR's per-row site exports
   (rows 2^15..2^32, both rates) and flock's per-row exports for per-proof and
   precommitted slots with their squeeze runs (rows 2^15..2^31,

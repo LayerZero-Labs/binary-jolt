@@ -105,7 +105,7 @@ pub mod tag {
 /// is in **production order**). Each stage takes the claims of the segments it owns from the pool and pushes what it
 /// produces, tagged with its name, so a stage's merge never edits the orchestrator, and the census can compare each
 /// list with the Jolt claim manifest (`super::circuit::ClaimManifest`).
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Pool {
     /// Claims on G's committed components, for Mosaic, with their producing stage.
     committed: Vec<(&'static str, Claim)>,
@@ -129,6 +129,31 @@ impl Pool {
         self.addr.extend(out.addr.into_iter().map(|a| (stage, a)));
         self.slots.program.extend(out.slots.program);
         self.slots.trusted.extend(out.slots.trusted);
+    }
+
+    /// Inserts the M lane's pool (J13.2: the M block on a transcript instance of its own, run beside the main chain)
+    /// where the serial stage order puts its claims: the lane's committed and virtual claims, each list in its order,
+    /// before the first entry of the same list whose producer comes after `stage` in [`tag::ORDER`]. The result is,
+    /// entry for entry, the pool of the inline schedule, whose lane pushes straight into this pool: every list is in
+    /// production order, [`Pool::take`] keeps the survivors in order, and no stage between the fork and the join takes
+    /// a claim of the lane's segments. Rejects a lane with address or slot claims (the M block makes none) or with a
+    /// claim of another producer than `stage`.
+    pub fn splice(&mut self, stage: &'static str, lane: Pool) -> Result<()> {
+        let rank = |t: &str| tag::ORDER.iter().position(|&o| o == t);
+        let at = rank(stage).ok_or(Error::Reject("a lane spliced at an unknown stage"))?;
+        if !lane.addr.is_empty() || lane.slots != SlotClaims::default() {
+            return Err(Error::Reject("a lane with address or slot claims"));
+        }
+        if lane.committed.iter().chain(&lane.virt).any(|(t, _)| *t != stage) {
+            return Err(Error::Reject("a lane claim of another producer"));
+        }
+        let insert = |list: &mut Vec<(&'static str, Claim)>, from: Vec<(&'static str, Claim)>| {
+            let pos = list.iter().position(|(t, _)| rank(t).is_some_and(|r| r > at)).unwrap_or(list.len());
+            list.splice(pos..pos, from);
+        };
+        insert(&mut self.committed, lane.committed);
+        insert(&mut self.virt, lane.virt);
+        Ok(())
     }
 
     /// Removes and returns every virtual claim on one of `segs`, in production order, with its producer.
@@ -167,6 +192,12 @@ impl Pool {
     /// The committed claims so far, in production order.
     pub fn committed(&self) -> &[(&'static str, Claim)] {
         &self.committed
+    }
+
+    /// The virtual claims waiting for their owner stage, in production order (read by the WHIR-built frontend tests).
+    #[cfg(all(test, feature = "pcs-whir"))]
+    pub(crate) fn virtual_claims(&self) -> &[(&'static str, Claim)] {
+        &self.virt
     }
 
     /// Mosaic's input: the committed claims and the slot claims; rejects if a virtual or an address claim is left.
@@ -222,4 +253,107 @@ pub struct WitnessJ<'a> {
     pub program: &'a ProgramWitness,
     /// G's packed bits and the precommitted slots' bits, as committed.
     pub slots: &'a SlotWitness,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::zkvm::columns::Component;
+
+    fn claim(poly: Poly, x: u128) -> Claim {
+        Claim { poly, point: vec![K::from_raw(x)], value: K::from_raw(x + 1) }
+    }
+
+    fn virt(seg: Segment, x: u128) -> Claim {
+        claim(Poly::Virtual(seg), x)
+    }
+
+    fn committed(c: Component, x: u128) -> Claim {
+        claim(Poly::Committed(c), x)
+    }
+
+    fn out(claims: Vec<Claim>) -> Claims {
+        Claims { claims, ..Claims::default() }
+    }
+
+    /// The M block's output: committed and virtual claims, interleaved.
+    fn m_block() -> Claims {
+        out(vec![committed(Component::MQ, 40), virt(Segment::MX, 41), virt(Segment::MP, 42), committed(Component::MQ, 43), virt(Segment::MA, 44)])
+    }
+
+    /// The stages from Spartan to DL-B's intake on `pool`, with the takes of CPU segments between them: the M block at
+    /// its serial place when `lane` is `None`, else into `lane`'s own pool, spliced in at the join. Returns what each
+    /// take removed, then DL-B's take of every segment left.
+    fn stages(pool: &mut Pool, lane: Option<Pool>) -> Vec<Vec<(&'static str, Claim)>> {
+        let mut taken = Vec::new();
+        pool.push(tag::SPARTAN, out(vec![committed(Component::Rest0, 1), virt(Segment::Rv1, 2), virt(Segment::Mcov, 3)]));
+        pool.push(tag::NEXT, out(vec![virt(Segment::NextPc, 4), committed(Component::Pc, 5)]));
+        pool.push(tag::ROUTERS, out(vec![virt(Segment::RamRv, 6), virt(Segment::Wv, 7)]));
+        if lane.is_none() {
+            pool.push(tag::MBLOCK, m_block());
+        }
+        pool.push(tag::STORE, out(vec![virt(Segment::RamRv, 8), committed(Component::IncRam, 9)]));
+        taken.push(pool.take_exact(Segment::RamRv, &[tag::ROUTERS, tag::STORE]).unwrap().into_iter().map(|c| (tag::RAM, c)).collect());
+        pool.push(tag::RAM, out(vec![committed(Component::IncRam, 10), virt(Segment::Rv1, 11)]));
+        taken.push(vec![(tag::NEXT, pool.take_one(Segment::NextPc).unwrap())]);
+        pool.push(tag::TREES_A, out(vec![virt(Segment::Xa, 12)]));
+        taken.push(pool.take(&[Segment::Xa]));
+        pool.push(tag::DL_A, out(vec![committed(Component::Rest1, 13), virt(Segment::Rv2, 14)]));
+        if let Some(lane) = lane {
+            pool.splice(tag::MBLOCK, lane).unwrap();
+        }
+        taken.push(pool.take(&[Segment::Rv1, Segment::Rv2, Segment::Wv, Segment::Mcov, Segment::MX, Segment::MP, Segment::MA]));
+        taken
+    }
+
+    /// Spec test 1's unit part: the lane's pool spliced in at the join gives, entry for entry, the pool and the takes of
+    /// the serial push sequence with interleaved takes of CPU segments.
+    #[test]
+    fn splice_equals_the_serial_pushes() {
+        let mut serial = Pool::default();
+        let serial_taken = stages(&mut serial, None);
+        let mut lane = Pool::default();
+        lane.push(tag::MBLOCK, m_block());
+        let mut spliced = Pool::default();
+        let spliced_taken = stages(&mut spliced, Some(lane));
+        assert_eq!(spliced_taken, serial_taken);
+        assert_eq!(spliced, serial);
+        let producers: Vec<&str> = serial_taken.last().unwrap().iter().map(|(t, _)| *t).collect();
+        assert_eq!(producers, [tag::SPARTAN, tag::SPARTAN, tag::ROUTERS, tag::MBLOCK, tag::MBLOCK, tag::MBLOCK, tag::RAM, tag::DL_A]);
+        let committed: Vec<u128> = serial.committed().iter().map(|(_, c)| c.point[0].to_raw()).collect();
+        assert_eq!(committed, [1, 5, 40, 43, 9, 10, 13]);
+    }
+
+    /// A lane with an address or a slot claim, a claim of another producer, or an unknown stage is refused; a lane
+    /// spliced after every entry's producer goes last.
+    #[test]
+    fn splice_refusals() {
+        let lane_with = |f: &dyn Fn(&mut Pool)| {
+            let mut lane = Pool::default();
+            lane.push(tag::MBLOCK, m_block());
+            f(&mut lane);
+            lane
+        };
+        let addr = EqAddrClaim { bits: vec![0], rho: vec![K::from_raw(1)], point: vec![], value: K::from_raw(2) };
+        let slot = SlotClaim { poly: SlotPoly::TrustedAdvice, point: vec![], value: K::from_raw(3) };
+        let cases = [
+            ("an address claim", lane_with(&|l| l.push(tag::MBLOCK, Claims { addr: vec![addr.clone()], ..Claims::default() })), tag::MBLOCK),
+            ("a slot claim", lane_with(&|l| l.push(tag::MBLOCK, Claims { slots: SlotClaims { trusted: vec![slot.clone()], ..SlotClaims::default() }, ..Claims::default() })), tag::MBLOCK),
+            ("another producer's claim", lane_with(&|l| l.push(tag::STORE, out(vec![virt(Segment::Wv, 50)]))), tag::MBLOCK),
+            ("an unknown stage", lane_with(&|_| ()), "m lane"),
+        ];
+        for (what, lane, stage) in cases {
+            let mut pool = Pool::default();
+            assert!(pool.splice(stage, lane).is_err(), "{what} is spliced");
+        }
+        let mut pool = Pool::default();
+        pool.push(tag::SPARTAN, out(vec![virt(Segment::Rv1, 1), committed(Component::Rest0, 2)]));
+        let mut lane = Pool::default();
+        lane.push(tag::MBLOCK, m_block());
+        pool.splice(tag::MBLOCK, lane).unwrap();
+        let mut serial = Pool::default();
+        serial.push(tag::SPARTAN, out(vec![virt(Segment::Rv1, 1), committed(Component::Rest0, 2)]));
+        serial.push(tag::MBLOCK, m_block());
+        assert_eq!(pool, serial);
+    }
 }

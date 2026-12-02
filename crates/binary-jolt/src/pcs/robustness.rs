@@ -1,6 +1,7 @@
 //! The verifier on malformed proofs: every registered backend's end-to-end verifier ([`e2e::verify_unadmitted`]) must reject a
 //! mutated proof with an error, never a panic. The mutations start from an honest proof of the Fibonacci guest
-//! and cover each region of the NARG string (the commitment, the frontend, the opening):
+//! and cover each region of the proof (the M lane's section when the proof has one, then the main NARG string's
+//! commitment, frontend and opening):
 //!
 //! - truncations, and bytes appended;
 //! - one flipped bit at sampled positions, dense in the opening, whose hints are read against the absorbed data and
@@ -49,9 +50,10 @@ fn length_words(narg: &[u8], range: std::ops::Range<usize>) -> Vec<usize> {
 
 fn cases(narg: &[u8], sizes: &Sizes) -> Vec<Case> {
     let len = narg.len();
-    let commitment = 0..sizes.commitment;
-    let frontend = sizes.commitment..sizes.commitment + sizes.frontend;
-    let opening = sizes.commitment + sizes.frontend..len;
+    let m_lane = 0..sizes.m_lane;
+    let commitment = sizes.m_lane..sizes.m_lane + sizes.commitment;
+    let frontend = commitment.end..commitment.end + sizes.frontend;
+    let opening = frontend.end..len;
     let mut out = vec![
         Case { what: "empty".into(), narg: Vec::new() },
         Case { what: "zeros".into(), narg: vec![0; len] },
@@ -60,6 +62,8 @@ fn cases(narg: &[u8], sizes: &Sizes) -> Vec<Case> {
         Case { what: "4 KiB appended".into(), narg: [narg, &[0x5au8; 4096][..]].concat() },
     ];
     let mut cut: Vec<usize> = spread(0..len, 48);
+    cut.extend(spread(m_lane.clone(), 16));
+    cut.extend(m_lane.end.saturating_sub(8)..commitment.start + 8.min(commitment.len()));
     cut.extend(opening.start..opening.start + 64.min(opening.len()));
     cut.extend(len.saturating_sub(64)..len);
     cut.sort();
@@ -67,7 +71,8 @@ fn cases(narg: &[u8], sizes: &Sizes) -> Vec<Case> {
     for at in cut {
         out.push(Case { what: format!("truncated at {at}"), narg: narg[..at].to_vec() });
     }
-    let mut flips = spread(commitment.clone(), 64);
+    let mut flips = spread(m_lane.clone(), 64);
+    flips.extend(spread(commitment.clone(), 64));
     flips.extend(spread(frontend, 96));
     flips.extend(spread(opening.clone(), 512));
     for (k, at) in flips.into_iter().enumerate() {
@@ -75,7 +80,8 @@ fn cases(narg: &[u8], sizes: &Sizes) -> Vec<Case> {
         bad[at] ^= 1 << (k % 8);
         out.push(Case { what: format!("bit {} of byte {at} flipped", k % 8), narg: bad });
     }
-    let mut words = length_words(narg, commitment.start..commitment.start + 8.min(commitment.len()));
+    let mut words = length_words(narg, m_lane.start..m_lane.start + 8.min(m_lane.len()));
+    words.extend(length_words(narg, commitment.start..commitment.start + 8.min(commitment.len())));
     let in_opening = length_words(narg, opening);
     // At most 128 of the opening's words, spread over it (every BytesMsg prefix is one; the rest are rare in random bytes).
     let step = in_opening.len().div_ceil(128).max(1);

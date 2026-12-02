@@ -37,6 +37,17 @@ The PCS opening runs on the caller's transcript (Akita's \texttt{binary-source-o
 caller transcript and one grinding-plan cursor''), so PCS addresses extend the whole frontend
 prefix.
 
+\paragraph{Two instances: the M lane.} With an M table the Jolt frontend draws on two transcript
+instances (J13.1): the main transcript, and the M lane, seeded by a 64-byte squeeze $\sigma$ of the main
+transcript after the commitment (the fork) and ending with a 64-byte digest $\delta$ that the main
+transcript receives before DL-B (the join). A physical lane address carries only $\sigma$, and a
+physical main address after the join only $\delta'$. The logical addresses of Definition~\ref{def:logical}
+name the whole history instead: a lane address is $(f,\lambda)$, the fork address $f$ (the main prefix
+through the fork) with the lane's own prefix $\lambda$; a post-join address is $(p,\Lambda,s)$, the main
+prefix $p$ up to the join, the whole lane transcript $\Lambda$ and the main suffix $s$. Squeeze runs are
+formed per instance and never cross one. Lemma~\ref{lem:fork-join} moves the run to these addresses and
+charges the move once, $\kappa_{\rm bind}\le3(Q_A+R)^2/2^{512}$; without an M table $\kappa_{\rm bind}=0$.
+
 \paragraph{Loss, grinding and per-query rate.}
 A site $s$ has an \emph{interactive loss} $\delta_s\ge1$: an upper bound on the measure, times
 $|\mathcal C_s|$, of the set of challenges on which a fixed false claim can become true (the
@@ -55,10 +66,12 @@ it is one more than over $\K$ for every power-of-two loss because $P<2^{128}$. T
 grinding probe, retried nonce and restarted attempt included) and a verifier completion of
 $R$ queries, at most
 \begin{equation}\label{eq:typed}
- \kappa\le\E\Bigl[\sum_{a\in\text{original first-touch support}}\rho_a\Bigr]
- \le(Q_A+R)\max_a\rho_a .
+ \kappa\le\E\Bigl[\sum_{a\in\text{original first-touch support}}\rho_a\Bigr]+\kappa_{\rm bind}
+ \le(Q_A+R)\max_a\rho_a+\kappa_{\rm bind} ,
 \end{equation}
-This is item~(i) of the security target. Hash queries are counted in $Q_A$; the digest terms
+with the sum over logical addresses and $\kappa_{\rm bind}$ the fork/join term of Lemma~\ref{lem:fork-join}
+($0$ without an M lane), a typed term of its own: at most $3(Q_A+R)/2^{512}$ per query, within $2^{-128}$ while
+$Q_A+R\le2^{382}$. This is item~(i) of the security target. Hash queries are counted in $Q_A$; the digest terms
 $\varepsilon_{\rm hash}$ of Theorem~\ref{thm:pcs} add at most $(Q_h+V)/2^{256}$ per hash query,
 which stays within $2^{-128}$ only while $Q_h+V\le2^{128}$. It is a per-query rate, not an aggregate
 interactive bound; the single-copy interactive error $\sum_s\delta_s/|\mathcal C_s|$, which

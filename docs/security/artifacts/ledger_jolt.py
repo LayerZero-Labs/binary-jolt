@@ -115,6 +115,139 @@ def tree_loss(d_log, n):
     return 3 * (d_log * n + d_log * (d_log - 1) // 2) + 2 * d_log
 
 
+# J13.1, J13.2: the M lane. With an M table (l != 0 here, mtable::NO_TABLE in the code) the M block runs on a transcript
+# instance of its own. The main transcript squeezes sigma_M first (the fork), the lane runs the M block and squeezes its
+# digest delta_M, and the main transcript receives delta_M right before DL-B's first gamma (the join). Sites keep their
+# serial position; each carries its instance ("transcript"), and runs are formed per instance (ledger_bitz.runs).
+MBLOCK_STAGES = ("M-Spartan", "M product", "M pairs", "DL-M1", "DL-M2", "M16 single-table row merge")
+M_LANE_FORK = ("M lane fork", "sigma_M (4)")
+M_LANE_DIGEST = ("M lane digest", "delta_M (4)")
+M_LANE_WORDS = 4                  # sigma_M and delta_M: 4 K elements each; delta_M is sent on main before DL-B's gamma
+# A layer's last kappa grinds for its run with the next stage's gamma (ledger_rv64m.kappa_sites, which labels it so).
+# The lane ends two such runs early, and their labels say so; the loss, grinding and freshness stay the serial ones.
+SERIAL_LAST_KAPPA = " (last; run with the next gamma: {})"
+LANE_LAST_KAPPA = {
+    "DL-A broadcast": " (last; run alone, delta_M is received before the next gamma: {})",
+    "DL-M2": " (last; run with delta_M: {})",
+}
+
+
+def has_m_lane(l):
+    """A proof has an M lane iff it has an M table (J13.1)."""
+    return l != 0
+
+
+def lane_label(site):
+    """A last kappa whose run the lane ends (LANE_LAST_KAPPA): DL-A's runs alone, DL-B's first gamma being fresh after
+    the join; DL-M2's, without the row merge, runs with delta_M (loss 0). The number is the run's loss."""
+    serial_text = SERIAL_LAST_KAPPA.format(site["loss"] + 1)
+    assert site["role"].startswith("kappa") and site["role"].endswith(serial_text), site
+    return dict(site, role=site["role"][:-len(serial_text)] + LANE_LAST_KAPPA[site["stage"]].format(site["loss"]))
+
+
+def is_lane_label(site):
+    text = LANE_LAST_KAPPA.get(site["stage"])
+    return text is not None and site["role"].endswith(text.format(site["loss"]))
+
+
+def serial_label(site):
+    """lane_label's inverse: the serial ledger's label."""
+    if not is_lane_label(site):
+        return site
+    lane_text = LANE_LAST_KAPPA[site["stage"]].format(site["loss"])
+    return dict(site, role=site["role"][:-len(lane_text)] + SERIAL_LAST_KAPPA.format(site["loss"] + 1))
+
+
+def row_merge(n, l, lp):
+    """ledger_bitz.frontend_sites: the single table's row merge runs with a pair table while l <= n - 3 (M16.3)."""
+    return bool(lp) and l + 3 <= n
+
+
+def m_lane(lg, l):
+    """Every site on its transcript instance; with an M table:
+    - sigma_M first on main: loss 0, not fresh (a label is not a message, and the census frame starts at the
+      frontend), so it starts the main instance's first run;
+    - the M block's sites on the lane, at their serial place;
+    - delta_M right after the M block's last site: loss 0, fresh iff the lane's last stage receives after its last
+      draw (the row merge's k values at r*); after DL-M2's last kappa nothing is sent, so delta_M joins its run;
+    - DL-B's first gamma fresh: delta_M, 4 words, is received before it on main ("message_words");
+    - the last kappas whose runs this ends relabelled (lane_label): DL-A's, and DL-M2's without the row merge."""
+    sites = [dict(s, transcript=bitz.MAIN) for s in lg.sites]
+    if not has_m_lane(l):
+        lg.sites = sites
+        return lg
+    at = [i for i, s in enumerate(sites) if s["stage"].startswith(MBLOCK_STAGES)]
+    assert at and at == list(range(at[0], at[-1] + 1)), "the M block's sites are contiguous"
+    assert sites[at[0] - 1]["stage"] == "5.4 load Router" and sites[at[-1] + 1]["stage"] == "5.5 store", at
+    for i in at:
+        sites[i]["transcript"] = bitz.M_LANE
+    last = sites[at[-1]]
+    merged = last["stage"].startswith("M16")
+    assert merged or (last["stage"] == "DL-M2" and last["role"].startswith("kappa")), last
+    two = bitz.Ledger()
+    two.add(*M_LANE_FORK, 0, m=M_LANE_WORDS, b=0, fresh=False,
+            note="the fork: the main transcript's first squeeze, after the commitment (J13.1 item 3a); the lane's seed")
+    two.add(*M_LANE_DIGEST, 0, m=M_LANE_WORDS, b=0, fresh=merged,
+            note="the lane's digest, after its last message; sent on main before DL-B's gamma (the join)")
+    fork, digest = dict(two.sites[0], transcript=bitz.MAIN), dict(two.sites[1], transcript=bitz.M_LANE)
+    dl_b = next(i for i, s in enumerate(sites) if s["stage"].startswith("DL-B"))
+    g = sites[dl_b]
+    assert g["role"].startswith("gamma") and not g["fresh"] and g["loss"] == 1 and g["grind_bits"] == 0, g
+    sites[dl_b] = dict(g, fresh=True, message_words=M_LANE_WORDS)
+    sites[dl_b - 1] = lane_label(sites[dl_b - 1])
+    if not merged:
+        sites[at[-1]] = lane_label(last)
+    lg.sites = [fork] + sites[:at[-1] + 1] + [digest] + sites[at[-1] + 1:]
+    return lg
+
+
+def lane_gamma(sites, n, l, lp):
+    """The M lane's structure, asserted before any projection: one fork and one digest site with an M table, none
+    without; every site on the lane iff it is the M block's or the digest; the digest right after the M block, fresh
+    iff the row merge ran; message_words = 4 on exactly DL-B's first gamma, which is fresh, and nowhere else; the lane's
+    labels (lane_label) on exactly DL-A's last kappa, right before that gamma, and without the row merge DL-M2's, right
+    before delta_M. Returns that gamma's index (None without an M table)."""
+    key = lambda s: (s["stage"], s["role"])  # noqa: E731
+    forks = [i for i, s in enumerate(sites) if key(s) == M_LANE_FORK]
+    digests = [i for i, s in enumerate(sites) if key(s) == M_LANE_DIGEST]
+    worded = [i for i, s in enumerate(sites) if "message_words" in s]
+    labelled = [i for i, s in enumerate(sites) if is_lane_label(s)]
+    if not has_m_lane(l):
+        assert not forks and not digests and not worded and not labelled, (n, l)
+        assert all(s["transcript"] == bitz.MAIN for s in sites), (n, l)
+        return None
+    assert forks == [0] and len(digests) == 1, (n, l, forks, digests)
+    lane = [i for i, s in enumerate(sites) if s["stage"].startswith(MBLOCK_STAGES)] + digests
+    assert [i for i, s in enumerate(sites) if s["transcript"] == bitz.M_LANE] == lane, (n, l)
+    assert all(sites[i]["transcript"] == bitz.MAIN for i in range(len(sites)) if i not in lane), (n, l)
+    d = sites[digests[0]]
+    assert digests[0] == lane[-2] + 1 and d["fresh"] == row_merge(n, l, lp) and d["loss"] == 0, (n, l, lp, d)
+    f = sites[0]
+    assert (f["fresh"], f["loss"], f["grind_bits"], f["elements"]) == (False, 0, 0, M_LANE_WORDS), f
+    dl_b = next(i for i, s in enumerate(sites) if s["stage"].startswith("DL-B"))
+    assert worded == [dl_b], (n, l, worded, dl_b)
+    g = sites[dl_b]
+    assert g["role"].startswith("gamma") and g["fresh"] and g["message_words"] == M_LANE_WORDS, g
+    assert sites[dl_b - 1]["stage"] == "DL-A broadcast", sites[dl_b - 1]
+    assert labelled == ([] if row_merge(n, l, lp) else [lane[-2]]) + [dl_b - 1], (n, l, lp, labelled)
+    return dl_b
+
+
+def serial(sites, n, l, lp):
+    """The serial projection the RV64IMAC comparisons take (after lane_gamma's assertions): sigma_M and delta_M
+    dropped, "transcript" and "message_words" stripped, the serial labels back (serial_label). Returns the projected sites and DL-B's first gamma among them
+    (None without an M table)."""
+    g = lane_gamma(sites, n, l, lp)
+    out, gamma = [], None
+    for i, s in enumerate(sites):
+        if (s["stage"], s["role"]) in (M_LANE_FORK, M_LANE_DIGEST):
+            continue
+        out.append(serial_label({k: v for k, v in s.items() if k not in ("transcript", "message_words")}))
+        if i == g:
+            gamma = out[-1]
+    return out, gamma
+
+
 def frontend_sites(n, l=0, P=0, lp=0, w_f=15, L=RV64IMAC_RAM_L, program=None, ta=None, u_log_bits=None, extra=(),
                    r1=None, registry=None, l_g=None):
     """The Jolt frontend sites (the program part plus L), from rv64imac.frontend_sites(n, l, P_e, lp).
@@ -212,7 +345,7 @@ def frontend_sites(n, l=0, P=0, lp=0, w_f=15, L=RV64IMAC_RAM_L, program=None, ta
         lg.add(name, f"alpha ({m_s} claims)", 1, m=m_s, b=0, fresh=True,
                note="fresh: the previous slot's value (v_G or v_S) was absorbed")
         lg.add(name, f"rounds ({n_s} logical variables)", 2, rounds=n_s, degree=2)
-    return lg
+    return m_lane(lg, l)
 
 
 A_REGISTRY = dict(register_cells=128, dl_c_claims=26, dl_a_extra=2, ram_gamma=4, val_beta=3, final_ram_window_log=None)
@@ -311,14 +444,18 @@ def check_against_rv64imac(n, l, P, lp, w_f, L, program, ta, u_log_bits=None, l_
     and its full table (frontend_sites)."""
     old = rv64imac.frontend_sites(n, l, P=P if l else 0, lp=lp)
     new = frontend_sites(n, l, P, lp, w_f, L, program, ta, u_log_bits, l_g=l_g)
+    proj, gamma = serial(new.sites, n, l, lp)
     keep = lambda s: not (s["stage"] in ("Shout tree", "7.4 program slot Mosaic", "7.4 trusted-advice slot Mosaic")  # noqa: E731
                           or (s["stage"] == "Trees A" and ("D=32" in s["role"] or "D=16" in s["role"])))
     a = [s for s in old.sites if keep(s)]
-    b = [s for s in new.sites if keep(s)]
+    b = [s for s in proj if keep(s)]
     assert len(a) == len(b), (n, l, P, lp, w_f)
     changed = set()
     for x, y in zip(a, b):
-        if x != y:
+        if y is gamma:
+            # The M lane's join: delta_M is received before DL-B's first gamma, which differs in freshness only.
+            assert not x["fresh"] and y == dict(x, fresh=True), (n, l, P, lp, x, y)
+        elif x != y:
             assert (x["stage"], x["loss"], x["grind_bits"], x["fresh"], x["field"], x["kind"]) == \
                 (y["stage"], y["loss"], y["grind_bits"], y["fresh"], y["field"], y["kind"]), (x, y)
             changed.add((x["stage"], x["role"]))
@@ -328,7 +465,7 @@ def check_against_rv64imac(n, l, P, lp, w_f, L, program, ta, u_log_bits=None, l_
     assert changed <= allowed, (changed - allowed)
     # The M and BitZ sites are the RV64IMAC protocol's verbatim (ledger_rv64imac's profile-range check carries over).
     m_old = [s for s in old.sites if s["stage"].startswith(("M", "DL-M", "Trees M", "IntMul")) or "BitZ" in s["stage"]]
-    m_new = [s for s in new.sites if s["stage"].startswith(("M", "DL-M", "Trees M", "IntMul")) or "BitZ" in s["stage"]]
+    m_new = [s for s in proj if s["stage"].startswith(("M", "DL-M", "Trees M", "IntMul")) or "BitZ" in s["stage"]]
     assert m_old == m_new
     s_old, s_new = bitz.summary(old), bitz.summary(new)
     assert s_new["sigma_L"] - s_old["sigma_L"] == delta_closed_form(n, l, P, lp, w_f, L, program, ta, u_log_bits, l_g=l_g), \
@@ -337,6 +474,9 @@ def check_against_rv64imac(n, l, P, lp, w_f, L, program, ta, u_log_bits=None, l_
         grinding_delta(n, l, lp, w_f, L, program, ta, u_log_bits, l_g=l_g), (n, l, P, lp, w_f, l_g)
     extra_runs = (max(0, rv64m.ceil_log2(shout_tree_d(w_f)) - 1) - 3     # tree layers l < d: sigma -> next gamma runs
                   + (rv64m.ceil_log2(L) - 1) - 4)
+    if has_m_lane(l):
+        # DL-B's gamma leaves DL-A's last kappa run; without the row merge delta_M joins DL-M2's last kappa run.
+        extra_runs += -1 + (not row_merge(n, l, lp))
     assert s_new["multi_site_runs"] == s_old["multi_site_runs"] + extra_runs, (n, w_f, s_new["multi_site_runs"])
     return s_new
 
@@ -435,7 +575,8 @@ def check_grid():
             for r in bitz.runs(lg):
                 assert r["within_target"], (n, l, P, lp, w_f, l_g, r["sites"][:2])
                 runs += 1
-                worst = max(worst, r["rate_log2"])
+                if r["rate_log2"] is not None:
+                    worst = max(worst, r["rate_log2"])
             configs += 1
         return lg
 
@@ -509,7 +650,8 @@ def check_grid():
                             for r in bitz.runs(lg):
                                 assert r["within_target"], (n, l, l_g, w_f, c, r["sites"][:2])
                                 runs += 1
-                                worst = max(worst, r["rate_log2"])
+                                if r["rate_log2"] is not None:
+                                    worst = max(worst, r["rate_log2"])
                             sa, sb = bitz.summary(lg), bitz.summary(base)
                             assert sa["sigma_L"] - sb["sigma_L"] == a_closed_form(n, reg), (n, l, l_g, w_f, c)
                             if l == 0:
@@ -523,21 +665,30 @@ def check_grid():
 
 def check_rv64imac_shape():
     """The RV64IMAC-sized table: w_f = 15 (2^15 halfword rows = the RV64IMAC protocol's 2^16 byte PCs), public, L = 20: two sites
-    differ with the full table (l_g = l). With a shorter general-row prefix (l_g = L_G_MIN) Mosaic's rounds differ too
-    when n_G does: one unit less of n_G is one degree-2 round less, sigma_L - 2 more (-4 in all at the census pair)."""
-    two = [("5.8 Shout", "address rounds"), ("7.2 Mosaic", "alpha")]
+    differ with the full table (l_g = l), and with an M table the M lane's two sites (dropped by the projection,
+    lane_gamma asserting them first) and DL-B's first gamma, in freshness only. With a shorter general-row prefix
+    (l_g = L_G_MIN) Mosaic's rounds differ too when n_G does: one unit less of n_G is one degree-2 round less, sigma_L - 2
+    more (-4 in all at the census pair)."""
     for n in range(9, 33):
         for l, P in [(0, 0)] + [(l, FULL) for l in range(1, n)]:
             old, new = rv64imac.frontend_sites(n, l, P=P), frontend_sites(n, l, P, 0, 15)
-            diff = [(x["stage"], x["role"]) for x, y in zip(old.sites, new.sites) if x != y]
-            assert len(old.sites) == len(new.sites) and diff == two, diff
+            proj, gamma = serial(new.sites, n, l, 0)
+            assert len(old.sites) == len(proj), (n, l)
+            diff = [(x["stage"], x["role"]) for x, y in zip(old.sites, proj) if x != y]
+            two = [("5.8 Shout", "address rounds"), ("7.2 Mosaic", "alpha")]
+            if gamma is not None:
+                x = old.sites[next(i for i, y in enumerate(proj) if y is gamma)]
+                assert not x["fresh"] and gamma == dict(x, fresh=True), (n, l, x, gamma)
+                two.insert(0, (x["stage"], x["role"]))
+            assert diff == two, diff
             assert bitz.summary(new)["sigma_L"] == bitz.summary(old)["sigma_L"] - 2
             if l > L_G_MIN:
                 split = frontend_sites(n, l, P, 0, 15, l_g=L_G_MIN)
                 dg = rv64imac.layout(n, l, 0)["n_G"] - layout(n, l, 0, 16, l_g=L_G_MIN)["n_G"]
                 assert dg in (0, 1), (n, l, dg)
-                diff = [(x["stage"], x["role"]) for x, y in zip(old.sites, split.sites) if x != y]
-                assert len(old.sites) == len(split.sites) and [d for d in diff if d not in two] == \
+                sproj, _ = serial(split.sites, n, l, 0)
+                diff = [(x["stage"], x["role"]) for x, y in zip(old.sites, sproj) if x != y]
+                assert len(old.sites) == len(sproj) and [d for d in diff if d not in two] == \
                     ([("7.2 Mosaic", next(x["role"] for x in old.sites if x["stage"] == "7.2 Mosaic" and
                                          x["role"].startswith("rounds")))] if dg else []), (n, l, diff)
                 assert bitz.summary(split)["sigma_L"] == bitz.summary(old)["sigma_L"] - 2 - 2 * dg, (n, l)
@@ -1024,25 +1175,43 @@ def census_case(name, n, P, registry, mode="committed", ta=True, lp=0, l=0, u=No
     n_g = layout(n, l, lp, f["w_f"] + 1, u, l_g=l_g)["n_G"]
     if (name, n, l) == CENSUS_SPLIT[:3]:
         assert n_g == CENSUS_SPLIT[3][l_g], (name, n, l, l_g, n_g)
-    sites, runs = [], []
+    gamma = lane_gamma(lg.sites, n, l, lp)
+    assert (gamma is None) == (not has_m_lane(l)), "message_words is set on DL-B's first gamma exactly in lane cases"
+    # Runs per transcript instance (J13.1), indexed globally: the main instance's first, then the lane's. A fresh site's
+    # round starts a run, and so does the first site of an instance whatever its freshness (sigma_M on main).
+    runs, run_of = [], {}
+    for transcript in (bitz.MAIN, bitz.M_LANE):
+        start = len(runs)
+        for i, x in enumerate(lg.sites):
+            if x["transcript"] != transcript:
+                continue
+            opens = x["fresh"] or len(runs) == start
+            assert opens or x["multiplicity"] == 1, x
+            first = len(runs) if opens else len(runs) - 1
+            for k in range(x["multiplicity"]):
+                if opens:
+                    runs.append(dict(gate_bits=x["grind_bits"], loss=0, field=x["field"], transcript=transcript))
+                else:
+                    assert x["field"] == runs[-1]["field"], x
+                runs[-1]["loss"] += x["loss"]
+            run_of[i] = [first, len(runs) - 1]
+    assert len(run_of) == len(lg.sites)
+    sites = []
     for i, x in enumerate(lg.sites):
-        first = len(runs) if x["fresh"] else len(runs) - 1
-        assert first >= 0, x
-        for k in range(x["multiplicity"]):
-            if x["fresh"]:
-                runs.append(dict(gate_bits=x["grind_bits"], loss=0, field=x["field"]))
-            else:
-                assert x["field"] == runs[-1]["field"], x
-            runs[-1]["loss"] += x["loss"]
-        sites.append(dict(index=i, stage=x["stage"], role=x["role"], field=x["field"], kind=x["kind"],
-                          elements=x["elements"], multiplicity=x["multiplicity"], loss=x["loss"], degree=x["degree"],
-                          grind_bits=x["grind_bits"], fresh=x["fresh"], runs=[first, len(runs) - 1]))
+        site = dict(index=i, stage=x["stage"], role=x["role"], field=x["field"], kind=x["kind"], elements=x["elements"],
+                    multiplicity=x["multiplicity"], loss=x["loss"], degree=x["degree"], grind_bits=x["grind_bits"],
+                    fresh=x["fresh"], transcript=x["transcript"])
+        if "message_words" in x:
+            site["message_words"] = x["message_words"]
+        site["runs"] = run_of[i]
+        sites.append(site)
     ref = bitz.runs(lg)
     assert len(ref) == len(runs)
     for r, q in zip(runs, ref):
-        assert (r["loss"], r["gate_bits"], r["field"]) == (q["loss"], q["gate"], q["field"]), (r, q)
+        assert (r["loss"], r["gate_bits"], r["field"], r["transcript"]) == (q["loss"], q["gate"], q["field"], q["transcript"]), (r, q)
         r["rate_log2"], r["within_target"] = q["rate_log2"], q["within_target"]
         assert q["within_target"], (name, n, P, q["sites"][:2])
+        assert (r["rate_log2"] is None) == (r["loss"] == 0), r
     s = bitz.summary(lg)
     assert sum(x["loss"] * x["multiplicity"] for x in sites if x["kind"] != "seed") == s["sigma_L"]
     r1 = rv64imac.BITZ_RULE
@@ -1068,10 +1237,14 @@ def write_census(path, registry):
     assert len(diff) == 1 and diff[0][0] == "7.2 Mosaic" and diff[0][1].startswith("rounds") and \
         diff[0][3] - diff[0][2] == hi["n_G"] - lo["n_G"] == 1, diff
     lines = ['{"schema": ' + json.dumps(
-        "per case: the kind-1 frontend sites in transcript order (index, stage, role, field, kind, elements, "
+        "per case: the kind-1 frontend sites in serial stage order (index, stage, role, field, kind, elements, "
         "multiplicity = rounds, loss per round, degree, grind_bits, fresh = a prover message or PoW nonce is absorbed "
-        "before each round, runs = [first, last]: a fresh site's round k is run first + k, a non-fresh site joins run "
-        "first), then the squeeze runs (gate_bits = the PoW before the run's first squeeze, loss, field, rate_log2)") +
+        "before each round, transcript = the instance it is drawn on (main, or m lane: the M block and its digest), "
+        "message_words = the words received before its draw where the ledger fixes them (DL-B's first gamma: delta_M), "
+        "runs = [first, last]: a fresh site's round k is run first + k, a non-fresh site joins run first, and the "
+        "first site of an instance starts a run), then the squeeze runs, per instance (the main transcript's, then the "
+        "lane's; gate_bits = the PoW before the run's first squeeze, loss, field, transcript, rate_log2: null for "
+        "loss 0)") +
              ', "cases": [']
     for ci, c in enumerate(cases):
         head = {k: v for k, v in c.items() if k not in ("sites", "runs")}

@@ -23,6 +23,11 @@
 //! with its element count through J4.0's no-op hook `VerifierTr::observe_draw` (skeleton ea8377454), the recorder
 //! takes the announcement at the next draw, and a draw without one is over K. A rejection redraw of the codec
 //! (probability below 2^-96 per element) is a draw of its own and would show as one the ledger does not list.
+//!
+//! With an M table the frontend draws on two transcript instances (J13.1): the main transcript, and the M lane (the M
+//! block and its digest δ_M), seeded by the main transcript's σ_M. Each site names its instance ([`Transcript`]); the
+//! comparison and the run check take one instance's draws against that instance's sites ([`Case::sites_of`]), so a run
+//! never crosses instances. The data's runs are indexed globally: the main instance's first, then the lane's.
 
 use serde::Deserialize;
 
@@ -35,6 +40,24 @@ pub enum Field {
     #[default]
     K,
     Fp,
+}
+
+/// The transcript instance a site is drawn on (J13.1).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
+pub enum Transcript {
+    /// The main transcript: the statement, the commitment, every stage but the M block, Mosaic and the openings.
+    #[default]
+    #[serde(rename = "main")]
+    Main,
+    /// The M lane: the M block on an instance of its own, seeded by σ_M after the commitment, ending with δ_M, which
+    /// the main transcript receives before DL-B.
+    #[serde(rename = "m lane")]
+    MLane,
+}
+
+impl Transcript {
+    /// The instances in the order of the data's runs.
+    pub const ALL: [Transcript; 2] = [Transcript::Main, Transcript::MLane];
 }
 
 /// p of F_p (fpcheck's field).
@@ -56,7 +79,14 @@ pub struct Site {
     pub degree: Option<u32>,
     pub grind_bits: u32,
     pub fresh: bool,
-    /// The runs of the site's first and last draws.
+    /// The instance the site is drawn on.
+    #[serde(default)]
+    pub transcript: Transcript,
+    /// The words received before the site's first draw, where the ledger fixes them for a site that is not a round:
+    /// 4 on DL-B's first γ with an M lane (δ_M, the join). [`compare`] checks them exactly.
+    #[serde(default)]
+    pub message_words: Option<usize>,
+    /// The runs of the site's first and last draws (indices into [`Case::runs`]).
     pub runs: [usize; 2],
 }
 
@@ -66,7 +96,10 @@ pub struct Run {
     pub gate_bits: u32,
     pub loss: u64,
     pub field: Field,
-    pub rate_log2: f64,
+    #[serde(default)]
+    pub transcript: Transcript,
+    /// log2(loss) − 128 − gate; none for a run of loss 0 (no bad event).
+    pub rate_log2: Option<f64>,
     pub within_target: bool,
 }
 
@@ -104,8 +137,11 @@ pub struct Case {
     #[serde(rename = "sigma_L")]
     pub sigma_l: u64,
     pub site_count: usize,
+    /// The runs of every instance.
     pub run_count: usize,
+    /// Every site in serial stage order, each with its instance.
     pub sites: Vec<Site>,
+    /// The runs, the main instance's first, then the M lane's.
     pub runs: Vec<Run>,
 }
 
@@ -134,6 +170,16 @@ impl Case {
     /// The operation set P.
     pub fn ops(&self) -> u16 {
         u16::from_str_radix(&self.ops, 16).expect("P is hex")
+    }
+
+    /// The sites of instance `t`, in transcript order.
+    pub fn sites_of(&self, t: Transcript) -> Vec<Site> {
+        self.sites.iter().filter(|s| s.transcript == t).cloned().collect()
+    }
+
+    /// Whether the case has an M lane: a site drawn on it.
+    pub fn has_m_lane(&self) -> bool {
+        self.sites.iter().any(|s| s.transcript == Transcript::MLane)
     }
 
     /// The contiguous sites of the stages whose name starts with `stage` (e.g. "5.6 register Twist", "Trees B").
@@ -314,10 +360,10 @@ impl<V: Labeled> Labeled for Recorder<V> {
     }
 }
 
-/// The first difference between `draws` (recorded) and the draws of `sites` (the census data), field by field:
-/// elements, grind bits, freshness, challenge set, and on a sumcheck round the message before it ([`round_words`]: exactly, from the
-/// second round of a site on; at least, on its first, which other messages may precede); or Ok when they are equal and
-/// equally many.
+/// The first difference between `draws` (recorded) and the draws of `sites` (the census data, one instance's), field by
+/// field: elements, grind bits, freshness, challenge set, on a sumcheck round the message before it ([`round_words`]:
+/// exactly, from the second round of a site on; at least, on its first, which other messages may precede), and the words
+/// received before a site that fixes them (`message_words`, exactly); or Ok when they are equal and equally many.
 pub fn compare(draws: &[Draw], sites: &[Site]) -> std::result::Result<(), String> {
     let expected: Vec<(&Site, usize)> = expand(sites).collect();
     for (k, (d, &(s, round))) in draws.iter().zip(&expected).enumerate() {
@@ -333,6 +379,11 @@ pub fn compare(draws: &[Draw], sites: &[Site]) -> std::result::Result<(), String
                 return Err(format!("draw {k} ({}): a round message of {} words, the ledger's degree {:?} over {:?} gives {words}", at(), d.received, s.degree, s.field));
             }
         }
+        if let Some(words) = s.message_words.filter(|_| round == 0) {
+            if d.received != words {
+                return Err(format!("draw {k} ({}): {} words received before it, the ledger fixes {words}", at(), d.received));
+            }
+        }
     }
     if draws.len() != expected.len() {
         let next = expected.get(draws.len()).map_or("none".to_string(), |(s, _)| format!("{}: {}", s.stage, s.role));
@@ -343,7 +394,7 @@ pub fn compare(draws: &[Draw], sites: &[Site]) -> std::result::Result<(), String
 
 /// The live check (round 3 #6): the squeeze runs formed from the implemented draws' own freshness and grinding, with
 /// the ledger's loss and challenge set per draw, each within 2^-128 per query. The draws must be as many as the
-/// sites'.
+/// sites' (one instance's: a run never crosses instances).
 pub fn check_runs(draws: &[Draw], sites: &[Site]) -> std::result::Result<Vec<RunOf>, String> {
     let expected: Vec<(&Site, usize)> = expand(sites).collect();
     if draws.len() != expected.len() {
@@ -402,6 +453,8 @@ mod tests {
             degree: Some(3),
             grind_bits: 2,
             fresh: true,
+            transcript: Transcript::Main,
+            message_words: None,
             runs: [0, 0],
         };
         let rounds: Vec<usize> = draws[1..=log_n].iter().map(|d| d.received).collect();
