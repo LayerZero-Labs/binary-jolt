@@ -134,13 +134,13 @@ fn layout_matches_the_manual_transcript() {
     }
 }
 
-fn sponge_prover<H: DuplexSpongeInit<U = u8>>() -> ProverState<H> {
+fn sponge_prover<H: DuplexSpongeInit<U = u8> + 'static>() -> ProverState<H> {
     let mut prover = prover_transcript::<H>(&SESSION, &INSTANCE);
     prover.send(&BytesMsg(b"before".to_vec()));
     prover
 }
 
-fn sponge_verifier<H: DuplexSpongeInit<U = u8>>(narg: &[u8]) -> VerifierState<'_, H> {
+fn sponge_verifier<H: DuplexSpongeInit<U = u8> + 'static>(narg: &[u8]) -> VerifierState<'_, H> {
     let mut verifier = verifier_transcript::<H>(&SESSION, &INSTANCE, narg);
     assert_eq!(verifier.prover_message::<BytesMsg>().unwrap().0, b"before");
     verifier
@@ -148,7 +148,7 @@ fn sponge_verifier<H: DuplexSpongeInit<U = u8>>(narg: &[u8]) -> VerifierState<'_
 
 /// Runs `check_grind` on `before ‖ nonce ‖ after` and returns the verifier's
 /// result, the bytes it squeezes next and whether the rest still verifies.
-fn verify_nonce<H: DuplexSpongeInit<U = u8>>(
+fn verify_nonce<H: DuplexSpongeInit<U = u8> + 'static>(
     prefix: &[u8],
     nonce: &[u8],
     bits: u32,
@@ -172,7 +172,7 @@ fn verify_nonce<H: DuplexSpongeInit<U = u8>>(
 /// the honest nonce round-trips and is the least one, a larger passing nonce
 /// in range is accepted (proof bytes are not unique), and a passing nonce out
 /// of range is rejected and poisons.
-fn sponge_checks<H: DuplexSpongeInit<U = u8>>() {
+fn sponge_checks<H: DuplexSpongeInit<U = u8> + 'static>() {
     for bits in [1, 2, 9] {
         let base = sponge_prover::<H>();
         let prefix = base.narg_string().to_vec();
@@ -347,7 +347,7 @@ fn unhex(hex: &str) -> Vec<u8> {
 /// Grinds at `bits` after a fixed prefix and checks the nonce's NARG bytes,
 /// the public nonce and the 32 bytes squeezed next against pinned values,
 /// for both the NARG and the public form of the step.
-fn golden<H: DuplexSpongeInit<U = u8>>(bits: u32, narg_nonce: &str, next: &str) {
+fn golden<H: DuplexSpongeInit<U = u8> + 'static>(bits: u32, narg_nonce: &str, next: &str) {
     use jolt_transcript::Transcript;
 
     let session = protocol_tag(b"jolt/pow/vectors/v1");

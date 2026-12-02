@@ -47,9 +47,10 @@ All entries were checked on 2026-11-10 against each repository's licence file an
   `experimental`, which carries the changes binary-jolt needs on top of Akita's binary-source (LaBinius) route
   (`crates/binary-jolt/Cargo.toml`, its own `Cargo.lock`).
 - **The `[patch]` of Jolt crates.** `crates/binary-jolt/Cargo.toml`'s `[patch."https://github.com/a16z/jolt"]`
-  redirects Akita's `jolt-field`, `jolt-poly` and `jolt-transcript` to binary-jolt's in-tree crates, which differ from
-  the Jolt commit Akita expects (the transcript, for example, has a multi-way Keccak proof-of-work hook); golden
-  digests cover the result.
+  redirects Akita's `jolt-field` and `jolt-transcript` (pinned at Jolt `1976ced1`) to the in-tree crates: `jolt-field`
+  is Jolt's re-export of `jolt-algebra`, here of the unmodified Git crate at `92688c2d` that binary-jolt uses, and
+  `jolt-transcript` is the fork (full-prefix records, grinding bits, the sponge-state proof-of-work search;
+  `MODIFICATIONS.md`). Akita's `jolt-poly` resolves at Akita's own pin. Golden digests cover the result.
 - **Security status.** Upstream Akita makes no security claim for the binary-source / LaBinius route. binary-jolt's
   changes on that branch (the direct root tape, `wide-c-v1`, the large and block rows, the wider q24 widths,
   binary-jolt-only admission) have been reviewed only by AI agents; the scope of the claims is

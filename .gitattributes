@@ -1,4 +1,3 @@
-crates/jolt-akita/src/schedules/jolt_fp128_*.rs linguist-generated=true
 # Every file is checked out with the bytes committed, on every platform: no line-ending conversion. Many are hashed
 # or embedded byte for byte (include_str!/include_bytes! into protocol identities and SHA-256 checks, e.g. the WHIR
 # theta table and local.diff, the circuit artifacts), so a CRLF checkout (core.autocrlf) would change an identity.
