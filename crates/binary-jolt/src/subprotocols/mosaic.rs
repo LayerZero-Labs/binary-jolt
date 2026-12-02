@@ -646,7 +646,15 @@ pub fn batch_prove<P: ProverTr>(tr: &mut P, words: &[u128], claims: &[Claim], la
     let mut terms: Vec<WTerm> = Vec::with_capacity(gs.len());
     // Zeroed pages (faulted where written): the holes are never touched.
     let zeroed = |len: usize| -> Vec<K> { <K as crate::runtime::pool::Pooled>::from_raw(vec![0u128; len]) };
-    let mut w = zeroed(half);
+    // W is updated in place (`+=`), so the groups' regions are faulted in by stores first (`zeroed_for_update`).
+    let regions: Vec<std::ops::Range<usize>> = gs
+        .iter()
+        .map(|g| {
+            let s = g.start >> 1;
+            s..s + if g.log_size == 0 { 1 } else { 1 << (g.log_size - 1) }
+        })
+        .collect();
+    let mut w: Vec<K> = crate::runtime::pool::zeroed_for_update(half, &regions, &hole_ranges);
     for (g, cv) in gs.iter().zip(&cvec) {
         if g.log_size == 0 {
             let c = cv[0] * if g.start % 2 == 0 { one() + r } else { r };
