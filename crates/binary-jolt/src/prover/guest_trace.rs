@@ -435,7 +435,6 @@ mod tests {
                 &table,
                 regions,
                 &fixture,
-                true,
                 Some(&mut trace.reader().unwrap()),
                 |row| {
                     assert_eq!(reference.run.cycles[index], row, "{name}, cycle {index}");

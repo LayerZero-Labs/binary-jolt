@@ -15,8 +15,7 @@ pub struct AdviceError(pub String);
 use super::exec::{Host, MachineJ, CODE_BASE};
 use super::templates::inlines::glv;
 use crate::inlines::{self as j2i, InlineFault, InlineOperands};
-use crate::jolt_eei::layout::Layout;
-use crate::jolt_eei::machine::{advice_write_range, TraceDigest, ADVICE_WRITE_CALL_ID};
+use crate::jolt_eei::layout::{advice_write_range, Layout, ADVICE_WRITE_CALL_ID};
 use std::collections::VecDeque;
 
 /// A source with no advice (programs without ADVICE rows).
@@ -49,7 +48,7 @@ impl j2i::InlineMemory for WindowView<'_> {
     fn load(&mut self, address: u64) -> Result<u64, InlineFault> {
         match self.0.ram.index(address) {
             Some(k) => Ok(self.0.ram.get(k)),
-            None if address % 8 != 0 => Err(InlineFault::Misaligned { address }),
+            None if !address.is_multiple_of(8) => Err(InlineFault::Misaligned { address }),
             None => Err(InlineFault::Memory { address }),
         }
     }
@@ -64,9 +63,9 @@ impl j2i::InlineMemory for WindowView<'_> {
 /// the template's ADVICE rows (`InlineTemplate::advice_rows`). Per AdviceLB/LH/LW/LD: the next 1, 2, 4 or 8 bytes of
 /// the runtime tape (zero-extended; the template's SLLI/SRAI sign-extend), also for rd = x0, whose read only moves
 /// the tape. Every queued word must be consumed by the instruction that queued it. Per VirtualHostIO advice write
-/// (with [`HonestHost::with_host_io`]): the guest bytes Jolt appends to the tape (J12.3; J2's `advice_write_range`),
+/// (with [`HonestHost::with_host_io`]): the guest bytes Jolt appends to the tape (J12.3; `advice_write_range`),
 /// so that the prover's tape is the tracer's whole tape (J12.1: the tape is existential, the honest prover takes the
-/// tracer's) and the trace digest absorbs the appends at the instruction that makes them, as J2's.
+/// tracer's).
 pub struct HonestHost {
     text_start: u64,
     text: Vec<u8>,
@@ -74,7 +73,6 @@ pub struct HonestHost {
     /// The runtime advice tape (J12.1: existential, the prover's) and its read position.
     pub tape: Vec<u8>,
     pub tape_at: usize,
-    digested: (usize, usize),
     /// The layout for VirtualHostIO's advice writes; `None`: they append nothing (a host for tests).
     host_io: Option<Layout>,
     /// The device's panic flag: set by any store into the panic doubleword ([`Host::panic_stored`]).
@@ -84,8 +82,7 @@ pub struct HonestHost {
 impl HonestHost {
     /// A host for the text bytes at `text_start` with the prover's tape.
     pub fn new(text_start: u64, text: Vec<u8>, tape: Vec<u8>) -> HonestHost {
-        let digested = (tape.len(), 0);
-        HonestHost { text_start, text, queue: VecDeque::new(), tape, tape_at: 0, digested, host_io: None, panic: false }
+        HonestHost { text_start, text, queue: VecDeque::new(), tape, tape_at: 0, host_io: None, panic: false }
     }
 
     /// The host also makes VirtualHostIO's advice writes (J12.3) under `layout`, as the tracer does.
@@ -188,17 +185,6 @@ impl Host for HonestHost {
 
     fn panic_stored(&mut self) {
         self.panic = true;
-    }
-
-    fn absorb_tape(&mut self, digest: &mut TraceDigest) {
-        if self.tape.len() > self.digested.0 {
-            digest.absorb_tape(&self.tape[self.digested.0..]);
-        }
-        if self.tape_at != self.digested.1 {
-            digest.absorb(TraceDigest::READ);
-            digest.absorb(self.tape_at as u64);
-        }
-        self.digested = (self.tape.len(), self.tape_at);
     }
 }
 

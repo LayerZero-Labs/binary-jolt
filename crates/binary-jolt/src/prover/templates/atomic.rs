@@ -1,8 +1,8 @@
 //! RV64A as Jolt (specs/binary-jolt/jolt/J8-traps.md J8.3): LR/SC with the reservation cells v32,
 //! v33 and ASSERT_GE, AMOs as the RV64IMAC protocol's templates with renamed temporaries and a plain-load entry.
 //!
-//! The templates are bit-exact with `jolt_eei::machine::Machine::amo` (`jolt:crates/jolt-program/src/expand/
-//! memory/`). This replaces the RV64IMAC protocol's granule reservation in Jolt; the historical RV64IMAC protocol keeps `rom::atomic`.
+//! The templates are bit-exact with the pin's tracer (`jolt:crates/jolt-program/src/expand/memory/`;
+//! `tests/j4g_traps.rs`). This replaces the RV64IMAC protocol's granule reservation in Jolt; the historical RV64IMAC protocol keeps `rom::atomic`.
 //!
 //! - LR.W: v32 ← addr, v33 ← 0; LR.D: v32 ← addr, v33 ← addr; rd ← the loaded value.
 //! - SC: ok = [v32 = addr] (.W) or [v33 = addr] (.D); the lane is always written (rs2 if ok, the old lane otherwise);

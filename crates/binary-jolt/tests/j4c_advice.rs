@@ -8,7 +8,7 @@
 //!   tracer's outputs, also where the declared length D is below s_U (the words from D/8 on are the zero factor's),
 //!   and the tracer's I/O digest is recomputed from them. The guest with a raw maximum of 1 runs with s_U = 8 (the
 //!   maxima rounded up to 8, as Jolt's SDK rounds them).
-//! - **The external guest programs' fixtures** (with `BINARY_JOLT_EXTERNAL_GUESTS`, as `tests/jolt_exec.rs`): for every fixture with a
+//! - **The external guest programs' fixtures** (with `BINARY_JOLT_EXTERNAL_GUESTS`): for every fixture with a
 //!   tracer report in `BINARY_JOLT_TRACER_REPORTS`, the tracer's I/O digest is recomputed from J4c's M0 words, the
 //!   inputs and the reported outputs; the fixture count and each guest's bound on the declared lengths (J7.2) come from
 //!   that directory's `expect/checks.json`.

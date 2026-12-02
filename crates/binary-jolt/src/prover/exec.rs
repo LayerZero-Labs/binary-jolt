@@ -1,8 +1,7 @@
 //! The row-level Jolt executor over the code table (J5.2, J9.2): 128 cells, a P_W-bit PC with pool
 //! rows at odd fetch coordinates, biased addresses s′ (J6.1), every mode (ADVICE, ANDN, ROTR/ROTRW and `xr`
 //! included), Jolt's memory as a window memory; it stops at the tracer's halt (J5.7) and pads with the stall. Its
-//! state at every instruction boundary equals J2's `jolt_eei::machine::Machine` (J2's `TraceDigest`), the
-//! differential of plan §4.3.
+//! state at every instruction boundary equals Jolt's tracer (`jolt_eei::reference`), the differential of plan §4.3.
 //!
 //! One step executes the row at the fetch coordinate pc_F, as the Jolt CPU circuit relates the row to the cycle:
 //! The RV64IMAC protocol's datapath (the shared adder with `br_eq`, the comparator, the shift, load and store Routers, the M
@@ -21,13 +20,12 @@
 //!   ([`Regions`]) is unsatisfiable. RAM is the window's 2^L doublewords.
 //!
 //! On an unsatisfiable step the machine is left unchanged and the step returns [`Unsat`]: an honest run of a program
-//! whose execution leaves Jolt's EEI (J2's `Fault`) or reaches one of J5.6's normalizations stops there.
+//! whose execution leaves Jolt's EEI (a tracer panic) or reaches one of J5.6's normalizations stops there.
 
 use super::advice_source::{AdviceError, AdviceSource};
 use super::table::wvec::{kflag, kmode, RowJ};
 use super::RAM_START;
 use crate::exec::{load_route, store_route};
-use crate::jolt_eei::machine::TraceDigest;
 use crate::rom::MOp;
 use crate::router::rows::FetchTable;
 use crate::router::tensor;
@@ -35,8 +33,7 @@ use crate::router::tensor;
 /// code_base (J9.1): pc_F = pc_A − code_base.
 pub const CODE_BASE: u64 = RAM_START;
 
-/// The honest prover's side of a run: the advice values ([`AdviceSource`]), prepared per instruction, and the
-/// host's part of J2's trace digest (the advice tape).
+/// The honest prover's side of a run: the advice values ([`AdviceSource`]), prepared per instruction.
 pub trait Host: AdviceSource {
     /// Called before the guest row at `pc_f` executes, with the machine's state then (an inline call computes its
     /// advice words here, an AdviceL* takes its tape bytes).
@@ -48,10 +45,6 @@ pub trait Host: AdviceSource {
     fn begin_traced(&mut self, m: &MachineJ, pc_f: u64, _words: &[u64], _appended: &[u8]) -> Result<(), AdviceError> {
         self.begin(m, pc_f)
     }
-
-    /// Absorbs the instruction's tape effects into the trace digest (J2: the appended bytes, then the read position
-    /// if it moved), after the registers and memory.
-    fn absorb_tape(&mut self, _digest: &mut TraceDigest) {}
 
     /// A cycle stored into the panic doubleword: the device's panic flag is set from now on, whatever the value
     /// (J5.4; the tracer's `JoltDevice::store`). A host read of the panic word sees the flag (J12.3's advice writes).
@@ -69,7 +62,7 @@ const PAGE: usize = 1 << PAGE_BITS;
 
 /// The window W_L = [io_start, io_start + 2^(L+3)) as 2^L doublewords (L <= 32), allocated by 2^12-doubleword page
 /// on first nonzero write. The pages are a flat table indexed by k >> 12 (2^(L-12) entries: 8 MiB at L = 32), so a
-/// read is one index and no hash (P1: the executor reads RAM on every cycle).
+/// read is one index and no hash (the executor reads RAM on every cycle).
 #[derive(Clone, Debug)]
 pub struct WindowRam {
     io_start: u64,
@@ -113,7 +106,7 @@ impl WindowRam {
     /// The window index of the doubleword at byte address `a` (a multiple of 8 inside the window).
     pub fn index(&self, a: u64) -> Option<u64> {
         let k = a.checked_sub(self.io_start)? / 8;
-        (a % 8 == 0 && k >> self.l == 0).then_some(k)
+        (a.is_multiple_of(8) && k >> self.l == 0).then_some(k)
     }
 
     /// Nonzero doublewords (window index, value), ascending.
@@ -404,7 +397,7 @@ impl MachineJ {
         })
     }
 
-    /// Jolt's registers x1..x39 (x32, x33 the reservations; x34..x39 the CSRs), as J2's trace digest indexes them.
+    /// Jolt's registers x1..x39 (x32, x33 the reservations; x34..x39 the CSRs), as `jolt_eei::reference` reads them.
     pub fn registers(&self) -> [u64; 39] {
         std::array::from_fn(|i| self.x[i + 1])
     }
@@ -417,27 +410,6 @@ pub struct Boundary {
     pub pc_f: u64,
     pub first: usize,
     pub rows: usize,
-}
-
-/// What the trace digest sees of two device doublewords inside the window (J2 `Machine::peek`, J5.4): the panic
-/// word reads the panic flag in every byte, set by any store to the doubleword whatever its value (J2's `store`;
-/// the tracer's `JoltDevice::store`); the termination word reads 0.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct DeviceView {
-    pub panic_k: Option<u64>,
-    pub term_k: Option<u64>,
-}
-
-impl DeviceView {
-    fn view(&self, k: u64, v: u64, flag: bool) -> u64 {
-        if Some(k) == self.term_k {
-            0
-        } else if Some(k) == self.panic_k {
-            if flag { 0x0101_0101_0101_0101 } else { 0 }
-        } else {
-            v
-        }
-    }
 }
 
 /// Where and why a run stops: the unsatisfiable constraint, the instruction's PC (pc_A of its guest row) and the
@@ -457,13 +429,12 @@ pub struct RunJ {
     pub halt_cycle: usize,
     /// Guest instructions executed to the halt (Jolt's steps), the halting one included.
     pub steps: u64,
-    /// J2's trace digest of the run to the halt (the advice tape's part from the [`Host`]).
-    pub digest: TraceDigest,
 }
 
 /// Runs the machine from its state to the tracer's halt and pads with the stall to `t` cycles. `on_boundary` sees
-/// the machine and the trace digest after each completed instruction (the J2 differential steps J2's machine
-/// there and compares).
+/// the machine after each completed instruction (the tracer differential steps Jolt's tracer there and compares).
+/// `panic_k` is the window index of the panic doubleword: a store there sets the device's panic flag
+/// ([`Host::panic_stored`]).
 ///
 /// The halt is the tracer's (J5.2): the first instruction that lands on its own PC and would again. A single-row
 /// instruction with `halt_ok` halts at once and is repeated to cycle T − 1; a JALR with rd = rs1 ≠ x0 (no
@@ -474,11 +445,11 @@ pub fn run<T: FetchTable + ?Sized, R: Regions + ?Sized>(
     table: &T,
     regions: &R,
     host: &mut dyn Host,
-    device: DeviceView,
+    panic_k: Option<u64>,
     t: usize,
-    on_boundary: impl FnMut(&MachineJ, &Boundary, &TraceDigest),
+    on_boundary: impl FnMut(&MachineJ, &Boundary),
 ) -> Result<RunJ, Stop> {
-    let mut out = run_to_halt(m, table, regions, host, device, t, on_boundary)?;
+    let mut out = run_to_halt(m, table, regions, host, panic_k, t, on_boundary)?;
     pad(m, table, regions, host, &mut out, t)?;
     Ok(out)
 }
@@ -490,13 +461,13 @@ pub fn run_to_halt<T: FetchTable + ?Sized, R: Regions + ?Sized>(
     table: &T,
     regions: &R,
     host: &mut dyn Host,
-    device: DeviceView,
+    panic_k: Option<u64>,
     t_max: usize,
-    on_boundary: impl FnMut(&MachineJ, &Boundary, &TraceDigest),
+    on_boundary: impl FnMut(&MachineJ, &Boundary),
 ) -> Result<RunJ, Stop> {
     let mut cycles: Vec<CycleJ> = Vec::new();
-    let end = stream_to_halt(m, table, regions, host, device, t_max, on_boundary, |c| cycles.push(c))?;
-    Ok(RunJ { cycles, halt_cycle: end.halt_cycle, steps: end.steps, digest: end.digest })
+    let end = stream_to_halt(m, table, regions, host, panic_k, t_max, on_boundary, |c| cycles.push(c))?;
+    Ok(RunJ { cycles, halt_cycle: end.halt_cycle, steps: end.steps })
 }
 
 /// The end of a streamed run: [`RunJ`] without the cycles.
@@ -504,64 +475,38 @@ pub fn run_to_halt<T: FetchTable + ?Sized, R: Regions + ?Sized>(
 pub struct StreamEnd {
     pub halt_cycle: usize,
     pub steps: u64,
-    pub digest: TraceDigest,
 }
 
 /// [`run_to_halt`] without storing the cycles: each cycle goes to `sink` as it is executed, so runs of any length
-/// (J14 S1: up to 2^n_max cycles) need memory for the machine only. Same verdicts, boundaries and digest.
+/// (J14 S1: up to 2^n_max cycles) need memory for the machine only. Same verdicts and boundaries.
 #[allow(clippy::too_many_arguments)]
 pub fn stream_to_halt<T: FetchTable + ?Sized, R: Regions + ?Sized>(
     m: &mut MachineJ,
     table: &T,
     regions: &R,
     host: &mut dyn Host,
-    device: DeviceView,
+    panic_k: Option<u64>,
     t_max: usize,
-    on_boundary: impl FnMut(&MachineJ, &Boundary, &TraceDigest),
+    on_boundary: impl FnMut(&MachineJ, &Boundary),
     sink: impl FnMut(CycleJ),
 ) -> Result<StreamEnd, Stop> {
-    stream_to_halt_with(m, table, regions, host, device, t_max, true, on_boundary, sink)
+    stream_rows(m, table, regions, host, panic_k, t_max, None, on_boundary, sink)
 }
 
-/// [`stream_to_halt`] with J2's trace digest on request (P1): with `with_digest` false the run skips its
-/// per-instruction absorption (the registers' and the stores' terms, the host's tape), and both `on_boundary` and the
-/// returned [`StreamEnd`] see `TraceDigest::default()`, which is no digest of the run: a caller that turns it off must
-/// not read it. The cycles, the halt and the verdicts are the same. The digest is a check against J2 (no proof reads
-/// it): the drivers whose evidence is `digest_match_j2` keep it on, as [`stream_to_halt`] does.
 #[allow(clippy::too_many_arguments)]
-pub fn stream_to_halt_with<T: FetchTable + ?Sized, R: Regions + ?Sized>(
-    m: &mut MachineJ,
-    table: &T,
-    regions: &R,
-    host: &mut dyn Host,
-    device: DeviceView,
-    t_max: usize,
-    with_digest: bool,
-    on_boundary: impl FnMut(&MachineJ, &Boundary, &TraceDigest),
-    sink: impl FnMut(CycleJ),
-) -> Result<StreamEnd, Stop> {
-    stream_rows(m, table, regions, host, device, t_max, with_digest, None, on_boundary, sink)
-}
-
 pub(super) fn stream_rows<T: FetchTable + ?Sized, R: Regions + ?Sized>(
     m: &mut MachineJ,
     table: &T,
     regions: &R,
     host: &mut dyn Host,
-    device: DeviceView,
+    panic_k: Option<u64>,
     t_max: usize,
-    with_digest: bool,
     mut trace: Option<&mut super::guest_trace::TraceReader<'_>>,
-    mut on_boundary: impl FnMut(&MachineJ, &Boundary, &TraceDigest),
+    mut on_boundary: impl FnMut(&MachineJ, &Boundary),
     mut sink: impl FnMut(CycleJ),
 ) -> Result<StreamEnd, Stop> {
     let t = t_max;
     let mut n = 0usize;
-    let mut digest = TraceDigest::default();
-    let mut before = m.registers();
-    // Doublewords stored in the current instruction, with their value before it; the panic flag before it.
-    let mut journal: Vec<(u64, u64)> = Vec::new();
-    let mut panic_flag = false;
     let mut first = 0usize;
     let mut steps = 0u64;
     let mut pending_self_jump: Option<u64> = None;
@@ -580,11 +525,8 @@ pub(super) fn stream_rows<T: FetchTable + ?Sized, R: Regions + ?Sized>(
             }
         }
         let c = m.row(table, regions, host, trace.as_deref()).map_err(|u| stop(m, u, n))?;
-        if c.memory_access && c.store && Some(c.ramaddr) == device.panic_k {
+        if c.memory_access && c.store && Some(c.ramaddr) == panic_k {
             host.panic_stored();
-        }
-        if with_digest && (c.inc_ram != 0 || (c.memory_access && c.store && Some(c.ramaddr) == device.panic_k)) {
-            journal.push((c.ramaddr, c.ramrv));
         }
         let inst = m.instruction_pc_f();
         sink(c);
@@ -595,17 +537,13 @@ pub(super) fn stream_rows<T: FetchTable + ?Sized, R: Regions + ?Sized>(
         // An instruction boundary: the instruction at `inst` took cycles first..n.
         let rows = n - first;
         steps += 1;
-        if with_digest {
-            absorb_step(&mut digest, m, &device, &mut before, &mut journal, &mut panic_flag);
-            host.absorb_tape(&mut digest);
-        }
-        on_boundary(m, &Boundary { pc_f: inst, first, rows }, &digest);
+        on_boundary(m, &Boundary { pc_f: inst, first, rows });
         if c.next_pc_f == inst {
             if rows > 1 {
                 return Err(Stop { unsat: Unsat::HaltNotOk { pc_a: CODE_BASE + inst }, pc_a: CODE_BASE + inst, cycle: n - 1 });
             }
             if table.row_at(inst).flags & kflag::HALT_OK != 0 {
-                return Ok(StreamEnd { halt_cycle: n - 1, steps, digest });
+                return Ok(StreamEnd { halt_cycle: n - 1, steps });
             }
             // A JALR with rd = rs1 ≠ x0 that lands on itself: the tracer halts if the repetition lands again.
             if pending_self_jump == Some(inst) {
@@ -631,7 +569,7 @@ pub fn pad<T: FetchTable + ?Sized, R: Regions + ?Sized>(m: &mut MachineJ, table:
 }
 
 /// [`pad`] without storing the cycles: the repetitions of the halting instruction at `inst` that take a run of `from`
-/// cycles to `t`, each to `sink` in order (G5's M4: the planes and columns are built while the run streams).
+/// cycles to `t`, each to `sink` in order (the planes and columns are built while the run streams).
 #[allow(clippy::too_many_arguments)]
 pub fn pad_stream<T: FetchTable + ?Sized, R: Regions + ?Sized>(
     m: &mut MachineJ,
@@ -660,33 +598,4 @@ pub fn pad_stream<T: FetchTable + ?Sized, R: Regions + ?Sized>(
         sink(c);
     }
     Ok(())
-}
-
-/// The trace digest's absorption for one completed instruction (J2's `Machine::step`): the new PC; every register
-/// x1..x39 that changed, ascending; every doubleword whose value as a load sees it changed, ascending, by byte
-/// address.
-fn absorb_step(digest: &mut TraceDigest, m: &MachineJ, device: &DeviceView, before: &mut [u64; 39], journal: &mut Vec<(u64, u64)>, panic_flag: &mut bool) {
-    digest.absorb(CODE_BASE + m.pc_f);
-    let after = m.registers();
-    for (r, (&a, &b)) in before.iter().zip(&after).enumerate() {
-        if a != b {
-            digest.absorb(TraceDigest::REGISTER | (r + 1) as u64);
-            digest.absorb(b);
-        }
-    }
-    *before = after;
-    // Stable sort: the first entry of each doubleword holds its value before the instruction.
-    journal.sort_by_key(|&(k, _)| k);
-    journal.dedup_by_key(|&mut (k, _)| k);
-    let flag_before = *panic_flag;
-    *panic_flag |= journal.iter().any(|&(k, _)| Some(k) == device.panic_k);
-    for &(k, old) in journal.iter() {
-        let new = device.view(k, m.ram.get(k), *panic_flag);
-        if new != device.view(k, old, flag_before) {
-            digest.absorb(TraceDigest::MEMORY);
-            digest.absorb(m.ram.io_start() + 8 * k);
-            digest.absorb(new);
-        }
-    }
-    journal.clear();
 }

@@ -170,7 +170,7 @@ fn kind1_fields(r: &RomRow) -> RowJ {
 }
 
 /// EBREAK (and C.EBREAK): one row, a static jump to pc_A writing no register; `halt_ok` = 1 (J8.5). Jolt expands it
-/// to a self-jump `JAL t, 0` that writes a temporary; J2 returns pc unchanged and changes no register.
+/// to a self-jump `JAL t, 0` that writes a temporary; the architectural effect leaves pc unchanged and changes no register.
 pub fn ebreak() -> Vec<Row> {
     vec![Row::i(Op::Jal, 0, 0, 0)]
 }

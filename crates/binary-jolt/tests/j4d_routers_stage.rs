@@ -6,11 +6,11 @@
 //! the rejection is the forgery's, not the setup's).
 
 use binary_jolt::circuit::Circuit;
-use binary_jolt::jolt_eei::machine::Device;
+use binary_jolt::jolt_eei::Device;
 use binary_jolt::protocol::{jt, mle, one, zero, Claim, Poly, Segment, TestRng, K};
 use binary_jolt::router::Columns;
 use binary_jolt::prover::advice_source::HonestHost;
-use binary_jolt::prover::exec::{run, CycleJ, DeviceView, MachineJ};
+use binary_jolt::prover::exec::{run, CycleJ, MachineJ};
 use binary_jolt::prover::stage::routers::{prove_shift_load_with, prove_store_with, verify_shift_load_with, verify_store_with};
 use binary_jolt::prover::testkit::honest::gen::*;
 use binary_jolt::prover::testkit::honest::ProgramFx;
@@ -58,7 +58,7 @@ fn witness(seed: u64) -> Witness {
     let t = 1 << 12;
     let mut host = HonestHost::new(RAM_START, fx.bytes(), vec![]);
     let mut m = MachineJ::new(0, fx.table.w_pc(), fx.ram());
-    let out = run(&mut m, &fx.table, &fx.regions, &mut host, DeviceView::default(), t, |_, _, _| {}).expect("honest run");
+    let out = run(&mut m, &fx.table, &fx.regions, &mut host, None, t, |_, _| {}).expect("honest run");
     let circuit = Circuit::jolt(fx.l as usize, fx.table.w_pc() as usize).expect("kind-1 circuit");
     let planes = planes(&circuit, &out.cycles, &fx.table, Some(&mcov_bits(&out.cycles)));
     let trace = TraceJ::new(&out.cycles);

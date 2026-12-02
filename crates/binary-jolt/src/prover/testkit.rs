@@ -144,11 +144,11 @@ pub fn rng(seed: u64) -> TestRng {
     TestRng(seed)
 }
 
-/// J4x's honest part: Jolt programs for the executor and its differential against J2, until J4b1's table builder
-/// lands. A program is a list of 32-bit words at `RAM_START` (the text), as J2's `Rom::jolt` takes it.
+/// J4x's honest part: Jolt programs for the executor and its differential against Jolt's tracer, until J4b1's table builder
+/// lands. A program is a list of 32-bit words at `RAM_START` (the text).
 pub mod honest {
     use crate::jolt_eei::layout::{Layout, MemConfig};
-    use crate::jolt_eei::machine::Device;
+    use crate::jolt_eei::Device;
     use crate::rom::{self, flag, mode, RomRow};
     use crate::router::rows::FetchTable;
     use crate::prover::exec::{Regions, WindowRam, CODE_BASE};
@@ -417,7 +417,7 @@ pub mod honest {
 
     /// A word program at `RAM_START` with its Jolt layout, Jolt table, window and J6.3 regions.
     pub struct ProgramFx {
-        /// The text as 32-bit words (J2's `Rom::jolt` input; the last one zero-padded) and as halfwords.
+        /// The text as 32-bit words (the last one zero-padded) and as halfwords.
         pub words: Vec<u32>,
         pub parcels: Vec<u16>,
         /// The linear sweep's instruction starts (halfword indices).
@@ -502,7 +502,7 @@ pub mod honest {
             ram
         }
 
-        /// The image bytes as J2's `Machine::new` takes them.
+        /// The image: the text bytes at `RAM_START`.
         pub fn image(&self) -> Vec<(u64, Vec<u8>)> {
             vec![(RAM_START, self.bytes())]
         }

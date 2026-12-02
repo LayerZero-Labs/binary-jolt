@@ -3,6 +3,8 @@
 //! J8.4), on small ELFs built here (one `.text` section at RAM_START, the SDK's exit).
 
 use binary_jolt::bitz::Profile;
+use binary_jolt::jolt_eei::layout::ADVICE_WRITE_CALL_ID;
+use binary_jolt::jolt_eei::reference::minimal_elf as elf;
 use binary_jolt::jolt_eei::{Fixture, Program};
 use binary_jolt::mtable;
 use binary_jolt::prover::circuit::CircuitsJ;
@@ -11,54 +13,10 @@ use binary_jolt::prover::params::{Backend, ElfBytes, ProgramKey, ProgramMode, Pr
 use binary_jolt::prover::table::TableJ;
 use binary_jolt::prover::testkit::honest::gen::*;
 use binary_jolt::prover::trace::{check_f128, CpuWitness, TraceJ};
-use binary_jolt::prover::RAM_START;
 use binary_jolt::witness::check_f2;
 
 const MEM_CONF: &[u8] = br#"{"mem_conf": {"max_input_size": 64, "max_output_size": 64, "max_trusted_advice_size": 0,
     "max_untrusted_advice_size": 0, "stack_size": 4096, "heap_size": 32768}}"#;
-
-/// A minimal ELF64 RISC-V executable: one `.text` section at `RAM_START`, entry there.
-fn elf(text: &[u8]) -> Vec<u8> {
-    let shstrtab = b"\0.text\0.shstrtab\0".to_vec();
-    let mut out = vec![0u8; 64];
-    let place = |data: &[u8], out: &mut Vec<u8>| {
-        let at = out.len().next_multiple_of(8);
-        out.resize(at, 0);
-        out.extend(data);
-        at as u64
-    };
-    let (t, sh) = (place(text, &mut out), place(&shstrtab, &mut out));
-    let shoff = out.len().next_multiple_of(8) as u64;
-    out.resize(shoff as usize, 0);
-    type Header = (u32, u32, u64, u64, u64, u64);
-    let headers: [Header; 3] = [(0, 0, 0, 0, 0, 0), (1, 1, 6, RAM_START, t, text.len() as u64), (7, 3, 0, 0, sh, shstrtab.len() as u64)];
-    for (name, ty, flags, addr, offset, size) in headers {
-        out.extend(name.to_le_bytes());
-        out.extend(ty.to_le_bytes());
-        out.extend(flags.to_le_bytes());
-        out.extend(addr.to_le_bytes());
-        out.extend(offset.to_le_bytes());
-        out.extend(size.to_le_bytes());
-        out.extend(0u32.to_le_bytes());
-        out.extend(0u32.to_le_bytes());
-        out.extend(8u64.to_le_bytes());
-        out.extend(0u64.to_le_bytes());
-    }
-    let mut h = b"\x7fELF\x02\x01\x01".to_vec();
-    h.resize(16, 0);
-    h.extend(2u16.to_le_bytes());
-    h.extend(0xf3u16.to_le_bytes());
-    h.extend(1u32.to_le_bytes());
-    h.extend(RAM_START.to_le_bytes());
-    h.extend(0u64.to_le_bytes());
-    h.extend(shoff.to_le_bytes());
-    h.extend(0u32.to_le_bytes());
-    for v in [64u16, 56, 0, 64, 3, 2] {
-        h.extend(v.to_le_bytes());
-    }
-    out[..64].copy_from_slice(&h);
-    out
-}
 
 /// `body`, then the SDK's exit: x9 = output_start; sd x7, 0(x9); x11 = 1; sd x11, (termination - output_start)(x9);
 /// j . (the I/O block depends on the memory configuration only).
@@ -234,7 +192,7 @@ fn host_io_body(reads: usize) -> Vec<u32> {
     let mut w = load_u32(13, 0x0A0B_0C0D);
     w.extend(load_u32(14, out + 8));
     w.push(s(3, 14, 13, 0));
-    w.extend(load_u32(10, binary_jolt::jolt_eei::machine::ADVICE_WRITE_CALL_ID));
+    w.extend(load_u32(10, ADVICE_WRITE_CALL_ID));
     w.extend([i(0x13, 0, 11, 14, 0), i(0x13, 0, 12, 0, 8)]);
     w.push(0x5B | 2 << 12); // VirtualHostIO
     for rd in [7u32, 8].into_iter().take(reads) {
@@ -264,11 +222,8 @@ fn the_honest_run_takes_virtualhostio_advice_writes() {
     assert_eq!(u64::from_le_bytes(r.honest.outputs[..8].try_into().unwrap()), 0x1122_3344_5566_7788, "x7 = the fixture's doubleword first");
 }
 
-// Review tests: VirtualHostIO advice writes against J2, the
+// Review tests: VirtualHostIO advice writes against Jolt's tracer, the
 // accepted ones (the bytes read back), the refused ones (panic and termination words) and the ignored ones.
-
-use binary_jolt::jolt_eei::inline::Pure;
-use binary_jolt::jolt_eei::machine::{Fault, ADVICE_WRITE_CALL_ID};
 
 const HOST_IO: u32 = 0x5B | 2 << 12;
 
@@ -320,16 +275,20 @@ fn upstream_atomic_and_csr_results_reach_the_witness() {
     let (record, key, table) = keyed(elf, &program);
     let result = run(&record, &key, &table, &none(), opts()).unwrap();
     assert_eq!(u64::from_le_bytes(result.honest.outputs[..8].try_into().unwrap()), 21);
-    assert_eq!(result.honest.outputs, j2_run(&program, &none()).1);
+    assert_eq!(result.honest.outputs, tracer_run(&program, &none()).1);
 }
 
-/// J2 on the ELF: its run's result, its outputs (padded to the output region) and its whole tape.
-fn j2_run(p: &Program, fixture: &Fixture) -> (Result<(), Fault>, Vec<u8>, Vec<u8>) {
-    let mut m = p.machine(fixture).expect("J2 accepts the fixture");
-    let r = m.run(&mut Pure::default(), 1 << 20, None);
-    let mut out = m.device.outputs.clone();
+/// Jolt's tracer on the ELF: its run's result, its outputs (padded to the output region) and its whole tape.
+fn tracer_run(p: &Program, fixture: &Fixture) -> (Result<(), String>, Vec<u8>, Vec<u8>) {
+    let mut m = p.reference(fixture).expect("the tracer accepts the fixture");
+    let r = match m.run(1 << 20) {
+        Ok(true) => Ok(()),
+        Ok(false) => Err("no halt".to_owned()),
+        Err(f) => Err(f.message),
+    };
+    let mut out = m.outputs().to_vec();
     out.resize(out.len().max((p.layout.output_end - p.layout.output_start) as usize), 0);
-    (r, out, m.advice_tape.clone())
+    (r, out, m.take_advice_tape())
 }
 
 type Case = (&'static str, Box<dyn Fn(&Program) -> Vec<u32>>);
@@ -338,11 +297,11 @@ fn case(name: &'static str, body: impl Fn(&Program) -> Vec<u32> + 'static) -> Ca
     (name, Box::new(body))
 }
 
-/// Writes Jolt accepts: the honest run's outputs (x7 = the bytes read back) equal J2's, from RAM (unaligned, across
-/// doublewords), the input region (device bytes), below io_start (outside the window, J2's device reads 0), the byte at
+/// Writes Jolt accepts: the honest run's outputs (x7 = the bytes read back) equal the tracer's, from RAM (unaligned, across
+/// doublewords), the input region (device bytes), below io_start (outside the window, the tracer's device reads 0), the byte at
 /// io_end and the whole output region up to the panic word (the refusal's lower edge).
 #[test]
-fn w12_accepted_advice_writes_append_j2s_bytes() {
+fn w12_accepted_advice_writes_append_the_tracers_bytes() {
     let id = ADVICE_WRITE_CALL_ID;
     let cases: Vec<(Case, u32, usize, bool)> = vec![
         (case("ram, unaligned across doublewords", move |p: &Program| {
@@ -364,18 +323,18 @@ fn w12_accepted_advice_writes_append_j2s_bytes() {
             b.extend(std::iter::repeat(advice_load(7, w)).take(reads));
             b
         });
-        let (j2, j2_out, j2_tape) = j2_run(&p, &fixture);
-        assert!(j2.is_ok(), "{name}: J2 runs: {j2:?}");
-        assert!(!j2_tape.is_empty(), "{name}: J2 appends");
-        assert_eq!(j2_out[..8] != [0u8; 8], nonzero, "{name}: x7 = {:02x?}", &j2_out[..8]);
+        let (tr, expected, tape) = tracer_run(&p, &fixture);
+        assert!(tr.is_ok(), "{name}: the tracer runs: {tr:?}");
+        assert!(!tape.is_empty(), "{name}: the tracer appends");
+        assert_eq!(expected[..8] != [0u8; 8], nonzero, "{name}: x7 = {:02x?}", &expected[..8]);
         let (record, key, table) = keyed(bytes, &p);
         let r = run(&record, &key, &table, &fixture, opts()).unwrap_or_else(|e| panic!("{name}: {e:?}"));
-        assert_eq!(r.honest.outputs, j2_out, "{name}: the outputs (x7 = the bytes read back) as J2's");
+        assert_eq!(r.honest.outputs, expected, "{name}: the outputs (x7 = the bytes read back) as the tracer's");
     }
 }
 
-/// Writes Jolt accepts that read the panic or termination doubleword: J2 appends the device's bytes (the panic flag,
-/// zero), and so does the honest run, whose outputs (x7 = the byte read back) are J2's (J12.3: the run is provable).
+/// Writes Jolt accepts that read the panic or termination doubleword: the tracer appends the device's bytes (the panic flag,
+/// zero), and so does the honest run, whose outputs (x7 = the byte read back) are the tracer's (J12.3: the run is provable).
 /// Before the fix (security review D, V4) the honest run refused them (S1).
 #[test]
 fn w12_advice_writes_over_the_panic_or_termination_word_append_the_device_bytes() {
@@ -392,15 +351,15 @@ fn w12_advice_writes_over_the_panic_or_termination_word_append_the_device_bytes(
             b.push(advice_load(7, 0));
             b
         });
-        let (j2, j2_out, j2_tape) = j2_run(&p, &none());
-        assert!(j2.is_ok() && j2_tape.len() as u64 == range(&p).1, "{name}: J2 accepts the write: {j2:?}, tape {}", j2_tape.len());
+        let (tr, expected, tape) = tracer_run(&p, &none());
+        assert!(tr.is_ok() && tape.len() as u64 == range(&p).1, "{name}: the tracer accepts the write: {tr:?}, tape {}", tape.len());
         let (record, key, table) = keyed(bytes, &p);
         let r = run(&record, &key, &table, &none(), opts()).unwrap_or_else(|e| panic!("{name}: {e:?}"));
-        assert_eq!(r.honest.outputs, j2_out, "{name}: the outputs (x7 = the byte read back) as J2's");
+        assert_eq!(r.honest.outputs, expected, "{name}: the outputs (x7 = the byte read back) as the tracer's");
     }
 }
 
-/// Calls Jolt ignores append nothing: a following AdviceLB faults in J2 and is refused in the honest run.
+/// Calls Jolt ignores append nothing: a following AdviceLB faults in the tracer and is refused in the honest run.
 #[test]
 fn w12_advice_writes_jolt_ignores_append_nothing() {
     let id = ADVICE_WRITE_CALL_ID;
@@ -419,8 +378,8 @@ fn w12_advice_writes_jolt_ignores_append_nothing() {
             b.push(advice_load(7, 0));
             b
         });
-        let (j2, _, j2_tape) = j2_run(&p, &none());
-        assert!(matches!(j2, Err(Fault::AdviceTape { .. })) && j2_tape.is_empty(), "{name}: J2 ignores the call: {j2:?}, tape {}", j2_tape.len());
+        let (tr, _, tape) = tracer_run(&p, &none());
+        assert!(tr.as_ref().is_err_and(|e| e.contains("advice tape")) && tape.is_empty(), "{name}: the tracer ignores the call: {tr:?}, tape {}", tape.len());
         let (record, key, table) = keyed(bytes, &p);
         let e = run(&record, &key, &table, &none(), opts()).unwrap_err();
         assert!(e.row == "S1" && e.why.contains("the advice tape ends"), "{name}: {e:?}");

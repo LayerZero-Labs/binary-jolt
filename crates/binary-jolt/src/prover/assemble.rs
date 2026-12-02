@@ -28,21 +28,6 @@ fn s<E: std::fmt::Debug>(what: &'static str) -> impl Fn(E) -> String {
     move |e| format!("{what}: {e:?}")
 }
 
-/// How the parts are assembled, beyond the program and its input.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PartsOptions {
-    /// J2's trace digest of the honest run (`RunFacts::digest`): a check against J2, which no proof reads. On by
-    /// default (the corpus, W1 and gate drivers compare it, `digest_match_j2`); off is the explicit choice of a timed
-    /// proving path (P1), whose facts then carry no digest.
-    pub j2_digest: bool,
-}
-
-impl Default for PartsOptions {
-    fn default() -> Self {
-        PartsOptions { j2_digest: true }
-    }
-}
-
 /// The Jolt parts of `elf` run on `fixture` (full mode, no trusted advice), with `providers`' templates, under
 /// backend `B` (its Jolt byte in the parameter set), and the facts of the honest run (its cycles are freed).
 pub fn parts_from_elf<B: Pcs>(
@@ -51,18 +36,7 @@ pub fn parts_from_elf<B: Pcs>(
     fixture: &Fixture,
     providers: &[&dyn TemplateProvider],
 ) -> Result<(ProverInputs, RunFacts), String> {
-    parts_from_elf_with::<B>(elf, config, fixture, providers, PartsOptions::default())
-}
-
-/// [`parts_from_elf`] with `opts`.
-pub fn parts_from_elf_with<B: Pcs>(
-    elf: &[u8],
-    config: MemConfig,
-    fixture: &Fixture,
-    providers: &[&dyn TemplateProvider],
-    opts: PartsOptions,
-) -> Result<(ProverInputs, RunFacts), String> {
-    let (parts, facts, _) = Preprocessed::<B>::full(elf, config, providers)?.parts(fixture, opts)?;
+    let (parts, facts, _) = Preprocessed::<B>::full(elf, config, providers)?.parts(fixture)?;
     Ok((parts, facts))
 }
 
@@ -75,7 +49,7 @@ pub fn parts_and_run_from_elf<B: Pcs>(
     fixture: &Fixture,
     providers: &[&dyn TemplateProvider],
 ) -> Result<(ProverInputs, RunFacts, RunJ), String> {
-    let (parts, facts, run, _) = Preprocessed::<B>::full(elf, config, providers)?.assemble(fixture, true, PartsOptions::default())?;
+    let (parts, facts, run, _) = Preprocessed::<B>::full(elf, config, providers)?.assemble(fixture, true)?;
     Ok((parts, facts, run.ok_or("the run was not kept")?))
 }
 
@@ -91,19 +65,7 @@ pub fn parts_from_elf_committed<B: Pcs>(
     providers: &[&dyn TemplateProvider],
     env: &crate::pcs::KeyEnv,
 ) -> Result<(ProverInputs, RunFacts, CommittedProgram<B>), String> {
-    parts_from_elf_committed_with::<B>(elf, config, fixture, providers, env, PartsOptions::default())
-}
-
-/// [`parts_from_elf_committed`] with `opts`.
-pub fn parts_from_elf_committed_with<B: Pcs>(
-    elf: &[u8],
-    config: MemConfig,
-    fixture: &Fixture,
-    providers: &[&dyn TemplateProvider],
-    env: &crate::pcs::KeyEnv,
-    opts: PartsOptions,
-) -> Result<(ProverInputs, RunFacts, CommittedProgram<B>), String> {
-    let (parts, facts, committed) = Preprocessed::<B>::committed(elf, config, providers, env)?.parts(fixture, opts)?;
+    let (parts, facts, committed) = Preprocessed::<B>::committed(elf, config, providers, env)?.parts(fixture)?;
     Ok((parts, facts, committed.ok_or("committed mode without its committed program")?))
 }
 
@@ -143,16 +105,16 @@ impl<B: Pcs> Preprocessed<B> {
 
     /// The parts of the program's run on `fixture`, the run's facts and, in committed mode, the committed program,
     /// whose precommitment is the program slot's entry of `e2e::prove`'s list.
-    pub fn parts(self, fixture: &Fixture, opts: PartsOptions) -> Result<(ProverInputs, RunFacts, Option<CommittedProgram<B>>), String> {
-        let (parts, facts, _, committed) = self.assemble(fixture, false, opts)?;
+    pub fn parts(self, fixture: &Fixture) -> Result<(ProverInputs, RunFacts, Option<CommittedProgram<B>>), String> {
+        let (parts, facts, _, committed) = self.assemble(fixture, false)?;
         Ok((parts, facts, committed))
     }
 
-    fn assemble(self, fixture: &Fixture, stored: bool, opts: PartsOptions) -> Result<(ProverInputs, RunFacts, Option<RunJ>, Option<CommittedProgram<B>>), String> {
+    fn assemble(self, fixture: &Fixture, stored: bool) -> Result<(ProverInputs, RunFacts, Option<RunJ>, Option<CommittedProgram<B>>), String> {
         // On the prover's rayon pool ([`crate::workers`]): the honest run and the planes.
         crate::workers::install("prover::assemble::Preprocessed::assemble", || {
             let Preprocessed { record, key, table, committed } = self;
-            let (parts, facts, run) = parts_of::<B>(&record, key, table, fixture, committed.as_ref(), stored, opts)?;
+            let (parts, facts, run) = parts_of::<B>(&record, key, table, fixture, committed.as_ref(), stored)?;
             Ok((parts, facts, run, committed))
         })
     }
@@ -169,7 +131,6 @@ fn parts_of<B: Pcs>(
     fixture: &Fixture,
     committed: Option<&CommittedProgram<B>>,
     stored: bool,
-    opts: PartsOptions,
 ) -> Result<(ProverInputs, RunFacts, Option<RunJ>), String> {
     let backend = Backend::of(B::ID).ok_or("the backend has no Jolt byte")?;
     let layout = &record.layout;
@@ -190,12 +151,12 @@ fn parts_of<B: Pcs>(
     // Measurement scopes (`crate::measure`, I1-20; nothing when off): the witness's phases, by time and memory.
     let m = crate::measure::scope("parts.honest_run", None);
     let mut trace = super::guest_trace::GuestTrace::generate(record, fixture, &table, 1usize << key.n_max)?;
-    let (mut facts, run) = if stored {
+    let (facts, run) = if stored {
         let (facts, run) = super::honest::collect_run(&setup, &table, regions, fixture, Some(&mut trace.reader()?)).map_err(s("honest run"))?;
         (facts, Some(run))
     } else {
-        // The first pass: the facts only (J2's digest, if asked for, is the witness pass's).
-        (run_with_trace(&setup, &table, regions, fixture, false, Some(&mut trace.reader()?), |_| {}).map_err(s("honest run"))?, None)
+        // The first pass: the facts only.
+        (run_with_trace(&setup, &table, regions, fixture, Some(&mut trace.reader()?), |_| {}).map_err(s("honest run"))?, None)
     };
     m.end(None);
     trace.check_outcome(&facts)?;
@@ -220,13 +181,11 @@ fn parts_of<B: Pcs>(
             // Replay the recorded guest trace into the sized witness builder.
             let built = RunWitnessBuilder::new(&circuits, &table, facts.n, facts.l);
             let mut replay = trace.reader()?;
-            let (again, built) = pipelined(built, |sink| run_with_trace(&setup, &table, regions, fixture, opts.j2_digest, Some(&mut replay), sink));
-            let mut again = again.map_err(s("honest run (witness pass)"))?;
-            let digest = again.digest.take();
+            let (again, built) = pipelined(built, |sink| run_with_trace(&setup, &table, regions, fixture, Some(&mut replay), sink));
+            let again = again.map_err(s("honest run (witness pass)"))?;
             if again != facts {
                 return Err(format!("the witness pass's run differs from the first: {again:?}, not {facts:?}"));
             }
-            facts.digest = digest;
             built.finish(&entry)?
         }
     };
