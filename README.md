@@ -57,7 +57,7 @@ the default. A proof names its backend in the statement.
 
 | Backend | Kind | Notes |
 |---|---|---|
-| **Binary WHIR** (default) | hash-based (Keccak-256 Merkle), Reed–Solomon proximity over binary fields | Plonky3's binary WHIR, vendored with local changes; rate 1/4 by default; optional: rate 1/16 for every slot, or per-role rates (the precommitted program and trusted-advice slots at rate 1/16, the trace at rate 1/4; feature `whir-per-role`) ([note](docs/notes/binary-whir-backend.md)) |
+| **Binary WHIR** (default) | hash-based (Keccak-256 Merkle), Reed–Solomon proximity over binary fields | Plonky3's binary WHIR, vendored with local changes; rate 1/4 by default; optional: rate 1/16 for every slot, or per-role rates (the precommitted program and trusted-advice slots at rate 1/16, the trace at rate 1/4; `pcs::hash::PerRoleHash`) ([note](docs/notes/binary-whir-backend.md)) |
 | **Akita / LaBinius** | lattice-based (Module-SIS), binary-source opening | Akita with its LaBinius binary-source route, built from a pinned branch of the public Akita repository (`experimental`) |
 | **flock** | hash-based (SHA-256 Merkle), binary Ligerito | a vendored fork of flock; profiles slim, fast and P-UD |
 
@@ -198,8 +198,8 @@ through that same variable.
 
 **Coverage.** 158 public programs were run under each of the three backends (binary WHIR, Akita and flock), as a
 correctness check only, with identical results under all three. These runs were recorded for the initial release
-(`4f90ff1`), with binary WHIR at rate 1/4 for every slot, its default. WHIR's opt-in per-role set (feature
-`whir-per-role`) changes only the entries with a precommitted slot, so those were also run under it: the 19 entries in
+(`4f90ff1`), with binary WHIR at rate 1/4 for every slot, its default. WHIR's opt-in per-role set (then the feature
+`whir-per-role`, since removed: `pcs::hash::PerRoleHash` names it) changes only the entries with a precommitted slot, so those were also run under it: the 19 entries in
 committed-program mode or with trusted advice (the 12 Jolt examples named below, 2 synthetic edge programs, and 5
 entries with trusted advice besides `merkle-tree`, which has both). 17 proved, including `merkle-tree` with all three
 slots, and 2 are refused by design (S1), as in the initial runs; none failed. Of the other 139 entries, the 86 proved
@@ -265,7 +265,7 @@ binary-jolt is licensed under the MIT License ([`LICENSE-MIT`](LICENSE-MIT)) or 
   - Plonky3 (`third-party/plonky3-0d803737`); its changes are listed in
     [`third-party/plonky3-0d803737/MODIFICATIONS.md`](third-party/plonky3-0d803737/MODIFICATIONS.md);
   - files adapted from Binius64 and BitZ-pcs inside binary-jolt's own sources, each carrying its upstream notice;
-  - four files adapted from Akita's binary-source example (`crates/binary-jolt/src/akita_catalog/`, MIT OR Apache-2.0,
+  - three files adapted from Akita's binary-source example (`crates/binary-jolt/src/pcs/akita/catalog/`, MIT OR Apache-2.0,
     Copyright (c) 2025 a16z);
   - the guest programs in `tests/fixtures/jolt-guests`, built from Jolt's examples at the pin (MIT OR Apache-2.0)
     and the crates and C code they link, which keep their own licences. Jolt itself (`third-party/jolt`) is a git

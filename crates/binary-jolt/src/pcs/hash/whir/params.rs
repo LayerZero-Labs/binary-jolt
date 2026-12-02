@@ -134,7 +134,7 @@ impl WhirProfile for Quarter {
     const PROFILE: Profile = Profile::QUARTER;
 }
 
-/// Per-role rates, an opt-in set (`pcs::hash::PerRoleHash`, or the feature `whir-per-role`): the precommitted slots,
+/// Per-role rates, an opt-in set (`pcs::hash::PerRoleHash`): the precommitted slots,
 /// the program (Preprocessed) and trusted advice (Trusted), at [`Profile::SIXTEENTH`], every per-proof slot at
 /// [`Profile::QUARTER`]. Nothing is batched: each slot is opened alone, in layout order, on its own certified row, so
 /// the per-slot argument applies to each opening and the errors add (one independent opening per slot).

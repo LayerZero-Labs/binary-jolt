@@ -265,7 +265,7 @@ pub fn precommit<B: Pcs>(
 /// WHIR a copy shares the codeword and the tree, so no proof encodes or hashes the slot again. The slot is kept
 /// resident between proofs (the key's default residency).
 ///
-/// Under WHIR's per-role set (`pcs::hash::PerRoleHash`, or the default WHIR set with the feature `whir-per-role`) the
+/// Under WHIR's per-role set (`pcs::hash::PerRoleHash`) the
 /// precommitted slots are at rate 1/16, under the default rate-1/4 set at rate 1/4. At rate 1/16 their codewords are 4
 /// times rate 1/4's, so a prover that runs [`precommit`] again for every proof pays that encode and hash each time; the
 /// per-proof saving of the smaller openings comes with the cache: commit once, then [`PrecommitmentCache::issue`] per

@@ -17,9 +17,8 @@
 //!   different `default-pcs-*` features break the build with "more than one default-pcs-* feature": the default is
 //!   chosen once, by the top-level crate.
 //! - **Registration.** Binary WHIR (J7w) and flock (J7f) are registered. WHIR: `pcs-whir`; backend byte 1 and
-//!   `default-pcs-whir` run [`super::hash::DefaultHash`]: rate 1/4 for every slot without the feature `whir-per-role`,
-//!   the per-role set (the precommitted slots at rate 1/16, the trace at rate 1/4) with it. The uniform rate-1/16 set,
-//!   and the per-role set in a build without the feature, are reached by name (`BinaryWhir<Sixteenth>`,
+//!   `default-pcs-whir` run [`super::hash::DefaultHash`]: rate 1/4 for every slot. The uniform rate-1/16 set
+//!   and the per-role set are reached by name (`BinaryWhir<Sixteenth>`,
 //!   `super::hash::PerRoleHash`), not by id. flock: `pcs-flock`, backend byte 2 runs its slim profile
 //!   ([`flock::DefaultFlock`]); its fast and P-UD profiles are proved by naming their types. Registering is: the backend's
 //!   dependencies in its `pcs-*` feature (`Cargo.toml`), its `#[cfg(feature = "pcs-…")]` module in `pcs/mod.rs`, its
@@ -33,8 +32,7 @@ pub type DefaultPcs = Akita;
 /// The default backend: the one `default-pcs-*` feature names (flock's slim profile, [`flock::DefaultFlock`]).
 #[cfg(feature = "default-pcs-flock")]
 pub type DefaultPcs = flock::DefaultFlock;
-/// The default backend: the one `default-pcs-*` feature names (binary WHIR, [`super::hash::DefaultHash`]: rate 1/4 for
-/// every slot, or with the feature `whir-per-role` the per-role set, where the precommitted slots are at rate 1/16).
+/// The default backend: the one `default-pcs-*` feature names (binary WHIR at rate 1/4, [`super::hash::DefaultHash`]).
 #[cfg(feature = "default-pcs-whir")]
 pub type DefaultPcs = super::hash::DefaultHash;
 

@@ -23,7 +23,6 @@
 //! JSON lines, appended and flushed per entry (default `corpus/results.jsonl` in the test's tmp dir, printed at the
 //! start); CORPUS_SCRATCH is the backends' key scratch (default the test's tmp dir). CORPUS_RELEASE_CPU=1 opts in to
 //! G5 M2 (off by default).
-//! Binary WHIR's opt-in per-role rates run with `--features whir-per-role`.
 //! CORPUS_CACHE_PROOFS=k (binary WHIR default builds): k more proofs of the entry after the first, each from the same
 //! precommitments issued by a keep-mode cache (`prover::slots::PrecommitmentCache::issue`), timed
 //! (`cached_prove_ms`) and verified; their NARG strings must equal the first's.
