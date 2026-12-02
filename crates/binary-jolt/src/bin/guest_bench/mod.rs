@@ -124,7 +124,11 @@ impl WithBackend for Bench {
                 }
                 (proof, prove_ms, start.elapsed().as_millis())
             };
-            println!("rep={rep} n={} pcs={} witness_ms={witness_ms} prove_ms={prove_ms} verify_ms={verify_ms} bytes={}", parts.params.n, B::ID, narg.len());
+            let sha256: String = {
+                use sha2::Digest;
+                sha2::Sha256::digest(&narg).iter().map(|b| format!("{b:02x}")).collect()
+            };
+            println!("rep={rep} n={} pcs={} witness_ms={witness_ms} prove_ms={prove_ms} verify_ms={verify_ms} bytes={} sha256={sha256}", parts.params.n, B::ID, narg.len());
         }
         Ok(())
     }
