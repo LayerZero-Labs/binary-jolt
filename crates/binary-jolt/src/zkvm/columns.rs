@@ -260,8 +260,14 @@ pub struct GLayout {
 }
 
 impl GLayout {
-    /// The layout of (n, ℓ, ℓ′, ℓ_g, w_hi, d_U). Panics when ℓ_g does not fit ℓ (`stage::multiplication::check` refuses
-    /// such a parameter set before any layout is built).
+    /// The layout of (n, ℓ, ℓ′, ℓ_g, w_hi, d_U).
+    ///
+    /// # Panics
+    ///
+    /// When ℓ_g does not fit ℓ (L_G_MIN.min(ℓ) <= ℓ_g <= ℓ with an M table, `NO_TABLE` without one), when w_hi is above
+    /// 16, or when d_U is below 3. The public `slots::SlotLayout::for_program` builds this layout from the parameter
+    /// set it is given, so it panics on such a set too; `stage::multiplication::check` refuses a parameter set whose
+    /// ℓ_g does not fit before any layout is built.
     pub fn new(n: usize, l: usize, lp: usize, l_g: usize, log_w_hi: Option<u8>, d_u: Option<u8>) -> Self {
         use crate::subprotocols::mtable::{L_G_MIN, NO_TABLE};
         assert!(

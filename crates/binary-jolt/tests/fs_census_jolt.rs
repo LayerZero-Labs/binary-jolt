@@ -8,11 +8,12 @@
 //!
 //! Now (the expectations, plan §2.13): the data's integrity; every case's squeeze runs re-formed from its sites and
 //! each within 2^-128 per query, exactly; the claim lists in production order along the pool tags (J13.2) with
-//! J13.3's counts, tied to the census sites that batch them; the recorder, the comparison and the per-run check on a
-//! replay of every case, with forgeries detected. The implemented verifier, recorded on an honest proof of a case's
-//! configuration (`prover::testkit::census`), runs through the same `prover::sites::{compare, check_runs}` against
-//! every case with n ≥ 17 but design C at n = 20 with P = 0x0009 and 0x0049 (no proof exists at n = 12; the n = 22
-//! and 24 tests are ignored by default).
+//! J13.3's counts, tied to the census sites that batch them, and equal, identifier by identifier, to the claim
+//! manifest the verifier checks DL-A's and DL-C's intake against (`zkvm::circuit::jolt::claim_lists`); the recorder,
+//! the comparison and the per-run check on a replay of every case, with forgeries detected. The implemented verifier,
+//! recorded on an honest proof of a case's configuration (`prover::testkit::census`), runs through the same
+//! `prover::sites::{compare, check_runs}` against every case with n ≥ 17 (no proof exists at n = 12; the n = 22 and 24
+//! tests are ignored by default); a test checks that the `live!` list names each of them once.
 //!
 //! With an M table the frontend draws on two transcript instances (J13.1): the main transcript and the M lane (the M
 //! block and its digest δ_M). Every check below takes one instance at a time (`Case::sites_of`): its runs, its replay,
@@ -552,9 +553,12 @@ fn live(k: Key) {
     );
 }
 
-/// The census cases recorded live, one test each (attributes pass through: `#[ignore]` for the heavy ones).
+/// The census cases recorded live, one test each (attributes pass through: `#[ignore]` for the heavy ones), and the
+/// list of their keys, [`LIVE`].
 macro_rules! live {
     ($($(#[$attr:meta])* $name:ident: $key:expr;)*) => {
+        /// Every census case the `live!` list records.
+        const LIVE: &[Key] = &[$($key),*];
         $(
             #[test]
             $(#[$attr])*
@@ -566,6 +570,8 @@ macro_rules! live {
 }
 
 const FULL: u16 = 0x1fff;
+/// DIVU's `mop` bit (rv64m.md M2).
+const DIVU: u16 = 1 << 6;
 
 const fn key(shape: &'static str, n: usize, ops: u16, l: usize, lp: usize, u: Option<u32>, ta: bool) -> Key {
     Key { shape, n, ops, l, lp, u, ta, l_g: None }
@@ -585,6 +591,8 @@ live! {
     live_point1_n20_p0_no_trusted_advice: key("point1", 20, 0, 0, 0, None, false);
     live_point1_n20_full_no_trusted_advice: key("point1", 20, FULL, 14, 0, Some(25), false);
     live_point1_n20_full_design_c: key("point1", 20, FULL, 14, 9, Some(25), true);
+    live_point1_n20_mul_mulhu_design_c: key("point1", 20, PAIR, 14, 9, Some(25), true);
+    live_point1_n20_mul_mulhu_divu_design_c: key("point1", 20, PAIR | DIVU, 14, 9, Some(25), true);
     live_point1_n17_full_without_m_table: key("point1", 17, FULL, 0, 0, None, true);
     live_point1_n20_full_without_m_table: key("point1", 20, FULL, 0, 0, None, true);
     live_point2_n17_p0: key("point2", 17, 0, 0, 0, None, true);
@@ -607,6 +615,31 @@ live! {
     live_point2_n24_p0: key("point2", 24, 0, 0, 0, None, true);
     #[ignore = "heavy: T = 2^24"]
     live_point2_n24_full: key("point2", 24, FULL, 18, 0, Some(16), true);
+}
+
+/// The `live!` list names every census case a proof exists for (n ≥ `pcs::N_MIN`), each once, and no other: a case
+/// added to the census at n ≥ 17 fails here until it is recorded live.
+#[test]
+fn the_live_list_names_every_census_case_with_a_proof() {
+    use binary_jolt::zkvm::rom::MOp;
+    assert_eq!(DIVU, 1 << MOp::Divu.mop_bit());
+    let cases = &data().census.cases;
+    let mut named = vec![false; cases.len()];
+    for &k in LIVE {
+        let c = case_of(k);
+        let i = cases.iter().position(|o| std::ptr::eq(o, c)).unwrap();
+        assert!(!named[i], "{k:?}: named twice in the live! list");
+        named[i] = true;
+    }
+    for (c, named) in cases.iter().zip(named) {
+        let proof = c.n >= binary_jolt::pcs::N_MIN;
+        assert_eq!(
+            named, proof,
+            "{} n = {} P = {} l = {} l' = {} l_g = {}: {}",
+            c.shape, c.n, c.ops, c.l, c.lp, c.l_g,
+            if proof { "a census case with a proof missing from the live! list" } else { "no proof exists below N_MIN" }
+        );
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -708,6 +741,33 @@ fn claim_lists_are_in_production_order_with_j13_3s_counts() {
         assert_eq!((count("shout_P0"), count("shout_Pfull")), (11, 12), "{name}");
         assert_eq!((count("program_slot_P0"), count("program_slot_Pfull")), (2 + 11, 2 + 12), "{name}");
         assert_eq!(count("trusted_advice_slot"), 2, "{name}");
+    }
+}
+
+/// The claim manifest the verifier checks DL-A's and DL-C's intake against (`zkvm::circuit::jolt::claim_lists`, read by
+/// `take_checked`) is ledger-jolt.json's "claim_lists" at every shape it lists: the same lists, each identifier for
+/// identifier in the same order, and each entry's pool tag the one of the stage its identifier names.
+#[test]
+fn the_verifiers_claim_manifest_is_the_ledgers_claim_lists() {
+    let d = data();
+    let shapes = d.ledger["claim_lists"].as_object().expect("claim_lists");
+    assert!(!shapes.is_empty());
+    for (name, s) in shapes {
+        let (l_ram, w_f) = (s["L"].as_u64().unwrap() as usize, s["w_f"].as_u64().unwrap() as usize);
+        let code = binary_jolt::zkvm::circuit::jolt::claim_lists(l_ram, w_f + 1);
+        let mut names: Vec<&str> = code.keys().map(String::as_str).collect();
+        let mut want = LISTS.to_vec();
+        names.sort_unstable();
+        want.sort_unstable();
+        assert_eq!(names, want, "{name}: the manifest's lists");
+        for l in LISTS {
+            let ours = &code[l];
+            let ids: Vec<&str> = ours.iter().map(|(id, _)| id.as_str()).collect();
+            assert_eq!(ids, list(s, l), "{name} {l}: the manifest against ledger-jolt.json");
+            for (id, by) in ours {
+                assert_eq!(*by, stage_tag(producer_stage(id)), "{name} {l}: {id}'s pool tag");
+            }
+        }
     }
 }
 
