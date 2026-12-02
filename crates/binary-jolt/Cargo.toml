@@ -6,9 +6,9 @@ publish = false
 description = "binary-jolt packed frontend (experimental, non-admitted; specs/binary-jolt)"
 license = "MIT OR Apache-2.0"
 
-# Own workspace root, with its own Cargo.lock and Akita pin (the root workspace has neither an Akita dependency nor a
-# [patch] of the Jolt Git source).
-# Execution semantics come from pinned Jolt Git crates. The local field and transcript forks are shared with Akita.
+# The repository's only Cargo workspace. Execution semantics come from Jolt Git crates at the execution pin 44a878f0;
+# the field algebra comes from Jolt at the fork base 92688c2d, unmodified. The one local Jolt fork, jolt-transcript, is
+# shared with Akita through the [patch] at the end of this file.
 [workspace]
 
 [dependencies]
@@ -17,8 +17,8 @@ jolt-tracer = { git = "https://github.com/a16z/jolt", rev = "44a878f0748ccb17606
 jolt-common = { git = "https://github.com/a16z/jolt", rev = "44a878f0748ccb176064312794d95440f525a180", package = "common" }
 jolt-inlines-fixtures = { git = "https://github.com/a16z/jolt", rev = "44a878f0748ccb176064312794d95440f525a180" }
 # `solinas` + `asm`: the fp128 prime field of the fpcheck zerocheck (BitZ round). Both features touch only
-# the Fp128 code; the `pcs` build already enabled them through jolt-field.
-jolt-algebra = { path = "../jolt-algebra", default-features = false, features = ["binary", "parallel", "solinas", "asm"] }
+# the Fp128 code. The same package as Akita's `jolt-field` (the ../jolt-field re-export), so the field types are shared.
+jolt-algebra = { git = "https://github.com/a16z/jolt", rev = "92688c2d4618a84e2012cc72c1c46fc2bb1b587b", default-features = false, features = ["binary", "parallel", "solinas", "asm"] }
 jolt-transcript = { path = "../jolt-transcript", default-features = false, features = ["transcript-keccak", "binary", "prover-grinding"] }
 jolt-riscv = { git = "https://github.com/a16z/jolt", rev = "44a878f0748ccb176064312794d95440f525a180" }
 bincode = "1.3"
@@ -51,8 +51,6 @@ akita-serialization = { git = "https://github.com/LayerZero-Labs/akita", rev = "
 akita-transcript = { git = "https://github.com/LayerZero-Labs/akita", rev = "90af197f0671d5ddbfaa531597d8a8b66048734e", optional = true, default-features = false }
 akita-types = { git = "https://github.com/LayerZero-Labs/akita", rev = "90af197f0671d5ddbfaa531597d8a8b66048734e", optional = true, default-features = false }
 akita-verifier = { git = "https://github.com/LayerZero-Labs/akita", rev = "90af197f0671d5ddbfaa531597d8a8b66048734e", optional = true, default-features = false }
-# Same identity as Akita's jolt-field (patched below to the binary-jolt path crate).
-jolt-field = { version = "=0.1.0", git = "https://github.com/a16z/jolt", rev = "1976ced1bb8777af51c706c9c2fee15b3de5a10a", optional = true, default-features = false, features = ["asm", "solinas"] }
 tracing = { version = "0.1", optional = true }
 # The binary-WHIR backend (J7w, `pcs::hash::whir`, feature `pcs-whir`): Plonky3 @ 0d803737 with a small local
 # diff, vendored in third-party/plonky3-0d803737 (MIT OR Apache-2.0; docs/third-party-provenance.md).
@@ -87,7 +85,7 @@ pcs-akita = [
   "dep:akita-pcs", "dep:akita-algebra", "dep:akita-challenges", "dep:akita-config",
   "dep:akita-cpu-backend", "dep:akita-error", "dep:akita-params", "dep:akita-planner",
   "dep:akita-prover", "dep:akita-schedules", "dep:akita-serialization", "dep:akita-transcript",
-  "dep:akita-types", "dep:akita-verifier", "dep:jolt-field", "dep:tracing",
+  "dep:akita-types", "dep:akita-verifier", "dep:tracing",
 ]
 pcs-whir = [
   "dep:p3-binary-field", "dep:p3-binary-pcs", "dep:p3-challenger", "dep:p3-commit", "dep:p3-field", "dep:p3-keccak",
@@ -127,9 +125,11 @@ incremental = true
 [profile.test]
 opt-level = 3
 
-# The Jolt crates from the Git source Akita names, pointed at the path crates beside this one, so that binary-jolt and
-# Akita resolve one jolt-field / jolt-poly / jolt-transcript identity.
+# Akita pins jolt-field, jolt-poly and jolt-transcript at Jolt 1976ced1. jolt-field (then a crate of its own, since
+# renamed jolt-algebra) is redirected to a re-export of the jolt-algebra above, so binary-jolt and Akita share one
+# field-type identity; jolt-transcript to the local fork, which carries the transcript API Akita and binary-jolt need
+# (MODIFICATIONS.md). jolt-poly stays at Akita's pin: Akita uses only its univariate types, unchanged up to 92688c2d.
+# Cargo refuses a patch whose source is the patched Git URL itself, so the jolt-field redirect has to be a path crate.
 [patch."https://github.com/a16z/jolt"]
 jolt-field = { path = "../jolt-field" }
-jolt-poly = { path = "../jolt-poly" }
 jolt-transcript = { path = "../jolt-transcript" }

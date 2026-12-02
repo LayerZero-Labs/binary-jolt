@@ -5,6 +5,7 @@ pub mod dl;
 pub mod columns;
 pub mod eq;
 pub mod exec;
+pub mod field;
 pub mod fpcheck;
 pub mod inlines;
 pub mod jolt_eei;

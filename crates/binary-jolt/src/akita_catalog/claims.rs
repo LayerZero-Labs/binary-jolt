@@ -7,7 +7,7 @@ use akita_types::binary::{
     BinaryCommittedGroupManifest, BinaryIndexMap, BinaryRootColumnPolicy, BinarySourceDescriptor,
     BinaryWordClaim, PrimeGroupClaim, PrimePlaneClaim,
 };
-use jolt_field::{CanonicalEncoding, One, Ring, Zero};
+use jolt_algebra::{CanonicalEncoding, One, Ring, Zero};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Serialize, Deserialize)]
