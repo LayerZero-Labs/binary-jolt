@@ -194,6 +194,17 @@ pub fn layout_geometry(byte: u8, layout: &Layout, rows: &[[u8; 32]]) -> [u8; 32]
     crate::statement::digest_framed(crate::statement_jolt::TAG_PCS_LAYOUT, &parts)
 }
 
+/// The header of a hash backend's commitment encoding: a precommitment names its role, `[pre_tag, role_code]`, so one
+/// precommitment serves every layout with a slot of that role and size; a per-proof commitment names its slot,
+/// `[proof_tag, slot]` (no tag byte when `proof_tag` is `None`); then the backend's `shape` bytes.
+pub(crate) fn commitment_header(spec: (SlotId, Role, bool), tags: (Option<u8>, u8), shape: &[u8]) -> Vec<u8> {
+    let (slot, role, precommitted) = spec;
+    let (proof_tag, pre_tag) = tags;
+    let mut header = if precommitted { vec![pre_tag, role_code(role)] } else { proof_tag.into_iter().chain([slot.0]).collect() };
+    header.extend_from_slice(shape);
+    header
+}
+
 /// G~(point) = value on one slot: point is 7 bit coordinates, then the slot's carrier coordinates, low first.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BitClaim {

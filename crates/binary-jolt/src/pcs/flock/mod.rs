@@ -225,6 +225,11 @@ fn layout_bytes(layout: &Layout) -> Vec<u8> {
 /// commitment's is `[slot id, log2 N] ‖ cap`. Which one a slot uses comes from the key's layout, never from the bytes.
 const PRE_HEADER: u8 = 0xF7;
 
+/// A commitment's header ([`crate::pcs::commitment_header`]): `[slot, log2 N]`, or `[PRE_HEADER, role, log2 N]`.
+fn header(spec: (SlotId, Role, bool), log_carriers: u32) -> Vec<u8> {
+    crate::pcs::commitment_header(spec, (None, PRE_HEADER), &[log_carriers as u8])
+}
+
 /// The transcript a precommitted slot's out-of-domain points are squeezed from (W-C1).
 const PRECOMMITMENT_OOD: &[u8] = b"magnetar/pcs/flock/precommitment-ood";
 
@@ -750,11 +755,7 @@ impl<P: Profile> Pcs for Flock<P> {
     }
 
     fn encode(commitment: &FlockCommitment) -> PcsResult<Vec<u8>> {
-        let mut out = if commitment.precommitted {
-            vec![PRE_HEADER, role_code(commitment.role), commitment.log_carriers as u8]
-        } else {
-            vec![commitment.slot.0, commitment.log_carriers as u8]
-        };
+        let mut out = header((commitment.slot, commitment.role, commitment.precommitted), commitment.log_carriers);
         out.extend_from_slice(commitment.cap.as_flattened());
         // A precommitment's answers (Johnson profiles); a per-proof slot's are exchanged on the proof's transcript.
         if commitment.precommitted {
@@ -773,11 +774,7 @@ impl<P: Profile> Pcs for Flock<P> {
         let spec = *vk.params.layout.slot(slot).ok_or(PcsError::Decode("a commitment of a slot outside the layout"))?;
         let bound = bound_at_commit(&vk.params, slot).map_err(outside)?;
         let precommitted = spec.lifetime != Lifetime::Proof;
-        let header: Vec<u8> = if precommitted {
-            vec![PRE_HEADER, role_code(spec.role), row.log_carriers as u8]
-        } else {
-            vec![slot.0, row.log_carriers as u8]
-        };
+        let header = header((slot, spec.role, precommitted), row.log_carriers);
         let cap_len = 32usize << row.cap_depth;
         let answers = if bound { 32 } else { 0 };
         if bytes.len() != header.len() + cap_len + answers || bytes[..header.len()] != header[..] {

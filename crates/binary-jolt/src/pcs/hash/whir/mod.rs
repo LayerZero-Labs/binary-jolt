@@ -189,6 +189,11 @@ pub struct WhirData {
     pub released: bool,
 }
 
+/// A commitment's 4-byte header ([`crate::pcs::commitment_header`]): the tag, the slot or role, then L and R.
+fn header(spec: (SlotId, Role, bool), log: u8, log_inv_rate: u8) -> Vec<u8> {
+    crate::pcs::commitment_header(spec, (Some(HEADER), PRE_HEADER), &[log, log_inv_rate])
+}
+
 /// The first byte of a per-proof commitment (`[0x57, slot, L, R] ‖ root`) and of a precommitment
 /// (`[0x58, role, L, R] ‖ root ‖ t~(z)`: its role, not its slot id, so the bytes serve every layout).
 const HEADER: u8 = 0x57;
@@ -198,7 +203,7 @@ const PRE_HEADER: u8 = 0x58;
 const PRECOMMITMENT_OOD: &[u8] = b"magnetar/pcs/binary-whir/precommitment-ood";
 
 fn encode_commitment(c: &WhirCommitment) -> PcsResult<Vec<u8>> {
-    let mut out = if c.precommitted { vec![PRE_HEADER, role_code(c.role), c.log, c.log_inv_rate] } else { vec![HEADER, c.slot.0, c.log, c.log_inv_rate] };
+    let mut out = header((c.slot, c.role, c.precommitted), c.log, c.log_inv_rate);
     out.extend_from_slice(&c.root);
     if c.precommitted {
         let ood = c.ood.as_ref().ok_or(PcsError::Witness("a precommitment without its OOD answer".into()))?;
@@ -421,9 +426,9 @@ impl<P: WhirProfile> Pcs for BinaryWhir<P> {
         let spec = vk.slot(slot).map_err(|_| PcsError::Decode("a WHIR commitment of no slot of the layout"))?;
         let g = &spec.geometry;
         let pre = spec.precommitted();
-        // A precommitment names its role, a per-proof commitment its slot.
-        let (header, len, owner) = if pre { (PRE_HEADER, 68, role_code(spec.spec.role)) } else { (HEADER, 36, slot.0) };
-        if bytes.len() == len && bytes[0] == header && bytes[1] == owner && bytes[2] as usize == g.log && bytes[3] as usize != g.profile.log_inv_rate {
+        let len = if pre { 68 } else { 36 };
+        let expected = header((slot, spec.spec.role, pre), g.log as u8, g.profile.log_inv_rate as u8);
+        if bytes.len() == len && bytes[..3] == expected[..3] && bytes[3] != expected[3] {
             // The expected rate is the receiving slot's row's: the two certified rates are 1/4 (log 2) and 1/16 (log 4).
             return Err(PcsError::Decode(match (pre, g.profile.log_inv_rate) {
                 (true, 4) => "a WHIR precommitment at another rate than this parameter set commits its role at (rate 1/16): \
@@ -433,7 +438,7 @@ impl<P: WhirProfile> Pcs for BinaryWhir<P> {
                 (false, _) => "a WHIR commitment at another rate than its slot's certified row",
             }));
         }
-        if bytes.len() != len || bytes[0] != header || bytes[1] != owner || bytes[2] as usize != g.log || bytes[3] as usize != g.profile.log_inv_rate {
+        if bytes.len() != len || bytes[..4] != expected[..] {
             return Err(PcsError::Decode("a WHIR commitment of another slot or shape"));
         }
         let root: [u8; 32] = bytes[4..36].try_into().map_err(|_| PcsError::Decode("a WHIR commitment's root"))?;
