@@ -155,8 +155,8 @@ impl SlotWitness {
 }
 
 /// Commits a precommitted slot (the program at key generation, trusted advice by its provider) and returns the
-/// precommitment and its canonical encoding. The commitment depends only on slot-local data (J10.3 as fixed by the spec review
-/// round 3 #5: the backend's protocol and profile, its setup, the slot's role and certified row), never on the
+/// precommitment and its canonical encoding. The commitment depends only on slot-local data (J10.3: the
+/// backend's protocol and profile, its setup, the slot's role and certified row), never on the
 /// trace's row or the rest of the layout: it is made under the one-slot layout of `spec` alone, so one C_P serves
 /// every n and every trusted-advice choice. `carriers` fill the slot's committed size (the logical bits, zero above
 /// them: J10.4's padding). Frozen by the J4 skeleton.

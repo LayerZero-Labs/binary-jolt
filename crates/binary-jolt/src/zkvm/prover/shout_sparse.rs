@@ -7,7 +7,7 @@
 //! S = {a(t)}, the executed rows; every term of a round polynomial is a product with F_g, so a pair of rows where F_g
 //! is zero at both contributes nothing. The rounds below visit the support only and give the dense sums exactly
 //! (exact field arithmetic: skipping zero terms changes no sum). The V_g fold densely: V is a table value, nonzero at
-//! rows no cycle fetched, so a fold never assumes a zero sibling (J9.4, round-2 #15).
+//! rows no cycle fetched, so a fold never assumes a zero sibling (J9.4).
 //!
 //! Above [`STREAM_ABOVE`] address variables the V_g are streamed in blocks through the first rounds
 //! ([`address_rounds_streamed`], J9.4 "Streaming schedule").
@@ -372,8 +372,8 @@ pub fn address_rounds<P: ProverTr + ?Sized>(tr: &mut P, f: &mut SparseHist, vs: 
 /// materialize V_q"); the stored folded table then has 2^STREAM_ABOVE entries per point.
 pub const STREAM_ABOVE: usize = 24;
 
-/// [`address_rounds`] with the value tables streamed through the first `s` rounds (J9.4 "Streaming schedule",
-/// round-4 #10): the 2^w rows are read in aligned blocks of 2^b (b ≥ s), which fold on their own through b rounds.
+/// [`address_rounds`] with the value tables streamed through the first `s` rounds (J9.4 "Streaming schedule"):
+/// the 2^w rows are read in aligned blocks of 2^b (b ≥ s), which fold on their own through b rounds.
 /// For each round j < s every block is rebuilt (`values(g, start, len)`: V_g at rows start..start + len), folded with
 /// r_0..r_{j−1} and adds its pairs' part of round j's polynomial; the message is sent only after every block (a
 /// barrier), and the folded blocks are dropped. The last streamed pass keeps its blocks, folded once more after

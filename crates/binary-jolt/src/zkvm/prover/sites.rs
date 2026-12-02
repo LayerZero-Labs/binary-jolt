@@ -1,6 +1,6 @@
 //! The Fiat–Shamir census of the implemented Jolt verifier (specs/binary-jolt/jolt/J13-fs.md J13.3
 //! "Census (implementation)", J13.4): the ledger's census data as typed cases, a recorder of the implemented
-//! verifier's transcript, the draw-by-draw comparison, and the per-squeeze-run check (round 3 #6).
+//! verifier's transcript, the draw-by-draw comparison, and the per-squeeze-run check.
 //!
 //! The census data is `ledger-jolt-census.json`, written by `docs/security/artifacts/ledger_jolt.py` (J3-B's; its
 //! sha256 is in `ledger-jolt.json` "census"): per case (J13.3's coverage: fixture shapes, program modes, with and
@@ -392,7 +392,7 @@ pub fn compare(draws: &[Draw], sites: &[Site]) -> std::result::Result<(), String
     Ok(())
 }
 
-/// The live check (round 3 #6): the squeeze runs formed from the implemented draws' own freshness and grinding, with
+/// The live check: the squeeze runs formed from the implemented draws' own freshness and grinding, with
 /// the ledger's loss and challenge set per draw, each within 2^-128 per query. The draws must be as many as the
 /// sites' (one instance's: a run never crosses instances).
 pub fn check_runs(draws: &[Draw], sites: &[Site]) -> std::result::Result<Vec<RunOf>, String> {

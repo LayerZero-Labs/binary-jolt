@@ -12,7 +12,7 @@ pub const G_MERGE: u32 = 1;
 
 /// Whether the single table's Router claims are merged to one row point (bitz.md M16.3): with a pair table, and while
 /// ℓ ≤ n − 3. The merge costs about 65 ns per single-table row and saves two of the Router's row points, about 8 ns
-/// per cycle (`madv::row_merge_cost_on_a_large_single_table`): it pays from ℓ ≤ n − 3 on (break-even at
+/// per cycle, as measured when the merge was designed: it pays from ℓ ≤ n − 3 on (break-even at
 /// n − ℓ = 3, 15 ms gained at n = 22, n − ℓ = 4; 36 ms lost at n − ℓ = 2). A function of (n, ℓ, ℓ′), all in the
 /// parameter-set identity.
 pub fn should_merge(n: usize, l: usize, lp: usize) -> bool {

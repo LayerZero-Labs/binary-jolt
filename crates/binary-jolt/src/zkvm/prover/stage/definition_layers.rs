@@ -46,7 +46,7 @@ fn segment_of(id: &str) -> Option<Segment> {
 }
 
 /// The claims of `consumer` taken from the pool, in production order, checked claim by claim against the manifest:
-/// the producing stage and the segment (J13.3: the order is normative, round 3 #3).
+/// the producing stage and the segment (J13.3: the order is normative).
 fn take_checked(pool: &mut Pool, segs: &[Segment], manifest: &ClaimManifest, consumer: &str, side: Side) -> Result<Vec<Claim>> {
     let taken = pool.take(segs);
     let want = manifest.list(consumer).ok_or_else(|| fail(side, "kind 1: no claim list for this layer"))?;

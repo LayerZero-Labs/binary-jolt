@@ -309,7 +309,7 @@ fn rows_equal_the_pins() {
     assert_eq!(seen, pins.len(), "a pin without a row");
 }
 
-/// J3's per-run accounting (spec review round 3 #6): the sites that share a squeeze run add their errors in it, and every run
+/// J3's per-run accounting: the sites that share a squeeze run add their errors in it, and every run
 /// is derived at 129 with its PoW: every profile, every size 2^15..2^31, as the trace and as a precommitted slot. Two kinds
 /// of run hold two sites: the transport's also holds L0's z₀ (Johnson; with 8 bits it stays >= 129 even if z₀ were
 /// charged as much as the batching; slim at 7 bits: 2^-128.36), and each consistency glue also holds the next level's

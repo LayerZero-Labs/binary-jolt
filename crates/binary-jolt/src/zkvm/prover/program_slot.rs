@@ -264,7 +264,7 @@ impl ProgramSlot {
 
     /// Key generation (J9.3): C_P = Commit(Prog) on the program slot's certified row c_P, through the
     /// slot-local precommitment ([`crate::zkvm::prover::slots::precommit`]; slot id 2, role Program, lifetime Preprocessed,
-    /// J10.1), so one C_P serves every proof of the program (J10.3, round 3 #5). Returns the precommitment and its
+    /// J10.1), so one C_P serves every proof of the program (J10.3). Returns the precommitment and its
     /// canonical encoding (the program key's `program_commitment`).
     pub fn commit<B: crate::pcs::Pcs>(&self, c_p: u32, env: &crate::pcs::KeyEnv) -> crate::pcs::PcsResult<(crate::pcs::Precommitment<B>, Vec<u8>)> {
         use crate::pcs::{Lifetime, Role, SlotSpec};

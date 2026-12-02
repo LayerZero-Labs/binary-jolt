@@ -281,7 +281,7 @@ def frontend_sites(n, l, P=FULL, lp=0, r1=BITZ_R1):
 
 def layout(n, l, lp=0):
     """rv64m.layout(n, l) with the pair table's P.T (32 bits per slot, 2^lp slots) placed by the same rule
-    (columns.rs GLayout::with_pairs: sizes descending, ties CPU, M, P.T; PI last)."""
+    (columns.rs GLayout::new: sizes descending, ties CPU, M, P.T; PI last)."""
     if not lp:
         return rv64m.layout(n, l)
     comps = [(name, bits << n, 0, i) for i, (name, bits) in enumerate(rv64m.CPU_COMPONENTS)]
