@@ -1,6 +1,6 @@
 //! Batched product sumchecks sharing interleaved witness tables.
 
-use super::passes::{eq_pass, eq_pass_tail, eq_pass_waves_tail, pass_blocks, PassTail};
+use super::passes::{eq_pass_tail, eq_pass_waves_tail, pass_blocks, PassTail};
 use super::rows::{fold_chain, fold_rows, fold_rows_in_place, streamed, streams, with_scratch};
 use crate::sumcheck::tail::Hole;
 use crate::protocol::{eq1, gruen_coeffs, poly_eval, prove_round, zero, ProverTr, K};
@@ -133,6 +133,11 @@ fn batch_trace(kind: &str, width: usize, m: usize, insts: &[ProductInst]) {
     }
 }
 
+/// Per instance (q(0), q_inf) from a pass's two components per instance.
+fn pair_msgs(q: &[K]) -> Vec<(K, K)> {
+    q.chunks_exact(2).map(|x| (x[0], x[1])).collect()
+}
+
 /// The constant row of the positions `tail` of a table, from `fill` at two of them (empty when the
 /// tail holds no pair of positions).
 fn tail_row<F>(width: usize, tail: &std::ops::Range<usize>, fill: &F) -> Vec<u128>
@@ -228,31 +233,12 @@ impl ProductBatch {
             return b;
         }
         let tv = b.tail_values();
-        let pt = (!b.tail.is_empty()).then(|| PassTail { pairs: tail_pairs(&tail, 2), vals: &tv });
-        let rests: Vec<&[K]> = b.insts.iter().map(|i| &i.tau[round + 1..]).collect();
-        let (q, skip) = if streams(width << m) {
-            let (tab, insts, ni) = (SharedRows(b.vals.as_mut_ptr()), &b.insts, b.insts.len());
-            eq_pass_tail(&rests, 2, 1 << (m - 1), &mut [], 0, pt, |j0, _, out| {
-                let tab = tab;
-                let len = 2 * width * (out.len() / (2 * ni));
-                // SAFETY: the pairs of this call own positions 2 j0 .. of the table, which holds
-                // 2^m positions.
-                unsafe {
-                    streamed(tab.0.add(2 * j0 * width), len, |rows| {
-                        fill(2 * j0, rows);
-                        pair_values(insts, rows, width, out);
-                    })
-                }
-            })
-        } else {
-            let insts = &b.insts;
-            eq_pass_tail(&rests, 2, 1 << (m - 1), &mut b.vals, 2 * width, pt, |j0, dst, out| {
-                fill(2 * j0, dst);
-                pair_values(insts, dst, width, out);
-            })
-        };
+        let (q, skip) = b.first_pass(m, 2, true, &tail, &tv, |p0, rows, insts, out| {
+            fill(p0, rows);
+            pair_values(insts, rows, width, out);
+        });
         b.hole = Hole::new(2 * skip.start..2 * skip.end);
-        b.msg = Some(q.chunks_exact(2).map(|x| (x[0], x[1])).collect());
+        b.msg = Some(pair_msgs(&q));
         b
     }
 
@@ -286,24 +272,46 @@ impl ProductBatch {
         assert!(m >= 2 && insts.iter().all(|i| i.tau.len() == round + m), "produce_bound: tau length");
         assert!((1..m).contains(&depth), "produce_bound: depth {depth} with {m} variables");
         batch_trace("produce_bound", width, m, &insts);
-        let half = width << (m - depth);
         let row = tail_row(width, &tail, &fill);
-        let mut b = Self::new(width, half, bufs, insts, round, row);
-        let ni = b.insts.len();
+        let mut b = Self::new(width, width << (m - depth), bufs, insts, round, row);
         let tv = b.tail_values();
-        // Round 1 from filled scratch rows.
-        let (q, _) = {
-            let (rests, insts): (Vec<&[K]>, _) = (b.insts.iter().map(|i| &i.tau[round + 1..]).collect(), &b.insts);
-            eq_pass_tail(&rests, 2, 1 << (m - 1), &mut [], 0, b.pass_tail(tail_pairs(&tail, 2), &tv), |j0, _, out| {
-                with_scratch(2 * width * (out.len() / (2 * ni)), |rows| {
-                    fill(2 * j0, rows);
-                    pair_values(insts, rows, width, out);
-                })
-            })
-        };
-        b.msg = Some(q.chunks_exact(2).map(|x| (x[0], x[1])).collect());
+        let (q, _) = b.first_pass(m, 2, false, &tail, &tv, |p0, rows, insts, out| {
+            fill(p0, rows);
+            pair_values(insts, rows, width, out);
+        });
+        b.msg = Some(pair_msgs(&q));
         let rs = b.deep_rounds(m, depth, &fill, &tail, tr, grind)?;
         Ok((b, rs))
+    }
+
+    /// The first round's pass of every producer: each instance's eq-weighted `comps` components over the 2^(m-1) pairs,
+    /// from `fill(p0, rows, insts, out)` (the rows of positions p0 .., two per pair, and the pairs' components). With
+    /// `store` the rows are the tables at 2^m positions (written past the caches when large), otherwise scratch. With
+    /// a tail the pairs whose positions all lie in `tail` are skipped and add `tail_vals` times their eq mass. Returns
+    /// the sums and the skipped pairs.
+    fn first_pass<F>(&mut self, m: usize, comps: usize, store: bool, tail: &std::ops::Range<usize>, tail_vals: &[K], fill: F) -> (Vec<K>, std::ops::Range<usize>)
+    where
+        F: Fn(usize, &mut [u128], &[ProductInst], &mut [K]) + Sync,
+    {
+        let (width, ni, pairs) = (self.width, self.insts.len(), 1usize << (m - 1));
+        let pt = self.pass_tail(tail_pairs(tail, 2), tail_vals);
+        let rests: Vec<&[K]> = self.insts.iter().map(|i| &i.tau[self.round + 1..]).collect();
+        let insts = &self.insts;
+        if !store {
+            return eq_pass_tail(&rests, comps, pairs, &mut [], 0, pt, |j0, _, out| {
+                with_scratch(2 * width * (out.len() / (comps * ni)), |rows| fill(2 * j0, rows, insts, out))
+            });
+        }
+        if !streams(width << m) {
+            return eq_pass_tail(&rests, comps, pairs, &mut self.vals, 2 * width, pt, |j0, dst, out| fill(2 * j0, dst, insts, out));
+        }
+        let tab = SharedRows(self.vals.as_mut_ptr());
+        eq_pass_tail(&rests, comps, pairs, &mut [], 0, pt, |j0, _, out| {
+            let tab = tab;
+            let len = 2 * width * (out.len() / (comps * ni));
+            // SAFETY: the pairs of this call own positions 2 j0 .. of the table, which holds 2^m positions.
+            unsafe { streamed(tab.0.add(2 * j0 * width), len, |rows| fill(2 * j0, rows, insts, out)) }
+        })
     }
 
     /// The rounds of a deep producer from round 1's messages (in `msg`) on: round 1 and the `depth - 1` streamed rounds
@@ -360,22 +368,7 @@ impl ProductBatch {
         assert!(m >= 1 && insts.iter().all(|i| i.tau.len() == round + m), "produce_with: tau length");
         batch_trace("produce_with", width, m, &insts);
         let mut b = Self::new(width, width << m, bufs, insts, round, Vec::new());
-        let rests: Vec<&[K]> = b.insts.iter().map(|i| &i.tau[round + 1..]).collect();
-        let q = if streams(width << m) {
-            let (tab, ni) = (SharedRows(b.vals.as_mut_ptr()), b.insts.len());
-            eq_pass(&rests, comps, 1 << (m - 1), &mut [], 0, |j0, _, out| {
-                let tab = tab;
-                let len = 2 * width * (out.len() / (comps * ni));
-                // SAFETY: as in `produce`.
-                unsafe {
-                    streamed(tab.0.add(2 * j0 * width), len, |rows| {
-                        fill(2 * j0, rows, out);
-                    })
-                }
-            })
-        } else {
-            eq_pass(&rests, comps, 1 << (m - 1), &mut b.vals, 2 * width, |j0, dst, out| fill(2 * j0, dst, out))
-        };
+        let (q, _) = b.first_pass(m, comps, true, &(0..0), &[], |p0, rows, _, out| fill(p0, rows, out));
         b.msg = Some(q.chunks_exact(comps).map(finish).collect());
         b
     }
@@ -409,27 +402,17 @@ impl ProductBatch {
         assert!(m >= 2 && insts.iter().all(|i| i.tau.len() == round + m), "produce_with_bound: tau length");
         assert!((1..m).contains(&depth), "produce_with_bound: depth {depth} with {m} variables");
         batch_trace("produce_with_bound", width, m, &insts);
-        let half = width << (m - depth);
         let row = tail_row(width, &tail, &rows);
-        let mut b = Self::new(width, half, bufs, insts, round, row);
-        let ni = b.insts.len();
+        let mut b = Self::new(width, width << (m - depth), bufs, insts, round, row);
         // The tail pair's components (both positions the tail row).
         let tc: Vec<K> = if b.tail.is_empty() {
             Vec::new()
         } else {
-            let (mut scratch, mut out) = (vec![0u128; 2 * width], vec![zero(); comps * ni]);
+            let (mut scratch, mut out) = (vec![0u128; 2 * width], vec![zero(); comps * b.insts.len()]);
             fill(tail.start.next_multiple_of(2), &mut scratch, &mut out);
             out
         };
-        // Round 1 from filled scratch rows.
-        let (q, _) = {
-            let rests: Vec<&[K]> = b.insts.iter().map(|i| &i.tau[round + 1..]).collect();
-            eq_pass_tail(&rests, comps, 1 << (m - 1), &mut [], 0, b.pass_tail(tail_pairs(&tail, 2), &tc), |j0, _, out| {
-                with_scratch(2 * width * (out.len() / (comps * ni)), |scratch| {
-                    fill(2 * j0, scratch, out);
-                })
-            })
-        };
+        let (q, _) = b.first_pass(m, comps, false, &tail, &tc, |p0, scratch, _, out| fill(p0, scratch, out));
         b.msg = Some(q.chunks_exact(comps).map(finish).collect());
         let rs = b.deep_rounds(m, depth, &rows, &tail, tr, grind)?;
         Ok((b, rs))
@@ -546,7 +529,7 @@ impl ProductBatch {
             })
         };
         self.hole = Hole::new(2 * read.start..2 * read.end);
-        q.chunks_exact(2).map(|x| (x[0], x[1])).collect()
+        pair_msgs(&q)
     }
 
     /// A streamed round of the deep producers after `rs` (j >= 1) bound challenges: the round's messages from
@@ -572,7 +555,7 @@ impl ProductBatch {
                 pair_values(insts, bound, width, out);
             })
         });
-        q.chunks_exact(2).map(|x| (x[0], x[1])).collect()
+        pair_msgs(&q)
     }
 
     /// Remaining variables (log2 of the table positions after folding the pending challenge).
@@ -679,7 +662,7 @@ impl ProductBatch {
         if let Some(skip) = read {
             self.hole = Hole::new(2 * skip.start..2 * skip.end);
         }
-        q.chunks_exact(2).map(|x| (x[0], x[1])).collect()
+        pair_msgs(&q)
     }
 
     /// Prove the current round on the transcript and bind its variable (the fold happens in the next pass).

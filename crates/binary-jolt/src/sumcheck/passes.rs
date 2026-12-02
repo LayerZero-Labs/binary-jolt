@@ -73,14 +73,8 @@ fn add_tail(out: &mut [K], hi: &[Vec<K>], comps: usize, hole: &std::ops::Range<u
 /// `fill(j0, dst, vals)` produces pairs j0 .. j0 + cnt into vals[(j - j0) * ni * comps + i * comps + c]
 /// (cnt = vals.len() / (ni * comps), at most BLOCK) and may write `per_pair` raw values per pair into
 /// `dst`, the matching slice of the caller's table (empty when `per_pair` is 0).
-pub fn eq_pass<F>(rests: &[&[K]], comps: usize, pairs: usize, dst: &mut [u128], per_pair: usize, fill: F) -> Vec<K>
-where
-    F: Fn(usize, &mut [u128], &mut [K]) + Sync,
-{
-    eq_pass_tail(rests, comps, pairs, dst, per_pair, None, fill).0
-}
-
-/// [`eq_pass`] with a constant tail (padding-aware): `fill` produces only the blocks of pairs
+///
+/// Padding-aware with a tail: `fill` produces only the blocks of pairs
 /// (`2^(m/2)` pairs sharing one high eq weight) that hold a pair outside `tail.pairs`, and the
 /// blocks it skips add `tail.vals` times their eq mass. Returns the sums and the pairs skipped (a
 /// whole number of blocks; `dst` is written everywhere else).
