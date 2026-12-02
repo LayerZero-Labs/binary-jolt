@@ -12,9 +12,10 @@ router, `router/cycle_sumcheck.rs`, `router/fold_x86.rs`), `src/bin/bitz_bench.r
 | | files | lines |
 | --- | ---: | ---: |
 | before (`find src/bitz src/fpcheck src/mtable src/mtable.rs src/bin/{bitz,fpcheck}_bench.rs -name '*.rs'`) | 34 | 11 278 |
-| after (same set plus `src/pow.rs`, `src/pow/`) | 29 | 8 453 |
+| after the first round (same set plus `src/pow.rs`, `src/pow/`) | 29 | 8 453 |
+| after the second round (proposals 1–3 done) | 29 | 8 352 |
 
-−2 825 lines (−25 %). Largest single deletions: fpcheck design B (788), fpcheck's eight-lane arithmetic and AVX-512
+−2 926 lines (−26 %). Largest single deletions: fpcheck design B (788), fpcheck's eight-lane arithmetic and AVX-512
 IFMA lanes (529), the generic prover's lane/guard machinery (~270), BitZ Method 2 and the batched reduction (~450),
 the two Fiat–Shamir ledger modules (202), legacy benchmark modes (~330).
 
@@ -77,29 +78,49 @@ always-false batch branch; the only new arithmetic is `bit_claim` on jolt-algebr
 generic Montgomery u128 (2^t ≈ 131k products per proof, both sides). A quiet-machine `--reps 5` rerun of
 muldiv and sha2-chain is still advisable before merging.
 
+**Second round** (requested by the coordinator: proposals 1–3 of the first report).
+
+5. **`fpcheck: concrete design A instead of the System trait`** (b0d7b81). The trait had one implementation:
+   `Column`/`Term`/`Input`, the per-input kind classification and `DesignA` become `design_a::{INPUTS, CONSTRAINTS,
+   DEGREE, KINDS, load, eval, bit_weights}`; `prove(tr, &Words)`, `verify(tr, ℓ)`, `combine_{prove,verify}(tr,
+   &claims)`; `BitClaim.weights: [[Fp; 64]; 4]`. Same field values (the combined weights are field sums, order-free).
+   `fpcheck_bench a 20` `e1d4b3bfb161e480` and muldiv `0424171e…` unchanged.
+   *Hot-loop note for timing:* the prover's m = 6 and d = 2 are now compile-time constants (previously struct fields),
+   so the per-pair loops in `Sink::push`, `accumulate` and the table round have constant bounds; the loop bodies are
+   unchanged. Time `fpcheck_bench a 22` and `mul.fpcheck` in muldiv.
+6. **`router: split the sorted t phase into named phases`** (7d79200). `t_phase_sorted` (≈270 lines) is now a
+   `TPhase` context built once (pairs, occupied blocks and slots, the row-free tail and its U) with
+   `first_message` (U generation, round 0), `fold_first` (round 1), `fold_in_place` (rounds 2 ..= 5) and `compact`
+   (round 6 into the compact tables); `fold_block` is a free `#[inline]` fn (was a closure), and the transcript
+   rounds share `round()`. Loop bodies moved verbatim. All six baseline digests unchanged.
+   *Hot-loop note:* `fold_block` and `rows(w)` were closures and are now a free fn and a method (both inlinable);
+   time the `m.router.u` / `m.router.t1` spans on sha2-chain and muldiv.
+7. **`bitz: one batch in the GKR prover`** (f389361). The forest and its passes lose the σ batch dimension:
+   `images: &[K]`, no `nsig`/`cvars`/`split_col`/`eq_sig`, `Units::tables` without `sig`, `Chunks`/`Products`
+   without `ns`, `passes::{message, store, store_message}` without `cvars`, `Layout` without the batch half. With
+   one batch every removed index was `x·1 + 0`, so the table layouts are identical. `bitz_bench 24 14` `323032e4…`
+   and `26 17` (lookup and store-message paths) `06d86bc6…` equal to the base build; all six baseline digests
+   unchanged.
+   Round-2 gates: all six digests OK, x86-64 (sapphirerapids) check clean, the same lib and integration tests pass,
+   clippy clean on touched files.
+   *Hot-loop note:* in `cross_sums` the term `eq_sig[σ]·val` (eq_sig = [1]) is now `val`: one GF(2^128)
+   multiplication by one fewer per (α, β) corner pair and bucket; the σ loops of `fill_low_tables`, `cross_sums`,
+   `t3_tables`/`t3_halves` and `t3_row` have one iteration less of index arithmetic. Time `gkr_ms` of
+   `bitz_bench 26 17` (and the `l3..l0` parts).
+
 ## 4. Proposed, not done
 
-1. **Single-batch forest/passes (BitZ prover).** With Method 2 gone the GKR forest still carries the σ batch
-   dimension (`nsig ∈ {1, 2}`, `cvars = s + [nsig = 2]`, `split_col`, `eq_sig`, per-σ tables in `passes.rs`). Plan:
-   set `nsig = 1` as a constant, replace `images: &[Vec<K>]` by `&[K]`, drop `split_col`/`eq_sig`/the σ loops and the
-   `cvars` vs `s` distinction in `passes::Layout`; verify with `bitz_bench 24 14` and `26 17` digests and the muldiv
-   digest, and time `gkr_ms` (hot path). Expected −80…−120 lines; risk medium (performance-critical kernel), no
-   protocol change.
-2. **Decompose `router/cycle_sumcheck.rs::t_phase_sorted`** (≈270 lines, one function): split into the tail
-   detection, the per-chunk generation (`UGen` + `h_chunk`), the first-three-rounds message, and the dense fold
-   phase (`rounds_from`). Behavior-preserving but in the Router's hot loop; needs `--reps 5` timing on sha2-chain
-   and muldiv. Also brings the file under 900 lines.
-3. **Collapse `fpcheck::System` into design A.** It now has one implementation; the trait, `Column`/`Term`/`Input`
-   and the `Kind` classification could become concrete code over the four word columns (inputs A, B, L, a₀, b₀,
-   lo₀ are fixed). Saves ~100 lines; the trait still documents the zerocheck/constraint seam, so this is optional.
-4. **Use Jolt main's PoW oracle instead of probing spongefish's layout.** `pow::sponge_state` locates spongefish's
+Proposals 1–3 of the first report (single-batch forest, `t_phase_sorted` split, concrete design A) are done (§3,
+items 5–7).
+
+1. **Use Jolt main's PoW oracle instead of probing spongefish's layout.** `pow::sponge_state` locates spongefish's
    private state bytes by probing; Jolt main's `ProverTranscript::verifier_message_oracle` exposes an owned sponge
    oracle (spongefish#306). When binary-jolt moves its `jolt-transcript` fork to that API, the probe (~80 lines) and
    its fallback can go; it needs a jolt-transcript rev change (cross-area, transcript owner).
-5. **Move `fpcheck::Labeled` and the F_p codec next to `protocol`.** `Labeled` is the domain-separator trait of every
+2. **Move `fpcheck::Labeled` and the F_p codec next to `protocol`.** `Labeled` is the domain-separator trait of every
    prover/verifier (`ProverJ: ParGrind + Labeled`), not an fpcheck concept; `protocol.rs` is the natural home (with
    `pow::ParGrind`). Cross-area (protocol owner); mechanical.
-6. **`MTable::{l, mcov}` are never read** in the library (only built by `prover/assemble.rs`, `prover/trace.rs`);
+3. **`MTable::{l, mcov}` are never read** in the library (only built by `prover/assemble.rs`, `prover/trace.rs`);
    dropping them is a cross-area edit in the prover.
 
 ## 5. Cross-area notes
@@ -107,9 +128,11 @@ muldiv and sha2-chain is still advisable before merging.
 - APIs changed (call sites updated mechanically): `bitz::{Method, Params::q, Params::method, Profile::method,
   arith::FP128, prove_batched, verify_batched, TensorClaim, words::{eq_table_p, word_claim}}` removed;
   `bitz::Params::new(t, s)`; `bitz::Q`; `product::{mul_prove, mul_verify}` take `&bitz::Params` (were `_with`);
-  `bitz::grind` → `crate::pow`, `bitz::keccak` → `crate::pow::keccak`. Touched outside the area:
+  `bitz::grind` → `crate::pow`, `bitz::keccak` → `crate::pow::keccak`; `fpcheck::{System, Column, Term, Input,
+  design_a::DesignA}` removed, `fpcheck::{prove, verify, combine_prove, combine_verify}` without the system argument;
+  `bitz::forest::Prover::new` takes `&[K]`. Touched outside the area:
   `src/lib.rs` (`pub mod pow`), `src/protocol.rs` (`crate::pow::install()`), `src/prover/mod.rs` (`ParGrind`
-  import), `src/prover/stage/multiplication.rs` (renamed calls), `tests/pow_hook_fallback.rs` (import),
+  import), `src/prover/stage/multiplication.rs` (renamed calls), `src/prover/sites.rs` (`fpcheck::verify` call), `tests/pow_hook_fallback.rs` (import),
   `specs/binary-jolt/bitz.md`, `docs/security/artifacts/ledger_bitz.py` (comment paths).
 - `Profile::encode` still writes the method byte 1, and both stage labels still push byte 1: parameter-set identity
   and transcripts are unchanged.
