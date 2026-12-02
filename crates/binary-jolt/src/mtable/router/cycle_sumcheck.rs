@@ -345,32 +345,105 @@ fn h_chunk(e: &RowWeight, v: &RowView, (j0, j1): (usize, usize), t0: usize, out:
     }
 }
 
-/// The t phase Σ_t Σ_r H_r(t) U_r(t) for a non-decreasing τ. The first six rounds only fold
-/// 64-cycle blocks containing a routed row. At that point, the bit planes give the folded U in
-/// each empty block. The remaining rounds run on the compact tables for all blocks.
-/// The coverage pair has no table until then. Its U is an eq and its H comes from the rows
-/// ([`CovRound`]). Messages and challenges agree with [`product_rounds`] on the full tables.
-#[allow(clippy::too_many_arguments)]
-fn t_phase_sorted<P: ProverTr>(tr: &mut P, planes: &Planes, blocks: &[(usize, usize)], weights: &[Vec<K>], points: &[(usize, &[K])], (gamma_c, r_u): (K, &[K]), views: &[RowView], n: usize, mut claim: K, grind: u32) -> (Vec<K>, K) {
-    let t_len = 1usize << n;
-    // The routed row points (each in its table), then the coverage pair (row weight 1 on every row of
-    // every table, U = γ_c eq(r_u, ·)).
-    let nr = points.len();
-    let eqs: Vec<RowWeight> = points.iter().map(|(_, r)| RowWeight::Eq(SplitEq::new(r))).chain([RowWeight::One]).collect();
-    let np = eqs.len();
-    let table_of: Vec<usize> = points.iter().map(|p| p.0).collect();
-    let cov = cov_eq(gamma_c, r_u, &[]);
-    let gen = UGen::new(planes, blocks, weights);
-    let add = |p: (K, K), q: (K, K)| (p.0 + q.0, p.1 + q.1);
-    // Padding-aware: the blocks of the planes' tail chunks hold no M row (checked), so H is zero
-    // there and they add nothing to any message, and U is one value per point there (from the
-    // tail's words): they are neither generated nor folded, and enter the compact tables as
-    // (0, U(tail)).
-    //
-    // The M table's unused rows point at cycle T - 1. With an odd count of them the CPU tail stops
-    // one chunk early and holds no M row; with an even count it runs to the end, so the last chunk
-    // (T - 1's) is left out of this phase's tail instead of losing the whole tail.
-    let tail = {
+/// Rounds of the t phase folded in place inside each 64-cycle block (the message pairs of rounds 1 ..= 5 lie inside
+/// a block); round IN_PLACE + 1 moves the blocks' values to compact tables.
+const IN_PLACE: usize = 5;
+
+fn add_pair(p: (K, K), q: (K, K)) -> (K, K) {
+    (p.0 + q.0, p.1 + q.1)
+}
+
+/// Fold a block's two segments (h then u, `seg` values each) by r into its first seg values, returning the message
+/// of the new pairs (seg / 4 of them).
+#[inline]
+fn fold_block(blk: *mut K, h: &[K], us: &[K], seg: usize, r: K) -> (K, K) {
+    #[cfg(all(target_arch = "x86_64", target_feature = "avx512f", target_feature = "avx512bw", target_feature = "vpclmulqdq"))]
+    if seg >= 16 {
+        // SAFETY: blk holds seg (>= 16) writable, 16-byte aligned entries; h and us are copies.
+        return unsafe { super::fold_x86::fold_pair_chunk(h, us, blk, blk.add(seg / 2), seg / 2, r, false) };
+    }
+    let (mut x0, mut x2) = (zero(), zero());
+    let half = seg / 2;
+    let f = |t: &[K], i: usize| t[2 * i] + r * (t[2 * i] + t[2 * i + 1]);
+    for j in 0..half / 2 {
+        let (a0, a1, b0, b1) = (f(h, 2 * j), f(h, 2 * j + 1), f(us, 2 * j), f(us, 2 * j + 1));
+        // SAFETY: entries below seg of the block, written by this task only.
+        unsafe {
+            blk.add(2 * j).write(a0);
+            blk.add(2 * j + 1).write(a1);
+            blk.add(half + 2 * j).write(b0);
+            blk.add(half + 2 * j + 1).write(b1);
+        }
+        x0 += a0 * b0;
+        x2 += (a0 + a1) * (b0 + b1);
+    }
+    (x0, x2)
+}
+
+/// The fixed data of the t phase for a non-decreasing τ: the pairs (routed row points, then the coverage pair), the
+/// 64-cycle blocks holding a routed row (`occupied`, and each block's slot in the in-place tables), and the planes'
+/// row-free tail.
+struct TPhase<'a> {
+    views: &'a [RowView<'a>],
+    weights: &'a [Vec<K>],
+    gen: UGen<'a>,
+    gamma_c: K,
+    r_u: &'a [K],
+    /// Row weights of the routed points, then the coverage pair's (weight 1).
+    eqs: Vec<RowWeight>,
+    /// The view of each routed point's table.
+    table_of: Vec<usize>,
+    /// Routed points (nr) and all pairs (np = nr + 1).
+    nr: usize,
+    np: usize,
+    /// 64-cycle blocks (2^n / 64).
+    blocks: usize,
+    /// Block w's positions in view i are starts[i][w] .. starts[i][w + 1].
+    starts: Vec<Vec<usize>>,
+    occupied: Vec<usize>,
+    slots: Vec<Option<usize>>,
+    /// Blocks of the planes' tail without an M row, and each routed point's U there.
+    tail: std::ops::Range<usize>,
+    ut: Vec<K>,
+}
+
+impl<'a> TPhase<'a> {
+    #[allow(clippy::too_many_arguments)]
+    fn new(planes: &'a Planes, blocks: &'a [(usize, usize)], weights: &'a [Vec<K>], points: &[(usize, &[K])], (gamma_c, r_u): (K, &'a [K]), views: &'a [RowView<'a>], n: usize) -> Self {
+        let nr = points.len();
+        let eqs: Vec<RowWeight> = points.iter().map(|(_, r)| RowWeight::Eq(SplitEq::new(r))).chain([RowWeight::One]).collect();
+        let np = eqs.len();
+        let table_of: Vec<usize> = points.iter().map(|p| p.0).collect();
+        let gen = UGen::new(planes, blocks, weights);
+        let (tail, ut) = Self::tail(planes, views, &gen, nr);
+        let nblocks = (1usize << n) / 64;
+        let starts: Vec<Vec<usize>> = views.iter().map(|v| (0..=nblocks).into_par_iter().map(|w| v.tau.partition_point(|&t| (t as usize) < 64 * w)).collect()).collect();
+        let mut phase = TPhase { views, weights, gen, gamma_c, r_u, eqs, table_of, nr, np, blocks: nblocks, starts, occupied: Vec::new(), slots: Vec::new(), tail, ut };
+        // Until six low variables are bound, H is identically zero on each block containing no routed row. Its U is
+        // still needed at the compact level: it is generated once, after those six challenges are known.
+        let mut occupied = Vec::new();
+        phase.slots = (0..nblocks)
+            .map(|w| {
+                if phase.rows(w).iter().any(|&(a, b)| a < b) {
+                    occupied.push(w);
+                    Some(occupied.len() - 1)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        phase.occupied = occupied;
+        phase
+    }
+
+    /// Padding-aware: the blocks of the planes' tail chunks hold no M row (checked), so H is zero there and they add
+    /// nothing to any message, and U is one value per point there (from the tail's words): they are neither
+    /// generated nor folded, and enter the compact tables as (0, U(tail)).
+    ///
+    /// The M table's unused rows point at cycle T - 1. With an odd count of them the CPU tail stops one chunk early
+    /// and holds no M row; with an even count it runs to the end, so the last chunk (T - 1's) is left out of this
+    /// phase's tail instead of losing the whole tail.
+    fn tail(planes: &Planes, views: &[RowView], gen: &UGen, nr: usize) -> (std::ops::Range<usize>, Vec<K>) {
         let t = planes.tail_chunks();
         let empty = |r: &std::ops::Range<usize>| {
             views.iter().all(|v| {
@@ -378,7 +451,7 @@ fn t_phase_sorted<P: ProverTr>(tr: &mut P, planes: &Planes, blocks: &[(usize, us
                 a == b
             })
         };
-        if t.is_empty() {
+        let tail = if t.is_empty() {
             0..0
         } else if empty(&t) {
             t
@@ -386,52 +459,42 @@ fn t_phase_sorted<P: ProverTr>(tr: &mut P, planes: &Planes, blocks: &[(usize, us
             t.start..t.end - 1
         } else {
             0..0
+        };
+        if tail.is_empty() {
+            return (tail, Vec::new());
         }
-    };
-    let ut: Vec<K> = if tail.is_empty() {
-        Vec::new()
-    } else {
         let mut ut = vec![zero(); nr];
         gen.chunk(tail.start, |p, t, x| {
             if t == 0 {
                 ut[p] = x;
             }
         });
-        ut
-    };
-    let blocks = t_len / 64;
-    // Block w's positions in view i are starts[i][w] .. starts[i][w + 1].
-    let starts: Vec<Vec<usize>> = views.iter().map(|v| (0..=blocks).into_par_iter().map(|w| v.tau.partition_point(|&t| (t as usize) < 64 * w)).collect()).collect();
-    // At most two tables (single and pair); unused entries are empty.
-    let rows = |w: usize| -> [(usize, usize); 2] {
+        (tail, ut)
+    }
+
+    /// Block w's positions in each view (at most two tables, single and pair; unused entries are empty).
+    fn rows(&self, w: usize) -> [(usize, usize); 2] {
         let mut out = [(0usize, 0usize); 2];
-        for (o, s) in out.iter_mut().zip(&starts) {
+        for (o, s) in out.iter_mut().zip(&self.starts) {
             *o = (s[w], s[w + 1]);
         }
         out
-    };
-    // Until six low variables are bound, H is identically zero on each block
-    // containing no routed row. Its U is still needed at the compact level.
-    // Generate that value once, after those six challenges are known.
-    let mut occupied = Vec::new();
-    let slots: Vec<_> = (0..blocks).map(|w| {
-        if rows(w).iter().any(|&(a, b)| a < b) {
-            occupied.push(w);
-            Some(occupied.len() - 1)
-        } else {
-            None
-        }
-    }).collect();
-    let stored_len = 64 * occupied.len();
-    let mut u: Vec<Vec<K>> = (0..nr).map(|_| crate::pool::storage::<K>(stored_len)).collect();
-    let (c0, c2) = {
+    }
+
+    /// Round 0: generate U of every occupied block into `u` (stream stores) and return the first message.
+    fn first_message(&self, u: &mut [Vec<K>]) -> (K, K) {
         let _s = crate::timing::span("m.router.u");
+        let (nr, np, views, table_of) = (self.nr, self.np, self.views, &self.table_of);
+        let stored_len = 64 * self.occupied.len();
+        let cov = cov_eq(self.gamma_c, self.r_u, &[]);
         let outs: Vec<Out> = u.iter_mut().map(|v| Out(v.spare_capacity_mut()[..stored_len].as_mut_ptr() as *mut K)).collect();
-        let m = occupied.par_iter().enumerate()
+        self.occupied
+            .par_iter()
+            .enumerate()
             .fold(
                 || (zero(), zero(), vec![[zero(); 64]; np]),
                 |(mut x0, mut x2, mut uv), (slot, &w)| {
-                    gen.chunk(w, |p, t, x| {
+                    self.gen.chunk(w, |p, t, x| {
                         uv[p][t] = x;
                     });
                     for (out, uv) in outs.iter().zip(&uv) {
@@ -442,13 +505,13 @@ fn t_phase_sorted<P: ProverTr>(tr: &mut P, planes: &Planes, blocks: &[(usize, us
                         }
                     }
                     stream_fence();
-                    let rows = rows(w);
+                    let rows = self.rows(w);
                     for (t, o) in uv[nr].iter_mut().enumerate() {
                         *o = cov.at(64 * w + t);
                     }
                     let mut h = [zero(); 64];
                     let mut part = [zero(); 64];
-                    for (p, (e, uv)) in eqs.iter().zip(&uv).enumerate() {
+                    for (p, (e, uv)) in self.eqs.iter().zip(&uv).enumerate() {
                         if p < nr {
                             h_chunk(e, &views[table_of[p]], rows[table_of[p]], 64 * w, &mut h);
                         } else {
@@ -471,62 +534,26 @@ fn t_phase_sorted<P: ProverTr>(tr: &mut P, planes: &Planes, blocks: &[(usize, us
                 },
             )
             .map(|(x0, x2, _)| (x0, x2))
-            .reduce(|| (zero(), zero()), add);
-        m
-    };
-    let _s = crate::timing::span("m.router.t");
-    let c1 = claim + c2;
-    let mut r = prove_round(tr, &[c0, c1, c2], grind);
-    claim = c0 + r * (c1 + r * c2);
-    // The first rounds fold in place, block by block: block w of U_r (entries 64 w .. 64 w + 63)
-    // holds after round k ≥ 1 the 32 >> (k − 1) values of H_r^(k) then those of U_r^(k) at
-    // positions (32 >> (k − 1)) w .. — so no table is allocated and every write lands on lines the
-    // task has just read. Round 1 regenerates H from its rows. A message pair lies inside a block
-    // up to round 5; then the blocks' values move to compact tables for the remaining rounds. The
-    // coverage pair's message comes from [`CovRound`] each round, and its compact tables from it too.
-    let span_b = crate::timing::span("m.router.t1");
-    const IN_PLACE: usize = 5;
-    let outs: Vec<Out> = u.iter_mut().map(|v| Out(v.as_mut_ptr())).collect();
-    let mut msg;
-    // Fold a block's two segments (h then u, `seg` values each) by r into its first seg values,
-    // returning the message of the new pairs (seg / 4 of them).
-    let fold_block = |blk: *mut K, h: &[K], us: &[K], seg: usize, r: K| -> (K, K) {
-        #[cfg(all(target_arch = "x86_64", target_feature = "avx512f", target_feature = "avx512bw", target_feature = "vpclmulqdq"))]
-        if seg >= 16 {
-            // SAFETY: blk holds seg (>= 16) writable, 16-byte aligned entries; h and us are copies.
-            return unsafe { super::fold_x86::fold_pair_chunk(h, us, blk, blk.add(seg / 2), seg / 2, r, false) };
-        }
-        let (mut x0, mut x2) = (zero(), zero());
-        let half = seg / 2;
-        let f = |t: &[K], i: usize| t[2 * i] + r * (t[2 * i] + t[2 * i + 1]);
-        for j in 0..half / 2 {
-            let (a0, a1, b0, b1) = (f(h, 2 * j), f(h, 2 * j + 1), f(us, 2 * j), f(us, 2 * j + 1));
-            // SAFETY: entries below seg of the block, written by this task only.
-            unsafe {
-                blk.add(2 * j).write(a0);
-                blk.add(2 * j + 1).write(a1);
-                blk.add(half + 2 * j).write(b0);
-                blk.add(half + 2 * j + 1).write(b1);
-            }
-            x0 += a0 * b0;
-            x2 += (a0 + a1) * (b0 + b1);
-        }
-        (x0, x2)
-    };
-    {
-        // Round 1: H from its rows, U from the block.
-        let cov = CovRound::new(gamma_c, r_u, &[r]);
-        msg = occupied.par_iter().enumerate()
+            .reduce(|| (zero(), zero()), add_pair)
+    }
+
+    /// Round 1's fold by r: H regenerated from its rows, U from the block; returns round 2's message.
+    fn fold_first(&self, outs: &[Out], r: K) -> (K, K) {
+        let (views, table_of) = (self.views, &self.table_of);
+        let cov = CovRound::new(self.gamma_c, self.r_u, &[r]);
+        self.occupied
+            .par_iter()
+            .enumerate()
             .fold(
                 || (zero(), zero()),
                 |(mut x0, mut x2), (slot, &w)| {
                     let mut h = [zero(); 64];
-                    let rows = rows(w);
+                    let rows = self.rows(w);
                     let (y0, y2) = cov.msg(views, &rows[..views.len()], w);
                     x0 += y0;
                     x2 += y2;
-                    for p in 0..nr {
-                        h_chunk(&eqs[p], &views[table_of[p]], rows[table_of[p]], 64 * w, &mut h);
+                    for p in 0..self.nr {
+                        h_chunk(&self.eqs[p], &views[table_of[p]], rows[table_of[p]], 64 * w, &mut h);
                         // SAFETY: block w of table p, read then written by this task only.
                         let blk = unsafe { outs[p].ptr().add(64 * slot) };
                         let us: [K; 64] = std::array::from_fn(|i| unsafe { *blk.add(i) });
@@ -537,25 +564,25 @@ fn t_phase_sorted<P: ProverTr>(tr: &mut P, planes: &Planes, blocks: &[(usize, us
                     (x0, x2)
                 },
             )
-            .reduce(|| (zero(), zero()), add);
+            .reduce(|| (zero(), zero()), add_pair)
     }
-    let mut point = vec![r];
-    for k in 2..=IN_PLACE {
-        let c1 = claim + msg.1;
-        r = prove_round(tr, &[msg.0, c1, msg.1], grind);
-        claim = msg.0 + r * (c1 + r * msg.1);
-        point.push(r);
-        let seg = 64 >> (k - 1); // values per segment before this fold
-        let cov = CovRound::new(gamma_c, r_u, &point);
-        msg = occupied.par_iter().enumerate()
+
+    /// An in-place round k ∈ 2 ..= IN_PLACE: fold each block's segments (`seg` values each) by the last of `point`;
+    /// returns the next message.
+    fn fold_in_place(&self, outs: &[Out], point: &[K], seg: usize) -> (K, K) {
+        let r = *point.last().expect("a challenge");
+        let cov = CovRound::new(self.gamma_c, self.r_u, point);
+        self.occupied
+            .par_iter()
+            .enumerate()
             .with_min_len(64)
             .fold(
                 || (zero(), zero()),
                 |(mut x0, mut x2), (slot, &w)| {
-                    let (y0, y2) = cov.msg(views, &rows(w)[..views.len()], w);
+                    let (y0, y2) = cov.msg(self.views, &self.rows(w)[..self.views.len()], w);
                     x0 += y0;
                     x2 += y2;
-                    for out in &outs {
+                    for out in outs {
                         // SAFETY: block w of the table, read then written by this task only.
                         let blk = unsafe { out.ptr().add(64 * slot) };
                         let src: [K; 64] = std::array::from_fn(|i| if i < 2 * seg { unsafe { *blk.add(i) } } else { zero() });
@@ -566,54 +593,101 @@ fn t_phase_sorted<P: ProverTr>(tr: &mut P, planes: &Planes, blocks: &[(usize, us
                     (x0, x2)
                 },
             )
-            .reduce(|| (zero(), zero()), add);
+            .reduce(|| (zero(), zero()), add_pair)
     }
-    // Round IN_PLACE + 1: fold the blocks' last pairs (2 values per segment) into compact tables.
-    let c1 = claim + msg.1;
-    r = prove_round(tr, &[msg.0, c1, msg.1], grind);
-    claim = msg.0 + r * (c1 + r * msg.1);
-    point.push(r);
-    let seg = 64 >> IN_PLACE;
-    assert_eq!(seg, 2);
-    let mut compact = Tables::new(2 * np, blocks);
-    let low_weights = ByteTables::new(&eq_table(&point));
-    let destinations: Vec<_> = (0..2 * nr).map(|p| compact.out(p)).collect();
-    (0..blocks).into_par_iter().for_each_init(|| vec![crate::simd::Wide::zero(); nr], |sums, w| {
-        if slots[w].is_none() && !tail.contains(&w) {
-            gen.folded_chunk(w, &low_weights, weights, sums);
-        }
-        for (p, out) in outs.iter().enumerate() {
-            let (h, u) = if let Some(slot) = slots[w] {
-                // SAFETY: this occupied slot holds two H values followed by two U values after round five.
-                let block = unsafe { std::slice::from_raw_parts(out.ptr().add(64 * slot), 4) };
-                (block[0] + r * (block[0] + block[1]), block[2] + r * (block[2] + block[3]))
-            } else if tail.contains(&w) {
-                (zero(), ut[p])
-            } else {
-                (zero(), sums[p].get())
-            };
-            // SAFETY: each worker owns index w in all destination tables.
-            unsafe {
-                destinations[2 * p].ptr().add(w).write(h);
-                destinations[2 * p + 1].ptr().add(w).write(u);
+
+    /// Round IN_PLACE + 1: fold the blocks' last pairs (2 values per segment) by the last of `point` into compact
+    /// tables (H, U per pair, one entry per block); empty blocks get U from the bit planes, the tail its U.
+    fn compact(&self, outs: &[Out], point: &[K]) -> Tables {
+        let (nr, blocks, slots, tail) = (self.nr, self.blocks, &self.slots, &self.tail);
+        let r = *point.last().expect("a challenge");
+        let mut compact = Tables::new(2 * self.np, blocks);
+        let low_weights = ByteTables::new(&eq_table(point));
+        let destinations: Vec<_> = (0..2 * nr).map(|p| compact.out(p)).collect();
+        (0..blocks).into_par_iter().for_each_init(|| vec![crate::simd::Wide::zero(); nr], |sums, w| {
+            if slots[w].is_none() && !tail.contains(&w) {
+                self.gen.folded_chunk(w, &low_weights, self.weights, sums);
             }
-        }
-    });
-    let cov = CovRound::new(gamma_c, r_u, &point);
-    compact.fill(2 * nr, |w| {
-        let mut h = [zero()];
-        cov.h(views, &rows(w)[..views.len()], &mut h);
-        h[0]
-    });
-    compact.fill(2 * nr + 1, |w| cov.u.at(w));
-    // SAFETY: every table was filled above.
-    unsafe { compact.written() };
+            for (p, out) in outs.iter().enumerate() {
+                let (h, u) = if let Some(slot) = slots[w] {
+                    // SAFETY: this occupied slot holds two H values followed by two U values after round five.
+                    let block = unsafe { std::slice::from_raw_parts(out.ptr().add(64 * slot), 4) };
+                    (block[0] + r * (block[0] + block[1]), block[2] + r * (block[2] + block[3]))
+                } else if tail.contains(&w) {
+                    (zero(), self.ut[p])
+                } else {
+                    (zero(), sums[p].get())
+                };
+                // SAFETY: each worker owns index w in all destination tables.
+                unsafe {
+                    destinations[2 * p].ptr().add(w).write(h);
+                    destinations[2 * p + 1].ptr().add(w).write(u);
+                }
+            }
+        });
+        let cov = CovRound::new(self.gamma_c, self.r_u, point);
+        compact.fill(2 * nr, |w| {
+            let mut h = [zero()];
+            cov.h(self.views, &self.rows(w)[..self.views.len()], &mut h);
+            h[0]
+        });
+        compact.fill(2 * nr + 1, |w| cov.u.at(w));
+        // SAFETY: every table was filled above.
+        unsafe { compact.written() };
+        compact
+    }
+}
+
+/// Send a degree-2 round message (c0, c2) on the running claim; returns the challenge and the next claim.
+fn round(tr: &mut impl ProverTr, (c0, c2): (K, K), claim: K, grind: u32) -> (K, K) {
+    let c1 = claim + c2;
+    let r = prove_round(tr, &[c0, c1, c2], grind);
+    (r, c0 + r * (c1 + r * c2))
+}
+
+/// The t phase Σ_t Σ_r H_r(t) U_r(t) for a non-decreasing τ. The first six rounds only fold
+/// 64-cycle blocks containing a routed row. At that point, the bit planes give the folded U in
+/// each empty block. The remaining rounds run on the compact tables for all blocks.
+/// The coverage pair has no table until then. Its U is an eq and its H comes from the rows
+/// ([`CovRound`]). Messages and challenges agree with [`product_rounds`] on the full tables.
+///
+/// The first rounds fold in place, block by block: block w of U_r (entries 64 w .. 64 w + 63) holds after round
+/// k ≥ 1 the 32 >> (k − 1) values of H_r^(k) then those of U_r^(k) at positions (32 >> (k − 1)) w .. — so no table
+/// is allocated and every write lands on lines the task has just read. Round 1 regenerates H from its rows. A message
+/// pair lies inside a block up to round 5; then the blocks' values move to compact tables for the remaining rounds.
+/// The coverage pair's message comes from [`CovRound`] each round, and its compact tables from it too.
+#[allow(clippy::too_many_arguments)]
+fn t_phase_sorted<P: ProverTr>(tr: &mut P, planes: &Planes, blocks: &[(usize, usize)], weights: &[Vec<K>], points: &[(usize, &[K])], cov: (K, &[K]), views: &[RowView], n: usize, mut claim: K, grind: u32) -> (Vec<K>, K) {
+    let phase = TPhase::new(planes, blocks, weights, points, cov, views, n);
+    let stored_len = 64 * phase.occupied.len();
+    let mut u: Vec<Vec<K>> = (0..phase.nr).map(|_| crate::pool::storage::<K>(stored_len)).collect();
+    let msg = phase.first_message(&mut u);
+    let _s = crate::timing::span("m.router.t");
+    let (r, c) = round(tr, msg, claim, grind);
+    claim = c;
+    let span_b = crate::timing::span("m.router.t1");
+    let outs: Vec<Out> = u.iter_mut().map(|v| Out(v.as_mut_ptr())).collect();
+    let mut msg = phase.fold_first(&outs, r);
+    let mut point = vec![r];
+    for k in 2..=IN_PLACE {
+        let (r, c) = round(tr, msg, claim, grind);
+        claim = c;
+        point.push(r);
+        // Values per segment before this fold.
+        msg = phase.fold_in_place(&outs, &point, 64 >> (k - 1));
+    }
+    let (r, c) = round(tr, msg, claim, grind);
+    claim = c;
+    point.push(r);
+    assert_eq!(64 >> IN_PLACE, 2);
+    let compact = phase.compact(&outs, &point);
     for v in u {
         crate::pool::give(v);
     }
     drop(span_b);
     let _span_r = crate::timing::span("m.router.trest");
-    let first = (0..np).map(|p| pair_msg(compact.table(2 * p), compact.table(2 * p + 1), blocks)).fold((zero(), zero()), add);
+    let blocks = phase.blocks;
+    let first = (0..phase.np).map(|p| pair_msg(compact.table(2 * p), compact.table(2 * p + 1), blocks)).fold((zero(), zero()), add_pair);
     let (rest, claim, _) = rounds_from(tr, vec![compact], claim, first, n - 1 - IN_PLACE, grind);
     point.extend(rest);
     (point, claim)
