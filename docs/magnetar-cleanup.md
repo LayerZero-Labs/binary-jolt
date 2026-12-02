@@ -2,7 +2,7 @@
 
 ## Baseline and scope
 
-The cleanup is based on PR #52 at `e79a47c95e400bf9204faf7b91a3ab6c7ca3c4d7`. Its history contains PR #49 at `467ee0abc644c037ff4c78788492666e4f34a1f9` and PR #47 at `149d2e5ec184a588613d9209c04625fe226c9d7d`. PR #52 changes only `.github/workflows/ci.yml`, moving the macOS and Ubuntu portability builds to manual dispatch. The baseline sources, fixtures, lockfiles and compiler settings used for the #49 comparisons below also apply to #52. The root Cargo workspace contains the inherited Jolt crates. The Magnetar application has its own workspace, profiles and lockfile at `crates/binary-jolt`. [PR #47](https://github.com/LayerZero-Labs/binary-jolt/pull/47) · [PR #49](https://github.com/LayerZero-Labs/binary-jolt/pull/49) · [PR #52](https://github.com/LayerZero-Labs/binary-jolt/pull/52)
+The cleanup is based on the landed PR #52 commit `a6eb4d05f9ef46bb0536f18b66cb65e29c442a7f` on `main`. Its tree is identical to the tested #52 feature tip `e79a47c95e400bf9204faf7b91a3ab6c7ca3c4d7`. PR #49 landed as `f01c6d2` and PR #47 as `845c032`. GitHub reported conflicts against the retired stack after the three PRs landed. PR #51 was replayed onto the equivalent landed revision. PR #52 changes only `.github/workflows/ci.yml`, moving the macOS and Ubuntu portability builds to manual dispatch. The baseline sources, fixtures, lockfiles and compiler settings used for the #49 comparisons below also apply to #52. The root Cargo workspace contains the inherited Jolt crates. The Magnetar application has its own workspace, profiles and lockfile at `crates/binary-jolt`. [PR #47](https://github.com/LayerZero-Labs/binary-jolt/pull/47) · [PR #49](https://github.com/LayerZero-Labs/binary-jolt/pull/49) · [PR #52](https://github.com/LayerZero-Labs/binary-jolt/pull/52)
 
 PR #49 removes raw-image execution and turns on the full backend CI pass by default. The rebase preserves the upstream workflow, the guest-only executor and the removed test inventory. The earlier cleanup's raw trace-column constructor, legacy Mosaic packing, raw multiplication-pair fixture builder, and raw test kit were dropped. The optional guest multiplication pair protocol, Jolt trace adapter, and supported PCS backends remain. All end-to-end measurements below compare against a clean archive of #49.
 
@@ -116,6 +116,10 @@ All **535 root-workspace library tests** passed on the rebased branch, and its a
 
 The original census suite exposed a stale checksum inherited from commit `29b27f8`. The fix re-pins the JSON digest to the byte-identical ledger fixture and generator output. All 11 census tests passed after this repair.
 
+The rebased application passed **240 enabled tests** in the release-derived CI profile, including the isolated timed malformed-proof rejection, Flock precommitment rejection, guest paired products and oversized trace replay. Fourteen cases were ignored by default. The exhaustive circuit test also passed explicitly, covering all 352 configurations. The limits inventory now records the renamed Jolt identity byte and the private trace buffer capacity. Its three checks passed after the inventory correction.
+
+The application compiled with frontend only, with each of WHIR, Flock and Akita individually, and with all targets for x86-64 macOS using Ice Lake instructions. Native throughput measurements here are on Apple silicon. Hosted workflow results are available on [PR #51](https://github.com/LayerZero-Labs/binary-jolt/pull/51/checks).
+
 ## End-to-end measurements
 
 The release binaries ran in pairs, alternating which revision went first. Both used four Rayon workers. The small workloads used four pairs with three proofs per process. The first proof warmed each process, leaving eight timed samples per revision. The two larger workloads used four pairs and one proof per process. Tables report median witness, prove and verify times in milliseconds. Peak RSS is the median process high-water mark in MiB, including setup and warmup. Proof size is in bytes. Results below use the repeat after the build and test jobs finished.
@@ -142,3 +146,5 @@ BINARY_JOLT_AKITA_SETUP_DIR="$AKITA_SETUP" target/release/e2e_bench --pcs akita 
 | Multiplication log24 · Flock | 2,898 → 2,353 | 7,669.5 → 7,697.5 | 16.5 → 17 | 14,682 → 14,695 | 461,836 |
 
 Each arrow goes from PR #49 to the cleanup. The large SHA-2 and multiplication witnesses took 13.1% and 18.8% less time. Their prove medians rose 0.65% and 0.37%, and peak RSS rose 9.1 and 13.0 MiB (under 0.2% for each). The sum of the three median operation times decreased on both. The CLI records short verifier operations at 1 ms resolution. Every proof length matched. These results cover the stated guests and host, and some individual metric medians rose.
+
+The four-pair muldiv run showed a 9.1 MiB increase in peak RSS. A separate 16-pair repeat on the same WHIR guest measured 165.0 MiB on the baseline and 164.7 MiB on the cleanup. Witness, proving and verification medians in that repeat were 14, 535 and 18 ms on both revisions.
