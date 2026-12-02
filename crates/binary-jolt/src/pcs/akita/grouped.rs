@@ -1,4 +1,4 @@
-//! Akita with several commitment slots behind the seam (J1b, `docs/akita-multigroup-design.md`): [`AkitaGrouped`].
+//! Akita with several commitment slots behind the seam: [`AkitaGrouped`].
 //! Experimental and non-admitted: multi-slot layouts enter the parameter-set identity with the next spec version
 //! (J3).
 //!

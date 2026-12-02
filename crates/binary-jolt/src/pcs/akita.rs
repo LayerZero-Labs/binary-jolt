@@ -44,7 +44,6 @@ pub use row::*;
 mod sites;
 pub use sites::*;
 pub use shared_setup::prepare_shared_setup;
-/// Several slots in one grouped opening (J1b).
 mod grouped;
 pub use grouped::*;
 

@@ -1,4 +1,4 @@
-//! The PCS seam of the end-to-end proof (J1, `docs/pcs-interface-design.md`): one trait, [`Pcs`], for every
+//! The PCS seam of the end-to-end proof: one trait, [`Pcs`], for every
 //! polynomial commitment backend, and the generic proof in [`seam`] that runs any of them after the frontend on one
 //! transcript. Experimental and non-admitted.
 //!
@@ -33,12 +33,12 @@ mod robustness;
 
 #[cfg(feature = "pcs-akita")]
 mod akita;
-/// Flock's binary Ligerito (J7f).
+/// Flock's binary Ligerito.
 #[cfg(feature = "pcs-flock")]
 pub mod flock;
 #[cfg(feature = "pcs-akita")]
 pub use akita::*;
-/// Hash-based backends (J7), each behind its own feature: binary WHIR (`pcs-whir`, J7w) in `hash::whir`.
+/// Hash-based backends, each behind its own feature: binary WHIR (`pcs-whir`) in `hash::whir`.
 #[cfg(feature = "pcs-whir")]
 pub mod hash;
 
@@ -65,7 +65,7 @@ pub const MAX_LOG_CARRIERS: u32 = 48;
 pub type ProverChannel = jt::P<jt::ProverState>;
 pub type VerifierChannel<'a> = jt::V<jt::VerifierState<'a>>;
 
-/// A backend's byte in the parameter-set identity, from the spec version that admits a second backend: from the prover, 0 Akita, 1 binary WHIR (J7w), 2 flock's Ligerito (J13). The RV64IMAC protocol encodes none: Akita is the
+/// A backend's byte in the parameter-set identity, from the spec version that admits a second backend: from the prover, 0 Akita, 1 binary WHIR, 2 flock's Ligerito. The RV64IMAC protocol encodes none: Akita is the
 /// only admitted backend.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -591,7 +591,7 @@ where
 /// extended NARG, with no panic. Exact EOF is each backend's obligation: `verify` consumes the transcript, and its last
 /// call must require that the NARG string is fully read (the suite's trailing-byte case).
 ///
-/// **Obligations left to the hash backends (J7).** A site table checked against the draws a backend actually makes (a
+/// **Obligations left to the hash backends.** A site table checked against the draws a backend actually makes (a
 /// recording channel counted per site, as the WHIR prototype checks its challenger's events: not checkable for
 /// Akita, which draws on the jolt-transcript state directly, and whose table is tied to the pinned plan instead); each
 /// backend's hints listed with what they are checked against, and a tamper test per hint component, a valid opening

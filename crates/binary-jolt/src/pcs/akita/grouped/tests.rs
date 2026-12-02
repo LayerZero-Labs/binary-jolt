@@ -311,10 +311,7 @@ fn a_program_and_the_trace_conform() {
     uncertified();
     let layout = Layout::new(vec![slot(1, Role::Program, Lifetime::Preprocessed, 12), slot(0, Role::Trace, Lifetime::Proof, 18)]).unwrap();
     let keys = Keys::<AkitaGrouped>::new(layout, &scratch());
-    conformance::encodings(&keys);
-    conformance::invariance(&keys);
-    conformance::commitments_are_absorbed(&keys);
-    conformance::openings(&keys);
+    conformance::suite(&keys);
 }
 
 /// Program, trusted advice and the trace, three sizes (2^12, 2^10, 2^18).

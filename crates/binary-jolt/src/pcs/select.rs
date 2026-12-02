@@ -16,7 +16,7 @@
 //!   feature", as it should). Cargo unifies features across a build, so two crates that depend on this one and pick
 //!   different `default-pcs-*` features break the build with "more than one default-pcs-* feature": the default is
 //!   chosen once, by the top-level crate.
-//! - **Registration.** Binary WHIR (J7w) and flock (J7f) are registered. WHIR: `pcs-whir`; backend byte 1 and
+//! - **Registration.** Binary WHIR and flock are registered. WHIR: `pcs-whir`; backend byte 1 and
 //!   `default-pcs-whir` run [`super::hash::DefaultHash`]: rate 1/4 for every slot. The uniform rate-1/16 set
 //!   and the per-role set are reached by name (`BinaryWhir<Sixteenth>`,
 //!   `super::hash::PerRoleHash`), not by id. flock: `pcs-flock`, backend byte 2 runs its slim profile

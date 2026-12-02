@@ -1,4 +1,4 @@
-//! The conformance suite every PCS backend passes (J1, `docs/pcs-interface-design.md` §5.1), generic over [`Pcs`]
+//! The conformance suite every PCS backend passes, generic over [`Pcs`]
 //! and independent of the backend's own tests. It drives the backend through the seam ([`seam::prove_slots`],
 //! [`seam::verify_slots`]) with a test PIOP whose claims are checked against an independent evaluator of G~
 //! ([`bit_mle`]), and checks:
@@ -113,6 +113,30 @@ impl<B: Pcs> Keys<B> {
 pub(crate) fn frontend_fixture<B: Pcs>() -> crate::prover::inputs::ProverInputs {
     let guest = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/jolt-guests/fibonacci");
     crate::prover::inputs::guest_parts::<B>(&guest, None).expect("assemble fibonacci")
+}
+
+/// The suite on one layout: everything but [`swapped_commitments`], which needs two per-proof slots of one size.
+pub(crate) fn suite<B: Pcs>(keys: &Keys<B>) {
+    encodings(keys);
+    invariance(keys);
+    commitments_are_absorbed(keys);
+    openings(keys);
+}
+
+/// Every registered backend passes the suite on its smallest certified trace-only layout.
+#[test]
+fn every_registered_backend_passes_the_suite() {
+    struct Suite;
+    impl WithBackend for Suite {
+        type Output = ();
+        fn run<B: Pcs>(self) {
+            let log = (1..=MAX_LOG_CARRIERS).find(|&log| B::params(&Layout::trace(log)).is_ok()).expect("a trace row");
+            suite(&Keys::<B>::new(Layout::trace(log), &std::env::temp_dir()));
+        }
+    }
+    for id in registered() {
+        dispatch(id, Suite).unwrap();
+    }
 }
 
 /// Encode, decode and the rejection of non-canonical bytes, on every slot.
