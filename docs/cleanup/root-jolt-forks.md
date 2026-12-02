@@ -67,7 +67,10 @@ against `WordAcc`; equal results asserted):
 GF(2^128) inversion: 0.57 µs (fork, Itoh–Tsujii) against 1.1 µs (upstream). binary-jolt calls it a handful of times per
 proof, so the end-to-end effect is below a millisecond.
 
-TIMINGS
+End-to-end `e2e_bench --pcs whir --reps 5` (last reported `prove_ms`), baseline binary and this branch interleaved, two
+rounds, under a load average of 85-100 from other agents' builds: sha2-chain 12,622 / 2,375 ms (baseline) against 2,171 /
+2,059 ms; muldiv 391 / 669 ms against 433 / 467 ms. The noise exceeds any effect; the kernel microbenchmark above is
+the evidence for the only hot-path change. Re-measure on a quiet machine before merging.
 
 ## 4. Proposed, not done
 
