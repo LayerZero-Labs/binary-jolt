@@ -11,8 +11,8 @@ end; this file is the summary, the verification record and the open-work list.
 | Result branch | `cleanup/pr54-architecture` (local, not pushed), head `0c81ae5` |
 | Diff | 1,070 files, +14,651 / −129,436 |
 | Rust lines outside `third-party/` | 164,372 → 77,092 |
-| `crates/binary-jolt/src` | 69,183 → 60,560 lines; files over 1,000 lines: 8 → 0 |
-| `crates/binary-jolt/tests` | 9,574 → 8,109 lines |
+| `crates/magnetar/src` | 69,183 → 60,560 lines; files over 1,000 lines: 8 → 0 |
+| `crates/magnetar/tests` | 9,574 → 8,109 lines |
 | Proof bytes | identical on every benchmark (table below) |
 | Performance | equal or faster everywhere measured (table below) |
 
@@ -21,7 +21,7 @@ Protocol behaviour did not change: every proof digest is byte-identical to the b
 
 ## Repository layout after the cleanup
 
-- **One Cargo workspace:** `crates/binary-jolt` (its own `Cargo.lock`). The repository-root workspace is gone.
+- **One Cargo workspace:** `crates/magnetar` (its own `Cargo.lock`). The repository-root workspace is gone.
 - **Jolt forks kept:**
   - `crates/jolt-transcript`, trimmed. Akita needs `full_prefix` and `grind_bits`, and the sponge-state proof-of-work search determines proof bytes.
   - `crates/jolt-field`, a 7-line re-export. Akita's git pin names `jolt-field`, and Cargo cannot patch a git URL to itself.
@@ -30,7 +30,7 @@ Protocol behaviour did not change: every proof digest is byte-identical to the b
   - `tracer`, `common`, `jolt-riscv` and `jolt-inlines-fixtures` at the execution pin `44a878f0`.
   - Akita takes `jolt-poly` from its own pin.
 - **Deleted:** the root-workspace copies of `tracer`, `common`, `jolt-program`, `jolt-riscv`, `jolt-platform`, `jolt-inlines/*`, and the `jolt-algebra` and `jolt-poly` forks (about 82k lines).
-- **`crates/binary-jolt/src` is layered:**
+- **`crates/magnetar/src` is layered:**
 
 ```
 field/          simd (incl. simd_word = WordAcc, x86 kernels), eq
@@ -43,7 +43,7 @@ protocol.rs     transcript session, Labeled, F_p codec
 bin/            e2e_bench, frontend_bench, bitz_bench, fpcheck_bench, jolt_trusted_advice, guest_bench/
 ```
 
-- **Backends:** each is an optional Cargo feature (`pcs-akita`, `pcs-whir`, `pcs-flock`, all three in the default build; `--no-default-features` builds the frontend alone). Which built backend proves is chosen at run time: `BINARY_JOLT_PCS={whir|flock|akita}` (WHIR when unset and built, else the first built one), and binary WHIR's rate set by `BINARY_JOLT_WHIR_RATES={quarter|per-role}`. There are no `default-pcs-*` features. CI builds one integration binary with every backend and sets the variable per backend job; the lint job type-checks every target with no backend and with each backend alone. `cfg(all_pcs)` (from `build.rs`) marks the tests that name several backends.
+- **Backends:** each is an optional Cargo feature (`pcs-akita`, `pcs-whir`, `pcs-flock`, all three in the default build; `--no-default-features` builds the frontend alone). Which built backend proves is chosen at run time: `MAGNETAR_PCS={whir|flock|akita}` (WHIR when unset and built, else the first built one), and binary WHIR's rate set by `MAGNETAR_WHIR_RATES={quarter|per-role}`. There are no `default-pcs-*` features. CI builds one integration binary with every backend and sets the variable per backend job; the lint job type-checks every target with no backend and with each backend alone. `cfg(all_pcs)` (from `build.rs`) marks the tests that name several backends.
 - **x86 AVX-512 paths:** gated by `cfg(zmm)`, emitted by `build.rs`, instead of a four-feature condition repeated 117 times.
 
 ## What changed, by area
@@ -62,7 +62,7 @@ bin/            e2e_bench, frontend_bench, bitz_bench, fpcheck_bench, jolt_trust
 
 ## Verification
 
-Commands run from `crates/binary-jolt` on an Apple M-series host with `RAYON_NUM_THREADS=8` and the `build-fast` profile. CI is x86-64 Linux; x86 code was compile-checked with `cargo check --target x86_64-apple-darwin`, both with `-C target-cpu=sapphirerapids` (zmm on) and with CI's full-test flags (zmm off).
+Commands run from `crates/magnetar` on an Apple M-series host with `RAYON_NUM_THREADS=8` and the `build-fast` profile. CI is x86-64 Linux; x86 code was compile-checked with `cargo check --target x86_64-apple-darwin`, both with `-C target-cpu=sapphirerapids` (zmm on) and with CI's full-test flags (zmm off).
 
 ### Proof digests: identical at every merge and at `0c81ae5`
 
@@ -100,7 +100,7 @@ Timing caveat: compare binaries built in the same target directory. Two builds o
 To re-verify:
 
 ```bash
-cd crates/binary-jolt
+cd crates/magnetar
 cargo test --profile build-fast --locked --no-run
 cargo build --profile build-fast --locked --bins
 for p in whir flock akita; do RAYON_NUM_THREADS=8 ./target/build-fast/e2e_bench --pcs $p --reps 1; done
@@ -112,7 +112,7 @@ cargo test --profile build-fast --locked --lib every_instance_equals_the_generat
 
 ## Not verified here
 
-- **CI workflows:** `ci.yml` (new `transcript-fork` job) and `full-tests.yml` (one integration build, `BINARY_JOLT_PCS` per backend) were edited but have not run in GitHub Actions.
+- **CI workflows:** `ci.yml` (new `transcript-fork` job) and `full-tests.yml` (one integration build, `MAGNETAR_PCS` per backend) were edited but have not run in GitHub Actions.
 - **x86-64 timing:** no x86 timing was taken. Kernels were only compile-checked for x86, and no hot-loop arithmetic was changed except as listed in [mul-bitz.md](mul-bitz.md) §3 (constant loop bounds, closure to function, a removed multiply-by-one).
 - **LaTeX documents:** the report and security document were not touched. `docs/security/sections/delta-jolt-eei.tex` still describes the deleted machine. `AGENTS.md` requires a report revision after this merges.
 - **Vendored docs:** `third-party/flock/FORK.md`, `third-party/plonky3-0d803737/README.md` and `vendor.py` still name the removed `pcs-*` features.
@@ -124,7 +124,7 @@ A separate review checked the cleanup for lost features and reported six finding
 
 | # | Finding | Verdict | Outcome |
 | --- | --- | --- | --- |
-| 1 | Per-role WHIR rates no longer selectable from the CLI, provider or corpus | Confirmed and important: on #54 the `whir-per-role` feature made committed-program and trusted-advice proofs 11–18% smaller | Restored as the run-time `BINARY_JOLT_WHIR_RATES=per-role`, used by `pcs::dispatch` and therefore by every entry point, by the corpus runner and by `guest_bench --pcs whir-per-role`. A selector test was added, and a CI step proves `merkle-tree` (program, trusted advice and trace slots) under it. |
+| 1 | Per-role WHIR rates no longer selectable from the CLI, provider or corpus | Confirmed and important: on #54 the `whir-per-role` feature made committed-program and trusted-advice proofs 11–18% smaller | Restored as the run-time `MAGNETAR_WHIR_RATES=per-role`, used by `pcs::dispatch` and therefore by every entry point, by the corpus runner and by `guest_bench --pcs whir-per-role`. A selector test was added, and a CI step proves `merkle-tree` (program, trusted advice and trace slots) under it. |
 | 2 | The `jolt_exec` execute-only CLI was deleted | Confirmed, but not restored | No script, CI job or tool invoked it on #54. Its checkpoint, census and trace-digest outputs came from the deleted second emulator. For execute-only runs, use Jolt's own emulator binary (`jolt-emu` in Jolt's `tracer`) or `jolt_eei::reference::Reference`. |
 | 3 | The tracer differential missed extra stores and discarded advice reads | Confirmed and important | `testkit::lockstep::Lockstep` compares, at every boundary: the PC; the registers; the set of stored RAM addresses on both sides, plus their values; and the advice-tape read cursor (`Boundary::tape_at` against the tracer's `VirtualAdviceLoad` bytes). Both lockstep drivers use it. A new test shows that a forged extra store and a moved cursor are each caught. All 33 runnable fixture guests still agree under it. |
 | 4 | The backend features are gone, so every build compiles all three backends | Confirmed | Restored as optional features `pcs-akita`, `pcs-whir` and `pcs-flock` (default: all three), keeping run-time selection among the built ones. A frontend-only build has none of the 42 Akita, Plonky3 or Flock packages. A one-backend build defaults to its backend (a Flock-only build gives the baseline Flock digest), and naming an unbuilt backend is an error that names the feature. All eight feature combinations build every target with no warnings, and CI checks the four reduced ones. The `default-pcs-*` features are not restored: run-time selection replaces them. |

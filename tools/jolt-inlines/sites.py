@@ -13,7 +13,7 @@ same bytes, J5.3):
 - an inline word of an unregistered key gets a non-live row (J11.1);
 - rule S2 (J11.2): a site at an instruction start with rs3 = x0, of a kind whose template reads x12 (`reads_rs3` in
   `data/translate.json`), gets a non-live row (J5.6 N8);
-- every other inline word is a live site. Its sequence rows are the kind's binary-jolt rows - 1 (`magnetar_rows` in
+- every other inline word is a live site. Its sequence rows are the kind's magnetar rows - 1 (`magnetar_rows` in
   `data/translate.json`);
 - the text size is counted in halfwords (one guest row per halfword, J9).
 A's template rows (J8) are not included; the table builder adds them.

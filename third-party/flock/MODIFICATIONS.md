@@ -7,7 +7,7 @@ Files derived from Binius64 keep "Copyright 2025 The Binius Developers" and "Cop
 `crates/flock-core/src/pcs/ligerito.rs` (derived from bolt-rs) keeps "Copyright (c) 2026 Bain Capital Crypto, LP and
 Ron Rothblum". Those headers are unchanged.
 
-Only part of Flock is included: the crates binary-jolt links (`flock-core`, `flock-field`, `flock-hash`,
+Only part of Flock is included: the crates magnetar links (`flock-core`, `flock-field`, `flock-hash`,
 `flock-merkle`, `flock-multilinear`, `flock-parallel`, `flock-transcript`), `cuda-ghash/`, the licences, the README,
 the workspace manifest and `docs/128-bit-grinding-audit.md`. The files below were changed by LayerZero Labs in 2026
 (Apache License 2.0, section 4(b)); each change is marked `BINARY-JOLT FORK` in the source, except the comment edit

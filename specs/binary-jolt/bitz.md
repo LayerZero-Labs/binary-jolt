@@ -3,7 +3,7 @@
 Status: research prototype, not admitted. This document specifies how the M extension ([rv64m.md](rv64m.md))
 proves the M table's product relation: fpcheck design A over F_p, then BitZ Round 1 (BitZ, ePrint 2026/2141,
 Construction 4.4 and Theorem 4.7). It also specifies the optional pair table (design C, M16) and the admitted trace
-sizes (M17, M17′). Modules: `crates/binary-jolt/src/subprotocols/fpcheck/`, `crates/binary-jolt/src/subprotocols/bitz/`,
+sizes (M17, M17′). Modules: `crates/magnetar/src/subprotocols/fpcheck/`, `crates/magnetar/src/subprotocols/bitz/`,
 `mtable::product::{mul_prove, mul_verify}`.
 
 It defines these sections of the M extension:
@@ -211,7 +211,7 @@ Method 2 would be 2 and is not implemented). It is part of the verifier's truste
   - r₁ = 20: κ₀ = 2^-100.79, 28 grinding bits.
 - The selected profile is r₁ = 17, Round 1 (`bitz::Profile::SHIPPED`). The census, the proof sizes and the single-copy
   figures below are for it. Another admitted r₁ makes another parameter set. Benchmarks may select one with
-  `BINARY_JOLT_BITZ_R1` (in `e2e_bench` only, for both its prover and its verifier).
+  `MAGNETAR_BITZ_R1` (in `e2e_bench` only, for both its prover and its verifier).
 
 **The t rule.** Every BitZ instance of the M stages takes
 
@@ -337,9 +337,9 @@ The frontend's closed forms in the RV64IMAC protocol (rv64imac.md C7), for 17 �
 An operation set without a division has ΣL − 4, and P = 0 has 103n + 428. At n = 22, ℓ = 20 ΣL = 4450. κ₀ is
 reported apart (2^-103.75 at t = 17). The ledger enumerates and checks every site, every run and these totals
 (`docs/security/artifacts/ledger_bitz.py` and `docs/security/artifacts/ledger-bitz.json` for the product relation's sites, `docs/security/artifacts/ledger_rv64imac.py`
-and `docs/security/artifacts/ledger-rv64imac.json` for the totals). `crates/binary-jolt/tests/fs_census_rv64imac.rs` checked the
+and `docs/security/artifacts/ledger-rv64imac.json` for the totals). `crates/magnetar/tests/fs_census_rv64imac.rs` checked the
 implemented verifier against it site by site; it was removed with the raw RV64IMAC proof path. For guest ELFs,
-`crates/binary-jolt/tests/fs_census_jolt.rs` records the implemented frontend verifier draw by draw against the Jolt
+`crates/magnetar/tests/fs_census_jolt.rs` records the implemented frontend verifier draw by draw against the Jolt
 census (`docs/security/artifacts/ledger-jolt-census.json`, whose M and BitZ sites `ledger_jolt.py` asserts are this
 ledger's, apart from their transcript instance) on honest frontend proofs of every census case with n ≥ 17
 ([J13.3](jolt/J13-fs.md), J16); the n = 12 cases and every other configuration are checked on the ledger's data alone.
@@ -364,7 +364,7 @@ marked.
   - MUL's wrong lo, MULHU's wrong hi and swapped lo/hi are rejected, and so are the p-alias (accepted without the
     parity row) and the selector-kernel forgery.
   - M-stage byte flips are rejected.
-- **Census.** `crates/binary-jolt/tests/fs_census_rv64imac.rs` checked the defaults and `FS_CENSUS_NL` against the ledger,
+- **Census.** `crates/magnetar/tests/fs_census_rv64imac.rs` checked the defaults and `FS_CENSUS_NL` against the ledger,
   and checked `docs/security/artifacts/ledger-bitz.json`; it was removed with the raw RV64IMAC proof path (M13′).
 - **Handoff and transcript tests** (`bitz::profile_tests`, which now keeps only the r₁ test and the t rule's
   test at ℓ = 23, [RV64IMAC](rv64imac.md) C9).
@@ -383,8 +383,8 @@ marked.
     verifier rejects and the stage prover refuses, without a panic (`t3_r1_is_part_of_the_parameter_set`,
     remaining).
   - The proof-of-work hook engages after challenges and at full rate (a removed test). It falls back to the
-    sequential scan on an in-range failing nonce (`crates/binary-jolt/tests/pow_hook_fallback.rs`, remaining).
-- **Arch tests.** The rv64m suite (`crates/binary-jolt/tests/rv64m.rs`, `BINARY_JOLT_REQUIRE_ACT=1`), removed with the raw
+    sequential scan on an in-range failing nonce (`crates/magnetar/tests/pow_hook_fallback.rs`, remaining).
+- **Arch tests.** The rv64m suite (`crates/magnetar/tests/rv64m.rs`, `MAGNETAR_REQUIRE_ACT=1`), removed with the raw
   RV64IMAC proof path.
 
 ## M16. Design C: the pair table
@@ -577,7 +577,7 @@ checks every site and run for P ∈ {full set, {MUL, MULHU}}, 9 ≤ n ≤ 32, L_
 closed form, at r₁ = 17 and at every admitted r₁ ∈ [12, 20] with the t rule, every run within 2^-128 per query
 (`docs/security/artifacts/ledger_bitz.py`; `docs/security/artifacts/ledger_rv64imac.py` with the t rule); `docs/security/artifacts/ledger-bitz.json` lists
 bignum-mul's shape for n = 17..24 (`pairs`) and two census configurations with pairs;
-`crates/binary-jolt/tests/fs_census_rv64imac.rs` checked the implemented verifier against both, site by site; it was
+`crates/magnetar/tests/fs_census_rv64imac.rs` checked the implemented verifier against both, site by site; it was
 removed with the raw RV64IMAC proof path.
 
 ### M16.6 Proof size
@@ -625,7 +625,7 @@ producers give the same witness (`paired_witness_is_the_same_stored_and_streamed
 - **Proof bytes** (`madv::pair_stage_byte_flips_and_truncations_are_rejected`): flips of every `MADV_STRIDE`-th byte
   of the M block (the pair stage with its nonces, the row merge) and of DL-B with the Router (e_p) and both trees
   are rejected or change the final claim; the proof cut anywhere there is rejected.
-- **Census** (`crates/binary-jolt/tests/fs_census_rv64imac.rs`, removed with the raw RV64IMAC proof path): {MUL, MULHU}
+- **Census** (`crates/magnetar/tests/fs_census_rv64imac.rs`, removed with the raw RV64IMAC proof path): {MUL, MULHU}
   at (12, 8, ℓ′ = 10) and the full set at (12, 11, ℓ′ = 9), `FS_CENSUS_NL` with an ℓ′ field, and
   `docs/security/artifacts/ledger-bitz.json`'s census.
 - **Without pairs** (ℓ′ = 0): every stage is M9′'s and the rest of the M extension's; ℓ′ = 0 is framed in the
@@ -635,7 +635,7 @@ producers give the same witness (`paired_witness_is_the_same_stored_and_streamed
 
 **Rule.** n is admitted when every layout of n has a certified, pinned PCS row for its carrier count
 N = 2^(n_G − 7) (rv64m.md M12, M16 above): `pcs::N_MAX` = LOG_MAX − 2, so n ≤ 30 (M17′). The rows are `pcs::PINS`,
-contiguous from 2^18 and generated by `crates/binary-jolt/tools/gen_pcs_pins.py` from the binary's own derivation
+contiguous from 2^18 and generated by `crates/magnetar/tools/gen_pcs_pins.py` from the binary's own derivation
 (`e2e_bench --pins`, `--verifier-pins` and the planned catalogs), so `pcs::LOG_MAX` is the last row.
 `pcs::log_carriers_with` rejects a layout whose N has no row before any key is derived. A row is added only with its
 certification: every SIS instance of the planned row at ≥ 169 modeled quantum bits and every PCS Fiat–Shamir site at
@@ -670,7 +670,7 @@ The pinned rows (`src/pcs/pins.rs`, generated): 2^27 row `d89565fd…1406`, plan
 verifier-setup pin `ac40e30f…a89c`; 2^28 row `7c4fe6c8…ed33`, plan `128ebf02…1694`, catalog `2b7092a6…d59d`,
 verifier-setup pin `9f8554b3…e375` (2^26: row `dedf41b4…2d88`, plan `429ccbef…861f`, catalog `0fb8366e…aeb8`,
 verifier-setup pin `b7771523…48f2`). Akita admits 2^27 and 2^28 carriers only for the identity their evidence covers,
-binary-jolt's: `binary-claim` on `wide-c-v1`, one P128 polynomial with a word claim, no prime planes, no ordinary group,
+Magnetar's: `binary-claim` on `wide-c-v1`, one P128 polynomial with a word claim, no prime planes, no ordinary group,
 padded-stride lanes; every other identity fails closed above 2^26.
 
 **Security up to 2^28.** The rows 2^18 … 2^26 have their SIS instances (46 at 2^26, 39 used, every one at ≥ 169.07
@@ -699,7 +699,7 @@ sites change (`docs/security/artifacts/ledger_rv64imac_large.py`, `check_t_rule`
 **Block rows.** Above 2^28 carriers Akita applies block-diagonal A: each column's m = N/(4C) ring rows are split into
 G = m/m_A blocks of m_A = min(m, 65536) rows and the same rank-3 q24 A is applied to every block. Up to 2^28 a column
 is one block; at 2^29 … 2^32, G = 2, 4, 8, 16 (C = 1024). Only the evidenced block widths have a descriptor (the
-descriptor's encoding binds m_A), and only for binary-jolt's identity.
+descriptor's encoding binds m_A), and only for Magnetar's identity.
 
 **Rule.** `pcs::N_MAX` = LOG_MAX − 2: n is admitted when every layout of n has a row (N ≤ 2^(n+2)), so every layout of
 an admitted n has one. The rows are 2^18 … 2^26, the single-block rows 2^27 and 2^28 (M17) and the block rows

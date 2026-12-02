@@ -109,7 +109,7 @@ def geometry(log_carriers, C=C):
         "d_width": -(-162 * C // 64),
         "value_carry_digits": d_val,
         "log_carriers": log_carriers,
-        "binary_jolt_n": log_carriers - 1,
+        "magnetar_n": log_carriers - 1,
         "carriers": N,
         "scalar_rows_M": M,
         "ring_rows_m": m,

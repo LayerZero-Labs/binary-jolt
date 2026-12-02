@@ -1,6 +1,6 @@
 # Flock backend: protocol-to-code map, security, GPU seam
 
-**Status:** one of binary-jolt's three PCS backends (`BackendId::Ligerito = 2`). Binary WHIR at
+**Status:** one of Magnetar's three PCS backends (`BackendId::Ligerito = 2`). Binary WHIR at
 rate 1/4 is the default hash backend, and flock stays fully supported with all three profiles. Slim and fast are the
 Johnson-radius profiles; P-UD (unique decoding) is the conservative-assumptions option. This backend was reviewed by
 AI agents (a deep review, cited in code comments as the flock review and in the generated site tables as DR-F), and
@@ -9,15 +9,15 @@ itself is not part of this release.
 
 Flock's binary Ligerito (succinctlabs/flock @ `d5050a6b`, vendored as a fork in `third-party/flock/`, changes
 in `third-party/flock/FORK.md`) commits a slot's carriers and opens its bit claim through Flock's ring switch and the
-split-GF(2^256) Ligerito recursion. Every byte is on binary-jolt's transcript (the PCS channel,
-`crates/binary-jolt/src/pcs/channel.rs`). Flock is a path dependency, so nothing is fetched from the upstream
+split-GF(2^256) Ligerito recursion. Every byte is on Magnetar's transcript (the PCS channel,
+`crates/magnetar/src/pcs/channel.rs`). Flock is a path dependency, so nothing is fetched from the upstream
 repository at build time.
 
 ## Files
 
 | file | what |
 |---|---|
-| `crates/binary-jolt/src/pcs/flock/mod.rs` | the `Pcs` impl (`Flock<P>`, `FlockSlim`, `FlockFast`, `FlockUd`), F1 (`send_commitment`, `receive_commitment`, `p_hat`), per-slot opening (`open_slot`) and verification (`verify_slot`, `rebuild`), level hints (`encode_level`, `decode_level`), identity |
+| `crates/magnetar/src/pcs/flock/mod.rs` | the `Pcs` impl (`Flock<P>`, `FlockSlim`, `FlockFast`, `FlockUd`), F1 (`send_commitment`, `receive_commitment`, `p_hat`), per-slot opening (`open_slot`) and verification (`verify_slot`, `rebuild`), level hints (`encode_level`, `decode_level`), identity |
 | `pcs/flock/params.rs` | the profiles and their rows (`ProfileKind`, `security_config`, `SlotRow`) |
 | `pcs/flock/schedule.rs` | the exact op list of a slot's opening (the protocol-to-code map below) and the level shapes |
 | `pcs/flock/challenger.rs` | Flock's `Challenger` on both sides: `ProverChallenger` (enforces the schedule), `replay` (verifier phase 1), `ReplayChallenger` (phase 2) |
@@ -27,7 +27,7 @@ repository at build time.
 
 ## Field, packing and claim
 
-K = GF(2^128) in the GHASH polynomial basis. binary-jolt's `u128` (bit i = coefficient of x^i) and Flock's
+K = GF(2^128) in the GHASH polynomial basis. Magnetar's `u128` (bit i = coefficient of x^i) and Flock's
 `F128 { lo, hi }` are the same bits in the same memory order, so carriers are passed without conversion. Bit 128w + j
 of P's bit vector is bit j of carrier w, which is Flock's packing. A bit claim G~(r) = v with
 r = (r_0..r_6 bit coordinates, r_7.. carrier coordinates) is Flock's ring-switched claim in Flock's convention: a
@@ -88,7 +88,7 @@ encodes no backend byte, so its Akita proof bytes do not move.
 `schedule::opening(row, packed_direct)` lists every call Flock's mixed opening makes, in order. Each op lands on the
 transcript as follows:
 
-| op | Flock call (prover / verifier) | binary-jolt transcript |
+| op | Flock call (prover / verifier) | Magnetar transcript |
 |---|---|---|
 | `Public(Label)` | `observe` of a protocol label | absorbed as a public message, not written |
 | `Public(InitialCap)` | Flock re-observes the L0 cap at the Ligerito start | absorbed public (the slot's commitment) |
@@ -139,7 +139,7 @@ Each fix has a named test in `pcs/flock/tests.rs`.
 
 | fix | what the backend does | test |
 |---|---|---|
-| **F1** (commit-time binding) | the commitment's two OOD points are one challenge (`challenge_k(2L)`) right after its cap, before the frontend; the answers y = P̂(z) are sent and opened as two packed-direct claims (batched behind 8 PoW bits). Cost: 32 B of answers, two P̂ evaluations; the opening's two claims ride factored (the fork's EqPoint in the general combine: two √L tables each, no 2^L-word eq table; `BINARY_JOLT_FLOCK_DENSE_F1=1` restores the dense tables for A/B comparisons, same bytes). L0's own late OOD point stays (Flock's validator requires it); it has no bad event and shares the transport's round | `d1_commit_time_points_bind_the_commitment_before_the_frontend`: the frontend's first challenge depends on the answers and a flipped answer is rejected; an equivocating prover (commits to P, answers with P′ ≠ P in one carrier, opens P honestly) gets no accepting proof |
+| **F1** (commit-time binding) | the commitment's two OOD points are one challenge (`challenge_k(2L)`) right after its cap, before the frontend; the answers y = P̂(z) are sent and opened as two packed-direct claims (batched behind 8 PoW bits). Cost: 32 B of answers, two P̂ evaluations; the opening's two claims ride factored (the fork's EqPoint in the general combine: two √L tables each, no 2^L-word eq table; `MAGNETAR_FLOCK_DENSE_F1=1` restores the dense tables for A/B comparisons, same bytes). L0's own late OOD point stays (Flock's validator requires it); it has no bad event and shares the transport's round | `d1_commit_time_points_bind_the_commitment_before_the_frontend`: the frontend's first challenge depends on the answers and a flipped answer is rejected; an equivocating prover (commits to P, answers with P′ ≠ P in one carrier, opens P honestly) gets no accepting proof |
 | **F2b** (a level's points first) | the fork draws every OOD point of a recursive level before any answer (`extension.rs`, four loops, 19+/8−, `BINARY-JOLT FORK`): one round, C(L,2)(μ/2^128)^2 | `d2_every_point_of_a_level_is_drawn_before_its_answers`: the level's points are consecutive squeezes before its first answer (Flock's live calls follow the schedule), and changing level 1's first answer leaves both points unchanged and is rejected |
 | **Ring-switch PoW** | ring-switch PoW 4 bits in every profile: 7/2^128 behind 4 = 2^-129.19 | `d3_the_ring_switch_grinds_four_bits` (every row of every profile) |
 | **Single claim** | the fork: a single claim gets γ = 1 and nothing is squeezed (mixed and merged openings, prover and verifier, `pcs.rs`, four sites); P-UD's ring-switch round is 7/2^128, not 8/2^128 | `d4_a_single_claim_draws_no_batching_coefficient`: no transport squeeze in P-UD's schedule or live draws, its ring-switch loss is 7, its proof verifies; three claims keep their PoW (8 bits) |
@@ -201,7 +201,7 @@ SHA-256, cap depth, transport PoW, F1), rebuilds the site table round by round w
 from the theorem statements) and requires the export to equal it (role, level, multiplicity, set, grind, loss exactly,
 bounds to 1e-6 bits), then certifies every round at 129. Each size is checked twice, as the trace (F1's binding site)
 and as a precommitted program slot (W-C1's binding site); every row's descriptor must also hash to its line of
-`crates/binary-jolt/src/pcs/flock/rows.pins`, which `rows_equal_the_pins` checks against the live rows. Result for
+`crates/magnetar/src/pcs/flock/rows.pins`, which `rows_equal_the_pins` checks against the live rows. Result for
 slim, fast and P-UD at 2^15..2^31 carriers (the rows J10.5 certifies, the small program and advice slots included):
 102 rows equal and pinned (`docs/security/artifacts/backends/flock/flock-sites-check.log`). The weakest round is
 129.10 bits for fast, 129.12-129.19 for slim and 129.00 for P-UD (the consistency α: 2^3/2^128 behind 4 bits). P-UD
@@ -230,7 +230,7 @@ A precommitted slot of the same size has the same figures.
 
 | test | what |
 |---|---|
-| `conformance_slim`, `conformance_fast`, `conformance_ud` | the conformance suite (`crates/binary-jolt/src/pcs/conformance.rs`: encodings, invariance, commitments absorbed, any flipped byte rejected, swapped commitments rejected; `Keys::new` asserts the site table meets the target) on a trace layout, a three-slot layout and a layout with a program and a trusted-advice slot committed before the proof |
+| `conformance_slim`, `conformance_fast`, `conformance_ud` | the conformance suite (`crates/magnetar/src/pcs/conformance.rs`: encodings, invariance, commitments absorbed, any flipped byte rejected, swapped commitments rejected; `Keys::new` asserts the site table meets the target) on a trace layout, a three-slot layout and a layout with a program and a trusted-advice slot committed before the proof |
 | `rows_are_the_reviews_r129` | slim's and fast's query and PoW ladders equal the soundness analysis's r129 ladders, P-UD's equal the review's fixed ud2 |
 | `the_schedule_is_flocks_transcript_and_the_draws_are_the_site_table` | Flock's real calls equal the schedule op by op (logs 15, 16, 18, all profiles), and the live draws equal the site table's rounds |
 | `every_field_hint_and_query_is_bound` | every transcript field (each message byte at three places, each nonce one smaller), every query's row and path at every level: rejected (slim, fast, P-UD) |

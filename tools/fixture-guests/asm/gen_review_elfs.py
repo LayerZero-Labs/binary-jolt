@@ -6,7 +6,7 @@ usage: gen_review_elfs.py <out-dir>
 
 Writes <out-dir>/<guest>/{program.elf, program.json} and, where a guest needs one, <out-dir>/<guest>/fixture/
 (input.bin, trusted_advice.bin, untrusted_advice.bin, advice_tape.bin). Each guest was run through Jolt's tracer at
-44a878f0 and binary-jolt's executor, and the per-step states compared. None of these guests is committed; the
+44a878f0 and magnetar's executor, and the per-step states compared. None of these guests is committed; the
 assembler and ELF writer build the committed advice guests and vr40-classes (see tools/fixture-guests/README.md).
 The fix-round guests below came later (see FIX_GUESTS), with byte items in the assembler, branches to labels and the
 advice tape in fixtures; the x-* guests, divergences found in review, are expected to match.
@@ -22,7 +22,7 @@ Guests:
   advice         VirtualHostIO advice writes (RAM and I/O sources, len 0, unreadable range ignored), AdviceLB/LH/LW/LD
                  sign extension, AdviceLB x0, VirtualRev8W, VirtualAssertEQ imm 0 (equal) and imm != 0 (spoil).
   f-*            Guests that end in a fault (Jolt's tracer panics): the step at which both stop is compared.
-  x-*            Three review findings, where binary-jolt's executor diverged before the fix round.
+  x-*            Three review findings, where magnetar's executor diverged before the fix round.
 
 Fix-round guests:
   smc            Self-modifying code: a later instruction overwritten before it runs, a loop body rewritten between

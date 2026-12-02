@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""T79 typed Fiat-Shamir ledger for binary-jolt (base-protocol) + the T75 binary-source PCS (staged tree e0fc0ca7).
+"""T79 typed Fiat-Shamir ledger for Magnetar (base-protocol) + the T75 binary-source PCS (staged tree e0fc0ca7).
 
 The frontend sites are enumerated from the base normative spec (README 5.0-5.10, 7,
 8 and fiat-shamir.md), stage by stage in the order of README 5.9, for L_ram = 20.

@@ -16,7 +16,7 @@
 //! The sponge is spongefish's `Keccak` (`transcript-keccak`, the default).
 //! Field challenges need uniform squeezed bytes ([`UniformBytes`]). This fork
 //! keeps only the Keccak sponge and the binary and Solinas fields that
-//! binary-jolt and Akita use (MODIFICATIONS.md).
+//! magnetar and Akita use (MODIFICATIONS.md).
 
 #![deny(missing_docs)]
 // In the jolt-verifier runtime closure: stricter panic and unsafe discipline

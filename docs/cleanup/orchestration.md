@@ -4,7 +4,7 @@ Branch `cleanup/orchestration` (from `cleanup/pr54-architecture` @ 2bd0ec3).
 
 ## 1. Scope
 
-`crates/binary-jolt/src/`: `prover/{mod,e2e,assemble,shout_sparse,sites,slots,honest,params,types,keygen,inputs,frontend,testkit}.rs`,
+`crates/magnetar/src/`: `prover/{mod,e2e,assemble,shout_sparse,sites,slots,honest,params,types,keygen,inputs,frontend,testkit}.rs`,
 `prover/stage/`, `prover/ram/`, `mosaic.rs` + `mosaic/`, `pool.rs`, `workers.rs`, `timing.rs`, `measure.rs`, `lib.rs`,
 `bin/{e2e_bench,frontend_bench}.rs`, `bin/guest_bench/`, the unowned integration tests, and the crate layout.
 
@@ -38,7 +38,7 @@ frontend_bench `b8f2b7de…`, sha2-chain `dc4f662b…`, muldiv `0424171e…`.
    The `measured` helper is gone; the measurement names are unchanged (`frontend.<name>`).
 2. **testkit only for tests** (`prover/mod.rs`, `Cargo.toml`, `Cargo.lock`). `prover::testkit` (940 lines: RV64
    encoders, random programs, synthetic stage fixtures, transcript round-trip helpers) has no non-test consumer; it is
-   now `#[cfg(any(test, feature = "testkit"))]`, and `[dev-dependencies] binary-jolt = { path = ".", features =
+   now `#[cfg(any(test, feature = "testkit"))]`, and `[dev-dependencies] magnetar = { path = ".", features =
    ["testkit"] }` enables it for the integration tests only. Release builds and the bins no longer compile it.
 3. **dead code and needless optionality.**
    - `prover/slots.rs`: deleted `SlotLayout::kind1_with_fallback` + `with_fallback_under` + `enum Opening` (the
@@ -83,19 +83,19 @@ interleaved), so timings could not resolve differences below that noise; a re-ru
 
    Phase A of the script moves the files with `git mv`, writes the layer `mod.rs` files, fixes the relative
    `include_*!`/`#[path]` paths (circuit, inline templates, Akita catalog, pins; and `tools/gen_pcs_pins.py`), and keeps
-   every old `crate::x`/`binary_jolt::x` path compiling through root re-exports, so it can run on the merged tree with
+   every old `crate::x`/`magnetar::x` path compiling through root re-exports, so it can run on the merged tree with
    no conflicts (it also rewrites `pub(in crate::x)` visibilities, which a re-export cannot satisfy). Phase B
    (`--rewrite`) rewrites the paths and drops the re-exports; grouped imports need a manual pass. Tried on a scratch
    worktree of the baseline (2bd0ec3): phase A passes `cargo check --all-targets` as is; after phase B, three grouped
-   imports remain (`bin/guest_bench/mod.rs`, `tests/pcs_seam.rs`: `binary_jolt::{prover::..}`;
+   imports remain (`bin/guest_bench/mod.rs`, `tests/pcs_seam.rs`: `magnetar::{prover::..}`;
    `bitz/profile_tests.rs`: `crate::{mtable::..}`). Run after all area branches are merged; then `doc_guardrails.py`
    for moved-file links. Risk: none to proofs; only paths. Effect: navigation; LOC neutral.
 2. **Product-sumcheck kernels into `sumcheck/`.** `mosaic/product.rs` is used by Mosaic and Shout; it is the same
    degree-2 fold as `sumcheck::dense` (`dense_product_rounds`) with a fused message pass and a halted-tail variant.
    Plan: move to `sumcheck/product.rs`, make `dense_product_rounds` call `product_rounds_after`, delete the slower
    duplicate; measure sha2-chain prove_ms. Needs the sumcheck area's branch first.
-3. **One measurement module.** `timing.rs` (`BINARY_JOLT_TIMING` stderr spans, ~100 call sites in other areas) and
-   `measure.rs` (`BINARY_JOLT_MEASURE` JSON scopes with NARG bytes, 14 call sites) both time wall/CPU and sample RSS.
+3. **One measurement module.** `timing.rs` (`MAGNETAR_TIMING` stderr spans, ~100 call sites in other areas) and
+   `measure.rs` (`MAGNETAR_MEASURE` JSON scopes with NARG bytes, 14 call sites) both time wall/CPU and sample RSS.
    Plan: one `Scope` type with an optional NARG length, rendered as either the stderr line or the JSON record;
    `timing::span(name)` becomes `measure::scope(name, None)`; the RSS sampler and `/proc` peak logic merge. Expected
    −120 lines; cross-area call-site rename, so after merge.

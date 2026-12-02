@@ -1,5 +1,5 @@
 #!/bin/bash
-# Rebuilds binary-jolt's own fixture guests from the sources in this directory and compares them with the committed
+# Rebuilds magnetar's own fixture guests from the sources in this directory and compares them with the committed
 # files under tests/fixtures. See README.md for what each family needs and where it reproduces exactly.
 # usage: tools/fixture-guests/check.sh <build-dir> [asm] [phase-a] [m-isa]      (default: all three)
 #   asm      tests/fixtures/advice-guests (ELFs by elfs.sha256, program.json, fixture/) and

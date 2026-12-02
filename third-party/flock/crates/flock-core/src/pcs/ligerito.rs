@@ -1198,7 +1198,7 @@ fn paper_ood_bits(
 
 impl LigeritoLevelConfig {
     /// BINARY-JOLT FORK: set every declared diagnostic (`expected_eps_*`) to this level's formulas, rounded as the
-    /// generator rounds them. A caller that re-derives a level's queries or grinding (binary-jolt's derive-at-129
+    /// generator rounds them. A caller that re-derives a level's queries or grinding (magnetar's derive-at-129
     /// configurations) calls this, then [`LigeritoSecurityConfig::validate`] checks the result against the same
     /// formulas and every floor.
     pub fn refresh_diagnostics(&mut self, is_l0: bool) {

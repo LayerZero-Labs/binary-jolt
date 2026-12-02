@@ -6,7 +6,7 @@ u64_le(len x) || x for x in [tag] ++ parts), with one framed part per field:
   [backend byte (1)] ++ [slot count k, u64 LE (8)] ++ per slot, in layout order:
   [slot id (1)], [role (1)], [lifetime (1)], [log_carriers after J10.5's raise, u64 LE (8)], [row geometry digest (32)]
 so 2 + 5k parts. Codes: backend 0 Akita, 1 WHIR, 2 flock; role 0 Trace, 1 UntrustedAdvice, 2 TrustedAdvice,
-3 Program, 0x80 | i Precompile(i); lifetime 0 Preprocessed, 1 Trusted, 2 Proof (crates/binary-jolt pcs/mod.rs
+3 Program, 0x80 | i Precompile(i); lifetime 0 Preprocessed, 1 Trusted, 2 Proof (crates/magnetar pcs/mod.rs
 role_code and lifetime_code). The row geometry digests below are placeholders (0x33.., 0x44.., 0x55..),
 as J4.3's KAT uses a placeholder identity: the KAT pins the framing, not a backend's row digest.
 Run: python3 -I specs/binary-jolt/kat/pcs_layout_kat.py  (prints pcs_layout_kat.json's content).
@@ -52,7 +52,7 @@ def main():
                  [(2, 'Program', 'Preprocessed', 22, bytes([0x44]) * 32),
                   (1, 'TrustedAdvice', 'Trusted', 15, bytes([0x55]) * 32), trace])
     # WHIR's real rows at rate 1/4 (`Geometry::identity().geometry` of the program 2^22, trusted advice 2^15 and trace
-    # 2^25 rows, from crates/binary-jolt `identity_is_j10_3s_layout_geometry`): the identity of that layout under WHIR.
+    # 2^25 rows, from crates/magnetar `identity_is_j10_3s_layout_geometry`): the identity of that layout under WHIR.
     whir_rows = [bytes.fromhex(h) for h in (
         '50a465989aa22d16a07767182717c256c7af28483b140612bccb4f28eac096a3',
         'de2f99782ec78f2b63c70ea5c12d4150fd694c3184c85dd71ea9626282c8ec7f',

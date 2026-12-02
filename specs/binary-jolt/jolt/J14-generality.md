@@ -21,12 +21,12 @@ work (`jolt:common/src/jolt_device.rs` `MemoryConfig`; `jolt:crates/jolt-verifie
 
 | # | Parameter | Source | Range | Bound by | Outside the range |
 |---|---|---|---|---|---|
-| Π1 | ELF image: loaded sections, `e_entry`, text [text_start, text_end) | `program.elf` (J5.3) | Jolt accepts it: every nonzero text parcel decodes at load; at least one executable section at or above `RAM_START`; binary-jolt adds: no nonzero `tohost` symbol (Jolt would run riscv-tests mode, J5.3), and `e_entry` even, in [text_start, text_end), an instruction start of Jolt's linear sweep and on a live guest row (J5.7, J9.2 P_entry) | program key: the image digest (full mode) or the program-slot commitment (committed mode), J9 | refusal (Jolt's `decode_elf` refuses the first; the `tohost` refusal is binary-jolt's, J18) |
+| Π1 | ELF image: loaded sections, `e_entry`, text [text_start, text_end) | `program.elf` (J5.3) | Jolt accepts it: every nonzero text parcel decodes at load; at least one executable section at or above `RAM_START`; Magnetar adds: no nonzero `tohost` symbol (Jolt would run riscv-tests mode, J5.3), and `e_entry` even, in [text_start, text_end), an instruction start of Jolt's linear sweep and on a live guest row (J5.7, J9.2 P_entry) | program key: the image digest (full mode) or the program-slot commitment (committed mode), J9 | refusal (Jolt's `decode_elf` refuses the first; the `tohost` refusal is Magnetar's, J18) |
 | Π2 | code window: 2^w_pc bytes from `RAM_START`, w_pc = w_f + 1 (J9.1; J14.5) | derived by the table builder | 8 <= w_f <= 29 (window <= 1 GiB) | program key | refusal |
 | Π3 | program_size | derived: the largest section end at or above `RAM_START`, NOBITS included, minus `RAM_START` | with Π4: span <= 2^32 doublewords (below) | program key (layout) | refusal |
-| Π4 | `MemoryConfig`: max_input_size, max_output_size, max_trusted_advice_size, max_untrusted_advice_size, stack_size, heap_size | Jolt's one `MemoryConfig` record, whatever produced it (below): `program.json` `mem_conf` for guests built outside the Jolt SDK (`heap_size`, or its older name `memory_size`; J2 `MemConfig::from_program_json`), the `#[jolt::provable]` attributes for Jolt-SDK guests | Jolt's: after rounding up to 8, both advice sizes 0 or a power of two, io_start > 0 (which implies an io block 8·2^w <= 2^30 bytes, J5.3), no overflow (`MemoryLayout::try_new`); **binary-jolt adds**: span = k_h = ⌈(heap_end - io_start)/8⌉ <= 2^32 doublewords (the raw advice maxima need not be multiples of 8: J14.4) | program key (the six fields; the layout of J5.3 is derived from them and Π3) | refusal |
-| Π5 | n_max(Π): the largest admitted log2 trace length, in **binary-jolt cycles** | a resource parameter of the program key, chosen at key generation | N_MIN <= n_max(Π) <= N_MAX, N_MAX = the largest n with certified PCS rows for the layout and backend (**B**, J10) | program key | refusal of a proof with n > n_max(Π) |
-| Π6 | inline set I(Π): the keys (opcode, funct3, funct7) at the image's inline sites | **C** (J11.1) | S_J, all 27 of the pin's 0x0B kinds (the grumpkin and P-256 advice-only kinds with the SDK-checked semantics of J11.6, the deviation of J2.2); **not covered**: the 0x2B (external) inlines and Jolt's feature-gated field inlines | the image (program key) and the spec version (each template's digest, J11.2) | a 0x0B/0x2B site of any other key has a non-live row: executing it is unsatisfiable (Jolt's dispatcher panics on an unregistered key; on a registered external inline Jolt proves what binary-jolt cannot: J18 "not yet supported"). A field inline (an opcode outside 0x0B/0x2B, decoded only under Jolt's field-inline feature) at a sweep start fails the admission sweep, so the ELF is refused (J5.3, J14 Π1), as Jolt refuses it at the pin's profile; a word with that opcode at a PC that is not a sweep start (inside another instruction) leaves the ELF admitted and has a non-live row, as N9's phantom inline words |
+| Π4 | `MemoryConfig`: max_input_size, max_output_size, max_trusted_advice_size, max_untrusted_advice_size, stack_size, heap_size | Jolt's one `MemoryConfig` record, whatever produced it (below): `program.json` `mem_conf` for guests built outside the Jolt SDK (`heap_size`, or its older name `memory_size`; J2 `MemConfig::from_program_json`), the `#[jolt::provable]` attributes for Jolt-SDK guests | Jolt's: after rounding up to 8, both advice sizes 0 or a power of two, io_start > 0 (which implies an io block 8·2^w <= 2^30 bytes, J5.3), no overflow (`MemoryLayout::try_new`); **Magnetar adds**: span = k_h = ⌈(heap_end - io_start)/8⌉ <= 2^32 doublewords (the raw advice maxima need not be multiples of 8: J14.4) | program key (the six fields; the layout of J5.3 is derived from them and Π3) | refusal |
+| Π5 | n_max(Π): the largest admitted log2 trace length, in **Magnetar cycles** | a resource parameter of the program key, chosen at key generation | N_MIN <= n_max(Π) <= N_MAX, N_MAX = the largest n with certified PCS rows for the layout and backend (**B**, J10) | program key | refusal of a proof with n > n_max(Π) |
+| Π6 | inline set I(Π): the keys (opcode, funct3, funct7) at the image's inline sites | **C** (J11.1) | S_J, all 27 of the pin's 0x0B kinds (the grumpkin and P-256 advice-only kinds with the SDK-checked semantics of J11.6, the deviation of J2.2); **not covered**: the 0x2B (external) inlines and Jolt's feature-gated field inlines | the image (program key) and the spec version (each template's digest, J11.2) | a 0x0B/0x2B site of any other key has a non-live row: executing it is unsatisfiable (Jolt's dispatcher panics on an unregistered key; on a registered external inline Jolt proves what Magnetar cannot: J18 "not yet supported"). A field inline (an opcode outside 0x0B/0x2B, decoded only under Jolt's field-inline feature) at a sweep start fails the admission sweep, so the ELF is refused (J5.3, J14 Π1), as Jolt refuses it at the pin's profile; a word with that opcode at a PC that is not a sweep start (inside another instruction) leaves the ELF admitted and has a non-live row, as N9's phantom inline words |
 | Π7 | program mode: full (the verifier is given the table key generation builds) or committed | **B** (J9) | B | program key and parameter set | B |
 
 **Where `MemoryConfig` comes from.** Both sources produce the same record, field for field. A
@@ -35,7 +35,7 @@ Jolt-SDK guest declares it in `#[jolt::provable(...)]` (`jolt:common/src/attribu
 defaults 32 MiB, 4096, 4096, 4096, 4096 and 4096 bytes (`jolt:common/src/constants.rs:23-30`). A guest built outside
 the Jolt SDK can ship a `program.json` with the same names under `mem_conf`, where `memory_size` is an older name of
 `heap_size` (J2's `MemConfig::from_program_json` accepts both). program_size comes from the ELF in both cases (Π3). The
-attribute `max_trace_length` (default 2^24) is not a `MemoryConfig` field: it is Jolt's trace cap, not binary-jolt's
+attribute `max_trace_length` (default 2^24) is not a `MemoryConfig` field: it is Jolt's trace cap, not Magnetar's
 n_max (Π5).
 
 **Derived per-program bounds on L.** L_lo(Π) = max(17, ⌈log2 k_c0⌉) (the window covers the io block and the program
@@ -66,9 +66,9 @@ BitZ's T_MAX = 23; the certified rows (B, J10).
 **Π5 and Jolt's trace cap.** Jolt's verifier compares the (power-of-two) trace length with
 `max_padded_trace_length`, derived from the program's `max_trace_length` attribute, default
 `DEFAULT_MAX_TRACE_LENGTH` = 2^24 (`jolt:crates/jolt-verifier/src/verifier.rs:927`, `jolt:common/src/constants.rs:31`).
-That cap counts Jolt's rows, which differ from binary-jolt's (a byte load is 1 binary-jolt row against 3 Jolt rows; an
-inline call counts its template's rows, J11.1 T0), so it is not transferred: n_max(Π) is binary-jolt's own resource bound
-in binary-jolt cycles, and is not tracer semantics (the tracer has no step budget; J2's `Fault::Steps` is J2's own,
+That cap counts Jolt's rows, which differ from Magnetar's (a byte load is 1 Magnetar row against 3 Jolt rows; an
+inline call counts its template's rows, J11.1 T0), so it is not transferred: n_max(Π) is Magnetar's own resource bound
+in Magnetar cycles, and is not tracer semantics (the tracer has no step budget; J2's `Fault::Steps` is J2's own,
 J5.5). J18 records the difference.
 
 ## J14.4 Equivalence with Jolt's MemoryConfig
@@ -76,18 +76,18 @@ J5.5). J18 records the difference.
 Every field of Jolt's `MemoryConfig` (`max_input_size`, `max_trusted_advice_size`, `max_untrusted_advice_size`,
 `max_output_size`, `stack_size`, `heap_size`, `program_size`) is a Π field with Jolt's own meaning and layout. Jolt's
 per-proof `ram_K` (a power of two between `compute_min_ram_k` and `compute_max_ram_k`, as small as the layout needs,
-e.g. 256 words in the pin's small-layout test) plays the role of binary-jolt's per-proof L, but the domains differ:
-binary-jolt always has L >= 17, so for a small layout its window extends past the heap end, where the
+e.g. 256 words in the pin's small-layout test) plays the role of Magnetar's per-proof L, but the domains differ:
+Magnetar always has L >= 17, so for a small layout its window extends past the heap end, where the
 region masks forbid every access (J6.3), and L <= 32 bounds the span. Jolt's
-`max_padded_trace_length` is **not** n_max(Π): Jolt's cap counts Jolt's rows (default 2^24), n_max(Π) counts binary-jolt
-cycles (Π5). binary-jolt narrows Jolt's admitted configurations in three places, each a J18 row: the span is at most
+`max_padded_trace_length` is **not** n_max(Π): Jolt's cap counts Jolt's rows (default 2^24), n_max(Π) counts Magnetar
+cycles (Π5). Magnetar narrows Jolt's admitted configurations in three places, each a J18 row: the span is at most
 2^35 bytes (the RAM Twist's L <= 32); an ELF with a `tohost` symbol is refused (Π1); and `e_entry` must be even, in
 the text, a sweep instruction start and on a live guest row (Π1).
 **Rounded maxima** (to prove any ELF as Jolt does).
 Jolt has two host paths: the tracer's `create_emulator` asserts the raw maxima (`jolt:tracer/src/lib.rs:367-378`),
 while the SDK rebuilds the `MemoryConfig` from the layout's 8-rounded maxima (`jolt:jolt-sdk/src/host_utils.rs:285-294`)
 and the verifier bounds inputs by the rounded `max_input_size` (`jolt:crates/jolt-verifier/src/verifier.rs:494`).
-binary-jolt takes Jolt's SDK path and verifier: inputs of at most s_in = ⌈max_input_size⌉₈ bytes (S3), trusted and untrusted
+Magnetar takes Jolt's SDK path and verifier: inputs of at most s_in = ⌈max_input_size⌉₈ bytes (S3), trusted and untrusted
 advice strings of at most s_T and s_U bytes (J7.4), and any raw advice maximum whose 8-rounding is 0 or a power of two
 (Π4, Jolt's own check). The tests check input lengths 9, 10, 16 (accepted) and 17 (refused) against
 max_input_size = 10, and an advice maximum of 4 bytes (s_X = 8, accepted with an 8-byte string); the same lengths run

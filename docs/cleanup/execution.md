@@ -4,7 +4,7 @@ Branch `cleanup/execution`, from `cleanup/pr54-architecture` (2bd0ec3).
 
 ## 1. Scope
 
-`crates/binary-jolt/src/`: `jolt_eei.rs` and `jolt_eei/`, `exec.rs` and `exec/`, `inlines/`, `prover/templates/`,
+`crates/magnetar/src/`: `jolt_eei.rs` and `jolt_eei/`, `exec.rs` and `exec/`, `inlines/`, `prover/templates/`,
 `prover/exec.rs`, `prover/guest_trace.rs`, `prover/trace.rs`, `bin/jolt_exec.rs`, `bin/jolt_trusted_advice.rs`, and
 the execution tests (`jolt_exec`, `j4x_exec`, `j4x_run`, `j4x_honest`, `exec_review`, `j4g_traps`, `j4d_inlines`,
 `fs_census_jolt`, `j4h_limits`). The corpus drivers `tests/corpus.rs` and `tests/j4h_corpus.rs` used the deleted

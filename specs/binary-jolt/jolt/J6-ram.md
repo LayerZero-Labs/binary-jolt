@@ -1,7 +1,7 @@
 # J6. RAM in the prover: window, remap with parametric L, M0, region check, final-RAM I/O check
 
 Base: README 5.4, 5.5, 5.7 as amended by [the RV64IMAC spec](../rv64imac.md) C6. Code:
-`crates/binary-jolt/src/subprotocols/twist/ram.rs`, `twist/mod.rs`, `twist/sparse.rs`, `src/rom/` (biased immediates), the CPU
+`crates/magnetar/src/subprotocols/twist/ram.rs`, `twist/mod.rs`, `twist/sparse.rs`, `src/rom/` (biased immediates), the CPU
 generator `tools/protocol/cpu/` (artifacts `ram<L>` for every admitted L).
 
 Notation: J5.3's layout symbols; K = GF(2^128); for a byte address a that is a multiple of 8, its **window index** is
@@ -175,7 +175,7 @@ probability <= 1/|K|. The final value of word k ∈ B_o is M0 ⊕ the XOR of its
 iff Δ = 0. ∎
 
 **Relation to Jolt** (J17). Jolt proves `RamOutputCheck` as a sumcheck over the address space (log K rounds on
-Val_final with the io mask) and `RamValCheck` for Val_final. binary-jolt needs no Val_final: the output window's final
+Val_final with the io mask) and `RamValCheck` for Val_final. Magnetar needs no Val_final: the output window's final
 words are one more RA·Inc product over the cycles, batched into the Val evaluation that RAM Twist runs anyway (no
 extra rounds). Prover cost: one more dense product over T cycles; no O(K) pass, which matters for large address
 spaces (K up to 2^28 words and beyond).

@@ -5,7 +5,7 @@ ledger_rv64imac.py already checks every frontend site and squeeze run for n = 9.
 design C's pair table for every l, l'; every admitted r1), so admitting larger n adds no frontend site outside its
 check. Its ledger-rv64imac.json lists the combined (frontend + PCS) figures for n = 17..24 only. This script adds them,
 unchanged in method (ledger_rv64imac.entry_for), for every n from 25 up to the largest admitted one: the shapes whose
-carrier count N = 2^(n_G - 7) (RV64IMAC layout, 232 committed bits) has a pinned row (crates/binary-jolt/src/pcs/pins.rs).
+carrier count N = 2^(n_G - 7) (RV64IMAC layout, 232 committed bits) has a pinned row (crates/magnetar/src/pcs/pins.rs).
 N_MAX = LOG_MAX - 2 (pcs::N_MAX): every layout of an admitted n has a row (N <= 2^(n+2)); with the rows to 2^32, n <= 30.
 A shape without a row is listed as rejected. PCS figures: T79 the base protocol's rows 2^18..2^26 (pcs_sites_base.json), the rows
 2^27, 2^28 of Akita 5f3ff8d6 (large-rows/pcs_sites_large.json, same site model; its 2^26 entry equals T79's) and the
@@ -41,7 +41,7 @@ import ledger_rv64m as rv64m  # noqa: E402
 import ledger_bitz as bitz  # noqa: E402
 import ledger_rv64imac as rv64imac  # noqa: E402
 
-PINS = os.path.join(HERE, "..", "..", "..", "crates", "binary-jolt", "src", "pcs", "pins.rs")
+PINS = os.path.join(HERE, "..", "..", "..", "crates", "magnetar", "src", "pcs", "pins.rs")
 # (workload, n, l, P, lp) of the large-n campaign (classic k = 25, 26, 27).
 CAMPAIGN = [("arithmetic-3690000", 25, 0, 0x0000, 0), ("divrem-208000", 24, 22, 0x1FF6, 0),
             ("bignum-mul-230000", 25, 8, 0x0009, 23),

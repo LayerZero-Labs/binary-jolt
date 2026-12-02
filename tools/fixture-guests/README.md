@@ -1,8 +1,8 @@
-# Sources of binary-jolt's own fixture guests
+# Sources of magnetar's own fixture guests
 
 `tests/fixtures` holds two kinds of guest programs. Jolt's examples (`tests/fixtures/jolt-guests`) are built from the
 `third-party/jolt` submodule by `tools/jolt-examples/generate.sh`. This directory has the sources, generators and
-build scripts of the other ones, binary-jolt's own test guests, and `check.sh`, which rebuilds them and compares the
+build scripts of the other ones, magnetar's own test guests, and `check.sh`, which rebuilds them and compares the
 results with the committed files:
 
 ```sh

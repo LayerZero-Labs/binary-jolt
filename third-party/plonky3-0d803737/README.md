@@ -2,7 +2,7 @@
 
 - **Source:** [Plonky3/Plonky3](https://github.com/Plonky3/Plonky3) @ `0d803737b681774186cd283b1fd2d8e493655c82`
   (2026-10-26), MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`, Copyright (c) 2022 The Plonky3 Authors).
-- **What:** the 24 crates in the dependency closure of the crates `binary-jolt`'s feature `pcs-whir` uses (`p3-binary-field`,
+- **What:** the 24 crates in the dependency closure of the crates `magnetar`'s feature `pcs-whir` uses (`p3-binary-field`,
   `p3-binary-pcs`, `p3-challenger`, `p3-commit`, `p3-field`, `p3-keccak`, `p3-maybe-rayon`, `p3-merkle-tree`,
   `p3-multilinear-util`, `p3-sumcheck`, `p3-symmetric`, `p3-util`, `p3-whir` and what they depend on): `src/`,
   `build.rs` and `README.md` only.

@@ -1,6 +1,6 @@
 # J5. The Jolt EEI
 
-The executable semantics is Jolt's tracer at the pin (`crates/binary-jolt/src/zkvm/jolt_eei/reference.rs` steps it per guest
+The executable semantics is Jolt's tracer at the pin (`crates/magnetar/src/zkvm/jolt_eei/reference.rs` steps it per guest
 instruction); every rule below cites the Jolt file that implements it. `jolt:` paths are a16z/jolt at `44a878f0`.
 
 ## J5.1 Execution environment identifier
@@ -63,17 +63,17 @@ reference tracer prints, `layout::tests`) gives, with ⌈x⌉₈ = x rounded up 
 Every I/O boundary is a multiple of 8, and io_start is a multiple of 8·2^w (it is 2^31 - 8·2^w and 8·2^w divides 2^31).
 Jolt's own condition io_start > 0 already gives 8·2^w <= 2^30 (a power of two below 2^31), so io_start >= 2^30 lies
 above every emulator peripheral (`jolt:tracer/src/emulator/mmu.rs` `unsupported_peripheral`, highest 0x1000_1FFF);
-binary-jolt adds no condition here.
+Magnetar adds no condition here.
 
 **Two images.** Jolt builds two byte maps from the ELF, both in section-header order (a
 later header's bytes win where sections overlap): the **admission image** of `decode_elf`
 (`jolt:crates/jolt-program/src/image/elf.rs:45-76`), which overlays every section at or above `RAM_START` (NOBITS as
 no bytes) and on which Jolt's decode sweep refuses ELFs, and the **runtime image** of the tracer's `setup_program`
-(below), which the run executes. binary-jolt refuses exactly what the admission image's decode sweep refuses
+(below), which the run executes. Magnetar refuses exactly what the admission image's decode sweep refuses
 (`image::decode_sweep`), and takes M0, the fetched bytes and the code table from the runtime image. The two differ
 wherever a section at or above `RAM_START` outside the runtime whitelist has bytes: over the text (pathological) and
 elsewhere, for example an allocated SHT_NOTE section with nonzero bytes, which the admission image holds and the
-runtime image reads as 0. binary-jolt follows the tracer: the admission image serves only the decode sweep and the
+runtime image reads as 0. Magnetar follows the tracer: the admission image serves only the decode sweep and the
 instruction-start map (J9.2).
 
 **Runtime image** (`jolt_eei::image::Image::parse`; `jolt:tracer/src/emulator/mod.rs` `setup_program`): the bytes of
@@ -83,11 +83,11 @@ INIT_ARRAY, FINI_ARRAY or PREINIT_ARRAY at an address >= `RAM_START` with a nonz
 (`jolt:tracer/src/emulator/mod.rs:242-253`) and `decode_elf` (`jolt:crates/jolt-program/src/image/elf.rs:45-76`) do;
 NOBITS sections (`.bss`) and every other byte read 0. program_size = (the largest end of any section at or above
 `RAM_START`, NOBITS included) - `RAM_START`. The **text** [text_start, text_end) is the hull of the loaded sections
-with SHF_EXECINSTR. Jolt refuses the ELF, and so does binary-jolt's preprocessing (J14), if a nonzero parcel of its
-executable sections does not decode (`image::decode_sweep`, `When::Load`). binary-jolt also refuses an ELF that defines a
+with SHF_EXECINSTR. Jolt refuses the ELF, and so does Magnetar's preprocessing (J14), if a nonzero parcel of its
+executable sections does not decode (`image::decode_sweep`, `When::Load`). Magnetar also refuses an ELF that defines a
 nonzero `tohost` symbol (`image::tohost`): Jolt's tracer does not refuse it but runs it in riscv-tests
 mode, with a warning and its memory sized to the test capacity instead of the layout
-(`jolt:tracer/src/emulator/mod.rs:219-234`); this is a binary-jolt admission restriction (J18).
+(`jolt:tracer/src/emulator/mod.rs:219-234`); this is a Magnetar admission restriction (J18).
 
 ## J5.4 Memory accesses and the device
 
@@ -112,12 +112,12 @@ A misaligned access faults. The fetch reads the four bytes at pc from memory (Jo
 
 ## J5.5 Unsatisfiable by design
 
-The Jolt EEI has **no step** from a state where the tracer panics, and binary-jolt makes every such step unsatisfiable
+The Jolt EEI has **no step** from a state where the tracer panics, and Magnetar makes every such step unsatisfiable
 (J5.8). The tracer panics exactly in these cases:
 
-| Tracer fault | Mechanism in binary-jolt |
+| Tracer fault | Mechanism in Magnetar |
 |---|---|
-| `Decode`: a word Jolt does not decode, an unsupported CSR, a reserved compressed parcel | at a sweep start of the text (J9.2) no such word of the admission image exists in an admitted ELF (where a non-whitelisted section overlaps the text, J5.3, the runtime word there can differ, and its row is then non-live): Jolt's `decode_elf` refuses the ELF at any swept parcel its decoder rejects, and so does binary-jolt (J5.3), among them field-inline opcodes (outside 0x0B/0x2B, feature-gated off at the pin), FENCE.I and invalid 0x5B words. Elsewhere (a PC that is not a sweep start, outside the text) the row at that PC is non-live (J3.2 item 1, J9): fetching it fails `fetch.live_slot`. An unsupported CSR, and an unregistered 0x0B/0x2B key, decode at admission and are refused by Jolt's expansion even in code that never runs; binary-jolt admits the program, gives the slot a non-live row and refuses only executing it (J18) |
+| `Decode`: a word Jolt does not decode, an unsupported CSR, a reserved compressed parcel | at a sweep start of the text (J9.2) no such word of the admission image exists in an admitted ELF (where a non-whitelisted section overlaps the text, J5.3, the runtime word there can differ, and its row is then non-live): Jolt's `decode_elf` refuses the ELF at any swept parcel its decoder rejects, and so does Magnetar (J5.3), among them field-inline opcodes (outside 0x0B/0x2B, feature-gated off at the pin), FENCE.I and invalid 0x5B words. Elsewhere (a PC that is not a sweep start, outside the text) the row at that PC is non-live (J3.2 item 1, J9): fetching it fails `fetch.live_slot`. An unsupported CSR, and an unregistered 0x0B/0x2B key, decode at admission and are refused by Jolt's expansion even in code that never runs; Magnetar admits the program, gives the slot a non-live row and refuses only executing it (J18) |
 | `Fetch`: a fetch byte outside readable memory | the PC leaves the code window or reaches a non-live row (J9) |
 | `Misaligned` | the circuit's misalignment trap; no trap is satisfiable (J5.7) |
 | `Memory`: every access the J5.4 table marks as a fault | the window bound (J6.1) or the region check (J6.3) |
@@ -138,20 +138,20 @@ Also unsatisfiable, **by design** (the proof uses a fixed image; the tracer runs
 
 ## J5.6 Normalizations of the tracer
 
-Each row is a place where the tracer's device is not a memory, or where the boundary cannot see the halt. binary-jolt
+Each row is a place where the tracer's device is not a memory, or where the boundary cannot see the halt. Magnetar
 never proves a successor state the tracer does not take: it makes such a step unsatisfiable (a completeness
 restriction) or proves the tracer's own outcome.
 
-| # | Tracer | binary-jolt | Jolt's prover at the pin | Reason |
+| # | Tracer | Magnetar | Jolt's prover at the pin | Reason |
 |---|---|---|---|---|
 | N1 | a load of the panic word returns the flag in every byte; of the termination word, 0 | unsatisfiable (load-forbidden, J6.3) | a RAM read, which differs once the word is written | not a memory; no SDK guest loads either word |
 | N2 | a store anywhere in the panic doubleword sets the flag | with p = 0 unsatisfiable (store-forbidden); with p = 1 proved, and the final panic word must be 1 | reads p from the final panic word | a p = 0 proof must not hide a flag the tracer set; a p = 1 guest that leaves another value there is unprovable, as in Jolt |
-| N3 | a store to the termination word is ignored | stored as RAM (unobservable: the word is load-forbidden); its final value must be 1 - p | records each store as a write from 0 (the device reads 0) to the stored value (`mmu.rs` `trace_store`), so a repeated store of 1 is a 0 → 1 write over a word its RAM checking holds at 1; binary-jolt's word simply stays 1 | the statement word Jolt's verifier checks |
+| N3 | a store to the termination word is ignored | stored as RAM (unobservable: the word is load-forbidden); its final value must be 1 - p | records each store as a write from 0 (the device reads 0) to the stored value (`mmu.rs` `trace_store`), so a repeated store of 1 is a 0 → 1 write over a word its RAM checking holds at 1; Magnetar's word simply stays 1 | the statement word Jolt's verifier checks |
 | N4 | a load below io_start (outside the peripherals) returns 0 | outside the window: unsatisfiable | unprovable (`MemoryLayout::remap_word_address`, `AddressBelowLowest`) | the window starts at io_start |
 | N5 | a run that halts on a multi-row instruction (an ECALL whose mtvec is its own PC, an MRET whose mepc is) or on a JALR with rd = rs1 ≠ x0 | unsatisfiable (the halt row must be `halt_ok`, J5.7) | proves a prefix | the boundary reads one single-row instruction |
 | N6 | every access below the heap end | an access outside the declared window 2^L is unsatisfiable; the honest prover declares an L that covers every access (J6.1, J14) | the same with its prover-chosen `ram_K` (`jolt:crates/jolt-verifier/src/verifier.rs` `validate_inputs_from_parts`) | per-proof window, as Jolt |
 | N7 | a store into a doubleword holding both text and non-text bytes (text_start or text_end not 8-aligned) changes only the non-text bytes | unsatisfiable (the region check works on doublewords: [k_t0, k_t1) covers every doubleword that overlaps the text) | proves it | doubleword granularity | none |
-| N8 | an inline whose template reads rs3 (secp256k1, BLAKE3_KEYED64) at a site with rs3 = x0: Jolt's materializer renames rs3 to the temporary v40, and the tracer uses v40's leftover value as the pointer | unsatisfiable (the site's row is non-live, J11) | uses v40's leftover value | v40 holds whatever Jolt's own expansion of an earlier instruction left there, which is not architectural state and which binary-jolt's rows (different from Jolt's) do not reproduce | none: in the corpus every site with rs3 = x0 is a SHA-256, BLAKE2b or Keccak call, which does not read rs3 (secp256k1 sites all have rs3 ≠ x0) |
+| N8 | an inline whose template reads rs3 (secp256k1, BLAKE3_KEYED64) at a site with rs3 = x0: Jolt's materializer renames rs3 to the temporary v40, and the tracer uses v40's leftover value as the pointer | unsatisfiable (the site's row is non-live, J11) | uses v40's leftover value | v40 holds whatever Jolt's own expansion of an earlier instruction left there, which is not architectural state and which Magnetar's rows (different from Jolt's) do not reproduce | none: in the corpus every site with rs3 = x0 is a SHA-256, BLAKE2b or Keccak call, which does not read rs3 (secp256k1 sites all have rs3 ≠ x0) |
 | N9 | a jump to an even PC inside a 32-bit instruction where the halfwords there form a registered inline word (0x0B or 0x2B): the tracer executes that inline | unsatisfiable: an inline word that is not an instruction start of Jolt's linear sweep (`decode_elf`, J5.3's admission image) gets a non-live row (J9.2, J11) | unprovable (its bytecode holds only the sweep's instructions; PIOP-B2) | a phantom inline would add its whole template (up to 3.3 k rows) per interior site, and such words occur by chance inside other instructions' encodings in any large text, so admitting them would add a whole template to the code table per occurrence | none: reached only by a jump into the middle of an instruction |
 
 Every other difference from Jolt at the pin is a J18 row. The one deviation is not a normalization:

@@ -3650,7 +3650,7 @@ mod tests {
 
 // BINARY-JOLT FORK (verifier without uninitialized memory): the verifier's initialized split equals `split_basis`.
 #[cfg(test)]
-mod binary_jolt_fork_tests {
+mod magnetar_fork_tests {
     use super::{split_basis, split_basis_initialized, F128, F256};
 
     #[test]

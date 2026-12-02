@@ -18,7 +18,7 @@ witness is bit-sliced over GF(2), and the verifier's challenges live in GF(2^128
 evaluation claim per committed multilinear bit polynomial: the trace, plus the program and the trusted advice when
 these are committed. A pluggable polynomial commitment scheme (PCS) then opens those claims.
 
-The implementation lives in `crates/binary-jolt`. Cargo imports Jolt’s tracer, runtime, RISC-V types and inline
+The implementation lives in `crates/magnetar`. Cargo imports Jolt’s tracer, runtime, RISC-V types and inline
 registry at the execution-semantics pin `44a878f0`, and Jolt's field algebra at the fork base `92688c2d`, unmodified.
 The guest corpus is built from the execution pin using the `third-party/jolt` submodule. The one forked Jolt crate is
 the transcript (`crates/jolt-transcript`), shared with Akita. [Local changes](MODIFICATIONS.md)
@@ -54,15 +54,15 @@ The protocol is specified in [`specs/binary-jolt`](specs/binary-jolt/README.md).
 
 The default build has all three backends; each is a Cargo feature (`pcs-akita`, `pcs-whir`, `pcs-flock`), so a build
 may leave any out, and `--no-default-features` builds the frontend alone (no Akita, Plonky3 or Flock dependency). Which
-built backend proves is chosen at run time by `BINARY_JOLT_PCS` (`whir`, `akita` or `flock`; binary WHIR when unset and
+built backend proves is chosen at run time by `MAGNETAR_PCS` (`whir`, `akita` or `flock`; binary WHIR when unset and
 built, else the first built one); naming a backend the build leaves out is an error. A proof names its backend in the statement. Binary WHIR's rate set is
-`BINARY_JOLT_WHIR_RATES`: `quarter` (rate 1/4 for every slot, the default) or `per-role` (the committed program and
+`MAGNETAR_WHIR_RATES`: `quarter` (rate 1/4 for every slot, the default) or `per-role` (the committed program and
 trusted advice at rate 1/16, the trace at rate 1/4: smaller proofs when a slot is precommitted). Prover and verifier
 must use the same set.
 
 | Backend | Kind | Notes |
 |---|---|---|
-| **Binary WHIR** (default) | hash-based (Keccak-256 Merkle), Reed–Solomon proximity over binary fields | Plonky3's binary WHIR, vendored with local changes; rate 1/4 by default; optional per-role rates (the precommitted program and trusted-advice slots at rate 1/16, the trace at rate 1/4; `BINARY_JOLT_WHIR_RATES=per-role`, `pcs::hash::PerRoleHash`). Rate 1/16 for every slot is not selectable with `BINARY_JOLT_WHIR_RATES`: only the Rust type `pcs::hash::whir::BinaryWhir<Sixteenth>` and `e2e_bench --pcs whir16` use it ([note](docs/notes/binary-whir-backend.md)) |
+| **Binary WHIR** (default) | hash-based (Keccak-256 Merkle), Reed–Solomon proximity over binary fields | Plonky3's binary WHIR, vendored with local changes; rate 1/4 by default; optional per-role rates (the precommitted program and trusted-advice slots at rate 1/16, the trace at rate 1/4; `MAGNETAR_WHIR_RATES=per-role`, `pcs::hash::PerRoleHash`). Rate 1/16 for every slot is not selectable with `MAGNETAR_WHIR_RATES`: only the Rust type `pcs::hash::whir::BinaryWhir<Sixteenth>` and `e2e_bench --pcs whir16` use it ([note](docs/notes/binary-whir-backend.md)) |
 | **Akita / LaBinius** | lattice-based (Module-SIS), binary-source opening | Akita with its LaBinius binary-source route, built from a pinned branch of the public Akita repository (`experimental`) |
 | **flock** | hash-based (SHA-256 Merkle), binary Ligerito | a vendored fork of flock; profiles slim, fast and P-UD |
 
@@ -127,7 +127,7 @@ the admitted range (17 … 30 today, depending on the backend's pinned PCS rows)
 - if the guest calls the inline without those checks, a proof accepts any words at all.
 
 With a divisor whose raw representation is a nonzero multiple of the field modulus, Jolt's tracer does not terminate,
-while binary-jolt can prove past the call; that case is unreachable through the SDK's own constructors. With an off-curve
+while Magnetar can prove past the call; that case is unreachable through the SDK's own constructors. With an off-curve
 P-256 point the tracer aborts while the rows are satisfiable; the SDK's `ecdsa_verify` checks the point first.
 `SECP256K1_GLVR_ADV` is pinned to the tracer's values exactly.
 
@@ -148,24 +148,24 @@ Requirements: Rust 1.95 (pinned by `rust-toolchain.toml`), and for building gues
 target. The Python tools under `tools/` and `docs/security/artifacts` need Python 3.10 or newer (`int.bit_count`);
 `third-party/plonky3-0d803737/vendor.py` needs 3.11 (`tomllib`).
 The CPU needs carry-less multiplication: x86-64 with VPCLMULQDQ and AVX2 (or AVX-512F), or aarch64 with AES.
-`crates/binary-jolt/.cargo/config.toml` sets `-C target-cpu=native` for x86-64, so Cargo run from `crates/binary-jolt`
+`crates/magnetar/.cargo/config.toml` sets `-C target-cpu=native` for x86-64, so Cargo run from `crates/magnetar`
 builds for the host CPU (a `RUSTFLAGS` environment variable replaces it).
-`crates/binary-jolt` is the repository's only Cargo workspace. A few file paths and file contents are fixed inputs to the
+`crates/magnetar` is the repository's only Cargo workspace. A few file paths and file contents are fixed inputs to the
 protocol identity (they are hashed into the parameter set), so they keep their historical names; changing them would
 change every proof.
 
 ```sh
-cd crates/binary-jolt
+cd crates/magnetar
 cargo build --release          # all three backends, binary WHIR as the default
 cargo build --release --no-default-features --features pcs-whir   # binary WHIR only
 cargo test  --release --lib    # unit and protocol tests
 ```
 
 The Akita backend's crates come from the public Akita repository, branch `experimental`, pinned in
-`crates/binary-jolt/Cargo.toml`. Switching the default backend is the environment variable `BINARY_JOLT_PCS`, for example `BINARY_JOLT_PCS=akita`;
+`crates/magnetar/Cargo.toml`. Switching the default backend is the environment variable `MAGNETAR_PCS`, for example `MAGNETAR_PCS=akita`;
 the benchmarks also take `--pcs akita|whir|flock`.
 
-**Proving a Jolt guest end to end.** The prover accepts guest ELFs. From `crates/binary-jolt`,
+**Proving a Jolt guest end to end.** The prover accepts guest ELFs. From `crates/magnetar`,
 the benchmark below assembles the checked-in Fibonacci guest, proves it, and replays the research verifier.
 
 ```sh
@@ -197,13 +197,13 @@ CORPUS_OUT=results.jsonl cargo test --release --test corpus -- --ignored --exact
 [`tools/jolt-examples/generate.sh`](tools/jolt-examples/generate.sh) rebuilds them from the `third-party/jolt`
 submodule and checks them against the corpus's `MANIFEST`; the corpus's [README](tests/fixtures/jolt-guests/README.md)
 says how to update them or move the pin. The Fibonacci end-to-end tests use the committed corpus by default. Set
-`BINARY_JOLT_EXTERNAL_GUESTS` to an absolute corpus directory to override it. Other external-guest tests opt in
+`MAGNETAR_EXTERNAL_GUESTS` to an absolute corpus directory to override it. Other external-guest tests opt in
 through that same variable.
 
 **Coverage.** 158 public programs were run under each of the three backends (binary WHIR, Akita and flock), as a
 correctness check only, with identical results under all three. These runs were recorded for the initial release
 (`4f90ff1`), with binary WHIR at rate 1/4 for every slot, its default. WHIR's opt-in per-role set (then the feature
-`whir-per-role`; now `BINARY_JOLT_WHIR_RATES=per-role` at run time, `pcs::hash::PerRoleHash` in Rust) changes only the entries with a precommitted slot, so those were also run under it: the 19 entries in
+`whir-per-role`; now `MAGNETAR_WHIR_RATES=per-role` at run time, `pcs::hash::PerRoleHash` in Rust) changes only the entries with a precommitted slot, so those were also run under it: the 19 entries in
 committed-program mode or with trusted advice (the 12 Jolt examples named below, 2 synthetic edge programs, and 5
 entries with trusted advice besides `merkle-tree`, which has both). 17 proved, including `merkle-tree` with all three
 slots, and 2 are refused by design (S1), as in the initial runs; none failed. Of the other 139 entries, the 86 proved
@@ -247,7 +247,7 @@ at rate 1/4 in the initial runs and at rate 1/16 in the per-role runs; the backe
 
 | Path | Contents |
 |---|---|
-| `crates/binary-jolt` | binary-jolt: executor, execution argument, Mosaic, the PCS seam and backends, the Jolt-compatibility layer |
+| `crates/magnetar` | Magnetar: executor, execution argument, Mosaic, the PCS seam and backends, the Jolt-compatibility layer |
 | `specs/binary-jolt` | the protocol specification |
 | `docs/` | design notes and the security report |
 | `third-party/` | vendored Plonky3 (binary WHIR) and flock, with their licences ([provenance](docs/third-party-provenance.md)); Jolt at the pin as a git submodule (`third-party/jolt`), used only to rebuild the guest corpus |
@@ -270,7 +270,7 @@ binary-jolt is licensed under the MIT License ([`LICENSE-MIT`](LICENSE-MIT)) or 
   - Plonky3 (`third-party/plonky3-0d803737`); its changes are listed in
     [`third-party/plonky3-0d803737/MODIFICATIONS.md`](third-party/plonky3-0d803737/MODIFICATIONS.md);
   - files adapted from Binius64 and BitZ-pcs inside binary-jolt's own sources, each carrying its upstream notice;
-  - three files adapted from Akita's binary-source example (`crates/binary-jolt/src/pcs/akita/catalog/`, MIT OR Apache-2.0,
+  - three files adapted from Akita's binary-source example (`crates/magnetar/src/pcs/akita/catalog/`, MIT OR Apache-2.0,
     Copyright (c) 2025 a16z);
   - the guest programs in `tests/fixtures/jolt-guests`, built from Jolt's examples at the pin (MIT OR Apache-2.0)
     and the crates and C code they link, which keep their own licences. Jolt itself (`third-party/jolt`) is a git
