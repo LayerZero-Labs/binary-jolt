@@ -5,7 +5,7 @@
 use super::{f128_row_vars, kernels::TASK_BITS};
 use crate::circuit::Circuit;
 use crate::eq::{eq_table, eq_table_par, ByteTables};
-use crate::field::WordAcc;
+use crate::simd::WordAcc;
 use crate::sumcheck::tail::{hole_blocks, hole_mass, Hole};
 use crate::protocol::*;
 use crate::simd::{mul, Mul, Wide};

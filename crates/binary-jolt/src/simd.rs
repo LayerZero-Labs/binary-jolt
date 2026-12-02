@@ -195,6 +195,10 @@ mod imp {
     }
 }
 
+#[path = "simd_word.rs"]
+mod word;
+pub use word::WordAcc;
+
 #[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq"))]
 #[path = "simd_x86.rs"]
 mod imp;

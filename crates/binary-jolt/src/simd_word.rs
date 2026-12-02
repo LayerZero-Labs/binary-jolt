@@ -1,4 +1,4 @@
-//! Unreduced sums of GF(2^128) elements times 64-bit words.
+//! [`WordAcc`]: unreduced sums of GF(2^128) elements times 64-bit words.
 //!
 //! A word `w` is the polynomial of degree below 64 whose coefficients are its bits (not the integer ring map, which
 //! keeps only the parity). `a * w` takes two carry-less 64x64 products, `a.lo * w` and `a.hi * w`, against three or
