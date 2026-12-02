@@ -222,8 +222,7 @@ struct BitwiseRun {
     yw: Vec<u64>,
     tail: Option<[u64; 2]>,
     cycles: std::ops::Range<usize>,
-    cl: K,
-    pi: K,
+    g: crate::sumcheck::GruenClaim,
     pre: Vec<K>,
 }
 
@@ -255,8 +254,7 @@ fn bitwise_prefix<P: ProverTr + ?Sized>(tr: &mut P, c: &Circuit, planes: &Planes
     let tail = (!chunks.is_empty()).then(|| words_at(planes, &bw.x, &bw.y, chunks.start));
     let cycles = 64 * chunks.start..64 * chunks.end;
     let word = |v: &[u64], side: usize, u: usize| if cycles.contains(&u) { tail.map_or(0, |t| t[side]) } else { v[u] };
-    let mut cl = claim.value;
-    let mut pi = one();
+    let mut g = crate::sumcheck::GruenClaim { claim: claim.value, pi: one() };
     let mut pre: Vec<K> = Vec::new();
     let spb = crate::timing::span("dl.bitwise.bits");
     for j in 0..lw {
@@ -273,20 +271,16 @@ fn bitwise_prefix<P: ProverTr + ?Sized>(tr: &mut P, c: &Circuit, planes: &Planes
                 o[1] = b;
             }
         });
-        let s = gruen_coeffs(cl, pi, rho[j], q[0], &[q[1]])?;
-        let ch = prove_round(tr, &s, G_ROUND);
-        cl = poly_eval(&s, ch);
-        pi *= eq1(rho[j], ch);
-        pre.push(ch);
+        pre.push(g.round(tr, rho[j], q[0], &[q[1]], G_ROUND)?);
     }
     drop(spb);
-    Ok(BitwiseRun { x_seg: bw.x_seg, y_seg: bw.y_seg, r: r.to_vec(), xw, yw, tail, cycles, cl, pi, pre })
+    Ok(BitwiseRun { x_seg: bw.x_seg, y_seg: bw.y_seg, r: r.to_vec(), xw, yw, tail, cycles, g, pre })
 }
 
 /// The n cycle rounds of the bitwise layer on `tr` (degree 3), from [`bitwise_prefix`]; returns the cycle point and
 /// the values of x and y there (not sent).
 fn bitwise_cycles<P: ProverTr + ?Sized>(tr: &mut P, b: &BitwiseRun) -> Result<(Vec<K>, [K; 2])> {
-    let (r, xw, yw, tail, cycles, cl, pi, pre) = (&b.r[..], &b.xw, &b.yw, b.tail, b.cycles.clone(), b.cl, b.pi, &b.pre);
+    let (r, xw, yw, tail, cycles, g, pre) = (&b.r[..], &b.xw, &b.yw, b.tail, b.cycles.clone(), b.g, &b.pre);
     let n = r.len();
     let word = |v: &[u64], side: usize, u: usize| if cycles.contains(&u) { tail.map_or(0, |t| t[side]) } else { v[u] };
     let _spc = crate::timing::span("dl.bitwise.cyc");
@@ -305,9 +299,8 @@ fn bitwise_cycles<P: ProverTr + ?Sized>(tr: &mut P, b: &BitwiseRun) -> Result<(V
             o[1] = xd * yd;
         }
     });
-    let s = gruen_coeffs(cl, pi, r[0], q[0], &[q[1]])?;
-    let r0 = prove_round(tr, &s, G_ROUND);
-    let inst = crate::sumcheck::ProductInst { tau: r.to_vec(), coef: one(), claim: poly_eval(&s, r0), pi: pi * eq1(r[0], r0), prods: vec![(0, 1)], lin: vec![] };
+    let mut inst = crate::sumcheck::ProductInst { tau: r.to_vec(), coef: one(), claim: g.claim, pi: g.pi, prods: vec![(0, 1)], lin: vec![] };
+    let r0 = crate::sumcheck::gruen_round(tr, std::slice::from_mut(&mut inst), 0, &q, G_ROUND)?;
     let rows = |p0: usize, rows: &mut [u128]| {
         for (k, row) in rows.chunks_exact_mut(2).enumerate() {
             let u = 2 * (p0 + k);

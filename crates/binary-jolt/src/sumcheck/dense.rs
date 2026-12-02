@@ -1,6 +1,6 @@
 //! Dense product round messages and in-place multilinear binding.
 
-use crate::protocol::{prove_round, zero, ProverTr, K};
+use crate::protocol::{eq1, gruen_coeffs, poly_eval, prove_round, zero, ProverTr, Result, K};
 use rayon::prelude::*;
 
 /// Bind the low variable of a dense table to r: v'[j] = v[2j] + r (v[2j] + v[2j+1]).
@@ -134,4 +134,24 @@ pub fn dense_product_rounds<P: ProverTr + ?Sized>(
         }
     }
     (point, a[0], b[0], claim)
+}
+
+/// The running claim of one eq-weighted sumcheck sum_x eq(tau, x) f(x) in Gruen form: after binding variables to
+/// r_<k, claim = sum over the rest, of which pi = eq(tau_<k, r_<k) is the bound eq prefix.
+#[derive(Clone, Copy, Debug)]
+pub struct GruenClaim {
+    pub claim: K,
+    pub pi: K,
+}
+
+impl GruenClaim {
+    /// Send s(X) = pi eq(tau_k, X) q(X), with q(0) = `q0` and higher coefficients `q_hi` (q_inf for degree 3), and
+    /// bind the variable to the challenge, which it returns.
+    pub fn round<P: ProverTr + ?Sized>(&mut self, tr: &mut P, tau_k: K, q0: K, q_hi: &[K], grind: u32) -> Result<K> {
+        let s = gruen_coeffs(self.claim, self.pi, tau_k, q0, q_hi)?;
+        let r = prove_round(tr, &s, grind);
+        self.claim = poly_eval(&s, r);
+        self.pi *= eq1(tau_k, r);
+        Ok(r)
+    }
 }

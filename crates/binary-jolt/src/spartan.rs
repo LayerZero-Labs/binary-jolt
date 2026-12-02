@@ -24,7 +24,7 @@ use crate::columns::Component;
 use crate::eq::{eq_eval, eq_table};
 use crate::protocol::*;
 use self::kernels::{small_round, small_value_sums, F2Tables, Grid};
-use crate::sumcheck::fold_in_place;
+use crate::sumcheck::{dense_product_rounds, fold_in_place, GruenClaim};
 use crate::witness::Planes;
 use std::ops::Range;
 
@@ -75,8 +75,8 @@ pub struct SpartanOut {
 
 /// Sumcheck of sum_{x in {0,1}^m} eq(tau, x)(a b + c)(x) = claim over dense tables of 2^m entries
 /// (degree 3, Gruen form). Returns the point and (a, b, c) bound there.
-fn eq_rows_prove<P: ProverTr>(tr: &mut P, tau: &[K], mut t: [Vec<K>; 3], mut claim: K) -> Result<(Vec<K>, [K; 3])> {
-    let mut pi = one();
+fn eq_rows_prove<P: ProverTr>(tr: &mut P, tau: &[K], mut t: [Vec<K>; 3], claim: K) -> Result<(Vec<K>, [K; 3])> {
+    let mut g = GruenClaim { claim, pi: one() };
     let mut point = Vec::with_capacity(tau.len());
     for k in 0..tau.len() {
         let rest = eq_table(&tau[k + 1..]);
@@ -86,16 +86,13 @@ fn eq_rows_prove<P: ProverTr>(tr: &mut P, tau: &[K], mut t: [Vec<K>; 3], mut cla
             q0 += e * (a[2 * j] * b[2 * j] + c[2 * j]);
             qi += e * ((a[2 * j] + a[2 * j + 1]) * (b[2 * j] + b[2 * j + 1]));
         }
-        let s = gruen_coeffs(claim, pi, tau[k], q0, &[qi])?;
-        let r = prove_round(tr, &s, G_ROW);
-        claim = poly_eval(&s, r);
-        pi *= eq1(tau[k], r);
+        let r = g.round(tr, tau[k], q0, &[qi], G_ROW)?;
         for v in t.iter_mut() {
             fold_in_place(v, r);
         }
         point.push(r);
     }
-    debug_assert_eq!(claim, pi * (t[0][0] * t[1][0] + t[2][0]));
+    debug_assert_eq!(g.claim, g.pi * (t[0][0] * t[1][0] + t[2][0]));
     Ok((point, [t[0][0], t[1][0], t[2][0]]))
 }
 
@@ -132,18 +129,13 @@ fn prove_live<P: ProverTr>(tr: &mut P, circ: &Circuit, planes: &Planes, n: usize
     let sp = crate::timing::span("spartan.f128_rows");
     let rows = F128Rows::new(circ);
     let (mm, ll) = f128_moments(&rows, planes, tau_u, tail);
-    let mut claim = zero();
-    let mut pi = one();
+    let mut g = GruenClaim { claim: zero(), pi: one() };
     let mut r_128 = Vec::with_capacity(f128v);
     for k in 1..=f128v {
         let (q0, qi) = f128_round_msg(&mm, &ll, tau_128, &r_128, k);
-        let s = gruen_coeffs(claim, pi, tau_128[k - 1], q0, &[qi])?;
-        let r = prove_round(tr, &s, G_ROW);
-        claim = poly_eval(&s, r);
-        pi *= eq1(tau_128[k - 1], r);
-        r_128.push(r);
+        r_128.push(g.round(tr, tau_128[k - 1], q0, &[qi], G_ROW)?);
     }
-    let (claim_128, e_128) = (claim, pi);
+    let (claim_128, e_128) = (g.claim, g.pi);
     drop(sp);
 
     // 3. Cycle phase.
@@ -162,18 +154,14 @@ fn prove_live<P: ProverTr>(tr: &mut P, circ: &Circuit, planes: &Planes, n: usize
     let mut f2: Option<Vec<F2Tables>> = None;
     let add = |a: (K, K), b: (K, K)| (a.0 + b.0, a.1 + b.1);
     let mut m2 = (zero(), zero());
-    let mut claim = claim_128;
-    let mut pi = one();
+    let mut g = GruenClaim { claim: claim_128, pi: one() };
     let mut r_u = Vec::with_capacity(n);
     for i in 0..n {
         if i < SMALL_ROUNDS {
             let (a, b) = small_round(&q, &r_u, &tau_u[i + 1..SMALL_ROUNDS]);
             m2 = (lambda * a, lambda * b);
         }
-        let s = gruen_coeffs(claim, pi, tau_u[i], m2.0 + e_128 * m128.0, &[m2.1 + e_128 * m128.1])?;
-        let r = prove_round(tr, &s, G_CYCLE);
-        claim = poly_eval(&s, r);
-        pi *= eq1(tau_u[i], r);
+        let r = g.round(tr, tau_u[i], m2.0 + e_128 * m128.0, &[m2.1 + e_128 * m128.1], G_CYCLE)?;
         r_u.push(r);
         let next = (i + 2).min(n);
         if i + 1 < n {
@@ -246,29 +234,8 @@ fn prove_live<P: ProverTr>(tr: &mut P, circ: &Circuit, planes: &Planes, n: usize
     tr.grind(0);
     let rho = tr.challenges(6);
     let w = inner_weights(circ, &r_2, &r_128, &rho);
-    let mut claim = (0..6).fold(zero(), |acc, i| acc + rho[i] * v[i]);
-    let (mut ww, mut zz) = (w, zt.clone());
-    let mut r_y = Vec::with_capacity(z_vars);
-    for _ in 0..z_vars {
-        let h = ww.len() / 2;
-        let (mut c0, mut c1, mut c2) = (zero(), zero(), zero());
-        for j in 0..h {
-            let (a0, a1, b0, b1) = (ww[2 * j], ww[2 * j + 1], zz[2 * j], zz[2 * j + 1]);
-            c0 += a0 * b0;
-            c2 += (a0 + a1) * (b0 + b1);
-            c1 += a0 * (b0 + b1) + (a0 + a1) * b0;
-        }
-        debug_assert_eq!(c1 + c2, claim);
-        let r = prove_round(tr, &[c0, c1, c2], G_INNER);
-        claim = poly_eval(&[c0, c1, c2], r);
-        for j in 0..h {
-            ww[j] = ww[2 * j] + r * (ww[2 * j] + ww[2 * j + 1]);
-            zz[j] = zz[2 * j] + r * (zz[2 * j] + zz[2 * j + 1]);
-        }
-        ww.truncate(h);
-        zz.truncate(h);
-        r_y.push(r);
-    }
+    let claim = (0..6).fold(zero(), |acc, i| acc + rho[i] * v[i]);
+    let (r_y, ..) = dense_product_rounds(tr, w, zt.clone(), claim, z_vars, G_INNER);
 
     // 6. Segment split.
     let order = block_order(circ);

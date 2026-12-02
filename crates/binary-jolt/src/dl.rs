@@ -399,7 +399,7 @@ pub fn prove_broadcast_on<P: ProverTr>(
 /// Jolt (specs/binary-jolt/jolt/J6-ram.md J6.3): DL-A's two virtual-defined columns that are **not** z
 /// blocks, acc_ld = memory_access·rom.ld and acc_st = memory_access·rom.store, as width-1 broadcast blocks (guard
 /// memory_access, source the ROM bit). Their sources are already DL-A's (memory_access is ramaddr's guard, rom0 a
-/// source of the adder bits), so no source column and no κ site is added (J13.3). `base` is unused (no z block).
+/// source of the adder bits), so no source column and no κ site is added (J13.3).
 pub fn acc_blocks(c: &Circuit) -> Vec<Block> {
     let z = |name: &str| -> usize {
         let v = c.segments.get(name).unwrap_or_else(|| panic!("kind-1 circuit segment {name}"));

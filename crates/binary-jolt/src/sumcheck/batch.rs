@@ -3,7 +3,7 @@
 use super::passes::{eq_pass, eq_pass_tail, eq_pass_waves_tail, pass_blocks, PassTail};
 use super::rows::{fold_chain, fold_rows, fold_rows_in_place, streamed, streams, with_scratch};
 use crate::eq::Hole;
-use crate::protocol::{prove_round, zero, ProverTr, K};
+use crate::protocol::{eq1, gruen_coeffs, poly_eval, prove_round, zero, ProverTr, K};
 use crate::simd::{Wide, V};
 
 /// A pointer shared by the tasks of an in-place fold (see `ProductBatch::messages`).
@@ -40,6 +40,26 @@ impl ProductInst {
         let lin = self.lin.iter().fold(V::zero(), |s, &c| s.add(V::at_raw(v0, c)));
         (q0.get() + lin.get(), qi.get())
     }
+}
+
+/// One batched Gruen round: from every instance's eq-stripped message q_i (`q` holds `q.len() / insts.len()`
+/// coefficients per instance: q(0), then q_inf when the round has degree 3) sends sum_i coef_i s_i(X) with
+/// s_i(X) = pi_i eq(tau_i[k], X) q_i(X), and binds every instance's variable k to the challenge, which it returns.
+pub fn gruen_round<P: ProverTr + ?Sized>(tr: &mut P, insts: &mut [ProductInst], k: usize, q: &[K], grind: u32) -> crate::protocol::Result<K> {
+    let comps = q.len() / insts.len();
+    let polys: Vec<Vec<K>> = insts.iter().zip(q.chunks_exact(comps)).map(|(i, q)| gruen_coeffs(i.claim, i.pi, i.tau[k], q[0], &q[1..])).collect::<crate::protocol::Result<_>>()?;
+    let mut total = vec![zero(); comps + 2];
+    for (inst, s) in insts.iter().zip(&polys) {
+        for (t, &c) in total.iter_mut().zip(s) {
+            *t += inst.coef * c;
+        }
+    }
+    let r = prove_round(tr, &total, grind);
+    for (inst, s) in insts.iter_mut().zip(&polys) {
+        inst.claim = poly_eval(s, r);
+        inst.pi *= eq1(inst.tau[k], r);
+    }
+    Ok(r)
 }
 
 /// Every instance's (q(0), q_inf) contributions of every pair of `rows` (pair k: positions 2k and
@@ -295,9 +315,7 @@ impl ProductBatch {
     {
         let mut rs = Vec::with_capacity(depth);
         loop {
-            let polys = self.round_polys()?;
-            let r = prove_round(tr, &self.combine(&polys), grind);
-            self.bind(&polys, r);
+            let r = self.round(tr, grind)?;
             // The tables are not stored yet: the next pass folds every challenge itself.
             self.pending = None;
             rs.push(r);
@@ -664,48 +682,21 @@ impl ProductBatch {
         q.chunks_exact(2).map(|x| (x[0], x[1])).collect()
     }
 
-    /// Every instance's round polynomial s_i(X) = pi_i eq(tau_i, X) q_i(X) (degree 3).
-    pub fn round_polys(&mut self) -> crate::protocol::Result<Vec<Vec<K>>> {
+    /// Prove the current round on the transcript and bind its variable (the fold happens in the next pass).
+    fn round<P: ProverTr + ?Sized>(&mut self, tr: &mut P, grind: u32) -> crate::protocol::Result<K> {
         let msgs = self.messages();
-        self.insts
-            .iter()
-            .zip(msgs)
-            .map(|(inst, (q0, qi))| {
-                let hi: &[K] = if self.degree == 3 { &[qi] } else { &[] };
-                crate::protocol::gruen_coeffs(inst.claim, inst.pi, inst.tau[self.round], q0, hi)
-            })
-            .collect()
-    }
-
-    /// sum_i coef_i s_i.
-    pub fn combine(&self, polys: &[Vec<K>]) -> Vec<K> {
-        let mut total = vec![zero(); self.degree + 1];
-        for (inst, s) in self.insts.iter().zip(polys) {
-            for (t, &c) in total.iter_mut().zip(s) {
-                *t += inst.coef * c;
-            }
-        }
-        total
-    }
-
-    /// Bind the current variable to `ch` (the fold happens in the next pass).
-    pub fn bind(&mut self, polys: &[Vec<K>], ch: K) {
-        for (inst, s) in self.insts.iter_mut().zip(polys) {
-            inst.claim = crate::protocol::poly_eval(s, ch);
-            inst.pi *= crate::protocol::eq1(inst.tau[self.round], ch);
-        }
+        let q: Vec<K> = if self.degree == 3 { msgs.iter().flat_map(|&(q0, qi)| [q0, qi]).collect() } else { msgs.iter().map(|m| m.0).collect() };
+        let r = gruen_round(tr, &mut self.insts, self.round, &q, grind)?;
         self.round += 1;
-        self.pending = Some(ch);
+        self.pending = Some(r);
+        Ok(r)
     }
 
     /// Prove every remaining round on the transcript (batched messages), returning the challenges.
     pub fn prove_rounds<P: ProverTr + ?Sized>(&mut self, tr: &mut P, grind: u32) -> crate::protocol::Result<Vec<K>> {
         let mut out = Vec::new();
         while self.vars() > 0 {
-            let polys = self.round_polys()?;
-            let ch = prove_round(tr, &self.combine(&polys), grind);
-            self.bind(&polys, ch);
-            out.push(ch);
+            out.push(self.round(tr, grind)?);
         }
         Ok(out)
     }
