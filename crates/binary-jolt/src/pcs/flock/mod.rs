@@ -248,7 +248,7 @@ pub fn precommitment_points(key: &FlockKey, slot: SlotId, cap: &[Hash]) -> PcsRe
     precommitment_points_of(key.params.kind, spec.role, key.params.row(slot)?, cap)
 }
 
-/// The points of a precommitted slot from slot-local data only (spec review round 3 #5): the backend id, the profile, the
+/// The points of a precommitted slot from slot-local data only (J10.3): the backend id, the profile, the
 /// slot's role, its size and row descriptor, and its whole cap; never the layout (the trace's size, the other slots),
 /// so one precommitment serves every layout with a slot of that role and size.
 pub fn precommitment_points_of(kind: ProfileKind, role: Role, row: &SlotRow, cap: &[Hash]) -> PcsResult<[Vec<K>; 2]> {

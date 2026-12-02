@@ -603,7 +603,7 @@ fn honest_advice_proofs_verify() {
     assert_eq!(verdict(&case), Verdict::Accepted);
 }
 
-/// J2.2, J7.5 (round 3 #12): the untrusted string is existential; the statement binds only d_U. A proof with a
+/// J2.2, J7.5: the untrusted string is existential; the statement binds only d_U. A proof with a
 /// different string is another valid proof of the same statement.
 #[test]
 fn a_different_untrusted_string_is_another_valid_proof() {
@@ -792,7 +792,7 @@ fn a_raw_advice_maximum_of_1_is_rounded_up_to_8() {
     assert_eq!(prove(&Case { trusted: Some(bytes(0x12, 9)), ..full_t }).err(), too_long(AdviceKind::Trusted));
 }
 
-/// J7.3, J10.4 (round-2 #16): the smallest trusted slot, s_T = 8 bytes, n_T = 6. Its Mosaic runs over 6 variables and
+/// J7.3, J10.4: the smallest trusted slot, s_T = 8 bytes, n_T = 6. Its Mosaic runs over 6 variables and
 /// the PCS claim fixes the seventh bit coordinate (and every carrier coordinate) to 0. The provider's bits above the
 /// slice change nothing; a run that uses them (the carrier's high half) as the trusted word is rejected at the opening.
 #[test]

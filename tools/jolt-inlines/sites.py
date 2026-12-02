@@ -174,7 +174,7 @@ def elf64(sections_spec):
 
 def self_test():
     """A 32-bit inline word split across two adjacent executable sections is one instruction start of the merged
-    sweep (a live site), as `decode_elf` sweeps merged ranges (round-3 #2); an inline word formed inside a 32-bit
+    sweep (a live site), as `decode_elf` sweeps merged ranges; an inline word formed inside a 32-bit
     instruction is an interior word (N9); a per-section sweep would see neither correctly."""
     sha = 0x0000_000B | (12 << 7) | (10 << 15) | (11 << 20)  # SHA256_INLINE (f3 0, f7 0), rs3 x12
     kinds = {(0x0B, 0, 0): ("SHA256_INLINE", 1864, False)}

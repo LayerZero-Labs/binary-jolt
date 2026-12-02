@@ -120,7 +120,7 @@ pub fn check(table: &TableJ) -> Result<(), Refusal> {
     Ok(())
 }
 
-/// P_entry (J9.2, round-2 #13, kept in round 3 #10): e_entry is even, in [text_start, text_end), an instruction start
+/// P_entry (J9.2): e_entry is even, in [text_start, text_end), an instruction start
 /// of the sweep, and its slot is live.
 pub fn check_entry(
     table: &TableJ,
