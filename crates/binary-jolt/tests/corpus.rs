@@ -33,7 +33,8 @@ use binary_jolt::jolt_eei::inline::Pure;
 use binary_jolt::jolt_eei::machine::{Fault, Machine, TraceDigest};
 use binary_jolt::jolt_eei::{Fixture, Program};
 use binary_jolt::pcs::{DefaultPcs, KeyEnv, Lifetime, Pcs, Precommitment, Role, SlotSpec};
-use binary_jolt::prover::advice::{d_u_byte, trusted_digest, trusted_slot_spec, AdvicePublic, TrustedAdvice};
+use binary_jolt::prover::advice::{d_u_byte, trusted_slot_spec, AdvicePublic, TrustedAdvice};
+use binary_jolt::statement_jolt::trusted_advice_digest;
 use binary_jolt::prover::assemble::{PartsOptions, Preprocessed};
 use binary_jolt::prover::e2e;
 use binary_jolt::prover::program_slot::ProgramSlot;
@@ -178,7 +179,7 @@ fn add_trusted(parts: &mut ProverInputs, trusted: &[u8], env: &KeyEnv) -> Result
     let (pre, encoding) = precommit::<B>(&trusted_slot_spec(log), &carriers, env).map_err(|e| e.to_string())?;
     // C_T's commitment alone (the advice provider's one-time work), not the statement and witness updates below.
     let precommit_ms = t0.elapsed().as_millis();
-    parts.statement.trusted_advice = Some(trusted_digest(parts.params.backend as u8, &encoding));
+    parts.statement.trusted_advice = Some(trusted_advice_digest(parts.params.backend as u8, &encoding));
     let d_u = d_u_byte(parts.statement.d_u);
     parts.advice = AdvicePublic::new(&parts.key.config, parts.params.l_ram, d_u, true).map_err(|e| e.to_string())?;
     parts.advice_w.trusted = trusted.to_vec();
@@ -349,7 +350,7 @@ impl Negatives<'_> {
             match other_c_t(parts, &trusted, self.env) {
                 Ok(other) => {
                     let mut st = parts.statement.clone();
-                    st.trusted_advice = Some(trusted_digest(parts.params.backend as u8, &other));
+                    st.trusted_advice = Some(trusted_advice_digest(parts.params.backend as u8, &other));
                     rows.push(self.verify("another trusted string's C_T (its digest in the statement)", &PublicJ { statement: &st, ..parts.public() }, Some(&other), narg));
                 }
                 Err(e) => rows.push(json!({"what": "another trusted string's C_T", "result": "error", "why": e})),

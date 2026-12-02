@@ -16,7 +16,8 @@ use crate::pcs::channel::record::{self, Step};
 #[cfg(feature = "pcs-whir")]
 use crate::pcs::SlotId;
 use crate::pcs::{KeyEnv, Lifetime, Pcs, Precommitment, Role, SlotSpec, TRACE};
-use crate::prover::advice::{d_u_byte, trusted_digest, trusted_slot_spec, AdvicePublic, TrustedAdvice};
+use crate::prover::advice::{d_u_byte, trusted_slot_spec, AdvicePublic, TrustedAdvice};
+use crate::statement_jolt::trusted_advice_digest;
 use crate::prover::assemble::parts_from_elf_committed;
 #[cfg(feature = "pcs-whir")]
 use crate::prover::assemble::parts_from_elf;
@@ -135,7 +136,7 @@ fn commit_trusted<B: Pcs>(config: &MemConfig, trusted: &[u8], env: &KeyEnv) -> (
 /// (J10.1: the program slot, then trusted advice, then the trace) and the witness T's carriers. The run is unchanged:
 /// the fixture already put `trusted` in the trusted region.
 fn add_trusted_advice<B: Pcs>(parts: &mut ProverInputs, trusted: &[u8], encoding: &[u8], carriers: Vec<u128>) {
-    parts.statement.trusted_advice = Some(trusted_digest(parts.params.backend as u8, encoding));
+    parts.statement.trusted_advice = Some(trusted_advice_digest(parts.params.backend as u8, encoding));
     parts.advice = AdvicePublic::new(&parts.key.config, parts.params.l_ram, d_u_byte(parts.statement.d_u), true).unwrap();
     parts.advice_w.trusted = trusted.to_vec();
     parts.slots = SlotLayout::for_program::<B>(&parts.key, &parts.params, &parts.statement).unwrap();

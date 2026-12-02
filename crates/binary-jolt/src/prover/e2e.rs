@@ -11,7 +11,7 @@
 //!
 //! Jolt is not admitted ([`super::admitted`]): [`verify`] refuses it; tests use [`verify_unadmitted`].
 
-use super::advice::{accept_trusted, d_u_byte, trusted_digest, AdviceLayout, AdvicePublic};
+use super::advice::{accept_trusted, d_u_byte, AdviceLayout, AdvicePublic};
 use super::circuit::CircuitsJ;
 use super::params::ProgramMode;
 use super::program_slot::{ImageTerm, ProgramPublic};
@@ -22,7 +22,7 @@ use crate::pcs::seam::{alongside, prove_slots, verify_slots, PiopOutput, Sizes};
 use crate::pcs::{BitClaim, CarrierSource, Carriers, Pcs, PcsError, PcsKey, PcsResult, Precommitment, Result, SlotId, SlotInput, TRACE};
 use std::sync::{Arc, RwLock};
 use crate::protocol::jt;
-use crate::statement_jolt::{program_key_digest, statement_digest, JoltParameterSet};
+use crate::statement_jolt::{program_key_digest, statement_digest, trusted_advice_digest, JoltParameterSet};
 use std::borrow::Cow;
 
 /// A Jolt proof (the NARG string) of `pub_` under backend `B`, whose Jolt byte the parameter set must name (S9).
@@ -185,7 +185,7 @@ fn check_precommitments<B: Pcs>(pub_: &PublicJ, pre: &[Precommitment<B>]) -> Res
         let encoding = B::encode(&p.commitment)?;
         let bound = match p.slot {
             PROGRAM => pub_.key.program_commitment.as_deref() == Some(&encoding[..]),
-            TRUSTED => pub_.statement.trusted_advice == Some(trusted_digest(pub_.params.backend as u8, &encoding)),
+            TRUSTED => pub_.statement.trusted_advice == Some(trusted_advice_digest(pub_.params.backend as u8, &encoding)),
             _ => false,
         };
         if !bound {
@@ -411,7 +411,7 @@ mod tests {
     /// term, the slots the trusted slot (before the trace) and the witness T's carriers. The run is the same: its
     /// fixture already held `trusted` in the trusted region.
     fn add_trusted_advice<B: Pcs>(parts: &mut ProverInputs, trusted: &[u8], encoding: &[u8], carriers: Vec<u128>) {
-        parts.statement.trusted_advice = Some(trusted_digest(parts.params.backend as u8, encoding));
+        parts.statement.trusted_advice = Some(trusted_advice_digest(parts.params.backend as u8, encoding));
         let d_u = d_u_byte(parts.statement.d_u);
         parts.advice = AdvicePublic::new(&parts.key.config, parts.params.l_ram, d_u, true).unwrap();
         parts.advice_w.trusted = trusted.to_vec();
