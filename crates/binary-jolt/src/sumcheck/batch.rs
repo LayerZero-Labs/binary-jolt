@@ -634,7 +634,7 @@ impl ProductBatch {
                 // The tables fill the buffer (the first fold): fold in place. The pairs j0 ..
                 // j0 + cnt of a fill write positions 2 j0 .. 2 (j0 + cnt) from positions 4 j0 ..
                 // 4 (j0 + cnt), so the block of pairs h writes where block h/2 read, and
-                // `eq_pass_waves` runs block h after block h/2; within a fill the positions go
+                // `eq_pass_waves_tail` runs block h after block h/2; within a fill the positions go
                 // up, behind the reads.
                 assert!(self.cur == 0 && self.len == 2 * (w << m));
                 let base = SharedRows(self.vals.as_mut_ptr());

@@ -43,7 +43,11 @@ impl RaTables {
 
     #[inline]
     pub(super) fn at(&self, a: u32) -> K {
-        self.chunks.iter().enumerate().fold(one(), |p, (c, t)| p * t[((a >> (8 * c)) as usize) & (t.len() - 1)])
+        let v = |c: usize| self.chunks[c][((a >> (8 * c)) as usize) & (self.chunks[c].len() - 1)];
+        match self.chunks.len() {
+            0 => one(),
+            len => (1..len).fold(v(0), |p, c| p * v(c)),
+        }
     }
 }
 
