@@ -299,7 +299,7 @@ impl Level for TraceLevel<'_> {
         if pairs < all {
             let f = s.fold(s.tail_word);
             for (gt, &(j, _, q)) in g.iter_mut().zip(terms) {
-                let v = crate::eq::hole_mass(&e[j], pairs..all) * f[q];
+                let v = crate::sumcheck::tail::hole_mass(&e[j], pairs..all) * f[q];
                 gt[0] += v;
                 if s1 {
                     gt[1] += v;
@@ -381,7 +381,7 @@ pub(crate) fn zero_cells_ra(addr: &[u32], live: &LiveCycles, r_t: &[K], tail: us
     });
     let a = addr[addr.len() - 1];
     if read.len() < hi.len() && !live.get(addr.len() - 1) {
-        let mass = crate::eq::hole_mass(&hi, read.len()..hi.len());
+        let mass = crate::sumcheck::tail::hole_mass(&hi, read.len()..hi.len());
         match pairs.binary_search_by_key(&(a as u64), |x| x.0) {
             Ok(i) => pairs[i].1 += mass,
             Err(i) => pairs.insert(i, (a as u64, mass)),

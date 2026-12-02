@@ -10,7 +10,8 @@
 //! points is accumulated. Round l reads the row bit planes again with eq tables of the bound
 //! challenges, and from round l + 1 on per-row tables, built the same way, are folded.
 
-use crate::eq::{eq_table, eq_table_par, hole_blocks, hole_mass, reuse, Acc, ByteTables, Hole};
+use crate::eq::{eq_table, eq_table_par, Acc, ByteTables};
+use crate::sumcheck::tail::{hole_blocks, hole_mass, Hole};
 use std::ops::Range;
 use crate::simd::{Mul, Wide, V};
 use crate::witness::{transpose64, Planes};
@@ -529,7 +530,7 @@ impl F2Tables {
         let w = self.width();
         let split = rest.len() / 2;
         let (e_lo, e_hi) = (eq_table(&rest[..split]), eq_table_par(&rest[split..]));
-        reuse(&mut self.spare, self.data.len() / 2);
+        crate::pool::fit(&mut self.spare, self.data.len() / 2);
         let hb = self.skip_blocks(4 * e_lo.len());
         let rows = self.rows;
         let cm = Mul::new(c);
@@ -629,7 +630,7 @@ impl F2Tables {
     pub fn fold(&mut self, c: K) {
         self.shrink_hole(0..0);
         let w = self.width();
-        reuse(&mut self.spare, self.data.len() / 2);
+        crate::pool::fit(&mut self.spare, self.data.len() / 2);
         let cm = Mul::new(c);
         self.spare.par_chunks_mut(w).zip(self.data.par_chunks(2 * w)).with_min_len(64).for_each(|(o, p)| {
             for k in 0..w {

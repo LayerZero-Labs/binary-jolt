@@ -19,7 +19,7 @@ pub(super) fn rows_tail<R: Copy + PartialEq + Send + Sync, T: Rows<R> + ?Sized>(
         return 0..0;
     }
     let last = rows.get(n - 1);
-    crate::eq::run_start(n, |i| rows.get(i) == last)..n
+    crate::sumcheck::tail::run_start(n, |i| rows.get(i) == last)..n
 }
 
 /// The pairs (2j, 2j + 1), or groups of `per` consecutive entries, that lie in `tail`.
@@ -65,7 +65,7 @@ pub(super) fn scatter<R>(
     let lo_len = e_lo.len();
     // Padding-aware: the blocks of rows inside the tail are not visited; the tail row's
     // contribution takes their eq mass.
-    let hole = crate::eq::hole_blocks(e_hi.len(), lo_len, tail);
+    let hole = crate::sumcheck::tail::hole_blocks(e_hi.len(), lo_len, tail);
     let per = e_hi.len().div_ceil(2 * rayon::current_num_threads()).max(1);
     let parts: Vec<Vec<K>> = e_hi
         .par_chunks(per)
@@ -87,7 +87,7 @@ pub(super) fn scatter<R>(
     let mut tail_w = Vec::new();
     if !hole.is_empty() {
         tail_w = vec![zero(); size];
-        visit(&rows.get(tail.start), crate::eq::hole_mass(&e_hi, hole.clone()), one(), &mut tail_w);
+        visit(&rows.get(tail.start), crate::sumcheck::tail::hole_mass(&e_hi, hole.clone()), one(), &mut tail_w);
     }
     let summed: Vec<K> = (0..size)
         .into_par_iter()
@@ -225,7 +225,7 @@ fn round_coeffs<const M: usize>(
         )
         .reduce(|| [zero(); M], |x, y| std::array::from_fn(|i| x[i] + y[i]));
     if let Some(tq) = tail_q.filter(|_| !hole.is_empty()) {
-        let mass = crate::eq::hole_mass(&e_hi, hole);
+        let mass = crate::sumcheck::tail::hole_mass(&e_hi, hole);
         for (o, c) in q.iter_mut().zip(tq) {
             *o += mass * c;
         }
@@ -518,7 +518,7 @@ unsafe fn fused_coeffs<const N: usize, const M: usize>(
         )
         .reduce(|| [zero(); M], |x, y| std::array::from_fn(|i| x[i] + y[i]));
     if let Some(tq) = tail_q.filter(|_| !hole.is_empty()) {
-        let mass = crate::eq::hole_mass(&e_hi, hole.clone());
+        let mass = crate::sumcheck::tail::hole_mass(&e_hi, hole.clone());
         for (o, c) in q.iter_mut().zip(tq) {
             *o += mass * c;
         }
@@ -599,7 +599,7 @@ pub(super) fn cycle_rounds<P: ProverTr + ?Sized, R, const N: usize, const M: usi
     // the task of pair m.
     let (mut q, skip) = unsafe { fused_coeffs::<N, M>(&p[k + 1..], tp, crate::sumcheck::streams(half), |m| (bound(2 * m), bound(2 * m + 1)), &coeffs, &tail_groups(&bound_tail, 2), tq) };
     // The entries of the current tables (tp) that were not written.
-    let mut hole = crate::eq::Hole::new(2 * skip.start..2 * skip.end);
+    let mut hole = crate::sumcheck::tail::Hole::new(2 * skip.start..2 * skip.end);
     // The rows are read only through the first pass: an owned table goes back to the pool before
     // the second set of tables is taken.
     drop(owned_rows);
@@ -643,7 +643,7 @@ pub(super) fn cycle_rounds<P: ProverTr + ?Sized, R, const N: usize, const M: usi
         // SAFETY: every spare table holds >= len / 2 entries (half / 2 or half).
         let (q2, skip) = unsafe { fused_coeffs::<N, M>(&p[j + 2..], sp, crate::sumcheck::streams(len / 2), |m| (folded(2 * m), folded(2 * m + 1)), &coeffs, &next, tq) };
         q = q2;
-        hole = crate::eq::Hole::new(2 * skip.start..2 * skip.end);
+        hole = crate::sumcheck::tail::Hole::new(2 * skip.start..2 * skip.end);
         std::mem::swap(&mut tp, &mut sp);
         len /= 2;
     }

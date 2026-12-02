@@ -148,7 +148,7 @@ pub(super) fn product_rounds_after<P: ProverTr + ?Sized>(
         }
         let half = len / 2;
         for s in spare.iter_mut() {
-            crate::eq::reuse(s, half);
+            crate::pool::fit(s, half);
         }
         let ([a, b], [sa, sb]) = (&cur, &mut spare);
         (c0, c2) = fold_msg(&a[..len], &b[..len], &mut sa[..half], &mut sb[..half], r);
@@ -265,7 +265,7 @@ pub(crate) fn product_rounds_tail<P: ProverTr + ?Sized>(
         let out = stored / 2;
         let next = if stored == len { half } else { tail_stored(out, half) };
         for s in spare.iter_mut() {
-            crate::eq::reuse(s, next);
+            crate::pool::fit(s, next);
         }
         let ([a, b], [sa, sb]) = (&cur, &mut spare);
         (c0, c2) = fold_msg(&a[..stored], &b[..stored], &mut sa[..out], &mut sb[..out], r);

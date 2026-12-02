@@ -121,7 +121,7 @@ fn grid_moments(
     let chunks = 1usize << (task - 6);
     let per_chunk = 64 >> l;
     let bmask = (1u64 << bw) - 1;
-    let hole = crate::eq::hole_blocks(hi[0].len(), chunks, tail);
+    let hole = crate::sumcheck::tail::hole_blocks(hi[0].len(), chunks, tail);
     let items: Vec<_> = sources.iter().map(|(sl, outs)| (sl.used, outs.clone())).collect();
     // Byte tables up to GRID_BYTE_TABLES_MAX: this loop reads one table set per source and cycle, and bytes (half
     // the lookups of nibbles) win there past `Pack::build`'s limit.
@@ -152,7 +152,7 @@ fn grid_moments(
             }
         }
     };
-    let blocks: Vec<usize> = crate::eq::outside(hi[0].len(), &hole).collect();
+    let blocks: Vec<usize> = crate::sumcheck::tail::outside(hi[0].len(), &hole).collect();
     let mut moments = blocks
         .into_par_iter()
         .map(|h| {
@@ -243,7 +243,7 @@ fn grid_moments(
             }
         }
         for p in 0..np {
-            let v = crate::eq::hole_mass(&hi[p], hole.clone()) * value[p];
+            let v = crate::sumcheck::tail::hole_mass(&hi[p], hole.clone()) * value[p];
             for &i in &grid.binary {
                 moments[p * size + i] += v;
             }

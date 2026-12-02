@@ -584,7 +584,7 @@ pub fn give<T: Pooled>(v: Vec<T>) {
     let evicted = evict(&mut pool, budget);
     drop(pool);
     if !evicted.is_empty() {
-        crate::eq::drop_in_background(evicted);
+        drop_in_background(evicted);
     }
 }
 
@@ -623,7 +623,7 @@ pub fn clear() {
     CLEARS.with(|count| count.set(count.get() + 1));
     let all = std::mem::take(&mut *store());
     if !all.is_empty() {
-        crate::eq::drop_in_background(all);
+        drop_in_background(all);
     }
 }
 
@@ -705,4 +705,10 @@ impl<R> Drop for PooledRows<R> {
     fn drop(&mut self) {
         give(std::mem::take(&mut self.buf));
     }
+}
+
+/// Free a large value on a helper thread: releasing hundreds of MB of pages takes milliseconds
+/// on the calling thread.
+pub fn drop_in_background<T: Send + 'static>(x: T) {
+    std::thread::spawn(move || drop(x));
 }

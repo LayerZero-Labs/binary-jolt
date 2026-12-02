@@ -51,7 +51,7 @@ pub struct PassTail<'a> {
 /// (pairs per block, the skipped blocks).
 pub(crate) fn pass_blocks(pairs: usize, tail: Option<&std::ops::Range<usize>>) -> (usize, std::ops::Range<usize>) {
     let lo_len = 1usize << (pairs.trailing_zeros() / 2);
-    (lo_len, tail.map_or(0..0, |t| crate::eq::hole_blocks(pairs / lo_len, lo_len, t)))
+    (lo_len, tail.map_or(0..0, |t| crate::sumcheck::tail::hole_blocks(pairs / lo_len, lo_len, t)))
 }
 
 /// out[i * comps + c] += (the eq mass of the blocks of `hole`) * tail value: the skipped pairs'
@@ -60,7 +60,7 @@ fn add_tail(out: &mut [K], hi: &[Vec<K>], comps: usize, hole: &std::ops::Range<u
     if let Some(t) = tail.filter(|_| !hole.is_empty()) {
         assert_eq!(t.vals.len(), out.len(), "tail values per instance and component");
         for (i, h) in hi.iter().enumerate() {
-            let mass = crate::eq::hole_mass(h, hole.clone());
+            let mass = crate::sumcheck::tail::hole_mass(h, hole.clone());
             for c in 0..comps {
                 out[i * comps + c] += mass * t.vals[i * comps + c];
             }
@@ -73,14 +73,8 @@ fn add_tail(out: &mut [K], hi: &[Vec<K>], comps: usize, hole: &std::ops::Range<u
 /// `fill(j0, dst, vals)` produces pairs j0 .. j0 + cnt into vals[(j - j0) * ni * comps + i * comps + c]
 /// (cnt = vals.len() / (ni * comps), at most BLOCK) and may write `per_pair` raw values per pair into
 /// `dst`, the matching slice of the caller's table (empty when `per_pair` is 0).
-pub fn eq_pass<F>(rests: &[&[K]], comps: usize, pairs: usize, dst: &mut [u128], per_pair: usize, fill: F) -> Vec<K>
-where
-    F: Fn(usize, &mut [u128], &mut [K]) + Sync,
-{
-    eq_pass_tail(rests, comps, pairs, dst, per_pair, None, fill).0
-}
-
-/// [`eq_pass`] with a constant tail (padding-aware): `fill` produces only the blocks of pairs
+///
+/// Padding-aware with a tail: `fill` produces only the blocks of pairs
 /// (`2^(m/2)` pairs sharing one high eq weight) that hold a pair outside `tail.pairs`, and the
 /// blocks it skips add `tail.vals` times their eq mass. Returns the sums and the pairs skipped (a
 /// whole number of blocks; `dst` is written everywhere else).
@@ -180,7 +174,7 @@ where
             .filter(|(h, _)| !hole.contains(h))
             .fold(init, body), width),
         BlockOrder::Independent => {
-            let active: Vec<_> = crate::eq::outside(blocks, &hole).collect();
+            let active: Vec<_> = crate::sumcheck::tail::outside(blocks, &hole).collect();
             let sums = active.into_par_iter().with_min_len(min_h).map(|h| (h, &mut [][..])).fold(init, body);
             sum_blocks(sums, width)
         }

@@ -250,7 +250,7 @@ impl<const NT: usize, const NQ: usize> RowsLevel<'_, NT, NQ> {
             .enumerate()
             .map(|(t, &(j, _, q))| {
                 let x = cells.iter().fold(zero(), |acc, (_, _, ra, val)| acc + ra[t] * val[q]);
-                let v = crate::eq::hole_mass(&e[j], live..pairs) * x;
+                let v = crate::sumcheck::tail::hole_mass(&e[j], live..pairs) * x;
                 [v, if s1 { v } else { zero() }, zero()]
             })
             .collect()

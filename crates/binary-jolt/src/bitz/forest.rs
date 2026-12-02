@@ -212,7 +212,7 @@ impl<'a> Prover<'a> {
         let t0 = std::time::Instant::now();
         let (levels, offsets) = self.forward(&t3);
         // The layers read the compact halves.
-        crate::eq::drop_in_background(t3);
+        crate::pool::drop_in_background(t3);
         trace("forward", t0);
         times.forward = t0.elapsed().as_secs_f64();
         debug_assert_eq!(offsets[offsets.len() - 1] - offsets[offsets.len() - 2], self.ccols());

@@ -238,7 +238,7 @@ fn address_mles(trace: &Trace, r: &[K]) -> [Vec<K>; 3] {
         .reduce(|| vec![zero(); PORTS * CELLS], add);
     let mut sums: [Vec<K>; 3] = std::array::from_fn(|s| acc[s * CELLS..(s + 1) * CELLS].to_vec());
     if live < hi.len() {
-        let (mass, a) = (crate::eq::hole_mass(&hi, live..hi.len()), trace.ports(trace.len() - 1));
+        let (mass, a) = (crate::sumcheck::tail::hole_mass(&hi, live..hi.len()), trace.ports(trace.len() - 1));
         for s in 0..PORTS {
             sums[s][a[s]] += mass;
         }
