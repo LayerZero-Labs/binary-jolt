@@ -85,7 +85,7 @@ impl super::inputs::ProverInputs {
                 ops: 0,
             },
             params: ProofParams { n, l_ram: 20, l, lp, bitz: crate::bitz::Profile::SHIPPED, a_mode: 1, backend: Backend::Akita },
-            statement: crate::statement_jolt::JoltStatement { inputs: Vec::new(), outputs: Vec::new(), panic: false, trusted_advice: None, d_u: None },
+            statement: crate::statement::JoltStatement { inputs: Vec::new(), outputs: Vec::new(), panic: false, trusted_advice: None, d_u: None },
             table: TableJ::default(),
             ram: RamPublic {
                 window,

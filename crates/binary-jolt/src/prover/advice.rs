@@ -39,7 +39,7 @@ use crate::eq::eq_table;
 use crate::jolt_eei::layout::{Layout, MemConfig};
 use crate::pcs::{Lifetime, Pcs, PcsKey, Role, SlotId, SlotSpec};
 use crate::protocol::{one, zero, Claim, Error, Poly, Result, K};
-use crate::statement_jolt::{trusted_advice_digest, D_U_NONE};
+use crate::statement::{trusted_advice_digest, D_U_NONE};
 use crate::eq::eq_at;
 use crate::twist::WordFold;
 use rayon::prelude::*;

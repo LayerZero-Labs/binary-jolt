@@ -22,7 +22,7 @@ use crate::pcs::seam::{alongside, prove_slots, verify_slots, PiopOutput, Sizes};
 use crate::pcs::{BitClaim, CarrierSource, Carriers, Pcs, PcsError, PcsKey, PcsResult, Precommitment, Result, SlotId, SlotInput, TRACE};
 use std::sync::{Arc, RwLock};
 use crate::protocol::jt;
-use crate::statement_jolt::{program_key_digest, statement_digest, trusted_advice_digest, JoltParameterSet};
+use crate::statement::{program_key_digest, statement_digest, trusted_advice_digest, JoltParameterSet};
 use std::borrow::Cow;
 
 /// A Jolt proof of `pub_` under backend `B`, whose Jolt byte the parameter set must name (S9): the NARG string and
@@ -356,7 +356,7 @@ mod tests {
     use crate::jolt_eei::layout::MemConfig;
     use crate::jolt_eei::Fixture;
     use crate::pcs::{KeyEnv, Layout, Lifetime, Role, SlotSpec};
-    use crate::statement_jolt::JoltStatement;
+    use crate::statement::JoltStatement;
     use crate::prover::advice::{d_u_byte, trusted_slot_spec, AdvicePublic, TrustedAdvice};
     use crate::prover::circuit::CircuitsJ;
     use crate::prover::assemble::parts_from_elf;

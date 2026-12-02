@@ -14,7 +14,7 @@
 use binary_jolt::jolt_eei::layout::{Layout, MemConfig};
 use binary_jolt::pcs::{KeyEnv, Lifetime, Pcs, Role};
 use binary_jolt::prover::advice::{trusted_slot_spec, AdviceError, TrustedAdvice, TRUSTED_SLOT};
-use binary_jolt::statement_jolt::trusted_advice_digest;
+use binary_jolt::statement::trusted_advice_digest;
 use binary_jolt::prover::params::Backend;
 use binary_jolt::prover::slots;
 use sha2::{Digest, Sha256};

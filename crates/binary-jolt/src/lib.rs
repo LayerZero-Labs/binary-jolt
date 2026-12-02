@@ -19,8 +19,6 @@ pub mod router;
 pub mod simd;
 pub mod spartan;
 pub mod statement;
-/// Public statement binding for Jolt guests.
-pub mod statement_jolt;
 pub mod protocol;
 pub mod sumcheck;
 pub mod timing;

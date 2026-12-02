@@ -20,7 +20,7 @@ use crate::jolt_eei::Fixture;
 use crate::mtable::{self, honest_row, MRow, MTable};
 use crate::pcs::Pcs;
 use crate::rom::MOp;
-use crate::statement_jolt::JoltStatement;
+use crate::statement::JoltStatement;
 use crate::prover::RAM_START;
 use crate::witness::{DenseBuilder, Planes};
 
@@ -556,7 +556,7 @@ mod tests {
         let (elf, config, fixture) = crate::prover::testkit::corpus_guest("fibonacci");
         let (parts, _, run) = parts_and_run_from_elf::<crate::pcs::hash::DefaultHash>(&elf, config, &fixture, STANDARD_PROVIDERS)
             .expect("assemble Fibonacci");
-        let digest = crate::statement_jolt::statement_digest(&[0; 32], &[0; 32], &parts.statement);
+        let digest = crate::statement::statement_digest(&[0; 32], &[0; 32], &parts.statement);
         let mut tr = crate::protocol::jt::jolt_prover(&digest);
         let public = parts.public();
         let claims = frontend::prove(&mut tr, &public, &parts.witness()).expect("prove Fibonacci");

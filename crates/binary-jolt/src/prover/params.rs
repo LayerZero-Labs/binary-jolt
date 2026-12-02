@@ -214,7 +214,7 @@ impl ProgramKey {
     /// The per-proof ranges against this key (J14.2 S1-S7): N_MIN <= n <= n_max, L in [L_MIN, L_MAX], A mode 1, the
     /// inputs within s_in = ⌈max_input_size⌉₈ (D1, J14.4), the trimmed outputs within s_out, C_T only with s_T > 0,
     /// d_U none or in [3, log2 s_U].
-    pub fn check_proof(&self, p: &ProofParams, s: &crate::statement_jolt::JoltStatement) -> Result<(), Refusal> {
+    pub fn check_proof(&self, p: &ProofParams, s: &crate::statement::JoltStatement) -> Result<(), Refusal> {
         use crate::prover::{L_MAX, L_MIN};
         if p.n < crate::pcs::N_MIN || p.n > self.n_max as usize {
             return Err(refuse("S1", format!("n = {} outside [{}, n_max = {}]", p.n, crate::pcs::N_MIN, self.n_max)));
@@ -247,7 +247,7 @@ impl ProgramKey {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::statement_jolt::JoltStatement;
+    use crate::statement::JoltStatement;
 
     fn config() -> MemConfig {
         MemConfig {

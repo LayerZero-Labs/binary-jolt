@@ -9,7 +9,7 @@
 use super::window::Window;
 use super::{eq_run, le_words};
 use crate::protocol::{zero, K};
-use crate::statement_jolt::JoltStatement;
+use crate::statement::JoltStatement;
 use crate::twist::WordFold;
 use crate::prover::params::Refusal;
 

@@ -59,8 +59,8 @@ fn bound<B: Pcs>() {
     assert!(!accepts(&parts.public(), &key, narg));
     parts.key.image_digest.as_mut().unwrap()[0] ^= 1;
 
-    let mutations: [fn(&mut binary_jolt::statement_jolt::JoltStatement); 5] = [
-        |s: &mut binary_jolt::statement_jolt::JoltStatement| s.inputs.push(1),
+    let mutations: [fn(&mut binary_jolt::statement::JoltStatement); 5] = [
+        |s: &mut binary_jolt::statement::JoltStatement| s.inputs.push(1),
         |s| s.outputs.push(1),
         |s| s.panic = !s.panic,
         |s| s.trusted_advice = Some([3; 32]),

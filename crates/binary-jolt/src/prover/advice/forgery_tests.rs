@@ -1,7 +1,7 @@
 //! Advice forgery tests. Each case binds the statement and commitments, then checks the
 //! advice terms against RAM Twist and opens the resulting claims under the default PCS.
 //!
-//! - the statement digest with J4.3's parts 6-8 ([`crate::statement_jolt::statement_digest`]) as the Jolt transcript's instance;
+//! - the statement digest with J4.3's parts 6-8 ([`crate::statement::statement_digest`]) as the Jolt transcript's instance;
 //! - the trusted slot (slot 1), committed ahead by the provider and bound by the seam as a precommitment, checked
 //!   first by [`accept_trusted`]; a stand-in for G (slot 0, a per-proof commitment): U at base 0 and a block of fixed
 //!   bits above it that stands for G's other components;
@@ -27,7 +27,7 @@ use crate::pcs::{
     SlotSpec, VerifierChannel, TRACE,
 };
 use crate::protocol::{bits_point, jt, one, prove_round, verify_rounds, zero, Claim, ProverTr, TestRng, VerifierTr, K};
-use crate::statement_jolt::{trusted_advice_digest, JoltStatement};
+use crate::statement::{trusted_advice_digest, JoltStatement};
 use crate::eq::eq_at;
 use crate::twist::{lt_eval, prove_val_eval, verify_val_eval, WordFold};
 use crate::prover::advice::*;
@@ -209,7 +209,7 @@ fn trace_log(n_g: usize) -> u32 {
 /// The statement digest of the harness (J4.3, with fixed identity, key and IO).
 fn statement_digest(trusted: Option<&[u8; 32]>, d_u: Option<u8>) -> [u8; 32] {
     let s = JoltStatement { inputs: Vec::new(), outputs: Vec::new(), panic: false, trusted_advice: trusted.copied(), d_u };
-    crate::statement_jolt::statement_digest(&[0x11; 32], &[0x22; 32], &s)
+    crate::statement::statement_digest(&[0x11; 32], &[0x22; 32], &s)
 }
 
 /// G's stand-in: U's words at base 0, zero to the half, then fixed bits.

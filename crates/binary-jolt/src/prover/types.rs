@@ -15,7 +15,7 @@ pub struct PairWitness<'a> {
     pub planes: &'a Planes,
 }
 use crate::protocol::{Claim, EqAddrClaim, Error, Poly, Result, Segment, K};
-use crate::statement_jolt::JoltStatement;
+use crate::statement::JoltStatement;
 use crate::witness::Planes;
 
 /// A column group of the code table, as a component of the program slot's polynomial Prog (J9.3, J9.4).

@@ -31,7 +31,7 @@ use binary_jolt::pcs::{Akita, BackendId, KeyEnv, Lifetime, Pcs, Precommitment, R
 use binary_jolt::pcs::{flock::DefaultFlock, hash::DefaultHash};
 use binary_jolt::prover::advice::{d_u_byte, trusted_slot_spec, AdvicePublic, TrustedAdvice};
 use binary_jolt::prover::slots::PrecommitmentCache;
-use binary_jolt::statement_jolt::trusted_advice_digest;
+use binary_jolt::statement::trusted_advice_digest;
 use binary_jolt::prover::assemble::Preprocessed;
 use binary_jolt::prover::e2e;
 use binary_jolt::prover::program_slot::ProgramSlot;

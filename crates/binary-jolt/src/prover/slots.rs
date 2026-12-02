@@ -5,7 +5,7 @@
 use super::params::{Backend, ProgramKey, ProgramMode, ProofParams, Refusal};
 use crate::columns::GLayout;
 use crate::pcs::{Carriers, KeyEnv, Layout, Lifetime, Pcs, PcsError, PcsResult, Precommitment, ReusablePrecommitment, Role, SlotId, SlotInput, SlotSpec, TRACE};
-use crate::statement_jolt::JoltStatement;
+use crate::statement::JoltStatement;
 
 /// J10.1's slot ids: the program slot and the trusted-advice slot (the trace is J1's [`TRACE`], id 0).
 pub const PROGRAM: SlotId = SlotId(2);

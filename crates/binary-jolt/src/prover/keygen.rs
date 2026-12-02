@@ -116,7 +116,7 @@ pub fn program_key(record: &ProgramRecord, providers: &[&dyn TemplateProvider]) 
     let key = match record.mode {
         ProgramMode::Full => {
             let starts_digest = starts.digest(table.j_g).map_err(|e| refuse("J9.2", e))?;
-            let digest = crate::statement_jolt::program_image_digest(
+            let digest = crate::statement::program_image_digest(
                 &runtime_bytes(record),
                 image.text_start,
                 image.text_end,

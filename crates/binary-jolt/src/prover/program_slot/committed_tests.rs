@@ -15,7 +15,7 @@ use crate::pcs::channel::record::{self, Step};
 use crate::pcs::SlotId;
 use crate::pcs::{KeyEnv, Lifetime, Pcs, Precommitment, Role, SlotSpec, TRACE};
 use crate::prover::advice::{d_u_byte, trusted_slot_spec, AdvicePublic, TrustedAdvice};
-use crate::statement_jolt::trusted_advice_digest;
+use crate::statement::trusted_advice_digest;
 use crate::prover::assemble::parts_from_elf_committed;
 use crate::prover::assemble::parts_from_elf;
 use crate::prover::e2e::{prove, verify_unadmitted};

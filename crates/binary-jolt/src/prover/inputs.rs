@@ -18,7 +18,7 @@ pub struct ProverInputs {
     pub circuits: CircuitsJ,
     pub key: ProgramKey,
     pub params: ProofParams,
-    pub statement: crate::statement_jolt::JoltStatement,
+    pub statement: crate::statement::JoltStatement,
     pub table: TableJ,
     pub ram: RamPublic,
     pub advice: AdvicePublic,

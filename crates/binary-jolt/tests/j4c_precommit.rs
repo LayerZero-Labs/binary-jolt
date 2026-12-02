@@ -2,7 +2,7 @@
 //! (`pcs::default_backend`: `BINARY_JOLT_PCS`, binary WHIR when unset), through J4m's slot-local `slots::precommit` at `slots::committed_log`'s
 //! size (J7.3, J10.3, J10.5):
 //! - the tool commits C_T and prints J4.3 item 7's digest of its encoding under the Jolt backend byte, which is J4s's
-//!   `statement_jolt::trusted_advice_digest`; the encoding decodes as the trusted slot under the backend's key for the
+//!   `statement::trusted_advice_digest`; the encoding decodes as the trusted slot under the backend's key for the
 //!   slot's one-slot layout, and equals an in-process precommit of the same string (deterministic, slot-local);
 //! - another string gives another C_T; a string longer than s_T and a configuration Jolt's layout refuses are refused
 //!   (exit 2, no commitment written).
@@ -11,7 +11,7 @@
 //! `prover::advice::forgery_tests::the_provider_precommits_c_t` (the default backend too). Set BINARY_SOURCE_CATALOG_CACHE for Akita's catalog.
 use binary_jolt::pcs::{KeyEnv, Layout, Lifetime, Pcs, Role};
 use binary_jolt::prover::advice::{trusted_slot_spec, TrustedAdvice, TRUSTED_SLOT};
-use binary_jolt::statement_jolt::trusted_advice_digest;
+use binary_jolt::statement::trusted_advice_digest;
 use binary_jolt::prover::params::Backend;
 use binary_jolt::prover::slots;
 use std::path::{Path, PathBuf};

@@ -34,7 +34,7 @@ impl RamPublic {
         layout: &crate::jolt_eei::layout::Layout,
         text: (u64, u64),
         l: u32,
-        s: &crate::statement_jolt::JoltStatement,
+        s: &crate::statement::JoltStatement,
     ) -> Result<RamPublic, crate::prover::params::Refusal> {
         let window = Window::new(layout, text, l)?;
         Ok(RamPublic {

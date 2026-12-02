@@ -1,5 +1,13 @@
-//! Digest framing and PCS identity used by the Jolt statement.
+//! The Jolt statement binding (specs/binary-jolt/jolt.md J4, J13.1): the parameter-set identity
+//! with the EEI identifier and backend bytes (J4.1), the Jolt program key digest (J4.2), the 32-byte Jolt statement
+//! digest (J4.3) and the trusted-advice commitment digest (J4.3 item 7). Every digest is
+//! [`digest_framed`] (the tag framed like every part).
+//!
+//! The verifier computes every field from its own program key, parameter set and statement values, never from the
+//! proof, and refuses out-of-range values before the transcript starts (`crate::prover::params`).
 
+use crate::prover::params::{ProgramKey, ProgramMode, ProofParams, Refusal};
+use crate::prover::{JOLT_EEI_ID, SPEC_VERSION};
 use sha3::Digest;
 
 /// The digest hash of `bytes`.
@@ -27,4 +35,146 @@ pub struct PcsIdentity {
     pub geometry: [u8; 32],
     /// The public-matrix seed: Akita's own setup-seed digest of the registered seed.
     pub setup: [u8; 32],
+}
+
+/// Tags (J4.1-J4.3, J10.3).
+pub const TAG_PARAMETER_SET: &[u8] = b"magnetar/jolt/parameter-set";
+pub const TAG_PROGRAM_KEY: &[u8] = b"magnetar/jolt/program-key";
+pub const TAG_PROGRAM_IMAGE: &[u8] = b"magnetar/jolt/program-image";
+pub const TAG_STATEMENT: &[u8] = b"magnetar/jolt/statement";
+pub const TAG_TRUSTED_ADVICE: &[u8] = b"magnetar/jolt/trusted-advice";
+pub const TAG_PCS_LAYOUT: &[u8] = b"magnetar/jolt/pcs-layout";
+pub const TAG_CIRCUIT_MANIFEST: &[u8] = b"magnetar/jolt/circuit-manifest";
+
+/// d_U's encoding when the statement declares no untrusted advice (J4.3 item 8).
+pub const D_U_NONE: u8 = 0xFF;
+
+/// The Jolt parameter-set identity's inputs (J4.1, in order).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct JoltParameterSet {
+    /// n, L, ℓ, ℓ′ and the BitZ profile, the A mode and the backend (items 3-5).
+    pub params: ProofParams,
+    /// The circuit manifest digest (item 6): `TAG_CIRCUIT_MANIFEST` over
+    /// (kind, L, w_pc, A mode, the parametric description's digest, the instance's CPU manifest digest, the M
+    /// circuit's manifest digest), computed by `CircuitsJ`.
+    pub circuit_manifest: [u8; 32],
+    /// The PCS identity of the layout (item 7; J10.3): protocol, geometry over every slot, setup.
+    pub pcs: PcsIdentity,
+}
+
+impl JoltParameterSet {
+    /// The 32-byte parameter-set identity (J4.1). Jolt admits only A mode 1 (item 4).
+    pub fn identity(&self) -> Result<[u8; 32], Refusal> {
+        let p = &self.params;
+        if p.a_mode != 1 {
+            return Err(Refusal { row: "J4.1", why: format!("the guest protocol admits only A mode 1, not {}", p.a_mode) });
+        }
+        p.bitz.check().map_err(|_| Refusal { row: "J4.1", why: "unspecified BitZ profile".into() })?;
+        Ok(digest_framed(
+            TAG_PARAMETER_SET,
+            &[
+                SPEC_VERSION,
+                &[JOLT_EEI_ID],
+                &(p.n as u64).to_le_bytes(),
+                &(p.l_ram as u64).to_le_bytes(),
+                &(p.l as u64).to_le_bytes(),
+                &(p.lp as u64).to_le_bytes(),
+                &p.bitz.encode(),
+                &[p.a_mode],
+                &[p.backend as u8],
+                &self.circuit_manifest,
+                &self.pcs.protocol,
+                &self.pcs.geometry,
+                &self.pcs.setup,
+            ],
+        ))
+    }
+}
+
+/// The Jolt statement's public values (J4.3 items 3-8).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct JoltStatement {
+    pub inputs: Vec<u8>,
+    /// The output bytes; the digest trims trailing zero bytes (J4.3 item 4).
+    pub outputs: Vec<u8>,
+    /// The panic bit p.
+    pub panic: bool,
+    /// C_T's digest (J4.3 item 7) when the statement carries trusted advice.
+    pub trusted_advice: Option<[u8; 32]>,
+    /// d_U, log2 of the declared untrusted-advice length in bytes; `None` is [`D_U_NONE`].
+    pub d_u: Option<u8>,
+}
+
+impl JoltStatement {
+    /// The output bytes as the digest binds them: trailing zero bytes removed (Jolt's verifier normalizes them the
+    /// same way).
+    pub fn trimmed_outputs(&self) -> &[u8] {
+        let end = self.outputs.iter().rposition(|&b| b != 0).map_or(0, |i| i + 1);
+        &self.outputs[..end]
+    }
+}
+
+/// The full-mode program image digest (J4.2 item 2): `TAG_PROGRAM_IMAGE` over the runtime image's loaded bytes of
+/// [`RAM_START`, stack_end) (J5.3), text_start, text_end and `e_entry` (u64 LE each), and the 32-byte J9.2
+/// instruction-start digest (`table::sweep::Starts::digest`) as the last part.
+///
+/// [`RAM_START`]: crate::prover::RAM_START
+pub fn program_image_digest(bytes: &[u8], text_start: u64, text_end: u64, entry: u64, starts: &[u8; 32]) -> [u8; 32] {
+    digest_framed(
+        TAG_PROGRAM_IMAGE,
+        &[bytes, &text_start.to_le_bytes(), &text_end.to_le_bytes(), &entry.to_le_bytes(), starts],
+    )
+}
+
+/// The Jolt program key digest (J4.2), `TAG_PROGRAM_KEY` over one framed part per field: (1) the mode byte;
+/// (2) full mode: the program image digest ([`program_image_digest`], one part); committed mode: C_P's canonical
+/// encoding (the backend's own, J10.3: no Jolt backend byte, which the parameter set binds), text_start, text_end,
+/// `e_entry` (four parts); (3) program_size and the six raw `MemoryConfig` maxima in J14.1's order (Π3, Π4; seven
+/// parts, u64 LE); (4) n_max, one byte; (5) w_f, J_G, R_pool, n_P (u64 LE) and the operation set P (u16 LE).
+///
+/// 15 parts in full mode, 18 in committed mode (the round-7 framing, spec f3e85b0d1; known answers at 44c6aefa2 from
+/// the spec's independent known-answer computation, pinned by `program_key_known_answers`). Refuses a key that
+/// [`ProgramKey::check`] refuses.
+pub fn program_key_digest(key: &ProgramKey) -> Result<[u8; 32], Refusal> {
+    key.check()?;
+    let (le, c) = (u64::to_le_bytes, &key.config);
+    let (mode, ts, te, entry) = ([key.mode as u8], le(key.text_start), le(key.text_end), le(key.entry));
+    let config = [
+        c.program_size,
+        c.max_input_size,
+        c.max_output_size,
+        c.max_trusted_advice_size,
+        c.max_untrusted_advice_size,
+        c.stack_size,
+        c.heap_size,
+    ]
+    .map(le);
+    let table = [u64::from(key.w_f), key.j_g, key.r_pool, u64::from(key.n_p)].map(le);
+    let (n_max, ops) = ([key.n_max], key.ops.to_le_bytes());
+    let mut parts: Vec<&[u8]> = vec![&mode];
+    match (key.mode, &key.image_digest, &key.program_commitment) {
+        (ProgramMode::Full, Some(d), None) => parts.push(d),
+        (ProgramMode::Committed, None, Some(cp)) => parts.extend([cp.as_slice(), &ts, &te, &entry]),
+        _ => unreachable!("ProgramKey::check admits one image binding per mode"),
+    }
+    parts.extend(config.iter().map(|x| x.as_slice()));
+    parts.push(&n_max);
+    parts.extend(table.iter().map(|x| x.as_slice()));
+    parts.push(&ops);
+    Ok(digest_framed(TAG_PROGRAM_KEY, &parts))
+}
+
+/// C_T's digest: `TAG_TRUSTED_ADVICE` over (the backend byte, the backend's canonical encoding of C_T) (J4.3 item 7).
+pub fn trusted_advice_digest(backend_byte: u8, encoding: &[u8]) -> [u8; 32] {
+    digest_framed(TAG_TRUSTED_ADVICE, &[&[backend_byte], encoding])
+}
+
+/// The 32-byte Jolt statement digest the transcript's instance absorbs (J4.3, J13.1 item 1).
+pub fn statement_digest(identity: &[u8; 32], key: &[u8; 32], s: &JoltStatement) -> [u8; 32] {
+    let flag = s.trusted_advice.is_some() as u8;
+    let ct: &[u8] = s.trusted_advice.as_ref().map_or(&[], |d| &d[..]);
+    digest_framed(
+        TAG_STATEMENT,
+        &[identity, key, &s.inputs, s.trimmed_outputs(), &[s.panic as u8], &[flag], ct, &[s.d_u.unwrap_or(D_U_NONE)]],
+    )
 }
