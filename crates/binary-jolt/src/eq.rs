@@ -84,6 +84,18 @@ pub fn eq_table_par(r: &[F128]) -> Vec<F128> {
     out
 }
 
+/// The 2^len(w) subset sums of `w`: entry m is the sum of w[i] over the set bits i of m.
+pub fn subset_sums(w: &[F128]) -> Vec<F128> {
+    let mut t = vec![F128::from_raw(0); 1 << w.len()];
+    for (i, &wi) in w.iter().enumerate() {
+        let step = 1usize << i;
+        for m in 0..step {
+            t[m + step] = t[m] + wi;
+        }
+    }
+    t
+}
+
 /// eq(r, p) for one index p of `eq_table(r)` (bit i of p is variable i).
 pub fn eq_at(r: &[F128], p: usize) -> F128 {
     r.iter().enumerate().fold(one(), |acc, (i, &ri)| acc * if p >> i & 1 == 1 { ri } else { one() + ri })

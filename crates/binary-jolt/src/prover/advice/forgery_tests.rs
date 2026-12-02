@@ -28,7 +28,8 @@ use crate::pcs::{
 };
 use crate::protocol::{bits_point, jt, one, prove_round, verify_rounds, zero, Claim, ProverTr, TestRng, VerifierTr, K};
 use crate::statement_jolt::{trusted_advice_digest, JoltStatement};
-use crate::twist::{eq_int, lt_eval, prove_val_eval, verify_val_eval, WordFold};
+use crate::eq::eq_at;
+use crate::twist::{lt_eval, prove_val_eval, verify_val_eval, WordFold};
 use crate::prover::advice::*;
 use crate::prover::types::SlotClaim;
 use std::collections::BTreeMap;
@@ -94,13 +95,13 @@ impl Run {
     /// Val_ν(r_k, r_t) = M̃0′_ν(r_k) + Σ_t LT(t, r_t)·eq(r_k, addr_t)·fold_ν(inc_t).
     fn val(&self, r_k: &[K], nu: &[K], r_t: &[K]) -> K {
         let f = WordFold::at(nu);
-        let m0 = self.memory.iter().fold(zero(), |acc, (&k, &w)| acc + eq_int(r_k, k) * f.fold(w));
-        (0..1 << N).fold(m0, |acc, t| acc + lt_eval(&bits_point(t, N), r_t) * eq_int(r_k, self.addr[t]) * f.fold(self.inc[t]))
+        let m0 = self.memory.iter().fold(zero(), |acc, (&k, &w)| acc + eq_at(r_k, k as usize) * f.fold(w));
+        (0..1 << N).fold(m0, |acc, t| acc + lt_eval(&bits_point(t, N), r_t) * eq_at(r_k, self.addr[t] as usize) * f.fold(self.inc[t]))
     }
 
     /// WA(r_k, r) = Σ_t eq(r, t)·eq(r_k, addr_t).
     fn wa(&self, r_k: &[K], r: &[K]) -> K {
-        eq_table(r).iter().zip(&self.addr).fold(zero(), |acc, (&e, &a)| acc + e * eq_int(r_k, a))
+        eq_table(r).iter().zip(&self.addr).fold(zero(), |acc, (&e, &a)| acc + e * eq_at(r_k, a as usize))
     }
 
     /// Ĩnc(ν, r) = Σ_t eq(r, t)·fold_ν(inc_t).

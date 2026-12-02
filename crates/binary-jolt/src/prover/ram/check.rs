@@ -14,7 +14,8 @@
 use super::{RamPublic, RamWitness};
 use crate::eq::eq_table;
 use crate::protocol::{zero, K};
-use crate::twist::{eq_int, WordFold};
+use crate::eq::eq_at;
+use crate::twist::WordFold;
 use std::collections::HashMap;
 
 /// Why a witness fails RAM Twist Jolt (the first failing obligation and its cycle or index).
@@ -112,7 +113,7 @@ pub fn identities(p: &RamPublic, w: &RamWitness, rho_z: &[K], g: (K, K), r_f: &[
     let fold = WordFold::at(r_o);
     let ra_inc = (0..w.addr.len()).fold(zero(), |acc, t| match w.inc[t] {
         0 => acc,
-        x => acc + eq_int(&point, w.addr[t] as u64) * fold.fold(x),
+        x => acc + eq_at(&point, w.addr[t] as usize) * fold.fold(x),
     });
     (region, ra_inc + p.output.d_mle(r_f, r_o))
 }

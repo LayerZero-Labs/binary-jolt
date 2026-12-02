@@ -38,7 +38,6 @@ pub(crate) use dense::{chunk_len, fold_table};
 pub(crate) use val::prove_val_eval;
 pub use val::lt_eval;
 pub(crate) use val::{halted_tail, prove_val_eval_tail, val_rounds, verify_val_eval, FinalRam, ValEval};
-pub use word::eq_int;
 pub(crate) use word::WordFold;
 pub(crate) use word::{split_point, word_mle_multi};
 

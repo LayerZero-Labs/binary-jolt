@@ -98,11 +98,6 @@ impl EqSplit {
     }
 }
 
-/// eq(r, x) for an integer x read as len(r) bits, low bit first. O(len(r)).
-pub fn eq_int(r: &[K], x: u64) -> K {
-    crate::eq::eq_at(r, x as usize)
-}
-
 /// Split a claim point into (word point, cycle point).
 pub(crate) fn split_point(point: &[K]) -> (&[K], &[K]) {
     point.split_at(WORD_VARS)

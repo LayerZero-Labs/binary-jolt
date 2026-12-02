@@ -40,7 +40,8 @@ use crate::jolt_eei::layout::{Layout, MemConfig};
 use crate::pcs::{Lifetime, Pcs, PcsKey, Role, SlotId, SlotSpec};
 use crate::protocol::{one, zero, Claim, Error, Poly, Result, K};
 use crate::statement_jolt::{trusted_advice_digest, D_U_NONE};
-use crate::twist::{eq_int, WordFold};
+use crate::eq::eq_at;
+use crate::twist::WordFold;
 use rayon::prelude::*;
 use std::fmt;
 
@@ -152,7 +153,7 @@ impl Region {
 
     /// eq(r_k[α..L), pre): the region's indicator in the high window coordinates.
     fn selector(&self, r_k: &[K]) -> K {
-        eq_int(&r_k[self.alpha as usize..], self.pre)
+        eq_at(&r_k[self.alpha as usize..], self.pre as usize)
     }
 }
 

@@ -2,7 +2,7 @@
 
 use super::{layer, Layer, StageOut, G_ROUND};
 use crate::circuit::Circuit;
-use crate::eq::{eq_eval, eq_table, ByteTables};
+use crate::eq::{eq_eval, eq_table, subset_sums, ByteTables};
 use crate::protocol::*;
 use crate::simd::{Wide, V};
 use crate::witness::Planes;
@@ -49,19 +49,6 @@ fn even_bits(mut x: u64) -> u64 {
     x = (x | (x >> 8)) & 0x0000_FFFF_0000_FFFF;
     (x | (x >> 16)) & 0x0000_0000_FFFF_FFFF
 }
-
-/// Subset sums of `w` over the bits of an index (table[m] = sum_{b in m} w[b]).
-fn subset_sums(w: &[K]) -> Vec<K> {
-    let mut t = vec![zero(); 1 << w.len()];
-    for (b, &x) in w.iter().enumerate() {
-        let step = 1usize << b;
-        for m in 0..step {
-            t[m + step] = t[m] + x;
-        }
-    }
-    t
-}
-
 /// One bit round j of the bitwise layer, per cycle: with g = 2^j bits per position, positions
 /// 2q and 2q+1 form the pair of the round variable and
 ///   q0 = sum_q eq_rest[q] X(2q) Y(2q),   q_inf = sum_q eq_rest[q] (X(2q) + X(2q+1)) (Y(2q) + Y(2q+1)),

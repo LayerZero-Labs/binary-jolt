@@ -16,7 +16,7 @@ use window::Window;
 
 use crate::eq::eq_table;
 use crate::protocol::{one, K};
-use crate::twist::eq_int;
+use crate::eq::eq_at;
 
 /// RAM Twist's public part of [`crate::prover::types::PublicJ`] (J4a extends it).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -76,7 +76,7 @@ pub fn eq_run(r: &[K], start: u64, len: usize) -> Vec<K> {
     let b = (usize::BITS - (len - 1).leading_zeros()).min(n as u32) as usize;
     let low = eq_table(&r[..b]);
     let (h0, mask) = (start >> b, (1u64 << b) - 1);
-    let hi = [eq_int(&r[b..], h0), if (h0 + 1) >> (n - b) == 0 { eq_int(&r[b..], h0 + 1) } else { one() }];
+    let hi = [eq_at(&r[b..], h0 as usize), if (h0 + 1) >> (n - b) == 0 { eq_at(&r[b..], (h0 + 1) as usize) } else { one() }];
     (start..start + len as u64).map(|k| low[(k & mask) as usize] * hi[((k >> b) - h0) as usize]).collect()
 }
 

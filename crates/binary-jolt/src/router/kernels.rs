@@ -33,19 +33,6 @@ fn tail_coeffs<const M: usize>(a: &[K], coeffs: &(impl Fn(&[V; M], &[V; M]) -> [
     let av: [V; M] = std::array::from_fn(|i| V::of(a[i]));
     coeffs(&av, &[V::zero(); M]).map(V::get)
 }
-
-/// t[m] = sum of the weights selected by the bits of m.
-pub(super) fn subset_sums(w: &[K]) -> Vec<K> {
-    let mut t = vec![zero(); 1 << w.len()];
-    for (i, &wi) in w.iter().enumerate() {
-        let step = 1usize << i;
-        for m in 0..step {
-            t[m + step] = t[m] + wi;
-        }
-    }
-    t
-}
-
 /// W = sum_t eq(p, t) * (per-cycle sparse contribution), as a dense table of `size` entries.
 /// `visit(row, e_lo, e_hi, w)` adds the cycle's contribution scaled by e = e_lo * e_hi into w;
 /// it multiplies only for the cycles that contribute. `visit` writes a layout with the source bit

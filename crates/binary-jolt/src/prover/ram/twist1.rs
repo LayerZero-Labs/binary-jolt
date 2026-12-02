@@ -307,8 +307,8 @@ impl Twist1<'_> {
             lt[t] = lt[t + 1] + eq_t[t + 1];
         }
         let fp = self.final_point(r_f);
-        let ra_k: Vec<K> = trace.addr.iter().map(|&a| crate::twist::eq_int(&s1.r_k, a as u64)).collect();
-        let ra_f: Vec<K> = trace.addr.iter().map(|&a| crate::twist::eq_int(&fp, a as u64)).collect();
+        let ra_k: Vec<K> = trace.addr.iter().map(|&a| crate::eq::eq_at(&s1.r_k, a as usize)).collect();
+        let ra_f: Vec<K> = trace.addr.iter().map(|&a| crate::eq::eq_at(&fp, a as usize)).collect();
         let inc_at = |nu: &[K]| -> Vec<K> {
             let f = crate::twist::WordFold::at(nu);
             trace.inc.iter().map(|&w| f.fold(w)).collect()

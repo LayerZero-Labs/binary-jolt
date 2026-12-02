@@ -286,7 +286,8 @@ pub mod rows;
 // ---------------------------------------------------------------------------------------------
 
 mod kernels;
-use kernels::{coeffs3, coeffs4, cycle_rounds, dense_rounds, log2_len, rows_tail, scatter, subset_sums};
+use kernels::{coeffs3, coeffs4, cycle_rounds, dense_rounds, log2_len, rows_tail, scatter};
+use crate::eq::subset_sums;
 
 fn check_point(input: &Claim, seg: Segment, n: usize) -> Result<(&[K], &[K])> {
     if input.poly != Poly::Virtual(seg) || input.point.len() != OUTPUT_VARS + n {
