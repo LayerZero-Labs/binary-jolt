@@ -6,17 +6,21 @@ Area: the shared sumcheck machinery of `crates/binary-jolt` and its main users t
 
 ## 1. Scope
 
-| | before (2bd0ec3) | after |
-| --- | ---: | ---: |
-| `sumcheck.rs`, `sumcheck/*` | 1643 | 1367 |
-| `eq.rs` | 402 | 386 |
-| `simd.rs`, `simd_x86.rs` | 1258 | 1221 |
-| `tree.rs` (+ `tree/*` after) | 1922 | 1833 |
-| `spartan.rs`, `spartan/*` | 1904 | 1786 |
-| `dl.rs`, `dl/*` | 1927 | 1875 |
-| **total** | **9056** | **8468 (-588, -6.5%)** |
+| | before (2bd0ec3) | after round 1 (be074ae) | after round 2 |
+| --- | ---: | ---: | ---: |
+| `sumcheck.rs`, `sumcheck/*` | 1643 | 1367 | 1439 |
+| `eq.rs` | 402 | 386 | 285 |
+| `simd.rs`, `simd_x86.rs` | 1258 | 1221 | 1221 |
+| `tree.rs` (+ `tree/*` after) | 1922 | 1833 | 1896 |
+| `spartan.rs`, `spartan/*` | 1904 | 1786 | 1788 |
+| `dl.rs`, `dl/*` | 1927 | 1875 | 1875 |
+| **total** | **9056** | **8468** | **8504 (-552, -6.1%)** |
 
-Counted with `wc -l` over the files above. Largest file before: `tree.rs` (1922 lines); after: `sumcheck/batch.rs` (729), and no file in the area is above 900.
+Round 2 (proposals 3 to 5) moved code between files (`eq.rs` to `sumcheck/tail.rs`) and traded line count for
+structure in `tree/prove.rs` (phase methods with their own signatures and docs, +59 lines); the producer unification
+removed 17 net lines.
+
+Counted with `wc -l` over the files above. Largest file before: `tree.rs` (1922 lines); after: `dl.rs` (854); `sumcheck/batch.rs` is 712, `tree/prove.rs` 429.
 No integration test in `crates/binary-jolt/tests/` is specific to this area; the area is exercised end to end by every
 proof (the digest gates below) and by `tests/j4b2_memory.rs`, `tests/j4b2_shout.rs`, `tests/j4g_register.rs` and
 `tests/router_row_rounds.rs`.
@@ -127,6 +131,25 @@ Equal within noise. One change that would have cost a multiplication per address
 folding from `one()`) was reverted before measuring. A quiet-machine wall-clock re-run is still worth doing at merge
 time.
 
+### 3.4 Round 2: proposals 3 to 5 (requested after the first merge)
+
+- **`eq` holds eq tables only** (0db726b). `Hole`, `hole_blocks`, `hole_mass`, `run_start`, `outside` moved to
+  `sumcheck/tail.rs` (`crate::sumcheck::tail::*`); `drop_in_background` moved to `pool.rs`; `eq::reuse` (a wrapper
+  of `pool::fit`) is gone. Call sites in `mosaic`, `twist`, `router`, `prover`, `bitz` are path-only edits.
+- **One first-round pass for every `ProductBatch` producer** (95ce6bb). `ProductBatch::first_pass(m, comps, store,
+  tail, tail_vals, fill)` is the single pass (stored and streamed past the caches, stored in place, or scratch rows);
+  `produce`, `produce_bound`, `produce_with`, `produce_with_bound` give it their fill (rows plus `pair_values`, or the
+  caller's components) and differ only in what they do after it. The fill closures are the same; `eq_pass` (no tail)
+  lost its last caller; `pair_msgs` replaces four copies of the (q(0), q_inf) chunking.
+- **`tree::prove_with_leaves` as phases**. Setup is `tree_layers` and `address_groups`; R6 is
+  `weighted_root_layer`; a layer is `Layer::prove` with `hists`, `i_round`, `u_round0_pairs` / `u_round0_streamed`,
+  `pair_tables`, `small_tables` (small alphabets, n >= 3) and `wide_tables`. The loop body is now the lockstep
+  schedule, the layer sumcheck and the sigma step. Fill closures and round order are unchanged.
+
+Gates: digests equal on all six runs after round 2; `cargo test --no-run` without warnings; area tests pass; x86-64
+AVX-512 check clean; clippy has no new findings. sha2-chain wall clock in the quietest interleaved window: baseline
+1471 / 1491 / 1551 ms, this branch 1442 / 1455 / 1468 ms.
+
 ## 4. Proposed, not done
 
 1. **One cfg alias for the ZMM paths (crate-wide).** `all(target_arch = "x86_64", target_feature = "pclmulqdq",
@@ -140,22 +163,7 @@ time.
    `tree::values::i_round_value`, `sumcheck/rows.rs` fold variants, `eq::eq_table_par`). Keep the ZMM body behind
    `if cfg!(zmm)`-style inner blocks with a shared scalar tail, as `tree::root::cubic_sum` already does. Moderate risk
    (hot loops); each change needs an x86-64 AVX-512 timing run, which this Apple Silicon host cannot do.
-3. **`ProductBatch` producers as one pipeline.** `produce`, `produce_bound`, `produce_with`, `produce_with_bound` and
-   `produce_bound_after` differ along two axes (store at depth 0 or after `depth` bound challenges; messages from
-   `pair_values` or from caller components plus `finish`). Express them as `Producer { fill, components: Option<(comps,
-   finish)> }` plus a `depth` and one `produce` that picks the pass. Expected -150 lines in `sumcheck/batch.rs`; byte
-   identity is easy to keep (same passes), performance needs the sha2-chain A/B because the closures are on the fill path.
-4. **`tree/prove.rs::prove_with_leaves` (~300 lines) as per-layer phases.** After this branch the i rounds, the first
-   two u rounds and the batch already share `gruen_round` and one member list. Next: move the first u round's two
-   sources (pair histograms / streamed addresses) and the r0-bound table producers behind a `LayerTables` enum with
-   `Small` / `Wide` variants, so the layer loop reads `irounds -> uround0 -> urounds -> children`. Risk low, value is
-   readability.
-5. **Move padding-tail helpers out of `eq.rs`.** `Hole`, `hole_blocks`, `hole_mass`, `run_start`, `outside` are the
-   padding-aware pass machinery, and `reuse` / `drop_in_background` are pool utilities; `eq.rs` should hold only eq
-   tables and byte subset-sum tables. Move the first group to `sumcheck/passes.rs` (their main user) and replace
-   `eq::reuse` by `pool::fit` at its four call sites in `mosaic.rs`. Pure moves; cross-area call sites (`mosaic`,
-   `twist`, `router`) need updating, hence left for after the merge.
-6. **Spartan verifier/prover phase table.** `spartan::prove_live` and `spartan::verify` both spell out the phase order
+3. **Spartan verifier/prover phase table.** `spartan::prove_live` and `spartan::verify` both spell out the phase order
    (tau, F128 rows, lambda, cycle, F2 rows, rho, inner, blocks) and grinding sites. A small `const PHASES` description
    (variables, degree, grind) consumed by both would make the transcript order single-sourced, as Jolt's
    `SumcheckStatement` / `BatchPrelude` do. Byte-identical by construction; ~40 lines.
@@ -163,8 +171,10 @@ time.
 ## 5. Cross-area notes
 
 - `bitz/forest.rs` (one line): `ProductBatch::produce(.., fill)` now takes the tail range; it passes `0..0`.
-- `eq::reuse` (used by `mosaic.rs`) is a one-line wrapper of `pool::fit`; suggest the mosaic owner call `pool::fit`
-  directly (item 5 above).
+- Round 2 path-only edits in other areas: `crate::eq::{Hole, hole_blocks, hole_mass, run_start, outside}` became
+  `crate::sumcheck::tail::*` in `mosaic.rs`, `twist/{mod,ram,register,sparse}.rs`, `router/{kernels,store}.rs`,
+  `prover/shout_sparse.rs`, `prover/stage/shout.rs`; `crate::eq::reuse` became `crate::pool::fit` in `mosaic.rs`;
+  `crate::eq::drop_in_background` became `crate::pool::drop_in_background` in `bitz/forest.rs` and `pool.rs`.
 - `sumcheck::gruen_round` and `sumcheck::GruenClaim` are available to other areas: the same hand-written round
   (`gruen_coeffs` + `prove_round` + `poly_eval` + `eq1`) appears in `router/kernels.rs` (2x), `bitz/forest.rs` (2x),
   `dl/grid.rs`, `router.rs`, `mtable/router/*` and `twist/*`.
