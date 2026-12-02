@@ -54,10 +54,10 @@ Code adapted inside binary-jolt's own sources (each file carries the upstream no
   - BLAKE3 test vectors, https://github.com/BLAKE3-team/BLAKE3, tag 1.8.2, under CC0-1.0.
 
 ------------------------------------------------------------------------------------------------------------------
-Akita (crates/binary-jolt/src/akita_catalog)
+Akita (crates/binary-jolt/src/pcs/akita/catalog)
   https://github.com/LayerZero-Labs/akita, crates/akita-pcs/examples/binary_full_size/ (formerly
   binary_source_full_size/)
-  catalog.rs, claims.rs, config.rs and native_catalog.rs derive from that example: copied from an unpublished
+  plan.rs (formerly catalog.rs, with claims.rs's descriptor), config.rs and native_catalog.rs derive from that example: copied from an unpublished
   development revision, then adapted to the `binary` module names and word-claim API of commit
   90af197f0671d5ddbfaa531597d8a8b66048734e (branch `experimental`), which binary-jolt depends on. That
   commit's example is generic over the root field; these copies keep the P128 configuration.

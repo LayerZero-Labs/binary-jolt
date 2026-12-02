@@ -3,11 +3,11 @@ use akita_config::{proof_optimized::fp128::DenseBounded, CommitmentConfig};
 use akita_error::AkitaError;
 use akita_params::{sis::CommittedSourceClass, DecompositionParams, SisModulusProfileId};
 
-pub(super) type F = jolt_field::Prime128Offset275;
+pub(crate) type F = jolt_field::Prime128Offset275;
 
 /// Ordinary suffix for an explicitly selected experimental binary fixture.
 #[derive(Clone)]
-pub(super) struct FullSize;
+pub(crate) struct FullSize;
 
 impl CommitmentConfig for FullSize {
     type Field = F;

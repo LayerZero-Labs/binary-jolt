@@ -402,7 +402,7 @@ impl GroupedGeometry {
         if let Some(certificate) =
             GROUPED_CLASSES.iter().find(|c| (c.envelope_log, c.domain_log) == (class.envelope_log, class.domain_log))
         {
-            if certificate.suffix != metrics::hex(&suffix) {
+            if certificate.suffix != hex(&suffix) {
                 return Err(format!(
                     "class ({}, {}) planned another suffix than its certificate's",
                     class.envelope_log, class.domain_log
@@ -464,7 +464,7 @@ impl GroupedGeometry {
             class.envelope_log,
             class.domain_log
         );
-        let name = format!("grouped-catalog-{}.json", metrics::hex(&digest_framed(b"magnetar/grouped/row-cache", &[identity.as_bytes()])[..8]));
+        let name = format!("grouped-catalog-{}.json", hex(&digest_framed(b"magnetar/grouped/row-cache", &[identity.as_bytes()])[..8]));
         let cache = std::env::var_os("BINARY_SOURCE_CATALOG_CACHE").map(|dir| Path::new(&dir).join(&name));
         for path in cache.iter().chain(std::iter::once(&scratch.join(&name))) {
             if let Ok(bytes) = std::fs::read(path) {

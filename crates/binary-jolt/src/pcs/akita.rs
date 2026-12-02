@@ -30,18 +30,9 @@
 
 #![allow(clippy::too_many_arguments)]
 
-#[allow(dead_code, clippy::all)]
-#[path = "../akita_catalog/catalog.rs"]
+#[allow(clippy::all)]
 mod catalog;
-#[allow(dead_code, clippy::all)]
-#[path = "../akita_catalog/claims.rs"]
-mod claims;
-#[allow(dead_code, clippy::all)]
-#[path = "../akita_catalog/config.rs"]
-mod config;
-#[allow(dead_code, clippy::all)]
-#[path = "../akita_catalog/native_catalog.rs"]
-mod native_catalog;
+use catalog::{config, native_catalog};
 mod setup;
 use setup::{derive_setup, registered_setup, sha256, verifier_artifact, verifier_setup, verifier_setup_from_artifact};
 pub use setup::verifier_artifact_digest;
@@ -52,11 +43,6 @@ pub use shared_setup::prepare_shared_setup;
 /// Several slots in one grouped opening (J1b).
 mod grouped;
 pub use grouped::*;
-mod metrics {
-    pub(super) fn hex(bytes: &[u8]) -> String {
-        bytes.iter().map(|b| format!("{b:02x}")).collect()
-    }
-}
 
 use super::{
     BackendId, BitClaim, Carriers, ChallengeSet, KeyEnv, Layout, Lifetime, Pcs, PcsError, PcsKey, PcsResult, ProverChannel,
@@ -197,7 +183,7 @@ const fn nibble(c: u8) -> u8 {
 }
 
 pub fn hex(bytes: &[u8]) -> String {
-    metrics::hex(bytes)
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// R4: the admitted trace sizes.

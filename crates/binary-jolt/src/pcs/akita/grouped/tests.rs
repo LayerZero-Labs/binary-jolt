@@ -99,10 +99,10 @@ fn plan_prover_rows() {
             eprintln!(
                 "class {class:?} layout {:?}: row {} plan {} target {} successor {} d_a {} prefix ({}, reused {}) ({:.1} s)",
                 layout.slots().iter().map(|s| (s.role, s.log_carriers)).collect::<Vec<_>>(),
-                metrics::hex(g.selection.row_digest.as_bytes()),
-                metrics::hex(&g.grinding_plan.digest().unwrap()),
+                hex(g.selection.row_digest.as_bytes()),
+                hex(&g.grinding_plan.digest().unwrap()),
                 g.grinding_plan.target_bits(),
-                metrics::hex(successors.last().unwrap()),
+                hex(successors.last().unwrap()),
                 g.schedule.recursive_folds[0].params.d_a(),
                 g.first.natural_len,
                 g.first == singleton_first,

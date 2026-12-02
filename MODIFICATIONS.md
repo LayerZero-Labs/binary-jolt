@@ -8,7 +8,7 @@ kept in every file that carries them.
 Every file below was taken from Jolt at that commit and changed by LayerZero Labs in 2026 (Apache License 2.0,
 section 4(b)). Other Jolt files are included unchanged. Every other file in this repository that is not under
 `third-party/` was written for binary-jolt, except the Akita files `NOTICE` lists
-(`crates/binary-jolt/src/akita_catalog/`). The changes to the vendored third-party code are listed in
+(`crates/binary-jolt/src/pcs/akita/catalog/`). The changes to the vendored third-party code are listed in
 `third-party/*/MODIFICATIONS.md`. Jolt's prover, verifier, guest SDK and examples are not included: the workspace
 keeps local algebra, field, polynomial and transcript types, plus their workspace dependencies. The application imports
 the tracer, common runtime, inline registry and RISC-V types at its execution pin. Polynomial utilities come from

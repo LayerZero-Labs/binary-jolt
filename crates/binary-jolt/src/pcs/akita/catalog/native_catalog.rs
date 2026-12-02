@@ -1,6 +1,7 @@
 //! Trusted local fixture admission of the exact native-root transition.
 
-use super::{catalog, config::FullSize, metrics::hex};
+use super::super::hex;
+use super::{config::FullSize, plan};
 use akita_config::{policy_of, CommitmentConfig, TrustedScheduleCatalog};
 use akita_params::{
     ChunkedWitnessCfg, CommittedGroupBatchProfile, FoldSchedule, PolynomialGroupLayout,
@@ -109,7 +110,7 @@ impl FixtureCatalog {
         if ordinary.is_some() != (shape == "binary-and-prime-claims-plus-ordinary") {
             return Err(format!("native catalog ordinary rows do not match shape {shape}").into());
         }
-        let price = catalog::plan(log, shape, geometry, carrier, ordinary, 64)?;
+        let price = plan::plan(log, shape, geometry, carrier, ordinary, 64)?;
         if price.outgoing_physical_cells != self.physical_cells
             || price.typed_prefix.natural_len != self.prefix_cells
         {
@@ -156,7 +157,7 @@ impl FixtureCatalog {
 /// would produce. Repeated prover measurements use it to skip planning; it is
 /// never a supported artifact. An entry is admitted by the identity and rows
 /// it contains, never by its filename, and a mismatch is an error.
-pub(super) fn build(
+pub(crate) fn build(
     log: usize,
     shape: &str,
     geometry: BinaryRootColumnPolicy,
@@ -168,7 +169,7 @@ pub(super) fn build(
     } else {
         format!("-{}", geometry.label())
     };
-    let shared = super::shared_setup::directory();
+    let shared = super::super::shared_setup::directory();
     let cache = std::env::var_os("BINARY_SOURCE_CATALOG_CACHE").map(|cache| {
         Path::new(&cache).join(format!(
             "native-catalog-{}-{log}-{shape}{suffix}.json",
@@ -191,7 +192,7 @@ pub(super) fn build(
             )
         };
         if shared.is_some()
-            && hex(&super::sha256(&bytes)) != super::pin(log).map_err(|e| e.to_string())?.catalog_sha256
+            && hex(&super::super::sha256(&bytes)) != super::super::pin(log).map_err(|e| e.to_string())?.catalog_sha256
         {
             return Err(format!("shared Akita catalog digest mismatch for log {log}").into());
         }
@@ -306,7 +307,7 @@ fn plan(
         .precommitteds
         .first()
         .unwrap_or(&profiles.final_group);
-    let price = catalog::plan(log, shape, geometry, carrier, ordinary_profile, 64)?;
+    let price = plan::plan(log, shape, geometry, carrier, ordinary_profile, 64)?;
     let prefix_cells = price.typed_prefix.natural_len;
     let transition = NativeRootTransition::new(price.outgoing_physical_cells, 3, prefix_cells)?;
     let seed = ResolvedScheduleRow::try_new(profiles.clone(), seed.schedule, &policy)?;
@@ -319,7 +320,7 @@ fn plan(
         .params
         .d_a();
     let actual_price =
-        catalog::plan(log, shape, geometry, carrier, ordinary_profile, dimension)?;
+        plan::plan(log, shape, geometry, carrier, ordinary_profile, dimension)?;
     if actual_price.outgoing_physical_cells != price.outgoing_physical_cells {
         return Err("native physical witness changed with the destination dimension".into());
     }
@@ -338,13 +339,3 @@ fn plan(
     Ok((fixture.admit(log, shape, geometry)?, key))
 }
 
-pub(super) fn load(
-    log: usize,
-    shape: &str,
-    geometry: BinaryRootColumnPolicy,
-    directory: &Path,
-) -> Result<TrustedScheduleCatalog<FullSize>> {
-    let fixture: FixtureCatalog =
-        serde_json::from_slice(&std::fs::read(directory.join("native-catalog.json"))?)?;
-    fixture.admit(log, shape, geometry)
-}
