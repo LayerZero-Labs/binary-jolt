@@ -135,8 +135,8 @@ identity binds it before the trace commitment (Lemma~\ref{lem:k1-binding}).
 Consider Jolt with layout $(\mathrm{Prog},\mathrm{TA},G)$ ($G$ always, $\mathrm{Prog}$ in committed-program mode,
 $\mathrm{TA}$ when the statement carries $C_T$; J10.1) over Akita, each slot opened
 by its own binary-source opening on its certified row (J10.4, J10.5), in layout order, on the main transcript, with or
-without an M table ($\ell=0$: Lemma~\ref{lem:k1-notable}), and with one the M lane under Lemma~\ref{lem:fork-join}
-(J13.1, J13.2).
+without an M table ($\ell=0$: Lemma~\ref{lem:k1-notable}), and with one the M lane and the Trees M lane under
+Lemma~\ref{lem:fork-join} (J13.1, J13.2).
 In committed-program mode assume Premise K (the program key's commitment commits to the table and image the
 builder produces from $\Pi$, J9.3); in full mode, that the table and image the verifier is given are the builder's
 from $\Pi$ (the obligation of the party that runs or trusts key generation, J9.3). Then the statement of Theorem~\ref{thm:pcs} holds with: the frontend's sites now those of
@@ -191,8 +191,8 @@ needs nothing; per-proof slots use the commit-time exchange.
 
 Jolt runs the M extension's stages (Sections~\ref{sec:mext} and~\ref{sec:bitz}) with three changes: it admits
 $\ell=0$ (no M table) for every operation set (J2.3; Lemma~\ref{lem:k1-notable}); it commits the single table's R and
-carry chains on a general-row prefix (J10.2, J10.4; Lemma~\ref{lem:k1-prefix}); and with an M table it runs the M block on a transcript instance of its own
-(J13.1, J13.2; Section~\ref{sec:fork-join}).
+carry chains on a general-row prefix (J10.2, J10.4; Lemma~\ref{lem:k1-prefix}); and with an M table it runs the M block on a transcript instance of its own,
+and Trees~M with the pair table's tree on another, in series after it (J13.1, J13.2; Section~\ref{sec:fork-join}).
 
 \begin{lemma}[Runs without an M table: (S3$'$)]\label{lem:k1-notable}
 Let the parameter set have $\ell=0$ and let $P$ be the program key's operation set, possibly $P\ne0$ (the honest
@@ -230,8 +230,9 @@ stages from its own $\ell$.
 
 \paragraph{The M lane.} With an M table the M block (M-Spartan, the product relation, design~C's pair stage, DL-M1,
 DL-M2 and, with a pair table and $\ell\le n-3$, the row merge) runs on the M lane, between the fork and the join of Section~\ref{sec:fork-join}. CPU
-Spartan (before the join) and DL-B with the M Router and Trees~M, the pair table's tree included (after it), run on
-the main instance; their arguments use claims that both branches fix before DL-B's first challenge. The verifier
+Spartan (before the join) and DL-B with the M Router (after it) run on the main instance; their arguments use claims
+that both branches fix before DL-B's first challenge. Trees~M and the pair table's tree run on the Trees M lane
+(below). The verifier
 requires the lane's NARG string consumed exactly and $\delta'_M=\delta_M$ before DL-B's first challenge.
 Every M site keeps its stage, role, loss, degree and grinding (J13.3). The fork's $\sigma_M$ and the lane's $\delta_M$
 test nothing (loss 0). DL-B's first $\gamma$, which in the RV64IMAC protocol shares DL-A's last $\kappa$ run
@@ -244,6 +245,21 @@ main pool at the join, at the M block's serial place, refusing a lane pool with 
 claim of another producer; in the inline schedule the lane's stages push into the main pool at the M block's serial
 place. Either way the claim lists and Mosaic's order are the serial order's (J13.2). Without an M table there is no fork, no lane and no lane section in the proof.
 
+\paragraph{The Trees M lane.} With an M table Trees~M and, with a pair table, the pair table's tree run on the Trees M
+lane, forked right after DL-B's last site ($\kappa_4$), or after $e_P$ with a pair table, and joined before Mosaic's $\alpha$
+(Section~\ref{sec:fork-join}, lane 2). Their input is DL-B's weighted address claims (the bits, $\rho=r_t$, the root
+weight and the values $e_t-e_P$ and $e_P$), all fixed on main before $\sigma_{TM}$, and their polynomials M.T and P.T
+are committed in $G$ before everything; they make only claims on M.T and P.T, which no stage takes before Mosaic. The
+register Twist, Trees~B, DL-C and Shout, on main between the fork and the join, reduce CPU claims only and take no
+M.T or P.T claim. Mosaic is the first stage that batches claims of both branches, all fixed before its $\alpha$, which
+follows $\delta'_{TM}$. Every tree site keeps its stage, role, loss, degree and grinding (J13.3); Trees~M's first
+$\gamma$, the lane's first site, and the register Twist's first $\gamma$, which follows $\sigma_{TM}$ with nothing
+absorbed between, are not fresh. Without a pair table DL-B's last $\kappa$ is answered alone at its address (loss 4,
+gate 3, $2^{-129}$) and the fork address answers $\sigma_{TM}$ and the register Twist's $\gamma$ (loss 1, gate 0,
+exactly $2^{-128}$), which the census groups into one run (Section~\ref{sec:fork-join}). The verifier requires the
+lane's NARG string consumed exactly and $\delta'_{TM}=\delta_{TM}$; the lane's pool is spliced into the main pool at
+the join, at DL-B's place, so the claim lists and Mosaic's order stay the serial order's.
+
 \subsection{Transcript, layout and binding}
 
 \paragraph{Transcript.} As the RV64IMAC protocol's in construction (J13.1): spongefish~0.8.0's overwrite-mode duplex sponge
@@ -254,8 +270,13 @@ ideal-permutation analysis of the duplex (Chiesa--Orr\`u 2025, Construction~3.3)
 With an M table a second instance, the M lane: session tag \texttt{magnetar/piop/m-lane}, instance the 64-byte seed
 $\sigma_M$ that the main transcript squeezes after the label \texttt{magnetar/piop/m-lane/fork}; it ends with the
 64-byte digest $\delta_M$, which the prover sends on main after the label \texttt{magnetar/piop/m-lane/join} and the
-verifier compares with its own (Section~\ref{sec:fork-join}). The proof is then the u64 LE length of the lane's NARG,
-that NARG, and the main NARG (J13.1).
+verifier compares with its own (Section~\ref{sec:fork-join}). A third instance, the Trees M lane: session tag
+\texttt{magnetar/piop/trees-m-lane}, instance the seed $\sigma_{TM}$ that the main transcript squeezes after the label
+\texttt{magnetar/piop/trees-m-lane/fork}, right after DL-B's last site ($\kappa_4$), or after $e_P$ with a pair table;
+it ends with the digest $\delta_{TM}$, which
+the prover sends on main after the label \texttt{magnetar/piop/trees-m-lane/join}, before Mosaic's $\alpha$. The proof
+is then the u64 LE length of the M lane's NARG, that NARG, the u64 LE length of the Trees M lane's NARG, that NARG,
+and the main NARG (J13.1).
 
 \begin{lemma}[Layout and backend binding]\label{lem:k1-binding}
 The layout of $G$ (J10.2), every slot's size and row (J10.5), the program key and the backend byte are functions of
@@ -286,18 +307,27 @@ The Jolt ledger extends the RV64IMAC protocol's (Section~\ref{sec:rv64imac}) unc
   $\gamma$ (4 instead of 2) and Val $\beta$ (3 instead of 2), and Trees~A's RAM group of two trees; with an M
   table, the M lane (J13.1, J13.3): the fork seed $\sigma_M$ (main, the first frontend squeeze, loss $0$), the digest $\delta_M$
   (the lane, after its last site, loss $0$), the M block's sites on the lane, and DL-B's first $\gamma$ fresh (it
-  follows $\delta_M$, received on main); squeeze runs are formed per instance, and a public label does not end one (so
-  without the row merge $\delta_M$ shares DL-M2's last $\kappa$ run although the digest label is absorbed between
-  them, which splits off only a site of loss 0 and raises no run's rate); $n_G$ of the layout with R and C1..C4
+  follows $\delta_M$, received on main); squeeze runs are formed per instance; the census runs, formed without labels as
+  the recorder sees none, may group draws across a public label, while the physical addresses that the per-query
+  rates gate are split at labels (Section~\ref{sec:model}), and the ledger checks both (so without the row merge the
+  census puts $\delta_M$ in DL-M2's last $\kappa$ run although the digest label is absorbed between them; physically
+  $\delta_M$ is an address of its own, of loss 0); the Trees M lane (J13.1, J13.3): the fork
+  seed $\sigma_{TM}$ (main, right after DL-B's last site $\kappa_4$, or after $e_P$ with a pair table, loss $0$), Trees~M's and the pair table's tree's sites on the
+  lane with their first $\gamma$ not fresh, the digest $\delta_{TM}$ (the lane, after its last site, loss $0$), the
+  register Twist's first $\gamma$ not fresh (it follows $\sigma_{TM}$), and $\delta_{TM}$ received on main before
+  Mosaic's $\alpha$ (without a pair table the census run of DL-B's last $\kappa$ holds $\sigma_{TM}$ and the register
+  Twist's $\gamma$, while the first-touch accounting prices the two physical addresses the fork label separates, which
+  the ledger checks in \vsxPairFreeConfigs{} configurations: Section~\ref{sec:fork-join}); $n_G$ of the layout with R and C1..C4
   on $2^{\ell_g}$ rows (J10.2; the grid takes both ends of $\ell_g$'s range, every intermediate $\ell_g$ having an
-  end's $n_G$). In the serial order (each site at its serial place, DL-B's $\gamma$ excepted), every M and BitZ site is
+  end's $n_G$). In the serial order (each site at its serial place, DL-B's $\gamma$, the register Twist's $\gamma$
+  and, with a pair table, Trees~M's first $\gamma$ excepted, in freshness only), every M and BitZ site is
   the RV64IMAC protocol's verbatim (asserted), so Section~\ref{sec:rv64imac}'s profile-range check carries over.
 \item At the RV64IMAC protocol's table size ($w_f=15$, full-program mode, $L=20$; the trace slot alone, no U,
   $\ell'=0$) and with the full table
   ($\ell_g=\ell$) Jolt without the EEI registry sites differs from
   the RV64IMAC protocol in two sites only (Shout's address rounds and Mosaic's $\alpha$): $\Sigma L-2$; with an M table
-  also in the lane's two sites and in DL-B's first $\gamma$, which differs in freshness only, neither changing
-  $\Sigma L$; with a shorter prefix ($\ell_g<\ell$) also in Mosaic's rounds whenever $n_G$ drops (by at most one, a
+  also in the lanes' four sites and in DL-B's and the register Twist's first $\gamma$, which differ in freshness
+  only, none changing $\Sigma L$; with a shorter prefix ($\ell_g<\ell$) also in Mosaic's rounds whenever $n_G$ drops (by at most one, a
   further $\Sigma L-2$); with the EEI's mandatory sites
   (the register Twist's seventh round, $\rho_z$, the final-RAM point) Jolt there is the RV64IMAC protocol's $\Sigma L+n+v+6$
   with the full table, and $\Sigma L+n+v+4$ where a shorter prefix drops $n_G$ (asserted at $(n,\ell)=(17,14)$).
@@ -370,14 +400,14 @@ run, every run at most $2^{-129}$ per query):
 Result & Jolt (the historical RV64IMAC protocol: Section~\ref{sec:rv64imac} throughout)\\
 \midrule
 Lemmas~\ref{lem:pool}, \ref{lem:defect}; Theorems~\ref{thm:block}, \ref{thm:star}, \ref{thm:nested} & Unchanged; applied to the longer sequence of segments (per-slot Mosaics, one opening per slot), Theorem~\ref{thm:k1-slots}; with an M table over the logical oracle of Lemma~\ref{lem:fork-join} (Remark~\ref{rem:fork-join}).\\
-Definition~\ref{def:logical}, Lemma~\ref{lem:fork-join}, Remark~\ref{rem:fork-join} & New in Jolt: the M lane's fork and join (J13.1, J13.2), $\kappa_{\rm bind}\le3(Q_A+R)^2/2^{512}$, within $2^{-128}$ per query only while $Q_A+R\le2^{384}/3$ (about $2^{382.4}$).\\
+Definition~\ref{def:logical}, Lemma~\ref{lem:fork-join}, Remark~\ref{rem:fork-join} & New in Jolt: the forks and joins of the M lane and the Trees M lane, two lanes in series (J13.1, J13.2), one $\kappa_{\rm bind}\le3(Q_A+R)^2/2^{512}$ for both, within $2^{-128}$ per query only while $Q_A+R\le2^{384}/3$ (about $2^{382.4}$).\\
 Lemmas~\ref{lem:compare}, \ref{lem:units}, \ref{lem:switch}, \ref{lem:root-checks}, \ref{thm:root-combiner}, \ref{lem:ordinary-checks}, \ref{lem:root-kernel}; Proposition~\ref{prop:seed} & PCS-internal, per row: unchanged; they apply to each slot's opening at its certified row.\\
 Theorem~\ref{thm:pcs} & Amended by Theorem~\ref{thm:k1-slots} (several slots, Premise K).\\
 Lemmas~\ref{lem:generic}, \ref{lem:spartan}, \ref{lem:kappa}; Theorem~\ref{thm:frontend} & Parametric in widths and claim lists: unchanged; the per-site losses and $\Sigma L$ are the Jolt ledger's. Spartan's row counts stay within $2^7$ ($\F_2$) and $2^5$ ($\K$) after \texttt{fetch.parity} and the rows of Sections~\ref{sec:kind1-eei} and~\ref{sec:kind1-inlines} (to be re-asserted on the complete circuit).\\
-Lemmas~\ref{lem:mspartan}, \ref{lem:mlayers}, \ref{lem:mrouter}, \ref{lem:mcover}, \ref{lem:dlbrouter}; Theorem~\ref{thm:frontend-m} & Unchanged in argument; applied (i) with an M table to the zero extension of R and C1..C4 beyond their $2^{\ell_g}$-row prefix (J10.2): Mosaic's intake replaces each claim on them at $(r_{\rm lo},r_{\rm hi})$ by the prefix's at $r_{\rm lo}$ with value divided by $\eq(r_{\rm hi},0)=\prod(1+r_i)$, an identity, rejecting when it is $0$ (J10.4; Lemma~\ref{lem:k1-prefix}); (ii) under Lemma~\ref{lem:fork-join}, the M block's stages (Lemma~\ref{lem:mspartan}, the product relation, Lemma~\ref{lem:mlayers}) on the M lane instance and CPU Spartan, DL-B with the M Router and Trees~M (Lemmas~\ref{lem:mrouter}, \ref{lem:mcover}, \ref{lem:dlbrouter}) on main, with both branches' claims fixed before DL-B's first $\gamma$, which is fresh after $\delta'_M$ instead of sharing DL-A's last $\kappa$ run (Lemma~\ref{lem:dlbrouter}, \emph{Sites}; Section~\ref{sec:kind1-m}); (iii) without an M table ($\ell=0$, any $P$) the M-table stages not at all: Theorem~\ref{thm:frontend-m}'s case without an M table remains (CPU Spartan, its mcov claim checked against $0$); (S3) or (S3$'$) of Lemma~\ref{lem:rom-spec} gives $g_m\equiv0$, and the execution concluded is Jolt's (J2.2; Lemma~\ref{lem:k1-notable}, Theorem~\ref{thm:k1-slots}), not RV64IM's.\\
+Lemmas~\ref{lem:mspartan}, \ref{lem:mlayers}, \ref{lem:mrouter}, \ref{lem:mcover}, \ref{lem:dlbrouter}; Theorem~\ref{thm:frontend-m} & Unchanged in argument; applied (i) with an M table to the zero extension of R and C1..C4 beyond their $2^{\ell_g}$-row prefix (J10.2): Mosaic's intake replaces each claim on them at $(r_{\rm lo},r_{\rm hi})$ by the prefix's at $r_{\rm lo}$ with value divided by $\eq(r_{\rm hi},0)=\prod(1+r_i)$, an identity, rejecting when it is $0$ (J10.4; Lemma~\ref{lem:k1-prefix}); (ii) under Lemma~\ref{lem:fork-join} (lane 1), the M block's stages (Lemma~\ref{lem:mspartan}, the product relation, Lemma~\ref{lem:mlayers}) on the M lane instance and CPU Spartan and DL-B with the M Router (Lemmas~\ref{lem:mrouter}, \ref{lem:dlbrouter}, and Lemma~\ref{lem:mcover}'s coverage) on main, with both branches' claims fixed before DL-B's first $\gamma$, which is fresh after $\delta'_M$ instead of sharing DL-A's last $\kappa$ run (Lemma~\ref{lem:dlbrouter}, \emph{Sites}; Section~\ref{sec:kind1-m}); (iii) without an M table ($\ell=0$, any $P$) the M-table stages not at all: Theorem~\ref{thm:frontend-m}'s case without an M table remains (CPU Spartan, its mcov claim checked against $0$); (S3) or (S3$'$) of Lemma~\ref{lem:rom-spec} gives $g_m\equiv0$, and the execution concluded is Jolt's (J2.2; Lemma~\ref{lem:k1-notable}, Theorem~\ref{thm:k1-slots}), not RV64IM's; (iv) under Lemma~\ref{lem:fork-join} (lane 2), Trees~M (Lemma~\ref{lem:mcover}) and, with a pair table, the pair table's tree (Lemma~\ref{lem:bc-cover}) on the Trees M lane instance, with their input (DL-B's weighted address claims, $e_P$ included) fixed on main before $\sigma_{TM}$ and their claims batched only by Mosaic, whose $\alpha$ follows $\delta'_{TM}$; in Jolt with an M table, Lemma~\ref{lem:dlbrouter}'s \emph{Sites} ($\kappa_4$'s run shared with Trees~M's first $\gamma$) and Lemma~\ref{lem:bc-cover}'s fresh first $\gamma$ after $e_p$ are replaced by J13.3's Trees M lane rows (Section~\ref{sec:kind1-m}).\\
 Lemma~\ref{lem:rom-spec}, Corollary~\ref{cor:rom-spec} & Unchanged in argument; the operation set is the OR of \texttt{mop} over the whole Jolt table, pool rows included (P2J). In Jolt $\ell=0$ is admitted for every $P$ (J2.3): (S3$'$), Lemma~\ref{lem:rom-spec}(iv), covers $P\ne0$, with $g_m(t)=0$ proved, not read off the ROM (an image may contain an unexecuted M word): Spartan's \texttt{m.cover} row $g_m(1+\mathrm{mcov})=0$ holds on every cycle and the verifier requires Spartan's $\mathrm{mcov}$ claim to equal the public zero column's value (J13.2; Lemma~\ref{lem:k1-notable}); the inherited ledger sites are those of $P_e=0$ (asserted). The binding paragraph states both admissions; Jolt binds $\ell$, $\ell'$ and $\ell_g$ in the parameter-set identity (J4.1). Jolt uses (S3) and (S3$'$) for $g_m\equiv0$ only, its execution being J2.2's, and Corollary~\ref{cor:rom-spec} only with an M table.\\
 Lemmas~\ref{lem:k1-notable}, \ref{lem:k1-prefix} & New in Jolt: runs without an M table for every $P$, (S3$'$) (J2.3, J13.2), and the general-row prefix's claim conversion, which adds no soundness error term (J10.2, J10.4).\\
-Lemmas~\ref{lem:bz-binding}--\ref{lem:bz-split}, \ref{lem:bc-point}--\ref{lem:bc-cover}; Propositions~\ref{prop:bz-m9}, \ref{prop:bc-pairs} & Unchanged (BitZ and design C verbatim; the product and pair stages and the row merge on the M lane, Lemma~\ref{lem:bc-cover}'s coverage in CPU Spartan and DL-B on main; $T_{\max}=23$).\\
+Lemmas~\ref{lem:bz-binding}--\ref{lem:bz-split}, \ref{lem:bc-point}--\ref{lem:bc-cover}; Propositions~\ref{prop:bz-m9}, \ref{prop:bc-pairs} & Unchanged (BitZ and design C verbatim; the product and pair stages and the row merge on the M lane, Lemma~\ref{lem:bc-cover}'s coverage in CPU Spartan and DL-B on main, the pair table's tree on the Trees M lane; $T_{\max}=23$).\\
 Lemma~\ref{lem:bc-layout} & Replaced in Jolt by J10.2's layout (D.pc\_hi, the general-row prefix, U), whose $n_G$ and slot rows the Jolt ledger computes per configuration (J10.5); $\ell'$ and $\ell_g$ are part of the parameter-set identity.\\
 Lemma~\ref{lem:im-subst} & The historical RV64IMAC protocol only; Jolt's circuit rows are J9.1's and those of Sections~\ref{sec:kind1-eei} and~\ref{sec:kind1-inlines}.\\
 Lemma~\ref{lem:im-parity} & The historical RV64IMAC protocol only; Jolt: Lemma~\ref{lem:k1-parity}.\\

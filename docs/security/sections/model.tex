@@ -22,14 +22,20 @@ Over $\F_2$, $\eq(\rho,a)=1+\rho+a$ for a bit $a$.
 We work in the classical random-oracle model (ROM). A \emph{logical address} is the
 complete absorbed transcript prefix: the domain separator, the statement (parameter-set
 identity, program and public-memory digests, public output), the PCS setup identity and
-commitment, and every absorbed prover message and grinding nonce. The jolt-transcript duplex
+commitment, and every absorbed prover message, grinding nonce and public label. The jolt-transcript duplex
 sponge answers an address with one \emph{compound answer}: \texttt{SpongePow} absorbs a
 $b$-bit site's nonce as a little-endian \texttt{u64} word, squeezes eight check bytes and
 accepts iff their low $b$ bits are zero (\path{crates/jolt-transcript/src/pow.rs},
 \path{verifier.rs:100-118}, \path{prover.rs:144-160}); the challenges are squeezed next. A
 0-bit check absorbs nothing (\path{verifier.rs:100-103}). Hence every challenge drawn until
 the next absorption comes from the \emph{same} address: we call a maximal sequence of challenge
-draws with nothing absorbed between them a \emph{squeeze run}. We model its joint output as one
+draws with nothing absorbed between them a \emph{squeeze run}. A public label (framed, not in the NARG string) is
+absorbed, so it ends a squeeze run and starts a new physical address; the per-query rates that \eqref{eq:typed}
+gates are those of these physical squeeze runs, split at labels. The census (J13.3) forms its runs without labels,
+as its recorder sees none, so a census run may group draws across a label; that grouping serves the comparison with
+the recorded verifier only. Inside a census run labels occur only at the lanes' forks and digests (the frontend's
+other labels each precede an absorbed grinding nonce, which starts a run in both views), and the Jolt ledger forms
+both views on its whole grid and checks every physical address within the target. We model a run's joint output as one
 ideal answer $(G_a,C_{a,1},C_{a,2},\dots,N_a)$, with the gate $G_a$ uniform in $\{0,1\}^{b_a}$
 ($b_a$ the grinding bits of the run's first site) and independent challenge components, each
 exactly uniform in its challenge set after the fixed-length decoding of Lemma~\ref{lem:pool}.
@@ -37,21 +43,28 @@ The PCS opening runs on the caller's transcript (Akita's \texttt{binary-source-o
 caller transcript and one grinding-plan cursor''), so PCS addresses extend the whole frontend
 prefix.
 
-\paragraph{Two instances: the M lane.} With an M table the Jolt frontend draws on two transcript
-instances (J13.1): the main transcript, and the M lane, seeded by a 64-byte squeeze $\sigma$ of the main
-transcript after the commitments (the fork) and ending with a 64-byte digest $\delta$ that the main
-transcript receives before DL-B (the join). A physical lane address carries only $\sigma$, and a
-physical main address after the join only $\delta'$. The logical addresses of Definition~\ref{def:logical}
-name the whole history instead: a lane address is $(f,\lambda)$, the fork address $f$ (the main prefix
-through the fork) with the lane's own prefix $\lambda$; a post-join address is $(p,\Lambda,s)$, the main
-prefix $p$ up to the join, the whole lane transcript $\Lambda$ and the main suffix $s$. Squeeze runs are
-formed per instance and never cross one. Lemma~\ref{lem:fork-join} moves the run to these addresses and
-charges the move once, $\kappa_{\rm bind}\le3(Q_A+R)^2/2^{512}$ (per query within $2^{-128}$ only while
-$Q_A+R\le2^{384}/3$, about $2^{382.4}$); without an M table $\kappa_{\rm bind}=0$.
+\paragraph{Three instances: the M lane and the Trees M lane.} With an M table the Jolt frontend draws on
+three transcript instances (J13.1): the main transcript and two lanes in series. The M lane is seeded by a
+64-byte squeeze $\sigma_M$ of the main transcript after the commitments (its fork) and ends with a 64-byte
+digest $\delta_M$ that the main transcript receives before DL-B (its join); the Trees M lane is seeded by a
+64-byte squeeze $\sigma_{TM}$ right after DL-B's last site ($\kappa_4$), or after $e_P$ with a pair table, and ends
+with a 64-byte digest $\delta_{TM}$ that the main transcript receives before Mosaic's $\alpha$. A physical lane
+address carries only its seed, and a physical main address after a join only that join's $\delta'$. The logical addresses of
+Definition~\ref{def:logical} name the whole history instead: a lane address is $(f,\lambda)$, the fork
+address $f$ (the logical main address through the fork) with the lane's own prefix $\lambda$; a post-join
+address is $(p,\Lambda,s)$, the logical main address $p$ up to the join, the whole lane transcript $\Lambda$
+and the main suffix $s$, so a main address after both joins names both lanes. Squeeze runs are formed per
+instance and never cross one. Lemma~\ref{lem:fork-join} moves the run to these addresses and charges the
+move once for both lanes, $\kappa_{\rm bind}\le3(Q_A+R)^2/2^{512}$ (per query within $2^{-128}$ only while
+$Q_A+R\le2^{384}/3$, about $2^{382.4}$); without an M table $\kappa_{\rm bind}=0$. As everywhere, the
+per-query rates are those of physical addresses: without a pair table the Trees M fork label makes DL-B's last
+$\kappa$ an address of its own (loss 4, gate 3, $2^{-129}$) and the fork address answer $\sigma_{TM}$ and
+then the register Twist's $\gamma$ (loss 1, gate 0, exactly $2^{-128}$), which the census groups into one
+run of loss 5 at gate 3 (Section~\ref{sec:fork-join}).
 
 \paragraph{Loss, grinding and per-query rate.}
 A site $s$ has an \emph{interactive loss} $\delta_s\ge0$ ($0$ exactly for a squeeze that tests nothing, as Jolt's
-M lane seed $\sigma_M$ and digest $\delta_M$, whose rate and gate are $0$): an upper bound on the measure, times
+lanes' seeds $\sigma_M$, $\sigma_{TM}$ and digests $\delta_M$, $\delta_{TM}$, whose rate and gate are $0$): an upper bound on the measure, times
 $|\mathcal C_s|$, of the set of challenges on which a fixed false claim can become true (the
 degree of a sumcheck round polynomial, the number of variables of a multilinear identity test,
 $1$ for a vector of independent batching coefficients, $k_s-1$ per coordinate for a

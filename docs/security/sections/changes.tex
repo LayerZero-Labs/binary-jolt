@@ -9,9 +9,10 @@ applies to the composed system exactly when all of the following hold.
   PCS proof. A separately seeded PCS transcript would put the PCS challenges outside the
   application checkpoint's block and is not covered. With an M table, the Jolt frontend's M block runs on the M lane,
   a second instance seeded by a squeeze of the main transcript after the commitments and joined by its digest before
-  DL-B (Lemma~\ref{lem:fork-join}, Remark~\ref{rem:fork-join}: its sites lie in the application checkpoint's block);
-  the openings run on the main transcript, and the verifier checks exact EOF on the lane's NARG string as on the main
-  one. No other separately seeded instance is covered.
+  DL-B, and Trees~M with the pair table's tree on the Trees M lane, a third instance seeded right after DL-B and
+  joined by its digest before Mosaic's $\alpha$ (Lemma~\ref{lem:fork-join}, Remark~\ref{rem:fork-join}: their sites
+  lie in the application checkpoint's block); the openings run on the main transcript, and the verifier checks exact
+  EOF on each lane's NARG string as on the main one. No other separately seeded instance is covered.
 \item \emph{Statement binding before the first challenge} ($\tau$; in Jolt with an M table the fork's $\sigma_M$,
   which precedes $\tau$) (R~8): the parameter set's domain separator
   (\path{magnetar/rv64imac/1} for the RV64IMAC protocol, \path{magnetar/jolt/1} for the Jolt guest protocol); the
@@ -55,7 +56,8 @@ applies to the composed system exactly when all of the following hold.
 \item \emph{Implementation identity.} The analysed transcript is the implementation's: \texttt{G\_SIGMA},
   i.e.\ exactly the squeeze-run structure of the protocol's ledger (the base execution argument's
   Table~\ref{tab:fe-runs}; the RV64IMAC protocol's ledger, \path{ledger_rv64imac.py}, Section~\ref{sec:rv64imac}; for Jolt, the ledger's runs per
-  transcript instance, J13.3, J13.4, in which a public label does not end a run), whose draws the census compares
+  transcript instance, J13.3, J13.4, formed without labels as the recorder sees none; the ledger checks the physical
+  addresses, split at labels, as well), whose draws the census compares
   live on both instances (\path{tests/fs_census_jolt.rs}; J13.3 states what it compares), no PIOP ring switch, the parameter set's
   separator, Spartan cycles-first for F2, $\tau$ grinding $\lceil\log_2(n+12)\rceil$, the P1 check in
   the table builder (\texttt{table::premises::check}) and the bitwise layout assertion. The PCS is a pinned Akita git dependency whose verifier-side
@@ -84,10 +86,13 @@ R6 requires; the report accounts for it where stated.
 \item \emph{The general-row prefix.} $\ell_g$ joins Jolt's parameter-set identity, so every statement digest changes;
   $G$ commits MR and MC1..MC4 on their first $2^{\ell_g}$ rows, and both sides convert the claims on them exactly
   before Mosaic: Lemma~\ref{lem:k1-prefix}.
-\item \emph{The M lane.} With an M table the M block runs on a transcript instance of its own, forked from the main
-  transcript before Spartan and joined before DL-B, and the proof is an 8-byte little-endian length, the lane's NARG
-  string, then the main one (whether the lane section exists follows from the parameter set, never from the proof):
-  Section~\ref{sec:fork-join}, Section~\ref{sec:kind1-m}, Theorem~\ref{thm:k1-slots} and R1.
+\item \emph{The M lane and the Trees M lane.} With an M table the M block runs on a transcript instance of its own,
+  forked from the main transcript before Spartan and joined before DL-B, and Trees~M with the pair table's tree on a
+  second lane, forked right after DL-B's last site ($\kappa_4$), or after $e_P$ with a pair table, and joined before
+  Mosaic's $\alpha$; the two lanes are in series.
+  The proof is an 8-byte little-endian length and the M lane's NARG string, an 8-byte little-endian length and the
+  Trees M lane's NARG string, then the main one (whether the lane sections exist follows from the parameter set, never
+  from the proof): Section~\ref{sec:fork-join}, Section~\ref{sec:kind1-m}, Theorem~\ref{thm:k1-slots} and R1.
 \item \emph{Design~C in the honest prover.} The honest prover takes the pair table for MUL/MULHU pairs on equal
   operands when pairing is on, the pairs number at least 64 and at least a quarter of the M cycles, the pair table fits
   ($\ell'\le n$) and it strictly lowers the committed M bits (A~M16.1). The verifier, the transcript's structure and the parameter-set

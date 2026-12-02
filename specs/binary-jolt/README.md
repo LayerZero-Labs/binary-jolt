@@ -58,7 +58,7 @@ The prover accepts Jolt guest ELFs. The [guest protocol](jolt.md) defines their 
     (worst exactly 2^-128) and every WHIR opening on the certified rows 2^15 … 2^32 (worst 2^-129.08). So a prover making
     Q_A queries (every probe and retry included), against a verifier completing R, succeeds through a challenge with
     probability at most (Q_A + R)·2^-128, plus the Merkle and digest terms and, with an M table, the fork/join term
-    κ_bind ≤ 3(Q_A + R)²/2^512 ([J13.1](jolt/J13-fs.md)), charged once (0 without an M lane). Every frontend using a
+    κ_bind ≤ 3(Q_A + R)²/2^512 ([J13.1](jolt/J13-fs.md); one term for the M lane and the Trees M lane together), charged once (0 without an M lane). Every frontend using a
     BitZ projection also incurs the prime stream's ε_q < 2^-151, charged once ([BitZ](bitz.md) M9′).
   - *Reported (union bound, not gated).* The single-proof interactive error under WHIR is 2^-110.10 (rate 1/4) /
     2^-110.57 (the per-role set) / 2^-111.18 (rate 1/16) at (w_f, L, n_P, n_T) = (21, 24, 29, 22), n = 24, without M
@@ -757,7 +757,7 @@ Every prover message is then absorbed in order.
 
 **Challenges.** A site draws its m challenges as one jolt-transcript `challenge_vector(m)`; a sumcheck round challenge is m = 1, and a site with m = 0 (a merge group of one claim, κ_0) draws nothing. The sites and their order are the ones of sections 5 and 7, in the stage order of 5.9.
 
-**Proof bytes** are the exact NARG string of the transcript (under [Jolt compatibility](jolt.md) with an M table, the proof is `u64 LE len(L) ‖ L ‖ N`: the M lane's NARG string L and the main one N, each read to exact EOF and encoded as below; which messages each string holds and how many rounds each layer has are [J13.2](jolt/J13-fs.md)'s (DL-M1 and DL-M2 have ℓ rounds, and the PCS proof is in N), J13.1 item 3a):
+**Proof bytes** are the exact NARG string of the transcript (under [Jolt compatibility](jolt.md) with an M table, the proof is `u64 LE len(L_M) ‖ L_M ‖ u64 LE len(L_TM) ‖ L_TM ‖ N`: the M lane's NARG string L_M, the Trees M lane's L_TM and the main one N, each read to exact EOF and encoded as below; which messages each string holds and how many rounds each layer has are [J13.2](jolt/J13-fs.md)'s (DL-M1 and DL-M2 have ℓ rounds, and the PCS proof is in N), J13.1 items 3a and 4a):
 - K elements are 16 bytes LE in raw polynomial-coefficient order;
 - round messages follow 5.0;
 - the Z_b values come in ascending base order, one per block;

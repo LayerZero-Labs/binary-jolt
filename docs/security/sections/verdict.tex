@@ -9,7 +9,7 @@ carriers for the trace, $C(N)$ columns; the grouped multi-slot opening is Sectio
 
 \paragraph{Security target.} (i) per-query
 Fiat--Shamir rate $\le2^{-128}$ with the shipped grinding for every challenge role in the classical ROM, with a typed
-first-touch ledger counting every grinding and retry probe, plus, with Jolt's M lane (an M table), the typed fork/join term
+first-touch ledger counting every grinding and retry probe, plus, with Jolt's M lane and Trees M lane (an M table), the typed fork/join term
 $\kappa_{\rm bind}\le3(Q_A+R)^2/2^{512}$ (Lemma~\ref{lem:fork-join}; per query within $2^{-128}$ only while
 $Q_A+R\le2^{384}/3$, about $2^{382.4}$). For a BitZ projection this rate holds on every fixed
 good prime stream. The unconditional bound adds $\varepsilon_q<2^{-151}$ once across all projections, slots and
@@ -47,7 +47,7 @@ Section~\ref{sec:bitz}.\\
 The RV64IMAC protocol (IALIGN $=16$): circuit, refinement, reductions, ledger & analysed & Section~\ref{sec:rv64imac}.\\
 Jolt guest ELFs: code table, committed program, slots, EEI, RAM, advice, traps, inlines & analysed; not
 admitted & Sections~\ref{sec:kind1}, \ref{sec:kind1-eei}, \ref{sec:kind1-inlines}.\\
-Jolt: the M lane's fork and join (two transcript instances) & \textbf{proved} & Lemma~\ref{lem:fork-join},
+Jolt: the forks and joins of the M lane and the Trees M lane (three transcript instances) & \textbf{proved} & Lemma~\ref{lem:fork-join},
 Remark~\ref{rem:fork-join}; $\kappa_{\rm bind}$ typed, charged once.\\
 Binary-source interface, field switch, unit differences, root checks, root combiner at the
 \texttt{wide-c-v1} parameters & \textbf{proved} & Lemmas~\ref{lem:compare}--\ref{thm:root-combiner};
