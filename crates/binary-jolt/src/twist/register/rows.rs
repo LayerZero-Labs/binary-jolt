@@ -132,13 +132,13 @@ impl<const NT: usize, const NQ: usize> RowsLevel<'_, NT, NQ> {
     }
 
     /// Walk the block pair m (rows 2m, 2m+1 of this level, `walk` at its first cycle and advanced
-    /// past it) and call `visit(ra, in_h, col, ve, vo)` for every cell it touches: its ra per half
+    /// past it) and call `visit(acc, ra, in_h, col, ve, vo)` for every cell it touches: its ra per half
     /// (set for the halves of `in_h` that hold the cell) and its even and odd values. A cell's even
     /// value is fold(start) + its even write terms, its odd value fold(start) + the sum of the even
     /// writes' fold(inc) + its odd write terms; a cell absent from a half has ra = 0 there and the
     /// same formula gives its constant value.
     #[inline(always)]
-    fn pair_cells(&self, walk: &mut Walk<NQ>, m: usize, mut visit: impl FnMut(&HalfRa<NT>, [CellSet; 2], usize, &[K; NQ], &[K; NQ])) {
+    fn pair_cells<A>(&self, walk: &mut Walk<NQ>, m: usize, acc: &mut A, visit: impl Fn(&mut A, &HalfRa<NT>, [CellSet; 2], usize, &[K; NQ], &[K; NQ])) {
         let (b, tr, mf) = (self.block, self.src.trace, self.src.mf);
         // Per cell and half: ra and write terms, set on first use (masks `in_h`, `wr_h`); the sum
         // of the even writes' fold(inc) (set with `wr_h[0]`); the folded word at the block start.
@@ -220,7 +220,7 @@ impl<const NT: usize, const NQ: usize> RowsLevel<'_, NT, NQ> {
                     vo[q] += w1[q];
                 }
             }
-            visit(&ra, in_h, col, &ve, &vo);
+            visit(acc, &ra, in_h, col, &ve, &vo);
         }
     }
 
@@ -335,7 +335,7 @@ impl PairSum {
 #[inline(always)]
 fn products<const NT: usize, const NQ: usize, const S1: bool>(
     s: &mut [[PairSum; 3]; NT],
-    terms: &[(usize, usize, usize); NT],
+    qs: &[usize; NT],
     ra: &HalfRa<NT>,
     in_h: [CellSet; 2],
     col: usize,
@@ -346,7 +346,7 @@ fn products<const NT: usize, const NQ: usize, const S1: bool>(
     // SAFETY: ra[h][col] is set exactly when cell `col` is in in_h[h].
     let (re, ro) = unsafe { (ie.then(|| ra[0][col].assume_init_ref()), io.then(|| ra[1][col].assume_init_ref())) };
     for t in 0..NT {
-        let q = terms[t].2;
+        let q = qs[t];
         let vs = ve[q] + vo[q];
         match (re, ro) {
             (Some(re), Some(ro)) => {
@@ -562,6 +562,7 @@ impl<const NT: usize, const NQ: usize> RowsLevel<'_, NT, NQ> {
         if b == 1 {
             return self.message_cycles::<S1>(terms, e);
         }
+        let qs: [usize; NT] = std::array::from_fn(|t| terms[t].2);
         #[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
         if NT <= 4 {
             return self.message_impl4::<S1, 1>(terms, e);
@@ -574,7 +575,7 @@ impl<const NT: usize, const NQ: usize> RowsLevel<'_, NT, NQ> {
                 let mut g = [[zero(); 3]; NT];
                 for m in lo..hi {
                     let mut s = [[PairSum::default(); 3]; NT];
-                    self.pair_cells(&mut walk, m, |ra, in_h, col, ve, vo| products::<NT, NQ, S1>(&mut s, terms, ra, in_h, col, ve, vo));
+                    self.pair_cells(&mut walk, m, &mut s, |s, ra, in_h, col, ve, vo| products::<NT, NQ, S1>(s, &qs, ra, in_h, col, ve, vo));
                     for t in 0..NT {
                         let w = e[terms[t].0][m];
                         for x in 0..3 {
@@ -604,7 +605,7 @@ impl<const NT: usize, const NQ: usize> RowsLevel<'_, NT, NQ> {
                 let mut g4 = [[Wide4::zero(); LG]; 3];
                 for m in lo..hi {
                     let mut s = [[Wide4::zero(); LG]; 3];
-                    self.pair_cells(&mut walk, m, |ra, in_h, col, ve, vo| products4::<NT, NQ, S1, LG>(&mut s, &qs, ra, in_h, col, ve, vo));
+                    self.pair_cells(&mut walk, m, &mut s, |s, ra, in_h, col, ve, vo| products4::<NT, NQ, S1, LG>(s, &qs, ra, in_h, col, ve, vo));
                     for g in 0..LG {
                         let w = Mul4::of(lanes::<NT>(g, |t| e[terms[t].0][m]));
                         for x in 0..3 {
