@@ -150,6 +150,10 @@ jobs:
         run: cargo test --locked --features binary,solinas,prover-grinding,test-utils
       - name: cargo test (every feature)
         run: cargo test --locked --all-features
+      # The fuzz targets are their own workspace with their own lockfile; building them needs the nightly fuzz
+      # toolchain, so only the lockfile's agreement with the manifests is checked here.
+      - name: fuzz workspace lockfile is current
+        run: cargo metadata --locked --manifest-path fuzz/Cargo.toml --format-version 1 > /dev/null
 
   doc-guardrails:
     name: Doc guardrails
