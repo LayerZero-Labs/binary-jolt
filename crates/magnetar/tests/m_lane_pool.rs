@@ -1,5 +1,6 @@
-//! The M lane's pool honours `MAGNETAR_M_LANE_THREADS` (specs/binary-jolt/jolt/J13-fs.md J13.2; `runtime::workers`).
-//! A binary of its own: the variable is read once, when the pool is first built.
+//! The lanes' pool honours `MAGNETAR_M_LANE_THREADS` (specs/binary-jolt/jolt/J13-fs.md J13.2; `runtime::workers`):
+//! the M lane and the Trees M lane both run on it. A binary of its own: the variable is read once, when the pool is
+//! first built.
 
 use magnetar::runtime::workers;
 

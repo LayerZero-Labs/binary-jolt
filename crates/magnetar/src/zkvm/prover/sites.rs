@@ -24,10 +24,12 @@
 //! takes the announcement at the next draw, and a draw without one is over K. A rejection redraw of the codec
 //! (probability below 2^-96 per element) is a draw of its own and would show as one the ledger does not list.
 //!
-//! With an M table the frontend draws on two transcript instances (J13.1): the main transcript, and the M lane (the M
-//! block and its digest δ_M), seeded by the main transcript's σ_M. Each site names its instance ([`Transcript`]); the
+//! With an M table the frontend draws on three transcript instances (J13.1): the main transcript, the M lane (the M
+//! block and its digest δ_M), seeded by the main transcript's σ_M, and the Trees M lane (Trees M, the pair table's tree
+//! and its digest δ_TM), seeded by the main transcript's σ_TM. Each site names its instance ([`Transcript`]); the
 //! comparison and the run check take one instance's draws against that instance's sites ([`Case::sites_of`]), so a run
-//! never crosses instances. The data's runs are indexed globally: the main instance's first, then the lane's.
+//! never crosses instances. The data's runs are indexed globally: the main instance's first, then the M lane's, then
+//! the Trees M lane's.
 
 use serde::Deserialize;
 
@@ -53,11 +55,15 @@ pub enum Transcript {
     /// the main transcript receives before DL-B.
     #[serde(rename = "m lane")]
     MLane,
+    /// The Trees M lane: Trees M and the pair table's tree on an instance of their own, seeded by σ_TM after DL-B,
+    /// ending with δ_TM, which the main transcript receives before Mosaic's α.
+    #[serde(rename = "trees m lane")]
+    TreesMLane,
 }
 
 impl Transcript {
     /// The instances in the order of the data's runs.
-    pub const ALL: [Transcript; 2] = [Transcript::Main, Transcript::MLane];
+    pub const ALL: [Transcript; 3] = [Transcript::Main, Transcript::MLane, Transcript::TreesMLane];
 }
 
 /// p of F_p (fpcheck's field).
@@ -82,8 +88,9 @@ pub struct Site {
     /// The instance the site is drawn on.
     #[serde(default)]
     pub transcript: Transcript,
-    /// The words received before the site's first draw, where the ledger fixes them for a site that is not a round:
-    /// 4 on DL-B's first γ with an M lane (δ_M, the join). [`compare`] checks them exactly.
+    /// The words received before the site's first draw, where the ledger fixes them for a site that is not a round,
+    /// with an M table: 4 on DL-B's first γ (δ_M, the M lane's join) and w_f + 4 on Mosaic's α (the Shout tree's w_f
+    /// leaf values, then δ_TM, the Trees M lane's join). [`compare`] checks them exactly.
     #[serde(default)]
     pub message_words: Option<usize>,
     /// The runs of the site's first and last draws (indices into [`Case::runs`]).
@@ -141,7 +148,7 @@ pub struct Case {
     pub run_count: usize,
     /// Every site in serial stage order, each with its instance.
     pub sites: Vec<Site>,
-    /// The runs, the main instance's first, then the M lane's.
+    /// The runs, the main instance's first, then the M lane's, then the Trees M lane's.
     pub runs: Vec<Run>,
 }
 
@@ -180,6 +187,11 @@ impl Case {
     /// Whether the case has an M lane: a site drawn on it.
     pub fn has_m_lane(&self) -> bool {
         self.sites.iter().any(|s| s.transcript == Transcript::MLane)
+    }
+
+    /// Whether the case has a Trees M lane: a site drawn on it.
+    pub fn has_trees_m_lane(&self) -> bool {
+        self.sites.iter().any(|s| s.transcript == Transcript::TreesMLane)
     }
 
     /// The contiguous sites of the stages whose name starts with `stage` (e.g. "5.6 register Twist", "Trees B").

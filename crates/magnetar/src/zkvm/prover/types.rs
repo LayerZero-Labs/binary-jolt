@@ -15,6 +15,7 @@ pub struct PairWitness<'a> {
     pub planes: &'a Planes,
 }
 use crate::protocol::{Claim, EqAddrClaim, Error, Poly, Result, Segment, K};
+use crate::subprotocols::tree::WeightedAddrClaim;
 use crate::zkvm::statement::JoltStatement;
 use crate::zkvm::witness::Planes;
 
@@ -86,7 +87,7 @@ pub mod tag {
     pub const TREES_A: &str = "trees_a";
     /// DL-A (stage 12).
     pub const DL_A: &str = "dl_a";
-    /// DL-B with the M Router's t phase, Trees M and the pair table's tree (stage 13).
+    /// DL-B with the M Router's t phase, Trees M and the pair table's tree (stage 13; the trees on the Trees M lane).
     pub const DL_B: &str = "dl_b";
     /// The register Twist (stage 14).
     pub const REGISTER: &str = "register";
@@ -105,6 +106,14 @@ pub mod tag {
 /// is in **production order**). Each stage takes the claims of the segments it owns from the pool and pushes what it
 /// produces, tagged with its name, so a stage's merge never edits the orchestrator, and the census can compare each
 /// list with the Jolt claim manifest (`super::circuit::ClaimManifest`).
+/// Trees M's input, left by DL-B with an M table for the Trees M lane's fork: the M Router's weighted address claim on
+/// the single table and, with design C, the pair table's. Both are fixed on the main transcript before σ_TM.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TreesMInput {
+    pub addr: WeightedAddrClaim,
+    pub pair_addr: Option<WeightedAddrClaim>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Pool {
     /// Claims on G's committed components, for Mosaic, with their producing stage.
@@ -115,6 +124,8 @@ pub struct Pool {
     addr: Vec<(&'static str, EqAddrClaim)>,
     /// Claims on the precommitted slots.
     slots: SlotClaims,
+    /// Trees M's input from DL-B until the Trees M lane's fork takes it.
+    trees_m: Option<TreesMInput>,
 }
 
 impl Pool {
@@ -131,18 +142,21 @@ impl Pool {
         self.slots.trusted.extend(out.slots.trusted);
     }
 
-    /// Inserts the M lane's pool (J13.2: the M block on a transcript instance of its own, run beside the main chain)
-    /// where the serial stage order puts its claims: the lane's committed and virtual claims, each list in its order,
-    /// before the first entry of the same list whose producer comes after `stage` in [`tag::ORDER`]. The result is,
-    /// entry for entry, the pool of the inline schedule, whose lane pushes straight into this pool: every list is in
-    /// production order, [`Pool::take`] keeps the survivors in order, and no stage between the fork and the join takes
-    /// a claim of the lane's segments. Rejects a lane with address or slot claims (the M block makes none) or with a
-    /// claim of another producer than `stage`.
+    /// Inserts a lane's pool (J13.2: the M block, or Trees M and the pair table's tree, on a transcript instance of
+    /// its own, run beside the main chain) where the serial stage order puts its claims: the lane's committed and
+    /// virtual claims, each list in its order, before the first entry of the same list whose producer comes after
+    /// `stage` in [`tag::ORDER`]. The result is, entry for entry, the pool of the inline schedule, whose lane pushes
+    /// straight into this pool: every list is in production order, [`Pool::take`] keeps the survivors in order, and no
+    /// stage between the fork and the join takes a claim of the lane's segments. Rejects a lane with address or slot
+    /// claims (neither lane makes any), with a pending Trees M input, or with a claim of another producer than `stage`.
     pub fn splice(&mut self, stage: &'static str, lane: Pool) -> Result<()> {
         let rank = |t: &str| tag::ORDER.iter().position(|&o| o == t);
         let at = rank(stage).ok_or(Error::Reject("a lane spliced at an unknown stage"))?;
         if !lane.addr.is_empty() || lane.slots != SlotClaims::default() {
             return Err(Error::Reject("a lane with address or slot claims"));
+        }
+        if lane.trees_m.is_some() {
+            return Err(Error::Reject("a lane with a pending Trees M input"));
         }
         if lane.committed.iter().chain(&lane.virt).any(|(t, _)| *t != stage) {
             return Err(Error::Reject("a lane claim of another producer"));
@@ -154,6 +168,16 @@ impl Pool {
         insert(&mut self.committed, lane.committed);
         insert(&mut self.virt, lane.virt);
         Ok(())
+    }
+
+    /// Leaves Trees M's input for the Trees M lane's fork (DL-B with an M table).
+    pub fn set_trees_m(&mut self, input: TreesMInput) {
+        self.trees_m = Some(input);
+    }
+
+    /// Takes Trees M's input at the Trees M lane's fork; a rejection when DL-B left none.
+    pub fn take_trees_m(&mut self) -> Result<TreesMInput> {
+        self.trees_m.take().ok_or(Error::Reject("no Trees M input at the Trees M lane's fork"))
     }
 
     /// Removes and returns every virtual claim on one of `segs`, in production order, with its producer.
@@ -200,10 +224,14 @@ impl Pool {
         &self.virt
     }
 
-    /// Mosaic's input: the committed claims and the slot claims; rejects if a virtual or an address claim is left.
+    /// Mosaic's input: the committed claims and the slot claims; rejects if a virtual or an address claim, or Trees M's
+    /// input, is left.
     pub fn into_mosaic(self) -> Result<(Vec<(&'static str, Claim)>, SlotClaims)> {
         if !self.virt.is_empty() || !self.addr.is_empty() {
             return Err(Error::Reject("unrouted claims before Mosaic"));
+        }
+        if self.trees_m.is_some() {
+            return Err(Error::Reject("Trees M's input left before Mosaic"));
         }
         Ok((self.committed, self.slots))
     }
@@ -322,6 +350,27 @@ mod tests {
         assert_eq!(producers, [tag::SPARTAN, tag::SPARTAN, tag::ROUTERS, tag::MBLOCK, tag::MBLOCK, tag::MBLOCK, tag::RAM, tag::DL_A]);
         let committed: Vec<u128> = serial.committed().iter().map(|(_, c)| c.point[0].to_raw()).collect();
         assert_eq!(committed, [1, 5, 40, 43, 9, 10, 13]);
+    }
+
+    /// Trees M's input is taken once; a pool that still holds it reaches neither Mosaic nor a splice as a lane's.
+    #[test]
+    fn trees_m_input_is_taken_once() {
+        let addr = WeightedAddrClaim {
+            bits: vec![0, 1],
+            rho: vec![K::from_raw(1)],
+            weight: crate::subprotocols::tree::RootWeight { terms: vec![], constant: K::from_raw(3) },
+            n: 2,
+            value: K::from_raw(2),
+        };
+        let input = TreesMInput { addr, pair_addr: None };
+        let mut pool = Pool::default();
+        pool.push(tag::DL_B, out(vec![committed(Component::Rest0, 1)]));
+        pool.set_trees_m(input.clone());
+        assert_eq!(pool.clone().into_mosaic().err(), Some(Error::Reject("Trees M's input left before Mosaic")));
+        assert_eq!(Pool::default().splice(tag::DL_B, pool.clone()).err(), Some(Error::Reject("a lane with a pending Trees M input")));
+        assert_eq!(pool.take_trees_m(), Ok(input));
+        assert!(pool.take_trees_m().is_err());
+        assert!(pool.into_mosaic().is_ok());
     }
 
     /// A lane with an address or a slot claim, a claim of another producer, or an unknown stage is refused; a lane

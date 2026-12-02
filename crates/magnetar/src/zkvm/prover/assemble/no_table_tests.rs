@@ -118,7 +118,7 @@ fn forged_without_m_table(parts: &ProverInputs, cycles: &[CycleJ], mcov: Option<
     let mut tr = jt::prover(&digest);
     frontend::prove(&mut tr, &public, &wit).expect("the honest frontend proves the forged witness");
     let mut v = jt::verifier(&digest, tr.narg());
-    (frontend::verify(&mut v, &public, None).map(|_| ()), violated)
+    (frontend::verify(&mut v, &public, frontend::LaneSections::default()).map(|_| ()), violated)
 }
 
 /// A run with M cycles (muldiv) proved with ℓ = 0 is rejected by the verifier's named checks: with mcov zeroed (the M

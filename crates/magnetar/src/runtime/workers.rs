@@ -30,15 +30,16 @@
 //! Neither pool's workers take the other's jobs. The same rule holds for every site: nothing on a pool waits, outside
 //! rayon, on work queued to that pool (`alongside` waits for its preparations through the scope, which runs them).
 //!
-//! The M lane ([`crate::zkvm::prover::frontend`], specs/binary-jolt/jolt/J13-fs.md J13.2) runs the M block beside the
-//! main chain on a third pool, [`m_lane`] (workers `magnetar-m-lane-N`, [`m_lane_threads`] of them): the frontend
-//! spawns a scoped thread that installs the lane there, and the join blocks one worker of the prover's pool on that
-//! thread. The lane queues no work to the prover's pool, so the rule above holds, with one worker too. Inside the lane
-//! `rayon::current_num_threads()` is the lane's k (its proof-of-work search included, whose least nonce does not depend
-//! on the thread count). The frontend asks for the lane's pool only for a proof with an M table under the concurrent
-//! schedule; when the pool or its thread cannot be had (an unusable `MAGNETAR_M_LANE_THREADS`, the OS refusing a
-//! thread), or the caller is one of the lane's own workers, the lane runs inline on the calling thread, with the same
-//! bytes.
+//! The M lane and the Trees M lane ([`crate::zkvm::prover::frontend`], specs/binary-jolt/jolt/J13-fs.md J13.2) run the
+//! M block, and later Trees M, beside the main chain on a third pool, [`m_lane`] (workers `magnetar-m-lane-N`,
+//! [`m_lane_threads`] of them), which both lanes share: the M lane joins before DL-B and the Trees M lane forks after
+//! it, so they never hold the pool at once. For each, the frontend spawns a scoped thread that installs the lane there,
+//! and the join blocks one worker of the prover's pool on that thread. A lane queues no work to the prover's pool, so
+//! the rule above holds, with one worker too. Inside a lane `rayon::current_num_threads()` is the pool's k (the M
+//! lane's proof-of-work search included, whose least nonce does not depend on the thread count). The frontend asks for
+//! the pool only for a proof with an M table, once per lane under the concurrent schedule; when the pool or its thread
+//! cannot be had (an unusable `MAGNETAR_M_LANE_THREADS`, the OS refusing a thread), or the caller is one of the pool's
+//! own workers, the lane runs inline on the calling thread, with the same bytes.
 
 use std::sync::OnceLock;
 
@@ -66,7 +67,8 @@ pub fn companion() -> &'static rayon::ThreadPool {
     COMPANION.get_or_init(|| build("magnetar-companion"))
 }
 
-/// The M lane's pool, built on first use: [`m_lane_threads`] workers `magnetar-m-lane-N`, unpinned unless
+/// The lanes' pool (the M lane's and the Trees M lane's), built on first use: [`m_lane_threads`] workers
+/// `magnetar-m-lane-N`, unpinned unless
 /// `MAGNETAR_M_LANE_PIN=1` (Linux: each worker's affinity set to the last L3 domains, cut down to the builder's
 /// affinity mask, that hold k CPUs). `None` when it cannot be built (an unusable
 /// `MAGNETAR_M_LANE_THREADS`, or the OS refusing its threads); a failed build is not retried.
@@ -111,7 +113,7 @@ fn lane_threads(knob: Option<&str>, cpus: usize) -> Option<usize> {
     }
 }
 
-/// Test support: how often this thread asked for the M lane's pool (read by the WHIR-built frontend tests).
+/// Test support: how often this thread asked for the lanes' pool (read by the WHIR-built frontend tests).
 #[cfg(all(test, feature = "pcs-whir"))]
 pub(crate) mod requests {
     use std::cell::Cell;
@@ -124,7 +126,7 @@ pub(crate) mod requests {
         ASKED.with(|n| n.set(n.get() + 1));
     }
 
-    /// The requests for the M lane's pool on this thread so far.
+    /// The requests for the lanes' pool on this thread so far.
     pub(crate) fn count() -> usize {
         ASKED.with(Cell::get)
     }

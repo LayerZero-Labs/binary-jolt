@@ -230,8 +230,9 @@ fn every_squeeze_run_is_re_formed_and_within_target() {
 /// J13.1–J13.3's M lane in the data: a case has one exactly when it has an M table; then σ_M is the main instance's
 /// first site (loss 0, not fresh, 4 elements), the lane holds exactly the M block's sites at their serial place
 /// (between the load Router and the store), then δ_M (loss 0, 4 elements, fresh exactly after the row merge's final
-/// values), and DL-B's first γ, fresh, is the one site that fixes the words before it: δ_M's 4. Without an M table
-/// every site and run is on the main instance and none fixes its words.
+/// values), and DL-B's first γ, fresh, is the first of the two sites that fix the words before them: δ_M's 4 (the
+/// other is Mosaic's α, after the Trees M lane's join). Without an M table every site and run is on the main instance
+/// and none fixes its words.
 #[test]
 fn the_m_lane_sites_follow_j13_3() {
     let m_block = ["M-Spartan", "M product", "M pairs", "DL-M1", "DL-M2", "M16 single-table row merge"];
@@ -262,11 +263,82 @@ fn the_m_lane_sites_follow_j13_3() {
         assert_eq!(digest.fresh, merged, "{what}: δ_M follows a message exactly after the row merge");
         let dl_b = c.sites.iter().find(|s| s.stage.starts_with("DL-B")).unwrap();
         assert!(dl_b.role.starts_with("gamma") && dl_b.fresh && dl_b.transcript == Transcript::Main, "{what}: DL-B's first γ follows δ_M");
-        assert_eq!(worded.len(), 1, "{what}: one site fixes its words");
+        assert_eq!(worded.len(), 2, "{what}: two sites fix their words");
         assert!(std::ptr::eq(worded[0], dl_b) && dl_b.message_words == Some(4), "{what}: δ_M's 4 words before DL-B's γ");
     }
     assert!(lanes > 0);
     eprintln!("J4l: {lanes} census cases with an M lane");
+}
+
+/// J13.1–J13.3's Trees M lane in the data: a case has one exactly when it has an M table; then σ_TM is the main
+/// instance's site right after DL-B's last (loss 0, 4 elements, no grinding, fresh exactly with a pair table, whose e_p
+/// is received after DL-B's last κ), the lane holds exactly the Trees M sites (Trees M, and the pair table's tree with
+/// a pair table) in their serial order, then δ_TM (loss 0, 4 elements, fresh: after the last tree's leaf values);
+/// the trees' first γ opens the lane, not fresh; the register Twist's γ follows σ_TM on the main instance, not fresh;
+/// and the two sites that fix their words are DL-B's first γ (δ_M's 4) and Mosaic's α (the Shout tree's w_f leaf
+/// values, then δ_TM's 4). Every run stays within its instance. Without a pair table the fork label separates two
+/// physical addresses, which the census's runs (formed without labels) group into one: κ_4 alone, and σ_TM with
+/// register's γ; each is within 2^-128 per query at its own gate, as the ledger's grid states for every configuration.
+/// Without an M table no site is on the lane.
+#[test]
+fn the_trees_m_lane_sites_follow_j13_3() {
+    let (mut lanes, mut paired) = (0, 0);
+    for c in &data().census.cases {
+        let what = format!("{} n = {} P = {} l = {} l' = {}", c.shape, c.n, c.ops, c.l, c.lp);
+        assert_eq!(c.has_trees_m_lane(), c.l != 0, "{what}: a Trees M lane exactly with an M table");
+        let trees = |s: &Site| s.stage == "Trees M" || s.stage == "Trees M pair";
+        if !c.has_trees_m_lane() {
+            assert!(c.sites.iter().all(|s| !s.stage.starts_with("Trees M lane") && !trees(s)), "{what}: no Trees M site without an M table");
+            continue;
+        }
+        lanes += 1;
+        let fork_at = c.sites.iter().position(|s| (s.stage.as_str(), s.role.as_str()) == ("Trees M lane fork", "sigma_TM (4)")).expect("the fork");
+        let fork = &c.sites[fork_at];
+        assert!(c.sites[fork_at - 1].stage.starts_with("DL-B") && !c.sites[fork_at + 1].stage.starts_with("DL-B"), "{what}: σ_TM right after DL-B's last site");
+        assert!(c.sites[..fork_at].iter().filter(|s| s.stage.starts_with("DL-B")).count() > 0 && c.sites[fork_at + 1..].iter().all(|s| !s.stage.starts_with("DL-B")), "{what}");
+        assert_eq!((fork.elements, fork.multiplicity, fork.loss, fork.grind_bits, fork.transcript), (4, 1, 0, 0, Transcript::Main), "{what}: σ_TM");
+        assert_eq!(fork.fresh, c.lp != 0, "{what}: σ_TM is fresh exactly after e_p (a pair table)");
+        let lane: Vec<usize> = (0..c.sites.len()).filter(|&i| c.sites[i].transcript == Transcript::TreesMLane).collect();
+        let (first, last) = (lane[0], *lane.last().unwrap());
+        assert_eq!((first, last + 1 - first), (fork_at + 1, lane.len()), "{what}: the lane's sites are contiguous, right after the fork");
+        assert!(lane[..lane.len() - 1].iter().all(|&i| trees(&c.sites[i])), "{what}: the lane holds the trees");
+        assert!(c.sites.iter().filter(|s| trees(s)).all(|s| s.transcript == Transcript::TreesMLane), "{what}: every tree site is on the lane");
+        let pair = c.sites.iter().any(|s| s.stage == "Trees M pair");
+        assert_eq!(pair, c.lp != 0, "{what}: the pair table's tree exactly with a pair table");
+        paired += usize::from(pair);
+        let opening = &c.sites[first];
+        assert!(opening.stage == "Trees M" && opening.role.ends_with("batching gamma") && !opening.fresh, "{what}: the trees' first γ opens the lane, not fresh");
+        let digest = &c.sites[last];
+        assert_eq!((digest.stage.as_str(), digest.role.as_str()), ("Trees M lane digest", "delta_TM (4)"), "{what}");
+        assert_eq!((digest.elements, digest.multiplicity, digest.loss, digest.grind_bits, digest.fresh), (4, 1, 0, 0, true), "{what}: δ_TM");
+        let register = &c.sites[last + 1];
+        assert!(register.stage == "5.6 register Twist" && register.role.starts_with("read/write batching gamma"), "{what}: register's γ after the lane");
+        assert_eq!((register.fresh, register.loss, register.grind_bits, register.transcript), (false, 1, 0, Transcript::Main), "{what}: register's γ follows σ_TM");
+        let kappa_4 = &c.sites[fork_at - 1];
+        assert!(kappa_4.role.starts_with("kappa_4") && kappa_4.multiplicity == 1 && fork.multiplicity == 1, "{what}: DL-B's last site is κ_4");
+        if c.lp == 0 {
+            assert!(sites::within_target(kappa_4.loss, kappa_4.grind_bits, kappa_4.field), "{what}: κ_4's address above 2^-128");
+            assert!(sites::within_target(fork.loss + register.loss, fork.grind_bits, register.field), "{what}: the fork address above 2^-128");
+        }
+        let worded: Vec<&Site> = c.sites.iter().filter(|s| s.message_words.is_some()).collect();
+        assert_eq!(worded.len(), 2, "{what}: two sites fix their words");
+        let alpha = worded[1];
+        assert_eq!((alpha.stage.as_str(), alpha.role.as_str(), alpha.transcript, alpha.fresh), ("7.2 Mosaic", "alpha", Transcript::Main, true), "{what}");
+        assert_eq!(alpha.message_words, Some(c.w_f as usize + 4), "{what}: the Shout tree's w_f leaf values, then δ_TM's 4, before Mosaic's α");
+        for (t, _, runs, _) in instances(c) {
+            assert!(runs.iter().all(|r| r.transcript == t), "{what}: {t:?}'s runs");
+        }
+        assert!(c.sites.iter().all(|s| c.runs[s.runs[0]].transcript == s.transcript && c.runs[s.runs[1]].transcript == s.transcript), "{what}: a run never crosses instances");
+    }
+    assert!(lanes > 0 && paired > 0);
+    let grid = &data().ledger["grid"];
+    let pair_free = &grid["trees_m_fork_without_pair_table"];
+    assert!(pair_free["configurations"].as_u64().unwrap() > 0, "the grid's pair-free Trees M forks");
+    for rate in [&pair_free["kappa_4_rate_log2"], &pair_free["fork_address_rate_log2"], &grid["worst_physical_address_rate_log2"]] {
+        assert!(rate.as_f64().unwrap() <= -128.0, "the grid's physical addresses within 2^-128");
+    }
+    assert!(grid["physical_addresses_checked"].as_u64().unwrap() >= grid["runs_checked"].as_u64().unwrap(), "labels only split runs");
+    eprintln!("J4l: {lanes} census cases with a Trees M lane, {paired} of them with the pair table's tree");
 }
 
 /// The run check is per squeeze run: on every run at exactly 2^-128 with grinding, one grinding bit fewer is above the
@@ -344,7 +416,7 @@ enum Fault {
 
 /// Drives `Recorder<Replay>` through one instance's draws as a verifier would: before a fresh draw a round message
 /// (`sites::round_words`: d words over K, d + 1 over F_p), the words the site fixes (`message_words`: δ_M's 4 before
-/// DL-B's γ), or one element before any other fresh draw, and the grinding check when the site grinds; then the
+/// DL-B's γ, the Shout tree's leaf values and δ_TM's 4 before Mosaic's α), or one element before any other fresh draw, and the grinding check when the site grinds; then the
 /// challenges (single draws through `challenge`, others through `challenges`; an F_p site's through the F_p codec,
 /// `challenge_fp` / `challenges_fp`, which announces them; labels between stages).
 fn replay(sites: &[Site], fault: Fault) -> Vec<Draw> {
@@ -450,7 +522,8 @@ fn the_recorder_and_the_comparison_on_a_replay_of_every_case() {
                 rounds += 1;
             }
             assert!(rounds > 0);
-            // The words a site fixes (δ_M's 4 before DL-B's γ): one word more, or one fewer, is reported at that draw.
+            // The words a site fixes (δ_M's 4 before DL-B's γ; w_f + 4 before Mosaic's α): one word more, or one fewer, is
+            // reported at that draw.
             for (k, &(s, _)) in expanded.iter().enumerate().filter(|(_, (s, r))| s.message_words.is_some() && *r == 0) {
                 for delta in [1isize, -1] {
                     let err = sites::compare(&replay(&inst, Fault::RoundWords(k, delta)), &inst).expect_err("other words");
@@ -460,7 +533,7 @@ fn the_recorder_and_the_comparison_on_a_replay_of_every_case() {
             }
         }
     }
-    assert_eq!(fixed, data().census.cases.iter().filter(|c| c.has_m_lane()).count(), "one site fixes its words per lane case");
+    assert_eq!(fixed, 2 * data().census.cases.iter().filter(|c| c.has_m_lane()).count(), "two sites fix their words per lane case");
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -525,6 +598,7 @@ fn live(k: Key) {
     let built = start.elapsed().as_secs_f64();
     let rec = census::record(&parts).unwrap_or_else(|e| panic!("{what}: {e}"));
     assert_eq!(rec.m_lane.is_some(), c.has_m_lane(), "{what}: the recording's M lane");
+    assert_eq!(rec.trees_m_lane.is_some(), c.has_trees_m_lane(), "{what}: the recording's Trees M lane");
     let (mut draws, mut runs) = (0, 0);
     for t in Transcript::ALL {
         let sites = c.sites_of(t);
@@ -537,7 +611,7 @@ fn live(k: Key) {
         draws += got.len();
     }
     assert_eq!(runs, c.run_count, "{what}");
-    // The recording identifies its case: as a pair of instances it matches no other census case except the twin of a
+    // The recording identifies its case: as a triple of instances it matches no other census case except the twin of a
     // case without an M table, which differs from it only in P (J13.2: at ℓ = 0 the sites are P = 0's, P is data).
     for o in data().census.cases.iter().filter(|o| !std::ptr::eq(*o, c)) {
         let twin = c.l == 0
@@ -547,8 +621,9 @@ fn live(k: Key) {
         assert_eq!(matches(&rec, o), twin, "{what}: against {} n = {} P = {} l = {} l' = {} l_g = {}", o.shape, o.n, o.ops, o.l, o.lp, o.l_g);
     }
     eprintln!(
-        "J16: {what}: the live verifier's {draws} draws ({} on the M lane) and {runs} squeeze runs are the census case's (parts {built:.1} s, prove and record {:.1} s)",
+        "J16: {what}: the live verifier's {draws} draws ({} on the M lane, {} on the Trees M lane) and {runs} squeeze runs are the census case's (parts {built:.1} s, prove and record {:.1} s)",
         rec.m_lane.as_ref().map_or(0, |d| d.len()),
+        rec.trees_m_lane.as_ref().map_or(0, |d| d.len()),
         start.elapsed().as_secs_f64() - built
     );
 }

@@ -70,18 +70,23 @@ def rate_log2(loss, gate):
     return None if loss == 0 else math.log2(loss) - K_LOG2 - gate
 
 
-# J13.1: the transcript instances. A site without "transcript" is on the main transcript; the M lane (ledger_jolt.py)
-# is an instance of its own, seeded from the main transcript after the commitment and joined back before DL-B.
-MAIN, M_LANE = "main", "m lane"
+# J13.1: the transcript instances. A site without "transcript" is on the main transcript. The M lane and the Trees M
+# lane (ledger_jolt.py) are instances of their own: the M lane is seeded from the main transcript after the commitment
+# and joined back before DL-B; the Trees M lane is seeded after DL-B and joined back before Mosaic's alpha.
+MAIN, M_LANE, TREES_M_LANE = "main", "m lane", "trees m lane"
+INSTANCES = (MAIN, M_LANE, TREES_M_LANE)
 
 
 def instances(lg):
-    """The expanded sites per transcript instance, main first, then the M lane (if any site is on it)."""
+    """The expanded sites per transcript instance, in the order main, the M lane, the Trees M lane (each lane only if
+    a site is on it)."""
     ex = list(lg.expanded())
-    assert all(s.get("transcript", MAIN) in (MAIN, M_LANE) for s in ex)
+    assert all(s.get("transcript", MAIN) in INSTANCES for s in ex)
     out = [(MAIN, [s for s in ex if s.get("transcript", MAIN) == MAIN])]
-    lane = [s for s in ex if s.get("transcript", MAIN) == M_LANE]
-    return out + ([(M_LANE, lane)] if lane else [])
+    for lane in INSTANCES[1:]:
+        sites = [s for s in ex if s.get("transcript", MAIN) == lane]
+        out += [(lane, sites)] if sites else []
+    return out
 
 
 # BitZ Round 1 (bitz/prime.rs): kappa_0 and its grinding, in the same f64 operations.
@@ -302,14 +307,15 @@ def layout(n, l, lp=0):
     return dict(used_bits=base, n_G=n_g, log_carriers=n_g - 7, crosses=(n_g > n + 8))
 
 
-def runs(lg):
-    """The squeeze runs, per transcript instance (main first, then the M lane): a fresh round, and the first round of
-    an instance, starts a run; a run never crosses instances."""
+def runs(lg, split=None):
+    """The squeeze runs, per transcript instance (main, then the M lane, then the Trees M lane): a fresh round, and the
+    first round of an instance, starts a run; a run never crosses instances. With split, a round for which split is
+    true starts a run as well (a label absorbed right before it: the physical addresses of ledger_jolt.physical_runs)."""
     out = []
     for transcript, ex in instances(lg):
         start = len(out)
         for s in ex:
-            if len(out) > start and not s["fresh"]:
+            if len(out) > start and not s["fresh"] and not (split and split(s)):
                 assert out[-1]["field"] == s["field"], s
                 out[-1]["sites"].append(f'{s["stage"]}: {s["role"]}')
                 out[-1]["loss"] += s["loss"]

@@ -1,7 +1,9 @@
 //! The Jolt definition layers (dl.rs on the Jolt circuit and map): DL-A (the bitwise layer on `and`,
 //! then the broadcast layer on ramaddr, acc_ld, acc_st: 1 + L + 2 claims in production order), DL-B (xa with the `xr`
 //! term, b; with an M table (ℓ ≠ 0) the M Router's t phase and Trees M, as the RV64IMAC protocol's R3), DL-C (7-bit ra1, ra2, wa, mode_guard,
-//! static_cause: 26 claims).
+//! static_cause: 26 claims). With an M table DL-B leaves Trees M's input in the pool ([`TreesMInput`]): the trees run on
+//! the Trees M lane ([`prove_m_trees`], `super::super::frontend`), after DL-B's last site (κ_4, or e_P with a pair
+//! table).
 //!
 //! The layers are the RV64IMAC protocol's (`crate::subprotocols::dl`) on the Jolt circuit: xa's select with the `xr` term (J11.4) is a broadcast
 //! form `dl::layer` reads from the circuit, and the 7-bit addresses and the 15-column mode_guard are its blocks. The
@@ -15,7 +17,7 @@ use crate::zkvm::columns::ColumnMap;
 use crate::subprotocols::mtable::router;
 use crate::protocol::{Claim, Error, Result, Segment};
 use crate::zkvm::prover::circuit::ClaimManifest;
-use crate::zkvm::prover::types::{tag, Claims, Pool, PublicJ, WitnessJ};
+use crate::zkvm::prover::types::{tag, Claims, Pool, PublicJ, TreesMInput, WitnessJ};
 use crate::zkvm::prover::{ProverJ, Side, VerifierJ};
 
 /// DL-A's broadcast segments in kind 1: ramaddr's block, then the two access kinds of J6.3.
@@ -174,7 +176,8 @@ pub fn verify_operands<V: VerifierJ>(tr: &mut V, public: &PublicJ, pool: &mut Po
 }
 
 /// DL-B with an M table (ℓ ≠ 0; rv64m.md M11's R3, bitz.md M16): the M Router's t phase inside DL-B's sumcheck, which also takes
-/// Spartan's mcov claim, then Trees M on its weighted address claim (and the pair table's tree with design C).
+/// Spartan's mcov claim. Its weighted address claims (and the pair table's with design C) stay in the pool as Trees M's
+/// input, for the Trees M lane's fork ([`prove_m_trees`]).
 fn prove_b_router<P: ProverJ>(tr: &mut P, pub_: &PublicJ, wit: &WitnessJ, pool: &mut Pool) -> Result<()> {
     let k = pub_.circuits;
     let cpu = wit.cpu.planes();
@@ -188,8 +191,15 @@ fn prove_b_router<P: ProverJ>(tr: &mut P, pub_: &PublicJ, wit: &WitnessJ, pool: 
     push(pool, tag::DL_B, bc);
     push(pool, tag::DL_B, vec![mr.rest0]);
     push(pool, tag::DL_B, mr.pool);
-    push(pool, tag::DL_B, crate::subprotocols::tree::prove_weighted(tr, wit.m.mplanes, &k.mmap, &mr.addr)?);
-    if let (Some(pa), Some(pw)) = (&mr.pair_addr, wit.m.pair.as_ref()) {
+    pool.set_trees_m(TreesMInput { addr: mr.addr, pair_addr: mr.pair_addr });
+    Ok(())
+}
+
+/// Trees M on the M Router's weighted address claim, then the pair table's tree with design C: their committed claims
+/// into `pool` under `tag::DL_B` (the Trees M lane's, or the main pool in the inline schedule).
+pub fn prove_m_trees<P: ProverJ>(tr: &mut P, pub_: &PublicJ, wit: &WitnessJ, input: &TreesMInput, pool: &mut Pool) -> Result<()> {
+    push(pool, tag::DL_B, crate::subprotocols::tree::prove_weighted(tr, wit.m.mplanes, &pub_.circuits.mmap, &input.addr)?);
+    if let (Some(pa), Some(pw)) = (&input.pair_addr, wit.m.pair.as_ref()) {
         let pmap = ColumnMap::new(&Circuit::pair_table());
         push(pool, tag::DL_B, crate::subprotocols::tree::prove_weighted(tr, pw.planes, &pmap, pa)?);
     }
@@ -213,8 +223,15 @@ fn verify_b_router<V: VerifierJ>(tr: &mut V, pub_: &PublicJ, pool: &mut Pool) ->
     push(pool, tag::DL_B, bc);
     push(pool, tag::DL_B, vec![mr.rest0]);
     push(pool, tag::DL_B, mr.pool);
-    push(pool, tag::DL_B, named_tree(crate::subprotocols::tree::verify_weighted(tr, &k.mmap, &mr.addr), "Trees M: product tree layer")?);
-    if let Some(pa) = &mr.pair_addr {
+    pool.set_trees_m(TreesMInput { addr: mr.addr, pair_addr: mr.pair_addr });
+    Ok(())
+}
+
+/// The verifier's side of [`prove_m_trees`].
+pub fn verify_m_trees<V: VerifierJ>(tr: &mut V, pub_: &PublicJ, input: &TreesMInput, pool: &mut Pool) -> Result<()> {
+    let mmap = &pub_.circuits.mmap;
+    push(pool, tag::DL_B, named_tree(crate::subprotocols::tree::verify_weighted(tr, mmap, &input.addr), "Trees M: product tree layer")?);
+    if let Some(pa) = &input.pair_addr {
         let pmap = ColumnMap::new(&Circuit::pair_table());
         push(pool, tag::DL_B, named_tree(crate::subprotocols::tree::verify_weighted(tr, &pmap, pa), "Trees M pair: product tree layer")?);
     }

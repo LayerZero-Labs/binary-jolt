@@ -498,12 +498,25 @@ pub mod jt {
     /// The main transcript's label before δ_M is sent (the join, after DL-A).
     pub const M_LANE_JOIN: &[u8] = b"magnetar/piop/m-lane/join";
 
-    /// The K elements of σ_M and of δ_M.
+    /// The session tag of the Trees M lane (J13.1): Trees M and the pair table's tree on a transcript instance of their
+    /// own, seeded by σ_TM from the main transcript after DL-B and joined back by its digest δ_TM before Mosaic.
+    pub const TREES_M_LANE_SESSION: [u8; 32] = jolt_transcript::protocol_tag(b"magnetar/piop/trees-m-lane");
+
+    /// The main transcript's label before σ_TM (the fork: right after DL-B's last site, κ_4, or after e_P with a pair
+    /// table).
+    pub const TREES_M_LANE_FORK: &[u8] = b"magnetar/piop/trees-m-lane/fork";
+    /// The Trees M lane's label before δ_TM, after the last tree's leaf values.
+    pub const TREES_M_LANE_DIGEST: &[u8] = b"magnetar/piop/trees-m-lane/digest";
+    /// The main transcript's label before δ_TM is sent (the join, after Shout, before Mosaic's α).
+    pub const TREES_M_LANE_JOIN: &[u8] = b"magnetar/piop/trees-m-lane/join";
+
+    /// The K elements of each lane's seed and digest: σ_M, δ_M, σ_TM, δ_TM.
     pub const M_LANE_ELEMENTS: usize = 4;
 
-    /// σ_M or δ_M as bytes: element i at bytes 16i..16i + 15, little-endian raw coefficients (as in the NARG).
+    /// A lane's seed or digest as bytes: element i at bytes 16i..16i + 15, little-endian raw coefficients (as in the
+    /// NARG). Both lanes encode theirs so.
     pub fn m_lane_bytes(elements: &[K]) -> [u8; 64] {
-        assert_eq!(elements.len(), M_LANE_ELEMENTS, "σ_M and δ_M have four elements");
+        assert_eq!(elements.len(), M_LANE_ELEMENTS, "a lane's seed and digest have four elements");
         let mut out = [0u8; 64];
         for (chunk, x) in out.chunks_exact_mut(16).zip(elements) {
             chunk.copy_from_slice(&x.to_raw().to_le_bytes());
@@ -511,16 +524,36 @@ pub mod jt {
         out
     }
 
-    /// The M lane's prover transcript: [`M_LANE_SESSION`], then σ_M (64 bytes) as the instance, framed once, as
+    /// A lane's prover transcript: its session tag, then its seed (64 bytes) as the instance, framed once, as
     /// [`prover`] frames the statement.
-    pub fn m_lane_prover(seed: &[u8; 64]) -> P<ProverState> {
+    fn lane_prover(session: &[u8; 32], seed: &[u8; 64]) -> P<ProverState> {
         crate::pow::install();
-        P::new(jolt_transcript::prover_transcript::<jolt_transcript::Keccak>(&M_LANE_SESSION, &Unframed(seed)))
+        P::new(jolt_transcript::prover_transcript::<jolt_transcript::Keccak>(session, &Unframed(seed)))
+    }
+
+    /// The verifier's side of [`lane_prover`], over the lane's NARG string.
+    fn lane_verifier<'a>(session: &[u8; 32], seed: &[u8; 64], narg: &'a [u8]) -> V<VerifierState<'a>> {
+        V::new(jolt_transcript::verifier_transcript::<jolt_transcript::Keccak>(session, &Unframed(seed), narg))
+    }
+
+    /// The M lane's prover transcript: [`M_LANE_SESSION`], then σ_M.
+    pub fn m_lane_prover(seed: &[u8; 64]) -> P<ProverState> {
+        lane_prover(&M_LANE_SESSION, seed)
     }
 
     /// The verifier's side of [`m_lane_prover`], over the lane's NARG string.
     pub fn m_lane_verifier<'a>(seed: &[u8; 64], narg: &'a [u8]) -> V<VerifierState<'a>> {
-        V::new(jolt_transcript::verifier_transcript::<jolt_transcript::Keccak>(&M_LANE_SESSION, &Unframed(seed), narg))
+        lane_verifier(&M_LANE_SESSION, seed, narg)
+    }
+
+    /// The Trees M lane's prover transcript: [`TREES_M_LANE_SESSION`], then σ_TM.
+    pub fn trees_m_lane_prover(seed: &[u8; 64]) -> P<ProverState> {
+        lane_prover(&TREES_M_LANE_SESSION, seed)
+    }
+
+    /// The verifier's side of [`trees_m_lane_prover`], over the lane's NARG string.
+    pub fn trees_m_lane_verifier<'a>(seed: &[u8; 64], narg: &'a [u8]) -> V<VerifierState<'a>> {
+        lane_verifier(&TREES_M_LANE_SESSION, seed, narg)
     }
 
     pub type ProverState = jolt_transcript::ProverState<jolt_transcript::Keccak>;
