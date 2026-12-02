@@ -7,6 +7,9 @@ use rayon::prelude::*;
 /// Maximum number of adjacent pairs passed to a producer in one call.
 pub const BLOCK: usize = 128;
 
+/// Default minimum pairs per parallel task of an eq pass.
+pub(crate) const TASK_PAIRS: usize = 1 << 12;
+
 /// inner[i * comps + c] += sum_k lo[i][lo0 + k] vals[k * ni * comps + i * comps + c] over the
 /// block's pairs (vals.len() / (ni * comps) of them): per instance, its components' sums stay in
 /// registers over the block, one reduction each.
@@ -46,7 +49,7 @@ pub struct PassTail<'a> {
 
 /// The blocks of an eq pass over `pairs` pairs (2^(m/2) pairs, m = log2 `pairs`, sharing one high
 /// eq weight) and those of them a pass with tail pairs `tail` skips (holding only tail pairs): the
-/// one rule for [`eq_pass_tail`], [`eq_pass_waves_tail`], the Routers' fused passes and the tables
+/// one rule for [`eq_pass_tail`], [`eq_pass_waves_tail_grain`], the Routers' fused passes and the tables
 /// that leave those pairs unstored (`ProductBatch::messages`, the Routers' cycle rounds). Returns
 /// (pairs per block, the skipped blocks).
 pub(crate) fn pass_blocks(pairs: usize, tail: Option<&std::ops::Range<usize>>) -> (usize, std::ops::Range<usize>) {
@@ -82,19 +85,40 @@ pub fn eq_pass_tail<F>(rests: &[&[K]], comps: usize, pairs: usize, dst: &mut [u1
 where
     F: Fn(usize, &mut [u128], &mut [K]) + Sync,
 {
-    run_pass(rests, comps, pairs, dst, per_pair, tail, BlockOrder::Independent, fill)
+    run_pass(rests, comps, pairs, dst, per_pair, tail, BlockOrder::Independent, TASK_PAIRS, fill)
 }
 
-/// [`eq_pass_tail`] without a table output, its blocks of pairs (the `2^split` pairs sharing one `hi`
-/// weight) run in dependency waves: block h only after block h/2 (wave k holds blocks 2^(k-1) ..
-/// 2^k), so a `fill` that writes the outputs of block h where block h/2 read its inputs (an
-/// in-place fold) never overwrites a value before it is read. The sums are exact field sums, so
-/// they equal `eq_pass_tail`'s in any order.
+/// [`eq_pass_tail`] whose parallel split stops at `min_pairs` pairs (rounded up to whole blocks of 2^(m/2) pairs, at
+/// least one block): a splitting floor, not a task size (the tail's skipped blocks can leave a task fewer active
+/// pairs). The sums do not depend on the partition.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn eq_pass_tail_grain<F>(rests: &[&[K]], comps: usize, pairs: usize, dst: &mut [u128], per_pair: usize, tail: Option<PassTail>, min_pairs: usize, fill: F) -> (Vec<K>, std::ops::Range<usize>)
+where
+    F: Fn(usize, &mut [u128], &mut [K]) + Sync,
+{
+    run_pass(rests, comps, pairs, dst, per_pair, tail, BlockOrder::Independent, min_pairs, fill)
+}
+
+/// [`eq_pass_waves_tail_grain`] at the default splitting floor (`TASK_PAIRS`), which the tests compare with
+/// [`eq_pass_tail`].
+#[cfg(test)]
 pub(crate) fn eq_pass_waves_tail<F>(rests: &[&[K]], comps: usize, pairs: usize, tail: Option<PassTail>, fill: F) -> (Vec<K>, std::ops::Range<usize>)
 where
     F: Fn(usize, &mut [K]) + Sync,
 {
-    run_pass(rests, comps, pairs, &mut [], 0, tail, BlockOrder::Waves, |j, _, values| fill(j, values))
+    run_pass(rests, comps, pairs, &mut [], 0, tail, BlockOrder::Waves, TASK_PAIRS, |j, _, values| fill(j, values))
+}
+
+/// [`eq_pass_tail_grain`] without a table output, its blocks of pairs (the `2^split` pairs sharing one `hi`
+/// weight) run in dependency waves: block h only after block h/2 (wave k holds blocks 2^(k-1) ..
+/// 2^k), so a `fill` that writes the outputs of block h where block h/2 read its inputs (an
+/// in-place fold) never overwrites a value before it is read. The splitting floor applies within each wave (a wave
+/// shorter than the floor is one task). The sums are exact field sums, so they equal `eq_pass_tail`'s in any order.
+pub(crate) fn eq_pass_waves_tail_grain<F>(rests: &[&[K]], comps: usize, pairs: usize, tail: Option<PassTail>, min_pairs: usize, fill: F) -> (Vec<K>, std::ops::Range<usize>)
+where
+    F: Fn(usize, &mut [K]) + Sync,
+{
+    run_pass(rests, comps, pairs, &mut [], 0, tail, BlockOrder::Waves, min_pairs, |j, _, values| fill(j, values))
 }
 
 enum BlockOrder {
@@ -126,6 +150,7 @@ fn run_pass<F>(
     per_pair: usize,
     tail: Option<PassTail>,
     order: BlockOrder,
+    min_pairs: usize,
     fill: F,
 ) -> (Vec<K>, std::ops::Range<usize>)
 where
@@ -164,7 +189,7 @@ where
         }
         state
     };
-    let min_h = (1usize << 12).div_ceil(lo_len).max(1);
+    let min_h = min_pairs.max(1).div_ceil(lo_len).max(1);
     let blocks = pairs / lo_len;
     let mut out = match order {
         BlockOrder::Independent if per_pair > 0 => sum_blocks(dst
@@ -211,6 +236,7 @@ mod tests {
         let pairs = weights[0].len();
         let padding = 35..183;
         let skipped = 64..160;
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(3).build().unwrap();
         for components in [1, 2, 3, 4, 6, 8] {
             let width = rests.len() * components;
             let values = |j: usize, k: usize| {
@@ -221,7 +247,6 @@ mod tests {
                 (0..pairs).fold(zero(), |sum, j| sum + weights[k / components][j] * values(j, k))
             }).collect();
             let constant: Vec<_> = (0..width).map(|k| values(padding.start, k)).collect();
-            let tail = PassTail { pairs: padding.clone(), vals: &constant };
             let fill = |start: usize, out: &mut [K]| {
                 for (j, row) in out.chunks_exact_mut(width).enumerate() {
                     for (k, x) in row.iter_mut().enumerate() {
@@ -229,18 +254,34 @@ mod tests {
                     }
                 }
             };
-            let expected = (expected, skipped.clone());
-            assert_eq!(eq_pass_waves_tail(&rests, components, pairs, Some(tail.clone()), fill), expected);
-            assert_eq!(eq_pass_tail(&rests, components, pairs, &mut [], 0, Some(tail.clone()), |j, _, v| fill(j, v)), expected);
-            let mut written = vec![0; pairs];
-            assert_eq!(eq_pass_tail(&rests, components, pairs, &mut written, 1, Some(tail), |j, dst, v| {
+            let store = |j: usize, dst: &mut [u128], v: &mut [K]| {
                 fill(j, v);
                 for (k, x) in dst.iter_mut().enumerate() {
                     *x = (j + k + 1) as u128;
                 }
-            }), expected);
-            for (j, x) in written.into_iter().enumerate() {
-                assert_eq!(x, if skipped.contains(&j) { 0 } else { (j + 1) as u128 });
+            };
+            // With the padding as a tail (its whole blocks skipped) and without one (every pair filled).
+            for tail in [Some(PassTail { pairs: padding.clone(), vals: &constant }), None] {
+                let skip = if tail.is_some() { skipped.clone() } else { 0..0 };
+                let expected = (expected.clone(), skip.clone());
+                assert_eq!(eq_pass_waves_tail(&rests, components, pairs, tail.clone(), fill), expected);
+                assert_eq!(eq_pass_tail(&rests, components, pairs, &mut [], 0, tail.clone(), |j, _, v| fill(j, v)), expected);
+                let mut written = vec![0; pairs];
+                assert_eq!(eq_pass_tail(&rests, components, pairs, &mut written, 1, tail.clone(), store), expected);
+                for (j, &x) in written.iter().enumerate() {
+                    assert_eq!(x, if skip.contains(&j) { 0 } else { (j + 1) as u128 });
+                }
+                // Any splitting floor gives the same sums, skipped pairs and table: below and at one block (32 pairs),
+                // two and three blocks, the default and the whole pass.
+                pool.install(|| {
+                    for min_pairs in [1, 5, 32, 33, 65, TASK_PAIRS, pairs] {
+                        assert_eq!(eq_pass_waves_tail_grain(&rests, components, pairs, tail.clone(), min_pairs, fill), expected, "waves, floor {min_pairs}");
+                        assert_eq!(eq_pass_tail_grain(&rests, components, pairs, &mut [], 0, tail.clone(), min_pairs, |j, _, v| fill(j, v)), expected, "floor {min_pairs}");
+                        let mut stored = vec![0; pairs];
+                        assert_eq!(eq_pass_tail_grain(&rests, components, pairs, &mut stored, 1, tail.clone(), min_pairs, store), expected, "stored, floor {min_pairs}");
+                        assert_eq!(stored, written, "stored table, floor {min_pairs}");
+                    }
+                });
             }
         }
     }
