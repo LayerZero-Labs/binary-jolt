@@ -35,7 +35,10 @@
 //! spawns a scoped thread that installs the lane there, and the join blocks one worker of the prover's pool on that
 //! thread. The lane queues no work to the prover's pool, so the rule above holds, with one worker too. Inside the lane
 //! `rayon::current_num_threads()` is the lane's k (its proof-of-work search included, whose least nonce does not depend
-//! on the thread count).
+//! on the thread count). The frontend asks for the lane's pool only for a proof with an M table under the concurrent
+//! schedule; when the pool or its thread cannot be had (an unusable `MAGNETAR_M_LANE_THREADS`, the OS refusing a
+//! thread), or the caller is one of the lane's own workers, the lane runs inline on the calling thread, with the same
+//! bytes.
 
 use std::sync::OnceLock;
 
@@ -64,46 +67,90 @@ pub fn companion() -> &'static rayon::ThreadPool {
 }
 
 /// The M lane's pool, built on first use: [`m_lane_threads`] workers `magnetar-m-lane-N`, unpinned unless
-/// `MAGNETAR_M_LANE_PIN=1` (Linux: each worker's affinity set to the last whole L3 domains that hold k CPUs).
-pub fn m_lane() -> &'static rayon::ThreadPool {
-    static LANE: OnceLock<rayon::ThreadPool> = OnceLock::new();
+/// `MAGNETAR_M_LANE_PIN=1` (Linux: each worker's affinity set to the last L3 domains, cut down to the builder's
+/// affinity mask, that hold k CPUs). `None` when it cannot be built (an unusable
+/// `MAGNETAR_M_LANE_THREADS`, or the OS refusing its threads); a failed build is not retried.
+pub fn m_lane() -> Option<&'static rayon::ThreadPool> {
+    static LANE: OnceLock<Option<rayon::ThreadPool>> = OnceLock::new();
+    #[cfg(all(test, feature = "pcs-whir"))]
+    requests::record();
     LANE.get_or_init(|| {
-        let k = m_lane_threads();
+        let k = m_lane_threads()?;
         let lane = builder("magnetar-m-lane").num_threads(k);
         let lane = match pinned_cpus(k) {
-            Some(cpus) => lane.start_handler(move |_| affinity::pin(&cpus)),
+            Some(cpus) => lane.start_handler(move |_| {
+                if let Err(e) = affinity::pin(&cpus) {
+                    pin_note(&format!("sched_setaffinity failed ({e}): that worker runs unpinned"));
+                }
+            }),
             None => lane,
         };
-        lane.build().expect("the M lane's pool")
+        lane.build().ok()
     })
+    .as_ref()
 }
 
 /// The M lane's worker count k: `MAGNETAR_M_LANE_THREADS` when set, else ⌊N/4⌋ with N the logical CPUs, at least 4
-/// (24 on 96 vCPUs: the best mean of the lane's thread sweep, unpinned). Panics on a value that is not a positive
-/// integer.
-pub fn m_lane_threads() -> usize {
+/// (24 on 96 vCPUs: the best mean of the lane's thread sweep, unpinned). `None` for a value that is not a positive
+/// integer (with a note on stderr the first time).
+pub fn m_lane_threads() -> Option<usize> {
     let cpus = std::thread::available_parallelism().map_or(1, |n| n.get());
-    lane_threads(std::env::var("MAGNETAR_M_LANE_THREADS").ok().as_deref(), cpus)
+    let knob = std::env::var("MAGNETAR_M_LANE_THREADS").ok();
+    let k = lane_threads(knob.as_deref(), cpus);
+    if let (Some(knob), None) = (&knob, k) {
+        static NOTED: std::sync::Once = std::sync::Once::new();
+        NOTED.call_once(|| eprintln!("MAGNETAR_M_LANE_THREADS={knob:?} is not a positive integer: the M lane runs inline"));
+    }
+    k
 }
 
-fn lane_threads(knob: Option<&str>, cpus: usize) -> usize {
+fn lane_threads(knob: Option<&str>, cpus: usize) -> Option<usize> {
     match knob {
-        Some(v) => v.trim().parse::<usize>().ok().filter(|&k| k > 0).expect("MAGNETAR_M_LANE_THREADS: a positive integer"),
-        None => (cpus / 4).max(4),
+        Some(v) => v.trim().parse::<usize>().ok().filter(|&k| k > 0),
+        None => Some((cpus / 4).max(4)),
     }
 }
 
-/// The CPUs the lane's workers are pinned to: none unless `MAGNETAR_M_LANE_PIN=1`, and none off Linux or when the L3
-/// domains cannot be read.
+/// Test support: how often this thread asked for the M lane's pool (read by the WHIR-built frontend tests).
+#[cfg(all(test, feature = "pcs-whir"))]
+pub(crate) mod requests {
+    use std::cell::Cell;
+
+    thread_local! {
+        static ASKED: Cell<usize> = const { Cell::new(0) };
+    }
+
+    pub(crate) fn record() {
+        ASKED.with(|n| n.set(n.get() + 1));
+    }
+
+    /// The requests for the M lane's pool on this thread so far.
+    pub(crate) fn count() -> usize {
+        ASKED.with(Cell::get)
+    }
+}
+
+/// The CPUs the lane's workers are pinned to: none unless `MAGNETAR_M_LANE_PIN=1`. With it, the last L3 domains, each
+/// cut down to the calling thread's affinity mask (`sched_getaffinity`), that together hold at least k CPUs, so the
+/// workers stay inside a mask set by `taskset` or a cpuset. None, with a note on stderr, off Linux, when a call fails
+/// or a domain cannot be read, or when the mask holds fewer than k CPUs.
 fn pinned_cpus(k: usize) -> Option<Vec<usize>> {
     if std::env::var("MAGNETAR_M_LANE_PIN").ok().as_deref() != Some("1") {
         return None;
     }
-    affinity::last_l3_domains(k)
+    affinity::last_l3_domains(k).inspect_err(|why| pin_note(&format!("{why}: the M lane runs unpinned"))).ok()
+}
+
+/// Writes `MAGNETAR_M_LANE_PIN=1: {note}` on stderr, the first time pinning does not happen.
+fn pin_note(note: &str) {
+    static NOTED: std::sync::Once = std::sync::Once::new();
+    NOTED.call_once(|| eprintln!("MAGNETAR_M_LANE_PIN=1: {note}"));
 }
 
 #[cfg(target_os = "linux")]
 mod affinity {
+    use std::io;
+
     /// A CPU list as sysfs writes it ("0-15,48-63").
     pub(super) fn parse_list(s: &str) -> Option<Vec<usize>> {
         let mut out = Vec::new();
@@ -116,19 +163,42 @@ mod affinity {
         Some(out)
     }
 
-    /// The L3 domains (`cpuN/cache/index3/shared_cpu_list`), ordered by first CPU, and the last of them that together
-    /// hold at least `k` CPUs.
-    pub(super) fn last_l3_domains(k: usize) -> Option<Vec<usize>> {
-        let cpus = std::thread::available_parallelism().ok()?.get();
-        let mut domains: Vec<Vec<usize>> = Vec::new();
-        for cpu in 0..cpus {
-            let path = format!("/sys/devices/system/cpu/cpu{cpu}/cache/index3/shared_cpu_list");
-            let list = parse_list(&std::fs::read_to_string(path).ok()?)?;
-            if !domains.contains(&list) {
-                domains.push(list);
+    /// The CPUs in the calling thread's affinity mask, ascending.
+    pub(super) fn allowed() -> io::Result<Vec<usize>> {
+        // SAFETY: a zeroed cpu_set_t is the empty set; sched_getaffinity(0, ..) writes the calling thread's mask into
+        // it, within the size given, and CPU_ISSET reads it for CPUs below CPU_SETSIZE.
+        unsafe {
+            let mut set: libc::cpu_set_t = std::mem::zeroed();
+            if libc::sched_getaffinity(0, std::mem::size_of::<libc::cpu_set_t>(), &mut set) != 0 {
+                return Err(io::Error::last_os_error());
             }
+            Ok((0..libc::CPU_SETSIZE as usize).filter(|&c| libc::CPU_ISSET(c, &set)).collect())
         }
-        domains.sort_by_key(|d| d.first().copied());
+    }
+
+    /// The last L3 domains (`cpuN/cache/index3/shared_cpu_list` of the CPUs in the calling thread's affinity mask),
+    /// cut down to that mask, that hold at least `k` CPUs; an error says why there are none.
+    pub(super) fn last_l3_domains(k: usize) -> Result<Vec<usize>, String> {
+        let allowed = allowed().map_err(|e| format!("sched_getaffinity failed ({e})"))?;
+        let mut domains = Vec::new();
+        for cpu in &allowed {
+            let path = format!("/sys/devices/system/cpu/cpu{cpu}/cache/index3/shared_cpu_list");
+            let list = std::fs::read_to_string(&path).ok().and_then(|s| parse_list(&s));
+            domains.push(list.ok_or_else(|| format!("{path} cannot be read"))?);
+        }
+        choose(domains, &allowed, k)
+    }
+
+    /// The last of `domains` (ordered by first CPU, duplicates dropped), each cut down to `allowed`, that together hold
+    /// at least `k` CPUs, ascending; an error when `allowed` holds fewer than `k` of the domains' CPUs.
+    pub(super) fn choose(mut domains: Vec<Vec<usize>>, allowed: &[usize], k: usize) -> Result<Vec<usize>, String> {
+        domains.sort_unstable();
+        domains.dedup();
+        for d in &mut domains {
+            d.retain(|c| allowed.contains(c));
+        }
+        domains.retain(|d| !d.is_empty());
+        domains.sort_unstable_by_key(|d| d[0]);
         let mut out = Vec::new();
         for d in domains.iter().rev() {
             if out.len() >= k {
@@ -136,11 +206,15 @@ mod affinity {
             }
             out.extend(d);
         }
-        (!out.is_empty()).then_some(out)
+        if out.len() < k {
+            return Err(format!("the affinity mask holds {} CPUs, fewer than the lane's {k} workers", out.len()));
+        }
+        out.sort_unstable();
+        Ok(out)
     }
 
     /// Sets the calling thread's affinity to `cpus`.
-    pub(super) fn pin(cpus: &[usize]) {
+    pub(super) fn pin(cpus: &[usize]) -> io::Result<()> {
         // SAFETY: a zeroed cpu_set_t is the empty set; CPU_SET writes within it for CPUs below CPU_SETSIZE, and
         // sched_setaffinity(0, ..) reads the set for the calling thread only.
         unsafe {
@@ -148,19 +222,25 @@ mod affinity {
             for &c in cpus.iter().filter(|&&c| c < libc::CPU_SETSIZE as usize) {
                 libc::CPU_SET(c, &mut set);
             }
-            libc::sched_setaffinity(0, std::mem::size_of::<libc::cpu_set_t>(), &set);
+            if libc::sched_setaffinity(0, std::mem::size_of::<libc::cpu_set_t>(), &set) != 0 {
+                return Err(io::Error::last_os_error());
+            }
         }
+        Ok(())
     }
 }
 
 #[cfg(not(target_os = "linux"))]
 mod affinity {
     /// No L3 domains to pin to off Linux.
-    pub(super) fn last_l3_domains(_k: usize) -> Option<Vec<usize>> {
-        None
+    pub(super) fn last_l3_domains(_k: usize) -> Result<Vec<usize>, String> {
+        Err("pinning needs Linux".to_string())
     }
 
-    pub(super) fn pin(_cpus: &[usize]) {}
+    /// Nothing is pinned off Linux.
+    pub(super) fn pin(_cpus: &[usize]) -> std::io::Result<()> {
+        Err(std::io::ErrorKind::Unsupported.into())
+    }
 }
 
 /// Runs `f` on the prover's pool: every rayon call inside it (the backends' included) uses the pool's workers. On one
@@ -228,25 +308,26 @@ pub(crate) mod pins {
 mod tests {
     use super::*;
 
-    /// The lane's k: `MAGNETAR_M_LANE_THREADS` when set, else ⌊N/4⌋, at least 4.
+    /// The lane's k: `MAGNETAR_M_LANE_THREADS` when set, else ⌊N/4⌋, at least 4; none for an unusable value.
     #[test]
     fn lane_thread_rule() {
-        assert_eq!(lane_threads(None, 96), 24);
-        assert_eq!(lane_threads(None, 20), 5);
-        assert_eq!(lane_threads(None, 8), 4);
-        assert_eq!(lane_threads(None, 1), 4);
-        assert_eq!(lane_threads(Some("1"), 96), 1);
-        assert_eq!(lane_threads(Some(" 24 "), 96), 24);
+        assert_eq!(lane_threads(None, 96), Some(24));
+        assert_eq!(lane_threads(None, 20), Some(5));
+        assert_eq!(lane_threads(None, 8), Some(4));
+        assert_eq!(lane_threads(None, 1), Some(4));
+        assert_eq!(lane_threads(Some("1"), 96), Some(1));
+        assert_eq!(lane_threads(Some(" 24 "), 96), Some(24));
         for bad in ["0", "-1", "x", ""] {
-            assert!(std::panic::catch_unwind(|| lane_threads(Some(bad), 96)).is_err(), "MAGNETAR_M_LANE_THREADS={bad:?} is taken");
+            assert_eq!(lane_threads(Some(bad), 96), None, "MAGNETAR_M_LANE_THREADS={bad:?} is taken");
         }
     }
 
     /// The lane's pool has [`m_lane_threads`] workers, named `magnetar-m-lane-N`.
     #[test]
     fn the_lane_pool_has_k_workers() {
-        assert_eq!(m_lane().current_num_threads(), m_lane_threads());
-        let name = m_lane().install(|| std::thread::current().name().map(str::to_string));
+        let lane = m_lane().expect("the M lane's pool");
+        assert_eq!(Some(lane.current_num_threads()), m_lane_threads());
+        let name = lane.install(|| std::thread::current().name().map(str::to_string));
         assert!(name.is_some_and(|n| n.starts_with("magnetar-m-lane-")));
     }
 
@@ -254,19 +335,30 @@ mod tests {
     #[cfg(not(target_os = "linux"))]
     #[test]
     fn pinning_is_a_no_op_off_linux() {
-        assert_eq!(affinity::last_l3_domains(4), None);
-        affinity::pin(&[0, 1]);
+        assert!(affinity::last_l3_domains(4).is_err());
+        assert!(affinity::pin(&[0, 1]).is_err());
     }
 
-    /// sysfs's CPU lists, and the last L3 domains that hold k CPUs.
+    /// sysfs's CPU lists, and the last L3 domains, cut down to the affinity mask, that hold k CPUs.
     #[cfg(target_os = "linux")]
     #[test]
     fn l3_domains() {
         assert_eq!(affinity::parse_list("0-3,8-9,12\n"), Some(vec![0, 1, 2, 3, 8, 9, 12]));
         assert_eq!(affinity::parse_list("x"), None);
-        if let Some(cpus) = affinity::last_l3_domains(4) {
-            let n = std::thread::available_parallelism().unwrap().get();
-            assert!(cpus.len() >= 4.min(n) && cpus.iter().all(|&c| c < n), "{cpus:?}");
+        let (low, high): (Vec<usize>, Vec<usize>) = ((0..4).collect(), (4..8).collect());
+        let domains = vec![high.clone(), low.clone(), high.clone(), low.clone()];
+        let all: Vec<usize> = (0..8).collect();
+        assert_eq!(affinity::choose(domains.clone(), &all, 4), Ok(high.clone()));
+        assert_eq!(affinity::choose(domains.clone(), &all, 5), Ok(all.clone()));
+        assert!(affinity::choose(domains.clone(), &all, 9).is_err());
+        let mask = [1, 2, 5, 6];
+        assert_eq!(affinity::choose(domains.clone(), &mask, 2), Ok(vec![5, 6]));
+        assert_eq!(affinity::choose(domains.clone(), &mask, 3), Ok(mask.to_vec()));
+        assert!(affinity::choose(domains.clone(), &mask, 5).is_err());
+        assert_eq!(affinity::choose(domains, &[0, 1], 2), Ok(vec![0, 1]));
+        let allowed = affinity::allowed().expect("the affinity mask");
+        if let Ok(cpus) = affinity::last_l3_domains(4) {
+            assert!(cpus.len() >= 4 && cpus.iter().all(|c| allowed.contains(c)), "{cpus:?} outside {allowed:?}");
         }
     }
 }

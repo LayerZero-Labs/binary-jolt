@@ -153,6 +153,9 @@ const	src/zkvm/prover/ram/twist1.rs	CYCLE_LOSS	3	data	J13 (the RV64IMAC protocol
 const	src/zkvm/prover/ram/twist1.rs	VAL_LOSS	3	data	J13 (the RV64IMAC protocol, fiat-shamir.md 5.7): RAM Twist's Val-round degree loss 3
 const	src/zkvm/prover/shout_sparse.rs	STREAM_ABOVE	24	impl	J9.4 (prover memory): above w_f = 24 address variables the value tables are streamed, not materialized
 const	src/zkvm/prover/sites.rs	P_FP	u128::MAX-(1u128<<32)+22_538	data	fpcheck's prime field F_p (the FS-site census's checker field; not a protocol field)
+const	src/zkvm/prover/sites.rs	ALL	[Transcript::Main,Transcript::MLane]	label	J13.1 item 3a, J13.3: the transcript instances, the main one and the M lane, in the order of the census data's runs (the main instance's first, then the lane's)
+const	src/zkvm/prover/frontend.rs	INLINE_BELOW	12	impl	J13.2: the prover runs the M lane inline, at the M block's serial place, when max(l, l') < 12, else beside the main chain; both schedules give the same bytes; no protocol meaning
+const	src/zkvm/prover/frontend.rs	LANE_PANICKED	"the M lane's verifier panicked"	impl	J13.2: the verifier's rejection when the thread of its concurrent M lane panics; an error message, no protocol meaning
 const	src/zkvm/prover/slots.rs	PROGRAM	SlotId(2)	encoding	J10.1: the program slot's id (trace 0, trusted advice 1, program 2)
 const	src/zkvm/prover/slots.rs	TRUSTED	SlotId(1)	encoding	J10.1: the trusted-advice slot's id (trace 0, trusted advice 1, program 2)
 const	src/zkvm/prover/stage/definition_layers.rs	DL_B_PRODUCERS	[tag::SPARTAN,tag::ROUTERS,tag::TREES_A,tag::DL_A,]	label	J13.2: the producers whose claims on xa and b DL-B takes (Spartan, the Routers, Trees A, DL-A)

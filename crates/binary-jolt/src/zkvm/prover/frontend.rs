@@ -16,8 +16,11 @@
 //! - [`Schedule::Inline`]: the lane runs on the calling thread at the M block's serial place (after the shift and load
 //!   Routers), from the σ_M the fork saved, and pushes into the main pool.
 //!
-//! Both give the same bytes and the same pool at Mosaic's intake. Without an M table nothing of this happens: the M
-//! stage checks Spartan's mcov claim at its place on the main transcript, and the bytes are those of the serial order.
+//! Both give the same bytes and the same pool at Mosaic's intake. The concurrent schedule falls back to the inline one
+//! when its pool or its thread cannot be had, or when the caller is one of the lane pool's own workers (the lane would
+//! wait behind it). Without an M table nothing of this happens, and neither the schedule nor the lane's pool is looked
+//! at: the M stage checks Spartan's mcov claim at its place on the main transcript, and the bytes are those of the
+//! serial order.
 
 use super::params::ProofParams;
 use super::stage::{
@@ -60,7 +63,7 @@ macro_rules! stages {
     };
 }
 
-/// Whether a proof of `params` has an M lane: iff ℓ ≠ `NO_TABLE`, i.e. iff the M block runs (today: P ≠ 0).
+/// Whether a proof of `params` has an M lane: iff ℓ ≠ `NO_TABLE`, i.e. iff it has an M table and the M block runs.
 pub fn has_m_lane(params: &ProofParams) -> bool {
     params.l != NO_TABLE
 }
@@ -78,13 +81,23 @@ pub enum Schedule {
 pub const INLINE_BELOW: usize = 12;
 
 impl Schedule {
-    /// `MAGNETAR_M_LANE` (`inline` or `concurrent`) forces a schedule on prover and verifier; unset, `None`. Panics on
-    /// another value.
+    /// `MAGNETAR_M_LANE` (`inline` or `concurrent`) forces a schedule on prover and verifier; unset or another value,
+    /// `None` (another value is ignored, with a note on stderr the first time).
     fn forced() -> Option<Schedule> {
-        match std::env::var("MAGNETAR_M_LANE").ok()?.as_str() {
+        let name = std::env::var("MAGNETAR_M_LANE").ok();
+        let schedule = Self::named(name.as_deref());
+        if let (Some(name), None) = (&name, schedule) {
+            static NOTED: std::sync::Once = std::sync::Once::new();
+            NOTED.call_once(|| eprintln!("MAGNETAR_M_LANE={name:?} is neither inline nor concurrent: ignored"));
+        }
+        schedule
+    }
+
+    fn named(name: Option<&str>) -> Option<Schedule> {
+        match name? {
             "inline" => Some(Schedule::Inline),
             "concurrent" => Some(Schedule::Concurrent),
-            other => panic!("MAGNETAR_M_LANE={other:?}: inline or concurrent"),
+            _ => None,
         }
     }
 
@@ -120,7 +133,20 @@ pub fn prove<P: ProverJ>(tr: &mut P, pub_: &PublicJ, wit: &WitnessJ) -> Result<F
 /// prover ([`super::e2e`]) runs Mosaic itself, alongside the PCS backends' preparations
 /// (`crate::pcs::Pcs::prepare_open`).
 pub fn prove_before_mosaic<P: ProverJ>(tr: &mut P, pub_: &PublicJ, wit: &WitnessJ) -> Result<(Pool, Option<Vec<u8>>)> {
-    prove_scheduled(tr, pub_, wit, Schedule::prover(pub_.params), workers::m_lane(), None)
+    let schedule = if has_m_lane(pub_.params) { Schedule::prover(pub_.params) } else { Schedule::Inline };
+    prove_scheduled(tr, pub_, wit, schedule, workers::m_lane, None)
+}
+
+/// The lane's pool under `schedule`: in the concurrent schedule `pool`'s (asked for only then), unless it has none or
+/// the calling thread is one of its workers; else none, and the lane runs inline.
+fn concurrent_pool<'p>(
+    schedule: Schedule,
+    pool: Option<impl FnOnce() -> Option<&'p rayon::ThreadPool>>,
+) -> Option<&'p rayon::ThreadPool> {
+    if schedule != Schedule::Concurrent {
+        return None;
+    }
+    pool?().filter(|lanes| lanes.current_thread_index().is_none())
 }
 
 /// The M lane's proof: its NARG string, δ_M, and its pool when it did not push into the main one.
@@ -145,18 +171,19 @@ fn prove_lane(seed: &[u8; 64], pub_: &PublicJ, wit: &WitnessJ, main: Option<&mut
     Ok(LaneProof { narg: lane.narg().to_vec(), digest, pool: concurrent.then_some(own) })
 }
 
-/// [`prove_before_mosaic`] under `schedule`, the concurrent lane on `lane_pool`. With `until` (tests), returns the main
-/// pool at that stage's intake (`"join"`: the join's) instead.
-pub(crate) fn prove_scheduled<P: ProverJ>(
+/// [`prove_before_mosaic`] under `schedule`, the concurrent lane on `lane_pool`'s pool ([`concurrent_pool`]). With
+/// `until` (tests), returns the main pool at that stage's intake (`"join"`: the join's) instead.
+pub(crate) fn prove_scheduled<'p, P: ProverJ>(
     tr: &mut P,
     pub_: &PublicJ,
     wit: &WitnessJ,
     schedule: Schedule,
-    lane_pool: &rayon::ThreadPool,
+    lane_pool: impl FnOnce() -> Option<&'p rayon::ThreadPool>,
     until: Option<&'static str>,
 ) -> Result<(Pool, Option<Vec<u8>>)> {
     let lane = has_m_lane(pub_.params);
     let depth = measure::depth();
+    let mut lane_pool = Some(lane_pool);
     std::thread::scope(|scope| {
         let mut pool = Pool::default();
         let mut seed: Option<[u8; 64]> = None;
@@ -181,13 +208,14 @@ pub(crate) fn prove_scheduled<P: ProverJ>(
                     let sigma = jt::m_lane_bytes(&tr.challenges(jt::M_LANE_ELEMENTS));
                     #[cfg(all(test, feature = "pcs-whir"))]
                     seeds::record(sigma);
-                    match schedule {
-                        Schedule::Concurrent => {
-                            running = Some(scope.spawn(move || {
-                                lane_pool.install(|| measure::with_depth(depth, || prove_lane(&sigma, pub_, wit, None)))
-                            }));
-                        }
-                        Schedule::Inline => seed = Some(sigma),
+                    running = concurrent_pool(schedule, lane_pool.take()).and_then(|lanes| {
+                        let run = move || {
+                            lanes.install(|| measure::with_depth(depth, || prove_lane(&sigma, pub_, wit, None)))
+                        };
+                        spawn_lane(scope, run).ok()
+                    });
+                    if running.is_none() {
+                        seed = Some(sigma);
                     }
                 }
             };
@@ -227,16 +255,25 @@ pub(crate) fn prove_scheduled<P: ProverJ>(
 /// The Jolt verifier, the mirror of [`prove`]: `m_lane` is the lane's NARG string, given exactly when the parameter set
 /// has an M lane ([`has_m_lane`]; otherwise `Error::Decode`), and consumed exactly.
 pub fn verify<V: VerifierJ>(tr: &mut V, pub_: &PublicJ, m_lane: Option<&[u8]>) -> Result<Vec<BitClaim>> {
-    verify_lane_section(tr, pub_, m_lane, Schedule::verifier(), workers::m_lane())
+    verify_lane_section(tr, pub_, m_lane, verifier_schedule(pub_), workers::m_lane)
 }
 
-/// [`verify`] under `schedule`, the concurrent lane on `lane_pool`.
-pub(crate) fn verify_lane_section<V: VerifierJ>(
+/// The verifier's schedule for `pub_`: [`Schedule::verifier`] with an M lane; without one the schedule is moot.
+fn verifier_schedule(pub_: &PublicJ) -> Schedule {
+    if has_m_lane(pub_.params) {
+        Schedule::verifier()
+    } else {
+        Schedule::Inline
+    }
+}
+
+/// [`verify`] under `schedule`, the concurrent lane on `lane_pool`'s pool ([`concurrent_pool`]).
+pub(crate) fn verify_lane_section<'p, V: VerifierJ>(
     tr: &mut V,
     pub_: &PublicJ,
     m_lane: Option<&[u8]>,
     schedule: Schedule,
-    lane_pool: &rayon::ThreadPool,
+    lane_pool: impl FnOnce() -> Option<&'p rayon::ThreadPool>,
 ) -> Result<Vec<BitClaim>> {
     if m_lane.is_some() != has_m_lane(pub_.params) {
         return Err(Error::Decode("an M lane section exactly with an M table"));
@@ -262,7 +299,7 @@ where
     L: VerifierJ + Send,
     R: Send,
 {
-    verify_scheduled(tr, pub_, open, close, Schedule::verifier(), workers::m_lane())
+    verify_scheduled(tr, pub_, open, close, verifier_schedule(pub_), workers::m_lane)
 }
 
 /// The lane's verifier: the M block, the digest label and δ_M, then `close`.
@@ -278,14 +315,15 @@ fn verify_lane<L: VerifierJ, R>(
     Ok((digest, close(lane)?))
 }
 
-/// [`verify_with`] under `schedule`, the concurrent lane on `lane_pool`.
-pub(crate) fn verify_scheduled<V, L, R>(
+/// [`verify_with`] under `schedule`, the concurrent lane on `lane_pool`'s pool ([`concurrent_pool`]). A panic on the
+/// concurrent lane's thread rejects at the join (`Error::Reject`); the prover re-raises its lane's.
+pub(crate) fn verify_scheduled<'p, V, L, R>(
     tr: &mut V,
     pub_: &PublicJ,
     open: impl FnOnce(&[u8; 64]) -> L,
     close: impl FnOnce(L) -> Result<R> + Send,
     schedule: Schedule,
-    lane_pool: &rayon::ThreadPool,
+    lane_pool: impl FnOnce() -> Option<&'p rayon::ThreadPool>,
 ) -> Result<(Vec<BitClaim>, Option<R>)>
 where
     V: VerifierJ,
@@ -293,6 +331,10 @@ where
     R: Send,
 {
     let lane = has_m_lane(pub_.params);
+    let mut lane_pool = Some(lane_pool);
+    // The fork hands the lane's transcript and `close` to the lane's thread here, and takes them back when that thread
+    // cannot be spawned.
+    let handoff = std::sync::Mutex::new(None);
     std::thread::scope(|scope| {
         let mut pool = Pool::default();
         let (mut open, mut close) = (Some(open), Some(close));
@@ -310,19 +352,30 @@ where
                 if lane {
                     tr.label(jt::M_LANE_FORK);
                     let sigma = jt::m_lane_bytes(&tr.challenges(jt::M_LANE_ELEMENTS));
-                    let transcript = (open.take().expect("one fork"))(&sigma);
-                    match schedule {
-                        Schedule::Concurrent => {
-                            let close = close.take().expect("one fork");
-                            running = Some(scope.spawn(move || {
-                                lane_pool.install(move || {
+                    parked = Some((open.take().expect("one fork"))(&sigma));
+                    if let Some(lanes) = concurrent_pool(schedule, lane_pool.take()) {
+                        *lock(&handoff) = parked.take().zip(close.take());
+                        let handoff = &handoff;
+                        // A panic on the lane's thread is caught there (the thread always ends cleanly, joined or not)
+                        // and rejects at the join.
+                        let run = move || {
+                            let (transcript, close) = lock(handoff).take().expect("the fork's transcript");
+                            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                lanes.install(move || {
                                     let mut own = Pool::default();
                                     let (digest, closed) = verify_lane(transcript, pub_, &mut own, close)?;
                                     Ok::<_, Error>((own, digest, closed))
                                 })
-                            }));
+                            }))
+                            .unwrap_or(Err(Error::Reject(LANE_PANICKED)))
+                        };
+                        match spawn_lane(scope, run) {
+                            Ok(handle) => running = Some(handle),
+                            Err(_) => {
+                                let (transcript, back) = lock(handoff).take().expect("the fork's transcript");
+                                (parked, close) = (Some(transcript), Some(back));
+                            }
                         }
-                        Schedule::Inline => parked = Some(transcript),
                     }
                 }
             };
@@ -339,7 +392,7 @@ where
                     let sent = tr.recv(jt::M_LANE_ELEMENTS)?;
                     let (digest, result) = match running.take() {
                         Some(handle) => {
-                            let (own, digest, result) = handle.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))?;
+                            let (own, digest, result) = handle.join().unwrap_or(Err(Error::Reject(LANE_PANICKED)))?;
                             pool.splice(tag::MBLOCK, own)?;
                             (digest, result)
                         }
@@ -355,6 +408,44 @@ where
         stages!(verify_stage, verify_lane);
         Ok((mosaic::verify(tr, pub_, pool)?, closed))
     })
+}
+
+/// The verifier's rejection when its concurrent lane panicked.
+const LANE_PANICKED: &str = "the M lane's verifier panicked";
+
+/// Spawns the lane's scoped thread; an error when the OS refuses it (and, in tests, when [`spawn_seam`] says so).
+fn spawn_lane<'scope, T: Send + 'scope>(
+    scope: &'scope std::thread::Scope<'scope, '_>,
+    run: impl FnOnce() -> T + Send + 'scope,
+) -> std::io::Result<std::thread::ScopedJoinHandle<'scope, T>> {
+    #[cfg(all(test, feature = "pcs-whir"))]
+    if spawn_seam::take() {
+        return Err(std::io::Error::other("the test seam refused the M lane's thread"));
+    }
+    std::thread::Builder::new().spawn_scoped(scope, run)
+}
+
+/// Test support: makes this thread's next lane spawn fail.
+#[cfg(all(test, feature = "pcs-whir"))]
+pub(crate) mod spawn_seam {
+    use std::cell::Cell;
+
+    thread_local! {
+        static FAIL_NEXT: Cell<bool> = const { Cell::new(false) };
+    }
+
+    pub(crate) fn fail_next() {
+        FAIL_NEXT.with(|f| f.set(true));
+    }
+
+    pub(crate) fn take() -> bool {
+        FAIL_NEXT.with(Cell::take)
+    }
+}
+
+/// The value behind `slot`'s lock (a poisoned lock still holds it).
+fn lock<T>(slot: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    slot.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// Test support: every σ_M the prover's fork squeezed in this process (read by the WHIR-built tests).
@@ -433,7 +524,7 @@ mod tests {
         until: Option<&'static str>,
     ) -> (Vec<u8>, Option<Vec<u8>>, Pool) {
         let mut tr = jt::prover(digest);
-        let (pool, lane) = prove_scheduled(&mut tr, &parts.public(), &parts.witness(), schedule, lanes, until).expect("the frontend proves");
+        let (pool, lane) = prove_scheduled(&mut tr, &parts.public(), &parts.witness(), schedule, || Some(lanes), until).expect("the frontend proves");
         (tr.narg().to_vec(), lane, pool)
     }
 
@@ -447,7 +538,7 @@ mod tests {
     fn prove_all(parts: &ProverInputs, digest: &[u8; 32], schedule: Schedule, lanes: &rayon::ThreadPool) -> Proof {
         let (public, witness) = (parts.public(), parts.witness());
         let mut tr = jt::prover(digest);
-        let (pool, lane) = prove_scheduled(&mut tr, &public, &witness, schedule, lanes, None).expect("the frontend proves");
+        let (pool, lane) = prove_scheduled(&mut tr, &public, &witness, schedule, || Some(lanes), None).expect("the frontend proves");
         let claims = mosaic::prove(&mut tr, &public, &witness, pool).expect("Mosaic proves");
         Proof { main: tr.narg().to_vec(), lane, claims }
     }
@@ -462,9 +553,14 @@ mod tests {
         lanes: &rayon::ThreadPool,
     ) -> Result<Vec<BitClaim>> {
         let mut v = jt::verifier(digest, main);
-        let claims = verify_lane_section(&mut v, &parts.public(), lane, schedule, lanes)?;
+        let claims = verify_lane_section(&mut v, &parts.public(), lane, schedule, || Some(lanes))?;
         v.finish()?;
         Ok(claims)
+    }
+
+    /// The M lane's pool.
+    fn lanes() -> &'static rayon::ThreadPool {
+        workers::m_lane().expect("the M lane's pool")
     }
 
     /// The pool entries the M block produced.
@@ -477,7 +573,7 @@ mod tests {
     /// slot claims.
     fn schedules_agree(parts: &ProverInputs, what: &str) {
         assert!(has_m_lane(&parts.params), "{what}: an M table");
-        let (d, lanes) = (digest(parts), workers::m_lane());
+        let (d, lanes) = (digest(parts), lanes());
         let inline = prove_until(parts, &d, Schedule::Inline, lanes, None);
         let concurrent = prove_until(parts, &d, Schedule::Concurrent, lanes, None);
         assert!(inline.1.as_ref().is_some_and(|l| !l.is_empty()), "{what}: a lane NARG");
@@ -526,11 +622,11 @@ mod tests {
         let sigma = jt::m_lane_bytes(&tr.challenges(jt::M_LANE_ELEMENTS));
         let own = prove_lane(&sigma, &parts.public(), &parts.witness(), None).expect("the lane proves").pool.expect("the lane's own pool");
         assert!(!own.committed().is_empty() && !own.virtual_claims().is_empty(), "{what}: the M block's claims");
-        let (_, _, at_dl_b) = prove_until(parts, &d, Schedule::Inline, workers::m_lane(), Some("dl_b"));
+        let (_, _, at_dl_b) = prove_until(parts, &d, Schedule::Inline, lanes(), Some("dl_b"));
         assert!(seeds::seen(&sigma), "{what}: the prover's fork squeezed another σ_M");
         assert!(m_entries(at_dl_b.committed()) == own.committed(), "{what}: committed M claims at DL-B's intake");
         assert!(m_entries(at_dl_b.virtual_claims()) == own.virtual_claims(), "{what}: virtual M claims at DL-B's intake");
-        let (_, _, mut at_join) = prove_until(parts, &d, Schedule::Concurrent, workers::m_lane(), Some("join"));
+        let (_, _, mut at_join) = prove_until(parts, &d, Schedule::Concurrent, lanes(), Some("join"));
         assert!(m_entries(at_join.committed()).is_empty() && m_entries(at_join.virtual_claims()).is_empty());
         at_join.splice(tag::MBLOCK, own).expect("the lane's pool splices");
         assert!(at_join == at_dl_b, "{what}: the spliced pool is the inline schedule's at DL-B's intake");
@@ -553,7 +649,7 @@ mod tests {
     fn no_m_table_no_lane() {
         let parts = no_table();
         assert!(!has_m_lane(&parts.params));
-        let (d, lanes) = (digest(&parts), workers::m_lane());
+        let (d, lanes) = (digest(&parts), lanes());
         let proof = prove_all(&parts, &d, Schedule::Concurrent, lanes);
         assert!(proof.lane.is_none());
         assert!(prove_all(&parts, &d, Schedule::Inline, lanes).main == proof.main);
@@ -579,7 +675,7 @@ mod tests {
     #[test]
     fn lane_rejections_agree_across_verifier_schedules() {
         let parts = full_set();
-        let (d, lanes) = (digest(&parts), workers::m_lane());
+        let (d, lanes) = (digest(&parts), lanes());
         let proof = prove_all(&parts, &d, Schedule::Concurrent, lanes);
         let lane = proof.lane.clone().expect("a lane");
         let (before_dl_b, _, _) = prove_until(&parts, &d, Schedule::Concurrent, lanes, Some("dl_b"));
@@ -624,12 +720,114 @@ mod tests {
         };
         let (main, lane) = (one("one-main"), one("one-lane"));
         let proof = main.install(|| prove_all(&parts, &d, Schedule::Concurrent, &lane));
-        let reference = prove_all(&parts, &d, Schedule::Inline, workers::m_lane());
+        let reference = prove_all(&parts, &d, Schedule::Inline, lanes());
         assert!(proof.main == reference.main && proof.lane == reference.lane && proof.claims == reference.claims);
         let claims = main
             .install(|| verify_as(&parts, &d, &proof.main, proof.lane.as_deref(), Schedule::Concurrent, &lane))
             .expect("the one-thread lane verifies");
         assert!(claims == proof.claims);
+    }
+
+    /// The concurrent schedule without its pool runs the lane inline, with the inline schedule's bytes, pool and slot
+    /// claims, on prover and verifier: when the pool cannot be had, and when the caller is the lane pool's own (here
+    /// only) worker, which would otherwise wait for itself.
+    #[test]
+    fn the_concurrent_schedule_falls_back_to_inline() {
+        let parts = full_set();
+        let (d, public, witness) = (digest(&parts), parts.public(), parts.witness());
+        let reference = prove_all(&parts, &d, Schedule::Inline, lanes());
+        let mut tr = jt::prover(&d);
+        let (pool, lane) = prove_scheduled(&mut tr, &public, &witness, Schedule::Concurrent, || None, None).expect("the frontend proves");
+        let claims = mosaic::prove(&mut tr, &public, &witness, pool).expect("Mosaic proves");
+        assert!(tr.narg() == &reference.main[..] && lane == reference.lane && claims == reference.claims, "without a pool");
+        let mut v = jt::verifier(&d, &reference.main);
+        let verified = verify_lane_section(&mut v, &public, reference.lane.as_deref(), Schedule::Concurrent, || None).expect("the frontend verifies");
+        v.finish().expect("the verifier reads the whole NARG");
+        assert!(verified == reference.claims, "without a pool: the slot claims");
+        let one = rayon::ThreadPoolBuilder::new().num_threads(1).stack_size(workers::WORKER_STACK_BYTES).build().unwrap();
+        let proof = one.install(|| prove_all(&parts, &d, Schedule::Concurrent, &one));
+        assert!(proof.main == reference.main && proof.lane == reference.lane && proof.claims == reference.claims, "on the lane's worker");
+        let claims = one
+            .install(|| verify_as(&parts, &d, &proof.main, proof.lane.as_deref(), Schedule::Concurrent, &one))
+            .expect("the frontend verifies on the lane's worker");
+        assert!(claims == reference.claims, "on the lane's worker: the slot claims");
+    }
+
+    /// The public entry points ask for the lane's pool only for a proof with an M table under the concurrent schedule:
+    /// never without an M table.
+    #[test]
+    fn only_a_concurrent_lane_asks_for_the_lane_pool() {
+        for (parts, what) in [(no_table(), "no M table"), (full_set(), "full set n = 17")] {
+            let (d, public, witness) = (digest(&parts), parts.public(), parts.witness());
+            let lane = has_m_lane(&parts.params);
+            let asks = |schedule: Schedule| usize::from(lane && schedule == Schedule::Concurrent);
+            let before = workers::requests::count();
+            let mut tr = jt::prover(&d);
+            let proof = prove(&mut tr, &public, &witness).expect("the frontend proves");
+            assert_eq!(workers::requests::count() - before, asks(Schedule::prover(&parts.params)), "{what}: the prover");
+            let before = workers::requests::count();
+            let mut v = jt::verifier(&d, tr.narg());
+            assert!(verify(&mut v, &public, proof.m_lane.as_deref()).expect("the frontend verifies") == proof.claims);
+            v.finish().expect("the verifier reads the whole NARG");
+            assert_eq!(workers::requests::count() - before, asks(Schedule::verifier()), "{what}: the verifier");
+        }
+    }
+
+    /// When the OS refuses the lane's thread (here the test seam), prover and verifier run the lane inline, the
+    /// verifier with the transcript and `close` it had handed off taken back: the inline schedule's bytes and claims.
+    #[test]
+    fn a_refused_lane_thread_runs_inline() {
+        let parts = full_set();
+        let d = digest(&parts);
+        let reference = prove_all(&parts, &d, Schedule::Inline, lanes());
+        spawn_seam::fail_next();
+        let proof = prove_all(&parts, &d, Schedule::Concurrent, lanes());
+        assert!(!spawn_seam::take(), "the prover's fork did not try to spawn");
+        assert!(proof.main == reference.main && proof.lane == reference.lane && proof.claims == reference.claims, "the prover");
+        let lane = reference.lane.as_deref().expect("a lane");
+        let mut v = jt::verifier(&d, &reference.main);
+        spawn_seam::fail_next();
+        let (claims, closed) = verify_scheduled(
+            &mut v,
+            &parts.public(),
+            |seed| jt::m_lane_verifier(seed, lane),
+            |l| l.finish().map(|()| 7),
+            Schedule::Concurrent,
+            || Some(lanes()),
+        )
+        .expect("the verifier accepts");
+        assert!(!spawn_seam::take(), "the verifier's fork did not try to spawn");
+        v.finish().expect("the verifier reads the whole NARG");
+        assert!(claims == reference.claims && closed == Some(7), "the verifier");
+    }
+
+    /// A panic on the concurrent lane's verifier thread rejects: the verifier returns an error, it does not panic.
+    #[test]
+    fn a_panicking_lane_verifier_rejects() {
+        let parts = full_set();
+        let d = digest(&parts);
+        let proof = prove_all(&parts, &d, Schedule::Inline, lanes());
+        let lane = proof.lane.as_deref().expect("a lane");
+        let mut v = jt::verifier(&d, &proof.main);
+        let out = verify_scheduled(
+            &mut v,
+            &parts.public(),
+            |seed| jt::m_lane_verifier(seed, lane),
+            |_| -> Result<()> { panic!("a lane verifier bug (expected by this test)") },
+            Schedule::Concurrent,
+            || Some(lanes()),
+        );
+        assert_eq!(out.err(), Some(Error::Reject(LANE_PANICKED)));
+    }
+
+    /// `MAGNETAR_M_LANE` names a schedule; any other value is ignored.
+    #[test]
+    fn schedule_names() {
+        assert_eq!(Schedule::named(Some("inline")), Some(Schedule::Inline));
+        assert_eq!(Schedule::named(Some("concurrent")), Some(Schedule::Concurrent));
+        for other in [None, Some(""), Some("garbage"), Some("Inline"), Some(" inline")] {
+            assert_eq!(Schedule::named(other), None, "{other:?}");
+        }
     }
 
     /// The prover's default schedule: inline below max(ℓ, ℓ′) = 12, else concurrent (unless `MAGNETAR_M_LANE` forces
