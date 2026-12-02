@@ -193,7 +193,8 @@ pc_A + its imm (the marker when that lies outside the window); a SINK row's `tar
 `target` is 0. Non-SINK static control rows occur only on guest slots, where the PC is pc_A (inside a sequence P4J
 admits only non-control rows, SINK branches and the exit JALR), so this is the target `next.pc.static_target` takes;
 EBREAK's row (imm 0) targets its own slot, the self-jump of J8.5. **Register fields** (the table and C_P
-hold every field, and the verifier rebuilds the table in full mode, so unread fields are pinned too): on a guest row
+hold every field, and in full mode the verifier is given the table key generation builds, so unread fields are
+pinned too): on a guest row
 ra1 and ra2 are the (expanded) 32-bit word's bits 15..19 and 20..24 and wd its bits 7..11 when the row writes
 (mode ≠ 0), else 0, whatever the operation reads (the RV64IMAC protocol's `rom::decode` and `rom::i_row`), except that an M word's row
 (the M extension's M2) has ra1 = rs2, ra2 = rs1 and wd = rd with mode 0, as it writes through `mop` (the M
@@ -204,8 +205,12 @@ pinned where they are defined (J11.3's M and SRAI rows, J11.4's kind-6, kind-7 a
 assertion rows). Where it says "every other field 0", the placement fields `odd`, `halt_ok`, `pc4` and `target`
 are excepted: this section and J3.2 item 7 set them.
 
-**Premises (Jolt).** The table builder checks every premise on every row, fail closed: the prover and, in
-full-program mode, the verifier on every run; in committed mode at key generation (J9.3). They replace the base protocol's P2-P5 in
+**Premises (Jolt).** The table builder enforces every premise, fail closed, at key generation in both modes (J9.3):
+`table::premises::check` checks each row's fields (as P2J's one-hot `mop` and P_mem's flags), and the row
+constructors establish what the checks take as given (the c_ram bias of P_mem's immediates, which `mop` bit an M
+row's decoded operation sets); the verifier is given the result (full mode: the table, whose cached header and row count
+`check_derived` compares with the key; committed mode: the key, Premise K), and that it is key generation's is the
+obligation of the party that runs or trusts key generation. They replace the base protocol's P2-P5 in
 Jolt; P1 and P2′ are the base protocol's.
 - **P1** br_eq·use_imm = 0. **P2′** q_st < 16.
 - **P2J (M rows).** `mop` is one-hot over the 13 operations or 0 on every row; a guest M row is the M row of its
@@ -238,8 +243,9 @@ Jolt; P1 and P2′ are the base protocol's.
 - **P_entry** (with A's J5.7 and J14 Π1): `e_entry` is even, lies in [text_start, text_end), is an
   instruction start of the sweep (above; Jolt's prover likewise needs the entry to be a sweep instruction, its
   `entry_bytecode_index`; J5.7, J14 Π1, J18) and its slot is live. The table builder refuses Π otherwise (a typed error
-  at key generation, and in full-program mode by the verifier before the transcript; in committed mode the key's
-  entry is checked at key generation, Premise K). Lemma J9.1's base case uses it: pc(0) = e_entry − code_base is an even
+  at key generation, in both modes). Before the transcript the verifier checks only that the key's `e_entry` is even
+  and lies in [text_start, text_end) (Π1); that it is a sweep start on a live row rests on the key being key
+  generation's (J9.3: the obligation above in full mode, Premise K in committed mode). Lemma J9.1's base case uses it: pc(0) = e_entry − code_base is an even
   coordinate below 2^w_pc whose row is a live guest row.
 
 **Lemma J9.1 (fetch parity).** In a satisfying Jolt assignment, for every cycle t: either (i) pc_F(t) is even and
@@ -271,13 +277,16 @@ halfword indices executed at odd PCs instead of odd byte rows interleaved with t
 
 ## J9.3 Program modes: full program and committed program
 
-The **program mode** is a field of the program key (J4): 0 = full program (the verifier rebuilds the table), 1 =
-committed program. Both run the same Shout stage (J9.4) on the same table; they differ in who evaluates the table at
+The **program mode** is a field of the program key (J4): 0 = full program (the verifier is given the table key
+generation builds), 1 = committed program. Both run the same Shout stage (J9.4) on the same table; they differ in who evaluates the table at
 Shout's address point and the image at RAM's.
 
 **Full program (mode 0).** Admitted only for w_f ≤ 15 (at most 2^15 rows, the base protocol's table size counted in halfwords)
-and an image of at most 2^13 doublewords (the base protocol's public-memory cap, RV64IMAC C1). The verifier builds the table from Π and the
-templates (J9.2, premises fail closed) and evaluates every Shout value V_i (J9.4) and the image term (J9.5) itself,
+and an image of at most 2^13 doublewords (the base protocol's public-memory cap, RV64IMAC C1). Key generation builds the table from Π and the
+templates (J9.2, premises fail closed). The verifier is given that table and the image with the key: `check_derived`
+compares the table's cached header (w_f, J_G, R_pool, P) and its row count 2^w_f with the key's, without refolding the
+rows, and that the table and the image are key generation's from Π is the obligation of the party that runs or trusts
+key generation. The verifier evaluates every Shout value V_i (J9.4) and the image term (J9.5) itself,
 as the base protocol's verifier does (one pass over the rows with the eq table of r_k). No program slot. Outside these bounds mode 0 is a
 typed refusal before the transcript (J14.4).
 
@@ -305,9 +314,11 @@ of at most 2^19 doublewords (M = 19, a block of 2^25 bits): table 228·2^21 bits
 **Key generation.** Whoever builds the verifying key runs the table builder on Π (J9.2, every premise fail closed),
 forms Prog and commits it under the parameter set's backend on the slot's certified row: C_P = Commit(Prog). The
 **program key** (J4.2) holds Π's digest fields, w_f, J_G, R_pool, the program mode, n_P (0 in full mode), the
-operation set P (the OR of `mop` over the whole table, pool rows included: P2J) and the canonical encoding of C_P. In
-committed mode the verifier has no table, so it takes P from the key under Premise K (the image's real P selects the M
-circuit, J4.1 item 6, and stays bound in the key; ℓ selects whether the M stages run, J2.3 and J13.2); in full mode it recomputes P from the table it builds. The commitment is deterministic, so anyone holding Π can recompute and audit it. A program key is tied to one
+operation set P (the OR of `mop` over the whole table, pool rows included: P2J) and the canonical encoding of C_P. The
+verifier (`e2e::verify`, the program key in its public input) takes P from the key in both modes: in full mode the
+table it is given carries P in its header, which `check_derived` compares with the key's, the table's provenance being
+the obligation above; in committed mode it has no table and relies on Premise K (the image's real P selects the M
+circuit, J4.1 item 6, and stays bound in the key; ℓ selects whether the M stages run, J2.3 and J13.2). The commitment is deterministic, so anyone holding Π can recompute and audit it. A program key is tied to one
 backend (J10.3).
 
 **Premise K (honest program key).** The verifier trusts its program key as it trusts Π: C_P commits to the Prog the

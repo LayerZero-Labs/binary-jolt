@@ -52,8 +52,10 @@ requirements (Section~\ref{sec:changes}).
 The M extension adds RV64M through an M table whose product relation is proved by fpcheck and BitZ, specialized to
 the public operation set of the program image; the RV64IMAC protocol adds RV64C and RV64A with IALIGN $=16$; Jolt
 proves Jolt ELFs through a halfword code table, committed-program and trusted-advice slots and Jolt's execution
-environment, and is not admitted. For every configuration checked, every squeeze run is at most $2^{-128}$ per
-query; the single-copy interactive errors are reported per configuration and not gated. The arguments of the WHIR
+environment, and is not admitted. For every configuration checked, every squeeze run has per-query rate at most
+$2^{-128}$ with the shipped grinding. For a BitZ projection this rate holds on every fixed good prime stream. The
+unconditional bound adds $\varepsilon_q<2^{-151}$ once across all projections, slots and replays. The single-copy
+interactive errors are reported per configuration and not gated. The arguments of the WHIR
 and flock backends are not part of this report: the binary-WHIR backend's analysis is
 \path{docs/notes/binary-whir-adaptation.md}; flock's is not part of this release.
 \end{abstract}

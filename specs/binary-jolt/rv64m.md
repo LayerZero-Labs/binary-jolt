@@ -126,8 +126,10 @@ decoded operation); both were removed with raw-image execution. In Jolt the tabl
 and refuses a violating table with a typed error (`table::premises::check`: `mop` one-hot over the 13 operations
 or 0, bits 13..15 clear; [J9.2](jolt/J9-program.md)), and a guest M word's row is `rom::m_row` by construction
 (`rom::jolt_row`). P1 (E) still holds on M rows (br_eq = 0). Like P1, P2 is a property of the public ROM compiler,
-and the verifier's table is the table builder's (`TableJ::build_with`: the verifier builds it in full-program mode,
-key generation in committed mode, J9.3), so P2 holds on every accepted run by construction.
+and the verifier's table is the table builder's (`TableJ::build_with`, run by key generation in both modes: in
+full-program mode the verifier is given that table, its provenance the obligation of the party that runs or trusts key
+generation; in committed mode the verifier has none, Premise K; J9.3), so P2 holds on every accepted run by
+construction.
 
 ## M3. CPU circuit changes
 
@@ -727,13 +729,33 @@ M row like any other row (`exec.rs`).
 1. Honest rows: the M-row witness builder, every R2_M/R128_M row and the product relation hold on every operation
    over an edge grid (16×16) and edge-biased random pairs, including x0 as rs1/rs2/rd, W forms with nonzero upper
    bits, division by zero and both overflow cases; padding rows are inert.
-2. **Liveness, per row kind, and uniqueness of rd.** Some committed bits are free by design: R and z_R on
-   multiplication rows, Q's low half on MULW, z_R on a division row with R = 0 and a non-negative dividend. So the
-   obligation is (a) every committed M column is rejected by some row **on some witness** of a row kind that reads it
-   (for example, flip R only on division rows), and (b) **rd is unique**: no flipped result bit can be completed, with
+2. **Liveness, per row kind, and uniqueness of rd.** Some committed cells are free by design: no row, definition or
+   Router term pins them, and no M cycle's operands or result depend on them.
+   - Multiplication rows: z_R when R = 0 (M6's z_R·R = 0 is a one-sided hint), and R wherever the rows admit it with
+     the chains re-solved (on MUL, MULHU and MULW with z_R = 0 and the chains 0, R_f exactly where lo_f = 0; on MULH
+     `m.c4` and `m.cmp` can exclude an R, as R = 2 with x ≥ 0 and y = −1); on MULW also Q's low half.
+   - A division row with R = 0 and a non-negative dividend: z_R.
+   - A padding row (k = 0): Q and R jointly (Q is read only under operation selectors, all 0 there; lo = 0 forces
+     C3 = 0, and s_x = yn = 0 with the zero initial carry force C4 = 0, whatever R is); z_R when R = 0; and τ, among the cycles whose ROM row has mop = 0 (the row stays a
+     padding row, and M8 constrains coverage only at M cycles).
+   - The pair table's P.T (design C, [BitZ](bitz.md) M16.1): bits n … 31 of every slot. The slot's 32 columns are
+     committed, but the pair table has no rows and its tree reads only bits 0 … n − 1
+     (`mtable::router::pair_tau_bits`), so an extractor reads τ′ mod 2^n.
+
+   Under the general-row prefix of [J10.2](jolt/J10-slots.md), R and C1..C4 (z_R included) are committed only on the
+   first 2^ℓ_g rows and are 0 beyond them. A row beyond the prefix has no R or z_R cell, so a padding row there keeps
+   only Q and τ free. Inside the prefix the cells above stay free, and a simple row (MUL, MULHU, MULW, with z_R = 0 and
+   the chains 0) leaves R_f free where lo_f = 0, as above (J10.2).
+
+   So the obligation is (a) every committed column of the M table (M.Q, M.R, M.C1 … M.C4, M.T) is rejected by some row
+   **on some witness** of a row kind that reads it (for example, flip R only on division rows), except τ's bits below n,
+   which no M row reads (`m.tau_zero` reads those from n on): the M Router and Trees M bind them (M7, M8), and (b) **rd
+   is unique**: no flipped result bit can be completed, with
    Q and R re-solved for it. The free bits are harmless: rd is unique (brute force: 0 inputs with more than one rd at
    W = 4..10), and the protocol does not target zero knowledge. By construction of the generator, the row-label
    difference of the CPU circuit with and without the M extension is exactly `m.cover` added and `c0.we` changed.
+   The pair table ([BitZ](bitz.md) M16.1) has no rows: its P.T bits 0 … n − 1 are bound by the M Router and the pair
+   table's tree, and bits n … 31 are read by nothing.
 3. P2 in the ROM builder (fail closed; on raw images `Rom::new`, removed with raw-image execution), with tests over
    every M encoding (each of the 13 pinned to its `mop` bit through `MOP_ORDER` and its M row evaluated against
    `MOp::eval`), the reserved OP-32 encodings, illegal and padding words, and rd = x0

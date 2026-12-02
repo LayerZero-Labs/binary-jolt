@@ -7,8 +7,13 @@ applies to the composed system exactly when all of the following hold.
   frontend, immediately after Mosaic (R~7.2), on the word-width-1 claim $\tilde G(r_G)=v_G$ that
   Mosaic produced (there is no PIOP ring switch), and the verifier checks exact EOF after the
   PCS proof. A separately seeded PCS transcript would put the PCS challenges outside the
-  application checkpoint's block and is not covered.
-\item \emph{Statement binding before $\tau$} (R~8): the parameter set's domain separator
+  application checkpoint's block and is not covered. With an M table, the Jolt frontend's M block runs on the M lane,
+  a second instance seeded by a squeeze of the main transcript after the commitments and joined by its digest before
+  DL-B (Lemma~\ref{lem:fork-join}, Remark~\ref{rem:fork-join}: its sites lie in the application checkpoint's block);
+  the openings run on the main transcript, and the verifier checks exact EOF on the lane's NARG string as on the main
+  one. No other separately seeded instance is covered.
+\item \emph{Statement binding before the first challenge} ($\tau$; in Jolt with an M table the fork's $\sigma_M$,
+  which precedes $\tau$) (R~8): the parameter set's domain separator
   (\path{magnetar/rv64imac/1} for the RV64IMAC protocol, \path{magnetar/jolt/1} for the Jolt guest protocol); the
   parameter-set identity digest (spec version \texttt{magnetar/rv64imac} or \texttt{magnetar/jolt}, $n$, $L$, circuit
   manifest digest; the PCS geometry identity, which
@@ -48,7 +53,10 @@ applies to the composed system exactly when all of the following hold.
   equal this report's probe run; the row digests at $n=23,24$ are \texttt{17e752bd\ldots}, \texttt{51e62e84\ldots};
   all are re-derived with the width-1 descriptor.
 \item \emph{Implementation identity.} The analysed transcript is the implementation's: \texttt{G\_SIGMA},
-  i.e.\ exactly the squeeze-run structure of Table~\ref{tab:fe-runs}, no PIOP ring switch, the parameter set's
+  i.e.\ exactly the squeeze-run structure of the protocol's ledger (the base execution argument's
+  Table~\ref{tab:fe-runs}; the RV64IMAC protocol's ledger, \path{ledger_rv64imac.py}, Section~\ref{sec:rv64imac}; for Jolt, the ledger's runs per
+  transcript instance, J13.3, J13.4, in which a public label does not end a run), whose draws the census compares
+  live on both instances (\path{tests/fs_census_jolt.rs}; J13.3 states what it compares), no PIOP ring switch, the parameter set's
   separator, Spartan cycles-first for F2, $\tau$ grinding $\lceil\log_2(n+12)\rceil$, the P1 check in
   the table builder (\texttt{table::premises::check}) and the bitwise layout assertion. The PCS is a pinned Akita git dependency whose verifier-side
   code is the analysed revision's (\path{Cargo.lock} resolves every Akita crate to it). One jolt-transcript identity
@@ -57,7 +65,7 @@ applies to the composed system exactly when all of the following hold.
   revision. The verifier's code table is the table builder's (\texttt{TableJ::build\_with}, from the program's ELF; its
   fields are public, \path{zkvm/prover/table/mod.rs}), which refuses a table that breaks a premise with a typed
   error, and every \texttt{assert!}/\texttt{panic!} on a verifier path (the \path{dl.rs} layer builder, parsing)
-  is caught and treated as rejection. Any later change to either side needs
+  is caught and treated as rejection; a panic on the lane's verifier thread is a rejection. Any later change to either side needs
   its delta reviewed against this report.
 \end{enumerate}
 The composed system must additionally bind the SIS records of Section~\ref{sec:sis} and the exact trees; it
@@ -67,11 +75,39 @@ has no runtime SIS admission to rely on for the binary instances.
 premise comment at \path{grinding.rs:68-76}) is open and non-blocking: the analysis does not depend on it. Runtime
 SIS admission over the exact pinned tree is open. End-to-end runs are evidence; the argument does not depend on them.
 
+\paragraph{Changes since the previous revision.} Each change below had its delta reviewed against this report, as
+R6 requires; the report accounts for it where stated.
+\begin{itemize}[leftmargin=*]
+\item \emph{Runs without an M table.} Jolt admits $\ell=0$ for every operation set; the verifier then accepts CPU
+  Spartan's mcov claim only at $0$, and Shout's claim count and the presence of DL-B's M Router and Mosaic's M claims
+  follow $\ell$, not $P$ (with an M table $P$ sets the number of M claims): Lemma~\ref{lem:k1-notable}.
+\item \emph{The general-row prefix.} $\ell_g$ joins Jolt's parameter-set identity, so every statement digest changes;
+  $G$ commits MR and MC1..MC4 on their first $2^{\ell_g}$ rows, and both sides convert the claims on them exactly
+  before Mosaic: Lemma~\ref{lem:k1-prefix}.
+\item \emph{The M lane.} With an M table the M block runs on a transcript instance of its own, forked from the main
+  transcript before Spartan and joined before DL-B, and the proof is an 8-byte little-endian length, the lane's NARG
+  string, then the main one (whether the lane section exists follows from the parameter set, never from the proof):
+  Section~\ref{sec:fork-join}, Section~\ref{sec:kind1-m}, Theorem~\ref{thm:k1-slots} and R1.
+\item \emph{Design~C in the honest prover.} The honest prover takes the pair table for MUL/MULHU pairs on equal
+  operands when pairing is on, the pairs number at least 64 and at least a quarter of the M cycles, the pair table fits
+  ($\ell'\le n$) and it strictly lowers the committed M bits (A~M16.1). The verifier, the transcript's structure and the parameter-set
+  format are unchanged (design~C was admitted before); a run that takes it has another $(\ell,\ell')$, hence another
+  parameter-set identity and transcript, and Section~\ref{sec:bitz-pairs} covers every admitted $\ell'$.
+\item \emph{The census on live proofs.} The Jolt census records the implemented frontend verifier's draws on honest
+  frontend proofs (placeholder slot commitments, \texttt{prover::testkit::census}) of every census case with $n\ge17$ (J13.3) and compares them draw by draw with the census data, per transcript
+  instance; the claim lists are checked on the data and against the verifier's claim manifest. J13.3 states what is
+  compared live and what is data only; test code and CI only.
+\item \emph{Prover-only changes.} The Next prover's streamed rounds, BitZ's forward pass, the parallel witness
+  pipeline, the allocator's huge-page advice and the parallel copy of the committed carriers change no verifier code,
+  transcript or parameter set, and leave honest proofs unchanged byte for byte.
+\end{itemize}
+
 \paragraph{The RV64IMAC protocol and the Jolt guest protocol (Sections~\ref{sec:rv64imac}, \ref{sec:kind1}).}
 For the RV64IMAC protocol, requirement R2 reads separator \texttt{magnetar/rv64imac/1} and spec version
 \texttt{magnetar/rv64imac}, with the A mode in the parameter-set identity (0: RV64IMC; 1: RV64IMAC with Sail's 8-byte
 reservation granule; both part of the RV64IMAC protocol); the guest protocol uses \texttt{magnetar/jolt/1} and
-\texttt{magnetar/jolt}, with the EEI identifier and the backend byte (Lemma~\ref{lem:k1-binding}). The CPU circuit (\texttt{magnetar-rv64imac-cpu-proto}: 232 committed
+\texttt{magnetar/jolt}, with the EEI identifier, the backend byte (Lemma~\ref{lem:k1-binding}) and the M table's
+parameters $\ell$, $\ell'$ and $\ell_g$ (J4.1 item~3). The CPU circuit (\texttt{magnetar-rv64imac-cpu-proto}: 232 committed
 bits, Shout on $\mathrm{pc}[0{:}16]$, 64 register cells) and the ledger change together (the census that checked them,
 \path{tests/fs_census_rv64imac.rs}, was removed with the raw RV64IMAC proof path); the PCS protocol is unchanged and
 no catalog row or SIS instance is added (the \vimMovedAll{} design~C configurations whose $n_G$ drops open $G$ on the row of half the carriers, a row

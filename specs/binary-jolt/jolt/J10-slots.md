@@ -20,7 +20,7 @@ order: precommitments first, then the per-proof commitments (`pcs/mod.rs`, "Slot
 |---|---|---|---|---|---|---|---|---|
 | 1 | 2 | Program | Preprocessed | program mode 1 (J9.3) | Prog (J9.3) | 2^n_P | key generation, once per program and slot-local commitment parameters (J10.3's I_S: backend, row, profile; WHIR's default and per-role sets commit it at different profiles, and a C_P of the uniform rate-1/16 set serves the per-role set) | the program key (J4) |
 | 2 | 1 | TrustedAdvice | Trusted | the statement carries C_T (J7.3: optional, as Jolt; only if s_T > 0) | the trusted-advice bits T (J7.3) | 2^n_T, n_T = ⌈log2(8·s_T)⌉ | the advice provider, before proving, under the same backend, at the row and profile the parameter set opens it at (J10.3) | the statement (its digest; J4, J7) |
-| 3 | 0 (`TRACE`) | Trace | Proof | always | G (J10.2), packed as P (README 4.3) | 2^n_G | the prover, first NARG message | the NARG |
+| 3 | 0 (`TRACE`) | Trace | Proof | always | G (J10.2), packed as P (README 4.3) | 2^n_G | the prover, first message of the main NARG | the main NARG |
 
 - **Untrusted advice** is not a slot: it is the component U of G at the declared length (A's J7; J10.2).
 - **Precompile witnesses** (later, J12.5): G components in the spare region, budgeted in J10.2; a slot of their own
@@ -362,13 +362,17 @@ export's (`backends` in `ledger-jolt.json`; `gen-jolt-backends.tex`).
 every imported row (`row_runs`) and requires each ≤ 2^-129 per query (derive@129; certify@128):
 - **flock, exact.** flock's export gives the run membership: per site, `runs`, the run of each of its rounds; per row,
   `run_grind_bits`, each run's PoW. Each run's rate is the sum of the errors of its site rounds over 2^(its PoW).
-  The one multi-site
-  run is the transport's batching coefficients with L0's point z_0, which joins them (nothing the prover chooses
-  comes between). z_0 has its own row with loss 0, since it has no bad event once the commitment is bound
+  Two kinds of
+  run hold two sites, each with nothing the prover chooses between them: the transport's batching coefficients
+  with L0's point z_0, which joins them, and each consistency glue into a level with that level's first fold round. z_0 has its own row with loss 0, since it has no bad event once the commitment is bound
   (J10.3's slot binding). The transport PoW is 8 bits for slim and fast, so that run is ≥ 129 bits even if
-  z_0 were charged as much as the batching. The level-0 out-of-domain glue is a
+  z_0 were charged as much as the batching. A fold round is at most 2^-40 of its glue's error (2^-90 under P-UD), so
+  a P-UD glue run, whose glue alone is 2^-129 with its bit, is at most 2^-129(1 + 2^-90), less than 10^-26 bits
+  below 129 (`flock::tests::every_squeeze_run_is_derived_at_129`). The checked-in exports list each glue and its
+  fold round as two runs; a fresh export joins them, and the run check passes on both with the same weakest run
+  per profile to six decimals (`docs/security/artifacts/backends/README.md`). The level-0 out-of-domain glue is a
   run of its own: L0's OOD answer is absorbed, then its own PoW. Weakest runs: slim 129.12 bits, fast 129.10, P-UD
-  129.00 (the consistency α, alone in its run). The transport run is 130.36 bits for slim and 130.86 for fast.
+  129.00 (the consistency α, alone in its run; each glue run is within 10^-26 bits of it, above). The transport run is 130.36 bits for slim and 130.86 for fast.
 - **WHIR, by a grind-headed joint bound.** WHIR's export gives no membership, so the ledger uses a bound that needs
   only the export. A proof of work absorbs its nonce, so every round of a grinding site starts its own run, and two
   grinding sites never share one (spongefish's PoW). A non-grinding site may share any run, so a grinding round's run

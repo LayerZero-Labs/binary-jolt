@@ -220,11 +220,12 @@ only because the root challenges are decoded from a direct tape (Section~\ref{se
 \subsection{Two transcript instances: the fork and the join}\label{sec:fork-join}
 
 With an M table the Jolt frontend draws on two transcript instances (J13.1, J13.2). The main transcript squeezes a
-64-byte seed $\sigma$ right after the commitment (the \emph{fork}, after the label \texttt{FORK}); the \emph{M lane}
+64-byte seed $\sigma$ after the commitments and their binding exchanges (J10.3), as the frontend's first squeeze
+(the \emph{fork}, after the label \texttt{FORK}); the \emph{M lane}
 is an instance of its own, with its own session tag and $\sigma$ as its instance, which runs the M block and ends with
 a 64-byte digest $\delta$ squeezed after its last message (after the label \texttt{DIGEST}); the main transcript
 receives $\delta'$ before DL-B's first challenge (the \emph{join}, after the label \texttt{JOIN}), and the verifier
-rejects unless the lane accepted and $\delta'=\delta$. Physically a lane address carries only $\sigma$, and a main
+rejects unless the lane accepted, its NARG string consumed exactly, and $\delta'=\delta$. Physically a lane address carries only $\sigma$, and a main
 address after the join only $\delta'$, whereas (B2) asks a site's bad set to be determined by the answers at the strict
 prefixes of its address and Theorem~\ref{thm:block} resamples the addresses strictly extending a checkpoint index. The
 lemma below moves the run to a logical oracle in which every address names its whole history, and charges the move
@@ -258,6 +259,7 @@ $R$, and
  \Pr[V^*\text{ accepts }\mathcal A^*]\;\ge\;\Pr[V\text{ accepts }\mathcal A]-\kappa_{\rm bind},\qquad
  \kappa_{\rm bind}\le\frac{3q^2}{2^{512}} .
 \]
+Per query this is at most $3q/2^{512}$, within $2^{-128}$ only while $q\le2^{384}/3$ (about $2^{382.4}$).
 \end{lemma}
 \begin{proof}
 $S$ caches its answers and answers:
@@ -291,6 +293,9 @@ proof bytes. Each physical query becomes at most one query to $O^*$.
 \end{proof}
 
 \begin{remark}[Checkpoints over the logical oracle]\label{rem:fork-join}
+When a BitZ projection is present, fix any good realization of the prime stream (Lemma~\ref{lem:bz-round1})
+throughout the argument and every replay. Relative to that fixed stream, the projection's bad set is determined by the
+key, the logical address and its ancestors' answers. Averaging over the prime stream adds $\varepsilon_q$ once.
 Theorems~\ref{thm:block} and \ref{thm:nested} apply to $\mathcal A^*$ over $O^*$ with (B2)'s ``strict prefixes of
 $a$'' read as the ancestors of $a$, and (I3)'s and the block's ``addresses strictly extending $i$'' read as the
 descendants of $i$. Their proofs use three facts, and all three hold on the logical addresses: the answers are
@@ -306,7 +311,7 @@ change the original run.
   run's $Q_A+R$ queries, and the typed sum \eqref{eq:typed} over the original first touches is still at most
   $(Q_A+R)\max_a\rho_a$.
 \item \emph{Defect slices.} Every frontend site keeps its bad set, now a function of the key, its logical address and
-  its ancestors' answers. A lane site's depends on the fork's prefix (the statement and the commitment) and the
+  its ancestors' answers (a projection's also of the fixed prime stream). A lane site's depends on the fork's prefix (the statement and the commitment) and the
   lane's earlier answers. DL-B's first batching coefficient depends on the claims of both branches, which its
   ancestors fix; sibling main continuations $p_1\ne p_2$ that share one lane have distinct post-join addresses
   $(p_1,\Lambda,s)$ and $(p_2,\Lambda,s)$. Lemma~\ref{lem:defect} runs along the path on which the defect lives,
@@ -315,8 +320,8 @@ change the original run.
   its index is an ancestor of every fork, lane and post-join address of the run, so its block contains them all and
   the lane's sites belong to its segment, with no serial order imposed on the two branches. The later levels sit at
   post-join addresses, and their blocks are their descendants.
-\item \emph{Rate.} Per query $\kappa_{\rm bind}$ is at most $3(Q_A+R)/2^{512}$, within $2^{-128}$ while
-  $Q_A+R\le2^{382}$. It is a typed term of its own in \eqref{eq:typed}, separate from the algebraic site rates and
+\item \emph{Rate.} Per query $\kappa_{\rm bind}$ is at most $3(Q_A+R)/2^{512}$, within $2^{-128}$
+  only while $Q_A+R\le2^{384}/3$ (about $2^{382.4}$). It is a typed term of its own in \eqref{eq:typed}, separate from the algebraic site rates and
   from the unpriced ideal-permutation bridge of the transcript.
 \end{itemize}
 \end{remark}
