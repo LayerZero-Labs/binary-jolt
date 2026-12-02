@@ -1,0 +1,775 @@
+//! Mosaic lift and batching (README 7.1-7.2) and the packed committed polynomial P (README 4.3),
+//! i.e. the frontend side of the PCS seam. the base protocol: Mosaic's claim G~(r_G) = v_G is the PCS claim
+//! itself (README 7.3, an Akita word claim of width 1); there is no ring switch.
+//!
+//! G has n+8 variables; component c (width 2^k) sits at G index base_c T + b + 2^k u, PI at
+//! 232 T + (b + 64 w) (the RV64IMAC protocol; 236 T in the base protocol through BitZ). P(v) = sum_j beta_j G(j || v), v in {0,1}^(n+1), packs 128 bits per word:
+//! G index 128 w + j is bit j of word w, so G's 7 low variables select the bit and its n+1 high
+//! variables the word, little-endian (the variable order of Akita's width-1 word claim).
+
+use crate::zkvm::columns::GLayout;
+use crate::field::eq::{eq_eval, eq_table, eq_table_par};
+use crate::protocol::*;
+use crate::field::simd::{Mul, Wide, V};
+use crate::subprotocols::twist::WordFold;
+use rayon::prelude::*;
+
+pub const LO: usize = 7;
+const G_LOW: u32 = 1; // loss 2
+const G_HIGH: u32 = 1; // loss 2
+
+/// G variables for T = 2^n without an M table (the base protocol; tests).
+pub fn g_vars(n: usize) -> usize {
+    n + crate::zkvm::columns::G_LOG_PER_CYCLE
+}
+
+/// The lift of a committed claim to G (README 7.1, rv64m.md M12): z = x || s, with s the Boolean
+/// suffix of the component's base.
+pub fn lift(c: &Claim, lay: &GLayout) -> Vec<K> {
+    let Poly::Committed(comp) = c.poly else { panic!("lift of a virtual claim") };
+    let (base, size) = lay.of(comp);
+    assert_eq!(c.point.len(), size, "{comp:?} claim arity");
+    let mut z = c.point.clone();
+    z.extend(bits_point(base >> size, lay.n_g - size));
+    z
+}
+
+// ---------------------------------------------------------------------------------------------
+// Packing (README 4.3)
+// ---------------------------------------------------------------------------------------------
+
+mod packing;
+pub use packing::{dense_g, pack};
+
+use crate::subprotocols::sumcheck::product::{acc2, fold_msg, merge2, pair_chunk, product_rounds_after};
+
+// ---------------------------------------------------------------------------------------------
+// Mosaic batching (README 7.2)
+// ---------------------------------------------------------------------------------------------
+
+/// Claims grouped by their high point z[7..]: the region of words where the Boolean suffix of
+/// the high point matches, and eq over the remaining high coordinates.
+struct Group {
+    hi: Vec<K>,
+    members: Vec<usize>,
+    /// Region start (word) and log size.
+    start: usize,
+    log_size: usize,
+}
+
+fn is_bool(x: K) -> Option<usize> {
+    if x == zero() {
+        Some(0)
+    } else if x == one() {
+        Some(1)
+    } else {
+        None
+    }
+}
+
+fn groups(z: &[Vec<K>], hv: usize) -> Vec<Group> {
+    let mut out: Vec<Group> = Vec::new();
+    for (i, zi) in z.iter().enumerate() {
+        let hi = &zi[LO..];
+        if let Some(g) = out.iter_mut().find(|g| g.hi.as_slice() == hi) {
+            g.members.push(i);
+            continue;
+        }
+        // Longest Boolean suffix.
+        let mut m = 0;
+        let mut val = 0usize;
+        while m < hv {
+            match is_bool(hi[hv - 1 - m]) {
+                Some(b) => {
+                    val |= b << (hv - 1 - m);
+                    m += 1;
+                }
+                None => break,
+            }
+        }
+        let log_size = hv - m;
+        out.push(Group { hi: hi.to_vec(), members: vec![i], start: val, log_size });
+    }
+    out
+}
+
+/// sum_x w_x bit_x(v) for 128-bit words v and 128 weights: two unrolled 64-bit byte-table folds
+/// (the sums `ByteTables::sum_bits` gives).
+struct Fold128(WordFold, WordFold);
+
+impl Fold128 {
+    fn new(w: &[K]) -> Self {
+        assert_eq!(w.len(), 128);
+        Fold128(WordFold::new(&w[..64]), WordFold::new(&w[64..]))
+    }
+
+    #[inline(always)]
+    fn fold(&self, v: u128) -> K {
+        self.0.fold(v as u64) + self.1.fold((v >> 64) as u64)
+    }
+}
+
+/// Subset-sum tables of `e` in groups of 8: entry m of table g is the sum of e[8g + b] over the
+/// set bits b of m.
+fn subset_tables(e: &[K]) -> Vec<[K; 256]> {
+    e.chunks(8)
+        .map(|e8| {
+            let mut tab = [zero(); 256];
+            for (b, &ev) in e8.iter().enumerate() {
+                let step = 1usize << b;
+                for m in 0..step {
+                    tab[m + step] = tab[m] + ev;
+                }
+            }
+            tab
+        })
+        .collect()
+}
+
+/// For 8 words w_0..w_7 of 128 bits, idx[x] = sum_b bit_x(w_b) << b:
+/// on AArch64 a byte transpose by zips, then an 8 x 8 bit transpose in each 64-bit lane.
+#[cfg(target_arch = "aarch64")]
+#[inline(always)]
+fn column_bytes8(w: &[u128; 8]) -> [u8; 128] {
+    use std::arch::aarch64::*;
+    let mut out = [0u8; 128];
+    // SAFETY: NEON is baseline on AArch64; the loads read the 8 words and the stores write `out`.
+    unsafe {
+        let p = w.as_ptr() as *const u8;
+        let v: [uint8x16_t; 8] = std::array::from_fn(|b| vld1q_u8(p.add(16 * b)));
+        macro_rules! zip {
+            ($a:expr, $b:expr, $z1:ident, $z2:ident, $out:ident) => {
+                ($out($z1($a, $b)), $out($z2($a, $b)))
+            };
+        }
+        // u16 lane q: bytes q of a word pair (lanes 0..7: q = 0..7, then q = 8..15).
+        let (a0, a1) = zip!(v[0], v[1], vzip1q_u8, vzip2q_u8, vreinterpretq_u16_u8);
+        let (a2, a3) = zip!(v[2], v[3], vzip1q_u8, vzip2q_u8, vreinterpretq_u16_u8);
+        let (a4, a5) = zip!(v[4], v[5], vzip1q_u8, vzip2q_u8, vreinterpretq_u16_u8);
+        let (a6, a7) = zip!(v[6], v[7], vzip1q_u8, vzip2q_u8, vreinterpretq_u16_u8);
+        // u32 lane: bytes q of four words; b0..b3 cover q = 0..3, 4..7, 8..11, 12..15 of words 0..3.
+        let (b0, b1) = zip!(a0, a2, vzip1q_u16, vzip2q_u16, vreinterpretq_u32_u16);
+        let (b2, b3) = zip!(a1, a3, vzip1q_u16, vzip2q_u16, vreinterpretq_u32_u16);
+        let (b4, b5) = zip!(a4, a6, vzip1q_u16, vzip2q_u16, vreinterpretq_u32_u16);
+        let (b6, b7) = zip!(a5, a7, vzip1q_u16, vzip2q_u16, vreinterpretq_u32_u16);
+        // u64 lane q: byte b = byte q of word b; c_i holds q = 2i, 2i + 1.
+        let (c0, c1) = zip!(b0, b4, vzip1q_u32, vzip2q_u32, vreinterpretq_u64_u32);
+        let (c2, c3) = zip!(b1, b5, vzip1q_u32, vzip2q_u32, vreinterpretq_u64_u32);
+        let (c4, c5) = zip!(b2, b6, vzip1q_u32, vzip2q_u32, vreinterpretq_u64_u32);
+        let (c6, c7) = zip!(b3, b7, vzip1q_u32, vzip2q_u32, vreinterpretq_u64_u32);
+        let o = out.as_mut_ptr();
+        for (i, mut x) in [c0, c1, c2, c3, c4, c5, c6, c7].into_iter().enumerate() {
+            macro_rules! stage {
+                ($j:literal, $m:expr) => {{
+                    let t = vandq_u64(veorq_u64(x, vshrq_n_u64::<$j>(x)), vdupq_n_u64($m));
+                    x = veorq_u64(x, veorq_u64(t, vshlq_n_u64::<$j>(t)));
+                }};
+            }
+            stage!(7, 0x00AA_00AA_00AA_00AA);
+            stage!(14, 0x0000_CCCC_0000_CCCC);
+            stage!(28, 0x0000_0000_F0F0_F0F0);
+            vst1q_u8(o.add(16 * i), vreinterpretq_u8_u64(x));
+        }
+    }
+    out
+}
+
+/// On x86-64 with AVX-512 VBMI and GFNI: a two-source byte permutation gathers byte q of the
+/// eight words into 64-bit lane q (word b in byte 7 - b), and GF2P8AFFINEQB with that lane as
+/// the matrix transposes it: byte j of lane q gets bit j of byte q of every word (as
+/// `witness::transpose64`'s steps 1 and 2).
+#[cfg(all(target_arch = "x86_64", target_feature = "avx512f", target_feature = "avx512bw", target_feature = "avx512vbmi", target_feature = "gfni"))]
+#[inline(always)]
+fn column_bytes8(w: &[u128; 8]) -> [u8; 128] {
+    use std::arch::x86_64::*;
+    /// Output byte o of half h (lane q = 8h + o / 8, byte 7 - b) from input byte 16 b + q.
+    const fn index(h: usize) -> [u8; 64] {
+        let mut t = [0u8; 64];
+        let mut o = 0;
+        while o < 64 {
+            t[o] = (16 * (7 - o % 8) + 8 * h + o / 8) as u8;
+            o += 1;
+        }
+        t
+    }
+    const LO: [u8; 64] = index(0);
+    const HI: [u8; 64] = index(1);
+    let mut out = [0u8; 128];
+    // SAFETY: the cfg guarantees AVX-512F/BW/VBMI and GFNI; the loads read the 128 bytes of `w`
+    // and the stores write the 128 bytes of `out`.
+    unsafe {
+        let p = w.as_ptr() as *const __m512i;
+        let (a, b) = (_mm512_loadu_si512(p), _mm512_loadu_si512(p.add(1)));
+        let unit = _mm512_set1_epi64(0x8040_2010_0804_0201u64 as i64);
+        let o = out.as_mut_ptr() as *mut __m512i;
+        for (h, idx) in [LO, HI].iter().enumerate() {
+            let q = _mm512_permutex2var_epi8(a, _mm512_loadu_si512(idx.as_ptr() as *const _), b);
+            _mm512_storeu_si512(o.add(h), _mm512_gf2p8affine_epi64_epi8::<0>(unit, q));
+        }
+    }
+    out
+}
+
+#[cfg(not(any(target_arch = "aarch64", all(target_arch = "x86_64", target_feature = "avx512f", target_feature = "avx512bw", target_feature = "avx512vbmi", target_feature = "gfni"))))]
+#[inline(always)]
+fn column_bytes8(w8: &[u128; 8]) -> [u8; 128] {
+    /// Transpose an 8 x 8 bit matrix held as 8 bytes (row b in byte b, column j in bit j).
+    #[inline]
+    fn transpose8(mut x: u64) -> u64 {
+        let t = (x ^ (x >> 7)) & 0x00AA_00AA_00AA_00AA;
+        x ^= t ^ (t << 7);
+        let t = (x ^ (x >> 14)) & 0x0000_CCCC_0000_CCCC;
+        x ^= t ^ (t << 14);
+        let t = (x ^ (x >> 28)) & 0x0000_0000_F0F0_F0F0;
+        x ^= t ^ (t << 28);
+        x
+    }
+
+    let mut out = [0u8; 128];
+    for q in 0..16 {
+        let mut m = 0u64;
+        for (b, w) in w8.iter().enumerate() {
+            m |= (((w >> (8 * q)) & 0xff) as u64) << (8 * b);
+        }
+        let t = transpose8(m);
+        out[8 * q..8 * q + 8].copy_from_slice(&t.to_le_bytes());
+    }
+    out
+}
+
+/// Low eq variables of the column sums: their byte tables (2^v / 8 tables of 4 KB per point) stay
+/// cache resident, at one multiplication per column, parity and 2^(v+1) words.
+const COLUMN_LO_VARS: usize = 8;
+
+/// Column sums of one region by word parity, for several eq points at once: for each h in `hs`,
+/// (E, O) with E(x) = sum_j eq(h, j) bit_x(P(2j)) and O(x) = sum_j eq(h, j) bit_x(P(2j + 1)) over
+/// the 2^len(h) word pairs j of `words`. eq is split into a low part (`COLUMN_LO_VARS`: byte
+/// tables over 8-pair chunks, shared by both parities) and a high part (one multiplication per
+/// block, column and parity); the column bytes of each chunk are computed once for all points.
+/// Padding-aware: the words from `tail` on all equal the last one (a halted tail's constant run,
+/// `region_tail`); the blocks inside it are not read and add their eq mass times its bits.
+fn weighted_pairs(words: &[u128], hs: &[&[K]], tail: usize) -> Vec<([K; 128], [K; 128])> {
+    let vars = hs[0].len();
+    assert!(words.len() == 2 << vars && hs.iter().all(|h| h.len() == vars));
+    let np = hs.len();
+    let lo_vars = vars.min(COLUMN_LO_VARS);
+    let tabs: Vec<Vec<[K; 256]>> = hs.iter().map(|h| subset_tables(&eq_table(&h[..lo_vars]))).collect();
+    let e_hi: Vec<Vec<K>> = hs.iter().map(|h| eq_table_par(&h[lo_vars..])).collect();
+    let blk: usize = 2 << lo_vars;
+    let (blocks, live) = (words.len() / blk, tail.div_ceil(blk));
+    // Accumulators (point, parity, column) live on the heap: rayon moves fold states through its
+    // recursion.
+    let init = || (vec![zero(); 256 * np], vec![zero(); 256 * np]);
+    let (mut acc, _) = words[..live * blk]
+        .par_chunks(blk)
+        .enumerate()
+        .with_min_len(8)
+        .fold(init, |(mut acc, mut inner), (b, ws)| {
+            inner.fill(zero());
+            for (ci, w16) in ws.chunks(16).enumerate() {
+                let (mut ev, mut od) = ([0u128; 8], [0u128; 8]);
+                for (k, p) in w16.chunks_exact(2).enumerate() {
+                    (ev[k], od[k]) = (p[0], p[1]);
+                }
+                let (xe, xo) = (column_bytes8(&ev), column_bytes8(&od));
+                for (t, inn) in tabs.iter().zip(inner.chunks_exact_mut(256)) {
+                    let tab = &t[ci];
+                    let (ie, io) = inn.split_at_mut(128);
+                    for x in 0..128 {
+                        ie[x] += tab[xe[x] as usize];
+                        io[x] += tab[xo[x] as usize];
+                    }
+                }
+            }
+            for ((eh, inn), a) in e_hi.iter().zip(inner.chunks_exact(256)).zip(acc.chunks_exact_mut(256)) {
+                for (ax, &ix) in a.iter_mut().zip(inn) {
+                    *ax += eh[b] * ix;
+                }
+            }
+            (acc, inner)
+        })
+        .reduce(init, |(mut a, i), (b, _)| {
+            for (x, y) in a.iter_mut().zip(b) {
+                *x += y;
+            }
+            (a, i)
+        });
+    if live < blocks {
+        let last = words[words.len() - 1];
+        for (eh, a) in e_hi.iter().zip(acc.chunks_exact_mut(256)) {
+            let mass = crate::subprotocols::sumcheck::tail::hole_mass(eh, live..blocks);
+            for x in (0..128).filter(|&x| last >> x & 1 == 1) {
+                a[x] += mass;
+                a[128 + x] += mass;
+            }
+        }
+    }
+    acc.chunks_exact(256)
+        .map(|a| (std::array::from_fn(|x| a[x]), std::array::from_fn(|x| a[128 + x])))
+        .collect()
+}
+
+/// Column sums of a group's region with e(v) = eq(hi, v - start): `all`(x) = sum_v e(v) bit_x(P(v))
+/// (the low rounds' table); its even-word part; and the sum over word pairs j of
+/// (e(2j) + e(2j+1)) bit_x(P(2j) + P(2j+1)). The last two give the first high round's message.
+struct RegionCols {
+    all: [K; 128],
+    even: [K; 128],
+    pairs: [K; 128],
+}
+
+/// Padding-aware: the start of the run of words equal to the last one that ends `words` (a component
+/// region's halted tail: the tail row's bits repeated), found from the end in parallel blocks, so
+/// the work follows the run; `words.len()` with the padding-aware passes off. A data check.
+fn region_tail(words: &[u128]) -> usize {
+    let n = words.len();
+    if n == 0 || crate::zkvm::witness::dense_passes() {
+        return n;
+    }
+    let last = words[n - 1];
+    crate::subprotocols::sumcheck::tail::run_start(n, |i| words[i] == last)
+}
+
+/// Padding-aware: each placed component's word range (start, end) of G and the start of its
+/// constant tail (`region_tail`; `end` without one).
+fn region_tails(words: &[u128], lay: &GLayout) -> Vec<(usize, usize, usize)> {
+    lay.placed
+        .iter()
+        .map(|&(_, base, size)| {
+            let (s, e) = (base / 128, base / 128 + ((1usize << size) / 128).max(1));
+            (s, e, s + region_tail(&words[s..e]))
+        })
+        .collect()
+}
+
+/// The column sums of every group, one pass per distinct region.
+fn region_columns(words: &[u128], gs: &[Group], tails: &[(usize, usize, usize)]) -> Vec<RegionCols> {
+    let mut out: Vec<Option<RegionCols>> = gs.iter().map(|_| None).collect();
+    let bits = |w: u128| -> [K; 128] { std::array::from_fn(|x| K::from_raw((w >> x) & 1)) };
+    for (i, g) in gs.iter().enumerate() {
+        if out[i].is_some() {
+            continue;
+        }
+        if g.log_size == 0 {
+            let w = words[g.start];
+            let even = if g.start % 2 == 0 { bits(w) } else { [zero(); 128] };
+            out[i] = Some(RegionCols { all: bits(w), even, pairs: bits(w ^ words[g.start ^ 1]) });
+            continue;
+        }
+        // e(start + 2j + b) = eq(h0, b) eq(hi[1..], j); e(2j) + e(2j + 1) = eq(hi[1..], j).
+        let same: Vec<usize> = (i..gs.len()).filter(|&k| gs[k].start == g.start && gs[k].log_size == g.log_size).collect();
+        let hs: Vec<&[K]> = same.iter().map(|&k| &gs[k].hi[1..g.log_size]).collect();
+        let (a, b) = (g.start, g.start + (1 << g.log_size));
+        let region = &words[a..b];
+        // A group's range that ends where a component's does shares its tail; any other is scanned.
+        let tail = match tails.iter().find(|&&(s, e, _)| s <= a && b == e) {
+            Some(&(_, _, t)) => t.max(a) - a,
+            None => region_tail(region),
+        };
+        let sums = weighted_pairs(region, &hs, tail);
+        for (&k, (e, o)) in same.iter().zip(sums) {
+            let h0 = gs[k].hi[0];
+            out[k] = Some(RegionCols {
+                all: std::array::from_fn(|x| (one() + h0) * e[x] + h0 * o[x]),
+                even: e.map(|v| (one() + h0) * v),
+                pairs: std::array::from_fn(|x| e[x] + o[x]),
+            });
+        }
+    }
+    out.into_iter().map(|c| c.expect("every group")).collect()
+}
+
+/// W[v] += c eq(h, v) over the region (split eq, one multiplication per word). Padding-aware: the
+/// region starts at position `at` of W, and the blocks inside `holes` (positions of W) are not
+/// written (W there has closed forms, [`WTerm`]).
+fn accumulate_weight(w: &mut [K], h: &[K], c: K, at: usize, holes: &[std::ops::Range<usize>]) {
+    let lo_vars = h.len().min(8);
+    let e_lo = eq_table(&h[..lo_vars]);
+    let e_hi = eq_table_par(&h[lo_vars..]);
+    let blk = e_lo.len();
+    w.par_chunks_mut(blk).zip(e_hi.par_iter()).enumerate().for_each(|(b, (chunk, &eh))| {
+        let (lo, hi) = (at + b * blk, at + b * blk + chunk.len());
+        if holes.iter().any(|x| x.start <= lo && hi <= x.end) {
+            return;
+        }
+        let s = c * eh;
+        #[cfg(zmm)]
+        let done = {
+            // Four entries per ZMM product.
+            use crate::field::simd::{Mul, Mul4, V4};
+            let m = Mul4::splat(&Mul::new(s));
+            let n4 = chunk.len().min(e_lo.len()) & !3;
+            let (xp, ep) = (chunk.as_mut_ptr() as *mut u128, e_lo.as_ptr() as *const u128);
+            for i in (0..n4).step_by(4) {
+                // SAFETY: i + 4 <= chunk.len(), e_lo.len(); K is a 16-byte u128 wrapper.
+                unsafe { V4::load(xp.add(i)).add(m.mul(V4::load(ep.add(i)))).store(xp.add(i)) };
+            }
+            n4
+        };
+        #[cfg(not(zmm))]
+        let done = 0;
+        for (x, &el) in chunk.iter_mut().zip(&e_lo).skip(done) {
+            *x += s * el;
+        }
+    });
+}
+
+/// One group's part of Mosaic's weight table W, in closed form: c eq(tau, x - base) for the
+/// positions x in [base, base + 2^len(tau)) (a single position when tau is empty).
+#[derive(Clone, Debug)]
+struct WTerm {
+    c: K,
+    tau: Vec<K>,
+    base: usize,
+}
+
+impl WTerm {
+    fn len(&self) -> usize {
+        1 << self.tau.len()
+    }
+
+    fn at(&self, x: usize) -> K {
+        if x < self.base || x >= self.base + self.len() {
+            return zero();
+        }
+        self.c * crate::field::eq::eq_at(&self.tau, x - self.base)
+    }
+
+    /// The sum of the even positions x in [a, b) (a, b even) of the term.
+    fn even_sum(&self, a: usize, b: usize) -> K {
+        let (lo, hi) = (a.max(self.base), b.min(self.base + self.len()));
+        if lo >= hi {
+            return zero();
+        }
+        if self.tau.is_empty() {
+            return if self.base.is_multiple_of(2) { self.c } else { zero() };
+        }
+        // base is even (the range is aligned to its length >= 2): the even x are the pairs
+        // q = (x - base) / 2 of tau[1..], each weighted 1 + tau_0.
+        let (q0, q1) = ((lo - self.base).div_ceil(2), (hi - self.base).div_ceil(2));
+        let mass = crate::field::eq::eq_suffix_mass(&self.tau[1..], q0) + crate::field::eq::eq_suffix_mass(&self.tau[1..], q1);
+        self.c * (one() + self.tau[0]) * mass
+    }
+
+    /// Bind the low variable of the positions at r.
+    fn bind(&mut self, r: K) {
+        if self.tau.is_empty() {
+            self.c *= if self.base.is_multiple_of(2) { one() + r } else { r };
+        } else {
+            self.c *= eq1(self.tau[0], r);
+            self.tau.remove(0);
+        }
+        self.base /= 2;
+    }
+}
+
+/// Mosaic's high rounds (`product_rounds_after` on W and P') with holes: the positions of each
+/// hole hold P' = its constant (a component's halted tail) and W = the sum of `terms` there, and
+/// are not read: a pass folds the positions outside the holes and adds each hole's pairs as its
+/// constant times the even sum of W (nothing to c2: equal P' pairs). Before each pass a hole
+/// stores its edges so that it starts and ends at a multiple of 4 (whole output pairs); once
+/// the tables are short, the holes are stored and the dense rounds finish. The same field
+/// elements as the dense rounds.
+#[allow(clippy::too_many_arguments)]
+fn product_rounds_holes<P: ProverTr + ?Sized>(
+    tr: &mut P,
+    mut w: Vec<K>,
+    mut pl: Vec<K>,
+    msg: (K, K),
+    mut claim: K,
+    grind: u32,
+    point: &mut Vec<K>,
+    mut holes: Vec<(std::ops::Range<usize>, K)>,
+    mut terms: Vec<WTerm>,
+) -> (K, K, K) {
+    let mut len = w.len();
+    assert!(len.is_power_of_two() && pl.len() == len);
+    let w_at = |terms: &[WTerm], x: usize| terms.iter().fold(zero(), |a, t| a + t.at(x));
+    let (mut c0, mut c2) = msg;
+    // Store a hole's positions [a, b) (W from the terms, P' its constant).
+    let store = |w: &mut [K], pl: &mut [K], terms: &[WTerm], range: std::ops::Range<usize>, p: K| {
+        for x in range {
+            w[x] = w_at(terms, x);
+            pl[x] = p;
+        }
+    };
+    // Tests switch to the dense rounds later, so that short tables exercise the holes too.
+    const DENSE_BELOW: usize = if cfg!(test) { 16 } else { 1 << 10 };
+    let mut spare = (Vec::new(), Vec::new());
+    loop {
+        if len <= DENSE_BELOW || holes.is_empty() {
+            for (h, p) in std::mem::take(&mut holes) {
+                store(&mut w, &mut pl, &terms, h, p);
+            }
+            w.truncate(len);
+            pl.truncate(len);
+            drop(spare);
+            return product_rounds_after(tr, w, pl, (c0, c2), claim, grind, point);
+        }
+        // Holes start and end at multiples of 4 (whole output pairs); their edges are stored.
+        holes = holes
+            .into_iter()
+            .filter_map(|(h, p)| {
+                let (a, b) = (h.start.next_multiple_of(4), h.end / 4 * 4);
+                if a >= b {
+                    store(&mut w, &mut pl, &terms, h, p);
+                    None
+                } else {
+                    store(&mut w, &mut pl, &terms, h.start..a, p);
+                    store(&mut w, &mut pl, &terms, b..h.end, p);
+                    Some((a..b, p))
+                }
+            })
+            .collect();
+        let c1 = claim + c2;
+        let r = prove_round(tr, &[c0, c1, c2], grind);
+        claim = c0 + r * (c1 + r * c2);
+        point.push(r);
+        let half = len / 2;
+        crate::runtime::pool::fit(&mut spare.0, half);
+        crate::runtime::pool::fit(&mut spare.1, half);
+        (c0, c2) = (zero(), zero());
+        // The positions outside the holes, folded with the next message.
+        let mut at = 0;
+        for end in holes.iter().map(|(h, _)| h.start).chain([len]) {
+            if end > at {
+                let (x0, x2) = fold_msg(&w[at..end], &pl[at..end], &mut spare.0[at / 2..end / 2], &mut spare.1[at / 2..end / 2], r);
+                c0 += x0;
+                c2 += x2;
+            }
+            at = holes.iter().find(|(h, _)| h.start == end).map_or(len, |(h, _)| h.end);
+        }
+        for t in terms.iter_mut() {
+            t.bind(r);
+        }
+        for (h, p) in holes.iter_mut() {
+            *h = h.start / 2..h.end / 2;
+            c0 += *p * terms.iter().fold(zero(), |a, t| a + t.even_sum(h.start, h.end));
+        }
+        std::mem::swap(&mut w, &mut spare.0);
+        std::mem::swap(&mut pl, &mut spare.1);
+        w.truncate(half);
+        pl.truncate(half);
+        len = half;
+    }
+}
+
+/// The batched G claim G~(r_g) = v_g: the frontend's last claim and the PCS claim (README 7.3).
+#[derive(Clone, Debug, PartialEq)]
+pub struct GClaim {
+    pub r_g: Vec<K>,
+    pub v_g: K,
+}
+
+pub fn batch_prove<P: ProverTr>(tr: &mut P, words: &[u128], claims: &[Claim], lay: &GLayout) -> Result<GClaim> {
+    let hv = lay.n_g - LO;
+    assert_eq!(words.len(), 1 << hv);
+    check_claims(claims, lay)?;
+    let z: Vec<Vec<K>> = claims.iter().map(|c| lift(c, lay)).collect();
+    tr.grind(0);
+    let alpha = tr.challenges(claims.len());
+    let gs = groups(&z, hv);
+    let mut _ph = crate::runtime::measure::span("mosaic.columns");
+    // Padding-aware: every component's constant tail of words (a halted trace's padding).
+    let tails = region_tails(words, lay);
+    // Per group: C(x_lo), and its region's column sums.
+    let cols = region_columns(words, &gs, &tails);
+    _ph = crate::runtime::measure::span("mosaic.low");
+    let mut cvec: Vec<Vec<K>> = Vec::with_capacity(gs.len());
+    for g in &gs {
+        let mut c = vec![zero(); 128];
+        for &i in &g.members {
+            let el = eq_table(&z[i][..LO]);
+            for (x, &v) in el.iter().enumerate() {
+                c[x] += alpha[i] * v;
+            }
+        }
+        cvec.push(c);
+    }
+    let mut qvec: Vec<Vec<K>> = cols.iter().map(|c| c.all.to_vec()).collect();
+    let mut claim = claims.iter().zip(&alpha).fold(zero(), |a, (c, &al)| a + al * c.value);
+    let mut r_lo = Vec::with_capacity(LO);
+    for _ in 0..LO {
+        let (mut c0, mut c1, mut c2) = (zero(), zero(), zero());
+        for (cv, qv) in cvec.iter().zip(&qvec) {
+            for j in 0..cv.len() / 2 {
+                let (a0, a1, b0, b1) = (cv[2 * j], cv[2 * j + 1], qv[2 * j], qv[2 * j + 1]);
+                c0 += a0 * b0;
+                c2 += (a0 + a1) * (b0 + b1);
+                c1 += a0 * (b0 + b1) + (a0 + a1) * b0;
+            }
+        }
+        debug_assert_eq!(c1 + c2, claim);
+        let r = prove_round(tr, &[c0, c1, c2], G_LOW);
+        claim = poly_eval(&[c0, c1, c2], r);
+        for v in cvec.iter_mut().chain(qvec.iter_mut()) {
+            let h = v.len() / 2;
+            for j in 0..h {
+                v[j] = v[2 * j] + r * (v[2 * j] + v[2 * j + 1]);
+            }
+            v.truncate(h);
+        }
+        r_lo.push(r);
+    }
+    drop(qvec);
+    // High rounds: sum_v W(v) P'(v), W(v) = sum_g C~_g(r_lo) e_g(v) over the group's region,
+    // P'(v) = sum_x eq(r_lo, x) bit_x(P(v)). The first message comes from the column sums:
+    // c0 = sum_g C_g <eq(r_lo), even_g> and c2 = sum_g C_g <eq(r_lo), pairs_g>.
+    let el = eq_table(&r_lo);
+    let dot = |q: &[K; 128]| (0..128).fold(zero(), |a, x| a + el[x] * q[x]);
+    let (mut c0, mut c2) = (zero(), zero());
+    for (cv, col) in cvec.iter().zip(&cols) {
+        c0 += cv[0] * dot(&col.even);
+        c2 += cv[0] * dot(&col.pairs);
+    }
+    let mut r_g = r_lo;
+    let c1 = claim + c2;
+    let r = prove_round(tr, &[c0, c1, c2], G_HIGH);
+    claim = c0 + r * (c1 + r * c2);
+    r_g.push(r);
+    // W and P' bound at r (2^n entries): a group's region halves, its weight scaled by
+    // eq(h_0, r); P'(2j) + r (P'(2j) + P'(2j+1)) from byte tables of (1 + r) eq(r_lo) and r eq(r_lo).
+    _ph = crate::runtime::measure::span("mosaic.weights");
+    let half = 1usize << (hv - 1);
+    // One byte-table set (64 KB, cache resident): P'(2j) + r (P'(2j) + P'(2j+1)).
+    let bt = Fold128::new(&el);
+    let ch = pair_chunk(half);
+    // Padding-aware: the word pairs inside a component's constant tail have one P', its word's fold,
+    // and W there is the groups' closed form (`WTerm`): the whole chunks of them (`holes`) are
+    // neither weighted nor folded, here or in the high rounds (`product_rounds_holes`).
+    let holes: Vec<(std::ops::Range<usize>, K)> = tails
+        .iter()
+        .map(|&(_, e, t)| (t.div_ceil(2).next_multiple_of(ch)..e / 2 / ch * ch, bt.fold(words[e - 1])))
+        .filter(|(h, _)| h.start < h.end)
+        .collect();
+    let hole_ranges: Vec<std::ops::Range<usize>> = holes.iter().map(|(h, _)| h.clone()).collect();
+    let mut terms: Vec<WTerm> = Vec::with_capacity(gs.len());
+    // Zeroed pages (faulted where written): the holes are never touched.
+    let zeroed = |len: usize| -> Vec<K> { <K as crate::runtime::pool::Pooled>::from_raw(vec![0u128; len]) };
+    let mut w = zeroed(half);
+    for (g, cv) in gs.iter().zip(&cvec) {
+        if g.log_size == 0 {
+            let c = cv[0] * if g.start % 2 == 0 { one() + r } else { r };
+            w[g.start >> 1] += c;
+            terms.push(WTerm { c, tau: Vec::new(), base: g.start >> 1 });
+        } else {
+            let s = g.start >> 1;
+            let c = cv[0] * eq1(g.hi[0], r);
+            accumulate_weight(&mut w[s..s + (1 << (g.log_size - 1))], &g.hi[1..g.log_size], c, s, &hole_ranges);
+            terms.push(WTerm { c, tau: g.hi[1..g.log_size].to_vec(), base: s });
+        }
+    }
+    _ph = crate::runtime::measure::span("mosaic.partial");
+    let rm = Mul::new(r);
+    let pl_at = |j: usize| rm.fold(V::of(bt.fold(words[2 * j])), V::of(bt.fold(words[2 * j + 1]))).get();
+    let mut pl: Vec<K> = zeroed(half);
+    // SAFETY: zero pages; the pass writes the chunks outside the holes and the length is restored
+    // below (every entry is initialized either way).
+    unsafe { pl.set_len(0) };
+    let nt = crate::subprotocols::sumcheck::streams(half);
+    let (s0, s2) = pl.spare_capacity_mut()[..half]
+        .par_chunks_mut(ch)
+        .zip(w.par_chunks(ch))
+        .enumerate()
+        .map(|(k, (op, wc))| {
+            let range = k * ch..k * ch + op.len();
+            if hole_ranges.iter().any(|h| h.start <= range.start && range.end <= h.end) {
+                return (zero(), zero());
+            }
+            let (mut s0, mut s2) = (Wide::zero(), Wide::zero());
+            #[cfg(zmm)]
+            let start = {
+                // Eight outputs (four pairs) per step: the folds and the pair products on ZMM.
+                use crate::field::simd::{Mul4, Wide4, V4};
+                let m4 = Mul4::splat(&rm);
+                let (mut a0, mut a2) = (Wide4::zero(), Wide4::zero());
+                let n8 = op.len() & !7;
+                let word = |j: usize| V::of(bt.fold(words[j]));
+                for i in (0..n8).step_by(8) {
+                    let j = 2 * (k * ch + i);
+                    let fold4 = |o: usize| m4.fold(V4::from_lanes(std::array::from_fn(|l| word(j + o + 2 * l))), V4::from_lanes(std::array::from_fn(|l| word(j + o + 2 * l + 1))));
+                    let (y1, y2) = (fold4(0), fold4(8));
+                    // SAFETY: i + 8 <= op.len() <= wc.len(); the slots are 16-byte aligned K.
+                    unsafe {
+                        let q = op.as_mut_ptr().add(i) as *mut u128;
+                        if nt {
+                            y1.stream(q);
+                            y2.stream(q.add(4));
+                        } else {
+                            y1.store(q);
+                            y2.store(q.add(4));
+                        }
+                        let wp = wc.as_ptr().add(i) as *const u128;
+                        let (w1, w2) = (V4::load(wp), V4::load(wp.add(4)));
+                        let (p0, p1, w0, wo) = (V4::evens(y1, y2), V4::odds(y1, y2), V4::evens(w1, w2), V4::odds(w1, w2));
+                        a0.madd2(w0, p0);
+                        a2.madd2(w0.add(wo), p0.add(p1));
+                    }
+                }
+                s0.merge(a0.sum());
+                s2.merge(a2.sum());
+                n8
+            };
+            #[cfg(not(zmm))]
+            let start = 0;
+            for i in (start..op.len()).step_by(2) {
+                let (p0, p1) = (V::of(pl_at(k * ch + i)), V::of(pl_at(k * ch + i + 1)));
+                p0.write_to(&mut op[i], nt);
+                p1.write_to(&mut op[i + 1], nt);
+                let w0 = V::at(wc, i);
+                s0.madd2(w0, p0);
+                s2.madd2(w0.add(V::at(wc, i + 1)), p0.add(p1));
+            }
+            crate::field::simd::stream_fence();
+            (s0.get(), s2.get())
+        })
+        .reduce(acc2, merge2);
+    // SAFETY: the chunks outside the holes wrote all of their slots; the holes keep their zero
+    // pages.
+    unsafe { pl.set_len(half) };
+    // The holes' pairs: their P' times W's even sum, nothing to c2.
+    let s0 = holes.iter().fold(s0, |a, (h, p)| a + *p * terms.iter().fold(zero(), |b, t| b + t.even_sum(h.start, h.end)));
+    _ph = crate::runtime::measure::span("mosaic.high");
+    let (_w_fin, v_g, _fin) = product_rounds_holes(tr, w, pl, (s0, s2), claim, G_HIGH, &mut r_g, holes, terms);
+    tr.send(&[v_g]);
+    Ok(GClaim { r_g, v_g })
+}
+
+/// The Mosaic list: nonempty, committed claims only, each with its component's arity.
+fn check_claims(claims: &[Claim], lay: &GLayout) -> Result<()> {
+    let ok = |c: &Claim| match c.poly {
+        Poly::Committed(comp) => lay.placed.iter().any(|p| p.0 == comp) && c.point.len() == comp.log_width() + lay.row_vars(comp),
+        Poly::Virtual(_) => false,
+    };
+    if claims.is_empty() || !claims.iter().all(ok) {
+        return Err(Error::Reject("mosaic claim list"));
+    }
+    Ok(())
+}
+
+pub fn batch_verify<V: VerifierTr>(tr: &mut V, claims: &[Claim], lay: &GLayout) -> Result<GClaim> {
+    check_claims(claims, lay)?;
+    let z: Vec<Vec<K>> = claims.iter().map(|c| lift(c, lay)).collect();
+    tr.check_grind(0)?;
+    let alpha = tr.challenges(claims.len());
+    let claim = claims.iter().zip(&alpha).fold(zero(), |a, (c, &al)| a + al * c.value);
+    let (r_lo, cl) = verify_rounds(tr, claim, LO, 2, G_LOW)?;
+    let (r_hi, fin) = verify_rounds(tr, cl, lay.n_g - LO, 2, G_HIGH)?;
+    let v_g = tr.recv(1)?[0];
+    let mut r_g = r_lo;
+    r_g.extend(r_hi);
+    let w = z.iter().zip(&alpha).fold(zero(), |a, (zi, &al)| a + al * eq_eval(zi, &r_g));
+    if fin != w * v_g {
+        return Err(Error::Reject("mosaic final check"));
+    }
+    Ok(GClaim { r_g, v_g })
+}
+
+/// The prover's per-slot Mosaic (jolt.md J10.4) for a precommitted slot S of 2^n_S bits, its logical size: the claims of
+/// the slot's list reduced to one, (r_S, v_S) with v_S = S~(r_S). Variables are G's order (7 bit variables, then the
+/// carrier variables, little-endian). A list of one claim on the whole of S passes through; otherwise the verifier
+/// samples α (one per claim), one degree-2 sumcheck over the n_S variables, low first, proves
+/// Σ_c α_c v_c = Σ_x (Σ_c α_c eq(x_c ‖ s_c, x)) S(x) (one grinding bit per round, as G's Mosaic), and the prover sends
+/// v_S, absorbed. This dense prover holds S and the weights as 2^n_S field elements; the slots it serves (the program
+/// slot, trusted advice) are small next to G.
+pub mod slot_mosaic;

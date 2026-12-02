@@ -21,7 +21,7 @@
 
 use super::field::Poly256;
 use crate::pcs::{Layout, Lifetime, PcsError, PcsIdentity, PcsResult, Role, SlotId, SlotSpec};
-use crate::statement::digest_framed;
+use crate::zkvm::statement::digest_framed;
 use p3_binary_field::Poly64;
 use p3_binary_pcs::whir::{BinaryWhirDomain, BooleanWhirDeferredProof};
 pub(crate) use p3_binary_pcs::whir::BinaryWhirProfile;

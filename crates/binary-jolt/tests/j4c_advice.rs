@@ -13,9 +13,9 @@
 //!   inputs and the reported outputs; the fixture count and each guest's bound on the declared lengths (J7.2) come from
 //!   that directory's `expect/checks.json`.
 
-use binary_jolt::jolt_eei::layout::{Layout, MemConfig, RAM_START};
-use binary_jolt::jolt_eei::Fixture;
-use binary_jolt::prover::advice::{honest_d_u, AdviceError, AdviceLayout, AdvicePublic, AdviceWitness, Region};
+use binary_jolt::zkvm::jolt_eei::layout::{Layout, MemConfig, RAM_START};
+use binary_jolt::zkvm::jolt_eei::Fixture;
+use binary_jolt::zkvm::prover::advice::{honest_d_u, AdviceError, AdviceLayout, AdvicePublic, AdviceWitness, Region};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

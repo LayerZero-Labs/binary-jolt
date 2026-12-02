@@ -26,19 +26,19 @@
 //! CORPUS_CACHE_PROOFS=k (binary WHIR only): k more proofs of the entry after the first, each from the same
 //! precommitments issued by a keep-mode cache (`prover::slots::PrecommitmentCache::issue`), timed
 //! (`cached_prove_ms`) and verified; their NARG strings must equal the first's.
-use binary_jolt::jolt_eei::{Fixture, Program};
+use binary_jolt::zkvm::jolt_eei::{Fixture, Program};
 use binary_jolt::pcs::{Akita, BackendId, KeyEnv, Lifetime, Pcs, Precommitment, Role, SlotSpec};
 use binary_jolt::pcs::{flock::DefaultFlock, hash::DefaultHash};
-use binary_jolt::prover::advice::{d_u_byte, trusted_slot_spec, AdvicePublic, TrustedAdvice};
-use binary_jolt::prover::slots::PrecommitmentCache;
-use binary_jolt::statement::trusted_advice_digest;
-use binary_jolt::prover::assemble::Preprocessed;
-use binary_jolt::prover::e2e;
-use binary_jolt::prover::program_slot::ProgramSlot;
-use binary_jolt::prover::slots::{committed_log, precommit, SlotLayout, SlotWitness, PROGRAM, TRUSTED};
-use binary_jolt::prover::templates::STANDARD_PROVIDERS;
-use binary_jolt::prover::inputs::ProverInputs;
-use binary_jolt::prover::types::{ProgGroup, PublicJ, SlotPoly, WitnessJ};
+use binary_jolt::zkvm::prover::advice::{d_u_byte, trusted_slot_spec, AdvicePublic, TrustedAdvice};
+use binary_jolt::zkvm::prover::slots::PrecommitmentCache;
+use binary_jolt::zkvm::statement::trusted_advice_digest;
+use binary_jolt::zkvm::prover::assemble::Preprocessed;
+use binary_jolt::zkvm::prover::e2e;
+use binary_jolt::zkvm::prover::program_slot::ProgramSlot;
+use binary_jolt::zkvm::prover::slots::{committed_log, precommit, SlotLayout, SlotWitness, PROGRAM, TRUSTED};
+use binary_jolt::zkvm::prover::templates::STANDARD_PROVIDERS;
+use binary_jolt::zkvm::prover::inputs::ProverInputs;
+use binary_jolt::zkvm::prover::types::{ProgGroup, PublicJ, SlotPoly, WitnessJ};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::io::Write;
@@ -237,7 +237,7 @@ impl<B: Pcs> Negatives<'_, B> {
     }
 
     /// The prover on one invalid witness part (everything else honest), then the verifier on its NARG.
-    fn forged_witness(&self, what: &str, slots: Option<&SlotWitness>, advice: Option<&binary_jolt::prover::advice::AdviceWitness>) -> Value {
+    fn forged_witness(&self, what: &str, slots: Option<&SlotWitness>, advice: Option<&binary_jolt::zkvm::prover::advice::AdviceWitness>) -> Value {
         let pre = match self.pre() {
             Ok(p) => p,
             Err(e) => return json!({"what": what, "result": "error", "why": e}),
@@ -390,7 +390,7 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, scratch: &Path, f
 fn drive_with<B: CorpusPcs>(name: &str, guest: &Path, fixture_dir: Option<&Path>, scratch: &Path, faults: Faults) -> Value {
     let t0 = Instant::now();
     // I1-20's measurement hooks (with BINARY_JOLT_MEASURE): this entry's phases only (parts, keys, the proof).
-    let _ = binary_jolt::measure::take();
+    let _ = binary_jolt::runtime::measure::take();
     let elf = std::fs::read(guest.join("program.elf")).unwrap_or_default();
     let mut doc = json!({"schema": "i1-corpus/v2", "name": name, "guest": guest.display().to_string(),
                          "fixture": fixture_dir.map(|f| f.display().to_string()), "elf_sha256": sha(&elf),
@@ -514,7 +514,7 @@ fn drive_with<B: CorpusPcs>(name: &str, guest: &Path, fixture_dir: Option<&Path>
         let caches = if cache_proofs > 0 { Some(B::keep(&pre).map_err(|e| error("cache", e))?) } else { None };
         let t = Instant::now();
         let params = B::params(&parts.slots.pcs).map_err(|e| error("keys", e.to_string()))?;
-        let m = binary_jolt::measure::scope("keys.prover_key", None);
+        let m = binary_jolt::runtime::measure::scope("keys.prover_key", None);
         let mut pk = B::prover_key(&params, &env).map_err(|e| error("keys", e.to_string()))?;
         m.end(None);
         B::set_residency(&mut pk).map_err(|e| error("keys", e))?;
@@ -541,7 +541,7 @@ fn drive_with<B: CorpusPcs>(name: &str, guest: &Path, fixture_dir: Option<&Path>
         .map_err(|e| error("prove", e.to_string()))?
         .0;
         let prove_ms = t.elapsed().as_millis();
-        let measured = binary_jolt::measure::take();
+        let measured = binary_jolt::runtime::measure::take();
         if faults.narg {
             let k = narg.len() / 2;
             narg[k] ^= 1;
@@ -570,9 +570,9 @@ fn drive_with<B: CorpusPcs>(name: &str, guest: &Path, fixture_dir: Option<&Path>
             v["cached_prove_ms"] = json!(cached);
         }
         if !measured.is_empty() {
-            v["measure"] = binary_jolt::measure::json(&measured);
+            v["measure"] = binary_jolt::runtime::measure::json(&measured);
             // The process's peak so far: with the hooks on, /usr/bin/time's maximum understates it (review F2).
-            v["process_peak"] = json!(binary_jolt::measure::process_peak(0));
+            v["process_peak"] = json!(binary_jolt::runtime::measure::process_peak(0));
         }
         if !neg.is_empty() {
             let which: Vec<&str> = neg.split(',').map(str::trim).collect();
@@ -709,10 +709,10 @@ const MEM_CONF: &str = r#"{"mem_conf": {"max_input_size": 64, "max_output_size":
 /// A guest directory: arithmetic with one MUL (x7 = 40 * 2 + 1 = 81), then the SDK's exit (x7 to the output region,
 /// termination = 1, `j .`), as J4h's small-ELF test.
 fn small_guest(name: &str) -> PathBuf {
-    use binary_jolt::prover::testkit::honest::gen::*;
-    let mut c = binary_jolt::jolt_eei::layout::MemConfig::from_program_json(MEM_CONF.as_bytes(), 0).unwrap();
+    use binary_jolt::zkvm::prover::testkit::honest::gen::*;
+    let mut c = binary_jolt::zkvm::jolt_eei::layout::MemConfig::from_program_json(MEM_CONF.as_bytes(), 0).unwrap();
     c.program_size = 0;
-    let l = binary_jolt::jolt_eei::layout::Layout::new(&c).unwrap();
+    let l = binary_jolt::zkvm::jolt_eei::layout::Layout::new(&c).unwrap();
     let (out, term) = (l.output_start, l.termination);
     let mut w = vec![i(0x13, 0, 7, 0, 40), i(0x13, 0, 8, 0, 2), r(0x33, 0, 1, 7, 7, 8), i(0x13, 0, 7, 7, 1)];
     w.extend(load_u32(9, out as u32));
@@ -720,7 +720,7 @@ fn small_guest(name: &str) -> PathBuf {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("corpus").join(name);
     std::fs::create_dir_all(&dir).unwrap();
     let text: Vec<u8> = w.iter().flat_map(|x| x.to_le_bytes()).collect();
-    std::fs::write(dir.join("program.elf"), binary_jolt::jolt_eei::reference::minimal_elf(&text)).unwrap();
+    std::fs::write(dir.join("program.elf"), binary_jolt::zkvm::jolt_eei::reference::minimal_elf(&text)).unwrap();
     std::fs::write(dir.join("program.json"), MEM_CONF).unwrap();
     dir
 }

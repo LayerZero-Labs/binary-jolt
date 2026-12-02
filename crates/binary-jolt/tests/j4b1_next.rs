@@ -1,10 +1,10 @@
 //! Test the successor and boundary claims against dense evaluations at all supported PC widths.
 
-use binary_jolt::columns::{roles, Component};
-use binary_jolt::next::{self, Boundary, Part};
+use binary_jolt::zkvm::columns::{roles, Component};
+use binary_jolt::subprotocols::next::{self, Boundary, Part};
 use binary_jolt::protocol::{bits_point, jt, mle, one, zero, Claim, Error, Poly, Segment, TestRng, K};
-use binary_jolt::circuit::Circuit;
-use binary_jolt::witness::Planes;
+use binary_jolt::zkvm::circuit::Circuit;
+use binary_jolt::zkvm::witness::Planes;
 
 struct Fixture {
     n: usize,

@@ -3,7 +3,7 @@
 Status: research prototype, not admitted. This document specifies how the M extension ([rv64m.md](rv64m.md))
 proves the M table's product relation: fpcheck design A over F_p, then BitZ Round 1 (BitZ, ePrint 2026/2141,
 Construction 4.4 and Theorem 4.7). It also specifies the optional pair table (design C, M16) and the admitted trace
-sizes (M17, M17′). Modules: `crates/binary-jolt/src/fpcheck/`, `crates/binary-jolt/src/bitz/`,
+sizes (M17, M17′). Modules: `crates/binary-jolt/src/subprotocols/fpcheck/`, `crates/binary-jolt/src/subprotocols/bitz/`,
 `mtable::product::{mul_prove, mul_verify}`.
 
 It defines these sections of the M extension:

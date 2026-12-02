@@ -79,7 +79,7 @@ pub struct Pin {
 // docs/security/artifacts/block-rows/, bitz.md M17′). A row is added only with its SIS and Fiat–Shamir
 // certification: the rows are exactly those of docs/security/artifacts/certified-rows.json, which the generator
 // enforces and `tests::pins_are_the_certified_rows` checks.
-include!("../../pcs_pins.rs");
+include!("../pins.rs");
 
 const _: () = {
     let mut i = 0;

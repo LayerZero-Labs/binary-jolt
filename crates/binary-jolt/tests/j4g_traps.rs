@@ -9,17 +9,17 @@
 //! v32..v39, the PC and memory must agree; a tracer fault must be an unsatisfiable template run. The trap guest runs a
 //! whole program on the tracer and compares every J8 instruction on the way.
 
-use binary_jolt::jolt_eei::ext::{self, Ext};
-use binary_jolt::jolt_eei::layout::{Layout, MemConfig, RAM_START};
-use binary_jolt::jolt_eei::reference::{minimal_elf, Reference};
-use binary_jolt::jolt_eei::Fixture;
-use binary_jolt::rom::atomic::{AKind, AOp};
-use binary_jolt::rom::Op;
-use binary_jolt::prover::cells;
-use binary_jolt::prover::table::wvec::{kflag, kmode};
-use binary_jolt::prover::templates::system::{self as sys, Kind, Row, T0, T3};
-use binary_jolt::prover::templates::{atomic, traps, Exit, Imm, Provided, Reg, Site, Template, TemplateProvider};
-use binary_jolt::prover::MAX_SEQ;
+use binary_jolt::zkvm::jolt_eei::ext::{self, Ext};
+use binary_jolt::zkvm::jolt_eei::layout::{Layout, MemConfig, RAM_START};
+use binary_jolt::zkvm::jolt_eei::reference::{minimal_elf, Reference};
+use binary_jolt::zkvm::jolt_eei::Fixture;
+use binary_jolt::zkvm::rom::atomic::{AKind, AOp};
+use binary_jolt::zkvm::rom::Op;
+use binary_jolt::zkvm::prover::cells;
+use binary_jolt::zkvm::prover::table::wvec::{kflag, kmode};
+use binary_jolt::zkvm::prover::templates::system::{self as sys, Kind, Row, T0, T3};
+use binary_jolt::zkvm::prover::templates::{atomic, traps, Exit, Imm, Provided, Reg, Site, Template, TemplateProvider};
+use binary_jolt::zkvm::prover::MAX_SEQ;
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The tracer: one instruction
@@ -795,7 +795,7 @@ impl Asm {
 /// 4), and LR/SC/AMOs on doubleword `cell`. Returns the parcels, the handler's offset and the offset of the final
 /// `j .`; `handler` is the handler's offset (a fixed point: the code before it does not depend on it).
 fn trap_guest(handler: u64, cell: u64) -> (Vec<u16>, u64, u64) {
-    use binary_jolt::rom::enc::{addi, sword};
+    use binary_jolt::zkvm::rom::enc::{addi, sword};
     let csrrw = |csr, rd, rs1| csr_word(false, csr, rd, rs1);
     let csrrs = |csr, rd, rs1| csr_word(true, csr, rd, rs1);
     let mut a = Asm::default();

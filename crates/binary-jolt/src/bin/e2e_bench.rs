@@ -7,7 +7,7 @@ use std::time::Instant;
 
 #[cfg(not(binary_jolt_system_alloc))]
 #[global_allocator]
-static ALLOCATOR: binary_jolt::pool::RoomAllocator = binary_jolt::pool::RoomAllocator;
+static ALLOCATOR: binary_jolt::runtime::pool::RoomAllocator = binary_jolt::runtime::pool::RoomAllocator;
 
 fn flock_sites<B: pcs::Pcs<Params = pcs::flock::FlockParams>>(
     layout: &pcs::Layout,

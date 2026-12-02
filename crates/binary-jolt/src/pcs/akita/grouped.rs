@@ -722,7 +722,7 @@ impl Pcs for AkitaGrouped {
     }
 
     fn prover_key(params: &GroupedParams, env: &KeyEnv) -> PcsResult<GroupedProverKey> {
-        crate::workers::install("pcs::akita::prover_key", || {
+        crate::runtime::workers::install("pcs::akita::prover_key", || {
             let geometry = GroupedGeometry::new(&params.layout, env.scratch).map_err(|e| PcsError::Setup(e.to_string()))?;
             let seed = derive_grouped_setup(&geometry, &registered_seed()).map_err(|e| PcsError::Setup(e.to_string()))?;
             Ok(GroupedProverKey { geometry, seed })
@@ -730,7 +730,7 @@ impl Pcs for AkitaGrouped {
     }
 
     fn verifier_key(params: &GroupedParams, env: &KeyEnv) -> PcsResult<GroupedVerifierKey> {
-        crate::workers::install("pcs::akita::verifier_key", || {
+        crate::runtime::workers::install("pcs::akita::verifier_key", || {
             let geometry = GroupedGeometry::new(&params.layout, env.scratch).map_err(|e| PcsError::Setup(e.to_string()))?;
             let seed = derive_grouped_setup(&geometry, &registered_seed()).map_err(|e| PcsError::Setup(e.to_string()))?;
             let setup = seed.verifier_setup;
@@ -812,8 +812,8 @@ impl Pcs for AkitaGrouped {
     }
 
     fn open(key: &GroupedProverKey, ch: &mut ProverChannel, batch: Vec<ProverOpening<'_, Self>>) -> PcsResult<()> {
-        // One opening of every slot together: measured as a whole (`crate::measure`, I1-20).
-        crate::measure::open_part("slots_grouped", Some(ch.narg().len()));
+        // One opening of every slot together: measured as a whole (`crate::runtime::measure`, I1-20).
+        crate::runtime::measure::open_part("slots_grouped", Some(ch.narg().len()));
         Ok(open_grouped(key, ch, batch)?)
     }
 

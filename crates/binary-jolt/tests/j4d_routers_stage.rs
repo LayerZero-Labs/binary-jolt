@@ -5,19 +5,19 @@
 //! interface 18's order (`take_exact`), and every forged input is rejected (each test also runs the honest case, so
 //! the rejection is the forgery's, not the setup's).
 
-use binary_jolt::circuit::Circuit;
-use binary_jolt::jolt_eei::Device;
+use binary_jolt::zkvm::circuit::Circuit;
+use binary_jolt::zkvm::jolt_eei::Device;
 use binary_jolt::protocol::{jt, mle, one, zero, Claim, Poly, Segment, TestRng, K};
-use binary_jolt::router::Columns;
-use binary_jolt::prover::advice_source::HonestHost;
-use binary_jolt::prover::exec::{run, CycleJ, MachineJ};
-use binary_jolt::prover::stage::routers::{prove_shift_load_with, prove_store_with, verify_shift_load_with, verify_store_with};
-use binary_jolt::prover::testkit::honest::gen::*;
-use binary_jolt::prover::testkit::honest::ProgramFx;
-use binary_jolt::prover::trace::{mcov_bits, planes, TraceJ};
-use binary_jolt::prover::types::{tag, Claims, Pool};
-use binary_jolt::prover::RAM_START;
-use binary_jolt::witness::Planes;
+use binary_jolt::subprotocols::router::Columns;
+use binary_jolt::zkvm::prover::advice_source::HonestHost;
+use binary_jolt::zkvm::prover::exec::{run, CycleJ, MachineJ};
+use binary_jolt::zkvm::prover::stage::routers::{prove_shift_load_with, prove_store_with, verify_shift_load_with, verify_store_with};
+use binary_jolt::zkvm::prover::testkit::honest::gen::*;
+use binary_jolt::zkvm::prover::testkit::honest::ProgramFx;
+use binary_jolt::zkvm::prover::trace::{mcov_bits, planes, TraceJ};
+use binary_jolt::zkvm::prover::types::{tag, Claims, Pool};
+use binary_jolt::zkvm::prover::RAM_START;
+use binary_jolt::zkvm::witness::Planes;
 
 const STMT: &[u8] = b"magnetar jolt Router stage test";
 
@@ -156,7 +156,7 @@ fn forged_inputs_are_rejected() {
     let mut trace = w.trace.clone();
     let mut col = trace.ramrv.read().clone();
     col[t] ^= 1 << 9;
-    trace.ramrv = binary_jolt::prover::trace::Col::new(col);
+    trace.ramrv = binary_jolt::zkvm::prover::trace::Col::new(col);
     assert!(prove_verify(&w, &trace, &honest, &honest).is_err(), "forged ramrv");
 }
 
@@ -175,7 +175,7 @@ fn forged_store_inputs_are_rejected() {
     let mut trace = w.trace.clone();
     let mut col = trace.ramrv.read().clone();
     col[t] ^= 1u64 << (8 * w.cycles[t].offset as u32 + 5);
-    trace.ramrv = binary_jolt::prover::trace::Col::new(col);
+    trace.ramrv = binary_jolt::zkvm::prover::trace::Col::new(col);
     assert!(prove_verify(&w, &trace, &honest, &honest).is_err(), "forged ramrv at a store");
     // rv2 at the store, in the planes the stage reads (the trace's own columns honest).
     let mut forged = witness(0x4abb);

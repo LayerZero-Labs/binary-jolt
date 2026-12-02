@@ -7,13 +7,13 @@
 //!
 //! A lockstep oracle for all 27 kinds and the relational attacks are external (not part of this release).
 
-use binary_jolt::jolt_eei::layout::MemConfig;
-use binary_jolt::jolt_eei::reference::{minimal_elf, Reference};
-use binary_jolt::jolt_eei::Fixture;
-use binary_jolt::prover::templates::inlines::{
+use binary_jolt::zkvm::jolt_eei::layout::MemConfig;
+use binary_jolt::zkvm::jolt_eei::reference::{minimal_elf, Reference};
+use binary_jolt::zkvm::jolt_eei::Fixture;
+use binary_jolt::zkvm::prover::templates::inlines::{
     self as inl, check_premises, glv, lookup, templates, AluOp, Br, CRow, Class, Lookup, MOp, NonLive, Reg, ShiftKind, Src,
 };
-use binary_jolt::prover::templates::virt;
+use binary_jolt::zkvm::prover::templates::virt;
 use std::collections::{BTreeMap, VecDeque};
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -631,8 +631,8 @@ fn translator_refuses_premise_violations() {
 
 /// The RV64IMAC protocol's flags in Jolt's bit positions (J9.1 order; the RV64IMAC protocol's `tmis` has no Jolt bit and is 0 here).
 fn guest_flags(rv64imac: u32) -> u32 {
-    use binary_jolt::rom::flag as f;
-    use binary_jolt::prover::table::wvec::kflag as k;
+    use binary_jolt::zkvm::rom::flag as f;
+    use binary_jolt::zkvm::prover::table::wvec::kflag as k;
     let map = [
         (f::LIVE, k::LIVE), (f::STRAP, k::STRAP), (f::EBREAK, k::EBREAK), (f::LAST, k::LAST), (f::USE_IMM, k::USE_IMM),
         (f::SUB, k::SUB), (f::SGN, k::SGN), (f::JUMP, k::JUMP), (f::JALR, k::JALR), (f::BR_EQ, k::BR_EQ),
@@ -645,9 +645,9 @@ fn guest_flags(rv64imac: u32) -> u32 {
 
 #[test]
 fn lowering_matches_rv64imac_rows() {
-    use binary_jolt::rom::compile;
-    use binary_jolt::prover::table::wvec::{kflag, kmode};
-    use binary_jolt::prover::templates::{Imm, Reg as T};
+    use binary_jolt::zkvm::rom::compile;
+    use binary_jolt::zkvm::prover::table::wvec::{kflag, kmode};
+    use binary_jolt::zkvm::prover::templates::{Imm, Reg as T};
     let r = |op: u32, f3: u32, f7: u32, rd: u32, rs1: u32, rs2: u32| op | rd << 7 | f3 << 12 | rs1 << 15 | rs2 << 20 | f7 << 25;
     let i = |op: u32, f3: u32, rd: u32, rs1: u32, imm: u32| op | rd << 7 | f3 << 12 | rs1 << 15 | (imm & 0xfff) << 20;
     let s = |f3: u32, rs1: u32, rs2: u32, imm: u32| 0x23 | (imm & 31) << 7 | f3 << 12 | rs1 << 15 | rs2 << 20 | (imm >> 5) << 25;
@@ -707,7 +707,7 @@ fn lowering_matches_rv64imac_rows() {
             _ => (T::Cell(v.ra1), T::Cell(v.ra2)),
         };
         assert_eq!((t.ra1, t.ra2, t.wd), (ra1, ra2, T::Cell(v.wd)), "{c:?}: registers");
-        let imm_used = v.flags & binary_jolt::rom::flag::USE_IMM != 0 || v.mode == 1 << kmode::IMM;
+        let imm_used = v.flags & binary_jolt::zkvm::rom::flag::USE_IMM != 0 || v.mode == 1 << kmode::IMM;
         // A shift row reads s = imm[0..6]; the RV64IMAC protocol keeps the whole I-immediate there (SRAI's funct6 bit included).
         let want = if v.q_kind != 0 { v.imm & 63 } else { v.imm };
         if imm_used {
@@ -756,7 +756,7 @@ fn lowering_matches_rv64imac_rows() {
 
 #[test]
 fn providers_answer_per_site() {
-    use binary_jolt::prover::templates::{virt::Virtual, Provided, Site, TemplateProvider};
+    use binary_jolt::zkvm::prover::templates::{virt::Virtual, Provided, Site, TemplateProvider};
     let site = |word: u32| Site { pc_a: 0x8000_0000, len: 4, word };
     let inline = |f3: u32, f7: u32, rs1: u32, rs2: u32, rs3: u32| 0x0B | rs3 << 7 | f3 << 12 | rs1 << 15 | rs2 << 20 | f7 << 25;
     let p = inl::Inlines;
@@ -785,7 +785,7 @@ fn providers_answer_per_site() {
                 live += 1;
                 for r in &t.rows {
                     // The word's rd is the template's Rd (x0 stays cell 0).
-                    use binary_jolt::prover::templates::Reg as T;
+                    use binary_jolt::zkvm::prover::templates::Reg as T;
                     assert!(r.wd == T::Cell(0) || (r.wd == T::Rd && rd != 0), "{w:#x}: P-V");
                 }
             }
@@ -1240,7 +1240,7 @@ fn glv_sequence_equals_the_normative_data() {
 /// 1..39; instantiated at its site it is the instruction's own rows (the corpus c6 found concrete cells refused).
 #[test]
 fn virtual_templates_name_the_site_operands() {
-    use binary_jolt::prover::templates::{virt::Virtual, Provided, Reg as T, Site, TemplateProvider};
+    use binary_jolt::zkvm::prover::templates::{virt::Virtual, Provided, Reg as T, Site, TemplateProvider};
     let w = |f3: u32, f7: u32, rd: u32, rs1: u32, rs2: u32| 0x5B | rd << 7 | f3 << 12 | rs1 << 15 | rs2 << 20 | f7 << 25;
     let mut n = 0;
     for (f3, f7) in [(0, 0), (0, 1), (0, 2), (0, 3), (0, 5), (1, 0), (2, 0)] {

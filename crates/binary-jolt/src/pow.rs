@@ -393,7 +393,7 @@ pub trait ParGrind: ProverTr {
     /// Exactly `ProverTr::grind(bits)` (same nonce, same bytes), searched with [`search_hook`].
     fn grind_par(&mut self, bits: u32);
 
-    /// The NARG string's length so far, for the measurement hooks (`crate::measure`); `None` for a transcript
+    /// The NARG string's length so far, for the measurement hooks (`crate::runtime::measure`); `None` for a transcript
     /// that cannot tell (test doubles).
     fn narg_len(&self) -> Option<usize> {
         None

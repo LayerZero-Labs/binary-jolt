@@ -2,18 +2,18 @@
 //! of a run (`CpuWitness::from_run`) and the register Twist's columns of its trace (TraceJ's `ports` and `inc_reg`,
 //! J8.4), on small ELFs built here (one `.text` section at RAM_START, the SDK's exit).
 
-use binary_jolt::bitz::Profile;
-use binary_jolt::jolt_eei::layout::ADVICE_WRITE_CALL_ID;
-use binary_jolt::jolt_eei::reference::minimal_elf as elf;
-use binary_jolt::jolt_eei::{Fixture, Program};
-use binary_jolt::mtable;
-use binary_jolt::prover::circuit::CircuitsJ;
-use binary_jolt::prover::honest::{choose_l_ram, choose_n, run, run_stats, RunOptions};
-use binary_jolt::prover::params::{Backend, ElfBytes, ProgramKey, ProgramMode, ProgramRecord};
-use binary_jolt::prover::table::TableJ;
-use binary_jolt::prover::testkit::honest::gen::*;
-use binary_jolt::prover::trace::{check_f128, CpuWitness, TraceJ};
-use binary_jolt::witness::check_f2;
+use binary_jolt::subprotocols::bitz::Profile;
+use binary_jolt::zkvm::jolt_eei::layout::ADVICE_WRITE_CALL_ID;
+use binary_jolt::zkvm::jolt_eei::reference::minimal_elf as elf;
+use binary_jolt::zkvm::jolt_eei::{Fixture, Program};
+use binary_jolt::subprotocols::mtable;
+use binary_jolt::zkvm::prover::circuit::CircuitsJ;
+use binary_jolt::zkvm::prover::honest::{choose_l_ram, choose_n, run, run_stats, RunOptions};
+use binary_jolt::zkvm::prover::params::{Backend, ElfBytes, ProgramKey, ProgramMode, ProgramRecord};
+use binary_jolt::zkvm::prover::table::TableJ;
+use binary_jolt::zkvm::prover::testkit::honest::gen::*;
+use binary_jolt::zkvm::prover::trace::{check_f128, CpuWitness, TraceJ};
+use binary_jolt::zkvm::witness::check_f2;
 
 const MEM_CONF: &[u8] = br#"{"mem_conf": {"max_input_size": 64, "max_output_size": 64, "max_trusted_advice_size": 0,
     "max_untrusted_advice_size": 0, "stack_size": 4096, "heap_size": 32768}}"#;
@@ -44,8 +44,8 @@ fn keyed(elf: Vec<u8>, p: &Program) -> (ProgramRecord, ProgramKey, TableJ) {
         n_max: 22,
     };
     let mut templates = providers();
-    templates.push(&binary_jolt::prover::templates::atomic::Atomics);
-    templates.push(&binary_jolt::prover::templates::traps::Traps);
+    templates.push(&binary_jolt::zkvm::prover::templates::atomic::Atomics);
+    templates.push(&binary_jolt::zkvm::prover::templates::traps::Traps);
     let table = TableJ::build_elf(&elf, &record, &templates).expect("the table");
     let key = ProgramKey {
         mode: ProgramMode::Full,
@@ -95,14 +95,14 @@ fn run_takes_pi_the_key_and_the_table() {
     let (m, k) = run_stats(&h.run);
     assert_eq!(m, 1, "one M cycle");
     assert_eq!(h.n, choose_n(r.cycles, m, table.ops, binary_jolt::pcs::N_MIN, 22).unwrap());
-    let (l_lo, l_hi) = binary_jolt::prover::ram::window::Window::bounds(&p.layout, (p.image.text_start, p.image.text_end)).unwrap();
+    let (l_lo, l_hi) = binary_jolt::zkvm::prover::ram::window::Window::bounds(&p.layout, (p.image.text_start, p.image.text_end)).unwrap();
     assert_eq!(h.l_ram, choose_l_ram(k, l_lo, l_hi).unwrap());
     assert_eq!(h.l, mtable::choose_l(h.n, table.ops, m).unwrap());
     assert_eq!(h.lp, mtable::NO_TABLE);
     // The proof parameters: the run's, the options' profile and backend, A mode 1; the key admits them.
     assert_eq!((r.params.n, r.params.l_ram, r.params.l, r.params.lp, r.params.a_mode), (h.n, h.l_ram, h.l, h.lp, 1));
     assert_eq!((r.params.bitz, r.params.backend), (Profile::SHIPPED, Backend::Akita));
-    let statement = binary_jolt::statement::JoltStatement { inputs: vec![], outputs: h.outputs.clone(), panic: h.panic, trusted_advice: None, d_u: None };
+    let statement = binary_jolt::zkvm::statement::JoltStatement { inputs: vec![], outputs: h.outputs.clone(), panic: h.panic, trusted_advice: None, d_u: None };
     key.check_proof(&r.params, &statement).expect("the key admits the run's parameters");
 }
 

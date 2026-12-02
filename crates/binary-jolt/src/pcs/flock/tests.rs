@@ -441,7 +441,7 @@ fn keys_rederive_their_rows_from_the_layout() {
 fn precommitment_points_are_the_prover_transcripts() {
     let reference = |kind: ProfileKind, role: Role, row: &SlotRow, cap: &[flock_core::merkle::Hash]| -> [Vec<crate::protocol::K>; 2] {
         let descriptor = row.descriptor().unwrap();
-        let slot = crate::statement::digest_framed(
+        let slot = crate::zkvm::statement::digest_framed(
             b"magnetar/pcs/flock/precommitted-slot-v2",
             &[&[BackendId::Ligerito as u8], kind.name().as_bytes(), format!("{role:?}").as_bytes(), &row.log_carriers.to_le_bytes(), &descriptor],
         );

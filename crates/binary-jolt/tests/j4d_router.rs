@@ -4,10 +4,10 @@
 //! tracer's `exec` at pin 44a878f0), a brute-force MLE of the tensor, and a prove/verify round trip with forgeries.
 //! The historical RV64IMAC protocol keeps the RV64IMAC protocol's tensor: checked entry by entry and against `route::shift_route`.
 
-use binary_jolt::router::route::shift_route;
+use binary_jolt::subprotocols::router::route::shift_route;
 use binary_jolt::protocol::{jt, mle, one, zero, Claim, Poly, Segment, TestRng, K};
-use binary_jolt::router::{self, tensor, Columns, ShiftRow};
-use binary_jolt::circuit::Circuit;
+use binary_jolt::subprotocols::router::{self, tensor, Columns, ShiftRow};
+use binary_jolt::zkvm::circuit::Circuit;
 
 const STMT: &[u8] = b"magnetar jolt router test";
 

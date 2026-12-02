@@ -6,13 +6,13 @@
 //! witness below must be rejected by the Router or leave a selector claim that differs from the table's (Shout's
 //! binding, J9.4).
 
-use binary_jolt::columns::Component;
-use binary_jolt::router::route::{load_route, store_route};
+use binary_jolt::zkvm::columns::Component;
+use binary_jolt::subprotocols::router::route::{load_route, store_route};
 use binary_jolt::protocol::{jt, mle, one, zero, Claim, Error, Poly, Segment, TestRng, K};
-use binary_jolt::router::rows::{self, FetchTable};
-use binary_jolt::router::{self, tensor, LoadOut, LoadRow, RouterColumns, Rows, ShiftOut, ShiftRow, StoreOut, StoreRow};
-use binary_jolt::prover::table::wvec::RowJ;
-use binary_jolt::witness::Planes;
+use binary_jolt::subprotocols::router::rows::{self, FetchTable};
+use binary_jolt::subprotocols::router::{self, tensor, LoadOut, LoadRow, RouterColumns, Rows, ShiftOut, ShiftRow, StoreOut, StoreRow};
+use binary_jolt::zkvm::prover::table::wvec::RowJ;
+use binary_jolt::zkvm::witness::Planes;
 use std::sync::RwLock;
 
 const STMT: &[u8] = b"magnetar jolt kind-1 Router rows";
@@ -354,8 +354,8 @@ fn invalid_witnesses_are_rejected() {
 
 #[test]
 fn outputs_reach_the_pool_in_interface_18s_layout() {
-    use binary_jolt::prover::stage::routers::{routers_claims, store_claims};
-    use binary_jolt::prover::types::{tag, Pool};
+    use binary_jolt::zkvm::prover::stage::routers::{routers_claims, store_claims};
+    use binary_jolt::zkvm::prover::types::{tag, Pool};
     let fx = Fx::new(8, 6);
     let mut rng = TestRng(0x4d73);
     let (sh, ld) = rows::shift_load_rows(&fx.cols, &fx.table, |c| fx.pc_f[c], fx.ramrv.read().unwrap(), &fx.planes);

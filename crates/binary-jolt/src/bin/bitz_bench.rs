@@ -12,7 +12,7 @@
 //! the per-hash cost and the expected time at that difficulty (one proof's search time is a single geometric draw).
 //! BITZ_VERIFY_THREADS (a comma list, e.g. `1,16`) verifies each proof once more per listed thread count, in a pool
 //! of its own (`verify_ms_<n>`).
-use binary_jolt::bitz::{self, arith::Mont, fold, BitMatrix, LinearClaim, Params, Q};
+use binary_jolt::subprotocols::bitz::{self, arith::Mont, fold, BitMatrix, LinearClaim, Params, Q};
 use binary_jolt::pow::{self, keccak};
 use binary_jolt::protocol::jt;
 use std::time::Instant;
@@ -23,7 +23,7 @@ fn peak_rss_bytes() -> u64 {
     let ru_bytes = if cfg!(target_os = "macos") { ru.ru_maxrss as u64 } else { ru.ru_maxrss as u64 * 1024 };
     // With the measurement hooks on (BINARY_JOLT_MEASURE), ru_maxrss understates the peak (the hooks reset the
     // kernel's high-water mark at every scope boundary): take theirs.
-    binary_jolt::measure::process_peak(ru_bytes)
+    binary_jolt::runtime::measure::process_peak(ru_bytes)
 }
 
 /// The proof's SHA-256 in hex (the byte-identity check of prover-only changes).

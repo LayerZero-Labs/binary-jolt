@@ -11,12 +11,12 @@
 //! then C_T's encoding (hex, also written to `<out>/trusted_advice.commitment`) and its statement digest
 //! digest_framed(`magnetar/jolt/trusted-advice`, [the Jolt backend byte, encoding]) (J4.3 item 7). A refusal exits 2.
 
-use binary_jolt::jolt_eei::layout::{Layout, MemConfig};
+use binary_jolt::zkvm::jolt_eei::layout::{Layout, MemConfig};
 use binary_jolt::pcs::{KeyEnv, Lifetime, Pcs, Role};
-use binary_jolt::prover::advice::{trusted_slot_spec, AdviceError, TrustedAdvice, TRUSTED_SLOT};
-use binary_jolt::statement::trusted_advice_digest;
-use binary_jolt::prover::params::Backend;
-use binary_jolt::prover::slots;
+use binary_jolt::zkvm::prover::advice::{trusted_slot_spec, AdviceError, TrustedAdvice, TRUSTED_SLOT};
+use binary_jolt::zkvm::statement::trusted_advice_digest;
+use binary_jolt::zkvm::prover::params::Backend;
+use binary_jolt::zkvm::prover::slots;
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 

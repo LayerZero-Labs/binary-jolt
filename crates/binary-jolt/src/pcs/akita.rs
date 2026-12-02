@@ -7,7 +7,7 @@
 //! switch is the only ring/field switch; the frontend has none.
 //!
 //! The binding requirements (T79 F1/P3 and R1–R6) are enforced here, in [`super::seam`] (R1 and R2
-//! items 1–5) and in [`crate::statement`]; the binding map maps each to its lines.
+//! items 1–5) and in [`crate::zkvm::statement`]; the binding map maps each to its lines.
 //!
 //! - **R2 item 6.** The canonical Akita commitment, whose kind header carries the binary manifest,
 //!   is the first NARG message. The verifier rebuilds the manifest and carrier profile itself and
@@ -53,7 +53,7 @@ use super::{
     N_MIN, TRACE,
 };
 use crate::protocol::K;
-use crate::statement::{digest_framed, PcsIdentity};
+use crate::zkvm::statement::{digest_framed, PcsIdentity};
 use akita_challenges::FoldChallengeDistribution;
 use akita_cpu_backend::{AkitaProverSetup, CommitmentHandle, CpuBackend, GroupContext};
 use akita_params::binary_setup::BinaryFieldProfile;
@@ -601,11 +601,11 @@ impl Pcs for Akita {
     }
 
     fn prover_key(params: &AkitaParams, env: &KeyEnv) -> PcsResult<ProverKey> {
-        crate::workers::install("pcs::akita::prover_key", || ProverKey::of_layout(params, |log| ProverKey::new(log, env.scratch)))
+        crate::runtime::workers::install("pcs::akita::prover_key", || ProverKey::of_layout(params, |log| ProverKey::new(log, env.scratch)))
     }
 
     fn verifier_key(params: &AkitaParams, env: &KeyEnv) -> PcsResult<VerifierKey> {
-        crate::workers::install("pcs::akita::verifier_key", || VerifierKey::of_layout(params, |log| VerifierKey::new(log, env.scratch)))
+        crate::runtime::workers::install("pcs::akita::verifier_key", || VerifierKey::of_layout(params, |log| VerifierKey::new(log, env.scratch)))
     }
 
     /// The sites of each slot's pinned row ([`sites_of_plan`]), in layout order; plans each row's catalog
@@ -671,7 +671,7 @@ impl Pcs for Akita {
             return Err(PcsError::Witness("one opening per slot of the key's layout".into()));
         }
         for opening in batch {
-            crate::measure::open_slot(opening.claim.slot.0, Some(ch.narg().len()));
+            crate::runtime::measure::open_slot(opening.claim.slot.0, Some(ch.narg().len()));
             let row = key.row(opening.claim.slot)?;
             match &opening.data.carriers {
                 // A precommitted slot: its handle belongs to the backend of the key that committed it (a key of its

@@ -36,7 +36,7 @@ pub type Result<T> = std::result::Result<T, Error>;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Poly {
     /// A committed Mosaic component (README 4.1).
-    Committed(crate::columns::Component),
+    Committed(crate::zkvm::columns::Component),
     /// A virtual polynomial owned by a later stage (README 5.1 step 5).
     Virtual(Segment),
 }
@@ -321,17 +321,17 @@ impl<T: jolt_transcript::Transcript> Labeled for jt::V<T> {
 
 // The F_p codec: F_p (fpcheck's zerocheck field) messages travel as K words holding the canonical residue (the
 // verifier rejects a word >= p), and F_p challenges are K challenges rejection-sampled into [0, p).
-use crate::fpcheck::field::Fp;
+use crate::subprotocols::fpcheck::field::Fp;
 
 #[inline]
 fn to_k(v: Fp) -> K {
-    K::from_raw(crate::fpcheck::field::canon(v))
+    K::from_raw(crate::subprotocols::fpcheck::field::canon(v))
 }
 
 #[inline]
 fn from_k(k: K) -> Option<Fp> {
     let raw = k.to_raw();
-    (raw < crate::fpcheck::field::P).then(|| crate::fpcheck::field::fp_u(raw))
+    (raw < crate::subprotocols::fpcheck::field::P).then(|| crate::subprotocols::fpcheck::field::fp_u(raw))
 }
 
 /// Prover side of the F_p codec, on any K transcript.

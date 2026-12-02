@@ -8,10 +8,10 @@
 //!
 //! Prints one `fpcheck_bench ...` line with the prover and verifier times (every rep, min, median),
 //! the proof bytes and digest, and the peak RSS. BINARY_JOLT_TIMING=1 prints the prover's spans.
-use binary_jolt::fpcheck::design_a::{Words, DEGREE, INPUTS};
-use binary_jolt::fpcheck::{self, combine_prove, combine_verify, prove, verify};
+use binary_jolt::subprotocols::fpcheck::design_a::{Words, DEGREE, INPUTS};
+use binary_jolt::subprotocols::fpcheck::{self, combine_prove, combine_verify, prove, verify};
 use binary_jolt::protocol::jt;
-use binary_jolt::measure::resident_bytes;
+use binary_jolt::runtime::measure::resident_bytes;
 use rayon::prelude::*;
 use sha2::Digest;
 use std::time::Instant;
@@ -22,7 +22,7 @@ fn peak_rss_bytes() -> u64 {
     let ru_bytes = if cfg!(target_os = "macos") { ru.ru_maxrss as u64 } else { ru.ru_maxrss as u64 * 1024 };
     // With the measurement hooks on (BINARY_JOLT_MEASURE), ru_maxrss understates the peak (the hooks reset the
     // kernel's high-water mark at every scope boundary): take theirs.
-    binary_jolt::measure::process_peak(ru_bytes)
+    binary_jolt::runtime::measure::process_peak(ru_bytes)
 }
 
 fn stats(v: &[f64]) -> (f64, f64) {
@@ -79,7 +79,7 @@ fn bench(w: &Words<'_>, reps: usize) -> Report {
 /// Single-thread throughput of the field kernels: 8 independent multiply chains, and an unreduced
 /// multiply-accumulate stream.
 fn micro(log_ops: usize) {
-    use binary_jolt::fpcheck::field::{fp_u, Acc, Fp};
+    use binary_jolt::subprotocols::fpcheck::field::{fp_u, Acc, Fp};
     let ops = 1usize << log_ops;
     let seed: Vec<Fp> = (0..16u64).map(|i| fp_u((mix(i, 7) as u128) << 64 | mix(i, 8) as u128)).collect();
     let mut x: [Fp; 8] = std::array::from_fn(|i| seed[i]);

@@ -42,7 +42,7 @@ completion.
 
 **Decoding.** A word is an M word iff its opcode is OP (0x33) or OP-32 (0x3b), funct7 = 0000001, and, for OP-32,
 funct3 ∈ {0, 4, 5, 6, 7}. OP-32 with funct7 = 1 and funct3 ∈ {1, 2, 3} stays an illegal word (cause 2). This is
-`MOp::decode` (`crates/binary-jolt/src/rom.rs`).
+`MOp::decode` (`crates/binary-jolt/src/zkvm/rom.rs`).
 
 **Semantics.** Let x = reg[rs1], y = reg[rs2] (64-bit words), x_s, y_s their two's-complement readings, and
 sext32(v) the sign extension of bit 31 of v. An M instruction writes rd (no write if rd = x0), accesses no memory,

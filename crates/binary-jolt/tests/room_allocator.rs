@@ -6,7 +6,7 @@
 //! over-mark requests take the pool's lock from every thread, and the lock's own first allocation
 //! (std's lazily boxed pthread mutex on macOS) goes through the allocator.
 
-use binary_jolt::pool::{self, RoomAllocator};
+use binary_jolt::runtime::pool::{self, RoomAllocator};
 use binary_jolt::protocol::K;
 use rayon::prelude::*;
 

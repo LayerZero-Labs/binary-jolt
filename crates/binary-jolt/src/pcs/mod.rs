@@ -38,10 +38,10 @@ pub use akita::*;
 /// Hash-based backends: binary WHIR in `hash::whir`.
 pub mod hash;
 
-pub use crate::statement::PcsIdentity;
+pub use crate::zkvm::statement::PcsIdentity;
 pub use seam::{ProveTimings, Sizes, VerifyTimings};
 
-use crate::mosaic::GClaim;
+use crate::subprotocols::mosaic::GClaim;
 use crate::protocol::{jt, K};
 use std::fmt;
 
@@ -191,7 +191,7 @@ pub fn layout_geometry(byte: u8, layout: &Layout, rows: &[[u8; 32]]) -> [u8; 32]
     for ((codes, log), row) in fields.iter().zip(rows) {
         parts.extend([&codes[0..1], &codes[1..2], &codes[2..3], &log[..], &row[..]]);
     }
-    crate::statement::digest_framed(crate::statement::TAG_PCS_LAYOUT, &parts)
+    crate::zkvm::statement::digest_framed(crate::zkvm::statement::TAG_PCS_LAYOUT, &parts)
 }
 
 /// The header of a hash backend's commitment encoding: a precommitment names its role, `[pre_tag, role_code]`, so one

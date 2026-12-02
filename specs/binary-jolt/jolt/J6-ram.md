@@ -1,7 +1,7 @@
 # J6. RAM in the prover: window, remap with parametric L, M0, region check, final-RAM I/O check
 
 Base: README 5.4, 5.5, 5.7 as amended by [the RV64IMAC spec](../rv64imac.md) C6. Code:
-`crates/binary-jolt/src/twist/ram.rs`, `twist/mod.rs`, `twist/sparse.rs`, `src/rom/` (biased immediates), the CPU
+`crates/binary-jolt/src/subprotocols/twist/ram.rs`, `twist/mod.rs`, `twist/sparse.rs`, `src/rom/` (biased immediates), the CPU
 generator `tools/protocol/cpu/` (artifacts `ram<L>` for every admitted L).
 
 Notation: J5.3's layout symbols; K = GF(2^128); for a byte address a that is a multiple of 8, its **window index** is

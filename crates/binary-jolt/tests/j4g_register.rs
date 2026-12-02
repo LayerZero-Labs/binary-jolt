@@ -1,12 +1,12 @@
-use binary_jolt::prover::{exec::CycleJ as Cycle, trace::TraceJ};
+use binary_jolt::zkvm::prover::{exec::CycleJ as Cycle, trace::TraceJ};
 use binary_jolt::protocol::{jt, zero, Claim, Poly, Segment, TestRng, K};
-use binary_jolt::twist::register;
+use binary_jolt::subprotocols::twist::register;
 use rayon::prelude::*;
 
 fn word_claim(s: Segment, words: &[u64], point: &[K]) -> Claim {
     let (nu, r) = point.split_at(6);
-    let eq_nu = binary_jolt::eq::eq_table(nu);
-    let eq_t = binary_jolt::eq::eq_table_par(r);
+    let eq_nu = binary_jolt::field::eq::eq_table(nu);
+    let eq_t = binary_jolt::field::eq::eq_table_par(r);
     let value = words
         .par_iter()
         .zip(eq_t.par_iter())

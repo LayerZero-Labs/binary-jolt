@@ -49,7 +49,7 @@ fn placeholder_layout(folding: usize) -> p3_sumcheck::layout::SuffixProver<F, EF
 /// W3: releases the codeword (the tree's leaves) and the words (the layout's table) once the commit-time exchange
 /// has read them; the digest layers, the root and the OOD sample stay.
 pub(super) fn release(data: &mut WhirData, g: &Geometry) -> PcsResult<()> {
-    let _span = crate::measure::span("whir.release");
+    let _span = crate::runtime::measure::span("whir.release");
     let tree = std::sync::Arc::get_mut(&mut data.data.merkle_data).ok_or(PcsError::Witness("the WHIR tree is shared at commit time".into()))?;
     drop(tree.take_leaves());
     data.data.layout = placeholder_layout(g.folds[0]);
@@ -63,12 +63,12 @@ pub(super) fn release(data: &mut WhirData, g: &Geometry) -> PcsResult<()> {
 pub(super) fn restore(data: &mut WhirData, g: &Geometry, carriers: Carriers<'_>, root: &[u8; 32]) -> PcsResult<()> {
     use p3_commit::{Encoder, Mmcs as _};
     use p3_sumcheck::layout::{Layout, SuffixProver, Table};
-    let _span = crate::measure::span("whir.restore");
+    let _span = crate::runtime::measure::span("whir.restore");
     let words = words64(carriers, 1 << g.log)?;
     let elements = PackedWords::<F>::from_word_vec(words).ok_or(PcsError::Witness("packed words".into()))?.into_elements();
     let folding = g.folds[0];
     let codeword = {
-        let _span = crate::measure::span("whir.restore.encode");
+        let _span = crate::runtime::measure::span("whir.restore.encode");
         Domain::default().encode_batch_borrowed(p3_matrix::dense::RowMajorMatrixView::new(&elements, 1 << folding), g.profile.log_inv_rate)
     };
     let len = elements.len();

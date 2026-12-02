@@ -1,4 +1,4 @@
-//! J4h: the limits whitelist (J4 plan §2.12b, §5.4 stage 1). Every constant item under `src/prover/` and every hard-coded
+//! J4h: the limits whitelist (J4 plan §2.12b, §5.4 stage 1). Every constant item under `src/zkvm/prover/` and every hard-coded
 //! bound on a per-program or per-proof parameter there is listed in `tools/jolt-examples/limits.tsv`, with its
 //! value and the J14 row or J4.4 constant it implements (or, for non-limits, the spec item that fixes it). A new
 //! constant, a changed value or a new literal bound fails this test until the whitelist names its source; a stale
@@ -298,7 +298,7 @@ fn line_bounds(line: &str) -> Vec<String> {
 
 fn scan() -> Found {
     let mut files = Vec::new();
-    rs_files(&root().join("src/prover"), &mut files);
+    rs_files(&root().join("src/zkvm/prover"), &mut files);
     let mut found = Found::default();
     for f in files {
         let rel = f.strip_prefix(root()).unwrap().to_string_lossy().replace('\\', "/");
@@ -451,7 +451,7 @@ fn every_constant_and_bound_under_prover_is_whitelisted() {
 /// J14.3's protocol constants and J4.4's spec-version constants, by value.
 #[test]
 fn j14_and_j4_4_constants_have_their_spec_values() {
-    use binary_jolt::prover;
+    use binary_jolt::zkvm::prover;
     assert_eq!(prover::RAM_START, 1 << 31, "J14.3 RAM_START");
     assert_eq!((prover::W_F_MIN, prover::W_F_MAX), (8, 29), "J14.1 Π2: 8 <= w_f <= 29");
     assert_eq!((prover::L_MIN, prover::L_MAX), (17, 32), "J14.3: L in [17, 32]");

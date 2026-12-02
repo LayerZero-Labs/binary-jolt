@@ -223,7 +223,7 @@ fn export_per_role_sites() {
     std::fs::write(&out, serde_json::to_string_pretty(&doc).unwrap()).unwrap();
 }
 
-/// The keep-mode cache: the program and trusted advice committed once ([`crate::prover::slots::PrecommitmentCache`],
+/// The keep-mode cache: the program and trusted advice committed once ([`crate::zkvm::prover::slots::PrecommitmentCache`],
 /// under their one-slot layouts, as key generation and the advice provider make them), then proofs of [P, T, G] from
 /// them. Each proof gets its own handle (a shallow copy). The second proof has another trace (one carrier changed)
 /// under the same C_P, C_T and caches: both verify against the cached commitments, and each carries its own trace
@@ -231,7 +231,7 @@ fn export_per_role_sites() {
 /// are what the proof's key commits.
 #[test]
 fn per_role_two_proofs_from_one_precommitment_cache() {
-    use crate::prover::slots::PrecommitmentCache;
+    use crate::zkvm::prover::slots::PrecommitmentCache;
     let [p, t, g] = j10_1(15, 15, LOG);
     let k: Keys<BinaryWhir<PerRole>> = Keys::new(Layout::new(vec![p, t, g]).unwrap(), &scratch());
     let env = KeyEnv { scratch: &scratch() };
@@ -479,7 +479,7 @@ fn per_role_endpoints_refuse_another_sets_key_and_ignore_a_typed_ood_point() {
 /// committed whole).
 #[test]
 fn per_role_cache_refuses_released_data_and_precommit_keeps_the_spec() {
-    use crate::prover::slots::{precommit, PrecommitmentCache};
+    use crate::zkvm::prover::slots::{precommit, PrecommitmentCache};
     let [_, t, _] = j10_1(15, 15, LOG);
     let words = conformance::carriers(15, 0x7E);
     let params = BinaryWhir::<PerRole>::params(&Layout::new(vec![t]).unwrap()).unwrap();

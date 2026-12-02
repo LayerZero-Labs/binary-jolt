@@ -3,11 +3,11 @@
 
 The M-extension ledger (ledger_rv64m.py, imported unchanged, with R1, R6 and R3) enumerates every frontend site. BitZ
 replaces its IntMul sites and kappa_I (stage 5b) by the product relation of M9':
-- fpcheck v1, design A (crates/binary-jolt/src/fpcheck/prove.rs g_tau/g_round: 2 constraints of degree 2, 6 inputs, with
+- fpcheck v1, design A (crates/binary-jolt/src/subprotocols/fpcheck/prove.rs g_tau/g_round: 2 constraints of degree 2, 6 inputs, with
   the combination): beta_1 || tau (loss l + 1), l rounds (loss 3), rho (loss 1). Its challenges are uniform in
   F_p, p = 2^128 - 2^32 + 22537: a site of loss L grinds the least b with p 2^b >= L 2^128 (one bit more than
   over K exactly when L is a power of two), and a run meets the target iff L_run 2^128 <= p 2^gate;
-- BitZ Round 1 (crates/binary-jolt/src/bitz/mod.rs `prove`) on the 256 2^l bits of (a, b, lo, hi), with
+- BitZ Round 1 (crates/binary-jolt/src/subprotocols/bitz/mod.rs `prove`) on the 256 2^l bits of (a, b, lo, hi), with
   t = min(r1, l + 8) rows and s = l + 8 - t columns, r1 = 17 the parameter set's (bitz::Profile::SHIPPED, bitz.md M12'):
   the seed (its loss is the integer bound ceil(2^128 kappa_0), ground ceil(128 + log2 kappa_0) bits; kappa_0 from
   bitz/prime.rs `round1_params` in the same f64 operations: the projection bound plus Miller-Rabin's 2^-148 over

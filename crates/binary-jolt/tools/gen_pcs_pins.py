@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate src/pcs_pins.rs, the pinned PCS rows (R5) and verifier-setup pins (key cache Level 1), from the binary's
+"""Generate src/pcs/pins.rs, the pinned PCS rows (R5) and verifier-setup pins (key cache Level 1), from the binary's
 own derivation instead of hand-typed digests, for exactly the certified rows.
 
 Inputs (one row per N = 2^log, contiguous from 2^18):
@@ -17,7 +17,7 @@ evidence prices, and inputs that omit a certified row. The row and plan digests 
 must be the registered seed's.
 
 usage: gen_pcs_pins.py PINS VERIFIER CATALOGS [OUT] [--certified CERTIFIED]
-       (OUT default: ../src/pcs_pins.rs beside this script)
+       (OUT default: ../src/pcs/pins.rs beside this script)
 """
 import argparse
 import hashlib
@@ -50,7 +50,7 @@ def main():
     ap.add_argument("pins")
     ap.add_argument("verifier")
     ap.add_argument("catalogs")
-    ap.add_argument("out", nargs="?", default=os.path.join(HERE, "..", "src", "pcs_pins.rs"))
+    ap.add_argument("out", nargs="?", default=os.path.join(HERE, "..", "src", "pcs", "pins.rs"))
     ap.add_argument("--certified", default=CERTIFIED)
     args = ap.parse_args()
     h = r"([0-9a-f]{64})"

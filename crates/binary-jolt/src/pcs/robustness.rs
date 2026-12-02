@@ -12,7 +12,7 @@
 //! A panic is a finding: it is reported with its position and kind.
 
 use super::conformance::{self, Keys};
-use crate::prover::e2e;
+use crate::zkvm::prover::e2e;
 use super::*;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 

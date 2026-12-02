@@ -119,7 +119,7 @@ fn plan_prover_rows() {
 /// entries per chunk, high eq table over chunks, chunks in parallel.
 fn fast_bit_mle(words: &[u128], point: &[K]) -> K {
     use rayon::prelude::*;
-    let lo = crate::eq::eq_table(&point[..7]);
+    let lo = crate::field::eq::eq_table(&point[..7]);
     let mut bytes = vec![[crate::protocol::zero(); 256]; 16];
     for (b, table) in bytes.iter_mut().enumerate() {
         for v in 1..256usize {
@@ -129,7 +129,7 @@ fn fast_bit_mle(words: &[u128], point: &[K]) -> K {
     }
     let carrier = &point[7..];
     let split = carrier.len().min(12);
-    let (low, high) = (crate::eq::eq_table(&carrier[..split]), crate::eq::eq_table(&carrier[split..]));
+    let (low, high) = (crate::field::eq::eq_table(&carrier[..split]), crate::field::eq::eq_table(&carrier[split..]));
     words
         .par_chunks(low.len())
         .zip(high.par_iter())
@@ -166,7 +166,7 @@ fn peak_rss_kb() -> i64 {
     unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut usage) };
     let kb = if cfg!(target_os = "macos") { usage.ru_maxrss / 1024 } else { usage.ru_maxrss };
     // With the measurement hooks on, ru_maxrss understates the peak (I1-20 review F2): take theirs.
-    (crate::measure::process_peak(kb.max(0) as u64 * 1024) / 1024) as i64
+    (crate::runtime::measure::process_peak(kb.max(0) as u64 * 1024) / 1024) as i64
 }
 
 /// One PCS proof of `layout` under `B` through the seam (commit the per-proof slots, a PIOP that only squeezes

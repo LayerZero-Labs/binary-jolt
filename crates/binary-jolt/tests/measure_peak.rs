@@ -1,9 +1,9 @@
-//! I1-20's measurement hooks (`binary_jolt::measure`): a scope's peak resident memory shows the memory allocated
+//! I1-20's measurement hooks (`binary_jolt::runtime::measure`): a scope's peak resident memory shows the memory allocated
 //! inside it, and a later scope's does not. In a process of its own (one test in this binary): in the lib's parallel
 //! suite, other tests' allocations and frees and the allocator's retained pages make the process's resident size an
 //! unreliable witness of one buffer (`scopes_record_bytes_peaks_and_order`).
 
-use binary_jolt::measure::{scope, set_enabled, take};
+use binary_jolt::runtime::measure::{scope, set_enabled, take};
 
 #[test]
 fn a_scope_peak_shows_its_own_allocation_and_a_later_scope_does_not() {

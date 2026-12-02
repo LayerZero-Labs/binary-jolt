@@ -5,17 +5,17 @@
 //! refutes them, at the instruction where the tracer faults (or, for J5.5's by-design cases and J5.6's
 //! normalizations, where the tracer runs on).
 
-use binary_jolt::jolt_eei::layout::ADVICE_WRITE_CALL_ID;
-use binary_jolt::jolt_eei::reference::{minimal_elf, Reference};
-use binary_jolt::jolt_eei::{Device, Fixture};
+use binary_jolt::zkvm::jolt_eei::layout::ADVICE_WRITE_CALL_ID;
+use binary_jolt::zkvm::jolt_eei::reference::{minimal_elf, Reference};
+use binary_jolt::zkvm::jolt_eei::{Device, Fixture};
 use binary_jolt::protocol::TestRng;
-use binary_jolt::prover::advice_source::HonestHost;
-use binary_jolt::prover::exec::{run, MachineJ, RunJ, Stop, Unsat, CODE_BASE};
-use binary_jolt::prover::testkit::honest::ProgramFx;
-use binary_jolt::prover::trace::TraceJ;
-use binary_jolt::prover::RAM_START;
+use binary_jolt::zkvm::prover::advice_source::HonestHost;
+use binary_jolt::zkvm::prover::exec::{run, MachineJ, RunJ, Stop, Unsat, CODE_BASE};
+use binary_jolt::zkvm::prover::testkit::honest::ProgramFx;
+use binary_jolt::zkvm::prover::trace::TraceJ;
+use binary_jolt::zkvm::prover::RAM_START;
 
-use binary_jolt::prover::testkit::honest::gen::*;
+use binary_jolt::zkvm::prover::testkit::honest::gen::*;
 
 /// Jolt's tracer on the program of `fx` with its device and the advice tape `tape`.
 fn tracer(fx: &ProgramFx, tape: Vec<u8>) -> Reference {
@@ -140,10 +140,10 @@ fn verdicts(body: &[u32], t: usize, device: Device) -> (Unsat, Option<u64>) {
     (k1.unsat, fault)
 }
 
-fn layout_of(body_len: usize) -> binary_jolt::jolt_eei::layout::Layout {
+fn layout_of(body_len: usize) -> binary_jolt::zkvm::jolt_eei::layout::Layout {
     let mut c = config();
     c.program_size = 4 * (4 + body_len + 5) as u64;
-    binary_jolt::jolt_eei::layout::Layout::new(&c).unwrap()
+    binary_jolt::zkvm::jolt_eei::layout::Layout::new(&c).unwrap()
 }
 
 #[test]
@@ -299,7 +299,7 @@ fn panic_runs_match_the_tracer() {
         let l = {
             let mut c = config();
             c.program_size = 2 * (3 * 8 + 8 + 2 + 4 * 2 + 2) as u64;
-            binary_jolt::jolt_eei::layout::Layout::new(&c).unwrap()
+            binary_jolt::zkvm::jolt_eei::layout::Layout::new(&c).unwrap()
         };
         let mut body: Vec<Ins> = load_u32(9, l.panic as u32).into_iter().map(Ins::W).collect();
         body.push(Ins::W(i(0x13, 0, 10, 0, v)));
@@ -366,7 +366,7 @@ fn aborting_inlines_are_refuted_by_their_rows() {
 
 #[test]
 fn a_row_writing_cell_0_is_refused() {
-    use binary_jolt::prover::table::wvec::kmode;
+    use binary_jolt::zkvm::prover::table::wvec::kmode;
     let provs = providers();
     let mut fx = ProgramFx::new(program(&[i(0x13, 0, 7, 0, 5)]), config(), Device::default(), false, &provs);
     // The row of `addi x7, x0, 5` (slot 8, after the 4-word prologue) with wd forced to x0 but mode ADD kept.
@@ -384,7 +384,7 @@ fn a_row_writing_cell_0_is_refused() {
 /// instruction, then copies of it (J5.7), `t - from` cycles.
 #[test]
 fn streamed_padding_equals_stored_padding() {
-    use binary_jolt::prover::exec::{pad, pad_stream, run_to_halt, stream_to_halt};
+    use binary_jolt::zkvm::prover::exec::{pad, pad_stream, run_to_halt, stream_to_halt};
     let provs = providers();
     for seed in 0..4u64 {
         let mut rng = TestRng(0x6b0 + seed);
@@ -413,7 +413,7 @@ fn streamed_padding_equals_stored_padding() {
 /// as `run_to_halt`, and the same verdict on a run that does not halt within t_max.
 #[test]
 fn streamed_runs_equal_stored_runs() {
-    use binary_jolt::prover::exec::{run_to_halt, stream_to_halt};
+    use binary_jolt::zkvm::prover::exec::{run_to_halt, stream_to_halt};
     let provs = providers();
     for seed in 0..4u64 {
         let mut rng = TestRng(0x5a0 + seed);

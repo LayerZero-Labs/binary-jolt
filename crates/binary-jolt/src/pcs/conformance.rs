@@ -22,7 +22,7 @@
 
 use super::seam::{self, PiopOutput};
 use super::*;
-use crate::eq::eq_table;
+use crate::field::eq::eq_table;
 use crate::protocol::{zero, ProverTr, VerifierTr};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
@@ -96,9 +96,9 @@ impl<B: Pcs> Keys<B> {
     pub fn new(layout: Layout, scratch: &std::path::Path) -> Self {
         let params = B::params(&layout).expect("the layout is admitted");
         let env = KeyEnv { scratch };
-        // The Akita family's key generation runs on the prover's pool (crate::workers; the others run no rayon work).
+        // The Akita family's key generation runs on the prover's pool (crate::runtime::workers; the others run no rayon work).
         let sites: &[&str] = if B::ID == BackendId::Akita { &["pcs::akita::prover_key", "pcs::akita::verifier_key"] } else { &[] };
-        let (pk, vk) = crate::workers::pins::on_the_pool(sites, || (B::prover_key(&params, &env).unwrap(), B::verifier_key(&params, &env).unwrap()));
+        let (pk, vk) = crate::runtime::workers::pins::on_the_pool(sites, || (B::prover_key(&params, &env).unwrap(), B::verifier_key(&params, &env).unwrap()));
         let identity = B::identity(&params).unwrap();
         let sites = sites_json(&B::sites(&params, &env).expect("a site table"));
         assert!(sites["site_count"].as_u64().unwrap() > 0, "a site table with sites");
@@ -110,9 +110,9 @@ impl<B: Pcs> Keys<B> {
 }
 
 /// A Jolt guest that fits every registered backend's trace slot.
-pub(crate) fn frontend_fixture<B: Pcs>() -> crate::prover::inputs::ProverInputs {
+pub(crate) fn frontend_fixture<B: Pcs>() -> crate::zkvm::prover::inputs::ProverInputs {
     let guest = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/jolt-guests/fibonacci");
-    crate::prover::inputs::guest_parts::<B>(&guest, None).expect("assemble fibonacci")
+    crate::zkvm::prover::inputs::guest_parts::<B>(&guest, None).expect("assemble fibonacci")
 }
 
 /// The suite on one layout: everything but [`swapped_commitments`], which needs two per-proof slots of one size.

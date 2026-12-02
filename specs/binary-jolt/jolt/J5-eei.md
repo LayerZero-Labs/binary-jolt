@@ -1,6 +1,6 @@
 # J5. The Jolt EEI
 
-The executable semantics is Jolt's tracer at the pin (`crates/binary-jolt/src/jolt_eei/reference.rs` steps it per guest
+The executable semantics is Jolt's tracer at the pin (`crates/binary-jolt/src/zkvm/jolt_eei/reference.rs` steps it per guest
 instruction); every rule below cites the Jolt file that implements it. `jolt:` paths are a16z/jolt at `44a878f0`.
 
 ## J5.1 Execution environment identifier

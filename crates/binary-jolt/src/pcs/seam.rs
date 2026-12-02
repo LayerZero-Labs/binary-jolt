@@ -77,12 +77,12 @@ fn claims_in_layout_order(layout: &Layout, mut claims: Vec<BitClaim>) -> Result<
 }
 
 /// Runs `f` on this thread while the backends' preparations run as jobs of a scope on the prover's pool
-/// ([`crate::workers`]), and returns `f`'s result: a preparation only fills caches, so its outcome (even a panic) is
+/// ([`crate::runtime::workers`]), and returns `f`'s result: a preparation only fills caches, so its outcome (even a panic) is
 /// ignored and `f` (Mosaic) decides. With no preparation this is `f()`. The scope waits for the preparations by
 /// running them, so no thread waits outside rayon on a worker of the pool it occupies: with one worker, `f` runs
 /// first and the preparations after it (scoped threads that each waited on an `install` hung there).
 pub fn alongside<T>(preparations: Vec<Preparation<'_>>, f: impl FnOnce() -> T) -> T {
-    alongside_on(crate::workers::pool(), "pcs::seam::alongside", preparations, f)
+    alongside_on(crate::runtime::workers::pool(), "pcs::seam::alongside", preparations, f)
 }
 
 /// [`alongside`] on `pool`, each preparation recorded under `site` in test builds (tests use one-worker pools).
@@ -93,7 +93,7 @@ fn alongside_on<T>(pool: &rayon::ThreadPool, site: &'static str, preparations: V
     pool.in_place_scope(|scope| {
         for job in preparations {
             scope.spawn(move |_| {
-                crate::workers::note(site);
+                crate::runtime::workers::note(site);
                 let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
             });
         }
@@ -167,7 +167,7 @@ pub fn prove_slots<'a, B: Pcs>(
         B::check_precommitment(key, p)?;
     }
     for p in pre {
-        let m = crate::measure::scope(format!("slot{}.precommitment", p.slot.0), Some(ch.narg().len()));
+        let m = crate::runtime::measure::scope(format!("slot{}.precommitment", p.slot.0), Some(ch.narg().len()));
         let absorbed = absorb_precommitment::<B>(&mut ch, p.slot, &p.commitment)?;
         m.end(Some(ch.narg().len()));
         slots.push(Slot { id: p.slot, commitment: p.commitment, absorbed, data: p.data });
@@ -178,8 +178,8 @@ pub fn prove_slots<'a, B: Pcs>(
     for input in inputs {
         let (id, carriers) = (input.slot, input.carriers.lend());
         let t = Instant::now();
-        let m = crate::measure::scope(format!("slot{}.commit", id.0), Some(ch.narg().len()));
-        let span = crate::measure::span("pcs.commit");
+        let m = crate::runtime::measure::scope(format!("slot{}.commit", id.0), Some(ch.narg().len()));
+        let span = crate::runtime::measure::span("pcs.commit");
         let (commitment, mut data) = B::commit(key, input)?;
         drop(span);
         t_commit += t.elapsed().as_secs_f64();
@@ -208,7 +208,7 @@ pub fn prove_slots<'a, B: Pcs>(
     let after_frontend = ch.narg().len();
 
     let t = Instant::now();
-    let span = crate::measure::span("pcs.open");
+    let span = crate::runtime::measure::span("pcs.open");
     let mut commitments = Vec::with_capacity(slots.len());
     let mut owned = Vec::with_capacity(slots.len());
     for slot in slots {
@@ -222,9 +222,9 @@ pub fn prove_slots<'a, B: Pcs>(
         .zip(carriers)
         .map(|(((claim, commitment), (absorbed, data)), carriers)| ProverOpening { claim, commitment, data, carriers, absorbed })
         .collect();
-    // The backends mark each slot's opening (`crate::measure::open_slot`); the last one ends here.
+    // The backends mark each slot's opening (`crate::runtime::measure::open_slot`); the last one ends here.
     B::open(key, &mut ch, batch)?;
-    crate::measure::openings_done(Some(ch.narg().len()));
+    crate::runtime::measure::openings_done(Some(ch.narg().len()));
     drop(span);
     let t_open = t.elapsed().as_secs_f64();
     let narg = ch.narg().to_vec();

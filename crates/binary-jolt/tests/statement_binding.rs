@@ -1,6 +1,6 @@
 //! The Jolt instance binds the PCS identity, circuit, program and public I/O.
 
-use binary_jolt::prover::{e2e, frontend, inputs::guest_parts, types::PublicJ};
+use binary_jolt::zkvm::prover::{e2e, frontend, inputs::guest_parts, types::PublicJ};
 use binary_jolt::pcs::{Layout, Pcs, PcsIdentity, PcsKey};
 use binary_jolt::protocol::jt;
 
@@ -51,7 +51,7 @@ fn bound<B: Pcs>() {
     }
     parts.params.bitz.r1 = 12;
     assert!(!accepts(&parts.public(), &key, narg));
-    parts.params.bitz = binary_jolt::bitz::Profile::SHIPPED;
+    parts.params.bitz = binary_jolt::subprotocols::bitz::Profile::SHIPPED;
     parts.circuits.manifest[0] ^= 1;
     assert!(!accepts(&parts.public(), &key, narg));
     parts.circuits.manifest[0] ^= 1;
@@ -59,8 +59,8 @@ fn bound<B: Pcs>() {
     assert!(!accepts(&parts.public(), &key, narg));
     parts.key.image_digest.as_mut().unwrap()[0] ^= 1;
 
-    let mutations: [fn(&mut binary_jolt::statement::JoltStatement); 5] = [
-        |s: &mut binary_jolt::statement::JoltStatement| s.inputs.push(1),
+    let mutations: [fn(&mut binary_jolt::zkvm::statement::JoltStatement); 5] = [
+        |s: &mut binary_jolt::zkvm::statement::JoltStatement| s.inputs.push(1),
         |s| s.outputs.push(1),
         |s| s.panic = !s.panic,
         |s| s.trusted_advice = Some([3; 32]),

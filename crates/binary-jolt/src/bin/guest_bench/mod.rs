@@ -1,6 +1,6 @@
 //! Frontend and end-to-end timings for a Jolt guest fixture.
 use binary_jolt::{
-    prover::{e2e, frontend, inputs::guest_parts},
+    zkvm::prover::{e2e, frontend, inputs::guest_parts},
     pcs,
     protocol::jt,
 };

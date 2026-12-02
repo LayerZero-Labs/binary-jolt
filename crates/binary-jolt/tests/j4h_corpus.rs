@@ -20,23 +20,23 @@
 //! cycles the honest parameters come from the streamed run's statistics instead of `run_with`'s stored run, marked
 //! `streamed`).
 
-use binary_jolt::jolt_eei::reference::{minimal_elf as elf, Fault, Reference};
-use binary_jolt::jolt_eei::{Fixture, Program};
-use binary_jolt::router::rows::FetchTable;
-use binary_jolt::prover::advice_source::HonestHost;
-use binary_jolt::prover::testkit::honest::IntervalRegions;
-use binary_jolt::prover::exec::{stream_to_halt, MachineJ, CODE_BASE};
-use binary_jolt::prover::honest::{choose_d_u, choose_l_ram, choose_n, entry_ram, run_with, Setup};
-use binary_jolt::prover::params::{ElfBytes, ProgramMode, ProgramRecord, Refusal};
-use binary_jolt::prover::table::place::Unprovided;
-use binary_jolt::prover::table::wvec::kflag;
-use binary_jolt::prover::table::TableJ;
-use binary_jolt::prover::templates::atomic::Atomics;
-use binary_jolt::prover::templates::system::System;
-use binary_jolt::prover::templates::traps::Traps;
-use binary_jolt::prover::templates::TemplateProvider;
-use binary_jolt::prover::testkit::honest::{compile, TableFx};
-use binary_jolt::prover::{L_MAX, L_MIN, RAM_START};
+use binary_jolt::zkvm::jolt_eei::reference::{minimal_elf as elf, Fault, Reference};
+use binary_jolt::zkvm::jolt_eei::{Fixture, Program};
+use binary_jolt::subprotocols::router::rows::FetchTable;
+use binary_jolt::zkvm::prover::advice_source::HonestHost;
+use binary_jolt::zkvm::prover::testkit::honest::IntervalRegions;
+use binary_jolt::zkvm::prover::exec::{stream_to_halt, MachineJ, CODE_BASE};
+use binary_jolt::zkvm::prover::honest::{choose_d_u, choose_l_ram, choose_n, entry_ram, run_with, Setup};
+use binary_jolt::zkvm::prover::params::{ElfBytes, ProgramMode, ProgramRecord, Refusal};
+use binary_jolt::zkvm::prover::table::place::Unprovided;
+use binary_jolt::zkvm::prover::table::wvec::kflag;
+use binary_jolt::zkvm::prover::table::TableJ;
+use binary_jolt::zkvm::prover::templates::atomic::Atomics;
+use binary_jolt::zkvm::prover::templates::system::System;
+use binary_jolt::zkvm::prover::templates::traps::Traps;
+use binary_jolt::zkvm::prover::templates::TemplateProvider;
+use binary_jolt::zkvm::prover::testkit::honest::{compile, TableFx};
+use binary_jolt::zkvm::prover::{L_MAX, L_MIN, RAM_START};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::io::Write;
@@ -94,7 +94,7 @@ fn ceil_log2(x: u64) -> u32 {
 
 /// The template providers of Jolt: J4d's inlines and 0x5B rows, J4g's traps, CSRs, atomics, EBREAK and FENCE.
 fn providers() -> Vec<&'static dyn TemplateProvider> {
-    let mut v = binary_jolt::prover::testkit::honest::gen::providers();
+    let mut v = binary_jolt::zkvm::prover::testkit::honest::gen::providers();
     v.extend([&Traps as &dyn TemplateProvider, &System, &Atomics]);
     v
 }
@@ -312,12 +312,12 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, o: &Opts) -> Valu
         let params = (|| -> Result<Value, Refusal> {
             let n = choose_n(h, m_cycles, ops, o.n_min, o.n_max)?;
             let l_ram = choose_l_ram(max_k, l_lo, l_hi)?;
-            let l = binary_jolt::mtable::choose_l(n, ops, m_cycles).expect("choose_n admits the M table");
+            let l = binary_jolt::subprotocols::mtable::choose_l(n, ops, m_cycles).expect("choose_n admits the M table");
             let d_u = choose_d_u(fixture.untrusted_advice.len(), s_u)?;
             if (w_pan, w_term) != (panic_store as u64, !panic_store as u64) {
                 return Err(Refusal { row: "S5", why: format!("p = {}: the final panic word is {w_pan:#x} and the termination word {w_term:#x}", panic_store as u8) });
             }
-            Ok(json!({"n": n, "L": l_ram, "l": l, "lp": binary_jolt::mtable::NO_TABLE, "d_u": d_u}))
+            Ok(json!({"n": n, "L": l_ram, "l": l, "lp": binary_jolt::subprotocols::mtable::NO_TABLE, "d_u": d_u}))
         })();
         match params {
             Ok(p) => {
@@ -436,16 +436,16 @@ fn guest(name: &str, words: &[u32]) -> std::path::PathBuf {
 
 /// The output region and the termination word of [`MEM_CONF`]'s layout for a text of `words` words.
 fn io_of(words: usize) -> (u64, u64) {
-    let mut c = binary_jolt::jolt_eei::layout::MemConfig::from_program_json(MEM_CONF.as_bytes(), 4 * words as u64).unwrap();
+    let mut c = binary_jolt::zkvm::jolt_eei::layout::MemConfig::from_program_json(MEM_CONF.as_bytes(), 4 * words as u64).unwrap();
     c.program_size = 4 * words as u64;
-    let l = binary_jolt::jolt_eei::layout::Layout::new(&c).unwrap();
+    let l = binary_jolt::zkvm::jolt_eei::layout::Layout::new(&c).unwrap();
     (l.output_start, l.termination)
 }
 
 /// A body, then the SDK's exit: x9 = output_start; sd x7, 0(x9); x11 = 1; sd x11, (termination - output_start)(x9);
 /// j . (the I/O block depends on the memory configuration only, not on the program size).
 fn sdk_program(body: &[u32]) -> Vec<u32> {
-    use binary_jolt::prover::testkit::honest::gen::*;
+    use binary_jolt::zkvm::prover::testkit::honest::gen::*;
     let (out, term) = io_of(0);
     let mut w = body.to_vec();
     w.extend(load_u32(9, out as u32));
@@ -455,7 +455,7 @@ fn sdk_program(body: &[u32]) -> Vec<u32> {
 
 #[test]
 fn small_elfs_get_the_verdicts_of_the_tracer() {
-    use binary_jolt::prover::testkit::honest::gen::*;
+    use binary_jolt::zkvm::prover::testkit::honest::gen::*;
     let o = Opts { n_min: 8, n_max: 22, max_log2: 22, kit: false };
     // Proves: arithmetic, a FENCE (J4g's template) and the SDK's exit.
     let body = [i(0x13, 0, 7, 0, 40), i(0x13, 0, 8, 0, 2), r(0x33, 0, 1, 7, 7, 8), 0x0ff0_000f, i(0x13, 0, 7, 7, 1)];
@@ -466,7 +466,7 @@ fn small_elfs_get_the_verdicts_of_the_tracer() {
     assert_eq!(d["kind1"]["outputs_match_tracer"], true, "{d:#}");
     // n is the least admitted for the halt and the M cycles (one MUL: the M table's 2^ℓ <= T/2).
     let v = &d["kind1"];
-    let n = binary_jolt::prover::honest::choose_n(v["halt_cycle"].as_u64().unwrap(), v["m_cycles"].as_u64().unwrap() as usize, d["table"]["ops"].as_u64().unwrap() as u16, 8, 22).unwrap();
+    let n = binary_jolt::zkvm::prover::honest::choose_n(v["halt_cycle"].as_u64().unwrap(), v["m_cycles"].as_u64().unwrap() as usize, d["table"]["ops"].as_u64().unwrap() as u16, 8, 22).unwrap();
     assert_eq!(v["params"]["n"], n);
     assert!(n <= 9 && v["m_cycles"] == 1, "{d:#}");
     assert_eq!(d["kind1"]["p"], false);

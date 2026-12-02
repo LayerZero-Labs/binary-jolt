@@ -10,10 +10,10 @@
 //! The proof-level forgeries through precommit (a run reading another string than the committed one) are in
 //! `prover::advice::forgery_tests::the_provider_precommits_c_t` (the default backend too). Set BINARY_SOURCE_CATALOG_CACHE for Akita's catalog.
 use binary_jolt::pcs::{KeyEnv, Layout, Lifetime, Pcs, Role};
-use binary_jolt::prover::advice::{trusted_slot_spec, TrustedAdvice, TRUSTED_SLOT};
-use binary_jolt::statement::trusted_advice_digest;
-use binary_jolt::prover::params::Backend;
-use binary_jolt::prover::slots;
+use binary_jolt::zkvm::prover::advice::{trusted_slot_spec, TrustedAdvice, TRUSTED_SLOT};
+use binary_jolt::zkvm::statement::trusted_advice_digest;
+use binary_jolt::zkvm::prover::params::Backend;
+use binary_jolt::zkvm::prover::slots;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
