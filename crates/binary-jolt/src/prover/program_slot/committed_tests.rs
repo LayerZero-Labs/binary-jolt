@@ -11,14 +11,11 @@
 use super::*;
 use crate::jolt_eei::layout::{Layout, MemConfig};
 use crate::jolt_eei::Fixture;
-#[cfg(feature = "pcs-whir")]
 use crate::pcs::channel::record::{self, Step};
-#[cfg(feature = "pcs-whir")]
 use crate::pcs::SlotId;
 use crate::pcs::{KeyEnv, Lifetime, Pcs, Precommitment, Role, SlotSpec, TRACE};
 use crate::prover::advice::{d_u_byte, trusted_digest, trusted_slot_spec, AdvicePublic, TrustedAdvice};
 use crate::prover::assemble::parts_from_elf_committed;
-#[cfg(feature = "pcs-whir")]
 use crate::prover::assemble::parts_from_elf;
 use crate::prover::e2e::{prove, verify_unadmitted};
 use crate::prover::keygen::{program_key, program_key_committed, program_record_with, KeygenOptions};
@@ -295,39 +292,33 @@ fn pi7_example_committed<B: Pcs>() {
     committed_end_to_end::<B>(&name, &elf, config, &fixture, &other, other_config);
 }
 
-#[cfg(feature = "pcs-akita")]
 #[test]
 fn i1_02_pi7_example_committed_under_akita() {
     pi7_example_committed::<crate::pcs::Akita>();
 }
 
-#[cfg(all(any(feature = "pcs-whir", feature = "pcs-flock"), not(feature = "default-pcs-akita")))]
 #[test]
 fn i1_02_pi7_example_committed_under_the_default_backend() {
-    pi7_example_committed::<crate::pcs::DefaultPcs>();
+    crate::with_default_pcs!(pi7_example_committed, |id| id != crate::pcs::BackendId::Akita);
 }
 
-#[cfg(feature = "pcs-akita")]
 #[test]
 fn i1_02_fibonacci_committed_under_akita() {
     fibonacci_committed::<crate::pcs::Akita>();
 }
 
-#[cfg(feature = "pcs-akita")]
 #[test]
 fn i1_02_long_program_committed_under_akita() {
     long_program_committed::<crate::pcs::Akita>();
 }
 
-#[cfg(all(any(feature = "pcs-whir", feature = "pcs-flock"), not(feature = "default-pcs-akita")))]
 #[test]
 fn i1_02_fibonacci_committed_under_the_default_backend() {
-    fibonacci_committed::<crate::pcs::DefaultPcs>();
+    crate::with_default_pcs!(fibonacci_committed, |id| id != crate::pcs::BackendId::Akita);
 }
 
 /// Committed-program mode under the opt-in per-role WHIR set, selected explicitly (C_P committed at rate 1/16), on the
 /// in-tree program above full mode's rows: no external guest needed.
-#[cfg(feature = "pcs-whir")]
 #[test]
 fn i1_02_long_program_committed_under_whir_per_role() {
     long_program_committed::<crate::pcs::hash::PerRoleHash>();
@@ -336,7 +327,6 @@ fn i1_02_long_program_committed_under_whir_per_role() {
 /// Committed-program mode under the opt-in per-role WHIR set, selected explicitly, on a small in-tree program: Prog's
 /// logical size is below the smallest row the set certifies for the program slot (2^15 carriers at rate 1/16), so C_P
 /// is committed on that row (J10.5's c_min), zero above Prog, and the proof and the invalid witnesses run on it.
-#[cfg(feature = "pcs-whir")]
 #[test]
 fn i1_02_small_program_committed_under_whir_per_role() {
     use crate::pcs::hash::PerRoleHash as B;
@@ -359,7 +349,6 @@ fn i1_02_small_program_committed_under_whir_per_role() {
 /// program above full mode's rows, in committed-program mode, with trusted advice ([P, T, G]). The statement's PCS
 /// identity binds protocol_R and the layout's rows at their rates, the precommitments' headers name rate 1/16, the
 /// proof verifies, and its statement digest and NARG string are pinned.
-#[cfg(feature = "pcs-whir")]
 #[test]
 fn i1_02_per_role_mixed_statement_known_answer() {
     use crate::pcs::hash::{whir::protocol_r, PerRoleHash as B};
@@ -403,7 +392,6 @@ fn i1_02_per_role_mixed_statement_known_answer() {
 }
 
 /// [`i1_02_per_role_mixed_statement_known_answer`]'s statement digest, NARG SHA-256 and NARG length.
-#[cfg(feature = "pcs-whir")]
 const PER_ROLE_MIXED_KAT: [&str; 3] = [
     "b2fd7e3e0854273872d221bd6c3fd4bb6a28eed195d2e709533ba9ee1b5dab13",
     "26aec5da7775b859d08e3e240c7549834a2c803d3d99c52a5aa280d5dd812dd5",
@@ -411,7 +399,6 @@ const PER_ROLE_MIXED_KAT: [&str; 3] = [
 ];
 
 /// [`i1_02_per_role_mixed_statement_known_answer`]'s transcript prefix ([`Prefix::vector`]).
-#[cfg(feature = "pcs-whir")]
 const PER_ROLE_MIXED_PREFIX: [&str; 3] =
     ["2debe9a35d9aadacaa77d06b3b1538c705c94b61d830e72b047a5fdde7d09c43", "59575", "95707d90737e0055679c7a644c679bc9"];
 
@@ -419,7 +406,6 @@ const PER_ROLE_MIXED_PREFIX: [&str; 3] =
 /// opt-in per-role set and under rate 1/4: nothing is absorbed before the openings, G's ring-switch message opens them,
 /// G's hint is checked against G's commitment message on both sides, and the statement digest, the NARG through the
 /// first opening message, the first opening draw and the whole NARG are rate 1/4's (W2).
-#[cfg(feature = "pcs-whir")]
 #[test]
 fn i1_per_role_trace_only_transcript_prefix() {
     use crate::pcs::hash::whir::{BinaryWhir, Quarter};
@@ -456,7 +442,6 @@ fn i1_per_role_trace_only_transcript_prefix() {
 }
 
 /// [`i1_per_role_trace_only_transcript_prefix`]'s statement digest, then its transcript prefix ([`Prefix::vector`]).
-#[cfg(feature = "pcs-whir")]
 const PER_ROLE_TRACE_ONLY_PREFIX: [&str; 4] = [
     "55998f3ab51ea3019593470d1108c9c9f0253f8cef4a5d8d43cbcadd7474ac8d",
     "b2158cd80bd6fbb523aad1f326f54bd77ace13850313da2adc3fe6262f6f507f",
@@ -466,19 +451,16 @@ const PER_ROLE_TRACE_ONLY_PREFIX: [&str; 4] = [
 
 /// A ring-switch message's length for mu0 packed variables: an 18-word domain seed, two 256-word tensors and two claim
 /// setups of 4·(mu0 + 64) words, each word a 9-byte tagged item.
-#[cfg(feature = "pcs-whir")]
 fn ring_switch_message_len(mu0: usize) -> usize {
     9 * (18 + 512 + 8 * (mu0 + 64))
 }
 
-#[cfg(feature = "pcs-whir")]
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// A proof's transcript through its first opening draw, from its prover transcript's recorded steps
 /// ([`record::during`]), and the token each of its hints is written against.
-#[cfg(feature = "pcs-whir")]
 struct Prefix {
     /// The public absorbs before the first opening message.
     absorbs: Vec<Vec<u8>>,
@@ -496,7 +478,6 @@ struct Prefix {
     hints: Vec<[u8; 32]>,
 }
 
-#[cfg(feature = "pcs-whir")]
 impl Prefix {
     /// The pinned vector: SHA-256 of the NARG through the first opening message, its length there, the first opening
     /// draw (the sponge's output, which also binds the public absorbs).
@@ -508,7 +489,6 @@ impl Prefix {
 /// The prefix of `narg`'s proof, from the transcripts recorded while it was proved: the one prover transcript whose
 /// last hint is `narg`'s tail. Its first two byte messages are G's commitment and OOD answer; the next one is the first
 /// opening message (the PIOP's messages do not go through the PCS channel).
-#[cfg(feature = "pcs-whir")]
 fn prefix_of(transcripts: &[Vec<Step>], narg: &[u8]) -> Prefix {
     let ends_narg = |steps: &&Vec<Step>| match steps.iter().rev().find(|s| matches!(s, Step::Hint { .. })) {
         Some(Step::Hint { sha, len, end, .. }) => *end == narg.len() && *end >= *len && record::sha(&narg[end - len..]) == *sha,
@@ -532,7 +512,6 @@ fn prefix_of(transcripts: &[Vec<Step>], narg: &[u8]) -> Prefix {
 
 /// The tokens the verifier checked `prefix`'s hints against: from the one verifier transcript recorded that read the
 /// same hints.
-#[cfg(feature = "pcs-whir")]
 fn verifier_tokens(transcripts: &[Vec<Step>], prefix: &Prefix) -> Vec<Vec<u8>> {
     let read: Vec<Vec<(Vec<u8>, [u8; 32])>> = transcripts
         .iter()
@@ -543,8 +522,7 @@ fn verifier_tokens(transcripts: &[Vec<Step>], prefix: &Prefix) -> Vec<Vec<u8>> {
     read[0].iter().map(|h| h.0.clone()).collect()
 }
 
-#[cfg(all(any(feature = "pcs-whir", feature = "pcs-flock"), not(feature = "default-pcs-akita")))]
 #[test]
 fn i1_02_long_program_committed_under_the_default_backend() {
-    long_program_committed::<crate::pcs::DefaultPcs>();
+    crate::with_default_pcs!(long_program_committed, |id| id != crate::pcs::BackendId::Akita);
 }

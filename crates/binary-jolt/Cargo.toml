@@ -17,7 +17,7 @@ jolt-tracer = { git = "https://github.com/a16z/jolt", rev = "44a878f0748ccb17606
 jolt-common = { git = "https://github.com/a16z/jolt", rev = "44a878f0748ccb176064312794d95440f525a180", package = "common" }
 jolt-inlines-fixtures = { git = "https://github.com/a16z/jolt", rev = "44a878f0748ccb176064312794d95440f525a180" }
 # `solinas` + `asm`: the fp128 prime field of the fpcheck zerocheck (BitZ round). Both features touch only
-# the Fp128 code; the `pcs` build already enabled them through jolt-field.
+# the Fp128 code; Akita's jolt-field enables them too.
 jolt-algebra = { path = "../jolt-algebra", default-features = false, features = ["binary", "parallel", "solinas", "asm"] }
 jolt-transcript = { path = "../jolt-transcript", default-features = false, features = ["transcript-keccak", "binary", "prover-grinding"] }
 jolt-riscv = { git = "https://github.com/a16z/jolt", rev = "44a878f0748ccb176064312794d95440f525a180" }
@@ -36,75 +36,47 @@ sha3 = "0.12"
 # `experimental` branch of https://github.com/LayerZero-Labs/akita (Akita's dev branch at #400 plus the
 # changes binary-jolt needs), pinned by revision. Experimental: upstream Akita makes no security claim for this
 # route. Lineage, the [patch] of the Jolt crates and the security status: docs/third-party-provenance.md.
-# Optional so the frontend builds alone (`--no-default-features`).
-akita-pcs = { git = "https://github.com/LayerZero-Labs/akita", rev = "90af197f0671d5ddbfaa531597d8a8b66048734e", optional = true, features = ["binary"] }
-akita-algebra = { git = "https://github.com/LayerZero-Labs/akita", rev = "90af197f0671d5ddbfaa531597d8a8b66048734e", optional = true }
-akita-challenges = { git = "https://github.com/LayerZero-Labs/akita", rev = "90af197f0671d5ddbfaa531597d8a8b66048734e", optional = true, default-features = false, features = ["binary"] }
-akita-config = { git = "https://github.com/LayerZero-Labs/akita", rev = "90af197f0671d5ddbfaa531597d8a8b66048734e", optional = true, default-features = false }
-akita-cpu-backend = { git = "https://github.com/LayerZero-Labs/akita", rev = "90af197f0671d5ddbfaa531597d8a8b66048734e", optional = true, default-features = false }
-akita-error = { git = "https://github.com/LayerZero-Labs/akita", rev = "90af197f0671d5ddbfaa531597d8a8b66048734e", optional = true }
-akita-params = { git = "https://github.com/LayerZero-Labs/akita", rev = "90af197f0671d5ddbfaa531597d8a8b66048734e", optional = true, default-features = false }
-akita-planner = { git = "https://github.com/LayerZero-Labs/akita", rev = "90af197f0671d5ddbfaa531597d8a8b66048734e", optional = true, features = ["binary"] }
-akita-prover = { git = "https://github.com/LayerZero-Labs/akita", rev = "90af197f0671d5ddbfaa531597d8a8b66048734e", optional = true, default-features = false }
-akita-schedules = { git = "https://github.com/LayerZero-Labs/akita", rev = "90af197f0671d5ddbfaa531597d8a8b66048734e", optional = true, default-features = false }
-akita-serialization = { git = "https://github.com/LayerZero-Labs/akita", rev = "90af197f0671d5ddbfaa531597d8a8b66048734e", optional = true }
-akita-transcript = { git = "https://github.com/LayerZero-Labs/akita", rev = "90af197f0671d5ddbfaa531597d8a8b66048734e", optional = true, default-features = false }
-akita-types = { git = "https://github.com/LayerZero-Labs/akita", rev = "90af197f0671d5ddbfaa531597d8a8b66048734e", optional = true, default-features = false }
-akita-verifier = { git = "https://github.com/LayerZero-Labs/akita", rev = "90af197f0671d5ddbfaa531597d8a8b66048734e", optional = true, default-features = false }
+akita-pcs = { git = "https://github.com/LayerZero-Labs/akita", rev = "90af197f0671d5ddbfaa531597d8a8b66048734e", features = ["binary"] }
+akita-algebra = { git = "https://github.com/LayerZero-Labs/akita", rev = "90af197f0671d5ddbfaa531597d8a8b66048734e" }
+akita-challenges = { git = "https://github.com/LayerZero-Labs/akita", rev = "90af197f0671d5ddbfaa531597d8a8b66048734e", default-features = false, features = ["binary"] }
+akita-config = { git = "https://github.com/LayerZero-Labs/akita", rev = "90af197f0671d5ddbfaa531597d8a8b66048734e", default-features = false }
+akita-cpu-backend = { git = "https://github.com/LayerZero-Labs/akita", rev = "90af197f0671d5ddbfaa531597d8a8b66048734e", default-features = false }
+akita-error = { git = "https://github.com/LayerZero-Labs/akita", rev = "90af197f0671d5ddbfaa531597d8a8b66048734e" }
+akita-params = { git = "https://github.com/LayerZero-Labs/akita", rev = "90af197f0671d5ddbfaa531597d8a8b66048734e", default-features = false }
+akita-planner = { git = "https://github.com/LayerZero-Labs/akita", rev = "90af197f0671d5ddbfaa531597d8a8b66048734e", features = ["binary"] }
+akita-prover = { git = "https://github.com/LayerZero-Labs/akita", rev = "90af197f0671d5ddbfaa531597d8a8b66048734e", default-features = false }
+akita-schedules = { git = "https://github.com/LayerZero-Labs/akita", rev = "90af197f0671d5ddbfaa531597d8a8b66048734e", default-features = false }
+akita-serialization = { git = "https://github.com/LayerZero-Labs/akita", rev = "90af197f0671d5ddbfaa531597d8a8b66048734e" }
+akita-transcript = { git = "https://github.com/LayerZero-Labs/akita", rev = "90af197f0671d5ddbfaa531597d8a8b66048734e", default-features = false }
+akita-types = { git = "https://github.com/LayerZero-Labs/akita", rev = "90af197f0671d5ddbfaa531597d8a8b66048734e", default-features = false }
+akita-verifier = { git = "https://github.com/LayerZero-Labs/akita", rev = "90af197f0671d5ddbfaa531597d8a8b66048734e", default-features = false }
 # Same identity as Akita's jolt-field (patched below to the binary-jolt path crate).
-jolt-field = { version = "=0.1.0", git = "https://github.com/a16z/jolt", rev = "1976ced1bb8777af51c706c9c2fee15b3de5a10a", optional = true, default-features = false, features = ["asm", "solinas"] }
-tracing = { version = "0.1", optional = true }
-# The binary-WHIR backend (J7w, `pcs::hash::whir`, feature `pcs-whir`): Plonky3 @ 0d803737 with a small local
+jolt-field = { version = "=0.1.0", git = "https://github.com/a16z/jolt", rev = "1976ced1bb8777af51c706c9c2fee15b3de5a10a", default-features = false, features = ["asm", "solinas"] }
+tracing = { version = "0.1" }
+# The binary-WHIR backend (`pcs::hash::whir`): Plonky3 @ 0d803737 with a small local
 # diff, vendored in third-party/plonky3-0d803737 (MIT OR Apache-2.0; docs/third-party-provenance.md).
-p3-binary-field = { path = "../../third-party/plonky3-0d803737/binary-field", optional = true }
-p3-binary-pcs = { path = "../../third-party/plonky3-0d803737/binary-pcs", optional = true, features = ["parallel"] }
-p3-challenger = { path = "../../third-party/plonky3-0d803737/challenger", optional = true }
-p3-commit = { path = "../../third-party/plonky3-0d803737/commit", optional = true }
-p3-field = { path = "../../third-party/plonky3-0d803737/field", optional = true }
-p3-keccak = { path = "../../third-party/plonky3-0d803737/keccak", optional = true }
-p3-matrix = { path = "../../third-party/plonky3-0d803737/matrix", optional = true }
-p3-maybe-rayon = { path = "../../third-party/plonky3-0d803737/maybe-rayon", optional = true, features = ["parallel"] }
-p3-merkle-tree = { path = "../../third-party/plonky3-0d803737/merkle-tree", optional = true }
-p3-multilinear-util = { path = "../../third-party/plonky3-0d803737/multilinear-util", optional = true }
-p3-sumcheck = { path = "../../third-party/plonky3-0d803737/sumcheck", optional = true }
-p3-symmetric = { path = "../../third-party/plonky3-0d803737/symmetric", optional = true }
-p3-util = { path = "../../third-party/plonky3-0d803737/util", optional = true }
-p3-whir = { path = "../../third-party/plonky3-0d803737/whir", optional = true }
-num-bigint = { version = "0.5.1", optional = true, default-features = false }
-rand = { version = "0.10.1", optional = true, default-features = false, features = ["std_rng"] }
+p3-binary-field = { path = "../../third-party/plonky3-0d803737/binary-field" }
+p3-binary-pcs = { path = "../../third-party/plonky3-0d803737/binary-pcs", features = ["parallel"] }
+p3-challenger = { path = "../../third-party/plonky3-0d803737/challenger" }
+p3-commit = { path = "../../third-party/plonky3-0d803737/commit" }
+p3-field = { path = "../../third-party/plonky3-0d803737/field" }
+p3-keccak = { path = "../../third-party/plonky3-0d803737/keccak" }
+p3-matrix = { path = "../../third-party/plonky3-0d803737/matrix" }
+p3-maybe-rayon = { path = "../../third-party/plonky3-0d803737/maybe-rayon", features = ["parallel"] }
+p3-merkle-tree = { path = "../../third-party/plonky3-0d803737/merkle-tree" }
+p3-multilinear-util = { path = "../../third-party/plonky3-0d803737/multilinear-util" }
+p3-sumcheck = { path = "../../third-party/plonky3-0d803737/sumcheck" }
+p3-symmetric = { path = "../../third-party/plonky3-0d803737/symmetric" }
+p3-util = { path = "../../third-party/plonky3-0d803737/util" }
+p3-whir = { path = "../../third-party/plonky3-0d803737/whir" }
+num-bigint = { version = "0.5.1", default-features = false }
+rand = { version = "0.10.1", default-features = false, features = ["std_rng"] }
 
-# Flock's binary Ligerito (feature `pcs-flock`), the fork vendored in third-party/flock (upstream
+# Flock's binary Ligerito (`pcs::flock`), the fork vendored in third-party/flock (upstream
 # succinctlabs/flock @ d5050a6b, Apache-2.0 OR MIT, plus binary-jolt's changes; third-party/flock/FORK.md). Path
 # dependencies only: nothing is fetched from the upstream repository at build time.
-flock-core = { path = "../../third-party/flock/crates/flock-core", optional = true }
-flock-multilinear = { path = "../../third-party/flock/crates/flock-multilinear", optional = true }
-
-[features]
-# The PCS backends and the default one (src/pcs/select.rs). Every backend is built by default; the default is binary
-# WHIR at rate 1/4.
-default = ["pcs-akita", "pcs-whir", "pcs-flock", "default-pcs-whir"]
-pcs-akita = [
-  "dep:akita-pcs", "dep:akita-algebra", "dep:akita-challenges", "dep:akita-config",
-  "dep:akita-cpu-backend", "dep:akita-error", "dep:akita-params", "dep:akita-planner",
-  "dep:akita-prover", "dep:akita-schedules", "dep:akita-serialization", "dep:akita-transcript",
-  "dep:akita-types", "dep:akita-verifier", "dep:jolt-field", "dep:tracing",
-]
-pcs-whir = [
-  "dep:p3-binary-field", "dep:p3-binary-pcs", "dep:p3-challenger", "dep:p3-commit", "dep:p3-field", "dep:p3-keccak",
-  "dep:p3-matrix", "dep:p3-maybe-rayon", "dep:p3-merkle-tree", "dep:p3-multilinear-util", "dep:p3-sumcheck", "dep:p3-symmetric",
-  "dep:p3-util", "dep:p3-whir", "dep:num-bigint", "dep:rand",
-]
-# The flock backend (pcs::flock): Flock's binary Ligerito, the vendored fork in third-party/flock.
-pcs-flock = ["dep:flock-core", "dep:flock-multilinear"]
-# The default backend, `pcs::DefaultPcs`: exactly one. Switching it is this one feature, e.g.
-# `--no-default-features --features pcs-akita,pcs-whir,pcs-flock,default-pcs-whir`; no code changes.
-default-pcs-akita = ["pcs-akita"]
-default-pcs-whir = ["pcs-whir"]
-default-pcs-flock = ["pcs-flock"]
-
-[[test]]
-name = "pcs_seam"
-required-features = ["pcs-akita"]
+flock-core = { path = "../../third-party/flock/crates/flock-core" }
+flock-multilinear = { path = "../../third-party/flock/crates/flock-multilinear" }
 
 [profile.release]
 debug = 1

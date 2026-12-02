@@ -38,8 +38,8 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 const N: usize = 4;
 /// The window: L = 17, the prover's smallest (J14.3).
 const L: u32 = 17;
-/// The harness's backend: the build's default (Akita, binary WHIR or flock).
-type HarnessPcs = crate::pcs::DefaultPcs;
+/// The harness's backend: binary WHIR at rate 1/4, the default.
+type HarnessPcs = crate::pcs::hash::DefaultHash;
 /// The smallest committed slot of the harness, in log2 carriers.
 const HARNESS_LOG_MIN: u32 = 19;
 

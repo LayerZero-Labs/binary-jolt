@@ -1,6 +1,5 @@
 //! Review M2-1 (J1b): a build without `cfg(test)` admits no uncertified grouped class, whatever the environment.
 //! This integration test links the library as production code does and sets `BINARY_JOLT_GROUPED_UNCERTIFIED=1`.
-#![cfg(feature = "pcs-akita")]
 
 use binary_jolt::pcs::{AkitaGrouped, Layout, Lifetime, Pcs, PcsError, Role, SlotId, SlotSpec};
 

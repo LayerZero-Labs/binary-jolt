@@ -52,8 +52,8 @@ The protocol is specified in [`specs/binary-jolt`](specs/binary-jolt/README.md).
 
 ## PCS backends
 
-Each backend is a Cargo feature (`pcs-whir`, `pcs-akita`, `pcs-flock`), and exactly one `default-pcs-*` feature names
-the default. A proof names its backend in the statement.
+Every build has all three backends. The default is chosen at run time by `BINARY_JOLT_PCS` (`whir`, `akita` or
+`flock`; binary WHIR when unset). A proof names its backend in the statement.
 
 | Backend | Kind | Notes |
 |---|---|---|
@@ -156,9 +156,8 @@ cargo test  --release --lib    # unit and protocol tests
 ```
 
 The Akita backend's crates come from the public Akita repository, branch `experimental`, pinned in
-`crates/binary-jolt/Cargo.toml`. Switching the default backend is one feature, for example `default-pcs-akita` instead of
-`default-pcs-whir` (with `--no-default-features --features pcs-akita,pcs-whir,pcs-flock,…`). The commands below take
-the same feature arguments as the build, written `<features>` (nothing for the default build).
+`crates/binary-jolt/Cargo.toml`. Switching the default backend is the environment variable `BINARY_JOLT_PCS`, for example `BINARY_JOLT_PCS=akita`;
+the benchmarks also take `--pcs akita|whir|flock`.
 
 **Proving a Jolt guest end to end.** The prover accepts guest ELFs. From `crates/binary-jolt`,
 the benchmark below assembles the checked-in Fibonacci guest, proves it, and replays the research verifier.
@@ -168,17 +167,16 @@ cargo run --locked --profile build-fast --bin e2e_bench -- --guest ../../tests/f
 ```
 
 - For a quick local run of a guest with binary WHIR, use
-  `cargo test --locked --profile build-fast --no-default-features --features default-pcs-whir --test corpus -- --exact a_small_guest_proves_and_verifies`.
-  The same build flags work with the guest manifest below.
+  `cargo test --locked --profile build-fast --test corpus -- --exact a_small_guest_proves_and_verifies`.
 - The corpus driver proves and verifies a small in-tree guest:
-  `cargo test --release <features> --test corpus a_small_guest_proves_and_verifies`.
+  `cargo test --release --test corpus a_small_guest_proves_and_verifies`.
 - It also proves any guest directory that holds `program.elf` and `program.json`, with an optional fixture directory
   for inputs and advice. Give it a manifest with one `name<TAB>guest-dir<TAB>fixture-dir` line per guest (`-` for
   no fixture):
 
 ```sh
 CORPUS_MANIFEST=manifest.tsv CORPUS_OUT=results.jsonl \
-  cargo test --release <features> --test corpus -- --ignored --exact corpus
+  cargo test --release --test corpus -- --ignored --exact corpus
 ```
 
 Each entry yields one JSON line: `proved`, `refused` (with the parameter row) or `failed`.
@@ -187,7 +185,7 @@ Each entry yields one JSON line: `proved`, `refused` (with the parameter row) or
 [`tests/fixtures/jolt-guests`](tests/fixtures/jolt-guests). Without `CORPUS_MANIFEST` the driver proves all of them:
 
 ```sh
-CORPUS_OUT=results.jsonl cargo test --release <features> --test corpus -- --ignored --exact corpus
+CORPUS_OUT=results.jsonl cargo test --release --test corpus -- --ignored --exact corpus
 ```
 
 [`tools/jolt-examples/generate.sh`](tools/jolt-examples/generate.sh) rebuilds them from the `third-party/jolt`

@@ -607,7 +607,7 @@ mod tests {
     #[test]
     fn fibonacci_frontend_rejects_tampered_program() {
         let (elf, config, fixture) = crate::prover::testkit::corpus_guest("fibonacci");
-        let (parts, _, run) = parts_and_run_from_elf::<crate::pcs::DefaultPcs>(&elf, config, &fixture, STANDARD_PROVIDERS)
+        let (parts, _, run) = parts_and_run_from_elf::<crate::pcs::hash::DefaultHash>(&elf, config, &fixture, STANDARD_PROVIDERS)
             .expect("assemble Fibonacci");
         let digest = crate::statement_jolt::statement_digest(&[0; 32], &[0; 32], &parts.statement);
         let mut tr = crate::protocol::jt::jolt_prover(&digest);

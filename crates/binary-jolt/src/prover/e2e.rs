@@ -708,39 +708,34 @@ mod tests {
 
     #[test]
     fn derived_parts_are_the_statements_under_the_default_backend() {
-        derived_parts_are_the_statements::<crate::pcs::DefaultPcs>();
+        crate::with_default_pcs!(derived_parts_are_the_statements);
     }
 
     /// I1-13 under Akita (multi-slot Akita: one opening per slot; J4m), the trace slot alone.
-    #[cfg(feature = "pcs-akita")]
     #[test]
     fn i1_fibonacci_trace_slot_under_akita() {
         fibonacci_trace_slot::<crate::pcs::Akita>();
     }
 
     /// I1-13 under Akita with a C_T precommitment.
-    #[cfg(feature = "pcs-akita")]
     #[test]
     fn i1_fibonacci_with_trusted_advice_under_akita() {
         fibonacci_with_trusted_advice::<crate::pcs::Akita>();
     }
 
     /// The same under the build's default backend when it is not Akita (plan §2.15 item 17).
-    #[cfg(all(any(feature = "pcs-whir", feature = "pcs-flock"), not(feature = "default-pcs-akita")))]
     #[test]
     fn i1_fibonacci_trace_slot_under_the_default_backend() {
-        fibonacci_trace_slot::<crate::pcs::DefaultPcs>();
+        crate::with_default_pcs!(fibonacci_trace_slot, |id| id != crate::pcs::BackendId::Akita);
     }
 
-    #[cfg(all(any(feature = "pcs-whir", feature = "pcs-flock"), not(feature = "default-pcs-akita")))]
     #[test]
     fn i1_fibonacci_with_trusted_advice_under_the_default_backend() {
-        fibonacci_with_trusted_advice::<crate::pcs::DefaultPcs>();
+        crate::with_default_pcs!(fibonacci_with_trusted_advice, |id| id != crate::pcs::BackendId::Akita);
     }
 
     /// fibonacci's trace-slot proof under backend `B` at the real entry points ([`prove`], [`verify_unadmitted`]):
     /// its NARG string and its statement digest ([`instance`]).
-    #[cfg(feature = "pcs-whir")]
     fn trace_slot_proof<B: Pcs>(elf: &[u8], config: MemConfig, fixture: &Fixture, what: &str) -> (Vec<u8>, [u8; 32]) {
         let dir = scratch::<B>(what);
         let env = KeyEnv { scratch: &dir };
@@ -757,7 +752,6 @@ mod tests {
     /// Per-role WHIR rates leave a trace-only proof unchanged at the real entry points: fibonacci's Jolt full-mode
     /// proof (the trace slot alone) under the per-role set has rate 1/4's statement digest and is its NARG
     /// string byte for byte. Each configuration verifies the same bytes against its own derived key.
-    #[cfg(feature = "pcs-whir")]
     #[test]
     fn i1_fibonacci_trace_slot_per_role_is_rate_quarter() {
         use crate::pcs::hash::whir::{BinaryWhir, PerRole, Quarter};
@@ -779,7 +773,6 @@ mod tests {
 
     /// The trusted-advice end-to-end test under the opt-in per-role WHIR set, selected explicitly: C_T committed at rate
     /// 1/16, the trace at rate 1/4.
-    #[cfg(feature = "pcs-whir")]
     #[test]
     fn i1_fibonacci_with_trusted_advice_under_whir_per_role() {
         fibonacci_with_trusted_advice::<crate::pcs::hash::PerRoleHash>();
@@ -823,7 +816,6 @@ mod tests {
     /// W_F_MAX; D.pc_hi would be 32 bits wide, which `GLayout::new` asserts against) is refused as Π2 by both
     /// entries, not a panic in the slot layout; an ℓ the key's operation set does not admit is refused before the
     /// transcript, not by the M stage after Spartan. Needs no external guest: the refusals precede every proof byte.
-    #[cfg(feature = "pcs-whir")]
     #[test]
     fn parameters_are_refused_before_the_slot_layout() {
         type W = crate::pcs::hash::DefaultHash;

@@ -28,18 +28,14 @@ pub use select::*;
 #[cfg(test)]
 pub(crate) mod conformance;
 /// The verifier on malformed proofs (every registered backend).
-#[cfg(all(test, any(feature = "pcs-akita", feature = "pcs-whir", feature = "pcs-flock")))]
+#[cfg(test)]
 mod robustness;
 
-#[cfg(feature = "pcs-akita")]
 mod akita;
 /// Flock's binary Ligerito.
-#[cfg(feature = "pcs-flock")]
 pub mod flock;
-#[cfg(feature = "pcs-akita")]
 pub use akita::*;
-/// Hash-based backends, each behind its own feature: binary WHIR (`pcs-whir`) in `hash::whir`.
-#[cfg(feature = "pcs-whir")]
+/// Hash-based backends: binary WHIR in `hash::whir`.
 pub mod hash;
 
 pub use crate::statement::PcsIdentity;

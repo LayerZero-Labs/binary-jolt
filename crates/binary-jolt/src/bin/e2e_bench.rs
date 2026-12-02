@@ -1,18 +1,14 @@
 //! Prove and verify a Jolt guest. Also supports PCS setup, pin and site inspection.
 #![allow(unexpected_cfgs)]
-#[cfg(any(feature = "pcs-akita", feature = "pcs-whir", feature = "pcs-flock"))]
 mod guest_bench;
 use binary_jolt::pcs::Result;
-#[cfg(feature = "pcs-akita")]
 use binary_jolt::pcs;
-#[cfg(feature = "pcs-akita")]
 use std::time::Instant;
 
 #[cfg(not(binary_jolt_system_alloc))]
 #[global_allocator]
 static ALLOCATOR: binary_jolt::pool::RoomAllocator = binary_jolt::pool::RoomAllocator;
 
-#[cfg(all(feature = "pcs-flock", feature = "pcs-akita"))]
 fn flock_sites<B: pcs::Pcs<Params = pcs::flock::FlockParams>>(
     layout: &pcs::Layout,
     env: &pcs::KeyEnv,
@@ -22,7 +18,6 @@ fn flock_sites<B: pcs::Pcs<Params = pcs::flock::FlockParams>>(
     Ok((params, sites))
 }
 
-#[cfg(feature = "pcs-akita")]
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let flag = |name: &str| {
@@ -84,7 +79,6 @@ fn main() -> Result<()> {
         }
         return Ok(());
     }
-    #[cfg(feature = "pcs-flock")]
     if args.iter().any(|a| a == "--pcs-sites")
         && flag("--pcs").is_some_and(|p| p.starts_with("flock-"))
     {
@@ -170,14 +164,4 @@ fn main() -> Result<()> {
         return Ok(());
     }
     Err("missing PCS inspection arguments".into())
-}
-
-#[cfg(all(not(feature = "pcs-akita"), any(feature = "pcs-whir", feature = "pcs-flock")))]
-fn main() -> Result<()> {
-    guest_bench::run(&std::env::args().skip(1).collect::<Vec<_>>(), true)
-}
-
-#[cfg(not(any(feature = "pcs-akita", feature = "pcs-whir", feature = "pcs-flock")))]
-fn main() -> Result<()> {
-    Err("enable a PCS backend for the guest parameters".into())
 }

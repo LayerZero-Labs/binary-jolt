@@ -1,6 +1,6 @@
 # Flock backend: protocol-to-code map, security, GPU seam
 
-**Status:** one of binary-jolt's three PCS backends (`BackendId::Ligerito = 2`, feature `pcs-flock`). Binary WHIR at
+**Status:** one of binary-jolt's three PCS backends (`BackendId::Ligerito = 2`). Binary WHIR at
 rate 1/4 is the default hash backend, and flock stays fully supported with all three profiles. Slim and fast are the
 Johnson-radius profiles; P-UD (unique decoding) is the conservative-assumptions option. This backend was reviewed by
 AI agents (a deep review, cited in code comments as the flock review and in the generated site tables as DR-F), and

@@ -93,8 +93,8 @@ pub struct Flock<P: Profile>(PhantomData<P>);
 pub type FlockSlim = Flock<Slim>;
 pub type FlockFast = Flock<Fast>;
 pub type FlockUd = Flock<Ud>;
-/// The flock profile the backend selection runs (`pcs::select`: `default-pcs-flock`, and a proof that names backend
-/// byte 2): slim, the profile with the smallest proofs (L0 rate 1/4, as WHIR's default rate). Fast and P-UD (the
+/// The flock profile the backend selection runs (`pcs::select`: backend byte 2, and the default under
+/// `BINARY_JOLT_PCS=flock`): slim, the profile with the smallest proofs (L0 rate 1/4, as WHIR's default rate). Fast and P-UD (the
 /// conservative-assumptions option) are proved and verified by naming their types (`e2e_bench --pcs flock-fast|flock-ud`).
 pub type DefaultFlock = FlockSlim;
 

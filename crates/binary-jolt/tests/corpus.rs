@@ -1,5 +1,5 @@
 //! I1-18: corpus e2e, step 2 (J4 plan §3.6, §5.3 items 1 and 2, §5.4 stage 2): the Jolt examples, proved and verified
-//! end to end under the build's default backend (`pcs::DefaultPcs`, plan §2.15 item 17).
+//! end to end under the default backend (`pcs::default_backend`: `BINARY_JOLT_PCS`, binary WHIR when unset).
 //!
 //! For one corpus entry (a guest directory with `program.elf` and `program.json`, a fixture directory or none; J4h's
 //! manifest format) the driver runs
@@ -23,15 +23,15 @@
 //! JSON lines, appended and flushed per entry (default `corpus/results.jsonl` in the test's tmp dir, printed at the
 //! start); CORPUS_SCRATCH is the backends' key scratch (default the test's tmp dir). CORPUS_RELEASE_CPU=1 opts in to
 //! G5 M2 (off by default).
-//! CORPUS_CACHE_PROOFS=k (binary WHIR default builds): k more proofs of the entry after the first, each from the same
+//! CORPUS_CACHE_PROOFS=k (binary WHIR only): k more proofs of the entry after the first, each from the same
 //! precommitments issued by a keep-mode cache (`prover::slots::PrecommitmentCache::issue`), timed
 //! (`cached_prove_ms`) and verified; their NARG strings must equal the first's.
-#![cfg(any(feature = "default-pcs-akita", feature = "default-pcs-whir", feature = "default-pcs-flock"))]
-
 use binary_jolt::jolt_eei::inline::Pure;
 use binary_jolt::jolt_eei::machine::{Fault, Machine, TraceDigest};
 use binary_jolt::jolt_eei::{Fixture, Program};
-use binary_jolt::pcs::{DefaultPcs, KeyEnv, Lifetime, Pcs, Precommitment, Role, SlotSpec};
+use binary_jolt::pcs::{Akita, BackendId, KeyEnv, Lifetime, Pcs, Precommitment, Role, SlotSpec};
+use binary_jolt::pcs::{flock::DefaultFlock, hash::DefaultHash};
+use binary_jolt::prover::slots::PrecommitmentCache;
 use binary_jolt::prover::advice::{d_u_byte, trusted_digest, trusted_slot_spec, AdvicePublic, TrustedAdvice};
 use binary_jolt::prover::assemble::{PartsOptions, Preprocessed};
 use binary_jolt::prover::e2e;
@@ -47,7 +47,50 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-type B = DefaultPcs;
+/// What the corpus needs of a backend beyond [`Pcs`]: binary WHIR's residency choice and its precommitment cache.
+trait CorpusPcs: Pcs {
+    type Caches;
+    /// W3: CORPUS_WHIR_RESIDENCY=keep|release picks what WHIR's prover keeps between commit and opening (a prover
+    /// choice; the bytes are the same in every mode). Unset: the key's default (keep).
+    fn set_residency(_: &mut Self::ProverKey) -> Result<(), String> {
+        Ok(())
+    }
+    /// Keep-mode caches of the precommitments, for CORPUS_CACHE_PROOFS.
+    fn keep(pre: &[Precommitment<Self>]) -> Result<Self::Caches, String>;
+    /// The precommitments again, issued by the caches.
+    fn issue(caches: &Self::Caches) -> Vec<Precommitment<Self>>;
+}
+
+impl CorpusPcs for DefaultHash {
+    type Caches = Vec<PrecommitmentCache<DefaultHash>>;
+    fn set_residency(pk: &mut Self::ProverKey) -> Result<(), String> {
+        if let Ok(mode) = std::env::var("CORPUS_WHIR_RESIDENCY") {
+            pk.residency = mode.parse()?;
+        }
+        Ok(())
+    }
+    fn keep(pre: &[Precommitment<Self>]) -> Result<Self::Caches, String> {
+        pre.iter().cloned().map(PrecommitmentCache::keep).collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+    }
+    fn issue(caches: &Self::Caches) -> Vec<Precommitment<Self>> {
+        caches.iter().map(|c| c.issue()).collect()
+    }
+}
+
+macro_rules! no_cache {
+    ($($b:ty),*) => {$(
+        impl CorpusPcs for $b {
+            type Caches = ();
+            fn keep(_: &[Precommitment<Self>]) -> Result<(), String> {
+                Err("CORPUS_CACHE_PROOFS needs binary WHIR".into())
+            }
+            fn issue(_: &()) -> Vec<Precommitment<Self>> {
+                Vec::new()
+            }
+        }
+    )*};
+}
+no_cache!(Akita, DefaultFlock);
 
 fn sha(b: &[u8]) -> String {
     Sha256::digest(b).iter().map(|x| format!("{x:02x}")).collect()
@@ -150,26 +193,11 @@ fn error(step: &str, e: String) -> Value {
     }
 }
 
-/// W3: CORPUS_WHIR_RESIDENCY=keep|release picks what WHIR's prover keeps between commit and opening (a prover choice;
-/// the bytes are the same in every mode). Unset: the key's default (keep).
-#[cfg(feature = "default-pcs-whir")]
-fn set_residency(pk: &mut <B as Pcs>::ProverKey) -> Result<(), String> {
-    if let Ok(mode) = std::env::var("CORPUS_WHIR_RESIDENCY") {
-        pk.residency = mode.parse()?;
-    }
-    Ok(())
-}
-
-#[cfg(not(feature = "default-pcs-whir"))]
-fn set_residency(_: &mut <B as Pcs>::ProverKey) -> Result<(), String> {
-    Ok(())
-}
-
 /// C_T of the fixture's trusted string under `B` (J4m's slot-local precommitment at J10.5's committed size), and the
 /// parts of the same run with it: the statement carries C_T's digest under the parameter set's backend byte, the
 /// advice part its trusted term, the slots the trusted slot (before the trace) and the witness T's carriers (as
 /// I1-13's end-to-end test with trusted advice). Returns the precommitment and C_T's encoding.
-fn add_trusted(parts: &mut ProverInputs, trusted: &[u8], env: &KeyEnv) -> Result<(Precommitment<B>, Vec<u8>, u128), String> {
+fn add_trusted<B: Pcs>(parts: &mut ProverInputs, trusted: &[u8], env: &KeyEnv) -> Result<(Precommitment<B>, Vec<u8>, u128), String> {
     let t = TrustedAdvice::new(trusted, parts.key.config.max_trusted_advice_size).map_err(|e| e.to_string())?;
     let log = committed_log::<B>(TRUSTED, Role::TrustedAdvice, Lifetime::Trusted, t.n_t()).map_err(|e| e.to_string())?;
     let carriers = t.carriers(log).map_err(|e| e.to_string())?;
@@ -196,7 +224,7 @@ fn add_trusted(parts: &mut ProverInputs, trusted: &[u8], env: &KeyEnv) -> Result
 ///   (one bit of Prog's carriers under the honest C_P); `table` (the unfetched-row table) is in-crate only.
 /// Each row is `rejected` (by the verifier), `refused` (by the prover), `skipped` (not applicable here), or `ACCEPTED`
 /// (a soundness failure: the entry fails).
-struct Negatives<'a> {
+struct Negatives<'a, B: Pcs> {
     parts: &'a ProverInputs,
     pk: &'a <B as Pcs>::ProverKey,
     vk: &'a <B as Pcs>::VerifierKey,
@@ -206,7 +234,7 @@ struct Negatives<'a> {
     env: &'a KeyEnv<'a>,
 }
 
-impl Negatives<'_> {
+impl<B: Pcs> Negatives<'_, B> {
     fn run(&self, which: &[&str]) -> Vec<Value> {
         let mut rows = Vec::new();
         for w in which {
@@ -345,7 +373,7 @@ impl Negatives<'_> {
             rows.push(self.verify("a C_T byte flipped", &public, Some(&bad), narg));
             let mut trusted = parts.advice_w.trusted.clone();
             trusted[0] ^= 1;
-            match other_c_t(parts, &trusted, self.env) {
+            match other_c_t::<B>(parts, &trusted, self.env) {
                 Ok(other) => {
                     let mut st = parts.statement.clone();
                     st.trusted_advice = Some(trusted_digest(parts.params.backend as u8, &other));
@@ -384,7 +412,7 @@ impl Negatives<'_> {
 }
 
 /// C_T of another trusted string at the same slot size.
-fn other_c_t(parts: &ProverInputs, trusted: &[u8], env: &KeyEnv) -> Result<Vec<u8>, String> {
+fn other_c_t<B: Pcs>(parts: &ProverInputs, trusted: &[u8], env: &KeyEnv) -> Result<Vec<u8>, String> {
     let t = TrustedAdvice::new(trusted, parts.key.config.max_trusted_advice_size).map_err(|e| e.to_string())?;
     let log = committed_log::<B>(TRUSTED, Role::TrustedAdvice, Lifetime::Trusted, t.n_t()).map_err(|e| e.to_string())?;
     let carriers = t.carriers(log).map_err(|e| e.to_string())?;
@@ -420,8 +448,17 @@ struct Faults {
     narg: bool,
 }
 
-/// Runs one corpus entry (see the module doc).
+/// Runs one corpus entry (see the module doc) under the default backend (`BINARY_JOLT_PCS`, binary WHIR when unset).
 fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, scratch: &Path, faults: Faults) -> Value {
+    match binary_jolt::pcs::default_backend() {
+        Ok(BackendId::Akita) => drive_with::<Akita>(name, guest, fixture_dir, scratch, faults),
+        Ok(BackendId::BinaryWhir) => drive_with::<DefaultHash>(name, guest, fixture_dir, scratch, faults),
+        Ok(BackendId::Ligerito) => drive_with::<DefaultFlock>(name, guest, fixture_dir, scratch, faults),
+        Err(e) => json!({"name": name, "i1": error("backend", e.to_string())}),
+    }
+}
+
+fn drive_with<B: CorpusPcs>(name: &str, guest: &Path, fixture_dir: Option<&Path>, scratch: &Path, faults: Faults) -> Value {
     let t0 = Instant::now();
     // I1-20's measurement hooks (with BINARY_JOLT_MEASURE): this entry's phases only (parts, keys, the proof).
     let _ = binary_jolt::measure::take();
@@ -546,33 +583,19 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, scratch: &Path, f
         let c_t = if fixture.trusted_advice.is_empty() {
             None
         } else {
-            let (p, enc, ms) = add_trusted(&mut parts, &fixture.trusted_advice, &env).map_err(|e| error("C_T", e))?;
+            let (p, enc, ms) = add_trusted::<B>(&mut parts, &fixture.trusted_advice, &env).map_err(|e| error("C_T", e))?;
             trusted_precommit_ms = ms;
             pre.push(p);
             Some(enc)
         };
         let cache_proofs = cache_proofs().map_err(|e| error("cache", e))?;
-        #[cfg(feature = "default-pcs-whir")]
-        let caches = if cache_proofs > 0 {
-            let issued: Vec<Precommitment<B>> = pre.clone();
-            issued
-                .into_iter()
-                .map(binary_jolt::prover::slots::PrecommitmentCache::<B>::keep)
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(|e| error("cache", e.to_string()))?
-        } else {
-            Vec::new()
-        };
-        #[cfg(not(feature = "default-pcs-whir"))]
-        if cache_proofs > 0 {
-            return Err(error("cache", "CORPUS_CACHE_PROOFS needs a binary WHIR default build".into()));
-        }
+        let caches = if cache_proofs > 0 { Some(B::keep(&pre).map_err(|e| error("cache", e))?) } else { None };
         let t = Instant::now();
         let params = B::params(&parts.slots.pcs).map_err(|e| error("keys", e.to_string()))?;
         let m = binary_jolt::measure::scope("keys.prover_key", None);
         let mut pk = B::prover_key(&params, &env).map_err(|e| error("keys", e.to_string()))?;
         m.end(None);
-        set_residency(&mut pk).map_err(|e| error("keys", e))?;
+        B::set_residency(&mut pk).map_err(|e| error("keys", e))?;
         let prover_key_ms = t.elapsed().as_millis();
         let vk = B::verifier_key(&params, &env).map_err(|e| error("keys", e.to_string()))?;
         let keys_ms = t.elapsed().as_millis();
@@ -609,11 +632,10 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, scratch: &Path, f
                            // classic Jolt's preprocessing is apart from its proving time.
                            "prover_key_ms": prover_key_ms, "preprocess_ms": program_key_ms + prover_key_ms,
                            "trusted_precommit_ms": trusted_precommit_ms});
-        #[cfg(feature = "default-pcs-whir")]
-        if cache_proofs > 0 {
+        if let Some(caches) = &caches {
             let mut cached = Vec::new();
             for _ in 0..cache_proofs {
-                let issued: Vec<Precommitment<B>> = caches.iter().map(|c| c.issue()).collect();
+                let issued = B::issue(caches);
                 let t = Instant::now();
                 let again = e2e::prove::<B>(&pk, &public, &witness, issued).map_err(|e| error("prove (cache)", e.to_string()))?;
                 cached.push(t.elapsed().as_millis());
@@ -631,7 +653,7 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, scratch: &Path, f
         }
         if !neg.is_empty() {
             let which: Vec<&str> = neg.split(',').map(str::trim).collect();
-            let ctx = Negatives { parts: &parts, pk: &pk, vk: &vk, narg: &narg, c_t: c_t.as_deref(), program: program_slot.as_ref(), env: &env };
+            let ctx = Negatives::<B> { parts: &parts, pk: &pk, vk: &vk, narg: &narg, c_t: c_t.as_deref(), program: program_slot.as_ref(), env: &env };
             let rows = ctx.run(&which);
             let accepted: Vec<&str> = rows.iter().filter(|r| r["result"] == "ACCEPTED").filter_map(|r| r["what"].as_str()).collect();
             if !accepted.is_empty() {
@@ -858,7 +880,6 @@ fn a_small_guest_proves_and_verifies() {
 }
 
 /// Separate processes keep the in-memory setup memo out of this comparison.
-#[cfg(feature = "default-pcs-akita")]
 #[test]
 #[ignore = "requires BINARY_JOLT_AKITA_SETUP_DIR from the setup producer"]
 fn shared_akita_setup_reproduces_the_fresh_guest_proof() {
@@ -867,6 +888,7 @@ fn shared_akita_setup_reproduces_the_fresh_guest_proof() {
         let mut child = std::process::Command::new(std::env::current_exe().unwrap());
         child.args(["--exact", "a_small_guest_proves_and_verifies", "--nocapture"]);
         child.env_remove("BINARY_SOURCE_CATALOG_CACHE").env_remove("BINARY_JOLT_AKITA_SETUP_DIR");
+        child.env(binary_jolt::pcs::DEFAULT_ENV, "akita");
         if shared {
             child.env("BINARY_JOLT_AKITA_SETUP_DIR", &dir);
         }

@@ -1,6 +1,6 @@
 # Binary WHIR behind the `Pcs` trait: design note
 
-**Status:** experimental, non-admitted. Code: `crates/binary-jolt/src/pcs/hash/whir/` (feature `pcs-whir`), vendored
+**Status:** experimental, non-admitted. Code: `crates/binary-jolt/src/pcs/hash/whir/`, vendored
 library `third-party/plonky3-0d803737/`. Soundness: [the binary-WHIR soundness analysis](binary-whir-adaptation.md)
 (cited below by section and lemma: Lemma A, Lemma 2′, Lemma O3, Lemma O4″, Theorem 11), which an independent review
 of the protocol as implemented checked; the review itself is not part of this repository. Its findings (W-*) are built

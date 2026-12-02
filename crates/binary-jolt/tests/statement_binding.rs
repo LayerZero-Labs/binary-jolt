@@ -1,8 +1,7 @@
 //! The Jolt instance binds the PCS identity, circuit, program and public I/O.
-#![cfg(any(feature = "pcs-akita", feature = "pcs-whir", feature = "pcs-flock"))]
 
 use binary_jolt::prover::{e2e, frontend, inputs::guest_parts, types::PublicJ};
-use binary_jolt::pcs::{DefaultPcs, Layout, PcsIdentity, PcsKey};
+use binary_jolt::pcs::{Layout, Pcs, PcsIdentity, PcsKey};
 use binary_jolt::protocol::jt;
 
 struct Key(Layout, PcsIdentity);
@@ -23,9 +22,13 @@ fn accepts(public: &PublicJ, key: &Key, narg: &[u8]) -> bool {
 
 #[test]
 fn every_statement_field_is_bound_before_the_first_challenge() {
+    binary_jolt::with_default_pcs!(bound);
+}
+
+fn bound<B: Pcs>() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../tests/fixtures/jolt-guests/fibonacci");
-    let mut parts = guest_parts::<DefaultPcs>(&dir, None).unwrap();
+    let mut parts = guest_parts::<B>(&dir, None).unwrap();
     let id = PcsIdentity {
         protocol: [1; 32],
         geometry: [2; 32],

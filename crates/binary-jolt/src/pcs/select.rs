@@ -1,117 +1,82 @@
-//! Which backend proves: every backend is built (features `pcs-akita`, `pcs-whir`,
-//! `pcs-flock`, all on by default), one Cargo feature names the default ([`DefaultPcs`]), and a proof may name another
-//! at run time ([`dispatch`]).
+//! Which backend proves: every backend is built; the default is chosen at run time ([`default_backend`]: the
+//! environment variable [`DEFAULT_ENV`], binary WHIR when it is unset), and a proof may name another ([`choose`]).
 //!
-//! - **The default.** Exactly one of `default-pcs-akita`, `default-pcs-whir`, `default-pcs-flock` is on: a build with
-//!   a backend and no default, or with two defaults, does not compile. Switching the default is that one feature,
-//!   with no code change. Callers prove with [`DefaultPcs`] (generic code) or [`DEFAULT_BACKEND`] (code that runs a
-//!   backend by id).
-//! - **Per proof.** The prover's parameter set carries the backend byte, so a verifier runs the backend the proof names, and
-//!   a prover may override the default: [`choose`] picks the backend of a proof, [`dispatch`] runs a [`WithBackend`]
-//!   job with it, and [`BackendId::from_name`] reads a command-line choice. The prover maps this byte to [`BackendId`]
-//!   in `prover::params` (J4s).
-//! - **Builds.** A plain build compiles Akita (and every registered backend): `default` turns them on. The frontend
-//!   alone is `--no-default-features`; a backend without the default is `--no-default-features --features
-//!   pcs-akita,default-pcs-akita` (the former `--no-default-features --features pcs` now stops at "no default-pcs-*
-//!   feature", as it should). Cargo unifies features across a build, so two crates that depend on this one and pick
-//!   different `default-pcs-*` features break the build with "more than one default-pcs-* feature": the default is
-//!   chosen once, by the top-level crate.
-//! - **Registration.** Binary WHIR and flock are registered. WHIR: `pcs-whir`; backend byte 1 and
-//!   `default-pcs-whir` run [`super::hash::DefaultHash`]: rate 1/4 for every slot. The uniform rate-1/16 set
-//!   and the per-role set are reached by name (`BinaryWhir<Sixteenth>`,
-//!   `super::hash::PerRoleHash`), not by id. flock: `pcs-flock`, backend byte 2 runs its slim profile
-//!   ([`flock::DefaultFlock`]); its fast and P-UD profiles are proved by naming their types. Registering is: the backend's
-//!   dependencies in its `pcs-*` feature (`Cargo.toml`), its `#[cfg(feature = "pcs-…")]` module in `pcs/mod.rs`, its
-//!   arm in [`dispatch`], and its [`DefaultPcs`] alias in place of its `default-pcs-*` compile error here.
+//! - **Per proof.** The prover's parameter set carries the backend byte, so a verifier runs the backend the proof
+//!   names, and a prover may override the default: [`choose`] picks the backend of a proof, [`dispatch`] runs a
+//!   [`WithBackend`] job with it, and [`BackendId::from_name`] reads a command-line choice. The prover maps this byte
+//!   to [`BackendId`] in `prover::params`.
+//! - **Registration.** Backend byte 0 runs [`Akita`], 1 binary WHIR at rate 1/4 ([`super::hash::DefaultHash`]), 2
+//!   flock's slim profile ([`flock::DefaultFlock`]). WHIR's rate-1/16 and per-role sets and flock's fast and P-UD
+//!   profiles are reached by naming their types, not by id. Registering a backend is its module in `pcs/mod.rs` and
+//!   its arm in [`dispatch`].
 
 use super::*;
 
-/// The default backend: the one `default-pcs-*` feature names.
-#[cfg(feature = "default-pcs-akita")]
-pub type DefaultPcs = Akita;
-/// The default backend: the one `default-pcs-*` feature names (flock's slim profile, [`flock::DefaultFlock`]).
-#[cfg(feature = "default-pcs-flock")]
-pub type DefaultPcs = flock::DefaultFlock;
-/// The default backend: the one `default-pcs-*` feature names (binary WHIR at rate 1/4, [`super::hash::DefaultHash`]).
-#[cfg(feature = "default-pcs-whir")]
-pub type DefaultPcs = super::hash::DefaultHash;
+/// The environment variable that names the default backend: `akita`, `whir` or `flock`.
+pub const DEFAULT_ENV: &str = "BINARY_JOLT_PCS";
 
-#[cfg(any(
-    all(feature = "default-pcs-akita", any(feature = "default-pcs-whir", feature = "default-pcs-flock")),
-    all(feature = "default-pcs-whir", feature = "default-pcs-flock"),
-))]
-compile_error!(
-    "more than one default-pcs-* feature: enable exactly one (default-pcs-akita, default-pcs-whir or default-pcs-flock)"
-);
-
-#[cfg(all(
-    any(feature = "pcs-akita", feature = "pcs-whir", feature = "pcs-flock"),
-    not(any(feature = "default-pcs-akita", feature = "default-pcs-whir", feature = "default-pcs-flock")),
-))]
-compile_error!("no default-pcs-* feature: enable exactly one (default-pcs-akita, default-pcs-whir or default-pcs-flock)");
-
-/// The default backend's id.
-#[cfg(any(feature = "pcs-akita", feature = "pcs-whir", feature = "pcs-flock"))]
-pub const DEFAULT_BACKEND: BackendId = <DefaultPcs as Pcs>::ID;
-
-/// The backend of one proof: the caller's explicit choice (a command-line flag, an API argument), else the default.
-#[cfg(any(feature = "pcs-akita", feature = "pcs-whir", feature = "pcs-flock"))]
-pub fn choose(choice: Option<BackendId>) -> BackendId {
-    choice.unwrap_or(DEFAULT_BACKEND)
+/// The default backend: the one [`DEFAULT_ENV`] names, binary WHIR when it is unset; an error for any other value.
+pub fn default_backend() -> Result<BackendId> {
+    match std::env::var(DEFAULT_ENV) {
+        Ok(name) => BackendId::from_name(&name),
+        Err(std::env::VarError::NotPresent) => Ok(BackendId::BinaryWhir),
+        Err(e) => Err(format!("{DEFAULT_ENV}: {e}").into()),
+    }
 }
 
-/// A computation over one backend, which [`dispatch`] runs with the backend a proof names: the generic code a caller
-/// would write with [`DefaultPcs`], as a type with a method generic over the backend.
+/// The backend of one proof: the caller's explicit choice (a command-line flag, an API argument), else the default.
+pub fn choose(choice: Option<BackendId>) -> Result<BackendId> {
+    choice.map_or_else(default_backend, Ok)
+}
+
+/// A computation over one backend, which [`dispatch`] runs with the backend a proof names: generic code over [`Pcs`],
+/// as a type with a method generic over the backend.
 pub trait WithBackend {
     type Output;
     fn run<B: Pcs>(self) -> Self::Output;
 }
 
-/// Runs `job` with the backend `id` names; refuses an id no backend of this build registers, and an arm whose backend
-/// has another id (a registration mistake: [`checked`]).
-pub fn dispatch<J: WithBackend>(id: BackendId, job: J) -> Result<J::Output> {
+// Each arm of `dispatch` runs the backend its id names.
+const _: () = assert!(
+    Akita::ID as u8 == BackendId::Akita as u8
+        && <super::hash::DefaultHash as Pcs>::ID as u8 == BackendId::BinaryWhir as u8
+        && <flock::DefaultFlock as Pcs>::ID as u8 == BackendId::Ligerito as u8
+);
+
+/// Runs `job` with the backend `id` names.
+pub fn dispatch<J: WithBackend>(id: BackendId, job: J) -> J::Output {
     match id {
-        #[cfg(feature = "pcs-akita")]
-        BackendId::Akita => checked::<Akita, J>(id, job),
-        #[cfg(feature = "pcs-flock")]
-        BackendId::Ligerito => checked::<flock::DefaultFlock, J>(id, job),
-        #[cfg(feature = "pcs-whir")]
-        BackendId::BinaryWhir => checked::<super::hash::DefaultHash, J>(id, job),
-        // Unreachable when every backend's feature is on (the default build); a build without one reaches it.
-        #[allow(unreachable_patterns)]
-        _ => {
-            drop(job);
-            Err(format!("the {id} PCS backend is not registered in this build").into())
+        BackendId::Akita => job.run::<Akita>(),
+        BackendId::BinaryWhir => job.run::<super::hash::DefaultHash>(),
+        BackendId::Ligerito => job.run::<flock::DefaultFlock>(),
+    }
+}
+
+/// Runs the generic function `$f::<B>()` with the default backend B ([`default_backend`]), when `$when(id)` holds
+/// for its id (always, without `$when`): the default-backend tests.
+#[macro_export]
+macro_rules! with_default_pcs {
+    ($f:ident) => {
+        $crate::with_default_pcs!($f, |_| true)
+    };
+    ($f:ident, $when:expr) => {{
+        struct Job;
+        impl $crate::pcs::WithBackend for Job {
+            type Output = ();
+            fn run<B: $crate::pcs::Pcs>(self) {
+                $f::<B>()
+            }
         }
-    }
-}
-
-/// One arm of [`dispatch`]: runs `job` with `B` only if `B` is the backend `id` names, so an arm
-/// registered under the wrong id fails closed instead of proving with another backend.
-fn checked<B: Pcs, J: WithBackend>(id: BackendId, job: J) -> Result<J::Output> {
-    if B::ID != id {
-        return Err(format!("dispatch's arm for {id} runs the {} backend", B::ID).into());
-    }
-    Ok(job.run::<B>())
-}
-
-/// The backends [`dispatch`] runs, in id order.
-pub fn registered() -> Vec<BackendId> {
-    BackendId::ALL.into_iter().filter(|&id| id.is_registered()).collect()
+        let id = $crate::pcs::default_backend().expect("the default PCS backend");
+        let when: fn($crate::pcs::BackendId) -> bool = $when;
+        if when(id) {
+            $crate::pcs::dispatch(id, Job)
+        }
+    }};
 }
 
 impl BackendId {
     pub const ALL: [BackendId; 3] = [BackendId::Akita, BackendId::BinaryWhir, BackendId::Ligerito];
-
-    /// Whether [`dispatch`] runs this backend in this build.
-    pub fn is_registered(self) -> bool {
-        struct Probe;
-        impl WithBackend for Probe {
-            type Output = ();
-            fn run<B: Pcs>(self) {}
-        }
-        dispatch(self, Probe).is_ok()
-    }
 
     /// The backend's name on a command line: `akita`, `whir`, `flock`.
     pub fn name(self) -> &'static str {
@@ -122,8 +87,7 @@ impl BackendId {
         }
     }
 
-    /// The backend a command-line choice names: `akita`, `whir` or `flock`. Whether this build runs it is
-    /// [`dispatch`]'s answer.
+    /// The backend a command-line choice names: `akita`, `whir` or `flock`.
     pub fn from_name(name: &str) -> Result<BackendId> {
         match name {
             "akita" => Ok(BackendId::Akita),
@@ -176,16 +140,13 @@ mod tests {
         }
     }
 
-    /// The matrix's end-to-end entry: the default backend proves and verifies, and so does every registered backend a
-    /// proof names (the per-proof override). Proof bytes do not depend on the default: Akita's, WHIR's and flock's proofs
-    /// of the fixture are the same under every `default-pcs-*` feature (the matrix runs this test under each).
+    /// Every backend a proof names proves and verifies end to end, each with its own proof bytes.
     #[test]
-    fn the_default_and_every_registered_backend_prove_end_to_end() {
+    fn every_backend_proves_end_to_end() {
         let dir = scratch("e2e");
-        let by_default = dispatch(choose(None), EndToEnd(&dir)).unwrap();
-        for id in registered() {
-            let narg = if id == DEFAULT_BACKEND { by_default.clone() } else { dispatch(choose(Some(id)), EndToEnd(&dir)).unwrap() };
-            assert_eq!(narg == by_default, id == DEFAULT_BACKEND, "{id}");
+        let nargs: Vec<Vec<u8>> = BackendId::ALL.iter().map(|&id| dispatch(choose(Some(id)).unwrap(), EndToEnd(&dir))).collect();
+        for (i, narg) in nargs.iter().enumerate() {
+            assert!(nargs[..i].iter().all(|other| other != narg), "{}", BackendId::ALL[i]);
         }
         let _ = std::fs::remove_dir_all(&dir);
     }

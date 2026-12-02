@@ -368,9 +368,9 @@ mod tests {
     fn advice_capacities_are_rounded() {
         let mut k = key(ProgramMode::Full, 0, 9, 9);
         k.config.max_untrusted_advice_size = 4;
-        let backend = Backend::of(<crate::pcs::DefaultPcs as Pcs>::ID).unwrap();
-        let layout = SlotLayout::for_program::<crate::pcs::DefaultPcs>(&k, &params(20, backend), &statement(true, Some(3))).unwrap();
+        let backend = Backend::of(<crate::pcs::hash::DefaultHash as Pcs>::ID).unwrap();
+        let layout = SlotLayout::for_program::<crate::pcs::hash::DefaultHash>(&k, &params(20, backend), &statement(true, Some(3))).unwrap();
         assert_eq!(layout.n_t, Some(7), "s_T = 16 bytes: 2^7 bits");
-        assert!(SlotLayout::for_program::<crate::pcs::DefaultPcs>(&k, &params(20, backend), &statement(false, Some(4))).is_err(), "d_U above log2 s_U = 3");
+        assert!(SlotLayout::for_program::<crate::pcs::hash::DefaultHash>(&k, &params(20, backend), &statement(false, Some(4))).is_err(), "d_U above log2 s_U = 3");
     }
 }

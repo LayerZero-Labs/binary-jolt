@@ -170,17 +170,10 @@ pub fn run(args: &[String], with_pcs: bool) -> Result<()> {
         with_pcs,
     };
     match backend {
-        #[cfg(feature = "pcs-whir")]
         Some("whir16") => job.run::<pcs::hash::whir::BinaryWhir<pcs::hash::whir::Sixteenth>>(),
-        #[cfg(feature = "pcs-flock")]
         Some("flock-fast") => job.run::<pcs::flock::FlockFast>(),
-        #[cfg(feature = "pcs-flock")]
         Some("flock-ud") => job.run::<pcs::flock::FlockUd>(),
-        #[cfg(feature = "pcs-flock")]
         Some("flock-slim") => job.run::<pcs::flock::FlockSlim>(),
-        _ => pcs::dispatch(
-            pcs::choose(backend.map(pcs::BackendId::from_name).transpose()?),
-            job,
-        )?,
+        _ => pcs::dispatch(pcs::choose(backend.map(pcs::BackendId::from_name).transpose()?)?, job),
     }
 }

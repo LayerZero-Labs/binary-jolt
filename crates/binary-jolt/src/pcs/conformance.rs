@@ -134,8 +134,8 @@ fn every_registered_backend_passes_the_suite() {
             suite(&Keys::<B>::new(Layout::trace(log), &std::env::temp_dir()));
         }
     }
-    for id in registered() {
-        dispatch(id, Suite).unwrap();
+    for id in BackendId::ALL {
+        dispatch(id, Suite);
     }
 }
 
