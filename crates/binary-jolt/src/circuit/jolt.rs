@@ -15,6 +15,7 @@
 
 mod artifacts;
 pub use artifacts::{check_against_grid, circuit_manifest_digest, instance, parametric_description_digest, Instance};
+use crate::prover::table::wvec;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 pub const VERSION: &str = "magnetar-jolt-kind1-cpu-proto";
@@ -24,7 +25,7 @@ pub const A_MODE: u8 = 1;
 /// RAM_START (J5.3): the code window starts here (J9.1).
 pub const CODE_BASE: u64 = 1 << 31;
 /// J8.4: 128 register cells.
-pub const REG_BITS: usize = 7;
+const REG_BITS: usize = wvec::REG_BITS as usize;
 /// J14.3: L in [17, 32].
 pub const L_RANGE: std::ops::RangeInclusive<usize> = 17..=32;
 /// J9.1: w_pc = w_f + 1 with w_f in [8, 29].
@@ -32,7 +33,7 @@ pub const W_PC_RANGE: std::ops::RangeInclusive<usize> = 9..=30;
 const PC_LO: usize = 16;
 /// Packed F128 rows hold at most 64 members (datapath_jolt.Circuit; Spartan's word kernel).
 const PACK: usize = 64;
-const MOP_WIDTH: usize = 16;
+const MOP_WIDTH: usize = wvec::MOP_BITS as usize;
 const M_OPS: usize = 13;
 /// The RV64IMAC protocol's twelve result modes, then C's ADVICE and ANDN (J11.4).
 pub const MODES: [&str; 14] =
@@ -60,6 +61,7 @@ const SOURCES: [(&str, &[u8]); 10] = [
 /// The generator's record of every instance (`emit_jolt.py grid`).
 const GRID: &str = include_str!("../../../../artifacts/protocol/cpu-jolt/grid.json");
 
+/// D.pc_hi's width (J9.1, O4): w_hi = 0 if w_pc <= 16, else 2^⌈log2(w_pc − 16)⌉; the committed PC has 16 + w_hi bits.
 pub fn w_hi(w_pc: usize) -> usize {
     if w_pc <= PC_LO {
         0
@@ -68,7 +70,7 @@ pub fn w_hi(w_pc: usize) -> usize {
     }
 }
 
-pub fn check_params(l: usize, w_pc: usize) -> Result<(), String> {
+fn check_params(l: usize, w_pc: usize) -> Result<(), String> {
     if !L_RANGE.contains(&l) {
         return Err(format!("the guest protocol admits L in [17, 32], not {l}"));
     }
@@ -78,16 +80,9 @@ pub fn check_params(l: usize, w_pc: usize) -> Result<(), String> {
     Ok(())
 }
 
-/// The Jolt W vector (J9.1), normative order.
-pub fn w_fields(w_pc: usize) -> Vec<(&'static str, usize)> {
-    vec![
-        ("live", 1), ("strap", 1), ("scause", 4), ("ebreak", 1), ("last", 1),
-        ("ra1", REG_BITS), ("ra2", REG_BITS), ("wd", REG_BITS),
-        ("use_imm", 1), ("sub", 1), ("sgn", 1), ("jump", 1), ("jalr", 1), ("br_eq", 1), ("br_lt", 1), ("br_inv", 1),
-        ("mem", 1), ("store", 1), ("ld", 1), ("m1", 1), ("m2", 1), ("m3", 1),
-        ("mode", MODES.len()), ("xr", 1), ("odd", 1), ("halt_ok", 1),
-        ("imm", 64), ("pc4", w_pc + 1), ("target", w_pc + 1), ("mop", MOP_WIDTH),
-    ]
+/// The Jolt W vector (J9.1), normative order: the code table's field list ([`wvec::W_FIELDS_J`]) at w_pc.
+fn w_fields(w_pc: usize) -> Vec<(&'static str, usize)> {
+    wvec::W_FIELDS_J.iter().map(|&(_, name, width)| (name, wvec::field_width(width, w_pc as u32) as usize)).collect()
 }
 
 type Bit = Vec<usize>;

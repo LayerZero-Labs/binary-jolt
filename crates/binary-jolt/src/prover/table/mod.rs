@@ -1,8 +1,6 @@
 //! The Jolt code table (specs/binary-jolt/jolt/J9-program.md J9.1-J9.2): halfword rows over
 //! the code window from `RAM_START`, guest slots j < J_G, pool rows for sequence rows, zero rows elsewhere; templates
 //! instantiated per site; every premise checked fail closed.
-//!
-//! J4 skeleton (J4.0): [`TableJ`]'s public surface and [`wvec::RowJ`] are frozen; J4b1 implements the builder.
 
 pub mod compile;
 pub mod place;
@@ -25,7 +23,7 @@ pub struct TableJ {
     pub r_pool: u64,
     /// The operation set P: the OR of `mop` over every row (P2J).
     pub ops: u16,
-    /// SHA-256 over the rows in index order (J4b1 fixes the encoding; pinned per external ELF).
+    /// SHA-256 over the rows in index order (pinned per external ELF by `tests/j4b1_table.rs`).
     pub digest: [u8; 32],
     rows: Vec<RowJ>,
 }
@@ -40,7 +38,7 @@ impl TableJ {
         // J9.2 sweeps the **admission image** (decode_elf's view: every section at or above RAM_START, a later header
         // winning), which the runtime `image` does not determine: building from it would let two ELFs that differ only
         // in admission bytes share a start map and a key (review F1). So the table comes from the ELF the
-        // record was parsed from (`record.elf`, J4s), and a record without it fails closed.
+        // record was parsed from (`record.elf`), and a record without it fails closed.
         match &record.elf {
             Some(elf) => Self::build_elf(elf.bytes(), record, providers),
             None => Err(Refusal {
@@ -130,7 +128,7 @@ impl TableJ {
     }
 
     /// The table digest: SHA-256 over u64_le(w_f), then every row in index order as its W vector at w_pc (4 × u64 LE)
-    /// and its selectors q_kind, q_ld, q_st (one byte each). J4b1's encoding (not a transcript input; the full-mode
+    /// and its selectors q_kind, q_ld, q_st (one byte each). Not a transcript input (the full-mode
     /// key binds the image and the start map, J4.2); pinned per external ELF by `tests/j4b1_table.rs`.
     fn compute_digest(&self) -> [u8; 32] {
         use sha2::{Digest, Sha256};
@@ -150,9 +148,8 @@ impl TableJ {
         &self.rows
     }
 
-    /// A table from given rows, for stage tests until `build` lands (J4.0, for the Routers'
-    /// tests): rows beyond `rows.len()` up to 2^w_f are zero rows, P is the OR of `mop` over the rows,
-    /// and the digest is zero (J4b1 fixes its encoding).
+    /// A table from given rows, for stage tests: rows beyond `rows.len()` up to 2^w_f are zero rows, P is the OR
+    /// of `mop` over the rows, and the digest is zero.
     #[cfg(test)]
     pub(crate) fn from_rows(w_f: u32, mut rows: Vec<RowJ>, j_g: u64, r_pool: u64) -> TableJ {
         assert!(rows.len() <= 1 << w_f, "more rows than 2^w_f");
@@ -186,15 +183,6 @@ impl TableJ {
     /// rom3: `mop`; q_kind, q_ld, q_st), column f at bit f.
     pub fn group(&self, g: ProgGroup, j: usize) -> u128 {
         wvec::group_bits(self.row(j), g, self.w_pc())
-    }
-}
-
-/// D.pc_hi's width (J9.1, O4): w_hi = 0 if w_pc <= 16, else 2^⌈log2(w_pc − 16)⌉; the committed PC has 16 + w_hi bits.
-pub fn w_hi(w_pc: u32) -> u32 {
-    if w_pc <= 16 {
-        0
-    } else {
-        (w_pc - 16).next_power_of_two()
     }
 }
 
@@ -304,7 +292,7 @@ mod tests {
     }
 
     /// [`record`] with `extra` sections in its ELF (see [`elf_file`]); the image is parsed from the ELF (J2's parser),
-    /// and the ELF is the record's admission source (`ProgramRecord::elf`, J4s).
+    /// and the ELF is the record's admission source (`ProgramRecord::elf`).
     fn record_with(words: &[u32], extra: &[(u32, u64, u64, &[u8])]) -> ProgramRecord {
         let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
         let end = RAM_START + bytes.len() as u64;

@@ -1,7 +1,7 @@
 //! One row of the Jolt code table: the values of its W fields and Router selectors
-//! (specs/binary-jolt/jolt/J9-program.md J9.1). The W fields' order and widths have one source, J4k's Jolt
-//! `rom-schema` (the block manifest, normative by J4.4); J4b1 packs rows from it and tests the constants below
-//! against it.
+//! (specs/binary-jolt/jolt/J9-program.md J9.1). [`W_FIELDS_J`] is the one list of the W fields' order and widths:
+//! the CPU circuit generator (`crate::circuit::jolt`) emits its `rom-schema` from it, and that artifact is pinned
+//! by the generator's grid.
 
 /// Single-bit W fields of Jolt, packed in [`RowJ::flags`] (bit positions are this crate's, not W positions).
 pub mod kflag {
@@ -52,8 +52,7 @@ pub mod kshift {
 }
 
 /// The Jolt W fields (J9.1 "Jolt W vector", normative order: each field low bit first, in this order). The
-/// widths of `pc4` and `target` are w_pc + 1; every other width is fixed. TODO(J9.1, J4k W1): test this order and
-/// these widths against J4k's Jolt `rom-schema` (the block manifest, normative by J4.4) when it lands.
+/// widths of `pc4` and `target` are w_pc + 1; every other width is fixed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum WFieldJ {
     Live,
@@ -123,7 +122,7 @@ pub const W_FIELDS_J: [(WFieldJ, &str, Option<u32>); 30] = [
 ];
 
 /// Register field width (J8.4: 128 cells).
-pub const REG_BITS: u32 = 7;
+pub use crate::prover::cells::REG_BITS;
 /// `mop` width (rv64m.md M2).
 pub const MOP_BITS: u32 = 16;
 /// rom0 is W bits 0..128 (J9.1); every single-bit field and `mode` lie in W bits 0..60.
