@@ -33,6 +33,7 @@ pub(crate) fn sha(bytes: &[u8]) -> [u8; 32] {
 
 static ARMED: AtomicBool = AtomicBool::new(false);
 static LOG: Mutex<Vec<(ChannelId, Step)>> = Mutex::new(Vec::new());
+#[cfg(all_pcs)]
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
 pub(super) fn push(channel: ChannelId, step: impl FnOnce() -> Step) {
@@ -44,6 +45,7 @@ pub(super) fn push(channel: ChannelId, step: impl FnOnce() -> Step) {
 
 /// Runs `f` while recording. Returns its result and the steps of each transcript that `f`, or anything running
 /// meanwhile, used, in the order the transcripts first appeared.
+#[cfg(all_pcs)]
 pub(crate) fn during<R>(f: impl FnOnce() -> R) -> (R, Vec<Vec<Step>>) {
     struct Disarm;
     impl Drop for Disarm {

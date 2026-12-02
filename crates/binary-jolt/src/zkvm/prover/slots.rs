@@ -244,7 +244,7 @@ where
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "pcs-whir"))]
 mod tests {
     use super::*;
     use crate::zkvm::jolt_eei::layout::MemConfig;

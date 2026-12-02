@@ -545,7 +545,7 @@ pub fn ram_witness(cycles: &[CycleJ], entry: &WindowRam) -> RamWitness {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "pcs-whir"))]
 mod tests {
     use super::*;
 

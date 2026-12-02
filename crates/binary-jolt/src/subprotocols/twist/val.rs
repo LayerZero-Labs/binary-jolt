@@ -346,7 +346,7 @@ pub(crate) fn halted_tail(len: usize, halted: impl Fn(usize) -> bool + Sync) -> 
 /// Prover of the Val evaluation (README 5.6 step 2, 5.7 step 2), from batching onwards:
 ///   sum_p beta_p (Val_p(r_k, r_t) - M0_p(r_k)) = sum_{t'} LT(t', r_t) WA(r_k, t') Inc_beta(t').
 /// One beta per value point, in order. Sends WA(r_k, r') and Inc(nu_p, r') for every p.
-#[cfg(test)]
+#[cfg(all(test, feature = "pcs-whir"))]
 pub(crate) fn prove_val_eval<P: ProverTr + ?Sized>(
     tr: &mut P,
     r_k: &[K],

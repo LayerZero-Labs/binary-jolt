@@ -417,5 +417,5 @@ impl M0Term for ImageEval<'_> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, all_pcs))]
 mod committed_tests;

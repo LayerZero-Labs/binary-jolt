@@ -155,7 +155,7 @@ impl WithBackend for Fuzz<'_> {
 fn malformed_proofs_are_rejected_without_a_panic() {
     let dir = std::env::temp_dir().join(format!("binary-jolt-pcs-robustness-{}", std::process::id()));
     let mut findings = Vec::new();
-    for id in BackendId::ALL {
+    for id in BackendId::built() {
         let (count, bad) = dispatch(id, Fuzz(&dir));
         eprintln!("{id}: {count} malformed proofs, {} findings", bad.len());
         findings.extend(bad);

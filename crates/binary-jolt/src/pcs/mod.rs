@@ -17,7 +17,8 @@
 //! - **Ledger.** A backend exports the Fiat–Shamir sites of a layout's proof ([`Pcs::sites`], [`sites_json`]), each at
 //!   most 2^-128 per query after grinding.
 //! - **Identity.** The Jolt parameter set binds the backend byte, protocol, geometry and setup.
-//! - **Selection.** One Cargo feature names the default backend. See [`select`] for runtime selection.
+//! - **Selection.** Each backend is a Cargo feature (`pcs-akita`, `pcs-whir`, `pcs-flock`, all on by default); which
+//!   built backend proves is chosen at run time. See [`select`].
 
 pub mod channel;
 pub mod seam;
@@ -31,11 +32,15 @@ pub(crate) mod conformance;
 #[cfg(test)]
 mod robustness;
 
+#[cfg(feature = "pcs-akita")]
 mod akita;
 /// Flock's binary Ligerito.
+#[cfg(feature = "pcs-flock")]
 pub mod flock;
+#[cfg(feature = "pcs-akita")]
 pub use akita::*;
 /// Hash-based backends: binary WHIR in `hash::whir`.
+#[cfg(feature = "pcs-whir")]
 pub mod hash;
 
 pub use crate::zkvm::statement::PcsIdentity;
@@ -197,6 +202,7 @@ pub fn layout_geometry(byte: u8, layout: &Layout, rows: &[[u8; 32]]) -> [u8; 32]
 /// The header of a hash backend's commitment encoding: a precommitment names its role, `[pre_tag, role_code]`, so one
 /// precommitment serves every layout with a slot of that role and size; a per-proof commitment names its slot,
 /// `[proof_tag, slot]` (no tag byte when `proof_tag` is `None`); then the backend's `shape` bytes.
+#[cfg(any(feature = "pcs-whir", feature = "pcs-flock"))]
 pub(crate) fn commitment_header(spec: (SlotId, Role, bool), tags: (Option<u8>, u8), shape: &[u8]) -> Vec<u8> {
     let (slot, role, precommitted) = spec;
     let (proof_tag, pre_tag) = tags;
@@ -721,7 +727,7 @@ pub trait Pcs: Sized + 'static {
 
 /// Known answers for the commitment headers: the bytes before each backend's root or cap, per lifetime and role. A
 /// precommitment names its role (so one serves every layout), a per-proof commitment its slot.
-#[cfg(test)]
+#[cfg(all(test, feature = "pcs-whir", feature = "pcs-flock"))]
 mod header_kats {
     use super::flock::{FlockCommitment, Ood as FlockOod};
     use super::hash::whir::{Ood as WhirOod, WhirCommitment};

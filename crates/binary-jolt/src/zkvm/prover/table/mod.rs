@@ -150,7 +150,7 @@ impl TableJ {
 
     /// A table from given rows, for stage tests: rows beyond `rows.len()` up to 2^w_f are zero rows, P is the OR
     /// of `mop` over the rows, and the digest is zero.
-    #[cfg(test)]
+    #[cfg(all(test, feature = "pcs-whir"))]
     pub(crate) fn from_rows(w_f: u32, mut rows: Vec<RowJ>, j_g: u64, r_pool: u64) -> TableJ {
         assert!(rows.len() <= 1 << w_f, "more rows than 2^w_f");
         let ops = rows.iter().fold(0u16, |a, r| a | r.mop);

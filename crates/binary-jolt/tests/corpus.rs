@@ -31,6 +31,9 @@
 //! CORPUS_CACHE_PROOFS=k (binary WHIR only): k more proofs of the entry after the first, each from the same
 //! precommitments issued by a keep-mode cache (`prover::slots::PrecommitmentCache::issue`), timed
 //! (`cached_prove_ms`) and verified; their NARG strings must equal the first's.
+// The driver names every backend (it proves under whichever BINARY_JOLT_PCS selects).
+#![cfg(all_pcs)]
+
 use binary_jolt::zkvm::jolt_eei::{Fixture, Program};
 use binary_jolt::pcs::{Akita, BackendId, KeyEnv, Lifetime, Pcs, Precommitment, Role, SlotSpec};
 use binary_jolt::pcs::{flock::DefaultFlock, hash::whir::{BinaryWhir, WhirProfile}, hash::{DefaultHash, PerRoleHash}, WhirRates};

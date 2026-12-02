@@ -647,5 +647,5 @@ impl AdviceWitness {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "pcs-whir"))]
 mod forgery_tests;

@@ -52,8 +52,10 @@ The protocol is specified in [`specs/binary-jolt`](specs/binary-jolt/README.md).
 
 ## PCS backends
 
-Every build has all three backends. The default is chosen at run time by `BINARY_JOLT_PCS` (`whir`, `akita` or
-`flock`; binary WHIR when unset). A proof names its backend in the statement. Binary WHIR's rate set is
+The default build has all three backends; each is a Cargo feature (`pcs-akita`, `pcs-whir`, `pcs-flock`), so a build
+may leave any out, and `--no-default-features` builds the frontend alone (no Akita, Plonky3 or Flock dependency). Which
+built backend proves is chosen at run time by `BINARY_JOLT_PCS` (`whir`, `akita` or `flock`; binary WHIR when unset and
+built, else the first built one); naming a backend the build leaves out is an error. A proof names its backend in the statement. Binary WHIR's rate set is
 `BINARY_JOLT_WHIR_RATES`: `quarter` (rate 1/4 for every slot, the default) or `per-role` (the committed program and
 trusted advice at rate 1/16, the trace at rate 1/4: smaller proofs when a slot is precommitted). Prover and verifier
 must use the same set.
@@ -155,6 +157,7 @@ change every proof.
 ```sh
 cd crates/binary-jolt
 cargo build --release          # all three backends, binary WHIR as the default
+cargo build --release --no-default-features --features pcs-whir   # binary WHIR only
 cargo test  --release --lib    # unit and protocol tests
 ```
 

@@ -34,7 +34,7 @@ mod val;
 mod word;
 
 pub(crate) use dense::{chunk_len, fold_table};
-#[cfg(test)]
+#[cfg(all(test, feature = "pcs-whir"))]
 pub(crate) use val::prove_val_eval;
 pub use val::lt_eval;
 pub(crate) use val::{halted_tail, prove_val_eval_tail, val_rounds, verify_val_eval, FinalRam, ValEval};

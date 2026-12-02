@@ -48,11 +48,15 @@ pub fn whir_rates() -> Result<WhirRates> {
     }
 }
 
-/// The default backend: the one [`DEFAULT_ENV`] names, binary WHIR when it is unset; an error for any other value.
+/// The default backend: the one [`DEFAULT_ENV`] names, else binary WHIR, else the first backend this build has
+/// ([`BackendId::built`]). An error for an unknown name, a backend this build leaves out, or a build with none.
 pub fn default_backend() -> Result<BackendId> {
     match std::env::var(DEFAULT_ENV) {
-        Ok(name) => BackendId::from_name(&name),
-        Err(std::env::VarError::NotPresent) => Ok(BackendId::BinaryWhir),
+        Ok(name) => BackendId::from_name(&name)?.require_built(),
+        Err(std::env::VarError::NotPresent) => BackendId::built()
+            .find(|&id| id == BackendId::BinaryWhir)
+            .or_else(|| BackendId::built().next())
+            .ok_or_else(|| "this build has no PCS backend (features pcs-akita, pcs-whir, pcs-flock)".into()),
         Err(e) => Err(format!("{DEFAULT_ENV}: {e}").into()),
     }
 }
@@ -61,7 +65,7 @@ pub fn default_backend() -> Result<BackendId> {
 /// Also checks [`WHIR_RATES_ENV`], so an unknown rate set is an error here rather than a panic in [`dispatch`].
 pub fn choose(choice: Option<BackendId>) -> Result<BackendId> {
     whir_rates()?;
-    choice.map_or_else(default_backend, Ok)
+    choice.map_or_else(default_backend, BackendId::require_built)
 }
 
 /// A computation over one backend, which [`dispatch`] runs with the backend a proof names: generic code over [`Pcs`],
@@ -72,26 +76,37 @@ pub trait WithBackend {
 }
 
 // Each arm of `dispatch` runs the backend its id names.
+#[cfg(feature = "pcs-akita")]
+const _: () = assert!(Akita::ID as u8 == BackendId::Akita as u8);
+#[cfg(feature = "pcs-whir")]
 const _: () = assert!(
-    Akita::ID as u8 == BackendId::Akita as u8
-        && <super::hash::DefaultHash as Pcs>::ID as u8 == BackendId::BinaryWhir as u8
+    <super::hash::DefaultHash as Pcs>::ID as u8 == BackendId::BinaryWhir as u8
         && <super::hash::PerRoleHash as Pcs>::ID as u8 == BackendId::BinaryWhir as u8
-        && <flock::DefaultFlock as Pcs>::ID as u8 == BackendId::Ligerito as u8
 );
+#[cfg(feature = "pcs-flock")]
+const _: () = assert!(<flock::DefaultFlock as Pcs>::ID as u8 == BackendId::Ligerito as u8);
 
 /// Runs `job` with the backend `id` names, binary WHIR under the rate set of [`WHIR_RATES_ENV`]. Panics on an unknown
-/// rate set ([`choose`] reports it as an error first).
+/// rate set or a backend this build leaves out ([`choose`] reports both as errors first).
 pub fn dispatch<J: WithBackend>(id: BackendId, job: J) -> J::Output {
     dispatch_with(id, whir_rates().unwrap_or_else(|e| panic!("{e}")), job)
 }
 
 /// [`dispatch`] with an explicit WHIR rate set.
+// A build without any backend never runs the job.
+#[cfg_attr(not(any(feature = "pcs-akita", feature = "pcs-whir", feature = "pcs-flock")), allow(unused_variables))]
 pub fn dispatch_with<J: WithBackend>(id: BackendId, rates: WhirRates, job: J) -> J::Output {
     match (id, rates) {
+        #[cfg(feature = "pcs-akita")]
         (BackendId::Akita, _) => job.run::<Akita>(),
+        #[cfg(feature = "pcs-whir")]
         (BackendId::BinaryWhir, WhirRates::Quarter) => job.run::<super::hash::DefaultHash>(),
+        #[cfg(feature = "pcs-whir")]
         (BackendId::BinaryWhir, WhirRates::PerRole) => job.run::<super::hash::PerRoleHash>(),
+        #[cfg(feature = "pcs-flock")]
         (BackendId::Ligerito, _) => job.run::<flock::DefaultFlock>(),
+        #[allow(unreachable_patterns)]
+        _ => panic!("PCS backend {id} is not in this build"),
     }
 }
 
@@ -120,6 +135,33 @@ macro_rules! with_default_pcs {
 
 impl BackendId {
     pub const ALL: [BackendId; 3] = [BackendId::Akita, BackendId::BinaryWhir, BackendId::Ligerito];
+
+    /// Whether this build includes the backend (its Cargo feature).
+    pub const fn is_built(self) -> bool {
+        match self {
+            BackendId::Akita => cfg!(feature = "pcs-akita"),
+            BackendId::BinaryWhir => cfg!(feature = "pcs-whir"),
+            BackendId::Ligerito => cfg!(feature = "pcs-flock"),
+        }
+    }
+
+    /// The backends this build includes, in [`BackendId::ALL`]'s order.
+    pub fn built() -> impl Iterator<Item = BackendId> {
+        BackendId::ALL.into_iter().filter(|id| id.is_built())
+    }
+
+    /// `self`, or an error naming the feature that would build it.
+    pub fn require_built(self) -> Result<BackendId> {
+        if self.is_built() {
+            return Ok(self);
+        }
+        let feature = match self {
+            BackendId::Akita => "pcs-akita",
+            BackendId::BinaryWhir => "pcs-whir",
+            BackendId::Ligerito => "pcs-flock",
+        };
+        Err(format!("PCS backend `{self}` is not in this build (feature {feature})").into())
+    }
 
     /// The backend's name on a command line: `akita`, `whir`, `flock`.
     pub fn name(self) -> &'static str {
@@ -161,6 +203,7 @@ mod tests {
 
     /// The WHIR rate set is parsed fail-closed and selects the backend type binary WHIR's id runs.
     #[test]
+    #[cfg(all_pcs)]
     fn whir_rates_select_the_rate_set_binary_whir_runs() {
         struct Name;
         impl WithBackend for Name {

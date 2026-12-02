@@ -350,7 +350,7 @@ fn verify_on<B: Pcs>(key: &B::VerifierKey, pub_: &PublicJ, c_t: Option<&[u8]>, n
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(all(test, all_pcs))]
 mod tests {
     use super::*;
     use crate::zkvm::jolt_eei::layout::MemConfig;

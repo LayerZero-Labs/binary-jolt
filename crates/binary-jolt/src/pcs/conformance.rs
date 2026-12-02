@@ -134,7 +134,7 @@ fn every_registered_backend_passes_the_suite() {
             suite(&Keys::<B>::new(Layout::trace(log), &std::env::temp_dir()));
         }
     }
-    for id in BackendId::ALL {
+    for id in BackendId::built() {
         dispatch(id, Suite);
     }
 }
@@ -373,6 +373,7 @@ pub(crate) fn openings<B: Pcs>(keys: &Keys<B>) {
 }
 
 /// With two per-proof slots of one size, the commitment messages swapped in the NARG string are rejected.
+#[cfg(feature = "pcs-akita")]
 pub(crate) fn swapped_commitments<B: Pcs>(keys: &Keys<B>) {
     let proof: Vec<&SlotSpec> = keys.layout.slots().iter().filter(|s| s.lifetime == Lifetime::Proof).collect();
     assert!(proof.len() >= 2 && proof[0].log_carriers == proof[1].log_carriers, "a layout with two equal per-proof slots");

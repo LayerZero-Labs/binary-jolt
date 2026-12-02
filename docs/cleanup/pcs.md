@@ -91,6 +91,9 @@ passed; `pcs::header_kats`, `pcs::flock`, `pcs::hash`: 42 passed, 1 ignored.
 `statement_binding`, `j4c_precommit`, `pcs_seam`, `grouped_uncertified` and the corpus `a_small_guest_proves_and_verifies`
 pass with `BINARY_JOLT_PCS` set to each of whir, flock and akita.
 
+Later, after the feature-preservation review, the per-backend features came back as optional `pcs-akita`, `pcs-whir` and
+`pcs-flock` (default: all three), with run-time selection among the built backends; see [README.md](README.md).
+
 ## 4. Proposed, not done
 
 1. **Collapse `Akita` and `AkitaGrouped`.** Both implement `Pcs` with overlapping key/geometry/verify code
