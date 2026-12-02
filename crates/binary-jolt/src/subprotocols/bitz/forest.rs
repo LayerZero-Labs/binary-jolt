@@ -13,9 +13,10 @@
 //! The GKR prover (schedule and verifier in [`super::gkr`]).
 //!
 //! **Values.** Level ℓ at (y, c′) is T_ℓ[y][pattern], the product of the row images A over the set bits of the
-//! 2^ℓ rows [y·2^ℓ, (y + 1)·2^ℓ) of column c. T3 tables (256 entries per level-3 position) are built once for
-//! the forward pass, and as product halves (2 × 16 entries) for the layers; levels 4 and 5 are products of 2 and 4
-//! level-3 values, levels 6 and up are stored (built bottom-up by one pass, [`Prover::forward`]).
+//! 2^ℓ rows [y·2^ℓ, (y + 1)·2^ℓ) of column c. The level-3 values (T3[y3][v], 256 per level-3 position) are kept
+//! as product halves (2 × 16 entries, T3[y3][v] = lo[v mod 16]·hi[v / 16]): the forward pass multiplies the two
+//! halves per value, the layers read them; levels 4 and 5 are products of 2 and 4 level-3 values, levels 6 and up
+//! are stored (built bottom-up by one pass, [`Prover::forward`]).
 //!
 //! **Layers ℓ ≤ 3.** A 16-row chunk of a column holds 2^K = 2^(3−ℓ) "corners" of the first K in-tree variables
 //! for each of E (left children) and O (right children). One pass scatters eq(z_c, c) into four 256-entry
@@ -86,26 +87,13 @@ impl<'a> Prover<'a> {
         1 << self.s
     }
 
-    /// T3[y3][v] = Π_{i ∈ v} A_(8·y3 + i), at (y3·256 + v).
-    pub fn t3_tables(&self) -> Vec<u128> {
-        let n3 = 1usize << (self.t - 3);
-        let mut out = vec![0u128; n3 * 256];
-        out.par_chunks_mut(256).enumerate().for_each(|(y3, tab)| {
-            let a = &self.images[8 * y3..8 * y3 + 8];
-            tab[0] = 1;
-            for v in 1..256usize {
-                tab[v] = (K::from_raw(tab[v & (v - 1)]) * a[v.trailing_zeros() as usize]).to_raw();
-            }
-        });
-        out
-    }
-
     /// The level-3 tables as product halves (the passes' compact form, [`Chunks`] at ℓ = 3 and [`Products`]): at
     /// (y3·32 ..) lo[f] = Π_{i ∈ f} A_(8·y3 + i) for f < 16, then hi[g] = Π_{i ∈ g} A_(8·y3 + 4 + i), so
     /// that T3[y3][v] = lo[v mod 16]·hi[v / 16].
     pub fn t3_halves(&self) -> Vec<u128> {
         let n3 = 1usize << (self.t - 3);
-        let mut out = vec![0u128; n3 * 32];
+        // Pooled storage (every entry is written below): no fresh pages per proof.
+        let mut out: Vec<u128> = crate::runtime::pool::take(n3 * 32);
         out.par_chunks_mut(16).enumerate().for_each(|(i, tab)| {
             let (y3, h) = (i / 2, i % 2);
             let a = &self.images[8 * y3 + 4 * h..8 * y3 + 4 * h + 4];
@@ -124,13 +112,14 @@ impl<'a> Prover<'a> {
     }
 
     /// Levels base ..= t in one buffer (level ℓ at offsets[ℓ − base] .. offsets[ℓ − base + 1], laid out [y][c′]:
-    /// 2^(t−ℓ) rows of 2^s values). The base level is the product of 2^(base−3) level-3 table values per entry, the
-    /// levels above are products of pairs. One pooled buffer: no fresh pages per level and proof.
+    /// 2^(t−ℓ) rows of 2^s values). The base level is the product of 2^(base−3) level-3 values per entry, each from
+    /// the product halves `t3h` of [`Self::t3_halves`] ([`Self::t3_row`]); the levels above are products of pairs.
+    /// One pooled buffer: no fresh pages per level and proof. Private: `t3h` is the halves, not a full T3 table.
     ///
     /// A task takes 2^k base rows (k = min([`FUSED`], t − base)) and a tile of columns: it builds their base rows and
     /// the k levels above them in scratch and writes each once (streamed: the levels exceed the cache, and the layers
     /// read them much later), so the large levels are never read back here. The levels above base + k are small.
-    pub fn forward(&self, t3: &[u128]) -> (Vec<u128>, Vec<usize>) {
+    fn forward(&self, t3h: &[u128]) -> (Vec<u128>, Vec<usize>) {
         let t0 = std::time::Instant::now();
         let cc = self.ccols();
         let base = self.base();
@@ -155,7 +144,7 @@ impl<'a> Prover<'a> {
                     // One factor row at a time (one level-3 table per row): the row, its table and the tile's
                     // words stay in L1.
                     for (f, row) in fac.chunks_exact_mut(n).enumerate() {
-                        self.t3_row(t3, per * y + f, c0, row);
+                        self.t3_row(t3h, per * y + f, c0, row);
                     }
                     product_tree(fac, n, 0, per);
                     lv[i * n..(i + 1) * n].copy_from_slice(&fac[..n]);
@@ -193,26 +182,33 @@ impl<'a> Prover<'a> {
         (buf, offsets)
     }
 
-    /// row[k] = T3[y3][byte of column c0 + k at level-3 position y3].
+    /// row[k] = T3[y3][v] for the byte v of column c0 + k at level-3 position y3, from the product halves:
+    /// lo[v mod 16]·hi[v / 16]. One product per value instead of a read of a full 2^(t+5)-entry T3 table, whose
+    /// fresh 2^(t+9)-byte allocation per proof (64 MiB at t = 17, all first-touch page faults) cost more than the
+    /// products at every measured shape.
     #[inline(always)]
-    fn t3_row(&self, t3: &[u128], y3: usize, c0: usize, row: &mut [u128]) {
+    fn t3_row(&self, t3h: &[u128], y3: usize, c0: usize, row: &mut [u128]) {
         let shift = 8 * (y3 & 7);
-        for (k, out) in row.iter_mut().enumerate() {
-            let byte = (self.bits.word(y3 >> 3, c0 + k) >> shift) & 0xff;
-            *out = t3[(y3 << 8) + byte as usize];
+        let tab = &t3h[y3 << 5..(y3 << 5) + 32];
+        let mut hi = [0u128; 256];
+        let n = row.len();
+        assert!(n <= 256);
+        for k in 0..n {
+            let byte = ((self.bits.word(y3 >> 3, c0 + k) >> shift) & 0xff) as usize;
+            row[k] = tab[byte & 15];
+            hi[k] = tab[16 + (byte >> 4)];
         }
+        kernels::mul_assign_elems(row, &hi[..n]);
     }
 
     /// Every layer from the root claim (point_y empty) down to the claim on the leaves.
     pub fn prove<P: ProverTr + ?Sized>(&self, tr: &mut P, root: LevelClaim, times: &mut GkrTimes) -> Result<LevelClaim> {
         let t0 = std::time::Instant::now();
-        let (t3, t3h) = (self.t3_tables(), self.t3_halves());
+        let t3h = self.t3_halves();
         trace("t3 tables", t0);
         times.tables = t0.elapsed().as_secs_f64();
         let t0 = std::time::Instant::now();
-        let (levels, offsets) = self.forward(&t3);
-        // The layers read the compact halves.
-        crate::runtime::pool::drop_in_background(t3);
+        let (levels, offsets) = self.forward(&t3h);
         trace("forward", t0);
         times.forward = t0.elapsed().as_secs_f64();
         debug_assert_eq!(offsets[offsets.len() - 1] - offsets[offsets.len() - 2], self.ccols());
@@ -235,6 +231,7 @@ impl<'a> Prover<'a> {
             claim = self.layer_low(tr, level, claim, &t3h, &mut tabs)?;
             times.low[level] = t0.elapsed().as_secs_f64();
         }
+        crate::runtime::pool::give(t3h);
         Ok(claim)
     }
 
@@ -478,7 +475,7 @@ impl<'a> Prover<'a> {
     fn bit_rounds<P: ProverTr + ?Sized>(&self, tr: &mut P, level: usize, z: &[K], claim: &mut K, pi: &mut K) -> Result<Vec<K>> {
         let kk = 3 - level;
         let nc = 1usize << kk;
-        let cross = self.cross_sums(level, z);
+        let cross = if cross_direct(self.s) { self.cross_sums_direct(level, z) } else { self.cross_sums(level, z) };
         let mut r: Vec<K> = Vec::with_capacity(kk);
         for k in 0..kk {
             let eq_mid = eq_table(&z[k + 1..kk]);
@@ -509,6 +506,148 @@ impl<'a> Prover<'a> {
             r.push(x);
         }
         Ok(r)
+    }
+
+    /// [`Self::cross_sums`] column by column, for few columns (2^s at most a few hundred per chunk, where the
+    /// 4 × 256-entry buckets and their transforms cost more than the columns). Level 0: E_α = 1 + a_α·e_α with a_α =
+    /// A + 1 and e_α a bit, so Ĉ is S + a_α·S_α + b_β·S_β + a_α·b_β·S_αβ from XOR sums of eq(z_c′, c′) over the
+    /// columns with the bits set. Level 1: per corner pair a 16-cell histogram of the joint (E, O) pattern. Level
+    /// 2: the products themselves. Exact field sums: the same values as the bucket pass.
+    fn cross_sums_direct(&self, level: usize, z: &[K]) -> Vec<K> {
+        let kk = 3 - level;
+        let nc = 1usize << kk;
+        let y_vars = self.t - level - 1;
+        let eq_ch = eq_table(&z[kk..y_vars]);
+        let eq_c = eq_table(&z[y_vars..y_vars + self.s]);
+        let width = 1usize << level;
+        let pats = 1usize << width;
+        let mask = (pats - 1) as u16;
+        let a = self.images;
+        let body = |acc: &mut Vec<K>, wr: usize| {
+            let words = self.bits.word_row(wr);
+            for j in 0..4 {
+                let chunk = 4 * wr + j;
+                // Corner tables te[α][e], to[β][o].
+                let mut te = [[zero(); 16]; 8];
+                let mut to = [[zero(); 16]; 8];
+                for corner in 0..nc {
+                    for (side, tabs) in [(0usize, &mut te), (1, &mut to)] {
+                        let base = 16 * chunk + (2 * corner + side) * width;
+                        let t = &mut tabs[corner];
+                        t[0] = one();
+                        for e in 1..pats {
+                            t[e] = t[e & (e - 1)] * a[base + e.trailing_zeros() as usize];
+                        }
+                    }
+                }
+                let mut local = [zero(); 64];
+                match level {
+                    0 => {
+                        let (mut s_all, mut se, mut so, mut seo) = (0u128, [0u128; 8], [0u128; 8], [0u128; 64]);
+                        for (&x, e) in words.iter().zip(&eq_c) {
+                            let x = (x >> (16 * j)) as u16 as u64;
+                            let e = e.to_raw();
+                            s_all ^= e;
+                            let (eb, ob) = (super::bits::e8_lanes(x, 0) & 0xff, super::bits::o8_lanes(x, 0) & 0xff);
+                            let mut m = eb;
+                            while m != 0 {
+                                let al = m.trailing_zeros() as usize;
+                                se[al] ^= e;
+                                let mut n = ob;
+                                while n != 0 {
+                                    seo[al * 8 + n.trailing_zeros() as usize] ^= e;
+                                    n &= n - 1;
+                                }
+                                m &= m - 1;
+                            }
+                            let mut n = ob;
+                            while n != 0 {
+                                so[n.trailing_zeros() as usize] ^= e;
+                                n &= n - 1;
+                            }
+                        }
+                        let s_all = K::from_raw(s_all);
+                        let av: [K; 8] = std::array::from_fn(|al| te[al][1] + one());
+                        let bv: [K; 8] = std::array::from_fn(|be| to[be][1] + one());
+                        let ase: [K; 8] = std::array::from_fn(|al| av[al] * K::from_raw(se[al]));
+                        let bso: [K; 8] = std::array::from_fn(|be| bv[be] * K::from_raw(so[be]));
+                        for al in 0..8 {
+                            for be in 0..8 {
+                                local[al * 8 + be] = s_all + ase[al] + bso[be] + av[al] * (bv[be] * K::from_raw(seo[al * 8 + be]));
+                            }
+                        }
+                    }
+                    1 => {
+                        // h[(α·4 + β)·16 + e + 4·o].
+                        let mut h = [0u128; 256];
+                        for (&x, e) in words.iter().zip(&eq_c) {
+                            let x = (x >> (16 * j)) as u16;
+                            let e = e.to_raw();
+                            let ev: [usize; 4] = std::array::from_fn(|al| ((x >> (2 * al * width)) & mask) as usize);
+                            let ov: [usize; 4] = std::array::from_fn(|be| ((x >> ((2 * be + 1) * width)) & mask) as usize);
+                            for al in 0..4 {
+                                for be in 0..4 {
+                                    h[(al * 4 + be) * 16 + ev[al] + 4 * ov[be]] ^= e;
+                                }
+                            }
+                        }
+                        for al in 0..4 {
+                            for be in 0..4 {
+                                let cell = &h[(al * 4 + be) * 16..(al * 4 + be + 1) * 16];
+                                let mut v = zero();
+                                for ee in 0..4 {
+                                    let mut inner = K::from_raw(cell[ee]);
+                                    for oo in 1..4 {
+                                        inner += to[be][oo] * K::from_raw(cell[ee + 4 * oo]);
+                                    }
+                                    v += if ee == 0 { inner } else { te[al][ee] * inner };
+                                }
+                                local[al * 4 + be] = v;
+                            }
+                        }
+                    }
+                    _ => {
+                        let mut wide = [crate::field::simd::Wide::zero(); 4];
+                        for (&x, &e) in words.iter().zip(&eq_c) {
+                            let x = (x >> (16 * j)) as u16;
+                            let ev: [usize; 2] = std::array::from_fn(|al| ((x >> (2 * al * width)) & mask) as usize);
+                            let ov: [usize; 2] = std::array::from_fn(|be| ((x >> ((2 * be + 1) * width)) & mask) as usize);
+                            let w: [K; 2] = std::array::from_fn(|al| e * te[al][ev[al]]);
+                            for al in 0..2 {
+                                for be in 0..2 {
+                                    wide[al * 2 + be].madd2(crate::field::simd::V::of(w[al]), crate::field::simd::V::of(to[be][ov[be]]));
+                                }
+                            }
+                        }
+                        for (l, w) in local.iter_mut().zip(wide) {
+                            *l = w.get();
+                        }
+                    }
+                }
+                let w = eq_ch[chunk];
+                for (acc, &l) in acc.iter_mut().zip(&local[..nc * nc]) {
+                    *acc += w * l;
+                }
+            }
+        };
+        (0..self.bits.word_rows())
+            .into_par_iter()
+            .fold(
+                || vec![zero(); nc * nc],
+                |mut acc, wr| {
+                    body(&mut acc, wr);
+                    acc
+                },
+            )
+            .reduce(
+                || vec![zero(); nc * nc],
+                |mut a, b| {
+                    for (x, y) in a.iter_mut().zip(b) {
+                        *x += y;
+                    }
+                    a
+                },
+            )
     }
 
     /// Ĉ[α·2^K + β] = Σ_{chunk, c′} eq(z_rest, chunk)·eq(z_c′, c′)·E_α·O_β over the corners of a layer ℓ ≤ 2.
@@ -617,6 +756,16 @@ impl<'a> Prover<'a> {
 
 /// Levels the forward pass builds per block of base rows ([`Prover::forward`]).
 const FUSED: usize = 4;
+
+/// Whether the bit rounds' cross sums go column by column ([`Prover::cross_sums_direct`]): for s ≤ 6, where 2^s
+/// columns per chunk cost less than the bucket pass's four 256-entry buckets and their transforms (measured on a
+/// 96-thread host: −0.5..−0.8 ms per proof at s ≤ 5, neutral at s = 6..8; more on hosts with fewer threads).
+/// BITZ_CROSS_DIRECT_MAX_S overrides the bound for tuning (prover only: the proof bytes are the same either way;
+/// negative turns the direct path off).
+fn cross_direct(s: usize) -> bool {
+    static D: std::sync::OnceLock<i64> = std::sync::OnceLock::new();
+    (s as i64) <= *D.get_or_init(|| std::env::var("BITZ_CROSS_DIRECT_MAX_S").ok().and_then(|v| v.parse().ok()).unwrap_or(6))
+}
 
 /// Dense tables of at most 2^DIRECT_LOG positions are filled once and stored whole ([`Prover::finish_layer`]);
 /// larger ones go through the fused first round. 16: at the pair stage's 2^27..2^29 bits (t = 17) the fused round
@@ -755,4 +904,97 @@ fn marginal_maps(level: usize) -> &'static [Vec<u8>] {
             maps
         })
     })[level]
+}
+
+#[cfg(test)]
+mod path_tests {
+    use super::super::gkr::MAT_LOG;
+    use super::*;
+    use crate::protocol::TestRng;
+
+    fn setup(rng: &mut TestRng, t: usize, s: usize) -> (BitMatrix, Vec<K>) {
+        // Sparse and dense words, and the all-zero / all-one patterns, so every bucket and corner is hit.
+        let words: Vec<u64> = (0..(1usize << (t + s)) / 64)
+            .map(|i| match i % 7 {
+                0 => 0,
+                1 => !0,
+                2 => rng.next_u64() & rng.next_u64(),
+                _ => rng.next_u64(),
+            })
+            .collect();
+        (BitMatrix::from_words(t, s, words), rng.ks(1 << t))
+    }
+
+    /// The column-by-column cross sums equal the bucket pass at every level ≤ 2, for every shape the switch can pick.
+    #[test]
+    fn direct_cross_sums_equal_the_bucket_pass() {
+        let mut rng = TestRng(0xb172_c055);
+        for (t, s) in [(6, 0), (7, 1), (8, 0), (8, 3), (10, 6), (12, 2), (13, 8), (16, 0), (17, 5)] {
+            let (bits, images) = setup(&mut rng, t, s);
+            let p = Prover::new(&bits, &images, MAT_LOG);
+            for level in 0..3 {
+                let z = rng.ks(t - level - 1 + s);
+                assert_eq!(p.cross_sums_direct(level, &z), p.cross_sums(level, &z), "t={t} s={s} level={level}");
+            }
+        }
+    }
+
+    /// The forward pass's stored levels (from the halves) against the definition: level ℓ at (y, c′) is the
+    /// product of the images A_b over the set bits b of rows [y·2^ℓ, (y + 1)·2^ℓ) of column c′, by the previous
+    /// prover's path (full T3 tables of 256 products per level-3 position, then products of pairs).
+    #[test]
+    fn forward_from_halves_equals_the_t3_tables() {
+        let mut rng = TestRng(0x7_3ab1e5);
+        for (t, s) in [(6, 0), (8, 0), (8, 4), (10, 6), (12, 9), (16, 0), (17, 3)] {
+            let (bits, images) = setup(&mut rng, t, s);
+            let p = Prover::new(&bits, &images, MAT_LOG);
+            let (levels, offsets) = p.forward(&p.t3_halves());
+            // Oracle: T3[y3][v] = Π_{i ∈ v} A_(8·y3 + i), then level 3 at (y3, c′) = T3[y3][byte], then pairs.
+            let cc = 1usize << s;
+            let mut level: Vec<K> = (0..(1usize << (t - 3)) * cc)
+                .map(|i| {
+                    let (y3, c) = (i / cc, i % cc);
+                    let byte = (bits.word(y3 >> 3, c) >> (8 * (y3 & 7))) & 0xff;
+                    (0..8).filter(|f| byte >> f & 1 == 1).fold(one(), |acc, f| acc * images[8 * y3 + f])
+                })
+                .collect();
+            for l in 3..=t {
+                if l >= p.base() {
+                    let at = offsets[l - p.base()];
+                    let got: Vec<K> = levels[at..at + level.len()].iter().map(|&x| K::from_raw(x)).collect();
+                    assert_eq!(got, level, "t={t} s={s} level={l}");
+                }
+                if l < t {
+                    level = (0..level.len() / 2).map(|i| level[2 * (i / cc) * cc + i % cc] * level[(2 * (i / cc) + 1) * cc + i % cc]).collect();
+                }
+            }
+        }
+    }
+
+    /// `t3_row` against the definition for every byte value at every byte position, on whole and partial tiles:
+    /// row[k] = Π_{i ∈ byte} A_(8·y3 + i). The stored levels multiply 8 level-3 values, which would hide a factor
+    /// placed at the wrong position; this checks each value on its own.
+    #[test]
+    fn t3_row_is_the_product_over_the_byte() {
+        let mut rng = TestRng(0x73a0_b17e);
+        let (t, s) = (6, 8);
+        // Column c holds byte (c + 37·j) mod 256 at byte position j: every value at every position.
+        let byte = |c: usize, j: usize| (c + 37 * j) & 0xff;
+        let words: Vec<u64> = (0..1usize << s).map(|c| (0..8).fold(0u64, |w, j| w | (byte(c, j) as u64) << (8 * j))).collect();
+        let bits = BitMatrix::from_words(t, s, words);
+        let images = rng.ks(1 << t);
+        let p = Prover::new(&bits, &images, MAT_LOG);
+        let t3h = p.t3_halves();
+        for y3 in 0..8 {
+            for (c0, n) in [(0, 256), (0, 100), (100, 156)] {
+                let mut row = vec![0u128; n];
+                p.t3_row(&t3h, y3, c0, &mut row);
+                for (k, &got) in row.iter().enumerate() {
+                    let v = byte(c0 + k, y3);
+                    let want = (0..8).filter(|f| v >> f & 1 == 1).fold(one(), |acc, f| acc * images[8 * y3 + f]);
+                    assert_eq!(K::from_raw(got), want, "y3={y3} c0={c0} k={k} byte={v}");
+                }
+            }
+        }
+    }
 }
