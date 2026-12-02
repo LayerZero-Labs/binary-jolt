@@ -118,6 +118,21 @@ cargo test --profile build-fast --locked --lib every_instance_equals_the_generat
 - **Vendored docs:** `third-party/flock/FORK.md`, `third-party/plonky3-0d803737/README.md` and `vendor.py` still name the removed `pcs-*` features.
 - **Fuzz lockfile:** the `jolt-transcript` fuzz crate's lockfile was not regenerated, because the nightly fuzz toolchain is not installed here.
 
+## Feature-preservation review (external, on `ac221cb`)
+
+A separate review checked the cleanup for lost features and reported six findings. Each was checked against the code.
+
+| # | Finding | Verdict | Outcome |
+| --- | --- | --- | --- |
+| 1 | Per-role WHIR rates no longer selectable from the CLI, provider or corpus | Confirmed and important: on #54 the `whir-per-role` feature made committed-program and trusted-advice proofs 11–18% smaller | Restored as the run-time `BINARY_JOLT_WHIR_RATES=per-role`, used by `pcs::dispatch` and therefore by every entry point, by the corpus runner and by `guest_bench --pcs whir-per-role`. A selector test was added, and a CI step proves `merkle-tree` (program, trusted advice and trace slots) under it. |
+| 2 | The `jolt_exec` execute-only CLI was deleted | Confirmed, but not restored | No script, CI job or tool invoked it on #54. Its checkpoint, census and trace-digest outputs came from the deleted second emulator. For execute-only runs, use Jolt's own emulator binary (`jolt-emu` in Jolt's `tracer`) or `jolt_eei::reference::Reference`. |
+| 3 | The tracer differential missed extra stores and discarded advice reads | Confirmed and important | `testkit::lockstep::Lockstep` compares, at every boundary: the PC; the registers; the set of stored RAM addresses on both sides, plus their values; and the advice-tape read cursor (`Boundary::tape_at` against the tracer's `VirtualAdviceLoad` bytes). Both lockstep drivers use it. A new test shows that a forged extra store and a moved cursor are each caught. All 33 runnable fixture guests still agree under it. |
+| 4 | The backend features are gone, so every build compiles all three backends | Confirmed, but not restored | This was a deliberate simplification: one build, a run-time choice, and no feature cfgs. The cost is compile time and the Akita git dependency in every build. Restoring optional backends is an owner decision if a constrained build appears. |
+| 5 | Corpus records changed fields under unchanged schema tags | Confirmed | Now `i1-corpus/v4` and `j4h-corpus/v2`, with the field mapping in each driver's module doc. The i1 number skips one because the doc guardrail reserves that label for protocol versions. |
+| 6 | The transcript fuzz workspace lockfile was stale | Confirmed: `cargo metadata --locked` exited 101 | Regenerated; the transcript CI job now checks it with `cargo metadata --locked`. |
+
+The review's other compatibility notes cover deliberate removals of code no proof used and are left as they are: FpCheck design B and BitZ Method 2 benchmark modes, the extra transcript sponges, the old RV64IMAC session, and the moved Rust paths.
+
 ## Known pre-existing issues (also on the baseline)
 
 - **`advice-consumer` guest:** `e2e_bench --guest …/advice-consumer` fails verification with "guest RAM Twist Val evaluation final identity". The bench probably does not supply this guest's advice input.
