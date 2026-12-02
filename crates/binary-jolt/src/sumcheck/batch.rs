@@ -1,7 +1,6 @@
 //! Batched product sumchecks sharing interleaved witness tables.
 
 use super::passes::{eq_pass, eq_pass_tail, eq_pass_waves_tail, pass_blocks, PassTail};
-use super::prof;
 use super::rows::{fold_chain, fold_rows, fold_rows_in_place, streamed, streams, with_scratch};
 use crate::eq::Hole;
 use crate::protocol::{prove_round, zero, ProverTr, K};
@@ -10,7 +9,7 @@ use crate::simd::{Wide, V};
 /// A pointer shared by the tasks of an in-place fold (see `ProductBatch::messages`).
 #[derive(Clone, Copy)]
 struct SharedRows(*mut u128);
-// SAFETY: only used by `eq_pass_waves` fills, whose blocks touch disjoint or already-read rows.
+// SAFETY: only used by eq-pass fills, whose blocks touch disjoint or already-read rows.
 unsafe impl Send for SharedRows {}
 unsafe impl Sync for SharedRows {}
 
@@ -143,12 +142,6 @@ fn skipped_pairs(pairs: usize, tail: &std::ops::Range<usize>) -> std::ops::Range
     h.start * lo_len..h.end * lo_len
 }
 
-/// Resize a raw table without serial writes, taking storage from the table pool when it grows
-/// (every caller writes the entries it reads).
-fn set_len(v: &mut Vec<u128>, n: usize) {
-    crate::pool::fit(v, n);
-}
-
 /// Batched Gruen rounds over interleaved tables (position-major, `width` values per position), low
 /// variable first. Each round is one pass that folds the previous challenge into the tables and
 /// computes every instance's message.
@@ -170,7 +163,7 @@ pub struct ProductBatch {
     pending: Option<K>,
     /// Degree of the round polynomials: 3, or 2 when no instance has a product.
     degree: usize,
-    /// Padding-aware batches (`produce_bound_live`, `produce_with_bound_live`): the positions
+    /// Padding-aware batches (`produce`, `produce_bound`, `produce_with_bound`): the positions
     /// `hole` of the current tables are the constant row `tail` (`width` raw values) and are not
     /// stored; a pass stores the tail where it reads ([`ProductBatch::shrink_hole`]); a fold of two
     /// tail positions is the tail again, and a pass adds the skipped pairs' messages times their eq
@@ -180,6 +173,14 @@ pub struct ProductBatch {
 }
 
 impl ProductBatch {
+    /// A batch whose tables are `len` raw values of `bufs.0` (stale contents: every producer writes the entries it
+    /// reads), with tail row `tail`.
+    fn new(width: usize, len: usize, bufs: (Vec<u128>, Vec<u128>), insts: Vec<ProductInst>, round: usize, tail: Vec<u128>) -> Self {
+        let (mut vals, spare) = bufs;
+        crate::pool::fit(&mut vals, len);
+        ProductBatch { width, vals, cur: 0, len, spare, insts, round, msg: None, pending: None, degree: 3, hole: Hole::default(), tail }
+    }
+
     /// Degree-2 rounds (every instance linear in the tables).
     pub fn with_degree(mut self, degree: usize) -> Self {
         assert!(degree == 3 || (degree == 2 && self.insts.iter().all(|i| i.prods.is_empty())));
@@ -190,27 +191,18 @@ impl ProductBatch {
     /// Tables of 2^m positions produced by `fill(p0, rows)` (rows for positions p0 .. p0 +
     /// rows.len() / width), with the first round's messages computed in the same pass. The first
     /// `round` coordinates of every tau are already bound; `bufs` are recycled table buffers.
-    pub fn produce<F>(width: usize, m: usize, insts: Vec<ProductInst>, round: usize, bufs: (Vec<u128>, Vec<u128>), fill: F) -> Self
-    where
-        F: Fn(usize, &mut [u128]) + Sync,
-    {
-        Self::produce_live(width, m, insts, round, bufs, fill, 0..0)
-    }
-
-    /// [`ProductBatch::produce`], padding-aware: the positions `tail` are one constant row, which
-    /// `fill` gives there; only the blocks of pairs holding another position are filled and
-    /// stored, and the skipped pairs add their messages times their eq mass (as
-    /// [`ProductBatch::produce_bound_live`], with the tables stored at full size).
-    pub fn produce_live<F>(width: usize, m: usize, insts: Vec<ProductInst>, round: usize, bufs: (Vec<u128>, Vec<u128>), fill: F, tail: std::ops::Range<usize>) -> Self
+    /// Padding-aware: the positions `tail` (empty for none) are one constant row, which `fill`
+    /// gives there; only the blocks of pairs holding another position are filled and stored, and
+    /// the skipped pairs add their messages times their eq mass (as [`ProductBatch::produce_bound`],
+    /// with the tables stored at full size).
+    pub fn produce<F>(width: usize, m: usize, insts: Vec<ProductInst>, round: usize, bufs: (Vec<u128>, Vec<u128>), fill: F, tail: std::ops::Range<usize>) -> Self
     where
         F: Fn(usize, &mut [u128]) + Sync,
     {
         assert!(insts.iter().all(|i| i.tau.len() == round + m), "produce: tau length");
         batch_trace("produce", width, m, &insts);
-        let (mut vals, spare) = bufs;
-        set_len(&mut vals, width << m);
         let row = if m == 0 { Vec::new() } else { tail_row(width, &tail, &fill) };
-        let mut b = ProductBatch { width, vals, cur: 0, len: width << m, spare, insts, round, msg: None, pending: None, degree: 3, hole: Hole::default(), tail: row };
+        let mut b = Self::new(width, width << m, bufs, insts, round, row);
         if m == 0 {
             fill(0, &mut b.vals);
             return b;
@@ -227,12 +219,8 @@ impl ProductBatch {
                 // 2^m positions.
                 unsafe {
                     streamed(tab.0.add(2 * j0 * width), len, |rows| {
-                        let t0 = prof::t();
                         fill(2 * j0, rows);
-                        prof::add(&prof::FILL, t0);
-                        let t0 = prof::t();
                         pair_values(insts, rows, width, out);
-                        prof::add(&prof::PAIR, t0);
                     })
                 }
             })
@@ -248,43 +236,18 @@ impl ProductBatch {
         b
     }
 
-    /// `produce` without storing the tables at 2^m positions (m >= 2): the first round's messages
-    /// come from `fill`, the round goes on the transcript (as `prove_rounds` sends it), and a
-    /// second `fill` pass stores the tables already bound to its challenge (2^(m-1) positions)
-    /// with the second round's messages. Fills twice but writes the tables once at half size and
-    /// never reads them at full size: the cheaper trade where memory bandwidth bounds the passes
-    /// and `fill` is lookups. Returns the batch (first round done) and the first challenge.
-    #[allow(clippy::too_many_arguments)]
-    pub fn produce_bound<F, P>(width: usize, m: usize, insts: Vec<ProductInst>, round: usize, bufs: (Vec<u128>, Vec<u128>), fill: F, tr: &mut P, grind: u32) -> crate::protocol::Result<(Self, K)>
-    where
-        F: Fn(usize, &mut [u128]) + Sync,
-        P: ProverTr + ?Sized,
-    {
-        Self::produce_bound_live(width, m, insts, round, bufs, fill, tr, grind, 0..0)
-    }
-
-    /// [`ProductBatch::produce_bound`], padding-aware: the positions `tail` are one constant row (a
-    /// trace's halted padding), which `fill` gives there. Only the blocks of pairs holding another
-    /// position are filled and stored; the skipped pairs add their messages times their eq mass.
-    /// Same messages and challenges as the dense batch.
-    #[allow(clippy::too_many_arguments)]
-    pub fn produce_bound_live<F, P>(width: usize, m: usize, insts: Vec<ProductInst>, round: usize, bufs: (Vec<u128>, Vec<u128>), fill: F, tr: &mut P, grind: u32, tail: std::ops::Range<usize>) -> crate::protocol::Result<(Self, K)>
-    where
-        F: Fn(usize, &mut [u128]) + Sync,
-        P: ProverTr + ?Sized,
-    {
-        Self::produce_bound_deep_live(width, m, insts, round, bufs, fill, tr, grind, tail, 1).map(|(b, rs)| (b, rs[0]))
-    }
-
-    /// [`ProductBatch::produce_bound_live`] with the tables stored after `depth` bound challenges (1 <= depth < m), at
-    /// 2^(m - depth) positions: a 2^(depth - 1)-th of the memory, for `depth - 1` more `fill` passes. Round 1 as there;
-    /// then each further round before the store takes its messages from `fill`'s rows folded on the fly by the
+    /// [`ProductBatch::produce`] without storing the tables at 2^m positions (m >= 2): the first round's messages come
+    /// from `fill`, the round goes on the transcript (as `prove_rounds` sends it), and the tables are stored after
+    /// `depth` bound challenges (1 <= depth < m), at 2^(m - depth) positions. Fills `depth + 1` times but writes the
+    /// tables once at a 2^depth-th of the size and never reads them at full size: the cheaper trade where memory
+    /// bandwidth bounds the passes and `fill` is lookups. Padding-aware as [`ProductBatch::produce`]. Each further
+    /// round before the store takes its messages from `fill`'s rows folded on the fly by the
     /// challenges so far ([`ProductBatch::stream_pass`], nothing stored); the last pass stores the tables bound to every
     /// challenge with the next round's messages ([`ProductBatch::deep_bound_pass`]). Every message is the one the
     /// stored tables would give (field arithmetic is exact), so the proof bytes do not depend on `depth`. Returns the
     /// batch and the `depth` challenges.
     #[allow(clippy::too_many_arguments)]
-    pub fn produce_bound_deep_live<F, P>(
+    pub fn produce_bound<F, P>(
         width: usize,
         m: usize,
         insts: Vec<ProductInst>,
@@ -303,11 +266,9 @@ impl ProductBatch {
         assert!(m >= 2 && insts.iter().all(|i| i.tau.len() == round + m), "produce_bound: tau length");
         assert!((1..m).contains(&depth), "produce_bound: depth {depth} with {m} variables");
         batch_trace("produce_bound", width, m, &insts);
-        let (mut vals, spare) = bufs;
         let half = width << (m - depth);
-        set_len(&mut vals, half);
         let row = tail_row(width, &tail, &fill);
-        let mut b = ProductBatch { width, vals, cur: 0, len: half, spare, insts, round, msg: None, pending: None, degree: 3, hole: Hole::default(), tail: row };
+        let mut b = Self::new(width, half, bufs, insts, round, row);
         let ni = b.insts.len();
         let tv = b.tail_values();
         // Round 1 from filled scratch rows.
@@ -315,12 +276,8 @@ impl ProductBatch {
             let (rests, insts): (Vec<&[K]>, _) = (b.insts.iter().map(|i| &i.tau[round + 1..]).collect(), &b.insts);
             eq_pass_tail(&rests, 2, 1 << (m - 1), &mut [], 0, b.pass_tail(tail_pairs(&tail, 2), &tv), |j0, _, out| {
                 with_scratch(2 * width * (out.len() / (2 * ni)), |rows| {
-                    let t0 = prof::t();
                     fill(2 * j0, rows);
-                    prof::add(&prof::FILL, t0);
-                    let t0 = prof::t();
                     pair_values(insts, rows, width, out);
-                    prof::add(&prof::PAIR, t0);
                 })
             })
         };
@@ -363,12 +320,11 @@ impl ProductBatch {
         P: ProverTr + ?Sized,
     {
         if cfg!(target_arch = "x86_64") && m >= 2 {
-            let (mut b, r) = Self::produce_bound(width, m, insts, round, bufs, fill, tr, grind)?;
-            let mut rs = vec![r];
+            let (mut b, mut rs) = Self::produce_bound(width, m, insts, round, bufs, fill, tr, grind, 0..0, 1)?;
             rs.extend(b.prove_rounds(tr, grind)?);
             return Ok((b, rs));
         }
-        let mut b = Self::produce(width, m, insts, round, bufs, fill);
+        let mut b = Self::produce(width, m, insts, round, bufs, fill, 0..0);
         let rs = b.prove_rounds(tr, grind)?;
         Ok((b, rs))
     }
@@ -385,9 +341,7 @@ impl ProductBatch {
     {
         assert!(m >= 1 && insts.iter().all(|i| i.tau.len() == round + m), "produce_with: tau length");
         batch_trace("produce_with", width, m, &insts);
-        let (mut vals, spare) = bufs;
-        set_len(&mut vals, width << m);
-        let mut b = ProductBatch { width, vals, cur: 0, len: width << m, spare, insts, round, msg: None, pending: None, degree: 3, hole: Hole::default(), tail: Vec::new() };
+        let mut b = Self::new(width, width << m, bufs, insts, round, Vec::new());
         let rests: Vec<&[K]> = b.insts.iter().map(|i| &i.tau[round + 1..]).collect();
         let q = if streams(width << m) {
             let (tab, ni) = (SharedRows(b.vals.as_mut_ptr()), b.insts.len());
@@ -397,9 +351,7 @@ impl ProductBatch {
                 // SAFETY: as in `produce`.
                 unsafe {
                     streamed(tab.0.add(2 * j0 * width), len, |rows| {
-                        let t0 = prof::t();
                         fill(2 * j0, rows, out);
-                        prof::add(&prof::FILL, t0);
                     })
                 }
             })
@@ -410,67 +362,12 @@ impl ProductBatch {
         b
     }
 
-    /// `produce_with` without storing the tables at 2^m positions (m >= 2), as `produce_bound` is
-    /// `produce`'s: the first round's messages come from `fill` into scratch rows (with the
-    /// caller's components and `finish`), the round goes on the transcript, and a second pass of
-    /// `rows` (the same rows, without the components) stores the tables bound to its challenge
-    /// at 2^(m-1) positions with the second round's messages. The tables take half the memory of
-    /// `produce_with`'s. Returns the batch (first round done) and the first challenge.
+    /// [`ProductBatch::produce_with`] stored after `depth` bound challenges, as [`ProductBatch::produce_bound`] is
+    /// [`ProductBatch::produce`]'s: round 1 from `fill`'s components (into scratch rows, with `finish`), `depth - 1`
+    /// streamed rounds from `rows` (the same rows without the components), the store at 2^(m - depth) positions. Same
+    /// proof bytes for every depth. Returns the batch and the `depth` challenges.
     #[allow(clippy::too_many_arguments)]
     pub fn produce_with_bound<F, G, R, P>(
-        width: usize,
-        m: usize,
-        insts: Vec<ProductInst>,
-        round: usize,
-        bufs: (Vec<u128>, Vec<u128>),
-        comps: usize,
-        fill: F,
-        finish: G,
-        rows: R,
-        tr: &mut P,
-        grind: u32,
-    ) -> crate::protocol::Result<(Self, K)>
-    where
-        F: Fn(usize, &mut [u128], &mut [K]) + Sync,
-        G: Fn(&[K]) -> (K, K),
-        R: Fn(usize, &mut [u128]) + Sync,
-        P: ProverTr + ?Sized,
-    {
-        Self::produce_with_bound_live(width, m, insts, round, bufs, comps, fill, finish, rows, tr, grind, 0..0)
-    }
-
-    /// [`ProductBatch::produce_with_bound`], padding-aware as [`ProductBatch::produce_bound_live`]
-    /// (the tail's components from `fill` at a pair of tail positions).
-    #[allow(clippy::too_many_arguments)]
-    pub fn produce_with_bound_live<F, G, R, P>(
-        width: usize,
-        m: usize,
-        insts: Vec<ProductInst>,
-        round: usize,
-        bufs: (Vec<u128>, Vec<u128>),
-        comps: usize,
-        fill: F,
-        finish: G,
-        rows: R,
-        tr: &mut P,
-        grind: u32,
-        tail: std::ops::Range<usize>,
-    ) -> crate::protocol::Result<(Self, K)>
-    where
-        F: Fn(usize, &mut [u128], &mut [K]) + Sync,
-        G: Fn(&[K]) -> (K, K),
-        R: Fn(usize, &mut [u128]) + Sync,
-        P: ProverTr + ?Sized,
-    {
-        Self::produce_with_bound_deep_live(width, m, insts, round, bufs, comps, fill, finish, rows, tr, grind, tail, 1).map(|(b, rs)| (b, rs[0]))
-    }
-
-    /// [`ProductBatch::produce_with_bound_live`] with the tables stored after `depth` bound challenges, as
-    /// [`ProductBatch::produce_bound_deep_live`] is [`ProductBatch::produce_bound_live`]'s: round 1 from `fill`'s
-    /// components, `depth - 1` streamed rounds from `rows`, the store at 2^(m - depth) positions. Same proof bytes for
-    /// every depth. Returns the batch and the `depth` challenges.
-    #[allow(clippy::too_many_arguments)]
-    pub fn produce_with_bound_deep_live<F, G, R, P>(
         width: usize,
         m: usize,
         insts: Vec<ProductInst>,
@@ -494,11 +391,9 @@ impl ProductBatch {
         assert!(m >= 2 && insts.iter().all(|i| i.tau.len() == round + m), "produce_with_bound: tau length");
         assert!((1..m).contains(&depth), "produce_with_bound: depth {depth} with {m} variables");
         batch_trace("produce_with_bound", width, m, &insts);
-        let (mut vals, spare) = bufs;
         let half = width << (m - depth);
-        set_len(&mut vals, half);
         let row = tail_row(width, &tail, &rows);
-        let mut b = ProductBatch { width, vals, cur: 0, len: half, spare, insts, round, msg: None, pending: None, degree: 3, hole: Hole::default(), tail: row };
+        let mut b = Self::new(width, half, bufs, insts, round, row);
         let ni = b.insts.len();
         // The tail pair's components (both positions the tail row).
         let tc: Vec<K> = if b.tail.is_empty() {
@@ -513,9 +408,7 @@ impl ProductBatch {
             let rests: Vec<&[K]> = b.insts.iter().map(|i| &i.tau[round + 1..]).collect();
             eq_pass_tail(&rests, comps, 1 << (m - 1), &mut [], 0, b.pass_tail(tail_pairs(&tail, 2), &tc), |j0, _, out| {
                 with_scratch(2 * width * (out.len() / (comps * ni)), |scratch| {
-                    let t0 = prof::t();
                     fill(2 * j0, scratch, out);
-                    prof::add(&prof::FILL, t0);
                 })
             })
         };
@@ -528,7 +421,7 @@ impl ProductBatch {
     /// tau are bound in `fill`'s rows, and `rs` (1 <= j < m) more were drawn by the caller, whose rounds (from a
     /// small-value grid, for example) left every instance's claim and eq prefix at `insts`. One storing pass
     /// ([`ProductBatch::deep_bound_pass`]) writes the tables at 2^(m - j) positions bound to `rs`, with the next round's
-    /// messages: the batch is where [`ProductBatch::produce_bound_deep_live`] at depth j would be after its rounds.
+    /// messages: the batch is where [`ProductBatch::produce_bound`] at depth j would be after its rounds.
     #[allow(clippy::too_many_arguments)]
     pub fn produce_bound_after<F>(
         width: usize,
@@ -547,11 +440,9 @@ impl ProductBatch {
         assert!(m >= 2 && insts.iter().all(|i| i.tau.len() == round + m), "produce_bound_after: tau length");
         assert!((1..m).contains(&depth), "produce_bound_after: {depth} challenges with {m} variables");
         batch_trace("produce_bound_after", width, m, &insts);
-        let (mut vals, spare) = bufs;
         let len = width << (m - depth);
-        set_len(&mut vals, len);
         let row = tail_row(width, &tail, &fill);
-        let mut b = ProductBatch { width, vals, cur: 0, len, spare, insts, round: round + depth, msg: None, pending: None, degree: 3, hole: Hole::default(), tail: row };
+        let mut b = Self::new(width, len, bufs, insts, round + depth, row);
         b.msg = Some(b.deep_bound_pass(m, rs, &fill, &tail));
         b
     }
@@ -583,7 +474,7 @@ impl ProductBatch {
         }
     }
 
-    /// The storing pass of the bound producers (`produce_bound*`, `produce_with_bound*`), after `rs` (j >= 1) bound
+    /// The storing pass of the bound producers (`produce_bound`, `produce_with_bound`, `produce_bound_after`), after `rs` (j >= 1) bound
     /// challenges: the tables at 2^(m-j) positions bound to every one of them, from `fill`'s rows at 2^m positions (each
     /// pair of the stored tables from 2^(j+1) filled positions, filled into scratch, folded j times, stored), with the
     /// next round's messages. j = 1 is `produce_bound`'s second pass.
@@ -658,9 +549,7 @@ impl ProductBatch {
             with_scratch(filled_len + filled_len / 2 + 2 * cnt * width, |s| {
                 let (filled, rest) = s.split_at_mut(filled_len);
                 let (tmp, bound) = rest.split_at_mut(filled_len / 2);
-                let t0 = prof::t();
                 fill(per * j0, filled);
-                prof::add(&prof::FILL, t0);
                 fold_chain(filled, tmp, bound, width, rs);
                 pair_values(insts, bound, width, out);
             })
@@ -709,23 +598,15 @@ impl ProductBatch {
                         // SAFETY: the pairs of this call own positions 2 j0 .. of the table.
                         unsafe {
                             streamed(tab.0.add(2 * j0 * w), 2 * w * (out.len() / (2 * ni)), |d| {
-                                let t0 = prof::t();
                                 fold_rows(src, d, 2 * j0, w, r);
-                                prof::add(&prof::FOLD, t0);
-                                let t0 = prof::t();
                                 pair_values(insts, d, w, out);
-                                prof::add(&prof::PAIR, t0);
                             })
                         }
                     })
                 } else {
                     eq_pass_tail(&rests, 2, pairs, dst, 2 * w, tail, |j0, d, out| {
-                        let t0 = prof::t();
                         fold_rows(src, d, 2 * j0, w, r);
-                        prof::add(&prof::FOLD, t0);
-                        let t0 = prof::t();
                         pair_values(insts, d, w, out);
-                        prof::add(&prof::PAIR, t0);
                     })
                 };
                 (self.cur, self.len) = (dst_at, w << m);
@@ -751,12 +632,8 @@ impl ProductBatch {
                         unsafe {
                             let src = std::slice::from_raw_parts(base.0.add(4 * j0 * w), 4 * cnt * w);
                             streamed(base.0.add(2 * j0 * w), 2 * cnt * w, |d| {
-                                let t0 = prof::t();
                                 fold_rows(src, d, 0, w, r);
-                                prof::add(&prof::FOLD, t0);
-                                let t0 = prof::t();
                                 pair_values(insts, d, w, out);
-                                prof::add(&prof::PAIR, t0);
                             })
                         }
                         return;
@@ -823,7 +700,6 @@ impl ProductBatch {
 
     /// Prove every remaining round on the transcript (batched messages), returning the challenges.
     pub fn prove_rounds<P: ProverTr + ?Sized>(&mut self, tr: &mut P, grind: u32) -> crate::protocol::Result<Vec<K>> {
-        prof::dump("produce");
         let mut out = Vec::new();
         while self.vars() > 0 {
             let polys = self.round_polys()?;
@@ -831,7 +707,6 @@ impl ProductBatch {
             self.bind(&polys, ch);
             out.push(ch);
         }
-        prof::dump("rounds");
         Ok(out)
     }
 

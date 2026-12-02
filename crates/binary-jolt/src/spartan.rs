@@ -36,9 +36,6 @@ pub fn f2_row_vars(c: &Circuit) -> usize {
 pub fn f128_row_vars(c: &Circuit) -> usize {
     (c.f128.len().max(2) - 1).ilog2() as usize + 1
 }
-/// The CPU circuit's values (README 5.1); the M table has 4 and 11 (rv64m.md M6).
-pub const F128_ROW_VARS: usize = 5;
-pub const Z_VARS: usize = 10;
 
 /// The F2 rows in groups of at most `kernels::MAX_ROWS` (the small-value kernels hold a group's
 /// row vectors in two words per cycle); the row sums are linear in the row weights, so the group

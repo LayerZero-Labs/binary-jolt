@@ -282,7 +282,7 @@ impl<'a> Prover<'a> {
         // Small tables are filled once and stored whole; large ones (memory bound) through `prove_produced`, which on
         // x86-64 fills twice and stores them already bound to the first challenge. Same proof bytes either way.
         let (mut batch, rs) = if m <= direct_log() {
-            let mut b = ProductBatch::produce(2, m, vec![inst], e, (Vec::new(), Vec::new()), fill);
+            let mut b = ProductBatch::produce(2, m, vec![inst], e, (Vec::new(), Vec::new()), fill, 0..0);
             let rs = b.prove_rounds(tr, G_ROUND)?;
             (b, rs)
         } else {

@@ -1,6 +1,5 @@
 //! Split-eq accumulation over independent blocks or dependency-ordered waves.
 
-use super::prof;
 use crate::eq::eq_table_par;
 use crate::protocol::{zero, K};
 use rayon::prelude::*;
@@ -92,20 +91,12 @@ where
     run_pass(rests, comps, pairs, dst, per_pair, tail, BlockOrder::Independent, fill)
 }
 
-/// `eq_pass` without a table output, its blocks of pairs (the `2^split` pairs sharing one `hi`
+/// [`eq_pass_tail`] without a table output, its blocks of pairs (the `2^split` pairs sharing one `hi`
 /// weight) run in dependency waves: block h only after block h/2 (wave k holds blocks 2^(k-1) ..
 /// 2^k), so a `fill` that writes the outputs of block h where block h/2 read its inputs (an
 /// in-place fold) never overwrites a value before it is read. The sums are exact field sums, so
-/// they equal `eq_pass`'s in any order.
-pub fn eq_pass_waves<F>(rests: &[&[K]], comps: usize, pairs: usize, fill: F) -> Vec<K>
-where
-    F: Fn(usize, &mut [K]) + Sync,
-{
-    eq_pass_waves_tail(rests, comps, pairs, None, fill).0
-}
-
-/// [`eq_pass_waves`] with a constant tail, as [`eq_pass_tail`] is [`eq_pass`]'s.
-pub fn eq_pass_waves_tail<F>(rests: &[&[K]], comps: usize, pairs: usize, tail: Option<PassTail>, fill: F) -> (Vec<K>, std::ops::Range<usize>)
+/// they equal `eq_pass_tail`'s in any order.
+pub(crate) fn eq_pass_waves_tail<F>(rests: &[&[K]], comps: usize, pairs: usize, tail: Option<PassTail>, fill: F) -> (Vec<K>, std::ops::Range<usize>)
 where
     F: Fn(usize, &mut [K]) + Sync,
 {
@@ -169,9 +160,7 @@ where
             let cnt = BLOCK.min(lo_len - lo0);
             let v = &mut values[..cnt * width];
             fill(h * lo_len + lo0, &mut dst_h[lo0 * per_pair..(lo0 + cnt) * per_pair], v);
-            let t0 = prof::t();
             weigh_block(inner, v, &lo, lo0, comps);
-            prof::add(&prof::WEIGH, t0);
             lo0 += cnt;
         }
         for i in 0..ni {

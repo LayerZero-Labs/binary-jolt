@@ -329,16 +329,16 @@ where
     F: Fn(usize, &mut [u128]) + Sync,
 {
     if m >= 2 && (cfg!(target_arch = "x86_64") || !tail.is_empty()) {
-        let (b, r) = crate::sumcheck::ProductBatch::produce_bound_live(width, m, insts, round, bufs, fill, tr, G_ROUND, tail)?;
-        r_pre.push(r);
+        let (b, r) = crate::sumcheck::ProductBatch::produce_bound(width, m, insts, round, bufs, fill, tr, G_ROUND, tail, 1)?;
+        r_pre.extend(r);
         return Ok(b);
     }
-    Ok(crate::sumcheck::ProductBatch::produce_live(width, m, insts, round, bufs, fill, tail))
+    Ok(crate::sumcheck::ProductBatch::produce(width, m, insts, round, bufs, fill, tail))
 }
 
 /// Prove a batch of trees with equal D and n. Returns per-tree Mosaic claims on the bits.
 pub fn prove<P: ProverTr>(tr: &mut P, planes: &Planes, map: &ColumnMap, claims: &[EqAddrClaim]) -> Result<TreeOut> {
-    prove_with_leaves(tr, planes, map, claims, None, None, false, &[])
+    prove_with_leaves(tr, planes, map, claims, None, None, false)
 }
 
 /// A general row weight of a tree's root layer (R6): W(u) = Σ_k s_k eq(p_k, u) + c on u ∈ {0,1}^n,
@@ -397,7 +397,7 @@ impl WeightedAddrClaim {
 /// sumcheck of Σ_u γ W(u) V(0, u) V(1, u) over the n row variables; the layers below are as in
 /// [`prove`].
 pub fn prove_weighted<P: ProverTr>(tr: &mut P, planes: &Planes, map: &ColumnMap, claim: &WeightedAddrClaim) -> Result<TreeOut> {
-    prove_with_leaves(tr, planes, map, &[claim.as_tree_claim()], None, Some(&claim.weight), false, &[])
+    prove_with_leaves(tr, planes, map, &[claim.as_tree_claim()], None, Some(&claim.weight), false)
 }
 
 /// Verify [`prove_weighted`].
@@ -413,7 +413,7 @@ pub fn verify_weighted<V: VerifierTr>(tr: &mut V, map: &ColumnMap, claim: &Weigh
 pub fn prove_at<P: ProverTr>(tr: &mut P, planes: &Planes, map: &ColumnMap, claims: &[EqAddrClaim], addrs: Vec<Vec<u32>>) -> Result<TreeOut> {
     assert_eq!(addrs.len(), claims.len(), "one address vector per tree");
     debug_assert!(addrs.iter().zip(claims).all(|(a, c)| *a == addresses(planes, &c.bits)), "addresses of the claims' bits");
-    prove_with_leaves(tr, planes, map, claims, Some(addrs), None, false, &[])
+    prove_with_leaves(tr, planes, map, claims, Some(addrs), None, false)
 }
 
 /// Prove a batch of trees on the same ordered bit columns whose leaf values are sent once (Jolt, J13.3's
@@ -424,33 +424,12 @@ pub fn prove_shared<P: ProverTr>(tr: &mut P, planes: &Planes, map: &ColumnMap, c
     if claims.iter().any(|c| c.bits != claims[0].bits) {
         return Err(Error::Witness("shared tree leaves need the same bit columns"));
     }
-    prove_with_leaves(tr, planes, map, claims, None, None, true, &[])
-}
-
-/// One more eq point of a tree's root weight: the root layer proves Σ_u (eq(point_0, u) + Σ_k scale_k eq(point_k, u))
-/// V(0, u) V(1, u), each term an instance of its own (`value` the claim at that point) over the tree's tables.
-pub(crate) struct ExtraRoot {
-    pub tree: usize,
-    pub point: Vec<K>,
-    pub scale: K,
-    pub value: K,
-}
-
-/// [`prove_weighted`] for a weight that is a sum of scaled eq terms, the first with scale 1, whose values at the
-/// claim's address function are known (`values[k]` = Σ_u eq(p_k, u) RA_ρ(u)): the root layer runs as one instance per
-/// term over the same tables (split eq, no weight table), proving the same bytes as [`prove_weighted`].
-pub fn prove_weighted_points<P: ProverTr>(tr: &mut P, planes: &Planes, map: &ColumnMap, claim: &WeightedAddrClaim, values: &[K]) -> Result<TreeOut> {
-    let w = &claim.weight;
-    assert!(w.constant == zero() && !w.terms.is_empty() && w.terms[0].1 == one() && values.len() == w.terms.len(), "eq-term root weight");
-    debug_assert_eq!(w.terms.iter().zip(values).fold(zero(), |a, ((_, s), &v)| a + *s * v), claim.value, "term values");
-    let base = EqAddrClaim { bits: claim.bits.clone(), rho: claim.rho.clone(), point: w.terms[0].0.clone(), value: values[0] };
-    let extra: Vec<ExtraRoot> = w.terms[1..].iter().zip(&values[1..]).map(|((p, s), &v)| ExtraRoot { tree: 0, point: p.clone(), scale: *s, value: v }).collect();
-    prove_with_leaves(tr, planes, map, &[base], None, None, false, &extra)
+    prove_with_leaves(tr, planes, map, claims, None, None, true)
 }
 
 /// Prove the layers in lockstep, sending each shared leaf value once.
 #[allow(clippy::too_many_arguments)]
-fn prove_with_leaves<P: ProverTr>(tr: &mut P, planes: &Planes, map: &ColumnMap, claims: &[EqAddrClaim], addrs: Option<Vec<Vec<u32>>>, root: Option<&RootWeight>, shared: bool, extra: &[ExtraRoot]) -> Result<TreeOut> {
+fn prove_with_leaves<P: ProverTr>(tr: &mut P, planes: &Planes, map: &ColumnMap, claims: &[EqAddrClaim], addrs: Option<Vec<Vec<u32>>>, root: Option<&RootWeight>, shared: bool) -> Result<TreeOut> {
     // Lockstep (README 5.9.1): trees of different depths, deepest first; equal depths are one tree group.
     let (dds, n) = check_lockstep(claims)?;
     let dd_log = dds[0];
@@ -475,7 +454,6 @@ fn prove_with_leaves<P: ProverTr>(tr: &mut P, planes: &Planes, map: &ColumnMap, 
     for tl in trees.iter_mut() {
         tl.pairs = Pairs::new(&tl.addr, tl.d);
     }
-    assert!(extra.iter().all(|e| e.tree < trees.len() && e.point.len() == n) && (extra.is_empty() || root.is_none()), "extra root points");
     drop(sp0);
     let mut bufs: (Vec<u128>, Vec<u128>) = (Vec::new(), Vec::new());
     // Large alphabets: cycles grouped by address once, for the i rounds of every layer below the
@@ -531,8 +509,7 @@ fn prove_with_leaves<P: ProverTr>(tr: &mut P, planes: &Planes, map: &ColumnMap, 
         let sp = crate::timing::span("tree.irounds");
         // Eq-weighted address histograms at the layer's cycle point: every i round and, for small
         // alphabets, the first u round are then sums over addresses instead of passes over cycles.
-        // The root layer with extra eq points takes the streamed paths (every path proves the same bytes).
-        let small = trees.iter().all(|tl| tl.small()) && (l != dd_log || extra.is_empty());
+        let small = trees.iter().all(|tl| tl.small());
         let sph = crate::timing::span("tree.ihist");
         // Per tree: the grouped (large) alphabets' histograms from their groups, the others' from address passes (one
         // per run of consecutive trees).
@@ -589,10 +566,6 @@ fn prove_with_leaves<P: ProverTr>(tr: &mut P, planes: &Planes, map: &ColumnMap, 
             .enumerate()
             .map(|(ti, tl)| crate::sumcheck::ProductInst { tau: tl.point[ivars..].to_vec(), coef: gamma[ti], claim: tl.claim, pi: tl.pi, prods: vec![(2 * ti, 2 * ti + 1)], lin: vec![] })
             .collect();
-        // The root layer's extra eq points: one instance each over its tree's tables (after the trees' instances).
-        let extra_now: &[ExtraRoot] = if l == dd_log { extra } else { &[] };
-        insts.extend(extra_now.iter().map(|e| crate::sumcheck::ProductInst { tau: e.point.clone(), coef: gamma[e.tree] * e.scale, claim: e.value, pi: one(), prods: vec![(2 * e.tree, 2 * e.tree + 1)], lin: vec![] }));
-        let ni = insts.len();
         // First u round: from the pair histograms, or streamed from the addresses.
         let q: Vec<K> = match (&hists, small) {
             (Some(h), true) => trees
@@ -618,7 +591,7 @@ fn prove_with_leaves<P: ProverTr>(tr: &mut P, planes: &Planes, map: &ColumnMap, 
                 // L R at address 0 (every cycle without a memory access), per tree.
                 let at0: Vec<K> = vals.iter().map(|v| v.at(0)).map(|(l, r)| l * r).collect();
                 let fill = |j0: usize, _: &mut [u128], out: &mut [K]| {
-                    for (k, row) in out.chunks_exact_mut(2 * ni).enumerate() {
+                    for (k, row) in out.chunks_exact_mut(2 * nt).enumerate() {
                         let j = j0 + k;
                         for (ti, (tl, v)) in trees.iter().zip(&vals).enumerate() {
                             // Equal addresses: one lookup (none at address 0), and the pair's
@@ -638,14 +611,9 @@ fn prove_with_leaves<P: ProverTr>(tr: &mut P, planes: &Planes, map: &ColumnMap, 
                                 row[2 * ti + 1] = (l0 + l1) * (rr0 + rr1);
                             }
                         }
-                        for (e, x) in extra_now.iter().enumerate() {
-                            let (a, b) = (row[2 * x.tree], row[2 * x.tree + 1]);
-                            row[2 * (nt + e)] = a;
-                            row[2 * (nt + e) + 1] = b;
-                        }
                     }
                 };
-                let tv = tail_values(&tail2, 2 * ni, &fill);
+                let tv = tail_values(&tail2, 2 * nt, &fill);
                 crate::sumcheck::eq_pass_tail(&rests, 2, t / 2, &mut [], 0, (!tv.is_empty()).then(|| crate::sumcheck::PassTail { pairs: tail2.clone(), vals: &tv }), fill).0
             }
         };
@@ -658,7 +626,6 @@ fn prove_with_leaves<P: ProverTr>(tr: &mut P, planes: &Planes, map: &ColumnMap, 
         }
         let r0 = prove_round(tr, &total, G_ROUND);
         r_pre.push(r0);
-        debug_assert!(extra_now.is_empty() || !small, "extra root points take the streamed paths");
         for (inst, s) in insts.iter_mut().zip(&polys) {
             inst.claim = poly_eval(s, r0);
             inst.pi *= eq1(inst.tau[0], r0);
@@ -1750,16 +1717,6 @@ fn verify_leaves<V: VerifierTr>(tr: &mut V, map: &ColumnMap, claims: &[EqAddrCla
     Ok(())
 }
 
-/// Honest RA claim value (oracle helper): sum_u eq(point, u) prod_t eq(rho_t, a_t(u)), with the
-/// leaf product taken over 8-bit chunks of the address.
-pub fn ra_value(planes: &Planes, bits: &[usize], rho: &[K], point: &[K]) -> K {
-    let addr = addresses(planes, bits);
-    let eq_u = eq_table_par(point);
-    let ra = RaTables::new(rho);
-    addr.par_iter().zip(eq_u.par_iter()).map(|(&a, &e)| e * ra.at(a)).reduce(zero, |a, b| a + b)
-}
-
-
 // ---------------------------------------------------------------------------------------------
 // the base protocol: merge claims on the same RA function (same bits and rho) at different cycle points into
 // one claim before the trees: one degree-2 sumcheck over u of W(u) RA(u), W = sum_c g_c eq(r_c, u)
@@ -1871,7 +1828,7 @@ pub fn merge_prove<P: ProverTr>(tr: &mut P, planes: &Planes, claims: &[EqAddrCla
             inst.claim = poly_eval(s, r0);
             inst.pi *= eq1(inst.tau[0], r0);
         }
-        let mut batch = crate::sumcheck::ProductBatch::produce_live(
+        let mut batch = crate::sumcheck::ProductBatch::produce(
             1,
             n - 1,
             insts,

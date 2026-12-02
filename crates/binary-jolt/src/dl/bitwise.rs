@@ -318,14 +318,14 @@ fn bitwise_cycles<P: ProverTr + ?Sized>(tr: &mut P, b: &BitwiseRun) -> Result<(V
         }
     };
     let mut rr = vec![r0];
-    // Positions are cycle pairs bound at r0 (32 per tail chunk); `produce_bound_live` gives `produce` +
+    // Positions are cycle pairs bound at r0 (32 per tail chunk); `produce_bound` gives `produce` +
     // `prove_rounds`' bytes (n - 1 >= 2) without the tail's positions.
     let mut batch = if n >= 3 {
-        let (b, r1) = crate::sumcheck::ProductBatch::produce_bound_live(2, n - 1, vec![inst], 1, (Vec::new(), Vec::new()), rows, tr, G_ROUND, cycles.start / 2..cycles.end / 2)?;
-        rr.push(r1);
+        let (b, r1) = crate::sumcheck::ProductBatch::produce_bound(2, n - 1, vec![inst], 1, (Vec::new(), Vec::new()), rows, tr, G_ROUND, cycles.start / 2..cycles.end / 2, 1)?;
+        rr.extend(r1);
         b
     } else {
-        crate::sumcheck::ProductBatch::produce(2, n - 1, vec![inst], 1, (Vec::new(), Vec::new()), rows)
+        crate::sumcheck::ProductBatch::produce(2, n - 1, vec![inst], 1, (Vec::new(), Vec::new()), rows, 0..0)
     };
     rr.extend(batch.prove_rounds(tr, G_ROUND)?);
     let f = batch.finals();
