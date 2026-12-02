@@ -386,12 +386,13 @@ impl MachineJ {
 }
 
 /// An instruction boundary: the machine just completed the instruction at guest coordinate `pc_f` in `rows`
-/// cycles, starting at cycle `first`.
+/// cycles, starting at cycle `first`; the host's advice tape had then been read up to byte `tape_at`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Boundary {
     pub pc_f: u64,
     pub first: usize,
     pub rows: usize,
+    pub tape_at: usize,
 }
 
 /// Where and why a run stops: the unsatisfiable constraint, the instruction's PC (pc_A of its guest row) and the
@@ -519,7 +520,7 @@ pub(super) fn stream_rows<T: FetchTable + ?Sized, R: Regions + ?Sized>(
         // An instruction boundary: the instruction at `inst` took cycles first..n.
         let rows = n - first;
         steps += 1;
-        on_boundary(m, &Boundary { pc_f: inst, first, rows });
+        on_boundary(m, &Boundary { pc_f: inst, first, rows, tape_at: host.tape_at });
         if c.next_pc_f == inst {
             if rows > 1 {
                 return Err(Stop { unsat: Unsat::HaltNotOk { pc_a: CODE_BASE + inst }, pc_a: CODE_BASE + inst, cycle: n - 1 });

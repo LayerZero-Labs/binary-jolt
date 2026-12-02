@@ -20,6 +20,9 @@ pub struct Reference {
     emu: Emulator,
     /// Guest instructions executed, the halting one included.
     pub steps: u64,
+    /// Bytes read from the runtime advice tape: every read is one `VirtualAdviceLoad` cycle of `imm` bytes, including
+    /// a load into x0, whose value is discarded.
+    pub tape_read: usize,
     cycles: Vec<Cycle>,
 }
 
@@ -59,7 +62,7 @@ impl Reference {
             )
         }))
         .map_err(panic_message)?;
-        Ok(Reference { emu, steps: 0, cycles: Vec::new() })
+        Ok(Reference { emu, steps: 0, tape_read: 0, cycles: Vec::new() })
     }
 
     /// The tracer's CPU, for tests that set or read its state directly.
@@ -89,6 +92,14 @@ impl Reference {
         let (emu, cycles) = (&mut self.emu, &mut self.cycles);
         catch_unwind(AssertUnwindSafe(|| emu.tick(Some(cycles)))).map_err(|e| Fault { pc, message: panic_message(e) })?;
         self.steps += 1;
+        self.tape_read += self
+            .cycles
+            .iter()
+            .map(|c| match c {
+                Cycle::VirtualAdviceLoad(c) => c.instruction.operands.imm as usize,
+                _ => 0,
+            })
+            .sum::<usize>();
         Ok(self
             .cycles
             .iter()

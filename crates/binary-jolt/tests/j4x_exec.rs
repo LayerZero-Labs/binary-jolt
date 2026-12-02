@@ -1,6 +1,7 @@
 //! J4x: the Jolt executor (`prover::exec`) against Jolt's tracer at the pin (`jolt_eei::reference`, plan §4.3): on
 //! random RV64IM programs and on inline calls (J4d's templates in the pool), the tracer steps once per Jolt
-//! instruction boundary and the PC, the registers x1..x39 and the stored doublewords must agree at every boundary;
+//! instruction boundary and the PC, the registers x1..x39, the stored doublewords (the set and the values) and the
+//! advice tape cursor must agree at every boundary (`testkit::lockstep`);
 //! the run halts where the tracer does and pads with the stall. Unsatisfiable runs stop with the constraint that
 //! refutes them, at the instruction where the tracer faults (or, for J5.5's by-design cases and J5.6's
 //! normalizations, where the tracer runs on).
@@ -10,7 +11,8 @@ use binary_jolt::zkvm::jolt_eei::reference::{minimal_elf, Reference};
 use binary_jolt::zkvm::jolt_eei::{Device, Fixture};
 use binary_jolt::protocol::TestRng;
 use binary_jolt::zkvm::prover::advice_source::HonestHost;
-use binary_jolt::zkvm::prover::exec::{run, MachineJ, RunJ, Stop, Unsat, CODE_BASE};
+use binary_jolt::zkvm::prover::exec::{pad, run, stream_to_halt, MachineJ, RunJ, Stop, Unsat};
+use binary_jolt::zkvm::prover::testkit::lockstep::Lockstep;
 use binary_jolt::zkvm::prover::testkit::honest::ProgramFx;
 use binary_jolt::zkvm::prover::trace::TraceJ;
 use binary_jolt::zkvm::prover::RAM_START;
@@ -40,25 +42,71 @@ fn lockstep(words: Vec<u32>, t: usize, tape: Vec<u8>) -> RunJ {
 fn lockstep_p(parcels: Vec<u16>, t: usize, tape: Vec<u8>, panic: bool) -> RunJ {
     let provs = providers();
     let fx = ProgramFx::from_parcels(parcels, config(), Device::default(), panic, &provs);
-    let mut reference = tracer(&fx, tape.clone());
+    let reference = tracer(&fx, tape.clone());
     // The host makes VirtualHostIO's advice writes as the tracer does (J12.3).
     let mut host = HonestHost::new(RAM_START, fx.bytes(), tape).with_host_io(fx.layout);
     let mut m = MachineJ::new(0, fx.table.w_pc(), fx.ram());
     let panic_k = Some((fx.layout.panic - fx.layout.io_start()) / 8);
-    let out = run(&mut m, &fx.table, &fx.regions, &mut host, panic_k, t, |mj, bd| {
-        let at = CODE_BASE + bd.pc_f;
-        let stores = reference.step().unwrap_or_else(|f| panic!("the tracer faults at {at:#x}: {f}"));
-        assert_eq!(reference.pc(), CODE_BASE + mj.pc_f, "PC after the instruction at {at:#x}");
-        assert_eq!(reference.registers(), mj.registers(), "registers after the instruction at {at:#x}");
-        for (a, v) in stores {
-            assert_eq!(mj.ram.index(a).map(|k| mj.ram.get(k)), Some(v), "doubleword {a:#x} after the instruction at {at:#x}");
+    let check = Lockstep::new(reference, m.ram.io_start());
+    let mut cycles = Vec::new();
+    let end = stream_to_halt(&mut m, &fx.table, &fx.regions, &mut host, panic_k, t, |mj, bd| {
+        if let Err(e) = check.boundary(mj, bd) {
+            panic!("the executor and the tracer disagree: {e:?}");
         }
+    }, |c| {
+        check.record(&c);
+        cycles.push(c);
     })
     .unwrap_or_else(|u| panic!("kind-1 run unsatisfiable: {u:?}"));
+    let mut out = RunJ { cycles, halt_cycle: end.halt_cycle, steps: end.steps };
+    pad(&mut m, &fx.table, &fx.regions, &mut host, &mut out, t).unwrap_or_else(|u| panic!("padding: {u:?}"));
+    let mut reference = check.into_tracer();
     assert!(reference.halted(), "the tracer halts where kind 1 does");
     assert_eq!(reference.steps, out.steps);
     assert_eq!(reference.take_advice_tape(), host.tape, "the advice tape");
     out
+}
+
+/// The first lockstep mismatch of a short program when the executor side is perturbed: `extra_store` records one
+/// forged store in the executor's cycles of the first instruction, `cursor_ahead` starts the host's tape cursor one
+/// byte ahead of the tracer's.
+fn first_mismatch(extra_store: bool, cursor_ahead: bool) -> Option<binary_jolt::zkvm::prover::testkit::lockstep::Mismatch> {
+    let adv = |f7: u32, rd: u32| 0x5b | rd << 7 | f7 << 25;
+    let body = [adv(3, 0), adv(3, 7)];
+    let tape: Vec<u8> = (0..32u8).collect();
+    let provs = providers();
+    let fx = ProgramFx::new(program(&body), config(), Device::default(), false, &provs);
+    let mut host = HonestHost::new(RAM_START, fx.bytes(), tape.clone()).with_host_io(fx.layout);
+    host.tape_at = cursor_ahead as usize;
+    let mut m = MachineJ::new(0, fx.table.w_pc(), fx.ram());
+    let io_start = m.ram.io_start();
+    let check = Lockstep::new(tracer(&fx, tape), io_start);
+    let forged = std::cell::Cell::new(extra_store);
+    let first = std::cell::RefCell::new(None);
+    let _ = stream_to_halt(&mut m, &fx.table, &fx.regions, &mut host, None, 1 << 10, |mj, bd| {
+        if first.borrow().is_none() {
+            *first.borrow_mut() = check.boundary(mj, bd).err();
+        }
+    }, |c| {
+        check.record(&c);
+        if forged.replace(false) {
+            let k = (RAM_START + 0x800 - io_start) / 8;
+            check.record(&binary_jolt::zkvm::prover::exec::CycleJ { memory_access: true, store: true, ramaddr: k, ..c });
+        }
+    });
+    first.into_inner()
+}
+
+#[test]
+fn the_lockstep_check_catches_an_extra_store_and_a_moved_tape_cursor() {
+    use binary_jolt::zkvm::prover::testkit::lockstep::Mismatch;
+    assert_eq!(first_mismatch(false, false), None, "the honest run agrees, including the load into x0");
+    let field = |m: Option<Mismatch>| match m {
+        Some(Mismatch::Divergence(d)) => d.field,
+        other => panic!("expected a divergence, got {other:?}"),
+    };
+    assert_eq!(field(first_mismatch(true, false)), "stored addresses", "a store only the executor made");
+    assert_eq!(field(first_mismatch(false, true)), "advice tape cursor", "a tape cursor the registers do not show");
 }
 
 #[test]

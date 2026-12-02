@@ -144,6 +144,8 @@ pub fn rng(seed: u64) -> TestRng {
     TestRng(seed)
 }
 
+pub mod lockstep;
+
 /// Jolt programs for the executor and its differential against Jolt's tracer. A program is a list of 32-bit words at
 /// `RAM_START` (the text).
 pub mod honest {
