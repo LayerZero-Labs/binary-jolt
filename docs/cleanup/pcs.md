@@ -50,8 +50,14 @@ All commits on `cleanup/pcs`; every gate run from `crates/binary-jolt`.
    backend's smallest certified trace layout (one test, parameterized by backend). Plan-ID references (J1, J1b, J7,
    J7w, J7f) and links to deleted design docs removed from module docs. `tests/pcs_seam.rs` clippy fixes.
 
-Gates: see the final section of the agent report (digests and test results); no proof byte can change from these
-commits (no transcript, encoding or kernel code was edited; only moves, visibility, test code and docs).
+Gates (head of the branch, Apple Silicon, `RAYON_NUM_THREADS=8`, build-fast): bins and all test targets build with
+no warnings; clippy clean on the touched files (pre-existing: `channel.rs` "items after a test module").
+`--lib pcs::hash`: 31 passed, 1 ignored (423 s); `--lib pcs:: --skip pcs::hash`: 15 passed, 5 ignored (503 s,
+including the new suite run, robustness and the select end-to-end test); `--test pcs_seam`, `--test
+grouped_uncertified`: pass. Proof digests equal BASELINE.md for all four: whir `0f5fb820…0788` (246,403 B), flock
+`b643ec9a…e4df` (300,977 B), akita `5c1c0d2c…22b1` (164,221 B), frontend_bench `b8f2b7de…f409` (73,239 B). No hot-path
+code was edited (moves, visibility, key assembly, test code, docs), so timings were not compared beyond the single
+reps above, which were taken while other agents were building (noisy).
 
 ## 4. Proposed, not done
 
