@@ -172,6 +172,8 @@ impl Add for Poly256 {
     }
 }
 
+// Characteristic 2: subtraction is addition.
+#[allow(clippy::suspicious_arithmetic_impl)]
 impl Sub for Poly256 {
     type Output = Self;
     #[inline]
@@ -539,6 +541,8 @@ impl Add for PackedPoly256 {
     }
 }
 
+// Characteristic 2: subtraction is addition.
+#[allow(clippy::suspicious_arithmetic_impl)]
 impl Sub for PackedPoly256 {
     type Output = Self;
     #[inline]
@@ -604,6 +608,7 @@ macro_rules! packed_add_sub {
                 self + Self::from(rhs)
             }
         }
+        #[allow(clippy::suspicious_arithmetic_impl)]
         impl Sub<$t> for PackedPoly256 {
             type Output = Self;
             #[inline]

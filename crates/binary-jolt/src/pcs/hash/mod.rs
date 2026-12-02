@@ -1,8 +1,7 @@
-//! Hash-based PCS backends behind [`super::Pcs`] (J7). Each lives in its own module behind its own feature, and every
+//! Hash-based PCS backends behind [`super::Pcs`]. Each lives in its own module behind its own feature, and every
 //! one runs on binary-jolt's transcript through [`super::channel`].
 //!
-//! - [`whir`] (feature `pcs-whir`): binary WHIR, Plonky3's additive-domain WHIR with the deferred bit ring switch
-//!   (J7w).
+//! - [`whir`] (feature `pcs-whir`): binary WHIR, Plonky3's additive-domain WHIR with the deferred bit ring switch.
 
 #[cfg(feature = "pcs-whir")]
 pub mod whir;
