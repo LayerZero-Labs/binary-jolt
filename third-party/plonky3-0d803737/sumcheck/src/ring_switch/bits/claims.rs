@@ -82,6 +82,7 @@ use p3_binary_field::{BitCoordinates, TowerLevel};
 use p3_challenger::fs::TranscriptField;
 use p3_challenger::{FieldChallenger, GrindingChallenger};
 use p3_field::{ExtensionField, Field};
+use p3_maybe_rayon::prelude::*;
 use p3_multilinear_util::point::Point;
 use p3_multilinear_util::poly::Poly;
 use serde::{Deserialize, Serialize};
@@ -559,15 +560,31 @@ where
                 None => computed.next().expect("one computed bank set per claim the caller does not hold"),
             })
             .collect::<Vec<_>>();
+        // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): each claim's element is
+        // `SuffixTensors::total`'s sum of its banks, each scaled by `eq(tail, b)`, formed here as a parallel sum (each
+        // split adds its scaled banks into its own tensor, the splits are added in any order: the same element), the
+        // claims in parallel.
         let claims = self
             .reductions
-            .iter()
-            .zip(&banks)
+            .par_iter()
+            .zip(banks.par_iter())
             .map(|(reduction, banks)| {
                 let tail = &reduction.high()[num_variables - depth..];
-                let split = SuffixTensors::new(banks.clone()).expect("a power of two banks");
+                assert!(banks.len().is_power_of_two() && banks.len() == 1 << tail.len(), "one bank per tail value");
+                let weights = Poly::new_from_point(tail, EF::ONE);
+                let tensor = banks.par_iter().zip(weights.as_slice().par_iter()).par_fold_reduce(
+                    BitTensor::zero,
+                    |mut total, (bank, &weight)| {
+                        total.add_scaled_columns(bank, weight);
+                        total
+                    },
+                    |mut total, part| {
+                        total += part;
+                        total
+                    },
+                );
                 ClaimElements {
-                    tensor: split.total(tail),
+                    tensor,
                     successor: None,
                 }
             })

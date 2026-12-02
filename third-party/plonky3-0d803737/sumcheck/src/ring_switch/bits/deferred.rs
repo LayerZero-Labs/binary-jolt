@@ -14,6 +14,7 @@ use alloc::vec::Vec;
 use p3_binary_field::{BitCoordinates, TowerLevel};
 use p3_field::{ExtensionField, Field};
 use p3_multilinear_util::point::Point;
+use p3_maybe_rayon::prelude::*;
 use p3_multilinear_util::poly::Poly;
 use serde::{Deserialize, Serialize};
 
@@ -80,16 +81,23 @@ where
         // Bank `b` sits at `reverse(b)`, so binding the index from its top binds the last coordinate first.
         let mut factors = EF::zero_vec(banks.len() * slots);
         let mut generators = EF::zero_vec(banks.len() * slots);
-        for (b, (bank, &weight)) in banks.iter().zip(tail.as_slice()).enumerate() {
-            let position = reverse_bits(b, depth) * slots;
-            for coordinate in 0..dimension {
-                let mut basis = Coefficients::<EF>::zero();
-                basis.set(coordinate);
-                factors[position + coordinate] = EF::from(bank.rows()[coordinate]);
-                generators[position + coordinate] = scale * sums.sum(weight * basis.element());
-            }
-        }
-        let sum = factors.iter().zip(&generators).map(|(&f, &g)| f * g).sum();
+        // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): the banks in parallel (each fills its own slots,
+        // `reverse` being its own inverse), and the sum as a parallel field sum; the same entries and the same sum.
+        factors
+            .par_chunks_mut(slots)
+            .zip(generators.par_chunks_mut(slots))
+            .enumerate()
+            .for_each(|(position, (factors, generators))| {
+                let b = reverse_bits(position, depth);
+                let (bank, weight) = (&banks[b], tail.as_slice()[b]);
+                for coordinate in 0..dimension {
+                    let mut basis = Coefficients::<EF>::zero();
+                    basis.set(coordinate);
+                    factors[coordinate] = EF::from(bank.rows()[coordinate]);
+                    generators[coordinate] = scale * sums.sum(weight * basis.element());
+                }
+            });
+        let sum = factors.par_iter().zip(&generators).map(|(&f, &g)| f * g).sum();
         let poly = ProductPolynomial::<EF, EF>::new_unpacked(
             VariableOrder::Prefix,
             Poly::new(factors),
@@ -140,10 +148,11 @@ where
         weights: &[EF],
         sum: EF,
     ) -> Self {
+        // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): the claims' heads in parallel.
         let heads = batches
-            .into_iter()
-            .zip(banks)
-            .zip(weights)
+            .into_par_iter()
+            .zip(banks.par_iter())
+            .zip(weights.par_iter())
             .map(|((batch, banks), &weight)| ClaimHead::new(batch, banks, weight))
             .collect();
         Self { heads, sum }
@@ -160,22 +169,42 @@ where
     }
 
     fn round(&mut self, challenges: &[EF]) -> (EF, EF) {
-        let mut total = (EF::ZERO, EF::ZERO);
-        for head in &mut self.heads {
-            head.catch_up(challenges);
-            head.message = head.prover.measure_round();
-            total.0 += head.message.0;
-            total.1 += head.message.1;
-        }
-        total
+        // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): the heads in parallel; the total is a field sum,
+        // the same in any order.
+        self.heads.par_iter_mut().par_fold_reduce(
+            || (EF::ZERO, EF::ZERO),
+            |sum, head| {
+                head.catch_up(challenges);
+                head.message = head.prover.measure_round();
+                (sum.0 + head.message.0, sum.1 + head.message.1)
+            },
+            |a, b| (a.0 + b.0, a.1 + b.1),
+        )
     }
 
     fn into_folded(self, challenges: &[EF]) -> Poly<EF> {
+        // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): every claim's table in one parallel pass
+        // (`weights_from_generators_sum`), bit for bit the per-claim tables summed below, which stay the fallback.
+        let mut heads = self.heads;
+        let images: Vec<Poly<EF>> = heads
+            .par_iter_mut()
+            .map(|head| {
+                head.catch_up(challenges);
+                head.prover.weights()
+            })
+            .collect();
+        let parts: Vec<_> = heads
+            .iter()
+            .zip(&images)
+            .map(|(head, images)| (&head.batch, &head.head, images.as_slice()))
+            .collect();
+        if let Some(table) = BitRingSwitchBatch::weights_from_generators_sum(&parts) {
+            return table;
+        }
+        drop(parts);
         let mut folded: Option<Poly<EF>> = None;
-        for mut head in self.heads {
-            head.catch_up(challenges);
+        for (head, images) in heads.into_iter().zip(images) {
             // Every bank coordinate is bound, so one image per coordinate is left.
-            let images = head.prover.weights();
             let weights = head
                 .batch
                 .weights_from_generators::<EF>(&head.head, images.as_slice());

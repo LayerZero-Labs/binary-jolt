@@ -193,6 +193,14 @@ fn w_i1_the_closing_weight_fails_closed() {
     oracles::closing_weight_refuses_a_point_of_another_length();
 }
 
+/// The deferred ring switch's suffix banks, as the prover computes them (`p3-sumcheck`'s bank pass, the bit-block path
+/// where the target has GFNI, AVX-512BW and VBMI), are the dense sums: the opening's transcript is the one with the banks
+/// held, at sizes from below one group of rows to several outer blocks of the factored table.
+#[test]
+fn the_deferred_suffix_banks_are_the_dense_sums() {
+    oracles::computed_suffix_banks_are_the_dense_sums();
+}
+
 /// Robustness: an observe-run message is refused above `MAX_RUN_ITEMS` items, before it is expanded into the tape (a
 /// malformed opening could otherwise make the verifier hold many copies of a message of any length), and every message
 /// of an honest opening stays far below the cap, at this size and, by the claims' setup growing 8 words per carrier

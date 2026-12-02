@@ -1,3 +1,4 @@
+// Modified by LayerZero Labs in 2026 (from Plonky3); see third-party/plonky3-0d803737/MODIFICATIONS.md.
 //! Ring switching at a bit alphabet.
 //!
 //! The reduction beside this one is generic over a field and an extension.
@@ -78,6 +79,32 @@ mod products;
 pub mod reduction;
 pub mod tensor;
 pub mod transcript;
+// BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): the suffix banks over 64-bit words as bit-block
+// products, on a target with `8 x 8` bit-matrix multiplication, wide registers and byte permutes.
+#[cfg(all(
+    target_arch = "x86_64",
+    target_feature = "gfni",
+    target_feature = "avx512f",
+    target_feature = "avx512bw",
+    target_feature = "avx512vbmi"
+))]
+mod wide;
+
+/// BINARY-JOLT FORK (test support, prover-only; `local-prover.diff`): how many bank passes in this process have
+/// returned the bit-block kernel's banks, and how many have run the sweep, as `(kernel, sweep)`, counted where
+/// `BitRingSwitch::suffix_bank_tensors_many` returns each path's banks, so a test can tell which path an opening took.
+/// The kernel count is always 0 on a build without the kernel. A pass with no claim to compute counts on neither.
+#[doc(hidden)]
+pub fn bank_passes() -> (usize, usize) {
+    use core::sync::atomic::Ordering::Relaxed;
+    (KERNEL_BANK_PASSES.load(Relaxed), SWEEP_BANK_PASSES.load(Relaxed))
+}
+
+/// The kernel count behind [`bank_passes`].
+static KERNEL_BANK_PASSES: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+
+/// The sweep count behind [`bank_passes`].
+static SWEEP_BANK_PASSES: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
 
 pub use basis::Coefficients;
 pub use claims::{BitRingSwitchClaims, BitRingSwitchClaimsProof, ClaimElements};
