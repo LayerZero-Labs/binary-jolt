@@ -4,7 +4,7 @@ use crate::bitz;
 use crate::pow::ParGrind;
 use crate::circuit::Circuit;
 use crate::eq::{eq_eval, eq_table, ByteTables};
-use crate::fpcheck::{self, design_a::DesignA, Labeled};
+use crate::fpcheck::{self, Labeled};
 use crate::protocol::*;
 use crate::rom::MOp;
 use crate::witness::{transpose64, Planes};
@@ -136,12 +136,11 @@ pub fn mul_prove_words<P: ParGrind + Labeled>(tr: &mut P, words: [&[u64]; 4], p:
 /// word values at BitZ's point, sent): BitZ's output claim and the values. Shared by the single table (M9′) and the
 /// pair table (M16).
 fn product_core_prove<P: ParGrind + Labeled>(tr: &mut P, words: [&[u64]; 4], p: &bitz::Params) -> Result<(bitz::BitClaim, [K; 4])> {
-    let sys = DesignA::new();
     let claims = {
         let _s = crate::timing::span("mul.fpcheck");
-        fpcheck::prove(tr, &sys, &fpcheck::design_a::Words { a: words[0], b: words[1], lo: words[2], hi: words[3] })?
+        fpcheck::prove(tr, &fpcheck::design_a::Words { a: words[0], b: words[1], lo: words[2], hi: words[3] })?
     };
-    let bc = fpcheck::combine_prove(tr, &sys, &claims);
+    let bc = fpcheck::combine_prove(tr, &claims);
     let (out, times) = {
         let _s = crate::timing::span("mul.bitz");
         let claim = bitz::words::bit_claim(&bc, p.t);
@@ -158,9 +157,8 @@ fn product_core_prove<P: ParGrind + Labeled>(tr: &mut P, words: [&[u64]; 4], p: 
 
 /// Verifier of [`product_core_prove`] on 2^l rows: BitZ's output claim and the checked word values.
 fn product_core_verify<V: VerifierTr + Labeled>(tr: &mut V, l: usize, p: &bitz::Params) -> Result<(bitz::BitClaim, Vec<K>)> {
-    let sys = DesignA::new();
-    let claims = fpcheck::verify(tr, &sys, l)?;
-    let bc = fpcheck::combine_verify(tr, &sys, &claims)?;
+    let claims = fpcheck::verify(tr, l)?;
+    let bc = fpcheck::combine_verify(tr, &claims)?;
     let out = bitz::verify(tr, p, &bitz::words::bit_claim(&bc, p.t))?;
     let values = tr.recv(4)?;
     split_check(&out, &values)?;

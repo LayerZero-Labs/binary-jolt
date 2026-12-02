@@ -8,8 +8,8 @@
 //!
 //! Prints one `fpcheck_bench ...` line with the prover and verifier times (every rep, min, median),
 //! the proof bytes and digest, and the peak RSS. BINARY_JOLT_TIMING=1 prints the prover's spans.
-use binary_jolt::fpcheck::design_a::{DesignA, Words};
-use binary_jolt::fpcheck::{self, combine_prove, combine_verify, prove, verify, System};
+use binary_jolt::fpcheck::design_a::{Words, DEGREE, INPUTS};
+use binary_jolt::fpcheck::{self, combine_prove, combine_verify, prove, verify};
 use binary_jolt::protocol::jt;
 use binary_jolt::timing::resident_bytes;
 use rayon::prelude::*;
@@ -46,22 +46,22 @@ struct Report {
     digest: String,
 }
 
-fn bench<S: System>(sys: &S, w: &S::Witness<'_>, reps: usize) -> Report {
-    let log_n = sys.log_len(w);
+fn bench(w: &Words<'_>, reps: usize) -> Report {
+    let log_n = w.log_len();
     let statement = b"fpcheck-bench";
     let mut r = Report { prove_ms: Vec::new(), verify_ms: Vec::new(), bytes: 0, digest: String::new() };
     // One untimed warm-up proof (page faults of the first tables, rayon pool start).
     for rep in 0..=reps {
         let mut p = jt::prover(statement);
         let t = Instant::now();
-        let claims = prove(&mut p, sys, w).expect("prove");
-        let bc = combine_prove(&mut p, sys, &claims);
+        let claims = prove(&mut p, w).expect("prove");
+        let bc = combine_prove(&mut p, &claims);
         let tp = t.elapsed().as_secs_f64() * 1e3;
         let narg = p.narg().to_vec();
         let t = Instant::now();
         let mut v = jt::verifier(statement, &narg);
-        let vc = verify(&mut v, sys, log_n).expect("verify");
-        let vbc = combine_verify(&mut v, sys, &vc).expect("combine");
+        let vc = verify(&mut v, log_n).expect("verify");
+        let vbc = combine_verify(&mut v, &vc).expect("combine");
         v.finish().expect("eof");
         let tv = t.elapsed().as_secs_f64() * 1e3;
         assert_eq!(vc, claims);
@@ -129,11 +129,10 @@ fn main() {
             (p as u64, (p >> 64) as u64)
         })
         .unzip();
-    let sys = DesignA::new();
     let w = Words { a: &a, b: &b, lo: &lo, hi: &hi };
     eprintln!("witness {:.0} ms", t.elapsed().as_secs_f64() * 1e3);
-    let report = bench(&sys, &w, reps);
-    let (inputs, degree) = (sys.inputs().len(), sys.degree());
+    let report = bench(&w, reps);
+    let (inputs, degree) = (INPUTS, DEGREE);
     let (pmin, pmed) = stats(&report.prove_ms);
     let (vmin, vmed) = stats(&report.verify_ms);
     let fmt = |v: &[f64]| v.iter().map(|x| format!("{x:.2}")).collect::<Vec<_>>().join(",");

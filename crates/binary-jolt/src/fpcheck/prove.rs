@@ -23,7 +23,8 @@
 //! other witness its proof is rejected like any proof of a false statement.
 
 use super::field::{self, eq1, eq_table, fp_u, inv, one, zero, Acc, Fp, FpProver};
-use super::{header, Claims, Labeled, System};
+use super::design_a::{self as da, Words, CONSTRAINTS, DEGREE as D, INPUTS as M};
+use super::{header, Claims, Labeled};
 use crate::protocol::{Error, ProverTr, Result};
 use crate::timing::span;
 use rayon::prelude::*;
@@ -55,44 +56,26 @@ enum Kind {
     Wide,
 }
 
-fn kinds<S: System>(sys: &S) -> Vec<Kind> {
-    sys.inputs()
-        .iter()
-        .map(|input| {
-            assert!(input.terms.iter().all(|t| !t.negative), "fpcheck inputs are nonnegative integer forms");
-            let top = input.terms.iter().map(|t| t.log2).max().unwrap_or(0);
-            if input.terms.len() == 1 && top == 0 {
-                Kind::Bit
-            } else if top < 64 && input.terms.len() <= 64 {
-                Kind::Word
-            } else {
-                Kind::Wide
-            }
-        })
-        .collect()
-}
+/// The kinds of design A's inputs A, B, L, a₀, b₀, lo₀.
+const KINDS: [Kind; M] = [Kind::Word, Kind::Word, Kind::Wide, Kind::Bit, Kind::Bit, Kind::Bit];
 
-/// Prove that `sys` vanishes on every row of `w`.
-pub fn prove<S, T>(tr: &mut T, sys: &S, w: &S::Witness<'_>) -> Result<Claims>
+/// Prove that design A vanishes on every row of `w`.
+pub fn prove<T>(tr: &mut T, w: &Words<'_>) -> Result<Claims>
 where
-    S: System,
     T: ProverTr + Labeled + ?Sized,
 {
     let _sp = span("fpcheck.prove");
-    let l = sys.log_len(w);
+    let l = w.log_len();
     assert!(l >= 1, "fpcheck needs at least two rows");
-    let m = sys.inputs().len();
-    let d = sys.degree();
-    let nc = sys.num_constraints();
-    assert!(d >= 1 && nc >= 1 && m >= 1);
-    tr.label(&header(&sys.label(), l));
+    let (m, d, nc) = (M, D, CONSTRAINTS);
+    tr.label(&header(l));
     tr.grind(g_tau(l, nc));
     let ch = tr.challenges_fp(nc - 1 + l);
     let mut beta = vec![one()];
     beta.extend_from_slice(&ch[..nc - 1]);
     let tau = ch[nc - 1..].to_vec();
 
-    let eng = Engine { sys, w, m, d, beta, kinds: kinds(sys) };
+    let eng = Engine { w, beta };
     let s = SMALL_ROUNDS.min(l);
     let lag = lagrange(d);
     let g = g_round(d);
@@ -206,20 +189,16 @@ struct Scratch {
     accs: Vec<Acc>,
 }
 
-struct Engine<'a, 'w, S: System> {
-    sys: &'a S,
-    w: &'a S::Witness<'w>,
-    m: usize,
-    d: usize,
+struct Engine<'a, 'w> {
+    w: &'a Words<'w>,
     beta: Vec<Fp>,
-    kinds: Vec<Kind>,
 }
 
 type Out<'o> = Option<&'o mut [MaybeUninit<Fp>]>;
 
-impl<'a, 'w, S: System> Engine<'a, 'w, S> {
+impl Engine<'_, '_> {
     fn scratch(&self) -> Scratch {
-        Scratch { grp: vec![zero(); 2 * self.m], ints: vec![0; 4 * self.m], accs: vec![Acc::default(); 2 * self.m] }
+        Scratch { grp: vec![zero(); 2 * M], ints: vec![0; 4 * M], accs: vec![Acc::default(); 2 * M] }
     }
 
     /// The round sum over 2^|tau_rest| pairs. `pair(scratch, y)` leaves pair y's two bound rows in
@@ -229,7 +208,7 @@ impl<'a, 'w, S: System> Engine<'a, 'w, S> {
     where
         F: Fn(&mut Scratch, usize) + Sync,
     {
-        let (m, d) = (self.m, self.d);
+        let (m, d) = (M, D);
         let lr = tau_rest.len();
         let h = lr / 2;
         let threads = rayon::current_num_threads().max(1);
@@ -259,10 +238,10 @@ impl<'a, 'w, S: System> Engine<'a, 'w, S> {
     where
         F: Fn(&mut Scratch, usize) + Sync,
     {
-        let m = self.m;
+        let m = M;
         let mut sc = self.scratch();
         let mut sink = Sink::new(self, skip0);
-        let mut outer = vec![Acc::default(); self.d];
+        let mut outer = vec![Acc::default(); D];
         let b0 = task * geo.per_task;
         for b in b0..(b0 + geo.per_task).min(geo.nblocks) {
             for (lo, &e) in geo.e_lo.iter().enumerate() {
@@ -286,7 +265,7 @@ impl<'a, 'w, S: System> Engine<'a, 'w, S> {
     /// acc[k] += w·ints[k] for every input, by kind.
     #[inline(always)]
     fn accumulate(&self, acc: &mut [Acc], ints: &[u128], w: Fp) {
-        for ((a, &v), &kind) in acc.iter_mut().zip(ints).zip(&self.kinds) {
+        for ((a, &v), &kind) in acc.iter_mut().zip(ints).zip(&KINDS) {
             match kind {
                 Kind::Bit => a.add_bit(w, v as u64),
                 Kind::Word => a.fmadd_u64(w, v as u64),
@@ -297,7 +276,7 @@ impl<'a, 'w, S: System> Engine<'a, 'w, S> {
 
     /// A small round (v < s) or the materializing round (v = s, `out` = the first table).
     fn small_round(&self, v: usize, r: &[Fp], tau_rest: &[Fp], out: Out<'_>) -> Vec<Fp> {
-        let m = self.m;
+        let m = M;
         let g = 1usize << (v + 1);
         let half = g / 2;
         let weights = if v >= 2 { eq_table(&r[..v]) } else { Vec::new() };
@@ -308,7 +287,7 @@ impl<'a, 'w, S: System> Engine<'a, 'w, S> {
             let Scratch { grp, ints, accs } = sc;
             if v == 0 {
                 for (i, row) in grp.chunks_exact_mut(m).enumerate() {
-                    self.sys.load(self.w, base + i, &mut ints[..m]);
+                    da::load(self.w, base + i, &mut ints[..m]);
                     for (o, &x) in row.iter_mut().zip(ints.iter()) {
                         *o = fp_u(x);
                     }
@@ -316,18 +295,18 @@ impl<'a, 'w, S: System> Engine<'a, 'w, S> {
             } else if v == 1 {
                 // Bind the two row pairs with r_0 straight from the integers.
                 for i in 0..4 {
-                    self.sys.load(self.w, base + i, &mut ints[i * m..(i + 1) * m]);
+                    da::load(self.w, base + i, &mut ints[i * m..(i + 1) * m]);
                 }
                 for side in 0..2 {
                     let (a, b) = (&ints[2 * side * m..(2 * side + 1) * m], &ints[(2 * side + 1) * m..(2 * side + 2) * m]);
                     for k in 0..m {
-                        grp[side * m + k] = bind_int(self.kinds[k], a[k], b[k], r[0], &bit_table);
+                        grp[side * m + k] = bind_int(KINDS[k], a[k], b[k], r[0], &bit_table);
                     }
                 }
             } else {
                 accs.iter_mut().for_each(|a| *a = Acc::default());
                 for i in 0..g {
-                    self.sys.load(self.w, base + i, &mut ints[..m]);
+                    da::load(self.w, base + i, &mut ints[..m]);
                     let (side, x) = (i / half, i % half);
                     self.accumulate(&mut accs[side * m..(side + 1) * m], &ints[..m], weights[x]);
                 }
@@ -340,7 +319,7 @@ impl<'a, 'w, S: System> Engine<'a, 'w, S> {
 
     /// A table round (v > s): bind `src` with r_{v−1} into `dst` and evaluate.
     fn table_round(&self, rp: Fp, src: &[Fp], tau_rest: &[Fp], dst: &mut [MaybeUninit<Fp>]) -> Vec<Fp> {
-        let m = self.m;
+        let m = M;
         self.round_sum(tau_rest, Some(dst), false, |sc, y| {
             let a = &src[4 * y * m..(4 * y + 4) * m];
             let (lo, hi) = sc.grp.split_at_mut(m);
@@ -353,11 +332,11 @@ impl<'a, 'w, S: System> Engine<'a, 'w, S> {
 
     /// in~(r) straight from the rows (when every round was a small round).
     fn fold_all(&self, r: &[Fp]) -> Vec<Fp> {
-        let (m, n) = (self.m, 1usize << r.len());
+        let (m, n) = (M, 1usize << r.len());
         let mut t = vec![zero(); n * m];
         let mut ints = vec![0u128; m];
         for j in 0..n {
-            self.sys.load(self.w, j, &mut ints);
+            da::load(self.w, j, &mut ints);
             for (o, &x) in t[j * m..(j + 1) * m].iter_mut().zip(&ints) {
                 *o = fp_u(x);
             }
@@ -379,27 +358,27 @@ struct Geo {
 }
 
 /// A task's per-block sums Σ_pairs e·C(x_t) at the round's points t = 0, 2..d.
-struct Sink<'e, 'a, 'w, S: System> {
-    eng: &'e Engine<'a, 'w, S>,
+struct Sink<'e, 'a, 'w> {
+    eng: &'e Engine<'a, 'w>,
     skip0: bool,
     dx: Vec<Fp>,
     xt: Vec<Fp>,
     acc: Vec<Acc>,
 }
 
-impl<'e, 'a, 'w, S: System> Sink<'e, 'a, 'w, S> {
-    fn new(eng: &'e Engine<'a, 'w, S>, skip0: bool) -> Self {
-        Sink { eng, skip0, dx: vec![zero(); eng.m], xt: vec![zero(); eng.m], acc: vec![Acc::default(); eng.d] }
+impl<'e, 'a, 'w> Sink<'e, 'a, 'w> {
+    fn new(eng: &'e Engine<'a, 'w>, skip0: bool) -> Self {
+        Sink { eng, skip0, dx: vec![zero(); M], xt: vec![zero(); M], acc: vec![Acc::default(); D] }
     }
 
     /// One pair x = [x0 | x1] (its rows at X = 0 and 1) with E_lo weight e: acc[0] += e·C(x0)
     /// (unless `skip0`), acc[t−1] += e·C(x0 + t·(x1 − x0)) for t = 2..d.
     #[inline(always)]
     fn push(&mut self, x: &[Fp], e: Fp) {
-        let (m, d, sys, beta) = (self.eng.m, self.eng.d, self.eng.sys, &self.eng.beta);
+        let (m, d, beta) = (M, D, &self.eng.beta);
         let (x0, x1) = (&x[..m], &x[m..2 * m]);
         if !self.skip0 {
-            self.acc[0].fmadd(e, sys.eval(x0, beta));
+            self.acc[0].fmadd(e, da::eval(x0, beta));
         }
         if d < 2 {
             return;
@@ -409,12 +388,12 @@ impl<'e, 'a, 'w, S: System> Sink<'e, 'a, 'w, S> {
             dx[k] = x1[k] - x0[k];
             xt[k] = x1[k] + dx[k];
         }
-        self.acc[1].fmadd(e, sys.eval(xt, beta));
+        self.acc[1].fmadd(e, da::eval(xt, beta));
         for a in self.acc.iter_mut().take(d).skip(2) {
             for k in 0..m {
                 xt[k] += dx[k];
             }
-            a.fmadd(e, sys.eval(xt, beta));
+            a.fmadd(e, da::eval(xt, beta));
         }
     }
 

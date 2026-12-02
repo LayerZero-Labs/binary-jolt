@@ -42,7 +42,6 @@ pub fn word_matrix(words: &[&[u64]], t: usize) -> BitMatrix {
 /// the word weights 2^f·ρ plus the parity inputs' single-bit weights, times eq_p(r_low, ·) on the rows.
 pub fn bit_claim(claim: &FpClaim, t: usize) -> LinearClaim {
     let nw = claim.weights.len();
-    assert!(nw.is_power_of_two() && claim.weights.iter().all(|w| w.len() == 64));
     let v = nw.trailing_zeros() as usize;
     assert!(t >= 6 + v, "rows must hold whole words of every column");
     let low_bits = t - 6 - v;
