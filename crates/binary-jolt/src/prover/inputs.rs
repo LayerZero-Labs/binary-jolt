@@ -52,7 +52,7 @@ impl ProverInputs {
         }
     }
 
-    /// G, the trace slot's packed bits, moved out for `e2e::prove_owned`, which frees it at the opening (M3); the
+    /// G, the trace slot's packed bits, moved out for `e2e::prove_owned`, which frees it at the opening; the
     /// witness's `slots.words` is then empty, and Mosaic refuses to read it.
     pub fn take_g(&mut self) -> Vec<u128> {
         std::mem::take(&mut self.slots_w.words)

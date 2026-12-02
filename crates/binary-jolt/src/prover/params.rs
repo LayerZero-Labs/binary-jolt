@@ -2,7 +2,7 @@
 //! and the refusals before the transcript (specs/binary-jolt/jolt/J14-generality.md; J4.2; J10.3).
 //!
 //! The checks here are the ones a verifier makes from its own key, parameter set and statement before the transcript
-//! starts; window bounds (L_lo, L_hi) are J4a's (`ram::window`) and certified rows J4m's (`slots`).
+//! starts; window bounds (L_lo, L_hi) come from `ram::window` and certified rows from `slots`.
 
 use crate::bitz::Profile;
 use crate::jolt_eei::image::Image;
@@ -48,23 +48,12 @@ pub enum Backend {
 
 impl Backend {
     /// The Jolt byte of a J1 backend: Akita (singleton or grouped, told apart by the protocol digest) 0, binary WHIR
-    /// 1, flock (binary Ligerito) 2. Every J1 backend has one; `None` is kept for an id J1 registers before the prover
-    /// admits it.
-    pub fn of(id: BackendId) -> Option<Backend> {
+    /// 1, flock (binary Ligerito) 2.
+    pub fn of(id: BackendId) -> Backend {
         match id {
-            BackendId::Akita => Some(Backend::Akita),
-            BackendId::BinaryWhir => Some(Backend::Whir),
-            BackendId::Ligerito => Some(Backend::Flock),
-        }
-    }
-
-    /// A byte of the parameter set, refused unless it is 0, 1 or 2 (J14.5).
-    pub fn from_byte(b: u8) -> Result<Backend, Refusal> {
-        match b {
-            0 => Ok(Backend::Akita),
-            1 => Ok(Backend::Whir),
-            2 => Ok(Backend::Flock),
-            _ => Err(Refusal { row: "S9", why: format!("backend byte {b}") }),
+            BackendId::Akita => Backend::Akita,
+            BackendId::BinaryWhir => Backend::Whir,
+            BackendId::Ligerito => Backend::Flock,
         }
     }
 }
@@ -98,7 +87,7 @@ pub struct ProgramRecord {
     /// (every section at or above `RAM_START`, a later header winning: `decode_elf`'s view), which the runtime image
     /// does not determine (a review fix), and the full-mode key binds that map
     /// (J4.2 item 2). Key generation always sets it (`keygen::program_record`); `None` only for a synthetic test image
-    /// whose admission image is its runtime image, and the table builder refuses `None` outside tests (J4b1).
+    /// whose admission image is its runtime image, and the table builder refuses `None` outside tests.
     pub elf: Option<ElfBytes>,
     /// `MemoryConfig` with program_size (Π3, Π4).
     pub config: MemConfig,
@@ -182,7 +171,7 @@ impl ProgramKey {
     /// The key's own ranges (J14.1, J14.5): w_f in [W_F_MIN, W_F_MAX]; full mode only up to w_f = 15, with an image
     /// digest, no program commitment and n_P = 0; committed mode with a commitment and n_P; each advice maximum's
     /// 8-rounding s_X = ⌈max⌉₈ is 0 or a power of two (Π4, Jolt's own check; the raw maximum need not be a multiple
-    /// of 8: D1, J14.4); n_max >= N_MIN (Π5; its upper bound is the backend's rows, J4m); e_entry even and in the text
+    /// of 8: D1, J14.4); n_max >= N_MIN (Π5; its upper bound is the backend's rows); e_entry even and in the text
     /// (Π1; that it starts a live guest row is the table builder's P_entry).
     pub fn check(&self) -> Result<(), Refusal> {
         use crate::prover::{FULL_MODE_MAX_W_F, W_F_MAX, W_F_MIN};
@@ -216,7 +205,7 @@ impl ProgramKey {
         if (self.n_max as usize) < crate::pcs::N_MIN {
             return Err(refuse("Π5", format!("n_max = {} below N_MIN = {}", self.n_max, crate::pcs::N_MIN)));
         }
-        if !(self.text_start..self.text_end).contains(&self.entry) || self.entry % 2 != 0 {
+        if !(self.text_start..self.text_end).contains(&self.entry) || !self.entry.is_multiple_of(2) {
             return Err(refuse("Π1", format!("e_entry {:#x} odd or outside the text", self.entry)));
         }
         Ok(())

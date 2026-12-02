@@ -11,7 +11,7 @@
 //! The prover's address rounds are [`crate::prover::shout_sparse`]'s (histograms on the executed rows, values dense).
 //! Above w_f = 24 the table is streamed through the first w_f − 24 address rounds, and the eq table of r_k is factored
 //! (J9.4, round-4 #10). The halted tail (J5.7: the stall repeated to T cycles) enters the histograms and the cycle
-//! rounds in closed form (J4f's padding-aware passes; `BINARY_JOLT_DENSE_PASSES` turns them off).
+//! rounds in closed form (padding-aware passes; `BINARY_JOLT_DENSE_PASSES` turns them off).
 
 use crate::eq::{eq_eval, eq_table, eq_table_par, ByteTables};
 use crate::protocol::*;

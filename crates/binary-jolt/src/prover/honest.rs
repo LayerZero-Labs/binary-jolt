@@ -21,7 +21,7 @@ pub struct RunOptions {
 }
 
 /// An honest Jolt run and its proof parameters. The statement (J4.3) is the caller's: inputs = the fixture's,
-/// outputs and p = `honest.outputs` and `honest.panic`, d_U = `honest.d_u`, C_T from the trusted advice (J4c).
+/// outputs and p = `honest.outputs` and `honest.panic`, d_U = `honest.d_u`, C_T from the trusted advice.
 #[derive(Clone, Debug)]
 pub struct HonestRun {
     /// The run padded to T = 2^n cycles, its least n, L, ℓ, ℓ′ and d_U, the output bytes and p.
@@ -48,18 +48,7 @@ pub fn run(record: &ProgramRecord, key: &ProgramKey, table: &TableJ, fixture: &F
     if (key.w_f, key.j_g, key.r_pool, key.ops) != (table.w_f, table.j_g, table.r_pool, table.ops) {
         return Err(Refusal { row: "J4.2", why: "the program key is not the table's".into() });
     }
-    let (l_lo, window) = Window::largest(&record.layout, text)?;
-    let l_hi = window.l;
-    let setup = Setup {
-        entry: img.entry,
-        loaded: &img.loaded,
-        text,
-        layout: &record.layout,
-        w_pc: table.w_pc(),
-        ops: table.ops,
-        n_range: (crate::pcs::N_MIN, record.n_max as usize),
-        l_range: (l_lo, l_hi),
-    };
+    let (setup, window) = Setup::of(record, table, key.n_max)?;
     let regions = |panic| Masks::new(&window, panic);
     let trace_error = |why| Refusal { row: "S1", why };
     let mut trace = super::guest_trace::GuestTrace::generate(record, fixture, table, 1usize << key.n_max).map_err(trace_error)?;
@@ -173,6 +162,7 @@ pub struct HonestJ {
 }
 
 /// What [`run_with`] needs of the program and the parameter set's ranges.
+#[derive(Clone, Copy)]
 pub struct Setup<'a> {
     /// e_entry, the runtime image's loaded runs in section-header order (`Image::loaded`), the text range.
     pub entry: u64,
@@ -185,6 +175,27 @@ pub struct Setup<'a> {
     /// S1's and S2's ranges: N_MIN..=n_max(Π), L_lo(Π)..=L_hi(Π).
     pub n_range: (usize, usize),
     pub l_range: (u32, u32),
+}
+
+impl<'a> Setup<'a> {
+    /// A record's run under its code table and n_max, with the largest window (L_hi), whose masks the run executes
+    /// under.
+    pub fn of(record: &'a ProgramRecord, table: &TableJ, n_max: u8) -> Result<(Self, Window), Refusal> {
+        let img = &record.image;
+        let text = (img.text_start, img.text_end);
+        let (l_lo, window) = Window::largest(&record.layout, text)?;
+        let setup = Setup {
+            entry: img.entry,
+            loaded: &img.loaded,
+            text,
+            layout: &record.layout,
+            w_pc: table.w_pc(),
+            ops: table.ops,
+            n_range: (crate::pcs::N_MIN, n_max as usize),
+            l_range: (l_lo, window.l),
+        };
+        Ok((setup, window))
+    }
 }
 
 /// J5.7's honest trace for a fixture: run the semantics from the entry state to the tracer's halt (the J4x executor
@@ -255,20 +266,10 @@ impl RunFacts {
     }
 }
 
-/// [`run_with`] streamed (G5's M4): the run's cycles, padded with the stall to T = 2^n, go to `sink` in order as they
-/// are executed, so the run needs memory for the machine only; the choices and refusals are [`run_with`]'s, which is
-/// this into a vector. The executor is deterministic: a second call with the same arguments streams the same cycles
-/// and returns the same facts (the assembly builds the witness on that second pass, once n and L are known).
-pub fn run_streamed<T: FetchTable + ?Sized, R: Regions>(
-    s: &Setup,
-    table: &T,
-    regions: impl Fn(bool) -> R,
-    fixture: &Fixture,
-    sink: impl FnMut(CycleJ),
-) -> Result<RunFacts, Refusal> {
-    run_with_trace(s, table, regions, fixture, None, sink)
-}
-
+/// [`run_with`] with the run's cycles, padded with the stall to T = 2^n, streamed to `sink` in order as they are
+/// executed, so the run needs memory for the machine only. The executor is deterministic: a second call with the same
+/// arguments streams the same cycles and returns the same facts (the assembly builds the witness on that second pass,
+/// once n and L are known).
 pub(super) fn run_with_trace<T: FetchTable + ?Sized, R: Regions>(
     s: &Setup,
     table: &T,

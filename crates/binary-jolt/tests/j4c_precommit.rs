@@ -53,7 +53,7 @@ fn tool(dir: &Path, max_trusted: u64, s: &[u8]) -> (i32, String, Option<Vec<u8>>
 
 #[test]
 fn the_tool_commits_c_t_under_the_default_backend() {
-    let backend = Backend::of(DefaultPcs::ID).expect("the default backend has a Jolt byte");
+    let backend = Backend::of(DefaultPcs::ID);
     let dir = scratch("tool");
     let a = string(7, 40);
     let (code, stdout, enc) = tool(&dir, 64, &a);

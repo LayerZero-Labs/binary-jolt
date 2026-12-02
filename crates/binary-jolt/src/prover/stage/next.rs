@@ -4,7 +4,7 @@
 //! [`tag::NEXT`], the Mosaic claims (D.pc, D.pc_hi, D.cause, D.halt at r′, then the boundary's) and rom0's halt_ok claim.
 //!
 //! The reduction is `crate::next::{prove, verify_k1}`; this file reads its inputs from the parts: D's z columns from
-//! the Jolt CPU circuit (J4k), w_hi from the key's w_f (`table::w_hi`, J9.1), pc_F = e_entry − code_base (J5.7; the
+//! the Jolt CPU circuit, w_hi from the key's w_f (`table::w_hi`, J9.1), pc_F = e_entry − code_base (J5.7; the
 //! key's P_entry holds) and halt_ok's rom0 column (`wvec::w_offset`, J9.1's W order).
 
 use crate::columns::roles;

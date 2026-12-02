@@ -24,7 +24,7 @@ pub mod statement_jolt;
 pub mod protocol;
 pub mod sumcheck;
 pub mod timing;
-/// J8 measurement hooks (I1-20): per-phase time, peak memory and NARG bytes.
+/// J8 measurement hooks: per-phase time, peak memory and NARG bytes.
 pub mod measure;
 pub mod tree;
 pub mod twist;

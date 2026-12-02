@@ -40,7 +40,7 @@ fn slice(config: &MemConfig, string: &[u8]) -> Result<(u64, TrustedAdvice), Stri
 /// writes C_T's encoding to `out`.
 #[cfg_attr(not(any(feature = "default-pcs-akita", feature = "default-pcs-whir", feature = "default-pcs-flock")), allow(dead_code))]
 fn commit<B: Pcs>(config: &MemConfig, string: &[u8], out: &Path) -> Result<(), String> {
-    let backend = Backend::of(B::ID).ok_or_else(|| format!("{:?} has no Jolt backend byte (S9)", B::ID))?;
+    let backend = Backend::of(B::ID);
     let (s_t, slice) = slice(config, string)?;
     let c_t = slots::committed_log::<B>(TRUSTED_SLOT, Role::TrustedAdvice, Lifetime::Trusted, slice.n_t()).map_err(|e| e.to_string())?;
     let carriers = slice.carriers(c_t).map_err(|e| e.to_string())?;

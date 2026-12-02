@@ -105,6 +105,12 @@ default-pcs-flock = ["pcs-flock"]
 whir-per-role = ["pcs-whir"]
 # The former name of `pcs-akita`, for scripts that pass `--features pcs`.
 pcs = ["pcs-akita"]
+# Test fixtures and transcript helpers (`prover::testkit`) for the integration tests, which enable it through the
+# dev-dependency on this crate below; never part of a normal build.
+testkit = []
+
+[dev-dependencies]
+binary-jolt = { path = ".", default-features = false, features = ["testkit"] }
 
 [[test]]
 name = "pcs_seam"

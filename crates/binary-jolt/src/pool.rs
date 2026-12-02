@@ -436,7 +436,7 @@ struct Marks {
     live: AtomicUsize,
     mark: AtomicUsize,
     on: AtomicBool,
-    /// The measurement hooks' own high-water mark of the live large bytes (`crate::measure`, I1-20), reset by
+    /// The measurement hooks' own high-water mark of the live large bytes (`crate::measure`), reset by
     /// [`take_live_peak`] at every measured boundary; the pool's `mark` is left alone (its headroom rule reads it).
     measured: AtomicUsize,
 }
@@ -594,7 +594,7 @@ pub fn held_bytes() -> usize {
 }
 
 /// Under a [`RoomAllocator`]: the peak of the live large bytes since the last call (pooled tables are not live), and
-/// a restart of that peak at the live bytes now. For the measurement hooks (`crate::measure`, I1-20): a stage's own
+/// a restart of that peak at the live bytes now. For the measurement hooks (`crate::measure`): a stage's own
 /// working set, which the resident size overstates while the pool holds tables in headroom.
 pub fn take_live_peak() -> Option<usize> {
     room_allocator().then(|| {
