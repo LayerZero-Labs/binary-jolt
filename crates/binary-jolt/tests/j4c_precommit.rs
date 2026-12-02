@@ -12,7 +12,8 @@
 #![cfg(any(feature = "default-pcs-akita", feature = "default-pcs-whir", feature = "default-pcs-flock"))]
 
 use binary_jolt::pcs::{DefaultPcs, KeyEnv, Layout, Lifetime, Pcs, Role};
-use binary_jolt::prover::advice::{trusted_digest, trusted_slot_spec, TrustedAdvice, TRUSTED_SLOT};
+use binary_jolt::prover::advice::{trusted_slot_spec, TrustedAdvice, TRUSTED_SLOT};
+use binary_jolt::statement_jolt::trusted_advice_digest;
 use binary_jolt::prover::params::Backend;
 use binary_jolt::prover::slots;
 use std::path::{Path, PathBuf};
@@ -59,9 +60,8 @@ fn the_tool_commits_c_t_under_the_default_backend() {
     let (code, stdout, enc) = tool(&dir, 64, &a);
     assert_eq!(code, 0, "{stdout}");
     let enc = enc.expect("C_T's encoding written");
-    // J4.3 item 7: the printed digest, J4c's trusted_digest and J4s's trusted_advice_digest agree.
-    let digest = trusted_digest(backend as u8, &enc);
-    assert_eq!(digest, binary_jolt::statement_jolt::trusted_advice_digest(backend, &enc));
+    // J4.3 item 7: the printed digest is the statement's.
+    let digest = trusted_advice_digest(backend as u8, &enc);
     assert!(stdout.contains(&format!("C_T digest (J4.3 item 7) = {}", hex(&digest))), "{stdout}");
     assert!(stdout.contains(&format!("C_T = {}", hex(&enc))), "{stdout}");
 

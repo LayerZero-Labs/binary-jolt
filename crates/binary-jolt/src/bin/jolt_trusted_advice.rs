@@ -13,7 +13,8 @@
 
 use binary_jolt::jolt_eei::layout::{Layout, MemConfig};
 use binary_jolt::pcs::{KeyEnv, Lifetime, Pcs, Role};
-use binary_jolt::prover::advice::{trusted_digest, trusted_slot_spec, AdviceError, TrustedAdvice, TRUSTED_SLOT};
+use binary_jolt::prover::advice::{trusted_slot_spec, AdviceError, TrustedAdvice, TRUSTED_SLOT};
+use binary_jolt::statement_jolt::trusted_advice_digest;
 use binary_jolt::prover::params::Backend;
 use binary_jolt::prover::slots;
 use sha2::{Digest, Sha256};
@@ -56,7 +57,7 @@ fn commit<B: Pcs>(config: &MemConfig, string: &[u8], out: &Path) -> Result<(), S
     let path = out.join("trusted_advice.commitment");
     std::fs::write(&path, &encoding).map_err(|e| format!("{}: {e}", path.display()))?;
     println!("C_T = {}", hex(&encoding));
-    println!("C_T digest (J4.3 item 7) = {}", hex(&trusted_digest(backend as u8, &encoding)));
+    println!("C_T digest (J4.3 item 7) = {}", hex(&trusted_advice_digest(backend as u8, &encoding)));
     Ok(())
 }
 

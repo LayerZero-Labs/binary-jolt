@@ -35,14 +35,6 @@ thread_local! {
     pub static DENSE_PASSES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// Tests: the tail these planes have found so far, if any (a test helper).
-#[cfg(test)]
-impl Planes {
-    pub fn tail_found(&self) -> Option<std::ops::Range<usize>> {
-        self.tail.get().cloned()
-    }
-}
-
 /// Run `f` with the test switch [`DENSE_PASSES`] set to `dense` on this thread (a thread the prover
 /// spawns, such as the M Router's companion, takes its caller's [`dense_passes`]); without tests
 /// the switch is the process-wide `BINARY_JOLT_DENSE_PASSES` and this only runs `f`.
@@ -406,16 +398,6 @@ impl Planes {
         Reader { part: Partial { planes: self, plan }, in_place }
     }
 
-    /// The dense planes with the same words (tests).
-    pub fn to_dense(&self) -> Planes {
-        if self.map.is_none() {
-            return self.clone();
-        }
-        let mut chunk = vec![0u64; self.z_cols * self.words];
-        chunk.par_chunks_mut(self.z_cols).enumerate().for_each_init(|| self.buf(), |buf, (w, out)| out.copy_from_slice(self.chunk_into(w, buf)));
-        Planes::dense(self.z_cols, self.words, chunk)
-    }
-
     /// The constant tail: chunks `live .. end` that all store the same words, each word of every
     /// (rebuilt) column 0 or all ones, so every cycle from 64 live to 64 end holds the same z; the
     /// chunks from `end` on are live again. A halted trace repeats the halted state up to 2^n
@@ -535,7 +517,7 @@ impl ColumnMap {
         for &z in c.segments.values().flatten() {
             used[z] = true;
         }
-        for b in c.blocks.iter().filter(|b| b.kind == "direct" || keep.contains(&b.name.as_str())) {
+        for b in c.blocks.iter().filter(|b| b.kind == crate::circuit::BlockKind::Direct || keep.contains(&b.name.as_str())) {
             for z in (b.base..b.base + b.size).filter(|&z| used[z]) {
                 store[z] = true;
             }
@@ -548,7 +530,7 @@ impl ColumnMap {
         for (s, &z) in stored.iter().enumerate() {
             slot[z as usize] = s as u32;
         }
-        let defs: Vec<Def> = c.defs.iter().filter(|d| !store[def_col(d)]).cloned().collect();
+        let defs: Vec<Def> = c.defs.iter().filter(|d| !store[d.col()]).cloned().collect();
         let mut fixed: Vec<(u32, u64)> = fixed.into_iter().map(|(z, w)| (z as u32, w)).collect();
         fixed.push((c.const_z as u32, u64::MAX));
         static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(DENSE + 1);
@@ -567,7 +549,7 @@ impl ColumnMap {
         }
         // Last definition first: a needed rebuilt column needs its operands.
         for d in self.defs.iter().rev() {
-            if need[def_col(d)] {
+            if need[d.col()] {
                 match d {
                     Def::Product { a, b, offset, .. } => a.iter().chain(b).chain(offset).for_each(|&y| need[y] = true),
                     Def::Select { cases, .. } => cases.iter().flat_map(|(g, s)| g.iter().chain(s)).for_each(|&y| need[y] = true),
@@ -582,7 +564,7 @@ impl ColumnMap {
             r.pc.iter().for_each(|&y| need[y] = true);
         }
         let copy = self.stored.iter().enumerate().filter(|(_, &y)| need[y as usize]).map(|(s, &y)| (s as u32, y)).collect();
-        let defs: Vec<Def> = self.defs.iter().filter(|d| need[def_col(d)]).cloned().collect();
+        let defs: Vec<Def> = self.defs.iter().filter(|d| need[d.col()]).cloned().collect();
         Plan { map: self.id, copy, lanes, defs: Program::new(&defs) }
     }
 
@@ -613,12 +595,6 @@ impl ColumnMap {
             }
         }
         plan.defs.eval(z);
-    }
-}
-
-fn def_col(d: &Def) -> usize {
-    match d {
-        Def::Product { col, .. } | Def::Select { col, .. } => *col,
     }
 }
 
@@ -795,22 +771,6 @@ pub trait InputSource: Sync {
     }
 }
 
-/// The defined columns of one chunk, in definition order.
-#[inline]
-fn eval_defs(c: &Circuit, z: &mut [u64]) {
-    let fold = |z: &[u64], v: &[usize]| v.iter().fold(0u64, |acc, &i| acc ^ z[i]);
-    for d in &c.defs {
-        match d {
-            Def::Product { col, a, b, offset } => {
-                z[*col] = (fold(z, a) & fold(z, b)) ^ fold(z, offset);
-            }
-            Def::Select { col, cases } => {
-                z[*col] = cases.iter().fold(0, |v, (g, s)| v ^ (fold(z, g) & fold(z, s)));
-            }
-        }
-    }
-}
-
 /// Chunks per parallel task of `generate`.
 const GEN_CHUNKS: usize = 16;
 
@@ -819,6 +779,7 @@ const GEN_CHUNKS: usize = 16;
 /// are a function of the inputs and the constant). Padding-aware: a halted tail repeats one chunk,
 /// so its definitions are evaluated once per task; a data check, so the same words for any trace.
 struct Defs {
+    program: Program,
     /// The input columns of z.
     inputs: Vec<usize>,
     /// Their words at the last evaluation in this scratch.
@@ -828,10 +789,10 @@ struct Defs {
 impl Defs {
     fn new(c: &Circuit) -> Self {
         let inputs = c.inputs.iter().flat_map(|seg| seg.z.iter().copied().filter(|&z| z != usize::MAX)).collect();
-        Defs { inputs, last: None }
+        Defs { program: Program::new(&c.defs), inputs, last: None }
     }
 
-    fn eval(&mut self, c: &Circuit, z: &mut [u64]) {
+    fn eval(&mut self, z: &mut [u64]) {
         if !dense_passes() {
             if let Some(last) = &self.last {
                 if self.inputs.iter().zip(last).all(|(&i, &w)| z[i] == w) {
@@ -839,7 +800,7 @@ impl Defs {
                 }
             }
         }
-        eval_defs(c, z);
+        self.program.eval(z);
         let words = self.inputs.iter().map(|&i| z[i]);
         match &mut self.last {
             Some(last) => last.iter_mut().zip(words).for_each(|(l, w)| *l = w),
@@ -858,6 +819,7 @@ pub fn generate(c: &Circuit, cycles: usize, src: &dyn InputSource) -> Planes {
 /// the dense planes of `cycles` cycles, filled a run of 64-cycle chunks at a time in order, each chunk exactly as
 /// [`generate`] fills it (its inputs, then the definitions), so the words are [`generate`]'s.
 pub struct DenseBuilder {
+    defs: Program,
     z_cols: usize,
     words: usize,
     chunk: Vec<u64>,
@@ -866,15 +828,16 @@ pub struct DenseBuilder {
 
 impl DenseBuilder {
     pub fn new(c: &Circuit, cycles: usize) -> DenseBuilder {
-        assert!(cycles % 64 == 0);
+        assert!(cycles.is_multiple_of(64));
         let z_cols = 1usize << c.z_bits;
         let words = cycles / 64;
         // Fresh zeroed pages: columns no input or definition writes stay zero, and the first touch happens in
         // parallel in `push`.
-        DenseBuilder { z_cols, words, chunk: vec![0u64; z_cols * words], filled: 0 }
+        DenseBuilder { defs: Program::new(&c.defs), z_cols, words, chunk: vec![0u64; z_cols * words], filled: 0 }
     }
 
-    /// Fills the next `chunks` chunks from `src`, whose chunk 0 is the first of them.
+    /// Fills the next `chunks` chunks from `src`, whose chunk 0 is the first of them (`c` is the circuit of
+    /// [`DenseBuilder::new`]).
     pub fn push(&mut self, c: &Circuit, src: &dyn InputSource, chunks: usize) {
         assert!(self.filled + chunks <= self.words, "chunks beyond the planes");
         let z_cols = self.z_cols;
@@ -884,7 +847,7 @@ impl DenseBuilder {
             for (k, z) in blk.chunks_exact_mut(z_cols).enumerate() {
                 z[c.const_z] = u64::MAX;
                 src.fill_z(c, w0 + k, z);
-                eval_defs(c, z);
+                self.defs.eval(z);
             }
         });
         self.filled += chunks;
@@ -914,7 +877,7 @@ pub fn generate_compact(c: &Circuit, cycles: usize, src: &dyn InputSource, keep:
                 // Every stored column is an input or a defined column: written for each chunk.
                 z[c.const_z] = u64::MAX;
                 src.fill_z(c, w0 + k, z);
-                defs.eval(c, z);
+                defs.eval(z);
                 for (o, &y) in out.iter_mut().zip(&map.stored) {
                     *o = z[y as usize];
                 }

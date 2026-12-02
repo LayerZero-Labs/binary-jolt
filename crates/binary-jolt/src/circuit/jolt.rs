@@ -5,16 +5,20 @@
 //! with the RV64IMAC protocol and T72 modules it imports. This module is its port: [`instance`] builds, for an admitted (L, w_pc),
 //! the same circuit with the same builder rules (T72's `circuit.py`: linear forms, product folding and CSE, packed
 //! F128 groups with first-fit bins) and emits the same artifacts byte for byte (Python's `json.dumps(indent=1,
-//! sort_keys=True)` plus a newline). [`Circuit::jolt`](super::Circuit::jolt) parses them with the RV64IMAC loader.
+//! sort_keys=True)` plus a newline), which are hashed for the manifest. [`Circuit::jolt`](super::Circuit::jolt) takes
+//! the circuit straight from the builder; the test `every_instance_equals_the_generator` checks that it equals the
+//! circuit the artifacts describe.
 //!
 //! Instantiation is fail-closed: every instance's artifact SHA-256s, its manifest digest and the description's digest
 //! (computed here over the embedded generator sources) must equal the generator's committed record,
-//! `artifacts/protocol/cpu-jolt/grid.json`. The test `every_instance_equals_the_generator` checks all 352 pairs.
+//! `artifacts/protocol/cpu-jolt/grid.json`; the test checks all 352 pairs.
 //!
 //! The Jolt circuit manifest of the parameter set (J4.1 item 6) is [`circuit_manifest_digest`].
 
 mod artifacts;
-pub use artifacts::{check_against_grid, circuit_manifest_digest, instance, parametric_description_digest, Instance};
+pub use artifacts::{circuit_manifest_digest, parametric_description_digest, Instance};
+pub(crate) use artifacts::{check_against_grid, instance};
+use crate::prover::table::wvec;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 pub const VERSION: &str = "magnetar-jolt-kind1-cpu-proto";
@@ -24,15 +28,17 @@ pub const A_MODE: u8 = 1;
 /// RAM_START (J5.3): the code window starts here (J9.1).
 pub const CODE_BASE: u64 = 1 << 31;
 /// J8.4: 128 register cells.
-pub const REG_BITS: usize = 7;
+const REG_BITS: usize = wvec::REG_BITS as usize;
 /// J14.3: L in [17, 32].
 pub const L_RANGE: std::ops::RangeInclusive<usize> = 17..=32;
 /// J9.1: w_pc = w_f + 1 with w_f in [8, 29].
 pub const W_PC_RANGE: std::ops::RangeInclusive<usize> = 9..=30;
 const PC_LO: usize = 16;
+/// The z column space: 2^10 columns.
+const Z_BITS: usize = 10;
 /// Packed F128 rows hold at most 64 members (datapath_jolt.Circuit; Spartan's word kernel).
 const PACK: usize = 64;
-const MOP_WIDTH: usize = 16;
+const MOP_WIDTH: usize = wvec::MOP_BITS as usize;
 const M_OPS: usize = 13;
 /// The RV64IMAC protocol's twelve result modes, then C's ADVICE and ANDN (J11.4).
 pub const MODES: [&str; 14] =
@@ -60,6 +66,7 @@ const SOURCES: [(&str, &[u8]); 10] = [
 /// The generator's record of every instance (`emit_jolt.py grid`).
 const GRID: &str = include_str!("../../../../artifacts/protocol/cpu-jolt/grid.json");
 
+/// D.pc_hi's width (J9.1, O4): w_hi = 0 if w_pc <= 16, else 2^⌈log2(w_pc − 16)⌉; the committed PC has 16 + w_hi bits.
 pub fn w_hi(w_pc: usize) -> usize {
     if w_pc <= PC_LO {
         0
@@ -68,7 +75,7 @@ pub fn w_hi(w_pc: usize) -> usize {
     }
 }
 
-pub fn check_params(l: usize, w_pc: usize) -> Result<(), String> {
+fn check_params(l: usize, w_pc: usize) -> Result<(), String> {
     if !L_RANGE.contains(&l) {
         return Err(format!("the guest protocol admits L in [17, 32], not {l}"));
     }
@@ -78,105 +85,9 @@ pub fn check_params(l: usize, w_pc: usize) -> Result<(), String> {
     Ok(())
 }
 
-/// The Jolt W vector (J9.1), normative order.
-pub fn w_fields(w_pc: usize) -> Vec<(&'static str, usize)> {
-    vec![
-        ("live", 1), ("strap", 1), ("scause", 4), ("ebreak", 1), ("last", 1),
-        ("ra1", REG_BITS), ("ra2", REG_BITS), ("wd", REG_BITS),
-        ("use_imm", 1), ("sub", 1), ("sgn", 1), ("jump", 1), ("jalr", 1), ("br_eq", 1), ("br_lt", 1), ("br_inv", 1),
-        ("mem", 1), ("store", 1), ("ld", 1), ("m1", 1), ("m2", 1), ("m3", 1),
-        ("mode", MODES.len()), ("xr", 1), ("odd", 1), ("halt_ok", 1),
-        ("imm", 64), ("pc4", w_pc + 1), ("target", w_pc + 1), ("mop", MOP_WIDTH),
-    ]
-}
-
-// ---------------------------------------------------------------------------------------------------------------
-// The interface for the other Jolt lanes: roles, plane inputs and committed components (first drop, plan W1)
-// ---------------------------------------------------------------------------------------------------------------
-
-/// Segment names of the Jolt CPU circuit ([`Circuit::jolt`](super::Circuit::jolt)). Every role of the RV64IMAC protocol's
-/// `columns::roles` keeps its name and meaning in Jolt (xa, b, offset, memory_access, ra1, ra2, wa, ramaddr, the
-/// state words, the ports, mcov); the widths that change are ra1, ra2, wa (7 bits, J8.4) and ramaddr (L bits, J6.1).
-/// Jolt adds the high PC bits and has no `public.output`.
-pub mod roles {
-    pub use crate::columns::roles::*;
-    /// pc_F[16 : 16 + w_hi], the committed D.pc_hi; absent when w_hi = 0 (w_pc <= 16).
-    pub const PC_HI: &str = "c0.state.pc_hi";
-    /// The next state (virtual, Next's): pc_F[0:16], pc_F[16:16 + w_hi], halt, cause.
-    pub const NEXT_PC: &str = "next.pc";
-    pub const NEXT_PC_HI: &str = "next.pc_hi";
-    pub const NEXT_HALT: &str = "next.halt";
-    pub const NEXT_CAUSE: &str = "next.cause";
-    /// The fetched row's W fields: `c0.rom.<field>` for each field of [`w_fields`](super::w_fields), J9.1's order.
-    pub const ROM_PREFIX: &str = "c0.rom.";
-    /// The mode guards (14 modes, then m_any) and the static cause (virtual-defined, DL-C's).
-    pub const MODE_GUARD: &str = "c0.mode_guard";
-    pub const STATIC_CAUSE: &str = "c0.static_cause";
-}
-
-/// One per-cycle input of the Jolt planes: what a witness source fills (`witness::InputSource`) at every cycle. Every
-/// other column is defined from these (`Circuit::defs`).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PlaneInput {
-    pub name: String,
-    pub width: usize,
-    pub what: &'static str,
-}
-
-/// The Jolt circuit's per-cycle inputs for w_pc, in `Circuit::inputs` order: the state (D.pc, D.pc_hi, D.halt,
-/// D.cause), the next state, the W fields of the row at pc_F[1 : w_pc] (J9.1's order), the five virtual ports and
-/// mcov. Independent of L.
-pub fn plane_inputs(w_pc: usize) -> Vec<PlaneInput> {
-    let mut out = Vec::new();
-    let mut push = |name: String, width: usize, what: &'static str| out.push(PlaneInput { name, width, what });
-    for (prefix, what) in [("c0.state", "state at the cycle (committed)"), ("next", "state after the cycle (Next's)")] {
-        for (f, w) in state_fields(w_pc) {
-            push(format!("{prefix}.{f}"), w, what);
-        }
-    }
-    for (f, w) in w_fields(w_pc) {
-        push(format!("{}{f}", roles::ROM_PREFIX), w, "W field of the fetched row (Shout's)");
-    }
-    for (port, what) in [
-        ("c0.rv1", "register value read on port 1 (register Twist's)"),
-        ("c0.rv2", "register value read on port 2 (register Twist's)"),
-        ("c0.wv", "register value written (register Twist's)"),
-        ("c0.rx", "shift Router result"),
-        ("c0.ly", "load Router result"),
-    ] {
-        push(port.to_string(), 64, what);
-    }
-    push("c0.mcov".to_string(), 1, "M coverage parity (the M Router's)");
-    out
-}
-
-/// The committed per-cycle components of the Jolt circuit for w_pc, in z-base order, as (z block, bits): D.rest0,
-/// D.pc, D.rest1, D.pc_hi at its place by w_hi, D.cause, D.rest2, D.halt, D.rest3, then the two increments; 232 + w_hi
-/// bits in all (J9.1, J10.2).
-pub fn cpu_components(w_pc: usize) -> Vec<(&'static str, usize)> {
-    let h = w_hi(w_pc);
-    let mut v: Vec<(&'static str, usize)> = vec![
-        ("direct.rest0", 64),
-        ("direct.state.pc", 16),
-        ("direct.rest1", 16),
-        ("direct.state.cause", 4),
-        ("direct.rest2", 2),
-        ("direct.state.halt", 1),
-        ("direct.rest3", 1),
-    ];
-    if h > 0 {
-        let after = match h {
-            16 | 8 => "direct.rest1",
-            4 => "direct.state.cause",
-            2 => "direct.rest2",
-            _ => "direct.rest3",
-        };
-        let at = v.iter().position(|(n, _)| *n == after).expect("block") + 1;
-        v.insert(at, ("direct.state.pc_hi", h));
-    }
-    v.push(("increment.register", 64));
-    v.push(("increment.ram", 64));
-    v
+/// The Jolt W vector (J9.1), normative order: the code table's field list ([`wvec::W_FIELDS_J`]) at w_pc.
+fn w_fields(w_pc: usize) -> Vec<(&'static str, usize)> {
+    wvec::W_FIELDS_J.iter().map(|&(_, name, width)| (name, wvec::field_width(width, w_pc as u32) as usize)).collect()
 }
 
 type Bit = Vec<usize>;
@@ -846,7 +757,7 @@ fn layout(c: &Builder, w_pc: usize) -> Result<Vec<LBlock>, String> {
         blocks[i].base = base;
         base += size;
     }
-    if base > 1 << 10 {
+    if base > 1 << Z_BITS {
         return Err("layout exceeds the column space".into());
     }
     let mut placed: Vec<Option<LBlock>> = blocks.into_iter().map(Some).collect();

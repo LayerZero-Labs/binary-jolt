@@ -39,8 +39,7 @@ pub struct ProgramWitness {
 }
 
 impl ProgramPublic {
-    /// No program image: the test kit's synthetic parts. Callers outside this file use the constructors, never a
-    /// struct literal, so J4b2 can add fields. Its image term evaluates nothing (`l` = 0 refuses every point) and the
+    /// No program image: the test kit's synthetic parts. Its image term evaluates nothing (`l` = 0 refuses every point) and the
     /// prover has no term for it (interface 20 fails closed).
     pub fn none() -> Self {
         ProgramPublic { image: ImageTerm { m: 0, a0: 0, committed: false, l: 0 }, img: None, w_f: 0 }
@@ -60,7 +59,7 @@ impl ProgramPublic {
         Ok(ProgramPublic { image: ImageTerm::new(n, ram_w, l, true)?, img: None, w_f })
     }
 
-    /// Interface 21 (J4m's per-slot Mosaic): where Prog holds `poly`, as (base bit, log2 size in bits), by J9.3's
+    /// For the per-slot Mosaic: where Prog holds `poly`, as (base bit, log2 size in bits), by J9.3's
     /// placement (rv64m.md M12) from the key's w_f and the image block's M, never from the proof. `None` in full mode (no
     /// program slot) and for a polynomial that is not a component of Prog ([`SlotPoly::TrustedAdvice`]).
     pub fn place(&self, poly: SlotPoly) -> Option<(usize, usize)> {
@@ -138,7 +137,7 @@ pub fn layout(w_f: u32, m: u32) -> (Vec<Component>, u32) {
         GROUPS.iter().map(|&(g, c)| Component { poly: SlotPoly::Program(g), log_size: w_f + c, base: 0 }).collect();
     comps.push(Component { poly: SlotPoly::ProgramImage, log_size: m + 6, base: 0 });
     // Stable: equal sizes keep J9.3's order.
-    comps.sort_by(|a, b| b.log_size.cmp(&a.log_size));
+    comps.sort_by_key(|c| std::cmp::Reverse(c.log_size));
     let mut used = 0u64;
     for c in &mut comps {
         debug_assert!(used.is_multiple_of(1 << c.log_size));
@@ -149,8 +148,8 @@ pub fn layout(w_f: u32, m: u32) -> (Vec<Component>, u32) {
 }
 
 /// Committed mode's key-generation output for the program slot (J9.3, J10.3, J10.5): Prog, its committed size
-/// c_P (log2 carriers; J10.5's max(n_P − 7, c_min(B)), J4m's [`crate::prover::slots::committed_log`]) and C_P, made by
-/// J4m's slot-local precommitment ([`crate::prover::slots::precommit`]): its canonical encoding (the program key's
+/// c_P (log2 carriers; J10.5's max(n_P − 7, c_min(B)), [`crate::prover::slots::committed_log`]) and C_P, made by
+/// the slot-local precommitment ([`crate::prover::slots::precommit`]): its canonical encoding (the program key's
 /// `program_commitment`) and the prover's precommitment (the opening's prover data; one per prove call:
 /// [`commit_program`] is deterministic).
 pub struct CommittedProgram<B: crate::pcs::Pcs> {
@@ -168,7 +167,7 @@ pub fn image_and_ram_w(image: &Image, layout: &crate::jolt_eei::layout::Layout) 
 
 /// Commits the program slot of `table` and `image` under `B` (J9.3's key generation): Prog with J9.5's image block
 /// (refused, Π4, when no admitted window holds it: `l_hi` is the largest L the program admits, J6.1, J14), c_P on `B`'s
-/// certified rows (refused, J14.4, when `B` has no row for n_P), and C_P through J4m's slot-local precommitment.
+/// certified rows (refused, J14.4, when `B` has no row for n_P), and C_P through the slot-local precommitment.
 pub fn commit_program<B: crate::pcs::Pcs>(
     table: &TableJ,
     image: &Image,
@@ -255,7 +254,7 @@ impl ProgramSlot {
     }
 
     /// Prog's carriers at its committed size 2^c_P (J10.4's zero padding): its 2^(n_P − 7) logical carriers, zero
-    /// above them. c_P is J10.5's max(n_P − 7, c_min(B)), J4m's `slots::committed_log`.
+    /// above them. c_P is J10.5's max(n_P − 7, c_min(B)) (`slots::committed_log`).
     pub fn committed_carriers(&self, c_p: u32) -> Vec<u128> {
         assert!(c_p + 7 >= self.n_p, "c_P = {c_p} carriers below Prog's 2^{} bits", self.n_p);
         let mut out = self.carriers.clone();
@@ -263,7 +262,7 @@ impl ProgramSlot {
         out
     }
 
-    /// Key generation (J9.3): C_P = Commit(Prog) on the program slot's certified row c_P, through J4m's
+    /// Key generation (J9.3): C_P = Commit(Prog) on the program slot's certified row c_P, through the
     /// slot-local precommitment ([`crate::prover::slots::precommit`]; slot id 2, role Program, lifetime Preprocessed,
     /// J10.1), so one C_P serves every proof of the program (J10.3, round 3 #5). Returns the precommitment and its
     /// canonical encoding (the program key's `program_commitment`).
@@ -322,7 +321,7 @@ pub fn img_prime(words: &[u64], ram_w: u64, m: u32, a0: u64) -> Vec<u64> {
 }
 
 /// Img (J9.5): the verifier's own evaluation in full mode, the prover's u_q and their slot claims in committed mode.
-/// The shape of the term (frozen by the J4 skeleton); the image data it evaluates is held by [`ImageEval`]. Alone it
+/// The shape of the term; the image data it evaluates is held by [`ImageEval`]. Alone it
 /// is the committed-mode verifier's term, which has the program key, not the image.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ImageTerm {

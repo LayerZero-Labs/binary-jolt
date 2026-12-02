@@ -1,5 +1,5 @@
 //! The Jolt premises (specs/binary-jolt/jolt/J9-program.md J9.2: P1, P2′, P2J, P3J, P4J.1-5,
-//! P5J, P_mem, P_T, P_noTrap, P_zero, P_entry; C's P-I1..P-I7 and P-X are checked by J4d on its templates), fail
+//! P5J, P_mem, P_T, P_noTrap, P_zero, P_entry; C's P-I1..P-I7 and P-X are checked on C's templates), fail
 //! closed, in prover and verifier alike.
 //!
 //! Checked here, on every row: fit (every field within its width), P1, P2′, P2J (mop one-hot or 0, bits 13..15 clear),
@@ -299,7 +299,7 @@ fn virt_fields(word: u32) -> (&'static [Reg], &'static [Reg]) {
 }
 
 /// P5J for one template instance (J3.1): the cells its rows name, by the provider class of the site's opcode.
-/// - A's (FENCE, SYSTEM, RV64A): any cell 0..127 (only they name 32..39; J4g checks J8's lists per kind).
+/// - A's (FENCE, SYSTEM, RV64A): any cell 0..127 (only they name 32..39; J8's lists are checked per kind).
 /// - C's inline sequences (0x0B, 0x2B; J3.1 item 3, P-I5): x0, the site's operands (symbolic: the builder substitutes
 ///   them, S1) and cells 40..127; no write of an operand; a read of 40..127 only after an earlier row wrote the cell.
 /// - C's guest-instruction templates (0x5B; J3.1 items 1 and 3, J12's premise P-V): a row writes only x0 or the

@@ -19,8 +19,7 @@ pub mod kernels;
 
 use f128_rows::{f128_bound, f128_moments, f128_round_msg, F128Rows};
 
-use crate::circuit::Circuit;
-use crate::columns::Component;
+use crate::circuit::{BlockKind, Circuit};
 use crate::eq::{eq_eval, eq_table};
 use crate::protocol::*;
 use self::kernels::{small_round, small_value_sums, F2Tables, Grid};
@@ -327,15 +326,9 @@ pub(crate) fn route_claims(circ: &Circuit, z_blocks: &[(usize, K)], r_u: &[K], r
         let k = b.size.trailing_zeros() as usize;
         let mut point = r_y[..k].to_vec();
         point.extend_from_slice(r_u);
-        if b.name == "direct.state.pc_hi" {
-            // Jolt (J9.1): D.pc_hi of w_hi = 2^k columns.
-            out.push(Claim { poly: Poly::Committed(Component::PcHi(k as u8)), point, value: zb });
-        } else if let Some(comp) = Component::from_z_block(&b.name) {
-            out.push(Claim { poly: Poly::Committed(comp), point, value: zb });
-        } else if let Some(seg) = crate::columns::virtual_segment(&b.name) {
-            out.push(Claim { poly: Poly::Virtual(seg), point, value: zb });
-        } else {
-            assert!(b.name == "public.output" || b.name == "const.one", "unrouted block {}", b.name);
+        match b.poly {
+            Some(poly) => out.push(Claim { poly, point, value: zb }),
+            None => assert!(matches!(b.kind, BlockKind::Public | BlockKind::Const), "unrouted block {}", b.name),
         }
     }
     out
@@ -408,7 +401,7 @@ pub fn verify<V: VerifierTr>(tr: &mut V, circ: &Circuit, n: usize, public_output
 /// word, so the verifier has no public block to evaluate. A circuit with a public block is refused (the base protocol's goes
 /// through [`verify`] with the RV64IMAC protocol's public output).
 pub fn verify_k1<V: VerifierTr>(tr: &mut V, circ: &Circuit, n: usize) -> Result<SpartanOut> {
-    if circ.blocks.iter().any(|b| b.kind == "public") {
+    if circ.blocks.iter().any(|b| b.kind == BlockKind::Public) {
         return Err(Error::Reject("guest CPU circuit: has a public block"));
     }
     verify(tr, circ, n, 0)

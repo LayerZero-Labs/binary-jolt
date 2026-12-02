@@ -43,7 +43,7 @@ fn inline_advice(word: u32, m: &MachineJ) -> Result<Vec<u64>, String> {
 
 /// The honest prover's host (J11.5, J12.1). Per inline call, at its guest row: the upstream tracer's advice words
 /// (the reference row evaluator derives them from the operands and memory) and, for
-/// SECP256K1_GLVR_ADV, the pinning check's 16 words (J4d's `glv::advice` of the scalar at x[rs1]), in the order of
+/// SECP256K1_GLVR_ADV, the pinning check's 16 words (`glv::advice` of the scalar at x[rs1]), in the order of
 /// the template's ADVICE rows (`InlineTemplate::advice_rows`). Per AdviceLB/LH/LW/LD: the next 1, 2, 4 or 8 bytes of
 /// the runtime tape (zero-extended; the template's SLLI/SRAI sign-extend), also for rd = x0, whose read only moves
 /// the tape. Every queued word must be consumed by the instruction that queued it. Per VirtualHostIO advice write

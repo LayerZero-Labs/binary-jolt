@@ -1,7 +1,7 @@
 //! Encode generated matrices, witness definitions, layout and manifest in the Python generator's wire format.
 
 use super::*;
-use crate::circuit::sha256_hex;
+use crate::circuit::{sha256_hex, Block, BlockKind, Def, RawCircuit};
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
@@ -46,10 +46,20 @@ impl Json {
     }
 }
 
+/// A packed F128 row: its (label, first member, members) pieces, its member count, the guard (A, coefficient 1)
+/// and the sparse B and C forms, columns ascending.
+struct Packed<'a> {
+    labels: Vec<(&'a str, usize, usize)>,
+    members: usize,
+    a: &'a [usize],
+    b: Vec<(usize, u128)>,
+    c: Vec<(usize, u128)>,
+}
+
 impl Builder {
-    fn f128_rows(&self) -> (Vec<Json>, usize, usize) {
-        let mut member_count = 0;
-        let mut nonzero_count = 0;
+    /// The F128 rows: each guard group's members packed first-fit into rows of at most [`PACK`] members, member k
+    /// with coefficient X^k.
+    fn packed(&self) -> Vec<Packed<'_>> {
         let mut rows = Vec::new();
         for (guard, chunks) in &self.groups {
             let mut bins: Vec<Bin> = Vec::new();
@@ -67,7 +77,7 @@ impl Builder {
                 let mut labels = Vec::new();
                 let mut k = 0usize;
                 for (label, piece) in b {
-                    labels.push(Json::Arr(vec![s(label), num(k), num(piece.len())]));
+                    labels.push((label, k, piece.len()));
                     for (x, y) in piece {
                         let beta = 1u128 << k;
                         for &col in x {
@@ -79,33 +89,73 @@ impl Builder {
                         k += 1;
                     }
                 }
-                nonzero_count += guard.len();
-                let mut sparse = |m: &BTreeMap<usize, u128>| {
-                    let coefficients: Vec<_> = m.iter().filter(|(_, &v)| v != 0).map(|(&c, &v)| Json::Arr(vec![num(c), Json::Num(v)])).collect();
-                    nonzero_count += coefficients.len();
-                    Json::Arr(coefficients)
-                };
-                member_count += k;
-                rows.push(obj(vec![
-                    ("labels", Json::Arr(labels)),
-                    ("members", num(k)),
-                    ("A", Json::Arr(guard.iter().map(|&c| Json::Arr(vec![num(c), num(1)])).collect())),
-                    ("B", sparse(&cb)),
-                    ("C", sparse(&cc)),
-                ]));
+                let sparse = |m: BTreeMap<usize, u128>| m.into_iter().filter(|&(_, v)| v != 0).collect();
+                rows.push(Packed { labels, members: k, a: guard, b: sparse(cb), c: sparse(cc) });
             }
+        }
+        rows
+    }
+
+    fn f128_rows(&self, packed: &[Packed]) -> (Vec<Json>, usize, usize) {
+        let mut member_count = 0;
+        let mut nonzero_count = 0;
+        let mut rows = Vec::new();
+        for r in packed {
+            member_count += r.members;
+            nonzero_count += r.a.len() + r.b.len() + r.c.len();
+            let sparse = |v: &[(usize, u128)]| Json::Arr(v.iter().map(|&(c, k)| Json::Arr(vec![num(c), Json::Num(k)])).collect());
+            rows.push(obj(vec![
+                ("labels", Json::Arr(r.labels.iter().map(|&(l, k, n)| Json::Arr(vec![s(l), num(k), num(n)])).collect())),
+                ("members", num(r.members)),
+                ("A", Json::Arr(r.a.iter().map(|&c| Json::Arr(vec![num(c), num(1)])).collect())),
+                ("B", sparse(&r.b)),
+                ("C", sparse(&r.c)),
+            ]));
         }
         (rows, member_count, nonzero_count)
     }
 
+    /// The circuit over wire ids (what `matrices.json`, `dag.json` and `layout.json` write).
+    fn raw(&self, packed: &[Packed], blocks: &[LBlock]) -> RawCircuit {
+        let mut column_to_z = vec![usize::MAX; self.wires.len()];
+        for b in blocks {
+            for (k, &col) in b.columns.iter().enumerate() {
+                column_to_z[col] = b.base + k;
+            }
+        }
+        let kind = |k: &str| match k {
+            "direct" => BlockKind::Direct,
+            "virtual" => BlockKind::Virtual,
+            "const" => BlockKind::Const,
+            _ => BlockKind::Public,
+        };
+        let defs = self
+            .defs
+            .iter()
+            .map(|(col, a, b, offset)| match self.selector_defs.get(col) {
+                Some(sel) => Def::Select { col: *col, cases: sel.clone() },
+                None => Def::Product { col: *col, a: a.clone(), b: b.clone(), offset: offset.clone() },
+            })
+            .collect();
+        RawCircuit {
+            z_bits: Z_BITS,
+            blocks: blocks.iter().map(|b| Block::new(b.name.clone(), kind(b.kind), b.columns.clone(), b.size, b.base)).collect(),
+            column_to_z,
+            wires: self.wires.iter().enumerate().map(|(id, w)| (id, w.segment.clone(), w.bit, w.kind == "const")).collect(),
+            defs,
+            f2: self.f2.iter().map(|(a, b, c, _)| [a.clone(), b.clone(), c.clone()]).collect(),
+            f128: packed.iter().map(|r| [r.a.iter().map(|&c| (c, 1)).collect(), r.b.clone(), r.c.clone()]).collect(),
+        }
+    }
+
     /// `Circuit.emit()`: the matrices artifact.
-    fn emit(&self) -> Json {
+    fn emit(&self, packed: &[Packed]) -> Json {
         let f2: Vec<Json> = self
             .f2
             .iter()
             .map(|(a, b, c, label)| obj(vec![("label", s(label)), ("A", arr_n(a)), ("B", arr_n(b)), ("C", arr_n(c))]))
             .collect();
-        let (f128, f128_members, f128_nnz) = self.f128_rows();
+        let (f128, f128_members, f128_nnz) = self.f128_rows(packed);
         let mut kinds: BTreeMap<String, Json> = BTreeMap::new();
         let mut kind_n: BTreeMap<&str, usize> = BTreeMap::new();
         let mut owners: BTreeMap<String, usize> = BTreeMap::new();
@@ -237,12 +287,13 @@ pub fn circuit_manifest_digest(l: usize, w_pc: usize, instance_digest: &[u8; 32]
     )
 }
 
-/// Build and emit the instance (L, w_pc) (`emit_jolt.instance`).
-pub fn instance(l: usize, w_pc: usize) -> Result<Instance, String> {
+/// Build and emit the instance (L, w_pc) (`emit_jolt.instance`): its artifacts and its circuit over wire ids.
+pub(crate) fn instance(l: usize, w_pc: usize) -> Result<(Instance, RawCircuit), String> {
     check_params(l, w_pc)?;
     let c = build(l, w_pc);
     let h = w_hi(w_pc);
-    let em = c.emit();
+    let packed = c.packed();
+    let em = c.emit(&packed);
     let defs: Vec<Json> = c
         .defs
         .iter()
@@ -282,7 +333,7 @@ pub fn instance(l: usize, w_pc: usize) -> Result<Instance, String> {
         ("L", num(l)),
         ("w_pc", num(w_pc)),
         ("w_hi", num(h)),
-        ("z_bits", num(10)),
+        ("z_bits", num(Z_BITS)),
         ("blocks", Json::Arr(blocks.iter().map(block_json).collect())),
         ("column_to_z", Json::Obj(column_to_z)),
         ("committed_components", Json::Arr(committed)),
@@ -326,7 +377,7 @@ pub fn instance(l: usize, w_pc: usize) -> Result<Instance, String> {
         ("L", num(l)),
         ("w_pc", num(w_pc)),
         ("w_hi", num(h)),
-        ("z_bits", num(10)),
+        ("z_bits", num(Z_BITS)),
         ("last_used_column", num(last_used_column(&blocks))),
         ("public_blocks", Json::Arr(by_base.iter().filter(|b| b.kind == "public").map(|b| s(&b.name)).collect())),
         ("blocks", Json::Arr(mb)),
@@ -393,7 +444,8 @@ pub fn instance(l: usize, w_pc: usize) -> Result<Instance, String> {
         ("admitted", Json::Bool(false)),
     ]);
     debug_assert_eq!(ARTIFACTS.len(), artifacts.len());
-    Ok(Instance { l, w_pc, artifacts, manifest: manifest.dump() })
+    let raw = c.raw(&packed, &blocks);
+    Ok((Instance { l, w_pc, artifacts, manifest: manifest.dump() }, raw))
 }
 
 #[derive(serde::Deserialize)]
@@ -453,11 +505,19 @@ mod tests {
 
     #[test]
     #[ignore = "regenerates all 352 circuit manifests"]
+    /// Every instance's artifacts equal the generator's record, and the circuit [`instance`] builds directly equals
+    /// the one its artifacts describe.
     fn every_instance_equals_the_generator() {
         for l in L_RANGE {
             for w_pc in W_PC_RANGE {
-                let inst = instance(l, w_pc).unwrap();
+                let (inst, raw) = instance(l, w_pc).unwrap();
                 check_against_grid(&inst).unwrap();
+                let text = |name| std::str::from_utf8(inst.artifact(name)).unwrap();
+                let parsed = RawCircuit::parse(text("matrices.json"), text("dag.json"), text("layout.json"));
+                assert!(
+                    crate::circuit::Circuit::from_raw(raw) == crate::circuit::Circuit::from_raw(parsed),
+                    "(L {l}, w_pc {w_pc}): the built circuit differs from its artifacts"
+                );
             }
         }
     }

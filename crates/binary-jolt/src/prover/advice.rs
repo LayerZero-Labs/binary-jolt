@@ -39,17 +39,13 @@ use crate::eq::eq_table;
 use crate::jolt_eei::layout::{Layout, MemConfig};
 use crate::pcs::{Lifetime, Pcs, PcsKey, Role, SlotId, SlotSpec};
 use crate::protocol::{one, zero, Claim, Error, Poly, Result, K};
-use crate::statement::digest_framed;
+use crate::statement_jolt::{trusted_advice_digest, D_U_NONE};
 use crate::twist::{eq_int, WordFold};
 use rayon::prelude::*;
 use std::fmt;
 
-/// The trusted-advice slot's id (J10.1: program 2, trusted advice 1, trace 0): J4m's `slots::TRUSTED`.
+/// The trusted-advice slot's id (J10.1: program 2, trusted advice 1, trace 0): `slots::TRUSTED`.
 pub const TRUSTED_SLOT: SlotId = super::slots::TRUSTED;
-/// d_U's byte when there is no untrusted string (J4.3 item 8).
-pub const NO_UNTRUSTED: u8 = 0xFF;
-/// The tag of C_T's digest in the statement (J4.3 item 7; `crate::statement_jolt::TAG_TRUSTED_ADVICE`).
-pub const TRUSTED_ADVICE_TAG: &[u8] = b"magnetar/jolt/trusted-advice";
 /// The smallest declared length: one doubleword (J7.2).
 pub const MIN_D_U: u8 = 3;
 /// Bit variables of a doubleword.
@@ -220,7 +216,7 @@ impl AdviceLayout {
 
 /// S7: d_U from the statement's byte (0xFF = none), refused unless 3 <= d_U <= log2 s_U (so none when s_U = 0).
 pub fn declared_length(byte: u8, s_u: u64) -> AResult<Option<u8>> {
-    if byte == NO_UNTRUSTED {
+    if byte == D_U_NONE {
         return Ok(None);
     }
     let max = if s_u >= 8 && s_u.is_power_of_two() { s_u.trailing_zeros() as u8 } else { 0 };
@@ -233,7 +229,7 @@ pub fn declared_length(byte: u8, s_u: u64) -> AResult<Option<u8>> {
 
 /// d_U's statement byte (J4.3 item 8).
 pub fn d_u_byte(d_u: Option<u8>) -> u8 {
-    d_u.unwrap_or(NO_UNTRUSTED)
+    d_u.unwrap_or(D_U_NONE)
 }
 
 /// The honest declaration (J7.2): none for an empty string, else D = max(8, the least power of two >= its length).
@@ -290,7 +286,7 @@ impl UntrustedAdvice {
         self.d_u
     }
 
-    /// U's words: bit o of word j is U(o ‖ j). J4x packs them into G at U's base (J10.2).
+    /// U's words: bit o of word j is U(o ‖ j). They are packed into G at U's base (J10.2).
     pub fn words(&self) -> &[u64] {
         &self.words
     }
@@ -383,22 +379,6 @@ pub fn raised_point(r_s: &[K], log_carriers: u32) -> Option<Vec<K>> {
     Some(point)
 }
 
-/// C_T's digest in the statement (J4.3 item 7): digest_framed(`magnetar/jolt/trusted-advice`, [the backend byte, the
-/// backend's canonical encoding of C_T]). Pinned by J4.3's known answer; `statement_jolt::trusted_advice_digest` (J4s)
-/// is the same function.
-pub fn trusted_digest(backend_byte: u8, encoding: &[u8]) -> [u8; 32] {
-    digest_framed(TRUSTED_ADVICE_TAG, &[&[backend_byte], encoding])
-}
-
-/// J4.3's parts 6, 7 and 8 of the Jolt statement digest, in order: the presence flag (one byte), C_T's digest or
-/// the empty part, d_U's byte.
-pub fn statement_parts(trusted: Option<&[u8; 32]>, d_u: Option<u8>) -> [Vec<u8>; 3] {
-    match trusted {
-        None => [vec![0], Vec::new(), vec![d_u_byte(d_u)]],
-        Some(digest) => [vec![1], digest.to_vec(), vec![d_u_byte(d_u)]],
-    }
-}
-
 /// The verifier's checks of the trusted-advice field before the transcript (J13.1 item 2, J14 S6): C_T present only
 /// with s_T > 0, given exactly when the statement carries its digest, with that digest under the parameter set's
 /// backend byte, and decoding as the layout's trusted slot (absent from the layout without C_T). Returns the commitment
@@ -420,7 +400,7 @@ pub fn accept_trusted<B: Pcs>(
         }
         (Some(digest), Some(bytes)) => {
             let n_t = layout.n_t().ok_or(AdviceError::TrustedWithoutRegion)?;
-            if trusted_digest(backend_byte, bytes) != *digest {
+            if trusted_advice_digest(backend_byte, bytes) != *digest {
                 return Err(AdviceError::TrustedDigest);
             }
             trusted_slot(&pcs_layout, n_t)?;
@@ -634,7 +614,7 @@ impl AdviceWitness {
         TrustedAdvice::new(&self.trusted, layout.s_t())
     }
 
-    /// U at d_U (for G's packing, J4x).
+    /// U at d_U (for G's packing).
     pub fn untrusted_component(&self, d_u: u8) -> AResult<UntrustedAdvice> {
         UntrustedAdvice::new(&self.untrusted, d_u)
     }

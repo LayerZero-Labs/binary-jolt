@@ -16,7 +16,8 @@ use crate::pcs::channel::record::{self, Step};
 #[cfg(feature = "pcs-whir")]
 use crate::pcs::SlotId;
 use crate::pcs::{KeyEnv, Lifetime, Pcs, Precommitment, Role, SlotSpec, TRACE};
-use crate::prover::advice::{d_u_byte, trusted_digest, trusted_slot_spec, AdvicePublic, TrustedAdvice};
+use crate::prover::advice::{d_u_byte, trusted_slot_spec, AdvicePublic, TrustedAdvice};
+use crate::statement_jolt::trusted_advice_digest;
 use crate::prover::assemble::parts_from_elf_committed;
 #[cfg(feature = "pcs-whir")]
 use crate::prover::assemble::parts_from_elf;
@@ -135,7 +136,7 @@ fn commit_trusted<B: Pcs>(config: &MemConfig, trusted: &[u8], env: &KeyEnv) -> (
 /// (J10.1: the program slot, then trusted advice, then the trace) and the witness T's carriers. The run is unchanged:
 /// the fixture already put `trusted` in the trusted region.
 fn add_trusted_advice<B: Pcs>(parts: &mut ProverInputs, trusted: &[u8], encoding: &[u8], carriers: Vec<u128>) {
-    parts.statement.trusted_advice = Some(trusted_digest(parts.params.backend as u8, encoding));
+    parts.statement.trusted_advice = Some(trusted_advice_digest(parts.params.backend as u8, encoding));
     parts.advice = AdvicePublic::new(&parts.key.config, parts.params.l_ram, d_u_byte(parts.statement.d_u), true).unwrap();
     parts.advice_w.trusted = trusted.to_vec();
     parts.slots = SlotLayout::for_program::<B>(&parts.key, &parts.params, &parts.statement).unwrap();
@@ -289,7 +290,7 @@ fn pi7_example() -> Option<(String, Vec<u8>, MemConfig, Fixture)> {
 fn pi7_example_committed<B: Pcs>() {
     let Some((name, elf, config, fixture)) = pi7_example() else { return };
     let full = program_record_with(&elf, config, &KeygenOptions { mode: Some(ProgramMode::Full), n_max: None }).unwrap();
-    let refusal = program_key(&full, STANDARD_PROVIDERS).err().expect("full mode refuses it");
+    let refusal = program_key(&full, STANDARD_PROVIDERS).expect_err("full mode refuses it");
     assert_eq!(refusal.row, "Π7", "{name}: {refusal}");
     let (other, other_config, _) = long_program(20_000);
     committed_end_to_end::<B>(&name, &elf, config, &fixture, &other, other_config);

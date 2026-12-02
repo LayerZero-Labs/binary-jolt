@@ -1,17 +1,14 @@
-//! Committed components of G (base prototype) and the map from z columns to claims.
+//! Committed components of G and the map from z columns to claims.
 //!
-//! The RV64IMAC protocol commits 232 bits per cycle: the direct z blocks (rest0 64, pc 16, rest1 16, cause 4,
-//! rest2 2, halt 1, rest3 1) and the two 64-bit increments, plus the 2^10-bit private window (BitZ:
-//! 236, with rest2 4, rest3 2 and rest4 1; the RV64IMAC protocol deletes `pc_aligned`, `active`, `jalr_target_bit1`
-//! and `target_fault`). G has n+8 variables (256 bits per cycle); components sit at aligned bases
-//! sorted by size, ties by the order below; PI starts at 232 T (2^10-aligned for n >= 8).
+//! Per cycle G commits the direct z blocks (rest0 64, pc 16, rest1 16, cause 4, rest2 2, halt 1, rest3 1, and the
+//! Jolt D.pc_hi when w_pc > 16) and the two 64-bit increments; the M table, the pair table and the untrusted advice U
+//! add their own components. [`GLayout`] places them at aligned bases, sorted by size.
 
 use crate::circuit::Circuit;
 use crate::protocol::{bits_point, Claim, Poly, Segment, K};
 
 /// log2 of G's per-cycle width (256 bits).
 pub const G_LOG_PER_CYCLE: usize = 8;
-pub const COMMITTED_BITS_PER_CYCLE: usize = 232;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Component {
@@ -36,9 +33,8 @@ pub enum Component {
     /// BitZ design C (specs/binary-jolt/bitz.md M16): τ′ of the pair table, 32 bits per slot
     /// (2^ℓ′ slots), p(f, j) at f + 32 j.
     PT,
-    /// Jolt (J4 skeleton; jolt/J9-program.md J9.1, J10-slots.md J10.2): D.pc_hi, the w_hi high PC bits
-    /// per cycle; the field is log2(w_hi) (w_hi in {1, 2, 4, 8, 16}). Owner after the
-    /// skeleton: J4m (the Jolt G layout).
+    /// Jolt (jolt/J9-program.md J9.1, J10-slots.md J10.2): D.pc_hi, the w_hi high PC bits per cycle; the
+    /// field is log2(w_hi) (w_hi in {1, 2, 4, 8, 16}).
     PcHi(u8),
     /// Jolt (J7-advice.md J7.2, J10.2): U, the untrusted advice at the declared length 2^d_U bytes,
     /// U(o ‖ j) = bit o of word j (64 bits per row, 2^(d_U − 3) rows).
@@ -64,7 +60,7 @@ impl Component {
     pub const M_ROW: [Component; 7] =
         [Component::MQ, Component::MR, Component::MC1, Component::MC2, Component::MC3, Component::MC4, Component::MT];
 
-    /// Whether the component has one row per M-table row (else per cycle, the pair table, or PI).
+    /// Whether the component has one row per M-table row (else per cycle, the pair table, or U).
     pub fn is_m(self) -> bool {
         Self::M_ROW.contains(&self)
     }
@@ -88,89 +84,98 @@ impl Component {
         }
     }
 
-    pub fn base_per_cycle(self) -> usize {
-        match self {
-            Component::Rest0 => 0,
-            Component::IncReg => 64,
-            Component::IncRam => 128,
-            Component::Pc => 192,
-            Component::Rest1 => 208,
-            Component::Cause => 224,
-            Component::Rest2 => 228,
-            Component::Halt => 230,
-            Component::Rest3 => 231,
-            _ => panic!("{self:?} is not a per-cycle component"),
-        }
-    }
-
+    /// The z block that holds the component, if any ([`BLOCKS`]).
     pub fn z_block(self) -> Option<&'static str> {
-        Some(match self {
-            Component::Rest0 => "direct.rest0",
-            Component::Pc => "direct.state.pc",
-            Component::Rest1 => "direct.rest1",
-            Component::Cause => "direct.state.cause",
-            Component::Rest2 => "direct.rest2",
-            Component::Rest3 => "direct.rest3",
-            Component::Halt => "direct.state.halt",
-            Component::MQ => "m.Q",
-            Component::MR => "m.R",
-            Component::MC1 => "m.C1",
-            Component::MC2 => "m.C2",
-            Component::MC3 => "m.C3",
-            Component::MC4 => "m.C4",
-            Component::MT => "m.T",
-            Component::PT => "p.T",
-            _ => return None,
-        })
-    }
-
-    pub fn from_z_block(name: &str) -> Option<Component> {
-        Self::PER_CYCLE.into_iter().chain(Self::M_ROW).chain([Component::PT]).find(|c| c.z_block() == Some(name))
+        BLOCKS.iter().find(|(_, o)| matches!(o, BlockOwner::Committed(c) if *c == self)).map(|&(name, _)| name)
     }
 }
 
-/// Virtual z blocks and the segment that owns their claims.
-pub fn virtual_segment(name: &str) -> Option<Segment> {
-    Some(match name {
-        "virtual.rom0" => Segment::Rom0,
-        "virtual.rom1" => Segment::Rom1,
-        "virtual.rom2" => Segment::Rom2,
-        "virtual.rv1" => Segment::Rv1,
-        "virtual.rv2" => Segment::Rv2,
-        "virtual.wv" => Segment::Wv,
-        "virtual.rx" => Segment::Rx,
-        "virtual.ly" => Segment::Ly,
-        "virtual.next.pc" => Segment::NextPc,
-        "virtual.next.cause" => Segment::NextCause,
-        "virtual.next.halt" => Segment::NextHalt,
-        // Jolt (J9.1): the next state's high PC bits, owned by Next. No RV64IMAC circuit has the block.
-        "virtual.next.pc_hi" => Segment::NextPcHi,
-        "virtual.xa" => Segment::Xa,
-        "virtual.b" => Segment::B,
-        "virtual.and" => Segment::And,
-        "virtual.ramaddr" => Segment::RamAddr,
-        "virtual.ra1" => Segment::Ra1,
-        "virtual.ra2" => Segment::Ra2,
-        "virtual.wa" => Segment::Wa,
-        "virtual.mode_guard" => Segment::ModeGuard,
-        "virtual.static_cause" => Segment::StaticCause,
-        "virtual.rom3" => Segment::Rom3,
-        "virtual.mcov" => Segment::Mcov,
-        "m.x" => Segment::MX,
-        "m.y" => Segment::MY,
-        "m.w" => Segment::MW,
-        "m.cc" => Segment::MCc,
-        "m.k" => Segment::MK,
-        "m.a" => Segment::MA,
-        "m.b" => Segment::MB,
-        "m.lo" => Segment::MLo,
-        "m.E" => Segment::ME,
-        "m.sg" => Segment::MSg,
-        "m.p" => Segment::MP,
-        "m.pp" => Segment::MPp,
-        "m.hi" => Segment::MHi,
-        "m.yn" => Segment::MYn,
-        _ => return None,
+/// Where the claims on a z block go.
+#[derive(Clone, Copy, Debug)]
+enum BlockOwner {
+    /// A committed component of G (Mosaic).
+    Committed(Component),
+    /// Jolt's D.pc_hi (J9.1): the component [`Component::PcHi`] of the block's log width.
+    PcHi,
+    /// A virtual segment, discharged by its owning stage.
+    Virtual(Segment),
+}
+
+/// Every z block of the circuits (the Jolt CPU circuit, the M table, the pair table) with the owner of its claims.
+/// The constant block `const.one` has no owner. The only place block names are matched: [`block_poly`] resolves a
+/// circuit's blocks once, when it is built ([`crate::circuit::Block::poly`]).
+const BLOCKS: [(&str, BlockOwner); 52] = {
+    use BlockOwner::{Committed as C, Virtual as V};
+    use Component as K;
+    use Segment as S;
+    [
+        ("direct.rest0", C(K::Rest0)),
+        ("direct.state.pc", C(K::Pc)),
+        ("direct.rest1", C(K::Rest1)),
+        ("direct.state.cause", C(K::Cause)),
+        ("direct.rest2", C(K::Rest2)),
+        ("direct.rest3", C(K::Rest3)),
+        ("direct.state.halt", C(K::Halt)),
+        ("direct.state.pc_hi", BlockOwner::PcHi),
+        ("m.Q", C(K::MQ)),
+        ("m.R", C(K::MR)),
+        ("m.C1", C(K::MC1)),
+        ("m.C2", C(K::MC2)),
+        ("m.C3", C(K::MC3)),
+        ("m.C4", C(K::MC4)),
+        ("m.T", C(K::MT)),
+        ("p.T", C(K::PT)),
+        ("virtual.rom0", V(S::Rom0)),
+        ("virtual.rom1", V(S::Rom1)),
+        ("virtual.rv1", V(S::Rv1)),
+        ("virtual.rv2", V(S::Rv2)),
+        ("virtual.wv", V(S::Wv)),
+        ("virtual.rx", V(S::Rx)),
+        ("virtual.ly", V(S::Ly)),
+        ("virtual.next.pc", V(S::NextPc)),
+        ("virtual.next.cause", V(S::NextCause)),
+        ("virtual.next.halt", V(S::NextHalt)),
+        ("virtual.next.pc_hi", V(S::NextPcHi)),
+        ("virtual.xa", V(S::Xa)),
+        ("virtual.b", V(S::B)),
+        ("virtual.and", V(S::And)),
+        ("virtual.ramaddr", V(S::RamAddr)),
+        ("virtual.ra1", V(S::Ra1)),
+        ("virtual.ra2", V(S::Ra2)),
+        ("virtual.wa", V(S::Wa)),
+        ("virtual.mode_guard", V(S::ModeGuard)),
+        ("virtual.static_cause", V(S::StaticCause)),
+        ("virtual.rom3", V(S::Rom3)),
+        ("virtual.mcov", V(S::Mcov)),
+        ("m.x", V(S::MX)),
+        ("m.y", V(S::MY)),
+        ("m.w", V(S::MW)),
+        ("m.cc", V(S::MCc)),
+        ("m.k", V(S::MK)),
+        ("m.a", V(S::MA)),
+        ("m.b", V(S::MB)),
+        ("m.lo", V(S::MLo)),
+        ("m.E", V(S::ME)),
+        ("m.sg", V(S::MSg)),
+        ("m.p", V(S::MP)),
+        ("m.pp", V(S::MPp)),
+        ("m.hi", V(S::MHi)),
+        ("m.yn", V(S::MYn)),
+    ]
+};
+
+/// The polynomial a z block's claims are on: its committed component (checked against the block's width) or its
+/// virtual segment; `None` for a block without an owner (the constant).
+pub fn block_poly(name: &str, size: usize) -> Option<Poly> {
+    let lw = size.trailing_zeros() as usize;
+    let &(_, owner) = BLOCKS.iter().find(|(n, _)| *n == name)?;
+    Some(match owner {
+        BlockOwner::Committed(c) => {
+            assert_eq!(lw, c.log_width(), "{name} width");
+            Poly::Committed(c)
+        }
+        BlockOwner::PcHi => Poly::Committed(Component::PcHi(lw as u8)),
+        BlockOwner::Virtual(seg) => Poly::Virtual(seg),
     })
 }
 
@@ -184,16 +189,7 @@ impl ColumnMap {
         let mut entries = vec![None; 1 << c.z_bits];
         for b in &c.blocks {
             let lw = b.size.trailing_zeros() as usize;
-            let poly = if b.name == "direct.state.pc_hi" {
-                // Jolt (J9.1): D.pc_hi, w_hi = 2^lw columns. the base protocol's circuits have no such block.
-                Some(Poly::Committed(Component::PcHi(lw as u8)))
-            } else if let Some(comp) = Component::from_z_block(&b.name) {
-                assert_eq!(lw, comp.log_width(), "{} width", b.name);
-                Some(Poly::Committed(comp))
-            } else {
-                virtual_segment(&b.name).map(Poly::Virtual)
-            };
-            if let Some(p) = poly {
+            if let Some(p) = b.poly {
                 for j in 0..b.size {
                     entries[b.base + j] = Some((p, j, lw));
                 }
@@ -205,14 +201,6 @@ impl ColumnMap {
     /// Owner, offset and block log width of a z column (committed or virtual).
     pub fn locate(&self, z: usize) -> Option<(Poly, usize, usize)> {
         self.entries.get(z).copied().flatten()
-    }
-
-    /// Back-compat: the committed component and offset of a direct column.
-    pub fn of(&self, z: usize) -> Option<(Component, usize)> {
-        match self.locate(z)? {
-            (Poly::Committed(c), off, _) => Some((c, off)),
-            _ => None,
-        }
     }
 
     /// A claim that column `z` has MLE `value` at cycle point `r_u` (on its committed component
@@ -240,15 +228,12 @@ pub mod roles {
     pub const RV1: &str = "c0.rv1";
     pub const RV2: &str = "c0.rv2";
     pub const WV: &str = "c0.wv";
-    pub const RX: &str = "c0.rx";
-    pub const LY: &str = "c0.ly";
-    pub const MCOV: &str = "c0.mcov";
 }
 
 /// The committed layout of G (README 4.2 as amended by rv64m.md M12 and bitz.md M16): every component
-/// except PI sorted by size, descending (ties: the CPU components in R 4.1 order, then the M
-/// components in table order, then the pair table's P.T), each at the next base that is a multiple
-/// of its size; PI last. Bases are in bits of G; `n_g` = ceil(log2 |G|_used).
+/// sorted by size, descending (ties: the CPU components in R 4.1 order, then the M components in
+/// table order, then the pair table's P.T, then U), each at the next base that is a multiple of its
+/// size. Bases are in bits of G; `n_g` = ceil(log2 |G|_used).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GLayout {
     pub n: usize,
@@ -303,7 +288,7 @@ impl GLayout {
         (b, s)
     }
 
-    /// Row variables of a component's claims: n (per cycle), l (M table), lp (pair table), 0 (PI), or for Jolt's U
+    /// Row variables of a component's claims: n (per cycle), l (M table), lp (pair table), or for Jolt's U
     /// its 2^(d_U - 3) rows, from its placed size (panics as [`GLayout::of`] when U is not placed).
     pub fn row_vars(&self, c: Component) -> usize {
         match c {
