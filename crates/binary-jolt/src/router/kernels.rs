@@ -244,15 +244,97 @@ fn fold_into(src: &[K], dst: &mut [K], r: K) {
     });
 }
 
+/// The low cycle variables whose rounds `cycle_rounds` reads from the rows before it stores the
+/// tables, already bound to those challenges (2^-ROW_ROUNDS of the cycles each, instead of the half
+/// stored after one challenge). A row round is one more pass over the rows (their values are table
+/// lookups, summed under the eq weights of the bound challenges). Measured on the M4 at 2^26 cycles
+/// (Jolt guests sha2-chain and collatz-range): the process's peak resident memory drops by about
+/// 2.8 GB for the frontend alone and by 0.9-2.9 GB end to end, at no measurable prover-time cost.
+/// The proof bytes are the same for every count.
+const ROW_ROUNDS: usize = 3;
+
+/// The rounds read from the rows (at least 1, at most `n`): [`ROW_ROUNDS`], or
+/// BINARY_JOLT_ROUTER_ROW_ROUNDS=k (a benchmark and test arm, clamped to 1 ..= ROW_ROUNDS, read once;
+/// k = 1 stores the tables after one challenge). The proof bytes are the same either way.
+fn row_rounds(n: usize) -> usize {
+    static ENV: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    let k = *ENV.get_or_init(|| std::env::var("BINARY_JOLT_ROUTER_ROW_ROUNDS").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(ROW_ROUNDS));
+    k.clamp(1, ROW_ROUNDS).min(n)
+}
+
+/// Entry `e` of the N tables bound at challenges r_0..r_{j-1} (j <= [`ROW_ROUNDS`], low variable
+/// first), given their eq table `ws` (2^j weights): sum_b eq(r, b) vals(row e 2^j + b), each table's
+/// sum unreduced in registers (one reduction).
+#[inline(always)]
+fn rows_bound<R, const N: usize>(rows: &(impl Rows<R> + ?Sized), vals: &impl Fn(&R) -> [K; N], ws: &[Mul], e: usize) -> [V; N] {
+    if ws.len() == 1 {
+        return vals(&rows.get(e)).map(V::of);
+    }
+    let base = e * ws.len();
+    let mut acc = [Wide::zero(); N];
+    for (b, w) in ws.iter().enumerate() {
+        for (a, v) in acc.iter_mut().zip(vals(&rows.get(base + b))) {
+            a.madd(w, V::of(v));
+        }
+    }
+    acc.map(Wide::reduced)
+}
+
+/// The eq table of `point` as multipliers (the weights of [`rows_bound`]).
+fn row_weights(point: &[K]) -> Vec<Mul> {
+    eq_table(point).into_iter().map(Mul::new).collect()
+}
+
+/// Rounds 0..k of `cycle_rounds` (`round` proves one from its (q0, q2..qM) and p_j), each read
+/// from the rows: round j's pair m is entries 2m, 2m + 1 of the tables bound at r_0..r_{j-1}
+/// ([`rows_bound`]), skipped when f_0 vanishes on all its rows (`live`). The pairs of round j
+/// inside `tail` (the rows' constant tail, whose one pair has the unweighted coefficients
+/// `tail_q`) add `tail_q` times their eq mass. Returns r_0..r_{k-1}.
+#[allow(clippy::too_many_arguments)]
+fn rounds_from_rows<R, const N: usize, const M: usize>(
+    rows: &(impl Rows<R> + ?Sized),
+    p: &[K],
+    k: usize,
+    vals: &(impl Fn(&R) -> [K; N] + Sync),
+    live: &(impl Fn(&R) -> bool + Sync),
+    coeffs: &(impl Fn(&[V; M], &[V; M]) -> [V; M] + Sync),
+    tail: &std::ops::Range<usize>,
+    tail_q: Option<[K; M]>,
+    round: &mut impl FnMut([K; M], K) -> Result<K>,
+) -> Result<Vec<K>> {
+    assert!(k <= ROW_ROUNDS && k <= p.len());
+    let mut point = Vec::with_capacity(k);
+    for j in 0..k {
+        let ws = row_weights(&point);
+        let q = round_coeffs(
+            &p[j + 1..],
+            |m| {
+                let base = m << (j + 1);
+                if !(0..2 << j).any(|b| live(&rows.get(base + b))) {
+                    return None;
+                }
+                let (v0, v1) = (rows_bound(rows, vals, &ws, 2 * m), rows_bound(rows, vals, &ws, 2 * m + 1));
+                Some((std::array::from_fn(|i| v0[i]), std::array::from_fn(|i| v0[i].add(v1[i]))))
+            },
+            coeffs,
+            &tail_groups(tail, 2 << j),
+            tail_q,
+        );
+        point.push(round(q, p[j])?);
+    }
+    Ok(point)
+}
+
 /// Cycle rounds of claim = sum_t eq(p, t) * scale * prod_{j<M} f_j(t), low variable first, degree
 /// M + 1, with Gruen's factorization s(X) = pi * eq(p_j, X) * q(X).
 ///
 /// `vals(row)` gives the per-cycle values of N >= M tables: the first M are the factors f_j and
 /// the others are only folded alongside. `live(row)` may be false only where f_0(row) = 0; pairs
-/// with f_0 = 0 on both entries are skipped, so the sparsest factor goes first. Round 0 runs on
-/// the rows and the tables are materialized already bound to r_0 (T/2 entries each); later
-/// rounds fold between two buffers per table allocated once. `coeffs` gives (q0, q2..qM) of one
-/// pair's product. Returns the point and every table at it.
+/// with f_0 = 0 on both entries are skipped, so the sparsest factor goes first. Rounds
+/// 0..k ([`row_rounds`]) run on the rows and the tables are materialized already bound to
+/// r_0..r_{k-1} (T/2^k entries each); later rounds fold between two buffers per table allocated
+/// once. `coeffs` gives (q0, q2..qM) of one pair's product. Returns the point and every table at
+/// it.
 #[cfg(not(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq")))]
 #[allow(clippy::too_many_arguments)]
 pub(super) fn cycle_rounds<P: ProverTr + ?Sized, R, const N: usize, const M: usize>(
@@ -273,7 +355,7 @@ pub(super) fn cycle_rounds<P: ProverTr + ?Sized, R, const N: usize, const M: usi
     // and its table entries are that row's values (written here without reading the rows).
     let tv: Option<[K; N]> = (!tail.is_empty()).then(|| vals(&rows.get(tail.start)));
     let tq = tv.map(|v| tail_coeffs::<M>(&v[..M], &coeffs));
-    let mut te = tail_groups(&tail, 2);
+    let k = row_rounds(p.len());
     let mut pi = one();
     let mut point = Vec::with_capacity(p.len());
     let mut round = |q: [K; M], pj: K| -> Result<K> {
@@ -284,46 +366,36 @@ pub(super) fn cycle_rounds<P: ProverTr + ?Sized, R, const N: usize, const M: usi
         pi *= eq1(pj, r);
         Ok(r)
     };
-    let q = round_coeffs(
-        &p[1..],
-        |m| {
-            let (r0, r1) = (rows.get(2 * m), rows.get(2 * m + 1));
-            if !live(&r0) && !live(&r1) {
-                return None;
-            }
-            let (v0, v1) = (vals(&r0), vals(&r1));
-            Some((std::array::from_fn(|i| V::of(v0[i])), std::array::from_fn(|i| V::of(v0[i]).add(V::of(v1[i])))))
-        },
-        &coeffs,
-        &te,
-        tq,
-    );
-    let r0 = round(q, p[0])?;
-    point.push(r0);
-    let half = rows.len() / 2;
-    let m0 = Mul::new(r0);
+    point.extend(rounds_from_rows(rows, p, k, &vals, &live, &coeffs, &tail, tq, &mut round)?);
+    let ws = row_weights(&point);
+    if k == p.len() {
+        return Ok((point, rows_bound(rows, &vals, &ws, 0).map(V::get)));
+    }
+    // The tables' entries of the tail (entry e from rows e 2^k .. (e + 1) 2^k).
+    let mut te = tail_groups(&tail, 1 << k);
+    let half = rows.len() >> k;
     let mut tabs = fill_tables::<N>(half, |start, out| {
-        for k in 0..out[0].len() {
-            if let Some(v) = tv.filter(|_| te.contains(&(start + k))) {
+        for e in 0..out[0].len() {
+            if let Some(v) = tv.filter(|_| te.contains(&(start + e))) {
                 for (i, t) in out.iter_mut().enumerate() {
-                    t[k].write(v[i]);
+                    t[e].write(v[i]);
                 }
                 continue;
             }
-            let (v0, v1) = (vals(&rows.get(2 * (start + k))), vals(&rows.get(2 * (start + k) + 1)));
+            let b = rows_bound(rows, &vals, &ws, start + e);
             for (i, t) in out.iter_mut().enumerate() {
-                t[k].write(m0.fold(V::of(v0[i]), V::of(v1[i])).get());
+                t[e].write(b[i].get());
             }
         }
     });
-    // The rows are read only for round 0 and these tables.
+    // The rows are read only for rounds 0..k and these tables.
     drop(owned_rows);
     // Tables of one buffer sit `ts` (resp. `ss`) apart; every fold writes the entries the next
     // round reads, so stale pooled storage is fine.
     let (mut ts, mut ss) = (half, (half / 2).max(1));
     let mut spare: Vec<K> = crate::pool::take(N * ss);
     let mut len = half;
-    for (j, &pj) in p.iter().enumerate().skip(1) {
+    for (j, &pj) in p.iter().enumerate().skip(k) {
         let t: [&[K]; N] = std::array::from_fn(|i| &tabs[i * ts..i * ts + len]);
         // The tables hold every entry; entries `te` are the tail row's, so their pairs are skipped.
         let tp = tail_groups(&te, 2);
@@ -469,7 +541,8 @@ unsafe fn pad_tables<const N: usize>(t: SharedTables<N>, range: std::ops::Range<
 }
 
 /// `cycle_rounds` with every fold fused into the next round's coefficient pass (`fused_coeffs`):
-/// the tables bound at r_0 are materialized together with round 1's coefficients, and each later
+/// rounds 0..k ([`row_rounds`]) run on the rows, the tables bound at r_0..r_{k-1} are
+/// materialized together with round k's coefficients, and each later
 /// pass folds them and computes the following round's. Large tables are written with
 /// non-temporal stores. Same rounds, point and values.
 #[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
@@ -504,34 +577,17 @@ pub(super) fn cycle_rounds<P: ProverTr + ?Sized, R, const N: usize, const M: usi
         pi *= eq1(pj, r);
         Ok(r)
     };
-    let q = round_coeffs(
-        &p[1..],
-        |m| {
-            let (r0, r1) = (rows.get(2 * m), rows.get(2 * m + 1));
-            if !live(&r0) && !live(&r1) {
-                return None;
-            }
-            let (v0, v1) = (vals(&r0), vals(&r1));
-            Some((std::array::from_fn(|i| V::of(v0[i])), std::array::from_fn(|i| V::of(v0[i]).add(V::of(v1[i])))))
-        },
-        &coeffs,
-        &tail_groups(&tail, 2),
-        tq,
-    );
-    let r0 = round(q, p[0])?;
-    point.push(r0);
-    let m0 = Mul::new(r0);
-    // Entry e of the tables bound at r_0.
-    let bound = |e: usize| -> [V; N] {
-        let (v0, v1) = (vals(&rows.get(2 * e)), vals(&rows.get(2 * e + 1)));
-        std::array::from_fn(|i| m0.fold(V::of(v0[i]), V::of(v1[i])))
-    };
-    if n == 1 {
+    let k = row_rounds(n);
+    point.extend(rounds_from_rows(rows, p, k, &vals, &live, &coeffs, &tail, tq, &mut round)?);
+    let ws = row_weights(&point);
+    // Entry e of the tables bound at r_0..r_{k-1}.
+    let bound = |e: usize| -> [V; N] { rows_bound(rows, &vals, &ws, e) };
+    if k == n {
         return Ok((point, bound(0).map(V::get)));
     }
-    // The bound tables' tail entries (entry e from rows 2e, 2e + 1).
-    let bound_tail = tail_groups(&tail, 2);
-    let half = rows.len() / 2;
+    // The bound tables' tail entries (entry e from rows e 2^k .. (e + 1) 2^k).
+    let bound_tail = tail_groups(&tail, 1 << k);
+    let half = rows.len() >> k;
     // Two sets of N tables (half and half / 2 entries), each its own pooled table (requests of one
     // table's size find pooled storage more often than one buffer of N); every pass writes the
     // entries the next round reads, so stale pooled storage is fine. The tables are their storage
@@ -541,7 +597,7 @@ pub(super) fn cycle_rounds<P: ProverTr + ?Sized, R, const N: usize, const M: usi
     let mut tp = SharedTables(tabs.each_mut().map(|v| v.as_mut_ptr()));
     // SAFETY: each table of tp holds half entries; pass entries 2m, 2m + 1 of each table belong to
     // the task of pair m.
-    let (mut q, skip) = unsafe { fused_coeffs::<N, M>(&p[2..], tp, crate::sumcheck::streams(half), |m| (bound(2 * m), bound(2 * m + 1)), &coeffs, &tail_groups(&bound_tail, 2), tq) };
+    let (mut q, skip) = unsafe { fused_coeffs::<N, M>(&p[k + 1..], tp, crate::sumcheck::streams(half), |m| (bound(2 * m), bound(2 * m + 1)), &coeffs, &tail_groups(&bound_tail, 2), tq) };
     // The entries of the current tables (tp) that were not written.
     let mut hole = crate::eq::Hole::new(2 * skip.start..2 * skip.end);
     // The rows are read only through the first pass: an owned table goes back to the pool before
@@ -551,7 +607,7 @@ pub(super) fn cycle_rounds<P: ProverTr + ?Sized, R, const N: usize, const M: usi
     let mut sp = SharedTables(spare.each_mut().map(|v| v.as_mut_ptr()));
     let mut len = half;
     let mut finals = [zero(); N];
-    for j in 1..n {
+    for j in k..n {
         let r = round(q, p[j])?;
         point.push(r);
         let mr = Mul::new(r);
