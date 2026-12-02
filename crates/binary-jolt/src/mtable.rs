@@ -206,14 +206,6 @@ impl MTable {
         let src = RowInputs::new(mc, &self.rows);
         witness::generate(mc, self.rows.len(), &src)
     }
-
-    /// [`MTable::planes`] as compact planes: the inputs stored, the defined columns rebuilt per
-    /// chunk ([`witness::generate_compact`]).
-    pub fn planes_compact(&self, mc: &Circuit) -> Planes {
-        let _s = crate::timing::span("m.table.planes");
-        let src = RowInputs::new(mc, &self.rows);
-        witness::generate_compact(mc, self.rows.len(), &src, &[])
-    }
 }
 
 /// mcov as a bit set over `t_len` cycles. A non-decreasing τ (the honest table) is split into

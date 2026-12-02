@@ -43,7 +43,7 @@
 //! **Fold bound.** b = 128 − t, so (q′ − 1)·ℓ₁ < 2^128 − 1 = ord(g): the exponent equalities of the folds are
 //! equalities over Z (BitZ Theorem 4.7, eq. (45)).
 
-use super::arith::{mul_wide, Mont};
+use super::arith::Mont;
 use sha3::Digest;
 
 /// Miller–Rabin rounds per candidate (BitZ-pcs's policy at 128 bits with 2^12 candidates: ⌈(144 + 12)/2⌉ = 78).
@@ -110,16 +110,6 @@ fn trial(n: u128) -> Option<bool> {
         return Some(true);
     }
     None
-}
-
-/// Miller–Rabin with the given bases (each reduced into [2, n − 2]) after trial division.
-pub fn is_probable_prime(n: u128, bases: impl IntoIterator<Item = u128>) -> bool {
-    if let Some(answer) = trial(n) {
-        return answer;
-    }
-    let m = Mont::new(n);
-    let (d, r) = split(n);
-    bases.into_iter().all(|b| mr_round(&m, n, d, r, 2 + b % (n - 3)))
 }
 
 /// The SHA3-256 counter stream of one seed.
@@ -255,10 +245,4 @@ pub fn round1_params(t: usize, log_bits: usize, log2_q: u32) -> Round1Params {
     // A small margin keeps the ceiling honest against floating-point error in the bound.
     let grind_bits = (128.0 + log2_kappa0 + 1e-9).ceil().max(0.0) as u32;
     Round1Params { a, b, log2_kappa0, grind_bits }
-}
-
-/// (q − 1)·ℓ₁ < 2^128 − 1: the fold bound of the exponent step (BitZ Theorem 4.7).
-pub fn fold_bound_holds(q: u128, t: usize) -> bool {
-    let (lo, hi) = mul_wide(q - 1, 1u128 << t);
-    hi == 0 && lo < u128::MAX
 }

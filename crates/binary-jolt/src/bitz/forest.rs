@@ -85,12 +85,6 @@ impl<'a> Prover<'a> {
         Prover { bits, images, t, s, nsig, cvars: s + (nsig == 2) as usize, mat_log, lookups: lookup_limits() }
     }
 
-    /// The same prover with other lookup limits (levels ≤ 3, levels 4 and 5); prover only, the proof bytes are the same.
-    pub fn with_lookups(mut self, lookups: [usize; 2]) -> Self {
-        self.lookups = lookups;
-        self
-    }
-
     fn ccols(&self) -> usize {
         1 << self.cvars
     }

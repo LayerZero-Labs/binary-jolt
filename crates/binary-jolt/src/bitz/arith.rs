@@ -102,10 +102,6 @@ impl Mont {
         Mont { q, qinv: x.wrapping_neg(), one, r2 }
     }
 
-    pub fn modulus(&self) -> u128 {
-        self.q
-    }
-
     /// T·R^(−1) mod q for T = lo + 2^128·hi < q·R (i.e. hi < q).
     #[inline]
     fn redc(&self, lo: u128, hi: u128) -> u128 {

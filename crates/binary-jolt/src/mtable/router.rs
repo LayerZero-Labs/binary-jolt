@@ -24,14 +24,6 @@ const SOURCES: [(&str, Segment); 5] = [
     ("virtual.rom3", Segment::MK),
 ];
 
-/// The CPU blocks compact planes store besides the inputs and the direct blocks
-/// ([`crate::witness::generate_compact`]): the M Router's source blocks (it reads them at the cycles
-/// τ(j), in place) and the RAM address (every product tree pass over it would otherwise rebuild the
-/// adder's operands).
-pub fn stored_cpu_blocks() -> Vec<&'static str> {
-    SOURCES.iter().map(|(name, _)| *name).chain(["virtual.ramaddr"]).collect()
-}
-
 /// The `SOURCES` index of the single table's block `seg` (compile-time).
 const fn source_of(seg: Segment) -> usize {
     let mut i = 0;
