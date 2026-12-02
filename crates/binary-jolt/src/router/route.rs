@@ -1,47 +1,4 @@
-//! Trace columns and the shift, load and store operations used by the guest datapath.
-
-/// A trace column the prover frees once its last stage is done:
-/// readers hold [`Col::read`] while they use it, and the release fails loudly if one still does.
-#[derive(Debug, Default)]
-pub struct Col<T>(std::sync::RwLock<Vec<T>>);
-
-impl<T> Col<T> {
-    pub fn new(v: Vec<T>) -> Self {
-        Col(std::sync::RwLock::new(v))
-    }
-
-    /// The column, borrowed while the guard lives (empty once released: an index then panics).
-    /// Take one guard per column per thread at a time: `RwLock::read` may panic on a recursive read.
-    pub fn read(&self) -> std::sync::RwLockReadGuard<'_, Vec<T>> {
-        self.0.read().expect("trace column lock")
-    }
-
-    /// The column, for its owner.
-    pub fn get_mut(&mut self) -> &mut Vec<T> {
-        self.0.get_mut().expect("trace column lock")
-    }
-
-    /// The column's data, leaving it empty (the caller frees it, e.g. off the prover's path); panics if a reader still
-    /// holds it.
-    pub(crate) fn take(&self) -> Vec<T> {
-        let mut v = self.0.try_write().expect("a released trace column has no reader");
-        std::mem::take(&mut *v)
-    }
-}
-
-impl<T: Clone> Clone for Col<T> {
-    fn clone(&self) -> Self {
-        Col::new(self.read().clone())
-    }
-}
-
-impl<T: PartialEq> PartialEq for Col<T> {
-    fn eq(&self, other: &Self) -> bool {
-        std::ptr::eq(self, other) || *self.read() == *other.read()
-    }
-}
-
-impl<T: Eq> Eq for Col<T> {}
+//! The shift, load and store Routers' semantics on 64-bit words (the guest datapath's operations).
 
 #[inline(always)]
 fn sx32(v: u64) -> u64 {

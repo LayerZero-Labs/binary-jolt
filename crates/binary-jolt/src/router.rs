@@ -114,6 +114,7 @@ impl RouterColumns for Columns {
 }
 
 /// Sources of every Router output bit. Each tensor is 0/1; these list its support.
+pub mod route;
 pub mod tensor;
 pub use tensor::{load_mle, shift_mle, store_mle};
 

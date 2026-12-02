@@ -25,7 +25,7 @@
 use super::advice_source::{AdviceError, HonestHost};
 use super::table::wvec::{kflag, kmode, RowJ};
 use super::RAM_START;
-use crate::exec::{load_route, store_route};
+use crate::router::route::{load_route, store_route};
 use crate::rom::MOp;
 use crate::router::rows::FetchTable;
 use crate::router::tensor;

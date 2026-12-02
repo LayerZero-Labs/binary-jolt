@@ -2,9 +2,9 @@
 //! kind 6 = ROTR, kind 7 = ROTRW for s < 32 and REV8W for s >= 32), against Jolt's semantics of the rows that use it
 //! (`VirtualROTRI`, `VirtualROTRIW`, `VirtualXORROT*`, `VirtualXORROTW*`, `VirtualRev8W`, written out below from the
 //! tracer's `exec` at pin 44a878f0), a brute-force MLE of the tensor, and a prove/verify round trip with forgeries.
-//! The historical RV64IMAC protocol keeps the RV64IMAC protocol's tensor: checked entry by entry and against `exec::shift_route`.
+//! The historical RV64IMAC protocol keeps the RV64IMAC protocol's tensor: checked entry by entry and against `route::shift_route`.
 
-use binary_jolt::exec::shift_route;
+use binary_jolt::router::route::shift_route;
 use binary_jolt::protocol::{jt, mle, one, zero, Claim, Poly, Segment, TestRng, K};
 use binary_jolt::router::{self, tensor, Columns, ShiftRow};
 use binary_jolt::circuit::Circuit;

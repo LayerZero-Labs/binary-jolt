@@ -16,7 +16,7 @@ pub const ROTRW_REV8W: usize = 7;
 pub const REV8W_AMOUNT: u64 = 32;
 
 /// rx for one cycle: the XOR over the set bits of `q_kind` of each kind's route of `x` by s = b & 63, i.e.
-/// rx_o = XOR_h q_h · x[shift_source(o, h, s)]. For kinds 0..6 it equals `exec::shift_route`; the Jolt executor uses it
+/// rx_o = XOR_h q_h · x[shift_source(o, h, s)]. For kinds 0..6 it equals `route::shift_route`; the Jolt executor uses it
 /// for ROTR, ROTRW and REV8W rows.
 pub fn shift_apply(q_kind: u8, b: u64, x: u64) -> u64 {
     let s = (b & 63) as usize;

@@ -156,7 +156,7 @@ fn forged_inputs_are_rejected() {
     let mut trace = w.trace.clone();
     let mut col = trace.ramrv.read().clone();
     col[t] ^= 1 << 9;
-    trace.ramrv = binary_jolt::exec::Col::new(col);
+    trace.ramrv = binary_jolt::prover::trace::Col::new(col);
     assert!(prove_verify(&w, &trace, &honest, &honest).is_err(), "forged ramrv");
 }
 
@@ -175,7 +175,7 @@ fn forged_store_inputs_are_rejected() {
     let mut trace = w.trace.clone();
     let mut col = trace.ramrv.read().clone();
     col[t] ^= 1u64 << (8 * w.cycles[t].offset as u32 + 5);
-    trace.ramrv = binary_jolt::exec::Col::new(col);
+    trace.ramrv = binary_jolt::prover::trace::Col::new(col);
     assert!(prove_verify(&w, &trace, &honest, &honest).is_err(), "forged ramrv at a store");
     // rv2 at the store, in the planes the stage reads (the trace's own columns honest).
     let mut forged = witness(0x4abb);
