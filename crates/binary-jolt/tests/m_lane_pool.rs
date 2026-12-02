@@ -6,9 +6,10 @@ use binary_jolt::runtime::workers;
 #[test]
 fn the_lane_pool_honours_its_thread_count() {
     std::env::set_var("MAGNETAR_M_LANE_THREADS", "3");
-    assert_eq!(workers::m_lane_threads(), 3);
-    assert_eq!(workers::m_lane().current_num_threads(), 3);
-    let names: Vec<String> = workers::m_lane().broadcast(|_| std::thread::current().name().unwrap_or_default().to_string());
+    assert_eq!(workers::m_lane_threads(), Some(3));
+    let lane = workers::m_lane().expect("the M lane's pool");
+    assert_eq!(lane.current_num_threads(), 3);
+    let names: Vec<String> = lane.broadcast(|_| std::thread::current().name().unwrap_or_default().to_string());
     assert_eq!(names.len(), 3);
     assert!(names.iter().all(|n| n.starts_with("magnetar-m-lane-")), "{names:?}");
 }
