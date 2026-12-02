@@ -359,7 +359,7 @@ fn rss_enabled() -> bool {
                     if let Some(f) = log.as_mut() {
                         let _ = writeln!(f, "{:.1} {}", epoch_ms(), r >> 20);
                         k += 1;
-                        if k % 256 == 0 {
+                        if k.is_multiple_of(256) {
                             let _ = f.flush();
                         }
                     }

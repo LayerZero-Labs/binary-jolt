@@ -35,8 +35,8 @@ LOC of `crates/binary-jolt/src` (`*.rs`): 60,633 → 60,560 (−73; most items m
 
 ## Gates on the final head
 
-- Build (`--bins`) and `cargo test --no-run`: warning-free. `cargo clippy --all-targets`: 49 warnings, none in lines this
-  branch added.
+- Build (`--bins`) and `cargo test --no-run`: warning-free. `cargo clippy --all-targets`: 48 warnings, none in lines this
+  branch added (checked with `git blame`; the one moved line that warned, in the timer merged into `measure.rs`, is fixed).
 - x86: `cargo check --target x86_64-apple-darwin --all-targets` clean under `target-cpu=sapphirerapids` (`zmm` on) and
   the CI full-tests flags (`zmm` off); only the vendored flock-field's pre-existing unused-import warning remains.
 - Digests: all six equal `BASELINE.md`.
