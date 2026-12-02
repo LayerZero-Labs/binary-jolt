@@ -32,7 +32,7 @@ All commits on `cleanup/pcs`; every gate run from `crates/binary-jolt`.
    Deleted; `claims.rs`'s one live function (the source descriptor) folded into `plan.rs` (ex-`catalog.rs`); the
    one-function `metrics` module inlined into `akita::hex`. NOTICE, MODIFICATIONS.md, provenance and README paths
    updated.
-2. **c3c3e16 features.** Removed the legacy alias `pcs = ["pcs-akita"]` and the `whir-per-role` mode (it only changed
+2. **c3c3e16 features.** Removed the legacy alias `pcs = ["pcs-akita"]` and the `whir-per-role` mode (later restored as the run-time `BINARY_JOLT_WHIR_RATES=per-role`; see README.md) (it only changed
    what `DefaultHash` aliases; `PerRoleHash` keeps naming the per-role set, and its tests already name it). Spec J10,
    the WHIR note and the README updated.
 3. **9417416 `pcs/akita` decomposition.** `akita.rs` 1066 → 724: pinned rows and identities to `akita/row.rs`, the T79

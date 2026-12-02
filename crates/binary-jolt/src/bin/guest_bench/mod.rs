@@ -171,6 +171,7 @@ pub fn run(args: &[String], with_pcs: bool) -> Result<()> {
     };
     match backend {
         Some("whir16") => job.run::<pcs::hash::whir::BinaryWhir<pcs::hash::whir::Sixteenth>>(),
+        Some("whir-per-role") => job.run::<pcs::hash::PerRoleHash>(),
         Some("flock-fast") => job.run::<pcs::flock::FlockFast>(),
         Some("flock-ud") => job.run::<pcs::flock::FlockUd>(),
         Some("flock-slim") => job.run::<pcs::flock::FlockSlim>(),

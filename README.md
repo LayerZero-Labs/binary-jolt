@@ -53,7 +53,10 @@ The protocol is specified in [`specs/binary-jolt`](specs/binary-jolt/README.md).
 ## PCS backends
 
 Every build has all three backends. The default is chosen at run time by `BINARY_JOLT_PCS` (`whir`, `akita` or
-`flock`; binary WHIR when unset). A proof names its backend in the statement.
+`flock`; binary WHIR when unset). A proof names its backend in the statement. Binary WHIR's rate set is
+`BINARY_JOLT_WHIR_RATES`: `quarter` (rate 1/4 for every slot, the default) or `per-role` (the committed program and
+trusted advice at rate 1/16, the trace at rate 1/4: smaller proofs when a slot is precommitted). Prover and verifier
+must use the same set.
 
 | Backend | Kind | Notes |
 |---|---|---|
@@ -197,7 +200,7 @@ through that same variable.
 **Coverage.** 158 public programs were run under each of the three backends (binary WHIR, Akita and flock), as a
 correctness check only, with identical results under all three. These runs were recorded for the initial release
 (`4f90ff1`), with binary WHIR at rate 1/4 for every slot, its default. WHIR's opt-in per-role set (then the feature
-`whir-per-role`, since removed: `pcs::hash::PerRoleHash` names it) changes only the entries with a precommitted slot, so those were also run under it: the 19 entries in
+`whir-per-role`; now `BINARY_JOLT_WHIR_RATES=per-role` at run time, `pcs::hash::PerRoleHash` in Rust) changes only the entries with a precommitted slot, so those were also run under it: the 19 entries in
 committed-program mode or with trusted advice (the 12 Jolt examples named below, 2 synthetic edge programs, and 5
 entries with trusted advice besides `merkle-tree`, which has both). 17 proved, including `merkle-tree` with all three
 slots, and 2 are refused by design (S1), as in the initial runs; none failed. Of the other 139 entries, the 86 proved

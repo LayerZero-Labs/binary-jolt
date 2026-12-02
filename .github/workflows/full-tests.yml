@@ -236,6 +236,17 @@ jobs:
           else
             "$RUNNER_TEMP/full-pass-bin/corpus" --exact a_small_guest_proves_and_verifies
           fi
+      - name: per-role WHIR on a guest with program, trusted-advice and trace slots
+        if: matrix.backend == 'whir'
+        timeout-minutes: 15
+        env:
+          BINARY_JOLT_WHIR_RATES: per-role
+        run: |
+          guest="$GITHUB_WORKSPACE/tests/fixtures/jolt-guests/merkle-tree"
+          printf 'merkle-tree\t%s\t%s\n' "$guest" "$guest/fixture" > "$RUNNER_TEMP/per-role.tsv"
+          CORPUS_MANIFEST="$RUNNER_TEMP/per-role.tsv" CORPUS_OUT="$RUNNER_TEMP/per-role.jsonl" \
+            "$RUNNER_TEMP/full-pass-bin/corpus" --ignored --exact corpus
+          jq -e '.i1.verdict == "proved" and .i1.mode == "committed"' "$RUNNER_TEMP/per-role.jsonl"
       - name: statement binding
         timeout-minutes: 10
         run: '"$RUNNER_TEMP/full-pass-bin/statement_binding"'
