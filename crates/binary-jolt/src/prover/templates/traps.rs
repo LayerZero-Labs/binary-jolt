@@ -1,8 +1,8 @@
 //! ECALL, MRET, CSRRW and CSRRS on the six CSRs as Jolt (specs/binary-jolt/jolt/J8-traps.md J8.1,
 //! J8.2: templates with READ, WRITE and LEGAL per CSR); every other CSR or SYSTEM word is a decode fault.
 //!
-//! The templates are bit-exact with `jolt_eei::machine::Machine::{ext_exec, csr_op}` (= the pin's tracer and
-//! `jolt:specs/m-mode-trap-csr-semantics.md`). Every CSR template first copies rs1 into t0, so an aliased rd = rs1
+//! The templates are bit-exact with the pin's tracer and `jolt:specs/m-mode-trap-csr-semantics.md`
+//! (`tests/j4g_traps.rs`). Every CSR template first copies rs1 into t0, so an aliased rd = rs1
 //! needs no case split; READ precedes WRITE and LEGAL's OR, so rd receives the CSR's value before the instruction.
 //! Only RV64IMAC kinds and mode IMM are used; Jolt's `VirtualShiftRightBitmask` (`!0 << (x & 63)`) is the two rows
 //! `ADDI t3, x0, -1; SLL t2, t3, t2`.

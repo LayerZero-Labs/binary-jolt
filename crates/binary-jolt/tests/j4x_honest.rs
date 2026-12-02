@@ -1,7 +1,6 @@
 //! J4x: the honest prover's parameter choice (J2.3, J14.2 S1, S2, S7; plan §4.3's refinement column): the chosen n,
 //! L and d_U are the least admitted, and a run with more than T/2 M cycles takes the next n (R1 #13).
 
-use binary_jolt::jolt_eei::machine::TraceDigest;
 use binary_jolt::mtable;
 use binary_jolt::prover::testkit::honest::IntervalRegions;
 use binary_jolt::prover::exec::{CycleJ, RunJ};
@@ -52,7 +51,7 @@ fn l_and_d_u_are_the_least_admitted() {
 fn run_stats_count_m_cycles_and_the_largest_access() {
     let c = |mop: u16, mem: Option<u64>| CycleJ { mop, memory_access: mem.is_some(), ramaddr: mem.unwrap_or(0), ..CycleJ::default() };
     let cycles = vec![c(1, None), c(0, Some(7)), c(1 << 4, None), c(0, Some(300)), c(0, None), c(0, None)];
-    let r = RunJ { cycles, halt_cycle: 4, steps: 5, digest: TraceDigest::default() };
+    let r = RunJ { cycles, halt_cycle: 4, steps: 5 };
     assert_eq!(run_stats(&r), (2, Some(300)));
 }
 
@@ -71,12 +70,12 @@ fn untrusted_component_is_the_zero_padded_string() {
 
 #[test]
 fn run_with_is_the_least_honest_trace() {
-    use binary_jolt::jolt_eei::machine::Device;
+    use binary_jolt::jolt_eei::Device;
     use binary_jolt::jolt_eei::Fixture;
     use binary_jolt::protocol::TestRng;
     use binary_jolt::router::rows::FetchTable;
     use binary_jolt::prover::advice_source::HonestHost;
-    use binary_jolt::prover::exec::{run, DeviceView, MachineJ};
+    use binary_jolt::prover::exec::{run, MachineJ};
     use binary_jolt::prover::honest::{run_with, Setup};
     use binary_jolt::prover::testkit::honest::gen::*;
     use binary_jolt::prover::testkit::honest::ProgramFx;
@@ -120,7 +119,7 @@ fn run_with_is_the_least_honest_trace() {
         // The same cycles as the executor's own run at that T.
         let mut host = HonestHost::new(RAM_START, fx.bytes(), vec![]);
         let mut mj = MachineJ::new(0, fx.table.w_pc(), fx.ram());
-        let direct = run(&mut mj, &fx.table, &fx.regions, &mut host, DeviceView::default(), 1 << h.n, |_, _, _| {}).unwrap();
+        let direct = run(&mut mj, &fx.table, &fx.regions, &mut host, None, 1 << h.n, |_, _| {}).unwrap();
         assert_eq!(direct.cycles, h.run.cycles);
         assert_eq!(direct.halt_cycle, h.run.halt_cycle);
         // The outputs are the two stored doublewords; no panic; no untrusted string.
@@ -139,7 +138,7 @@ fn run_with_is_the_least_honest_trace() {
 /// E = (p, 1 - p), or the run is unprovable (S5).
 #[test]
 fn run_with_reads_p_from_the_device_flag() {
-    use binary_jolt::jolt_eei::machine::Device;
+    use binary_jolt::jolt_eei::Device;
     use binary_jolt::jolt_eei::Fixture;
     use binary_jolt::router::rows::FetchTable;
     use binary_jolt::prover::honest::{run_with, Setup};

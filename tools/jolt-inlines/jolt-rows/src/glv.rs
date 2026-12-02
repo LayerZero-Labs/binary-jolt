@@ -1,6 +1,6 @@
 //! The pinning check for SECP256K1_GLVR_ADV (J11.6): binary-jolt rows that make the
 //! inline's six stored words exactly the tracer's, `glv::decompose_scalar` of k mod n
-//! (`jolt:jolt-inlines/secp256k1/src/glv.rs`; J2 `inlines::secp256k1::glv_decompose`).
+//! (`jolt:jolt-inlines/secp256k1/src/glv.rs`).
 //!
 //! With k' = k mod n, β_c = round(k'·c / n) (Jolt: div + [2·rem > n]) = ⌊(2k'c + n - 1) / (2n)⌋ for c = A1, B1,
 //! k1 = k' - β1·A1 - β2·A2 and k2 = β1·B1 - β2·A1, the six words are (sign(k1), |k1| low, high, sign(k2), |k2| low,

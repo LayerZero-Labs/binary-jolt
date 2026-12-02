@@ -9,8 +9,7 @@
 //! - the **runtime image** of the tracer's `setup_program`, which the run executes ([`Image::loaded`]): the bytes of
 //!   every section of type PROGBITS, INIT_ARRAY, FINI_ARRAY or PREINIT_ARRAY at an address >= `RAM_START` with a
 //!   nonzero file offset and size (`.text`, `.rodata`, `.data`, `.tdata`, ...); NOBITS sections (`.bss`, `.tbss`) and
-//!   everything else read as zero. Jolt loads sections, not PT_LOAD segments; [`Image::segment_mismatches`] counts
-//!   the bytes where the two views differ (0 for the external guest programs).
+//!   everything else read as zero. Jolt loads sections, not PT_LOAD segments.
 //!
 //! The two differ only where a section outside the runtime whitelist (or one with a zero file offset) overlaps
 //! another; the run then follows the tracer (the runtime image).
@@ -24,11 +23,10 @@
 //!   Jolt's host run before anything executes: a nonzero parcel Jolt does not decode, a text range of odd length or
 //!   ending inside an instruction; zero halfwords are padding);
 //! - an ELF that defines a nonzero `tohost` symbol, which the tracer runs in riscv-tests mode (memory sized to the
-//!   test capacity, not the layout; `setup_program`), a mode J2 does not implement.
+//!   test capacity, not the layout; `setup_program`), a mode Magnetar does not implement.
 
 use super::decode::{self, When};
 use super::layout::RAM_START;
-use std::collections::BTreeMap;
 
 const SHT_PROGBITS: u32 = 1;
 const SHT_SYMTAB: u32 = 2;
@@ -258,7 +256,7 @@ impl Image {
         let sweep = decode_sweep(b, &sections)?;
         if tohost(b, &sections)? != 0 {
             return Err("the ELF defines `tohost`: Jolt's tracer runs it in riscv-tests mode (memory sized to its test capacity, \
-                        not the layout), which J2 does not implement"
+                        not the layout), which Magnetar does not implement"
                 .into());
         }
 
@@ -301,64 +299,9 @@ impl Image {
         })
     }
 
-    /// The admission image as a sparse map: every section at or above `RAM_START` in header order, a later
-    /// section's bytes winning (NOBITS sections have no bytes). `elf` is the file `self` was parsed from.
-    pub fn admission_byte_map(&self, elf: &[u8]) -> BTreeMap<u64, u8> {
-        let mut m = BTreeMap::new();
-        for s in self.sections.iter().filter(|s| s.addr >= RAM_START && s.sh_type != SHT_NOBITS) {
-            let Some(data) = elf.get(s.offset as usize..s.offset.saturating_add(s.size) as usize) else { continue };
-            for (i, &x) in data.iter().enumerate() {
-                m.insert(s.addr + i as u64, x);
-            }
-        }
-        m
-    }
-
     /// `program_end - RAM_START`, the `program_size` of the memory configuration.
     pub fn program_size(&self) -> u64 {
         self.program_end - RAM_START
-    }
-
-    /// The runtime image as a sparse map (a later section overwrites an earlier one, as the byte-wise setup does).
-    pub fn byte_map(&self) -> BTreeMap<u64, u8> {
-        let mut m = BTreeMap::new();
-        for (a, d) in &self.loaded {
-            for (i, &x) in d.iter().enumerate() {
-                m.insert(a + i as u64, x);
-            }
-        }
-        m
-    }
-
-    /// The code image as little-endian 32-bit words from `RAM_START` (the input of [`crate::rom::Rom::jolt`]):
-    /// loaded bytes of `[RAM_START, text_end)`, zero elsewhere.
-    pub fn code_words(&self) -> Vec<u32> {
-        let len = (self.text_end - RAM_START).div_ceil(4) as usize;
-        let mut bytes = vec![0u8; 4 * len];
-        for (a, d) in &self.loaded {
-            for (i, &x) in d.iter().enumerate() {
-                let at = a + i as u64;
-                if (RAM_START..self.text_end).contains(&at) {
-                    bytes[(at - RAM_START) as usize] = x;
-                }
-            }
-        }
-        bytes.chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect()
-    }
-
-    /// Bytes at or above `RAM_START` where loading the PT_LOAD segments (file bytes, zero to `p_memsz`) would give
-    /// another initial memory than Jolt's section loading.
-    pub fn segment_mismatches(&self, elf: &[u8]) -> Result<u64, String> {
-        let segs = crate::exec::elf::Elf::parse(elf)?;
-        let sections = self.byte_map();
-        let mut seg = BTreeMap::new();
-        for s in segs.segments.iter().filter(|s| s.vaddr >= RAM_START) {
-            for (i, &x) in s.data.iter().enumerate() {
-                seg.insert(s.vaddr + i as u64, x);
-            }
-        }
-        let keys: std::collections::BTreeSet<u64> = sections.keys().chain(seg.keys()).copied().collect();
-        Ok(keys.into_iter().filter(|a| sections.get(a).copied().unwrap_or(0) != seg.get(a).copied().unwrap_or(0)).count() as u64)
     }
 }
 
@@ -406,7 +349,7 @@ mod tests {
         let text = good[136..200].to_vec();
         for (what, bad) in [
             ("identification version 0", set(6, &[0])),
-            ("a program header table past the end", set(32, &(1u64 << 20).to_le_bytes()).iter().copied().collect::<Vec<u8>>()),
+            ("a program header table past the end", set(32, &(1u64 << 20).to_le_bytes()).to_vec()),
             ("section-name index past the table", set(62, &2u16.to_le_bytes())),
             ("a section table past the end", set(40, &(good.len() as u64 - 64).to_le_bytes())),
             ("header 0 a text section", set(72, &text)),

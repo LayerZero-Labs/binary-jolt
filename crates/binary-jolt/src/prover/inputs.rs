@@ -94,6 +94,5 @@ pub fn guest_parts<B: crate::pcs::Pcs>(
     dir: &std::path::Path, fixture: Option<&std::path::Path>,
 ) -> crate::pcs::Result<ProverInputs> {
     let (elf, config, input) = load_guest(dir, fixture)?;
-    let opts = super::assemble::PartsOptions { j2_digest: false };
-    Ok(super::assemble::parts_from_elf_with::<B>(&elf, config, &input, STANDARD_PROVIDERS, opts)?.0)
+    Ok(super::assemble::parts_from_elf::<B>(&elf, config, &input, STANDARD_PROVIDERS)?.0)
 }

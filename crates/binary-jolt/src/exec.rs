@@ -1,5 +1,4 @@
 //! Trace columns and the shift, load and store operations used by the guest datapath.
-pub mod elf;
 
 /// A trace column the prover frees once its last stage is done:
 /// readers hold [`Col::read`] while they use it, and the release fails loudly if one still does.

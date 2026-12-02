@@ -12,7 +12,7 @@ Two upstream revisions matter. The execution contract is Jolt `44a878f0`. The lo
 
 | Component | Upstream comparison and resulting decision |
 | --- | --- |
-| Guest loading and execution | PR #47 already uses Jolt's tracer, common runtime, RISC-V types and inline registry at the execution pin. Both Magnetar's checked address-layout constructor and tracer setup now consume the same Jolt memory configuration. The checked constructor delegates boundary calculation to Jolt. Invalid configurations surface Jolt's diagnostic text. The local machine still exposes typed faults and differential state digests, and the ROM supplies Magnetar witness rows. The executor's census and digests live in `jolt_eei/machine/diagnostics.rs`. |
+| Guest loading and execution | PR #47 already uses Jolt's tracer, common runtime, RISC-V types and inline registry at the execution pin. Both Magnetar's checked address-layout constructor and tracer setup now consume the same Jolt memory configuration. The checked constructor delegates boundary calculation to Jolt. Invalid configurations surface Jolt's diagnostic text. The second local emulator (`jolt_eei::machine`) and its digests are gone: tests and corpus drivers step Jolt's tracer itself (`jolt_eei::reference`), and the ROM supplies Magnetar witness rows ([execution cleanup](cleanup/execution.md)). |
 | Program image, decoder, ROM and inline templates | Keep the ELF checks, guest table compiler, placement, admission premises, and bit-vector row schema. Jolt's decoded instruction and expanded trace types do not carry Magnetar's ROM commitments, selector planes, or template premises. One canonical provider list now drives production and fixture assembly. |
 | Circuit and witness | The differential contract for the circuit generator is the committed Python artifact grid. Serde's serializer with a one-space formatter, sorted maps and trailing newline replaces the local JSON writer. Matrix emission counts nonzero coefficients and members while producing rows. The compiler and artifact encoder are separate files. The bit-plane witness, sparse storage, and transposition stay local. Jolt's witness extraction uses a different trace-row model. The surviving guest witness streams through `prover/assemble.rs`. |
 | Owned inputs and stage order | `prover/inputs.rs` owns the public/witness views and guest fixture loading. The Fibonacci assembly test now calls the production frontend instead of maintaining its own 14-stage copy. The benchmark already used the production schedule and now imports its loader from the input module. The memory-access mask constructor serves both assembly and honest execution. Jolt's stage driver batches sumchecks through its own field, claim and transcript interfaces. Magnetar retains an explicit order at `prover/frontend.rs`, where a reader can follow the handoff from committed inputs to slot openings. |
@@ -72,7 +72,7 @@ The reference for the circuit artifacts is `artifacts/protocol/cpu-jolt/grid.jso
 
 ```sh
 cargo test --locked --lib every_instance_equals_the_generator -- --ignored
-cargo test --locked --test router --test jolt_exec --test exec_review --test j4d_routers_stage --test statement_binding
+cargo test --locked --test router --test j4x_exec --test j4g_traps --test j4d_routers_stage --test statement_binding
 RAYON_NUM_THREADS=4 cargo run --locked --release --bin e2e_bench -- --pcs whir --guest ../../tests/fixtures/jolt-guests/fibonacci --reps 3
 ```
 

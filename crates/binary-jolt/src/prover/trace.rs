@@ -14,7 +14,7 @@ use crate::witness::{InputSource, Planes};
 
 /// The Jolt trace of T = 2^n cycles: the columns the stages read beside the planes. Each column is a [`Col`]: the
 /// stages read it under its guard, and a proof that owns the witness frees it after its last reader
-/// ([`TraceJ::release_routers`], [`TraceJ::release_registers`]; G5 memory lane M2).
+/// ([`TraceJ::release_routers`], [`TraceJ::release_registers`]).
 #[derive(Clone, Debug, Default)]
 pub struct TraceJ {
     pub n: usize,
@@ -65,7 +65,7 @@ impl TraceJ {
         )
     }
 
-    /// The trace from its columns, 2^n each (a builder that streams the run, G5 M4): fetch (pc_F), ramrv, ramaddr,
+    /// The trace from its columns, 2^n each (a builder that streams the run): fetch (pc_F), ramrv, ramaddr,
     /// Inc_ram, Inc_reg and the ports, as [`TraceJ::new`] computes them per cycle.
     pub fn from_columns(n: usize, fetch: Vec<u32>, ramrv: Vec<u64>, ramaddr: Vec<u32>, inc_ram: Vec<u64>, inc_reg: Vec<u64>, ports: Vec<u32>) -> TraceJ {
         let t = 1usize << n;
@@ -380,7 +380,7 @@ fn drop_off_path<V: Send + 'static>(v: V) {
 /// The CPU part of [`crate::prover::types::WitnessJ`] (J4x extends it): the Jolt z planes and the trace columns. The
 /// stages read the planes under [`CpuWitness::planes`]'s guard; a proof that owns the witness
 /// ([`CpuWitness::allow_release`]) frees them after the last stage that reads them (Shout), before Mosaic and the
-/// openings (G5 memory lane M2).
+/// openings.
 pub struct CpuWitness {
     planes: std::sync::RwLock<Option<Planes>>,
     pub trace: TraceJ,
