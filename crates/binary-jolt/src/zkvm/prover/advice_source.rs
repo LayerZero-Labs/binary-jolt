@@ -54,7 +54,7 @@ fn inline_advice(word: u32, m: &MachineJ) -> Result<Vec<u64>, String> {
 /// [`HonestHost::with_forged_advice`] replaces every advice value by the given generator's (tests of refutation).
 pub struct HonestHost {
     text_start: u64,
-    text: Vec<u8>,
+    text: std::sync::Arc<[u8]>,
     queue: VecDeque<u64>,
     /// The runtime advice tape (J12.1: existential, the prover's) and its read position.
     pub tape: Vec<u8>,
@@ -69,7 +69,31 @@ pub struct HonestHost {
 impl HonestHost {
     /// A host for the text bytes at `text_start` with the prover's tape.
     pub fn new(text_start: u64, text: Vec<u8>, tape: Vec<u8>) -> HonestHost {
-        HonestHost { text_start, text, queue: VecDeque::new(), tape, tape_at: 0, host_io: None, panic: false, forged: None }
+        HonestHost {
+            text_start,
+            text: text.into(),
+            queue: VecDeque::new(),
+            tape,
+            tape_at: 0,
+            host_io: None,
+            panic: false,
+            forged: None,
+        }
+    }
+
+    /// The host's state now, to continue from with [`HostState::resume`] (a checkpoint of the witness pass). Panics on a
+    /// forged host.
+    pub(super) fn state(&self) -> HostState {
+        assert!(self.forged.is_none(), "a checkpoint of an honest host");
+        HostState {
+            text_start: self.text_start,
+            text: self.text.clone(),
+            queue: self.queue.clone(),
+            tape_len: self.tape.len(),
+            tape_at: self.tape_at,
+            host_io: self.host_io,
+            panic: self.panic,
+        }
     }
 
     /// The host also makes VirtualHostIO's advice writes (J12.3) under `layout`, as the tracer does.
@@ -88,6 +112,51 @@ impl HonestHost {
         let o = pc_a.checked_sub(self.text_start)? as usize;
         let b = self.text.get(o..o + 4)?;
         Some(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+    }
+}
+
+/// An honest host's state ([`HonestHost::state`]): the host continues from it as it would have from that point. The text
+/// is shared and the queue (the current instruction's advice words) copied. The tape is kept by its length: it only
+/// grows, by appends at its end, so the tape at the end of the run starts with the tape of every earlier point.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct HostState {
+    text_start: u64,
+    text: std::sync::Arc<[u8]>,
+    queue: VecDeque<u64>,
+    tape_len: usize,
+    tape_at: usize,
+    host_io: Option<Layout>,
+    panic: bool,
+}
+
+impl HostState {
+    /// The length of the host's tape at this state.
+    pub(super) fn tape_len(&self) -> usize {
+        self.tape_len
+    }
+
+    /// The host at this state, `tape` being the host's tape at the end of the same run.
+    pub(super) fn resume(&self, tape: &[u8]) -> HonestHost {
+        let HostState {
+            text_start,
+            ref text,
+            ref queue,
+            tape_len,
+            tape_at,
+            host_io,
+            panic,
+        } = *self;
+        let tape = tape[..tape_len].to_vec();
+        HonestHost {
+            text_start,
+            text: text.clone(),
+            queue: queue.clone(),
+            tape,
+            tape_at,
+            host_io,
+            panic,
+            forged: None,
+        }
     }
 }
 

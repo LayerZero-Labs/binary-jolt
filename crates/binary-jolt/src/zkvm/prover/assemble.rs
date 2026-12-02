@@ -5,7 +5,7 @@ use super::circuit::CircuitsJ;
 use super::exec::{CycleJ, RunJ, WindowRam};
 use crate::subprotocols::router::rows::FetchTable;
 pub use super::honest::RunFacts;
-use super::honest::{entry_ram, run_with_trace, Setup};
+use super::honest::{entry_ram, run_checkpointed, Replay, Setup};
 use super::keygen::{program_key, program_key_committed, program_record_with, runtime_bytes, KeygenOptions};
 use super::params::{Backend, ProgramKey, ProgramMode, ProgramRecord, ProofParams};
 use super::program_slot::{image_and_ram_w, CommittedProgram, ProgramPublic, ProgramWitness};
@@ -23,7 +23,7 @@ use crate::pcs::Pcs;
 use crate::zkvm::rom::MOp;
 use crate::zkvm::statement::JoltStatement;
 use crate::zkvm::prover::RAM_START;
-use crate::zkvm::witness::{DenseBuilder, Planes};
+use crate::zkvm::witness::{ChunkFill, Planes};
 
 fn s<E: std::fmt::Debug>(what: &'static str) -> impl Fn(E) -> String {
     move |e| format!("{what}: {e:?}")
@@ -141,11 +141,11 @@ impl<B: Pcs> Preprocessed<B> {
 }
 
 /// Build the parts of a record's run under its key and table. `committed` supplies the program slot.
-/// Jolt executes the guest once. A first pass over its trace gives n, L, ℓ, d_U and the outputs. A second pass
-/// expands the same recorded instructions into the sized witness
-/// ([`RunWitnessBuilder`]). `stored` builds from the stored run instead and returns it (the tests' oracle). `l`, when
-/// given, replaces the honest ℓ in both passes' facts (tests only; `None` in every prover path), with ℓ_g following it:
-/// `NO_TABLE` without an M table, else the honest ℓ_g and at least `L_G_MIN` (a table of padding rows only).
+/// The tracer executes the guest once. A first pass over its trace gives n, L, ℓ, d_U and the outputs, and keeps
+/// checkpoints of the run; the witness is then built from them in parallel ([`replayed_witness`]). `stored` builds
+/// from the stored run instead and returns it (the tests' oracle). `l`, when given, replaces the honest ℓ in the facts
+/// (tests only; `None` in every prover path), with ℓ_g following it: `NO_TABLE` without an M table, else the honest ℓ_g
+/// and at least `L_G_MIN` (a table of padding rows only).
 fn parts_of<B: Pcs>(
     record: &ProgramRecord,
     key: ProgramKey,
@@ -166,13 +166,21 @@ fn parts_of<B: Pcs>(
     let regions = |panic| super::ram::masks::Masks::new(&largest_window, panic);
     // Measurement scopes (`crate::runtime::measure`; nothing when off): the witness's phases, by time and memory.
     let m = crate::runtime::measure::scope("parts.honest_run", None);
-    let trace = super::guest_trace::GuestTrace::generate(record, fixture, &table, 1usize << key.n_max)?;
-    let (facts, run) = if stored {
-        let (facts, run) = super::honest::collect_run(&setup, &table, regions, fixture, Some(&mut trace.reader())).map_err(s("honest run"))?;
-        (with_l(facts), Some(run))
+    let traced = crate::runtime::measure::scope("parts.trace", None);
+    let trace =
+        super::guest_trace::GuestTrace::generate(record, fixture, &table, 1usize << key.n_max)?;
+    traced.end(None);
+    let (facts, run, replay) = if stored {
+        let (facts, run) =
+            super::honest::collect_run(&setup, &table, regions, fixture, Some(&mut trace.reader()))
+                .map_err(s("honest run"))?;
+        (with_l(facts), Some(run), None)
     } else {
-        // The first pass: the facts only.
-        (with_l(run_with_trace(&setup, &table, regions, fixture, Some(&mut trace.reader()), |_| {}).map_err(s("honest run"))?), None)
+        // The first pass: the facts and the checkpoints.
+        let (facts, replay) =
+            run_checkpointed(&setup, &table, regions, fixture, Some(trace.reader()))
+                .map_err(s("honest run"))?;
+        (with_l(facts), None, Some(replay))
     };
     m.end(None);
     trace.check_outcome(&facts)?;
@@ -197,23 +205,33 @@ fn parts_of<B: Pcs>(
     let circuits = CircuitsJ::new(facts.n, facts.l_ram, table.w_pc(), table.ops, facts.l != mtable::NO_TABLE).map_err(s("circuits"))?;
     let ram = RamPublic::new(layout, text, facts.l_ram, &statement).map_err(s("RAM public"))?;
     let entry = entry_ram(&record.image.loaded, layout, &fixture.input, &fixture.trusted_advice, &fixture.untrusted_advice, facts.l_ram);
-    // The CPU, M and RAM witnesses are built in one pass (the second run), so they share one scope.
+    // The CPU, M and RAM witnesses are built in one pass (the replay from the checkpoints), so they share one scope.
     let m = crate::runtime::measure::scope("parts.witness", None);
-    let RunWitness { cpu, mplanes, tau, pair, ram_w } = match &run {
-        Some(run) => RunWitness::of_cycles(&circuits, &table, &run.cycles, facts.l, facts.lp, facts.l_g, &entry)?,
-        None => {
-            // Replay the recorded guest trace into the sized witness builder.
-            let built = RunWitnessBuilder::new(&circuits, &table, facts.n, facts.l, facts.lp, facts.l_g);
-            let mut replay = trace.reader();
-            let (again, built) = pipelined(built, |sink| run_with_trace(&setup, &table, regions, fixture, Some(&mut replay), sink));
-            // Both passes are done: free the recorded trace before the witness planes are finished.
-            drop(trace);
-            let again = with_l(again.map_err(s("honest run (witness pass)"))?);
-            if again != facts {
-                return Err(format!("the witness pass's run differs from the first: {again:?}, not {facts:?}"));
-            }
-            built.finish(&entry)?
+    let RunWitness {
+        cpu,
+        mplanes,
+        tau,
+        pair,
+        ram_w,
+    } = match (&run, replay) {
+        (Some(run), _) => RunWitness::of_cycles(
+            &circuits,
+            &table,
+            &run.cycles,
+            facts.l,
+            facts.lp,
+            facts.l_g,
+            &entry,
+        )?,
+        (None, Some(replay)) => {
+            let built = replayed_witness(&circuits, &table, &facts, &replay, &entry, ITEM_BYTES);
+            // The checkpoints borrow the recorded trace. The trace (GBs at large n) is freed off the path, before the
+            // M table's memory is taken.
+            drop(replay);
+            super::trace::drop_off_path(trace);
+            built?.finish(&circuits, facts.l, facts.lp, facts.l_g)?
         }
+        (None, None) => unreachable!("a run or its checkpoints"),
     };
     m.end(None);
     let advice = AdvicePublic::new(&record.config, facts.l_ram, d_u_byte(statement.d_u), false).map_err(s("advice public"))?;
@@ -327,75 +345,48 @@ impl RunWitness {
     }
 }
 
-/// Cycles per block of [`RunWitnessBuilder`]: 2^18 (32 MiB of cycles) fill 4,096 chunks of the planes in parallel; a
-/// run of fewer than 8 such blocks takes 8 smaller ones (of whole chunks), so every run crosses block boundaries.
-const BLOCK: usize = 1 << 18;
+/// Cycles per batch of a witness item ([`replayed_witness`]): 16 chunks, whose cycles (128 KiB) and planes stay in the
+/// core's caches between the replay that writes them and the fill that reads them.
+const BATCH: usize = 1 << 10;
 
-/// Cycles per hand-off of [`pipelined`] (2 MiB), and the hand-offs in flight: two blocks' worth, so the executor keeps
-/// running while the builder flushes a block.
-const HANDOFF: usize = 1 << 14;
-/// The stack of [`pipelined`]'s executor thread: the prover pool's workers' ([`crate::runtime::workers::WORKER_STACK_BYTES`]).
-const EXECUTOR_STACK_BYTES: usize = crate::runtime::workers::WORKER_STACK_BYTES;
-const IN_FLIGHT: usize = 2 * BLOCK / HANDOFF;
+/// The memory the witness items running at once may take beyond their outputs (2 GiB): their copies of the RAM's
+/// page table, of the tape and of the pages they write ([`Replay::item_bytes`]). Items that would take more run in
+/// later waves ([`waves`]).
+const ITEM_BYTES: usize = 1 << 31;
 
-/// The witness pass pipelined: `run`, the executor, executes on a scoped std thread, off the prover's pool (its only
-/// rayon work, the pairing at the run's end (`mtable::pairs::choose`), runs on rayon's global pool), and its sink hands
-/// the cycles, [`HANDOFF`] at a time, to `built` on the calling thread, which pushes them and flushes its blocks (rayon
-/// joins on the caller's pool, the prover's pool under `workers::install`).
-/// The builder waits only on that channel, fed by a thread outside the pool, so nothing on a pool waits on work queued
-/// to the same pool (the `workers` rule), with one worker or many. The builder sees the same cycles in the same order
-/// as a direct sink; the hand-off buffers go back to the executor for reuse. A panic on either side ends the other
-/// (its channel end drops) and is raised again here.
-fn pipelined<'a, T: FetchTable + ?Sized + Sync, E: Send>(
-    mut built: RunWitnessBuilder<'a, T>,
-    run: impl FnOnce(&mut dyn FnMut(CycleJ)) -> E + Send,
-) -> (E, RunWitnessBuilder<'a, T>) {
-    use std::sync::mpsc;
-    std::thread::scope(|scope| {
-        let (full_tx, full_rx) = mpsc::sync_channel::<Vec<CycleJ>>(IN_FLIGHT);
-        let (empty_tx, empty_rx) = mpsc::channel::<Vec<CycleJ>>();
-        // The executor's own stack: 64 MiB, as the prover pool's workers have (the inline advice builders run on
-        // it); it costs address space, not memory.
-        let executor = std::thread::Builder::new().stack_size(EXECUTOR_STACK_BYTES).spawn_scoped(scope, move || {
-            let mut handoff = Vec::with_capacity(HANDOFF);
-            let out = run(&mut |c| {
-                handoff.push(c);
-                if handoff.len() == HANDOFF {
-                    let next = empty_rx.try_recv().unwrap_or_else(|_| Vec::with_capacity(HANDOFF));
-                    // A send fails only after the builder stopped, by a panic, which unwinds through the scope.
-                    let _ = full_tx.send(std::mem::replace(&mut handoff, next));
-                }
-            });
-            let _ = full_tx.send(handoff);
-            out
-        });
-        let executor = executor.expect("the executor's thread");
-        for mut cycles in full_rx {
-            cycles.drain(..).for_each(|c| built.push(c));
-            let _ = empty_tx.send(cycles);
+/// The items in consecutive waves (the number of items in each), built one wave after another so that the
+/// `threads` largest items of a wave (`bytes`), all a pool of that many threads runs at once, take at most `budget`
+/// together. A wave holds one item at least.
+fn waves(bytes: &[usize], threads: usize, budget: usize) -> Vec<usize> {
+    use std::cmp::Reverse;
+    let mut out = Vec::new();
+    // The wave's `threads` largest items (a min-heap), their sum and the wave's length.
+    let (mut top, mut sum, mut len) = (std::collections::BinaryHeap::new(), 0usize, 0usize);
+    for &b in bytes {
+        let dropped = if top.len() == threads {
+            top.peek().map_or(0, |r: &Reverse<usize>| r.0.min(b))
+        } else {
+            0
+        };
+        if len > 0 && sum + b - dropped > budget {
+            out.push(len);
+            (top, sum, len) = (std::collections::BinaryHeap::new(), 0, 0);
         }
-        (executor.join().unwrap_or_else(|p| std::panic::resume_unwind(p)), built)
-    })
+        top.push(Reverse(b));
+        (sum, len) = (sum + b, len + 1);
+        if top.len() > threads.max(1) {
+            sum -= top.pop().map_or(0, |r| r.0);
+        }
+    }
+    if len > 0 {
+        out.push(len);
+    }
+    out
 }
 
-/// [`RunWitness::of_cycles`] as the run streams, without the run: each cycle's M-row bookkeeping as it
-/// arrives; the planes ([`DenseBuilder`], each 64-cycle chunk filled as `witness::generate` fills it) and the trace and
-/// RAM columns a block of cycles at a time, in parallel; mcov's bit at T − 1 (the M table's padding parity) and
-/// the M table at the end, from the M cycles kept (the rows read nothing else of the run). The same parts as from the
-/// stored run.
-struct RunWitnessBuilder<'a, T: FetchTable + ?Sized> {
-    circuits: &'a CircuitsJ,
-    table: &'a T,
-    n: usize,
-    l: usize,
-    lp: usize,
-    l_g: usize,
-    planes: DenseBuilder,
-    /// The cycles not yet in the planes (at most `block_len`); `seen` cycles so far.
-    block_len: usize,
-    block: Vec<CycleJ>,
-    seen: usize,
-    mcov: Vec<u64>,
+/// The trace and RAM columns of [`RunWitness`], one entry per cycle: TraceJ's fetch = pc_F, ramrv, ramaddr, Inc_ram,
+/// Inc_reg and the ports, and RamWitness's access address, Inc_ram, acc_ld and acc_st.
+struct Columns {
     fetch: Vec<u32>,
     ramrv: Vec<u64>,
     ramaddr: Vec<u32>,
@@ -403,67 +394,29 @@ struct RunWitnessBuilder<'a, T: FetchTable + ?Sized> {
     inc_reg: Vec<u64>,
     ports: Vec<u32>,
     addr: Vec<u32>,
+    inc: Vec<u64>,
     acc_ld: Vec<bool>,
     acc_st: Vec<bool>,
-    /// τ's M cycles (ascending as they arrive, in [`prefix::order`] after [`Self::finish`]) and those cycles; the last
-    /// cycle (τ's padding repeats it).
-    tau: Vec<u32>,
-    m_cycles: Vec<CycleJ>,
-    last: Option<CycleJ>,
 }
 
-/// The trace and RAM columns' slices of one block of the streamed run.
-type BlockColumns<'c> =
-    (&'c mut [u32], &'c mut [u64], &'c mut [u32], &'c mut [u64], &'c mut [u64], &'c mut [u32], &'c mut [u32], &'c mut [bool], &'c mut [bool]);
-
-/// A block's per-cycle column values, as TraceJ::new (fetch = pc_F, ramrv, ramaddr, Inc_ram, Inc_reg, the ports) and
-/// ram_witness (the access address, acc_ld, acc_st) compute them, in parallel over runs of cycles.
-fn fill_columns(block: &[CycleJ], columns: BlockColumns<'_>) {
-    use rayon::prelude::*;
-    const RUN: usize = 1 << 12;
-    let (fetch, ramrv, ramaddr, inc_ram, inc_reg, ports, addr, acc_ld, acc_st) = columns;
-    block
-        .par_chunks(RUN)
-        .zip(fetch.par_chunks_mut(RUN))
-        .zip(ramrv.par_chunks_mut(RUN))
-        .zip(ramaddr.par_chunks_mut(RUN))
-        .zip(inc_ram.par_chunks_mut(RUN))
-        .zip(inc_reg.par_chunks_mut(RUN))
-        .zip(ports.par_chunks_mut(RUN))
-        .zip(addr.par_chunks_mut(RUN))
-        .zip(acc_ld.par_chunks_mut(RUN))
-        .zip(acc_st.par_chunks_mut(RUN))
-        .for_each(|(((((((((cs, fe), rv), ra), ir), ig), po), ad), ld), st)| {
-            for (i, c) in cs.iter().enumerate() {
-                fe[i] = u32::try_from(c.pc_f).expect("pc_F below 2^30");
-                rv[i] = c.ramrv;
-                ra[i] = u32::try_from(c.ramaddr).expect("a window index below 2^32");
-                ir[i] = c.inc_ram;
-                ig[i] = c.inc_reg;
-                po[i] = c.ra1 as u32 | (c.ra2 as u32) << 8 | (c.wa as u32) << 16;
-                ad[i] = if c.memory_access { c.ramaddr as u32 } else { 0 };
-                ld[i] = c.memory_access && c.ld;
-                st[i] = c.memory_access && c.store;
-            }
-        });
+/// A run of cycles' entries of [`Columns`].
+struct ColumnsMut<'c> {
+    fetch: &'c mut [u32],
+    ramrv: &'c mut [u64],
+    ramaddr: &'c mut [u32],
+    inc_ram: &'c mut [u64],
+    inc_reg: &'c mut [u64],
+    ports: &'c mut [u32],
+    addr: &'c mut [u32],
+    inc: &'c mut [u64],
+    acc_ld: &'c mut [bool],
+    acc_st: &'c mut [bool],
 }
 
-impl<'a, T: FetchTable + ?Sized> RunWitnessBuilder<'a, T> {
-    fn new(circuits: &'a CircuitsJ, table: &'a T, n: usize, l: usize, lp: usize, l_g: usize) -> Self {
-        let t = 1usize << n;
-        let block_len = BLOCK.min(t / 8).max(64);
-        RunWitnessBuilder {
-            circuits,
-            table,
-            n,
-            l,
-            lp,
-            l_g,
-            planes: DenseBuilder::new(&circuits.cpu, t),
-            block_len,
-            block: Vec::with_capacity(block_len),
-            seen: 0,
-            mcov: vec![0; t.div_ceil(64)],
+impl Columns {
+    /// T zero entries per column: fresh pages, first written by the items that own them.
+    fn zeroed(t: usize) -> Columns {
+        Columns {
             fetch: vec![0; t],
             ramrv: vec![0; t],
             ramaddr: vec![0; t],
@@ -471,106 +424,422 @@ impl<'a, T: FetchTable + ?Sized> RunWitnessBuilder<'a, T> {
             inc_reg: vec![0; t],
             ports: vec![0; t],
             addr: vec![0; t],
+            inc: vec![0; t],
             acc_ld: vec![false; t],
             acc_st: vec![false; t],
-            tau: Vec::new(),
-            m_cycles: Vec::new(),
-            last: None,
         }
     }
 
-    /// The next cycle of the padded run. A full block goes to the planes unless it holds the last cycle, whose mcov bit
-    /// waits for [`Self::finish`].
-    fn push(&mut self, c: CycleJ) {
-        let t = self.seen;
-        self.seen += 1;
-        if c.mop != 0 {
-            self.tau.push(t as u32);
-            self.m_cycles.push(c);
-            self.mcov[t / 64] |= 1 << (t % 64);
-        }
-        self.last = Some(c);
-        self.block.push(c);
-        if self.block.len() == self.block_len && self.seen < 1 << self.n {
-            self.flush();
+    /// The columns in runs of `len` cycles.
+    fn runs(&mut self, len: usize) -> Vec<ColumnsMut<'_>> {
+        let mut ramrv = self.ramrv.chunks_mut(len);
+        let mut ramaddr = self.ramaddr.chunks_mut(len);
+        let mut inc_ram = self.inc_ram.chunks_mut(len);
+        let mut inc_reg = self.inc_reg.chunks_mut(len);
+        let mut ports = self.ports.chunks_mut(len);
+        let mut addr = self.addr.chunks_mut(len);
+        let mut inc = self.inc.chunks_mut(len);
+        let mut acc_ld = self.acc_ld.chunks_mut(len);
+        let mut acc_st = self.acc_st.chunks_mut(len);
+        self.fetch
+            .chunks_mut(len)
+            .map(|fetch| ColumnsMut {
+                fetch,
+                ramrv: ramrv.next().expect("equal columns"),
+                ramaddr: ramaddr.next().expect("equal columns"),
+                inc_ram: inc_ram.next().expect("equal columns"),
+                inc_reg: inc_reg.next().expect("equal columns"),
+                ports: ports.next().expect("equal columns"),
+                addr: addr.next().expect("equal columns"),
+                inc: inc.next().expect("equal columns"),
+                acc_ld: acc_ld.next().expect("equal columns"),
+                acc_st: acc_st.next().expect("equal columns"),
+            })
+            .collect()
+    }
+}
+
+impl ColumnsMut<'_> {
+    /// Entry i: the cycle's values, as TraceJ::new and ram_witness compute them.
+    #[inline]
+    fn put(&mut self, i: usize, c: &CycleJ) {
+        self.fetch[i] = u32::try_from(c.pc_f).expect("pc_F below 2^30");
+        self.ramrv[i] = c.ramrv;
+        self.ramaddr[i] = u32::try_from(c.ramaddr).expect("a window index below 2^32");
+        self.inc_ram[i] = c.inc_ram;
+        self.inc_reg[i] = c.inc_reg;
+        self.ports[i] = c.ra1 as u32 | (c.ra2 as u32) << 8 | (c.wa as u32) << 16;
+        self.addr[i] = if c.memory_access { c.ramaddr as u32 } else { 0 };
+        self.inc[i] = c.inc_ram;
+        self.acc_ld[i] = c.memory_access && c.ld;
+        self.acc_st[i] = c.memory_access && c.store;
+    }
+}
+
+/// An M cycle as the M tables read it ([`m_table_of`] reads a cycle's `mop` and ports only): 32 bytes, not 128.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct MCycle {
+    mop: u16,
+    rv1: u64,
+    rv2: u64,
+    wv: u64,
+}
+
+impl MCycle {
+    fn of(c: &CycleJ) -> MCycle {
+        MCycle {
+            mop: c.mop,
+            rv1: c.rv1,
+            rv2: c.rv2,
+            wv: c.wv,
         }
     }
 
-    /// The block into the planes (its chunks, with their mcov words) and into the trace and RAM columns (TraceJ::new's
-    /// and ram_witness's per-cycle values at the block's indices), all in parallel.
-    fn flush(&mut self) {
-        let first = self.seen - self.block.len();
-        debug_assert!(first.is_multiple_of(64) && self.block.len().is_multiple_of(64), "blocks of whole chunks");
-        let r = first..first + self.block.len();
-        let block = &self.block;
-        let mcov = &self.mcov[first / 64..(first + block.len()) / 64];
-        let src = TraceInputsJ::new(&self.circuits.cpu, block, self.table).with_mcov(mcov);
-        let (cpu, planes) = (&self.circuits.cpu, &mut self.planes);
-        let columns = (
-            &mut self.fetch[r.clone()],
-            &mut self.ramrv[r.clone()],
-            &mut self.ramaddr[r.clone()],
-            &mut self.inc_ram[r.clone()],
-            &mut self.inc_reg[r.clone()],
-            &mut self.ports[r.clone()],
-            &mut self.addr[r.clone()],
-            &mut self.acc_ld[r.clone()],
-            &mut self.acc_st[r],
-        );
-        rayon::join(|| planes.push(cpu, &src, block.len() / 64), || fill_columns(block, columns));
-        self.block.clear();
-    }
-
-    /// τ and mcov as [`m_rows`] gives them (refusing what it refuses), the last block, the M tables and the parts. With
-    /// a pair table (ℓ′) the M cycles are first split by [`pairs::split`]: the single table takes the singles (τ and
-    /// their own cycles). mcov needs no change: each paired cycle is covered once by the pair table (pair 0's extra
-    /// copies are even in number) and each single once by the single table, and the padding parity at T − 1 is
-    /// (2^ℓ − singles) mod 2 = (2^ℓ0 − count) mod 2, as both capacities are even and singles = count − 2·pairs. The
-    /// singles are then put in [`prefix::order`], τ and their cycles by the same permutation (row j reads the cycle
-    /// kept at j and the CPU carries at τ(j)), as the stored run orders τ.
-    fn finish(mut self, entry: &WindowRam) -> Result<RunWitness, String> {
-        let t_len = 1usize << self.n;
-        if self.seen != t_len {
-            return Err(format!("the run streamed {} cycles, not 2^{}", self.seen, self.n));
+    /// A cycle with these values and zero elsewhere, for [`m_table_of`].
+    fn cycle(self) -> CycleJ {
+        CycleJ {
+            mop: self.mop,
+            rv1: self.rv1,
+            rv2: self.rv2,
+            wv: self.wv,
+            ..CycleJ::default()
         }
-        let mut pair = None;
-        if self.l == mtable::NO_TABLE {
-            if !self.tau.is_empty() {
-                return Err("M cycles without an M table".into());
+    }
+}
+
+/// [`RunWitness::of_cycles`] from the run's checkpoints instead of its cycles: T in items of `replay.every` cycles
+/// (T at most), built in parallel. An item replays its cycles from its checkpoint up to the halt (the stall after it)
+/// a batch at a time, and writes the batch's mcov words (the M cycles' bits, and at T − 1 the M table's padding
+/// parity, from the run's M cycles counted before), its chunks of the planes (a chunk of stall cycles only, other
+/// than the last, is one copied chunk), its columns, and its M cycles at their place in τ (the checkpoints count the
+/// M cycles before them); [`Replayed::finish`] then builds the M table from them. The items run in [`waves`] whose
+/// memory fits `budget`. The same parts as from the stored run.
+fn replayed_witness<T: FetchTable + ?Sized + Sync, R: super::exec::Regions>(
+    circuits: &CircuitsJ,
+    table: &T,
+    facts: &RunFacts,
+    replay: &Replay<'_, R>,
+    entry: &WindowRam,
+    budget: usize,
+) -> Result<Replayed, String> {
+    use rayon::prelude::*;
+    let (n, halt) = (facts.n, facts.halt_cycle);
+    let t_len = 1usize << n;
+    let item = replay.every.min(t_len);
+    let (items, batch) = (t_len / item, BATCH.min(item));
+    let cpu = &circuits.cpu;
+    let fill = ChunkFill::new(cpu);
+    let (z_cols, words) = (fill.z_cols(), t_len / 64);
+    // The stall repeats from the halt to T − 1 (none when the halting step is cycle T − 1).
+    let stall = replay.stall;
+    if stall.is_none() != (halt + 1 == t_len) {
+        return Err("the run's stall does not match its halt".into());
+    }
+    let stall_m = stall.is_some_and(|c| c.mop != 0) as usize;
+    // The M cycles before each item (an item up to the halt starts at its checkpoint), and in all.
+    let mut m_at = Vec::with_capacity(items + 1);
+    for i in 0..items {
+        let first = i * item;
+        m_at.push(if first <= halt {
+            match replay.checkpoints.get(i) {
+                Some(ck) if ck.at == first => ck.m_before,
+                _ => return Err(format!("no checkpoint at cycle {first}")),
             }
         } else {
-            if self.lp != mtable::NO_TABLE {
-                use rayon::prelude::*;
-                let count = self.tau.len();
-                let recs: Vec<MRecord> = self
-                    .tau
-                    .par_iter()
-                    .zip(self.m_cycles.par_iter())
-                    .map(|(&t, c)| MRecord { t, mop: c.mop, rv1: c.rv1, rv2: c.rv2 })
-                    .collect();
-                let (tau, cycles, table) = pairs::split(&recs, &self.m_cycles, self.lp, self.l, t_len)?;
-                debug_assert_eq!(((1usize << self.l) - tau.len()) % 2, count % 2, "the padding parity at T − 1 is the unpaired one");
-                (self.tau, self.m_cycles, pair) = (tau, cycles, table.map(pair_witness));
-            }
-            if self.tau.len() > 1 << self.l {
-                return Err("more M cycles than M rows".into());
-            }
-            let (order, _) = prefix::order(self.tau.len(), |j| prefix::is_general_mop(self.m_cycles[j].mop));
-            (self.tau, self.m_cycles) = (prefix::permute(&self.tau, &order), prefix::permute(&self.m_cycles, &order));
-            // τ's padding repeats the last cycle: its mcov bit is the parity of its occurrences in τ.
-            let padding = (1usize << self.l) - self.tau.len();
-            self.mcov[(t_len - 1) / 64] ^= ((padding % 2) as u64) << ((t_len - 1) % 64);
-            self.tau.resize(1 << self.l, (t_len - 1) as u32);
-        }
-        self.flush();
-        let RunWitnessBuilder { circuits, n, l_g, planes, fetch, ramrv, ramaddr, inc_ram, inc_reg, ports, addr, acc_ld, acc_st, tau, m_cycles, last, .. } =
-            self;
-        let ram_w = RamWitness { addr, inc: inc_ram.clone(), acc_ld, acc_st, m0: entry.nonzero() };
-        let cpu = CpuWitness::new(planes.finish(), TraceJ::from_columns(n, fetch, ramrv, ramaddr, inc_ram, inc_reg, ports));
-        let last = last.ok_or("an empty run")?;
-        let m = m_table_of(circuits, &cpu.planes(), tau, l_g, |j, _| m_cycles.get(j).copied().unwrap_or(last))?;
-        Ok(RunWitness { cpu, mplanes: m.planes(&circuits.m), tau: m.tau, pair, ram_w })
+            replay.m_cycles + stall_m * (first - halt - 1)
+        });
     }
+    let count = replay.m_cycles + stall_m * (t_len - 1 - halt);
+    m_at.push(count);
+    if m_at.windows(2).any(|w| w[0] > w[1]) {
+        return Err("the checkpoints' M cycles are not ascending".into());
+    }
+    // τ's padding rows repeat cycle T − 1: its mcov bit also holds their parity, (2^ℓ − #τ) mod 2.
+    let parity = if facts.l == mtable::NO_TABLE {
+        0
+    } else {
+        ((1usize << facts.l).wrapping_sub(count) & 1) as u64
+    };
+    let inputs = TraceInputsJ::new(cpu, &[], table);
+    let stall_chunk = stall.map(|c| {
+        let cycles = [c; 64];
+        let mcov = [if c.mop != 0 { u64::MAX } else { 0 }];
+        let mut z = vec![0u64; z_cols];
+        fill.fill(cpu, &inputs.over(&cycles, &mcov), 0, &mut z);
+        z
+    });
+
+    let items_scope = crate::runtime::measure::scope("parts.w.items", None);
+    let mut planes = vec![0u64; z_cols * words];
+    let mut columns = Columns::zeroed(t_len);
+    // τ (with room for its padding) and the M cycles, written once each by the items.
+    let mut tau: Vec<u32> = Vec::with_capacity(if facts.l == mtable::NO_TABLE {
+        count
+    } else {
+        count.max(1 << facts.l)
+    });
+    let mut m_cycles: Vec<MCycle> = Vec::with_capacity(count);
+    let mut tau_left = &mut tau.spare_capacity_mut()[..count];
+    let mut m_left = &mut m_cycles.spare_capacity_mut()[..count];
+    let mut m_slots = Vec::with_capacity(items);
+    for w in m_at.windows(2) {
+        let (t, rest) = std::mem::take(&mut tau_left).split_at_mut(w[1] - w[0]);
+        let (c, more) = std::mem::take(&mut m_left).split_at_mut(w[1] - w[0]);
+        (tau_left, m_left) = (rest, more);
+        m_slots.push((t, c));
+    }
+    // An item past the halt replays nothing: it holds no copy of the run's state.
+    let item_bytes: Vec<usize> = (0..items)
+        .map(|i| {
+            if i * item <= halt {
+                replay.item_bytes(i)
+            } else {
+                0
+            }
+        })
+        .collect();
+    let mut work = planes
+        .chunks_mut(item / 64 * z_cols)
+        .zip(columns.runs(item))
+        .zip(m_slots)
+        .enumerate()
+        .collect::<Vec<_>>()
+        .into_iter();
+    let mut lasts: Vec<CycleJ> = Vec::with_capacity(items);
+    for len in waves(&item_bytes, rayon::current_num_threads(), budget) {
+        let wave: Vec<CycleJ> = work
+            .by_ref()
+            .take(len)
+            .collect::<Vec<_>>()
+            .into_par_iter()
+            .map(
+                |(i, ((planes, mut columns), (tau, m_cycles)))| -> Result<CycleJ, String> {
+                    let first = i * item;
+                    let (mut m, mut last) = (0usize, CycleJ::default());
+                    let mut buf: Vec<CycleJ> = Vec::with_capacity(batch);
+                    // The batch of cycles from `b0` into the planes, the columns and the M cycles.
+                    let mut flush = |b0: usize, buf: &mut Vec<CycleJ>| -> Result<(), String> {
+                        let chunks = buf.len() / 64;
+                        let mut mcov = [0u64; BATCH / 64];
+                        for (t, c) in buf.iter().enumerate() {
+                            if c.mop != 0 {
+                                mcov[t / 64] |= 1 << (t % 64);
+                                if m == tau.len() {
+                                    return Err(format!(
+                                        "more M cycles from cycle {first} than the checkpoints count"
+                                    ));
+                                }
+                                tau[m].write((b0 + t) as u32);
+                                m_cycles[m].write(MCycle::of(c));
+                                m += 1;
+                            }
+                            columns.put(b0 - first + t, c);
+                        }
+                        if b0 + buf.len() == t_len {
+                            mcov[chunks - 1] ^= parity << 63;
+                        }
+                        let src = inputs.over(buf, &mcov[..chunks]);
+                        for k in 0..chunks {
+                            let w = b0 / 64 + k;
+                            let z =
+                                &mut planes[(w - first / 64) * z_cols..(w - first / 64 + 1) * z_cols];
+                            match &stall_chunk {
+                                Some(copy) if 64 * w > halt && w + 1 < words => z.copy_from_slice(copy),
+                                _ => fill.fill(cpu, &src, k, z),
+                            }
+                        }
+                        last = *buf.last().expect("a batch of cycles");
+                        buf.clear();
+                        Ok(())
+                    };
+                    let (mut next, mut failed) = (first, Ok(()));
+                    let mut push = |c: CycleJ, buf: &mut Vec<CycleJ>| {
+                        buf.push(c);
+                        if buf.len() == batch {
+                            // After a failed batch the item's later cycles are dropped: it returns the failure.
+                            if failed.is_ok() {
+                                failed = flush(next + 1 - batch, buf);
+                            }
+                            buf.clear();
+                        }
+                        next += 1;
+                    };
+                    let live = if first <= halt {
+                        replay.item(table, i, item, halt, |c| push(c, &mut buf))?;
+                        (first + item).min(halt + 1) - first
+                    } else {
+                        0
+                    };
+                    if live < item {
+                        let c = stall.ok_or("padding without a stall")?;
+                        (live..item).for_each(|_| push(c, &mut buf));
+                    }
+                    failed?;
+                    if m != tau.len() {
+                        return Err(format!(
+                            "fewer M cycles from cycle {first} than the checkpoints count"
+                        ));
+                    }
+                    Ok(last)
+                },
+            )
+            .collect::<Result<_, String>>()?;
+        lasts.extend(wave);
+    }
+    // SAFETY: every item of every wave wrote each of its τ and M cycle entries (it counted them: exactly its share),
+    // and the shares cover [0, count); a failed item returns before.
+    unsafe {
+        tau.set_len(count);
+        m_cycles.set_len(count);
+    }
+    let last = *lasts.last().ok_or("an empty run")?;
+    let Columns {
+        fetch,
+        ramrv,
+        ramaddr,
+        inc_ram,
+        inc_reg,
+        ports,
+        addr,
+        inc,
+        acc_ld,
+        acc_st,
+    } = columns;
+    let ram_w = RamWitness {
+        addr,
+        inc,
+        acc_ld,
+        acc_st,
+        m0: entry.nonzero(),
+    };
+    let cpu = CpuWitness::new(
+        Planes::dense(z_cols, words, planes),
+        TraceJ::from_columns(n, fetch, ramrv, ramaddr, inc_ram, inc_reg, ports),
+    );
+    items_scope.end(None);
+    Ok(Replayed {
+        cpu,
+        ram_w,
+        t_len,
+        tau,
+        m_cycles,
+        last,
+    })
+}
+
+/// [`replayed_witness`]'s parts before the M table: the CPU and RAM witnesses, the run's M cycles with their indices
+/// (ascending) and its last cycle.
+struct Replayed {
+    cpu: CpuWitness,
+    ram_w: RamWitness,
+    t_len: usize,
+    tau: Vec<u32>,
+    m_cycles: Vec<MCycle>,
+    last: CycleJ,
+}
+
+impl Replayed {
+    /// The run's witness, with its M tables of ℓ = `l`, ℓ′ = `lp` and general-row prefix ℓ_g = `l_g`
+    /// ([`streamed_m_tables`]).
+    fn finish(
+        self,
+        circuits: &CircuitsJ,
+        l: usize,
+        lp: usize,
+        l_g: usize,
+    ) -> Result<RunWitness, String> {
+        let finish = crate::runtime::measure::scope("parts.w.finish", None);
+        let Replayed {
+            cpu,
+            ram_w,
+            t_len,
+            tau,
+            m_cycles,
+            last,
+        } = self;
+        let (mplanes, tau, pair) = streamed_m_tables(
+            circuits,
+            &cpu.planes(),
+            t_len,
+            l,
+            lp,
+            l_g,
+            tau,
+            m_cycles,
+            last,
+        )?;
+        finish.end(None);
+        Ok(RunWitness {
+            cpu,
+            mplanes,
+            tau,
+            pair,
+            ram_w,
+        })
+    }
+}
+
+/// The M tables of the streamed witness from its M cycles (`tau[j]` the index of `m_cycles[j]`, ascending) and the
+/// run's last cycle: none without an M table (refused with M cycles). With a pair table (ℓ′) the M cycles are first
+/// split by [`pairs::split`], and the single table takes the singles. The singles are put in [`prefix::order`], τ and
+/// their cycles by the same permutation, as the stored run orders τ; τ is then padded with T − 1 to 2^ℓ rows (refused
+/// with more M cycles than rows), its padding rows the last cycle's ([`m_table_of`], which refuses a general row beyond
+/// the prefix of 2^ℓ_g rows). The CPU planes' mcov bit at T − 1 holds the padding parity already: (2^ℓ − singles) mod
+/// 2 = (2^ℓ − M cycles) mod 2, as the pair table takes an even number of them, and mcov does not depend on the order.
+/// The single table's planes and τ, and the pair table's τ′ and planes.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+fn streamed_m_tables(
+    circuits: &CircuitsJ,
+    cpu: &Planes,
+    t_len: usize,
+    l: usize,
+    lp: usize,
+    l_g: usize,
+    mut tau: Vec<u32>,
+    mut m_cycles: Vec<MCycle>,
+    last: CycleJ,
+) -> Result<(Planes, Vec<u32>, Option<(Vec<u32>, Planes)>), String> {
+    let mut pair = None;
+    if l == mtable::NO_TABLE {
+        if !tau.is_empty() {
+            return Err("M cycles without an M table".into());
+        }
+    } else {
+        if lp != mtable::NO_TABLE {
+            use rayon::prelude::*;
+            let count = tau.len();
+            let recs: Vec<MRecord> = tau
+                .par_iter()
+                .zip(m_cycles.par_iter())
+                .map(|(&t, c)| MRecord {
+                    t,
+                    mop: c.mop,
+                    rv1: c.rv1,
+                    rv2: c.rv2,
+                })
+                .collect();
+            let (singles, cycles, table) = pairs::split(&recs, &m_cycles, lp, l, t_len)?;
+            debug_assert_eq!(
+                ((1usize << l) - singles.len()) % 2,
+                count % 2,
+                "the padding parity at T − 1 is the unpaired one"
+            );
+            (tau, m_cycles, pair) = (singles, cycles, table.map(pair_witness));
+        }
+        if tau.len() > 1 << l {
+            return Err("more M cycles than M rows".into());
+        }
+        let (order, _) = prefix::order(tau.len(), |j| prefix::is_general_mop(m_cycles[j].mop));
+        (tau, m_cycles) = (
+            prefix::permute(&tau, &order),
+            prefix::permute(&m_cycles, &order),
+        );
+        tau.resize(1 << l, (t_len - 1) as u32);
+    }
+    let m = m_table_of(circuits, cpu, tau, l_g, |j, _| {
+        m_cycles.get(j).map_or(last, |c| c.cycle())
+    })?;
+    Ok((m.planes(&circuits.m), m.tau, pair))
 }
 
 /// The Jolt M table (J4.0's M block on Jolt): one row per M cycle, the general ones first ([`prefix::order`], J2.3),
@@ -667,6 +936,207 @@ mod tests {
     use super::*;
 
     use crate::zkvm::prover::{frontend, templates::STANDARD_PROVIDERS, types::PublicJ};
+
+    /// The parts built in parallel from the run's checkpoints are the stored run's, word for word: CPU planes, trace
+    /// columns, M planes and τ, the RAM witness and G (guests with M rows, inline advice and advice-tape writes; in
+    /// committed mode, which holds programs of any size).
+    #[test]
+    fn replayed_parts_equal_the_stored_runs() {
+        type B = crate::pcs::hash::DefaultHash;
+        let scratch = std::env::temp_dir().join(format!("replayed-parts-{}", std::process::id()));
+        std::fs::create_dir_all(&scratch).unwrap();
+        let env = crate::pcs::KeyEnv { scratch: &scratch };
+        for name in [
+            "fibonacci",
+            "advice-consumer",
+            "advice-demo",
+            "sha2-ex",
+            "secp256k1-ecdsa-verify",
+        ] {
+            let (elf, config, fixture) = crate::zkvm::prover::testkit::corpus_guest(name);
+            let pre =
+                || Preprocessed::<B>::committed(&elf, config, STANDARD_PROVIDERS, &env).unwrap();
+            let (stored, stored_facts, run, _) = pre().assemble(&fixture, true).unwrap();
+            assert!(run.is_some(), "{name}: the stored run");
+            let (parts, facts, _) = pre().parts(&fixture).unwrap();
+            assert_eq!(facts, stored_facts, "{name}: the facts");
+            let same = |a: &Planes, b: &Planes| {
+                a.z_cols == b.z_cols
+                    && a.words == b.words
+                    && a.is_dense()
+                    && b.is_dense()
+                    && a.dense_words() == b.dense_words()
+            };
+            assert!(
+                same(&parts.cpu.planes(), &stored.cpu.planes()),
+                "{name}: the CPU planes"
+            );
+            assert!(
+                parts.cpu.trace == stored.cpu.trace,
+                "{name}: the trace columns"
+            );
+            assert!(
+                same(&parts.mplanes, &stored.mplanes),
+                "{name}: the M planes"
+            );
+            assert_eq!(parts.tau, stored.tau, "{name}: τ");
+            let pair = match (&parts.pair, &stored.pair) {
+                (None, None) => true,
+                (Some((ta, pa)), Some((tb, pb))) => ta == tb && same(pa, pb),
+                _ => false,
+            };
+            assert!(pair, "{name}: the pair table");
+            let ram = |r: &RamWitness| {
+                (
+                    r.addr.clone(),
+                    r.inc.clone(),
+                    r.acc_ld.clone(),
+                    r.acc_st.clone(),
+                    r.m0.clone(),
+                )
+            };
+            assert!(
+                ram(&parts.ram_w) == ram(&stored.ram_w),
+                "{name}: the RAM witness"
+            );
+            assert!(parts.slots_w.words == stored.slots_w.words, "{name}: G");
+        }
+        let _ = std::fs::remove_dir_all(&scratch);
+    }
+
+    /// The items run in waves whose `threads` largest items fit the budget, one item at least per wave.
+    #[test]
+    fn waves_hold_the_items_running_at_once_within_the_budget() {
+        assert_eq!(waves(&[1, 1, 1, 1], 2, 2), vec![4]);
+        assert_eq!(waves(&[1, 1, 1, 1], 4, 2), vec![2, 2]);
+        assert_eq!(waves(&[5, 1, 1], 2, 4), vec![1, 2]);
+        assert_eq!(waves(&[1, 3, 1, 3], 1, 3), vec![4]);
+        assert_eq!(waves(&[2, 2, 0, 0], 8, 0), vec![1, 1, 2]);
+        assert_eq!(waves(&[], 4, 1), Vec::<usize>::new());
+    }
+
+    /// The witness built from checkpoints every 64 cycles, one item at a time (a zero memory budget: one wave per
+    /// item), is the stored run's, word for word: CPU planes, trace columns, M planes and τ, the pair table, and the RAM
+    /// witness.
+    #[test]
+    fn replayed_witness_in_waves_equals_the_stored_run() {
+        type B = crate::pcs::hash::DefaultHash;
+        let scratch = std::env::temp_dir().join(format!("replayed-waves-{}", std::process::id()));
+        std::fs::create_dir_all(&scratch).unwrap();
+        let env = crate::pcs::KeyEnv { scratch: &scratch };
+        for name in [
+            "fibonacci",
+            "advice-demo",
+            "sha2-ex",
+            "secp256k1-ecdsa-verify",
+        ] {
+            let (elf, config, fixture) = crate::zkvm::prover::testkit::corpus_guest(name);
+            let Preprocessed {
+                record, key, table, ..
+            } = Preprocessed::<B>::committed(&elf, config, STANDARD_PROVIDERS, &env).unwrap();
+            let (setup, window) = Setup::of(&record, &table, key.n_max).unwrap();
+            let regions = |panic| super::super::ram::masks::Masks::new(&window, panic);
+            let trace = super::super::guest_trace::GuestTrace::generate(
+                &record,
+                &fixture,
+                &table,
+                1 << key.n_max,
+            )
+            .unwrap();
+            let (facts, run) = super::super::honest::collect_run(
+                &setup,
+                &table,
+                regions,
+                &fixture,
+                Some(&mut trace.reader()),
+            )
+            .unwrap();
+            let (again, replay) = super::super::honest::run_checkpointed_with(
+                &setup,
+                &table,
+                regions,
+                &fixture,
+                Some(trace.reader()),
+                64,
+                512,
+                super::super::honest::CHECKPOINT_BYTES,
+            )
+            .unwrap();
+            assert_eq!(again, facts, "{name}: the facts");
+            assert!(replay.checkpoints.len() > 1, "{name}: several items");
+            let circuits = CircuitsJ::new(
+                facts.n,
+                facts.l_ram,
+                table.w_pc(),
+                table.ops,
+                facts.l != mtable::NO_TABLE,
+            )
+            .unwrap();
+            let layout = &record.layout;
+            let entry = entry_ram(
+                &record.image.loaded,
+                layout,
+                &fixture.input,
+                &fixture.trusted_advice,
+                &fixture.untrusted_advice,
+                facts.l_ram,
+            );
+            let stored = RunWitness::of_cycles(
+                &circuits,
+                &table,
+                &run.cycles,
+                facts.l,
+                facts.lp,
+                facts.l_g,
+                &entry,
+            )
+            .unwrap();
+            let waved = replayed_witness(&circuits, &table, &facts, &replay, &entry, 0)
+                .unwrap()
+                .finish(&circuits, facts.l, facts.lp, facts.l_g)
+                .unwrap();
+            let same = |a: &Planes, b: &Planes| {
+                a.z_cols == b.z_cols
+                    && a.words == b.words
+                    && a.is_dense()
+                    && b.is_dense()
+                    && a.dense_words() == b.dense_words()
+            };
+            assert!(
+                same(&waved.cpu.planes(), &stored.cpu.planes()),
+                "{name}: the CPU planes"
+            );
+            assert!(
+                waved.cpu.trace == stored.cpu.trace,
+                "{name}: the trace columns"
+            );
+            assert!(
+                same(&waved.mplanes, &stored.mplanes),
+                "{name}: the M planes"
+            );
+            assert_eq!(waved.tau, stored.tau, "{name}: τ");
+            let pair = match (&waved.pair, &stored.pair) {
+                (None, None) => true,
+                (Some((ta, pa)), Some((tb, pb))) => ta == tb && same(pa, pb),
+                _ => false,
+            };
+            assert!(pair, "{name}: the pair table");
+            let ram = |r: &RamWitness| {
+                (
+                    r.addr.clone(),
+                    r.inc.clone(),
+                    r.acc_ld.clone(),
+                    r.acc_st.clone(),
+                    r.m0.clone(),
+                )
+            };
+            assert!(
+                ram(&waved.ram_w) == ram(&stored.ram_w),
+                "{name}: the RAM witness"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&scratch);
+    }
 
     #[test]
     fn fibonacci_frontend_rejects_tampered_program() {

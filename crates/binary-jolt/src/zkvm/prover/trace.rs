@@ -245,16 +245,133 @@ fn source_j(name: &str) -> Option<SourceJ> {
 pub struct TraceInputsJ<'a, T: FetchTable + ?Sized> {
     cycles: &'a [CycleJ],
     table: &'a T,
-    sources: Vec<SourceJ>,
+    /// The circuit's input segments' sources and how [`InputSource::fill_z`] fills them.
+    plan: std::borrow::Cow<'a, InputPlan>,
     /// mcov per cycle as a bit set (bit t % 64 of word t / 64); `None`: zero.
     mcov: Option<&'a [u64]>,
+}
+
+/// The 64-bit lanes [`TraceInputsJ::fill_z`] transposes per 64-cycle chunk, each packing input values of one cycle:
+/// - `ROM_A`: the row's flags (kflag bits), scause, ra1, ra2 and wd at bits 0, 32, 40, 48 and 56;
+/// - `ROM_B`: the row's mode, mop and pc4 at bits 0, 16 and 32;
+/// - `PC`: pc_F[0..32] and next pc_F[0..32] at bits 0 and 32 (pc_F < 2^w_pc <= 2^30);
+/// - `TARGET`, `IMM`: the row's target and immediate;
+/// - `RV1` .. `LY`: the cycle's 64-bit values.
+const LANE_ROM_A: usize = 0;
+const LANE_ROM_B: usize = 1;
+const LANE_PC: usize = 2;
+const LANE_TARGET: usize = 3;
+const LANE_IMM: usize = 4;
+const LANE_RV1: usize = 5;
+const LANE_RV2: usize = 6;
+const LANE_WV: usize = 7;
+const LANE_RX: usize = 8;
+const LANE_LY: usize = 9;
+const LANES: usize = 10;
+
+/// The sources of a circuit's input segments, and the lanes that carry them ([`InputLanes`]).
+#[derive(Clone, Debug)]
+struct InputPlan {
+    sources: Vec<SourceJ>,
+    lanes: InputLanes,
+}
+
+/// Where each input bit of the circuit comes from in [`TraceInputsJ::fill_z`]: a lane bit, zero, the mcov word, or (any
+/// other segment) [`TraceInputsJ::value`] per cycle. The same words as the default `fill_z` from `chunk`.
+#[derive(Clone, Debug, Default)]
+struct InputLanes {
+    /// Per lane, the (lane bit, z) of the input bits it carries; a lane without any is not transposed.
+    bits: [Vec<(u8, u32)>; LANES],
+    /// Input columns that are zero on every cycle (halt and cause, and bits above a value's width).
+    zero: Vec<u32>,
+    /// The z of mcov's bit.
+    mcov: Vec<u32>,
+    /// Segments filled value by value (indices into the circuit's inputs).
+    other: Vec<usize>,
+}
+
+impl InputLanes {
+    fn new(circuit: &Circuit, sources: &[SourceJ]) -> Self {
+        let mut l = InputLanes::default();
+        for (i, (seg, &s)) in circuit.inputs.iter().zip(sources).enumerate() {
+            // (lane, first lane bit, value width) of the segment's bits, low first.
+            let at = match s {
+                SourceJ::Rom(RomField::Flag(b)) => Some((LANE_ROM_A, b.trailing_zeros(), 1)),
+                SourceJ::Rom(RomField::Scause) => Some((LANE_ROM_A, 32, 8)),
+                SourceJ::Rom(RomField::Ra1) => Some((LANE_ROM_A, 40, 8)),
+                SourceJ::Rom(RomField::Ra2) => Some((LANE_ROM_A, 48, 8)),
+                SourceJ::Rom(RomField::Wd) => Some((LANE_ROM_A, 56, 8)),
+                SourceJ::Rom(RomField::Mode) => Some((LANE_ROM_B, 0, 16)),
+                SourceJ::Rom(RomField::Mop) => Some((LANE_ROM_B, 16, 16)),
+                SourceJ::Rom(RomField::Pc4) => Some((LANE_ROM_B, 32, 32)),
+                SourceJ::Rom(RomField::Target) => Some((LANE_TARGET, 0, 32)),
+                SourceJ::Rom(RomField::Imm) => Some((LANE_IMM, 0, 64)),
+                SourceJ::Pc => Some((LANE_PC, 0, 16)),
+                SourceJ::PcHi => Some((LANE_PC, 16, 16)),
+                SourceJ::NextPc => Some((LANE_PC, 32, 16)),
+                SourceJ::NextPcHi => Some((LANE_PC, 48, 16)),
+                SourceJ::Halt | SourceJ::Cause | SourceJ::NextHalt | SourceJ::NextCause => {
+                    Some((0, 0, 0))
+                }
+                SourceJ::Rv1 => Some((LANE_RV1, 0, 64)),
+                SourceJ::Rv2 => Some((LANE_RV2, 0, 64)),
+                SourceJ::Wv => Some((LANE_WV, 0, 64)),
+                SourceJ::Rx => Some((LANE_RX, 0, 64)),
+                SourceJ::Ly => Some((LANE_LY, 0, 64)),
+                SourceJ::Mcov => {
+                    for (j, &z) in seg.z.iter().enumerate().filter(|(_, &z)| z != usize::MAX) {
+                        let to = if j == 0 { &mut l.mcov } else { &mut l.zero };
+                        to.push(z as u32);
+                    }
+                    None
+                }
+                SourceJ::Ra1 | SourceJ::Ra2 | SourceJ::Wa | SourceJ::RamAddr => {
+                    l.other.push(i);
+                    None
+                }
+            };
+            if let Some((lane, first, width)) = at {
+                for (j, &z) in seg.z.iter().enumerate().filter(|(_, &z)| z != usize::MAX) {
+                    match (j as u32) < width {
+                        true => l.bits[lane].push(((first + j as u32) as u8, z as u32)),
+                        false => l.zero.push(z as u32),
+                    }
+                }
+            }
+        }
+        l
+    }
 }
 
 impl<'a, T: FetchTable + ?Sized> TraceInputsJ<'a, T> {
     /// Panics on a circuit input segment it cannot fill.
     pub fn new(circuit: &Circuit, cycles: &'a [CycleJ], table: &'a T) -> Self {
-        let sources = circuit.inputs.iter().map(|seg| source_j(&seg.name).unwrap_or_else(|| panic!("unknown kind-1 circuit input {}", seg.name))).collect();
-        TraceInputsJ { cycles, table, sources, mcov: None }
+        let sources: Vec<SourceJ> = circuit
+            .inputs
+            .iter()
+            .map(|seg| {
+                source_j(&seg.name)
+                    .unwrap_or_else(|| panic!("unknown kind-1 circuit input {}", seg.name))
+            })
+            .collect();
+        let lanes = InputLanes::new(circuit, &sources);
+        TraceInputsJ {
+            cycles,
+            table,
+            plan: std::borrow::Cow::Owned(InputPlan { sources, lanes }),
+            mcov: None,
+        }
+    }
+
+    /// The same circuit's inputs over other cycles and mcov bits (`mcov` covering them), sharing this one's plan.
+    pub fn over<'b>(&'b self, cycles: &'b [CycleJ], mcov: &'b [u64]) -> TraceInputsJ<'b, T> {
+        assert!(mcov.len() * 64 >= cycles.len());
+        TraceInputsJ {
+            cycles,
+            table: self.table,
+            plan: std::borrow::Cow::Borrowed(&*self.plan),
+            mcov: Some(mcov),
+        }
     }
 
     /// The coverage column mcov (the M extension), one bit per cycle.
@@ -291,9 +408,62 @@ impl<T: FetchTable + ?Sized> InputSource for TraceInputsJ<'_, T> {
     fn chunk(&self, chunk: usize, out: &mut [[u64; 64]]) {
         let base = 64 * chunk;
         assert!(base + 64 <= self.cycles.len(), "chunk beyond the trace");
-        for (o, &s) in out.iter_mut().zip(&self.sources) {
+        for (o, &s) in out.iter_mut().zip(&self.plan.sources) {
             for (i, v) in o.iter_mut().enumerate() {
                 *v = self.value(base + i, s);
+            }
+        }
+    }
+
+    /// The default `fill_z`'s words with one row fetch per cycle and one transpose per lane ([`InputLanes`]) instead of
+    /// a value and a transpose per segment.
+    fn fill_z(&self, c: &Circuit, chunk: usize, z: &mut [u64]) {
+        let base = 64 * chunk;
+        let cycles = &self.cycles[base..base + 64];
+        let InputPlan { sources, lanes: l } = &*self.plan;
+        let mut v = [[0u64; 64]; LANES];
+        for (i, c) in cycles.iter().enumerate() {
+            let r = self.table.row_at(c.pc_f);
+            v[LANE_ROM_A][i] = r.flags as u64
+                | (r.scause as u64) << 32
+                | (r.ra1 as u64) << 40
+                | (r.ra2 as u64) << 48
+                | (r.wd as u64) << 56;
+            v[LANE_ROM_B][i] = r.mode as u64 | (r.mop as u64) << 16 | (r.pc4 as u64) << 32;
+            v[LANE_PC][i] = c.pc_f as u32 as u64 | (c.next_pc_f as u32 as u64) << 32;
+            v[LANE_TARGET][i] = r.target as u64;
+            v[LANE_IMM][i] = r.imm;
+            v[LANE_RV1][i] = c.rv1;
+            v[LANE_RV2][i] = c.rv2;
+            v[LANE_WV][i] = c.wv;
+            v[LANE_RX][i] = c.rx;
+            v[LANE_LY][i] = c.ly;
+        }
+        for (lane, bits) in v.iter_mut().zip(&l.bits) {
+            if !bits.is_empty() {
+                crate::zkvm::witness::transpose64(lane);
+                for &(b, y) in bits {
+                    z[y as usize] = lane[b as usize];
+                }
+            }
+        }
+        for &y in &l.zero {
+            z[y as usize] = 0;
+        }
+        let mcov = self.mcov.map_or(0, |m| m[chunk]);
+        for &y in &l.mcov {
+            z[y as usize] = mcov;
+        }
+        for &i in &l.other {
+            let mut w = [0u64; 64];
+            for (k, x) in w.iter_mut().enumerate() {
+                *x = self.value(base + k, sources[i]);
+            }
+            crate::zkvm::witness::transpose64(&mut w);
+            for (&y, &x) in c.inputs[i].z.iter().zip(&w) {
+                if y != usize::MAX {
+                    z[y] = x;
+                }
             }
         }
     }
@@ -368,7 +538,7 @@ pub fn untrusted_words(s: &[u8], d_u: u32) -> Vec<u64> {
 /// the next stages instead of on the prover's path (m2-m1: +6 % WHIR prove time when freed inline before
 /// Mosaic). The values are plain owned buffers (`Vec`s, [`Planes`]): dropping them touches no shared state but the
 /// allocator and the planes' `Arc<ColumnMap>` count (atomic); nothing waits for the thread (a process exit ends it).
-fn drop_off_path<V: Send + 'static>(v: V) {
+pub(super) fn drop_off_path<V: Send + 'static>(v: V) {
     std::thread::Builder::new()
         .name("binary-jolt-drop".into())
         .spawn(move || drop(v))
