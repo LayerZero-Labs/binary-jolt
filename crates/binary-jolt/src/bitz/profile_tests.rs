@@ -1,11 +1,11 @@
 //! Shared M-stage BitZ profile and shape checks.
-use crate::bitz::{self, Method, Profile};
+use crate::bitz::{self, Profile};
 use crate::{mtable::product, protocol::*};
 use rayon::prelude::*;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
 fn profile(r1: usize) -> Profile {
-    Profile { r1, ..Profile::SHIPPED }
+    Profile { r1 }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -24,28 +24,30 @@ fn product_words(seed: u64, zero_b: bool) -> [Vec<u64>; 4] {
     for j in 0..n - n / 4 {
         let (a, b) = (rng.next_u64(), if zero_b { 0 } else { rng.next_u64() });
         let p = a as u128 * b as u128;
-        (w[0][j], w[1][j], w[2][j], w[3][j]) = (a, b, p as u64, (p >> 64) as u64);
+        for (col, v) in w.iter_mut().zip([a, b, p as u64, (p >> 64) as u64]) {
+            col[j] = v;
+        }
     }
     w
 }
 
 /// The stage's honest proof of `words` under `profile`, or the prover's error.
 fn stage_proof(words: &[Vec<u64>; 4], profile: &Profile) -> Result<Vec<u8>> {
+    let shape = product::bitz_params(profile, L).map_err(|_| Error::Witness("BitZ profile"))?;
     let mut p = jt::prover(b"bitz-r1");
-    product::mul_prove_words(&mut p, [&words[0], &words[1], &words[2], &words[3]], profile)?;
+    product::mul_prove_words(&mut p, [&words[0], &words[1], &words[2], &words[3]], &shape)?;
     Ok(p.narg().to_vec())
 }
 
 /// The stage's verifier on `narg` under `profile`.
 fn stage_check(narg: &[u8], profile: &Profile) -> Result<Vec<Claim>> {
     let mut v = jt::verifier(b"bitz-r1", narg);
-    let out = product::mul_verify(&mut v, L, profile)?;
+    let out = product::mul_verify(&mut v, L, &product::bitz_params(profile, L)?)?;
     v.finish()?;
     Ok(out)
 }
 
-/// The profiles no parameter set admits: r₁ outside 12..=20 (11 and 21 next to it), and Method 2 (M9′ specifies
-/// Round 1 only).
+/// The profiles no parameter set admits: r₁ outside 12..=20 (11 and 21 next to it).
 fn unspecified() -> Vec<Profile> {
     vec![
         profile(0),
@@ -54,7 +56,6 @@ fn unspecified() -> Vec<Profile> {
         profile(21),
         profile(40),
         profile(usize::MAX),
-        Profile { method: Method::Method2, ..Profile::SHIPPED },
     ]
 }
 
@@ -76,25 +77,25 @@ fn t3_r1_is_part_of_the_parameter_set() {
 /// The stage's proof of `words` at BitZ's shape `p` (any (t, s) of the table's size), and its verifier at shape `v`.
 fn stage_at(words: &[Vec<u64>; 4], p: &bitz::Params) -> Vec<u8> {
     let mut tr = jt::prover(b"bitz-t-rule");
-    product::mul_prove_words_with(&mut tr, [&words[0], &words[1], &words[2], &words[3]], p).unwrap();
+    product::mul_prove_words(&mut tr, [&words[0], &words[1], &words[2], &words[3]], p).unwrap();
     tr.narg().to_vec()
 }
 
 fn stage_verdict(narg: &[u8], l: usize, v: &bitz::Params) -> Result<Vec<Claim>> {
     let mut tr = jt::verifier(b"bitz-t-rule", narg);
-    let out = product::mul_verify_with(&mut tr, l, v)?;
+    let out = product::mul_verify(&mut tr, l, v)?;
     tr.finish()?;
     Ok(out)
 }
 
 /// The label binds (t, s): proofs at the rule's shape and at its neighbours of the same size each verify at their own
-/// shape only; the stage verifier (`mul_verify`, the rule's shape) accepts only the rule's.
+/// shape only; the stage verifier at the rule's shape accepts only the rule's.
 fn check_rule_shape(words: &[Vec<u64>; 4], l: usize) {
     let rule = product::bitz_params(&Profile::SHIPPED, l).unwrap();
     let shapes: Vec<bitz::Params> = [rule.t - 1, rule.t, rule.t + 1]
         .into_iter()
         .filter(|&t| t >= 8 && t <= l + 8)
-        .map(|t| bitz::Params::new(t, l + 8 - t, Method::Round1))
+        .map(|t| bitz::Params::new(t, l + 8 - t))
         .collect();
     for p in &shapes {
         let narg = stage_at(words, p);
@@ -102,7 +103,7 @@ fn check_rule_shape(words: &[Vec<u64>; 4], l: usize) {
             assert_eq!(stage_verdict(&narg, l, v).is_ok(), p == v, "ℓ {l}: proof at t {} verified at t {}", p.t, v.t);
         }
         let mut tr = jt::verifier(b"bitz-t-rule", &narg);
-        let at_rule = product::mul_verify(&mut tr, l, &Profile::SHIPPED).and_then(|_| tr.finish());
+        let at_rule = product::mul_verify(&mut tr, l, &product::bitz_params(&Profile::SHIPPED, l).unwrap()).and_then(|_| tr.finish());
         assert_eq!(at_rule.is_ok(), *p == rule, "ℓ {l}: the stage verifier on a proof at t {}", p.t);
     }
 }
@@ -132,8 +133,8 @@ fn t5_rule_shape_at_two_to_the_31_bits() {
     assert_eq!((rule.t, rule.s), (18, 13));
     let words = product_words_at(0x7a6, l);
     check_rule_shape(&words, l);
-    bitz::forge::FOLDS.with(|c| *c.borrow_mut() = Some(Box::new(|_, qp, f| f[f.len() - 1] += qp)));
+    bitz::forge::FOLDS.with(|c| *c.borrow_mut() = Some(Box::new(|qp, f| f[f.len() - 1] += qp)));
     let narg = stage_at(&words, &rule);
-    bitz::forge::reset();
+    bitz::forge::FOLDS.with(|c| *c.borrow_mut() = None);
     assert!(stage_verdict(&narg, l, &rule).is_err(), "a fold moved by q′ at t = 18, s = 13");
 }

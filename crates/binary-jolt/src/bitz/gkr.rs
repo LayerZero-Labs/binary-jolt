@@ -2,11 +2,10 @@
 //! The batched grand-product GKR of BitZ (§2.3, Construction 6.2) on binary-jolt's sumcheck conventions: the
 //! schedule both parties follow, and the verifier.
 //!
-//! **Tree.** Leaves L(b, c′) = (A_b^σ − 1)·bit(b, c) + 1 for rows b < 2^t and batch columns c′ = c + 2^s·σ
-//! (σ < 2 under Method 2, σ = 0 under Round 1); level ℓ + 1 at in-tree index y is the product of level ℓ at 2y and
-//! 2y + 1, so level ℓ at y is the product of the rows [y·2^ℓ, (y + 1)·2^ℓ). Level t is the batch of roots R(c′).
+//! **Tree.** Leaves L(b, c) = (A_b − 1)·bit(b, c) + 1 for rows b < 2^t and columns c < 2^s; level ℓ + 1 at
+//! in-tree index y is the product of level ℓ at 2y and 2y + 1, so level ℓ at y is the product of the rows [y·2^ℓ, (y + 1)·2^ℓ). Level t is the batch of roots R(c).
 //!
-//! **Layer ℓ** reduces a claim Ṽ_(ℓ+1)(z) = v, z = (z_y ‖ z_c′) with t − ℓ − 1 in-tree and s′ column
+//! **Layer ℓ** reduces a claim Ṽ_(ℓ+1)(z) = v, z = (z_y ‖ z_c′) with t − ℓ − 1 in-tree and s column
 //! coordinates, by the degree-3 sumcheck of Σ_x eq(z, x)·Ṽ_ℓ(0, x)·Ṽ_ℓ(1, x) (the pair bit lowest). Each round
 //! sends binary-jolt's compressed (c0, c2, c3) and grinds [`G_ROUND`] bits (loss 3: 3/2^128 by Schwartz–Zippel,
 //! BitZ Lemma 6.3); the challenges bind the variables in [`layer_order`]. The prover then sends
@@ -15,8 +14,8 @@
 //! Ṽ_ℓ(β ‖ r) = L + β(L + R).
 //!
 //! **Order.** The low-entropy prover binds, at layer ℓ ≤ 3, K = 3 − ℓ in-tree variables from the bit buckets and
-//! J more from per-chunk lookup tables before it materializes anything; materialized tables keep the batch columns
-//! low in memory, so their sumcheck binds the s′ column variables next and the remaining in-tree variables last.
+//! J more from per-chunk lookup tables before it materializes anything; materialized tables keep the columns
+//! low in memory, so their sumcheck binds the s column variables next and the remaining in-tree variables last.
 //! The order is part of the protocol (both parties derive it from the shape); it changes no soundness term.
 
 use crate::protocol::{eq1, one, verify_round, Result, VerifierTr, K};
@@ -25,9 +24,6 @@ use crate::protocol::{eq1, one, verify_round, Result, VerifierTr, K};
 pub const G_ROUND: u32 = 2;
 /// Grinding bits of the line challenge β (loss 1).
 pub const G_BETA: u32 = 0;
-/// Grinding bits of the last layer's β when the caller's batching coefficients λ follow it directly
-/// ([`super::prove_batched`]): β and λ are one squeeze run of loss 1 + 1 = 2.
-pub const G_BETA_BATCHED: u32 = 1;
 /// Default log₂ of the largest table the lookup phase hands to the dense prover ([`layer_plan`]).
 pub const MAT_LOG: usize = 21;
 
@@ -36,7 +32,7 @@ pub const MAT_LOG: usize = 21;
 pub struct LayerPlan {
     /// In-tree variables (t − ℓ − 1).
     pub y_vars: usize,
-    /// Column variables s′.
+    /// Column variables s.
     pub c_vars: usize,
     /// Bit rounds (3 − ℓ for ℓ ≤ 2).
     pub k_bit: usize,
@@ -61,10 +57,10 @@ impl LayerPlan {
     }
 }
 
-/// The plan of layer ℓ for 2^t rows and s′ column variables. Levels ℓ ≤ 3 bind their first 3 − ℓ in-tree
-/// variables from bit buckets and then J = clamp((t − 4) + s′ − mat_log, 0, t − 4) more from lookup tables, so the
+/// The plan of layer ℓ for 2^t rows and s column variables. Levels ℓ ≤ 3 bind their first 3 − ℓ in-tree
+/// variables from bit buckets and then J = clamp((t − 4) + s − mat_log, 0, t − 4) more from lookup tables, so the
 /// dense table they hand over has at most 2^mat_log positions when the in-tree variables allow it; levels 4 and 5
-/// (products of level-3 table values) bind J = clamp(y + s′ − mat_log, 0, y) by lookup rounds. Levels ≥ 6 are
+/// (products of level-3 table values) bind J = clamp(y + s − mat_log, 0, y) by lookup rounds. Levels ≥ 6 are
 /// stored and dense.
 pub fn layer_plan(t: usize, cvars: usize, level: usize, mat_log: usize) -> LayerPlan {
     assert!(t >= super::bits::MIN_T && level < t);
@@ -104,22 +100,19 @@ pub struct LevelClaim {
 }
 
 /// Verifier of layers t − 1 .. 0 from a claim on the roots (point_y empty). Returns the claim on the leaves.
-/// `last_beta` is the grinding of layer 0's β ([`G_BETA`], or [`G_BETA_BATCHED`] when λ follows it).
-pub fn verify<V: VerifierTr + ?Sized>(tr: &mut V, t: usize, mat_log: usize, root: LevelClaim, last_beta: u32) -> Result<LevelClaim> {
+pub fn verify<V: VerifierTr + ?Sized>(tr: &mut V, t: usize, mat_log: usize, root: LevelClaim) -> Result<LevelClaim> {
     let cvars = root.point_c.len();
     assert!(root.point_y.is_empty());
     let mut claim = root;
     for level in (0..t).rev() {
-        claim = verify_layer(tr, t, mat_log, level, claim, if level == 0 { last_beta } else { G_BETA })?;
+        claim = verify_layer(tr, t, mat_log, level, claim)?;
     }
-    Ok(claim).map(|c| {
-        debug_assert_eq!(c.point_c.len(), cvars);
-        c
-    })
+    debug_assert_eq!(claim.point_c.len(), cvars);
+    Ok(claim)
 }
 
 /// One layer of [`verify`].
-pub fn verify_layer<V: VerifierTr + ?Sized>(tr: &mut V, t: usize, mat_log: usize, level: usize, c: LevelClaim, beta_grind: u32) -> Result<LevelClaim> {
+pub fn verify_layer<V: VerifierTr + ?Sized>(tr: &mut V, t: usize, mat_log: usize, level: usize, c: LevelClaim) -> Result<LevelClaim> {
     let plan = layer_plan(t, c.point_c.len(), level, mat_log);
     assert_eq!(c.point_y.len(), plan.y_vars);
     let z: Vec<K> = c.point_y.iter().chain(&c.point_c).copied().collect();
@@ -134,7 +127,7 @@ pub fn verify_layer<V: VerifierTr + ?Sized>(tr: &mut V, t: usize, mat_log: usize
     if eq_points(&z, &r) * lr[0] * lr[1] != claim {
         return Err(crate::protocol::Error::Reject("bitz gkr: layer product"));
     }
-    tr.check_grind(beta_grind)?;
+    tr.check_grind(G_BETA)?;
     let beta = tr.challenge();
     let mut point_y = Vec::with_capacity(plan.y_vars + 1);
     point_y.push(beta);

@@ -39,12 +39,6 @@ pub fn fp(v: u64) -> Fp {
     Fp::from_u64(v)
 }
 
-/// The residue of a signed integer.
-#[inline(always)]
-pub fn fp_i(v: i128) -> Fp {
-    Fp::from_i128(v)
-}
-
 /// The residue of an unsigned 128-bit integer.
 #[inline(always)]
 pub fn fp_u(v: u128) -> Fp {
@@ -55,21 +49,6 @@ pub fn fp_u(v: u128) -> Fp {
 #[inline(always)]
 pub fn canon(v: Fp) -> u128 {
     v.to_canonical_u128()
-}
-
-/// x · 2^e for 0 ≤ e ≤ 64: a shift into three limbs and one Solinas fold (no 128×128 product).
-#[inline(always)]
-pub fn mul_pow2(x: Fp, e: u32) -> Fp {
-    debug_assert!(e <= 64);
-    let [x0, x1] = x.to_limbs();
-    let limbs = if e == 0 {
-        [x0, x1, 0]
-    } else if e == 64 {
-        [0, x0, x1]
-    } else {
-        [x0 << e, (x0 >> (64 - e)) | (x1 << e), x1 >> (64 - e)]
-    };
-    Fp::solinas_reduce(&limbs)
 }
 
 /// x · n for a 64-bit integer n (one 64×128 product and one Solinas fold).
@@ -132,14 +111,6 @@ impl Acc {
         self.0[1] += (l1 & mask) as u128;
     }
 
-    /// self += a.
-    #[inline(always)]
-    pub fn add(&mut self, a: Fp) {
-        let [l0, l1] = a.to_limbs();
-        self.0[0] += l0 as u128;
-        self.0[1] += l1 as u128;
-    }
-
     #[inline(always)]
     pub fn merge(&mut self, o: &Acc) {
         for i in 0..4 {
@@ -180,20 +151,6 @@ pub fn eq_eval(a: &[Fp], b: &[Fp]) -> Fp {
 pub fn eq1(tau: Fp, r: Fp) -> Fp {
     let tr = tau * r;
     one() - tau - r + tr + tr
-}
-
-/// Multilinear evaluation of a table indexed low variable first (test oracle and verifier helper).
-pub fn mle(table: &[Fp], point: &[Fp]) -> Fp {
-    assert_eq!(table.len(), 1 << point.len());
-    let mut t = table.to_vec();
-    for &r in point {
-        let half = t.len() / 2;
-        for j in 0..half {
-            t[j] = t[2 * j] + r * (t[2 * j + 1] - t[2 * j]);
-        }
-        t.truncate(half);
-    }
-    t[0]
 }
 
 /// The inverse of a nonzero element.

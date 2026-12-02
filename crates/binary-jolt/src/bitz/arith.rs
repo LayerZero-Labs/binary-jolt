@@ -5,9 +5,6 @@
 //! Nothing here is secret: every operand is public (claim weights, fold values, sampled primes), so the
 //! code is variable time.
 
-/// The fp128 prime p = 2^128 − 2^32 + 22537 (Akita's `Fp128`), the default claim modulus (study §3.6).
-pub const FP128: u128 = u128::MAX - (1u128 << 32) + 22538;
-
 /// (lo, hi) with a·b = lo + 2^128·hi.
 #[inline]
 pub fn mul_wide(a: u128, b: u128) -> (u128, u128) {
@@ -103,10 +100,6 @@ impl Mont {
             r2 = add_mod(r2, r2, q);
         }
         Mont { q, qinv: x.wrapping_neg(), one, r2 }
-    }
-
-    pub fn modulus(&self) -> u128 {
-        self.q
     }
 
     /// T·R^(−1) mod q for T = lo + 2^128·hi < q·R (i.e. hi < q).

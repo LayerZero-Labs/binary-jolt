@@ -27,7 +27,7 @@ pub mod testkit;
 pub mod trace;
 pub mod types;
 
-use crate::bitz::ParGrind;
+use crate::pow::ParGrind;
 use crate::fpcheck::Labeled;
 use crate::protocol::VerifierTr;
 

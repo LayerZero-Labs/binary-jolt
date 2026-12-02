@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Keccak-f[1600] on several states at once, for the proof-of-work search ([`super::grind`]).
+//! Keccak-f[1600] on several states at once, for the proof-of-work search ([`super`]).
 //!
 //! One generic round function over a [`Lane`] type: `u64` (one state, the portable fallback), `__m512i` (eight
 //! states, x86-64 with AVX-512F: `vpternlogq` for θ's three-way XOR and χ, `vprolvq` for the rotations) and
@@ -9,8 +9,8 @@
 //! scalar one against SHA3-256.
 //!
 //! **Safety of the API.** [`Lane`] and [`permute`] are crate-private: the `__m512i` lane executes AVX-512F
-//! instructions from safe methods, which is sound only inside a function entered after the feature check (review
-//! m1). Outside the crate, [`f1600`] is the scalar permutation and [`permute_x8`] the eight-way one, which checks
+//! instructions from safe methods, which is sound only inside a function entered after the feature check.
+//! Outside the crate, [`f1600`] is the scalar permutation and [`permute_x8`] the eight-way one, which checks
 //! the feature itself.
 
 /// The 24 round constants (ι).
@@ -116,7 +116,7 @@ mod x86 {
 
     // SAFETY (every method): `Lane` is crate-private, and the crate uses the `__m512i` lane only inside
     // `#[target_feature(enable = "avx512f")]` functions entered after detecting AVX-512F at run time
-    // (`grind::Kernel::scan`, [`super::permute_x8`], the tests).
+    // (`pow::Kernel::scan`, [`super::permute_x8`], the tests).
     impl Lane for __m512i {
         #[inline(always)]
         fn xor(self, o: Self) -> Self {

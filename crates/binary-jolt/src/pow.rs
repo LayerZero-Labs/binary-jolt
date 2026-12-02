@@ -26,7 +26,8 @@
 //! the sequential scan's rests on the hook returning the least accepting nonce: [`least`] guarantees it by
 //! construction and the tests check it against the sequential scan, but no run-time check enforces it.
 
-use super::keccak;
+pub mod keccak;
+
 use crate::protocol::{jt, ProverTr};
 use jolt_transcript::{PowProbe, ProverTranscript};
 use rayon::prelude::*;
@@ -60,7 +61,7 @@ impl KeccakPow {
     /// The step from the sponge's state bytes and absorb position (`None` unless the position is a word
     /// boundary of the rate; `jolt-transcript` absorbs whole words only).
     pub fn new(state: &[u8; 200], absorb_pos: usize, bits: u32) -> Option<Self> {
-        if absorb_pos % 8 != 0 || absorb_pos > RATE || !(1..=MAX_BITS).contains(&bits) {
+        if !absorb_pos.is_multiple_of(8) || absorb_pos > RATE || !(1..=MAX_BITS).contains(&bits) {
             return None;
         }
         let mut base = keccak::words(state);
@@ -327,7 +328,7 @@ pub mod sponge_state {
             .copied()
             .filter(|&o| {
                 let v = word(o) as usize;
-                v > 64 && v < RATE && v % 8 == 0 && r[state + v..state + 200].iter().all(|&b| b == 0)
+                v > 64 && v < RATE && v.is_multiple_of(8) && r[state + v..state + 200].iter().all(|&b| b == 0)
             })
             .collect();
         let squeeze: Vec<usize> = outside.iter().copied().filter(|&o| word(o) == RATE as u64).collect();
@@ -369,7 +370,7 @@ pub fn search_hook(sponge: &dyn std::any::Any, bits: u32, probe: PowProbe) -> Op
 #[cfg(test)]
 thread_local! {
     /// Tests: how many times [`search_hook`] answered on this thread (it runs on the prover's thread), so a test can
-    /// tell the hook engaged rather than declined (review m3).
+    /// tell the hook engaged rather than declined.
     pub(crate) static HOOK_ANSWERS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
@@ -392,7 +393,7 @@ pub trait ParGrind: ProverTr {
     /// Exactly `ProverTr::grind(bits)` (same nonce, same bytes), searched with [`search_hook`].
     fn grind_par(&mut self, bits: u32);
 
-    /// The NARG string's length so far, for the measurement hooks (`crate::measure`, I1-20); `None` for a transcript
+    /// The NARG string's length so far, for the measurement hooks (`crate::measure`); `None` for a transcript
     /// that cannot tell (test doubles).
     fn narg_len(&self) -> Option<usize> {
         None

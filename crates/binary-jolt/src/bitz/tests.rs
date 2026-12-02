@@ -7,14 +7,14 @@ use sha3::Digest;
 /// Σ_{b,c} rows[b]·cols[c]·bit(b, c) mod q, by exact naturals.
 fn oracle_claim(bits: &BitMatrix, rows: &[u128], cols: &[u128], q: u128) -> u128 {
     let mut total = Nat::zero();
-    for c in 0..bits.cols() {
+    for (c, &col) in cols.iter().enumerate() {
         let mut f = Nat::zero();
-        for b in 0..bits.rows() {
+        for (b, &row) in rows.iter().enumerate() {
             if bits.bit(b, c) {
-                f.add_u128(rows[b]);
+                f.add_u128(row);
             }
         }
-        total.add_assign(&f.mul_u128(cols[c]));
+        total.add_assign(&f.mul_u128(col));
     }
     total.rem(&Mont::new(q))
 }
@@ -25,10 +25,10 @@ fn random_bits(rng: &mut TestRng, t: usize, s: usize) -> BitMatrix {
 }
 
 fn random_claim(rng: &mut TestRng, p: &Params, bits: &BitMatrix) -> LinearClaim {
-    let wide = |rng: &mut TestRng| (((rng.next_u64() as u128) << 64) | rng.next_u64() as u128) % p.q;
+    let wide = |rng: &mut TestRng| (((rng.next_u64() as u128) << 64) | rng.next_u64() as u128) % Q;
     let rows: Vec<u128> = (0..1 << p.t).map(|_| wide(rng)).collect();
     let cols: Vec<u128> = (0..1 << p.s).map(|_| wide(rng)).collect();
-    let target = oracle_claim(bits, &rows, &cols, p.q);
+    let target = oracle_claim(bits, &rows, &cols, Q);
     LinearClaim { rows, cols, target }
 }
 
@@ -62,7 +62,7 @@ fn check(p: &Params, claim: &LinearClaim, narg: &[u8]) -> crate::protocol::Resul
 #[test]
 fn post_grind_below_its_loss_is_refused() {
     let mut rng = TestRng(0x9057);
-    let mut p = Params::new(7, 3, Method::Round1);
+    let mut p = Params::new(7, 3);
     let bits = random_bits(&mut rng, p.t, p.s);
     let claim = random_claim(&mut rng, &p, &bits);
     let (narg, out) = run(&p, &claim, &bits);

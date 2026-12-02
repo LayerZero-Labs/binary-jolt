@@ -12,7 +12,6 @@
 //! left children of the next level), the O rows the others. [`e8_lanes`] / [`o8_lanes`] compact the eight E / O
 //! bits of every chunk of a word into a byte, in row order.
 
-use rayon::prelude::*;
 
 /// Rows per storage word.
 pub const WORD_ROWS: usize = 64;
@@ -28,41 +27,10 @@ pub struct BitMatrix {
 }
 
 impl BitMatrix {
-    /// All zeros.
-    pub fn zeros(t: usize, s: usize) -> Self {
-        assert!(t >= MIN_T, "BitZ needs at least 2^{MIN_T} rows");
-        BitMatrix { t, s, words: vec![0; (1usize << (t + s)) / WORD_ROWS] }
-    }
-
     /// From word-major storage (`words[w·2^s + c]`).
     pub fn from_words(t: usize, s: usize, words: Vec<u64>) -> Self {
         assert!(t >= MIN_T && words.len() == (1usize << (t + s)) / WORD_ROWS);
         BitMatrix { t, s, words }
-    }
-
-    /// From column-major words: `cols[c][w]` holds rows 64w .. 64w + 63 of column c.
-    pub fn from_columns(t: usize, s: usize, cols: &[Vec<u64>]) -> Self {
-        assert!(t >= MIN_T && cols.len() == 1 << s && cols.iter().all(|c| c.len() == (1 << t) / WORD_ROWS));
-        let ncols = 1usize << s;
-        let mut words = vec![0u64; (1usize << (t + s)) / WORD_ROWS];
-        words.par_chunks_mut(ncols).enumerate().for_each(|(w, row)| {
-            for (c, x) in row.iter_mut().enumerate() {
-                *x = cols[c][w];
-            }
-        });
-        BitMatrix { t, s, words }
-    }
-
-    /// Bit (b, c) = f(b, c).
-    pub fn from_fn(t: usize, s: usize, f: impl Fn(usize, usize) -> bool + Sync) -> Self {
-        let mut m = BitMatrix::zeros(t, s);
-        let ncols = 1usize << s;
-        m.words.par_chunks_mut(ncols).enumerate().for_each(|(w, row)| {
-            for (c, x) in row.iter_mut().enumerate() {
-                *x = (0..WORD_ROWS).fold(0u64, |acc, j| acc | ((f(w * WORD_ROWS + j, c) as u64) << j));
-            }
-        });
-        m
     }
 
     pub fn log_rows(&self) -> usize {
@@ -106,21 +74,6 @@ impl BitMatrix {
         (self.word(b / WORD_ROWS, c) >> (b % WORD_ROWS)) & 1 == 1
     }
 
-    pub fn set(&mut self, b: usize, c: usize, v: bool) {
-        let i = ((b / WORD_ROWS) << self.s) + c;
-        let m = 1u64 << (b % WORD_ROWS);
-        if v {
-            self.words[i] |= m;
-        } else {
-            self.words[i] &= !m;
-        }
-    }
-
-    /// Flip bit (b, c) (invalid-witness tests).
-    pub fn flip(&mut self, b: usize, c: usize) {
-        let v = self.bit(b, c);
-        self.set(b, c, !v);
-    }
 }
 
 /// Per 16-bit lane of x, the E bits of level ℓ ≤ 3 (in-chunk offsets with bit ℓ clear) compacted into the lane's
@@ -146,12 +99,6 @@ pub fn e8_lanes(x: u64, level: usize) -> u64 {
 #[inline(always)]
 pub fn o8_lanes(x: u64, level: usize) -> u64 {
     e8_lanes(x >> (1 << level), level)
-}
-
-/// The byte of chunk j (0..4) of a compacted word.
-#[inline(always)]
-pub fn lane(x: u64, j: usize) -> usize {
-    ((x >> (16 * j)) & 0xff) as usize
 }
 
 /// The E mask of a byte of rows at level ℓ ≤ 2 (bits whose offset has bit ℓ clear).

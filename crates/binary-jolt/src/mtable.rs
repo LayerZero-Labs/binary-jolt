@@ -75,7 +75,7 @@ pub fn honest_qr(op: MOp, x: u64, y: u64) -> (u64, u64, bool) {
         Divu | Remu | Divuw | Remuw => {
             let wf = matches!(op, Divuw | Remuw);
             let (xp, yp) = if wf { (x & LO32, y & LO32) } else { (x, y) };
-            let (q, r) = if yp == 0 { (u64::MAX, xp) } else { (xp / yp, xp % yp) };
+            let (q, r) = xp.checked_div(yp).map_or((u64::MAX, xp), |q| (q, xp % yp));
             (q, r, false)
         }
         Div | Rem | Divw | Remw => {
@@ -205,14 +205,6 @@ impl MTable {
         let _s = crate::timing::span("m.table.planes");
         let src = RowInputs::new(mc, &self.rows);
         witness::generate(mc, self.rows.len(), &src)
-    }
-
-    /// [`MTable::planes`] as compact planes: the inputs stored, the defined columns rebuilt per
-    /// chunk ([`witness::generate_compact`]).
-    pub fn planes_compact(&self, mc: &Circuit) -> Planes {
-        let _s = crate::timing::span("m.table.planes");
-        let src = RowInputs::new(mc, &self.rows);
-        witness::generate_compact(mc, self.rows.len(), &src, &[])
     }
 }
 

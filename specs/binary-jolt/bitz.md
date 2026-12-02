@@ -173,8 +173,8 @@ The Mosaic list is the M extension's (87 + n claims for the full operation set i
 
 **Parameter-set identity.** After ℓ the parameter set holds ℓ′ (M16) and BitZ's profile; its full field list and tag
 are the protocol's (for the RV64IMAC protocol, rv64imac.md C8, framed under `magnetar/rv64imac/parameter-set`;
-`statement::ParameterSet::identity`). The BitZ profile is encoded as r₁ (u64 LE) ‖ method (one byte: Round 1 = 1,
-Method 2 = 2). It is part of the verifier's trusted `Public`, like (n, L, ℓ):
+`statement::ParameterSet::identity`). The BitZ profile is encoded as r₁ (u64 LE) ‖ method (one byte: Round 1 = 1;
+Method 2 would be 2 and is not implemented). It is part of the verifier's trusted `Public`, like (n, L, ℓ):
 - r₁ ∈ [12, 20] with Round 1 is admitted (`bitz::Profile::check`, `Profile::R1_RANGE`). Anything else is a parameter
   error for the prover and the verifier, never a panic.
   - t ≥ 8 keeps whole M rows in every column.
@@ -296,8 +296,9 @@ The product relation's sites (M9′), in the M extension's site list (rv64m.md M
 | BitZ | post-GKR rounds (t) | 2 | 1 | K |
 | DL-M1 | γ (5 claims): fresh (the word values precede it) | 1 | 0 | K |
 
-The fpcheck and BitZ sites transcribe `fpcheck/ledger.rs` (design A, with the combination) and `bitz/ledger.rs`
-(`sites`, Round 1).
+The fpcheck and BitZ sites transcribe the provers' grinding rules: `fpcheck/prove.rs` (`g_tau`, `g_round`) and
+`fpcheck::g_rho` (design A, with the combination), and `bitz/mod.rs`, `bitz/gkr.rs`, `bitz/reduce.rs` (`G_ROUND`,
+`G_BETA`, `G_POST`, Round 1).
 
 **Squeeze runs.** Every site of M9′ is its own run, and DL-M1's γ is fresh. The totals of the M extension in the
 RV64IMAC protocol are **22** multi-site runs for 17 ≤ n ≤ 32 and **21** for 9 ≤ n ≤ 16 (16 for P = 0).

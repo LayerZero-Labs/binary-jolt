@@ -102,12 +102,6 @@ impl Comb {
         tree_product(&mut f[..windows], mul).get()
     }
 
-    /// g^e.
-    #[inline]
-    pub fn pow(&self, e: u128) -> K {
-        self.pow_in(e, Self::windows(128 - e.leading_zeros()))
-    }
-
     /// g^e for four exponents, each below 2^(W·windows) (asserted).
     #[inline]
     pub fn pow4(&self, e: [u128; 4], windows: usize) -> [K; 4] {
