@@ -35,7 +35,7 @@ pub fn fold_lanes<const L: usize>(bits: &BitMatrix, w: &[[u64; L]]) -> Vec<[u128
         .map(|task| {
             let mut acc = vec![[0u128; L]; ncols];
             // tables[d][v][j] = Σ_{i ∈ v} w[64·wr + 4d + i][j].
-            let mut tables = vec![[[0u128; L]; 16]; 16];
+            let mut tables = [[[0u128; L]; 16]; 16];
             for wr in task * per_task..((task + 1) * per_task).min(word_rows) {
                 for (d, tab) in tables.iter_mut().enumerate() {
                     for v in 1..16usize {

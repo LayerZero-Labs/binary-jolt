@@ -94,7 +94,7 @@ fn trial(n: u128) -> Option<bool> {
     if n < 2 {
         return Some(false);
     }
-    if n % 2 == 0 {
+    if n.is_multiple_of(2) {
         return Some(n == 2);
     }
     for &p in small_primes() {
@@ -102,7 +102,7 @@ fn trial(n: u128) -> Option<bool> {
         if n == p {
             return Some(true);
         }
-        if n % p == 0 {
+        if n.is_multiple_of(p) {
             return Some(false);
         }
     }

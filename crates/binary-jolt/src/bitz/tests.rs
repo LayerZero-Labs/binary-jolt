@@ -7,14 +7,14 @@ use sha3::Digest;
 /// Σ_{b,c} rows[b]·cols[c]·bit(b, c) mod q, by exact naturals.
 fn oracle_claim(bits: &BitMatrix, rows: &[u128], cols: &[u128], q: u128) -> u128 {
     let mut total = Nat::zero();
-    for c in 0..bits.cols() {
+    for (c, &col) in cols.iter().enumerate() {
         let mut f = Nat::zero();
-        for b in 0..bits.rows() {
+        for (b, &row) in rows.iter().enumerate() {
             if bits.bit(b, c) {
-                f.add_u128(rows[b]);
+                f.add_u128(row);
             }
         }
-        total.add_assign(&f.mul_u128(cols[c]));
+        total.add_assign(&f.mul_u128(col));
     }
     total.rem(&Mont::new(q))
 }

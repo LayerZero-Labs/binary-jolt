@@ -61,7 +61,7 @@ impl KeccakPow {
     /// The step from the sponge's state bytes and absorb position (`None` unless the position is a word
     /// boundary of the rate; `jolt-transcript` absorbs whole words only).
     pub fn new(state: &[u8; 200], absorb_pos: usize, bits: u32) -> Option<Self> {
-        if absorb_pos % 8 != 0 || absorb_pos > RATE || !(1..=MAX_BITS).contains(&bits) {
+        if !absorb_pos.is_multiple_of(8) || absorb_pos > RATE || !(1..=MAX_BITS).contains(&bits) {
             return None;
         }
         let mut base = keccak::words(state);
@@ -328,7 +328,7 @@ pub mod sponge_state {
             .copied()
             .filter(|&o| {
                 let v = word(o) as usize;
-                v > 64 && v < RATE && v % 8 == 0 && r[state + v..state + 200].iter().all(|&b| b == 0)
+                v > 64 && v < RATE && v.is_multiple_of(8) && r[state + v..state + 200].iter().all(|&b| b == 0)
             })
             .collect();
         let squeeze: Vec<usize> = outside.iter().copied().filter(|&o| word(o) == RATE as u64).collect();

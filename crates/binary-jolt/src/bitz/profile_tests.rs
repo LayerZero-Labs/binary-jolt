@@ -24,7 +24,9 @@ fn product_words(seed: u64, zero_b: bool) -> [Vec<u64>; 4] {
     for j in 0..n - n / 4 {
         let (a, b) = (rng.next_u64(), if zero_b { 0 } else { rng.next_u64() });
         let p = a as u128 * b as u128;
-        (w[0][j], w[1][j], w[2][j], w[3][j]) = (a, b, p as u64, (p >> 64) as u64);
+        for (col, v) in w.iter_mut().zip([a, b, p as u64, (p >> 64) as u64]) {
+            col[j] = v;
+        }
     }
     w
 }

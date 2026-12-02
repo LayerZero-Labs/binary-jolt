@@ -108,10 +108,8 @@ pub fn verify<V: VerifierTr + ?Sized>(tr: &mut V, t: usize, mat_log: usize, root
     for level in (0..t).rev() {
         claim = verify_layer(tr, t, mat_log, level, claim)?;
     }
-    Ok(claim).map(|c| {
-        debug_assert_eq!(c.point_c.len(), cvars);
-        c
-    })
+    debug_assert_eq!(claim.point_c.len(), cvars);
+    Ok(claim)
 }
 
 /// One layer of [`verify`].
