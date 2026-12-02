@@ -49,7 +49,7 @@ impl j2i::InlineMemory for WindowView<'_> {
     fn load(&mut self, address: u64) -> Result<u64, InlineFault> {
         match self.0.ram.index(address) {
             Some(k) => Ok(self.0.ram.get(k)),
-            None if address % 8 != 0 => Err(InlineFault::Misaligned { address }),
+            None if !address.is_multiple_of(8) => Err(InlineFault::Misaligned { address }),
             None => Err(InlineFault::Memory { address }),
         }
     }

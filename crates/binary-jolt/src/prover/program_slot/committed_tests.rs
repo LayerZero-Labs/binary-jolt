@@ -290,7 +290,7 @@ fn pi7_example() -> Option<(String, Vec<u8>, MemConfig, Fixture)> {
 fn pi7_example_committed<B: Pcs>() {
     let Some((name, elf, config, fixture)) = pi7_example() else { return };
     let full = program_record_with(&elf, config, &KeygenOptions { mode: Some(ProgramMode::Full), n_max: None }).unwrap();
-    let refusal = program_key(&full, STANDARD_PROVIDERS).err().expect("full mode refuses it");
+    let refusal = program_key(&full, STANDARD_PROVIDERS).expect_err("full mode refuses it");
     assert_eq!(refusal.row, "Π7", "{name}: {refusal}");
     let (other, other_config, _) = long_program(20_000);
     committed_end_to_end::<B>(&name, &elf, config, &fixture, &other, other_config);

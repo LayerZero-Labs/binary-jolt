@@ -137,7 +137,7 @@ pub fn layout(w_f: u32, m: u32) -> (Vec<Component>, u32) {
         GROUPS.iter().map(|&(g, c)| Component { poly: SlotPoly::Program(g), log_size: w_f + c, base: 0 }).collect();
     comps.push(Component { poly: SlotPoly::ProgramImage, log_size: m + 6, base: 0 });
     // Stable: equal sizes keep J9.3's order.
-    comps.sort_by(|a, b| b.log_size.cmp(&a.log_size));
+    comps.sort_by_key(|c| std::cmp::Reverse(c.log_size));
     let mut used = 0u64;
     for c in &mut comps {
         debug_assert!(used.is_multiple_of(1 << c.log_size));

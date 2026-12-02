@@ -196,6 +196,7 @@ fn add_trusted(parts: &mut ProverInputs, trusted: &[u8], env: &KeyEnv) -> Result
 /// - the prover with one invalid witness each, everything else honest: `g` (one bit of G's packed words), `u` (one
 ///   byte of the untrusted advice string), `t` (one bit of the trusted slot's carriers under the honest C_T), `prog`
 ///   (one bit of Prog's carriers under the honest C_P); `table` (the unfetched-row table) is in-crate only.
+///
 /// Each row is `rejected` (by the verifier), `refused` (by the prover), `skipped` (not applicable here), or `ACCEPTED`
 /// (a soundness failure: the entry fails).
 struct Negatives<'a> {
@@ -530,7 +531,7 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, scratch: &Path, f
     // The run's steps and trace digest against J2's, Jolt's digest (the guests' outputs can be empty:
     // max_output_size 0). Recorded, not a verdict: the outputs and the panic flag are.
     i1["steps"] = json!(h.steps);
-    i1["digest"] = json!(h.digest.as_ref().map(|d| hex(d)));
+    i1["digest"] = json!(h.digest.as_ref().map(hex));
     if let Some((steps, digest)) = j2_trace {
         i1["steps_match_j2"] = json!(h.steps == steps);
         i1["digest_match_j2"] = json!(h.digest.map(|d| d == digest));

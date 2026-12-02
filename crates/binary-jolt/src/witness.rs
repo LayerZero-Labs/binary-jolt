@@ -834,7 +834,7 @@ pub struct DenseBuilder {
 
 impl DenseBuilder {
     pub fn new(c: &Circuit, cycles: usize) -> DenseBuilder {
-        assert!(cycles % 64 == 0);
+        assert!(cycles.is_multiple_of(64));
         let z_cols = 1usize << c.z_bits;
         let words = cycles / 64;
         // Fresh zeroed pages: columns no input or definition writes stay zero, and the first touch happens in
