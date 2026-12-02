@@ -6,12 +6,9 @@ use rayon::prelude::*;
 use std::hash::BuildHasher;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 
-/// The largest L the prover runs at: ramaddr is a u32 word index (Jolt's L_hi, J14).
-pub const MAX_L: usize = 32;
-
 /// The word at addr[u] before every cycle u, from M0 and the increments alone (never the read
 /// values), and the bitmap over the cycles of those whose cell is live: nonzero in M0 or given a
-/// nonzero increment by some cycle. `m0` holds M0's nonzero words, ascending ([`sparse_m0`]).
+/// nonzero increment by some cycle. `m0` holds M0's nonzero words, ascending.
 ///
 /// Every table is O(T), whatever L (J6.5). Chunks of cycles replay their own increments over the
 /// distinct addresses they touch (in-chunk XOR prefixes). The chunks' (address, net increment)
@@ -22,8 +19,7 @@ pub(crate) fn replay(m0: &[(u64, u64)], addr: &[u32], inc: &[u64]) -> (Vec<u64>,
     const CH: usize = 1 << 13;
     const SLOTS: usize = 2 * CH;
     // A free slot of a chunk's table. A chunk touches at most CH addresses, so an index into its
-    // lists is below CH and never EMPTY; every u32 is a key, word 2^32 - 1 at L = 32 included
-    // (RV64IMAC keyed by address + 1 in a u32, which wraps there).
+    // lists is below CH and never EMPTY; every u32 is a key, word 2^32 - 1 at L = 32 included.
     const EMPTY: u16 = u16::MAX;
     const _: () = assert!(CH < EMPTY as usize);
     let t = addr.len();
@@ -270,6 +266,7 @@ impl Level for TraceLevel<'_> {
     ///
     /// Padding-aware: the pairs from the halted tail's first on are two equal cycles reading
     /// `tail_word` (S0 = S1 = its fold, S_inf = 0): their eq mass times that, not read.
+    #[allow(clippy::needless_range_loop)]
     fn message(&self, terms: &[(usize, usize, usize)], e: &[Vec<K>], s1: bool) -> Vec<[K; 3]> {
         assert!(self.r.is_none() && terms.iter().all(|&(_, a, q)| a == 0 && q < 2));
         let s = self.src;
@@ -480,7 +477,7 @@ pub(crate) trait PartialMle: Sync {
 ///   sum_k RA(k) (w_1 Val_1(k) + w_2 Val_2(k) + sum_m c_m F_m(k))
 /// on the support of RA, Val_1 and Val_2: `entries` (k ascending, [RA, Val_1, Val_2]) hold every
 /// k where one of them is nonzero, so absent cells are zero there. The masks F_m (`masks`: (c_m,
-/// F_m), none in the RV64IMAC protocol) are public and need not vanish off the support: every round evaluates them
+/// F_m), possibly none) are public and need not vanish off the support: every round evaluates them
 /// at both cells of each pair it visits ([`PartialMle`]); a pair whose RA is 0 at both cells adds
 /// nothing to their terms. Messages as `Quadratic` sends them. Returns r_k and RA, Val_1, Val_2
 /// there (the verifier evaluates the masks itself).

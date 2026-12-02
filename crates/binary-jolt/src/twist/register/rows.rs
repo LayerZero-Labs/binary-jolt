@@ -556,6 +556,7 @@ impl<const NT: usize, const NQ: usize> RowsLevel<'_, NT, NQ> {
 
     /// The pair messages of the levels of two or more cycles per row ([`Self::pair_cells`]); level
     /// 0 is [`Self::message_cycles`].
+    #[allow(clippy::needless_range_loop)]
     fn message_impl<const S1: bool>(&self, terms: &[(usize, usize, usize); NT], e: &[Vec<K>]) -> Vec<[K; 3]> {
         let (b, tr, mf) = (self.block, self.src.trace, self.src.mf);
         if b == 1 {

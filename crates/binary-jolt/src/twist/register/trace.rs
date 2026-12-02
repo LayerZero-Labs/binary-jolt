@@ -193,8 +193,8 @@ impl<const NQ: usize> Walk<NQ> {
     #[inline(always)]
     pub fn write(&mut self, col: usize, inc: u64, f: &[K; NQ]) {
         self.regs[col] ^= inc;
-        for q in 0..NQ {
-            self.folded[col][q] += f[q];
+        for (a, &x) in self.folded[col].iter_mut().zip(f) {
+            *a += x;
         }
     }
 }
