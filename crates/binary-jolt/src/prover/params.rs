@@ -1,4 +1,4 @@
-//! The per-program record Π, the program key and the per-proof parameters of kind 1, with their ranges
+//! The per-program record Π, the program key and the per-proof parameters of Jolt, with their ranges
 //! and the refusals before the transcript (specs/binary-jolt/jolt/J14-generality.md; J4.2; J10.3).
 //!
 //! The checks here are the ones a verifier makes from its own key, parameter set and statement before the transcript
@@ -109,7 +109,7 @@ pub struct ProgramRecord {
     pub n_max: u8,
 }
 
-/// The kind-1 program key (J4.2), the verifier's copy of Π and of the table builder's outputs.
+/// The Jolt program key (J4.2), the verifier's copy of Π and of the table builder's outputs.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProgramKey {
     pub mode: ProgramMode,
@@ -142,7 +142,7 @@ pub struct ProofParams {
     pub l: usize,
     pub lp: usize,
     pub bitz: Profile,
-    /// The A mode byte; kind 1 admits only 1 (J4.1 item 4).
+    /// The A mode byte; Jolt admits only 1 (J4.1 item 4).
     pub a_mode: u8,
     pub backend: Backend,
 }
@@ -234,7 +234,7 @@ impl ProgramKey {
             return Err(refuse("S2", format!("L = {} outside [{L_MIN}, {L_MAX}]", p.l_ram)));
         }
         if p.a_mode != 1 {
-            return Err(refuse("J4.1", format!("kind 1 admits only A mode 1, not {}", p.a_mode)));
+            return Err(refuse("J4.1", format!("the guest protocol admits only A mode 1, not {}", p.a_mode)));
         }
         let r = RegionSizes::of(&self.config);
         if s.inputs.len() as u64 > r.s_in {

@@ -1,10 +1,10 @@
-//! Invalid-witness and forgery tests of kind 1 for advice (J7.5 as amended in round 3, J14 S6, S7 and Π4 with D1,
+//! Invalid-witness and forgery tests of Jolt for advice (J7.5 as amended in round 3, J14 S6, S7 and Π4 with D1,
 //! J10.4; the J4 plan's §4.3 J4c row), in the style of [`crate::madv_a`]: each forgery keeps the rest of the proof
 //! consistent with it, and the verifier must refuse before the transcript (a typed [`AdviceError`]) or reject at the
 //! named check. Each must fail without the constraint it targets.
 //!
-//! **The harness.** RAM Twist kind 1 (J4a) and the kind-1 G layout and per-slot Mosaic (J4m) are not built yet, so a
-//! proof here is the part of a kind-1 proof the advice touches, under the build's default backend ([`HarnessPcs`]: each
+//! **The harness.** RAM Twist Jolt (J4a) and the Jolt G layout and per-slot Mosaic (J4m) are not built yet, so a
+//! proof here is the part of a Jolt proof the advice touches, under the build's default backend ([`HarnessPcs`]: each
 //! `default-pcs-*` build runs it with its own backend and Jolt byte), every slot committed at 2^19 carriers at least
 //! (J10.5's size, raised past 2^18), the claims raised to it:
 //! - the statement digest with J4.3's parts 6-8 ([`statement_parts`]) as the Jolt transcript's instance;
@@ -170,7 +170,7 @@ fn g_vars(d_u: Option<u8>) -> usize {
     d_u.map_or(7, |d| d as usize + 3).max(7) + 1
 }
 
-/// The kind-1 PCS layout of the harness (J10.1's order): the trusted slot if C_T is present, then the trace.
+/// The Jolt PCS layout of the harness (J10.1's order): the trusted slot if C_T is present, then the trace.
 fn pcs_layout(trusted_log: Option<u32>, n_g: usize) -> PcsLayout {
     let mut slots: Vec<SlotSpec> = trusted_log.map(trusted_slot_spec).into_iter().collect();
     slots.push(SlotSpec { id: TRACE, role: Role::Trace, lifetime: Lifetime::Proof, log_carriers: trace_log(n_g), live_carriers: None });

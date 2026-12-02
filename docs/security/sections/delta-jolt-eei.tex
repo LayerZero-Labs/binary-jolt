@@ -1,14 +1,14 @@
-\section{Kind 1: the Jolt EEI, RAM, advice and traps}\label{sec:kind1-eei}
+\section{Jolt: the Jolt EEI, RAM, advice and traps}\label{sec:kind1-eei}
 
-\paragraph{Scope.} This section analyses J2 (the contract), J5 (the Jolt EEI, kind~1), J6 (the RAM window, $M_0$,
+\paragraph{Scope.} This section analyses J2 (the contract), J5 (the Jolt EEI, Jolt), J6 (the RAM window, $M_0$,
 the region check and the final-RAM check), J7 (advice), J8 (traps, CSRs, RV64A, the register file) and J14
 (parameters) of the Jolt-compatible specification \path{specs/binary-jolt/jolt.md}, cited ``J~x'', and the
-kind-1 refinement argument of \path{specs/binary-jolt/eei.md}. The lemmas on the program, the slots and
+Jolt refinement argument of \path{specs/binary-jolt/eei.md}. The lemmas on the program, the slots and
 Fiat--Shamir are Section~\ref{sec:kind1}; the sites below are in its ledger (J13).
 
-\paragraph{The reference semantics.} Kind~1's EEI is Jolt's tracer at the pin \texttt{44a878f0}, whose executable
+\paragraph{The reference semantics.} Jolt's EEI is Jolt's tracer at the pin \texttt{44a878f0}, whose executable
 copy is J2's executor (\path{crates/binary-jolt/src/jolt_eei/}); J2 matches the tracer at every step on 45 fixtures and
-41 generated guests. A state where the tracer panics has no successor. The claim of a kind-1 proof (J2.2) is that the
+41 generated guests. A state where the tracer panics has no successor. The claim of a Jolt proof (J2.2) is that the
 tracer's run from the entry state reaches the tracer's halt within the trace, with the statement's outputs, panic flag
 and termination word; the proof covers the whole run, not a prefix as Jolt's does.
 
@@ -48,7 +48,7 @@ hypercube, this happens with probability at most $(n+1)/|\K|$ plus the sumcheck'
 protocol's per-round losses (3 per cycle round, 2 per address round).
 \end{lemma}
 \begin{proof}
-By Lemma~B (amended for kind~1, item~1 of the kind-1 section of \texttt{eei.md}) $A$ and $B$ are $\{0,1\}$-valued and are fixed by the committed $G$ and
+By Lemma~B (amended for Jolt, item~1 of the Jolt section of \texttt{eei.md}) $A$ and $B$ are $\{0,1\}$-valued and are fixed by the committed $G$ and
 the public table before $\rho_z$. If $A\ne0$, $\tilde A$ is a nonzero multilinear polynomial in $n$ variables, so
 $\Pr_{\rho_z}[\tilde A(\rho_z)=0]\le n/|\K|$; likewise $\tilde B$. Since $\sum_k RA(k,t)F(k)=F(\mathrm{ramaddr}(t))$ on
 the hypercube and $RA$ is multilinear in $t$, the two new terms of the batched sum are
@@ -129,11 +129,11 @@ $\le(v+6)/|\K|$, and the false claim survives the batching with probability $\le
 
 \subsection{No trap, and the halt}
 
-Kind~1's boundary is $D.\mathrm{halt}(T-1)=0$ and $\mathrm{rom.halt\_ok}(T-1)=1$, with the RV64IMAC protocol's $D.\mathrm{halt}(0)=0$,
+Jolt's boundary is $D.\mathrm{halt}(T-1)=0$ and $\mathrm{rom.halt\_ok}(T-1)=1$, with the RV64IMAC protocol's $D.\mathrm{halt}(0)=0$,
 $D.\mathrm{cause}(0)=0$ and $D.\mathrm{pc}(0)$ the entry (J5.7).
 
 \begin{lemma}[Boundary]\label{lem:k1a-halt}
-In a satisfying kind-1 assignment no cycle traps, and the state after cycle $T-1$ is the tracer's state at its halt.
+In a satisfying Jolt assignment no cycle traps, and the state after cycle $T-1$ is the tracer's state at its halt.
 \end{lemma}
 \begin{proof}
 Halts persist (the RV64IMAC protocol's hold rows), so $\mathrm{halt}(T-1)=0$ forces $\mathrm{halt}\equiv0$ and, through
@@ -178,8 +178,8 @@ clears both reservations; the AMO templates are the RV64IMAC protocol's (Lemma~\
 Section~\ref{sec:rv64imac}) without the store-cause entry, which only affected a trap cause.
 \end{proof}
 
-\begin{theorem}[Kind-1 refinement]\label{thm:k1a}
-Let a satisfying assignment be given for every kind-1 relation, and suppose the claims the stages output are true
+\begin{theorem}[Jolt refinement]\label{thm:k1a}
+Let a satisfying assignment be given for every Jolt relation, and suppose the claims the stages output are true
 (they are discharged by the later stages, Mosaic and the PCS, as in Theorem~\ref{thm:frontend}). Then, except with
 the probabilities of Lemmas~\ref{lem:k1a-region} and~\ref{lem:k1a-final}, there are an untrusted string of at most
 $D$ bytes, the committed trusted string (or none) and an initial advice tape such that the tracer's run from the entry
@@ -192,7 +192,7 @@ a grumpkin division by a raw nonzero multiple of the modulus, taking a step the 
 (the stated deviation, J2.2; J11.6's D1--D6).
 \end{theorem}
 \begin{proof}
-Induction over instruction boundaries (the kind-1 section of \texttt{eei.md}): the fetched row is the image's instruction
+Induction over instruction boundaries (the Jolt section of \texttt{eei.md}): the fetched row is the image's instruction
 (Lemma~\ref{lem:k1a-image}); a tracer fault on it is refuted (J5.5: non-live rows, Lemma~\ref{lem:k1a-halt},
 Lemmas~\ref{lem:k1a-region} and~\ref{lem:k1a-faults}, the SINK branches of J8 and of the inline rows, the inline
 aborts of Section~\ref{sec:kind1-inlines});
@@ -210,8 +210,8 @@ $((r_f,r_o),\beta)$ of loss $v+7$ with $\lceil\log_2(v+7)\rceil$ bits; no new ro
 evaluation). Trees~A: a second tree in the $D=32$ group (batching coefficients only). DL-A: two more claims. Every site
 is of an existing kind with its existing rule, within $2^{-128}$ per query.
 
-\paragraph{Theorem audit.} The RV64IMAC refinement (Section~\ref{sec:rv64imac}): the RV64IMAC protocol and kind~0 only, unchanged.
+\paragraph{Theorem audit.} The RV64IMAC refinement (Section~\ref{sec:rv64imac}): the historical RV64IMAC protocol only, unchanged.
 Lemma~B: amended (7-bit register addresses, $\mathrm{acc}_{\mathrm{ld}}$, $\mathrm{acc}_{\mathrm{st}}$). RAM Twist's
 soundness: amended (window, region terms, final-RAM term; Lemmas~\ref{lem:k1a-region}, \ref{lem:k1a-final}). The
-RV64IMAC reservation lemma and Lemma T: the RV64IMAC protocol and kind~0 only; kind~1 uses Lemma~\ref{lem:k1a-templates}. The boundary lemma of
-README 5.2: replaced in kind~1 by Lemma~\ref{lem:k1a-halt}.
+RV64IMAC reservation lemma and Lemma T: the historical RV64IMAC protocol only; Jolt uses Lemma~\ref{lem:k1a-templates}. The boundary lemma of
+README 5.2: replaced in Jolt by Lemma~\ref{lem:k1a-halt}.

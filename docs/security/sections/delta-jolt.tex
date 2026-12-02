@@ -1,24 +1,19 @@
-\section{Kind 1 (Jolt ELFs): program, slots and Fiat--Shamir}\label{sec:kind1}
+\section{Jolt guest ELFs: program, slots and Fiat--Shamir}\label{sec:kind1}
 \input{sections/gen-jolt-headline.tex}
 
-\emph{Status: kind~1 is not admitted. The EEI, RAM, advice and traps (Section~\ref{sec:kind1-eei}) and the inlines and
+\emph{Status: Jolt is not admitted. The EEI, RAM, advice and traps (Section~\ref{sec:kind1-eei}) and the inlines and
 virtual rows (Section~\ref{sec:kind1-inlines}) add their lemmas to this section; the figures marked ``+ EEI'' include the
 EEI registry sites as J6.5 and J8.4 state them.}
 
 \paragraph{Scope.} This section analyses J9, J10 and J13 of the Jolt-compatibility specification
 (\path{specs/binary-jolt/jolt.md}): J9 (the code
-table of EEI kind~1, the wide PC, sequences and the pool, the program modes and the committed program, Shout, the
+table of Jolt EEI, the wide PC, sequences and the pool, the program modes and the committed program, Shout, the
 image term of $M_0$), J10 (slots, the layout of $G$, the backend byte, the per-slot claim reduction, certified rows)
-and J13 (transcript, stage order, sites, ledger), cited ``J~x''. The specification has two EEI kinds: kind~0
-(Section~\ref{sec:rv64imac}, identity aside) and kind~1, Jolt's EEI.
+and J13 (transcript, stage order, sites, ledger), cited ``J~x''.
 
-\paragraph{Kind 0.} Kind~0 keeps the circuit, table, stages and sites of Section~\ref{sec:rv64imac} site for site
-(the ledger asserts it); its parameter-set identity carries the EEI kind and the backend byte, with the spec version
-\texttt{magnetar/jolt} and the separator \texttt{magnetar/jolt/1}. Section~\ref{sec:rv64imac} applies verbatim.
+\subsection{The Jolt code table and fetch parity}
 
-\subsection{The kind-1 code table and fetch parity}
-
-Kind~1 indexes its code table by halfwords: a cycle with committed PC bits $\mathrm{pc}$ (the fetch coordinate
+Jolt indexes its code table by halfwords: a cycle with committed PC bits $\mathrm{pc}$ (the fetch coordinate
 $\mathrm{pc}_F=\mathrm{pc}_A-2^{31}$) reads the row at $j=\mathrm{pc}[1{:}w_f+1]$ of a table of $2^{w_f}$ rows. Guest
 slots $j<J_G$ hold the instructions of the text at $\mathrm{pc}_F=2j$; the sequences of multi-row instructions
 (the trap, CSR and RV64A templates of Section~\ref{sec:kind1-eei}, the inline templates of Section~\ref{sec:kind1-inlines}) occupy a contiguous pool of rows $j\ge J_G$,
@@ -29,7 +24,7 @@ $\mathrm{P}_{\mathrm{noTrap}}$ and $\mathrm{P}_{\mathrm{zero}}$ (J9.2) are check
 as P1--P5 are in the RV64IMAC protocol.
 
 \begin{lemma}[Fetch parity]\label{lem:k1-parity}
-In a satisfying kind-1 assignment every cycle either has an even $\mathrm{pc}_F$ and fetches a live guest row, or has
+In a satisfying Jolt assignment every cycle either has an even $\mathrm{pc}_F$ and fetches a live guest row, or has
 an odd $\mathrm{pc}_F$ and executes row $r_i$ ($i\ge1$) of one sequence instance entered, in order, from the last
 cycle with an even $\mathrm{pc}_F$.
 \end{lemma}
@@ -44,7 +39,7 @@ a JALR target has bit~0 cleared and
 lies in the window (\texttt{next.pc.jalr\_target\_bound}). An even successor whose row is a pool row is refuted by
 \texttt{fetch.parity}, one whose row is zero by \texttt{fetch.live\_slot}. Inside a sequence every row but the last is
 non-control or a SINK branch, which is refuted if taken, so the successor is the next pool row by \texttt{pc4}
-(P4J.2); the last row exits to an even guest PC. No kind-1 cycle halts (the boundary, J5.7), so every cycle
+(P4J.2); the last row exits to an even guest PC. No Jolt cycle halts (the boundary, J5.7), so every cycle
 retires.
 \end{proof}
 Lemma~\ref{lem:k1-parity} plays the role of the RV64IMAC protocol's Lemma~\ref{lem:im-parity}: with register isolation (P5J) and the
@@ -88,7 +83,7 @@ bounds on $M$ follow from $2^w$ being aligned to every $2^M$ with $M\le w$.
 
 \subsection{Slots and the per-slot claim reduction}
 
-A kind-1 layout has up to three slots, in absorption order: the committed program (preprocessed), the trusted advice
+A Jolt layout has up to three slots, in absorption order: the committed program (preprocessed), the trusted advice
 (trusted) and the trace $G$ (per proof) (J10.1). Every slot uses the parameter set's backend.
 
 \begin{lemma}[Per-slot Mosaic]\label{lem:k1-slot}
@@ -105,12 +100,12 @@ is exact (README 7.1).
 \end{proof}
 
 \begin{theorem}[Knowledge soundness with several slots, Akita]\label{thm:k1-slots}
-Consider kind~1 with layout $(\mathrm{Prog},\mathrm{TA},G)$ (each present or not, J10.1) over Akita, each slot opened
+Consider Jolt with layout $(\mathrm{Prog},\mathrm{TA},G)$ (each present or not, J10.1) over Akita, each slot opened
 by its own binary-source opening on its certified row (J10.4, J10.5), in layout order, on the one transcript.
 Assume Premise K (the program key's commitment commits to the table and image the builder produces from $\Pi$,
 J9.3). Then the statement of Theorem~\ref{thm:pcs} holds with: the frontend's sites now those of
-the kind-1 ledger (below); the PCS sites of every slot's row; the extractor outputting,
-besides a bit table $G$, the trusted-advice polynomial consistent with $C_T$ (its logical slice, the bits below $2^{n_T}$: the PCS claim's high coordinates are $0$, so no claim reads a raised slot's padding, J10.4), such that the kind-1 relation holds
+the Jolt ledger (below); the PCS sites of every slot's row; the extractor outputting,
+besides a bit table $G$, the trusted-advice polynomial consistent with $C_T$ (its logical slice, the bits below $2^{n_T}$: the PCS claim's high coordinates are $0$, so no claim reads a raised slot's padding, J10.4), such that the Jolt relation holds
 for $(G,\mathrm{Prog},\mathrm{TA})$ with $\mathrm{Prog}$ the honest program polynomial; or an SIS collision in one of
 the slots' rows; or a digest collision.
 \end{theorem}
@@ -123,7 +118,7 @@ Running the single-slot extractor of Theorem~\ref{thm:pcs} per opening yields, f
 polynomial's value at the claimed point or a collision; for the program slot, Premise K and binding identify that
 polynomial with the honest one, so a false $V_i$ or image value is a false slot claim, which Lemma~\ref{lem:k1-slot}
 and the opening's sites bound. Zero padding to a larger row is exact (J10.4). The frontend argument is
-Theorem~\ref{thm:frontend}'s with the per-site losses of the kind-1 ledger.
+Theorem~\ref{thm:frontend}'s with the per-site losses of the Jolt ledger.
 \end{proof}
 The theorem is stated for Akita, whose rows Section~\ref{sec:sis} certifies. For WHIR and flock, which also open one
 slot at a time (J10.4; a batched multi-slot opening is not admitted), the same composition applies with each
@@ -175,17 +170,17 @@ the backend from its own parameter set (never from the proof), and absorbs the s
 
 \subsection{Reductions and the ledger}
 
-The kind-1 ledger extends the RV64IMAC protocol's (Section~\ref{sec:rv64imac}) unchanged.
+The Jolt ledger extends the RV64IMAC protocol's (Section~\ref{sec:rv64imac}) unchanged.
 \begin{itemize}[leftmargin=*]
-\item Kind~1 changes exactly: Shout's address rounds ($16\to w_f$) and its tree ($D_S=2^{\lceil\log_2w_f\rceil}$), Next's
-  $\mu$ and boundary points (D.pc\_hi), Mosaic's $\alpha$ and rounds ($n_G$ of the kind-1 layout), RAM Twist's address
+\item Jolt changes exactly: Shout's address rounds ($16\to w_f$) and its tree ($D_S=2^{\lceil\log_2w_f\rceil}$), Next's
+  $\mu$ and boundary points (D.pc\_hi), Mosaic's $\alpha$ and rounds ($n_G$ of the Jolt layout), RAM Twist's address
   rounds ($L$), and adds the per-slot Mosaics; with the EEI registry sites, the register Twist's seventh address round, the
   region check's $\rho_z$ (one squeeze run with the read $\gamma$, loss $n+1$, gate $\lceil\log_2(n+1)\rceil$) and the
   final-RAM point $(r_f,r_o)$ (one run with the Val $\beta$, loss $v+7$, gate $\lceil\log_2(v+7)\rceil$). Every M and BitZ site is the RV64IMAC protocol's verbatim (asserted), so Section~\ref{sec:rv64imac}'s
   profile-range check carries over.
-\item At the RV64IMAC protocol's table size ($w_f=15$, full-program mode, $L=20$) kind~1 without the EEI registry sites differs from
+\item At the RV64IMAC protocol's table size ($w_f=15$, full-program mode, $L=20$) Jolt without the EEI registry sites differs from
   the RV64IMAC protocol in two sites only (Shout's address rounds and Mosaic's $\alpha$): $\Sigma L-2$; with the EEI's mandatory sites
-  (the register Twist's seventh round, $\rho_z$, the final-RAM point) kind~1 there is the RV64IMAC protocol's $\Sigma L+n+v+6$.
+  (the register Twist's seventh round, $\rho_z$, the final-RAM point) Jolt there is the RV64IMAC protocol's $\Sigma L+n+v+6$.
 \item For an image without M operations at point~1 ($w_f=21$, $L=24$, logical slot sizes
   $n_P=29$, $n_T=22$): $\Sigma L=\vsxPointOnea n+\vsxPointOnec$, $\vsxPointOneaEei n+\vsxPointOnecEei$ with the EEI
   registry sites ($v=1$); at point~2 ($L=28$, $n_T=26$): $\vsxPointTwoa n+\vsxPointTwoc$ and
@@ -201,7 +196,7 @@ The kind-1 ledger extends the RV64IMAC protocol's (Section~\ref{sec:rv64imac}) u
 
 \subsection{PCS and SIS}
 
-Every slot of an admitted kind-1 parameter set opens under Akita on a row of $2^{18}\dots2^{32}$ carriers that
+Every slot of an admitted Jolt parameter set opens under Akita on a row of $2^{18}\dots2^{32}$ carriers that
 Sections~\ref{sec:sis}, \ref{sec:bitz-sizes} and~\ref{sec:bitz-blocks} already certify: the program slot at
 $2^{\max(n_P-7,\,18)}$ carriers for its logical $n_P$ ($2^{22}$ at $n_P=29$; more than $2^{w_f+1}$ when the
 image block dominates; raised to $2^{18}$ when smaller), the trusted-advice slot raised to $2^{18}$ when smaller (e.g.\
@@ -216,8 +211,7 @@ J10.5), and instantiates them per
 slot (J10.5, J13.4; the table below, which gives per backend the single-proof interactive error, frontend plus one opening per slot, a union bound reported and not gated, at point~1 with $n=24$ and no M operations ($\ell=0$), at ($n=24$, $\ell=17$, $L=23$) and for the worst admitted layout ($n=30$, $\ell=29$)). A layout with a slot outside a backend's rows is not admitted under it. Every slot's Mosaic runs over its logical size and only the
 PCS claim is raised to a certified row (J10.4), so no frontend site depends on the backend. Under every backend the
 openings are one per slot; a batched multi-slot opening is not admitted until its own theorem and per-layout site
-table exist. Kind~0 under WHIR or flock keeps its frontend sites; its PCS sites are the backend's (the trace
-commitment's commit-time exchange and the opening at its row).
+table exist.
 
 \begin{center}\scriptsize\setlength{\tabcolsep}{3pt}
 \input{sections/gen-jolt-backends.tex}
@@ -249,20 +243,20 @@ run, every run at most $2^{-129}$ per query):
 \begin{center}\small
 \begin{longtable}{p{0.34\textwidth}p{0.6\textwidth}}
 \toprule
-Result & Kind~1 (kind~0: Section~\ref{sec:rv64imac} throughout)\\
+Result & Jolt (the historical RV64IMAC protocol: Section~\ref{sec:rv64imac} throughout)\\
 \midrule
 Lemmas~\ref{lem:pool}, \ref{lem:defect}; Theorems~\ref{thm:block}, \ref{thm:star}, \ref{thm:nested} & Unchanged; applied to the longer sequence of segments (per-slot Mosaics, one opening per slot), Theorem~\ref{thm:k1-slots}.\\
 Lemmas~\ref{lem:compare}, \ref{lem:units}, \ref{lem:switch}, \ref{lem:root-checks}, \ref{thm:root-combiner}, \ref{lem:ordinary-checks}, \ref{lem:root-kernel}; Proposition~\ref{prop:seed} & PCS-internal, per row: unchanged; they apply to each slot's opening at its certified row.\\
 Theorem~\ref{thm:pcs} & Amended by Theorem~\ref{thm:k1-slots} (several slots, Premise K).\\
-Lemmas~\ref{lem:generic}, \ref{lem:spartan}, \ref{lem:kappa}; Theorem~\ref{thm:frontend} & Parametric in widths and claim lists: unchanged; the per-site losses and $\Sigma L$ are the kind-1 ledger's. Spartan's row counts stay within $2^7$ ($\F_2$) and $2^5$ ($\K$) after \texttt{fetch.parity} and the rows of Sections~\ref{sec:kind1-eei} and~\ref{sec:kind1-inlines} (to be re-asserted on the complete circuit).\\
+Lemmas~\ref{lem:generic}, \ref{lem:spartan}, \ref{lem:kappa}; Theorem~\ref{thm:frontend} & Parametric in widths and claim lists: unchanged; the per-site losses and $\Sigma L$ are the Jolt ledger's. Spartan's row counts stay within $2^7$ ($\F_2$) and $2^5$ ($\K$) after \texttt{fetch.parity} and the rows of Sections~\ref{sec:kind1-eei} and~\ref{sec:kind1-inlines} (to be re-asserted on the complete circuit).\\
 Lemmas~\ref{lem:mspartan}, \ref{lem:mlayers}, \ref{lem:mrouter}, \ref{lem:mcover}, \ref{lem:dlbrouter}; Theorem~\ref{thm:frontend-m} & Unchanged (M stages verbatim).\\
-Lemma~\ref{lem:rom-spec}, Corollary~\ref{cor:rom-spec} & Unchanged in argument; the operation set is the OR of \texttt{mop} over the whole kind-1 table, pool rows included (P2J).\\
+Lemma~\ref{lem:rom-spec}, Corollary~\ref{cor:rom-spec} & Unchanged in argument; the operation set is the OR of \texttt{mop} over the whole Jolt table, pool rows included (P2J).\\
 Lemmas~\ref{lem:bz-binding}--\ref{lem:bz-split}, \ref{lem:bc-layout}--\ref{lem:bc-cover}; Propositions~\ref{prop:bz-m9}, \ref{prop:bc-pairs} & Unchanged (BitZ and design C verbatim; $T_{\max}=23$).\\
-Lemma~\ref{lem:im-subst} & Kind~0 only; kind~1's circuit rows are J9.1's and those of Sections~\ref{sec:kind1-eei} and~\ref{sec:kind1-inlines}.\\
-Lemma~\ref{lem:im-parity} & Kind~0 only; kind~1: Lemma~\ref{lem:k1-parity}.\\
-Lemmas~\ref{lem:im-mode0}, \ref{lem:im-swap}, \ref{lem:im-entry}, \ref{lem:im-templates} & Kind~0 only; kind~1's RV64A, traps and inlines are the templates of Sections~\ref{sec:kind1-eei} and~\ref{sec:kind1-inlines}.\\
+Lemma~\ref{lem:im-subst} & The historical RV64IMAC protocol only; Jolt's circuit rows are J9.1's and those of Sections~\ref{sec:kind1-eei} and~\ref{sec:kind1-inlines}.\\
+Lemma~\ref{lem:im-parity} & The historical RV64IMAC protocol only; Jolt: Lemma~\ref{lem:k1-parity}.\\
+Lemmas~\ref{lem:im-mode0}, \ref{lem:im-swap}, \ref{lem:im-entry}, \ref{lem:im-templates} & The historical RV64IMAC protocol only; Jolt's RV64A, traps and inlines are the templates of Sections~\ref{sec:kind1-eei} and~\ref{sec:kind1-inlines}.\\
 Section~\ref{sec:sis} & Unchanged: every slot's row is a certified row.\\
-Section~\ref{sec:binding} & Amended by Lemma~\ref{lem:k1-binding} (EEI kind, backend byte, layout, program key, precommitments).\\
+Section~\ref{sec:binding} & Amended by Lemma~\ref{lem:k1-binding} (EEI identifier, backend byte, layout, program key, precommitments).\\
 \bottomrule
 \end{longtable}
 \end{center}
@@ -270,9 +264,9 @@ Section~\ref{sec:binding} & Amended by Lemma~\ref{lem:k1-binding} (EEI kind, bac
 \subsection{Obligations}
 
 \begin{itemize}[leftmargin=*]
-\item The kind-1 table builder with every premise fail closed; \texttt{fetch.parity}; the w\_pc rows; committed
+\item The Jolt table builder with every premise fail closed; \texttt{fetch.parity}; the w\_pc rows; committed
   Shout (sparse prover, byte-identical to the dense one); the program slot, its key generation and the per-slot
-  Mosaics; the census against the kind-1 ledger; the adversarial tests of J9.6 and J10.6.
+  Mosaics; the census against the Jolt ledger; the adversarial tests of J9.6 and J10.6.
 \item WHIR's and flock's precommitment binding (J10.3) as exported (imported and re-checked by the ledger); the
   PCS interface's \texttt{BackendId} aligned with the specification's backend byte; any new or changed row re-exported
   and re-imported.

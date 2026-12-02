@@ -290,7 +290,7 @@ Evidence in `tools/jolt-inlines/` (J11.8). Test obligations (collected in J16):
 
 Format and levels as J18. Status of every row: *spec*.
 
-| Item | Level | binary-jolt (kind 1) | Jolt at the pin | Reason | Soundness / security | Evidence |
+| Item | Level | binary-jolt (Jolt) | Jolt at the pin | Reason | Soundness / security | Evidence |
 |---|---|---|---|---|---|---|
 | Inline set | same semantics | the 27 inlines Jolt's crates register (S_J), each by its key | the inlines linked into the tracer / prover | bit-exact with the tracer (J2); generality | an unregistered key is a non-live row, as the tracer panics | J11.1 T0 |
 | Inline registry of the reference tracer | differs (completeness, wider) | the reference is the pin's tracer with Jolt's all-inlines registry (all 27 registrations linked, as `jolt-inlines/fixtures` links them; profile `RV64IMAC_JOLT_ALL_INLINES`) | registration is link-time: a host that links fewer crates (e.g. six: sha2, keccak256, blake2, blake3, bigint, secp256k1) panics at an unlinked key ("No inline registered") | one fixed reference set, independent of the host build | none: the sequence is the tracer's effect with the crate linked; a run that such a host aborts at an unlinked key is provable here | J11.1 |

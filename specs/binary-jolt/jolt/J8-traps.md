@@ -1,6 +1,6 @@
 # J8. Traps, CSRs, RV64A, EBREAK, FENCE and the register file
 
-Kind 1 supports M-mode traps and CSRs: ECALL to mtvec, MRET, CSRRW and CSRRS on mstatus, mtvec, mepc, mcause, mtval
+Jolt supports M-mode traps and CSRs: ECALL to mtvec, MRET, CSRRW and CSRRS on mstatus, mtvec, mepc, mcause, mtval
 and mscratch, bit-exact with `jolt:specs/m-mode-trap-csr-semantics.md` (the M-mode trap/CSR fix #2383,
 in the pin). The executable formulas are J2's (`jolt_eei::machine::Machine::ext_exec`, `csr_op`, `amo`), which match
 the pin's tracer on the trapping guests of the executor's test corpus (ECALL round trips, mtvec WARL cases,
@@ -12,7 +12,7 @@ immediate is the row's 64-bit `imm` (any 64-bit constant; the ROM `imm` field is
 row of mode IMM (wd ← imm). `pc_A` is the instruction's architectural PC, a ROM constant of every row of its sequence
 (J3.2 item 3). A memory row's immediate is biased by J9 (J6.1); its `ld`/`store` bits are as J6.3. `JALR x0, rs, 0` as
 the last row is exit kind (b) of J3.2 item 4 (pc ← rs & !1); every other template exits sequentially to pc_A + len.
-Every row with rd = x0 writes nothing (mode 0, as in kind 0). A row's register fields its operation does not read are 0
+Every row with rd = x0 writes nothing (mode 0, as in the historical RV64IMAC protocol). A row's register fields its operation does not read are 0
 (`ADDI t0, rs1, 0` has ra2 = 0; an IMM row has ra1 = ra2 = 0), and wd is 0 on a row that writes nothing
 (J9.2 "Register fields"; a guest row instead keeps its encoding's fields).
 
@@ -94,7 +94,7 @@ Jolt's RV64A (J2 `Machine::amo`; `jolt:crates/jolt-program/src/expand/memory/`; 
   otherwise; rd ← 1 - ok; v32 ← 0, v33 ← 0;
 - LR and SC with addr < `RAM_START` fault (Jolt's `VirtualAssertLTE`); AMOs have no such bound.
 
-In kind 1 this replaces kind 0's granule reservation (kind 0 keeps it). Templates (`t0`..`t3`; ASSERT_GE is J12's
+Templates (`t0`..`t3`; ASSERT_GE is J12's
 `VirtualAssertLTE` row with the immediate `RAM_START` as the lower operand: unsatisfiable unless x[rs1] >= 2^31,
 unsigned: the branch row `BLTU rs1, imm = 2^31, SINK`, J3.5):
 
@@ -125,7 +125,7 @@ harmless, because a failing assert makes the whole trace unsatisfiable. LR: the 
 SC: t1 = ok (XOR then SLTIU 1 tests equality); t3 = ok ? rs2 : t0 (the RV64IMAC protocol's select); the store writes t3's low lane,
 which is the old lane when not ok (J2 writes `old >> off`, the same lane); rd = 1 - ok is written after every read of
 rs1 and rs2; both reservations are cleared last (they are not guest registers). AMOs: the RV64IMAC protocol's template lemma, whose
-proof uses the store-cause entry only for the trap cause, which kind 1 never needs; .W operations on the 64-bit
+proof uses the store-cause entry only for the trap cause, which Jolt never needs; .W operations on the 64-bit
 sign-extended t0 and rs2 produce the right low word for ADD, XOR, AND, OR, and the RV64IMAC protocol's argument for MIN/MAX(U).W. ∎
 
 ## J8.4 The register file: 128 cells
@@ -134,9 +134,9 @@ sign-extended t0 and rs2 produce the right low word for ADD, XOR, AND, OR, and t
   `jolt:common/src/constants.rs` `REGISTER_COUNT` = 128). Initial value 0 on every cell (J5.2; the initial
   x2 = 8192, x10 = 4096 are the RV64IMAC protocol's).
 - **Circuit.** REG_BITS = 7: rom.ra1, rom.ra2, rom.wd and the virtual-defined ra1, ra2, wa have 7 bits (the RV64IMAC
-  protocol's definitions with one more bit; the halted read of x10 is unchanged and unused in kind 1, where no cycle is halted).
-  Register Twist: K = 128, 7 address rounds (kind 0: 6); Trees B: 7 leaves, D = 8 (as in kind 0). The W vector has 3
-  more bits than kind 0's (J9 lays it out). No committed bit.
+  protocol's definitions with one more bit; the halted read of x10 is unchanged and unused in Jolt, where no cycle is halted).
+  Register Twist: K = 128, 7 address rounds; Trees B: 7 leaves, D = 8 (as in the historical RV64IMAC protocol). The W vector has 3
+  more bits than the base protocol's (J9 lays it out). No committed bit.
 - **Premise P5J** (J3.1, per row class; J9's table builder, fail-closed): a row compiled from a plain instruction has
   ra1, ra2, wd < 32; the rows of an instance of a J8 template, its entry at the guest slot and the one-row templates
   (`CSRRS rd, c, x0`, EBREAK, FENCE) included, address only x0, the instruction's operands and the cells the template
@@ -146,7 +146,7 @@ sign-extended t0 and rs2 produce the right low word for ADD, XOR, AND, OR, and t
 - **Lemma (registers).** At every instruction boundary of a satisfying trace, cells 1..31 hold the guest registers,
   32..39 the reservations and CSRs of J5.2, and no later instruction depends on cells 40..127: guest rows do not read
   them (P5J), and a sequence reads one only after writing it.
-- **Cost.** 128 cells instead of kind 0's 64 add one address round to the register Twist. Jolt has 128 registers
+- **Cost.** 128 cells instead of the base protocol's 64 add one address round to the register Twist. Jolt has 128 registers
   too.
 
 ## J8.5 EBREAK, FENCE, other SYSTEM words
@@ -156,9 +156,9 @@ sign-extended t0 and rs2 produce the right low word for ADD, XOR, AND, OR, and t
   virtual temporary, and the tracer halts there (the pin's spec, "`EBREAK` halts the hart": an M-only hart with
   `dcsr.ebreakm` set; no CSR changes); J2 returns pc unchanged and changes no register.
 - **FENCE** (funct3 0): its row is the no-op row with imm 0, and no field it does not use is set (FENCE
-  is a one-row template in kind 1, J9.2, unlike kind 0's guest row, which carries the decoded I-immediate, e.g. 255 for
+  is a one-row template in Jolt, J9.2, unlike the base protocol's guest row, which carries the decoded I-immediate, e.g. 255 for
   `fence iorw,iorw`; the row reads and writes nothing, but every field enters the table digest and C_P). So live =
-  last = 1, use_imm = 0 and every other field is 0. It is kind 1's only template no-op row (a guest `addi x0, x0, 0`
+  last = 1, use_imm = 0 and every other field is 0. It is Jolt's only template no-op row (a guest `addi x0, x0, 0`
   word keeps its guest row, J9.2): CSRRS with rd = rs1 = x0 (J8.2) and C's no-op rows (J12.1, J12.3) are this row
   too (a template `ADDI x0, x0, 0` row would set use_imm while reading nothing). FENCE.I and the other
   MISC-MEM words are decode faults: refused at admission at a sweep start, non-live elsewhere (J5.5).

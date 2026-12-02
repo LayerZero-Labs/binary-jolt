@@ -36,24 +36,6 @@ pub struct PiopOutput<'a> {
 /// refused before a layout is computed (the layout's shifts would wrap).
 pub const N_LIMIT: usize = MAX_LOG_CARRIERS as usize - 2;
 
-/// The trace slot's carrier count for (n, ℓ, ℓ′): N = 2^(n_G − 7) (rv64m.md M12, bitz.md M16), with n <= [`N_LIMIT`],
-/// ℓ = `mtable::NO_TABLE` for an image without M operations, else L_MIN <= ℓ <= n − 1, and ℓ′ = `mtable::NO_TABLE`
-/// without a pair table, else L_MIN <= ℓ′ <= n. Which N a backend admits is its own rows' business ([`Pcs::params`]).
-pub fn trace_log_carriers(n: usize, l: usize, lp: usize) -> Result<u32> {
-    use crate::mtable::{L_MIN, NO_TABLE};
-    if n > N_LIMIT {
-        return Err(format!("n = {n} is above every layout (n <= {N_LIMIT})").into());
-    }
-    if l != NO_TABLE && !(L_MIN..n).contains(&l) {
-        return Err(format!("l = {l} is outside {L_MIN}..n").into());
-    }
-    if lp != NO_TABLE && (l == NO_TABLE || !(L_MIN..=n).contains(&lp)) {
-        return Err(format!("l' = {lp} is outside {L_MIN}..=n").into());
-    }
-    let log = crate::columns::GLayout::with_pairs(n, l, lp).log_carriers();
-    u32::try_from(log).ok().filter(|&log| log <= MAX_LOG_CARRIERS).ok_or_else(|| format!("N = 2^{log} is above every layout").into())
-}
-
 /// Whether backend `B` admits trace size n: N_MIN <= n <= [`N_LIMIT`] and `B` has a row for every carrier count of
 /// n's layouts, N = 2^(n+1) and 2^(n+2) (rv64m.md M12; the pair table keeps N <= 2^(n+2)).
 pub fn admits_n<B: Pcs>(n: usize) -> bool {

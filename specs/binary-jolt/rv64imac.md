@@ -1,11 +1,6 @@
 # RV64IMAC: IALIGN = 16, the C and A extensions
 
-Status: research prototype, not admitted for production. This part specifies the RV64IMAC protocol on raw images
-(spec version `magnetar/rv64imac`); kind 0 of the Jolt-compatible parameter set is the same EEI, circuit and statement
-under that parameter set's identity ([Jolt compatibility](jolt.md) J4). This part amends the base execution argument
-([README](README.md)), [the M extension](rv64m.md) and [BitZ](bitz.md); where it amends a section of them,
-it takes precedence. Code paths are those of `crates/binary-jolt/src` (`rom/{halfword,rvc,atomic}.rs`, `rom.rs`,
-`exec.rs`). The conformance evidence uses the ACT4 self-checking ELFs against Sail.
+This file records the historical RV64IMAC execution model and its conformance evidence. The current prover accepts [Jolt guest ELFs](jolt.md). The guest specification cites the shared reductions in this file by section number.
 
 Design choices this part applies:
 - **One shape for A.** A 64-cell register file and a code table with one row per byte PC (pc[0:16]), so that A adds
@@ -322,7 +317,7 @@ are unchanged.
 
 ## C7. Fiat–Shamir sites
 
-`docs/security/artifacts/ledger_rv64imac.py` (`ledger-rv64imac.json`) is the RV64IMAC protocol's ledger (kind 0 has the same sites). It imports `ledger_bitz.py` (the
+`docs/security/artifacts/ledger_rv64imac.py` (`ledger-rv64imac.json`) is the RV64IMAC protocol's ledger. It imports `ledger_bitz.py` (the
 M extension's and BitZ's sites) and sets these sites, all of existing kinds with existing grinding rules:
 
 | Site | Rounds or elements | Loss each | b |

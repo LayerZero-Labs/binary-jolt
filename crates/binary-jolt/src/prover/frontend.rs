@@ -1,5 +1,5 @@
-//! The kind-1 frontend in J13.2's order, from the committed slots to one bit claim per slot: Spartan;
-//! Next and the kind-1 boundary; the shift and load Routers; the M block; the store Router; RAM Twist with the region
+//! The Jolt frontend in J13.2's order, from the committed slots to one bit claim per slot: Spartan;
+//! Next and the Jolt boundary; the shift and load Routers; the M block; the store Router; RAM Twist with the region
 //! and final-RAM terms; Trees A; DL-A; DL-B (with the M Router when P != 0); the register Twist (K = 128); Trees B;
 //! DL-C; Shout with its tree; Mosaic on G and the per-slot Mosaics. The caller ([`super::e2e`]) absorbs the statement,
 //! the precommitments and the trace commitment first, and runs the openings after.
@@ -13,7 +13,7 @@ use super::{ProverJ, VerifierJ};
 use crate::pcs::BitClaim;
 use crate::protocol::Result;
 
-/// The kind-1 prover: every stage, then Mosaic and the per-slot Mosaics; one bit claim per slot, in layout order.
+/// The Jolt prover: every stage, then Mosaic and the per-slot Mosaics; one bit claim per slot, in layout order.
 pub fn prove<P: ProverJ>(tr: &mut P, pub_: &PublicJ, wit: &WitnessJ) -> Result<Vec<BitClaim>> {
     let pool = prove_before_mosaic(tr, pub_, wit)?;
     let m = crate::measure::scope("frontend.mosaic", tr.narg_len());
@@ -57,7 +57,7 @@ pub fn prove_before_mosaic<P: ProverJ>(tr: &mut P, pub_: &PublicJ, wit: &Witness
     Ok(pool)
 }
 
-/// The kind-1 verifier, the mirror of [`prove`].
+/// The Jolt verifier, the mirror of [`prove`].
 pub fn verify<V: VerifierJ>(tr: &mut V, pub_: &PublicJ) -> Result<Vec<BitClaim>> {
     let mut pool = Pool::default();
     stage::spartan::verify(tr, pub_, &mut pool)?;

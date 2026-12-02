@@ -1,15 +1,15 @@
-//! Kind-1 proofs end to end through J1's seam (`crate::pcs::seam::prove_slots`, `verify_slots`),
+//! Jolt proofs end to end through J1's seam (`crate::pcs::seam::prove_slots`, `verify_slots`),
 //! generic over the backend: the instance (`magnetar/jolt/1` and the 32-byte statement digest, J13.1 item 1), the
 //! precommitments in layout order (program, trusted advice; each checked against the key and the statement first),
 //! the trace commitment, the frontend ([`super::frontend`]) and one opening per slot (J10.4).
 //!
 //! Before the transcript, prover and verifier check from their own inputs that the parameter set is admissible
-//! (`ProgramKey::check_proof`), that the public input's slots are the parameter set's (`SlotLayout::kind1`, with the
+//! (`ProgramKey::check_proof`), that the public input's slots are the parameter set's (`SlotLayout::for_program`, with the
 //! backend byte's check S9) and that the PCS key is the key of that layout. The verifier takes C_P from its program
 //! key and C_T's encoding from the statement's side, checked against the statement's digest by J4c's
 //! [`accept_trusted`].
 //!
-//! Kind 1 is not admitted ([`super::admitted`]): [`verify`] refuses it; tests use [`verify_unadmitted`].
+//! Jolt is not admitted ([`super::admitted`]): [`verify`] refuses it; tests use [`verify_unadmitted`].
 
 use super::advice::{accept_trusted, d_u_byte, trusted_digest, AdviceLayout, AdvicePublic};
 use super::circuit::CircuitsJ;
@@ -25,7 +25,7 @@ use crate::protocol::jt;
 use crate::statement_jolt::{program_key_digest, statement_digest, JoltParameterSet};
 use std::borrow::Cow;
 
-/// A kind-1 proof (the NARG string) of `pub_` under backend `B`, whose Jolt byte the parameter set must name (S9).
+/// A Jolt proof (the NARG string) of `pub_` under backend `B`, whose Jolt byte the parameter set must name (S9).
 /// `pre` are the slots committed before the proof (C_P from key generation in committed-program mode, C_T from its
 /// provider when the statement carries trusted advice), in any order; each must be the one the program key or the
 /// statement binds.
@@ -51,12 +51,12 @@ pub(crate) fn prove_owned_with_sizes<B: Pcs>(
 ) -> Result<(Vec<u8>, Sizes)> {
     crate::workers::install("prover::e2e::prove_owned", || {
         check_parameters(pub_)?;
-        let slots = SlotLayout::kind1::<B>(pub_.key, pub_.params, pub_.statement)?;
+        let slots = SlotLayout::for_program::<B>(pub_.key, pub_.params, pub_.statement)?;
         prove_on::<B>(key, pub_, wit, g, pre, &slots, Honest)
     })
 }
 
-/// The public verifier entry: refuses kind 1 until it is admitted.
+/// The public verifier entry: refuses Jolt until it is admitted.
 pub fn verify<B: Pcs>(key: &B::VerifierKey, pub_: &PublicJ, c_t: Option<&[u8]>, narg: &[u8]) -> Result<()> {
     if !super::admitted() {
         return Err("kind 1 is not admitted".into());
@@ -64,18 +64,18 @@ pub fn verify<B: Pcs>(key: &B::VerifierKey, pub_: &PublicJ, c_t: Option<&[u8]>, 
     verify_unadmitted::<B>(key, pub_, c_t, narg)
 }
 
-/// The kind-1 verifier without the admission check, for tests and the J5 gate. `c_t` is C_T's canonical encoding,
+/// The Jolt verifier without the admission check, for tests and the J5 gate. `c_t` is C_T's canonical encoding,
 /// given exactly when the statement carries C_T's digest (J13.1 item 2).
 /// Runs on the prover's rayon pool ([`crate::workers`]).
 pub fn verify_unadmitted<B: Pcs>(key: &B::VerifierKey, pub_: &PublicJ, c_t: Option<&[u8]>, narg: &[u8]) -> Result<()> {
     crate::workers::install("prover::e2e::verify_unadmitted", || {
         check_parameters(pub_)?;
-        let slots = SlotLayout::kind1::<B>(pub_.key, pub_.params, pub_.statement)?;
+        let slots = SlotLayout::for_program::<B>(pub_.key, pub_.params, pub_.statement)?;
         verify_on::<B>(key, pub_, c_t, narg, &slots)
     })
 }
 
-/// J13.1 item 1: the 32-byte statement digest of J4.3 over the parameter-set identity of J4.1 (kind 1, the parameter
+/// J13.1 item 1: the 32-byte statement digest of J4.3 over the parameter-set identity of J4.1 (Jolt, the parameter
 /// set, the circuit manifest, the PCS identity of the key's layout) and the program key digest of J4.2. Prover and
 /// verifier compute it from their own inputs.
 pub fn instance(pcs: &impl PcsKey, pub_: &PublicJ) -> Result<[u8; 32]> {
@@ -87,7 +87,7 @@ pub fn instance(pcs: &impl PcsKey, pub_: &PublicJ) -> Result<[u8; 32]> {
 
 /// The refusals of the program key and the parameter set, before anything is derived from them: the key's own ranges
 /// (J14.1), the per-proof ranges against the key (J14.2) and the M block's parameters against the key's operation set
-/// (ℓ, ℓ′ and the BitZ profile, J4.1 items 3-5). The slot layout's arithmetic (`SlotLayout::kind1`, `GLayout::kind1`)
+/// (ℓ, ℓ′ and the BitZ profile, J4.1 items 3-5). The slot layout's arithmetic (`SlotLayout::for_program`, `GLayout::new`)
 /// assumes them, so they come first: a key or parameter set outside them is a typed refusal, never a panic, and never
 /// a rejection after the transcript has started.
 fn check_parameters(pub_: &PublicJ) -> Result<()> {
@@ -286,7 +286,7 @@ impl Opening for Honest {
 }
 
 /// The prover on the parameter set's slots: the refusals before the transcript, the instance, then J1's seam with
-/// the kind-1 frontend as its PIOP: the precommitments absorbed in layout order, the trace committed (the first NARG
+/// the Jolt frontend as its PIOP: the precommitments absorbed in layout order, the trace committed (the first NARG
 /// message), the frontend's stages and per-slot Mosaics, one opening per slot. Returns the NARG and its parts' sizes.
 fn prove_on<B: Pcs>(
     key: &B::ProverKey,
@@ -320,9 +320,9 @@ fn prove_on<B: Pcs>(
         Some(words) => SlotInput::new(TRACE, Carriers::Borrowed(words.as_slice())),
     };
     let (narg, sizes, _) = prove_slots::<B>(key, ch, vec![input], pre, |p, preparations| {
-        let fail = |e| format!("kind-1 frontend prove: {e:?}");
+        let fail = |e| format!("guest frontend prove: {e:?}");
         let pool = super::frontend::prove_before_mosaic(p, pub_, wit).map_err(fail)?;
-        // Mosaic and the per-slot Mosaics, while the backends prepare their openings (as the kind-0 seam does).
+        // Mosaic and the per-slot Mosaics, while the backends prepare their openings.
         let m = crate::measure::scope("frontend.mosaic", Some(p.narg().len()));
         let claims = alongside(preparations, || super::stage::mosaic::prove_with_g(p, pub_, wit, &g, pool)).map_err(fail)?;
         m.end(Some(p.narg().len()));
@@ -347,7 +347,7 @@ fn piop_carriers<'a>(trace: Carriers<'a>, wit: &'a WitnessJ, slots: &SlotLayout)
 }
 
 /// The verifier on the parameter set's slots: the refusals before the transcript, its precommitments, the instance,
-/// then J1's seam with the kind-1 frontend's verifier; the backend's verifier consumes the NARG with exact EOF.
+/// then J1's seam with the Jolt frontend's verifier; the backend's verifier consumes the NARG with exact EOF.
 fn verify_on<B: Pcs>(key: &B::VerifierKey, pub_: &PublicJ, c_t: Option<&[u8]>, narg: &[u8], slots: &SlotLayout) -> Result<()> {
     check_before_transcript(key, pub_, slots)?;
     // The verifier checks the circuits it instantiates itself, never the caller's rows: `check_derived` compares
@@ -356,7 +356,7 @@ fn verify_on<B: Pcs>(key: &B::VerifierKey, pub_: &PublicJ, c_t: Option<&[u8]>, n
     let pub_ = &PublicJ { circuits: &circuits, ..*pub_ };
     let pre = precommitments::<B>(key, pub_, c_t)?;
     let ch = jt::jolt_verifier(&instance(key, pub_)?, narg);
-    verify_slots::<B>(key, ch, pre, |v| Ok(super::frontend::verify(v, pub_).map_err(|e| format!("kind-1 frontend verify: {e:?}"))?))?;
+    verify_slots::<B>(key, ch, pre, |v| Ok(super::frontend::verify(v, pub_).map_err(|e| format!("guest frontend verify: {e:?}"))?))?;
     Ok(())
 }
 
@@ -421,7 +421,7 @@ mod tests {
         let d_u = d_u_byte(parts.statement.d_u);
         parts.advice = AdvicePublic::new(&parts.key.config, parts.params.l_ram, d_u, true).unwrap();
         parts.advice_w.trusted = trusted.to_vec();
-        parts.slots = SlotLayout::kind1::<B>(&parts.key, &parts.params, &parts.statement).unwrap();
+        parts.slots = SlotLayout::for_program::<B>(&parts.key, &parts.params, &parts.statement).unwrap();
         parts.slots_w.trusted = Some(carriers);
     }
 
@@ -499,13 +499,13 @@ mod tests {
     }
 
     /// I1-13 on the external guest program `fibonacci` (full mode, the trace slot alone) under `B`: the instance, the trace commitment,
-    /// the kind-1 frontend and the opening through J1's seam; the honest NARG verifies with exact EOF. Rejected: a NARG
+    /// the Jolt frontend and the opening through J1's seam; the honest NARG verifies with exact EOF. Rejected: a NARG
     /// with a byte more or less, a flipped byte in each part, an opening of a commitment to another trace or at another
     /// point (refused by the prover, or rejected by the verifier), another proof's opening spliced in (always the
     /// verifier's), another statement, program key, circuit manifest, L or ℓ (the instance binds them all). Refused
     /// before the transcript, each by its own check: n below N_MIN (S1), a precommitment or a C_T the parameter set has
     /// no slot for, slots or a PCS key of another layout, a parameter set that names another backend byte (S9), and
-    /// kind 1 before admission.
+    /// Jolt before admission.
     fn fibonacci_trace_slot<B: Pcs>() {
         let (elf, config, fixture) = corpus_guest("fibonacci");
         let backend = Backend::of(B::ID).expect("a backend with a Jolt byte");
@@ -569,7 +569,7 @@ mod tests {
         let (_, larger_vk) = keys::<B>(&larger, &env);
         refused("a PCS key of another layout", verify_unadmitted::<B>(&larger_vk, &public, None, &narg), OTHER_KEY);
 
-        // A parameter set that names another backend byte (S9), and kind 1 before admission.
+        // A parameter set that names another backend byte (S9), and Jolt before admission.
         let other_byte = if backend == Backend::Akita { Backend::Whir } else { Backend::Akita };
         let other_params = ProofParams { backend: other_byte, ..parts.params };
         let other = PublicJ { params: &other_params, ..parts.public() };
@@ -760,7 +760,7 @@ mod tests {
         (narg, digest)
     }
 
-    /// Per-role WHIR rates leave a trace-only proof unchanged at the real entry points: fibonacci's kind-1 full-mode
+    /// Per-role WHIR rates leave a trace-only proof unchanged at the real entry points: fibonacci's Jolt full-mode
     /// proof (the trace slot alone) under the per-role set has rate 1/4's statement digest and is its NARG
     /// string byte for byte. Each configuration verifies the same bytes against its own derived key.
     #[cfg(feature = "pcs-whir")]
@@ -826,14 +826,14 @@ mod tests {
     }
 
     /// A program key outside its own ranges is a typed refusal before anything is derived from it: w_f = 33 (above
-    /// W_F_MAX; D.pc_hi would be 32 bits wide, which `GLayout::kind1` asserts against) is refused as Π2 by both
+    /// W_F_MAX; D.pc_hi would be 32 bits wide, which `GLayout::new` asserts against) is refused as Π2 by both
     /// entries, not a panic in the slot layout; an ℓ the key's operation set does not admit is refused before the
     /// transcript, not by the M stage after Spartan. Needs no external guest: the refusals precede every proof byte.
     #[cfg(feature = "pcs-whir")]
     #[test]
     fn parameters_are_refused_before_the_slot_layout() {
         type W = crate::pcs::hash::DefaultHash;
-        let mut parts = Parts::from_rv64imac(crate::testkit::fixture(10, 1));
+        let mut parts = Parts::stage_fixture(10);
         parts.params.backend = Backend::Whir;
         parts.key.mode = crate::prover::params::ProgramMode::Full;
         parts.key.program_commitment = None;

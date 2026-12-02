@@ -7,8 +7,7 @@ binary-field CPU circuit, its reductions, Mosaic batching and the hand-off to th
 The execution argument is the Magnetar paper's Construction 3; the PCS sits behind one seam (4.3) with three
 backends: binary WHIR (the default), Akita's binary-source opening (LaBinius) and flock.
 
-The specification has these parts; where a part amends a section of this file, it takes precedence, and the values
-below describe the historical raw RV64IMAC protocol. The implemented prover uses the [Jolt profile](jolt.md) for guest ELFs.
+The prover accepts Jolt guest ELFs. The [guest protocol](jolt.md) defines their execution rules and [stage order](jolt/J13-fs.md). The base reductions below give the derivations it uses. Raw-image parameters are historical reference values.
 - **this file:** the CPU circuit with its *virtual-defined* words (nine derived words have a `dag.json` definition, no
   R1CS row, and are proved by a definition layer, 5.10; the one committed bit `we`), the reductions, Mosaic, and the
   PCS seam, where Mosaic's batched claim G̃(r_G) = v_G is itself the PCS statement (7.3);
@@ -25,12 +24,12 @@ below describe the historical raw RV64IMAC protocol. The implemented prover uses
   and register addresses have 6 bits (a 64-cell register file, x32..x63 for the sequences): 232 committed bits per
   cycle. The parameter set carries the A mode, both values admitted: 1 = RV64IMAC, 0 = RV64IMC (every A word illegal).
   The public memory holds at most 2^13 words;
-- **[Jolt compatibility](jolt.md):** kind 1, Jolt ELFs: Jolt's guest execution environment, advice, traps and
+- **[Jolt compatibility](jolt.md):** Jolt, Jolt ELFs: Jolt's guest execution environment, advice, traps and
   inlines, committed program and trusted-advice slots, and the PCS backends per slot.
 
 - **CPU circuit.** `tools/protocol/cpu` generates the RV64IMAC circuit (generator version `magnetar-rv64imac-cpu-proto`,
   [RV64IMAC](rv64imac.md) C3), and it is emitted under `artifacts/protocol/cpu/ram<L>/`. The manifest pins the
-  generator and its imported modules. Kind 1's circuit is generated per instance (J9 of [Jolt compatibility](jolt.md)).
+  generator and its imported modules. Jolt's circuit is generated per instance (J9 of [Jolt compatibility](jolt.md)).
 - **EEI and refinement argument.** See [eei.md](eei.md).
 - **Fiat–Shamir ledger.** See [fiat-shamir.md](fiat-shamir.md).
 
@@ -67,7 +66,7 @@ below describe the historical raw RV64IMAC protocol. The implemented prover uses
     claim under WHIR or flock** (about 2^64 generic quantum work per site), zero knowledge, recursion, production
     admission.
 - **Exclusions.** No fallback with a lower target, no QROM, hiding, recursion, weakened validation or unpriced preprocessing.
-- **ISA scope.** RV64IMAC with IALIGN = 16: RV64I, M, C (Zca) and A (Zaamo, Zalrsc). Both A modes are part of the protocol: A mode 1 proves RV64A with Sail's 8-byte reservation granule, A mode 0 proves RV64IMC images ([RV64IMAC](rv64imac.md) C1, C8, C10). Every other extension (F, D, Zicsr, Zifencei's FENCE.I, Zabha, Zacas, custom opcodes) is excluded; its words are illegal (cause 2). Kind 1 adds Jolt's inline and virtual instructions and its trap and CSR templates ([Jolt compatibility](jolt.md)).
+- **ISA scope.** RV64IMAC with IALIGN = 16: RV64I, M, C (Zca) and A (Zaamo, Zalrsc). Both A modes are part of the protocol: A mode 1 proves RV64A with Sail's 8-byte reservation granule, A mode 0 proves RV64IMC images ([RV64IMAC](rv64imac.md) C1, C8, C10). Every other extension (F, D, Zicsr, Zifencei's FENCE.I, Zabha, Zacas, custom opcodes) is excluded; its words are illegal (cause 2). Jolt adds Jolt's inline and virtual instructions and its trap and CSR templates ([Jolt compatibility](jolt.md)).
 
 ## 2. Notation and parameters
 
@@ -85,7 +84,7 @@ below describe the historical raw RV64IMAC protocol. The implemented prover uses
   - R2 is over F2: 81 rows, padded to 2^7.
   - R128 is over K: 22 rows, padded to 2^5.
   - Their matrices are `matrices.json`, re-indexed by `layout.json` `column_to_z`.
-- **Parameter set identity.** It is the tuple (spec version, n, L, ℓ, ℓ′, circuit manifest digest, PCS protocol identity, PCS geometry identity, PCS setup identity), with the A mode ([RV64IMAC](rv64imac.md) C8) and BitZ's profile, r₁ and method ([BitZ](bitz.md)) (`statement::ParameterSet::identity`); the RV64IMAC protocol's spec version is `magnetar/rv64imac`; under the Jolt-compatible parameter set (J4.1 of [Jolt compatibility](jolt.md)) kind 1 uses the spec version `magnetar/jolt` and the backend byte. Under Akita, the PCS geometry identity names the carriers N = 2^(n_G − 7) of 128 bits (2^(n+1) without the M table, up to 2^(n+2) with it: "Admitted sizes" above), the opened word width 1 and logical length 2^n_G, the column count C and the geometry label `wide-c-v1`, one polynomial, the field profile, the catalog shape `binary-claim`, and the pinned catalog row and root grinding plan for N.
+- **Parameter set identity.** It is the tuple (spec version, n, L, ℓ, ℓ′, circuit manifest digest, PCS protocol identity, PCS geometry identity, PCS setup identity), with the A mode ([RV64IMAC](rv64imac.md) C8) and BitZ's profile, r₁ and method ([BitZ](bitz.md)) (`statement::ParameterSet::identity`); the RV64IMAC protocol's spec version is `magnetar/rv64imac`; under the Jolt-compatible parameter set (J4.1 of [Jolt compatibility](jolt.md)) Jolt uses the spec version `magnetar/jolt` and the backend byte. Under Akita, the PCS geometry identity names the carriers N = 2^(n_G − 7) of 128 bits (2^(n+1) without the M table, up to 2^(n+2) with it: "Admitted sizes" above), the opened word width 1 and logical length 2^n_G, the column count C and the geometry label `wide-c-v1`, one polynomial, the field profile, the catalog shape `binary-claim`, and the pinned catalog row and root grinding plan for N.
 
 ## 3. Execution and witness
 
@@ -318,7 +317,7 @@ with h ∈ {0,1}^3, x ∈ {0,1}^6 and E_{a′}(t) = Π_{k<3}(1 + a′_k + offset
 
 ### 5.8 Shout (micro-ROM)
 
-- **Table.** ROM(k, f) has rows k ∈ {0,1}^16, row k the code-table row at byte PC k ([RV64IMAC](rv64imac.md) C2), built from the image and the A mode. Kind 1's code table has 2^w_f rows (J9 of [Jolt compatibility](jolt.md)).
+- **Table.** ROM(k, f) has rows k ∈ {0,1}^16, row k the code-table row at byte PC k ([RV64IMAC](rv64imac.md) C2), built from the image and the A mode. Jolt's code table has 2^w_f rows (J9 of [Jolt compatibility](jolt.md)).
   - **W bits.** The 212 W bits are the `rom-schema.json` `rom_w_fields` in order, each field low bit first ([RV64IMAC](rv64imac.md) C3).
   - **ROM blocks.** The W bits form four unpadded column groups, which are the z blocks virtual.rom0/1/2/3 in the same order:
     - rom0, f ∈ {0,1}^7: W bits 0..127 (live, strap, scause, ebreak, last, ra1, ra2, wd, use_imm, sub, sgn, jump, jalr, br_eq, br_lt, br_inv, mem, store, m1, m2, m3, mode, imm, pc4[0..12]);
@@ -388,7 +387,7 @@ Every stage consumes only claims produced earlier. Every claim is absorbed befor
 
 #### 5.9.1 Shared cycle rounds for raw RV64IMAC
 
-An optional raw RV64IMAC schedule, for every operation set, shortens the stage chain. It uses
+For historical comparison, the retired raw-image prover used the following shorter schedule. It uses
 `magnetar/rv64imac/shared-cycles` as the spec version in the parameter-set digest, so a proof under one schedule never
 verifies under the other. The verifier selects the schedule. It changes three places; every other stage, the commitment
 layout, the execution statement and the boundary conditions are as in 5.9.
@@ -742,7 +741,7 @@ Under the hash backends (binary WHIR, flock) the same claim is opened by the bac
 Transcript: jolt-transcript Keccak full-prefix Fiat–Shamir. The PCS opening uses the same transcript.
 
 **Absorbed in order:**
-1. the domain separator `magnetar/rv64imac/1` (under the Jolt-compatible parameter set, kind 1: `magnetar/jolt/1`, J13 of [Jolt compatibility](jolt.md));
+1. the domain separator `magnetar/rv64imac/1` (under the Jolt-compatible parameter set, Jolt: `magnetar/jolt/1`, J13 of [Jolt compatibility](jolt.md));
 2. the parameter set identity (32-byte digest, with the spec version `magnetar/rv64imac` and the A mode, [RV64IMAC](rv64imac.md) C8);
 3. the program image digest;
 4. the public initial memory digest;

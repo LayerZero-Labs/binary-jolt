@@ -18,11 +18,10 @@ order: precommitments first, then the per-proof commitments (`pcs/mod.rs`, "Slot
 
 | Order | Slot (`SlotId`) | Role | Lifetime | Present iff | Polynomial | Size (bits) | Committed by | The verifier has it from |
 |---|---|---|---|---|---|---|---|---|
-| 1 | 2 | Program | Preprocessed | kind 1, program mode 1 (J9.3) | Prog (J9.3) | 2^n_P | key generation, once per program and slot-local commitment parameters (J10.3's I_S: backend, row, profile; WHIR's default and per-role sets commit it at different profiles, and a C_P of the uniform rate-1/16 set serves the per-role set) | the program key (J4) |
-| 2 | 1 | TrustedAdvice | Trusted | kind 1 and the statement carries C_T (J7.3: optional, as Jolt; only if s_T > 0) | the trusted-advice bits T (J7.3) | 2^n_T, n_T = ⌈log2(8·s_T)⌉ | the advice provider, before proving, under the same backend, at the row and profile the parameter set opens it at (J10.3) | the statement (its digest; J4, J7) |
+| 1 | 2 | Program | Preprocessed | program mode 1 (J9.3) | Prog (J9.3) | 2^n_P | key generation, once per program and slot-local commitment parameters (J10.3's I_S: backend, row, profile; WHIR's default and per-role sets commit it at different profiles, and a C_P of the uniform rate-1/16 set serves the per-role set) | the program key (J4) |
+| 2 | 1 | TrustedAdvice | Trusted | the statement carries C_T (J7.3: optional, as Jolt; only if s_T > 0) | the trusted-advice bits T (J7.3) | 2^n_T, n_T = ⌈log2(8·s_T)⌉ | the advice provider, before proving, under the same backend, at the row and profile the parameter set opens it at (J10.3) | the statement (its digest; J4, J7) |
 | 3 | 0 (`TRACE`) | Trace | Proof | always | G (J10.2), packed as P (README 4.3) | 2^n_G | the prover, first NARG message | the NARG |
 
-- **Kind 0** has exactly the RV64IMAC protocol's layout: the trace slot alone.
 - **Untrusted advice** is not a slot: it is the component U of G at the declared length (A's J7; J10.2).
 - **Precompile witnesses** (later, J12.5): G components in the spare region, budgeted in J10.2; a slot of their own
   only if a later spec version decides it, when G's budget overflows (J12.5 H3).
@@ -35,18 +34,16 @@ order: precommitments first, then the per-proof commitments (`pcs/mod.rs`, "Slot
 
 ## J10.2 G's components and per-program budget (Pc 16 + w_hi, 16 + 8 at w_pc 21..24; U, M tables)
 
-**Components of G (kind 1).** Per cycle, the RV64IMAC protocol's nine components with the PC split of J9.1: D.rest0 (64), Inc_reg
+**Components of G (Jolt).** Per cycle, the RV64IMAC protocol's nine components with the PC split of J9.1: D.rest0 (64), Inc_reg
 (64), Inc_ram (64), D.pc (16), D.rest1 (16), **D.pc_hi (w_hi)**, D.cause (4), D.rest2 (2), D.halt (1), D.rest3 (1):
 232 + w_hi bits per cycle (J9.1: 233 at w_pc = 17, 234 at 18, 236 at 19..20, 240 at 21..24, 248 at 25..30). Then
 the M components (416 bits per M-table row, 2^ℓ rows, M4) and design C's P.T (32 bits per pair-table slot,
 2^ℓ′ slots, M16) as in the RV64IMAC protocol; **U** (untrusted advice: 2^(d+3) bits at the declared length 2^d bytes, J7.2;
-absent when d_U = none). **Kind 1 has no PI** (J6.5: no private input
-window; the RV64IMAC protocol's 2^10-bit PI stays in kind 0's layout). A's and C's sections add no other committed
+absent when d_U = none). J6.5 places untrusted advice in U. A's and C's sections add no other committed
 bit (J3.4: the wider register addresses, acc_ld, acc_st, the new modes and the helper rows are ROM fields or
 virtual-defined columns).
 
-**Placement (M12's rule).** Sizes descending; ties CPU (in the order above), M (M12's order), P.T, U
-(kind 0: PI last). Each component sits at the next base that is a multiple of its size; G is zero elsewhere. Every
+**Placement (M12's rule).** Sizes descending; ties CPU (in the order above), M (M12's order), P.T, U. Each component sits at the next base that is a multiple of its size; G is zero elsewhere. Every
 component size is a power of two, and a descending list of powers of two packs without gaps, so the used length is
 the sum of the sizes. **n_G = ⌈log2(used length)⌉**, N = 2^(n_G − 7) carriers, and Mosaic's
 rounds are n_G (7 low + n_G − 7 high, README 7.2).
@@ -130,14 +127,13 @@ Preprocessed) and TrustedAdvice (lifetime Trusted), under the certified rate-1/1
   ```
   Known answer, over today's `protocol_identity()` (`dbe34005…`):
   `af259b23a7c837f9ee43b1b9eca840294bb57c6e6b729b006cdbc476de82417d` (pinned by `per_role_rates_follow_the_role`,
-  recomputed by `ledger_jolt.py`). A layout with no precommitted slot (the trace alone: kind 0, or a full-program
-  kind-1 layout without trusted advice) binds today's `protocol_identity()`, so its statement digest and its proofs
+  recomputed by `ledger_jolt.py`). A layout with no precommitted slot (the trace alone: a full-program layout without trusted advice) binds today's `protocol_identity()`, so its statement digest and its proofs
   are the default set's, byte for byte.
 - **Precommitments.** A precommitment names its rate in its header (the rate byte R of `[0x58, role, L, R]`) and its
   profile in its precommitment domain I_S, so a C_P or C_T made under the default rate-1/4 set does not decode under
   R, and one made under R does not decode under the default: a deployment that opts into R makes its program keys
   and trusted-advice commitments under R. One made under the uniform rate-1/16 set is already R's (same header and
-  I_S) and decodes unchanged. Before the transcript exists, the kind-1 prover
+  I_S) and decodes unchanged. Before the transcript exists, the Jolt prover
   (`prover::e2e::prove_on`) checks each precommitment against the key (`Pcs::check_precommitment`; WHIR decodes
   it again under the key and checks that the prover data's OOD answer and Merkle tree are the commitment's); the seam
   checks again, before its first precommitment absorb, for other callers. A prover holding a C_P or C_T that the
@@ -174,8 +170,7 @@ digest:
   `31c37c538b14c4fdaecb53ad467bd869962081b112ff44fba679de4d5db74399`, which the rate-1/4 parameter set's identity reproduces
   (`identity_is_j10_3s_layout_geometry`, `pcs/hash/whir/tests.rs`);
 - **setup**: the backend's setup digest (Akita: the registered seed's digest).
-Kind 0's layout is the trace slot alone, so kind 0's geometry digest is this formula on one slot, except under Akita.
-An Akita layout of one slot (kind 0; kind 1 with neither C_P nor C_T) keeps its row's `geometry_identity(log, pin)` as
+An Akita layout of one slot (with neither C_P nor C_T) keeps its row's `geometry_identity(log, pin)` as
 the geometry: the bytes the RV64IMAC protocol's PCS identity has, since one `Akita::identity` serves both. Two or more
 slots use the formula. The parameter-set identity still separates the protocols (spec version, backend byte), and the
 one-slot digest binds the same row, so nothing loses binding. WHIR uses the formula on every layout, one slot
@@ -360,7 +355,7 @@ layout's openings, without the frontend (`ledger-jolt.json` `whir_R`; `gen-jolt-
 Every site is at most 2^-128 per query and every run at most 2^-129; the weakest run is the trace row's. Each opening
 starts with a prover message, so no squeeze run spans two slots and a layout's runs are its rows' runs.
 
-**Akita: no new row and no new SIS instance.** Every slot of an admitted kind-1 parameter set opens on a row of
+**Akita: no new row and no new SIS instance.** Every slot of an admitted Jolt parameter set opens on a row of
 2^18 … 2^32 carriers that the certified-row table above already certifies: the program slot has 2^(n_P − 7)
 carriers for its logical n_P (2^22 at n_P = 29; larger than 2^(w_f+1) when the image block dominates, J9.3), raised to 2^18 when
 smaller; the trusted-advice slot has 2^(n_T − 7) carriers raised to 2^18 (e.g. n_T = 22: 2^15 → 2^18; n_T = 26: 2^19); the
@@ -379,7 +374,7 @@ opening (not admitted yet) would approach the one-slot proof size.
 
 ## J10.6 Tests (implementation obligations)
 
-- Layouts: the slot list, ids, order and log_carriers for kind 0 and kind 1 (every combination of program mode,
+- Layouts: the slot list, ids, order and log_carriers for every guest layout (every combination of program mode,
   cap_T and the statement's C_T presence flag: with s_T > 0, a statement without C_T has no trusted-advice slot and
   one with C_T has it, and the two geometry digests differ); the geometry digest changes with each
   field; a proof verified under a parameter set with another layout,
@@ -419,7 +414,7 @@ opening (not admitted yet) would approach the one-slot proof size.
     from its absorbed bytes, never from a caller's typed value
     (`per_role_endpoints_refuse_another_sets_key_and_ignore_a_typed_ood_point`);
   - [G] alone: the identity at 2^15 … 2^32 and the NARG byte-identical to the rate-1/4 parameter set's, each
-    verifying under the other (`per_role_trace_alone_is_rate_quarter_byte_for_byte`); at the kind-1 entry points, the
+    verifying under the other (`per_role_trace_alone_is_rate_quarter_byte_for_byte`); at the Jolt entry points, the
     statement digest and the NARG equal the rate-1/4 set's (`i1_fibonacci_trace_slot_per_role_is_rate_quarter`);
   - the sites: [P 2^15, T 2^15, G 2^28] has 94, the rate-1/16 precommitted rows and the rate-1/4 trace row, and [G]
     48 (`per_role_sites_are_the_two_rates_rows`), the counts `ledger_jolt.py` checks; the live table equals the
@@ -432,7 +427,7 @@ opening (not admitted yet) would approach the one-slot proof size.
     digests for [G] and [P, T, G] and the C_P and C_T encodings (`per_role_known_answer_transcripts`);
   - end to end, with the per-role set selected explicitly: a committed program ([P, G], the in-tree program;
     `i1_02_long_program_committed_under_whir_per_role`); a small committed program whose slot falls below c_min = 15,
-    committed on the 2^15 row at rate byte 4 (`i1_02_small_program_committed_under_whir_per_role`); a real kind-1
+    committed on the 2^15 row at rate byte 4 (`i1_02_small_program_committed_under_whir_per_role`); a real Jolt
     [P, T, G] statement whose PCS identity carries protocol_R, with C_P's and C_T's headers at rate byte 4 and its
     statement digest and NARG pinned (`i1_02_per_role_mixed_statement_known_answer`), whose recorded transcript has
     exactly the absorbs [`magnetar-pcs/precommitment` ‖ 2, C_P, `magnetar-pcs/precommitment` ‖ 1, C_T] before the
@@ -442,7 +437,7 @@ opening (not admitted yet) would approach the one-slot proof size.
     `i1_fibonacci_with_trusted_advice_under_whir_per_role`, an explicit run that needs the guest). The default
     backend's end-to-end tests run the build's WHIR set: the rate-1/4 set without the feature `whir-per-role`, the
     per-role set with it (the default [T, G] test then commits T at rate 1/16);
-  - [G]'s transcript prefix at the kind-1 entry points under both the rate-1/4 and the per-role set: no public absorb
+  - [G]'s transcript prefix at the Jolt entry points under both the rate-1/4 and the per-role set: no public absorb
     before the openings, G's header `[0x57, 0, L_G, 2]`, G's ring-switch message (9·(530 + 8·(L_G + 65)) bytes) as the
     first opening message, the one hint checked against G's commitment message on both sides; the statement digest,
     the NARG through the first opening message and the first opening draw pinned, and equal (with the whole NARG)

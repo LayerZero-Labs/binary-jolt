@@ -1,9 +1,9 @@
-//! One row of the kind-1 code table: the values of its W fields and Router selectors
-//! (specs/binary-jolt/jolt/J9-program.md J9.1). The W fields' order and widths have one source, J4k's kind-1
+//! One row of the Jolt code table: the values of its W fields and Router selectors
+//! (specs/binary-jolt/jolt/J9-program.md J9.1). The W fields' order and widths have one source, J4k's Jolt
 //! `rom-schema` (the block manifest, normative by J4.4); J4b1 packs rows from it and tests the constants below
 //! against it.
 
-/// Single-bit W fields of kind 1, packed in [`RowJ::flags`] (bit positions are this crate's, not W positions).
+/// Single-bit W fields of Jolt, packed in [`RowJ::flags`] (bit positions are this crate's, not W positions).
 pub mod kflag {
     pub const LIVE: u32 = 1 << 0;
     pub const STRAP: u32 = 1 << 1;
@@ -32,7 +32,7 @@ pub mod kflag {
     pub const HALT_OK: u32 = 1 << 20;
 }
 
-/// Result modes of kind 1, bit index in `mode`: the RV64IMAC protocol's twelve (`crate::rom::mode`), then C's two (J11.4).
+/// Result modes of Jolt, bit index in `mode`: the RV64IMAC protocol's twelve (`crate::rom::mode`), then C's two (J11.4).
 pub mod kmode {
     pub use crate::rom::mode::{
         ADD, ADDW, AND, IMM, LINK, LOAD, LT, OR, SHIFT, SHIFTW, TARGET, XOR,
@@ -44,16 +44,16 @@ pub mod kmode {
     pub const COUNT: u32 = 14;
 }
 
-/// Universal shift Router kinds of kind 1 (J11.4 item 2): the RV64IMAC protocol's 0..5, then ROTR and ROTRW/REV8W. Kind 0 keeps
+/// Universal shift Router kinds of Jolt (J11.4 item 2): the RV64IMAC protocol's 0..5, then ROTR and ROTRW/REV8W. The historical RV64IMAC protocol keeps
 /// kinds 6 and 7 at zero (pinned in the spec).
 pub mod kshift {
     pub const ROTR: u8 = 6;
     pub const ROTRW: u8 = 7;
 }
 
-/// The kind-1 W fields (J9.1 "Kind-1 W vector", normative order: each field low bit first, in this order). The
+/// The Jolt W fields (J9.1 "Jolt W vector", normative order: each field low bit first, in this order). The
 /// widths of `pc4` and `target` are w_pc + 1; every other width is fixed. TODO(J9.1, J4k W1): test this order and
-/// these widths against J4k's kind-1 `rom-schema` (the block manifest, normative by J4.4) when it lands.
+/// these widths against J4k's Jolt `rom-schema` (the block manifest, normative by J4.4) when it lands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum WFieldJ {
     Live,
@@ -88,7 +88,7 @@ pub enum WFieldJ {
     Mop,
 }
 
-/// The kind-1 W fields in J9.1's order with their schema names; `None` widths are w_pc + 1 (`pc4`, `target`).
+/// The Jolt W fields in J9.1's order with their schema names; `None` widths are w_pc + 1 (`pc4`, `target`).
 pub const W_FIELDS_J: [(WFieldJ, &str, Option<u32>); 30] = [
     (WFieldJ::Live, "live", Some(1)),
     (WFieldJ::Strap, "strap", Some(1)),
@@ -132,7 +132,7 @@ pub const ROM0_BITS: u32 = 128;
 /// 128..W − 16, then zero columns.
 pub const ROM1_COLUMNS: u32 = 64;
 
-/// The kind-1 W width: 124 + 2(w_pc + 1) + 16 (186 at w_pc = 22).
+/// The Jolt W width: 124 + 2(w_pc + 1) + 16 (186 at w_pc = 22).
 pub const fn w_width(w_pc: u32) -> u32 {
     124 + 2 * (w_pc + 1) + MOP_BITS
 }
@@ -154,7 +154,7 @@ pub fn field_width(width: Option<u32>, w_pc: u32) -> u32 {
     width.unwrap_or(w_pc + 1)
 }
 
-/// One row of the kind-1 code table: its W fields and its Router selectors.
+/// One row of the Jolt code table: its W fields and its Router selectors.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct RowJ {
     /// [`kflag`] bits.
@@ -229,7 +229,7 @@ impl RowJ {
         })
     }
 
-    /// The kind-1 W vector at w_pc (J9.1's order, each field low bit first), zero-padded to 256 bits.
+    /// The Jolt W vector at w_pc (J9.1's order, each field low bit first), zero-padded to 256 bits.
     pub fn w_bits(&self, w_pc: u32) -> [u64; 4] {
         debug_assert!(self.fits(w_pc), "a W field exceeds its width");
         let mut out = [0u64; 4];

@@ -1,5 +1,5 @@
-//! J4x: the kind-1 executor (`prover::exec`) against J2's `jolt_eei::machine::Machine` (plan §4.3): on random RV64IM
-//! programs and on inline calls (J4d's templates in the pool), J2 steps once per kind-1 instruction boundary and the
+//! J4x: the Jolt executor (`prover::exec`) against J2's `jolt_eei::machine::Machine` (plan §4.3): on random RV64IM
+//! programs and on inline calls (J4d's templates in the pool), J2 steps once per Jolt instruction boundary and the
 //! PC, the guest registers and J2's `TraceDigest` must agree at every boundary; the run halts where the tracer does
 //! and pads with the stall. Unsatisfiable runs stop with the constraint that refutes them, against J2's `Fault`
 //! class (or, for J5.5's by-design cases and J5.6's normalizations, where J2 runs on).
@@ -17,7 +17,7 @@ use binary_jolt::prover::RAM_START;
 
 use binary_jolt::prover::testkit::honest::gen::*;
 
-/// J2's trace digest without J2F's vr40 term (Jolt's instruction temporary, which kind 1 does not have: its N8 sites
+/// J2's trace digest without J2F's vr40 term (Jolt's instruction temporary, which Jolt does not have: its N8 sites
 /// are non-live), rebuilt from J2's own per-step effects (review m5): after each step the new PC; x1..x39 (x32, x33
 /// the reservations, x34..x39 the CSRs) that changed; J2's store journal (`Machine::stores`: the doublewords the step
 /// changed, ascending, as a load sees them; exactly the digest's MEMORY terms); the tape's appended bytes and read
@@ -67,7 +67,7 @@ impl J2View {
     }
 }
 
-/// Runs a program on the kind-1 executor (with the honest host and the advice tape) and on J2 in lockstep, comparing
+/// Runs a program on the Jolt executor (with the honest host and the advice tape) and on J2 in lockstep, comparing
 /// at every boundary. Returns the run.
 fn lockstep(words: Vec<u32>, t: usize, device: Device, tape: Vec<u8>, j2_inlines: bool) -> RunJ {
     let parcels = words.iter().flat_map(|&w| [w as u16, (w >> 16) as u16]).collect();
@@ -142,7 +142,7 @@ fn random_programs_match_j2_at_every_boundary() {
 #[test]
 fn inline_calls_match_j2() {
     // SHA256, SHA256_INIT, KECCAK256, KECCAK256_ABSORB_PERMUTE (block at x11), BLAKE2 and BLAKE3 (no advice), as
-    // J2's native semantics runs them; the kind-1 run executes J4d's templates in the pool.
+    // J2's native semantics runs them; the Jolt run executes J4d's templates in the pool.
     let word = |f3: u32, f7: u32| 0x0b | 12 << 7 | f3 << 12 | 10 << 15 | 11 << 20 | f7 << 25;
     let mut rng = TestRng(0x4a79);
     for call in [word(0, 0), word(1, 0), word(0, 1), word(1, 1), word(0, 2), word(0, 3), word(1, 3)] {
@@ -154,9 +154,9 @@ fn inline_calls_match_j2() {
 
 // ---- Unsatisfiable runs ---------------------------------------------------------------------------------------
 
-/// The kind-1 verdict of a program and J2's (a fault, or `None` if J2 halts).
-/// The kind-1 verdict of a program and J2's (a fault, or `None` if J2 halts), and whether J2 executes the instruction
-/// kind 1 stops at. Where J2 faults, it faults at that instruction (the place of the refusal, not only its class).
+/// The Jolt verdict of a program and J2's (a fault, or `None` if J2 halts).
+/// The Jolt verdict of a program and J2's (a fault, or `None` if J2 halts), and whether J2 executes the instruction
+/// Jolt stops at. Where J2 faults, it faults at that instruction (the place of the refusal, not only its class).
 fn verdicts(body: &[u32], t: usize, device: Device) -> (Unsat, Option<Fault>) {
     let provs = providers();
     let words = program(body);
@@ -208,7 +208,7 @@ fn layout_of(body_len: usize) -> binary_jolt::jolt_eei::layout::Layout {
 
 #[test]
 fn unsatisfiable_runs_stop_at_the_refuting_constraint() {
-    // A misaligned load: J2 faults (Misaligned), kind 1 is unsatisfiable (no trap).
+    // A misaligned load: J2 faults (Misaligned), Jolt is unsatisfiable (no trap).
     let (k1, j2) = verdicts(&[i(0x03, 3, 7, 6, 4)], 1 << 10, Device::default());
     assert!(matches!(k1, Unsat::Misaligned { .. }), "{k1:?}");
     assert!(matches!(j2, Some(Fault::Misaligned { .. })), "{j2:?}");

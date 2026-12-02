@@ -955,6 +955,7 @@ fn grouped_sites_of_plan(g: &GroupedGeometry) -> Result<Vec<Site>> {
 
 #[cfg(test)]
 mod tests {
+    use crate::pcs::seam;
     use super::*;
     use crate::pcs::conformance::{self, Keys};
     use crate::pcs::Precommitment;

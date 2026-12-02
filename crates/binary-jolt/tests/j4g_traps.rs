@@ -551,7 +551,7 @@ fn sc_after_lr_and_intervening_sc_as_j2() {
 }
 
 /// LR and SC below `RAM_START` fail on their second row, the SINK assertion GEU(rs1, RAM_START) (J8.3, J12.2), not
-/// on a memory row: in kind 1 a load below `RAM_START` may be a legal read of the I/O region (J6.3), which this
+/// on a memory row: in Jolt a load below `RAM_START` may be a legal read of the I/O region (J6.3), which this
 /// harness's memory model does not have, so the assertion is checked by itself here.
 #[test]
 fn lr_sc_range_check_is_the_sink_row() {

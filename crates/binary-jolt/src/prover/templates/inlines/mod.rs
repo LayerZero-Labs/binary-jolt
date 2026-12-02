@@ -1,4 +1,4 @@
-//! Jolt's inlines in kind 1 (specs/binary-jolt/jolt/J11-inlines.md): the 27 kinds Jolt's in-tree crates
+//! Jolt's inlines in Jolt (specs/binary-jolt/jolt/J11-inlines.md): the 27 kinds Jolt's in-tree crates
 //! register at pin 44a878f0, each a **template** of C rows built from Jolt's own materialized row sequence by the
 //! translation R of J11.3 (R1 resets dropped, R2 zero reads, R3 the LW group, τ of table T1, R4 the strict blocks and
 //! the GLV pinning check, R5 the guard loads), then instantiated per call site with the site's rs1, rs2, rs3 (J11.2).
@@ -11,7 +11,7 @@
 //!
 //! Files: [`data`] (the pinned templates), [`translate`] (R1-R3, τ, and R4/R5 through [`strict`], [`glv`],
 //! [`guard`]), `premises` (P-I3, P-I5, P-I7, P-X, P1), `rows` (C rows, the 27 templates, dispatch), `lower` (template
-//! rows, the provider). Only `lower` depends on the kind-1 table types, so an external oracle compiles the others
+//! rows, the provider). Only `lower` depends on the Jolt table types, so an external oracle compiles the others
 //! from the same files and runs them against Jolt's tracer.
 //!
 //! Provenance: the translation ports the inline evidence tool (`tools/jolt-inlines/jolt-rows/src/{translate.rs,

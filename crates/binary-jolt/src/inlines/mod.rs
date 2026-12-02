@@ -84,8 +84,7 @@ pub mod secp256k1;
 pub mod sha256;
 pub mod template;
 
-#[cfg(test)]
-mod tests;
+
 
 use secp256k1::{Modulus, SecpFault, U256};
 

@@ -1,4 +1,4 @@
-//! The kind-1 premises (specs/binary-jolt/jolt/J9-program.md J9.2: P1, P2′, P2J, P3J, P4J.1-5,
+//! The Jolt premises (specs/binary-jolt/jolt/J9-program.md J9.2: P1, P2′, P2J, P3J, P4J.1-5,
 //! P5J, P_mem, P_T, P_noTrap, P_zero, P_entry; C's P-I1..P-I7 and P-X are checked by J4d on its templates), fail
 //! closed, in prover and verifier alike.
 //!

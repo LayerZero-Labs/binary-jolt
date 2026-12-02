@@ -1,5 +1,5 @@
-//! J4d: the kind-1 Router stage (`prover::stage::routers`, J13.2 stages 5 and 9) on real kind-1 witnesses: an honest
-//! run of the J4x executor (inline sequences in the pool included), its planes under J4k's kind-1 circuit
+//! J4d: the Jolt Router stage (`prover::stage::routers`, J13.2 stages 5 and 9) on real Jolt witnesses: an honest
+//! run of the J4x executor (inline sequences in the pool included), its planes under J4k's Jolt circuit
 //! (`Circuit::jolt`), its `TraceJ`, and the J4x test kit's code table. Spartan's Rx and Ly claims are made here at
 //! random points. The stage proves and verifies, both sides' pools agree, RAM Twist's two ramrv inputs come out in
 //! interface 18's order (`take_exact`), and every forged input is rejected (each test also runs the honest case, so
@@ -45,7 +45,7 @@ struct Witness {
     n: usize,
 }
 
-/// An honest kind-1 witness of a mixed program with an inline call (SHA-256: xr and ROTR rows in the pool).
+/// An honest Jolt witness of a mixed program with an inline call (SHA-256: xr and ROTR rows in the pool).
 fn witness(seed: u64) -> Witness {
     let mut rng = TestRng(seed);
     let mut body = random_body_mixed(&mut rng, 160);

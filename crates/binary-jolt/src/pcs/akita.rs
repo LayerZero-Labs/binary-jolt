@@ -54,7 +54,6 @@ mod metrics {
     }
 }
 
-use super::seam;
 use super::{
     BackendId, BitClaim, Carriers, ChallengeSet, KeyEnv, Layout, Lifetime, Pcs, PcsError, PcsKey, PcsResult, ProverChannel,
     Preparation, ProverOpening, Result, Role, Site, SiteError, SlotId, SlotInput, SlotSpec, VerifierChannel, VerifierOpening,
@@ -88,7 +87,7 @@ use std::sync::Arc;
 /// The admitted trace sizes: n >= [`N_MIN`] = 17 (README 2) and a certified, pinned PCS row for the
 /// carrier count N = 2^(n_G - 7) (rv64m.md M12), n_G in {n + 8, n + 9}. The rows bound the range: n is
 /// admitted up to [`N_MAX`] = [`LOG_MAX`] - 2, the largest n all of whose layouts have a row
-/// (N <= 2^(n+2)), so every layout of an admitted n has one; [`log_carriers_with`] still checks
+/// (N <= 2^(n+2)), so every layout of an admitted n has one; the slot planner checks
 /// the row of each layout. With the rows to 2^32 (the largest pinned row; the evidence is binary-jolt's own, upstream
 /// Akita certifies nothing for this route), n <= 30.
 pub const N_MAX: usize = LOG_MAX - 2;
@@ -214,21 +213,6 @@ pub fn check_log(log: usize) -> Result<()> {
         return Err(format!("N = 2^{log} has no certified PCS row (rows 2^{LOG_MIN}..=2^{LOG_MAX})").into());
     }
     Ok(())
-}
-
-/// The carrier count of the parameters (n, ℓ) without a pair table: [`log_carriers_with`].
-pub fn log_carriers(n: usize, l: usize) -> Result<usize> {
-    log_carriers_with(n, l, crate::mtable::NO_TABLE)
-}
-
-/// The carrier count of the parameters (n, ℓ, ℓ′): N = 2^(n_G - 7) (rv64m.md M12, bitz.md M16), with n,
-/// ℓ and ℓ′ admitted (ℓ = `mtable::NO_TABLE` for an image without M operations, else
-/// L_MIN <= ℓ <= n − 1; ℓ′ = `mtable::NO_TABLE` without a pair table, else L_MIN <= ℓ′ <= n).
-pub fn log_carriers_with(n: usize, l: usize, lp: usize) -> Result<usize> {
-    check_n(n)?;
-    let log = seam::trace_log_carriers(n, l, lp)? as usize;
-    check_log(log)?;
-    Ok(log)
 }
 
 /// The pinned row for N = 2^log.

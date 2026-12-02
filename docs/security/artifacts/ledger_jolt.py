@@ -2,7 +2,7 @@
 """Fiat-Shamir ledger of the Jolt-compatible parameter set (kinds 0 and 1; the Jolt-compatibility specification).
 
 Extends the RV64IMAC protocol's ledger site by site: Shout on the halfword code table of 2^w_f rows, Next and the
-boundary with D.pc_hi, Mosaic's alpha and rounds on the kind-1 layout of G, the per-slot Mosaics of the committed
+boundary with D.pc_hi, Mosaic's alpha and rounds on the Jolt layout of G, the per-slot Mosaics of the committed
 program and trusted-advice slots, the RAM size L, and the EEI registry sites (the register Twist's seventh address
 round, the region check's rho_z, the final-RAM point). Everything else is the RV64IMAC protocol's, site for site
 (asserted). Self-checks: every site and every squeeze run within 2^-128 per query on the grid of `check_grid`; the
@@ -58,7 +58,7 @@ def cpu_components(w_pc, extra=()):
 def layout(n, l=0, lp=0, w_pc=16, u_log_bits=None, extra=(), pi=False):
     """J10.2: the rv64m.md M12 placement rule (sizes descending; ties CPU, M, P.T, U in table order; PI last) on the Jolt
     components. u_log_bits: untrusted advice U of 2^(d+3) bits (J7.2), None without. pi: the RV64IMAC protocol's private input window
-    (kind 0 only; kind 1 has none, J6.5)."""
+    (the historical RV64IMAC protocol only; Jolt has none, J6.5)."""
     comps = [(name, bits << n, 0, i) for i, (name, bits) in enumerate(cpu_components(w_pc, extra))]
     if l:
         comps += [(name, bits << l, 1, i) for i, (name, bits) in enumerate(rv64m.M_COMPONENTS)]
@@ -82,7 +82,7 @@ MOSAIC_CPU_RV64IMAC = 72                     # The RV64IMAC protocol's Mosaic li
 
 
 def mosaic_cpu(L, w_f, w_hi_, u_present):
-    """J13.3: kind 1's Mosaic list without M operations, item by item: (1) Spartan Z_b on the direct blocks, 7 + D.pc_hi;
+    """J13.3: Jolt's Mosaic list without M operations, item by item: (1) Spartan Z_b on the direct blocks, 7 + D.pc_hi;
     (2) Next (pc, pc_hi, cause, halt at r') and the boundary (D.pc(0), D.pc_hi(0), D.cause(0), D.halt(0),
     D.halt(T-1)); (3) store: Inc_ram(nu), memory_access; (4) RAM Twist: U's two claims (if U), Inc_ram at the two
     value points and at r_o; (5) Trees A D = 4: six offset bits; (6) DL-A: carry[3..3+L), memory_access;
@@ -136,7 +136,7 @@ def frontend_sites(n, l=0, P=0, lp=0, w_f=15, L=RV64IMAC_RAM_L, program=None, ta
             site["multiplicity"] = L
             seen["ram"] += 1
         elif st == "Trees A" and "D=32" in role:
-            # J13.3: the RAM group has D = 2^ceil(log2 L) = 32 (17 <= L <= 32) and, in kind 1
+            # J13.3: the RAM group has D = 2^ceil(log2 L) = 32 (17 <= L <= 32) and, in Jolt
             # (registry), two trees on the same ramaddr columns (RAM Twist's merged RA, the final-RAM RA), whose L leaf
             # values are sent once.
             if seen["ramtree"] == 0:
@@ -164,7 +164,7 @@ def frontend_sites(n, l=0, P=0, lp=0, w_f=15, L=RV64IMAC_RAM_L, program=None, ta
             if registry is None:
                 site["elements"] += (3 if h else 0) + (w_f - RV64IMAC_SHOUT_LEAVES)
             else:
-                # J13.3's kind-1 list: the RV64IMAC protocol's M and design C claims (site["elements"] - 72) on top of the CPU part
+                # J13.3's Jolt list: the RV64IMAC protocol's M and design C claims (site["elements"] - 72) on top of the CPU part
                 # mosaic_cpu(L, w_f, w_hi, U present).
                 site["elements"] += mosaic_cpu(L, w_f, h, u_log_bits is not None) - MOSAIC_CPU_RV64IMAC
                 site["role"] = "alpha"
@@ -214,7 +214,7 @@ def a_deltas(lg, n, l, P, lp, registry=None):
         st, role = site["stage"], site["role"]
         if st == "5.6 register Twist" and role == "address rounds":
             assert site["multiplicity"] == 6
-            site = dict(site, multiplicity=7, note="kind 1: K = 128 cells (J8.4)")
+            site = dict(site, multiplicity=7, note="Jolt: K = 128 cells (J8.4)")
         elif st == "DL-C broadcast" and role.startswith("gamma"):
             site = dict(site, elements=registry["dl_c_claims"], role=f"gamma ({registry['dl_c_claims']} claims)")
         elif st == "DL-A broadcast" and role.startswith("gamma"):
@@ -449,7 +449,7 @@ def check_rv64imac_shape():
             assert len(old.sites) == len(new.sites) and diff == [("5.8 Shout", "address rounds"), ("7.2 Mosaic", "alpha")], diff
             assert bitz.summary(new)["sigma_L"] == bitz.summary(old)["sigma_L"] - 2
             # with the EEI's mandatory sites (the register Twist's seventh round, rho_z, the
-            # final-RAM point) kind 1 at this table is the RV64IMAC protocol's sigma_L + n + v + 6 (A's n + v + 8, minus the 2).
+            # final-RAM point) Jolt at this table is the RV64IMAC protocol's sigma_L + n + v + 6 (A's n + v + 8, minus the 2).
             for v in (1, 4, 12):
                 reg = dict(A_REGISTRY, final_ram_window_log=v)
                 full = frontend_sites(n, l, P, 0, 15, registry=reg)
@@ -713,14 +713,14 @@ FIXTURE_SHAPES = {
     "point1": dict(w_f=21, L=24, ta_bits=22, w=22, image_words=(2_590_000 + 7) // 8),     # I/O block 2^22 words (J5.3)
     "point2": dict(w_f=21, L=28, ta_bits=26, w=23, image_words=(2_400_000 + 7) // 8),   # I/O block 2^23 words
 }
-SHOUT_CLAIMS = {0: 11, FULL: 12}        # kind 1's Shout gamma: the RV64IMAC protocol's 11 / 12, minus rom2's claim (no rom2 block, J9.1),
+SHOUT_CLAIMS = {0: 11, FULL: 12}        # Jolt's Shout gamma: the RV64IMAC protocol's 11 / 12, minus rom2's claim (no rom2 block, J9.1),
                                         # plus the boundary's halt_ok claim (J5.7): the same counts
 IMAGE_CLAIMS = 2                        # J3-A: RAM Twist's M0 image claims (two value points); to be confirmed
 FIXTURE_WINDOW_LOG = 1                  # J6.4: points 1 and 2 have no outputs: B_o holds the panic and termination words
 
 
 def mosaic_cpu_list(L, w_f, u_present):
-    """J13.3's Mosaic list of kind 1 without M operations, as ordered claim identifiers (production order; README 7.2
+    """J13.3's Mosaic list of Jolt without M operations, as ordered claim identifiers (production order; README 7.2
     as amended by rv64imac.md C6, J9.1's z layout and tie rule, J5.7's boundary, J6.5's RAM Twist, J7.2's U)."""
     h = w_hi(w_f + 1)
     z = ["D.rest0", "D.pc", "D.rest1", "D.cause", "D.rest2", "D.halt", "D.rest3"]
@@ -746,7 +746,7 @@ def mosaic_cpu_list(L, w_f, u_present):
 
 
 def shout_list(P):
-    """J13.3's Shout gamma list of kind 1 (production order), as (identifier, ROM group)."""
+    """J13.3's Shout gamma list of Jolt (production order), as (identifier, ROM group)."""
     out = [("Spartan rom0 (stage 3)", "rom0"), ("Spartan rom1 (stage 3)", "rom1"), ("Spartan rom3 (stage 3)", "rom3"),
            ("boundary rom.halt_ok at T-1 (stage 4)", "rom0"), ("shift Router Q_kind (stage 5)", "q_kind"),
            ("load Router Q_ld (stage 5)", "q_ld"), ("store Router Q_st (stage 9)", "q_st"),
@@ -852,11 +852,11 @@ def shape_entry(name, n, l, P, pcs, lp=0, u_log_bits=None, registry=None, backen
 
 CENSUS_N = (12, 17, 20, 22, 24)
 # the full-program configuration without trusted advice (mode 0: w_f <= 15, no program slot, no
-# per-slot Mosaic; the trace slot alone), the first kind-1 proofs' configuration (J4 plan §1 item 6).
+# per-slot Mosaic; the trace slot alone), the first Jolt proofs' configuration (J4 plan §1 item 6).
 CENSUS_SMALL = dict(w_f=15, L=20)
 CENSUS_SMALL_N = (12, 17, 20)
 CENSUS_NO_TA_N = (20,)
-# design C in kind 1, the pair table at l' = 9 (point 1, n = 20, the full set at l = 14).
+# design C in Jolt, the pair table at l' = 9 (point 1, n = 20, the full set at l = 14).
 CENSUS_DESIGN_C = ((20, 9),)
 
 
@@ -876,7 +876,7 @@ def census_specs():
 
 
 def census_case(name, n, P, registry, mode="committed", ta=True, lp=0):
-    """One census configuration (J13.3, J4.4): the kind-1 sites in transcript order with A's
+    """One census configuration (J13.3, J4.4): the Jolt sites in transcript order with A's
     sites, each with its squeeze runs. P = 0 without U, or the full set at l = max(L_MIN, n - 6) with the fixture's U
     (as the "shapes" entries; none for the small shape)."""
     l = 0 if P == 0 else max(rv64m.L_MIN, n - 6)
@@ -1048,9 +1048,9 @@ def main():
                     f'{e["akita_slots"]["trusted_advice"]["log_carriers"]}&$2^{{{s["interactive_error_log2"]:.2f}}}$&'
                     f'$2^{{{e["combined_interactive_log2"]:.2f}}}$\\\\')
     with open(os.path.join(sec, "gen-jolt-totals.tex"), "w") as fh:
-        fh.write("% generated by the kind-1 ledger script (+ EEI: with the EEI registry sites); do not edit\n"
+        fh.write("% generated by the Jolt ledger script (+ EEI: with the EEI registry sites); do not edit\n"
                  "\\begin{tabular}{lrrrrrrrrrrrr}\n\\toprule\n"
-                 "shape & $n$ & $\\ell$ & $w_f$ & $L$ & $\\Sigma L$ (RV64IMAC) & $\\Sigma L$ (kind 1) & $n_G$ (RV64IMAC) & $n_G$ (kind 1) & "
+                 "shape & $n$ & $\\ell$ & $w_f$ & $L$ & $\\Sigma L$ (RV64IMAC) & $\\Sigma L$ (Jolt) & $n_G$ (RV64IMAC) & $n_G$ (Jolt) & "
                  "$\\log N_P$ & $\\log N_T$ & frontend error & with Akita\\\\\n\\midrule\n" + "\n".join(rows) +
                  "\n\\bottomrule\n\\end{tabular}\n")
     head = dict(vsxRuns=f'{grid["runs_checked"]:,}', vsxConfigs=f'{grid["configurations"]:,}',
@@ -1060,7 +1060,7 @@ def main():
                 vsxPointTwoaEei=forms_a["point2"]["a"], vsxPointTwocEei=forms_a["point2"]["c"],
                 vsxRegConfigs=f'{grid["registry_configurations"]:,}')
     with open(os.path.join(sec, "gen-jolt-headline.tex"), "w") as fh:
-        fh.write("% generated by the kind-1 ledger script: the figures the kind-1 sections quote; do not edit\n"
+        fh.write("% generated by the Jolt ledger script: the figures the Jolt sections quote; do not edit\n"
                  + "".join(f"\\newcommand{{\\{k}}}{{{v}}}\n" for k, v in head.items()))
     # Per backend: the certified rows, the weakest site's margin over all rows (per-proof and precommitted slots), and
     # three point 1 configurations with A's sites (frontend + one opening per slot; the union bound, reported, not gated):
@@ -1081,7 +1081,7 @@ def main():
                      f'{e["rows"]["trace"]}, {e["rows"]["program"]}, {e["rows"]["trusted_advice"]}&'
                      f'{combined(e)}&{combined(proved["backends"][b])}&{combined(worst["backends"][b])}\\\\')
     with open(os.path.join(sec, "gen-jolt-backends.tex"), "w") as fh:
-        fh.write("% generated by the kind-1 ledger script: the backends' certified rows (imported site tables re-checked; "
+        fh.write("% generated by the Jolt ledger script: the backends' certified rows (imported site tables re-checked; "
                  "row_runs: flock's exported runs exactly, WHIR's by the grind-headed bound); frontend + openings is the "
                  "single-proof interactive error (union bound, reported, not gated) for point 1 with the EEI registry sites: "
                  "n = 24 with no M operations (l = 0), as proved (n = 24, l = 17, L = 23), and the worst admitted layout "
@@ -1104,7 +1104,7 @@ def main():
         rrows.append(f'{{[{slots}]}}&{e["site_count"]}&$2^{{{e["union_log2"]:.2f}}}$&$2^{{{e["interactive_log2"]:.2f}}}$&'
                      f'$2^{{{e["weakest_run_log2"]:.2f}}}$&' + ("base" if len(e["slots"]) == 1 else "R") + "\\\\")
     with open(os.path.join(sec, "gen-jolt-whir-r.tex"), "w") as fh:
-        fh.write("% generated by the kind-1 ledger script: WHIR's per-role parameter set R (precommitted slots at rate 1/16, "
+        fh.write("% generated by the Jolt ledger script: WHIR's per-role parameter set R (precommitted slots at rate 1/16, "
                  "the trace at rate 1/4, one opening per slot); the openings' sites only, from the two WHIR exports; "
                  "protocol R or the base digest (no precommitted slot); do not edit\n"
                  "\\begin{tabular}{lrrrrl}\n\\toprule\n"

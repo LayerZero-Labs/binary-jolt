@@ -74,7 +74,7 @@ termination: load-forbidden. Gap and beyond ⌈heap_end⌉₈: load-forbidden. S
 **Access kinds.** The table gets one more W bit, **`ld`** (J3.3): `ld` = 1 iff the row's access is a read whose value
 the guest observes (a load, also with rd = x0; a swap row; the reading row of an LR, SC or AMO template), and `store`
 (the RV64IMAC protocol's W bit) = 1 iff the row writes RAM. Premise **P_mem** (table builder, fail-closed, J9), on every live row:
-(a) `mem` = 1 iff `ld` = 1 or `store` = 1; (b) `store` = 1 iff q_st ≠ 0 (kind 1 has no store-cause entries, J8.3);
+(a) `mem` = 1 iff `ld` = 1 or `store` = 1; (b) `store` = 1 iff q_st ≠ 0 (Jolt has no store-cause entries, J8.3);
 (c) mode LOAD = 1 implies `ld` = 1. By (b) and the store Router (Inc_ram = 0 unless memory_access = 1 and q_st ≠ 0,
 README 5.5), a cycle with Inc_ram ≠ 0 has acc_st = 1; by (c) a cycle whose loaded value reaches a register has
 acc_ld = 1. Two
@@ -133,7 +133,7 @@ per-round losses (3 per t round, 2 per k round). ∎
 
 **Why not as Jolt.** Jolt's prover checks neither the advice regions nor the canary, the text or the heap end: its
 RAM accepts any write below 8·`ram_K` above io_start, and only the I/O words it reads at the end are constrained. The
-region check is what makes a kind-1 proof imply that the tracer took every step (J2.2), at the cost of two dense terms
+region check is what makes a Jolt proof imply that the tracer took every step (J2.2), at the cost of two dense terms
 in an existing sumcheck and two definition-layer claims: no committed bit, no new round.
 
 ## J6.4 The final-RAM I/O check
@@ -180,10 +180,10 @@ words are one more RA·Inc product over the cycles, batched into the Val evaluat
 extra rounds). Prover cost: one more dense product over T cycles; no O(K) pass, which matters for large address
 spaces (K up to 2^28 words and beyond).
 
-## J6.5 RAM Twist, kind 1 (README 5.7 as amended)
+## J6.5 RAM Twist, Jolt (README 5.7 as amended)
 
 - K = 2^L words, L per proof (J6.1); address ramaddr (L bits, DL-A); RA(k, t) = eq(k, ramaddr(t)); Val(k, o, t) =
-  M0(k, o) + Σ_{t′<t} RA(k, t′)·Inc_ram(o, t′). There is no public memory list and no private input window in kind 1:
+  M0(k, o) + Σ_{t′<t} RA(k, t′)·Inc_ram(o, t′). There is no public memory list and no private input window in Jolt:
   M0 is J6.2's.
 - **Claims** (unchanged): ramrv at the load Router's point (ρ1_o ‖ ρ1_t) and at the store Router's (ρ2_o ‖ ρ2_t).
 - **Step 1, read checking and regions.** The verifier samples ρ_z ∈ K^n (one site), then γ ∈ K^4 (one site), back
@@ -205,27 +205,27 @@ spaces (K up to 2^28 words and beyond).
   Ĩnc_ram(ρ1_o ‖ r′), Ĩnc_ram(ρ2_o ‖ r′), Ĩnc_ram(r_o ‖ r′).
 - **Outputs.** Mosaic claims, in order: the J7.2 claims on U, Inc_ram(ρ1_o ‖ r′), Inc_ram(ρ2_o ‖ r′),
   Inc_ram(r_o ‖ r′); slot claims: J7.3 (trusted advice), J9 (program); definition-layer claims (DL-A):
-  acc_ld(r_t), acc_st(r_t); address claims on ramaddr: RA(r_t) and RA(r′) with ρ = r_k (merged, as in kind 0), and
+  acc_ld(r_t), acc_st(r_t); address claims on ramaddr: RA(r_t) and RA(r′) with ρ = r_k (merged, as in the historical RV64IMAC protocol), and
   RA(r′) with ρ = (r_f ‖ c), a different function (README 5.0, "Merging"), so a second tree in Trees A's D = 32
   group (L leaves), batched with the merged RAM tree. Both trees' leaf openings are the same columns at the group's
   shared ρ″, so **the prover sends the L leaf values once** and the verifier uses them in both trees' leaf checks,
   each with its own ρ (normative in J13.3); DL-A receives them once (DL-A's γ: 1 + L + 2).
 - **Sites** (for J13): ρ_z (n elements; loss n, the zero-check) and γ (4 elements; loss 1), one run of loss n + 1;
-  t and k rounds (as in kind 0, with L per proof); (r_f, r_o) (v + 6 elements; loss v + 6) and β (3 elements; loss 1),
-  one run of loss v + 7; the Val rounds (as in kind 0: n, degree 3). The final-RAM check adds **no rounds**.
-- **Proof bytes** against kind 0's RAM Twist: + 2 K (acc values) + 1 K (the second RA) + 1 K (Inc at r_o) + the advice and image
+  t and k rounds (as in the historical RV64IMAC protocol, with L per proof); (r_f, r_o) (v + 6 elements; loss v + 6) and β (3 elements; loss 1),
+  one run of loss v + 7; the Val rounds (as in the historical RV64IMAC protocol: n, degree 3). The final-RAM check adds **no rounds**.
+- **Proof bytes** against the base protocol's RAM Twist: + 2 K (acc values) + 1 K (the second RA) + 1 K (Inc at r_o) + the advice and image
   values (J7, J9) - the two P̃I values. No round message is added.
 - **Prover cost.** Step 1: two dense degree-3 products over T cycles (eq_z·acc·φ) and their k-round share; step 2: one
   dense degree-2 product over T. Both are streaming passes of the kind RAM Twist already runs.
 - **Prover obligations.**
   - *Sparse M0 and replay at L = 32.* A dense M0 (`vec![0u64; 1 << l]`, cloned for the replay) would be 32 GiB twice
-    at L = 32. Kind 1 builds M0's replay from the sparse initial words (the image, the input, the advice regions) and
+    at L = 32. Jolt builds M0's replay from the sparse initial words (the image, the input, the advice regions) and
     never allocates 2^L words; its peak memory is measured at L = 24, 28 and 32.
   - *Replay key.* The replay's open-addressing table (`twist/ram.rs`) accepts every word index, a = 2^32 - 1 (L = 32)
     included: a key `a + 1` in a u32 with 0 as empty would overflow there, so the table uses a u64 key or an
     occupancy bit.
   - *The Val-evaluation eq table.* eq(r_k, ·) over all 2^L addresses (`prove_val_eval`, `twist/mod.rs`) would be
-    2^32 × 16 bytes = 64 GiB at L = 32. Kind 1 factors it as eq(r_k,low) ⊗ eq(r_k,high) (two tables
+    2^32 × 16 bytes = 64 GiB at L = 32. Jolt factors it as eq(r_k,low) ⊗ eq(r_k,high) (two tables
     of 2^⌈L/2⌉ entries) or evaluates it only at the visited addresses, and does the same for the final-RAM term's
     point (r_f ‖ c), whose high coordinates are the fixed Boolean prefix c.
   - *Masks at untouched siblings.* In the k rounds a pair of siblings may have one cell that no cycle touched: its RA

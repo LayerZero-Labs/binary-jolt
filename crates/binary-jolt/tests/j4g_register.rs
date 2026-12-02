@@ -1,4 +1,4 @@
-use binary_jolt::exec::{Cycle, TraceColumns};
+use binary_jolt::prover::{exec::CycleJ as Cycle, trace::TraceJ};
 use binary_jolt::protocol::{jt, zero, Claim, Poly, Segment, TestRng, K};
 use binary_jolt::twist::register;
 use rayon::prelude::*;
@@ -36,7 +36,7 @@ fn bench_register_twist() {
         .ok()
         .and_then(|s| s.parse().ok())
         .unwrap_or(5);
-    let cells = register::CELLS_K1;
+    let cells = register::CELLS;
     let k1_bits: [Vec<usize>; 3] = [0, 1, 2].map(|p| (7 * p..7 * p + 7).collect());
     for n in ns {
         let mut rng = TestRng(n as u64);
@@ -57,7 +57,10 @@ fn bench_register_twist() {
             regs[c.wa as usize] ^= c.inc_reg;
             words[2].push(regs[c.wa as usize]);
         }
-        let columns = TraceColumns::new(&cycles);
+        let trace_columns = TraceJ::new(&cycles);
+        let ports = trace_columns.ports.read();
+        let inc_reg = trace_columns.inc_reg.read();
+        let columns = register::RegisterColumns { ports: &ports, inc_reg: &inc_reg };
         let (p1, p2, p3) = (rng.ks(6 + n), rng.ks(6 + n), rng.ks(6 + n));
         let claims = vec![
             word_claim(Segment::Rv1, &words[0], &p1),
@@ -71,10 +74,10 @@ fn bench_register_twist() {
         for rep in 0..=reps {
             let t0 = std::time::Instant::now();
             let mut p = jt::prover(b"bench");
-            let out = register::prove_k1_bits(&mut p, k1_bits.clone(), &columns, &claims).unwrap();
+            let out = register::prove_bits(&mut p, k1_bits.clone(), columns, &claims).unwrap();
             let dt = t0.elapsed().as_secs_f64();
             let mut v = jt::verifier(b"bench", p.narg());
-            let checked = register::verify_k1_bits(&mut v, k1_bits.clone(), &claims);
+            let checked = register::verify_bits(&mut v, k1_bits.clone(), &claims);
             assert_eq!(checked.unwrap(), out);
             v.finish().unwrap();
             if rep > 0 {

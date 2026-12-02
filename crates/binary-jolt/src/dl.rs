@@ -500,7 +500,7 @@ pub fn prove_broadcast_with<P: ProverTr>(
 }
 
 /// [`prove_broadcast_with`] on explicit blocks: the circuit's blocks of a segment list ([`broadcast_blocks`]) and, in
-/// kind 1, the virtual-defined columns that are no z blocks ([`acc_blocks`]). The RV64IMAC protocol's stages call it through
+/// Jolt, the virtual-defined columns that are no z blocks ([`acc_blocks`]). The RV64IMAC protocol's stages call it through
 /// [`prove_broadcast_with`] with their segments' blocks, unchanged.
 pub fn prove_broadcast_on<P: ProverTr>(
     tr: &mut P,
@@ -526,7 +526,7 @@ pub fn prove_broadcast_on<P: ProverTr>(
     Ok(StageOut { claims: out })
 }
 
-/// kind 1 (specs/binary-jolt/jolt/J6-ram.md J6.3): DL-A's two virtual-defined columns that are **not** z
+/// Jolt (specs/binary-jolt/jolt/J6-ram.md J6.3): DL-A's two virtual-defined columns that are **not** z
 /// blocks, acc_ld = memory_access·rom.ld and acc_st = memory_access·rom.store, as width-1 broadcast blocks (guard
 /// memory_access, source the ROM bit). Their sources are already DL-A's (memory_access is ramaddr's guard, rom0 a
 /// source of the adder bits), so no source column and no κ site is added (J13.3). `base` is unused (no z block).

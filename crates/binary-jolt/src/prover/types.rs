@@ -1,4 +1,4 @@
-//! The types every kind-1 stage shares (docs/j4-implementation-plan.md §2.15): the public
+//! The types every Jolt stage shares (docs/j4-implementation-plan.md §2.15): the public
 //! input and the witness, composed of one sub-struct per lane that each lane defines and extends in its own file, and
 //! the claim pool the stages read and write. A lane never edits this file; a new shared field goes through J4.0.
 
@@ -68,13 +68,13 @@ pub struct Claims {
     pub slots: SlotClaims,
 }
 
-/// The pool tags of the kind-1 stages (J4.0, frozen): the `stage` a stage passes to [`Pool::push`] and the `by` of
+/// The pool tags of the Jolt stages (J4.0, frozen): the `stage` a stage passes to [`Pool::push`] and the `by` of
 /// J4k's claim manifest (`super::circuit::ClaimId`). One tag per stage call of J13.2, in production order, so a list's
 /// tags never decrease along [`tag::ORDER`].
 pub mod tag {
     /// CPU Spartan (stage 3).
     pub const SPARTAN: &str = "spartan";
-    /// Next and the kind-1 boundary, `rom.halt_ok(T − 1)` included (stage 4).
+    /// Next and the Jolt boundary, `rom.halt_ok(T − 1)` included (stage 4).
     pub const NEXT: &str = "next";
     /// The shift and load Routers (stage 5).
     pub const ROUTERS: &str = "routers";
@@ -103,10 +103,10 @@ pub mod tag {
         [SPARTAN, NEXT, ROUTERS, MBLOCK, STORE, RAM, TREES_A, DL_A, DL_B, REGISTER, TREES_B, DL_C, SHOUT];
 }
 
-/// The claim pool between the kind-1 stages (README 5.0's pool rule; J13.3 as fixed in review: every list
+/// The claim pool between the Jolt stages (README 5.0's pool rule; J13.3 as fixed in review: every list
 /// is in **production order**). Each stage takes the claims of the segments it owns from the pool and pushes what it
 /// produces, tagged with its name, so a stage's merge never edits the orchestrator, and the census can compare each
-/// list with the kind-1 claim manifest (`super::circuit::ClaimManifest`).
+/// list with the Jolt claim manifest (`super::circuit::ClaimManifest`).
 #[derive(Clone, Debug, Default)]
 pub struct Pool {
     /// Claims on G's committed components, for Mosaic, with their producing stage.
@@ -186,10 +186,10 @@ impl Pool {
     }
 }
 
-/// Public inputs of the kind-1 frontend verifier, one part per owner. Every field is computed by the verifier from its
+/// Public inputs of the Jolt frontend verifier, one part per owner. Every field is computed by the verifier from its
 /// program key, its parameter set and the statement, never from the proof (J4).
 pub struct PublicJ<'a> {
-    /// The kind-1 CPU circuit for (L, w_pc), the M circuit for P, their maps and manifests (J4k).
+    /// The Jolt CPU circuit for (L, w_pc), the M circuit for P, their maps and manifests (J4k).
     pub circuits: &'a CircuitsJ,
     /// The program key, the parameter set and the statement (J4s).
     pub key: &'a ProgramKey,
@@ -203,7 +203,7 @@ pub struct PublicJ<'a> {
     pub advice: &'a AdvicePublic,
     /// The image term and the program slot's shape (J4b2).
     pub program: &'a ProgramPublic,
-    /// The slots, the kind-1 G layout and each slot's committed size (J4m).
+    /// The slots, the Jolt G layout and each slot's committed size (J4m).
     pub slots: &'a SlotLayout,
 }
 
@@ -214,9 +214,9 @@ pub struct MWitness<'a> {
     pub pair: Option<PairWitness<'a>>,
 }
 
-/// The prover's kind-1 witness, one part per owner.
+/// The prover's Jolt witness, one part per owner.
 pub struct WitnessJ<'a> {
-    /// The kind-1 z planes and trace columns (J4x).
+    /// The Jolt z planes and trace columns (J4x).
     pub cpu: &'a CpuWitness,
     /// The code table (J4b1).
     pub table: &'a TableJ,

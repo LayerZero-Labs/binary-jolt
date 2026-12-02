@@ -97,10 +97,10 @@ pub enum Segment {
     PY,
     PW,
     PK,
-    /// kind 1 (J4 skeleton, J4.0; specs/binary-jolt/jolt/J9-program.md J9.1): the next state's high PC
+    /// Jolt (J4 skeleton, J4.0; specs/binary-jolt/jolt/J9-program.md J9.1): the next state's high PC
     /// bits (virtual block `next.pc_hi`), owned by Next.
     NextPcHi,
-    /// kind 1 (J6.3): the virtual-defined access kinds acc_ld = memory_access·rom.ld and
+    /// Jolt (J6.3): the virtual-defined access kinds acc_ld = memory_access·rom.ld and
     /// acc_st = memory_access·rom.store, owned by DL-A. Not z blocks: only RAM Twist's step 1 claims them.
     AccLd,
     AccSt,

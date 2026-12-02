@@ -1,4 +1,4 @@
-//! Mosaic on G (README 7.2 with the kind-1 G layout and claim list) and the per-slot Mosaics of the
+//! Mosaic on G (README 7.2 with the Jolt G layout and claim list) and the per-slot Mosaics of the
 //! program and trusted-advice slots over their logical sizes (J10.4), in layout order; each returns its slot's one
 //! bit claim, raised by zero padding to the slot's committed size (J10.4, J10.5). Takes the pool after Shout, which
 //! must hold no virtual or address claim (`Pool::into_mosaic`).
@@ -185,11 +185,11 @@ mod tests {
         SlotSpec { id, role, lifetime, log_carriers, live_carriers: None }
     }
 
-    /// A RV64IMAC fixture's parts, with a small kind-1 G (n = 10, 2^11 carriers) of random bits and, when `trusted`, a
+    /// A RV64IMAC fixture's parts, with a small Jolt G (n = 10, 2^11 carriers) of random bits and, when `trusted`, a
     /// trusted-advice slot of 64 bytes (n_T = 9 on 2^2 carriers, a synthetic committed size: the stage reads sizes from the layout).
     fn parts(trusted: bool) -> Parts {
-        let mut p = Parts::from_rv64imac(crate::testkit::fixture(crate::pcs::N_MIN, 0x5107));
-        let g = GLayout::kind1(10, NO_TABLE, NO_TABLE, None, None);
+        let mut p = Parts::stage_fixture(crate::pcs::N_MIN);
+        let g = GLayout::new(10, NO_TABLE, NO_TABLE, None, None);
         let trace = spec(TRACE, Role::Trace, Lifetime::Proof, g.n_g as u32 - 7);
         let slots = if trusted { vec![spec(TRUSTED, Role::TrustedAdvice, Lifetime::Trusted, 2), trace] } else { vec![trace] };
         p.slots_w.words = random_words(1 << (g.n_g - 7), 1);

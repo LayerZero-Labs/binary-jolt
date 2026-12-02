@@ -1,4 +1,4 @@
-//! Kind-1 preprocessing (docs/j4-implementation-plan.md §5.1): ELF and `MemoryConfig` → Π (J14.1
+//! Jolt preprocessing (docs/j4-implementation-plan.md §5.1): ELF and `MemoryConfig` → Π (J14.1
 //! checks) → the code table (J4b1) → the program mode → Prog and C_P in committed mode (J4b2, J4m) → the
 //! [`ProgramKey`].
 

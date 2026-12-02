@@ -10,7 +10,6 @@
 use crate::circuit::Circuit;
 use crate::columns::{Component, GLayout};
 use crate::eq::{eq_eval, eq_table, eq_table_par};
-use crate::exec::TraceColumns;
 use crate::protocol::*;
 use crate::simd::{Mul, Wide, V};
 use crate::twist::WordFold;
@@ -69,11 +68,6 @@ fn pack_block(planes: &Planes, zb: usize, width: usize, region: &mut [u128]) {
     });
 }
 
-/// Pack G without a pair table ([`pack_with_pairs`] with none).
-pub fn pack(lay: &GLayout, circ: &Circuit, planes: &Planes, trace: &TraceColumns, mcirc: &Circuit, mplanes: &Planes, private: &[u64; 16]) -> Vec<u128> {
-    pack_with_pairs(lay, circ, planes, trace, mcirc, mplanes, None, private)
-}
-
 /// The pair table's τ′ bits (P.T, bitz.md M16) into its region: block p.T of the pair planes.
 fn pack_pairs(lay: &GLayout, pplanes: Option<&Planes>, region: &mut [u128]) {
     let pl = pplanes.expect("a layout with P.T needs the pair-table planes");
@@ -82,62 +76,9 @@ fn pack_pairs(lay: &GLayout, pplanes: Option<&Planes>, region: &mut [u128]) {
     let blk = c.blocks.iter().find(|b| Some(b.name.as_str()) == Component::PT.z_block()).expect("p.T");
     pack_block(pl, blk.base, blk.size, region);
 }
-
-/// Pack G into 2^(n_G - 7) words of 128 bits (README 4.3, rv64m.md M12, bitz.md M16): the CPU components
-/// from the CPU planes and the per-cycle increments, the M components from the M-table planes, the
-/// pair table's P.T from its planes, and the private window (16 words).
-#[cfg(not(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq")))]
+/// Pack CPU columns, M tables and untrusted advice into their aligned regions in G.
 #[allow(clippy::too_many_arguments)]
-pub fn pack_with_pairs(lay: &GLayout, circ: &Circuit, planes: &Planes, trace: &TraceColumns, mcirc: &Circuit, mplanes: &Planes, pplanes: Option<&Planes>, private: &[u64; 16]) -> Vec<u128> {
-    let (n, l) = (lay.n, lay.l);
-    let t = 1usize << n;
-    assert_eq!(trace.len(), t);
-    assert_eq!(planes.words * 64, t);
-    assert_eq!(mplanes.words * 64, if l == crate::mtable::NO_TABLE { 0 } else { 1 << l });
-    let mut words = par_zeros_u128(1 << (lay.n_g - LO));
-    // Regions are disjoint and placed in order; split them off one by one.
-    let mut rest: &mut [u128] = &mut words;
-    let mut at = 0usize;
-    for &(comp, base, size) in &lay.placed {
-        let (start, len) = (base / 128, ((1usize << size) / 128).max(1));
-        let (_, tail) = rest.split_at_mut(start - at);
-        let (region, tail) = tail.split_at_mut(len);
-        rest = tail;
-        at = start + len;
-        let width = 1usize << comp.log_width();
-        match comp {
-            Component::IncReg | Component::IncRam => {
-                region.par_iter_mut().enumerate().for_each(|(w, out)| {
-                    let inc = if comp == Component::IncReg { &trace.inc_reg } else { &trace.inc_ram };
-                    let (x, y) = (inc[2 * w], inc[2 * w + 1]);
-                    *out = x as u128 | ((y as u128) << 64);
-                });
-            }
-            Component::Pi => {
-                // 1024 bits at PI's base: bit b + 64 w = bit b of private word w.
-                for (w, &v) in private.iter().enumerate() {
-                    region[w / 2] |= (v as u128) << (64 * (w % 2));
-                }
-            }
-            Component::PT => pack_pairs(lay, pplanes, region),
-            c => {
-                let (pl, cc) = if c.is_m() { (mplanes, mcirc) } else { (planes, circ) };
-                let blk = cc.blocks.iter().find(|b| Some(b.name.as_str()) == c.z_block()).expect("block");
-                assert_eq!(blk.size, width);
-                pack_block(pl, blk.base, width, region);
-            }
-        }
-    }
-    words
-}
-
-/// Pack the kind-1 G (jolt.md J10.2, `GLayout::kind1`) into 2^(n_G - 7) words of 128 bits: the RV64IMAC protocol's components as
-/// [`pack_with_pairs`] packs them (the CPU components from the kind-1 planes, Inc_reg and Inc_ram from the per-cycle
-/// increments, M from the M-table planes, P.T from the pair planes), D.pc_hi from the kind-1 circuit's
-/// `direct.state.pc_hi` block (w_hi columns), U from the untrusted-advice words (U(o ‖ j) = bit o of word j, 64 bits per
-/// row: `u` holds 2^(d_U - 3) words), and no PI. Each component at its layout base; G is zero elsewhere.
-#[allow(clippy::too_many_arguments)]
-pub fn pack_kind1(
+pub fn pack(
     lay: &GLayout,
     circ: &Circuit,
     planes: &Planes,
@@ -177,11 +118,10 @@ pub fn pack_kind1(
             }
             Component::PT => pack_pairs(lay, pplanes, region),
             Component::PcHi(_) => {
-                let blk = circ.blocks.iter().find(|b| b.name == "direct.state.pc_hi").expect("the kind-1 circuit's D.pc_hi block");
+                let blk = circ.blocks.iter().find(|b| b.name == "direct.state.pc_hi").expect("the guest circuit's D.pc_hi block");
                 assert_eq!(blk.size, width, "D.pc_hi's width");
                 pack_block(planes, blk.base, width, region);
             }
-            Component::Pi => unreachable!("kind 1 has no PI"),
             c => {
                 let (pl, cc) = if c.is_m() { (mplanes, mcirc) } else { (planes, circ) };
                 let blk = cc.blocks.iter().find(|b| Some(b.name.as_str()) == c.z_block()).expect("block");
@@ -190,117 +130,6 @@ pub fn pack_kind1(
             }
         }
     }
-    words
-}
-
-/// `pack_with_pairs` with the CPU-plane components packed in one pass over the CPU planes: a task
-/// reads 64 chunks of plane words once (they stay in cache) and packs every component's rows of
-/// them, writing each component's part with non-temporal stores, instead of one pass over the
-/// planes per component.
-#[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
-#[allow(clippy::too_many_arguments)]
-pub fn pack_with_pairs(lay: &GLayout, circ: &Circuit, planes: &Planes, trace: &TraceColumns, mcirc: &Circuit, mplanes: &Planes, pplanes: Option<&Planes>, private: &[u64; 16]) -> Vec<u128> {
-    let (n, l) = (lay.n, lay.l);
-    let t = 1usize << n;
-    assert_eq!(trace.len(), t);
-    assert_eq!(planes.words * 64, t);
-    assert_eq!(mplanes.words * 64, if l == crate::mtable::NO_TABLE { 0 } else { 1 << l });
-    let mut words = par_zeros_u128(1 << (lay.n_g - LO));
-    // CPU-plane components: (stored slot, width, region start as an address), packed after the loop.
-    let mut jobs: Vec<(usize, usize, usize)> = Vec::new();
-    // The IncReg and IncRam regions (addresses), packed after the loop in one pass over the trace columns.
-    let mut incs: [Option<usize>; 2] = [None, None];
-    // Regions are disjoint and placed in order; split them off one by one.
-    let mut rest: &mut [u128] = &mut words;
-    let mut at = 0usize;
-    for &(comp, base, size) in &lay.placed {
-        let (start, len) = (base / 128, ((1usize << size) / 128).max(1));
-        let (_, tail) = rest.split_at_mut(start - at);
-        let (region, tail) = tail.split_at_mut(len);
-        rest = tail;
-        at = start + len;
-        let width = 1usize << comp.log_width();
-        match comp {
-            Component::IncReg | Component::IncRam => {
-                assert_eq!(region.len(), t / 2);
-                incs[(comp == Component::IncRam) as usize] = Some(region.as_mut_ptr() as usize);
-            }
-            Component::Pi => {
-                // 1024 bits at PI's base: bit b + 64 w = bit b of private word w.
-                for (w, &v) in private.iter().enumerate() {
-                    region[w / 2] |= (v as u128) << (64 * (w % 2));
-                }
-            }
-            Component::PT => pack_pairs(lay, pplanes, region),
-            c => {
-                let (pl, cc) = if c.is_m() { (mplanes, mcirc) } else { (planes, circ) };
-                let blk = cc.blocks.iter().find(|b| Some(b.name.as_str()) == c.z_block()).expect("block");
-                assert_eq!(blk.size, width);
-                if c.is_m() {
-                    pack_block(pl, blk.base, width, region);
-                } else {
-                    assert!(width.is_power_of_two() && width <= 64 && region.len() * 128 == planes.words * 64 * width);
-                    // The block's stored slots (committed blocks are stored in compact planes).
-                    jobs.push((planes.stored_range(blk.base, width), width, region.as_mut_ptr() as usize));
-                }
-            }
-        }
-    }
-    // Both increment components in one pass over the two increment columns.
-    const WORDS: usize = 1 << 10;
-    (0..(t / 2).div_ceil(WORDS)).into_par_iter().for_each(|k| {
-        let (w0, w1) = (k * WORDS, ((k + 1) * WORDS).min(t / 2));
-        let mut buf = [[0u128; WORDS]; 2];
-        for w in w0..w1 {
-            let (reg, ram) = (&trace.inc_reg[2 * w..2 * w + 2], &trace.inc_ram[2 * w..2 * w + 2]);
-            buf[0][w - w0] = reg[0] as u128 | (reg[1] as u128) << 64;
-            buf[1][w - w0] = ram[0] as u128 | (ram[1] as u128) << 64;
-        }
-        for (dst, b) in incs.iter().zip(&buf) {
-            if let Some(dst) = *dst {
-                // SAFETY: words w0 .. w1 of the region (t / 2 words) belong to this task.
-                unsafe { crate::simd::stream_copy((dst as *mut u128).add(w0), b.as_ptr(), w1 - w0) };
-            }
-        }
-        crate::simd::stream_fence();
-    });
-    const GROUP: usize = 64;
-    (0..planes.words.div_ceil(GROUP)).into_par_iter().for_each(|g| {
-        let (c0, c1) = (g * GROUP, ((g + 1) * GROUP).min(planes.words));
-        let mut buf = [0u128; GROUP * 32];
-        for &(zb, width, dst) in &jobs {
-            let dst = dst as *mut u128;
-            if width == 1 {
-                // Chunks 2i, 2i + 1 make word i.
-                let w0 = c0 / 2;
-                for (k, o) in buf[..(c1 - c0).div_ceil(2)].iter_mut().enumerate() {
-                    let c = c0 + 2 * k;
-                    let hi = if c + 1 < c1 { planes.stored_chunk(c + 1)[zb] } else { 0 };
-                    *o = planes.stored_chunk(c)[zb] as u128 | (hi as u128) << 64;
-                }
-                // SAFETY: the words of chunks c0 .. c1 lie in this component's region and belong
-                // to this task (GROUP is even).
-                unsafe { crate::simd::stream_copy(dst.add(w0), buf.as_ptr(), (c1 - c0).div_ceil(2)) };
-                continue;
-            }
-            let (per_word, per_chunk) = (128 / width, width / 2);
-            let mask = if width == 64 { u64::MAX } else { (1u64 << width) - 1 };
-            for c in c0..c1 {
-                let cw = planes.stored_chunk(c);
-                let mut m = [0u64; 64];
-                m[..width].copy_from_slice(&cw[zb..zb + width]);
-                transpose64(&mut m);
-                let out = &mut buf[(c - c0) * per_chunk..(c - c0 + 1) * per_chunk];
-                out.iter_mut().for_each(|o| *o = 0);
-                for (u, &row) in m.iter().enumerate() {
-                    out[u / per_word] |= ((row & mask) as u128) << ((u % per_word) * width);
-                }
-            }
-            // SAFETY: words c0 per_chunk .. c1 per_chunk of the region belong to this task.
-            unsafe { crate::simd::stream_copy(dst.add(c0 * per_chunk), buf.as_ptr(), (c1 - c0) * per_chunk) };
-        }
-        crate::simd::stream_fence();
-    });
     words
 }
 
@@ -1014,48 +843,6 @@ impl TailEntries for EqSum {
     }
 }
 
-/// The successor kernel's eq part bound at the low variables (Next's K): with M = 2^len(tau)
-/// positions, K(m) = alpha eq(tau, m) + beta eq(tau, m - 1) [m >= 1] + gamma [m = M - 1]. Unbound,
-/// K(u) = eq(r_u, u - 1) + eq(r_u, T - 1) [u = T - 1]: (alpha, beta, gamma) = (0, 1, eq(r_u, T - 1)).
-/// Binding m's low bit at r keeps the form: eq(tau, 2m') = (1 + tau_0) eq(tau', m'), eq(tau, 2m' + 1)
-/// = tau_0 eq(tau', m'), and 2m' - 1 = 2(m' - 1) + 1.
-pub(crate) struct ShiftedEq {
-    pub alpha: K,
-    pub beta: K,
-    pub gamma: K,
-    pub tau: Vec<K>,
-}
-
-impl TailEntries for ShiftedEq {
-    fn at(&self, p: usize) -> K {
-        let last = (1usize << self.tau.len()) - 1;
-        let shifted = if p >= 1 { self.beta * crate::eq::eq_at(&self.tau, p - 1) } else { zero() };
-        self.alpha * crate::eq::eq_at(&self.tau, p) + shifted + if p == last { self.gamma } else { zero() }
-    }
-
-    fn even_sum(&self, from: usize) -> K {
-        let (t0, rest) = (self.tau[0], &self.tau[1..]);
-        let pairs = 1usize << rest.len();
-        if from >= pairs {
-            return zero();
-        }
-        // sum_{p >= from} eq(tau, 2p) = (1 + t0) S(rest, from); sum_{p >= max(from, 1)} eq(tau, 2p - 1)
-        // = t0 sum_{max(from, 1) - 1 <= q <= pairs - 2} eq(rest, q); the last position is odd.
-        let even = (one() + t0) * crate::eq::eq_suffix_mass(rest, from);
-        let odd = t0 * (crate::eq::eq_suffix_mass(rest, from.max(1) - 1) + crate::eq::eq_at(rest, pairs - 1));
-        self.alpha * even + self.beta * odd
-    }
-
-    fn bind(&mut self, r: K) {
-        let t0 = self.tau[0];
-        // alpha' = alpha eq(t0, r) + r beta (1 + t0), beta' = (1 + r) beta t0, gamma' = r gamma.
-        self.alpha = self.alpha * crate::protocol::eq1(t0, r) + r * self.beta * (one() + t0);
-        self.beta = (one() + r) * self.beta * t0;
-        self.gamma *= r;
-        self.tau.remove(0);
-    }
-}
-
 /// The halted tail of a degree-2 product sumcheck's tables ([`product_rounds_tail`]): from the
 /// stored length on, one table is the constant `constant` (Shout's RA at the halted fetch address,
 /// Next's D of the halted pc, cause, halt) and the other has closed-form entries (`other`). A pair
@@ -1146,97 +933,6 @@ pub(crate) fn product_rounds_tail<P: ProverTr + ?Sized>(
         std::mem::swap(&mut cur, &mut spare);
         (len, stored) = (half, next);
     }
-}
-
-/// The degree-2 product sumcheck sum_x a(x) b(x) = claim over `rounds >= 2` variables (messages
-/// as `sumcheck::dense_product_rounds` sends them), with the tables given chunkwise by
-/// `fill(start, a, b)` (entries start.. of each): round 0 runs on filled chunks, and the tables are
-/// stored only once bound to its challenge. Returns the point, a and b there and the final claim.
-///
-/// Padding-aware: with `tail` = (live, tail), `fill` is called only for the entries before `live`
-/// (a multiple of 256, or all), and every later entry is the tail's ([`product_rounds_tail`]).
-pub(crate) fn product_rounds_virtual_tail<P: ProverTr + ?Sized, T: TailEntries>(
-    tr: &mut P,
-    rounds: usize,
-    claim: K,
-    grind: u32,
-    fill: impl Fn(usize, &mut [K], &mut [K]) + Sync,
-    tail: Option<(usize, ProductTail<T>)>,
-) -> (Vec<K>, K, K, K) {
-    const CH: usize = 1 << 8;
-    assert!(rounds >= 2);
-    let len = 1usize << rounds;
-    let ch = CH.min(len);
-    let live = tail.as_ref().map_or(len, |t| t.0);
-    assert!(live == len || (live.is_multiple_of(CH) && live < len));
-    let (s0, s2) = (0..live / ch)
-        .into_par_iter()
-        .map(|k| {
-            let (mut a, mut b) = ([zero(); CH], [zero(); CH]);
-            fill(k * ch, &mut a[..ch], &mut b[..ch]);
-            let (mut s0, mut s2) = (Wide::zero(), Wide::zero());
-            for j in (0..ch).step_by(2) {
-                let (a0, b0) = (V::at(&a, j), V::at(&b, j));
-                s0.madd2(a0, b0);
-                s2.madd2(a0.add(V::at(&a, j + 1)), b0.add(V::at(&b, j + 1)));
-            }
-            (s0.get(), s2.get())
-        })
-        .reduce(acc2, merge2);
-    let (c0, c2) = (s0 + tail.as_ref().map_or(zero(), |(_, t)| t.c0(live / 2)), s2);
-    let mut point = Vec::with_capacity(rounds);
-    let c1 = claim + c2;
-    let r = prove_round(tr, &[c0, c1, c2], grind);
-    let claim = c0 + r * (c1 + r * c2);
-    point.push(r);
-    // Bind at r into half-length tables, with the next message.
-    let half = len / 2;
-    let out = live / 2;
-    let nt = crate::sumcheck::streams(out);
-    let stored = if live == len { half } else { tail_stored(out, half) };
-    let (mut na, mut nb): (Vec<K>, Vec<K>) = (crate::pool::storage(stored), crate::pool::storage(stored));
-    let (s0, s2) = na.spare_capacity_mut()[..out]
-        .par_chunks_mut(ch / 2)
-        .zip(nb.spare_capacity_mut()[..out].par_chunks_mut(ch / 2))
-        .enumerate()
-        .map(|(k, (oa, ob))| {
-            let (mut a, mut b) = ([zero(); CH], [zero(); CH]);
-            fill(k * ch, &mut a[..ch], &mut b[..ch]);
-            let rm = Mul::new(r);
-            let (mut s0, mut s2) = (Wide::zero(), Wide::zero());
-            for i in (0..ch / 2).step_by(2) {
-                let (a0, a1, b0, b1) = (rm.fold_at(&a, 2 * i), rm.fold_at(&a, 2 * i + 2), rm.fold_at(&b, 2 * i), rm.fold_at(&b, 2 * i + 2));
-                a0.write_to(&mut oa[i], nt);
-                a1.write_to(&mut oa[i + 1], nt);
-                b0.write_to(&mut ob[i], nt);
-                b1.write_to(&mut ob[i + 1], nt);
-                s0.madd2(a0, b0);
-                s2.madd2(a0.add(a1), b0.add(b1));
-            }
-            crate::simd::stream_fence();
-            (s0.get(), s2.get())
-        })
-        .reduce(acc2, merge2);
-    // SAFETY: the chunks partition the first `out` slots and each wrote all of its slots.
-    unsafe {
-        na.set_len(out);
-        nb.set_len(out);
-    }
-    let (af, bf, claim) = match tail {
-        Some((_, mut t)) if live < len => {
-            t.other.bind(r);
-            // The tail's entries up to the stored length; its pairs' share of the message.
-            for p in out..stored {
-                let (x, y) = t.at(p);
-                na.push(x);
-                nb.push(y);
-            }
-            let s0 = s0 + t.c0(out / 2);
-            product_rounds_tail(tr, na, nb, (s0, s2), claim, grind, &mut point, t, half)
-        }
-        _ => product_rounds_after(tr, na, nb, (s0, s2), claim, grind, &mut point, true),
-    };
-    (point, af, bf, claim)
 }
 
 /// The batched G claim G~(r_g) = v_g: the frontend's last claim and the PCS claim (README 7.3).

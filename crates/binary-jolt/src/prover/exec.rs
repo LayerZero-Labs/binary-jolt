@@ -1,15 +1,15 @@
-//! The row-level kind-1 executor over the code table (J5.2, J9.2): 128 cells, a P_W-bit PC with pool
+//! The row-level Jolt executor over the code table (J5.2, J9.2): 128 cells, a P_W-bit PC with pool
 //! rows at odd fetch coordinates, biased addresses s′ (J6.1), every mode (ADVICE, ANDN, ROTR/ROTRW and `xr`
 //! included), Jolt's memory as a window memory; it stops at the tracer's halt (J5.7) and pads with the stall. Its
 //! state at every instruction boundary equals J2's `jolt_eei::machine::Machine` (J2's `TraceDigest`), the
 //! differential of plan §4.3.
 //!
-//! One step executes the row at the fetch coordinate pc_F, as the kind-1 CPU circuit relates the row to the cycle:
+//! One step executes the row at the fetch coordinate pc_F, as the Jolt CPU circuit relates the row to the cycle:
 //! The RV64IMAC protocol's datapath (the shared adder with `br_eq`, the comparator, the shift, load and store Routers, the M
-//! evaluator; `crate::exec::Machine::micro_step`) with kind 1's changes:
+//! evaluator; `crate::exec::Machine::micro_step`) with Jolt's changes:
 //! - **fetch** (J9.1, J9.2): the row at index pc_F[1..w_f+1]; a row that is not live (`fetch.live_slot`) or whose
 //!   `odd` bit is not pc_F[0] (`fetch.parity`) is unsatisfiable;
-//! - **no trap** (J5.7: no kind-1 cycle traps): a `strap` row or a misaligned access is unsatisfiable;
+//! - **no trap** (J5.7: no Jolt cycle traps): a `strap` row or a misaligned access is unsatisfiable;
 //! - **xa** (J11.4 item 3): xa = (1 ⊕ br_eq)·rv1 ⊕ xr·rv2; the shift Router has kinds 6 (ROTR) and 7 (ROTRW/REV8W);
 //! - **modes** (J11.4, J12.1): ANDN gives xa ∧ ¬b; ADVICE gives the prover's value (an [`AdviceSource`]); LINK gives
 //!   code_base | pc4 (J9.1); TARGET is never set (P_T);
@@ -29,8 +29,8 @@ use super::RAM_START;
 use crate::exec::{load_route, store_route};
 use crate::jolt_eei::machine::TraceDigest;
 use crate::rom::MOp;
-use crate::router::kind1::FetchTable;
-use crate::router::{tensor, ShiftKinds};
+use crate::router::rows::FetchTable;
+use crate::router::tensor;
 
 /// code_base (J9.1): pc_F = pc_A − code_base.
 pub const CODE_BASE: u64 = RAM_START;
@@ -147,7 +147,7 @@ impl WindowRam {
     }
 }
 
-/// Why a step is unsatisfiable: a constraint of the kind-1 circuit no assignment meets there.
+/// Why a step is unsatisfiable: a constraint of the Jolt circuit no assignment meets there.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Unsat {
     /// The recorded instruction boundary disagrees with the program table.
@@ -156,9 +156,9 @@ pub enum Unsat {
     NonLive { pc_f: u64 },
     /// The row's `odd` bit differs from pc_F[0] (`fetch.parity`).
     Parity { pc_f: u64 },
-    /// A `strap` or `ebreak` row (P_noTrap: no kind-1 cycle traps, J5.7).
+    /// A `strap` or `ebreak` row (P_noTrap: no Jolt cycle traps, J5.7).
     Trap { pc_f: u64 },
-    /// A misaligned access (a trap in the RV64IMAC protocol; none is satisfiable in kind 1).
+    /// A misaligned access (a trap in the RV64IMAC protocol; none is satisfiable in Jolt).
     Misaligned { pc_f: u64, s: u64 },
     /// An access outside the window (`ram.address_bound`, Lemma W).
     Window { pc_f: u64, s: u64 },
@@ -171,7 +171,7 @@ pub enum Unsat {
     Successor { pc_f: u64 },
     /// A JALR target outside the code window (`next.pc.jalr_target_bound`).
     JalrTarget { pc_f: u64, s: u64 },
-    /// A row selecting mode TARGET (P_T), a mode outside kind 1's, or a malformed `mop`.
+    /// A row selecting mode TARGET (P_T), a mode outside Jolt's, or a malformed `mop`.
     Mode { pc_f: u64 },
     /// A row that writes (a mode or `mop` set) with wd = x0: J8.1 "every row with rd = x0 writes nothing" (the RV64IMAC protocol: mode
     /// 0), a table premise. The register Twist would write Inc_reg = wv into cell 0, which the tracer's x0 never
@@ -185,7 +185,7 @@ pub enum Unsat {
     NoHalt { cycles: usize },
 }
 
-/// One cycle of the kind-1 trace: the values the stages read (J4x's trace columns are built from them).
+/// One cycle of the Jolt trace: the values the stages read (J4x's trace columns are built from them).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct CycleJ {
     pub pc_f: u64,
@@ -221,7 +221,7 @@ pub struct CycleJ {
     pub guest: bool,
 }
 
-/// The kind-1 machine: pc_F, the 128 cells and the window RAM.
+/// The Jolt machine: pc_F, the 128 cells and the window RAM.
 #[derive(Clone, Debug)]
 pub struct MachineJ {
     pub pc_f: u64,
@@ -284,7 +284,7 @@ impl MachineJ {
         let direct = traced.filter(|_| guest && super::guest_trace::direct_guest_row(f));
         let [rv1, rv2] = direct.map(|s| s.reads).unwrap_or_else(|| [self.x[ra1 as usize], self.x[ra2 as usize]]);
 
-        // The shared adder (the RV64IMAC protocol) with kind 1's xa select.
+        // The shared adder (the RV64IMAC protocol) with Jolt's xa select.
         let br_eq = has(kflag::BR_EQ);
         let b_dp = if has(kflag::USE_IMM) { f.imm } else { rv2 };
         let xa = (if br_eq { 0 } else { rv1 }) ^ (if has(kflag::XR) { rv2 } else { 0 });
@@ -351,7 +351,7 @@ impl MachineJ {
         } else {
             0
         };
-        let rx = tensor::shift_apply(ShiftKinds::Jolt, f.q_kind, b, xa);
+        let rx = tensor::shift_apply(f.q_kind, b, xa);
 
         let we = f.mode != 0 || f.mop != 0;
         let traced_write = direct.map(|step| step.write).or_else(|| {

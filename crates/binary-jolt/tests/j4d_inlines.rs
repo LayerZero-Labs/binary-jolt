@@ -1,4 +1,4 @@
-//! J4d: Jolt's inlines and the 0x5B virtual rows in kind 1 (specs/binary-jolt/jolt/J11-inlines.md,
+//! J4d: Jolt's inlines and the 0x5B virtual rows in Jolt (specs/binary-jolt/jolt/J11-inlines.md,
 //! J12-virtual.md), checked here against:
 //! - the pinned template data and the spec's table T0 (row counts, classes, S2, R1/R2);
 //! - J2's executable semantics (`binary_jolt::inlines::effect`, bit-exact with Jolt's tracer on the 14 kinds the
@@ -601,8 +601,8 @@ fn translator_refuses_premise_violations() {
 // Lowering to the table's template rows, against the RV64IMAC protocol's row compiler.
 // ---------------------------------------------------------------------------------------------------------------
 
-/// The RV64IMAC protocol's flags in kind 1's bit positions (J9.1 order; the RV64IMAC protocol's `tmis` has no kind-1 bit and is 0 here).
-fn kind1_flags(rv64imac: u32) -> u32 {
+/// The RV64IMAC protocol's flags in Jolt's bit positions (J9.1 order; the RV64IMAC protocol's `tmis` has no Jolt bit and is 0 here).
+fn guest_flags(rv64imac: u32) -> u32 {
     use binary_jolt::rom::flag as f;
     use binary_jolt::prover::table::wvec::kflag as k;
     let map = [
@@ -627,7 +627,7 @@ fn lowering_matches_rv64imac_rows() {
     // the builder's (SINK for C's rows).
     let b = |f3: u32, rs1: u32, rs2: u32| 0x63 | f3 << 12 | rs1 << 15 | rs2 << 20 | 1 << 9;
     let x = Reg::X;
-    // (C row, the RV64 word RV64IMAC compiles to the same row kind, extra kind-1 flags)
+    // (C row, the RV64 word RV64IMAC compiles to the same row kind, extra Jolt flags)
     let cases: Vec<(CRow, u32, u32)> = vec![
         (CRow::Alu { op: AluOp::Add, rd: x(5), rs1: x(6), src: Src::Reg(x(7)) }, r(0x33, 0, 0, 5, 6, 7), 0),
         (CRow::Alu { op: AluOp::Sub, rd: x(5), rs1: x(6), src: Src::Reg(x(7)) }, r(0x33, 0, 0x20, 5, 6, 7), 0),
@@ -668,7 +668,7 @@ fn lowering_matches_rv64imac_rows() {
         let v = compile(word, 0);
         let t = inl::lower(&[c]).unwrap().rows[0];
         let w = t.row;
-        assert_eq!(w.flags, kind1_flags(v.flags) | extra, "{c:?}: flags");
+        assert_eq!(w.flags, guest_flags(v.flags) | extra, "{c:?}: flags");
         assert_eq!(w.mode, v.mode, "{c:?}: mode");
         assert_eq!((w.q_kind, w.q_ld, w.q_st, w.mop, w.scause), (v.q_kind, v.q_ld, v.q_st, v.mop, v.scause), "{c:?}: selectors");
         // RV64IMAC fills ra1 / ra2 from the word's bit fields even where they are immediate bits (I-type: ra2; LUI: both);
@@ -687,7 +687,7 @@ fn lowering_matches_rv64imac_rows() {
         }
         assert_eq!(t.sink, matches!(c, CRow::Assert { .. }), "{c:?}");
     }
-    // Kind 1's own rows (J11.4, J12.2).
+    // Jolt's own rows (J11.4, J12.2).
     let one = |c: CRow| inl::lower(&[c]).unwrap().rows[0];
     let rot = one(CRow::Shift { kind: ShiftKind::Rotr, rd: x(50), rs1: Reg::Rs1, xr: Some(Reg::Rs2), amount: 7 });
     assert_eq!((rot.row.q_kind, rot.row.mode, rot.row.flags), (1 << 6, 1 << kmode::SHIFT, kflag::LIVE | kflag::LAST | kflag::USE_IMM | kflag::XR));

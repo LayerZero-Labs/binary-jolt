@@ -1,7 +1,6 @@
-//! Kind-1 proofs from a guest ELF, its `program.json` and a fixture (key generation, proof,
-//! verification, report). J4 skeleton: not implemented yet.
+//! Direct users to the guest proof CLI.
 
 fn main() {
-    eprintln!("jolt_prove: kind 1 is not implemented yet (J4 skeleton)");
+    eprintln!("Use e2e_bench --guest <guest directory> to prove and verify a guest ELF.");
     std::process::exit(2);
 }

@@ -1,4 +1,4 @@
-//! binary-jolt (specs/binary-jolt/jolt.md): EEI kind 1, the Jolt-compatible mode. Experimental and
+//! binary-jolt (specs/binary-jolt/jolt.md): EEI Jolt, the Jolt-compatible mode. Experimental and
 //! **not admitted** ([`admitted`] is false until J5's review).
 //!
 //! This module tree fixes the types, the enum variants and the stage signatures of the prover. A stage that is
@@ -13,7 +13,7 @@
 //! | [`stage::shout`], [`program_slot`], [`shout_sparse`] | J4b2 | J9.3 (mode 1), J9.4, J9.5 |
 //! | [`ram`], [`stage::ram`], [`stage::trees_a`] | J4a | J6 |
 //! | [`advice`] | J4c | J7 |
-//! | [`templates::inlines`], [`templates::virt`], [`stage::routers`] (the Routers' kind-1 wiring) | J4d | J11, J12 |
+//! | [`templates::inlines`], [`templates::virt`], [`stage::routers`] (the Routers' Jolt wiring) | J4d | J11, J12 |
 //! | [`templates::traps`], [`templates::atomic`], [`templates::system`], [`stage::register`], [`stage::trees_b`] | J4g | J8 |
 //! | [`exec`], [`trace`], [`advice_source`], [`honest`], [`testkit`] (honest part) | J4x | J5.2, J5.7, J2.3 |
 //! | [`slots`], [`stage::mosaic`] | J4m | J10 |
@@ -52,8 +52,8 @@ use crate::bitz::ParGrind;
 use crate::fpcheck::Labeled;
 use crate::protocol::{Error, VerifierTr};
 
-/// The EEI kind byte in the parameter-set identity (J4.1).
-pub const EEI_KIND: u8 = 1;
+/// The fixed EEI byte in the parameter-set identity (J4.1).
+pub const JOLT_EEI_ID: u8 = 1;
 
 /// The Jolt spec version string (J4.1 item 1).
 pub const SPEC_VERSION: &[u8] = b"magnetar/jolt";
@@ -98,10 +98,10 @@ pub mod cells {
     pub const STRICT_S0: u8 = 120;
 }
 
-/// The transcript bounds of every kind-1 prover stage (the M block needs both).
+/// The transcript bounds of every Jolt prover stage (the M block needs both).
 pub trait ProverJ: ParGrind + Labeled {}
 impl<T: ParGrind + Labeled> ProverJ for T {}
-/// The transcript bounds of every kind-1 verifier stage.
+/// The transcript bounds of every Jolt verifier stage.
 pub trait VerifierJ: VerifierTr + Labeled {}
 impl<T: VerifierTr + Labeled> VerifierJ for T {}
 
@@ -113,7 +113,7 @@ pub enum Side {
 }
 
 /// The fail-closed error of a stage that its lane has not implemented yet: the prover reports a witness error,
-/// the verifier rejects. `what` names the lane and the item (e.g. "J4a: RAM Twist kind 1").
+/// the verifier rejects. `what` names the lane and the item (e.g. "J4a: RAM Twist Jolt").
 pub fn not_implemented(side: Side, what: &'static str) -> Error {
     match side {
         Side::Prover => Error::Witness(what),
@@ -121,8 +121,8 @@ pub fn not_implemented(side: Side, what: &'static str) -> Error {
     }
 }
 
-/// Kind 1 is not admitted until J5's review (plan convention 8): the public verifier entry refuses it, and only
-/// tests reach the kind-1 stages.
+/// Jolt is not admitted until J5's review (plan convention 8): the public verifier entry refuses it, and only
+/// tests reach the Jolt stages.
 pub const fn admitted() -> bool {
     false
 }

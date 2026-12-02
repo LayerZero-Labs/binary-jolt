@@ -8,8 +8,7 @@
 //! y, w, cc, k are the CPU values at τ(j); the DL blocks are evaluated from the definitions.
 
 use crate::circuit::Circuit;
-use crate::exec::{Cycle, Trace};
-use crate::rom::{flag, MOp, Rom, RomRow};
+use crate::rom::MOp;
 use crate::witness::{self, InputSource, Planes};
 use rayon::prelude::*;
 
@@ -44,22 +43,6 @@ pub fn carries(u: u64, v: u64, cin: bool) -> u64 {
     let (s1, o1) = u.overflowing_add(v);
     let (s, o2) = s1.overflowing_add(cin as u64);
     ((u ^ v ^ s) >> 1) | (((o1 | o2) as u64) << 63)
-}
-
-/// D.rest0 of a CPU cycle: carry[1..64] of the shared adder (datapath_rv64imac steps 1-4).
-pub fn cpu_carries(c: &Cycle, row: &RomRow) -> u64 {
-    let br_eq = row.has(flag::BR_EQ);
-    let xa = if br_eq { 0 } else { c.rv1 };
-    let b = if br_eq {
-        c.rv1 ^ c.rv2
-    } else if row.has(flag::USE_IMM) {
-        row.imm
-    } else {
-        c.rv2
-    };
-    let sub = row.has(flag::SUB) ^ br_eq;
-    let s63 = (row.has(flag::SGN) as u64) << 63;
-    carries(xa ^ s63, (if sub { !b } else { b }) ^ s63, sub)
 }
 
 const LO32: u64 = 0xFFFF_FFFF;
@@ -203,31 +186,7 @@ pub struct MTable {
     pub mcov: Vec<u64>,
 }
 
-/// The honest row of cycle `c` at index t (padding rows: a non-M cycle's values with k = its mop).
-fn row_of(rom: &Rom, c: &Cycle, t: u32) -> MRow {
-    let rr = rom.row(c.fetch as usize);
-    let cc = cpu_carries(c, rr);
-    // Ports swapped on M rows (M2): rv1 = y = reg[rs2], rv2 = x = reg[rs1].
-    match MOp::from_mop(rr.mop) {
-        Some(op) if c.normal() => honest_row(op, c.rv2, c.rv1, c.wv, cc, t),
-        _ => MRow { x: c.rv2, y: c.rv1, w: c.wv, cc, k: rr.mop, t, ..MRow::default() },
-    }
-}
-
-/// Cycles with g_m = 1, ascending.
-pub fn m_cycles(trace: &Trace, rom: &Rom) -> Vec<u32> {
-    trace
-        .cycles
-        .par_iter()
-        .enumerate()
-        .filter(|(_, c)| c.normal() && rom.row(c.fetch as usize).mop != 0)
-        .map(|(t, _)| t as u32)
-        .collect()
-}
-
-/// The prover's ℓ for an image with op set `ops` and `count` M cycles: [`NO_TABLE`] without M
-/// operations, else (M4, with this implementation's floor [`L_MIN`]) the least ℓ >= L_MIN with
-/// 2^ℓ >= `count`; `None` if it exceeds n − 1 (the trace must be padded to a larger n).
+/// Choose the smallest supported table with space for `count` rows; `None` if it exceeds n − 1 (the trace must be padded to a larger n).
 pub fn choose_l(n: usize, ops: u16, count: usize) -> Option<usize> {
     if ops == 0 {
         return Some(NO_TABLE);
@@ -237,127 +196,6 @@ pub fn choose_l(n: usize, ops: u16, count: usize) -> Option<usize> {
 }
 
 impl MTable {
-    /// The honest table of `trace` with 2^l rows (`l >= L_MIN`, at least the M-cycle count), or
-    /// no rows for `l = NO_TABLE` (an image without M operations, so no M cycles and mcov = 0).
-    pub fn honest(trace: &Trace, rom: &Rom, l: usize) -> Self {
-        Self::honest_excluding(trace, rom, l, None)
-    }
-
-    /// [`MTable::honest`] without the M cycles set in `paired` (one bit per cycle): the single table
-    /// of design C, whose remaining M cycles are the pair table's (bitz.md M16). Its mcov covers its own
-    /// rows only.
-    pub fn honest_excluding(trace: &Trace, rom: &Rom, l: usize, paired: Option<&[u64]>) -> Self {
-        let t_len = trace.cycles.len();
-        let skip = |t: usize| paired.is_some_and(|p| (p[t / 64] >> (t % 64)) & 1 == 1);
-        if l == NO_TABLE {
-            assert_eq!(rom.m_ops(), 0, "an image with M operations needs an M table");
-            return MTable { l, tau: Vec::new(), rows: Vec::new(), mcov: vec![0; t_len.div_ceil(64)] };
-        }
-        let _s = crate::timing::span("m.table.rows");
-        let last = (t_len - 1) as u32;
-        let row_at = |c: &Cycle, t: u32| row_of(rom, c, t);
-        // One pass over the trace: per chunk of cycles, the rows of its M cycles (the `m_cycles`
-        // predicate) and their mcov bits; then the chunks' rows are placed in cycle order.
-        const CH: usize = 1 << 16;
-        let span_c = crate::timing::span("m.table.cycles");
-        let parts: Vec<(Vec<MRow>, Vec<u64>)> = trace
-            .cycles
-            .par_chunks(CH)
-            .enumerate()
-            .map(|(k, cy)| {
-                let mut rows = Vec::new();
-                let mut words = vec![0u64; cy.len().div_ceil(64)];
-                for (i, c) in cy.iter().enumerate() {
-                    if c.normal() && rom.row(c.fetch as usize).mop != 0 && !skip(k * CH + i) {
-                        rows.push(row_at(c, (k * CH + i) as u32));
-                        words[i / 64] |= 1 << (i % 64);
-                    }
-                }
-                (rows, words)
-            })
-            .collect();
-        drop(span_c);
-        let count: usize = parts.iter().map(|p| p.0.len()).sum();
-        assert!(l >= L_MIN && count <= 1 << l, "M table too small");
-        let span_r = crate::timing::span("m.table.rowvals");
-        let pad = row_at(&trace.cycles[last as usize], last);
-        let len = 1usize << l;
-        let mut rows: Vec<MRow> = Vec::with_capacity(len);
-        let mut tau: Vec<u32> = Vec::with_capacity(len);
-        {
-            /// Destinations written by disjoint ranges in parallel tasks.
-            #[derive(Clone, Copy)]
-            struct Dst(*mut MRow, *mut u32);
-            // SAFETY: each task below writes its own range of rows and τ.
-            unsafe impl Send for Dst {}
-            unsafe impl Sync for Dst {}
-            let d = Dst(rows.as_mut_ptr(), tau.as_mut_ptr());
-            let mut offs = Vec::with_capacity(parts.len());
-            let mut at = 0;
-            for p in &parts {
-                offs.push(at);
-                at += p.0.len();
-            }
-            parts.par_iter().zip(offs.par_iter()).for_each(|((r, _), &o)| {
-                let d = d;
-                for (i, row) in r.iter().enumerate() {
-                    // SAFETY: o + i < count <= len, a range written by this task only.
-                    unsafe {
-                        d.0.add(o + i).write(*row);
-                        d.1.add(o + i).write(row.t);
-                    }
-                }
-            });
-            (count..len).into_par_iter().with_min_len(1 << 12).for_each(|j| {
-                let d = d;
-                // SAFETY: j < len, written by this iteration only.
-                unsafe {
-                    d.0.add(j).write(pad);
-                    d.1.add(j).write(last);
-                }
-            });
-            // SAFETY: every entry below len was written above.
-            unsafe {
-                rows.set_len(len);
-                tau.set_len(len);
-            }
-        }
-        drop(span_r);
-        let span_t = crate::timing::span("m.table.tau");
-        // mcov(t): parity of #{j : τ(j) = t} — the M cycles once each, the padding rows at T − 1.
-        let mut mcov: Vec<u64> = parts.into_iter().flat_map(|p| p.1).collect();
-        if (len - count) % 2 == 1 {
-            mcov[last as usize / 64] ^= 1 << (last % 64);
-        }
-        drop(span_t);
-        MTable { l, tau, rows, mcov }
-    }
-
-    /// The honest table of the M cycles `cycles` (ascending, each an M cycle: design C's single table, the cycles
-    /// outside the live pairs), padded at T − 1 as [`MTable::honest`]; the same table as [`MTable::honest_excluding`]
-    /// without a pass over the trace.
-    pub fn honest_cycles(trace: &Trace, rom: &Rom, l: usize, cycles: &[u32]) -> Self {
-        let _s = crate::timing::span("m.table.rows");
-        let t_len = trace.cycles.len();
-        let len = 1usize << l;
-        assert!(l != NO_TABLE && l >= L_MIN && cycles.len() <= len, "M table too small");
-        debug_assert!(cycles.windows(2).all(|w| w[0] < w[1]));
-        let last = (t_len - 1) as u32;
-        let pad = row_of(rom, &trace.cycles[last as usize], last);
-        let mut rows: Vec<MRow> = cycles.par_iter().map(|&t| row_of(rom, &trace.cycles[t as usize], t)).collect();
-        rows.resize(len, pad);
-        let mut tau = cycles.to_vec();
-        tau.resize(len, last);
-        let mut mcov = vec![0u64; t_len.div_ceil(64)];
-        for &t in cycles {
-            mcov[t as usize / 64] ^= 1 << (t % 64);
-        }
-        if (len - cycles.len()) % 2 == 1 {
-            mcov[last as usize / 64] ^= 1 << (last % 64);
-        }
-        MTable { l, tau, rows, mcov }
-    }
-
     /// The z_M planes (inputs, then the DL-M2 and DL-M1 definitions).
     pub fn planes(&self, mc: &Circuit) -> Planes {
         let _s = crate::timing::span("m.table.planes");

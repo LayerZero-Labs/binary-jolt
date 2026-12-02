@@ -1,8 +1,8 @@
 # Execution environment and refinement argument
 
-Status: research prototype, not admitted for production. This file states the EEI and its refinement argument. The base EEI and the base argument (RV64I with one-cycle ROM rows, and the virtual-defined columns of README 5.10) come first. The section "The M table" extends the EEI to RV64IM and gives the refinement argument for the M table, the M Router and coverage ([the M extension](rv64m.md), cited as "M" below), and the section "ROM specialization" gives it for the ROM specialization (M M15). These two sections leave every statement of the base argument true; on M cycles they complete it. The last section, "The Jolt EEI", is the refinement argument of kind 1 (Jolt ELFs).
+Status: research prototype, not admitted for production. This file states the EEI and its refinement argument. The base EEI and the base argument (RV64I with one-cycle ROM rows, and the virtual-defined columns of README 5.10) come first. The section "The M table" extends the EEI to RV64IM and gives the refinement argument for the M table, the M Router and coverage ([the M extension](rv64m.md), cited as "M" below), and the section "ROM specialization" gives it for the ROM specialization (M M15). These two sections leave every statement of the base argument true; on M cycles they complete it. The last section, "The Jolt EEI", is the refinement argument of Jolt guest ELFs.
 
-The sections "IALIGN = 16 and RV64C" and "RV64A" extend the EEI to RV64IMAC with IALIGN = 16 ([RV64IMAC](rv64imac.md) C1, cited as "C" below), or to RV64IMC under A mode 0, the parameter-set byte that makes every A word illegal; both A modes are part of the protocol (release admission is a separate decision). This is the EEI of the RV64IMAC protocol on raw images, and of kind 0. These two sections amend the base argument and take precedence where they differ. In particular they replace: the fault list (cause 0 is gone: no PC or target is misaligned); bound 4 and item 7 (registers have 6 bits and the file 64 cells: x0..x31 architectural, x32..x63 the A sequences' virtual registers, x63 the reservation, Sail's aligned 8-byte granule); the inactive-cycle lemma (inactive iff halted); the fetch index pc[2:16] of item 2 and Lemma B (pc[0:16] instead, one table row per byte PC); and they read `active` as the linear form 1 ⊕ halt (C3). The public memory holds at most 2^13 words (C1). They add premises P3–P5 (C2), the PC-parity lemma, the A mode 0 argument, the row, AMOSWAP, template and reservation lemmas and Lemma T (traps only at a sequence's entry).
+The sections "IALIGN = 16 and RV64C" and "RV64A" extend the EEI to RV64IMAC with IALIGN = 16 ([RV64IMAC](rv64imac.md) C1, cited as "C" below), or to RV64IMC under A mode 0, the parameter-set byte that makes every A word illegal; both A modes are part of the protocol (release admission is a separate decision). This is the EEI of the RV64IMAC protocol on raw images. These two sections amend the base argument and take precedence where they differ. In particular they replace: the fault list (cause 0 is gone: no PC or target is misaligned); bound 4 and item 7 (registers have 6 bits and the file 64 cells: x0..x31 architectural, x32..x63 the A sequences' virtual registers, x63 the reservation, Sail's aligned 8-byte granule); the inactive-cycle lemma (inactive iff halted); the fetch index pc[2:16] of item 2 and Lemma B (pc[0:16] instead, one table row per byte PC); and they read `active` as the linear form 1 ⊕ halt (C3). The public memory holds at most 2^13 words (C1). They add premises P3–P5 (C2), the PC-parity lemma, the A mode 0 argument, the row, AMOSWAP, template and reservation lemmas and Lemma T (traps only at a sequence's entry).
 
 ## EEI
 
@@ -386,14 +386,13 @@ prover and verifier check before anything is proved.
 
 ## The Jolt EEI
 
-[Jolt compatibility](jolt.md) (not admitted) gives the Jolt-compatible parameter set two EEI kinds under one
-spec version. Kind 0 is the RV64IMAC EEI above, unchanged. Kind 1 is Jolt's tracer at the pin
+The [guest protocol](jolt.md) uses Jolt's tracer at the pin
 `44a878f0`, stated in [J5](jolt/J5-eei.md) with J2's executor (`crates/binary-jolt/src/jolt_eei/`) as the
 executable semantics; this section is its refinement argument. Section numbers J2-J14 are those of
 [Jolt compatibility](jolt.md).
 
-**Claim (kind 1; J2.2).** Let a satisfying assignment be given for every kind-1 relation: the RV64IMAC protocol's CPU rows
-with 7-bit register fields (J8.4) and J9's PC, Next and the kind-1 boundary (J5.7), Shout on the kind-1 table (J9), the
+**Claim (Jolt; J2.2).** Let a satisfying assignment be given for every Jolt relation: the RV64IMAC protocol's CPU rows
+with 7-bit register fields (J8.4) and J9's PC, Next and the Jolt boundary (J5.7), Shout on the Jolt table (J9), the
 register Twist with K = 128 and M0 = 0, the RAM Twist of J6.5 (window, M0 of J6.2, region terms, final-RAM term), the
 Routers, the definition layers (with acc_ld and acc_st in DL-A), and the slot claims (J7, J9, J10). Then there are an
 untrusted string of at most D bytes, the trusted string committed in C_T (or none), and an initial advice tape such
@@ -447,5 +446,5 @@ for a sequence, the template lemma gives σ_{i+1} at the sequence's exit. By 2 t
 tracer's halting step, which changes nothing, so the final state is the halt state, and 10 gives the I/O words; the
 panic flag equals p by J5.7. ∎
 
-**Honest machine.** J2's `Machine::step` is the reference for every kind-1 step; the kind-1 witness generator must
+**Honest machine.** J2's `Machine::step` is the reference for every Jolt step; the Jolt witness generator must
 produce, on every J2 corpus run, the projection J2's state hash commits to (J5.9).

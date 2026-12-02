@@ -24,8 +24,6 @@ pub enum Component {
     Rest2,
     Halt,
     Rest3,
-    /// Private input window, 2^10 bits total: p(b, w), b in {0,1}^6, w in {0,1}^4.
-    Pi,
     /// M-extension M components (specs/binary-jolt/rv64m.md M4, M12): 64 bits per M row
     /// (M.Q, M.R, M.C1..M.C4) and 32 (M.T), p(f, j) at f + 2^k j.
     MQ,
@@ -38,12 +36,12 @@ pub enum Component {
     /// BitZ design C (specs/binary-jolt/bitz.md M16): τ′ of the pair table, 32 bits per slot
     /// (2^ℓ′ slots), p(f, j) at f + 32 j.
     PT,
-    /// kind 1 (J4 skeleton; jolt/J9-program.md J9.1, J10-slots.md J10.2): D.pc_hi, the w_hi high PC bits
-    /// per cycle; the field is log2(w_hi) (w_hi in {1, 2, 4, 8, 16}). Kind 0 never places it. Owner after the
-    /// skeleton: J4m (the kind-1 G layout).
+    /// Jolt (J4 skeleton; jolt/J9-program.md J9.1, J10-slots.md J10.2): D.pc_hi, the w_hi high PC bits
+    /// per cycle; the field is log2(w_hi) (w_hi in {1, 2, 4, 8, 16}). Owner after the
+    /// skeleton: J4m (the Jolt G layout).
     PcHi(u8),
-    /// kind 1 (J7-advice.md J7.2, J10.2): U, the untrusted advice at the declared length 2^d_U bytes,
-    /// U(o ‖ j) = bit o of word j (64 bits per row, 2^(d_U − 3) rows). Kind 0 never places it. 
+    /// Jolt (J7-advice.md J7.2, J10.2): U, the untrusted advice at the declared length 2^d_U bytes,
+    /// U(o ‖ j) = bit o of word j (64 bits per row, 2^(d_U − 3) rows).
     U,
 }
 
@@ -85,7 +83,6 @@ impl Component {
             Component::Cause => 2,
             Component::Rest2 => 1,
             Component::Halt | Component::Rest3 => 0,
-            Component::Pi => 10,
             Component::PcHi(lw) => lw as usize,
             Component::U => 6,
         }
@@ -102,7 +99,6 @@ impl Component {
             Component::Rest2 => 228,
             Component::Halt => 230,
             Component::Rest3 => 231,
-            Component::Pi => 232,
             _ => panic!("{self:?} is not a per-cycle component"),
         }
     }
@@ -147,7 +143,7 @@ pub fn virtual_segment(name: &str) -> Option<Segment> {
         "virtual.next.pc" => Segment::NextPc,
         "virtual.next.cause" => Segment::NextCause,
         "virtual.next.halt" => Segment::NextHalt,
-        // kind 1 (J9.1): the next state's high PC bits, owned by Next. No RV64IMAC circuit has the block.
+        // Jolt (J9.1): the next state's high PC bits, owned by Next. No RV64IMAC circuit has the block.
         "virtual.next.pc_hi" => Segment::NextPcHi,
         "virtual.xa" => Segment::Xa,
         "virtual.b" => Segment::B,
@@ -189,7 +185,7 @@ impl ColumnMap {
         for b in &c.blocks {
             let lw = b.size.trailing_zeros() as usize;
             let poly = if b.name == "direct.state.pc_hi" {
-                // kind 1 (J9.1): D.pc_hi, w_hi = 2^lw columns. Kind 0's circuits have no such block.
+                // Jolt (J9.1): D.pc_hi, w_hi = 2^lw columns. the base protocol's circuits have no such block.
                 Some(Poly::Committed(Component::PcHi(lw as u8)))
             } else if let Some(comp) = Component::from_z_block(&b.name) {
                 assert_eq!(lw, comp.log_width(), "{} width", b.name);
@@ -266,45 +262,7 @@ pub struct GLayout {
 }
 
 impl GLayout {
-    /// The layout for T = 2^n and 2^l M rows without a pair table; `l = mtable::NO_TABLE` places
-    /// no M component.
-    pub fn new(n: usize, l: usize) -> Self {
-        Self::with_pairs(n, l, crate::mtable::NO_TABLE)
-    }
-
-    /// The layout with a pair table of 2^lp slots (design C; `lp = mtable::NO_TABLE`: none, the M-extension
-    /// layout exactly).
-    pub fn with_pairs(n: usize, l: usize, lp: usize) -> Self {
-        let mut comps: Vec<(Component, usize)> = Component::PER_CYCLE.iter().map(|&c| (c, c.log_width() + n)).collect();
-        if l != crate::mtable::NO_TABLE {
-            comps.extend(Component::M_ROW.iter().map(|&c| (c, c.log_width() + l)));
-        }
-        if lp != crate::mtable::NO_TABLE {
-            comps.push((Component::PT, Component::PT.log_width() + lp));
-        }
-        // Stable sort: ties keep the CPU-then-M order above.
-        comps.sort_by_key(|&(_, s)| std::cmp::Reverse(s));
-        comps.push((Component::Pi, Component::Pi.log_width()));
-        let mut base = 0usize;
-        let mut placed = Vec::with_capacity(comps.len());
-        for (c, s) in comps {
-            let size = 1usize << s;
-            base = base.div_ceil(size) * size;
-            placed.push((c, base, s));
-            base += size;
-        }
-        let n_g = (base.max(2) - 1).ilog2() as usize + 1;
-        GLayout { n, l, lp, n_g, used_bits: base, placed }
-    }
-
-    /// The kind-1 layout (jolt/J10-slots.md J10.2; J4 skeleton): the per-cycle components with
-    /// D.pc_hi of w_hi = 2^log_w_hi bits (none when `log_w_hi` is `None`, w_pc <= 16), the M and pair tables as the RV64IMAC protocol,
-    /// U of 2^(d_U + 3) bits when the statement declares d_U, and no PI; n_G = ceil(log2 used).
-    ///
-    /// Placement is rv64m.md M12's rule: sizes descending, ties in insertion order (the CPU components in J10.2's order,
-    /// D.pc_hi after D.rest1, then M in table order, P.T, U), each at the next base that is a multiple of its size, so
-    /// the used length is the sum of the sizes.
-    pub fn kind1(n: usize, l: usize, lp: usize, log_w_hi: Option<u8>, d_u: Option<u8>) -> Self {
+    pub fn new(n: usize, l: usize, lp: usize, log_w_hi: Option<u8>, d_u: Option<u8>) -> Self {
         let mut comps: Vec<(Component, usize)> = Vec::with_capacity(20);
         for c in Component::PER_CYCLE {
             comps.push((c, c.log_width() + n));
@@ -345,11 +303,10 @@ impl GLayout {
         (b, s)
     }
 
-    /// Row variables of a component's claims: n (per cycle), l (M table), lp (pair table), 0 (PI), or for kind 1's U
+    /// Row variables of a component's claims: n (per cycle), l (M table), lp (pair table), 0 (PI), or for Jolt's U
     /// its 2^(d_U - 3) rows, from its placed size (panics as [`GLayout::of`] when U is not placed).
     pub fn row_vars(&self, c: Component) -> usize {
         match c {
-            Component::Pi => 0,
             Component::U => self.of(Component::U).1 - Component::U.log_width(),
             c if c.is_m() => self.l,
             c if c.is_pair() => self.lp,

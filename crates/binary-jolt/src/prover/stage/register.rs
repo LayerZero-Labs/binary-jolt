@@ -1,14 +1,14 @@
-//! Register Twist kind 1 (J8.4): K = 128 cells, 7 address rounds, M0 = 0. Takes Rv1, Rv2, Wv (and the store
+//! Register Twist Jolt (J8.4): K = 128 cells, 7 address rounds, M0 = 0. Takes Rv1, Rv2, Wv (and the store
 //! Router's rv2) in production order.
 //!
-//! The stage is `crate::twist::register`'s kind 1 (`prove_k1`, `verify_k1`) on the kind-1 CPU circuit's 7-bit address
+//! The stage is `crate::twist::register`'s Jolt (`prove`, `verify_k1`) on the Jolt CPU circuit's 7-bit address
 //! columns. Its inputs keep the RV64IMAC protocol's order (`crate::frontend`'s `register_inputs`): the first claim on each of Rv1, Rv2
 //! and Wv (Spartan's), then every other claim on these segments in production order (the store Router's rv2, then the
 //! M Router's). It pushes the Twist's Mosaic claims (4, as the RV64IMAC protocol's; J13.3) and its address claims RA1, RA2, WA for
 //! Trees B.
 //!
 //! The prover reads the run's register ports (ra1 | ra2 << 8 | wa << 16 per cycle, 7-bit cells: J3.1's 128) and
-//! Inc_reg from J4x's `TraceJ` (`ports`, `inc_reg`), the same columns the RV64IMAC protocol's `TraceColumns` gives kind 0.
+//! Inc_reg from J4x's `TraceJ` (`ports`, `inc_reg`), the same columns the RV64IMAC protocol's `TraceColumns` gives the historical RV64IMAC protocol.
 
 use crate::protocol::{Claim, Error, Poly, Result, Segment};
 use crate::twist::register;
@@ -57,12 +57,12 @@ pub fn prove<P: ProverJ>(tr: &mut P, pub_: &PublicJ, wit: &WitnessJ, pool: &mut 
     let t = &wit.cpu.trace;
     let (ports, inc_reg) = (t.ports.read(), t.inc_reg.read());
     let columns = register::RegisterColumns { ports: &ports, inc_reg: &inc_reg };
-    push(pool, register::prove_k1_columns(tr, &pub_.circuits.cpu, columns, &inputs)?);
+    push(pool, register::prove_columns(tr, &pub_.circuits.cpu, columns, &inputs)?);
     Ok(())
 }
 
 pub fn verify<V: VerifierJ>(tr: &mut V, pub_: &PublicJ, pool: &mut Pool) -> Result<()> {
     let inputs = inputs(pool, Side::Verifier)?;
-    push(pool, register::verify_k1(tr, &pub_.circuits.cpu, &inputs)?);
+    push(pool, register::verify(tr, &pub_.circuits.cpu, &inputs)?);
     Ok(())
 }

@@ -390,7 +390,7 @@ pub fn trusted_digest(backend_byte: u8, encoding: &[u8]) -> [u8; 32] {
     digest_framed(TRUSTED_ADVICE_TAG, &[&[backend_byte], encoding])
 }
 
-/// J4.3's parts 6, 7 and 8 of the kind-1 statement digest, in order: the presence flag (one byte), C_T's digest or
+/// J4.3's parts 6, 7 and 8 of the Jolt statement digest, in order: the presence flag (one byte), C_T's digest or
 /// the empty part, d_U's byte.
 pub fn statement_parts(trusted: Option<&[u8; 32]>, d_u: Option<u8>) -> [Vec<u8>; 3] {
     match trusted {
