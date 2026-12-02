@@ -1,12 +1,15 @@
 //! Design C in the honest Magnetar prover (`mtable::pairs`): the paired witness is the same from the stored and the
 //! streamed run, paired proofs verify on both sides of the row merge (ℓ + 3 <= n and not), and forged pair witnesses,
-//! committed consistently and proved by the honest prover's code, are rejected.
+//! committed consistently and proved by the honest prover's code, are rejected. The single table's general-row prefix
+//! (`mtable::prefix`) on the same runs: the general rows first, in both producers, with and without a pair table, and
+//! a general row forged beyond the prefix is rejected.
 
 use super::*;
 use crate::pcs::{hash::DefaultHash, KeyEnv, Pcs, PcsKey};
 use crate::pcs::Result;
 use crate::subprotocols::mtable::pairs::{count_pairs, find_pairs, planes_of, records, records_of, MIN_PAIRS};
-use crate::subprotocols::mtable::{mcov_of, row_merge, L_MIN, NO_TABLE};
+use crate::subprotocols::mtable::prefix::is_general_mop;
+use crate::subprotocols::mtable::{complete_row, mcov_of, row_merge, L_G_MIN, L_MIN, NO_TABLE};
 use crate::zkvm::jolt_eei::reference::minimal_elf;
 use crate::zkvm::jolt_eei::Program;
 use crate::zkvm::prover::e2e;
@@ -127,7 +130,7 @@ fn paired_witness_is_the_same_stored_and_streamed() {
     let (stored, f2, run) = assembled(&pair_body(), true);
     let run = run.unwrap();
     assert_eq!(f1, f2);
-    assert_eq!((f1.n, f1.l, f1.lp), (17, L_MIN, 8));
+    assert_eq!((f1.n, f1.l, f1.lp, f1.l_g), (17, L_MIN, 8, L_G_MIN));
     let t_len = 1usize << f1.n;
     let recs = records_of(&run.cycles);
     let pairs = find_pairs(&recs);
@@ -136,6 +139,10 @@ fn paired_witness_is_the_same_stored_and_streamed() {
     assert_eq!(streamed.tau, stored.tau);
     assert_eq!(streamed.tau.len(), 256);
     assert_eq!(streamed.tau.iter().filter(|&&t| t as usize == t_len - 1).count(), 249);
+    // In the general-row order: DIVU, REMU, MULH, DIV, then the dropped pair's MUL and MULHU and the MULW, which run
+    // before them (an inversion of the cycle order).
+    assert_rows_in_prefix_order(&streamed.tau[..7], &run.cycles, 4);
+    assert!(streamed.tau[..7].windows(2).any(|w| w[0] > w[1]), "the general rows are moved before earlier simple ones");
     // τ′: the MULs, then the MULHUs, each half ending with two copies of pair 0.
     let (sp, tp) = (streamed.pair.as_ref().unwrap(), stored.pair.as_ref().unwrap());
     assert_eq!(sp.0, tp.0);
@@ -188,11 +195,17 @@ struct Forged {
 
 impl Forged {
     fn new(parts: &ProverInputs, cycles: &[CycleJ], tau: Vec<u32>, ptau: Vec<u32>) -> Forged {
+        Self::edited(parts, cycles, tau, ptau, parts.params.l_g, |_| {})
+    }
+
+    /// [`Forged::new`] with the single table's rows edited once built (built under a prefix of 2^`l_g` rows).
+    fn edited(parts: &ProverInputs, cycles: &[CycleJ], tau: Vec<u32>, ptau: Vec<u32>, l_g: usize, edit: impl FnOnce(&mut MTable)) -> Forged {
         let t_len = cycles.len();
         let mut mcov = mcov_of(&tau, t_len);
         mcov.iter_mut().zip(mcov_of(&ptau, t_len)).for_each(|(a, b)| *a ^= b);
         let cpu = CpuWitness::new(planes(&parts.circuits.cpu, cycles, &parts.table, Some(&mcov)), TraceJ::new(cycles));
-        let m = m_table_of(&parts.circuits, &cpu.planes(), tau, |_, t| cycles[t]).unwrap();
+        let mut m = m_table_of(&parts.circuits, &cpu.planes(), tau, l_g, |_, t| cycles[t]).unwrap();
+        edit(&mut m);
         let mplanes = m.planes(&parts.circuits.m);
         let pplanes = planes_of(&ptau);
         let mw = MWitness { mplanes: &mplanes, tau: &m.tau, pair: Some(PairWitness { tau: &ptau, planes: &pplanes }) };
@@ -312,4 +325,108 @@ fn the_pair_count_is_the_matchers_on_the_guests() {
             assert!(p >= MIN_PAIRS && h.lp != NO_TABLE, "{name}: {p} pairs, lp {}", h.lp);
         }
     }
+}
+
+/// The M rows `tau` (unpadded) in the general-row order: `general` general cycles ascending, then the simple ones
+/// ascending.
+fn assert_rows_in_prefix_order(tau: &[u32], cycles: &[CycleJ], general: usize) {
+    let is_general = |t: &u32| is_general_mop(cycles[*t as usize].mop);
+    assert!(tau[..general].iter().all(is_general) && !tau[general..].iter().any(is_general), "general rows first: {tau:?}");
+    assert!(tau[..general].is_sorted() && tau[general..].is_sorted(), "each part in cycle order: {tau:?}");
+}
+
+/// No pair table, and general cycles after simple ones: 40 MULs on distinct operands (no MULHU: nothing pairs), then
+/// DIVU, MULH, REM, then 40 more MULs. ℓ = L_MIN, ℓ_g = L_G_MIN.
+fn split_body() -> Vec<u32> {
+    let mut w = vec![i(0x13, 0, 1, 0, 7), i(0x13, 0, 2, 0, 0)];
+    let muls = |w: &mut Vec<u32>| {
+        for _ in 0..40 {
+            w.extend([i(0x13, 0, 2, 2, 3), mul(3, 1, 2)]);
+        }
+    };
+    muls(&mut w);
+    w.extend([r(0x33, 5, 1, 5, 2, 1), r(0x33, 1, 1, 6, 2, 1), r(0x33, 6, 1, 5, 2, 1)]);
+    muls(&mut w);
+    w.push(r(0x33, 0, 0, 7, 3, 0)); // x7 = x3
+    w
+}
+
+/// §6.3 of the split-table design: on a run with a genuine inversion (general cycles after simple ones) and no pair
+/// table, the stored and the streamed producers give the same τ (general rows first, each part in cycle order), the
+/// same M rows and the same planes and G; the proof verifies.
+#[test]
+fn split_witness_is_the_same_stored_and_streamed() {
+    let (streamed, f1, _) = assembled(&split_body(), false);
+    let (stored, f2, run) = assembled(&split_body(), true);
+    let run = run.unwrap();
+    assert_eq!(f1, f2);
+    assert_eq!((f1.l, f1.lp, f1.l_g), (L_MIN, NO_TABLE, L_G_MIN));
+    let m_count = run.cycles.iter().filter(|c| c.mop != 0).count();
+    assert_eq!(m_count, 83);
+    assert_eq!(streamed.tau, stored.tau);
+    assert_rows_in_prefix_order(&streamed.tau[..m_count], &run.cycles, 3);
+    assert!(streamed.tau[..m_count].windows(2).any(|w| w[0] > w[1]), "an inversion");
+    assert_eq!(words(&streamed.mplanes), words(&stored.mplanes), "M planes");
+    assert_eq!(words(&streamed.cpu.planes()), words(&stored.cpu.planes()), "CPU planes");
+    assert_eq!(mcov_column(&streamed), mcov_column(&stored));
+    assert_eq!(streamed.slots_w.words, stored.slots_w.words, "G");
+    let keys = Keys::of(&streamed, "split");
+    prove_verify(&streamed, &keys);
+}
+
+/// `k` DIVU cycles on distinct dividends (general singles), then a MUL.
+fn divu_body(k: usize) -> Vec<u32> {
+    let mut w = vec![i(0x13, 0, 1, 0, 100), i(0x13, 0, 2, 0, 3)];
+    for _ in 0..k {
+        w.extend([i(0x13, 0, 1, 1, 1), r(0x33, 5, 1, 5, 1, 2)]);
+    }
+    w.push(mul(7, 5, 2));
+    w
+}
+
+/// §6.3 of the split-table design: the boundary of L_G_MIN end to end. 64 general singles take ℓ_g = 6 and 65 take
+/// ℓ_g = 7 (ℓ = L_MIN); the stored and the streamed producers agree on G, and both proofs verify.
+#[test]
+fn the_prefix_grows_past_64_general_rows() {
+    for (k, l_g, tag) in [(64, L_G_MIN, "boundary-64"), (65, L_G_MIN + 1, "boundary-65")] {
+        let (streamed, f1, _) = assembled(&divu_body(k), false);
+        let (stored, f2, _) = assembled(&divu_body(k), true);
+        assert_eq!(f1, f2);
+        assert_eq!((f1.l, f1.lp, f1.l_g), (L_MIN, NO_TABLE, l_g), "{k} general rows");
+        assert_eq!(streamed.slots_w.words, stored.slots_w.words, "G");
+        prove_verify(&streamed, &Keys::of(&streamed, tag));
+    }
+}
+
+/// §6.4(a) of the split-table design, end to end: the DIVU row (R ≠ 0) moved beyond the prefix of 2^ℓ_g rows (swapped
+/// with a padding row), with R and the carry chains zeroed and the definitions recomputed, committed consistently. The
+/// honest assembly refuses that order (`prefix::check_prefix`); the forgery, proved by the honest prover's code, is
+/// rejected (the M6 rows still hold, the product relation fails: `prefix` tests it row by row).
+#[test]
+fn a_general_row_beyond_the_prefix_is_rejected() {
+    let (parts, facts, run) = assembled(&pair_body(), true);
+    let cycles = run.unwrap().cycles;
+    assert_eq!((facts.l, facts.l_g), (L_MIN, L_G_MIN));
+    let keys = Keys::of(&parts, "prefix");
+    prove_verify(&parts, &keys);
+    let divu = 1u16 << MOp::Divu.mop_bit();
+    let at = parts.tau.iter().position(|&t| cycles[t as usize].mop == divu).expect("the DIVU row");
+    let beyond = 1usize << L_G_MIN;
+    assert!(at < beyond && cycles[parts.tau[beyond] as usize].mop == 0, "a padding row beyond the prefix");
+    let mut tau = parts.tau.clone();
+    tau.swap(at, beyond);
+    let refused = m_table_of(&parts.circuits, &parts.cpu.planes(), tau.clone(), facts.l_g, |_, t| cycles[t])
+        .err()
+        .expect("the honest assembly refuses a general row beyond the prefix");
+    assert!(refused.contains(&format!("M row {beyond}")), "{refused}");
+    // The forged table: the honest rows of that order (built under the whole table), the DIVU row zeroed.
+    let ptau = parts.pair.as_ref().unwrap().0.clone();
+    let forged = Forged::edited(&parts, &cycles, tau, ptau, facts.l, |m| {
+        let h = m.rows[beyond];
+        assert!(h.r != 0, "the DIVU row needs R");
+        m.rows[beyond] = complete_row(MOp::Divu, h.x, h.y, h.w, h.cc, h.q, 0, false, false, h.t);
+        let z = m.rows[beyond];
+        assert_eq!((z.r, z.c1, z.c2, z.c3, z.c4), (0, 0, 0, 0, 0));
+    });
+    rejected("a DIVU row beyond the prefix, R and the chains zeroed", &parts, &keys, &forged);
 }

@@ -76,6 +76,9 @@ pub struct Case {
     pub shape: String,
     pub n: usize,
     pub l: usize,
+    /// ℓ_g, the single table's general-row prefix (MR, MC1..MC4 on 2^ℓ_g rows; ℓ_g = ℓ is the full table, 0 without
+    /// an M table).
+    pub l_g: usize,
     /// The operation set P, hex ("0000" or "1fff").
     #[serde(rename = "P")]
     pub ops: String,

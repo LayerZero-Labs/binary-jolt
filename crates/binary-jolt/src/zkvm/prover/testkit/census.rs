@@ -2,15 +2,16 @@
 //! configuration is exactly a census case's, and the implemented verifier, [`frontend::verify`], recorded on it under
 //! [`Recorder`], for `sites::compare` and `sites::check_runs` against the case's data.
 //!
-//! A census case fixes (n, P, ℓ, ℓ′, w_f, L, the program mode and n_P, the trusted-advice slot's n_T, U's d_U and the
-//! output block's v). [`Plan::of`] reads them from the case; [`guest`] writes a program that has them: an ELF whose
+//! A census case fixes (n, P, ℓ, ℓ′, ℓ_g, w_f, L, the program mode and n_P, the trusted-advice slot's n_T, U's d_U and
+//! the output block's v). [`Plan::of`] reads them from the case; [`guest`] writes a program that has them: an ELF whose
 //! image has the operation set P (one instruction of each operation, in dead code after the halt), whose run executes
 //! [`Plan::singles`] M cycles for the single table and [`Plan::pairs`] MUL/MULHU pairs on equal operands for the pair
 //! table, halts near 3·2^(n−2) cycles, and whose text and I/O block give w_f and L (with v = 1: no outputs); the
 //! advice capacities give n_T and s_U, and an untrusted string gives d_U. [`parts`] runs it honestly
 //! (`honest::run`), checks the run's own choices (n, L, d_U, and ℓ when the case has no pair table), and assembles the
-//! parts at the case's (ℓ, ℓ′) from the stored run, splitting the M cycles into the pair table (the live pairs, the
-//! rest of each half copies of pair 0) and the single table. [`check_shape`] compares every derived dimension with
+//! parts at the case's (ℓ, ℓ′, ℓ_g) from the stored run, splitting the M cycles into the pair table (the live pairs, the
+//! rest of each half copies of pair 0) and the single table, whose general-row prefix of 2^ℓ_g rows must hold the
+//! run's general rows (a case's ℓ_g may exceed the honest least one: any prefix that holds them is admitted, J2.3). [`check_shape`] compares every derived dimension with
 //! the case; [`record`] proves the frontend and records the verifier.
 //!
 //! The frontend reads no commitment, so in committed-program mode the key carries a placeholder C_P, and the
@@ -54,9 +55,10 @@ pub struct Plan {
     pub n: usize,
     /// The image's operation set P.
     pub ops: u16,
-    /// ℓ and ℓ′ of the parameter set (`NO_TABLE` for none).
+    /// ℓ and ℓ′ of the parameter set (`NO_TABLE` for none), and ℓ_g (`NO_TABLE` without an M table).
     pub l: usize,
     pub lp: usize,
+    pub l_g: usize,
     /// M cycles of the single table: one of each operation of P, then MULs; 0 runs no M operation.
     pub singles: usize,
     /// MUL/MULHU pairs on equal operands, all in the pair table (an even number, at most 2^(ℓ′−1); 0 without one).
@@ -82,6 +84,7 @@ impl Plan {
             ops: case.ops(),
             l,
             lp,
+            l_g: if l == NO_TABLE { NO_TABLE } else { case.l_g },
             singles: if l == NO_TABLE { 0 } else { 3 << (l - 2) },
             pairs: if lp == NO_TABLE { 0 } else { 3 << (lp - 3) },
             w_f: case.w_f,
@@ -307,8 +310,9 @@ fn keyed(g: &Guest, mode: ProgramMode) -> Result<(ProgramRecord, ProgramKey, Tab
 }
 
 /// The honest parts of a plan's guest under backend `B` (its rows fix the slots' committed sizes): the run's own n,
-/// L and d_U, which must be the plan's (and its ℓ, without a pair table), and the case's (ℓ, ℓ′) with the pairs
-/// [`find_pairs`] gives in the pair table and every other M cycle in the single table.
+/// L and d_U, which must be the plan's (and its ℓ, without a pair table), and the case's (ℓ, ℓ′, ℓ_g) with the pairs
+/// [`find_pairs`] gives in the pair table and every other M cycle in the single table (its general rows first, within
+/// the case's prefix: the run's own ℓ_g is at most the case's).
 pub fn parts<B: Pcs>(plan: &Plan) -> Result<ProverInputs, String> {
     let g = guest(plan)?;
     let (record, key, table) = keyed(&g, plan.mode)?;
@@ -338,6 +342,9 @@ pub fn parts<B: Pcs>(plan: &Plan) -> Result<ProverInputs, String> {
     if plan.lp == NO_TABLE && h.l != plan.l {
         return Err(format!("the honest ℓ is {}, the case's {}", h.l, plan.l));
     }
+    if plan.l != NO_TABLE && h.l_g > plan.l_g {
+        return Err(format!("the run's general rows need ℓ_g = {}, above the case's {}", h.l_g, plan.l_g));
+    }
     let mut singles = cycles.clone();
     for &(a, b) in &pairs {
         singles[a as usize].mop = 0;
@@ -356,7 +363,7 @@ pub fn parts<B: Pcs>(plan: &Plan) -> Result<ProverInputs, String> {
         trusted_advice: plan.n_t.map(|_| trusted_advice_digest(backend as u8, b"census: C_T not committed")),
         d_u: plan.d_u,
     };
-    let params = ProofParams { n: plan.n, l_ram: plan.l_ram, l: plan.l, lp: plan.lp, bitz: run.params.bitz, a_mode: 1, backend };
+    let params = ProofParams { n: plan.n, l_ram: plan.l_ram, l: plan.l, lp: plan.lp, l_g: plan.l_g, bitz: run.params.bitz, a_mode: 1, backend };
     let refused = |what: &'static str| move |e: crate::zkvm::prover::params::Refusal| format!("{what}: {e}");
     key.check_proof(&params, &statement).map_err(refused("proof parameters"))?;
     let layout = &record.layout;
@@ -365,7 +372,7 @@ pub fn parts<B: Pcs>(plan: &Plan) -> Result<ProverInputs, String> {
     let ram = RamPublic::new(layout, text, plan.l_ram, &statement).map_err(refused("RAM public"))?;
     let entry = entry_ram(&record.image.loaded, layout, &g.fixture.input, &g.fixture.trusted_advice, &g.fixture.untrusted_advice, plan.l_ram);
     let cpu = CpuWitness::new(planes(&circuits.cpu, cycles, &table, Some(&mcov)), TraceJ::new(cycles));
-    let (mplanes, tau) = m_witness(&circuits, &cpu.planes(), &singles, plan.l)?;
+    let (mplanes, tau) = m_witness(&circuits, &cpu.planes(), &singles, plan.l, plan.l_g)?;
     let ram_w = ram_witness(cycles, &entry);
     let advice = AdvicePublic::new(&record.config, plan.l_ram, d_u_byte(statement.d_u), plan.n_t.is_some()).map_err(|e| format!("advice public: {e}"))?;
     let ram_w_index = (crate::zkvm::prover::RAM_START - layout.io_start()) / 8;
@@ -422,20 +429,20 @@ pub fn parts<B: Pcs>(plan: &Plan) -> Result<ProverInputs, String> {
     Ok(parts)
 }
 
-/// Every dimension of `parts` the census case fixes, against the case: n, P, ℓ, ℓ′, w_f, L, the program mode and
+/// Every dimension of `parts` the census case fixes, against the case: n, P, ℓ, ℓ′, ℓ_g, w_f, L, the program mode and
 /// n_P, n_T, U, v (the output block), n_G and the BitZ rule.
 pub fn check_shape(parts: &ProverInputs, case: &Case) -> Result<(), String> {
     let table = |x: usize| if x == NO_TABLE { 0 } else { x };
     let (p, key) = (&parts.params, &parts.key);
     let profile = p.bitz;
     let got = (
-        (p.n, key.ops, table(p.l), table(p.lp), key.w_f, p.l_ram),
+        (p.n, key.ops, table(p.l), table(p.lp), table(p.l_g), key.w_f, p.l_ram),
         (if key.mode == ProgramMode::Full { "full" } else { "committed" }, parts.slots.n_p.map(|n| n as usize), parts.slots.n_t.map(|n| n as usize)),
         (parts.statement.d_u.map(|d| d as u32 + 3), parts.ram.output.v, parts.slots.g.n_g),
         (profile.r1, crate::subprotocols::bitz::Profile::S_MAX, crate::subprotocols::bitz::Profile::T_MAX),
     );
     let want = (
-        (case.n, case.ops(), case.l, case.lp, case.w_f, case.l_ram),
+        (case.n, case.ops(), case.l, case.lp, case.l_g, case.w_f, case.l_ram),
         (case.program_mode.as_str(), case.n_p_logical, case.n_t_logical),
         (case.u_log_bits, case.window_log, case.n_g),
         (case.bitz_rule.r1, case.bitz_rule.s_max, case.bitz_rule.t_max),

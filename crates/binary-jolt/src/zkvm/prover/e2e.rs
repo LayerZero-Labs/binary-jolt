@@ -768,14 +768,14 @@ mod tests {
         assert_eq!((hex(&sha2::Sha256::digest(&q_narg)), q_narg.len()), (pinned.1.to_string(), pinned.2), "{tag}: the pinned NARG");
     }
 
-    /// fibonacci with an M table of 2^8 padding rows (ℓ = 8 selected explicitly; fibonacci executes no M instruction):
-    /// the base revision's vector, from before the honest prover dropped the table on such runs.
+    /// fibonacci with an M table of 2^8 padding rows (ℓ = 8 selected explicitly; fibonacci executes no M instruction),
+    /// its general-row prefix the least, ℓ_g = L_G_MIN.
     const FIBONACCI_WITH_M_TABLE: (&str, &str, usize) =
-        ("24d15fb7f311b53de98c1ff75a1208227ec0a4fb7893a52e1a7fb5ecee7ab09b", "0f5fb820dca906660eff07960645c72a384d533c706f4f94ffd9acdaf1ab0788", 246403);
+        ("af601c6fc9fe34ad6997a3a99ef0a3d5bf62a0b9474227e6b3d72d74b774cd91", "f15a4a2ea0578d2a913c1acdc6dc51aa66939b398755de70b9a2809c5305a752", 246148);
 
     /// fibonacci as the honest prover proves it: no M table (ℓ = 0), so no M block, M Router or M components in G.
     const FIBONACCI_WITHOUT_M_TABLE: (&str, &str, usize) =
-        ("780be53c5a5c0e7c41602ff557d6efaea65bade796757459e5dbc3cc42c8c456", "517850b1347787070d6e28c71d272e35c187f960e05bccdd319cfd2334adbc80", 221187);
+        ("d057d056f8fc522ab8bf0bb48c99574de8e054567fbe48f9a74b57147b3619f6", "029bb0ae073ed322726a69a7bd770b2e95fb5cce094dc9110d1019d80d630275", 221090);
 
     #[test]
     fn i1_fibonacci_trace_slot_per_role_is_rate_quarter() {
@@ -854,6 +854,48 @@ mod tests {
         parts.params.l = 20;
         parts.key.ops = crate::zkvm::rom::MOP_ALL;
         refused("ℓ = n", verify_unadmitted::<W>(&vk, &parts.public(), None, &[]), "the M block's parameters");
+    }
+
+    /// §6.4(c) of the split-table design: ℓ_g is bound by the statement digest even where it leaves the layout's geometry
+    /// unchanged. On the census `small` shape at n = 17 and ℓ = 14, ℓ_g = 6 and ℓ_g = 7 both give n_G = 25: the
+    /// substituted parameters' slot layout and PCS key are derived before verifying (a stale layout would be refused
+    /// before the transcript and test nothing about the binding); the geometry is equal, the `instance` digests are not,
+    /// and the proof is rejected under the substituted public input.
+    #[test]
+    fn the_general_row_prefix_is_bound_at_equal_geometry() {
+        type W = crate::pcs::hash::DefaultHash;
+        use crate::subprotocols::mtable::NO_TABLE;
+        use crate::zkvm::prover::testkit::census;
+        let plan = census::Plan {
+            n: 17,
+            ops: crate::zkvm::rom::MOP_ALL,
+            l: 14,
+            lp: NO_TABLE,
+            l_g: 6,
+            singles: 3 << 12,
+            pairs: 0,
+            w_f: 15,
+            l_ram: 20,
+            mode: ProgramMode::Full,
+            n_t: None,
+            d_u: None,
+        };
+        let parts = census::parts::<W>(&plan).unwrap();
+        assert_eq!((parts.params.l, parts.params.l_g, parts.slots.g.n_g), (14, 6, 25));
+        let dir = scratch::<W>("prefix");
+        let env = KeyEnv { scratch: &dir };
+        let (pk, vk) = keys::<W>(&parts.slots.pcs, &env);
+        let (public, witness) = (parts.public(), parts.witness());
+        let narg = prove::<W>(&pk, &public, &witness, witness.slots.words.clone(), Vec::new()).unwrap().0;
+        verify_unadmitted::<W>(&vk, &public, None, &narg).expect("the split-layout proof verifies");
+        let other = ProofParams { l_g: 7, ..parts.params };
+        let slots = SlotLayout::for_program::<W>(&parts.key, &other, &parts.statement).unwrap();
+        assert_eq!((slots.g.n_g, &slots.pcs), (25, &parts.slots.pcs), "the same PCS geometry");
+        let (_, other_vk) = keys::<W>(&slots.pcs, &env);
+        let substituted = PublicJ { params: &other, slots: &slots, ..parts.public() };
+        assert_ne!(instance(&other_vk, &substituted).unwrap(), instance(&vk, &public).unwrap(), "ℓ_g is in the statement digest");
+        rejected("another ℓ_g at the same geometry (7 for 6)", verify_unadmitted::<W>(&other_vk, &substituted, None, &narg));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A negative case: `r` must be an error, which is printed (the evidence log lists every rejection's reason).

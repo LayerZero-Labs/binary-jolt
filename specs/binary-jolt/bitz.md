@@ -385,7 +385,9 @@ Modules: `mtable::pairs` (the table), `mtable::product::{pair_prove, pair_verify
   below 64 pairs or when the paired cycles are under half of the M cycles (4m < count). Otherwise ℓ′ is the least with
   2^(ℓ′−1) ≥ m, at least L_MIN (and at most n), and ℓ is the single table's for the count − 2m singles (`choose_l`, at
   least L_MIN). It pairs only when the committed M bits strictly decrease, 32·2^ℓ′ + 416·2^ℓ < 416·2^ℓ0 with ℓ0 the
-  single table's ℓ for all count M cycles; otherwise it proves at (ℓ0, 0). With a pair table it fills the 2^(ℓ′−1) − m
+  single table's ℓ for all count M cycles; otherwise it proves at (ℓ0, 0). (The frontend of `specs/binary-jolt/jolt/`
+  commits R and C1..C4 on a 2^ℓ_g-row prefix of the single table, J10.2, so its rule compares
+  32·2^ℓ′ + 96·2^ℓ < 96·2^ℓ0, its jolt.md J2.3.) With a pair table it fills the 2^(ℓ′−1) − m
   padding rows of each half with copies of pair 0. That number is even. In the Jolt frontend a run without M cycles
   never reaches this choice: it takes no M table, ℓ = ℓ′ = 0, for every P (jolt.md J2.3).
 - **Layout.** At n = 24, ℓ = 8, ℓ′ = 22 (with the RV64IMAC protocol's 232 bits per cycle):
@@ -605,7 +607,9 @@ recorded figures and does not recompute them.
 **Rows up to 2^28.** The single-block `wide-c-v1` rows are 2^18 … 2^26 and 2^27, 2^28 (C = 1024, m = 32768 and 65536
 ring rows). Every layout at n ≤ 26 has a row (N ≤ 2^(n+2) ≤ 2^28). A layout fits n_G = n + 8 when its G, placed as
 M16 places it, fits 2^(n+8) bits: 232·2^n + 416·2^ℓ + 32·2^ℓ′ + 1024 ≤ 2^(n+8), where the 416·2^ℓ term is present only
-with an M table (8 ≤ ℓ ≤ n − 1) and the 32·2^ℓ′ term only with a pair table (8 ≤ ℓ′ ≤ n). At n = 27 that is:
+with an M table (8 ≤ ℓ ≤ n − 1) and the 32·2^ℓ′ term only with a pair table (8 ≤ ℓ′ ≤ n). (The frontend of
+`specs/binary-jolt/jolt/` commits R and C1..C4 on a 2^ℓ_g-row prefix of the single table and has its own budget,
+J10.2.) At n = 27 that is:
 - no M operations (ℓ = 0);
 - without a pair table, 8 ≤ ℓ ≤ n − 5 = 22;
 - with a pair table, 8 ≤ ℓ ≤ 21 with ℓ′ ≤ n − 1 = 26, and ℓ = 22 with ℓ′ ≤ 25 (bignum-mul's ℓ = 8, ℓ′ = n − 2 among

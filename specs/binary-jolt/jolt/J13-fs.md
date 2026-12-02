@@ -206,13 +206,18 @@ run or in a run whose gate covers the run's total (the tree σ-γ runs: loss 2, 
 coordinate count and ⌈log2⌉ of it in grinding. No new kind of site is added: every row of the table is an existing
 kind of fiat-shamir.md with its existing rule; J13.4's ledger checks each exactly.
 
-**ΣL (Jolt).** For a configuration (n, ℓ, ℓ′, P, w_f, L, n_P, n_T, v), with n_P and n_T the slots' logical sizes:
+**ΣL (Jolt).** For a configuration (n, ℓ, ℓ′, ℓ_g, P, w_f, L, n_P, n_T, v, d_U), with n_P and n_T the slots' logical
+sizes, ℓ_g the single table's general-row prefix (J10.2; ℓ_g = ℓ is the full table) and d_U the declared
+untrusted-advice size (none when absent, J7.2), both of which enter only through n_G^{Jolt}, G's J10.2 layout:
   ΣL(Jolt) = ΣL_RV64IMAC(n, ℓ, ℓ′, P_e) + 2(w_f − 16) + [tree(D_S) − tree(16)] + 2(n_G^{Jolt} − n_G^{RV64IMAC})
                + 2(L − 20) + [committed]·(1 + 2 n_P) + [m_T ≥ 2]·(1 + 2 n_T) + A_sites,
-with ΣL_RV64IMAC and n_G^{RV64IMAC} the RV64IMAC protocol's, taken at the effective operation set P_e = P if ℓ ≠ 0
+with ΣL_RV64IMAC and n_G^{RV64IMAC} the RV64IMAC protocol's (its full table), taken at the effective operation set P_e = P if ℓ ≠ 0
 and P_e = 0 if ℓ = 0 (a run without an M table has the sites of P = 0, J13.2; the RV64IMAC protocol admits ℓ = 0
 only with P = 0), with tree(2^d) = 3(dn + d(d − 1)/2) + 2d (README 5.0; 15n + 40 − (12n + 26) = 3n + 14 for 17 ≤ w_f ≤ 29) and
-A_sites = 2 + n + (v + 6) = n + v + 8 (the register Twist's seventh round, ρ_z, the final-RAM point; J6.5, J8.4). For
+A_sites = 2 + n + (v + 6) = n + v + 8 (the register Twist's seventh round, ρ_z, the final-RAM point; J6.5, J8.4).
+Each of ℓ_g and d_U can move n_G, so each is part of the configuration: on the full-program shape at n = 17, ℓ = 14,
+ℓ_g = 6 and no U, G uses 32,002,048 bits (n_G = 25); with 2^21 bits of untrusted advice it uses 34,099,200 bits
+(n_G = 26, ΣL + 2); with ℓ_g = ℓ = 14 and no U, 37,224,448 bits (n_G = 26). For
 a run without an M table (ℓ = 0) at (w_f, L, n_P, n_T) = (21, 24, 29, 22) (n_G = n + 8) this is
 **106n + 564** (part B's sites; the RV64IMAC protocol: 103n + 428) and **107n + 573** with A's sites at v = 1; at
 (w_f, L, n_P, n_T) = (21, 28, 29, 26) **106n + 580** and **107n + 589**. At (21, 24, 29, 22), n = 24, without
@@ -233,11 +238,13 @@ own case and no other, except that a case without an M table also matches the P 
 in P (J13.2). The cases recorded, each for P = 0 and the full set: the full-program shape at n ∈ {17, 20};
 both committed shapes with trusted advice at n ∈ {17, 20, 22, 24} (the n ∈ {22, 24} tests are ignored by default:
 T = 2^22, 2^24); the committed shape without trusted advice at n = 20; design C, whose proof uses the pair table
-at ℓ′ = 9 as the case defines it; and the full set without an M table at n ∈ {17, 20}, proved from a run without M
-cycles (J2.3). No proof exists below `pcs::N_MIN` = 17, so the n = 12 cases are checked on the
+at ℓ′ = 9 as the case defines it; the full set without an M table at n ∈ {17, 20}, proved from a run without M
+cycles (J2.3); and both cases of the general-row prefix pair below, whose proofs use the case's ℓ_g (the run's general
+rows fit the shorter prefix; a longer one is admitted, J2.3), so the live verifier runs on both layouts. No proof exists below `pcs::N_MIN` = 17, so the n = 12 cases are checked on the
 data alone. A round message is the compressed polynomial over both fields (`sites::round_words`: d words; fpcheck's F_p
 rounds included, `fpcheck::verify`). The data is `ledger-jolt-census.json`,
-whose sha256 `ledger-jolt.json` records under "census". **Its coverage, exactly** (`census_specs`) is 33 cases. The
+whose sha256 `ledger-jolt.json` records under "census". **Its coverage, exactly** (`census_specs`) is 35 cases, each
+with ℓ_g = ℓ (the full table) except the last two. The
 first 28 are each for P = 0 without U and for the full set at
 ℓ = max(8, n − 6) (ℓ ≥ L_MIN = 8, `mtable::L_MIN`) with the shape's U, at ℓ′ = 0:
 - the shapes (w_f, L, n_P, n_T) = (21, 24, 29, 22) and (w_f, L, n_P, n_T) = (21, 28, 29, 26) (committed program, trusted advice) at n ∈ {12, 17, 20, 22, 24};
@@ -250,7 +257,10 @@ at ℓ′ = 9. The 30th and 31st are design C at the same shape (committed progr
 unsigned division only); the third class with MUL and MULHU (signed division) has the full set's transcript.
 The 32nd and 33rd are the full set **without an M table** (ℓ = ℓ′ = 0, no U; J2.3): (w_f, L, n_P, n_T) =
 (21, 24, 29, 22) at n ∈ {17, 20}. Their sites and runs are those of the P = 0 cases at the same shape and n, site for
-site (J13.2), which the census asserts.
+site (J13.2), which the census asserts. The 34th and 35th are the **general-row prefix pair** (J10.2): the full-program
+shape at n = 17 with an explicit ℓ = 14 (not the ℓ = max(8, n − 6) = 11 of the rule above, at which the prefix moves
+no rounded length), the full set, ℓ′ = 0, no U, at ℓ_g = 6 (n_G = 25) and at ℓ_g = ℓ = 14 (n_G = 26); they differ
+only in Mosaic's n_G rounds (the ledger asserts it; the census asserts both n_G).
 Throughout: A's sites at v = 1 and the default BitZ rule (recorded in each case header with ℓ′, the program
 mode and the trusted-advice flag). Design C's own sites are the RV64IMAC protocol's verbatim, which the ledger asserts
 with and without A's sites (J13.4: grid (b), and grid (c) at ℓ′ ∈ {L_MIN, n}); other BitZ profiles change only the M
@@ -263,7 +273,7 @@ and the census compares every field:
 - the squeeze runs it belongs to.
 Each case also lists its runs (gate bits, loss, rate), so the census checks the transcript's absorb/squeeze
 structure, not only the totals. For any other configuration the normative data is `ledger_jolt.py`'s
-`frontend_sites` with that configuration's parameters (n, ℓ, P, ℓ′, w_f, L, the slots, U, the BitZ rule, A's
+`frontend_sites` with that configuration's parameters (n, ℓ, P, ℓ′, ℓ_g, w_f, L, the slots, U, the BitZ rule, A's
 registry) at the spec's commit. At these shapes the census also checks the claims' order
 against "claim_lists": the producing stage of the claim behind each γ, α and V_i index.
 
@@ -277,8 +287,10 @@ against "claim_lists": the producing stage of the claim behind each γ, α and V
   (with `registry`) A's sites of J6.5 and J8.4 and the Jolt claim counts of J13.3 (`mosaic_cpu`, DL-A's 1 + L + 2,
   Shout's count, the slot lists, in production order: "claim_lists");
 - asserts that **part B's sites** of Jolt at the RV64IMAC protocol's table size (w_f = 15, w_pc = 16, full-program
-  mode, L = 20) differ from the RV64IMAC protocol's in exactly two sites (Shout's address rounds 16 → 15 and Mosaic's
-  α, one Shout leaf fewer): ΣL − 2; with A's mandatory sites (the register Twist's seventh round, ρ_z, the final-RAM
+  mode, L = 20) with the full table (ℓ_g = ℓ) differ from the RV64IMAC protocol's in exactly two sites (Shout's address
+  rounds 16 → 15 and Mosaic's α, one Shout leaf fewer): ΣL − 2; with a shorter general-row prefix (ℓ_g = 6 < ℓ) also
+  in Mosaic's rounds whenever n_G drops (by at most one: one degree-2 round, ΣL − 2 more; −4 in all for the ℓ_g = 6
+  census case, n = 17, ℓ = 14), asserted for 9 ≤ n ≤ 32 and every ℓ; with A's mandatory sites (the register Twist's seventh round, ρ_z, the final-RAM
   point), Jolt at that table is the RV64IMAC protocol's ΣL **+ n + v + 6** (asserted for 9 ≤ n ≤ 32 and
   v ∈ {1, 4, 12});
 - asserts, site for site, that outside the changed sites Jolt is the RV64IMAC protocol (stage, role, loss, grinding,
@@ -294,14 +306,19 @@ against "claim_lists": the producing stage of the claim behind each γ, α and V
   the grid: every w_f ∈ [8, 29] × the slot cases × 9 ≤ n ≤ 32 × L ∈ {17, 20, 32} × (P = 0 and the full set at
   ℓ ∈ {1, n − 5, n − 1}), the grid above (at L = 24), and A's sites with (v, L, U) ∈ {(1, 24, 2^25 bits), (4, 17, none),
   (12, 32, 2^16 bits)}, there also with design C (the full set at ℓ = max(8, n − 5), ℓ′ ∈ {8, n};
-  asserting A's ΣL delta n + v + 8 and the two extra runs): **195,348 configurations (5,544 with A's sites), 323,834,509 squeeze runs, the worst at exactly
+  asserting A's ΣL delta n + v + 8 and the two extra runs); each configuration with an M table at both ends of its
+  general-row prefix, ℓ_g ∈ {6, ℓ} (ℓ_g = ℓ alone when ℓ ≤ 6), which covers every admitted ℓ_g: the sites depend on
+  ℓ_g only through n_G, the placement is gap-free so G's used length grows with ℓ_g, and the two ends differ by
+  320·(2^ℓ − 2^6) < 160·2^n bits against at least 232·2^n bits of CPU components, so every intermediate n_G is an
+  end's (asserted per configuration, each intermediate ℓ_g's n_G checked too; at ℓ_g = ℓ the layout is the full
+  table's, asserted): **330,801 configurations (7,497 with A's sites), 590,096,660 squeeze runs, the worst at exactly
   2^-128.00** (`ledger-jolt.json` "grid");
 - asserts the closed forms (J13.3) for every configuration it checks, the multi-site run counts (the RV64IMAC
   protocol's + 1 when D_S = 32, + 2 with A's sites: the (ρ_z, γ) and ((r_f, r_o), β) runs), and the layout (J10.2);
 - combines the frontend (its per-slot Mosaics over the logical sizes) with Akita's per-row PCS figures for every slot
   (every slot on its raised row, J10.5: the trace's PCS row is max(n_G − 7, 18), its Mosaic logical) for the two
   shapes above at 22 ≤ n ≤ 30 (`ledger-jolt.json` "shapes", `gen-jolt-totals.tex`);
-- writes the census data (J13.3): `ledger-jolt-census.json`, 33 cases with
+- writes the census data (J13.3): `ledger-jolt-census.json`, 35 cases with
   every site and squeeze run, each run asserted within target and the sites' ΣL equal to the case's; its sha256 and a
   per-case summary in `ledger-jolt.json` "census";
 - **imports and re-checks the hash backends' certified rows** (J10.5): WHIR's per-row site exports

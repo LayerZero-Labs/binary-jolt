@@ -2,7 +2,8 @@
 //!
 //! Per cycle G commits the direct z blocks (rest0 64, pc 16, rest1 16, cause 4, rest2 2, halt 1, rest3 1, and the
 //! Jolt D.pc_hi when w_pc > 16) and the two 64-bit increments; the M table, the pair table and the untrusted advice U
-//! add their own components. [`GLayout`] places them at aligned bases, sorted by size.
+//! add their own components. [`GLayout`] places them at aligned bases, sorted by size. In the frontend of
+//! `specs/binary-jolt/jolt/` (J10.2) the single M table's R and C1..C4 cover its general-row prefix of 2^ℓ_g rows.
 
 use crate::zkvm::circuit::Circuit;
 use crate::protocol::{bits_point, Claim, Poly, Segment, K};
@@ -60,9 +61,18 @@ impl Component {
     pub const M_ROW: [Component; 7] =
         [Component::MQ, Component::MR, Component::MC1, Component::MC2, Component::MC3, Component::MC4, Component::MT];
 
-    /// Whether the component has one row per M-table row (else per cycle, the pair table, or U).
+    /// The M components committed on the general-row prefix only (2^ℓ_g rows, J10.2): R and the carry chains.
+    pub const M_GENERAL: [Component; 5] = [Component::MR, Component::MC1, Component::MC2, Component::MC3, Component::MC4];
+
+    /// Whether the component holds M-table rows (else per cycle, the pair table, or U).
     pub fn is_m(self) -> bool {
         Self::M_ROW.contains(&self)
+    }
+
+    /// Whether the component holds the M table's general-row prefix: one row per prefix row (R, C1..C4; else the
+    /// M components have one row per M-table row).
+    pub fn is_m_general(self) -> bool {
+        Self::M_GENERAL.contains(&self)
     }
 
     /// Whether the component has one row per pair-table slot (design C).
@@ -230,16 +240,19 @@ pub mod roles {
     pub const WV: &str = "c0.wv";
 }
 
-/// The committed layout of G (README 4.2 as amended by rv64m.md M12 and bitz.md M16): every component
+/// The committed layout of G (README 4.2 as amended by rv64m.md M12 and bitz.md M16, and J10.2): every component
 /// sorted by size, descending (ties: the CPU components in R 4.1 order, then the M components in
 /// table order, then the pair table's P.T, then U), each at the next base that is a multiple of its
-/// size. Bases are in bits of G; `n_g` = ceil(log2 |G|_used).
+/// size. Bases are in bits of G; `n_g` = ceil(log2 |G|_used). MQ and MT have 2^ℓ rows, MR and MC1..MC4 2^ℓ_g.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GLayout {
     pub n: usize,
     pub l: usize,
     /// log2 of the pair table's slots (design C), `mtable::NO_TABLE` without one.
     pub lp: usize,
+    /// log2 of the single table's general-row prefix (MR, MC1..MC4 rows): L_G_MIN <= ℓ_g <= ℓ, `mtable::NO_TABLE`
+    /// without an M table.
+    pub l_g: usize,
     pub n_g: usize,
     pub used_bits: usize,
     /// (component, base bit, log2 size in bits), in placement order.
@@ -247,7 +260,14 @@ pub struct GLayout {
 }
 
 impl GLayout {
-    pub fn new(n: usize, l: usize, lp: usize, log_w_hi: Option<u8>, d_u: Option<u8>) -> Self {
+    /// The layout of (n, ℓ, ℓ′, ℓ_g, w_hi, d_U). Panics when ℓ_g does not fit ℓ (`stage::multiplication::check` refuses
+    /// such a parameter set before any layout is built).
+    pub fn new(n: usize, l: usize, lp: usize, l_g: usize, log_w_hi: Option<u8>, d_u: Option<u8>) -> Self {
+        use crate::subprotocols::mtable::{L_G_MIN, NO_TABLE};
+        assert!(
+            if l == NO_TABLE { l_g == NO_TABLE } else { (L_G_MIN.min(l)..=l).contains(&l_g) },
+            "the general-row prefix ℓ_g = {l_g} does not fit ℓ = {l}"
+        );
         let mut comps: Vec<(Component, usize)> = Vec::with_capacity(20);
         for c in Component::PER_CYCLE {
             comps.push((c, c.log_width() + n));
@@ -259,7 +279,7 @@ impl GLayout {
             }
         }
         if l != crate::subprotocols::mtable::NO_TABLE {
-            comps.extend(Component::M_ROW.iter().map(|&c| (c, c.log_width() + l)));
+            comps.extend(Component::M_ROW.iter().map(|&c| (c, c.log_width() + if c.is_m_general() { l_g } else { l })));
         }
         if lp != crate::subprotocols::mtable::NO_TABLE {
             comps.push((Component::PT, Component::PT.log_width() + lp));
@@ -279,7 +299,7 @@ impl GLayout {
             base += size;
         }
         let n_g = (base.max(2) - 1).ilog2() as usize + 1;
-        GLayout { n, l, lp, n_g, used_bits: base, placed }
+        GLayout { n, l, lp, l_g, n_g, used_bits: base, placed }
     }
 
     /// (base bit, log2 size) of a component.
@@ -288,11 +308,13 @@ impl GLayout {
         (b, s)
     }
 
-    /// Row variables of a component's claims: n (per cycle), l (M table), lp (pair table), or for Jolt's U
-    /// its 2^(d_U - 3) rows, from its placed size (panics as [`GLayout::of`] when U is not placed).
+    /// Row variables of a component's claims: n (per cycle), ℓ (MQ, MT), ℓ_g (the general-row prefix: MR, MC1..MC4),
+    /// ℓ′ (pair table), or for Jolt's U its 2^(d_U - 3) rows, from its placed size (panics as [`GLayout::of`] when U is
+    /// not placed).
     pub fn row_vars(&self, c: Component) -> usize {
         match c {
             Component::U => self.of(Component::U).1 - Component::U.log_width(),
+            c if c.is_m_general() => self.l_g,
             c if c.is_m() => self.l,
             c if c.is_pair() => self.lp,
             _ => self.n,
@@ -302,5 +324,35 @@ impl GLayout {
     /// Carriers of P: N = 2^(n_G - 7).
     pub fn log_carriers(&self) -> usize {
         self.n_g - 7
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// J10.2 with a general-row prefix: MR, MC1..MC4 at ℓ_g + 6 bits of row and column variables, MQ and MT at ℓ; ℓ_g = ℓ
+    /// is the full table's layout. The census pair (the small shape, n = 17, ℓ = 14: n_G 25 at ℓ_g = 6 and 7, 26 at
+    /// ℓ_g = 14), the declared-advice example (2^21 bits of U: n_G 26), and sum-of-squares n80000 and n320000's drops.
+    #[test]
+    fn the_general_prefix_shrinks_g() {
+        let g = |n, l, l_g, w_hi: Option<u8>, d_u: Option<u8>| {
+            let g = GLayout::new(n, l, crate::subprotocols::mtable::NO_TABLE, l_g, w_hi, d_u);
+            (g.n_g, g.used_bits)
+        };
+        assert_eq!(g(17, 14, 6, None, None), (25, 32_002_048));
+        assert_eq!(g(17, 14, 7, None, None), (25, 32_022_528));
+        assert_eq!(g(17, 14, 14, None, None), (26, 37_224_448));
+        assert_eq!(g(17, 14, 6, None, Some(18)), (26, 34_099_200));
+        assert_eq!(g(17, 12, 6, Some(4), None), (25, 32_919_552));
+        assert_eq!((g(20, 17, 6, Some(2), None).0, g(20, 17, 17, Some(2), None).0), (28, 29));
+        assert_eq!((g(22, 19, 6, Some(2), None).0, g(22, 19, 19, Some(2), None).0), (30, 31));
+        let full = GLayout::new(20, 17, 0, 17, Some(2), None);
+        let split = GLayout::new(20, 17, 0, 6, Some(2), None);
+        for c in Component::M_ROW {
+            let rows = if c.is_m_general() { 6 } else { 17 };
+            assert_eq!((split.row_vars(c), split.of(c).1), (rows, c.log_width() + rows), "{c:?}");
+            assert_eq!(full.row_vars(c), 17, "{c:?}");
+        }
     }
 }

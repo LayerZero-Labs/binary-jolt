@@ -1,6 +1,7 @@
 //! The honest prover's run (J5.7, J2.3): execute to the tracer's halt, pad to T with the stall, and
 //! choose the least admitted n, L, d_U and the M tables' (ℓ, ℓ′) (`mtable::pairs::choose`: no M table for a run without
-//! M cycles, the design C pair table where it pays, ℓ′ = 0 otherwise).
+//! M cycles, the design C pair table where it pays, ℓ′ = 0 otherwise) and the single table's general-row prefix ℓ_g
+//! (`mtable::prefix::choose_l_g`).
 
 use super::advice_source::HonestHost;
 use super::exec::{pad_stream, stream_rows, CycleJ, MachineJ, Regions, RunJ, Stop, WindowRam, CODE_BASE};
@@ -59,7 +60,8 @@ pub fn run(record: &ProgramRecord, key: &ProgramKey, table: &TableJ, fixture: &F
     let (facts, run) = collect_run(&setup, table, regions, fixture, Some(&mut trace.reader()))?;
     trace.check_outcome(&facts).map_err(trace_error)?;
     let honest = HonestJ::from_run(facts, run);
-    let params = ProofParams { n: honest.n, l_ram: honest.l_ram, l: honest.l, lp: honest.lp, bitz: opts.bitz, a_mode: 1, backend: opts.backend };
+    let params =
+        ProofParams { n: honest.n, l_ram: honest.l_ram, l: honest.l, lp: honest.lp, l_g: honest.l_g, bitz: opts.bitz, a_mode: 1, backend: opts.backend };
     Ok(HonestRun { cycles: honest.run.halt_cycle as u64, honest, params })
 }
 
@@ -159,6 +161,9 @@ pub struct HonestJ {
     /// commits fewer M bits (J2.3 admits any (ℓ, ℓ′) with a satisfying assignment).
     pub l: usize,
     pub lp: usize,
+    /// ℓ_g: the single table's general-row prefix (`mtable::prefix::choose_l_g`: the least holding its general rows,
+    /// MULH, MULHSU and the divisions; `NO_TABLE` without an M table).
+    pub l_g: usize,
     /// The declared untrusted length (J7.2).
     pub d_u: Option<u32>,
     /// The output region's bytes at the halt (s_out of them) and the panic flag.
@@ -207,7 +212,8 @@ impl<'a> Setup<'a> {
 /// over `table`), then choose the least n holding the run (S1) and pad with the stall to 2^n; choose the least L
 /// holding every access (S2), (ℓ, ℓ′) from the M cycles by the pairing rule (`mtable::pairs::choose`: no M table without
 /// M cycles; MUL/MULHU pairs on equal operands in a pair table of 2^ℓ′ slots where that commits fewer M bits, the other
-/// M cycles in the single table of 2^ℓ rows), and d_U (S7). The statement's outcome is the device's
+/// M cycles in the single table of 2^ℓ rows), ℓ_g from its general rows (`mtable::prefix::choose_l_g`), and d_U (S7).
+/// The statement's outcome is the device's
 /// output bytes and panic flag p (S4, S5).
 ///
 /// `regions(p)` gives J6.3's masks at panic bit p. The run executes under p = 1's: the two mask pairs differ only in
@@ -222,7 +228,7 @@ pub fn run_with<T: FetchTable + ?Sized, R: Regions>(s: &Setup, table: &T, region
 
 impl HonestJ {
     fn from_run(f: RunFacts, run: RunJ) -> Self {
-        Self { run, n: f.n, l_ram: f.l_ram, l: f.l, lp: f.lp, d_u: f.d_u, outputs: f.outputs, panic: f.panic }
+        Self { run, n: f.n, l_ram: f.l_ram, l: f.l, lp: f.lp, l_g: f.l_g, d_u: f.d_u, outputs: f.outputs, panic: f.panic }
     }
 }
 
@@ -242,9 +248,10 @@ pub struct RunFacts {
     pub n: usize,
     /// L: the least admitted window holding every access.
     pub l_ram: u32,
-    /// ℓ and ℓ′ (`mtable::NO_TABLE` without a table).
+    /// ℓ and ℓ′ (`mtable::NO_TABLE` without a table), and ℓ_g (the single table's general-row prefix).
     pub l: usize,
     pub lp: usize,
+    pub l_g: usize,
     /// The declared untrusted length (J7.2).
     pub d_u: Option<u32>,
     /// The output region's bytes at the halt (s_out of them) and the panic flag.
@@ -264,6 +271,7 @@ impl RunFacts {
             l_ram: h.l_ram,
             l: h.l,
             lp: h.lp,
+            l_g: h.l_g,
             d_u: h.d_u,
             outputs: h.outputs.clone(),
             panic: h.panic,
@@ -332,6 +340,8 @@ pub(super) fn run_with_trace<T: FetchTable + ?Sized, R: Regions>(
     let l_ram = choose_l_ram(max_k, l_lo, l_hi)?;
     // n admits every M cycle in one table; pairs only shrink ℓ (and ℓ′ <= ℓ0 < n); a run without M cycles takes none.
     let pairs::Choice { l, lp, .. } = pairs::choose(n, s.ops, &m_recs);
+    // Pairs take only MUL and MULHU: every general M cycle is a single (J2.3).
+    let l_g = crate::subprotocols::mtable::prefix::choose_l_g(l, &m_recs);
     drop(m_recs);
     let s_u = layout.untrusted_advice_end - layout.untrusted_advice_start;
     let d_u = choose_d_u(fixture.untrusted_advice.len(), s_u)?;
@@ -345,5 +355,5 @@ pub(super) fn run_with_trace<T: FetchTable + ?Sized, R: Regions>(
     if (w_pan, w_term) != (panic as u64, !panic as u64) {
         return Err(Refusal { row: "S5", why: format!("p = {}: the final panic word is {w_pan:#x} and the termination word {w_term:#x} (J6.4 needs {} and {})", panic as u8, panic as u8, !panic as u8) });
     }
-    Ok(RunFacts { n, l_ram, l, lp, d_u, outputs, panic, halt_cycle: end.halt_cycle, steps: end.steps })
+    Ok(RunFacts { n, l_ram, l, lp, l_g, d_u, outputs, panic, halt_cycle: end.halt_cycle, steps: end.steps })
 }

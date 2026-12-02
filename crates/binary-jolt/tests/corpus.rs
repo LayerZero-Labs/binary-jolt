@@ -500,7 +500,9 @@ fn drive_with<B: CorpusPcs>(name: &str, guest: &Path, fixture_dir: Option<&Path>
         }
     };
     let mode = if c_p.is_some() { "committed" } else { "full" };
-    let mut i1 = json!({"mode": mode, "n": h.n, "L": h.l_ram, "l": h.l, "lp": h.lp, "d_u": h.d_u, "p": h.panic,
+    let g = &parts.slots.g;
+    let mut i1 = json!({"mode": mode, "n": h.n, "L": h.l_ram, "l": h.l, "lp": h.lp, "l_g": h.l_g, "d_u": h.d_u, "p": h.panic,
+                        "n_g": g.n_g, "used_bits": g.used_bits,
                         "w_f": parts.table.w_f, "parts_ms": t.elapsed().as_millis(), "program_key_ms": program_key_ms});
     // The single M table as assembled, before proving: its rows and those that are padding (T − 1, the M4 row). A fully
     // paired run (design C) has only padding rows.

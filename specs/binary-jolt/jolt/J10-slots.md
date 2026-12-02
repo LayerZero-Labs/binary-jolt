@@ -37,11 +37,31 @@ order: precommitments first, then the per-proof commitments (`pcs/mod.rs`, "Slot
 **Components of G (Jolt).** Per cycle, the RV64IMAC protocol's nine components with the PC split of J9.1: D.rest0 (64), Inc_reg
 (64), Inc_ram (64), D.pc (16), D.rest1 (16), **D.pc_hi (w_hi)**, D.cause (4), D.rest2 (2), D.halt (1), D.rest3 (1):
 232 + w_hi bits per cycle (J9.1: 233 at w_pc = 17, 234 at 18, 236 at 19..20, 240 at 21..24, 248 at 25..30). Then
-the M components (416 bits per M-table row, 2^ℓ rows, M4) and design C's P.T (32 bits per pair-table slot,
-2^ℓ′ slots, M16) as in the RV64IMAC protocol; **U** (untrusted advice: 2^(d+3) bits at the declared length 2^d bytes, J7.2;
+the M components of the RV64IMAC protocol's single table (M4), in this frontend's layout: MQ and MT (96 bits per
+row) on all 2^ℓ rows and MR, MC1..MC4 (320 bits per row) on the first 2^ℓ_g rows only (**the general-row prefix**,
+below; ℓ_g = ℓ is that protocol's 416-bit row on every row), and design C's P.T (32 bits per pair-table slot, 2^ℓ′
+slots, M16) as in the RV64IMAC protocol; **U** (untrusted advice: 2^(d+3) bits at the declared length 2^d bytes, J7.2;
 absent when d_U = none). J6.5 places untrusted advice in U. A's and C's sections add no other committed
 bit (J3.4: the wider register addresses, acc_ld, acc_st, the new modes and the helper rows are ROM fields or
 virtual-defined columns).
+
+**The general-row prefix (this frontend's override of M4's and M12's layout).** The honest single table is ordered
+[general rows | simple rows | padding], each part in cycle order, the padding repeating T − 1 as in M4. MUL, MULHU and
+MULW are **simple**: their honest row has R = C1 = … = C4 = 0, and this frontend's honest prover sets z_R (C1's bit 63)
+to 0 on them (M6 leaves z_R a one-sided hint on MUL and MULHU rows: z_R·R = 0 holds), so a simple row is valid at any
+position. With z_R = 0 and the chains 0, a simple row inside the prefix leaves R_f free exactly where lo_f = 0: `m.c3`
+reads it as lo_f·R_f, its other readers are guarded off on these operations, and the product words a, b, lo, hi (hence
+w) do not read R. These are M14 item 2's free R bits on multiplication rows, the cells the RV64IMAC protocol leaves to
+any prover that sets z_R = 0. MULH, MULHSU and the eight divisions are **general**: a valid row can need R or a chain.
+The parameter set fixes ℓ_g with L_G_MIN = 6 ≤ ℓ_g ≤ ℓ (one 64-row word of the planes; ℓ_g = 0 without an M table) and
+binds it (J4.1 item 3); the honest prover takes ℓ_g = max(6, ⌈log2(#general rows)⌉) (pairs take only MUL and MULHU, so
+every general M cycle is a single) and refuses its own witness when a row from 2^ℓ_g on has R or a chain nonzero. G
+holds MR, MC1..MC4 on 2^ℓ_g rows; every constraint (R2_M, R128_M, the definitions, the product relation, the Router) is
+evaluated on the full table whose rows from 2^ℓ_g on have R = C1 = … = C4 = 0 (the zero extension of the committed
+components), which J10.4's claim conversion makes exact. A full M witness of the RV64IMAC protocol's relation with
+those columns zero beyond the prefix is therefore what an accepted proof yields (the restriction removes satisfying
+assignments, never adds one), and Q, T and the padding τ = T − 1 are unchanged. The general rows first make τ
+non-monotone; the Router's row views sort any table (no change there).
 
 **Placement (M12's rule).** Sizes descending; ties CPU (in the order above), M (M12's order), P.T, U. Each component sits at the next base that is a multiple of its size; G is zero elsewhere. Every
 component size is a power of two, and a descending list of powers of two packs without gaps, so the used length is
@@ -49,20 +69,24 @@ the sum of the sizes. **n_G = ⌈log2(used length)⌉**, N = 2^(n_G − 7) carri
 rounds are n_G (7 low + n_G − 7 high, README 7.2).
 
 **The budget.** n_G = n + 8 (the size of a full 256-bit-per-cycle G) iff
-  (232 + w_hi)·2^n + 416·2^ℓ·[ℓ > 0] + 32·2^ℓ′·[ℓ′ > 0] + 2^(d+3)·[U] ≤ 2^(n+8).
-With the 16 + 8 split (w_hi = 8) the spare is 16·2^n bits. Sufficient: ℓ ≤ n − 5 (M ≤ 13·2^n), no pair table, and a
-declared advice length of at most 2^(n−2) bytes (U ≤ 2·2^n bits): 13 + 2 ≤ 16. ℓ = n − 4 overflows under
-any Pc layout (M = 26·2^n). Overflow is **admitted**: n_G is ⌈log2(used length)⌉ whatever it is (n + 9 when the
+  (232 + w_hi)·2^n + (96·2^ℓ + 320·2^ℓ_g)·[ℓ > 0] + 32·2^ℓ′·[ℓ′ > 0] + 2^(d+3)·[U] ≤ 2^(n+8).
+With the 16 + 8 split (w_hi = 8) the spare is 16·2^n bits. Sufficient, for every admitted ℓ_g (96·2^ℓ + 320·2^ℓ_g ≤
+416·2^ℓ): ℓ ≤ n − 5 (M ≤ 13·2^n), no pair table, and a declared advice length of at most 2^(n−2) bytes (U ≤ 2·2^n
+bits): 13 + 2 ≤ 16. With a full prefix (ℓ_g = ℓ) ℓ = n − 4 overflows under any Pc layout (M = 26·2^n); with a short
+prefix the M cost is 96·2^ℓ + 320·2^ℓ_g (at ℓ = n − 4 and ℓ_g = 6, 6·2^n + 20,480 bits, which fits). Overflow is
+**admitted**: n_G is ⌈log2(used length)⌉ whatever it is (n + 9 when the
 overflow is below 2^(n+8), more for a large U: at n = 17 a declared 32 MiB of untrusted advice alone is 2^28 bits, so
 n_G = 29), provided the backend has the row; it costs prover time (the PCS share and Mosaic's packing), never
 soundness. Every
-quantity in the condition is a parameter of the parameter set (n, w_pc, ℓ, ℓ′) or of the statement (d), all bound
+quantity in the condition is a parameter of the parameter set (n, w_pc, ℓ, ℓ′, ℓ_g) or of the statement (d), all bound
 before the trace commitment (J13.1), so prover and verifier compute the same layout.
 
 **Why 16 + 8.** w_pc ≤ 24 (a code window of up to 16 MiB) needs w_hi = 8, so 16 + 8 committed PC bits and 240 bits
 per cycle, which leaves 16·2^n spare bits: room for an M table of ℓ = n − 5 (13·2^n bits) plus a declared advice
 region of up to 2·2^n bits at n_G = n + 8. A 32-wide Pc block (248 bits per cycle) would leave only 8·2^n bits, so
-every program whose M table needs ℓ = n − 5 would overflow to n_G = n + 9. Precompiles (J12.5) add witness bits and
+with a full prefix (ℓ_g = ℓ) every program whose M table needs ℓ = n − 5 would overflow to n_G = n + 9; with a short
+prefix it need not (at n = 17, ℓ = 12 and ℓ_g = 6 with a 32-wide Pc block, no pair table and no U, n_G = 25 = n + 8).
+Precompiles (J12.5) add witness bits and
 remove the inline M operations; they are budgeted when their components are specified.
 
 **At the limit.** A proof whose layout needs a row the backend has not certified (N above c_max, J10.5) is refused
@@ -246,6 +270,18 @@ rule for the Mosaic list, per slot):
   Shout's Prog.X_i(η_i ‖ r_k) = V_i (J9.4; m claims, claim order);
 - **trusted advice**: J7.3's two claims T̃(ρ1_o ‖ r_k[0..α_T)) and T̃(ρ2_o ‖ r_k[0..α_T)) (RAM Twist step 1).
 
+**The general-row prefix's claims (trace slot, J10.2).** Before G's Mosaic lifts a claim to G (README 7.1's suffix),
+every claim (point, v) on MR, MC1..MC4 is converted, by prover and verifier alike. Its point must have exactly 6 + ℓ
+coordinates, (c ‖ r_lo ‖ r_hi) with c the 6 column coordinates, r_lo the low ℓ_g and r_hi the high ℓ − ℓ_g row
+coordinates; any other length is rejected (an already-short point would otherwise pass Mosaic's own length check
+unconverted). The claim becomes (c ‖ r_lo) with value v · eq(r_hi, 0)^(-1), eq(r_hi, 0) = Π_i (1 + r_hi,i)
+(characteristic 2); the verifier rejects when eq(r_hi, 0) = 0 (some r_hi,i = 1). The conversion is exact: G packs a
+component row-major (bit f of row u at f + 64u), and a component zero on its rows from 2^ℓ_g on has
+X(c, r_lo, r_hi) = eq(r_hi, 0)·X′(c, r_lo) with X′ the committed short component. Nothing is sent or sampled, no
+site changes, and with ℓ_g = ℓ it is the identity. The rejection at eq = 0 is a completeness error only, at most
+3(ℓ − ℓ_g)·2^-128 over the row challenges (the five components' claims share at most three row points: M-Spartan's,
+DL-M1's and DL-M2's).
+
 **Reduction (one bit claim per slot).** For a slot S with polynomial S(x), x ∈ {0,1}^{n_S}
 (7 bit variables, then the carrier variables, little-endian; the same order as G's, README 4.3), and claims
 p̃_c(x_c) = v_c on components p_c at base_c (suffix s_c, README 7.1):
@@ -377,8 +413,16 @@ opening (not admitted yet) would approach the one-slot proof size.
   one with C_T has it, and the two geometry digests differ); the geometry digest changes with each
   field; a proof verified under a parameter set with another layout,
   another backend byte or another row is rejected; byte values 3 … 255 refused before the transcript.
-- G: `layout` (Rust) equals `ledger_jolt.layout` for every (n, ℓ, ℓ′, w_pc, d) of the ledger's grid; the layouts at
-  w_hi = 8 with ℓ = n − 5 and a declared advice region of 2·2^n bits (J10.2's sufficient condition at its bound).
+- G: `layout` (Rust) equals `ledger_jolt.layout` for every (n, ℓ, ℓ′, ℓ_g, w_pc, d) of the ledger's grid, ℓ_g at
+  both endpoints (L_G_MIN and ℓ) and at an intermediate value (L_G_MIN < ℓ_g < ℓ); the layouts at w_hi = 8 with
+  ℓ = n − 5 and a declared advice region of 2·2^n bits (J10.2's sufficient condition at its bound).
+- The general-row prefix (J10.2, J10.4): a component zero beyond 2^ℓ_g rows evaluates as eq(r_hi, 0) times its prefix
+  and the conversion is the identity at ℓ_g = ℓ; a claim on MR given to Mosaic unconverted, an already-short claim and
+  a point with eq(r_hi, 0) = 0 (v = 0 and v ≠ 0) are rejected; the stored and the streamed witness agree on a run whose
+  general rows follow simple ones; a general row placed beyond the prefix is refused by the honest assembly, and the
+  same row with R and the chains zeroed fails the product relation; ℓ_g substituted after proving at an equal n_G
+  (n = 17, ℓ = 14: ℓ_g = 6 and 7) changes the statement digest and is rejected; ℓ_g below L_G_MIN or above ℓ is
+  refused by the parameter check.
 - Per-slot Mosaic: honest multi-claim slots; a forged claim value on each slot (program V_i, image u_q, advice) rejected;
   a pass-through slot; the zero padding (a claim on the padded polynomial with a nonzero high coordinate rejected);
   swapped slot claims rejected.

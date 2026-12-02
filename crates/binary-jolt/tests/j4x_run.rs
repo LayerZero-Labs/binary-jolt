@@ -98,9 +98,9 @@ fn run_takes_pi_the_key_and_the_table() {
     let (l_lo, l_hi) = binary_jolt::zkvm::prover::ram::window::Window::bounds(&p.layout, (p.image.text_start, p.image.text_end)).unwrap();
     assert_eq!(h.l_ram, choose_l_ram(k, l_lo, l_hi).unwrap());
     assert_eq!(h.l, mtable::choose_l(h.n, table.ops, m).unwrap());
-    assert_eq!(h.lp, mtable::NO_TABLE);
+    assert_eq!((h.lp, h.l_g), (mtable::NO_TABLE, mtable::L_G_MIN));
     // The proof parameters: the run's, the options' profile and backend, A mode 1; the key admits them.
-    assert_eq!((r.params.n, r.params.l_ram, r.params.l, r.params.lp, r.params.a_mode), (h.n, h.l_ram, h.l, h.lp, 1));
+    assert_eq!((r.params.n, r.params.l_ram, r.params.l, r.params.lp, r.params.l_g, r.params.a_mode), (h.n, h.l_ram, h.l, h.lp, h.l_g, 1));
     assert_eq!((r.params.bitz, r.params.backend), (Profile::SHIPPED, Backend::Akita));
     let statement = binary_jolt::zkvm::statement::JoltStatement { inputs: vec![], outputs: h.outputs.clone(), panic: h.panic, trusted_advice: None, d_u: None };
     key.check_proof(&r.params, &statement).expect("the key admits the run's parameters");

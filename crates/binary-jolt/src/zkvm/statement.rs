@@ -52,7 +52,7 @@ pub const D_U_NONE: u8 = 0xFF;
 /// The Jolt parameter-set identity's inputs (J4.1, in order).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct JoltParameterSet {
-    /// n, L, ℓ, ℓ′ and the BitZ profile, the A mode and the backend (items 3-5).
+    /// n, L, ℓ, ℓ′, ℓ_g and the BitZ profile, the A mode and the backend (items 3-5).
     pub params: ProofParams,
     /// The circuit manifest digest (item 6): `TAG_CIRCUIT_MANIFEST` over
     /// (kind, L, w_pc, A mode, the parametric description's digest, the instance's CPU manifest digest, the M
@@ -79,6 +79,7 @@ impl JoltParameterSet {
                 &(p.l_ram as u64).to_le_bytes(),
                 &(p.l as u64).to_le_bytes(),
                 &(p.lp as u64).to_le_bytes(),
+                &(p.l_g as u64).to_le_bytes(),
                 &p.bitz.encode(),
                 &[p.a_mode],
                 &[p.backend as u8],
@@ -177,4 +178,42 @@ pub fn statement_digest(identity: &[u8; 32], key: &[u8; 32], s: &JoltStatement) 
         TAG_STATEMENT,
         &[identity, key, &s.inputs, s.trimmed_outputs(), &[s.panic as u8], &[flag], ct, &[s.d_u.unwrap_or(D_U_NONE)]],
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::zkvm::prover::params::Backend;
+
+    fn hex(b: &[u8]) -> String {
+        b.iter().map(|x| format!("{x:02x}")).collect()
+    }
+
+    /// J4.1's known answer (`specs/binary-jolt/kat/identity_kat.json`): the parameter-set identity of (Jolt, n = 24,
+    /// L = 24, ℓ = 20, ℓ′ = 0, ℓ_g = 6, r₁ = 17 Round1, A mode 1, Akita, the circuit manifest of P = 0x1FFF at
+    /// (L, w_pc) = (24, 22)) with placeholder PCS digests 0x44/0x55/0x66 × 32; ℓ_g is its own part, so another ℓ_g
+    /// (the full table, ℓ_g = ℓ) is another identity.
+    #[test]
+    fn the_parameter_set_identity_is_the_known_answer() {
+        let manifest = "f170cff9b1093d4d20d768a388a250d4faace5101f34ca1f2a5d0994f225245b";
+        let mut circuit_manifest = [0u8; 32];
+        for (i, out) in circuit_manifest.iter_mut().enumerate() {
+            *out = u8::from_str_radix(&manifest[2 * i..2 * i + 2], 16).unwrap();
+        }
+        let params = ProofParams {
+            n: 24,
+            l_ram: 24,
+            l: 20,
+            lp: crate::subprotocols::mtable::NO_TABLE,
+            l_g: 6,
+            bitz: crate::subprotocols::bitz::Profile::SHIPPED,
+            a_mode: 1,
+            backend: Backend::Akita,
+        };
+        let pcs = PcsIdentity { protocol: [0x44; 32], geometry: [0x55; 32], setup: [0x66; 32] };
+        let set = JoltParameterSet { params, circuit_manifest, pcs };
+        assert_eq!(hex(&set.identity().unwrap()), "7694a2d565b1e316f5e63c414f572a094029c358ab8dc4ae3c3c360ee2ea10c0");
+        let full = JoltParameterSet { params: ProofParams { l_g: 20, ..params }, ..set.clone() };
+        assert_ne!(full.identity().unwrap(), set.identity().unwrap(), "ℓ_g is bound");
+    }
 }

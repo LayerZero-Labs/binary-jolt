@@ -230,9 +230,11 @@ pub fn enabled() -> bool {
     *ON.get_or_init(|| std::env::var_os("MAGNETAR_NO_PAIRS").is_none())
 }
 
-/// The committed bits of the M tables: 2^ℓ single rows and, with ℓ′, 2^ℓ′ pair slots (the G components' widths).
+/// The committed M bits that pairing changes (the G components' widths): the single table's 2^ℓ rows of Q and T (96
+/// bits each) and, with ℓ′, 2^ℓ′ pair slots (32 bits each). The general-row prefix (R, C1..C4 on 2^ℓ_g rows,
+/// `prefix`) is the same with or without pairs, since pairs take only MUL and MULHU, so it cancels from the comparison.
 fn committed_bits(l: usize, lp: usize) -> usize {
-    let row: usize = Component::M_ROW.iter().map(|c| 1usize << c.log_width()).sum();
+    let row: usize = Component::M_ROW.iter().filter(|c| !c.is_m_general()).map(|c| 1usize << c.log_width()).sum();
     let slot = 1usize << Component::PT.log_width();
     (row << l) + if lp == NO_TABLE { 0 } else { slot << lp }
 }
@@ -249,7 +251,8 @@ pub fn choose(n: usize, ops: u16, recs: &[MRecord]) -> Choice {
 /// MULHU, the pairs p ([`count_pairs`]) are fewer than [`MIN_PAIRS`] or than a quarter of the M cycles (M16.1's
 /// heuristic), or ℓ′ = max(L_MIN, 1 + ⌈log2 p⌉) exceeds n. Else the single table takes the singles at
 /// ℓ = `choose_l(n, ops, max(1, singles))` (L_MIN on a fully paired run), and the pair table is taken iff the committed
-/// M bits strictly decrease (G's components are powers of two placed largest first, so fewer bits never raise n_G).
+/// M bits strictly decrease, 32·2^ℓ′ + 96·2^ℓ < 96·2^ℓ0 (G's components are powers of two placed largest first, so
+/// fewer bits never raise n_G; the general-row prefix cancels, see [`committed_bits`]).
 pub fn choose_with(enabled: bool, n: usize, ops: u16, recs: &[MRecord]) -> Choice {
     if recs.is_empty() {
         return Choice { l: NO_TABLE, lp: NO_TABLE, p: 0 };
@@ -534,17 +537,18 @@ mod tests {
         // MIN_PAIRS: 63 raw pairs (62 live) do not pair.
         assert_eq!(find_pairs(&shaped(63, 0)).len(), 62);
         assert_eq!(ch(n, &shaped(63, 0)), (8, NO_TABLE));
-        // 64 pairs of 128 M cycles (fully paired) stay unpaired by the cost rule: 106,496 < 114,688 bits. (With 64
-        // pairs, 4p >= count keeps the run at ℓ0 = L_MIN, so the cost rule, not MIN_PAIRS, decides at 64.)
+        // 64 pairs of 128 M cycles (fully paired) stay unpaired by the cost rule: 24,576 < 32,768 bits (96 bits per
+        // single row, 32 per pair slot). (With 64 pairs, 4p >= count keeps the run at ℓ0 = L_MIN, so the cost rule, not
+        // MIN_PAIRS, decides at 64.)
         assert_eq!(ch(n, &shaped(64, 0)), (8, NO_TABLE));
-        assert_eq!((committed_bits(8, NO_TABLE), committed_bits(8, 8)), (106_496, 114_688));
+        assert_eq!((committed_bits(8, NO_TABLE), committed_bits(8, 8)), (24_576, 32_768));
         // The least pairing run: 66 pairs and 130 singles (262 M cycles, 4p = 264): ℓ0 = 9 -> (ℓ, ℓ′) = (8, 8).
         assert_eq!(ch(n, &shaped(66, 130)), (8, 8));
         // 4p < count by one cycle.
         assert_eq!(ch(n, &shaped(66, 133)), (9, NO_TABLE));
-        // 130 pairs of 512 pair: 212,992 -> 122,880 bits, (ℓ, ℓ′) = (8, 9); one more single and 4p < count.
+        // 130 pairs of 512 pair: 49,152 -> 40,960 bits, (ℓ, ℓ′) = (8, 9); one more single and 4p < count.
         assert_eq!(ch(n, &shaped(130, 252)), (8, 9));
-        assert_eq!((committed_bits(9, NO_TABLE), committed_bits(8, 9)), (212_992, 122_880));
+        assert_eq!((committed_bits(9, NO_TABLE), committed_bits(8, 9)), (49_152, 40_960));
         assert_eq!(ch(n, &shaped(130, 261)), (10, NO_TABLE));
         // A large fully paired run (p256's shape): 29,746 pairs, no single: ℓ′ = 16, ℓ = L_MIN.
         assert_eq!(ch(19, &shaped(29_746, 0)), (L_MIN, 16));
@@ -567,6 +571,37 @@ mod tests {
         // Pairing off (MAGNETAR_NO_PAIRS): the unpaired ℓ.
         let c = choose_with(false, 19, P_MUL, &shaped(29_746, 0));
         assert_eq!((c.l, c.lp, c.p), (16, NO_TABLE, 0));
+    }
+
+    /// The honest (ℓ, ℓ′, ℓ_g) across the stack: a fully paired run (p256's shape: no single) keeps a single table of
+    /// L_MIN padding rows and the least prefix, (8, 16, 6); a run without M cycles has none of the three, (0, 0, 0);
+    /// unpaired runs take ℓ_g from their general singles, 64 or 65 of them at the boundary of L_G_MIN (ℓ_g = 6 / 7).
+    #[test]
+    fn the_prefix_follows_the_general_singles() {
+        use crate::subprotocols::mtable::prefix::choose_l_g;
+        let lll = |n: usize, ops: u16, recs: &[MRecord]| {
+            let c = choose_with(true, n, ops, recs);
+            (c.l, c.lp, choose_l_g(c.l, recs))
+        };
+        assert_eq!(lll(19, P_MUL, &shaped(29_746, 0)), (L_MIN, 16, 6));
+        for ops in [0, P_MUL, crate::zkvm::rom::MOP_ALL] {
+            assert_eq!(lll(19, ops, &[]), (NO_TABLE, NO_TABLE, NO_TABLE), "an empty run, ops {ops:#x}");
+        }
+        let divs = |count: usize, muls: usize| -> Vec<MRecord> {
+            let mut recs: Vec<MRecord> = (0..count as u32).map(|t| rec(t, MOp::Divu, t as u64, 3)).collect();
+            recs.extend((0..muls as u32).map(|i| rec(count as u32 + i, MOp::Mul, i as u64, 5)));
+            recs
+        };
+        let full = crate::zkvm::rom::MOP_ALL;
+        assert_eq!(lll(20, full, &divs(64, 900)), (10, NO_TABLE, 6));
+        assert_eq!(lll(20, full, &divs(65, 1000)), (11, NO_TABLE, 7));
+        // recover-ecdsa's shape: 572 MULH singles among paired MUL/MULHU: ℓ_g = 10.
+        let mut recs = shaped(25_000, 1_000);
+        let at = recs.len() as u32;
+        recs.extend((0..572u32).map(|i| rec(at + i, MOp::Mulh, i as u64, 9)));
+        let (l, lp, l_g) = lll(20, full, &recs);
+        assert_eq!((lp, l_g), (16, 10));
+        assert!(l >= l_g, "ℓ_g <= ℓ");
     }
 
     #[test]

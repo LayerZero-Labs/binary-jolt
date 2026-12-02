@@ -91,7 +91,7 @@ impl SlotLayout {
             let c = committed_log::<B>(TRUSTED, Role::TrustedAdvice, Lifetime::Trusted, n_t).map_err(not_admitted)?;
             slots.push(SlotSpec { id: TRUSTED, role: Role::TrustedAdvice, lifetime: Lifetime::Trusted, log_carriers: c, live_carriers: None });
         }
-        let g = GLayout::new(params.n, params.l, params.lp, log_w_hi(key.w_f + 1), s.d_u);
+        let g = GLayout::new(params.n, params.l, params.lp, params.l_g, log_w_hi(key.w_f + 1), s.d_u);
         let n_g = u32::try_from(g.n_g).map_err(|_| refuse("J14.4", format!("n_G = {}", g.n_g)))?;
         let c = committed_log::<B>(TRACE, Role::Trace, Lifetime::Proof, n_g).map_err(not_admitted)?;
         slots.push(SlotSpec { id: TRACE, role: Role::Trace, lifetime: Lifetime::Proof, log_carriers: c, live_carriers: None });
@@ -278,7 +278,7 @@ mod tests {
     }
 
     fn params(n: usize, backend: Backend) -> ProofParams {
-        ProofParams { n, l_ram: 20, l: NO_TABLE, lp: NO_TABLE, bitz: crate::subprotocols::bitz::Profile::SHIPPED, a_mode: 1, backend }
+        ProofParams { n, l_ram: 20, l: NO_TABLE, lp: NO_TABLE, l_g: NO_TABLE, bitz: crate::subprotocols::bitz::Profile::SHIPPED, a_mode: 1, backend }
     }
 
     fn statement(c_t: bool, d_u: Option<u8>) -> JoltStatement {

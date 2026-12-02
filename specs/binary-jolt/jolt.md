@@ -142,6 +142,16 @@ an extension of the RV64IMAC protocol's admission, whose M12 keeps ℓ = 0 iff P
 cycle is a guarded M cycle (J13.2). The restrictions against the tracer are exactly J5.5 and J5.6, each also a restriction of Jolt's prover
 at the pin or listed in J18 as a difference.
 
+**The general-row prefix (ℓ_g, J10.2).** This frontend commits the single M table's R and carry chains C1..C4 on its
+first 2^ℓ_g rows only (L_G_MIN = 6 ≤ ℓ_g ≤ ℓ; ℓ_g = 0 without an M table), Q and T on all 2^ℓ rows. Its honest table
+is ordered [general rows | simple rows | padding] (simple: MUL, MULHU, MULW; general: MULH, MULHSU and the eight
+divisions), each part in cycle order, with z_R = 0 on the simple rows (which M6 permits: there R = 0 and z_R is a
+one-sided hint), and the honest ℓ_g is max(6, ⌈log2(#general rows)⌉). Every run with a satisfying assignment at
+ℓ_g = ℓ has one at that ℓ_g. The honest pairing rule (bitz.md M16.1) compares the committed M bits with this
+frontend's row cost: the pair table is taken iff 32·2^ℓ′ + 96·2^ℓ < 96·2^ℓ0, the prefix's 320·2^ℓ_g bits being the
+same with or without pairs (pairs take only MUL and MULHU) and cancelling; M16.1's text keeps the 416-bit row for the
+RV64IMAC protocol.
+
 ### J2.4 Terms
 
 - **Guest instruction**: one instruction the tracer executes (one tick). **Cycle**: one row of binary-jolt's trace.
@@ -241,7 +251,7 @@ premises the table builder checks. What A and C rely on:
 | the RV64IMAC protocol's CPU components (232 bits per cycle) | — | 232·T | B (that protocol's placement) |
 | high PC block D.pc_hi | B | w_hi·T, w_hi = 2^⌈log2(w_pc − 16)⌉ for w_pc > 16 and 0 otherwise (8 for 21 <= w_pc <= 24; J9.1) | B |
 | untrusted advice U, 8·D bits at the declared D = 2^d bytes | A (J7) | 8·D | B (G's spare region) |
-| M tables, design C's P.T, as in the RV64IMAC protocol | — | as there | B |
+| M tables and design C's P.T, the RV64IMAC protocol's with this frontend's general-row prefix (J10.2) | — | single table 96·2^ℓ + 320·2^ℓ_g, P.T 32·2^ℓ′ | B |
 | precompile witnesses (not yet supported, J12.5) | C (hooks only) | — | B (budget only) |
 | trusted advice, its own slot (8·cap_T bits) | A (J7) | slot | B (slot layout) |
 | program table and image words, the program slot (committed mode) | B | slot | B |
@@ -295,7 +305,8 @@ their J14 ranges are refused before the transcript starts.
 Tag `magnetar/jolt/parameter-set`; parts, in order:
 1. spec version `magnetar/jolt`;
 2. **Execution environment identifier**, one fixed byte: 1 (J5);
-3. n, L, ℓ, ℓ′ (u64 LE each), the BitZ profile (the RV64IMAC protocol's encoding);
+3. n, L, ℓ, ℓ′, ℓ_g (u64 LE each; ℓ_g the single M table's general-row prefix, J10.2, 0 without an M table), the
+   BitZ profile (the RV64IMAC protocol's encoding);
 4. A mode, one byte: 1 for RV64A as specified by Jolt (J8.3);
 5. **backend byte** (B, J10): 0 = Akita, 1 = WHIR, 2 = flock, right after the A mode;
 6. the **circuit manifest digest**. `digest_framed(magnetar/jolt/circuit-manifest, [kind (1 byte), L (u64 LE), w_pc (u64 LE),
@@ -323,8 +334,8 @@ Tag `magnetar/jolt/parameter-set`; parts, in order:
      `identity_known_answers` and `identity_equals_the_spec_pin` of `crates/binary-jolt/src/zkvm/circuit/jolt.rs`): for (L, w_pc) = (24, 22), IM = `b003af3f…32d688`; the circuit
      manifest is `053d2ecf655c454fc93a104a3f0e316ee48e96ee6b62a6f868d5719e5abcade0` for P = 0 and
      `f170cff9b1093d4d20d768a388a250d4faace5101f34ca1f2a5d0994f225245b` for the full set P = 0x1FFF; the identity of
-     (Jolt, n = 24, L = 24, ℓ = 20, ℓ′ = 0, r₁ = 17 Round1, A mode 1, Akita, that manifest) with placeholder PCS
-     digests 0x44/0x55/0x66 × 32 is `976ed27802ad0591cf6737f5dc36dc29be1870265f04e19e314461f80d28473a`, pinned by
+     (Jolt, n = 24, L = 24, ℓ = 20, ℓ′ = 0, ℓ_g = 6, r₁ = 17 Round1, A mode 1, Akita, that manifest) with placeholder
+     PCS digests 0x44/0x55/0x66 × 32 is `7694a2d565b1e316f5e63c414f572a094029c358ab8dc4ae3c3c360ee2ea10c0`, pinned by
      the tests of `crates/binary-jolt/src/zkvm/statement.rs`. The generator's tests check every instance against the
      generator byte for byte, and a generator change changes PD and these values;
 7. the PCS identity of every slot of the layout, in slot order (B, J10: protocol, geometry and setup digests).

@@ -130,6 +130,9 @@ pub struct ProofParams {
     /// ℓ and ℓ′ of the M and pair tables (`mtable::NO_TABLE` without one).
     pub l: usize,
     pub lp: usize,
+    /// ℓ_g: the single table's general-row prefix, 2^ℓ_g rows of R and C1..C4 (`mtable::L_G_MIN` <= ℓ_g <= ℓ;
+    /// `mtable::NO_TABLE` without an M table).
+    pub l_g: usize,
     pub bitz: Profile,
     /// The A mode byte; Jolt admits only 1 (J4.1 item 4).
     pub a_mode: u8,
@@ -296,7 +299,8 @@ mod tests {
         }
         let mut k = key();
         k.config.max_input_size = u64::MAX;
-        let p = ProofParams { n: 20, l_ram: 20, l: crate::subprotocols::mtable::NO_TABLE, lp: crate::subprotocols::mtable::NO_TABLE, bitz: Profile::SHIPPED, a_mode: 1, backend: Backend::Akita };
+        let no = crate::subprotocols::mtable::NO_TABLE;
+        let p = ProofParams { n: 20, l_ram: 20, l: no, lp: no, l_g: no, bitz: Profile::SHIPPED, a_mode: 1, backend: Backend::Akita };
         let s = JoltStatement { inputs: vec![1; 64], outputs: Vec::new(), panic: false, trusted_advice: None, d_u: None };
         let _ = k.check_proof(&p, &s);
         assert!(crate::zkvm::jolt_eei::layout::Layout::new(&k.config).is_err(), "Jolt's layout refuses the region");

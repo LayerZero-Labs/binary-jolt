@@ -321,11 +321,12 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, o: &Opts) -> Valu
             let n = choose_n(h, m_recs.len(), ops, o.n_min, o.n_max)?;
             let l_ram = choose_l_ram(max_k, l_lo, l_hi)?;
             let pairs::Choice { l, lp, .. } = pairs::choose(n, ops, &m_recs);
+            let l_g = binary_jolt::subprotocols::mtable::prefix::choose_l_g(l, &m_recs);
             let d_u = choose_d_u(fixture.untrusted_advice.len(), s_u)?;
             if (w_pan, w_term) != (panic_store as u64, !panic_store as u64) {
                 return Err(Refusal { row: "S5", why: format!("p = {}: the final panic word is {w_pan:#x} and the termination word {w_term:#x}", panic_store as u8) });
             }
-            Ok(json!({"n": n, "L": l_ram, "l": l, "lp": lp, "d_u": d_u}))
+            Ok(json!({"n": n, "L": l_ram, "l": l, "lp": lp, "l_g": l_g, "d_u": d_u}))
         })();
         match params {
             Ok(p) => {
@@ -362,7 +363,7 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, o: &Opts) -> Valu
                 let mut tracer_out = tracer.outputs().to_vec();
                 tracer_out.resize(s_out.max(tracer_out.len()), 0);
                 prover["verdict"] = json!("proves");
-                prover["params"] = json!({"n": h.n, "L": h.l_ram, "l": h.l, "lp": h.lp, "d_u": h.d_u});
+                prover["params"] = json!({"n": h.n, "L": h.l_ram, "l": h.l, "lp": h.lp, "l_g": h.l_g, "d_u": h.d_u});
                 prover["p"] = json!(h.panic);
                 prover["outputs_sha256"] = json!(sha(&h.outputs));
                 prover["outputs_match_tracer"] = json!(h.outputs == tracer_out && h.panic == tracer.panicked());

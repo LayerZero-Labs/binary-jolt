@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// Per-program and per-proof parameter names (J14.1, J14.2, J14.5) whose literal bounds must be whitelisted.
-const PARAMS: [&str; 16] = ["n", "n_max", "n_min", "l", "l_ram", "l_lo", "l_hi", "lp", "w_f", "w_pc", "d_u", "s_u", "s_t", "k_h", "span", "w_hi"];
+const PARAMS: [&str; 17] = ["n", "n_max", "n_min", "l", "l_ram", "l_lo", "l_hi", "lp", "l_g", "w_f", "w_pc", "d_u", "s_u", "s_t", "k_h", "span", "w_hi"];
 
 const CLASSES: [&str; 7] = ["limit", "encoding", "label", "layout", "data", "impl", "test"];
 

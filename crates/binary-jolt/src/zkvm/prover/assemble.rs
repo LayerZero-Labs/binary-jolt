@@ -18,7 +18,7 @@ use super::trace::{planes, CpuWitness, TraceInputsJ, TraceJ};
 use crate::zkvm::jolt_eei::layout::MemConfig;
 use crate::zkvm::jolt_eei::Fixture;
 use crate::subprotocols::mtable::pairs::{self, MRecord, PairTable};
-use crate::subprotocols::mtable::{self, honest_row, MRow, MTable};
+use crate::subprotocols::mtable::{self, honest_row, prefix, MRow, MTable};
 use crate::pcs::Pcs;
 use crate::zkvm::rom::MOp;
 use crate::zkvm::statement::JoltStatement;
@@ -144,7 +144,8 @@ impl<B: Pcs> Preprocessed<B> {
 /// Jolt executes the guest once. A first pass over its trace gives n, L, ℓ, d_U and the outputs. A second pass
 /// expands the same recorded instructions into the sized witness
 /// ([`RunWitnessBuilder`]). `stored` builds from the stored run instead and returns it (the tests' oracle). `l`, when
-/// given, replaces the honest ℓ in both passes' facts (tests only; `None` in every prover path).
+/// given, replaces the honest ℓ in both passes' facts (tests only; `None` in every prover path), with ℓ_g following it:
+/// `NO_TABLE` without an M table, else the honest ℓ_g and at least `L_G_MIN` (a table of padding rows only).
 fn parts_of<B: Pcs>(
     record: &ProgramRecord,
     key: ProgramKey,
@@ -154,7 +155,10 @@ fn parts_of<B: Pcs>(
     stored: bool,
     l: Option<usize>,
 ) -> Result<(ProverInputs, RunFacts, Option<RunJ>), String> {
-    let with_l = |f: RunFacts| RunFacts { l: l.unwrap_or(f.l), ..f };
+    let with_l = |f: RunFacts| match l {
+        None => f,
+        Some(l) => RunFacts { l, l_g: if l == mtable::NO_TABLE { mtable::NO_TABLE } else { f.l_g.max(mtable::L_G_MIN) }, ..f },
+    };
     let backend = Backend::of(B::ID);
     let layout = &record.layout;
     let text = (record.image.text_start, record.image.text_end);
@@ -179,7 +183,16 @@ fn parts_of<B: Pcs>(
         trusted_advice: None,
         d_u: facts.d_u.map(|d| d as u8),
     };
-    let params = ProofParams { n: facts.n, l_ram: facts.l_ram, l: facts.l, lp: facts.lp, bitz: crate::subprotocols::bitz::Profile::SHIPPED, a_mode: 1, backend };
+    let params = ProofParams {
+        n: facts.n,
+        l_ram: facts.l_ram,
+        l: facts.l,
+        lp: facts.lp,
+        l_g: facts.l_g,
+        bitz: crate::subprotocols::bitz::Profile::SHIPPED,
+        a_mode: 1,
+        backend,
+    };
     key.check_proof(&params, &statement).map_err(s("proof parameters"))?;
     let circuits = CircuitsJ::new(facts.n, facts.l_ram, table.w_pc(), table.ops, facts.l != mtable::NO_TABLE).map_err(s("circuits"))?;
     let ram = RamPublic::new(layout, text, facts.l_ram, &statement).map_err(s("RAM public"))?;
@@ -187,10 +200,10 @@ fn parts_of<B: Pcs>(
     // The CPU, M and RAM witnesses are built in one pass (the second run), so they share one scope.
     let m = crate::runtime::measure::scope("parts.witness", None);
     let RunWitness { cpu, mplanes, tau, pair, ram_w } = match &run {
-        Some(run) => RunWitness::of_cycles(&circuits, &table, &run.cycles, facts.l, facts.lp, &entry)?,
+        Some(run) => RunWitness::of_cycles(&circuits, &table, &run.cycles, facts.l, facts.lp, facts.l_g, &entry)?,
         None => {
             // Replay the recorded guest trace into the sized witness builder.
-            let built = RunWitnessBuilder::new(&circuits, &table, facts.n, facts.l, facts.lp);
+            let built = RunWitnessBuilder::new(&circuits, &table, facts.n, facts.l, facts.lp, facts.l_g);
             let mut replay = trace.reader();
             let (again, built) = pipelined(built, |sink| run_with_trace(&setup, &table, regions, fixture, Some(&mut replay), sink));
             // Both passes are done: free the recorded trace before the witness planes are finished.
@@ -276,29 +289,40 @@ fn pair_witness(table: PairTable) -> (Vec<u32>, Planes) {
 impl RunWitness {
     /// From the stored run: mcov with the M tables' coverage (so the CPU's coverage is the multiset of τ and τ′), the
     /// planes, the trace columns, the M tables and RAM's witness. Without a pair table (ℓ′ = `NO_TABLE`): [`m_coverage`]
-    /// and [`m_witness`]. With one: the M cycles split by [`pairs::split`], the singles' τ padded with T − 1 to 2^ℓ
-    /// rows and mcov = mcov(τ) ⊕ mcov(τ′), which is the unpaired coverage (every M cycle once, T − 1 with the same
-    /// padding parity).
-    fn of_cycles<T: FetchTable + ?Sized>(circuits: &CircuitsJ, table: &T, cycles: &[CycleJ], l: usize, lp: usize, entry: &WindowRam) -> Result<RunWitness, String> {
+    /// and [`m_witness`]. With one: the M cycles split by [`pairs::split`], the singles' τ in [`prefix::order`] padded
+    /// with T − 1 to 2^ℓ rows and mcov = mcov(τ) ⊕ mcov(τ′), which is the unpaired coverage (every M cycle once, T − 1
+    /// with the same padding parity).
+    #[allow(clippy::too_many_arguments)]
+    fn of_cycles<T: FetchTable + ?Sized>(
+        circuits: &CircuitsJ,
+        table: &T,
+        cycles: &[CycleJ],
+        l: usize,
+        lp: usize,
+        l_g: usize,
+        entry: &WindowRam,
+    ) -> Result<RunWitness, String> {
         if lp == mtable::NO_TABLE {
             let mcov = m_coverage(cycles, l)?;
             let cpu = CpuWitness::new(planes(&circuits.cpu, cycles, table, Some(&mcov)), TraceJ::new(cycles));
-            let (mplanes, tau) = m_witness(circuits, &cpu.planes(), cycles, l)?;
+            let (mplanes, tau) = m_witness(circuits, &cpu.planes(), cycles, l, l_g)?;
             return Ok(RunWitness { cpu, mplanes, tau, pair: None, ram_w: ram_witness(cycles, entry) });
         }
         let t_len = cycles.len();
         let recs = pairs::records_of(cycles);
-        let (mut tau, _, pair) = pairs::split(&recs, &recs, lp, l, t_len)?;
+        let (tau, _, pair) = pairs::split(&recs, &recs, lp, l, t_len)?;
         let pair = pair.ok_or("a pair table without its pairs")?;
         if l == mtable::NO_TABLE {
             return Err("a pair table without an M table".into());
         }
+        let (order, _) = prefix::order(tau.len(), |j| prefix::is_general_mop(cycles[tau[j] as usize].mop));
+        let mut tau = prefix::permute(&tau, &order);
         tau.resize(1 << l, (t_len - 1) as u32);
         let mut mcov = mtable::mcov_of(&tau, t_len);
         mcov.iter_mut().zip(&pair.mcov).for_each(|(a, b)| *a ^= b);
         debug_assert_eq!(mcov, m_coverage(cycles, mtable::L_MIN.max(recs.len().next_power_of_two().trailing_zeros() as usize))?, "the unpaired coverage");
         let cpu = CpuWitness::new(planes(&circuits.cpu, cycles, table, Some(&mcov)), TraceJ::new(cycles));
-        let m = m_table_of(circuits, &cpu.planes(), tau, |_, t| cycles[t])?;
+        let m = m_table_of(circuits, &cpu.planes(), tau, l_g, |_, t| cycles[t])?;
         Ok(RunWitness { cpu, mplanes: m.planes(&circuits.m), tau: m.tau, pair: Some(pair_witness(pair)), ram_w: ram_witness(cycles, entry) })
     }
 }
@@ -365,6 +389,7 @@ struct RunWitnessBuilder<'a, T: FetchTable + ?Sized> {
     n: usize,
     l: usize,
     lp: usize,
+    l_g: usize,
     planes: DenseBuilder,
     /// The cycles not yet in the planes (at most `block_len`); `seen` cycles so far.
     block_len: usize,
@@ -380,7 +405,8 @@ struct RunWitnessBuilder<'a, T: FetchTable + ?Sized> {
     addr: Vec<u32>,
     acc_ld: Vec<bool>,
     acc_st: Vec<bool>,
-    /// τ's M cycles (ascending) and those cycles; the last cycle (τ's padding repeats it).
+    /// τ's M cycles (ascending as they arrive, in [`prefix::order`] after [`Self::finish`]) and those cycles; the last
+    /// cycle (τ's padding repeats it).
     tau: Vec<u32>,
     m_cycles: Vec<CycleJ>,
     last: Option<CycleJ>,
@@ -423,7 +449,7 @@ fn fill_columns(block: &[CycleJ], columns: BlockColumns<'_>) {
 }
 
 impl<'a, T: FetchTable + ?Sized> RunWitnessBuilder<'a, T> {
-    fn new(circuits: &'a CircuitsJ, table: &'a T, n: usize, l: usize, lp: usize) -> Self {
+    fn new(circuits: &'a CircuitsJ, table: &'a T, n: usize, l: usize, lp: usize, l_g: usize) -> Self {
         let t = 1usize << n;
         let block_len = BLOCK.min(t / 8).max(64);
         RunWitnessBuilder {
@@ -432,6 +458,7 @@ impl<'a, T: FetchTable + ?Sized> RunWitnessBuilder<'a, T> {
             n,
             l,
             lp,
+            l_g,
             planes: DenseBuilder::new(&circuits.cpu, t),
             block_len,
             block: Vec::with_capacity(block_len),
@@ -498,7 +525,9 @@ impl<'a, T: FetchTable + ?Sized> RunWitnessBuilder<'a, T> {
     /// a pair table (ℓ′) the M cycles are first split by [`pairs::split`]: the single table takes the singles (τ and
     /// their own cycles). mcov needs no change: each paired cycle is covered once by the pair table (pair 0's extra
     /// copies are even in number) and each single once by the single table, and the padding parity at T − 1 is
-    /// (2^ℓ − singles) mod 2 = (2^ℓ0 − count) mod 2, as both capacities are even and singles = count − 2·pairs.
+    /// (2^ℓ − singles) mod 2 = (2^ℓ0 − count) mod 2, as both capacities are even and singles = count − 2·pairs. The
+    /// singles are then put in [`prefix::order`], τ and their cycles by the same permutation (row j reads the cycle
+    /// kept at j and the CPU carries at τ(j)), as the stored run orders τ.
     fn finish(mut self, entry: &WindowRam) -> Result<RunWitness, String> {
         let t_len = 1usize << self.n;
         if self.seen != t_len {
@@ -526,40 +555,44 @@ impl<'a, T: FetchTable + ?Sized> RunWitnessBuilder<'a, T> {
             if self.tau.len() > 1 << self.l {
                 return Err("more M cycles than M rows".into());
             }
+            let (order, _) = prefix::order(self.tau.len(), |j| prefix::is_general_mop(self.m_cycles[j].mop));
+            (self.tau, self.m_cycles) = (prefix::permute(&self.tau, &order), prefix::permute(&self.m_cycles, &order));
             // τ's padding repeats the last cycle: its mcov bit is the parity of its occurrences in τ.
             let padding = (1usize << self.l) - self.tau.len();
             self.mcov[(t_len - 1) / 64] ^= ((padding % 2) as u64) << ((t_len - 1) % 64);
             self.tau.resize(1 << self.l, (t_len - 1) as u32);
         }
         self.flush();
-        let RunWitnessBuilder { circuits, n, planes, fetch, ramrv, ramaddr, inc_ram, inc_reg, ports, addr, acc_ld, acc_st, tau, m_cycles, last, .. } = self;
+        let RunWitnessBuilder { circuits, n, l_g, planes, fetch, ramrv, ramaddr, inc_ram, inc_reg, ports, addr, acc_ld, acc_st, tau, m_cycles, last, .. } =
+            self;
         let ram_w = RamWitness { addr, inc: inc_ram.clone(), acc_ld, acc_st, m0: entry.nonzero() };
         let cpu = CpuWitness::new(planes.finish(), TraceJ::from_columns(n, fetch, ramrv, ramaddr, inc_ram, inc_reg, ports));
         let last = last.ok_or("an empty run")?;
-        let m = m_table_of(circuits, &cpu.planes(), tau, |j, _| m_cycles.get(j).copied().unwrap_or(last))?;
+        let m = m_table_of(circuits, &cpu.planes(), tau, l_g, |j, _| m_cycles.get(j).copied().unwrap_or(last))?;
         Ok(RunWitness { cpu, mplanes: m.planes(&circuits.m), tau: m.tau, pair, ram_w })
     }
 }
 
-/// The Jolt M table (J4.0's M block on Jolt): one row per M cycle, ascending, padded with the last cycle's row
-/// (M4, as the RV64IMAC protocol's `MTable::honest_cycles`), ports as the RV64IMAC protocol's M2 (x = rv2 = reg[rs1], y = rv1 = reg[rs2]) and cc read
+/// The Jolt M table (J4.0's M block on Jolt): one row per M cycle, the general ones first ([`prefix::order`], J2.3),
+/// padded with the last cycle's row (M4, as the RV64IMAC protocol's `MTable::honest_cycles`), ports as the RV64IMAC protocol's M2 (x = rv2 = reg[rs1], y = rv1 = reg[rs2]) and cc read
 /// from the CPU planes' `direct.rest0` (the shared adder's carries, the column the M Router links). No table (ℓ =
 /// `NO_TABLE`) without M operations. Unpaired only: a witness with a pair table (ℓ′) comes from [`RunWitness`], which
-/// splits the M cycles between the two tables.
-pub fn m_witness(circuits: &CircuitsJ, cpu: &Planes, cycles: &[CycleJ], l: usize) -> Result<(Planes, Vec<u32>), String> {
-    let table = m_table(circuits, cpu, cycles, l)?;
+/// splits the M cycles between the two tables. A general row beyond the prefix of 2^ℓ_g rows is refused.
+pub fn m_witness(circuits: &CircuitsJ, cpu: &Planes, cycles: &[CycleJ], l: usize, l_g: usize) -> Result<(Planes, Vec<u32>), String> {
+    let table = m_table(circuits, cpu, cycles, l, l_g)?;
     Ok((table.planes(&circuits.m), table.tau))
 }
 
 /// The Jolt M table of [`m_witness`].
-pub fn m_table(circuits: &CircuitsJ, cpu: &Planes, cycles: &[CycleJ], l: usize) -> Result<MTable, String> {
+pub fn m_table(circuits: &CircuitsJ, cpu: &Planes, cycles: &[CycleJ], l: usize, l_g: usize) -> Result<MTable, String> {
     let (tau, _) = m_rows(cycles, l)?;
-    m_table_of(circuits, cpu, tau, |_, t| cycles[t])
+    m_table_of(circuits, cpu, tau, l_g, |_, t| cycles[t])
 }
 
 /// The M table of τ ([`m_rows`]'s), its row j from `cycle(j, τ(j))`, the cycle at τ(j) (the
-/// streamed witness keeps the M cycles only).
-fn m_table_of(circuits: &CircuitsJ, cpu: &Planes, tau: Vec<u32>, cycle: impl Fn(usize, usize) -> CycleJ + Sync) -> Result<MTable, String> {
+/// streamed witness keeps the M cycles only). Refused when a row from 2^ℓ_g on needs R or a carry chain
+/// ([`prefix::check_prefix`], in release builds too: the prefix G commits would not hold the table).
+fn m_table_of(circuits: &CircuitsJ, cpu: &Planes, tau: Vec<u32>, l_g: usize, cycle: impl Fn(usize, usize) -> CycleJ + Sync) -> Result<MTable, String> {
     use rayon::prelude::*;
     // D.rest0's bit j is at z = base + j (the M Router's `source_blocks` reads it there). A block's `columns` are the
     // generator's wire ids, not z positions: planes are indexed by z (`Circuit::parse` maps wires through column_to_z).
@@ -576,16 +609,20 @@ fn m_table_of(circuits: &CircuitsJ, cpu: &Planes, tau: Vec<u32>, cycle: impl Fn(
             None => MRow { x: c.rv2, y: c.rv1, w: c.wv, cc: cc(t), k: c.mop, t: t as u32, ..MRow::default() },
         }
     };
-    let rows = tau.par_iter().enumerate().map(|(j, &t)| row(j, t as usize)).collect();
+    let rows: Vec<MRow> = tau.par_iter().enumerate().map(|(j, &t)| row(j, t as usize)).collect();
+    prefix::check_prefix(&rows, l_g)?;
     Ok(MTable { tau, rows })
 }
 
-/// The Jolt M table's τ (M4: the M cycles ascending, padded with the last cycle to 2^ℓ rows; empty without a table)
-/// and its coverage mcov(t) = the parity of #{j : τ(j) = t}: 1 on the M cycles and, when the padding rows are odd in
-/// number, on the last cycle too (they repeat its row).
+/// The Jolt M table's τ (M4 with this frontend's row order, J2.3: the general M cycles ascending, then the simple
+/// ones ascending ([`prefix::order`]), padded with the last cycle to 2^ℓ rows; empty without a table) and its coverage
+/// mcov(t) = the parity of #{j : τ(j) = t}: 1 on the M cycles and, when the padding rows are odd in number, on the
+/// last cycle too (they repeat its row). mcov does not depend on the order.
 fn m_rows(cycles: &[CycleJ], l: usize) -> Result<(Vec<u32>, Vec<u64>), String> {
     let t_len = cycles.len();
-    let mut tau: Vec<u32> = (0..t_len).filter(|&t| cycles[t].mop != 0).map(|t| t as u32).collect();
+    let ascending: Vec<u32> = (0..t_len).filter(|&t| cycles[t].mop != 0).map(|t| t as u32).collect();
+    let (order, _) = prefix::order(ascending.len(), |j| prefix::is_general_mop(cycles[ascending[j] as usize].mop));
+    let mut tau = prefix::permute(&ascending, &order);
     if l == mtable::NO_TABLE {
         if !tau.is_empty() {
             return Err("M cycles without an M table".into());
