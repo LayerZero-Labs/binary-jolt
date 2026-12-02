@@ -30,8 +30,9 @@ LOC of `crates/binary-jolt/src` (`*.rs`): 60,633 → 60,560 (−73; most items m
   segments; window/boundary data), and its pool glue is two or three lines. Making `crate::{spartan, next, tree,
   twist, router}` return the prover's `Claims` would make the generic reductions depend on the Jolt prover's pool type
   (an upward dependency, `subprotocols → zkvm::prover`) to save roughly 40 lines. Not worth the layering cost.
-- **3 (partial).** The precommitment OOD transcript keeps the RV64IMAC tag (see above): changing it changes proof
-  bytes of committed-mode and trusted-advice proofs.
+- **3 (partial, completed later).** The precommitment OOD transcript kept the RV64IMAC tag here, because changing it
+  changes the proof bytes of committed-mode and trusted-advice proofs. The owner later approved retiring it; see
+  [README.md](README.md).
 
 ## Gates on the final head
 

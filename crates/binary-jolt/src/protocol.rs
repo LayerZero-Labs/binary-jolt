@@ -483,9 +483,9 @@ pub mod jt {
     /// The proof transcript's session tag (J13.1 item 1).
     pub const SESSION: [u8; 32] = jolt_transcript::protocol_tag(b"magnetar/jolt/1");
 
-    /// The session tag of the precommitments' own OOD transcripts (WHIR's and flock's precommitted slots): the
-    /// historical RV64IMAC separator, kept because it fixes every precommitment's OOD point.
-    pub const PRECOMMITMENT_SESSION: [u8; 32] = jolt_transcript::protocol_tag(b"magnetar/rv64imac/1");
+    /// The session tag of the precommitments' own OOD transcripts (WHIR's and flock's precommitted slots), distinct
+    /// from [`SESSION`] so that a precommitment's OOD points never coincide with a proof transcript's challenges.
+    pub const PRECOMMITMENT_SESSION: [u8; 32] = jolt_transcript::protocol_tag(b"magnetar/jolt/precommitment/1");
 
     pub type ProverState = jolt_transcript::ProverState<jolt_transcript::Keccak>;
     pub type VerifierState<'a> = jolt_transcript::VerifierState<'a, jolt_transcript::Keccak>;

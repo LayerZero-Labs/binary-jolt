@@ -127,9 +127,20 @@ cargo test --profile build-fast --locked --lib every_instance_equals_the_generat
 ### Owner decisions (protocol or policy)
 
 1. **Grouped Akita backend:** merge `Akita` and `AkitaGrouped`, or delete the uncertified grouped backend (about 1,300 lines).
-2. **Verifier admission gate:** `prover::admitted()` is `const false`, so `e2e::verify` always refuses and callers use `verify_unadmitted`. Removing the gate means declaring the Jolt-compatible frontend reviewed.
-3. **Circuit artifact hashing:** verification hashes three circuit artifacts it never reads (`counts`, `block-manifest`, `rom-schema`). Taking their hashes from `grid.json` would make verify faster, but moves that check from run time to test time.
-4. **Precommitment transcript tag:** WHIR and Flock precommitment OOD points still come from a transcript with the old RV64IMAC tag (`jt::PRECOMMITMENT_SESSION`). Retiring it changes every C_P and C_T, which is a protocol change.
+   - It is unreachable from production: `BackendId::ALL` is Akita, WHIR and Flock only, and only its own tests call it.
+   - Twelve size classes are certified.
+   - A one-slot grouped proof is not byte-identical to a plain Akita proof, so merging the two changes Akita proofs.
+2. **Verifier admission gate:** `prover::admitted()` is `const false`, so `e2e::verify` always refuses and callers use `verify_unadmitted`, which is the same verifier without the check.
+   - Removing the gate means declaring the Jolt-compatible frontend reviewed (J5).
+   - Proof bytes and verifier logic are unaffected either way.
+3. **Circuit artifact hashing:** verification generates and hashes three circuit artifacts it never reads (`counts`, `block-manifest`, `rom-schema`).
+   - Taking their hashes from `grid.json` would save about 2–3 ms per circuit build.
+   - The run-time self-consistency check would become a test-time one. That test, `every_instance_equals_the_generator`, is `#[ignore]` and not run in CI today, so it would need to be added to CI first.
+
+Decided: the precommitment OOD transcript's RV64IMAC tag is retired. Its session tag is now `magnetar/jolt/precommitment/1`, separate from the proof session `magnetar/jolt/1`.
+- This changes C_P and C_T, and therefore committed-mode and trusted-advice proofs, for WHIR and Flock. Akita does not use this transcript.
+- The two known answers covering it (WHIR's per-role transcripts and the committed `[P, T, G]` statement) are re-pinned.
+- The six benchmark digests above are unchanged: those runs have no precommitted slot.
 
 ### Engineering (behaviour-preserving)
 
