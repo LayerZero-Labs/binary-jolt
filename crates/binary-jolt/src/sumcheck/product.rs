@@ -1,4 +1,4 @@
-//! Degree-2 product sumcheck rounds over GF(2^128) (Mosaic's high rounds, Shout's cycle rounds), binding the low
+//! Degree-2 product sumcheck rounds over GF(2^128) (dense products, Mosaic's high rounds, Shout's cycle rounds), binding the low
 //! variable first, each round folding and computing the next message in one pass between two buffers.
 
 use crate::protocol::*;
@@ -9,23 +9,23 @@ use rayon::prelude::*;
 // Per-task sums of products are added unreduced in registers (`simd::Wide`); tasks merge reduced.
 type Acc2 = (K, K);
 
-pub(super) fn acc2() -> Acc2 {
+pub(crate) fn acc2() -> Acc2 {
     (zero(), zero())
 }
 
-pub(super) fn merge2((a, b): Acc2, (c, d): Acc2) -> Acc2 {
+pub(crate) fn merge2((a, b): Acc2, (c, d): Acc2) -> Acc2 {
     (a + c, b + d)
 }
 
 /// Pairs per parallel task in a pass over `items` pairs (even).
-pub(super) fn pair_chunk(items: usize) -> usize {
+pub(crate) fn pair_chunk(items: usize) -> usize {
     2 * (items / 2).div_ceil(rayon::current_num_threads() * 8).max(256)
 }
 
 /// Bind the low variable of a and b at r into oa, ob (half length, even) and return the next
 /// round's (c0, c2) of sum a b from the bound pairs.
 #[cfg(not(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq")))]
-pub(super) fn fold_msg(a: &[K], b: &[K], oa: &mut [K], ob: &mut [K], r: K) -> (K, K) {
+pub(crate) fn fold_msg(a: &[K], b: &[K], oa: &mut [K], ob: &mut [K], r: K) -> (K, K) {
     let half = oa.len();
     debug_assert!(half >= 2 && half.is_multiple_of(2) && a.len() == 2 * half && b.len() == a.len() && ob.len() == half);
     let c = pair_chunk(half);
@@ -56,7 +56,7 @@ pub(super) fn fold_msg(a: &[K], b: &[K], oa: &mut [K], ob: &mut [K], r: K) -> (K
 /// `fold_msg` with four pairs per ZMM product; large tables are written with non-temporal stores
 /// (the next round reads them from memory anyway).
 #[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "avx512f", target_feature = "vpclmulqdq"))]
-pub(super) fn fold_msg(a: &[K], b: &[K], oa: &mut [K], ob: &mut [K], r: K) -> (K, K) {
+pub(crate) fn fold_msg(a: &[K], b: &[K], oa: &mut [K], ob: &mut [K], r: K) -> (K, K) {
     use crate::simd::{Mul4, Wide4, V4};
     let half = oa.len();
     debug_assert!(half >= 2 && half % 2 == 0 && a.len() == 2 * half && b.len() == a.len() && ob.len() == half);
@@ -123,7 +123,7 @@ pub(super) fn fold_msg(a: &[K], b: &[K], oa: &mut [K], ob: &mut [K], r: K) -> (K
 /// power-of-two length >= 2 and the current round's (c0, c2). Each round binds and computes the
 /// next message in one pass between two buffers. Appends the challenges to `point`; returns a and
 /// b at the point and the final claim. The tables are freed here (Mosaic is the last stage).
-pub(super) fn product_rounds_after<P: ProverTr + ?Sized>(
+pub(crate) fn product_rounds_after<P: ProverTr + ?Sized>(
     tr: &mut P,
     a: Vec<K>,
     b: Vec<K>,

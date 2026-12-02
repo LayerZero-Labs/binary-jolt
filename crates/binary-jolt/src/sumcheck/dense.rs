@@ -71,69 +71,21 @@ fn plain_msg(a: &[K], b: &[K]) -> (K, K) {
     (x0, x2)
 }
 
-/// Fold both tables by r (low variable) and return the next round's (c0, c2), in one pass.
-fn fold_and_msg(a: &mut Vec<K>, b: &mut Vec<K>, r: K) -> (K, K) {
-    let h = a.len() / 2;
-    let mut na = crate::pool::take(h);
-    let mut nb = crate::pool::take(h);
-    let (x0, x2) = na
-        .par_chunks_mut(2)
-        .zip(nb.par_chunks_mut(2))
-        .enumerate()
-        .with_min_len(1 << 11)
-        .fold(
-            || (zero(), zero()),
-            |(mut x0, mut x2), (m, (oa, ob))| {
-                let i = 4 * m;
-                let a0 = a[i] + r * (a[i] + a[i + 1]);
-                let b0 = b[i] + r * (b[i] + b[i + 1]);
-                oa[0] = a0;
-                ob[0] = b0;
-                if oa.len() == 2 {
-                    let a1 = a[i + 2] + r * (a[i + 2] + a[i + 3]);
-                    let b1 = b[i + 2] + r * (b[i + 2] + b[i + 3]);
-                    oa[1] = a1;
-                    ob[1] = b1;
-                    x0 += a0 * b0;
-                    x2 += (a0 + a1) * (b0 + b1);
-                }
-                (x0, x2)
-            },
-        )
-        .reduce(|| (zero(), zero()), |(a, b), (c, d)| (a + c, b + d));
-    crate::pool::give(std::mem::replace(a, na));
-    crate::pool::give(std::mem::replace(b, nb));
-    (x0, x2)
-}
-
 /// Prove `rounds` rounds of sum_x a(x) b(x) = claim (degree 2), low variable first. Returns the
 /// challenges, the final folded values (a(r), b(r)) and the final claim.
 pub fn dense_product_rounds<P: ProverTr + ?Sized>(
     tr: &mut P,
-    mut a: Vec<K>,
-    mut b: Vec<K>,
-    mut claim: K,
+    a: Vec<K>,
+    b: Vec<K>,
+    claim: K,
     rounds: usize,
     grind: u32,
 ) -> (Vec<K>, K, K, K) {
     assert_eq!(a.len(), 1 << rounds);
     let mut point = Vec::with_capacity(rounds);
-    let (mut c0, mut c2) = plain_msg(&a, &b);
-    for k in 0..rounds {
-        let c1 = claim + c2;
-        let r = prove_round(tr, &[c0, c1, c2], grind);
-        claim = c0 + r * (c1 + r * c2);
-        point.push(r);
-        if k + 1 < rounds {
-            let m = fold_and_msg(&mut a, &mut b, r);
-            c0 = m.0;
-            c2 = m.1;
-        } else {
-            fold_in_place(&mut a, r);
-            fold_in_place(&mut b, r);
-        }
-    }
-    (point, a[0], b[0], claim)
+    let msg = plain_msg(&a, &b);
+    let (a, b, claim) = super::product::product_rounds_after(tr, a, b, msg, claim, grind, &mut point);
+    (point, a, b, claim)
 }
 
 /// The running claim of one eq-weighted sumcheck sum_x eq(tau, x) f(x) in Gruen form: after binding variables to

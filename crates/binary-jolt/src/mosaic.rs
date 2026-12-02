@@ -41,9 +41,7 @@ pub fn lift(c: &Claim, lay: &GLayout) -> Vec<K> {
 mod packing;
 pub use packing::{dense_g, pack};
 
-mod product;
-use product::{acc2, fold_msg, merge2, pair_chunk, product_rounds_after};
-pub(crate) use product::{product_rounds_tail, tail_stored, EqSum, ProductTail};
+use crate::sumcheck::product::{acc2, fold_msg, merge2, pair_chunk, product_rounds_after};
 
 // ---------------------------------------------------------------------------------------------
 // Mosaic batching (README 7.2)

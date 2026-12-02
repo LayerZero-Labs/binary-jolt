@@ -322,8 +322,8 @@ pub fn prove_core<P: ProverTr + ?Sized>(tr: &mut P, table: &impl GroupRows, addr
     let his: Vec<Vec<K>> = groups.iter().map(|(pt, _)| eq_table_par(&pt[1 + s..])).collect();
     let scale: Vec<K> = coef.iter().zip(&groups).map(|(&cg, (pt, _))| cg * eq1(pt[0], r_0)).collect();
     // The entries up to the tail's pairs are stored (whole blocks); from there on RA' = eq(r_k, last) and
-    // E' = Σ_g scale_g eq(r_g[1..], j), in closed form (`mosaic::product_rounds_tail`).
-    let stored = crate::mosaic::tail_stored(tail.next_multiple_of(blk).max(blk), half);
+    // E' = Σ_g scale_g eq(r_g[1..], j), in closed form (`sumcheck::product::product_rounds_tail`).
+    let stored = crate::sumcheck::product::tail_stored(tail.next_multiple_of(blk).max(blk), half);
     let (mut ra, mut e): (Vec<K>, Vec<K>) = (crate::pool::storage(stored), crate::pool::storage(stored));
     let (s0, s2) = ra.spare_capacity_mut()[..stored]
         .par_chunks_mut(blk)
@@ -353,9 +353,9 @@ pub fn prove_core<P: ProverTr + ?Sized>(tr: &mut P, table: &impl GroupRows, addr
         e.set_len(stored);
     }
     let terms = scale.iter().zip(&groups).map(|(&sc, (pt, _))| (sc, pt[1..].to_vec())).collect();
-    let pt = crate::mosaic::ProductTail { constant: ek.at(last as usize), other: crate::mosaic::EqSum(terms), constant_is_a: true };
+    let pt = crate::sumcheck::product::ProductTail { constant: ek.at(last as usize), other: crate::sumcheck::product::EqSum(terms), constant_is_a: true };
     let s0 = s0 + pt.c0(stored / 2);
-    let (raf, _ef, _fin) = crate::mosaic::product_rounds_tail(tr, ra, e, (s0, s2), claim, G_ROUND, &mut r_t, pt, half);
+    let (raf, _ef, _fin) = crate::sumcheck::product::product_rounds_tail(tr, ra, e, (s0, s2), claim, G_ROUND, &mut r_t, pt, half);
     tr.send(&[raf]);
     let values = if committed {
         let v = column_values(table, claims, &ek);

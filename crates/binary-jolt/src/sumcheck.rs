@@ -3,6 +3,7 @@
 mod batch;
 mod dense;
 mod passes;
+pub(crate) mod product;
 mod rows;
 pub mod tail;
 
