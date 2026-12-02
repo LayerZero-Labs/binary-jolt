@@ -99,17 +99,19 @@ fn the_census_data_is_the_ledgers() {
         assert_eq!((c.sites.len(), c.runs.len()), (c.site_count, c.run_count), "{} n = {}", c.shape, c.n);
         assert!(c.sites.iter().enumerate().all(|(i, s)| s.index == i), "sites in transcript order");
     }
-    // J13.3's rules for every case: P = 0 without U or the M table, or the full set at l = max(L_MIN, n - 6); the slot
-    // sizes exactly when the slots exist; no two cases alike.
+    // J13.3's rules for every case: P = 0 without U or the M table, or at l = max(L_MIN, n - 6) the full set or (design
+    // C) the paired guests' classes' sets 0009 and 0049; a pair table only for a set with MUL and MULHU; the slot sizes
+    // exactly when the slots exist; no two cases alike.
     let mut keys = std::collections::BTreeSet::new();
     let mut above = std::collections::BTreeSet::new();
     for c in &d.census.cases {
         let what = format!("{} n = {} P = {}", c.shape, c.n, c.ops);
         match c.ops() {
             0 => assert!(c.l == 0 && c.u_log_bits.is_none(), "{what}"),
-            0x1fff => assert_eq!(c.l, binary_jolt::subprotocols::mtable::L_MIN.max(c.n - 6), "{what}"),
+            0x1fff | 0x0009 | 0x0049 => assert_eq!(c.l, binary_jolt::subprotocols::mtable::L_MIN.max(c.n - 6), "{what}"),
             other => panic!("{what}: P = {other:#x}"),
         }
+        assert!(c.lp == 0 || c.ops() & PAIR == PAIR, "{what}: a pair table without MUL and MULHU");
         assert!(matches!(c.program_mode.as_str(), "committed" | "full"), "{what}");
         assert_eq!(c.n_p_logical.is_some(), c.program_mode == "committed", "{what}");
         assert_eq!(c.n_t_logical.is_some(), c.trusted_advice, "{what}");
@@ -464,10 +466,10 @@ fn a_swap_of_two_producers_breaks_production_order() {
 }
 
 /// The census sites batch exactly the claims J13.3 counts: Mosaic's α (its CPU part 37 + L + w_f + 2[U] with w_hi > 0,
-/// 34 + L + w_f + 2[U] without, plus the RV64IMAC protocol's 15 + n M claims for the full set, n more with a pair table), DL-A's γ (1 + 2 +
-/// L), DL-C's γ (the registry's 26), Shout's γ (11, or 12 with M operations), the program slot's α (2 + Shout's, in
-/// committed mode only) and the trusted-advice slot's (2, with trusted advice only); at the shapes with "claim_lists"
-/// these are also the lists' lengths.
+/// 34 + L + w_f + 2[U] without, plus the RV64IMAC protocol's M claims of P's class ([`m_claims`]: 15 + n for the full
+/// set), n more with a pair table), DL-A's γ (1 + 2 + L), DL-C's γ (the registry's 26), Shout's γ (11, or 12 with M
+/// operations), the program slot's α (2 + Shout's, in committed mode only) and the trusted-advice slot's (2, with
+/// trusted advice only); at the shapes with "claim_lists" these are also the lists' lengths.
 #[test]
 fn the_census_sites_batch_the_listed_claims() {
     let d = data();
@@ -481,8 +483,8 @@ fn the_census_sites_batch_the_listed_claims() {
         let mosaic_cpu = if w_hi > 0 { 37 } else { 34 } + l_ram + w_f + 2 * u as usize;
         let shout = if full { 12 } else { 11 };
         let at = |stage: &str, role: &str| c.site(stage, role).elements;
-        // The RV64IMAC protocol's M claims with the full set (15 + n), and n more with a pair table (design C, l' > 0).
-        let m_claims = if full { 15 + c.n + if c.lp > 0 { c.n } else { 0 } } else { 0 };
+        // The RV64IMAC protocol's M claims of P's class, and n more with a pair table (design C, l' > 0).
+        let m_claims = if full { m_claims(c.ops(), c.n) + if c.lp > 0 { c.n } else { 0 } } else { 0 };
         assert_eq!(at("7.2 Mosaic", "alpha"), mosaic_cpu + m_claims, "{what}: Mosaic");
         assert_eq!(at("DL-A broadcast", "gamma"), 1 + 2 + l_ram, "{what}: DL-A");
         assert_eq!(at("DL-C broadcast", "gamma"), dl_c, "{what}: DL-C");
@@ -507,6 +509,28 @@ fn the_census_sites_batch_the_listed_claims() {
             assert_eq!((list(s, sl).len(), list(s, pl).len()), (shout, 2 + shout), "{what}");
             assert_eq!(list(s, "trusted_advice_slot").len(), 2, "{what}");
         }
+    }
+}
+
+/// MUL and MULHU (`mop` bits, rv64m.md M2): the operations a pair table needs.
+const PAIR: u16 = 1 << 0 | 1 << 3;
+
+/// The RV64IMAC protocol's M claims in Mosaic's α for an operation set P != 0 (rv64m.md M15: the transcript depends on P
+/// only through whether it contains a multiplication, a division and a signed division; Mosaic 87 + n, 86 + n, 84 + n
+/// over the protocol's 72 CPU claims): 15 + n with a signed division (DIV, REM, DIVW, REMW), 14 + n with unsigned
+/// divisions only, 12 + n without a division (a multiplication only).
+fn m_claims(ops: u16, n: usize) -> usize {
+    use binary_jolt::zkvm::rom::MOp;
+    let bits = |o: &[MOp]| o.iter().fold(0u16, |m, op| m | 1 << op.mop_bit());
+    let division = bits(&[MOp::Div, MOp::Divu, MOp::Rem, MOp::Remu, MOp::Divw, MOp::Divuw, MOp::Remw, MOp::Remuw]);
+    let signed = bits(&[MOp::Div, MOp::Rem, MOp::Divw, MOp::Remw]);
+    assert_eq!(PAIR, bits(&[MOp::Mul, MOp::Mulhu]));
+    n + if ops & signed != 0 {
+        15
+    } else if ops & division != 0 {
+        14
+    } else {
+        12
     }
 }
 

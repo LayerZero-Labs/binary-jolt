@@ -13,7 +13,8 @@
 //! flag are the tracer's), `refused` (a typed refusal before the transcript, with its J14 row), or `failed` (the first
 //! failing step: the parts, C_T, the keys, the prover, the verifier, the tracer not halting, or outputs that differ
 //! from the tracer's; with the error),
-//! and n, L, ℓ, d_U, the NARG's size and the times. A panic inside an entry is that entry's `crash`; the run goes on.
+//! and n, L, ℓ, ℓ′, the single M table's rows and padding rows, d_U, the NARG's size and the times. A panic inside an
+//! entry is that entry's `crash`; the run goes on.
 //! The driver's own tests prove a small in-tree guest and inject faults (a reference output or panic flag changed, the
 //! tracer not halting, a NARG byte flipped), each of which must turn the verified proof into a failure (review F1, F2).
 //!
@@ -499,8 +500,12 @@ fn drive_with<B: CorpusPcs>(name: &str, guest: &Path, fixture_dir: Option<&Path>
         }
     };
     let mode = if c_p.is_some() { "committed" } else { "full" };
-    let mut i1 = json!({"mode": mode, "n": h.n, "L": h.l_ram, "l": h.l, "d_u": h.d_u, "p": h.panic,
+    let mut i1 = json!({"mode": mode, "n": h.n, "L": h.l_ram, "l": h.l, "lp": h.lp, "d_u": h.d_u, "p": h.panic,
                         "w_f": parts.table.w_f, "parts_ms": t.elapsed().as_millis(), "program_key_ms": program_key_ms});
+    // The single M table as assembled, before proving: its rows and those that are padding (T − 1, the M4 row). A fully
+    // paired run (design C) has only padding rows.
+    i1["m_rows"] = json!(parts.tau.len());
+    i1["m_padding_rows"] = json!(parts.tau.iter().filter(|&&t| u64::from(t) == (1u64 << h.n) - 1).count());
     let mut out = tracer_out.clone();
     out.resize(h.outputs.len().max(out.len()), 0);
     let outputs_match = h.outputs == out && h.panic == tracer_panic;

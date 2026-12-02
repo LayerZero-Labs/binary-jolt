@@ -8,7 +8,8 @@
 //!
 //! and reports one JSON object: the tracer's verdict (halts, faults at a PC, refused), the Jolt verdict (proves at the
 //! least admitted parameters; refused with its J14 row; unsatisfiable at a PC with the stopping constraint), the
-//! parameters, the table's shape and the first divergence.
+//! parameters, the table's shape and the first divergence. A halting run also reports its MUL/MULHU pairs
+//! (`pairs::count_pairs`, checked against `pairs::find_pairs`).
 //!
 //! The code table is J4b1's `TableJ::build_with` (J9.2; instructions no provider answers are non-live rows until
 //! every provider lands) with J4d's and J4g's providers (J4H_TABLE=j4b1, the default), or the test kit's
@@ -27,6 +28,7 @@
 //! `streamed`).
 
 use binary_jolt::zkvm::jolt_eei::reference::{minimal_elf as elf, Fault, Reference};
+use binary_jolt::subprotocols::mtable::pairs::{self, MRecord};
 use binary_jolt::zkvm::jolt_eei::{Fixture, Program};
 use binary_jolt::subprotocols::router::rows::FetchTable;
 use binary_jolt::zkvm::prover::advice_source::HonestHost;
@@ -241,9 +243,10 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, o: &Opts) -> Valu
     let mut boundaries = 0u64;
     let mut tracer_fault: Option<Fault> = None;
     let mut divergence: Option<Value> = None;
-    // The lockstep run streams its cycles (no cap but n_max): the statistics the honest parameters need are kept.
+    // The lockstep run streams its cycles (no cap but n_max): the statistics the honest parameters need are kept, the
+    // M cycles as pairing records (`run_with_trace`'s, for `pairs::choose`).
     let t_max = 1usize << o.n_max;
-    let (mut m_cycles, mut max_k, mut panic_store) = (0usize, None::<u64>, false);
+    let (mut m_recs, mut streamed, mut max_k, mut panic_store) = (Vec::new(), 0u32, None::<u64>, false);
     let check = Lockstep::new(tracer, m.ram.io_start());
     let lock = stream_to_halt(&mut m, table, &regions_p1, &mut host, panic_k, t_max, |mj, bd| {
         if divergence.is_some() || tracer_fault.is_some() {
@@ -261,7 +264,10 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, o: &Opts) -> Valu
         }
     }, |c| {
         check.record(&c);
-        m_cycles += (c.mop != 0) as usize;
+        if c.mop != 0 {
+            m_recs.push(MRecord { t: streamed, mop: c.mop, rv1: c.rv1, rv2: c.rv2 });
+        }
+        streamed += 1;
         if c.memory_access {
             max_k = max_k.max(Some(c.ramaddr));
             panic_store |= c.store && Some(c.ramaddr) == panic_k;
@@ -273,8 +279,12 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, o: &Opts) -> Valu
     let mut prover = json!({});
     match &lock {
         Ok(r) => {
-            prover = json!({"verdict": "halts", "steps": r.steps, "halt_cycle": r.halt_cycle, "m_cycles": m_cycles,
+            prover = json!({"verdict": "halts", "steps": r.steps, "halt_cycle": r.halt_cycle, "m_cycles": m_recs.len(),
                          "max_window_index": max_k, "L_lo": l_lo, "L_hi": l_hi});
+            // `pairs::choose` counts the MUL/MULHU pairs without matching them; the count must be the matcher's.
+            let (count, matched) = (pairs::count_pairs(&m_recs), pairs::find_pairs(&m_recs).len());
+            assert_eq!(count, matched, "the pair count against the matcher's pairs");
+            prover["pairs"] = json!(count);
         }
         Err(stop) => {
             prover = json!({"verdict": "unsat", "unsat": format!("{:?}", stop.unsat), "pc": format!("{:#x}", stop.pc_a),
@@ -308,14 +318,14 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, o: &Opts) -> Valu
         let outputs: Vec<u8> = (layout.output_start..layout.output_end).map(|a| (m.ram.get((a - io) / 8) >> (8 * (a & 7))) as u8).collect();
         let (w_pan, w_term) = (m.ram.get((layout.panic - io) / 8), m.ram.get((layout.termination - io) / 8));
         let params = (|| -> Result<Value, Refusal> {
-            let n = choose_n(h, m_cycles, ops, o.n_min, o.n_max)?;
+            let n = choose_n(h, m_recs.len(), ops, o.n_min, o.n_max)?;
             let l_ram = choose_l_ram(max_k, l_lo, l_hi)?;
-            let l = binary_jolt::subprotocols::mtable::choose_l(n, ops, m_cycles).expect("choose_n admits the M table");
+            let pairs::Choice { l, lp, .. } = pairs::choose(n, ops, &m_recs);
             let d_u = choose_d_u(fixture.untrusted_advice.len(), s_u)?;
             if (w_pan, w_term) != (panic_store as u64, !panic_store as u64) {
                 return Err(Refusal { row: "S5", why: format!("p = {}: the final panic word is {w_pan:#x} and the termination word {w_term:#x}", panic_store as u8) });
             }
-            Ok(json!({"n": n, "L": l_ram, "l": l, "lp": binary_jolt::subprotocols::mtable::NO_TABLE, "d_u": d_u}))
+            Ok(json!({"n": n, "L": l_ram, "l": l, "lp": lp, "d_u": d_u}))
         })();
         match params {
             Ok(p) => {

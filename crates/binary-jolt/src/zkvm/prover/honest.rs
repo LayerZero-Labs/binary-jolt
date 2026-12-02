@@ -1,5 +1,6 @@
 //! The honest prover's run (J5.7, J2.3): execute to the tracer's halt, pad to T with the stall, and
-//! choose the least admitted n, L, ℓ (ℓ′ = 0 without an M16 matching) and d_U.
+//! choose the least admitted n, L, d_U and the M tables' (ℓ, ℓ′) (`mtable::pairs::choose`: the design C pair table where
+//! it pays, ℓ′ = 0 otherwise).
 
 use super::advice_source::HonestHost;
 use super::exec::{pad_stream, stream_rows, CycleJ, MachineJ, Regions, RunJ, Stop, WindowRam, CODE_BASE};
@@ -11,6 +12,7 @@ use crate::subprotocols::bitz::Profile;
 use crate::zkvm::jolt_eei::layout::Layout;
 use crate::zkvm::jolt_eei::Fixture;
 use crate::subprotocols::mtable;
+use crate::subprotocols::mtable::pairs;
 use crate::subprotocols::router::rows::FetchTable;
 
 /// The parameter set's choices the run does not make (J4.1): the BitZ profile and the backend. Jolt's A mode is 1.
@@ -152,8 +154,9 @@ pub struct HonestJ {
     pub n: usize,
     /// L: the least admitted window holding every access.
     pub l_ram: u32,
-    /// ℓ (the M table; `mtable::NO_TABLE` without M operations) and ℓ′ (`NO_TABLE`: the honest prover takes no pair
-    /// table, which J2.3 admits for every run).
+    /// ℓ (the single M table; `mtable::NO_TABLE` without M operations) and ℓ′ (the pair table of design C,
+    /// `NO_TABLE` without one): `mtable::pairs::choose`'s, which pairs MUL/MULHU on equal operands where that commits
+    /// fewer M bits (J2.3 admits any (ℓ, ℓ′) with a satisfying assignment).
     pub l: usize,
     pub lp: usize,
     /// The declared untrusted length (J7.2).
@@ -202,7 +205,9 @@ impl<'a> Setup<'a> {
 
 /// J5.7's honest trace for a fixture: run the semantics from the entry state to the tracer's halt (the J4x executor
 /// over `table`), then choose the least n holding the run (S1) and pad with the stall to 2^n; choose the least L
-/// holding every access (S2), ℓ from the M cycles, ℓ′ = none, and d_U (S7). The statement's outcome is the device's
+/// holding every access (S2), (ℓ, ℓ′) from the M cycles by the pairing rule (`mtable::pairs::choose`: MUL/MULHU pairs
+/// on equal operands in a pair table of 2^ℓ′ slots where that commits fewer M bits, the other M cycles in the single
+/// table of 2^ℓ rows), and d_U (S7). The statement's outcome is the device's
 /// output bytes and panic flag p (S4, S5).
 ///
 /// `regions(p)` gives J6.3's masks at panic bit p. The run executes under p = 1's: the two mask pairs differ only in
@@ -300,11 +305,14 @@ pub(super) fn run_with_trace<T: FetchTable + ?Sized, R: Regions>(
     let panic_k = Some((layout.panic - io) / 8);
     let refused = |e: Stop| Refusal { row: "S1", why: format!("the run is unsatisfiable at {:#x} (cycle {}): {:?}", e.pc_a, e.cycle, e.unsat) };
     let regions = regions(true);
-    // The run to its halt, with what the choices read of it: its M cycles, the largest window index it accesses, the
-    // device's flag (any store into the panic doubleword, J5.4 N2, whatever the value) and the halting instruction.
-    let (mut m_cycles, mut max_k, mut panic, mut halt_pc, mut streamed) = (0usize, None, false, 0u64, 0usize);
+    // The run to its halt, with what the choices read of it: its M cycles (for the pairing, 24 B each, freed at the end
+    // of the pass), the largest window index it accesses, the device's flag (any store into the panic doubleword, J5.4
+    // N2, whatever the value) and the halting instruction. The stall padding has no M cycle.
+    let (mut m_recs, mut max_k, mut panic, mut halt_pc, mut streamed) = (Vec::new(), None, false, 0u64, 0usize);
     let end = stream_rows(&mut m, table, &regions, &mut host, panic_k, 1usize << n_max, trace, |_, _| {}, |c| {
-        m_cycles += (c.mop != 0) as usize;
+        if c.mop != 0 {
+            m_recs.push(pairs::MRecord { t: streamed as u32, mop: c.mop, rv1: c.rv1, rv2: c.rv2 });
+        }
         if c.memory_access {
             max_k = max_k.max(Some(c.ramaddr));
         }
@@ -314,7 +322,7 @@ pub(super) fn run_with_trace<T: FetchTable + ?Sized, R: Regions>(
         sink(c);
     })
     .map_err(refused)?;
-    let n = choose_n(end.halt_cycle as u64, m_cycles, s.ops, n_min, n_max)?;
+    let n = choose_n(end.halt_cycle as u64, m_recs.len(), s.ops, n_min, n_max)?;
     pad_stream(&mut m, table, &regions, &mut host, halt_pc, end.halt_cycle + 1, 1 << n, |c| {
         streamed += 1;
         sink(c)
@@ -322,7 +330,9 @@ pub(super) fn run_with_trace<T: FetchTable + ?Sized, R: Regions>(
     .map_err(refused)?;
     debug_assert_eq!(streamed, 1 << n, "the sink sees the padded run's 2^n cycles");
     let l_ram = choose_l_ram(max_k, l_lo, l_hi)?;
-    let l = mtable::choose_l(n, s.ops, m_cycles).expect("choose_n admits the M table");
+    // n admits every M cycle in one table; pairs only shrink ℓ (and ℓ′ <= ℓ0 < n).
+    let pairs::Choice { l, lp, .. } = pairs::choose(n, s.ops, &m_recs);
+    drop(m_recs);
     let s_u = layout.untrusted_advice_end - layout.untrusted_advice_start;
     let d_u = choose_d_u(fixture.untrusted_advice.len(), s_u)?;
     let outputs = (layout.output_start..layout.output_end)
@@ -335,5 +345,5 @@ pub(super) fn run_with_trace<T: FetchTable + ?Sized, R: Regions>(
     if (w_pan, w_term) != (panic as u64, !panic as u64) {
         return Err(Refusal { row: "S5", why: format!("p = {}: the final panic word is {w_pan:#x} and the termination word {w_term:#x} (J6.4 needs {} and {})", panic as u8, panic as u8, !panic as u8) });
     }
-    Ok(RunFacts { n, l_ram, l, lp: mtable::NO_TABLE, d_u, outputs, panic, halt_cycle: end.halt_cycle, steps: end.steps })
+    Ok(RunFacts { n, l_ram, l, lp, d_u, outputs, panic, halt_cycle: end.halt_cycle, steps: end.steps })
 }

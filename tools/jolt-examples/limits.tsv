@@ -7,6 +7,7 @@ const	src/zkvm/prover/assemble.rs	EXECUTOR_STACK_BYTES	crate::runtime::workers::
 const	src/zkvm/prover/assemble.rs	HANDOFF	1<<14	impl	P1 step 3: cycles per hand-off from the executor to the witness builder (2 MiB); no protocol meaning
 const	src/zkvm/prover/assemble.rs	IN_FLIGHT	2*BLOCK/HANDOFF	impl	P1 step 3: hand-offs in flight (two blocks' worth, so the executor runs while the builder flushes a block); no protocol meaning
 const	src/zkvm/prover/assemble.rs	RUN	1<<12	impl	P1 step 1: cycles per parallel run of the streamed witness's trace and RAM columns (fill_columns); no protocol meaning
+const	src/zkvm/prover/assemble/pair_tests.rs	MEM_CONF	br#"{"mem_conf": {"max_input_size": 64, "max_output_size": 64, "max_trusted_advice_size": 0,\n    "max_untrusted_advice_size": 0, "stack_size": 4096, "heap_size": 32768}}"#	test	pair_tests.rs: the memory configuration of the generated design C test programs (a test fixture)
 const	src/zkvm/prover/circuit.rs	CONSUMERS	["mosaic_cpu_without_U","mosaic_cpu_with_U","dl_a","dl_c","shout","program_slot","trusted_advice_slot"]	label	J13.3: the claim-manifest consumers (ledger-jolt.json claim_lists keys)
 const	src/zkvm/prover/exec.rs	CODE_BASE	RAM_START	layout	J9.1: code_base = RAM_START (pc_F = pc - code_base)
 const	src/zkvm/prover/exec.rs	PAGE	1<<PAGE_BITS	impl	J4x: the executor's window RAM is paged (4 KiB pages allocated on write); no protocol meaning

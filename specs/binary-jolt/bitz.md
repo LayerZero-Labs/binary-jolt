@@ -378,10 +378,15 @@ Modules: `mtable::pairs` (the table), `mtable::product::{pair_prove, pair_verify
   rows as in rv64m.md M2), PY = rv1, PW = wv and PK = rom3 at the cycle's fetch (the 16-bit `mop` one-hot), each over
   the 2^ℓ′ slots.
 - **The single table** is the M table (with M9′) for every M cycle the pair table does not hold.
-- **Honest prover.** It pairs each MUL with the earliest unmatched MULHU of the same (rv1, rv2) and vice versa
-  (`mtable::pairs::find_pairs`), drops one pair if their number m is odd, picks ℓ′ (the least with
-  2^(ℓ′−1) ≥ m, at least L_MIN; none below 64 pairs or when paired cycles are under half of the M cycles,
-  `choose_lp`), and fills the 2^(ℓ′−1) − m padding rows of each half with copies of pair 0. That number is even.
+- **Honest prover** (`mtable::pairs::choose`). It pairs each MUL with the earliest unmatched MULHU of the same
+  (rv1, rv2) and vice versa, in cycle order (`mtable::pairs::find_pairs`), and drops the pair with the latest MUL if
+  their number m is odd. The choice below needs only m, the sum over the operand keys of min(#MUL, #MULHU) made even
+  (`mtable::pairs::count_pairs`); the pairs are matched only for a run that takes the table. It builds no pair table
+  below 64 pairs or when the paired cycles are under half of the M cycles (4m < count). Otherwise ℓ′ is the least with
+  2^(ℓ′−1) ≥ m, at least L_MIN (and at most n), and ℓ is the single table's for the count − 2m singles (`choose_l`, at
+  least L_MIN). It pairs only when the committed M bits strictly decrease, 32·2^ℓ′ + 416·2^ℓ < 416·2^ℓ0 with ℓ0 the
+  single table's ℓ for all count M cycles; otherwise it proves at (ℓ0, 0). With a pair table it fills the 2^(ℓ′−1) − m
+  padding rows of each half with copies of pair 0. That number is even.
 - **Layout.** At n = 24, ℓ = 8, ℓ′ = 22 (with the RV64IMAC protocol's 232 bits per cycle):
   232·2^24 + 32·2^22 + 416·2^8 + 1024 < 2^32, so n_G = 32 and N = 2^25 (without a pair table, ℓ = 22: n_G = 33,
   N = 2^26). In general 32·2^ℓ′ + 416·2^ℓ < 2^(n+8) − 232·2^n − 1024 keeps n_G = n + 8, and n_G ≤ n + 9 always

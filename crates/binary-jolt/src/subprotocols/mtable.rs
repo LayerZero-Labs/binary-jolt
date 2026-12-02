@@ -7,6 +7,7 @@
 //! chains C1..C4 (with z_R in C1[63] and ov in C2[63]) and the 32 bits of τ. The Router blocks x,
 //! y, w, cc, k are the CPU values at τ(j); the DL blocks are evaluated from the definitions.
 
+pub mod pairs;
 pub mod product;
 pub mod router;
 pub mod row_merge;
