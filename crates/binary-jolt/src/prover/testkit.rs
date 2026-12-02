@@ -144,8 +144,7 @@ pub fn rng(seed: u64) -> TestRng {
     TestRng(seed)
 }
 
-/// J4x's honest part: Jolt programs for the executor and its differential against J2, until J4b1's table builder
-/// lands. A program is a list of 32-bit words at `RAM_START` (the text), as J2's `Rom::jolt` takes it.
+/// Jolt programs for the executor and its differential against J2. A program is a list of 32-bit words at `RAM_START` (the text), as J2's `Rom::jolt` takes it.
 pub mod honest {
     use crate::jolt_eei::layout::{Layout, MemConfig};
     use crate::jolt_eei::machine::Device;
@@ -277,7 +276,7 @@ pub mod honest {
             }
         }
         if auipc {
-            // AUIPC (J9.1, as J4b1's compile::guest): mode IMM when rd != x0, imm = pc_A + sext(imm20 << 12), target 0.
+            // AUIPC (J9.1, as compile::guest): mode IMM when rd != x0, imm = pc_A + sext(imm20 << 12), target 0.
             row.mode = if r.mode == 1 << mode::TARGET { 1 << kmode::IMM } else { 0 };
             row.imm = CODE_BASE.wrapping_add(r.target);
             row.target = 0;
@@ -316,7 +315,7 @@ pub mod honest {
             1 << w_pc
         } else if static_control {
             // A static target sits on the guest slot's row (PC = pc_A): coord(pc_A + offset), the offset in `imm` as
-            // The RV64IMAC protocol's rows carry it (EBREAK: JAL x0, 0, a self-jump; J8.5, J9.2), as J4b1's `instantiate`.
+            // The RV64IMAC protocol's rows carry it (EBREAK: JAL x0, 0, a self-jump; J8.5, J9.2), as `instantiate`.
             coordinate((pc_a - RAM_START).wrapping_add(row.imm), w_pc)
         } else {
             0
@@ -324,14 +323,13 @@ pub mod honest {
         row
     }
 
-    /// J9.2's code table of a text, as the test kit builds it until J4b1's `TableJ::build` (J4h's corpus runner uses it
-    /// on ELFs): `parcels` are the halfwords of [`RAM_START`, text_end) (zero outside the text), `starts` the linear
+    /// J9.2's code table of a text, as the test kit builds it: `parcels` are the halfwords of [`RAM_START`, text_end) (zero outside the text), `starts` the linear
     /// sweep's instruction starts (halfword indices, ascending). With `providers` for the instructions the RV64IMAC protocol's rows do
-    /// not cover (J4d's inlines and 0x5B rows, J4g's traps, CSRs and atomics):
+    /// not cover (inlines and 0x5B rows, traps, CSRs and atomics):
     /// - every guest slot is compiled from the parcel there (`rom::jolt_row`), so a slot inside a 32-bit instruction
     ///   holds that parcel's row, except an inline word there (a phantom, N9: zero row);
     /// - a provider's template is instantiated at every slot holding its instruction (2- or 4-byte site; a slot inside
-    ///   another instruction included, as J4b1's builder): entry at the slot, the other rows in the pool in slot
+    ///   another instruction included, as builder): entry at the slot, the other rows in the pool in slot
     ///   order; a non-live answer is a zero row.
     ///
     /// Errors: two providers claiming a site, a template needing the decoded immediate (`Imm::Operand`), or w_f above
@@ -441,8 +439,8 @@ pub mod honest {
         }
 
         /// Compiles a halfword stream (RV64IMAC with 16- and 32-bit instructions, Jolt's customs) at `RAM_START`
-        /// as J9.2 does, with `providers` for the instructions the RV64IMAC protocol's rows do not cover (J4d's inlines and 0x5B rows,
-        /// J4g's when present):
+        /// as J9.2 does, with `providers` for the instructions the RV64IMAC protocol's rows do not cover (inlines and 0x5B rows,
+        /// when present):
         /// - the instruction starts are the linear sweep's (a parcel with low bits 11 starts a 32-bit instruction;
         ///   a zero halfword is padding, not a start);
         /// - every guest slot is compiled from the parcel there (`rom::jolt_row`), so a slot inside a 32-bit
@@ -508,7 +506,7 @@ pub mod honest {
         }
     }
 
-    /// RV64 encoders and random programs for the Jolt tests (J4x's honest part).
+    /// RV64 encoders and random programs for the Jolt tests (honest part).
     pub mod gen {
         use crate::jolt_eei::layout::MemConfig;
         use crate::protocol::TestRng;

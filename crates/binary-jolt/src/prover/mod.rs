@@ -23,6 +23,7 @@ pub mod slots;
 pub mod stage;
 pub mod table;
 pub mod templates;
+#[cfg(any(test, feature = "testkit"))]
 pub mod testkit;
 pub mod trace;
 pub mod types;
@@ -36,8 +37,6 @@ pub const JOLT_EEI_ID: u8 = 1;
 
 /// The Jolt spec version string (J4.1 item 1).
 pub const SPEC_VERSION: &[u8] = b"magnetar/jolt";
-/// The transcript's session tag (J13.1 item 1).
-pub const SEPARATOR: &[u8] = b"magnetar/jolt/1";
 
 /// `RAM_START` = code_base (J5.3, J9.1).
 pub const RAM_START: u64 = 1 << 31;
@@ -70,11 +69,9 @@ pub mod cells {
     pub const MCAUSE: u8 = 37;
     pub const MTVAL: u8 = 38;
     pub const MSTATUS: u8 = 39;
-    /// Sequence temporaries (Jolt's instruction registers v40..v47); `t0`..`t3` of J8 are 40..43.
+    /// Sequence temporaries (Jolt's instruction registers v40..v47); `t0`..`t3` of J8 are 40..43. Cells 48..127 are
+    /// Jolt's inline registers (`allocate_for_inline`); J12.4's strict-block cells s0..s6 are 120..126.
     pub const TEMP_START: u8 = 40;
-    /// Inline registers (Jolt's `allocate_for_inline`), 48..127; J12.4's strict-block cells s0..s6 are 120..126.
-    pub const INLINE_START: u8 = 48;
-    pub const STRICT_S0: u8 = 120;
 }
 
 /// The transcript bounds of every Jolt prover stage (the M block needs both).

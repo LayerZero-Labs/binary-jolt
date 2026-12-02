@@ -36,7 +36,7 @@ pub fn prove<B: Pcs>(key: &B::ProverKey, pub_: &PublicJ, wit: &WitnessJ, pre: Ve
     prove_owned::<B>(key, pub_, wit, wit.slots.words.clone(), pre)
 }
 
-/// [`prove`] with G moved in (M3): `g` is the trace slot's packed bits (`ProverInputs::take_g`; `wit.slots.words` is not
+/// [`prove`] with G moved in: `g` is the trace slot's packed bits (`ProverInputs::take_g`; `wit.slots.words` is not
 /// read). The proof commits G, runs the frontend and Mosaic on it and hands it to the opening owned, so a backend that
 /// copies it at the opening (Akita's kernel-order attachment) frees it before its batched proof, and one that kept its
 /// own copy at the commit frees it before the opening. The NARG is [`prove`]'s.
@@ -224,7 +224,7 @@ fn trace_carriers(mut words: Vec<u128>, slots: &SlotLayout) -> Result<Vec<u128>>
 }
 
 /// G as the seam commits it, shared with the PIOP, which releases it after Mosaic: the seam reads it by range for the
-/// commitment, the PIOP reads it for Mosaic, and then G alone owns the words and goes to the opening (M3).
+/// commitment, the PIOP reads it for Mosaic, and then G alone owns the words and goes to the opening.
 struct SharedTrace(RwLock<Option<Arc<Vec<u128>>>>, usize);
 
 impl SharedTrace {
@@ -240,7 +240,7 @@ impl SharedTrace {
     }
 }
 
-/// G for the opening, owned (M3): the source's share released, then the proof's unwrapped, so G moves without a copy.
+/// G for the opening, owned: the source's share released, then the proof's unwrapped, so G moves without a copy.
 /// A share still held elsewhere would make it a copy, a memory regression and not a wrong proof: a debug build refuses
 /// it, and a timed run records it (`m3.g_copied`).
 fn owned_g(source: &SharedTrace, g: Arc<Vec<u128>>) -> Vec<u128> {
@@ -379,7 +379,7 @@ mod tests {
     use std::path::PathBuf;
     use std::time::Instant;
 
-    /// Every template provider (J4d's, then J4g's), as key generation uses them.
+    /// Every template provider, as key generation uses them.
     /// The backend's name in the evidence log (its type, without the crate's module path).
     fn name<B: Pcs>() -> String {
         std::any::type_name::<B>().replace("binary_jolt::pcs::", "")
@@ -396,7 +396,7 @@ mod tests {
         (B::prover_key(&params, env).unwrap(), B::verifier_key(&params, env).unwrap())
     }
 
-    /// C_T of `trusted` under `B`: J4m's slot-local precommitment of T's carriers at J10.5's committed size, with its
+    /// C_T of `trusted` under `B`: slot-local precommitment of T's carriers at J10.5's committed size, with its
     /// encoding and the carriers.
     fn commit_trusted<B: Pcs>(config: &MemConfig, trusted: &[u8], env: &KeyEnv) -> (Precommitment<B>, Vec<u8>, Vec<u128>) {
         let t = TrustedAdvice::new(trusted, config.max_trusted_advice_size).unwrap();
@@ -492,7 +492,7 @@ mod tests {
         }
     }
 
-    /// I1-13 on the external guest program `fibonacci` (full mode, the trace slot alone) under `B`: the instance, the trace commitment,
+    /// The end-to-end proof on the external guest program `fibonacci` (full mode, the trace slot alone) under `B`: the instance, the trace commitment,
     /// the Jolt frontend and the opening through J1's seam; the honest NARG verifies with exact EOF. Rejected: a NARG
     /// with a byte more or less, a flipped byte in each part, an opening of a commitment to another trace or at another
     /// point (refused by the prover, or rejected by the verifier), another proof's opening spliced in (always the
@@ -502,7 +502,7 @@ mod tests {
     /// Jolt before admission.
     fn fibonacci_trace_slot<B: Pcs>() {
         let (elf, config, fixture) = corpus_guest("fibonacci");
-        let backend = Backend::of(B::ID).expect("a backend with a Jolt byte");
+        let backend = Backend::of(B::ID);
         let dir = scratch::<B>("trace");
         let env = KeyEnv { scratch: &dir };
         let (parts, h) = parts_from_elf::<B>(&elf, config, &fixture, STANDARD_PROVIDERS).unwrap();
@@ -570,7 +570,7 @@ mod tests {
         refused("another backend byte (prove)", prove::<B>(pk, &other, &witness, Vec::new()).map(|_| ()), "(S9)");
         refused("another backend byte (verify)", verify_unadmitted::<B>(vk, &other, None, &narg), "(S9)");
         refused("kind 1 before admission", super::verify::<B>(vk, &public, None, &narg), "not admitted");
-        // G5 M2: a proof that owns the witness frees the CPU planes and the trace columns after their last stages;
+        // a proof that owns the witness frees the CPU planes and the trace columns after their last stages;
         // the NARG is the same bytes, and the columns and planes are gone afterwards.
         parts.cpu.allow_release();
         let released = prove::<B>(pk, &public, &witness, Vec::new()).unwrap();
@@ -580,7 +580,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// I1-13 with a precommitment, under `B`: `fibonacci` run with 24 bytes of trusted advice it does not read, C_T
+    /// The end-to-end proof with a precommitment, under `B`: `fibonacci` run with 24 bytes of trusted advice it does not read, C_T
     /// committed before the proof (the statement carries its digest), so the layout is [trusted advice, trace]: the
     /// seam absorbs C_T, commits the trace, runs the frontend (the trusted term in RAM's M0 and the per-slot Mosaic)
     /// and opens both slots in layout order. Rejected: a trailing byte, the openings of a proof with another C_T spliced
@@ -711,21 +711,21 @@ mod tests {
         derived_parts_are_the_statements::<crate::pcs::DefaultPcs>();
     }
 
-    /// I1-13 under Akita (multi-slot Akita: one opening per slot; J4m), the trace slot alone.
+    /// The end-to-end proof under Akita (multi-slot Akita: one opening per slot), the trace slot alone.
     #[cfg(feature = "pcs-akita")]
     #[test]
     fn i1_fibonacci_trace_slot_under_akita() {
         fibonacci_trace_slot::<crate::pcs::Akita>();
     }
 
-    /// I1-13 under Akita with a C_T precommitment.
+    /// The end-to-end proof under Akita with a C_T precommitment.
     #[cfg(feature = "pcs-akita")]
     #[test]
     fn i1_fibonacci_with_trusted_advice_under_akita() {
         fibonacci_with_trusted_advice::<crate::pcs::Akita>();
     }
 
-    /// The same under the build's default backend when it is not Akita (plan §2.15 item 17).
+    /// The same under the build's default backend when it is not Akita.
     #[cfg(all(any(feature = "pcs-whir", feature = "pcs-flock"), not(feature = "default-pcs-akita")))]
     #[test]
     fn i1_fibonacci_trace_slot_under_the_default_backend() {

@@ -565,6 +565,7 @@ dependencies = [
  "akita-transcript",
  "akita-types",
  "akita-verifier",
+ "binary-jolt",
  "bincode",
  "common",
  "flock-core",

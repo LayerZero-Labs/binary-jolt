@@ -45,7 +45,7 @@ const HARNESS_LOG_MIN: u32 = 19;
 
 /// The harness backend's Jolt byte (J10.3), which C_T's digest binds.
 fn harness_byte() -> u8 {
-    crate::prover::params::Backend::of(<HarnessPcs as Pcs>::ID).expect("a Jolt backend") as u8
+    crate::prover::params::Backend::of(<HarnessPcs as Pcs>::ID) as u8
 }
 /// The per-slot Mosaic's rounds: loss 2, one grinding bit (J10.4, J13.3).
 const ROUND_GRIND: u32 = 1;

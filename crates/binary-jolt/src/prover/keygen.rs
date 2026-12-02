@@ -1,5 +1,5 @@
 //! Jolt preprocessing (docs/j4-implementation-plan.md §5.1): ELF and `MemoryConfig` → Π (J14.1
-//! checks) → the code table (J4b1) → the program mode → Prog and C_P in committed mode (J4b2, J4m) → the
+//! checks) → the code table → the program mode → Prog and C_P in committed mode (J4b2) → the
 //! [`ProgramKey`].
 
 use super::params::{ElfBytes, ProgramKey, ProgramMode, ProgramRecord, Refusal};
@@ -133,7 +133,7 @@ pub fn program_key(record: &ProgramRecord, providers: &[&dyn TemplateProvider]) 
 
 /// The program key of committed-program mode (J9.3 mode 1; J4.2 items 4, 5): the table (J9.2), Prog (J9.3: the
 /// table's column groups and Img′ of J9.5's block) committed as C_P under backend `B` on the program slot's certified
-/// row (J10.5) through J4m's slot-local precommitment (`env`: `B`'s key environment), and the key with C_P's canonical
+/// row (J10.5) through slot-local precommitment (`env`: `B`'s key environment), and the key with C_P's canonical
 /// encoding and Prog's logical n_P; no image digest. The record must ask for committed mode. Refused, typed, before any
 /// proof: the record's own checks (Π3, Π4, J9.2), a block no admitted window holds (Π4), no row of `B` for n_P
 /// (J14.4), and [`ProgramKey::check`].

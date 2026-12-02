@@ -5,11 +5,11 @@
 //!
 //! Pool tags: `tag::ROUTERS` for the shift and load Routers, `tag::STORE` for the store Router (J13.2 stage 9).
 //!
-//! The frozen stage functions read the columns from the Jolt CPU circuit's roles (J4k: the RV64IMAC protocol's role names, so
-//! `router::Columns::new` applies), the selectors from the code table (`TableJ`, J4b1), and pc_F, ramrv and Inc_ram
-//! from J4x's `TraceJ`; each is a thin wrapper of a core generic over the table and the columns
+//! The stage functions read the columns from the Jolt CPU circuit's roles (the RV64IMAC protocol's role names, so
+//! `router::Columns::new` applies), the selectors from the code table (`TableJ`), and pc_F, ramrv and Inc_ram
+//! from `TraceJ`; each is a thin wrapper of a core generic over the table and the columns
 //! (`router::rows::FetchTable`, `router::RouterColumns`), which the tests run on real Jolt witnesses. Outputs reach
-//! the pool in plan §2.15 interface 18's layout ([`routers_claims`], [`store_claims`]).
+//! the pool ([`routers_claims`], [`store_claims`]).
 
 use crate::protocol::{ProverTr, Result, Segment, VerifierTr};
 use crate::router::rows::{self, FetchTable};
@@ -19,8 +19,8 @@ use crate::prover::types::{tag, Claims, Pool, PublicJ, WitnessJ};
 use crate::prover::{ProverJ, VerifierJ};
 use crate::witness::Planes;
 
-/// Stage 5, prover (the frozen signature): the shift and load Routers on the Jolt trace, columns from the Jolt
-/// CPU circuit's roles (J4k), selectors from the code table.
+/// Stage 5, prover: the shift and load Routers on the Jolt trace, columns from the Jolt
+/// CPU circuit's roles, selectors from the code table.
 pub fn prove_shift_load<P: ProverJ>(tr: &mut P, pub_: &PublicJ, wit: &WitnessJ, pool: &mut Pool) -> Result<()> {
     let cols = Columns::new(&pub_.circuits.cpu);
     prove_shift_load_with(tr, &cols, wit.table, &wit.cpu.trace, &wit.cpu.planes(), pool)
@@ -100,7 +100,7 @@ pub fn verify_store_with<V: VerifierTr + ?Sized, C: RouterColumns + ?Sized>(tr: 
     Ok(())
 }
 
-/// Stage 5's output for the pool (plan §2.15 interface 18), in the RV64IMAC protocol's order: to the virtual pool q_kind, xa, q_ld
+/// Stage 5's output for the pool, in the RV64IMAC protocol's order: to the virtual pool q_kind, xa, q_ld
 /// (DL-B, Shout) and the load Router's ramrv at (ρ1_o ‖ ρ1_t) (`Segment::RamRv`, RAM Twist's input 0); to the address
 /// pool (Trees A) the shift amount, then the load offset.
 pub fn routers_claims(sh: &ShiftOut, ld: &LoadOut) -> Claims {
@@ -111,7 +111,7 @@ pub fn routers_claims(sh: &ShiftOut, ld: &LoadOut) -> Claims {
     }
 }
 
-/// Stage 9's output for the pool (plan §2.15 interface 18): Inc_ram and memory_access (committed, Mosaic); q_st
+/// Stage 9's output for the pool: Inc_ram and memory_access (committed, Mosaic); q_st
 /// (Shout), the store Router's ramrv at (ρ2_o ‖ ρ2_t) (RAM Twist's input 1) and rv2 (the register Twist) to the
 /// virtual pool; the store offset to the address pool.
 pub fn store_claims(st: &StoreOut) -> Claims {

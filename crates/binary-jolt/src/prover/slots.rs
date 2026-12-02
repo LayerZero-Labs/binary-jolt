@@ -56,15 +56,10 @@ impl SlotLayout {
     /// statement's d_U). Each slot's committed size is J10.5's [`committed_log`]. Refused before the transcript when
     /// the parameter set names another backend, or a slot has no certified row of `B` (S9, J10.5).
     pub fn for_program<B: Pcs>(key: &ProgramKey, params: &ProofParams, s: &JoltStatement) -> Result<SlotLayout, Refusal> {
-        if Backend::of(B::ID) != Some(params.backend) {
+        if Backend::of(B::ID) != params.backend {
             let why = format!("the parameter set's backend is {:?}, not {:?}", params.backend, B::ID);
             return Err(Refusal { row: "S9", why });
         }
-        Self::of_backend::<B>(key, params, s)
-    }
-
-    /// The layout under `B`, the backend byte checked by the caller ([`SlotLayout::for_program`]).
-    fn of_backend<B: Pcs>(key: &ProgramKey, params: &ProofParams, s: &JoltStatement) -> Result<SlotLayout, Refusal> {
         let refuse = |row: &'static str, why: String| Refusal { row, why };
         // J7.2, J14.2 S7: d_U is none or 3 <= d_U <= log2 s_U, s_U a power of two (J7.1), refused before the
         // transcript (and before G's layout, which places U at 2^(d_U + 3) bits).
@@ -107,21 +102,6 @@ impl SlotLayout {
     }
 }
 
-pub use crate::pcs::{lifetime_code, role_code};
-
-/// J10.3's geometry digest of a layout under `backend` ([`crate::pcs::layout_geometry`] with its Jolt byte): the
-/// backend byte, the slot count, then per slot its id, role code, lifetime code, committed log carriers (after J10.5's
-/// raise) and the backend's row digest (`rows[i]`, [`slot_row_digest`]).
-pub fn layout_geometry(backend: Backend, layout: &Layout, rows: &[[u8; 32]]) -> [u8; 32] {
-    crate::pcs::layout_geometry(backend as u8, layout, rows)
-}
-
-/// The backend's geometry digest of one slot's certified row (J10.3's per-slot part, [`Pcs::row_digest`]): Akita's
-/// `geometry_identity(log, pin)`, WHIR's `Geometry::identity().geometry`.
-pub fn slot_row_digest<B: Pcs>(spec: &SlotSpec) -> PcsResult<[u8; 32]> {
-    B::row_digest(spec)
-}
-
 /// J10.4's PCS claim of a slot from its Mosaic's (r_S, v_S) over its logical n_S variables, raised to the committed
 /// 2^log_carriers carriers by zero padding: the point is r_S, then zeros for the bit variables S lacks (n_S < 7: the
 /// smallest trusted advice, 64 bits, has 6) and for the carrier variables above its logical size; the value is v_S
@@ -138,62 +118,6 @@ pub fn raised_claim(slot: SlotId, r_s: &[crate::protocol::K], v_s: crate::protoc
     Some(crate::pcs::BitClaim { slot, point, value: v_s })
 }
 
-/// How a parameter set's slots are opened under a backend that has a batched form (J1b's grouped Akita) and a per-slot
-/// form (J4m's Akita, one opening per slot, J10.4).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Opening {
-    /// One batched opening of every slot: the layout's class is certified for the batched backend.
-    Batched,
-    /// One opening per slot, the trace on its singleton row: the fallback for the classes the batched backend refuses.
-    PerSlot,
-}
-
-impl SlotLayout {
-    /// J1b's review M2-2: the layout and opening of a parameter set whose backend has a batched form `G` and a per-slot
-    /// form `S` (J1b's `AkitaGrouped` and J4m's `Akita`, both the Jolt backend byte of `params`). The batched form is
-    /// used when it admits the whole layout (its class certified: `AkitaGrouped` refuses, with a reason, any class
-    /// whose common witness exceeds Akita's 2^32-cell products, i.e. every layout with a 2^32-carrier trace); otherwise
-    /// the per-slot form, each slot on its own certified row. Prover and verifier derive the choice from the same
-    /// parameter set, and the two forms' protocol digests differ, so the statement binds it. Refused when neither
-    /// admits the layout, with both reasons.
-    pub fn kind1_with_fallback<G: Pcs, S: Pcs>(
-        key: &ProgramKey,
-        params: &ProofParams,
-        s: &JoltStatement,
-    ) -> Result<(SlotLayout, Opening), Refusal> {
-        if Backend::of(G::ID) != Backend::of(S::ID) {
-            return Err(Refusal { row: "S9", why: format!("the batched and per-slot forms name {:?} and {:?}", G::ID, S::ID) });
-        }
-        Self::with_fallback_under::<G, S>(key, params, s, |key, params, s, batched| {
-            if batched {
-                SlotLayout::for_program::<G>(key, params, s)
-            } else {
-                SlotLayout::for_program::<S>(key, params, s)
-            }
-        })
-    }
-
-    fn with_fallback_under<G: Pcs, S: Pcs>(
-        key: &ProgramKey,
-        params: &ProofParams,
-        s: &JoltStatement,
-        layout: impl Fn(&ProgramKey, &ProofParams, &JoltStatement, bool) -> Result<SlotLayout, Refusal>,
-    ) -> Result<(SlotLayout, Opening), Refusal> {
-        let admitted = |l: SlotLayout| G::params(&l.pcs).map(|_| l).map_err(|e| Refusal { row: "J14.4", why: e.to_string() });
-        // Only a refusal for want of a certified row (J14.4) falls back; any other row (S9, J7.3, ...) is the parameter
-        // set's, and is returned as it is (review note on M2-2).
-        match layout(key, params, s, true).and_then(admitted) {
-            Ok(l) => Ok((l, Opening::Batched)),
-            Err(refused) if refused.row != "J14.4" => Err(refused),
-            Err(refused) => match layout(key, params, s, false) {
-                Ok(l) => Ok((l, Opening::PerSlot)),
-                Err(also) if also.row != "J14.4" => Err(also),
-                Err(also) => Err(Refusal { row: "J14.4", why: format!("batched: {}; per slot: {}", refused.why, also.why) }),
-            },
-        }
-    }
-}
-
 /// The slots part of [`crate::prover::types::WitnessJ`]: P (G's packed bits) and the precommitted slots' carriers, as
 /// committed (J4m extends it).
 pub struct SlotWitness {
@@ -206,7 +130,7 @@ impl SlotWitness {
     /// The trace slot's bits P for Jolt (I1): G packed in `g`'s order (J10.2,
     /// [`crate::mosaic::pack`]) from the Jolt CPU planes and increments, the M (and pair) tables, and the
     /// untrusted-advice words `u` when the statement declares d_U; the precommitted slots' carriers are their
-    /// committers' (J4b2's Prog, J4c's trusted string), `None` here.
+    /// committers' (Prog, trusted string), `None` here.
     pub fn for_program(
         g: &GLayout,
         circuits: &crate::prover::circuit::CircuitsJ,
@@ -368,7 +292,7 @@ mod tests {
     fn advice_capacities_are_rounded() {
         let mut k = key(ProgramMode::Full, 0, 9, 9);
         k.config.max_untrusted_advice_size = 4;
-        let backend = Backend::of(<crate::pcs::DefaultPcs as Pcs>::ID).unwrap();
+        let backend = Backend::of(<crate::pcs::DefaultPcs as Pcs>::ID);
         let layout = SlotLayout::for_program::<crate::pcs::DefaultPcs>(&k, &params(20, backend), &statement(true, Some(3))).unwrap();
         assert_eq!(layout.n_t, Some(7), "s_T = 16 bytes: 2^7 bits");
         assert!(SlotLayout::for_program::<crate::pcs::DefaultPcs>(&k, &params(20, backend), &statement(false, Some(4))).is_err(), "d_U above log2 s_U = 3");

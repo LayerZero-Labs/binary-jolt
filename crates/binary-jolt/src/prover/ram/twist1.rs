@@ -1,5 +1,5 @@
 //! RAM Twist Jolt (J6.5): the transcript, the verifier and a dense reference prover. The reference
-//! prover defines the bytes; the sparse prover (J6.5's obligations, `crate::twist::ram`, J4a-p) must send the same.
+//! prover defines the bytes; the sparse prover (J6.5's obligations, `crate::twist::ram`) must send the same.
 //!
 //! Inputs, in this order (`Pool::take_exact(Segment::RamRv, &[tag::ROUTERS, tag::STORE])`): ramrv at the load
 //! Router's point (ρ1_o ‖ ρ1_t) and at the store Router's (ρ2_o ‖ ρ2_t); points are (6 word variables, n cycle
@@ -234,7 +234,7 @@ impl Twist1<'_> {
     }
 
     /// Dense reference prover: O(2^(L + n)) memory and time, for tests and as the definition of the bytes. The fast
-    /// prover (`crate::twist::guest_ram`, J4a-p) sends the same bytes; it uses the pub(crate) pieces above
+    /// prover (`crate::twist::guest_ram`) sends the same bytes; it uses the pub(crate) pieces above
     /// ([`parse`], [`knobs`], [`Step1`], [`Twist1::output`], ...), so both take the transcript from here.
     pub fn prove_reference<P: ProverTr + ?Sized>(&self, tr: &mut P, trace: &Trace1, inputs: &[Claim]) -> Result<Claims> {
         let (pts, _) = parse(inputs)?;
@@ -340,7 +340,7 @@ impl Twist1Prove for Reference {
     }
 }
 
-/// The prover the RAM stage uses: J4a-p's fast prover (`crate::twist::guest_ram::Fast`, reviewed),
+/// The prover the RAM stage uses: fast prover (`crate::twist::guest_ram::Fast`, reviewed),
 /// byte-identical to [`Reference`] (`twist1/tests.rs`, `fast_prover_matches_the_reference`). The reference stays the
 /// definition of the bytes and is limited to small shapes (l + n <= 24).
 pub fn stage_prover() -> impl Twist1Prove {

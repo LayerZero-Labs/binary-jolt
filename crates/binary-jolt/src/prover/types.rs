@@ -67,7 +67,7 @@ pub struct Claims {
 }
 
 /// The pool tags of the Jolt stages (J4.0, frozen): the `stage` a stage passes to [`Pool::push`] and the `by` of
-/// J4k's claim manifest (`super::circuit::ClaimId`). One tag per stage call of J13.2, in production order, so a list's
+/// claim manifest (`super::circuit::ClaimId`). One tag per stage call of J13.2, in production order, so a list's
 /// tags never decrease along [`tag::ORDER`].
 pub mod tag {
     /// CPU Spartan (stage 3).
@@ -181,21 +181,21 @@ impl Pool {
 /// Public inputs of the Jolt frontend verifier, one part per owner. Every field is computed by the verifier from its
 /// program key, its parameter set and the statement, never from the proof (J4).
 pub struct PublicJ<'a> {
-    /// The Jolt CPU circuit for (L, w_pc), the M circuit for P, their maps and manifests (J4k).
+    /// The Jolt CPU circuit for (L, w_pc), the M circuit for P, their maps and manifests.
     pub circuits: &'a CircuitsJ,
-    /// The program key, the parameter set and the statement (J4s).
+    /// The program key, the parameter set and the statement.
     pub key: &'a ProgramKey,
     pub params: &'a ProofParams,
     pub statement: &'a JoltStatement,
-    /// The code table: the verifier's own in full-program mode (J9.3 mode 0), `None` in committed mode (J4b1).
+    /// The code table: the verifier's own in full-program mode (J9.3 mode 0), `None` in committed mode.
     pub table: Option<&'a TableJ>,
-    /// The window, masks, output block and input term (J4a).
+    /// The window, masks, output block and input term.
     pub ram: &'a RamPublic,
-    /// The advice regions and the declared d_U (J4c).
+    /// The advice regions and the declared d_U.
     pub advice: &'a AdvicePublic,
-    /// The image term and the program slot's shape (J4b2).
+    /// The image term and the program slot's shape.
     pub program: &'a ProgramPublic,
-    /// The slots, the Jolt G layout and each slot's committed size (J4m).
+    /// The slots, the Jolt G layout and each slot's committed size.
     pub slots: &'a SlotLayout,
 }
 
@@ -208,18 +208,18 @@ pub struct MWitness<'a> {
 
 /// The prover's Jolt witness, one part per owner.
 pub struct WitnessJ<'a> {
-    /// The Jolt z planes and trace columns (J4x).
+    /// The Jolt z planes and trace columns.
     pub cpu: &'a CpuWitness,
-    /// The code table (J4b1).
+    /// The code table.
     pub table: &'a TableJ,
     /// The M and pair tables (J4.0).
     pub m: MWitness<'a>,
-    /// RAM Twist's prover data (J4a).
+    /// RAM Twist's prover data.
     pub ram: &'a RamWitness,
-    /// The advice strings and their polynomials (J4c).
+    /// The advice strings and their polynomials.
     pub advice: &'a AdviceWitness,
-    /// Prog and its prover data (J4b2).
+    /// Prog and its prover data.
     pub program: &'a ProgramWitness,
-    /// G's packed bits and the precommitted slots' bits, as committed (J4m).
+    /// G's packed bits and the precommitted slots' bits, as committed.
     pub slots: &'a SlotWitness,
 }

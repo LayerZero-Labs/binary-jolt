@@ -7,7 +7,7 @@ use crate::protocol::Result;
 use crate::prover::types::{Claims, Pool, PublicJ, WitnessJ};
 use crate::prover::{ProverJ, VerifierJ};
 
-/// The pool tag of this stage's claims (J4 plan §2.15 item 16).
+/// The pool tag of this stage's claims.
 pub const STAGE: &str = crate::prover::types::tag::SPARTAN;
 
 /// CPU Spartan on the Jolt circuit: its Z_b claims in ascending z base (committed blocks to Mosaic, virtual blocks
