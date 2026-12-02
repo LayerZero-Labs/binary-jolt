@@ -46,12 +46,13 @@ Design choices this part applies:
   the A mode (one byte).
 - **BitZ's t rule (C7, C8; [BitZ](bitz.md) M12′).** Every BitZ instance of the M stages takes t = clamp(log₂ bits
   − 13, r₁, 23): the shapes of min(r₁, log₂ bits) up to 2^30 bits, then 2^13 folds up to 2^36 bits, so each
-  instance's part of the proof stays near 150–160 KB up to n = 30. T_MAX = 23, with the single-proof κ₀ = 2^-97.82 at
-  t = 23 for the shapes that reach it: the largest admitted shapes (43 full-set configurations at n = 29 and 88 at
+  instance's part of the proof stays near 150–160 KB up to n = 30. T_MAX = 23. At (t, s) = (23, 13) and (23, 14), the
+  fresh-stream exponents round to −97.82 and −97.81, respectively: the largest admitted shapes (43 full-set configurations at n = 29 and 88 at
   n = 30) with one such instance have a single-proof error of 2^-97.82 at n = 29 and 2^-97.81 at n = 30; a layout with a
   pair table and a large single table runs two, and the worst admitted layout has 2^-97.81 at n = 28 ((ℓ, ℓ′) =
   (27, 28)), 2^-96.82 at n = 29 ((28, 29)) and 2^-96.81 at n = 30 ((29, 30)).
-  T_MAX = 22 would restore each κ₀ ≤ 2^-98.81 (the two-projection worst ≤ 2^-97.81) for about 128 KiB more proof at 2^36 bits and 256 KiB at 2^37; grinding cannot
+  With a cap of 22 the worst deployed-size exponent would round to −98.81 per projection and −97.81 for two, for
+  about 128 KiB more proof at 2^36 bits and 256 KiB at 2^37; grinding cannot
   lower κ₀.
 
 ## C1. EEI: RV64IMAC
@@ -353,7 +354,7 @@ lists (n, ℓ) = (20, 18), (22, 20), (24, 22), RV64I images at n = 22, 24 and bi
 rule keeps BitZ's shape t = min(r₁, ℓ + 8) up to 2^30 bits. From 2^31 bits on, only BitZ's own sites change:
 it moves BitZ's shape in 1,725 full-set configurations of 9 ≤ n ≤ 32 (33 with n ≤ 24: ℓ = 23 or ℓ′ = 24), and in
 1003 admitted configurations of the large traces (25 ≤ n ≤ 30), t = 18 … 23 (`ledger_rv64imac_large.py`).
-At t = 22, κ₀ = 2^-98.81 and 30 grinding bits; 2^-97.82 and 31 bits at t = 23.
+At t = 22, κ₀ = 2^-98.81 and 30 grinding bits; 2^-97.82 and 31 bits at t = 23 (s = 13).
 At n = 30 the pair stage of bignum-mul's shape (ℓ′ = 28, t = 22) sends 9,927 words and its single-proof frontend
 error is 2^-98.81; divrem's table (ℓ = 28, t = 23) sends 10,038 words, error 2^-97.82. `gen-rv64imac-trule.tex` lists both for 25 ≤ n ≤ 32. t = 23 holds from 2^36 bits on, so already at n = 29
 (ℓ = 28 or ℓ′ = 29: 2^-97.82); T_MAX = 23.

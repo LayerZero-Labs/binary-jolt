@@ -133,8 +133,9 @@ word is still checked, as Jolt checks it.
 
 Every run of E_J(Π) on inputs within Π's limits that reaches the tracer's halt on a `halt_ok` instruction (J5.7)
 at a cycle < T = 2^n for an admitted n, with the termination word 1 - p and the panic word p, that stays inside the
-declared window 2^L (J6.1), and whose M operations fit the M table of the parameter set (at most 2^ℓ rows with
-ℓ <= n - 1, so at most T/2 M cycles, the M extension's M4), has a satisfying assignment **for some admitted (ℓ, ℓ′)**: the honest
+declared window 2^L (J6.1), and whose M cycles number at most T/2 (they then fit one table of 2^ℓ0 rows,
+L_MIN <= ℓ0 <= n - 1, the M extension's M4; with a pair table its 2^ℓ′ slots hold the paired M cycles and the single
+table's 2^ℓ rows the others; a run without M cycles has no table, ℓ = 0), has a satisfying assignment **for some admitted (ℓ, ℓ′)**: the honest
 prover takes ℓ′ = 0 (no pair table) whenever BitZ's M16 matching does not exist for the run, for example an image
 that contains MULHU but executes only MUL. In this frontend ℓ = 0 (no M table, no M stage) is admitted for every P,
 an extension of the RV64IMAC protocol's admission, whose M12 keeps ℓ = 0 iff P = 0: the honest prover takes ℓ = 0
@@ -148,7 +149,8 @@ is ordered [general rows | simple rows | padding] (simple: MUL, MULHU, MULW; gen
 divisions), each part in cycle order, with z_R = 0 on the simple rows (which M6 permits: there R = 0 and z_R is a
 one-sided hint), and the honest ℓ_g is max(6, ⌈log2(#general rows)⌉). Every run with a satisfying assignment at
 ℓ_g = ℓ has one at that ℓ_g. The honest pairing rule (bitz.md M16.1) compares the committed M bits with this
-frontend's row cost: the pair table is taken iff 32·2^ℓ′ + 96·2^ℓ < 96·2^ℓ0, the prefix's 320·2^ℓ_g bits being the
+frontend's row cost: the pair table is taken iff pairing is on, P has MUL and MULHU, the pairs p number at least 64 and at
+least a quarter of the M cycles, ℓ′ = max(L_MIN, 1 + ⌈log2 p⌉) ≤ n, and 32·2^ℓ′ + 96·2^ℓ < 96·2^ℓ0, the prefix's 320·2^ℓ_g bits being the
 same with or without pairs (pairs take only MUL and MULHU) and cancelling; M16.1's text keeps the 416-bit row for the
 RV64IMAC protocol.
 
@@ -344,7 +346,8 @@ Tag `magnetar/jolt/parameter-set`; parts, in order:
 
 `digest_framed(magnetar/jolt/program-key, parts)` with **one framed part per field**, in this order (the Π fields of
 J14.1):
-1. one part: the program mode, one byte (B, J9.3: 0 = full, the verifier builds the table; 1 = committed);
+1. one part: the program mode, one byte (B, J9.3: 0 = full, the verifier is given the table key generation builds;
+   1 = committed);
 2. the image:
    - **full mode, one part**: the 32-byte program-image digest `digest_framed(magnetar/jolt/program-image, [bytes,
      text_start, text_end, e_entry, starts])`, one framed part per field: `bytes` the loaded bytes of
@@ -366,10 +369,12 @@ J14.1):
    they change neither this encoding nor the KATs below);
 4. one part: n_max(Π), one byte;
 5. five parts (B, J9.3): w_f, J_G, R_pool and n_P (u64 LE each; n_P = 0 in full mode, which has no program slot),
-   then the operation set P (u16 LE: bit o set iff some row of the table has `mop` bit o, the M extension's M15), which prover and
-   verifier recompute from Π in full mode and take from the key in committed mode (Premise K, J9.3: the verifier has
-   no table there; the image's real P selects the M circuit of J4.1 item 6 and stays bound in the key, while ℓ, from the
-   parameter set, selects whether the M stages run, J2.3).
+   then the operation set P (u16 LE: bit o set iff some row of the table has `mop` bit o, the M extension's M15), which
+   key generation computes from the table it builds from Π and the verifier takes from the key in both modes (J9.3: in
+   full mode `check_derived` compares the given table's cached header, P included, and its row count with the key's,
+   and that the table is key generation's from Π is the obligation of the party that runs or trusts key generation; in
+   committed mode the verifier has no table, Premise K). The image's real P selects the M circuit of J4.1 item 6 and
+   stays bound in the key, while ℓ, from the parameter set, selects whether the M stages run (J2.3).
 
 So a full-mode key has 1 + 1 + 7 + 1 + 5 = 15 parts and a committed-mode key 1 + 4 + 7 + 1 + 5 = 18. The mode byte
 comes first, and every part is length-framed, so the encoding is injective over both modes. **Known-answer values**
@@ -418,13 +423,18 @@ test obligation (J16).
 
 ### J4.4 Normative data and spec-version constants
 
-**Normative data.** For every count the census checks (claim lists and their order, z bases,
+**Normative data.** For every count the ledger and the census use (claim lists and their order, z bases,
 block widths, Mosaic's list, the sites and runs, the packed F128 row count of J9.1), the normative sources are the
 generated **Jolt block manifest** (the instance's `layout.json` and claim manifest, J4.1 item 6),
 `docs/security/artifacts/ledger-jolt.json` and `docs/security/artifacts/ledger-jolt-census.json` (the per-case
-site and claim-list data, J13.3); `crates/binary-jolt/tests/fs_census_jolt.rs` checks the implemented verifier against them,
-site by site, recording it on honest proofs of the census cases J13.3 lists (J16), among them the full set without an
-M table (ℓ = 0, a run without M cycles, J2.3) at n ∈ {17, 20}. The prose of J9.1 and J13.3 is
+site and claim-list data, J13.3). `crates/binary-jolt/tests/fs_census_jolt.rs` records the implemented frontend verifier
+on honest frontend proofs (placeholder slot commitments, `prover::testkit::census`) of every census case with n ≥ 17
+(J16), among them the full set without an M table (ℓ = 0, a run
+without M cycles, J2.3) at n ∈ {17, 20}, and compares its draws, per transcript instance and in order, with the case's
+sites: element counts, challenge sets, grind bits, absorb boundaries, the words received before each sumcheck round
+(exactly from a site's second round on, at least the round's width on its first) and the instance. Losses, the runs' values, stage and role names and the claim lists are checked on the data only, the claim
+lists also against the claim manifest the verifier is built with; J13.3 ("What the live census compares") says exactly
+what each check covers. The prose of J9.1 and J13.3 is
 commentary on that data and must agree with it; a disagreement is a spec defect to fix in the prose.
 
 **Jolt CPU circuit details** (J9.1 states the same):

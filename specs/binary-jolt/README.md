@@ -35,7 +35,7 @@ The prover accepts Jolt guest ELFs. The [guest protocol](jolt.md) defines their 
 
 ## 1. Security target and scope
 
-- **Fiat–Shamir.** In the classical random-oracle model, every challenge role has a per-query rate of at most 2^-128. Equivalently, for interactive loss L over challenge set C with b grinding bits, L/(|C|·2^b) ≤ 2^-128. The query ledger is typed, first-touch, includes sites the verifier completes, and counts every grinding and retry probe in Q.
+- **Fiat–Shamir.** In the classical random-oracle model, every challenge role has a per-query rate of at most 2^-128: every squeeze run has per-query rate at most 2^-128 with the shipped grinding. For a BitZ projection this rate holds on every fixed good prime stream. The unconditional bound adds ε_q < 2^-151 once across all projections, slots and replays ([BitZ](bitz.md) M9′ step 3). Equivalently, for interactive loss L over challenge set C with b grinding bits, L/(|C|·2^b) ≤ 2^-128. The query ledger is typed, first-touch, includes sites the verifier completes, and counts every grinding and retry probe in Q.
 - **SIS (Akita only).** Every induced Module-SIS instance has at least 169 modeled quantum bits (Quantum169BitADPS16) at its malicious, verifier-enforced radius. This is a separate estimator assumption per instance; the estimator treats the ring as unstructured (the structured-ring caveat is in the security report). **Scope of the Akita+LaBinius claims:** per-query Fiat–Shamir at most 2^-128 with grinding and every SIS instance at least 169 modeled quantum bits; the PCS's binary-root composition proved, reviewed only by AI agents, for commitments of up to 2^26 carriers, and its composition with the frontend (`thm:pcs`) at N = 2^(n+1) for 17 ≤ n ≤ 24 (up to 2^25 carriers); larger admitted layouts (2^26 composed, the rows 2^27 … 2^32) in draft for review; no end-to-end bound; upstream Akita makes no security claim for this route.
 - **No end-to-end concrete claim.** No end-to-end concrete 128-bit theorem pricing the extractor's reduction loss is claimed. There is no aggregate-interactive target. The single-proof interactive error is computed in [fiat-shamir.md](fiat-shamir.md) and recomputed in the security report.
 - **One proof copy.**
@@ -53,15 +53,18 @@ The prover accepts Jolt guest ELFs. The [guest protocol](jolt.md) defines their 
     extraction in detail: the queries of whoever produced a precommitment are in the log, and the hash bad event (a
     collision, or a first evaluation hitting a digest or root fixed before it without a logged preimage) is charged
     once over the trees' life, at most 3(Q_h + V)²/2^256 + H·T/2^256.
-  - *Proved.* Every Fiat–Shamir squeeze run is at most 2^-128 per random-oracle query, with grinding counted: the frontend
+  - *Proved.* Every Fiat–Shamir squeeze run is at most 2^-128 per random-oracle query, with grinding counted (a BitZ
+    projection seed's on every fixed good prime stream, [BitZ](bitz.md) M9′): the frontend
     (worst exactly 2^-128) and every WHIR opening on the certified rows 2^15 … 2^32 (worst 2^-129.08). So a prover making
     Q_A queries (every probe and retry included), against a verifier completing R, succeeds through a challenge with
-    probability at most (Q_A + R)·2^-128, plus the Merkle and digest terms.
+    probability at most (Q_A + R)·2^-128, plus the Merkle and digest terms and, with an M table, the fork/join term
+    κ_bind ≤ 3(Q_A + R)²/2^512 ([J13.1](jolt/J13-fs.md)), charged once (0 without an M lane). Every frontend using a
+    BitZ projection also incurs the prime stream's ε_q < 2^-151, charged once ([BitZ](bitz.md) M9′).
   - *Reported (union bound, not gated).* The single-proof interactive error under WHIR is 2^-110.10 (rate 1/4) /
     2^-110.57 (the per-role set) / 2^-111.18 (rate 1/16) at (w_f, L, n_P, n_T) = (21, 24, 29, 22), n = 24, without M
-    operations, 2^-103.74 at (n, ℓ, L) = (24, 17, 23) with M operations, and about 2^-96.81 for the worst admitted
-    layout ((n, ℓ, ℓ′) = (30, 29, 30): two BitZ projections, each κ₀ = 2^-97.82; 2^-97.81 with one), under each of the
-    three.
+    operations, 2^-103.74 at (n, ℓ, L) = (24, 17, 23) with M operations, and about 2^-96.81 for point 1's largest
+    fixture ((n, ℓ, ℓ′) = (30, 29, 30), ℓ′ ∈ {0, 30} chosen by Akita's error: two BitZ projections at 2^37 bits, each κ₀ = 2^-97.81 (t = 23, s = 14); a layout with one has 2^-97.81 in all), under each of the
+    three. These are fresh-stream figures (κ₀; on a good prime stream (9/8)·κ₀, [BitZ](bitz.md) M9′).
   - *Not claimed.* End-to-end concrete soundness or knowledge soundness, an aggregate 2^-128, QROM or **any post-quantum
     claim under WHIR or flock** (about 2^64 generic quantum work per site), zero knowledge, recursion, production
     admission.
@@ -754,11 +757,11 @@ Every prover message is then absorbed in order.
 
 **Challenges.** A site draws its m challenges as one jolt-transcript `challenge_vector(m)`; a sumcheck round challenge is m = 1, and a site with m = 0 (a merge group of one claim, κ_0) draws nothing. The sites and their order are the ones of sections 5 and 7, in the stage order of 5.9.
 
-**Proof bytes** are the exact NARG string of the transcript:
+**Proof bytes** are the exact NARG string of the transcript (under [Jolt compatibility](jolt.md) with an M table, the proof is `u64 LE len(L) ‖ L ‖ N`: the M lane's NARG string L and the main one N, each read to exact EOF and encoded as below; which messages each string holds and how many rounds each layer has are [J13.2](jolt/J13-fs.md)'s (DL-M1 and DL-M2 have ℓ rounds, and the PCS proof is in N), J13.1 item 3a):
 - K elements are 16 bytes LE in raw polynomial-coefficient order;
 - round messages follow 5.0;
 - the Z_b values come in ascending base order, one per block;
-- product-tree groups run in the order of 5.9; inside a group, each layer's round messages are followed by the child pairs tree by tree (left then right), and after layer 1 the leaf values ã_t(ρ″) follow tree by tree, in increasing t;
+- product-tree groups run in the order of 5.9; inside a group, each layer's round messages are followed by the child pairs tree by tree (left then right), and after layer 1 the leaf values ã_t(ρ″) follow tree by tree, in increasing t (under Jolt compatibility, Trees A's two RAM trees, on the same ordered bit columns, send one list of L leaf values, [J13.3](jolt/J13-fs.md));
 - tree merges: per merged group, n round messages (c0, c2), then R̃A_ρ(r*);
 - broadcast layers: n round messages (c0, c2, c3), then the source values ζ_c in ascending z; the κ sites follow and add only their grinding nonces;
 - bitwise layer: 6 + n round messages (c0, c2, c3), then x̃a(ρ″, r′) and b̃(ρ″, r′);

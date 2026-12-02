@@ -24,9 +24,13 @@ product relation of Definition~\ref{def:rapp-m}.
 Fix the extracted $G$. The bit matrix of M9$'$ is $(a,b,lo,hi)$ of the canonical completion
 (Definition~\ref{def:completion}, extended in Section~\ref{sec:mext-rapp}). It is bit-valued, and it is a function of
 $G$ and the public statement only. In particular it is fixed before every challenge of M9$'$, including Round~1's
-seed, which is BitZ's premise for $\kappa_0$ (proof of Theorem~4.7: the bits are fixed before $q'$ is sampled).
-The canonical completion contains no prover message sent after $G$'s commitment, so $\kappa_0$ rests on the same
-premise as every Schwartz--Zippel term of the frontend and adds no assumption.
+seed, which is BitZ's premise (proof of Theorem~4.7: the bits are fixed before $q'$ is sampled).
+Binding fixes the bit matrix, and absorption of $\mu'$ fixes the discrepancy before the seed draw. For projection $j$,
+the fresh-stream estimate $\kappa_{0,j}$ applies when $D_j$ is independent of its prime stream. On every fixed good
+public stream the estimate is $\frac98\kappa_{0,j}$ for every $D_j$, including one chosen using an earlier projection
+(Lemma~\ref{lem:bz-round1}). The canonical completion contains no prover message sent after $G$'s commitment, so the
+bit matrix rests on the same premise as every Schwartz--Zippel term of the frontend; the projection's estimate adds
+only the prime stream's random-oracle premise of Lemma~\ref{lem:bz-round1}.
 \end{lemma}
 \begin{proof}
 The words are $\F_2$ polynomials in committed bits and Router columns (M5), and the Router columns are CPU columns at
@@ -84,31 +88,44 @@ $2^{128}-1$, all nine prime factors checked).
 Suppose the linear claim is false. Then, outside the events below, BitZ's output claim
 $\widetilde{bits}(\beta\Vert\alpha_c)=b_v$ is false:
 \begin{enumerate}[label=(\roman*),leftmargin=*]
-\item \emph{Projection.} $q'$ is drawn from the seed among the primes of $[2^a,2^{128-t})$. A wrong
+\item \emph{Projection.} $q'$ is drawn from the seed among the set $P$ of primes in $[2^a,2^{128-t})$. Let
+  $L(a,128-t)\le|P|$ be the Dusart lower bound that \path{bitz::prime::round1_params} uses, and put
+  $k=\lfloor\log_2N/a\rfloor$. For a nonzero discrepancy $D$ chosen independently of the prime stream, a wrong
   $\mu'\in\Z$, even one that is right modulo $p$, survives with probability at most
-  $\kappa_0=\lfloor\log_2N/a\rfloor/|P|+2^{-148}$, where:
+  $\kappa_0:=k/L(a,128-t)+2^{-148}$, where:
   \begin{itemize}[leftmargin=*]
   \item $N=2^{1+(t+s)+256}\ge2\cdot2^{t+s}(p-1)^2$;
-  \item $|P|$ is bounded from below by Dusart's bounds;
   \item $a$ is chosen to minimise $\kappa_0$ (BitZ Lemma~4.3; \path{bitz::prime::round1_params});
   \item $2^{-148}=2^{12}\cdot4^{-80}$ bounds the probability that Miller--Rabin accepts a composite $q'$ anywhere in
-    the search ($2^{12}$ candidates, 80 rounds each).
+    the search. For an odd composite candidate $n$, at most $(n-1)/4$ bases in $1,\ldots,n-1$ are strong liars.
+    Excluding the two trivial liars $1,n-1$ leaves a fraction at most $1/4-3/[2(n-3)]$. Reduction of a uniform
+    256-bit draw modulo $n-3$ adds at most $(n-3)/2^{256}$ to this probability. Since $n<2^{120}$, each round still
+    passes with probability at most $1/4$. Thus 80 independent rounds and at most $2^{12}$ candidates give
+    $2^{-148}$.
   \end{itemize}
   The candidates are fresh uniform odd numbers in $[2^a,2^{128-t})$ from a SHA3-256 counter stream of the seed.
   $q'$ is uniform over $P$ only if that stream is modelled as a random oracle, a second one besides the transcript
   sponge (classical XOF-ROM for both). A search that finds no prime in $2^{12}$ candidates (probability below
   $2^{-140}$) makes the prover fail; it affects completeness only.
-  \emph{Seeds already expanded.} The stream is a function of the 128-bit seed alone (domain, seed, counter), so an
-  adversary that queried it for $h$ seeds before knows their primes. $\mu'$ is absorbed before the seed, so the
-  difference $D\ne0$ is fixed when the seed is drawn, and a known seed helps only if its prime divides $D$. $D$ has at
-  most $k=\lfloor\log_2N/a\rfloor$ prime factors $\ge2^a$ ($k\le2$ at every admitted shape), and each prime is the
-  $q'$ of at most $M$ of the $h$ seeds, where $M$ is the maximum load of $h$ uniform balls in $|P|$ bins ($M\le8$
-  except with probability below $h^8/|P|^7<2^{-51}$ for $h\le2^{80}$, since $|P|\ge2^{98.8}$ at every admitted shape).
-  A drawn seed is uniform and independent of the earlier queries, so per query the event costs at most
-  $kM\cdot2^{-128}\le2^{-124}$ beyond $\kappa_0$; with the seed's grinding it is below $2^{-148}$, inside the smallest margin of the gate over the
-  admitted shapes (the least $b$ with $\kappa_0 2^{-b}\le2^{-128}$ leaves at least 0.63 bits), so neither the grinding
-  nor the reported $\kappa_0$ changes.
-  At $t=17$, $(a,b)=(96,111)$ and $\kappa_0=2^{-103.75}$; at $t=16$ ($\ell=8$),
+  \emph{The stream fixed.} The stream is a function of the 128-bit seed alone (domain, seed, counter), and $\mu'$ is
+  absorbed before the seed, so the difference $D\ne0$ is fixed when the seed is drawn, though it may depend on the
+  stream; it has at most $k$ prime factors $\ge2^a$ ($k\le2$ at every admitted shape). For a
+  fixed $D$, the number $X_D$ of seeds whose search returns a prime divisor of $D$ or accepts a composite is binomial
+  (distinct seeds query disjoint inputs) with mean at most $2^{128}\kappa_0$ ($2^{128}\kappa_0\ge42081$ at every shape). A
+  multiplicative Chernoff bound with a union over the at most $2^{296}$ values of $|D|$ and over the shapes
+  ($8\le t\le23$, $t+s\le39$) gives $X_D\le\frac98\,2^{128}\kappa_0$ for every shape and every $D\ne0$ at once, except
+  with probability $\varepsilon_q<2^{-151}$ over the stream. On such a good stream, whatever $D$, the seeds on which a
+  wrong $\mu'$ survives have measure at most $\kappa_0^*=\frac98\kappa_0$. This is the seed's bad set in (B2) of
+  Theorem~\ref{thm:block} with the stream fixed (the set depends on it), and $\varepsilon_q$ is charged once
+  (eq.~\eqref{eq:typed}). The seed's grinding covers $\kappa_0^*$ at every shape, with at least 0.469 bits to spare
+  (at $t=8$: 16 bits, $\frac98\cdot42082<2^{16}$), so neither the grinding nor the reported $\kappa_0$ changes.
+  \emph{A fresh stream.} For a $D$ chosen independently of the stream, $\kappa_0$ bounds the survival probability; the
+  reported interactive figures are these fresh-stream figures. Averaged over the stream, a prover that queried it for
+  $h$ seeds before the draw gains at most $k\,\E[M]/2^{128}$ beyond $\kappa_0$, where $M$ is the maximum load of $h$
+  uniform balls in $|P|$ bins: $\Pr[M\ge8]\le h^8/(8!\,|P|^7)<2^{-66}$ and $\E[M]<8$ for $h\le2^{80}$
+  ($|P|\ge L(a,128-t)\ge2^{98.8}$ at every admitted shape), so at most $2^{-124}$ per projection, below the precision of every
+  reported figure.
+  At $(t,s)=(17,13)$, $(a,b)=(96,111)$ and $\kappa_0=2^{-103.75}$; at $t=16$ ($\ell=8$),
   $2^{-104.74}$.
 \item \emph{Exponent step.} There is no error. The verifier range-checks every fold to $[0,(q'-1)2^t]$, and
   $(q'-1)2^t<2^{128}-1=\mathrm{ord}(g)$, so the exponent equality is one over $\Z$ (BitZ eq.~(45)).
@@ -138,11 +155,13 @@ Fix the extracted table and its completion. Suppose some M row violates $AB=LO+2
 events:
 \begin{itemize}[leftmargin=*]
 \item the $\F_p$ losses $(\ell+1)+3\ell+1$;
-\item $\kappa_0$;
+\item the Round~1 projection: $\kappa_0$ when the discrepancy is independent of the prime stream; on every fixed good
+  prime stream (outside $\varepsilon_q$) $\kappa_0^*=\frac98\kappa_0$ for every discrepancy, including one chosen
+  using an earlier projection (Lemma~\ref{lem:bz-round1});
 \item the $\K$ losses $s+3\bigl(t(t-1)/2+ts\bigr)+t+2t$.
 \end{itemize}
-Every site of M9$'$ is preceded by a prover message or a grinding nonce, so each is its own squeeze run. With its
-grinding, each run has per-query rate at most $2^{-128}$.
+Every site of M9$'$ is preceded by a prover message or a grinding nonce, so each is its own squeeze run. On every
+fixed good prime stream, each run with its shipped grinding has per-query rate at most $2^{-128}$.
 \end{proposition}
 \begin{proof}
 Chain Lemmas~\ref{lem:bz-exact}, \ref{lem:bz-fpcheck}, the combination, \ref{lem:bz-round1} and \ref{lem:bz-split}.
@@ -151,7 +170,10 @@ Per query, the sites price as follows:
 \begin{itemize}[leftmargin=*]
 \item An $\F_p$ site of loss $L$ grinds the least $b$ with $p\,2^b\ge L\,2^{128}$. This is one bit more than over $\K$
   exactly when $L$ is a power of two: $\rho$ grinds 1 bit, and $\beta_1\Vert\tau$ at $\ell=15$ grinds 5.
-\item The seed grinds $\lceil128+\log_2\kappa_0\rceil$ bits (25 at $t=17$).
+\item The seed grinds $\lceil128+\log_2\kappa_0\rceil$ bits (25 at $t=17$). The ledger's exported seed rates are the
+  fresh-stream figures $2^{-b}\kappa_0$; on a fixed good prime stream the first-touch weight is $\frac98$ of that,
+  $2^{-b}\kappa_0^*$, still at most $2^{-128}$ at every shape, the tightest $(t,s)=(8,8)$ at $2^{-128.469}$ (the
+  ledger asserts $9L\le8\cdot2^b$ for $L=\lceil2^{128}\kappa_0\rceil$; Lemma~\ref{lem:bz-round1}).
 \item The $\K$ sites follow BitZ's ledger: $\lceil\log_2s\rceil$ for $\zeta$, 2 bits per GKR round, 1 bit per
   post-GKR round, and 0 for $\beta$.
 \end{itemize}
@@ -183,16 +205,19 @@ Round~1 only, so a profile with Method~2 is a parameter error (A, open question~
 \subsection{The frontend error with BitZ}
 
 In Theorem~\ref{thm:frontend-m} the product stage is M9$'$ (Proposition~\ref{prop:bz-m9}), and the interactive error
-is $\kappa_0+\Sigma L/2^{128}$, with $\Sigma L$ taken without $\kappa_0$. M9$'$'s own loss is $4\ell+2$ over $\F_p$
-and $\Lambda(t,s)=s+3\bigl(t(t-1)/2+ts\bigr)+3t$ over $\K$ (Proposition~\ref{prop:bz-m9}); an operation set without a
-division has $\Sigma L-4$, and $P=0$ has no product stage. The closed forms per protocol are in
+is at most $\kappa_0+L_{\K}/2^{128}+L_{\F_p}/p$ for a fresh prime stream (Lemma~\ref{lem:bz-round1}; averaged over
+the stream, seeds expanded before the draw add at most $2^{-124}$ per projection for $h\le2^{80}$, and on a good stream
+$\frac98\kappa_0$ replaces $\kappa_0$ for any $h$, with $\varepsilon_q$ charged once), reported as $\kappa_0+\Sigma L/2^{128}$ with
+$\Sigma L=L_{\K}+L_{\F_p}$ taken without $\kappa_0$. M9$'$'s own loss is $4\ell+2$ over $\F_p$
+and $\Lambda(t,s)=s+3\bigl(t(t-1)/2+ts\bigr)+3t$ over $\K$ (Proposition~\ref{prop:bz-m9}); with an M table an operation set without a
+division has $\Sigma L-4$, and without one ($P=0$, and in Jolt $\ell=0$ for every $P$) there is no product stage. The closed forms per protocol are in
 Sections~\ref{sec:rv64imac} and~\ref{sec:kind1}.
 
 Every site of M9$'$ is its own squeeze run, and without a pair table DL-M1's $\gamma$ follows M9$'$'s word values
 and is fresh.
 
 With M operations the single-copy frontend error is dominated by the Round~1 projection $\kappa_0$ ($2^{-103.75}$ at
-$t=17$, $2^{-97.82}$ at $t=23$):
+$t=17$; at $(t,s)=(23,13)$ and $(23,14)$, the fresh-stream exponents round to $-97.82$ and $-97.81$, respectively):
 \begin{itemize}[leftmargin=*]
 \item it is reported, not gated;
 \item the gate (every squeeze run at $\le2^{-128}$ per query, grinding counted) holds;
@@ -212,7 +237,8 @@ $2^{39}$ bits).
 
 Design C moves MUL/MULHU pairs on equal operands out of the M table into a pair table of $2^{\ell'}$ slots: slot
 $j<2^{\ell'-1}$ points at pair row $j$'s MUL cycle $\tau'(j)$, slot $j+2^{\ell'-1}$ at its MULHU. Only $\tau'$ is
-committed (component P.T, 32 bits per slot); the blocks PX, PY, PW, PK are the M Router's sources ($\mathrm{rv}_2$,
+committed (component P.T, 32 bits per slot, of which the pair table's tree reads bits $0,\dots,n-1$; bits
+$n,\dots,31$ are read by nothing, and an extractor takes $\tau'$ mod $2^n$, A~M16.1); the blocks PX, PY, PW, PK are the M Router's sources ($\mathrm{rv}_2$,
 $\mathrm{rv}_1$, $\mathrm{wv}$, rom3) read at $\tau'$. The single table is the M table of Section~\ref{sec:mext},
 for every other M cycle. Without a pair table ($\ell'=0$) the proof is that of M9$'$ unchanged.
 
@@ -357,8 +383,8 @@ $2^{-97.81}$ at $n=28$ ($(\ell,\ell')=(27,28)$, $t=22$ twice), $2^{-96.82}$ at $
 $2^{-96.81}$ at $n=30$ ($(29,30)$, $t=23$, $s=14$, twice). $t=23$ is reached by 43 configurations at $n=29$
 ($\ell=28$ or $\ell'=29$; one with both) and 88 at $n=30$ (four with both); with one projection at $t=23$ the error is
 $2^{-97.82}$ and $2^{-97.81}$: $t=23$ holds from $2^{36}$ bits on, so from $n=29$. These single-copy figures are reported, not gated; the protocol keeps
-$T_{\max}=23$ (Section~\ref{sec:rv64imac}). $T_{\max}=22$ would restore $\kappa_0\le2^{-98.81}$ per projection
-($\le2^{-97.81}$ with two) for about 128\,KiB of proof at
+$T_{\max}=23$ (Section~\ref{sec:rv64imac}). With a cap of 22 the worst deployed-size exponent would round to $-98.81$
+per projection and $-97.81$ for two, for about 128\,KiB of proof at
 $2^{36}$ bits and 256\,KiB at $2^{37}$; grinding cannot, since it lowers only the per-query rate.
 
 \paragraph{Coverage of the evidence.} No prove/verify run exists at $2^{31}$ or $2^{32}$ carriers, in binary-jolt or in
@@ -419,8 +445,9 @@ figures, not the probe records it is built from, which only its regeneration (by
 \begin{enumerate}[leftmargin=*]
 \item The census of the implementation against the ledger. Its test (\path{tests/fs_census_rv64imac.rs}, defaults and
   \texttt{FS\_CENSUS\_NL}) was removed with the raw RV64IMAC proof path; for guest ELFs, \path{tests/fs_census_jolt.rs}
-  records the implemented frontend verifier, the M block's sites included, site by site against the Jolt census on
-  honest proofs of every census case with $n\ge17$ (J13.3, J16); the $n=12$ cases are checked on the data alone.
+  records the implemented frontend verifier, the M block's sites included, draw by draw against the Jolt census on
+  honest frontend proofs of every census case with $n\ge17$ (J13.3, J16); the $n=12$ cases are checked on the data
+  alone, and J13.3 states what is compared live and what is data only.
 \item The rv64m suite with \texttt{BINARY\_JOLT\_REQUIRE\_ACT=1} (\path{tests/rv64m.rs}, removed with the raw
   RV64IMAC proof path), and the product-stage forgeries of A~M14$'$.
 \item Design C (A~M16): the pair-table forgeries of A~M16.7 and the census with pairs; $\ell'$ is part of the

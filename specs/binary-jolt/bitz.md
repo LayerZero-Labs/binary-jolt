@@ -34,15 +34,17 @@ extracted table it is a bit column.
 
 The completion is a function of G and of the public statement. It contains no prover message sent after G's
 commitment: the Router columns are functions of the committed τ and of the CPU completion, itself a function of
-the committed trace. So κ₀ rests on the same premise as every Schwartz–Zippel term of the frontend and adds no
-assumption. G's commitment is absorbed before the frontend's first challenge (README 5.9), so the matrix is fixed
+the committed trace. So the bit matrix rests on the same premise as every Schwartz–Zippel term of the frontend.
+G's commitment is absorbed before the frontend's first challenge (README 5.9), so the matrix is fixed
 before every challenge of this stage:
 - β ‖ τ,
 - ρ,
 - the Round 1 seed that fixes q′.
 
-BitZ's κ₀ argument needs exactly this (Theorem 4.7: the bits are fixed before q′ is sampled). No commitment is
-added for it. The stage's word claims are then discharged against the definitions by DL-M2 and DL-M1.
+Binding fixes the bit matrix, and absorption of µ′ fixes the discrepancy before the seed draw (Theorem 4.7: the bits
+are fixed before q′ is sampled). For projection j, the fresh-stream estimate κ₀,j applies when D_j is independent of
+its prime stream. On every fixed good public stream the estimate is (9/8)·κ₀,j for every D_j, including one chosen
+using an earlier projection (M9′ step 3). No commitment is added for it. The stage's word claims are then discharged against the definitions by DL-M2 and DL-M1.
 
 **Protocol.** Both parties run these steps on the frontend transcript, after M-Spartan's last message (its Z_b
 values).
@@ -114,24 +116,38 @@ The events are listed in transcript order:
    - **Output.** Six linear claims on the bits over F_p (in_k~(r) = v_k).
 2. **Combination ρ.** Loss 1: Σ_k ρ_k·(v_k − in_k~(r)) vanishes for a wrong v_k with probability ≤ 1/p.
 3. **BitZ Round 1** (BitZ Theorem 4.7, Lemma 4.3).
-   - **Projection.** A wrong claim has µ′ ≠ Σ u1·u2·bits over Z. This includes µ′ chosen to be correct mod p. It
-     survives the projection to q′ with probability at most κ₀ = ⌊log₂ N/a⌋/|P| + 2^-148, where:
+   - **Projection.** A wrong claim has µ′ ≠ Σ u1·u2·bits over Z. This includes µ′ chosen to be correct mod p. For a
+     discrepancy D chosen independently of the prime stream it survives the projection to q′ with probability at
+     most κ₀ = ⌊log₂ N/a⌋/L(a, 128 − t) + 2^-148, where:
      - N = 2^(1 + (t+s) + 256) bounds 2ℓ(p − 1)²;
-     - P is the set of primes in [2^a, 2^(128−t)), with |P| bounded from below (Dusart);
+     - P is the set of primes in [2^a, 2^(128−t)), and L(a, 128 − t) ≤ |P| is the Dusart lower bound that
+       `round1_params` uses;
      - a is chosen to minimise κ₀ (`bitz::prime::round1_params`);
-     - 2^-148 bounds the probability that Miller–Rabin accepts a composite q′ anywhere in the search
-       (2^12 candidates, 80 rounds each: 2^12·4^-80).
+     - 2^-148 bounds the probability that Miller–Rabin accepts a composite q′ anywhere in the search. For an odd
+       composite candidate n, at most (n − 1)/4 bases in 1, …, n − 1 are strong liars. Excluding the two trivial
+       liars 1, n − 1 leaves a fraction at most 1/4 − 3/[2(n − 3)]. Reduction of a uniform 256-bit draw modulo
+       n − 3 adds at most (n − 3)/2^256 to this probability. Since n < 2^120, each round still passes with
+       probability at most 1/4. Thus 80 independent rounds and at most 2^12 candidates give 2^-148.
 
      **Assumptions.** q′ is sampled as fresh uniform odd candidates in [2^a, 2^(128−t)) from a SHA3-256 counter
      stream of the seed. It is uniform over P only if that stream is modelled as a random oracle, a second one
      besides the transcript sponge (classical XOF-ROM for both, as for the frontend). A search that finds no prime
      in 2^12 candidates (probability below 2^-140) makes the prover fail: it affects completeness only.
-     The stream depends on the seed alone, so a seed the adversary expanded before (one of h) has a known q′; µ′ is
-     absorbed before the seed, so such a seed helps only if its q′ divides the fixed difference D. D has at most
-     ⌊log₂ N/a⌋ ≤ 2 prime factors ≥ 2^a, each the q′ of at most M of the h seeds (M ≤ 8 except with probability below
-     h^8/|P|^7 < 2^-51 for h ≤ 2^80, |P| ≥ 2^98.8), so the event adds at most 2·M·2^-128 ≤ 2^-124 per query beyond κ₀
-     (below 2^-148 after the seed's grinding, inside the gate's margin of at least 0.63 bits): neither the grinding
-     nor κ₀ changes.
+     **The stream fixed.** The stream depends on the seed alone, and µ′ is absorbed before the seed, so the difference
+     D ≠ 0 is fixed when the seed is drawn, though it may depend on the stream. For a fixed D, the number of seeds whose
+     search returns a prime divisor of D or accepts a composite, X_D, is binomial (distinct seeds query disjoint
+     inputs). Put m = 2^128·κ₀. Since E X_D ≤ m, Chernoff gives Pr[X_D > (9/8)·m] ≤ exp[−m((9/8)·ln(9/8) − 1/8)].
+     There are at most 2^296 positive discrepancy magnitudes and Σ_{t=8}^{23}(40 − t) = 392 shapes (8 ≤ t ≤ 23,
+     t + s ≤ 39). Using m ≥ 42081, their union has probability at most 2^-151.06977 < 2^-151: this is ε_q, over the
+     stream, charged once. On such a good stream a wrong µ′ survives on a set of seeds of measure at most (9/8)·κ₀,
+     which the seed's grinding covers at every shape (at least 0.469 bits to spare, at t = 8 with 16 bits): neither
+     the grinding nor κ₀ changes.
+     **A fresh stream.** κ₀ bounds the survival probability for a D chosen independently of the stream; the reported
+     interactive figures are these. Averaged over the stream, a prover that expanded h seeds before the draw gains at
+     most ⌊log₂ N/a⌋·E[M]·2^-128 beyond κ₀, M the maximum load of h uniform balls in |P| bins (Pr[M ≥ 8] ≤
+     h^8/(8!·|P|^7) < 2^-66 and E[M] < 8 for h ≤ 2^80, |P| ≥ L(a, 128 − t) ≥ 2^98.8): at most 2^-124 per projection.
+     In the first-touch bound a projection's rate is taken per fixed good stream, 2^-b·(9/8)·κ₀ with b its seed's
+     grinding; the reported interactive figures use κ₀.
 
      At t = 17: κ₀ = 2^-103.75, so the seed grinds 25 bits. At t = 16 (ℓ = 8): 2^-104.74, 24 bits.
    - **Exponent step.** The folds are range-checked to [0, (q′ − 1)·2^t]. Since (q′ − 1)·2^t < 2^128 − 1 = ord(g),
@@ -150,7 +166,11 @@ The events are listed in transcript order:
   - β ‖ τ: ℓ + 1 = 21 at ℓ = 20, so 5 bits.
   - Rounds: 2 bits.
   - ρ: 1 bit.
-- **BitZ sites** draw from K. The seed has rate κ₀·2^-25 ≤ 2^-128 at t = 17 (κ₀·2^-grind ≤ 2^-128 at every t).
+- **BitZ sites** draw from K. The ledger's exported seed rates are the fresh-stream figures κ₀·2^-grind: κ₀·2^-25 ≤
+  2^-128 at t = 17, and ≤ 2^-128 at every t. On a fixed good prime stream the seed's first-touch weight is 9/8 of
+  that, 2^-grind·(9/8)·κ₀ with grind = ⌈128 + log₂ κ₀⌉ the shipped grinding, and it is still ≤ 2^-128 at every
+  shape, the tightest (t, s) = (8, 8) at 2^-128.469 (the ledger asserts 9·L ≤ 8·2^grind for L = ⌈2^128·κ₀⌉). The
+  fresh-stream interactive contribution is κ₀.
 - **Every run has rate ≤ 2^-128.** The ledger (`docs/security/artifacts/ledger_bitz.py`; `docs/security/artifacts/ledger_rv64imac.py` with the t rule) checks this
   exactly (L·2^128 ≤ |C|·2^b).
 
@@ -225,8 +245,10 @@ and with them the stage's proof, stay bounded as the M table grows.
   ((ℓ, ℓ′) = (27, 28), two projections at t = 22), 2^-96.82 at n = 29 ((28, 29)) and 2^-96.81 at n = 30 ((29, 30),
   two projections at t = 23; M17′); with one table at t = 23 (ℓ = 29 without pairs, or ℓ′ = 30 with ℓ = 8) it is
   2^-97.81. Grinding cannot change κ₀: κ₀ is the interactive error of one Round 1
-  projection, and more grinding bits lower only the per-query rate κ₀·2^-grind (M13′). A cap of 22 instead of 23
-  would keep each κ₀ ≤ 2^-98.81 at those shapes (the two-projection worst ≤ 2^-97.81) for proof size: about 128 KiB more at 2^36 bits (2^14 folds of 16 bytes
+  projection, and more grinding bits lower only the per-query rate κ₀·2^-grind (M13′). At (t, s) = (23, 13) and
+  (23, 14), the fresh-stream exponents round to −97.82 and −97.81, respectively. With a cap of 22 the worst
+  deployed-size exponent would round to −98.81 per projection and −97.81 for two, for proof size: about 128 KiB
+  more at 2^36 bits (2^14 folds of 16 bytes
   instead of 2^13) and 256 KiB more at 2^37. The selected cap is T_MAX = 23.
 - Proof size (the stage's K words, formula below; the instance that grows: bignum-mul's pair table at 2^(n+5) bits,
   divrem's table at 2^(n+6) bits):
@@ -291,7 +313,7 @@ The product relation's sites (M9′), in the M extension's site list (rv64m.md M
 | fpcheck | β₁ ‖ τ (ℓ + 1 elements) | ℓ + 1 | least b with p·2^b ≥ L·2^128 | F_p |
 | fpcheck | rounds (ℓ), degree 3 | 3 | 2 | F_p |
 | fpcheck | ρ₁..ρ₅ | 1 | 1 | F_p |
-| BitZ | Round 1 seed (q′) | 2^128·κ₀ (t = 17: 2^24.25) | ⌈128 + log₂ κ₀⌉ (t = 17: 25) | K |
+| BitZ | Round 1 seed (q′) | 2^128·κ₀, fresh stream (t = 17: 2^24.25; 9/8 of it on a good stream, M9′) | ⌈128 + log₂ κ₀⌉ (t = 17: 25) | K |
 | BitZ | ζ (s elements, if s > 0) | s | ⌈log₂ s⌉ | K |
 | BitZ | GKR layer level = t − 1 .. 0: t − level − 1 + s rounds, then β | 3; 1 | 2; 0 | K |
 | BitZ | post-GKR rounds (t) | 2 | 1 | K |
@@ -317,9 +339,9 @@ reported apart (2^-103.75 at t = 17). The ledger enumerates and checks every sit
 (`docs/security/artifacts/ledger_bitz.py` and `docs/security/artifacts/ledger-bitz.json` for the product relation's sites, `docs/security/artifacts/ledger_rv64imac.py`
 and `docs/security/artifacts/ledger-rv64imac.json` for the totals). `crates/binary-jolt/tests/fs_census_rv64imac.rs` checked the
 implemented verifier against it site by site; it was removed with the raw RV64IMAC proof path. For guest ELFs,
-`crates/binary-jolt/tests/fs_census_jolt.rs` records the implemented frontend verifier site by site against the Jolt
+`crates/binary-jolt/tests/fs_census_jolt.rs` records the implemented frontend verifier draw by draw against the Jolt
 census (`docs/security/artifacts/ledger-jolt-census.json`, whose M and BitZ sites `ledger_jolt.py` asserts are this
-ledger's, apart from their transcript instance) on honest proofs of every census case with n ≥ 17
+ledger's, apart from their transcript instance) on honest frontend proofs of every census case with n ≥ 17
 ([J13.3](jolt/J13-fs.md), J16); the n = 12 cases and every other configuration are checked on the ledger's data alone.
 
 ## M14′. Test obligations
@@ -517,8 +539,8 @@ and is caught there (rv64m.md, M9′).
    weighted root's argument, rv64m.md M7, per table). No challenge, no loss; e_p makes Trees M's first γ fresh.
 8. **Binding of ℓ′** (M16.1): absorbed before the first challenge, so the prover cannot pick ℓ′ after a challenge.
 
-**Per query.** Every new site is within 2^-128 (`docs/security/artifacts/ledger_bitz.py`, exact): the pair fpcheck (F_p), the pair BitZ (seed: κ₀
-at the t rule's t, M12′; 25 bits at t = 17), the rounds above, β's run (loss 2, 1 bit), the pair tree's sites (Trees
+**Per query.** Every new site is within 2^-128 (`docs/security/artifacts/ledger_bitz.py`, exact): the pair fpcheck (F_p), the pair BitZ (seed: the fresh-stream κ₀
+at the t rule's t, M12′; 25 bits at t = 17; 9/8 of it on a fixed good stream, M9′), the rounds above, β's run (loss 2, 1 bit), the pair tree's sites (Trees
 M's sites at ℓ′ row variables).
 
 ### M16.5 Fiat–Shamir sites and totals

@@ -39,17 +39,19 @@ prefix.
 
 \paragraph{Two instances: the M lane.} With an M table the Jolt frontend draws on two transcript
 instances (J13.1): the main transcript, and the M lane, seeded by a 64-byte squeeze $\sigma$ of the main
-transcript after the commitment (the fork) and ending with a 64-byte digest $\delta$ that the main
+transcript after the commitments (the fork) and ending with a 64-byte digest $\delta$ that the main
 transcript receives before DL-B (the join). A physical lane address carries only $\sigma$, and a
 physical main address after the join only $\delta'$. The logical addresses of Definition~\ref{def:logical}
 name the whole history instead: a lane address is $(f,\lambda)$, the fork address $f$ (the main prefix
 through the fork) with the lane's own prefix $\lambda$; a post-join address is $(p,\Lambda,s)$, the main
 prefix $p$ up to the join, the whole lane transcript $\Lambda$ and the main suffix $s$. Squeeze runs are
 formed per instance and never cross one. Lemma~\ref{lem:fork-join} moves the run to these addresses and
-charges the move once, $\kappa_{\rm bind}\le3(Q_A+R)^2/2^{512}$; without an M table $\kappa_{\rm bind}=0$.
+charges the move once, $\kappa_{\rm bind}\le3(Q_A+R)^2/2^{512}$ (per query within $2^{-128}$ only while
+$Q_A+R\le2^{384}/3$, about $2^{382.4}$); without an M table $\kappa_{\rm bind}=0$.
 
 \paragraph{Loss, grinding and per-query rate.}
-A site $s$ has an \emph{interactive loss} $\delta_s\ge1$: an upper bound on the measure, times
+A site $s$ has an \emph{interactive loss} $\delta_s\ge0$ ($0$ exactly for a squeeze that tests nothing, as Jolt's
+M lane seed $\sigma_M$ and digest $\delta_M$, whose rate and gate are $0$): an upper bound on the measure, times
 $|\mathcal C_s|$, of the set of challenges on which a fixed false claim can become true (the
 degree of a sumcheck round polynomial, the number of variables of a multilinear identity test,
 $1$ for a vector of independent batching coefficients, $k_s-1$ per coordinate for a
@@ -58,20 +60,25 @@ squeeze run $a=(s_1,\dots,s_k)$ with gate $b_a$, is the union bound over its sit
 \[
  \rho_a=2^{-b_a}\sum_{j}\frac{\delta_{s_j}}{|\mathcal C_{s_j}|},\qquad\text{target }\rho_a\le2^{-128}.
 \]
-For a run of one site this is $\delta_s/(|\mathcal C_s|2^{b_s})$. The grinding rule is
-jolt-transcript \texttt{grind\_bits\_for\_loss}: the least $b$ with
+For a run of one site this is $\delta_s/(|\mathcal C_s|2^{b_s})$. For $\delta>0$ the grinding rule is
+jolt-transcript \texttt{grind\_bits\_for\_loss} (which refuses $\delta=0$, a zero-loss site having gate $0$ set
+directly by the ledger, and searches $b\le57$, \texttt{MAX\_POW\_BITS}, refusing a loss that needs more): the least $b$
+with
 $|\mathcal C|2^b\ge\delta\,2^{128}$; over $\K$ this is $\lceil\log_2\delta\rceil$, over $\F$
 it is one more than over $\K$ for every power-of-two loss because $P<2^{128}$. The
 \emph{typed first-touch ledger} charges, for an adversary making $Q_A$ oracle queries (every
 grinding probe, retried nonce and restarted attempt included) and a verifier completion of
 $R$ queries, at most
 \begin{equation}\label{eq:typed}
- \kappa\le\E\Bigl[\sum_{a\in\text{original first-touch support}}\rho_a\Bigr]+\kappa_{\rm bind}
- \le(Q_A+R)\max_a\rho_a+\kappa_{\rm bind} ,
+ \kappa\le\E\Bigl[\sum_{a\in\text{original first-touch support}}\rho_a\Bigr]+\kappa_{\rm bind}+\varepsilon_q
+ \le(Q_A+R)\max_a\rho_a+\kappa_{\rm bind}+\varepsilon_q ,
 \end{equation}
 with the sum over logical addresses and $\kappa_{\rm bind}$ the fork/join term of Lemma~\ref{lem:fork-join}
-($0$ without an M lane), a typed term of its own: at most $3(Q_A+R)/2^{512}$ per query, within $2^{-128}$ while
-$Q_A+R\le2^{382}$. This is item~(i) of the security target. Hash queries are counted in $Q_A$; the digest terms
+($0$ without an M lane), a typed term of its own: at most $3(Q_A+R)/2^{512}$ per query, within $2^{-128}$
+only while $Q_A+R\le2^{384}/3$ (about $2^{382.4}$), and $\varepsilon_q<2^{-151}$ the probability that BitZ's
+prime stream is not good (Lemma~\ref{lem:bz-round1}; $0$ without an M table), charged once. For a BitZ projection
+$j$ the rate is taken per fixed good prime stream, $\rho_j=2^{-b_j}\frac98\kappa_{0,j}$ ($b_j$ its seed's grinding); the
+reported fresh-stream interactive figures use $\sum_j\kappa_{0,j}$. This is item~(i) of the security target. Hash queries are counted in $Q_A$; the digest terms
 $\varepsilon_{\rm hash}$ of Theorem~\ref{thm:pcs} add at most $(Q_h+V)/2^{256}$ per hash query,
 which stays within $2^{-128}$ only while $Q_h+V\le2^{128}$. It is a per-query rate, not an aggregate
 interactive bound; the single-copy interactive error $\sum_s\delta_s/|\mathcal C_s|$, which

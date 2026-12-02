@@ -8,7 +8,9 @@ specialization of the M circuit to the image's operation set (the \emph{ROM spec
 Section~\ref{sec:mext-rom}), with the implementation floor $\ell\ge8$. The M table's product relation is proved by
 BitZ (Section~\ref{sec:bitz}). Everything in Sections~\ref{sec:model}--\ref{sec:changes} not named below is
 unchanged. Security target: unchanged (Section~\ref{sec:verdict}), with the ISA extension M in scope. The RV64IMAC
-protocol (Section~\ref{sec:rv64imac}), the historical RV64IMAC protocol and Jolt (Section~\ref{sec:kind1}) keep the M stages verbatim.
+protocol (Section~\ref{sec:rv64imac}), the historical RV64IMAC protocol and Jolt (Section~\ref{sec:kind1}) keep the M stages verbatim;
+Jolt runs the M block (M-Spartan through the row merge) on a transcript instance of its own, keeping the M Router and
+Trees~M in DL-B on the main one, commits R and the carry chains on a general-row prefix of the single table and admits $\ell=0$ for every operation set (Section~\ref{sec:kind1-m}).
 
 Three features shape the M Router's stages. \emph{Coverage is folded into the M Router}: CPU Spartan's claim on
 $\mathrm{mcov}$ is the Router's last input, coverage has no sumcheck and no message of its own, and Trees~M runs one
@@ -41,11 +43,14 @@ layers, the M Router (which also certifies $\mathrm{mcov}$: coverage is folded i
 Product relation & Proved by BitZ: fpcheck, BitZ's Round~1 and the split (Section~\ref{sec:bitz},
 Proposition~\ref{prop:bz-m9}).\\
 ROM specialization & The image's operation set $P$ is public; the M circuit $C_M(n,P)$ deletes the cases of
-absent operations; $P=0$ runs no M stage; $P$ is bound into the parameter set. \textbf{Proved}:
+absent operations; $\ell=0$ (no M table: $P=0$, and in Jolt any $P$) runs no M stage; $P$ is bound into the
+parameter set. \textbf{Proved}:
 Lemma~\ref{lem:rom-spec}, Corollary~\ref{cor:rom-spec}.\\
-Frontend theorem & Theorem~\ref{thm:frontend-m}: interactive error $\kappa_0+\Sigma L(n,\ell,P)/2^{128}$, with
-$\Sigma L$ the sum of the per-site losses (closed forms in Sections~\ref{sec:rv64imac} and~\ref{sec:kind1}); per-query
-rate $\le2^{-128}$ for every squeeze run.\\
+Frontend theorem & Theorem~\ref{thm:frontend-m}: interactive error $\kappa_0+L_{\K}/2^{128}+L_{\F_p}/p$ for a fresh
+prime stream ($\frac98\kappa_0$ on a good one, $\varepsilon_q$ charged once), reported as
+$\kappa_0+\Sigma L/2^{128}$, with $\Sigma L$ the sum of the per-site losses of the full public configuration (in Jolt
+J13.3's, $\ell_g$ included; closed forms in Sections~\ref{sec:rv64imac} and~\ref{sec:kind1}); per-query
+rate $\le2^{-128}$ for every squeeze run, the seeds' on a good prime stream (Lemma~\ref{lem:bz-round1}).\\
 Sites and runs & Section~\ref{sec:mext-ledger}: every $n=9..32$, every $\ell$, every operation set.\\
 PCS & No change of protocol, parameters or catalog. $N=2^{n_G-7}\in\{2^{n+1},2^{n+2}\}$; every row used is
 certified (Section~\ref{sec:mext-pcs}). No new SIS instance.\\
@@ -57,11 +62,13 @@ R1--R7 & Section~\ref{sec:mext-req}.\\
 \paragraph{Summary.} Assuming the analysis of the base execution argument, the M extension, with its product relation
 proved by BitZ, composed with the Akita PCS on its rows $2^{18}..2^{26}$ ($17\le n\le24$; larger $n$ in
 Section~\ref{sec:bitz-sizes}), is knowledge sound against the stated target for every operation set $P$ of the image
-and every admissible $\ell$ ($8\le\ell\le n-1$ for $P\ne0$, $\ell=0$ for $P=0$; the analysis covers every
-$1\le\ell\le n-1$). Every frontend squeeze run, including every site of the product stage, has rate at most
-$2^{-128}$ (minimum margin $0$, at power-of-two run losses); every PCS address is that of a certified
+and every admissible $\ell$ ($8\le\ell\le n-1$ for $P\ne0$, $\ell=0$ for $P=0$, and in Jolt $\ell=0$ for every $P$,
+Lemma~\ref{lem:k1-notable}; the analysis covers every $1\le\ell\le n-1$). Every frontend squeeze run, including every site of the product stage, has per-query rate at most
+$2^{-128}$ with the shipped grinding (minimum margin $0$, at power-of-two run losses). For a BitZ projection this rate
+holds on every fixed good prime stream. The unconditional bound adds $\varepsilon_q<2^{-151}$ once across all
+projections, slots and replays. Every PCS address is that of a certified
 \texttt{wide-c-v1} row; every induced SIS instance keeps at least $169.07$ modeled quantum bits. The single-copy
-interactive error (reported, not gated) is dominated, for images with M operations, by BitZ's projection error
+interactive error (reported, not gated) is dominated, with an M table, by BitZ's projection error
 $\kappa_0$ (Section~\ref{sec:bitz}); its figures per configuration are in Sections~\ref{sec:rv64imac}
 and~\ref{sec:kind1}. The remaining condition is R6: the census of the implementation against the ledger
 (Section~\ref{sec:mext-req}).
@@ -74,18 +81,23 @@ in the acyclic order of E Lemma~B (extended): the M~Router blocks of $z_M$ by $X
 source map of M~M7 ($x\leftarrow\mathrm{rv2}$, $y\leftarrow\mathrm{rv1}$, $w\leftarrow\mathrm{wv}$,
 $cc\leftarrow D.\mathrm{rest0}$, $k\leftarrow\mathrm{rom3}$), the DL-M2 and then DL-M1 blocks by their
 definitions in $C_M(n,P)$ (M~M5, M~M15), and $\mathrm{mcov}(t)=\bigoplus_j[\tau(j)=t]$ ($\mathrm{mcov}\equiv0$
-for $P=0$). Every definition is an $\F_2$ polynomial in bits and every address $\eq(\cdot,\tau(j))$ is one-hot,
+without an M table; with a pair table the parity also runs over its slots, Lemma~\ref{lem:bc-cover}). Every definition is an $\F_2$ polynomial in bits and every address $\eq(\cdot,\tau(j))$ is one-hot,
 so $z_M$ is bit-valued.
 
 \begin{definition}[$R^{\mathrm M}_\app$]\label{def:rapp-m}
-For $P\ne0$, $R^{\mathrm M}_\app(G)$ holds iff $R_\app(G)$ holds for the CPU circuit (with \texttt{m.cover}),
+With an M table ($\ell\ne0$, hence $P\ne0$), $R^{\mathrm M}_\app(G)$ holds iff $R_\app(G)$ holds for the CPU circuit (with
+\texttt{m.cover}),
 every $R2_M$ and $R128_M$ row of $C_M(n,P)$ (M~M6, M~M15) holds on every M-table row, and every row satisfies
-$a(j)\cdot b(j)=2^{64}\,\mathrm{hi}(j)+\mathrm{lo}(j)$ over the integers. For $P=0$ it holds iff $R_\app(G)$ holds
-for the CPU circuit with $\mathrm{mcov}\equiv0$.
+$a(j)\cdot b(j)=2^{64}\,\mathrm{hi}(j)+\mathrm{lo}(j)$ over the integers. Without one ($\ell=0$) it holds iff $R_\app(G)$
+holds for the CPU circuit (with \texttt{m.cover}) with $\mathrm{mcov}\equiv0$. In the RV64IMAC protocol $\ell=0$ iff
+$P=0$ (M~M12); Jolt admits $\ell=0$ for every $P$ (J2.3). With a pair table ($\ell'>0$) $\mathrm{mcov}(t)$ is the parity of both tables'
+slots at $t$ and $R^{\mathrm M}_\app(G)$ also requires the pair table's relations (Section~\ref{sec:bitz-pairs}:
+Proposition~\ref{prop:bc-pairs}, Lemma~\ref{lem:bc-cover}); the results below use that relation when $\ell'>0$.
 \end{definition}
 
 E (its claim for the M table, Lemmas~B, C, M, the M-cycle step, and Lemmas~S1--S3 of its ROM specialization) shows
-that $R^{\mathrm M}_\app(G)$ implies the RV64IM execution.
+that $R^{\mathrm M}_\app(G)$ implies the RV64IM execution; for $\ell=0$ with $P\ne0$, which E does not treat (Jolt
+only), Lemma~\ref{lem:rom-spec}(iv) gives the corresponding statement.
 
 \begin{lemma}[Booleanity of the product words]\label{lem:im-bool}
 The product relation and its argument (Section~\ref{sec:bitz}) use $a_f(x),b_f(x),\mathrm{lo}_f(x),
@@ -211,7 +223,7 @@ DL-B's claims (R~5.10.2: its $\kappa$-compressed virtual sources and its committ
 $\mathrm{rv1},\mathrm{rv2}$ at $(\kappa_6\|r'_B)$, which serve the Router too), the Router's $D.\mathrm{rest0}$ at
 $(\kappa_6\|r'_B)$, $\mathrm{wv}$ at $(\kappa_6\|r'_B)$ and $\mathrm{rom3}$ at $(\kappa_4\|r'_B)$, and the weighted address
 claim $\sum_jE(j)\,\mathrm{RA}_{r'_B}(j)=e_t$ with $e_t=\mathrm{fin}-f_B(r'_B)$, where $f_B(r'_B)$ is DL-B's final value
-computed from DL-B's sent values. DL-B's own final identity ($\mathrm{fin}=f_B$ when DL-B runs alone, as for $P=0$) is
+computed from DL-B's sent values. DL-B's own final identity ($\mathrm{fin}=f_B$ when DL-B runs alone, as without an M table) is
 not checked in the stage: it is checked only through the weighted address claim, by Trees~M's root
 (Lemma~\ref{lem:mcover}).
 \end{lemma}
@@ -247,14 +259,15 @@ claim.
 
 \paragraph{Coverage.} Coverage has no sumcheck and no message of its own: a false mcov claim is caught by the joint
 stage's batching (loss 1), and DL-B's $\kappa_4$ precedes Trees~M's first $\gamma$ directly and grinds 3 bits
-(Lemma~\ref{lem:dlbrouter}); the census pins the non-fresh first $\gamma$. Lemma~C reads $\mathrm{mcov}$, which the
+(Lemma~\ref{lem:dlbrouter}); the Jolt census compares that $\gamma$'s freshness live (J13.3; with a pair table
+$e_P$ is received before it and it is fresh, Section~\ref{sec:bitz-pairs}). Lemma~C reads $\mathrm{mcov}$, which the
 Router certifies.
 
 \paragraph{CPU-side sites.} DL-C has the source block \texttt{rom3} and the site $\kappa_4$ (loss 4, grinding 3
 because it is DL-C's last $\kappa$ and opens the run with Shout's $\gamma$, loss 5; with $\lceil\log_2 lw\rceil=2$
-bits that run would be at $5\cdot2^{-130}=2^{-127.68}$). Shout takes 12 claims (11 for $P=0$), the register Twist 7
+bits that run would be at $5\cdot2^{-130}=2^{-127.68}$). Shout takes 12 claims (11 without an M table), the register Twist 7
 claims with 3 value points (the Router's $\mathrm{rv1},\mathrm{rv2}$ are DL-B's claims and its $\mathrm{wv}$ shares
-DL-B's point; the base list for $P=0$), and Mosaic's list gains the M claims of M~M11, among them the $n$ leaf claims
+DL-B's point; the base list without an M table), and Mosaic's list gains the M claims of M~M11, among them the $n$ leaf claims
 of the one Trees~M tree (Section~\ref{sec:mext-rom}); none of these changes a loss. Spartan's $\tau$, the row counts'
 padding ($2^7$ $\F_2$ rows, $2^5$ $\K$ rows) and every other site are unchanged.
 
@@ -269,8 +282,8 @@ case whose guard becomes empty is deleted; every $A$ and $B$ list of $R128_M$ lo
 \texttt{m.ov.op} has $k$ in $B$), and a row whose $A$ becomes empty is the true row $0=0$ in its old slot; $R2_M$
 has no $k$. The blocks, the committed components, the product stage, the M Router's sources and its mcov term, and
 Trees~M are unchanged. Each definition layer derives its source set $S$, its $\kappa$ sites and its output claims
-from $C_M(n,P)$ by the unchanged rule. For $P=0$ there is no M table, no M stage and no M component; $\ell:=0$ and
-the verifier accepts CPU Spartan's claim on $\mathrm{mcov}$ only with value $0$.
+from $C_M(n,P)$ by the unchanged rule. Without an M table ($\ell=0$: for $P=0$ in the RV64IMAC protocol, M~M12, and for every $P$ in Jolt, J2.3) there is no
+M stage and no M component, and the verifier accepts CPU Spartan's claim on $\mathrm{mcov}$ only with value $0$.
 
 Write $k^*(j):=\mathrm{rom3}(\tau(j))$ for the \texttt{mop} field at the cycle of M-table row $j$.
 
@@ -282,8 +295,13 @@ Fix the extracted table and its completion.
 $R128_M$ row and every M-block definition of $C_M(n,P)$ holds iff the corresponding row or definition of the full
 circuit holds with $k=k^*(j)$. In particular the completion's DL-M blocks equal the full circuit's definitions, and
 $R^{\mathrm M}_\app(G)$ for $C_M(n,P)$ is the full circuit's $R^{\mathrm M}_\app(G)$.
-\item (S3) If $P=0$, then $g_m(t)=0$ for every cycle $t$, and $R^{\mathrm M}_\app(G)$ (with $\mathrm{mcov}\equiv0$)
-implies the RV64IM execution.
+\item (S3) If $\ell=0$ and $P=0$, then $g_m(t)=0$ for every cycle $t$, and $R^{\mathrm M}_\app(G)$ (with
+$\mathrm{mcov}\equiv0$) implies the RV64IM execution.
+\item (S3$'$) If $\ell=0$, $P\ne0$ (admitted in Jolt only, J2.3) and $R^{\mathrm M}_\app(G)$ holds (with
+$\mathrm{mcov}\equiv0$), then $g_m(t)=0$ for every cycle $t$, by \texttt{m.cover} rather than by the table, so no cycle
+executes an M operation with $\mathrm{rd}\ne x_0$, and $R^{\mathrm M}_\app(G)$ implies what the CPU circuit implies for
+$P=0$ (in Jolt, with Jolt's relations in place of $R_\app$, the execution of J2.2 by Theorem~\ref{thm:k1a}, under its
+hypotheses and with its error terms; Lemma~\ref{lem:k1-notable}).
 \end{enumerate}
 \end{lemma}
 \begin{proof}
@@ -301,18 +319,25 @@ hence 0. \texttt{m.cover} is then $0=0$ for any $\mathrm{mcov}$, and the verifie
 $\widetilde{\mathrm{mcov}}(r_u)=0$, the zero column's value. No cycle is an M cycle; an M word with
 $\mathrm{rd}=x_0$ is a no-op handled by the CPU rows (E, ``Other cycles''); every other cycle is covered by the
 base refinement argument. The M block defines no CPU column except $\mathrm{mcov}$.
+(iv) is Lemma~\ref{lem:k1-notable}: (iii) reads $g_m=0$ off the table, which needs $P=0$; with $P\ne0$ the image may
+hold M words that the run does not execute, and $g_m\equiv0$ comes from \texttt{m.cover} with the zero mcov column
+instead, after which the rest of (iii) applies.
 \end{proof}
 
 \begin{corollary}[Soundness under specialization]\label{cor:rom-spec}
-For every $P\ne0$, Lemmas~C and~M and the M-cycle step of E hold for $C_M(n,P)$ as for the full circuit; hence
+For every $P\ne0$ with an M table ($\ell\ne0$), Lemmas~C and~M and the M-cycle step of E hold for $C_M(n,P)$ as for the full circuit; hence
 $R^{\mathrm M}_\app(G)$ for $C_M(n,P)$ implies the RV64IM execution. The frontend reductions for $C_M(n,P)$ are
-instances of Lemmas~\ref{lem:mspartan}--\ref{lem:dlbrouter} and Proposition~\ref{prop:bz-m9}; every site's loss is at
+instances of Lemmas~\ref{lem:mspartan}--\ref{lem:dlbrouter} and Proposition~\ref{prop:bz-m9} (with a pair table
+also of Proposition~\ref{prop:bc-pairs}, Lemma~\ref{lem:bc-cover} and, at $\ell\le n-3$, the row merge of
+Lemma~\ref{lem:bc-merge}); every site's loss is at
 most the full circuit's, and the sites that disappear only remove loss.
 \end{corollary}
 \begin{proof}
-For an M cycle $t$, coverage (Lemma~C) gives a row $j$ with $\tau(j)=t$; its Router columns are the CPU values at
-$t$ and $k^*(j)=\mathrm{mop}(t)=e_p$ with $p\in P$; by (S2) the specialized rows at $j$ are the full rows with
-$k=e_p$, which is Lemma~M's hypothesis for $p$. Padding rows and rows at cycles with $g_m=0$ need no separate
+For an M cycle $t$, coverage (Lemma~C; with a pair table over both tables, Lemma~\ref{lem:bc-cover}) gives an odd
+number of slots at $t$. If a single-table row $j$ has $\tau(j)=t$, its Router columns are the CPU values at $t$ and
+$k^*(j)=\mathrm{mop}(t)=e_p$ with $p\in P$; by (S2) the specialized rows at $j$ are the full rows with $k=e_p$, which is
+Lemma~M's hypothesis for $p$. If only pair slots cover $t$, the cycle is a MUL or a MULHU computed by its pair row,
+whose kinds, operands and product words Proposition~\ref{prop:bc-pairs} establishes. Padding rows and rows at cycles with $g_m=0$ need no separate
 claim: (S1) and (S2) hold on every admitted row, so the full circuit's argument applies to them unchanged. The reductions see a smaller definition set: the degrees are unchanged
 or lower and the implementation keeps the declared degrees, so the losses are those of the full circuit's sites
 that remain.
@@ -334,36 +359,64 @@ $\{\mathrm{MUL},\mathrm{MULHU}\}$).
 
 \paragraph{Binding.} The parameter-set identity hashes $m_{\rm circuit}(P)$, the framed digest of the tag
 \texttt{magnetar/rv64m/m-circuit}, the M manifest digest and $P$ (16 bits), inside the circuit-manifest digest, and
-$\ell=0$ iff $P=0$ (M~M12).
-Soundness does not rely on it, because the verifier derives $P$ from the ROM it builds and uses $C_M(n,P)$
-itself; the binding makes a proof for another operation set fail from the first absorbed byte.
+$\ell$ (R2 below). In the RV64IMAC protocol $\ell=0$ iff $P=0$ (M~M12); Jolt admits $\ell=0$ for every $P$
+(Lemma~\ref{lem:k1-notable}) and binds $\ell$, $\ell'$ and $\ell_g$ in its parameter-set identity (J4.1).
+Soundness does not rely on it, because the verifier fixes $P$ before the transcript and uses $C_M(n,P)$ itself:
+the historical rule derives $P$ from the verifier's own ROM; Jolt takes it from the program key, whose $P$ covers every
+row's \texttt{mop} by the builder, the table in full mode being the obligation of the party that runs or trusts key generation and the committed program
+Premise~K's (R7); the binding puts $P$ into the instance absorbed before the first challenge, so a proof for another
+operation set is verified on another instance, whose oracle inputs differ from the first challenge on (barring a
+digest collision).
 
 \begin{theorem}[Frontend segment with the M extension]\label{thm:frontend-m}
-Fix any bit table $G$ of the shape for $(n,\ell,P)$ with $R^{\mathrm M}_\app(G)$ false, and the public statement.
-In the stage order of M~M11 (with stages 5a--5d and the Router's part of stages 10 and 10a absent for $P=0$)
+Fix any bit table $G$ of the shape for the parameter set and the statement ($n$, $\ell$, $\ell'$, $P$) with
+$R^{\mathrm M}_\app(G)$ false, and the public statement.
+In the stage order of M~M11 (with stages 5a--5d and the Router's part of stages 10 and 10a absent without an M table)
 with the routing of R~5.0, the frontend
 satisfies the hypotheses of Lemma~\ref{lem:defect} with the per-site losses of the ledger, those of the product stage
-(stage~5b) being BitZ's (Section~\ref{sec:bitz}). Its interactive error is at most
-$\kappa_0+\Sigma L(n,\ell,P)/2^{128}$, where $\kappa_0$ is the product stage's projection error
-(Lemma~\ref{lem:bz-round1}; with a pair table, plus the pair stage's, Proposition~\ref{prop:bc-pairs}; none for
-$P=0$) and $\Sigma L$ is the sum of the per-site losses without $\kappa_0$; and in the ROM (B2) of
-Theorem~\ref{thm:block} holds for its squeeze runs with $\alpha_a\le2^{-128}$.
+(stage~5b) being BitZ's (Section~\ref{sec:bitz}). For projection $j$ the ledger's seed loss is the fresh-stream
+estimate $\kappa_{0,j}$, which applies when the discrepancy $D_j$ is independent of its prime stream; on every fixed
+good public stream the estimate is $\frac98\kappa_{0,j}$ for every $D_j$, including one chosen using an earlier
+projection. Its interactive error is at most
+$\kappa_0+L_{\K}/2^{128}+L_{\F_p}/p$ for a fresh prime stream, where $\kappa_0$ is the product stage's projection error
+(Lemma~\ref{lem:bz-round1}; with a pair table, plus the pair stage's, Proposition~\ref{prop:bc-pairs}; none
+without an M table), and $L_{\K}$ and $L_{\F_p}$ are the sums of the per-site losses without $\kappa_0$ over $\K$ and
+over fpcheck's field ($p=2^{128}-2^{32}+22537$), $\Sigma L=L_{\K}+L_{\F_p}$ of the full public configuration (the parameter set and the statement; the reported
+$\kappa_0+\Sigma L/2^{128}$ is shorthand, J13.3). Averaged over the stream, seeds expanded before the draw add at most
+$k\,\E[M]/2^{128}\le2^{-124}$ per projection for $h\le2^{80}$; for any $h$, on a good stream the bound holds with
+$\frac98\kappa_0$ in place of $\kappa_0$, and $\varepsilon_q$ is charged once (Lemma~\ref{lem:bz-round1}). In the ROM (B2) of
+Theorem~\ref{thm:block} holds for its squeeze runs with $\alpha_a\le2^{-128}$, conditioned on BitZ's prime stream
+lying outside the event $\varepsilon_q$ of Lemma~\ref{lem:bz-round1} (charged once) and for every fixing of the other
+answers outside $\mathcal O_i$: the seed's bad set depends on the fixed stream and has measure at most
+$\kappa_0^*=\frac98\kappa_0$. For each fixed good prime stream, projection $j$ contributes
+$\rho_j=2^{-b_j}\frac98\kappa_{0,j}$ to the first-touch bound ($b_j$ its seed's grinding); the reported fresh-stream
+interactive figures use $\sum_j\kappa_{0,j}$ over the projections present.
 \end{theorem}
 \begin{proof}
 As for Theorem~\ref{thm:frontend}. The defect also includes a violated M row (tested by M-Spartan's
-$\tau_M$) and a violated product relation (tested by the product stage from its first challenge on); both are
-properties of the fixed table and persist until their tests. The claim flow is acyclic (M~M11 table; E, Lemma~B
+$\tau_M$) and a violated product relation (tested by the product stage from its first challenge on), and with a pair table a
+violated pair relation (the pair stage and its point checks, Proposition~\ref{prop:bc-pairs}, Lemma~\ref{lem:bc-point});
+all are properties of the fixed table and persist until their tests. The claim flow is acyclic (M~M11 table; E, Lemma~B
 extended), every claim is absorbed before its batching coefficient, the M Router takes exactly one mcov claim, every M
 claim is taken by its owner, and the pool is empty after Shout. Each stage is covered by
 Lemmas~\ref{lem:spartan}, \ref{lem:mspartan}, Proposition~\ref{prop:bz-m9}, Lemmas~\ref{lem:kappa},
 \ref{lem:mlayers}, \ref{lem:dlbrouter} (DL-B with the M Router, which uses Lemma~\ref{lem:mrouter} for the
 Router's summand), \ref{lem:mcover} (Trees~M, whose weighted root also checks DL-B's final identity),
-\ref{lem:rom-spec}, Corollary~\ref{cor:rom-spec} and the lemmas of the base execution argument
-(Section~\ref{sec:frontend}). For $P=0$ the only new check is the mcov claim against 0 (no challenge). At the end only Mosaic's
+\ref{lem:rom-spec}, Corollary~\ref{cor:rom-spec}, with a pair table Proposition~\ref{prop:bc-pairs},
+Lemma~\ref{lem:bc-cover} and, at $\ell\le n-3$, Lemma~\ref{lem:bc-merge} (the row merge after DL-M2, which carries the
+single table's Router claims to one row point), and the lemmas of the base execution argument
+(Section~\ref{sec:frontend}). Without an M table the only new check is the mcov claim against 0 (no challenge). At the end only Mosaic's
 claim $\tilde G(r_G)=v_G$, $r_G\in\K^{n_G}$, remains, which is the opening's width-1 claim.
 \end{proof}
+\paragraph{In Jolt.} Jolt applies the theorem and its proof with its own relations in place of $R_\app$: Jolt's
+boundary $D.\mathrm{halt}(T-1)=0$ and $\mathrm{rom.halt\_ok}(T-1)=1$ instead of $D.\mathrm{halt}(T-1)=1$, and the rows of
+Sections~\ref{sec:kind1-eei} and~\ref{sec:kind1-inlines}, from which Theorem~\ref{thm:k1a} gives the execution
+under its hypotheses and with its error terms; with J13.2's stage order and J13.3's configuration $(n,\ell,P,\ell',\ell_g,w_f,L,\text{the
+slots},U,\text{the BitZ rule},\text{A's registry})$, which fixes the shape and $\Sigma L$; and at the end with one
+Mosaic claim per present slot, each its opening's width-1 claim (Theorem~\ref{thm:k1-slots}).
 $\Sigma L$ has closed forms per protocol: Section~\ref{sec:rv64imac} (the RV64IMAC protocol) and
-Section~\ref{sec:kind1} (Jolt). For every $P\ne0$ it is the full operation set's minus $4[P$ has no division$]$.
+Section~\ref{sec:kind1} (Jolt). With an M table it is the full operation set's minus $4[P$ has no division$]$;
+without one it is $P=0$'s.
 
 \subsection{EEI cross-reference}\label{sec:mext-eei}
 
@@ -450,6 +503,8 @@ Trees M $\sigma_l$, then $\gamma_{l-1}$ ($l=5..2$) & 4 & 2 & 1 & $2^{-128}$\\
 \paragraph{Protocol and parameters.} The M extension changes no PCS protocol, parameter, catalog row or grinding
 plan. Hence Theorem~\ref{thm:pcs}, Table~\ref{tab:pcs-params}, Table~\ref{tab:sis} and every PCS figure of this
 report apply unchanged, and the certified catalog rows $2^{18}..2^{26}$ are those of the base execution argument.
+Composed with Theorem~\ref{thm:frontend-m}, the bound adds the prime stream's $\varepsilon_q$ once
+(eq.~\eqref{eq:typed}).
 
 \paragraph{Size and carriers.} The committed layout follows the placement rule of M~M12 (sort by size, PI last,
 each component at the next multiple of its size); the bases are defined by the rule. With the RV64IMAC protocol's
@@ -457,7 +512,7 @@ each component at the next multiple of its size); the bases are defined by the r
 $232\cdot2^n+416\cdot2^\ell$, and PI starts at the next multiple of $2^{10}$, so
 $|G|_{\rm used}=232\cdot2^n+416\cdot2^\ell+1024$ for $\ell\ge5$, with gaps of 192, 384, 768 and 512 bits before PI
 for $\ell=1..4$. The gaps change no $n_G$ (all such $\ell$ are $\le n-5$) and the implementation's $\ell\ge8$ never
-has one. So $n_G=n+8+[\ell\ge n-4]$ and $N=2^{n_G-7}$; for $P=0$, $n_G=n+8$. The layout does not depend on $P\ne0$.
+has one. So $n_G=n+8+[\ell\ge n-4]$ and $N=2^{n_G-7}$; without an M table, $n_G=n+8$. The layout does not depend on $P\ne0$.
 Jolt's layout of $G$ is J10.2's (Section~\ref{sec:kind1}).
 For $n\in\{17,\dots,24\}$, $N\in\{2^{18},\dots,2^{26}\}$, and every such row is certified (\texttt{wide-c-v1},
 $C=256$ up to $2^{23}$, $512$ at $2^{24}$, $1024$ at $2^{25}$ and $2^{26}$; every SIS instance $\ge169.07$; every PCS
@@ -475,22 +530,33 @@ is unchanged with $r_G\in\K^{n_G}$: 7 bit coordinates and $n_G-7$ carrier coordi
   and~\ref{sec:kind1}). The parameter-set identity hashes $(n,L,\ell)$, the circuit-manifest digest of the CPU
   manifest and $m_{\rm circuit}(P)$ (which binds $P$), BitZ's profile and $\ell'$ (Section~\ref{sec:bitz}), and the
   PCS geometry identity for $N=2^{n_G-7}$ (logical length $2^{n_G}$, $\ell_{\rm PCS}=1$, $C(N)$, \texttt{wide-c-v1}).
-  The verifier computes $\ell$, $n_G$ and $P$ from its trusted parameters and its own ROM, never from the proof.
+  The verifier computes $\ell$, $n_G$ and $P$ from its trusted parameters and its own ROM (in Jolt $P$ from its program
+  key, R7), never from the proof.
 \item As R3 of Section~\ref{sec:changes}.
 \item One binary group, one polynomial of $N=2^{n_G-7}$ carriers, word width 1, $C(N)$ columns, for the admitted
-  $n$ (Section~\ref{sec:bitz-sizes}) and $\ell\in\{0\}\cup[8,n-1]$ ($\ell=0$ iff $P=0$).
+  $n$ (Section~\ref{sec:bitz-sizes}) and $\ell\in\{0\}\cup[8,n-1]$ ($\ell=0$ for $P=0$; in the RV64IMAC protocol only then, in Jolt for every $P$, J2.3).
 \item The \texttt{wide-c-v1} row and grinding plan for $N$, keyed by $N$ (not $n$) in \texttt{pcs.rs}
   (\texttt{pcs::log\_carriers}, \texttt{columns::GLayout}). Pins: the certified rows of Section~\ref{sec:bitz-sizes}.
   The $2^{26}$ row has row digest \texttt{dedf41b4\ldots2d88}, re-derived by \texttt{e2e\_bench --pins}; plan digest
   \texttt{429ccbef\ldots861f}; catalog SHA-256 \texttt{0fb8366e\ldots aeb8}. The PCS
   is the pinned Akita revision.
-\item The implementation's transcript must equal the ledger site by site (\texttt{fs\_census}: the full set, the
-  specialized operation sets and images without M operations, against the enumeration), and a proof made under
-  another operation set $P$ must be rejected (the op-set binding tests).
-\item The verifier's table is the table builder's (\texttt{TableJ::build\_with}), which enforces P1 and P2J
-  (\textbf{implemented}, \texttt{table::premises::check}); it derives $P$ from that table (\texttt{TableJ::ops};
-  in committed mode from its program key), builds $C_M(n,P)$ (or runs no M stage for $P=0$, checking
-  the mcov claim against 0), and admits $8\le\ell\le n-1$ for $P\ne0$.
+\item The implementation's transcript must equal the ledger site by site. For guest ELFs
+  \path{tests/fs_census_jolt.rs} records the implemented frontend verifier, the M block's sites included, draw by draw
+  against the Jolt census on honest frontend proofs of every census case with $n\ge17$: $P=0$, the full set with and
+  without an M table, and design~C for the full set, $P=\texttt{0x0009}$ and $P=\texttt{0x0049}$ (J13.3). A proof
+  made under another operation set $P$ must be rejected: $P$ is a field of the program key and, through
+  $m_{\rm circuit}(P)$, of the parameter-set identity, both bound by the statement digest before the first challenge
+  (J4.1, J4.2).
+\item The table is the table builder's (\texttt{TableJ::build\_with}), which enforces P1 and P2J
+  (\textbf{implemented}, \texttt{table::premises::check}); key generation builds it from the ELF and records its
+  operation set $P$, the OR of \texttt{mop} over the rows the builder emits, in the program key (J9.3), so every row's
+  \texttt{mop} lies in $P$. The verifier takes $P$ from the program key: in full mode it checks that the table it is
+  given has the key's header $(w_f,J_G,R_{\rm pool},P)$ and $2^{w_f}$ rows (\texttt{check\_derived}, which compares the
+  cached header and does not refold the rows), that the table and image are the builder's from the ELF being the
+  obligation of the party that runs or trusts key generation (J9.3); in committed mode it has no table, and Premise~K identifies the committed program with the
+  builder's table for the key. It builds $C_M(n,P)$ (or runs no M stage at $\ell=0$, checking
+  the mcov claim against 0), and admits $\ell=0$ for every $P$ and $8\le\ell\le n-1$ for $P\ne0$
+  (\texttt{multiplication::check}).
 \end{enumerate}
 
 \paragraph{Implementation obligations.} Lemma~\ref{lem:rom-spec} relies on Shout binding $\mathrm{rom3}$ at every

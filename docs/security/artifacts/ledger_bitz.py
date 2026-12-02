@@ -11,8 +11,9 @@ replaces its IntMul sites and kappa_I (stage 5b) by the product relation of M9':
   t = min(r1, l + 8) rows and s = l + 8 - t columns, r1 = 17 the parameter set's (bitz::Profile::SHIPPED, bitz.md M12'):
   the seed (its loss is the integer bound ceil(2^128 kappa_0), ground ceil(128 + log2 kappa_0) bits; kappa_0 from
   bitz/prime.rs `round1_params` in the same f64 operations: the projection bound plus Miller-Rabin's 2^-148 over
-  the whole prime search), zeta (loss s), the GKR layers t - 1 .. 0 (t - level - 1 + s rounds of loss 3 and 2 bits,
-  then beta of loss 1), and the t post-GKR rounds (loss 2, 1 bit);
+  the whole prime search; its exported rate is the fresh-stream one, and the 9/8 kappa_0 weight on a fixed good prime
+  stream is asserted within the same grinding: 9 L <= 8 2^b), zeta (loss s), the GKR layers t - 1 .. 0
+  (t - level - 1 + s rounds of loss 3 and 2 bits, then beta of loss 1), and the t post-GKR rounds (loss 2, 1 bit);
 - then the four word values are sent, so DL-M1's gamma (which ran with kappa_I) is fresh.
 Every other site is the M extension's. sigma_L is reported without kappa_0; the single-copy interactive error is
 sigma_L / 2^128 + kappa_0.
@@ -100,8 +101,9 @@ def log2_primes_between(a, b):
 
 
 def round1_params(t, log_bits, log2_q=128):
-    """q' uniform among the primes of [2^a, 2^b), b = 128 - t; kappa_0 = floor(log2 N / a) / |P| with
-    N = 2^(1 + log_bits + 2 log2_q) >= 2 l (q - 1)^2 (BitZ Lemma 4.3); a minimises kappa_0."""
+    """q' uniform among the primes of [2^a, 2^b), b = 128 - t; kappa_0 = floor(log2(N)/a) / L(a,b) + 2^-148, where
+    L(a,b) is the Dusart lower bound on the number of primes in the interval, with N = 2^(1 + log_bits + 2 log2_q)
+    >= 2 l (q - 1)^2 (BitZ Lemma 4.3); a minimises kappa_0."""
     b = 128 - t
     log2_n = 1 + log_bits + 2 * log2_q
     best = None
@@ -150,6 +152,9 @@ class Ledger(rv64m.Ledger):
             b = 0
         elif b is None:
             b = rv64m.ceil_log2(loss) if field == "K" else grind_fp(loss)
+        if kind == "seed":
+            # bitz.md M9': on a fixed good prime stream the seed's first-touch weight is (9/8) kappa_0, within its grinding
+            assert 9 * loss <= 8 << b, (stage, role, loss, b)
         self.sites.append(dict(stage=stage, role=role, loss=loss, elements=m, multiplicity=rounds,
                                degree=degree, grind_bits=b, fresh=fresh if rounds == 1 else True,
                                rate_log2=rate_log2(loss, b), field=field, kind=kind, note=note))
