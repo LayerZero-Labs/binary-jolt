@@ -220,9 +220,14 @@ the boundary's coordinates, the claim counts above (Mosaic, DL-A, DL-C, Shout, t
 the logical sizes, L, the register Twist's 7 rounds, ρ_z with its gate and γ's 4 elements, (r_f, r_o) with its gate and
 β's 3 elements, the second RAM tree with its leaf values sent once. At this revision it replays the **census data**
 through the recorder (`Recorder<Replay>`: the data's own draws, messages and grinding) and checks the data's runs, the
-recorder and the comparison's fault detection; recording the implemented Jolt verifier site by site against the
-data (`prover::sites::{compare, check_runs}` around `prover::frontend::verify`) is still a test obligation
-(J16). A round message is the compressed polynomial over both fields (`sites::round_words`: d words; fpcheck's F_p
+recorder and the comparison's fault detection. It also records the implemented verifier site by site against the
+data (J16): `prover::frontend::verify` under a `Recorder` on an honest frontend proof built to the case's exact
+configuration (`prover::testkit::census`), then `prover::sites::{compare, check_runs}`; each recording matches its
+own case and no other. The cases recorded, each for P = 0 and the full set: the full-program shape at n ∈ {17, 20};
+both committed shapes with trusted advice at n ∈ {17, 20, 22, 24} (the n ∈ {22, 24} tests are ignored by default:
+T = 2^22, 2^24); the committed shape without trusted advice at n = 20; and design C, whose proof uses the pair table
+at ℓ′ = 9 as the case defines it. No proof exists below `pcs::N_MIN` = 17, so the n = 12 cases are checked on the
+data alone. A round message is the compressed polynomial over both fields (`sites::round_words`: d words; fpcheck's F_p
 rounds included, `fpcheck::verify`). The data is `ledger-jolt-census.json`,
 whose sha256 `ledger-jolt.json` records under "census". **Its coverage, exactly** (`census_specs`) is 31 cases. The
 first 28 are each for P = 0 without U and for the full set at

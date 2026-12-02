@@ -108,6 +108,11 @@ required-features = ["pcs-akita"]
 name = "grouped_uncertified"
 required-features = ["pcs-akita"]
 
+# The Fiat-Shamir census, whose live cases (J16) prove under WHIR's hash.
+[[test]]
+name = "fs_census_jolt"
+required-features = ["pcs-whir"]
+
 [dev-dependencies]
 binary-jolt = { path = ".", default-features = false, features = ["testkit"] }
 
