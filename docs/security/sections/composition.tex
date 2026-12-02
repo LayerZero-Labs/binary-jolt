@@ -217,44 +217,54 @@ of Sections~\ref{sec:pcs-root}--\ref{sec:pcs-suffix}, and (a) is Lemma~\ref{lem:
 only because the root challenges are decoded from a direct tape (Section~\ref{sec:blocker}).
 \end{remark}
 
-\subsection{Two transcript instances: the fork and the join}\label{sec:fork-join}
+\subsection{Transcript lanes: the forks and the joins}\label{sec:fork-join}
 
-With an M table the Jolt frontend draws on two transcript instances (J13.1, J13.2). The main transcript squeezes a
-64-byte seed $\sigma$ after the commitments and their binding exchanges (J10.3), as the frontend's first squeeze
-(the \emph{fork}, after the label \texttt{FORK}); the \emph{M lane}
-is an instance of its own, with its own session tag and $\sigma$ as its instance, which runs the M block and ends with
-a 64-byte digest $\delta$ squeezed after its last message (after the label \texttt{DIGEST}); the main transcript
-receives $\delta'$ before DL-B's first challenge (the \emph{join}, after the label \texttt{JOIN}), and the verifier
-rejects unless the lane accepted, its NARG string consumed exactly, and $\delta'=\delta$. Physically a lane address carries only $\sigma$, and a main
-address after the join only $\delta'$, whereas (B2) asks a site's bad set to be determined by the answers at the strict
-prefixes of its address and Theorem~\ref{thm:block} resamples the addresses strictly extending a checkpoint index. The
-lemma below moves the run to a logical oracle in which every address names its whole history, and charges the move
-once.
+With an M table the Jolt frontend draws on three transcript instances (J13.1, J13.2): the main transcript and two
+\emph{lanes}, taken in fork order $j=1$ (the \emph{M lane}) and $j=2$ (the \emph{Trees M lane}). The main transcript
+squeezes a 64-byte seed $\sigma_j$ after the label $\texttt{FORK}_j$ (the \emph{fork}): $\sigma_1$ after the
+commitments and their binding exchanges (J10.3), as the frontend's first squeeze; $\sigma_2$ right after DL-B's last
+site ($\kappa_4$), or after $e_P$ with a pair table. Lane $j$ is an instance of its own, with its own session tag and $\sigma_j$ as its instance: the M lane runs
+the M block, the Trees M lane runs Trees M and, with a pair table, the pair table's tree. Each ends with a 64-byte
+digest $\delta_j$ squeezed after its last site (after the label $\texttt{DIGEST}_j$); the main transcript receives
+$\delta'_j$ at the \emph{join} (after the label $\texttt{JOIN}_j$): $\delta'_1$ before DL-B's first challenge,
+$\delta'_2$ before Mosaic's $\alpha$; and the verifier rejects unless each lane accepted, its NARG string consumed
+exactly, and $\delta'_j=\delta_j$. The lanes are \emph{in series}: lane 2's fork follows lane 1's join (the Trees M
+lane's input is the M Router's output, which takes the M lane's claims), so at every point of the main chain at most
+one lane is open, and nothing is nested or parallel. Physically a lane address carries only its seed, and a main
+address after a join only that join's $\delta'_j$, whereas (B2) asks a site's bad set to be determined by the answers
+at the strict prefixes of its address and Theorem~\ref{thm:block} resamples the addresses strictly extending a
+checkpoint index. The lemma below moves the run to a logical oracle in which every address names its whole history,
+and charges the move once.
 
-\begin{definition}[Logical addresses of a lane]\label{def:logical}
-A \emph{fork address} $f$ is a main prefix ending with the label \texttt{FORK}. The logical addresses are:
+\begin{definition}[Logical addresses of the lanes]\label{def:logical}
+A \emph{fork address} $f_j$ is a logical main address ending with the label $\texttt{FORK}_j$: $f_1$ is a physical main
+prefix, and $f_2$ is a post-join address of lane 1, $(p_1,\Lambda_1,s)$ with $s$ ending with $\texttt{FORK}_2$. The
+logical addresses are:
 \begin{itemize}[leftmargin=*]
-\item a \emph{main pre-join} address: the physical main prefix, as before, through $f$ and on up to the join;
-\item a \emph{lane} address $(f,\lambda)$, with $\lambda$ the lane's absorbed prefix after its session tag and seed;
-  the \emph{digest} address $(f,\Lambda\Vert\texttt{DIGEST})$, with $\Lambda$ the whole lane transcript;
-\item a \emph{post-join} address $(p,\Lambda,s)$: $p$ is the main prefix up to the label \texttt{JOIN}, which
-  extends $f$; $\Lambda$ is the lane transcript; $s$ is the main suffix after $\delta'$.
+\item a \emph{main pre-join} address: the physical main prefix, as before, through $f_1$ and on up to the first join;
+\item a \emph{lane} address $(f_j,\lambda)$, with $\lambda$ lane $j$'s absorbed prefix after its session tag and seed;
+  the \emph{digest} address $(f_j,\Lambda_j\Vert\texttt{DIGEST}_j)$, with $\Lambda_j$ the whole lane transcript;
+\item a \emph{post-join} address of lane $j$, $(p_j,\Lambda_j,s)$: $p_j$ is the logical main address up to the label
+  $\texttt{JOIN}_j$, which extends $f_j$; $\Lambda_j$ is lane $j$'s transcript; $s$ is the main suffix after
+  $\delta'_j$, up to the next join.
 \end{itemize}
-The \emph{ancestors} of a main pre-join address are its strict prefixes; of $(f,\lambda)$, the prefixes of $f$, $f$
-itself and $(f,\lambda')$ for the strict prefixes $\lambda'$ of $\lambda$; of $(p,\Lambda,s)$, the prefixes of $p$,
-$p$ itself, every $(f,\lambda')$ with $\lambda'$ a prefix of $\Lambda$, the digest address, and $(p,\Lambda,s')$ for
-the strict prefixes $s'$ of $s$. The \emph{descendants} of $i$ are the addresses of which $i$ is an ancestor. A
-logical address encodes its ancestors injectively, so the ancestor relation is acyclic and the descendants of two
-distinct indices at one position are disjoint. A physical lane or post-join address that the simulator below does not
-map to a logical address is an \emph{orphan}; orphans lie outside every checkpoint block.
+So a main address after both joins is $((p_1,\Lambda_1,s_1),\Lambda_2,s_2)$. The \emph{ancestors} of a main pre-join
+address are its strict prefixes; of $(f_j,\lambda)$, the ancestors of $f_j$, $f_j$ itself and $(f_j,\lambda')$ for the
+strict prefixes $\lambda'$ of $\lambda$; of $(p_j,\Lambda_j,s)$, the ancestors of $p_j$, $p_j$ itself, every
+$(f_j,\lambda')$ with $\lambda'$ a prefix of $\Lambda_j$, the digest address, and $(p_j,\Lambda_j,s')$ for the strict
+prefixes $s'$ of $s$. So every address of lane 2, and every post-join address of lane 2, has the whole M lane among
+its ancestors. The \emph{descendants} of $i$ are the addresses of which $i$ is an ancestor. Each lane has its own
+session tag and labels, and a logical address encodes its ancestors injectively, so the ancestor relation is acyclic
+and the descendants of two distinct indices at one position are disjoint. A physical lane or post-join address that
+the simulator below does not map to a logical address is an \emph{orphan}; orphans lie outside every checkpoint block.
 \end{definition}
 
 \begin{lemma}[Fork/join binding]\label{lem:fork-join}
 Let $O^*$ be an independent uniform answer per logical address, and $q=Q_A+R$ the physical oracle evaluations of
-\eqref{eq:typed} (verifier completion included; the labeled fork and digest squeezes count as their own addresses,
-because the labels are absorbed). There is a simulator $S$, between the physical queries of $\mathcal A$ and of the
-verifier and $O^*$, such that $\mathcal A^*:=\mathcal A^S$ makes at most $Q_A$ queries to $O^*$, $V^*:=V^S$ at most
-$R$, and
+\eqref{eq:typed} (verifier completion included; the labeled fork and digest squeezes of both lanes count as their own
+addresses, because the labels are absorbed). There is a simulator $S$, between the physical queries of $\mathcal A$
+and of the verifier and $O^*$, such that $\mathcal A^*:=\mathcal A^S$ makes at most $Q_A$ queries to $O^*$, $V^*:=V^S$
+at most $R$, and
 \[
  \Pr[V^*\text{ accepts }\mathcal A^*]\;\ge\;\Pr[V\text{ accepts }\mathcal A]-\kappa_{\rm bind},\qquad
  \kappa_{\rm bind}\le\frac{3q^2}{2^{512}} .
@@ -262,34 +272,46 @@ $R$, and
 Per query this is at most $3q/2^{512}$, within $2^{-128}$ only while $q\le2^{384}/3$ (about $2^{382.4}$).
 \end{lemma}
 \begin{proof}
-$S$ caches its answers and answers:
+$S$ caches its answers and keeps one seed table and one digest table per lane, keyed by that lane's session tag. It
+answers:
 \begin{itemize}[leftmargin=*]
-\item a main pre-join query, the fork's included, by $O^*$ at the same address; a fork squeeze outputs
-  $\sigma:=O^*(f)$ and records $\sigma\mapsto f$;
-\item a lane query under seed $\sigma$ by $O^*(f,\lambda)$ if $\sigma\mapsto f$ is recorded, and from a fixed orphan
-  table otherwise; a digest squeeze under a recorded seed outputs $\delta:=O^*(f,\Lambda\Vert\texttt{DIGEST})$ and
-  records $\delta\mapsto(f,\Lambda)$;
-\item a post-join query $p\Vert\texttt{JOIN}\Vert\delta'\Vert s$ by $O^*(p,\Lambda,s)$ if $\delta'\mapsto(f,\Lambda)$
-  is recorded and $f$ is $p$'s own fork address (the \emph{same-fork check}: a digest recorded under another fork
-  identifies no usable lane for $p$), and from the orphan table, keyed by the physical address, otherwise.
+\item a main query by resolving it left to right: its physical prefix up to the first join is a main pre-join address;
+  at each $\texttt{JOIN}_j\Vert\delta'$, $S$ looks $\delta'$ up in lane $j$'s digest table, with the \emph{same-fork
+  check} against the logical prefix resolved so far ($f_j$ must be that prefix's own $\texttt{FORK}_j$ address: a
+  digest recorded under another fork identifies no usable lane), and on success continues with the post-join address
+  $(p_j,\Lambda_j,\cdot)$. A query whose every join resolves is answered by $O^*$ at its logical address; a fork
+  squeeze of lane $j$ outputs $\sigma:=O^*(f_j)$ and records $\sigma\mapsto f_j$ in lane $j$'s seed table. A main query
+  that fails at any join, or whose prefix is already an orphan, is answered from a fixed orphan table, keyed by its
+  physical address. In particular a query at a Trees M fork address whose M join has not resolved is an orphan: it
+  gets a cached orphan answer and registers no seed in lane 2's table, so lane 2 can be entered only behind a resolved
+  lane-1 join;
+\item a query of lane $j$ under seed $\sigma$ by $O^*(f_j,\lambda)$ if $\sigma\mapsto f_j$ is recorded in lane $j$'s
+  seed table, and from the orphan table otherwise; a digest squeeze under a recorded seed outputs
+  $\delta:=O^*(f_j,\Lambda_j\Vert\texttt{DIGEST}_j)$ and records $\delta\mapsto(f_j,\Lambda_j)$ in lane $j$'s digest
+  table.
 \end{itemize}
-$S$ aborts on the following events, each tested at the \emph{first} evaluation of a labeled output address (a fork or
-a digest squeeze; re-reads come from the cache, so re-reading a cached digest whose value already appeared in an orphan
-query incurs no new charge):
-(E1) a fork squeeze outputs a $\sigma$ under which an orphan lane query was already made;
-(E2) two distinct fork addresses output the same $\sigma$;
-(E3) a digest squeeze outputs a $\delta$ with which an orphan post-join query was already made;
-(E4) two distinct digest addresses output the same $\delta$.
-A guess alone is no event: orphan queries may stay in the log. Each squeeze is a fresh uniform $512$-bit answer, so
-$\Pr[E_1],\Pr[E_3]\le q^2/2^{512}$ and $\Pr[E_2],\Pr[E_4]\le q^2/2^{513}$, and $\Pr[E_1\cup\dots\cup E_4]\le
-3q^2/2^{512}$.
+A lane query is looked up in its own lane's seed table only, and a join in its own lane's digest table only.
+$S$ aborts on the following events, read as unions over both lanes and each tested at the \emph{first} evaluation of a
+labeled output address of either lane (a fork or a digest squeeze; re-reads come from the cache, so re-reading a
+cached digest whose value already appeared in an orphan query incurs no new charge):
+(E1) a fork squeeze of lane $j$ outputs a $\sigma$ under which an orphan query of lane $j$ was already made;
+(E2) two distinct fork addresses of lane $j$ output the same $\sigma$;
+(E3) a digest squeeze of lane $j$ outputs a $\delta$ with which an orphan main query failing at $\texttt{JOIN}_j$ was
+already made;
+(E4) two distinct digest addresses of lane $j$ output the same $\delta$.
+A guess alone is no event: orphan queries may stay in the log. Coincidences across lanes are harmless, because the
+tables are per lane. The first evaluations of labeled output addresses number at most $q$ in all, across both lanes,
+and each is a fresh uniform $512$-bit answer. For each hit class a fresh output faces at most $q$ earlier orphan
+guesses of its own lane, so $\Pr[E_1],\Pr[E_3]\le q^2/2^{512}$; for each collision class the within-lane pairs number
+at most $\binom q2$ in all, so $\Pr[E_2],\Pr[E_4]\le q^2/2^{513}$; and $\Pr[E_1\cup\dots\cup E_4]\le3q^2/2^{512}$.
 
 Couple the real run with the run through $S$ over $O^*$; their views agree until the first bad event. Outside
 E1--E4 every physical address keeps one classification (logical or orphan) for the whole run, since no seed or digest
-is output after it was used in an orphan query, and distinct physical addresses map to distinct logical ones, since
-a seed names one fork (E2), a digest one completed lane (E4), and the same-fork check ties that lane to $p$. Hence the
-answers are independent and uniform, the joint view of $\mathcal A$ and the verifier is the real one, and so are the
-proof bytes. Each physical query becomes at most one query to $O^*$.
+is output after it was used in an orphan query of its lane, and distinct physical addresses map to distinct logical
+ones, since a seed names one fork of its lane (E2), a digest one completed lane (E4), the same-fork check ties that
+lane to $p_j$, and the left-to-right resolution makes each join's lookup depend only on the prefix before it. Hence
+the answers are independent and uniform, the joint view of $\mathcal A$ and the verifier is the real one, and so are
+the proof bytes. Each physical query becomes at most one query to $O^*$.
 \end{proof}
 
 \begin{remark}[Checkpoints over the logical oracle]\label{rem:fork-join}
@@ -311,17 +333,41 @@ change the original run.
   run's $Q_A+R$ queries, and the typed sum \eqref{eq:typed} over the original first touches is still at most
   $(Q_A+R)\max_a\rho_a$.
 \item \emph{Defect slices.} Every frontend site keeps its bad set, now a function of the key, its logical address and
-  its ancestors' answers (a projection's also of the fixed prime stream). A lane site's depends on the fork's prefix (the statement and the commitment) and the
-  lane's earlier answers. DL-B's first batching coefficient depends on the claims of both branches, which its
-  ancestors fix; sibling main continuations $p_1\ne p_2$ that share one lane have distinct post-join addresses
-  $(p_1,\Lambda,s)$ and $(p_2,\Lambda,s)$. Lemma~\ref{lem:defect} runs along the path on which the defect lives,
-  which is linear in each branch, and both branches' claims reach DL-B's batch after $\delta$.
-\item \emph{No new checkpoint.} The application checkpoint (Theorem~\ref{thm:pcs}'s level~1, Section~\ref{sec:pcs-compose}) precedes the fork;
-  its index is an ancestor of every fork, lane and post-join address of the run, so its block contains them all and
-  the lane's sites belong to its segment, with no serial order imposed on the two branches. The later levels sit at
-  post-join addresses, and their blocks are their descendants.
+  its ancestors' answers (a projection's also of the fixed prime stream). A site of lane $j$ depends on $f_j$'s
+  ancestors and on the lane's earlier answers: the M lane's on the statement and the commitment; the Trees M lane's
+  also on the M lane through $\delta'_1$ and on main through DL-B and, with a pair table, $e_P$, which fix the trees'
+  input claims before $\sigma_2$. The register Twist's first batching coefficient keeps its bad set, now at the fork
+  address $f_2$. DL-B's first batching coefficient depends on the claims of both branches of lane 1, and Mosaic's
+  $\alpha$ is the first draw that depends on the claims of both branches of lane 2 (the register Twist's, Trees B's,
+  DL-C's and Shout's CPU claims, and the trees' claims on M.T and P.T); their ancestors fix them. Sibling main
+  continuations $p_1\ne p_2$ from one fork that share one lane transcript $\Lambda_j$ have distinct post-join addresses
+  $(p_1,\Lambda_j,s)$ and $(p_2,\Lambda_j,s)$. Lemma~\ref{lem:defect} runs along the path on which the defect lives,
+  which is linear in each branch, and both branches' claims reach DL-B's batch after $\delta'_1$ and Mosaic's batch
+  after $\delta'_2$.
+\item \emph{No new checkpoint.} The application checkpoint (Theorem~\ref{thm:pcs}'s level~1, Section~\ref{sec:pcs-compose}) precedes both forks;
+  its index is an ancestor of every fork, lane and post-join address of either lane, so its block contains them all and
+  both lanes' sites belong to its segment, with no serial order imposed on the branches. The later levels sit at
+  post-join addresses of both lanes, and their blocks are their descendants.
 \item \emph{Rate.} Per query $\kappa_{\rm bind}$ is at most $3(Q_A+R)/2^{512}$, within $2^{-128}$
   only while $Q_A+R\le2^{384}/3$ (about $2^{382.4}$). It is a typed term of its own in \eqref{eq:typed}, separate from the algebraic site rates and
   from the unpriced ideal-permutation bridge of the transcript.
 \end{itemize}
 \end{remark}
+
+\paragraph{The Trees M fork address without a pair table.} The fork label is absorbed, so each labeled squeeze is a
+physical address of its own (the lemma counts it so). Without a pair table nothing but $\texttt{FORK}_2$ is absorbed
+between DL-B's last $\kappa$ ($\kappa_4$) and $\sigma_2$, and nothing at all between $\sigma_2$ and the register Twist's
+first $\gamma$, whose grinding is $0$ bits. So $\kappa_4$ is answered alone at its address (loss 4, gate 3, rate
+$2^{-129}$), and the fork address $f_2$ answers $\sigma_2$ and then, after the register Twist's $0$-bit grind check,
+its $\gamma$ (loss 1, gate 0, rate exactly $2^{-128}$; $\sigma_2$ tests nothing). The first-touch accounting of
+\eqref{eq:typed} charges each touched address at its own rate, independent components of one compound answer
+included, so it rests on these two physical addresses. The census (J13.3), whose recorder ignores labels, groups the
+three draws into one run of loss 5 at gate 3 (rate $5\cdot2^{-131}=2^{-128.68}$); that grouping is the census's
+only, and its rate, below the fork address's, does not stand in for it. With a pair table $e_P$ is received between
+$\kappa_4$ and $\sigma_2$, so the census run and the physical address agree (loss 1, gate 0). The M lane's digest is
+the precedent: without the row merge the census puts $\delta_1$ in DL-M2's last $\kappa$ run, whose rate is the
+$\kappa$'s own and bounds both addresses. Both addresses here are within the target, and the worst stays $2^{-128}$.
+The ledger forms the physical addresses (its census runs split at the lanes' fork and digest labels) on its whole grid
+and checks each within the target: \vsxPhysAddresses{} addresses, the worst at $2^{\vsxPhysWorst}$; in the
+\vsxPairFreeConfigs{} configurations with an M table and no pair table, $\kappa_4$'s address at
+$2^{\vsxKappaFourRate}$ and the fork address at $2^{\vsxForkAddressRate}$.
