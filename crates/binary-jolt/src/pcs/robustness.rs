@@ -12,7 +12,7 @@
 //! A panic is a finding: it is reported with its position and kind.
 
 use super::conformance::{self, Keys};
-use crate::prover::e2e;
+use crate::zkvm::prover::e2e;
 use super::*;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
@@ -106,7 +106,7 @@ impl WithBackend for Fuzz<'_> {
         let keys = Keys::<B>::new(parts.slots.pcs.clone(), self.0);
         let g = parts.take_g();
         let public = parts.public();
-        let (narg, sizes) = e2e::prove_owned_with_sizes::<B>(&keys.pk, &public, &parts.witness(), g, vec![]).expect("an honest proof");
+        let (narg, sizes) = e2e::prove::<B>(&keys.pk, &public, &parts.witness(), g, vec![]).expect("an honest proof");
         e2e::verify_unadmitted::<B>(&keys.vk, &public, None, &narg).expect("the honest proof verifies");
         let all = cases(&narg, &sizes);
         let next = std::sync::atomic::AtomicUsize::new(0);
@@ -155,8 +155,8 @@ impl WithBackend for Fuzz<'_> {
 fn malformed_proofs_are_rejected_without_a_panic() {
     let dir = std::env::temp_dir().join(format!("binary-jolt-pcs-robustness-{}", std::process::id()));
     let mut findings = Vec::new();
-    for id in registered() {
-        let (count, bad) = dispatch(id, Fuzz(&dir)).unwrap();
+    for id in BackendId::built() {
+        let (count, bad) = dispatch(id, Fuzz(&dir));
         eprintln!("{id}: {count} malformed proofs, {} findings", bad.len());
         findings.extend(bad);
     }

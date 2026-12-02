@@ -1,17 +1,19 @@
 //! J4d: Jolt's inlines and the 0x5B virtual rows in Jolt (specs/binary-jolt/jolt/J11-inlines.md,
 //! J12-virtual.md), checked here against:
 //! - the pinned template data and the spec's table T0 (row counts, classes, S2, R1/R2);
-//! - J2's executable semantics (`binary_jolt::inlines::effect`, bit-exact with Jolt's tracer on the 14 kinds the
-//!   external guest programs use): honest calls give J2's RAM, and J2's faults are unsatisfiable;
+//! - Jolt's tracer at the pin (`jolt_eei::reference`) on the 14 kinds the external guest programs use: honest calls
+//!   give the tracer's RAM, and calls the tracer aborts are unsatisfiable;
 //! - an independent interpreter of C rows written below (binary-jolt's row semantics, not Jolt's code).
-//! The lockstep oracle against Jolt's tracer for all 27 kinds and the relational attacks live in
-//! an external oracle (it needs Jolt's crates at the pin; not part of this release).
+//!
+//! A lockstep oracle for all 27 kinds and the relational attacks are external (not part of this release).
 
-use binary_jolt::inlines::{self as j2, InlineFault, InlineKind, InlineMemory, InlineOperands};
-use binary_jolt::prover::templates::inlines::{
+use binary_jolt::zkvm::jolt_eei::layout::MemConfig;
+use binary_jolt::zkvm::jolt_eei::reference::{minimal_elf, Reference};
+use binary_jolt::zkvm::jolt_eei::Fixture;
+use binary_jolt::zkvm::prover::templates::inlines::{
     self as inl, check_premises, glv, lookup, templates, AluOp, Br, CRow, Class, Lookup, MOp, NonLive, Reg, ShiftKind, Src,
 };
-use binary_jolt::prover::templates::virt;
+use binary_jolt::zkvm::prover::templates::virt;
 use std::collections::{BTreeMap, VecDeque};
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -269,39 +271,66 @@ fn premises_refuse_mutations() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Honest calls against J2 (the 14 kinds J2 implements).
+// Honest calls against Jolt's tracer (the 14 kinds the external guest programs use).
 // ---------------------------------------------------------------------------------------------------------------
 
-struct Mem(BTreeMap<u64, u64>);
-impl InlineMemory for Mem {
-    fn load(&mut self, a: u64) -> Result<u64, InlineFault> {
-        if (RAM_LO..RAM_HI).contains(&a) {
-            Ok(self.0.get(&a).copied().unwrap_or(0))
-        } else {
-            Err(InlineFault::Memory { address: a })
-        }
+const KINDS: [&str; 14] = [
+    "SHA256_INLINE",
+    "SHA256_INIT_INLINE",
+    "KECCAK256_INLINE",
+    "KECCAK256_ABSORB_PERMUTE_INLINE",
+    "BLAKE2_INLINE",
+    "SECP256K1_MULQ",
+    "SECP256K1_SQUAREQ",
+    "SECP256K1_DIVQ",
+    "SECP256K1_MULR",
+    "SECP256K1_SQUARER",
+    "SECP256K1_DIVR",
+    "SECP256K1_GLVR_ADV",
+    "BLAKE3_INLINE",
+    "BLAKE3_KEYED64_INLINE",
+];
+
+/// The tracer runs the inline `t` at (rs1, rs2, rs3) = `ops` from registers `x` and RAM `mem` (code at `RAM_LO`, the
+/// operands from `RAM_LO + 0x1000` on, in the stack). Returns the RAM words at `mem`'s and the stored addresses after
+/// the call and the call's `VirtualAdvice` words, or the tracer's fault.
+fn tracer_call(t: &inl::InlineTemplate, ops: (u8, u8, u8), x: &[u64; 128], mem: &BTreeMap<u64, u64>) -> Result<(BTreeMap<u64, u64>, Vec<u64>), String> {
+    let (opcode, f3, f7) = t.key;
+    let word = opcode | (ops.2 as u32) << 7 | f3 << 12 | (ops.0 as u32) << 15 | (ops.1 as u32) << 20 | f7 << 25;
+    let code: Vec<u8> = [word, 0x6f].iter().flat_map(|w| w.to_le_bytes()).collect();
+    let config = MemConfig {
+        max_input_size: 64,
+        max_trusted_advice_size: 0,
+        max_untrusted_advice_size: 0,
+        max_output_size: 64,
+        stack_size: 0x1_0000,
+        heap_size: RAM_HI - RAM_LO,
+        program_size: code.len() as u64,
+    };
+    let mut r = Reference::new(&minimal_elf(&code), &config, &Fixture::default())?;
+    let cpu = r.cpu();
+    for (r, &v) in cpu.x[1..32].iter_mut().zip(&x[1..32]) {
+        *r = v as i64;
     }
-    fn store(&mut self, a: u64, v: u64) -> Result<(), InlineFault> {
-        if (RAM_LO..RAM_HI).contains(&a) {
-            self.0.insert(a, v);
-            Ok(())
-        } else {
-            Err(InlineFault::Memory { address: a })
-        }
+    for (&a, &v) in mem {
+        cpu.mmu.memory.write_doubleword(a, v);
     }
+    let stores = r.step().map_err(|f| f.message)?;
+    let advice = r.advice();
+    let addresses: Vec<u64> = mem.keys().chain(stores.keys()).copied().collect();
+    let memory = &mut r.cpu().mmu.memory;
+    Ok((addresses.into_iter().map(|a| (a, memory.read_doubleword(a))).collect(), advice))
 }
 
-/// One call: J2's `execute` and the instantiated sequence (with J2's advice, plus the GLV check's for GLVR_ADV) on the
-/// same registers and RAM. Returns whether J2 completed; panics if the two disagree.
-fn call(t: &inl::InlineTemplate, kind: InlineKind, ops: (u8, u8, u8), x: [u64; 128], mem: &BTreeMap<u64, u64>, what: &str) -> bool {
-    let iops = InlineOperands { rs1: x[ops.0 as usize], rs2: x[ops.1 as usize], rs3: x[ops.2 as usize] };
-    let mut jmem = Mem(mem.clone());
-    let j = j2::execute(kind, iops, &mut jmem);
-    let mut advice: VecDeque<u64> = match &j {
-        Ok(e) => e.advice.iter().copied().collect(),
+/// One call: the tracer and the instantiated sequence (with the tracer's advice, plus the GLV check's for
+/// GLVR_ADV) on the same registers and RAM. Returns whether the tracer completed; panics if the two disagree.
+fn call(t: &inl::InlineTemplate, ops: (u8, u8, u8), x: [u64; 128], mem: &BTreeMap<u64, u64>, what: &str) -> bool {
+    let traced = tracer_call(t, ops, &x, mem);
+    let mut advice: VecDeque<u64> = match &traced {
+        Ok((_, words)) => words.iter().copied().collect(),
         Err(_) => VecDeque::new(),
     };
-    if kind == InlineKind::Secp256k1GlvrAdv {
+    if t.name == "SECP256K1_GLVR_ADV" {
         let p = x[ops.0 as usize];
         let k: [u64; 4] = std::array::from_fn(|i| mem.get(&(p.wrapping_add(8 * i as u64))).copied().unwrap_or(0));
         advice.extend(glv::advice(k));
@@ -309,33 +338,33 @@ fn call(t: &inl::InlineTemplate, kind: InlineKind, ops: (u8, u8, u8), x: [u64; 1
     let rows = t.instantiate(ops);
     let mut st = St { x, mem: mem.clone(), advice };
     let r = run(&rows, &mut st);
-    match j {
-        Ok(_) => {
-            assert_eq!(r, Ok(()), "{} {what}: J2 completes, the sequence is unsatisfiable", t.name);
-            for (a, v) in &jmem.0 {
-                assert_eq!(st.mem.get(a), Some(v), "{} {what}: RAM at {a:#x}", t.name);
+    match traced {
+        Ok((after, _)) => {
+            assert_eq!(r, Ok(()), "{} {what}: the tracer completes, the sequence is unsatisfiable", t.name);
+            for (a, v) in &after {
+                assert_eq!(st.mem.get(a).copied().unwrap_or(0), *v, "{} {what}: RAM at {a:#x}", t.name);
             }
             assert_eq!(st.x[1..32], x[1..32], "{} {what}: a guest register changed", t.name);
             assert!(st.advice.is_empty(), "{} {what}: advice left over", t.name);
             true
         }
         Err(f) => {
-            assert!(r.is_err(), "{} {what}: J2 faults ({f:?}), the sequence is satisfiable", t.name);
+            assert!(r.is_err(), "{} {what}: the tracer faults ({f}), the sequence is satisfiable", t.name);
             false
         }
     }
 }
 
-fn template(kind: InlineKind) -> &'static inl::InlineTemplate {
-    templates().unwrap().iter().find(|t| t.name == kind.name()).unwrap_or_else(|| panic!("{}", kind.name()))
+fn template(name: &str) -> &'static inl::InlineTemplate {
+    templates().unwrap().iter().find(|t| t.name == name).unwrap_or_else(|| panic!("{name}"))
 }
 
 #[test]
-fn honest_calls_match_j2_and_faults_are_unsatisfiable() {
+fn honest_calls_match_the_tracer_and_faults_are_unsatisfiable() {
     let mut rng = Rng(0x4d0d);
     let (mut matched, mut faults) = (0, 0);
-    for kind in InlineKind::ALL {
-        let t = template(kind);
+    for name in KINDS {
+        let t = template(name);
         for n in 0..120usize {
             let regs = [5u8, 6, 7, 10, 11, 12, 28, 31];
             let mut ops = (regs[(rng.next() % 8) as usize], regs[(rng.next() % 8) as usize], regs[(rng.next() % 8) as usize]);
@@ -371,7 +400,7 @@ fn honest_calls_match_j2_and_faults_are_unsatisfiable() {
             if n % 29 == 17 {
                 x[ops.0 as usize] = x[ops.0 as usize].wrapping_add(4); // misaligned
             }
-            if call(t, kind, ops, x, &mem, &format!("call {n}")) {
+            if call(t, ops, x, &mem, &format!("call {n}")) {
                 matched += 1;
             } else {
                 faults += 1;
@@ -382,10 +411,9 @@ fn honest_calls_match_j2_and_faults_are_unsatisfiable() {
 }
 
 /// Directed strict edges (J12.4): DIV with b = m, a = 0 and 0/0; dividends at and above m; MUL/SQUARE with
-/// operands that overflow the quotient; results at m - 1. J2 decides each one; the sequence must agree.
+/// operands that overflow the quotient; results at m - 1. The tracer decides each one; the sequence must agree.
 #[test]
-fn strict_edges_follow_j2() {
-    use InlineKind::*;
+fn strict_edges_follow_the_tracer() {
     let sub = |m: [u64; 4], k: u64| -> [u64; 4] {
         let mut out = m;
         let (v, mut borrow) = out[0].overflowing_sub(k);
@@ -409,9 +437,9 @@ fn strict_edges_follow_j2() {
         out
     };
     let (mut done, mut faults) = (0, 0);
-    for kind in [Secp256k1MulQ, Secp256k1SquareQ, Secp256k1DivQ, Secp256k1MulR, Secp256k1SquareR, Secp256k1DivR] {
-        let t = template(kind);
-        let (m, _) = inl::strict::modulus(kind.name()).unwrap();
+    for name in ["SECP256K1_MULQ", "SECP256K1_SQUAREQ", "SECP256K1_DIVQ", "SECP256K1_MULR", "SECP256K1_SQUARER", "SECP256K1_DIVR"] {
+        let t = template(name);
+        let (m, _) = inl::strict::modulus(name).unwrap();
         let vals = [[0u64; 4], [1, 0, 0, 0], sub(m, 1), m, add(m, 1), [u64::MAX; 4], [2, 0, 0, 0]];
         for a in vals {
             for b in vals {
@@ -433,7 +461,7 @@ fn strict_edges_follow_j2() {
                         mem.insert(x[ops.0 as usize] + 8 * w as u64, a[w]);
                         mem.entry(x[ops.2 as usize] + 8 * w as u64).or_insert(0xdead);
                     }
-                    if call(t, kind, ops, x, &mem, &format!("a {a:x?} b {b:x?} ops {ops:?}")) {
+                    if call(t, ops, x, &mem, &format!("a {a:x?} b {b:x?} ops {ops:?}")) {
                         done += 1;
                     } else {
                         faults += 1;
@@ -603,8 +631,8 @@ fn translator_refuses_premise_violations() {
 
 /// The RV64IMAC protocol's flags in Jolt's bit positions (J9.1 order; the RV64IMAC protocol's `tmis` has no Jolt bit and is 0 here).
 fn guest_flags(rv64imac: u32) -> u32 {
-    use binary_jolt::rom::flag as f;
-    use binary_jolt::prover::table::wvec::kflag as k;
+    use binary_jolt::zkvm::rom::flag as f;
+    use binary_jolt::zkvm::prover::table::wvec::kflag as k;
     let map = [
         (f::LIVE, k::LIVE), (f::STRAP, k::STRAP), (f::EBREAK, k::EBREAK), (f::LAST, k::LAST), (f::USE_IMM, k::USE_IMM),
         (f::SUB, k::SUB), (f::SGN, k::SGN), (f::JUMP, k::JUMP), (f::JALR, k::JALR), (f::BR_EQ, k::BR_EQ),
@@ -617,9 +645,9 @@ fn guest_flags(rv64imac: u32) -> u32 {
 
 #[test]
 fn lowering_matches_rv64imac_rows() {
-    use binary_jolt::rom::compile;
-    use binary_jolt::prover::table::wvec::{kflag, kmode};
-    use binary_jolt::prover::templates::{Imm, Reg as T};
+    use binary_jolt::zkvm::rom::compile;
+    use binary_jolt::zkvm::prover::table::wvec::{kflag, kmode};
+    use binary_jolt::zkvm::prover::templates::{Imm, Reg as T};
     let r = |op: u32, f3: u32, f7: u32, rd: u32, rs1: u32, rs2: u32| op | rd << 7 | f3 << 12 | rs1 << 15 | rs2 << 20 | f7 << 25;
     let i = |op: u32, f3: u32, rd: u32, rs1: u32, imm: u32| op | rd << 7 | f3 << 12 | rs1 << 15 | (imm & 0xfff) << 20;
     let s = |f3: u32, rs1: u32, rs2: u32, imm: u32| 0x23 | (imm & 31) << 7 | f3 << 12 | rs1 << 15 | rs2 << 20 | (imm >> 5) << 25;
@@ -679,7 +707,7 @@ fn lowering_matches_rv64imac_rows() {
             _ => (T::Cell(v.ra1), T::Cell(v.ra2)),
         };
         assert_eq!((t.ra1, t.ra2, t.wd), (ra1, ra2, T::Cell(v.wd)), "{c:?}: registers");
-        let imm_used = v.flags & binary_jolt::rom::flag::USE_IMM != 0 || v.mode == 1 << kmode::IMM;
+        let imm_used = v.flags & binary_jolt::zkvm::rom::flag::USE_IMM != 0 || v.mode == 1 << kmode::IMM;
         // A shift row reads s = imm[0..6]; the RV64IMAC protocol keeps the whole I-immediate there (SRAI's funct6 bit included).
         let want = if v.q_kind != 0 { v.imm & 63 } else { v.imm };
         if imm_used {
@@ -728,7 +756,7 @@ fn lowering_matches_rv64imac_rows() {
 
 #[test]
 fn providers_answer_per_site() {
-    use binary_jolt::prover::templates::{virt::Virtual, Provided, Site, TemplateProvider};
+    use binary_jolt::zkvm::prover::templates::{virt::Virtual, Provided, Site, TemplateProvider};
     let site = |word: u32| Site { pc_a: 0x8000_0000, len: 4, word };
     let inline = |f3: u32, f7: u32, rs1: u32, rs2: u32, rs3: u32| 0x0B | rs3 << 7 | f3 << 12 | rs1 << 15 | rs2 << 20 | f7 << 25;
     let p = inl::Inlines;
@@ -757,7 +785,7 @@ fn providers_answer_per_site() {
                 live += 1;
                 for r in &t.rows {
                     // The word's rd is the template's Rd (x0 stays cell 0).
-                    use binary_jolt::prover::templates::Reg as T;
+                    use binary_jolt::zkvm::prover::templates::Reg as T;
                     assert!(r.wd == T::Cell(0) || (r.wd == T::Rd && rd != 0), "{w:#x}: P-V");
                 }
             }
@@ -979,12 +1007,11 @@ fn strict_attacks_satisfy_jolts_rows_and_are_refuted() {
     eprintln!("strict attacks (relational, refuted): {by:?}");
 }
 
-/// The honest GLV words (J2) and the check's extra advice for k at rs1.
+/// The honest GLV words (the tracer's) and the check's extra advice for k at rs1.
 fn glv_honest(k: [u64; 4]) -> (Vec<u64>, Vec<u64>) {
     let (x, mem) = site(&k, &[]);
-    let mut jm = Mem(mem);
-    let e = j2::execute(InlineKind::Secp256k1GlvrAdv, InlineOperands { rs1: x[10], rs2: x[11], rs3: x[12] }, &mut jm).expect("J2 completes");
-    (e.advice.clone(), glv::advice(k).to_vec())
+    let (_, advice) = tracer_call(template("SECP256K1_GLVR_ADV"), (10, 11, 12), &x, &mem).expect("the tracer completes");
+    (advice, glv::advice(k).to_vec())
 }
 
 /// F1 and F2 (GLV, J11.6): the pinning check refutes every alternative decomposition. Families (each is accepted by
@@ -994,7 +1021,7 @@ fn glv_honest(k: [u64; 4]) -> (Vec<u64>, Vec<u64>) {
 /// unreduced k ≥ n with its own β, ρ (k mod n).
 #[test]
 fn glv_alternatives_are_refuted() {
-    let t = template(InlineKind::Secp256k1GlvrAdv);
+    let t = template("SECP256K1_GLVR_ADV");
     let (a1, b1, a2, n) = (I::u(&glv::A1), I::u(&glv::B1), I::u(&glv::A2), I::u(&glv::N));
     let two64 = I::u(&[0, 1]);
     let mut rng = Rng(0x61f);
@@ -1009,7 +1036,7 @@ fn glv_alternatives_are_refuted() {
     ks.push([0, 0, 0, 0]);
     ks.push([1, 0, 0, 0]);
     for k in ks {
-        // k < n for the honest families (J2 reduces k ≥ n first; the unreduced family below covers it).
+        // k < n for the honest families (Jolt reduces k ≥ n first; the unreduced family below covers it).
         let k: [u64; 4] = if glv::ge(&k, &glv::N) { glv::limbs(&glv::sub(&k, &glv::N), 4).try_into().unwrap() } else { k };
         let (words, extra) = glv_honest(k);
         {
@@ -1196,7 +1223,7 @@ fn glv_sequence_equals_the_normative_data() {
     assert_eq!(data["rows_sha256"], digest.as_str());
     assert_eq!((data["name"].as_str(), data["rows_count"].as_u64()), (Some("SECP256K1_GLVR_ADV"), Some(rows.len() as u64)));
     assert_eq!(data["canonical_operands"], serde_json::json!({"rs1": 10, "rs2": 11, "rs3": 12}));
-    let t = template(InlineKind::Secp256k1GlvrAdv);
+    let t = template("SECP256K1_GLVR_ADV");
     let ours = t.instantiate((10, 11, 12));
     assert_eq!(ours.len(), rows.len(), "row count");
     for (i, ((r, o), want)) in ours.iter().zip(&t.origin).zip(rows).enumerate() {
@@ -1213,7 +1240,7 @@ fn glv_sequence_equals_the_normative_data() {
 /// 1..39; instantiated at its site it is the instruction's own rows (the corpus c6 found concrete cells refused).
 #[test]
 fn virtual_templates_name_the_site_operands() {
-    use binary_jolt::prover::templates::{virt::Virtual, Provided, Reg as T, Site, TemplateProvider};
+    use binary_jolt::zkvm::prover::templates::{virt::Virtual, Provided, Reg as T, Site, TemplateProvider};
     let w = |f3: u32, f7: u32, rd: u32, rs1: u32, rs2: u32| 0x5B | rd << 7 | f3 << 12 | rs1 << 15 | rs2 << 20 | f7 << 25;
     let mut n = 0;
     for (f3, f7) in [(0, 0), (0, 1), (0, 2), (0, 3), (0, 5), (1, 0), (2, 0)] {

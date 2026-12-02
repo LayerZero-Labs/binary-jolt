@@ -15,11 +15,10 @@
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use binary_jolt::fpcheck::field::FpVerifier;
-use binary_jolt::fpcheck::Labeled;
+use binary_jolt::protocol::{FpVerifier, Labeled};
 use binary_jolt::protocol::{Result, VerifierTr, K};
-use binary_jolt::prover::sites::{self, Case, CensusData, Draw, Recorder, Site};
-use binary_jolt::prover::types::tag;
+use binary_jolt::zkvm::prover::sites::{self, Case, CensusData, Draw, Recorder, Site};
+use binary_jolt::zkvm::prover::types::tag;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
@@ -108,7 +107,7 @@ fn the_census_data_is_the_ledgers() {
         let what = format!("{} n = {} P = {}", c.shape, c.n, c.ops);
         match c.ops() {
             0 => assert!(c.l == 0 && c.u_log_bits.is_none(), "{what}"),
-            0x1fff => assert_eq!(c.l, binary_jolt::mtable::L_MIN.max(c.n - 6), "{what}"),
+            0x1fff => assert_eq!(c.l, binary_jolt::subprotocols::mtable::L_MIN.max(c.n - 6), "{what}"),
             other => panic!("{what}: P = {other:#x}"),
         }
         assert!(matches!(c.program_mode.as_str(), "committed" | "full"), "{what}");
@@ -117,8 +116,8 @@ fn the_census_data_is_the_ledgers() {
         let key = (c.shape.clone(), c.n, c.ops.clone(), c.lp, c.program_mode.clone(), c.trusted_advice);
         assert!(keys.insert(key), "{what}: twice");
         // The BitZ rule is the crate's default profile (BitZ's t rule: r1 = 17, S_MAX, T_MAX).
-        let p = binary_jolt::bitz::Profile::SHIPPED;
-        let rule = (p.r1, binary_jolt::bitz::Profile::S_MAX, binary_jolt::bitz::Profile::T_MAX);
+        let p = binary_jolt::subprotocols::bitz::Profile::SHIPPED;
+        let rule = (p.r1, binary_jolt::subprotocols::bitz::Profile::S_MAX, binary_jolt::subprotocols::bitz::Profile::T_MAX);
         assert_eq!((c.bitz_rule.r1, c.bitz_rule.s_max, c.bitz_rule.t_max), rule, "{what}: the BitZ rule");
         // A round's loss is at least its degree (Schwartz-Zippel per round), more where the role folds further checks
         // into the round (design C's "+1" rounds); the round message the census checks fixes the degree.

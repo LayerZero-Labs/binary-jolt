@@ -11,7 +11,7 @@ work (`jolt:common/src/jolt_device.rs` `MemoryConfig`; `jolt:crates/jolt-verifie
 - **Refusal** (typed error, before the transcript): the prover returns an error and the verifier rejects, both from
   their own copies of the program key and the statement; neither panics. Used for every parameter outside its range.
 - **Unsatisfiable**: a run that leaves a limit at run time (a fault of J5.5, an access outside the window) has no
-  satisfying trace; the honest prover detects it while executing (J2's executor) and returns a typed error.
+  satisfying trace; the honest prover detects it while executing and returns a typed error.
 - **Prover error**: a run longer than the largest admitted trace.
 
 ## J14.1 Per program: the program key Π

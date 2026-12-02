@@ -4,8 +4,8 @@ Part C. Interfaces: C's modes in the registry ([the Jolt spec](../jolt.md) J3.5)
 J11 (inline sequences use every row defined here). The contract is J2's (bit-exact with Jolt's tracer at the pin),
 with the strict rule: nothing the tracer aborts on, and no outcome the tracer never produces, is provable.
 
-**The 0x5B guest instructions.** The tracer decodes them at `jolt:tracer/src/instruction/mod.rs:1339-1374`; J2 runs
-them in `jolt_eei::ext::decode` and `Machine::ext_exec`. Each is a 32-bit word. Its guest row is the entry of a
+**The 0x5B guest instructions.** The tracer decodes them at `jolt:tracer/src/instruction/mod.rs:1339-1374`;
+Magnetar decodes them in `jolt_eei::ext::decode`. Each is a 32-bit word. Its guest row is the entry of a
 template (J3.2), with successor pc_A + 4:
 
 | Word (f3, f7) | Jolt | Rows (this section) |
@@ -33,8 +33,7 @@ each time with Jolt's own constraints around it.
    strict kinds, J11.6 rules on the advice-only kinds. The honest prover supplies the tracer's words (J11.5).
 2. **Guest advice loads** AdviceLB/LH/LW/LD rd (0x5B, f3 0, f7 = 0, 1, 2, 3; b = 1, 2, 4, 8 bytes). The tracer reads
    the next b bytes of the runtime advice tape (little-endian), advances its read position by b, and writes their
-   sign extension to rd. It panics if the tape has fewer than b bytes left (J2 `Machine::ext_exec` `AdviceLoad`,
-   `Fault::AdviceTape`). The template is Jolt's own lowering (`jolt:crates/jolt-program/src/expand/memory/shared.rs`
+   sign extension to rd. It panics if the tape has fewer than b bytes left. The template is Jolt's own lowering (`jolt:crates/jolt-program/src/expand/memory/shared.rs`
    `expand_advice_load`):
    - b = 8: `ADVICE rd` (1 row);
    - b < 8: `ADVICE rd; SLLI rd, rd, 64 - 8b; SRAI rd, rd, 64 - 8b` (3 rows; Jolt has the same 3 rows);
@@ -51,7 +50,7 @@ return, at widths b_1, b_2, .... The initial tape made of their bytes in order (
 exactly those values. Bytes that `VirtualHostIO` appends during the run (J12.3) land after the padding and are never
 read. The tape-end panic (`Fault::AdviceTape`) then never happens; J5.5 lists it.
 
-**Honest prover.** The values J2's executor reads from the fixture's tape (`advice_tape.bin`, or the tape a
+**Honest prover.** The values the tracer reads from the fixture's tape (`advice_tape.bin`, or the tape a
 `compute_advice` pass wrote).
 
 ## J12.2 Assertion rows
@@ -107,7 +106,7 @@ the branch condition from rv1, rv2 or imm), then the transfer bound. This needs 
 - **VirtualHostIO** (0x5B f3 2, rd = 0): one no-op row, FENCE's (J8.5), whatever the word's other
   bits: mode 0, no memory access. The tracer's effects are host-only:
   - an advice write (x10 = the advice-write call id) appends the guest bytes [x11, x11 + x12) to the runtime tape
-    when they are host-readable, and otherwise ignores the call (J2 `Machine::advice_write`);
+    when they are host-readable, and otherwise ignores the call (`jolt_eei::layout::advice_write_range`);
   - cycle markers and prints.
 
   None of these effects is architectural. A run may read back bytes it appended (an advice write, then AdviceL*): it is still provable, because the tape is
@@ -130,8 +129,7 @@ scalar field "R"), the modulus m is one of four primes, each > 2^255:
 
 a, b are the raw 256-bit little-endian words at rs1, rs2, and c is stored at rs3. The tracer computes the advice with
 the shared host functions `mulq_quotient_advice` and `mulq_division_advice` (`jolt-inlines/sdk`; secp256k1 and P-256
-call them with their moduli). J2's `inlines::secp256k1::{mul, div}` is the executable semantics for secp256k1; P-256
-is the same with its moduli. The semantics:
+call them with their moduli). The semantics:
 - **MUL / SQUARE** (b := a): c = a·b mod m. Abort iff ⌊a·b/m⌋ ≥ 2^256 (the quotient advice does not fit).
 - **DIV**: abort iff b ≡ 0 mod m (0/0 included: the inversion panics), or a ≥ m (the honest advice fails Jolt's
   `VirtualAssertEQ`). Otherwise c = a·b^(-1) mod m.

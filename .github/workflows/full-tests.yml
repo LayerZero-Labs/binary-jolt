@@ -60,7 +60,7 @@ jobs:
         run: |
           out="$RUNNER_TEMP/akita-setup"
           mkdir -p "$out"
-          cargo run --profile build-fast --locked --no-default-features --features default-pcs-akita --bin e2e_bench -- \
+          cargo run --profile build-fast --locked --bin e2e_bench -- \
             --prepare-shared-setup "$out" --scratch "$RUNNER_TEMP/planner" --logs 18,19
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -70,12 +70,10 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # Build once, in parallel: one job compiles the library tests, and one job per backend compiles that backend's
-  # corpus and statement-binding test binaries. Each binary is built exactly once and uploaded as its own artifact, so
-  # each test job downloads only the binary it runs. Most of a build is compiling binary-jolt itself, and the
-  # integration tests need it once per backend because they prove with the compile-time default backend
-  # (`pcs::DefaultPcs`, chosen by the default-pcs-* feature); in parallel, those four compiles no longer add up.
-  # All four restore the same cache; only the library job saves it (on main), so they never race on one key.
+  # Build once, in parallel: one job compiles the library tests, one the corpus and statement-binding test binaries.
+  # Every backend is built in; the integration tests prove with the default backend, which BINARY_JOLT_PCS selects at
+  # run time, so one binary serves every backend's test job. Both restore the same cache; only the library job saves
+  # it (on main), so they never race on one key.
   build-lib:
     name: Build the library tests
     runs-on: ubuntu-latest
@@ -110,12 +108,8 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  build-backends:
-    name: Build the integration tests (${{ matrix.backend }})
-    strategy:
-      fail-fast: false
-      matrix:
-        backend: [whir, akita, flock]
+  build-integration:
+    name: Build the integration tests
     runs-on: ubuntu-latest
     timeout-minutes: 60
     defaults:
@@ -133,20 +127,19 @@ jobs:
           workspaces: crates/binary-jolt -> target
           shared-key: full-tests
           save-if: false
-      - name: Build the corpus and statement-binding test binaries (${{ matrix.backend }})
+      - name: Build the corpus and statement-binding test binaries
         run: |
           out="$RUNNER_TEMP/full-pass-bin"
           mkdir -p "$out"
-          cargo test --profile build-fast --locked --no-default-features \
-            --features "default-pcs-${{ matrix.backend }}" \
+          cargo test --profile build-fast --locked \
             --test corpus --test statement_binding --no-run --message-format=json-render-diagnostics |
             jq -r 'select(.reason == "compiler-artifact" and .profile.test and .executable != null) | "\(.target.name) \(.executable)"' |
-            while read -r name exe; do cp "$exe" "$out/$name-${{ matrix.backend }}"; done
+            while read -r name exe; do cp "$exe" "$out/$name"; done
           ls -l "$out"
           test "$(find "$out" -type f | wc -l)" -eq 2
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: full-pass-bin-${{ matrix.backend }}
+          name: full-pass-bin-integration
           path: ${{ runner.temp }}/full-pass-bin
           if-no-files-found: error
           retention-days: 1
@@ -197,7 +190,7 @@ jobs:
 
   full-tests:
     name: Full tests (${{ matrix.backend }})
-    needs: [build-backends]
+    needs: [build-integration]
     strategy:
       fail-fast: false
       matrix:
@@ -220,8 +213,10 @@ jobs:
           done
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          name: full-pass-bin-${{ matrix.backend }}
+          name: full-pass-bin-integration
           path: ${{ runner.temp }}/full-pass-bin
+      - name: Select the backend
+        run: echo "BINARY_JOLT_PCS=${{ matrix.backend }}" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         if: matrix.backend == 'akita'
         with:
@@ -237,17 +232,28 @@ jobs:
           # The integration tests' scratch directory (CARGO_TARGET_TMPDIR, compiled in).
           mkdir -p target/tmp
           if [[ "${{ matrix.backend }}" == akita ]]; then
-            "$RUNNER_TEMP/full-pass-bin/corpus-akita" --ignored --exact shared_akita_setup_reproduces_the_fresh_guest_proof
+            "$RUNNER_TEMP/full-pass-bin/corpus" --ignored --exact shared_akita_setup_reproduces_the_fresh_guest_proof
           else
-            "$RUNNER_TEMP/full-pass-bin/corpus-${{ matrix.backend }}" --exact a_small_guest_proves_and_verifies
+            "$RUNNER_TEMP/full-pass-bin/corpus" --exact a_small_guest_proves_and_verifies
           fi
+      - name: per-role WHIR on a guest with program, trusted-advice and trace slots
+        if: matrix.backend == 'whir'
+        timeout-minutes: 15
+        env:
+          BINARY_JOLT_WHIR_RATES: per-role
+        run: |
+          guest="$GITHUB_WORKSPACE/tests/fixtures/jolt-guests/merkle-tree"
+          printf 'merkle-tree\t%s\t%s\n' "$guest" "$guest/fixture" > "$RUNNER_TEMP/per-role.tsv"
+          CORPUS_MANIFEST="$RUNNER_TEMP/per-role.tsv" CORPUS_OUT="$RUNNER_TEMP/per-role.jsonl" \
+            "$RUNNER_TEMP/full-pass-bin/corpus" --ignored --exact corpus
+          jq -e '.i1.verdict == "proved" and .i1.mode == "committed"' "$RUNNER_TEMP/per-role.jsonl"
       - name: statement binding
         timeout-minutes: 10
-        run: '"$RUNNER_TEMP/full-pass-bin/statement_binding-${{ matrix.backend }}"'
+        run: '"$RUNNER_TEMP/full-pass-bin/statement_binding"'
 
   full-tests-akita:
     name: Full tests (akita)
-    needs: [build-backends, prepare-akita-setup]
+    needs: [build-integration, prepare-akita-setup]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
@@ -259,7 +265,7 @@ jobs:
   gate:
     name: Full tests gate
     if: always()
-    needs: [prepare-akita-setup, build-lib, build-backends, library-e2e, full-tests, full-tests-akita]
+    needs: [prepare-akita-setup, build-lib, build-integration, library-e2e, full-tests, full-tests-akita]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

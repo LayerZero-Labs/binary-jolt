@@ -1,6 +1,5 @@
 //! Prove and verify a Jolt guest. Also supports PCS setup, pin and site inspection.
 #![allow(unexpected_cfgs)]
-#[cfg(any(feature = "pcs-akita", feature = "pcs-whir", feature = "pcs-flock"))]
 mod guest_bench;
 use binary_jolt::pcs::Result;
 #[cfg(feature = "pcs-akita")]
@@ -10,9 +9,9 @@ use std::time::Instant;
 
 #[cfg(not(binary_jolt_system_alloc))]
 #[global_allocator]
-static ALLOCATOR: binary_jolt::pool::RoomAllocator = binary_jolt::pool::RoomAllocator;
+static ALLOCATOR: binary_jolt::runtime::pool::RoomAllocator = binary_jolt::runtime::pool::RoomAllocator;
 
-#[cfg(all(feature = "pcs-flock", feature = "pcs-akita"))]
+#[cfg(all(feature = "pcs-akita", feature = "pcs-flock"))]
 fn flock_sites<B: pcs::Pcs<Params = pcs::flock::FlockParams>>(
     layout: &pcs::Layout,
     env: &pcs::KeyEnv,
@@ -22,25 +21,31 @@ fn flock_sites<B: pcs::Pcs<Params = pcs::flock::FlockParams>>(
     Ok((params, sites))
 }
 
-#[cfg(feature = "pcs-akita")]
+/// The inspection commands: Akita's shared setup, verifier pins and keys, pins, and the Fiat–Shamir sites (Akita's, or
+/// a Flock profile's).
+const INSPECTION: [&str; 5] = ["--prepare-shared-setup", "--verifier-pins", "--verifier-key", "--pcs-sites", "--pins"];
+
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if !args.iter().any(|a| INSPECTION.contains(&a.as_str())) {
+        return guest_bench::run(&args, true);
+    }
+    inspect(&args)
+}
+
+#[cfg(not(feature = "pcs-akita"))]
+fn inspect(_: &[String]) -> Result<()> {
+    Err("the PCS inspection commands need the pcs-akita feature".into())
+}
+
+#[cfg(feature = "pcs-akita")]
+fn inspect(args: &[String]) -> Result<()> {
     let flag = |name: &str| {
         args.iter()
             .position(|a| a == name)
             .and_then(|i| args.get(i + 1))
             .cloned()
     };
-    let inspection = [
-        "--prepare-shared-setup",
-        "--verifier-pins",
-        "--verifier-key",
-        "--pcs-sites",
-        "--pins",
-    ];
-    if !args.iter().any(|a| inspection.contains(&a.as_str())) {
-        return guest_bench::run(&args, true);
-    }
     let scratch = match flag("--scratch") {
         Some(dir) => std::path::PathBuf::from(dir),
         None => guest_bench::default_scratch()?,
@@ -84,59 +89,11 @@ fn main() -> Result<()> {
         }
         return Ok(());
     }
-    #[cfg(feature = "pcs-flock")]
-    if args.iter().any(|a| a == "--pcs-sites")
-        && flag("--pcs").is_some_and(|p| p.starts_with("flock-"))
-    {
-        // A Flock profile's sites per trace row, with the row's live configuration (its descriptor: the Ligerito TOML
-        // and binary-jolt's line), for an external site checker.
-        // Each size twice: as the trace (per proof) and as a precommitted program slot (J3's program and advice slots).
-        let name = flag("--pcs").unwrap_or_default();
-        let (mut rows, mut pre_rows) = (serde_json::Map::new(), serde_json::Map::new());
-        for &log in &logs {
-            let log32 = u32::try_from(log)?;
-            let program = pcs::SlotSpec {
-                id: pcs::SlotId(4),
-                role: pcs::Role::Program,
-                lifetime: pcs::Lifetime::Preprocessed,
-                log_carriers: log32,
-                live_carriers: None,
-            };
-            for (layout, out) in [
-                (pcs::Layout::trace(log32), &mut rows),
-                (pcs::Layout::new(vec![program])?, &mut pre_rows),
-            ] {
-                let env = pcs::KeyEnv { scratch: &scratch };
-                let (params, sites) = match name.as_str() {
-                    "flock-slim" => flock_sites::<pcs::flock::FlockSlim>(&layout, &env)?,
-                    "flock-fast" => flock_sites::<pcs::flock::FlockFast>(&layout, &env)?,
-                    "flock-ud" => flock_sites::<pcs::flock::FlockUd>(&layout, &env)?,
-                    other => {
-                        return Err(
-                            format!("--pcs {other}: flock-slim, flock-fast or flock-ud").into()
-                        )
-                    }
-                };
-                let mut row = pcs::sites_json(&sites);
-                // Squeeze-run membership (J3's per-run accounting): per site row its runs, per run its PoW.
-                let (runs, run_grinds) = pcs::flock::site_runs(&params)?;
-                for (site, runs) in row["sites"]
-                    .as_array_mut()
-                    .ok_or("sites")?
-                    .iter_mut()
-                    .zip(&runs)
-                {
-                    site["runs"] = serde_json::json!(runs);
-                }
-                row["run_grind_bits"] = serde_json::json!(run_grinds);
-                row["profile"] = params.kind.name().into();
-                row["descriptor"] = String::from_utf8(params.rows[0].1.descriptor()?)?.into();
-                out.insert(log.to_string(), row);
-            }
-        }
-        let out = serde_json::json!({"backend": "flock", "profile": name, "per_log_carriers": rows, "precommitted_per_log_carriers": pre_rows});
-        println!("{}", serde_json::to_string_pretty(&out)?);
-        return Ok(());
+    if args.iter().any(|a| a == "--pcs-sites") && flag("--pcs").is_some_and(|p| p.starts_with("flock-")) {
+        #[cfg(not(feature = "pcs-flock"))]
+        return Err("Flock's sites need the pcs-flock feature".into());
+        #[cfg(feature = "pcs-flock")]
+        return flock_site_report(&flag("--pcs").unwrap_or_default(), &logs, &scratch);
     }
     if args.iter().any(|a| a == "--pcs-sites") {
         // The Fiat–Shamir sites of Akita's opening per pinned row, in the ledger's JSON (pcs::sites_json); the catalog
@@ -172,12 +129,54 @@ fn main() -> Result<()> {
     Err("missing PCS inspection arguments".into())
 }
 
-#[cfg(all(not(feature = "pcs-akita"), any(feature = "pcs-whir", feature = "pcs-flock")))]
-fn main() -> Result<()> {
-    guest_bench::run(&std::env::args().skip(1).collect::<Vec<_>>(), true)
-}
-
-#[cfg(not(any(feature = "pcs-akita", feature = "pcs-whir", feature = "pcs-flock")))]
-fn main() -> Result<()> {
-    Err("enable a PCS backend for the guest parameters".into())
+/// A Flock profile's sites per trace row, with the row's live configuration (its descriptor: the Ligerito TOML and
+/// binary-jolt's line), for an external site checker. Each size twice: as the trace (per proof) and as a precommitted
+/// program slot (J3's program and advice slots).
+#[cfg(all(feature = "pcs-akita", feature = "pcs-flock"))]
+fn flock_site_report(name: &str, logs: &[usize], scratch: &std::path::Path) -> Result<()> {
+    let (mut rows, mut pre_rows) = (serde_json::Map::new(), serde_json::Map::new());
+    for &log in logs {
+        let log32 = u32::try_from(log)?;
+        let program = pcs::SlotSpec {
+            id: pcs::SlotId(4),
+            role: pcs::Role::Program,
+            lifetime: pcs::Lifetime::Preprocessed,
+            log_carriers: log32,
+            live_carriers: None,
+        };
+        for (layout, out) in [
+            (pcs::Layout::trace(log32), &mut rows),
+            (pcs::Layout::new(vec![program])?, &mut pre_rows),
+        ] {
+            let env = pcs::KeyEnv { scratch };
+            let (params, sites) = match name {
+                "flock-slim" => flock_sites::<pcs::flock::FlockSlim>(&layout, &env)?,
+                "flock-fast" => flock_sites::<pcs::flock::FlockFast>(&layout, &env)?,
+                "flock-ud" => flock_sites::<pcs::flock::FlockUd>(&layout, &env)?,
+                other => {
+                    return Err(
+                        format!("--pcs {other}: flock-slim, flock-fast or flock-ud").into()
+                    )
+                }
+            };
+            let mut row = pcs::sites_json(&sites);
+            // Squeeze-run membership (J3's per-run accounting): per site row its runs, per run its PoW.
+            let (runs, run_grinds) = pcs::flock::site_runs(&params)?;
+            for (site, runs) in row["sites"]
+                .as_array_mut()
+                .ok_or("sites")?
+                .iter_mut()
+                .zip(&runs)
+            {
+                site["runs"] = serde_json::json!(runs);
+            }
+            row["run_grind_bits"] = serde_json::json!(run_grinds);
+            row["profile"] = params.kind.name().into();
+            row["descriptor"] = String::from_utf8(params.rows[0].1.descriptor()?)?.into();
+            out.insert(log.to_string(), row);
+        }
+    }
+    let out = serde_json::json!({"backend": "flock", "profile": name, "per_log_carriers": rows, "precommitted_per_log_carriers": pre_rows});
+    println!("{}", serde_json::to_string_pretty(&out)?);
+    Ok(())
 }

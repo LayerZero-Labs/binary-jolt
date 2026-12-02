@@ -38,7 +38,7 @@ pub fn prepare_shared_setup(logs: &[usize], scratch: &Path, output: &Path) -> Re
     for (index, &log) in logs.iter().enumerate() {
         let geometry = Geometry::new(log, scratch)?;
         let catalog = fs::read(scratch.join("native-catalog.json"))?;
-        if metrics::hex(&sha256(&catalog)) != pin(log)?.catalog_sha256 {
+        if hex(&sha256(&catalog)) != pin(log)?.catalog_sha256 {
             return Err(format!("derived catalog differs from the pin for log {log}").into());
         }
         fs::write(output.join(format!("catalog-log{log}.json")), catalog)?;

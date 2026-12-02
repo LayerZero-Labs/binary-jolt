@@ -1,6 +1,6 @@
 # Binary WHIR behind the `Pcs` trait: design note
 
-**Status:** experimental, non-admitted. Code: `crates/binary-jolt/src/pcs/hash/whir/` (feature `pcs-whir`), vendored
+**Status:** experimental, non-admitted. Code: `crates/binary-jolt/src/pcs/hash/whir/`, vendored
 library `third-party/plonky3-0d803737/`. Soundness: [the binary-WHIR soundness analysis](binary-whir-adaptation.md)
 (cited below by section and lemma: Lemma A, Lemma 2′, Lemma O3, Lemma O4″, Theorem 11), which an independent review
 of the protocol as implemented checked; the review itself is not part of this repository. Its findings (W-*) are built
@@ -27,9 +27,9 @@ Certified rows: 2^15 ..= 2^32 carriers: both sizes `admits_n` asks for (N = 2^(n
 
 | set | type | rate | query phases (t, g), rounds 1.. then final |
 |---|---|---|---|
-| uniform rate 1/4 (`r2-k6-d4-f4-pow16-b129`); binary-jolt's default hash backend, `pcs::hash::DefaultHash`, in a build without the feature `whir-per-role` | `BinaryWhir<Quarter>` | 1/4 | (122, 16), (59, 16), (33, 16), (23, 16), (18, 14), (15, 11), (12, 16) |
+| uniform rate 1/4 (`r2-k6-d4-f4-pow16-b129`); binary-jolt's default hash backend, `pcs::hash::DefaultHash` | `BinaryWhir<Quarter>` | 1/4 | (122, 16), (59, 16), (33, 16), (23, 16), (18, 14), (15, 11), (12, 16) |
 | optional uniform rate 1/16 (`r4-k6-d4-f4-pow16-b129`; smallest proofs, multi-GPU nodes) | `BinaryWhir<Sixteenth>` | 1/16 | (59, 16), (39, 15), (26, 14), (20, 11), (16, 11), (13, 13), (11, 15) |
-| opt-in per-role (`pcs::hash::PerRoleHash`; also `pcs::hash::DefaultHash` in a build with the feature `whir-per-role`) | `BinaryWhir<PerRole>` | per role: 1/16 for Program and TrustedAdvice, 1/4 for per-proof slots | each slot the phases of its rate, above |
+| opt-in per-role (`pcs::hash::PerRoleHash`) | `BinaryWhir<PerRole>` | per role: 1/16 for Program and TrustedAdvice, 1/4 for per-proof slots | each slot the phases of its rate, above |
 
 The per-role set sets each slot's profile from its role, after `params::validate_slots` checks the layout against J10.1
 (specs/binary-jolt/jolt/J10-slots.md, J10.3). The precommitted slots are committed once and opened in every proof, so

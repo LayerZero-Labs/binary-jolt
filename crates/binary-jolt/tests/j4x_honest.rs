@@ -1,11 +1,10 @@
 //! J4x: the honest prover's parameter choice (J2.3, J14.2 S1, S2, S7; plan §4.3's refinement column): the chosen n,
 //! L and d_U are the least admitted, and a run with more than T/2 M cycles takes the next n (R1 #13).
 
-use binary_jolt::jolt_eei::machine::TraceDigest;
-use binary_jolt::mtable;
-use binary_jolt::prover::testkit::honest::IntervalRegions;
-use binary_jolt::prover::exec::{CycleJ, RunJ};
-use binary_jolt::prover::honest::{choose_d_u, choose_l_ram, choose_n, run_stats};
+use binary_jolt::subprotocols::mtable;
+use binary_jolt::zkvm::prover::testkit::honest::IntervalRegions;
+use binary_jolt::zkvm::prover::exec::{CycleJ, RunJ};
+use binary_jolt::zkvm::prover::honest::{choose_d_u, choose_l_ram, choose_n, run_stats};
 
 #[test]
 fn n_is_the_least_admitted() {
@@ -52,14 +51,14 @@ fn l_and_d_u_are_the_least_admitted() {
 fn run_stats_count_m_cycles_and_the_largest_access() {
     let c = |mop: u16, mem: Option<u64>| CycleJ { mop, memory_access: mem.is_some(), ramaddr: mem.unwrap_or(0), ..CycleJ::default() };
     let cycles = vec![c(1, None), c(0, Some(7)), c(1 << 4, None), c(0, Some(300)), c(0, None), c(0, None)];
-    let r = RunJ { cycles, halt_cycle: 4, steps: 5, digest: TraceDigest::default() };
+    let r = RunJ { cycles, halt_cycle: 4, steps: 5 };
     assert_eq!(run_stats(&r), (2, Some(300)));
 }
 
 #[test]
 fn untrusted_component_is_the_zero_padded_string() {
-    use binary_jolt::prover::honest::choose_d_u;
-    use binary_jolt::prover::trace::untrusted_words;
+    use binary_jolt::zkvm::prover::honest::choose_d_u;
+    use binary_jolt::zkvm::prover::trace::untrusted_words;
     let s: Vec<u8> = (1..=13u8).collect();
     let d_u = choose_d_u(s.len(), 1 << 10).unwrap().unwrap();
     let w = untrusted_words(&s, d_u);
@@ -71,16 +70,16 @@ fn untrusted_component_is_the_zero_padded_string() {
 
 #[test]
 fn run_with_is_the_least_honest_trace() {
-    use binary_jolt::jolt_eei::machine::Device;
-    use binary_jolt::jolt_eei::Fixture;
+    use binary_jolt::zkvm::jolt_eei::Device;
+    use binary_jolt::zkvm::jolt_eei::Fixture;
     use binary_jolt::protocol::TestRng;
-    use binary_jolt::router::rows::FetchTable;
-    use binary_jolt::prover::advice_source::HonestHost;
-    use binary_jolt::prover::exec::{run, DeviceView, MachineJ};
-    use binary_jolt::prover::honest::{run_with, Setup};
-    use binary_jolt::prover::testkit::honest::gen::*;
-    use binary_jolt::prover::testkit::honest::ProgramFx;
-    use binary_jolt::prover::RAM_START;
+    use binary_jolt::subprotocols::router::rows::FetchTable;
+    use binary_jolt::zkvm::prover::advice_source::HonestHost;
+    use binary_jolt::zkvm::prover::exec::{run, MachineJ};
+    use binary_jolt::zkvm::prover::honest::{run_with, Setup};
+    use binary_jolt::zkvm::prover::testkit::honest::gen::*;
+    use binary_jolt::zkvm::prover::testkit::honest::ProgramFx;
+    use binary_jolt::zkvm::prover::RAM_START;
     let provs = providers();
     for seed in 0..4u64 {
         let mut rng = TestRng(0x4ac0 + seed);
@@ -89,7 +88,7 @@ fn run_with_is_the_least_honest_trace() {
         let l = {
             let mut c = config();
             c.program_size = 0;
-            binary_jolt::jolt_eei::layout::Layout::new(&c).unwrap()
+            binary_jolt::zkvm::jolt_eei::layout::Layout::new(&c).unwrap()
         };
         body.extend(load_u32(9, l.output_start as u32).into_iter().map(Ins::W));
         body.push(Ins::W(s(3, 9, 7, 0)));
@@ -120,7 +119,7 @@ fn run_with_is_the_least_honest_trace() {
         // The same cycles as the executor's own run at that T.
         let mut host = HonestHost::new(RAM_START, fx.bytes(), vec![]);
         let mut mj = MachineJ::new(0, fx.table.w_pc(), fx.ram());
-        let direct = run(&mut mj, &fx.table, &fx.regions, &mut host, DeviceView::default(), 1 << h.n, |_, _, _| {}).unwrap();
+        let direct = run(&mut mj, &fx.table, &fx.regions, &mut host, None, 1 << h.n, |_, _| {}).unwrap();
         assert_eq!(direct.cycles, h.run.cycles);
         assert_eq!(direct.halt_cycle, h.run.halt_cycle);
         // The outputs are the two stored doublewords; no panic; no untrusted string.
@@ -139,18 +138,18 @@ fn run_with_is_the_least_honest_trace() {
 /// E = (p, 1 - p), or the run is unprovable (S5).
 #[test]
 fn run_with_reads_p_from_the_device_flag() {
-    use binary_jolt::jolt_eei::machine::Device;
-    use binary_jolt::jolt_eei::Fixture;
-    use binary_jolt::router::rows::FetchTable;
-    use binary_jolt::prover::honest::{run_with, Setup};
-    use binary_jolt::prover::testkit::honest::gen::*;
-    use binary_jolt::prover::testkit::honest::ProgramFx;
-    use binary_jolt::prover::RAM_START;
+    use binary_jolt::zkvm::jolt_eei::Device;
+    use binary_jolt::zkvm::jolt_eei::Fixture;
+    use binary_jolt::subprotocols::router::rows::FetchTable;
+    use binary_jolt::zkvm::prover::honest::{run_with, Setup};
+    use binary_jolt::zkvm::prover::testkit::honest::gen::*;
+    use binary_jolt::zkvm::prover::testkit::honest::ProgramFx;
+    use binary_jolt::zkvm::prover::RAM_START;
     let provs = providers();
     let l = {
         let mut c = config();
         c.program_size = 0;
-        binary_jolt::jolt_eei::layout::Layout::new(&c).unwrap()
+        binary_jolt::zkvm::jolt_eei::layout::Layout::new(&c).unwrap()
     };
     let (pan, term) = ((l.panic - l.output_start) as i32, (l.termination - l.output_start) as i32);
     // (panic word value, termination word value; None: no store) -> the expected p, or a refusal.

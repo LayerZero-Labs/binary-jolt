@@ -19,9 +19,9 @@ evaluation claim per committed multilinear bit polynomial: the trace, plus the p
 these are committed. A pluggable polynomial commitment scheme (PCS) then opens those claims.
 
 The implementation lives in `crates/binary-jolt`. Cargo imports Jolt’s tracer, runtime, RISC-V types and inline
-registry at the execution-semantics pin `44a878f0`. The guest corpus is built from the same revision using the
-`third-party/jolt` submodule. The local algebra, field, polynomial and transcript crates derive from the fork base
-`92688c2d`. The polynomial crate imports Jolt’s utilities directly at that revision. [Local changes](MODIFICATIONS.md)
+registry at the execution-semantics pin `44a878f0`, and Jolt's field algebra at the fork base `92688c2d`, unmodified.
+The guest corpus is built from the execution pin using the `third-party/jolt` submodule. The one forked Jolt crate is
+the transcript (`crates/jolt-transcript`), shared with Akita. [Local changes](MODIFICATIONS.md)
 
 ## Techniques
 
@@ -52,12 +52,17 @@ The protocol is specified in [`specs/binary-jolt`](specs/binary-jolt/README.md).
 
 ## PCS backends
 
-Each backend is a Cargo feature (`pcs-whir`, `pcs-akita`, `pcs-flock`), and exactly one `default-pcs-*` feature names
-the default. A proof names its backend in the statement.
+The default build has all three backends; each is a Cargo feature (`pcs-akita`, `pcs-whir`, `pcs-flock`), so a build
+may leave any out, and `--no-default-features` builds the frontend alone (no Akita, Plonky3 or Flock dependency). Which
+built backend proves is chosen at run time by `BINARY_JOLT_PCS` (`whir`, `akita` or `flock`; binary WHIR when unset and
+built, else the first built one); naming a backend the build leaves out is an error. A proof names its backend in the statement. Binary WHIR's rate set is
+`BINARY_JOLT_WHIR_RATES`: `quarter` (rate 1/4 for every slot, the default) or `per-role` (the committed program and
+trusted advice at rate 1/16, the trace at rate 1/4: smaller proofs when a slot is precommitted). Prover and verifier
+must use the same set.
 
 | Backend | Kind | Notes |
 |---|---|---|
-| **Binary WHIR** (default) | hash-based (Keccak-256 Merkle), Reed–Solomon proximity over binary fields | Plonky3's binary WHIR, vendored with local changes; rate 1/4 by default; optional: rate 1/16 for every slot, or per-role rates (the precommitted program and trusted-advice slots at rate 1/16, the trace at rate 1/4; feature `whir-per-role`) ([note](docs/notes/binary-whir-backend.md)) |
+| **Binary WHIR** (default) | hash-based (Keccak-256 Merkle), Reed–Solomon proximity over binary fields | Plonky3's binary WHIR, vendored with local changes; rate 1/4 by default; optional: rate 1/16 for every slot, or per-role rates (the precommitted program and trusted-advice slots at rate 1/16, the trace at rate 1/4; `pcs::hash::PerRoleHash`) ([note](docs/notes/binary-whir-backend.md)) |
 | **Akita / LaBinius** | lattice-based (Module-SIS), binary-source opening | Akita with its LaBinius binary-source route, built from a pinned branch of the public Akita repository (`experimental`) |
 | **flock** | hash-based (SHA-256 Merkle), binary Ligerito | a vendored fork of flock; profiles slim, fast and P-UD |
 
@@ -145,20 +150,20 @@ target. The Python tools under `tools/` and `docs/security/artifacts` need Pytho
 The CPU needs carry-less multiplication: x86-64 with VPCLMULQDQ and AVX2 (or AVX-512F), or aarch64 with AES.
 `crates/binary-jolt/.cargo/config.toml` sets `-C target-cpu=native` for x86-64, so Cargo run from `crates/binary-jolt`
 builds for the host CPU (a `RUSTFLAGS` environment variable replaces it).
-binary-jolt's crate is its own Cargo workspace. A few file paths and file contents are fixed inputs to the
+`crates/binary-jolt` is the repository's only Cargo workspace. A few file paths and file contents are fixed inputs to the
 protocol identity (they are hashed into the parameter set), so they keep their historical names; changing them would
 change every proof.
 
 ```sh
 cd crates/binary-jolt
 cargo build --release          # all three backends, binary WHIR as the default
+cargo build --release --no-default-features --features pcs-whir   # binary WHIR only
 cargo test  --release --lib    # unit and protocol tests
 ```
 
 The Akita backend's crates come from the public Akita repository, branch `experimental`, pinned in
-`crates/binary-jolt/Cargo.toml`. Switching the default backend is one feature, for example `default-pcs-akita` instead of
-`default-pcs-whir` (with `--no-default-features --features pcs-akita,pcs-whir,pcs-flock,…`). The commands below take
-the same feature arguments as the build, written `<features>` (nothing for the default build).
+`crates/binary-jolt/Cargo.toml`. Switching the default backend is the environment variable `BINARY_JOLT_PCS`, for example `BINARY_JOLT_PCS=akita`;
+the benchmarks also take `--pcs akita|whir|flock`.
 
 **Proving a Jolt guest end to end.** The prover accepts guest ELFs. From `crates/binary-jolt`,
 the benchmark below assembles the checked-in Fibonacci guest, proves it, and replays the research verifier.
@@ -168,17 +173,16 @@ cargo run --locked --profile build-fast --bin e2e_bench -- --guest ../../tests/f
 ```
 
 - For a quick local run of a guest with binary WHIR, use
-  `cargo test --locked --profile build-fast --no-default-features --features default-pcs-whir --test corpus -- --exact a_small_guest_proves_and_verifies`.
-  The same build flags work with the guest manifest below.
+  `cargo test --locked --profile build-fast --test corpus -- --exact a_small_guest_proves_and_verifies`.
 - The corpus driver proves and verifies a small in-tree guest:
-  `cargo test --release <features> --test corpus a_small_guest_proves_and_verifies`.
+  `cargo test --release --test corpus a_small_guest_proves_and_verifies`.
 - It also proves any guest directory that holds `program.elf` and `program.json`, with an optional fixture directory
   for inputs and advice. Give it a manifest with one `name<TAB>guest-dir<TAB>fixture-dir` line per guest (`-` for
   no fixture):
 
 ```sh
 CORPUS_MANIFEST=manifest.tsv CORPUS_OUT=results.jsonl \
-  cargo test --release <features> --test corpus -- --ignored --exact corpus
+  cargo test --release --test corpus -- --ignored --exact corpus
 ```
 
 Each entry yields one JSON line: `proved`, `refused` (with the parameter row) or `failed`.
@@ -187,7 +191,7 @@ Each entry yields one JSON line: `proved`, `refused` (with the parameter row) or
 [`tests/fixtures/jolt-guests`](tests/fixtures/jolt-guests). Without `CORPUS_MANIFEST` the driver proves all of them:
 
 ```sh
-CORPUS_OUT=results.jsonl cargo test --release <features> --test corpus -- --ignored --exact corpus
+CORPUS_OUT=results.jsonl cargo test --release --test corpus -- --ignored --exact corpus
 ```
 
 [`tools/jolt-examples/generate.sh`](tools/jolt-examples/generate.sh) rebuilds them from the `third-party/jolt`
@@ -198,8 +202,8 @@ through that same variable.
 
 **Coverage.** 158 public programs were run under each of the three backends (binary WHIR, Akita and flock), as a
 correctness check only, with identical results under all three. These runs were recorded for the initial release
-(`4f90ff1`), with binary WHIR at rate 1/4 for every slot, its default. WHIR's opt-in per-role set (feature
-`whir-per-role`) changes only the entries with a precommitted slot, so those were also run under it: the 19 entries in
+(`4f90ff1`), with binary WHIR at rate 1/4 for every slot, its default. WHIR's opt-in per-role set (then the feature
+`whir-per-role`; now `BINARY_JOLT_WHIR_RATES=per-role` at run time, `pcs::hash::PerRoleHash` in Rust) changes only the entries with a precommitted slot, so those were also run under it: the 19 entries in
 committed-program mode or with trusted advice (the 12 Jolt examples named below, 2 synthetic edge programs, and 5
 entries with trusted advice besides `merkle-tree`, which has both). 17 proved, including `merkle-tree` with all three
 slots, and 2 are refused by design (S1), as in the initial runs; none failed. Of the other 139 entries, the 86 proved
@@ -245,7 +249,7 @@ at rate 1/4 in the initial runs and at rate 1/16 in the per-role runs; the backe
 | `specs/binary-jolt` | the protocol specification |
 | `docs/` | design notes and the security report |
 | `third-party/` | vendored Plonky3 (binary WHIR) and flock, with their licences ([provenance](docs/third-party-provenance.md)); Jolt at the pin as a git submodule (`third-party/jolt`), used only to rebuild the guest corpus |
-| `crates/jolt-*`, `common/`, `tracer/`, `jolt-platform/`, `jolt-inlines/` | inherited field and protocol libraries and their root-workspace build and test dependencies |
+| `crates/jolt-field`, `crates/jolt-transcript` | the Jolt crates Akita's Jolt pin is redirected to: a re-export of Jolt's `jolt-algebra`, and the transcript fork ([changes](MODIFICATIONS.md)) |
 
 ## Licence and attribution
 
@@ -255,8 +259,7 @@ binary-jolt is licensed under the MIT License ([`LICENSE-MIT`](LICENSE-MIT)) or 
 ([`LICENSE-APACHE`](LICENSE-APACHE)), at your option.
 
 - **Jolt.** binary-jolt is a fork of a16z's [Jolt](https://github.com/a16z/jolt) (MIT OR Apache-2.0; Copyright (c) a16z,
-  Copyright (c) Microsoft Corporation). Some of Jolt's crates (among them `tracer`, `jolt-platform` and
-  `jolt-inlines`) declare the MIT License only. Jolt's own notices and code headers for ported third-party code are
+  Copyright (c) Microsoft Corporation). Jolt's own notices and code headers for ported third-party code are
   kept. The files changed from Jolt are listed in [`MODIFICATIONS.md`](MODIFICATIONS.md).
 - **Third-party code** keeps its own licence. This covers:
   - flock (`third-party/flock`, with Binius64-derived portions and one file derived from bolt-rs,
@@ -265,7 +268,7 @@ binary-jolt is licensed under the MIT License ([`LICENSE-MIT`](LICENSE-MIT)) or 
   - Plonky3 (`third-party/plonky3-0d803737`); its changes are listed in
     [`third-party/plonky3-0d803737/MODIFICATIONS.md`](third-party/plonky3-0d803737/MODIFICATIONS.md);
   - files adapted from Binius64 and BitZ-pcs inside binary-jolt's own sources, each carrying its upstream notice;
-  - four files adapted from Akita's binary-source example (`crates/binary-jolt/src/akita_catalog/`, MIT OR Apache-2.0,
+  - three files adapted from Akita's binary-source example (`crates/binary-jolt/src/pcs/akita/catalog/`, MIT OR Apache-2.0,
     Copyright (c) 2025 a16z);
   - the guest programs in `tests/fixtures/jolt-guests`, built from Jolt's examples at the pin (MIT OR Apache-2.0)
     and the crates and C code they link, which keep their own licences. Jolt itself (`third-party/jolt`) is a git

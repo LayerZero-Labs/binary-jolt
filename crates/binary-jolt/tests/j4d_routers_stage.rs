@@ -5,19 +5,19 @@
 //! interface 18's order (`take_exact`), and every forged input is rejected (each test also runs the honest case, so
 //! the rejection is the forgery's, not the setup's).
 
-use binary_jolt::circuit::Circuit;
-use binary_jolt::jolt_eei::machine::Device;
+use binary_jolt::zkvm::circuit::Circuit;
+use binary_jolt::zkvm::jolt_eei::Device;
 use binary_jolt::protocol::{jt, mle, one, zero, Claim, Poly, Segment, TestRng, K};
-use binary_jolt::router::Columns;
-use binary_jolt::prover::advice_source::HonestHost;
-use binary_jolt::prover::exec::{run, CycleJ, DeviceView, MachineJ};
-use binary_jolt::prover::stage::routers::{prove_shift_load_with, prove_store_with, verify_shift_load_with, verify_store_with};
-use binary_jolt::prover::testkit::honest::gen::*;
-use binary_jolt::prover::testkit::honest::ProgramFx;
-use binary_jolt::prover::trace::{mcov_bits, planes, TraceJ};
-use binary_jolt::prover::types::{tag, Claims, Pool};
-use binary_jolt::prover::RAM_START;
-use binary_jolt::witness::Planes;
+use binary_jolt::subprotocols::router::Columns;
+use binary_jolt::zkvm::prover::advice_source::HonestHost;
+use binary_jolt::zkvm::prover::exec::{run, CycleJ, MachineJ};
+use binary_jolt::zkvm::prover::stage::routers::{prove_shift_load_with, prove_store_with, verify_shift_load_with, verify_store_with};
+use binary_jolt::zkvm::prover::testkit::honest::gen::*;
+use binary_jolt::zkvm::prover::testkit::honest::ProgramFx;
+use binary_jolt::zkvm::prover::trace::{mcov_bits, planes, TraceJ};
+use binary_jolt::zkvm::prover::types::{tag, Claims, Pool};
+use binary_jolt::zkvm::prover::RAM_START;
+use binary_jolt::zkvm::witness::Planes;
 
 const STMT: &[u8] = b"magnetar jolt Router stage test";
 
@@ -58,7 +58,7 @@ fn witness(seed: u64) -> Witness {
     let t = 1 << 12;
     let mut host = HonestHost::new(RAM_START, fx.bytes(), vec![]);
     let mut m = MachineJ::new(0, fx.table.w_pc(), fx.ram());
-    let out = run(&mut m, &fx.table, &fx.regions, &mut host, DeviceView::default(), t, |_, _, _| {}).expect("honest run");
+    let out = run(&mut m, &fx.table, &fx.regions, &mut host, None, t, |_, _| {}).expect("honest run");
     let circuit = Circuit::jolt(fx.l as usize, fx.table.w_pc() as usize).expect("kind-1 circuit");
     let planes = planes(&circuit, &out.cycles, &fx.table, Some(&mcov_bits(&out.cycles)));
     let trace = TraceJ::new(&out.cycles);
@@ -84,13 +84,13 @@ fn inputs(w: &Witness, rng: &mut TestRng, delta: [K; 2]) -> Claims {
 fn prove_verify(w: &Witness, trace: &TraceJ, spartan: &Claims, verifier_spartan: &Claims) -> Result<(Pool, Pool), binary_jolt::protocol::Error> {
     let mut pp = Pool::default();
     pp.push(tag::SPARTAN, spartan.clone());
-    let mut p = jt::jolt_prover(STMT);
+    let mut p = jt::prover(STMT);
     prove_shift_load_with(&mut p, &w.cols, &w.fx.table, trace, &w.planes, &mut pp).expect("prover");
     prove_store_with(&mut p, &w.cols, &w.fx.table, trace, &w.planes, &mut pp).expect("prover");
     let narg = p.narg().to_vec();
     let mut pv = Pool::default();
     pv.push(tag::SPARTAN, verifier_spartan.clone());
-    let mut v = jt::jolt_verifier(STMT, &narg);
+    let mut v = jt::verifier(STMT, &narg);
     verify_shift_load_with(&mut v, &w.cols, w.n, &mut pv)?;
     verify_store_with(&mut v, &w.cols, w.n, &mut pv)?;
     v.finish()?;
@@ -156,7 +156,7 @@ fn forged_inputs_are_rejected() {
     let mut trace = w.trace.clone();
     let mut col = trace.ramrv.read().clone();
     col[t] ^= 1 << 9;
-    trace.ramrv = binary_jolt::exec::Col::new(col);
+    trace.ramrv = binary_jolt::zkvm::prover::trace::Col::new(col);
     assert!(prove_verify(&w, &trace, &honest, &honest).is_err(), "forged ramrv");
 }
 
@@ -175,7 +175,7 @@ fn forged_store_inputs_are_rejected() {
     let mut trace = w.trace.clone();
     let mut col = trace.ramrv.read().clone();
     col[t] ^= 1u64 << (8 * w.cycles[t].offset as u32 + 5);
-    trace.ramrv = binary_jolt::exec::Col::new(col);
+    trace.ramrv = binary_jolt::zkvm::prover::trace::Col::new(col);
     assert!(prove_verify(&w, &trace, &honest, &honest).is_err(), "forged ramrv at a store");
     // rv2 at the store, in the planes the stage reads (the trace's own columns honest).
     let mut forged = witness(0x4abb);

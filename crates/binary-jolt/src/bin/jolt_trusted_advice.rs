@@ -6,16 +6,17 @@
 //! The program's `MemoryConfig` (`mem_conf`) gives s_T, the trusted maximum rounded up to 8 (Π4 with the owner's
 //! decision D1); the string is at most s_T bytes (J7.4). The tool builds the trusted slot (n_T = log2(8·s_T) logical
 //! variables; committed at c_T = J4m's `slots::committed_log` carriers, zeros above the logical slice, J10.4, J10.5) and
-//! commits it through J4m's slot-local `slots::precommit` under `pcs::DefaultPcs`, the backend the build's
-//! `default-pcs-*` feature names (plan §2.15 item 17). It prints s_T, n_T, c_T and the SHA-256 of the canonical carriers,
+//! commits it through J4m's slot-local `slots::precommit` under the default backend
+//! (`pcs::default_backend`: `BINARY_JOLT_PCS`, binary WHIR when unset). It prints s_T, n_T, c_T and the SHA-256 of the canonical carriers,
 //! then C_T's encoding (hex, also written to `<out>/trusted_advice.commitment`) and its statement digest
 //! digest_framed(`magnetar/jolt/trusted-advice`, [the Jolt backend byte, encoding]) (J4.3 item 7). A refusal exits 2.
 
-use binary_jolt::jolt_eei::layout::{Layout, MemConfig};
+use binary_jolt::zkvm::jolt_eei::layout::{Layout, MemConfig};
 use binary_jolt::pcs::{KeyEnv, Lifetime, Pcs, Role};
-use binary_jolt::prover::advice::{trusted_digest, trusted_slot_spec, AdviceError, TrustedAdvice, TRUSTED_SLOT};
-use binary_jolt::prover::params::Backend;
-use binary_jolt::prover::slots;
+use binary_jolt::zkvm::prover::advice::{trusted_slot_spec, AdviceError, TrustedAdvice, TRUSTED_SLOT};
+use binary_jolt::zkvm::statement::trusted_advice_digest;
+use binary_jolt::zkvm::prover::params::Backend;
+use binary_jolt::zkvm::prover::slots;
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
@@ -29,7 +30,6 @@ fn hex(b: &[u8]) -> String {
 }
 
 /// Π4 (Jolt's layout, the maxima rounded up to 8, D1) and the slot's logical slice (J7.3, J7.4).
-#[cfg_attr(not(any(feature = "default-pcs-akita", feature = "default-pcs-whir", feature = "default-pcs-flock")), allow(dead_code))]
 fn slice(config: &MemConfig, string: &[u8]) -> Result<(u64, TrustedAdvice), String> {
     let layout = Layout::new(config).map_err(|e| AdviceError::Layout(e).to_string())?;
     let s_t = layout.trusted_advice_end - layout.trusted_advice_start;
@@ -38,9 +38,8 @@ fn slice(config: &MemConfig, string: &[u8]) -> Result<(u64, TrustedAdvice), Stri
 
 /// Commits `string`'s trusted slot under `B` through J4m's `slots::precommit`; prints the slot, C_T and its digest, and
 /// writes C_T's encoding to `out`.
-#[cfg_attr(not(any(feature = "default-pcs-akita", feature = "default-pcs-whir", feature = "default-pcs-flock")), allow(dead_code))]
 fn commit<B: Pcs>(config: &MemConfig, string: &[u8], out: &Path) -> Result<(), String> {
-    let backend = Backend::of(B::ID).ok_or_else(|| format!("{:?} has no Jolt backend byte (S9)", B::ID))?;
+    let backend = Backend::of(B::ID);
     let (s_t, slice) = slice(config, string)?;
     let c_t = slots::committed_log::<B>(TRUSTED_SLOT, Role::TrustedAdvice, Lifetime::Trusted, slice.n_t()).map_err(|e| e.to_string())?;
     let carriers = slice.carriers(c_t).map_err(|e| e.to_string())?;
@@ -56,7 +55,7 @@ fn commit<B: Pcs>(config: &MemConfig, string: &[u8], out: &Path) -> Result<(), S
     let path = out.join("trusted_advice.commitment");
     std::fs::write(&path, &encoding).map_err(|e| format!("{}: {e}", path.display()))?;
     println!("C_T = {}", hex(&encoding));
-    println!("C_T digest (J4.3 item 7) = {}", hex(&trusted_digest(backend as u8, &encoding)));
+    println!("C_T digest (J4.3 item 7) = {}", hex(&trusted_advice_digest(backend as u8, &encoding)));
     Ok(())
 }
 
@@ -71,11 +70,13 @@ fn main() {
     let json = std::fs::read(&args[1]).unwrap_or_else(|e| refuse(format!("{}: {e}", args[1])));
     let config = MemConfig::from_program_json(&json, 0).unwrap_or_else(|e| refuse(e));
     let string = std::fs::read(&args[2]).unwrap_or_else(|e| refuse(format!("{}: {e}", args[2])));
-    #[cfg(any(feature = "default-pcs-akita", feature = "default-pcs-whir", feature = "default-pcs-flock"))]
-    commit::<binary_jolt::pcs::DefaultPcs>(&config, &string, &out).unwrap_or_else(|e| refuse(e));
-    #[cfg(not(any(feature = "default-pcs-akita", feature = "default-pcs-whir", feature = "default-pcs-flock")))]
-    {
-        let _ = (&config, &string, &out);
-        refuse("built without a default-pcs-* feature: no backend to commit under");
+    struct Commit<'a>(&'a MemConfig, &'a [u8], &'a Path);
+    impl binary_jolt::pcs::WithBackend for Commit<'_> {
+        type Output = Result<(), String>;
+        fn run<B: Pcs>(self) -> Result<(), String> {
+            commit::<B>(self.0, self.1, self.2)
+        }
     }
+    let backend = binary_jolt::pcs::default_backend().unwrap_or_else(|e| refuse(e));
+    binary_jolt::pcs::dispatch(backend, Commit(&config, &string, &out)).unwrap_or_else(|e| refuse(e));
 }

@@ -4,12 +4,12 @@
 //! at (x ‖ the component's suffix): honest claims hold, forged ones (a V_i that passes Shout's final check, a u_q)
 //! do not.
 
-use binary_jolt::eq::eq_table;
+use binary_jolt::field::eq::eq_table;
 use binary_jolt::protocol::{jt, one, zero, TestRng, K};
-use binary_jolt::prover::program_slot::{image_block, img_prime, ImageEval, ImageTerm, ProgramSlot, GROUPS};
-use binary_jolt::prover::ram::m0::M0Term;
-use binary_jolt::prover::stage::shout::{prove_core, slot_claims, verify_core, GroupRows, ShoutClaimJ};
-use binary_jolt::prover::types::{ProgGroup, SlotClaim, SlotPoly};
+use binary_jolt::zkvm::prover::program_slot::{image_block, img_prime, ImageEval, ImageTerm, ProgramSlot, GROUPS};
+use binary_jolt::zkvm::prover::ram::m0::M0Term;
+use binary_jolt::zkvm::prover::stage::shout::{prove_core, slot_claims, verify_core, GroupRows, ShoutClaimJ};
+use binary_jolt::zkvm::prover::types::{ProgGroup, SlotClaim, SlotPoly};
 
 struct Rows {
     w_f: u32,

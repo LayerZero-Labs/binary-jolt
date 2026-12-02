@@ -8,7 +8,7 @@ use akita_algebra::binary::field_switch::partial_evaluations;
 use akita_algebra::binary::BinaryField128 as H;
 use akita_types::binary::BinaryWordClaim;
 use binary_jolt::protocol::{jt, K};
-use binary_jolt::{prover::{frontend, inputs::guest_parts}, pcs};
+use binary_jolt::{pcs, zkvm::prover::{frontend, inputs::guest_parts}};
 
 fn host(value: u128) -> H {
     H::from_words([value as u64, (value >> 64) as u64])
@@ -58,16 +58,16 @@ fn frontend_claim_is_the_akita_bit_claim_of_packed_p() {
     let words = &parts.slots_w.words;
     let count = words.len();
     let log = count.ilog2() as usize;
-    let mut p = jt::jolt_prover(b"seam");
+    let mut p = jt::prover(b"seam");
     let [claim]: [pcs::BitClaim; 1] = frontend::prove(&mut p, &parts.public(), &parts.witness()).unwrap().try_into().unwrap();
     let claim = claim.into_gclaim();
     assert_eq!(claim.r_g.len(), log + 7);
-    assert_eq!(akita_bit_mle(&words, &claim.r_g), claim.v_g.to_raw());
+    assert_eq!(akita_bit_mle(words, &claim.r_g), claim.v_g.to_raw());
     // The reversed variable order, the carrier coordinates first, and a changed bit all disagree.
     let reversed: Vec<K> = claim.r_g.iter().rev().copied().collect();
-    assert_ne!(akita_bit_mle(&words, &reversed), claim.v_g.to_raw());
+    assert_ne!(akita_bit_mle(words, &reversed), claim.v_g.to_raw());
     let rotated: Vec<K> = claim.r_g[7..].iter().chain(&claim.r_g[..7]).copied().collect();
-    assert_ne!(akita_bit_mle(&words, &rotated), claim.v_g.to_raw());
+    assert_ne!(akita_bit_mle(words, &rotated), claim.v_g.to_raw());
     let mut changed = words.clone();
     changed[count - 1] ^= 1 << 77;
     assert_ne!(akita_bit_mle(&changed, &claim.r_g), claim.v_g.to_raw());
@@ -88,7 +88,7 @@ fn frontend_claim_is_the_akita_bit_claim_of_packed_p() {
     // F2-linear L of width 1, reconstruct v_G exactly; for a changed carrier they do not.
     let carrier_point = word.carrier_point(&descriptor).unwrap();
     assert_eq!(carrier_point.len(), log);
-    let partials = partial_evaluations(&words, &carrier_point, &mut Vec::new()).unwrap();
+    let partials = partial_evaluations(words, &carrier_point, &mut Vec::new()).unwrap();
     assert_eq!(raw(word.reconstructed_value(&descriptor, &partials).unwrap()), claim.v_g.to_raw());
     let partials = partial_evaluations(&changed, &carrier_point, &mut Vec::new()).unwrap();
     assert_ne!(raw(word.reconstructed_value(&descriptor, &partials).unwrap()), claim.v_g.to_raw());

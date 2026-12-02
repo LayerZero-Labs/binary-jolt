@@ -36,7 +36,7 @@ pub type Result<T> = std::result::Result<T, Error>;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Poly {
     /// A committed Mosaic component (README 4.1).
-    Committed(crate::columns::Component),
+    Committed(crate::zkvm::columns::Component),
     /// A virtual polynomial owned by a later stage (README 5.1 step 5).
     Virtual(Segment),
 }
@@ -44,10 +44,9 @@ pub enum Poly {
 /// Virtual polynomials whose claims are discharged by a later stage.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Segment {
-    /// virtual.rom0 / rom1 / rom2 blocks (128, 64, 2 columns), owned by Shout.
+    /// virtual.rom0 / rom1 blocks (128, 64 columns), owned by Shout.
     Rom0,
     Rom1,
-    Rom2,
     Rv1,
     Rv2,
     Wv,
@@ -97,7 +96,7 @@ pub enum Segment {
     PY,
     PW,
     PK,
-    /// Jolt (J4 skeleton, J4.0; specs/binary-jolt/jolt/J9-program.md J9.1): the next state's high PC
+    /// Jolt (specs/binary-jolt/jolt/J9-program.md J9.1): the next state's high PC
     /// bits (virtual block `next.pc_hi`), owned by Next.
     NextPcHi,
     /// Jolt (J6.3): the virtual-defined access kinds acc_ld = memory_access·rom.ld and
@@ -145,7 +144,7 @@ pub trait ProverTr {
 pub enum DrawField {
     /// K = GF(2^128): the transcript's own `challenge`/`challenges`.
     K,
-    /// F_p (fpcheck's field), drawn by `fpcheck::field::FpVerifier` from K challenges.
+    /// F_p (fpcheck's field), drawn by [`FpVerifier`] from K challenges.
     Fp,
 }
 
@@ -158,7 +157,7 @@ pub trait VerifierTr {
     }
     fn check_grind(&mut self, bits: u32) -> Result<()>;
 
-    /// Observer hook for J13.3's census (J4l's recorder; J4 plan Appendix A, J4l review M1). The F_p codec
+    /// Observer hook for J13.3's Fiat-Shamir census (a recording transcript wrapper). The F_p codec
     /// (`FpVerifier`) calls it with (`DrawField::Fp`, n) immediately before the K draw(s) of every F_p draw of n
     /// elements, a rejection redraw included (probability below 2^-96 per element). A K draw needs no call: it is this
     /// trait's own `challenge`/`challenges`, which a recording wrapper sees directly, so a draw not announced here is
@@ -303,6 +302,98 @@ impl TestRng {
 }
 
 /// jolt-transcript adapters (README 8): K elements travel as 16-byte LE raw coefficient words.
+/// Domain-separation labels: public constants absorbed by both sides (not part of the NARG string).
+pub trait Labeled {
+    fn label(&mut self, bytes: &[u8]);
+}
+
+impl<T: jolt_transcript::Transcript> Labeled for jt::P<T> {
+    fn label(&mut self, bytes: &[u8]) {
+        self.0.append_bytes(bytes);
+    }
+}
+
+impl<T: jolt_transcript::Transcript> Labeled for jt::V<T> {
+    fn label(&mut self, bytes: &[u8]) {
+        self.0.append_bytes(bytes);
+    }
+}
+
+// The F_p codec: F_p (fpcheck's zerocheck field) messages travel as K words holding the canonical residue (the
+// verifier rejects a word >= p), and F_p challenges are K challenges rejection-sampled into [0, p).
+use crate::subprotocols::fpcheck::field::Fp;
+
+#[inline]
+fn to_k(v: Fp) -> K {
+    K::from_raw(crate::subprotocols::fpcheck::field::canon(v))
+}
+
+#[inline]
+fn from_k(k: K) -> Option<Fp> {
+    let raw = k.to_raw();
+    (raw < crate::subprotocols::fpcheck::field::P).then(|| crate::subprotocols::fpcheck::field::fp_u(raw))
+}
+
+/// Prover side of the F_p codec, on any K transcript.
+pub trait FpProver {
+    /// Send F_p elements: one 16-byte word each, the canonical residue.
+    fn send_fp(&mut self, v: &[Fp]);
+    /// One uniform F_p challenge: K challenges until one is below p (each K challenge is a uniform
+    /// 128-bit word, so the result is exactly uniform on F_p; a draw is rejected with probability
+    /// C/2^128 < 2^-96).
+    fn challenge_fp(&mut self) -> Fp;
+    /// n uniform F_p challenges from one squeeze of n K challenges, each rejected entry redrawn
+    /// alone, in order.
+    fn challenges_fp(&mut self, n: usize) -> Vec<Fp>;
+}
+
+impl<T: ProverTr + ?Sized> FpProver for T {
+    fn send_fp(&mut self, v: &[Fp]) {
+        let ks: Vec<K> = v.iter().map(|&x| to_k(x)).collect();
+        self.send(&ks);
+    }
+    fn challenge_fp(&mut self) -> Fp {
+        loop {
+            if let Some(v) = from_k(self.challenge()) {
+                return v;
+            }
+        }
+    }
+    fn challenges_fp(&mut self, n: usize) -> Vec<Fp> {
+        let ks = self.challenges(n);
+        ks.into_iter().map(|k| from_k(k).unwrap_or_else(|| self.challenge_fp())).collect()
+    }
+}
+
+/// Verifier side of the F_p codec.
+pub trait FpVerifier {
+    /// Read n F_p elements; a word ≥ p is a malformed proof.
+    fn recv_fp(&mut self, n: usize) -> Result<Vec<Fp>>;
+    fn challenge_fp(&mut self) -> Fp;
+    fn challenges_fp(&mut self, n: usize) -> Vec<Fp>;
+}
+
+impl<T: VerifierTr + ?Sized> FpVerifier for T {
+    fn recv_fp(&mut self, n: usize) -> Result<Vec<Fp>> {
+        self.recv(n)?.into_iter().map(|k| from_k(k).ok_or(Error::Decode("non-canonical F_p element"))).collect()
+    }
+    fn challenge_fp(&mut self) -> Fp {
+        loop {
+            self.observe_draw(DrawField::Fp, 1);
+            if let Some(v) = from_k(self.challenge()) {
+                return v;
+            }
+        }
+    }
+    fn challenges_fp(&mut self, n: usize) -> Vec<Fp> {
+        if n > 0 {
+            self.observe_draw(DrawField::Fp, n);
+        }
+        let ks = self.challenges(n);
+        ks.into_iter().map(|k| from_k(k).unwrap_or_else(|| self.challenge_fp())).collect()
+    }
+}
+
 pub mod jt {
     use super::{Error, ProverTr, Result, VerifierTr, K};
     use jolt_transcript::{FieldTranscript, ProverTranscript, VerifierTranscript};
@@ -389,35 +480,18 @@ pub mod jt {
         }
     }
 
-    /// The session tag (README 8 item 1): the RV64IMAC separator (rv64m.md M12, bumped by bitz.md M12′ with stage 5b's new
-    /// transcript and by the RV64IMAC protocol with the RV64IMAC shape: the halfword table, Shout's 16 address rounds and the
-    /// register Twist's 6).
-    pub const SESSION: [u8; 32] = jolt_transcript::protocol_tag(b"magnetar/rv64imac/1");
+    /// The proof transcript's session tag (J13.1 item 1).
+    pub const SESSION: [u8; 32] = jolt_transcript::protocol_tag(b"magnetar/jolt/1");
 
-    /// J13.1 session tag for the Jolt statement digest.
-    pub const JOLT_SESSION: [u8; 32] = jolt_transcript::protocol_tag(b"magnetar/jolt/1");
+    /// The session tag of the precommitments' own OOD transcripts (WHIR's and flock's precommitted slots), distinct
+    /// from [`SESSION`] so that a precommitment's OOD points never coincide with a proof transcript's challenges.
+    pub const PRECOMMITMENT_SESSION: [u8; 32] = jolt_transcript::protocol_tag(b"magnetar/jolt/precommitment/1");
 
     pub type ProverState = jolt_transcript::ProverState<jolt_transcript::Keccak>;
     pub type VerifierState<'a> = jolt_transcript::VerifierState<'a, jolt_transcript::Keccak>;
 
-    pub fn prover(statement: &[u8]) -> P<ProverState> {
-        // Every prover-side proof of work of this process uses BitZ's fast nonce search (same bytes).
-        crate::bitz::grind::install();
-        P::new(jolt_transcript::prover_transcript::<jolt_transcript::Keccak>(
-            &SESSION,
-            &jolt_transcript::BytesMsg(statement),
-        ))
-    }
-    pub fn verifier<'a>(statement: &[u8], narg: &'a [u8]) -> V<VerifierState<'a>> {
-        V::new(jolt_transcript::verifier_transcript::<jolt_transcript::Keccak>(
-            &SESSION,
-            &jolt_transcript::BytesMsg(statement),
-            narg,
-        ))
-    }
     /// The statement bytes as they are: the instance encoding (`jolt_transcript`'s `Instance`) frames them once, as
-    /// J13.1 item 1 specifies (J4s review: the RV64IMAC protocol's `BytesMsg` statement is framed twice, once by `BytesMsg`
-    /// and again by the instance; the RV64IMAC protocol keeps that, the prover does not).
+    /// J13.1 item 1 specifies.
     struct Unframed<'a>(&'a [u8]);
 
     impl jolt_transcript::Encoding for Unframed<'_> {
@@ -426,15 +500,27 @@ pub mod jt {
         }
     }
 
-    /// A Jolt prover transcript: [`JOLT_SESSION`], then the statement framed once (a u64 LE length and its bytes, J13.1
-    /// item 1). The instance is the 32-byte statement digest (J4.3).
-    pub fn jolt_prover(statement: &[u8]) -> P<ProverState> {
-        crate::bitz::grind::install();
-        P::new(jolt_transcript::prover_transcript::<jolt_transcript::Keccak>(&JOLT_SESSION, &Unframed(statement)))
+    /// A prover transcript: [`SESSION`], then the statement framed once (a u64 LE length and its bytes, J13.1 item 1).
+    /// A proof's instance is the 32-byte statement digest (J4.3).
+    pub fn prover(statement: &[u8]) -> P<ProverState> {
+        // Every prover-side proof of work of this process uses BitZ's fast nonce search (same bytes).
+        crate::pow::install();
+        P::new(jolt_transcript::prover_transcript::<jolt_transcript::Keccak>(&SESSION, &Unframed(statement)))
     }
-    /// The verifier's side of [`jolt_prover`].
-    pub fn jolt_verifier<'a>(statement: &[u8], narg: &'a [u8]) -> V<VerifierState<'a>> {
-        V::new(jolt_transcript::verifier_transcript::<jolt_transcript::Keccak>(&JOLT_SESSION, &Unframed(statement), narg))
+    /// The verifier's side of [`prover`].
+    pub fn verifier<'a>(statement: &[u8], narg: &'a [u8]) -> V<VerifierState<'a>> {
+        V::new(jolt_transcript::verifier_transcript::<jolt_transcript::Keccak>(&SESSION, &Unframed(statement), narg))
+    }
+
+    /// A precommitment's OOD transcript over `domain` ([`PRECOMMITMENT_SESSION`]; the domain framed twice, by
+    /// `BytesMsg` and by the instance). A verifier transcript over an empty NARG string squeezes the same points as a
+    /// prover's, without the prover's OS-seeded RNG.
+    pub fn precommitment(domain: &[u8]) -> V<VerifierState<'static>> {
+        V::new(jolt_transcript::verifier_transcript::<jolt_transcript::Keccak>(
+            &PRECOMMITMENT_SESSION,
+            &jolt_transcript::BytesMsg(domain),
+            &[],
+        ))
     }
     impl P<ProverState> {
         pub fn narg(&self) -> &[u8] {

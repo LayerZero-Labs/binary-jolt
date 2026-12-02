@@ -1,6 +1,6 @@
-use binary_jolt::exec::{load_route, store_route};
+use binary_jolt::subprotocols::router::route::{load_route, store_route};
 use binary_jolt::protocol::{mle, zero, TestRng, K};
-use binary_jolt::router;
+use binary_jolt::subprotocols::router;
 
 fn kbit(b: bool) -> K {
     K::from_raw(b as u128)

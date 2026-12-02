@@ -1,4 +1,4 @@
-//! The conformance suite every PCS backend passes (J1, `docs/pcs-interface-design.md` §5.1), generic over [`Pcs`]
+//! The conformance suite every PCS backend passes, generic over [`Pcs`]
 //! and independent of the backend's own tests. It drives the backend through the seam ([`seam::prove_slots`],
 //! [`seam::verify_slots`]) with a test PIOP whose claims are checked against an independent evaluator of G~
 //! ([`bit_mle`]), and checks:
@@ -22,7 +22,7 @@
 
 use super::seam::{self, PiopOutput};
 use super::*;
-use crate::eq::eq_table;
+use crate::field::eq::eq_table;
 use crate::protocol::{zero, ProverTr, VerifierTr};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
@@ -96,9 +96,9 @@ impl<B: Pcs> Keys<B> {
     pub fn new(layout: Layout, scratch: &std::path::Path) -> Self {
         let params = B::params(&layout).expect("the layout is admitted");
         let env = KeyEnv { scratch };
-        // The Akita family's key generation runs on the prover's pool (crate::workers; the others run no rayon work).
+        // The Akita family's key generation runs on the prover's pool (crate::runtime::workers; the others run no rayon work).
         let sites: &[&str] = if B::ID == BackendId::Akita { &["pcs::akita::prover_key", "pcs::akita::verifier_key"] } else { &[] };
-        let (pk, vk) = crate::workers::pins::on_the_pool(sites, || (B::prover_key(&params, &env).unwrap(), B::verifier_key(&params, &env).unwrap()));
+        let (pk, vk) = crate::runtime::workers::pins::on_the_pool(sites, || (B::prover_key(&params, &env).unwrap(), B::verifier_key(&params, &env).unwrap()));
         let identity = B::identity(&params).unwrap();
         let sites = sites_json(&B::sites(&params, &env).expect("a site table"));
         assert!(sites["site_count"].as_u64().unwrap() > 0, "a site table with sites");
@@ -110,9 +110,33 @@ impl<B: Pcs> Keys<B> {
 }
 
 /// A Jolt guest that fits every registered backend's trace slot.
-pub(crate) fn frontend_fixture<B: Pcs>() -> crate::prover::inputs::ProverInputs {
+pub(crate) fn frontend_fixture<B: Pcs>() -> crate::zkvm::prover::inputs::ProverInputs {
     let guest = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/jolt-guests/fibonacci");
-    crate::prover::inputs::guest_parts::<B>(&guest, None).expect("assemble fibonacci")
+    crate::zkvm::prover::inputs::guest_parts::<B>(&guest, None).expect("assemble fibonacci")
+}
+
+/// The suite on one layout: everything but [`swapped_commitments`], which needs two per-proof slots of one size.
+pub(crate) fn suite<B: Pcs>(keys: &Keys<B>) {
+    encodings(keys);
+    invariance(keys);
+    commitments_are_absorbed(keys);
+    openings(keys);
+}
+
+/// Every registered backend passes the suite on its smallest certified trace-only layout.
+#[test]
+fn every_registered_backend_passes_the_suite() {
+    struct Suite;
+    impl WithBackend for Suite {
+        type Output = ();
+        fn run<B: Pcs>(self) {
+            let log = (1..=MAX_LOG_CARRIERS).find(|&log| B::params(&Layout::trace(log)).is_ok()).expect("a trace row");
+            suite(&Keys::<B>::new(Layout::trace(log), &std::env::temp_dir()));
+        }
+    }
+    for id in BackendId::built() {
+        dispatch(id, Suite);
+    }
 }
 
 /// Encode, decode and the rejection of non-canonical bytes, on every slot.
@@ -349,6 +373,7 @@ pub(crate) fn openings<B: Pcs>(keys: &Keys<B>) {
 }
 
 /// With two per-proof slots of one size, the commitment messages swapped in the NARG string are rejected.
+#[cfg(feature = "pcs-akita")]
 pub(crate) fn swapped_commitments<B: Pcs>(keys: &Keys<B>) {
     let proof: Vec<&SlotSpec> = keys.layout.slots().iter().filter(|s| s.lifetime == Lifetime::Proof).collect();
     assert!(proof.len() >= 2 && proof[0].log_carriers == proof[1].log_carriers, "a layout with two equal per-proof slots");

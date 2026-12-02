@@ -1,4 +1,4 @@
-//! Akita with several commitment slots behind the seam (J1b, `docs/akita-multigroup-design.md`): [`AkitaGrouped`].
+//! Akita with several commitment slots behind the seam: [`AkitaGrouped`].
 //! Experimental and non-admitted: multi-slot layouts enter the parameter-set identity with the next spec version
 //! (J3).
 //!
@@ -402,7 +402,7 @@ impl GroupedGeometry {
         if let Some(certificate) =
             GROUPED_CLASSES.iter().find(|c| (c.envelope_log, c.domain_log) == (class.envelope_log, class.domain_log))
         {
-            if certificate.suffix != metrics::hex(&suffix) {
+            if certificate.suffix != hex(&suffix) {
                 return Err(format!(
                     "class ({}, {}) planned another suffix than its certificate's",
                     class.envelope_log, class.domain_log
@@ -464,7 +464,7 @@ impl GroupedGeometry {
             class.envelope_log,
             class.domain_log
         );
-        let name = format!("grouped-catalog-{}.json", metrics::hex(&digest_framed(b"magnetar/grouped/row-cache", &[identity.as_bytes()])[..8]));
+        let name = format!("grouped-catalog-{}.json", hex(&digest_framed(b"magnetar/grouped/row-cache", &[identity.as_bytes()])[..8]));
         let cache = std::env::var_os("BINARY_SOURCE_CATALOG_CACHE").map(|dir| Path::new(&dir).join(&name));
         for path in cache.iter().chain(std::iter::once(&scratch.join(&name))) {
             if let Ok(bytes) = std::fs::read(path) {
@@ -722,7 +722,7 @@ impl Pcs for AkitaGrouped {
     }
 
     fn prover_key(params: &GroupedParams, env: &KeyEnv) -> PcsResult<GroupedProverKey> {
-        crate::workers::install("pcs::akita::prover_key", || {
+        crate::runtime::workers::install("pcs::akita::prover_key", || {
             let geometry = GroupedGeometry::new(&params.layout, env.scratch).map_err(|e| PcsError::Setup(e.to_string()))?;
             let seed = derive_grouped_setup(&geometry, &registered_seed()).map_err(|e| PcsError::Setup(e.to_string()))?;
             Ok(GroupedProverKey { geometry, seed })
@@ -730,7 +730,7 @@ impl Pcs for AkitaGrouped {
     }
 
     fn verifier_key(params: &GroupedParams, env: &KeyEnv) -> PcsResult<GroupedVerifierKey> {
-        crate::workers::install("pcs::akita::verifier_key", || {
+        crate::runtime::workers::install("pcs::akita::verifier_key", || {
             let geometry = GroupedGeometry::new(&params.layout, env.scratch).map_err(|e| PcsError::Setup(e.to_string()))?;
             let seed = derive_grouped_setup(&geometry, &registered_seed()).map_err(|e| PcsError::Setup(e.to_string()))?;
             let setup = seed.verifier_setup;
@@ -812,8 +812,8 @@ impl Pcs for AkitaGrouped {
     }
 
     fn open(key: &GroupedProverKey, ch: &mut ProverChannel, batch: Vec<ProverOpening<'_, Self>>) -> PcsResult<()> {
-        // One opening of every slot together: measured as a whole (`crate::measure`, I1-20).
-        crate::measure::open_part("slots_grouped", Some(ch.narg().len()));
+        // One opening of every slot together: measured as a whole (`crate::runtime::measure`, I1-20).
+        crate::runtime::measure::open_part("slots_grouped", Some(ch.narg().len()));
         Ok(open_grouped(key, ch, batch)?)
     }
 
@@ -918,24 +918,10 @@ fn verify_grouped(key: &GroupedVerifierKey, v: VerifierChannel<'_>, batch: Vec<V
 fn grouped_sites_of_plan(g: &GroupedGeometry) -> Result<Vec<Site>> {
     let mut sites = Vec::new();
     for slot in &g.slots {
-        let log = slot.spec.log_carriers as u64;
-        let root = |role: String, set, multiplicity, loss| Site {
-            level: 0,
-            role,
-            set,
-            multiplicity,
-            error: SiteError::Loss(loss),
-            grind_bits: 0,
-            reference: ROOT_SITES,
-        };
-        sites.push(root(format!("slot {} field-switch lambda (7 coords)", slot.spec.id.0), sets::FIELD_SWITCH, 1, 7));
-        sites.push(root(format!("slot {} field-switch sumcheck rounds", slot.spec.id.0), sets::FIELD_SWITCH, log, 2));
-        sites.push(root(format!("slot {} J: seven uniform q-valued rows", slot.spec.id.0), sets::q7(), 1, 1));
+        sites.extend(root_sites(&format!("slot {} ", slot.spec.id.0), u64::from(slot.spec.log_carriers)));
     }
-    // The plan's runs, as for a singleton row (a level-0 work run prices every slot's tape at once).
-    let mut runs = sites_of_plan(LOG_MIN, &g.grinding_plan)?;
-    runs.retain(|site| site.reference == PLAN_SITES);
-    sites.extend(runs);
+    // A level-0 work run prices every slot's tape at once.
+    sites.extend(plan_sites(&g.grinding_plan)?);
     Ok(sites)
 }
 

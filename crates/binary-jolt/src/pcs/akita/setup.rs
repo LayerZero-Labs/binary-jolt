@@ -4,13 +4,6 @@ use super::*;
 
 /// Build the prover handles from the seed. A shared artifact can supply the registered matrix and verifier setup.
 pub(super) fn derive_setup(geometry: &Geometry, seed: &AkitaSetupSeed) -> Result<SeedSetup> {
-    let timing = std::env::var_os("BINARY_JOLT_SETUP_TIMING").is_some();
-    let started = std::time::Instant::now();
-    let step = |name: &str| {
-        if timing {
-            eprintln!("setup_step log={} {name} at_ms={:.1}", geometry.log, started.elapsed().as_secs_f64() * 1e3);
-        }
-    };
     let mut capacity = akita_params::SetupMatrixCapacity::minimum();
     for row in geometry.scheme.schedules().catalog().rows() {
         capacity.num_field_elements = capacity
@@ -29,26 +22,21 @@ pub(super) fn derive_setup(geometry: &Geometry, seed: &AkitaSetupSeed) -> Result
         Some(dir) => shared_setup::matrix(dir, capacity.num_field_elements)?,
         None => akita_types::derive_public_matrix_prefix::<F>(capacity.num_field_elements, seed),
     };
-    step("matrix");
     let expanded = Arc::new(AkitaExpandedSetup::from_trusted_seed_derived_parts_unchecked(descriptor, matrix));
     let mut setup = AkitaProverSetup {
         expanded: expanded.clone(),
         prefix_slots: akita_cpu_backend::SetupPrefixProverRegistry::new(seed.clone()),
     };
     let backend = Arc::new(Backend::new(expanded)?);
-    step("backend");
     let prefixes =
         backend.prepare_binary_typed_prefixes(&geometry.manifest, &geometry.typed, &geometry.first, &geometry.later)?;
-    step("typed_prefixes");
     setup.prefix_slots = backend.export_setup_prefixes(&geometry.later)?;
-    step("export_prefixes");
     if let Some(dir) = shared {
         let verifier_setup = shared_setup::verifier(&dir, geometry)?;
         return Ok(SeedSetup { setup, backend, prefixes, verifier_setup });
     }
     let ordinary =
         geometry.scheme.setup_verifier_for_schedule(&setup, &geometry.schedule, &geometry.carrier_layout()?)?;
-    step("ordinary_verifier");
     let verifier_setup = backend.prepare_binary_typed_verifier_setup(
         &ordinary,
         &geometry.manifest,
@@ -56,7 +44,6 @@ pub(super) fn derive_setup(geometry: &Geometry, seed: &AkitaSetupSeed) -> Result
         &geometry.first,
         &prefixes.get(&geometry.first).ok_or("missing typed prefix")?.public,
     )?;
-    step("typed_verifier");
     Ok(SeedSetup { setup, backend, prefixes, verifier_setup })
 }
 

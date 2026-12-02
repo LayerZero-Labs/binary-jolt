@@ -1,0 +1,306 @@
+//! Committed components of G and the map from z columns to claims.
+//!
+//! Per cycle G commits the direct z blocks (rest0 64, pc 16, rest1 16, cause 4, rest2 2, halt 1, rest3 1, and the
+//! Jolt D.pc_hi when w_pc > 16) and the two 64-bit increments; the M table, the pair table and the untrusted advice U
+//! add their own components. [`GLayout`] places them at aligned bases, sorted by size.
+
+use crate::zkvm::circuit::Circuit;
+use crate::protocol::{bits_point, Claim, Poly, Segment, K};
+
+/// log2 of G's per-cycle width (256 bits).
+pub const G_LOG_PER_CYCLE: usize = 8;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Component {
+    Rest0,
+    IncReg,
+    IncRam,
+    Pc,
+    Rest1,
+    Cause,
+    Rest2,
+    Halt,
+    Rest3,
+    /// M-extension M components (specs/binary-jolt/rv64m.md M4, M12): 64 bits per M row
+    /// (M.Q, M.R, M.C1..M.C4) and 32 (M.T), p(f, j) at f + 2^k j.
+    MQ,
+    MR,
+    MC1,
+    MC2,
+    MC3,
+    MC4,
+    MT,
+    /// BitZ design C (specs/binary-jolt/bitz.md M16): τ′ of the pair table, 32 bits per slot
+    /// (2^ℓ′ slots), p(f, j) at f + 32 j.
+    PT,
+    /// Jolt (jolt/J9-program.md J9.1, J10-slots.md J10.2): D.pc_hi, the w_hi high PC bits per cycle; the
+    /// field is log2(w_hi) (w_hi in {1, 2, 4, 8, 16}).
+    PcHi(u8),
+    /// Jolt (J7-advice.md J7.2, J10.2): U, the untrusted advice at the declared length 2^d_U bytes,
+    /// U(o ‖ j) = bit o of word j (64 bits per row, 2^(d_U − 3) rows).
+    U,
+}
+
+impl Component {
+    /// Per-cycle components in G order (size descending, ties by this order: Halt before Rest3,
+    /// as Halt before Rest4 in BitZ).
+    pub const PER_CYCLE: [Component; 9] = [
+        Component::Rest0,
+        Component::IncReg,
+        Component::IncRam,
+        Component::Pc,
+        Component::Rest1,
+        Component::Cause,
+        Component::Rest2,
+        Component::Halt,
+        Component::Rest3,
+    ];
+
+    /// The M components in table order (M12).
+    pub const M_ROW: [Component; 7] =
+        [Component::MQ, Component::MR, Component::MC1, Component::MC2, Component::MC3, Component::MC4, Component::MT];
+
+    /// Whether the component has one row per M-table row (else per cycle, the pair table, or U).
+    pub fn is_m(self) -> bool {
+        Self::M_ROW.contains(&self)
+    }
+
+    /// Whether the component has one row per pair-table slot (design C).
+    pub fn is_pair(self) -> bool {
+        self == Component::PT
+    }
+
+    pub fn log_width(self) -> usize {
+        match self {
+            Component::MQ | Component::MR | Component::MC1 | Component::MC2 | Component::MC3 | Component::MC4 => 6,
+            Component::MT | Component::PT => 5,
+            Component::Rest0 | Component::IncReg | Component::IncRam => 6,
+            Component::Pc | Component::Rest1 => 4,
+            Component::Cause => 2,
+            Component::Rest2 => 1,
+            Component::Halt | Component::Rest3 => 0,
+            Component::PcHi(lw) => lw as usize,
+            Component::U => 6,
+        }
+    }
+
+    /// The z block that holds the component, if any ([`BLOCKS`]).
+    pub fn z_block(self) -> Option<&'static str> {
+        BLOCKS.iter().find(|(_, o)| matches!(o, BlockOwner::Committed(c) if *c == self)).map(|&(name, _)| name)
+    }
+}
+
+/// Where the claims on a z block go.
+#[derive(Clone, Copy, Debug)]
+enum BlockOwner {
+    /// A committed component of G (Mosaic).
+    Committed(Component),
+    /// Jolt's D.pc_hi (J9.1): the component [`Component::PcHi`] of the block's log width.
+    PcHi,
+    /// A virtual segment, discharged by its owning stage.
+    Virtual(Segment),
+}
+
+/// Every z block of the circuits (the Jolt CPU circuit, the M table, the pair table) with the owner of its claims.
+/// The constant block `const.one` has no owner. The only place block names are matched: [`block_poly`] resolves a
+/// circuit's blocks once, when it is built ([`crate::zkvm::circuit::Block::poly`]).
+const BLOCKS: [(&str, BlockOwner); 52] = {
+    use BlockOwner::{Committed as C, Virtual as V};
+    use Component as K;
+    use Segment as S;
+    [
+        ("direct.rest0", C(K::Rest0)),
+        ("direct.state.pc", C(K::Pc)),
+        ("direct.rest1", C(K::Rest1)),
+        ("direct.state.cause", C(K::Cause)),
+        ("direct.rest2", C(K::Rest2)),
+        ("direct.rest3", C(K::Rest3)),
+        ("direct.state.halt", C(K::Halt)),
+        ("direct.state.pc_hi", BlockOwner::PcHi),
+        ("m.Q", C(K::MQ)),
+        ("m.R", C(K::MR)),
+        ("m.C1", C(K::MC1)),
+        ("m.C2", C(K::MC2)),
+        ("m.C3", C(K::MC3)),
+        ("m.C4", C(K::MC4)),
+        ("m.T", C(K::MT)),
+        ("p.T", C(K::PT)),
+        ("virtual.rom0", V(S::Rom0)),
+        ("virtual.rom1", V(S::Rom1)),
+        ("virtual.rv1", V(S::Rv1)),
+        ("virtual.rv2", V(S::Rv2)),
+        ("virtual.wv", V(S::Wv)),
+        ("virtual.rx", V(S::Rx)),
+        ("virtual.ly", V(S::Ly)),
+        ("virtual.next.pc", V(S::NextPc)),
+        ("virtual.next.cause", V(S::NextCause)),
+        ("virtual.next.halt", V(S::NextHalt)),
+        ("virtual.next.pc_hi", V(S::NextPcHi)),
+        ("virtual.xa", V(S::Xa)),
+        ("virtual.b", V(S::B)),
+        ("virtual.and", V(S::And)),
+        ("virtual.ramaddr", V(S::RamAddr)),
+        ("virtual.ra1", V(S::Ra1)),
+        ("virtual.ra2", V(S::Ra2)),
+        ("virtual.wa", V(S::Wa)),
+        ("virtual.mode_guard", V(S::ModeGuard)),
+        ("virtual.static_cause", V(S::StaticCause)),
+        ("virtual.rom3", V(S::Rom3)),
+        ("virtual.mcov", V(S::Mcov)),
+        ("m.x", V(S::MX)),
+        ("m.y", V(S::MY)),
+        ("m.w", V(S::MW)),
+        ("m.cc", V(S::MCc)),
+        ("m.k", V(S::MK)),
+        ("m.a", V(S::MA)),
+        ("m.b", V(S::MB)),
+        ("m.lo", V(S::MLo)),
+        ("m.E", V(S::ME)),
+        ("m.sg", V(S::MSg)),
+        ("m.p", V(S::MP)),
+        ("m.pp", V(S::MPp)),
+        ("m.hi", V(S::MHi)),
+        ("m.yn", V(S::MYn)),
+    ]
+};
+
+/// The polynomial a z block's claims are on: its committed component (checked against the block's width) or its
+/// virtual segment; `None` for a block without an owner (the constant).
+pub fn block_poly(name: &str, size: usize) -> Option<Poly> {
+    let lw = size.trailing_zeros() as usize;
+    let &(_, owner) = BLOCKS.iter().find(|(n, _)| *n == name)?;
+    Some(match owner {
+        BlockOwner::Committed(c) => {
+            assert_eq!(lw, c.log_width(), "{name} width");
+            Poly::Committed(c)
+        }
+        BlockOwner::PcHi => Poly::Committed(Component::PcHi(lw as u8)),
+        BlockOwner::Virtual(seg) => Poly::Virtual(seg),
+    })
+}
+
+/// z column -> (owner polynomial, offset within its block, block log width).
+pub struct ColumnMap {
+    entries: Vec<Option<(Poly, usize, usize)>>,
+}
+
+impl ColumnMap {
+    pub fn new(c: &Circuit) -> Self {
+        let mut entries = vec![None; 1 << c.z_bits];
+        for b in &c.blocks {
+            let lw = b.size.trailing_zeros() as usize;
+            if let Some(p) = b.poly {
+                for j in 0..b.size {
+                    entries[b.base + j] = Some((p, j, lw));
+                }
+            }
+        }
+        ColumnMap { entries }
+    }
+
+    /// Owner, offset and block log width of a z column (committed or virtual).
+    pub fn locate(&self, z: usize) -> Option<(Poly, usize, usize)> {
+        self.entries.get(z).copied().flatten()
+    }
+
+    /// A claim that column `z` has MLE `value` at cycle point `r_u` (on its committed component
+    /// or on its virtual block).
+    pub fn column_claim(&self, z: usize, r_u: &[K], value: K) -> Claim {
+        let (poly, off, lw) = self.locate(z).expect("column with an owner");
+        let mut point = bits_point(off, lw);
+        point.extend_from_slice(r_u);
+        Claim { poly, point, value }
+    }
+}
+
+pub mod roles {
+    pub const XA: &str = "c0.xa";
+    pub const B: &str = "c0.b";
+    pub const OFFSET: &str = "c0.offset";
+    pub const MEMORY_ACCESS: &str = "c0.memory_access";
+    pub const RA1: &str = "c0.ra1";
+    pub const RA2: &str = "c0.ra2";
+    pub const WA: &str = "c0.wa";
+    pub const RAMADDR: &str = "c0.ramaddr";
+    pub const PC: &str = "c0.state.pc";
+    pub const HALT: &str = "c0.state.halt";
+    pub const CAUSE: &str = "c0.state.cause";
+    pub const RV1: &str = "c0.rv1";
+    pub const RV2: &str = "c0.rv2";
+    pub const WV: &str = "c0.wv";
+}
+
+/// The committed layout of G (README 4.2 as amended by rv64m.md M12 and bitz.md M16): every component
+/// sorted by size, descending (ties: the CPU components in R 4.1 order, then the M components in
+/// table order, then the pair table's P.T, then U), each at the next base that is a multiple of its
+/// size. Bases are in bits of G; `n_g` = ceil(log2 |G|_used).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GLayout {
+    pub n: usize,
+    pub l: usize,
+    /// log2 of the pair table's slots (design C), `mtable::NO_TABLE` without one.
+    pub lp: usize,
+    pub n_g: usize,
+    pub used_bits: usize,
+    /// (component, base bit, log2 size in bits), in placement order.
+    pub placed: Vec<(Component, usize, usize)>,
+}
+
+impl GLayout {
+    pub fn new(n: usize, l: usize, lp: usize, log_w_hi: Option<u8>, d_u: Option<u8>) -> Self {
+        let mut comps: Vec<(Component, usize)> = Vec::with_capacity(20);
+        for c in Component::PER_CYCLE {
+            comps.push((c, c.log_width() + n));
+            if c == Component::Rest1 {
+                if let Some(lw) = log_w_hi {
+                    assert!(lw <= 4, "w_hi = 2^{lw} is above 16 (J9.1)");
+                    comps.push((Component::PcHi(lw), lw as usize + n));
+                }
+            }
+        }
+        if l != crate::subprotocols::mtable::NO_TABLE {
+            comps.extend(Component::M_ROW.iter().map(|&c| (c, c.log_width() + l)));
+        }
+        if lp != crate::subprotocols::mtable::NO_TABLE {
+            comps.push((Component::PT, Component::PT.log_width() + lp));
+        }
+        if let Some(d) = d_u {
+            assert!(d >= 3, "d_U = {d} is below one 64-bit row (J7.2: 3 <= d_U)");
+            // 64 bits per row, 2^(d_U - 3) rows: 2^(d_U + 3) bits.
+            comps.push((Component::U, Component::U.log_width() + d as usize - 3));
+        }
+        comps.sort_by_key(|&(_, s)| std::cmp::Reverse(s));
+        let mut base = 0usize;
+        let mut placed = Vec::with_capacity(comps.len());
+        for (c, s) in comps {
+            let size = 1usize << s;
+            base = base.div_ceil(size) * size;
+            placed.push((c, base, s));
+            base += size;
+        }
+        let n_g = (base.max(2) - 1).ilog2() as usize + 1;
+        GLayout { n, l, lp, n_g, used_bits: base, placed }
+    }
+
+    /// (base bit, log2 size) of a component.
+    pub fn of(&self, c: Component) -> (usize, usize) {
+        let &(_, b, s) = self.placed.iter().find(|p| p.0 == c).expect("placed component");
+        (b, s)
+    }
+
+    /// Row variables of a component's claims: n (per cycle), l (M table), lp (pair table), or for Jolt's U
+    /// its 2^(d_U - 3) rows, from its placed size (panics as [`GLayout::of`] when U is not placed).
+    pub fn row_vars(&self, c: Component) -> usize {
+        match c {
+            Component::U => self.of(Component::U).1 - Component::U.log_width(),
+            c if c.is_m() => self.l,
+            c if c.is_pair() => self.lp,
+            _ => self.n,
+        }
+    }
+
+    /// Carriers of P: N = 2^(n_G - 7).
+    pub fn log_carriers(&self) -> usize {
+        self.n_g - 7
+    }
+}

@@ -5,7 +5,7 @@ This specification covers Jolt guest ELFs in the Jolt execution environment. The
 J15 lists the open items; none changes a site or a constraint of this text.
 
 **Citations.** Unprefixed paths are this repository. `jolt:` is a16z/jolt at the pin
-`44a878f0748ccb176064312794d95440f525a180`. **The executor `crates/binary-jolt/src/jolt_eei/` is the executable
+`44a878f0748ccb176064312794d95440f525a180`. **The executor `crates/binary-jolt/src/zkvm/jolt_eei/` is the executable
 semantics** of the Jolt EEI (`machine.rs`, `layout.rs`, `image.rs`, `decode.rs`, `ext.rs`, `inline.rs`, with
 `crates/binary-jolt/src/inlines/`), checked by a differential against Jolt's tracer that is bit-exact at every step on
 the tested programs. Where this spec and the executor differ, the spec names the difference in J5.6 or J18.
@@ -70,10 +70,10 @@ tracer never produces, may be provable, with the single exception of J2.2 ("The 
 
 The **Jolt EEI** E_J(Π) of a program Π (J14) is the partial transition system that Jolt's tracer at the pin, built
 with Jolt's full inline registry (`jolt-inlines/fixtures`, profile `RV64IMAC_JOLT_ALL_INLINES`: the 27 0x0B kinds of
-J11.1), implements for Π's ELF and `MemoryConfig`, as J2's executor reproduces it (`jolt_eei::machine::Machine::step`): an
+J11.1), implements for Π's ELF and `MemoryConfig` (`jolt_eei::reference` steps it per guest instruction): an
 architectural state σ = (pc, x1..x31, the reservation registers v32, v33, the six CSR registers v34..v39, RAM from
 `RAM_START` to the heap end, the I/O device below it, the advice tape and its read position), one step per guest
-instruction, and **no step** where the tracer panics (`jolt_eei::machine::Fault`). J5 states E_J normatively; J5.6
+instruction, and **no step** where the tracer panics (`jolt_eei::reference::Fault`). J5 states E_J normatively; J5.6
 lists the places where it **normalizes** the tracer (where the tracer's device is not a memory, or where Jolt's
 prover could not prove the tracer's run), each a completeness restriction, never a different successor state.
 
@@ -85,7 +85,7 @@ advice length) and a satisfying assignment of every Jolt relation:
    committed in the trusted slot) and an initial advice tape (prover-chosen; long enough that no advice read reaches
    its end, so every advice read is free, as in Jolt's proof) such that E_J(Π) with these inputs runs from the entry
    state **to the tracer's halt** (the first step that leaves the PC unchanged and would leave it unchanged again,
-   `jolt_eei::machine::Machine::step`, `stalled`), whose halting step is executed at one of the T = 2^n cycles,
+   `Cpu::tick`, `has_stalled`), whose halting step is executed at one of the T = 2^n cycles,
    without reaching a state with no step;
 2. the projection of the assignment onto the architectural state at instruction boundaries is that run, step for
    step (every register, CSR register, reservation and the PC equal; every RAM doubleword from `RAM_START` equal;
@@ -249,7 +249,7 @@ and the helper rows are ROM fields or virtual-defined columns.
 ### J3.5 New row kinds and modes (part C, J11, J12; used by A)
 
 C defines the mode ADVICE (no wv row: the written value is the prover's, within the
-range the tracer can produce: for AdviceL{B,H,W,D} the sign extension of 1, 2, 4 or 8 bytes, J2 `Machine::ext_exec`);
+range the tracer can produce: for AdviceL{B,H,W,D} the sign extension of 1, 2, 4 or 8 bytes);
 the mode ANDN (wv = xa ^ and); the shift-Router kinds 6 = ROTR and 7 = ROTRW (zero-extended; an amount >= 32 gives
 REV8W); the W bit `xr` (xa = rv1 ^ rv2); `VirtualHostIO` as a no-op row; and **asserts as ordinary branch rows to an
 unsatisfiable SINK target** (below code_base, so the transfer bound of J3.2 item 5 fails when the branch is taken):
@@ -283,7 +283,7 @@ contributes the code-size, program-mode, backend and slot rows; C the inline-set
 
 Every digest is the RV64IMAC protocol's `digest_framed(tag, parts)` = H(‖_{x ∈ [tag] ++ parts} u64_le(len x) ‖ x), with H
 jolt-transcript's digest hash, SHA3-256 by default: **the tag is length-framed like every part**
-(`crates/binary-jolt/src/statement.rs:38-44`). The verifier computes every field from its
+(`crates/binary-jolt/src/zkvm/statement.rs:38-44`). The verifier computes every field from its
 own inputs (the program key from its caller, the statement's public values), never from the proof. Values outside
 their J14 ranges are refused before the transcript starts.
 
@@ -313,16 +313,16 @@ Tag `magnetar/jolt/parameter-set`; parts, in order:
      `dag.json`, `layout.json`, `rom-schema.json`, `block-manifest.json`, `counts.json`: its SHA-256},
      `parametric_description`: PD (hex), `admitted`: false} with sorted keys, indent 1, ASCII and a trailing newline,
      as the RV64IMAC protocol's CPU manifest digest; `artifacts/protocol/cpu-jolt/grid.json` lists all 352
-     (`identity_known_answers` in `crates/binary-jolt/src/circuit/jolt.rs` recomputes IM in this format);
+     (`identity_known_answers` in `crates/binary-jolt/src/zkvm/circuit/jolt.rs` recomputes IM in this format);
    - **M**, the M circuit's digest for P: `digest_framed(magnetar/rv64m/m-circuit, [SHA3-256(artifacts/protocol/m/
      manifest.json), P as u16 LE])` (`Circuit::m_table_for`'s);
    - **known-answer values** (`specs/binary-jolt/kat/identity_kat.json`, pinned by the tests
-     `identity_known_answers` and `identity_equals_the_spec_pin` of `crates/binary-jolt/src/circuit/jolt.rs`): for (L, w_pc) = (24, 22), IM = `b003af3f…32d688`; the circuit
+     `identity_known_answers` and `identity_equals_the_spec_pin` of `crates/binary-jolt/src/zkvm/circuit/jolt.rs`): for (L, w_pc) = (24, 22), IM = `b003af3f…32d688`; the circuit
      manifest is `053d2ecf655c454fc93a104a3f0e316ee48e96ee6b62a6f868d5719e5abcade0` for P = 0 and
      `f170cff9b1093d4d20d768a388a250d4faace5101f34ca1f2a5d0994f225245b` for the full set P = 0x1FFF; the identity of
      (Jolt, n = 24, L = 24, ℓ = 20, ℓ′ = 0, r₁ = 17 Round1, A mode 1, Akita, that manifest) with placeholder PCS
      digests 0x44/0x55/0x66 × 32 is `976ed27802ad0591cf6737f5dc36dc29be1870265f04e19e314461f80d28473a`, pinned by
-     the tests of `crates/binary-jolt/src/statement_jolt.rs`. The generator's tests check every instance against the
+     the tests of `crates/binary-jolt/src/zkvm/statement.rs`. The generator's tests check every instance against the
      generator byte for byte, and a generator change changes PD and these values;
 7. the PCS identity of every slot of the layout, in slot order (B, J10: protocol, geometry and setup digests).
 
@@ -358,7 +358,7 @@ J14.1):
 
 So a full-mode key has 1 + 1 + 7 + 1 + 5 = 15 parts and a committed-mode key 1 + 4 + 7 + 1 + 5 = 18. The mode byte
 comes first, and every part is length-framed, so the encoding is injective over both modes. **Known-answer values**
-(`specs/binary-jolt/kat/identity_kat.json`; pinned by the tests of `crates/binary-jolt/src/statement_jolt.rs`). They
+(`specs/binary-jolt/kat/identity_kat.json`; pinned by the tests of `crates/binary-jolt/src/zkvm/statement.rs`). They
 use a synthetic 12-byte text at `RAM_START` whose sweep (J9.2) the tests check: `addi x0, x0, 0` (0x00000013) at offsets 0
 and 6 and `c.nop` (0x0001) at 4 and 10, so one merged range [RAM_START, RAM_START + 12) with J_G = 6 and starts at
 slots 0, 2, 3 and 5 (bitmap byte 0x2d). Its instruction-start digest is `823661a5e268c5babca7743129bb7e4913ff7177ee1b0cfa0781aee1a5340946`.
@@ -392,7 +392,7 @@ set of keys at the image's inline sites, and the spec version fixes every templa
 The transcript's instance is the session tag `magnetar/jolt/1` followed by this 32-byte digest as its byte string
 (J13.1 item 1). **Known-answer values** (`digest_framed` with SHA3-256, jolt-transcript's digest hash; generated by
 the independent script `specs/binary-jolt/kat/statement_kat.py`, output `specs/binary-jolt/kat/statement_kat.json`,
-pinned by the tests of `crates/binary-jolt/src/statement_jolt.rs`): with backend byte 0 and a C_T
+pinned by the tests of `crates/binary-jolt/src/zkvm/statement.rs`): with backend byte 0 and a C_T
 encoding of the four bytes `aabbccdd`, C_T's digest is
 `554c1236f154195340a29aacdda14b5b29bc8369d85ed93d5c2f4d3b81dffaae`; with identity = 32 bytes `0x11`, program key =
 32 bytes `0x22`, inputs `010203`, outputs `070000` (trimmed to `07`), p = 0, flag 1 with that C_T digest and d_U = 3,

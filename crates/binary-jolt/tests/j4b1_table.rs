@@ -6,15 +6,15 @@
 //! - The table builds on every ELF, without providers and with J4g's providers.
 //! - An EBREAK halt away from RAM_START targets its own slot (`tests/fixtures/vr40-classes`).
 
-use binary_jolt::jolt_eei::image::Image;
-use binary_jolt::jolt_eei::layout::{Layout, MemConfig, RAM_START};
-use binary_jolt::prover::params::{ElfBytes, ProgramMode, ProgramRecord};
-use binary_jolt::prover::table::compile::{guest, Guest, GuestCtx};
-use binary_jolt::prover::table::place::Unprovided;
-use binary_jolt::prover::table::sweep::{guest_slots, starts_from_elf};
-use binary_jolt::prover::table::width_rule;
-use binary_jolt::prover::table::wvec::{kflag, kmode};
-use binary_jolt::prover::table::TableJ;
+use binary_jolt::zkvm::jolt_eei::image::Image;
+use binary_jolt::zkvm::jolt_eei::layout::{Layout, MemConfig, RAM_START};
+use binary_jolt::zkvm::prover::params::{ElfBytes, ProgramMode, ProgramRecord};
+use binary_jolt::zkvm::prover::table::compile::{guest, Guest, GuestCtx};
+use binary_jolt::zkvm::prover::table::place::Unprovided;
+use binary_jolt::zkvm::prover::table::sweep::{guest_slots, starts_from_elf};
+use binary_jolt::zkvm::prover::table::width_rule;
+use binary_jolt::zkvm::prover::table::wvec::{kflag, kmode};
+use binary_jolt::zkvm::prover::table::TableJ;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -202,25 +202,25 @@ fn the_table_builds_on_every_elf_without_providers() {
 }
 
 fn sweep_byte(rec: &ProgramRecord, a: u64) -> u8 {
-    binary_jolt::prover::table::sweep::image_byte(&rec.image, a)
+    binary_jolt::zkvm::prover::table::sweep::image_byte(&rec.image, a)
 }
 
 /// J4g's `System` answering only EBREAK (it also provides FENCE): the integration's replacement for J4b1's stand-in
 /// Every other template instruction is left to `Unprovided::NonLive`.
 struct J4gEbreakOnly;
 
-impl binary_jolt::prover::templates::TemplateProvider for J4gEbreakOnly {
+impl binary_jolt::zkvm::prover::templates::TemplateProvider for J4gEbreakOnly {
     fn name(&self) -> &'static str {
         "J4g's System, EBREAK only"
     }
     fn provide(
         &self,
-        site: &binary_jolt::prover::templates::Site,
-    ) -> binary_jolt::prover::templates::Provided {
+        site: &binary_jolt::zkvm::prover::templates::Site,
+    ) -> binary_jolt::zkvm::prover::templates::Provided {
         if site.word != 0x0010_0073 {
-            return binary_jolt::prover::templates::Provided::NotMine;
+            return binary_jolt::zkvm::prover::templates::Provided::NotMine;
         }
-        binary_jolt::prover::templates::system::System.provide(site)
+        binary_jolt::zkvm::prover::templates::system::System.provide(site)
     }
 }
 
@@ -270,7 +270,7 @@ fn an_ebreak_halt_away_from_ram_start_targets_its_own_slot() {
 /// R_pool and digest, and the census of A's instructions it instantiates, per kind.
 #[test]
 fn the_table_with_j4g_providers() {
-    use binary_jolt::prover::templates::{atomic, system, traps};
+    use binary_jolt::zkvm::prover::templates::{atomic, system, traps};
     let configs = external_configs();
     let mut have = external_elfs();
     have.extend(repo_elfs());
@@ -279,7 +279,7 @@ fn the_table_with_j4g_providers() {
     for sha in names {
         let elf = &have[sha];
         let rec = record(elf, configs.get(sha));
-        let providers: [&dyn binary_jolt::prover::templates::TemplateProvider; 3] =
+        let providers: [&dyn binary_jolt::zkvm::prover::templates::TemplateProvider; 3] =
             [&traps::Traps, &atomic::Atomics, &system::System];
         let (t, st) = TableJ::build_with(elf, &rec, &providers, Unprovided::NonLive)
             .unwrap_or_else(|e| panic!("{sha}: {e}"));
@@ -291,10 +291,10 @@ fn the_table_with_j4g_providers() {
             }
             let p = sweep_byte(&rec, pc) as u16 | (sweep_byte(&rec, pc + 1) as u16) << 8;
             let next = sweep_byte(&rec, pc + 2) as u16 | (sweep_byte(&rec, pc + 3) as u16) << 8;
-            let Ok((w, _)) = binary_jolt::jolt_eei::decode::instruction(
+            let Ok((w, _)) = binary_jolt::zkvm::jolt_eei::decode::instruction(
                 p,
                 next,
-                binary_jolt::jolt_eei::decode::When::Execute,
+                binary_jolt::zkvm::jolt_eei::decode::When::Execute,
             ) else {
                 continue;
             };

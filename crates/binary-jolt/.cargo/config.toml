@@ -7,6 +7,3 @@ rustflags = ["-C", "target-cpu=native"]
 
 [target.x86_64-apple-darwin]
 rustflags = ["-C", "target-cpu=native"]
-
-[alias]
-e2e-akita = ["run", "--locked", "--profile", "build-fast", "--no-default-features", "--features", "default-pcs-akita", "--bin", "e2e_bench", "--"]

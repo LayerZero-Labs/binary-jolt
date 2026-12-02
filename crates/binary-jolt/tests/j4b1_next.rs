@@ -1,10 +1,10 @@
 //! Test the successor and boundary claims against dense evaluations at all supported PC widths.
 
-use binary_jolt::columns::{roles, Component};
-use binary_jolt::next::{self, Boundary, Part};
+use binary_jolt::zkvm::columns::{roles, Component};
+use binary_jolt::subprotocols::next::{self, Boundary, Part};
 use binary_jolt::protocol::{bits_point, jt, mle, one, zero, Claim, Error, Poly, Segment, TestRng, K};
-use binary_jolt::circuit::Circuit;
-use binary_jolt::witness::Planes;
+use binary_jolt::zkvm::circuit::Circuit;
+use binary_jolt::zkvm::witness::Planes;
 
 struct Fixture {
     n: usize,
@@ -92,10 +92,10 @@ fn honest_runs_and_the_boundary() {
         let mut rng = TestRng(seed);
         let inputs = inputs(&f, &parts, &mut rng);
         let b = Boundary { entry: pc0(&f, &parts), halt_ok_col: 59 };
-        let mut p = jt::jolt_prover(b"j4b1-next");
+        let mut p = jt::prover(b"j4b1-next");
         let pout = next::prove(&mut p, &f.planes, n, &parts, &inputs, &b).unwrap();
         let narg = p.narg().to_vec();
-        let mut v = jt::jolt_verifier(b"j4b1-next", &narg);
+        let mut v = jt::verifier(b"j4b1-next", &narg);
         let vout = next::verify(&mut v, n, &shape(&parts), &inputs, &b).unwrap();
         v.finish().unwrap();
         assert_eq!(pout, vout);
@@ -132,7 +132,7 @@ fn a_forged_entry_makes_the_boundary_false() {
         let entry = pc0(&f, &parts);
         for bit in [1u32, 15].into_iter().chain((w_hi > 0).then_some(16 + w_hi as u32 - 1)) {
             let b = Boundary { entry: entry ^ (1 << bit), halt_ok_col: 59 };
-            let mut p = jt::jolt_prover(b"j4b1-next");
+            let mut p = jt::prover(b"j4b1-next");
             let out = next::prove(&mut p, &f.planes, n, &parts, &inputs, &b).unwrap();
             let pc_claims: Vec<&Claim> = out.claims[parts.len()..]
                 .iter()
@@ -151,11 +151,11 @@ fn malformed_inputs_are_rejected_without_a_panic() {
     let mut rng = TestRng(seed);
     let good = inputs(&f, &parts, &mut rng);
     let b = Boundary { entry: pc0(&f, &parts), halt_ok_col: 59 };
-    let mut p = jt::jolt_prover(b"bad");
+    let mut p = jt::prover(b"bad");
     next::prove(&mut p, &f.planes, n, &parts, &good, &b).unwrap();
     let narg = p.narg().to_vec();
     let verify = |shape: &[(Segment, Component)], inputs: &[Claim], b: &Boundary| {
-        let mut v = jt::jolt_verifier(b"bad", &narg);
+        let mut v = jt::verifier(b"bad", &narg);
         next::verify(&mut v, n, shape, inputs, b)
     };
     assert!(verify(&shape(&parts), &good, &b).is_ok());
@@ -178,7 +178,7 @@ fn malformed_inputs_are_rejected_without_a_panic() {
     wide[1].1 = Component::PcHi(5);
     for bad in [swapped, wide] {
         assert_eq!(verify(&bad, &good, &b).unwrap_err(), Error::Reject("next parts"));
-        let mut v = jt::jolt_verifier(b"bad", &[]);
+        let mut v = jt::verifier(b"bad", &[]);
         assert_eq!(next::verify(&mut v, n, &bad, &good, &b).unwrap_err(), Error::Reject("next parts"));
     }
     assert!(verify(&shape(&parts), &good, &Boundary { halt_ok_col: 128, ..b }).is_err());

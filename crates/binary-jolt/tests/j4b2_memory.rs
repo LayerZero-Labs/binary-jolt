@@ -13,12 +13,12 @@
 //! On Linux the report gives VmRSS before the prover and VmHWM after it (the peak is reset just before, through
 //! /proc/self/clear_refs).
 
-use binary_jolt::eq::eq_table;
+use binary_jolt::field::eq::eq_table;
 use binary_jolt::protocol::{jt, one, zero, TestRng, K};
-use binary_jolt::prover::program_slot::GROUPS;
-use binary_jolt::prover::shout_sparse::{parity_support, SparseHist};
-use binary_jolt::prover::stage::shout::{prove_core, GroupRows, ShoutClaimJ};
-use binary_jolt::prover::types::ProgGroup;
+use binary_jolt::zkvm::prover::program_slot::GROUPS;
+use binary_jolt::zkvm::prover::shout_sparse::{parity_support, SparseHist};
+use binary_jolt::zkvm::prover::stage::shout::{prove_core, GroupRows, ShoutClaimJ};
+use binary_jolt::zkvm::prover::types::ProgGroup;
 use std::time::Instant;
 
 /// A procedural table of 2^w_f rows: rows at or above 3/4 of the index space are zero (past the code and the pool).

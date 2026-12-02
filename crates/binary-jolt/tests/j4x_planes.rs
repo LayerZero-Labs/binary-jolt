@@ -4,16 +4,16 @@
 //! forged per-cycle value below breaks a row (the planes carry the executor's values, not a completion the circuit
 //! makes itself).
 
-use binary_jolt::circuit::Circuit;
-use binary_jolt::jolt_eei::machine::Device;
+use binary_jolt::zkvm::circuit::Circuit;
+use binary_jolt::zkvm::jolt_eei::Device;
 use binary_jolt::protocol::TestRng;
-use binary_jolt::prover::advice_source::HonestHost;
-use binary_jolt::prover::exec::{run, CycleJ, DeviceView, MachineJ};
-use binary_jolt::prover::testkit::honest::gen::*;
-use binary_jolt::prover::testkit::honest::ProgramFx;
-use binary_jolt::prover::trace::{check_f128, mcov_bits, planes};
-use binary_jolt::prover::RAM_START;
-use binary_jolt::witness::check_f2;
+use binary_jolt::zkvm::prover::advice_source::HonestHost;
+use binary_jolt::zkvm::prover::exec::{run, CycleJ, MachineJ};
+use binary_jolt::zkvm::prover::testkit::honest::gen::*;
+use binary_jolt::zkvm::prover::testkit::honest::ProgramFx;
+use binary_jolt::zkvm::prover::trace::{check_f128, mcov_bits, planes};
+use binary_jolt::zkvm::prover::RAM_START;
+use binary_jolt::zkvm::witness::check_f2;
 
 /// An honest padded run of `words` and its program fixture.
 fn honest(words: Vec<u32>, t: usize) -> (ProgramFx, Vec<CycleJ>) {
@@ -21,7 +21,7 @@ fn honest(words: Vec<u32>, t: usize) -> (ProgramFx, Vec<CycleJ>) {
     let fx = ProgramFx::new(words, config(), Device::default(), false, &provs);
     let mut host = HonestHost::new(RAM_START, fx.image()[0].1.clone(), vec![]);
     let mut m = MachineJ::new(0, fx.table.w_pc(), fx.ram());
-    let out = run(&mut m, &fx.table, &fx.regions, &mut host, DeviceView::default(), t, |_, _, _| {}).expect("honest run");
+    let out = run(&mut m, &fx.table, &fx.regions, &mut host, None, t, |_, _| {}).expect("honest run");
     (fx, out.cycles)
 }
 
@@ -56,12 +56,12 @@ fn forged_cycle_values_break_a_row() {
     assert_eq!(violations(&fx, &cycles), 0);
     // A register-register ADD/SUB writing a register: rv1, rv2 and wv all enter its rows.
     let is_add = |c: &CycleJ| {
-        use binary_jolt::router::rows::FetchTable;
-        use binary_jolt::prover::table::wvec::{kflag, kmode};
+        use binary_jolt::subprotocols::router::rows::FetchTable;
+        use binary_jolt::zkvm::prover::table::wvec::{kflag, kmode};
         let r = fx.table.row_at(c.pc_f);
         c.wa != 0 && r.mode == 1 << kmode::ADD && r.flags & kflag::USE_IMM == 0
     };
-    let t = cycles.iter().position(|c| is_add(c)).expect("an ADD cycle");
+    let t = cycles.iter().position(is_add).expect("an ADD cycle");
     let m = cycles.iter().position(|c| c.mop != 0).expect("an M cycle");
     let mem = cycles.iter().position(|c| c.memory_access).expect("a memory cycle");
     let forge = |f: &dyn Fn(&mut CycleJ)| {

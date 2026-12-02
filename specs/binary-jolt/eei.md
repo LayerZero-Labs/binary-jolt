@@ -17,7 +17,7 @@ EBREAK with cause 3 is the only successful completion, and a0 is the public outp
 **RV64IM.** The EEI includes the RISC-V M extension (unprivileged ISA 20240411, M chapter): MUL, MULH, MULHSU, MULHU, MULW, DIV, DIVU, REM, REMU, DIVW, DIVUW, REMW and REMUW, with the exact semantics of M M1. This includes division by zero (quotient 2^64 − 1, remainder the dividend; for REMW and REMUW the sign-extended low word of the dividend), signed overflow −2^63 / −1 (quotient −2^63, remainder 0; for DIVW and REMW, −2^31 / −1 gives −2^31 and 0) and the sign extension of every W-form result from bit 31.
 - An M word (`MOp::decode`) is legal. It writes rd (nothing if rd = x0), accesses no memory, never traps and continues at pc + 4; a successor at or above 2^16 is unsatisfiable (bound 1 below).
 - The reserved OP-32 encodings with funct7 = 1 and funct3 ∈ {1, 2, 3} are illegal words.
-- **Reference semantics.** `MOp::eval` (`crates/binary-jolt/src/rom.rs`), tested against an independent i128/u128 oracle and against the operand vectors of the 6,656 riscv-arch-test rv64i/M cases (suite `a7c99303`; the sources carry operands, not results, so each expected value comes from the oracle). The test harness (`crates/binary-jolt/tests/rv64m.rs`) fails closed when the vectors are missing and `BINARY_JOLT_REQUIRE_ACT=1` is set, as it is for every evidence run (M M14). The executor (`crates/binary-jolt/src/exec.rs`) runs an M row like any other ROM row, with the swapped ports of M M2.
+- **Reference semantics.** `MOp::eval` (`crates/binary-jolt/src/zkvm/rom.rs`), tested against an independent i128/u128 oracle and against the operand vectors of the 6,656 riscv-arch-test rv64i/M cases (suite `a7c99303`; the sources carry operands, not results, so each expected value comes from the oracle). The test harness (`crates/binary-jolt/tests/rv64m.rs`) fails closed when the vectors are missing and `BINARY_JOLT_REQUIRE_ACT=1` is set, as it is for every evidence run (M M14). The executor (`crates/binary-jolt/src/zkvm/prover/exec.rs`) runs an M row like any other ROM row, with the swapped ports of M M2.
 
 The base EEI differs from the reference in three bounds and one representation:
 
@@ -283,7 +283,7 @@ through these two fields.
 **Honest machine.** `datapath_rv64imac.micro_step` is the reference one-cycle machine under IALIGN = 16: a running cycle is
 active at every PC, and a transfer that the reference traps with cause 0 (target ≡ 2 mod 4) retires (`_retire_transfer`, which writes
 the link and continues at the target). It covers the rows of `datapath_rv64imac.Image` and raises `OutsideReference`
-elsewhere; the Rust executor (`crates/binary-jolt/src/exec.rs`, `Machine::step_rv64imac`) is normative for every row (C4). The
+elsewhere; the Rust executor (`crates/binary-jolt/src/zkvm/prover/exec.rs`, `MachineJ`) is normative for every row (C4). The
 generator's test suite checks the circuit against it: the fault and halted test programs (including transfers to 6 and 10, which reach the
 zero parcel there and trap with cause 2), and the reference's cause-0 traps (a JALR to 6, a branch to 10, a JAL to 2, a running cycle at
 pc 2), which every witness rejects at `next.halt`.
@@ -331,7 +331,7 @@ AMOs (store-cause entry), and an access outside RAM is unsatisfiable at the entr
 holding a, aligned) with any values in x32..x62 and x63 = enc(R) ends at entry + 4 with x1..x31, memory and x63 equal
 to the RISC-V result of the instruction under C1 (rd written last, so rd = rs1 or rd = rs2 aliasing is harmless), and
 x32..x62 arbitrary. Write v0..v3 for x32..x35, w for the width, old = M_w[a], and sext for sext_w (identity for
-w = 8). The base register holds a on every row up to the last memory row (P4: no earlier row writes it). (`crates/binary-jolt/src/rom/atomic.rs`,
+w = 8). The base register holds a on every row up to the last memory row (P4: no earlier row writes it). (`crates/binary-jolt/src/zkvm/rom/atomic.rs`,
 checked by `sequences_compute_the_oracle` on edge and random values at both word offsets.)
 - *AMOSWAP* (1 row): the AMOSWAP lemma.
 - *AMOADD, AMOXOR, AMOAND, AMOOR* (3 rows): L{W,D} v0 (store-cause) gives v0 = sext(old); OP v1, v0, rs2; the swap
@@ -387,7 +387,7 @@ prover and verifier check before anything is proved.
 ## The Jolt EEI
 
 The [guest protocol](jolt.md) uses Jolt's tracer at the pin
-`44a878f0`, stated in [J5](jolt/J5-eei.md) with J2's executor (`crates/binary-jolt/src/jolt_eei/`) as the
+`44a878f0`, stated in [J5](jolt/J5-eei.md) with the tracer itself (`crates/binary-jolt/src/zkvm/jolt_eei/reference.rs`) as the
 executable semantics; this section is its refinement argument. Section numbers J2-J14 are those of
 [Jolt compatibility](jolt.md).
 
@@ -446,5 +446,6 @@ for a sequence, the template lemma gives σ_{i+1} at the sequence's exit. By 2 t
 tracer's halting step, which changes nothing, so the final state is the halt state, and 10 gives the I/O words; the
 panic flag equals p by J5.7. ∎
 
-**Honest machine.** J2's `Machine::step` is the reference for every Jolt step; the Jolt witness generator must
-produce, on every J2 corpus run, the projection J2's state hash commits to (J5.9).
+**Honest machine.** The tracer's `Cpu::tick` is the reference for every Jolt step; the Jolt witness generator must
+produce, on every corpus run, the tracer's PC, registers x1..x39 and stored doublewords at every instruction boundary
+(J5.9).

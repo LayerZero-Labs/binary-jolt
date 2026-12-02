@@ -41,7 +41,7 @@ use self::schedule::{LevelShape, MsgKind, Op};
 use super::channel::{Absorbed, ProverChannelExt, VerifierChannelExt};
 use super::*;
 use crate::protocol::{zero, K};
-use crate::statement::digest_framed;
+use crate::zkvm::statement::digest_framed;
 use flock_core::field::{F128, F256};
 use flock_core::merkle::{cap_layer, hash_leaf, verify_merkle_proof_capped, Hash, HashKind};
 use flock_core::pcs::ligerito::{FinalProof, LigeritoProof, RecursiveProof, SumcheckMessage256};
@@ -93,8 +93,8 @@ pub struct Flock<P: Profile>(PhantomData<P>);
 pub type FlockSlim = Flock<Slim>;
 pub type FlockFast = Flock<Fast>;
 pub type FlockUd = Flock<Ud>;
-/// The flock profile the backend selection runs (`pcs::select`: `default-pcs-flock`, and a proof that names backend
-/// byte 2): slim, the profile with the smallest proofs (L0 rate 1/4, as WHIR's default rate). Fast and P-UD (the
+/// The flock profile the backend selection runs (`pcs::select`: backend byte 2, and the default under
+/// `BINARY_JOLT_PCS=flock`): slim, the profile with the smallest proofs (L0 rate 1/4, as WHIR's default rate). Fast and P-UD (the
 /// conservative-assumptions option) are proved and verified by naming their types (`e2e_bench --pcs flock-fast|flock-ud`).
 pub type DefaultFlock = FlockSlim;
 
@@ -189,8 +189,8 @@ pub fn p_hat(carriers: &Carriers<'_>, za: &[K], zb: &[K]) -> PcsResult<[K; 2]> {
         return Err(PcsError::Witness("F1 points do not match the slot".into()));
     }
     let low = log.min(12);
-    let (la, lb) = (crate::eq::eq_table(&za[..low]), crate::eq::eq_table(&zb[..low]));
-    let (ha, hb) = (crate::eq::eq_table(&za[low..]), crate::eq::eq_table(&zb[low..]));
+    let (la, lb) = (crate::field::eq::eq_table(&za[..low]), crate::field::eq::eq_table(&zb[..low]));
+    let (ha, hb) = (crate::field::eq::eq_table(&za[low..]), crate::field::eq::eq_table(&zb[low..]));
     let block = 1usize << low;
     let sums: PcsResult<Vec<(K, K)>> = (0..ha.len())
         .into_par_iter()
@@ -225,6 +225,11 @@ fn layout_bytes(layout: &Layout) -> Vec<u8> {
 /// commitment's is `[slot id, log2 N] ‖ cap`. Which one a slot uses comes from the key's layout, never from the bytes.
 const PRE_HEADER: u8 = 0xF7;
 
+/// A commitment's header ([`crate::pcs::commitment_header`]): `[slot, log2 N]`, or `[PRE_HEADER, role, log2 N]`.
+fn header(spec: (SlotId, Role, bool), log_carriers: u32) -> Vec<u8> {
+    crate::pcs::commitment_header(spec, (None, PRE_HEADER), &[log_carriers as u8])
+}
+
 /// The transcript a precommitted slot's out-of-domain points are squeezed from (W-C1).
 const PRECOMMITMENT_OOD: &[u8] = b"magnetar/pcs/flock/precommitment-ood";
 
@@ -258,10 +263,8 @@ pub fn precommitment_points_of(kind: ProfileKind, role: Role, row: &SlotRow, cap
             &descriptor,
         ],
     );
-    // A verifier transcript over an empty NARG string: the same sponge and the same points as a prover transcript, without
-    // the prover's private RNG, which seeds itself from the OS and panics when the OS has no entropy (both the
-    // verifier's `decode` and its opening reach this derivation).
-    let mut ch = crate::protocol::jt::verifier(PRECOMMITMENT_OOD, &[]);
+    // Reached by the verifier too (its `decode` and its opening).
+    let mut ch = crate::protocol::jt::precommitment(PRECOMMITMENT_OOD);
     ch.absorb_public(&slot);
     ch.absorb_public(cap.as_flattened());
     let log = row.log_carriers as usize;
@@ -624,7 +627,7 @@ impl<P: Profile> Flock<P> {
 
         // Phase 2: Flock's verifier against the replay.
         let flock_commitment = flock_core::pcs::Commitment { cap: commitment.cap.clone(), params: row.pcs.clone() };
-        let weights: Vec<F128> = crate::eq::eq_table(&claim.point[..6]).into_iter().map(to_flock).collect();
+        let weights: Vec<F128> = crate::field::eq::eq_table(&claim.point[..6]).into_iter().map(to_flock).collect();
         let point: Vec<F128> = claim.point.iter().copied().map(to_flock).collect();
         let refs: Vec<PackedDirectClaimRef<'_>> = packed.iter().map(|(z, y)| PackedDirectClaimRef { point: z, value: *y }).collect();
         let mut replay = ReplayChallenger::new(&ops, &records, public);
@@ -750,11 +753,7 @@ impl<P: Profile> Pcs for Flock<P> {
     }
 
     fn encode(commitment: &FlockCommitment) -> PcsResult<Vec<u8>> {
-        let mut out = if commitment.precommitted {
-            vec![PRE_HEADER, role_code(commitment.role), commitment.log_carriers as u8]
-        } else {
-            vec![commitment.slot.0, commitment.log_carriers as u8]
-        };
+        let mut out = header((commitment.slot, commitment.role, commitment.precommitted), commitment.log_carriers);
         out.extend_from_slice(commitment.cap.as_flattened());
         // A precommitment's answers (Johnson profiles); a per-proof slot's are exchanged on the proof's transcript.
         if commitment.precommitted {
@@ -773,11 +772,7 @@ impl<P: Profile> Pcs for Flock<P> {
         let spec = *vk.params.layout.slot(slot).ok_or(PcsError::Decode("a commitment of a slot outside the layout"))?;
         let bound = bound_at_commit(&vk.params, slot).map_err(outside)?;
         let precommitted = spec.lifetime != Lifetime::Proof;
-        let header: Vec<u8> = if precommitted {
-            vec![PRE_HEADER, role_code(spec.role), row.log_carriers as u8]
-        } else {
-            vec![slot.0, row.log_carriers as u8]
-        };
+        let header = header((slot, spec.role, precommitted), row.log_carriers);
         let cap_len = 32usize << row.cap_depth;
         let answers = if bound { 32 } else { 0 };
         if bytes.len() != header.len() + cap_len + answers || bytes[..header.len()] != header[..] {
@@ -855,7 +850,7 @@ impl<P: Profile> Pcs for Flock<P> {
             if opening.claim.slot != *slot {
                 return Err(PcsError::Witness("openings out of layout order".into()));
             }
-            crate::measure::open_slot(slot.0, Some(ch.narg().len()));
+            crate::runtime::measure::open_slot(slot.0, Some(ch.narg().len()));
             Self::open_slot(pk, ch, opening)?;
         }
         // Flock's process-global scratch pool keeps up to 48 of the prove's buffers for the next prove (the L0

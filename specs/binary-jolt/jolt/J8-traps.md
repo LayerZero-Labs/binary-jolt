@@ -2,9 +2,8 @@
 
 Jolt supports M-mode traps and CSRs: ECALL to mtvec, MRET, CSRRW and CSRRS on mstatus, mtvec, mepc, mcause, mtval
 and mscratch, bit-exact with `jolt:specs/m-mode-trap-csr-semantics.md` (the M-mode trap/CSR fix #2383,
-in the pin). The executable formulas are J2's (`jolt_eei::machine::Machine::ext_exec`, `csr_op`, `amo`), which match
-the pin's tracer on the trapping guests of the executor's test corpus (ECALL round trips, mtvec WARL cases,
-aliased CSRRW, a guest whose system calls are ECALLs into its own trap handler).
+in the pin). The executable formulas are the pin's tracer's; `tests/j4g_traps.rs` checks every template against it
+(ECALL round trips, mtvec WARL cases, aliased CSRRW, a guest whose system calls are ECALLs into its own trap handler).
 
 **Template notation.** A template is a list of rows of the RV64IMAC protocol's row kinds on register cells (J3.1), handed to J9 for
 placement; its first row is the entry (the guest row at the instruction's PC). `t0`..`t3` are cells 40..43. An
@@ -31,7 +30,7 @@ the value of rs1 **before** the instruction and old the cell's value:
 | ECALL | v36 ← pc; v37 ← 11; v38 ← 0; v39 ← (v39 & 8) << 4; pc ← v34 & !1 |
 | MRET | v39 ← (v39 >> 4) \| 0x80; pc ← v36 & !1 |
 
-These are `csr_op` and `ext_exec` (`jolt_eei/machine.rs`) and the spec's formulas (MPIE := MIE, MIE := 0 on a trap;
+These are the pin's tracer (`jolt:tracer/src/instruction/{csrrw,csrrs,ecall,mret}.rs`) and the spec's formulas (MPIE := MIE, MIE := 0 on a trap;
 MIE := MPIE, MPIE := 1 on MRET; mtvec WARL keeps the old MODE on a reserved MODE; mepc bit 0 clear). Invariants of
 the pin's spec, which hold at every instruction boundary of every satisfying trace (proved with the templates below):
 v39 & !0x88 = 0; bit 1 of v34 is 0; bit 0 of v36 is 0. Only CSRRW and CSRRS on these six CSRs are in the EEI; CSRRC,
@@ -83,7 +82,7 @@ arbitrary, and the invariants preserved.
 
 ## J8.3 RV64A as Jolt
 
-Jolt's RV64A (J2 `Machine::amo`; `jolt:crates/jolt-program/src/expand/memory/`; the pin's spec, "LR/SC: decisions"):
+Jolt's RV64A (`jolt:crates/jolt-program/src/expand/memory/`; the pin's spec, "LR/SC: decisions"):
 - every A instruction reads its aligned word or doubleword (a load: faults as one) and, except LR, writes it (a
   store: faults as one); misaligned (addr & 3 for .W, addr & 7 for .D) is a fault;
 - AMO: o = old value (.W: sign-extended word lane), s = rs2 (.W: sign-extended low word), new = op(o, s) (SWAP: s;
@@ -170,9 +169,9 @@ sign-extended t0 and rs2 produce the right low word for ADD, XOR, AND, OR, and t
 ## J8.6 Tests
 
 - The trapping guests of the executor's test corpus and a guest whose system calls are ECALLs into its own trap
-  handler prove, and their J2 state hashes
-  (registers x1..x31, v32..v39) at instruction boundaries equal the honest trace's projection.
-- Template unit tests against J2's `csr_op`, `ext_exec` and `amo` on every operand case of the pin's tables (rd = x0,
+  handler prove, and the tracer's registers
+  (x1..x31, v32..v39) at instruction boundaries equal the honest trace's projection.
+- Template unit tests against the tracer (`tests/j4g_traps.rs`) on every operand case of the pin's tables (rd = x0,
   rs1 = x0, rd = rs1, reserved and legal mtvec MODEs, mepc odd writes, MIE/MPIE combinations) and on random states.
 - Adversarial: a guest row addressing a cell >= 32 (the table builder refuses it); a forged CSR value at a boundary;
   an SC that succeeds without a matching reservation, with the other width's reservation, or after an intervening

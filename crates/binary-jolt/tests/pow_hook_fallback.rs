@@ -1,10 +1,10 @@
 //! `jolt-transcript`'s proof-of-work hook falls back to the sequential scan whenever an installed search declines
 //! (`None`), answers with a nonce outside the range, or answers with a nonce in the range whose check fails (review
 //! m3): the proof bytes must be the sequential scan's, and the verifier accepts them. (A search that returns a
-//! passing nonce other than the least would change the bytes: that is its contract, which `bitz::grind`'s tests
+//! passing nonce other than the least would change the bytes: that is its contract, which `pow`'s tests
 //! check.) Its own process, because the hook is process-wide; the transcripts are built without `jt::prover`, which
 //! would install BitZ's search.
-use binary_jolt::bitz::grind::{search_nonce_oracle, sponge_state, KeccakPow};
+use binary_jolt::pow::{search_nonce_oracle, sponge_state, KeccakPow};
 use binary_jolt::protocol::{jt, ProverTr, VerifierTr, K};
 
 fn leb128(mut v: u64) -> Vec<u8> {
@@ -33,13 +33,18 @@ fn wrong_search(sponge: &dyn std::any::Any, bits: u32, _: jolt_transcript::PowPr
     }
 }
 
+/// The statement bytes unframed, as `jt::prover` absorbs them.
+struct Unframed<'a>(&'a [u8]);
+
+impl jolt_transcript::Encoding for Unframed<'_> {
+    fn encode(&self) -> impl AsRef<[u8]> {
+        self.0
+    }
+}
+
 /// The prover transcript of `jt::prover`, without installing BitZ's search.
 fn prover(statement: &[u8], pre: usize) -> jt::P<jt::ProverState> {
-    let session = &jt::SESSION;
-    let mut t = jt::P::new(jolt_transcript::prover_transcript::<jolt_transcript::Keccak>(
-        session,
-        &jolt_transcript::BytesMsg(statement),
-    ));
+    let mut t = jt::P::new(jolt_transcript::prover_transcript::<jolt_transcript::Keccak>(&jt::SESSION, &Unframed(statement)));
     for i in 0..pre {
         t.send(&[K::from_raw(0x9e37_79b9 * (i as u128 + 1))]);
     }

@@ -200,13 +200,15 @@ pub fn first_difference(have: &[Vec<Draw>], want: &[Vec<Draw>]) -> String {
 #[cfg(test)]
 pub(crate) mod regions {
     use std::cell::RefCell;
+    /// One transcript element: its kind and its byte range in the NARG string.
+    pub type Region = (&'static str, usize, usize);
     thread_local! {
-        static LOG: RefCell<Option<Vec<(&'static str, usize, usize)>>> = const { RefCell::new(None) };
+        static LOG: RefCell<Option<Vec<Region>>> = const { RefCell::new(None) };
     }
     pub fn start() {
         LOG.with(|l| *l.borrow_mut() = Some(Vec::new()));
     }
-    pub fn take() -> Vec<(&'static str, usize, usize)> {
+    pub fn take() -> Vec<Region> {
         LOG.with(|l| l.borrow_mut().take()).unwrap_or_default()
     }
     pub fn mark(kind: &'static str, start: usize, end: usize) {

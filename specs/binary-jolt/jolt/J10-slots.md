@@ -96,17 +96,15 @@ exactly this table's three values, `Akita = 0, BinaryWhir = 1, Ligerito = 2` (fl
 
 **WHIR's parameter sets.** The uniform rate-1/4 set `BinaryWhir<Quarter>` commits and opens every slot at the
 rate-1/4 profile `r2-k6-d4-f4-pow16-b129`; the uniform rate-1/16 set `BinaryWhir<Sixteenth>` (profile
-`r4-k6-d4-f4-pow16-b129`) is optional. Both bind today's `protocol_identity()`. The build's default WHIR set, the
-alias `pcs::hash::DefaultHash`, depends on the Cargo feature `whir-per-role`: without it (the default build) it is
-`BinaryWhir<Quarter>`; with it, the per-role set `BinaryWhir<PerRole>` (below).
+`r4-k6-d4-f4-pow16-b129`) is optional. Both bind today's `protocol_identity()`. The default WHIR set, the
+alias `pcs::hash::DefaultHash`, is `BinaryWhir<Quarter>`; the per-role set `BinaryWhir<PerRole>` (below) is reached by
+name.
 
-**WHIR's per-role parameter set (R), opt-in.** `pcs::hash::PerRoleHash` (`BinaryWhir<PerRole>`; the build's default
-WHIR set under the Cargo feature `whir-per-role`) commits and opens the precommitted slots, Program (lifetime
+**WHIR's per-role parameter set (R), opt-in.** `pcs::hash::PerRoleHash` (`BinaryWhir<PerRole>`) commits and opens the precommitted slots, Program (lifetime
 Preprocessed) and TrustedAdvice (lifetime Trusted), under the certified rate-1/16 profile, and every per-proof slot
 (today the trace alone, J10.1) under the rate-1/4 profile. Nothing changes for the default.
-- **Selection.** Backend byte 1 runs the build's default WHIR set: `BinaryWhir<Quarter>` without the feature
-  `whir-per-role`, `BinaryWhir<PerRole>` with it (`DefaultHash`, `BackendId::BinaryWhir`, the corpus driver);
-  `PerRoleHash` names R in either build. No byte names the set: the PCS identity tells the sets apart where they
+- **Selection.** Backend byte 1 runs `BinaryWhir<Quarter>` (`DefaultHash`, `BackendId::BinaryWhir`, the
+  corpus driver); `PerRoleHash` names R. No byte names the set: the PCS identity tells the sets apart where they
   differ.
 - **Where the sets differ.** A layout with a precommitted slot binds protocol_R and its precommitted rows at rate
   1/16 under R, so its statement and proofs verify only under R, and the default's only under the default. A
@@ -435,8 +433,7 @@ opening (not admitted yet) would approach the one-slot proof size.
     first opening message, and the hint tokens [C_P's encoding, C_T's encoding, G's commitment message] on both
     sides, its prefix through the first opening draw pinned; trusted advice on the fibonacci guest ([T, G];
     `i1_fibonacci_with_trusted_advice_under_whir_per_role`, an explicit run that needs the guest). The default
-    backend's end-to-end tests run the build's WHIR set: the rate-1/4 set without the feature `whir-per-role`, the
-    per-role set with it (the default [T, G] test then commits T at rate 1/16);
+    backend's end-to-end tests run the rate-1/4 set;
   - [G]'s transcript prefix at the Jolt entry points under both the rate-1/4 and the per-role set: no public absorb
     before the openings, G's header `[0x57, 0, L_G, 2]`, G's ring-switch message (9·(530 + 8·(L_G + 65)) bytes) as the
     first opening message, the one hint checked against G's commitment message on both sides; the statement digest,

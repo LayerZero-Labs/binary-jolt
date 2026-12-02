@@ -1,4 +1,4 @@
-//! The PCS seam of the end-to-end proof (J1, `docs/pcs-interface-design.md`): one trait, [`Pcs`], for every
+//! The PCS seam of the end-to-end proof: one trait, [`Pcs`], for every
 //! polynomial commitment backend, and the generic proof in [`seam`] that runs any of them after the frontend on one
 //! transcript. Experimental and non-admitted.
 //!
@@ -17,7 +17,8 @@
 //! - **Ledger.** A backend exports the Fiat–Shamir sites of a layout's proof ([`Pcs::sites`], [`sites_json`]), each at
 //!   most 2^-128 per query after grinding.
 //! - **Identity.** The Jolt parameter set binds the backend byte, protocol, geometry and setup.
-//! - **Selection.** One Cargo feature names the default backend. See [`select`] for runtime selection.
+//! - **Selection.** Each backend is a Cargo feature (`pcs-akita`, `pcs-whir`, `pcs-flock`, all on by default); which
+//!   built backend proves is chosen at run time. See [`select`].
 
 pub mod channel;
 pub mod seam;
@@ -28,24 +29,24 @@ pub use select::*;
 #[cfg(test)]
 pub(crate) mod conformance;
 /// The verifier on malformed proofs (every registered backend).
-#[cfg(all(test, any(feature = "pcs-akita", feature = "pcs-whir", feature = "pcs-flock")))]
+#[cfg(test)]
 mod robustness;
 
 #[cfg(feature = "pcs-akita")]
 mod akita;
-/// Flock's binary Ligerito (J7f).
+/// Flock's binary Ligerito.
 #[cfg(feature = "pcs-flock")]
 pub mod flock;
 #[cfg(feature = "pcs-akita")]
 pub use akita::*;
-/// Hash-based backends (J7), each behind its own feature: binary WHIR (`pcs-whir`, J7w) in `hash::whir`.
+/// Hash-based backends: binary WHIR in `hash::whir`.
 #[cfg(feature = "pcs-whir")]
 pub mod hash;
 
-pub use crate::statement::PcsIdentity;
+pub use crate::zkvm::statement::PcsIdentity;
 pub use seam::{ProveTimings, Sizes, VerifyTimings};
 
-use crate::mosaic::GClaim;
+use crate::subprotocols::mosaic::GClaim;
 use crate::protocol::{jt, K};
 use std::fmt;
 
@@ -65,7 +66,7 @@ pub const MAX_LOG_CARRIERS: u32 = 48;
 pub type ProverChannel = jt::P<jt::ProverState>;
 pub type VerifierChannel<'a> = jt::V<jt::VerifierState<'a>>;
 
-/// A backend's byte in the parameter-set identity, from the spec version that admits a second backend: from the prover, 0 Akita, 1 binary WHIR (J7w), 2 flock's Ligerito (J13). The RV64IMAC protocol encodes none: Akita is the
+/// A backend's byte in the parameter-set identity, from the spec version that admits a second backend: from the prover, 0 Akita, 1 binary WHIR, 2 flock's Ligerito. The RV64IMAC protocol encodes none: Akita is the
 /// only admitted backend.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -195,7 +196,19 @@ pub fn layout_geometry(byte: u8, layout: &Layout, rows: &[[u8; 32]]) -> [u8; 32]
     for ((codes, log), row) in fields.iter().zip(rows) {
         parts.extend([&codes[0..1], &codes[1..2], &codes[2..3], &log[..], &row[..]]);
     }
-    crate::statement::digest_framed(crate::statement_jolt::TAG_PCS_LAYOUT, &parts)
+    crate::zkvm::statement::digest_framed(crate::zkvm::statement::TAG_PCS_LAYOUT, &parts)
+}
+
+/// The header of a hash backend's commitment encoding: a precommitment names its role, `[pre_tag, role_code]`, so one
+/// precommitment serves every layout with a slot of that role and size; a per-proof commitment names its slot,
+/// `[proof_tag, slot]` (no tag byte when `proof_tag` is `None`); then the backend's `shape` bytes.
+#[cfg(any(feature = "pcs-whir", feature = "pcs-flock"))]
+pub(crate) fn commitment_header(spec: (SlotId, Role, bool), tags: (Option<u8>, u8), shape: &[u8]) -> Vec<u8> {
+    let (slot, role, precommitted) = spec;
+    let (proof_tag, pre_tag) = tags;
+    let mut header = if precommitted { vec![pre_tag, role_code(role)] } else { proof_tag.into_iter().chain([slot.0]).collect() };
+    header.extend_from_slice(shape);
+    header
 }
 
 /// G~(point) = value on one slot: point is 7 bit coordinates, then the slot's carrier coordinates, low first.
@@ -591,7 +604,7 @@ where
 /// extended NARG, with no panic. Exact EOF is each backend's obligation: `verify` consumes the transcript, and its last
 /// call must require that the NARG string is fully read (the suite's trailing-byte case).
 ///
-/// **Obligations left to the hash backends (J7).** A site table checked against the draws a backend actually makes (a
+/// **Obligations left to the hash backends.** A site table checked against the draws a backend actually makes (a
 /// recording channel counted per site, as the WHIR prototype checks its challenger's events: not checkable for
 /// Akita, which draws on the jolt-transcript state directly, and whose table is tied to the pinned plan instead); each
 /// backend's hints listed with what they are checked against, and a tamper test per hint component, a valid opening
@@ -710,4 +723,59 @@ pub trait Pcs: Sized + 'static {
     /// Checks the opening of `batch` (one claim per slot, in layout order) and consumes the transcript: the opening
     /// ends the proof, with exact EOF (R1).
     fn verify(vk: &Self::VerifierKey, ch: VerifierChannel<'_>, batch: Vec<VerifierOpening<'_, Self>>) -> PcsResult<()>;
+}
+
+/// Known answers for the commitment headers: the bytes before each backend's root or cap, per lifetime and role. A
+/// precommitment names its role (so one serves every layout), a per-proof commitment its slot.
+#[cfg(all(test, feature = "pcs-whir", feature = "pcs-flock"))]
+mod header_kats {
+    use super::flock::{FlockCommitment, Ood as FlockOod};
+    use super::hash::whir::{Ood as WhirOod, WhirCommitment};
+    use super::*;
+
+    fn whir(slot: u8, role: Role, precommitted: bool, log: u8, log_inv_rate: u8) -> Vec<u8> {
+        let ood = precommitted.then(|| WhirOod { z: Vec::new(), answer: hash::whir::transport::ef_from_32([0; 32]) });
+        let c = WhirCommitment { slot: SlotId(slot), role, log, log_inv_rate, root: [0xAA; 32], precommitted, ood };
+        hash::DefaultHash::encode(&c).unwrap()
+    }
+
+    fn flock(slot: u8, role: Role, precommitted: bool, log: u32, ood: bool) -> Vec<u8> {
+        let ood = ood.then(|| FlockOod { points: [Vec::new(), Vec::new()], values: [K::from_raw(1), K::from_raw(2)] });
+        let c = FlockCommitment { slot: SlotId(slot), log_carriers: log, cap: vec![[0xBB; 32]; 2], ood, precommitted, role };
+        flock::DefaultFlock::encode(&c).unwrap()
+    }
+
+    #[test]
+    fn whir_headers() {
+        let cases: [(Vec<u8>, [u8; 4], usize); 5] = [
+            (whir(0, Role::Trace, false, 23, 2), [0x57, 0, 23, 2], 36),
+            (whir(4, Role::UntrustedAdvice, false, 18, 2), [0x57, 4, 18, 2], 36),
+            (whir(2, Role::Program, true, 15, 4), [0x58, 3, 15, 4], 68),
+            (whir(1, Role::TrustedAdvice, true, 19, 2), [0x58, 2, 19, 2], 68),
+            (whir(9, Role::Precompile(5), true, 20, 4), [0x58, 0x85, 20, 4], 68),
+        ];
+        for (bytes, header, len) in cases {
+            assert_eq!((&bytes[..4], bytes.len()), (&header[..], len));
+            assert_eq!(bytes[4..36], [0xAA; 32]);
+        }
+    }
+
+    #[test]
+    fn flock_headers() {
+        let mut answers = vec![1u8];
+        answers.resize(16, 0);
+        answers.push(2);
+        answers.resize(32, 0);
+        let cases: [(Vec<u8>, Vec<u8>, Vec<u8>); 4] = [
+            (flock(0, Role::Trace, false, 18, false), vec![0, 18], vec![]),
+            (flock(3, Role::UntrustedAdvice, false, 16, true), vec![3, 16], vec![]),
+            (flock(2, Role::Program, true, 15, false), vec![0xF7, 3, 15], vec![]),
+            (flock(1, Role::TrustedAdvice, true, 17, true), vec![0xF7, 2, 17], answers),
+        ];
+        for (bytes, header, tail) in cases {
+            assert_eq!(bytes[..header.len()], header[..]);
+            assert_eq!(bytes[header.len()..header.len() + 64], [0xBB; 64]);
+            assert_eq!(bytes[header.len() + 64..], tail[..]);
+        }
+    }
 }

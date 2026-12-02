@@ -126,7 +126,7 @@ Every other site is alone in its run, and the per-site rows below are the per-qu
 The verifier completes no challenge site. All verifier work is deterministic (README section 6).
 
 **Losses.**
-- **τ.** The zero-check Σ_row eq(τ_t, row)·Σ_u eq(τ_u, u)·(…) is multilinear in each of the n + 7 + 5 = n+12 coordinates of τ. The grinding is ⌈log2(n+12)⌉ (`crates/binary-jolt/src/spartan.rs` `g_tau`, pinned by a test for n = 8…30).
+- **τ.** The zero-check Σ_row eq(τ_t, row)·Σ_u eq(τ_u, u)·(…) is multilinear in each of the n + 7 + 5 = n+12 coordinates of τ. The grinding is ⌈log2(n+12)⌉ (`crates/binary-jolt/src/subprotocols/spartan.rs` `g_tau`, pinned by a test for n = 8…30).
 - **κ_lw.** Loss lw for the whole site, however many blocks share κ_lw: the escape event is an intersection over the wrong blocks, bounded by one block's lw/|K| (README 5.10.2, "Why one κ per width suffices"). A union bound would give m·lw and is not the right argument. Without M operations the κ sites are κ_7 and κ_6 (DL-A), κ_7 and κ_6 (DL-B), κ_7 and κ_4 (DL-C): 3 grinding bits each.
 - **Boundary bit points.** The same intersection argument gives loss max(4, 2) = 4 for the single site.
 - **Tree merge.** γ_0 = 1 keeps the loss at 1 (README 5.0). The merge sumcheck has degree 2 (W·RA).

@@ -1,6 +1,6 @@
 //! Frontend and end-to-end timings for a Jolt guest fixture.
 use binary_jolt::{
-    prover::{e2e, frontend, inputs::guest_parts},
+    zkvm::prover::{e2e, frontend, inputs::guest_parts},
     pcs,
     protocol::jt,
 };
@@ -102,20 +102,20 @@ impl WithBackend for Bench {
                 let g = parts.take_g();
                 let start = Instant::now();
                 let proof =
-                    e2e::prove_owned::<B>(pk, &parts.public(), &parts.witness(), g, vec![])?;
+                    e2e::prove::<B>(pk, &parts.public(), &parts.witness(), g, vec![])?.0;
                 let prove_ms = start.elapsed().as_millis();
                 let start = Instant::now();
                 e2e::verify_unadmitted::<B>(vk, &parts.public(), None, &proof)?;
                 (proof, prove_ms, start.elapsed().as_millis())
             } else {
-                let mut p = jt::jolt_prover(b"frontend-bench");
+                let mut p = jt::prover(b"frontend-bench");
                 let start = Instant::now();
                 let claims = frontend::prove(&mut p, &parts.public(), &parts.witness())
                     .map_err(|e| format!("{e:?}"))?;
                 let prove_ms = start.elapsed().as_millis();
                 let proof = p.narg().to_vec();
                 let start = Instant::now();
-                let mut v = jt::jolt_verifier(b"frontend-bench", &proof);
+                let mut v = jt::verifier(b"frontend-bench", &proof);
                 let replay =
                     frontend::verify(&mut v, &parts.public()).map_err(|e| format!("{e:?}"))?;
                 v.finish().map_err(|e| format!("{e:?}"))?;
@@ -172,15 +172,14 @@ pub fn run(args: &[String], with_pcs: bool) -> Result<()> {
     match backend {
         #[cfg(feature = "pcs-whir")]
         Some("whir16") => job.run::<pcs::hash::whir::BinaryWhir<pcs::hash::whir::Sixteenth>>(),
+        #[cfg(feature = "pcs-whir")]
+        Some("whir-per-role") => job.run::<pcs::hash::PerRoleHash>(),
         #[cfg(feature = "pcs-flock")]
         Some("flock-fast") => job.run::<pcs::flock::FlockFast>(),
         #[cfg(feature = "pcs-flock")]
         Some("flock-ud") => job.run::<pcs::flock::FlockUd>(),
         #[cfg(feature = "pcs-flock")]
         Some("flock-slim") => job.run::<pcs::flock::FlockSlim>(),
-        _ => pcs::dispatch(
-            pcs::choose(backend.map(pcs::BackendId::from_name).transpose()?),
-            job,
-        )?,
+        _ => pcs::dispatch(pcs::choose(backend.map(pcs::BackendId::from_name).transpose()?)?, job),
     }
 }
