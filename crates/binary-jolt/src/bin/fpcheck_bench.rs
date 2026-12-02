@@ -21,7 +21,7 @@ fn peak_rss_bytes() -> u64 {
     unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut ru) };
     let ru_bytes = if cfg!(target_os = "macos") { ru.ru_maxrss as u64 } else { ru.ru_maxrss as u64 * 1024 };
     // With the measurement hooks on (BINARY_JOLT_MEASURE), ru_maxrss understates the peak (the hooks reset the
-    // kernel's high-water mark at every scope boundary): take theirs (review F2, I1-20).
+    // kernel's high-water mark at every scope boundary): take theirs.
     binary_jolt::measure::process_peak(ru_bytes)
 }
 

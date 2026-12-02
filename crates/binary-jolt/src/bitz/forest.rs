@@ -37,8 +37,6 @@
 //! **Layers 6 and up** are dense from the stored levels.
 
 use super::bits::{pair_bytes, BitMatrix, PAIR_HALVES};
-#[cfg(doc)]
-use super::gkr::G_BETA_BATCHED;
 use super::gkr::{layer_order, layer_plan, LayerPlan, LevelClaim, G_BETA, G_ROUND};
 use super::kernels;
 use super::passes::{self, with_scratch, Chunks, Products, Shared, Units};
@@ -74,8 +72,6 @@ pub struct Prover<'a> {
     nsig: usize,
     cvars: usize,
     mat_log: usize,
-    /// Grinding of layer 0's β ([`G_BETA`], or [`G_BETA_BATCHED`] when the batching coefficients follow it).
-    last_beta: u32,
     /// Most lookup passes a layer runs before it stores its folded table ([`lookup_limits`]): levels ≤ 3, levels 4 and 5.
     lookups: [usize; 2],
 }
@@ -86,18 +82,12 @@ impl<'a> Prover<'a> {
         let nsig = images.len();
         assert!((1..=2).contains(&nsig) && images.iter().all(|a| a.len() == bits.rows()));
         let (t, s) = (bits.log_rows(), bits.log_cols());
-        Prover { bits, images, t, s, nsig, cvars: s + (nsig == 2) as usize, mat_log, last_beta: G_BETA, lookups: lookup_limits() }
+        Prover { bits, images, t, s, nsig, cvars: s + (nsig == 2) as usize, mat_log, lookups: lookup_limits() }
     }
 
     /// The same prover with other lookup limits (levels ≤ 3, levels 4 and 5); prover only, the proof bytes are the same.
     pub fn with_lookups(mut self, lookups: [usize; 2]) -> Self {
         self.lookups = lookups;
-        self
-    }
-
-    /// The same prover with layer 0's β ground by `bits`.
-    pub fn with_last_beta_grind(mut self, bits: u32) -> Self {
-        self.last_beta = bits;
         self
     }
 
@@ -268,7 +258,7 @@ impl<'a> Prover<'a> {
     /// The dense rounds of a layer through `ProductBatch` (positions in [`layer_order`] after the plan's early rounds),
     /// then the closing (L, R) message and β. `r` holds the early challenges (canonical indices).
     #[allow(clippy::too_many_arguments)]
-    fn finish_layer<P, F>(&self, tr: &mut P, level: usize, plan: &LayerPlan, z: &[K], mut r: Vec<K>, claim: K, pi: K, fill: F) -> Result<LevelClaim>
+    fn finish_layer<P, F>(&self, tr: &mut P, plan: &LayerPlan, z: &[K], mut r: Vec<K>, claim: K, pi: K, fill: F) -> Result<LevelClaim>
     where
         P: ProverTr + ?Sized,
         F: Fn(usize, &mut [u128]) + Sync,
@@ -295,7 +285,7 @@ impl<'a> Prover<'a> {
         drop(batch);
         trace(&format!("dense m={m}"), t0);
         tr.send(&lr);
-        tr.grind(if level == 0 { self.last_beta } else { G_BETA });
+        tr.grind(G_BETA);
         let beta = tr.challenge();
         let mut point_y = Vec::with_capacity(plan.y_vars + 1);
         point_y.push(beta);
@@ -311,7 +301,6 @@ impl<'a> Prover<'a> {
     fn finish_stored<P: ProverTr + ?Sized>(
         &self,
         tr: &mut P,
-        level: usize,
         plan: &LayerPlan,
         z: &[K],
         r: Vec<K>,
@@ -336,7 +325,7 @@ impl<'a> Prover<'a> {
                 }
             }
         };
-        self.finish_layer(tr, level, plan, z, r, claim, pi, fill)
+        self.finish_layer(tr, plan, z, r, claim, pi, fill)
     }
 
     /// The lookup rounds of a layer ℓ ≤ 5 and the rest of it, from its units (2^units_log of them, the in-tree
@@ -382,7 +371,7 @@ impl<'a> Prover<'a> {
         if jm == plan.j_look {
             let tab = passes::store(units, units_log, jm, s, cv, &f);
             trace(&format!("L{level} store after {jm}"), t0);
-            let out = self.finish_stored(tr, level, plan, z, r, claim, pi, &tab, None);
+            let out = self.finish_stored(tr, plan, z, r, claim, pi, &tab, None);
             crate::pool::give(tab);
             return out;
         }
@@ -394,7 +383,7 @@ impl<'a> Prover<'a> {
             r[var] = x;
             var += 1;
             if var == first + plan.j_look {
-                let out = self.finish_stored(tr, level, plan, z, r, claim, pi, &tab, Some(x));
+                let out = self.finish_stored(tr, plan, z, r, claim, pi, &tab, Some(x));
                 crate::pool::give(tab);
                 return out;
             }
@@ -420,7 +409,7 @@ impl<'a> Prover<'a> {
                 pair[1] = v[(2 * y + 1) * cc + cp];
             }
         };
-        self.finish_layer(tr, level, &plan, &z, vec![zero(); z.len()], c.value, one(), fill)
+        self.finish_layer(tr, &plan, &z, vec![zero(); z.len()], c.value, one(), fill)
     }
 
     /// Layers 4 .. base − 1: each child is the product of per = 2^(ℓ−3) level-3 table values (`t3h`, the halves of

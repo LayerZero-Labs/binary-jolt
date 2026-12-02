@@ -3,7 +3,7 @@
 // "Copyright (c) 2026 The BitZ authors"; licence text in `prime.rs`): the digit-table fold (subset sums of the
 // row weights per 4-bit digit, one lookup per digit and column) and the verifier's range and reconstruction
 // checks. Rewritten for binary-jolt (2026): word-major bit storage, weights split into 64-bit lanes with
-// exact u128 accumulators, the Method-2 CRT messages, and K-element transport.
+// exact u128 accumulators, and K-element transport.
 
 //! The integer column folds of BitZ's Round 2 (eq. (38)–(39)) and the values the proof carries.
 //!
@@ -12,15 +12,12 @@
 //! of the rows' weights (one per 4-bit digit), then one lookup per digit and column. Weights are split into 64-bit
 //! lanes and each lane accumulates in a u128, so sums stay exact for t ≤ 64.
 //!
-//! **Messages.**
-//! - Round 1: µ′ = Σ_c u2[c]·F_c as [`MU_PRIME_LIMBS`] K elements (128-bit little-endian limbs), then, after q′,
-//!   the folds µ_c = Σ_b (γ_b mod q′)·bit(b, c) < ℓ₁·q′ < 2^128, one K each.
-//! - Method 2: m_c = F_c mod (2^128 − 1), one K each, then ν_c = Σ_b (γ_b mod ℓ₁)·bit(b, c) ≤ ℓ₁(ℓ₁ − 1), packed
-//!   ⌊128 / 2t⌋ per K. The verifier rebuilds F_c from (m_c, ν_c) by CRT (gcd(ℓ₁, 2^128 − 1) = 1).
+//! **Messages.** µ′ = Σ_c u2[c]·F_c as [`MU_PRIME_LIMBS`] K elements (128-bit little-endian limbs), then, after q′,
+//! the folds µ_c = Σ_b (γ_b mod q′)·bit(b, c) < ℓ₁·q′ < 2^128, one K each.
 
 use super::arith::{mul_wide, Mont, Nat};
 use super::bits::BitMatrix;
-use crate::protocol::{Error, Result, K};
+use crate::protocol::K;
 use rayon::prelude::*;
 
 /// K elements carrying µ′ (384 bits ≥ 1 + t + s + 256 for t + s ≤ 127).
@@ -91,18 +88,6 @@ pub fn exact_folds(bits: &BitMatrix, w: &[u128]) -> Vec<(u128, u128)> {
     fold_lanes::<2>(bits, &split_weights(w)).into_iter().map(|[l, h]| join_lanes(l, h)).collect()
 }
 
-/// x mod (2^128 − 1) for x = lo + 2^128·hi (hi < 2^64), canonical in [0, 2^128 − 1).
-#[inline]
-pub fn mod_mersenne128(lo: u128, hi: u128) -> u128 {
-    let (s, c) = lo.overflowing_add(hi);
-    let s = s + c as u128; // no overflow: c = 1 implies s < hi < 2^64
-    if s == u128::MAX {
-        0
-    } else {
-        s
-    }
-}
-
 /// Round 1's µ′ = Σ_c u2[c]·F_c.
 pub fn mu_prime(col_weights: &[u128], folds: &[(u128, u128)]) -> Nat {
     let mut acc = Nat::zero();
@@ -130,60 +115,4 @@ pub fn decode_mu_prime(v: &[K]) -> Nat {
 /// Σ_c w[c]·x[c] mod q (w, x any naturals below 2^128).
 pub fn dot_mod(m: &Mont, w: &[u128], x: &[u128]) -> u128 {
     w.par_iter().zip(x.par_iter()).with_min_len(1 << 10).map(|(&a, &b)| m.mul(a, b)).reduce(|| 0, |a, b| m.add(a, b))
-}
-
-/// Bits of a packed ν value: ν ≤ ℓ₁(ℓ₁ − 1) < 2^(2t).
-pub fn nu_bits(t: usize) -> usize {
-    2 * t
-}
-
-/// ν values per K element.
-pub fn nu_per_elem(t: usize) -> usize {
-    128 / nu_bits(t)
-}
-
-/// ν values packed into K elements (`nu_per_elem` per element, low first).
-pub fn pack_nu(t: usize, nu: &[u128]) -> Vec<K> {
-    let (bits, per) = (nu_bits(t), nu_per_elem(t));
-    nu.chunks(per).map(|ch| K::from_raw(ch.iter().enumerate().fold(0u128, |acc, (i, &v)| acc | (v << (bits * i))))).collect()
-}
-
-/// K elements needed for `n` ν values.
-pub fn nu_elems(t: usize, n: usize) -> usize {
-    n.div_ceil(nu_per_elem(t))
-}
-
-/// The ν values from their packing; rejects set bits above the last value of each element.
-pub fn unpack_nu(t: usize, n: usize, packed: &[K]) -> Result<Vec<u128>> {
-    let (bits, per) = (nu_bits(t), nu_per_elem(t));
-    let mask = (1u128 << bits) - 1;
-    let mut out = Vec::with_capacity(n);
-    for (k, x) in packed.iter().enumerate() {
-        let raw = x.to_raw();
-        let here = per.min(n - k * per);
-        if here * bits < 128 && raw >> (here * bits) != 0 {
-            return Err(Error::Reject("bitz: non-canonical ν packing"));
-        }
-        for i in 0..here {
-            out.push((raw >> (bits * i)) & mask);
-        }
-    }
-    Ok(out)
-}
-
-/// Method 2: F_c mod q from m_c = F_c mod (2^128 − 1) and ν_c = F_c mod ℓ₁ (as the exact ν fold), by CRT:
-/// F_c = m_c + (2^128 − 1)·k with k = (m_c − ν_c) mod ℓ₁, since 2^128 − 1 ≡ −1 (mod ℓ₁).
-#[inline]
-pub fn crt_mod_q(m: &Mont, m_c: u128, nu_c: u128, t: usize) -> u128 {
-    let k = m_c.wrapping_sub(nu_c) & ((1u128 << t) - 1);
-    let mersenne_q = u128::MAX % m.modulus();
-    m.add(m_c, m.mul(mersenne_q, k))
-}
-
-/// The exact F_c from (m_c, ν_c) (oracle and tests): (lo, hi) halves.
-pub fn crt_exact(m_c: u128, nu_c: u128, t: usize) -> (u128, u128) {
-    let k = m_c.wrapping_sub(nu_c) & ((1u128 << t) - 1);
-    // m + (2^128 − 1)·k = m − k + 2^128·k.
-    let (lo, borrow) = m_c.overflowing_sub(k);
-    (lo, k - borrow as u128)
 }

@@ -7,13 +7,14 @@
 //! selector point the next v, and the M-row point everything after ([`split_point`]): one bit point and one row
 //! point for every word the claim covers.
 //!
-//! **Claim.** Given the zerocheck's point r ∈ F_p^ℓ and claimed values W̃_w(r) (integer words read in F_p), and
-//! batching coefficients λ ∈ F_p^nw drawn after them, Σ_w λ_w·W̃_w(r) = Σ_{b,c} u1[b]·u2[c]·bit(b, c) with
-//! u1[f + 64w + 64·nw·j_low] = 2^f·λ_w·eq_p(r_low, j_low) and u2[c] = eq_p(r_high, c), all mod p ([`word_claim`]).
+//! **Claim.** fpcheck's combined claim Σ_{w,f} weights[w][f]·bit~_{w,f}(r) = µ over F_p, r ∈ F_p^ℓ, is
+//! Σ_{b,c} u1[b]·u2[c]·bit(b, c) with u1[f + 64w + 64·nw·j_low] = weights[w][f]·eq_p(r_low, j_low) and
+//! u2[c] = eq_p(r_high, c), all mod p ([`bit_claim`]).
 
-use super::arith::{add_mod, Mont};
 use super::bits::{BitMatrix, WORD_ROWS};
 use super::LinearClaim;
+use crate::fpcheck::field::{canon, eq_table};
+use crate::fpcheck::BitClaim as FpClaim;
 use crate::protocol::K;
 use rayon::prelude::*;
 
@@ -37,62 +38,25 @@ pub fn word_matrix(words: &[&[u64]], t: usize) -> BitMatrix {
     BitMatrix::from_words(t, s, out)
 }
 
-/// eq(r, x) mod p for every x ∈ {0,1}^len(r), r low first (canonical residues; one Montgomery product per entry:
-/// a canonical a times r_i in Montgomery form is a·r_i mod p).
-pub fn eq_table_p(m: &Mont, r: &[u128]) -> Vec<u128> {
-    let q = m.modulus();
-    let mut t = vec![1u128 % q; 1 << r.len()];
-    for (i, &ri) in r.iter().enumerate() {
-        let half = 1usize << i;
-        let r_m = m.to_m(ri);
-        let (lo, hi) = t.split_at_mut(half);
-        for (a, b) in lo.iter_mut().zip(hi.iter_mut()) {
-            *b = m.mul_m(*a, r_m);
-            // The siblings sum to their parent: a * (1 - r) = a - a * r.
-            *a = if *a >= *b { *a - *b } else { q - (*b - *a) };
-        }
-    }
-    t
-}
-
-/// The linear claim of Σ_w λ_w·W̃_w(r) = Σ_w λ_w·values[w] (mod p) on [`word_matrix`]'s bits with 2^t rows.
-pub fn word_claim(m: &Mont, r: &[u128], lambda: &[u128], values: &[u128], t: usize) -> LinearClaim {
-    assert_eq!(values.len(), lambda.len());
-    let q = m.modulus();
-    let weights: Vec<[u128; 64]> = lambda.iter().map(|&l| {
-        let mut weight = l % q;
-        std::array::from_fn(|_| {
-            let current = weight;
-            weight = add_mod(weight, weight, q);
-            current
-        })
-    }).collect();
-    let target = lambda.iter().zip(values).fold(0u128, |acc, (&l, &x)| m.add(acc, m.mul(l, x)));
-    bit_claim(m, r, &weights, target, t)
-}
-
-/// The linear claim Σ_{w,f} weights[w][f]·bit~_{w,f}(r) = target (mod p) on [`word_matrix`]'s bits with 2^t rows,
-/// for arbitrary per-bit weights (canonical residues): u1[f + 64w + 64·nw·j_low] = weights[w][f]·eq_p(r_low, j_low)
-/// and u2[c] = eq_p(r_high, c). This is the form of fpcheck's combined claim ([`crate::fpcheck::BitClaim`]: the
-/// word weights 2^f·ρ plus the parity inputs' single-bit weights), and [`word_claim`] is its 2^f·λ_w case.
-pub fn bit_claim(m: &Mont, r: &[u128], weights: &[[u128; 64]], target: u128, t: usize) -> LinearClaim {
-    let nw = weights.len();
-    assert!(nw.is_power_of_two());
+/// fpcheck's combined claim on [`word_matrix`]'s bits with 2^t rows, as BitZ's linear claim (canonical residues):
+/// the word weights 2^f·ρ plus the parity inputs' single-bit weights, times eq_p(r_low, ·) on the rows.
+pub fn bit_claim(claim: &FpClaim, t: usize) -> LinearClaim {
+    let nw = claim.weights.len();
+    assert!(nw.is_power_of_two() && claim.weights.iter().all(|w| w.len() == 64));
     let v = nw.trailing_zeros() as usize;
     assert!(t >= 6 + v, "rows must hold whole words of every column");
     let low_bits = t - 6 - v;
-    assert!(low_bits <= r.len());
-    let (el, eh) = (eq_table_p(m, &r[..low_bits]), eq_table_p(m, &r[low_bits..]));
-    // Row f + 64w + 64·nw·j is weights[w][f]·el[j]: the weights in Montgomery form times the canonical el[j] give the
-    // canonical product with one Montgomery multiplication (the verifier computes 2^t of them).
-    let wm: Vec<u128> = weights.iter().flat_map(|w| w.iter().map(|&x| m.to_m(x))).collect();
+    assert!(low_bits <= claim.point.len());
+    let (el, eh) = (eq_table(&claim.point[..low_bits]), eq_table(&claim.point[low_bits..]));
+    // Row f + 64w + 64·nw·j is weights[w][f]·el[j].
+    let w = claim.weights.concat();
     let mut rows = vec![0u128; 1 << t];
-    rows.par_chunks_mut(wm.len()).zip(el.par_iter()).with_min_len(1 << 4).for_each(|(chunk, &e)| {
-        for (o, &w) in chunk.iter_mut().zip(&wm) {
-            *o = m.mul_m(w, e);
+    rows.par_chunks_mut(w.len()).zip(el.par_iter()).with_min_len(1 << 4).for_each(|(chunk, &e)| {
+        for (o, &x) in chunk.iter_mut().zip(&w) {
+            *o = canon(x * e);
         }
     });
-    LinearClaim { rows, cols: eh, target }
+    LinearClaim { rows, cols: eh.into_iter().map(canon).collect(), target: canon(claim.value) }
 }
 
 /// (bit point, word-selector point, M-row point) of a bit claim's point for nw = 2^v word columns.

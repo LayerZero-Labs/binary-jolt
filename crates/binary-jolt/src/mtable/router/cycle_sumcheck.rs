@@ -369,7 +369,7 @@ fn t_phase_sorted<P: ProverTr>(tr: &mut P, planes: &Planes, blocks: &[(usize, us
     //
     // The M table's unused rows point at cycle T - 1. With an odd count of them the CPU tail stops
     // one chunk early and holds no M row; with an even count it runs to the end, so the last chunk
-    // (T - 1's) is left out of this phase's tail instead of losing the whole tail (review p2-n1).
+    // (T - 1's) is left out of this phase's tail instead of losing the whole tail.
     let tail = {
         let t = planes.tail_chunks();
         let empty = |r: &std::ops::Range<usize>| {

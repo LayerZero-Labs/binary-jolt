@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! fpcheck: a zerocheck over the prime field F_p (p = 2^128 − 2^32 + 22537, Akita's fp128) that an
-//! integer constraint polynomial vanishes on every row of the M table (BitZ plan, task 3;
-//! `docs/m-extension-bitz-study.md` §3–§4).
+//! integer constraint polynomial vanishes on every row of the M table
+//! (specs/binary-jolt/bitz.md).
 //!
 //! # Statement
 //!

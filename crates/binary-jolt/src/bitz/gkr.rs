@@ -25,9 +25,6 @@ use crate::protocol::{eq1, one, verify_round, Result, VerifierTr, K};
 pub const G_ROUND: u32 = 2;
 /// Grinding bits of the line challenge β (loss 1).
 pub const G_BETA: u32 = 0;
-/// Grinding bits of the last layer's β when the caller's batching coefficients λ follow it directly
-/// ([`super::prove_batched`]): β and λ are one squeeze run of loss 1 + 1 = 2.
-pub const G_BETA_BATCHED: u32 = 1;
 /// Default log₂ of the largest table the lookup phase hands to the dense prover ([`layer_plan`]).
 pub const MAT_LOG: usize = 21;
 
@@ -104,13 +101,12 @@ pub struct LevelClaim {
 }
 
 /// Verifier of layers t − 1 .. 0 from a claim on the roots (point_y empty). Returns the claim on the leaves.
-/// `last_beta` is the grinding of layer 0's β ([`G_BETA`], or [`G_BETA_BATCHED`] when λ follows it).
-pub fn verify<V: VerifierTr + ?Sized>(tr: &mut V, t: usize, mat_log: usize, root: LevelClaim, last_beta: u32) -> Result<LevelClaim> {
+pub fn verify<V: VerifierTr + ?Sized>(tr: &mut V, t: usize, mat_log: usize, root: LevelClaim) -> Result<LevelClaim> {
     let cvars = root.point_c.len();
     assert!(root.point_y.is_empty());
     let mut claim = root;
     for level in (0..t).rev() {
-        claim = verify_layer(tr, t, mat_log, level, claim, if level == 0 { last_beta } else { G_BETA })?;
+        claim = verify_layer(tr, t, mat_log, level, claim)?;
     }
     Ok(claim).map(|c| {
         debug_assert_eq!(c.point_c.len(), cvars);
@@ -119,7 +115,7 @@ pub fn verify<V: VerifierTr + ?Sized>(tr: &mut V, t: usize, mat_log: usize, root
 }
 
 /// One layer of [`verify`].
-pub fn verify_layer<V: VerifierTr + ?Sized>(tr: &mut V, t: usize, mat_log: usize, level: usize, c: LevelClaim, beta_grind: u32) -> Result<LevelClaim> {
+pub fn verify_layer<V: VerifierTr + ?Sized>(tr: &mut V, t: usize, mat_log: usize, level: usize, c: LevelClaim) -> Result<LevelClaim> {
     let plan = layer_plan(t, c.point_c.len(), level, mat_log);
     assert_eq!(c.point_y.len(), plan.y_vars);
     let z: Vec<K> = c.point_y.iter().chain(&c.point_c).copied().collect();
@@ -134,7 +130,7 @@ pub fn verify_layer<V: VerifierTr + ?Sized>(tr: &mut V, t: usize, mat_log: usize
     if eq_points(&z, &r) * lr[0] * lr[1] != claim {
         return Err(crate::protocol::Error::Reject("bitz gkr: layer product"));
     }
-    tr.check_grind(beta_grind)?;
+    tr.check_grind(G_BETA)?;
     let beta = tr.challenge();
     let mut point_y = Vec::with_capacity(plan.y_vars + 1);
     point_y.push(beta);

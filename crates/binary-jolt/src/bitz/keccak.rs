@@ -9,8 +9,8 @@
 //! scalar one against SHA3-256.
 //!
 //! **Safety of the API.** [`Lane`] and [`permute`] are crate-private: the `__m512i` lane executes AVX-512F
-//! instructions from safe methods, which is sound only inside a function entered after the feature check (review
-//! m1). Outside the crate, [`f1600`] is the scalar permutation and [`permute_x8`] the eight-way one, which checks
+//! instructions from safe methods, which is sound only inside a function entered after the feature check.
+//! Outside the crate, [`f1600`] is the scalar permutation and [`permute_x8`] the eight-way one, which checks
 //! the feature itself.
 
 /// The 24 round constants (ι).
