@@ -24,20 +24,13 @@ use crate::prover::e2e::{prove, verify_unadmitted};
 use crate::prover::keygen::{program_key, program_key_committed, program_record_with, KeygenOptions};
 use crate::prover::params::{ProgramKey, ProgramMode};
 use crate::prover::slots::{committed_log, precommit, SlotLayout, PROGRAM, TRUSTED};
-use crate::prover::templates::TemplateProvider;
-use crate::prover::testkit::Parts;
+use crate::prover::templates::STANDARD_PROVIDERS;
+use crate::prover::inputs::ProverInputs;
 use crate::prover::types::PublicJ;
 use std::path::PathBuf;
 use std::time::Instant;
 
 /// Every template provider (J4d's, then J4g's), as key generation uses them.
-fn providers() -> Vec<&'static dyn TemplateProvider> {
-    use crate::prover::templates::{atomic::Atomics, system::System, traps::Traps};
-    let mut all = crate::prover::testkit::honest::gen::providers();
-    all.extend([&System as &dyn TemplateProvider, &Traps, &Atomics]);
-    all
-}
-
 fn name<B: Pcs>() -> String {
     std::any::type_name::<B>().replace("binary_jolt::pcs::", "")
 }
@@ -141,7 +134,7 @@ fn commit_trusted<B: Pcs>(config: &MemConfig, trusted: &[u8], env: &KeyEnv) -> (
 /// tests do: the statement binds C_T's digest, the advice part has its trusted term, the slots gain the trusted slot
 /// (J10.1: the program slot, then trusted advice, then the trace) and the witness T's carriers. The run is unchanged:
 /// the fixture already put `trusted` in the trusted region.
-fn add_trusted_advice<B: Pcs>(parts: &mut Parts, trusted: &[u8], encoding: &[u8], carriers: Vec<u128>) {
+fn add_trusted_advice<B: Pcs>(parts: &mut ProverInputs, trusted: &[u8], encoding: &[u8], carriers: Vec<u128>) {
     parts.statement.trusted_advice = Some(trusted_digest(parts.params.backend as u8, encoding));
     parts.advice = AdvicePublic::new(&parts.key.config, parts.params.l_ram, d_u_byte(parts.statement.d_u), true).unwrap();
     parts.advice_w.trusted = trusted.to_vec();
@@ -151,7 +144,7 @@ fn add_trusted_advice<B: Pcs>(parts: &mut Parts, trusted: &[u8], encoding: &[u8]
 
 /// The honest committed proof of `parts` under `B`: proves through e2e with `pre` as the precommitments (C_P, then
 /// C_T with trusted advice), verifies with the verifier's C_T encoding `c_t`; returns the NARG.
-fn honest<B: Pcs>(keys: &(B::ProverKey, B::VerifierKey), parts: &Parts, pre: Vec<Precommitment<B>>, c_t: Option<&[u8]>, what: &str) -> Vec<u8> {
+fn honest<B: Pcs>(keys: &(B::ProverKey, B::VerifierKey), parts: &ProverInputs, pre: Vec<Precommitment<B>>, c_t: Option<&[u8]>, what: &str) -> Vec<u8> {
     let (pk, vk) = keys;
     let (public, witness) = (parts.public(), parts.witness());
     let t = Instant::now();
@@ -190,7 +183,7 @@ fn committed_end_to_end<B: Pcs>(what: &str, elf: &[u8], config: MemConfig, fixtu
     std::fs::create_dir_all(&dir).unwrap();
     let env = KeyEnv { scratch: &dir };
     let committed = ["prover::assemble::Preprocessed::committed", "prover::assemble::Preprocessed::assemble", "prover::keygen::program_key_committed"];
-    let (mut parts, h, cp) = crate::workers::pins::on_the_pool(&committed, || parts_from_elf_committed::<B>(elf, config, fixture, &providers(), &env).unwrap());
+    let (mut parts, h, cp) = crate::workers::pins::on_the_pool(&committed, || parts_from_elf_committed::<B>(elf, config, fixture, STANDARD_PROVIDERS, &env).unwrap());
     let trusted = &fixture.trusted_advice;
     let c_t = (!trusted.is_empty()).then(|| {
         let (_, encoding, carriers) = commit_trusted::<B>(&config, trusted, &env);
@@ -239,7 +232,7 @@ fn committed_end_to_end<B: Pcs>(what: &str, elf: &[u8], config: MemConfig, fixtu
     );
     // Another program's C_P (its own n_P and encoding).
     let other_record = program_record_with(other, other_config, &KeygenOptions { mode: Some(ProgramMode::Committed), n_max: None }).unwrap();
-    let (other_key, _, other_cp) = program_key_committed::<B>(&other_record, &providers(), &env).unwrap();
+    let (other_key, _, other_cp) = program_key_committed::<B>(&other_record, STANDARD_PROVIDERS, &env).unwrap();
     assert_ne!(other_key.program_commitment, parts.key.program_commitment);
     let swapped = ProgramKey { program_commitment: other_key.program_commitment.clone(), n_p: other_key.n_p, ..parts.key.clone() };
     let swapped_public = PublicJ { key: &swapped, ..parts.public() };
@@ -296,7 +289,7 @@ fn pi7_example() -> Option<(String, Vec<u8>, MemConfig, Fixture)> {
 fn pi7_example_committed<B: Pcs>() {
     let Some((name, elf, config, fixture)) = pi7_example() else { return };
     let full = program_record_with(&elf, config, &KeygenOptions { mode: Some(ProgramMode::Full), n_max: None }).unwrap();
-    let refusal = program_key(&full, &providers()).err().expect("full mode refuses it");
+    let refusal = program_key(&full, STANDARD_PROVIDERS).err().expect("full mode refuses it");
     assert_eq!(refusal.row, "Π7", "{name}: {refusal}");
     let (other, other_config, _) = long_program(20_000);
     committed_end_to_end::<B>(&name, &elf, config, &fixture, &other, other_config);
@@ -352,7 +345,7 @@ fn i1_02_small_program_committed_under_whir_per_role() {
     let dir = scratch::<B>("small-program-row");
     std::fs::create_dir_all(&dir).unwrap();
     let record = program_record_with(&elf, config, &KeygenOptions { mode: Some(ProgramMode::Committed), n_max: None }).unwrap();
-    let (_, _, cp) = program_key_committed::<B>(&record, &providers(), &KeyEnv { scratch: &dir }).unwrap();
+    let (_, _, cp) = program_key_committed::<B>(&record, STANDARD_PROVIDERS, &KeyEnv { scratch: &dir }).unwrap();
     let c_min = crate::prover::slots::committed_log::<B>(PROGRAM, Role::Program, Lifetime::Preprocessed, 0).unwrap();
     assert_eq!(c_min, 15, "the per-role set's smallest program row: 2^15 carriers");
     assert!(cp.slot.n_p.saturating_sub(7) < c_min, "Prog's 2^{} bits are below the row", cp.slot.n_p);
@@ -377,7 +370,7 @@ fn i1_02_per_role_mixed_statement_known_answer() {
     let dir = scratch::<B>("mixed-kat");
     std::fs::create_dir_all(&dir).unwrap();
     let env = KeyEnv { scratch: &dir };
-    let (mut parts, _, cp) = parts_from_elf_committed::<B>(&elf, config, &fixture, &providers(), &env).unwrap();
+    let (mut parts, _, cp) = parts_from_elf_committed::<B>(&elf, config, &fixture, STANDARD_PROVIDERS, &env).unwrap();
     let (c_t, encoding, carriers) = commit_trusted::<B>(&config, &fixture.trusted_advice, &env);
     add_trusted_advice::<B>(&mut parts, &fixture.trusted_advice, &encoding, carriers);
     let ids: Vec<_> = parts.slots.pcs.slots().iter().map(|s| s.id).collect();
@@ -435,7 +428,7 @@ fn i1_per_role_trace_only_transcript_prefix() {
         let dir = scratch::<B>("trace-only-prefix");
         std::fs::create_dir_all(&dir).unwrap();
         let env = KeyEnv { scratch: &dir };
-        let (parts, _) = parts_from_elf::<B>(elf, config, fixture, &providers()).unwrap();
+        let (parts, _) = parts_from_elf::<B>(elf, config, fixture, STANDARD_PROVIDERS).unwrap();
         let ids: Vec<_> = parts.slots.pcs.slots().iter().map(|s| s.id).collect();
         assert_eq!(ids, [TRACE], "[G]");
         let (pk, vk) = keys::<B>(&parts.slots.pcs, &env);

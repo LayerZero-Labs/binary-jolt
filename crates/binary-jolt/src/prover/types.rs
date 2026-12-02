@@ -1,6 +1,4 @@
-//! The types every Jolt stage shares (docs/j4-implementation-plan.md §2.15): the public
-//! input and the witness, composed of one sub-struct per lane that each lane defines and extends in its own file, and
-//! the claim pool the stages read and write. A lane never edits this file; a new shared field goes through J4.0.
+//! Public inputs, witnesses, and the claim pool shared by the Jolt-compatible stages.
 
 use super::advice::{AdvicePublic, AdviceWitness};
 use super::circuit::CircuitsJ;
@@ -131,12 +129,6 @@ impl Pool {
         self.addr.extend(out.addr.into_iter().map(|a| (stage, a)));
         self.slots.program.extend(out.slots.program);
         self.slots.trusted.extend(out.slots.trusted);
-    }
-
-    /// The waiting virtual claims as (producer, polynomial), in production order: the I1 harness prints them when a stage
-    /// refuses its intake (`assemble::prove_stages`).
-    pub fn producers(&self) -> Vec<(&'static str, String)> {
-        self.virt.iter().map(|(by, c)| (*by, format!("{:?}", c.poly))).collect()
     }
 
     /// Removes and returns every virtual claim on one of `segs`, in production order, with its producer.

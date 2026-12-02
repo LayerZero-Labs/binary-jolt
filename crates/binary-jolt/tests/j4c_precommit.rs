@@ -8,7 +8,7 @@
 //!   (exit 2, no commitment written).
 //!
 //! The proof-level forgeries through precommit (a run reading another string than the committed one) are in
-//! `madv_jc::the_provider_precommits_c_t` (the default backend too). Set BINARY_SOURCE_CATALOG_CACHE for Akita's catalog.
+//! `prover::advice::forgery_tests::the_provider_precommits_c_t` (the default backend too). Set BINARY_SOURCE_CATALOG_CACHE for Akita's catalog.
 #![cfg(any(feature = "default-pcs-akita", feature = "default-pcs-whir", feature = "default-pcs-flock"))]
 
 use binary_jolt::pcs::{DefaultPcs, KeyEnv, Layout, Lifetime, Pcs, Role};

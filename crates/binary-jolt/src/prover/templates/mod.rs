@@ -2,8 +2,6 @@
 //! symbolic operands (specs/binary-jolt/jolt.md J3.2 item 2, J9.2 "Templates"); the table builder instantiates
 //! them per site, places their sequence rows in the pool and checks the premises. Providers: A's traps, CSRs and
 //! RV64A ([`traps`], [`atomic`], [`system`]: J4g) and C's inlines and 0x5B rows ([`inlines`], [`virt`]: J4d).
-//!
-//! Frozen by the J4 skeleton (J4.0); changes go through J4b1 and J4.0.
 
 pub mod atomic;
 pub mod inlines;
@@ -106,3 +104,8 @@ pub trait TemplateProvider: Sync {
     fn name(&self) -> &'static str;
     fn provide(&self, site: &Site) -> Provided;
 }
+
+
+/// Instruction templates used to build the code table for guest proofs.
+pub const STANDARD_PROVIDERS: &[&dyn TemplateProvider] =
+    &[&inlines::Inlines, &virt::Virtual, &system::System, &traps::Traps, &atomic::Atomics];

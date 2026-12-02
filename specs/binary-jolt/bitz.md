@@ -4,7 +4,7 @@ Status: research prototype, not admitted. This document specifies how the M exte
 proves the M table's product relation: fpcheck design A over F_p, then BitZ Round 1 (BitZ, ePrint 2026/2141,
 Construction 4.4 and Theorem 4.7). It also specifies the optional pair table (design C, M16) and the admitted trace
 sizes (M17, M17′). Modules: `crates/binary-jolt/src/fpcheck/`, `crates/binary-jolt/src/bitz/`,
-`mstages::{mul_prove, mul_verify}`.
+`mtable::product::{mul_prove, mul_verify}`.
 
 It defines these sections of the M extension:
 - **M9′**, the product relation (stage 5b of rv64m.md M11);
@@ -336,7 +336,7 @@ The product relation's tests:
   - M-stage byte flips are rejected.
 - **Census.** `crates/binary-jolt/tests/fs_census_rv64imac.rs` checks the defaults and `FS_CENSUS_NL` against the ledger, and
   checks `docs/security/artifacts/ledger-bitz.json`.
-- **Handoff and transcript tests** (`madv_bitz`).
+- **Handoff and transcript tests** (`bitz::profile_tests`).
   - The fpcheck → ρ → BitZ handoff. Final values that keep C pass fpcheck's own check, so BitZ gets a false
     combined claim:
     - the honest µ′ is rejected at the residue check;
@@ -355,8 +355,8 @@ The product relation's tests:
 
 ## M16. Design C: the pair table
 
-Modules: `mtable_pair` (the table), `mstages::{pair_prove, pair_verify}` (the stage), the M Router over two tables
-(`mstages::router_with_dlb_*`, `MTabs`), `columns::GLayout::with_pairs`, `circuit::Circuit::pair_table`.
+Modules: `mtable::pairs` (the table), `mtable::product::{pair_prove, pair_verify}` (the stage), the M Router over two tables
+(`mtable::router::router_with_dlb_*`, `RouterTables`), `columns::GLayout::with_pairs`, `circuit::Circuit::pair_table`.
 
 ### M16.1 Parameters, table and layout
 
@@ -371,14 +371,14 @@ Modules: `mtable_pair` (the table), `mstages::{pair_prove, pair_verify}` (the st
 - **Committed: τ′ only.** Component P.T holds τ′(j) in 32 bit columns per slot (`Circuit::pair_table`, block
   `p.T`), 32·2^ℓ′ bits. It is placed by the layout rule of rv64m.md M12 (sizes descending; ties CPU, M, P.T; PI last;
   `GLayout::with_pairs`). Its claims have ℓ′ row variables. τ′(j) is the low n bits of the column word: the pair
-  table's tree reads bits 0 … n − 1 only (`mstages::pair_tau_bits`), and unlike M.T (the M table's row m.tau_zero,
+  table's tree reads bits 0 … n − 1 only (`mtable::router::pair_tau_bits`), and unlike M.T (the M table's row m.tau_zero,
   rv64m.md M6) no row constrains bits n … 31, so they carry no meaning (an extractor reads τ′ mod 2^n).
 - **Virtual blocks.** The M Router's sources read at τ′, as for the single table: PX = rv2 (x, ports swapped on M
   rows as in rv64m.md M2), PY = rv1, PW = wv and PK = rom3 at the cycle's fetch (the 16-bit `mop` one-hot), each over
   the 2^ℓ′ slots.
 - **The single table** is the M table (with M9′) for every M cycle the pair table does not hold.
 - **Honest prover.** It pairs each MUL with the earliest unmatched MULHU of the same (rv1, rv2) and vice versa
-  (`mtable_pair::find_pairs`), drops one pair if their number m is odd, picks ℓ′ (the least with
+  (`mtable::pairs::find_pairs`), drops one pair if their number m is odd, picks ℓ′ (the least with
   2^(ℓ′−1) ≥ m, at least L_MIN; none below 64 pairs or when paired cycles are under half of the M cycles,
   `choose_lp`), and fills the 2^(ℓ′−1) − m padding rows of each half with copies of pair 0. That number is even.
 - **Layout.** At n = 24, ℓ = 8, ℓ′ = 22 (with the RV64IMAC protocol's 232 bits per cycle):
@@ -390,7 +390,7 @@ Modules: `mtable_pair` (the table), `mstages::{pair_prove, pair_verify}` (the st
 ### M16.2 The single table's product; the pair stage (after M9′, before DL-M1)
 
 **The single table's BitZ shape.** With a pair table, M9′ on the single table uses t = min(t_rule, max(8, ℓ)) and
-s = ℓ + 8 − t (`mstages::single_bitz_params`; t_rule M12′'s t at 2^(ℓ + 8) bits; the label carries t and s): at least
+s = ℓ + 8 − t (`mtable::product::single_bitz_params`; t_rule M12′'s t at 2^(ℓ + 8) bits; the label carries t and s): at least
 8 column variables while t < r₁. The seed then grinds about t + 8 bits instead of ℓ + 16: 16 bits at ℓ = 8
 (κ₀ = 2^-112.64) against 24, for 2^8 folds (4 KB). From ℓ = r₁ on it is M9′'s shape. Without a pair table M9′ is as
 in M9′.
@@ -399,7 +399,7 @@ in M9′.
 
 Both parties, with a pair table, after M9′'s word values:
 1. **Label.** Absorb `magnetar/m-pair/fpcheck-bitz/v1` ‖ ℓ′ ‖ t ‖ s (u64 LE) ‖ 0x01, with t M12′'s t rule at
-   2^(ℓ′ + 7) bits and s = ℓ′ + 7 − t (`mstages::pair_bitz_params`).
+   2^(ℓ′ + 7) bits and s = ℓ′ + 7 − t (`mtable::product::pair_bitz_params`).
 2. **Words.** On the 2^(ℓ′−1) pair rows: X = PX and Y = PY on the low half, W_lo = PW on the low half (the MUL's rd),
    W_hi = PW on the high half (the MULHU's rd).
 3. **Product.** M9′'s steps 2–4 (fpcheck design A with the parity row, ρ, BitZ Round 1) on (X, Y, W_lo, W_hi) at
@@ -416,7 +416,7 @@ DL-M1's γ follows β with no message: one squeeze run of loss 2 at 1 bit.
 
 ### M16.3 The single table's row merge; the M Router, coverage and Trees M over two tables
 
-- **Row merge** (after DL-M2, with a pair table and ℓ ≤ n − 3; `mstages::row_merge`, `merge_rows_prove`). The single
+- **Row merge** (after DL-M2, with a pair table and ℓ ≤ n − 3; `mtable::row_merge::should_merge`, `merge_rows_prove`). The single
   table's Router claims B̃_i(ρ_i, r_i) = v_i (blocks MX, MY, MW, MCc, MK; the row points of M-Spartan, DL-M1 and DL-M2)
   go to one row point:
   1. draw γ ∈ K^k (k claims; DL-M2's last κ precedes it with no message, one squeeze run of loss 4 + 1 at 3 bits);
@@ -430,7 +430,7 @@ DL-M1's γ follows β with no message: one squeeze run of loss 2 at 1 bit.
   over the cycles, so it runs only while ℓ ≤ n − 3. The rule is a function of (n, ℓ, ℓ′), which the parameter-set
   identity carries; both parties apply it.
 
-- **Router claims.** The routed list (rv64m.md M7) gains PX, PY, PW, PK (`mstages::ROUTED`). The Router's γ batches
+- **Router claims.** The routed list (rv64m.md M7) gains PX, PY, PW, PK (`mtable::router::ROUTED`). The Router's γ batches
   them with the single table's claims and mcov (4 more elements). Each claim is at a row point of its own table: ℓ row
   variables for the single table, ℓ′ for the pair table.
 - **t phase.** H(t) = Σ over both tables Σ_j weight(j)·[τ_table(j) = t], each routed row point with weight
@@ -550,7 +550,7 @@ and 2^14 fold images there. The single table's shape keeps s ≥ 8 (2^8 fold ima
 
 ### M16.7 Test obligations
 
-- **Table** (`mtable_pair::tests`): matching, layout and parity, ℓ′ choice.
+- **Table** (`mtable::pairs::tests`): matching, layout and parity, ℓ′ choice.
 - **Honest** (`madv::pair_table_honest_runs_are_accepted`): pairs with single operations, permuted pair rows and
   extra padding copies of even multiplicity, for the programs' own op sets and the full set.
 - **Forgeries** (`madv::pair_table_forgeries_are_rejected`), each keeping the other relations true where it can, and
@@ -649,7 +649,7 @@ an admitted n has one. The rows are 2^18 … 2^26, the single-block rows 2^27 an
 (or 2^ℓ, 2^ℓ′ ≤ 2^n), the u64 packings keep both halves below 2^32, the register Twist's 3 accesses per cycle total
 3·2^30 < 2^32 and are never stored as one count. The first 32-bit limits are asserts, not wraps, beyond n ≤ 30:
 n ≤ 31 for the u32 positions (`AddrGroups::new`, `tree.rs`, fails at n = 32) and n ≤ 32 for τ (`circuit.rs`,
-`tree.rs`, `mstages.rs`, and the u32 cycle indices, fail at n = 33). At n = 30 the M-light layouts (no M operations,
+`tree.rs`, `mtable/router.rs`, and the u32 cycle indices, fail at n = 33). At n = 30 the M-light layouts (no M operations,
 ℓ ≤ n − 5, bignum-mul's design C shape) take 2^31 carriers and the M-heavy ones (divrem's ℓ = n − 2) 2^32. At n = 27
 the layouts that need 2^29 carriers (M17) take a block row.
 

@@ -1,7 +1,7 @@
 //! The Jolt instance binds the PCS identity, circuit, program and public I/O.
 #![cfg(any(feature = "pcs-akita", feature = "pcs-whir", feature = "pcs-flock"))]
 
-use binary_jolt::prover::{e2e, frontend, testkit::guest_parts, types::PublicJ};
+use binary_jolt::prover::{e2e, frontend, inputs::guest_parts, types::PublicJ};
 use binary_jolt::pcs::{DefaultPcs, Layout, PcsIdentity, PcsKey};
 use binary_jolt::protocol::jt;
 

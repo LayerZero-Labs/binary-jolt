@@ -248,7 +248,7 @@ struct Trace<const C: usize> {
 const PORTS_AND_INC_LENGTHS: &str = "register Twist: ports and Inc_reg of different lengths";
 
 /// The trace columns the register Twist reads: per cycle the ports ra1 | ra2 << 8 | wa << 16 and the committed
-/// Inc_reg word. The RV64IMAC protocol's [`TraceColumns`] and the prover's `TraceJ` (J4x) both carry them.
+/// Inc_reg word from the guest trace.
 #[derive(Clone, Copy, Debug)]
 pub struct RegisterColumns<'a> {
     pub ports: &'a [u32],
@@ -1155,9 +1155,9 @@ fn rounds_from_trace<P: ProverTr + ?Sized, const C: usize>(
     lay: &Layout,
     cycle: &[&[K]],
     scale: &[K],
-    extras: &mut Option<Vec<(usize, Vec<K>)>>,
-    first: &mut Option<Vec<(K, K)>>,
-    claims: &Option<Vec<K>>,
+    extras: &mut Extras,
+    first: Vec<(K, K)>,
+    claims: &mut Vec<K>,
     virt: usize,
 ) -> Option<(Vec<K>, CycleMajor)>
 where
@@ -1168,7 +1168,7 @@ where
             match (comb.len(), lay.folds.len()) {
                 $(($nt, $nq) => {
                     let rows = Rows::<C, $nt, $nq> { trace, comb: comb.try_into().unwrap(), mf };
-                    Some(cycle_rounds_from(tr, &rows, virt, lay.stride(), lay, cycle, scale, extras.take().unwrap(), first.take(), claims.clone(), grind_bits(CYCLE_LOSS)))
+                    Some(cycle_rounds_from(tr, &rows, virt, lay.stride(), lay, cycle, scale, std::mem::take(extras), Some(first), Some(std::mem::take(claims)), grind_bits(CYCLE_LOSS)))
                 })*
                 _ => None,
             }
@@ -1247,33 +1247,24 @@ fn output(bits: &Bits, plan: &Plan, r_t: Vec<K>, r_k: Vec<K>, o: Opened, ve: Val
     TwistOutput { mosaic, addr: addrs, val: o.val, r_t, r_k, r_val: ve.r_val }
 }
 
-/// [`prove`] on any trace's register columns (the prover's `TraceJ`: the stage, J4g).
+/// Prove the guest trace's register claims.
 pub fn prove_columns<P: ProverTr + ?Sized>(tr: &mut P, circuit: &Circuit, trace: RegisterColumns<'_>, inputs: &[Claim]) -> Result<RegOut> {
-    let n = trace.len().trailing_zeros() as usize;
-    prove_file(tr, &REGISTER_FILE, Bits::new(circuit, LOG_CELLS)?, trace, inputs, Some(virtual_rounds(n)), true)
+    prove_file(tr, &REGISTER_FILE, Bits::new(circuit, LOG_CELLS)?, trace, inputs)
 }
 
-/// [`prove`] with the z columns of the address bits [ra1, ra2, wa] (7 each, low bit first)
-/// given directly instead of a circuit's segments: a test entry point until the Jolt CPU circuit's register
-/// segments are wired (J4k), then dropped.
+/// [`prove_columns`] with the z columns of the address bits [ra1, ra2, wa] (7 each, low bit first)
+/// supplied directly by the caller.
 #[doc(hidden)]
 pub fn prove_bits<P: ProverTr + ?Sized>(tr: &mut P, bits: [Vec<usize>; 3], trace: RegisterColumns<'_>, inputs: &[Claim]) -> Result<RegOut> {
-    let n = trace.len().trailing_zeros() as usize;
-    prove_file(tr, &REGISTER_FILE, Bits::of(bits, LOG_CELLS)?, trace, inputs, Some(virtual_rounds(n)), true)
+    prove_file(tr, &REGISTER_FILE, Bits::of(bits, LOG_CELLS)?, trace, inputs)
 }
 
-
-/// The prover over `file`'s C cells with `virt` virtual cycle rounds, or the generic stored path
-/// for `None`; with `track`, round messages take q(1) from the per-point claims. Every choice
-/// gives the same proof.
 fn prove_file<P: ProverTr + ?Sized, const C: usize>(
     tr: &mut P,
     file: &RegFile<C>,
     bits: Bits,
     columns: RegisterColumns<'_>,
     inputs: &[Claim],
-    virt: Option<usize>,
-    track: bool,
 ) -> Result<RegOut>
 where
     Cells<C>: CellCount,
@@ -1314,7 +1305,7 @@ where
     // (sum_k WA(k, t) = 1).
     // The first-round sums are computed here for every path; the stored path below (`cycle_rounds`)
     // ignores them and recomputes its round 0.
-    let (extras, first): (Extras, Vec<(K, K)>) = (0..plan.cycle.len())
+    let (mut extras, first): (Extras, Vec<(K, K)>) = (0..plan.cycle.len())
         .filter_map(|j| {
             let mut wsum = vec![zero(); 64];
             let mut any = false;
@@ -1334,15 +1325,12 @@ where
         .unzip();
     ph.mark("level 0");
     let scale = vec![one(); nt];
-    let mut extras = Some(extras);
     // Per cycle point, the batched claim of its part (the honest inputs' sums).
     let mut claims = vec![zero(); plan.cycle.len()];
     for (&(_, j, _, _), (&gi, &v)) in plan.claims.iter().zip(g.iter().zip(&plan.values)) {
         claims[j] += gi * v;
     }
-    let claims = track.then_some(claims);
-    let mut first = Some(first);
-    let fast = virt.and_then(|v| rounds_from_trace(tr, &trace, &comb, &mf, &lay, &plan.cycle, &scale, &mut extras, &mut first, &claims, v));
+    let fast = rounds_from_trace(tr, &trace, &comb, &mf, &lay, &plan.cycle, &scale, &mut extras, first, &mut claims, virtual_rounds(n));
     let (r_t, m) = if let Some(out) = fast {
         out
     } else {
@@ -1366,7 +1354,7 @@ where
             }
             regs[a[WRITE]] ^= inc;
         });
-        cycle_rounds(tr, m, &lay, &plan.cycle, &scale, extras.take().unwrap(), claims, grind_bits(CYCLE_LOSS))
+        cycle_rounds(tr, m, &lay, &plan.cycle, &scale, extras, Some(claims), grind_bits(CYCLE_LOSS))
     };
     ph.mark("cycle rounds");
 
@@ -1423,13 +1411,12 @@ where
 }
 
 
-/// Verifier of Jolt (128 cells, M0 = 0; J8.4): [`verify`] with 7-bit address columns and 7
-/// address rounds.
+/// Verify the guest register file using seven address rounds for its 128 cells.
 pub fn verify<V: VerifierTr + ?Sized>(tr: &mut V, circuit: &Circuit, inputs: &[Claim]) -> Result<RegOut> {
     verify_file(tr, &REGISTER_FILE, Bits::new(circuit, LOG_CELLS)?, inputs)
 }
 
-/// [`verify_k1`] with the address columns given directly (as [`prove_bits`]).
+/// [`verify`] with the address columns given directly (as [`prove_bits`]).
 #[doc(hidden)]
 pub fn verify_bits<V: VerifierTr + ?Sized>(tr: &mut V, bits: [Vec<usize>; 3], inputs: &[Claim]) -> Result<RegOut> {
     verify_file(tr, &REGISTER_FILE, Bits::of(bits, LOG_CELLS)?, inputs)

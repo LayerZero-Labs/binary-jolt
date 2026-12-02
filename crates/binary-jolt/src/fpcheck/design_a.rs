@@ -13,8 +13,7 @@
 //! **Exactness mod p.** With bit-valued words, h = A·B − L ∈ [−(2^128 − 1), (2^64 − 1)^2]. The only
 //! nonzero multiple of p in that range is −p (p > (2^64 − 1)^2 and 2p > 2^128). h = −p means
 //! L = A·B + p; p is odd, so lo_0 = a_0·b_0 ⊕ 1 and c_1 = ±1 ≠ 0. Hence c_0 ≡ c_1 ≡ 0 (mod p)
-//! implies c_0 = c_1 = 0 over Z (study §4.2). [`DesignA::without_parity`] drops c_1 (tests only: it
-//! accepts the alias).
+//! implies c_0 = c_1 = 0 over Z (study §4.2).
 
 use super::{Arith, Column, Input, System};
 
@@ -43,7 +42,6 @@ pub struct Words<'a> {
 
 #[derive(Clone, Debug)]
 pub struct DesignA {
-    parity: bool,
     columns: Vec<Column>,
     inputs: Vec<Input>,
 }
@@ -56,15 +54,6 @@ impl Default for DesignA {
 
 impl DesignA {
     pub fn new() -> Self {
-        Self::build(true)
-    }
-
-    /// Without the parity constraint: unsound (accepts L = A·B + p). For tests.
-    pub fn without_parity() -> Self {
-        Self::build(false)
-    }
-
-    fn build(parity: bool) -> Self {
         let columns = vec![
             Column { name: "a", width: 64 },
             Column { name: "b", width: 64 },
@@ -73,13 +62,15 @@ impl DesignA {
         ];
         let mut l = Input::word("L", COL_LO, 0, 64, 0);
         l.terms.extend(Input::word("", COL_HI, 0, 64, 64).terms);
-        let mut inputs = vec![Input::word("A", COL_A, 0, 64, 0), Input::word("B", COL_B, 0, 64, 0), l];
-        if parity {
-            inputs.push(Input::bit("a0", COL_A, 0));
-            inputs.push(Input::bit("b0", COL_B, 0));
-            inputs.push(Input::bit("lo0", COL_LO, 0));
-        }
-        DesignA { parity, columns, inputs }
+        let inputs = vec![
+            Input::word("A", COL_A, 0, 64, 0),
+            Input::word("B", COL_B, 0, 64, 0),
+            l,
+            Input::bit("a0", COL_A, 0),
+            Input::bit("b0", COL_B, 0),
+            Input::bit("lo0", COL_LO, 0),
+        ];
+        DesignA { columns, inputs }
     }
 }
 
@@ -87,11 +78,7 @@ impl System for DesignA {
     type Witness<'a> = Words<'a>;
 
     fn label(&self) -> Vec<u8> {
-        if self.parity {
-            b"/design-a".to_vec()
-        } else {
-            b"/design-a-no-parity".to_vec()
-        }
+        b"/design-a".to_vec()
     }
 
     fn columns(&self) -> &[Column] {
@@ -103,7 +90,7 @@ impl System for DesignA {
     }
 
     fn num_constraints(&self) -> usize {
-        1 + self.parity as usize
+        2
     }
 
     fn degree(&self) -> usize {
@@ -113,11 +100,7 @@ impl System for DesignA {
     #[inline(always)]
     fn eval<A: Arith>(&self, x: &[A], beta: &[A], _mask: u32) -> A {
         let c0 = x[IN_A] * x[IN_B] - x[IN_L];
-        if self.parity {
-            c0 + beta[1] * (x[IN_A0] * x[IN_B0] - x[IN_LO0])
-        } else {
-            c0
-        }
+        c0 + beta[1] * (x[IN_A0] * x[IN_B0] - x[IN_LO0])
     }
 
     fn log_len(&self, w: &Words<'_>) -> usize {
@@ -133,11 +116,9 @@ impl System for DesignA {
         out[IN_A] = a as u128;
         out[IN_B] = b as u128;
         out[IN_L] = lo as u128 | (hi as u128) << 64;
-        if self.parity {
-            out[IN_A0] = (a & 1) as u128;
-            out[IN_B0] = (b & 1) as u128;
-            out[IN_LO0] = (lo & 1) as u128;
-        }
+        out[IN_A0] = (a & 1) as u128;
+        out[IN_B0] = (b & 1) as u128;
+        out[IN_LO0] = (lo & 1) as u128;
         1
     }
 

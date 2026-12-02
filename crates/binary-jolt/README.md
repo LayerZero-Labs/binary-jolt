@@ -12,7 +12,7 @@ This crate is its own Cargo workspace root, with its own lockfile and its own Ak
 | `prover::frontend` | J13.2 | Execution stages and Mosaic |
 | `statement_jolt` | J4 | Program, parameter and statement identities |
 | `prover::e2e`, `pcs` | J10, J13 | Per-slot commitments, frontend and openings |
-| `mstages`, `fpcheck`, `bitz` | M9′ | Integer product relation |
+| `mtable::product`, `fpcheck`, `bitz` | M9′ | Integer product relation |
 | `router`, `twist`, `tree`, `shout` | J6, J8, J9 | Memory, registers and instruction lookups |
 
 See the [protocol schedule](../../specs/binary-jolt/jolt/J13-fs.md) for the stage order and the [repository README](../../README.md) for the corpus driver, backend features and security status.

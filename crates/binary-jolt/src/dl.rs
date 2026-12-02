@@ -19,145 +19,25 @@
 //! Bitwise stage (V_k = xa_k b_k): a claim on V at (rho, r) is reduced bit variables first
 //! (lw rounds, degree 3, Gruen on rho), then u (n rounds), to xa and b at (rho', r').
 
-use crate::circuit::{Circuit, Def};
+mod bitwise;
+mod grid;
+mod joint;
+mod layer;
+
+pub use bitwise::{prove_bitwise, verify_bitwise};
+pub use joint::{prove_broadcast_joint, verify_broadcast_joint, ChannelTr, JointOut};
+pub use layer::{layer, Bitwise, Block, Layer};
+
+use grid::{grid_depth, grid_rounds};
+use layer::Form;
+use crate::circuit::Circuit;
 use crate::columns::ColumnMap;
-use crate::eq::{eq_eval, eq_table, ByteTables, MultiByteTables, MAX_COLS};
+use crate::eq::{eq_eval, eq_table, MultiByteTables, MAX_COLS};
 use crate::protocol::*;
-use crate::simd::{Mul, Wide, V};
 use crate::witness::Planes;
-use rayon::prelude::*;
 use std::collections::BTreeSet;
 
 const G_ROUND: u32 = 2; // degree 3: loss 3
-
-/// A set of z columns whose XOR is the form's value.
-type Form = Vec<usize>;
-
-fn xor_forms(a: &[usize], b: &[usize]) -> Form {
-    let s: BTreeSet<usize> = a.iter().copied().collect();
-    let t: BTreeSet<usize> = b.iter().copied().collect();
-    s.symmetric_difference(&t).copied().collect()
-}
-
-/// A broadcast-type virtual-defined block.
-#[derive(Clone, Debug)]
-pub struct Block {
-    pub seg: Segment,
-    pub base: usize,
-    pub lw: usize,
-    pub used: usize,
-    /// (guard, source form per k)
-    pub terms: Vec<(Form, Vec<Form>)>,
-    /// linear form per k
-    pub linear: Vec<Form>,
-}
-
-/// Bitwise block: V_k = x_k y_k with x, y given as the z columns of two words.
-#[derive(Clone, Debug)]
-pub struct Bitwise {
-    pub seg: Segment,
-    pub base: usize,
-    pub lw: usize,
-    pub x: Vec<usize>,
-    pub y: Vec<usize>,
-    pub x_seg: Segment,
-    pub y_seg: Segment,
-}
-
-pub enum Layer {
-    Broadcast(Block),
-    Bitwise(Bitwise),
-}
-
-/// Parse the definition layer of a virtual block from the circuit's definitions.
-pub fn layer(c: &Circuit, seg: Segment) -> Layer {
-    let blk = c
-        .blocks
-        .iter()
-        .find(|b| crate::columns::virtual_segment(&b.name) == Some(seg))
-        .unwrap_or_else(|| panic!("block for {seg:?}"));
-    let lw = blk.size.trailing_zeros() as usize;
-    let used = blk.columns.len();
-    let def_of = |z: usize| -> &Def {
-        c.defs
-            .iter()
-            .find(|d| match d {
-                Def::Product { col, .. } | Def::Select { col, .. } => *col == z,
-            })
-            .unwrap_or_else(|| panic!("definition of z {z}"))
-    };
-    let defs: Vec<&Def> = (0..used).map(|k| def_of(blk.base + k)).collect();
-    match defs[0] {
-        Def::Product { .. } => {
-            let parts: Vec<(Form, Form, Form)> = defs
-                .iter()
-                .map(|d| match d {
-                    Def::Product { a, b, offset, .. } => (sorted(a), sorted(b), sorted(offset)),
-                    _ => panic!("mixed definitions in {seg:?}"),
-                })
-                .collect();
-            let a_same = parts.iter().all(|p| p.0 == parts[0].0);
-            let b_same = parts.iter().all(|p| p.1 == parts[0].1);
-            if a_same || b_same {
-                let (guard, src): (Form, Vec<Form>) =
-                    if a_same { (parts[0].0.clone(), parts.iter().map(|p| p.1.clone()).collect()) } else { (parts[0].1.clone(), parts.iter().map(|p| p.0.clone()).collect()) };
-                Layer::Broadcast(Block { seg, base: blk.base, lw, used, terms: vec![(guard, src)], linear: parts.iter().map(|p| p.2.clone()).collect() })
-            } else {
-                // Bitwise product of two words: identify the words by the single columns.
-                assert!(parts.iter().all(|p| p.0.len() == 1 && p.1.len() == 1 && p.2.is_empty()), "bitwise product of single columns");
-                let x: Vec<usize> = parts.iter().map(|p| p.0[0]).collect();
-                let y: Vec<usize> = parts.iter().map(|p| p.1[0]).collect();
-                let map = ColumnMap::new(c);
-                let seg_of = |z: usize| match map.locate(z) {
-                    Some((Poly::Virtual(s), _, _)) => s,
-                    other => panic!("bitwise source {other:?}"),
-                };
-                let (x_seg, y_seg) = (seg_of(x[0]), seg_of(y[0]));
-                // The layer proves V(k, u) = x_seg(k, u) y_seg(k, u) over all 2^lw bits k, so every
-                // product bit k must read bit k of both words, which are full blocks of width 2^lw.
-                assert_eq!(used, 1 << lw, "bitwise block {seg:?} is full width");
-                for k in 0..used {
-                    assert_eq!(map.locate(x[k]), Some((Poly::Virtual(x_seg), k, lw)), "bitwise {seg:?} bit {k}: x column");
-                    assert_eq!(map.locate(y[k]), Some((Poly::Virtual(y_seg), k, lw)), "bitwise {seg:?} bit {k}: y column");
-                }
-                Layer::Bitwise(Bitwise { seg, base: blk.base, lw, x_seg, y_seg, x, y })
-            }
-        }
-        Def::Select { .. } => {
-            let cases: Vec<Vec<(Form, Form)>> = defs
-                .iter()
-                .map(|d| match d {
-                    Def::Select { cases, .. } => cases.iter().map(|(g, s)| (sorted(g), sorted(s))).collect(),
-                    _ => panic!("mixed definitions in {seg:?}"),
-                })
-                .collect();
-            let m = cases[0].len();
-            let guards: Vec<Form> = (0..m).map(|j| cases[0][j].0.clone()).collect();
-            assert!(cases.iter().all(|cs| cs.iter().map(|x| &x.0).eq(guards.iter())), "select guards broadcast");
-            let gsum = guards.iter().fold(Vec::new(), |acc, g| xor_forms(&acc, g));
-            if gsum == vec![c.const_z] {
-                // sum_j g_j s_j = s_last + sum_{j<last} g_j (s_j + s_last)
-                let last = m - 1;
-                let terms = (0..last).map(|j| (guards[j].clone(), cases.iter().map(|cs| xor_forms(&cs[j].1, &cs[last].1)).collect())).collect();
-                let linear = cases.iter().map(|cs| cs[last].1.clone()).collect();
-                Layer::Broadcast(Block { seg, base: blk.base, lw, used, terms, linear })
-            } else {
-                let terms = (0..m).map(|j| (guards[j].clone(), cases.iter().map(|cs| cs[j].1.clone()).collect())).collect();
-                Layer::Broadcast(Block { seg, base: blk.base, lw, used, terms, linear: vec![Vec::new(); used] })
-            }
-        }
-    }
-}
-
-fn sorted(v: &[usize]) -> Form {
-    let mut x = v.to_vec();
-    x.sort_unstable();
-    x
-}
-
-// ---------------------------------------------------------------------------------------------
-// Per-cycle evaluation helpers
-// ---------------------------------------------------------------------------------------------
 
 /// Weighted claim group: claims on one block at one cycle point, merged.
 struct Group {
@@ -221,19 +101,12 @@ fn source_columns(blocks: &[Block], c: &Circuit, map: &ColumnMap, compress: bool
     set.remove(&c.const_z);
     let mut out = BTreeSet::new();
     for z in set {
-        match map.locate(z) {
-            Some((Poly::Virtual(_), off, lw)) => {
-                let base = z - off;
-                out.extend(base..base + (1 << lw));
-            }
-            Some((Poly::Committed(_), off, lw)) if compress => {
-                let base = z - off;
-                out.extend(base..base + (1 << lw));
-            }
-            Some(_) => {
-                out.insert(z);
-            }
-            None => panic!("source column {z} without owner"),
+        let (owner, offset, lw) = map.locate(z).unwrap_or_else(|| panic!("source column {z} without owner"));
+        if compress || matches!(owner, Poly::Virtual(_)) {
+            let base = z - offset;
+            out.extend(base..base + (1 << lw));
+        } else {
+            out.insert(z);
         }
     }
     out.into_iter().collect()
@@ -242,24 +115,21 @@ fn source_columns(blocks: &[Block], c: &Circuit, map: &ColumnMap, compress: bool
 /// The widths (log2) of the compressed source blocks in κ order (ascending z of their first
 /// block); the last κ site opens a squeeze run with the next stage's γ (loss 1), so it grinds
 /// ceil(log2(lw + 1)) bits, the others ceil(log2 lw) (fiat-shamir.md, rv64m.md M10 item 3).
-fn kappa_grinds(map: &ColumnMap, cols: &[usize], compress: bool) -> Vec<(usize, u32)> {
-    let mut widths: Vec<usize> = Vec::new();
-    let mut i = 0;
-    while i < cols.len() {
-        match map.locate(cols[i]).expect("owner") {
-            (Poly::Virtual(_), _, lw) => {
+fn kappa_grinds(map: &ColumnMap, cols: &[usize], compress: bool, extra: &[usize]) -> Vec<(usize, u32)> {
+    let mut widths = Vec::new();
+    for (columns, compress_committed) in [(cols, compress), (extra, true)] {
+        let mut i = 0;
+        while i < columns.len() {
+            let (owner, offset, lw) = map.locate(columns[i]).expect("column owner");
+            if compress_committed || matches!(owner, Poly::Virtual(_)) {
+                debug_assert_eq!(offset, 0, "compressed columns form whole blocks");
                 if !widths.contains(&lw) {
                     widths.push(lw);
                 }
                 i += 1 << lw;
+            } else {
+                i += 1;
             }
-            (Poly::Committed(_), _, lw) if compress => {
-                if !widths.contains(&lw) {
-                    widths.push(lw);
-                }
-                i += 1 << lw;
-            }
-            _ => i += 1,
         }
     }
     let last = widths.len().saturating_sub(1);
@@ -512,17 +382,17 @@ pub fn prove_broadcast_on<P: ProverTr>(
     compress: bool,
 ) -> Result<StageOut> {
     let _sp = crate::timing::span("dl.broadcast");
-    let blocks = blocks.to_vec();
     tr.grind(0);
     let gamma = tr.challenges(claims.len());
-    let rr = broadcast_rounds(tr, planes, &blocks, claims, &gamma)?;
+    let rr = broadcast_rounds(tr, planes, blocks, claims, &gamma)?;
     let _sp3 = crate::timing::span("dl.broadcast.send");
     // Send the source columns at r'.
-    let cols = source_columns(&blocks, c, map, compress);
-    let vals = crate::spartan2::columns_at(planes, &cols, &rr);
+    let cols = source_columns(blocks, c, map, compress);
+    let vals = crate::spartan::kernels::columns_at(planes, &cols, &rr);
     tr.send(&vals);
-    let grinds = kappa_grinds(map, &cols, compress);
-    let out = finish_claims(tr_kappa_p(tr, &grinds), map, &cols, &vals, &rr, compress);
+    let grinds = kappa_grinds(map, &cols, compress, &[]);
+    let kappas = draw_kappas(tr, grinds);
+    let out = finish_claims(&kappas, map, &cols, &vals, &rr, compress);
     Ok(StageOut { claims: out })
 }
 
@@ -589,409 +459,9 @@ const DEEP_TABLE_BYTES: usize = 8 << 30;
 /// The deepest store of a broadcast batch ([`batch_depth`]).
 const DEEP_MAX: usize = 4;
 
-// A test's batch depth for the broadcast stages run on its thread (`None`: [`batch_depth`]'s choice).
-#[cfg(test)]
-thread_local!(pub(crate) static DEPTH_OVERRIDE: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) });
-
-/// BINARY_JOLT_DL_BATCH_DEPTH (benchmarks), or a test's [`DEPTH_OVERRIDE`].
 fn depth_override() -> Option<usize> {
-    #[cfg(test)]
-    if let Some(d) = DEPTH_OVERRIDE.with(|c| c.get()) {
-        return Some(d);
-    }
     static ENV: std::sync::OnceLock<Option<usize>> = std::sync::OnceLock::new();
     *ENV.get_or_init(|| std::env::var("BINARY_JOLT_DL_BATCH_DEPTH").ok().and_then(|v| v.trim().parse().ok()))
-}
-
-// A test's grid depth for the broadcast stages run on its thread (`Some(0)`: off; `None`: [`grid_depth`]'s choice).
-#[cfg(test)]
-thread_local!(pub(crate) static GRID_OVERRIDE: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) });
-
-/// The grid pass's byte tables up to this size beat nibble tables (measured on the M4 at 2^22: the DL select stage's
-/// 512 KiB of byte tables against 64 KiB of nibbles, 33 against 41 ms).
-const GRID_BYTE_TABLES_MAX: usize = 1 << 20;
-
-/// The deepest small-value grid of a broadcast stage (3^l moments per point; the guard patterns of a block are u32 keys).
-const GRID_MAX: usize = 5;
-
-/// The default grid depth: on the M4 at 2^24 the frontend's three broadcast stages take 400 ms at l = 3 against 514 ms
-/// with round 0 from the guard-masked words and 432 ms at l = 4 (the select stage reads every case's word wherever its
-/// guard is set in the block, so wider blocks read more).
-const GRID_DEFAULT: usize = 3;
-
-/// The low cycle variables whose rounds come from one small-value grid pass ([`grid_rounds`]), or `None` for round 0
-/// from the guard-masked words. [`GRID_DEFAULT`], or BINARY_JOLT_DL_GRID=l (0: off; clamped to 2 ..= 5), or a test's
-/// [`GRID_OVERRIDE`]. The tables are then stored after l - 1 more challenges, at least [`batch_depth`]'s. The proof
-/// bytes are the same either way.
-fn grid_depth(n: usize, width: usize) -> Option<usize> {
-    static ENV: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-    let env = || *ENV.get_or_init(|| std::env::var("BINARY_JOLT_DL_GRID").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(GRID_DEFAULT));
-    #[cfg(test)]
-    let l = GRID_OVERRIDE.with(|c| c.get()).unwrap_or_else(env);
-    #[cfg(not(test))]
-    let l = env();
-    if l == 0 || n < 8 {
-        return None;
-    }
-    let l = l.clamp(2, GRID_MAX).max((batch_depth(width, n - 1) + 1).min(GRID_MAX));
-    (n > l + 1).then_some(l)
-}
-
-/// Guard pattern -> 2^l unreduced sums (open addressing; key 0 is empty, and a key's pattern is never 0).
-struct PatternSums {
-    width: usize,
-    keys: Vec<u64>,
-    slots: Vec<u32>,
-    patterns: Vec<u64>,
-    sums: Vec<Wide>,
-}
-
-impl PatternSums {
-    fn new(width: usize) -> Self {
-        PatternSums { width, keys: vec![0; 64], slots: vec![0; 64], patterns: Vec::new(), sums: Vec::new() }
-    }
-
-    #[inline]
-    fn hash(p: u64, mask: usize) -> usize {
-        (p.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 40) as usize & mask
-    }
-
-    #[inline]
-    fn get(&mut self, p: u64) -> &mut [Wide] {
-        let mask = self.keys.len() - 1;
-        let mut i = Self::hash(p, mask);
-        loop {
-            if self.keys[i] == p {
-                let s = self.slots[i] as usize * self.width;
-                return &mut self.sums[s..s + self.width];
-            }
-            if self.keys[i] == 0 {
-                if 2 * (self.patterns.len() + 1) > self.keys.len() {
-                    self.grow();
-                    return self.get(p);
-                }
-                self.keys[i] = p;
-                self.slots[i] = self.patterns.len() as u32;
-                self.patterns.push(p);
-                self.sums.resize(self.sums.len() + self.width, Wide::zero());
-                let s = self.sums.len() - self.width;
-                return &mut self.sums[s..];
-            }
-            i = (i + 1) & mask;
-        }
-    }
-
-    fn grow(&mut self) {
-        let size = 2 * self.keys.len();
-        self.keys = vec![0; size];
-        self.slots = vec![0; size];
-        for (s, &p) in self.patterns.iter().enumerate() {
-            let mut i = Self::hash(p, size - 1);
-            while self.keys[i] != 0 {
-                i = (i + 1) & (size - 1);
-            }
-            self.keys[i] = p;
-            self.slots[i] = s as u32;
-        }
-    }
-}
-
-/// Nanosecond counters of the grid pass's parts (chunk loads, value lookups, weighted bucket sums, expansion), summed
-/// over threads; on with BINARY_JOLT_GRID_PROF (profiling only, printed per pass).
-mod grid_prof {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    pub static NS: [AtomicU64; 4] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
-    pub fn on() -> bool {
-        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        *ON.get_or_init(|| std::env::var_os("BINARY_JOLT_GRID_PROF").is_some())
-    }
-    #[inline]
-    pub fn t(on: bool) -> u64 {
-        static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-        if on {
-            START.get_or_init(std::time::Instant::now).elapsed().as_nanos() as u64
-        } else {
-            0
-        }
-    }
-    pub fn add(on: bool, d: [u64; 4]) {
-        if on {
-            for (a, x) in NS.iter().zip(d) {
-                a.fetch_add(x, Ordering::Relaxed);
-            }
-        }
-    }
-    pub fn dump() {
-        if on() {
-            let v: Vec<f64> = NS.iter().map(|a| a.swap(0, Ordering::Relaxed) as f64 / 1e6).collect();
-            eprintln!("[grid-prof] thread-ms load={:.1} values={:.1} weigh={:.1} expand={:.1}", v[0], v[1], v[2], v[3]);
-        }
-    }
-}
-
-/// Small-value grid moments of a broadcast stage over the low l cycle variables: for every point p and grid point
-/// w in {0,1,inf}^l (base 3, digit k for variable k, 2 = inf),
-///   M_p(w) = sum_beta eq(r_p[l..], beta) [ sum_g G_g(w, beta) L_{p,g}(w, beta) + [w Boolean] O_p(w, beta) ],
-/// beta indexing blocks of 2^l cycles. Over F2 the extension of a bit column to the grid is bit valued (the inf
-/// value is a XOR), and L_{p,g}, O_p are F2-linear in the source bits, so L_{p,g}(w) is the XOR (field sum) of its
-/// values at the cycles w covers. G_g on the whole grid is a function of the block's 2^l guard bits only: per task,
-/// blocks are summed per (value slot, guard pattern) with their eq weight (2^l unreduced products per block and
-/// slot), and the grid is expanded once per distinct pattern. O_p has no inf coordinate (it is linear), so it adds
-/// to the Boolean points only. Padding-aware: the tasks inside the tail chunks are the tail row, whose blocks add
-/// its value times their eq mass at each Boolean point and nothing elsewhere (a XOR of equal cycles is 0).
-#[allow(clippy::too_many_arguments)]
-fn grid_moments(
-    planes: &Planes,
-    layout: &Layout,
-    sources: &[Source],
-    slot_info: &[(usize, Option<usize>)],
-    ng: usize,
-    points: &[Vec<K>],
-    grid: &crate::spartan2::Grid,
-    tail: &std::ops::Range<usize>,
-) -> Vec<K> {
-    let (np, l, size) = (points.len(), grid.l, grid.points());
-    let bw = 1usize << l;
-    let n = points[0].len();
-    let task = n.min(crate::spartan2::TASK_BITS);
-    let lo: Vec<Vec<K>> = points.iter().map(|r| eq_table(&r[l..task])).collect();
-    let hi: Vec<Vec<K>> = points.iter().map(|r| crate::eq::eq_table_par(&r[task..])).collect();
-    let chunks = 1usize << (task - 6);
-    let per_chunk = 64 >> l;
-    let bmask = (1u64 << bw) - 1;
-    let hole = crate::eq::hole_blocks(hi[0].len(), chunks, tail);
-    let items: Vec<_> = sources.iter().map(|(sl, outs)| (sl.used, outs.clone())).collect();
-    // Byte tables up to GRID_BYTE_TABLES_MAX: this loop reads one table set per source and cycle, and bytes (half
-    // the lookups of nibbles) win there past `Pack::build`'s limit.
-    let packs = Pack::build_with(&items, false);
-    let packs = if packs.iter().map(|p| p.tables.bytes()).sum::<usize>() > GRID_BYTE_TABLES_MAX { Pack::build_with(&items, true) } else { packs };
-    let nv = slot_info.len() - ng;
-    // Each source's guard (all its output slots share it; None for a linear part).
-    let source_guard: Vec<Option<usize>> = sources.iter().map(|(_, outs)| slot_info[outs[0].0].1).collect();
-    // The value slots' values at the cycles of one block (slot-major, 2^l per slot). A source whose guard is 0 on
-    // the whole block adds to no grid point (every grid value of its guard is a XOR of zeros), so it is not read.
-    let block_values = |ch: &Chunk, u0: usize, vals: &mut [K]| {
-        vals.iter_mut().for_each(|v| *v = zero());
-        let live: u64 = source_guard.iter().enumerate().fold(0, |m, (i, g)| {
-            let on = g.is_none_or(|g| (ch.guards[g] >> u0) & bmask != 0);
-            m | (on as u64) << (i % 64)
-        });
-        let live = |i: usize| sources.len() > 64 || (live >> i) & 1 == 1;
-        for b in 0..bw {
-            for pk in &packs {
-                let word = pk.word(|i| if live(i) { ch.word(sources[i].0, u0 + b) } else { 0 });
-                if word == 0 {
-                    continue;
-                }
-                let v = pk.tables.sums(word);
-                for (cc, &s) in pk.outs.iter().enumerate() {
-                    vals[(s - ng) * bw + b] += v[cc];
-                }
-            }
-        }
-    };
-    let blocks: Vec<usize> = crate::eq::outside(hi[0].len(), &hole).collect();
-    let mut moments = blocks
-        .into_par_iter()
-        .map(|h| {
-            let mut ch = Chunk::new(layout);
-            let mut vals = vec![zero(); nv * 64];
-            let mut buckets = PatternSums::new(bw);
-            let mut lin = vec![Wide::zero(); np * bw];
-            let mut ws = vec![Mul::new(zero()); np];
-            let prof = grid_prof::on();
-            for c in 0..chunks {
-                let t0 = grid_prof::t(prof);
-                ch.load(layout, planes, h * chunks + c);
-                let t1 = grid_prof::t(prof);
-                for blk in 0..per_chunk {
-                    block_values(&ch, blk << l, &mut vals[blk * nv * bw..(blk + 1) * nv * bw]);
-                }
-                let t2 = grid_prof::t(prof);
-                for blk in 0..per_chunk {
-                    let vals = &vals[blk * nv * bw..(blk + 1) * nv * bw];
-                    for (w, lo) in ws.iter_mut().zip(&lo) {
-                        *w = Mul::new(lo[c * per_chunk + blk]);
-                    }
-                    for (j, &(p, g)) in slot_info[ng..].iter().enumerate() {
-                        let v = &vals[j * bw..(j + 1) * bw];
-                        let sums = match g {
-                            Some(g) => {
-                                // Every grid value of G_g is a XOR of the block's guard bits.
-                                let pattern = (ch.guards[g] >> (blk << l)) & bmask;
-                                if pattern == 0 {
-                                    continue;
-                                }
-                                buckets.get(((j as u64) << 32) | pattern)
-                            }
-                            None => &mut lin[p * bw..(p + 1) * bw],
-                        };
-                        for (s, &x) in sums.iter_mut().zip(v) {
-                            if x != zero() {
-                                s.madd(&ws[p], V::of(x));
-                            }
-                        }
-                    }
-                }
-                let t3 = grid_prof::t(prof);
-                grid_prof::add(prof, [t1 - t0, t2 - t1, t3 - t2, 0]);
-            }
-            let te = grid_prof::t(prof);
-            // One grid expansion per distinct (slot, pattern), on reduced values.
-            let mut acc = vec![V::zero(); np * size];
-            let (mut pv, mut gb) = (vec![V::zero(); size], vec![0u8; size]);
-            for (k, &key) in buckets.patterns.iter().enumerate() {
-                let (j, pattern) = ((key >> 32) as usize, key & 0xFFFF_FFFF);
-                let acc = &mut acc[slot_info[ng + j].0 * size..][..size];
-                for (b, &i) in grid.binary.iter().enumerate() {
-                    let x = buckets.sums[k * bw + b].reduced();
-                    let bit = ((pattern >> b) & 1) as u8;
-                    (pv[i], gb[i]) = (x, bit);
-                    if bit == 1 {
-                        acc[i] = acc[i].add(x);
-                    }
-                }
-                for &(d, s0, s1) in &grid.steps {
-                    let (x, bit) = (pv[s0].add(pv[s1]), gb[s0] ^ gb[s1]);
-                    (pv[d], gb[d]) = (x, bit);
-                    if bit == 1 {
-                        acc[d] = acc[d].add(x);
-                    }
-                }
-            }
-            for p in 0..np {
-                for (b, &i) in grid.binary.iter().enumerate() {
-                    acc[p * size + i] = acc[p * size + i].add(lin[p * bw + b].reduced());
-                }
-            }
-            grid_prof::add(prof, [0, 0, 0, grid_prof::t(prof) - te]);
-            (0..np * size).map(|i| hi[i / size][h] * acc[i].get()).collect::<Vec<K>>()
-        })
-        .reduce(
-            || vec![zero(); np * size],
-            |mut a, b| {
-                for (x, y) in a.iter_mut().zip(b) {
-                    *x += y;
-                }
-                a
-            },
-        );
-    if !hole.is_empty() {
-        // The tail row's value per point: sum_g G_g L_{p,g} + O_p at a tail cycle.
-        let mut ch = Chunk::new(layout);
-        ch.load(layout, planes, tail.end - 1);
-        let mut vals = vec![zero(); nv * bw];
-        block_values(&ch, 0, &mut vals);
-        let mut value = vec![zero(); np];
-        for (j, &(p, g)) in slot_info[ng..].iter().enumerate() {
-            if g.is_none_or(|g| ch.guard(g, 0) == 1) {
-                value[p] += vals[j * bw];
-            }
-        }
-        for p in 0..np {
-            let v = crate::eq::hole_mass(&hi[p], hole.clone()) * value[p];
-            for &i in &grid.binary {
-                moments[p * size + i] += v;
-            }
-        }
-    }
-    moments
-}
-
-/// (q(0), q_inf) of round `round` < l of one point from its grid moments: the bound variables k < round weigh the
-/// digits (0, 1, inf) by (1 + r_k, r_k, r_k + r_k^2) (a product of two multilinear factors at r_k), the free ones
-/// k > round by eq (1 + tau_k, tau_k, 0); the round's own digit 0 gives q(0) and inf gives q_inf.
-fn grid_message(moments: &[K], l: usize, round: usize, rs: &[K], tau: &[K]) -> (K, K) {
-    let (mut q0, mut qi) = (zero(), zero());
-    let weights: Vec<[K; 3]> = (0..l)
-        .map(|k| match k.cmp(&round) {
-            std::cmp::Ordering::Less => [one() + rs[k], rs[k], rs[k] + rs[k] * rs[k]],
-            std::cmp::Ordering::Greater => [one() + tau[k], tau[k], zero()],
-            std::cmp::Ordering::Equal => [one(); 3],
-        })
-        .collect();
-    for (at, &m) in moments.iter().enumerate() {
-        if m == zero() {
-            continue;
-        }
-        let (mut term, mut x, mut own) = (m, at, 0);
-        for (k, w) in weights.iter().enumerate() {
-            let d = x % 3;
-            x /= 3;
-            if k == round {
-                own = d;
-            } else {
-                term *= w[d];
-            }
-        }
-        match own {
-            0 => q0 += term,
-            2 => qi += term,
-            _ => {}
-        }
-    }
-    (q0, qi)
-}
-
-/// Rounds 0 .. l of a broadcast stage from one small-value grid pass ([`grid_moments`]): the same round polynomials
-/// as round 0 from the guard-masked words followed by the batch's rounds (exact field arithmetic), so the same proof
-/// bytes. Returns the l challenges and every point's claim and eq prefix after them.
-#[allow(clippy::too_many_arguments)]
-fn grid_rounds<P: ProverTr + ?Sized>(
-    tr: &mut P,
-    planes: &Planes,
-    layout: &Layout,
-    sources: &[Source],
-    slot_l: &[Vec<Option<usize>>],
-    slot_o: &[Option<usize>],
-    width: usize,
-    points: &[Vec<K>],
-    claim_p: &[K],
-    l: usize,
-    tail: &std::ops::Range<usize>,
-) -> Result<(Vec<K>, Vec<K>, Vec<K>)> {
-    let ng = slot_l[0].len();
-    // Table slot -> (point, guard), None for a point's linear part.
-    let mut slot_info = vec![(usize::MAX, None); width];
-    for (p, gs) in slot_l.iter().enumerate() {
-        for (g, s) in gs.iter().enumerate() {
-            if let Some(s) = *s {
-                slot_info[s] = (p, Some(g));
-            }
-        }
-        if let Some(s) = slot_o[p] {
-            slot_info[s] = (p, None);
-        }
-    }
-    let grid = crate::spartan2::Grid::new(l);
-    let size = grid.points();
-    let moments = grid_moments(planes, layout, sources, &slot_info, ng, points, &grid, tail);
-    grid_prof::dump();
-    let (mut claims, mut pis) = (claim_p.to_vec(), vec![one(); points.len()]);
-    let mut rs = Vec::with_capacity(l);
-    for k in 0..l {
-        let polys: Vec<Vec<K>> = points
-            .iter()
-            .enumerate()
-            .map(|(p, r)| {
-                let (q0, qi) = grid_message(&moments[p * size..(p + 1) * size], l, k, &rs, r);
-                gruen_coeffs(claims[p], pis[p], r[k], q0, &[qi])
-            })
-            .collect::<Result<_>>()?;
-        let mut total = [zero(); 4];
-        for s in &polys {
-            for (t, &c) in total.iter_mut().zip(s) {
-                *t += c;
-            }
-        }
-        let r = prove_round(tr, &total, G_ROUND);
-        for (p, s) in polys.iter().enumerate() {
-            claims[p] = poly_eval(s, r);
-            pis[p] *= eq1(points[p][k], r);
-        }
-        rs.push(r);
-    }
-    Ok((rs, claims, pis))
 }
 
 /// The n rounds of a broadcast stage for `claims` batched by `gamma`; returns the end point r'.
@@ -1261,252 +731,6 @@ fn broadcast_rounds<P: ProverTr + ?Sized>(tr: &mut P, planes: &Planes, blocks: &
     Ok(rr)
 }
 
-// ---------------------------------------------------------------------------------------------
-// A broadcast stage with a companion sumcheck in lockstep (R3: the M Router's t phase in DL-B)
-// ---------------------------------------------------------------------------------------------
-
-/// The companion's transcript: its round messages go to the stage, which adds them to its own
-/// (one batched round polynomial), and the stage's challenges come back. Grinding is the stage's:
-/// a companion round may not ask for more bits than the stage's rounds grind (`G_ROUND`).
-///
-/// If the stage has stopped (an error in its rounds), the channel is closed: messages are dropped
-/// and every challenge is zero, so the companion runs to its end without panicking; the stage's
-/// error is the one returned.
-pub struct ChannelTr {
-    tx: std::sync::mpsc::Sender<Vec<K>>,
-    rx: std::sync::mpsc::Receiver<K>,
-    closed: bool,
-}
-
-impl ProverTr for ChannelTr {
-    fn send(&mut self, v: &[K]) {
-        if !self.closed && self.tx.send(v.to_vec()).is_err() {
-            self.closed = true;
-        }
-    }
-    fn challenge(&mut self) -> K {
-        if !self.closed {
-            if let Ok(r) = self.rx.recv() {
-                return r;
-            }
-            self.closed = true;
-        }
-        zero()
-    }
-    fn grind(&mut self, bits: u32) {
-        assert!(bits <= G_ROUND, "joint stage: the companion grinds {bits} bits, more than the stage's {G_ROUND}");
-    }
-}
-
-/// The stage's transcript while the companion runs: each round message (compressed: c0, c2, c3)
-/// gets the companion's coefficients added term by term (c1 follows from the batched claim on
-/// both sides), and every challenge is passed back. The joint window draws one challenge per
-/// round, never a vector.
-///
-/// If the companion has stopped (it returned an error, for example on a witness check), its
-/// channel is closed: the stage's messages go out alone and the stage runs to its end, and the
-/// companion's error is the one returned (no proof is produced).
-struct JointTr<'a, P: ?Sized> {
-    tr: &'a mut P,
-    rx: std::sync::mpsc::Receiver<Vec<K>>,
-    tx: std::sync::mpsc::Sender<K>,
-    gone: bool,
-}
-
-impl<P: ProverTr + ?Sized> ProverTr for JointTr<'_, P> {
-    fn send(&mut self, v: &[K]) {
-        let mut w = v.to_vec();
-        if !self.gone {
-            match self.rx.recv() {
-                Ok(m) => {
-                    assert!(m.len() <= v.len(), "companion degree above the stage's");
-                    for (a, b) in w.iter_mut().zip(m) {
-                        *a += b;
-                    }
-                }
-                Err(_) => self.gone = true,
-            }
-        }
-        self.tr.send(&w);
-    }
-    fn challenge(&mut self) -> K {
-        let r = self.tr.challenge();
-        if !self.gone && self.tx.send(r).is_err() {
-            self.gone = true;
-        }
-        r
-    }
-    fn challenges(&mut self, _n: usize) -> Vec<K> {
-        // A vector draw would split into one-element draws here (and differ from the plain
-        // transcript's `challenge_vector`), and reach the companion as round challenges.
-        panic!("joint stage: the rounds draw one challenge per round, never a vector");
-    }
-    fn grind(&mut self, bits: u32) {
-        self.tr.grind(bits)
-    }
-}
-
-#[cfg(test)]
-thread_local! {
-    /// Test hook (madv_routing T1): called by [`prove_broadcast_joint`] with the companion's γ, the
-    /// end point, the extra columns and their values, after the values are computed and before
-    /// they are sent; it may change the values.
-    #[allow(clippy::type_complexity)]
-    pub(crate) static JOINT_HOOK: std::cell::RefCell<Option<Box<dyn FnMut(&[K], &[K], &[usize], &mut Vec<K>)>>> = const { std::cell::RefCell::new(None) };
-}
-
-/// κ sites of a joint stage: the stage's widths in its order (compress off), then the new widths
-/// of the companion's `extra` columns (every extra block compressed whole), in ascending z; the
-/// last site grinds ⌈log2(lw + 1)⌉ (its run holds the next γ), the others ⌈log2 lw⌉.
-fn joint_kappa_grinds(map: &ColumnMap, cols: &[usize], extra: &[usize]) -> Vec<(usize, u32)> {
-    let mut widths: Vec<usize> = kappa_grinds(map, cols, false).into_iter().map(|(lw, _)| lw).collect();
-    let mut i = 0;
-    while i < extra.len() {
-        let (_, off, lw) = map.locate(extra[i]).expect("owner");
-        debug_assert_eq!(off, 0, "extra columns are whole blocks");
-        if !widths.contains(&lw) {
-            widths.push(lw);
-        }
-        i += 1 << lw;
-    }
-    let last = widths.len().saturating_sub(1);
-    widths.iter().enumerate().map(|(k, &lw)| (lw, grind_bits((lw.max(1) + (k == last) as usize) as u64))).collect()
-}
-
-/// Output of a joint stage (both sides): the stage's claims, the end point, the stage's sent
-/// columns and values, the companion's extra values, every κ (width, κ) and the companion's γ.
-///
-/// On the verifier side `companion` is the companion's final claim, fin minus the stage's own final
-/// value: **nothing has checked it yet**. It is sound only once the companion's own reduction proves
-/// it (for the M Router: its weighted address claim, proved by `tree::verify_weighted`, R6), and
-/// the stage's final identity is checked only through it.
-#[must_use = "the companion's final claim must be proved (tree::verify_weighted for the M Router)"]
-pub struct JointOut<R> {
-    pub claims: Vec<Claim>,
-    pub point: Vec<K>,
-    pub cols: Vec<usize>,
-    pub vals: Vec<K>,
-    pub extra_vals: Vec<K>,
-    pub kappas: Vec<(usize, Vec<K>)>,
-    pub gamma: Vec<K>,
-    /// Prover: the companion's result; verifier: the companion's final claim, fin − the stage's.
-    pub companion: R,
-}
-
-impl<R> JointOut<R> {
-    /// The κ of width 2^lw.
-    pub fn kappa(&self, lw: usize) -> &[K] {
-        &self.kappas.iter().find(|(w, _)| *w == lw).expect("kappa width").1
-    }
-}
-
-/// The stage's claims of a joint stage from its κ sites (drawn after both value messages).
-fn joint_claims(kappas: &[(usize, Vec<K>)], map: &ColumnMap, cols: &[usize], vals: &[K], rr: &[K]) -> Vec<Claim> {
-    finish_claims(|lw| kappas.iter().find(|(w, _)| *w == lw).expect("kappa width").1.clone(), map, cols, vals, rr, false)
-}
-
-/// [`prove_broadcast`] (compress off) with a companion sumcheck over the same n variables in
-/// lockstep (R3). One γ site draws the stage's coefficients, then `extra_gamma` for the companion;
-/// `companion(γ, tr)` runs its n rounds (degree ≤ 3) on `tr` in its own thread; every round
-/// message is the sum of both. At the end point the prover sends the stage's source values, then
-/// the `extra` columns (the companion's sources the stage does not send, whole blocks ascending),
-/// then the κ sites of [`joint_kappa_grinds`] follow.
-///
-/// Errors: the stage's own error first, then the companion's (for example a witness check that
-/// fails before its first round); a companion panic is reported as such. Threads: the calling
-/// thread blocks on the companion's channel and the companion on the stage's, so the companion runs
-/// on the companion pool ([`crate::workers::companion`], from a scoped thread), never as a job of
-/// the caller's pool, where a worker of the stage could take it and wait under it.
-#[allow(clippy::too_many_arguments)]
-pub fn prove_broadcast_joint<P, R, F>(tr: &mut P, c: &Circuit, map: &ColumnMap, planes: &Planes, segs: &[Segment], claims: &[Claim], extra: &[usize], extra_gamma: usize, companion: F) -> Result<JointOut<R>>
-where
-    P: ProverTr,
-    R: Send,
-    F: FnOnce(&[K], &mut ChannelTr) -> Result<R> + Send,
-{
-    let _sp = crate::timing::span("dl.broadcast");
-    let blocks = broadcast_blocks(c, segs);
-    tr.grind(0);
-    let all = tr.challenges(claims.len() + extra_gamma);
-    let (gamma, gamma_c) = all.split_at(claims.len());
-    let (rr, result) = std::thread::scope(|s| -> Result<(Vec<K>, R)> {
-        let (to_stage, from_comp) = std::sync::mpsc::channel();
-        let (to_comp, from_stage) = std::sync::mpsc::channel();
-        // The companion takes the stage's padding-aware switch (tests set it per thread).
-        let dense = crate::witness::dense_passes();
-        let comp = s.spawn(move || crate::workers::install_companion(move || crate::witness::inherit_dense_passes(dense, || companion(gamma_c, &mut ChannelTr { tx: to_stage, rx: from_stage, closed: false }))));
-        let rr = {
-            let mut jt = JointTr { tr: &mut *tr, rx: from_comp, tx: to_comp, gone: false };
-            broadcast_rounds(&mut jt, planes, &blocks, claims, gamma)
-        };
-        let joined = comp.join();
-        // The stage's error first (the companion then ran on a closed channel), then the
-        // companion's own result.
-        let rr = rr?;
-        let result = joined.map_err(|_| Error::Witness("joint stage: companion panicked"))??;
-        Ok((rr, result))
-    })?;
-    let _sp3 = crate::timing::span("dl.broadcast.send");
-    let cols = source_columns(&blocks, c, map, false);
-    // Both column sets at r in one walk over the planes.
-    let mut both = crate::spartan2::columns_at_many(planes, &[(&cols, &rr), (extra, &rr)]);
-    #[allow(unused_mut)]
-    let mut extra_vals = both.pop().expect("extra columns");
-    let vals = both.pop().expect("source columns");
-    tr.send(&vals);
-    #[cfg(test)]
-    JOINT_HOOK.with(|h| {
-        if let Some(f) = h.borrow_mut().as_mut() {
-            f(gamma_c, &rr, extra, &mut extra_vals)
-        }
-    });
-    tr.send(&extra_vals);
-    let mut kappas = Vec::new();
-    for (lw, g) in joint_kappa_grinds(map, &cols, extra) {
-        tr.grind(g);
-        kappas.push((lw, tr.challenges(lw)));
-    }
-    let claims = joint_claims(&kappas, map, &cols, &vals, &rr);
-    Ok(JointOut { claims, point: rr, cols, vals, extra_vals, kappas, gamma: gamma_c.to_vec(), companion: result })
-}
-
-/// Verify [`prove_broadcast_joint`]: `companion_claim(γ)` is the companion's claim; the joint
-/// rounds check the sum, and the companion's final claim is fin minus the stage's final value
-/// (`JointOut::companion`). That value is unchecked here: the caller must prove it (the M Router:
-/// `tree::verify_weighted` on its weighted address claim), which is also the only check of the
-/// stage's final identity (security delta, Lemma "DL-B with the M Router").
-#[allow(clippy::too_many_arguments)]
-pub fn verify_broadcast_joint<V: VerifierTr>(
-    tr: &mut V,
-    c: &Circuit,
-    map: &ColumnMap,
-    segs: &[Segment],
-    claims: &[Claim],
-    extra: &[usize],
-    extra_gamma: usize,
-    companion_claim: impl FnOnce(&[K]) -> Result<K>,
-) -> Result<JointOut<K>> {
-    let blocks = broadcast_blocks(c, segs);
-    tr.check_grind(0)?;
-    let all = tr.challenges(claims.len() + extra_gamma);
-    let (gamma, gamma_c) = all.split_at(claims.len());
-    let (groups, claim0) = merge(claims, &blocks, gamma)?;
-    let n = groups[0].r.len();
-    let claim_c = companion_claim(gamma_c)?;
-    let (rr, fin) = verify_rounds(tr, claim0 + claim_c, n, 3, G_ROUND)?;
-    let cols = source_columns(&blocks, c, map, false);
-    let vals = tr.recv(cols.len())?;
-    let extra_vals = tr.recv(extra.len())?;
-    let e_c = fin + stage_final(&blocks, &groups, c, &cols, &vals, &rr);
-    let mut kappas = Vec::new();
-    for (lw, g) in joint_kappa_grinds(map, &cols, extra) {
-        tr.check_grind(g)?;
-        kappas.push((lw, tr.challenges(lw)));
-    }
-    let claims = joint_claims(&kappas, map, &cols, &vals, &rr);
-    Ok(JointOut { claims, point: rr, cols, vals, extra_vals, kappas, gamma: gamma_c.to_vec(), companion: e_c })
-}
-
 /// The broadcast stage's final value at r' from the sent source values (the verifier's identity).
 fn stage_final(blocks: &[Block], groups: &[Group], c: &Circuit, cols: &[usize], vals: &[K], rr: &[K]) -> K {
     let zeta = |z: usize| -> K {
@@ -1530,27 +754,22 @@ fn stage_final(blocks: &[Block], groups: &[Group], c: &Circuit, cols: &[usize], 
     expect
 }
 
-
-/// The prover's kappa site for one block width (after all source values are sent).
-fn tr_kappa_p<'a, P: ProverTr>(tr: &'a mut P, grinds: &'a [(usize, u32)]) -> impl FnMut(usize) -> Vec<K> + 'a {
-    move |lw| {
-        let g = grinds.iter().find(|x| x.0 == lw).expect("kappa width").1;
-        tr.grind(g);
-        tr.challenges(lw)
-    }
+/// One challenge vector per distinct block width, drawn after all source values.
+fn draw_kappas<P: ProverTr>(tr: &mut P, grinds: Vec<(usize, u32)>) -> Vec<(usize, Vec<K>)> {
+    grinds.into_iter().map(|(lw, bits)| {
+        tr.grind(bits);
+        (lw, tr.challenges(lw))
+    }).collect()
 }
 
-fn finish_claims(mut kappa_raw: impl FnMut(usize) -> Vec<K>, map: &ColumnMap, cols: &[usize], vals: &[K], rr: &[K], compress: bool) -> Vec<Claim> {
-    // One kappa per distinct block width, shared by all virtual source blocks of that width.
-    let mut cache: Vec<(usize, Vec<K>)> = Vec::new();
-    let mut kappa = |lw: usize| -> Vec<K> {
-        if let Some((_, k)) = cache.iter().find(|(w, _)| *w == lw) {
-            return k.clone();
-        }
-        let k = kappa_raw(lw);
-        cache.push((lw, k.clone()));
-        k
-    };
+fn read_kappas<V: VerifierTr>(tr: &mut V, grinds: Vec<(usize, u32)>) -> Result<Vec<(usize, Vec<K>)>> {
+    grinds.into_iter().map(|(lw, bits)| {
+        tr.check_grind(bits)?;
+        Ok((lw, tr.challenges(lw)))
+    }).collect()
+}
+
+fn finish_claims(kappas: &[(usize, Vec<K>)], map: &ColumnMap, cols: &[usize], vals: &[K], rr: &[K], compress: bool) -> Vec<Claim> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < cols.len() {
@@ -1559,10 +778,10 @@ fn finish_claims(mut kappa_raw: impl FnMut(usize) -> Vec<K>, map: &ColumnMap, co
             (poly, off, lw) if matches!(poly, Poly::Virtual(_)) || compress => {
                 debug_assert_eq!(off, 0);
                 let w = 1usize << lw;
-                let kap = kappa(lw);
-                let e = eq_table(&kap);
+                let (_, kap) = kappas.iter().find(|(width, _)| *width == lw).expect("kappa width");
+                let e = eq_table(kap);
                 let value = (0..w).fold(zero(), |a, k| a + e[k] * vals[i + k]);
-                let mut point = kap;
+                let mut point = kap.clone();
                 point.extend_from_slice(rr);
                 out.push(Claim { poly, point, value });
                 i += w;
@@ -1600,401 +819,27 @@ pub fn verify_broadcast_on<V: VerifierTr>(
     claims: &[Claim],
     compress: bool,
 ) -> Result<StageOut> {
-    let blocks = blocks.to_vec();
     tr.check_grind(0)?;
     let gamma = tr.challenges(claims.len());
-    let (groups, claim0) = merge(claims, &blocks, &gamma)?;
+    let (groups, claim0) = merge(claims, blocks, &gamma)?;
     let n = groups[0].r.len();
     let (rr, fin) = verify_rounds(tr, claim0, n, 3, G_ROUND)?;
-    let cols = source_columns(&blocks, c, map, compress);
+    let cols = source_columns(blocks, c, map, compress);
     let vals = tr.recv(cols.len())?;
-    if fin != stage_final(&blocks, &groups, c, &cols, &vals, &rr) {
+    if fin != stage_final(blocks, &groups, c, &cols, &vals, &rr) {
         return Err(Error::Reject("definition layer final check"));
     }
-    let grinds = kappa_grinds(map, &cols, compress);
-    let mut out = Vec::new();
-    let mut cache: Vec<(usize, Vec<K>)> = Vec::new();
-    let mut i = 0;
-    while i < cols.len() {
-        let z = cols[i];
-        match map.locate(z).expect("owner") {
-            (poly, _off, lw) if matches!(poly, Poly::Virtual(_)) || compress => {
-                let w = 1usize << lw;
-                let kap = match cache.iter().find(|(x, _)| *x == lw) {
-                    Some((_, k)) => k.clone(),
-                    None => {
-                        tr.check_grind(grinds.iter().find(|x| x.0 == lw).expect("kappa width").1)?;
-                        let k = tr.challenges(lw);
-                        cache.push((lw, k.clone()));
-                        k
-                    }
-                };
-                let e = eq_table(&kap);
-                let value = (0..w).fold(zero(), |a, k| a + e[k] * vals[i + k]);
-                let mut point = kap;
-                point.extend_from_slice(&rr);
-                out.push(Claim { poly, point, value });
-                i += w;
-            }
-            _ => {
-                out.push(map.column_claim(z, &rr, vals[i]));
-                i += 1;
-            }
-        }
-    }
+    let grinds = kappa_grinds(map, &cols, compress, &[]);
+    let kappas = read_kappas(tr, grinds)?;
+    let out = finish_claims(&kappas, map, &cols, &vals, &rr, compress);
     Ok(StageOut { claims: out })
 }
 
-// ---------------------------------------------------------------------------------------------
-// Bitwise layer (and = xa AND b): bit variables first, then cycles.
-// ---------------------------------------------------------------------------------------------
-
-/// Per-cycle 64-bit words of the given single columns (bit k = column k), of two column lists.
-/// The x and y words (bit k = column k of the side) of the cycles outside the tail chunks `tail`
-/// (the tail's entries are not written).
-fn words_of(planes: &Planes, x: &[usize], y: &[usize], tail: &std::ops::Range<usize>) -> (Vec<u64>, Vec<u64>) {
-    let t = planes.words * 64;
-    let (mut xo, mut yo): (Vec<u64>, Vec<u64>) = (crate::pool::take(t), crate::pool::take(t));
-    let (mut xi, mut yi) = (x.to_vec(), y.to_vec());
-    // One reader for both sides: a chunk is read (or rebuilt) once.
-    let rd = planes.reader(&mut [&mut xi, &mut yi]);
-    xo.par_chunks_mut(64).zip(yo.par_chunks_mut(64)).enumerate().filter(|(w, _)| !tail.contains(w)).for_each_init(|| rd.buf(), |buf, (w, (xc, yc))| {
-        let cw = rd.chunk(w, buf);
-        for (idx, out) in [(&xi, xc), (&yi, yc)] {
-            let mut m = [0u64; 64];
-            for (k, &z) in idx.iter().enumerate() {
-                m[k] = cw[z];
-            }
-            crate::witness::transpose64(&mut m);
-            out.copy_from_slice(&m);
-        }
-    });
-    (xo, yo)
-}
-
-/// The x and y words of cycle 64 w (chunk w's first cycle).
-fn words_at(planes: &Planes, x: &[usize], y: &[usize], w: usize) -> [u64; 2] {
-    let mut buf = planes.buf();
-    let cw = planes.chunk_into(w, &mut buf);
-    let word = |cols: &[usize]| cols.iter().enumerate().fold(0u64, |a, (k, &z)| a | (cw[z] & 1) << k);
-    [word(x), word(y)]
-}
-
-/// Compact the even bits of a 64-bit word into the low 32 bits.
-#[inline]
-fn even_bits(mut x: u64) -> u64 {
-    x &= 0x5555_5555_5555_5555;
-    x = (x | (x >> 1)) & 0x3333_3333_3333_3333;
-    x = (x | (x >> 2)) & 0x0F0F_0F0F_0F0F_0F0F;
-    x = (x | (x >> 4)) & 0x00FF_00FF_00FF_00FF;
-    x = (x | (x >> 8)) & 0x0000_FFFF_0000_FFFF;
-    (x | (x >> 16)) & 0x0000_0000_FFFF_FFFF
-}
-
-/// Subset sums of `w` over the bits of an index (table[m] = sum_{b in m} w[b]).
-fn subset_sums(w: &[K]) -> Vec<K> {
-    let mut t = vec![zero(); 1 << w.len()];
-    for (b, &x) in w.iter().enumerate() {
-        let step = 1usize << b;
-        for m in 0..step {
-            t[m + step] = t[m] + x;
-        }
-    }
-    t
-}
-
-/// One bit round j of the bitwise layer, per cycle: with g = 2^j bits per position, positions
-/// 2q and 2q+1 form the pair of the round variable and
-///   q0 = sum_q eq_rest[q] X(2q) Y(2q),   q_inf = sum_q eq_rest[q] (X(2q) + X(2q+1)) (Y(2q) + Y(2q+1)),
-/// X(p) = sum_{b<g} e[b] x_{gp+b} (e = eq over the bound bit variables). X(2q) + X(2q+1) is X of
-/// the XOR of the two positions, so both parts use the same kernel on (x, y) and (x ^ x >> g, ...).
-///
-/// Every kernel reads 16-bit tables (2^16 entries, 1 MiB, L2-resident): half the lookups of byte
-/// tables, which wins on the M4 although byte tables stay in L1.
-enum BitRound {
-    /// g = 1: q0 = sum eq_rest[q] x_{2q} y_{2q}, one weighted sum of the compacted AND.
-    Bits(Vec<Tab16>),
-    /// 2g <= 8: each position's (x field, y field) is one 2g-bit index; one lookup per 16 bits of
-    /// the interleaved word gives sum eq_rest X Y for their pairs.
-    Packed { tabs: Vec<Tab16>, mask: u64, g: u32 },
-    /// g = 8: eq_rest[q] X(2q) Y(2q) from one table per q, indexed by the x and y bytes (no
-    /// products).
-    Bytes { tabs: Vec<Vec<K>> },
-    /// g >= 16: X(2q) and eq_rest[q] Y(2q) per 16-bit chunk of a field (x[c], and y[q][c] scaled
-    /// by eq_rest[q]), one product per pair.
-    Product { x: Vec<Tab16>, y: Vec<Vec<Tab16>>, g: usize },
-}
-
-/// A table over 16-bit indices, t[m] = f (a[m & 0xff] + b[m >> 8]) for byte tables a, b: one
-/// lookup in a 1 MiB table, or on x86-64 two in the scaled byte tables (8 KiB, L1 resident; the
-/// big tables miss Zen 5's 1 MiB L2, the M4's shared L2 holds them).
-struct Tab16 {
-    #[cfg(not(target_arch = "x86_64"))]
-    t: Vec<K>,
-    #[cfg(target_arch = "x86_64")]
-    ab: Box<[[K; 256]; 2]>,
-}
-
-impl Tab16 {
-    /// t[m] = a[m & 0xff] + b[m >> 8] for m < 2^16, scaled by f.
-    #[cfg(not(target_arch = "x86_64"))]
-    fn new(a: &[K], b: &[K], f: K) -> Self {
-        Tab16 { t: (0..1usize << 16).into_par_iter().map(|m| f * (a[m & 0xff] + b[m >> 8])).collect() }
-    }
-
-    #[cfg(target_arch = "x86_64")]
-    fn new(a: &[K], b: &[K], f: K) -> Self {
-        Tab16 { ab: Box::new([std::array::from_fn(|m| f * a[m]), std::array::from_fn(|m| f * b[m])]) }
-    }
-
-    #[inline(always)]
-    fn at(&self, m: usize) -> V {
-        #[cfg(not(target_arch = "x86_64"))]
-        return V::at(&self.t, m);
-        #[cfg(target_arch = "x86_64")]
-        V::at(&self.ab[0], m & 0xff).add(V::at(&self.ab[1], m >> 8))
-    }
-}
-
-/// The 16-bit tables of byte tables: t[c][m] = bytes[2c][m & 0xff] + bytes[2c + 1][m >> 8].
-fn tables16(bytes: &ByteTables) -> Vec<Tab16> {
-    let z = [zero(); 256];
-    (0..bytes.tables.len().div_ceil(2)).map(|c| Tab16::new(&bytes.tables[2 * c], bytes.tables.get(2 * c + 1).unwrap_or(&z), one())).collect()
-}
-
-/// sum_c t[c][16-bit chunk c of w].
-#[inline]
-fn sum16(t: &[Tab16], w: u64) -> K {
-    if w == 0 {
-        return zero();
-    }
-    t.iter().enumerate().fold(V::zero(), |a, (c, tc)| a.add(tc.at(((w >> (16 * c)) & 0xffff) as usize))).get()
-}
-
-impl BitRound {
-    fn new(j: usize, e: &[K], eq_rest: &[K]) -> Self {
-        let g = 1usize << j;
-        if g == 1 {
-            return BitRound::Bits(tables16(&ByteTables::new(eq_rest)));
-        }
-        if 2 * g <= 8 {
-            let fe = subset_sums(e);
-            let per = 8 / (2 * g);
-            let fm = (1usize << g) - 1;
-            let tables = (0..8)
-                .map(|k| {
-                    let mut t = [zero(); 256];
-                    for (byte, o) in t.iter_mut().enumerate() {
-                        for s in 0..per {
-                            let f = byte >> (2 * g * s);
-                            *o += eq_rest[k * per + s] * fe[f & fm] * fe[(f >> g) & fm];
-                        }
-                    }
-                    t
-                })
-                .collect();
-            let mask = match g {
-                2 => 0x3333_3333_3333_3333,
-                _ => 0x0F0F_0F0F_0F0F_0F0F,
-            };
-            return BitRound::Packed { tabs: tables16(&ByteTables { tables }), mask, g: g as u32 };
-        }
-        let tx: Vec<Vec<K>> = (0..g / 8).map(|c| subset_sums(&e[8 * c..8 * c + 8])).collect();
-        if g == 8 {
-            let t = &tx[0];
-            let tabs = (0..4).map(|q| (0..1usize << 16).into_par_iter().map(|m| eq_rest[q] * (t[m & 0xff] * t[m >> 8])).collect()).collect();
-            return BitRound::Bytes { tabs };
-        }
-        let x: Vec<Tab16> = (0..g / 16).map(|c| Tab16::new(&tx[2 * c], &tx[2 * c + 1], one())).collect();
-        let y = (0..32 / g).map(|q| (0..g / 16).map(|c| Tab16::new(&tx[2 * c], &tx[2 * c + 1], eq_rest[q])).collect()).collect();
-        BitRound::Product { x, y, g }
-    }
-
-    /// (q0, q_inf) contributions of one cycle.
-    #[inline]
-    fn eval(&self, x: u64, y: u64) -> (K, K) {
-        match self {
-            BitRound::Bits(tabs) => (sum16(tabs, even_bits(x & y)), sum16(tabs, even_bits((x ^ (x >> 1)) & (y ^ (y >> 1))))),
-            BitRound::Packed { tabs, mask, g } => {
-                let w = |x: u64, y: u64| (x & mask) | ((y & mask) << g);
-                (sum16(tabs, w(x, y)), sum16(tabs, w(x ^ (x >> g), y ^ (y >> g))))
-            }
-            BitRound::Bytes { tabs } => {
-                let (xi, yi) = (x ^ (x >> 8), y ^ (y >> 8));
-                let (mut s0, mut si) = (zero(), zero());
-                for (q, t) in tabs.iter().enumerate() {
-                    let at = |a: u64, b: u64| t[((a >> (16 * q)) & 0xff | ((b >> (16 * q)) & 0xff) << 8) as usize];
-                    s0 += at(x, y);
-                    si += at(xi, yi);
-                }
-                (s0, si)
-            }
-            BitRound::Product { x: tx, y: ty, g } => {
-                // Lookups summed in vector registers, products added unreduced (one reduction each).
-                let (xi, yi) = (x ^ (x >> g), y ^ (y >> g));
-                let (mut s0, mut si) = (Wide::zero(), Wide::zero());
-                for (q, tq) in ty.iter().enumerate() {
-                    let sh = 2 * q * g;
-                    let side = |w: u64, t: &[Tab16]| t.iter().enumerate().fold(V::zero(), |a, (c, tc)| a.add(tc.at(((w >> (sh + 16 * c)) & 0xffff) as usize)));
-                    s0.madd2(side(x, tx), side(y, tq));
-                    si.madd2(side(xi, tx), side(yi, tq));
-                }
-                (s0.get(), si.get())
-            }
-        }
-    }
-}
-
-pub fn prove_bitwise<P: ProverTr>(tr: &mut P, c: &Circuit, planes: &Planes, seg: Segment, claim: &Claim) -> Result<StageOut> {
-    let _sp = crate::timing::span("dl.bitwise");
-    let b = bitwise_prefix(tr, c, planes, seg, claim)?;
-    let (rr, vals) = bitwise_cycles(tr, &b)?;
-    tr.send(&vals);
-    Ok(b.out(&rr, vals))
-}
-
-/// The bitwise layer after its lw bit rounds: the words, the running claim and eq prefix, and the bound bit
-/// challenges; its n cycle rounds ([`bitwise_cycles`]) are the rest of the sumcheck.
-pub(crate) struct BitwiseRun {
-    x_seg: Segment,
-    y_seg: Segment,
-    r: Vec<K>,
-    xw: Vec<u64>,
-    yw: Vec<u64>,
-    tail: Option<[u64; 2]>,
-    cycles: std::ops::Range<usize>,
-    cl: K,
-    pi: K,
-    pre: Vec<K>,
-}
-
-impl BitwiseRun {
-    /// The claims on x and y at (bit challenges ‖ cycle point `rr`) with the values `vals`.
-    pub(crate) fn out(self, rr: &[K], vals: [K; 2]) -> StageOut {
-        let mut p1 = self.pre.clone();
-        p1.extend_from_slice(rr);
-        crate::pool::give(self.xw);
-        crate::pool::give(self.yw);
-        StageOut { claims: vec![Claim { poly: Poly::Virtual(self.x_seg), point: p1.clone(), value: vals[0] }, Claim { poly: Poly::Virtual(self.y_seg), point: p1, value: vals[1] }] }
-    }
-}
-
-/// The bit rounds of the bitwise layer (lw rounds, degree 3): the sumcheck of [`prove_bitwise`] up to its cycle rounds.
-pub(crate) fn bitwise_prefix<P: ProverTr + ?Sized>(tr: &mut P, c: &Circuit, planes: &Planes, seg: Segment, claim: &Claim) -> Result<BitwiseRun> {
-    let Layer::Bitwise(bw) = layer(c, seg) else { panic!("not bitwise") };
-    let lw = bw.lw;
-    assert_eq!(lw, 6, "bitwise layer over 64-bit words");
-    if claim.poly != Poly::Virtual(seg) || claim.point.len() < lw {
-        return Err(Error::Reject("bitwise claim shape"));
-    }
-    let (rho, r) = claim.point.split_at(lw);
-    let n = r.len();
-    // Padding-aware: the words of the cycles outside the planes' constant tail are built, the tail's
-    // cycles read its one word pair (`word`), and every pass weighs the tail by its eq mass.
-    let chunks = planes.tail_chunks();
-    let (xw, yw) = words_of(planes, &bw.x, &bw.y, &chunks);
-    let tail = (!chunks.is_empty()).then(|| words_at(planes, &bw.x, &bw.y, chunks.start));
-    let cycles = 64 * chunks.start..64 * chunks.end;
-    let word = |v: &[u64], side: usize, u: usize| if cycles.contains(&u) { tail.map_or(0, |t| t[side]) } else { v[u] };
-    let mut cl = claim.value;
-    let mut pi = one();
-    let mut pre: Vec<K> = Vec::new();
-    let spb = crate::timing::span("dl.bitwise.bits");
-    for j in 0..lw {
-        let round = BitRound::new(j, &eq_table(&pre), &eq_table(&rho[j + 1..]));
-        let tv = tail.map_or(Vec::new(), |t| {
-            let (a, b) = round.eval(t[0], t[1]);
-            vec![a, b]
-        });
-        let pt = tail.map(|_| crate::sumcheck::PassTail { pairs: cycles.clone(), vals: &tv });
-        let (q, _) = crate::sumcheck::eq_pass_tail(&[r], 2, 1 << n, &mut [], 0, pt, |u0, _, out| {
-            for (k, o) in out.chunks_exact_mut(2).enumerate() {
-                let (a, b) = round.eval(word(&xw, 0, u0 + k), word(&yw, 1, u0 + k));
-                o[0] = a;
-                o[1] = b;
-            }
-        });
-        let s = gruen_coeffs(cl, pi, rho[j], q[0], &[q[1]])?;
-        let ch = prove_round(tr, &s, G_ROUND);
-        cl = poly_eval(&s, ch);
-        pi *= eq1(rho[j], ch);
-        pre.push(ch);
-    }
-    drop(spb);
-    Ok(BitwiseRun { x_seg: bw.x_seg, y_seg: bw.y_seg, r: r.to_vec(), xw, yw, tail, cycles, cl, pi, pre })
-}
-
-/// The n cycle rounds of the bitwise layer on `tr` (degree 3), from [`bitwise_prefix`]; returns the cycle point and
-/// the values of x and y there (not sent).
-pub(crate) fn bitwise_cycles<P: ProverTr + ?Sized>(tr: &mut P, b: &BitwiseRun) -> Result<(Vec<K>, [K; 2])> {
-    let (r, xw, yw, tail, cycles, cl, pi, pre) = (&b.r[..], &b.xw, &b.yw, b.tail, b.cycles.clone(), b.cl, b.pi, &b.pre);
-    let n = r.len();
-    let word = |v: &[u64], side: usize, u: usize| if cycles.contains(&u) { tail.map_or(0, |t| t[side]) } else { v[u] };
-    let _spc = crate::timing::span("dl.bitwise.cyc");
-    // Cycle rounds on x(rho'', u) y(rho'', u), with x(rho'', u) a weighted sum of the word's bits:
-    // round 0 streamed from the words, then tables produced already bound to its challenge.
-    let bt = tables16(&ByteTables::new(&eq_table(pre)));
-    let tv = tail.map_or(Vec::new(), |t| vec![sum16(&bt, t[0]) * sum16(&bt, t[1]), zero()]);
-    let pt = tail.map(|_| crate::sumcheck::PassTail { pairs: cycles.start / 2..cycles.end / 2, vals: &tv });
-    let (q, _) = crate::sumcheck::eq_pass_tail(&[&r[1..]], 2, 1 << (n - 1), &mut [], 0, pt, |j0, _, out| {
-        for (k, o) in out.chunks_exact_mut(2).enumerate() {
-            let u = 2 * (j0 + k);
-            let (x0, y0, x1, y1) = (word(xw, 0, u), word(yw, 1, u), word(xw, 0, u + 1), word(yw, 1, u + 1));
-            let (xs, ys) = (sum16(&bt, x0), sum16(&bt, y0));
-            let (xd, yd) = (sum16(&bt, x0 ^ x1), sum16(&bt, y0 ^ y1));
-            o[0] = xs * ys;
-            o[1] = xd * yd;
-        }
-    });
-    let s = gruen_coeffs(cl, pi, r[0], q[0], &[q[1]])?;
-    let r0 = prove_round(tr, &s, G_ROUND);
-    let inst = crate::sumcheck::ProductInst { tau: r.to_vec(), coef: one(), claim: poly_eval(&s, r0), pi: pi * eq1(r[0], r0), prods: vec![(0, 1)], lin: vec![] };
-    let rows = |p0: usize, rows: &mut [u128]| {
-        for (k, row) in rows.chunks_exact_mut(2).enumerate() {
-            let u = 2 * (p0 + k);
-            for (side, (o, w)) in row.iter_mut().zip([xw, yw]).enumerate() {
-                let (w0, w1) = (word(w, side, u), word(w, side, u + 1));
-                *o = (sum16(&bt, w0) + r0 * sum16(&bt, w0 ^ w1)).to_raw();
-            }
-        }
-    };
-    let mut rr = vec![r0];
-    // Positions are cycle pairs bound at r0 (32 per tail chunk); `produce_bound_live` gives `produce` +
-    // `prove_rounds`' bytes (n - 1 >= 2) without the tail's positions.
-    let mut batch = if n >= 3 {
-        let (b, r1) = crate::sumcheck::ProductBatch::produce_bound_live(2, n - 1, vec![inst], 1, (Vec::new(), Vec::new()), rows, tr, G_ROUND, cycles.start / 2..cycles.end / 2)?;
-        rr.push(r1);
-        b
-    } else {
-        crate::sumcheck::ProductBatch::produce(2, n - 1, vec![inst], 1, (Vec::new(), Vec::new()), rows)
-    };
-    rr.extend(batch.prove_rounds(tr, G_ROUND)?);
-    let f = batch.finals();
-    Ok((rr, [f[0], f[1]]))
-}
-
-pub fn verify_bitwise<V: VerifierTr>(tr: &mut V, c: &Circuit, seg: Segment, claim: &Claim) -> Result<StageOut> {
-    let Layer::Bitwise(bw) = layer(c, seg) else { panic!("not bitwise") };
-    let lw = bw.lw;
-    if claim.poly != Poly::Virtual(seg) || claim.point.len() < lw {
-        return Err(Error::Reject("bitwise claim shape"));
-    }
-    let n = claim.point.len() - lw;
-    let (pt, fin) = verify_rounds(tr, claim.value, lw + n, 3, G_ROUND)?;
-    let v = tr.recv(2)?;
-    if fin != eq_eval(&claim.point, &pt) * v[0] * v[1] {
-        return Err(Error::Reject("bitwise layer final check"));
-    }
-    Ok(StageOut {
-        claims: vec![Claim { poly: Poly::Virtual(bw.x_seg), point: pt.clone(), value: v[0] }, Claim { poly: Poly::Virtual(bw.y_seg), point: pt, value: v[1] }],
-    })
-}
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// [`batch_depth`]'s automatic choice at the [`DEEP_TABLE_BYTES`] threshold (no override on this thread or in the
-    /// environment): a 5 GiB table (width 40 at 2^23 positions) is stored at depth 1, a 10 GiB one (width 80) one
+    /// [`batch_depth`]'s automatic choice at the [`DEEP_TABLE_BYTES`] threshold (without an environment override): a 5 GiB table (width 40 at 2^23 positions) is stored at depth 1, a 10 GiB one (width 80) one
     /// challenge deeper at 5 GiB, and the depth stops at [`DEEP_MAX`] (width 32 at m = 29: 16 GiB stored).
     #[test]
     fn batch_depth_follows_the_table_threshold() {

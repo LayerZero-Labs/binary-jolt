@@ -6,23 +6,15 @@ members = [
   "crates/jolt-poly",
   "crates/jolt-riscv",
   "crates/jolt-transcript",
-  "crates/jolt-utils",
   "crates/jolt-algebra",
   "crates/jolt-field",
   "tracer",
   "common",
   "jolt-platform",
   "jolt-inlines/sdk",
-  "jolt-inlines/fixtures",
   "jolt-inlines/sha2",
   "jolt-inlines/keccak256",
   "jolt-inlines/blake2",
-  "jolt-inlines/blake3",
-  "jolt-inlines/bigint",
-  "jolt-inlines/secp256k1",
-  "jolt-inlines/grumpkin",
-  "jolt-inlines/p256",
-  "jolt-inlines/ntt",
 ]
 # third-party/jolt is the Jolt pin as a git submodule (tools/jolt-examples/generate.sh); it is never built here.
 exclude = ["jolt-eval/fuzz", "third-party/jolt"]
@@ -130,14 +122,10 @@ unused_results = "warn"
 [workspace.dependencies]
 # Cryptography and Math
 ark-bn254 = { git = "https://github.com/a16z/arkworks-algebra", branch = "dev/twist-shout", default-features = false }
-ark-grumpkin = { git = "https://github.com/a16z/arkworks-algebra", branch = "dev/twist-shout", default-features = false }
-ark-ec = { git = "https://github.com/a16z/arkworks-algebra", branch = "dev/twist-shout", default-features = false }
 ark-ff = { git = "https://github.com/a16z/arkworks-algebra", branch = "dev/twist-shout", default-features = false }
 ark-serialize = { git = "https://github.com/a16z/arkworks-algebra", branch = "dev/twist-shout", default-features = false, features = [
   "derive",
 ] }
-ark-secp256k1 = { git = "https://github.com/a16z/arkworks-algebra", branch = "dev/twist-shout", default-features = false }
-ark-secp256r1 = { git = "https://github.com/a16z/arkworks-algebra", branch = "dev/twist-shout", default-features = false }
 sha2 = "0.11"
 sha3 = "=0.12.0"
 shake = { version = "=0.1.0", default-features = false }
@@ -177,7 +165,6 @@ postcard = { version = "1.0.8", default-features = false, features = [
 bytemuck = "1.23.2"
 
 # Numeric
-num-integer = { version = "0.1.45", default-features = false }
 num-bigint = { version = "0.4.6", default-features = false }
 num-traits = { version = "0.2.19", default-features = false }
 
@@ -218,17 +205,11 @@ common = { path = "./common", default-features = false }
 tracer = { path = "./tracer", default-features = false }
 jolt-algebra = { path = "./crates/jolt-algebra", default-features = false }
 jolt-field = { path = "./crates/jolt-field" }
-jolt-utils = { path = "./crates/jolt-utils" }
+jolt-utils = { git = "https://github.com/a16z/jolt", rev = "92688c2d4618a84e2012cc72c1c46fc2bb1b587b" }
 jolt-riscv = { path = "./crates/jolt-riscv", default-features = false }
 jolt-program = { path = "./crates/jolt-program", default-features = false }
 jolt-platform = { path = "./jolt-platform", default-features = false }
 jolt-inlines-sdk = { path = "./jolt-inlines/sdk", default-features = false }
 jolt-inlines-sha2 = { path = "./jolt-inlines/sha2", default-features = false }
-jolt-inlines-ntt = { path = "./jolt-inlines/ntt", default-features = false }
 jolt-inlines-keccak256 = { path = "./jolt-inlines/keccak256", default-features = false }
 jolt-inlines-blake2 = { path = "./jolt-inlines/blake2", default-features = false }
-jolt-inlines-blake3 = { path = "./jolt-inlines/blake3", default-features = false }
-jolt-inlines-bigint = { path = "./jolt-inlines/bigint", default-features = false }
-jolt-inlines-secp256k1 = { path = "./jolt-inlines/secp256k1", default-features = false }
-jolt-inlines-grumpkin = { path = "./jolt-inlines/grumpkin", default-features = false }
-jolt-inlines-p256 = { path = "./jolt-inlines/p256", default-features = false }

@@ -45,9 +45,9 @@ R1_RANGE = range(12, 21)            # bitz::Profile::R1_RANGE: the r1 a BitZ par
 FULL = rv64m.FULL
 MUL, MULHU = rv64m.OPS.index("MUL"), rv64m.OPS.index("MULHU")   # mop bits
 PT_BITS = 32                        # design C: committed bits per pair-table slot (P.T, columns.rs)
-G_PAIR_BETA = 1                     # mstages::G_PAIR_BETA: beta's run holds DL-M1's gamma (loss 2)
-G_PAIR_POST = 2                     # mstages::pair_bitz_params: post-GKR rounds carry loss 2 + 1
-G_MERGE = 1                         # mstages::G_MERGE: the single table's row-merge rounds (degree 2)
+G_PAIR_BETA = 1                     # mtable::product::G_PAIR_BETA: beta's run holds DL-M1's gamma (loss 2)
+G_PAIR_POST = 2                     # mtable::product::pair_bitz_params: post-GKR rounds carry loss 2 + 1
+G_MERGE = 1                         # mtable::row_merge::G_MERGE: the single table's row-merge rounds (degree 2)
 MAT_LOG = 21                        # bitz::gkr::MAT_LOG (layer 0's round order)
 
 
@@ -135,7 +135,7 @@ class Ledger(rv64m.Ledger):
 
 def single_shape(l, r1=BITZ_R1):
     """Design C (M16.2): the single table's BitZ shape with a pair table, t = min(bitz_t(l + 8, r1), max(8, l)),
-    s = l + 8 - t (mstages::single_bitz_params; BitZ: min(r1, max(8, l)))."""
+    s = l + 8 - t (mtable::product::single_bitz_params; BitZ: min(r1, max(8, l)))."""
     t = min(bitz_t(l + 8, r1), max(8, l))
     return t, l + 8 - t
 

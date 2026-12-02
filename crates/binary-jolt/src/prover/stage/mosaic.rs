@@ -21,10 +21,10 @@ use crate::prover::types::{Pool, PublicJ, SlotClaim, SlotPoly, WitnessJ};
 use crate::prover::{ProverJ, Side, VerifierJ};
 
 /// One bit claim per slot of the layout, in layout order. G is `wit.slots.words` ([`prove_with_g`] when the caller
-/// moved it out: `Parts::take_g`, `e2e::prove_owned`).
+/// moved it out: `ProverInputs::take_g`, `e2e::prove_owned`).
 pub fn prove<P: ProverJ>(tr: &mut P, pub_: &PublicJ, wit: &WitnessJ, pool: Pool) -> Result<Vec<BitClaim>> {
     if wit.slots.words.is_empty() {
-        return Err(Error::Witness("G was moved out of the witness (Parts::take_g): Mosaic takes it as an argument"));
+        return Err(Error::Witness("G was moved out of the witness (ProverInputs::take_g): Mosaic takes it as an argument"));
     }
     prove_with_g(tr, pub_, wit, &wit.slots.words, pool)
 }
@@ -173,7 +173,8 @@ mod tests {
     use crate::pcs::{Layout, Lifetime, Role, SlotSpec};
     use crate::protocol::{zero, Poly, TestRng};
     use crate::prover::slots::SlotLayout;
-    use crate::prover::testkit::{prove_verify, rng, verify_narg, Parts};
+    use crate::prover::testkit::{prove_verify, rng, verify_narg};
+    use crate::prover::inputs::ProverInputs;
     use crate::prover::types::{tag, Claims, SlotClaims};
 
     fn random_words(len: usize, seed: u64) -> Vec<u128> {
@@ -187,8 +188,8 @@ mod tests {
 
     /// A RV64IMAC fixture's parts, with a small Jolt G (n = 10, 2^11 carriers) of random bits and, when `trusted`, a
     /// trusted-advice slot of 64 bytes (n_T = 9 on 2^2 carriers, a synthetic committed size: the stage reads sizes from the layout).
-    fn parts(trusted: bool) -> Parts {
-        let mut p = Parts::stage_fixture(crate::pcs::N_MIN);
+    fn parts(trusted: bool) -> ProverInputs {
+        let mut p = ProverInputs::stage_fixture(crate::pcs::N_MIN);
         let g = GLayout::new(10, NO_TABLE, NO_TABLE, None, None);
         let trace = spec(TRACE, Role::Trace, Lifetime::Proof, g.n_g as u32 - 7);
         let slots = if trusted { vec![spec(TRUSTED, Role::TrustedAdvice, Lifetime::Trusted, 2), trace] } else { vec![trace] };
@@ -199,7 +200,7 @@ mod tests {
     }
 
     /// True claims: three on G's components, and (with trusted advice) J7.3's two on T, in production order.
-    fn pool(p: &Parts, seed: u64) -> Pool {
+    fn pool(p: &ProverInputs, seed: u64) -> Pool {
         let mut r = rng(seed);
         let g = &p.slots.g;
         let gclaim = |comp: Component, r: &mut TestRng| {
@@ -235,7 +236,7 @@ mod tests {
     }
 
     /// Prog committed from a small table and an image (J4b2's `ProgramSlot`, w_f = 8), and the parts with its slot.
-    fn program_parts(n_p_in_layout: impl Fn(u32) -> u32) -> (Parts, crate::prover::program_slot::ProgramSlot) {
+    fn program_parts(n_p_in_layout: impl Fn(u32) -> u32) -> (ProverInputs, crate::prover::program_slot::ProgramSlot) {
         use crate::prover::program_slot::{ProgramPublic, ProgramSlot};
         let mut r = TestRng(97);
         let public = ProgramPublic::committed(100, 64, 11, 8).unwrap();
@@ -271,7 +272,7 @@ mod tests {
             })
             .collect();
         assert!(claims.len() >= 2, "Prog has several components");
-        let with = |q: &Parts, list: Vec<SlotClaim>| {
+        let with = |q: &ProverInputs, list: Vec<SlotClaim>| {
             let (c, mut s) = pool(q, 7).into_mosaic().unwrap();
             s.program = list;
             rebuild(c, s)
@@ -303,7 +304,7 @@ mod tests {
     }
 
     /// The honest NARG of the program-slot parts with these claims.
-    fn narg_of(q: &Parts, claims: &[SlotClaim]) -> Vec<u8> {
+    fn narg_of(q: &ProverInputs, claims: &[SlotClaim]) -> Vec<u8> {
         let (c, mut s) = pool(q, 7).into_mosaic().unwrap();
         s.program = claims.to_vec();
         let (_, _, narg) = prove_verify(|tr| prove(tr, &q.public(), &q.witness(), rebuild(c, s)), |_| Ok(()));

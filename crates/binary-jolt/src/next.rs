@@ -189,7 +189,7 @@ pub fn prove<P: ProverTr + ?Sized>(tr: &mut P, planes: &Planes, n: usize, parts:
     let claim = (0..parts.len()).fold(zero(), |a, x| a + mu[x] * bits[x].1);
     let (rp, _, _, _) = crate::sumcheck::dense_product_rounds(tr, kt, d, claim, n, G_ROUND);
     let all: Vec<usize> = parts.iter().flat_map(|p| p.cols.iter().copied()).collect();
-    let at = crate::spartan2::columns_at(planes, &all, &rp);
+    let at = crate::spartan::kernels::columns_at(planes, &all, &rp);
     let mut vals = Vec::with_capacity(parts.len());
     let mut i = 0;
     for (x, part) in parts.iter().enumerate() {

@@ -16,6 +16,15 @@ pub struct Masks {
     pub st: Mask,
 }
 
+impl super::super::exec::Regions for Masks {
+    fn load_forbidden(&self, k: u64) -> bool {
+        self.ld.contains(k)
+    }
+    fn store_forbidden(&self, k: u64) -> bool {
+        self.st.contains(k)
+    }
+}
+
 impl Masks {
     /// J6.3: F_ld = [k_pan, k_ram) ∪ [k_h, 2^L) and F_st = [0, k_out) ∪ P_p ∪ [k_ioend, k_ram) ∪ [k_t0, k_t1) ∪
     /// [k_c0, k_c1) ∪ [k_h, 2^L), P_p = {k_pan} iff p = 0, each clipped to [0, 2^L), sorted and merged.
