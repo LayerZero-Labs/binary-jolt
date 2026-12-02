@@ -79,6 +79,21 @@ jobs:
               exit 1
             fi
           done
+      # The GFNI kernels (field/bit_sums.rs, and the GFNI paths of mosaic.rs and witness.rs) compile only for x86-64 with
+      # AVX-512 F, BW, VBMI and GFNI, which the runner's CPU may lack. Type-check and lint them for such a CPU; nothing
+      # runs, so the runner needs none of these features. `--target` keeps the flags off the build scripts and proc
+      # macros, which do run here, and a target directory of its own keeps the native builds above.
+      - name: cargo check and clippy for x86-64 with AVX-512 VBMI and GFNI
+        env:
+          RUSTFLAGS: -C target-cpu=x86-64-v3 -C target-feature=+avx512f,+avx512bw,+avx512vbmi,+gfni,+pclmulqdq,+vpclmulqdq
+          CARGO_TARGET_DIR: target/gfni
+        run: |
+          cargo check --locked --all-targets --target x86_64-unknown-linux-gnu 2>&1 | tee /tmp/check-gfni.log
+          if grep -q '^warning' /tmp/check-gfni.log; then
+            echo "::error::warnings in the GFNI build"
+            exit 1
+          fi
+          cargo clippy --locked --all-targets --target x86_64-unknown-linux-gnu
 
   # The README's plain release build on x86-64, for the Portability gate.
   portability-ubuntu:

@@ -55,8 +55,9 @@ fn even_bits(mut x: u64) -> u64 {
 /// X(p) = sum_{b<g} e[b] x_{gp+b} (e = eq over the bound bit variables). X(2q) + X(2q+1) is X of
 /// the XOR of the two positions, so both parts use the same kernel on (x, y) and (x ^ x >> g, ...).
 ///
-/// Every kernel reads 16-bit tables (2^16 entries, 1 MiB, L2-resident): half the lookups of byte
-/// tables, which wins on the M4 although byte tables stay in L1.
+/// Every bit-round kernel reads 16-bit tables (2^16 entries, 1 MiB, L2-resident): half the lookups
+/// of byte tables, which wins on the M4 although byte tables stay in L1. The cycle rounds
+/// ([`bitwise_cycles`]) read them too, except with the GFNI kernels of `field::bit_sums`.
 enum BitRound {
     /// g = 1: q0 = sum eq_rest[q] x_{2q} y_{2q}, one weighted sum of the compacted AND.
     Bits(Vec<Tab16>),
@@ -272,11 +273,24 @@ fn bitwise_cycles<P: ProverTr + ?Sized>(tr: &mut P, b: &BitwiseRun) -> Result<(V
     let word = |v: &[u64], side: usize, u: usize| if cycles.contains(&u) { tail.map_or(0, |t| t[side]) } else { v[u] };
     let _spc = crate::runtime::measure::span("dl.bitwise.cyc");
     // Cycle rounds on x(rho'', u) y(rho'', u), with x(rho'', u) a weighted sum of the word's bits:
-    // round 0 streamed from the words, then tables produced already bound to its challenge.
+    // round 0 streamed from the words, then tables produced already bound to its challenge. The
+    // sums come from the 16-bit tables one word at a time, or, with the GFNI kernels of
+    // `field::bit_sums` (under the same cfg), from `BitSums` eight words per pass (four cycle
+    // pairs, or four positions of two sides).
+    #[cfg(all(target_arch = "x86_64", target_feature = "avx512f", target_feature = "avx512bw", target_feature = "avx512vbmi", target_feature = "gfni"))]
+    let bs = crate::field::bit_sums::BitSums::new(&eq_table(pre));
+    #[cfg(all(target_arch = "x86_64", target_feature = "avx512f", target_feature = "avx512bw", target_feature = "avx512vbmi", target_feature = "gfni"))]
+    let tv = tail.map_or(Vec::new(), |t| {
+        let s = bs.sums_at(0, &[t[0], t[1], 0, 0, 0, 0, 0, 0]);
+        vec![s[0] * s[1], zero()]
+    });
+    #[cfg(not(all(target_arch = "x86_64", target_feature = "avx512f", target_feature = "avx512bw", target_feature = "avx512vbmi", target_feature = "gfni")))]
     let bt = tables16(&ByteTables::new(&eq_table(pre)));
+    #[cfg(not(all(target_arch = "x86_64", target_feature = "avx512f", target_feature = "avx512bw", target_feature = "avx512vbmi", target_feature = "gfni")))]
     let tv = tail.map_or(Vec::new(), |t| vec![sum16(&bt, t[0]) * sum16(&bt, t[1]), zero()]);
     let pt = tail.map(|_| crate::subprotocols::sumcheck::PassTail { pairs: cycles.start / 2..cycles.end / 2, vals: &tv });
     let (q, _) = crate::subprotocols::sumcheck::eq_pass_tail(&[&r[1..]], 2, 1 << (n - 1), &mut [], 0, pt, |j0, _, out| {
+        #[cfg(not(all(target_arch = "x86_64", target_feature = "avx512f", target_feature = "avx512bw", target_feature = "avx512vbmi", target_feature = "gfni")))]
         for (k, o) in out.chunks_exact_mut(2).enumerate() {
             let u = 2 * (j0 + k);
             let (x0, y0, x1, y1) = (word(xw, 0, u), word(yw, 1, u), word(xw, 0, u + 1), word(yw, 1, u + 1));
@@ -285,15 +299,46 @@ fn bitwise_cycles<P: ProverTr + ?Sized>(tr: &mut P, b: &BitwiseRun) -> Result<(V
             o[0] = xs * ys;
             o[1] = xd * yd;
         }
+        #[cfg(all(target_arch = "x86_64", target_feature = "avx512f", target_feature = "avx512bw", target_feature = "avx512vbmi", target_feature = "gfni"))]
+        for (c, out) in out.chunks_mut(8).enumerate() {
+            let (mut s, mut d) = ([0u64; 8], [0u64; 8]);
+            for k in 0..out.len() / 2 {
+                let u = 2 * (j0 + 4 * c + k);
+                let (x0, y0, x1, y1) = (word(xw, 0, u), word(yw, 1, u), word(xw, 0, u + 1), word(yw, 1, u + 1));
+                (s[2 * k], s[2 * k + 1], d[2 * k], d[2 * k + 1]) = (x0, y0, x0 ^ x1, y0 ^ y1);
+            }
+            let (s, d) = (bs.sums_at(0, &s), bs.sums_at(0, &d));
+            for (k, o) in out.chunks_exact_mut(2).enumerate() {
+                o[0] = s[2 * k] * s[2 * k + 1];
+                o[1] = d[2 * k] * d[2 * k + 1];
+            }
+        }
     });
     let mut inst = crate::subprotocols::sumcheck::ProductInst { tau: r.to_vec(), coef: one(), claim: g.claim, pi: g.pi, prods: vec![(0, 1)], lin: vec![] };
     let r0 = crate::subprotocols::sumcheck::gruen_round(tr, std::slice::from_mut(&mut inst), 0, &q, G_ROUND)?;
     let rows = |p0: usize, rows: &mut [u128]| {
+        #[cfg(not(all(target_arch = "x86_64", target_feature = "avx512f", target_feature = "avx512bw", target_feature = "avx512vbmi", target_feature = "gfni")))]
         for (k, row) in rows.chunks_exact_mut(2).enumerate() {
             let u = 2 * (p0 + k);
             for (side, (o, w)) in row.iter_mut().zip([xw, yw]).enumerate() {
                 let (w0, w1) = (word(w, side, u), word(w, side, u + 1));
                 *o = (sum16(&bt, w0) + r0 * sum16(&bt, w0 ^ w1)).to_raw();
+            }
+        }
+        #[cfg(all(target_arch = "x86_64", target_feature = "avx512f", target_feature = "avx512bw", target_feature = "avx512vbmi", target_feature = "gfni"))]
+        for (c, rows) in rows.chunks_mut(8).enumerate() {
+            let (mut s, mut d) = ([0u64; 8], [0u64; 8]);
+            for k in 0..rows.len() / 2 {
+                let u = 2 * (p0 + 4 * c + k);
+                for (side, w) in [xw, yw].into_iter().enumerate() {
+                    let (w0, w1) = (word(w, side, u), word(w, side, u + 1));
+                    (s[2 * k + side], d[2 * k + side]) = (w0, w0 ^ w1);
+                }
+            }
+            let (s, d) = (bs.sums_at(0, &s), bs.sums_at(0, &d));
+            let m = rows.len() & !1;
+            for (i, o) in rows[..m].iter_mut().enumerate() {
+                *o = (s[i] + r0 * d[i]).to_raw();
             }
         }
     };
