@@ -197,7 +197,7 @@ hold every field, and the verifier rebuilds the table in full mode, so unread fi
 ra1 and ra2 are the (expanded) 32-bit word's bits 15..19 and 20..24 and wd its bits 7..11 when the row writes
 (mode ≠ 0), else 0, whatever the operation reads (the RV64IMAC protocol's `rom::decode` and `rom::i_row`), except that an M word's row
 (the M extension's M2) has ra1 = rs2, ra2 = rs1 and wd = rd with mode 0, as it writes through `mop` (the M
-extension's `rom::m_row`, pinned by `rom::check_p2`); on a template row (A's J8,
+extension's `rom::m_row`, which `rom::jolt_row` emits for an M word); on a template row (A's J8,
 C's J11 and J12, the entry included) a register field the row's operation does not read is 0 (ra2 of an
 immediate-operand row, ra1 and ra2 of an IMM row) and wd is 0 when the row writes nothing. C's other template-row fields are
 pinned where they are defined (J11.3's M and SRAI rows, J11.4's kind-6, kind-7 and ADVICE rows, J12's no-op and guest

@@ -25,7 +25,7 @@ applies to the composed system exactly when all of the following hold.
   the Level-1 verifier artifact is a deterministic
   function of the registered seed (the public matrix is re-derived from the seed on load); its
   SHA-256 pins are a build constant, the \texttt{verifier\_setup} field of every \path{PINS} row
-  (\path{pcs_pins.rs}, generated with \path{e2e_bench --verifier-pins}), set for every admitted row,
+  (\path{pcs/pins.rs}, generated with \path{e2e_bench --verifier-pins}), set for every admitted row,
   so Level 1 is active: a verifier loads the artifact only when its SHA-256 equals the row's pin; a mismatch, a missing
   file or a parse error falls back to re-derivation from the registered seed; and the artifact is
   read only from the verifier's own scratch directory, never from the proof or the prover. A
@@ -50,13 +50,14 @@ applies to the composed system exactly when all of the following hold.
 \item \emph{Implementation identity.} The analysed transcript is the implementation's: \texttt{G\_SIGMA},
   i.e.\ exactly the squeeze-run structure of Table~\ref{tab:fe-runs}, no PIOP ring switch, the parameter set's
   separator, Spartan cycles-first for F2, $\tau$ grinding $\lceil\log_2(n+12)\rceil$, the P1 check in
-  \texttt{Rom::new} and the bitwise layout assertion. The PCS is a pinned Akita git dependency whose verifier-side
+  the table builder (\texttt{table::premises::check}) and the bitwise layout assertion. The PCS is a pinned Akita git dependency whose verifier-side
   code is the analysed revision's (\path{Cargo.lock} resolves every Akita crate to it). One jolt-transcript identity
   serves both: the crate's \texttt{[patch]} section maps Akita's jolt dependencies to the same path crate, and
   \path{Cargo.lock} has a single \texttt{jolt-transcript} entry, so the composed system must bind its exact
-  revision. The verifier builds the ROM only through \texttt{Rom::new} from the bound program image (its fields
-  are public, \path{rom.rs}), and every \texttt{assert!}/\texttt{panic!} on a verifier path (\texttt{Rom::new}, the
-  \path{dl.rs} layer builder, parsing) is caught and treated as rejection. Any later change to either side needs
+  revision. The verifier's code table is the table builder's (\texttt{TableJ::build\_with}, from the program's ELF; its
+  fields are public, \path{zkvm/prover/table/mod.rs}), which refuses a table that breaks a premise with a typed
+  error, and every \texttt{assert!}/\texttt{panic!} on a verifier path (the \path{dl.rs} layer builder, parsing)
+  is caught and treated as rejection. Any later change to either side needs
   its delta reviewed against this report.
 \end{enumerate}
 The composed system must additionally bind the SIS records of Section~\ref{sec:sis} and the exact trees; it
@@ -71,7 +72,7 @@ For the RV64IMAC protocol, requirement R2 reads separator \texttt{magnetar/rv64i
 \texttt{magnetar/rv64imac}, with the A mode in the parameter-set identity (0: RV64IMC; 1: RV64IMAC with Sail's 8-byte
 reservation granule; both part of the RV64IMAC protocol); the guest protocol uses \texttt{magnetar/jolt/1} and
 \texttt{magnetar/jolt}, with the EEI identifier and the backend byte (Lemma~\ref{lem:k1-binding}). The CPU circuit (\texttt{magnetar-rv64imac-cpu-proto}: 232 committed
-bits, Shout on $\mathrm{pc}[0{:}16]$, 64 register cells), the ledger and the census
-(\path{tests/fs_census_rv64imac.rs}) change together; the PCS protocol is unchanged and no catalog row or SIS instance is
-added (the \vimMovedAll{} design~C configurations whose $n_G$ drops open $G$ on the row of half the carriers, a row
+bits, Shout on $\mathrm{pc}[0{:}16]$, 64 register cells) and the ledger change together (the census that checked them,
+\path{tests/fs_census_rv64imac.rs}, was removed with the raw RV64IMAC proof path); the PCS protocol is unchanged and
+no catalog row or SIS instance is added (the \vimMovedAll{} design~C configurations whose $n_G$ drops open $G$ on the row of half the carriers, a row
 the M extension already uses at that $n$). The public memory holds at most $2^{13}$ words; no site changes.

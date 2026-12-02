@@ -430,9 +430,11 @@ opening (not admitted yet) would approach the one-slot proof size.
   program key of another program rejected (J9.6); **one C_P reused**, the same bytes, verifies under WHIR and flock
   across two trace sizes n, with and without trusted advice, and at a different slot id (I_S is slot-local), and a
   C_P made for another row, profile or role is rejected. The backends' tests:
-  - WHIR: `w_c1_a_precommitment_serves_every_trace_size_and_layout` covers two trace sizes, with
+  - WHIR: `w_c1_a_precommitment_serves_every_trace_size_and_layout` covered two trace sizes, with
     and without advice, and slot 3, then slot 2 (under the default rate-1/4 set; the per-role set, J10.3, admits
-    J10.1's ids only);
+    J10.1's ids only). It has been removed: `per_role_two_proofs_from_one_precommitment_cache` still checks one
+    cached C_P and C_T serving two proofs with different traces of one size, and reuse across trace sizes and
+    slot ids has no WHIR test at this revision;
   - flock: one C_P across two layouts with different traces, and at a different slot id, is an open test.
     flock's `precommitment_points_of` takes no slot id, so a missing slot-id case is a test gap, not a binding gap.
 - WHIR's per-role parameter set (R, J10.3), in `pcs/hash/whir/tests.rs`:

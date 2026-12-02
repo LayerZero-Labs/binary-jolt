@@ -409,7 +409,7 @@ $\ge128$ bits per query (\texttt{FSMIN} 128.000). The block-row site ledger pric
 large-row site ledger (blocks change none of the three unplanned root sites): 584, 587, 593 and 685 sites, all at
 $\le2^{-128}$ per query with grinding, interactive error $2^{-115.54}$, $2^{-115.46}$, $2^{-115.65}$ and
 $2^{-115.35}$; it also asserts the default blocks, the A width and the B width against the cutoff from the probe's
-records. The certification script certifies the four rows from that ledger, and the pins (\path{pcs_pins.rs}) are
+records. The certification script certifies the four rows from that ledger, and the pins (\path{pcs/pins.rs}) are
 generated from the binary's own planning, whose catalogs equal the evidence byte for byte. The certification and the
 pin test trust the derived site ledger (as the large-row one for $2^{27}$ and $2^{28}$): they check its recorded
 figures, not the probe records it is built from, which only its regeneration (byte for byte) re-reads.
@@ -417,9 +417,12 @@ figures, not the probe records it is built from, which only its regeneration (by
 \subsection{Implementation obligations}
 
 \begin{enumerate}[leftmargin=*]
-\item The census of the implementation against the ledger (\path{tests/fs_census_rv64imac.rs}, defaults and
-  \texttt{FS\_CENSUS\_NL}).
-\item The rv64m suite with \texttt{BINARY\_JOLT\_REQUIRE\_ACT=1}, and the product-stage forgeries of A~M14$'$.
+\item The census of the implementation against the ledger. Its test (\path{tests/fs_census_rv64imac.rs}, defaults and
+  \texttt{FS\_CENSUS\_NL}) was removed with the raw RV64IMAC proof path; for guest ELFs, \path{tests/fs_census_jolt.rs}
+  records the implemented frontend verifier, the M block's sites included, site by site against the Jolt census on
+  honest proofs of every census case with $n\ge17$ (J13.3, J16); the $n=12$ cases are checked on the data alone.
+\item The rv64m suite with \texttt{BINARY\_JOLT\_REQUIRE\_ACT=1} (\path{tests/rv64m.rs}, removed with the raw
+  RV64IMAC proof path), and the product-stage forgeries of A~M14$'$.
 \item Design C (A~M16): the pair-table forgeries of A~M16.7 and the census with pairs; $\ell'$ is part of the
   parameter-set identity together with $r_1$.
 \end{enumerate}

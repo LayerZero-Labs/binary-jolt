@@ -21,9 +21,10 @@ Premise P1 ($\mathrm{br\_eq}\cdot\mathrm{use\_imm}=0$ on every ROM row) & Needed
 soundness: without it the definition $b=\bigoplus_cg_c x_c$ admits $b=\mathrm{rv1}\oplus
 \mathrm{imm}$, which the replaced select rows excluded. The ROM is public and computed by the
 verifier, so P1 is a property of the ROM compiler, not of the adversary. The Python
-generator asserts it per row, and the verifier-side \texttt{Rom::new} fails
-closed on a violating row (\path{assert_b_cases_exclusive}, \path{rom.rs:346,517,617}, with
-tests over random, opcode, illegal and zero-padding words). So P1 holds on every accepted
+generator asserts it per row, and the table builder fails closed on a violating row with a typed
+refusal (\texttt{table::premises::check}, \path{zkvm/prover/table/premises.rs}), which the verifier runs in
+full-program mode and key generation in committed mode (J9.2). The raw-image builder \texttt{Rom::new} and its
+tests over random, opcode, illegal and zero-padding words have been removed. So P1 holds on every accepted
 run by construction and is not an assumption.\\
 Lemma B (bits, one-hot addresses) & Item 1 (``committed columns are bits'') is discharged
 by the total decoding of Definition~\ref{def:decode}: the extracted
@@ -42,8 +43,9 @@ values are bound by definitions instead of rows, with the same equations. Item 4
 \texttt{ram.address\_bound} remains an R1CS row; the definition of
 \texttt{ramaddr} alone would not exclude high word-index bits.\\
 Evidence & E lists the circuit tests, circuit checks (row-label diff,
-P1 in \texttt{Rom::new}, honest ports on every cycle class), Rust integration evidence
-(shift-Router oracle for \texttt{virtual.xa}, \texttt{exec\_vs\_reference}) and
+P1 in the ROM builder, honest ports on every cycle class), Rust integration evidence
+(shift-Router oracle for \texttt{virtual.xa}; \texttt{exec\_vs\_reference} and the P1 builder test have been
+removed) and
 adversarial end-to-end tests (forged virtual-defined columns, padding claims, $\kappa$
 sharing, DL claim lists, bitwise layer, merges, fault programs). This report depends on
 them only through the correctness of the implementation, not of the argument.\\

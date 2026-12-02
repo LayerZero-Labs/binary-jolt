@@ -62,7 +62,7 @@ must use the same set.
 
 | Backend | Kind | Notes |
 |---|---|---|
-| **Binary WHIR** (default) | hash-based (Keccak-256 Merkle), Reed–Solomon proximity over binary fields | Plonky3's binary WHIR, vendored with local changes; rate 1/4 by default; optional: rate 1/16 for every slot, or per-role rates (the precommitted program and trusted-advice slots at rate 1/16, the trace at rate 1/4; `pcs::hash::PerRoleHash`) ([note](docs/notes/binary-whir-backend.md)) |
+| **Binary WHIR** (default) | hash-based (Keccak-256 Merkle), Reed–Solomon proximity over binary fields | Plonky3's binary WHIR, vendored with local changes; rate 1/4 by default; optional per-role rates (the precommitted program and trusted-advice slots at rate 1/16, the trace at rate 1/4; `BINARY_JOLT_WHIR_RATES=per-role`, `pcs::hash::PerRoleHash`). Rate 1/16 for every slot is not selectable with `BINARY_JOLT_WHIR_RATES`: only the Rust type `pcs::hash::whir::BinaryWhir<Sixteenth>` and `e2e_bench --pcs whir16` use it ([note](docs/notes/binary-whir-backend.md)) |
 | **Akita / LaBinius** | lattice-based (Module-SIS), binary-source opening | Akita with its LaBinius binary-source route, built from a pinned branch of the public Akita repository (`experimental`) |
 | **flock** | hash-based (SHA-256 Merkle), binary Ligerito | a vendored fork of flock; profiles slim, fast and P-UD |
 
@@ -210,8 +210,10 @@ slots, and 2 are refused by design (S1), as in the initial runs; none failed. Of
 have the trace slot alone, whose proof is byte-identical under the per-role set by construction (the backend's tests
 pin it), and the 53 refused are refused before any slot layout or proof is built, by checks the per-role set does not
 change; so their results are unchanged. None fails unexpectedly. "Proved" means the proof verifies, and its outputs
-and panic flag equal those of a reference execution. The step count and the trace digest are recorded next to the
-verdict and compared with the reference's, without gating it; in the per-role runs, all 17 proved entries match both.
+and panic flag equal those of a reference execution. The step count and the trace digest were recorded next to the
+verdict and compared with the reference's, without gating it; in the per-role runs, all 17 proved entries matched both.
+The corpus driver now records only the step count against Jolt's tracer (`steps_match_tracer`), still without gating
+the verdict; it no longer records a trace digest.
 To reproduce Jolt's example rows, run the corpus driver on the committed corpus `tests/fixtures/jolt-guests` (see
 Building and running). The test-guest rows were produced with guest programs and generators that are not part of this
 release; `tests/fixtures/` ships a subset of them as prebuilt ELFs, which the crate's tests use.

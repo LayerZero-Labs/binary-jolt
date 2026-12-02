@@ -241,7 +241,7 @@ shares its run with Trees~M's first $\gamma$ (loss $4+1=5$, 3 bits, rate $2^{-12
 \end{proof}
 Together, Lemma~\ref{lem:dlbrouter} and Lemma~\ref{lem:mcover} (the weighted root) ensure that a false input claim
 leaves a false claim for a later stage, either a $\kappa$-compressed one or Trees~M's leaf claims on $M.T$. The
-adversarial test \texttt{madv\_routing::t1} exercises the first case: wv values chosen to keep the weighted claim
+adversarial test \texttt{madv\_routing::t1}, removed with the raw RV64IMAC proof path, exercised the first case: wv values chosen to keep the weighted claim
 true pass the joint stage and Trees~M, and the frontend rejects at the register Twist, which consumes the false wv
 claim.
 
@@ -261,8 +261,9 @@ padding ($2^7$ $\F_2$ rows, $2^5$ $\K$ rows) and every other site are unchanged.
 \subsection{The ROM specialization}\label{sec:mext-rom}
 
 \paragraph{The rule (M~M15).} $P\subseteq\{0,\dots,12\}$ is the bitwise OR of the \texttt{mop} fields of the
-ROM rows that \texttt{Rom::new} builds from the public image; prover and verifier compute it, the proof
-never carries it. For $P\ne0$ the M circuit $C_M(n,P)$ is the full circuit with $k_o:=0$ for every $o\notin P$:
+code-table rows built from the public image (in Jolt \texttt{TableJ::ops}, J9.3); the table builder computes it
+for prover and verifier (in committed mode the verifier reads it from its program key), and the proof never
+carries it. For $P\ne0$ the M circuit $C_M(n,P)$ is the full circuit with $k_o:=0$ for every $o\notin P$:
 every guard of M~M5 (a sum of $k$ columns, an sg column or $\mathrm{const}$) loses its absent $k$ columns, and a
 case whose guard becomes empty is deleted; every $A$ and $B$ list of $R128_M$ loses its absent $k$ columns (only
 \texttt{m.ov.op} has $k$ in $B$), and a row whose $A$ becomes empty is the true row $0=0$ in its old slot; $R2_M$
@@ -372,7 +373,8 @@ refinement argument (Section~\ref{sec:eei}).
 \item \emph{P2} (M~M2), stated per word class: a non-M word keeps the row of the base execution argument; an M word
   compiles to the M row, with $\mathrm{mop}=e_{\rm op}$ if $\mathrm{rd}\ne x_0$ and $\mathrm{mop}=0$ if
   $\mathrm{rd}=x_0$. It is a property of the public ROM, \textbf{implemented} in
-  \texttt{Rom::new} (\texttt{rom::check\_p2}, fail closed), like P1. The \texttt{mop} bit order differs from the
+  the table builder (\texttt{table::premises::check} refuses a \texttt{mop} that is not one-hot or 0, J9.2's
+  P2J; a guest M word's row is \texttt{rom::m\_row}), fail closed, like P1. The \texttt{mop} bit order differs from the
   reference executor's \texttt{MOp} order; the one mapping is \texttt{rom::MOP\_BITS}.
 \item \emph{Lemma~C}: \texttt{m.cover} forces every M cycle to be the cycle of an odd, hence nonzero, number of
   M rows; parity suffices because the M table only checks and never defines a CPU value other than
@@ -397,10 +399,10 @@ was absorbed since the previous challenge'', derives the squeeze runs from it, a
 every site and every run, for the full operation set, every nonempty operation-set class (one enumeration each),
 $P=0$, every $n=9..32$ and every $1\le\ell\le n-1$ (for $9\le n\le16$ Trees~M has $D=16$), and the placement rule of
 M~M12 (Section~\ref{sec:mext-pcs}). The DL-M source sets are derived from a block-level transcription of M~M5's
-normalized guard lists (not taken from the implementation). The census (\path{tests/fs_census_rv64imac.rs}) compares the
-implemented verifier site by site against the ledger, which lists the full site lists of the census configurations,
-so it pins every site. Tables~\ref{tab:mext-sites} and~\ref{tab:mext-runs} list the sites and runs the M extension adds
-or changes; the totals per configuration are in Sections~\ref{sec:rv64imac} and~\ref{sec:kind1}.
+normalized guard lists (not taken from the implementation). The census (\path{tests/fs_census_rv64imac.rs}, since
+removed with the raw RV64IMAC proof path) compared the implemented verifier site by site against the ledger, which
+lists the full site lists of the census configurations, so it pinned every site. Tables~\ref{tab:mext-sites}
+and~\ref{tab:mext-runs} list the sites and runs the M extension adds or changes; the totals per configuration are in Sections~\ref{sec:rv64imac} and~\ref{sec:kind1}.
 
 \begin{center}\small
 \begin{longtable}{p{0.15\linewidth}p{0.47\linewidth}p{0.08\linewidth}p{0.08\linewidth}p{0.1\linewidth}}
@@ -485,12 +487,14 @@ is unchanged with $r_G\in\K^{n_G}$: 7 bit coordinates and $n_G-7$ carrier coordi
 \item The implementation's transcript must equal the ledger site by site (\texttt{fs\_census}: the full set, the
   specialized operation sets and images without M operations, against the enumeration), and a proof made under
   another operation set $P$ must be rejected (the op-set binding tests).
-\item The verifier builds the ROM through \texttt{Rom::new}, which enforces P1 and P2 (\textbf{implemented},
-  \texttt{rom::check\_p2}); it derives $P$ from that ROM, builds $C_M(n,P)$ (or runs no M stage for $P=0$, checking
+\item The verifier's table is the table builder's (\texttt{TableJ::build\_with}), which enforces P1 and P2J
+  (\textbf{implemented}, \texttt{table::premises::check}); it derives $P$ from that table (\texttt{TableJ::ops};
+  in committed mode from its program key), builds $C_M(n,P)$ (or runs no M stage for $P=0$, checking
   the mcov claim against 0), and admits $8\le\ell\le n-1$ for $P\ne0$.
 \end{enumerate}
 
 \paragraph{Implementation obligations.} Lemma~\ref{lem:rom-spec} relies on Shout binding $\mathrm{rom3}$ at every
 cycle to the public ROM and on \texttt{m.tau\_zero}; the implementation must derive $P$ from the same table the
-verifier uses for Shout. The arch-test harness fails closed only under \texttt{BINARY\_JOLT\_REQUIRE\_ACT=1} (M~M14); an
-evidence run must set it, since a run that skips the 6,656 operand vectors is not evidence.
+verifier uses for Shout. The arch-test harness (\path{tests/rv64m.rs}, since removed with the raw RV64IMAC proof
+path) failed closed only under \texttt{BINARY\_JOLT\_REQUIRE\_ACT=1} (M~M14); an evidence run had to set it, since a
+run that skips the 6,656 operand vectors is not evidence.

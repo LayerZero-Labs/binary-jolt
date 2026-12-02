@@ -62,11 +62,13 @@ cannot trap, and continues at pc + 4 (a successor outside the code image is unsa
 | DIVW, REMW | the DIV/REM rules on x′ = sext32(x), y′ = sext32(y) with 32-bit overflow (x′ = −2^31, y′ = −1: DIVW gives sext32(2^31) = −2^31, REMW gives 0), result sext32 of the low word |
 | DIVUW, REMUW | the DIVU/REMU rules on x′ = x mod 2^32, y′ = y mod 2^32, result sext32 of the low word (y′ = 0: DIVUW gives 2^64 − 1, REMUW gives sext32(x)) |
 
-trunc rounds toward zero. The reference semantics is `MOp::eval`, tested against an independent i128/u128 oracle and
-against the **operand vectors** of the 6,656 riscv-arch-test rv64i/M cases (`crates/binary-jolt/tests/rv64m.rs`, suite revision
-`a7c99303`). The arch-test sources carry operands, not reference results, so the expected value of each case comes
-from the oracle. Evidence runs set `BINARY_JOLT_REQUIRE_ACT=1`, under which the harness fails closed when the vectors
-are missing (M14); a run without it may skip them and is not evidence.
+trunc rounds toward zero. The reference semantics is `MOp::eval`. `crates/binary-jolt/tests/rv64m.rs` tested it against
+an independent i128/u128 oracle and against the **operand vectors** of the 6,656 riscv-arch-test rv64i/M cases (suite
+revision `a7c99303`; the arch-test sources carry operands, not reference results, so the expected value of each case
+came from the oracle). That harness, with its `BINARY_JOLT_REQUIRE_ACT=1` switch (M14), was removed with the raw
+RV64IMAC proof path. Now `random_programs_match_the_tracer_at_every_boundary` (`crates/binary-jolt/tests/j4x_exec.rs`)
+runs the executor, which computes an M row's result with `MOp::eval`, in lockstep with Jolt's tracer on random RV64IM
+programs whose instruction pool includes all 13 operations, and compares the registers at every instruction boundary.
 
 An M word never traps: the ROM compiler emits the M row of M2 for it, and the prover accepts images with M words.
 
@@ -118,11 +120,14 @@ strap = sub = sgn = br_eq = 0, every control and memory flag 0, scause = 0, mode
 q_kind = q_ld = q_st = 0. (Reading "if mop = 0, the row is the row without the M extension" literally would give
 `mul x0, x1, x2` the static-trap row of an illegal word and make every program that executes it unprovable.)
 
-**Enforcement.** `Rom::new` checks P2 on every row, fail closed (`rom::check_p2`: it panics on a violating row, and
-prover and verifier build the same table). A non-M row is compared with the row the compiler emits without the M
-extension, and an M row field by field with its decoded operation. P1 (E) still holds on M rows (br_eq = 0). Like P1,
-P2 is a property of the public ROM compiler, and the verifier builds the ROM itself through `Rom::new`, so P2 holds on
-every accepted run by construction.
+**Enforcement.** On raw images `Rom::new` checked P2 on every row and panicked on a violating row (`rom::check_p2`:
+a non-M row compared with the row the compiler emits without the M extension, an M row field by field with its
+decoded operation); both were removed with raw-image execution. In Jolt the table builder checks P2J on every row
+and refuses a violating table with a typed error (`table::premises::check`: `mop` one-hot over the 13 operations
+or 0, bits 13..15 clear; [J9.2](jolt/J9-program.md)), and a guest M word's row is `rom::m_row` by construction
+(`rom::jolt_row`). P1 (E) still holds on M rows (br_eq = 0). Like P1, P2 is a property of the public ROM compiler,
+and the verifier's table is the table builder's (`TableJ::build_with`: the verifier builds it in full-program mode,
+key generation in committed mode, J9.3), so P2 holds on every accepted run by construction.
 
 ## M3. CPU circuit changes
 
@@ -729,11 +734,14 @@ M row like any other row (`exec.rs`).
    Q and R re-solved for it. The free bits are harmless: rd is unique (brute force: 0 inputs with more than one rd at
    W = 4..10), and the protocol does not target zero knowledge. By construction of the generator, the row-label
    difference of the CPU circuit with and without the M extension is exactly `m.cover` added and `c0.we` changed.
-3. P2 in `Rom::new` (fail closed), with tests over every M encoding (each of the 13 pinned to its `mop` bit through
-   `MOP_ORDER` and its M row evaluated against `MOp::eval`), the reserved OP-32 encodings, illegal and padding
-   words, and rd = x0 (`crates/binary-jolt/tests/rv64m.rs`).
+3. P2 in the ROM builder (fail closed; on raw images `Rom::new`, removed with raw-image execution), with tests over
+   every M encoding (each of the 13 pinned to its `mop` bit through `MOP_ORDER` and its M row evaluated against
+   `MOp::eval`), the reserved OP-32 encodings, illegal and padding words, and rd = x0
+   (`crates/binary-jolt/tests/rv64m.rs`, removed with the raw RV64IMAC proof path). In Jolt,
+   `table::premises::check` refuses a table that breaks P2J ([J9.2](jolt/J9-program.md)).
 
-**Honest proofs.** Prove and verify end to end:
+**Honest proofs.** Prove and verify end to end (the `rv64m::` tests named here were in `crates/binary-jolt/tests/rv64m.rs`,
+removed with the raw RV64IMAC proof path):
 - the riscv-arch-test rv64i/M operand vectors (all 13 × 512 = 6,656 cases, suite `a7c99303`, each loading its
   operands and running `op rd, rs1, rs2`, folded into public output, batched into programs; the expected output
   is the fold of the independent i128/u128 oracle): `rv64m::act4_rv64im_cases_prove_and_verify`. **The harness
@@ -746,7 +754,8 @@ M row like any other row (`exec.rs`).
 - ROM-specialized images (M15): images with operation sets {MUL}, {MUL, MULHU}, divisions only, divrem's set and
   the full set prove and verify.
 
-**Invalid witnesses (each must be rejected; every owner made consistent with the forgery; `src/madv.rs`).**
+**Invalid witnesses (each must be rejected; every owner made consistent with the forgery).** The tests named here
+were in `src/madv.rs` and `src/tree.rs` and have been removed; each item records what its test checked.
 - Product relation: [BitZ for the M table](bitz.md) M14′.
 - MUL/MULHU: wrong rd value; MULH/MULHSU: wrong sign correction (s_a or s_b flipped), a wrong carry in C1/C2;
   MULW: upper bits not sign-extended.
@@ -779,21 +788,25 @@ M row like any other row (`exec.rs`).
   smaller set for a larger image, or the M stages skipped for an image with M words) is rejected by the verifier
   of the image with operation set P; an M row with a k bit outside P is rejected.
 
-**Census.** `crates/binary-jolt/tests/fs_census_rv64imac.rs` wraps the implemented verifier and checks its sites, grinding checks and absorptions
-site by site against a transcription of `docs/security/artifacts/ledger_rv64m.py`'s `frontend_sites(n, ℓ, P)`, recomputing every squeeze run. It
-compares against the **enumeration**, not the closed form: at n = 12 Trees M has D = 16. The default configurations
-are (n, ℓ, P) = (12, 8 and 11, full), (12, 8 and 11, {MUL}), (12, 8 and 11, {MUL, MULHU}), (12, 11, divrem's set
-`1ff6`), (12, 8 and 11, {DIVU}), (12, 11, {DIV}) and RV64I at n = 12 and 13, so every class of M15 has at least one;
-the full set at (17, 15), (20, 18), (22, 20) and other (n, ℓ, P) run with `FS_CENSUS_NL`. A second test reads the
-`census` list of `docs/security/artifacts/ledger-rv64m.json` and compares every listed triple site by site (loss, elements, grinding, freshness),
-so the verifier is checked against the ledger file itself and not only against its transcription. The census pins
-the κ grinding of M10 item 3, the 3 bits of DL-B's κ_4 whose run holds Trees M's first γ, and that non-fresh first γ.
+**Census.** `crates/binary-jolt/tests/fs_census_rv64imac.rs`, removed with the raw RV64IMAC proof path, wrapped the
+implemented verifier and checked its sites, grinding checks and absorptions site by site against a transcription of
+`docs/security/artifacts/ledger_rv64m.py`'s `frontend_sites(n, ℓ, P)`, recomputing every squeeze run. It compared
+against the **enumeration**, not the closed form: at n = 12 Trees M has D = 16. The default configurations were
+(n, ℓ, P) = (12, 8 and 11, full), (12, 8 and 11, {MUL}), (12, 8 and 11, {MUL, MULHU}), (12, 11, divrem's set
+`1ff6`), (12, 8 and 11, {DIVU}), (12, 11, {DIV}) and RV64I at n = 12 and 13, so every class of M15 had at least one;
+the full set at (17, 15), (20, 18), (22, 20) and other (n, ℓ, P) ran with `FS_CENSUS_NL`. A second test read the
+`census` list of `docs/security/artifacts/ledger-rv64m.json` and compared every listed triple site by site (loss,
+elements, grinding, freshness), so the verifier was checked against the ledger file itself and not only against its
+transcription. The census pinned the κ grinding of M10 item 3, the 3 bits of DL-B's κ_4 whose run holds Trees M's
+first γ, and that non-fresh first γ.
 
 ## M15. ROM specialization (normative)
 
-**Operation set.** P is the bitwise OR, over every row of the code table that `Rom::new` derives from the public
-program image, of the row's `mop` field: a 13-bit mask in the order of M2 (bits 13..15 are 0 by P2). Prover and
-verifier compute it from the image (`Rom::m_ops`); it is never read from the proof. An M word with rd = x0 has
+**Operation set.** P is the bitwise OR, over every row of the code table built from the public program image, of
+the row's `mop` field: a 13-bit mask in the order of M2 (bits 13..15 are 0 by P2). Prover and verifier compute it
+from the image; it is never read from the proof. In Jolt it is the table builder's output `TableJ::ops`, which
+the program key carries (`ProgramKey::ops`); in committed mode the verifier takes it from the key
+([J9.3](jolt/J9-program.md)). The raw-image `Rom::new` and `Rom::m_ops` were removed with raw-image execution. An M word with rd = x0 has
 mop = 0 and adds nothing; dead code adds its operations (P over-approximates the executed operations, which is
 sound and only costs the cases kept).
 

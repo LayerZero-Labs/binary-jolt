@@ -240,7 +240,7 @@ spaces (K up to 2^28 words and beyond).
   set, io_start + 2^(L+3) exactly).
 - Masks: F̃ against a brute-force MLE for random layouts and L <= 16; every J5.4 fault class of J2's generated guests
   maps into F_ld or F_st.
-- Adversarial (`madv_j`): a store into the advice, the inputs, the gap, the text, the canary, above ⌈heap_end⌉₈ and,
+- Adversarial (the `madv_j*` tests, since removed): a store into the advice, the inputs, the gap, the text, the canary, above ⌈heap_end⌉₈ and,
   with p = 0, the panic word; a load of the panic and termination words, the gap and above ⌈heap_end⌉₈; each with the
   RA, Inc and Twist values made consistent with the forgery; a forged acc_ld or acc_st claim (rejected by DL-A);
   outputs, panic and termination words that differ from the statement in one bit; a store-then-restore of an input

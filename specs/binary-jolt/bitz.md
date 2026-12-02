@@ -106,7 +106,8 @@ The events are listed in transcript order:
      - The only nonzero multiple of p in that range is −p.
      - h = −p means L = A·B + p, and p is odd, so lo₀ = a₀·b₀ ⊕ 1 and c₁ = ±1 ≠ 0.
      - So a violated row has c₀ ≠ 0 or c₁ ≠ 0 modulo p. There is no fingerprinting error.
-     - The parity row is load-bearing: without it the alias is accepted (test `mul_stage_rejects_wrong_products`).
+     - The parity row is load-bearing: without it the alias is accepted (the removed test
+       `mul_stage_rejects_wrong_products` showed this).
    - **Losses.**
      - β ‖ τ: ℓ + 1 (Schwartz–Zippel in τ of degree ℓ, plus 1 for β).
      - Each round: 3 (s_v has degree 3).
@@ -314,12 +315,18 @@ The frontend's closed forms in the RV64IMAC protocol (rv64imac.md C7), for 17 �
 An operation set without a division has ΣL − 4, and P = 0 has 103n + 428. At n = 22, ℓ = 20 ΣL = 4450. κ₀ is
 reported apart (2^-103.75 at t = 17). The ledger enumerates and checks every site, every run and these totals
 (`docs/security/artifacts/ledger_bitz.py` and `docs/security/artifacts/ledger-bitz.json` for the product relation's sites, `docs/security/artifacts/ledger_rv64imac.py`
-and `docs/security/artifacts/ledger-rv64imac.json` for the totals); `crates/binary-jolt/tests/fs_census_rv64imac.rs` checks the implemented
-verifier against it site by site.
+and `docs/security/artifacts/ledger-rv64imac.json` for the totals). `crates/binary-jolt/tests/fs_census_rv64imac.rs` checked the
+implemented verifier against it site by site; it was removed with the raw RV64IMAC proof path. For guest ELFs,
+`crates/binary-jolt/tests/fs_census_jolt.rs` records the implemented frontend verifier site by site against the Jolt
+census (`docs/security/artifacts/ledger-jolt-census.json`, whose M and BitZ sites `ledger_jolt.py` asserts are this
+ledger's, apart from their transcript instance) on honest proofs of every census case with n ≥ 17
+([J13.3](jolt/J13-fs.md), J16); the n = 12 cases and every other configuration are checked on the ledger's data alone.
 
 ## M14′. Test obligations
 
-The product relation's tests:
+The product relation's tests. Most of the tests named here, those of `src/madv.rs` and most of the handoff and
+transcript tests, have been removed; each item still records what its test checked, and the tests that remain are
+marked.
 - **Stage, honest** (`madv::mul_stage_proves_the_word_claims`). Proofs verify at the default r₁ and at r₁ = 12.
   The four word claims share one point and equal the words' bit extensions there.
 - **Wrong products** (`mul_stage_rejects_wrong_products`).
@@ -335,9 +342,10 @@ The product relation's tests:
   - MUL's wrong lo, MULHU's wrong hi and swapped lo/hi are rejected, and so are the p-alias (accepted without the
     parity row) and the selector-kernel forgery.
   - M-stage byte flips are rejected.
-- **Census.** `crates/binary-jolt/tests/fs_census_rv64imac.rs` checks the defaults and `FS_CENSUS_NL` against the ledger, and
-  checks `docs/security/artifacts/ledger-bitz.json`.
-- **Handoff and transcript tests** (`bitz::profile_tests`).
+- **Census.** `crates/binary-jolt/tests/fs_census_rv64imac.rs` checked the defaults and `FS_CENSUS_NL` against the ledger,
+  and checked `docs/security/artifacts/ledger-bitz.json`; it was removed with the raw RV64IMAC proof path (M13′).
+- **Handoff and transcript tests** (`bitz::profile_tests`, which now keeps only the r₁ test and the t rule's
+  test at ℓ = 23, [RV64IMAC](rv64imac.md) C9).
   - The fpcheck → ρ → BitZ handoff. Final values that keep C pass fpcheck's own check, so BitZ gets a false
     combined claim:
     - the honest µ′ is rejected at the residue check;
@@ -349,10 +357,13 @@ The product relation's tests:
       needs a subset of zero folds found after q′, which the range check also excludes.)
   - Truncations at every message and nonce boundary of [m.begin, m.end) and flips of every nonce byte there,
     including the seed nonce, are errors, never panics.
-  - r₁ is in the parameter set: a proof at r₁ = 12 is rejected at 17, and unspecified profiles are parameter errors.
-  - The proof-of-work hook engages after challenges and at full rate. It falls back on an in-range failing nonce
-    (`crates/binary-jolt/tests/pow_hook_fallback.rs`).
-- **Arch tests.** The rv64m suite (`BINARY_JOLT_REQUIRE_ACT=1`).
+  - r₁ is in the parameter set: a proof at r₁ = 12 is rejected at 17, and under an unspecified profile the stage
+    verifier rejects and the stage prover refuses, without a panic (`t3_r1_is_part_of_the_parameter_set`,
+    remaining).
+  - The proof-of-work hook engages after challenges and at full rate (a removed test). It falls back to the
+    sequential scan on an in-range failing nonce (`crates/binary-jolt/tests/pow_hook_fallback.rs`, remaining).
+- **Arch tests.** The rv64m suite (`crates/binary-jolt/tests/rv64m.rs`, `BINARY_JOLT_REQUIRE_ACT=1`), removed with the raw
+  RV64IMAC proof path.
 
 ## M16. Design C: the pair table
 
@@ -399,7 +410,7 @@ Modules: `mtable::pairs` (the table), `mtable::product::{pair_prove, pair_verify
 ### M16.2 The single table's product; the pair stage (after M9′, before DL-M1)
 
 **The single table's BitZ shape.** With a pair table, M9′ on the single table uses t = min(t_rule, max(8, ℓ)) and
-s = ℓ + 8 − t (`mtable::product::single_bitz_params`; t_rule M12′'s t at 2^(ℓ + 8) bits; the label carries t and s): at least
+s = ℓ + 8 − t (`mtable::product::table_bitz_params` with `pairs`; t_rule M12′'s t at 2^(ℓ + 8) bits; the label carries t and s): at least
 8 column variables while t < r₁. The seed then grinds about t + 8 bits instead of ℓ + 16: 16 bits at ℓ = 8
 (κ₀ = 2^-112.64) against 24, for 2^8 folds (4 KB). From ℓ = r₁ on it is M9′'s shape. Without a pair table M9′ is as
 in M9′.
@@ -544,7 +555,8 @@ checks every site and run for P ∈ {full set, {MUL, MULHU}}, 9 ≤ n ≤ 32, L_
 closed form, at r₁ = 17 and at every admitted r₁ ∈ [12, 20] with the t rule, every run within 2^-128 per query
 (`docs/security/artifacts/ledger_bitz.py`; `docs/security/artifacts/ledger_rv64imac.py` with the t rule); `docs/security/artifacts/ledger-bitz.json` lists
 bignum-mul's shape for n = 17..24 (`pairs`) and two census configurations with pairs;
-`crates/binary-jolt/tests/fs_census_rv64imac.rs` checks the implemented verifier against both, site by site.
+`crates/binary-jolt/tests/fs_census_rv64imac.rs` checked the implemented verifier against both, site by site; it was
+removed with the raw RV64IMAC proof path.
 
 ### M16.6 Proof size
 
@@ -558,6 +570,19 @@ the t rule (M12′) each instance keeps t ≤ 23 and s ≤ 13 up to 2^36 bits, s
 and 2^14 fold images there. The single table's shape keeps s ≥ 8 (2^8 fold images) while t < r₁.
 
 ### M16.7 Test obligations
+
+The `madv` tests and the census test named in this list have been removed; each of their items records what its
+test checked. The pair matching and the honest prover's choice of (ℓ, ℓ′) are `mtable::pairs` (`find_pairs`,
+`count_pairs`, `choose` / `choose_with` and `split`), tested by `find_pairs_is_the_sequential_rule`,
+`find_pairs_at_scale`, `find_pairs_hand_cases`, `choose_thresholds_and_the_cost_rule`,
+`the_prefix_follows_the_general_singles` and `split_covers_each_m_cycle_once`.
+`mtable::product::tests::paired_products_from_guest_cycles_roundtrip` runs the pair stage (`pair_prove`,
+`pair_verify`) on MUL and MULHU guest cycles at ℓ′ = L_MIN. End to end, `zkvm::prover::assemble::pair_tests` proves
+and verifies paired proofs (`paired_proofs_verify_on_both_sides_of_the_row_merge`), rejects forged pair witnesses
+(`forged_pair_witnesses_are_rejected`), checks that the pair count `choose` takes without matching is the matcher's on
+the corpus guests (`the_pair_count_is_the_matchers_on_the_guests`), and checks that the stored and the streamed
+producers give the same witness (`paired_witness_is_the_same_stored_and_streamed`,
+`split_witness_is_the_same_stored_and_streamed`).
 
 - **Table** (`mtable::pairs::tests`): matching, layout and parity, ℓ′ choice.
 - **Honest** (`madv::pair_table_honest_runs_are_accepted`): pairs with single operations, permuted pair rows and
@@ -578,8 +603,9 @@ and 2^14 fold images there. The single table's shape keeps s ≥ 8 (2^8 fold ima
 - **Proof bytes** (`madv::pair_stage_byte_flips_and_truncations_are_rejected`): flips of every `MADV_STRIDE`-th byte
   of the M block (the pair stage with its nonces, the row merge) and of DL-B with the Router (e_p) and both trees
   are rejected or change the final claim; the proof cut anywhere there is rejected.
-- **Census** (`crates/binary-jolt/tests/fs_census_rv64imac.rs`): {MUL, MULHU} at (12, 8, ℓ′ = 10) and the full set at
-  (12, 11, ℓ′ = 9), `FS_CENSUS_NL` with an ℓ′ field, and `docs/security/artifacts/ledger-bitz.json`'s census.
+- **Census** (`crates/binary-jolt/tests/fs_census_rv64imac.rs`, removed with the raw RV64IMAC proof path): {MUL, MULHU}
+  at (12, 8, ℓ′ = 10) and the full set at (12, 11, ℓ′ = 9), `FS_CENSUS_NL` with an ℓ′ field, and
+  `docs/security/artifacts/ledger-bitz.json`'s census.
 - **Without pairs** (ℓ′ = 0): every stage is M9′'s and the rest of the M extension's; ℓ′ = 0 is framed in the
   parameter-set identity.
 
@@ -618,7 +644,7 @@ J10.2.) At n = 27 that is:
 Every other layout of n = 27 (ℓ ≥ 23, divrem's ℓ = n − 2 among them; ℓ′ = n; (ℓ, ℓ′) = (22, 26)) needs 2^29 carriers,
 a block row (M17′).
 
-The pinned rows (`pcs_pins.rs`, generated): 2^27 row `d89565fd…1406`, plan `baa7bd62…ee6a`, catalog `71b52d23…0217`,
+The pinned rows (`src/pcs/pins.rs`, generated): 2^27 row `d89565fd…1406`, plan `baa7bd62…ee6a`, catalog `71b52d23…0217`,
 verifier-setup pin `ac40e30f…a89c`; 2^28 row `7c4fe6c8…ed33`, plan `128ebf02…1694`, catalog `2b7092a6…d59d`,
 verifier-setup pin `9f8554b3…e375` (2^26: row `dedf41b4…2d88`, plan `429ccbef…861f`, catalog `0fb8366e…aeb8`,
 verifier-setup pin `b7771523…48f2`). Akita admits 2^27 and 2^28 carriers only for the identity their evidence covers,
@@ -664,7 +690,7 @@ n ≤ 31 for the u32 positions (`AddrGroups::new`, `tree.rs`, fails at n = 32) a
 ℓ ≤ n − 5, bignum-mul's design C shape) take 2^31 carriers and the M-heavy ones (divrem's ℓ = n − 2) 2^32. At n = 27
 the layouts that need 2^29 carriers (M17) take a block row.
 
-**Rows.** `pcs_pins.rs` (generated by `gen_pcs_pins.py` from `e2e_bench --pins` / `--verifier-pins`) has the rows up
+**Rows.** `src/pcs/pins.rs` (generated by `gen_pcs_pins.py` from `e2e_bench --pins` / `--verifier-pins`) has the rows up
 to 2^28 and the four block rows; the catalogs the binary plans for them equal Akita's evidence catalogs byte for byte:
 
 | N | G | row | grinding plan | catalog sha256 | verifier-setup pin |
