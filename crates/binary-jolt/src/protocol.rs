@@ -44,10 +44,9 @@ pub enum Poly {
 /// Virtual polynomials whose claims are discharged by a later stage.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Segment {
-    /// virtual.rom0 / rom1 / rom2 blocks (128, 64, 2 columns), owned by Shout.
+    /// virtual.rom0 / rom1 blocks (128, 64 columns), owned by Shout.
     Rom0,
     Rom1,
-    Rom2,
     Rv1,
     Rv2,
     Wv,

@@ -109,25 +109,20 @@ pub struct Circuit {
     pub const_z: usize,
     /// Every wire segment (inputs and DAG-defined columns alike): z index of each bit, low first.
     pub segments: HashMap<String, Vec<usize>>,
-    /// The circuit manifest digest of the parameter-set identity (README 2, 8): see
-    /// [`Circuit::from_manifest`] and [`Circuit::parse`]. For the M table it binds the op set
-    /// ([`Circuit::m_table_for`]).
+    /// The circuit's manifest digest: the Jolt instance's CPU manifest digest ([`Circuit::jolt`]), or for
+    /// the M table the M manifest's digest with the op set ([`Circuit::m_table_for`]).
     pub manifest_digest: [u8; 32],
     /// The M table's op set (a mask in `mop` bit order), `None` for the CPU circuit.
     pub m_ops: Option<u16>,
 }
 
-#[derive(Deserialize)]
-struct Manifest {
-    artifacts: HashMap<String, String>,
-    log_ram_words: usize,
-}
-
-/// Domain tag of the digest a circuit without a manifest carries (never a manifest digest).
-const UNMANIFESTED_TAG: &[u8] = b"magnetar/core/unmanifested-circuit";
-
 /// Domain tag of the M circuit digest: (the M manifest's digest, the op set as u16 LE).
 const M_CIRCUIT_TAG: &[u8] = b"magnetar/rv64m/m-circuit";
+
+const M_MANIFEST: &str = include_str!("../../../artifacts/protocol/m/manifest.json");
+const M_MATRICES: &str = include_str!("../../../artifacts/protocol/m/matrices.json");
+const M_DAG: &str = include_str!("../../../artifacts/protocol/m/dag.json");
+const M_LAYOUT: &str = include_str!("../../../artifacts/protocol/m/layout.json");
 
 fn sha256_hex(bytes: &[u8]) -> String {
     use sha2::Digest;
@@ -135,12 +130,6 @@ fn sha256_hex(bytes: &[u8]) -> String {
 }
 
 impl Circuit {
-    pub fn load(dir: &str) -> Self {
-        let read = |name: &str| std::fs::read_to_string(format!("{dir}/{name}")).expect("artifact");
-        Self::from_manifest(&read("manifest.json"), &read("matrices.json"), &read("dag.json"), &read("layout.json"))
-            .unwrap_or_else(|e| panic!("{dir}: {e}"))
-    }
-
     /// The Jolt CPU circuit for (L, w_pc) (jolt.md J4.1 item 6, J9.1), instantiated from the parametric description
     /// ([`jolt::instance`]) and checked, fail-closed, against the generator's record of the instance. Its
     /// `manifest_digest` is the instance's CPU manifest digest; the parameter set's circuit manifest is
@@ -179,57 +168,27 @@ impl Circuit {
         }
     }
 
-    /// The M-extension M table with every operation ([`Circuit::m_table_for`] with `MOP_ALL`).
-    pub fn m_table(n: usize) -> Self {
-        Self::m_table_for(n, crate::rom::MOP_ALL)
-    }
-
     /// The M-extension M table (artifacts/protocol/m, specs/binary-jolt/rv64m.md M4-M6) for
     /// T = 2^n, specialized to the op set `ops` (`Rom::m_ops` of the image): z_M (2^11 columns),
     /// R2_M (254 F2 rows), R128_M (13 emitted K rows plus the parametric row 14 `m.tau_zero`:
     /// 1 . sum_{n <= f < 32} X^f tau_f = 0) and the DL-M2, DL-M1 definitions, with k_o := 0 for
     /// every operation o outside `ops` ([`Circuit::specialize`]). The manifest pins the three
-    /// artifacts; `manifest_digest` binds the manifest's digest and `ops`.
+    /// artifacts (checked by the test `m_table_artifacts_match_their_manifest_pins`);
+    /// `manifest_digest` binds the manifest's digest and `ops`. Panics on n outside 1..=32 or an
+    /// op set outside the 13 M operations.
     pub fn m_table_for(n: usize, ops: u16) -> Self {
-        Self::m_table_from(
-            include_str!("../../../artifacts/protocol/m/manifest.json"),
-            include_str!("../../../artifacts/protocol/m/matrices.json"),
-            include_str!("../../../artifacts/protocol/m/dag.json"),
-            include_str!("../../../artifacts/protocol/m/layout.json"),
-            n,
-            ops,
-        )
-        .expect("embedded M-table manifest")
-    }
-
-    pub fn m_table_from(manifest: &str, matrices: &str, dag: &str, layout: &str, n: usize, ops: u16) -> Result<Self, String> {
-        #[derive(Deserialize)]
-        struct MManifest {
-            artifacts: HashMap<String, String>,
-        }
-        let m: MManifest = serde_json::from_str(manifest).map_err(|e| format!("manifest: {e}"))?;
-        for (name, text) in [("matrices.json", matrices), ("dag.json", dag), ("layout.json", layout)] {
-            let pinned = m.artifacts.get(name).ok_or_else(|| format!("manifest does not pin {name}"))?;
-            if *pinned != sha256_hex(text.as_bytes()) {
-                return Err(format!("M table {name} differs from its manifest pin"));
-            }
-        }
-        if !(1..=32).contains(&n) {
-            return Err("M table: n outside 1..=32".into());
-        }
-        let mut c = Self::parse(matrices, dag, layout);
-        let tau = c.segments.get("m.T").ok_or("M table has no m.T block")?.clone();
-        if tau.len() != 32 || c.f128.len() != 13 {
-            return Err("M table shape".into());
-        }
+        assert!((1..=32).contains(&n), "M table: n outside 1..=32");
+        let mut c = Self::parse(M_MATRICES, M_DAG, M_LAYOUT);
+        let tau = c.segments["m.T"].clone();
+        assert!(tau.len() == 32 && c.f128.len() == 13, "M table shape");
         c.f128.push([vec![(c.const_z, 1)], (n..32).map(|f| (tau[f], 1u128 << f)).collect(), Vec::new()]);
-        c.specialize(ops)?;
-        c.manifest_digest = crate::statement::digest_framed(M_CIRCUIT_TAG, &[&crate::statement::digest_bytes(manifest.as_bytes()), &ops.to_le_bytes()]);
+        c.specialize(ops).expect("M table specialization");
+        c.manifest_digest = crate::statement::digest_framed(M_CIRCUIT_TAG, &[&crate::statement::digest_bytes(M_MANIFEST.as_bytes()), &ops.to_le_bytes()]);
         c.m_ops = Some(ops);
-        Ok(c)
+        c
     }
 
-    /// The T = 2^n an M-table circuit was instantiated for ([`Circuit::m_table_from`]), read back from its parametric
+    /// The T = 2^n an M-table circuit was instantiated for ([`Circuit::m_table_for`]), read back from its parametric
     /// K row `m.tau_zero` (the last one: 1 · Σ_{n <= f < 32} X^f τ_f = 0). The manifest digest does not cover n (the
     /// parameter set binds n by itself), so a verifier checks with this that the M circuit it evaluates is the one of
     /// the bound n: an M table built for another n has the same digest and constrains other timestamp bits. `None` for
@@ -287,35 +246,13 @@ impl Circuit {
         Ok(())
     }
 
-    /// A circuit from its emitted artifacts. The manifest's SHA-256 pins must match the three
-    /// artifacts read and its `log_ram_words` the circuit's RAM address width; the manifest
-    /// digest is then the jolt-transcript digest hash (SHA3-256) of the manifest bytes.
-    pub fn from_manifest(manifest: &str, matrices: &str, dag: &str, layout: &str) -> Result<Self, String> {
-        let m: Manifest = serde_json::from_str(manifest).map_err(|e| format!("manifest: {e}"))?;
-        for (name, text) in [("matrices.json", matrices), ("dag.json", dag), ("layout.json", layout)] {
-            let pinned = m.artifacts.get(name).ok_or_else(|| format!("manifest does not pin {name}"))?;
-            if *pinned != sha256_hex(text.as_bytes()) {
-                return Err(format!("{name} differs from its manifest pin"));
-            }
-        }
-        let mut circuit = Self::parse(matrices, dag, layout);
-        if circuit.log_ram_words() != Some(m.log_ram_words) {
-            return Err("manifest log_ram_words differs from the circuit's ramaddr width".into());
-        }
-        circuit.manifest_digest = crate::statement::digest_bytes(manifest.as_bytes());
-        Ok(circuit)
-    }
-
     /// L, the width of the RAM address segment.
     pub fn log_ram_words(&self) -> Option<usize> {
         self.segments.get(crate::columns::roles::RAMADDR).map(Vec::len)
     }
 
-    /// A circuit from raw artifacts without a manifest. Its `manifest_digest` is a digest of the
-    /// three artifacts under a tag no manifest digest uses.
-    pub fn parse(matrices: &str, dag: &str, layout: &str) -> Self {
-        let manifest_digest =
-            crate::statement::digest_framed(UNMANIFESTED_TAG, &[matrices.as_bytes(), dag.as_bytes(), layout.as_bytes()]);
+    /// A circuit from its emitted artifacts; the caller sets `manifest_digest`.
+    fn parse(matrices: &str, dag: &str, layout: &str) -> Self {
         let m: Matrices = serde_json::from_str(matrices).expect("matrices");
         let dag: Dag = serde_json::from_str(dag).expect("dag");
         let lay: Layout = serde_json::from_str(layout).expect("layout");
@@ -364,6 +301,23 @@ impl Circuit {
             v[w.bit] = zof(w.id);
         }
         assert!(segments.values().all(|v| v.iter().all(|&z| z != usize::MAX)), "segment bits complete");
-        Circuit { z_bits: lay.z_bits, blocks: lay.blocks, defs, inputs: segs, f2, f128, const_z: zof(0), segments, manifest_digest, m_ops: None }
+        Circuit { z_bits: lay.z_bits, blocks: lay.blocks, defs, inputs: segs, f2, f128, const_z: zof(0), segments, manifest_digest: [0; 32], m_ops: None }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn m_table_artifacts_match_their_manifest_pins() {
+        #[derive(Deserialize)]
+        struct Manifest {
+            artifacts: HashMap<String, String>,
+        }
+        let m: Manifest = serde_json::from_str(M_MANIFEST).unwrap();
+        for (name, text) in [("matrices.json", M_MATRICES), ("dag.json", M_DAG), ("layout.json", M_LAYOUT)] {
+            assert_eq!(m.artifacts[name], sha256_hex(text.as_bytes()), "{name}");
+        }
     }
 }

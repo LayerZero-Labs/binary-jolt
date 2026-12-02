@@ -1,17 +1,14 @@
-//! Committed components of G (base prototype) and the map from z columns to claims.
+//! Committed components of G and the map from z columns to claims.
 //!
-//! The RV64IMAC protocol commits 232 bits per cycle: the direct z blocks (rest0 64, pc 16, rest1 16, cause 4,
-//! rest2 2, halt 1, rest3 1) and the two 64-bit increments, plus the 2^10-bit private window (BitZ:
-//! 236, with rest2 4, rest3 2 and rest4 1; the RV64IMAC protocol deletes `pc_aligned`, `active`, `jalr_target_bit1`
-//! and `target_fault`). G has n+8 variables (256 bits per cycle); components sit at aligned bases
-//! sorted by size, ties by the order below; PI starts at 232 T (2^10-aligned for n >= 8).
+//! Per cycle G commits the direct z blocks (rest0 64, pc 16, rest1 16, cause 4, rest2 2, halt 1, rest3 1, and the
+//! Jolt D.pc_hi when w_pc > 16) and the two 64-bit increments; the M table, the pair table and the untrusted advice U
+//! add their own components. [`GLayout`] places them at aligned bases, sorted by size.
 
 use crate::circuit::Circuit;
 use crate::protocol::{bits_point, Claim, Poly, Segment, K};
 
 /// log2 of G's per-cycle width (256 bits).
 pub const G_LOG_PER_CYCLE: usize = 8;
-pub const COMMITTED_BITS_PER_CYCLE: usize = 232;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Component {
@@ -64,7 +61,7 @@ impl Component {
     pub const M_ROW: [Component; 7] =
         [Component::MQ, Component::MR, Component::MC1, Component::MC2, Component::MC3, Component::MC4, Component::MT];
 
-    /// Whether the component has one row per M-table row (else per cycle, the pair table, or PI).
+    /// Whether the component has one row per M-table row (else per cycle, the pair table, or U).
     pub fn is_m(self) -> bool {
         Self::M_ROW.contains(&self)
     }
@@ -85,21 +82,6 @@ impl Component {
             Component::Halt | Component::Rest3 => 0,
             Component::PcHi(lw) => lw as usize,
             Component::U => 6,
-        }
-    }
-
-    pub fn base_per_cycle(self) -> usize {
-        match self {
-            Component::Rest0 => 0,
-            Component::IncReg => 64,
-            Component::IncRam => 128,
-            Component::Pc => 192,
-            Component::Rest1 => 208,
-            Component::Cause => 224,
-            Component::Rest2 => 228,
-            Component::Halt => 230,
-            Component::Rest3 => 231,
-            _ => panic!("{self:?} is not a per-cycle component"),
         }
     }
 
@@ -134,7 +116,6 @@ pub fn virtual_segment(name: &str) -> Option<Segment> {
     Some(match name {
         "virtual.rom0" => Segment::Rom0,
         "virtual.rom1" => Segment::Rom1,
-        "virtual.rom2" => Segment::Rom2,
         "virtual.rv1" => Segment::Rv1,
         "virtual.rv2" => Segment::Rv2,
         "virtual.wv" => Segment::Wv,
@@ -207,14 +188,6 @@ impl ColumnMap {
         self.entries.get(z).copied().flatten()
     }
 
-    /// Back-compat: the committed component and offset of a direct column.
-    pub fn of(&self, z: usize) -> Option<(Component, usize)> {
-        match self.locate(z)? {
-            (Poly::Committed(c), off, _) => Some((c, off)),
-            _ => None,
-        }
-    }
-
     /// A claim that column `z` has MLE `value` at cycle point `r_u` (on its committed component
     /// or on its virtual block).
     pub fn column_claim(&self, z: usize, r_u: &[K], value: K) -> Claim {
@@ -240,15 +213,12 @@ pub mod roles {
     pub const RV1: &str = "c0.rv1";
     pub const RV2: &str = "c0.rv2";
     pub const WV: &str = "c0.wv";
-    pub const RX: &str = "c0.rx";
-    pub const LY: &str = "c0.ly";
-    pub const MCOV: &str = "c0.mcov";
 }
 
 /// The committed layout of G (README 4.2 as amended by rv64m.md M12 and bitz.md M16): every component
-/// except PI sorted by size, descending (ties: the CPU components in R 4.1 order, then the M
-/// components in table order, then the pair table's P.T), each at the next base that is a multiple
-/// of its size; PI last. Bases are in bits of G; `n_g` = ceil(log2 |G|_used).
+/// sorted by size, descending (ties: the CPU components in R 4.1 order, then the M components in
+/// table order, then the pair table's P.T, then U), each at the next base that is a multiple of its
+/// size. Bases are in bits of G; `n_g` = ceil(log2 |G|_used).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GLayout {
     pub n: usize,
@@ -303,7 +273,7 @@ impl GLayout {
         (b, s)
     }
 
-    /// Row variables of a component's claims: n (per cycle), l (M table), lp (pair table), 0 (PI), or for Jolt's U
+    /// Row variables of a component's claims: n (per cycle), l (M table), lp (pair table), or for Jolt's U
     /// its 2^(d_U - 3) rows, from its placed size (panics as [`GLayout::of`] when U is not placed).
     pub fn row_vars(&self, c: Component) -> usize {
         match c {
