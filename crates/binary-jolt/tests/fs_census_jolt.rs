@@ -9,8 +9,10 @@
 //! Now (the expectations, plan §2.13): the data's integrity; every case's squeeze runs re-formed from its sites and
 //! each within 2^-128 per query, exactly; the claim lists in production order along the pool tags (J13.2) with
 //! J13.3's counts, tied to the census sites that batch them; the recorder, the comparison and the per-run check on a
-//! replay of every case, with forgeries detected. At I1 the implemented verifier, recorded, runs through the same
-//! `prover::sites::{compare, check_runs}` against every case.
+//! replay of every case, with forgeries detected. The implemented verifier, recorded on an honest proof of a case's
+//! configuration (`prover::testkit::census`), runs through the same `prover::sites::{compare, check_runs}` against
+//! every case with n ≥ 17 but design C at n = 20 with P = 0x0009 and 0x0049 (no proof exists at n = 12; the n = 22
+//! and 24 tests are ignored by default).
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -18,6 +20,7 @@ use std::sync::OnceLock;
 use binary_jolt::protocol::{FpVerifier, Labeled};
 use binary_jolt::protocol::{Result, VerifierTr, K};
 use binary_jolt::zkvm::prover::sites::{self, Case, CensusData, Draw, Recorder, Site};
+use binary_jolt::zkvm::prover::testkit::census;
 use binary_jolt::zkvm::prover::types::tag;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -341,6 +344,113 @@ fn the_recorder_and_the_comparison_on_a_replay_of_every_case() {
         }
         assert!(rounds > 0);
     }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The implemented verifier, recorded (J16)
+// ---------------------------------------------------------------------------------------------------------------------
+
+/// A census case by its parameters: the shape, n, P, ℓ and ℓ′ (0: no table), U (log2 bits) and the trusted-advice flag.
+#[derive(Clone, Copy, Debug)]
+struct Key {
+    shape: &'static str,
+    n: usize,
+    ops: u16,
+    l: usize,
+    lp: usize,
+    u: Option<u32>,
+    ta: bool,
+}
+
+/// The one census case of `k`.
+fn case_of(k: Key) -> &'static Case {
+    let mut it = data().census.cases.iter().filter(|c| {
+        (c.shape.as_str(), c.n, c.ops(), c.l, c.lp, c.u_log_bits, c.trusted_advice) == (k.shape, k.n, k.ops, k.l, k.lp, k.u, k.ta)
+    });
+    let c = it.next().unwrap_or_else(|| panic!("no census case {k:?}"));
+    assert!(it.next().is_none(), "two census cases {k:?}");
+    c
+}
+
+/// J16 on one census case: an honest frontend proof of exactly its configuration (`testkit::census`: every dimension
+/// the case fixes checked against it), the implemented verifier (`frontend::verify`) recorded on it, its draws equal
+/// to the case's sites (`sites::compare`) and its own squeeze runs, the case's in number, each within 2^-128 per
+/// query (`sites::check_runs`).
+fn live(k: Key) {
+    let c = case_of(k);
+    let what = format!("{} n = {} P = {} l = {} l' = {}", c.shape, c.n, c.ops, c.l, c.lp);
+    let start = std::time::Instant::now();
+    let plan = census::Plan::of(c);
+    let parts = census::parts::<binary_jolt::pcs::hash::DefaultHash>(&plan).unwrap_or_else(|e| panic!("{what}: {e}"));
+    census::check_shape(&parts, c).unwrap_or_else(|e| panic!("{what}: {e}"));
+    let built = start.elapsed().as_secs_f64();
+    let draws = census::record(&parts).unwrap_or_else(|e| panic!("{what}: {e}"));
+    sites::compare(&draws, &c.sites).unwrap_or_else(|e| panic!("{what}: the live verifier differs from the census: {e}"));
+    let runs = sites::check_runs(&draws, &c.sites).unwrap_or_else(|e| panic!("{what}: {e}"));
+    assert_eq!(runs.len(), c.run_count, "{what}");
+    // The recording identifies its case: the comparison fails against every other census case.
+    for o in data().census.cases.iter().filter(|o| !std::ptr::eq(*o, c)) {
+        assert!(sites::compare(&draws, &o.sites).is_err(), "{what}: the recording also matches {} n = {} P = {} l' = {}", o.shape, o.n, o.ops, o.lp);
+    }
+    eprintln!(
+        "J16: {what}: the live verifier's {} draws and {} squeeze runs are the census case's (parts {built:.1} s, prove and record {:.1} s)",
+        draws.len(),
+        runs.len(),
+        start.elapsed().as_secs_f64() - built
+    );
+}
+
+/// The census cases recorded live, one test each (attributes pass through: `#[ignore]` for the heavy ones).
+macro_rules! live {
+    ($($(#[$attr:meta])* $name:ident: $key:expr;)*) => {
+        $(
+            #[test]
+            $(#[$attr])*
+            fn $name() {
+                live($key);
+            }
+        )*
+    };
+}
+
+const FULL: u16 = 0x1fff;
+
+const fn key(shape: &'static str, n: usize, ops: u16, l: usize, lp: usize, u: Option<u32>, ta: bool) -> Key {
+    Key { shape, n, ops, l, lp, u, ta }
+}
+
+live! {
+    live_small_n17_p0: key("small", 17, 0, 0, 0, None, false);
+    live_small_n20_p0: key("small", 20, 0, 0, 0, None, false);
+    live_small_n17_full: key("small", 17, FULL, 11, 0, None, false);
+    live_small_n20_full: key("small", 20, FULL, 14, 0, None, false);
+    live_point1_n17_p0: key("point1", 17, 0, 0, 0, None, true);
+    live_point1_n17_full: key("point1", 17, FULL, 11, 0, Some(25), true);
+    live_point1_n20_p0: key("point1", 20, 0, 0, 0, None, true);
+    live_point1_n20_full: key("point1", 20, FULL, 14, 0, Some(25), true);
+    live_point1_n20_p0_no_trusted_advice: key("point1", 20, 0, 0, 0, None, false);
+    live_point1_n20_full_no_trusted_advice: key("point1", 20, FULL, 14, 0, Some(25), false);
+    live_point1_n20_full_design_c: key("point1", 20, FULL, 14, 9, Some(25), true);
+    live_point2_n17_p0: key("point2", 17, 0, 0, 0, None, true);
+    live_point2_n17_full: key("point2", 17, FULL, 11, 0, Some(16), true);
+    live_point2_n20_p0: key("point2", 20, 0, 0, 0, None, true);
+    live_point2_n20_full: key("point2", 20, FULL, 14, 0, Some(16), true);
+    #[ignore = "heavy: T = 2^22"]
+    live_point1_n22_p0: key("point1", 22, 0, 0, 0, None, true);
+    #[ignore = "heavy: T = 2^22"]
+    live_point1_n22_full: key("point1", 22, FULL, 16, 0, Some(25), true);
+    #[ignore = "heavy: T = 2^24"]
+    live_point1_n24_p0: key("point1", 24, 0, 0, 0, None, true);
+    #[ignore = "heavy: T = 2^24"]
+    live_point1_n24_full: key("point1", 24, FULL, 18, 0, Some(25), true);
+    #[ignore = "heavy: T = 2^22"]
+    live_point2_n22_p0: key("point2", 22, 0, 0, 0, None, true);
+    #[ignore = "heavy: T = 2^22"]
+    live_point2_n22_full: key("point2", 22, FULL, 16, 0, Some(16), true);
+    #[ignore = "heavy: T = 2^24"]
+    live_point2_n24_p0: key("point2", 24, 0, 0, 0, None, true);
+    #[ignore = "heavy: T = 2^24"]
+    live_point2_n24_full: key("point2", 24, FULL, 18, 0, Some(16), true);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

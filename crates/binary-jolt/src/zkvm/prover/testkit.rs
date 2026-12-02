@@ -144,6 +144,7 @@ pub fn rng(seed: u64) -> TestRng {
     TestRng(seed)
 }
 
+pub mod census;
 pub mod lockstep;
 
 /// Jolt programs for the executor and its differential against Jolt's tracer. A program is a list of 32-bit words at
