@@ -2,11 +2,10 @@
 //! The batched grand-product GKR of BitZ (§2.3, Construction 6.2) on binary-jolt's sumcheck conventions: the
 //! schedule both parties follow, and the verifier.
 //!
-//! **Tree.** Leaves L(b, c′) = (A_b^σ − 1)·bit(b, c) + 1 for rows b < 2^t and batch columns c′ = c + 2^s·σ
-//! (σ < 2 under Method 2, σ = 0 under Round 1); level ℓ + 1 at in-tree index y is the product of level ℓ at 2y and
-//! 2y + 1, so level ℓ at y is the product of the rows [y·2^ℓ, (y + 1)·2^ℓ). Level t is the batch of roots R(c′).
+//! **Tree.** Leaves L(b, c) = (A_b − 1)·bit(b, c) + 1 for rows b < 2^t and columns c < 2^s; level ℓ + 1 at
+//! in-tree index y is the product of level ℓ at 2y and 2y + 1, so level ℓ at y is the product of the rows [y·2^ℓ, (y + 1)·2^ℓ). Level t is the batch of roots R(c).
 //!
-//! **Layer ℓ** reduces a claim Ṽ_(ℓ+1)(z) = v, z = (z_y ‖ z_c′) with t − ℓ − 1 in-tree and s′ column
+//! **Layer ℓ** reduces a claim Ṽ_(ℓ+1)(z) = v, z = (z_y ‖ z_c′) with t − ℓ − 1 in-tree and s column
 //! coordinates, by the degree-3 sumcheck of Σ_x eq(z, x)·Ṽ_ℓ(0, x)·Ṽ_ℓ(1, x) (the pair bit lowest). Each round
 //! sends binary-jolt's compressed (c0, c2, c3) and grinds [`G_ROUND`] bits (loss 3: 3/2^128 by Schwartz–Zippel,
 //! BitZ Lemma 6.3); the challenges bind the variables in [`layer_order`]. The prover then sends
@@ -15,8 +14,8 @@
 //! Ṽ_ℓ(β ‖ r) = L + β(L + R).
 //!
 //! **Order.** The low-entropy prover binds, at layer ℓ ≤ 3, K = 3 − ℓ in-tree variables from the bit buckets and
-//! J more from per-chunk lookup tables before it materializes anything; materialized tables keep the batch columns
-//! low in memory, so their sumcheck binds the s′ column variables next and the remaining in-tree variables last.
+//! J more from per-chunk lookup tables before it materializes anything; materialized tables keep the columns
+//! low in memory, so their sumcheck binds the s column variables next and the remaining in-tree variables last.
 //! The order is part of the protocol (both parties derive it from the shape); it changes no soundness term.
 
 use crate::protocol::{eq1, one, verify_round, Result, VerifierTr, K};
@@ -33,7 +32,7 @@ pub const MAT_LOG: usize = 21;
 pub struct LayerPlan {
     /// In-tree variables (t − ℓ − 1).
     pub y_vars: usize,
-    /// Column variables s′.
+    /// Column variables s.
     pub c_vars: usize,
     /// Bit rounds (3 − ℓ for ℓ ≤ 2).
     pub k_bit: usize,
@@ -58,10 +57,10 @@ impl LayerPlan {
     }
 }
 
-/// The plan of layer ℓ for 2^t rows and s′ column variables. Levels ℓ ≤ 3 bind their first 3 − ℓ in-tree
-/// variables from bit buckets and then J = clamp((t − 4) + s′ − mat_log, 0, t − 4) more from lookup tables, so the
+/// The plan of layer ℓ for 2^t rows and s column variables. Levels ℓ ≤ 3 bind their first 3 − ℓ in-tree
+/// variables from bit buckets and then J = clamp((t − 4) + s − mat_log, 0, t − 4) more from lookup tables, so the
 /// dense table they hand over has at most 2^mat_log positions when the in-tree variables allow it; levels 4 and 5
-/// (products of level-3 table values) bind J = clamp(y + s′ − mat_log, 0, y) by lookup rounds. Levels ≥ 6 are
+/// (products of level-3 table values) bind J = clamp(y + s − mat_log, 0, y) by lookup rounds. Levels ≥ 6 are
 /// stored and dense.
 pub fn layer_plan(t: usize, cvars: usize, level: usize, mat_log: usize) -> LayerPlan {
     assert!(t >= super::bits::MIN_T && level < t);

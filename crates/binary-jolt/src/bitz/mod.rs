@@ -24,8 +24,8 @@
 //! 1. µ′ (3 K), grinding, seed → q′.
 //! 2. Fold values (ℓ₂ K), range and reconstruction checks.
 //! 3. Images A_b = g^(γ_b) (row weights), G_c = g^(fold) (both parties, [`expo::Comb`]; the verifier computes the
-//!    2^t row images only at step 5, four at a time, without storing them); ζ ∈ K^(s′) after
-//!    ⌈log₂ s′⌉ grinding bits (loss s′: the batched root claim Σ_c′ eq(ζ, c′)·(R(c′) − G(c′)) is a nonzero
+//!    2^t row images only at step 5, four at a time, without storing them); ζ ∈ K^s after
+//!    ⌈log₂ s⌉ grinding bits (loss s: the batched root claim Σ_c′ eq(ζ, c′)·(R(c′) − G(c′)) is a nonzero
 //!    multilinear polynomial in ζ if any root differs).
 //! 4. The batched grand-product GKR ([`gkr`], prover [`forest`]): t layers of degree-3 rounds, 2 bits each.
 //! 5. The post-GKR sumcheck ([`reduce`]): t degree-2 rounds, 1 bit each, and the bit-claim value.
@@ -257,7 +257,7 @@ pub fn prove<P: ParGrind>(tr: &mut P, p: &Params, claim: &LinearClaim, bits: &Bi
     tr.send(&sent.iter().map(|&x| K::from_raw(x)).collect::<Vec<_>>());
     let t0 = Instant::now();
     let comb = Comb::generator();
-    let images = vec![comb.pows_below(&rows, bits_of(qp))];
+    let images = comb.pows_below(&rows, bits_of(qp));
     let roots = comb.pows(&folds);
     times.images = t0.elapsed().as_secs_f64();
     tr.grind(p.zeta_grind());
@@ -267,7 +267,7 @@ pub fn prove<P: ParGrind>(tr: &mut P, p: &Params, claim: &LinearClaim, bits: &Bi
     let leaf = forest::Prover::new(bits, &images, p.mat_log).prove(tr, root, &mut times.gkr_parts)?;
     times.gkr = t0.elapsed().as_secs_f64();
     let t0 = Instant::now();
-    let out = reduce::prove(tr, bits, &images[0], &leaf, p.post_grind)?;
+    let out = reduce::prove(tr, bits, &images, &leaf, p.post_grind)?;
     times.reduce = t0.elapsed().as_secs_f64();
     Ok((out, times))
 }
