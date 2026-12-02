@@ -12,7 +12,7 @@
 //! - step 2: the Val-evaluation rounds ([`super::val_rounds`]) with the final-RAM term
 //!   β_f RA((r_f ‖ c), t′) Inc_r_o(t′) ([`super::FinalRam`], read from the trace for 4 rounds, then stored).
 
-use super::ram::{address_rounds, replay, zero_cells_ra, LiveCycles, PartialMle, Trace};
+use super::ram::{address_rounds, replay, zero_cells_ra, AddressTerms, LiveCycles, Trace};
 use super::sparse::{cycle_rounds_with_products, BitProduct, Layout, MultiFold, Products};
 use super::{halted_tail, val_rounds, word_mle_multi, FinalRam, Phases, WordFold, WORD_VARS};
 use crate::eq::eq_eval;
@@ -103,8 +103,12 @@ pub(crate) fn prove<P: ProverTr + ?Sized>(tw: &Twist1, tr: &mut P, trace: &Trace
     cells.par_sort_unstable_by_key(|c| c.0);
     drop((ks, metas));
     let (e1, e2, ez) = (eq_eval(rho1_t, &r_t), eq_eval(rho2_t, &r_t), eq_eval(&rho_z, &r_t));
-    let region: [(K, &dyn PartialMle); 2] = [(g[2] * ez * acc_r[0], &masks.ld), (g[3] * ez * acc_r[1], &masks.st)];
-    let (r_k, fin) = address_rounds(tr, cells, l, [g[0] * e1, g[1] * e2], &region, grind_bits(ADDRESS_LOSS));
+    let terms = AddressTerms {
+        prods: vec![(g[0] * e1, 0, 1), (g[1] * e2, 0, 2)],
+        lins: vec![],
+        masks: vec![(g[2] * ez * acc_r[0], 0, &masks.ld), (g[3] * ez * acc_r[1], 0, &masks.st)],
+    };
+    let (r_k, fin) = address_rounds(tr, cells, l, &terms, grind_bits(ADDRESS_LOSS));
     let m = vec![fin[1], fin[2], fin[0], acc_r[0], acc_r[1]];
     tr.send(&m);
     // The M0 terms' values, point by point (J6.5's round-7 pin), from the trace's prover-side sources.

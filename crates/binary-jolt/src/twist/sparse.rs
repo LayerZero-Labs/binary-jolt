@@ -11,10 +11,8 @@
 //!
 //! The field elements of an entry are stored contiguously (`ra` slots, then value slots) with a
 //! runtime stride, so the layout follows the number of claims. Rows live in segments that are
-//! bound in place. The per-round kernels are specialized to the layouts in use (`Fixed`), with
-//! runtime-shaped ones (`DynRounds`) for the rest; both compute the same values. A `Source` can
-//! instead supply the first rounds' messages and the first stored level directly from the trace.
-
+//! bound in place. The per-round kernels are specialized to the layouts in use (`Fixed`). A `Source`
+//! supplies the first rounds' messages and the first stored level directly from the trace.
 
 mod extras;
 mod kernels;
@@ -88,21 +86,6 @@ impl MultiFold {
         WordFold { tables }
     }
 
-    /// out[q] = fold_q(w) for every value slot.
-    #[inline(always)]
-    pub fn fold_into(&self, w: u64, out: &mut [K]) {
-        let nq = self.nq;
-        assert_eq!(out.len(), nq);
-        let b0 = (w & 0xff) as usize;
-        out.copy_from_slice(&self.rows[b0 * nq..(b0 + 1) * nq]);
-        for g in 1..8 {
-            let b = ((w >> (8 * g)) & 0xff) as usize;
-            for (o, &x) in out.iter_mut().zip(&self.rows[(g * 256 + b) * nq..(g * 256 + b + 1) * nq]) {
-                *o += x;
-            }
-        }
-    }
-
     /// fold_q(w) for every value slot, with the slot count known at compile time.
     #[inline(always)]
     pub fn fold<const NQ: usize>(&self, w: u64) -> [K; NQ] {
@@ -168,23 +151,9 @@ pub(crate) struct TailRow {
 /// The n cycle rounds of a read/write-checking sumcheck whose cycle polynomial is
 ///   sum_terms scale_term eq(tau_j, t) sum_k ra_a(k, t) Val_q(k, t) + sum_extras eq(tau_j, t) x(t)
 /// with dense extras (j, x). Each round sends s(X) = sum_j pi_j eq(tau_j,i, X) Q_j(X) in full,
-/// with pi_j the bound eq prefix of point j. Returns the point and the bound matrix.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn cycle_rounds<P: crate::protocol::ProverTr + ?Sized>(
-    tr: &mut P,
-    m: CycleMajor,
-    lay: &Layout,
-    tau: &[&[K]],
-    scale: &[K],
-    extras: Vec<(usize, Vec<K>)>,
-    claims: Option<Vec<K>>,
-    grind: u32,
-) -> (Vec<K>, CycleMajor) {
-    run_rounds::<P, NoSource>(tr, Start::Matrix(m), lay, tau, scale, extras, None, claims, grind, None)
-}
-
-/// The same rounds, with the first `virtual_rounds` rounds' rows built on the fly from `src` and
-/// the matrix materialized directly at level `virtual_rounds` (no lower level is ever stored).
+/// with pi_j the bound eq prefix of point j. The first `virtual_rounds` (at least one) rounds'
+/// rows are built on the fly from `src` and the matrix is materialized directly at that level (no
+/// lower level is ever stored). Returns the point and the bound matrix.
 /// `first`, when given, holds every extra's first-round pair sums (sum_p eq(tau_j[1..], p) x(2p),
 /// the same with x(2p + 1)), computed by whoever built the extra in that pass.
 #[allow(clippy::too_many_arguments)]
@@ -201,7 +170,7 @@ pub(crate) fn cycle_rounds_from<P: crate::protocol::ProverTr + ?Sized, L: Source
     claims: Option<Vec<K>>,
     grind: u32,
 ) -> (Vec<K>, CycleMajor) {
-    run_rounds(tr, Start::Virtual { src, rounds: virtual_rounds, stride }, lay, tau, scale, extras, first, claims, grind, None)
+    run_rounds(tr, src, virtual_rounds, stride, lay, tau, scale, extras, first, claims, grind, None)
 }
 
 /// [`cycle_rounds_from`] with dense [`Products`] (Jolt's region terms) and no per-point claims (their round
@@ -218,38 +187,15 @@ pub(crate) fn cycle_rounds_with_products<P: crate::protocol::ProverTr + ?Sized, 
     prods: &mut Products,
     grind: u32,
 ) -> (Vec<K>, CycleMajor) {
-    run_rounds(tr, Start::Virtual { src, rounds: virtual_rounds, stride }, lay, tau, scale, Vec::new(), None, None, grind, Some(prods))
-}
-
-/// A source with no rows (the materialized start).
-pub(crate) struct NoSource;
-impl Source for NoSource {
-    type Level<'s> = NoSource;
-    fn level(&self, _: &[K]) -> NoSource {
-        unreachable!()
-    }
-}
-impl Level for NoSource {
-    fn count(&self, _: usize) -> usize {
-        unreachable!()
-    }
-    fn row<W: Sink>(&self, _: usize, _: &mut W) {
-        unreachable!()
-    }
-    fn message(&self, _: &[(usize, usize, usize)], _: &[Vec<K>], _: bool) -> Vec<[K; 3]> {
-        unreachable!()
-    }
-}
-
-enum Start<'a, L> {
-    Matrix(CycleMajor),
-    Virtual { src: &'a L, rounds: usize, stride: usize },
+    run_rounds(tr, src, virtual_rounds, stride, lay, tau, scale, Vec::new(), None, None, grind, Some(prods))
 }
 
 #[allow(clippy::too_many_arguments)]
 fn run_rounds<P: crate::protocol::ProverTr + ?Sized, L: Source>(
     tr: &mut P,
-    start: Start<L>,
+    src: &L,
+    virtual_rounds: usize,
+    stride: usize,
     lay: &Layout,
     tau: &[&[K]],
     scale: &[K],
@@ -263,22 +209,9 @@ fn run_rounds<P: crate::protocol::ProverTr + ?Sized, L: Source>(
     let kern = kernels(lay);
     use crate::protocol::{eq1, one, prove_round};
     let n = tau[0].len();
-    let (mut m, src, virt) = match start {
-        Start::Matrix(m) => {
-            assert_eq!(m.rows(), 1 << n);
-            (Some(m), None, 0)
-        }
-        Start::Virtual { src, rounds, stride } => {
-            assert_eq!(stride, lay.stride());
-            let virt = rounds.min(n);
-            // No virtual round: store level 0 from the source.
-            let m = (virt == 0).then(|| {
-                src.level(&[]).materialize(1 << n, stride)
-            });
-            (m, Some(src), virt)
-        }
-    };
-    assert!(n >= 1 && tau.iter().all(|t| t.len() == n) && scale.len() == lay.terms.len());
+    let virt = virtual_rounds.min(n);
+    let mut m: Option<CycleMajor> = None;
+    assert!(virt >= 1 && stride == lay.stride() && n >= 1 && tau.iter().all(|t| t.len() == n) && scale.len() == lay.terms.len());
     // e[j][m] = eq(tau_j[i+1..], m) over the unbound variables above the current one.
     let mut e: Vec<Vec<K>> = tau.iter().map(|t| crate::eq::eq_table_par(&t[1..])).collect();
     let mut pi = vec![one(); tau.len()];
@@ -300,7 +233,7 @@ fn run_rounds<P: crate::protocol::ProverTr + ?Sized, L: Source>(
         let inv: Option<Vec<K>> = claims.as_ref().and_then(|_| pi.iter().zip(tau).map(|(&p, t)| (p * t[i]).inverse()).collect());
         let s1 = inv.is_none();
         let (mut q, counts) = if i < virt {
-            (src.unwrap().level(&point).message(&lay.terms, &e, s1), None)
+            (src.level(&point).message(&lay.terms, &e, s1), None)
         } else if let Some((q, counts)) = pending.take() {
             (q, Some(counts))
         } else {
@@ -402,17 +335,15 @@ fn run_rounds<P: crate::protocol::ProverTr + ?Sized, L: Source>(
         if i + 1 == virt && i + 1 < n {
             // Materialize the first stored level directly, with its round's message per segment.
             let s1n = s1_next();
-            let (mm, parts) = src.unwrap().level(&point).materialize_then(1 << (n - virt), lay.stride(), |sg, seg| {
+            let (mm, parts) = src.level(&point).materialize_then(1 << (n - virt), lay.stride(), |sg, seg| {
                 let half = (seg.offsets.len() - 1) / 2;
                 kern.segment_message(seg, sg * half, &e, s1n)
             });
-            if parts.iter().all(|p| p.is_some()) {
-                let (gs, cs): (Vec<Vec<[K; 3]>>, Vec<Vec<u32>>) = parts.into_iter().map(|p| p.unwrap()).unzip();
-                pending = Some((reduce_terms(gs, lay.terms.len()), cs));
-            }
+            let (gs, cs): (Vec<Vec<[K; 3]>>, Vec<Vec<u32>>) = parts.into_iter().unzip();
+            pending = Some((reduce_terms(gs, lay.terms.len()), cs));
             m = Some(mm);
         } else if i + 1 == virt {
-            m = Some(src.unwrap().level(&point).materialize(1 << (n - virt), lay.stride()));
+            m = Some(src.level(&point).materialize(1 << (n - virt), lay.stride()));
         } else if i >= virt && i + 1 < n {
             // Bind, with the next round's message.
             let (bound, msg) = kern.bind_message(m.take().unwrap(), r, counts.unwrap(), &e, s1_next());

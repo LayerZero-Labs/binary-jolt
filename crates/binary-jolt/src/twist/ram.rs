@@ -473,24 +473,31 @@ pub(crate) trait PartialMle: Sync {
     fn bind(&self, r: &[K]) -> Box<dyn Fn(u64) -> K + Sync + '_>;
 }
 
-/// The address rounds (degree 2) of
-///   sum_k RA(k) (w_1 Val_1(k) + w_2 Val_2(k) + sum_m c_m F_m(k))
-/// on the support of RA, Val_1 and Val_2: `entries` (k ascending, [RA, Val_1, Val_2]) hold every
-/// k where one of them is nonzero, so absent cells are zero there. The masks F_m (`masks`: (c_m,
-/// F_m), possibly none) are public and need not vanish off the support: every round evaluates them
-/// at both cells of each pair it visits ([`PartialMle`]); a pair whose RA is 0 at both cells adds
-/// nothing to their terms. Messages as `Quadratic` sends them. Returns r_k and RA, Val_1, Val_2
-/// there (the verifier evaluates the masks itself).
-pub(crate) fn address_rounds<P: ProverTr + ?Sized>(
+/// The address terms of a sparse address sumcheck over slot vectors f_0..f_{S-1}:
+///   sum_k (sum_(c, a, b) c f_a(k) f_b(k) + sum_(c, h) c f_h(k) + sum_(c, a, F) c f_a(k) F(k)),
+/// products of two slots, linear slots, and slots times public masks F ([`PartialMle`]).
+pub(crate) struct AddressTerms<'a> {
+    pub prods: Vec<(K, usize, usize)>,
+    pub lins: Vec<(K, usize)>,
+    pub masks: Vec<(K, usize, &'a dyn PartialMle)>,
+}
+
+/// The address rounds (degree 2) of [`AddressTerms`] on the support of the slots: `entries` (k
+/// ascending) hold every k where some slot is nonzero, so absent cells are zero there (a dense
+/// table is the support of every cell). The masks need not vanish off the support: every round
+/// evaluates them at both cells of each pair it visits; a pair whose masked slot is 0 at both cells
+/// adds nothing to that term. Each round sends (q(0), q(1) + q(0) + q(inf), q(inf)). Returns the
+/// point and every slot there (the verifier evaluates the masks itself).
+pub(crate) fn address_rounds<P: ProverTr + ?Sized, const S: usize>(
     tr: &mut P,
-    mut entries: Vec<(u64, [K; 3])>,
+    mut entries: Vec<(u64, [K; S])>,
     l: usize,
-    w: [K; 2],
-    masks: &[(K, &dyn PartialMle)],
+    terms: &AddressTerms,
     grind: u32,
-) -> (Vec<K>, [K; 3]) {
+) -> (Vec<K>, [K; S]) {
     let mut point = Vec::with_capacity(l);
-    let nm = masks.len();
+    let (np, nl, nm) = (terms.prods.len(), terms.lins.len(), terms.masks.len());
+    let width = 3 * np + 2 * nl + 3 * nm;
     for _ in 0..l {
         // Split at pair boundaries for the parallel passes (one part for small supports).
         let parts = if entries.len() < 1 << 14 { 1 } else { rayon::current_num_threads() * 4 };
@@ -503,37 +510,41 @@ pub(crate) fn address_rounds<P: ProverTr + ?Sized>(
             cuts.push(c);
         }
         cuts.push(entries.len());
-        let pair = |i: usize, e: &[(u64, [K; 3])]| -> (usize, [K; 3], [K; 3]) {
+        let pair = |i: usize, e: &[(u64, [K; S])]| -> (usize, [K; S], [K; S]) {
             let (k, x) = e[i];
             match e.get(i + 1) {
                 Some(&(k1, y)) if k1 >> 1 == k >> 1 => (2, x, y),
-                _ if k & 1 == 0 => (1, x, [zero(); 3]),
-                _ => (1, [zero(); 3], x),
+                _ if k & 1 == 0 => (1, x, [zero(); S]),
+                _ => (1, [zero(); S], x),
             }
         };
-        // F_m~(r_k[..round] ‖ h) for the free coordinates h.
-        let fs: Vec<_> = masks.iter().map(|(_, f)| f.bind(&point)).collect();
-        // Per part: [X = 0, 1, inf] for RA Val_1, RA Val_2, then RA F_m per mask.
+        // F~(r_k[..round] ‖ h) for the free coordinates h.
+        let fs: Vec<_> = terms.masks.iter().map(|(_, _, f)| f.bind(&point)).collect();
+        // Per part: [X = 0, 1, inf] per product, [X = 0, 1] per linear slot, [X = 0, 1, inf] per mask.
         let sums = cuts
             .par_windows(2)
             .map(|c| {
-                let mut s = vec![zero(); 6 + 3 * nm];
+                let mut s = vec![zero(); width];
                 let mut i = c[0];
                 while i < c[1] {
                     let (step, x, y) = pair(i, &entries);
-                    for (q, wq) in [(1, 0), (2, 3)] {
-                        s[wq] += x[0] * x[q];
-                        s[wq + 1] += y[0] * y[q];
-                        s[wq + 2] += (x[0] + y[0]) * (x[q] + y[q]);
+                    for (sp, &(_, a, b)) in s.chunks_mut(3).zip(&terms.prods) {
+                        sp[0] += x[a] * x[b];
+                        sp[1] += y[a] * y[b];
+                        sp[2] += (x[a] + y[a]) * (x[b] + y[b]);
                     }
-                    if nm > 0 && (x[0] != zero() || y[0] != zero()) {
-                        // Both siblings, present or not.
-                        let h = entries[i].0 & !1;
-                        for (f, sm) in fs.iter().zip(s[6..].chunks_mut(3)) {
+                    for (sl, &(_, h)) in s[3 * np..].chunks_mut(2).zip(&terms.lins) {
+                        sl[0] += x[h];
+                        sl[1] += y[h];
+                    }
+                    for ((sm, &(_, a, _)), f) in s[3 * np + 2 * nl..].chunks_mut(3).zip(&terms.masks).zip(&fs) {
+                        if x[a] != zero() || y[a] != zero() {
+                            // Both siblings, present or not.
+                            let h = entries[i].0 & !1;
                             let (f0, f1) = (f(h), f(h | 1));
-                            sm[0] += x[0] * f0;
-                            sm[1] += y[0] * f1;
-                            sm[2] += (x[0] + y[0]) * (f0 + f1);
+                            sm[0] += x[a] * f0;
+                            sm[1] += y[a] * f1;
+                            sm[2] += (x[a] + y[a]) * (f0 + f1);
                         }
                     }
                     i += step;
@@ -541,7 +552,7 @@ pub(crate) fn address_rounds<P: ProverTr + ?Sized>(
                 s
             })
             .reduce(
-                || vec![zero(); 6 + 3 * nm],
+                || vec![zero(); width],
                 |mut a, b| {
                     for (x, y) in a.iter_mut().zip(b) {
                         *x += y;
@@ -550,16 +561,25 @@ pub(crate) fn address_rounds<P: ProverTr + ?Sized>(
                 },
             );
         drop(fs);
-        let mut q = [0, 1, 2].map(|j| w[0] * sums[j] + w[1] * sums[3 + j]);
-        for (m, &(c, _)) in masks.iter().enumerate() {
-            for (j, qj) in q.iter_mut().enumerate() {
-                *qj += c * sums[6 + 3 * m + j];
+        let mut q = [zero(); 3];
+        for (sp, &(c, _, _)) in sums.chunks(3).zip(&terms.prods) {
+            for j in 0..3 {
+                q[j] += c * sp[j];
+            }
+        }
+        for (sl, &(c, _)) in sums[3 * np..].chunks(2).zip(&terms.lins) {
+            q[0] += c * sl[0];
+            q[1] += c * sl[1];
+        }
+        for (sm, &(c, _, _)) in sums[3 * np + 2 * nl..].chunks(3).zip(&terms.masks) {
+            for j in 0..3 {
+                q[j] += c * sm[j];
             }
         }
         let [q0, q1, qi] = q;
         let r = prove_round(tr, &[q0, q1 + q0 + qi, qi], grind);
         point.push(r);
-        let parts: Vec<Vec<(u64, [K; 3])>> = cuts
+        let parts: Vec<Vec<(u64, [K; S])>> = cuts
             .par_windows(2)
             .map(|c| {
                 let mut out = Vec::with_capacity(c[1] - c[0]);
@@ -574,6 +594,6 @@ pub(crate) fn address_rounds<P: ProverTr + ?Sized>(
             .collect();
         entries = parts.concat();
     }
-    let fin = entries.first().map_or([zero(); 3], |e| e.1);
+    let fin = entries.first().map_or([zero(); S], |e| e.1);
     (point, fin)
 }

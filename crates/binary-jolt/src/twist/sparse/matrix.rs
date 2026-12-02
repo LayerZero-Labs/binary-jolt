@@ -14,16 +14,6 @@ pub(crate) struct RowWriter<'a> {
 }
 
 impl RowWriter<'_> {
-    #[inline(always)]
-    pub fn push(&mut self, meta: Meta, mut slot: impl FnMut(usize) -> K) {
-        let base = self.n * self.stride;
-        for s in 0..self.stride {
-            self.ks[base + s].write(slot(s));
-        }
-        self.meta[self.n].write(meta);
-        self.n += 1;
-    }
-
     /// Push an entry whose `stride` field slots are given.
     #[inline(always)]
     pub fn push_slice(&mut self, meta: Meta, ks: &[K]) {
@@ -193,19 +183,9 @@ pub(super) fn union(even: &[Meta], odd: &[Meta], mut f: impl FnMut(Option<usize>
 pub(super) type Row<'s> = (&'s [K], &'s [Meta]);
 
 impl CycleMajor {
-    /// `build` with per-segment state: segment rows are filled in order by `fill(state, r, w)`,
-    /// starting from `init(first row of the segment)`.
-    pub fn build_with<S>(
-        rows: usize,
-        stride: usize,
-        count: impl Fn(usize) -> usize + Sync,
-        init: impl Fn(usize) -> S + Sync,
-        fill: impl Fn(&mut S, usize, &mut RowWriter) + Sync,
-    ) -> Self {
-        Self::build_with_then(rows, stride, count, init, fill, |_, _| (), None).0
-    }
-
-    /// `build_with`, then `after(index, segment)` on each segment in the task that built it. With
+    /// Build the matrix with per-segment state: segment rows are filled in order by `fill(state, r, w)`, starting
+    /// from `init(first row of the segment)`, with `count(r)` entries in row r; then `after(index, segment)` runs on
+    /// each segment in the task that built it. With
     /// `tail`, only the segments up to the one holding row `tail.from - 1` are built (at least one);
     /// the later rows are the tail's row, stored once.
     pub fn build_with_then<S, B: Send>(
