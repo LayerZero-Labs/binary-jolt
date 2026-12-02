@@ -32,7 +32,8 @@ use grid::{grid_depth, grid_rounds};
 use layer::Form;
 use crate::zkvm::circuit::Circuit;
 use crate::zkvm::columns::ColumnMap;
-use crate::field::eq::{eq_eval, eq_table, MultiByteTables, MAX_COLS};
+use crate::field::bit_sums::ColumnSums;
+use crate::field::eq::{eq_eval, eq_table, MAX_COLS};
 use crate::protocol::*;
 use crate::zkvm::witness::Planes;
 use std::collections::BTreeSet;
@@ -254,7 +255,7 @@ struct Pack {
     parts: Vec<(usize, u32)>,
     /// Output index of every table column.
     outs: Vec<usize>,
-    tables: MultiByteTables,
+    tables: ColumnSums,
 }
 
 impl Pack {
@@ -307,7 +308,7 @@ impl Pack {
                     }
                 }
                 let refs: Vec<&[K]> = cols.iter().map(|c| &c[..]).collect();
-                Pack { parts, outs, tables: MultiByteTables::new(&refs, nibbles) }
+                Pack { parts, outs, tables: ColumnSums::new(&refs, nibbles) }
             })
             .collect()
     }
@@ -631,34 +632,51 @@ fn broadcast_rounds<P: ProverTr + ?Sized>(tr: &mut P, planes: &Planes, blocks: &
     if n > 1 {
         let (r0_raw, one_r0) = (r0.to_raw(), (one() + r0).to_raw());
         let _prod = crate::runtime::measure::span("dl.broadcast.produce");
-        // The row of one position (cycles u0, u0 + 1 of the current chunk); returns the guard
-        // bits (a, a + b) of the position, a and b the guards at u0 and u0 + 1.
-        let row_at = |ch: &mut Chunk, u0: usize, row: &mut [u128]| -> (u64, u64) {
-            ch.load(&layout, planes, u0 / 64);
-            let (i0, i1) = (u0 % 64, u0 % 64 + 1);
-            let (mut am, mut dm) = (0u64, 0u64);
-            // G(r0) = a + r0 (a + b) for Boolean guards.
-            for (g, o) in row[..ng].iter_mut().enumerate() {
-                let (a, b) = (ch.guard(g, i0), ch.guard(g, i1));
-                am |= a << g;
-                dm |= (a ^ b) << g;
-                *o = match (a, b) {
-                    (0, 0) => 0,
-                    (1, 1) => 1,
-                    (0, _) => r0_raw,
-                    _ => one_r0,
-                };
-            }
-            row[ng..].iter_mut().for_each(|x| *x = 0);
-            for (pe, po) in packs_even.iter().zip(&packs_odd) {
-                let w0 = pe.word(|i| ch.word(sources[i].0, i0));
-                let w1 = pe.word(|i| ch.word(sources[i].0, i1));
-                let v = pe.tables.sums_pair(w0, &po.tables, w1);
-                for (cc, &s) in pe.outs.iter().enumerate() {
-                    row[s] ^= v[cc].to_raw();
+        // The rows of the positions p0 .. p0 + rows.len() / width (position p: cycles 2p, 2p + 1),
+        // eight positions per pass of the column sums; bits[k] = the guard bits (a, a + b) of
+        // position p0 + k, a and b the guards at its two cycles.
+        let rows_at = |ch: &mut Chunk, p0: usize, rows: &mut [u128], bits: &mut [(u64, u64)]| {
+            let mut words = vec![[[0u64; 8]; 2]; packs_even.len()];
+            for (j, (rows, bits)) in rows.chunks_mut(8 * width).zip(bits.chunks_mut(8)).enumerate() {
+                for (k, (row, bits)) in rows.chunks_exact_mut(width).zip(bits.iter_mut()).enumerate() {
+                    let u0 = 2 * (p0 + 8 * j + k);
+                    ch.load(&layout, planes, u0 / 64);
+                    let (i0, i1) = (u0 % 64, u0 % 64 + 1);
+                    let (mut am, mut dm) = (0u64, 0u64);
+                    // G(r0) = a + r0 (a + b) for Boolean guards.
+                    for (g, o) in row[..ng].iter_mut().enumerate() {
+                        let (a, b) = (ch.guard(g, i0), ch.guard(g, i1));
+                        am |= a << g;
+                        dm |= (a ^ b) << g;
+                        *o = match (a, b) {
+                            (0, 0) => 0,
+                            (1, 1) => 1,
+                            (0, _) => r0_raw,
+                            _ => one_r0,
+                        };
+                    }
+                    row[ng..].iter_mut().for_each(|x| *x = 0);
+                    *bits = (am, dm);
+                    for (w, pe) in words.iter_mut().zip(&packs_even) {
+                        w[0][k] = pe.word(|i| ch.word(sources[i].0, i0));
+                        w[1][k] = pe.word(|i| ch.word(sources[i].0, i1));
+                    }
+                }
+                let n = rows.len() / width;
+                for ((w, pe), po) in words.iter_mut().zip(&packs_even).zip(&packs_odd) {
+                    // Positions past the end read zero words.
+                    w.iter_mut().for_each(|w| w[n..].fill(0));
+                    if w[0] == [0; 8] && w[1] == [0; 8] {
+                        continue;
+                    }
+                    let v = pe.tables.sums_pair8(&w[0], Some((&po.tables, &w[1])));
+                    for (cc, &s) in pe.outs.iter().enumerate() {
+                        for (row, x) in rows.chunks_exact_mut(width).zip(&v[cc]) {
+                            row[s] ^= x.to_raw();
+                        }
+                    }
                 }
             }
-            (am, dm)
         };
         // With several guards per point, round 1 comes from the guard bits instead of products:
         // with G(r0) = a + r0 d at a position (d = a + b), for a pair of positions (P0, P1)
@@ -667,18 +685,18 @@ fn broadcast_rounds<P: ProverTr + ?Sized>(tr: &mut P, planes: &Planes, blocks: &
         // four eq-weighted sums per point instead of two plus two products per guard.
         let products: usize = insts.iter().map(|i| i.prods.len()).sum();
         let rows = |p0: usize, rows: &mut [u128]| {
-            let mut ch = Chunk::new(&layout);
-            for (k, row) in rows.chunks_exact_mut(width).enumerate() {
-                row_at(&mut ch, 2 * (p0 + k), row);
-            }
+            let mut bits = vec![(0, 0); rows.len() / width];
+            rows_at(&mut Chunk::new(&layout), p0, rows, &mut bits);
         };
         let terms: Vec<_> = insts.iter().map(|i| (i.prods.clone(), i.lin.clone())).collect();
         let fill = |p0: usize, rows: &mut [u128], out: &mut [K]| {
-            let mut ch = Chunk::new(&layout);
-            for (k, (pair, o)) in rows.chunks_exact_mut(2 * width).zip(out.chunks_exact_mut(4 * np)).enumerate() {
-                let (v0, v1) = pair.split_at_mut(width);
-                let (a0, d0) = row_at(&mut ch, 2 * (p0 + 2 * k), v0);
-                let (a1, d1) = row_at(&mut ch, 2 * (p0 + 2 * k + 1), v1);
+            let pairs = (rows.len() / (2 * width)).min(out.len() / (4 * np));
+            let rows = &mut rows[..2 * width * pairs];
+            let mut bits = vec![(0, 0); 2 * pairs];
+            rows_at(&mut Chunk::new(&layout), p0, rows, &mut bits);
+            for ((pair, o), b) in rows.chunks_exact(2 * width).zip(out.chunks_exact_mut(4 * np)).zip(bits.chunks_exact(2)) {
+                let (v0, v1) = pair.split_at(width);
+                let ((a0, d0), (a1, d1)) = (b[0], b[1]);
                 let m = |bits: u64, g: usize| 0u128.wrapping_sub(((bits >> g) & 1) as u128);
                 for (p, (prods, lin)) in terms.iter().enumerate() {
                     let (mut q0a, mut q0b, mut qia, mut qib) = (0u128, 0u128, 0u128, 0u128);

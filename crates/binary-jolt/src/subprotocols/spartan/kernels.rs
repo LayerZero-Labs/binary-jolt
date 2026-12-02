@@ -5,12 +5,13 @@
 //! in u of the row bits. Rounds 0..l use small-value sums: the extension of a bit column to the
 //! grid {0,1,inf}^l (inf = leading coefficient) is still bit valued, the inf value being a XOR, so
 //! per block of 2^l cycles every grid product is an AND of row vectors, combined over rows with
-//! byte tables. At Boolean points the summand is the row residual, zero for a satisfying witness,
+//! weighted bit sums ([`BitSums`]). At Boolean points the summand is the row residual, zero for a satisfying witness,
 //! and C vanishes at every point with an inf coordinate; so only A B at the 3^l - 2^l non-Boolean
 //! points is accumulated. Round l reads the row bit planes again with eq tables of the bound
 //! challenges, and from round l + 1 on per-row tables, built the same way, are folded.
 
-use crate::field::eq::{eq_table, eq_table_par, Acc, ByteTables};
+use crate::field::bit_sums::BitSums;
+use crate::field::eq::{eq_table, eq_table_par, Acc};
 use crate::subprotocols::sumcheck::tail::{hole_blocks, hole_mass, Hole};
 use std::ops::Range;
 use crate::field::simd::{Mul, Wide, V};
@@ -102,7 +103,7 @@ pub fn small_value_sums(rows: &F2Rows, planes: &Planes, grid: &Grid, tau_u: &[K]
     let task = n.min(TASK_BITS);
     let lo = eq_table(&tau_u[l..task]);
     let hi = eq_table_par(&tau_u[task..]);
-    let tabs = ByteTables::new(weights);
+    let tabs = crate::field::eq::ByteTables::new(weights);
     let chunks = 1usize << (task - 6);
     let per_chunk = 64 >> l;
     let size = grid.points();
@@ -155,7 +156,8 @@ pub fn small_value_sums(rows: &F2Rows, planes: &Planes, grid: &Grid, tau_u: &[K]
 }
 
 /// `small_value_sums` with the grid steps' weighted sums in ZMM lanes: four consecutive steps (each
-/// destination point is one step's) per product with the block weight, instead of one each.
+/// destination point is one step's) per product with the block weight, instead of one each. The
+/// row sums of eight steps come from one [`BitSums::sums`].
 #[cfg(zmm)]
 pub fn small_value_sums(rows: &F2Rows, planes: &Planes, grid: &Grid, tau_u: &[K], weights: &[K], tail: &Range<usize>) -> Vec<K> {
     let plan = planes.plan(&f2_columns(rows));
@@ -165,7 +167,7 @@ pub fn small_value_sums(rows: &F2Rows, planes: &Planes, grid: &Grid, tau_u: &[K]
     let task = n.min(TASK_BITS);
     let lo = eq_table(&tau_u[l..task]);
     let hi = eq_table_par(&tau_u[task..]);
-    let tabs = ByteTables::new(weights);
+    let sums = BitSums::new(weights);
     let chunks = 1usize << (task - 6);
     let per_chunk = 64 >> l;
     let size = grid.points();
@@ -192,23 +194,26 @@ pub fn small_value_sums(rows: &F2Rows, planes: &Planes, grid: &Grid, tau_u: &[K]
                         ga[i] = va[(blk << l) | b];
                         gb[i] = vb[(blk << l) | b];
                     }
-                    for (g, a) in grid.steps.chunks(4).zip(acc.iter_mut()) {
-                        let mut v = [V::zero(); 4];
-                        let mut any = false;
-                        for (&(d, s0, s1), vk) in g.iter().zip(v.iter_mut()) {
+                    for (g, a) in grid.steps.chunks(8).zip(acc.chunks_mut(2)) {
+                        let mut xy = [[0u64; 2]; 8];
+                        let mut any = [0u64; 2];
+                        for (k, (&(d, s0, s1), p)) in g.iter().zip(xy.iter_mut()).enumerate() {
                             let x = [ga[s0][0] ^ ga[s1][0], ga[s0][1] ^ ga[s1][1]];
                             let y = [gb[s0][0] ^ gb[s1][0], gb[s0][1] ^ gb[s1][1]];
                             ga[d] = x;
                             gb[d] = y;
-                            let xy = [x[0] & y[0], x[1] & y[1]];
-                            // Many grid products vanish (guards); their table sums are zero.
-                            if xy[0] | xy[1] != 0 {
-                                *vk = V::of(tabs.sum_bits(&xy));
-                                any = true;
-                            }
+                            *p = [x[0] & y[0], x[1] & y[1]];
+                            any[k / 4] |= p[0] | p[1];
                         }
-                        if any {
-                            a.madd(&e, V4::from_lanes(v));
+                        // Many grid products vanish (guards); their row sums are zero.
+                        if any == [0; 2] {
+                            continue;
+                        }
+                        let v = sums.sums(&xy);
+                        for ((a, v), any) in a.iter_mut().zip(v.chunks_exact(4)).zip(any) {
+                            if any != 0 {
+                                a.madd(&e, V4::of_fn(|i| v[i]));
+                            }
                         }
                     }
                 }
@@ -315,36 +320,47 @@ unsafe impl Send for InPlace {}
 #[cfg(zmm)]
 unsafe impl Sync for InPlace {}
 
-/// The table entries of the 64 >> l blocks of one chunk (see `F2Tables`), with `tabs` the byte
-/// tables of eq(rho, .) over the 2^l cycles of a block.
-fn chunk_entries(rows: &F2Rows, cw: &[u64], tabs: &ByteTables, l: usize, weights: &[K], out: &mut [K]) {
+/// The table entries of the 64 >> l blocks of one chunk (see `F2Tables`), with `sums` the bit sums
+/// under eq(rho, .) over the 2^l cycles of a block.
+fn chunk_entries(rows: &F2Rows, cw: &[u64], sums: &BitSums, l: usize, weights: &[K], out: &mut [K]) {
     let r = rows.len();
-    let bytes = (1usize << l) / 8;
+    // A weight for every row: the zero weights below only pad the lanes past the last row.
+    assert!(weights.len() >= r);
+    let width = 2 * r + 1;
+    let blocks = 64 >> l;
     let mut words = [[0u64; MAX_ROWS]; 3];
     for (side, ws) in words.iter_mut().enumerate() {
         row_words(rows, side, cw, ws);
     }
-    for (blk, o) in out.chunks_mut(2 * r + 1).enumerate() {
-        // The block's bits of a row word (zero for most guard and flag rows).
-        let block_bits = |word: u64| {
-            let x = word >> (8 * bytes * blk);
-            if bytes == 8 {
-                x
+    // The C side's weighted sums of each block, reduced once.
+    let mut c = [Wide::zero(); 8];
+    let mut bound = [[zero(); 8]; 8];
+    for row0 in (0..r).step_by(8) {
+        let m: [Mul; 8] = std::array::from_fn(|v| Mul::new(weights.get(row0 + v).copied().unwrap_or(zero())));
+        for (side, ws) in words.iter().enumerate() {
+            let w8: &[u64; 8] = ws[row0..row0 + 8].try_into().expect("MAX_ROWS is a multiple of 8");
+            // Rows of zero words (most guard and flag rows) bind to zero.
+            if *w8 == [0; 8] {
+                bound[..blocks].iter_mut().for_each(|b| *b = [zero(); 8]);
             } else {
-                x & ((1u64 << (8 * bytes)) - 1)
+                sums.block_sums(w8, &mut bound[..blocks]);
             }
-        };
-        // Lookups summed in vector registers; the C side's weighted sum is reduced once.
-        let bound = |x: u64| (0..bytes).fold(V::zero(), |s, t| s.add(V::at(&tabs.tables[t], ((x >> (8 * t)) & 0xff) as usize)));
-        let mut c = Wide::zero();
-        for row in 0..r {
-            let (a, b, cc) = (block_bits(words[0][row]), block_bits(words[1][row]), block_bits(words[2][row]));
-            o[row] = if a == 0 { zero() } else { bound(a).get() };
-            o[r + row] = if b == 0 { zero() } else { Mul::new(weights[row]).mul(bound(b)).get() };
-            if cc != 0 {
-                c.madd(&Mul::new(weights[row]), bound(cc));
+            for (o, (b, c)) in out.chunks_mut(width).zip(bound.iter().zip(c.iter_mut())) {
+                for (v, (&x, m)) in b.iter().zip(&m).enumerate().take(r - row0) {
+                    match side {
+                        0 => o[row0 + v] = x,
+                        1 => o[r + row0 + v] = if x == zero() { zero() } else { m.mul(V::of(x)).get() },
+                        _ => {
+                            if x != zero() {
+                                c.madd(m, V::of(x));
+                            }
+                        }
+                    }
+                }
             }
         }
+    }
+    for (o, c) in out.chunks_mut(width).zip(c) {
         o[2 * r] = c.get();
     }
 }
@@ -404,10 +420,10 @@ impl F2Tables {
     }
 
     /// The entry of a tail chunk (every block of it).
-    fn tail_entry(rows: &F2Rows, planes: &Planes, tail: &Range<usize>, tabs: &ByteTables, l: usize, weights: &[K]) -> Vec<K> {
+    fn tail_entry(rows: &F2Rows, planes: &Planes, tail: &Range<usize>, sums: &BitSums, l: usize, weights: &[K]) -> Vec<K> {
         let width = 2 * rows.len() + 1;
         let mut out = vec![zero(); (64 >> l) * width];
-        chunk_entries(rows, &planes.tail_chunk(tail), tabs, l, weights, &mut out);
+        chunk_entries(rows, &planes.tail_chunk(tail), sums, l, weights, &mut out);
         out.truncate(width);
         out
     }
@@ -420,7 +436,7 @@ impl F2Tables {
         let l = rho.len();
         assert!((3..=6).contains(&l) && rows.len() <= MAX_ROWS);
         let (r, width) = (rows.len(), 2 * rows.len() + 1);
-        let tabs = ByteTables::new(&eq_table(rho));
+        let sums = BitSums::new(&eq_table(rho));
         let per_chunk = 64 >> l;
         let split = rest.len() / 2;
         let (e_lo, e_hi) = (eq_table(&rest[..split]), eq_table_par(&rest[split..]));
@@ -432,7 +448,7 @@ impl F2Tables {
         let parts = data.par_chunks_mut(2 * width * e_lo.len()).zip(e_hi.par_iter()).enumerate().filter(|(h, _)| !hole.contains(h)).map(|(h, (out, &eh))| {
             let mut buf = planes.buf();
             for (c, o) in out.chunks_mut(per_chunk * width).enumerate() {
-                chunk_entries(rows, planes.chunk_plan(h * task_chunks + c, plan.as_ref(), &mut buf), &tabs, l, weights, o);
+                chunk_entries(rows, planes.chunk_plan(h * task_chunks + c, plan.as_ref(), &mut buf), &sums, l, weights, o);
             }
             let (mut s0, mut si) = (zero(), zero());
             for (pair, &el) in out.chunks(2 * width).zip(&e_lo) {
@@ -443,7 +459,7 @@ impl F2Tables {
             (eh, s0, si)
         });
         let (s0, si) = sum_weighted(parts);
-        let entry = if hole.is_empty() { Vec::new() } else { Self::tail_entry(rows, planes, tail, &tabs, l, weights) };
+        let entry = if hole.is_empty() { Vec::new() } else { Self::tail_entry(rows, planes, tail, &sums, l, weights) };
         let s0 = s0 + Self::tail_message(r, &entry, &e_hi, &hole);
         let per = 2 * e_lo.len();
         (F2Tables { rows: r, data, spare: Vec::new(), hole: Hole::new(per * hole.start..per * hole.end), tail: entry }, (s0, si))
@@ -456,7 +472,7 @@ impl F2Tables {
         let plan = planes.plan(&f2_columns(rows));
         assert_eq!(rho.len(), 5);
         let width = 2 * rows.len() + 1;
-        let tabs = ByteTables::new(&eq_table(rho));
+        let sums = BitSums::new(&eq_table(rho));
         let split = rest.len() / 2;
         let (e_lo, e_hi) = (eq_table(&rest[..split]), eq_table_par(&rest[split..]));
         let hole = hole_blocks(e_hi.len(), e_lo.len(), tail);
@@ -465,7 +481,7 @@ impl F2Tables {
             let (mut s0, mut si) = (zero(), zero());
             let mut buf = planes.buf();
             for (lo, &el) in e_lo.iter().enumerate() {
-                chunk_entries(rows, planes.chunk_plan(h * e_lo.len() + lo, plan.as_ref(), &mut buf), &tabs, 5, weights, &mut out);
+                chunk_entries(rows, planes.chunk_plan(h * e_lo.len() + lo, plan.as_ref(), &mut buf), &sums, 5, weights, &mut out);
                 let (x0, xi) = Self::pair(rows.len(), &out[..width], &out[width..]);
                 s0 += el * x0;
                 si += el * xi;
@@ -473,7 +489,7 @@ impl F2Tables {
             (eh, s0, si)
         });
         let (s0, si) = sum_weighted(parts);
-        let entry = if hole.is_empty() { Vec::new() } else { Self::tail_entry(rows, planes, tail, &tabs, 5, weights) };
+        let entry = if hole.is_empty() { Vec::new() } else { Self::tail_entry(rows, planes, tail, &sums, 5, weights) };
         (s0 + Self::tail_message(rows.len(), &entry, &e_hi, &hole), si)
     }
 
@@ -649,8 +665,8 @@ impl F2Tables {
 
 /// sum_u eq(r, u) z_y(u) for every column y of `cols` (r of n = log2 cycles variables), in one
 /// walk over the chunk-major planes: per block of 2^10 cycles, a chunk reads only its eight byte
-/// tables (they stay in L1) and its row of column words; one product per column and block
-/// applies the high eq weight.
+/// groups of the low eq weights ([`BitSums::sums_at`], eight columns at a time) and its row of
+/// column words; one product per column and block applies the high eq weight.
 pub fn columns_at(planes: &Planes, cols: &[usize], r: &[K]) -> Vec<K> {
     columns_at_many(planes, &[(cols, r)]).pop().expect("one item")
 }
@@ -668,7 +684,7 @@ pub fn columns_at_many_live(planes: &Planes, items: &[(&[usize], &[K])], tail: &
     let Some(&(_, r0)) = items.first() else { return Vec::new() };
     assert!(items.iter().all(|(_, r)| r.len() == r0.len()) && planes.words << 6 == 1 << r0.len());
     let lo_bits = r0.len().min(10);
-    let tabs: Vec<ByteTables> = items.iter().map(|(_, r)| ByteTables::new(&eq_table(&r[..lo_bits]))).collect();
+    let sums: Vec<BitSums> = items.iter().map(|(_, r)| BitSums::new(&eq_table(&r[..lo_bits]))).collect();
     let his: Vec<Vec<K>> = items.iter().map(|(_, r)| eq_table_par(&r[lo_bits..])).collect();
     let chunks = 1usize << (lo_bits - 6);
     let mut idx: Vec<Vec<usize>> = items.iter().map(|(c, _)| c.to_vec()).collect();
@@ -685,14 +701,15 @@ pub fn columns_at_many_live(planes: &Planes, items: &[(&[usize], &[K])], tail: &
                 ps.iter_mut().for_each(|p| p.fill(zero()));
                 for c in 0..chunks {
                     let cw = rd.chunk(b * chunks + c, &mut buf);
-                    for ((p, cols), tb) in ps.iter_mut().zip(idx).zip(&tabs) {
-                        let t = &tb.tables[8 * c..8 * c + 8];
-                        for (p, &y) in p.iter_mut().zip(cols) {
-                            // Zero words (sparse columns) add the tables' zero entries.
-                            let w = cw[y];
-                            if w != 0 {
-                                let s = (0..8).fold(V::zero(), |s, k| s.add(V::at(&t[k], ((w >> (8 * k)) & 0xff) as usize)));
-                                *p += s.get();
+                    for ((p, cols), s) in ps.iter_mut().zip(idx).zip(&sums) {
+                        for (p, cols) in p.chunks_mut(8).zip(cols.chunks(8)) {
+                            let w: [u64; 8] = std::array::from_fn(|k| cols.get(k).map_or(0, |&y| cw[y]));
+                            // Zero words (sparse columns) add nothing.
+                            if w == [0; 8] {
+                                continue;
+                            }
+                            for (p, v) in p.iter_mut().zip(s.sums_at(8 * c, &w)) {
+                                *p += v;
                             }
                         }
                     }

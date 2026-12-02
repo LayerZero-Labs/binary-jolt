@@ -139,15 +139,19 @@ fn grid_moments(
             m | (on as u64) << (i % 64)
         });
         let live = |i: usize| sources.len() > 64 || (live >> i) & 1 == 1;
-        for b in 0..bw {
-            for pk in &packs {
-                let word = pk.word(|i| if live(i) { ch.word(sources[i].0, u0 + b) } else { 0 });
-                if word == 0 {
+        // Eight cycles per pass of the column sums.
+        for pk in &packs {
+            for b0 in (0..bw).step_by(8) {
+                let n = (bw - b0).min(8);
+                let words: [u64; 8] = std::array::from_fn(|k| if k < n { pk.word(|i| if live(i) { ch.word(sources[i].0, u0 + b0 + k) } else { 0 }) } else { 0 });
+                if words == [0; 8] {
                     continue;
                 }
-                let v = pk.tables.sums(word);
+                let v = pk.tables.sums8(&words);
                 for (cc, &s) in pk.outs.iter().enumerate() {
-                    vals[(s - ng) * bw + b] += v[cc];
+                    for (x, &y) in vals[(s - ng) * bw + b0..][..n].iter_mut().zip(&v[cc]) {
+                        *x += y;
+                    }
                 }
             }
         }
