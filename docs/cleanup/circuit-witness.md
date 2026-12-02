@@ -9,14 +9,15 @@ Branch `cleanup/circuit-witness`, based on `cleanup/pr54-architecture` (2bd0ec3)
 `program_slot/`), `prover/advice.rs` (+ `advice/`), `prover/advice_source.rs`; the integration tests that exercise them.
 `artifacts/protocol/` and `tools/protocol/` were read only.
 
-LOC of the area: 8231 before, 7986 after (-245). Whole branch: 21 files, +143 / -386.
+LOC of the area: 8231 before; 7986 after round 1 (-245); 8159 after round 2 (+173, from proposals 1, 2 and 4 below).
+Whole branch: 24 files, +488 / -564.
 
 ## 2. Jolt comparison
 
 | Component | Jolt counterpart | Decision | Reason |
 | --- | --- | --- | --- |
 | CPU circuit generator (`circuit/jolt.rs`, `artifacts.rs`) | `jolt-r1cs` (`R1csBuilder`, `ConstraintMatrices`) at main | kept | `jolt-r1cs` builds prime-field R1CS over `JoltField`. Ours is GF(2) rows plus F128 rows packed 64 members per row, with product folding and CSE. It must emit the Python generator's JSON byte for byte, because the artifact SHA-256s go into the circuit manifest digest and from there into the parameter-set identity. No Jolt builder produces those bytes. |
-| `Circuit` loader (`circuit.rs`) | Jolt's uniform R1CS constraints are Rust code, not loaded artifacts | kept (dead loaders deleted) | The JSON round trip (emit, then parse) parses exactly the bytes that are hashed. A direct Builder-to-`Circuit` path is proposed in section 4. |
+| `Circuit` loader (`circuit.rs`) | Jolt's uniform R1CS constraints are Rust code, not loaded artifacts | adopted for the CPU circuit (round 2) | Like Jolt, the CPU circuit now comes straight from Rust builder code. The JSON is emitted only to hash it, and a 352-instance equality test guards it. The M table is still parsed from its pinned artifacts, once per process. |
 | Bit-sliced witness planes (`witness.rs`) | `jolt-witness` (+derive): trace to atomic witnesses to bundles over field elements | kept | Our z is 2^10 bit columns, 64 cycles per `u64`. Compact planes rebuild ROM lanes and definitions per chunk. `jolt-witness` produces field-valued per-cycle witnesses for a prime-field Spartan, so its layout and kernels do not carry over. |
 | Column map / G layout (`columns.rs`) | `jolt-witness` shapes, `jolt-claims` ids | kept | Claims here are on bit offsets inside power-of-two z blocks, and the G packing is Magnetar's (aligned bases, carriers of 128 bits). |
 | `protocol.rs` (transcript traits, compressed sumcheck rounds) | `jolt-transcript` (imported already), `jolt-sumcheck` | kept | We already import `jolt-transcript` (Keccak, grinding, `ChallengeCodec`). `jolt-sumcheck`'s compressed round recovers c1 as claim - 2c0 - ...; in characteristic 2 s(0)+s(1) = c1+...+cd, so the message format differs. The Gruen split-eq helper is likewise char-2 specific. |
@@ -78,7 +79,71 @@ was 288 (ours) against 292 (baseline), and prove_ms and verify_ms are within noi
 
    Spec section references (J9.1, J4.3 item 7, …) are kept, because they state protocol meaning.
 
+### Round 2 (coordinator's proposals 1, 2 and 4)
+
+6. **circuit: build the Jolt circuit from the generator, cache the M table, resolve block owners once** (af37eb2).
+   - *Proposal 1, direct build.*
+     - `jolt::instance` returns the instance's artifacts and its circuit over wire ids (`RawCircuit`), and
+       `Circuit::from_raw` re-indexes that into z order.
+     - `Circuit::jolt` no longer parses the JSON it emits. The JSON is still emitted, SHA-256'd and checked against
+       `grid.json`.
+     - The packed F128 rows are computed once (`Builder::packed`) and feed both the JSON and the circuit.
+     - `every_instance_equals_the_generator` now also asserts, for all 352 instances, that
+       `from_raw(built) == from_raw(parse(artifacts))`. `Circuit` derives `PartialEq` for this. The test passes.
+   - *Proposal 2, M table.*
+     - The embedded M artifacts are parsed once per process (`OnceLock`) and cloned per (n, ops).
+     - `parse` no longer allocates a `String` key for every column lookup: `column_to_z` becomes a `Vec`, and the M
+       table's wire ids skip 1198-1200.
+     - A Rust generator for the M table, mirroring the CPU one, was not written. It would mean porting the M
+       generator's Python (several hundred lines), for about 1.7 ms of one-off cold parse.
+   - *Proposal 4, one block table.*
+     - `columns::BLOCKS` is the single table of z block names to claim owners (committed component, D.pc_hi, or
+       virtual segment).
+     - `Block::poly` is resolved once, when a circuit is built (`columns::block_poly`, with the width check).
+     - `ColumnMap::new`, Spartan's `route_claims` and `dl::layer::layer` now compare `b.poly` and no longer match
+       names. `Component::from_z_block` and `columns::virtual_segment` are deleted.
+     - `Block::kind` is a `BlockKind` enum; the unused `owner` field is dropped.
+     - `witness.rs` uses `Def::col`.
+   - Edits in other areas, all mechanical:
+     - `spartan.rs`: `route_claims` matches on `b.poly`, and `b.kind == BlockKind::Public`.
+     - `dl/layer.rs`: one `find` predicate.
+     - `mosaic/packing.rs` was left untouched: it still finds blocks through `Component::z_block`, which now reads
+       `BLOCKS`.
+
+   Gates:
+   - All six proof digests equal the baseline (table above).
+   - The generator test with the new equality check passes.
+   - Lib tests pass for `spartan::`, `dl::`, `columns::`, `mosaic::`, `circuit::`, `witness::` and `mtable::`.
+   - Integration tests pass: j4x_planes, j4b1_next, j4d_routers_stage, j4d_router, statement_binding, j4b1_table,
+     j4x_run.
+
+   Timings (machine shared with other agents):
+
+   | measurement | baseline | this branch |
+   | --- | --- | --- |
+   | `CircuitsJ::new`, warm | ~7.5 ms | ~4.1 ms |
+   | `Circuit::jolt` | ~4.8 ms | ~3.6 ms |
+   | `m_table_for`, cold | ~2.4 ms | ~1.7 ms |
+   | `m_table_for`, cached | — | ~0.2 ms |
+   | e2e whir `verify_ms`, median | 25 / 26 / 25 | 19 / 19 / 19 |
+   | sha2-chain `verify_ms` | ~28 | ~21 |
+
+   - The e2e whir row is 3 interleaved rounds of `--reps 5` against the baseline binary.
+   - `frontend_bench` and all `prove_ms` values are unchanged within noise.
+   - The e2e verifier runs in the same process as the prover, so its M table is already cached. A standalone verifier
+     pays the 1.7 ms cold parse once.
+   - What remains of `Circuit::jolt` (about 3.6 ms) is building the circuit plus emitting and hashing the six artifacts.
+     Dropping emission of the artifacts the circuit does not need (`counts`, `block-manifest`, `rom-schema`) in favour
+     of `grid.json`'s recorded hashes would change runtime fail-closed into test-time proof, so it is left as a policy
+     decision.
+   - LOC: this round adds code to the area (+173). The direct path needs `RawCircuit`/`from_raw` and `Builder::raw`,
+     and the block table spells out owners that the old `match`es held implicitly. `spartan.rs` and `dl/layer.rs`
+     shrink.
+
 ## 4. Proposed, not done
+
+Items 1, 2 and 4 below were done in round 2 (section 3, item 6); they are kept here for the record.
+
 
 1. **Build the Jolt `Circuit` directly from the Builder; keep JSON only for hashing.**
    - Today `Circuit::jolt` emits six JSON artifacts, SHA-256s them, checks them against `grid.json`, then re-parses
