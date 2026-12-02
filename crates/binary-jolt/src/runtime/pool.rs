@@ -365,6 +365,84 @@ pub fn storage<T: Pooled>(len: usize) -> Vec<T> {
     }
 }
 
+/// Fresh zeros (never pooled) for a table that is then updated in place (`x += ..`), with the pages that hold
+/// `ranges` faulted in by stores, in parallel; positions inside `skip` are not stored to.
+///
+/// An update's first access to a page of fresh zeroed memory is a load: the kernel maps its shared zero page there,
+/// and the store that follows takes a second fault that copies it and, on Linux, flushes that page's TLB entry on the
+/// other cores running the process (at 96 threads, tens of microseconds of kernel time per page). A store first takes
+/// one fault and no flush. Pages outside `ranges` are not touched here.
+pub fn zeroed_for_update<T: Pooled>(len: usize, ranges: &[std::ops::Range<usize>], skip: &[std::ops::Range<usize>]) -> Vec<T> {
+    // vec! of a zero integer is the allocator's zeroed memory (fresh pages for a large table).
+    let mut raw: Vec<T::Raw> = vec![T::Raw::default(); len];
+    let spans = update_spans(len, ranges, skip);
+    // The spans as disjoint slices.
+    let mut parts: Vec<&mut [T::Raw]> = Vec::with_capacity(spans.len());
+    let (mut rest, mut at): (&mut [T::Raw], usize) = (&mut raw, 0);
+    for r in &spans {
+        let (_, tail) = std::mem::take(&mut rest).split_at_mut(r.start - at);
+        let (part, tail) = tail.split_at_mut(r.end - r.start);
+        parts.push(part);
+        (rest, at) = (tail, r.end);
+    }
+    // One store per 4 KiB (the smallest page size) and one at the end of each chunk: every page of a span is stored to.
+    let step = (4096 / std::mem::size_of::<T::Raw>().max(1)).max(1);
+    let zero = T::Raw::default();
+    parts.into_par_iter().for_each(|part| {
+        part.par_chunks_mut(step << 6).for_each(|chunk| {
+            for i in (0..chunk.len()).step_by(step).chain([chunk.len() - 1]) {
+                // SAFETY: i < chunk.len(). Volatile, so the compiler keeps a zero stored over memory it may know
+                // the allocator zeroed; the entry is zero before and after.
+                unsafe { std::ptr::write_volatile(chunk.as_mut_ptr().add(i), zero) };
+            }
+        });
+    });
+    T::from_raw(raw)
+}
+
+/// The positions of `ranges` (clipped to `len`) outside every `skip` range, as sorted, disjoint, nonempty spans.
+fn update_spans(len: usize, ranges: &[std::ops::Range<usize>], skip: &[std::ops::Range<usize>]) -> Vec<std::ops::Range<usize>> {
+    let sorted = |rs: &[std::ops::Range<usize>]| {
+        let mut v: Vec<std::ops::Range<usize>> =
+            rs.iter().map(|r| r.start.min(len)..r.end.min(len)).filter(|r| r.start < r.end).collect();
+        v.sort_by_key(|r| r.start);
+        let mut merged: Vec<std::ops::Range<usize>> = Vec::with_capacity(v.len());
+        for r in v {
+            match merged.last_mut() {
+                Some(m) if r.start <= m.end => m.end = m.end.max(r.end),
+                _ => merged.push(r),
+            }
+        }
+        merged
+    };
+    let (keep, skip) = (sorted(ranges), sorted(skip));
+    let mut out = Vec::with_capacity(keep.len());
+    let mut holes = skip.iter().peekable();
+    for r in keep {
+        let mut at = r.start;
+        while let Some(h) = holes.peek() {
+            if h.end <= at {
+                holes.next();
+            } else if h.start >= r.end {
+                break;
+            } else {
+                if h.start > at {
+                    out.push(at..h.start);
+                }
+                at = h.end;
+                if h.end > r.end {
+                    break;
+                }
+                holes.next();
+            }
+        }
+        if at < r.end {
+            out.push(at..r.end);
+        }
+    }
+    out
+}
+
 /// Set a table's length; new entries are zero, written in parallel.
 fn resize<T: Pooled>(v: &mut Vec<T>, len: usize) {
     if v.len() >= len {
@@ -416,7 +494,8 @@ fn make_room(size: usize) {
 /// memory peak: they only fill the headroom below the mark that live tables already reached, so
 /// the pool's budget bounds reuse, not memory. With this allocator the pool's own [`make_room`]
 /// steps aside. A thread that holds (or is taking) the pool's lock skips the release, so an
-/// allocation never waits for a lock its own thread holds.
+/// allocation never waits for a lock its own thread holds. On Linux it also asks for transparent
+/// huge pages on every block of 2 MiB and more ([`advise_huge`], [`set_huge_pages`]).
 ///
 /// The library cannot install a global allocator; a binary does, in one line (the benchmark
 /// binaries do, and their measurements include it):
@@ -449,7 +528,11 @@ impl Marks {
     /// Large bytes `old` replaced by `new`: update the live count and raise the mark. Wrapping
     /// and saturating arithmetic: the allocator never panics, whatever the build profile.
     fn count(&self, old: usize, new: usize) {
-        if new >= old {
+        // Small blocks count as 0: skip the shared counters, which every core would otherwise contend for.
+        if new == old {
+            return;
+        }
+        if new > old {
             let live = self.live.fetch_add(new - old, Ordering::Relaxed).wrapping_add(new - old);
             self.mark.fetch_max(live, Ordering::Relaxed);
             self.measured.fetch_max(live, Ordering::Relaxed);
@@ -480,6 +563,7 @@ unsafe impl std::alloc::GlobalAlloc for RoomAllocator {
         let p = unsafe { std::alloc::System.alloc(layout) };
         if !p.is_null() {
             MARKS.count(0, large(layout.size()));
+            advise_huge(p, layout.size());
         }
         p
     }
@@ -489,6 +573,7 @@ unsafe impl std::alloc::GlobalAlloc for RoomAllocator {
         let p = unsafe { std::alloc::System.alloc_zeroed(layout) };
         if !p.is_null() {
             MARKS.count(0, large(layout.size()));
+            advise_huge(p, layout.size());
         }
         p
     }
@@ -504,10 +589,69 @@ unsafe impl std::alloc::GlobalAlloc for RoomAllocator {
         let p = unsafe { std::alloc::System.realloc(ptr, layout, new_size) };
         if !p.is_null() {
             MARKS.count(old, new);
+            if new_size > layout.size() {
+                advise_huge(p, new_size);
+            }
         }
         p
     }
 }
+
+/// Whether [`RoomAllocator`] asks for transparent huge pages ([`advise_huge`]; on by default).
+static HUGE_PAGES: AtomicBool = AtomicBool::new(true);
+
+/// Turn [`RoomAllocator`]'s transparent huge page advice on or off for the blocks it allocates from now on (on by
+/// default). It changes no contents, only how the kernel backs them.
+pub fn set_huge_pages(on: bool) {
+    HUGE_PAGES.store(on, Ordering::Relaxed);
+}
+
+/// Blocks from this size on get transparent huge pages ([`advise_huge`]): the smallest that can hold a whole one.
+#[cfg(target_os = "linux")]
+const HUGE_MIN: usize = 2 << 20;
+
+/// Linux: mark the pages of a fresh block of at least [`HUGE_MIN`] bytes `MADV_HUGEPAGE`, so that where the kernel's
+/// transparent huge pages are `madvise` (the usual default) or `always`, a first touch faults 2 MiB at a time: one
+/// fault per 2 MiB instead of 512. Large prover tables are written soon after they are allocated, and 4 KiB
+/// first-touch faults from every core at once took about a quarter of the prover's CPU time in the kernel.
+///
+/// The advice covers the pages that hold the block, and asks the allocator below nothing, so any allocator may sit
+/// there (an interposed `malloc` included): the call changes no contents, only the kernel's huge page policy for those
+/// pages (and for the bytes of a neighbouring block that share its first or last page), and its error is ignored. For a
+/// block glibc mapped on its own (it does from at most 32 MiB on) the pages are the whole mapping, so the mapping stays
+/// one VMA and a growing `realloc` can still move it with `mremap` instead of copying it. (When the block ends on, or
+/// less than 16 bytes before, a page boundary, glibc's mapping has one more page; the advice then splits it in two,
+/// and growing that block copies it.)
+#[cfg(target_os = "linux")]
+fn advise_huge(p: *mut u8, size: usize) {
+    if size < HUGE_MIN || !HUGE_PAGES.load(Ordering::Relaxed) {
+        return;
+    }
+    let page = page_size();
+    let Some(end) = (p as usize).checked_add(size).and_then(|e| e.checked_next_multiple_of(page)) else { return };
+    let start = (p as usize) / page * page;
+    // SAFETY: [start, end) are the pages that hold the block; MADV_HUGEPAGE changes no contents.
+    unsafe { libc::madvise(start as *mut libc::c_void, end - start, libc::MADV_HUGEPAGE) };
+}
+
+/// The system page size, read once.
+#[cfg(target_os = "linux")]
+fn page_size() -> usize {
+    static PAGE: AtomicUsize = AtomicUsize::new(0);
+    match PAGE.load(Ordering::Relaxed) {
+        0 => {
+            // SAFETY: sysconf has no preconditions.
+            let p = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
+            let p = usize::try_from(p).ok().filter(|p| p.is_power_of_two()).unwrap_or(4096);
+            PAGE.store(p, Ordering::Relaxed);
+            p
+        }
+        p => p,
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn advise_huge(_: *mut u8, _: usize) {}
 
 /// The bytes of an allocation of `size` that the counters track: large ones only.
 fn large(size: usize) -> usize {
@@ -711,4 +855,39 @@ impl<R> Drop for PooledRows<R> {
 /// on the calling thread.
 pub fn drop_in_background<T: Send + 'static>(x: T) {
     std::thread::spawn(move || drop(x));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    // A slice of one range is an input under test here, not a mistaken `vec![a..b]`.
+    #[allow(clippy::single_range_in_vec_init)]
+    fn zeroed_for_update_is_zeros() {
+        let len = 3 * 4096 + 77;
+        #[allow(clippy::reversed_empty_ranges)]
+        let ranges = [5..9000, 8000..8100, 0..1, 12_000..len + 50, 20..10];
+        let skip = [600..2000, 12_100..12_200];
+        let k: Vec<K> = zeroed_for_update(len, &ranges, &skip);
+        assert_eq!(k.len(), len);
+        assert!(k.iter().all(|x| x.to_raw() == 0));
+        let w: Vec<u32> = zeroed_for_update(len, &ranges, &[]);
+        assert_eq!(w, vec![0u32; len]);
+        assert!(zeroed_for_update::<u64>(0, &[0..4], &[]).is_empty());
+    }
+
+    #[test]
+    // A slice of one range is an input under test here, not a mistaken `vec![a..b]`.
+    #[allow(clippy::single_range_in_vec_init)]
+    fn update_spans_subtract_the_skips() {
+        #[allow(clippy::reversed_empty_ranges)]
+        let ranges = [5..9000, 8000..8100, 0..1, 12_000..12_500, 20..10];
+        assert_eq!(update_spans(12_300, &ranges, &[600..2000, 12_100..12_200]), [0..1, 5..600, 2000..9000, 12_000..12_100, 12_200..12_300]);
+        // A skip inside one page leaves the rest of that page in the spans.
+        assert_eq!(update_spans(1024, &[0..768], &[256..257]), [0..256, 257..768]);
+        assert_eq!(update_spans(100, &[0..100], &[0..50, 40..100]), []);
+        assert_eq!(update_spans(100, &[10..20, 30..40], &[15..35]), [10..15, 35..40]);
+        assert_eq!(update_spans(100, &[], &[0..1]), []);
+    }
 }

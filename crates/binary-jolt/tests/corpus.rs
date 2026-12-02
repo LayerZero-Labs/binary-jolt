@@ -33,6 +33,8 @@
 //! (`cached_prove_ms`) and verified; their NARG strings must equal the first's.
 // The driver names every backend (it proves under whichever BINARY_JOLT_PCS selects).
 #![cfg(all_pcs)]
+// `binary_jolt_system_alloc` is set through RUSTFLAGS only, as for the benchmark binaries.
+#![allow(unexpected_cfgs)]
 
 use binary_jolt::zkvm::jolt_eei::{Fixture, Program};
 use binary_jolt::pcs::{Akita, BackendId, KeyEnv, Lifetime, Pcs, Precommitment, Role, SlotSpec};
@@ -50,6 +52,11 @@ use binary_jolt::zkvm::prover::types::{ProgGroup, PublicJ, SlotPoly, WitnessJ};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::io::Write;
+
+/// The prover binaries' allocator (`e2e_bench`), so the corpus measures the prover as they run it.
+#[cfg(not(binary_jolt_system_alloc))]
+#[global_allocator]
+static ALLOCATOR: binary_jolt::runtime::pool::RoomAllocator = binary_jolt::runtime::pool::RoomAllocator;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -669,6 +676,10 @@ fn corpus() {
         .map(PathBuf::from)
         .unwrap_or_else(|_| Path::new(env!("CARGO_TARGET_TMPDIR")).join("corpus"));
     cache_proofs().expect("CORPUS_CACHE_PROOFS");
+    // MAGNETAR_HUGEPAGES=0: no transparent huge page advice from the allocator (an A/B of the advice alone).
+    if std::env::var_os("MAGNETAR_HUGEPAGES").is_some_and(|v| v == "0") {
+        binary_jolt::runtime::pool::set_huge_pages(false);
+    }
     let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&out).expect("CORPUS_OUT");
     for (name, guest, fixture) in manifest_entries() {
         let name = name.as_str();
