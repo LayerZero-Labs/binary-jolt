@@ -87,47 +87,77 @@ pub fn store_sources(o: usize, h: usize, a: usize) -> Option<[usize; 2]> {
 }
 
 /// A Router tensor: `sources(o, h, m)` lists the x with R(o, h, m, x) = 1, for h < `kinds` and
-/// m < `mids`; `index(h, m, x)` is the prover's binding order of the small variables.
+/// m < `mids`. The small variables bind h first, then m before x (`x_last`) or x before m.
 pub(super) struct Tensor {
     kinds: usize,
     mids: usize,
     /// Variables of (h, m, x).
-    vars: [usize; 3],
+    pub vars: [usize; 3],
+    x_last: bool,
     sources: fn(usize, usize, usize) -> [Option<usize>; 2],
-    index: fn(usize, usize, usize) -> usize,
 }
 
-/// R_sh(o, h, s, i); small variables h | s << 3 | i << 9.
+/// R_sh(o, h, s, i); small variables (h, s, i).
 pub(super) const SHIFT: Tensor = Tensor {
     kinds: SHIFT_KINDS_JOLT,
     mids: 64,
     vars: [3, 6, 6],
+    x_last: true,
     sources: |o, h, s| [shift_source(o, h, s), None],
-    index: |h, s, i| h | s << 3 | i << 9,
 };
 
-/// R_ld(o, x, h, a); small variables h | x << 3 | a << 9.
+/// R_ld(o, x, h, a); small variables (h, x, a).
 pub(super) const LOAD: Tensor = Tensor {
     kinds: LOAD_KINDS,
     mids: 8,
     vars: [3, 3, 6],
+    x_last: false,
     sources: |o, h, a| [load_source(o, h, a), None],
-    index: |h, a, x| h | x << 3 | a << 9,
 };
 
-/// R_st(o, x, h, a), x < 128 (x_6 = 0: old word, x_6 = 1: store source); small variables h | x << 2 | a << 9.
+/// R_st(o, x, h, a), x < 128 (x_6 = 0: old word, x_6 = 1: store source); small variables (h, x, a).
 pub(super) const STORE: Tensor = Tensor {
     kinds: STORE_KINDS,
     mids: 8,
     vars: [2, 3, 7],
+    x_last: false,
     sources: |o, h, a| match store_sources(o, h, a) {
         Some([old, src]) => [Some(old), Some(src)],
         None => [None, None],
     },
-    index: |h, a, x| h | x << 2 | a << 9,
 };
 
 impl Tensor {
+    /// The small variables.
+    pub fn small_vars(&self) -> usize {
+        self.vars.iter().sum()
+    }
+
+    /// The binding-order index of (h, m, x).
+    #[inline]
+    pub fn index(&self, h: usize, m: usize, x: usize) -> usize {
+        let [vh, vm, vx] = self.vars;
+        if self.x_last {
+            h | m << vh | x << (vh + vm)
+        } else {
+            h | x << vh | m << (vh + vx)
+        }
+    }
+
+    /// The small point's (eta, mu, xi) parts: the coordinates of h, m and x.
+    pub fn split<'a>(&self, small: &'a [K]) -> (&'a [K], &'a [K], &'a [K]) {
+        let [vh, vm, vx] = self.vars;
+        assert_eq!(small.len(), vh + vm + vx, "Router small point");
+        let (eta, rest) = small.split_at(vh);
+        if self.x_last {
+            let (mu, xi) = rest.split_at(vm);
+            (eta, mu, xi)
+        } else {
+            let (xi, mu) = rest.split_at(vx);
+            (eta, mu, xi)
+        }
+    }
+
     fn support(&self, mut f: impl FnMut(usize, usize, usize, usize)) {
         for h in 0..self.kinds {
             for m in 0..self.mids {
@@ -164,8 +194,8 @@ impl Tensor {
     /// Prover: R(r_o, .) contracted over o as a dense table in binding order (low variable first).
     pub fn contract(&self, r_o: &[K]) -> Vec<K> {
         let eo = eq_table(r_o);
-        let mut t = vec![zero(); 1 << self.vars.iter().sum::<usize>()];
-        self.support(|o, h, m, x| t[(self.index)(h, m, x)] += eo[o]);
+        let mut t = vec![zero(); 1 << self.small_vars()];
+        self.support(|o, h, m, x| t[self.index(h, m, x)] += eo[o]);
         t
     }
 }
