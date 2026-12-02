@@ -139,13 +139,13 @@ fn parts_of<B: Pcs>(
     let regions = |panic| super::ram::masks::Masks::new(&largest_window, panic);
     // Measurement scopes (`crate::runtime::measure`; nothing when off): the witness's phases, by time and memory.
     let m = crate::runtime::measure::scope("parts.honest_run", None);
-    let mut trace = super::guest_trace::GuestTrace::generate(record, fixture, &table, 1usize << key.n_max)?;
+    let trace = super::guest_trace::GuestTrace::generate(record, fixture, &table, 1usize << key.n_max)?;
     let (facts, run) = if stored {
-        let (facts, run) = super::honest::collect_run(&setup, &table, regions, fixture, Some(&mut trace.reader()?)).map_err(s("honest run"))?;
+        let (facts, run) = super::honest::collect_run(&setup, &table, regions, fixture, Some(&mut trace.reader())).map_err(s("honest run"))?;
         (facts, Some(run))
     } else {
         // The first pass: the facts only.
-        (run_with_trace(&setup, &table, regions, fixture, Some(&mut trace.reader()?), |_| {}).map_err(s("honest run"))?, None)
+        (run_with_trace(&setup, &table, regions, fixture, Some(&mut trace.reader()), |_| {}).map_err(s("honest run"))?, None)
     };
     m.end(None);
     trace.check_outcome(&facts)?;
@@ -168,8 +168,10 @@ fn parts_of<B: Pcs>(
         None => {
             // Replay the recorded guest trace into the sized witness builder.
             let built = RunWitnessBuilder::new(&circuits, &table, facts.n, facts.l);
-            let mut replay = trace.reader()?;
+            let mut replay = trace.reader();
             let (again, built) = pipelined(built, |sink| run_with_trace(&setup, &table, regions, fixture, Some(&mut replay), sink));
+            // Both passes are done: free the recorded trace before the witness planes are finished.
+            drop(trace);
             let again = again.map_err(s("honest run (witness pass)"))?;
             if again != facts {
                 return Err(format!("the witness pass's run differs from the first: {again:?}, not {facts:?}"));

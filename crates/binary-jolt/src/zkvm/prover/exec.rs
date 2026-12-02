@@ -228,7 +228,7 @@ impl MachineJ {
         let guest = pc_f & 1 == 0;
         if guest {
             match trace {
-                Some(t) => advice.begin(self, pc_f, Some((&t.step.advice, t.appended))),
+                Some(t) => advice.begin(self, pc_f, Some((t.step.advice, t.appended))),
                 None => advice.begin(self, pc_f, None),
             }.map_err(Unsat::Advice)?;
         }
