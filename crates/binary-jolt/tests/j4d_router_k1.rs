@@ -124,7 +124,7 @@ impl Fx {
         let xa: Vec<u64> = (0..t).map(|_| rng.next_u64()).collect();
         let amount: Vec<u64> = (0..t).map(|_| rng.next_u64() % 64).collect();
         let offset: Vec<u64> = (0..t).map(|_| rng.next_u64() % 8).collect();
-        let g: Vec<bool> = (0..t).map(|_| rng.next_u64() % 3 != 0).collect();
+        let g: Vec<bool> = (0..t).map(|_| !rng.next_u64().is_multiple_of(3)).collect();
         let rv2: Vec<u64> = (0..t).map(|_| rng.next_u64()).collect();
         let ramrv: Vec<u64> = (0..t).map(|_| rng.next_u64()).collect();
         let cols = Cols::new();

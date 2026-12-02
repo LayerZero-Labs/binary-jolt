@@ -43,7 +43,7 @@ pub(super) fn prove_prefix<P: ProverTr + ?Sized>(tr: &mut P, rows: &impl Rows<Lo
         &tail,
     );
     _ph = crate::timing::span("router.load.small");
-    let (small, c, w_final) = dense_rounds(tr, load_contract(r_o), w, grind_bits(SMALL_ROUND_LOSS));
+    let (small, c, w_final) = dense_rounds(tr, tensor::LOAD.contract(r_o), w, grind_bits(SMALL_ROUND_LOSS));
     CyclePrefix { small, scale: c, claim: c * w_final, tail }
 }
 

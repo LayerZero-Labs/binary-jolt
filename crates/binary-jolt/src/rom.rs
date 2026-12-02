@@ -1,19 +1,8 @@
-//! Decode guest instructions into datapath control rows.
-//! the Routers; `nphase` is 0 on every row and is not stored.
+//! Decode guest instructions into datapath control rows (`nphase` is 0 on every row and is not
+//! stored).
 
 pub mod atomic;
 pub mod rvc;
-
-
-/// 2^16-byte code image: 2^14 little-endian words (one word-table row per word).
-pub const ROM_WORDS: usize = 1 << 14;
-/// Width of the packed W-field vector (`rom-schema.json`; the RV64IMAC protocol: 196 + the 16 `mop` bits: `tmis` is
-/// unread and ra1/ra2/wd are 6 bits).
-pub const W_WIDTH: u32 = 212;
-/// Width of the M-extension `mop` field (one-hot RV64M operation, bits 13..15 zero).
-pub const MOP_WIDTH: u32 = 16;
-
-pub const MASK: u64 = u64::MAX;
 
 /// Result modes, bit index in the `mode` field (microcode.MODES).
 pub mod mode {
@@ -160,7 +149,7 @@ impl MOp {
             Remu => a.checked_rem(b).unwrap_or(a),
             Mulw => sext32(wa.wrapping_mul(wb)),
             Divw => if wb == 0 { u64::MAX } else { sext32((wa as i32).wrapping_div(wb as i32) as u32) },
-            Divuw => if wb == 0 { u64::MAX } else { sext32(wa / wb) },
+            Divuw => wa.checked_div(wb).map_or(u64::MAX, sext32),
             Remw => if wb == 0 { sext32(wa) } else { sext32((wa as i32).wrapping_rem(wb as i32) as u32) },
             Remuw => sext32(wa.checked_rem(wb).unwrap_or(wa)),
         }
@@ -321,134 +310,13 @@ pub struct RomRow {
     pub m: Option<MInst>,
 }
 
-/// W fields read by the RV64IMAC circuit, in `rom-schema.json` order. The RV64IMAC protocol reads no `tmis` (the static
-/// target-misalignment flag of the word table, which only the word-table oracle sets).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum WField {
-    Live, Strap, Scause, Ebreak, Last, Ra1, Ra2, Wd, UseImm, Sub, Sgn, Jump, Jalr, BrEq, BrLt, BrInv,
-    Mem, Store, M1, M2, M3, Mode, Imm, Pc4, Target, Mop,
-}
-
-/// Width of the register fields ra1, ra2, wd (the RV64IMAC protocol: 64 register cells).
-pub const REG_FIELD_BITS: u32 = 6;
-
-/// (field, schema name, width) in `rom-schema.json` order; widths sum to [`W_WIDTH`].
-pub const W_FIELDS: [(WField, &str, u32); 26] = [
-    (WField::Live, "live", 1),
-    (WField::Strap, "strap", 1),
-    (WField::Scause, "scause", 4),
-    (WField::Ebreak, "ebreak", 1),
-    (WField::Last, "last", 1),
-    (WField::Ra1, "ra1", REG_FIELD_BITS),
-    (WField::Ra2, "ra2", REG_FIELD_BITS),
-    (WField::Wd, "wd", REG_FIELD_BITS),
-    (WField::UseImm, "use_imm", 1),
-    (WField::Sub, "sub", 1),
-    (WField::Sgn, "sgn", 1),
-    (WField::Jump, "jump", 1),
-    (WField::Jalr, "jalr", 1),
-    (WField::BrEq, "br_eq", 1),
-    (WField::BrLt, "br_lt", 1),
-    (WField::BrInv, "br_inv", 1),
-    (WField::Mem, "mem", 1),
-    (WField::Store, "store", 1),
-    (WField::M1, "m1", 1),
-    (WField::M2, "m2", 1),
-    (WField::M3, "m3", 1),
-    (WField::Mode, "mode", 12),
-    (WField::Imm, "imm", 64),
-    (WField::Pc4, "pc4", 17),
-    (WField::Target, "target", 64),
-    (WField::Mop, "mop", MOP_WIDTH),
-];
-
-impl WField {
-    pub fn by_name(name: &str) -> Option<WField> {
-        W_FIELDS.iter().find(|(_, n, _)| *n == name).map(|(f, _, _)| *f)
-    }
-}
-
 impl RomRow {
     #[inline]
     pub fn has(&self, f: u32) -> bool {
         self.flags & f != 0
     }
-
-    #[inline]
-    fn bit(&self, f: u32) -> u64 {
-        (self.flags & f != 0) as u64
-    }
-
-    /// Value of one W field.
-    #[inline]
-    pub fn get(&self, field: WField) -> u64 {
-        match field {
-            WField::Live => self.bit(flag::LIVE),
-            WField::Strap => self.bit(flag::STRAP),
-            WField::Scause => self.scause as u64,
-            WField::Ebreak => self.bit(flag::EBREAK),
-            WField::Last => self.bit(flag::LAST),
-            WField::Ra1 => self.ra1 as u64,
-            WField::Ra2 => self.ra2 as u64,
-            WField::Wd => self.wd as u64,
-            WField::UseImm => self.bit(flag::USE_IMM),
-            WField::Sub => self.bit(flag::SUB),
-            WField::Sgn => self.bit(flag::SGN),
-            WField::Jump => self.bit(flag::JUMP),
-            WField::Jalr => self.bit(flag::JALR),
-            WField::BrEq => self.bit(flag::BR_EQ),
-            WField::BrLt => self.bit(flag::BR_LT),
-            WField::BrInv => self.bit(flag::BR_INV),
-            WField::Mem => self.bit(flag::MEM),
-            WField::Store => self.bit(flag::STORE),
-            WField::M1 => self.bit(flag::M1),
-            WField::M2 => self.bit(flag::M2),
-            WField::M3 => self.bit(flag::M3),
-            WField::Mode => self.mode as u64,
-            WField::Imm => self.imm,
-            WField::Pc4 => self.pc4 as u64,
-            WField::Target => self.target,
-            WField::Mop => self.mop as u64,
-        }
-    }
-
-    /// The 26 W field values in schema order.
-    pub fn w_fields(&self) -> [u64; 26] {
-        W_FIELDS.map(|(f, _, _)| self.get(f))
-    }
-
-    /// The 212-bit W vector (schema order, each field low bit first), zero-padded to 256 bits.
-    pub fn w_bits(&self) -> [u64; 4] {
-        let mut out = [0u64; 4];
-        let mut off = 0u32;
-        for (f, _, width) in W_FIELDS {
-            let v = self.get(f);
-            for k in 0..width {
-                if (v >> k) & 1 == 1 {
-                    let i = off + k;
-                    out[(i / 64) as usize] |= 1 << (i % 64);
-                }
-            }
-            off += width;
-        }
-        debug_assert_eq!(off, W_WIDTH);
-        out
-    }
-
-    /// Router selector columns (q_kind, q_st, q_ld).
-    #[inline]
-    pub fn selectors(&self) -> (u8, u8, u8) {
-        (self.q_kind, self.q_st, self.q_ld)
-    }
-
-    /// Public-ROM lemma for the `b` select: the guards br_eq and use_imm are never both set.
-    /// The base definition b = XOR_c g_c x_c equals binary-jolt's select rows only under this premise.
-    pub fn b_cases_exclusive(&self) -> bool {
-        !(self.has(flag::BR_EQ) && self.has(flag::USE_IMM))
-    }
 }
 
-/// Fail closed on a table that breaks the public-ROM lemma of [`RomRow::b_cases_exclusive`].
 /// Universal shift kind index of a shift operation (onecycle_router.KINDS).
 fn shift_kind(op: Op) -> Option<(u8, bool)> {
     use Op::*;
@@ -737,32 +605,4 @@ pub mod enc {
     }
     pub const EBREAK: u32 = 0x0010_0073;
     pub const NOP: u32 = 0x13;
-
-    /// test_datapath_rv64imac loop-with-memory program; `count` (12-bit signed in the T73 test) is set
-    /// with LUI+ADDI so long runs fit the 2^20-word RAM (8 bytes walked per iteration from 6000).
-    pub fn loop_program(count: u32) -> Vec<u32> {
-        let mut w = if count < 2048 {
-            vec![addi(1, 0, count as i32)]
-        } else {
-            let lo = ((count & 0xfff) as i32) << 20 >> 20;
-            let hi = count.wrapping_sub(lo as u32) >> 12;
-            vec![lui(1, hi), addi(1, 1, lo)]
-        };
-        w.extend([addi(2, 0, 0), addi(3, 0, 2000), addi(3, 3, 2000), addi(3, 3, 2000)]);
-        let top = w.len() as i32;
-        w.extend([
-            sword(3, 0, 3, 2),
-            iword(0x03, 3, 0, 4, 3),
-            rword(0, 0, false, 2, 2, 4),
-            addi(2, 2, 7),
-            iword(0x13, 1, 3, 5, 2),
-            rword(4, 0, false, 2, 2, 5),
-            addi(3, 3, 8),
-            addi(1, 1, -1),
-        ]);
-        let here = w.len() as i32;
-        w.push(bword(1, 4 * (top - here), 1, 0));
-        w.extend([addi(10, 2, 0), EBREAK]);
-        w
-    }
 }

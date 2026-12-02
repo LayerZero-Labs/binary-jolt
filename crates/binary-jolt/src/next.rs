@@ -153,8 +153,7 @@ fn pc_hi_lw(parts: &[(Segment, Component)]) -> Option<u8> {
 
 /// Jolt's prover (README 5.2 with J9.1's pc_hi): μ ∈ K^m over the parts in μ's order, one degree-2 sumcheck over u′
 /// (n rounds) of Σ_{u′} K~(r_u, u′) Σ_X μ_X D~.X(u′, r_bX), then D~.X(r′, r_bX) in μ's order; the boundary bit points
-/// (one site, 2 grinding bits) and the boundary claims. A dense pass over the trace (the fast prover of the historical RV64IMAC protocol, with
-/// its bit rows and padding-aware tail, is a later, byte-identical optimization).
+/// (one site, 2 grinding bits) and the boundary claims, from a dense pass over the trace.
 pub fn prove<P: ProverTr + ?Sized>(tr: &mut P, planes: &Planes, n: usize, parts: &[Part], inputs: &[Claim], b: &Boundary) -> Result<NextOut> {
     let sh = shape(parts);
     check_shape(&sh)?;

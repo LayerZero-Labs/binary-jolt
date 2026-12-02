@@ -1,16 +1,15 @@
-//! The fast prover of RAM Twist Jolt (jolt.md J6.5; the protocol, its verifier and the dense reference prover that
-//! defines the bytes are `crate::prover::ram::twist1`). The stage calls it through
-//! `prover::stage::ram` (J4a).
+//! The fast prover of the RAM Twist (jolt.md J6.5; the protocol, its verifier and the dense reference prover that
+//! defines the bytes are `crate::prover::ram::twist1`), called by `prover::stage::ram`.
 //!
-//! It sends the reference's bytes with the RV64IMAC protocol's sparse machinery and no table of 2^L or 2^(L + n) entries:
-//! - step 1's cycle rounds: the RV64IMAC protocol's virtual first round and cycle-major matrix for the two read terms at ρ1_t, ρ2_t,
+//! It sends the reference's bytes with the sparse machinery and no table of 2^L or 2^(L + n) entries:
+//! - step 1's cycle rounds: a virtual first round and the cycle-major matrix for the two read terms at ρ1_t, ρ2_t,
 //!   and the region terms γ_3 eq(ρ_z, t) acc_ld(t) φ_ld(t) + γ_4 eq(ρ_z, t) acc_st(t) φ_st(t) (φ_F(t) =
 //!   F(ramaddr(t)), Σ_k RA(k, t) F(k) on the hypercube) as [`sparse::Products`] of bit columns, read from the bits
 //!   for the first rounds and stored from round 4 on. No per-point claims: every message comes from the tables, as
 //!   the reference's, so a false input claim gives the reference's bytes too;
 //! - step 1's address rounds: [`ram::address_rounds`] on the support of RA, Val_1, Val_2 with the masks F_ld, F_st
 //!   (coefficients γ_3 eq(ρ_z, r_t) acc_ld(r_t), γ_4 eq(ρ_z, r_t) acc_st(r_t)), evaluated at both siblings;
-//! - step 2: the RV64IMAC protocol's Val-evaluation rounds ([`super::val_rounds`]) with the final-RAM term
+//! - step 2: the Val-evaluation rounds ([`super::val_rounds`]) with the final-RAM term
 //!   β_f RA((r_f ‖ c), t′) Inc_r_o(t′) ([`super::FinalRam`], read from the trace for 4 rounds, then stored).
 
 use super::ram::{address_rounds, replay, zero_cells_ra, LiveCycles, PartialMle, Trace};
@@ -66,7 +65,7 @@ pub(crate) fn prove<P: ProverTr + ?Sized>(tw: &Twist1, tr: &mut P, trace: &Trace
     let (g, _) = knobs(tr.challenges(4), vec![zero(); 3]);
     let (f1, f2) = (WordFold::at(rho1_o), WordFold::at(rho2_o));
     let lay = Layout { ra: 1, folds: vec![&f1, &f2], terms: vec![(0, 0, 0), (1, 0, 1)] };
-    // The replay up to the halted tail's first cycle (the RV64IMAC protocol's, `twist::ram::prove_bits`).
+    // The replay up to the halted tail's first cycle.
     let last = t - 1;
     let tail = halted_tail(t, |u| inc[u] == 0 && addr[u] == addr[last]);
     let end = (tail + 1).min(t);
@@ -92,7 +91,7 @@ pub(crate) fn prove<P: ProverTr + ?Sized>(tw: &Twist1, tr: &mut P, trace: &Trace
     drop(prods);
     ph.mark("cycle rounds");
 
-    // Address rounds on the support of RA, Val_1, Val_2 (the RV64IMAC protocol's), with the masks at both siblings.
+    // Address rounds on the support of RA, Val_1, Val_2, with the masks at both siblings.
     let (ks, metas) = mat.into_row();
     let mut cells: Vec<(u64, [K; 3])> = m0
         .iter()

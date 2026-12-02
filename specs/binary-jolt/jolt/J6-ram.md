@@ -224,7 +224,7 @@ spaces (K up to 2^28 words and beyond).
   - *Replay key.* The replay's open-addressing table (`twist/ram.rs`) accepts every word index, a = 2^32 - 1 (L = 32)
     included: a key `a + 1` in a u32 with 0 as empty would overflow there, so the table uses a u64 key or an
     occupancy bit.
-  - *The Val-evaluation eq table.* eq(r_k, ·) over all 2^L addresses (`prove_val_eval`, `twist/mod.rs`) would be
+  - *The Val-evaluation eq table.* eq(r_k, ·) over all 2^L addresses (`prove_val_eval`, `twist/val.rs`) would be
     2^32 × 16 bytes = 64 GiB at L = 32. Jolt factors it as eq(r_k,low) ⊗ eq(r_k,high) (two tables
     of 2^⌈L/2⌉ entries) or evaluates it only at the visited addresses, and does the same for the final-RAM term's
     point (r_f ‖ c), whose high coordinates are the fixed Boolean prefix c.
