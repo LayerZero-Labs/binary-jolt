@@ -85,6 +85,62 @@ impl CarrierSource for Chunked<'_> {
     }
 }
 
+/// [`Carriers::into_vec`] gives the carriers in order however they come, at every length around its read chunk of
+/// 2^16 carriers, on a pool of one worker and of several; it reads an empty source not at all, and passes a source's
+/// error on.
+#[test]
+fn into_vec_gives_the_carriers_in_order() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    const CHUNK: usize = 1 << 16;
+    /// Counts its reads.
+    struct Counted<'a>(Chunked<'a>, AtomicUsize);
+    impl CarrierSource for Counted<'_> {
+        fn len(&self) -> usize {
+            self.0.len()
+        }
+        fn read(&self, first: usize, out: &mut [u128]) -> PcsResult<()> {
+            self.1.fetch_add(1, Ordering::Relaxed);
+            self.0.read(first, out)
+        }
+    }
+    /// Fails on the read that ends the source, an in-bounds read.
+    struct FailsAtTheEnd(usize);
+    impl CarrierSource for FailsAtTheEnd {
+        fn len(&self) -> usize {
+            self.0
+        }
+        fn read(&self, first: usize, out: &mut [u128]) -> PcsResult<()> {
+            if first + out.len() == self.0 {
+                return Err(PcsError::Witness("the last read".into()));
+            }
+            out.fill(0);
+            Ok(())
+        }
+    }
+    // Every carrier distinct and naming its index, so a misplaced one shows.
+    let all: Vec<u128> = (0..4 * CHUNK as u128).map(|i| (i << 64) | (i * 0x9E37_79B9 + 1)).collect();
+    for workers in [1, 4] {
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap();
+        pool.install(|| {
+            for len in [0, 1, CHUNK - 1, CHUNK, CHUNK + 1, 4 * CHUNK - 5] {
+                let words = &all[..len];
+                let at = format!("{len} carriers, {workers} workers");
+                assert_eq!(Carriers::Owned(words.to_vec()).into_vec().unwrap(), words, "owned, {at}");
+                assert_eq!(Carriers::Borrowed(words).into_vec().unwrap(), words, "lent, {at}");
+                for piece in [7, 1 << 9, 1 << 17] {
+                    let source = Counted(Chunked { words, chunk: piece }, AtomicUsize::new(0));
+                    assert_eq!(Carriers::Ranged(&source).into_vec().unwrap(), words, "ranged in pieces of {piece}, {at}");
+                    assert_eq!(source.1.load(Ordering::Relaxed), len.div_ceil(CHUNK), "reads, {at}");
+                }
+                if len > 0 {
+                    let err = Carriers::Ranged(&FailsAtTheEnd(len)).into_vec().unwrap_err();
+                    assert!(matches!(&err, PcsError::Witness(m) if m == "the last read"), "{err:?}, {at}");
+                }
+            }
+        });
+    }
+}
+
 /// A backend's keys for one layout.
 pub(crate) struct Keys<B: Pcs> {
     pub layout: Layout,
