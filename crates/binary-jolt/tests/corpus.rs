@@ -508,6 +508,17 @@ fn drive_with<B: CorpusPcs>(name: &str, guest: &Path, fixture_dir: Option<&Path>
     // paired run (design C) has only padding rows.
     i1["m_rows"] = json!(parts.tau.len());
     i1["m_padding_rows"] = json!(parts.tau.iter().filter(|&&t| u64::from(t) == (1u64 << h.n) - 1).count());
+    // The p256 fixture is fully paired (29,746 pairs, no single), so with pairing on it proves at (ℓ, ℓ′) = (L_MIN, 16)
+    // with a single table of 2^L_MIN rows, all padding (T − 1). Checked before proving, by the fixture's name, so that
+    // a fallback to ℓ′ = 0 (or any other shape) fails the entry instead of proving.
+    if name == "p256-ecdsa-verify" && binary_jolt::subprotocols::mtable::pairs::enabled() {
+        assert_eq!((h.l, h.lp), (8, 16), "p256-ecdsa-verify: (ℓ, ℓ′) of the fully paired run");
+        assert_eq!(parts.tau.len(), 256, "p256-ecdsa-verify: the single table's 2^L_MIN rows");
+        assert!(
+            parts.tau.iter().all(|&t| u64::from(t) == (1u64 << h.n) - 1),
+            "p256-ecdsa-verify: every row of the single table is padding (T − 1)"
+        );
+    }
     let mut out = tracer_out.clone();
     out.resize(h.outputs.len().max(out.len()), 0);
     let outputs_match = h.outputs == out && h.panic == tracer_panic;

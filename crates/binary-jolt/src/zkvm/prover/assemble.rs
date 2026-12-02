@@ -554,6 +554,11 @@ fn replayed_witness<T: FetchTable + ?Sized + Sync, R: super::exec::Regions>(
     if m_at.windows(2).any(|w| w[0] > w[1]) {
         return Err("the checkpoints' M cycles are not ascending".into());
     }
+    // The items' shares of τ and the M cycles are cut from index 0, so they cover [0, count) only when the first
+    // checkpoint counts no M cycle before it (an honest one is taken at cycle 0).
+    if m_at[0] != 0 {
+        return Err("the first checkpoint counts M cycles before it".into());
+    }
     // τ's padding rows repeat cycle T − 1: its mcov bit also holds their parity, (2^ℓ − #τ) mod 2.
     let parity = if facts.l == mtable::NO_TABLE {
         0
@@ -686,8 +691,13 @@ fn replayed_witness<T: FetchTable + ?Sized + Sync, R: super::exec::Regions>(
             .collect::<Result<_, String>>()?;
         lasts.extend(wave);
     }
-    // SAFETY: every item of every wave wrote each of its τ and M cycle entries (it counted them: exactly its share),
-    // and the shares cover [0, count); a failed item returns before.
+    // A share no item ran on would be left unwritten.
+    if lasts.len() != items {
+        return Err(format!("{} of the {items} items ran", lasts.len()));
+    }
+    // SAFETY: item i's share is [m_at[i], m_at[i + 1]) less m_at[0], with m_at[0] = 0 (checked above) and
+    // m_at[items] = count, so the shares cover [0, count); every item ran (checked just above) and wrote each of its
+    // τ and M cycle entries (it counted them: exactly its share); a failed item returns before.
     unsafe {
         tau.set_len(count);
         m_cycles.set_len(count);
@@ -1017,7 +1027,7 @@ mod tests {
 
     /// The witness built from checkpoints every 64 cycles, one item at a time (a zero memory budget: one wave per
     /// item), is the stored run's, word for word: CPU planes, trace columns, M planes and τ, the pair table, and the RAM
-    /// witness.
+    /// witness. Checkpoints that count M cycles before cycle 0 are refused.
     #[test]
     fn replayed_witness_in_waves_equals_the_stored_run() {
         type B = crate::pcs::hash::DefaultHash;
@@ -1133,6 +1143,20 @@ mod tests {
             assert!(
                 ram(&waved.ram_w) == ram(&stored.ram_w),
                 "{name}: the RAM witness"
+            );
+            // Checkpoints counting an M cycle before cycle 0 (every count one more) would leave τ's last entry
+            // unwritten: refused before any item runs.
+            let mut shifted = replay;
+            for ck in &mut shifted.checkpoints {
+                ck.m_before += 1;
+            }
+            shifted.m_cycles += 1;
+            assert_eq!(
+                replayed_witness(&circuits, &table, &facts, &shifted, &entry, 0)
+                    .err()
+                    .as_deref(),
+                Some("the first checkpoint counts M cycles before it"),
+                "{name}: M cycles before cycle 0"
             );
         }
         let _ = std::fs::remove_dir_all(&scratch);

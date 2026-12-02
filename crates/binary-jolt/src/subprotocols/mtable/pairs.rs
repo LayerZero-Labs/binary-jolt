@@ -101,6 +101,9 @@ fn match_key(group: &[Op]) -> impl Iterator<Item = (u32, u32)> {
 /// The MULs and MULHUs of the M records, partitioned by a hash of their operand key, so that each of the 2^`bits`
 /// buckets holds whole keys. The records are cut into consecutive chunks, and each chunk places its operations bucket
 /// by bucket in record order (a counting sort): reading a bucket chunk by chunk gives its operations in cycle order.
+///
+/// Precondition: fewer than 2^32 records. Record indices and bucket offsets are `u32`, and `u32::MAX` is the
+/// no-partner sentinel of the matching; admission bounds a run's M records at 2^31.
 struct Buckets {
     bits: u32,
     /// Per chunk: its operations by bucket, and the 2^`bits` + 1 offsets of the buckets in them.
@@ -176,6 +179,9 @@ impl Buckets {
 /// Matching only happens inside a key, so the rule runs per key, in parallel: the operations are partitioned by key
 /// ([`Buckets`]), each key's operations go through [`match_key`] in cycle order, and each MUL found records its MULHU;
 /// the pairs are then read off in record order, which is the order of the MUL cycles.
+///
+/// Precondition: fewer than 2^32 records. Record indices and bucket offsets are `u32`, and `u32::MAX` is the
+/// no-partner sentinel of the matching; admission bounds a run's M records at 2^31.
 pub fn find_pairs(recs: &[MRecord]) -> Vec<(u32, u32)> {
     let _s = crate::runtime::measure::span("m.pairs.find");
     pairs_in(recs, &Buckets::new(recs))
@@ -206,6 +212,9 @@ fn pairs_in(recs: &[MRecord], buckets: &Buckets) -> Vec<(u32, u32)> {
 /// The number of [`find_pairs`]'s pairs, without matching them. Per operand key the FIFO rule pairs min(#MUL, #MULHU)
 /// operations of each kind (its FIFO only ever holds the surplus of one kind), so the count is that sum over the keys,
 /// made even.
+///
+/// Precondition: fewer than 2^32 records. Record indices and bucket offsets are `u32`, and `u32::MAX` is the
+/// no-partner sentinel of the matching; admission bounds a run's M records at 2^31.
 pub fn count_pairs(recs: &[MRecord]) -> usize {
     let _s = crate::runtime::measure::span("m.pairs.count");
     let raw = Buckets::new(recs).per_key(|key| {
