@@ -75,12 +75,15 @@ macro_rules! stages {
     };
 }
 
-/// The stages the prover runs on the per-core pool ([`workers::install_on_cores`], one worker per physical core); the
-/// others run on the prover's pool, one worker per logical CPU. These are bound by memory or by rayon's work stealing:
+/// The stages the prover runs on the per-core pool ([`workers::install_on_cores`], one worker per physical core,
+/// [`workers::Step::Memory`]); the others run on the prover's pool, one worker per logical CPU
+/// ([`workers::Step::Compute`]), except in a proof of a small trace, which runs them on the per-core pool too
+/// ([`workers::on_cores`]). These are bound by memory or by rayon's work stealing:
 /// on hosts with two threads per core, a worker on each SMT sibling made them slower (the workers steal and park, and
 /// the siblings add no throughput). Spartan, DL-A, the register Twist and DL-C are compute-bound: one worker per core
 /// made them slower, most of all on the hosts whose SMT siblings add compute throughput, so they keep the logical CPUs.
-/// The openings run on the per-core pool too (`crate::pcs::seam`); the commitment and Mosaic stay on the prover's pool.
+/// The openings run on the per-core pool too (`crate::pcs::seam`); the commitment and Mosaic stay on the prover's pool
+/// but for a small trace.
 /// A concurrent lane runs on the lanes' pool; inline, the M block runs on the prover's pool and Trees M on the per-core
 /// pool (`crate::runtime::workers` says why). A step moved off the calling thread keeps that thread's settings
 /// ([`Caller`]).
@@ -341,7 +344,13 @@ pub(crate) fn prove_scheduled<'p, P: ProverJ>(
                     return Ok((pool, LaneNargs::default()));
                 }
                 let m = measure::scope(concat!("frontend.", $name), tr.narg_len());
-                if ON_CORES.contains(&$name) {
+                // A compute-bound stage moves outside tests only (`crate::runtime::workers` says why).
+                let on_cores = if ON_CORES.contains(&$name) {
+                    workers::on_cores(workers::Step::Memory, pub_.params.n)
+                } else {
+                    cfg!(not(test)) && workers::on_cores(workers::Step::Compute, pub_.params.n)
+                };
+                if on_cores {
                     workers::install_on_cores(|| caller.run($name, || $prove(tr, pub_, wit, &mut pool)))?;
                 } else {
                     $prove(tr, pub_, wit, &mut pool)?;

@@ -41,6 +41,14 @@
 //! padding-aware switch. The seam ([`crate::pcs::seam::prove_slots`]) runs the openings there too when it is called on
 //! the prover's pool, outside tests; called from another thread (the backends' tests), it opens on that thread.
 //!
+//! Which steps of a proof run on the per-core pool is [`on_cores`]'s rule, one term per [`Step`]: the memory-bound
+//! stages and the openings at every trace size, and also the commitment, the compute-bound stages and Mosaic for a
+//! trace of at most 2^[`SMALL_TRACE_LOG`] cycles. The frontend moves a compute-bound stage outside tests only, and the
+//! seam moves the commitment and Mosaic (with the backends' preparations beside it) only from the prover's pool and
+//! outside tests, as it does the openings: the tests' hooks on the transcript and the sumchecks are thread-locals of the
+//! calling thread. The seam reads the trace's size from the per-proof slots and hands it to Mosaic's step
+//! ([`with_trace_log`]).
+//!
 //! The M lane and the Trees M lane ([`crate::zkvm::prover::frontend`], specs/binary-jolt/jolt/J13-fs.md J13.2) run the
 //! M block, and later Trees M, beside the main chain on a third pool, [`m_lane`] (workers `magnetar-m-lane-N`,
 //! [`m_lane_threads`] of them), which both lanes share: the M lane joins before DL-B and the Trees M lane forks after
@@ -362,6 +370,67 @@ pub fn install_on_cores<R: Send>(f: impl FnOnce() -> R + Send) -> R {
     cores().install(move || crate::runtime::measure::with_depth(depth, f))
 }
 
+/// The largest trace, as log2 of its cycles, whose proof runs every step on the per-core pool ([`on_cores`]).
+pub const SMALL_TRACE_LOG: usize = 20;
+
+/// A step of a proof, for the pool it runs on ([`on_cores`]). Each is a term of the rule of its own, so a change to one
+/// step's work can move it without the others.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Step {
+    /// The per-proof slots' commitment ([`crate::pcs::seam::prove_slots`]).
+    Commit,
+    /// A compute-bound frontend stage (Spartan, DL-A, the register Twist, DL-C).
+    Compute,
+    /// A memory-bound frontend stage (the frontend's per-core stages, and Trees M inline).
+    Memory,
+    /// Mosaic, with the backends' preparations beside it ([`crate::pcs::seam::alongside`]).
+    Mosaic,
+    /// The openings ([`crate::pcs::seam::prove_slots`]).
+    Open,
+}
+
+/// Whether `step` of a proof of a trace of 2^n cycles runs on the per-core pool ([`cores`], one worker per physical
+/// core); if not, it runs on the prover's pool ([`pool`], one worker per logical CPU).
+///
+/// The memory-bound stages and the openings run there at every size: a worker on each SMT sibling made them slower.
+/// The commitment, the compute-bound stages and Mosaic use the logical CPUs, except in a proof of a trace of at most
+/// 2^[`SMALL_TRACE_LOG`] cycles: their passes are then short, and the SMT siblings' workers cost more in rayon's fork,
+/// steal and join than they add. Up to that size, one worker per core proved faster than one per logical CPU on each
+/// host measured (AMD Zen 5 and Zen 3, Intel); above it, the logical CPUs did on Intel.
+pub fn on_cores(step: Step, n: usize) -> bool {
+    let small = n <= SMALL_TRACE_LOG;
+    match step {
+        Step::Memory => true,
+        Step::Open => true,
+        Step::Commit => small,
+        Step::Compute => small,
+        Step::Mosaic => small,
+    }
+}
+
+thread_local! {
+    /// The trace size of the proof this thread runs ([`with_trace_log`]).
+    static TRACE_LOG: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+}
+
+/// Runs `f` with this thread's proof marked as one of a trace of 2^n cycles ([`trace_log`]), for a step whose caller
+/// does not hand it the trace (Mosaic's, in [`crate::pcs::seam::alongside`]).
+pub fn with_trace_log<R>(n: usize, f: impl FnOnce() -> R) -> R {
+    struct Restore(Option<usize>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            TRACE_LOG.with(|t| t.set(self.0));
+        }
+    }
+    let _outer = Restore(TRACE_LOG.with(|t| t.replace(Some(n))));
+    f()
+}
+
+/// The trace size [`with_trace_log`] set on this thread: none outside it.
+pub fn trace_log() -> Option<usize> {
+    TRACE_LOG.with(std::cell::Cell::get)
+}
+
 /// Runs `f` on the companion pool; called from a thread of its own (a scoped thread), never from a worker of the pool
 /// the work `f` waits on runs on.
 pub fn install_companion<R: Send>(f: impl FnOnce() -> R + Send) -> R {
@@ -417,6 +486,33 @@ pub(crate) mod pins {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The steps' pools: the memory-bound stages and the openings on the per-core pool at every size; the commitment,
+    /// the compute-bound stages and Mosaic there up to 2^20 cycles, on the prover's pool above.
+    #[test]
+    fn step_pool_rule() {
+        for n in [1, 17, 20, 21, 22, 26] {
+            assert!(on_cores(Step::Memory, n) && on_cores(Step::Open, n), "n = {n}");
+            for step in [Step::Commit, Step::Compute, Step::Mosaic] {
+                assert_eq!(on_cores(step, n), n <= 20, "{step:?} at n = {n}");
+            }
+        }
+    }
+
+    /// A trace size holds inside [`with_trace_log`] only, nested ones included, and is restored when `f` unwinds.
+    #[test]
+    fn trace_log_scope() {
+        assert_eq!(trace_log(), None);
+        with_trace_log(20, || {
+            assert_eq!(trace_log(), Some(20));
+            with_trace_log(24, || assert_eq!(trace_log(), Some(24)));
+            assert_eq!(trace_log(), Some(20));
+            let unwound = std::panic::catch_unwind(|| with_trace_log(17, || panic!("unwinds")));
+            assert!(unwound.is_err());
+            assert_eq!(trace_log(), Some(20));
+        });
+        assert_eq!(trace_log(), None);
+    }
 
     /// The default lane budget, explicit overrides, and invalid settings.
     #[test]
