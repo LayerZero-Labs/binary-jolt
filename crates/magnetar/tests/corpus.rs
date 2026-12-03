@@ -406,6 +406,37 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, scratch: &Path, f
     }
 }
 
+// Benchmark phases use the Linux kernel's resident high-water mark. Reset it before
+// each timed call. The verifier keeps its key and public inputs, and drops the prover's tables.
+fn reset_peak_rss() -> Result<(), Value> {
+    std::fs::write("/proc/self/clear_refs", "5").map_err(|e| error("reset peak RSS", e.to_string()))
+}
+
+fn peak_rss() -> Result<u64, Value> {
+    let status = std::fs::read_to_string("/proc/self/status").map_err(|e| error("read peak RSS", e.to_string()))?;
+    status.lines().find_map(|s| s.strip_prefix("VmHWM:"))
+        .and_then(|s| s.split_whitespace().next()?.parse::<u64>().ok())
+        .map(|kb| kb * 1024).ok_or_else(|| error("read peak RSS", "VmHWM missing".into()))
+}
+
+fn verify_without_witness<B: Pcs>(parts: ProverInputs, vk: &B::VerifierKey, c_t: Option<&[u8]>, narg: &[u8]) -> Result<(u128, u64), Value> {
+    use magnetar::zkvm::prover::params::ProgramMode;
+    let ProverInputs { circuits, key, params, statement, table, ram, advice, program, slots,
+        cpu, mplanes, tau, pair, ram_w, advice_w, program_w, slots_w } = parts;
+    drop((cpu, mplanes, tau, pair, ram_w, advice_w, program_w, slots_w));
+    magnetar::runtime::pool::clear();
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    // SAFETY: malloc_trim takes only a padding size and can run while other threads are idle.
+    unsafe { libc::malloc_trim(0); }
+    let public = PublicJ { circuits: &circuits, key: &key, params: &params, statement: &statement,
+        table: (key.mode == ProgramMode::Full).then_some(&table), ram: &ram, advice: &advice,
+        program: &program, slots: &slots };
+    reset_peak_rss()?;
+    let start = Instant::now();
+    e2e::verify_unadmitted::<B>(vk, &public, c_t, narg).map_err(|e| error("verify", e.to_string()))?;
+    Ok((start.elapsed().as_millis(), peak_rss()?))
+}
+
 fn drive_with<B: CorpusPcs>(name: &str, guest: &Path, fixture_dir: Option<&Path>, scratch: &Path, faults: Faults) -> Value {
     let t0 = Instant::now();
     // I1-20's measurement hooks (with MAGNETAR_MEASURE): this entry's phases only (parts, keys, the proof).
@@ -569,6 +600,13 @@ fn drive_with<B: CorpusPcs>(name: &str, guest: &Path, fixture_dir: Option<&Path>
             parts.cpu.allow_release();
         }
         let (public, witness) = (parts.public(), parts.witness());
+        let benchmark = std::env::var_os("CORPUS_BENCH_RSS").is_some();
+        if benchmark {
+            if !tracer_halted || !outputs_match || !neg.is_empty() || cache_proofs != 0 || magnetar::runtime::measure::enabled() {
+                return Err(error("benchmark", "expected one honest proof, matching tracer output and exclusive RSS measurement".into()));
+            }
+            reset_peak_rss()?;
+        }
         let t = Instant::now();
         let mut narg = match g {
             Some(g) => e2e::prove::<B>(&pk, &public, &witness, g, pre),
@@ -577,6 +615,14 @@ fn drive_with<B: CorpusPcs>(name: &str, guest: &Path, fixture_dir: Option<&Path>
         .map_err(|e| error("prove", e.to_string()))?
         .0;
         let prove_ms = t.elapsed().as_millis();
+        if benchmark {
+            let prove_peak_bytes = peak_rss()?;
+            drop(pk);
+            let (verify_ms, verify_peak_bytes) = verify_without_witness::<B>(parts, &vk, c_t.as_deref(), &narg)?;
+            return Ok(json!({"verdict": "proved", "prove_ms": prove_ms, "verify_ms": verify_ms,
+                "proof_bytes": narg.len(), "narg_sha256": sha(&narg), "prove_peak_bytes": prove_peak_bytes,
+                "verify_peak_bytes": verify_peak_bytes}));
+        }
         let measured = magnetar::runtime::measure::take();
         if faults.narg {
             let k = narg.len() / 2;

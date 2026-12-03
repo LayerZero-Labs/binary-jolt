@@ -12,6 +12,10 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
+      benchmark_target:
+        description: Build one target corpus with the current memory measurement harness
+        type: string
+        required: false
       nightly:
         description: Report the result in the nightly tracking issue
         type: boolean
@@ -121,6 +125,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
+          fetch-depth: 2
       - name: Toolchain (rust-toolchain.toml)
         run: rustup toolchain install && rustup show active-toolchain
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -144,6 +149,162 @@ jobs:
           path: ${{ runner.temp }}/full-pass-bin
           if-no-files-found: error
           retention-days: 1
+
+      - name: Prepare the exact revision for benchmark comparisons
+        if: github.event_name != 'merge_group'
+        env:
+          REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          out="$RUNNER_TEMP/trace-bundle"
+          mkdir -p "$out"
+          if git diff --quiet HEAD "$REVISION"; then
+            cp "$RUNNER_TEMP/full-pass-bin/corpus" "$out/corpus"
+          else
+            # The normal integration tests still run on the test merge commit.
+            git checkout --detach "$REVISION"
+            cargo test --profile build-fast --locked --test corpus --no-run --message-format=json-render-diagnostics |
+              jq -r 'select(.reason == "compiler-artifact" and .target.name == "corpus" and .profile.test) | .executable' |
+              while read -r exe; do cp "$exe" "$out/corpus"; done
+          fi
+          test -x "$out/corpus"
+          echo "$REVISION" > "$out/revision"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: github.event_name != 'merge_group'
+        with:
+          name: trace-corpus-rss-${{ github.event.pull_request.head.sha || github.sha }}
+          path: ${{ runner.temp }}/trace-bundle
+          if-no-files-found: error
+          retention-days: 90
+          overwrite: true
+
+      - name: Build an instrumented baseline on request
+        if: github.event_name == 'workflow_dispatch' && inputs.benchmark_target != ''
+        env:
+          TARGET: ${{ inputs.benchmark_target }}
+        run: |
+          [[ "$TARGET" =~ ^[0-9a-f]{40}$ ]]
+          # The harness can be applied to its immediate parent without changing protocol code.
+          test "$(git rev-parse HEAD^)" = "$TARGET"
+          git diff --exit-code "$TARGET" HEAD -- . ':(exclude)tests/corpus.rs'
+          git worktree add --detach "$RUNNER_TEMP/base-source" "$TARGET"
+          cp tests/corpus.rs "$RUNNER_TEMP/base-source/crates/magnetar/tests/corpus.rs"
+          export CARGO_TARGET_DIR="$PWD/target"
+          cd "$RUNNER_TEMP/base-source/crates/magnetar"
+          out="$RUNNER_TEMP/instrumented-base"
+          mkdir -p "$out"
+          cargo test --profile build-fast --locked --test corpus --no-run --message-format=json-render-diagnostics |
+            jq -r 'select(.reason == "compiler-artifact" and .target.name == "corpus" and .profile.test) | .executable' |
+            while read -r exe; do cp "$exe" "$out/corpus"; done
+          test -x "$out/corpus"
+          echo "$TARGET" > "$out/revision"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: github.event_name == 'workflow_dispatch' && inputs.benchmark_target != ''
+        with:
+          name: trace-corpus-rss-${{ inputs.benchmark_target }}
+          path: ${{ runner.temp }}/instrumented-base
+          if-no-files-found: error
+          retention-days: 90
+
+  benchmark-base:
+    name: Find target benchmark build
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      source: ${{ steps.base.outputs.source }}
+      artifact: ${{ steps.base.outputs.id }}
+      run: ${{ steps.base.outputs.run }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - id: base
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 .github/scripts/benchmark_base.py "$GITHUB_REPOSITORY" "$BASE_SHA"
+
+  trace-benchmark:
+    name: Trace 2^${{ matrix.log }} / ${{ matrix.backend }} / ${{ matrix.kind }}
+    if: github.event_name == 'pull_request'
+    needs: [build-integration, benchmark-base]
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      actions: read
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        log: [17, 20, 25]
+        backend: [whir, flock]
+        kind: [add, mul]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: trace-corpus-rss-${{ github.event.pull_request.head.sha }}
+          path: ${{ runner.temp }}/head
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          artifact-ids: ${{ needs.benchmark-base.outputs.artifact }}
+          run-id: ${{ needs.benchmark-base.outputs.run }}
+          merge-multiple: true
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/base
+      - name: Prove and verify both revisions
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_BUILD_SHA: ${{ needs.benchmark-base.outputs.source }}
+          LOG: ${{ matrix.log }}
+          BACKEND: ${{ matrix.backend }}
+          KIND: ${{ matrix.kind }}
+        run: |
+          test "$(cat "$RUNNER_TEMP/head/revision")" = "$HEAD_SHA"
+          test "$(cat "$RUNNER_TEMP/base/revision")" = "$BASE_BUILD_SHA"
+          # A stacked PR can have a synthetic merge parent. Use the event's exact target.
+          if ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+            git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          fi
+          chmod +x "$RUNNER_TEMP"/{base,head}/corpus
+          python3 tools/ci/trace_benchmark.py --base "$BASE_SHA" --head "$HEAD_SHA" \
+            --base-bin "$RUNNER_TEMP/base/corpus" --head-bin "$RUNNER_TEMP/head/corpus" \
+            --log "$LOG" --backend "$BACKEND" --kind "$KIND" --output benchmark.json
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: trace-result-${{ matrix.log }}-${{ matrix.backend }}-${{ matrix.kind }}
+          path: benchmark.json
+          if-no-files-found: error
+
+  benchmark-comment:
+    name: Post trace benchmark comparison
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    needs: trace-benchmark
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: trace-result-*
+          path: ${{ runner.temp }}/results
+      - name: Update the PR comparison
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: python3 .github/scripts/benchmark_report.py "$PR" "$RUNNER_TEMP/results"
 
   library-e2e:
     name: ${{ matrix.name }}
