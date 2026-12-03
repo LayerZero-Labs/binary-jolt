@@ -23,7 +23,6 @@ use std::collections::BTreeSet;
 pub const TAG_INSTRUCTION_STARTS: &[u8] = b"magnetar/jolt/instruction-starts";
 
 const SHT_PROGBITS: u32 = 1;
-const SHT_NOBITS: u32 = 8;
 const SHF_ALLOC: u64 = 2;
 const SHF_EXECINSTR: u64 = 4;
 
@@ -60,32 +59,6 @@ pub fn merged_ranges(sections: &[Section]) -> Vec<(u64, u64)> {
     merged
 }
 
-/// The bytes of [a, e) as the sweep reads them: every section at or above `RAM_START` in header order, a later
-/// section's bytes winning; NOBITS and unwritten bytes 0.
-fn range_bytes(elf: &[u8], sections: &[Section], a: u64, e: u64) -> Result<Vec<u8>, String> {
-    let len = usize::try_from(e - a).map_err(|_| "text range too large".to_string())?;
-    let mut text = vec![0u8; len];
-    for s in sections
-        .iter()
-        .filter(|s| s.addr >= RAM_START && s.sh_type != SHT_NOBITS)
-    {
-        let (off, size) = (usize::try_from(s.offset).ok(), usize::try_from(s.size).ok());
-        let bytes = off
-            .zip(size)
-            .and_then(|(off, size)| elf.get(off..off.checked_add(size)?))
-            .ok_or_else(|| format!("section {} data is not readable", s.name))?;
-        let (lo, hi) = (
-            s.addr.max(a),
-            s.addr.saturating_add(bytes.len() as u64).min(e),
-        );
-        if lo < hi {
-            text[(lo - a) as usize..(hi - a) as usize]
-                .copy_from_slice(&bytes[(lo - s.addr) as usize..(hi - s.addr) as usize]);
-        }
-    }
-    Ok(text)
-}
-
 /// The sweep of one merged range starting at `a` over its bytes: the starts, or an error if the range ends inside a
 /// 32-bit instruction (Jolt refuses such an ELF, as `Image::parse` does).
 pub fn sweep_range(a: u64, text: &[u8]) -> Result<Vec<u64>, String> {
@@ -118,10 +91,8 @@ pub fn sweep_range(a: u64, text: &[u8]) -> Result<Vec<u64>, String> {
 /// The instruction starts of the ELF `elf` whose parsed image is `image`.
 pub fn starts_from_elf(elf: &[u8], image: &Image) -> Result<Starts, String> {
     let ranges = merged_ranges(&image.sections);
-    let mut starts = BTreeSet::new();
-    for &(a, e) in &ranges {
-        starts.extend(sweep_range(a, &range_bytes(elf, &image.sections, a, e)?)?);
-    }
+    let (source, _) = crate::zkvm::jolt_eei::image::decoded_starts(elf)?;
+    let starts = source.into_iter().collect();
     Ok(Starts { ranges, starts })
 }
 

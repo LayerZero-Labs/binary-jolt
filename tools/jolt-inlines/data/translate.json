@@ -109,23 +109,24 @@
       "funct3": 0,
       "funct7": 1,
       "jolt_ld_sd": 50,
-      "jolt_rows": 3087,
-      "magnetar_rows": 3170,
-      "magnetar_rows_without_strict": 3170,
+      "jolt_rows": 3009,
+      "magnetar_rows": 3098,
+      "magnetar_rows_without_strict": 3098,
       "mix": {
         "ANDN": 600,
         "LD": 25,
-        "ROTRI": 696,
+        "ROTRI": 624,
         "SD": 25,
-        "XOR": 1800,
-        "XORI": 24
+        "XOR": 1728,
+        "XORI": 24,
+        "XROTR": 72
       },
       "name": "KECCAK256_INLINE",
       "ok": 297,
       "opcode": 11,
       "p256_off_curve_aborts_rows_satisfiable": 0,
       "reads_rs3": false,
-      "reset_rows": 37,
+      "reset_rows": 31,
       "strict": false,
       "strict_rows": 0,
       "zero_reads": 0
@@ -141,23 +142,24 @@
       "funct3": 1,
       "funct7": 1,
       "jolt_ld_sd": 67,
-      "jolt_rows": 3121,
-      "magnetar_rows": 3204,
-      "magnetar_rows_without_strict": 3204,
+      "jolt_rows": 3043,
+      "magnetar_rows": 3132,
+      "magnetar_rows_without_strict": 3132,
       "mix": {
         "ANDN": 600,
         "LD": 42,
-        "ROTRI": 696,
+        "ROTRI": 624,
         "SD": 25,
-        "XOR": 1817,
-        "XORI": 24
+        "XOR": 1745,
+        "XORI": 24,
+        "XROTR": 72
       },
       "name": "KECCAK256_ABSORB_PERMUTE_INLINE",
       "ok": 295,
       "opcode": 11,
       "p256_off_curve_aborts_rows_satisfiable": 0,
       "reads_rs3": false,
-      "reset_rows": 37,
+      "reset_rows": 31,
       "strict": false,
       "strict_rows": 0,
       "zero_reads": 0
@@ -1081,6 +1083,6 @@
       "zero_reads": 0
     }
   ],
-  "jolt_pin": "44a878f0748ccb176064312794d95440f525a180",
+  "jolt_pin": "708e6a0519e372065b0f504e31c85fb7fe5b5bba",
   "schema": "j3-inline-translate/v1"
 }

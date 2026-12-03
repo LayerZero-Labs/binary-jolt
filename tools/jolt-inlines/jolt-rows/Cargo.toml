@@ -4,9 +4,9 @@ version = "0.1.0"
 edition = "2021"
 publish = false
 license = "MIT OR Apache-2.0"
-description = "J3-C evidence: every inline Jolt registers at 44a878f0, its materialized row sequence, and the J3 row translation checked against Jolt's tracer"
+description = "J3-C evidence: every inline Jolt registers at 708e6a05, its materialized row sequence, and the J3 row translation checked against Jolt's tracer"
 
-# Own workspace. `../jolt` is a symlink to a read-only Jolt checkout at 44a878f0748ccb176064312794d95440f525a180
+# Own workspace. `../jolt` is a symlink to a read-only Jolt checkout at 708e6a0519e372065b0f504e31c85fb7fe5b5bba
 # (build.sh creates it from its argument); nothing of Jolt is vendored here.
 [workspace]
 

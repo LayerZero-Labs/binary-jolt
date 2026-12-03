@@ -1,5 +1,5 @@
 //! The pinned source of the inline templates (J11.2): Jolt's materialized row sequence of each of the 27 inlines its
-//! in-tree crates register at pin 44a878f0, at canonical operands rs1 = x10, rs2 = x11, rs3 = x12, as `jolt-rows dump`
+//! in-tree crates register at pin 708e6a05, at canonical operands rs1 = x10, rs2 = x11, rs3 = x12, as `jolt-rows dump`
 //! (`tools/jolt-inlines`) wrote them from Jolt's own expander. The file's SHA-256 is pinned here, and each template
 //! is checked against the digest the file records for it (SHA-256 of the compact JSON of its row list), so the rows
 //! are exactly the pin's (the same tool re-derives Jolt's fixture `registered_inline_expand_parity_hashes.jsonl`).
@@ -9,9 +9,9 @@ use serde_json::Value;
 use sha2::Digest;
 
 /// The data file, compiled in.
-pub const JSON: &str = include_str!("../../../../../data/jolt-inline-templates-44a878f0.json");
+pub const JSON: &str = include_str!("../../../../../data/jolt-inline-templates-708e6a05.json");
 /// SHA-256 of [`JSON`] (J11.2's pinned data).
-pub const SHA256: &str = "502968cd780e69ec80e2d913e8d4377758228673829a3a8f1f495ce545b4c520";
+pub const SHA256: &str = "9bfab94ce3c39d526bb9244e3416d9a07bdce0920b8bf862569acaa91eac97dd";
 /// The canonical operand registers of every template.
 pub const CANON: (u8, u8, u8) = (10, 11, 12);
 
@@ -40,13 +40,13 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 /// Jolt's kind names (J11.3 T1's domain plus the reset `rv64.addi` and the LW group), interned so rows are `Copy`.
-const KINDS: [&str; 41] = [
+const KINDS: [&str; 43] = [
     "rv64.add", "rv64.sub", "rv64.xor", "rv64.or", "rv64.and", "rv64.andn", "rv64.sltu", "rv64.addw", "rv64.subw",
     "rv64.addi", "rv64.xori", "rv64.andi", "rv64.addiw", "rv64.lui", "rv64.mul", "rv64.mulhu", "rv64.mulw",
     "rv64.ld", "rv64.sd", "jolt.virtual.advice", "jolt.virtual.assert_eq", "jolt.virtual.assert_lte",
     "jolt.virtual.muli", "jolt.virtual.srli", "jolt.virtual.srai", "jolt.virtual.srliw", "jolt.virtual.rotri",
     "jolt.virtual.rotriw", "jolt.virtual.xorrot32", "jolt.virtual.xorrot24", "jolt.virtual.xorrot16",
-    "jolt.virtual.xorrot63", "jolt.virtual.xorrotw16", "jolt.virtual.xorrotw12", "jolt.virtual.xorrotw8",
+    "jolt.virtual.xorrot2", "jolt.virtual.xorrot61", "jolt.virtual.xorrot63", "jolt.virtual.xorrotw16", "jolt.virtual.xorrotw12", "jolt.virtual.xorrotw8",
     "jolt.virtual.xorrotw7", "jolt.virtual.xorrotw22", "jolt.virtual.xorrotw19", "jolt.virtual.xorrotw6",
     "jolt.virtual.xorrotl1", "jolt.virtual.rev8_w",
 ];

@@ -400,12 +400,10 @@ def frontend_sites(n, l=0, P=0, lp=0, w_f=15, L=RV64IMAC_RAM_L, program=None, ta
             site["multiplicity"] = L
             seen["ram"] += 1
         elif st == "Trees A" and "D=32" in role:
-            # J13.3: the RAM group has D = 2^ceil(log2 L) = 32 (17 <= L <= 32) and, in Jolt
-            # (registry), two trees on the same ramaddr columns (RAM Twist's merged RA, the final-RAM RA), whose L leaf
-            # values are sent once.
+            # J13.3 uses one RAM address tree with L leaves, padded to 32.
             if seen["ramtree"] == 0:
                 d_l = rv64m.ceil_log2(L)
-                rv64m.tree_group(lg, "Trees A", 1 << d_l, 2 if registry is not None else 1, n)
+                rv64m.tree_group(lg, "Trees A", 1 << d_l, 1, n)
                 for s_ in lg.sites[-3 * d_l:]:
                     s_.setdefault("field", "K")
                     s_.setdefault("kind", "site")
@@ -454,22 +452,14 @@ def frontend_sites(n, l=0, P=0, lp=0, w_f=15, L=RV64IMAC_RAM_L, program=None, ta
     return trees_m_lane(m_lane(lg, l), l, lp, w_f)
 
 
-A_REGISTRY = dict(register_cells=128, dl_c_claims=26, dl_a_extra=2, ram_gamma=4, val_beta=3, final_ram_window_log=None)
+A_REGISTRY = dict(register_cells=128, dl_c_claims=26, dl_a_extra=0, ram_gamma=5, val_beta=2, final_ram_window_log=None)
 
 
 def a_deltas(lg, n, l, P, lp, registry=None):
-    """the EEI's sites, as J6.5 and J8.4 state them; None keeps the program part
-    figures alone. With a registry dict (final_ram_window_log = v, the output block B_o of 2^v words, J6.4):
-    - register Twist K = 128: 7 address rounds (the RV64IMAC protocol: 6); Trees B keep D = 8 (7 leaves); DL-C's gamma takes
-      5 Z_b + 3 x 7 leaves = 26 claims (the RV64IMAC protocol: 23); DL-A's gamma takes RAM Twist's acc_ld, acc_st claims (+2; J6.3;
-      elements only);
-    - RAM Twist step 1 (J6.3, J6.5): the zero-check point rho_z in K^n (loss n), then gamma in K^4, back to back: one
-      squeeze run of loss n + 1, so rho_z grinds ceil(log2(n + 1)) bits (J13.3's rule);
-    - RAM Twist step 2 (J6.4, J6.5): the final-RAM point (r_f, r_o) in K^(v + 6) (loss v + 6), then the Val beta in
-      K^3 (the RV64IMAC protocol: K^2), back to back: one run of loss v + 7, so (r_f, r_o) grinds ceil(log2(v + 7)) bits; the Val
-      rounds are the RV64IMAC protocol's (the final-RAM term joins them, degree 2 <= 3);
-    - Trees A: the final-RAM RA claim is a second tree in the D = 32 group (gamma and sigma have 2 elements);
-    - Mosaic: Inc_ram(r_o || r') one more claim; U's claims replace the RV64IMAC protocol's PI claims (elements only)."""
+    """J6.5 and J8.4 add one register address round and the joint RAM point.
+    The joint point has n + v + 6 coordinates. Five coefficients batch the
+    read, protection, output and domain claims. Step 2 batches two values.
+    DL-A takes the Spartan address and the L leaves of one RAM address tree."""
     if registry is None:
         return lg
     v = registry["final_ram_window_log"]
@@ -484,23 +474,18 @@ def a_deltas(lg, n, l, P, lp, registry=None):
         elif st == "DL-A broadcast" and role.startswith("gamma"):
             k = 1 + registry["L"] + registry["dl_a_extra"]
             # the label follows claim_lists' production order (J13.3).
-            site = dict(site, elements=k, role=f"gamma ({k} claims: ramaddr Z_b, acc_ld, acc_st, the L leaves)")
+            site = dict(site, elements=k, role=f"gamma ({k} claims: ramaddr Z_b and the L leaves)")
         elif st == "5.8 Shout" and role == "gamma":
             site = dict(site, role="gamma (the RV64IMAC protocol's count: no rom2 claim, + the boundary's rom.halt_ok claim at T - 1)")
         elif st == "5.7 RAM Twist" and role == "read batching gamma":
             assert site["fresh"]
-            out.append(dict(site, role="region zero-check point rho_z (run with the read gamma: n + 1)", loss=n,
-                            elements=n, grind_bits=rv64m.ceil_log2(n + 1), fresh=True,
-                            rate_log2=math.log2(n) - K_LOG2 - rv64m.ceil_log2(n + 1), note="J6.3, J6.5 step 1"))
+            length = n + v + 6
+            bits = rv64m.ceil_log2(length + 1)
+            out.append(dict(site, role="RAM region and output points", loss=length, elements=length,
+                            grind_bits=bits, fresh=True, rate_log2=math.log2(length) - K_LOG2 - bits,
+                            note="Cycle, output address and word-bit coordinates before the read batch"))
             site = dict(site, elements=registry["ram_gamma"], fresh=False,
-                        role=f"read batching gamma ({registry['ram_gamma']}: 2 values + 2 region terms)")
-        elif st == "5.7 RAM Twist" and role == "Val-evaluation beta":
-            assert site["fresh"] and site["elements"] == 2
-            out.append(dict(site, role=f"final-RAM point (r_f, r_o) ({v} + 6 elements; run with beta: {v + 7})",
-                            loss=v + 6, elements=v + 6, grind_bits=rv64m.ceil_log2(v + 7), fresh=True,
-                            rate_log2=math.log2(v + 6) - K_LOG2 - rv64m.ceil_log2(v + 7), note="J6.4, J6.5 step 2"))
-            site = dict(site, elements=registry["val_beta"], fresh=False,
-                        role=f"Val-evaluation beta ({registry['val_beta']}: 2 value points + final RAM)")
+                        role="read batching gamma (2 reads, protection, output, domain)")
         out.append(site)
     lg.sites = out
     return lg
@@ -796,7 +781,7 @@ def check_grid():
                             if l == 0:
                                 # no M table: P = 0's sites with the registry on, at the same window, slots and U
                                 assert lg.sites == frontend_sites(n, 0, 0, 0, w_f, L, program, ta, u_log_bits=u, registry=reg).sites
-                            assert sa["multi_site_runs"] == sb["multi_site_runs"] + 2
+                            assert sa["multi_site_runs"] == sb["multi_site_runs"] + 1
                             configs += 1
                             reg_configs += 1
     return dict(configurations=configs, runs_checked=runs, worst_run_rate_log2=worst, registry_configurations=reg_configs,
@@ -1112,7 +1097,7 @@ FIXTURE_SHAPES = {
 SHOUT_CLAIMS = {0: 11, FULL: 12}        # Jolt's Shout gamma: the RV64IMAC protocol's 11 / 12, minus rom2's claim (no rom2 block, J9.1),
                                         # plus the boundary's halt_ok claim (J5.7): the same counts
 IMAGE_CLAIMS = 2                        # J3-A: RAM Twist's M0 image claims (two value points); to be confirmed
-FIXTURE_WINDOW_LOG = 1                  # J6.4: points 1 and 2 have no outputs: B_o holds the panic and termination words
+FIXTURE_WINDOW_LOG = 1                  # J6.4: model both census fixtures with a two-word output block
 
 
 def mosaic_cpu_list(L, w_f, u_present):
@@ -1130,7 +1115,7 @@ def mosaic_cpu_list(L, w_f, u_present):
     out += ["store Inc_ram(nu_o || nu_t)", "store memory_access(r'_t)"]
     if u_present:
         out += ["RAM Twist U(rho1_o || r_k[0..d_U-3))", "RAM Twist U(rho2_o || r_k[0..d_U-3))"]
-    out += ["RAM Twist Inc_ram(rho1_o || r')", "RAM Twist Inc_ram(rho2_o || r')", "RAM Twist Inc_ram(r_o || r')"]
+    out += ["RAM Twist Inc_ram(rho1_o || r')", "RAM Twist Inc_ram(rho2_o || r')", "RAM Twist Inc_ram(r_o || r_t)"]
     out += [f"Trees A D=4 {t} offset bit {i}" for t in ("load", "store") for i in range(3)]
     out += [f"DL-A carry[{i}]" for i in range(3, 3 + L)] + ["DL-A memory_access"]
     out += ["register Twist Inc_reg(r_y[0..6) || r_t)"] + \
@@ -1144,7 +1129,7 @@ def mosaic_cpu_list(L, w_f, u_present):
 def shout_list(P):
     """J13.3's Shout gamma list of Jolt (production order), as (identifier, ROM group)."""
     out = [("Spartan rom0 (stage 3)", "rom0"), ("Spartan rom1 (stage 3)", "rom1"), ("Spartan rom3 (stage 3)", "rom3"),
-           ("boundary rom.halt_ok at T-1 (stage 4)", "rom0"), ("shift Router Q_kind (stage 5)", "q_kind"),
+           ("boundary exit kind at T-1 (stage 4)", "rom0"), ("shift Router Q_kind (stage 5)", "q_kind"),
            ("load Router Q_ld (stage 5)", "q_ld"), ("store Router Q_st (stage 9)", "q_st"),
            ("DL-A rom0 (stage 12)", "rom0"), ("DL-B rom0 (stage 13)", "rom0")]
     if P:
@@ -1160,8 +1145,8 @@ def claim_lists(name):
     their places), DL-A's and DL-C's gamma, Shout's gamma, and the two slots' lists, for P = 0 and the full set."""
     f = FIXTURE_SHAPES[name]
     L = f["L"]
-    dl_a = ["Spartan ramaddr Z_b (stage 3)", "RAM Twist acc_ld(r_t) (stage 10)", "RAM Twist acc_st(r_t) (stage 10)"]
-    dl_a += [f"Trees A ramaddr leaf bit {i} (stage 11, sent once for both trees)" for i in range(L)]
+    dl_a = ["Spartan ramaddr Z_b (stage 3)"]
+    dl_a += [f"Trees A ramaddr leaf bit {i} (stage 11)" for i in range(L)]
     dl_c = [f"Spartan {b} Z_b" for b in ("mode_guard", "ra1", "ra2", "wa", "static_cause")]
     dl_c += [f"Trees B {a} leaf bit {i}" for a in ("ra1", "ra2", "wa") for i in range(7)]
     assert len(dl_a) == 1 + L + A_REGISTRY["dl_a_extra"] and len(dl_c) == A_REGISTRY["dl_c_claims"]

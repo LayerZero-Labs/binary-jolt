@@ -9,7 +9,7 @@
 //! end to end, and w_f = 21 for the program slot at J10's w_f = 21 shape (n_P = 29, 2^22 carriers).
 
 use super::*;
-use crate::zkvm::jolt_eei::layout::{Layout, MemConfig};
+use crate::zkvm::jolt_eei::layout::MemConfig;
 use crate::zkvm::jolt_eei::Fixture;
 use crate::pcs::channel::record::{self, Step};
 use crate::pcs::SlotId;
@@ -88,8 +88,7 @@ fn elf_file(text: &[u8]) -> Vec<u8> {
     f
 }
 
-/// The generated committed-only program: `count` times `addi x5, x5, 1`, then the end J6.4 proves (store 1 to the
-/// termination word, as a Jolt guest does) and the stall `jal x0, 0` (J5.7's halt). Its text of 4·(count + 5) bytes
+/// The generated committed-only program executes `count + 4` additions and the success instruction. Its text of 4·(count + 5) bytes
 /// gives J_G = 2·(count + 5) guest slots: above 2^15 (w_f = 16) for count ≥ 16 380.
 fn long_program(count: usize) -> (Vec<u8>, MemConfig, Fixture) {
     long_program_with(count, 0)
@@ -98,24 +97,10 @@ fn long_program(count: usize) -> (Vec<u8>, MemConfig, Fixture) {
 /// [`long_program`] with `max_trusted` bytes of trusted advice declared in its memory configuration.
 fn long_program_with(count: usize, max_trusted: u64) -> (Vec<u8>, MemConfig, Fixture) {
     let config = MemConfig { max_input_size: 64, max_trusted_advice_size: max_trusted, max_untrusted_advice_size: 0, max_output_size: 64, stack_size: 4096, heap_size: 32768, program_size: 0 };
-    let text = |termination: u64| -> Vec<u8> {
-        // `li x6, termination` (below RAM_START = 2^31): lui's 20 bits, then addiw adds the sign-extended low 12 in 32
-        // bits (lui of 0x80000 sign-extends; addiw's 32-bit result does not).
-        assert!(termination < RAM_START, "the I/O region is below RAM_START");
-        let hi = (termination + 0x800) >> 12;
-        let lo = termination.wrapping_sub(hi << 12) as u32 & 0xfff;
-        let mut words = vec![0x0012_8293u32; count]; // addi x5, x5, 1
-        words.push((hi as u32 & 0xf_ffff) << 12 | 6 << 7 | 0x37); // lui x6, hi
-        words.push(lo << 20 | 6 << 15 | 6 << 7 | 0x1b); // addiw x6, x6, lo
-        words.push(1 << 20 | 7 << 7 | 0x13); // addi x7, x0, 1
-        words.push(7 << 20 | 6 << 15 | 0x23); // sb x7, 0(x6)
-        words.push(0x0000_006f); // jal x0, 0
-        words.iter().flat_map(|w| w.to_le_bytes()).collect()
-    };
-    // The termination word's address is the layout's for the image's program_size (the text's length is fixed).
-    let program_size = Image::parse(&elf_file(&text(0))).unwrap().program_size();
-    let termination = Layout::new(&MemConfig { program_size, ..config }).unwrap().termination;
-    (elf_file(&text(termination)), config, Fixture::default())
+    let mut words = vec![0x0012_8293u32; count + 4];
+    words.push(jolt_riscv::JOLT_SUCCESS_WORD);
+    let text: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+    (elf_file(&text), config, Fixture::default())
 }
 
 /// C_T of `trusted` under `B` (J4m's slot-local precommitment of T's carriers at J10.5's committed size), its encoding
@@ -394,14 +379,14 @@ fn i1_02_per_role_mixed_statement_known_answer() {
 
 /// [`i1_02_per_role_mixed_statement_known_answer`]'s statement digest, NARG SHA-256 and NARG length.
 const PER_ROLE_MIXED_KAT: [&str; 3] = [
-    "be6548d5b0b772ddc0e5f75b6dee28050620d862903ec0ed794d2c122eb0a6f3",
-    "f3a2c4ad6587fabbe2c966b892f5fa2327f454a41cc52d332f3f48d79cf85b18",
-    "422707",
+    "a29393ed3cc3a4b6840da4d7fdf54e90deb02ad086d2c65383254ee5f00396ea",
+    "12322e874a35becb1ce98483d22b6f65c3df52f4af60b2f22037da6556e2fb79",
+    "421251",
 ];
 
 /// [`i1_02_per_role_mixed_statement_known_answer`]'s transcript prefix ([`Prefix::vector`]).
 const PER_ROLE_MIXED_PREFIX: [&str; 3] =
-    ["91d44d83a2cad844d0957b2e3a4c1afe908a47110ee0c8fc4a46fad8474e9766", "58929", "8877b554217ccd9d8cfc0fc073c2b77b"];
+    ["ddd7100395c5e55a594e123b2e75c03e1b845f78c6edac26d790006127238107", "58720", "3ec6867bb629c7fa90f39f35eca2ed8a"];
 
 /// The transcript-prefix vector of a trace-only Jolt statement ([G]: full mode, a small in-tree program) under the
 /// opt-in per-role set and under rate 1/4: nothing is absorbed before the openings, G's ring-switch message opens them,
@@ -444,10 +429,10 @@ fn i1_per_role_trace_only_transcript_prefix() {
 
 /// [`i1_per_role_trace_only_transcript_prefix`]'s statement digest, then its transcript prefix ([`Prefix::vector`]).
 const PER_ROLE_TRACE_ONLY_PREFIX: [&str; 4] = [
-    "759cba517bca3d5df442fb8c41376f155e5b40bdcb2cfe236288b992d5ff09af",
-    "57bc69c57713d9d210e36fce539d49b6082857f137bd9fc543e03e38aff6b801",
-    "57249",
-    "8c7235f63cab09bf247ee35853e9b23f",
+    "1146a2ca004a65284c56328c41cdb92a037b1e95c4872e8a0b87cad626c661b4",
+    "68bd121401b88fc9817e0b1f78777e9be4bd24f38db1ae5d429b9b070c214ebd",
+    "57040",
+    "6ab9e9c24adb921519fa471117dffe88",
 ];
 
 /// A ring-switch message's length for mu0 packed variables: an 18-word domain seed, two 256-word tensors and two claim

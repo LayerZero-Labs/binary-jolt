@@ -42,7 +42,7 @@ row) on all 2^ℓ rows and MR, MC1..MC4 (320 bits per row) on the first 2^ℓ_g 
 below; ℓ_g = ℓ is that protocol's 416-bit row on every row), and design C's P.T (32 bits per pair-table slot, 2^ℓ′
 slots, M16) as in the RV64IMAC protocol; **U** (untrusted advice: 2^(d+3) bits at the declared length 2^d bytes, J7.2;
 absent when d_U = none). J6.5 places untrusted advice in U. A's and C's sections add no other committed
-bit (J3.4: the wider register addresses, acc_ld, acc_st, the new modes and the helper rows are ROM fields or
+bit (J3.4: the wider register addresses, the new modes and the helper rows are ROM fields or
 virtual-defined columns).
 
 **The general-row prefix (this frontend's override of M4's and M12's layout).** The honest single table is ordered

@@ -1,12 +1,4 @@
-//! RAM Twist Jolt (J6.5): read checking with the region terms at ρ_z (step 1), the M0 terms (In, AdT,
-//! AdU, Img through `ram::m0::M0Term`), the Val evaluation with the final-RAM term (step 2). Takes RamRv; pushes the
-//! Mosaic claims (U, Inc_ram at three points), the slot claims (trusted advice, image), the DL-A claims (acc_ld,
-//! acc_st) and the address claims (the merged RA, the final-RAM RA).
-//!
-//! The Routers' ramrv claims come only from the pool, `take_exact(RamRv, [ROUTERS, STORE])` (plan §2.15 interface
-//! 18): input 0 the load Router's at (ρ1_o ‖ ρ1_t), input 1 the store Router's at (ρ2_o ‖ ρ2_t); another count, order
-//! or producer is a rejection. The protocol is `crate::zkvm::prover::ram::twist1`. The prover is `twist1::stage_prover()`:
-//! fast prover (`crate::subprotocols::twist::guest_ram::Fast`), byte-identical to the dense reference, which stays the definition of the bytes for small shapes.
+//! Guest RAM Twist reduces reads, output and write protection to address, initial-memory and increment claims.
 
 use crate::zkvm::columns::roles;
 use crate::protocol::{Error, Result, Segment};

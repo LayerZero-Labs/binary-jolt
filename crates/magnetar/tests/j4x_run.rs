@@ -22,13 +22,13 @@ const MEM_CONF: &[u8] = br#"{"mem_conf": {"max_input_size": 64, "max_output_size
 /// j . (the I/O block depends on the memory configuration only).
 fn sdk_elf(body: &[u32]) -> (Vec<u8>, Program) {
     let probe = Program::new(&elf(&[0x13, 0, 0, 0]), MEM_CONF).unwrap();
-    let (out, term) = (probe.layout.output_start, probe.layout.termination);
+    let out = probe.layout.output_start;
     let mut w = body.to_vec();
     w.extend(load_u32(9, out as u32));
-    w.extend([s(3, 9, 7, 0), i(0x13, 0, 11, 0, 1), s(3, 9, 11, (term - out) as i32), HALT]);
+    w.extend([s(3, 9, 7, 0), HALT]);
     let bytes = elf(&w.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>());
     let p = Program::new(&bytes, MEM_CONF).unwrap();
-    assert_eq!((p.layout.output_start, p.layout.termination), (out, term), "the I/O block does not move with the text");
+    assert_eq!(p.layout.output_start, out, "the I/O block does not move with the text");
     (bytes, p)
 }
 
@@ -134,12 +134,12 @@ fn run_refuses_a_key_of_another_program() {
 }
 
 #[test]
-fn a_run_without_the_exit_is_refused_s5() {
-    // No termination store: J6.4's E fails (termination word 0).
+fn a_bare_self_jump_is_refused() {
+    // Replace the success instruction with a bare self-jump.
     let (bytes, p) = sdk_elf(&mul_body());
     let mut text = p.image.loaded[0].1.clone();
-    let k = text.len() - 8;
-    text[k..k + 4].copy_from_slice(&i(0x13, 0, 0, 0, 0).to_le_bytes());
+    let k = text.len() - 4;
+    text[k..k + 4].copy_from_slice(&0x0000_006fu32.to_le_bytes());
     let bytes2 = {
         let at = bytes.windows(text.len()).position(|w| w == p.image.loaded[0].1.as_slice()).unwrap();
         let mut b = bytes;
@@ -148,7 +148,7 @@ fn a_run_without_the_exit_is_refused_s5() {
     };
     let p2 = Program::new(&bytes2, MEM_CONF).unwrap();
     let (record, key, table) = keyed(bytes2, &p2);
-    assert_eq!(run(&record, &key, &table, &none(), opts()).unwrap_err().row, "S5");
+    assert_eq!(run(&record, &key, &table, &none(), opts()).unwrap_err().row, "S1");
 }
 
 #[test]
@@ -222,8 +222,7 @@ fn the_honest_run_takes_virtualhostio_advice_writes() {
     assert_eq!(u64::from_le_bytes(r.honest.outputs[..8].try_into().unwrap()), 0x1122_3344_5566_7788, "x7 = the fixture's doubleword first");
 }
 
-// Review tests: VirtualHostIO advice writes against Jolt's tracer, the
-// accepted ones (the bytes read back), the refused ones (panic and termination words) and the ignored ones.
+// Compare VirtualHostIO advice reads and ignored calls with the upstream tracer.
 
 const HOST_IO: u32 = 0x5B | 2 << 12;
 
@@ -297,9 +296,7 @@ fn case(name: &'static str, body: impl Fn(&Program) -> Vec<u32> + 'static) -> Ca
     (name, Box::new(body))
 }
 
-/// Writes Jolt accepts: the honest run's outputs (x7 = the bytes read back) equal the tracer's, from RAM (unaligned, across
-/// doublewords), the input region (device bytes), below io_start (outside the window, the tracer's device reads 0), the byte at
-/// io_end and the whole output region up to the panic word (the refusal's lower edge).
+/// Read RAM, input, output and I/O padding through advice. Compare the bytes with the tracer.
 #[test]
 fn w12_accepted_advice_writes_append_the_tracers_bytes() {
     let id = ADVICE_WRITE_CALL_ID;
@@ -309,11 +306,10 @@ fn w12_accepted_advice_writes_append_the_tracers_bytes() {
             [store_at(a, 0x8899_AABB), store_at(a + 8, 0x1122_3344), write_call(id, a + 2, 8)].concat()
         }), 3, 1, true),
         (case("input region", move |p: &Program| write_call(id, p.layout.input_start + 3, 8)), 3, 1, true),
-        (case("below io_start", move |_: &Program| write_call(id, 0x8000, 8)), 3, 1, false),
         (case("the byte at io_end", move |p: &Program| write_call(id, p.layout.io_end, 1)), 0, 1, false),
-        (case("the output region up to the panic word", move |p: &Program| {
+        (case("the whole output region", move |p: &Program| {
             let l = &p.layout;
-            [store_at(l.output_start + 16, 0x5566_7788), write_call(id, l.output_start, l.panic - l.output_start)].concat()
+            [store_at(l.output_start + 16, 0x5566_7788), write_call(id, l.output_start, l.output_end - l.output_start)].concat()
         }), 3, 3, true),
     ];
     let fixture = Fixture { input: (0x40u8..0x80).collect(), ..none() };
@@ -333,16 +329,14 @@ fn w12_accepted_advice_writes_append_the_tracers_bytes() {
     }
 }
 
-/// Writes Jolt accepts that read the panic or termination doubleword: the tracer appends the device's bytes (the panic flag,
-/// zero), and so does the honest run, whose outputs (x7 = the byte read back) are the tracer's (J12.3: the run is provable).
-/// Before the fix (security review D, V4) the honest run refused them (S1).
+/// Advice can read across the output boundary into I/O padding.
 #[test]
-fn w12_advice_writes_over_the_panic_or_termination_word_append_the_device_bytes() {
+fn w12_advice_reads_across_the_output_boundary() {
     let cases: [(&str, fn(&Program) -> (u64, u64)); 4] = [
-        ("the panic word", |p| (p.layout.panic, 8)),
-        ("the termination word", |p| (p.layout.termination, 8)),
-        ("the last output byte and the panic word's first", |p| (p.layout.panic - 1, 2)),
-        ("the termination word's last byte and io_end", |p| (p.layout.io_end - 1, 2)),
+        ("at output_end", |p| (p.layout.output_end, 8)),
+        ("one word past output_end", |p| ((p.layout.output_end + 8), 8)),
+        ("across output_end", |p| (p.layout.output_end - 1, 2)),
+        ("across io_end", |p| (p.layout.io_end - 1, 2)),
     ];
     for (name, range) in cases {
         let (bytes, p) = sdk_elf_at(|p| {
@@ -366,8 +360,8 @@ fn w12_advice_writes_jolt_ignores_append_nothing() {
     let cases: [(&str, fn(&Program) -> (u32, u64, u64)); 5] = [
         ("another call id", |p| (0x1234, p.layout.input_start, 8)),
         ("zero length", |p| (ADVICE_WRITE_CALL_ID, p.layout.input_start, 0)),
-        ("between io_end and RAM_START", |p| (ADVICE_WRITE_CALL_ID, p.layout.io_end + 8, 4)),
-        ("past the heap end", |p| (ADVICE_WRITE_CALL_ID, p.layout.heap_end - 4, 8)),
+        ("below io_start", |p| (ADVICE_WRITE_CALL_ID, p.layout.io_start() - 8, 4)),
+        ("across the RAM limit", |p| (ADVICE_WRITE_CALL_ID, p.layout.io_start() + 8 * p.layout.max_ram_words - 4, 8)),
         ("a peripheral", |_| (ADVICE_WRITE_CALL_ID, 0x1020, 8)),
     ];
     assert_ne!(id, 0x1234);

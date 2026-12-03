@@ -397,23 +397,6 @@ pub fn prove_broadcast_on<P: ProverTr>(
     Ok(StageOut { claims: out })
 }
 
-/// Jolt (specs/binary-jolt/jolt/J6-ram.md J6.3): DL-A's two virtual-defined columns that are **not** z
-/// blocks, acc_ld = memory_access·rom.ld and acc_st = memory_access·rom.store, as width-1 broadcast blocks (guard
-/// memory_access, source the ROM bit). Their sources are already DL-A's (memory_access is ramaddr's guard, rom0 a
-/// source of the adder bits), so no source column and no κ site is added (J13.3).
-pub fn acc_blocks(c: &Circuit) -> Vec<Block> {
-    let z = |name: &str| -> usize {
-        let v = c.segments.get(name).unwrap_or_else(|| panic!("kind-1 circuit segment {name}"));
-        assert_eq!(v.len(), 1, "{name} is one column");
-        v[0]
-    };
-    let g = vec![z("c0.memory_access")];
-    [(Segment::AccLd, "c0.rom.ld"), (Segment::AccSt, "c0.rom.store")]
-        .into_iter()
-        .map(|(seg, rom)| Block { seg, lw: 0, used: 1, terms: vec![(g.clone(), vec![vec![z(rom)]])], linear: vec![Vec::new()] })
-        .collect()
-}
-
 /// The broadcast blocks of `segs`.
 pub fn broadcast_blocks(c: &Circuit, segs: &[Segment]) -> Vec<Block> {
     segs.iter()

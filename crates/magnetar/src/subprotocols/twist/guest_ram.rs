@@ -1,34 +1,13 @@
-//! The fast prover of the RAM Twist (jolt.md J6.5; the protocol, its verifier and the dense reference prover that
-//! defines the bytes are `crate::zkvm::prover::ram::twist1`), called by `prover::stage::ram`.
-//!
-//! It sends the reference's bytes with the sparse machinery and no table of 2^L or 2^(L + n) entries:
-//! - step 1's cycle rounds: a virtual first round and the cycle-major matrix for the two read terms at ρ1_t, ρ2_t,
-//!   and the region terms γ_3 eq(ρ_z, t) acc_ld(t) φ_ld(t) + γ_4 eq(ρ_z, t) acc_st(t) φ_st(t) (φ_F(t) =
-//!   F(ramaddr(t)), Σ_k RA(k, t) F(k) on the hypercube) as [`sparse::Products`] of bit columns, read from the bits
-//!   for the first rounds and stored from round 4 on. No per-point claims: every message comes from the tables, as
-//!   the reference's, so a false input claim gives the reference's bytes too;
-//! - step 1's address rounds: [`ram::address_rounds`] on the support of RA, Val_1, Val_2 with the masks F_ld, F_st
-//!   (coefficients γ_3 eq(ρ_z, r_t) acc_ld(r_t), γ_4 eq(ρ_z, r_t) acc_st(r_t)), evaluated at both siblings;
-//! - step 2: the Val-evaluation rounds ([`super::val_rounds`]) with the final-RAM term
-//!   β_f RA((r_f ‖ c), t′) Inc_r_o(t′) ([`super::FinalRam`], read from the trace for 4 rounds, then stored).
+//! Sparse guest RAM read, write-protection, output and value sumchecks.
 
 use super::ram::{address_rounds, replay, zero_cells_ra, AddressTerms, LiveCycles, Trace};
-use super::sparse::{cycle_rounds_with_products, BitProduct, Layout, MultiFold, Products};
-use super::{halted_tail, val_rounds, word_mle_multi, FinalRam, Phases, WordFold, WORD_VARS};
+use super::sparse::{cycle_rounds_with_products, Layout, MultiFold, RamProducts};
+use super::{halted_tail, val_rounds, word_mle_multi, Phases, WordFold, WORD_VARS};
 use crate::field::eq::eq_eval;
 use crate::protocol::{grind_bits, zero, Claim, Error, ProverTr, Result, K};
-use crate::zkvm::prover::ram::twist1::{knobs, parse, Step1, Trace1, Twist1, Twist1Prove, ADDRESS_LOSS, CYCLE_LOSS};
+use crate::zkvm::prover::ram::twist1::{parse, Step1, Trace1, Twist1, Twist1Prove, ADDRESS_LOSS, CYCLE_LOSS};
 use crate::zkvm::prover::types::Claims;
 use rayon::prelude::*;
-
-/// Rounds read from the bit columns (region terms) and from the trace (final-RAM term) before their tables are
-/// stored (at T / 16 entries each).
-const VIRTUAL_ROUNDS: usize = 4;
-
-/// A bitmap over the cycles: bit u = f(u).
-fn bitmap(t: usize, f: impl Fn(usize) -> bool + Sync) -> Vec<u64> {
-    (0..t.div_ceil(64)).into_par_iter().map(|w| (0..64.min(t - 64 * w)).fold(0u64, |x, b| x | (f(64 * w + b) as u64) << b)).collect()
-}
 
 /// The fast prover, for `prover::stage::ram` through [`Twist1Prove`]: the same bytes and claims as the reference
 /// (`twist1::Reference`).
@@ -48,8 +27,8 @@ pub(crate) fn prove<P: ProverTr + ?Sized>(tw: &Twist1, tr: &mut P, trace: &Trace
     let t = 1usize << n;
     let (addr, inc) = (trace.addr, trace.inc);
     let ok = tw.check_shape()
-        && [addr.len(), inc.len(), trace.acc_ld.len(), trace.acc_st.len()] == [t; 4]
-        && addr.par_iter().all(|&a| (a as u64) >> l == 0)
+        && [addr.len(), inc.len()] == [t; 2]
+        && addr.par_iter().all(|&a| (a as u64) >> l == 0 && !tw.masks.outside.contains(u64::from(a)))
         && trace.m0.iter().all(|&(k, _)| k >> l == 0)
         && trace.m0.windows(2).all(|w| w[0].0 < w[1].0);
     if !ok {
@@ -60,9 +39,12 @@ pub(crate) fn prove<P: ProverTr + ?Sized>(tw: &Twist1, tr: &mut P, trace: &Trace
     let m0: Vec<(u64, u64)> = trace.m0.iter().copied().filter(|w| w.1 != 0).collect();
 
     // Step 1.
-    tr.grind(grind_bits(n as u64 + 1));
-    let rho_z = tr.challenges(n);
-    let (g, _) = knobs(tr.challenges(4), vec![zero(); 3]);
+    tr.grind(grind_bits((n + v + WORD_VARS + 1) as u64));
+    let pt = tr.challenges(n + v + WORD_VARS);
+    let (rho_z, pt) = pt.split_at(n);
+    let (r_f, r_o) = pt.split_at(v);
+    let io = tw.output.weight(r_f);
+    let g = tr.challenges(5);
     let (f1, f2) = (WordFold::at(rho1_o), WordFold::at(rho2_o));
     let lay = Layout { ra: 1, folds: vec![&f1, &f2], terms: vec![(0, 0, 0), (1, 0, 1)] };
     // The replay up to the halted tail's first cycle.
@@ -75,19 +57,18 @@ pub(crate) fn prove<P: ProverTr + ?Sized>(tw: &Twist1, tr: &mut P, trace: &Trace
     ph.mark("replay");
     let mf = MultiFold::new(&lay.folds);
     let src = Trace::new(addr, &prev, inc, &mf, &live, tail, tail_word);
-    let (masks, acc) = (tw.masks, [trace.acc_ld, trace.acc_st]);
-    let mut prods = Products::new(
-        [(&masks.ld, acc[0], g[2]), (&masks.st, acc[1], g[3])]
-            .into_iter()
-            .map(|(m, a, coef)| BitProduct { j: 2, coef, a: bitmap(t, |u| a[u]), b: bitmap(t, |u| m.contains(addr[u] as u64)) })
-            .collect(),
-        n,
-        VIRTUAL_ROUNDS,
-    );
-    ph.mark("region bits");
+    let fold = WordFold::at(r_o);
+    let weights = crate::zkvm::prover::ram::eq_run(r_f, tw.output.k_out - (tw.output.c << v), tw.output.expected.len());
+    let row = |k: u32, word: u64| {
+        let k = u64::from(k);
+        let weight = k.checked_sub(tw.output.k_out).and_then(|i| weights.get(i as usize)).copied().unwrap_or_else(zero);
+        [fold.fold(word), K::from_raw(tw.masks.protected.contains(k) as u128), weight]
+    };
+    let rows = (0..end).into_par_iter().map(|t| row(addr[t], inc[t])).collect();
+    let mut prods = RamProducts::new(rows, row(addr[last], 0), g[2], g[3]);
     let (r_t, mat) = cycle_rounds_with_products(tr, &src, 1, lay.stride(), &lay, &[rho1_t, rho2_t, &rho_z], &g[..2], &mut prods, grind_bits(CYCLE_LOSS));
     crate::runtime::pool::give(prev);
-    let acc_r: Vec<K> = prods.finals().into_iter().map(|(a, _)| a).collect();
+    let inc_r = prods.inc();
     drop(prods);
     ph.mark("cycle rounds");
 
@@ -106,10 +87,10 @@ pub(crate) fn prove<P: ProverTr + ?Sized>(tw: &Twist1, tr: &mut P, trace: &Trace
     let terms = AddressTerms {
         prods: vec![(g[0] * e1, 0, 1), (g[1] * e2, 0, 2)],
         lins: vec![],
-        masks: vec![(g[2] * ez * acc_r[0], 0, &masks.ld), (g[3] * ez * acc_r[1], 0, &masks.st)],
+        masks: vec![(g[2] * ez * inc_r, 0, &tw.masks.protected), (g[3] * inc_r, 0, &io), (g[4] * ez, 0, &tw.masks.outside)],
     };
     let (r_k, fin) = address_rounds(tr, cells, l, &terms, grind_bits(ADDRESS_LOSS));
-    let m = vec![fin[1], fin[2], fin[0], acc_r[0], acc_r[1]];
+    let m = vec![fin[1], fin[2], fin[0], inc_r];
     tr.send(&m);
     // The M0 terms' values, point by point (J6.5's round-7 pin), from the trace's prover-side sources.
     let mut sent = Vec::with_capacity(tw.sent_terms());
@@ -122,20 +103,15 @@ pub(crate) fn prove<P: ProverTr + ?Sized>(tw: &Twist1, tr: &mut P, trace: &Trace
     ph.mark("address rounds");
 
     // Step 2.
-    tr.grind(grind_bits(v as u64 + 7));
-    let pt = tr.challenges(v + WORD_VARS);
-    let (r_f, r_o) = pt.split_at(v);
-    let (_, b) = knobs(vec![zero(); 4], tr.challenges(3));
+    tr.grind(grind_bits(1));
+    let b = tr.challenges(2);
     let fold = WordFold::combined(&[rho1_o, rho2_o], &b[..2]);
-    let fp = tw.final_point(r_f);
     let (addr_at, inc_at) = (|u: usize| addr[u] as usize, |u: usize| inc[u]);
-    let mut fin_ram = FinalRam::new(b[2], &fp, r_o, &addr_at, &inc_at, n, VIRTUAL_ROUNDS);
-    let (r_val, wa_r) = val_rounds(tr, &s1.r_k, &s1.r_t, &addr_at, &inc_at, &fold, Some(&mut fin_ram), tail, &mut ph);
-    let ra_f = fin_ram.ra_value();
-    let folds = [WordFold::at(rho1_o), WordFold::at(rho2_o), WordFold::at(r_o)];
+    let (r_val, wa_r) = val_rounds(tr, &s1.r_k, &s1.r_t, &addr_at, &inc_at, &fold, tail, &mut ph);
+    let folds = [WordFold::at(rho1_o), WordFold::at(rho2_o)];
     let incs = word_mle_multi(&r_val, inc_at, &MultiFold::new(&folds.iter().collect::<Vec<_>>()), tail);
-    let s2 = vec![wa_r, ra_f, incs[0], incs[1], incs[2]];
+    let s2 = vec![wa_r, incs[0], incs[1]];
     tr.send(&s2);
     ph.mark("val evaluation");
-    Ok(tw.output(pts, &s1, claims, r_f, r_o, &r_val, &s2))
+    Ok(tw.output(pts, &s1, claims, r_o, &r_val, &s2))
 }

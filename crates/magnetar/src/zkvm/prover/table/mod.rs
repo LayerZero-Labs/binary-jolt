@@ -82,8 +82,10 @@ impl TableJ {
                 why: "the ELF is not the record's program image".into(),
             });
         }
-        let admission = sweep::starts_from_elf(elf, &record.image)
-            .map_err(|why| Refusal { row: "Π1", why })?;
+        let admission = sweep::Starts {
+            ranges: sweep::merged_ranges(&parsed.sections),
+            starts: parsed.starts().iter().copied().collect(),
+        };
         Self::build_admitted(record, &admission, providers, unprovided)
     }
 

@@ -1,4 +1,4 @@
-//! EBREAK (a single-row self-jump without a write, `halt_ok` = 1) and FENCE (a no-op row)
+//! EBREAK (a single-row panic halt) and FENCE (a no-op row)
 //! (specs/binary-jolt/jolt/J8-traps.md J8.5), and what J8's three providers share:
 //!
 //! - the row form of J8's templates on the 128 register cells (J3.1, J8.4): rows of RV64IMAC kinds, mode IMM and the
@@ -169,8 +169,7 @@ fn kind1_fields(r: &RomRow) -> RowJ {
     RowJ { flags, scause, mode, mop, q_kind: r.q_kind, q_ld: r.q_ld, q_st: r.q_st, ..RowJ::default() }
 }
 
-/// EBREAK (and C.EBREAK): one row, a static jump to pc_A writing no register; `halt_ok` = 1 (J8.5). Jolt expands it
-/// to a self-jump `JAL t, 0` that writes a temporary; the architectural effect leaves pc unchanged and changes no register.
+/// Both exit kinds use this inert row. The table marks the original opcode as success or panic.
 pub fn ebreak() -> Vec<Row> {
     vec![Row::i(Op::Jal, 0, 0, 0)]
 }
@@ -283,7 +282,7 @@ impl TemplateProvider for System {
     }
     fn provide(&self, site: &Site) -> Provided {
         match site.word {
-            EBREAK_WORD => provided(instance(&Ext::Ebreak)),
+            EBREAK_WORD | jolt_riscv::JOLT_SUCCESS_WORD => provided(instance(&Ext::Ebreak)),
             w if w & 0x7f == 0x0f && (w >> 12) & 7 == 0 => {
                 provided(Some(Instance { rows: fence(), operands: vec![], named: Vec::new(), exit: Exit::Sequential }))
             }

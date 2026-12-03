@@ -1,7 +1,7 @@
 # J5. The Jolt EEI
 
 The executable semantics is Jolt's tracer at the pin (`crates/magnetar/src/zkvm/jolt_eei/reference.rs` steps it per guest
-instruction); every rule below cites the Jolt file that implements it. `jolt:` paths are a16z/jolt at `44a878f0`.
+instruction); every rule below cites the Jolt file that implements it. `jolt:` paths are a16z/jolt at `708e6a05`.
 
 ## J5.1 Execution environment identifier
 
@@ -33,10 +33,7 @@ the panic flag clear; the tape holds the prover's initial tape, read position 0.
 `Cpu::tick`): RV64I, M and C as the unprivileged ISA (20240411); A, CSRs, traps as J8; customs
 and inlines as J12 and J11. The instruction is the one in the program image as loaded (J5.5 items 1 and 2).
 
-**Halt.** The tracer stops after the first step that leaves pc unchanged and would leave it unchanged again
-(`Cpu::tick`, `jolt:tracer/src/emulator/cpu.rs:570`: `stalled = pc == instruction_address && self_jump_repeats`): for a JALR with rd = rs1 ≠ x0 the repeated step must land on pc again; for
-every other instruction a step from pc to pc suffices. EBREAK is such a step (J8.5). The SDK exits through `j .`
-(J5.7).
+**Halt.** The tracer records the exit kind when it executes jolt.success, EBREAK or C.EBREAK. A repeated self-jump without a halt instruction ends the run with an error.
 
 ## J5.3 Memory map
 
@@ -48,13 +45,12 @@ reference tracer prints, `layout::tests`) gives, with ⌈x⌉₈ = x rounded up 
 | Symbol | Definition |
 |---|---|
 | s_T, s_U, s_in, s_out | ⌈max_trusted_advice_size⌉₈, ⌈max_untrusted_advice_size⌉₈, ⌈max_input_size⌉₈, ⌈max_output_size⌉₈; s_T and s_U must each be 0 or a power of two (else Jolt refuses the configuration) |
-| 2^w | io-block doublewords: the least power of two >= (s_in + s_T + s_U + s_out + 16)/8 |
+| 2^w | io-block doublewords: the least power of two >= (s_in + s_T + s_U + s_out + 8)/8 |
 | io_start | `RAM_START` - 8·2^w (Jolt requires io_start > 0) |
 | advice | if s_T >= s_U: trusted [io_start, io_start + s_T), untrusted [io_start + s_T, io_start + s_T + s_U); otherwise untrusted first |
 | inputs | [input_start, input_start + s_in) with input_start = max(trusted end, untrusted end) |
 | outputs | [output_start, output_start + s_out) with output_start = input_start + s_in |
-| panic, termination | the doublewords at panic = output_start + s_out and termination = panic + 8 |
-| io_end | termination + 8 <= `RAM_START`; [io_end, `RAM_START`) is the **gap** |
+| io_end | output_start + s_out <= `RAM_START`; [io_end, `RAM_START`) is the **gap** |
 | stack_end | `RAM_START` + program_size: the end of the program image, not necessarily 8-aligned |
 | canary | the 128 bytes [stack_end, stack_end + 128) |
 | stack | [stack_end + 128, stack_top), stack_top = stack_end + 128 + ⌈stack_size⌉₈; it grows down from stack_top |
@@ -91,24 +87,7 @@ mode, with a warning and its memory sized to the test capacity instead of the la
 
 ## J5.4 Memory accesses and the device
 
-Every guest access is to the aligned doubleword d containing its address a:
-LH/LHU/SH need 2-byte, LW/LWU/SW 4-byte, LD/SD 8-byte alignment, and a narrow store reads, merges and writes back its
-whole doubleword. The tracer serves or refuses an access as follows (`jolt:tracer/src/emulator/mmu.rs`
-`address_fault`, `device_readable`, `unsupported_peripheral`; `jolt:tracer/src/emulator/memory.rs` `out_of_bounds`;
-`jolt:common/src/jolt_device.rs` `JoltDevice::load`, `JoltDevice::store`):
-
-| Region of d | Load | Store |
-|---|---|---|
-| below io_start | 0 (a fault in a peripheral range) | fault (`UnmappedDevice`) |
-| advice, inputs | the device bytes, 0 past the string | fault (`UnmappedDevice`) |
-| outputs | the bytes stored so far, 0 elsewhere | stored (`outputs` grows) |
-| panic word | the panic flag in every byte | sets the panic flag, whatever the value or width |
-| termination word | 0 | ignored |
-| gap [io_end, `RAM_START`) | fault (`IoOverflow`) | fault |
-| [`RAM_START`, ⌈heap_end⌉₈) | RAM | RAM, except a doubleword d with stack_end <= d < stack_end + 128 (`StackCanary`) |
-| at or above ⌈heap_end⌉₈ | fault (`OutOfBounds`) | fault (`HeapOverflow`) |
-
-A misaligned access faults. The fetch reads the four bytes at pc from memory (Jolt's `Mmu::fetch_word`).
+Naturally aligned accesses use doublewords in the upstream RAM domain. A store to a protected word must preserve its value. The I/O gap and the padding after the heap accept reads and writes. They start at zero. LR and SC require an address at or above RAM_START. See [RAM Twist](J6-ram.md) for the proof obligations.
 
 ## J5.5 Unsatisfiable by design
 
@@ -131,9 +110,7 @@ Also unsatisfiable, **by design** (the proof uses a fixed image; the tracer runs
 1. **Execution outside the text.** A PC whose instruction bytes are not all inside [text_start, text_end) has a
    non-live row (J3.2 item 1), whatever memory holds there; the tracer fetches from memory and runs code placed in
    the heap or the input.
-2. **Self-modifying code.** A store to a doubleword that overlaps the text is store-forbidden (J6.3); the tracer would
-   execute the stored instruction, the fixed table cannot.
-3. **`spoil_proof`**: `VirtualAssertEQ` with imm ≠ 0 on unequal registers, on which the tracer only warns and which
+2. **`spoil_proof`**: `VirtualAssertEQ` with imm ≠ 0 on unequal registers, on which the tracer only warns and which
    J12 makes a hard constraint.
 
 ## J5.6 Normalizations of the tracer
@@ -144,14 +121,7 @@ restriction) or proves the tracer's own outcome.
 
 | # | Tracer | Magnetar | Jolt's prover at the pin | Reason |
 |---|---|---|---|---|
-| N1 | a load of the panic word returns the flag in every byte; of the termination word, 0 | unsatisfiable (load-forbidden, J6.3) | a RAM read, which differs once the word is written | not a memory; no SDK guest loads either word |
-| N2 | a store anywhere in the panic doubleword sets the flag | with p = 0 unsatisfiable (store-forbidden); with p = 1 proved, and the final panic word must be 1 | reads p from the final panic word | a p = 0 proof must not hide a flag the tracer set; a p = 1 guest that leaves another value there is unprovable, as in Jolt |
-| N3 | a store to the termination word is ignored | stored as RAM (unobservable: the word is load-forbidden); its final value must be 1 - p | records each store as a write from 0 (the device reads 0) to the stored value (`mmu.rs` `trace_store`), so a repeated store of 1 is a 0 → 1 write over a word its RAM checking holds at 1; Magnetar's word simply stays 1 | the statement word Jolt's verifier checks |
-| N4 | a load below io_start (outside the peripherals) returns 0 | outside the window: unsatisfiable | unprovable (`MemoryLayout::remap_word_address`, `AddressBelowLowest`) | the window starts at io_start |
-| N5 | a run that halts on a multi-row instruction (an ECALL whose mtvec is its own PC, an MRET whose mepc is) or on a JALR with rd = rs1 ≠ x0 | unsatisfiable (the halt row must be `halt_ok`, J5.7) | proves a prefix | the boundary reads one single-row instruction |
-| N6 | every access below the heap end | an access outside the declared window 2^L is unsatisfiable; the honest prover declares an L that covers every access (J6.1, J14) | the same with its prover-chosen `ram_K` (`jolt:crates/jolt-verifier/src/verifier.rs` `validate_inputs_from_parts`) | per-proof window, as Jolt |
-| N7 | a store into a doubleword holding both text and non-text bytes (text_start or text_end not 8-aligned) changes only the non-text bytes | unsatisfiable (the region check works on doublewords: [k_t0, k_t1) covers every doubleword that overlaps the text) | proves it | doubleword granularity | none |
-| N8 | an inline whose template reads rs3 (secp256k1, BLAKE3_KEYED64) at a site with rs3 = x0: Jolt's materializer renames rs3 to the temporary v40, and the tracer uses v40's leftover value as the pointer | unsatisfiable (the site's row is non-live, J11) | uses v40's leftover value | v40 holds whatever Jolt's own expansion of an earlier instruction left there, which is not architectural state and which Magnetar's rows (different from Jolt's) do not reproduce | none: in the corpus every site with rs3 = x0 is a SHA-256, BLAKE2b or Keccak call, which does not read rs3 (secp256k1 sites all have rs3 ≠ x0) |
+| N8 | an inline whose template reads rs3 (secp256k1, BLAKE3_KEYED64) at a site with rs3 = x0: Jolt's materializer renames rs3 to the temporary v40, and the tracer uses v40's leftover value as the pointer | unsatisfiable (the site's row is non-live, J11) | uses v40's leftover value | v40 holds whatever Jolt's own expansion of an earlier instruction left there, which is not architectural state and which binary-jolt's rows (different from Jolt's) do not reproduce | none: in the corpus every site with rs3 = x0 is a SHA-256, BLAKE2b or Keccak call, which does not read rs3 (secp256k1 sites all have rs3 ≠ x0) |
 | N9 | a jump to an even PC inside a 32-bit instruction where the halfwords there form a registered inline word (0x0B or 0x2B): the tracer executes that inline | unsatisfiable: an inline word that is not an instruction start of Jolt's linear sweep (`decode_elf`, J5.3's admission image) gets a non-live row (J9.2, J11) | unprovable (its bytecode holds only the sweep's instructions; PIOP-B2) | a phantom inline would add its whole template (up to 3.3 k rows) per interior site, and such words occur by chance inside other instructions' encodings in any large text, so admitting them would add a whole template to the code table per occurrence | none: reached only by a jump into the middle of an instruction |
 
 Every other difference from Jolt at the pin is a J18 row. The one deviation is not a normalization:
@@ -160,47 +130,7 @@ deviation"; J11.6).
 
 ## J5.7 Termination, panic and the boundary
 
-**The guest's exit** (`jolt:jolt-sdk/macros/src/lib.rs:925-960`, `jolt:jolt-platform/src/exit.rs`): on success the
-guest's `main` stores the byte 1 at the termination address and loops on `j .`; on a panic, `jolt_panic` stores the
-byte 1 at the panic address and the runtime loops. The tracer halts at the loop (J5.2). The statement's outcome is
-(outputs, p), the device's output bytes and panic flag; Jolt's verifier checks on final RAM the input and output words,
-the panic word = p and, if p = 0, the termination word = 1; its io mask covers [input_start, `RAM_START`), so with
-p = 1 the termination word must be 0 (`jolt:crates/jolt-program/src/preprocess/public_io.rs` `PublicIoMemory::new`).
-
-**Execution boundaries**
-1. D.pc(0) = the fetch coordinate of `e_entry` (J9 states it for the wide PC), D.cause(0) = 0, D.halt(0) = 0. **Admission:** key generation and the verifier refuse a program
-   whose `e_entry` is odd, outside [text_start, text_end), not an instruction start of Jolt's linear sweep, or not on
-   a live guest row (J14 Π1, J9.2's P_entry). Otherwise an odd entry would start the trace on a pool row and an entry
-   beyond the window would alias another slot. The sweep-start condition is Jolt's prover's own (its committed
-   program needs `entry_bytecode_index`, a sweep instruction) and a completeness restriction against the tracer,
-   which can start at any fetchable halfword (J18);
-2. **D.halt(T - 1) = 0**;
-3. **rom.halt_ok(T - 1) = 1**: a claim with known value 1 on the W bit `halt_ok` at cycle T - 1, which goes to Shout.
-   `halt_ok` (J3.2 item 7) is 1 exactly on guest rows of single-row instructions that are not a JALR with
-   rd = rs1 ≠ x0;
-4. register M0 = 0 on all 128 cells (J8.4); RAM M0 as J6.2.
-
-**Consequences** (J5.8 uses them):
-- *No cycle traps.* Halted states hold (on a halted cycle static_trap = mem_fault = 0 and next.halt = halt), so
-  halt(T - 1) = 0 gives halt(t) = 0 for every t, and next.halt = halt ⊕ trap gives trap(t) = 0 for t < T - 1. Since
-  succ(T - 1) = T - 1 (README 5.2), next.halt(T - 1) = halt(T - 1) and trap(T - 1) = 0 as well. So no static trap and
-  no misaligned access occurs on any cycle.
-- *The last cycle is a stall.* Since succ(T - 1) = T - 1, Next binds next.pc(T - 1) = D.pc(T - 1): the row at T - 1
-  is a running, non-trapping step from pc to pc. By `halt_ok` it is one whole instruction other than a JALR with
-  rd = rs1 ≠ x0, so the tracer, at that step, sees a step to pc that repeats: it halts there or at an earlier step.
-- *The trace ends in the tracer's halt state.* Let s* be the first instruction boundary at which the tracer halts,
-  on instruction X at pc*. Each repetition of X from pc* lands on pc* again (for JAL, a branch and EBREAK because the
-  target does not depend on any register the step writes, for JALR by `self_jump_repeats`, for ECALL and MRET because
-  they change neither mtvec nor mepc), so every cycle after s* executes X again at pc*. The boundary makes the row at T - 1
-  `halt_ok`, so X is a single-row instruction other than a JALR with rd = rs1 ≠ x0; for these a repetition from the
-  post-state writes only values already there (JAL and JALR write the same link; a branch and EBREAK write nothing).
-  Hence the state after cycle T - 1, and in particular the final RAM, is the tracer's state at its halt.
-- *Panic flag = p.* With p = 0 no store touches the panic doubleword (region check, N2), so the flag stays clear. With
-  p = 1 the final panic word is 1 (J6.4) and starts at 0, so some store touched it and the flag is set.
-
-**Honest trace.** Execute the semantics from the entry state to s*, then repeat X until the trace has T cycles, as
-Jolt pads with the stall (`fill_trace_domain`, `jolt:crates/jolt-prover/tests/support/mod.rs`). This needs the
-cycle that executes s* to be < T, cycles counted in rows (J8, J11 and J12 give each instruction's rows).
+The SDK emits the exact word 0x0000305b for success. EBREAK and its compressed encoding signal panic. Each halt lowers to an inert self-loop at its instruction address. Padding repeats that row. For a successful statement the final ROM opening selects halt_ok. For a panic statement it selects ebreak. Both claims have value one. The table builder marks only decoded instruction starts. This binds the public exit kind without a RAM status word.
 
 ## J5.8 Refinement argument (the Jolt EEI section of [eei.md](../eei.md))
 
@@ -208,14 +138,8 @@ cycle that executes s* to be < T, cycles counted in rows (J8, J11 and J12 give e
 - **Lemma W (window).** s' = addr - io_start (mod 2^64) maps the window [io_start, io_start + 2^(L+3)) bijectively
   onto [0, 2^(L+3)); on every memory cycle ramaddr is the index of the accessed doubleword in the window, and an access
   outside the window is unsatisfiable (J6.1).
-- **Lemma R (regions).** A satisfying trace performs no access the J5.4 table marks as a fault, loads neither the panic
-  nor the termination word, stores into no doubleword that overlaps the text and, with p = 0, into no panic doubleword
-  (J6.3).
-- **Lemma M0.** RAM Twist's M0 is the multilinear extension of the entry state's memory as the tracer's loads see it:
-  image, inputs, advice, zero elsewhere, the panic and termination words included (J6.2, J7).
-- **Lemma D (the device as a memory).** Under Lemma R every load returns what the tracer returns: the advice and input
-  regions are never stored to, the output region is a memory in the tracer too (`JoltDevice::store`, `load`), and the
-  panic and termination words are never loaded.
+- **Lemma R.** The RAM domain check bounds every access. The protection check keeps every protected doubleword equal to its initial value.
+- **Initial and final RAM.** M0 supplies program, input and advice. RAM Twist binds each final output word to the public statement. Other writable words can change freely.
 - **Lemma F (fixed image).** Every instruction-boundary cycle executes the row compiled from the image's instruction
   at its PC (J9; pool rows, at odd PCs, are reached only through a template's entry, J9.2), and the memory bytes of
   the text equal the image's at every step (Lemma R), so the tracer, which fetches from memory, executes the same
@@ -231,15 +155,4 @@ cycle that executes s* to be < T, cycles counted in rows (J8, J11 and J12 give e
 
 ## J5.9 Tests
 
-- **Completeness oracle.** Every corpus run (the input fixtures, the trapping guests, the generated guests that halt)
-  proves at J14's parameters, and its statement is the tracer's run: the outputs (`JoltDevice::outputs`, trailing
-  zero bytes removed) and p (`JoltDevice::panic`) are the run's, and the proof's final words on W_o are J6.4's E (the
-  outputs zero-padded to s_out, the panic word p, the termination word 1 - p).
-- **Dead-code CSR**: an ELF with a CSRRW on an unsupported CSR (no virtual register) in code that never
-  runs proves, and the same ELF with a run that executes it has no satisfying trace (the slot is non-live).
-- **Section order:** `Image::parse` applies the loaded sections in header order (J5.3); a test ELF
-  with two overlapping loaded sections in non-address header order gives the tracer's initial memory and table.
-- **Adversarial** (each rejected): a trap on any cycle (a misaligned load at T - 3; a live illegal row); a last cycle
-  that is not a stall, or a stall on a JALR with rd = rs1; a trace that ends before the halt with the termination word
-  already 1; a p = 0 proof of a run that stores into the panic word; a load of the panic or termination word; a store
-  into a text doubleword; a fetch outside the text (heap code); a forged entry PC.
+The corpus driver compares the upstream tracer's exit kind and output with the verified proof. Differential tests cover canonical success, compressed and uncompressed panic, bare self-jumps, I/O gap writes, unchanged protected stores and the RAM bound.

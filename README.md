@@ -19,9 +19,11 @@ evaluation claim per committed multilinear bit polynomial: the trace, plus the p
 these are committed. A pluggable polynomial commitment scheme (PCS) then opens those claims.
 
 The implementation lives in `crates/magnetar`. Cargo imports Jolt’s tracer, runtime, RISC-V types and inline
-registry at the execution-semantics pin `44a878f0`, and Jolt's field algebra at the fork base `92688c2d`, unmodified.
+registry at the execution-semantics pin `708e6a05`, and Jolt's field algebra at the fork base `92688c2d`, unmodified.
 The guest corpus is built from the execution pin using the `third-party/jolt` submodule. The one forked Jolt crate is
 the transcript (`crates/jolt-transcript`), shared with Akita. [Local changes](MODIFICATIONS.md)
+
+The `magnetar/jolt/2` proof checks the guest's exit instruction and final output. RAM Twist checks the address bound and requires stores to protected words to preserve their value. The I/O gap and heap padding are writable.
 
 ## Techniques
 
@@ -200,7 +202,9 @@ says how to update them or move the pin. The Fibonacci end-to-end tests use the 
 `MAGNETAR_EXTERNAL_GUESTS` to an absolute corpus directory to override it. Other external-guest tests opt in
 through that same variable.
 
-**Coverage.** 158 public programs were run under each of the three backends (binary WHIR, Akita and flock), as a
+**Coverage.** At Jolt `708e6a05`, the WHIR corpus run covered all 35 rebuilt examples. It verified 32 proofs with the upstream tracer's outputs and exit kind. Both sides refused the two field-inline guests and the stack overflow.
+
+For the initial release, 158 public programs were run under each of the three backends (binary WHIR, Akita and flock), as a
 correctness check only, with identical results under all three. These runs were recorded for the initial release
 (`4f90ff1`), with binary WHIR at rate 1/4 for every slot, its default. WHIR's opt-in per-role set (then the feature
 `whir-per-role`; now `MAGNETAR_WHIR_RATES=per-role` at run time, `pcs::hash::PerRoleHash` in Rust) changes only the entries with a precommitted slot, so those were also run under it: the 19 entries in
@@ -217,7 +221,7 @@ the verdict; it no longer records a trace digest.
 To reproduce Jolt's example rows, run the corpus driver on the committed corpus `tests/fixtures/jolt-guests` (see
 Building and running). The test-guest rows were produced with guest programs and generators that are not part of this
 release; `tests/fixtures/` ships a subset of them as prebuilt ELFs, which the crate's tests use.
-- **Jolt's examples** (at the compatibility pin `44a878f0`): 32 of 35 proved, 3 refused. `field-limbs` and
+- **Jolt's examples** (measured at `44a878f0`): 32 of 35 proved, 3 refused. `field-limbs` and
   `field-ops` use field-inline instructions, which are not supported. `overflow-stack` overflows its stack, so it has
   no valid trace.
 - **Test guests** (123): 71 proved. The other 52 are deliberately invalid or unsupported programs
@@ -228,7 +232,7 @@ release; `tests/fixtures/` ships a subset of them as prebuilt ELFs, which the cr
 
 | group | programs | proved | refused by design |
 |---|---:|---:|---:|
-| Jolt's examples (at the compatibility pin `44a878f0`) | 35 | 32 | 3 |
+| Jolt's examples (measured at `44a878f0`) | 35 | 32 | 3 |
 | one guest per registered Jolt inline (SHA-2, SHA-3/Keccak, BLAKE2/3, BigInt, secp256k1, P-256, grumpkin, NTT) | 40 | 35 | 5 |
 | ELF-loader and decoder guests (section layouts, inline sites) | 15 | 8 | 7 |
 | execution-environment guests (faults, traps, advice, I/O, atomics) | 41 | 7 | 34 |

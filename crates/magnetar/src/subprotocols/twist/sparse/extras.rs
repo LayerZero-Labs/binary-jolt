@@ -17,119 +17,49 @@ pub(super) fn pad_extra(x: &mut Vec<K>, full: usize) {
     x.resize(want, zero());
 }
 
-/// A dense two-table product of the cycle rounds (Jolt's region terms, J6.3, J6.5 step 1):
-///   coef eq(tau_j, t) a(t) b(t)
-/// for bit columns a and b (acc and phi_F, one bit per cycle, as a bitmap). Its Q_j share is degree 2
-/// (Q(0), Q(1), Q(inf) per pair: a0 b0, a1 b1, (a0 + a1)(b0 + b1), weighted by e[j]).
-pub(crate) struct BitProduct {
-    pub j: usize,
-    pub coef: K,
-    pub a: Vec<u64>,
-    pub b: Vec<u64>,
+/// The protected-increment and final-output terms share the same word fold.
+pub(crate) struct RamProducts {
+    // A constant padding row has zero increment. All products past the live prefix vanish.
+    rows: Vec<[K; 3]>,
+    padding: [K; 3],
+    protected: K,
+    output: K,
 }
 
-/// The cycle rounds' [`BitProduct`]s. The first `virt` rounds (at most 4) read the bitmaps: a block of 2^i cycles
-/// bound at the first i challenges is the sum of eq(r[..i], off) over its set bits, looked up by its 2^i-bit
-/// pattern in a table of 2^(2^i) subset sums. Level `virt` is then stored as K tables of T / 2^virt entries
-/// (2 per product: 4 GiB at n = 30 for Jolt's two products and virt = 4) and folded each round.
-pub(crate) struct Products {
-    items: Vec<BitProduct>,
-    n: usize,
-    virt: usize,
-    point: Vec<K>,
-    tabs: Option<Vec<(Vec<K>, Vec<K>)>>,
-}
-
-impl Products {
-    pub const MAX_VIRT: usize = 4;
-
-    pub fn new(items: Vec<BitProduct>, n: usize, virt: usize) -> Self {
-        assert!((1..=Self::MAX_VIRT).contains(&virt) && items.iter().all(|p| p.a.len() == (1usize << n).div_ceil(64) && p.b.len() == p.a.len()));
-        Products { items, n, virt: virt.min(n), point: Vec::new(), tabs: None }
+impl RamProducts {
+    pub fn new(rows: Vec<[K; 3]>, padding: [K; 3], protected: K, output: K) -> Self {
+        Self { rows, padding, protected, output }
     }
 
-    /// Subset sums of eq(r, .) by bit pattern: table[pat] = sum over the set bits o of pat of eq(r, o).
-    fn patterns(r: &[K]) -> Vec<K> {
-        let w = crate::field::eq::eq_table(r);
-        let mut t = vec![zero(); 1usize << w.len()];
-        for pat in 1..t.len() {
-            let low = pat.trailing_zeros() as usize;
-            t[pat] = t[pat & (pat - 1)] + w[low];
+    pub(super) fn message(&self, e: &[K], protected: &mut [K; 3]) -> [K; 3] {
+        let sums = self.rows.par_chunks(2).zip(e.par_iter())
+            .fold(|| [zero(); 6], |mut sums, (pair, &eq)| {
+                let [inc0, mask0, out0] = pair[0];
+                let [inc1, mask1, out1] = pair.get(1).copied().unwrap_or(self.padding);
+                sums[0] += eq * (inc0 * mask0);
+                sums[1] += eq * (inc1 * mask1);
+                sums[2] += eq * ((inc0 + inc1) * (mask0 + mask1));
+                sums[3] += inc0 * out0;
+                sums[4] += inc1 * out1;
+                sums[5] += (inc0 + inc1) * (out0 + out1);
+                sums
+            }).reduce(|| [zero(); 6], |a, b| std::array::from_fn(|i| a[i] + b[i]));
+        for i in 0..3 {
+            protected[i] += self.protected * sums[i];
         }
-        t
+        std::array::from_fn(|i| self.output * sums[3 + i])
     }
 
-    /// The `width` bits of `bits` from bit `at` (width <= 32, at a multiple of width).
-    #[inline(always)]
-    fn bits_at(bits: &[u64], at: usize, width: usize) -> usize {
-        ((bits[at / 64] >> (at % 64)) & ((1u64 << width) - 1)) as usize
-    }
-
-    /// Adds each product's share of the next round to Q_j (Q(0), Q(1), Q(inf)); e[j] = eq(tau_j[i+1..], .).
-    #[allow(clippy::needless_range_loop)]
-    pub(super) fn message(&self, e: &[Vec<K>], big_q: &mut [[K; 3]]) {
-        let i = self.point.len();
-        let pairs = 1usize << (self.n - i - 1);
-        let c = crate::subprotocols::twist::chunk_len(pairs);
-        let pat = self.tabs.is_none().then(|| Self::patterns(&self.point));
-        for (k, p) in self.items.iter().enumerate() {
-            let ej = &e[p.j];
-            let at = |tab: Option<&Vec<K>>, bits: &[u64], q: usize| -> K {
-                match (tab, &pat) {
-                    (Some(t), _) => t[q],
-                    (None, Some(pt)) => pt[Self::bits_at(bits, q << i, 1 << i)],
-                    _ => unreachable!(),
-                }
-            };
-            let tabs = self.tabs.as_ref().map(|t| (&t[k].0, &t[k].1));
-            let s = (0..pairs.div_ceil(c))
-                .into_par_iter()
-                .map(|ch| {
-                    let mut s = [zero(); 3];
-                    for q in ch * c..((ch + 1) * c).min(pairs) {
-                        let (a0, a1) = (at(tabs.map(|t| t.0), &p.a, 2 * q), at(tabs.map(|t| t.0), &p.a, 2 * q + 1));
-                        let (b0, b1) = (at(tabs.map(|t| t.1), &p.b, 2 * q), at(tabs.map(|t| t.1), &p.b, 2 * q + 1));
-                        let w = ej[q];
-                        s[0] += w * (a0 * b0);
-                        s[1] += w * (a1 * b1);
-                        s[2] += w * ((a0 + a1) * (b0 + b1));
-                    }
-                    s
-                })
-                .reduce(|| [zero(); 3], |a, b| [a[0] + b[0], a[1] + b[1], a[2] + b[2]]);
-            for x in 0..3 {
-                big_q[p.j][x] += p.coef * s[x];
-            }
-        }
-    }
-
-    /// Binds the current low variable at r: folds the stored tables, or stores level `virt` from the bitmaps.
     pub(super) fn bind(&mut self, r: K) {
-        self.point.push(r);
-        let i = self.point.len();
-        if let Some(tabs) = &mut self.tabs {
-            for (a, b) in tabs.iter_mut() {
-                crate::subprotocols::twist::fold_table(a, r);
-                crate::subprotocols::twist::fold_table(b, r);
-            }
-        } else if i == self.virt && i < self.n {
-            let pt = Self::patterns(&self.point);
-            let blocks = 1usize << (self.n - i);
-            let level = |bits: &[u64]| -> Vec<K> { (0..blocks).into_par_iter().map(|q| pt[Self::bits_at(bits, q << i, 1 << i)]).collect() };
-            self.tabs = Some(self.items.iter().map(|p| (level(&p.a), level(&p.b))).collect());
-        }
+        self.rows = self.rows.par_chunks(2).map(|pair| {
+            let right = pair.get(1).copied().unwrap_or(self.padding);
+            std::array::from_fn(|i| pair[0][i] + r * (pair[0][i] + right[i]))
+        }).collect();
     }
 
-    /// a(r) and b(r) of every product once all n variables are bound at r.
-    pub fn finals(&self) -> Vec<(K, K)> {
-        assert_eq!(self.point.len(), self.n);
-        match &self.tabs {
-            Some(t) => t.iter().map(|(a, b)| (a[0], b[0])).collect(),
-            None => {
-                let pt = Self::patterns(&self.point);
-                self.items.iter().map(|p| (pt[Self::bits_at(&p.a, 0, 1 << self.n)], pt[Self::bits_at(&p.b, 0, 1 << self.n)])).collect()
-            }
-        }
+    pub fn inc(&self) -> K {
+        assert_eq!(self.rows.len(), 1);
+        self.rows[0][0]
     }
 }
 

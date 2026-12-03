@@ -1,8 +1,8 @@
-//! Jolt's guest memory layout at the pin (common/src/jolt_device.rs `MemoryLayout::try_new`, a16z/jolt 44a878f0).
+//! Jolt's guest memory layout at the pin (common/src/jolt_device.rs `MemoryLayout::try_new`, a16z/jolt 708e6a05).
 //!
 //! Below `RAM_START` (0x8000_0000) the padded I/O region holds, low to high, the larger then the smaller advice
-//! region (trusted first on a tie), the inputs, the outputs and one 8-byte word each for the panic and the
-//! termination bit; its size rounds up to a power of two words and it ends at `RAM_START`. From `RAM_START` the
+//! region (trusted first on a tie), the inputs, the outputs, and padding up to `RAM_START`. Its size rounds up
+//! to a power of two words. From `RAM_START` the
 //! program image (`program_size` bytes), a 128-byte stack canary, the stack and the heap follow.
 
 pub use jolt_common::constants::{RAM_START_ADDRESS as RAM_START, STACK_CANARY_SIZE as STACK_CANARY};
@@ -52,8 +52,7 @@ pub struct Layout {
     pub input_end: u64,
     pub output_start: u64,
     pub output_end: u64,
-    pub panic: u64,
-    pub termination: u64,
+    pub max_ram_words: u64,
     pub io_end: u64,
     pub stack_size: u64,
     /// The program image's end: the canary starts here, the stack proper 128 bytes higher.
@@ -90,8 +89,7 @@ impl Layout {
             input_end: layout.input_end,
             output_start: layout.output_start,
             output_end: layout.output_end,
-            panic: layout.panic,
-            termination: layout.termination,
+            max_ram_words: layout.max_ram_k().map_err(|err| err.to_string())? as u64,
             io_end: layout.io_end,
             stack_size: layout.stack_size,
             stack_end: layout.stack_end,
@@ -120,44 +118,15 @@ impl Layout {
     pub fn ram_doublewords(&self) -> u64 {
         (self.heap_end - RAM_START).div_ceil(8)
     }
-
-    /// Whether `JoltDevice::load` maps byte `a` below `RAM_START` (mmu.rs `device_readable`): the advice, input,
-    /// output, panic and termination regions, and every address up to `RAM_START - 8`.
-    pub fn device_readable(&self, a: u64) -> bool {
-        (self.input_start..self.input_end).contains(&a)
-            || (self.trusted_advice_start..self.trusted_advice_end).contains(&a)
-            || (self.untrusted_advice_start..self.untrusted_advice_end).contains(&a)
-            || (self.output_start..self.io_end).contains(&a)
-            || a <= RAM_START - 8
-    }
 }
 
 /// `JOLT_ADVICE_WRITE_CALL_ID` (jolt-platform/src/advice.rs).
 pub const ADVICE_WRITE_CALL_ID: u32 = 0xADBABE;
 
-/// The guest bytes a VirtualHostIO advice write (`x10 = ADVICE_WRITE_CALL_ID`, J12.3) appends to the advice tape, or
-/// `None` where Jolt ignores the call: `handle_advice_write` (cpu.rs; host_io.rs `read_host_bytes`) appends
-/// `[ptr, ptr + len)` if the range is nonempty, does not wrap and is host-readable (`identity_loads_succeed`: every byte
-/// below `RAM_START` device-readable, outside the peripherals and in a device-readable doubleword; in RAM, the last byte
-/// within the heap). The byte at `io_end` is readable (it reads 0): Jolt's check is `ea > io_end`.
+/// An advice write may read any nonempty range in the admitted RAM domain.
 pub fn advice_write_range(layout: &Layout, ptr: u64, len: u64) -> Option<std::ops::Range<u64>> {
     let end = ptr.checked_add(len)?;
-    // A host read of byte `ea` below `RAM_START` succeeds (mmu.rs `device_load_succeeds`): `ea` passes the load checks
-    // and every byte of its doubleword is device-readable.
-    let host_device_byte = |ea: u64| {
-        let dw = ea & !7;
-        ea <= layout.io_end && layout.device_readable(ea) && !peripheral(ea) && (dw..dw + 8).all(|b| layout.device_readable(b))
-    };
-    if len == 0 || !(ptr..end.min(RAM_START)).all(host_device_byte) {
-        return None;
-    }
-    if end > RAM_START && (end > layout.heap_end || ((end - 1 - RAM_START) >> 3) >= layout.ram_doublewords()) {
-        return None;
-    }
-    Some(ptr..end)
-}
-
-/// The emulator peripherals Jolt's MMU panics on (`unsupported_peripheral`).
-fn peripheral(a: u64) -> bool {
-    matches!(a, 0x1020..=0x1fff | 0x0200_0000..=0x0200_ffff | 0x0C00_0000..=0x0fff_ffff | 0x1000_0000..=0x1000_00ff | 0x1000_1000..=0x1000_1fff)
+    let start = layout.io_start();
+    let limit = start.checked_add(layout.max_ram_words.checked_mul(8)?)?;
+    (len != 0 && ptr >= start && end <= limit).then_some(ptr..end)
 }

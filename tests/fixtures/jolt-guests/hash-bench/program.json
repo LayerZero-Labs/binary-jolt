@@ -2,7 +2,7 @@
   "j4h": {
     "args": "hashbench()",
     "entry": "hash-bench",
-    "source": "jolt examples at 44a878f0"
+    "source": "jolt examples at 708e6a05"
   },
   "mem_conf": {
     "heap_size": 33554432,

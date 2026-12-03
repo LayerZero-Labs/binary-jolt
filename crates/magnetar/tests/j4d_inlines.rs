@@ -165,8 +165,8 @@ impl Rng {
 const T0: [(&str, usize, usize, usize, Class); 27] = [
     ("SHA256_INLINE", 1900, 36, 1864, Class::Hash),
     ("SHA256_INIT_INLINE", 1864, 28, 1836, Class::Hash),
-    ("KECCAK256_INLINE", 3087, 37, 3170, Class::Hash),
-    ("KECCAK256_ABSORB_PERMUTE_INLINE", 3121, 37, 3204, Class::Hash),
+    ("KECCAK256_INLINE", 3009, 31, 3098, Class::Hash),
+    ("KECCAK256_ABSORB_PERMUTE_INLINE", 3043, 31, 3132, Class::Hash),
     ("BLAKE2_INLINE", 1067, 40, 1027, Class::Hash),
     ("BLAKE3_INLINE", 648, 32, 616, Class::Hash),
     ("BLAKE3_KEYED64_INLINE", 646, 32, 614, Class::Hash),
@@ -209,7 +209,7 @@ fn templates_match_t0() {
     for t in ts {
         assert_eq!(t.zero_reads, if t.name == "BLAKE3_KEYED64_INLINE" { 2 } else { 0 }, "{}", t.name);
     }
-    assert_eq!(inl::data::SHA256, "502968cd780e69ec80e2d913e8d4377758228673829a3a8f1f495ce545b4c520");
+    assert_eq!(inl::data::SHA256, "9bfab94ce3c39d526bb9244e3416d9a07bdce0920b8bf862569acaa91eac97dd");
     // Advice rows (J11.5): Jolt's words in order, then (GLVR_ADV only) the check's 16.
     for t in ts {
         let rows = t.advice_rows();

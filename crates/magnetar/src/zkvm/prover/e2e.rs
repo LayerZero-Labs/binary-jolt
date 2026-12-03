@@ -1,5 +1,5 @@
 //! Jolt proofs end to end through J1's seam (`crate::pcs::seam::prove_slots`, `verify_slots`),
-//! generic over the backend: the instance (`magnetar/jolt/1` and the 32-byte statement digest, J13.1 item 1), the
+//! generic over the backend: the instance (`magnetar/jolt/2` and the 32-byte statement digest, J13.1 item 1), the
 //! precommitments in layout order (program, trusted advice; each checked against the key and the statement first),
 //! the trace commitment, the frontend ([`super::frontend`]) and one opening per slot (J10.4).
 //!
@@ -97,34 +97,34 @@ fn check_parameters(pub_: &PublicJ) -> Result<()> {
 /// The refusals before the transcript: the parameter set is admissible ([`check_parameters`]), the public input's
 /// derived parts are the key's, the parameter set's and the statement's ([`check_derived`]), its slots are the parameter
 /// set's (`slots`, from the key, the parameters and the statement) and the PCS key is the key of that layout.
-fn check_before_transcript(pcs: &impl PcsKey, pub_: &PublicJ, slots: &SlotLayout) -> Result<()> {
+fn check_before_transcript(pcs: &impl PcsKey, pub_: &PublicJ, slots: &SlotLayout) -> Result<CircuitsJ> {
     check_parameters(pub_)?;
-    check_derived(pub_)?;
+    let circuits = check_derived(pub_)?;
     if pub_.slots != slots {
         return Err("the public input's slots are not the parameter set's".into());
     }
     if pcs.layout() != slots.pcs {
         return Err("the PCS key is not the key of the parameter set's layout".into());
     }
-    Ok(())
+    Ok(circuits)
 }
 
 /// The parts of the public input that are functions of the program key, the parameter set and the statement (J4:
 /// "every field is computed by the verifier from its program key, its parameter set and the statement, never from
 /// the proof"), checked against their canonical derivation before the transcript, so that the relation the stages
-/// check is the one the statement digest names: the RAM window (L in [L_lo(Π), L_hi(Π)], J14 S2), the masks for the
-/// statement's panic bit, the output block of its outputs and the input term of its inputs (J6); the advice terms of
+/// check is the one the statement digest names: the RAM window (L in [L_lo(Π), L_hi(Π)], J14 S2), the RAM domain and
+/// write-protection masks, the output block of its outputs and the input term of its inputs (J6); the advice terms of
 /// its d_U and C_T presence (J7); the image term's block (J9.5) and, in committed mode, the whole program part; in full
 /// mode a table whose header (w_f, J_G, R_pool, P) is the key's (J9.3: P is recomputed from the table), in committed
 /// mode no table; and the circuit manifest of (n, L, w_pc, P) (J4.1 item 6).
 ///
 /// Not covered (the caller's obligation, J9.3): in full mode the table's rows and Img′ are bound to the key's image
 /// digest only through the ELF they are built from (`keygen::program_key`), which `PublicJ` does not carry.
-fn check_derived(pub_: &PublicJ) -> Result<()> {
+fn check_derived(pub_: &PublicJ) -> Result<CircuitsJ> {
     let (key, params, statement) = (pub_.key, pub_.params, pub_.statement);
     // The key's own ranges first (w_f, the mode's fields, the advice capacities): the derivations below index by them.
     key.check()?;
-    let refuse = |what: &str| -> Result<()> { Err(format!("the public input's {what} is not the one the key, the parameter set and the statement give").into()) };
+    let refuse = |what: &str| -> Result<CircuitsJ> { Err(format!("the public input's {what} is not the one the key, the parameter set and the statement give").into()) };
     let layout = crate::zkvm::jolt_eei::layout::Layout::new(&key.config)?;
     if *pub_.ram != RamPublic::new(&layout, (key.text_start, key.text_end), params.l_ram, statement)? {
         return refuse("RAM part (window, masks, output block or input term)");
@@ -172,7 +172,7 @@ fn check_derived(pub_: &PublicJ) -> Result<()> {
     if !same(&pub_.circuits.cpu, &circuits.cpu) || !same(&pub_.circuits.m, &circuits.m) {
         return refuse("circuit rows");
     }
-    Ok(())
+    Ok(circuits)
 }
 
 /// The prover's check of its precommitments (J13.1 item 2): C_P's encoding is the program key's, C_T's digest under
@@ -402,10 +402,8 @@ fn piop_carriers<'a>(trace: Carriers<'a>, wit: &'a WitnessJ, slots: &SlotLayout)
 /// The verifier on the parameter set's slots: the refusals before the transcript, its precommitments, the instance,
 /// then J1's seam with the Jolt frontend's verifier; the backend's verifier consumes the NARG with exact EOF.
 fn verify_on<B: Pcs>(key: &B::VerifierKey, pub_: &PublicJ, c_t: Option<&[u8]>, narg: &[u8], slots: &SlotLayout) -> Result<()> {
-    check_before_transcript(key, pub_, slots)?;
-    // The verifier checks the circuits it instantiates itself, never the caller's rows: `check_derived` compares
-    // only the manifest digests, which the caller's `Circuit` rows need not match.
-    let circuits = CircuitsJ::new(pub_.params.n, pub_.params.l_ram, pub_.key.w_f + 1, pub_.key.ops, pub_.params.l != NO_TABLE)?;
+    // Use the canonical circuits built during validation for every verifier stage.
+    let circuits = check_before_transcript(key, pub_, slots)?;
     let pub_ = &PublicJ { circuits: &circuits, ..*pub_ };
     let pre = precommitments::<B>(key, pub_, c_t)?;
     let (lanes, main) = split(narg, super::frontend::has_m_lane(pub_.params), super::frontend::has_trees_m_lane(pub_.params))?;
@@ -969,9 +967,9 @@ mod tests {
         assert!(r_narg == q_narg, "the trace slot's NARG string under per-role rates");
         let hex = |b: &[u8]| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
         use sha2::Digest;
-        // Rate 1/4's values for Jolt's fibonacci example at 44a878f0 on the input 50: a framing change common to both
+        // Rate 1/4's values for Jolt's fibonacci example at 708e6a05 on the input 50: a framing change common to both
         // sets cannot leave this test green.
-        assert_eq!(hex(&sha2::Sha256::digest(&elf)), "05fc85263c10f16d6c4e9f1888673ef5d3f04e9d8393f168bc8f464f02077f3b", "the pinned example's ELF");
+        assert_eq!(hex(&sha2::Sha256::digest(&elf)), "3f33aca852c0c6db1d9d30af63bfb157f3f9233ddbba1d8cc5e22b0724b72430", "the pinned example's ELF");
         assert_eq!(fixture.input, [50], "the pinned example's input (a postcard u32)");
         eprintln!("I1 fibonacci trace slot {tag}: statement {} NARG sha256 {} ({} bytes), the same under both sets", hex(&r_digest), hex(&sha2::Sha256::digest(&r_narg)), r_narg.len());
         assert_eq!(hex(&q_digest), pinned.0, "{tag}: the pinned statement digest");
@@ -982,11 +980,11 @@ mod tests {
     /// its general-row prefix the least, ℓ_g = L_G_MIN. The NARG is in the lanes' layout (len(L_M) ‖ L_M ‖ len(L_TM) ‖
     /// L_TM ‖ N).
     const FIBONACCI_WITH_M_TABLE: (&str, &str, usize) =
-        ("8da57e2d87735576cfd894ace853f8a15effeec5aab5783e8c4fb41753cec171", "37d9fd04c521e8c6a75d1d016c623316bee09caaa5dd227d4860bb0c048b0b18", 246447);
+        ("ff0944945e225004471813d03730aa1b8c0e3f387f62d47a75c1121fb6415e2f", "a45efdcc0b3312980d1aed8e88e7ce50f91230e658b87ab6807728f0353fac34", 245630);
 
     /// fibonacci as the honest prover proves it: no M table (ℓ = 0), so no M block, M Router or M components in G.
     const FIBONACCI_WITHOUT_M_TABLE: (&str, &str, usize) =
-        ("5d3c09398959e65ad728553e6b4ee28dbcc09e1deae843282b44b6881d39c56c", "4e12fd49ecd284c9b4ce0a22abd1f4c068efe938689360e88b50d960d7d38e4a", 220155);
+        ("bb3fbadb68cb5cb41d8ff7a99803e141402fb26add3506dea899de19ff2ca0a2", "0344f02dcf9ef4915caffb14f1f0b23d849dd2fb69e1aa19e8f9afc8c3e71d5b", 220524);
 
     #[test]
     fn i1_fibonacci_trace_slot_per_role_is_rate_quarter() {

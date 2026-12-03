@@ -325,7 +325,7 @@ mod tests {
         let guest = ProgramFx::new(words, gen::config(), Default::default(), false, &gen::providers());
         let mut machine = MachineJ::new(0, guest.table.w_pc(), guest.ram());
         let mut host = HonestHost::new(RAM_START, guest.bytes(), Vec::new());
-        let exec = run(&mut machine, &guest.table, &guest.regions, &mut host, None, 1 << 9, |_, _| {}).unwrap();
+        let exec = run(&mut machine, &guest.table, &guest.regions, &mut host, 1 << 9, |_, _| {}).unwrap();
         let cpu = Circuit::jolt(guest.l as usize, guest.table.w_pc() as usize).unwrap();
         let planes = trace::planes(&cpu, &exec.cycles, &guest.table, None);
         let tau: Vec<_> = [MOp::Mul, MOp::Mulhu].into_iter().flat_map(|op| {

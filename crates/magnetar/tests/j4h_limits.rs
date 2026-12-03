@@ -472,3 +472,19 @@ fn the_scanner_reads_constants_and_bounds() {
     assert_eq!(b, vec!["n > 1 << 13".to_string(), "l < 17".to_string(), "32 >= w_f".to_string(), "1 << 24".to_string()]);
     assert_eq!(squash("[\n    1,\n    2,\n]", "[\n    1,\n    2,\n]"), "[1,2,]");
 }
+
+/// The program's last two bytes can share the first canary word at the edge of a power-of-two window.
+#[test]
+fn minimum_ram_window_contains_a_partial_image_word() {
+    use magnetar::zkvm::jolt_eei::layout::{Layout, RAM_START};
+    use magnetar::zkvm::prover::{ram::window::Window, testkit::honest::gen};
+    let mut config = gen::config();
+    let io_start = Layout::new(&config).unwrap().io_start();
+    config.program_size = (1 << 20) - (RAM_START - io_start) + 2;
+    let layout = Layout::new(&config).unwrap();
+    let text = (RAM_START, layout.stack_end);
+    let (minimum, _) = Window::bounds(&layout, text).unwrap();
+    let window = Window::new(&layout, text, minimum).unwrap();
+    assert_eq!(minimum, 18);
+    assert_eq!(window.index(layout.stack_end - 1), Some(1 << 17));
+}

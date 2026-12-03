@@ -79,20 +79,20 @@ fn post_grind_below_its_loss_is_refused() {
 #[test]
 fn proof_bytes_are_pinned() {
     const PINS: [(usize, usize, usize, &str); 14] = [
-        (6, 0, gkr::MAT_LOG, "0600b4e8027579c7c81803d4"),
-        (7, 3, gkr::MAT_LOG, "e51cdb6a734118aee303c47c"),
-        (8, 0, gkr::MAT_LOG, "f07d08f4b87f3d420a42a108"),
-        (8, 6, gkr::MAT_LOG, "dabadea80494e2d7d120fab9"),
-        (9, 7, gkr::MAT_LOG, "b8ec4eaa4c18458696f8dc69"),
-        (10, 2, gkr::MAT_LOG, "71b4138a074ee751b37ddc0a"),
-        (11, 6, gkr::MAT_LOG, "54a695bc30fdd476c8a20cda"),
-        (12, 9, gkr::MAT_LOG, "941aea783afa35711214918c"),
-        (13, 4, gkr::MAT_LOG, "3d96e79bb5f4c4765a323bf9"),
-        (6, 0, 1, "36b2ff727dd657db62faf94c"),
-        (7, 3, 4, "889d7dbe86e83607ce12617c"),
-        (8, 6, 8, "fbf63984ea15b715f06714d6"),
-        (9, 7, 10, "e78a1f002c412e8f8b77534c"),
-        (12, 9, 12, "31764a5fddfa030d130ac2e4"),
+        (6, 0, gkr::MAT_LOG, "3b25c957fc91cb396e661129"),
+        (7, 3, gkr::MAT_LOG, "6284cfc0812b81765203aac8"),
+        (8, 0, gkr::MAT_LOG, "934e51cc6c6b271dac5ae959"),
+        (8, 6, gkr::MAT_LOG, "fc74fa7293d8e68eaf31d814"),
+        (9, 7, gkr::MAT_LOG, "dac25b57bc79a857e1b6e5cc"),
+        (10, 2, gkr::MAT_LOG, "609b7af6b8e4e5fd85603d81"),
+        (11, 6, gkr::MAT_LOG, "dfe4d2fb2bd3941614e51464"),
+        (12, 9, gkr::MAT_LOG, "dc397ff669f824b9027015d4"),
+        (13, 4, gkr::MAT_LOG, "b8b1e6ed4e93e3a42c24d8fa"),
+        (6, 0, 1, "cd6172179638aa2812908fb2"),
+        (7, 3, 4, "35e2da9ff6df78d0b904df5d"),
+        (8, 6, 8, "29f16f922df8fc5b7f4e94be"),
+        (9, 7, 10, "4b935bde603bf6d2adb71161"),
+        (12, 9, 12, "2b5c9286822a4ffa05b5c44d"),
     ];
     let mut rng = TestRng(0xb17_2ba7e);
     let got: Vec<(usize, usize, usize, String)> = PINS

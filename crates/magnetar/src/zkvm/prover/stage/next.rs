@@ -1,11 +1,11 @@
 //! Next and the Jolt boundary (README 5.2
 //! as amended; J13.3: μ = (pc, pc_hi, cause, halt); J5.7: pc(0) = the entry coordinate, halt(T − 1) = 0, and the
-//! known-value claim rom.halt_ok(T − 1) = 1, pushed for Shout). Takes NextPc, NextPcHi, NextCause, NextHalt; pushes, under
-//! [`tag::NEXT`], the Mosaic claims (D.pc, D.pc_hi, D.cause, D.halt at r′, then the boundary's) and rom0's halt_ok claim.
+//! final ROM claim for the public success or panic exit, pushed for Shout). Takes NextPc, NextPcHi, NextCause, NextHalt; pushes, under
+//! [`tag::NEXT`], the Mosaic claims (D.pc, D.pc_hi, D.cause, D.halt at r′, then the boundary's) and rom0's exit claim.
 //!
 //! The reduction is `crate::subprotocols::next::{prove, verify_k1}`; this file reads its inputs from the parts: D's z columns from
 //! the Jolt CPU circuit, w_hi from the key's w_f (`circuit::jolt::w_hi`, J9.1), pc_F = e_entry − code_base (J5.7; the
-//! key's P_entry holds) and halt_ok's rom0 column (`wvec::w_offset`, J9.1's W order).
+//! key's P_entry holds) and the selected exit flag's rom0 column (`wvec::w_offset`, J9.1's W order).
 
 use crate::zkvm::columns::roles;
 use crate::subprotocols::next::{self, Boundary, NextOut, Part};
@@ -32,7 +32,10 @@ fn setup(pub_: &PublicJ) -> Result<(Vec<Part>, Boundary)> {
     }
     let parts = next::parts_for_columns(seg(roles::PC)?, pc_hi, seg(roles::CAUSE)?, seg(roles::HALT)?);
     let entry = pub_.key.entry.checked_sub(RAM_START).ok_or(Error::Reject("next: entry below code_base"))?;
-    let halt_ok_col = wvec::w_offset(WFieldJ::HaltOk, w_pc) as usize;
+    // Both halt opcodes lower to an inert self-loop. The last ROM opening
+    // selects the opcode required by the public exit status.
+    let halt = if pub_.statement.panic { WFieldJ::Ebreak } else { WFieldJ::HaltOk };
+    let halt_ok_col = wvec::w_offset(halt, w_pc) as usize;
     Ok((parts, Boundary { entry, halt_ok_col }))
 }
 

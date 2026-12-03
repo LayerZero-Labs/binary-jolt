@@ -99,10 +99,7 @@ pub enum Segment {
     /// Jolt (specs/binary-jolt/jolt/J9-program.md J9.1): the next state's high PC
     /// bits (virtual block `next.pc_hi`), owned by Next.
     NextPcHi,
-    /// Jolt (J6.3): the virtual-defined access kinds acc_ld = memory_access·rom.ld and
-    /// acc_st = memory_access·rom.store, owned by DL-A. Not z blocks: only RAM Twist's step 1 claims them.
-    AccLd,
-    AccSt,
+
 }
 
 /// p~(point) = value, where point lists the polynomial's variables low first:
@@ -481,7 +478,7 @@ pub mod jt {
     }
 
     /// The proof transcript's session tag (J13.1 item 1).
-    pub const SESSION: [u8; 32] = jolt_transcript::protocol_tag(b"magnetar/jolt/1");
+    pub const SESSION: [u8; 32] = jolt_transcript::protocol_tag(b"magnetar/jolt/2");
 
     /// The session tag of the precommitments' own OOD transcripts (WHIR's and flock's precommitted slots), distinct
     /// from [`SESSION`] so that a precommitment's OOD points never coincide with a proof transcript's challenges.

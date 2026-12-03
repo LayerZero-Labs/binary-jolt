@@ -1,4 +1,4 @@
-//! Which instructions Jolt decodes at the pin (a16z/jolt 44a878f0), as a predicate on the 32-bit instruction.
+//! Which instructions Jolt decodes at the pin (a16z/jolt 708e6a05), as a predicate on the 32-bit instruction.
 //!
 //! Jolt decodes twice, with the same opcode table:
 //! - [`When::Load`]: `decode_elf` sweeps the executable sections linearly before anything runs
@@ -68,6 +68,7 @@ pub fn accepts(w: u32, when: When) -> Result<(), &'static str> {
             0 => matches!(f7, 0..=3 | 5),
             1 => true,
             2 => rd == 0,
+            3 => w == jolt_riscv::JOLT_SUCCESS_WORD,
             _ => false,
         },
         _ => false,

@@ -12,7 +12,7 @@ dependencies = [
  "fallible-iterator",
  "gimli",
  "memmap2",
- "object",
+ "object 0.40.0",
  "rustc-demangle",
  "smallvec",
  "typed-arena",
@@ -685,7 +685,7 @@ checksum = "1d07550c9036bf2ae0c684c4297d503f838287c83c53686d05370d0e139ae570"
 [[package]]
 name = "common"
 version = "0.2.0"
-source = "git+https://github.com/a16z/jolt?rev=44a878f0748ccb176064312794d95440f525a180#44a878f0748ccb176064312794d95440f525a180"
+source = "git+https://github.com/a16z/jolt?rev=708e6a0519e372065b0f504e31c85fb7fe5b5bba#708e6a0519e372065b0f504e31c85fb7fe5b5bba"
 dependencies = [
  "allocative",
  "ark-serialize",
@@ -1195,7 +1195,7 @@ dependencies = [
 [[package]]
 name = "jolt-inlines-bigint"
 version = "0.1.0"
-source = "git+https://github.com/a16z/jolt?rev=44a878f0748ccb176064312794d95440f525a180#44a878f0748ccb176064312794d95440f525a180"
+source = "git+https://github.com/a16z/jolt?rev=708e6a0519e372065b0f504e31c85fb7fe5b5bba#708e6a0519e372065b0f504e31c85fb7fe5b5bba"
 dependencies = [
  "jolt-inlines-sdk",
 ]
@@ -1203,7 +1203,7 @@ dependencies = [
 [[package]]
 name = "jolt-inlines-blake2"
 version = "0.1.0"
-source = "git+https://github.com/a16z/jolt?rev=44a878f0748ccb176064312794d95440f525a180#44a878f0748ccb176064312794d95440f525a180"
+source = "git+https://github.com/a16z/jolt?rev=708e6a0519e372065b0f504e31c85fb7fe5b5bba#708e6a0519e372065b0f504e31c85fb7fe5b5bba"
 dependencies = [
  "digest 0.11.3",
  "jolt-inlines-sdk",
@@ -1212,7 +1212,7 @@ dependencies = [
 [[package]]
 name = "jolt-inlines-blake3"
 version = "0.1.0"
-source = "git+https://github.com/a16z/jolt?rev=44a878f0748ccb176064312794d95440f525a180#44a878f0748ccb176064312794d95440f525a180"
+source = "git+https://github.com/a16z/jolt?rev=708e6a0519e372065b0f504e31c85fb7fe5b5bba#708e6a0519e372065b0f504e31c85fb7fe5b5bba"
 dependencies = [
  "jolt-inlines-sdk",
 ]
@@ -1220,7 +1220,7 @@ dependencies = [
 [[package]]
 name = "jolt-inlines-fixtures"
 version = "0.1.0"
-source = "git+https://github.com/a16z/jolt?rev=44a878f0748ccb176064312794d95440f525a180#44a878f0748ccb176064312794d95440f525a180"
+source = "git+https://github.com/a16z/jolt?rev=708e6a0519e372065b0f504e31c85fb7fe5b5bba#708e6a0519e372065b0f504e31c85fb7fe5b5bba"
 dependencies = [
  "hex",
  "inventory",
@@ -1244,7 +1244,7 @@ dependencies = [
 [[package]]
 name = "jolt-inlines-grumpkin"
 version = "0.1.0"
-source = "git+https://github.com/a16z/jolt?rev=44a878f0748ccb176064312794d95440f525a180#44a878f0748ccb176064312794d95440f525a180"
+source = "git+https://github.com/a16z/jolt?rev=708e6a0519e372065b0f504e31c85fb7fe5b5bba#708e6a0519e372065b0f504e31c85fb7fe5b5bba"
 dependencies = [
  "ark-ec",
  "ark-ff",
@@ -1258,7 +1258,7 @@ dependencies = [
 [[package]]
 name = "jolt-inlines-keccak256"
 version = "0.1.0"
-source = "git+https://github.com/a16z/jolt?rev=44a878f0748ccb176064312794d95440f525a180#44a878f0748ccb176064312794d95440f525a180"
+source = "git+https://github.com/a16z/jolt?rev=708e6a0519e372065b0f504e31c85fb7fe5b5bba#708e6a0519e372065b0f504e31c85fb7fe5b5bba"
 dependencies = [
  "jolt-inlines-sdk",
 ]
@@ -1266,7 +1266,7 @@ dependencies = [
 [[package]]
 name = "jolt-inlines-ntt"
 version = "0.1.0"
-source = "git+https://github.com/a16z/jolt?rev=44a878f0748ccb176064312794d95440f525a180#44a878f0748ccb176064312794d95440f525a180"
+source = "git+https://github.com/a16z/jolt?rev=708e6a0519e372065b0f504e31c85fb7fe5b5bba#708e6a0519e372065b0f504e31c85fb7fe5b5bba"
 dependencies = [
  "jolt-inlines-sdk",
 ]
@@ -1274,7 +1274,7 @@ dependencies = [
 [[package]]
 name = "jolt-inlines-p256"
 version = "0.1.0"
-source = "git+https://github.com/a16z/jolt?rev=44a878f0748ccb176064312794d95440f525a180#44a878f0748ccb176064312794d95440f525a180"
+source = "git+https://github.com/a16z/jolt?rev=708e6a0519e372065b0f504e31c85fb7fe5b5bba#708e6a0519e372065b0f504e31c85fb7fe5b5bba"
 dependencies = [
  "ark-ec",
  "ark-ff",
@@ -1287,7 +1287,7 @@ dependencies = [
 [[package]]
 name = "jolt-inlines-sdk"
 version = "0.1.0"
-source = "git+https://github.com/a16z/jolt?rev=44a878f0748ccb176064312794d95440f525a180#44a878f0748ccb176064312794d95440f525a180"
+source = "git+https://github.com/a16z/jolt?rev=708e6a0519e372065b0f504e31c85fb7fe5b5bba#708e6a0519e372065b0f504e31c85fb7fe5b5bba"
 dependencies = [
  "inventory",
  "jolt-platform",
@@ -1300,7 +1300,7 @@ dependencies = [
 [[package]]
 name = "jolt-inlines-secp256k1"
 version = "0.1.0"
-source = "git+https://github.com/a16z/jolt?rev=44a878f0748ccb176064312794d95440f525a180#44a878f0748ccb176064312794d95440f525a180"
+source = "git+https://github.com/a16z/jolt?rev=708e6a0519e372065b0f504e31c85fb7fe5b5bba#708e6a0519e372065b0f504e31c85fb7fe5b5bba"
 dependencies = [
  "ark-ff",
  "ark-secp256k1",
@@ -1313,7 +1313,7 @@ dependencies = [
 [[package]]
 name = "jolt-inlines-sha2"
 version = "0.1.0"
-source = "git+https://github.com/a16z/jolt?rev=44a878f0748ccb176064312794d95440f525a180#44a878f0748ccb176064312794d95440f525a180"
+source = "git+https://github.com/a16z/jolt?rev=708e6a0519e372065b0f504e31c85fb7fe5b5bba#708e6a0519e372065b0f504e31c85fb7fe5b5bba"
 dependencies = [
  "jolt-inlines-sdk",
 ]
@@ -1321,7 +1321,7 @@ dependencies = [
 [[package]]
 name = "jolt-platform"
 version = "0.1.0"
-source = "git+https://github.com/a16z/jolt?rev=44a878f0748ccb176064312794d95440f525a180#44a878f0748ccb176064312794d95440f525a180"
+source = "git+https://github.com/a16z/jolt?rev=708e6a0519e372065b0f504e31c85fb7fe5b5bba#708e6a0519e372065b0f504e31c85fb7fe5b5bba"
 dependencies = [
  "getrandom 0.2.17",
  "getrandom 0.3.4",
@@ -1345,12 +1345,12 @@ dependencies = [
 [[package]]
 name = "jolt-program"
 version = "0.1.0"
-source = "git+https://github.com/a16z/jolt?rev=44a878f0748ccb176064312794d95440f525a180#44a878f0748ccb176064312794d95440f525a180"
+source = "git+https://github.com/a16z/jolt?rev=708e6a0519e372065b0f504e31c85fb7fe5b5bba#708e6a0519e372065b0f504e31c85fb7fe5b5bba"
 dependencies = [
  "ark-serialize",
  "common",
  "jolt-riscv",
- "object",
+ "object 0.41.0",
  "serde",
  "thiserror",
 ]
@@ -1358,7 +1358,7 @@ dependencies = [
 [[package]]
 name = "jolt-riscv"
 version = "0.1.0"
-source = "git+https://github.com/a16z/jolt?rev=44a878f0748ccb176064312794d95440f525a180#44a878f0748ccb176064312794d95440f525a180"
+source = "git+https://github.com/a16z/jolt?rev=708e6a0519e372065b0f504e31c85fb7fe5b5bba#708e6a0519e372065b0f504e31c85fb7fe5b5bba"
 dependencies = [
  "ark-serialize",
  "serde",
@@ -1489,6 +1489,7 @@ dependencies = [
  "flock-multilinear",
  "jolt-algebra",
  "jolt-inlines-fixtures",
+ "jolt-program",
  "jolt-riscv",
  "jolt-transcript",
  "libc",
@@ -1606,12 +1607,21 @@ version = "0.40.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dd229a0361b9d0d4396176e02d65897f487eebeab7caa6d443855ee152ca0b9c"
 dependencies = [
- "crc32fast",
  "flate2",
+ "memchr",
+ "ruzstd",
+]
+
+[[package]]
+name = "object"
+version = "0.41.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "11dbdb66876026054e4ffc8d757d862bdf5df5aebd5c0b95a41f17832a94f7d2"
+dependencies = [
+ "crc32fast",
  "hashbrown 0.17.2",
  "indexmap",
  "memchr",
- "ruzstd",
 ]
 
 [[package]]
@@ -2423,7 +2433,7 @@ checksum = "5d99f8c9a7727884afe522e9bd5edbfc91a3312b36a77b5fb8926e4c31a41801"
 [[package]]
 name = "tracer"
 version = "0.2.0"
-source = "git+https://github.com/a16z/jolt?rev=44a878f0748ccb176064312794d95440f525a180#44a878f0748ccb176064312794d95440f525a180"
+source = "git+https://github.com/a16z/jolt?rev=708e6a0519e372065b0f504e31c85fb7fe5b5bba#708e6a0519e372065b0f504e31c85fb7fe5b5bba"
 dependencies = [
  "addr2line",
  "ark-serialize",
@@ -2436,7 +2446,7 @@ dependencies = [
  "jolt-platform",
  "jolt-program",
  "jolt-riscv",
- "object",
+ "object 0.41.0",
  "paste",
  "postcard",
  "rayon",

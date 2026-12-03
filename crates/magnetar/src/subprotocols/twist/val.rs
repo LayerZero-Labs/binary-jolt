@@ -2,7 +2,7 @@
 //!   sum_p beta_p (Val_p(r_k, r_t) - M0_p(r_k)) = sum_{t'} LT(t', r_t) WA(r_k, t') Inc_beta(t'),
 //! and the LT polynomial it is weighted by.
 
-use super::dense::{chunk_len, fold_table};
+use super::dense::chunk_len;
 use super::word::{word_mle_multi, EqSplit, WordFold};
 use super::{sparse, Phases, GAMMA_LOSS, VAL_LOSS};
 use crate::field::eq::eq_table;
@@ -170,7 +170,6 @@ fn lt_pair_rounds<P: ProverTr + ?Sized>(
     point: &mut Vec<K>,
     y: &[K],
     mut lt: K,
-    mut extra: Option<&mut dyn ValExtra>,
 ) -> [K; 3] {
     assert!(cur.len() == 2 * live && len.is_power_of_two() && len >= 2 && live <= len && (live == len || live.is_multiple_of(TAIL_PAD)));
     let n = y.len();
@@ -178,14 +177,8 @@ fn lt_pair_rounds<P: ProverTr + ?Sized>(
     let mut cs = live;
     let mut spare: Vec<K> = crate::runtime::pool::take(2 * live_next(live, len / 2));
     loop {
-        if let Some(x) = extra.as_deref_mut() {
-            add4(&mut coeffs, x.message());
-        }
         let r = prove_round(tr, &coeffs, grind);
         point.push(r);
-        if let Some(x) = extra.as_deref_mut() {
-            x.bind(r);
-        }
         let k = n - len.trailing_zeros() as usize;
         lt = lt_step(lt, r, y[k]);
         let half = len / 2;
@@ -377,28 +370,13 @@ pub(crate) fn prove_val_eval_tail<P: ProverTr + ?Sized>(
     tr.grind(grind_bits(GAMMA_LOSS));
     let beta = tr.challenges(nus.len());
     let fold = WordFold::combined(nus, &beta);
-    let (r_val, wa_r) = val_rounds(tr, r_k, r_t, &addr, &inc, &fold, None, tail, &mut ph);
+    let (r_val, wa_r) = val_rounds(tr, r_k, r_t, &addr, &inc, &fold, tail, &mut ph);
     let folds: Vec<WordFold> = nus.iter().map(|nu| WordFold::at(nu)).collect();
     let incs = word_mle_multi(&r_val, &inc, &sparse::MultiFold::new(&folds.iter().collect::<Vec<_>>()), tail);
     ph.mark("inc values");
     tr.send(&[wa_r]);
     tr.send(&incs);
     ValEval { r_val, addr: wa_r, inc: incs }
-}
-
-/// A term of degree <= 3 that joins the Val evaluation's rounds (Jolt's final-RAM term): its round
-/// polynomials are added to the triple product's before each round is sent.
-pub(crate) trait ValExtra {
-    /// The next round's polynomial, coefficients low first.
-    fn message(&mut self) -> [K; 4];
-    /// Binds the current low variable at r.
-    fn bind(&mut self, r: K);
-}
-
-fn add4(a: &mut [K; 4], b: [K; 4]) {
-    for (x, y) in a.iter_mut().zip(b) {
-        *x += y;
-    }
 }
 
 /// The n rounds of sum_{t'} LT(t', r_t) WA(r_k, t') Inc_fold(t') (+ `extra`), from the first round on the trace
@@ -411,7 +389,6 @@ pub(crate) fn val_rounds<P: ProverTr + ?Sized>(
     addr: &(impl Fn(usize) -> usize + Sync),
     inc: &(impl Fn(usize) -> u64 + Sync),
     fold: &WordFold,
-    mut extra: Option<&mut dyn ValExtra>,
     tail: usize,
     ph: &mut Phases,
 ) -> (Vec<K>, K) {
@@ -451,14 +428,7 @@ pub(crate) fn val_rounds<P: ProverTr + ?Sized>(
         .reduce(|| [zero(); 4], merge4);
     ph.mark("first round");
     let grind = grind_bits(VAL_LOSS);
-    let mut coeffs = coeffs;
-    if let Some(x) = extra.as_deref_mut() {
-        add4(&mut coeffs, x.message());
-    }
     let r0 = prove_round(tr, &coeffs, grind);
-    if let Some(x) = extra.as_deref_mut() {
-        x.bind(r0);
-    }
     let mut r_val = vec![r0];
     // The three tables bound at r0, and the next message.
     let m0 = Mul::new(r0);
@@ -505,120 +475,10 @@ pub(crate) fn val_rounds<P: ProverTr + ?Sized>(
         let lt0 = (one() + r0) * r_t[0];
         // WA of a tail pair bound at r0: its address's eq weight (unused without a tail).
         let wa_tail = eq_k.at(addr(t - 1));
-        lt_pair_rounds(tr, tabs, half, live, wa_tail, coeffs, grind, &mut r_val, r_t, lt0, extra)[1]
+        lt_pair_rounds(tr, tabs, half, live, wa_tail, coeffs, grind, &mut r_val, r_t, lt0)[1]
     };
     ph.mark("rounds");
     (r_val, wa_r)
-}
-
-/// Jolt's final-RAM term of the Val evaluation (J6.4, J6.5 step 2): coef * RA(fp, t') Inc_o(t'), degree 2,
-/// with RA(fp, t') = eq(fp, addr(t')) for the point fp = (r_f ‖ c) ([`EqSplit`]) and Inc_o = fold_{r_o}(inc).
-/// RA(fp, .) is not sparse (idle cycles read window word 0, inside the output block when c = 0), so the term is
-/// dense, but no table of T entries is stored: the first `virt` rounds read the trace (a block of 2^i cycles bound
-/// at the first i challenges is the eq-weighted sum of its cycles), and level `virt` is then stored as two tables
-/// of T / 2^virt entries and folded.
-pub(crate) struct FinalRam<'a, A, I> {
-    coef: K,
-    eq_f: EqSplit,
-    fold: WordFold,
-    addr: &'a A,
-    inc: &'a I,
-    n: usize,
-    virt: usize,
-    point: Vec<K>,
-    /// RA(fp, .) and Inc_o bound at `point`, once stored.
-    tabs: Option<(Vec<K>, Vec<K>)>,
-}
-
-impl<'a, A: Fn(usize) -> usize + Sync, I: Fn(usize) -> u64 + Sync> FinalRam<'a, A, I> {
-    pub fn new(coef: K, fp: &[K], r_o: &[K], addr: &'a A, inc: &'a I, n: usize, virt: usize) -> Self {
-        assert!(virt >= 1, "level 0 is read from the trace");
-        FinalRam { coef, eq_f: EqSplit::new(fp), fold: WordFold::at(r_o), addr, inc, n, virt: virt.min(n), point: Vec::new(), tabs: None }
-    }
-
-    /// RA(fp, .) and Inc_o of the block of 2^w.len() cycles from `start`, bound at the weights w = eq(point, .).
-    fn block(&self, start: usize, w: &[K]) -> (K, K) {
-        let (mut ra, mut io) = (zero(), zero());
-        for (off, &wo) in w.iter().enumerate() {
-            let u = start + off;
-            ra += wo * self.eq_f.at((self.addr)(u));
-            let x = (self.inc)(u);
-            if x != 0 {
-                io += wo * self.fold.fold(x);
-            }
-        }
-        (ra, io)
-    }
-
-    /// RA(fp, r') once every variable is bound.
-    pub fn ra_value(&self) -> K {
-        assert_eq!(self.point.len(), self.n);
-        match &self.tabs {
-            Some((ra, _)) => ra[0],
-            None => self.block(0, &eq_table(&self.point)).0,
-        }
-    }
-}
-
-impl<A: Fn(usize) -> usize + Sync, I: Fn(usize) -> u64 + Sync> ValExtra for FinalRam<'_, A, I> {
-    fn message(&mut self) -> [K; 4] {
-        let i = self.point.len();
-        let pairs = 1usize << (self.n - i - 1);
-        let c = chunk_len(pairs);
-        let [q0, q1, qi] = match &self.tabs {
-            Some((ra, io)) => (0..pairs.div_ceil(c))
-                .into_par_iter()
-                .map(|k| {
-                    let mut s = [zero(); 3];
-                    for p in k * c..((k + 1) * c).min(pairs) {
-                        let (a0, a1, b0, b1) = (ra[2 * p], ra[2 * p + 1], io[2 * p], io[2 * p + 1]);
-                        s[0] += a0 * b0;
-                        s[1] += a1 * b1;
-                        s[2] += (a0 + a1) * (b0 + b1);
-                    }
-                    s
-                })
-                .reduce(|| [zero(); 3], |a, b| [a[0] + b[0], a[1] + b[1], a[2] + b[2]]),
-            None => {
-                let w = eq_table(&self.point);
-                let bs = w.len();
-                (0..pairs.div_ceil(c))
-                    .into_par_iter()
-                    .map(|k| {
-                        let mut s = [zero(); 3];
-                        for p in k * c..((k + 1) * c).min(pairs) {
-                            let start = 2 * p * bs;
-                            // A pair whose cycles all have a zero increment adds nothing.
-                            if (start..start + 2 * bs).all(|u| (self.inc)(u) == 0) {
-                                continue;
-                            }
-                            let ((a0, b0), (a1, b1)) = (self.block(start, &w), self.block(start + bs, &w));
-                            s[0] += a0 * b0;
-                            s[1] += a1 * b1;
-                            s[2] += (a0 + a1) * (b0 + b1);
-                        }
-                        s
-                    })
-                    .reduce(|| [zero(); 3], |a, b| [a[0] + b[0], a[1] + b[1], a[2] + b[2]])
-            }
-        };
-        let k = self.coef;
-        [k * q0, k * (q1 + q0 + qi), k * qi, zero()]
-    }
-
-    fn bind(&mut self, r: K) {
-        self.point.push(r);
-        let i = self.point.len();
-        if let Some((ra, io)) = &mut self.tabs {
-            fold_table(ra, r);
-            fold_table(io, r);
-        } else if i == self.virt && i < self.n {
-            let w = eq_table(&self.point);
-            let blocks = 1usize << (self.n - i);
-            let (ra, io): (Vec<K>, Vec<K>) = (0..blocks).into_par_iter().map(|p| self.block(p << i, &w)).unzip();
-            self.tabs = Some((ra, io));
-        }
-    }
 }
 
 /// Verifier of the Val evaluation given v_p = Val_p(r_k, r_t) - M0_p(r_k) per value point.

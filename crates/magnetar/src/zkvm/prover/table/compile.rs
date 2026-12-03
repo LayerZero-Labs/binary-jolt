@@ -6,7 +6,7 @@
 //! - AUIPC compiles to mode IMM with imm = pc_A + sext(imm20 << 12) (mod 2^64), so `target` holds control targets only;
 //! - memory rows carry the biased immediate imm + c_ram, c_ram = 2^64 − io_start (J3.3 item 1), and the access bits
 //!   `ld` (a load, rd = x0 included) and `store` (J3.3 item 3);
-//! - `halt_ok` = 1 except on a JALR with rd = rs1 != x0 (J9.1, J5.7); `odd` = 0; register fields are 7 bits wide.
+//! - only the success instruction sets `halt_ok` (J9.1, J5.7); `odd` = 0; register fields are 7 bits wide.
 //!
 //! The other instructions Jolt decodes are templates: A's system instructions, FENCE and RV64A (J8)
 //! and C's inlines and 0x5B virtual instructions (J11, J12). An instruction Jolt does not
@@ -121,7 +121,7 @@ fn from_rv64imac(r: &RomRow, w: u32, pc_a: u64, len: u64, ctx: &GuestCtx) -> Opt
         .iter()
         .filter(|&&(v, _)| r.flags & v != 0)
         .fold(0, |f, &(_, k)| f | k);
-    let (rd, rs1) = ((w >> 7) & 31, (w >> 15) & 31);
+    let rd = (w >> 7) & 31;
     let mut row = RowJ {
         scause: 0,
         ra1: r.ra1,
@@ -151,9 +151,6 @@ fn from_rv64imac(r: &RomRow, w: u32, pc_a: u64, len: u64, ctx: &GuestCtx) -> Opt
         if r.flags & flag::STORE == 0 {
             flags |= kflag::LD;
         }
-    }
-    if !(r.flags & flag::JALR != 0 && rd == rs1 && rd != 0) {
-        flags |= kflag::HALT_OK;
     }
     row.flags = flags;
     Some(row)

@@ -1,4 +1,4 @@
-//! The region masks F_ld and F_st of J6.3 as unions of intervals of window indices, and their
+//! The outside-domain and write-protection masks of J6.3 as unions of intervals of window indices, and their
 //! multilinear extensions (LT_c, including the prefix form at partly bound points for the sparse kernel's
 //! untouched siblings, J6.5).
 
@@ -9,31 +9,27 @@ use crate::protocol::{one, zero, K};
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Mask(pub Vec<(u64, u64)>);
 
-/// F_ld and F_st for a window and the statement's panic bit p.
+/// Public indicators for the upstream RAM domain and its write-protected words.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Masks {
-    pub ld: Mask,
-    pub st: Mask,
+    pub outside: Mask,
+    pub protected: Mask,
 }
 
 impl super::super::exec::Regions for Masks {
     fn load_forbidden(&self, k: u64) -> bool {
-        self.ld.contains(k)
+        self.outside.contains(k)
     }
     fn store_forbidden(&self, k: u64) -> bool {
-        self.st.contains(k)
+        self.protected.contains(k)
     }
 }
 
 impl Masks {
-    /// J6.3: F_ld = [k_pan, k_ram) ∪ [k_h, 2^L) and F_st = [0, k_out) ∪ P_p ∪ [k_ioend, k_ram) ∪ [k_t0, k_t1) ∪
-    /// [k_c0, k_c1) ∪ [k_h, 2^L), P_p = {k_pan} iff p = 0, each clipped to [0, 2^L), sorted and merged.
-    pub fn new(w: &Window, panic: bool) -> Masks {
-        let top = w.words();
-        let ld = [(w.k_pan, w.k_ram), (w.k_h, top)];
-        let pan = if panic { (0, 0) } else { (w.k_pan, w.k_pan + 1) };
-        let st = [(0, w.k_out), pan, (w.k_ioend, w.k_ram), (w.k_t0, w.k_t1), (w.k_c0, w.k_c1), (w.k_h, top)];
-        Masks { ld: Mask::merged(&ld, top), st: Mask::merged(&st, top) }
+    /// Protected doublewords may be read or rewritten with the same value.
+    pub fn new(w: &Window) -> Masks {
+        let protected = [(0, w.k_out), (w.k_t0, w.k_t1), (w.k_c0, w.k_c1)];
+        Masks { outside: Mask::merged(&[(w.k_h.next_power_of_two(), w.words())], w.words()), protected: Mask::merged(&protected, w.words()) }
     }
 }
 

@@ -55,7 +55,7 @@ pub fn run(record: &ProgramRecord, key: &ProgramKey, table: &TableJ, fixture: &F
         return Err(Refusal { row: "J4.2", why: "the program key is not the table's".into() });
     }
     let (setup, window) = Setup::of(record, table, key.n_max)?;
-    let regions = |panic| Masks::new(&window, panic);
+    let regions = |_| Masks::new(&window);
     let trace_error = |why| Refusal { row: "S1", why };
     let trace =
         super::guest_trace::GuestTrace::generate(record, fixture, table, 1usize << key.n_max)
@@ -124,7 +124,7 @@ pub fn run_stats(r: &RunJ) -> (usize, Option<u64>) {
 
 /// The window RAM at entry (J6.2: M0 as the tracer's loads see it): the runtime image (its loaded runs in section-header
 /// order, a later run winning, J5.3), the inputs and the two advice strings at their regions (J5.3, J7); zero
-/// elsewhere, the panic and termination words included.
+/// elsewhere.
 pub fn entry_ram(loaded: &[(u64, Vec<u8>)], layout: &Layout, input: &[u8], trusted: &[u8], untrusted: &[u8], l: u32) -> WindowRam {
     let io_start = layout.io_start();
     let mut ram = WindowRam::new(io_start, l);
@@ -219,11 +219,8 @@ impl<'a> Setup<'a> {
 /// The statement's outcome is the device's
 /// output bytes and panic flag p (S4, S5).
 ///
-/// `regions(p)` gives J6.3's masks at panic bit p. The run executes under p = 1's: the two mask pairs differ only in
-/// the panic doubleword (P_p), so a run that never stores there, i.e. p = 0, satisfies p = 0's masks with the same
-/// cycles. Unsatisfiable runs are refused with J14's row S1 and the stopping constraint; a run whose final panic or
-/// termination word differs from J6.4's E (panic word = p, termination word = 1 - p: a guest that sets the flag with
-/// another value, or ends without storing 1 to the termination word) is unprovable and refused with row S5.
+/// The RAM policy is independent of the exit kind. For compatibility the
+/// region factory still receives its original boolean argument.
 pub fn run_with<T: FetchTable + ?Sized, R: Regions>(s: &Setup, table: &T, regions: impl Fn(bool) -> R, fixture: &Fixture) -> Result<HonestJ, Refusal> {
     let (facts, run) = collect_run(s, table, regions, fixture, None)?;
     Ok(HonestJ::from_run(facts, run))
@@ -345,7 +342,6 @@ pub(super) struct Replay<'a, R> {
     /// The RAM pages the run allocated in all.
     made: u64,
     regions: R,
-    panic_k: Option<u64>,
 }
 
 impl<'a, R: Regions> Replay<'a, R> {
@@ -386,7 +382,6 @@ impl<'a, R: Regions> Replay<'a, R> {
                 table,
                 &self.regions,
                 &mut host,
-                self.panic_k,
                 trace.as_mut(),
             )
             .map_err(|u| format!("the witness pass's run stops at cycle {t}: {u:?}"))?;
@@ -524,7 +519,6 @@ pub(super) fn run_checkpointed_with<'a, T: FetchTable + ?Sized, R: Regions>(
             m_cycles: end.m_cycles,
             made: end.made,
             regions: regions(true),
-            panic_k: end.panic_k,
         },
     ))
 }
@@ -536,7 +530,6 @@ struct RunEnd {
     m_cycles: usize,
     /// The RAM pages the run allocated ([`WindowRam::made_pages`]).
     made: u64,
-    panic_k: Option<u64>,
 }
 
 /// [`run_with_trace`] with `at_cycle(n, machine, host, trace)` before each cycle n up to the halt. With `first_stall`,
@@ -570,26 +563,23 @@ fn run_core<'a, T: FetchTable + ?Sized, R: Regions>(
     let mut host = HonestHost::new(s.text.0, text, fixture.advice_tape.clone().unwrap_or_default()).with_host_io(*layout);
     let mut m = MachineJ::new(s.entry - CODE_BASE, s.w_pc, ram);
     let io = layout.io_start();
-    let panic_k = Some((layout.panic - io) / 8);
     let refused = |e: Stop| Refusal { row: "S1", why: format!("the run is unsatisfiable at {:#x} (cycle {}): {:?}", e.pc_a, e.cycle, e.unsat) };
     let regions = regions(true);
-    // The run to its halt, with what the choices read of it: its M cycles (for the pairing, 24 B each, freed at the end
-    // of the pass), the largest window index it accesses, the device's flag (any store into the panic doubleword, J5.4
-    // N2, whatever the value) and the halting instruction. The stall padding has no M cycle.
-    let (mut m_recs, mut max_k, mut panic, mut halt_pc, mut streamed) = (Vec::new(), None, false, 0u64, 0usize);
-    let end = stream_rows(&mut m, table, &regions, &mut host, panic_k, 1usize << n_max, trace, |_, _| {}, at_cycle, |c| {
+    // Collect the M cycles, the RAM window and the final ROM row.
+    let (mut m_recs, mut max_k, mut halt_pc, mut streamed) = (Vec::new(), None, 0u64, 0usize);
+    let end = stream_rows(&mut m, table, &regions, &mut host, 1usize << n_max, trace, |_, _| {}, at_cycle, |c| {
         if c.mop != 0 {
             m_recs.push(pairs::MRecord { t: streamed as u32, mop: c.mop, rv1: c.rv1, rv2: c.rv2 });
         }
         if c.memory_access {
             max_k = max_k.max(Some(c.ramaddr));
         }
-        panic |= c.memory_access && c.store && Some(c.ramaddr) == panic_k;
         halt_pc = c.pc_f;
         streamed += 1;
         sink(c);
     })
     .map_err(refused)?;
+    let panic = table.row_at(halt_pc).flags & super::table::wvec::kflag::EBREAK != 0;
     let n = choose_n(end.halt_cycle as u64, m_recs.len(), s.ops, n_min, n_max)?;
     let pad_end = if first_stall {
         (end.halt_cycle + 2).min(1 << n)
@@ -628,10 +618,6 @@ fn run_core<'a, T: FetchTable + ?Sized, R: Regions>(
             (m.ram.get(k) >> (8 * (a & 7))) as u8
         })
         .collect();
-    let (w_pan, w_term) = (m.ram.get((layout.panic - io) / 8), m.ram.get((layout.termination - io) / 8));
-    if (w_pan, w_term) != (panic as u64, !panic as u64) {
-        return Err(Refusal { row: "S5", why: format!("p = {}: the final panic word is {w_pan:#x} and the termination word {w_term:#x} (J6.4 needs {} and {})", panic as u8, panic as u8, !panic as u8) });
-    }
     let facts = RunFacts {
         n,
         l_ram,
@@ -651,7 +637,6 @@ fn run_core<'a, T: FetchTable + ?Sized, R: Regions>(
             stall,
             m_cycles,
             made: m.ram.made_pages(),
-            panic_k,
         },
     ))
 }

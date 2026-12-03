@@ -249,8 +249,8 @@ fn an_ebreak_halt_away_from_ram_start_targets_its_own_slot() {
     let j = ((pc - RAM_START) / 2) as usize;
     let r = t.row(j);
     assert_eq!(
-        r.flags & (kflag::LIVE | kflag::JUMP | kflag::HALT_OK),
-        kflag::LIVE | kflag::JUMP | kflag::HALT_OK
+        r.flags & (kflag::LIVE | kflag::JUMP | kflag::EBREAK),
+        kflag::LIVE | kflag::JUMP | kflag::EBREAK
     );
     assert_eq!(
         r.target as u64,
@@ -262,7 +262,7 @@ fn an_ebreak_halt_away_from_ram_start_targets_its_own_slot() {
     assert_eq!((t.w_f, t.j_g), (11, 1480));
     assert_eq!(
         hex(&t.digest),
-        "c6f4a9967f9914bd3668cda48bd3c04340a96892c2fc8a42b198572781009e09"
+        "af60c176de3b9b990b5c48029abf44f7b306d8d0d8194e40abdf16c48cd3792c"
     );
 }
 

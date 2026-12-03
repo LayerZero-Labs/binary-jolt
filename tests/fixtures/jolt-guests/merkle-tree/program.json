@@ -2,7 +2,7 @@
   "j4h": {
     "args": "merkle_tree(&[5; 32], T([6; 32]), T([7; 32]), U([8; 32]))",
     "entry": "merkle-tree",
-    "source": "jolt examples at 44a878f0"
+    "source": "jolt examples at 708e6a05"
   },
   "mem_conf": {
     "heap_size": 32768,

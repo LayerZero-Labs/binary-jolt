@@ -39,8 +39,8 @@ call:
 |---|---|---:|---:|---:|---:|---:|---:|---:|---|
 | SHA256_INLINE | 0, 0 | 1900 | 36 | 1864 | 0 | 16 | 0 | 0 | hash |
 | SHA256_INIT_INLINE | 0, 1 | 1864 | 28 | 1836 | 0 | 12 | 0 | 0 | hash |
-| KECCAK256_INLINE | 1, 0 | 3087 | 37 | 3170 | 0 | 50 | 0 | 0 | hash |
-| KECCAK256_ABSORB_PERMUTE_INLINE | 1, 1 | 3121 | 37 | 3204 | 0 | 67 | 0 | 0 | hash |
+| KECCAK256_INLINE | 1, 0 | 3009 | 31 | 3098 | 0 | 50 | 0 | 0 | hash |
+| KECCAK256_ABSORB_PERMUTE_INLINE | 1, 1 | 3043 | 31 | 3132 | 0 | 67 | 0 | 0 | hash |
 | BLAKE2_INLINE | 2, 0 | 1067 | 40 | 1027 | 0 | 34 | 0 | 0 | hash |
 | BLAKE3_INLINE | 3, 0 | 648 | 32 | 616 | 0 | 18 | 0 | 0 | hash |
 | BLAKE3_KEYED64_INLINE | 3, 1 | 646 | 32 | 614 | 0 | 16 | 0 | 0 | hash |

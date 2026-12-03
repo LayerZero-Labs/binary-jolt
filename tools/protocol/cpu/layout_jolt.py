@@ -186,7 +186,8 @@ def mosaic_cpu_list(L, w_pc, u_present):
     out += [["store Inc_ram(nu_o || nu_t)", "store"], ["store memory_access(r'_t)", "store"]]
     if u_present:
         out += [["RAM Twist U(rho1_o || r_k[0..d_U-3))", "ram"], ["RAM Twist U(rho2_o || r_k[0..d_U-3))", "ram"]]
-    out += [[f"RAM Twist Inc_ram({q} || r')", "ram"] for q in ("rho1_o", "rho2_o", "r_o")]
+    out += [[f"RAM Twist Inc_ram({q} || r')", "ram"] for q in ("rho1_o", "rho2_o")]
+    out += [["RAM Twist Inc_ram(r_o || r_t)", "ram"]]
     out += [[f"Trees A D=4 {t} offset bit {i}", "trees_a"] for t in ("load", "store") for i in range(3)]
     out += [[f"DL-A carry[{i}]", "dl_a"] for i in range(3, 3 + L)] + [["DL-A memory_access", "dl_a"]]
     out += [["register Twist Inc_reg(r_y[0..6) || r_t)", "register"]]
@@ -199,7 +200,7 @@ def mosaic_cpu_list(L, w_pc, u_present):
 def shout_list(p_nonzero):
     """Shout's gamma, as [identifier, producer, ROM group]."""
     out = [["Spartan rom0 (stage 3)", "spartan", "rom0"], ["Spartan rom1 (stage 3)", "spartan", "rom1"],
-           ["Spartan rom3 (stage 3)", "spartan", "rom3"], ["boundary rom.halt_ok at T-1 (stage 4)", "next", "rom0"],
+           ["Spartan rom3 (stage 3)", "spartan", "rom3"], ["boundary exit kind at T-1 (stage 4)", "next", "rom0"],
            ["shift Router Q_kind (stage 5)", "routers", "q_kind"], ["load Router Q_ld (stage 5)", "routers", "q_ld"],
            ["store Router Q_st (stage 9)", "store", "q_st"], ["DL-A rom0 (stage 12)", "dl_a", "rom0"],
            ["DL-B rom0 (stage 13)", "dl_b", "rom0"]]
@@ -212,9 +213,8 @@ def shout_list(p_nonzero):
 def claim_lists(L, w_pc):
     """Every list of J13.3 for the instance: Mosaic's CPU part with and without U, DL-A's and DL-C's gamma, Shout's
     gamma and the program slot's alpha for P = 0 and P != 0, and the trusted-advice slot's alpha."""
-    dl_a = [["Spartan ramaddr Z_b (stage 3)", "spartan"], ["RAM Twist acc_ld(r_t) (stage 10)", "ram"],
-            ["RAM Twist acc_st(r_t) (stage 10)", "ram"]]
-    dl_a += [[f"Trees A ramaddr leaf bit {i} (stage 11, sent once for both trees)", "trees_a"] for i in range(L)]
+    dl_a = [["Spartan ramaddr Z_b (stage 3)", "spartan"]]
+    dl_a += [[f"Trees A ramaddr leaf bit {i} (stage 11)", "trees_a"] for i in range(L)]
     dl_c = [[f"Spartan {b} Z_b", "spartan"] for b in ("mode_guard", "ra1", "ra2", "wa", "static_cause")]
     dl_c += [[f"Trees B {a} leaf bit {i}", "trees_b"] for a in ("ra1", "ra2", "wa") for i in range(d.REG_BITS)]
     out = dict(mosaic_cpu_without_U=mosaic_cpu_list(L, w_pc, False), mosaic_cpu_with_U=mosaic_cpu_list(L, w_pc, True),

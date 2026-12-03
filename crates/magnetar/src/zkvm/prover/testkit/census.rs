@@ -24,7 +24,7 @@
 use crate::pcs::Pcs;
 use crate::protocol::jt;
 use crate::subprotocols::mtable::NO_TABLE;
-use crate::zkvm::jolt_eei::layout::{Layout, MemConfig};
+use crate::zkvm::jolt_eei::layout::MemConfig;
 use crate::zkvm::jolt_eei::reference::minimal_elf;
 use crate::zkvm::jolt_eei::Fixture;
 use crate::zkvm::prover::advice::{d_u_byte, AdvicePublic, AdviceWitness, TrustedAdvice, UntrustedAdvice};
@@ -43,7 +43,7 @@ use crate::zkvm::prover::sites::{Case, Draw, Recorder, Transcript};
 use crate::zkvm::prover::slots::{SlotLayout, SlotWitness, PROGRAM, TRUSTED};
 use crate::zkvm::prover::table::{place::Unprovided, TableJ};
 use crate::zkvm::prover::templates::STANDARD_PROVIDERS;
-use crate::zkvm::prover::testkit::honest::gen::{b, i, load_u32, r, s, HALT};
+use crate::zkvm::prover::testkit::honest::gen::{b, i, load_u32, r, HALT};
 use crate::zkvm::prover::trace::{planes, CpuWitness, TraceJ};
 use crate::zkvm::rom::MOp;
 use crate::zkvm::statement::{statement_digest, trusted_advice_digest, JoltStatement};
@@ -146,10 +146,9 @@ fn ops_of(ops: u16) -> Vec<MOp> {
     MOp::ALL.into_iter().filter(|o| (ops >> o.mop_bit()) & 1 == 1).collect()
 }
 
-/// The text: the single table's M cycles, the pairs, a counting loop to about 3·2^(n−2) cycles, the guest exit (the
-/// termination word set to 1; no output), the halt, then P's operations as dead code and 32-bit no-ops up to
+/// The text: the single table's M cycles, the pairs, a counting loop to about 3·2^(n−2) cycles, the success halt, then P's operations as dead code and 32-bit no-ops up to
 /// 2^(w_f−1) + 2^(w_f−4) halfword rows (J9.1's width rule then gives w_f, with room for template rows).
-fn text(plan: &Plan, termination: u64) -> Result<Vec<u32>, String> {
+fn text(plan: &Plan) -> Result<Vec<u32>, String> {
     let ops = ops_of(plan.ops);
     let mut w: Vec<u32> = Vec::new();
     let mut cycles = 0usize;
@@ -183,8 +182,7 @@ fn text(plan: &Plan, termination: u64) -> Result<Vec<u32>, String> {
         w.extend(load_u32(5, spin as u32));
         w.extend([addi(5, 5, -1), loop_back(5, 1)]);
     }
-    w.extend(load_u32(9, u32::try_from(termination).map_err(|_| "termination above 2^32")?));
-    w.extend([addi(11, 0, 1), s(3, 9, 11, 0), HALT]);
+    w.push(HALT);
     w.extend(ops.iter().map(|&op| m_word(op, 7, 8, 9)));
     let rows = (1usize << (plan.w_f - 1)) + (1usize << (plan.w_f - 4));
     let halfwords = 2 * w.len();
@@ -197,18 +195,18 @@ fn text(plan: &Plan, termination: u64) -> Result<Vec<u32>, String> {
 
 /// The `MemoryConfig` of a plan: an I/O block of 2^(L−1) doublewords (the tracer's `MemoryLayout` pads it to a power of two), so L_lo(Π) =
 /// L for an image of at most 2^(L−1) doublewords (J14.1), filled by the advice capacities s_T = 2^(n_T − 3) and s_U =
-/// 2^d_U, no output (k_out is then even and the output block holds the panic and termination words: v = 1) and the
+/// 2^d_U, two aligned output words (v = 1) and the
 /// input region; a small stack and heap.
 fn config(plan: &Plan, program_size: u64) -> Result<MemConfig, String> {
     let s_t = plan.n_t.map_or(0, |n_t| 1u64 << (n_t - 3));
     let s_u = plan.d_u.map_or(0, |d| 1u64 << d);
     let io_bytes = 8u64 << (plan.l_ram - 1);
-    let input = io_bytes.checked_sub(s_t + s_u + 16).ok_or("the advice regions exceed the I/O block")?;
+    let input = io_bytes.checked_sub(s_t + s_u + 32).ok_or("the advice regions exceed the I/O block")?;
     Ok(MemConfig {
         max_input_size: input,
         max_trusted_advice_size: s_t,
         max_untrusted_advice_size: s_u,
-        max_output_size: 0,
+        max_output_size: 16,
         stack_size: 4096,
         heap_size: 4096,
         program_size,
@@ -218,13 +216,9 @@ fn config(plan: &Plan, program_size: u64) -> Result<MemConfig, String> {
 /// The guest of a plan ([`text`], [`config`]): no input, 64 bytes of trusted advice with n_T, and an untrusted string
 /// of 3·2^(d_U−2) bytes with d_U (D = 2^d_U, J7.2).
 pub fn guest(plan: &Plan) -> Result<Guest, String> {
-    let probe = Layout::new(&config(plan, 4)?)?;
-    let words = text(plan, probe.termination)?;
+    let words = text(plan)?;
     let bytes: Vec<u8> = words.iter().flat_map(|x| x.to_le_bytes()).collect();
     let config = config(plan, bytes.len() as u64)?;
-    if Layout::new(&config)?.termination != probe.termination {
-        return Err("the I/O block moved with the text".into());
-    }
     let pattern = |len: usize, seed: u64| (0..len as u64).map(|k| (k.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ seed) as u8 | 1).collect::<Vec<u8>>();
     let fixture = Fixture {
         input: Vec::new(),

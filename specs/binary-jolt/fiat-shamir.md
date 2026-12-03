@@ -40,7 +40,7 @@ parameter set; the ledger is `docs/security/artifacts/ledger_jolt.py` (`docs/sec
 *Transcript.* The RV64IMAC protocol's, named exactly (J13.1): spongefish 0.8.0's overwrite-mode duplex sponge on the
 full Keccak-f[1600] permutation (`DuplexSponge<KeccakF1600, 200, 136>`: rate 136 bytes, capacity 64 bytes), which is
 not SHA-3 or SHAKE; the session identifier is derived with SHAKE128 from jolt-transcript's `PROTOCOL_ID`, and the
-instance is the 32-byte session tag (`magnetar/jolt/1`) followed by the statement as a byte string; statement digests
+instance is the 32-byte session tag (`magnetar/jolt/2`) followed by the statement as a byte string; statement digests
 are SHA3-256. The per-query rates below are in the classical random-oracle model of README 1 (each squeeze run one
 oracle answer); that model rests on the ideal-permutation analysis of this construction (Chiesa and Orrù 2025,
 Construction 3.3), which this ledger does not re-derive (J13.1).

@@ -5,20 +5,18 @@ This specification covers Jolt guest ELFs in the Jolt execution environment. The
 J15 lists the open items; none changes a site or a constraint of this text.
 
 **Citations.** Unprefixed paths are this repository. `jolt:` is a16z/jolt at the pin
-`44a878f0748ccb176064312794d95440f525a180`. **The executor `crates/magnetar/src/zkvm/jolt_eei/` is the executable
+`708e6a0519e372065b0f504e31c85fb7fe5b5bba`. **The executor `crates/magnetar/src/zkvm/jolt_eei/` is the executable
 semantics** of the Jolt EEI (`machine.rs`, `layout.rs`, `image.rs`, `decode.rs`, `ext.rs`, `inline.rs`, with
 `crates/magnetar/src/inlines/`), checked by a differential against Jolt's tracer that is bit-exact at every step on
 the tested programs. Where this spec and the executor differ, the spec names the difference in J5.6 or J18.
 
 ## J0. Summary
 
-- **Spec version** `magnetar/jolt/shared-row-skip4/v1`, separator `magnetar/jolt/1`. The parameter-set identity includes the fixed EEI identifier 1 and the PCS backend byte.
+- **Spec version** `magnetar/jolt/shared-row-skip4/v1`, separator `magnetar/jolt/2`. The parameter-set identity includes the fixed EEI identifier 1 and the PCS backend byte.
 - **Guest semantics** (J5): Jolt's tracer at the pin, bit-exact at instruction boundaries, on Jolt's memory layout from a
   per-program `MemoryConfig`; every condition under which the tracer panics is unsatisfiable; the statement is read
-  from final RAM as Jolt's verifier reads it.
-- **RAM** (J6): one window of 2^L words from `io_start`, addresses biased in the ROM immediates; a per-cycle region
-  check (loads and stores against public masks of the layout) inside the RAM Twist; M0 composed of the input, the
-  advice and the program image; a final-RAM I/O check on the output, panic and termination words.
+  from final output RAM and the halt instruction.
+- **RAM** (J6): one window of 2^L words from `io_start`, addresses biased in the ROM immediates; RAM Twist checks the address bound, zero increments on protected words, and the final output. M0 contains the input, advice and program image.
 - **Advice** (J7): untrusted advice in G at a prover-declared power-of-two length; trusted advice in its own slot.
 - **Traps, CSRs, RV64A, register file** (J8): 128 register cells in Jolt's numbering; ECALL, MRET, CSRRW, CSRRS and
   RV64A as sequences of existing row kinds with Jolt's semantics.
@@ -84,16 +82,14 @@ advice length) and a satisfying assignment of every Jolt relation:
 1. there are an untrusted-advice string U (at most the declared length), a trusted-advice string A_T (the one
    committed in the trusted slot) and an initial advice tape (prover-chosen; long enough that no advice read reaches
    its end, so every advice read is free, as in Jolt's proof) such that E_J(Π) with these inputs runs from the entry
-   state **to the tracer's halt** (the first step that leaves the PC unchanged and would leave it unchanged again,
-   `Cpu::tick`, `has_stalled`), whose halting step is executed at one of the T = 2^n cycles,
+   state **to an explicit success or panic halt**, whose halting step is executed at one of the T = 2^n cycles,
    without reaching a state with no step;
 2. the projection of the assignment onto the architectural state at instruction boundaries is that run, step for
    step (every register, CSR register, reservation and the PC equal; every RAM doubleword from `RAM_START` equal;
    below `RAM_START`, the output bytes equal and the inputs and advice unchanged), followed by repetitions of the
    halting step, which change nothing (J5.7);
 3. the tracer's panic flag at the halt equals p, and the final-RAM words of the output region equal the statement's
-   outputs (zero-padded) and the termination word equals 1 - p, the words Jolt's verifier checks
-   (`jolt:crates/jolt-program/src/preprocess/public_io.rs` `PublicIoMemory::new`).
+   outputs (zero-padded).
 
 **The one deviation.** It concerns the four SDK-checked advice-only inlines GRUMPKIN_DIVQ_ADV,
 GRUMPKIN_DIVR_ADV, GRUMPKIN_GLVR_ADV and P256_FAKE_GLV_ADV (J11.6). Jolt's rows for them only store advice words, and
@@ -123,19 +119,14 @@ deserialization only D1, D3 and D4 remain, and they preserve what the guest
 relies on (b·c = a; a valid decomposition, so the same point). No other kind, instruction or EEI rule deviates.
 SECP256K1_GLVR_ADV is exact (its pinning check, J11.6).
 
-Jolt's proof is of a **prefix** of the run (its trace may end after any jump). The termination word rules out a
-truncated success claim only under the SDK's convention of writing it last (`jolt:crates/jolt-program/src/preprocess/public_io.rs:47-50`);
-a general ELF need not follow it. Jolt proves the whole run to the halt instead (a boundary condition, J5.7), which
-excludes a prefix for every ELF, because a prefix can claim outputs the tracer's run never ends with; the termination
-word is still checked, as Jolt checks it.
+The last cycle must fetch the halt instruction for the public exit kind. A plain self-jump fails this check (J5.7).
 
 ### J2.3 What an honest prover can prove (completeness)
 
-Every run of E_J(Π) on inputs within Π's limits that reaches the tracer's halt on a `halt_ok` instruction (J5.7)
-at a cycle < T = 2^n for an admitted n, with the termination word 1 - p and the panic word p, that stays inside the
-declared window 2^L (J6.1), and whose M cycles number at most T/2 (they then fit one table of 2^ℓ0 rows,
-L_MIN <= ℓ0 <= n - 1, the M extension's M4; with a pair table its 2^ℓ′ slots hold the paired M cycles and the single
-table's 2^ℓ rows the others; a run without M cycles has no table, ℓ = 0), has a satisfying assignment **for some admitted (ℓ, ℓ′)**: the honest
+Every run of E_J(Π) on inputs within Π's limits that reaches the tracer's halt with exit kind p (J5.7)
+at a cycle < T = 2^n for an admitted n, that stays inside the
+declared window 2^L (J6.1), and whose M operations fit the M table of the parameter set (at most 2^ℓ rows with
+ℓ <= n - 1, so at most T/2 M cycles, the M extension's M4), has a satisfying assignment **for some admitted (ℓ, ℓ′)**: the honest
 prover takes ℓ′ = 0 (no pair table) whenever BitZ's M16 matching does not exist for the run, for example an image
 that contains MULHU but executes only MUL. In this frontend ℓ = 0 (no M table, no M stage) is admitted for every P,
 an extension of the RV64IMAC protocol's admission, whose M12 keeps ℓ = 0 iff P = 0: the honest prover takes ℓ = 0
@@ -222,8 +213,7 @@ premises the table builder checks. What A and C rely on:
    (unsatisfiable otherwise); B states the bound rows for code_base = `RAM_START` = 2^31.
 6. **Memory rows.** Every row with `mem` = 1 (guest, sequence or pool) carries the **biased immediate** imm + c_ram
    (J3.3) and the access-kind bits `ld`, `store` of J3.3; B's and C's compilers apply both.
-7. **`halt_ok`.** A W bit that is 1 exactly on guest rows of single-row instructions other than a JALR with
-   rd = rs1 ≠ x0; A's boundary (J5.7) claims rom.halt_ok(T - 1) = 1 (a Shout claim).
+7. The final ROM opening selects the success or panic marker according to the statement (J5.7).
 
 ### J3.3 RAM (part A, J6)
 
@@ -231,20 +221,12 @@ premises the table builder checks. What A and C rely on:
    s' = rs1 + imm + c_ram = addr - io_start. io_start is a multiple of 2^(w+3) >= 8, so s'[0..3] = addr[0..3] and
    the alignment checks and Router offsets are the RV64IMAC protocol's.
 2. ramaddr = g_mem·s'[3..3+L]; `ram.address_bound` forces g_mem·s'[3+L..64] = 0 (the RV64IMAC protocol's rows, unchanged).
-3. **Access kinds.** W bit `store` = 1 iff the row writes RAM; new W bit **`ld`** = 1 iff the row's access is a
-   read the guest observes (a load, including rd = x0; a swap; an LR or AMO read). Premise P_mem (table builder):
-   `mem` = 1 iff `ld` ∨ `store`. Virtual-defined columns **acc_ld** = g_mem·rom.ld and **acc_st** = g_mem·rom.store,
-   proved by DL-A (J6.3).
-4. **Region check** (J6.3): one more pair of terms in RAM Twist's read-checking sumcheck, at a fresh point ρ_z ∈ K^n,
-   proving acc_ld(t)·F_ld(ramaddr(t)) = acc_st(t)·F_st(ramaddr(t)) = 0 on every cycle. No committed bit. The masks
-   are public functions of the layout and of the statement's panic bit (with p = 0 the panic word is store-forbidden,
-   so the tracer's flag stays clear; the panic and termination words are always load-forbidden, J5.6).
+3. The store Router binds the XOR increment on every cycle.
+4. RAM Twist checks the address domain and value-preserving writes to protected words (J6.3).
 5. **M0** (J6.2) = input (public) + trusted advice (slot claim, J7) + untrusted advice (G claim, J7) + program image
    (B: verifier-computed in full-program mode, a program-slot claim in committed mode) + zero elsewhere. Interface:
    each term is a function of (r_k ∈ K^L, ν ∈ K^6) supplied by the part that defines it; A adds them.
-6. **Final-RAM I/O check** (J6.4): one more term, RA((r_f ‖ c), t)·Inc_ram(r_o, t) over the aligned block holding
-   the output, panic and termination words, batched into RAM Twist's Val evaluation; outputs: one RAM address claim
-   (a second tree in Trees A's D = 32 group) and one Mosaic claim on Inc_ram.
+6. RAM Twist checks the final output in the read sumcheck, using the exact output interval (J6.4–J6.5).
 
 ### J3.4 Committed data (part B, J10; contributions)
 
@@ -258,7 +240,7 @@ premises the table builder checks. What A and C rely on:
 | trusted advice, its own slot (8·cap_T bits) | A (J7) | slot | B (slot layout) |
 | program table and image words, the program slot (committed mode) | B | slot | B |
 
-A and C add **no other committed bit per cycle**: the register file's wider addresses, acc_ld, acc_st, the new modes
+A and C add **no other committed bit per cycle**: the register file's wider addresses, the new modes
 and the helper rows are ROM fields or virtual-defined columns.
 
 ### J3.5 New row kinds and modes (part C, J11, J12; used by A)
@@ -278,16 +260,14 @@ which premise P1 allows). mode_guard stays 16 wide. No committed bit and no new 
 |---|---|---|
 | register Twist K = 128 (7 address rounds) | A | 7 address rounds |
 | RAM Twist: L address rounds for L up to 32 (J14) | A | L rounds |
-| RAM Twist read checking: region terms, zero-check point ρ_z | A | ρ_z (n elements, loss n) and γ (4 elements) in one run of loss n + 1, ρ_z grinding ⌈log2(n + 1)⌉ |
-| RAM Twist M0: advice terms | A | none (claims only) |
-| final-RAM I/O check, batched into RAM Twist's Val evaluation | A | (r_f, r_o): v + 6 elements, loss v + 6, and β (3 elements) in one run of loss v + 7, grinding ⌈log2(v + 7)⌉; **no new rounds** (J6.4, J6.5) |
-| Trees A: a second tree in the D = 32 group (RA at ρ = (r_f ‖ c)) | A | γ, σ of that group: one more element each |
-| DL-A: acc_ld, acc_st | A | DL-A's γ: 2 more claims |
-| boundary: pc(0) = entry, halt(T - 1) = 0, rom.halt_ok(T - 1) = 1 | A | none: known-value claims (J5.7) |
+| RAM Twist step 1 | A | two read claims, protected increments, final output and the RAM bound (J6.5) |
+| RAM Twist step 2 | A | two strict-prefix value claims at a common address |
+| Trees A and DL-A | A | one RAM address tree and its address-bit claims |
+| Boundary | A | entry PC and final ROM halt marker for the public exit kind (J5.7) |
 | Shout over the wide table, sparse, committed program, per-slot Mosaic | B | B |
 | C's new modes and Router families | C | C states them; B accounts |
 
-Order of stages: B (J13.2); A's region check and final-RAM check run inside RAM Twist's steps 1 and 2 (J6.5).
+Order of stages: B (J13.2); A's region check and final-RAM check run inside RAM Twist's first step (J6.5).
 
 ### J3.7 Parameters (part A, J14; rows from B and C)
 
@@ -322,7 +302,7 @@ Tag `magnetar/jolt/parameter-set`; parts, in order:
      generator sources in this order (`emit_jolt.PARAMETRIC_SOURCES`): `tools/protocol/cpu/{datapath_jolt, layout_jolt,
      emit_jolt, datapath_rv64imac}.py`, `tools/protocol/base/{circuit, datapath, microcode, onecycle_datapath,
      onecycle_microcode, onecycle_router}.py` (repository paths as bytes, then each file's bytes). Pinned value:
-     PD = `c3408f307198cd49147baac525600e95c4c057ceb6a8906320652fd3eb999e51`; a generator change changes PD and the
+     PD = `a23b18d55c762611e4eb1ca2570aae4fcad21ec2ae59b6404985dcd3bdd31b84`; a generator change changes PD and the
      spec;
    - **IM**, the instance's CPU manifest digest: SHA3-256 of the instance's `manifest.json`, the JSON object
      {`version`: VERSION, `kind`: 1, `L`, `w_pc`, `w_hi`, `a_mode`, `artifacts`: {each of `matrices.json`,
@@ -333,11 +313,11 @@ Tag `magnetar/jolt/parameter-set`; parts, in order:
    - **M**, the M circuit's digest for P: `digest_framed(magnetar/rv64m/m-circuit, [SHA3-256(artifacts/protocol/m/
      manifest.json), P as u16 LE])` (`Circuit::m_table_for`'s);
    - **known-answer values** (`specs/binary-jolt/kat/identity_kat.json`, pinned by the tests
-     `identity_known_answers` and `identity_equals_the_spec_pin` of `crates/magnetar/src/zkvm/circuit/jolt.rs`): for (L, w_pc) = (24, 22), IM = `b003af3f…32d688`; the circuit
-     manifest is `053d2ecf655c454fc93a104a3f0e316ee48e96ee6b62a6f868d5719e5abcade0` for P = 0 and
-     `f170cff9b1093d4d20d768a388a250d4faace5101f34ca1f2a5d0994f225245b` for the full set P = 0x1FFF; the identity of
-     (Jolt, n = 24, L = 24, ℓ = 20, ℓ′ = 0, ℓ_g = 6, r₁ = 17 Round1, A mode 1, Akita, that manifest) with placeholder
-     PCS digests 0x44/0x55/0x66 × 32 is `4e3b2f375dd7058baab0a6af95a7c6f712da0fbda9f1d8cdb02bdfc12dc48bcf`, pinned by
+     `identity_known_answers` and `identity_equals_the_spec_pin` of `crates/magnetar/src/zkvm/circuit/jolt.rs`): for (L, w_pc) = (24, 22), IM = `9dca48e5…a029fc`; the circuit
+     manifest is `fc891991c5e4a8b8dc09db3281680b308fbf26f72416e17482dea36dbda853f6` for P = 0 and
+     `e78d510ab39b061383389e4ca5a11520ec6e606c4637e63f091a621331ce117f` for the full set P = 0x1FFF; the identity of
+     (Jolt, n = 24, L = 24, ℓ = 20, ℓ′ = 0, r₁ = 17 Round1, A mode 1, Akita, that manifest) with placeholder PCS
+     digests 0x44/0x55/0x66 × 32 is `36149557af9cafd359e3c1b4a9b4544e337dbd5c0487c84b6d5acd4e94bbc5e4`, pinned by
      the tests of `crates/binary-jolt/src/zkvm/statement.rs`. The generator's tests check every instance against the
      generator byte for byte, and a generator change changes PD and these values;
 7. the PCS identity of every slot of the layout, in slot order (B, J10: protocol, geometry and setup digests).
@@ -409,7 +389,7 @@ set of keys at the image's inline sites, and the spec version fixes every templa
    encoding of C_T])` (32 bytes; J7.3, J10.3); if 0, the empty part (framed as length 0);
 8. d_U, one byte (0xFF = none, else 3..log2 s_U; J7.2).
 
-The transcript's instance is the session tag `magnetar/jolt/1` followed by this 32-byte digest as its byte string
+The transcript's instance is the session tag `magnetar/jolt/2` followed by this 32-byte digest as its byte string
 (J13.1 item 1). **Known-answer values** (`digest_framed` with SHA3-256, jolt-transcript's digest hash; generated by
 the independent script `specs/binary-jolt/kat/statement_kat.py`, output `specs/binary-jolt/kat/statement_kat.json`,
 pinned by the tests of `crates/magnetar/src/zkvm/statement.rs`): with backend byte 0 and a C_T
@@ -438,12 +418,7 @@ what each check covers. The prose of J9.1 and J13.3 is
 commentary on that data and must agree with it; a disagreement is a spec defect to fix in the prose.
 
 **Jolt CPU circuit details** (J9.1 states the same):
-1. **`ebreak_fires` stays.** In Jolt no row sets the W bit `ebreak` (P_noTrap, J9.2; EBREAK is a self-jump, J8.5),
-   so its defining row `c0.ebreak_fires` = active·ebreak forces the column to 0 on every satisfying trace; it has no
-   reader. It is kept, one committed bit in D.rest1 (the RV64IMAC protocol's layout: offset[0..2], static_trap,
-   ebreak_fires, ...; D.rest3 is `we`), so that the Jolt circuit is that protocol's rows under substitution and every count (232 + w_hi bits,
-   R2's rows, Mosaic's Z_b claims) holds. Removing it, which would let D.rest3 (`we`) move into D.rest1, would be an
-   optimization that changes the circuit, not a soundness question.
+1. The committed `ebreak_fires` bit equals active·ebreak. The final boundary reads the ROM exit marker directly.
 2. **rom1 is a 64-column block for every w_pc**: its 2·w_pc − 2 used columns (16 to 32 for w_pc <= 17) are followed by
    zero W columns, so J9.1's z bases and the ledger's table groups hold at every w_pc.
 3. **[x] for `pc4` and `target`** is the zero extension of x[0:w_pc] to the P_W committed PC bits, whether P_W > w_pc or

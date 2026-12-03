@@ -46,10 +46,9 @@ fn lockstep_p(parcels: Vec<u16>, t: usize, tape: Vec<u8>, panic: bool) -> RunJ {
     // The host makes VirtualHostIO's advice writes as the tracer does (J12.3).
     let mut host = HonestHost::new(RAM_START, fx.bytes(), tape).with_host_io(fx.layout);
     let mut m = MachineJ::new(0, fx.table.w_pc(), fx.ram());
-    let panic_k = Some((fx.layout.panic - fx.layout.io_start()) / 8);
     let check = Lockstep::new(reference, m.ram.io_start());
     let mut cycles = Vec::new();
-    let end = stream_to_halt(&mut m, &fx.table, &fx.regions, &mut host, panic_k, t, |mj, bd| {
+    let end = stream_to_halt(&mut m, &fx.table, &fx.regions, &mut host, t, |mj, bd| {
         if let Err(e) = check.boundary(mj, bd) {
             panic!("the executor and the tracer disagree: {e:?}");
         }
@@ -62,6 +61,7 @@ fn lockstep_p(parcels: Vec<u16>, t: usize, tape: Vec<u8>, panic: bool) -> RunJ {
     pad(&mut m, &fx.table, &fx.regions, &mut host, &mut out, t).unwrap_or_else(|u| panic!("padding: {u:?}"));
     let mut reference = check.into_tracer();
     assert!(reference.halted(), "the tracer halts where kind 1 does");
+    assert_eq!(reference.panicked(), magnetar::subprotocols::router::rows::FetchTable::row_at(&fx.table, out.cycles[end.halt_cycle].pc_f).flags & magnetar::zkvm::prover::table::wvec::kflag::EBREAK != 0);
     assert_eq!(reference.steps, out.steps);
     assert_eq!(reference.take_advice_tape(), host.tape, "the advice tape");
     out
@@ -83,7 +83,7 @@ fn first_mismatch(extra_store: bool, cursor_ahead: bool) -> Option<magnetar::zkv
     let check = Lockstep::new(tracer(&fx, tape), io_start);
     let forged = std::cell::Cell::new(extra_store);
     let first = std::cell::RefCell::new(None);
-    let _ = stream_to_halt(&mut m, &fx.table, &fx.regions, &mut host, None, 1 << 10, |mj, bd| {
+    let _ = stream_to_halt(&mut m, &fx.table, &fx.regions, &mut host, 1 << 10, |mj, bd| {
         if first.borrow().is_none() {
             *first.borrow_mut() = check.boundary(mj, bd).err();
         }
@@ -165,7 +165,7 @@ fn verdicts(body: &[u32], t: usize, device: Device) -> (Unsat, Option<u64>) {
     let fx = ProgramFx::new(program(body), config(), device, false, &provs);
     let mut reference = tracer(&fx, Vec::new());
     let mut m = MachineJ::new(0, fx.table.w_pc(), fx.ram());
-    let k1: Stop = run(&mut m, &fx.table, &fx.regions, &mut HonestHost::new(RAM_START, fx.bytes(), vec![]), None, t, |_, _| {}).expect_err("unsatisfiable");
+    let k1: Stop = run(&mut m, &fx.table, &fx.regions, &mut HonestHost::new(RAM_START, fx.bytes(), vec![]), t, |_, _| {}).expect_err("unsatisfiable");
     // The tracer step by step: the PCs it executes, then where it faults.
     let mut seen = std::collections::BTreeSet::new();
     let mut fault = None;
@@ -201,23 +201,20 @@ fn unsatisfiable_runs_stop_at_the_refuting_constraint() {
     assert!(matches!(k1, Unsat::Misaligned { .. }), "{k1:?}");
     assert!(fault.is_some());
 
-    // A load from the gap below RAM_START, from the panic word (N1, the tracer runs on), and past the heap end.
+    // Reject a load above the RAM domain and stores that change protected words.
     let l = layout_of(5);
-    for (a, faults) in [(l.io_end, true), (l.panic, false), ((l.heap_end + 4096) & !7, true)] {
-        let mut body = load_u32(8, a as u32);
-        body.push(i(0x03, 3, 7, 8, 0));
-        let (k1, fault) = verdicts(&body, 1 << 10, Device::default());
-        assert!(matches!(k1, Unsat::LoadForbidden { .. } | Unsat::Window { .. }), "load at {a:#x}: {k1:?}");
-        assert_eq!(fault.is_some(), faults, "the tracer at {a:#x}: {fault:?}");
-    }
-    // A store into the inputs (the tracer faults), into the text (J5.5 item 2: the tracer runs the modified code),
-    // into the panic word with p = 0 (N2: the tracer sets the flag), into the canary (the tracer faults).
-    for (a, faults) in [(l.input_start, true), (RAM_START, false), (l.panic, false), ((l.stack_end + 7) & !7, true)] {
-        let mut body = load_u32(8, a as u32);
-        body.push(s(3, 8, 0, 0));
-        let (k1, fault) = verdicts(&body, 1 << 10, Device::default());
-        assert!(matches!(k1, Unsat::StoreForbidden { .. }), "store at {a:#x}: {k1:?}");
-        assert_eq!(fault.is_some(), faults, "the tracer at {a:#x}: {fault:?}");
+    let outside = l.io_start() + 8 * l.max_ram_words;
+    let mut body = load_u32(8, outside as u32);
+    body.push(i(0x03, 3, 7, 8, 0));
+    let (stop, fault) = verdicts(&body, 1 << 10, Device::default());
+    assert!(matches!(stop, Unsat::LoadForbidden { .. } | Unsat::Window { .. }));
+    assert!(fault.is_some());
+    for address in [l.input_start, RAM_START, (l.stack_end + 7) & !7] {
+        let mut body = load_u32(8, address as u32);
+        body.extend([i(0x13, 0, 7, 0, 1), s(3, 8, 7, 0)]);
+        let (stop, fault) = verdicts(&body, 1 << 10, Device::default());
+        assert!(matches!(stop, Unsat::StoreForbidden { .. }));
+        assert!(fault.is_some());
     }
     // An access below io_start: outside the window (N4).
     let mut body = load_u32(8, 0x1000);
@@ -230,9 +227,8 @@ fn unsatisfiable_runs_stop_at_the_refuting_constraint() {
     body.push(jalr(0, 8, 0));
     let (k1, _) = verdicts(&body, 1 << 10, Device::default());
     assert!(matches!(k1, Unsat::NonLive { .. } | Unsat::JalrTarget { .. }), "{k1:?}");
-    let (k1, fault) = verdicts(&[0xffff_ffff], 1 << 10, Device::default());
-    assert!(matches!(k1, Unsat::NonLive { .. }), "{k1:?}");
-    assert!(fault.is_some());
+    let bad = ProgramFx::new(program(&[0xffff_ffff]), config(), Device::default(), false, &providers());
+    assert!(Reference::new(&minimal_elf(&bad.bytes()), &bad.config, &Fixture::default()).is_err());
 
     // N5: a JALR with rd = rs1 that lands on itself and would again (the tracer halts there).
     let body = [auipc(7, 0), i(0x13, 0, 7, 7, 12), jalr(7, 7, -4)];
@@ -341,20 +337,8 @@ fn text_end_cases_match_the_tracer() {
 
 #[test]
 fn panic_runs_match_the_tracer() {
-    // jolt_panic: store the byte 1 at the panic address, then loop; under p = 1 the store is allowed (N2) and the
-    // panic word reads the flag. A store of 0 sets the flag too (the tracer's JoltDevice::store).
-    for v in [1i32, 0] {
-        let l = {
-            let mut c = config();
-            c.program_size = 2 * (3 * 8 + 8 + 2 + 4 * 2 + 2) as u64;
-            magnetar::zkvm::jolt_eei::layout::Layout::new(&c).unwrap()
-        };
-        let mut body: Vec<Ins> = load_u32(9, l.panic as u32).into_iter().map(Ins::W).collect();
-        body.push(Ins::W(i(0x13, 0, 10, 0, v)));
-        body.push(Ins::W(s(0, 9, 10, 0)));
-        let p = program_mixed(&body, false);
-        let out = lockstep_p(p, 1 << 9, vec![], true);
-        assert!(out.cycles.iter().any(|c| c.store && c.memory_access));
+    for parcels in [vec![0x0073, 0x0010], vec![0x9002]] {
+        lockstep_p(parcels, 1 << 9, vec![], true);
     }
 }
 
@@ -403,7 +387,7 @@ fn aborting_inlines_are_refuted_by_their_rows() {
         for seed in [None, Some(1u64), Some(2), Some(3), Some(4)] {
             let mut host = any_advice(&fx, seed);
             let mut m = MachineJ::new(0, fx.table.w_pc(), fx.ram());
-            let k1 = run(&mut m, &fx.table, &fx.regions, &mut host, None, 1 << 13, |_, _| {}).expect_err("unsatisfiable");
+            let k1 = run(&mut m, &fx.table, &fx.regions, &mut host, 1 << 13, |_, _| {}).expect_err("unsatisfiable");
             assert_eq!(Some(k1.pc_a), fault, "{what}, advice {seed:?}: the refusal is at the call");
             assert!(matches!(k1.unsat, Unsat::StaticTarget { .. } | Unsat::Misaligned { .. }), "{what}, advice {seed:?}: {:?}", k1.unsat);
         }
@@ -422,7 +406,7 @@ fn a_row_writing_cell_0_is_refused() {
     assert_eq!(row.mode, 1 << kmode::ADD);
     row.wd = 0;
     let mut m = MachineJ::new(0, fx.table.w_pc(), fx.ram());
-    let k1 = run(&mut m, &fx.table, &fx.regions, &mut HonestHost::new(RAM_START, fx.bytes(), vec![]), None, 1 << 9, |_, _| {}).expect_err("refused");
+    let k1 = run(&mut m, &fx.table, &fx.regions, &mut HonestHost::new(RAM_START, fx.bytes(), vec![]), 1 << 9, |_, _| {}).expect_err("refused");
     assert_eq!(k1.unsat, Unsat::WriteX0 { pc_f: 16 });
     assert_eq!(k1.pc_a, RAM_START + 16);
 }
@@ -439,13 +423,13 @@ fn streamed_padding_equals_stored_padding() {
         let fx = ProgramFx::new(program(&random_body(&mut rng, 200)), config(), Device::default(), false, &provs);
         let fresh = || (MachineJ::new(0, fx.table.w_pc(), fx.ram()), HonestHost::new(RAM_START, fx.bytes(), vec![]));
         let (mut m, mut host) = fresh();
-        let mut stored = run_to_halt(&mut m, &fx.table, &fx.regions, &mut host, None, 1 << 12, |_, _| {}).unwrap();
+        let mut stored = run_to_halt(&mut m, &fx.table, &fx.regions, &mut host, 1 << 12, |_, _| {}).unwrap();
         let from = stored.cycles.len();
         let t = (from + 3).next_power_of_two();
         pad(&mut m, &fx.table, &fx.regions, &mut host, &mut stored, t).unwrap();
         let (mut m2, mut host2) = fresh();
         let mut cycles = Vec::new();
-        let end = stream_to_halt(&mut m2, &fx.table, &fx.regions, &mut host2, None, 1 << 12, |_, _| {}, |c| cycles.push(c)).unwrap();
+        let end = stream_to_halt(&mut m2, &fx.table, &fx.regions, &mut host2, 1 << 12, |_, _| {}, |c| cycles.push(c)).unwrap();
         let inst = cycles[end.halt_cycle].pc_f;
         assert_eq!(cycles.len(), from);
         pad_stream(&mut m2, &fx.table, &fx.regions, &mut host2, inst, from, t, |c| cycles.push(c)).unwrap();
@@ -468,19 +452,19 @@ fn streamed_runs_equal_stored_runs() {
         let fx = ProgramFx::new(program(&random_body(&mut rng, 200)), config(), Device::default(), false, &provs);
         let fresh = || (MachineJ::new(0, fx.table.w_pc(), fx.ram()), HonestHost::new(RAM_START, fx.bytes(), vec![]));
         let (mut m, mut host) = fresh();
-        let stored = run_to_halt(&mut m, &fx.table, &fx.regions, &mut host, None, 1 << 12, |_, _| {}).unwrap();
+        let stored = run_to_halt(&mut m, &fx.table, &fx.regions, &mut host, 1 << 12, |_, _| {}).unwrap();
         let (mut m2, mut host2) = fresh();
         let mut cycles = Vec::new();
-        let end = stream_to_halt(&mut m2, &fx.table, &fx.regions, &mut host2, None, 1 << 12, |_, _| {}, |c| cycles.push(c)).unwrap();
+        let end = stream_to_halt(&mut m2, &fx.table, &fx.regions, &mut host2, 1 << 12, |_, _| {}, |c| cycles.push(c)).unwrap();
         assert_eq!(cycles, stored.cycles);
         assert_eq!((end.halt_cycle, end.steps), (stored.halt_cycle, stored.steps));
         assert_eq!((m2.pc_f, m2.x), (m.pc_f, m.x));
         // A cap below the halt: NoHalt from both, at the same cycle.
         let (mut m3, mut host3) = fresh();
         let cap = stored.halt_cycle;
-        let a = run_to_halt(&mut m3, &fx.table, &fx.regions, &mut host3, None, cap, |_, _| {}).unwrap_err();
+        let a = run_to_halt(&mut m3, &fx.table, &fx.regions, &mut host3, cap, |_, _| {}).unwrap_err();
         let (mut m4, mut host4) = fresh();
-        let b = stream_to_halt(&mut m4, &fx.table, &fx.regions, &mut host4, None, cap, |_, _| {}, |_| {}).unwrap_err();
+        let b = stream_to_halt(&mut m4, &fx.table, &fx.regions, &mut host4, cap, |_, _| {}, |_| {}).unwrap_err();
         assert_eq!(format!("{a:?}"), format!("{b:?}"));
     }
 }

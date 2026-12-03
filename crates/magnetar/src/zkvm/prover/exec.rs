@@ -223,7 +223,6 @@ pub struct CycleJ {
     /// The row's `store` bit (a store access when `memory_access`).
     pub store: bool,
     /// The row's `ld` bit (J6.3 P_mem: every load, rd = x0 included, and the reading row of a swap, LR/SC or AMO):
-    /// RAM Twist's acc_ld = memory_access · ld (J4a).
     pub ld: bool,
     /// The row's `mop` (one-hot RV64M operation of an M cycle, else 0): the M table's cycles (the M extension).
     pub mop: u16,
@@ -284,7 +283,7 @@ impl MachineJ {
         if has(kflag::ODD) != (pc_f & 1 == 1) {
             return Err(Unsat::Parity { pc_f });
         }
-        if has(kflag::STRAP) || has(kflag::EBREAK) {
+        if has(kflag::STRAP) {
             return Err(Unsat::Trap { pc_f });
         }
         let guest = pc_f & 1 == 0;
@@ -348,11 +347,8 @@ impl MachineJ {
         } else {
             0
         };
-        if g_mem && has(kflag::LD) && regions.load_forbidden(ramaddr) {
+        if g_mem && regions.load_forbidden(ramaddr) {
             return Err(Unsat::LoadForbidden { pc_f, k: ramaddr });
-        }
-        if g_mem && has(kflag::STORE) && regions.store_forbidden(ramaddr) {
-            return Err(Unsat::StoreForbidden { pc_f, k: ramaddr });
         }
         let ramrv = self.ram.get(ramaddr);
         let offset = (s & 7) as u32;
@@ -368,6 +364,9 @@ impl MachineJ {
         } else {
             0
         };
+        if inc_ram != 0 && regions.store_forbidden(ramaddr) {
+            return Err(Unsat::StoreForbidden { pc_f, k: ramaddr });
+        }
         let rx = tensor::shift_apply(f.q_kind, b, xa);
 
         let we = f.mode != 0 || f.mop != 0;
@@ -478,23 +477,16 @@ pub struct RunJ {
 
 /// Runs the machine from its state to the tracer's halt and pads with the stall to `t` cycles. `on_boundary` sees
 /// the machine after each completed instruction (the tracer differential steps Jolt's tracer there and compares).
-/// `panic_k` is the window index of the panic doubleword: a store there sets the device's panic flag
-/// ([`HonestHost::panic_stored`]).
-///
-/// The halt is the tracer's (J5.2): the first instruction that lands on its own PC and would again. A single-row
-/// instruction with `halt_ok` halts at once and is repeated to cycle T − 1; a JALR with rd = rs1 ≠ x0 (no
-/// `halt_ok`) halts if its repetition lands again; a multi-row instruction that lands on its own PC halts. A halt
-/// on a row without `halt_ok` is J5.6's N5, and a halt at or after cycle T has no trace: both unsatisfiable.
+/// Only jolt.success and EBREAK (including C.EBREAK) halt. Both leave the PC unchanged.
 pub fn run<T: FetchTable + ?Sized, R: Regions + ?Sized>(
     m: &mut MachineJ,
     table: &T,
     regions: &R,
     host: &mut HonestHost,
-    panic_k: Option<u64>,
     t: usize,
     on_boundary: impl FnMut(&MachineJ, &Boundary),
 ) -> Result<RunJ, Stop> {
-    let mut out = run_to_halt(m, table, regions, host, panic_k, t, on_boundary)?;
+    let mut out = run_to_halt(m, table, regions, host, t, on_boundary)?;
     pad(m, table, regions, host, &mut out, t)?;
     Ok(out)
 }
@@ -506,12 +498,11 @@ pub fn run_to_halt<T: FetchTable + ?Sized, R: Regions + ?Sized>(
     table: &T,
     regions: &R,
     host: &mut HonestHost,
-    panic_k: Option<u64>,
     t_max: usize,
     on_boundary: impl FnMut(&MachineJ, &Boundary),
 ) -> Result<RunJ, Stop> {
     let mut cycles: Vec<CycleJ> = Vec::new();
-    let end = stream_to_halt(m, table, regions, host, panic_k, t_max, on_boundary, |c| cycles.push(c))?;
+    let end = stream_to_halt(m, table, regions, host, t_max, on_boundary, |c| cycles.push(c))?;
     Ok(RunJ { cycles, halt_cycle: end.halt_cycle, steps: end.steps })
 }
 
@@ -530,7 +521,6 @@ pub fn stream_to_halt<T: FetchTable + ?Sized, R: Regions + ?Sized>(
     table: &T,
     regions: &R,
     host: &mut HonestHost,
-    panic_k: Option<u64>,
     t_max: usize,
     on_boundary: impl FnMut(&MachineJ, &Boundary),
     sink: impl FnMut(CycleJ),
@@ -540,7 +530,6 @@ pub fn stream_to_halt<T: FetchTable + ?Sized, R: Regions + ?Sized>(
         table,
         regions,
         host,
-        panic_k,
         t_max,
         None,
         on_boundary,
@@ -549,15 +538,13 @@ pub fn stream_to_halt<T: FetchTable + ?Sized, R: Regions + ?Sized>(
     )
 }
 
-/// One cycle of a run: at a guest row the trace's next instruction (when traced), the row, and the device's panic flag
-/// on a store into the panic doubleword ([`HonestHost::panic_stored`]). On `Err` the machine is unchanged.
+/// Execute one cycle and check the guest instruction against the trace when supplied.
 #[inline]
 pub(super) fn run_cycle<'a, T: FetchTable + ?Sized, R: Regions + ?Sized>(
     m: &mut MachineJ,
     table: &T,
     regions: &R,
     host: &mut HonestHost,
-    panic_k: Option<u64>,
     trace: Option<&mut super::guest_trace::TraceReader<'a>>,
 ) -> Result<CycleJ, Unsat> {
     let mut trace = trace;
@@ -566,11 +553,7 @@ pub(super) fn run_cycle<'a, T: FetchTable + ?Sized, R: Regions + ?Sized>(
             input.advance(m.pc_f)?;
         }
     }
-    let c = m.row(table, regions, host, trace.as_deref())?;
-    if c.memory_access && c.store && Some(c.ramaddr) == panic_k {
-        host.panic_stored();
-    }
-    Ok(c)
+    m.row(table, regions, host, trace.as_deref())
 }
 
 /// [`stream_to_halt`] over a recorded guest trace (`trace`), with `at_cycle(n, machine, host, trace)` before each cycle
@@ -581,7 +564,6 @@ pub(super) fn stream_rows<'a, T: FetchTable + ?Sized, R: Regions + ?Sized>(
     table: &T,
     regions: &R,
     host: &mut HonestHost,
-    panic_k: Option<u64>,
     t_max: usize,
     mut trace: Option<&mut super::guest_trace::TraceReader<'a>>,
     mut on_boundary: impl FnMut(&MachineJ, &Boundary),
@@ -597,7 +579,6 @@ pub(super) fn stream_rows<'a, T: FetchTable + ?Sized, R: Regions + ?Sized>(
     let mut n = 0usize;
     let mut first = 0usize;
     let mut steps = 0u64;
-    let mut pending_self_jump: Option<u64> = None;
     let stop = |m: &MachineJ, unsat: Unsat, cycle: usize| {
         // The instruction of the refused cycle: a guest row starts its own.
         let pc_f = if m.pc_f & 1 == 0 { m.pc_f } else { m.instruction_pc_f() };
@@ -608,7 +589,7 @@ pub(super) fn stream_rows<'a, T: FetchTable + ?Sized, R: Regions + ?Sized>(
             return Err(Stop { unsat: Unsat::NoHalt { cycles: t }, pc_a: CODE_BASE + m.pc_f, cycle: t });
         }
         at_cycle(n, m, host, trace.as_deref());
-        let c = run_cycle(m, table, regions, host, panic_k, trace.as_deref_mut())
+        let c = run_cycle(m, table, regions, host, trace.as_deref_mut())
             .map_err(|u| stop(m, u, n))?;
         let inst = m.instruction_pc_f();
         sink(c);
@@ -620,27 +601,26 @@ pub(super) fn stream_rows<'a, T: FetchTable + ?Sized, R: Regions + ?Sized>(
         let rows = n - first;
         steps += 1;
         on_boundary(m, &Boundary { pc_f: inst, first, rows, tape_at: host.tape_at });
+        let entry = table.row_at(inst);
+        if entry.flags & (kflag::HALT_OK | kflag::EBREAK) != 0 {
+            if rows != 1 || c.next_pc_f != inst {
+                return Err(Stop { unsat: Unsat::HaltNotOk { pc_a: CODE_BASE + inst }, pc_a: CODE_BASE + inst, cycle: n - 1 });
+            }
+            return Ok(StreamEnd { halt_cycle: n - 1, steps });
+        }
         if c.next_pc_f == inst {
-            if rows > 1 {
-                return Err(Stop { unsat: Unsat::HaltNotOk { pc_a: CODE_BASE + inst }, pc_a: CODE_BASE + inst, cycle: n - 1 });
+            // Only JALR writing its own base can leave on the second execution.
+            let can_leave = entry.flags & kflag::JALR != 0 && entry.wd != 0 && entry.wd == entry.ra1
+                && (c.wv.wrapping_add(entry.imm) & !1) != CODE_BASE + inst;
+            if !can_leave {
+                return Err(stop(m, Unsat::HaltNotOk { pc_a: CODE_BASE + inst }, n - 1));
             }
-            if table.row_at(inst).flags & kflag::HALT_OK != 0 {
-                return Ok(StreamEnd { halt_cycle: n - 1, steps });
-            }
-            // A JALR with rd = rs1 ≠ x0 that lands on itself: the tracer halts if the repetition lands again.
-            if pending_self_jump == Some(inst) {
-                return Err(Stop { unsat: Unsat::HaltNotOk { pc_a: CODE_BASE + inst }, pc_a: CODE_BASE + inst, cycle: n - 1 });
-            }
-            pending_self_jump = Some(inst);
-        } else {
-            pending_self_jump = None;
         }
         first = n;
     }
 }
 
-/// Repeats the halting instruction X (a single `halt_ok` row landing on itself) until the run has `t` cycles (J5.7's
-/// honest trace: X again and again, as Jolt pads with the stall). Every repetition after the first is the same cycle.
+/// Repeats the final success or panic row until the trace has `t` cycles (J5.7).
 pub fn pad<T: FetchTable + ?Sized, R: Regions + ?Sized>(m: &mut MachineJ, table: &T, regions: &R, host: &mut HonestHost, run: &mut RunJ, t: usize) -> Result<(), Stop> {
     let inst = run.cycles[run.halt_cycle].pc_f;
     let from = run.cycles.len();

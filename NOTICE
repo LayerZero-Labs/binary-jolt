@@ -18,7 +18,7 @@ Jolt
 
 ------------------------------------------------------------------------------------------------------------------
 Jolt guest programs (tests/fixtures/jolt-guests)
-  Built from Jolt's examples at commit 44a878f0748ccb176064312794d95440f525a180, the commit of the third-party/jolt
+  Built from Jolt's examples at commit 708e6a0519e372065b0f504e31c85fb7fe5b5bba, the commit of the third-party/jolt
   git submodule (https://github.com/a16z/jolt; the submodule is not part of this repository's tree). Jolt's
   copyright and licence are as above. The ELF files also contain compiled code of the crates and C libraries the
   examples link (Rust's standard library, Jolt's guest SDK, ZeroOS (Apache-2.0), and for some guests musl and
