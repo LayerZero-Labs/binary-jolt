@@ -1117,9 +1117,10 @@ mod tests {
         panic!("the first pass")
     }
 
-    /// The tracer's result comes first, as when it ran before the first pass: its error (here the cycle bound) is
-    /// returned whatever the first pass did, a refusal at the end of what was recorded or a panic; with the tracer's
-    /// success, the first pass's own result or panic.
+    /// The tracer's result comes first, as when it ran before the first pass: its error (here the cycle bound, half
+    /// the guest's instructions, so that the first pass reads chunks before the error) is returned whatever the first
+    /// pass did, a refusal at the end of what was recorded or a panic; with the tracer's success, the first pass's own
+    /// result or panic.
     #[test]
     fn the_tracers_error_comes_before_the_first_pass() {
         let (record, table, fixture) = guest("sha2-ex");
@@ -1127,11 +1128,13 @@ mod tests {
         let regions = |panic| {
             IntervalRegions::from_layout(&record.layout, setup.text, setup.l_range.1, panic)
         };
-        let bound = 1000;
+        let whole = GuestTrace::generate(&record, &fixture, &table, 1 << 24).unwrap();
+        let bound = whole.end.get().unwrap().steps / 2;
+        assert!(bound > 64, "sha2-ex runs {} instructions", 2 * bound);
         let Err(alone) = GuestTrace::generate(&record, &fixture, &table, bound) else {
-            panic!("sha2-ex runs more than {bound} instructions");
+            panic!("the cycle bound stops the tracer");
         };
-        let beside = GuestTrace::empty();
+        let beside = GuestTrace::in_chunks(4, 16);
         let refused = beside.record_beside(&record, &fixture, &table, bound, |reader| {
             honest::run_checkpointed(&setup, &table, regions, &fixture, Some(reader))
                 .map(|(f, _)| f)
@@ -1141,7 +1144,7 @@ mod tests {
             Err(alone.clone()),
             "after a refusal of the first pass"
         );
-        let beside = GuestTrace::empty();
+        let beside = GuestTrace::in_chunks(4, 16);
         let panicked = beside.record_beside(&record, &fixture, &table, bound, first_pass_panics);
         assert_eq!(panicked, Err(alone), "after a panic of the first pass");
 
