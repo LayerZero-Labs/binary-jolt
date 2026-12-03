@@ -6,7 +6,9 @@ use super::CELLS;
 use crate::field::eq::eq_table;
 use crate::field::simd::{Mul, Wide, V};
 use crate::protocol::{zero, K};
-use crate::subprotocols::twist::sparse::{CycleMajor, Extra, LaneAcc, LaneFold, LaneMul, Lanes, Layout, Level, Meta, MultiFold, Segment, Sink, Source, TailRow};
+use crate::subprotocols::twist::sparse::{
+    CycleMajor, Extra, LaneAcc, LaneFold, LaneMul, Lanes, Layout, Level, Meta, MultiFold, Segment, Sink, Source, SplitEq, TailRow,
+};
 use rayon::prelude::*;
 use std::mem::MaybeUninit;
 
@@ -118,6 +120,67 @@ impl<const N: usize> Source for Rows<'_, N> {
         let wcomb = (0..block * 8).map(|i| Lanes::of(|t| w[i / 8] * self.comb[t][i % 8])).collect();
         let weight = w.iter().map(|&x| LaneMul::splat(x)).collect();
         RowsLevel { src: self, block, wcomb, suffix, weight }
+    }
+
+    /// The passes weigh their pairs by split eq weights ([`PairWeights`]): no table of every pair's weight.
+    fn split_eq(&self) -> bool {
+        true
+    }
+}
+
+/// One virtual round's pair weights, lane t the weight of term t's cycle point j: eq(tau_j[i+1..], m) =
+/// lo_j[m mod 2^s] hi_j[m >> s] ([`SplitEq`]).
+struct PairWeights<const N: usize> {
+    s: usize,
+    lo: Vec<LaneMul<N>>,
+    hi: Vec<LaneMul<N>>,
+}
+
+impl<const N: usize> PairWeights<N> {
+    fn new(e: &[SplitEq], point: &[usize; N]) -> Self {
+        let s = e[point[0]].s;
+        assert!(point.iter().all(|&j| e[j].s == s && e[j].lo.len() == e[point[0]].lo.len() && e[j].hi.len() == e[point[0]].hi.len()));
+        let lanes = |f: &dyn Fn(&SplitEq) -> &Vec<K>, n: usize| (0..n).map(|x| LaneMul::of(Lanes::of(|t| f(&e[point[t]])[x]))).collect();
+        let (nl, nh) = (e[point[0]].lo.len(), e[point[0]].hi.len());
+        PairWeights { s, lo: lanes(&|x| &x.lo, nl), hi: lanes(&|x| &x.hi, nh) }
+    }
+}
+
+/// A task's eq-weighted message parts over consecutive pairs: within a block of pairs sharing m >> s, unreduced
+/// sums by the low weights; each block's sums scaled by its high weight when the block ends. Field sums are
+/// exact, so the parts are the per-pair weighted sums'.
+struct WeightedParts<'w, const N: usize> {
+    w: &'w PairWeights<N>,
+    h: usize,
+    block: [LaneAcc<N>; 5],
+    total: [LaneAcc<N>; 5],
+}
+
+impl<'w, const N: usize> WeightedParts<'w, N> {
+    fn new(w: &'w PairWeights<N>, first: usize) -> Self {
+        WeightedParts { w, h: first >> w.s, block: [LaneAcc::zero(); 5], total: [LaneAcc::zero(); 5] }
+    }
+
+    /// Pair m's low weight, closing the block before it when m starts a new one.
+    #[inline(always)]
+    fn weight(&mut self, m: usize) -> &'w LaneMul<N> {
+        if m >> self.w.s != self.h {
+            self.close();
+            self.h = m >> self.w.s;
+        }
+        &self.w.lo[m & ((1 << self.w.s) - 1)]
+    }
+
+    fn close(&mut self) {
+        for x in 0..5 {
+            self.total[x].madd(&self.w.hi[self.h], self.block[x].reduced());
+        }
+        self.block = [LaneAcc::zero(); 5];
+    }
+
+    fn finish(mut self) -> Parts<N> {
+        self.close();
+        self.total.map(LaneAcc::reduced)
     }
 }
 
@@ -314,7 +377,7 @@ impl<const N: usize> RowsLevel<'_, N> {
     /// The tail's pairs of rows of this level (pairs from the first one holding only tail cycles):
     /// each is two equal rows, so it adds its eq weight times (X, X, 0) per term, X = sum over the
     /// tail's cells of ra Val (q(1) left zero without `s1`).
-    fn tail_message(&self, e: &[Vec<K>], s1: bool) -> Vec<[K; 3]> {
+    fn tail_message(&self, e: &[SplitEq], s1: bool) -> Vec<[K; 3]> {
         let tr = self.src.trace;
         let (live, pairs) = (tr.tail.div_ceil(2 * self.block), tr.len() / (2 * self.block));
         if live >= pairs {
@@ -324,7 +387,9 @@ impl<const N: usize> RowsLevel<'_, N> {
         (0..N)
             .map(|t| {
                 let x = cells.iter().fold(zero(), |acc, (_, _, ra, val)| acc + ra[t] * val[t]);
-                let v = crate::subprotocols::sumcheck::tail::hole_mass(&e[self.src.point[t]], live..pairs) * x;
+                let ej = &e[self.src.point[t]];
+                assert_eq!(ej.len(), pairs);
+                let v = ej.suffix_mass(live) * x;
                 [v, if s1 { v } else { zero() }, zero()]
             })
             .collect()
@@ -431,18 +496,24 @@ impl<const N: usize> Level for RowsLevel<'_, N> {
             .collect()
     }
 
+    /// The register rows split their eq weights (`Rows::split_eq`): `run_rounds` calls `message_split`.
+    fn message(&self, _terms: &[(usize, usize, usize)], _e: &[Vec<K>], _s1: bool) -> Vec<[K; 3]> {
+        unreachable!("the register rows take split eq weights")
+    }
+
     /// The pair messages directly from the trace ([`Self::pair_sums`]), equal, value for value, to
     /// the stored rows'.
     ///
     /// Padding-aware: the passes read the pairs up to the tail's and add the tail's pairs in closed
     /// form (`tail_message`).
-    fn message(&self, terms: &[(usize, usize, usize)], e: &[Vec<K>], s1: bool) -> Vec<[K; 3]> {
+    fn message_split(&self, terms: &[(usize, usize, usize)], e: &[SplitEq], s1: bool) -> Vec<[K; 3]> {
         assert!(layout_points::<N>(terms) == Some(self.src.point), "register layout");
+        let w = PairWeights::new(e, &self.src.point);
         let mut q = match (self.block, s1) {
-            (1, true) => self.message_cycles::<true>(e),
-            (1, false) => self.message_cycles::<false>(e),
-            (_, true) => self.message_pairs::<true>(e),
-            (_, false) => self.message_pairs::<false>(e),
+            (1, true) => self.message_cycles::<true>(&w),
+            (1, false) => self.message_cycles::<false>(&w),
+            (_, true) => self.message_pairs::<true>(&w),
+            (_, false) => self.message_pairs::<false>(&w),
         };
         for (a, b) in q.iter_mut().zip(self.tail_message(e, s1)) {
             for x in 0..3 {
@@ -470,12 +541,6 @@ fn sum_parts<const N: usize>(parts: impl IntoIterator<Item = Parts<N>>, xw: &[K;
 }
 
 impl<const N: usize> RowsLevel<'_, N> {
-    /// Lane t: e[j_t][m], term t's eq weight of pair m.
-    #[inline(always)]
-    fn weights(&self, e: &[Vec<K>], m: usize) -> LaneMul<N> {
-        LaneMul::of(Lanes::of(|t| e[self.src.point[t]][m]))
-    }
-
     /// The first round's message (level 0, one cycle per row) in closed form. With w_t(p) the
     /// weight of port p in term t's address slot (comb[t][1 << p]) and F_t the fold of its value
     /// slot, a cycle's cells contribute sum_p w_t(p) F_t(prev_p) (ports on one cell share its
@@ -485,7 +550,7 @@ impl<const N: usize> RowsLevel<'_, N> {
     /// value (v_e + v_o = F_t(inc(2m))), with ra_e + ra_o = comb[t][ports on it at 2m] +
     /// comb[t][ports on it at 2m + 1]. Equal to the general pair messages, value for value. Ports on cells whose
     /// value is always zero add nothing.
-    fn message_cycles<const S1: bool>(&self, e: &[Vec<K>]) -> Vec<[K; 3]> {
+    fn message_cycles<const S1: bool>(&self, pw_eq: &PairWeights<N>) -> Vec<[K; 3]> {
         let (tr, lf, comb) = (self.src.trace, &self.src.lf, &self.src.comb_lanes);
         let pw: [LaneMul<N>; PORTS] = [1, 2, 4].map(|mask| LaneMul::of(comb[mask]));
         let zero_cells = tr.zero;
@@ -502,33 +567,33 @@ impl<const N: usize> RowsLevel<'_, N> {
         let parts: Vec<Parts<N>> = tasks(tr.tail.div_ceil(2), 2)
             .map(|(lo, hi)| {
                 let mut walk = Walk::at(tr, lf, 2 * lo);
-                // The task's eq-weighted sums stay unreduced (one reduction each at the end).
-                let mut g = [LaneAcc::zero(); 5];
+                let mut parts = WeightedParts::new(pw_eq, lo);
                 for m in lo..hi {
                     let (a0, a1) = (tr.ports(2 * m), tr.ports(2 * m + 1));
-                    let w = self.weights(e, m);
-                    g[0].madd(&w, ports_sum(&walk.folded, &a0));
+                    let w = parts.weight(m);
+                    let g = &mut parts.block;
+                    g[0].madd(w, ports_sum(&walk.folded, &a0));
                     let inc0 = tr.inc[2 * m];
                     if inc0 != 0 {
                         let c = a0[WRITE];
                         let f = lf.fold(inc0);
-                        g[2].madd(&w, LaneMul::of(comb[mask_of(&a0, c)].add(comb[mask_of(&a1, c)])).mul(f));
-                        g[3].madd(&w, f);
+                        g[2].madd(w, LaneMul::of(comb[mask_of(&a0, c)].add(comb[mask_of(&a1, c)])).mul(f));
+                        g[3].madd(w, f);
                         walk.write(c, inc0, f);
                     }
                     if S1 {
-                        g[1].madd(&w, ports_sum(&walk.folded, &a1));
+                        g[1].madd(w, ports_sum(&walk.folded, &a1));
                     }
                     let inc1 = tr.inc[2 * m + 1];
                     if inc1 != 0 {
                         let f = lf.fold(inc1);
                         if S1 {
-                            g[4].madd(&w, f);
+                            g[4].madd(w, f);
                         }
                         walk.write(a1[WRITE], inc1, f);
                     }
                 }
-                g.map(LaneAcc::reduced)
+                parts.finish()
             })
             .collect();
         sum_parts(parts, &self.src.xw)
@@ -537,31 +602,32 @@ impl<const N: usize> RowsLevel<'_, N> {
     /// The pair messages of the levels of two or more cycles per row ([`Self::pair_sums`]); level 0 is
     /// [`Self::message_cycles`]. The last virtual round's pass records its pairs' cell counts (the first stored
     /// level's row counts).
-    fn message_pairs<const S1: bool>(&self, e: &[Vec<K>]) -> Vec<[K; 3]> {
+    fn message_pairs<const S1: bool>(&self, pw_eq: &PairWeights<N>) -> Vec<[K; 3]> {
         let (b, tr, lf) = (self.block, self.src.trace, &self.src.lf);
         let record = 2 * b == 1 << self.src.stored;
         let parts: Vec<(Parts<N>, Vec<u32>)> = tasks(tr.tail.div_ceil(2 * b), 2 * b)
             .map(|(lo, hi)| {
                 let mut walk = Walk::at(tr, lf, 2 * lo * b);
-                let mut g = [LaneAcc::zero(); 5];
+                let mut parts = WeightedParts::new(pw_eq, lo);
                 let mut counts = Vec::with_capacity(if record { hi - lo } else { 0 });
                 for m in lo..hi {
                     let (s, xs, cells) = self.pair_sums::<S1>(&mut walk, m);
                     if record {
                         counts.push(cells as u32);
                     }
-                    let w = self.weights(e, m);
+                    let w = parts.weight(m);
+                    let g = &mut parts.block;
                     for x in 0..3 {
                         if x != 1 || S1 {
-                            g[x].madd(&w, s[x]);
+                            g[x].madd(w, s[x]);
                         }
                     }
-                    g[3].madd(&w, xs[0]);
+                    g[3].madd(w, xs[0]);
                     if S1 {
-                        g[4].madd(&w, xs[1]);
+                        g[4].madd(w, xs[1]);
                     }
                 }
-                (g.map(LaneAcc::reduced), counts)
+                (parts.finish(), counts)
             })
             .collect();
         let (sums, counts): (Vec<Parts<N>>, Vec<Vec<u32>>) = parts.into_iter().unzip();

@@ -118,6 +118,47 @@ pub(crate) trait Source: Sync {
     where
         Self: 's;
     fn level(&self, r: &[K]) -> Self::Level<'_>;
+    /// Whether the virtual rounds take their eq weights split ([`Level::message_split`]): the full tables then
+    /// start at the first stored round.
+    fn split_eq(&self) -> bool {
+        false
+    }
+}
+
+/// eq(t, m) for every m < 2^len(t), as lo[m mod 2^s] hi[m >> s] from two tables of about 2^(len(t)/2) entries
+/// (bit i of m against t_i). Field products are exact, so every weight is the full table's.
+pub(crate) struct SplitEq {
+    pub s: usize,
+    pub lo: Vec<K>,
+    pub hi: Vec<K>,
+}
+
+impl SplitEq {
+    pub fn new(t: &[K]) -> Self {
+        let s = t.len() / 2;
+        SplitEq { s, lo: crate::field::eq::eq_table(&t[..s]), hi: crate::field::eq::eq_table(&t[s..]) }
+    }
+
+    /// The number of weights, 2^len(t).
+    pub fn len(&self) -> usize {
+        self.lo.len() * self.hi.len()
+    }
+
+    /// The full table.
+    pub fn table(&self) -> Vec<K> {
+        (0..self.len()).into_par_iter().map(|m| self.lo[m & (self.lo.len() - 1)] * self.hi[m >> self.s]).collect()
+    }
+
+    /// sum_{m >= a} eq(t, m): the low weights sum to 1, so it is hi[a_hi] sum_{l >= a_lo} lo[l] plus the high
+    /// weights above a_hi.
+    pub fn suffix_mass(&self, a: usize) -> K {
+        let (h, l) = (a >> self.s, a & (self.lo.len() - 1));
+        if h >= self.hi.len() {
+            return zero();
+        }
+        let sum = |x: &[K]| x.iter().fold(zero(), |acc, &y| acc + y);
+        self.hi[h] * sum(&self.lo[l..]) + sum(&self.hi[h + 1..])
+    }
 }
 
 /// The rows of one level: row `row` has `count(row)` entries, pushed in column order by `row`.
@@ -127,6 +168,11 @@ pub(crate) trait Level: Sync {
     /// The round message over this level's row pairs, as `Rounds::message` computes it from
     /// stored rows (with `s1` false the q(1) values may be left zero).
     fn message(&self, terms: &[(usize, usize, usize)], e: &[Vec<K>], s1: bool) -> Vec<[K; 3]>;
+    /// `message` with the weights split ([`Source::split_eq`]); by default from the full tables.
+    fn message_split(&self, terms: &[(usize, usize, usize)], e: &[SplitEq], s1: bool) -> Vec<[K; 3]> {
+        let full: Vec<Vec<K>> = e.iter().map(SplitEq::table).collect();
+        self.message(terms, &full, s1)
+    }
     /// The stored matrix of this level (`rows` rows of `stride` slots).
     fn materialize(&self, rows: usize, stride: usize) -> CycleMajor {
         self.materialize_then(rows, stride, |_, _| ()).0
@@ -220,8 +266,10 @@ fn run_rounds<P: crate::protocol::ProverTr + ?Sized, L: Source>(
     let virt = virtual_rounds.min(n);
     let mut m: Option<CycleMajor> = None;
     assert!(virt >= 1 && stride == lay.stride() && n >= 1 && tau.iter().all(|t| t.len() == n) && scale.len() == lay.terms.len());
-    // e[j][m] = eq(tau_j[i+1..], m) over the unbound variables above the current one.
-    let mut e: Vec<Vec<K>> = tau.iter().map(|t| crate::field::eq::eq_table_par(&t[1..])).collect();
+    // e[j][m] = eq(tau_j[i+1..], m) over the unbound variables above the current one, from round `full` on (the
+    // first stored round for a source that splits the virtual rounds' weights, empty before).
+    let full = if src.split_eq() { virt } else { 0 };
+    let mut e: Vec<Vec<K>> = if full == 0 { tau.iter().map(|t| crate::field::eq::eq_table_par(&t[1..])).collect() } else { vec![Vec::new(); tau.len()] };
     let mut pi = vec![one(); tau.len()];
     let mut point = Vec::with_capacity(n);
     let trace = std::env::var_os("MAGNETAR_TWIST_TRACE").is_some();
@@ -241,7 +289,10 @@ fn run_rounds<P: crate::protocol::ProverTr + ?Sized, L: Source>(
         // kernels skip it; without them (or when pi_j tau_j,i = 0) they compute it.
         let inv: Option<Vec<K>> = claims.as_ref().and_then(|_| pi.iter().zip(tau).map(|(&p, t)| (p * t[i]).inverse()).collect());
         let s1 = inv.is_none();
-        let (mut q, counts) = if i < virt {
+        let (mut q, counts) = if i < full {
+            let split: Vec<SplitEq> = tau.iter().map(|t| SplitEq::new(&t[i + 1..])).collect();
+            (src.level(&point).message_split(&lay.terms, &split, s1), None)
+        } else if i < virt {
             (src.level(&point).message(&lay.terms, &e, s1), None)
         } else if let Some((q, counts)) = pending.take() {
             (q, Some(counts))
@@ -321,7 +372,9 @@ fn run_rounds<P: crate::protocol::ProverTr + ?Sized, L: Source>(
         if let Some(pr) = prods.as_deref_mut() {
             pr.bind(r);
         }
-        if i + 1 < n {
+        if i + 1 == full && i + 1 < n {
+            e = tau.iter().map(|t| crate::field::eq::eq_table_par(&t[i + 2..])).collect();
+        } else if i + 1 > full && i + 1 < n {
             #[cfg(not(zmm))]
             for ej in e.iter_mut() {
                 let next = crate::runtime::pool::collect(ej.len() / 2, |j| ej[2 * j] + ej[2 * j + 1]);
