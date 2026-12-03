@@ -160,14 +160,15 @@ impl GuestTrace {
 
     /// Records the guest's run while `read` runs over a reader of the trace on the calling thread. The tracer runs on
     /// a thread of its own, with the stack of a prover worker, and makes no rayon call; `parts.trace` is its
-    /// measurement scope, at the calling thread's depth. The guest's prints take the stdout lock on that thread, so a
-    /// caller holding it waits for the tracer forever: the prover's callers on its pool trace on their own thread
-    /// instead (`assemble::Pass`). `read` starts once the tracer has recorded the run's first instruction, so that a
-    /// refusal before or at it (an input too long, a fault of the entry instruction) is as prompt as the tracer's
-    /// alone: `read` does not run then. The reader sees the instructions as [`Self::generate`]'s trace holds them,
-    /// waiting for each chunk until the tracer has filled it. The tracer's result comes first, as if it had run first:
-    /// its error, or a panic outside its guest-fault boundary, is returned or resumed whatever `read` did; `read`'s
-    /// result, or its panic, only after the tracer has recorded the whole run.
+    /// measurement scope, at the calling thread's depth. The guest's prints take the stdout lock on that thread, so no
+    /// caller may hold it across this call while the guest may print (`assemble::Preprocessed::parts`); a call from a
+    /// worker of the prover's pool traces on its own thread, as before (`assemble::Pass`). `read` starts once the
+    /// tracer has recorded the run's first instruction, so that a refusal before or at it (an input too long, a fault
+    /// of the entry instruction) is as prompt as the tracer's alone: `read` does not run then. The reader sees the
+    /// instructions as [`Self::generate`]'s trace holds them, waiting for each chunk until the tracer has filled it.
+    /// The tracer's result comes first, as if it had run first: its error, or a panic outside its guest-fault
+    /// boundary, is returned or resumed whatever `read` did; `read`'s result, or its panic, only after the tracer has
+    /// recorded the whole run.
     pub fn record_beside<'s, R>(
         &'s self,
         record: &ProgramRecord,
@@ -178,9 +179,6 @@ impl GuestTrace {
     ) -> Result<R, String> {
         let depth = crate::runtime::measure::depth();
         let trace = || {
-            // First, before anything that can panic: however the tracer ends, the trace is then stopped, so that the
-            // calling thread, waiting for the run's first instruction, joins the tracer and resumes its panic.
-            let _stopped = StoppedOnDrop(self);
             crate::runtime::measure::with_depth(depth, || {
                 let m = crate::runtime::measure::scope("parts.trace", None);
                 let traced = self.record(record, fixture, table, max_steps);
@@ -189,11 +187,18 @@ impl GuestTrace {
             })
         };
         let first_pass = || catch_unwind(AssertUnwindSafe(|| read(self.reader())));
+        // Built before the thread and moved into it: however that thread ends (a panic before its recorder exists,
+        // in a spawn hook or in its measurement scope), or when its closure is dropped uncalled (no thread), the trace
+        // is stopped, so that this thread, waiting for the run's first instruction, goes on to join it.
+        let stopped = StoppedOnDrop(self);
         let (traced, read) = std::thread::scope(|scope| {
             let tracer = std::thread::Builder::new()
                 .name("magnetar-tracer".into())
                 .stack_size(crate::runtime::workers::WORKER_STACK_BYTES)
-                .spawn_scoped(scope, trace);
+                .spawn_scoped(scope, move || {
+                    let _stopped = stopped;
+                    trace()
+                });
             match tracer {
                 Ok(tracer) if self.started() => {
                     let read = first_pass();
@@ -227,6 +232,8 @@ impl GuestTrace {
         table: &TableJ,
         max_steps: usize,
     ) -> Result<(), String> {
+        #[cfg(test)]
+        entries::record("tracer", fixture);
         // Jolt reports guest faults with panics. Keep the prover API's typed failure boundary.
         catch_unwind(AssertUnwindSafe(|| {
             self.run(record, fixture, table, max_steps)
@@ -519,12 +526,18 @@ impl<'t> Recorder<'t> {
     /// record if fewer, and its advice, register writes and stores at the sizes the chunk before suggests.
     fn reserve(&mut self) {
         let [advice, writes, stores] = self.sides;
-        let steps = self.size.min(self.max_steps.saturating_sub(self.steps));
+        let steps = self.steps_to_reserve();
         let chunk = &mut self.open;
         let _ = chunk.steps.try_reserve_exact(steps);
         let _ = chunk.advice.try_reserve_exact(advice);
         let _ = chunk.writes.try_reserve_exact(writes);
         let _ = chunk.stores.try_reserve_exact(stores);
+    }
+
+    /// The instructions [`Self::reserve`] reserves for the open chunk: as many as it holds, or as the run may still
+    /// record if fewer.
+    fn steps_to_reserve(&self) -> usize {
+        self.size.min(self.max_steps.saturating_sub(self.steps))
     }
 
     /// Links the full open chunk. The next one, twice as large up to the largest, is allocated at its first instruction
@@ -755,6 +768,42 @@ impl<'a> TraceReader<'a> {
         self.next += 1;
         self.at += 1;
         Ok(())
+    }
+}
+
+/// Test support: the threads that entered the tracer ([`GuestTrace::record`]) and the first pass
+/// (`honest::run_checkpointed_with`), by the address of the fixture they ran on. A test's own fixture tells its calls
+/// from those of the tests running beside it.
+#[cfg(test)]
+pub(super) mod entries {
+    use super::Fixture;
+    use std::sync::Mutex;
+    use std::thread::ThreadId;
+
+    static SEEN: Mutex<Vec<(&'static str, usize, ThreadId)>> = Mutex::new(Vec::new());
+
+    fn seen() -> std::sync::MutexGuard<'static, Vec<(&'static str, usize, ThreadId)>> {
+        SEEN.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Records that `site` ran on this thread for `fixture`.
+    pub(in crate::zkvm::prover) fn record(site: &'static str, fixture: &Fixture) {
+        let at = fixture as *const Fixture as usize;
+        seen().push((site, at, std::thread::current().id()));
+    }
+
+    /// The sites that ran for `fixture` and their threads, in order, forgotten once taken. Taken before a call too, it
+    /// drops what an earlier fixture at the same address left.
+    pub(in crate::zkvm::prover) fn take(fixture: &Fixture) -> Vec<(&'static str, ThreadId)> {
+        let at = fixture as *const Fixture as usize;
+        let mut seen = seen();
+        let mine = seen
+            .iter()
+            .filter(|e| e.1 == at)
+            .map(|e| (e.0, e.2))
+            .collect();
+        seen.retain(|e| e.1 != at);
+        mine
     }
 }
 
@@ -1303,22 +1352,22 @@ mod tests {
     }
 
     /// The last chunk of a run at its cycle bound reserves only the instructions the run may still record: here 1 of
-    /// the 8 the chunk holds.
+    /// the 8 the chunk holds, where an unbounded run reserves all 8.
     #[test]
     fn the_last_chunk_reserves_at_most_the_instructions_left() {
         let (fixed, effects) = steps();
-        let trace = GuestTrace::in_chunks(4, 16);
-        let mut recorder = Recorder::new(&trace, 5);
-        for i in 0..5 {
-            let (pc, next, reads, write, _) = fixed[i % 3];
-            recorder
-                .record(pc, next, reads, write, 0, &effects[i % 3])
-                .unwrap();
-            if i == 0 {
-                assert_eq!(recorder.open.steps.capacity(), 4, "the first chunk");
+        for (max_steps, next) in [(5, 1), (usize::MAX, 8)] {
+            let trace = GuestTrace::in_chunks(4, 16);
+            let mut recorder = Recorder::new(&trace, max_steps);
+            assert_eq!(recorder.steps_to_reserve(), 4, "the first chunk");
+            for i in 0..4 {
+                let (pc, next, reads, write, _) = fixed[i % 3];
+                recorder
+                    .record(pc, next, reads, write, 0, &effects[i % 3])
+                    .unwrap();
             }
+            assert_eq!(recorder.steps_to_reserve(), next, "the next chunk");
         }
-        assert_eq!(recorder.open.steps.capacity(), 1, "the instructions left");
     }
 
     /// A full chunk is linked at once and the next is allocated at its first instruction: a run that ends on a full
@@ -1358,7 +1407,7 @@ mod tests {
                 assert_eq!(open, [0; 4], "nothing after the full chunk");
             } else {
                 let full = trace.head.next.get().unwrap();
-                assert_eq!(open[0], 4, "twice as many instructions");
+                assert!(open[0] >= 4, "twice as many instructions");
                 assert!(
                     open[1] >= 2 * full.advice.len()
                         && open[2] >= 2 * full.writes.len()

@@ -443,6 +443,8 @@ pub(super) fn run_checkpointed_with<'a, T: FetchTable + ?Sized, R: Regions>(
     kept: usize,
     budget: usize,
 ) -> Result<(RunFacts, Replay<'a, R>), Refusal> {
+    #[cfg(test)]
+    super::guest_trace::entries::record("first pass", fixture);
     assert!(
         every.is_power_of_two() && every >= 64 && kept >= 2,
         "checkpoints at multiples of whole chunks"
