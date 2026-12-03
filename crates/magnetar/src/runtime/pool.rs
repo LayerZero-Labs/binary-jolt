@@ -852,9 +852,10 @@ impl<R> Drop for PooledRows<R> {
 }
 
 /// Free a large value on a helper thread: releasing hundreds of MB of pages takes milliseconds
-/// on the calling thread.
+/// on the calling thread. When the OS refuses the thread (a process at its thread limit), the
+/// value is freed here: a refused spawn drops its closure, and the value with it, on this thread.
 pub fn drop_in_background<T: Send + 'static>(x: T) {
-    std::thread::spawn(move || drop(x));
+    let _ = std::thread::Builder::new().spawn(move || drop(x));
 }
 
 #[cfg(test)]

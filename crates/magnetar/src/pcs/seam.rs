@@ -233,19 +233,17 @@ pub fn prove_slots<'a, B: Pcs>(
         .map(|(((claim, commitment), (absorbed, data)), carriers)| ProverOpening { claim, commitment, data, carriers, absorbed })
         .collect();
     // From the prover's pool (the prover's entry points install there) the openings run on the per-core pool, as the
-    // memory-bound frontend stages do (`crate::runtime::workers::install_on_cores`). From any other thread (the
-    // backends' tests, whose hooks are that thread's) they run on it. The backends mark each slot's opening
-    // (`crate::runtime::measure::open_slot`, a scope of the thread they run on, at this thread's depth); the last one
-    // ends on the same thread.
-    let depth = crate::runtime::measure::depth();
+    // memory-bound frontend stages do, at this thread's measurement depth (`crate::runtime::workers::install_on_cores`).
+    // From any other thread, and in test builds from every thread, they run on this one: the backends' and the
+    // channel's test hooks (the lying prover, the moved query positions, the NARG region log, the hint counters) are
+    // thread-locals that a test sets and reads on the thread that calls the seam. The backends mark each slot's opening
+    // (`crate::runtime::measure::open_slot`, a scope of the thread they run on); the last one ends on the same thread.
     let open = || {
-        crate::runtime::measure::with_depth(depth, || {
-            B::open(key, &mut ch, batch)?;
-            crate::runtime::measure::openings_done(Some(ch.narg().len()));
-            Ok::<_, Error>(())
-        })
+        B::open(key, &mut ch, batch)?;
+        crate::runtime::measure::openings_done(Some(ch.narg().len()));
+        Ok::<_, Error>(())
     };
-    if crate::runtime::workers::pool().current_thread_index().is_some() {
+    if cfg!(not(test)) && crate::runtime::workers::pool().current_thread_index().is_some() {
         crate::runtime::workers::install_on_cores(open)?;
     } else {
         open()?;
