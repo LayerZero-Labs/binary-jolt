@@ -5,6 +5,7 @@ use super::*;
 
 /// One tree's state inside a layer.
 pub(super) struct TreeLayer {
+    /// Per-cycle addresses; empty once the pair indices hold all a batch of small alphabets needs.
     pub(super) addr: Vec<u32>,
     /// Small alphabets: the address pairs of the cycle pairs (see [`Pairs`]).
     pub(super) pairs: Option<Pairs>,
@@ -19,10 +20,7 @@ impl TreeLayer {
     /// Pair index of cycle pair j (small alphabets).
     #[inline]
     pub(super) fn pair(&self, j: usize) -> usize {
-        match self.pairs.as_ref().expect("small alphabet") {
-            Pairs::All { d } => (self.addr[2 * j] | self.addr[2 * j + 1] << d) as usize,
-            Pairs::Numbered { id, .. } => id[j] as usize,
-        }
+        self.pairs.as_ref().expect("small alphabet").ids()[j] as usize
     }
 
     /// Small alphabet: pair histograms and two streamed u rounds.
@@ -32,22 +30,57 @@ impl TreeLayer {
 }
 
 /// The u-round tables of a layer as a `ProductBatch` (degree 3) from `fill`. On x86-64 (memory
-/// bandwidth bound) with m >= 2 the first round runs here on the transcript, its challenge
-/// appended to `r_pre`, and the tables are stored only bound to it (`produce_bound`: the fills
-/// are lookups, cheaper than writing and rereading the full tables); elsewhere `produce`.
+/// bandwidth bound) with m >= 2 the first rounds ([`stored_depth`] of them) run here on the
+/// transcript, their challenges appended to `r_pre`, and the tables are stored only bound to them
+/// (`produce_bound`: the fills are lookups, cheaper than writing and rereading the full tables);
+/// elsewhere `produce`.
 /// Padding-aware: the positions `tail` hold the planes' tail row (their tables are not stored, and
 /// a tail always takes the bound path, which proves the same bytes).
 #[allow(clippy::too_many_arguments)]
-fn produce_rows<P: ProverTr, F>(tr: &mut P, r_pre: &mut Vec<K>, width: usize, m: usize, insts: Vec<crate::subprotocols::sumcheck::ProductInst>, round: usize, bufs: (Vec<u128>, Vec<u128>), fill: F, tail: std::ops::Range<usize>) -> Result<crate::subprotocols::sumcheck::ProductBatch>
+fn produce_rows<P: ProverTr, F>(tr: &mut P, r_pre: &mut Vec<K>, width: usize, m: usize, insts: Vec<crate::subprotocols::sumcheck::ProductInst>, round: usize, bufs: (Vec<u128>, Vec<u128>), fill: F, tail: std::ops::Range<usize>, kind: Tables) -> Result<crate::subprotocols::sumcheck::ProductBatch>
 where
     F: Fn(usize, &mut [u128]) + Sync,
 {
     if m >= 2 && (cfg!(target_arch = "x86_64") || !tail.is_empty()) {
-        let (b, r) = crate::subprotocols::sumcheck::ProductBatch::produce_bound(width, m, insts, round, bufs, fill, tr, G_ROUND, tail, 1)?;
+        let depth = stored_depth(m, kind);
+        let (b, r) = crate::subprotocols::sumcheck::ProductBatch::produce_bound(width, m, insts, round, bufs, fill, tr, G_ROUND, tail, depth)?;
         r_pre.extend(r);
         return Ok(b);
     }
     Ok(crate::subprotocols::sumcheck::ProductBatch::produce(width, m, insts, round, bufs, fill, tail))
+}
+
+/// Which tables [`stored_depth`] is for.
+#[derive(Clone, Copy)]
+pub(super) enum Tables {
+    /// A layer's u-round tables from pair lookups (small alphabets).
+    Small,
+    /// A layer's u-round tables from children-value lookups on the addresses.
+    Wide,
+    /// The merge's RA table.
+    Merge,
+    /// The layers of a weighted tree ([`prove_weighted`](super::prove_weighted), Trees M).
+    Weighted,
+}
+
+/// The bound challenges before tables over 2^m positions are stored (`produce_bound`'s depth, clamped to 1 ..= m - 1).
+/// Every extra challenge is one more pass of lookups over the cycles and halves the stored tables, which every later
+/// round reads and folds: the passes are memory bound, so the depth trades table traffic for lookups. Pair lookups
+/// (small alphabets: 2-byte pair indices into tables that fit the caches) are the cheapest and go to 3; the children
+/// values of wide alphabets and the merge's RA values, at 2. A weighted tree's layers stay at 1: there the extra
+/// lookup pass measured slower than the traffic it saves. MAGNETAR_TREE_DEPTH overrides it for experiments (one
+/// depth, or "small,wide,merge,weighted"). The proof bytes do not depend on it.
+pub(super) fn stored_depth(m: usize, kind: Tables) -> usize {
+    static ENV: std::sync::OnceLock<Option<[usize; 4]>> = std::sync::OnceLock::new();
+    let knob = *ENV.get_or_init(|| {
+        let v: Vec<usize> = std::env::var("MAGNETAR_TREE_DEPTH").ok()?.split(',').map(|x| x.trim().parse().ok()).collect::<Option<_>>()?;
+        match v[..] {
+            [d] => Some([d; 4]),
+            [s, w, g, t] => Some([s, w, g, t]),
+            _ => None,
+        }
+    });
+    knob.unwrap_or([3, 2, 2, 1])[kind as usize].clamp(1, m - 1)
 }
 
 /// Prove the layers in lockstep, sending each shared leaf value once.
@@ -64,7 +97,7 @@ pub(super) fn prove_with_leaves<P: ProverTr>(tr: &mut P, planes: &Planes, map: &
     // their (r0, r1)-bound tables).
     let tail = planes.tail_chunks();
     let tails = Tails { pairs: 32 * tail.start..32 * tail.end, quads: 16 * tail.start..16 * tail.end };
-    let mut trees = tree_layers(planes, claims, addrs);
+    let mut trees = tree_layers(planes, claims, addrs, root.is_none());
     let grouped = address_groups(&trees, claims, &dds);
     let mut bufs: (Vec<u128>, Vec<u128>) = (Vec::new(), Vec::new());
     let mut out = Vec::new();
@@ -87,7 +120,7 @@ pub(super) fn prove_with_leaves<P: ProverTr>(tr: &mut P, planes: &Planes, map: &
             weighted_root_layer(tr, &mut trees[0], &child_tabs[0], cw[0], w, gamma[0], n)?;
             continue;
         }
-        let layer = Layer { trees, ivars: s_step, n, tails: &tails, cw, child_tabs };
+        let layer = Layer { trees, ivars: s_step, n, tails: &tails, cw, child_tabs, weighted: root.is_some() };
         let (msg, r_pre) = layer.prove(tr, &gamma, &grouped, &mut bufs)?;
         // Children values: left/right at (r'_i, r'_u).
         tr.send(&msg);
@@ -103,8 +136,8 @@ pub(super) fn prove_with_leaves<P: ProverTr>(tr: &mut P, planes: &Planes, map: &
     open_leaves(tr, planes, map, &trees[done.clone()], &claims[done.clone()], &dds[done], shared, &mut out);
     for tl in trees {
         crate::runtime::pool::give(tl.addr);
-        if let Some(Pairs::Numbered { id, .. }) = tl.pairs {
-            crate::runtime::pool::give(id);
+        if let Some(pairs) = tl.pairs {
+            crate::runtime::pool::drop_in_background(pairs.into_ids());
         }
     }
     Ok(out)
@@ -116,8 +149,23 @@ struct Tails {
     quads: std::ops::Range<usize>,
 }
 
-/// Every tree's addresses (gathered unless the caller has them) and, for small alphabets, its address pairs.
-fn tree_layers(planes: &Planes, claims: &[EqAddrClaim], addrs: Option<Vec<Vec<u32>>>) -> Vec<TreeLayer> {
+/// Every tree's addresses (gathered unless the caller has them) and, for small alphabets, its address pairs. When every
+/// tree's alphabet is small and `release` (no general root weight, whose layer reads the addresses), the pair indices
+/// are all the layers read: the addresses are released, or with alphabets of at most RAW_PAIR_BITS bits never
+/// gathered (the pairs come from the planes).
+fn tree_layers(planes: &Planes, claims: &[EqAddrClaim], addrs: Option<Vec<Vec<u32>>>, release: bool) -> Vec<TreeLayer> {
+    if addrs.is_none() && release && claims.iter().all(|c| c.bits.len() <= RAW_PAIR_BITS) {
+        let _sp = crate::runtime::measure::span("tree.pairs");
+        let keys = pair_keys_all(planes, &claims.iter().map(|c| &c.bits[..]).collect::<Vec<_>>());
+        let pairs: Vec<Option<Pairs>> = keys.into_iter().zip(claims).map(|(k, c)| Pairs::from_keys(k, c.bits.len())).collect();
+        if pairs.iter().all(Option::is_some) {
+            return claims
+                .iter()
+                .zip(pairs)
+                .map(|(c, pairs)| TreeLayer { addr: Vec::new(), pairs, rho: c.rho.clone(), d: c.bits.len(), point: c.point.clone(), claim: c.value })
+                .collect();
+        }
+    }
     let sp = crate::runtime::measure::span("tree.addresses");
     let addrs: Vec<Vec<u32>> = addrs.unwrap_or_else(|| addresses_all(planes, &claims.iter().map(|c| &c.bits[..]).collect::<Vec<_>>()));
     let mut trees: Vec<TreeLayer> = claims
@@ -129,6 +177,11 @@ fn tree_layers(planes: &Planes, claims: &[EqAddrClaim], addrs: Option<Vec<Vec<u3
     let _sp = crate::runtime::measure::span("tree.pairs");
     for tl in trees.iter_mut() {
         tl.pairs = Pairs::new(&tl.addr, tl.d);
+    }
+    if release && trees.iter().all(|tl| tl.small()) {
+        for tl in trees.iter_mut() {
+            crate::runtime::pool::give(std::mem::take(&mut tl.addr));
+        }
     }
     trees
 }
@@ -171,6 +224,8 @@ struct Layer<'a> {
     /// Children width of every tree.
     cw: Vec<usize>,
     child_tabs: Vec<Vec<Vec<K>>>,
+    /// The layer belongs to a weighted tree (its tables are [`Tables::Weighted`]).
+    weighted: bool,
 }
 
 impl Layer<'_> {
@@ -343,6 +398,7 @@ impl Layer<'_> {
             let [l, r] = f[tl.pair(i)];
             (K::from_raw(l), K::from_raw(r))
         };
+        let sp = crate::runtime::measure::span("tree.uround1");
         let rests: Vec<&[K]> = insts.iter().map(|i| &i.tau[self.ivars + 2..]).collect();
         let fill = |j0: usize, _: &mut [u128], out: &mut [K]| {
             for (k, row) in out.chunks_exact_mut(2 * nt).enumerate() {
@@ -357,6 +413,7 @@ impl Layer<'_> {
         let q = tail_eq_pass(&rests, 2, 1 << (n - 2), &self.tails.quads, fill);
         let r1 = gruen_round(tr, &mut insts, self.ivars + 1, &q, G_ROUND)?;
         r_pre.push(r1);
+        drop(sp);
         // L(r0, r1) = (1 + r1) L(r0)(2p) + r1 L(r0)(2p + 1): the pair tables scaled by both
         // weights, one lookup in each per position.
         let scaled: Vec<[Vec<[u128; 2]>; 2]> =
@@ -370,7 +427,12 @@ impl Layer<'_> {
                     row[2 * ti + 1] = x[1] ^ y[1];
                 }
             }
-        }, self.tails.quads.clone())
+        }, self.tails.quads.clone(), self.tables(Tables::Small))
+    }
+
+    /// The depth class of this layer's tables: `kind`, or [`Tables::Weighted`] in a weighted tree.
+    fn tables(&self, kind: Tables) -> Tables {
+        if self.weighted { Tables::Weighted } else { kind }
     }
 
     /// The u-round tables bound to r0, stored over cycle pairs: small alphabets from their pair tables (`folded`),
@@ -385,10 +447,12 @@ impl Layer<'_> {
             for (k, row) in rows.chunks_exact_mut(2 * nt).enumerate() {
                 let i = p0 + k;
                 for (ti, tl) in trees.iter().enumerate() {
-                    let (a0, a1) = (tl.addr[2 * i], tl.addr[2 * i + 1]);
                     if small {
                         row[2 * ti..2 * ti + 2].copy_from_slice(&folded[ti][tl.pair(i)]);
-                    } else if a0 == a1 {
+                        continue;
+                    }
+                    let (a0, a1) = (tl.addr[2 * i], tl.addr[2 * i + 1]);
+                    if a0 == a1 {
                         // (1 + r0) V(a) + r0 V(a) = V(a): one unscaled lookup (none at 0).
                         if a0 == 0 {
                             row[2 * ti..2 * ti + 2].copy_from_slice(&at0[ti]);
@@ -405,7 +469,7 @@ impl Layer<'_> {
                     }
                 }
             }
-        }, self.tails.pairs.clone())
+        }, self.tails.pairs.clone(), self.tables(if small { Tables::Small } else { Tables::Wide }))
     }
 }
 
