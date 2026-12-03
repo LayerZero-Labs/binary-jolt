@@ -89,10 +89,13 @@ pub fn prove<P: ProverTr + ?Sized, C: RouterColumns + ?Sized>(
     let ((c_sh, w_sh), (c_ld, w_ld)) = (sh.finals(), ld.finals());
     drop((timer, sh, ld));
     let _timer = crate::runtime::measure::span("router.shift_load.cycle");
-    let eval_sh = factors::<Shift>(&small);
-    let eval_ld = factors::<Load>(&small[PREFIX..]);
-    let weights = [Mul::new(c_sh), Mul::new(lambda * c_ld)];
-    let (rt, values) = cycle_rounds(
+    // Scale the selector lookup tables once. A zero-weight term is skipped in the
+    // cubic but we still fold its unscaled selector for the downstream opening.
+    let weights = [c_sh, lambda * c_ld];
+    let selector_scales = weights.map(|w| if w == zero() { one() } else { w });
+    let eval_sh = factors::<Shift>(&small, selector_scales[0]);
+    let eval_ld = factors::<Load>(&small[PREFIX..], selector_scales[1]);
+    let (rt, mut values) = cycle_rounds(
         tr,
         cycle,
         one(),
@@ -107,9 +110,9 @@ pub fn prove<P: ProverTr + ?Sized, C: RouterColumns + ?Sized>(
         grind_bits(WORD_CYCLE_LOSS),
         3,
         |a, s| {
-            let mut q = [Wide::zero(); 3];
+            let mut q = [V::zero(); 3];
             for (start, wt) in [0, 3].into_iter().zip(&weights) {
-                if a[start].get() == zero() && s[start].get() == zero() {
+                if *wt == zero() || (a[start].get() == zero() && s[start].get() == zero()) {
                     continue;
                 }
                 let vals = coeffs3(
@@ -117,13 +120,16 @@ pub fn prove<P: ProverTr + ?Sized, C: RouterColumns + ?Sized>(
                     &[s[start], s[start + 1], s[start + 2]],
                 );
                 for (out, v) in q.iter_mut().zip(vals) {
-                    out.madd(wt, v);
+                    *out = out.add(v);
                 }
             }
-            q.map(Wide::reduced)
+            q
         },
         shift_tail.start.max(load_tail.start)..(1 << n),
     )?;
+    for (col, scale) in [0, 3].into_iter().zip(selector_scales) {
+        values[col] *= jolt_algebra::Field::inverse(&scale).expect("selector scale is nonzero");
+    }
     tr.send(&values);
     Ok(outputs(cols, &small, rt, values))
 }

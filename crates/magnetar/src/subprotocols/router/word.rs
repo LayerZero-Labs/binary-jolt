@@ -57,9 +57,13 @@ pub(super) fn small_tables<R: WordRouter>(
 }
 
 /// Lookup tables evaluating the three multilinear factors of one row after the small rounds.
-pub(super) fn factors<R: WordRouter>(small: &[K]) -> impl Fn(&R::Row) -> [K; 3] {
+pub(super) fn factors<R: WordRouter>(small: &[K], selector_scale: K) -> impl Fn(&R::Row) -> [K; 3] {
     let (eta, mu, xi) = R::TENSOR.split(small);
-    let (q, w, e) = (subset_sums(&eq_table(eta)), WordFold::at(xi), eq_table(mu));
+    let mut kind = eq_table(eta);
+    for v in &mut kind {
+        *v *= selector_scale;
+    }
+    let (q, w, e) = (subset_sums(&kind), WordFold::at(xi), eq_table(mu));
     move |row| {
         let (kind, middle, word) = R::parts(row);
         [q[kind as usize], w.fold(word), e[middle]]
@@ -86,7 +90,7 @@ pub(super) fn prove<R: WordRouter, P: ProverTr + ?Sized, C: RouterColumns + ?Siz
         r_t,
         scale,
         owned_rows,
-        factors::<R>(&small),
+        factors::<R>(&small, one()),
         |r| R::parts(r).0 != 0,
         scale * w_final,
         grind_bits(WORD_CYCLE_LOSS),

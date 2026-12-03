@@ -32,8 +32,12 @@ distinguishes success from panic. RAM Twist checks the final output, address bou
 In the measurements against PR #59 before the Jolt verifier parity update, the rate-1/4 binary WHIR
 Fibonacci proof at n = 17 shrank from 220,524 to 213,376 bytes.
 The SHA2-chain proof for 1,000 iterations at n = 21 shrank from 274,267 to 266,584 bytes. Both guests
-use the same rounded trace commitment domain as on PR #59. For a layout near a power-of-two boundary,
-removing those five bits per cycle can halve that domain. [Trace slot sizing](specs/binary-jolt/jolt/J10-slots.md)
+use the same rounded trace commitment domain as on PR #59. A generated RV64 guest with 12,288 multiply
+iterations and 192 KiB of untrusted advice crossed a domain boundary at n = 17. Its trace shrank
+from 524,288 to 262,144 committed 128-bit carriers, and its proof from 261,673 to 245,990 bytes.
+On an M4 Max with four Rayon workers, median trace commitment time across eight advice payloads
+fell from 43.6 to 19.1 ms. Total prover time on this guest varied with the BitZ proof-of-work nonce.
+[Trace slot sizing](specs/binary-jolt/jolt/J10-slots.md)
 
 ## Techniques
 
