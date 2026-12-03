@@ -128,16 +128,25 @@ impl TableJ {
     /// The table digest: SHA-256 over u64_le(w_f), then every row in index order as its W vector at w_pc (4 × u64 LE)
     /// and its selectors q_kind, q_ld, q_st (one byte each). Not a transcript input (the full-mode
     /// key binds the image and the start map, J4.2); pinned per external ELF by `tests/j4b1_table.rs`.
+    /// The rows' bytes are laid out in parallel (2^w_f rows of 35 bytes), then hashed in one pass.
     fn compute_digest(&self) -> [u8; 32] {
+        use rayon::prelude::*;
         use sha2::{Digest, Sha256};
+        const ROW: usize = 4 * 8 + 3;
+        const ROWS: usize = 1 << 12;
+        let w_pc = self.w_pc();
+        let mut bytes = vec![0u8; ROW * self.rows.len()];
+        bytes.par_chunks_mut(ROW * ROWS).zip(self.rows.par_chunks(ROWS)).for_each(|(out, rows)| {
+            for (out, r) in out.chunks_exact_mut(ROW).zip(rows) {
+                for (o, x) in out.chunks_exact_mut(8).zip(r.w_bits(w_pc)) {
+                    o.copy_from_slice(&x.to_le_bytes());
+                }
+                out[4 * 8..].copy_from_slice(&[r.q_kind, r.q_ld, r.q_st]);
+            }
+        });
         let mut h = Sha256::new();
         h.update((self.w_f as u64).to_le_bytes());
-        for r in &self.rows {
-            for x in r.w_bits(self.w_pc()) {
-                h.update(x.to_le_bytes());
-            }
-            h.update([r.q_kind, r.q_ld, r.q_st]);
-        }
+        h.update(&bytes);
         h.finalize().into()
     }
 
