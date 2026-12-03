@@ -137,7 +137,7 @@ the **M lane** (J13.1 item 3a), a transcript instance of their own between the f
 1. Statement absorption (J13.1 item 1).
 2. Precommitments, then the trace commitment, each bound as J10.3 requires (J13.1 items 2, 3).
 2a. [M] The fork (J13.1 item 3a): σ_M on the main transcript, which seeds the M lane.
-3. CPU Spartan (5.1; Jolt without `public.output`, J9.1).
+3. CPU Spartan (shared rows and four-row skip below, without `public.output`, J9.1).
 4. Next and boundary (5.2; four next claims with D.pc_hi; A's Jolt boundary, J5.7).
 5. Shift Router (5.3) and load Router (5.4).
 6. [M] M-Spartan (M6), on the M lane.
@@ -197,6 +197,8 @@ b = ⌈log2 L⌉ unless stated; "fresh" = something is absorbed right before the
 
 | Stage | Site | RV64IMAC protocol | Jolt | Loss | b | Run | Part |
 |---|---|---|---|---|---|---|---|
+| CPU Spartan | initial point and mixing coefficient | separate row points, later λ | one draw of n + 6 elements | n + 6 | ⌈log2(n + 6)⌉ | fresh | J13.3 |
+| CPU Spartan | outer rounds | 5 packed row rounds, n cycle rounds, 7 binary row rounds | one four-row skip, 5 shared row rounds, n shared cycle rounds | 8 / 3 / 3 | 3 / 2 / 2 | fresh per round | J13.3 |
 | 5.8 Shout | address rounds | 16 | **w_f** (e.g. 21) | 2 | 1 | fresh, alone | B (J9.4) |
 | Shout tree | product-tree group | D = 16 (12n + 26) | **D_S = 2^⌈log2 w_f⌉** (D = 32: 15n + 40) | 3 per round, 1 per γ/σ | 2 / 0 / 1 | the RV64IMAC protocol's tree runs: σ_l with the next γ (loss 2, gate 1), one more run for D = 32 | B (J9.4) |
 | 5.2 Next | μ | 3 elements | **4** (pc, pc_hi, cause, halt) when w_hi > 0 | 1 | 0 | alone | B (J9.1) |
@@ -243,8 +245,8 @@ main instance's runs are today's minus the M block's, plus σ_M's run and DL-B's
 lane's are the M block's, plus δ_M's run with the row merge. So every census case with an M table (ℓ ≠ 0: 19 of the 35)
 gains 2 sites and 2 runs, or 3 with the row merge, and keeps ΣL; σ_M and δ_M have loss 0, so they add no error and no
 grinding, and a run of loss 0 has no rate (`null` in the data). For example, with the M lane alone point 1 at n = 20
-with the full set has 183 sites and 1385 runs (main 1039, lane 346), and design C at n = 20 with the full set has 231
-sites and 1601 runs (main 1101, lane 500). Every squeeze run has per-query rate at most 2^-128 with the shipped grinding. For a BitZ projection this rate holds
+with the full set has 182 sites and 1379 runs (main 1033, lane 346), and design C at n = 20 with the full set has 230
+sites and 1595 runs (main 1095, lane 500). Every squeeze run has per-query rate at most 2^-128 with the shipped grinding. For a BitZ projection this rate holds
 on every fixed good prime stream. The unconditional bound adds ε_q < 2^-151 once across all projections, slots and
 replays. The worst stays exactly 2^-128 (DL-A's last κ run and
 DL-B's γ run change individually). Without an M table nothing changes. The single-copy interactive error
@@ -260,8 +262,8 @@ formed per instance in the order main, M lane, Trees M lane. Every census case w
 table the main instance loses the trees' runs and register's γ run, and the Trees M lane gains Trees M's first γ run,
 the trees' other runs and δ_TM's run; with one the main instance trades the trees' runs and register's γ run for
 σ_TM's run, and the lane gains all the trees' runs and δ_TM's run. For example, point 1 at n = 20 with the full set has
-185 sites and 1386 runs (main 953, M lane 346, Trees M lane 87), and design C at n = 20 with the full set has 233 sites
-and 1602 runs (main 954, M lane 500, Trees M lane 148). Every squeeze run stays within 2^-128 per query, the worst
+184 sites and 1380 runs (main 947, M lane 346, Trees M lane 87), and design C at n = 20 with the full set has 232 sites
+and 1596 runs (main 948, M lane 500, Trees M lane 148). Every squeeze run stays within 2^-128 per query, the worst
 exactly 2^-128, and the single-copy interactive error is unchanged.
 
 **The pair-free physical addresses.** Without a pair table the census groups DL-B's κ_4, σ_TM and register's γ into one
@@ -324,19 +326,39 @@ claim a γ, α or V_i index multiplies:
 Every γ and α site has loss 1 whatever its element count, so these counts change no rate and no ΣL; they fix the
 transcript's lengths and the census.
 
-**Why every new site meets the target.** Every round site has loss 2 (degree 2) or 3 (degree 3) with 1 or 2 grinding
-bits: rate exactly 2^-128 or 2^-128 · 3/4. Every batching coefficient (α, γ, μ, σ) has loss 1, with 0 bits (σ: 1 bit), alone in its
+**Why every new site meets the target.** The CPU four-row skip has loss 8 and 3 grinding bits. Each other round has loss 2 or 3 and 1 or 2 grinding bits, respectively. These rates are at most 2^-128. Every batching coefficient (α, γ, μ, σ) has loss 1, with 0 bits (σ: 1 bit), alone in its
 run or in a run whose gate covers the run's total (the tree σ-γ runs: loss 2, gate 1, σ's bit; ρ_z-γ: loss n + 1, gate
 ⌈log2(n + 1)⌉; (r_f, r_o)-β: loss v + 7, gate ⌈log2(v + 7)⌉). The point sites (ρ_z, the final-RAM point) are multilinear identity tests with loss equal to their
-coordinate count and ⌈log2⌉ of it in grinding. No new kind of site is added: every row of the table is an existing
+coordinate count and ⌈log2⌉ of it in grinding. The CPU four-row skip has loss 8 and three grind bits. Every row of the table is an existing
 kind of fiat-shamir.md with its existing rule; J13.4's ledger checks each exactly. The lanes' σ_M, δ_M, σ_TM and δ_TM
 test nothing (loss 0, no grinding, no rate): what binds each lane to the main transcript is the fork/join lemma's
 κ_bind (J13.1), not a site.
 
+**CPU Spartan.** Zero-pad both row families to 128 rows. Draw the cycle equality point,
+the five high row coordinates and a field coefficient λ together (loss and coordinate count n + 6).
+The residual is λ(A₂B₂ + C₂) + AₚBₚ + Cₚ. The operands of each family use the same row and cycle point.
+
+Bind four rows in one round. For D = {0,1,2,3} in the binary field's raw polynomial basis, let
+P(X) = X(X+1), H(X) = P(X)/P(2), L(X) = X + 2H(X), and V(X) = P(X)(P(X)+P(2)).
+The pairs (L,H) on D are the four low Boolean row addresses in order. Let F(X) be the residual at
+(L(X),H(X)), summed over the remaining Boolean rows and cycles with their equality weights.
+Every honest constraint vanishes on D. Each operand on this curve has the form a·LH + B(X)
+with deg B ≤ 2. The only term in F above degree six comes from (LH)², so its degree-seven
+coefficient is zero. V is monic of degree four with no cubic coefficient. Thus the honest quotient
+F/V has basis 1, X, X², X⁴. Send its evaluations at 4, 5, 6 and 8. These points are affinely
+independent over GF(2), so the four values determine the quotient uniquely. Grind three bits and
+draw x. The running claim is V(x)·(F/V)(x). A false quotient identity has degree at most eight.
+
+Run five high-row rounds, then n cycle rounds. Each cubic sends the constant and quadratic
+coefficients of its quadratic factor. Recover the linear coefficient from the incoming claim
+and the known equality factor. Grind two bits at each round. Open both families' A, B and C
+values at the shared point through the six-value inner reduction of 5.1. The equality factor
+covers only the high rows and cycles. This schedule removes 20 from the CPU contribution to ΣL.
+
 **ΣL (Jolt).** For a configuration (n, ℓ, ℓ′, ℓ_g, P, w_f, L, n_P, n_T, v, d_U), with n_P and n_T the slots' logical
 sizes, ℓ_g the single table's general-row prefix (J10.2; ℓ_g = ℓ is the full table) and d_U the declared
 untrusted-advice size (none when absent, J7.2), both of which enter only through n_G^{Jolt}, G's J10.2 layout:
-  ΣL(Jolt) = ΣL_RV64IMAC(n, ℓ, ℓ′, P_e) + 2(w_f − 16) + [tree(D_S) − tree(16)] + 2(n_G^{Jolt} − n_G^{RV64IMAC})
+  ΣL(Jolt) = ΣL_RV64IMAC(n, ℓ, ℓ′, P_e) − 20 + 2(w_f − 16) + [tree(D_S) − tree(16)] + 2(n_G^{Jolt} − n_G^{RV64IMAC})
                + 2(L − 20) + [committed]·(1 + 2 n_P) + [m_T ≥ 2]·(1 + 2 n_T) + A_sites,
 with ΣL_RV64IMAC and n_G^{RV64IMAC} the RV64IMAC protocol's (its full table), taken at the effective operation set P_e = P if ℓ ≠ 0
 and P_e = 0 if ℓ = 0 (a run without an M table has the sites of P = 0, J13.2; the RV64IMAC protocol admits ℓ = 0
@@ -346,10 +368,10 @@ Each of ℓ_g and d_U can move n_G, so each is part of the configuration: on the
 ℓ_g = 6 and no U, G uses 32,002,048 bits (n_G = 25); with 2^21 bits of untrusted advice it uses 34,099,200 bits
 (n_G = 26, ΣL + 2); with ℓ_g = ℓ = 14 and no U, 37,224,448 bits (n_G = 26). For
 a run without an M table (ℓ = 0) at (w_f, L, n_P, n_T) = (21, 24, 29, 22) (no U, n_G = n + 8) this is
-**106n + 564** (part B's sites; the RV64IMAC protocol: 103n + 428) and **107n + 573** with A's sites at v = 1; at
-(w_f, L, n_P, n_T) = (21, 28, 29, 26) **106n + 580** and **107n + 589**. At (21, 24, 29, 22), n = 24, without
-an M table: ΣL = 3108 (the RV64IMAC protocol: 2900; 3141 with A's sites), single-copy frontend error 2^-116.40
-(2^-116.38 with A's sites), 2^-114.06 with one Akita opening per slot (trace 2^25, program 2^22, trusted advice raised
+**106n + 544** (part B's sites; the RV64IMAC protocol: 103n + 428) and **107n + 553** with A's sites at v = 1; at
+(w_f, L, n_P, n_T) = (21, 28, 29, 26) **106n + 560** and **107n + 569**. At (21, 24, 29, 22), n = 24, without
+an M table: ΣL = 3088 (the RV64IMAC protocol: 2900; 3121 with A's sites), single-copy frontend error 2^-116.41
+(2^-116.39 with A's sites), 2^-114.06 with one Akita opening per slot (trace 2^25, program 2^22, trusted advice raised
 to 2^18 carriers for the PCS only). With an M table BitZ's κ₀ dominates as in the RV64IMAC protocol (2^-103.75 at
 ℓ = n − 6 for 24 ≤ n ≤ 28, 2^-101.78 at n = 30; RV64IMAC C7). The per-query gate holds for every configuration of J13.4's grid.
 
@@ -466,13 +488,13 @@ claim identifier.
   and every site on main. The comparisons below take the **serial projection**: σ_M, δ_M, σ_TM and δ_TM dropped,
   `transcript` and `message_words` stripped;
 - asserts that **part B's sites** of Jolt at the RV64IMAC protocol's table size (w_f = 15, w_pc = 16, full-program
-  mode, L = 20; the trace slot alone, no U, ℓ′ = 0) with the full table (ℓ_g = ℓ) differ from the RV64IMAC protocol's in exactly two sites (Shout's address
+  mode, L = 20; the trace slot alone, no U, ℓ′ = 0) with the full table (ℓ_g = ℓ) differ from the RV64IMAC protocol's in the CPU outer reduction and two sites (Shout's address
   rounds 16 → 15 and Mosaic's α, one Shout leaf fewer), plus, with an M table, the lanes' four sites, DL-B's first γ and
   register's first γ, which differ in freshness only: ΣL − 2; with a shorter general-row prefix (ℓ_g = 6 < ℓ) also
   in Mosaic's rounds whenever n_G drops (by at most one: one degree-2 round, ΣL − 2 more; −4 in all for the ℓ_g = 6
   census case, n = 17, ℓ = 14), asserted for 9 ≤ n ≤ 32 and every ℓ; with A's mandatory sites (the register Twist's seventh round, ρ_z, the final-RAM
-  point), Jolt at that table is the RV64IMAC protocol's ΣL **+ n + v + 6** with the full table (asserted for 9 ≤ n ≤ 32
-  and v ∈ {1, 4, 12}), so ΣL + n + v + 4 where the shorter prefix drops n_G;
+  point), Jolt at that table is the RV64IMAC protocol's ΣL **+ n + v − 14** with the full table (asserted for 9 ≤ n ≤ 32
+  and v ∈ {1, 4, 12}), so ΣL + n + v − 16 where the shorter prefix drops n_G;
 - asserts, site for site, that outside the changed sites Jolt is the RV64IMAC protocol (stage, role, loss, grinding,
   elements, freshness, field; with an M table DL-B's first γ differing in freshness only, false → true, and register's
   first γ and, with a pair table, Trees M's first γ, true → false), and that every M and BitZ site is the RV64IMAC
@@ -493,9 +515,9 @@ claim identifier.
   ℓ_g only through n_G, the placement is gap-free so G's used length grows with ℓ_g, and the two ends differ by
   320·(2^ℓ − 2^6) < 160·2^n bits against at least 232·2^n bits of CPU components, so every intermediate n_G is an
   end's (asserted per configuration, each intermediate ℓ_g's n_G checked too; at ℓ_g = ℓ the layout is the full
-  table's, asserted): **330,801 configurations (7,497 with A's sites), 591,142,643 squeeze runs, the worst at exactly
+  table's, asserted): **330,801 configurations (7,497 with A's sites), 589,157,837 squeeze runs, the worst at exactly
   2^-128.00** (`ledger-jolt.json` "grid"), and, split at the lanes' labels,
-  **591,297,689 physical addresses, the worst at exactly 2^-128.00**; among them, in the
+  **589,312,883 physical addresses, the worst at exactly 2^-128.00**; among them, in the
   63,873 configurations with an M table and no pair table: κ_4's address at 2^-129.00 and the fork address at 2^-128.00
   (`trees_m_lane` also asserts both in every configuration it builds);
 - asserts the closed forms (J13.3) for every configuration it checks (ΣL and the grinding count unchanged by the

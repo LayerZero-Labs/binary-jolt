@@ -12,7 +12,7 @@ the tested programs. Where this spec and the executor differ, the spec names the
 
 ## J0. Summary
 
-- **Spec version** `magnetar/jolt`, separator `magnetar/jolt/1`. The parameter-set identity includes the fixed EEI identifier 1 and the PCS backend byte.
+- **Spec version** `magnetar/jolt/shared-row-skip4/v1`, separator `magnetar/jolt/1`. The parameter-set identity includes the fixed EEI identifier 1 and the PCS backend byte.
 - **Guest semantics** (J5): Jolt's tracer at the pin, bit-exact at instruction boundaries, on Jolt's memory layout from a
   per-program `MemoryConfig`; every condition under which the tracer panics is unsatisfiable; the statement is read
   from final RAM as Jolt's verifier reads it.
@@ -305,7 +305,7 @@ their J14 ranges are refused before the transcript starts.
 ### J4.1 Parameter-set identity
 
 Tag `magnetar/jolt/parameter-set`; parts, in order:
-1. spec version `magnetar/jolt`;
+1. spec version `magnetar/jolt/shared-row-skip4/v1`;
 2. **Execution environment identifier**, one fixed byte: 1 (J5);
 3. n, L, ℓ, ℓ′, ℓ_g (u64 LE each; ℓ_g the single M table's general-row prefix, J10.2, 0 without an M table), the
    BitZ profile (the RV64IMAC protocol's encoding);
@@ -337,8 +337,8 @@ Tag `magnetar/jolt/parameter-set`; parts, in order:
      manifest is `053d2ecf655c454fc93a104a3f0e316ee48e96ee6b62a6f868d5719e5abcade0` for P = 0 and
      `f170cff9b1093d4d20d768a388a250d4faace5101f34ca1f2a5d0994f225245b` for the full set P = 0x1FFF; the identity of
      (Jolt, n = 24, L = 24, ℓ = 20, ℓ′ = 0, ℓ_g = 6, r₁ = 17 Round1, A mode 1, Akita, that manifest) with placeholder
-     PCS digests 0x44/0x55/0x66 × 32 is `7694a2d565b1e316f5e63c414f572a094029c358ab8dc4ae3c3c360ee2ea10c0`, pinned by
-     the tests of `crates/magnetar/src/zkvm/statement.rs`. The generator's tests check every instance against the
+     PCS digests 0x44/0x55/0x66 × 32 is `4e3b2f375dd7058baab0a6af95a7c6f712da0fbda9f1d8cdb02bdfc12dc48bcf`, pinned by
+     the tests of `crates/binary-jolt/src/zkvm/statement.rs`. The generator's tests check every instance against the
      generator byte for byte, and a generator change changes PD and these values;
 7. the PCS identity of every slot of the layout, in slot order (B, J10: protocol, geometry and setup digests).
 
@@ -454,7 +454,7 @@ commentary on that data and must agree with it; a disagreement is a spec defect 
    links code_base + 2^w_pc, as Jolt does (the generator's `zext(rom["pc4"], 64)`). The PC bits at or
    above w_pc are zero on every cycle (J9.1).
 
-**Spec-version constants** of `magnetar/jolt` (each changes only with the spec version, e.g. when the Jolt pin moves):
+**Spec-version constants** of `magnetar/jolt/shared-row-skip4/v1` (each changes only with the spec version, e.g. when the Jolt pin moves):
 - **MAX_SEQ = 3,310**: the longest sequence a template may place after its entry (J9's P4J.5); the longest template at
   the pin is NTT64_I32_POINTWISE_DOT6 with 3,311 rows (J11.1 T0; next: KECCAK256_ABSORB_PERMUTE 3,204, NTT64 forward
   3,205, A's longest J8 template 12);

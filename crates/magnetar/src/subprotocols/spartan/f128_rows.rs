@@ -235,13 +235,12 @@ pub(super) fn f128_moments(rows: &F128Rows, planes: &Planes, tau_u: &[K], tail: 
     let chunks = 1usize << (task - 6);
     let plan = planes.plan(&rows.columns());
     let hole = hole_blocks(hi.len(), chunks, tail);
-    let (mut m, mut l) = hi
+    let mut m = hi
         .par_iter()
         .enumerate()
         .filter(|(h, _)| !hole.contains(h))
         .map(|(h, &eh)| {
             let mut buckets = Buckets::new(r);
-            let mut lacc = vec![WordAcc::default(); r];
             let (mut words, mut g) = (vec![[0u64; 64]; rows.slots.len()], [0u64; 64]);
             let mut buf = planes.buf();
             for c in 0..chunks {
@@ -258,12 +257,6 @@ pub(super) fn f128_moments(rows: &F128Rows, planes: &Planes, tau_u: &[K], tail: 
                             }
                         }
                     }
-                    for &(j, lane) in &rows.c {
-                        let w = lane.get(&words, t);
-                        if w != 0 {
-                            lacc[j].fmadd_word(e, w);
-                        }
-                    }
                 }
             }
             let mut m = vec![zero(); r * r];
@@ -275,18 +268,15 @@ pub(super) fn f128_moments(rows: &F128Rows, planes: &Planes, tau_u: &[K], tail: 
                     }
                 }
             }
-            (m, lacc.iter().map(|&a| eh * a.reduce()).collect::<Vec<K>>())
+            m
         })
         .reduce(
-            || (vec![zero(); r * r], vec![zero(); r]),
-            |(mut m, mut l), (m2, l2)| {
+            || vec![zero(); r * r],
+            |mut m, m2| {
                 for (x, y) in m.iter_mut().zip(m2) {
                     *x += y;
                 }
-                for (x, y) in l.iter_mut().zip(l2) {
-                    *x += y;
-                }
-                (m, l)
+                m
             },
         );
     if !hole.is_empty() {
@@ -299,20 +289,19 @@ pub(super) fn f128_moments(rows: &F128Rows, planes: &Planes, tau_u: &[K], tail: 
                 *x += mass * word(lane);
             }
         }
-        for &(j, lane) in &rows.c {
-            l[j] += mass * word(&lane);
-        }
     }
-    ((0..r).map(|i| m[i * r..(i + 1) * r].to_vec()).collect(), l)
+    // An honest row has C_i = A_i B_i, including the constant tail. The
+    // terminal C evaluation still reads the actual constraint matrix.
+    let linear = (0..r).map(|i| m[i * r + i]).collect();
+    ((0..r).map(|i| m[i * r..(i + 1) * r].to_vec()).collect(), linear)
 }
 
-/// Row-phase message (q0, q_inf) for the F2^128 relation from the moments, at round k (1-based)
-/// with prefix challenges `r` (len k-1).
-pub(super) fn f128_round_msg(m: &[Vec<K>], l: &[K], tau: &[K], r: &[K], k: usize) -> (K, K) {
+/// Row-phase message (q0, q_inf) for the F2^128 relation from the moments, after prefix `r`, with equality weights for the remaining unbound coordinates.
+pub(super) fn f128_round_msg(m: &[Vec<K>], l: &[K], rest: &[K], r: &[K]) -> (K, K) {
     let rows = m.len();
-    let g = 1usize << (k - 1);
+    let g = 1usize << r.len();
     let e = eq_table(r);
-    let eq_rest = eq_table(&tau[k..]);
+    let eq_rest = eq_table(rest);
     let get_m = |i: usize, j: usize| if i < rows && j < rows { m[i][j] } else { zero() };
     let get_l = |j: usize| if j < rows { l[j] } else { zero() };
     let (mut q0, mut qi) = (zero(), zero());
@@ -641,3 +630,6 @@ impl F128Cycle {
         [self.t[0][0], self.t[1][0], self.t[2][0]]
     }
 }
+
+mod shared_rows;
+pub(super) use shared_rows::{cycle_cache_fill, row_moments};

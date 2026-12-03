@@ -97,6 +97,30 @@ pub struct GruenClaim {
 }
 
 impl GruenClaim {
+    /// The random equality factor is public. Send q(0) and the quadratic
+    /// coefficient, then recover the omitted linear coefficient from the claim.
+    pub(crate) fn send_factored<P: ProverTr>(
+        &mut self,
+        tr: &mut P,
+        tau: K,
+        q0: K,
+        qi: K,
+        grind: u32,
+    ) -> Result<K> {
+        tr.send(&[q0, qi]);
+        tr.grind(grind);
+        let r = tr.challenge();
+        self.bind_factored(tau, q0, qi, r)?;
+        Ok(r)
+    }
+
+    pub(crate) fn bind_factored(&mut self, tau: K, q0: K, qi: K, r: K) -> Result<()> {
+        let s = gruen_coeffs(self.claim, self.pi, tau, q0, &[qi])?;
+        self.claim = poly_eval(&s, r);
+        self.pi *= eq1(tau, r);
+        Ok(())
+    }
+
     /// Send s(X) = pi eq(tau_k, X) q(X), with q(0) = `q0` and higher coefficients `q_hi` (q_inf for degree 3), and
     /// bind the variable to the challenge, which it returns.
     pub fn round<P: ProverTr + ?Sized>(&mut self, tr: &mut P, tau_k: K, q0: K, q_hi: &[K], grind: u32) -> Result<K> {

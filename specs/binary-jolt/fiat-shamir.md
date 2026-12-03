@@ -54,7 +54,7 @@ batching γ forms one squeeze run of loss n + 1 and grinds ⌈log2(n + 1)⌉ bit
 v + 6 coordinates, which with the Val β forms one run of loss v + 7 and grinds ⌈log2(v + 7)⌉ bits). No new kind of
 site. ΣL(Jolt) = ΣL(RV64IMAC) + 2(w_f − 16) + [tree(D_S) − tree(16)] + 2Δn_G + 2(L − 20) + Σ_slots (1 + 2n_S) +
 n + v + 8; for an image without M operations at (w_f, L, n_P, n_T) = (21, 24, 29, 22) (output
-block 2^v words with v = 1) **107n + 573** (without the sites of J8.4 and J6.5: 106n + 564). Every site and squeeze
+block 2^v words with v = 1) **107n + 553** (without the sites of J8.4 and J6.5: 106n + 544). Every site and squeeze
 run within 2^-128 per query (J13.4's grid). The PCS sections are per backend and per slot (J10.5), one opening per
 slot: Akita on its certified rows (2^18 … 2^32), WHIR (2^15 … 2^32) and flock (2^15 … 2^31) on their exported site
 tables, which `docs/security/artifacts/ledger_jolt.py` imports and re-checks site by site and run by run (every squeeze run ≤ 2^-129 with

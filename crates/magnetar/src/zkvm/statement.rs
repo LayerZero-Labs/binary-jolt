@@ -212,7 +212,7 @@ mod tests {
         };
         let pcs = PcsIdentity { protocol: [0x44; 32], geometry: [0x55; 32], setup: [0x66; 32] };
         let set = JoltParameterSet { params, circuit_manifest, pcs };
-        assert_eq!(hex(&set.identity().unwrap()), "7694a2d565b1e316f5e63c414f572a094029c358ab8dc4ae3c3c360ee2ea10c0");
+        assert_eq!(hex(&set.identity().unwrap()), "4e3b2f375dd7058baab0a6af95a7c6f712da0fbda9f1d8cdb02bdfc12dc48bcf");
         let full = JoltParameterSet { params: ProofParams { l_g: 20, ..params }, ..set.clone() };
         assert_ne!(full.identity().unwrap(), set.identity().unwrap(), "ℓ_g is bound");
     }

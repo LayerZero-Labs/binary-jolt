@@ -1,4 +1,5 @@
-//! Virtual Spartan over the two SIMD relations (README 5.1).
+//! Virtual Spartan over the two SIMD relations. Jolt CPU Spartan uses [`row_batch`].
+//! The separate multiplication table uses the schedule below (README 5.1).
 //!
 //! 1. tau = (tau_u in K^n, tau_2 in K^f2v, tau_128 in K^5), one site of n + f2v + 5 elements
 //!    (f2v = ceil(log2 F2 rows) = 7 for the base protocol, so n + 12).
@@ -14,6 +15,7 @@
 //!
 //! In characteristic 2 the residual A B - C is A B + C.
 
+pub(crate) mod row_batch;
 mod f128_rows;
 pub mod kernels;
 
@@ -131,7 +133,7 @@ fn prove_live<P: ProverTr>(tr: &mut P, circ: &Circuit, planes: &Planes, n: usize
     let mut g = GruenClaim { claim: zero(), pi: one() };
     let mut r_128 = Vec::with_capacity(f128v);
     for k in 1..=f128v {
-        let (q0, qi) = f128_round_msg(&mm, &ll, tau_128, &r_128, k);
+        let (q0, qi) = f128_round_msg(&mm, &ll, &tau_128[k..], &r_128);
         r_128.push(g.round(tr, tau_128[k - 1], q0, &[qi], G_ROW)?);
     }
     let (claim_128, e_128) = (g.claim, g.pi);

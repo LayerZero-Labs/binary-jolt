@@ -41,7 +41,7 @@ pub fn row_words(rows: &F2Rows, side: usize, cw: &[u64], out: &mut [u64; MAX_ROW
 }
 
 /// Cycle-major row vectors of a chunk: out[t] = (rows 0..64, rows 64..128) at cycle t.
-fn row_vectors(words: &[u64; MAX_ROWS], rows: usize) -> [[u64; 2]; 64] {
+pub(super) fn row_vectors(words: &[u64; MAX_ROWS], rows: usize) -> [[u64; 2]; 64] {
     let mut out = [[0u64; 2]; 64];
     for half in 0..rows.div_ceil(64) {
         let mut m = [0u64; 64];
@@ -240,7 +240,7 @@ pub fn small_value_sums(rows: &F2Rows, planes: &Planes, grid: &Grid, tau_u: &[K]
 /// Lagrange weights of the grid points at r, base-3 indexed: per variable L_0 = 1 + x, L_1 = x,
 /// L_inf = x (1 + x), so that p(x) = sum_d L_d(x) p(d) for p of degree <= 2 with p(inf) its
 /// leading coefficient.
-fn grid_weights(r: &[K]) -> Vec<K> {
+pub(super) fn grid_weights(r: &[K]) -> Vec<K> {
     let one = K::from_raw(1);
     let mut w = vec![one];
     for &x in r {

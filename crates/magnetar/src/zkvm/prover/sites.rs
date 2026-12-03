@@ -83,6 +83,8 @@ pub struct Site {
     /// Loss per draw.
     pub loss: u64,
     pub degree: Option<u32>,
+    /// Explicit wire width for a factored round or a univariate skip.
+    pub round_message_words: Option<usize>,
     pub grind_bits: u32,
     pub fresh: bool,
     /// The instance the site is drawn on.
@@ -212,12 +214,10 @@ impl Case {
     }
 }
 
-/// The words of a sumcheck round's message before its draw: the compressed round polynomial, `degree` words, over K
-/// (`protocol::verify_round`: c0, c2, …, cd) and over F_p alike (`fpcheck::verify` reads `design_a::DEGREE + 1` words for a
-/// round of degree `sys.degree() + 1`: the eq factor raises the constraint's degree by one, and `compressed_eval`
-/// recovers c1); `None` for a site that is not a round.
+/// Number of field words sent before a round challenge. Ordinary compressed
+/// polynomials send one word per degree. The CPU rounds have explicit widths.
 pub fn round_words(s: &Site) -> Option<usize> {
-    s.degree.map(|d| d as usize)
+    s.round_message_words.or_else(|| s.degree.map(|d| d as usize))
 }
 
 /// Every draw of `sites` in transcript order: each site `multiplicity` times, with its round number.
@@ -463,6 +463,7 @@ mod tests {
             multiplicity: log_n,
             loss: 3,
             degree: Some(3),
+            round_message_words: None,
             grind_bits: 2,
             fresh: true,
             transcript: Transcript::Main,

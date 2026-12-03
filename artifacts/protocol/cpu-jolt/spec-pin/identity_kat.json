@@ -5,7 +5,7 @@
  "circuit_manifest(L=24,w_pc=22,P=0)": "053d2ecf655c454fc93a104a3f0e316ee48e96ee6b62a6f868d5719e5abcade0",
  "M_digest(P=full(0x1fff))": "b9fd0973446005cfc6f4c5869fd8599395f79919e498edebc54a1762e6461519",
  "circuit_manifest(L=24,w_pc=22,P=full(0x1fff))": "f170cff9b1093d4d20d768a388a250d4faace5101f34ca1f2a5d0994f225245b",
- "parameter_set(kind 1, n=24, L=24, l=20, lp=0, l_g=6, r1=17 Round1, A=1, Akita, cm(P=full), PCS protocol/geometry/setup = 0x44/0x55/0x66 x32 placeholders)": "7694a2d565b1e316f5e63c414f572a094029c358ab8dc4ae3c3c360ee2ea10c0",
+ "parameter_set(kind 1, n=24, L=24, l=20, lp=0, l_g=6, r1=17 Round1, A=1, Akita, cm(P=full), PCS protocol/geometry/setup = 0x44/0x55/0x66 x32 placeholders)": "4e3b2f375dd7058baab0a6af95a7c6f712da0fbda9f1d8cdb02bdfc12dc48bcf",
  "instruction_starts(one range [RAM_START, +12), J_G = 6, slots 0 2 3 5)": "823661a5e268c5babca7743129bb7e4913ff7177ee1b0cfa0781aee1a5340946",
  "program_image(bytes 13000000 0100 13000000 0100 aabbccdd, text [RAM_START, +12), e_entry RAM_START)": "c939020841bdd342739d7fb2031e55bcf3ea96a9f48624e241c580cbcca5a28d",
  "program_key(full: program_size 16, MemoryConfig (100, 4, 0, 8, 4096, 2^20), n_max 26, w_f 8, J_G 6, R_pool 0, n_P 0, P 0)": "f2cf3ace77223820f8982d57b68e1bec1f90e37ab4afae066ecda3edeb231dd8",

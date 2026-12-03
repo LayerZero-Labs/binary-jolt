@@ -136,7 +136,7 @@ fn m_cycles_proved_without_an_m_table_are_rejected() {
     let (verdict, violated) = forged_without_m_table(&parts, &cycles, None);
     assert_eq!(violated, BTreeSet::from([cover]), "zero mcov violates m.cover alone");
     match verdict {
-        Err(Error::Reject(why)) if why.starts_with("spartan") && why.ends_with("final check") => {
+        Err(Error::Reject(why @ "batched row and cycle final claim")) => {
             eprintln!("no-table: muldiv at ℓ = 0 with mcov zeroed (row m.cover violated): rejected: {why}")
         }
         other => panic!("muldiv at ℓ = 0 with mcov zeroed: {other:?}, not Spartan's final check"),
