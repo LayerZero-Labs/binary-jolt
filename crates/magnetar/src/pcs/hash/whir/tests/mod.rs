@@ -353,4 +353,38 @@ fn the_list_formula_refuses_the_constant_code() {
     assert_eq!(sites::code(18, 16).unwrap().list, 39);
 }
 
+/// The committed words are each carrier's low half then its high half, whether they are read straight into a buffer
+/// aligned for carriers or split from a staging buffer (a buffer that is not), for every carrier form, around the
+/// read chunk of 2^16 carriers.
+#[test]
+fn carriers_read_into_words_as_low_then_high_halves() {
+    struct Ranged<'a>(&'a [u128]);
+    impl crate::pcs::CarrierSource for Ranged<'_> {
+        fn len(&self) -> usize {
+            self.0.len()
+        }
+        fn read(&self, first: usize, out: &mut [u128]) -> PcsResult<()> {
+            out.copy_from_slice(&self.0[first..first + out.len()]);
+            Ok(())
+        }
+    }
+    for count in [1, 3, (1 << 16) - 1, 1 << 16, (1 << 17) + 5] {
+        let carriers: Vec<u128> = (0..count as u128).map(|i| i.wrapping_mul(0x9e37_79b9_7f4a_7c15_f39c_c060_5ced_c835) ^ (i << 64)).collect();
+        let expected: Vec<u64> = carriers.iter().flat_map(|&c| [c as u64, (c >> 64) as u64]).collect();
+        let ranged = Ranged(&carriers);
+        let forms = [Carriers::Owned(carriers.clone()), Carriers::Borrowed(&carriers), Carriers::Ranged(&ranged)];
+        for form in &forms {
+            // One word of slack: one of the two offsets is aligned for carriers and the other is not.
+            let mut buffer = vec![0u64; 2 * count + 1];
+            for offset in 0..2 {
+                let out = &mut buffer[offset..offset + 2 * count];
+                read_words(form, out).unwrap();
+                assert_eq!(out, &expected[..], "{count} carriers at word offset {offset}");
+                out.fill(0);
+            }
+        }
+        assert_eq!(words64(Carriers::Borrowed(&carriers), count).unwrap(), expected, "{count} carriers");
+    }
+}
+
 mod per_role;

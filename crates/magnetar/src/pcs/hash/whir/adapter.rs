@@ -56,26 +56,31 @@ pub(super) fn words64(carriers: Carriers<'_>, count: usize) -> PcsResult<Vec<u64
         return Err(PcsError::Witness("the slot's carrier count differs from the key's geometry".into()));
     }
     let mut out = vec![0u64; 2 * count];
+    read_words(&carriers, &mut out)?;
+    Ok(out)
+}
+
+/// Fill `out` with the carriers' words, two per carrier, low half first.
+///
+/// On a little-endian target a carrier's bytes are its two words, low half first, so where `out` is aligned for
+/// carriers (a fresh vector is: the allocator aligns to 16 bytes) each chunk of carriers is read straight into it, one
+/// copy with no staging buffer and no split pass. Otherwise each chunk is read into a buffer and split.
+pub(super) fn read_words(carriers: &Carriers<'_>, out: &mut [u64]) -> PcsResult<()> {
     const CHUNK: usize = 1 << 16;
-    let split = |o: &mut [u64], w: &[u128]| {
-        for (pair, &c) in o.chunks_exact_mut(2).zip(w) {
+    // SAFETY: every bit pattern is a u64 and a u128, so the view creates no invalid value.
+    let (head, view, tail) = unsafe { out.align_to_mut::<u128>() };
+    if cfg!(target_endian = "little") && head.is_empty() && tail.is_empty() {
+        return view.par_chunks_mut(CHUNK).enumerate().try_for_each(|(i, o)| carriers.read(i * CHUNK, o));
+    }
+    out.par_chunks_mut(2 * CHUNK).enumerate().try_for_each(|(i, o)| {
+        let mut buf = vec![0u128; o.len() / 2];
+        carriers.read(i * CHUNK, &mut buf)?;
+        for (pair, &c) in o.chunks_exact_mut(2).zip(&buf) {
             pair[0] = c as u64;
             pair[1] = (c >> 64) as u64;
         }
-    };
-    match carriers {
-        Carriers::Owned(words) => out.par_chunks_mut(2 * CHUNK).zip(words.par_chunks(CHUNK)).for_each(|(o, w)| split(o, w)),
-        Carriers::Borrowed(words) => out.par_chunks_mut(2 * CHUNK).zip(words.par_chunks(CHUNK)).for_each(|(o, w)| split(o, w)),
-        Carriers::Ranged(source) => {
-            out.par_chunks_mut(2 * CHUNK).enumerate().try_for_each(|(i, o)| {
-                let mut buf = vec![0u128; o.len() / 2];
-                source.read(i * CHUNK, &mut buf)?;
-                split(o, &buf);
-                Ok::<_, PcsError>(())
-            })?;
-        }
-    }
-    Ok(out)
+        Ok(())
+    })
 }
 
 /// Plonky3's PCS object for a geometry and a challenger type.
