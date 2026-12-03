@@ -551,27 +551,32 @@ mod tests {
     }
 
     /// The batched digest is the streamed one at the batch boundaries (and below the parallel size), on a pool worker
-    /// (laid out in parallel) and on a plain thread (a row at a time).
+    /// (laid out in parallel) and on a plain thread (a row at a time). Where the OS refuses the pool's threads, only the
+    /// plain thread is checked.
     #[test]
     fn batched_digest_is_the_streamed_one() {
-        let pool = rayon::ThreadPoolBuilder::new().num_threads(3).build().unwrap();
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(3).build().ok();
         let w_f = 17;
         let all = varied_rows(2 * DIGEST_BATCH + 1, w_f + 1);
         for n in [0, 1, PARALLEL_ROWS - 1, PARALLEL_ROWS, DIGEST_BATCH - 1, DIGEST_BATCH, DIGEST_BATCH + 1, 2 * DIGEST_BATCH + 1] {
             let t = table_of(w_f, all[..n].to_vec(), 0, 0);
             let want = streamed_digest(&t);
             assert_eq!(t.compute_digest(), want, "{n} rows, plain thread");
-            assert_eq!(pool.install(|| t.compute_digest()), want, "{n} rows, pool worker");
+            if let Some(pool) = &pool {
+                assert_eq!(pool.install(|| t.compute_digest()), want, "{n} rows, pool worker");
+            }
         }
     }
 
     /// The premise check refuses the lowest failing row of a large table on a pool worker as on a plain thread, and
-    /// passes the empty table.
+    /// passes the empty table. Where the OS refuses the pool's threads, only the plain thread is checked.
     #[test]
     fn premise_check_refuses_the_lowest_failing_row() {
-        let pool = rayon::ThreadPoolBuilder::new().num_threads(3).build().unwrap();
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(3).build().ok();
         assert!(premises::check(&TableJ::default()).is_ok());
-        assert!(pool.install(|| premises::check(&TableJ::default())).is_ok());
+        if let Some(pool) = &pool {
+            assert!(pool.install(|| premises::check(&TableJ::default())).is_ok());
+        }
         let w_f = 15;
         let mut rows = vec![RowJ::default(); 1 << w_f];
         assert!(premises::check(&table_of(w_f, rows.clone(), 1 << w_f, 0)).is_ok());
@@ -579,7 +584,11 @@ mod tests {
             rows[j].scause = 1;
         }
         let t = table_of(w_f, rows, 1 << w_f, 0);
-        for refusal in [premises::check(&t).unwrap_err(), pool.install(|| premises::check(&t)).unwrap_err()] {
+        let mut refusals = vec![premises::check(&t).unwrap_err()];
+        if let Some(pool) = &pool {
+            refusals.push(pool.install(|| premises::check(&t)).unwrap_err());
+        }
+        for refusal in refusals {
             assert_eq!(refusal.row, "P_zero");
             assert!(refusal.why.starts_with("row 20000:"), "{}", refusal.why);
         }
