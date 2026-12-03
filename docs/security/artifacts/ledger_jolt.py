@@ -375,6 +375,15 @@ def frontend_sites(n, l=0, P=0, lp=0, w_f=15, L=RV64IMAC_RAM_L, program=None, ta
     for site in old.sites:
         site = dict(site)
         st, role = site["stage"], site["role"]
+        if st == "5.1 Spartan" and role not in ("rho (6)", "inner rounds"):
+            if role.startswith("tau"):
+                lg.add(st, "cycle and high-row point, row-family coefficient", n + 6, m=n + 6)
+                for label, loss, count, words in (("four-row skip", 8, 1, 4),
+                                                  ("shared row rounds", 3, 5, 2),
+                                                  ("shared cycle rounds", 3, n, 2)):
+                    lg.add(st, label, loss, rounds=count, degree=loss)
+                    lg.sites[-1]["round_message_words"] = words
+            continue
         if st == "5.2 Next" and role == "mu (3)":
             if h:
                 site["elements"] = 4
@@ -519,7 +528,7 @@ def delta_closed_form(n, l, P, lp, w_f, L, program, ta, u_log_bits=None, extra=(
         d += 1 + 2 * program[0]
     if ta is not None and ta[1] != 1:
         d += 1 + 2 * ta[0]
-    return d
+    return d - 20  # shared CPU outer relation
 
 
 def grinding_delta(n, l, lp, w_f, L, program, ta, u_log_bits=None, extra=(), l_g=None):
@@ -532,7 +541,7 @@ def grinding_delta(n, l, lp, w_f, L, program, ta, u_log_bits=None, extra=(), l_g
         g += program[0]
     if ta is not None and ta[1] != 1:
         g += ta[0]
-    return g
+    return g - 6  # one skip and five row rounds replace twelve row rounds
 
 
 def check_against_rv64imac(n, l, P, lp, w_f, L, program, ta, u_log_bits=None, l_g=None):
@@ -542,7 +551,7 @@ def check_against_rv64imac(n, l, P, lp, w_f, L, program, ta, u_log_bits=None, l_
     old = rv64imac.frontend_sites(n, l, P=P if l else 0, lp=lp)
     new = frontend_sites(n, l, P, lp, w_f, L, program, ta, u_log_bits, l_g=l_g)
     proj, gamma, unfreshed = serial(new.sites, n, l, lp, w_f)
-    keep = lambda s: not (s["stage"] in ("Shout tree", "7.4 program slot Mosaic", "7.4 trusted-advice slot Mosaic")  # noqa: E731
+    keep = lambda s: not (s["stage"] in ("5.1 Spartan", "Shout tree", "7.4 program slot Mosaic", "7.4 trusted-advice slot Mosaic")  # noqa: E731
                           or (s["stage"] == "Trees A" and ("D=32" in s["role"] or "D=16" in s["role"])))
     a = [s for s in old.sites if keep(s)]
     b = [s for s in proj if keep(s)]
@@ -584,7 +593,7 @@ def check_against_rv64imac(n, l, P, lp, w_f, L, program, ta, u_log_bits=None, l_
         # Trees M lane: with a pair table sigma_TM and register's gamma make a run of two; without one DL-B's last kappa
         # run stays one of several (Trees M's gamma leaves it, sigma_TM and register's gamma join it).
         extra_runs += -1 + (not row_merge(n, l, lp)) + (lp != 0)
-    assert s_new["multi_site_runs"] == s_old["multi_site_runs"] + extra_runs, (n, w_f, s_new["multi_site_runs"])
+    assert s_new["multi_site_runs"] == s_old["multi_site_runs"] + extra_runs - 1, (n, w_f, s_new["multi_site_runs"])
     return s_new
 
 
@@ -807,37 +816,40 @@ def check_rv64imac_shape():
         for l, P in [(0, 0)] + [(l, FULL) for l in range(1, n)]:
             old, new = rv64imac.frontend_sites(n, l, P=P), frontend_sites(n, l, P, 0, 15)
             proj, gamma, unfreshed = serial(new.sites, n, l, 0, 15)
-            assert len(old.sites) == len(proj), (n, l)
-            diff = [(x["stage"], x["role"]) for x, y in zip(old.sites, proj) if x != y]
+            old_tail = [s for s in old.sites if s["stage"] != "5.1 Spartan"]
+            proj = [s for s in proj if s["stage"] != "5.1 Spartan"]
+            assert len(old_tail) == len(proj), (n, l)
+            diff = [(x["stage"], x["role"]) for x, y in zip(old_tail, proj) if x != y]
             two = [("5.8 Shout", "address rounds"), ("7.2 Mosaic", "alpha")]
             for y in reversed(unfreshed):
-                x = old.sites[next(i for i, z in enumerate(proj) if z is y)]
+                x = old_tail[next(i for i, z in enumerate(proj) if z is y)]
                 assert x["fresh"] and y == dict(x, fresh=False), (n, l, x, y)
                 two.insert(0, (x["stage"], x["role"]))
             if gamma is not None:
-                x = old.sites[next(i for i, y in enumerate(proj) if y is gamma)]
+                x = old_tail[next(i for i, y in enumerate(proj) if y is gamma)]
                 assert not x["fresh"] and gamma == dict(x, fresh=True), (n, l, x, gamma)
                 two.insert(0, (x["stage"], x["role"]))
             assert diff == two, diff
-            assert bitz.summary(new)["sigma_L"] == bitz.summary(old)["sigma_L"] - 2
+            assert bitz.summary(new)["sigma_L"] == bitz.summary(old)["sigma_L"] - 22
             if l > L_G_MIN:
                 split = frontend_sites(n, l, P, 0, 15, l_g=L_G_MIN)
                 dg = rv64imac.layout(n, l, 0)["n_G"] - layout(n, l, 0, 16, l_g=L_G_MIN)["n_G"]
                 assert dg in (0, 1), (n, l, dg)
                 sproj, _, _ = serial(split.sites, n, l, 0, 15)
-                diff = [(x["stage"], x["role"]) for x, y in zip(old.sites, sproj) if x != y]
-                assert len(old.sites) == len(sproj) and [d for d in diff if d not in two] == \
+                sproj = [s for s in sproj if s["stage"] != "5.1 Spartan"]
+                diff = [(x["stage"], x["role"]) for x, y in zip(old_tail, sproj) if x != y]
+                assert len(old_tail) == len(sproj) and [d for d in diff if d not in two] == \
                     ([("7.2 Mosaic", next(x["role"] for x in old.sites if x["stage"] == "7.2 Mosaic" and
                                          x["role"].startswith("rounds")))] if dg else []), (n, l, diff)
-                assert bitz.summary(split)["sigma_L"] == bitz.summary(old)["sigma_L"] - 2 - 2 * dg, (n, l)
+                assert bitz.summary(split)["sigma_L"] == bitz.summary(old)["sigma_L"] - 22 - 2 * dg, (n, l)
                 if (n, l) == (17, 14):
-                    assert dg == 1 and bitz.summary(split)["sigma_L"] == bitz.summary(old)["sigma_L"] - 4
+                    assert dg == 1 and bitz.summary(split)["sigma_L"] == bitz.summary(old)["sigma_L"] - 24
             # with the EEI's mandatory sites (the register Twist's seventh round, rho_z, the
-            # final-RAM point) Jolt at this table is the RV64IMAC protocol's sigma_L + n + v + 6 (A's n + v + 8, minus the 2).
+            # final-RAM point) Jolt at this table is the RV64IMAC protocol's sigma_L + n + v - 14 (A's n + v + 8, minus 22).
             for v in (1, 4, 12):
                 reg = dict(A_REGISTRY, final_ram_window_log=v)
                 full = frontend_sites(n, l, P, 0, 15, registry=reg)
-                assert bitz.summary(full)["sigma_L"] == bitz.summary(old)["sigma_L"] + n + v + 6, (n, l, v)
+                assert bitz.summary(full)["sigma_L"] == bitz.summary(old)["sigma_L"] + n + v - 14, (n, l, v)
 
 
 def pcs_rows():
@@ -1341,6 +1353,8 @@ def census_case(name, n, P, registry, mode="committed", ta=True, lp=0, l=0, u=No
         site = dict(index=i, stage=x["stage"], role=x["role"], field=x["field"], kind=x["kind"], elements=x["elements"],
                     multiplicity=x["multiplicity"], loss=x["loss"], degree=x["degree"], grind_bits=x["grind_bits"],
                     fresh=x["fresh"], transcript=x["transcript"])
+        if "round_message_words" in x:
+            site["round_message_words"] = x["round_message_words"]
         if "message_words" in x:
             site["message_words"] = x["message_words"]
         site["runs"] = run_of[i]

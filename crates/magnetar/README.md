@@ -28,4 +28,6 @@ cargo run --release --bin e2e_bench -- --guest ../../tests/fixtures/jolt-guests/
 
 The frontend benchmark times proof generation through Mosaic and verifier replay. The end-to-end benchmark includes the trace commitment and PCS opening. Both assemble a fresh witness per repetition. `--pcs` selects the backend. The research verifier checks the proof under the selected parameters.
 
+CPU Spartan batches binary and packed constraints on a common row domain. A four-row univariate check binds the first two row coordinates. The prover then binds the remaining row coordinates and cycles. Set `MAGNETAR_TIMING=1` to see the CPU Spartan elapsed time.
+
 Akita setup tools remain available through `e2e_bench --pins`, `--verifier-pins`, `--verifier-key`, `--prepare-shared-setup`, and `--pcs-sites`.

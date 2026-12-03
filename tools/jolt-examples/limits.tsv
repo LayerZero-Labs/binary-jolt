@@ -26,7 +26,7 @@ const	src/zkvm/prover/mod.rs	RAM_START	1<<31	limit	J14.3: RAM_START = 2^31 (J4.4
 const	src/zkvm/prover/mod.rs	REG_BITS	7	encoding	J4.4 register-cell map (J3.1, J8.4): cells 0..31 guest, 32/33 reservations, 34..39 CSRs, 40.. temporaries, 48.. inline cells, 120.. strict cells
 const	src/zkvm/prover/mod.rs	RES_D	33	encoding	J4.4 register-cell map (J3.1, J8.4): cells 0..31 guest, 32/33 reservations, 34..39 CSRs, 40.. temporaries, 48.. inline cells, 120.. strict cells
 const	src/zkvm/prover/mod.rs	RES_W	32	encoding	J4.4 register-cell map (J3.1, J8.4): cells 0..31 guest, 32/33 reservations, 34..39 CSRs, 40.. temporaries, 48.. inline cells, 120.. strict cells
-const	src/zkvm/prover/mod.rs	SPEC_VERSION	b"magnetar/jolt"	label	J4.4 spec-version constants; J4.1 identity (magnetar/jolt)
+const	src/zkvm/prover/mod.rs	SPEC_VERSION	b"magnetar/jolt/shared-row-skip4/v1"	label	J4.4 spec-version constants; J4.1 identity (magnetar/jolt/shared-row-skip4/v1)
 const	src/zkvm/prover/mod.rs	TEMP_START	40	encoding	J4.4 register-cell map (J3.1, J8.4): cells 0..31 guest, 32/33 reservations, 34..39 CSRs, 40.. temporaries, 48.. inline cells, 120.. strict cells
 const	src/zkvm/prover/mod.rs	W_F_MAX	29	limit	J14.1 Π2: w_f <= 29 (window <= 1 GiB)
 const	src/zkvm/prover/mod.rs	W_F_MIN	8	limit	J14.1 Π2: 8 <= w_f
@@ -179,9 +179,9 @@ bound	src/zkvm/prover/shout_sparse.rs	1 << 31	1	impl	J9.1: a fetch address is be
 bound	src/zkvm/prover/sites.rs	n > 0	2	test	sites.rs: the FS-site census recorder forwards only non-empty receives and challenges (a checker)
 bound	src/zkvm/prover/slots.rs	w_pc > 16	1	encoding	J9.1 O4: D.pc_hi has w_hi = 0 bits for w_pc <= 16, else 2^ceil(log2(w_pc - 16))
 bound	src/zkvm/prover/stage/shout.rs	n < 2	1	impl	J9.4: Shout's prover needs T = 2^n >= 4 cycles (n >= 2, every claim point of length n)
-const	src/zkvm/prover/program_slot/committed_tests.rs	PER_ROLE_MIXED_KAT	["05f1fcebc77ed0c0e4e6928cb629ab68069bade6cb4a9d82f4f42a9b874f2c95","12a2777d7bdaad5c6461089c07aa5012ac701b859bfb74abd5e87ab47e67d430","422744",]	test	WHIR per-role guest proof reference
-const	src/zkvm/prover/program_slot/committed_tests.rs	PER_ROLE_MIXED_PREFIX	["93cbf55eb2bb5a7d3ebb3404b0a11fbcb1d66c191edfe3b9a266db423c26753e","59575","0cd6d21ac5ac62efb6974496e663b64f"]	test	WHIR per-role guest proof reference
-const	src/zkvm/prover/program_slot/committed_tests.rs	PER_ROLE_TRACE_ONLY_PREFIX	["d909ace4a5bc220896fb55356a6f56fc745aed7d8ad900adf7bbb1e71f8111f2","fa97b6ee48a0be8819196ea952702a9a0cf5d825f4327a74550733b294680064","57895","8478f92e2c87c6970492547e749ea3a4",]	test	WHIR per-role guest proof reference
+const	src/zkvm/prover/program_slot/committed_tests.rs	PER_ROLE_MIXED_KAT	["be6548d5b0b772ddc0e5f75b6dee28050620d862903ec0ed794d2c122eb0a6f3","f3a2c4ad6587fabbe2c966b892f5fa2327f454a41cc52d332f3f48d79cf85b18","422707",]	test	WHIR per-role guest proof reference
+const	src/zkvm/prover/program_slot/committed_tests.rs	PER_ROLE_MIXED_PREFIX	["91d44d83a2cad844d0957b2e3a4c1afe908a47110ee0c8fc4a46fad8474e9766","58929","8877b554217ccd9d8cfc0fc073c2b77b"]	test	WHIR per-role guest proof reference
+const	src/zkvm/prover/program_slot/committed_tests.rs	PER_ROLE_TRACE_ONLY_PREFIX	["759cba517bca3d5df442fb8c41376f155e5b40bdcb2cfe236288b992d5ff09af","57bc69c57713d9d210e36fce539d49b6082857f137bd9fc543e03e38aff6b801","57249","8c7235f63cab09bf247ee35853e9b23f",]	test	WHIR per-role guest proof reference
 const	src/zkvm/prover/advice/forgery_tests.rs	N	4	test	J7.5 and J10.4 advice forgery harness
 const	src/zkvm/prover/advice/forgery_tests.rs	L	17	test	J7.5 and J10.4 advice forgery harness
 const	src/zkvm/prover/advice/forgery_tests.rs	HARNESS_LOG_MIN	19	test	J7.5 and J10.4 advice forgery harness

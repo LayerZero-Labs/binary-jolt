@@ -394,14 +394,14 @@ fn i1_02_per_role_mixed_statement_known_answer() {
 
 /// [`i1_02_per_role_mixed_statement_known_answer`]'s statement digest, NARG SHA-256 and NARG length.
 const PER_ROLE_MIXED_KAT: [&str; 3] = [
-    "05f1fcebc77ed0c0e4e6928cb629ab68069bade6cb4a9d82f4f42a9b874f2c95",
-    "12a2777d7bdaad5c6461089c07aa5012ac701b859bfb74abd5e87ab47e67d430",
-    "422744",
+    "be6548d5b0b772ddc0e5f75b6dee28050620d862903ec0ed794d2c122eb0a6f3",
+    "f3a2c4ad6587fabbe2c966b892f5fa2327f454a41cc52d332f3f48d79cf85b18",
+    "422707",
 ];
 
 /// [`i1_02_per_role_mixed_statement_known_answer`]'s transcript prefix ([`Prefix::vector`]).
 const PER_ROLE_MIXED_PREFIX: [&str; 3] =
-    ["93cbf55eb2bb5a7d3ebb3404b0a11fbcb1d66c191edfe3b9a266db423c26753e", "59575", "0cd6d21ac5ac62efb6974496e663b64f"];
+    ["91d44d83a2cad844d0957b2e3a4c1afe908a47110ee0c8fc4a46fad8474e9766", "58929", "8877b554217ccd9d8cfc0fc073c2b77b"];
 
 /// The transcript-prefix vector of a trace-only Jolt statement ([G]: full mode, a small in-tree program) under the
 /// opt-in per-role set and under rate 1/4: nothing is absorbed before the openings, G's ring-switch message opens them,
@@ -444,10 +444,10 @@ fn i1_per_role_trace_only_transcript_prefix() {
 
 /// [`i1_per_role_trace_only_transcript_prefix`]'s statement digest, then its transcript prefix ([`Prefix::vector`]).
 const PER_ROLE_TRACE_ONLY_PREFIX: [&str; 4] = [
-    "d909ace4a5bc220896fb55356a6f56fc745aed7d8ad900adf7bbb1e71f8111f2",
-    "fa97b6ee48a0be8819196ea952702a9a0cf5d825f4327a74550733b294680064",
-    "57895",
-    "8478f92e2c87c6970492547e749ea3a4",
+    "759cba517bca3d5df442fb8c41376f155e5b40bdcb2cfe236288b992d5ff09af",
+    "57bc69c57713d9d210e36fce539d49b6082857f137bd9fc543e03e38aff6b801",
+    "57249",
+    "8c7235f63cab09bf247ee35853e9b23f",
 ];
 
 /// A ring-switch message's length for mu0 packed variables: an 18-word domain seed, two 256-word tensors and two claim

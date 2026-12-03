@@ -275,6 +275,33 @@ pub struct ProductBatch {
 }
 
 impl ProductBatch {
+    /// Adopt evaluated rows after the producer has already sent its first round.
+    pub(crate) fn from_evaluated(
+        width: usize,
+        vals: Vec<u128>,
+        inst: ProductInst,
+        round: usize,
+        hole: std::ops::Range<usize>,
+        tail: Vec<u128>,
+    ) -> Self {
+        let len = width << (inst.tau.len() - round);
+        assert!(len <= vals.len());
+        Self {
+            width,
+            vals,
+            cur: 0,
+            len,
+            spare: Vec::new(),
+            insts: vec![inst],
+            round,
+            msg: None,
+            pending: None,
+            degree: 3,
+            hole: Hole::new(hole),
+            tail,
+        }
+    }
+
     /// A batch whose tables are the first `len` raw values of `bufs.0` (stale contents: every producer writes the
     /// entries it reads), with tail row `tail`; small tables get room after them for their first fold
     /// (`SPLIT_ROOM_BYTES`).
@@ -784,6 +811,33 @@ impl ProductBatch {
         self.round += 1;
         self.pending = Some(r);
         Ok(r)
+    }
+
+    /// Continue one already-mixed product relation in factored cubic form.
+    pub(crate) fn prove_factored<P: ProverTr>(
+        &mut self,
+        tr: &mut P,
+        grind: u32,
+    ) -> crate::protocol::Result<Vec<K>> {
+        assert_eq!(self.insts.len(), 1);
+        assert_eq!(self.insts[0].coef, crate::protocol::one());
+        assert_eq!(self.degree, 3);
+        let mut point = Vec::with_capacity(self.vars());
+        while self.vars() > 0 {
+            let (q0, qi) = self.messages()[0];
+            let inst = &mut self.insts[0];
+            let mut g = super::GruenClaim {
+                pi: inst.pi,
+                claim: inst.claim,
+            };
+            let r = g.send_factored(tr, inst.tau[self.round], q0, qi, grind)?;
+            inst.pi = g.pi;
+            inst.claim = g.claim;
+            self.round += 1;
+            self.pending = Some(r);
+            point.push(r);
+        }
+        Ok(point)
     }
 
     /// Prove every remaining round on the transcript (batched messages), returning the challenges.
