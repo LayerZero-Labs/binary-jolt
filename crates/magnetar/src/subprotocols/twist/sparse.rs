@@ -173,6 +173,12 @@ pub(crate) trait Level: Sync {
         let full: Vec<Vec<K>> = e.iter().map(SplitEq::table).collect();
         self.message(terms, &full, s1)
     }
+    /// This round's message (split weights `e`, every q(1) computed) and the next round's (weights `e_next`) in
+    /// one pass, the next one as a polynomial in this round's challenge: per term (q(0), q(1), q(inf)), each the
+    /// coefficients (c0, c1, c2) of c0 + c1 r + c2 r^2. None when the level does not fuse rounds (the default).
+    fn message_fused(&self, _terms: &[(usize, usize, usize)], _e: &[SplitEq], _e_next: &[SplitEq]) -> Option<(Vec<[K; 3]>, Vec<[[K; 3]; 3]>)> {
+        None
+    }
     /// The stored matrix of this level (`rows` rows of `stride` slots).
     fn materialize(&self, rows: usize, stride: usize) -> CycleMajor {
         self.materialize_then(rows, stride, |_, _| ()).0
@@ -283,15 +289,34 @@ fn run_rounds<P: crate::protocol::ProverTr + ?Sized, L: Source>(
     let mut extras: Vec<(usize, Vec<K>)> = Vec::new();
     let mut extras_msg: Option<Vec<(K, K)>> = None;
     let mut handed: Vec<Extra> = Vec::new();
+    // A virtual round's message that the previous round's pass computed, as a polynomial in that round's challenge.
+    let mut fused_next: Option<Vec<[[K; 3]; 3]>> = None;
     for i in 0..n {
         let start = std::time::Instant::now();
         // With per-point claims, Q_j(1) follows from claim_j = s_j(0) + s_j(1) (Gruen), so the
         // kernels skip it; without them (or when pi_j tau_j,i = 0) they compute it.
         let inv: Option<Vec<K>> = claims.as_ref().and_then(|_| pi.iter().zip(tau).map(|(&p, t)| (p * t[i]).inverse()).collect());
         let s1 = inv.is_none();
-        let (mut q, counts) = if i < full {
+        let (mut q, counts) = if let Some(poly) = fused_next.take() {
+            // The previous round's pass computed this one as a polynomial in its challenge.
+            let r = point[i - 1];
+            (poly.iter().map(|c| c.map(|[c0, c1, c2]| c0 + r * (c1 + r * c2))).collect(), None)
+        } else if i < full {
             let split: Vec<SplitEq> = tau.iter().map(|t| SplitEq::new(&t[i + 1..])).collect();
-            (src.level(&point).message_split(&lay.terms, &split, s1), None)
+            let level = src.level(&point);
+            let fused = if i + 1 < full {
+                let next: Vec<SplitEq> = tau.iter().map(|t| SplitEq::new(&t[i + 2..])).collect();
+                level.message_fused(&lay.terms, &split, &next)
+            } else {
+                None
+            };
+            match fused {
+                Some((q, poly)) => {
+                    fused_next = Some(poly);
+                    (q, None)
+                }
+                None => (level.message_split(&lay.terms, &split, s1), None),
+            }
         } else if i < virt {
             (src.level(&point).message(&lay.terms, &e, s1), None)
         } else if let Some((q, counts)) = pending.take() {

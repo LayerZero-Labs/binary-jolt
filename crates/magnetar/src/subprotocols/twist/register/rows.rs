@@ -149,16 +149,16 @@ impl<const N: usize> PairWeights<N> {
 /// A task's eq-weighted message parts over consecutive pairs: within a block of pairs sharing m >> s, unreduced
 /// sums by the low weights; each block's sums scaled by its high weight when the block ends. Field sums are
 /// exact, so the parts are the per-pair weighted sums'.
-struct WeightedParts<'w, const N: usize> {
+struct WeightedParts<'w, const N: usize, const L: usize> {
     w: &'w PairWeights<N>,
     h: usize,
-    block: [LaneAcc<N>; 5],
-    total: [LaneAcc<N>; 5],
+    block: [LaneAcc<N>; L],
+    total: [LaneAcc<N>; L],
 }
 
-impl<'w, const N: usize> WeightedParts<'w, N> {
+impl<'w, const N: usize, const L: usize> WeightedParts<'w, N, L> {
     fn new(w: &'w PairWeights<N>, first: usize) -> Self {
-        WeightedParts { w, h: first >> w.s, block: [LaneAcc::zero(); 5], total: [LaneAcc::zero(); 5] }
+        WeightedParts { w, h: first >> w.s, block: [LaneAcc::zero(); L], total: [LaneAcc::zero(); L] }
     }
 
     /// Pair m's low weight, closing the block before it when m starts a new one.
@@ -172,13 +172,22 @@ impl<'w, const N: usize> WeightedParts<'w, N> {
     }
 
     fn close(&mut self) {
-        for x in 0..5 {
+        for x in 0..L {
             self.total[x].madd(&self.w.hi[self.h], self.block[x].reduced());
         }
-        self.block = [LaneAcc::zero(); 5];
+        self.block = [LaneAcc::zero(); L];
     }
 
-    fn finish(mut self) -> Parts<N> {
+    /// Add pair m's values, weighted.
+    #[inline(always)]
+    fn add(&mut self, m: usize, v: [Lanes<N>; L]) {
+        let w = self.weight(m);
+        for (a, x) in self.block.iter_mut().zip(v) {
+            a.madd(w, x);
+        }
+    }
+
+    fn finish(mut self) -> [Lanes<N>; L] {
         self.close();
         self.total.map(LaneAcc::reduced)
     }
@@ -271,6 +280,99 @@ impl<const N: usize> RowsLevel<'_, N> {
             }
             w.push(Meta { prev: first, next: walk.regs[col], col: col as u32 }, &ra.get(), &val.get());
         }
+    }
+
+    /// The sums of the block quad m (rows 4m..4m+3 of this level, B0..B3; `walk` at its first cycle and advanced
+    /// past it) for this round and the next one ([`Level::message_fused`]). Per cell touched in the quad: its ra
+    /// in each block (0 where untouched) and its value in each block (its value at the quad start plus the earlier
+    /// blocks' write folds plus the block's write terms). Then, lane by lane:
+    ///   `pairs[p]` = (S0, S1, S_inf) of this round's pair p, (B0, B1) or (B2, B3);
+    ///   `next_inf` = (T0, T2, TP) for the next round's S_inf as a polynomial in this round's challenge r: the bound
+    ///   pairs sum to ra A + r A' and value V + r V' (A = ra0 + ra2, A' = ra0 + ra1 + ra2 + ra3, likewise V and
+    ///   V'), so S_inf = T0 + (TP + T0 + T2) r + T2 r^2 with T0 = sum A V, T2 = sum A' V', TP = sum (A + A')(V + V');
+    ///   `x[h]` = sum_c w_c fold(inc_c) over block h's writes (the increment terms).
+    /// The next round's S0 and S1 are the bound pairs' sums ra(r) Val(r), that is q(r) of this round's pairs. Also
+    /// the number of cells. Always-zero cells are left out.
+    #[inline(always)]
+    fn quad_sums(&self, walk: &mut Walk<N>, m: usize) -> (QuadSums<N>, usize) {
+        let (b, tr, lf) = (self.block, self.src.trace, &self.src.lf);
+        let mut ra: [CellLanes<N>; 4] = [const { [const { MaybeUninit::uninit() }; CELLS] }; 4];
+        let mut wv: [CellAccs<N>; 4] = [const { [const { MaybeUninit::uninit() }; CELLS] }; 4];
+        let mut fin: [CellLanes<N>; 3] = [const { [const { MaybeUninit::uninit() }; CELLS] }; 3];
+        let mut start: CellLanes<N> = [const { MaybeUninit::uninit() }; CELLS];
+        let (mut touched, mut in_h, mut wr_h, mut fin_h): (CellSet, [CellSet; 4], [CellSet; 4], [CellSet; 3]) = Default::default();
+        let mut x = [LaneAcc::zero(); 4];
+        let zero_cells = tr.zero;
+        for h in 0..4 {
+            for cc in 0..b {
+                let u = (4 * m + h) * b + cc;
+                let a = tr.ports(u);
+                for p in 0..PORTS {
+                    let col = a[p];
+                    if zero_cells.has(col) || (p > 0 && a[0] == col) || (p > 1 && a[1] == col) {
+                        continue;
+                    }
+                    if !touched.has(col) {
+                        touched.insert(col);
+                        start[col].write(walk.folded[col]);
+                    }
+                    add_lanes(&mut ra[h], &mut in_h[h], col, self.wcomb[cc * 8 + mask_of(&a, col)]);
+                }
+                let inc = tr.inc[u];
+                if inc != 0 {
+                    let col = a[WRITE];
+                    let f = lf.fold(inc);
+                    if cc + 1 < b {
+                        add_product(&mut wv[h], &mut wr_h[h], col, &self.suffix[cc], f);
+                    }
+                    if h < 3 {
+                        add_lanes(&mut fin[h], &mut fin_h[h], col, f);
+                    }
+                    x[h].madd(&self.weight[cc], f);
+                    walk.write(col, inc, f);
+                }
+            }
+        }
+        let cells = touched.len();
+        let (mut pairs, mut next_inf) = ([[LaneAcc::zero(); 3]; 2], [LaneAcc::zero(); 3]);
+        let zero = Lanes::zero();
+        while let Some(col) = touched.pop() {
+            // SAFETY: each read below is guarded by the mask that records its write.
+            let mut run = unsafe { start[col].assume_init() };
+            let mut v = [zero; 4];
+            let mut r = [None; 4];
+            for h in 0..4 {
+                v[h] = if wr_h[h].has(col) { run.add(unsafe { wv[h][col].assume_init() }.reduced()) } else { run };
+                if h < 3 && fin_h[h].has(col) {
+                    run = run.add(unsafe { fin[h][col].assume_init() });
+                }
+                if in_h[h].has(col) {
+                    r[h] = Some(unsafe { ra[h][col].assume_init() });
+                }
+            }
+            for p in 0..2 {
+                let (re, ro, ve, vo) = (r[2 * p], r[2 * p + 1], v[2 * p], v[2 * p + 1]);
+                if re.is_none() && ro.is_none() {
+                    continue;
+                }
+                let s = &mut pairs[p];
+                if let Some(re) = re {
+                    s[0].madd2(re, ve);
+                }
+                if let Some(ro) = ro {
+                    s[1].madd2(ro, vo);
+                }
+                s[2].madd2(re.unwrap_or(zero).add(ro.unwrap_or(zero)), ve.add(vo));
+            }
+            let ra = r.map(|x| x.unwrap_or(zero));
+            let (big_a, big_v) = (ra[0].add(ra[2]), v[0].add(v[2]));
+            let (big_a1, big_v1) = (big_a.add(ra[1]).add(ra[3]), big_v.add(v[1]).add(v[3]));
+            next_inf[0].madd2(big_a, big_v);
+            next_inf[1].madd2(big_a1, big_v1);
+            next_inf[2].madd2(ra[1].add(ra[3]), v[1].add(v[3]));
+        }
+        let q = QuadSums { pairs: pairs.map(|s| s.map(LaneAcc::reduced)), next_inf: next_inf.map(LaneAcc::reduced), x: x.map(LaneAcc::reduced) };
+        (q, cells)
     }
 
     /// The sums of the block pair m (rows 2m, 2m+1 of this level, `walk` at its first cycle and advanced past it):
@@ -378,8 +480,13 @@ impl<const N: usize> RowsLevel<'_, N> {
     /// each is two equal rows, so it adds its eq weight times (X, X, 0) per term, X = sum over the
     /// tail's cells of ra Val (q(1) left zero without `s1`).
     fn tail_message(&self, e: &[SplitEq], s1: bool) -> Vec<[K; 3]> {
+        self.tail_message_at(self.block, e, s1)
+    }
+
+    /// [`Self::tail_message`] for the level of `block` cycles per row.
+    fn tail_message_at(&self, block: usize, e: &[SplitEq], s1: bool) -> Vec<[K; 3]> {
         let tr = self.src.trace;
-        let (live, pairs) = (tr.tail.div_ceil(2 * self.block), tr.len() / (2 * self.block));
+        let (live, pairs) = (tr.tail.div_ceil(2 * block), tr.len() / (2 * block));
         if live >= pairs {
             return vec![[zero(); 3]; N];
         }
@@ -437,6 +544,80 @@ impl<const N: usize> Level for RowsLevel<'_, N> {
         let recorded = if b == 1 << self.src.stored { recorded } else { Vec::new() };
         let count = |row: usize| recorded.get(row).map_or_else(|| self.count(row), |&c| c as usize);
         CycleMajor::build_with_then(rows, stride, count, |row| Walk::at(tr, lf, row * b), |walk, row, w| self.row_walk(walk, row, w), after, self.tail())
+    }
+
+    /// This round's message and the next one's in one pass over block quads ([`Self::quad_sums`]): the next
+    /// round's as a polynomial in this round's challenge, per term (q(0), q(1), q(inf)) each (c0, c1, c2) of
+    /// c0 + c1 r + c2 r^2, its tail pairs included (they do not depend on r). Round 0 (one cycle per row) has its
+    /// closed form instead (None). Every q(1) is computed.
+    fn message_fused(&self, terms: &[(usize, usize, usize)], e: &[SplitEq], e_next: &[SplitEq]) -> Option<(Vec<[K; 3]>, Vec<[[K; 3]; 3]>)> {
+        if self.block == 1 {
+            return None;
+        }
+        assert!(layout_points::<N>(terms) == Some(self.src.point), "register layout");
+        let (b, tr, lf, src) = (self.block, self.src.trace, &self.src.lf, self.src);
+        let (w, w_next) = (PairWeights::new(e, &src.point), PairWeights::new(e_next, &src.point));
+        // The last virtual round's quads are the first stored level's rows: record their cell counts.
+        let record = 4 * b == 1 << src.stored;
+        // This round's pairs from `live` on hold only tail cycles (`tail_message` adds them).
+        let live = tr.tail.div_ceil(2 * b);
+        let parts: Vec<(Parts<N>, NextParts<N>, Vec<u32>)> = tasks(tr.tail.div_ceil(4 * b), 4 * b)
+            .map(|(lo, hi)| {
+                let mut walk = Walk::at(tr, lf, 4 * lo * b);
+                let (mut cur, mut next) = (WeightedParts::<N, 5>::new(&w, 2 * lo), WeightedParts::<N, 13>::new(&w_next, lo));
+                let mut counts = Vec::with_capacity(if record { hi - lo } else { 0 });
+                for m in lo..hi {
+                    let (q, cells) = self.quad_sums(&mut walk, m);
+                    if record {
+                        counts.push(cells as u32);
+                    }
+                    for p in 0..2 {
+                        if 2 * m + p < live {
+                            let [s0, s1, si] = q.pairs[p];
+                            cur.add(2 * m + p, [s0, s1, si, q.x[2 * p], q.x[2 * p + 1]]);
+                        }
+                    }
+                    let ([a0, a1, ai], [b0, b1, bi], [t0, t2, tp]) = (q.pairs[0], q.pairs[1], q.next_inf);
+                    next.add(m, [a0, a1, ai, b0, b1, bi, t0, t2, tp, q.x[0], q.x[1], q.x[2], q.x[3]]);
+                }
+                (cur.finish(), next.finish(), counts)
+            })
+            .collect();
+        let mut cur = [Lanes::zero(); 5];
+        let mut next = [Lanes::zero(); 13];
+        let mut counts = Vec::new();
+        for (c, n, k) in parts {
+            cur = std::array::from_fn(|x| cur[x].add(c[x]));
+            next = std::array::from_fn(|x| next[x].add(n[x]));
+            counts.extend(k);
+        }
+        if record {
+            *src.counts.lock().unwrap() = counts;
+        }
+        let mut q = sum_parts([cur], &src.xw);
+        for (a, t) in q.iter_mut().zip(self.tail_message(e, true)) {
+            for x in 0..3 {
+                a[x] += t[x];
+            }
+        }
+        // The next round, per term: q(0) = q_{B0,B1}(r) and q(1) = q_{B2,B3}(r) (a pair's q(X) = S0 + (S0 + S1 +
+        // S_inf) X + S_inf X^2), with the bound increment terms xw (x_e + (x_e + x_o) r); q(inf) from (T0, T2, TP).
+        let l = next.map(Lanes::get);
+        let tail = self.tail_message_at(2 * b, e_next, true);
+        let poly = (0..N)
+            .map(|t| {
+                let pair = |s0: K, s1: K, si: K, xe: K, xo: K, tail: K| {
+                    let xw = src.xw[t];
+                    [s0 + xw * xe + tail, s0 + s1 + si + xw * (xe + xo), si]
+                };
+                [
+                    pair(l[0][t], l[1][t], l[2][t], l[9][t], l[10][t], tail[t][0]),
+                    pair(l[3][t], l[4][t], l[5][t], l[11][t], l[12][t], tail[t][1]),
+                    [l[6][t], l[8][t] + l[6][t] + l[7][t], l[7][t]],
+                ]
+            })
+            .collect();
+        Some((q, poly))
     }
 
     /// The dense increment terms bound at this level's point: row k's x_j = sum_{terms t at j} xw_t sum_c w_c
@@ -527,6 +708,17 @@ impl<const N: usize> Level for RowsLevel<'_, N> {
 /// Per-task message parts, lane t the term t's: its (q(0), q(1), q(inf)) and its increment folds' (x(0), x(1)).
 type Parts<const N: usize> = [Lanes<N>; 5];
 
+/// A block quad's sums for two rounds ([`RowsLevel::quad_sums`]).
+struct QuadSums<const N: usize> {
+    pairs: [[Lanes<N>; 3]; 2],
+    next_inf: [Lanes<N>; 3],
+    x: [Lanes<N>; 4],
+}
+
+/// The next round's parts of a fused pass, lane t the term t's, weighted by the next round's eq weights: both
+/// pairs' (S0, S1, S_inf), (T0, T2, TP) and the four blocks' increment folds.
+type NextParts<const N: usize> = [Lanes<N>; 13];
+
 /// Sum per-task message parts into (q(0), q(1), q(inf)) per term, with the dense increment terms: term t adds
 /// xw_t (x(0), x(1), 0) (a linear term; Q_j sums its point's terms).
 fn sum_parts<const N: usize>(parts: impl IntoIterator<Item = Parts<N>>, xw: &[K; N]) -> Vec<[K; 3]> {
@@ -567,7 +759,7 @@ impl<const N: usize> RowsLevel<'_, N> {
         let parts: Vec<Parts<N>> = tasks(tr.tail.div_ceil(2), 2)
             .map(|(lo, hi)| {
                 let mut walk = Walk::at(tr, lf, 2 * lo);
-                let mut parts = WeightedParts::new(pw_eq, lo);
+                let mut parts = WeightedParts::<N, 5>::new(pw_eq, lo);
                 for m in lo..hi {
                     let (a0, a1) = (tr.ports(2 * m), tr.ports(2 * m + 1));
                     let w = parts.weight(m);
@@ -608,7 +800,7 @@ impl<const N: usize> RowsLevel<'_, N> {
         let parts: Vec<(Parts<N>, Vec<u32>)> = tasks(tr.tail.div_ceil(2 * b), 2 * b)
             .map(|(lo, hi)| {
                 let mut walk = Walk::at(tr, lf, 2 * lo * b);
-                let mut parts = WeightedParts::new(pw_eq, lo);
+                let mut parts = WeightedParts::<N, 5>::new(pw_eq, lo);
                 let mut counts = Vec::with_capacity(if record { hi - lo } else { 0 });
                 for m in lo..hi {
                     let (s, xs, cells) = self.pair_sums::<S1>(&mut walk, m);
