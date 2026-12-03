@@ -42,8 +42,9 @@
 //! the prover's pool, outside tests; called from another thread (the backends' tests), it opens on that thread.
 //!
 //! Which steps of a proof run on the per-core pool is [`on_cores`]'s rule, one term per [`Step`]: the memory-bound
-//! stages and the openings at every trace size, and also the commitment, the compute-bound stages and Mosaic for a
-//! trace of at most 2^[`SMALL_TRACE_LOG`] cycles. The frontend moves a compute-bound stage outside tests only, and the
+//! stages and the openings at every trace size, and also the witness (after the honest run, which gives the size), the
+//! commitment, the compute-bound stages and Mosaic for a trace of at most 2^[`SMALL_TRACE_LOG`] cycles. The assembly
+//! moves the witness's steps outside tests only. The frontend moves a compute-bound stage outside tests only, and the
 //! seam moves the commitment and Mosaic (with the backends' preparations beside it) only from the prover's pool and
 //! outside tests, as it does the openings: the tests' hooks on the transcript and the sumchecks are thread-locals of the
 //! calling thread. The seam reads the trace's size from the per-proof slots and hands it to Mosaic's step
@@ -377,6 +378,9 @@ pub const SMALL_TRACE_LOG: usize = 20;
 /// step's work can move it without the others.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
+    /// The witness built after the honest run: the replay from its checkpoints, the M tables and G's packing
+    /// (`crate::zkvm::prover::assemble`).
+    Witness,
     /// The per-proof slots' commitment ([`crate::pcs::seam::prove_slots`]).
     Commit,
     /// A compute-bound frontend stage (Spartan, DL-A, the register Twist, DL-C).
@@ -393,15 +397,16 @@ pub enum Step {
 /// core); if not, it runs on the prover's pool ([`pool`], one worker per logical CPU).
 ///
 /// The memory-bound stages and the openings run there at every size: a worker on each SMT sibling made them slower.
-/// The commitment, the compute-bound stages and Mosaic use the logical CPUs, except in a proof of a trace of at most
+/// The witness, the commitment, the compute-bound stages and Mosaic use the logical CPUs, except for a trace of at most
 /// 2^[`SMALL_TRACE_LOG`] cycles: their passes are then short, and the SMT siblings' workers cost more in rayon's fork,
 /// steal and join than they add. Up to that size, one worker per core proved faster than one per logical CPU on each
-/// host measured (AMD Zen 5 and Zen 3, Intel); above it, the logical CPUs did on Intel.
+/// host measured (AMD Zen 5 and Zen 3, Intel), the witness too; above it, the logical CPUs did on Intel.
 pub fn on_cores(step: Step, n: usize) -> bool {
     let small = n <= SMALL_TRACE_LOG;
     match step {
         Step::Memory => true,
         Step::Open => true,
+        Step::Witness => small,
         Step::Commit => small,
         Step::Compute => small,
         Step::Mosaic => small,
@@ -487,13 +492,13 @@ pub(crate) mod pins {
 mod tests {
     use super::*;
 
-    /// The steps' pools: the memory-bound stages and the openings on the per-core pool at every size; the commitment,
-    /// the compute-bound stages and Mosaic there up to 2^20 cycles, on the prover's pool above.
+    /// The steps' pools: the memory-bound stages and the openings on the per-core pool at every size; the witness, the
+    /// commitment, the compute-bound stages and Mosaic there up to 2^20 cycles, on the prover's pool above.
     #[test]
     fn step_pool_rule() {
         for n in [1, 17, 20, 21, 22, 26] {
             assert!(on_cores(Step::Memory, n) && on_cores(Step::Open, n), "n = {n}");
-            for step in [Step::Commit, Step::Compute, Step::Mosaic] {
+            for step in [Step::Witness, Step::Commit, Step::Compute, Step::Mosaic] {
                 assert_eq!(on_cores(step, n), n <= 20, "{step:?} at n = {n}");
             }
         }
