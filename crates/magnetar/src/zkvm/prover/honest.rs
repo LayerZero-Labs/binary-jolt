@@ -128,24 +128,35 @@ pub fn run_stats(r: &RunJ) -> (usize, Option<u64>) {
 pub fn entry_ram(loaded: &[(u64, Vec<u8>)], layout: &Layout, input: &[u8], trusted: &[u8], untrusted: &[u8], l: u32) -> WindowRam {
     let io_start = layout.io_start();
     let mut ram = WindowRam::new(io_start, l);
-    let mut words: std::collections::BTreeMap<u64, u64> = std::collections::BTreeMap::new();
-    let mut put = |a: u64, b: u8| {
-        let w = words.entry(a & !7).or_insert(0);
-        *w = *w & !(0xff << (8 * (a & 7))) | (b as u64) << (8 * (a & 7));
-    };
-    for (a, run) in loaded {
-        for (i, &b) in run.iter().enumerate() {
-            put(a + i as u64, b);
+    let inputs = [(layout.input_start, input), (layout.trusted_advice_start, trusted), (layout.untrusted_advice_start, untrusted)];
+    let segments: Vec<(u64, &[u8])> =
+        loaded.iter().map(|(a, run)| (*a, run.as_slice())).chain(inputs).filter(|(_, bytes)| !bytes.is_empty()).collect();
+    // The doublewords the segments cover, as disjoint ascending spans of bytes: each segment is copied into its span
+    // in order, so a later byte at an address wins.
+    let mut covers: Vec<(u64, u64)> = segments.iter().map(|&(a, bytes)| (a & !7, (a + bytes.len() as u64 + 7) & !7)).collect();
+    covers.sort_unstable();
+    let mut spans: Vec<(u64, Vec<u8>)> = Vec::new();
+    for (lo, hi) in covers {
+        match spans.last_mut() {
+            Some((at, span)) if lo <= *at + span.len() as u64 => {
+                let len = span.len().max((hi - *at) as usize);
+                span.resize(len, 0);
+            }
+            _ => spans.push((lo, vec![0; (hi - lo) as usize])),
         }
     }
-    for (start, bytes) in [(layout.input_start, input), (layout.trusted_advice_start, trusted), (layout.untrusted_advice_start, untrusted)] {
-        for (i, &b) in bytes.iter().enumerate() {
-            put(start + i as u64, b);
-        }
+    for (a, bytes) in segments {
+        let i = spans.partition_point(|(at, _)| *at <= a) - 1;
+        let (at, span) = &mut spans[i];
+        let o = (a - *at) as usize;
+        span[o..o + bytes.len()].copy_from_slice(bytes);
     }
-    for (a, w) in words {
-        if let Some(k) = ram.index(a) {
-            ram.set(k, w);
+    for (at, span) in &spans {
+        for (j, word) in span.chunks_exact(8).enumerate() {
+            let w = u64::from_le_bytes(word.try_into().expect("8 bytes"));
+            if let Some(k) = ram.index(at + 8 * j as u64) {
+                ram.set(k, w);
+            }
         }
     }
     ram
