@@ -5,8 +5,7 @@ use super::trace::{mask_of, CellSet, Trace, Walk, PORTS, SNAP_BITS, WRITE};
 use super::CELLS;
 use crate::field::eq::eq_table;
 use crate::protocol::{zero, K};
-use crate::subprotocols::twist::sparse::{CycleMajor, LaneAcc, LaneFold, LaneMul, Lanes, Level, Meta, MultiFold, Segment, Sink, Source, TailRow};
-use crate::subprotocols::twist::WordFold;
+use crate::subprotocols::twist::sparse::{CycleMajor, LaneAcc, LaneFold, LaneMul, Lanes, Layout, Level, Meta, MultiFold, Segment, Sink, Source, TailRow};
 use rayon::prelude::*;
 use std::mem::MaybeUninit;
 
@@ -27,29 +26,27 @@ pub(super) fn virtual_rounds(n: usize) -> usize {
     }
 }
 
-/// The rows of any level, built from the trace (`sparse::Source`) for N terms over N value points (term t at
-/// value slot qs[t], a permutation: `register::Plan` admits only shapes with as many terms as value points). A
-/// row of level i is a block of B = 2^i cycles bound at r with weights w_c = eq(r, c):
+/// The rows of any level, built from the trace (`sparse::Source`) for N terms, term t with address slot t and
+/// value slot t (`register`'s layout). A row of level i is a block of B = 2^i cycles bound at r with weights
+/// w_c = eq(r, c):
 ///   ra_t(k) = sum_c w_c comb_t[ports of cycle c at k],
-///   Val_q(k) = fold_q(k's word at the block start) + sum_{writes to k at c} S_c fold_q(inc_c),
+///   Val_t(k) = fold_t(k's word at the block start) + sum_{writes to k at c} S_c fold_t(inc_c),
 /// with S_c = sum_{c' > c} w_c' (fold_q is F2-linear and Val changes only at writes). Passes walk
 /// the trace in order and keep every register's fold current (one fold per write), so a cell's
 /// value at a block start is read, not folded.
 ///
-/// The passes hold the per-term quantities as [`Lanes`], lane t the term t's: its ra, and its value slot's value
-/// (term order), so a term's product is one lane of one lane-by-lane product.
+/// The passes hold the per-term quantities as [`Lanes`], lane t the term t's (its ra and its value), so a term's
+/// product is one lane of one lane-by-lane product.
 pub(super) struct Rows<'a, const N: usize> {
     trace: &'a Trace<'a>,
     comb: [[K; 8]; N],
     /// comb as lanes, per access mask.
     comb_lanes: [Lanes<N>; 8],
-    /// The folds in slot order (the tail row) and in term order (the passes).
+    /// The value slots' folds, one by one (the tail row) and as lanes (the passes).
     mf: &'a MultiFold,
     lf: LaneFold<N>,
-    /// Cycle point and value slot of each term, and the term of each value slot.
+    /// The cycle point of each term.
     point: [usize; N],
-    qs: [usize; N],
-    term_of: [usize; N],
     /// The level first stored (the virtual rounds' count).
     stored: usize,
     /// Its rows' entry counts, recorded by the last virtual round's pass (whose pairs are those rows), for the
@@ -58,28 +55,25 @@ pub(super) struct Rows<'a, const N: usize> {
 }
 
 impl<'a, const N: usize> Rows<'a, N> {
-    /// The rows of the layout's terms (j, t, q): term t at cycle point j and value slot q; `folds` in slot order.
-    pub fn new(trace: &'a Trace<'a>, comb: [[K; 8]; N], mf: &'a MultiFold, folds: &[&WordFold], terms: &[(usize, usize, usize)], stored: usize) -> Self {
-        assert!(terms.len() == N && terms.iter().enumerate().all(|(t, &(_, a, _))| a == t), "register layout");
-        let (point, qs): ([usize; N], [usize; N]) = (std::array::from_fn(|t| terms[t].0), std::array::from_fn(|t| terms[t].2));
-        let mut term_of = [usize::MAX; N];
-        for (t, &q) in qs.iter().enumerate() {
-            term_of[q] = t;
-        }
-        assert!(folds.len() == N && term_of.iter().all(|&t| t < N), "one value slot per term");
+    /// The rows of `lay`, whose term t is (j, t, t) (cycle point j, address and value slot t).
+    pub fn new(trace: &'a Trace<'a>, comb: [[K; 8]; N], mf: &'a MultiFold, lay: &Layout, stored: usize) -> Self {
+        assert!(lay.ra == N && lay.folds.len() == N && layout_points::<N>(&lay.terms).is_some(), "register layout");
         Rows {
             trace,
             comb,
             comb_lanes: std::array::from_fn(|mask| Lanes::of(|t| comb[t][mask])),
             mf,
-            lf: LaneFold::new(std::array::from_fn(|t| folds[qs[t]])),
-            point,
-            qs,
-            term_of,
+            lf: LaneFold::new(std::array::from_fn(|t| lay.folds[t])),
+            point: layout_points(&lay.terms).unwrap(),
             stored,
             counts: std::sync::Mutex::new(Vec::new()),
         }
     }
+}
+
+/// The cycle point of each term when the terms are (j, t, t).
+fn layout_points<const N: usize>(terms: &[(usize, usize, usize)]) -> Option<[usize; N]> {
+    (terms.len() == N && terms.iter().enumerate().all(|(t, &(_, a, q))| a == t && q == t)).then(|| std::array::from_fn(|t| terms[t].0))
 }
 
 pub(super) struct RowsLevel<'a, const N: usize> {
@@ -186,7 +180,6 @@ impl<const N: usize> RowsLevel<'_, N> {
                 walk.write(col, inc, f);
             }
         }
-        let term_of = &self.src.term_of;
         while let Some(col) = touched.pop() {
             // SAFETY: every cell of `touched` has its ra, start and first word set, and its write terms when
             // in `written`.
@@ -194,9 +187,7 @@ impl<const N: usize> RowsLevel<'_, N> {
             if written.has(col) {
                 val = val.add(unsafe { wv[col].assume_init() }.reduced());
             }
-            let val = val.get();
-            let by_slot: [K; N] = std::array::from_fn(|q| val[term_of[q]]);
-            w.push(Meta { prev: first, next: walk.regs[col], col: col as u32 }, &ra.get(), &by_slot);
+            w.push(Meta { prev: first, next: walk.regs[col], col: col as u32 }, &ra.get(), &val.get());
         }
     }
 
@@ -288,7 +279,7 @@ impl<const N: usize> RowsLevel<'_, N> {
     }
 
     /// Padding-aware: the halted tail's cells (its ports' distinct cells but the zero ones, ascending) with their
-    /// words, ra (comb of the cell's access mask: a row's eq weights sum to 1) and folded values (slot order).
+    /// words, ra (comb of the cell's access mask: a row's eq weights sum to 1) and folded values.
     fn tail_cells(&self) -> Vec<(usize, u64, [K; N], [K; N])> {
         let tr = self.src.trace;
         let (a, regs) = (tr.ports(tr.len() - 1), tr.regs_at(tr.tail));
@@ -310,7 +301,7 @@ impl<const N: usize> RowsLevel<'_, N> {
         let cells = self.tail_cells();
         (0..N)
             .map(|t| {
-                let x = cells.iter().fold(zero(), |acc, (_, _, ra, val)| acc + ra[t] * val[self.src.qs[t]]);
+                let x = cells.iter().fold(zero(), |acc, (_, _, ra, val)| acc + ra[t] * val[t]);
                 let v = crate::subprotocols::sumcheck::tail::hole_mass(&e[self.src.point[t]], live..pairs) * x;
                 [v, if s1 { v } else { zero() }, zero()]
             })
@@ -367,10 +358,7 @@ impl<const N: usize> Level for RowsLevel<'_, N> {
     /// Padding-aware: the passes read the pairs up to the tail's and add the tail's pairs in closed
     /// form (`tail_message`).
     fn message(&self, terms: &[(usize, usize, usize)], e: &[Vec<K>], s1: bool) -> Vec<[K; 3]> {
-        assert!(
-            terms.len() == N && terms.iter().enumerate().all(|(t, &(j, a, q))| a == t && q == self.src.qs[t] && j == self.src.point[t]),
-            "register layout"
-        );
+        assert!(layout_points::<N>(terms) == Some(self.src.point), "register layout");
         let mut q = match (self.block, s1) {
             (1, true) => self.message_cycles::<true>(e),
             (1, false) => self.message_cycles::<false>(e),
@@ -406,7 +394,7 @@ impl<const N: usize> RowsLevel<'_, N> {
     }
 
     /// The first round's message (level 0, one cycle per row) in closed form. With w_t(p) the
-    /// weight of port p in term t's address slot (comb[t][1 << p]) and F_t the fold at term t's value
+    /// weight of port p in term t's address slot (comb[t][1 << p]) and F_t the fold of its value
     /// slot, a cycle's cells contribute sum_p w_t(p) F_t(prev_p) (ports on one cell share its
     /// value, and comb adds their weights), so for the pair (2m, 2m+1):
     ///   S0 = sum_p w_t(p) F_t(prev_p(2m)),   S1 = sum_p w_t(p) F_t(prev_p(2m + 1)),

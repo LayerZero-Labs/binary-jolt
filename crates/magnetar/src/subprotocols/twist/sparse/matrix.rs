@@ -1,6 +1,6 @@
 //! The cycle-major matrix: rows of sorted entries in segments bound in place.
 
-use super::{Meta, Sink, TailRow};
+use super::{Lanes, Meta, Sink, TailRow};
 use crate::protocol::K;
 use rayon::prelude::*;
 use std::mem::MaybeUninit;
@@ -22,6 +22,21 @@ impl RowWriter<'_> {
         for (d, &x) in self.ks[base..base + self.stride].iter_mut().zip(ks) {
             d.write(x);
         }
+        self.meta[self.n].write(meta);
+        self.n += 1;
+    }
+}
+
+impl RowWriter<'_> {
+    /// Push an entry of N address slots and N value slots, as lanes.
+    #[inline(always)]
+    pub fn push_lanes<const N: usize>(&mut self, meta: Meta, ra: Lanes<N>, val: Lanes<N>) {
+        assert_eq!(2 * N, self.stride);
+        let base = self.n * self.stride;
+        let slots = &mut self.ks[base..base + 2 * N];
+        let (a, v) = slots.split_at_mut(N);
+        ra.store(a);
+        val.store(v);
         self.meta[self.n].write(meta);
         self.n += 1;
     }

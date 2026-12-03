@@ -193,7 +193,7 @@ fn rounds_from_trace<P: ProverTr + ?Sized>(
         ($($n:literal),*) => {
             match comb.len() {
                 $($n => {
-                    let rows = Rows::<$n>::new(trace, comb.try_into().unwrap(), mf, &lay.folds, &lay.terms, virt);
+                    let rows = Rows::<$n>::new(trace, comb.try_into().unwrap(), mf, lay, virt);
                     cycle_rounds_from(tr, &rows, virt, lay.stride(), lay, cycle, scale, extras, Some(first), Some(claims), grind_bits(CYCLE_LOSS))
                 })*
                 _ => unreachable!("Plan admits two shapes"),
@@ -309,11 +309,12 @@ fn prove_file<P: ProverTr + ?Sized>(tr: &mut P, bits: Bits, columns: RegisterCol
         eprintln!("[register twist] shape: terms={nt} values={nq} points={} claims={}", plan.cycle.len(), inputs.len());
     }
     let folds: Vec<WordFold> = plan.value.iter().map(|o| WordFold::at(o)).collect();
-    // Term tau = (j, q) has address slot tau: sum_ports weight * indicator, and value slot q.
+    // Term tau = (j, q) has address slot tau: sum_ports weight * indicator, and value slot tau, which holds value
+    // point q (one value point per term: `Plan` admits only shapes with as many terms as value points).
     let lay = Layout {
         ra: nt,
-        folds: folds.iter().collect(),
-        terms: plan.terms.iter().enumerate().map(|(tau, &(j, q))| (j, tau, q)).collect(),
+        folds: plan.terms.iter().map(|&(_, q)| &folds[q]).collect(),
+        terms: (0..nt).map(|tau| (plan.terms[tau].0, tau, tau)).collect(),
     };
     // comb[tau][mask]: the slot value for an access pattern (bit s: the cell is port s's address).
     let comb: Vec<[K; 8]> = weights
@@ -362,8 +363,8 @@ fn prove_file<P: ProverTr + ?Sized>(tr: &mut P, bits: Bits, columns: RegisterCol
     let mut vals = vec![vec![zero(); CELLS]; nq];
     let (ks, metas) = m.into_row();
     for (e, meta) in ks.chunks(lay.stride()).zip(&metas) {
-        for q in 0..nq {
-            vals[q][meta.col as usize] = e[nt + q];
+        for (tau, &(_, q)) in plan.terms.iter().enumerate() {
+            vals[q][meta.col as usize] = e[nt + tau];
         }
     }
     let e_r: Vec<K> = plan.cycle.iter().map(|t| eq_eval(t, &r_t)).collect();

@@ -49,6 +49,28 @@ impl<const N: usize> Lanes<N> {
         let l = self.0.lanes();
         std::array::from_fn(|t| l[t].get())
     }
+
+    /// The lanes s[0..N] (a masked load: nothing past them is read).
+    #[inline(always)]
+    pub fn load(s: &[K]) -> Self {
+        use std::arch::x86_64::_mm512_maskz_loadu_epi64;
+        assert!(s.len() >= N);
+        // SAFETY: the mask covers the 2N words of s[0..N] (asserted in bounds); masked-out words are not
+        // accessed; K is a 16-byte u128 wrapper; the module is compiled only with avx512f.
+        Lanes(V4(unsafe { _mm512_maskz_loadu_epi64(Self::WORDS, s.as_ptr() as *const i64) }))
+    }
+
+    /// Write the lanes into s[0..N] (a masked store: nothing past them is written).
+    #[inline(always)]
+    pub fn store(self, s: &mut [std::mem::MaybeUninit<K>]) {
+        use std::arch::x86_64::_mm512_mask_storeu_epi64;
+        assert!(s.len() >= N);
+        // SAFETY: as in `load`, for writes.
+        unsafe { _mm512_mask_storeu_epi64(s.as_mut_ptr() as *mut i64, Self::WORDS, self.0 .0) }
+    }
+
+    /// The 64-bit words of N lanes.
+    const WORDS: u8 = ((1u16 << (2 * N)) - 1) as u8;
 }
 
 #[cfg(not(zmm))]
@@ -73,6 +95,20 @@ impl<const N: usize> Lanes<N> {
     #[inline(always)]
     pub fn get(self) -> [K; N] {
         self.0.map(V::get)
+    }
+
+    /// The lanes s[0..N].
+    #[inline(always)]
+    pub fn load(s: &[K]) -> Self {
+        Lanes(std::array::from_fn(|t| V::at(s, t)))
+    }
+
+    /// Write the lanes into s[0..N].
+    #[inline(always)]
+    pub fn store(self, s: &mut [std::mem::MaybeUninit<K>]) {
+        for (d, x) in s[..N].iter_mut().zip(self.0) {
+            d.write(x.get());
+        }
     }
 }
 
