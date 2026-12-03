@@ -176,7 +176,7 @@ pub(crate) trait Level: Sync {
     /// This round's message (split weights `e`, every q(1) computed) and the next round's (weights `e_next`) in
     /// one pass, the next one as a polynomial in this round's challenge: per term (q(0), q(1), q(inf)), each the
     /// coefficients (c0, c1, c2) of c0 + c1 r + c2 r^2. None when the level does not fuse rounds (the default).
-    fn message_fused(&self, _terms: &[(usize, usize, usize)], _e: &[SplitEq], _e_next: &[SplitEq]) -> Option<(Vec<[K; 3]>, Vec<[[K; 3]; 3]>)> {
+    fn message_fused(&self, _terms: &[(usize, usize, usize)], _e: &[SplitEq], _e_next: &[SplitEq]) -> Option<(Vec<[K; 3]>, NextMessage)> {
         None
     }
     /// The stored matrix of this level (`rows` rows of `stride` slots).
@@ -204,6 +204,10 @@ pub(crate) trait Level: Sync {
 /// A dense extra of the cycle rounds as a [`Level`] hands it over: (cycle point j, table x), and its next
 /// round's pair sums.
 pub(crate) type Extra = ((usize, Vec<K>), (K, K));
+
+/// The next round's message as a polynomial in this round's challenge ([`Level::message_fused`]): per term
+/// (q(0), q(1), q(inf)), each the coefficients (c0, c1, c2) of c0 + c1 r + c2 r^2.
+pub(crate) type NextMessage = Vec<[[K; 3]; 3]>;
 
 /// A row that repeats to the end of the matrix (`CycleMajor` stores it once): from row `from` on,
 /// every row has these entries (`ks`, `stride` slots each, and `meta`, sorted by column).
@@ -290,7 +294,7 @@ fn run_rounds<P: crate::protocol::ProverTr + ?Sized, L: Source>(
     let mut extras_msg: Option<Vec<(K, K)>> = None;
     let mut handed: Vec<Extra> = Vec::new();
     // A virtual round's message that the previous round's pass computed, as a polynomial in that round's challenge.
-    let mut fused_next: Option<Vec<[[K; 3]; 3]>> = None;
+    let mut fused_next: Option<NextMessage> = None;
     for i in 0..n {
         let start = std::time::Instant::now();
         // With per-point claims, Q_j(1) follows from claim_j = s_j(0) + s_j(1) (Gruen), so the
@@ -460,7 +464,7 @@ fn run_rounds<P: crate::protocol::ProverTr + ?Sized, L: Source>(
         }
         // The extras handed over at the first stored level are bound there already: they join after the fold.
         if !handed.is_empty() {
-            let (xs, sums): (Vec<(usize, Vec<K>)>, Vec<(K, K)>) = std::mem::take(&mut handed).into_iter().unzip();
+            let (xs, sums): (Vec<_>, Vec<_>) = std::mem::take(&mut handed).into_iter().unzip();
             extras.extend(xs);
             // Without the fused fold (no ZMM) the next round sums every extra itself.
             if let Some(f) = &mut extras_msg {

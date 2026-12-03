@@ -7,7 +7,8 @@ use crate::field::eq::eq_table;
 use crate::field::simd::{Mul, Wide, V};
 use crate::protocol::{zero, K};
 use crate::subprotocols::twist::sparse::{
-    CycleMajor, Extra, LaneAcc, LaneFold, LaneMul, Lanes, Layout, Level, Meta, MultiFold, Segment, Sink, Source, SplitEq, TailRow,
+    CycleMajor, Extra, LaneAcc, LaneFold, LaneMul, Lanes, Layout, Level, Meta, MultiFold, NextMessage, Segment, Sink, Source, SplitEq,
+    TailRow,
 };
 use rayon::prelude::*;
 use std::mem::MaybeUninit;
@@ -601,7 +602,7 @@ impl<const N: usize> Level for RowsLevel<'_, N> {
     /// round's as a polynomial in this round's challenge, per term (q(0), q(1), q(inf)) each (c0, c1, c2) of
     /// c0 + c1 r + c2 r^2, its tail pairs included (they do not depend on r). Round 0 (one cycle per row) has its
     /// closed form instead (None). Every q(1) is computed.
-    fn message_fused(&self, terms: &[(usize, usize, usize)], e: &[SplitEq], e_next: &[SplitEq]) -> Option<(Vec<[K; 3]>, Vec<[[K; 3]; 3]>)> {
+    fn message_fused(&self, terms: &[(usize, usize, usize)], e: &[SplitEq], e_next: &[SplitEq]) -> Option<(Vec<[K; 3]>, NextMessage)> {
         if self.block == 1 {
             return None;
         }
