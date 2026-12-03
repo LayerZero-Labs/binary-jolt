@@ -2,7 +2,7 @@
 
 use super::ram::{address_rounds, replay, virtual_rounds, zero_cells_ra, AddressTerms, CellFns, LiveCycles, Replay, Rows};
 use super::sparse::{cycle_rounds_with_products, Layout, MultiFold, RamProducts};
-use super::{halted_tail, val_rounds, word_mle_multi, Phases, WordFold, WORD_VARS};
+use super::{halted_tail, val_rounds, val_rounds_sparse, word_mle_multi, word_mle_sparse, Phases, WordFold, SPARSE_DENSE_LEN, WORD_VARS};
 use crate::field::eq::eq_eval;
 use crate::protocol::{grind_bits, zero, Claim, Error, ProverTr, Result, K};
 use crate::zkvm::prover::ram::twist1::{parse, Step1, Trace1, Twist1, Twist1Prove, ADDRESS_LOSS, CYCLE_LOSS};
@@ -21,11 +21,24 @@ impl Twist1Prove for Fast {
 
 /// The fast prover: the same bytes and claims as [`Twist1::prove_reference`].
 pub(crate) fn prove<P: ProverTr + ?Sized>(tw: &Twist1, tr: &mut P, trace: &Trace1, inputs: &[Claim]) -> Result<Claims> {
-    prove_with(tw, tr, trace, inputs, None)
+    prove_with(tw, tr, trace, inputs, Choices::default())
 }
 
-/// [`prove`] with `virt` virtual cycle rounds ([`virtual_rounds`] when None).
-fn prove_with<P: ProverTr + ?Sized>(tw: &Twist1, tr: &mut P, trace: &Trace1, inputs: &[Claim], virt: Option<usize>) -> Result<Claims> {
+/// The prover's free choices, none of which changes the bytes (the tests run every one).
+#[derive(Clone, Copy, Default)]
+struct Choices {
+    /// Virtual cycle rounds ([`virtual_rounds`] when None).
+    virt: Option<usize>,
+    /// The Val evaluation: dense ([`val_rounds`]) or on the pairs with a store ([`val_rounds_sparse`], storing a
+    /// level of at most this many entries); when None, sparse if at most 1/[`SPARSE_STORES`] of the cycles store.
+    sparse_val: Option<Option<usize>>,
+}
+
+/// The Val evaluation runs on the pairs with a store when at most 1/this of the cycles store.
+const SPARSE_STORES: usize = 16;
+
+/// [`prove`] with the choices `ch`.
+fn prove_with<P: ProverTr + ?Sized>(tw: &Twist1, tr: &mut P, trace: &Trace1, inputs: &[Claim], ch: Choices) -> Result<Claims> {
     let (pts, _) = parse(inputs)?;
     let [rho1_o, rho1_t, rho2_o, rho2_t] = pts;
     let (n, l, v) = (rho1_t.len(), tw.bits.len(), tw.output.v as usize);
@@ -57,7 +70,7 @@ fn prove_with<P: ProverTr + ?Sized>(tw: &Twist1, tr: &mut P, trace: &Trace1, inp
     let last = t - 1;
     let tail = halted_tail(t, |u| inc[u] == 0 && addr[u] == addr[last]);
     let end = (tail + 1).min(t);
-    let Replay { prev, rank, live: live_bits } = replay(&m0, &addr[..end], &inc[..end]);
+    let Replay { prev, rank, live: live_bits, stores } = replay(&m0, &addr[..end], &inc[..end]);
     let tail_word = if tail < t { prev[tail] } else { 0 };
     let live = LiveCycles::new(live_bits, end);
     ph.mark("replay");
@@ -67,7 +80,7 @@ fn prove_with<P: ProverTr + ?Sized>(tw: &Twist1, tr: &mut P, trace: &Trace1, inp
     let (values, writes) = (MultiFold::new(&lay.folds), MultiFold::new(&[&f1, &f2, &fold]));
     let weights = crate::zkvm::prover::ram::eq_run(r_f, tw.output.k_out - (tw.output.c << v), tw.output.expected.len());
     let fns = CellFns { protected: &tw.masks.protected.0, k_out: tw.output.k_out, weights: &weights };
-    let virt = virt.unwrap_or_else(|| virtual_rounds(n));
+    let virt = ch.virt.unwrap_or_else(|| virtual_rounds(n));
     let src = Rows::new(addr, inc, &prev, &rank, &live, tail, tail_word, &values, &writes, &fns, virt);
     let mut prods = RamProducts::from_source(g[2], g[3]);
     let (r_t, mat) = cycle_rounds_with_products(tr, &src, virt, lay.stride(), &lay, &[rho1_t, rho2_t, &rho_z], &g[..2], &mut prods, grind_bits(CYCLE_LOSS));
@@ -115,9 +128,17 @@ fn prove_with<P: ProverTr + ?Sized>(tw: &Twist1, tr: &mut P, trace: &Trace1, inp
     let b = tr.challenges(2);
     let fold = WordFold::combined(&[rho1_o, rho2_o], &b[..2]);
     let (addr_at, inc_at) = (|u: usize| addr[u] as usize, |u: usize| inc[u]);
-    let (r_val, wa_r) = val_rounds(tr, &s1.r_k, &s1.r_t, &addr_at, &inc_at, &fold, tail, &mut ph);
+    let sparse = ch.sparse_val.unwrap_or((stores.len() * SPARSE_STORES <= t).then_some(SPARSE_DENSE_LEN));
+    let (r_val, wa_r) = match sparse {
+        Some(dense_len) => val_rounds_sparse(tr, &s1.r_k, &s1.r_t, &addr_at, &inc_at, &fold, tail, &stores, dense_len, &mut ph),
+        None => val_rounds(tr, &s1.r_k, &s1.r_t, &addr_at, &inc_at, &fold, tail, &mut ph),
+    };
     let folds = [WordFold::at(rho1_o), WordFold::at(rho2_o)];
-    let incs = word_mle_multi(&r_val, inc_at, &MultiFold::new(&folds.iter().collect::<Vec<_>>()), tail);
+    let mf = MultiFold::new(&folds.iter().collect::<Vec<_>>());
+    let incs = match sparse {
+        Some(_) => word_mle_sparse(&r_val, &stores, inc_at, &mf),
+        None => word_mle_multi(&r_val, inc_at, &mf, tail),
+    };
     let s2 = vec![wa_r, incs[0], incs[1]];
     tr.send(&s2);
     ph.mark("val evaluation");
@@ -132,8 +153,9 @@ mod tests {
     use crate::zkvm::prover::ram::masks::{Mask, Masks};
 
     /// The fast prover sends the reference's bytes and returns its claims on random honest traces, at every virtual
-    /// round count: reads, writes (into the output block too), cycles without an access (cell 0, protected), zero
-    /// cells, M0 words and halted tails of every length.
+    /// round count and with the dense and the sparse Val evaluation (stored at once or as late as it can be): reads,
+    /// writes (into the output block too; many or few), cycles without an access (cell 0, protected), zero cells, M0
+    /// words and halted tails of every length.
     #[test]
     fn fast_prover_matches_the_reference_at_every_virtual_round_count() {
         let bits = [4, 5, 6, 7, 8];
@@ -142,7 +164,7 @@ mod tests {
         let stage = Twist1 { bits: &bits, masks: &masks, output: &output, terms: &[] };
         let writable: Vec<u32> = (4..16).chain(18..28).collect();
         let mut rng = TestRng(0x5eed_ca5e);
-        for case in 0..18 {
+        for case in 0..36 {
             let n = 2 + case % 7;
             let t = 1usize << n;
             let tail = match case % 3 {
@@ -157,7 +179,10 @@ mod tests {
                     4..=6 => addr[u] = (rng.next_u64() % 28) as u32,
                     _ => {
                         addr[u] = writable[(rng.next_u64() as usize) % writable.len()];
-                        inc[u] = if rng.next_u64().is_multiple_of(5) { 0 } else { rng.next_u64() >> (rng.next_u64() % 64) };
+                        // Even cases: few stores (one in eight of these accesses).
+                        if case % 2 == 1 || rng.next_u64().is_multiple_of(8) {
+                            inc[u] = if rng.next_u64().is_multiple_of(5) { 0 } else { rng.next_u64() >> (rng.next_u64() % 64) };
+                        }
                     }
                 }
             }
@@ -175,10 +200,14 @@ mod tests {
             let mut dense = jt::prover(b"RAM rows");
             let want = stage.prove_reference(&mut dense, &trace, &reads).unwrap();
             for virt in 1..=n {
-                let mut fast = jt::prover(b"RAM rows");
-                let got = prove_with(&stage, &mut fast, &trace, &reads, Some(virt)).unwrap();
-                assert!(fast.narg() == dense.narg(), "bytes differ: n = {n}, tail = {tail}, {virt} virtual rounds");
-                assert_eq!(got, want, "claims differ: n = {n}, tail = {tail}, {virt} virtual rounds");
+                for sparse_val in [None, Some(2), Some(8)] {
+                    let mut fast = jt::prover(b"RAM rows");
+                    let ch = Choices { virt: Some(virt), sparse_val: Some(sparse_val) };
+                    let got = prove_with(&stage, &mut fast, &trace, &reads, ch).unwrap();
+                    let at = format!("n = {n}, tail = {tail}, {virt} virtual rounds, sparse Val {sparse_val:?}");
+                    assert!(fast.narg() == dense.narg(), "bytes differ: {at}");
+                    assert_eq!(got, want, "claims differ: {at}");
+                }
             }
         }
     }

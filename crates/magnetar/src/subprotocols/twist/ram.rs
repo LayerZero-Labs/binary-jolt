@@ -10,9 +10,7 @@ use std::hash::BuildHasher;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 
 /// Cycle rounds whose rows are built from the trace ([`Rows`]): the matrix is first stored at this level. A virtual
-/// round costs a pass over the trace; the stored level shrinks with every one. MAGNETAR_RAM_VIRTUAL (benchmarks
-/// only, the A/B knob) sets the count, at least 1 and at most n and the replay chunk's bits; every count sends the
-/// same bytes.
+/// round costs a pass over the trace; the stored level shrinks with every one.
 pub(crate) fn virtual_rounds(n: usize) -> usize {
     let most = n.min(CHUNK.trailing_zeros() as usize);
     if let Some(v) = std::env::var("MAGNETAR_RAM_VIRTUAL").ok().and_then(|s| s.parse::<usize>().ok()) {
@@ -38,6 +36,8 @@ pub(crate) struct Replay {
     pub rank: Vec<u16>,
     /// Bit u: whether cycle u's cell is live ([`LiveCycles`]).
     pub live: Vec<u64>,
+    /// The cycles with a nonzero increment, ascending.
+    pub stores: Vec<u32>,
 }
 
 /// The word at addr[u] before every cycle u, from M0 and the increments alone (never the read
@@ -65,7 +65,7 @@ pub(crate) fn replay(m0: &[(u64, u64)], addr: &[u32], inc: &[u64]) -> Replay {
     let mut slot = vec![0u16; t];
     // Per chunk: its distinct addresses ascending, their net increments, and whether each receives
     // a nonzero increment; each cycle's slot is its address's index there.
-    let lists: Vec<(Vec<u32>, Vec<u64>, Vec<bool>)> = prev
+    let lists: Vec<_> = prev
         .par_chunks_mut(CH)
         .zip(slot.par_chunks_mut(CH))
         .enumerate()
@@ -74,27 +74,39 @@ pub(crate) fn replay(m0: &[(u64, u64)], addr: &[u32], inc: &[u64]) -> Replay {
             let mut keys = vec![0u32; SLOTS];
             let mut vals = vec![EMPTY; SLOTS];
             let (mut addrs, mut net, mut wrote): (Vec<u32>, Vec<u64>, Vec<bool>) = (Vec::new(), Vec::new(), Vec::new());
+            let mut stores = Vec::new();
+            // The previous cycle's address and index (a run of one address skips the table).
+            let mut last: Option<(u32, usize)> = None;
             for (i, (p, s)) in pv.iter_mut().zip(sl.iter_mut()).enumerate() {
                 let (a, x) = (addr[c * CH + i], inc[c * CH + i]);
-                let mut h = (a.wrapping_mul(0x9E37_79B1) >> 18) as usize % SLOTS;
-                let k = loop {
-                    if vals[h] == EMPTY {
-                        keys[h] = a;
-                        vals[h] = addrs.len() as u16;
-                        addrs.push(a);
-                        net.push(0);
-                        wrote.push(false);
-                        break addrs.len() - 1;
+                let k = match last {
+                    Some((b, k)) if b == a => k,
+                    _ => {
+                        let mut h = (a.wrapping_mul(0x9E37_79B1) >> 18) as usize % SLOTS;
+                        loop {
+                            if vals[h] == EMPTY {
+                                keys[h] = a;
+                                vals[h] = addrs.len() as u16;
+                                addrs.push(a);
+                                net.push(0);
+                                wrote.push(false);
+                                break addrs.len() - 1;
+                            }
+                            if keys[h] == a {
+                                break vals[h] as usize;
+                            }
+                            h = (h + 1) % SLOTS;
+                        }
                     }
-                    if keys[h] == a {
-                        break vals[h] as usize;
-                    }
-                    h = (h + 1) % SLOTS;
                 };
+                last = Some((a, k));
                 *p = net[k];
                 *s = k as u16;
-                net[k] ^= x;
-                wrote[k] |= x != 0;
+                if x != 0 {
+                    net[k] ^= x;
+                    wrote[k] = true;
+                    stores.push((c * CH + i) as u32);
+                }
             }
             // Renumber the chunk's addresses by rank (ascending address).
             let mut order: Vec<u16> = (0..addrs.len() as u16).collect();
@@ -108,9 +120,9 @@ pub(crate) fn replay(m0: &[(u64, u64)], addr: &[u32], inc: &[u64]) -> Replay {
             }
             let by_rank = |v: &[u64]| order.iter().map(|&j| v[j as usize]).collect::<Vec<u64>>();
             let net = by_rank(&net);
-            let wrote = order.iter().map(|&j| wrote[j as usize]).collect();
-            let addrs = order.iter().map(|&j| addrs[j as usize]).collect();
-            (addrs, net, wrote)
+            let wrote: Vec<bool> = order.iter().map(|&j| wrote[j as usize]).collect();
+            let addrs: Vec<u32> = order.iter().map(|&j| addrs[j as usize]).collect();
+            (addrs, net, wrote, stores)
         })
         .collect();
     // The entries chunk after chunk: chunk c's at offs[c] ...
@@ -124,9 +136,10 @@ pub(crate) fn replay(m0: &[(u64, u64)], addr: &[u32], inc: &[u64]) -> Replay {
     // ... keyed address << 32 | position, so sorting the keys orders each address's entries by
     // chunk.
     let mut keys: Vec<u64> =
-        lists.par_iter().zip(&offs).flat_map_iter(|((a, _, _), &o)| a.iter().enumerate().map(move |(j, &x)| (x as u64) << 32 | (o + j) as u64)).collect();
+        lists.par_iter().zip(&offs).flat_map_iter(|((a, _, _, _), &o)| a.iter().enumerate().map(move |(j, &x)| (x as u64) << 32 | (o + j) as u64)).collect();
     let net: Vec<u64> = lists.par_iter().flat_map_iter(|l| l.1.iter().copied()).collect();
     let wrote: Vec<bool> = lists.par_iter().flat_map_iter(|l| l.2.iter().copied()).collect();
+    let stores: Vec<u32> = lists.par_iter().flat_map_iter(|l| l.3.iter().copied()).collect();
     drop(lists);
     keys.par_sort_unstable();
     let d = keys.len();
@@ -170,7 +183,7 @@ pub(crate) fn replay(m0: &[(u64, u64)], addr: &[u32], inc: &[u64]) -> Replay {
             lw[i / 64] |= (live[e].load(Relaxed) as u64) << (i % 64);
         }
     });
-    Replay { prev, rank: slot, live: live_cycles }
+    Replay { prev, rank: slot, live: live_cycles, stores }
 }
 
 /// Liveness by cycle: whether cycle u's cell is live (nonzero in M0 or given a nonzero increment),
@@ -191,6 +204,26 @@ impl LiveCycles {
     fn get(&self, u: usize) -> bool {
         let u = u.min(self.len - 1);
         self.bits[u / 64] >> (u % 64) & 1 == 1
+    }
+
+    /// The first live cycle in [from, to), a word of bits at a time.
+    #[inline(always)]
+    fn next(&self, from: usize, to: usize) -> Option<usize> {
+        let stored = to.min(self.len);
+        let mut u = from;
+        while u < stored {
+            let w = self.bits[u / 64] >> (u % 64);
+            if w != 0 {
+                let v = u + w.trailing_zeros() as usize;
+                if v < stored {
+                    return Some(v);
+                }
+                break;
+            }
+            u = (u | 63) + 1;
+        }
+        let v = from.max(self.len);
+        (v < to && self.get(self.len - 1)).then_some(v)
     }
 }
 

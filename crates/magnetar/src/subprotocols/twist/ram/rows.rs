@@ -203,34 +203,26 @@ impl<const H: usize> Scratch<H> {
 type ProductRow = [K; 3];
 
 impl RowsLevel<'_> {
-    /// Walk the H blocks from cycle `start`: every live cycle's cell in `sc` (its ranks sorted on return), and
-    /// each block's products' row when `rows` is given.
+    /// Walk the H blocks from cycle `start`: every live cycle's cell in `sc` (its ranks sorted on return), and each
+    /// block's increment row sum (sum_c w_c fold_ro(inc_c)) in `pinc` when given. Only live cycles are visited: a
+    /// zero cell is never incremented. Returns whether a cycle writes.
     #[inline(always)]
-    fn walk<const H: usize>(&self, start: usize, sc: &mut Scratch<H>, mut rows: Option<&mut [ProductRow; H]>) {
+    fn walk<const H: usize>(&self, start: usize, sc: &mut Scratch<H>, mut pinc: Option<&mut [K; H]>) -> bool {
         let (b, s) = (self.block, self.src);
         for &r in &sc.ranks {
             sc.local[r as usize] = 0;
         }
         sc.ranks.clear();
         sc.cells.clear();
+        let mut wrote = false;
         for h in 0..H {
             let base = start + h * b;
-            let (mut pinc, mut pmask, mut pout) = (Wide::zero(), zero(), Wide::zero());
-            for c in 0..b {
-                let u = base + c;
+            let mut acc = Wide::zero();
+            let mut from = base;
+            while let Some(u) = s.live.next(from, base + b) {
+                from = u + 1;
+                let c = u - base;
                 let (a, x) = (s.addr[u], s.inc[u]);
-                if rows.is_some() {
-                    if s.fns.protected(a) {
-                        pmask += self.w[c];
-                    }
-                    if let Some(wt) = s.fns.weight(a) {
-                        pout.madd(&self.weight[c], V::of(wt));
-                    }
-                }
-                if !s.live.get(u) {
-                    // A zero cell: never incremented.
-                    continue;
-                }
                 let r = s.rank(u);
                 let li = match sc.local[r] {
                     0 => {
@@ -245,6 +237,7 @@ impl RowsLevel<'_> {
                 cell.seen[h] = true;
                 cell.ra[h] += self.w[c];
                 if x != 0 {
+                    wrote = true;
                     cell.xinc[h] ^= x;
                     let f = s.writes.fold::<3>(x);
                     if c + 1 < b {
@@ -252,25 +245,56 @@ impl RowsLevel<'_> {
                             *wv = wv.add(self.suffix[c].mul(V::of(fq)));
                         }
                     }
-                    if rows.is_some() {
-                        pinc.madd(&self.weight[c], V::of(f[2]));
-                    }
+                    acc.madd(&self.weight[c], V::of(f[2]));
                 }
             }
-            if let Some(rows) = rows.as_deref_mut() {
-                rows[h] = [pinc.get(), pmask, pout.get()];
+            if let Some(p) = pinc.as_deref_mut() {
+                p[h] = acc.get();
             }
         }
         sc.ranks.sort_unstable();
+        wrote
+    }
+
+    /// The block from cycle `start`'s mask and output row sums (sum_c w_c mask_c, sum_c w_c weight_c), by runs of
+    /// equal addresses (a run adds its eq mass once).
+    #[inline(always)]
+    fn masks(&self, start: usize) -> [K; 2] {
+        let s = self.src;
+        let (mut sums, mut a, mut run) = ([zero(); 2], s.addr[start], self.w[0]);
+        let flush = |a: u32, run: K, sums: &mut [K; 2]| {
+            if s.fns.protected(a) {
+                sums[0] += run;
+            }
+            if let Some(wt) = s.fns.weight(a) {
+                sums[1] += run * wt;
+            }
+        };
+        for c in 1..self.block {
+            let x = s.addr[start + c];
+            if x != a {
+                flush(a, run, &mut sums);
+                (a, run) = (x, zero());
+            }
+            run += self.w[c];
+        }
+        flush(a, run, &mut sums);
+        sums
     }
 
     /// The pair sums of rows (2m, 2m + 1) for the two terms (lane q: value slot q's S0, S1, S_inf), their
     /// products' rows, and the pair's cell count. Walks the pair's 2B cycles.
     #[inline(always)]
     fn pair_sums(&self, m: usize, sc: &mut Scratch<2>) -> ([[K; 3]; 2], [ProductRow; 2], usize) {
-        let s = self.src;
-        let mut rows = [[zero(); 3]; 2];
-        self.walk::<2>(2 * m * self.block, sc, Some(&mut rows));
+        let (s, b) = (self.src, self.block);
+        let mut pinc = [zero(); 2];
+        // Without a write both increments are 0: the products vanish whatever the masks.
+        let rows = if self.walk::<2>(2 * m * b, sc, Some(&mut pinc)) {
+            let ([m0, o0], [m1, o1]) = (self.masks(2 * m * b), self.masks((2 * m + 1) * b));
+            [[pinc[0], m0, o0], [pinc[1], m1, o1]]
+        } else {
+            [[zero(); 3]; 2]
+        };
         let mut acc = [[Wide::zero(); 3]; 2];
         for &r in &sc.ranks {
             let cell = &sc.cells[sc.local[r as usize] as usize - 1];
@@ -297,7 +321,8 @@ impl RowsLevel<'_> {
 
     /// Round 0's pair sums (one cycle per row), in closed form: S0 = fold_q(p0), S1 = fold_q(p1) and S_inf =
     /// fold_q(inc0) if the two cycles access different cells (else 0); zero cells hold word 0 and no increment, so
-    /// they add 0 without a liveness test. Also the products' rows and the pair's live cell count.
+    /// they add 0 without a liveness test. Also the products' rows and the pair's live cell count. The masks are
+    /// looked up only for a pair that writes.
     #[inline(always)]
     fn pair_sums_one(&self, m: usize) -> ([[K; 3]; 2], [ProductRow; 2], usize) {
         let s = self.src;
@@ -307,12 +332,13 @@ impl RowsLevel<'_> {
         let fold = |x: u64| if x == 0 { [zero(); 3] } else { s.writes.fold::<3>(x) };
         let (i0, i1) = (fold(s.inc[u0]), fold(s.inc[u1]));
         let row = |a: u32, i: [K; 3]| [i[2], if s.fns.protected(a) { one() } else { zero() }, s.fns.weight(a).unwrap_or_else(zero)];
+        let prods = if s.inc[u0] != 0 || s.inc[u1] != 0 { [row(a0, i0), row(a1, i1)] } else { [[zero(); 3]; 2] };
         let (rows, cells) = if a0 == a1 {
             (std::array::from_fn(|q| [f0[q], f1[q], zero()]), s.live.get(u0) as usize)
         } else {
             (std::array::from_fn(|q| [f0[q], f1[q], i0[q]]), s.live.get(u0) as usize + s.live.get(u1) as usize)
         };
-        (rows, [row(a0, i0), row(a1, i1)], cells)
+        (rows, prods, cells)
     }
 
     /// The live cells of row `row`, in column order (with `sc` holding their sums).
@@ -418,9 +444,13 @@ impl Level for RowsLevel<'_> {
                 let (from, to) = (k * ch, ((k + 1) * ch).min(live));
                 let mut acc = Weighted::<3>::new([&e[0], &e[1], &e[2]], [&lo[0], &lo[1], &lo[2]], from);
                 let mut out = [zero(); 3];
-                let mut counts = Vec::with_capacity(if record { to - from } else { 0 });
+                let mut counts = if record { vec![0u32; to - from] } else { Vec::new() };
                 let mut sc = (b > 1).then(Scratch::<2>::new);
-                for m in from..to {
+                // A pair without a live cycle adds nothing (zero cells: word 0, no increment) and has no cell.
+                let mut u = 2 * b * from;
+                while let Some(v) = src.live.next(u, 2 * b * to) {
+                    let m = v / (2 * b);
+                    u = 2 * b * (m + 1);
                     let (q, rows, cells) = match sc.as_mut() {
                         Some(sc) => self.pair_sums(m, sc),
                         None => self.pair_sums_one(m),
@@ -431,7 +461,7 @@ impl Level for RowsLevel<'_> {
                     }
                     acc.add(m, [q[0], q[1], prot]);
                     if record {
-                        counts.push(cells as u32);
+                        counts[m - from] = cells as u32;
                     }
                 }
                 (acc.finish(), out, counts)
@@ -482,9 +512,10 @@ impl Level for RowsLevel<'_> {
             .flat_map_iter(|k| {
                 let mut sc = Scratch::<1>::new();
                 (k * ch..((k + 1) * ch).min(rows)).map(move |row| {
-                    let mut r = [[zero(); 3]];
-                    self.walk::<1>(row * b, &mut sc, Some(&mut r));
-                    r[0]
+                    let mut pinc = [zero()];
+                    self.walk::<1>(row * b, &mut sc, Some(&mut pinc));
+                    let [mask, out] = self.masks(row * b);
+                    [pinc[0], mask, out]
                 })
             })
             .collect();

@@ -37,9 +37,9 @@ pub(crate) use dense::{chunk_len, fold_table};
 #[cfg(all(test, feature = "pcs-whir"))]
 pub(crate) use val::prove_val_eval;
 pub use val::lt_eval;
-pub(crate) use val::{halted_tail, prove_val_eval_tail, val_rounds, verify_val_eval, ValEval};
+pub(crate) use val::{halted_tail, prove_val_eval_tail, val_rounds, val_rounds_sparse, verify_val_eval, ValEval, SPARSE_DENSE_LEN};
 pub(crate) use word::WordFold;
-pub(crate) use word::{split_point, word_mle_multi};
+pub(crate) use word::{split_point, word_mle_multi, word_mle_sparse};
 
 use crate::protocol::K;
 
