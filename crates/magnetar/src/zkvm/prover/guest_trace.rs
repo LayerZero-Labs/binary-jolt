@@ -3,8 +3,9 @@
 //! passes to read. Only one guest instruction's Jolt cycles reside in memory at a time; the saved
 //! trace takes 56 bytes per guest instruction, plus its advice, register writes and stores.
 //!
-//! The trace is kept in chunks of [`CHUNK_STEPS`] instructions, each readable once the tracer has filled it, so the
-//! first pass can run beside the tracer ([`GuestTrace::record_beside`]).
+//! The trace is kept in chunks, each readable once the tracer has filled it, so the first pass can run beside the
+//! tracer ([`GuestTrace::record_beside`]): [`FIRST_CHUNK_STEPS`] instructions first, then twice as many in each next
+//! chunk up to [`MAX_CHUNK_STEPS`].
 use std::ops::Range;
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::sync::{Condvar, Mutex, MutexGuard, OnceLock};
@@ -62,9 +63,14 @@ struct Effects {
     stores: Vec<(usize, u64, u64)>,
 }
 
-/// Guest instructions per chunk of a [`GuestTrace`] (3.5 MiB of [`Recorded`]): a reader beside the tracer reads a
-/// chunk once it is full, or once the tracer has stopped.
-const CHUNK_STEPS: usize = 1 << 16;
+/// Guest instructions in the first chunk of a [`GuestTrace`]: a reader beside the tracer reads a chunk once it is
+/// full, or once the tracer has stopped, so a small first chunk lets it start early.
+const FIRST_CHUNK_STEPS: usize = 1 << 10;
+
+/// Guest instructions in the largest chunk (56 MiB of [`Recorded`]). Each chunk holds twice as many as the one before
+/// up to this size, so that a long run is recorded into few large blocks, which the allocator backs with huge pages
+/// (small blocks take a page fault per 4 KiB). A reader beside the tracer trails it by at most one chunk at the end.
+const MAX_CHUNK_STEPS: usize = 1 << 20;
 
 /// Consecutive recorded instructions with their variable fields, and the chunk after them once the tracer links it.
 /// A linked chunk does not change.
@@ -95,7 +101,9 @@ pub(super) struct GuestTrace {
     /// Whether the recorder has stopped (no chunk will be linked any more); readers wait on `linked` for a chunk.
     stopped: Mutex<bool>,
     linked: Condvar,
-    chunk_steps: usize,
+    /// Instructions in the first chunk and in the largest one.
+    first_chunk: usize,
+    max_chunk: usize,
 }
 
 impl Drop for GuestTrace {
@@ -123,18 +131,19 @@ impl GuestTrace {
 
     /// A trace to record ([`Self::record`], [`Self::record_beside`]).
     pub fn empty() -> Self {
-        Self::in_chunks(CHUNK_STEPS)
+        Self::in_chunks(FIRST_CHUNK_STEPS, MAX_CHUNK_STEPS)
     }
 
-    /// A trace to record in chunks of `chunk_steps` instructions.
-    fn in_chunks(chunk_steps: usize) -> Self {
-        assert!(chunk_steps > 0, "chunks hold instructions");
+    /// A trace to record in chunks of `first` instructions, then twice as many as the chunk before, up to `max`.
+    fn in_chunks(first: usize, max: usize) -> Self {
+        assert!(0 < first && first <= max, "chunks hold instructions");
         Self {
             head: Chunk::default(),
             end: OnceLock::new(),
             stopped: Mutex::new(false),
             linked: Condvar::new(),
-            chunk_steps,
+            first_chunk: first,
+            max_chunk: max,
         }
     }
 
@@ -383,6 +392,8 @@ struct Recorder<'t> {
     trace: &'t GuestTrace,
     last: &'t Chunk,
     open: Chunk,
+    /// The instructions the open chunk holds when full.
+    size: usize,
     /// The instructions recorded.
     steps: usize,
 }
@@ -392,7 +403,11 @@ impl<'t> Recorder<'t> {
         Self {
             trace,
             last: &trace.head,
-            open: Chunk::default(),
+            open: Chunk {
+                steps: Vec::with_capacity(trace.first_chunk),
+                ..Chunk::default()
+            },
+            size: trace.first_chunk,
             steps: 0,
         }
     }
@@ -430,25 +445,34 @@ impl<'t> Recorder<'t> {
         chunk.writes.extend_from_slice(&effects.writes);
         chunk.stores.extend_from_slice(&effects.stores);
         self.steps += 1;
-        if chunk.steps.len() == self.trace.chunk_steps {
+        if chunk.steps.len() == self.size {
             self.link();
         }
         Ok(())
     }
 
-    /// Links the open chunk after the last one and wakes the readers waiting for it. The next chunk is allocated at its
-    /// full size: only the last one is not filled.
+    /// Links the full open chunk and opens the next one, twice as large up to the largest, its vectors allocated at the
+    /// sizes the full chunk's suggest (a growing vector would copy its contents).
     fn link(&mut self) {
-        let full = std::mem::replace(
-            &mut self.open,
-            Chunk {
-                steps: Vec::with_capacity(self.trace.chunk_steps),
-                ..Chunk::default()
-            },
-        );
+        let size = (2 * self.size).min(self.trace.max_chunk);
+        let scaled = |len: usize| len.saturating_mul(size) / self.size;
+        let open = Chunk {
+            steps: Vec::with_capacity(size),
+            advice: Vec::with_capacity(scaled(self.open.advice.len())),
+            writes: Vec::with_capacity(scaled(self.open.writes.len())),
+            stores: Vec::with_capacity(scaled(self.open.stores.len())),
+            next: OnceLock::new(),
+        };
+        let full = std::mem::replace(&mut self.open, open);
+        self.size = size;
+        self.append(full);
+    }
+
+    /// Links `chunk` after the last one and wakes the readers waiting for it.
+    fn append(&mut self, chunk: Chunk) {
         let last = self.last;
         assert!(
-            last.next.set(Box::new(full)).is_ok(),
+            last.next.set(Box::new(chunk)).is_ok(),
             "one recorder links the chunks"
         );
         self.last = last.next.get().expect("the chunk just linked");
@@ -458,8 +482,9 @@ impl<'t> Recorder<'t> {
 
     /// The run reached its stall: the last chunk and the run's end.
     fn finish(&mut self, end: TraceEnd) {
-        if !self.open.steps.is_empty() {
-            self.link();
+        let last = std::mem::take(&mut self.open);
+        if !last.steps.is_empty() {
+            self.append(last);
         }
         assert!(self.trace.end.set(end).is_ok(), "one end of the run");
     }
@@ -684,11 +709,11 @@ mod tests {
         (fixed, effects)
     }
 
-    /// A trace of [`steps`] in chunks of `chunk_steps`, ending with the advice tape `tape` of which the fixture's
-    /// were the first byte.
-    fn recorded(chunk_steps: usize, tape: Vec<u8>) -> GuestTrace {
+    /// A trace of [`steps`] in chunks of `first` instructions, then up to `max`, ending with the advice tape `tape` of
+    /// which the fixture's were the first byte.
+    fn recorded((first, max): (usize, usize), tape: Vec<u8>) -> GuestTrace {
         let (fixed, effects) = steps();
-        let trace = GuestTrace::in_chunks(chunk_steps);
+        let trace = GuestTrace::in_chunks(first, max);
         let mut recorder = Recorder::new(&trace);
         for (&(pc, next, reads, write, appended), e) in fixed.iter().zip(&effects) {
             recorder
@@ -709,8 +734,9 @@ mod tests {
     #[test]
     fn each_pass_replays_every_step_with_its_own_fields() {
         let (fixed, effects) = steps();
-        // In one chunk, in chunks of two (an instruction's fields in two chunks' vectors) and one by one.
-        for chunk_steps in [CHUNK_STEPS, 2, 1] {
+        // In one chunk, in chunks of two (an instruction's fields in two chunks' vectors), one by one, and in chunks
+        // of one then two.
+        for chunk_steps in [(FIRST_CHUNK_STEPS, MAX_CHUNK_STEPS), (2, 2), (1, 1), (1, 2)] {
             let trace = recorded(chunk_steps, vec![9, 1, 2, 3]);
             for _ in 0..2 {
                 let mut reader = trace.reader();
@@ -743,7 +769,7 @@ mod tests {
     fn a_reader_beside_the_recorder_waits_for_each_chunk() {
         let (fixed, effects) = steps();
         let n = 40;
-        let trace = GuestTrace::in_chunks(3);
+        let trace = GuestTrace::in_chunks(3, 3);
         std::thread::scope(|scope| {
             scope.spawn(|| {
                 let mut recorder = Recorder::new(&trace);
@@ -780,7 +806,7 @@ mod tests {
         });
 
         // Stopped after 5 steps (a tracer error): 3 in a linked chunk, 2 never linked.
-        let failed = GuestTrace::in_chunks(3);
+        let failed = GuestTrace::in_chunks(3, 3);
         let mut recorder = Recorder::new(&failed);
         for i in 0..5 {
             let (pc, next, reads, write, _) = fixed[i % 3];
@@ -798,7 +824,7 @@ mod tests {
             "the steps never linked"
         );
         // An append in a run that stopped before its end: the tape's bytes are unknown.
-        let failed = GuestTrace::in_chunks(1);
+        let failed = GuestTrace::in_chunks(1, 1);
         let mut recorder = Recorder::new(&failed);
         for (&(pc, next, reads, write, appended), e) in fixed.iter().zip(&effects) {
             recorder
@@ -991,8 +1017,8 @@ mod tests {
         }
     }
 
-    /// The first pass beside the tracer reads the run the recorded trace holds: in chunks of 1, 5 and 64 instructions
-    /// and of the shipped size, the same cycles and facts, the same outcome, and checkpoints (every 64 cycles, thinned
+    /// The first pass beside the tracer reads the run the recorded trace holds: in chunks of 1, 5 and 64 instructions,
+    /// doubling from 1 to 64 and in the shipped sizes, the same cycles and facts, the same outcome, and checkpoints (every 64 cycles, thinned
     /// to at most 16) whose items replay the run's cycles, each item checking its end against the next checkpoint's
     /// reader position.
     #[test]
@@ -1021,8 +1047,15 @@ mod tests {
             )
             .unwrap();
             let halt = facts.halt_cycle;
-            for chunk_steps in [1, 5, 64, CHUNK_STEPS] {
-                let beside = GuestTrace::in_chunks(chunk_steps);
+            for chunk_steps in [
+                (1, 1),
+                (5, 5),
+                (64, 64),
+                (1, 64),
+                (FIRST_CHUNK_STEPS, MAX_CHUNK_STEPS),
+            ] {
+                let (first, max) = chunk_steps;
+                let beside = GuestTrace::in_chunks(first, max);
                 let mut streamed = Vec::new();
                 let again = beside
                     .record_beside(&record, &fixture, &table, 1 << 24, |mut reader| {
@@ -1037,14 +1070,14 @@ mod tests {
                     })
                     .unwrap()
                     .unwrap();
-                assert_eq!(again, facts, "{name}, chunks of {chunk_steps}: the facts");
+                assert_eq!(again, facts, "{name}, chunks of {chunk_steps:?}: the facts");
                 assert!(
                     streamed == cycles,
-                    "{name}, chunks of {chunk_steps}: the cycles"
+                    "{name}, chunks of {chunk_steps:?}: the cycles"
                 );
                 beside.check_outcome(&facts).unwrap();
 
-                let beside = GuestTrace::in_chunks(chunk_steps);
+                let beside = GuestTrace::in_chunks(first, max);
                 let (again, replay) = beside
                     .record_beside(&record, &fixture, &table, 1 << 24, |reader| {
                         honest::run_checkpointed_with(
@@ -1062,7 +1095,7 @@ mod tests {
                     .unwrap();
                 assert_eq!(
                     again, facts,
-                    "{name}, chunks of {chunk_steps}: the checkpointed facts"
+                    "{name}, chunks of {chunk_steps:?}: the checkpointed facts"
                 );
                 let mut replayed = Vec::new();
                 for i in 0..replay.checkpoints.len() {
@@ -1072,7 +1105,7 @@ mod tests {
                 }
                 assert!(
                     replayed == cycles[..=halt],
-                    "{name}, chunks of {chunk_steps}: the items"
+                    "{name}, chunks of {chunk_steps:?}: the items"
                 );
             }
         }
