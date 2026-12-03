@@ -140,7 +140,18 @@ pub(crate) trait Level: Sync {
     fn tail(&self) -> Option<TailRow> {
         None
     }
+    /// The dense extras this source's messages have included so far, for the rounds from this level on (the
+    /// first stored one): per extra its cycle point j, its table x bound at this level's point (one entry per
+    /// row), and its pair sums with the next round's weights `e` (sum_p e[j][p] x(2p), sum_p e[j][p] x(2p + 1)).
+    /// None by default.
+    fn extras(&self, _e: &[Vec<K>]) -> Vec<Extra> {
+        Vec::new()
+    }
 }
+
+/// A dense extra of the cycle rounds as a [`Level`] hands it over: (cycle point j, table x), and its next
+/// round's pair sums.
+pub(crate) type Extra = ((usize, Vec<K>), (K, K));
 
 /// A row that repeats to the end of the matrix (`CycleMajor` stores it once): from row `from` on,
 /// every row has these entries (`ks`, `stride` slots each, and `meta`, sorted by column).
@@ -155,9 +166,8 @@ pub(crate) struct TailRow {
 /// with dense extras (j, x). Each round sends s(X) = sum_j pi_j eq(tau_j,i, X) Q_j(X) in full,
 /// with pi_j the bound eq prefix of point j. The first `virtual_rounds` (at least one) rounds'
 /// rows are built on the fly from `src` and the matrix is materialized directly at that level (no
-/// lower level is ever stored). Returns the point and the bound matrix.
-/// `first`, when given, holds every extra's first-round pair sums (sum_p eq(tau_j[1..], p) x(2p),
-/// the same with x(2p + 1)), computed by whoever built the extra in that pass.
+/// lower level is ever stored). The source's messages include the extras in those rounds, and its first stored
+/// level hands them over bound ([`Level::extras`]). Returns the point and the bound matrix.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn cycle_rounds_from<P: crate::protocol::ProverTr + ?Sized, L: Source>(
     tr: &mut P,
@@ -167,12 +177,10 @@ pub(crate) fn cycle_rounds_from<P: crate::protocol::ProverTr + ?Sized, L: Source
     lay: &Layout,
     tau: &[&[K]],
     scale: &[K],
-    extras: Vec<(usize, Vec<K>)>,
-    first: Option<Vec<(K, K)>>,
     claims: Option<Vec<K>>,
     grind: u32,
 ) -> (Vec<K>, CycleMajor) {
-    run_rounds(tr, src, virtual_rounds, stride, lay, tau, scale, extras, first, claims, grind, None)
+    run_rounds(tr, src, virtual_rounds, stride, lay, tau, scale, claims, grind, None)
 }
 
 /// [`cycle_rounds_from`] with dense [`Products`] (Jolt's region terms) and no per-point claims (their round
@@ -189,7 +197,7 @@ pub(crate) fn cycle_rounds_with_products<P: crate::protocol::ProverTr + ?Sized, 
     prods: &mut RamProducts,
     grind: u32,
 ) -> (Vec<K>, CycleMajor) {
-    run_rounds(tr, src, virtual_rounds, stride, lay, tau, scale, Vec::new(), None, None, grind, Some(prods))
+    run_rounds(tr, src, virtual_rounds, stride, lay, tau, scale, None, grind, Some(prods))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -201,8 +209,6 @@ fn run_rounds<P: crate::protocol::ProverTr + ?Sized, L: Source>(
     lay: &Layout,
     tau: &[&[K]],
     scale: &[K],
-    mut extras: Vec<(usize, Vec<K>)>,
-    first: Option<Vec<(K, K)>>,
     mut claims: Option<Vec<K>>,
     grind: u32,
     mut prods: Option<&mut RamProducts>,
@@ -224,10 +230,11 @@ fn run_rounds<P: crate::protocol::ProverTr + ?Sized, L: Source>(
     }
     // The message of the next stored round when the bind computed it.
     let mut pending: Option<Msg> = None;
-    // The extras' next-round sums when their fold (or, for the first round, their builder)
-    // computed them.
-    assert!(first.as_ref().is_none_or(|f| f.len() == extras.len()));
-    let mut extras_msg: Option<Vec<(K, K)>> = first;
+    // The dense extras from the first stored level on (the source's messages include them before), and their
+    // next-round sums when their fold (or, at that level, the source) computed them.
+    let mut extras: Vec<(usize, Vec<K>)> = Vec::new();
+    let mut extras_msg: Option<Vec<(K, K)>> = None;
+    let mut handed: Vec<Extra> = Vec::new();
     for i in 0..n {
         let start = std::time::Instant::now();
         // With per-point claims, Q_j(1) follows from claim_j = s_j(0) + s_j(1) (Gruen), so the
@@ -334,10 +341,12 @@ fn run_rounds<P: crate::protocol::ProverTr + ?Sized, L: Source>(
         if i + 1 == virt && i + 1 < n {
             // Materialize the first stored level directly, with its round's message per segment.
             let s1n = s1_next();
-            let (mm, parts) = src.level(&point).materialize_then(1 << (n - virt), lay.stride(), |sg, seg| {
+            let level = src.level(&point);
+            let (mm, parts) = level.materialize_then(1 << (n - virt), lay.stride(), |sg, seg| {
                 let half = (seg.offsets.len() - 1) / 2;
                 kern.segment_message(seg, sg * half, &e, s1n)
             });
+            handed = level.extras(&e);
             let (gs, cs): (Vec<Vec<[K; 3]>>, Vec<Vec<u32>>) = parts.into_iter().unzip();
             pending = Some((reduce_terms(gs, lay.terms.len()), cs));
             m = Some(mm);
@@ -376,6 +385,15 @@ fn run_rounds<P: crate::protocol::ProverTr + ?Sized, L: Source>(
             super::fold_table(x, r);
             if i + 1 < n {
                 pad_extra(x, 2 * e[*j].len());
+            }
+        }
+        // The extras handed over at the first stored level are bound there already: they join after the fold.
+        if !handed.is_empty() {
+            let (xs, sums): (Vec<(usize, Vec<K>)>, Vec<(K, K)>) = std::mem::take(&mut handed).into_iter().unzip();
+            extras.extend(xs);
+            // Without the fused fold (no ZMM) the next round sums every extra itself.
+            if let Some(f) = &mut extras_msg {
+                f.extend(sums);
             }
         }
         if trace && (i < 7 || i + 1 == n) {

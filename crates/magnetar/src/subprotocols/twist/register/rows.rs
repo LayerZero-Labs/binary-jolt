@@ -4,8 +4,9 @@
 use super::trace::{mask_of, CellSet, Trace, Walk, PORTS, SNAP_BITS, WRITE};
 use super::CELLS;
 use crate::field::eq::eq_table;
+use crate::field::simd::{Mul, Wide, V};
 use crate::protocol::{zero, K};
-use crate::subprotocols::twist::sparse::{CycleMajor, LaneAcc, LaneFold, LaneMul, Lanes, Layout, Level, Meta, MultiFold, Segment, Sink, Source, TailRow};
+use crate::subprotocols::twist::sparse::{CycleMajor, Extra, LaneAcc, LaneFold, LaneMul, Lanes, Layout, Level, Meta, MultiFold, Segment, Sink, Source, TailRow};
 use rayon::prelude::*;
 use std::mem::MaybeUninit;
 
@@ -37,6 +38,11 @@ pub(super) fn virtual_rounds(n: usize) -> usize {
 ///
 /// The passes hold the per-term quantities as [`Lanes`], lane t the term t's (its ra and its value), so a term's
 /// product is one lane of one lane-by-lane product.
+///
+/// The dense increment terms (per cycle point j with writes, x_j(t) = sum_{Wv claims at j} gamma fold_q(inc_t))
+/// are not tabulated over the cycles: x_j = sum_{terms t at j} xw_t fold_t(inc), with xw_t the Wv claims' weight in
+/// term t, so the passes add them to the messages from the folds of the writes they make anyway, and the first
+/// stored level builds their tables bound at its point ([`Level::extras`]).
 pub(super) struct Rows<'a, const N: usize> {
     trace: &'a Trace<'a>,
     comb: [[K; 8]; N],
@@ -49,14 +55,18 @@ pub(super) struct Rows<'a, const N: usize> {
     point: [usize; N],
     /// The level first stored (the virtual rounds' count).
     stored: usize,
+    /// Per term, the weight of its Wv claims (xw_t); the cycle points with Wv claims.
+    xw: [K; N],
+    xpoints: Vec<usize>,
     /// Its rows' entry counts, recorded by the last virtual round's pass (whose pairs are those rows), for the
     /// pairs before the tail's.
     counts: std::sync::Mutex<Vec<u32>>,
 }
 
 impl<'a, const N: usize> Rows<'a, N> {
-    /// The rows of `lay`, whose term t is (j, t, t) (cycle point j, address and value slot t).
-    pub fn new(trace: &'a Trace<'a>, comb: [[K; 8]; N], mf: &'a MultiFold, lay: &Layout, stored: usize) -> Self {
+    /// The rows of `lay`, whose term t is (j, t, t) (cycle point j, address and value slot t), with the dense
+    /// increment terms of the points `xpoints` (term t's weight in them `xw[t]`).
+    pub fn new(trace: &'a Trace<'a>, comb: [[K; 8]; N], mf: &'a MultiFold, lay: &Layout, stored: usize, xw: [K; N], xpoints: Vec<usize>) -> Self {
         assert!(lay.ra == N && lay.folds.len() == N && layout_points::<N>(&lay.terms).is_some(), "register layout");
         Rows {
             trace,
@@ -66,6 +76,8 @@ impl<'a, const N: usize> Rows<'a, N> {
             lf: LaneFold::new(std::array::from_fn(|t| lay.folds[t])),
             point: layout_points(&lay.terms).unwrap(),
             stored,
+            xw,
+            xpoints,
             counts: std::sync::Mutex::new(Vec::new()),
         }
     }
@@ -83,6 +95,8 @@ pub(super) struct RowsLevel<'a, const N: usize> {
     wcomb: Vec<Lanes<N>>,
     /// S_c = sum_{c' > c} w_c' (zero at the block's last cycle), in every lane.
     suffix: Vec<LaneMul<N>>,
+    /// w_c in every lane.
+    weight: Vec<LaneMul<N>>,
 }
 
 impl<const N: usize> Source for Rows<'_, N> {
@@ -102,9 +116,14 @@ impl<const N: usize> Source for Rows<'_, N> {
         }
         suffix.reverse();
         let wcomb = (0..block * 8).map(|i| Lanes::of(|t| w[i / 8] * self.comb[t][i % 8])).collect();
-        RowsLevel { src: self, block, wcomb, suffix }
+        let weight = w.iter().map(|&x| LaneMul::splat(x)).collect();
+        RowsLevel { src: self, block, wcomb, suffix, weight }
     }
 }
+
+/// The bound increment terms' tasks ([`Level::extras`]): cycles per task, pairs per task.
+const EXTRA_TASK_CYCLES: usize = 1 << 13;
+const EXTRA_TASK_PAIRS: usize = 1 << 12;
 
 /// Parallel tasks over `items` units of `unit` cycles each: (first unit, end unit) ranges.
 fn tasks(items: usize, unit: usize) -> impl IndexedParallelIterator<Item = (usize, usize)> {
@@ -196,9 +215,10 @@ impl<const N: usize> RowsLevel<'_, N> {
     /// by lane; and the number of cells. A cell's even value is fold(start) + its even write terms, its odd value
     /// fold(start) + the sum of the even writes' fold(inc) + its odd write terms; a cell absent from a half has
     /// ra = 0 there (its products there are skipped). Cells whose value is always zero (`Trace::zero`) are left
-    /// out: all their products are zero.
+    /// out: all their products are zero. Also the pair's increment folds sum_c w_c fold(inc_c) per row (the dense
+    /// increment terms' x(2m), x(2m + 1) in lanes).
     #[inline(always)]
-    fn pair_sums<const S1: bool>(&self, walk: &mut Walk<N>, m: usize) -> ([Lanes<N>; 3], usize) {
+    fn pair_sums<const S1: bool>(&self, walk: &mut Walk<N>, m: usize) -> ([Lanes<N>; 3], [Lanes<N>; 2], usize) {
         let (b, tr, lf) = (self.block, self.src.trace, &self.src.lf);
         // Per cell and half: ra (masks `in_h`) and the write terms (`wr_h`); the sum of the even writes' fold(inc)
         // (`fin`); the folded word at the pair start.
@@ -207,6 +227,7 @@ impl<const N: usize> RowsLevel<'_, N> {
         let mut finc: CellLanes<N> = [const { MaybeUninit::uninit() }; CELLS];
         let mut start: CellLanes<N> = [const { MaybeUninit::uninit() }; CELLS];
         let (mut touched, mut in_h, mut wr_h, mut fin): (CellSet, [CellSet; 2], [CellSet; 2], CellSet) = Default::default();
+        let mut x = [LaneAcc::zero(); 2];
         let zero_cells = tr.zero;
         for half in 0..2 {
             for cc in 0..b {
@@ -233,6 +254,7 @@ impl<const N: usize> RowsLevel<'_, N> {
                     if half == 0 {
                         add_lanes(&mut finc, &mut fin, col, f);
                     }
+                    x[half].madd(&self.weight[cc], f);
                     walk.write(col, inc, f);
                 }
             }
@@ -275,7 +297,7 @@ impl<const N: usize> RowsLevel<'_, N> {
                 (None, None) => unreachable!("a touched cell is in a half"),
             }
         }
-        (s.map(LaneAcc::reduced), cells)
+        (s.map(LaneAcc::reduced), x.map(LaneAcc::reduced), cells)
     }
 
     /// Padding-aware: the halted tail's cells (its ports' distinct cells but the zero ones, ascending) with their
@@ -352,6 +374,63 @@ impl<const N: usize> Level for RowsLevel<'_, N> {
         CycleMajor::build_with_then(rows, stride, count, |row| Walk::at(tr, lf, row * b), |walk, row, w| self.row_walk(walk, row, w), after, self.tail())
     }
 
+    /// The dense increment terms bound at this level's point: row k's x_j = sum_{terms t at j} xw_t sum_c w_c
+    /// fold_t(inc at the row's cycle c), equal, value for value, to the table of x_j(t) bound round by round.
+    fn extras(&self, e: &[Vec<K>]) -> Vec<Extra> {
+        let (b, src) = (self.block, self.src);
+        let (tr, lf) = (src.trace, &src.lf);
+        if src.xpoints.is_empty() {
+            return Vec::new();
+        }
+        let rows = tr.len() / b;
+        // Per row, lane t: sum_c w_c fold_t(inc_c); the rows from `live` on hold only the tail's cycles (zero
+        // increments).
+        let live = tr.tail.div_ceil(b);
+        let per_task = (EXTRA_TASK_CYCLES / b).max(1);
+        let mut folds = vec![Lanes::<N>::zero(); live];
+        folds.par_chunks_mut(per_task).enumerate().for_each(|(k, out)| {
+            for (i, x) in out.iter_mut().enumerate() {
+                let u = (k * per_task + i) * b;
+                let mut acc = LaneAcc::zero();
+                for (c, &inc) in tr.inc[u..u + b].iter().enumerate() {
+                    if inc != 0 {
+                        acc.madd(&self.weight[c], lf.fold(inc));
+                    }
+                }
+                *x = acc.reduced();
+            }
+        });
+        src.xpoints
+            .iter()
+            .map(|&j| {
+                assert_eq!(2 * e[j].len(), rows);
+                let x: Vec<K> = (0..rows)
+                    .into_par_iter()
+                    .map(|row| {
+                        folds.get(row).map_or(zero(), |f| {
+                            let l = f.get();
+                            (0..N).filter(|&t| src.point[t] == j).fold(zero(), |a, t| a + src.xw[t] * l[t])
+                        })
+                    })
+                    .collect();
+                let sums = x
+                    .par_chunks(2 * EXTRA_TASK_PAIRS)
+                    .zip(e[j].par_chunks(EXTRA_TASK_PAIRS))
+                    .map(|(xs, ej)| {
+                        let (mut a, mut c) = (Wide::zero(), Wide::zero());
+                        for (p, &w) in ej.iter().enumerate() {
+                            let w = Mul::new(w);
+                            a.madd(&w, V::of(xs[2 * p]));
+                            c.madd(&w, V::of(xs[2 * p + 1]));
+                        }
+                        (a.get(), c.get())
+                    })
+                    .reduce(|| (zero(), zero()), |p, q| (p.0 + q.0, p.1 + q.1));
+                ((j, x), sums)
+            })
+            .collect()
+    }
+
     /// The pair messages directly from the trace ([`Self::pair_sums`]), equal, value for value, to
     /// the stored rows'.
     ///
@@ -374,16 +453,20 @@ impl<const N: usize> Level for RowsLevel<'_, N> {
     }
 }
 
-/// Sum per-task message parts (lane t: term t) into (q(0), q(1), q(inf)) per term.
-fn sum_parts<const N: usize>(parts: impl IntoIterator<Item = [Lanes<N>; 3]>) -> Vec<[K; 3]> {
-    let mut total = [Lanes::zero(); 3];
+/// Per-task message parts, lane t the term t's: its (q(0), q(1), q(inf)) and its increment folds' (x(0), x(1)).
+type Parts<const N: usize> = [Lanes<N>; 5];
+
+/// Sum per-task message parts into (q(0), q(1), q(inf)) per term, with the dense increment terms: term t adds
+/// xw_t (x(0), x(1), 0) (a linear term; Q_j sums its point's terms).
+fn sum_parts<const N: usize>(parts: impl IntoIterator<Item = Parts<N>>, xw: &[K; N]) -> Vec<[K; 3]> {
+    let mut total = [Lanes::zero(); 5];
     for g in parts {
-        for x in 0..3 {
+        for x in 0..5 {
             total[x] = total[x].add(g[x]);
         }
     }
-    let lanes = total.map(Lanes::get);
-    (0..N).map(|t| std::array::from_fn(|x| lanes[x][t])).collect()
+    let l = total.map(Lanes::get);
+    (0..N).map(|t| [l[0][t] + xw[t] * l[3][t], l[1][t] + xw[t] * l[4][t], l[2][t]]).collect()
 }
 
 impl<const N: usize> RowsLevel<'_, N> {
@@ -416,11 +499,11 @@ impl<const N: usize> RowsLevel<'_, N> {
             }
             s.reduced()
         };
-        let parts: Vec<[Lanes<N>; 3]> = tasks(tr.tail.div_ceil(2), 2)
+        let parts: Vec<Parts<N>> = tasks(tr.tail.div_ceil(2), 2)
             .map(|(lo, hi)| {
                 let mut walk = Walk::at(tr, lf, 2 * lo);
                 // The task's eq-weighted sums stay unreduced (one reduction each at the end).
-                let mut g = [LaneAcc::zero(); 3];
+                let mut g = [LaneAcc::zero(); 5];
                 for m in lo..hi {
                     let (a0, a1) = (tr.ports(2 * m), tr.ports(2 * m + 1));
                     let w = self.weights(e, m);
@@ -430,6 +513,7 @@ impl<const N: usize> RowsLevel<'_, N> {
                         let c = a0[WRITE];
                         let f = lf.fold(inc0);
                         g[2].madd(&w, LaneMul::of(comb[mask_of(&a0, c)].add(comb[mask_of(&a1, c)])).mul(f));
+                        g[3].madd(&w, f);
                         walk.write(c, inc0, f);
                     }
                     if S1 {
@@ -437,13 +521,17 @@ impl<const N: usize> RowsLevel<'_, N> {
                     }
                     let inc1 = tr.inc[2 * m + 1];
                     if inc1 != 0 {
-                        walk.write(a1[WRITE], inc1, lf.fold(inc1));
+                        let f = lf.fold(inc1);
+                        if S1 {
+                            g[4].madd(&w, f);
+                        }
+                        walk.write(a1[WRITE], inc1, f);
                     }
                 }
                 g.map(LaneAcc::reduced)
             })
             .collect();
-        sum_parts(parts)
+        sum_parts(parts, &self.src.xw)
     }
 
     /// The pair messages of the levels of two or more cycles per row ([`Self::pair_sums`]); level 0 is
@@ -452,13 +540,13 @@ impl<const N: usize> RowsLevel<'_, N> {
     fn message_pairs<const S1: bool>(&self, e: &[Vec<K>]) -> Vec<[K; 3]> {
         let (b, tr, lf) = (self.block, self.src.trace, &self.src.lf);
         let record = 2 * b == 1 << self.src.stored;
-        let parts: Vec<([Lanes<N>; 3], Vec<u32>)> = tasks(tr.tail.div_ceil(2 * b), 2 * b)
+        let parts: Vec<(Parts<N>, Vec<u32>)> = tasks(tr.tail.div_ceil(2 * b), 2 * b)
             .map(|(lo, hi)| {
                 let mut walk = Walk::at(tr, lf, 2 * lo * b);
-                let mut g = [LaneAcc::zero(); 3];
+                let mut g = [LaneAcc::zero(); 5];
                 let mut counts = Vec::with_capacity(if record { hi - lo } else { 0 });
                 for m in lo..hi {
-                    let (s, cells) = self.pair_sums::<S1>(&mut walk, m);
+                    let (s, xs, cells) = self.pair_sums::<S1>(&mut walk, m);
                     if record {
                         counts.push(cells as u32);
                     }
@@ -468,14 +556,18 @@ impl<const N: usize> RowsLevel<'_, N> {
                             g[x].madd(&w, s[x]);
                         }
                     }
+                    g[3].madd(&w, xs[0]);
+                    if S1 {
+                        g[4].madd(&w, xs[1]);
+                    }
                 }
                 (g.map(LaneAcc::reduced), counts)
             })
             .collect();
-        let (sums, counts): (Vec<[Lanes<N>; 3]>, Vec<Vec<u32>>) = parts.into_iter().unzip();
+        let (sums, counts): (Vec<Parts<N>>, Vec<Vec<u32>>) = parts.into_iter().unzip();
         if record {
             *self.src.counts.lock().unwrap() = counts.concat();
         }
-        sum_parts(sums)
+        sum_parts(sums, &self.src.xw)
     }
 }
