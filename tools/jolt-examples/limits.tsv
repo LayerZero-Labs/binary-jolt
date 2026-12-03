@@ -120,6 +120,7 @@ const	src/zkvm/prover/assemble.rs	ITEM_BYTES	1<<31	impl	witness pass: memory the
 const	src/zkvm/prover/honest.rs	CHECKPOINT_MIN	1<<12	impl	witness pass: the least spacing of the run's checkpoints (cycles, a whole number of plane chunks); no protocol meaning
 const	src/zkvm/prover/honest.rs	CHECKPOINTS	512	impl	witness pass: checkpoints kept at most (beyond, every other one is dropped and the spacing doubles); no protocol meaning
 const	src/zkvm/prover/honest.rs	CHECKPOINT_BYTES	1<<30	impl	witness pass: memory the checkpoints may hold (RAM page tables and copied pages); no protocol meaning
+const	src/zkvm/prover/guest_trace.rs	CHUNK_STEPS	1<<16	impl	guest trace: instructions per chunk, the unit a first pass beside the tracer reads once the tracer has recorded it; no protocol meaning
 const	src/zkvm/prover/trace.rs	LANE_ROM_A	0	impl	witness planes: the 64-bit input lanes TraceInputsJ::fill_z transposes per 64-cycle chunk; no protocol meaning
 const	src/zkvm/prover/trace.rs	LANE_ROM_B	1	impl	witness planes: the 64-bit input lanes TraceInputsJ::fill_z transposes per 64-cycle chunk; no protocol meaning
 const	src/zkvm/prover/trace.rs	LANE_PC	2	impl	witness planes: the 64-bit input lanes TraceInputsJ::fill_z transposes per 64-cycle chunk; no protocol meaning
