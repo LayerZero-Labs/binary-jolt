@@ -685,9 +685,11 @@ mod tests {
     use crate::zkvm::prover::{honest, keygen, ram::window::Window, templates, testkit};
     use crate::zkvm::prover::testkit::honest::IntervalRegions;
 
-    /// The steps of [`each_pass_replays_every_step_with_its_own_fields`]: (pc, next, reads, write, bytes appended to
-    /// the advice tape) and their variable fields.
-    fn steps() -> ([(u64, u64, [u64; 2], u64, usize); 3], [Effects; 3]) {
+    /// A step's fixed fields: (pc, next, reads, write, bytes appended to the advice tape).
+    type Fixed = (u64, u64, [u64; 2], u64, usize);
+
+    /// The steps of [`each_pass_replays_every_step_with_its_own_fields`]: their fixed fields and their variable ones.
+    fn steps() -> ([Fixed; 3], [Effects; 3]) {
         let fixed = [
             (4, 12, [1, 2], 3, 0),
             (12, 8, [4, 5], 6, 2),
