@@ -193,7 +193,7 @@ fn rounds_from_trace<P: ProverTr + ?Sized>(
         ($($n:literal),*) => {
             match comb.len() {
                 $($n => {
-                    let rows = Rows::<$n, $n>::new(trace, comb.try_into().unwrap(), mf, virt);
+                    let rows = Rows::<$n>::new(trace, comb.try_into().unwrap(), mf, &lay.folds, &lay.terms, virt);
                     cycle_rounds_from(tr, &rows, virt, lay.stride(), lay, cycle, scale, extras, Some(first), Some(claims), grind_bits(CYCLE_LOSS))
                 })*
                 _ => unreachable!("Plan admits two shapes"),

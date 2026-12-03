@@ -1,8 +1,7 @@
 //! The register trace in compact form, and walks over it that keep every register's folds current.
 
 use super::CELLS;
-use crate::protocol::K;
-use crate::subprotocols::twist::sparse::MultiFold;
+use crate::subprotocols::twist::sparse::{LaneFold, Lanes};
 use rayon::prelude::*;
 
 /// Address ports, in slot order: RA1 (rv1), RA2 (rv2), WA (wv).
@@ -187,25 +186,23 @@ impl<'a> Trace<'a> {
     }
 }
 
-/// A walk over consecutive cycles: the register words and their folds at every value slot.
-pub(super) struct Walk<const NQ: usize> {
+/// A walk over consecutive cycles: the register words and their folds (lane t: the fold at term t's value point).
+pub(super) struct Walk<const N: usize> {
     pub regs: [u64; CELLS],
-    pub folded: [[K; NQ]; CELLS],
+    pub folded: [Lanes<N>; CELLS],
 }
 
-impl<const NQ: usize> Walk<NQ> {
+impl<const N: usize> Walk<N> {
     /// The walk before cycle u.
-    pub fn at(tr: &Trace, mf: &MultiFold, u: usize) -> Self {
+    pub fn at(tr: &Trace, lf: &LaneFold<N>, u: usize) -> Self {
         let regs = tr.regs_at(u);
-        Walk { regs, folded: regs.map(|v| mf.fold::<NQ>(v)) }
+        Walk { regs, folded: regs.map(|v| if v == 0 { Lanes::zero() } else { lf.fold(v) }) }
     }
 
     /// Apply the write of increment `inc` (nonzero, folds `f`) to cell `col`.
     #[inline(always)]
-    pub fn write(&mut self, col: usize, inc: u64, f: &[K; NQ]) {
+    pub fn write(&mut self, col: usize, inc: u64, f: Lanes<N>) {
         self.regs[col] ^= inc;
-        for (a, &x) in self.folded[col].iter_mut().zip(f) {
-            *a += x;
-        }
+        self.folded[col] = self.folded[col].add(f);
     }
 }

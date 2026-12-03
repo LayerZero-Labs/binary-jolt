@@ -16,9 +16,11 @@
 
 mod extras;
 mod kernels;
+mod lanes;
 mod matrix;
 
 pub(crate) use extras::{RamProducts, EXTRA_CHUNK};
+pub(crate) use lanes::{LaneAcc, LaneFold, LaneMul, Lanes};
 pub(crate) use matrix::{CycleMajor, Segment};
 #[cfg(zmm)]
 use extras::fold_extra;
