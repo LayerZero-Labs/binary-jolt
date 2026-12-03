@@ -40,6 +40,7 @@
 // `magnetar_pool_poison` is set through RUSTFLAGS only (no manifest feature declares it).
 #![allow(unexpected_cfgs)]
 
+use super::reserve::{self, Kind};
 use crate::protocol::K;
 use rayon::prelude::*;
 use std::mem::MaybeUninit;
@@ -54,11 +55,11 @@ const POISON: bool = cfg!(any(test, magnetar_pool_poison));
 /// and more with a fresh mapping (`DEFAULT_MMAP_THRESHOLD_MAX` is 32 MiB on 64-bit, and the request
 /// adds a header); the macOS bound is the measured one of the original pool.
 #[cfg(all(not(any(test, magnetar_pool_poison)), target_os = "linux", target_env = "gnu"))]
-const MIN_BYTES: usize = 32 << 20;
+pub(crate) const MIN_BYTES: usize = 32 << 20;
 #[cfg(all(not(any(test, magnetar_pool_poison)), not(all(target_os = "linux", target_env = "gnu"))))]
-const MIN_BYTES: usize = (128 << 20) + 1;
+pub(crate) const MIN_BYTES: usize = (128 << 20) + 1;
 #[cfg(any(test, magnetar_pool_poison))]
-const MIN_BYTES: usize = 1;
+pub(crate) const MIN_BYTES: usize = 1;
 /// Bytes the pool may hold between uses, over all element types.
 const MAX_BYTES: usize = 6 << 30;
 /// The budget under a [`RoomAllocator`], which keeps pooled tables under the large allocations'
@@ -555,11 +556,19 @@ fn room_allocator() -> bool {
     MARKS.on.load(Ordering::Relaxed)
 }
 
-// SAFETY: every request goes to the system allocator unchanged; releasing pooled tables first only
-// frees memory the pool owns, and the counters are bookkeeping.
+// SAFETY: every request goes to the system allocator unchanged, or to the prefaulted reserve ([`reserve`]), which
+// serves a block from address space it alone hands out (never twice) and frees only its own blocks; releasing pooled
+// tables first only frees memory the pool owns, and the counters are bookkeeping.
 unsafe impl std::alloc::GlobalAlloc for RoomAllocator {
     unsafe fn alloc(&self, layout: std::alloc::Layout) -> *mut u8 {
         headroom(&MARKS, &STORE, large(layout.size()));
+        reserve::note(Kind::Alloc, layout.size(), 0, 0);
+        reserve::traced(layout.size(), 0);
+        // A fresh block from the prefaulted reserve when one serves it (its pages are already advised).
+        if let Some(p) = reserve::take(layout, false) {
+            MARKS.count(0, large(layout.size()));
+            return p;
+        }
         let p = unsafe { std::alloc::System.alloc(layout) };
         if !p.is_null() {
             MARKS.count(0, large(layout.size()));
@@ -570,6 +579,13 @@ unsafe impl std::alloc::GlobalAlloc for RoomAllocator {
 
     unsafe fn alloc_zeroed(&self, layout: std::alloc::Layout) -> *mut u8 {
         headroom(&MARKS, &STORE, large(layout.size()));
+        reserve::note(Kind::AllocZeroed, layout.size(), 0, 0);
+        reserve::traced(layout.size(), 0);
+        // The reserve's blocks are never reused: their pages read zero.
+        if let Some(p) = reserve::take(layout, true) {
+            MARKS.count(0, large(layout.size()));
+            return p;
+        }
         let p = unsafe { std::alloc::System.alloc_zeroed(layout) };
         if !p.is_null() {
             MARKS.count(0, large(layout.size()));
@@ -579,13 +595,24 @@ unsafe impl std::alloc::GlobalAlloc for RoomAllocator {
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: std::alloc::Layout) {
-        unsafe { std::alloc::System.dealloc(ptr, layout) };
+        reserve::note(Kind::Free, 0, layout.size(), 0);
+        if !reserve::give_back(ptr, layout.size()) {
+            unsafe { std::alloc::System.dealloc(ptr, layout) };
+        }
         MARKS.count(large(layout.size()), 0);
     }
 
     unsafe fn realloc(&self, ptr: *mut u8, layout: std::alloc::Layout, new_size: usize) -> *mut u8 {
         let (old, new) = (large(layout.size()), large(new_size));
         headroom(&MARKS, &STORE, new.saturating_sub(old));
+        reserve::note(Kind::Realloc, new_size, layout.size(), 0);
+        reserve::traced(new_size, layout.size());
+        if let Some(p) = unsafe { reserve::resize(ptr, layout, new_size) } {
+            if !p.is_null() {
+                MARKS.count(old, new);
+            }
+            return p;
+        }
         let p = unsafe { std::alloc::System.realloc(ptr, layout, new_size) };
         if !p.is_null() {
             MARKS.count(old, new);
@@ -606,6 +633,12 @@ pub fn set_huge_pages(on: bool) {
     HUGE_PAGES.store(on, Ordering::Relaxed);
 }
 
+/// Whether [`RoomAllocator`] asks for transparent huge pages.
+#[cfg(target_os = "linux")]
+pub(crate) fn huge_pages() -> bool {
+    HUGE_PAGES.load(Ordering::Relaxed)
+}
+
 /// Blocks from this size on get transparent huge pages ([`advise_huge`]): the smallest that can hold a whole one.
 #[cfg(target_os = "linux")]
 const HUGE_MIN: usize = 2 << 20;
@@ -623,7 +656,7 @@ const HUGE_MIN: usize = 2 << 20;
 /// less than 16 bytes before, a page boundary, glibc's mapping has one more page; the advice then splits it in two,
 /// and growing that block copies it.)
 #[cfg(target_os = "linux")]
-fn advise_huge(p: *mut u8, size: usize) {
+pub(crate) fn advise_huge(p: *mut u8, size: usize) {
     if size < HUGE_MIN || !HUGE_PAGES.load(Ordering::Relaxed) {
         return;
     }
@@ -651,7 +684,7 @@ pub(crate) fn page_size() -> usize {
 }
 
 #[cfg(not(target_os = "linux"))]
-fn advise_huge(_: *mut u8, _: usize) {}
+pub(crate) fn advise_huge(_: *mut u8, _: usize) {}
 
 /// The bytes of an allocation of `size` that the counters track: large ones only.
 fn large(size: usize) -> usize {
@@ -755,6 +788,12 @@ pub fn reset_mark() {
     MARKS.mark.store(MARKS.live.load(Ordering::Relaxed), Ordering::Relaxed);
 }
 
+/// The prefaulted reserve's regions mapped and bytes handed out so far in this process (diagnostics): it serves only
+/// under a [`RoomAllocator`], from the start of a trace on (`runtime::reserve`).
+pub fn reserve_served() -> (usize, usize) {
+    reserve::served()
+}
+
 /// The [`RoomAllocator`]'s live large bytes and their high-water mark, if it is installed
 /// (diagnostics).
 pub fn allocator_marks() -> Option<(usize, usize)> {
@@ -765,6 +804,7 @@ pub fn allocator_marks() -> Option<(usize, usize)> {
 pub fn clear() {
     #[cfg(test)]
     CLEARS.with(|count| count.set(count.get() + 1));
+    reserve::release_ahead();
     let all = std::mem::take(&mut *store());
     if !all.is_empty() {
         drop_in_background(all);

@@ -69,11 +69,16 @@ impl Shared {
 pub struct Prefault {
     shared: Arc<Shared>,
     helpers: Vec<JoinHandle<()>>,
+    /// The prefaulted reserve, when this trace owns it.
+    reserve: Option<super::reserve::Armed>,
 }
 
 impl Prefault {
     /// Up to `threads` helpers named `name` (none outside Linux, or those the OS refuses).
     pub fn new(name: &str, threads: usize) -> Self {
+        // The trace starts: the prefaulted reserve for the proof's later large blocks (unless switched off, or another
+        // trace owns it).
+        let reserve = super::reserve::arm();
         let shared = Arc::new(Shared { state: Mutex::default(), wake: Condvar::new() });
         let helpers = if cfg!(target_os = "linux") {
             (0..threads)
@@ -85,7 +90,7 @@ impl Prefault {
         } else {
             Vec::new()
         };
-        Prefault { shared, helpers }
+        Prefault { shared, helpers, reserve }
     }
 
     /// Whether any helper runs: without one, [`Self::block`] and [`Self::writer_at`] do nothing.
@@ -137,6 +142,10 @@ impl Prefault {
 
 impl Drop for Prefault {
     fn drop(&mut self) {
+        // The trace ends: the prefaulted reserve's helpers may stop with it.
+        if let Some(armed) = self.reserve.take() {
+            super::reserve::trace_done(armed);
+        }
         self.shared.state().stop = true;
         self.shared.wake.notify_all();
         for helper in self.helpers.drain(..) {
@@ -175,7 +184,7 @@ fn help(shared: &Shared) {
 
 /// Faults in the pages [from, to) as writes would, without writing: false when the kernel does not know the advice.
 #[cfg(target_os = "linux")]
-fn populate_write(from: usize, to: usize) -> bool {
+pub(crate) fn populate_write(from: usize, to: usize) -> bool {
     // SAFETY: MADV_POPULATE_WRITE writes no byte: it only faults in, as a write would, the pages of [from, to) that are
     // not present (a fresh page reads zero either way) and leaves present ones as they are. A range that is not mapped
     // writable fails with ENOMEM or EFAULT and changes nothing.
@@ -184,7 +193,7 @@ fn populate_write(from: usize, to: usize) -> bool {
 }
 
 #[cfg(not(target_os = "linux"))]
-fn populate_write(_: usize, _: usize) -> bool {
+pub(crate) fn populate_write(_: usize, _: usize) -> bool {
     false
 }
 
