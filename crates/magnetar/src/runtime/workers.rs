@@ -35,8 +35,11 @@
 //! [`install_on_cores`]: the stage's thread, a worker of the prover's pool, waits in rayon's cross-pool `install`, and
 //! the stage queues nothing to the prover's pool (DL-B's companion has its own), so the rule above holds. When the two
 //! pools would have the same worker count (RAYON_NUM_THREADS set, no SMT, or no topology to read) there is one pool:
-//! [`cores`] is [`pool`]. The seam ([`crate::pcs::seam::prove_slots`]) runs the openings there too when it is called on
-//! the prover's pool; called from another thread (the backends' tests), it opens on that thread.
+//! [`cores`] is [`pool`]. It is [`pool`] too when the per-core pool cannot be built (the OS or a container's limit
+//! refusing its threads): the build is tried once, and the stages then run on the prover's pool. The moved work keeps
+//! the calling thread's measurement depth ([`install_on_cores`]); the frontend also hands it the caller's
+//! padding-aware switch. The seam ([`crate::pcs::seam::prove_slots`]) runs the openings there too when it is called on
+//! the prover's pool, outside tests; called from another thread (the backends' tests), it opens on that thread.
 //!
 //! The M lane and the Trees M lane ([`crate::zkvm::prover::frontend`], specs/binary-jolt/jolt/J13-fs.md J13.2) run the
 //! M block, and later Trees M, beside the main chain on a third pool, [`m_lane`] (workers `magnetar-m-lane-N`,
@@ -98,17 +101,31 @@ pub fn pool() -> &'static rayon::ThreadPool {
 }
 
 /// The per-core pool, built on first use: [`core_threads`] workers `magnetar-core-N`, for the memory-bound stages
-/// ([`install_on_cores`]). It is [`pool`] itself when the two would have the same worker count.
+/// ([`install_on_cores`]). It is [`pool`] itself when the two would have the same worker count, and when the per-core
+/// pool cannot be built (a failed build is not retried).
 pub fn cores() -> &'static rayon::ThreadPool {
     static CORES: OnceLock<Option<rayon::ThreadPool>> = OnceLock::new();
     CORES
         .get_or_init(|| {
-            let k = core_threads();
-            let own = || builder("magnetar-core").num_threads(k).build().expect("the per-core pool");
-            (k != pool().current_num_threads()).then(own)
+            own_cores(core_threads(), pool().current_num_threads(), |k| builder("magnetar-core").num_threads(k).build())
         })
         .as_ref()
         .unwrap_or_else(|| pool())
+}
+
+/// The per-core pool of `k` workers beside a prover's pool of `prover` workers: none when the counts agree or when
+/// `build` fails (with a note on stderr).
+fn own_cores(
+    k: usize,
+    prover: usize,
+    build: impl FnOnce(usize) -> Result<rayon::ThreadPool, rayon::ThreadPoolBuildError>,
+) -> Option<rayon::ThreadPool> {
+    if k == prover {
+        return None;
+    }
+    build(k)
+        .map_err(|e| eprintln!("the per-core pool ({k} workers) cannot be built ({e}): those stages run on the prover's pool"))
+        .ok()
 }
 
 /// The joint stages' companion pool, built on first use: the companion's work is as heavy as the stage's round work it
@@ -332,9 +349,11 @@ pub fn install<R: Send>(site: &'static str, f: impl FnOnce() -> R + Send) -> R {
 }
 
 /// Runs `f` on the per-core pool ([`cores`]): every rayon call inside it uses that pool's workers. Called from a worker
-/// of the prover's pool, it waits there (rayon's cross-pool `install`); on [`pool`] itself it runs in place.
+/// of the prover's pool, it waits there (rayon's cross-pool `install`); on [`pool`] itself it runs in place. `f` runs at
+/// the calling thread's measurement depth ([`crate::runtime::measure::with_depth`]), so its scopes nest in the caller's.
 pub fn install_on_cores<R: Send>(f: impl FnOnce() -> R + Send) -> R {
-    cores().install(f)
+    let depth = crate::runtime::measure::depth();
+    cores().install(move || crate::runtime::measure::with_depth(depth, f))
 }
 
 /// Runs `f` on the companion pool; called from a thread of its own (a scoped thread), never from a worker of the pool
@@ -433,6 +452,24 @@ mod tests {
         let own = if core_threads() == pool().current_num_threads() { "magnetar-prover-" } else { "magnetar-core-" };
         assert!(name.starts_with(own), "{name}");
         assert!(std::ptr::eq(cores(), pool()) == (own == "magnetar-prover-"));
+    }
+
+    /// A per-core pool whose threads the OS refuses is none (the stages then run on the prover's pool), as is one of
+    /// the prover's pool's count; otherwise it has its k workers.
+    #[test]
+    fn a_per_core_pool_that_cannot_be_built_is_none() {
+        let refused = |k| rayon::ThreadPoolBuilder::new().num_threads(k).spawn_handler(|_| Err(std::io::Error::other("refused"))).build();
+        assert!(own_cores(2, 4, refused).is_none());
+        assert!(own_cores(4, 4, |_| unreachable!("the counts agree: nothing is built")).is_none());
+        let built = own_cores(2, 4, |k| rayon::ThreadPoolBuilder::new().num_threads(k).build()).expect("a pool");
+        assert_eq!(built.current_num_threads(), 2);
+    }
+
+    /// Work moved to the per-core pool runs at the calling thread's measurement depth.
+    #[test]
+    fn moved_work_keeps_the_callers_depth() {
+        let seen = crate::runtime::measure::with_depth(7, || install_on_cores(crate::runtime::measure::depth));
+        assert_eq!(seen, 7);
     }
 
     /// On Linux the cores are read from sysfs: at least one, at most the CPUs of the affinity mask.

@@ -83,7 +83,8 @@ macro_rules! stages {
 /// made them slower, most of all on the hosts whose SMT siblings add compute throughput, so they keep the logical CPUs.
 /// The openings run on the per-core pool too (`crate::pcs::seam`); the commitment and Mosaic stay on the prover's pool.
 /// A concurrent lane runs on the lanes' pool; inline, the M block runs on the prover's pool and Trees M on the per-core
-/// pool (`crate::runtime::workers` says why).
+/// pool (`crate::runtime::workers` says why). A step moved off the calling thread keeps that thread's settings
+/// ([`Caller`]).
 const ON_CORES: [&str; 8] =
     ["next", "routers_shift_load", "routers_store", "ram", "trees_a", "dl_b", "trees_b", "shout"];
 
@@ -323,6 +324,7 @@ pub(crate) fn prove_scheduled<'p, P: ProverJ>(
 ) -> Result<(Pool, LaneNargs)> {
     let lane = has_m_lane(pub_.params);
     let depth = measure::depth();
+    let caller = Caller::here();
     // The Trees M fork hands Trees M's input to the lane's thread here, and takes it back when that thread cannot be
     // spawned (the input owns its vectors; the M lane's seed is a copy).
     let trees_handoff: std::sync::Mutex<Option<TreesMInput>> = std::sync::Mutex::new(None);
@@ -341,7 +343,7 @@ pub(crate) fn prove_scheduled<'p, P: ProverJ>(
                 }
                 let m = measure::scope(concat!("frontend.", $name), tr.narg_len());
                 if ON_CORES.contains(&$name) {
-                    workers::install_on_cores(|| $prove(tr, pub_, wit, &mut pool))?;
+                    workers::install_on_cores(|| caller.run($name, || $prove(tr, pub_, wit, &mut pool)))?;
                 } else {
                     $prove(tr, pub_, wit, &mut pool)?;
                 }
@@ -358,7 +360,8 @@ pub(crate) fn prove_scheduled<'p, P: ProverJ>(
                     seeds::record(sigma);
                     running = concurrent_pool(schedules.m, &lane_pool).and_then(|lanes| {
                         let run = move || {
-                            lanes.install(|| measure::with_depth(depth, || prove_m_lane(&sigma, pub_, wit, None)))
+                            let prove = || caller.run("m_lane", || prove_m_lane(&sigma, pub_, wit, None));
+                            lanes.install(|| measure::with_depth(depth, prove))
                         };
                         spawn_lane(scope, run).ok()
                     });
@@ -410,7 +413,8 @@ pub(crate) fn prove_scheduled<'p, P: ProverJ>(
                         let handoff = &trees_handoff;
                         let run = move || {
                             let input = lock(handoff).take().expect("the fork's Trees M input");
-                            lanes.install(|| measure::with_depth(depth, || prove_trees_m_lane(&sigma, pub_, wit, &input, None)))
+                            let prove = || caller.run("trees_m", || prove_trees_m_lane(&sigma, pub_, wit, &input, None));
+                            lanes.install(|| measure::with_depth(depth, prove))
                         };
                         match spawn_lane(scope, run) {
                             Ok(handle) => trees_running = Some(handle),
@@ -420,7 +424,7 @@ pub(crate) fn prove_scheduled<'p, P: ProverJ>(
                     if let Some(input) = parked {
                         // Inline, the trees run at their serial place on the per-core pool, as Trees A and B do.
                         let main = Some(&mut pool);
-                        let run = || measure::with_depth(depth, || prove_trees_m_lane(&sigma, pub_, wit, &input, main));
+                        let run = || caller.run("trees_m", || prove_trees_m_lane(&sigma, pub_, wit, &input, main));
                         trees_inline = Some(workers::install_on_cores(run)?);
                     }
                 }
@@ -730,6 +734,65 @@ fn lock<T>(slot: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     slot.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// What a frontend step moved off its calling thread (a stage of [`ON_CORES`], a lane) takes from that thread besides
+/// its measurement depth (which [`workers::install_on_cores`] and the lanes' [`measure::with_depth`] carry): the
+/// padding-aware switch ([`crate::zkvm::witness::dense_passes`], which the stages read at entry) and, in tests, the
+/// thread's identity for the `moved` record.
+#[derive(Clone, Copy)]
+struct Caller {
+    dense: bool,
+    #[cfg(all(test, feature = "pcs-whir"))]
+    id: std::thread::ThreadId,
+}
+
+impl Caller {
+    /// This thread's.
+    fn here() -> Self {
+        Self {
+            dense: crate::zkvm::witness::dense_passes(),
+            #[cfg(all(test, feature = "pcs-whir"))]
+            id: std::thread::current().id(),
+        }
+    }
+
+    /// Runs `f`, the frontend's step `step`, on this thread under the caller's switch.
+    fn run<R>(self, step: &'static str, f: impl FnOnce() -> R) -> R {
+        crate::zkvm::witness::inherit_dense_passes(self.dense, || {
+            #[cfg(all(test, feature = "pcs-whir"))]
+            moved::record(self.id, step);
+            #[cfg(not(all(test, feature = "pcs-whir")))]
+            let _ = step;
+            f()
+        })
+    }
+}
+
+/// Test support: the settings each moved step ran under, by the thread it was moved from.
+#[cfg(all(test, feature = "pcs-whir"))]
+pub(crate) mod moved {
+    use std::sync::Mutex;
+    use std::thread::ThreadId;
+
+    /// A moved step: its name, the padding-aware switch and the measurement depth it ran under.
+    pub(crate) type Step = (&'static str, bool, usize);
+
+    static SEEN: Mutex<Vec<(ThreadId, Step)>> = Mutex::new(Vec::new());
+
+    pub(crate) fn record(caller: ThreadId, step: &'static str) {
+        let seen = (step, crate::zkvm::witness::dense_passes(), crate::runtime::measure::depth());
+        SEEN.lock().unwrap_or_else(|e| e.into_inner()).push((caller, seen));
+    }
+
+    /// The steps moved off this thread since the last call, in the order they ran.
+    pub(crate) fn take() -> Vec<Step> {
+        let here = std::thread::current().id();
+        let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+        let (mine, others): (Vec<_>, Vec<_>) = seen.drain(..).partition(|(caller, _)| *caller == here);
+        *seen = others;
+        mine.into_iter().map(|(_, step)| step).collect()
+    }
+}
+
 /// Test support: every lane seed (σ_M, σ_TM) the prover's forks squeezed in this process (read by the WHIR-built
 /// tests).
 #[cfg(all(test, feature = "pcs-whir"))]
@@ -776,6 +839,30 @@ mod tests {
         }
         stages!(stage, lane);
         assert!(ON_CORES.iter().all(|s| names.contains(s)), "{ON_CORES:?} not all in {names:?}");
+    }
+
+    /// A frontend proof run with the padding-aware passes off (`inherit_dense_passes(true)`) at measurement depth 7:
+    /// every step it moves off this thread (each stage of [`ON_CORES`] on the per-core pool, Trees M there or on the
+    /// lanes' pool, the concurrent M lane) runs with the passes off at depth 7, under both schedules.
+    #[test]
+    fn moved_steps_keep_the_callers_settings() {
+        let (parts, lanes) = (full_set(), lanes());
+        let d = digest(&parts);
+        moved::take();
+        for schedules in [Schedules::both(Inline), Schedules::both(Concurrent)] {
+            let prove = || prove_until(&parts, &d, schedules, lanes, None);
+            crate::zkvm::witness::inherit_dense_passes(true, || measure::with_depth(7, prove));
+            let seen = moved::take();
+            let mut steps = ON_CORES.to_vec();
+            steps.push("trees_m");
+            if schedules.m == Concurrent {
+                steps.push("m_lane");
+            }
+            for step in steps {
+                assert!(seen.iter().any(|s| s.0 == step), "{schedules:?}: {step} did not run moved: {seen:?}");
+            }
+            assert!(seen.iter().all(|&(_, dense, depth)| dense && depth == 7), "{schedules:?}: {seen:?}");
+        }
     }
 
     /// The pinned census case of (shape, n, P, ℓ, ℓ′), 0 for no table (`tests/fixtures/ledger-pin`).
