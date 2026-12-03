@@ -29,7 +29,7 @@ env:
   RUSTFLAGS: -C target-cpu=x86-64-v3 -C target-feature=+pclmulqdq,+vpclmulqdq
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  group: matched-cache-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 # Every run step uses bash with pipefail. A job that sets its own run defaults repeats this, because job-level run
@@ -51,11 +51,18 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Restore the reference Cargo cache for this measurement
+        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
         with:
-          workspaces: crates/magnetar -> target
-          shared-key: full-tests
-          save-if: false
+          key: v0-rust-full-tests-Linux-x64-b19ebb2c-7e4ff4ea
+          fail-on-cache-miss: true
+          path: |
+            /home/runner/.cargo/bin
+            /home/runner/.cargo/.crates.toml
+            /home/runner/.cargo/.crates2.json
+            /home/runner/.cargo/registry
+            /home/runner/.cargo/git
+            ${{ github.workspace }}/crates/magnetar/target
       - name: Generate the setup and schedule catalogs for the E2E geometries
         run: |
           out="$RUNNER_TEMP/akita-setup"
@@ -89,11 +96,18 @@ jobs:
           persist-credentials: false
       - name: Toolchain (rust-toolchain.toml)
         run: rustup toolchain install && rustup show active-toolchain
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Restore the reference Cargo cache for this measurement
+        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
         with:
-          workspaces: crates/magnetar -> target
-          shared-key: full-tests
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          key: v0-rust-full-tests-Linux-x64-b19ebb2c-7e4ff4ea
+          fail-on-cache-miss: true
+          path: |
+            /home/runner/.cargo/bin
+            /home/runner/.cargo/.crates.toml
+            /home/runner/.cargo/.crates2.json
+            /home/runner/.cargo/registry
+            /home/runner/.cargo/git
+            ${{ github.workspace }}/crates/magnetar/target
       - name: Build the library test binary
         run: |
           out="$RUNNER_TEMP/full-pass-bin"
@@ -123,11 +137,18 @@ jobs:
           persist-credentials: false
       - name: Toolchain (rust-toolchain.toml)
         run: rustup toolchain install && rustup show active-toolchain
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Restore the reference Cargo cache for this measurement
+        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
         with:
-          workspaces: crates/magnetar -> target
-          shared-key: full-tests
-          save-if: false
+          key: v0-rust-full-tests-Linux-x64-b19ebb2c-7e4ff4ea
+          fail-on-cache-miss: true
+          path: |
+            /home/runner/.cargo/bin
+            /home/runner/.cargo/.crates.toml
+            /home/runner/.cargo/.crates2.json
+            /home/runner/.cargo/registry
+            /home/runner/.cargo/git
+            ${{ github.workspace }}/crates/magnetar/target
       - name: Build the corpus, statement-binding and Fiat-Shamir census test binaries
         run: |
           out="$RUNNER_TEMP/full-pass-bin"
