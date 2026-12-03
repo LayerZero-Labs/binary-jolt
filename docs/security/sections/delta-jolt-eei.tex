@@ -9,7 +9,9 @@ Fiat--Shamir are Section~\ref{sec:kind1}; the sites below are in its ledger (J13
 \paragraph{The reference semantics.} The guest tracer and compatibility tests use upstream Jolt
 \texttt{708e6a05}. The statement binds the final output and the public panic bit $p$. A guest success or panic
 instruction terminates the run. A tracer fault gives no valid transition. The proof covers the trace from entry
-to the explicit halt, with padding on the halt row.
+to the explicit halt, with padding on the halt row. In this section the reference execution starts
+with the verifier image from \texttt{decode\_elf}. Comparison with the upstream tracer assumes its loader
+supplies the same initial memory. Both program modes use the verifier image, including allocated NOTE bytes.
 
 \subsection{The window}
 
@@ -103,7 +105,7 @@ At every instruction boundary, the tracer and the authenticated code table agree
 \end{lemma}
 \begin{proof}
 Shout and Lemma~\ref{lem:k1-parity} select the compiled row. Code words are protected, so their
-increments vanish at every cycle. Identical rewrites preserve the instruction bytes. A non-live row
+increments vanish at every cycle. Identical rewrites preserve the instruction bytes. Only addresses emitted by the ELF decoder can have live guest rows. A non-live row
 fails the live-slot check. A guest transfer to a pool row fails fetch parity.
 \end{proof}
 
