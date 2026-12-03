@@ -1,4 +1,4 @@
-//! Magnetar's bit-sliced RISC-V execution witness, binary-field proof reductions and commitment backends.
+//! Magnetar's bit-sliced RISC-V execution witness, binary-field proof reductions, and commitment backends.
 pub mod field;
 pub mod pcs;
 pub mod pow;
