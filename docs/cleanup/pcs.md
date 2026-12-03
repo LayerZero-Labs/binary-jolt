@@ -104,8 +104,9 @@ Later, after the feature-preservation review, the per-backend features came back
 2. **Move test-only hooks out of production modules behind one `test-support` feature.** `whir/hooks.rs`,
    `transport::regions`, `channel::record`, channel's vacuity detector, flock's equivalents: all `cfg(test)`, which
    also blocks running the suite from another crate (the trait doc's GPU-backend obligation).
-3. **Vendored docs still name the old features.** `third-party/flock/FORK.md`, `third-party/plonky3-0d803737/README.md`
-   and `vendor.py` mention `pcs-flock`/`pcs-whir`; they are read-only here, so update them with the next vendoring.
+3. **Vendored docs still name the old features.** `third-party/flock-d5050a6b/FORK.md`,
+   `third-party/plonky3-0d803737/README.md` and `vendor.py` mention `pcs-flock`/`pcs-whir`; they are read-only here,
+   so update them with the next vendoring.
 
 `pcs_pins.rs` / `tools/gen_pcs_pins.py` / `flock/rows.pins`: all needed. `pcs_pins.rs` is the generated pin table
 read by Rust (`include!`) and by five security scripts (`docs/security/artifacts/*`); the generator enforces

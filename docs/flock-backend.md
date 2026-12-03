@@ -7,9 +7,9 @@ AI agents (a deep review, cited in code comments as the flock review and in the 
 the fixes listed below came out of that review; it is not admitted, and the review
 itself is not part of this release.
 
-Flock's binary Ligerito (succinctlabs/flock @ `d5050a6b`, vendored as a fork in `third-party/flock/`, changes
-in `third-party/flock/FORK.md`) commits a slot's carriers and opens its bit claim through Flock's ring switch and the
-split-GF(2^256) Ligerito recursion. Every byte is on Magnetar's transcript (the PCS channel,
+Flock's binary Ligerito (succinctlabs/flock @ `d5050a6b`, vendored as a fork in `third-party/flock-d5050a6b/`,
+changes in `third-party/flock-d5050a6b/FORK.md`) commits a slot's carriers and opens its bit claim through Flock's
+ring switch and the split-GF(2^256) Ligerito recursion. Every byte is on Magnetar's transcript (the PCS channel,
 `crates/magnetar/src/pcs/channel.rs`). Flock is a path dependency, so nothing is fetched from the upstream
 repository at build time.
 
@@ -250,7 +250,7 @@ asked position or takes the cap from somewhere other than the token's data; thes
 The CPU backend calls Flock's `commit` (L0) and Flock's opening (recursive levels inside it). A GPU commit is a drop-in
 when it produces the same cap, codeword and tree (Flock's CUDA NTT and SHA-256 kernels can serve unmodified).
 
-**L0 commit of a slot with N = 2^L carriers** (`third-party/flock/crates/flock-core/src/pcs/commit.rs` `commit`):
+**L0 commit of a slot with N = 2^L carriers** (`third-party/flock-d5050a6b/crates/flock-core/src/pcs/commit.rs` `commit`):
 
 - message: t = 2^ik lanes (ik = `initial_k`: 6 for every row in use, except slim and fast at 2^21 (4) and 2^22 (5) carriers; the row's descriptor is the source) × 2^(L − ik) columns, **LSB-lane, position-major
   SoA**: element (column p, lane l) = carrier p·t + l, stored at `msg[p·t + l]` (the carrier array as is);

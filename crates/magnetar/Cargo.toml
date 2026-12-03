@@ -70,11 +70,11 @@ p3-whir = { optional = true, path = "../../third-party/plonky3-0d803737/whir" }
 num-bigint = { optional = true, version = "0.5.1", default-features = false }
 rand = { optional = true, version = "0.10.1", default-features = false, features = ["std_rng"] }
 
-# Flock's binary Ligerito (`pcs::flock`), the fork vendored in third-party/flock (upstream
-# succinctlabs/flock @ d5050a6b, Apache-2.0 OR MIT, plus magnetar's changes; third-party/flock/FORK.md). Path
+# Flock's binary Ligerito (`pcs::flock`), the fork vendored in third-party/flock-d5050a6b (upstream
+# succinctlabs/flock @ d5050a6b, Apache-2.0 OR MIT, plus magnetar's changes; third-party/flock-d5050a6b/FORK.md). Path
 # dependencies only: nothing is fetched from the upstream repository at build time.
-flock-core = { optional = true, path = "../../third-party/flock/crates/flock-core" }
-flock-multilinear = { optional = true, path = "../../third-party/flock/crates/flock-multilinear" }
+flock-core = { optional = true, path = "../../third-party/flock-d5050a6b/crates/flock-core" }
+flock-multilinear = { optional = true, path = "../../third-party/flock-d5050a6b/crates/flock-multilinear" }
 
 [features]
 # The PCS backends. Every backend is built by default; a build may leave any of them out (with none, the frontend builds
@@ -92,7 +92,7 @@ pcs-whir = [
   "dep:p3-matrix", "dep:p3-maybe-rayon", "dep:p3-merkle-tree", "dep:p3-multilinear-util", "dep:p3-sumcheck", "dep:p3-symmetric",
   "dep:p3-util", "dep:p3-whir", "dep:num-bigint", "dep:rand",
 ]
-# Flock's binary Ligerito (pcs::flock), the fork vendored in third-party/flock.
+# Flock's binary Ligerito (pcs::flock), the fork vendored in third-party/flock-d5050a6b.
 pcs-flock = ["dep:flock-core", "dep:flock-multilinear"]
 
 # Test fixtures and transcript helpers (`prover::testkit`) for the integration tests, which enable it through the

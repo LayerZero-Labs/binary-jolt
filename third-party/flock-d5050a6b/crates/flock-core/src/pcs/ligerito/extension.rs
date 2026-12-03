@@ -1,4 +1,4 @@
-// Modified by LayerZero Labs in 2026 (from Flock); see third-party/flock/MODIFICATIONS.md.
+// Modified by LayerZero Labs in 2026 (from Flock); see third-party/flock-d5050a6b/MODIFICATIONS.md.
 //! Quadratic-extension folds with base-field code-switch commitments.
 //!
 //! A folded extension table `f = f_0 + u f_1` is never committed as an

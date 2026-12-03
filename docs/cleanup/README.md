@@ -115,7 +115,7 @@ cargo test --profile build-fast --locked --lib every_instance_equals_the_generat
 - **CI workflows:** `ci.yml` (new `transcript-fork` job) and `full-tests.yml` (one integration build, `MAGNETAR_PCS` per backend) were edited but have not run in GitHub Actions.
 - **x86-64 timing:** no x86 timing was taken. Kernels were only compile-checked for x86, and no hot-loop arithmetic was changed except as listed in [mul-bitz.md](mul-bitz.md) §3 (constant loop bounds, closure to function, a removed multiply-by-one).
 - **LaTeX documents:** the report and security document were not touched. `docs/security/sections/delta-jolt-eei.tex` still describes the deleted machine. `AGENTS.md` requires a report revision after this merges.
-- **Vendored docs:** `third-party/flock/FORK.md`, `third-party/plonky3-0d803737/README.md` and `vendor.py` still name the removed `pcs-*` features.
+- **Vendored docs:** `third-party/flock-d5050a6b/FORK.md`, `third-party/plonky3-0d803737/README.md` and `vendor.py` still name the removed `pcs-*` features.
 - **Fuzz lockfile:** the `jolt-transcript` fuzz crate's lockfile was not regenerated, because the nightly fuzz toolchain is not installed here.
 
 ## Feature-preservation review (external, on `ac221cb`)
