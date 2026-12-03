@@ -8,8 +8,9 @@
 //! the frontend's closures at 40 to 86 KiB; `twist::register::address_mles`, which needed over 1 MiB on its own,
 //! keeps its sums on the heap). Both pools have 64 MiB worker stacks: 32 times rayon's default for the same chains. A
 //! thread's stack pages are committed only when touched, so the reservation costs address space (64 MiB per worker),
-//! not memory. Each pool has rayon's default worker count: RAYON_NUM_THREADS, else the logical CPUs. Proof bytes do not
-//! depend on the pools.
+//! not memory. The prover's pool has rayon's default worker count (RAYON_NUM_THREADS, else the logical CPUs); the
+//! per-core pool and the companion have [`core_threads`] (RAYON_NUM_THREADS, else one per physical core). Proof bytes
+//! do not depend on the pools.
 //!
 //! What runs on the prover's pool ([`pool`], workers `magnetar-prover-N`), each entry point through [`install`]:
 //! - [`crate::zkvm::prover::e2e::prove`] and
@@ -30,6 +31,13 @@
 //! Neither pool's workers take the other's jobs. The same rule holds for every site: nothing on a pool waits, outside
 //! rayon, on work queued to that pool (`alongside` waits for its preparations through the scope, which runs them).
 //!
+//! The frontend runs its memory-bound stages on the per-core pool ([`cores`], workers `magnetar-core-N`) through
+//! [`install_on_cores`]: the stage's thread, a worker of the prover's pool, waits in rayon's cross-pool `install`, and
+//! the stage queues nothing to the prover's pool (DL-B's companion has its own), so the rule above holds. When the two
+//! pools would have the same worker count (RAYON_NUM_THREADS set, no SMT, or no topology to read) there is one pool:
+//! [`cores`] is [`pool`]. The seam ([`crate::pcs::seam::prove_slots`]) runs the openings there too when it is called on
+//! the prover's pool; called from another thread (the backends' tests), it opens on that thread.
+//!
 //! The M lane and the Trees M lane ([`crate::zkvm::prover::frontend`], specs/binary-jolt/jolt/J13-fs.md J13.2) run the
 //! M block, and later Trees M, beside the main chain on a third pool, [`m_lane`] (workers `magnetar-m-lane-N`,
 //! [`m_lane_threads`] of them), which both lanes share: the M lane joins before DL-B and the Trees M lane forks after
@@ -39,7 +47,15 @@
 //! lane's proof-of-work search included, whose least nonce does not depend on the thread count). The frontend asks for
 //! the pool only for a proof with an M table, once per lane under the concurrent schedule; when the pool or its thread
 //! cannot be had (an unusable `MAGNETAR_M_LANE_THREADS`, the OS refusing a thread), or the caller is one of the pool's
-//! own workers, the lane runs inline on the calling thread, with the same bytes.
+//! own workers, the lane runs inline at its serial place, with the same bytes: the M block on the calling thread, Trees
+//! M on the per-core pool.
+//!
+//! Trees M is memory-bound like Trees A and B, but its concurrent lane stays on the lanes' pool rather than the
+//! per-core one. It runs beside the register Twist and DL-C (prover's pool) and beside Trees B and Shout (per-core
+//! pool): on the per-core pool it would split those workers with Trees B and Shout, and beside the register Twist it
+//! would put [`core_threads`] runnable workers next to the logical CPUs' instead of k. On a pool of its own neither
+//! chain runs the other's jobs, and k (24 on 96 CPUs) was tuned beside a main chain on every logical CPU, a busier
+//! neighbour than either pool is now. Inline, Trees M runs right after DL-B on the per-core pool, as Trees A and B do.
 
 use std::sync::OnceLock;
 
@@ -54,17 +70,55 @@ fn build(name: &'static str) -> rayon::ThreadPool {
     builder(name).build().expect("a rayon pool of the prover")
 }
 
+/// The worker count of the per-core pool ([`cores`]) and of the companion: `RAYON_NUM_THREADS` when it is a positive
+/// integer, else the physical cores in the process's affinity mask (Linux, read from sysfs; at most the logical CPUs
+/// that `available_parallelism` reports, so a cgroup's CPU quota still caps it), else the logical CPUs.
+///
+/// One worker per core for the memory-bound stages: with a worker on each SMT sibling, rayon's workers spend much of
+/// their time stealing from each other or parking instead of computing, and the siblings add no throughput to those
+/// stages. The compute-bound stages keep a worker per logical CPU, which they use. The lanes' pool's size does not
+/// follow this count ([`m_lane_threads`]).
+pub fn core_threads() -> usize {
+    let knob = std::env::var("RAYON_NUM_THREADS").ok();
+    let cpus = std::thread::available_parallelism().map_or(1, |n| n.get());
+    pool_size(knob.as_deref(), affinity::physical_cores(), cpus)
+}
+
+fn pool_size(knob: Option<&str>, cores: Option<usize>, cpus: usize) -> usize {
+    match knob.and_then(|v| v.parse::<usize>().ok()) {
+        Some(n) if n > 0 => n,
+        _ => cores.map_or(cpus, |c| c.clamp(1, cpus)),
+    }
+}
+
 /// The prover's pool, built on first use.
 pub fn pool() -> &'static rayon::ThreadPool {
     static POOL: OnceLock<rayon::ThreadPool> = OnceLock::new();
     POOL.get_or_init(|| build("magnetar-prover"))
 }
 
+/// The per-core pool, built on first use: [`core_threads`] workers `magnetar-core-N`, for the memory-bound stages
+/// ([`install_on_cores`]). It is [`pool`] itself when the two would have the same worker count.
+pub fn cores() -> &'static rayon::ThreadPool {
+    static CORES: OnceLock<Option<rayon::ThreadPool>> = OnceLock::new();
+    CORES
+        .get_or_init(|| {
+            let k = core_threads();
+            let own = || builder("magnetar-core").num_threads(k).build().expect("the per-core pool");
+            (k != pool().current_num_threads()).then(own)
+        })
+        .as_ref()
+        .unwrap_or_else(|| pool())
+}
+
 /// The joint stages' companion pool, built on first use: the companion's work is as heavy as the stage's round work it
-/// runs beside (a pass over the planes per round), so it gets the same worker count.
+/// runs beside (a pass over the planes per round), and that stage (DL-B) runs on the per-core pool, so it gets the same
+/// worker count, [`core_threads`].
 pub fn companion() -> &'static rayon::ThreadPool {
     static COMPANION: OnceLock<rayon::ThreadPool> = OnceLock::new();
-    COMPANION.get_or_init(|| build("magnetar-companion"))
+    COMPANION.get_or_init(|| {
+        builder("magnetar-companion").num_threads(core_threads()).build().expect("a rayon pool of the prover")
+    })
 }
 
 /// The lanes' pool (the M lane's and the Trees M lane's), built on first use: [`m_lane_threads`] workers
@@ -93,8 +147,8 @@ pub fn m_lane() -> Option<&'static rayon::ThreadPool> {
 }
 
 /// The M lane's worker count k: `MAGNETAR_M_LANE_THREADS` when set, else ⌊N/4⌋ with N the logical CPUs, at least 4
-/// (24 on 96 vCPUs: the best mean of the lane's thread sweep, unpinned). `None` for a value that is not a positive
-/// integer (with a note on stderr the first time).
+/// (24 on 96 vCPUs: the best mean of the lane's thread sweep, unpinned). N is the logical CPUs, not the per-core count
+/// ([`core_threads`]). `None` for a value that is not a positive integer (with a note on stderr the first time).
 pub fn m_lane_threads() -> Option<usize> {
     let cpus = std::thread::available_parallelism().map_or(1, |n| n.get());
     let knob = std::env::var("MAGNETAR_M_LANE_THREADS").ok();
@@ -178,6 +232,24 @@ mod affinity {
         }
     }
 
+    /// The physical cores that hold the CPUs in the calling thread's affinity mask: the distinct sibling sets
+    /// (`cpuN/topology/core_cpus_list`, `thread_siblings_list` before Linux 5.7) of those CPUs. None when the mask or a
+    /// CPU's set cannot be read.
+    pub(super) fn physical_cores() -> Option<usize> {
+        let mut cores = Vec::new();
+        for cpu in allowed().ok()? {
+            let dir = format!("/sys/devices/system/cpu/cpu{cpu}/topology");
+            let siblings = ["core_cpus_list", "thread_siblings_list"]
+                .iter()
+                .find_map(|f| std::fs::read_to_string(format!("{dir}/{f}")).ok())
+                .and_then(|s| parse_list(&s))?;
+            cores.push(siblings.into_iter().min()?);
+        }
+        cores.sort_unstable();
+        cores.dedup();
+        (!cores.is_empty()).then_some(cores.len())
+    }
+
     /// The last L3 domains (`cpuN/cache/index3/shared_cpu_list` of the CPUs in the calling thread's affinity mask),
     /// cut down to that mask, that hold at least `k` CPUs; an error says why there are none.
     pub(super) fn last_l3_domains(k: usize) -> Result<Vec<usize>, String> {
@@ -234,6 +306,11 @@ mod affinity {
 
 #[cfg(not(target_os = "linux"))]
 mod affinity {
+    /// Off Linux the core topology is not read: the pools keep rayon's default.
+    pub(super) fn physical_cores() -> Option<usize> {
+        None
+    }
+
     /// No L3 domains to pin to off Linux.
     pub(super) fn last_l3_domains(_k: usize) -> Result<Vec<usize>, String> {
         Err("pinning needs Linux".to_string())
@@ -252,6 +329,12 @@ pub fn install<R: Send>(site: &'static str, f: impl FnOnce() -> R + Send) -> R {
         note(site);
         f()
     })
+}
+
+/// Runs `f` on the per-core pool ([`cores`]): every rayon call inside it uses that pool's workers. Called from a worker
+/// of the prover's pool, it waits there (rayon's cross-pool `install`); on [`pool`] itself it runs in place.
+pub fn install_on_cores<R: Send>(f: impl FnOnce() -> R + Send) -> R {
+    cores().install(f)
 }
 
 /// Runs `f` on the companion pool; called from a thread of its own (a scoped thread), never from a worker of the pool
@@ -321,6 +404,44 @@ mod tests {
         assert_eq!(lane_threads(Some(" 24 "), 96), Some(24));
         for bad in ["0", "-1", "x", ""] {
             assert_eq!(lane_threads(Some(bad), 96), None, "MAGNETAR_M_LANE_THREADS={bad:?} is taken");
+        }
+    }
+
+    /// The pools' size: `RAYON_NUM_THREADS` when positive, else the physical cores capped at the logical CPUs, else
+    /// the logical CPUs.
+    #[test]
+    fn pool_size_rule() {
+        assert_eq!(pool_size(None, Some(48), 96), 48);
+        assert_eq!(pool_size(None, Some(32), 64), 32);
+        assert_eq!(pool_size(None, Some(8), 8), 8);
+        assert_eq!(pool_size(None, Some(48), 16), 16, "a CPU quota below the cores caps the pool");
+        assert_eq!(pool_size(None, None, 96), 96);
+        assert_eq!(pool_size(Some("96"), Some(48), 96), 96);
+        assert_eq!(pool_size(Some("7"), None, 96), 7);
+        for unset in ["0", "x", "", " 4"] {
+            assert_eq!(pool_size(Some(unset), Some(48), 96), 48, "RAYON_NUM_THREADS={unset:?} is taken");
+        }
+    }
+
+    /// The per-core pool and the companion have [`core_threads`] workers; the per-core pool is the prover's pool when
+    /// the counts agree, a pool of its own (`magnetar-core-N`) otherwise.
+    #[test]
+    fn the_per_core_pools_have_core_threads_workers() {
+        assert_eq!(cores().current_num_threads(), core_threads());
+        assert_eq!(companion().current_num_threads(), core_threads());
+        let name = install_on_cores(|| std::thread::current().name().map(str::to_string)).unwrap_or_default();
+        let own = if core_threads() == pool().current_num_threads() { "magnetar-prover-" } else { "magnetar-core-" };
+        assert!(name.starts_with(own), "{name}");
+        assert!(std::ptr::eq(cores(), pool()) == (own == "magnetar-prover-"));
+    }
+
+    /// On Linux the cores are read from sysfs: at least one, at most the CPUs of the affinity mask.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn physical_cores_within_the_mask() {
+        let allowed = affinity::allowed().expect("the affinity mask");
+        if let Some(cores) = affinity::physical_cores() {
+            assert!((1..=allowed.len()).contains(&cores), "{cores} cores for {} CPUs", allowed.len());
         }
     }
 

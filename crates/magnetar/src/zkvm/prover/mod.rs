@@ -74,9 +74,10 @@ pub mod cells {
     pub const TEMP_START: u8 = 40;
 }
 
-/// The transcript bounds of every Jolt prover stage (the M block needs both).
-pub trait ProverJ: ParGrind + Labeled {}
-impl<T: ParGrind + Labeled> ProverJ for T {}
+/// The transcript bounds of every Jolt prover stage (the M block needs both, and the stages on the per-core pool move
+/// the transcript to its workers).
+pub trait ProverJ: ParGrind + Labeled + Send {}
+impl<T: ParGrind + Labeled + Send> ProverJ for T {}
 /// The transcript bounds of every Jolt verifier stage.
 pub trait VerifierJ: VerifierTr + Labeled {}
 impl<T: VerifierTr + Labeled> VerifierJ for T {}
