@@ -23,7 +23,7 @@ use super::table::{
     TableJ,
 };
 use super::templates::inlines::{glv, lookup, InlineTemplate, Lookup, Origin};
-use crate::runtime::prefault::Prefault;
+use crate::runtime::prefault::{self, Prefault};
 use crate::zkvm::jolt_eei::{reference, Fixture};
 
 /// A guest instruction, before translation to the circuit's row sequence ([`TraceReader::advance`]
@@ -76,7 +76,8 @@ const FIRST_CHUNK_STEPS: usize = 1 << 10;
 const MAX_CHUNK_STEPS: usize = 1 << 20;
 
 /// Chunks from this many instructions on (3.5 MiB) are faulted in ahead of the tracer by [`PREFAULT_HELPERS`] helper
-/// threads ([`crate::runtime::prefault`]), started at the first such chunk: a run that never reaches one starts none.
+/// threads ([`crate::runtime::prefault`]), started at the first such chunk: a run that never reaches one starts none,
+/// nor does any run with `MAGNETAR_PREFAULT=0`.
 const PREFAULT_MIN_STEPS: usize = 1 << 16;
 
 /// Helper threads faulting in a large chunk's pages ahead of the tracer: one faults pages in (about 20 GB/s with huge
@@ -559,8 +560,9 @@ impl<'t> Recorder<'t> {
     /// Allocates the open chunk at its first instruction when the allocator grants it, else its vectors grow as it
     /// fills (a growing vector copies its contents): its instructions, as many as it holds or as the run may still
     /// record if fewer, and its advice, register writes and stores at the sizes the chunk before suggests. A granted
-    /// instruction vector of [`PREFAULT_MIN_STEPS`] or more is faulted in ahead of the tracer: it never moves, since the
-    /// chunk is linked when full and the run records no more than it may.
+    /// instruction vector of [`PREFAULT_MIN_STEPS`] or more is faulted in ahead of the tracer, unless that is switched
+    /// off ([`prefault::enabled`]): it never moves, since the chunk is linked when full and the run records no more than
+    /// it may.
     fn reserve(&mut self) {
         let [advice, writes, stores] = self.sides;
         let steps = self.steps_to_reserve();
@@ -569,7 +571,7 @@ impl<'t> Recorder<'t> {
         let _ = chunk.advice.try_reserve_exact(advice);
         let _ = chunk.writes.try_reserve_exact(writes);
         let _ = chunk.stores.try_reserve_exact(stores);
-        if granted && steps >= PREFAULT_MIN_STEPS {
+        if granted && steps >= PREFAULT_MIN_STEPS && prefault::enabled() {
             let pages = self.pages.get_or_insert_with(|| Prefault::new("magnetar-pages", PREFAULT_HELPERS));
             pages.block(chunk.steps.spare_capacity_mut());
         }

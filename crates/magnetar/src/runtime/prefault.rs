@@ -8,13 +8,28 @@
 //! it waited for its chunks. Here the faults move to helpers: `MADV_POPULATE_WRITE` (Linux 5.14) faults in a range as a
 //! write would, without writing, so a helper never changes a byte the writer wrote, nor races its writes.
 //!
-//! Bounded: the helpers fault in a block only up to [`WINDOW`] bytes past the writer's last reported position, so a
-//! block that the writer leaves unfinished (a run's last chunk) holds at most that much more resident memory than the
-//! writer touched. Where there is no helper (another OS, the OS refusing a thread, a kernel without the advice) nothing
-//! is faulted in ahead and the writer faults in its pages itself, as without this module.
+//! Bounded: the helpers fault in a block only below [`WINDOW`] bytes past the writer's last reported position. A block
+//! the writer leaves unfinished (the trace leaves only a run's last chunk so) therefore holds at most [`WINDOW`] plus
+//! one 2 MiB slice (the huge page the window's end falls in) of resident memory past what the writer wrote: per traced
+//! run, at most 16 MiB + 2 MiB. That memory is real: in a memory-limited cgroup it counts against the limit, and the
+//! kernel provides it as it would for a write, by reclaim or the OOM killer, not by failing the advice. A run that
+//! cannot spare it turns the helpers off with `MAGNETAR_PREFAULT=0` (or `off`, [`enabled`]). Where there is no helper
+//! (that setting, another OS, the OS refusing a thread, a kernel without the advice) nothing is faulted in ahead and
+//! the writer faults in its pages itself, as without this module.
 
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::thread::JoinHandle;
+
+/// Whether faulting in ahead is on: `MAGNETAR_PREFAULT` unset or anything but `0` or `off` (read once). Off, the
+/// trace starts no helper.
+pub fn enabled() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| switched_on(std::env::var("MAGNETAR_PREFAULT").ok().as_deref()))
+}
+
+fn switched_on(knob: Option<&str>) -> bool {
+    !knob.is_some_and(|v| v.trim() == "0" || v.trim().eq_ignore_ascii_case("off"))
+}
 
 /// How far past the writer's reported position the helpers fault in pages.
 pub const WINDOW: usize = 16 << 20;
@@ -203,11 +218,32 @@ mod tests {
                 }
                 blocks.push(block);
             }
-            assert!(!pages.refused(), "the kernel refused MADV_POPULATE_WRITE ({threads} helpers)");
+            // A kernel before Linux 5.14 refuses the advice and the helpers stop; one that takes it never refuses ours
+            // (a range not on page boundaries would be refused).
+            let refused = pages.refused();
+            assert!(!refused || !kernel_populates(), "the kernel refused MADV_POPULATE_WRITE ({threads} helpers)");
             drop(pages);
             for (b, block) in blocks.iter().enumerate() {
                 assert!(block.iter().enumerate().all(|(i, &v)| v == i as u64 ^ ((b as u64) << 40)), "{threads} helpers");
             }
+        }
+    }
+
+    /// Whether this kernel takes `MADV_POPULATE_WRITE`: one whole page of a fresh block.
+    fn kernel_populates() -> bool {
+        let page = page_size();
+        let block: Vec<u8> = Vec::with_capacity(2 * page);
+        let start = (block.as_ptr() as usize).next_multiple_of(page);
+        populate_write(start, start + page)
+    }
+
+    #[test]
+    fn the_switch_turns_off_on_0_or_off_only() {
+        for (knob, on) in [(None, true), (Some("1"), true), (Some(""), true), (Some("on"), true)] {
+            assert_eq!(switched_on(knob), on, "{knob:?}");
+        }
+        for knob in ["0", "off", "OFF", " off ", "0\n"] {
+            assert!(!switched_on(Some(knob)), "{knob:?}");
         }
     }
 }
