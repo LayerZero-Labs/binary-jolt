@@ -19,7 +19,7 @@ mod kernels;
 mod lanes;
 mod matrix;
 
-pub(crate) use extras::{RamProducts, EXTRA_CHUNK};
+pub(crate) use extras::RamProducts;
 pub(crate) use lanes::{LaneAcc, LaneFold, LaneMul, Lanes};
 pub(crate) use matrix::{CycleMajor, Segment};
 #[cfg(zmm)]
@@ -28,7 +28,7 @@ use extras::fold_extra;
 use super::WordFold;
 use crate::protocol::{zero, K};
 use crate::field::simd::{Mul, Wide, V};
-use extras::pad_extra;
+use extras::EXTRA_CHUNK;
 use kernels::{kernels, reduce_terms, Msg};
 use rayon::prelude::*;
 
@@ -421,11 +421,7 @@ fn run_rounds<P: crate::protocol::ProverTr + ?Sized, L: Source>(
             extras_msg = Some(
                 extras
                     .iter_mut()
-                    .map(|(j, x)| {
-                        let sums = fold_extra(x, r, &e[*j]);
-                        pad_extra(x, 2 * e[*j].len());
-                        sums
-                    })
+                    .map(|(j, x)| fold_extra(x, r, &e[*j]))
                     .collect(),
             );
         } else {
@@ -434,11 +430,8 @@ fn run_rounds<P: crate::protocol::ProverTr + ?Sized, L: Source>(
             }
         }
         #[cfg(not(zmm))]
-        for (j, x) in extras.iter_mut() {
+        for (_, x) in extras.iter_mut() {
             super::fold_table(x, r);
-            if i + 1 < n {
-                pad_extra(x, 2 * e[*j].len());
-            }
         }
         // The extras handed over at the first stored level are bound there already: they join after the fold.
         if !handed.is_empty() {

@@ -1,21 +1,12 @@
-//! Dense terms of the cycle rounds: extra tables stored up to their zero tail, and bit products.
+//! Dense terms of the cycle rounds: extra tables and bit products.
 
 use crate::protocol::{zero, K};
 use rayon::prelude::*;
 #[cfg(zmm)]
 use crate::field::simd::Mul;
 
-/// Dense extras (`run_rounds`) may be stored only up to their zero tail (a halted trace's zero
-/// increments), in whole chunks of this many entries: the message pass reads them in these chunks,
-/// and the x86 fold in its own (a divisor).
-pub(crate) const EXTRA_CHUNK: usize = 2 << 12;
-
-/// After a fold: an extra stored up to its zero tail keeps whole [`EXTRA_CHUNK`]s (zeros appended)
-/// or becomes the full table of `full` entries.
-pub(super) fn pad_extra(x: &mut Vec<K>, full: usize) {
-    let want = x.len().next_multiple_of(EXTRA_CHUNK).max(EXTRA_CHUNK).min(full).max(x.len());
-    x.resize(want, zero());
-}
+/// The dense extras' message pass (`run_rounds`) reads them in tasks of this many entries.
+pub(super) const EXTRA_CHUNK: usize = 2 << 12;
 
 /// The protected-increment and final-output terms share the same word fold.
 pub(crate) struct RamProducts {
@@ -70,10 +61,8 @@ impl RamProducts {
 pub(super) fn fold_extra(x: &mut Vec<K>, r: K, e: &[K]) -> (K, K) {
     use crate::field::simd::{Mul4, Wide4, V4};
     const CH: usize = 1 << 11;
-    const _: () = assert!(EXTRA_CHUNK.is_multiple_of(4 * CH));
     let half = x.len() / 2;
-    // A table stored up to its zero tail (whole EXTRA_CHUNKs) or in full.
-    assert!(half >= 2 && (half == 2 * e.len() || half < 2 * e.len() && half.is_multiple_of(2 * CH)));
+    assert!(half >= 2 && half == 2 * e.len());
     let nt = crate::subprotocols::sumcheck::streams(half);
     let mut out: Vec<K> = crate::runtime::pool::storage(half);
     let (m, src) = (Mul::new(r), &x[..]);
