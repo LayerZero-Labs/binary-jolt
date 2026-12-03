@@ -186,6 +186,11 @@ fn the_table_builds_on_every_elf_without_providers() {
                 plain += 1;
             }
         }
+        for j in 0..t.j_g {
+            if !st.is_start(RAM_START + 2 * j) {
+                assert_eq!(t.row(j as usize).flags & kflag::LIVE, 0, "{sha}: non-start {j}");
+            }
+        }
         live += t
             .rows()
             .iter()
@@ -258,11 +263,11 @@ fn an_ebreak_halt_away_from_ram_start_targets_its_own_slot() {
         "the EBREAK self-jump targets its own slot"
     );
     assert_eq!(r.pc4 as u64, pc - RAM_START + 2);
-    // The whole table with this stand-in: w_f 11, J_G 1480, 932 live rows.
+    // The whole table with this stand-in: w_f 11, J_G 1480.
     assert_eq!((t.w_f, t.j_g), (11, 1480));
     assert_eq!(
         hex(&t.digest),
-        "af60c176de3b9b990b5c48029abf44f7b306d8d0d8194e40abdf16c48cd3792c"
+        "cd0b21254003e5f21e61f2ebba6432c95e61f11a474e494843d200dcf724de9f"
     );
 }
 

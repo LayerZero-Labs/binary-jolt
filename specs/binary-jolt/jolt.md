@@ -40,7 +40,7 @@ the tested programs. Where this spec and the executor differ, the spec names the
 
 ## J1. Design decisions
 
-**Precedence.** The tracer's functional semantics is the contract: nothing the tracer aborts on, and no outcome the
+**Precedence.** Start from the verifier's preprocessed image (J5.3). From that initial state the tracer's instruction semantics is the contract: nothing the tracer aborts on, and no outcome the
 tracer never produces, may be provable, with the single exception of J2.2 ("The one deviation").
 
 | Decision | Where |
@@ -71,8 +71,9 @@ with Jolt's full inline registry (`jolt-inlines/fixtures`, profile `RV64IMAC_JOL
 J11.1), implements for Π's ELF and `MemoryConfig` (`jolt_eei::reference` steps it per guest instruction): an
 architectural state σ = (pc, x1..x31, the reservation registers v32, v33, the six CSR registers v34..v39, RAM from
 `RAM_START` to the heap end, the I/O device below it, the advice tape and its read position), one step per guest
-instruction, and **no step** where the tracer panics (`jolt_eei::reference::Fault`). J5 states E_J normatively; J5.6
-lists the places where it **normalizes** the tracer (where the tracer's device is not a memory, or where Jolt's
+instruction, and **no step** where the tracer panics (`jolt_eei::reference::Fault`). J5 states E_J normatively; J5.3
+defines initial RAM from the verifier image. Comparing execution with the tracer assumes its loader supplies the same bytes. J5.6
+lists the places where the proof **normalizes** the tracer (where the tracer's device is not a memory, or where Jolt's
 prover could not prove the tracer's run), each a completeness restriction, never a different successor state.
 
 ### J2.2 What a Jolt proof claims (soundness)
@@ -196,9 +197,8 @@ Jolt's rows that zero the inline registers at the end of an inline are therefore
 B defines the row index space, the committed PC bits (16 + w_hi; 16 + 8 for text up to 16 MiB), the guest rows, the placement of sequences and the
 premises the table builder checks. What A and C rely on:
 1. **Compile.** Each guest row is compiled from the instruction Jolt's execution decoder accepts at that PC
-   (`jolt_eei::decode::instruction(.., When::Execute)`), with compressed parcels expanded. A PC whose instruction
-   Jolt does not decode, or whose bytes are not all inside the text `[text_start, text_end)`, or that holds an inline
-   word (0x0B, 0x2B) but is not an instruction start of Jolt's linear sweep (J5.6 N9), gets a **non-live row**:
+   (`jolt_eei::decode::instruction(.., When::Execute)`), with compressed parcels expanded. A guest slot is non-live if the ELF decoder emits no instruction at its PC (J5.6 N9),
+   execution decoding fails, or the instruction extends beyond the text:
    fetching it is unsatisfiable (`fetch.live_slot`).
 2. **Templates.** A (J8: ECALL, MRET, CSRRW, CSRRS, EBREAK, FENCE, the 22 RV64A instructions) and C (J11, J12) hand B
    *templates*: a row list over the RV64IMAC protocol's row kinds plus C's new modes, with symbolic operands (rd, rs1, rs2, rs3, imm,
@@ -329,12 +329,12 @@ J14.1):
 1. one part: the program mode, one byte (B, J9.3: 0 = full, the verifier is given the table key generation builds;
    1 = committed);
 2. the image:
-   - **full mode, one part**: the 32-byte program-image digest `digest_framed(magnetar/jolt/program-image, [bytes,
+   - **full mode, one part**: the 32-byte program-image digest `digest_framed(magnetar/jolt/program-image/v2, [bytes,
      text_start, text_end, e_entry, starts])`, one framed part per field: `bytes` the loaded bytes of
-     [`RAM_START`, stack_end) (J5.3's runtime image, program_size bytes), text_start, text_end and `e_entry` (u64 LE
+     [`RAM_START`, stack_end) (J5.3's verifier image, program_size bytes), text_start, text_end and `e_entry` (u64 LE
      each), and `starts` the 32-byte digest of the **instruction-start map** of Jolt's linear sweep over the
-     admission image's merged executable ranges (J9.2 gives its encoding), on which N9's live set depends (without it two ELFs
-     with the same runtime bytes but different section flags would build different tables);
+     admission image's merged executable ranges (J9.2 gives its encoding), which fixes the candidate guest rows (without it two ELFs
+     with the same loaded bytes but different section flags would build different tables);
    - **committed mode, four parts**: the canonical encoding of the program slot's commitment C_P under the proof's
      backend (its table already fixes the live set), then text_start, text_end and `e_entry` (u64 LE each) (B, J9.3).
      C_P's encoding carries **no backend byte**: the statement binds the parameter-set identity (J4.3 item 1, J4.1),
@@ -364,9 +364,9 @@ and 6 and `c.nop` (0x0001) at 4 and 10, so one merged range [RAM_START, RAM_STAR
 slots 0, 2, 3 and 5 (bitmap byte 0x2d). Its instruction-start digest is `823661a5e268c5babca7743129bb7e4913ff7177ee1b0cfa0781aee1a5340946`.
 With the loaded bytes `13000000 0100 13000000 0100 aabbccdd` (the text, then four data bytes; program_size 16) and
 e_entry = text_start = RAM_START, the program-image digest is
-`c939020841bdd342739d7fb2031e55bcf3ea96a9f48624e241c580cbcca5a28d`. Both keys below use MemoryConfig
+`9cbe9734d4d9ff3b81440f83dbb3f48442635fc27625f0eb89c70d3ef37f8a75`. Both keys below use MemoryConfig
 (100, 4, 0, 8, 4096, 2^20), n_max 26, w_f 8, J_G 6 and R_pool 0:
-- the full-mode key (n_P 0, P 0) is `f2cf3ace77223820f8982d57b68e1bec1f90e37ab4afae066ecda3edeb231dd8`;
+- the full-mode key (n_P 0, P 0) is `5fb8e4ed922f5afe1c14e540d035190b03c6e7b44db3aa59660188a4ac9509f8`;
 - the committed-mode key, with C_P encoded as the four bytes `aabbccdd`, the same text, n_P 29 and P 0x1fff (synthetic
   fields: a framing vector only; this text has no M operation and J9.3 would size its slot otherwise; a committed-mode
   key on a real program, with n_P and P derived per J9.3, is a test obligation of J9.6), is
@@ -382,7 +382,7 @@ set of keys at the image's inline sites, and the spec version fixes every templa
 1. the parameter-set identity (32 bytes, J4.1);
 2. the program key digest (32 bytes, J4.2);
 3. the input bytes (at most s_in = ⌈max_input_size⌉₈, J14 S3);
-4. the output bytes with trailing zero bytes removed (Jolt's verifier normalizes them the same way), at most s_out;
+4. the output bytes with trailing zero bytes removed; check the supplied length against s_out before trimming;
 5. p, one byte (0 or 1);
 6. the trusted-advice presence flag, one byte (0 or 1);
 7. if the flag is 1, C_T's digest `digest_framed(magnetar/jolt/trusted-advice, [backend byte, the backend's canonical
@@ -468,11 +468,7 @@ commentary on that data and must agree with it; a disagreement is a spec defect 
    is padded to the floor, which is sound; certifying smaller Akita rows is optional (J10.5).
 5. **Part C's open questions** (J11.9): a shared pool if a program's inline sites alone cross a power of two;
    `VirtualXORROTL1` in one row; a machine check (SMT) of the strict templates' identity.
-6. **Jumps into the middle of a 32-bit instruction** (J18 PIOP-B2): provable here, as the tracer runs them; Jolt's
-   prover cannot map such a PC. The slot is the compile of the image's parcel at that PC (Lemma F), so the step is
-   the tracer's. **Except inline words** (J5.6 N9): an inline word that is not an instruction start of Jolt's linear
-   sweep gets a non-live row, so a jump onto it is unsatisfiable.
-7. **Deterministic site exports**: flock-ud's export differs from its imported site file by 1 ULP in two f64
+6. **Deterministic site exports**: flock-ud's export differs from its imported site file by 1 ULP in two f64
    error_log2 values at 2^31. Its f64 summation order should be made deterministic, or the export check should
    compare at a stated tolerance. The imports are the normative data, and the checker passes on both.
 

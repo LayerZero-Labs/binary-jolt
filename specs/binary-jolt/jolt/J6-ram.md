@@ -62,10 +62,9 @@ gap words, stack and heap included):
 | AdU | the untrusted region (an aligned block of s_U/8 words, J7.1) | the untrusted string, zero-padded to s_U; zero beyond the declared D | J7.2: a claim on G's component U |
 | Img | [k_ram, k_ram + m), m = ⌈program_size/8⌉ | the program image (J5.3), zero in NOBITS bytes | J9: the verifier from the image (full program mode) or a claim on the program slot (committed mode) |
 
-**Lemma M0.** M0 is the entry state's memory as the tracer's loads see it, on every doubleword of W_L the region check
-lets a load read (J6.3).
+**Lemma M0.** M0 gives the initial word at every permitted address in the verifier's RAM domain (J6.3).
 *Proof.* Inputs and advice: `JoltDevice::load` returns the string's byte or 0 past it (J5.4), the regions are those of
-J5.3. Image: the tracer's `setup_program` writes the loaded sections into zeroed RAM. Outputs: no bytes at entry, so 0. The I/O gap, stack, heap and padding start at zero. ∎
+J5.3. Image: `decode_elf` supplies the bytes in section order. Later bytes at an address replace earlier ones. Outputs: no bytes at entry, so 0. The I/O gap, stack, heap and padding start at zero. ∎
 
 ## J6.3 The region check
 

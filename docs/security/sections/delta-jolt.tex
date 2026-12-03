@@ -39,8 +39,7 @@ a JALR target has bit~0 cleared and
 lies in the window (\texttt{next.pc.jalr\_target\_bound}). An even successor whose row is a pool row is refuted by
 \texttt{fetch.parity}, one whose row is zero by \texttt{fetch.live\_slot}. Inside a sequence every row but the last is
 non-control or a SINK branch, which is refuted if taken, so the successor is the next pool row by \texttt{pc4}
-(P4J.2); the last row exits to an even guest PC. No Jolt cycle halts (the boundary, J5.7), so every cycle
-retires.
+(P4J.2); the last row exits to an even guest PC. The boundary (J5.7) excludes a fault; explicit halt instructions remain at their own PC.
 \end{proof}
 Lemma~\ref{lem:k1-parity} plays the role of the RV64IMAC protocol's Lemma~\ref{lem:im-parity}: with register isolation (P5J) and the
 template lemmas of Sections~\ref{sec:kind1-eei} and~\ref{sec:kind1-inlines} it refines each sequence instance to its guest instruction, and no guest transfer
@@ -264,7 +263,7 @@ the join, at DL-B's place, so the claim lists and Mosaic's order stay the serial
 
 \paragraph{Transcript.} As the RV64IMAC protocol's in construction (J13.1): spongefish~0.8.0's overwrite-mode duplex sponge
 on Keccak-f[1600] (state 200 bytes, rate 136, capacity 64; not SHA-3 or SHAKE), session identifier derived with
-SHAKE128, instance = the 32-byte session tag \texttt{magnetar/jolt/1} and the statement; statement digests SHA3-256.
+SHAKE128, instance = the 32-byte session tag \texttt{magnetar/jolt/2} and the statement; statement digests SHA3-256.
 Section~\ref{sec:model}'s random-oracle convention (logical addresses, squeeze runs) applies; it rests on the
 ideal-permutation analysis of the duplex (Chiesa--Orr\`u 2025, Construction~3.3), not re-derived here.
 With an M table a second instance, the M lane: session tag \texttt{magnetar/piop/m-lane}, instance the 64-byte seed
@@ -295,17 +294,36 @@ the backend from its own parameter set (never from the proof), and absorbs the s
 
 \subsection{Reductions and the ledger}
 
-The Jolt ledger extends the RV64IMAC protocol's (Section~\ref{sec:rv64imac}) unchanged.
+\paragraph{Shared CPU Spartan (J13.3).}\label{sec:jolt-shared-cpu}
+Let $R_b=A_bB_b+C_b$ and $R_p=A_pB_p+C_p$ be the binary and packed residuals on a common
+seven-bit row domain, with unused rows zero. Before the first message the verifier samples $n$
+cycle weights, five high-row weights and a mixing scalar $\lambda$. These are $n+6$ field draws
+at one site of loss $n+6$. After weighting $\lambda R_b+R_p$ over the high rows and cycles, place
+the low two row coordinates on a curve visiting all four Boolean pairs at the field nodes
+$H=\{0,1,u,u+1\}$, where $u$ is the field element with encoding two. Its high coordinate is
+$h(X)=X(X+1)/(u(u+1))$ and its low coordinate is $X+uh(X)$. A valid witness gives a residual
+$P(X)$ of degree at most eight vanishing on $H$. For $Z(X)=\prod_{a\in H}(X-a)$, the quotient
+has the form $q_0+q_1X+q_2X^2+q_4X^4$: only the square of the product of the two curve
+coordinates could contribute degree seven, which vanishes in characteristic two, and $Z$ has no cubic term.
+
+The prover sends four quotient evaluations at the fixed field encodings $4,5,6,8$. They uniquely
+determine $Q$ in this basis. If any Boolean residual is false, choose one low row and one
+family witnessing it. Its weighted, mixed residual is a nonzero polynomial in the initial draws
+of total degree at most $n+6$. Except at a root, $P$ is nonzero at that row's node, whereas
+$ZQ$ vanishes there for every transmitted quotient. The random skip challenge then tests
+$P=ZQ$ with loss at most eight, behind a three-bit gate. Five ordinary high-row rounds and
+$n$ cycle rounds each have loss three and a two-bit gate. Their public equality factor permits
+two field elements per round. The terminal check uses the same row and cycle points for both
+families; a fresh combination of the six matrix values enters the degree-two inner sumcheck.
+This replaces the CPU outer protocol only. The M-table Spartan keeps its own schedule.
+
 \begin{itemize}[leftmargin=*]
-\item Jolt changes exactly: Shout's address rounds ($16\to w_f$) and its tree ($D_S=2^{\lceil\log_2w_f\rceil}$), Next's
-  $\mu$ and boundary points (D.pc\_hi), Mosaic's $\alpha$ and rounds ($n_G$ of the Jolt layout, J10.2, on which the
-  general-row prefix $\ell_g$ acts only through $n_G$), RAM Twist's address
-  rounds ($L$), and adds the per-slot Mosaics; with the EEI registry sites, the register Twist's seventh address round, the
-  region check's $\rho_z$ (one squeeze run with the read $\gamma$, loss $n+1$, gate $\lceil\log_2(n+1)\rceil$) and the
-  final-RAM point $(r_f,r_o)$ (one run with the Val $\beta$, loss $v+7$, gate $\lceil\log_2(v+7)\rceil$), with the
-  draw widths J13.3 lists: DL-A's $\gamma$ ($1+L+2$ elements), DL-C's $\gamma$ (26 instead of 23), RAM Twist's read
-  $\gamma$ (4 instead of 2) and Val $\beta$ (3 instead of 2), and Trees~A's RAM group of two trees; with an M
-  table, the M lane (J13.1, J13.3): the fork seed $\sigma_M$ (main, the first frontend squeeze, loss $0$), the digest $\delta_M$
+\item Jolt changes Shout's address width and tree, Next's high-PC and boundary claims, the trace
+and per-slot Mosaics, and RAM Twist's address dimension $L$. In the EEI schedule, the register
+Twist has seven address rounds. RAM Twist batches the region and final-output checks with the
+reads using five coefficients in a joint run of loss $n+v+7$; the two strict-prefix value claims
+use two further coefficients. Trees~A authenticates one RAM address tree, DL-A's broadcast batch
+has $1+L$ claims and DL-C's batch has 26. With an M table, the M lane (J13.1, J13.3): the fork seed $\sigma_M$ (main, the first frontend squeeze, loss $0$), the digest $\delta_M$
   (the lane, after its last site, loss $0$), the M block's sites on the lane, and DL-B's first $\gamma$ fresh (it
   follows $\delta_M$, received on main); squeeze runs are formed per instance; the census runs, formed without labels as
   the recorder sees none, may group draws across a public label, while the physical addresses that the per-query
@@ -322,15 +340,11 @@ The Jolt ledger extends the RV64IMAC protocol's (Section~\ref{sec:rv64imac}) unc
   end's $n_G$). In the serial order (each site at its serial place, DL-B's $\gamma$, the register Twist's $\gamma$
   and, with a pair table, Trees~M's first $\gamma$ excepted, in freshness only), every M and BitZ site is
   the RV64IMAC protocol's verbatim (asserted), so Section~\ref{sec:rv64imac}'s profile-range check carries over.
-\item At the RV64IMAC protocol's table size ($w_f=15$, full-program mode, $L=20$; the trace slot alone, no U,
-  $\ell'=0$) and with the full table
-  ($\ell_g=\ell$) Jolt without the EEI registry sites differs from
-  the RV64IMAC protocol in two sites only (Shout's address rounds and Mosaic's $\alpha$): $\Sigma L-2$; with an M table
-  also in the lanes' four sites and in DL-B's and the register Twist's first $\gamma$, which differ in freshness
-  only, none changing $\Sigma L$; with a shorter prefix ($\ell_g<\ell$) also in Mosaic's rounds whenever $n_G$ drops (by at most one, a
-  further $\Sigma L-2$); with the EEI's mandatory sites
-  (the register Twist's seventh round, $\rho_z$, the final-RAM point) Jolt there is the RV64IMAC protocol's $\Sigma L+n+v+6$
-  with the full table, and $\Sigma L+n+v+4$ where a shorter prefix drops $n_G$ (asserted at $(n,\ell)=(17,14)$).
+\item At the RV64IMAC-sized table ($w_f=15$, public program, $L=20$, no advice or pair table),
+the full general-row prefix gives $\Sigma L_{\rm Jolt}=\Sigma L_{\rm RV64IMAC}-22$ without EEI
+sites and $\Sigma L_{\rm RV64IMAC}+n+v-14$ with them. A shorter prefix that reduces $n_G$ by
+one removes one degree-two Mosaic round. J13.4 checks these differences against the site lists.
+
 \item For a run without an M table at point~1 ($\ell=0$: an image without M operations, or a run without M cycles,
   J2.3; $w_f=21$, $L=24$, logical slot sizes
   $n_P=29$, $n_T=22$, without untrusted advice, so $n_G=n+8$): $\Sigma L=\vsxPointOnea n+\vsxPointOnec$, $\vsxPointOneaEei n+\vsxPointOnecEei$ with the EEI
@@ -403,7 +417,7 @@ Lemmas~\ref{lem:pool}, \ref{lem:defect}; Theorems~\ref{thm:block}, \ref{thm:star
 Definition~\ref{def:logical}, Lemma~\ref{lem:fork-join}, Remark~\ref{rem:fork-join} & New in Jolt: the forks and joins of the M lane and the Trees M lane, two lanes in series (J13.1, J13.2), one $\kappa_{\rm bind}\le3(Q_A+R)^2/2^{512}$ for both, within $2^{-128}$ per query only while $Q_A+R\le2^{384}/3$ (about $2^{382.4}$).\\
 Lemmas~\ref{lem:compare}, \ref{lem:units}, \ref{lem:switch}, \ref{lem:root-checks}, \ref{thm:root-combiner}, \ref{lem:ordinary-checks}, \ref{lem:root-kernel}; Proposition~\ref{prop:seed} & PCS-internal, per row: unchanged; they apply to each slot's opening at its certified row.\\
 Theorem~\ref{thm:pcs} & Amended by Theorem~\ref{thm:k1-slots} (several slots, Premise K).\\
-Lemmas~\ref{lem:generic}, \ref{lem:spartan}, \ref{lem:kappa}; Theorem~\ref{thm:frontend} & Parametric in widths and claim lists: unchanged; the per-site losses and $\Sigma L$ are the Jolt ledger's. Spartan's row counts stay within $2^7$ ($\F_2$) and $2^5$ ($\K$) after \texttt{fetch.parity} and the rows of Sections~\ref{sec:kind1-eei} and~\ref{sec:kind1-inlines} (to be re-asserted on the complete circuit).\\
+Lemmas~\ref{lem:generic}, \ref{lem:spartan}, \ref{lem:kappa}; Theorem~\ref{thm:frontend} & Guest CPU Spartan uses the common seven-bit row domain and four-row quotient check of Section~\ref{sec:jolt-shared-cpu}. Its terminal check and six-value inner reduction bind both families. J13.3 accounts for the new initial draw and all row and cycle rounds.\\
 Lemmas~\ref{lem:mspartan}, \ref{lem:mlayers}, \ref{lem:mrouter}, \ref{lem:mcover}, \ref{lem:dlbrouter}; Theorem~\ref{thm:frontend-m} & Unchanged in argument; applied (i) with an M table to the zero extension of R and C1..C4 beyond their $2^{\ell_g}$-row prefix (J10.2): Mosaic's intake replaces each claim on them at $(r_{\rm lo},r_{\rm hi})$ by the prefix's at $r_{\rm lo}$ with value divided by $\eq(r_{\rm hi},0)=\prod(1+r_i)$, an identity, rejecting when it is $0$ (J10.4; Lemma~\ref{lem:k1-prefix}); (ii) under Lemma~\ref{lem:fork-join} (lane 1), the M block's stages (Lemma~\ref{lem:mspartan}, the product relation, Lemma~\ref{lem:mlayers}) on the M lane instance and CPU Spartan and DL-B with the M Router (Lemmas~\ref{lem:mrouter}, \ref{lem:dlbrouter}, and Lemma~\ref{lem:mcover}'s coverage) on main, with both branches' claims fixed before DL-B's first $\gamma$, which is fresh after $\delta'_M$ instead of sharing DL-A's last $\kappa$ run (Lemma~\ref{lem:dlbrouter}, \emph{Sites}; Section~\ref{sec:kind1-m}); (iii) without an M table ($\ell=0$, any $P$) the M-table stages not at all: Theorem~\ref{thm:frontend-m}'s case without an M table remains (CPU Spartan, its mcov claim checked against $0$); (S3) or (S3$'$) of Lemma~\ref{lem:rom-spec} gives $g_m\equiv0$, and the execution concluded is Jolt's (J2.2; Lemma~\ref{lem:k1-notable}, Theorem~\ref{thm:k1-slots}), not RV64IM's; (iv) under Lemma~\ref{lem:fork-join} (lane 2), Trees~M (Lemma~\ref{lem:mcover}) and, with a pair table, the pair table's tree (Lemma~\ref{lem:bc-cover}) on the Trees M lane instance, with their input (DL-B's weighted address claims, $e_P$ included) fixed on main before $\sigma_{TM}$ and their claims batched only by Mosaic, whose $\alpha$ follows $\delta'_{TM}$; in Jolt with an M table, Lemma~\ref{lem:dlbrouter}'s \emph{Sites} ($\kappa_4$'s run shared with Trees~M's first $\gamma$) and Lemma~\ref{lem:bc-cover}'s fresh first $\gamma$ after $e_p$ are replaced by J13.3's Trees M lane rows (Section~\ref{sec:kind1-m}).\\
 Lemma~\ref{lem:rom-spec}, Corollary~\ref{cor:rom-spec} & Unchanged in argument; the operation set is the OR of \texttt{mop} over the whole Jolt table, pool rows included (P2J). In Jolt $\ell=0$ is admitted for every $P$ (J2.3): (S3$'$), Lemma~\ref{lem:rom-spec}(iv), covers $P\ne0$, with $g_m(t)=0$ proved, not read off the ROM (an image may contain an unexecuted M word): Spartan's \texttt{m.cover} row $g_m(1+\mathrm{mcov})=0$ holds on every cycle and the verifier requires Spartan's $\mathrm{mcov}$ claim to equal the public zero column's value (J13.2; Lemma~\ref{lem:k1-notable}); the inherited ledger sites are those of $P_e=0$ (asserted). The binding paragraph states both admissions; Jolt binds $\ell$, $\ell'$ and $\ell_g$ in the parameter-set identity (J4.1). Jolt uses (S3) and (S3$'$) for $g_m\equiv0$ only, its execution being J2.2's, and Corollary~\ref{cor:rom-spec} only with an M table.\\
 Lemmas~\ref{lem:k1-notable}, \ref{lem:k1-prefix} & New in Jolt: runs without an M table for every $P$, (S3$'$) (J2.3, J13.2), and the general-row prefix's claim conversion, which adds no soundness error term (J10.2, J10.4).\\

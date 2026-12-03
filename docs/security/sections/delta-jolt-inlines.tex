@@ -34,8 +34,7 @@ are unchanged. ADVICE has no \texttt{wv.mode} row (J11.4).
 \end{proof}
 
 \begin{lemma}[Rows, zero reads, sequence: J11.R, J11.Z, J11.S]\label{lem:k1c-seq}
-Under premises P5J and P-I1--P-I7, and for a call whose memory accesses avoid J5.5's and J5.6's restrictions (stores
-to text doublewords, loads of the panic and termination words, panic stores with $p=0$, accesses outside the window,
+Under premises P5J and P-I1--P-I7, and for a call whose memory accesses avoid J5.5's and J5.6's restrictions (changed protected words, accesses outside the RAM domain,
 non-live sites): (i) every translated row writes Jolt's value, accesses the same doubleword with the same value, or is
 unsatisfiable exactly where the tracer's \texttt{exec} panics; (ii) $M_k$'s result does not depend on cells $32..127$
 at entry, and replacing a read of a never-written inline cell by $x_0$ changes no value, because Jolt keeps every

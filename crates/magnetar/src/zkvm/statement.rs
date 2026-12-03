@@ -40,7 +40,7 @@ pub struct PcsIdentity {
 /// Tags (J4.1-J4.3, J10.3).
 pub const TAG_PARAMETER_SET: &[u8] = b"magnetar/jolt/parameter-set";
 pub const TAG_PROGRAM_KEY: &[u8] = b"magnetar/jolt/program-key";
-pub const TAG_PROGRAM_IMAGE: &[u8] = b"magnetar/jolt/program-image";
+pub const TAG_PROGRAM_IMAGE: &[u8] = b"magnetar/jolt/program-image/v2";
 pub const TAG_STATEMENT: &[u8] = b"magnetar/jolt/statement";
 pub const TAG_TRUSTED_ADVICE: &[u8] = b"magnetar/jolt/trusted-advice";
 pub const TAG_PCS_LAYOUT: &[u8] = b"magnetar/jolt/pcs-layout";
@@ -115,7 +115,7 @@ impl JoltStatement {
     }
 }
 
-/// The full-mode program image digest (J4.2 item 2): `TAG_PROGRAM_IMAGE` over the runtime image's loaded bytes of
+/// The full-mode program image digest (J4.2 item 2): `TAG_PROGRAM_IMAGE` over the verifier image's loaded bytes of
 /// [`RAM_START`, stack_end) (J5.3), text_start, text_end and `e_entry` (u64 LE each), and the 32-byte J9.2
 /// instruction-start digest (`table::sweep::Starts::digest`) as the last part.
 ///

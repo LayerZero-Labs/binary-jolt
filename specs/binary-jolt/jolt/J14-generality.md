@@ -49,7 +49,7 @@ can cover everything up to the heap end). k_c0, k_h: J6.1.
 | S1 | n (T = 2^n cycles) | prover | N_MIN <= n <= n_max(Π) (**B**, J13: N_MIN from the ledger's range) | parameter set | refusal; a run needing more than T - 1 cycles to its halt, or more than T/2 M cycles (the honest prover's n holds every M cycle in one table of 2^ℓ0 <= T/2 rows, ℓ0 >= L_MIN, the M extension's M4; with a pair table its 2^ℓ′ slots then hold the paired M cycles and the single table's 2^ℓ rows the others; a run without M cycles takes ℓ = 0): prover error at n_max, otherwise the prover takes a larger n |
 | S2 | L (window 2^L doublewords) | prover | L_lo(Π) <= L <= L_hi(Π) | parameter set | refusal; an access outside the window: unsatisfiable (N6), so the honest prover takes the least L covering its accesses |
 | S3 | inputs | statement | length <= s_in = ⌈max_input_size⌉₈, the 8-rounded size, as Jolt's SDK path and verifier (`jolt:jolt-sdk/src/host_utils.rs:285-294`, `jolt:crates/jolt-verifier/src/verifier.rs:494`; J14.4) | statement | refusal |
-| S4 | outputs | statement | length <= s_out = ⌈max_output_size⌉₈ (the device accepts every byte of the 8-aligned region, `JoltDevice::store`, and Jolt's verifier bounds outputs by the region); zero-padded to s_out (trailing zero bytes carry no information, as Jolt's verifier normalizes them away) | statement | refusal |
+| S4 | outputs | statement | supplied length before trimming <= s_out = ⌈max_output_size⌉₈ (the device accepts every byte of the 8-aligned region, `JoltDevice::store`, and Jolt's verifier bounds outputs by the region); zero-padded to s_out (trailing zero bytes carry no information, as Jolt's verifier normalizes them away) | statement | refusal |
 | S5 | panic bit p | statement | {0, 1} | final ROM opening selects the success or panic halt (J5.7) |
 | S6 | trusted-advice commitment C_T | the advice provider, ahead of time | optional if s_T > 0 (absent: the region reads 0, as Jolt), forbidden if s_T = 0; made with the proof's backend and setup | statement (presence flag and digest, absorbed before G) | refusal if present with s_T = 0; a commitment to another string makes the proof fail |
 | S7 | declared untrusted length d_U | prover | none, or 3 <= d_U <= log2 s_U | statement | refusal |
@@ -84,22 +84,15 @@ cycles (Π5). Magnetar narrows Jolt's admitted configurations in three places, e
 2^35 bytes (the RAM Twist's L <= 32); an ELF with a `tohost` symbol is refused (Π1); and `e_entry` must be even, in
 the text, a sweep instruction start and on a live guest row (Π1).
 **Rounded maxima** (to prove any ELF as Jolt does).
-Jolt has two host paths: the tracer's `create_emulator` asserts the raw maxima (`jolt:tracer/src/lib.rs:367-378`),
-while the SDK rebuilds the `MemoryConfig` from the layout's 8-rounded maxima (`jolt:jolt-sdk/src/host_utils.rs:285-294`)
-and the verifier bounds inputs by the rounded `max_input_size` (`jolt:crates/jolt-verifier/src/verifier.rs:494`).
-Magnetar takes Jolt's SDK path and verifier: inputs of at most s_in = ⌈max_input_size⌉₈ bytes (S3), trusted and untrusted
-advice strings of at most s_T and s_U bytes (J7.4), and any raw advice maximum whose 8-rounding is 0 or a power of two
-(Π4, Jolt's own check). The tests check input lengths 9, 10, 16 (accepted) and 17 (refused) against
-max_input_size = 10, and an advice maximum of 4 bytes (s_X = 8, accepted with an 8-byte string); the same lengths run
-through J2's `Program::machine`, which must then bound by s_in, s_T, s_U instead of the raw maxima (a J2 fix, J7.1).
+Jolt's tracer calls `JoltDevice::try_with_io`. This checks input and both advice strings against
+their capacities in `MemoryLayout`, rounded up to eight bytes. The verifier checks the supplied
+input and output lengths against the rounded capacities before output normalization.
+For a declared maximum of 10 bytes, lengths through 16 fit and 17 exceeds the capacity.
 - **The key binds the raw maxima.** The program key (J4.2) binds the raw declared maxima; the layout derives s_in,
   s_T, s_U (and every bound above) from them deterministically, so the key's encoding and its KATs do not depend on
   the rounding.
-- **No unconstrained bytes.** A region of s_X bytes whose bytes past the raw maximum the tracer forced to 0 while the
-  commitment (U, or the trusted slot) left them free would hold unconstrained bytes. With the rounded
-  bound the admissible strings are exactly the strings of at most s_X bytes, and the tracer serves each one
-  zero-padded to s_X (`JoltDevice::load`), so every content of the region (s_X bytes) is the region of the admissible
-  string equal to those bytes: no committed byte is outside what the statement "for some admissible string" covers.
+- **Region bytes.** An admissible string can fill the rounded capacity. The tracer returns its supplied bytes
+  and reads zero after its end (`JoltDevice::load`).
   For the trusted string the slot's content is that string zero-padded to s_T, which C_T fixes; for the inputs the
   verifier zero-pads the statement's at most s_in bytes itself (J6.2's In). The io block's 2^30-byte bound is
 Jolt's own, implied by io_start > 0.

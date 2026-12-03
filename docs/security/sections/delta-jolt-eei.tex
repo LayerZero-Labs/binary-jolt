@@ -6,11 +6,12 @@ the region check and the final-RAM check), J7 (advice), J8 (traps, CSRs, RV64A, 
 Jolt refinement argument of \path{specs/binary-jolt/eei.md}. The lemmas on the program, the slots and
 Fiat--Shamir are Section~\ref{sec:kind1}; the sites below are in its ledger (J13).
 
-\paragraph{The reference semantics.} Jolt's EEI is Jolt's tracer at the pin \texttt{44a878f0}, whose executable
-copy is J2's executor (\path{crates/magnetar/src/zkvm/jolt_eei/}); J2 matches the tracer at every step on 45 fixtures and
-41 generated guests. A state where the tracer panics has no successor. The claim of a Jolt proof (J2.2) is that the
-tracer's run from the entry state reaches the tracer's halt within the trace, with the statement's outputs, panic flag
-and termination word; the proof covers the whole run, not a prefix as Jolt's does.
+\paragraph{The reference semantics.} The guest tracer and compatibility tests use upstream Jolt
+\texttt{708e6a05}. The statement binds the final output and the public panic bit $p$. A guest success or panic
+instruction terminates the run. A tracer fault gives no valid transition. The proof covers the trace from entry
+to the explicit halt, with padding on the halt row. In this section the reference execution starts
+with the verifier image from \texttt{decode\_elf}. Comparison with the upstream tracer assumes its loader
+supplies the same initial memory. Both program modes use the verifier image, including allocated NOTE bytes.
 
 \subsection{The window}
 
@@ -30,42 +31,50 @@ $a_0+2^{L+3}\le 2^{31}+2^{35}<2^{64}$ ($L\le32$, J14); $8\mid a_0$ gives the low
 
 \subsection{The region check}
 
-Let $F_{\mathrm{ld}},F_{\mathrm{st}}\subseteq\{0,1\}^L$ be the public masks of J6.3 (unions of at most six intervals of
-window indices, functions of the layout and of the panic bit $p$). Let
-$\mathrm{acc}_{\mathrm{ld}}=g\cdot\mathrm{rom.ld}$ and $\mathrm{acc}_{\mathrm{st}}=g\cdot\mathrm{rom.store}$
-(virtual-defined, proved by DL-A), $A(t)=\mathrm{acc}_{\mathrm{ld}}(t)\,F_{\mathrm{ld}}(\mathrm{ramaddr}(t))$ and
-$B(t)=\mathrm{acc}_{\mathrm{st}}(t)\,F_{\mathrm{st}}(\mathrm{ramaddr}(t))$. RAM Twist's read-checking sumcheck gains
-the terms $\eq(\rho_z,t)\,(\gamma_3\,\mathrm{acc}_{\mathrm{ld}}(t)RA(k,t)F_{\mathrm{ld}}(k)+\gamma_4\,
-\mathrm{acc}_{\mathrm{st}}(t)RA(k,t)F_{\mathrm{st}}(k))$ with claimed value~$0$ each, where $\rho_z\in\K^n$ and then
-$\gamma\in\K^4$ are drawn after every committed polynomial is absorbed (J6.5). The verifier evaluates
-$\tilde F(r)=\sum_i(\mathrm{LT}_{b_i}(r)+\mathrm{LT}_{a_i}(r))$ over the merged intervals $[a_i,b_i)$, with
-$\mathrm{LT}_c(r)=\sum_{i:c_i=1}(1+r_i)\prod_{j>i}\eq(r_j,c_j)$ the multilinear extension of $[k<c]$.
+Let $C(k)$ indicate a protected word: input or advice, a code word from the first to the last source
+instruction, or a word overlapping the 128-byte stack canary. Within the proof window let $B(k)$
+indicate an index at or above the upstream RAM limit (the number of words through the heap, rounded
+up to a power of two). The verifier evaluates these public masks from the layout as sums of
+multilinear interval indicators. At Boolean indices, $RA(k,t)$ is one at the selected word and zero
+elsewhere. An idle cycle selects word zero and has zero increment. Let $I_o(t)$ be the committed XOR
+increment evaluated at bit point $o\in\K^6$. The store Router checks its definition.
+
+The first RAM Twist sumcheck draws $z\in\K^n$, the output points $f\in\K^v,o\in\K^6$, and five
+batching scalars $\gamma_i$. In addition to the two read terms, its summand contains
+\[
+ RA(k,t)\big[\gamma_3\eq(z,t)I_o(t)C(k)
+ +\gamma_4 I_o(t)W_f(k)+\gamma_5\eq(z,t)B(k)\big].
+\]
+Here $W_f$ selects and weights the public output words as defined below. Each factor is its own
+multilinear extension. The cycle rounds have degree at most three and the address rounds at most two.
+The second sumcheck uses two coefficients to bind the read values to their strict-prefix histories.
+The two selector evaluations have a common address. Trees~A merges them into one address tree.
+DL-A checks the guarded address bits. No load or store flag enters either RAM proof obligation.
 
 \begin{lemma}[Region check]\label{lem:k1a-region}
-Suppose the read-checking sumcheck accepts and the claims it outputs ($\mathrm{acc}_{\mathrm{ld}}(r_t)$,
-$\mathrm{acc}_{\mathrm{st}}(r_t)$, $RA(r_k,r_t)$ and the value claims) are true. If $A\ne0$ or $B\ne0$ on the
-hypercube, this happens with probability at most $(n+1)/|\K|$ plus the sumcheck's soundness error at the RV64IMAC
-protocol's per-round losses (3 per cycle round, 2 per address round).
+Given true terminal claims, except for the joint point and batching error bounded below and the
+sumcheck errors, every selected address lies in the RAM domain and each protected word has zero increment.
 \end{lemma}
 \begin{proof}
-By Lemma~B (amended for Jolt, item~1 of the Jolt section of \texttt{eei.md}) $A$ and $B$ are $\{0,1\}$-valued and are fixed by the committed $G$ and
-the public table before $\rho_z$. If $A\ne0$, $\tilde A$ is a nonzero multilinear polynomial in $n$ variables, so
-$\Pr_{\rho_z}[\tilde A(\rho_z)=0]\le n/|\K|$; likewise $\tilde B$. Since $\sum_k RA(k,t)F(k)=F(\mathrm{ramaddr}(t))$ on
-the hypercube and $RA$ is multilinear in $t$, the two new terms of the batched sum are
-$\gamma_3\tilde A(\rho_z)+\gamma_4\tilde B(\rho_z)$, claimed~$0$; with one of them nonzero this is a nonzero affine
-function of $(\gamma_3,\gamma_4)$, which vanishes with probability $\le1/|\K|$. The remaining terms are the RV64IMAC
-protocol's.
-$\rho_z$ and $\gamma$ form one squeeze run of loss $n+1$, gated by $\lceil\log_2(n+1)\rceil$ grinding bits (J13.3).
+On the Boolean cube, summing the first added term over addresses selects the increment at the accessed
+word when it is protected. A changed bit yields a nonzero multilinear error in cycle and bit.
+The third term selects the out-of-range indicator. An out-of-range access gives a nonzero error in
+cycle even if the increment is zero. A false fixed error in the protected-word test has at most
+$(n+6)/|\K|$ probability of vanishing at $(z,o)$; the bound for the address test is $n/|\K|$.
+If any error survives, its independent batching coefficient gives cancellation probability at most
+$1/|\K|$. The joint run with the final-output point has the conservative total loss $n+v+7$
+(J13.3). These point and mixing losses are counted once across the batched tests.
 \end{proof}
 
-\begin{lemma}[Regions are the tracer's faults]\label{lem:k1a-faults}
-For a load (store) at window index $k$, $k\in F_{\mathrm{ld}}$ ($k\in F_{\mathrm{st}}$) iff the tracer faults on it,
-or (loads) it is the panic or termination word, or (stores) it overlaps the text, or it is the panic word and $p=0$.
+\begin{lemma}[Permissions]\label{lem:k1a-faults}
+Within the CPU window, a normal access must select a word below the RAM limit. A store may select
+a protected word exactly when it leaves its value unchanged.
 \end{lemma}
 \begin{proof}
-Row by row against J5.4's table, which transcribes \path{tracer/src/emulator/mmu.rs} \texttt{address\_fault},
-\path{memory.rs} \texttt{out\_of\_bounds} and \path{common/src/jolt_device.rs} \texttt{JoltDevice::load/store} as J2
-implements them (\texttt{Machine::peek}, \texttt{store}).
+Apply Lemma~\ref{lem:k1a-region} to the selected word and the store Router's checked XOR increment.
+The two masks are the public unions of intervals in J6.3. The I/O gap and post-heap padding below
+the limit have initial value zero and admit writes. Alignment and the LR/SC lower bound are
+separate CPU and template checks.
 \end{proof}
 
 \subsection{Initial memory, the device and the fixed image}
@@ -79,71 +88,57 @@ doubleword of $W_L$.
 The four terms are multilinear extensions of disjoint aligned or explicit index sets: the input (verifier-evaluated),
 the trusted region (an aligned block, a slot claim), the untrusted region (an aligned block whose part beyond the
 declared $D$ is zero by a public factor $\prod_i(1+r_{k,i})$; the declared length is in the statement, absorbed before
-$G$), and the image (Lemma~\ref{lem:k1-image}). Outputs, panic and termination are $0$ at entry; the gap and
-everything at or above $\lceil\mathrm{heap\_end}\rceil_8$ are load-forbidden.
+$G$), and the image (Lemma~\ref{lem:k1-image}). The output, I/O gap, stack, heap and in-domain padding are zero at entry.
 \end{proof}
 
 \begin{lemma}[The device as a memory]\label{lem:k1a-device}
-If $A=B=0$, every load of a satisfying trace returns the tracer's value.
+On a trace satisfying the region, read and increment identities, every permitted load returns the tracer's value.
 \end{lemma}
 \begin{proof}
-A permitted load is in $[0,k_{\mathrm{pan}})\cup[k_{\mathrm{ram}},k_h)$. Advice and input doublewords are
-store-forbidden, so they keep $M_0$, the device's immutable strings. The output region is a memory in the tracer too
-(a store writes its bytes into \texttt{outputs}, a load reads them back or $0$). RAM from $2^{31}$ is the tracer's RAM.
-The panic and termination words are never loaded (no row with \texttt{ld}$=1$ reaches them), so the values RAM Twist
-keeps there are never observed.
+The input and advice retain their entry values. Each other readable cell holds its initial word XOR
+the increments at earlier cycles selecting that cell. This is exactly RAM Twist's strict-prefix
+identity, including for loads from the output and I/O gap.
 \end{proof}
 
 \begin{lemma}[Fixed image]\label{lem:k1a-image}
-If $B=0$, every instruction-boundary cycle executes the row compiled from the image's instruction at its PC, and the
-tracer, which fetches from memory, fetches the same instruction.
+At every instruction boundary, the tracer and the authenticated code table agree on the instruction at the PC.
 \end{lemma}
 \begin{proof}
-Shout and Lemma~\ref{lem:k1-parity} give the row of the image's instruction (J9.2's compile rule); no store reaches a
-doubleword overlapping the text ($[k_{t0},k_{t1})\subseteq F_{\mathrm{st}}$), so the text bytes in memory are the
-image's at every step. A PC outside the text or at an instruction Jolt's execution decoder refuses has a non-live row,
-which \texttt{fetch.live\_slot} refutes, and an even PC that indexes a pool row fails \texttt{fetch.parity}.
+Shout and Lemma~\ref{lem:k1-parity} select the compiled row. Code words are protected, so their
+increments vanish at every cycle. Identical rewrites preserve the instruction bytes. Only addresses emitted by the ELF decoder can have live guest rows. A non-live row
+fails the live-slot check. A guest transfer to a pool row fails fetch parity.
 \end{proof}
 
 \subsection{The final-RAM check}
+Let $O$ be the output interval, and let $v$ be the number of low address bits in its smallest
+aligned enclosing block ($v=0$ for an empty interval). On Boolean addresses define
+$W_f(k)=[k\in O]\eq(f,k_{\rm low})$ and extend this table multilinearly. Write $E_o(k)$ for the
+statement's output word folded at $o$. The fourth term of the first RAM sumcheck has target
+$\gamma_4\sum_{k\in O}W_f(k)E_o(k)$.
 
-Let $W_o=[k_{\mathrm{out}},k_{\mathrm{pan}}+2)$ (outputs, panic, termination) and $B_o=\{k:k[v{:}L)=c\}$ the least
-aligned block containing it; $E$ the statement's words on $W_o$ (outputs, $p$, $1-p$). After RAM
-Twist's step~1 the verifier draws $(r_f,r_o)\in\K^{v+6}$ and then the batching $\beta\in\K^3$, and the Val-evaluation
-sumcheck gains the term $\beta_f\,RA((r_f\Vert c),t')\,\widetilde{\mathrm{Inc}}_{\mathrm{ram}}(r_o,t')$ against
-$\beta_f\tilde D(r_f,r_o)$, with $D=E$ on $W_o$ and $D=0$ on $B_o\setminus W_o$ (J6.4; $B_o$ may hold input or advice
-words, which no cycle stores to).
-
-\begin{lemma}[Final RAM]\label{lem:k1a-final}
-If $B=0$ and the batched sumcheck accepts with true output claims, then, except with probability $(v+7)/|\K|$ plus the
-sumcheck's error, the final RAM holds $E$ on $W_o$.
+\begin{lemma}[Final output]\label{lem:k1a-final}
+Given true terminal claims, the final output equals the statement except for the joint point,
+batching and sumcheck errors.
 \end{lemma}
 \begin{proof}
-$M_0=0$ on $W_o$ and no store reaches $B_o\setminus W_o\subseteq F_{\mathrm{st}}$, so the final word at $k\in B_o$ is
-$M_0(k)\oplus\bigoplus_t[\mathrm{ramaddr}(t)=k]\,\mathrm{Inc}_{\mathrm{ram}}(t)$; the XOR of the increments is
-the final word on $W_o$ (where $M_0=0$) and $0$ on $B_o\setminus W_o$ (no stores). So
-$\Delta(k_{lo},o)=\sum_tRA((k_{lo}\Vert c),t)\mathrm{Inc}_{\mathrm{ram}}(o,t)+D(k_{lo},o)$ is $\F_2$-valued, $0$ on
-$B_o\setminus W_o$, and $0$ on $W_o$ iff the statement's words hold. A nonzero $\tilde\Delta$ vanishes at the random $(r_f,r_o)$ with probability
-$\le(v+6)/|\K|$, and the false claim survives the batching with probability $\le1/|\K|$.
+Initial output is zero. At each output word and bit the sum of the selected XOR increments is
+its final value. The weight is zero outside $O$, including writable padding in the enclosing block.
+A wrong output gives a nonzero multilinear discrepancy in $v+6$ variables. It vanishes at
+$(f,o)$ with probability at most $(v+6)/|\K|$. Its coefficient is part of the same five-term batch
+as the two reads and the region tests (Lemma~\ref{lem:k1a-region}).
 \end{proof}
 
 \subsection{No trap, and the halt}
-
-Jolt's boundary is $D.\mathrm{halt}(T-1)=0$ and $\mathrm{rom.halt\_ok}(T-1)=1$, with the RV64IMAC protocol's $D.\mathrm{halt}(0)=0$,
-$D.\mathrm{cause}(0)=0$ and $D.\mathrm{pc}(0)$ the entry (J5.7).
-
 \begin{lemma}[Boundary]\label{lem:k1a-halt}
-In a satisfying Jolt assignment no cycle traps, and the state after cycle $T-1$ is the tracer's state at its halt.
+In a satisfying trace no cycle takes a fault, and the final row is the declared success or panic instruction.
 \end{lemma}
 \begin{proof}
-Halts persist (the RV64IMAC protocol's hold rows), so $\mathrm{halt}(T-1)=0$ forces $\mathrm{halt}\equiv0$ and, through
-$\mathrm{next.halt}=\mathrm{halt}\oplus\mathrm{trap}$ and $\mathrm{succ}(T-1)=T-1$, $\mathrm{trap}\equiv0$. At $T-1$,
-$\mathrm{succ}(T-1)=T-1$ binds the row's successor to its own PC: a non-trapping step from $\mathrm{pc}$ to
-$\mathrm{pc}$ on a \texttt{halt\_ok} row, i.e.\ a single-row instruction other than a JALR with $\mathrm{rd}=
-\mathrm{rs1}\ne x_0$, whose repetition also lands on $\mathrm{pc}$; so the tracer halts at that step or earlier. Let
-$s^*$ be its first halting step, on instruction $X$ at $\mathrm{pc}^*$. Every repetition of $X$ returns to
-$\mathrm{pc}^*$ (J5.7), so every later cycle executes $X$; as $X$ is \texttt{halt\_ok} at $T-1$, a repetition writes
-only the values already there. Hence the state after $T-1$ is the state after $s^*$.
+The entry and final fault-halt bits are zero; the hold and successor constraints rule out a fault
+even on the final self-successor. At $T-1$ the verifier asks Shout for value one in the selected
+ROM column: \texttt{halt\_ok} for $p=0$, \texttt{ebreak} for $p=1$. The table marks only
+decoded starts of \texttt{jolt.success} (\texttt{0x0000305b}) and of EBREAK or C.EBREAK,
+respectively. Each marker has an inert self-loop. After the first such instruction, padding preserves
+the full state. A bare self-jump has neither marker.
 \end{proof}
 
 \subsection{Templates and the register file}
@@ -159,8 +154,7 @@ reservation in cells $32,33$) use only the RV64IMAC protocol's row kinds and the
 \begin{lemma}[Trap, CSR and RV64A templates]\label{lem:k1a-templates}
 From any state satisfying J8.1's invariants ($v_{39}\,\&\,{!0x88}=0$, bit~1 of $v_{34}$ and bit~0 of $v_{36}$ zero),
 each template of J8.2 and J8.3 either is unsatisfiable exactly where J2's \texttt{csr\_op}, \texttt{ext\_exec} or
-\texttt{amo} faults or where J5.5/J5.6 restrict by design (an SC or AMO store to a text doubleword, even one that
-rewrites identical bytes; the panic and termination words, N1 and N2; for ECALL and MRET, an exit target outside
+\texttt{amo} faults or where J5.5/J5.6 restrict by design (for ECALL and MRET, an exit target outside
 the code window, which \texttt{next.pc.jalr\_target\_bound} refutes on the exit row), or ends at its exit with
 $x_1..x_{31}$, $v_{32}..v_{39}$ and memory as J2 computes and the invariants preserved. A trace that ends such a
 template at an exit target inside the window that is not a live guest row cannot continue: the next cycle fails
@@ -184,8 +178,7 @@ Let a satisfying assignment be given for every Jolt relation, and suppose the cl
 the probabilities of Lemmas~\ref{lem:k1a-region} and~\ref{lem:k1a-final}, there are an untrusted string of at most
 $D$ bytes, the committed trusted string (or none) and an initial advice tape such that the tracer's run from the entry
 state halts without a fault within the trace; the projection of the assignment onto $(\mathrm{pc},x_1..x_{31},
-v_{32}..v_{39},\mathrm{RAM})$ at instruction boundaries is that run, repeated at its halt; and the panic flag, the
-output words and the termination word are the statement's. For a program that calls one of the four grumpkin and
+v_{32}..v_{39},\mathrm{RAM})$ at instruction boundaries is that run, repeated at its halt; and the public output words and exit kind are the statement's. For a program that calls one of the four grumpkin and
 P-256 advice-only inlines, the run is the tracer's with each such call storing the proved words, which the guest
 SDK's check accepts when the guest runs it after the call (under D2, any words), or, for an off-curve P-256 point or
 a grumpkin division by a raw nonzero multiple of the modulus, taking a step the tracer refuses or never completes
@@ -199,19 +192,11 @@ aborts of Section~\ref{sec:kind1-inlines});
 otherwise (and except at the four grumpkin and P-256 advice-only inline calls, whose stored words are the
 prover's under the stated deviation, J2.2) the RV64IMAC protocol's one-cycle step on $128$ cells with RAM accesses at their window index (Lemma~\ref{lem:k1a-window})
 returning the tracer's values (Lemmas~\ref{lem:k1a-m0} and~\ref{lem:k1a-device}), or a template lemma
-(Lemma~\ref{lem:k1a-templates}, or the inline lemmas of Section~\ref{sec:kind1-inlines}), gives the next boundary's state. Lemma~\ref{lem:k1a-halt} gives the halt
-and Lemma~\ref{lem:k1a-final} the I/O words; the panic flag is $p$ because with $p=0$ the panic word is
-store-forbidden and with $p=1$ its final value $1$ needs a store (J5.7).
+(Lemma~\ref{lem:k1a-templates}, or the inline lemmas of Section~\ref{sec:kind1-inlines}), gives the next boundary's state. Lemma~\ref{lem:k1a-halt} binds the exit kind to $p$ and Lemma~\ref{lem:k1a-final} binds the output words.
 \end{proof}
 
-\paragraph{Sites (in J13's ledger).} Register Twist: $7$ address rounds (loss 2, 1 bit). RAM Twist: $L\le32$
-address rounds (loss 2, 1 bit); the run $(\rho_z,\gamma)$ of loss $n+1$ with $\lceil\log_2(n+1)\rceil$ bits; the run
-$((r_f,r_o),\beta)$ of loss $v+7$ with $\lceil\log_2(v+7)\rceil$ bits; no new rounds (the final-RAM term joins the Val
-evaluation). Trees~A: a second tree in the $D=32$ group (batching coefficients only). DL-A: two more claims. Every site
-is of an existing kind with its existing rule, within $2^{-128}$ per query.
-
-\paragraph{Theorem audit.} The RV64IMAC refinement (Section~\ref{sec:rv64imac}): the historical RV64IMAC protocol only, unchanged.
-Lemma~B: amended (7-bit register addresses, $\mathrm{acc}_{\mathrm{ld}}$, $\mathrm{acc}_{\mathrm{st}}$). RAM Twist's
-soundness: amended (window, region terms, final-RAM term; Lemmas~\ref{lem:k1a-region}, \ref{lem:k1a-final}). The
-RV64IMAC reservation lemma and Lemma T: the historical RV64IMAC protocol only; Jolt uses Lemma~\ref{lem:k1a-templates}. The boundary lemma of
-README 5.2: replaced in Jolt by Lemma~\ref{lem:k1a-halt}.
+\paragraph{Guest sites.} Register Twist has seven address rounds. RAM Twist has $n$ cycle rounds
+of degree three and $L$ address rounds of degree two in its first sumcheck. Its joint point and
+batching run has gate $\lceil\log_2(n+v+7)\rceil$. Step two uses the two strict-prefix value
+claims. Trees~A has one RAM address tree. DL-A batches the CPU RAM address claim with its $L$
+address-bit claims. Its separate bitwise AND reduction is unchanged.
