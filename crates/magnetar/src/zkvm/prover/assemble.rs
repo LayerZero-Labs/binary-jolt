@@ -126,9 +126,9 @@ impl<B: Pcs> Preprocessed<B> {
 
     /// The parts of the program's run on `fixture`, the run's facts and, in committed mode, the committed program,
     /// whose precommitment is the program slot's entry of `e2e::prove`'s list. The guest's prints write to stdout
-    /// from the tracer's thread: a caller that is not a worker of the prover's pool must not hold the stdout lock
-    /// across this call while the guest may print, since the tracer runs on another thread (as it always has); a
-    /// caller on the pool may ([`Pass::from_here`]).
+    /// from the tracer's thread, which may be another thread than the caller's: no caller may hold the stdout lock
+    /// across this call while the guest may print. That was already so for a caller that is not a worker of the
+    /// prover's pool, whose call runs on such a worker.
     pub fn parts(self, fixture: &Fixture) -> Result<(ProverInputs, RunFacts, Option<CommittedProgram<B>>), String> {
         let (parts, facts, _, committed) = self.assemble(fixture, false)?;
         Ok((parts, facts, committed))
@@ -158,9 +158,8 @@ enum Pass {
 
 impl Pass {
     /// The pass for a call from this thread, before the call moves onto the prover's pool: beside the tracer, unless
-    /// this thread is a worker of that pool. A guest's prints take the stdout lock on the tracer's thread. A caller on
-    /// the pool has always run the tracer on its own thread, where a stdout lock it holds is reentrant, and still does;
-    /// any other caller has always had the tracer on another thread (a worker of the pool).
+    /// this thread is a worker of that pool, which runs the tracer and then the first pass on its own thread, as it did
+    /// before the first pass ran beside the tracer.
     fn from_here(stored: bool) -> Self {
         if stored {
             Pass::Stored
@@ -1229,37 +1228,36 @@ mod tests {
         assert!(frontend::verify(&mut verifier, &public, lanes).and_then(|_| verifier.finish()).is_err());
     }
 
-    /// A caller on the prover's pool that holds the stdout lock across `parts` while the guest prints
-    /// (stdlib-int-to-string prints from the tracer) gets its parts: the tracer runs on the caller's thread, where the
-    /// lock is reentrant ([`Pass::from_here`]). A caller off the pool must not hold it while the guest may print: the
-    /// tracer runs on another thread there, as it always has.
+    /// The threads of the tracer and of the first pass, as each entered them, in the call of `parts` from a plain
+    /// thread (beside the tracer: two threads) and from a worker of the prover's pool (both on that worker).
     #[test]
-    fn a_caller_on_the_prover_pool_may_hold_stdout_while_the_guest_prints() {
+    fn parts_runs_the_first_pass_beside_the_tracer_unless_called_on_the_prover_pool() {
+        use crate::zkvm::prover::guest_trace::entries;
         type B = crate::pcs::hash::DefaultHash;
-        const SITE: &str = "prover::assemble::tests::stdout";
-        assert_eq!(Pass::from_here(false), Pass::BesideTracer, "off the pool");
-        assert_eq!(crate::runtime::workers::install(SITE, || Pass::from_here(false)), Pass::AfterTracer);
-        assert_eq!(crate::runtime::workers::install(SITE, || Pass::from_here(true)), Pass::Stored);
-        let (elf, config, fixture) = crate::zkvm::prover::testkit::corpus_guest("stdlib-int-to-string");
-        let (done, finished) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            let scratch = std::env::temp_dir().join(format!("stdout-held-{}", std::process::id()));
-            std::fs::create_dir_all(&scratch).unwrap();
-            let env = crate::pcs::KeyEnv { scratch: &scratch };
-            let facts = crate::runtime::workers::install(SITE, || {
-                let _held = std::io::stdout().lock();
-                Preprocessed::<B>::committed(&elf, config, STANDARD_PROVIDERS, &env)?.parts(&fixture).map(|(_, facts, _)| facts)
-            });
-            let _ = std::fs::remove_dir_all(&scratch);
-            let _ = done.send(facts);
+        let scratch = std::env::temp_dir().join(format!("parts-threads-{}", std::process::id()));
+        std::fs::create_dir_all(&scratch).unwrap();
+        let env = crate::pcs::KeyEnv { scratch: &scratch };
+        let (elf, config, fixture) = crate::zkvm::prover::testkit::corpus_guest("fibonacci");
+        let pre = || Preprocessed::<B>::committed(&elf, config, STANDARD_PROVIDERS, &env).unwrap();
+        let threads = |seen: Vec<(&'static str, std::thread::ThreadId)>| match seen[..] {
+            [("tracer", tracer), ("first pass", first)] | [("first pass", first), ("tracer", tracer)] => (tracer, first),
+            _ => panic!("one tracer and one first pass: {seen:?}"),
+        };
+
+        let plain = std::thread::current().id();
+        entries::take(&fixture);
+        pre().parts(&fixture).unwrap();
+        let (tracer, first) = threads(entries::take(&fixture));
+        assert_ne!(tracer, first, "from a plain thread: the first pass beside the tracer");
+        assert!(tracer != plain && first != plain, "on the prover's threads");
+
+        let (worker, seen) = crate::runtime::workers::install("prover::assemble::tests::parts_threads", || {
+            let pre = pre();
+            entries::take(&fixture);
+            pre.parts(&fixture).unwrap();
+            (std::thread::current().id(), entries::take(&fixture))
         });
-        // A deadlock keeps the stdout lock, which the test harness writes its results to: end the process instead.
-        match finished.recv_timeout(std::time::Duration::from_secs(300)) {
-            Ok(facts) => assert!(facts.is_ok(), "{facts:?}"),
-            Err(_) => {
-                eprintln!("no parts after 300 s with the stdout lock held on the prover's pool: the tracer waits for it");
-                std::process::exit(101);
-            }
-        }
+        assert_eq!(seen, [("tracer", worker), ("first pass", worker)], "from a worker of the pool: both on it, in turn");
+        let _ = std::fs::remove_dir_all(&scratch);
     }
 }
