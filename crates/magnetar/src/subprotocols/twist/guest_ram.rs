@@ -47,7 +47,14 @@ fn prove_with<P: ProverTr + ?Sized>(tw: &Twist1, tr: &mut P, trace: &Trace1, inp
     let mut ph = Phases::new("guest RAM Twist");
     let ok = tw.check_shape()
         && [addr.len(), inc.len()] == [t; 2]
-        && addr.par_iter().all(|&a| (a as u64) >> l == 0 && !tw.masks.outside.contains(u64::from(a)))
+        && addr.par_chunks(1 << 14).all(|ch| {
+            // A run of one address is checked once.
+            let mut last = None;
+            ch.iter().all(|&a| last == Some(a) || {
+                last = Some(a);
+                (a as u64) >> l == 0 && !tw.masks.outside.contains(u64::from(a))
+            })
+        })
         && trace.m0.iter().all(|&(k, _)| k >> l == 0)
         && trace.m0.windows(2).all(|w| w[0].0 < w[1].0);
     if !ok {
@@ -81,7 +88,7 @@ fn prove_with<P: ProverTr + ?Sized>(tw: &Twist1, tr: &mut P, trace: &Trace1, inp
     let weights = crate::zkvm::prover::ram::eq_run(r_f, tw.output.k_out - (tw.output.c << v), tw.output.expected.len());
     let fns = CellFns { protected: &tw.masks.protected.0, k_out: tw.output.k_out, weights: &weights };
     let virt = ch.virt.unwrap_or_else(|| virtual_rounds(n));
-    let src = Rows::new(addr, inc, &prev, &rank, &live, tail, tail_word, &values, &writes, &fns, virt);
+    let src = Rows::new(addr, inc, &prev, &rank, &live, tail, tail_word, &values, &writes, &fns, !stores.is_empty(), virt);
     let mut prods = RamProducts::from_source(g[2], g[3]);
     let (r_t, mat) = cycle_rounds_with_products(tr, &src, virt, lay.stride(), &lay, &[rho1_t, rho2_t, &rho_z], &g[..2], &mut prods, grind_bits(CYCLE_LOSS));
     drop(src);
@@ -92,16 +99,18 @@ fn prove_with<P: ProverTr + ?Sized>(tw: &Twist1, tr: &mut P, trace: &Trace1, inp
     ph.mark("cycle rounds");
 
     // Address rounds on the support of RA, Val_1, Val_2, with the masks at both siblings.
+    // Three disjoint lists ascending by cell (M0's words off the matrix, the zero cells read, the matrix's cells),
+    // merged.
     let (ks, metas) = mat.into_row();
-    let mut cells: Vec<(u64, [K; 3])> = m0
-        .iter()
+    let words: Vec<(u64, [K; 3])> = m0
+        .par_iter()
         .filter(|&&(k, _)| metas.binary_search_by_key(&(k as u32), |m| m.col).is_err())
         .map(|&(k, w)| (k, [zero(), f1.fold(w), f2.fold(w)]))
         .collect();
-    cells.extend(zero_cells_ra(addr, &live, &r_t, tail).into_iter().map(|(k, ra)| (k, [ra, zero(), zero()])));
-    cells.extend(ks.chunks(lay.stride()).zip(&metas).map(|(e, meta)| (meta.col as u64, [e[0], e[1], e[2]])));
-    cells.par_sort_unstable_by_key(|c| c.0);
+    let zeros: Vec<(u64, [K; 3])> = zero_cells_ra(addr, &live, &r_t, tail).into_iter().map(|(k, ra)| (k, [ra, zero(), zero()])).collect();
+    let matrix: Vec<(u64, [K; 3])> = ks.chunks(lay.stride()).zip(&metas).map(|(e, meta)| (meta.col as u64, [e[0], e[1], e[2]])).collect();
     drop((ks, metas));
+    let cells = merge_cells(merge_cells(words, zeros), matrix);
     ph.mark("address cells");
     let (e1, e2, ez) = (eq_eval(rho1_t, &r_t), eq_eval(rho2_t, &r_t), eq_eval(&rho_z, &r_t));
     let terms = AddressTerms {
@@ -143,6 +152,26 @@ fn prove_with<P: ProverTr + ?Sized>(tw: &Twist1, tr: &mut P, trace: &Trace1, inp
     tr.send(&s2);
     ph.mark("val evaluation");
     Ok(tw.output(pts, &s1, claims, r_o, &r_val, &s2))
+}
+
+/// Two lists ascending by cell, with no cell in both, as one ascending list.
+fn merge_cells(a: Vec<(u64, [K; 3])>, b: Vec<(u64, [K; 3])>) -> Vec<(u64, [K; 3])> {
+    debug_assert!(a.windows(2).all(|w| w[0].0 < w[1].0) && b.windows(2).all(|w| w[0].0 < w[1].0));
+    let mut out = Vec::with_capacity(a.len() + b.len());
+    let (mut a, mut b) = (a.into_iter().peekable(), b.into_iter().peekable());
+    loop {
+        let next = match (a.peek(), b.peek()) {
+            (Some(x), Some(y)) => {
+                debug_assert_ne!(x.0, y.0, "a cell in two lists");
+                if x.0 < y.0 { a.next() } else { b.next() }
+            }
+            (Some(_), None) => a.next(),
+            (None, Some(_)) => b.next(),
+            (None, None) => break,
+        };
+        out.extend(next);
+    }
+    out
 }
 
 #[cfg(test)]
@@ -205,6 +234,58 @@ mod tests {
                     let ch = Choices { virt: Some(virt), sparse_val: Some(sparse_val) };
                     let got = prove_with(&stage, &mut fast, &trace, &reads, ch).unwrap();
                     let at = format!("n = {n}, tail = {tail}, {virt} virtual rounds, sparse Val {sparse_val:?}");
+                    assert!(fast.narg() == dense.narg(), "bytes differ: {at}");
+                    assert_eq!(got, want, "claims differ: {at}");
+                }
+            }
+        }
+    }
+
+    /// As above on longer traces of long runs at one zero cell (cycles without a RAM access) with few reads and
+    /// stores: the replay, check and zero-cell passes' run shortcuts and the sparse Val evaluation over many levels.
+    #[test]
+    fn fast_prover_matches_the_reference_on_long_runs() {
+        let bits = [4, 5, 6, 7, 8];
+        let masks = Masks { outside: Mask(vec![(28, 32)]), protected: Mask(vec![(0, 4), (16, 18)]) };
+        let output = OutputBlock { k_out: 4, expected: vec![0; 4], v: 2, c: 1 };
+        let stage = Twist1 { bits: &bits, masks: &masks, output: &output, terms: &[] };
+        let writable: Vec<u32> = (4..16).chain(18..20).collect();
+        // Cell 20: never written and not in M0, a zero cell.
+        let idle = 20u32;
+        let mut rng = TestRng(0x10_1d1e);
+        for case in 0..4 {
+            let n = 12 + case % 2;
+            let t = 1usize << n;
+            let tail = if case < 2 { t } else { t - 1 - (rng.next_u64() as usize) % (t / 3) };
+            let (mut addr, mut inc) = (vec![idle; t], vec![0u64; t]);
+            for u in 0..tail {
+                match rng.next_u64() % 100 {
+                    0..=5 => addr[u] = (rng.next_u64() % 28) as u32,
+                    // The last case without a store: every product vanishes.
+                    6..=7 if case < 3 => {
+                        addr[u] = writable[(rng.next_u64() as usize) % writable.len()];
+                        inc[u] = rng.next_u64() >> (rng.next_u64() % 64);
+                    }
+                    _ => {}
+                }
+                if addr[u] == idle {
+                    inc[u] = 0;
+                }
+            }
+            let last = addr[tail.min(t - 1)];
+            addr[tail..].fill(last);
+            inc[tail..].fill(0);
+            let m0: Vec<(u64, u64)> = (0..28).filter(|&k| k != idle as u64 && k % 3 == 0).map(|k| (k, k * 0x9e37 + 1)).collect();
+            let trace = Trace1 { addr: &addr, inc: &inc, m0: &m0, terms: &[] };
+            let reads: Vec<Claim> =
+                (0..2).map(|_| Claim { poly: crate::protocol::Poly::Virtual(crate::protocol::Segment::RamRv), point: rng.ks(WORD_VARS + n), value: rng.k() }).collect();
+            let mut dense = jt::prover(b"RAM runs");
+            let want = stage.prove_reference(&mut dense, &trace, &reads).unwrap();
+            for virt in [None, Some(1), Some(n)] {
+                for sparse_val in [None, Some(None), Some(Some(2)), Some(Some(64))] {
+                    let mut fast = jt::prover(b"RAM runs");
+                    let got = prove_with(&stage, &mut fast, &trace, &reads, Choices { virt, sparse_val }).unwrap();
+                    let at = format!("n = {n}, tail = {tail}, virtual rounds {virt:?}, sparse Val {sparse_val:?}");
                     assert!(fast.narg() == dense.narg(), "bytes differ: {at}");
                     assert_eq!(got, want, "claims differ: {at}");
                 }

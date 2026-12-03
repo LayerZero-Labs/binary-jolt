@@ -65,6 +65,8 @@ pub(crate) struct Rows<'a> {
     /// The folds at the two value points and at r_o (the products' increment), for a write.
     writes: &'a MultiFold,
     fns: &'a CellFns<'a>,
+    /// Whether some cycle writes (else every product vanishes).
+    any_store: bool,
     /// The level first stored (the virtual rounds' count): its rows' entry counts, recorded by the last virtual
     /// round's pass, for the rows before the tail's.
     stored: usize,
@@ -84,6 +86,7 @@ impl<'a> Rows<'a> {
         values: &'a MultiFold,
         writes: &'a MultiFold,
         fns: &'a CellFns<'a>,
+        any_store: bool,
         stored: usize,
     ) -> Self {
         let t = addr.len();
@@ -91,7 +94,7 @@ impl<'a> Rows<'a> {
         assert!(prev.len() == rank.len() && prev.len() == (tail + 1).min(t), "the replay reaches the tail's first cycle");
         assert!(values.slots() == 2 && writes.slots() == 3);
         assert!(stored >= 1 && 1 << stored <= CHUNK.min(t), "a stored level's rows lie within a replay chunk");
-        Rows { addr, inc, prev, rank, live, tail, tail_word, values, writes, fns, stored, counts: Mutex::new(Vec::new()) }
+        Rows { addr, inc, prev, rank, live, tail, tail_word, values, writes, fns, any_store, stored, counts: Mutex::new(Vec::new()) }
     }
 
     /// The word at addr[u] before cycle u.
@@ -501,11 +504,15 @@ impl Level for RowsLevel<'_> {
     }
 
     /// The products' rows of this level: one per row up to the one holding the halted tail's first cycle (the
-    /// later rows are the padding row), each sum_c w_c of its cycles' rows.
+    /// later rows are the padding row), each sum_c w_c of its cycles' rows. Without a write every increment row is
+    /// 0, so every product is 0 whatever the masks: zero rows.
     fn product_rows(&self) -> Option<(Vec<[K; 3]>, [K; 3])> {
         let (b, src) = (self.block, self.src);
         let t = src.addr.len();
         let rows = (src.tail + 1).min(t).div_ceil(b);
+        if !src.any_store {
+            return Some((vec![[zero(); 3]; rows], [zero(); 3]));
+        }
         let ch = chunk_len(rows).max(1);
         let out: Vec<[K; 3]> = (0..rows.div_ceil(ch))
             .into_par_iter()

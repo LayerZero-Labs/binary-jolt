@@ -50,13 +50,18 @@ pub fn check(p: &RamPublic, w: &RamWitness) -> Result<(), Violation> {
         .enumerate()
         .map(|(c, (addr, inc))| {
             let mut output = Vec::new();
+            // The previous cycle's address, which passed Lemmas W and R's load check (a run of one address checks once).
+            let mut last: Option<u32> = None;
             for (i, (&a, &x)) in addr.iter().zip(inc).enumerate() {
                 let (t, k) = (c * CHECK_CHUNK + i, a as u64);
-                if k >> l != 0 {
-                    return (Some(Violation::Window { t }), output);
-                }
-                if p.masks.outside.contains(k) {
-                    return (Some(Violation::Load { t, k }), output);
+                if last != Some(a) {
+                    if k >> l != 0 {
+                        return (Some(Violation::Window { t }), output);
+                    }
+                    if p.masks.outside.contains(k) {
+                        return (Some(Violation::Load { t, k }), output);
+                    }
+                    last = Some(a);
                 }
                 if x != 0 && p.masks.protected.contains(k) {
                     return (Some(Violation::Store { t, k }), output);

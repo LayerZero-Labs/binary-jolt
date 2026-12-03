@@ -9,19 +9,17 @@ use rayon::prelude::*;
 use std::hash::BuildHasher;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 
-/// Cycle rounds whose rows are built from the trace ([`Rows`]): the matrix is first stored at this level. A virtual
-/// round costs a pass over the trace; the stored level shrinks with every one.
+/// Cycle rounds whose rows are built from the trace ([`Rows`]): the matrix is first stored at this level, at most n
+/// and the replay chunk's bits. A virtual round is a pass over the live cycles only, so the stored level can be small;
+/// on the captured guests' RAM stages 8 was about 4% faster in sum than 5 to 7, and 9 and 11 gained no more.
+/// MAGNETAR_RAM_VIRTUAL (benchmarks only, the A/B knob) sets the count; every count sends the same bytes.
 pub(crate) fn virtual_rounds(n: usize) -> usize {
+    const VIRTUAL_ROUNDS: usize = 8;
     let most = n.min(CHUNK.trailing_zeros() as usize);
-    if let Some(v) = std::env::var("MAGNETAR_RAM_VIRTUAL").ok().and_then(|s| s.parse::<usize>().ok()) {
-        return v.clamp(1, most);
+    match std::env::var("MAGNETAR_RAM_VIRTUAL").ok().and_then(|s| s.parse::<usize>().ok()) {
+        Some(v) => v.clamp(1, most),
+        None => VIRTUAL_ROUNDS.min(most),
     }
-    let v = match n {
-        22.. => 7,
-        20 | 21 => 6,
-        _ => 5,
-    };
-    v.min(most)
 }
 
 /// Cycles per chunk of the replay ([`replay`]): a cycle's cell is numbered by its rank among the cells its chunk
@@ -140,6 +138,8 @@ pub(crate) fn replay(m0: &[(u64, u64)], addr: &[u32], inc: &[u64]) -> Replay {
     let net: Vec<u64> = lists.par_iter().flat_map_iter(|l| l.1.iter().copied()).collect();
     let wrote: Vec<bool> = lists.par_iter().flat_map_iter(|l| l.2.iter().copied()).collect();
     let stores: Vec<u32> = lists.par_iter().flat_map_iter(|l| l.3.iter().copied()).collect();
+    // Chunk c's entries: offs[c] .. offs[c] + spans[c].
+    let spans: Vec<usize> = lists.iter().map(|l| l.0.len()).collect();
     drop(lists);
     keys.par_sort_unstable();
     let d = keys.len();
@@ -176,11 +176,21 @@ pub(crate) fn replay(m0: &[(u64, u64)], addr: &[u32], inc: &[u64]) -> Replay {
     });
     drop((keys, net, wrote));
     let mut live_cycles = vec![0u64; t.div_ceil(64)];
-    prev.par_chunks_mut(CH).zip(slot.par_chunks(CH)).zip(live_cycles.par_chunks_mut(CH / 64)).zip(&offs).for_each(|(((pv, sl), lw), &o)| {
-        for (i, (p, &s)) in pv.iter_mut().zip(sl).enumerate() {
-            let e = o + s as usize;
-            *p ^= start[e].load(Relaxed);
-            lw[i / 64] |= (live[e].load(Relaxed) as u64) << (i % 64);
+    let chunks = offs.par_iter().zip(spans.par_iter());
+    prev.par_chunks_mut(CH).zip(slot.par_chunks(CH)).zip(live_cycles.par_chunks_mut(CH / 64)).zip(chunks).for_each(|(((pv, sl), lw), (&o, &d))| {
+        // A chunk whose cells all start at word 0 keeps its in-chunk prefixes; one without a live cell has no bits.
+        let started = (o..o + d).any(|e| start[e].load(Relaxed) != 0);
+        let lives = (o..o + d).any(|e| live[e].load(Relaxed));
+        if started {
+            for (i, (p, &s)) in pv.iter_mut().zip(sl).enumerate() {
+                let e = o + s as usize;
+                *p ^= start[e].load(Relaxed);
+                lw[i / 64] |= (live[e].load(Relaxed) as u64) << (i % 64);
+            }
+        } else if lives {
+            for (i, &s) in sl.iter().enumerate() {
+                lw[i / 64] |= (live[o + s as usize].load(Relaxed) as u64) << (i % 64);
+            }
         }
     });
     Replay { prev, rank: slot, live: live_cycles, stores }
@@ -295,7 +305,8 @@ pub(crate) fn zero_cells_ra(addr: &[u32], live: &LiveCycles, r_t: &[K], tail: us
 /// accesses to cells that are not live (`live`: by cycle), summed per cell in an open-addressing table. The hash is
 /// keyed per call (std's `RandomState`), so a guest cannot choose addresses that share one probe
 /// chain in every block. An access to the cell of the previous zero-cell access skips the table:
-/// cycles without a RAM access read word 0, usually a zero cell. The pairs a block gives do not
+/// cycles without a RAM access read word 0, usually a zero cell; a block without a live cycle that reads one
+/// address gives that cell its high weight at once (its low weights add up to 1). The pairs a block gives do not
 /// depend on the hash.
 struct ZeroCellBlocks<'a> {
     addr: &'a [u32],
@@ -321,6 +332,16 @@ impl ZeroCellBlocks<'_> {
         let mut used: Vec<usize> = Vec::new();
         for (j, &eh) in his.iter().enumerate() {
             let h = first + j;
+            // A block of one zero cell (no live cycle, one address): its low weights add up to 1.
+            let (base, len) = (h << s, 1usize << s);
+            if s >= 6
+                && base + len <= self.live.len
+                && self.live.bits[base / 64..(base + len) / 64].iter().all(|&w| w == 0)
+                && self.addr[base..base + len].iter().all(|&a| a == self.addr[base])
+            {
+                emit(self.addr[base], eh);
+                continue;
+            }
             // The previous zero-cell access of the block: (cell, index into `sums`).
             let mut last: Option<(u32, u32)> = None;
             for (u, (&a, &el)) in (h << s..).zip(self.addr[h << s..(h + 1) << s].iter().zip(self.lo)) {
