@@ -5,6 +5,7 @@ use crate::field::eq::eq_table;
 use crate::protocol::{zero, K};
 use crate::field::eq::eq_at;
 use crate::subprotocols::twist::WordFold;
+use rayon::prelude::*;
 use std::collections::HashMap;
 
 /// Why a witness fails RAM Twist Jolt (the first failing obligation and its cycle or index).
@@ -30,24 +31,45 @@ fn m0_range(m0: &[(u64, u64)], lo: u64, hi: u64) -> impl Iterator<Item = (u64, u
     m0[at..].iter().copied().take_while(move |&(k, _)| k < hi)
 }
 
-/// Checks the obligations above.
+/// Cycles per task of the parallel pass over the trace in [`check`].
+const CHECK_CHUNK: usize = 1 << 14;
+
+/// Checks the obligations above. One parallel pass over the trace finds the first cycle that breaks Lemma W or R
+/// (the violation a pass in cycle order meets first) and collects the nonzero increments at W_o for Lemma O.
 pub fn check(p: &RamPublic, w: &RamWitness) -> Result<(), Violation> {
     let t_len = w.addr.len();
     if !t_len.is_power_of_two() || w.inc.len() != t_len {
         return Err(Violation::Shape("the address and increment columns have 2^n entries"));
     }
     let l = p.window.l;
-    for t in 0..t_len {
-        let k = w.addr[t] as u64;
-        if k >> l != 0 {
-            return Err(Violation::Window { t });
-        }
-        if p.masks.outside.contains(k) {
-            return Err(Violation::Load { t, k });
-        }
-        if w.inc[t] != 0 && p.masks.protected.contains(k) {
-            return Err(Violation::Store { t, k });
-        }
+    let (lo, hi) = (p.window.k_out, p.window.k_ioend);
+    let (cycle, output): (Vec<_>, Vec<_>) = w
+        .addr
+        .par_chunks(CHECK_CHUNK)
+        .zip(w.inc.par_chunks(CHECK_CHUNK))
+        .enumerate()
+        .map(|(c, (addr, inc))| {
+            let mut output = Vec::new();
+            for (i, (&a, &x)) in addr.iter().zip(inc).enumerate() {
+                let (t, k) = (c * CHECK_CHUNK + i, a as u64);
+                if k >> l != 0 {
+                    return (Some(Violation::Window { t }), output);
+                }
+                if p.masks.outside.contains(k) {
+                    return (Some(Violation::Load { t, k }), output);
+                }
+                if x != 0 && p.masks.protected.contains(k) {
+                    return (Some(Violation::Store { t, k }), output);
+                }
+                if x != 0 && (lo..hi).contains(&k) {
+                    output.push((k, x));
+                }
+            }
+            (None, output)
+        })
+        .unzip();
+    if let Some(v) = cycle.into_iter().flatten().next() {
+        return Err(v);
     }
     if let Some(i) = (0..w.m0.len()).find(|&i| w.m0[i].0 >> l != 0 || (i > 0 && w.m0[i - 1].0 >= w.m0[i].0)) {
         return Err(Violation::M0 { k: w.m0[i].0 });
@@ -64,16 +86,12 @@ pub fn check(p: &RamPublic, w: &RamWitness) -> Result<(), Violation> {
         return Err(Violation::Input { j: (k - k_in) as usize });
     }
     // Lemma O: the final words on W_o, replayed from M0 (zero there) and the increments at W_o.
-    let (lo, hi) = (p.window.k_out, p.window.k_ioend);
     if let Some((k, _)) = m0_range(&w.m0, lo, hi).next() {
         return Err(Violation::Output { k });
     }
     let mut fin = vec![0u64; (hi - lo) as usize];
-    for t in 0..t_len {
-        let k = w.addr[t] as u64;
-        if (lo..hi).contains(&k) {
-            fin[(k - lo) as usize] ^= w.inc[t];
-        }
+    for (k, x) in output.into_iter().flatten() {
+        fin[(k - lo) as usize] ^= x;
     }
     if let Some(i) = (0..fin.len()).find(|&i| fin[i] != p.output.expected[i]) {
         return Err(Violation::Output { k: lo + i as u64 });

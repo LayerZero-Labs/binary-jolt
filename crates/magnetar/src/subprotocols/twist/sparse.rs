@@ -199,6 +199,16 @@ pub(crate) trait Level: Sync {
     fn extras(&self, _e: &[Vec<K>]) -> Vec<Extra> {
         Vec::new()
     }
+    /// The dense products' sums of this round ([`RamProducts::sums`] over the products' rows bound at this level),
+    /// which the source's `message_split` computed in its pass; None for a source without products.
+    fn product_sums(&self) -> Option<[K; 6]> {
+        None
+    }
+    /// The dense products' rows at this level (the first stored one), bound at its point, and the padding row of
+    /// the rows after them; None for a source without products.
+    fn product_rows(&self) -> Option<(Vec<[K; 3]>, [K; 3])> {
+        None
+    }
 }
 
 /// A dense extra of the cycle rounds as a [`Level`] hands it over: (cycle point j, table x), and its next
@@ -301,6 +311,8 @@ fn run_rounds<P: crate::protocol::ProverTr + ?Sized, L: Source>(
         // kernels skip it; without them (or when pi_j tau_j,i = 0) they compute it.
         let inv: Option<Vec<K>> = claims.as_ref().and_then(|_| pi.iter().zip(tau).map(|(&p, t)| (p * t[i]).inverse()).collect());
         let s1 = inv.is_none();
+        // The dense products' sums of a virtual round, from the source's pass.
+        let mut psums: Option<[K; 6]> = None;
         let (mut q, counts) = if let Some(poly) = fused_next.take() {
             // The previous round's pass computed this one as a polynomial in its challenge.
             let r = point[i - 1];
@@ -319,7 +331,11 @@ fn run_rounds<P: crate::protocol::ProverTr + ?Sized, L: Source>(
                     fused_next = Some(poly);
                     (q, None)
                 }
-                None => (level.message_split(&lay.terms, &split, s1), None),
+                None => {
+                    let q = level.message_split(&lay.terms, &split, s1);
+                    psums = level.product_sums();
+                    (q, None)
+                }
             }
         } else if i < virt {
             (src.level(&point).message(&lay.terms, &e, s1), None)
@@ -369,7 +385,11 @@ fn run_rounds<P: crate::protocol::ProverTr + ?Sized, L: Source>(
             big_q[*j][0] += x0;
             big_q[*j][1] += x1;
         }
-        let output = prods.as_deref().map_or([zero(); 3], |pr| pr.message(&e[2], &mut big_q[2]));
+        let output = match prods.as_deref() {
+            None => [zero(); 3],
+            Some(pr) if i < virt => pr.apply(psums.take().expect("a source with products sums them in its virtual rounds"), &mut big_q[2]),
+            Some(pr) => pr.message(&e[2], &mut big_q[2]),
+        };
         if let (Some(inv), Some(cl)) = (&inv, &claims) {
             for j in 0..tau.len() {
                 // pi_j (a_j Q_j(0) + tau_j,i Q_j(1)) = claim_j, with a_j = 1 + tau_j,i.
@@ -429,11 +449,20 @@ fn run_rounds<P: crate::protocol::ProverTr + ?Sized, L: Source>(
                 kern.segment_message(seg, sg * half, &e, s1n)
             });
             handed = level.extras(&e);
+            if let Some(pr) = prods.as_deref_mut() {
+                let (rows, padding) = level.product_rows().expect("a source with products hands over their rows");
+                pr.set_rows(rows, padding);
+            }
             let (gs, cs): (Vec<Vec<[K; 3]>>, Vec<Vec<u32>>) = parts.into_iter().unzip();
             pending = Some((reduce_terms(gs, lay.terms.len()), cs));
             m = Some(mm);
         } else if i + 1 == virt {
-            m = Some(src.level(&point).materialize(1 << (n - virt), lay.stride()));
+            let level = src.level(&point);
+            if let Some(pr) = prods.as_deref_mut() {
+                let (rows, padding) = level.product_rows().expect("a source with products hands over their rows");
+                pr.set_rows(rows, padding);
+            }
+            m = Some(level.materialize(1 << (n - virt), lay.stride()));
         } else if i >= virt && i + 1 < n {
             // Bind, with the next round's message.
             let (bound, msg) = kern.bind_message(m.take().unwrap(), r, counts.unwrap(), &e, s1_next());

@@ -1,6 +1,6 @@
 //! Sparse guest RAM read, write-protection, output and value sumchecks.
 
-use super::ram::{address_rounds, replay, zero_cells_ra, AddressTerms, LiveCycles, Trace};
+use super::ram::{address_rounds, replay, virtual_rounds, zero_cells_ra, AddressTerms, CellFns, LiveCycles, Replay, Rows};
 use super::sparse::{cycle_rounds_with_products, Layout, MultiFold, RamProducts};
 use super::{halted_tail, val_rounds, word_mle_multi, Phases, WordFold, WORD_VARS};
 use crate::field::eq::eq_eval;
@@ -21,11 +21,17 @@ impl Twist1Prove for Fast {
 
 /// The fast prover: the same bytes and claims as [`Twist1::prove_reference`].
 pub(crate) fn prove<P: ProverTr + ?Sized>(tw: &Twist1, tr: &mut P, trace: &Trace1, inputs: &[Claim]) -> Result<Claims> {
+    prove_with(tw, tr, trace, inputs, None)
+}
+
+/// [`prove`] with `virt` virtual cycle rounds ([`virtual_rounds`] when None).
+fn prove_with<P: ProverTr + ?Sized>(tw: &Twist1, tr: &mut P, trace: &Trace1, inputs: &[Claim], virt: Option<usize>) -> Result<Claims> {
     let (pts, _) = parse(inputs)?;
     let [rho1_o, rho1_t, rho2_o, rho2_t] = pts;
     let (n, l, v) = (rho1_t.len(), tw.bits.len(), tw.output.v as usize);
     let t = 1usize << n;
     let (addr, inc) = (trace.addr, trace.inc);
+    let mut ph = Phases::new("guest RAM Twist");
     let ok = tw.check_shape()
         && [addr.len(), inc.len()] == [t; 2]
         && addr.par_iter().all(|&a| (a as u64) >> l == 0 && !tw.masks.outside.contains(u64::from(a)))
@@ -34,7 +40,7 @@ pub(crate) fn prove<P: ProverTr + ?Sized>(tw: &Twist1, tr: &mut P, trace: &Trace
     if !ok {
         return Err(Error::Witness("RAM Twist: shapes"));
     }
-    let mut ph = Phases::new("guest RAM Twist");
+    ph.mark("shapes");
     // M0's nonzero words, ascending.
     let m0: Vec<(u64, u64)> = trace.m0.iter().copied().filter(|w| w.1 != 0).collect();
 
@@ -51,23 +57,23 @@ pub(crate) fn prove<P: ProverTr + ?Sized>(tw: &Twist1, tr: &mut P, trace: &Trace
     let last = t - 1;
     let tail = halted_tail(t, |u| inc[u] == 0 && addr[u] == addr[last]);
     let end = (tail + 1).min(t);
-    let (prev, live_bits) = replay(&m0, &addr[..end], &inc[..end]);
+    let Replay { prev, rank, live: live_bits } = replay(&m0, &addr[..end], &inc[..end]);
     let tail_word = if tail < t { prev[tail] } else { 0 };
     let live = LiveCycles::new(live_bits, end);
     ph.mark("replay");
-    let mf = MultiFold::new(&lay.folds);
-    let src = Trace::new(addr, &prev, inc, &mf, &live, tail, tail_word);
+    // The rows from the trace up to the first stored level; the dense products (the increment folded at r_o
+    // times the protected mask and times the output weight) are rows of the same blocks.
     let fold = WordFold::at(r_o);
+    let (values, writes) = (MultiFold::new(&lay.folds), MultiFold::new(&[&f1, &f2, &fold]));
     let weights = crate::zkvm::prover::ram::eq_run(r_f, tw.output.k_out - (tw.output.c << v), tw.output.expected.len());
-    let row = |k: u32, word: u64| {
-        let k = u64::from(k);
-        let weight = k.checked_sub(tw.output.k_out).and_then(|i| weights.get(i as usize)).copied().unwrap_or_else(zero);
-        [fold.fold(word), K::from_raw(tw.masks.protected.contains(k) as u128), weight]
-    };
-    let rows = (0..end).into_par_iter().map(|t| row(addr[t], inc[t])).collect();
-    let mut prods = RamProducts::new(rows, row(addr[last], 0), g[2], g[3]);
-    let (r_t, mat) = cycle_rounds_with_products(tr, &src, 1, lay.stride(), &lay, &[rho1_t, rho2_t, &rho_z], &g[..2], &mut prods, grind_bits(CYCLE_LOSS));
+    let fns = CellFns { protected: &tw.masks.protected.0, k_out: tw.output.k_out, weights: &weights };
+    let virt = virt.unwrap_or_else(|| virtual_rounds(n));
+    let src = Rows::new(addr, inc, &prev, &rank, &live, tail, tail_word, &values, &writes, &fns, virt);
+    let mut prods = RamProducts::from_source(g[2], g[3]);
+    let (r_t, mat) = cycle_rounds_with_products(tr, &src, virt, lay.stride(), &lay, &[rho1_t, rho2_t, &rho_z], &g[..2], &mut prods, grind_bits(CYCLE_LOSS));
+    drop(src);
     crate::runtime::pool::give(prev);
+    drop(rank);
     let inc_r = prods.inc();
     drop(prods);
     ph.mark("cycle rounds");
@@ -83,6 +89,7 @@ pub(crate) fn prove<P: ProverTr + ?Sized>(tw: &Twist1, tr: &mut P, trace: &Trace
     cells.extend(ks.chunks(lay.stride()).zip(&metas).map(|(e, meta)| (meta.col as u64, [e[0], e[1], e[2]])));
     cells.par_sort_unstable_by_key(|c| c.0);
     drop((ks, metas));
+    ph.mark("address cells");
     let (e1, e2, ez) = (eq_eval(rho1_t, &r_t), eq_eval(rho2_t, &r_t), eq_eval(&rho_z, &r_t));
     let terms = AddressTerms {
         prods: vec![(g[0] * e1, 0, 1), (g[1] * e2, 0, 2)],
@@ -90,6 +97,7 @@ pub(crate) fn prove<P: ProverTr + ?Sized>(tw: &Twist1, tr: &mut P, trace: &Trace
         masks: vec![(g[2] * ez * inc_r, 0, &tw.masks.protected), (g[3] * inc_r, 0, &io), (g[4] * ez, 0, &tw.masks.outside)],
     };
     let (r_k, fin) = address_rounds(tr, cells, l, &terms, grind_bits(ADDRESS_LOSS));
+    ph.mark("address rounds");
     let m = vec![fin[1], fin[2], fin[0], inc_r];
     tr.send(&m);
     // The M0 terms' values, point by point (J6.5's round-7 pin), from the trace's prover-side sources.
@@ -100,7 +108,7 @@ pub(crate) fn prove<P: ProverTr + ?Sized>(tw: &Twist1, tr: &mut P, trace: &Trace
     tr.send(&sent);
     let (_, claims) = tw.m0_terms([rho1_o, rho2_o], &r_k, &sent).map_err(|_| Error::Witness("M0 terms"))?;
     let s1 = Step1 { r_t, r_k, sent: m };
-    ph.mark("address rounds");
+    ph.mark("M0 terms");
 
     // Step 2.
     tr.grind(grind_bits(1));
@@ -114,4 +122,64 @@ pub(crate) fn prove<P: ProverTr + ?Sized>(tw: &Twist1, tr: &mut P, trace: &Trace
     tr.send(&s2);
     ph.mark("val evaluation");
     Ok(tw.output(pts, &s1, claims, r_o, &r_val, &s2))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::protocol::{jt, TestRng};
+    use crate::zkvm::prover::ram::final_ram::OutputBlock;
+    use crate::zkvm::prover::ram::masks::{Mask, Masks};
+
+    /// The fast prover sends the reference's bytes and returns its claims on random honest traces, at every virtual
+    /// round count: reads, writes (into the output block too), cycles without an access (cell 0, protected), zero
+    /// cells, M0 words and halted tails of every length.
+    #[test]
+    fn fast_prover_matches_the_reference_at_every_virtual_round_count() {
+        let bits = [4, 5, 6, 7, 8];
+        let masks = Masks { outside: Mask(vec![(28, 32)]), protected: Mask(vec![(0, 4), (16, 18)]) };
+        let output = OutputBlock { k_out: 4, expected: vec![0; 4], v: 2, c: 1 };
+        let stage = Twist1 { bits: &bits, masks: &masks, output: &output, terms: &[] };
+        let writable: Vec<u32> = (4..16).chain(18..28).collect();
+        let mut rng = TestRng(0x5eed_ca5e);
+        for case in 0..18 {
+            let n = 2 + case % 7;
+            let t = 1usize << n;
+            let tail = match case % 3 {
+                0 => t,
+                1 => (rng.next_u64() as usize) % t,
+                _ => t - 1 - (rng.next_u64() as usize) % (t / 2),
+            };
+            let (mut addr, mut inc) = (vec![0u32; t], vec![0u64; t]);
+            for u in 0..tail {
+                match rng.next_u64() % 10 {
+                    0..=3 => {}
+                    4..=6 => addr[u] = (rng.next_u64() % 28) as u32,
+                    _ => {
+                        addr[u] = writable[(rng.next_u64() as usize) % writable.len()];
+                        inc[u] = if rng.next_u64().is_multiple_of(5) { 0 } else { rng.next_u64() >> (rng.next_u64() % 64) };
+                    }
+                }
+            }
+            let last = if tail < t { (rng.next_u64() % 28) as u32 } else { addr[t - 1] };
+            addr[tail..].fill(last);
+            let mut m0: Vec<(u64, u64)> = Vec::new();
+            for k in 0..28 {
+                if rng.next_u64().is_multiple_of(3) {
+                    m0.push((k, rng.next_u64()));
+                }
+            }
+            let trace = Trace1 { addr: &addr, inc: &inc, m0: &m0, terms: &[] };
+            let reads: Vec<Claim> =
+                (0..2).map(|_| Claim { poly: crate::protocol::Poly::Virtual(crate::protocol::Segment::RamRv), point: rng.ks(WORD_VARS + n), value: rng.k() }).collect();
+            let mut dense = jt::prover(b"RAM rows");
+            let want = stage.prove_reference(&mut dense, &trace, &reads).unwrap();
+            for virt in 1..=n {
+                let mut fast = jt::prover(b"RAM rows");
+                let got = prove_with(&stage, &mut fast, &trace, &reads, Some(virt)).unwrap();
+                assert!(fast.narg() == dense.narg(), "bytes differ: n = {n}, tail = {tail}, {virt} virtual rounds");
+                assert_eq!(got, want, "claims differ: n = {n}, tail = {tail}, {virt} virtual rounds");
+            }
+        }
+    }
 }
