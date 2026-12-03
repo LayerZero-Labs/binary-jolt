@@ -15,8 +15,8 @@ applies to the composed system exactly when all of the following hold.
   EOF on each lane's NARG string as on the main one. No other separately seeded instance is covered.
 \item \emph{Statement binding before the first challenge} ($\tau$; in Jolt with an M table the fork's $\sigma_M$,
   which precedes $\tau$) (R~8): the parameter set's domain separator
-  (\path{magnetar/rv64imac/1} for the RV64IMAC protocol, \path{magnetar/jolt/1} for the Jolt guest protocol); the
-  parameter-set identity digest (spec version \texttt{magnetar/rv64imac} or \texttt{magnetar/jolt}, $n$, $L$, circuit
+  (\path{magnetar/rv64imac/1} for the RV64IMAC protocol, \path{magnetar/jolt/2} for the Jolt guest protocol); the
+  parameter-set identity digest (spec version \texttt{magnetar/rv64imac} or \path{magnetar/jolt/shared-row-skip4/v1}, $n$, $L$, circuit
   manifest digest; the PCS geometry identity, which
   must hash $C(n)$, the policy label \texttt{wide-c-v1} and the word width $\ell=1$; the PCS setup
   identity; and a PCS protocol identity naming the proof-stream version and the root challenge
@@ -59,7 +59,9 @@ applies to the composed system exactly when all of the following hold.
   transcript instance, J13.3, J13.4, formed without labels as the recorder sees none; the ledger checks the physical
   addresses, split at labels, as well), whose draws the census compares
   live on all three instances (main, the M lane and the Trees M lane; \path{tests/fs_census_jolt.rs}; J13.3 states what it compares), no PIOP ring switch, the parameter set's
-  separator, Spartan cycles-first for F2, $\tau$ grinding $\lceil\log_2(n+12)\rceil$, the P1 check in
+  separator, the appropriate CPU Spartan (the historical base uses cycles-first for F2 and
+  $\lceil\log_2(n+12)\rceil$ bits for $\tau$; the guest uses shared rows and $\lceil\log_2(n+6)\rceil$
+  bits for its initial draw), the P1 check in
   the table builder (\texttt{table::premises::check}) and the bitwise layout assertion. The PCS is a pinned Akita git dependency whose verifier-side
   code is the analysed revision's (\path{Cargo.lock} resolves every Akita crate to it). One jolt-transcript identity
   serves both: the crate's \texttt{[patch]} section maps Akita's jolt dependencies to the same path crate, and
@@ -113,8 +115,8 @@ R6 requires; the report accounts for it where stated.
 \paragraph{The RV64IMAC protocol and the Jolt guest protocol (Sections~\ref{sec:rv64imac}, \ref{sec:kind1}).}
 For the RV64IMAC protocol, requirement R2 reads separator \texttt{magnetar/rv64imac/1} and spec version
 \texttt{magnetar/rv64imac}, with the A mode in the parameter-set identity (0: RV64IMC; 1: RV64IMAC with Sail's 8-byte
-reservation granule; both part of the RV64IMAC protocol); the guest protocol uses \texttt{magnetar/jolt/1} and
-\texttt{magnetar/jolt}, with the EEI identifier, the backend byte (Lemma~\ref{lem:k1-binding}) and the M table's
+reservation granule; both part of the RV64IMAC protocol); the guest protocol uses \texttt{magnetar/jolt/2} and
+\path{magnetar/jolt/shared-row-skip4/v1}, with the EEI identifier, the backend byte (Lemma~\ref{lem:k1-binding}) and the M table's
 parameters $\ell$, $\ell'$ and $\ell_g$ (J4.1 item~3). The CPU circuit (\texttt{magnetar-rv64imac-cpu-proto}: 232 committed
 bits, Shout on $\mathrm{pc}[0{:}16]$, 64 register cells) and the ledger change together (the census that checked them,
 \path{tests/fs_census_rv64imac.rs}, was removed with the raw RV64IMAC proof path); the PCS protocol is unchanged and
