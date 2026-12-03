@@ -10,12 +10,13 @@
 //!
 //! Bounded: the helpers fault in a block only below [`WINDOW`] bytes past the writer's last reported position. A block
 //! the writer leaves unfinished (the trace leaves only a run's last chunk so) therefore holds at most [`WINDOW`] plus
-//! one 2 MiB slice (the huge page the window's end falls in) of resident memory past what the writer wrote: per traced
-//! run, at most 16 MiB + 2 MiB. That memory is real: in a memory-limited cgroup it counts against the limit, and the
-//! kernel provides it as it would for a write, by reclaim or the OOM killer, not by failing the advice. A run that
-//! cannot spare it turns the helpers off with `MAGNETAR_PREFAULT=0` (or `off`, [`enabled`]). Where there is no helper
-//! (that setting, another OS, the OS refusing a thread, a kernel without the advice) nothing is faulted in ahead and
-//! the writer faults in its pages itself, as without this module.
+//! one huge page (the one the window's end falls in) of resident memory past what the writer wrote, per traced run:
+//! 16 MiB + 2 MiB on x86-64 (4 KiB base pages, 2 MiB huge pages). An architecture with larger huge pages adds its size
+//! instead (32 MiB on AArch64 with 16 KiB base pages). That memory is real: in a memory-limited cgroup it counts
+//! against the limit, and the kernel provides it as it would for a write, by reclaim or the OOM killer, not by failing
+//! the advice. A run that cannot spare it turns the helpers off with `MAGNETAR_PREFAULT=0` (or `off`, [`enabled`]).
+//! Where there is no helper (that setting, another OS, the OS refusing a thread, a kernel without the advice) nothing
+//! is faulted in ahead and the writer faults in its pages itself, as without this module.
 
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::thread::JoinHandle;
