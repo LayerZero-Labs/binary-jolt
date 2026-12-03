@@ -37,7 +37,7 @@ iterations and 192 KiB of untrusted advice crossed a domain boundary at n = 17. 
 from 524,288 to 262,144 committed 128-bit carriers, and its proof from 261,673 to 245,990 bytes.
 On an M4 Max with four Rayon workers, median trace commitment time across eight advice payloads
 fell from 43.6 to 19.1 ms. Total prover time on this guest varied with the BitZ proof-of-work nonce.
-[Trace slot sizing](specs/binary-jolt/jolt/J10-slots.md)
+[Guest generator](tools/fixture-guests/asm/gen_trace_threshold.py) · [Trace slot sizing](specs/binary-jolt/jolt/J10-slots.md)
 
 ## Techniques
 
