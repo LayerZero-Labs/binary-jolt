@@ -22,8 +22,9 @@
 //! - [`Schedule::Concurrent`]: the lane runs from its fork on the lanes' pool ([`workers::m_lane`], shared: the M lane
 //!   has joined before the Trees M lane forks), and its pool is spliced into the main pool at its join
 //!   ([`Pool::splice`]);
-//! - [`Schedule::Inline`]: the lane runs on the calling thread at its serial place (the M block after the shift and
-//!   load Routers, from the σ_M the fork saved; the trees at the Trees M fork) and pushes into the main pool.
+//! - [`Schedule::Inline`]: the lane runs at its serial place (the M block on the calling thread after the shift and
+//!   load Routers, from the σ_M the fork saved; the trees at the Trees M fork, on the per-core pool
+//!   [`workers::cores`]) and pushes into the main pool.
 //!
 //! Both give the same bytes and the same pool at Mosaic's intake. The concurrent schedule falls back to the inline one
 //! when its pool or its thread cannot be had, or when the caller is one of the lanes' pool's own workers (the lane would
@@ -74,6 +75,17 @@ macro_rules! stages {
         $lane!(trees_m_join);
     };
 }
+
+/// The stages the prover runs on the per-core pool ([`workers::install_on_cores`], one worker per physical core); the
+/// others run on the prover's pool, one worker per logical CPU. These are bound by memory or by rayon's work stealing:
+/// on hosts with two threads per core, a worker on each SMT sibling made them slower (the workers steal and park, and
+/// the siblings add no throughput). Spartan, DL-A, the register Twist and DL-C are compute-bound: one worker per core
+/// made them slower, most of all on the hosts whose SMT siblings add compute throughput, so they keep the logical CPUs.
+/// The openings run on the per-core pool too (`crate::pcs::seam`); the commitment and Mosaic stay on the prover's pool.
+/// A concurrent lane runs on the lanes' pool; inline, the M block runs on the prover's pool and Trees M on the per-core
+/// pool (`crate::runtime::workers` says why).
+const ON_CORES: [&str; 8] =
+    ["next", "routers_shift_load", "routers_store", "ram", "trees_a", "dl_b", "trees_b", "shout"];
 
 /// Whether a proof of `params` has an M lane: iff ℓ ≠ `NO_TABLE`, i.e. iff it has an M table and the M block runs.
 pub fn has_m_lane(params: &ProofParams) -> bool {
@@ -328,7 +340,11 @@ pub(crate) fn prove_scheduled<'p, P: ProverJ>(
                     return Ok((pool, LaneNargs::default()));
                 }
                 let m = measure::scope(concat!("frontend.", $name), tr.narg_len());
-                $prove(tr, pub_, wit, &mut pool)?;
+                if ON_CORES.contains(&$name) {
+                    workers::install_on_cores(|| $prove(tr, pub_, wit, &mut pool))?;
+                } else {
+                    $prove(tr, pub_, wit, &mut pool)?;
+                }
                 m.end(tr.narg_len());
                 $(wit.$($column).+();)?
             }};
@@ -402,7 +418,10 @@ pub(crate) fn prove_scheduled<'p, P: ProverJ>(
                         }
                     }
                     if let Some(input) = parked {
-                        trees_inline = Some(prove_trees_m_lane(&sigma, pub_, wit, &input, Some(&mut pool))?);
+                        // Inline, the trees run at their serial place on the per-core pool, as Trees A and B do.
+                        let main = Some(&mut pool);
+                        let run = || measure::with_depth(depth, || prove_trees_m_lane(&sigma, pub_, wit, &input, main));
+                        trees_inline = Some(workers::install_on_cores(run)?);
                     }
                 }
             };
@@ -742,6 +761,22 @@ mod tests {
     use std::sync::OnceLock;
 
     use super::Schedule::{Concurrent, Inline};
+
+    /// Every stage the prover runs on the per-core pool is a stage of [`stages!`].
+    #[test]
+    fn on_cores_are_frontend_stages() {
+        let mut names: Vec<&str> = Vec::new();
+        macro_rules! stage {
+            ($name:literal, $prove:path, $verify:path $(, release $($column:ident).+)?) => {
+                names.push($name)
+            };
+        }
+        macro_rules! lane {
+            ($step:ident) => {};
+        }
+        stages!(stage, lane);
+        assert!(ON_CORES.iter().all(|s| names.contains(s)), "{ON_CORES:?} not all in {names:?}");
+    }
 
     /// The pinned census case of (shape, n, P, ℓ, ℓ′), 0 for no table (`tests/fixtures/ledger-pin`).
     fn case(shape: &str, n: usize, ops: u16, l: usize, lp: usize) -> &'static Case {
