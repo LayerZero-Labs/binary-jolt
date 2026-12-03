@@ -58,7 +58,7 @@ applies to the composed system exactly when all of the following hold.
   Table~\ref{tab:fe-runs}; the RV64IMAC protocol's ledger, \path{ledger_rv64imac.py}, Section~\ref{sec:rv64imac}; for Jolt, the ledger's runs per
   transcript instance, J13.3, J13.4, formed without labels as the recorder sees none; the ledger checks the physical
   addresses, split at labels, as well), whose draws the census compares
-  live on both instances (\path{tests/fs_census_jolt.rs}; J13.3 states what it compares), no PIOP ring switch, the parameter set's
+  live on all three instances (main, the M lane and the Trees M lane; \path{tests/fs_census_jolt.rs}; J13.3 states what it compares), no PIOP ring switch, the parameter set's
   separator, Spartan cycles-first for F2, $\tau$ grinding $\lceil\log_2(n+12)\rceil$, the P1 check in
   the table builder (\texttt{table::premises::check}) and the bitwise layout assertion. The PCS is a pinned Akita git dependency whose verifier-side
   code is the analysed revision's (\path{Cargo.lock} resolves every Akita crate to it). One jolt-transcript identity
@@ -67,7 +67,10 @@ applies to the composed system exactly when all of the following hold.
   revision. The verifier's code table is the table builder's (\texttt{TableJ::build\_with}, from the program's ELF; its
   fields are public, \path{zkvm/prover/table/mod.rs}), which refuses a table that breaks a premise with a typed
   error, and every \texttt{assert!}/\texttt{panic!} on a verifier path (the \path{dl.rs} layer builder, parsing)
-  is caught and treated as rejection; a panic on the lane's verifier thread is a rejection. Any later change to either side needs
+  is caught and treated as rejection. The verifier's entry points (\texttt{e2e::verify}, \texttt{verify\_unadmitted}) do
+  not catch an unwinding panic themselves, so the composed system must. A lane verified on a thread of its own (the
+  concurrent schedule, the M lane's default) turns a panic there into a rejection at its join; a lane verified inline
+  (the Trees M lane's default) unwinds on the verifier's thread like the main chain. Any later change to either side needs
   its delta reviewed against this report.
 \end{enumerate}
 The composed system must additionally bind the SIS records of Section~\ref{sec:sis} and the exact trees; it
