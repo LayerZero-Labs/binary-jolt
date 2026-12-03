@@ -39,7 +39,9 @@ a JALR target has bit~0 cleared and
 lies in the window (\texttt{next.pc.jalr\_target\_bound}). An even successor whose row is a pool row is refuted by
 \texttt{fetch.parity}, one whose row is zero by \texttt{fetch.live\_slot}. Inside a sequence every row but the last is
 non-control or a SINK branch, which is refuted if taken, so the successor is the next pool row by \texttt{pc4}
-(P4J.2); the last row exits to an even guest PC. The boundary (J5.7) excludes a fault; explicit halt instructions remain at their own PC.
+(P4J.2); the last row exits to an even guest PC. The CPU trap update with the public zero latch
+excludes faults on every row (Lemma~\ref{lem:k1a-halt}). The final ROM claim binds the exit kind,
+and explicit halt instructions remain at their own PC.
 \end{proof}
 Lemma~\ref{lem:k1-parity} plays the role of the RV64IMAC protocol's Lemma~\ref{lem:im-parity}: with register isolation (P5J) and the
 template lemmas of Sections~\ref{sec:kind1-eei} and~\ref{sec:kind1-inlines} it refines each sequence instance to its guest instruction, and no guest transfer
@@ -263,7 +265,7 @@ the join, at DL-B's place, so the claim lists and Mosaic's order stay the serial
 
 \paragraph{Transcript.} As the RV64IMAC protocol's in construction (J13.1): spongefish~0.8.0's overwrite-mode duplex sponge
 on Keccak-f[1600] (state 200 bytes, rate 136, capacity 64; not SHA-3 or SHAKE), session identifier derived with
-SHAKE128, instance = the 32-byte session tag \texttt{magnetar/jolt/2} and the statement; statement digests SHA3-256.
+SHAKE128, instance = the 32-byte session tag \texttt{magnetar/jolt/3} and the statement; statement digests SHA3-256.
 Section~\ref{sec:model}'s random-oracle convention (logical addresses, squeeze runs) applies; it rests on the
 ideal-permutation analysis of the duplex (Chiesa--Orr\`u 2025, Construction~3.3), not re-derived here.
 With an M table a second instance, the M lane: session tag \texttt{magnetar/piop/m-lane}, instance the 64-byte seed
