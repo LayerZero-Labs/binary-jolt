@@ -25,7 +25,7 @@ At this pin, regenerate the flock schedule directly as well. The checked-in floc
 
 ~~~sh
 set -e
-(cd crates/binary-jolt && cargo build --locked --bin e2e_bench --target-dir "$report_build")
+(cd crates/magnetar && cargo build --locked --bin e2e_bench --target-dir "$report_build")
 for profile in slim fast ud
 do
   "$report_build/debug/e2e_bench" --pcs-sites --pcs "flock-$profile" --logs 15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31 > "$report_build/flock-$profile.json"
