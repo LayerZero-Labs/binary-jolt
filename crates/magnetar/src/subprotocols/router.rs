@@ -11,7 +11,8 @@
 //! the cycle rounds then prove sum_t eq(r_t, t) * c * prod_j f_j(t) with c = R~(r_o, .) and
 //! per-cycle tables f_j, using Gruen's split-eq factorization.
 //!
-//! The verifier evaluates R~_sh, R~_ld and R~_st directly from the sparse public tensors
+//! In the guest frontend, [`shift_load`] combines the shift and load reductions after the
+//! first three shift variables. The verifier evaluates R~_sh, R~_ld and R~_st directly from the sparse public tensors
 //! ([`shift_mle`], [`load_mle`], [`store_mle`]).
 
 use crate::zkvm::circuit::Circuit;
@@ -32,8 +33,7 @@ use std::mem::MaybeUninit;
 /// Interactive loss of the small-variable rounds of every Router (fiat-shamir.md).
 const SMALL_ROUND_LOSS: u64 = 2;
 /// Interactive loss of the cycle rounds: the round degree.
-const SHIFT_CYCLE_LOSS: u64 = 4;
-const LOAD_CYCLE_LOSS: u64 = 4;
+const WORD_CYCLE_LOSS: u64 = 4;
 const STORE_CYCLE_LOSS: u64 = 5;
 
 /// Router output bit variables (o), for all three Routers.
@@ -324,6 +324,7 @@ struct CyclePrefix {
 }
 
 pub mod shift;
+pub mod shift_load;
 mod word;
 
 // ---------------------------------------------------------------------------------------------

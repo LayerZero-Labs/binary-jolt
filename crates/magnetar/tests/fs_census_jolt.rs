@@ -254,7 +254,7 @@ fn the_m_lane_sites_follow_j13_3() {
         assert_eq!(last + 1 - first, lane.len(), "{what}: the lane's sites are contiguous");
         assert!(lane[..lane.len() - 1].iter().all(|&i| m_block.iter().any(|m| c.sites[i].stage.starts_with(m))), "{what}: the lane holds the M block");
         assert!(c.sites.iter().filter(|s| m_block.iter().any(|m| s.stage.starts_with(m))).all(|s| s.transcript == Transcript::MLane), "{what}: the whole M block");
-        assert_eq!((c.sites[first - 1].stage.as_str(), c.sites[last + 1].stage.as_str()), ("5.4 load Router", "5.5 store"), "{what}: the M block's serial place");
+        assert_eq!((c.sites[first - 1].stage.as_str(), c.sites[last + 1].stage.as_str()), ("shift/load Routers", "5.5 store"), "{what}: the M block's serial place");
         let digest = &c.sites[last];
         assert_eq!((digest.stage.as_str(), digest.role.as_str()), ("M lane digest", "delta_M (4)"), "{what}");
         assert_eq!((digest.elements, digest.multiplicity, digest.loss, digest.grind_bits), (4, 1, 0, 0), "{what}: δ_M");
@@ -607,6 +607,19 @@ fn live(k: Key) {
             continue;
         };
         sites::compare(got, &sites).unwrap_or_else(|e| panic!("{what}: {t:?}: the live verifier differs from the census: {e}"));
+        if t == Transcript::Main {
+            let mut children = Vec::new();
+            let mut leaves = Vec::new();
+            for ((site, _), draw) in sites::expand(&sites).zip(got).filter(|((site, _), _)| site.stage == "Trees A") {
+                match site.role.as_str() {
+                    "layer 2 batching gamma" | "layer 3 batching gamma" => leaves.push(draw.received),
+                    role if role.ends_with(" sigma") => children.push(draw.received),
+                    _ => {}
+                }
+            }
+            assert_eq!(children, [8, 8, 4, 2, 2], "{what}: each active tree opens two children before its fold");
+            assert_eq!(leaves, [3, 6], "{what}: the load/store offset opening is shared, then the shift bits open");
+        }
         runs += sites::check_runs(got, &sites).unwrap_or_else(|e| panic!("{what}: {t:?}: {e}")).len();
         draws += got.len();
     }
@@ -793,7 +806,7 @@ const LISTS: [&str; 9] = [
 ];
 
 /// J13.3's ordered claim lists ("claim_lists", normative by J4.4): every list in production order along the pool tags,
-/// and J13.3's counts on the shape's own L and w_f: Mosaic's CPU part 37 + L + w_f + 2[U] (w_hi > 0), DL-A 1 + L,
+/// and J13.3's counts on the shape's own L and w_f: Mosaic's CPU part 26 + L + w_f + 2[U] (w_hi > 0), DL-A 1 + L,
 /// DL-C the registry's 26, Shout 11 without M operations and 12 with, the program slot two image claims and Shout's
 /// V_i, the trusted-advice slot 2.
 #[test]
@@ -809,8 +822,8 @@ fn claim_lists_are_in_production_order_with_j13_3s_counts() {
             assert_eq!(out_of_order(&entries), None, "{name} {l}: production order");
         }
         let count = |l: &str| list(s, l).len();
-        assert_eq!(count("mosaic_cpu_without_U"), 37 + l_ram + w_f, "{name}");
-        assert_eq!(count("mosaic_cpu_with_U"), 37 + l_ram + w_f + 2, "{name}");
+        assert_eq!(count("mosaic_cpu_without_U"), 26 + l_ram + w_f, "{name}");
+        assert_eq!(count("mosaic_cpu_with_U"), 26 + l_ram + w_f + 2, "{name}");
         assert_eq!(count("dl_a"), 1 + l_ram, "{name}");
         assert_eq!(count("dl_c") as u64, d.ledger["a_registry"]["dl_c_claims"].as_u64().unwrap(), "{name}");
         assert_eq!((count("shout_P0"), count("shout_Pfull")), (11, 12), "{name}");
@@ -866,8 +879,8 @@ fn a_swap_of_two_producers_breaks_production_order() {
     }
 }
 
-/// The census sites batch exactly the claims J13.3 counts: Mosaic's α (its CPU part 37 + L + w_f + 2[U] with w_hi > 0,
-/// 34 + L + w_f + 2[U] without, plus the RV64IMAC protocol's M claims of P's class ([`m_claims`]: 15 + n for the full
+/// The census sites batch exactly the claims J13.3 counts: Mosaic's α (its CPU part 26 + L + w_f + 2[U] with w_hi > 0,
+/// 23 + L + w_f + 2[U] without, plus the RV64IMAC protocol's M claims of P's class ([`m_claims`]: 15 + n for the full
 /// set), n more with a pair table), DL-A's γ (1 + L), DL-C's γ (the registry's 26), Shout's γ (11, or 12 with M
 /// operations), the program slot's α (2 + Shout's, in committed mode only) and the trusted-advice slot's (2, with
 /// trusted advice only); at the shapes with "claim_lists" these are also the lists' lengths.
@@ -882,7 +895,7 @@ fn the_census_sites_batch_the_listed_claims() {
         let w_pc = w_f + 1;
         let w_hi = if w_pc <= 16 { 0 } else { (w_pc - 16).next_power_of_two() };
         let u = c.u_log_bits.is_some();
-        let mosaic_cpu = if w_hi > 0 { 37 } else { 34 } + l_ram + w_f + 2 * u as usize;
+        let mosaic_cpu = if w_hi > 0 { 26 } else { 23 } + l_ram + w_f + 2 * u as usize;
         let shout = if full { 12 } else { 11 };
         let at = |stage: &str, role: &str| c.site(stage, role).elements;
         // The RV64IMAC protocol's M claims of P's class, and n more with a pair table (design C, l' > 0).
@@ -966,7 +979,7 @@ fn m_claims(ops: u16, n: usize) -> usize {
 /// every case, each starting at an absorb boundary or joining the run before.
 #[test]
 fn every_stage_segment_is_contiguous() {
-    let stages = ["5.1 Spartan", "5.2 Next", "5.3 shift Router", "5.4 load Router", "5.7 RAM Twist", "Trees A", "DL-A", "5.6 register Twist", "Trees B", "DL-C", "5.8 Shout", "Shout tree", "7.2 Mosaic"];
+    let stages = ["5.1 Spartan", "5.2 Next", "shift/load Routers", "5.7 RAM Twist", "Trees A", "DL-A", "5.6 register Twist", "Trees B", "DL-C", "5.8 Shout", "Shout tree", "7.2 Mosaic"];
     for c in &data().census.cases {
         let mut last = 0;
         for st in stages {

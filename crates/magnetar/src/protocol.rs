@@ -55,8 +55,6 @@ pub enum Segment {
     /// RAM read value (64 wide), owned by RAM Twist.
     RamRv,
     NextPc,
-    NextCause,
-    NextHalt,
     /// Router selector columns, owned by Shout (README 5.8).
     QKind,
     QLd,
@@ -200,7 +198,12 @@ pub fn prove_round<P: ProverTr + ?Sized>(tr: &mut P, coeffs: &[K], grind: u32) -
     let mut msg = Vec::with_capacity(coeffs.len() - 1);
     msg.push(coeffs[0]);
     msg.extend_from_slice(&coeffs[2..]);
-    tr.send(&msg);
+    prove_compressed_round(tr, &msg, grind)
+}
+
+/// Send the coefficients c0, c2, …, cd when the prover computes the compressed message directly.
+pub(crate) fn prove_compressed_round<P: ProverTr + ?Sized>(tr: &mut P, msg: &[K], grind: u32) -> K {
+    tr.send(msg);
     tr.grind(grind);
     tr.challenge()
 }
@@ -478,7 +481,7 @@ pub mod jt {
     }
 
     /// The proof transcript's session tag (J13.1 item 1).
-    pub const SESSION: [u8; 32] = jolt_transcript::protocol_tag(b"magnetar/jolt/2");
+    pub const SESSION: [u8; 32] = jolt_transcript::protocol_tag(b"magnetar/jolt/3");
 
     /// The session tag of the precommitments' own OOD transcripts (WHIR's and flock's precommitted slots), distinct
     /// from [`SESSION`] so that a precommitment's OOD points never coincide with a proof transcript's challenges.

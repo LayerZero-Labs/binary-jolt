@@ -2,7 +2,7 @@
 
 The RV64IMAC protocol's rule (`layout_rv64imac.py`): every block is a power-of-two span at an aligned base inside 2^10 columns; blocks are
 placed by size descending, ties in the RV64IMAC protocol's fixed order, then rom3 and mcov. Kind 1 changes the block set:
-- no `public.output` (64): kind 1 has no public block (J9.1);
+- the current and shifted halt/cause blocks are public zero (J5.7); public output is bound by RAM Twist;
 - the ROM columns before `mop` are rom0 (W 0..127) and rom1 (W 128 .. W - 17: the tails of pc4 and target), one
   64-column block for every w_pc (J9.1: 2 w_pc - 2 used columns, at most 58; the ledger's TABLE_GROUPS likewise pad
   rom1 to 64), so the RV64IMAC protocol's rom2 disappears;
@@ -61,7 +61,8 @@ def segments(L, w_pc, built=None):
     for label, name in named_direct:
         cols = ids(name)
         assert len(cols) == _pow2(len(cols)), name
-        blocks.append(dict(name=label, kind="direct", owner="mosaic", columns=cols))
+        kind, owner = ("direct", "mosaic") if name == "c0.state.pc" else ("zero", "public")
+        blocks.append(dict(name=label, kind=kind, owner=owner, columns=cols))
         used.update(cols)
     rest = [w["id"] for w in wires if w["kind"] == "direct" and w["id"] not in used]
     for k, cols in enumerate(_split_pow2(rest)):
@@ -80,7 +81,8 @@ def segments(L, w_pc, built=None):
         blocks.append(dict(name=f"virtual.{name[3:]}", kind="virtual", owner=seg[name]["owner"],
                            columns=ids(name)))
     for part in ("pc", "cause", "halt"):
-        blocks.append(dict(name=f"virtual.next.{part}", kind="virtual", owner="next",
+        kind, owner = ("virtual", "next") if part == "pc" else ("zero", "public")
+        blocks.append(dict(name=f"virtual.next.{part}", kind=kind, owner=owner,
                            columns=ids(f"next.{part}")))
     blocks.append(dict(name="const.one", kind="const", owner="public", columns=[0]))
     # Kind 1's new blocks (J9.1 tie rule: after the RV64IMAC protocol's blocks of their size, state before next).
@@ -168,9 +170,9 @@ def last_used_column(lay):
 # and the boundary), routers (shift and load), mblock, store, ram, trees_a, dl_a, dl_b (with the M Router and Trees M
 # inside DL-B), register, trees_b, dl_c, shout).
 def _zb_order(h):
-    z = ["D.rest0", "D.pc", "D.rest1", "D.cause", "D.rest2", "D.halt", "D.rest3"]
+    z = ["D.rest0", "D.pc", "D.rest1", "D.rest2", "D.rest3"]
     if h:
-        after = {16: "D.rest1", 8: "D.rest1", 4: "D.cause", 2: "D.rest2"}.get(h, "D.rest3")
+        after = {16: "D.rest1", 8: "D.rest1", 4: "D.rest1", 2: "D.rest2"}.get(h, "D.rest3")
         z.insert(z.index(after) + 1, "D.pc_hi")
     return z
 
@@ -180,19 +182,18 @@ def mosaic_cpu_list(L, w_pc, u_present):
     w_f, h = w_pc - 1, d.w_hi(w_pc)
     hi = ["D.pc_hi"] if h else []
     out = [[f"Spartan Z_b {b} (stage 3)", "spartan"] for b in _zb_order(h)]
-    out += [[f"Next {b}(r')", "next"] for b in ["D.pc"] + hi + ["D.cause", "D.halt"]]
-    out += [[f"boundary {b}(0)", "next"] for b in ["D.pc"] + hi + ["D.cause", "D.halt"]]
-    out += [["boundary D.halt(T-1)", "next"]]
+    out += [[f"Next {b}(r')", "next"] for b in ["D.pc"] + hi]
+    out += [[f"boundary {b}(0)", "next"] for b in ["D.pc"] + hi]
     out += [["store Inc_ram(nu_o || nu_t)", "store"], ["store memory_access(r'_t)", "store"]]
     if u_present:
         out += [["RAM Twist U(rho1_o || r_k[0..d_U-3))", "ram"], ["RAM Twist U(rho2_o || r_k[0..d_U-3))", "ram"]]
     out += [[f"RAM Twist Inc_ram({q} || r')", "ram"] for q in ("rho1_o", "rho2_o")]
     out += [["RAM Twist Inc_ram(r_o || r_t)", "ram"]]
-    out += [[f"Trees A D=4 {t} offset bit {i}", "trees_a"] for t in ("load", "store") for i in range(3)]
+    out += [[f"Trees A shared offset bit {i}", "trees_a"] for i in range(3)]
     out += [[f"DL-A carry[{i}]", "dl_a"] for i in range(3, 3 + L)] + [["DL-A memory_access", "dl_a"]]
     out += [["register Twist Inc_reg(r_y[0..6) || r_t)", "register"]]
     out += [[f"register Twist Inc_reg({q} || r')", "register"] for q in ("r_y[0..6)", "xi_0..5", "kappa_6")]
-    out += [[f"DL-C {c}", "dl_c"] for c in ("static_trap", "mem_fault", "halt", "we")]
+    out += [[f"DL-C {c}", "dl_c"] for c in ("static_trap", "mem_fault", "we")]
     out += [[f"Shout tree pc bit {i} ({'D.pc' if i < 16 else 'D.pc_hi'})", "shout"] for i in range(1, w_f + 1)]
     return out
 
@@ -234,7 +235,7 @@ def claim_lists(L, w_pc):
 def block_manifest(L, w_pc, built=None, lay=None):
     """J4.4's kind-1 block manifest of one instance: the z blocks (name, kind, owner, base, size, used) in base order,
     where Spartan's Z_b claim on each goes (J13.3: direct blocks to Mosaic in ascending base, virtual blocks to their
-    owner, const evaluated by the verifier, no public block), the circuit's external claims on direct columns as
+    owner, public zero blocks omitted), the circuit's external claims on direct columns as
     (owner, role, width), and J13.3's ordered claim lists (`claim_lists`; with ledger-jolt.json, J4.4)."""
     built = built or d.build_candidate(L, w_pc)
     lay = lay or segments(L, w_pc, built)
@@ -243,13 +244,13 @@ def block_manifest(L, w_pc, built=None, lay=None):
                    used=len(b["columns"])) for b in sorted(lay["blocks"], key=lambda b: b["base"])]
     z_b = []
     for b in blocks:
-        if b["kind"] == "const":
+        if b["kind"] in ("const", "zero"):
             continue
         dest = "mosaic" if b["kind"] == "direct" else b["owner"]
         z_b.append(dict(block=b["name"], to=dest))
     claims = [dict(owner=c["owner"], role=c["role"], width=len(c["columns"])) for c in em["claims"]]
     return dict(version=d.VERSION, kind=d.KIND, L=L, w_pc=w_pc, w_hi=d.w_hi(w_pc), z_bits=lay["z_bits"],
-                last_used_column=last_used_column(lay), public_blocks=[b["name"] for b in blocks if b["kind"] == "public"],
+                last_used_column=last_used_column(lay), public_blocks=[b["name"] for b in blocks if b["kind"] in ("public", "zero")],
                 blocks=blocks, spartan_z_b=z_b,
                 mosaic_direct_blocks=[b["name"] for b in blocks if b["kind"] == "direct"],
                 committed_bits_per_cycle=lay["committed_bits_per_cycle"], external_claims=claims,

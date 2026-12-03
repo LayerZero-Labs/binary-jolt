@@ -7,8 +7,8 @@
 //! A claim V~_l(r_i, r_u) = c is reduced by a degree-3 sumcheck over (i, u) (i variables first,
 //! (log D - l) + n rounds); the prover sends the children left/right at (r'_i, r'_u), the
 //! verifier samples sigma and continues at (sigma || r'_i, r'_u). Layer 1 ends at (r_idx, rho'');
-//! the prover sends a~_t(rho'') for t < d and the verifier checks the padded leaf sum. Trees with
-//! equal (D, n) are batched per layer with independent coefficients; each keeps its own sigma.
+//! the prover sends a~_t(rho'') for t < d and the verifier checks the padded leaf sum. Trees sharing n cycle variables batch all active
+//! layers at equal distance from the root. Each uses its own coefficient and child-folding challenge.
 
 use crate::zkvm::columns::ColumnMap;
 use crate::field::eq::{eq_eval, eq_table, eq_table_par};
@@ -44,9 +44,9 @@ fn log_d(d: usize) -> usize {
     d.next_power_of_two().trailing_zeros() as usize
 }
 
-/// Prove a batch of trees with equal D and n. Returns per-tree Mosaic claims on the bits.
+/// Prove trees with the same cycle dimension in non-increasing order of depth.
 pub fn prove<P: ProverTr>(tr: &mut P, planes: &Planes, map: &ColumnMap, claims: &[EqAddrClaim]) -> Result<Vec<Claim>> {
-    prove_with_leaves(tr, planes, map, claims, None, None, false)
+    prove_with_leaves(tr, planes, map, claims, None, None)
 }
 
 /// A general row weight of a tree's root layer (R6): W(u) = Σ_k s_k eq(p_k, u) + c on u ∈ {0,1}^n,
@@ -105,7 +105,7 @@ impl WeightedAddrClaim {
 /// sumcheck of Σ_u γ W(u) V(0, u) V(1, u) over the n row variables; the layers below are as in
 /// [`prove`].
 pub fn prove_weighted<P: ProverTr>(tr: &mut P, planes: &Planes, map: &ColumnMap, claim: &WeightedAddrClaim) -> Result<Vec<Claim>> {
-    prove_with_leaves(tr, planes, map, &[claim.as_tree_claim()], None, Some(&claim.weight), false)
+    prove_with_leaves(tr, planes, map, &[claim.as_tree_claim()], None, Some(&claim.weight))
 }
 
 /// Verify [`prove_weighted`].
@@ -113,7 +113,7 @@ pub fn verify_weighted<V: VerifierTr>(tr: &mut V, map: &ColumnMap, claim: &Weigh
     if claim.weight.terms.iter().any(|(p, _)| p.len() != claim.n) {
         return Err(Error::Reject("product tree root weight arity"));
     }
-    verify_steps(tr, map, &[claim.as_tree_claim()], Some(&claim.weight), false)
+    verify_steps(tr, map, &[claim.as_tree_claim()], Some(&claim.weight))
 }
 
 /// [`prove`] with the trees' per-cycle addresses already gathered by the caller: `addrs[i]` must be
@@ -121,18 +121,21 @@ pub fn verify_weighted<V: VerifierTr>(tr: &mut V, map: &ColumnMap, claim: &Weigh
 pub fn prove_at<P: ProverTr>(tr: &mut P, planes: &Planes, map: &ColumnMap, claims: &[EqAddrClaim], addrs: Vec<Vec<u32>>) -> Result<Vec<Claim>> {
     assert_eq!(addrs.len(), claims.len(), "one address vector per tree");
     debug_assert!(addrs.iter().zip(claims).all(|(a, c)| *a == addresses(planes, &c.bits)), "addresses of the claims' bits");
-    prove_with_leaves(tr, planes, map, claims, Some(addrs), None, false)
+    prove_with_leaves(tr, planes, map, claims, Some(addrs), None)
 }
 
-/// Prove a batch of trees on the same ordered bit columns whose leaf values are sent once (Jolt, J13.3's
-/// Trees A RAM group: RAM Twist's merged RA and the final-RAM RA). After the last layer every tree's leaf point
-/// ends with the same cycle point ρ″, so the leaf values ã_t(ρ″) are one list: the prover sends it once, the
-/// verifier checks each tree's leaf with it ([`verify_shared`]), and the column claims enter the pool once.
-pub fn prove_shared<P: ProverTr>(tr: &mut P, planes: &Planes, map: &ColumnMap, claims: &[EqAddrClaim]) -> Result<Vec<Claim>> {
-    if claims.iter().any(|c| c.bits != claims[0].bits) {
-        return Err(Error::Witness("shared tree leaves need the same bit columns"));
+/// Trees finishing at the same layer share the cycle suffix of its round challenges.
+/// Group identical ordered column lists so each such opening is sent and discharged once.
+fn leaf_groups(claims: &[EqAddrClaim]) -> Vec<Vec<usize>> {
+    let mut groups: Vec<Vec<usize>> = Vec::new();
+    for (i, c) in claims.iter().enumerate() {
+        if let Some(group) = groups.iter_mut().find(|g| claims[g[0]].bits == c.bits) {
+            group.push(i);
+        } else {
+            groups.push(vec![i]);
+        }
     }
-    prove_with_leaves(tr, planes, map, claims, None, None, true)
+    groups
 }
 
 /// The trees of a lockstep batch (depths `dds`, deepest first) that finished their last layer at step s - 1 and open
@@ -172,14 +175,53 @@ where
 
 /// Verify a batch of trees; returns the Mosaic claims on the bits.
 pub fn verify<V: VerifierTr>(tr: &mut V, map: &ColumnMap, claims: &[EqAddrClaim]) -> Result<Vec<Claim>> {
-    verify_steps(tr, map, claims, None, false)
+    verify_steps(tr, map, claims, None)
 }
 
-/// Verify [`prove_shared`]: one list of leaf values for the batch, each tree's leaf checked with it.
-pub fn verify_shared<V: VerifierTr>(tr: &mut V, map: &ColumnMap, claims: &[EqAddrClaim]) -> Result<Vec<Claim>> {
-    if claims.iter().any(|c| c.bits != claims[0].bits) {
-        return Err(Error::Reject("shared tree leaves need the same bit columns"));
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::zkvm::circuit::Circuit;
+    use crate::zkvm::prover::testkit::{prove_verify, verify_narg};
+
+    #[test]
+    fn mixed_depths_authenticate_both_roots_using_the_shared_offset_bits() {
+        let circuit = Circuit::jolt(24, 22).unwrap();
+        let map = ColumnMap::new(&circuit);
+        let base = circuit.blocks.iter().find(|b| b.name == "direct.rest0").unwrap().base;
+        let cols = 1 << circuit.z_bits;
+        let n = 6;
+        let mut rng = TestRng(53);
+        let words: Vec<_> = (0..cols).map(|_| rng.next_u64()).collect();
+        let mut roots = Vec::new();
+        // RAM, shift, load and store. Load and store use different address challenges on the same bits.
+        for (start, width) in [(8, 24), (2, 6), (0, 3), (0, 3)] {
+            let bits: Vec<_> = (base + start..base + start + width).collect();
+            let rho = rng.ks(width);
+            let point = rng.ks(n);
+            let mut value = zero();
+            for (u, e) in eq_table(&point).into_iter().enumerate() {
+                let address = bits.iter().map(|&z| K::from_raw(((words[z] >> u) & 1) as u128));
+                value += e * rho.iter().zip(address).map(|(&r, bit)| eq1(r, bit)).fold(one(), |a, b| a * b);
+            }
+            roots.push(EqAddrClaim { bits, rho, point, value });
+        }
+        let planes = Planes::dense(cols, 1, words);
+        let (proved, verified, proof) = prove_verify(
+            |tr| prove(tr, &planes, &map, &roots),
+            |tr| verify(tr, &map, &roots),
+        );
+        let leaves = verified.unwrap();
+        assert_eq!(leaves, proved.unwrap());
+        assert_eq!(leaves.len(), 24 + 6 + 3);
+        for (i, root) in roots.iter().enumerate() {
+            let mut changed = roots.clone();
+            changed[i].value += one();
+            assert!(verify_narg(&proof, |tr| verify(tr, &map, &changed)).is_err());
+            changed[i].value = root.value;
+            changed[i].rho[0] += one();
+            assert_eq!(verify_narg(&proof, |tr| verify(tr, &map, &changed)),
+                       Err(Error::Reject("product tree leaf opening")));
+        }
     }
-    verify_steps(tr, map, claims, None, true)
 }
-

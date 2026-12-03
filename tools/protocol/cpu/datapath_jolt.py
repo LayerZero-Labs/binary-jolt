@@ -108,7 +108,8 @@ def ports():
 
 
 def _state(c, prefix, kind, owner, w_pc):
-    return {name: c.word(f"{prefix}.{name}", width, kind, owner) for name, width in state_fields(w_pc)}
+    return {name: c.word(f"{prefix}.{name}", width, "public", "zero") if name in ("halt", "cause")
+            else c.word(f"{prefix}.{name}", width, kind, owner) for name, width in state_fields(w_pc)}
 
 
 def _pc(st):
@@ -161,7 +162,7 @@ def build_cycle(c, tag, st, nx, L, w_pc):
     f_static = prod(active, bit("strap"), "static_trap")
     x = xor(active, f_static)
     # The RV64IMAC protocol's ebreak_fires column stays (J9.1 removes only public.output's row and block; R2 counts 82 rows and the
-    # committed bits are 232 + w_hi). Kind 1 has no reader of it besides its own product row.
+    # committed bits are 227 + w_hi). Kind 1 has no reader of it besides its own product row.
     prod(active, bit("ebreak"), "ebreak_fires")
     mis = [prod(bit(f"m{k + 1}"), s[k], f"mem_misaligned[{k}]") for k in range(3)]
     ok01 = prod(xor(1, mis[0]), xor(1, mis[1]), "mem_aligned01")
@@ -295,7 +296,9 @@ def build_candidate(L, w_pc):
     state = _state(c, "c0.state", "direct", "state", w_pc)
     nxt = _state(c, "next", "virtual", "next", w_pc)
     build_cycle(c, "c0.", state, nxt, L, w_pc)
-    for name, _ in state_fields(w_pc):
+    for name in ("pc", "pc_hi"):
+        if name not in state:
+            continue
         c.claim("next+boundary", f"c0.state.{name}", state[name],
                 "state-in read by the Next map and initial/final boundary")
     return dict(circuit=c, emitted=c.emit(), L=L, w_pc=w_pc)

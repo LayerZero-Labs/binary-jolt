@@ -274,6 +274,123 @@ fn kind1_routers_prove_and_verify_on_the_rows() {
     assert_eq!(out.rv2.value, word_mle(&fx.rv2, 6, &out.rv2.point));
 }
 
+/// Compare the batched transcript on two representations of identical semantic rows. Alternating the unused
+/// high amount and offset bits defeats the constant-tail shortcut, giving a dense reference for each message.
+#[test]
+fn batched_shift_load_matches_dense_with_different_constant_tails() {
+    let n = 8;
+    let count = 1 << n;
+    let cols = Cols::new();
+    let mut rng = TestRng(37);
+    let mut sh: Vec<_> = (0..count).map(|_| ShiftRow {
+        q_kind: sel(&mut rng, 8), amount: rng.next_u64() as u8 & 63, xa: rng.next_u64(),
+    }).collect();
+    let mut ld: Vec<_> = (0..count).map(|_| LoadRow {
+        q_ld: sel(&mut rng, 7), offset: rng.next_u64() as u8 & 7, ramrv: rng.next_u64(),
+    }).collect();
+    sh[17..].fill(ShiftRow { q_kind: 0, amount: 19, xa: 0x1234 });
+    ld[83..].fill(LoadRow { q_ld: 1, offset: 3, ramrv: 0x7654_3210 });
+    let rx = input(Segment::Rx, &sh.iter().map(|r| tensor::shift_apply(r.q_kind, r.amount as u64, r.xa)).collect::<Vec<_>>(), &mut rng, n);
+    let load_values: Vec<_> = ld.iter().map(|r| load_route(r.ramrv, r.q_ld, r.offset as u32)).collect();
+    let point = [rng.ks(6), rx.point[6..].to_vec()].concat();
+    let ly = Claim { poly: Poly::Virtual(Segment::Ly), value: word_mle(&load_values, 6, &point), point };
+
+    let prove = |sh: &[ShiftRow], ld: &[LoadRow]| {
+        let mut tr = jt::prover(STMT);
+        let out = router::shift_load::prove(&mut tr, &cols, sh, ld, &rx, &ly).unwrap();
+        (tr.narg().to_vec(), out)
+    };
+    let (proof, (so, lo)) = prove(&sh, &ld);
+    let mut tr = jt::verifier(STMT, &proof);
+    let verified = router::shift_load::verify(&mut tr, &cols, n, &rx, &ly).unwrap();
+    tr.finish().unwrap();
+    assert_eq!((&verified.0, &verified.1), (&so, &lo));
+    // The six uncompressed terminal field elements immediately follow the last cycle round.
+    let last = proof.len() - 6 * 16;
+    for i in 0..6 {
+        let mut changed = proof.clone();
+        changed[last + i * 16] ^= 1;
+        let mut tr = jt::verifier(STMT, &changed);
+        assert!(router::shift_load::verify(&mut tr, &cols, n, &rx, &ly).is_err(), "terminal {i}");
+    }
+    assert_eq!(so.amount.point, lo.offset.point);
+    assert_eq!(so.q_kind.value, word_mle(&sh.iter().map(|r| u64::from(r.q_kind)).collect::<Vec<_>>(), 3, &so.q_kind.point));
+    assert_eq!(so.xa.value, word_mle(&sh.iter().map(|r| r.xa).collect::<Vec<_>>(), 6, &so.xa.point));
+    assert_eq!(so.amount.value, eq_addr_mle(&sh.iter().map(|r| u64::from(r.amount)).collect::<Vec<_>>(), &so.amount.rho, &so.amount.point));
+    assert_eq!(lo.q_ld.value, word_mle(&ld.iter().map(|r| u64::from(r.q_ld)).collect::<Vec<_>>(), 3, &lo.q_ld.point));
+    assert_eq!(lo.ramrv.value, word_mle(&ld.iter().map(|r| r.ramrv).collect::<Vec<_>>(), 6, &lo.ramrv.point));
+    assert_eq!(lo.offset.value, eq_addr_mle(&ld.iter().map(|r| u64::from(r.offset)).collect::<Vec<_>>(), &lo.offset.rho, &lo.offset.point));
+    for i in (0..count).step_by(2) {
+        sh[i].amount ^= 0x80;
+        ld[i].offset ^= 0x80;
+    }
+    assert_eq!(prove(&sh, &ld), (proof, (so, lo)));
+}
+
+/// Exercise the exceptional public tensor weights without waiting for a zero field challenge.
+#[test]
+fn zero_weight_routers_still_open_the_original_selectors() {
+    use magnetar::protocol::{ProverTr, Result, VerifierTr};
+
+    struct Script<P> {
+        inner: P,
+        overrides: std::vec::IntoIter<Option<K>>,
+    }
+    impl<P: ProverTr> ProverTr for Script<P> {
+        fn send(&mut self, values: &[K]) {
+            self.inner.send(values);
+        }
+        fn grind(&mut self, bits: u32) {
+            self.inner.grind(bits);
+        }
+        fn challenge(&mut self) -> K {
+            let r = self.inner.challenge();
+            self.overrides.next().flatten().unwrap_or(r)
+        }
+    }
+    impl<V: VerifierTr> VerifierTr for Script<V> {
+        fn recv(&mut self, n: usize) -> Result<Vec<K>> {
+            self.inner.recv(n)
+        }
+        fn check_grind(&mut self, bits: u32) -> Result<()> {
+            self.inner.check_grind(bits)
+        }
+        fn challenge(&mut self) -> K {
+            let r = self.inner.challenge();
+            self.overrides.next().flatten().unwrap_or(r)
+        }
+    }
+
+    let fx = Fx::new(6, 17);
+    let mut rng = TestRng(191);
+    // o=1 and small coordinates all zero select source bit 0 of a zero-amount logical shift
+    // or signed-byte load. Both router tensor entries are zero (the selected source is bit 1).
+    let mut point = vec![zero(); 6];
+    point[0] = one();
+    point.extend(rng.ks(fx.n));
+    let claim = |segment, words: Vec<u64>| Claim { poly: Poly::Virtual(segment), value: word_mle(&words, 6, &point), point: point.clone() };
+    let rx = claim(Segment::Rx, fx.rx(&fx.table));
+    let ly = claim(Segment::Ly, fx.ly(&fx.table));
+    for zero_tensors in [false, true] {
+        // Three shift-only draws, λ, then the remaining twelve small draws.
+        let mut overrides = vec![zero_tensors.then_some(zero()); 16];
+        overrides[3] = Some(if zero_tensors { one() } else { zero() });
+        let mut tr = Script { inner: jt::prover(STMT), overrides: overrides.clone().into_iter() };
+        let (sh, ld) = rows::shift_load_rows(&fx.cols, &fx.table, |c| fx.pc_f[c], fx.ramrv.read().unwrap(), &fx.planes);
+        let (sh, ld) = router::shift_load::prove(&mut tr, &fx.cols, sh, ld, &rx, &ly).unwrap();
+        let mut verifier = Script { inner: jt::verifier(STMT, tr.inner.narg()), overrides: overrides.into_iter() };
+        let verified = router::shift_load::verify(&mut verifier, &fx.cols, fx.n, &rx, &ly).unwrap();
+        verifier.inner.finish().unwrap();
+        assert_eq!((&verified.0, &verified.1), (&sh, &ld));
+        let expected_shift = word_mle(&fx.selectors(&fx.table, |r| r.q_kind), 3, &sh.q_kind.point);
+        let expected_load = word_mle(&fx.selectors(&fx.table, |r| r.q_ld), 3, &ld.q_ld.point);
+        assert_ne!(expected_shift, zero());
+        assert_ne!(expected_load, zero());
+        assert_eq!(sh.q_kind.value, expected_shift);
+        assert_eq!(ld.q_ld.value, expected_load);
+    }
+}
+
 /// A table whose row `j` has its `which` selector moved to another kind.
 fn forged_table(fx: &Fx, which: usize) -> (Table, usize) {
     let mut t = fx.table.clone();

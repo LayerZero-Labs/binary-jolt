@@ -59,7 +59,14 @@ def api(endpoint, *opts, body=None):
 def post(number, directory):
     repo = os.environ["GITHUB_REPOSITORY"]
     pr = api(f"repos/{repo}/pulls/{number}")
-    body = render(directory, pr["base"]["sha"], pr["head"]["sha"])
+    revisions = (pr["base"]["sha"], pr["head"]["sha"])
+    if os.environ.get("GITHUB_EVENT_NAME") == "pull_request":
+        event_pr = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())["pull_request"]
+        run_revisions = (event_pr["base"]["sha"], event_pr["head"]["sha"])
+        if run_revisions != revisions:
+            print(f"PR #{number} changed since this benchmark run. Skipping its superseded comparison.")
+            return
+    body = render(directory, *revisions)
     endpoint = f"repos/{repo}/issues/{number}/comments"
     pages = api(endpoint + "?per_page=100", "--paginate", "--slurp")
     existing = next((c for page in pages for c in page if c["user"]["login"] == "github-actions[bot]"

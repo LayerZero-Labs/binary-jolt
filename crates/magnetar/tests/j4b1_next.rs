@@ -23,13 +23,7 @@ fn fixture(n: usize, seed: u64) -> Fixture {
     let columns = 1 << circuit.z_bits;
     let chunks = (1 << n) / 64;
     let mut rng = TestRng(seed);
-    let mut data: Vec<u64> = (0..columns * chunks).map(|_| rng.next_u64()).collect();
-    for role in [roles::CAUSE, roles::HALT] {
-        for &z in &circuit.segments[role] {
-            data[z] &= !1;
-        }
-    }
-    data[(chunks - 1) * columns + circuit.segments[roles::HALT][0]] |= 1 << 63;
+    let data: Vec<u64> = (0..columns * chunks).map(|_| rng.next_u64()).collect();
     Fixture { n, circuit, planes: Planes::dense(columns, chunks, data) }
 }
 
@@ -49,7 +43,7 @@ fn table(f: &Fixture, cols: &[usize], shift: impl Fn(usize) -> usize) -> Vec<K> 
 fn parts(f: &Fixture, w_hi: usize) -> Vec<Part> {
     let seg = |name: &str| f.circuit.segments[name].clone();
     let hi = seg(roles::RV1)[..w_hi].to_vec();
-    next::parts_for_columns(seg(roles::PC), hi, seg(roles::CAUSE), seg(roles::HALT))
+    next::parts_for_columns(seg(roles::PC), hi)
 }
 
 /// Spartan's claims on next.X at a random cycle point: the columns at succ(u) (README 5.2).
@@ -100,21 +94,17 @@ fn honest_runs_and_the_boundary() {
         v.finish().unwrap();
         assert_eq!(pout, vout);
         let m = parts.len();
-        // Next's claims in μ's order (pc, pc_hi, cause, halt), at one point r′, all true.
+        // Next's claims in μ's order (pc, pc_hi), at one point r′, all true.
         assert_eq!(vout.claims.iter().take(m).map(|c| c.poly).collect::<Vec<_>>(), parts.iter().map(|p| Poly::Committed(p.comp)).collect::<Vec<_>>());
         for c in &vout.claims[..m] {
             assert_eq!(c.value, oracle(&f, &parts, c), "{:?} w_hi {w_hi}", c.poly);
         }
-        // The boundary: D.pc(0), [D.pc_hi(0)], D.cause(0), D.halt(0), D.halt(T − 1).
+        // The boundary: D.pc(0), [D.pc_hi(0)].
         let bnd = &vout.claims[m..];
-        assert_eq!(bnd.len(), 4 + usize::from(w_hi > 0));
-        let (last, before) = bnd.split_last().unwrap();
-        for c in before {
+        assert_eq!(bnd.len(), m);
+        for c in bnd {
             assert_eq!(c.value, oracle(&f, &parts, c), "boundary {:?} w_hi {w_hi}", c.poly);
         }
-        // A RV64IMAC trace halts: Jolt's D.halt(T − 1) = 0 is false there.
-        assert_eq!((last.poly, last.value), (Poly::Committed(Component::Halt), zero()));
-        assert_eq!(oracle(&f, &parts, last), one(), "the fixture's trace halts at T - 1");
         // rom0's halt_ok at T − 1 = 1, for Shout.
         let point = [bits_point(59, 7), vec![one(); n]].concat();
         assert_eq!(vout.halt_ok, Claim { poly: Poly::Virtual(Segment::Rom0), point, value: one() });
@@ -167,13 +157,13 @@ fn malformed_inputs_are_rejected_without_a_panic() {
     assert!(verify(&shape(&parts), &good[1..], &b).is_err());
     assert!(verify(&shape(&parts), &[good.clone(), vec![good[0].clone()]].concat(), &b).is_err());
     let mut moved = good.clone();
-    let last = moved[2].point.len() - 1;
-    moved[2].point[last] += one();
+    let last = moved[1].point.len() - 1;
+    moved[1].point[last] += one();
     assert!(verify(&shape(&parts), &moved, &b).is_err());
     // Parts out of μ's order and pc_hi of 32 bits: the caller's shape is refused before any challenge (the NARG is not
     // read); a halt_ok column outside rom0.
     let mut swapped = shape(&parts);
-    swapped.swap(1, 2);
+    swapped.swap(0, 1);
     let mut wide = shape(&parts);
     wide[1].1 = Component::PcHi(5);
     for bad in [swapped, wide] {

@@ -285,6 +285,7 @@ fn per_role_known_answer_transcripts() {
             got.push(hex(&sha2::Sha256::digest(BinaryWhir::<PerRole>::encode(c).unwrap())));
         }
         let narg = conformance::prove(&k, &instance, pre, conformance::Lie::None).unwrap();
+        conformance::verify(&k, &instance.pre, &narg).expect("the known-answer proof verifies");
         got.push(format!("{} ({} bytes)", hex(&sha2::Sha256::digest(&narg)), narg.len()));
     }
     assert_eq!(got, PER_ROLE_TRANSCRIPTS, "the per-role known answers");
@@ -292,10 +293,10 @@ fn per_role_known_answer_transcripts() {
 
 /// [G]'s NARG, then C_P's and C_T's encodings and [P, T, G]'s NARG (SHA-256).
 const PER_ROLE_TRANSCRIPTS: [&str; 4] = [
-    "279549171add109df74005c964977be4c5783282255f9604657c75ced4204fde (229373 bytes)",
+    "8850794f7872d1ab710ef338a2622c2e401c9a68b6ae635574287a277042cf4c (230268 bytes)",
     "1d8acd56412ffe7efd91904e98e0edaf55213c8d029ef04b62c35f8bc224c45f",
     "669bfde983eae0de158c33e37793570754139fe4303a3bb44fe882357ee225f1",
-    "7df1bcb64e69bb3623d33781ef9e162c9375b0425727a8cc7c06fa7d056762a0 (405632 bytes)",
+    "219dfbf09ae02584473129bdaeaf364966010066dce544273cfcecd87ca5f23f (404544 bytes)",
 ];
 
 /// The opening regions of a proof of [P, T, G] (layout order): each slot's opening runs from its first message to the

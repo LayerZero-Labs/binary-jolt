@@ -15,8 +15,8 @@ applies to the composed system exactly when all of the following hold.
   EOF on each lane's NARG string as on the main one. No other separately seeded instance is covered.
 \item \emph{Statement binding before the first challenge} ($\tau$; in Jolt with an M table the fork's $\sigma_M$,
   which precedes $\tau$) (R~8): the parameter set's domain separator
-  (\path{magnetar/rv64imac/1} for the RV64IMAC protocol, \path{magnetar/jolt/2} for the Jolt guest protocol); the
-  parameter-set identity digest (spec version \texttt{magnetar/rv64imac} or \path{magnetar/jolt/shared-row-skip4/v1}, $n$, $L$, circuit
+  (\path{magnetar/rv64imac/1} for the RV64IMAC protocol, \path{magnetar/jolt/3} for the Jolt guest protocol); the
+  parameter-set identity digest (spec version \texttt{magnetar/rv64imac} or \path{magnetar/jolt/batched-stages/v1}, $n$, $L$, circuit
   manifest digest; the PCS geometry identity, which
   must hash $C(n)$, the policy label \texttt{wide-c-v1} and the word width $\ell=1$; the PCS setup
   identity; and a PCS protocol identity naming the proof-stream version and the root challenge
@@ -85,6 +85,26 @@ SIS admission over the exact pinned tree is open. End-to-end runs are evidence; 
 \paragraph{Changes since the previous revision.} Each change below had its delta reviewed against this report, as
 R6 requires; the report accounts for it where stated.
 \begin{itemize}[leftmargin=*]
+\item \emph{Batched shift and load routers.} After three shift-only rounds, a fresh coefficient
+  combines the residual shift claim and the fixed load claim. They share twelve degree-two rounds
+  and $n$ degree-four rounds. The third prefix round and the coefficient share a squeeze run of
+  loss three behind a two-bit gate. All six terminal factors still go to their respective owners
+  (J13.3 and Section~\ref{sec:kind1}). The prover preweights the selector lookup tables and recovers
+  the original selector openings, including in the zero-weight case. This kernel change preserves
+  the batched proof bytes.
+\item \emph{Lockstep address trees.} Trees~A merges the RAM selector claims, then batches the
+  RAM, shift-amount, load-offset and store-offset roots by layer. Load and store share their three
+  offset-bit openings at the same cycle point. Both leaf equations are checked independently
+  (J13.3 and Section~\ref{sec:kind1}).
+\item \emph{Public zero trap state.} The latch and four cause bits and their successors are fixed
+  to zero throughout the trace. The CPU still checks the updates, and Shout binds the public exit
+  kind. Lemma~\ref{lem:k1a-halt} proves that assigning zero to the former trap columns maps every
+  satisfying trace back to the previous relation. Mosaic, Next, Spartan and DL-C use the resulting
+  reduced claim lists (J13.3), and the trace commitment drops five bits per cycle (J10.2).
+\item \emph{Transcript and parameter-set version.} The batch schedule and trace layout use the
+  session tag \path{magnetar/jolt/3} and spec version \path{magnetar/jolt/batched-stages/v1}.
+  Both are bound before the first challenge. The updated claim lists and squeeze runs are checked
+  by the ledger and live census (J13.3--J13.4 and R2).
 \item \emph{Runs without an M table.} Jolt admits $\ell=0$ for every operation set; the verifier then accepts CPU
   Spartan's mcov claim only at $0$, and Shout's claim count and the presence of DL-B's M Router and Mosaic's M claims
   follow $\ell$, not $P$ (with an M table $P$ sets the number of M claims): Lemma~\ref{lem:k1-notable}.
@@ -115,8 +135,8 @@ R6 requires; the report accounts for it where stated.
 \paragraph{The RV64IMAC protocol and the Jolt guest protocol (Sections~\ref{sec:rv64imac}, \ref{sec:kind1}).}
 For the RV64IMAC protocol, requirement R2 reads separator \texttt{magnetar/rv64imac/1} and spec version
 \texttt{magnetar/rv64imac}, with the A mode in the parameter-set identity (0: RV64IMC; 1: RV64IMAC with Sail's 8-byte
-reservation granule; both part of the RV64IMAC protocol); the guest protocol uses \texttt{magnetar/jolt/2} and
-\path{magnetar/jolt/shared-row-skip4/v1}, with the EEI identifier, the backend byte (Lemma~\ref{lem:k1-binding}) and the M table's
+reservation granule; both part of the RV64IMAC protocol); the guest protocol uses \texttt{magnetar/jolt/3} and
+\path{magnetar/jolt/batched-stages/v1}, with the EEI identifier, the backend byte (Lemma~\ref{lem:k1-binding}) and the M table's
 parameters $\ell$, $\ell'$ and $\ell_g$ (J4.1 item~3). The CPU circuit (\texttt{magnetar-rv64imac-cpu-proto}: 232 committed
 bits, Shout on $\mathrm{pc}[0{:}16]$, 64 register cells) and the ledger change together (the census that checked them,
 \path{tests/fs_census_rv64imac.rs}, was removed with the raw RV64IMAC proof path); the PCS protocol is unchanged and

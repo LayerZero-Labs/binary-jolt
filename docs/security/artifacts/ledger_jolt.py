@@ -3,9 +3,8 @@
 
 Extends the RV64IMAC protocol's ledger site by site: Shout on the halfword code table of 2^w_f rows, Next and the
 boundary with D.pc_hi, Mosaic's alpha and rounds on the Jolt layout of G, the per-slot Mosaics of the committed
-program and trusted-advice slots, the RAM size L, and the EEI registry sites (the register Twist's seventh address
-round, the region check's rho_z, the final-RAM point). Everything else is the RV64IMAC protocol's, site for site
-(asserted). Self-checks: every site and every squeeze run within 2^-128 per query on the grid of `check_grid`; the
+program and trusted-advice slots, the RAM size L, the shared shift/load sumcheck, the lockstep address trees and the EEI registry sites. The checker
+compares the remaining sites with the historical RV64IMAC ledger. Self-checks: every site and every squeeze run within 2^-128 per query on the grid of `check_grid`; the
 closed forms of `delta_closed_form`; G's layout packing; the ordered claim lists of J13.3; every imported WHIR and
 flock row (every site recomputed, every squeeze run at most 2^-129 per query by row_runs); WHIR's per-role parameter
 set R (J10.3: its rows from the two WHIR exports, its protocol digest, and its layouts' totals).
@@ -48,11 +47,11 @@ def w_hi(w_pc):
 
 
 def cpu_components(w_pc, extra=()):
-    """B8: the RV64IMAC protocol's per-cycle components (G order) with D.pc_hi and the per-cycle additions of the EEI and inline parts (name, bits)."""
-    comps = list(rv64imac.CPU_COMPONENTS)
+    """B8: the RV64IMAC protocol's per-cycle components (G order) with public-zero halt and cause omitted, D.pc_hi and the per-cycle additions of the EEI and inline parts (name, bits)."""
+    comps = [(name, width) for name, width in rv64imac.CPU_COMPONENTS if name not in ("D.halt", "D.cause")]
     h = w_hi(w_pc)
     if h:
-        comps.insert(5, ("D.pc_hi", h))      # after D.rest1 (16), before D.cause (4): sizes descending, table order
+        comps.insert(5, ("D.pc_hi", h))      # after D.rest1 in table order; the layout sorts by component size
     comps += list(extra)
     return tuple(comps)
 
@@ -97,13 +96,12 @@ MOSAIC_CPU_RV64IMAC = 72                     # The RV64IMAC protocol's Mosaic li
 
 
 def mosaic_cpu(L, w_f, w_hi_, u_present):
-    """J13.3: Jolt's Mosaic list without M operations, item by item: (1) Spartan Z_b on the direct blocks, 7 + D.pc_hi;
-    (2) Next (pc, pc_hi, cause, halt at r') and the boundary (D.pc(0), D.pc_hi(0), D.cause(0), D.halt(0),
-    D.halt(T-1)); (3) store: Inc_ram(nu), memory_access; (4) RAM Twist: U's two claims (if U), Inc_ram at the two
-    value points and at r_o; (5) Trees A D = 4: six offset bits; (6) DL-A: carry[3..3+L), memory_access;
-    (7) register Twist: 4; (8) DL-C: static_trap, mem_fault, halt, we; (9) Shout tree: pc bits 1..w_f."""
+    """J13.3: Jolt's Mosaic list without M operations, item by item: (1) Spartan Z_b on the direct blocks, 5 + D.pc_hi;
+    (2) Next and the entry boundary (pc, pc_hi); (3) store: Inc_ram(nu), memory_access; (4) RAM Twist: U's two claims (if U), Inc_ram at the two
+    value points and at r_o; (5) Trees A: three shared offset bits; (6) DL-A: carry[3..3+L), memory_access;
+    (7) register Twist: 4; (8) DL-C: static_trap, mem_fault, we; (9) Shout tree: pc bits 1..w_f."""
     k = 1 if w_hi_ else 0
-    return ((7 + k) + (3 + k + 4 + k) + 2 + (3 + (2 if u_present else 0)) + 6 + (L + 1) + 4 + 4 + w_f)
+    return ((5 + k) + 2 * (1 + k) + 2 + (3 + (2 if u_present else 0)) + 3 + (L + 1) + 4 + 3 + w_f)
 
 
 def shout_tree_d(w_f):
@@ -201,7 +199,7 @@ def m_lane(lg, l):
         return lg
     at = [i for i, s in enumerate(sites) if s["stage"].startswith(MBLOCK_STAGES)]
     assert at and at == list(range(at[0], at[-1] + 1)), "the M block's sites are contiguous"
-    assert sites[at[0] - 1]["stage"] == "5.4 load Router" and sites[at[-1] + 1]["stage"] == "5.5 store", at
+    assert sites[at[0] - 1]["stage"] == "shift/load Routers" and sites[at[-1] + 1]["stage"] == "5.5 store", at
     for i in at:
         sites[i]["transcript"] = bitz.M_LANE
     last = sites[at[-1]]
@@ -385,28 +383,38 @@ def frontend_sites(n, l=0, P=0, lp=0, w_f=15, L=RV64IMAC_RAM_L, program=None, ta
                     lg.sites[-1]["round_message_words"] = words
             continue
         if st == "5.2 Next" and role == "mu (3)":
-            if h:
-                site["elements"] = 4
-                site["role"] = "mu (4: pc, pc_hi, cause, halt)"
+            site["elements"] = 1 + bool(h)
+            site["role"] = "mu (pc, pc_hi)" if h else "mu (pc)"
             seen["mu"] += 1
         elif st == "5.2 Next" and role == "boundary bit points":
             assert site["elements"] == 6 and site["loss"] == 4
-            if h:
-                site["elements"] = 6 + rv64m.ceil_log2(h)
-                site["note"] = f"the prover: + {rv64m.ceil_log2(h)} coordinates for D.pc_hi; loss max(4, log2 w_hi, 2) = 4"
+            site["elements"] = 4 + rv64m.ceil_log2(h)
+            site["note"] = "entry PC: loss max(4, log2 w_hi) = 4"
             seen["boundary"] += 1
+        elif st in ("5.3 shift Router", "5.4 load Router"):
+            if st == "5.3 shift Router" and role.startswith("h, s, i"):
+                combined = "shift/load Routers"
+                lg.add(combined, "shift prefix rounds", 2, rounds=2, degree=2)
+                lg.add(combined, "last shift prefix round", 2, b=2, degree=2)
+                lg.add(combined, "mix shift residual and load claim", 1, b=0, fresh=False)
+                lg.add(combined, "shared small-variable rounds", 2, rounds=12, degree=2)
+                lg.add(combined, "shared cycle rounds", 4, rounds=n, degree=4)
+            continue
         elif st == "5.7 RAM Twist" and role == "address rounds":
             assert site["multiplicity"] == RV64IMAC_RAM_L
             site["multiplicity"] = L
             seen["ram"] += 1
-        elif st == "Trees A" and "D=32" in role:
-            # J13.3 uses one RAM address tree with L leaves, padded to 32.
-            if seen["ramtree"] == 0:
-                d_l = rv64m.ceil_log2(L)
-                rv64m.tree_group(lg, "Trees A", 1 << d_l, 1, n)
-                for s_ in lg.sites[-3 * d_l:]:
-                    s_.setdefault("field", "K")
-                    s_.setdefault("kind", "site")
+        elif st == "Trees A" and role.startswith("product-tree"):
+            if not seen["ramtree"]:
+                depths = [rv64m.ceil_log2(L), 3, 2, 2]
+                for step in range(max(depths)):
+                    active = sum(d > step for d in depths)
+                    # The merge sends its value before step 0. At later steps an opening
+                    # separates sigma from gamma exactly when a tree has just finished.
+                    lg.add(st, f"layer {step} batching gamma", 1, m=active, b=0,
+                           fresh=(step == 0 or step in depths))
+                    lg.add(st, f"layer {step} rounds", 3, rounds=n + step, degree=3)
+                    lg.add(st, f"layer {step} sigma", 1, m=active, b=1)
             seen["ramtree"] += 1
             continue
         elif st == "5.8 Shout" and role == "address rounds":
@@ -424,7 +432,7 @@ def frontend_sites(n, l=0, P=0, lp=0, w_f=15, L=RV64IMAC_RAM_L, program=None, ta
             continue
         elif st == "7.2 Mosaic" and role == "alpha":
             if registry is None:
-                site["elements"] += (3 if h else 0) + (w_f - RV64IMAC_SHOUT_LEAVES)
+                site["elements"] += (3 if h else 0) + (w_f - RV64IMAC_SHOUT_LEAVES) - 11
             else:
                 # J13.3's Jolt list: the RV64IMAC protocol's M and design C claims (site["elements"] - 72) on top of the CPU part
                 # mosaic_cpu(L, w_f, w_hi, U present).
@@ -437,7 +445,7 @@ def frontend_sites(n, l=0, P=0, lp=0, w_f=15, L=RV64IMAC_RAM_L, program=None, ta
         lg.sites.append(site)
     assert seen["tree"] == 3 * 4, seen                    # The RV64IMAC protocol's D = 16 group: 4 layers x (gamma, rounds, sigma)
     assert all(seen[k] == 1 for k in ("mu", "boundary", "shout", "alpha", "rounds", "ram")), seen
-    assert seen["ramtree"] == 3 * 5, seen                 # The RV64IMAC protocol's D = 32 group: 5 layers
+    assert seen["ramtree"] == 3 * (2 + 3 + 5), seen       # the RV64IMAC D=4, D=8 and D=32 groups
     a_deltas(lg, n, l, P, lp, None if registry is None else dict(registry, L=L))
     c_deltas(lg, n, l, P, lp)
     for name, slot in (("7.4 program slot Mosaic", program), ("7.4 trusted-advice slot Mosaic", ta)):
@@ -513,7 +521,10 @@ def delta_closed_form(n, l, P, lp, w_f, L, program, ta, u_log_bits=None, extra=(
         d += 1 + 2 * program[0]
     if ta is not None and ta[1] != 1:
         d += 1 + 2 * ta[0]
-    return d - 20  # shared CPU outer relation
+    # The shared CPU outer saves 20. The two shorter address-tree groups
+    # disappear and the shift/load batch saves 12 quadratic and n quartic
+    # rounds, at the cost of one additional mixing coefficient.
+    return d - 20 - tree_loss(2, n) - tree_loss(3, n) - (23 + 4 * n)
 
 
 def grinding_delta(n, l, lp, w_f, L, program, ta, u_log_bits=None, extra=(), l_g=None):
@@ -526,7 +537,7 @@ def grinding_delta(n, l, lp, w_f, L, program, ta, u_log_bits=None, extra=(), l_g
         g += program[0]
     if ta is not None and ta[1] != 1:
         g += ta[0]
-    return g - 6  # one skip and five row rounds replace twelve row rounds
+    return g - 6 - rounds(2) - rounds(3) - (12 + n)
 
 
 def check_against_rv64imac(n, l, P, lp, w_f, L, program, ta, u_log_bits=None, l_g=None):
@@ -536,8 +547,9 @@ def check_against_rv64imac(n, l, P, lp, w_f, L, program, ta, u_log_bits=None, l_
     old = rv64imac.frontend_sites(n, l, P=P if l else 0, lp=lp)
     new = frontend_sites(n, l, P, lp, w_f, L, program, ta, u_log_bits, l_g=l_g)
     proj, gamma, unfreshed = serial(new.sites, n, l, lp, w_f)
-    keep = lambda s: not (s["stage"] in ("5.1 Spartan", "Shout tree", "7.4 program slot Mosaic", "7.4 trusted-advice slot Mosaic")  # noqa: E731
-                          or (s["stage"] == "Trees A" and ("D=32" in s["role"] or "D=16" in s["role"])))
+    keep = lambda s: not (s["stage"] in ("5.1 Spartan", "5.3 shift Router", "5.4 load Router", "shift/load Routers",
+                                         "Shout tree", "7.4 program slot Mosaic", "7.4 trusted-advice slot Mosaic")
+                          or (s["stage"] == "Trees A" and not s["role"].startswith("tree-merge")))
     a = [s for s in old.sites if keep(s)]
     b = [s for s in proj if keep(s)]
     assert len(a) == len(b), (n, l, P, lp, w_f)
@@ -578,7 +590,9 @@ def check_against_rv64imac(n, l, P, lp, w_f, L, program, ta, u_log_bits=None, l_
         # Trees M lane: with a pair table sigma_TM and register's gamma make a run of two; without one DL-B's last kappa
         # run stays one of several (Trees M's gamma leaves it, sigma_TM and register's gamma join it).
         extra_runs += -1 + (not row_merge(n, l, lp)) + (lp != 0)
-    assert s_new["multi_site_runs"] == s_old["multi_site_runs"] + extra_runs - 1, (n, w_f, s_new["multi_site_runs"])
+    # The CPU outer removes one multi-site run. The lockstep address trees have
+    # two sigma/gamma runs in place of seven; the router coefficient adds one.
+    assert s_new["multi_site_runs"] == s_old["multi_site_runs"] + extra_runs - 5, (n, w_f, s_new["multi_site_runs"])
     return s_new
 
 
@@ -632,7 +646,7 @@ def l_g_endpoints(n, l, lp=0, w_pc=16, u_log_bits=None):
     """The general-row prefixes the grid enumerates at (n, l, l', w_pc, U): (l,) without an M table or at l <= L_G_MIN
     (below L_G_MIN only l_g = l is admitted), else (L_G_MIN, l). They cover every admitted l_g: the sites depend on l_g
     only through n_G (frontend_sites), the placement is gap-free so the used length grows with l_g, and the endpoint
-    lengths differ by 320 (2^l - 2^L_G_MIN) < 160 2^n bits while the CPU alone takes at least 232 2^n, so they are
+    lengths differ by 320 (2^l - 2^L_G_MIN) < 160 2^n bits while the CPU alone takes at least 227 2^n, so they are
     within a factor of two and every intermediate n_G is an endpoint's (asserted, and each intermediate l_g checked
     directly). At l_g = l the layout is the full table's (asserted)."""
     key = (n, l, lp, w_pc, u_log_bits)
@@ -792,49 +806,19 @@ def check_grid():
 
 
 def check_rv64imac_shape():
-    """The RV64IMAC-sized table: w_f = 15 (2^15 halfword rows = the RV64IMAC protocol's 2^16 byte PCs), public, L = 20: two sites
-    differ with the full table (l_g = l), and with an M table the lanes' four sites (dropped by the projection,
-    check_lanes asserting them first), DL-B's first gamma and register's first gamma, in freshness only. With a shorter general-row prefix
-    (l_g = L_G_MIN) Mosaic's rounds differ too when n_G does: one unit less of n_G is one degree-2 round less, sigma_L - 2
-    more (-4 in all at the census pair)."""
+    """Check the public RV64IMAC-sized program with both general-prefix endpoints.
+    The independent closed form prices each replaced family and both layouts."""
     for n in range(9, 33):
-        for l, P in [(0, 0)] + [(l, FULL) for l in range(1, n)]:
-            old, new = rv64imac.frontend_sites(n, l, P=P), frontend_sites(n, l, P, 0, 15)
-            proj, gamma, unfreshed = serial(new.sites, n, l, 0, 15)
-            old_tail = [s for s in old.sites if s["stage"] != "5.1 Spartan"]
-            proj = [s for s in proj if s["stage"] != "5.1 Spartan"]
-            assert len(old_tail) == len(proj), (n, l)
-            diff = [(x["stage"], x["role"]) for x, y in zip(old_tail, proj) if x != y]
-            two = [("5.8 Shout", "address rounds"), ("7.2 Mosaic", "alpha")]
-            for y in reversed(unfreshed):
-                x = old_tail[next(i for i, z in enumerate(proj) if z is y)]
-                assert x["fresh"] and y == dict(x, fresh=False), (n, l, x, y)
-                two.insert(0, (x["stage"], x["role"]))
-            if gamma is not None:
-                x = old_tail[next(i for i, y in enumerate(proj) if y is gamma)]
-                assert not x["fresh"] and gamma == dict(x, fresh=True), (n, l, x, gamma)
-                two.insert(0, (x["stage"], x["role"]))
-            assert diff == two, diff
-            assert bitz.summary(new)["sigma_L"] == bitz.summary(old)["sigma_L"] - 22
-            if l > L_G_MIN:
-                split = frontend_sites(n, l, P, 0, 15, l_g=L_G_MIN)
-                dg = rv64imac.layout(n, l, 0)["n_G"] - layout(n, l, 0, 16, l_g=L_G_MIN)["n_G"]
-                assert dg in (0, 1), (n, l, dg)
-                sproj, _, _ = serial(split.sites, n, l, 0, 15)
-                sproj = [s for s in sproj if s["stage"] != "5.1 Spartan"]
-                diff = [(x["stage"], x["role"]) for x, y in zip(old_tail, sproj) if x != y]
-                assert len(old_tail) == len(sproj) and [d for d in diff if d not in two] == \
-                    ([("7.2 Mosaic", next(x["role"] for x in old.sites if x["stage"] == "7.2 Mosaic" and
-                                         x["role"].startswith("rounds")))] if dg else []), (n, l, diff)
-                assert bitz.summary(split)["sigma_L"] == bitz.summary(old)["sigma_L"] - 22 - 2 * dg, (n, l)
-                if (n, l) == (17, 14):
-                    assert dg == 1 and bitz.summary(split)["sigma_L"] == bitz.summary(old)["sigma_L"] - 24
-            # with the EEI's mandatory sites (the register Twist's seventh round, rho_z, the
-            # final-RAM point) Jolt at this table is the RV64IMAC protocol's sigma_L + n + v - 14 (A's n + v + 8, minus 22).
+        for l in range(n):
+            P = FULL if l else 0
+            for l_g in l_g_endpoints(n, l):
+                check_against_rv64imac(n, l, P, 0, 15, RV64IMAC_RAM_L, None, None, l_g=l_g)
+            old = bitz.summary(rv64imac.frontend_sites(n, l, P=P))["sigma_L"]
+            delta = delta_closed_form(n, l, P, 0, 15, RV64IMAC_RAM_L, None, None)
             for v in (1, 4, 12):
                 reg = dict(A_REGISTRY, final_ram_window_log=v)
                 full = frontend_sites(n, l, P, 0, 15, registry=reg)
-                assert bitz.summary(full)["sigma_L"] == bitz.summary(old)["sigma_L"] + n + v - 14, (n, l, v)
+                assert bitz.summary(full)["sigma_L"] == old + delta + a_closed_form(n, reg), (n, l, v)
 
 
 def pcs_rows():
@@ -1104,23 +1088,23 @@ def mosaic_cpu_list(L, w_f, u_present):
     """J13.3's Mosaic list of Jolt without M operations, as ordered claim identifiers (production order; README 7.2
     as amended by rv64imac.md C6, J9.1's z layout and tie rule, J5.7's boundary, J6.5's RAM Twist, J7.2's U)."""
     h = w_hi(w_f + 1)
-    z = ["D.rest0", "D.pc", "D.rest1", "D.cause", "D.rest2", "D.halt", "D.rest3"]
+    z = ["D.rest0", "D.pc", "D.rest1", "D.rest2", "D.rest3"]
     if h:                                                 # D.pc_hi at its ascending z base (J9.1 tie rule)
-        after = {16: "D.rest1", 8: "D.rest1", 4: "D.cause", 2: "D.rest2"}.get(h, "D.rest3")
+        after = {16: "D.rest1", 8: "D.rest1", 4: "D.rest1", 2: "D.rest2"}.get(h, "D.rest3")
         z.insert(z.index(after) + 1, "D.pc_hi")
     hi = ["D.pc_hi"] if h else []
     out = [f"Spartan Z_b {b} (stage 3)" for b in z]
-    out += [f"Next {b}(r')" for b in ["D.pc"] + hi + ["D.cause", "D.halt"]]
-    out += [f"boundary {b}(0)" for b in ["D.pc"] + hi + ["D.cause", "D.halt"]] + ["boundary D.halt(T-1)"]
+    out += [f"Next {b}(r')" for b in ["D.pc"] + hi]
+    out += [f"boundary {b}(0)" for b in ["D.pc"] + hi]
     out += ["store Inc_ram(nu_o || nu_t)", "store memory_access(r'_t)"]
     if u_present:
         out += ["RAM Twist U(rho1_o || r_k[0..d_U-3))", "RAM Twist U(rho2_o || r_k[0..d_U-3))"]
     out += ["RAM Twist Inc_ram(rho1_o || r')", "RAM Twist Inc_ram(rho2_o || r')", "RAM Twist Inc_ram(r_o || r_t)"]
-    out += [f"Trees A D=4 {t} offset bit {i}" for t in ("load", "store") for i in range(3)]
+    out += [f"Trees A shared offset bit {i}" for i in range(3)]
     out += [f"DL-A carry[{i}]" for i in range(3, 3 + L)] + ["DL-A memory_access"]
     out += ["register Twist Inc_reg(r_y[0..6) || r_t)"] + \
            [f"register Twist Inc_reg({q} || r')" for q in ("r_y[0..6)", "xi_0..5", "kappa_6")]
-    out += [f"DL-C {c}" for c in ("static_trap", "mem_fault", "halt", "we")]
+    out += [f"DL-C {c}" for c in ("static_trap", "mem_fault", "we")]
     out += [f"Shout tree pc bit {i} ({'D.pc' if i < 16 else 'D.pc_hi'})" for i in range(1, w_f + 1)]
     assert len(out) == mosaic_cpu(L, w_f, h, u_present), (len(out), L, w_f, h)
     return out
@@ -1460,7 +1444,7 @@ def main():
     out = dict(version="the prover: RV64IMAC (ledger_rv64imac.py) with the halfword code table of 2^w_f rows "
                        "(Shout w_f address rounds, D_S = 2^ceil(log2 w_f)), the PC as D.pc + D.pc_hi, the committed "
                        "program slot and the trusted-advice slot reduced by per-slot Mosaics, the RAM size L, and the "
-                       "Jolt layout of G. The EEI registry sites: J6.5 and J8.4, in the entries marked registry; the "
+                       "Jolt layout of G with public-zero halt and cause, the shift/load router batch and the lockstep address trees. The EEI registry sites: J6.5 and J8.4, in the entries marked registry; the "
                        "inlines: none (J11/J12: no new site).",
                target="per-query rate L_run/(|C| 2^gate) <= 2^-128 for every squeeze run",
                ranges=dict(w_f=[W_F_MIN, W_F_MAX], public_w_f_max=PUBLIC_W_F_MAX, L=[L_MIN, L_MAX], n=[9, 32]),
@@ -1577,11 +1561,11 @@ def main():
 
 
 def bits_per_cycle_phrase():
-    """J9.1's committed bits per cycle, 232 + w_hi, over the admitted w_pc (W_F_MIN + 1 .. W_F_MAX + 1), as the phrase
-    J18.2 PIOP-B5 quotes: runs of equal values, "232 at w_pc ≤ 16, 233 at 17, ..."."""
+    """J9.1's committed bits per cycle, 227 + w_hi, over the admitted w_pc (W_F_MIN + 1 .. W_F_MAX + 1), as the phrase
+    J18.2 PIOP-B5 quotes: runs of equal values, "227 at w_pc ≤ 16, 228 at 17, ..."."""
     runs = []
     for w_pc in range(W_F_MIN + 1, W_F_MAX + 2):
-        b = 232 + w_hi(w_pc)
+        b = 227 + w_hi(w_pc)
         if runs and runs[-1][2] == b:
             runs[-1][1] = w_pc
         else:

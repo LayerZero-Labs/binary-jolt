@@ -55,7 +55,7 @@ pub(crate) fn folded(v: &[K], r: K) -> Vec<K> {
 }
 
 /// (c0, c2) of sum_j a(2j..) b(2j..) for the low variable, from unfolded tables.
-fn plain_msg(a: &[K], b: &[K]) -> (K, K) {
+pub(crate) fn plain_msg(a: &[K], b: &[K]) -> (K, K) {
     let h = a.len() / 2;
     let (x0, x2) = (0..h)
         .into_par_iter()

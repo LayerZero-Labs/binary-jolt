@@ -408,12 +408,15 @@ single table's Router claims to one row point), and the lemmas of the base execu
 (Section~\ref{sec:frontend}). Without an M table the only new check is the mcov claim against 0 (no challenge). At the end only Mosaic's
 claim $\tilde G(r_G)=v_G$, $r_G\in\K^{n_G}$, remains, which is the opening's width-1 claim.
 \end{proof}
-\paragraph{In Jolt.} Jolt applies the theorem and its proof with its own relations in place of $R_\app$: Jolt's
-boundary $D.\mathrm{halt}(T-1)=0$ and $\mathrm{rom.halt\_ok}(T-1)=1$ instead of $D.\mathrm{halt}(T-1)=1$, and the rows of
-Sections~\ref{sec:kind1-eei} and~\ref{sec:kind1-inlines}, from which Theorem~\ref{thm:k1a} gives the execution
-under its hypotheses and with its error terms; with J13.2's stage order and J13.3's configuration $(n,\ell,P,\ell',\ell_g,w_f,L,\text{the
-slots},U,\text{the BitZ rule},\text{A's registry})$, which fixes the shape and $\Sigma L$; and at the end with one
-Mosaic claim per present slot, each its opening's width-1 claim (Theorem~\ref{thm:k1-slots}).
+\paragraph{In Jolt.} Jolt applies the theorem and its proof with its own relations in place of $R_\app$.
+The CPU uses public zero polynomials for the trap latch, cause and their successors. The boundary
+opens the entry PC and requires the selected exit marker at $T-1$ to equal one, \texttt{halt\_ok} for
+success and \texttt{ebreak} for panic (Lemma~\ref{lem:k1a-halt}). Using the rows of
+Sections~\ref{sec:kind1-eei} and~\ref{sec:kind1-inlines}, Theorem~\ref{thm:k1a} gives the execution
+under its hypotheses and with its error terms. The stage order of J13.2 and the configuration
+$(n,\ell,P,\ell',\ell_g,w_f,L,\text{the slots},U,\text{the BitZ rule},\text{A's registry})$ of J13.3
+fix the shape and $\Sigma L$. Each present slot ends in one Mosaic claim for its width-1 opening
+(Theorem~\ref{thm:k1-slots}).
 $\Sigma L$ has closed forms per protocol: Section~\ref{sec:rv64imac} (the RV64IMAC protocol) and
 Section~\ref{sec:kind1} (Jolt). With an M table it is the full operation set's minus $4[P$ has no division$]$;
 without one it is $P=0$'s.

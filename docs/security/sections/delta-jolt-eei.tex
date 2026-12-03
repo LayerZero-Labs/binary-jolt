@@ -133,9 +133,24 @@ as the two reads and the region tests (Lemma~\ref{lem:k1a-region}).
 In a satisfying trace no cycle takes a fault, and the final row is the declared success or panic instruction.
 \end{lemma}
 \begin{proof}
-The entry and final fault-halt bits are zero; the hold and successor constraints rule out a fault
-even on the final self-successor. At $T-1$ the verifier asks Shout for value one in the selected
-ROM column: \texttt{halt\_ok} for $p=0$, \texttt{ebreak} for $p=1$. The table marks only
+In the previous relation the fault latch started and ended at zero. The static and memory fault
+flags are mutually exclusive. Either flag sets the latch on the next row when it is zero.
+When the latch is one, the running gate disables both fault sources and the successor retains
+the one. A fault before the final row would therefore contradict the final zero latch. The
+successor constraint also excludes a fault on the final self-successor. With the latch zero
+throughout, the running-cause constraint forces all four cause bits to zero. Their current and
+successor multilinear extensions are identically zero, including at non-Boolean points (J5.7).
+
+Conversely, extend any satisfying assignment of the new relation by setting the former current
+and successor trap columns to zero on every row. This satisfies their old entry and final
+conditions and the successor-link identities. The CPU still enforces the latch and cause
+updates with these zero operands, including on the final row. In particular, either fault
+would require a successor latch of one. The extended assignment thus satisfies the previous
+relation and gives the same execution. The PC entry and successor relations and the final ROM
+claim still apply.
+
+At $T-1$ the verifier asks Shout for value one in the selected ROM column, \texttt{halt\_ok}
+for $p=0$ and \texttt{ebreak} for $p=1$. The table marks only
 decoded starts of \texttt{jolt.success} (\texttt{0x0000305b}) and of EBREAK or C.EBREAK,
 respectively. Each marker has an inert self-loop. After the first such instruction, padding preserves
 the full state. A bare self-jump has neither marker.
@@ -198,5 +213,8 @@ returning the tracer's values (Lemmas~\ref{lem:k1a-m0} and~\ref{lem:k1a-device})
 \paragraph{Guest sites.} Register Twist has seven address rounds. RAM Twist has $n$ cycle rounds
 of degree three and $L$ address rounds of degree two in its first sumcheck. Its joint point and
 batching run has gate $\lceil\log_2(n+v+7)\rceil$. Step two uses the two strict-prefix value
-claims. Trees~A has one RAM address tree. DL-A batches the CPU RAM address claim with its $L$
-address-bit claims. Its separate bitwise AND reduction is unchanged.
+claims. Trees~A first merges the RAM selector claims, then reduces the resulting RAM address
+root, the shift-amount root and the load and store offset roots in lockstep by layer (J13.3).
+The load and store roots share their offset-bit opening at a common cycle point, and the verifier
+checks their leaf equations separately. DL-A batches the CPU RAM address claim with the RAM
+tree's $L$ address-bit claims. Its separate bitwise AND reduction is unchanged.

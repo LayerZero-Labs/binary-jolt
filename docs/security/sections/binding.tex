@@ -15,7 +15,7 @@ descriptor (setup-seed digest, schedule and grinding-plan digests), the binary m
 word claim and the B commitment before its first challenge
 (\path{transcript_binding.rs:41-75}, \path{root_transcript.rs:24-114}). The frontend
 absorbs its domain separator (\texttt{magnetar/rv64imac/1} in the RV64IMAC protocol,
-\texttt{magnetar/jolt/2} under the Jolt-compatible parameter set) and a caller string; the
+\texttt{magnetar/jolt/3} under the Jolt-compatible parameter set) and a caller string; the
 composed verifier must absorb R~8 items 2--6 before $\tau$.\\
 Registered setup seed the prover cannot choose & \textbf{composed (R3)} & The default setup uses
 a hard-coded public seed (\path{proof/setup.rs:270-276}) whose digest is absorbed at order 0,
@@ -27,7 +27,7 @@ ring and modulus (\path{binary_setup.rs:444-470}); transcript: Keccak duplex spo
 \texttt{akita-pcs/transcript/v8/sha3} (the tag names the digest hash, SHA3-256 in this build;
 \texttt{.../v8/keccak} only under the \texttt{keccak256-digests} feature, which binary-jolt does not
 enable; \path{proof_stream.rs:55-68}), frontend tag \texttt{magnetar/rv64imac/1} or
-\texttt{magnetar/jolt/2} (R2). Modeled as independent oracles as in Akita Theorem~10.31 Step~1.\\
+\texttt{magnetar/jolt/3} (R2). Modeled as independent oracles as in Akita Theorem~10.31 Step~1.\\
 Direct binary challenge tape & \textbf{met} & \path{fold_draw.rs:122,227-228},
 \path{root_family.rs:40,51}, \path{binary/direct.rs:34-84}; tape of $18(4C+1024)$ bytes after a
 $g$-bit work check, one squeeze run; Lemma~\ref{lem:root-kernel}.
@@ -66,5 +66,5 @@ protocol) bind the code table, which the verifier builds from the image under th
 (Section~\ref{sec:rv64imac}), after the same image-domain check as the prover. The program-image and public-memory
 digests keep the M extension's format and tag; the public memory holds at most $2^{13}$ words.
 
-\paragraph{Guest statement binding.} Under the Jolt-compatible parameter set (separator \texttt{magnetar/jolt/2}),
+\paragraph{Guest statement binding.} Under the Jolt-compatible parameter set (separator \texttt{magnetar/jolt/3}),
 Lemma~\ref{lem:k1-binding} amends this section (EEI identifier, backend byte, layout, program key, precommitments).

@@ -3,14 +3,13 @@ use super::*;
 
 /// The universal shift Router (README 5.3): rx~(r_o, r_t) = sum eq(r_t, t) R_sh(r_o, h, s, i) Q_kind(t, h) XA(t, i)
 /// E_s(t), small variables h (3), s (6), i (6).
-struct Shift;
+pub(super) struct Shift;
 
 impl WordRouter for Shift {
     type Row = ShiftRow;
     type Out = ShiftOut;
     const OUTPUT: Segment = Segment::Rx;
     const TENSOR: tensor::Tensor = tensor::SHIFT;
-    const CYCLE_LOSS: u64 = SHIFT_CYCLE_LOSS;
     const SPANS: [&'static str; 3] = ["router.shift.scatter", "router.shift.small", "router.shift.cycle"];
     const ERRORS: [&'static str; 2] = ["shift input claim shape", "shift Router final identity"];
 

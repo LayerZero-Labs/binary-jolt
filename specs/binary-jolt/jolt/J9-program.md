@@ -34,9 +34,7 @@ window); one in (2^19, 2^20] has **w_f = 20, w_pc = 21**.
 **Committed PC bits (Pc 16 + w_hi; 16 + 8 at w_pc 21..24).** The state pc has P_W = 16 + w_hi committed bits, w_hi = 0 if w_pc ≤ 16, else
 w_hi = 2^⌈log2(w_pc − 16)⌉ (1, 2, 4, 8 or 16). They are two committed components of G (J10.2): **D.pc** = pc_F[0:16]
 and, when w_hi > 0, **D.pc_hi** = pc_F[16 : 16 + w_hi]. Bits pc_F[w_pc : P_W] are zero on every cycle (the bound rows
-below with Next and the boundary pc(0) = entry). The committed bits per cycle are **232 + w_hi**:
-233 at w_pc = 17, 234 at 18, 236 at 19..20, **240 at 21..24 (16 + 8: a code window of up to 16 MiB)**,
-248 at 25..30; the historical RV64IMAC protocol has 232 (J10.2 compares a fixed 32-wide block, 248).
+below with Next and the boundary pc(0) = entry). G uses **227 + w_hi** bits per cycle, ranging from 227 at w_pc ≤ 16 to 243 at w_pc 25..30. The 16 + 8 PC layout uses 235 bits per cycle.
 
 **ROM fields of the PC** (W fields; their positions: the Jolt W vector below):
 - `pc4`: w_pc + 1 bits, the fetch coordinate of the row's sequential successor (J9.2); the value 2^w_pc is the
@@ -98,12 +96,11 @@ elements, and no site, z base or committed bit changes. The count is the generat
 
 **No public output in Jolt.** the base protocol's `public.output` z block (64 columns) and its row
 `public.output` ((halt ⊕ ebreak_fires)·(rv1 ⊕ pubout) = 0: a0 at EBREAK) are **removed** from the Jolt circuit.
-Jolt's outputs are final-RAM words (J6.4) and the final ROM opening checks the exit kind (J5.7); Spartan's verifier has no public block to evaluate in Jolt (the statement has no public
-output word, J4.3).
+Jolt's outputs are final-RAM words (J6.4) and the final ROM opening checks the exit kind (J5.7). The verifier substitutes zero for the four current and shifted halt/cause blocks when reconstructing Spartan's evaluation of z. DL-C also substitutes zero in every source form that reads the trap latch. These substitutions hold at every extension-field point because the multilinear extension of the all-zero Boolean table is zero.
 
 **Witness layout (z).** D.pc_hi adds a direct block `direct.state.pc_hi` (w_hi columns) and the Next map a virtual
 block `next.pc_hi` (w_hi columns); Spartan's Z_b claims on them go to Mosaic and to Next (μ's second element: Next
-batches (pc, pc_hi, cause, halt) in this order, J13.3).
+batches pc and pc_hi in this order, J13.3).
 Jolt's z blocks, placed by `layout_rv64imac.py`'s rule (sizes descending, then rom3 and mcov), are the base protocol's without
 `public.output` (−64) and `rom2` (−4: J9.1's W layout puts the tail of `pc4` and `target` in rom1), plus the two PC
 blocks (+2·w_hi). **Tie rule:** a Jolt block of a size the historical RV64IMAC protocol already has is

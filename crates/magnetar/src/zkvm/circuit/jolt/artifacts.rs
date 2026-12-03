@@ -127,6 +127,7 @@ impl Builder {
             "direct" => BlockKind::Direct,
             "virtual" => BlockKind::Virtual,
             "const" => BlockKind::Const,
+            "zero" => BlockKind::Zero,
             _ => BlockKind::Public,
         };
         let defs = self
@@ -360,7 +361,7 @@ pub(crate) fn instance(l: usize, w_pc: usize) -> Result<(Instance, RawCircuit), 
         .collect();
     let z_b: Vec<Json> = by_base
         .iter()
-        .filter(|b| b.kind != "const")
+        .filter(|b| !matches!(b.kind, "const" | "zero"))
         .map(|b| obj(vec![("block", s(&b.name)), ("to", s(if b.kind == "direct" { "mosaic" } else { &b.owner }))]))
         .collect();
     let ext_claims: Vec<Json> = c.claims.iter().map(|cl| obj(vec![("owner", s(&cl.owner)), ("role", s(&cl.role)), ("width", num(cl.columns.len()))])).collect();
@@ -379,7 +380,7 @@ pub(crate) fn instance(l: usize, w_pc: usize) -> Result<(Instance, RawCircuit), 
         ("w_hi", num(h)),
         ("z_bits", num(Z_BITS)),
         ("last_used_column", num(last_used_column(&blocks))),
-        ("public_blocks", Json::Arr(by_base.iter().filter(|b| b.kind == "public").map(|b| s(&b.name)).collect())),
+        ("public_blocks", Json::Arr(by_base.iter().filter(|b| matches!(b.kind, "public" | "zero")).map(|b| s(&b.name)).collect())),
         ("blocks", Json::Arr(mb)),
         ("spartan_z_b", Json::Arr(z_b)),
         ("mosaic_direct_blocks", Json::Arr(by_base.iter().filter(|b| b.kind == "direct").map(|b| s(&b.name)).collect())),

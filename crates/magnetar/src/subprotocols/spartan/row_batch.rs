@@ -405,6 +405,33 @@ mod tests {
     }
 
     #[test]
+    fn spartan_rejects_nonzero_public_trap_state() {
+        let guest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures/jolt-guests/fibonacci");
+        let parts = guest_parts::<FlockSlim>(&guest, None).unwrap();
+        let c = &parts.circuits.cpu;
+        let honest = parts.cpu.planes();
+        let mut buf = honest.buf();
+        let mut data = Vec::with_capacity(honest.z_cols * honest.words);
+        for w in 0..honest.words {
+            data.extend_from_slice(honest.chunk_into(w, &mut buf));
+        }
+        let base = Planes::dense(honest.z_cols, honest.words, data);
+        let zero_blocks: Vec<_> = c.blocks.iter().filter(|b| b.kind == BlockKind::Zero).collect();
+        assert_eq!(zero_blocks.len(), 4);
+        for b in zero_blocks {
+            assert!(b.poly.is_none());
+            let mut changed = base.clone();
+            *changed.dense_word_mut(b.base, 0) ^= 1;
+            let mut p = jt::prover(b"public-trap-state");
+            if prove(&mut p, c, &changed, parts.params.n).is_ok() {
+                let mut v = jt::verifier(b"public-trap-state", p.narg());
+                assert!(verify(&mut v, c, parts.params.n).is_err(), "{}", b.name);
+            }
+        }
+    }
+
+    #[test]
     fn both_actual_c_matrices_are_bound() {
         let guest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../tests/fixtures/jolt-guests/fibonacci");

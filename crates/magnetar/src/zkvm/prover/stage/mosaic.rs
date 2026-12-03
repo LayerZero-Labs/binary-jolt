@@ -237,7 +237,7 @@ mod tests {
             c.value = bit_mle(&p.slots_w.words, &lift(&c, g));
             c
         };
-        let claims = vec![gclaim(Component::Rest0, &mut r), gclaim(Component::Pc, &mut r), gclaim(Component::Halt, &mut r)];
+        let claims = vec![gclaim(Component::Rest0, &mut r), gclaim(Component::Pc, &mut r), gclaim(Component::Rest3, &mut r)];
         let mut pool = Pool::default();
         pool.push(tag::SPARTAN, Claims { claims, ..Claims::default() });
         if let Some(words) = &p.slots_w.trusted {
