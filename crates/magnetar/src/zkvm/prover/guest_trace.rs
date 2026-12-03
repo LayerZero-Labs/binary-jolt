@@ -95,8 +95,9 @@ struct TraceEnd {
     steps: usize,
 }
 
-/// Whether the recorder has started recording the guest's run (its emulator set up), and whether it has stopped (no
-/// chunk will be linked any more): at the run's end, or at a failure, before the run's first instruction too.
+/// Whether the recorder has started recording the guest's run (recorded its first instruction), and whether it has
+/// stopped (no chunk will be linked any more): at the run's end, or at a failure, before the run's first instruction
+/// too.
 #[derive(Default)]
 struct Recording {
     started: bool,
@@ -159,8 +160,10 @@ impl GuestTrace {
 
     /// Records the guest's run while `read` runs over a reader of the trace on the calling thread. The tracer runs on
     /// a thread of its own, with the stack of a prover worker, and makes no rayon call; `parts.trace` is its
-    /// measurement scope, at the calling thread's depth. `read` starts once the tracer has set up its emulator, so that
-    /// a refusal before the run's first instruction (an input too long, for instance) is as prompt as the tracer's
+    /// measurement scope, at the calling thread's depth. The guest's prints take the stdout lock on that thread, so a
+    /// caller holding it waits for the tracer forever: the prover's callers on its pool trace on their own thread
+    /// instead (`assemble::Pass`). `read` starts once the tracer has recorded the run's first instruction, so that a
+    /// refusal before or at it (an input too long, a fault of the entry instruction) is as prompt as the tracer's
     /// alone: `read` does not run then. The reader sees the instructions as [`Self::generate`]'s trace holds them,
     /// waiting for each chunk until the tracer has filled it. The tracer's result comes first, as if it had run first:
     /// its error, or a panic outside its guest-fault boundary, is returned or resumed whatever `read` did; `read`'s
@@ -175,6 +178,9 @@ impl GuestTrace {
     ) -> Result<R, String> {
         let depth = crate::runtime::measure::depth();
         let trace = || {
+            // First, before anything that can panic: however the tracer ends, the trace is then stopped, so that the
+            // calling thread, waiting for the run's first instruction, joins the tracer and resumes its panic.
+            let _stopped = StoppedOnDrop(self);
             crate::runtime::measure::with_depth(depth, || {
                 let m = crate::runtime::measure::scope("parts.trace", None);
                 let traced = self.record(record, fixture, table, max_steps);
@@ -193,7 +199,7 @@ impl GuestTrace {
                     let read = first_pass();
                     (tracer.join(), Some(read))
                 }
-                // The tracer stopped before the run's first instruction; or no thread: record, then read, on this one.
+                // The tracer stopped before recording an instruction; or no thread: record, then read, on this one.
                 // Either way the first pass runs only after a whole run.
                 tracer => {
                     let traced = match tracer {
@@ -247,7 +253,7 @@ impl GuestTrace {
         max_steps: usize,
     ) -> Result<(), String> {
         // First: however the run ends, before its first instruction too, dropping the recorder marks the trace stopped.
-        let mut trace = Recorder::new(self);
+        let mut trace = Recorder::new(self, max_steps);
         let config = MemoryConfig::from(&record.config);
         let elf = record
             .elf
@@ -263,7 +269,6 @@ impl GuestTrace {
             &config,
             tape,
         );
-        trace.start();
         let mut rows = Vec::new();
         let mut effects = Effects::default();
         // Only a direct row's operands and writeback are read; the others keep the last ones.
@@ -373,9 +378,15 @@ impl GuestTrace {
         self.recording.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Waits until the recorder has started recording the run or has stopped: whether it started. A recorder that
-    /// stopped before starting failed (its emulator refused the guest, an input too long for instance), and the run
-    /// has no instruction to read.
+    /// Marks the recorder stopped and wakes the readers waiting for it.
+    fn stop(&self) {
+        self.recording().stopped = true;
+        self.linked.notify_all();
+    }
+
+    /// Waits until the recorder has recorded the run's first instruction or has stopped: whether it recorded one. A
+    /// recorder that stopped before failed (the emulator refused the guest, an input too long for instance, or its
+    /// first instruction faulted), or the run has no instruction.
     fn started(&self) -> bool {
         let mut recording = self.recording();
         while !recording.started && !recording.stopped {
@@ -434,12 +445,13 @@ struct Recorder<'t> {
     /// The instructions the open chunk holds when full, and the advice, register writes and stores reserved for it.
     size: usize,
     sides: [usize; 3],
-    /// The instructions recorded.
+    /// The instructions recorded, and the most the run may record (its cycle bound).
     steps: usize,
+    max_steps: usize,
 }
 
 impl<'t> Recorder<'t> {
-    fn new(trace: &'t GuestTrace) -> Self {
+    fn new(trace: &'t GuestTrace, max_steps: usize) -> Self {
         Self {
             trace,
             last: &trace.head,
@@ -447,10 +459,11 @@ impl<'t> Recorder<'t> {
             size: trace.first_chunk,
             sides: [0; 3],
             steps: 0,
+            max_steps,
         }
     }
 
-    /// The emulator is set up: readers waiting for the run to start ([`GuestTrace::started`]) go on.
+    /// The run's first instruction is recorded: readers waiting for the run to start ([`GuestTrace::started`]) go on.
     fn start(&mut self) {
         self.trace.recording().started = true;
         self.trace.linked.notify_all();
@@ -492,20 +505,23 @@ impl<'t> Recorder<'t> {
         chunk.writes.extend_from_slice(&effects.writes);
         chunk.stores.extend_from_slice(&effects.stores);
         self.steps += 1;
-        if chunk.steps.len() == self.size {
+        if self.steps == 1 {
+            self.start();
+        }
+        if self.open.steps.len() == self.size {
             self.link();
         }
         Ok(())
     }
 
-    /// Allocates the open chunk at its first instruction: its instructions, and its advice, register writes and stores
-    /// at the sizes the chunk before suggests (a growing vector would copy its contents) when the allocator grants them,
-    /// else they grow.
+    /// Allocates the open chunk at its first instruction when the allocator grants it, else its vectors grow as it
+    /// fills (a growing vector copies its contents): its instructions, as many as it holds or as the run may still
+    /// record if fewer, and its advice, register writes and stores at the sizes the chunk before suggests.
     fn reserve(&mut self) {
         let [advice, writes, stores] = self.sides;
+        let steps = self.size.min(self.max_steps.saturating_sub(self.steps));
         let chunk = &mut self.open;
-        chunk.steps.reserve_exact(self.size);
-        // Predictions: on failure the vector grows as the chunk fills.
+        let _ = chunk.steps.try_reserve_exact(steps);
         let _ = chunk.advice.try_reserve_exact(advice);
         let _ = chunk.writes.try_reserve_exact(writes);
         let _ = chunk.stores.try_reserve_exact(stores);
@@ -546,8 +562,17 @@ impl<'t> Recorder<'t> {
 
 impl Drop for Recorder<'_> {
     fn drop(&mut self) {
-        self.trace.recording().stopped = true;
-        self.trace.linked.notify_all();
+        self.trace.stop();
+    }
+}
+
+/// Marks a [`GuestTrace`] stopped when dropped: the tracer thread's first value, so that the trace stops also when
+/// that thread ends before its recorder exists.
+struct StoppedOnDrop<'t>(&'t GuestTrace);
+
+impl Drop for StoppedOnDrop<'_> {
+    fn drop(&mut self) {
+        self.0.stop();
     }
 }
 
@@ -770,7 +795,7 @@ mod tests {
     fn recorded((first, max): (usize, usize), tape: Vec<u8>) -> GuestTrace {
         let (fixed, effects) = steps();
         let trace = GuestTrace::in_chunks(first, max);
-        let mut recorder = Recorder::new(&trace);
+        let mut recorder = Recorder::new(&trace, usize::MAX);
         for (&(pc, next, reads, write, appended), e) in fixed.iter().zip(&effects) {
             recorder
                 .record(pc, next, reads, write, appended, e)
@@ -828,7 +853,7 @@ mod tests {
         let trace = GuestTrace::in_chunks(3, 3);
         std::thread::scope(|scope| {
             scope.spawn(|| {
-                let mut recorder = Recorder::new(&trace);
+                let mut recorder = Recorder::new(&trace, usize::MAX);
                 for i in 0..n {
                     let (pc, next, reads, write, _) = fixed[i % 3];
                     recorder
@@ -863,7 +888,7 @@ mod tests {
 
         // Stopped after 5 steps (a tracer error): 3 in a linked chunk, 2 never linked.
         let failed = GuestTrace::in_chunks(3, 3);
-        let mut recorder = Recorder::new(&failed);
+        let mut recorder = Recorder::new(&failed, usize::MAX);
         for i in 0..5 {
             let (pc, next, reads, write, _) = fixed[i % 3];
             recorder
@@ -881,7 +906,7 @@ mod tests {
         );
         // An append in a run that stopped before its end: the tape's bytes are unknown.
         let failed = GuestTrace::in_chunks(1, 1);
-        let mut recorder = Recorder::new(&failed);
+        let mut recorder = Recorder::new(&failed, usize::MAX);
         for (&(pc, next, reads, write, appended), e) in fixed.iter().zip(&effects) {
             recorder
                 .record(pc, next, reads, write, appended, e)
@@ -1214,11 +1239,39 @@ mod tests {
         assert_eq!(payload.downcast_ref::<&str>(), Some(&"the first pass"));
     }
 
-    /// A tracer that refuses the guest before its first instruction (no ELF to trace, an input longer than the
-    /// program's largest) stops the trace without starting it: the first pass does not run (no setup of its run's
-    /// memory), and the tracer's error is returned as promptly as when it runs alone.
+    /// `elf` with the word at its entry point replaced by one that decodes to no instruction.
+    fn faulting_at_entry(elf: &[u8]) -> Vec<u8> {
+        let at = |o: usize, n: usize| {
+            elf[o..o + n]
+                .iter()
+                .rev()
+                .fold(0u64, |v, &b| v << 8 | u64::from(b))
+        };
+        let entry = at(0x18, 8);
+        let (headers, size, count) = (
+            at(0x20, 8) as usize,
+            at(0x36, 2) as usize,
+            at(0x38, 2) as usize,
+        );
+        let offset = (0..count)
+            .map(|i| headers + i * size)
+            .find_map(|h| {
+                let (offset, vaddr, bytes) = (at(h + 8, 8), at(h + 16, 8), at(h + 32, 8));
+                (at(h, 4) == 1 && (vaddr..vaddr + bytes).contains(&entry))
+                    .then(|| (offset + entry - vaddr) as usize)
+            })
+            .expect("the entry point in a loaded segment");
+        let mut faulting = elf.to_vec();
+        faulting[offset..offset + 4].fill(0xff);
+        faulting
+    }
+
+    /// A tracer that refuses the guest before or at its first instruction (no ELF to trace, an input longer than the
+    /// program's largest, a cycle bound of 0, an entry instruction that does not decode) stops the trace without
+    /// starting it: the first pass does not run (no setup of its run's memory), and the tracer's error is returned as
+    /// promptly as when it runs alone.
     #[test]
-    fn a_tracer_refusing_before_the_first_instruction_starts_no_first_pass() {
+    fn a_tracer_refusing_at_the_first_instruction_starts_no_first_pass() {
         let (record, table, fixture) = guest("fibonacci");
         let mut no_elf = record.clone();
         no_elf.elf = None;
@@ -1226,18 +1279,46 @@ mod tests {
             input: vec![0; record.config.max_input_size as usize + 1],
             ..fixture.clone()
         };
-        for (record, fixture) in [(&no_elf, &fixture), (&record, &long_input)] {
-            let alone = GuestTrace::generate(record, fixture, &table, 1 << 24).map(|_| ());
+        let mut faulting = record.clone();
+        faulting.elf = Some(super::super::params::ElfBytes::new(faulting_at_entry(
+            record.elf.as_ref().unwrap().bytes(),
+        )));
+        for (record, fixture, max_steps) in [
+            (&no_elf, &fixture, 1 << 24),
+            (&record, &long_input, 1 << 24),
+            (&record, &fixture, 0),
+            (&faulting, &fixture, 1 << 24),
+        ] {
+            let alone = GuestTrace::generate(record, fixture, &table, max_steps).map(|_| ());
             assert!(alone.is_err(), "the tracer refuses the guest");
             let read = std::sync::atomic::AtomicBool::new(false);
             let beside = GuestTrace::empty();
-            let refused = beside.record_beside(record, fixture, &table, 1 << 24, |_| {
+            let refused = beside.record_beside(record, fixture, &table, max_steps, |_| {
                 read.store(true, std::sync::atomic::Ordering::Relaxed)
             });
             assert_eq!(refused, alone);
-            assert!(!read.into_inner(), "no first pass");
+            assert!(!read.into_inner(), "no first pass: {alone:?}");
             assert!(!beside.started(), "stopped before the run");
         }
+    }
+
+    /// The last chunk of a run at its cycle bound reserves only the instructions the run may still record: here 1 of
+    /// the 8 the chunk holds.
+    #[test]
+    fn the_last_chunk_reserves_at_most_the_instructions_left() {
+        let (fixed, effects) = steps();
+        let trace = GuestTrace::in_chunks(4, 16);
+        let mut recorder = Recorder::new(&trace, 5);
+        for i in 0..5 {
+            let (pc, next, reads, write, _) = fixed[i % 3];
+            recorder
+                .record(pc, next, reads, write, 0, &effects[i % 3])
+                .unwrap();
+            if i == 0 {
+                assert_eq!(recorder.open.steps.capacity(), 4, "the first chunk");
+            }
+        }
+        assert_eq!(recorder.open.steps.capacity(), 1, "the instructions left");
     }
 
     /// A full chunk is linked at once and the next is allocated at its first instruction: a run that ends on a full
@@ -1255,7 +1336,7 @@ mod tests {
         };
         for n in [2, 3] {
             let trace = GuestTrace::in_chunks(2, 4);
-            let mut recorder = Recorder::new(&trace);
+            let mut recorder = Recorder::new(&trace, usize::MAX);
             let capacities = |chunk: &Chunk| {
                 [
                     chunk.steps.capacity(),
