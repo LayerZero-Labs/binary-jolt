@@ -228,18 +228,19 @@ impl RowJ {
         })
     }
 
-    /// The Jolt W vector at w_pc (J9.1's order, each field low bit first), zero-padded to 256 bits.
+    /// The Jolt W vector at w_pc (J9.1's order, each field low bit first), zero-padded to 256 bits. A field's bits
+    /// past its width are left out.
     pub fn w_bits(&self, w_pc: u32) -> [u64; 4] {
         debug_assert!(self.fits(w_pc), "a W field exceeds its width");
         let mut out = [0u64; 4];
         let mut off = 0u32;
         for &(f, _, w) in W_FIELDS_J.iter() {
-            let (v, w) = (self.get(f), field_width(w, w_pc));
-            for k in 0..w {
-                if (v >> k) & 1 == 1 {
-                    let i = off + k;
-                    out[(i / 64) as usize] |= 1 << (i % 64);
-                }
+            let w = field_width(w, w_pc);
+            let v = if w >= 64 { self.get(f) } else { self.get(f) & ((1u64 << w) - 1) };
+            let (i, s) = ((off / 64) as usize, off % 64);
+            out[i] |= v << s;
+            if s != 0 && s + w > 64 {
+                out[i + 1] |= v >> (64 - s);
             }
             off += w;
         }
@@ -248,27 +249,25 @@ impl RowJ {
     }
 }
 
-/// Bits [lo, lo + width) of a 256-bit vector, width <= 128.
+/// Bits [lo, lo + width) of a 256-bit vector, width <= 128 (bits past 256 read zero).
 fn slice_bits(v: &[u64; 4], lo: u32, width: u32) -> u128 {
-    let mut out = 0u128;
-    for k in 0..width {
-        let i = lo + k;
-        if i < 256 && (v[(i / 64) as usize] >> (i % 64)) & 1 == 1 {
-            out |= 1u128 << k;
-        }
+    let word = |i: u32| v.get(i as usize).map_or(0, |&x| x as u128);
+    let (i, s) = (lo / 64, lo % 64);
+    let bits = if s == 0 { word(i) | word(i + 1) << 64 } else { word(i) >> s | word(i + 1) << (64 - s) | word(i + 2) << (128 - s) };
+    if width >= 128 {
+        bits
+    } else {
+        bits & ((1u128 << width) - 1)
     }
-    out
 }
 
 /// The column group `g` of a row at w_pc, column f at bit f (J9.1, J9.3): rom0 = W bits 0..128; rom1 = W bits
 /// 128..W − 16 (2·w_pc − 2 columns) zero-padded to 64; rom3 = `mop`; q_kind (8), q_ld (8), q_st (4).
 pub fn group_bits(row: &RowJ, g: crate::zkvm::prover::types::ProgGroup, w_pc: u32) -> u128 {
     use crate::zkvm::prover::types::ProgGroup::*;
-    let w = row.w_bits(w_pc);
-    let width = w_width(w_pc);
     match g {
-        Rom0 => slice_bits(&w, 0, ROM0_BITS),
-        Rom1 => slice_bits(&w, ROM0_BITS, width - MOP_BITS - ROM0_BITS),
+        Rom0 => slice_bits(&row.w_bits(w_pc), 0, ROM0_BITS),
+        Rom1 => slice_bits(&row.w_bits(w_pc), ROM0_BITS, w_width(w_pc) - MOP_BITS - ROM0_BITS),
         Rom3 => row.mop as u128,
         QKind => row.q_kind as u128,
         QLd => row.q_ld as u128,
