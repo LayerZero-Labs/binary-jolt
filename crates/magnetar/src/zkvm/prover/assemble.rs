@@ -166,20 +166,23 @@ fn parts_of<B: Pcs>(
     let regions = |panic| super::ram::masks::Masks::new(&largest_window, panic);
     // Measurement scopes (`crate::runtime::measure`; nothing when off): the witness's phases, by time and memory.
     let m = crate::runtime::measure::scope("parts.honest_run", None);
-    let traced = crate::runtime::measure::scope("parts.trace", None);
-    let trace =
-        super::guest_trace::GuestTrace::generate(record, fixture, &table, 1usize << key.n_max)?;
-    traced.end(None);
+    let max_steps = 1usize << key.n_max;
+    let trace = super::guest_trace::GuestTrace::empty();
     let (facts, run, replay) = if stored {
+        let traced = crate::runtime::measure::scope("parts.trace", None);
+        trace.record(record, fixture, &table, max_steps)?;
+        traced.end(None);
         let (facts, run) =
             super::honest::collect_run(&setup, &table, regions, fixture, Some(&mut trace.reader()))
                 .map_err(s("honest run"))?;
         (with_l(facts), Some(run), None)
     } else {
-        // The first pass: the facts and the checkpoints.
-        let (facts, replay) =
-            run_checkpointed(&setup, &table, regions, fixture, Some(trace.reader()))
-                .map_err(s("honest run"))?;
+        // The first pass, beside the tracer: the facts and the checkpoints.
+        let (facts, replay) = trace
+            .record_beside(record, fixture, &table, max_steps, |reader| {
+                run_checkpointed(&setup, &table, regions, fixture, Some(reader))
+            })?
+            .map_err(s("honest run"))?;
         (with_l(facts), None, Some(replay))
     };
     m.end(None);
