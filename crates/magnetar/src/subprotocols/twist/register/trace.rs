@@ -1,6 +1,6 @@
 //! The register trace in compact form, and walks over it that keep every register's folds current.
 
-use super::{CELLS, LOG_CELLS};
+use super::CELLS;
 use crate::protocol::K;
 use crate::subprotocols::twist::sparse::MultiFold;
 use rayon::prelude::*;
@@ -30,6 +30,21 @@ impl CellSet {
     #[inline(always)]
     pub fn len(self) -> usize {
         self.0.count_ones() as usize
+    }
+
+    #[inline(always)]
+    pub fn union(self, o: CellSet) -> CellSet {
+        CellSet(self.0 | o.0)
+    }
+
+    #[inline(always)]
+    pub fn intersection(self, o: CellSet) -> CellSet {
+        CellSet(self.0 & o.0)
+    }
+
+    #[inline(always)]
+    pub fn complement(self) -> CellSet {
+        CellSet(!self.0)
     }
 
     /// Remove and return the lowest cell.
@@ -68,62 +83,61 @@ impl RegisterColumns<'_> {
     }
 }
 
-/// The register trace, compact: per cycle the packed port addresses (ra1, ra2, wa; 7 bits each) and
-/// the increment written at wa, plus the register file before every 2^SNAP_BITS-th cycle. Every cell
-/// starts at 0 and Val(k, t) = sum_{t' < t, wa(t') = k} Inc(t'), so the words before any cycle follow
-/// by replaying the increments from the snapshot below it.
-pub(super) struct Trace {
-    addr: Vec<u32>,
-    pub inc: Vec<u64>,
+/// The register trace, read in place from the guest trace's columns: per cycle the ports (ra1, ra2, wa; 8-bit fields
+/// of one u32, each checked below 128) and the increment written at wa, plus the register file before every
+/// 2^SNAP_BITS-th cycle. Every cell starts at 0 and Val(k, t) = sum_{t' < t, wa(t') = k} Inc(t'), so the words before
+/// any cycle follow by replaying the increments from the snapshot below it.
+pub(super) struct Trace<'a> {
+    ports: &'a [u32],
+    pub inc: &'a [u64],
     snaps: Vec<[u64; CELLS]>,
     /// Padding-aware: every cycle from `tail` on has the last cycle's ports and a zero increment
     /// (a halted trace's padding; a data check). `len()` without such a run, or with the padding-aware
     /// passes off (`witness::dense_passes`).
     pub tail: usize,
+    /// The cells no cycle writes a nonzero increment to: their value is 0 at every cycle (M0 = 0), so every
+    /// product of one of their values is zero and the cycle rounds leave them out (x0 at least).
+    pub zero: CellSet,
 }
 
-impl Trace {
-    /// The trace, or None when some port address is not below 128 (checked in the same pass over
-    /// the trace columns). The columns have equal lengths (the caller checked).
-    pub fn of(columns: RegisterColumns<'_>) -> Option<Self> {
-        // One pass over the ports and increments: the compact columns and each snapshot chunk's
-        // write delta.
+impl<'a> Trace<'a> {
+    /// The trace, or None when some port address is not below 128 (checked in the same pass that sums each
+    /// snapshot chunk's writes). The columns have equal lengths (the caller checked).
+    pub fn of(columns: RegisterColumns<'a>) -> Option<Self> {
         let (t, snap) = (columns.len(), 1usize << SNAP_BITS);
-        let (mut addr, mut inc): (Vec<u32>, Vec<u64>) = (Vec::with_capacity(t), crate::runtime::pool::storage(t));
-        // Per chunk: its write delta, and its last run of equal packed ports with zero increments
-        // (start within the chunk, ports; NO_RUN when the last cycle writes).
+        // Per chunk: its write delta, the cells it writes nonzero increments to, and its last run of equal ports
+        // with zero increments (start within the chunk, ports; NO_RUN when the last cycle writes).
         const NO_RUN: u32 = u32::MAX;
-        type ChunkSummary = Option<([u64; CELLS], (usize, u32))>;
-        let chunks: Vec<ChunkSummary> = addr.spare_capacity_mut()[..t]
-            .par_chunks_mut(snap)
-            .zip(inc.spare_capacity_mut()[..t].par_chunks_mut(snap))
-            .zip(columns.ports.par_chunks(snap).zip(columns.inc_reg.par_chunks(snap)))
-            .map(|((a, i), (p, x))| {
+        type ChunkSummary = Option<([u64; CELLS], CellSet, (usize, u32))>;
+        let chunks: Vec<ChunkSummary> = columns
+            .ports
+            .par_chunks(snap)
+            .zip(columns.inc_reg.par_chunks(snap))
+            .map(|(p, x)| {
                 let mut d = [0u64; CELLS];
+                let mut written = CellSet::default();
                 let mut ports = 0u32;
                 let (mut start, mut key) = (0, NO_RUN);
-                for (k, ((a, i), (&p, &x))) in a.iter_mut().zip(i.iter_mut()).zip(p.iter().zip(x)).enumerate() {
+                for (k, (&p, &x)) in p.iter().zip(x).enumerate() {
                     let (ra1, ra2, wa) = (p & 0xff, (p >> 8) & 0xff, p >> 16);
                     ports |= ra1 | ra2 | wa;
-                    let packed = ra1 | ra2 << LOG_CELLS | wa << (2 * LOG_CELLS);
-                    a.write(packed);
-                    i.write(x);
                     d[wa as usize % CELLS] ^= x;
                     if x != 0 {
+                        written.insert(wa as usize % CELLS);
                         (start, key) = (k + 1, NO_RUN);
-                    } else if packed != key {
-                        (start, key) = (k, packed);
+                    } else if p != key {
+                        (start, key) = (k, p);
                     }
                 }
-                ((ports as usize) < CELLS).then_some((d, (start, key)))
+                ((ports as usize) < CELLS).then_some((d, written, (start, key)))
             })
             .collect();
-        let chunks: Vec<([u64; CELLS], (usize, u32))> = chunks.into_iter().collect::<Option<_>>()?;
+        let chunks: Vec<([u64; CELLS], CellSet, (usize, u32))> = chunks.into_iter().collect::<Option<_>>()?;
         // The tail: from the last chunk back, the chunks wholly in the last run, then where it
         // starts in the chunk before them.
         let mut tail = t;
-        if let Some(&(_, (_, last))) = chunks.last().filter(|_| !crate::zkvm::witness::dense_passes()) {
-            for (c, &(_, (start, key))) in chunks.iter().enumerate().rev() {
+        if let Some(&(_, _, (_, last))) = chunks.last().filter(|_| !crate::zkvm::witness::dense_passes()) {
+            for (c, &(_, _, (start, key))) in chunks.iter().enumerate().rev() {
                 if key != last || last == NO_RUN {
                     break;
                 }
@@ -133,20 +147,17 @@ impl Trace {
                 }
             }
         }
-        // SAFETY: the chunks partition the first t slots and every slot was written.
-        unsafe {
-            addr.set_len(t);
-            inc.set_len(t);
-        }
         let mut snaps = Vec::with_capacity(chunks.len());
         let mut s = [0u64; CELLS];
-        for (d, _) in &chunks {
+        let mut written = CellSet::default();
+        for (d, w, _) in &chunks {
             snaps.push(s);
             for k in 0..CELLS {
                 s[k] ^= d[k];
             }
+            written = written.union(*w);
         }
-        Some(Trace { addr, inc, snaps, tail })
+        Some(Trace { ports: columns.ports, inc: columns.inc_reg, snaps, tail, zero: written.complement() })
     }
 
     pub fn len(&self) -> usize {
@@ -156,13 +167,13 @@ impl Trace {
     /// (ra1, ra2, wa) of cycle u.
     #[inline(always)]
     pub fn ports(&self, u: usize) -> [usize; PORTS] {
-        let a = self.addr[u] as usize;
-        [a & (CELLS - 1), (a >> LOG_CELLS) & (CELLS - 1), a >> (2 * LOG_CELLS)]
+        let a = self.ports[u] as usize;
+        [a & 0xff, (a >> 8) & 0xff, a >> 16]
     }
 
     #[inline(always)]
     pub fn wa(&self, u: usize) -> usize {
-        (self.addr[u] >> (2 * LOG_CELLS)) as usize
+        (self.ports[u] >> 16) as usize
     }
 
     /// The register file before cycle u.

@@ -193,7 +193,7 @@ fn rounds_from_trace<P: ProverTr + ?Sized>(
         ($($n:literal),*) => {
             match comb.len() {
                 $($n => {
-                    let rows = Rows::<$n, $n> { trace, comb: comb.try_into().unwrap(), mf };
+                    let rows = Rows::<$n, $n>::new(trace, comb.try_into().unwrap(), mf, virt);
                     cycle_rounds_from(tr, &rows, virt, lay.stride(), lay, cycle, scale, extras, Some(first), Some(claims), grind_bits(CYCLE_LOSS))
                 })*
                 _ => unreachable!("Plan admits two shapes"),
@@ -339,7 +339,7 @@ fn prove_file<P: ProverTr + ?Sized>(tr: &mut P, bits: Bits, columns: RegisterCol
                 }
             }
             any.then(|| {
-                let (x, sums) = extra_with_sums(&WordFold::new(&wsum), &trace.inc, plan.cycle[j], trace.tail);
+                let (x, sums) = extra_with_sums(&WordFold::new(&wsum), trace.inc, plan.cycle[j], trace.tail);
                 ((j, x), sums)
             })
         })
@@ -351,7 +351,7 @@ fn prove_file<P: ProverTr + ?Sized>(tr: &mut P, bits: Bits, columns: RegisterCol
     for (&(_, j, _, _), (&gi, &v)) in plan.claims.iter().zip(g.iter().zip(&plan.values)) {
         claims[j] += gi * v;
     }
-    let (r_t, m) = rounds_from_trace(tr, &trace, &comb, &mf, &lay, &plan.cycle, &scale, extras, first, claims, virtual_rounds(n));
+    let (r_t, m) = rounds_from_trace(tr, &trace, &comb, &mf, &lay, &plan.cycle, &scale, extras, first, claims, virtual_rounds(n).min(n));
     ph.mark("cycle rounds");
 
     // Address rounds over the 128 cells.
@@ -401,7 +401,6 @@ fn prove_file<P: ProverTr + ?Sized>(tr: &mut P, bits: Bits, columns: RegisterCol
 
     // Val evaluation over every value point.
     let ve = prove_val_eval_tail(tr, &r_k, &r_t, |u| trace.wa(u), |u| trace.inc[u], &plan.value, trace.tail);
-    crate::runtime::pool::give(trace.inc);
     ph.mark("val evaluation");
     Ok(output(&bits, &plan, r_t, r_k, opened, ve))
 }

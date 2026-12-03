@@ -35,9 +35,20 @@ pub(super) fn virtual_rounds(n: usize) -> usize {
 /// the trace in order and keep every register's fold current (one fold per write), so a cell's
 /// value at a block start is read, not folded.
 pub(super) struct Rows<'a, const NT: usize, const NQ: usize> {
-    pub trace: &'a Trace,
-    pub comb: [[K; 8]; NT],
-    pub mf: &'a MultiFold,
+    trace: &'a Trace<'a>,
+    comb: [[K; 8]; NT],
+    mf: &'a MultiFold,
+    /// The level first stored (the virtual rounds' count).
+    stored: usize,
+    /// Its rows' entry counts, recorded by the last virtual round's pass (whose pairs are those rows), for the
+    /// pairs before the tail's.
+    counts: std::sync::Mutex<Vec<u32>>,
+}
+
+impl<'a, const NT: usize, const NQ: usize> Rows<'a, NT, NQ> {
+    pub fn new(trace: &'a Trace<'a>, comb: [[K; 8]; NT], mf: &'a MultiFold, stored: usize) -> Self {
+        Rows { trace, comb, mf, stored, counts: std::sync::Mutex::new(Vec::new()) }
+    }
 }
 
 pub(super) struct RowsLevel<'a, const NT: usize, const NQ: usize> {
@@ -88,11 +99,15 @@ impl<const NT: usize, const NQ: usize> RowsLevel<'_, NT, NQ> {
         let mut val: [MaybeUninit<[K; NQ]>; CELLS] = [const { MaybeUninit::uninit() }; CELLS];
         let mut first: [MaybeUninit<u64>; CELLS] = [const { MaybeUninit::uninit() }; CELLS];
         let mut touched = CellSet::default();
+        let zero_cells = tr.zero;
         for c in 0..b {
             let u = row * b + c;
             let a = tr.ports(u);
             for p in 0..PORTS {
                 let col = a[p];
+                if zero_cells.has(col) {
+                    continue;
+                }
                 if !touched.has(col) {
                     touched.insert(col);
                     first[col].write(walk.regs[col]);
@@ -136,9 +151,10 @@ impl<const NT: usize, const NQ: usize> RowsLevel<'_, NT, NQ> {
     /// (set for the halves of `in_h` that hold the cell) and its even and odd values. A cell's even
     /// value is fold(start) + its even write terms, its odd value fold(start) + the sum of the even
     /// writes' fold(inc) + its odd write terms; a cell absent from a half has ra = 0 there and the
-    /// same formula gives its constant value.
+    /// same formula gives its constant value. Cells whose value is always zero (`Trace::zero`) are left out.
+    /// Returns the number of cells visited.
     #[inline(always)]
-    fn pair_cells<A>(&self, walk: &mut Walk<NQ>, m: usize, acc: &mut A, visit: impl Fn(&mut A, &HalfRa<NT>, [CellSet; 2], usize, &[K; NQ], &[K; NQ])) {
+    fn pair_cells<A>(&self, walk: &mut Walk<NQ>, m: usize, acc: &mut A, visit: impl Fn(&mut A, &HalfRa<NT>, [CellSet; 2], usize, &[K; NQ], &[K; NQ])) -> usize {
         let (b, tr, mf) = (self.block, self.src.trace, self.src.mf);
         // Per cell and half: ra and write terms, set on first use (masks `in_h`, `wr_h`); the sum
         // of the even writes' fold(inc) (set with `wr_h[0]`); the folded word at the block start.
@@ -147,12 +163,16 @@ impl<const NT: usize, const NQ: usize> RowsLevel<'_, NT, NQ> {
         let mut finc: [MaybeUninit<[K; NQ]>; CELLS] = [const { MaybeUninit::uninit() }; CELLS];
         let mut start: [MaybeUninit<[K; NQ]>; CELLS] = [const { MaybeUninit::uninit() }; CELLS];
         let (mut touched, mut in_h, mut wr_h): (CellSet, [CellSet; 2], [CellSet; 2]) = Default::default();
+        let zero_cells = tr.zero;
         for c in 0..2 * b {
             let u = 2 * m * b + c;
             let (half, cc) = (c / b, c % b);
             let a = tr.ports(u);
             for p in 0..PORTS {
                 let col = a[p];
+                if zero_cells.has(col) {
+                    continue;
+                }
                 if !touched.has(col) {
                     touched.insert(col);
                     start[col].write(walk.folded[col]);
@@ -203,6 +223,7 @@ impl<const NT: usize, const NQ: usize> RowsLevel<'_, NT, NQ> {
                 walk.write(col, inc, &f);
             }
         }
+        let cells = touched.len();
         while let Some(col) = touched.pop() {
             // SAFETY: each read below is guarded by the mask that records its write.
             let fs = unsafe { start[col].assume_init() };
@@ -222,14 +243,15 @@ impl<const NT: usize, const NQ: usize> RowsLevel<'_, NT, NQ> {
             }
             visit(acc, &ra, in_h, col, &ve, &vo);
         }
+        cells
     }
 
-    /// Padding-aware: the halted tail's cells (its ports' distinct cells, ascending) with their
+    /// Padding-aware: the halted tail's cells (its ports' distinct cells but the zero ones, ascending) with their
     /// words, ra (comb of the cell's access mask: a row's eq weights sum to 1) and folded values.
     fn tail_cells(&self) -> Vec<(usize, u64, [K; NT], [K; NQ])> {
         let tr = self.src.trace;
         let (a, regs) = (tr.ports(tr.len() - 1), tr.regs_at(tr.tail));
-        let mut cells: Vec<usize> = a.to_vec();
+        let mut cells: Vec<usize> = a.into_iter().filter(|&c| !tr.zero.has(c)).collect();
         cells.sort_unstable();
         cells.dedup();
         cells.into_iter().map(|c| (c, regs[c], std::array::from_fn(|t| self.src.comb[t][mask_of(&a, c)]), self.src.mf.fold::<NQ>(regs[c]))).collect()
@@ -269,15 +291,16 @@ impl<const NT: usize, const NQ: usize> Level for RowsLevel<'_, NT, NQ> {
         })
     }
 
+    /// The row's cells but the zero ones.
     fn count(&self, row: usize) -> usize {
-        let b = self.block;
+        let (b, tr) = (self.block, self.src.trace);
         let mut cells = CellSet::default();
         for u in row * b..(row + 1) * b {
-            for a in self.src.trace.ports(u) {
+            for a in tr.ports(u) {
                 cells.insert(a);
             }
         }
-        cells.len()
+        cells.len() - cells.intersection(tr.zero).len()
     }
 
     fn row<W: Sink>(&self, row: usize, w: &mut W) {
@@ -290,9 +313,13 @@ impl<const NT: usize, const NQ: usize> Level for RowsLevel<'_, NT, NQ> {
         self.materialize_then(rows, stride, |_, _| ()).0
     }
 
+    /// The row counts come from the last virtual round's pass where it recorded them (the rows before the tail's).
     fn materialize_then<B: Send>(&self, rows: usize, stride: usize, after: impl Fn(usize, &Segment) -> B + Sync) -> (CycleMajor, Vec<B>) {
         let (tr, mf, b) = (self.src.trace, self.src.mf, self.block);
-        CycleMajor::build_with_then(rows, stride, |row| self.count(row), |row| Walk::<NQ>::at(tr, mf, row * b), |walk, row, w| self.row_walk(walk, row, w), after, self.tail())
+        let recorded = std::mem::take(&mut *self.src.counts.lock().unwrap());
+        let recorded = if b == 1 << self.src.stored { recorded } else { Vec::new() };
+        let count = |row: usize| recorded.get(row).map_or_else(|| self.count(row), |&c| c as usize);
+        CycleMajor::build_with_then(rows, stride, count, |row| Walk::<NQ>::at(tr, mf, row * b), |walk, row, w| self.row_walk(walk, row, w), after, self.tail())
     }
 
     /// The pair messages directly from the trace ([`Self::pair_cells`]), equal, value for value, to
@@ -569,13 +596,18 @@ impl<const NT: usize, const NQ: usize> RowsLevel<'_, NT, NQ> {
         } else if NT <= 8 {
             return self.message_impl4::<S1, 2>(terms, e);
         }
-        let parts: Vec<[[K; 3]; NT]> = tasks(tr.tail.div_ceil(2 * b), 2 * b)
+        let record = self.records_counts();
+        let parts: Vec<([[K; 3]; NT], Vec<u32>)> = tasks(tr.tail.div_ceil(2 * b), 2 * b)
             .map(|(lo, hi)| {
                 let mut walk = Walk::<NQ>::at(tr, mf, 2 * lo * b);
                 let mut g = [[zero(); 3]; NT];
+                let mut counts = Vec::with_capacity(if record { hi - lo } else { 0 });
                 for m in lo..hi {
                     let mut s = [[PairSum::default(); 3]; NT];
-                    self.pair_cells(&mut walk, m, &mut s, |s, ra, in_h, col, ve, vo| products::<NT, NQ, S1>(s, &qs, ra, in_h, col, ve, vo));
+                    let cells = self.pair_cells(&mut walk, m, &mut s, |s, ra, in_h, col, ve, vo| products::<NT, NQ, S1>(s, &qs, ra, in_h, col, ve, vo));
+                    if record {
+                        counts.push(cells as u32);
+                    }
                     for t in 0..NT {
                         let w = e[terms[t].0][m];
                         for x in 0..3 {
@@ -585,10 +617,24 @@ impl<const NT: usize, const NQ: usize> RowsLevel<'_, NT, NQ> {
                         }
                     }
                 }
-                g
+                (g, counts)
             })
             .collect();
-        sum_parts(parts)
+        self.sum_parts_recording(parts, record)
+    }
+
+    /// Whether this level's pairs are the rows of the first stored level (the last virtual round).
+    fn records_counts(&self) -> bool {
+        2 * self.block == 1 << self.src.stored
+    }
+
+    /// `sum_parts`, keeping the parts' pair counts (in pair order) for the materialization when `record`.
+    fn sum_parts_recording(&self, parts: Vec<([[K; 3]; NT], Vec<u32>)>, record: bool) -> Vec<[K; 3]> {
+        let (sums, counts): (Vec<[[K; 3]; NT]>, Vec<Vec<u32>>) = parts.into_iter().unzip();
+        if record {
+            *self.src.counts.lock().unwrap() = counts.concat();
+        }
+        sum_parts(sums)
     }
 
     /// `message_impl` with the terms in the lanes of LG ZMM registers (at most 4 LG terms): each
@@ -599,13 +645,18 @@ impl<const NT: usize, const NQ: usize> RowsLevel<'_, NT, NQ> {
         use crate::field::simd::{Mul4, Wide4};
         let (b, tr, mf) = (self.block, self.src.trace, self.src.mf);
         let qs: [usize; NT] = std::array::from_fn(|t| terms[t].2);
-        let parts: Vec<[[K; 3]; NT]> = tasks(tr.tail.div_ceil(2 * b), 2 * b)
+        let record = self.records_counts();
+        let parts: Vec<([[K; 3]; NT], Vec<u32>)> = tasks(tr.tail.div_ceil(2 * b), 2 * b)
             .map(|(lo, hi)| {
                 let mut walk = Walk::<NQ>::at(tr, mf, 2 * lo * b);
                 let mut g4 = [[Wide4::zero(); LG]; 3];
+                let mut counts = Vec::with_capacity(if record { hi - lo } else { 0 });
                 for m in lo..hi {
                     let mut s = [[Wide4::zero(); LG]; 3];
-                    self.pair_cells(&mut walk, m, &mut s, |s, ra, in_h, col, ve, vo| products4::<NT, NQ, S1, LG>(s, &qs, ra, in_h, col, ve, vo));
+                    let cells = self.pair_cells(&mut walk, m, &mut s, |s, ra, in_h, col, ve, vo| products4::<NT, NQ, S1, LG>(s, &qs, ra, in_h, col, ve, vo));
+                    if record {
+                        counts.push(cells as u32);
+                    }
                     for g in 0..LG {
                         let w = Mul4::of(lanes::<NT>(g, |t| e[terms[t].0][m]));
                         for x in 0..3 {
@@ -616,9 +667,9 @@ impl<const NT: usize, const NQ: usize> RowsLevel<'_, NT, NQ> {
                     }
                 }
                 let r = g4.map(|a| a.map(|y| y.reduced().lanes()));
-                std::array::from_fn(|t| std::array::from_fn(|x| r[x][t / 4][t % 4].get()))
+                (std::array::from_fn(|t| std::array::from_fn(|x| r[x][t / 4][t % 4].get())), counts)
             })
             .collect();
-        sum_parts(parts)
+        self.sum_parts_recording(parts, record)
     }
 }
