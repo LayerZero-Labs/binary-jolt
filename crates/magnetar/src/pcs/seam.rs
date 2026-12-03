@@ -269,7 +269,7 @@ pub fn prove_slots<'a, B: Pcs>(
         crate::runtime::measure::openings_done(Some(ch.narg().len()));
         Ok::<_, Error>(())
     };
-    if on_pool && trace_log.map_or(true, |n| workers::on_cores(Step::Open, n)) {
+    if on_pool && trace_log.is_none_or(|n| workers::on_cores(Step::Open, n)) {
         workers::install_on_cores(open)?;
     } else {
         open()?;
