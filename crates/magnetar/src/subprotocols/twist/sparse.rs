@@ -18,7 +18,7 @@ mod extras;
 mod kernels;
 mod matrix;
 
-pub(crate) use extras::{BitProduct, Products, EXTRA_CHUNK};
+pub(crate) use extras::{RamProducts, EXTRA_CHUNK};
 pub(crate) use matrix::{CycleMajor, Segment};
 #[cfg(zmm)]
 use extras::fold_extra;
@@ -184,7 +184,7 @@ pub(crate) fn cycle_rounds_with_products<P: crate::protocol::ProverTr + ?Sized, 
     lay: &Layout,
     tau: &[&[K]],
     scale: &[K],
-    prods: &mut Products,
+    prods: &mut RamProducts,
     grind: u32,
 ) -> (Vec<K>, CycleMajor) {
     run_rounds(tr, src, virtual_rounds, stride, lay, tau, scale, Vec::new(), None, None, grind, Some(prods))
@@ -203,7 +203,7 @@ fn run_rounds<P: crate::protocol::ProverTr + ?Sized, L: Source>(
     first: Option<Vec<(K, K)>>,
     mut claims: Option<Vec<K>>,
     grind: u32,
-    mut prods: Option<&mut Products>,
+    mut prods: Option<&mut RamProducts>,
 ) -> (Vec<K>, CycleMajor) {
     use jolt_algebra::Field;
     let kern = kernels(lay);
@@ -280,11 +280,7 @@ fn run_rounds<P: crate::protocol::ProverTr + ?Sized, L: Source>(
             big_q[*j][0] += x0;
             big_q[*j][1] += x1;
         }
-        if let Some(pr) = prods.as_deref() {
-            // Per-point claims (Gruen) would have to include the products: Jolt passes none.
-            assert!(claims.is_none(), "products with per-point claims");
-            pr.message(&e, &mut big_q);
-        }
+        let output = prods.as_deref().map_or([zero(); 3], |pr| pr.message(&e[2], &mut big_q[2]));
         if let (Some(inv), Some(cl)) = (&inv, &claims) {
             for j in 0..tau.len() {
                 // pi_j (a_j Q_j(0) + tau_j,i Q_j(1)) = claim_j, with a_j = 1 + tau_j,i.
@@ -292,7 +288,8 @@ fn run_rounds<P: crate::protocol::ProverTr + ?Sized, L: Source>(
             }
         }
         // s(X) = sum_j pi_j ((1 + tau_j,i) + X) Q_j(X), Q_j = c0 + c1 X + c2 X^2.
-        let mut s = [zero(); 4];
+        let [q0, q1, qi] = output;
+        let mut s = [q0, q1 + q0 + qi, qi, zero()];
         for (j, &[q0, q1, qi]) in big_q.iter().enumerate() {
             let c = [q0, q1 + q0 + qi, qi];
             let a = one() + tau[j][i];

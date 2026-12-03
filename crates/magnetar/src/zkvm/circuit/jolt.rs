@@ -808,7 +808,8 @@ fn mosaic_cpu_list(l: usize, w_pc: usize, u_present: bool) -> ClaimList {
         out.push(("RAM Twist U(rho1_o || r_k[0..d_U-3))".into(), "ram"));
         out.push(("RAM Twist U(rho2_o || r_k[0..d_U-3))".into(), "ram"));
     }
-    out.extend(["rho1_o", "rho2_o", "r_o"].iter().map(|q| (format!("RAM Twist Inc_ram({q} || r')"), "ram")));
+    out.extend(["rho1_o", "rho2_o"].iter().map(|q| (format!("RAM Twist Inc_ram({q} || r')"), "ram")));
+    out.push(("RAM Twist Inc_ram(r_o || r_t)".into(), "ram"));
     for t in ["load", "store"] {
         out.extend((0..3).map(|i| (format!("Trees A D=4 {t} offset bit {i}"), "trees_a")));
     }
@@ -827,7 +828,7 @@ fn shout_list(p_nonzero: bool) -> Vec<(&'static str, &'static str, &'static str)
         ("Spartan rom0 (stage 3)", "spartan", "rom0"),
         ("Spartan rom1 (stage 3)", "spartan", "rom1"),
         ("Spartan rom3 (stage 3)", "spartan", "rom3"),
-        ("boundary rom.halt_ok at T-1 (stage 4)", "next", "rom0"),
+        ("boundary exit kind at T-1 (stage 4)", "next", "rom0"),
         ("shift Router Q_kind (stage 5)", "routers", "q_kind"),
         ("load Router Q_ld (stage 5)", "routers", "q_ld"),
         ("store Router Q_st (stage 9)", "store", "q_st"),
@@ -849,10 +850,8 @@ pub fn claim_lists(l: usize, w_pc: usize) -> BTreeMap<String, ClaimList> {
     out.insert("mosaic_cpu_with_U".to_string(), mosaic_cpu_list(l, w_pc, true));
     let mut dl_a: ClaimList = vec![
         ("Spartan ramaddr Z_b (stage 3)".into(), "spartan"),
-        ("RAM Twist acc_ld(r_t) (stage 10)".into(), "ram"),
-        ("RAM Twist acc_st(r_t) (stage 10)".into(), "ram"),
     ];
-    dl_a.extend((0..l).map(|i| (format!("Trees A ramaddr leaf bit {i} (stage 11, sent once for both trees)"), "trees_a")));
+    dl_a.extend((0..l).map(|i| (format!("Trees A ramaddr leaf bit {i} (stage 11)"), "trees_a")));
     out.insert("dl_a".to_string(), dl_a);
     let mut dl_c: ClaimList = ["mode_guard", "ra1", "ra2", "wa", "static_cause"].iter().map(|b| (format!("Spartan {b} Z_b"), "spartan")).collect();
     for a in ["ra1", "ra2", "wa"] {

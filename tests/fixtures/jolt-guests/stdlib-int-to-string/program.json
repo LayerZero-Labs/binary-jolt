@@ -2,7 +2,7 @@
   "j4h": {
     "args": "int_to_string(81)",
     "entry": "stdlib-int-to-string",
-    "source": "jolt examples at 44a878f0"
+    "source": "jolt examples at 708e6a05"
   },
   "mem_conf": {
     "heap_size": 33554432,

@@ -251,6 +251,8 @@ pub fn tau(row: &JRow) -> Result<Vec<MRow>, String> {
         "jolt.virtual.rotri" => shift(ShiftKind::Rotr, tz(row.imm) % 64)?,
         // VirtualROTRIW: rotr32(low32, min(tz, 32)) zero-extended; u32::rotate_right takes the amount mod 32.
         "jolt.virtual.rotriw" => shift(ShiftKind::RotrwRev, tz(row.imm).min(32) % 32)?,
+        "jolt.virtual.xorrot2" => xrot(ShiftKind::Rotr, 2)?,
+        "jolt.virtual.xorrot61" => xrot(ShiftKind::Rotr, 61)?,
         "jolt.virtual.xorrot32" => xrot(ShiftKind::Rotr, 32)?,
         "jolt.virtual.xorrot24" => xrot(ShiftKind::Rotr, 24)?,
         "jolt.virtual.xorrot16" => xrot(ShiftKind::Rotr, 16)?,

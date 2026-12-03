@@ -30,7 +30,7 @@ const	src/zkvm/prover/mod.rs	SPEC_VERSION	b"magnetar/jolt/shared-row-skip4/v1"	l
 const	src/zkvm/prover/mod.rs	TEMP_START	40	encoding	J4.4 register-cell map (J3.1, J8.4): cells 0..31 guest, 32/33 reservations, 34..39 CSRs, 40.. temporaries, 48.. inline cells, 120.. strict cells
 const	src/zkvm/prover/mod.rs	W_F_MAX	29	limit	J14.1 Π2: w_f <= 29 (window <= 1 GiB)
 const	src/zkvm/prover/mod.rs	W_F_MIN	8	limit	J14.1 Π2: 8 <= w_f
-const	src/zkvm/prover/stage/definition_layers.rs	DL_A	[Segment::RamAddr,Segment::AccLd,Segment::AccSt]	label	J13.2/J13.3: DL-A/B/C stage tags and claim lists (J4k)
+const	src/zkvm/prover/stage/definition_layers.rs	DL_A	[Segment::RamAddr]	label	J13.2/J13.3: DL-A/B/C stage tags and claim lists (J4k)
 const	src/zkvm/prover/stage/definition_layers.rs	DL_B	[Segment::Xa,Segment::B]	label	J13.2/J13.3: DL-A/B/C stage tags and claim lists (J4k)
 const	src/zkvm/prover/stage/definition_layers.rs	DL_C	[Segment::Ra1,Segment::Ra2,Segment::Wa,Segment::ModeGuard,Segment::StaticCause]	label	J13.2/J13.3: DL-A/B/C stage tags and claim lists (J4k)
 const	src/zkvm/prover/stage/multiplication.rs	DL_M1	[Segment::MP,Segment::MPp,Segment::MHi,Segment::MYn]	label	J13.3: the RV64IMAC protocol's M-block claim lists (DL-M1, DL-M2), kind 1 unchanged
@@ -64,10 +64,10 @@ const	src/zkvm/prover/table/wvec.rs	USE_IMM	1<<4	encoding	J9.1: the kind-1 W fie
 const	src/zkvm/prover/table/wvec.rs	XR	1<<18	encoding	J9.1: the kind-1 W fields (flags, modes and shift kinds in J9.1's order)
 const	src/zkvm/prover/templates/atomic.rs	NAMED	[RES_W,RES_D,T0,T1,T2,T3]	encoding	J8.3: the cells the RV64A templates name (reservations, temporaries; P5J)
 const	src/zkvm/prover/templates/inlines/data.rs	CANON	(10,11,12)	encoding	J11.1: the canonical operands (rs1, rs2, rd) = (x10, x11, x12) of the template data
-const	src/zkvm/prover/templates/inlines/data.rs	JSON	include_str!("../../../../../data/jolt-inline-templates-44a878f0.json")	data	J4.4 / J11.2: the 27 inline templates at the pin, by digest
-const	src/zkvm/prover/templates/inlines/data.rs	KINDS	["rv64.add","rv64.sub","rv64.xor","rv64.or","rv64.and","rv64.andn","rv64.sltu","rv64.addw","rv64.subw","rv64.addi","rv64.xori","rv64.andi","rv64.addiw","rv64.lui","rv64.mul","rv64.mulhu","rv64.mulw","rv64.ld","rv64.sd","jolt.virtual.advice","jolt.virtual.assert_eq","jolt.virtual.assert_lte","jolt.virtual.muli","jolt.virtual.srli","jolt.virtual.srai","jolt.virtual.srliw","jolt.virtual.rotri","jolt.virtual.rotriw","jolt.virtual.xorrot32","jolt.virtual.xorrot24","jolt.virtual.xorrot16","jolt.virtual.xorrot63","jolt.virtual.xorrotw16","jolt.virtual.xorrotw12","jolt.virtual.xorrotw8","jolt.virtual.xorrotw7","jolt.virtual.xorrotw22","jolt.virtual.xorrotw19","jolt.virtual.xorrotw6","jolt.virtual.xorrotl1","jolt.virtual.rev8_w",]	label	J11.2: the row kinds of the template data
+const	src/zkvm/prover/templates/inlines/data.rs	JSON	include_str!("../../../../../data/jolt-inline-templates-708e6a05.json")	data	J4.4 / J11.2: the 27 inline templates at the pin, by digest
+const	src/zkvm/prover/templates/inlines/data.rs	KINDS	["rv64.add","rv64.sub","rv64.xor","rv64.or","rv64.and","rv64.andn","rv64.sltu","rv64.addw","rv64.subw","rv64.addi","rv64.xori","rv64.andi","rv64.addiw","rv64.lui","rv64.mul","rv64.mulhu","rv64.mulw","rv64.ld","rv64.sd","jolt.virtual.advice","jolt.virtual.assert_eq","jolt.virtual.assert_lte","jolt.virtual.muli","jolt.virtual.srli","jolt.virtual.srai","jolt.virtual.srliw","jolt.virtual.rotri","jolt.virtual.rotriw","jolt.virtual.xorrot32","jolt.virtual.xorrot24","jolt.virtual.xorrot16","jolt.virtual.xorrot2","jolt.virtual.xorrot61","jolt.virtual.xorrot63","jolt.virtual.xorrotw16","jolt.virtual.xorrotw12","jolt.virtual.xorrotw8","jolt.virtual.xorrotw7","jolt.virtual.xorrotw22","jolt.virtual.xorrotw19","jolt.virtual.xorrotw6","jolt.virtual.xorrotl1","jolt.virtual.rev8_w",]	label	J11.2: the row kinds of the template data
 const	src/zkvm/prover/templates/inlines/data.rs	KINDS_MORE	["jolt.virtual.zero_extend_word","jolt.virtual.loadw","jolt.virtual.windowmaskw","jolt.virtual.pextsigned"]	label	J11.2: the row kinds of the template data
-const	src/zkvm/prover/templates/inlines/data.rs	SHA256	"502968cd780e69ec80e2d913e8d4377758228673829a3a8f1f495ce545b4c520"	data	J4.4 / J11.2: the 27 inline templates at the pin, by digest
+const	src/zkvm/prover/templates/inlines/data.rs	SHA256	"9bfab94ce3c39d526bb9244e3416d9a07bdce0920b8bf862569acaa91eac97dd"	data	J4.4 / J11.2: the 27 inline templates at the pin, by digest
 const	src/zkvm/prover/templates/inlines/glv.rs	A1	[0xE86C_90E4_9284_EB15,0x3086_D221_A7D4_6BCD]	data	J11.6: the GLV decomposition constants of secp256k1
 const	src/zkvm/prover/templates/inlines/glv.rs	A2	[0x57C1_108D_9D44_CFD8,0x14CA_50F7_A8E2_F3F6,1]	data	J11.6: the GLV decomposition constants of secp256k1
 const	src/zkvm/prover/templates/inlines/glv.rs	B1	[0x6F54_7FA9_0ABF_E4C3,0xE443_7ED6_010E_8828]	data	J11.6: the GLV decomposition constants of secp256k1
@@ -78,7 +78,7 @@ const	src/zkvm/prover/templates/inlines/glv.rs	K_CELLS	[55,56,57,58]	encoding	J1
 const	src/zkvm/prover/templates/inlines/glv.rs	N	[0xBFD2_5E8C_D036_4141,0xBAAE_DCE6_AF48_A03B,0xFFFF_FFFF_FFFF_FFFE,0xFFFF_FFFF_FFFF_FFFF]	data	J11.6: the GLV decomposition constants of secp256k1
 const	src/zkvm/prover/templates/inlines/glv.rs	WORDS	[49,50,51,52,53,54]	encoding	J11.6: the GLV template's cells (J3.1 inline cells)
 const	src/zkvm/prover/templates/inlines/guard.rs	CELL	49	encoding	J11.5: the guard's cell (J3.1 inline cells)
-const	src/zkvm/prover/templates/inlines/rows.rs	PIN	"44a878f0748ccb176064312794d95440f525a180"	data	J4.4 / J11.2: Jolt's pin 44a878f0
+const	src/zkvm/prover/templates/inlines/rows.rs	PIN	"708e6a0519e372065b0f504e31c85fb7fe5b5bba"	data	J4.4 / J11.2: Jolt's pin 708e6a05
 const	src/zkvm/prover/templates/inlines/strict.rs	CELLS	[120,121,122,123,124,125,126]	encoding	J11.4: the strict blocks' cells 120..126 (J3.1)
 const	src/zkvm/prover/templates/inlines/strict.rs	P256_N	[0xF3B9_CAC2_FC63_2551,0xBCE6_FAAD_A717_9E84,u64::MAX,0xFFFF_FFFF_0000_0000]	data	J12.6 / J11.4: the strict blocks' moduli (secp256k1, P-256)
 const	src/zkvm/prover/templates/inlines/strict.rs	P256_P	[u64::MAX,0x0000_0000_FFFF_FFFF,0,0xFFFF_FFFF_0000_0001]	data	J12.6 / J11.4: the strict blocks' moduli (secp256k1, P-256)
@@ -97,8 +97,8 @@ const	src/zkvm/prover/templates/traps.rs	MSTATUS_READ_ONES	0x1800	encoding	J8.2:
 const	src/zkvm/prover/templates/traps.rs	MSTATUS_WRITABLE	0x88	encoding	J8.2: mstatus keeps MIE and MPIE (bits 3, 7)
 const	src/zkvm/prover/templates/traps.rs	NAMED	[MTVEC,MSCRATCH,MEPC,MCAUSE,MTVAL,MSTATUS,T0,T1,T2,T3]	encoding	J8: the cells the trap templates name (P5J)
 const	src/zkvm/prover/templates/virt.rs	OPCODE	0x5B	encoding	J12: Jolt's custom opcode 0x5B
-const	src/zkvm/prover/testkit.rs	C_HALT	0xa001	test	test kit (J4x honest part, J4.0): encoders and the kit's statement
-const	src/zkvm/prover/testkit.rs	HALT	0x0000_006f	test	test kit (J4x honest part, J4.0): encoders and the kit's statement
+const	src/zkvm/prover/testkit.rs	C_HALT	0x9002	test	test kit (J4x honest part, J4.0): encoders and the kit's statement
+const	src/zkvm/prover/testkit.rs	HALT	jolt_riscv::JOLT_SUCCESS_WORD	test	test kit (J4x honest part, J4.0): encoders and the kit's statement
 const	src/zkvm/prover/testkit.rs	MAP	[(flag::LIVE,kflag::LIVE),(flag::STRAP,kflag::STRAP),(flag::EBREAK,kflag::EBREAK),(flag::LAST,kflag::LAST),(flag::USE_IMM,kflag::USE_IMM),(flag::SUB,kflag::SUB),(flag::SGN,kflag::SGN),(flag::JUMP,kflag::JUMP),(flag::JALR,kflag::JALR),(flag::BR_EQ,kflag::BR_EQ),(flag::BR_LT,kflag::BR_LT),(flag::BR_INV,kflag::BR_INV),(flag::MEM,kflag::MEM),(flag::STORE,kflag::STORE),(flag::M1,kflag::M1),(flag::M2,kflag::M2),]	test	test kit (J4x honest part, J4.0): encoders and the kit's statement
 const	src/zkvm/prover/testkit.rs	STATEMENT	b"magnetar/jolt/testkit"	test	test kit (J4x honest part, J4.0): encoders and the kit's statement
 const	src/zkvm/prover/types.rs	DL_A	"dl_a"	label	J4 plan §2.15 interface 16: the frozen pool tags and their order (J13.2 stage order)
@@ -137,7 +137,6 @@ bound	src/zkvm/prover/trace.rs	d_u >= 3	1	limit	J14.2 S7: 3 <= d_U <= log2 s_U (
 const	src/zkvm/prover/table/compile.rs	SAME	[(flag::LIVE,kflag::LIVE),(flag::LAST,kflag::LAST),(flag::USE_IMM,kflag::USE_IMM),(flag::SUB,kflag::SUB),(flag::SGN,kflag::SGN),(flag::JUMP,kflag::JUMP),(flag::JALR,kflag::JALR),(flag::BR_EQ,kflag::BR_EQ),(flag::BR_LT,kflag::BR_LT),(flag::BR_INV,kflag::BR_INV),(flag::MEM,kflag::MEM),(flag::STORE,kflag::STORE),(flag::M1,kflag::M1),(flag::M2,kflag::M2),(flag::M3,kflag::M3),]	encoding	J9.1: RV64IMAC flags in kind 1 W positions (J4b1 guest rows)
 const	src/zkvm/prover/table/sweep.rs	SHF_ALLOC	2	encoding	J9.2 / J5.3: ELF section flags of decode_elf sweep (System V gABI)
 const	src/zkvm/prover/table/sweep.rs	SHF_EXECINSTR	4	encoding	J9.2 / J5.3: ELF section flags of decode_elf sweep (System V gABI)
-const	src/zkvm/prover/table/sweep.rs	SHT_NOBITS	8	encoding	J9.2 / J5.3: ELF section types of the admission image (System V gABI)
 const	src/zkvm/prover/table/sweep.rs	SHT_PROGBITS	1	encoding	J9.2 / J5.3: ELF section types of the admission image (System V gABI)
 const	src/zkvm/prover/table/sweep.rs	TAG_INSTRUCTION_STARTS	b"magnetar/jolt/instruction-starts"	label	J9.2: the instruction-start map digest tag (J4.2 item 2)
 const	src/zkvm/prover/table/wvec.rs	MOP_BITS	16	encoding	J9.1: the mop field (16 bits, rom3)
@@ -171,7 +170,6 @@ const	src/zkvm/prover/stage/shout.rs	STREAM_BLOCK	12	impl	J9.4 (prover memory): 
 bound	src/zkvm/prover/advice.rs	l > 63	1	impl	J7: a carrier index fits in 64 bits (the string's log length l <= 63) before the shifts
 bound	src/zkvm/prover/advice.rs	s_t < 8	1	limit	J14.1 Π4: s_T is 0 or a power of two >= 8 (one doubleword)
 bound	src/zkvm/prover/advice.rs	s_u >= 8	1	limit	J14.2 S7: d_U <= log2 s_U for s_U a power of two >= 8
-bound	src/zkvm/prover/program_slot/committed_tests.rs	1 << 20	1	test	committed_tests.rs long_program: the I-type immediate 1 (bits 20..31) of `addi x7, x0, 1` in the generated test program (a test fixture)
 bound	src/zkvm/prover/ram/mod.rs	n < 64	1	impl	J6.5: a run of window indices lies in {0,1}^n with n < 64 (a u64 index)
 bound	src/zkvm/prover/ram/twist1.rs	n <= 24	1	impl	RAM Twist kind 1's dense reference prover (tests and the definition of the bytes): L + n <= 24
 bound	src/zkvm/prover/ram/window.rs	k_h > 1u64	1	limit	J14.1 Π4: the window spans at most 2^32 doublewords (k_h <= 2^L_MAX, L <= 32)
@@ -179,9 +177,9 @@ bound	src/zkvm/prover/shout_sparse.rs	1 << 31	1	impl	J9.1: a fetch address is be
 bound	src/zkvm/prover/sites.rs	n > 0	2	test	sites.rs: the FS-site census recorder forwards only non-empty receives and challenges (a checker)
 bound	src/zkvm/prover/slots.rs	w_pc > 16	1	encoding	J9.1 O4: D.pc_hi has w_hi = 0 bits for w_pc <= 16, else 2^ceil(log2(w_pc - 16))
 bound	src/zkvm/prover/stage/shout.rs	n < 2	1	impl	J9.4: Shout's prover needs T = 2^n >= 4 cycles (n >= 2, every claim point of length n)
-const	src/zkvm/prover/program_slot/committed_tests.rs	PER_ROLE_MIXED_KAT	["be6548d5b0b772ddc0e5f75b6dee28050620d862903ec0ed794d2c122eb0a6f3","f3a2c4ad6587fabbe2c966b892f5fa2327f454a41cc52d332f3f48d79cf85b18","422707",]	test	WHIR per-role guest proof reference
-const	src/zkvm/prover/program_slot/committed_tests.rs	PER_ROLE_MIXED_PREFIX	["91d44d83a2cad844d0957b2e3a4c1afe908a47110ee0c8fc4a46fad8474e9766","58929","8877b554217ccd9d8cfc0fc073c2b77b"]	test	WHIR per-role guest proof reference
-const	src/zkvm/prover/program_slot/committed_tests.rs	PER_ROLE_TRACE_ONLY_PREFIX	["759cba517bca3d5df442fb8c41376f155e5b40bdcb2cfe236288b992d5ff09af","57bc69c57713d9d210e36fce539d49b6082857f137bd9fc543e03e38aff6b801","57249","8c7235f63cab09bf247ee35853e9b23f",]	test	WHIR per-role guest proof reference
+const	src/zkvm/prover/program_slot/committed_tests.rs	PER_ROLE_MIXED_KAT	["a29393ed3cc3a4b6840da4d7fdf54e90deb02ad086d2c65383254ee5f00396ea","12322e874a35becb1ce98483d22b6f65c3df52f4af60b2f22037da6556e2fb79","421251",]	test	WHIR per-role guest proof reference
+const	src/zkvm/prover/program_slot/committed_tests.rs	PER_ROLE_MIXED_PREFIX	["ddd7100395c5e55a594e123b2e75c03e1b845f78c6edac26d790006127238107","58720","3ec6867bb629c7fa90f39f35eca2ed8a"]	test	WHIR per-role guest proof reference
+const	src/zkvm/prover/program_slot/committed_tests.rs	PER_ROLE_TRACE_ONLY_PREFIX	["1146a2ca004a65284c56328c41cdb92a037b1e95c4872e8a0b87cad626c661b4","68bd121401b88fc9817e0b1f78777e9be4bd24f38db1ae5d429b9b070c214ebd","57040","6ab9e9c24adb921519fa471117dffe88",]	test	WHIR per-role guest proof reference
 const	src/zkvm/prover/advice/forgery_tests.rs	N	4	test	J7.5 and J10.4 advice forgery harness
 const	src/zkvm/prover/advice/forgery_tests.rs	L	17	test	J7.5 and J10.4 advice forgery harness
 const	src/zkvm/prover/advice/forgery_tests.rs	HARNESS_LOG_MIN	19	test	J7.5 and J10.4 advice forgery harness

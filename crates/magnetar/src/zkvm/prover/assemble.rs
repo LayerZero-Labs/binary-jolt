@@ -194,7 +194,7 @@ fn parts_of<B: Pcs>(
     let layout = &record.layout;
     let text = (record.image.text_start, record.image.text_end);
     let (setup, largest_window) = Setup::of(record, &table, key.n_max).map_err(s("L bounds"))?;
-    let regions = |panic| super::ram::masks::Masks::new(&largest_window, panic);
+    let regions = |_| super::ram::masks::Masks::new(&largest_window);
     // Measurement scopes (`crate::runtime::measure`; nothing when off): the witness's phases, by time and memory.
     let m = crate::runtime::measure::scope("parts.honest_run", None);
     let max_steps = 1usize << key.n_max;
@@ -425,7 +425,6 @@ fn waves(bytes: &[usize], threads: usize, budget: usize) -> Vec<usize> {
 }
 
 /// The trace and RAM columns of [`RunWitness`], one entry per cycle: TraceJ's fetch = pc_F, ramrv, ramaddr, Inc_ram,
-/// Inc_reg and the ports, and RamWitness's access address, Inc_ram, acc_ld and acc_st.
 struct Columns {
     fetch: Vec<u32>,
     ramrv: Vec<u64>,
@@ -435,8 +434,6 @@ struct Columns {
     ports: Vec<u32>,
     addr: Vec<u32>,
     inc: Vec<u64>,
-    acc_ld: Vec<bool>,
-    acc_st: Vec<bool>,
 }
 
 /// A run of cycles' entries of [`Columns`].
@@ -449,8 +446,6 @@ struct ColumnsMut<'c> {
     ports: &'c mut [u32],
     addr: &'c mut [u32],
     inc: &'c mut [u64],
-    acc_ld: &'c mut [bool],
-    acc_st: &'c mut [bool],
 }
 
 impl Columns {
@@ -465,8 +460,6 @@ impl Columns {
             ports: vec![0; t],
             addr: vec![0; t],
             inc: vec![0; t],
-            acc_ld: vec![false; t],
-            acc_st: vec![false; t],
         }
     }
 
@@ -479,8 +472,6 @@ impl Columns {
         let mut ports = self.ports.chunks_mut(len);
         let mut addr = self.addr.chunks_mut(len);
         let mut inc = self.inc.chunks_mut(len);
-        let mut acc_ld = self.acc_ld.chunks_mut(len);
-        let mut acc_st = self.acc_st.chunks_mut(len);
         self.fetch
             .chunks_mut(len)
             .map(|fetch| ColumnsMut {
@@ -492,8 +483,6 @@ impl Columns {
                 ports: ports.next().expect("equal columns"),
                 addr: addr.next().expect("equal columns"),
                 inc: inc.next().expect("equal columns"),
-                acc_ld: acc_ld.next().expect("equal columns"),
-                acc_st: acc_st.next().expect("equal columns"),
             })
             .collect()
     }
@@ -511,8 +500,6 @@ impl ColumnsMut<'_> {
         self.ports[i] = c.ra1 as u32 | (c.ra2 as u32) << 8 | (c.wa as u32) << 16;
         self.addr[i] = if c.memory_access { c.ramaddr as u32 } else { 0 };
         self.inc[i] = c.inc_ram;
-        self.acc_ld[i] = c.memory_access && c.ld;
-        self.acc_st[i] = c.memory_access && c.store;
     }
 }
 
@@ -752,14 +739,10 @@ fn replayed_witness<T: FetchTable + ?Sized + Sync, R: super::exec::Regions>(
         ports,
         addr,
         inc,
-        acc_ld,
-        acc_st,
     } = columns;
     let ram_w = RamWitness {
         addr,
         inc,
-        acc_ld,
-        acc_st,
         m0: entry.nonzero(),
     };
     let cpu = CpuWitness::new(
@@ -963,14 +946,12 @@ pub fn m_coverage(cycles: &[CycleJ], l: usize) -> Result<Vec<u64>, String> {
 }
 
 /// RAM Twist kind 1's prover columns from the run (`RamWitness`): ramaddr on an access cycle (0 otherwise),
-/// Inc_ram, acc_ld = memory_access·rom.ld and acc_st = memory_access·store (J6.3), and M0's nonzero words at the
+/// Inc_ram (J6.3), and M0's nonzero words at the
 /// entry state.
 pub fn ram_witness(cycles: &[CycleJ], entry: &WindowRam) -> RamWitness {
     RamWitness {
         addr: cycles.iter().map(|c| if c.memory_access { c.ramaddr as u32 } else { 0 }).collect(),
         inc: cycles.iter().map(|c| c.inc_ram).collect(),
-        acc_ld: cycles.iter().map(|c| c.memory_access && c.ld).collect(),
-        acc_st: cycles.iter().map(|c| c.memory_access && c.store).collect(),
         m0: entry.nonzero(),
     }
 }
@@ -1040,8 +1021,6 @@ mod tests {
                 (
                     r.addr.clone(),
                     r.inc.clone(),
-                    r.acc_ld.clone(),
-                    r.acc_st.clone(),
                     r.m0.clone(),
                 )
             };
@@ -1085,7 +1064,7 @@ mod tests {
                 record, key, table, ..
             } = Preprocessed::<B>::committed(&elf, config, STANDARD_PROVIDERS, &env).unwrap();
             let (setup, window) = Setup::of(&record, &table, key.n_max).unwrap();
-            let regions = |panic| super::super::ram::masks::Masks::new(&window, panic);
+            let regions = |_| super::super::ram::masks::Masks::new(&window);
             let trace = super::super::guest_trace::GuestTrace::generate(
                 &record,
                 &fixture,
@@ -1175,8 +1154,6 @@ mod tests {
                 (
                     r.addr.clone(),
                     r.inc.clone(),
-                    r.acc_ld.clone(),
-                    r.acc_st.clone(),
                     r.m0.clone(),
                 )
             };

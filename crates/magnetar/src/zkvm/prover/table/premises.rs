@@ -64,8 +64,8 @@ pub fn check(table: &TableJ) -> Result<(), Refusal> {
         if r.mode & (1 << kmode::TARGET) != 0 {
             return Err(refuse("P_T", j, "a row sets mode TARGET"));
         }
-        if r.flags & (kflag::STRAP | kflag::EBREAK) != 0 {
-            return Err(refuse("P_noTrap", j, "a row sets strap or ebreak"));
+        if r.flags & kflag::STRAP != 0 {
+            return Err(refuse("P_noTrap", j, "a row sets strap"));
         }
         if r.q_ld >> 7 != 0 {
             return Err(refuse(
@@ -84,7 +84,7 @@ pub fn check(table: &TableJ) -> Result<(), Refusal> {
         if mem != (r.flags & (kflag::LD | kflag::STORE) != 0) {
             return Err(refuse("P_mem", j, "mem != ld or store"));
         }
-        // J6.3 P_mem (b) and (c): the region check's acc_st and acc_ld cover every RAM write the store Router makes
+        // J6.3 P_mem (b) and (c): the instruction flags cover every RAM write the store Router makes
         // (q_st != 0) and every loaded value a register receives (mode LOAD) (security review D, V6).
         if (r.flags & kflag::STORE != 0) != (r.q_st != 0) {
             return Err(refuse("P_mem", j, "store != (q_st != 0)"));
@@ -166,11 +166,6 @@ fn is_sink_branch(r: &RowJ, marker: u32) -> bool {
         && r.target == marker
 }
 
-fn halt_ok_rule(r: &RowJ, rd: u8, rs1: u8) -> bool {
-    let jalr_self = r.flags & kflag::JALR != 0 && rd == rs1 && rd != 0;
-    (r.flags & kflag::HALT_OK != 0) != jalr_self
-}
-
 /// The rows of `table` against the classes of `pl` (pass 1 of the builder): P3J, P5J (plain rows), P4J.1, P4J.2,
 /// P4J.4.
 pub fn check_placement(table: &TableJ, pl: &Placement, ctx: &GuestCtx) -> Result<(), Refusal> {
@@ -199,11 +194,11 @@ pub fn check_placement(table: &TableJ, pl: &Placement, ctx: &GuestCtx) -> Result
                     return Err(refuse("P5J", j, "a plain row addresses a cell above 31"));
                 }
                 // rd and rs1 of a compressed parcel are its expansion's: the row's wd and ra1.
-                if !halt_ok_rule(r, r.wd, r.ra1) {
+                if r.flags & (kflag::HALT_OK | kflag::EBREAK) != 0 {
                     return Err(refuse(
                         "P3J",
                         j,
-                        "halt_ok is not 1 exactly off a JALR with rd = rs1 != x0",
+                        "ordinary instruction marked as a halt",
                     ));
                 }
             }
@@ -219,12 +214,17 @@ pub fn check_placement(table: &TableJ, pl: &Placement, ctx: &GuestCtx) -> Result
                     return Err(refuse("P4J.1", j, "a template's entry is not live"));
                 }
                 if m == 0 {
-                    if r.pc4 != successor || !halt_ok_rule(r, site.rd(), site.rs1()) {
+                    let halt_marker = match site.word {
+                        jolt_riscv::JOLT_SUCCESS_WORD => kflag::HALT_OK,
+                        0x0010_0073 => kflag::EBREAK,
+                        _ => 0,
+                    };
+                    if r.pc4 != successor || r.flags & (kflag::HALT_OK | kflag::EBREAK) != halt_marker {
                         return Err(refuse("P3J", j, "a one-row template's pc4 or halt_ok"));
                     }
                     continue;
                 }
-                if (is_control(r) && !is_sink_branch(r, marker)) || r.flags & kflag::HALT_OK != 0 {
+                if (is_control(r) && !is_sink_branch(r, marker)) || r.flags & (kflag::HALT_OK | kflag::EBREAK) != 0 {
                     return Err(refuse(
                         "P4J.1",
                         j,

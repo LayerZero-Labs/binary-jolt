@@ -2,7 +2,7 @@
   "j4h": {
     "args": "muldiv(12031293, 17, 92)",
     "entry": "muldiv",
-    "source": "jolt examples at 44a878f0"
+    "source": "jolt examples at 708e6a05"
   },
   "mem_conf": {
     "heap_size": 32768,

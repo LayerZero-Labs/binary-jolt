@@ -41,7 +41,6 @@ use magnetar::zkvm::prover::table::place::Unprovided;
 use magnetar::zkvm::prover::table::wvec::kflag;
 use magnetar::zkvm::prover::table::TableJ;
 use magnetar::zkvm::prover::templates::atomic::Atomics;
-use magnetar::zkvm::prover::templates::system::System;
 use magnetar::zkvm::prover::templates::traps::Traps;
 use magnetar::zkvm::prover::templates::TemplateProvider;
 use magnetar::zkvm::prover::testkit::honest::{compile, TableFx};
@@ -104,7 +103,7 @@ fn ceil_log2(x: u64) -> u32 {
 /// The template providers of Jolt: J4d's inlines and 0x5B rows, J4g's traps, CSRs, atomics, EBREAK and FENCE.
 fn providers() -> Vec<&'static dyn TemplateProvider> {
     let mut v = magnetar::zkvm::prover::testkit::honest::gen::providers();
-    v.extend([&Traps as &dyn TemplateProvider, &System, &Atomics]);
+    v.extend([&Traps as &dyn TemplateProvider, &Atomics]);
     v
 }
 
@@ -238,7 +237,6 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, o: &Opts) -> Valu
     let mut host = HonestHost::new(text.0, text_bytes, tape);
     let ram = entry_ram(&img.loaded, &layout, &fixture.input, &fixture.trusted_advice, &fixture.untrusted_advice, l_hi);
     let mut m = MachineJ::new(entry - CODE_BASE, w_pc, ram);
-    let panic_k = Some((layout.panic - io) / 8);
     let regions_p1 = IntervalRegions::from_layout(&layout, text, l_hi, true);
     let mut boundaries = 0u64;
     let mut tracer_fault: Option<Fault> = None;
@@ -246,9 +244,9 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, o: &Opts) -> Valu
     // The lockstep run streams its cycles (no cap but n_max): the statistics the honest parameters need are kept, the
     // M cycles as pairing records (`run_with_trace`'s, for `pairs::choose`).
     let t_max = 1usize << o.n_max;
-    let (mut m_recs, mut streamed, mut max_k, mut panic_store) = (Vec::new(), 0u32, None::<u64>, false);
+    let (mut m_recs, mut streamed, mut max_k, mut panic_exit) = (Vec::new(), 0u32, None::<u64>, false);
     let check = Lockstep::new(tracer, m.ram.io_start());
-    let lock = stream_to_halt(&mut m, table, &regions_p1, &mut host, panic_k, t_max, |mj, bd| {
+    let lock = stream_to_halt(&mut m, table, &regions_p1, &mut host, t_max, |mj, bd| {
         if divergence.is_some() || tracer_fault.is_some() {
             return;
         }
@@ -263,6 +261,7 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, o: &Opts) -> Valu
             }
         }
     }, |c| {
+        panic_exit = table.row_at(c.pc_f).flags & magnetar::zkvm::prover::table::wvec::kflag::EBREAK != 0;
         check.record(&c);
         if c.mop != 0 {
             m_recs.push(MRecord { t: streamed, mop: c.mop, rv1: c.rv1, rv2: c.rv2 });
@@ -270,7 +269,6 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, o: &Opts) -> Valu
         streamed += 1;
         if c.memory_access {
             max_k = max_k.max(Some(c.ramaddr));
-            panic_store |= c.store && Some(c.ramaddr) == panic_k;
         }
     });
     let lock_secs = t2.elapsed().as_secs_f64();
@@ -316,16 +314,12 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, o: &Opts) -> Valu
         let s_out = (layout.output_end - layout.output_start) as usize;
         let s_u = layout.untrusted_advice_end - layout.untrusted_advice_start;
         let outputs: Vec<u8> = (layout.output_start..layout.output_end).map(|a| (m.ram.get((a - io) / 8) >> (8 * (a & 7))) as u8).collect();
-        let (w_pan, w_term) = (m.ram.get((layout.panic - io) / 8), m.ram.get((layout.termination - io) / 8));
         let params = (|| -> Result<Value, Refusal> {
             let n = choose_n(h, m_recs.len(), ops, o.n_min, o.n_max)?;
             let l_ram = choose_l_ram(max_k, l_lo, l_hi)?;
             let pairs::Choice { l, lp, .. } = pairs::choose(n, ops, &m_recs);
             let l_g = magnetar::subprotocols::mtable::prefix::choose_l_g(l, &m_recs);
             let d_u = choose_d_u(fixture.untrusted_advice.len(), s_u)?;
-            if (w_pan, w_term) != (panic_store as u64, !panic_store as u64) {
-                return Err(Refusal { row: "S5", why: format!("p = {}: the final panic word is {w_pan:#x} and the termination word {w_term:#x}", panic_store as u8) });
-            }
             Ok(json!({"n": n, "L": l_ram, "l": l, "lp": lp, "l_g": l_g, "d_u": d_u}))
         })();
         match params {
@@ -335,9 +329,9 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, o: &Opts) -> Valu
                 prover["verdict"] = json!("proves");
                 prover["params"] = p;
                 prover["streamed"] = json!(true);
-                prover["p"] = json!(panic_store);
+                prover["p"] = json!(panic_exit);
                 prover["outputs_sha256"] = json!(sha(&outputs));
-                prover["outputs_match_tracer"] = json!(outputs == tracer_out && panic_store == tracer.panicked());
+                prover["outputs_match_tracer"] = json!(outputs == tracer_out && panic_exit == tracer.panicked());
             }
             Err(e) => {
                 prover["verdict"] = json!("refused");
@@ -443,22 +437,21 @@ fn guest(name: &str, words: &[u32]) -> std::path::PathBuf {
     dir
 }
 
-/// The output region and the termination word of [`MEM_CONF`]'s layout for a text of `words` words.
-fn io_of(words: usize) -> (u64, u64) {
+/// The output start address in [`MEM_CONF`]'s layout for a text of `words` words.
+fn io_of(words: usize) -> u64 {
     let mut c = magnetar::zkvm::jolt_eei::layout::MemConfig::from_program_json(MEM_CONF.as_bytes(), 4 * words as u64).unwrap();
     c.program_size = 4 * words as u64;
     let l = magnetar::zkvm::jolt_eei::layout::Layout::new(&c).unwrap();
-    (l.output_start, l.termination)
+    l.output_start
 }
 
-/// A body, then the SDK's exit: x9 = output_start; sd x7, 0(x9); x11 = 1; sd x11, (termination - output_start)(x9);
-/// j . (the I/O block depends on the memory configuration only, not on the program size).
+/// Write x7 to the output and halt successfully.
 fn sdk_program(body: &[u32]) -> Vec<u32> {
     use magnetar::zkvm::prover::testkit::honest::gen::*;
-    let (out, term) = io_of(0);
+    let out = io_of(0);
     let mut w = body.to_vec();
     w.extend(load_u32(9, out as u32));
-    w.extend([s(3, 9, 7, 0), i(0x13, 0, 11, 0, 1), s(3, 9, 11, (term - out) as i32), HALT]);
+    w.extend([s(3, 9, 7, 0), HALT]);
     w
 }
 
@@ -480,19 +473,16 @@ fn small_elfs_get_the_verdicts_of_the_tracer() {
     assert!(n <= 9 && v["m_cycles"] == 1, "{d:#}");
     assert_eq!(d["kind1"]["p"], false);
     // Unsatisfiable where the tracer faults: a misaligned load (LD from output_start + 4).
-    let mut body = load_u32(9, io_of(0).0 as u32);
+    let mut body = load_u32(9, io_of(0) as u32);
     body.push(i(0x03, 3, 10, 9, 4));
     let d = drive("misaligned", &guest("misaligned", &sdk_program(&body)), None, &o);
     assert_eq!(d["tracer"]["verdict"], "faults", "{d:#}");
     assert_eq!(d["kind1"]["verdict"], "unsat", "{d:#}");
     assert_eq!(d["kind1"]["pc"], d["tracer"]["fault_pc"], "{d:#}");
     assert_eq!(d["differential"]["agree"], true, "{d:#}");
-    // No termination store: the tracer halts, Jolt refuses (J6.4's E: termination = 1 - p).
-    let mut w = sdk_program(&[i(0x13, 0, 7, 0, 5)]);
-    let k = w.len() - 2;
-    w[k] = i(0x13, 0, 0, 0, 0);
-    let d = drive("no-exit", &guest("no-exit", &w), None, &o);
-    assert_eq!((d["tracer"]["verdict"].as_str(), d["kind1"]["verdict"].as_str(), d["kind1"]["row"].as_str()), (Some("halts"), Some("refused"), Some("S5")), "{d:#}");
+    let d = drive("panic", &guest("panic", &[0x0010_0073]), None, &o);
+    assert_eq!(d["kind1"]["verdict"], "proves", "{d:#}");
+    assert_eq!(d["kind1"]["p"], true, "{d:#}");
     // An ELF Jolt refuses (a text ending inside a 4-byte instruction): refused by both.
     let dir = guest("refused", &[]);
     std::fs::write(dir.join("program.elf"), elf(&[0x13, 0, 0, 0, 0x13, 0])).unwrap();

@@ -2,7 +2,7 @@
   "j4h": {
     "args": "sha2_chain([5; 32], 1000)",
     "entry": "sha2-chain",
-    "source": "jolt examples at 44a878f0"
+    "source": "jolt examples at 708e6a05"
   },
   "mem_conf": {
     "heap_size": 32768,

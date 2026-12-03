@@ -136,7 +136,7 @@ impl TemplateProvider for Virtual {
     }
 
     fn provide(&self, site: &Site) -> Provided {
-        if site.len != 4 || site.word & 0x7f != OPCODE {
+        if site.word == jolt_riscv::JOLT_SUCCESS_WORD || site.len != 4 || site.word & 0x7f != OPCODE {
             return Provided::NotMine;
         }
         match decode(site.word).map(|v| super::inlines::lower(&template_rows(v))) {

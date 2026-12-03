@@ -57,9 +57,8 @@ fn witness(cfg: &MemConfig, trusted: &[u8], untrusted: &[u8]) -> Result<(AdviceW
 }
 
 /// The tracer's I/O digest (`jolt-exec/io/v1`: SHA-256 over (address, value) of every nonzero doubleword of
-/// [io_start, io_end) as a load sees it) from J4c's advice words, the inputs, the outputs and the panic flag; the
-/// termination word reads 0 (`JoltDevice::load`).
-fn io_digest(l: &Layout, advice: &[(u64, u64)], input: &[u8], outputs: &[u8], panic: bool) -> (String, u64) {
+/// [io_start, io_end) as a load sees it) from J4c's advice words, the inputs and the outputs.
+fn io_digest(l: &Layout, advice: &[(u64, u64)], input: &[u8], outputs: &[u8]) -> (String, u64) {
     let io_start = l.io_start();
     let mut words: BTreeMap<u64, u64> = advice.iter().map(|&(k, w)| (io_start + 8 * k, w)).collect();
     for (base, bytes) in [(l.input_start, input), (l.output_start, outputs)] {
@@ -67,7 +66,6 @@ fn io_digest(l: &Layout, advice: &[(u64, u64)], input: &[u8], outputs: &[u8], pa
             words.insert(base + 8 * j as u64, w);
         }
     }
-    words.insert(l.panic, panic as u64);
     let mut h = Sha256::new();
     h.update(b"jolt-exec/io/v1");
     let mut n = 0;
@@ -112,7 +110,7 @@ fn generated_advice_guests_match_the_tracer() {
         let want = [0, 8].map(|o| u64::from_le_bytes(padded[o..o + 8].try_into().unwrap()));
         assert_eq!(got, want, "{name}: the region folds of J4c's M0 against the tracer's outputs");
         let l = Layout::new(&cfg).unwrap();
-        let (digest, nonzero) = io_digest(&l, &initial, &fixture.input, &outputs, report["panic"] == true);
+        let (digest, nonzero) = io_digest(&l, &initial, &fixture.input, &outputs);
         assert_eq!(digest, report["io_digest"].as_str().unwrap(), "{name}: the tracer's I/O digest");
         assert_eq!(nonzero, report["io_nonzero_words"].as_u64().unwrap(), "{name}");
         // The declared length: below s_U where the guest's string is short.
@@ -160,7 +158,7 @@ fn external_fixtures_match_the_tracers_io() {
         let (aw, w) = witness(&cfg, &fixture.trusted_advice, &fixture.untrusted_advice).unwrap_or_else(|e| panic!("{rel}: {e}"));
         let l = Layout::new(&cfg).unwrap();
         let outputs = hex_bytes(report["outputs_hex"].as_str().unwrap());
-        let (digest, nonzero) = io_digest(&l, &aw.initial_words(&w).unwrap(), &fixture.input, &outputs, report["panic"] == true);
+        let (digest, nonzero) = io_digest(&l, &aw.initial_words(&w).unwrap(), &fixture.input, &outputs);
         assert_eq!(digest, report["io_digest"].as_str().unwrap(), "{rel}");
         assert_eq!(nonzero, report["io_nonzero_words"].as_u64().unwrap(), "{rel}");
         let guest = rel.split('/').next().unwrap().to_string();

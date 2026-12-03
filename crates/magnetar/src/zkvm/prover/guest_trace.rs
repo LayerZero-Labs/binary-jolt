@@ -17,13 +17,13 @@ use jolt_tracer::emulator::cpu::{AdviceTape, Cpu};
 use jolt_tracer::instruction::Cycle;
 
 use super::exec::{Unsat, CODE_BASE};
-use super::params::ProgramRecord;
+use super::params::{ProgramRecord, Refusal};
 use super::table::{
     wvec::{kflag, RowJ},
     TableJ,
 };
 use super::templates::inlines::{glv, lookup, InlineTemplate, Lookup, Origin};
-use crate::zkvm::jolt_eei::Fixture;
+use crate::zkvm::jolt_eei::{reference, Fixture};
 
 /// A guest instruction, before translation to the circuit's row sequence ([`TraceReader::advance`]
 /// has checked its PC).
@@ -125,6 +125,10 @@ impl Drop for GuestTrace {
             next = chunk.next.take();
         }
     }
+}
+
+fn refuse_execution(why: String) -> String {
+    format!("honest run: {:?}", Refusal { row: "S1", why })
 }
 
 impl GuestTrace {
@@ -280,9 +284,12 @@ impl GuestTrace {
         let mut effects = Effects::default();
         // Only a direct row's operands and writeback are read; the others keep the last ones.
         let (mut reads, mut write) = ([0u64; 2], 0u64);
-        while !emu.get_cpu().has_stalled() {
+        while emu.get_cpu().halted().is_none() {
+            if emu.get_cpu().has_stalled() {
+                return Err(refuse_execution("guest stalled without a halt instruction".into()));
+            }
             if trace.steps == max_steps {
-                return Err("guest trace exceeds the program's cycle bound".into());
+                return Err(refuse_execution("guest trace exceeds the program's cycle bound".into()));
             }
             let pc = emu.get_cpu().read_pc();
             let pc_f = pc
@@ -306,7 +313,14 @@ impl GuestTrace {
             }
             let tape_len = emu.get_cpu().advice_tape.len();
             rows.clear();
-            emu.tick(Some(&mut rows));
+            reference::tick(&mut emu, &mut rows).map_err(|fault| {
+                let why = if fault.message.starts_with("Failed to read from advice tape") {
+                    format!("the advice tape ends at {pc:#x}")
+                } else {
+                    fault.to_string()
+                };
+                refuse_execution(why)
+            })?;
             if rows.is_empty() {
                 return Err(format!("Jolt produced no trace for instruction at {pc:#x}"));
             }
@@ -344,7 +358,7 @@ impl GuestTrace {
             tape,
             from: fixture.advice_tape.as_ref().map_or(0, Vec::len),
             outputs: device.outputs.clone(),
-            panic: device.panic,
+            panic: emu.get_cpu().halted() == Some(jolt_tracer::HaltKind::Panic),
             steps: trace.steps,
         });
         Ok(())

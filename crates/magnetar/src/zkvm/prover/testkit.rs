@@ -57,8 +57,6 @@ impl super::inputs::ProverInputs {
             l: 20,
             k_in: 0,
             k_out: 0,
-            k_pan: 0,
-            k_term: 1,
             k_ioend: 2,
             k_ram: 2,
             k_t0: 2,
@@ -89,7 +87,7 @@ impl super::inputs::ProverInputs {
             table: TableJ::default(),
             ram: RamPublic {
                 window,
-                masks: Masks { ld: Mask::default(), st: Mask::default() },
+                masks: Masks { outside: Mask::default(), protected: Mask::default() },
                 output: OutputBlock { v: 1, c: 0, k_out: 0, expected: vec![0, 1] },
                 input: InputTerm { k_in: 0, words: Vec::new() },
             },
@@ -168,22 +166,14 @@ pub mod honest {
 
     impl IntervalRegions {
         /// J6.3's F_ld and F_st of a layout, text and window at panic bit p, as window-index intervals clipped to 2^L.
-        pub fn from_layout(layout: &crate::zkvm::jolt_eei::layout::Layout, text: (u64, u64), l: u32, panic: bool) -> Self {
+        pub fn from_layout(layout: &crate::zkvm::jolt_eei::layout::Layout, text: (u64, u64), l: u32, _panic: bool) -> Self {
             let io = layout.io_start();
             let k = |a: u64| (a - io) / 8;
             let up = |a: u64| (a - io).div_ceil(8);
             let top = 1u64 << l;
-            let (k_out, k_pan) = (k(layout.output_start), k(layout.panic));
-            let (k_ioend, k_ram) = (k_pan + 2, k(RAM_START));
-            let (k_t0, k_t1) = ((text.0 - io) / 8, up(text.1));
-            let (k_c0, k_c1) = (up(layout.stack_end), up(layout.stack_end + 128));
-            let k_h = up(layout.heap_end);
-            let clip = |v: Vec<(u64, u64)>| v.into_iter().map(|(a, b)| (a.min(top), b.min(top))).filter(|(a, b)| a < b).collect();
-            let mut st = vec![(0, k_out), (k_ioend, k_ram), (k_t0, k_t1), (k_c0, k_c1), (k_h, top)];
-            if !panic {
-                st.push((k_pan, k_pan + 1));
-            }
-            Self { ld: clip(vec![(k_pan, k_ram), (k_h, top)]), st: clip(st) }
+            let domain = layout.max_ram_words;
+            let clip = |v: Vec<(u64, u64)>| v.into_iter().map(|(a,b)| (a.min(top), b.min(top))).filter(|(a,b)| a<b).collect();
+            Self { ld: clip(vec![(domain, top)]), st: clip(vec![(0,k(layout.output_start)),(k(text.0),up(text.1)),(k(layout.stack_end),up(layout.stack_end+128))]) }
         }
     }
 
@@ -284,10 +274,6 @@ pub mod honest {
             row.mode = if r.mode == 1 << mode::TARGET { 1 << kmode::IMM } else { 0 };
             row.imm = CODE_BASE.wrapping_add(r.target);
             row.target = 0;
-        }
-        let jalr_self = r.flags & flag::JALR != 0 && r.wd != 0 && r.wd == r.ra1;
-        if !jalr_self {
-            row.flags |= kflag::HALT_OK;
         }
         row
     }
@@ -405,8 +391,12 @@ pub mod honest {
                 if i > 0 {
                     row.flags |= kflag::ODD;
                 }
-                if m == 1 {
-                    row.flags |= kflag::HALT_OK; // a single-row mode of C is a single-row instruction (P3J)
+                if m == 1 && is_start(*j) {
+                    row.flags |= match word {
+                        jolt_riscv::JOLT_SUCCESS_WORD => kflag::HALT_OK,
+                        0x0010_0073 => kflag::EBREAK,
+                        _ => 0,
+                    };
                 }
                 // pc_F of slot j is 2j; the successor of the last row is pc_A + len.
                 row.pc4 = if i + 1 < m { (2 * (next_pool + i as u64) + 1) as u32 } else { (2 * j + len) as u32 };
@@ -546,7 +536,7 @@ pub mod honest {
         pub fn jalr(rd: u32, rs1: u32, imm: i32) -> u32 {
             i(0x67, 0, rd, rs1, imm)
         }
-        pub const HALT: u32 = 0x0000_006f; // j .
+        pub const HALT: u32 = jolt_riscv::JOLT_SUCCESS_WORD;
 
         /// `x[rd] = v` for a 32-bit unsigned v (LUI, then clear the sign extension).
         pub fn load_u32(rd: u32, v: u32) -> Vec<u32> {
@@ -561,7 +551,7 @@ pub mod honest {
         }
 
         pub fn providers() -> Vec<&'static dyn TemplateProvider> {
-            vec![&Inlines, &Virtual]
+            vec![&Inlines, &Virtual, &crate::zkvm::prover::templates::system::System]
         }
 
         /// The heap's first 4096-aligned byte for a program of `len` words (the scratch base).
@@ -791,7 +781,7 @@ pub mod honest {
                 | bit(o, 5) << 2 | 1) as u16
         }
         /// `c.j .`: the compressed halt.
-        pub const C_HALT: u16 = 0xa001;
+        pub const C_HALT: u16 = 0x9002;
 
         /// A mixed program as halfwords: a prologue setting x6 and x2 (sp) to the scratch base and x8 to base + 1024,
         /// the body, an epilogue storing x7, x9, x10, x11, and the halt (`c.j .` if `c_halt`, else `j .`).

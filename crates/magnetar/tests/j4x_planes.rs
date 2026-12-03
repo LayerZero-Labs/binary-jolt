@@ -21,7 +21,7 @@ fn honest(words: Vec<u32>, t: usize) -> (ProgramFx, Vec<CycleJ>) {
     let fx = ProgramFx::new(words, config(), Device::default(), false, &provs);
     let mut host = HonestHost::new(RAM_START, fx.image()[0].1.clone(), vec![]);
     let mut m = MachineJ::new(0, fx.table.w_pc(), fx.ram());
-    let out = run(&mut m, &fx.table, &fx.regions, &mut host, None, t, |_, _| {}).expect("honest run");
+    let out = run(&mut m, &fx.table, &fx.regions, &mut host, t, |_, _| {}).expect("honest run");
     (fx, out.cycles)
 }
 

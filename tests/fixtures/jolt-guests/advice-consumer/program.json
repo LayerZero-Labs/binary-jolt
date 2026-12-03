@@ -2,7 +2,7 @@
   "j4h": {
     "args": "advice_consumer(42, T(10), U(32))",
     "entry": "advice-consumer",
-    "source": "jolt examples at 44a878f0"
+    "source": "jolt examples at 708e6a05"
   },
   "mem_conf": {
     "heap_size": 32768,

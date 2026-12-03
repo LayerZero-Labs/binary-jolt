@@ -38,7 +38,7 @@ the Jolt SDK can ship a `program.json` with the same names under `mem_conf`, whe
 attribute `max_trace_length` (default 2^24) is not a `MemoryConfig` field: it is Jolt's trace cap, not Magnetar's
 n_max (Π5).
 
-**Derived per-program bounds on L.** L_lo(Π) = max(17, ⌈log2 k_c0⌉) (the window covers the io block and the program
+**Derived per-program bounds on L.** L_lo(Π) = max(17, ⌈log₂ ⌈(stack_end − io_start)/8⌉⌉) (the window covers the io block and the program
 image; Jolt's `compute_min_ram_k` likewise covers the image); L_hi(Π) = max(L_lo(Π), ⌈log2 k_h⌉) <= 32 (the window
 can cover everything up to the heap end). k_c0, k_h: J6.1.
 
@@ -50,7 +50,7 @@ can cover everything up to the heap end). k_c0, k_h: J6.1.
 | S2 | L (window 2^L doublewords) | prover | L_lo(Π) <= L <= L_hi(Π) | parameter set | refusal; an access outside the window: unsatisfiable (N6), so the honest prover takes the least L covering its accesses |
 | S3 | inputs | statement | length <= s_in = ⌈max_input_size⌉₈, the 8-rounded size, as Jolt's SDK path and verifier (`jolt:jolt-sdk/src/host_utils.rs:285-294`, `jolt:crates/jolt-verifier/src/verifier.rs:494`; J14.4) | statement | refusal |
 | S4 | outputs | statement | length <= s_out = ⌈max_output_size⌉₈ (the device accepts every byte of the 8-aligned region, `JoltDevice::store`, and Jolt's verifier bounds outputs by the region); zero-padded to s_out (trailing zero bytes carry no information, as Jolt's verifier normalizes them away) | statement | refusal |
-| S5 | panic bit p | statement | {0, 1} | statement; the region masks (J6.3) and the final-RAM check (J6.4) | — |
+| S5 | panic bit p | statement | {0, 1} | final ROM opening selects the success or panic halt (J5.7) |
 | S6 | trusted-advice commitment C_T | the advice provider, ahead of time | optional if s_T > 0 (absent: the region reads 0, as Jolt), forbidden if s_T = 0; made with the proof's backend and setup | statement (presence flag and digest, absorbed before G) | refusal if present with s_T = 0; a commitment to another string makes the proof fail |
 | S7 | declared untrusted length d_U | prover | none, or 3 <= d_U <= log2 s_U | statement | refusal |
 | S8 | initial advice tape | prover (private) | any length | not bound (prover-chosen, as in Jolt's proof; J2.2 item 1) | — |

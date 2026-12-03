@@ -34,7 +34,7 @@ feature `transcript-keccak`, which `crates/magnetar/Cargo.toml` selects):
 initialization (`irtf-cfrg-fiat-shamir/session-id` absorbed padded to one 168-byte rate block), then PROTOCOL_ID
 (`a16z/jolt-transcript/v2/sha3`, zero-padded to 32 bytes), then 32 squeezed bytes (known answer in `setup.rs`'s test).
 The duplex starts from the zero state and absorbs that 32-byte identifier, then the **instance**: the caller's 32-byte
-session tag (`protocol_tag(b"magnetar/jolt/1")`, zero-padded) followed by the statement as a byte string (a u64 LE
+session tag (`protocol_tag(b"magnetar/jolt/2")`, zero-padded) followed by the statement as a byte string (a u64 LE
 length, the bytes, zero padding to a multiple of 8). Two other kinds of instance use the same initialization with their
 own session tag and instance: the precommitment transcripts (session `magnetar/jolt/precommitment/1`, J10.3) and, with
 an M table, the **M lane** (session tag `protocol_tag(b"magnetar/piop/m-lane")`, instance σ_M as one framed 64-byte
@@ -72,7 +72,7 @@ from the transcript and priced in its own section.
 
 **Absorption order (Jolt).** The instance, then the precommitments, then the per-proof commitment, then the
 protocol (J10.1's absorption order):
-1. the instance: the session tag `magnetar/jolt/1`, then **exactly the 32-byte statement digest of J4.3**
+1. the instance: the session tag `magnetar/jolt/2`, then **exactly the 32-byte statement digest of J4.3**
    (`digest_framed(magnetar/jolt/statement, parts)` with J4.3's eight parts in J4.3's order; J4.3 gives the C_T digest's
    framing and known-answer values), as the byte string the transcript's instance encoding frames (a u64 LE length 32,
    then the digest);
@@ -146,11 +146,9 @@ the **M lane** (J13.1 item 3a), a transcript instance of their own between the f
 8. [M] DL-M1, then DL-M2 (M10); [C] with ℓ ≤ n − 3, the single table's row merge (M16.3); on the M lane, which then
    squeezes its digest δ_M.
 9. Fresh Inc_ram point and store Router (5.5).
-10. RAM Twist (5.7 as amended by J6.5): step 1 with the region terms at ρ_z and the M0 terms (input, advice, image:
-    J9.5); step 2's Val evaluation with the **final-RAM I/O term** (J6.4), which adds no round.
-11. Trees A (5.0): offsets (D = 4), shift amount (D = 8), the RAM group (D = 32 for 17 ≤ L ≤ 32) with two trees,
-    RAM Twist's merged RA and the final-RAM RA (J13.3, "Trees A").
-12. DL-A (bitwise layer, then the broadcast layer on ramaddr, acc_ld, acc_st; J6.3).
+10. RAM Twist (J6.5). Step 1 checks the two reads, protection, output and the address bound. Step 2 proves the two strict-prefix value identities.
+11. Trees A handles offsets, shift amounts and one merged RAM address tree.
+12. DL-A proves the bitwise definitions and the broadcast RAM address definition.
 12a. [M] The join: δ_M received on the main transcript (J13.1 item 3a), before DL-B's first challenge.
 13. DL-B with the M Router (M7, R3: [M] the Router's part, which also proves coverage; [C] then e_P, M16).
 13a. [M] The Trees M fork (J13.1 item 4a): σ_TM on the main transcript, right after DL-B's last site (κ_4), or after
@@ -203,7 +201,7 @@ b = ⌈log2 L⌉ unless stated; "fresh" = something is absorbed right before the
 | Shout tree | product-tree group | D = 16 (12n + 26) | **D_S = 2^⌈log2 w_f⌉** (D = 32: 15n + 40) | 3 per round, 1 per γ/σ | 2 / 0 / 1 | the RV64IMAC protocol's tree runs: σ_l with the next γ (loss 2, gate 1), one more run for D = 32 | B (J9.4) |
 | 5.2 Next | μ | 3 elements | **4** (pc, pc_hi, cause, halt) when w_hi > 0 | 1 | 0 | alone | B (J9.1) |
 | 5.2 Next | boundary bit points | 6 elements | **6 + log2 w_hi** (β_pc, β_pc_hi, β_cause; J5.7's boundary) | 4 (the largest coordinate count, fiat-shamir.md) | 2 | alone | B, A |
-| 5.8 Shout | γ | 11 (+1 with M) | **11** (+1 with an M table): rom2's claim is gone (no rom2 block, J9.1) and the boundary's rom.halt_ok claim at T − 1 is added (J5.7) | 1 | 0 | the RV64IMAC protocol's (with DL-C's last κ) | A, B |
+| 5.8 Shout | γ | 11 (+1 with an M table) | **11** (+1 with an M table): rom2's claim is gone (no rom2 block, J9.1) and the boundary's exit-kind claim at T − 1 is added (J5.7) | 1 | 0 | the RV64IMAC protocol's (with DL-C's last κ) | A, B |
 | 7.2 Mosaic | α | 72 + … | **the Jolt list below**: 37 + L + w_f + 2[U] (w_hi > 0; 34 + L + w_f + 2[U] at w_hi = 0) + the M and design C claims as in the RV64IMAC protocol | 1 | 0 | alone | B |
 | 7.2 Mosaic | rounds | n_G (the RV64IMAC protocol's layout) | **n_G (J10.2 layout)**: n + 8 under J10.2's sufficient condition | 2 | 1 | fresh, alone | B |
 | 7.4 program slot | α | — | **new**: m_P = 2 + m_S elements (image claims, Shout's V_i): 13 without an M table (ℓ = 0), 14 with | 1 | 0 | fresh (after v_G), alone | B (J10.4) |
@@ -211,13 +209,12 @@ b = ⌈log2 L⌉ unless stated; "fresh" = something is absorbed right before the
 | 7.4 trusted-advice slot | α | — | **new** (C_T present: J7.3's 2 claims): m_T = 2 elements; over n_T variables, n_T ≥ 6 (s_T ≥ 8 bytes; J10.4 for n_T < 7) | 1 | 0 | fresh (after v_P or v_G), alone | B |
 | 7.4 trusted-advice slot | rounds | — | **new**: n_T = ⌈log2(8·s_T)⌉, the logical size (22 for s_T = 512 KiB, 26 for 8 MiB; J10.4) | 2 | 1 | fresh, alone | B |
 | 5.7 RAM Twist | address rounds | 20 | **L** (17 ≤ L ≤ 32, J14) | 2 | 1 | fresh, alone | A (J6.1); Trees A keep D = 32 |
-| 5.7 RAM Twist | region zero-check point ρ_z (step 1) | — | **new** (J6.3, J6.5): n elements | n | **⌈log2(n + 1)⌉** | one run with the read γ: loss n + 1 | A |
-| 5.7 RAM Twist | read batching γ | 2 elements, fresh | **4 elements, in ρ_z's run** | 1 | 0 | with ρ_z | A |
-| 5.7 RAM Twist | final-RAM point (r_f, r_o) (step 2) | — | **new** (J6.4, J6.5): v + 6 elements (B_o has 2^v words) | v + 6 | **⌈log2(v + 7)⌉** | one run with the Val β: loss v + 7 | A |
-| 5.7 RAM Twist | Val-evaluation β | 2 elements, fresh | **3 elements** (β_1, β_2, β_f), in (r_f, r_o)'s run; the Val rounds are the RV64IMAC protocol's (the final-RAM term has degree 2) | 1 | 0 | with (r_f, r_o) | A |
-| Trees A | RAM group (D = 32) γ, σ | 1 tree | **2 trees** (RAM Twist's merged RA and the final-RAM RA((r_f ‖ c), r′)); the L leaf values sent once (below) | 1 | 0 / 1 | unchanged | A, B |
+| 5.7 RAM Twist | region and output points | — | n + v + 6 elements | n + v + 6 | ⌈log2(n + v + 7)⌉ | with read γ | J6.5 |
+| 5.7 RAM Twist | read batching γ | 2 elements | 5 elements | 1 | 0 | same run | J6.5 |
+| 5.7 RAM Twist | Val-evaluation β | 2 elements | 2 elements | 1 | 0 | fresh | J6.5 |
+| Trees A | RAM group | 1 tree | 1 tree | 1 | 0 / 1 | unchanged | J6.5 |
 | 5.6 register Twist | address rounds | 6 | **7** (K = 128) | 2 | 1 | fresh, alone | A (J8.4) |
-| DL-A | γ | 21 claims (1 + 20 at L = 20) | **1 + L + 2**: the ramaddr Z_b, the L ramaddr leaves (once, below), acc_ld and acc_st from RAM Twist step 1 (J6.3; no CPU row reads them, so Spartan makes no claim on them): 27 at L = 24, 31 at L = 28 | 1 | 0 | unchanged (κ run: `ld` and `store` lie in rom0, J9.1, and memory_access is already a DL-A source, so no new κ) | A, B |
+| DL-A | γ | 21 claims at L = 20 | 1 + L claims | 1 | 0 | unchanged | RAM address definition |
 | DL-C | γ | 23 claims | **26** (5 Z_b + 3 × 7 leaves) | 1 | 0 | unchanged | A |
 | M lane fork | σ_M (4), main | — | **new** with an M table (J13.1 item 3a): 4 elements, the first frontend squeeze (a backend's commitment-time exchange, as WHIR's, precedes it, J13.1); not fresh (a label is not a message, and the census frame starts at the frontend) | 0 | 0 | starts the main instance's first run, of loss 0 (Spartan's τ stays fresh by its own grinding) | B (J13.1) |
 | M block | every site of items 6–8 | main transcript | **on the M lane**: stage, role, loss, degree, grinding and freshness unchanged; τ_M, the lane's first site, is fresh by its own positive grinding | as before | as before | the M block's runs, on the lane | B (J13.2) |
@@ -231,11 +228,7 @@ b = ⌈log2 L⌉ unless stated; "fresh" = something is absorbed right before the
 | PCS | slot binding (J10.3) | — | Akita: none. WHIR: one **"precommitment OOD" site per precommitted slot** (z from a transcript instance of its own, session `magnetar/jolt/precommitment/1`, domain `magnetar/pcs/binary-whir/precommitment-ood`, over (I_S, root), I_S J10.3's slot-local precommitment domain, without the slot id; ã in the encoding; proved in the opening as ring-switch claim 2), and the trace's commit-time OOD sample. flock slim/fast: one **"precommitment OOD" site per precommitted slot** (two K points from one RO output of a session-`magnetar/jolt/precommitment/1` transcript over (I_S, the whole cap), I_S = `magnetar/pcs/flock/precommitted-slot-v2` over backend, profile, role, size, row descriptor; 32 B of answers in the encoding; a union over RO queries, ≤ 2^-235.8 per query), and D1's samples for the trace; flock P-UD: none | per backend (each OOD term at the slot's row) | per the backend's plan | the commitment itself (precommitments: the RO over the commitment); right after the commitment (per-proof) | B (J10), J7 |
 | PCS | the openings | one Akita opening | **one per slot under every backend** (J10.4), each with its row's sites from the backend's table; a batched multi-slot opening is NotAdmitted (J10.4) | per backend | per plan | Akita: each opening absorbs its instance descriptor first; WHIR, flock: no separate descriptor, the row, commitment and claim are already absorbed (J10.4); each opening starts with its ring-switch message (flock: after its two fixed labels) | B (J10) |
 
-**The two new runs.** J6.5 draws ρ_z and then the read batching γ back to back (nothing absorbed between), so they are
-one squeeze run of loss n + 1, and **ρ_z grinds ⌈log2(n + 1)⌉ bits** (one more than ⌈log2 n⌉ when n is a power of
-two). Likewise (r_f, r_o) and then the Val β: one run of loss v + 7, so **(r_f, r_o) grinds ⌈log2(v + 7)⌉ bits**. These
-are this section's rules for J6.5 (the first site of a run grinds for the run's total loss, as a definition layer's
-last κ does).
+**RAM challenges.** Step 1 draws the cycle point, output points and five batching coefficients in one run. The joint loss is n + v + 7. The prover grinds ⌈log₂(n + v + 7)⌉ bits before the draw. Step 2 draws two coefficients for the strict-prefix value claims.
 
 **The M lane's sites (normative for J13.1, J13.2).** With an M table the frontend's sites keep their serial position
 and each names its instance: σ_M first (main), the M block at its place between the load Router and the store (M
@@ -245,7 +238,7 @@ main instance's runs are today's minus the M block's, plus σ_M's run and DL-B's
 lane's are the M block's, plus δ_M's run with the row merge. So every census case with an M table (ℓ ≠ 0: 19 of the 35)
 gains 2 sites and 2 runs, or 3 with the row merge, and keeps ΣL; σ_M and δ_M have loss 0, so they add no error and no
 grinding, and a run of loss 0 has no rate (`null` in the data). For example, with the M lane alone point 1 at n = 20
-with the full set has 182 sites and 1379 runs (main 1033, lane 346), and design C at n = 20 with the full set has 230
+with the full set has 181 sites and 1379 runs (main 1033, lane 346), and design C at n = 20 with the full set has 229
 sites and 1595 runs (main 1095, lane 500). Every squeeze run has per-query rate at most 2^-128 with the shipped grinding. For a BitZ projection this rate holds
 on every fixed good prime stream. The unconditional bound adds ε_q < 2^-151 once across all projections, slots and
 replays. The worst stays exactly 2^-128 (DL-A's last κ run and
@@ -262,7 +255,7 @@ formed per instance in the order main, M lane, Trees M lane. Every census case w
 table the main instance loses the trees' runs and register's γ run, and the Trees M lane gains Trees M's first γ run,
 the trees' other runs and δ_TM's run; with one the main instance trades the trees' runs and register's γ run for
 σ_TM's run, and the lane gains all the trees' runs and δ_TM's run. For example, point 1 at n = 20 with the full set has
-184 sites and 1380 runs (main 947, M lane 346, Trees M lane 87), and design C at n = 20 with the full set has 232 sites
+183 sites and 1380 runs (main 947, M lane 346, Trees M lane 87), and design C at n = 20 with the full set has 231 sites
 and 1596 runs (main 948, M lane 500, Trees M lane 148). Every squeeze run stays within 2^-128 per query, the worst
 exactly 2^-128, and the single-copy interactive error is unchanged.
 
@@ -277,14 +270,7 @@ merge is the precedent: the census puts it in DL-M2's last κ run, and the fork/
 address at loss 0; there the census run's rate is the κ's own and bounds both addresses, here it does not, hence the
 explicit prices.)
 
-**Trees A, the RAM group (normative for J6.5).** The group has D = 32 and two trees on the same
-ordered bit columns (ramaddr bits 0..L − 1): RAM Twist's merged RA at ρ = r_k and the final-RAM RA at ρ = (r_f ‖ c).
-They are different functions (different ρ, README 5.0 "Merging"), so they are batched, not merged: each layer's γ and
-σ have 2 elements. After layer 1 both trees end at the group's shared point ρ″ (README 5.0), so their leaf values
-ã_t(ρ″) are evaluations of the same columns at the same point: **the prover sends the L values once**, and the
-verifier uses them in both trees' leaf checks (README 5.0, leaf opening step 2, once per tree, each with its own ρ and
-r_idx). The L column claims on ramaddr at ρ″ enter the pool once and go to DL-A. (Sending them twice and checking
-equality would be equivalent and cost L more elements.)
+**Trees A.** The RAM group has one tree of width D = 32. It proves the merged RA evaluation at the common address. Its L leaf claims go to DL-A.
 
 **Claim lists of Jolt** (the pool rule of README 5.0 applied to the stages of J13.2: every list is in production
 order). This prose is commentary on the normative data (J4.4). `ledger-jolt.json` "claim_lists" gives each list as
@@ -305,18 +291,15 @@ claim a γ, α or V_i index multiplies:
   last), D.cause, D.rest2, D.halt, D.rest3 (7 + [w_hi > 0]); (2) Next, in μ's order (pc, pc_hi, cause, halt; J9.1):
   D.pc, D.pc_hi, D.cause, D.halt at r′, then the boundary (J5.7): D.pc(0), D.pc_hi(0), D.cause(0), D.halt(0),
   D.halt(T − 1) (7 + 2·[w_hi > 0]); (3) store: Inc_ram(ν), memory_access (2); (4) RAM Twist: U's two claims if U is
-  present (J7.2; Jolt has no PI), Inc_ram(ρ1_o ‖ r′), Inc_ram(ρ2_o ‖ r′), Inc_ram(r_o ‖ r′) (3 + 2·[U]); (5) Trees
+  present (J7.2; Jolt has no PI), Inc_ram(ρ1_o ‖ r′), Inc_ram(ρ2_o ‖ r′), Inc_ram(r_o ‖ r_t) (3 + 2·[U]); (5) Trees
   A, D = 4: the six offset bits (6); (6) DL-A: carry[3], …, carry[2 + L], then memory_access (L + 1); (7) register
   Twist: 4 (the RV64IMAC protocol's); (8) DL-C: static_trap, mem_fault, halt, we (4); (9) Shout tree: pc bits 1..w_f
   (w_f); then, with an M table (ℓ ≠ 0), the RV64IMAC protocol's M and design C claims at their places (15 + n for the full set, fewer under the ROM specialization;
   n more with a pair table). Without an M table: **37 + L + w_f + 2·[U]** claims with w_hi > 0 (**34** + L + w_f +
   2·[U] with w_hi = 0: 7 + 7 + 2 + 3 + 6 + 1 + 4 + 4); at (L, w_f) = (24, 21) with U present 84, at (28, 21) 88.
-- **DL-A broadcast** γ, in production (pool) order: the ramaddr Z_b (Spartan, stage 3);
-  acc_ld, acc_st (RAM Twist step 1, stage 10); the L ramaddr leaves (Trees A, stage 11): **1 + 2 + L** claims (acc_ld
-  and acc_st are not z blocks, so Spartan adds no claim on them, J9.1). **DL-C** γ: 26 (the RV64IMAC protocol's order
-  with 7-bit addresses).
+- **DL-A broadcast** batches the Spartan RAM address claim and L address-bit claims from Trees A. DL-C batches 26 claims.
 - **Shout** γ, in production (pool) order (README 5.0's pool rule with M11's R3, which
-  runs the M Router inside DL-B): Spartan's rom0, rom1, rom3 (stage 3); the boundary's rom.halt_ok claim (rom0 at
+  runs the M Router inside DL-B): Spartan's rom0, rom1, rom3 (stage 3); the boundary's exit-kind claim (rom0 at
   cycle T − 1, stage 4, J5.7); Q_kind, Q_ld (stage 5); Q_st (stage 9); rom0 from DL-A (stage 12); rom0 from DL-B, then
   [M] rom3 from the M Router (stage 13); rom0, then rom3, from DL-C (stage 16): **11 without an M table (ℓ = 0), 12 with**
   (the RV64IMAC protocol's list has rom2's claim instead of halt_ok's). The γ coefficients and the program slot's V_i follow this
@@ -327,12 +310,12 @@ Every γ and α site has loss 1 whatever its element count, so these counts chan
 transcript's lengths and the census.
 
 **Why every new site meets the target.** The CPU four-row skip has loss 8 and 3 grinding bits. Each other round has loss 2 or 3 and 1 or 2 grinding bits, respectively. These rates are at most 2^-128. Every batching coefficient (α, γ, μ, σ) has loss 1, with 0 bits (σ: 1 bit), alone in its
-run or in a run whose gate covers the run's total (the tree σ-γ runs: loss 2, gate 1, σ's bit; ρ_z-γ: loss n + 1, gate
-⌈log2(n + 1)⌉; (r_f, r_o)-β: loss v + 7, gate ⌈log2(v + 7)⌉). The point sites (ρ_z, the final-RAM point) are multilinear identity tests with loss equal to their
-coordinate count and ⌈log2⌉ of it in grinding. The CPU four-row skip has loss 8 and three grind bits. Every row of the table is an existing
-kind of fiat-shamir.md with its existing rule; J13.4's ledger checks each exactly. The lanes' σ_M, δ_M, σ_TM and δ_TM
-test nothing (loss 0, no grinding, no rate): what binds each lane to the main transcript is the fork/join lemma's
-κ_bind (J13.1), not a site.
+run or in a run whose gate covers the run's total (the tree σ-γ runs: loss 2, gate 1, σ's bit; the joint RAM point and read batch have loss n + v + 7 and gate ⌈log2(n + v + 7)⌉). The point sites (ρ_z, the final-RAM point) are multilinear identity tests with loss equal to their
+coordinate count and ⌈log2⌉ of it in grinding. No new kind of site is added: every row of the table is an existing
+kind of fiat-shamir.md with its existing rule; J13.4's ledger checks each exactly.
+The lanes' fork and digest sites test
+nothing (loss 0, no grinding, no rate): what binds the lane to the main transcript is the fork/join lemma's κ_bind
+(J13.1), not a site.
 
 **CPU Spartan.** Zero-pad both row families to 128 rows. Draw the cycle equality point,
 the five high row coordinates and a field coefficient λ together (loss and coordinate count n + 6).
@@ -377,8 +360,7 @@ to 2^18 carriers for the PCS only). With an M table BitZ's κ₀ dominates as in
 
 **Census (implementation).** `crates/magnetar/tests/fs_census_jolt.rs` transcribes the ledger: w_f address rounds, D_S, μ's elements (4 with pc_hi, 3 without) and
 the boundary's coordinates, the claim counts above (Mosaic, DL-A, DL-C, Shout, the slots), the per-slot Mosaics over
-the logical sizes, L, the register Twist's 7 rounds, ρ_z with its gate and γ's 4 elements, (r_f, r_o) with its gate and
-β's 3 elements, the second RAM tree with its leaf values sent once. At this revision it replays the **census data**
+the logical sizes, L, the register Twist's 7 rounds, ρ_z with its gate and γ's 4 elements, the joint RAM point and five batching coefficients, and the single RAM tree. At this revision it replays the **census data**
 through the recorder (`Recorder<Replay>`: the data's own draws, messages and grinding) and checks the data's runs, the
 recorder and the comparison's fault detection. It also records the implemented verifier draw by draw against the
 data (J16): `prover::frontend::verify` under a `Recorder` on an honest frontend proof built to the case's exact
@@ -471,8 +453,8 @@ claim identifier.
 `ledger-jolt-census.json`, `sections/gen-jolt-totals.tex`, `sections/gen-jolt-headline.tex`,
 `sections/gen-jolt-backends.tex`, `sections/gen-jolt-whir-r.tex`) imports `ledger_rv64imac.py` unchanged and:
 - builds Jolt's sites from the RV64IMAC protocol's: Shout's w_f rounds and D_S tree, Next's μ and boundary, Mosaic's α and n_G (the
-  J10.2 layout, without PI), L with the RAM group's two trees, the per-slot Mosaics over the logical slot sizes, and
-  (with `registry`) A's sites of J6.5 and J8.4 and the Jolt claim counts of J13.3 (`mosaic_cpu`, DL-A's 1 + L + 2,
+  J10.2 layout, without PI), L with one RAM address tree, the per-slot Mosaics over the logical slot sizes, and
+  (with `registry`) A's sites of J6.5 and J8.4 and the Jolt claim counts of J13.3 (`mosaic_cpu`, DL-A's 1 + L,
   Shout's count, the slot lists, in production order: "claim_lists");
 - forms the squeeze runs **per transcript instance** (main first, then the M lane, then the Trees M lane; a run never
   crosses instances, and an instance's first site starts a run), with `rate_log2` null for a run of loss 0 and maxima over the finite rates;

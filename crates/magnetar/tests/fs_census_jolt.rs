@@ -793,7 +793,7 @@ const LISTS: [&str; 9] = [
 ];
 
 /// J13.3's ordered claim lists ("claim_lists", normative by J4.4): every list in production order along the pool tags,
-/// and J13.3's counts on the shape's own L and w_f: Mosaic's CPU part 37 + L + w_f + 2[U] (w_hi > 0), DL-A 1 + 2 + L,
+/// and J13.3's counts on the shape's own L and w_f: Mosaic's CPU part 37 + L + w_f + 2[U] (w_hi > 0), DL-A 1 + L,
 /// DL-C the registry's 26, Shout 11 without M operations and 12 with, the program slot two image claims and Shout's
 /// V_i, the trusted-advice slot 2.
 #[test]
@@ -811,7 +811,7 @@ fn claim_lists_are_in_production_order_with_j13_3s_counts() {
         let count = |l: &str| list(s, l).len();
         assert_eq!(count("mosaic_cpu_without_U"), 37 + l_ram + w_f, "{name}");
         assert_eq!(count("mosaic_cpu_with_U"), 37 + l_ram + w_f + 2, "{name}");
-        assert_eq!(count("dl_a"), 1 + 2 + l_ram, "{name}");
+        assert_eq!(count("dl_a"), 1 + l_ram, "{name}");
         assert_eq!(count("dl_c") as u64, d.ledger["a_registry"]["dl_c_claims"].as_u64().unwrap(), "{name}");
         assert_eq!((count("shout_P0"), count("shout_Pfull")), (11, 12), "{name}");
         assert_eq!((count("program_slot_P0"), count("program_slot_Pfull")), (2 + 11, 2 + 12), "{name}");
@@ -868,7 +868,7 @@ fn a_swap_of_two_producers_breaks_production_order() {
 
 /// The census sites batch exactly the claims J13.3 counts: Mosaic's α (its CPU part 37 + L + w_f + 2[U] with w_hi > 0,
 /// 34 + L + w_f + 2[U] without, plus the RV64IMAC protocol's M claims of P's class ([`m_claims`]: 15 + n for the full
-/// set), n more with a pair table), DL-A's γ (1 + 2 + L), DL-C's γ (the registry's 26), Shout's γ (11, or 12 with M
+/// set), n more with a pair table), DL-A's γ (1 + L), DL-C's γ (the registry's 26), Shout's γ (11, or 12 with M
 /// operations), the program slot's α (2 + Shout's, in committed mode only) and the trusted-advice slot's (2, with
 /// trusted advice only); at the shapes with "claim_lists" these are also the lists' lengths.
 #[test]
@@ -888,7 +888,7 @@ fn the_census_sites_batch_the_listed_claims() {
         // The RV64IMAC protocol's M claims of P's class, and n more with a pair table (design C, l' > 0).
         let m_claims = if full { m_claims(c.ops(), c.n) + if c.lp > 0 { c.n } else { 0 } } else { 0 };
         assert_eq!(at("7.2 Mosaic", "alpha"), mosaic_cpu + m_claims, "{what}: Mosaic");
-        assert_eq!(at("DL-A broadcast", "gamma"), 1 + 2 + l_ram, "{what}: DL-A");
+        assert_eq!(at("DL-A broadcast", "gamma"), 1 + l_ram, "{what}: DL-A");
         assert_eq!(at("DL-C broadcast", "gamma"), dl_c, "{what}: DL-C");
         assert_eq!(at("5.8 Shout", "gamma"), shout, "{what}: Shout");
         let has = |stage: &str| c.sites.iter().any(|s| s.stage == stage);
@@ -905,7 +905,7 @@ fn the_census_sites_batch_the_listed_claims() {
         if s.is_object() {
             assert_eq!((s["L"].as_u64(), s["w_f"].as_u64()), (Some(l_ram as u64), Some(w_f as u64)), "{what}");
             assert_eq!(list(s, if u { "mosaic_cpu_with_U" } else { "mosaic_cpu_without_U" }).len(), mosaic_cpu, "{what}");
-            assert_eq!(list(s, "dl_a").len(), 1 + 2 + l_ram, "{what}");
+            assert_eq!(list(s, "dl_a").len(), 1 + l_ram, "{what}");
             assert_eq!(list(s, "dl_c").len(), dl_c, "{what}");
             let (sl, pl) = if full { ("shout_Pfull", "program_slot_Pfull") } else { ("shout_P0", "program_slot_P0") };
             assert_eq!((list(s, sl).len(), list(s, pl).len()), (shout, 2 + shout), "{what}");

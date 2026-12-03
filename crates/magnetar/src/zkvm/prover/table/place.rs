@@ -108,7 +108,7 @@ pub fn classify(
             slots.push(Slot::Zero); // the tracer's Decode fault (J5.5)
             continue;
         };
-        if matches!(word & 0x7f, 0x0b | 0x2b) && !starts.is_start(pc_a) {
+        if (matches!(word & 0x7f, 0x0b | 0x2b) || matches!(word, 0x0010_0073 | jolt_riscv::JOLT_SUCCESS_WORD)) && !starts.is_start(pc_a) {
             slots.push(Slot::Zero); // a phantom inline word (N9)
             continue;
         }
@@ -252,11 +252,11 @@ pub fn emit(pl: &Placement, w_f: u32, ctx: &GuestCtx) -> Result<Vec<RowJ>, Refus
                 if m == 0 {
                     // A one-row template is a single-row instruction (J9.2): halt_ok as J9.1.
                     entry.pc4 = successor;
-                    let jalr_self =
-                        entry.flags & kflag::JALR != 0 && site.rd() == site.rs1() && site.rd() != 0;
-                    if !jalr_self {
-                        entry.flags |= kflag::HALT_OK;
-                    }
+                    entry.flags |= match site.word {
+                        jolt_riscv::JOLT_SUCCESS_WORD => kflag::HALT_OK,
+                        0x0010_0073 => kflag::EBREAK,
+                        _ => 0,
+                    };
                     rows[j] = entry;
                     continue;
                 }

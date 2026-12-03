@@ -23,17 +23,16 @@ type B = DefaultHash;
 const MEM_CONF: &[u8] = br#"{"mem_conf": {"max_input_size": 64, "max_output_size": 64, "max_trusted_advice_size": 0,
     "max_untrusted_advice_size": 0, "stack_size": 4096, "heap_size": 32768}}"#;
 
-/// An ELF of `body` (one `.text` section) with the SDK's exit: x7 stored as the first output doubleword, then the
-/// termination word; and its memory configuration.
+/// An ELF of `body` (one `.text` section) with the SDK's exit: x7 stored as the first output doubleword, then the success halt; and its memory configuration.
 fn guest(body: &[u32]) -> (Vec<u8>, MemConfig) {
     let probe = Program::new(&minimal_elf(&[0x13, 0, 0, 0]), MEM_CONF).unwrap();
-    let (out, term) = (probe.layout.output_start, probe.layout.termination);
+    let out = probe.layout.output_start;
     let mut w = body.to_vec();
     w.extend(load_u32(9, out as u32));
-    w.extend([s(3, 9, 7, 0), i(0x13, 0, 11, 0, 1), s(3, 9, 11, (term - out) as i32), HALT]);
+    w.extend([s(3, 9, 7, 0), HALT]);
     let elf = minimal_elf(&w.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>());
     let p = Program::new(&elf, MEM_CONF).unwrap();
-    assert_eq!((p.layout.output_start, p.layout.termination), (out, term), "the I/O block does not move with the text");
+    assert_eq!(p.layout.output_start, out, "the I/O block does not move with the text");
     (elf, p.config)
 }
 

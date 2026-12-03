@@ -61,8 +61,6 @@ pub struct HonestHost {
     pub tape_at: usize,
     /// The layout for VirtualHostIO's advice writes; `None`: they append nothing (a host for tests).
     host_io: Option<Layout>,
-    /// The device's panic flag: set by any store into the panic doubleword ([`HonestHost::panic_stored`]).
-    panic: bool,
     forged: Option<Box<dyn FnMut() -> Vec<u64>>>,
 }
 
@@ -76,7 +74,6 @@ impl HonestHost {
             tape,
             tape_at: 0,
             host_io: None,
-            panic: false,
             forged: None,
         }
     }
@@ -92,7 +89,6 @@ impl HonestHost {
             tape_len: self.tape.len(),
             tape_at: self.tape_at,
             host_io: self.host_io,
-            panic: self.panic,
         }
     }
 
@@ -126,7 +122,6 @@ pub(super) struct HostState {
     tape_len: usize,
     tape_at: usize,
     host_io: Option<Layout>,
-    panic: bool,
 }
 
 impl HostState {
@@ -144,7 +139,6 @@ impl HostState {
             tape_len,
             tape_at,
             host_io,
-            panic,
         } = *self;
         let tape = tape[..tape_len].to_vec();
         HonestHost {
@@ -154,7 +148,6 @@ impl HostState {
             tape,
             tape_at,
             host_io,
-            panic,
             forged: None,
         }
     }
@@ -216,19 +209,9 @@ impl HonestHost {
                 } else if let Some(l) = &self.host_io {
                     if m.x[10] as u32 == ADVICE_WRITE_CALL_ID {
                         if let Some(range) = advice_write_range(l, m.x[11], m.x[12]) {
-                            // The tracer reads the panic and termination doublewords through its device: the panic
-                            // flag in every byte, zero (`JoltDevice::load`; ), not as stored. Before,
-                            // such a write was refused, an honest run the prover could not prove (security review
-                            // D, V4).
-                            let panic = self.panic as u8;
                             let byte = |a: u64| {
-                                if (l.panic..l.termination).contains(&a) {
-                                    panic
-                                } else if (l.termination..l.io_end).contains(&a) {
-                                    0
-                                } else {
-                                    m.ram.index(a & !7).map_or(0, |k| (m.ram.get(k) >> (8 * (a & 7))) as u8)
-                                }
+                                let k = (a - l.io_start()) / 8;
+                                (m.ram.get(k) >> (8 * (a & 7))) as u8
                             };
                             self.tape.extend(range.map(byte));
                         }
@@ -240,11 +223,7 @@ impl HonestHost {
         Ok(())
     }
 
-    /// A cycle stored into the panic doubleword: the device's panic flag is set from now on, whatever the value
-    /// (J5.4; the tracer's `JoltDevice::store`). A host read of the panic word sees the flag (J12.3's advice writes).
-    pub fn panic_stored(&mut self) {
-        self.panic = true;
-    }
+
 }
 
 #[cfg(test)]
@@ -253,11 +232,8 @@ mod tests {
     use crate::zkvm::jolt_eei::layout::MemConfig;
     use crate::zkvm::prover::exec::WindowRam;
 
-    /// Security review D, V4: an advice write over the panic and termination doublewords appends the device's bytes,
-    /// the panic flag (set by any store into the panic doubleword, whatever the value) and zero, never the RAM words
-    /// a proof holds there (the termination word holds 1 after the SDK's exit).
     #[test]
-    fn advice_writes_read_the_device_view_of_panic_and_termination() {
+    fn advice_writes_read_ram_bytes() {
         let config = MemConfig {
             max_input_size: 64,
             max_trusted_advice_size: 0,
@@ -272,14 +248,11 @@ mod tests {
         let mut host = HonestHost::new(CODE_BASE, host_io.to_le_bytes().to_vec(), Vec::new()).with_host_io(layout);
         let io = layout.io_start();
         let mut ram = WindowRam::new(io, 17);
-        ram.set((layout.panic - io) / 8, 0x0101);
-        ram.set((layout.termination - io) / 8, 1);
+        ram.set((layout.output_start - io) / 8, 0x0101);
+        ram.set(((layout.output_start + 8) - io) / 8, 1);
         let mut m = MachineJ::new(0, 9, ram);
-        (m.x[10], m.x[11], m.x[12]) = (ADVICE_WRITE_CALL_ID as u64, layout.panic, 16);
+        (m.x[10], m.x[11], m.x[12]) = (ADVICE_WRITE_CALL_ID as u64, layout.output_start, 16);
         host.begin(&m, 0, None).unwrap();
-        assert_eq!(host.tape, vec![0; 16], "no store into the panic doubleword yet: flag 0, termination 0");
-        host.panic_stored();
-        host.begin(&m, 0, None).unwrap();
-        assert_eq!(&host.tape[16..], &[[1u8; 8], [0; 8]].concat()[..], "the flag in every panic byte, termination 0");
+        assert_eq!(host.tape, [0x0101u64.to_le_bytes(), 1u64.to_le_bytes()].concat());
     }
 }

@@ -1,16 +1,4 @@
-//! The Jolt definition layers (dl.rs on the Jolt circuit and map): DL-A (the bitwise layer on `and`,
-//! then the broadcast layer on ramaddr, acc_ld, acc_st: 1 + L + 2 claims in production order), DL-B (xa with the `xr`
-//! term, b; with an M table (ℓ ≠ 0) the M Router's t phase and Trees M, as the RV64IMAC protocol's R3), DL-C (7-bit ra1, ra2, wa, mode_guard,
-//! static_cause: 26 claims). With an M table DL-B leaves Trees M's input in the pool ([`TreesMInput`]): the trees run on
-//! the Trees M lane ([`prove_m_trees`], `super::super::frontend`), after DL-B's last site (κ_4, or e_P with a pair
-//! table).
-//!
-//! The layers are the RV64IMAC protocol's (`crate::subprotocols::dl`) on the Jolt circuit: xa's select with the `xr` term (J11.4) is a broadcast
-//! form `dl::layer` reads from the circuit, and the 7-bit addresses and the 15-column mode_guard are its blocks. The
-//! one Jolt addition is DL-A's acc_ld and acc_st (J6.3), virtual-defined columns that are no z blocks
-//! (`dl::acc_blocks`). Each layer takes its claims from the pool in production order and, for DL-A and DL-C, checks
-//! their producers against the Jolt claim manifest (J13.3, J4.4: normative), so a list in another order is refused
-//! before the transcript moves.
+//! DL-A checks the AND word and the RAM address. DL-B and DL-C check the operand and control definitions.
 
 use crate::zkvm::circuit::Circuit;
 use crate::zkvm::columns::ColumnMap;
@@ -20,8 +8,8 @@ use crate::zkvm::prover::circuit::ClaimManifest;
 use crate::zkvm::prover::types::{tag, Claims, Pool, PublicJ, TreesMInput, WitnessJ};
 use crate::zkvm::prover::{ProverJ, Side, VerifierJ};
 
-/// DL-A's broadcast segments in kind 1: ramaddr's block, then the two access kinds of J6.3.
-const DL_A: [Segment; 3] = [Segment::RamAddr, Segment::AccLd, Segment::AccSt];
+/// DL-A's broadcast segments in kind 1: the RAM address block.
+const DL_A: [Segment; 1] = [Segment::RamAddr];
 const DL_B: [Segment; 2] = [Segment::Xa, Segment::B];
 const DL_C: [Segment; 5] = [Segment::Ra1, Segment::Ra2, Segment::Wa, Segment::ModeGuard, Segment::StaticCause];
 
@@ -36,8 +24,6 @@ fn fail(side: Side, why: &'static str) -> Error {
 fn segment_of(id: &str) -> Option<Segment> {
     id.split(' ').find_map(|w| match w {
         "ramaddr" => Some(Segment::RamAddr),
-        "acc_ld(r_t)" => Some(Segment::AccLd),
-        "acc_st(r_t)" => Some(Segment::AccSt),
         "mode_guard" => Some(Segment::ModeGuard),
         "static_cause" => Some(Segment::StaticCause),
         "ra1" => Some(Segment::Ra1),
@@ -96,14 +82,7 @@ fn push(pool: &mut Pool, stage: &'static str, claims: Vec<Claim>) {
     pool.push(stage, Claims { claims, ..Default::default() });
 }
 
-/// DL-A's blocks in kind 1: ramaddr's (from the circuit), then acc_ld and acc_st.
-fn dl_a_blocks(c: &Circuit) -> Vec<crate::subprotocols::dl::Block> {
-    let mut blocks = crate::subprotocols::dl::broadcast_blocks(c, &[Segment::RamAddr]);
-    blocks.extend(crate::subprotocols::dl::acc_blocks(c));
-    blocks
-}
-
-/// DL-A reduces the bitwise AND followed by the memory address and access flags.
+/// DL-A reduces the bitwise AND followed by the memory address.
 pub fn prove_memory<P: ProverJ>(tr: &mut P, public: &PublicJ, witness: &WitnessJ, pool: &mut Pool) -> Result<()> {
     let circuits = public.circuits;
     let (c, map) = (&circuits.cpu, &circuits.map);
@@ -112,7 +91,7 @@ pub fn prove_memory<P: ProverJ>(tr: &mut P, public: &PublicJ, witness: &WitnessJ
     let out = crate::subprotocols::dl::prove_bitwise(tr, c, planes, Segment::And, &and_claim)?;
     push(pool, tag::DL_A, out.claims);
     let claims = take_checked(pool, &DL_A, &circuits.claims, tag::DL_A, Side::Prover)?;
-    let out = crate::subprotocols::dl::prove_broadcast_on(tr, c, map, planes, &dl_a_blocks(c), &claims, false)?;
+    let out = crate::subprotocols::dl::prove_broadcast(tr, c, map, planes, &DL_A, &claims)?;
     push(pool, tag::DL_A, out.claims);
     Ok(())
 }
@@ -124,7 +103,7 @@ pub fn verify_memory<V: VerifierJ>(tr: &mut V, public: &PublicJ, pool: &mut Pool
     let out = crate::subprotocols::dl::verify_bitwise(tr, c, Segment::And, &and_claim)?;
     push(pool, tag::DL_A, out.claims);
     let claims = take_checked(pool, &DL_A, &circuits.claims, tag::DL_A, Side::Verifier)?;
-    let out = crate::subprotocols::dl::verify_broadcast_on(tr, c, map, &dl_a_blocks(c), &claims, false)?;
+    let out = crate::subprotocols::dl::verify_broadcast(tr, c, map, &DL_A, &claims)?;
     push(pool, tag::DL_A, out.claims);
     Ok(())
 }

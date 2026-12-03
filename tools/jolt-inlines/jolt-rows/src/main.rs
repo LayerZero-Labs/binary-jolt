@@ -1,4 +1,4 @@
-//! J3-C evidence tool. Lists every inline that Jolt's in-tree crates register at the pin 44a878f0, materializes
+//! J3-C evidence tool. Lists every inline that Jolt's in-tree crates register at the pin 708e6a05, materializes
 //! each one's row sequence with Jolt's own expander (the rows Jolt's tracer executes and its bytecode holds), and checks
 //! the properties the J3 spec (specs/binary-jolt/jolt/inlines.md) relies on:
 //!
@@ -40,7 +40,7 @@ extern crate jolt_inlines_p256 as _;
 extern crate jolt_inlines_secp256k1 as _;
 extern crate jolt_inlines_sha2 as _;
 
-pub const PIN: &str = "44a878f0748ccb176064312794d95440f525a180";
+pub const PIN: &str = "708e6a0519e372065b0f504e31c85fb7fe5b5bba";
 /// Canonical operand registers of a template.
 pub const CANON: (u8, u8, u8) = (10, 11, 12);
 

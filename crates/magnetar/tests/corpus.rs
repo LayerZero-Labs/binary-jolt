@@ -799,10 +799,10 @@ fn small_guest(name: &str) -> PathBuf {
     let mut c = magnetar::zkvm::jolt_eei::layout::MemConfig::from_program_json(MEM_CONF.as_bytes(), 0).unwrap();
     c.program_size = 0;
     let l = magnetar::zkvm::jolt_eei::layout::Layout::new(&c).unwrap();
-    let (out, term) = (l.output_start, l.termination);
+    let out = l.output_start;
     let mut w = vec![i(0x13, 0, 7, 0, 40), i(0x13, 0, 8, 0, 2), r(0x33, 0, 1, 7, 7, 8), i(0x13, 0, 7, 7, 1)];
     w.extend(load_u32(9, out as u32));
-    w.extend([s(3, 9, 7, 0), i(0x13, 0, 11, 0, 1), s(3, 9, 11, (term - out) as i32), HALT]);
+    w.extend([s(3, 9, 7, 0), HALT]);
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("corpus").join(name);
     std::fs::create_dir_all(&dir).unwrap();
     let text: Vec<u8> = w.iter().flat_map(|x| x.to_le_bytes()).collect();
@@ -825,6 +825,53 @@ fn a_small_guest_proves_and_verifies() {
     assert_eq!(d["i1"]["verdict"], "proved", "{d:#}");
     assert_eq!(d["i1"]["outputs_match_tracer"], true, "{d:#}");
     println!("verified_guest_sha256={}", d["i1"]["narg_sha256"].as_str().unwrap());
+}
+
+/// The old status words are writable gap words. Only the halt instruction
+/// selects the public exit kind. An unchanged store to a protected word is legal.
+#[test]
+fn upstream_ram_and_exit_kinds_prove() {
+    use magnetar::zkvm::jolt_eei::{layout::{Layout, MemConfig}, reference::minimal_elf};
+    use magnetar::zkvm::prover::testkit::honest::gen::*;
+    let conf = MEM_CONF.replace("max_input_size\": 64", "max_input_size\": 8")
+        .replace("max_output_size\": 64", "max_output_size\": 40");
+    let config = MemConfig::from_program_json(conf.as_bytes(), 64).unwrap();
+    let layout = Layout::new(&config).unwrap();
+    assert!(layout.output_end + 8 <= magnetar::zkvm::prover::RAM_START);
+    let last_word = layout.io_start() + 8 * (layout.max_ram_words - 1);
+    assert!(last_word >= layout.heap_end);
+    for (name, exit) in [("success", HALT.to_le_bytes().to_vec()),
+                         ("panic", 0x0010_0073u32.to_le_bytes().to_vec()),
+                         ("compressed-panic", 0x9002u16.to_le_bytes().to_vec())] {
+        let mut words = load_u32(9, layout.output_end as u32);
+        words.extend([i(0x13, 0, 7, 0, 81), s(3, 9, 7, 0), i(0x03, 3, 8, 9, 0)]);
+        words.extend(load_u32(9, u32::try_from(last_word).unwrap()));
+        words.extend([s(3, 9, 8, 0), i(0x03, 3, 8, 9, 0)]);
+        words.extend(load_u32(9, layout.input_start as u32));
+        words.extend([i(0x03, 3, 7, 9, 0), s(3, 9, 7, 0)]);
+        words.extend(load_u32(9, layout.output_start as u32));
+        words.push(s(3, 9, 8, 0));
+        let mut text: Vec<_> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+        text.extend(exit);
+        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("upstream-ram").join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("program.elf"), minimal_elf(&text)).unwrap();
+        std::fs::write(dir.join("program.json"), &conf).unwrap();
+        let report = drive(name, &dir, None, &dir.join("keys"), Faults::default());
+        assert_eq!(report["i1"]["verdict"], "proved", "{report:#}");
+        assert_eq!(report["i1"]["outputs_match_tracer"], true, "{report:#}");
+        assert_eq!(report["tracer"]["panic"], name != "success", "{report:#}");
+    }
+}
+
+#[test]
+fn upstream_stack_overflow_is_an_execution_refusal() {
+    let dir = committed_corpus().join("overflow-stack");
+    let key_dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("stack-overflow-keys");
+    let doc = drive("overflow-stack", &dir, Some(&dir.join("fixture")), &key_dir, Faults::default());
+    assert_eq!(doc["tracer"]["halted"], false, "{doc:#}");
+    assert_eq!(doc["i1"]["verdict"], "refused", "{doc:#}");
+    assert_eq!(doc["i1"]["row"], "S1", "{doc:#}");
 }
 
 /// Separate processes keep the in-memory setup memo out of this comparison.

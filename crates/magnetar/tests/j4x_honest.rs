@@ -94,9 +94,6 @@ fn run_with_is_the_least_honest_trace() {
         body.extend(load_u32(9, l.output_start as u32).into_iter().map(Ins::W));
         body.push(Ins::W(s(3, 9, 7, 0)));
         body.push(Ins::W(s(3, 9, 10, 8)));
-        // The SDK's exit: the termination word = 1.
-        body.push(Ins::W(i(0x13, 0, 11, 0, 1)));
-        body.push(Ins::W(s(3, 9, 11, (l.termination - l.output_start) as i32)));
         if seed == 3 {
             for _ in 0..300 {
                 body.push(Ins::W(r(0x33, 0, 1, 7, 7, 10)));
@@ -132,7 +129,7 @@ fn run_with_is_the_least_honest_trace() {
         // The same cycles as the executor's own run at that T.
         let mut host = HonestHost::new(RAM_START, fx.bytes(), vec![]);
         let mut mj = MachineJ::new(0, fx.table.w_pc(), fx.ram());
-        let direct = run(&mut mj, &fx.table, &fx.regions, &mut host, None, 1 << h.n, |_, _| {}).unwrap();
+        let direct = run(&mut mj, &fx.table, &fx.regions, &mut host, 1 << h.n, |_, _| {}).unwrap();
         assert_eq!(direct.cycles, h.run.cycles);
         assert_eq!(direct.halt_cycle, h.run.halt_cycle);
         // The outputs are the two stored doublewords; no panic; no untrusted string.
@@ -141,56 +138,7 @@ fn run_with_is_the_least_honest_trace() {
         assert_eq!(h.outputs.len() as u64, l.output_end - l.output_start);
         assert_eq!(u64::from_le_bytes(h.outputs[..8].try_into().unwrap()), stored(k_out));
         assert_eq!(u64::from_le_bytes(h.outputs[8..16].try_into().unwrap()), stored(k_out + 1));
-        assert!(!h.panic);
+        assert_eq!(h.panic, seed % 2 == 0);
         assert_eq!(h.d_u, None);
-    }
-}
-
-/// p is the device's flag (any store into the panic doubleword); the final panic and termination words must be J6.4's
-/// E = (p, 1 - p), or the run is unprovable (S5).
-#[test]
-fn run_with_reads_p_from_the_device_flag() {
-    use magnetar::zkvm::jolt_eei::Device;
-    use magnetar::zkvm::jolt_eei::Fixture;
-    use magnetar::subprotocols::router::rows::FetchTable;
-    use magnetar::zkvm::prover::honest::{run_with, Setup};
-    use magnetar::zkvm::prover::testkit::honest::gen::*;
-    use magnetar::zkvm::prover::testkit::honest::ProgramFx;
-    use magnetar::zkvm::prover::RAM_START;
-    let provs = providers();
-    let l = {
-        let mut c = config();
-        c.program_size = 0;
-        magnetar::zkvm::jolt_eei::layout::Layout::new(&c).unwrap()
-    };
-    let (pan, term) = ((l.panic - l.output_start) as i32, (l.termination - l.output_start) as i32);
-    // (panic word value, termination word value; None: no store) -> the expected p, or a refusal.
-    let cases: [(Option<i32>, Option<i32>, Result<bool, &str>); 6] = [
-        (None, Some(1), Ok(false)),
-        (Some(1), None, Ok(true)),
-        (None, None, Err("S5")),
-        (Some(2), None, Err("S5")),
-        (Some(1), Some(1), Err("S5")),
-        (Some(0), Some(1), Err("S5")),
-    ];
-    for (k, (w_pan, w_term, want)) in cases.into_iter().enumerate() {
-        let mut body = load_u32(9, l.output_start as u32);
-        for (v, off) in [(w_pan, pan), (w_term, term)] {
-            if let Some(v) = v {
-                body.push(i(0x13, 0, 11, 0, v));
-                body.push(s(3, 9, 11, off));
-            }
-        }
-        let fx = ProgramFx::new(program(&body), config(), Device::default(), false, &provs);
-        let ops = (0..1u64 << fx.table.w_f).fold(0u16, |o, j| o | fx.table.row_at(2 * j).mop);
-        let image = fx.image();
-        let setup = Setup { entry: RAM_START, loaded: &image, text: fx.text, layout: &fx.layout, w_pc: fx.table.w_pc(), ops, n_range: (8, 22), l_range: (17, 32) };
-        let fixture = Fixture { input: vec![], trusted_advice: vec![], untrusted_advice: vec![], advice_tape: None };
-        let got = run_with(&setup, &fx.table, |p| IntervalRegions::from_layout(&fx.layout, fx.text, fx.l, p), &fixture);
-        match (got, want) {
-            (Ok(h), Ok(p)) => assert_eq!(h.panic, p, "case {k}"),
-            (Err(e), Err(row)) => assert_eq!(e.row, row, "case {k}: {}", e.why),
-            (got, want) => panic!("case {k}: {:?} against {want:?}", got.map(|h| h.panic)),
-        }
     }
 }

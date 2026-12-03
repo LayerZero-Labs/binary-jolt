@@ -48,8 +48,7 @@ below with Next and the boundary pc(0) = entry). The committed bits per cycle ar
   serves AUIPC (mode TARGET); in Jolt **AUIPC compiles to mode IMM** with imm = pc_A + sext(imm20 ≪ 12) (mod 2^64),
   a per-row constant, so `target` holds only control targets (64 → w_pc + 1 bits per row, J9.3's slot budget);
 - `odd` (1 bit): 1 exactly on pool rows;
-- `halt_ok` (1 bit, J3.2 item 7; A's definition): 1 exactly on live guest rows of single-row instructions other than a
-  JALR with rd = rs1 ≠ x0 (J5.7's boundary reads it at cycle T − 1).
+- `halt_ok` (1 bit, J3.2 item 7; A's definition): 1 exactly on decoded success instructions (J5.7's boundary reads it at cycle T − 1).
 
 **Jolt W vector (normative order; J8.4: "J9 lays it out").** Each field low bit first, in this order: `live` (1),
 `strap` (1), `scause` (4), `ebreak` (1), `last` (1), `ra1` (7), `ra2` (7), `wd` (7), `use_imm`, `sub`, `sgn`, `jump`,
@@ -99,8 +98,7 @@ elements, and no site, z base or committed bit changes. The count is the generat
 
 **No public output in Jolt.** the base protocol's `public.output` z block (64 columns) and its row
 `public.output` ((halt ⊕ ebreak_fires)·(rv1 ⊕ pubout) = 0: a0 at EBREAK) are **removed** from the Jolt circuit.
-Jolt's outputs are final-RAM words (J6.4) and no Jolt cycle halts or fires an EBREAK trap (J5.7, P_noTrap), so the
-row is vacuous there; Spartan's verifier has no public block to evaluate in Jolt (the statement has no public
+Jolt's outputs are final-RAM words (J6.4) and the final ROM opening checks the exit kind (J5.7); Spartan's verifier has no public block to evaluate in Jolt (the statement has no public
 output word, J4.3).
 
 **Witness layout (z).** D.pc_hi adds a direct block `direct.state.pc_hi` (w_hi columns) and the Next map a virtual
@@ -108,8 +106,7 @@ block `next.pc_hi` (w_hi columns); Spartan's Z_b claims on them go to Mosaic and
 batches (pc, pc_hi, cause, halt) in this order, J13.3).
 Jolt's z blocks, placed by `layout_rv64imac.py`'s rule (sizes descending, then rom3 and mcov), are the base protocol's without
 `public.output` (−64) and `rom2` (−4: J9.1's W layout puts the tail of `pc4` and `target` in rom1), plus the two PC
-blocks (+2·w_hi). A's `acc_ld` and `acc_st` are **not** z columns (J6.3): they are defined only in
-DL-A, no CPU row reads them and Spartan sends no Z_b on them. **Tie rule:** a Jolt block of a size the historical RV64IMAC protocol already has is
+blocks (+2·w_hi). **Tie rule:** a Jolt block of a size the historical RV64IMAC protocol already has is
 placed after the base protocol's blocks of that size, state before next. The bases:
 rom0 0 (128); the ten 64-column blocks 128..767; ramaddr 768 (32; 17 ≤ L ≤ 32); the 16-column blocks state.pc, rest1,
 mode_guard (14 modes + the M column: 15 used), next.pc, then (w_hi = 16) state.pc_hi, next.pc_hi; the 8-column blocks
@@ -217,7 +214,7 @@ Jolt; P1 and P2′ are the base protocol's.
   instruction (the M extension's M2); a sequence row is an M row only if its template says so (C's inlines). The operation set P is
   the OR of `mop` over the whole table, pool rows included, so the binding of the M extension's M15 is unchanged.
 - **P3J (guest rows).** On every live guest row: `odd` = 0; on the row of a single-row instruction pc4 is pc_F + len
-  or the marker, and `halt_ok` = 1 unless the row is a JALR with rd = rs1 ≠ x0; every static control target the
+  or the marker, and only a decoded success instruction sets `halt_ok`; every static control target the
   circuit can take (any of `jump`, `br_eq`, `br_lt`, `br_inv` set and `jalr` clear) is even or SINK (the marker).
 - **P4J (sequences).** For every instantiated sequence (entry r_0 at slot j, rows r_1..r_m at pool indices
   p_1..p_m):
@@ -237,8 +234,7 @@ Jolt; P1 and P2′ are the base protocol's.
   instance of C's templates names only x0, the site's operands and cells 40..127; within an instance, a row reads a
   cell in 40..127 only after an earlier row of the same instance wrote it. J3.1 is the normative statement.
 - **P_mem** (J3.3): `mem` = 1 iff `ld` ∨ `store`; every memory row's imm carries c_ram.
-- **P_T**: no row sets mode TARGET. **P_noTrap** (Jolt, with J5.7): no row sets `strap` or `ebreak` (EBREAK and
-  ECALL compile as A's rows, J8.5).
+- **P_T**: no row sets mode TARGET. **P_noTrap** (Jolt, with J5.7): no row sets `strap`. Only a decoded EBREAK or C.EBREAK sets the panic marker.
 - **P_zero**: a zero row has every W field 0 (so `live` = `odd` = `halt_ok` = 0).
 - **P_entry** (with A's J5.7 and J14 Π1): `e_entry` is even, lies in [text_start, text_end), is an
   instruction start of the sweep (above; Jolt's prover likewise needs the entry to be a sweep instruction, its
@@ -340,7 +336,7 @@ CPU row (`fetch.parity`, J9.1), not part of Shout.
 ROM blocks and q_kind, q_ld, q_st), in pool order; claim i is on column group X_i at (η_i ‖ r_ti),
 η_i ∈ K^{c_{X_i}}. In Jolt that is **11 claims without an M table (ℓ = 0) and 12 with**: Spartan's rom0,
 rom1 and rom3 (Jolt has no rom2 block, J9.1), the three Router selectors, rom0 from DL-A, DL-B and DL-C, rom3 from
-DL-C, the boundary's `halt_ok` claim on rom0 at cycle T − 1 (J5.7), and rom3 from the M Router when ℓ ≠ 0 (J13.3
+DL-C, the boundary's exit-kind claim on rom0 at cycle T − 1 (J5.7), and rom3 from the M Router when ℓ ≠ 0 (J13.3
 lists them in order). In this frontend ℓ = 0 is admitted for every P, and the honest prover takes it iff the run has no
 M cycle (J2.3); the RV64IMAC protocol requires the Router claim whenever P ≠ 0.
 

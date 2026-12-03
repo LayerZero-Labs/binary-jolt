@@ -5,8 +5,8 @@
 //! (J5.3) is a multiple of 8 except stack_end and heap_end; the text range need not be 8-aligned either. The indices
 //! follow J6.1's table exactly:
 //! - k_t0 = ⌊(text_start - io_start)/8⌋, k_t1 = ⌈(text_end - io_start)/8⌉: every doubleword that overlaps the text;
-//! - k_c0 = ⌈(stack_end - io_start)/8⌉, k_c1 = ⌈(stack_end + 128 - io_start)/8⌉: the canary doublewords d with
-//!   stack_end <= d < stack_end + 128;
+//! - k_c0 = ⌊(stack_end - io_start)/8⌋, k_c1 = ⌈(stack_end + 128 - io_start)/8⌉: the doublewords that
+//!   overlap the canary;
 //! - k_h = ⌈(heap_end - io_start)/8⌉ = k_ram + `Layout::ram_doublewords`: the first doubleword at or above
 //!   ⌈heap_end⌉₈.
 
@@ -22,8 +22,6 @@ pub struct Window {
     pub l: u32,
     pub k_in: u64,
     pub k_out: u64,
-    pub k_pan: u64,
-    pub k_term: u64,
     pub k_ioend: u64,
     pub k_ram: u64,
     pub k_t0: u64,
@@ -61,25 +59,23 @@ fn indices(layout: &Layout, text: (u64, u64)) -> Result<Window, Refusal> {
     if k_h > 1u64 << L_MAX {
         return Err(refuse("Π4", format!("span of {k_h} doublewords exceeds 2^{L_MAX}")));
     }
-    let k_pan = k(layout.panic);
+
     let w = Window {
         io_start,
         l: 0,
         k_in: k(layout.input_start),
         k_out: k(layout.output_start),
-        k_pan,
-        k_term: k_pan + 1,
-        k_ioend: k_pan + 2,
+        k_ioend: k(layout.output_end),
         k_ram: k(RAM_START),
         k_t0: k(text_start),
         k_t1: k_up(text_end),
-        k_c0: k_up(layout.stack_end),
+        k_c0: k(layout.stack_end),
         k_c1: k_up(layout.stack_end + STACK_CANARY),
         k_h,
     };
-    // J6.1: k_ioend <= k_ram <= k_t0 < k_t1 <= k_c0 (the I/O block below RAM, the text inside the image).
+    // Text lies inside the image. Its last word may overlap the start of the canary.
     debug_assert_eq!(w.k_ioend, k(layout.io_end));
-    if !(w.k_ioend <= w.k_ram && w.k_ram <= w.k_t0 && w.k_t0 < w.k_t1 && w.k_t1 <= w.k_c0 && w.k_c1 <= w.k_h) {
+    if !(w.k_ioend <= w.k_ram && w.k_ram <= w.k_t0 && w.k_t0 < w.k_t1 && w.k_t1 <= k_up(layout.stack_end) && w.k_c1 <= w.k_h) {
         return Err(refuse("Π3", format!("layout indices out of order: {w:?}")));
     }
     Ok(w)
@@ -96,7 +92,7 @@ impl Window {
         Ok(Window { l, ..largest })
     }
 
-    /// (L_lo(Π), L_hi(Π)) of J14.1: L_lo = max(17, ⌈log2 k_c0⌉) (the window covers the io block and the program
+    /// (L_lo(Π), L_hi(Π)) of J14.1: L_lo covers every word of the program image (the window covers the io block and the program
     /// image), L_hi = max(L_lo, ⌈log2 k_h⌉) <= 32 (the window can cover everything up to the heap end).
     pub fn bounds(layout: &Layout, text: (u64, u64)) -> Result<(u32, u32), Refusal> {
         Self::largest(layout, text).map(|(lo, largest)| (lo, largest.l))
@@ -105,7 +101,9 @@ impl Window {
     /// The lowest permitted L and the full window used before the execution trace is sized.
     pub(in crate::zkvm::prover) fn largest(layout: &Layout, text: (u64, u64)) -> Result<(u32, Window), Refusal> {
         let w = indices(layout, text)?;
-        let lo = L_MIN.max(ceil_log2(w.k_c0));
+        // The image and the canary can share a word. Include that word in the minimum window.
+        let image_end = (layout.stack_end - w.io_start).div_ceil(8);
+        let lo = L_MIN.max(ceil_log2(image_end));
         let hi = lo.max(ceil_log2(w.k_h));
         debug_assert!(hi <= L_MAX, "checked by the span bound");
         Ok((lo, Window { l: hi, ..w }))

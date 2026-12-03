@@ -6,21 +6,22 @@ publish = false
 description = "magnetar packed frontend (experimental, non-admitted; specs/binary-jolt)"
 license = "MIT OR Apache-2.0"
 
-# The repository's only Cargo workspace. Execution semantics come from Jolt Git crates at the execution pin 44a878f0;
+# The repository's only Cargo workspace. Execution semantics come from Jolt Git crates at the execution pin 708e6a05;
 # the field algebra comes from Jolt at the fork base 92688c2d, unmodified. The one local Jolt fork, jolt-transcript, is
 # shared with Akita through the [patch] at the end of this file.
 [workspace]
 
 [dependencies]
 # The guest tracer and its inline registry must match the Jolt execution-semantics pin.
-jolt-tracer = { git = "https://github.com/a16z/jolt", rev = "44a878f0748ccb176064312794d95440f525a180", package = "tracer" }
-jolt-common = { git = "https://github.com/a16z/jolt", rev = "44a878f0748ccb176064312794d95440f525a180", package = "common" }
-jolt-inlines-fixtures = { git = "https://github.com/a16z/jolt", rev = "44a878f0748ccb176064312794d95440f525a180" }
+jolt-tracer = { git = "https://github.com/a16z/jolt", rev = "708e6a0519e372065b0f504e31c85fb7fe5b5bba", package = "tracer" }
+jolt-common = { git = "https://github.com/a16z/jolt", rev = "708e6a0519e372065b0f504e31c85fb7fe5b5bba", package = "common" }
+jolt-inlines-fixtures = { git = "https://github.com/a16z/jolt", rev = "708e6a0519e372065b0f504e31c85fb7fe5b5bba" }
 # `solinas` + `asm`: the fp128 prime field of the fpcheck zerocheck (BitZ round). Both features touch only
 # the Fp128 code. The same package as Akita's `jolt-field` (the ../jolt-field re-export), so the field types are shared.
 jolt-algebra = { git = "https://github.com/a16z/jolt", rev = "92688c2d4618a84e2012cc72c1c46fc2bb1b587b", default-features = false, features = ["binary", "parallel", "solinas", "asm"] }
 jolt-transcript = { path = "../jolt-transcript", default-features = false, features = ["transcript-keccak", "binary", "prover-grinding"] }
-jolt-riscv = { git = "https://github.com/a16z/jolt", rev = "44a878f0748ccb176064312794d95440f525a180" }
+jolt-riscv = { git = "https://github.com/a16z/jolt", rev = "708e6a0519e372065b0f504e31c85fb7fe5b5bba" }
+jolt-program = { git = "https://github.com/a16z/jolt", rev = "708e6a0519e372065b0f504e31c85fb7fe5b5bba", features = ["image"] }
 tempfile = "3"
 libc = "0.2"
 rayon = "1.12"

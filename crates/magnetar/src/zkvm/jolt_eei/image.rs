@@ -1,10 +1,10 @@
 //! A Jolt guest ELF loaded as Jolt's emulator loads it (tracer/src/emulator/mod.rs `setup_program` and
-//! crates/jolt-program/src/image/elf.rs `decode_elf`, a16z/jolt 44a878f0).
+//! crates/jolt-program/src/image/elf.rs `decode_elf`, a16z/jolt 708e6a05).
 //!
 //! Jolt builds two byte maps from the ELF, both in **section-header order** (where two sections overlap, the later
 //! header's bytes win; J3 spec J5.3):
 //! - the **admission image** of `decode_elf`: every section at or above `RAM_START` (NOBITS as no bytes), on which
-//!   Jolt's linear decode sweep refuses ELFs ([`decode_sweep`]) and which defines the instruction starts of Jolt's
+//!   Jolt's linear decode sweep refuses ELFs ([`decoded_starts`]) and which defines the instruction starts of Jolt's
 //!   bytecode ([`Image::is_sweep_start`]);
 //! - the **runtime image** of the tracer's `setup_program`, which the run executes ([`Image::loaded`]): the bytes of
 //!   every section of type PROGBITS, INIT_ARRAY, FINI_ARRAY or PREINIT_ARRAY at an address >= `RAM_START` with a
@@ -25,12 +25,10 @@
 //! - an ELF that defines a nonzero `tohost` symbol, which the tracer runs in riscv-tests mode (memory sized to the
 //!   test capacity, not the layout; `setup_program`), a mode Magnetar does not implement.
 
-use super::decode::{self, When};
 use super::layout::RAM_START;
 
 const SHT_PROGBITS: u32 = 1;
 const SHT_SYMTAB: u32 = 2;
-const SHT_NOBITS: u32 = 8;
 const SHT_INIT_ARRAY: u32 = 14;
 const SHT_FINI_ARRAY: u32 = 15;
 const SHT_PREINIT_ARRAY: u32 = 16;
@@ -74,76 +72,25 @@ pub struct Image {
     pub program_end: u64,
     pub text_start: u64,
     pub text_end: u64,
-    /// The instruction starts of `decode_elf`'s linear sweep of the admission image: per merged text range
-    /// `(start, end)`, one bit per halfword.
-    sweep: Vec<(u64, u64, Vec<u64>)>,
+    /// Addresses of the upstream decoder's source instructions, in ascending order.
+    sweep: Vec<u64>,
 }
 
-/// `decode_elf`'s sweep at the pin (crates/jolt-program/src/image/elf.rs): the executable sections (PROGBITS with
-/// ALLOC and EXECINSTR) at or above `RAM_START`, merged where they touch or overlap, read from the admission image
-/// (the bytes of every section there in header order, a later section's bytes winning; NOBITS and unwritten bytes
-/// are 0) and decoded linearly from each range's start. A zero halfword is padding; any other parcel must decode
-/// ([`When::Load`]), and a range must not end inside an instruction. Returns, per merged range, the instruction
-/// starts: the PCs of the nonzero parcels the sweep decodes (a zero padding halfword is no instruction).
-fn decode_sweep(b: &[u8], sections: &[Section]) -> Result<Vec<(u64, u64, Vec<u64>)>, String> {
-    let mut data = Vec::new();
-    let mut ranges = Vec::new();
-    for s in sections.iter().filter(|s| s.addr >= RAM_START) {
-        let end = s.addr.checked_add(s.size).ok_or("section extent overflows address space")?;
-        let bytes: &[u8] = if s.sh_type == SHT_NOBITS {
-            &[]
-        } else {
-            let at = usize::try_from(s.offset).ok();
-            let len = usize::try_from(s.size).ok();
-            at.zip(len)
-                .and_then(|(at, len)| b.get(at..at.checked_add(len)?))
-                .ok_or_else(|| format!("section {} data is not readable", s.name))?
-        };
-        if s.sh_type == SHT_PROGBITS && s.flags & SHF_ALLOC != 0 && s.flags & SHF_EXECINSTR != 0 {
-            ranges.push((s.addr, end));
-        }
-        data.push((s.addr, bytes));
+/// Use the same decoder as the tracer so both honor ELF data ranges and reject
+/// writable sections that overlap any protected code doubleword.
+pub(crate) fn decoded_starts(elf: &[u8]) -> Result<(Vec<u64>, u64), String> {
+    let image = jolt_program::image::decode_elf(elf, jolt_tracer::emulator::GUEST_PROFILE)
+        .map_err(|error| format!("Jolt refuses the ELF: {error}"))?;
+    let mut starts = Vec::with_capacity(image.instructions.len());
+    let mut end = 0;
+    for instruction in image.instructions {
+        let row = instruction.row();
+        let address = row.address as u64;
+        starts.push(address);
+        end = address.checked_add(if row.is_compressed { 2 } else { 4 })
+            .ok_or("source instruction end overflows")?;
     }
-    ranges.sort_unstable_by_key(|r| r.0);
-    let mut merged: Vec<(u64, u64)> = Vec::new();
-    for (start, end) in ranges {
-        match merged.last_mut() {
-            Some(last) if start <= last.1 => last.1 = last.1.max(end),
-            _ => merged.push((start, end)),
-        }
-    }
-    let mut sweep = Vec::new();
-    for (start, end) in merged {
-        let mut text = vec![0u8; usize::try_from(end - start).map_err(|_| "text range too large")?];
-        let mut starts = vec![0u64; text.len().div_ceil(128)];
-        for &(addr, bytes) in &data {
-            let (lo, hi) = (addr.max(start), (addr + bytes.len() as u64).min(end));
-            if lo < hi {
-                text[(lo - start) as usize..(hi - start) as usize].copy_from_slice(&bytes[(lo - addr) as usize..(hi - addr) as usize]);
-            }
-        }
-        let mut at = 0;
-        while at < text.len() {
-            let address = start + at as u64;
-            let Some(h) = text.get(at..at + 2) else {
-                return Err(format!("Jolt refuses the ELF: truncated instruction halfword at {address:#x}"));
-            };
-            let p = u16::from_le_bytes([h[0], h[1]]);
-            let next = match text.get(at + 2..at + 4) {
-                Some(n) => u16::from_le_bytes([n[0], n[1]]),
-                None if p & 3 == 3 => return Err(format!("Jolt refuses the ELF: truncated RV64 instruction word at {address:#x}")),
-                None => 0,
-            };
-            if p != 0 {
-                decode::instruction(p, next, When::Load)
-                    .map_err(|why| format!("Jolt refuses the ELF: the parcel {p:#06x} at {address:#x} does not decode ({why})"))?;
-                starts[at / 128] |= 1 << ((at / 2) % 64);
-            }
-            at += if p & 3 == 3 { 4 } else { 2 };
-        }
-        sweep.push((start, end, starts));
-    }
-    Ok(sweep)
+    Ok((starts, end))
 }
 
 /// The value of the `tohost` symbol as the tracer reads it (`ElfAnalyzer::read_symbol_map`): every SHT_SYMTAB
@@ -253,7 +200,8 @@ impl Image {
                 return Err(format!("symbol table {}: {} bytes, string table type {strtab:?}", s.name, s.size));
             }
         }
-        let sweep = decode_sweep(b, &sections)?;
+        let (sweep, text_end) = decoded_starts(b)?;
+        let text_start = *sweep.first().ok_or("no executable instruction at or above RAM_START")?;
         if tohost(b, &sections)? != 0 {
             return Err("the ELF defines `tohost`: Jolt's tracer runs it in riscv-tests mode (memory sized to its test capacity, \
                         not the layout), which Magnetar does not implement"
@@ -267,18 +215,10 @@ impl Image {
                 && s.size > 0
         };
         let mut loaded = Vec::new();
-        let (mut text_start, mut text_end) = (u64::MAX, 0);
         for s in sections.iter().filter(|s| loads(s)) {
             let end = s.offset.checked_add(s.size).ok_or("section extent overflows")?;
             let data = b.get(s.offset as usize..end as usize).ok_or_else(|| format!("section {} outside the file", s.name))?;
             loaded.push((s.addr, data.to_vec()));
-            if s.flags & SHF_EXECINSTR != 0 {
-                text_start = text_start.min(s.addr);
-                text_end = text_end.max(s.addr + s.size);
-            }
-        }
-        if text_start >= text_end {
-            return Err("no executable section at or above RAM_START".into());
         }
         let mut program_end = RAM_START;
         for s in sections.iter().filter(|s| s.addr >= RAM_START) {
@@ -287,16 +227,15 @@ impl Image {
         Ok(Image { entry, sections, loaded, program_end, text_start, text_end, sweep })
     }
 
+    pub(crate) fn starts(&self) -> &[u64] {
+        &self.sweep
+    }
+
     /// Whether `pc` is an instruction start of `decode_elf`'s linear sweep of the admission image (a decoded
     /// instruction of Jolt's bytecode). A jump into the middle of a 32-bit instruction lands on a PC that is not
     /// (J3 spec J5.6 N9).
     pub fn is_sweep_start(&self, pc: u64) -> bool {
-        self.sweep.iter().any(|(start, end, bits)| {
-            (*start..*end).contains(&pc) && (pc - start).is_multiple_of(2) && {
-                let h = ((pc - start) / 2) as usize;
-                bits[h / 64] >> (h % 64) & 1 == 1
-            }
-        })
+        self.sweep.binary_search(&pc).is_ok()
     }
 
     /// `program_end - RAM_START`, the `program_size` of the memory configuration.
@@ -317,21 +256,34 @@ mod tests {
         b[..7].copy_from_slice(b"\x7fELF\x02\x01\x01");
         b[16..18].copy_from_slice(&2u16.to_le_bytes());
         b[18..20].copy_from_slice(&0xf3u16.to_le_bytes());
+        b[20..24].copy_from_slice(&1u32.to_le_bytes());
         b[24..32].copy_from_slice(&RAM_START.to_le_bytes());
         b[40..48].copy_from_slice(&72u64.to_le_bytes());
         b[52..54].copy_from_slice(&64u16.to_le_bytes());
         b[58..60].copy_from_slice(&stride.to_le_bytes());
-        b[60..62].copy_from_slice(&2u16.to_le_bytes());
+        b[60..62].copy_from_slice(&3u16.to_le_bytes());
+        b[62..64].copy_from_slice(&2u16.to_le_bytes());
         b.extend_from_slice(&[0x13, 0, 0, 0, 0x13, 0, 0, 0]);
         b.resize(72 + usize::from(stride), 0);
         let mut text = vec![0u8; 64];
+        text[..4].copy_from_slice(&1u32.to_le_bytes());
         text[4..8].copy_from_slice(&SHT_PROGBITS.to_le_bytes());
         text[8..16].copy_from_slice(&(SHF_ALLOC | SHF_EXECINSTR).to_le_bytes());
         text[16..24].copy_from_slice(&RAM_START.to_le_bytes());
         text[24..32].copy_from_slice(&64u64.to_le_bytes());
         text[32..40].copy_from_slice(&8u64.to_le_bytes());
         b.extend_from_slice(&text);
-        b.resize(b.len().max(72 + 2 * usize::from(stride)), 0);
+        b.resize(72 + 2 * usize::from(stride), 0);
+        let names = b"\0.text\0.shstrtab\0";
+        let offset = 72 + 3 * usize::from(stride);
+        let mut strings = [0u8; 64];
+        strings[..4].copy_from_slice(&7u32.to_le_bytes());
+        strings[4..8].copy_from_slice(&SHT_STRTAB.to_le_bytes());
+        strings[24..32].copy_from_slice(&(offset as u64).to_le_bytes());
+        strings[32..40].copy_from_slice(&(names.len() as u64).to_le_bytes());
+        b.extend_from_slice(&strings);
+        b.resize(offset, 0);
+        b.extend_from_slice(names);
         b
     }
 
@@ -350,7 +302,7 @@ mod tests {
         for (what, bad) in [
             ("identification version 0", set(6, &[0])),
             ("a program header table past the end", set(32, &(1u64 << 20).to_le_bytes()).to_vec()),
-            ("section-name index past the table", set(62, &2u16.to_le_bytes())),
+            ("section-name index past the table", set(62, &3u16.to_le_bytes())),
             ("a section table past the end", set(40, &(good.len() as u64 - 64).to_le_bytes())),
             ("header 0 a text section", set(72, &text)),
             ("an executable INIT_ARRAY section", set(140, &SHT_INIT_ARRAY.to_le_bytes())),
@@ -369,23 +321,23 @@ mod tests {
         // A symbol table whose size is not whole 24-byte entries, or whose link is not a string table.
         let mut b = good.clone();
         b[60..62].copy_from_slice(&4u16.to_le_bytes());
-        let mut symtab = vec![0u8; 64];
-        symtab[4..8].copy_from_slice(&SHT_SYMTAB.to_le_bytes());
-        symtab[24..32].copy_from_slice(&64u64.to_le_bytes());
-        symtab[32..40].copy_from_slice(&24u64.to_le_bytes());
-        symtab[40..44].copy_from_slice(&3u32.to_le_bytes());
-        let mut strtab = vec![0u8; 64];
-        strtab[4..8].copy_from_slice(&SHT_STRTAB.to_le_bytes());
-        strtab[24..32].copy_from_slice(&64u64.to_le_bytes());
-        strtab[32..40].copy_from_slice(&1u64.to_le_bytes());
-        b.extend_from_slice(&symtab);
-        b.extend_from_slice(&strtab);
+        // Insert header 3 before the section names and append a null symbol.
+        let header = 72 + 3 * SHDR_BYTES;
+        b.splice(header..header, [0u8; SHDR_BYTES]);
+        b[224..232].copy_from_slice(&((header + SHDR_BYTES) as u64).to_le_bytes());
+        let data = b.len() as u64;
+        b.extend_from_slice(&[0; 24]);
+        b[header + 4..header + 8].copy_from_slice(&SHT_SYMTAB.to_le_bytes());
+        b[header + 24..header + 32].copy_from_slice(&data.to_le_bytes());
+        b[header + 32..header + 40].copy_from_slice(&24u64.to_le_bytes());
+        b[header + 40..header + 44].copy_from_slice(&2u32.to_le_bytes());
+        b[header + 56..header + 64].copy_from_slice(&24u64.to_le_bytes());
         assert!(Image::parse(&b).is_ok(), "a well-formed symbol table");
         let mut short = b.clone();
-        short[200 + 32..200 + 40].copy_from_slice(&25u64.to_le_bytes());
+        short[header + 32..header + 40].copy_from_slice(&25u64.to_le_bytes());
         assert!(Image::parse(&short).is_err(), "a symbol table of 25 bytes");
         let mut unlinked = b.clone();
-        unlinked[200 + 40..200 + 44].copy_from_slice(&1u32.to_le_bytes());
+        unlinked[header + 40..header + 44].copy_from_slice(&1u32.to_le_bytes());
         assert!(Image::parse(&unlinked).is_err(), "a symbol table linked to the text section");
     }
 

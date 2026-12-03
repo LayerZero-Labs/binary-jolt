@@ -1,7 +1,7 @@
 # Jolt's examples as guest programs
 
-Jolt's own examples, built at the Jolt pin: the commit of the `third-party/jolt` git submodule (Jolt `44a878f0`, the
-commit magnetar's Jolt compatibility follows). The corpus driver (`crates/magnetar/tests/corpus.rs`) proves all
+Jolt's own examples, built at the Jolt pin: the commit of the `third-party/jolt` git submodule (Jolt `708e6a05`, the
+commit binary-jolt's Jolt compatibility follows). The corpus driver (`crates/magnetar/tests/corpus.rs`) proves all
 of them by default; see the top-level README, "Building and running".
 
 Each directory is one entry, one provable function of an example with the arguments its host passes:

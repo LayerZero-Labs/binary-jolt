@@ -1,5 +1,5 @@
 //! RAM in Jolt (specs/binary-jolt/jolt/J6-ram.md): the window of 2^L doublewords from io_start
-//! ([`window`]), the region masks F_ld and F_st ([`masks`]), the M0 terms ([`m0`]) and the final-RAM I/O block
+//! ([`window`]), the address-bound and protection masks ([`masks`]), the M0 terms ([`m0`]) and the final-RAM I/O block
 //! ([`final_ram`]). The RAM Twist stage itself is `crate::zkvm::prover::stage::ram` and `crate::subprotocols::twist::ram`.
 
 pub mod check;
@@ -28,7 +28,7 @@ pub struct RamPublic {
 }
 
 impl RamPublic {
-    /// The public RAM data of a proof: the window at L (J6.1, J14 S2), the masks for the panic bit (J6.3), the
+    /// The public RAM data of a proof: the window at L (J6.1, J14 S2), the public address masks (J6.3), the
     /// output block (J6.4, J14 S4) and the input term (J6.2, J14 S3), with the refusal of the first failing row.
     pub fn new(
         layout: &crate::zkvm::jolt_eei::layout::Layout,
@@ -38,7 +38,7 @@ impl RamPublic {
     ) -> Result<RamPublic, crate::zkvm::prover::params::Refusal> {
         let window = Window::new(layout, text, l)?;
         Ok(RamPublic {
-            masks: Masks::new(&window, s.panic),
+            masks: Masks::new(&window),
             output: OutputBlock::new(&window, s)?,
             input: InputTerm::new(&window, &s.inputs)?,
             window,
@@ -47,21 +47,19 @@ impl RamPublic {
 }
 
 /// RAM Twist's prover data, per cycle (2^n entries): ramaddr (the window index of the accessed doubleword, 0 on a
-/// cycle without access), Inc_ram (the XOR of the old and new word), acc_ld and acc_st (J6.3); and M0's nonzero
+/// cycle without access), Inc_ram (the XOR of the old and new word); and M0's nonzero
 /// words (window index, value), ascending: the image, the inputs and the advice strings at the entry state (J6.2).
 #[derive(Default)]
 pub struct RamWitness {
     pub addr: Vec<u32>,
     pub inc: Vec<u64>,
-    pub acc_ld: Vec<bool>,
-    pub acc_st: Vec<bool>,
     pub m0: Vec<(u64, u64)>,
 }
 
 impl RamWitness {
     /// The columns as RAM Twist Jolt's trace, with the prover's M0 term sources (one per public term).
     pub fn trace<'a>(&'a self, terms: &'a [&'a dyn m0::M0Term]) -> twist1::Trace1<'a> {
-        twist1::Trace1 { addr: &self.addr, inc: &self.inc, acc_ld: &self.acc_ld, acc_st: &self.acc_st, m0: &self.m0, terms }
+        twist1::Trace1 { addr: &self.addr, inc: &self.inc, m0: &self.m0, terms }
     }
 }
 

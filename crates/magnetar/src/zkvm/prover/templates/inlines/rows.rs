@@ -8,7 +8,7 @@ use super::{data, premises, strict, translate};
 use std::sync::OnceLock;
 
 /// The Jolt revision the templates come from.
-pub const PIN: &str = "44a878f0748ccb176064312794d95440f525a180";
+pub const PIN: &str = "708e6a0519e372065b0f504e31c85fb7fe5b5bba";
 
 /// A register operand of a C row: a fixed cell (x0, or 40..127 per J3.1) or one of the site's operand registers
 /// (the inline word's rs1 = w[19:15], rs2 = w[24:20], rs3 = w[11:7]; J11.2 S1).

@@ -1,5 +1,5 @@
 //! J4h: the Jolt-example fixture dumper (J4 plan §2.12b, §5.3 item 1). For each provable function of Jolt's examples
-//! at 44a878f0, with the arguments its host (`examples/*/src/main.rs`) passes, it records a corpus entry:
+//! at 708e6a05, with the arguments its host (`examples/*/src/main.rs`) passes, it records a corpus entry:
 //! `<out>/<entry>/program.elf` (the ELF the proof runs), `program.json` (`mem_conf` from the function's
 //! `#[jolt::provable]` attributes, `memory_config_<f>()`) and `fixture/` with the device's `input.bin`,
 //! `trusted_advice.bin`, `untrusted_advice.bin` (the SDK's postcard serialization of the public, trusted and untrusted
@@ -59,7 +59,7 @@ fn write(out: &Path, name: &str, program: &jolt_sdk::host::Program, rec: &Record
         "max_input_size": c.max_input_size, "max_output_size": c.max_output_size,
         "max_trusted_advice_size": c.max_trusted_advice_size, "max_untrusted_advice_size": c.max_untrusted_advice_size,
         "stack_size": c.stack_size, "heap_size": c.heap_size},
-        "j4h": {"source": "jolt examples at 44a878f0", "entry": name, "args": args}});
+        "j4h": {"source": "jolt examples at 708e6a05", "entry": name, "args": args}});
     std::fs::write(dir.join("program.json"), serde_json::to_vec_pretty(&mem_conf).unwrap()).map_err(|e| e.to_string())?;
     std::fs::write(fx.join("input.bin"), &inputs.inputs).map_err(|e| e.to_string())?;
     std::fs::write(fx.join("trusted_advice.bin"), &inputs.trusted_advice).map_err(|e| e.to_string())?;

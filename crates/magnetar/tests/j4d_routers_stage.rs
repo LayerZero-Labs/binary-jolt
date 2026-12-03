@@ -58,7 +58,7 @@ fn witness(seed: u64) -> Witness {
     let t = 1 << 12;
     let mut host = HonestHost::new(RAM_START, fx.bytes(), vec![]);
     let mut m = MachineJ::new(0, fx.table.w_pc(), fx.ram());
-    let out = run(&mut m, &fx.table, &fx.regions, &mut host, None, t, |_, _| {}).expect("honest run");
+    let out = run(&mut m, &fx.table, &fx.regions, &mut host, t, |_, _| {}).expect("honest run");
     let circuit = Circuit::jolt(fx.l as usize, fx.table.w_pc() as usize).expect("kind-1 circuit");
     let planes = planes(&circuit, &out.cycles, &fx.table, Some(&mcov_bits(&out.cycles)));
     let trace = TraceJ::new(&out.cycles);

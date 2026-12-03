@@ -1,5 +1,5 @@
 //! Jolt's decode of the parcels whose RV64IMAC row is `strap` (tracer/src/instruction/mod.rs `Instruction::decode`,
-//! a16z/jolt 44a878f0): every instruction the Jolt EEI executes beyond the RV64IMAC row compiler.
+//! a16z/jolt 708e6a05): every instruction the Jolt EEI executes beyond the RV64IMAC row compiler.
 //!
 //! | parcel | Jolt | here |
 //! |---|---|---|

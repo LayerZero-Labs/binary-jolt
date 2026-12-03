@@ -39,11 +39,17 @@ impl std::fmt::Display for Fault {
     }
 }
 
-fn panic_message(e: Box<dyn std::any::Any + Send>) -> String {
+pub(crate) fn panic_message(e: Box<dyn std::any::Any + Send>) -> String {
     e.downcast_ref::<String>()
         .cloned()
         .or_else(|| e.downcast_ref::<&str>().map(|s| (*s).to_owned()))
         .unwrap_or_else(|| "guest fault".to_owned())
+}
+
+/// Execute one upstream instruction and keep its fault attached to the guest PC.
+pub(crate) fn tick(emu: &mut Emulator, cycles: &mut Vec<Cycle>) -> Result<(), Fault> {
+    let pc = emu.get_cpu().read_pc();
+    catch_unwind(AssertUnwindSafe(|| emu.tick(Some(cycles)))).map_err(|e| Fault { pc, message: panic_message(e) })
 }
 
 impl Reference {
@@ -80,17 +86,15 @@ impl Reference {
         std::array::from_fn(|i| x[i + 1] as u64)
     }
 
-    /// The tracer's halt: the last instruction landed on its own PC.
+    /// True after the tracer executes a success or panic halt.
     pub fn halted(&self) -> bool {
-        self.emu.get_cpu().has_stalled()
+        self.emu.get_cpu().halted().is_some()
     }
 
     /// One guest instruction. Returns the RAM doublewords at or above `RAM_START` it stored, with their final values.
     pub fn step(&mut self) -> Result<BTreeMap<u64, u64>, Fault> {
         self.cycles.clear();
-        let pc = self.pc();
-        let (emu, cycles) = (&mut self.emu, &mut self.cycles);
-        catch_unwind(AssertUnwindSafe(|| emu.tick(Some(cycles)))).map_err(|e| Fault { pc, message: panic_message(e) })?;
+        tick(&mut self.emu, &mut self.cycles)?;
         self.steps += 1;
         self.tape_read += self
             .cycles
@@ -124,7 +128,7 @@ impl Reference {
     /// Runs to the halt or until `max_steps` instructions have run. Returns whether the tracer halted.
     pub fn run(&mut self, max_steps: u64) -> Result<bool, Fault> {
         while !self.halted() {
-            if self.steps >= max_steps {
+            if self.emu.get_cpu().has_stalled() || self.steps >= max_steps {
                 return Ok(false);
             }
             self.step()?;
@@ -137,7 +141,7 @@ impl Reference {
     }
 
     pub fn panicked(&self) -> bool {
-        self.device().is_some_and(|d| d.panic)
+        self.emu.get_cpu().halted() == Some(jolt_tracer::HaltKind::Panic)
     }
 
     /// The advice tape's bytes (the prefilled ones and every append).

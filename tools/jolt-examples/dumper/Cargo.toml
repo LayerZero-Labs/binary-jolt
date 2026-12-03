@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 publish = false
 license = "MIT OR Apache-2.0"
-description = "J4h: records Jolt's examples at 44a878f0 as corpus entries (ELF, program.json, inputs, advice, tape)"
+description = "J4h: records Jolt's examples at 708e6a05 as corpus entries (ELF, program.json, inputs, advice, tape)"
 
 # Own workspace. `../jolt` is a symlink to the third-party/jolt submodule, the Jolt pin (generate.sh creates it in its
 # build directory); the example guests are path dependencies in host mode, as Jolt's example hosts use them.

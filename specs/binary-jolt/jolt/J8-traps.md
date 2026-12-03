@@ -107,9 +107,7 @@ unsigned: the branch row `BLTU rs1, imm = 2^31, SINK`, J3.5):
 
 **Template lemma (RV64A).** From any state, each template ends with x1..x31, v32, v33 and memory as the J2 formula and
 pc = pc_A + 4, or is unsatisfiable exactly where J2 faults **or where J5.5/J5.6 restrict by design**:
-an SC or AMO whose doubleword overlaps the text is unsatisfiable even when it rewrites identical bytes
-(J5.5 item 2), and one on the panic word with p = 0 or a reading access to the panic or termination word is
-unsatisfiable (N1, N2), where J2 completes them. The CSR and trap templates (J8.2) access no memory, so the region
+an SC or AMO on a protected word must preserve its value (J6.3). The CSR and trap templates (J8.2) access no memory, so the region
 restrictions do not apply to them; their one design restriction is J8.2's exit premise: ECALL's and MRET's exit
 target (v34 & !1, v36) is a live guest row in the code window; otherwise the exit row (an out-of-window target,
 `next.pc.jalr_target_bound`) or the cycle after it (an in-window target at a non-live row, `fetch.live_slot`, J5.5;
@@ -150,10 +148,7 @@ sign-extended t0 and rs2 produce the right low word for ADD, XOR, AND, OR, and t
 
 ## J8.5 EBREAK, FENCE, other SYSTEM words
 
-- **EBREAK** (also C.EBREAK) is a single-row instruction whose row jumps to pc_A without writing a register (a
-  static jump with target pc_A, rd = x0); `halt_ok` = 1. Jolt expands it to `JAL t, 0`, a self-jump that writes a
-  virtual temporary, and the tracer halts there (the pin's spec, "`EBREAK` halts the hart": an M-only hart with
-  `dcsr.ebreakm` set; no CSR changes); J2 returns pc unchanged and changes no register.
+- **EBREAK** and **C.EBREAK** signal panic. Their proof rows set `ebreak` and jump to their own address without writing a register. The success instruction sets `halt_ok` instead (J5.7).
 - **FENCE** (funct3 0): its row is the no-op row with imm 0, and no field it does not use is set (FENCE
   is a one-row template in Jolt, J9.2, unlike the base protocol's guest row, which carries the decoded I-immediate, e.g. 255 for
   `fence iorw,iorw`; the row reads and writes nothing, but every field enters the table digest and C_P). So live =

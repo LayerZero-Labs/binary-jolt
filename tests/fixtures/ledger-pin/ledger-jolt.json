@@ -68,9 +68,9 @@
  "a_registry": {
   "register_cells": 128,
   "dl_c_claims": 26,
-  "dl_a_extra": 2,
-  "ram_gamma": 4,
-  "val_beta": 3,
+  "dl_a_extra": 0,
+  "ram_gamma": 5,
+  "val_beta": 2,
   "final_ram_window_log": 1
  },
  "shapes": [
@@ -286,18 +286,18 @@
     "spare_bits": 67108864
    },
    "summary": {
-    "site_count": 1031,
+    "site_count": 1030,
     "sigma_L": 2907,
     "kappa0_log2": null,
     "sigma_L_error_log2": -116.49468464386376,
     "interactive_error_log2": -116.49468464386376,
     "all_runs_within_target": true,
-    "sites_with_grinding": 998,
-    "grinding_work_sum_2b": 3620,
-    "challenge_elements": 1364,
+    "sites_with_grinding": 997,
+    "grinding_work_sum_2b": 3612,
+    "challenge_elements": 1352,
     "fp_sites": 0,
-    "non_fresh_sites": 18,
-    "multi_site_runs": 18,
+    "non_fresh_sites": 17,
+    "multi_site_runs": 17,
     "max_run_rate_log2": -128.0
    },
    "rv64imac": {
@@ -411,18 +411,18 @@
     "spare_bits": 6291456
    },
    "summary": {
-    "site_count": 1526,
+    "site_count": 1525,
     "sigma_L": 4337,
     "kappa0_log2": -103.75296765331102,
     "sigma_L_error_log2": -115.9175182721369,
     "interactive_error_log2": -103.7526534341799,
     "all_runs_within_target": true,
-    "sites_with_grinding": 1463,
-    "grinding_work_sum_2b": 33559916,
-    "challenge_elements": 2021,
+    "sites_with_grinding": 1462,
+    "grinding_work_sum_2b": 33559908,
+    "challenge_elements": 2009,
     "fp_sites": 18,
-    "non_fresh_sites": 27,
-    "multi_site_runs": 24,
+    "non_fresh_sites": 26,
+    "multi_site_runs": 23,
     "max_run_rate_log2": -128.0
    },
    "rv64imac": {
@@ -658,18 +658,18 @@
     "spare_bits": 134217728
    },
    "summary": {
-    "site_count": 1066,
+    "site_count": 1065,
     "sigma_L": 3014,
     "kappa0_log2": null,
     "sigma_L_error_log2": -116.44253629840217,
     "interactive_error_log2": -116.44253629840217,
     "all_runs_within_target": true,
-    "sites_with_grinding": 1033,
-    "grinding_work_sum_2b": 3754,
-    "challenge_elements": 1402,
+    "sites_with_grinding": 1032,
+    "grinding_work_sum_2b": 3746,
+    "challenge_elements": 1390,
     "fp_sites": 0,
-    "non_fresh_sites": 18,
-    "multi_site_runs": 18,
+    "non_fresh_sites": 17,
+    "multi_site_runs": 17,
     "max_run_rate_log2": -128.0
    },
    "rv64imac": {
@@ -783,18 +783,18 @@
     "spare_bits": 46137344
    },
    "summary": {
-    "site_count": 1587,
+    "site_count": 1586,
     "sigma_L": 4525,
     "kappa0_log2": -103.75295482817934,
     "sigma_L_error_log2": -115.85629792314207,
     "interactive_error_log2": -103.75262699275885,
     "all_runs_within_target": true,
-    "sites_with_grinding": 1524,
-    "grinding_work_sum_2b": 33560154,
-    "challenge_elements": 2089,
+    "sites_with_grinding": 1523,
+    "grinding_work_sum_2b": 33560146,
+    "challenge_elements": 2077,
     "fp_sites": 19,
-    "non_fresh_sites": 27,
-    "multi_site_runs": 24,
+    "non_fresh_sites": 26,
+    "multi_site_runs": 23,
     "max_run_rate_log2": -128.0
    },
    "rv64imac": {
@@ -1030,18 +1030,18 @@
     "spare_bits": 268435456
    },
    "summary": {
-    "site_count": 1101,
+    "site_count": 1100,
     "sigma_L": 3121,
     "kappa0_log2": null,
     "sigma_L_error_log2": -116.39220735808078,
     "interactive_error_log2": -116.3922073580808,
     "all_runs_within_target": true,
-    "sites_with_grinding": 1068,
-    "grinding_work_sum_2b": 3888,
-    "challenge_elements": 1440,
+    "sites_with_grinding": 1067,
+    "grinding_work_sum_2b": 3880,
+    "challenge_elements": 1428,
     "fp_sites": 0,
-    "non_fresh_sites": 18,
-    "multi_site_runs": 18,
+    "non_fresh_sites": 17,
+    "multi_site_runs": 17,
     "max_run_rate_log2": -128.0
    },
    "rv64imac": {
@@ -1155,18 +1155,18 @@
     "spare_bits": 125829120
    },
    "summary": {
-    "site_count": 1648,
+    "site_count": 1647,
     "sigma_L": 4713,
     "kappa0_log2": -103.75295482817934,
     "sigma_L_error_log2": -115.79757003398464,
     "interactive_error_log2": -103.75261337380503,
     "all_runs_within_target": true,
-    "sites_with_grinding": 1585,
-    "grinding_work_sum_2b": 33560400,
-    "challenge_elements": 2157,
+    "sites_with_grinding": 1584,
+    "grinding_work_sum_2b": 33560392,
+    "challenge_elements": 2145,
     "fp_sites": 20,
-    "non_fresh_sites": 27,
-    "multi_site_runs": 24,
+    "non_fresh_sites": 26,
+    "multi_site_runs": 23,
     "max_run_rate_log2": -128.0
    },
    "rv64imac": {
@@ -1402,18 +1402,18 @@
     "spare_bits": 536870912
    },
    "summary": {
-    "site_count": 1136,
+    "site_count": 1135,
     "sigma_L": 3228,
     "kappa0_log2": null,
     "sigma_L_error_log2": -116.34357513672222,
     "interactive_error_log2": -116.34357513672222,
     "all_runs_within_target": true,
-    "sites_with_grinding": 1103,
-    "grinding_work_sum_2b": 4022,
-    "challenge_elements": 1478,
+    "sites_with_grinding": 1102,
+    "grinding_work_sum_2b": 4046,
+    "challenge_elements": 1466,
     "fp_sites": 0,
-    "non_fresh_sites": 18,
-    "multi_site_runs": 18,
+    "non_fresh_sites": 17,
+    "multi_site_runs": 17,
     "max_run_rate_log2": -128.0
    },
    "rv64imac": {
@@ -1527,18 +1527,18 @@
     "spare_bits": 285212672
    },
    "summary": {
-    "site_count": 1709,
+    "site_count": 1708,
     "sigma_L": 4901,
     "kappa0_log2": -103.75295482817934,
     "sigma_L_error_log2": -115.74113956859024,
     "interactive_error_log2": -103.75259975497977,
     "all_runs_within_target": true,
-    "sites_with_grinding": 1646,
-    "grinding_work_sum_2b": 33560638,
-    "challenge_elements": 2225,
+    "sites_with_grinding": 1645,
+    "grinding_work_sum_2b": 33560662,
+    "challenge_elements": 2213,
     "fp_sites": 21,
-    "non_fresh_sites": 27,
-    "multi_site_runs": 24,
+    "non_fresh_sites": 26,
+    "multi_site_runs": 23,
     "max_run_rate_log2": -128.0
    },
    "rv64imac": {
@@ -1774,18 +1774,18 @@
     "spare_bits": 1073741824
    },
    "summary": {
-    "site_count": 1171,
+    "site_count": 1170,
     "sigma_L": 3335,
     "kappa0_log2": null,
     "sigma_L_error_log2": -116.29652895392806,
     "interactive_error_log2": -116.29652895392805,
     "all_runs_within_target": true,
-    "sites_with_grinding": 1138,
-    "grinding_work_sum_2b": 4156,
-    "challenge_elements": 1516,
+    "sites_with_grinding": 1137,
+    "grinding_work_sum_2b": 4180,
+    "challenge_elements": 1504,
     "fp_sites": 0,
-    "non_fresh_sites": 18,
-    "multi_site_runs": 18,
+    "non_fresh_sites": 17,
+    "multi_site_runs": 17,
     "max_run_rate_log2": -128.0
    },
    "rv64imac": {
@@ -1899,18 +1899,18 @@
     "spare_bits": 603979776
    },
    "summary": {
-    "site_count": 1770,
+    "site_count": 1769,
     "sigma_L": 5089,
     "kappa0_log2": -103.75292954054187,
     "sigma_L_error_log2": -115.6868335240228,
     "interactive_error_log2": -103.75256085510718,
     "all_runs_within_target": true,
-    "sites_with_grinding": 1707,
-    "grinding_work_sum_2b": 33560876,
-    "challenge_elements": 2293,
+    "sites_with_grinding": 1706,
+    "grinding_work_sum_2b": 33560900,
+    "challenge_elements": 2281,
     "fp_sites": 22,
-    "non_fresh_sites": 27,
-    "multi_site_runs": 24,
+    "non_fresh_sites": 26,
+    "multi_site_runs": 23,
     "max_run_rate_log2": -128.0
    },
    "rv64imac": {
@@ -2146,18 +2146,18 @@
     "spare_bits": 2147483648
    },
    "summary": {
-    "site_count": 1206,
+    "site_count": 1205,
     "sigma_L": 3442,
     "kappa0_log2": null,
     "sigma_L_error_log2": -116.2509686179598,
     "interactive_error_log2": -116.2509686179598,
     "all_runs_within_target": true,
-    "sites_with_grinding": 1173,
-    "grinding_work_sum_2b": 4354,
-    "challenge_elements": 1554,
+    "sites_with_grinding": 1172,
+    "grinding_work_sum_2b": 4378,
+    "challenge_elements": 1542,
     "fp_sites": 0,
-    "non_fresh_sites": 18,
-    "multi_site_runs": 18,
+    "non_fresh_sites": 17,
+    "multi_site_runs": 17,
     "max_run_rate_log2": -128.0
    },
    "rv64imac": {
@@ -2271,18 +2271,18 @@
     "spare_bits": 1241513984
    },
    "summary": {
-    "site_count": 1831,
+    "site_count": 1830,
     "sigma_L": 5277,
     "kappa0_log2": -103.75292954054187,
     "sigma_L_error_log2": -115.63449773180689,
     "interactive_error_log2": -103.75254723677767,
     "all_runs_within_target": true,
-    "sites_with_grinding": 1768,
-    "grinding_work_sum_2b": 33561210,
-    "challenge_elements": 2361,
+    "sites_with_grinding": 1767,
+    "grinding_work_sum_2b": 33561234,
+    "challenge_elements": 2349,
     "fp_sites": 23,
-    "non_fresh_sites": 27,
-    "multi_site_runs": 24,
+    "non_fresh_sites": 26,
+    "multi_site_runs": 23,
     "max_run_rate_log2": -128.0
    },
    "rv64imac": {
@@ -2518,18 +2518,18 @@
     "spare_bits": 4294967296
    },
    "summary": {
-    "site_count": 1241,
+    "site_count": 1240,
     "sigma_L": 3549,
     "kappa0_log2": null,
     "sigma_L_error_log2": -116.20680314093906,
     "interactive_error_log2": -116.20680314093906,
     "all_runs_within_target": true,
-    "sites_with_grinding": 1208,
-    "grinding_work_sum_2b": 4488,
-    "challenge_elements": 1592,
+    "sites_with_grinding": 1207,
+    "grinding_work_sum_2b": 4512,
+    "challenge_elements": 1580,
     "fp_sites": 0,
-    "non_fresh_sites": 18,
-    "multi_site_runs": 18,
+    "non_fresh_sites": 17,
+    "multi_site_runs": 17,
     "max_run_rate_log2": -128.0
    },
    "rv64imac": {
@@ -2643,18 +2643,18 @@
     "spare_bits": 2516582400
    },
    "summary": {
-    "site_count": 1892,
+    "site_count": 1891,
     "sigma_L": 5465,
     "kappa0_log2": -103.75292954054187,
     "sigma_L_error_log2": -115.58399421944074,
     "interactive_error_log2": -103.75253361857673,
     "all_runs_within_target": true,
-    "sites_with_grinding": 1829,
-    "grinding_work_sum_2b": 33561448,
-    "challenge_elements": 2429,
+    "sites_with_grinding": 1828,
+    "grinding_work_sum_2b": 33561472,
+    "challenge_elements": 2417,
     "fp_sites": 24,
-    "non_fresh_sites": 27,
-    "multi_site_runs": 24,
+    "non_fresh_sites": 26,
+    "multi_site_runs": 23,
     "max_run_rate_log2": -128.0
    },
    "rv64imac": {
@@ -2890,18 +2890,18 @@
     "spare_bits": 8589934592
    },
    "summary": {
-    "site_count": 1276,
+    "site_count": 1275,
     "sigma_L": 3656,
     "kappa0_log2": null,
     "sigma_L_error_log2": -116.16394964494194,
     "interactive_error_log2": -116.16394964494194,
     "all_runs_within_target": true,
-    "sites_with_grinding": 1243,
-    "grinding_work_sum_2b": 4622,
-    "challenge_elements": 1630,
+    "sites_with_grinding": 1242,
+    "grinding_work_sum_2b": 4646,
+    "challenge_elements": 1618,
     "fp_sites": 0,
-    "non_fresh_sites": 18,
-    "multi_site_runs": 18,
+    "non_fresh_sites": 17,
+    "multi_site_runs": 17,
     "max_run_rate_log2": -128.0
    },
    "rv64imac": {
@@ -3015,18 +3015,18 @@
     "spare_bits": 5066719232
    },
    "summary": {
-    "site_count": 1968,
+    "site_count": 1967,
     "sigma_L": 5694,
     "kappa0_log2": -102.76600427305182,
     "sigma_L_error_log2": -115.52477322225774,
     "interactive_error_log2": -102.76579612562432,
     "all_runs_within_target": true,
-    "sites_with_grinding": 1904,
-    "grinding_work_sum_2b": 67116172,
-    "challenge_elements": 2511,
+    "sites_with_grinding": 1903,
+    "grinding_work_sum_2b": 67116196,
+    "challenge_elements": 2499,
     "fp_sites": 25,
-    "non_fresh_sites": 27,
-    "multi_site_runs": 24,
+    "non_fresh_sites": 26,
+    "multi_site_runs": 23,
     "max_run_rate_log2": -128.0
    },
    "rv64imac": {
@@ -3262,18 +3262,18 @@
     "spare_bits": 17179869184
    },
    "summary": {
-    "site_count": 1311,
+    "site_count": 1310,
     "sigma_L": 3763,
     "kappa0_log2": null,
     "sigma_L_error_log2": -116.12233242593211,
     "interactive_error_log2": -116.12233242593211,
     "all_runs_within_target": true,
-    "sites_with_grinding": 1278,
-    "grinding_work_sum_2b": 4756,
-    "challenge_elements": 1668,
+    "sites_with_grinding": 1277,
+    "grinding_work_sum_2b": 4780,
+    "challenge_elements": 1656,
     "fp_sites": 0,
-    "non_fresh_sites": 18,
-    "multi_site_runs": 18,
+    "non_fresh_sites": 17,
+    "multi_site_runs": 17,
     "max_run_rate_log2": -128.0
    },
    "rv64imac": {
@@ -3387,18 +3387,18 @@
     "spare_bits": 10166992896
    },
    "summary": {
-    "site_count": 2045,
+    "site_count": 2044,
     "sigma_L": 5926,
     "kappa0_log2": -101.7791538123586,
     "sigma_L_error_log2": -115.46715708903872,
     "interactive_error_log2": -101.77904450270474,
     "all_runs_within_target": true,
-    "sites_with_grinding": 1980,
-    "grinding_work_sum_2b": 134225332,
-    "challenge_elements": 2594,
+    "sites_with_grinding": 1979,
+    "grinding_work_sum_2b": 134225356,
+    "challenge_elements": 2582,
     "fp_sites": 26,
-    "non_fresh_sites": 27,
-    "multi_site_runs": 24,
+    "non_fresh_sites": 26,
+    "multi_site_runs": 23,
     "max_run_rate_log2": -128.0
    },
    "rv64imac": {
@@ -3634,18 +3634,18 @@
     "spare_bits": 67108864
    },
    "summary": {
-    "site_count": 1039,
+    "site_count": 1038,
     "sigma_L": 2923,
     "kappa0_log2": null,
     "sigma_L_error_log2": -116.48676588619395,
     "interactive_error_log2": -116.48676588619395,
     "all_runs_within_target": true,
-    "sites_with_grinding": 1006,
-    "grinding_work_sum_2b": 3636,
-    "challenge_elements": 1380,
+    "sites_with_grinding": 1005,
+    "grinding_work_sum_2b": 3628,
+    "challenge_elements": 1368,
     "fp_sites": 0,
-    "non_fresh_sites": 18,
-    "multi_site_runs": 18,
+    "non_fresh_sites": 17,
+    "multi_site_runs": 17,
     "max_run_rate_log2": -128.0
    },
    "rv64imac": {
@@ -3759,18 +3759,18 @@
     "spare_bits": 39780352
    },
    "summary": {
-    "site_count": 1534,
+    "site_count": 1533,
     "sigma_L": 4353,
     "kappa0_log2": -103.75296765331102,
     "sigma_L_error_log2": -115.9122056952121,
     "interactive_error_log2": -103.75265227509375,
     "all_runs_within_target": true,
-    "sites_with_grinding": 1471,
-    "grinding_work_sum_2b": 33559932,
-    "challenge_elements": 2037,
+    "sites_with_grinding": 1470,
+    "grinding_work_sum_2b": 33559924,
+    "challenge_elements": 2025,
     "fp_sites": 18,
-    "non_fresh_sites": 27,
-    "multi_site_runs": 24,
+    "non_fresh_sites": 26,
+    "multi_site_runs": 23,
     "max_run_rate_log2": -128.0
    },
    "rv64imac": {
@@ -4006,18 +4006,18 @@
     "spare_bits": 134217728
    },
    "summary": {
-    "site_count": 1074,
+    "site_count": 1073,
     "sigma_L": 3030,
     "kappa0_log2": null,
     "sigma_L_error_log2": -116.43489792163969,
     "interactive_error_log2": -116.43489792163969,
     "all_runs_within_target": true,
-    "sites_with_grinding": 1041,
-    "grinding_work_sum_2b": 3770,
-    "challenge_elements": 1418,
+    "sites_with_grinding": 1040,
+    "grinding_work_sum_2b": 3762,
+    "challenge_elements": 1406,
     "fp_sites": 0,
-    "non_fresh_sites": 18,
-    "multi_site_runs": 18,
+    "non_fresh_sites": 17,
+    "multi_site_runs": 17,
     "max_run_rate_log2": -128.0
    },
    "rv64imac": {
@@ -4131,18 +4131,18 @@
     "spare_bits": 79626240
    },
    "summary": {
-    "site_count": 1595,
+    "site_count": 1594,
     "sigma_L": 4541,
     "kappa0_log2": -103.75295482817934,
     "sigma_L_error_log2": -115.85120567857567,
     "interactive_error_log2": -103.75262583369394,
     "all_runs_within_target": true,
-    "sites_with_grinding": 1532,
-    "grinding_work_sum_2b": 33560170,
-    "challenge_elements": 2105,
+    "sites_with_grinding": 1531,
+    "grinding_work_sum_2b": 33560162,
+    "challenge_elements": 2093,
     "fp_sites": 19,
-    "non_fresh_sites": 27,
-    "multi_site_runs": 24,
+    "non_fresh_sites": 26,
+    "multi_site_runs": 23,
     "max_run_rate_log2": -128.0
    },
    "rv64imac": {
@@ -4378,18 +4378,18 @@
     "spare_bits": 268435456
    },
    "summary": {
-    "site_count": 1109,
+    "site_count": 1108,
     "sigma_L": 3137,
     "kappa0_log2": null,
     "sigma_L_error_log2": -116.38483018615639,
     "interactive_error_log2": -116.38483018615639,
     "all_runs_within_target": true,
-    "sites_with_grinding": 1076,
-    "grinding_work_sum_2b": 3904,
-    "challenge_elements": 1456,
+    "sites_with_grinding": 1075,
+    "grinding_work_sum_2b": 3896,
+    "challenge_elements": 1444,
     "fp_sites": 0,
-    "non_fresh_sites": 18,
-    "multi_site_runs": 18,
+    "non_fresh_sites": 17,
+    "multi_site_runs": 17,
     "max_run_rate_log2": -128.0
    },
    "rv64imac": {
@@ -4503,18 +4503,18 @@
     "spare_bits": 159318016
    },
    "summary": {
-    "site_count": 1656,
+    "site_count": 1655,
     "sigma_L": 4729,
     "kappa0_log2": -103.75295482817934,
     "sigma_L_error_log2": -115.7926805735422,
     "interactive_error_log2": -103.75261221475107,
     "all_runs_within_target": true,
-    "sites_with_grinding": 1593,
-    "grinding_work_sum_2b": 33560416,
-    "challenge_elements": 2173,
+    "sites_with_grinding": 1592,
+    "grinding_work_sum_2b": 33560408,
+    "challenge_elements": 2161,
     "fp_sites": 20,
-    "non_fresh_sites": 27,
-    "multi_site_runs": 24,
+    "non_fresh_sites": 26,
+    "multi_site_runs": 23,
     "max_run_rate_log2": -128.0
    },
    "rv64imac": {
@@ -4750,18 +4750,18 @@
     "spare_bits": 536870912
    },
    "summary": {
-    "site_count": 1144,
+    "site_count": 1143,
     "sigma_L": 3244,
     "kappa0_log2": null,
     "sigma_L_error_log2": -116.33644189578273,
     "interactive_error_log2": -116.33644189578273,
     "all_runs_within_target": true,
-    "sites_with_grinding": 1111,
-    "grinding_work_sum_2b": 4038,
-    "challenge_elements": 1494,
+    "sites_with_grinding": 1110,
+    "grinding_work_sum_2b": 4062,
+    "challenge_elements": 1482,
     "fp_sites": 0,
-    "non_fresh_sites": 18,
-    "multi_site_runs": 18,
+    "non_fresh_sites": 17,
+    "multi_site_runs": 17,
     "max_run_rate_log2": -128.0
    },
    "rv64imac": {
@@ -4875,18 +4875,18 @@
     "spare_bits": 318701568
    },
    "summary": {
-    "site_count": 1717,
+    "site_count": 1716,
     "sigma_L": 4917,
     "kappa0_log2": -103.75295482817934,
     "sigma_L_error_log2": -115.73643736017938,
     "interactive_error_log2": -103.75259859593675,
     "all_runs_within_target": true,
-    "sites_with_grinding": 1654,
-    "grinding_work_sum_2b": 33560654,
-    "challenge_elements": 2241,
+    "sites_with_grinding": 1653,
+    "grinding_work_sum_2b": 33560678,
+    "challenge_elements": 2229,
     "fp_sites": 21,
-    "non_fresh_sites": 27,
-    "multi_site_runs": 24,
+    "non_fresh_sites": 26,
+    "multi_site_runs": 23,
     "max_run_rate_log2": -128.0
    },
    "rv64imac": {
@@ -5122,18 +5122,18 @@
     "spare_bits": 1073741824
    },
    "summary": {
-    "site_count": 1179,
+    "site_count": 1178,
     "sigma_L": 3351,
     "kappa0_log2": null,
     "sigma_L_error_log2": -116.28962402879553,
     "interactive_error_log2": -116.28962402879553,
     "all_runs_within_target": true,
-    "sites_with_grinding": 1146,
-    "grinding_work_sum_2b": 4172,
-    "challenge_elements": 1532,
+    "sites_with_grinding": 1145,
+    "grinding_work_sum_2b": 4196,
+    "challenge_elements": 1520,
     "fp_sites": 0,
-    "non_fresh_sites": 18,
-    "multi_site_runs": 18,
+    "non_fresh_sites": 17,
+    "multi_site_runs": 17,
     "max_run_rate_log2": -128.0
    },
    "rv64imac": {
@@ -5247,18 +5247,18 @@
     "spare_bits": 637468672
    },
    "summary": {
-    "site_count": 1778,
+    "site_count": 1777,
     "sigma_L": 5105,
     "kappa0_log2": -103.75292954054187,
     "sigma_L_error_log2": -115.68230475423483,
     "interactive_error_log2": -103.7525596960954,
     "all_runs_within_target": true,
-    "sites_with_grinding": 1715,
-    "grinding_work_sum_2b": 33560892,
-    "challenge_elements": 2309,
+    "sites_with_grinding": 1714,
+    "grinding_work_sum_2b": 33560916,
+    "challenge_elements": 2297,
     "fp_sites": 22,
-    "non_fresh_sites": 27,
-    "multi_site_runs": 24,
+    "non_fresh_sites": 26,
+    "multi_site_runs": 23,
     "max_run_rate_log2": -128.0
    },
    "rv64imac": {
@@ -5494,18 +5494,18 @@
     "spare_bits": 2147483648
    },
    "summary": {
-    "site_count": 1214,
+    "site_count": 1213,
     "sigma_L": 3458,
     "kappa0_log2": null,
     "sigma_L_error_log2": -116.24427784635772,
     "interactive_error_log2": -116.24427784635772,
     "all_runs_within_target": true,
-    "sites_with_grinding": 1181,
-    "grinding_work_sum_2b": 4370,
-    "challenge_elements": 1570,
+    "sites_with_grinding": 1180,
+    "grinding_work_sum_2b": 4394,
+    "challenge_elements": 1558,
     "fp_sites": 0,
-    "non_fresh_sites": 18,
-    "multi_site_runs": 18,
+    "non_fresh_sites": 17,
+    "multi_site_runs": 17,
     "max_run_rate_log2": -128.0
    },
    "rv64imac": {
@@ -5619,18 +5619,18 @@
     "spare_bits": 1275002880
    },
    "summary": {
-    "site_count": 1839,
+    "site_count": 1838,
     "sigma_L": 5293,
     "kappa0_log2": -103.75292954054187,
     "sigma_L_error_log2": -115.63013006136512,
     "interactive_error_log2": -103.75254607777686,
     "all_runs_within_target": true,
-    "sites_with_grinding": 1776,
-    "grinding_work_sum_2b": 33561226,
-    "challenge_elements": 2377,
+    "sites_with_grinding": 1775,
+    "grinding_work_sum_2b": 33561250,
+    "challenge_elements": 2365,
     "fp_sites": 23,
-    "non_fresh_sites": 27,
-    "multi_site_runs": 24,
+    "non_fresh_sites": 26,
+    "multi_site_runs": 23,
     "max_run_rate_log2": -128.0
    },
    "rv64imac": {
@@ -5866,18 +5866,18 @@
     "spare_bits": 4294967296
    },
    "summary": {
-    "site_count": 1249,
+    "site_count": 1248,
     "sigma_L": 3565,
     "kappa0_log2": null,
     "sigma_L_error_log2": -116.20031363866875,
     "interactive_error_log2": -116.20031363866875,
     "all_runs_within_target": true,
-    "sites_with_grinding": 1216,
-    "grinding_work_sum_2b": 4504,
-    "challenge_elements": 1608,
+    "sites_with_grinding": 1215,
+    "grinding_work_sum_2b": 4528,
+    "challenge_elements": 1596,
     "fp_sites": 0,
-    "non_fresh_sites": 18,
-    "multi_site_runs": 18,
+    "non_fresh_sites": 17,
+    "multi_site_runs": 17,
     "max_run_rate_log2": -128.0
    },
    "rv64imac": {
@@ -5991,18 +5991,18 @@
     "spare_bits": 2550071296
    },
    "summary": {
-    "site_count": 1900,
+    "site_count": 1899,
     "sigma_L": 5481,
     "kappa0_log2": -103.75292954054187,
     "sigma_L_error_log2": -115.57977658065136,
     "interactive_error_log2": -103.75253245958685,
     "all_runs_within_target": true,
-    "sites_with_grinding": 1837,
-    "grinding_work_sum_2b": 33561464,
-    "challenge_elements": 2445,
+    "sites_with_grinding": 1836,
+    "grinding_work_sum_2b": 33561488,
+    "challenge_elements": 2433,
     "fp_sites": 24,
-    "non_fresh_sites": 27,
-    "multi_site_runs": 24,
+    "non_fresh_sites": 26,
+    "multi_site_runs": 23,
     "max_run_rate_log2": -128.0
    },
    "rv64imac": {
@@ -6238,18 +6238,18 @@
     "spare_bits": 8589934592
    },
    "summary": {
-    "site_count": 1284,
+    "site_count": 1283,
     "sigma_L": 3672,
     "kappa0_log2": null,
     "sigma_L_error_log2": -116.15764965658619,
     "interactive_error_log2": -116.15764965658619,
     "all_runs_within_target": true,
-    "sites_with_grinding": 1251,
-    "grinding_work_sum_2b": 4638,
-    "challenge_elements": 1646,
+    "sites_with_grinding": 1250,
+    "grinding_work_sum_2b": 4662,
+    "challenge_elements": 1634,
     "fp_sites": 0,
-    "non_fresh_sites": 18,
-    "multi_site_runs": 18,
+    "non_fresh_sites": 17,
+    "multi_site_runs": 17,
     "max_run_rate_log2": -128.0
    },
    "rv64imac": {
@@ -6363,18 +6363,18 @@
     "spare_bits": 5100208128
    },
    "summary": {
-    "site_count": 1976,
+    "site_count": 1975,
     "sigma_L": 5710,
     "kappa0_log2": -102.76600427305182,
     "sigma_L_error_log2": -115.52072496974979,
     "interactive_error_log2": -102.76579554077748,
     "all_runs_within_target": true,
-    "sites_with_grinding": 1912,
-    "grinding_work_sum_2b": 67116188,
-    "challenge_elements": 2527,
+    "sites_with_grinding": 1911,
+    "grinding_work_sum_2b": 67116212,
+    "challenge_elements": 2515,
     "fp_sites": 25,
-    "non_fresh_sites": 27,
-    "multi_site_runs": 24,
+    "non_fresh_sites": 26,
+    "multi_site_runs": 23,
     "max_run_rate_log2": -128.0
    },
    "rv64imac": {
@@ -6610,18 +6610,18 @@
     "spare_bits": 17179869184
    },
    "summary": {
-    "site_count": 1319,
+    "site_count": 1318,
     "sigma_L": 3779,
     "kappa0_log2": null,
     "sigma_L_error_log2": -116.11621119674004,
     "interactive_error_log2": -116.11621119674004,
     "all_runs_within_target": true,
-    "sites_with_grinding": 1286,
-    "grinding_work_sum_2b": 4772,
-    "challenge_elements": 1684,
+    "sites_with_grinding": 1285,
+    "grinding_work_sum_2b": 4796,
+    "challenge_elements": 1672,
     "fp_sites": 0,
-    "non_fresh_sites": 18,
-    "multi_site_runs": 18,
+    "non_fresh_sites": 17,
+    "multi_site_runs": 17,
     "max_run_rate_log2": -128.0
    },
    "rv64imac": {
@@ -6735,18 +6735,18 @@
     "spare_bits": 10200481792
    },
    "summary": {
-    "site_count": 2053,
+    "site_count": 2052,
     "sigma_L": 5942,
     "kappa0_log2": -101.7791538123586,
     "sigma_L_error_log2": -115.46326711016458,
     "interactive_error_log2": -101.77904420758357,
     "all_runs_within_target": true,
-    "sites_with_grinding": 1988,
-    "grinding_work_sum_2b": 134225348,
-    "challenge_elements": 2610,
+    "sites_with_grinding": 1987,
+    "grinding_work_sum_2b": 134225372,
+    "challenge_elements": 2598,
     "fp_sites": 26,
-    "non_fresh_sites": 27,
-    "multi_site_runs": 24,
+    "non_fresh_sites": 26,
+    "multi_site_runs": 23,
     "max_run_rate_log2": -128.0
    },
    "rv64imac": {
@@ -7263,7 +7263,7 @@
     "store memory_access(r'_t)",
     "RAM Twist Inc_ram(rho1_o || r')",
     "RAM Twist Inc_ram(rho2_o || r')",
-    "RAM Twist Inc_ram(r_o || r')",
+    "RAM Twist Inc_ram(r_o || r_t)",
     "Trees A D=4 load offset bit 0",
     "Trees A D=4 load offset bit 1",
     "Trees A D=4 load offset bit 2",
@@ -7349,7 +7349,7 @@
     "RAM Twist U(rho2_o || r_k[0..d_U-3))",
     "RAM Twist Inc_ram(rho1_o || r')",
     "RAM Twist Inc_ram(rho2_o || r')",
-    "RAM Twist Inc_ram(r_o || r')",
+    "RAM Twist Inc_ram(r_o || r_t)",
     "Trees A D=4 load offset bit 0",
     "Trees A D=4 load offset bit 1",
     "Trees A D=4 load offset bit 2",
@@ -7413,32 +7413,30 @@
    ],
    "dl_a": [
     "Spartan ramaddr Z_b (stage 3)",
-    "RAM Twist acc_ld(r_t) (stage 10)",
-    "RAM Twist acc_st(r_t) (stage 10)",
-    "Trees A ramaddr leaf bit 0 (stage 11, sent once for both trees)",
-    "Trees A ramaddr leaf bit 1 (stage 11, sent once for both trees)",
-    "Trees A ramaddr leaf bit 2 (stage 11, sent once for both trees)",
-    "Trees A ramaddr leaf bit 3 (stage 11, sent once for both trees)",
-    "Trees A ramaddr leaf bit 4 (stage 11, sent once for both trees)",
-    "Trees A ramaddr leaf bit 5 (stage 11, sent once for both trees)",
-    "Trees A ramaddr leaf bit 6 (stage 11, sent once for both trees)",
-    "Trees A ramaddr leaf bit 7 (stage 11, sent once for both trees)",
-    "Trees A ramaddr leaf bit 8 (stage 11, sent once for both trees)",
-    "Trees A ramaddr leaf bit 9 (stage 11, sent once for both trees)",
-    "Trees A ramaddr leaf bit 10 (stage 11, sent once for both trees)",
-    "Trees A ramaddr leaf bit 11 (stage 11, sent once for both trees)",
-    "Trees A ramaddr leaf bit 12 (stage 11, sent once for both trees)",
-    "Trees A ramaddr leaf bit 13 (stage 11, sent once for both trees)",
-    "Trees A ramaddr leaf bit 14 (stage 11, sent once for both trees)",
-    "Trees A ramaddr leaf bit 15 (stage 11, sent once for both trees)",
-    "Trees A ramaddr leaf bit 16 (stage 11, sent once for both trees)",
-    "Trees A ramaddr leaf bit 17 (stage 11, sent once for both trees)",
-    "Trees A ramaddr leaf bit 18 (stage 11, sent once for both trees)",
-    "Trees A ramaddr leaf bit 19 (stage 11, sent once for both trees)",
-    "Trees A ramaddr leaf bit 20 (stage 11, sent once for both trees)",
-    "Trees A ramaddr leaf bit 21 (stage 11, sent once for both trees)",
-    "Trees A ramaddr leaf bit 22 (stage 11, sent once for both trees)",
-    "Trees A ramaddr leaf bit 23 (stage 11, sent once for both trees)"
+    "Trees A ramaddr leaf bit 0 (stage 11)",
+    "Trees A ramaddr leaf bit 1 (stage 11)",
+    "Trees A ramaddr leaf bit 2 (stage 11)",
+    "Trees A ramaddr leaf bit 3 (stage 11)",
+    "Trees A ramaddr leaf bit 4 (stage 11)",
+    "Trees A ramaddr leaf bit 5 (stage 11)",
+    "Trees A ramaddr leaf bit 6 (stage 11)",
+    "Trees A ramaddr leaf bit 7 (stage 11)",
+    "Trees A ramaddr leaf bit 8 (stage 11)",
+    "Trees A ramaddr leaf bit 9 (stage 11)",
+    "Trees A ramaddr leaf bit 10 (stage 11)",
+    "Trees A ramaddr leaf bit 11 (stage 11)",
+    "Trees A ramaddr leaf bit 12 (stage 11)",
+    "Trees A ramaddr leaf bit 13 (stage 11)",
+    "Trees A ramaddr leaf bit 14 (stage 11)",
+    "Trees A ramaddr leaf bit 15 (stage 11)",
+    "Trees A ramaddr leaf bit 16 (stage 11)",
+    "Trees A ramaddr leaf bit 17 (stage 11)",
+    "Trees A ramaddr leaf bit 18 (stage 11)",
+    "Trees A ramaddr leaf bit 19 (stage 11)",
+    "Trees A ramaddr leaf bit 20 (stage 11)",
+    "Trees A ramaddr leaf bit 21 (stage 11)",
+    "Trees A ramaddr leaf bit 22 (stage 11)",
+    "Trees A ramaddr leaf bit 23 (stage 11)"
    ],
    "dl_c": [
     "Spartan mode_guard Z_b",
@@ -7476,7 +7474,7 @@
     "Spartan rom0 (stage 3)",
     "Spartan rom1 (stage 3)",
     "Spartan rom3 (stage 3)",
-    "boundary rom.halt_ok at T-1 (stage 4)",
+    "boundary exit kind at T-1 (stage 4)",
     "shift Router Q_kind (stage 5)",
     "load Router Q_ld (stage 5)",
     "store Router Q_st (stage 9)",
@@ -7491,7 +7489,7 @@
     "Prog.rom0(eta_1 || r_k) = V_1: Spartan rom0 (stage 3) (stage 17)",
     "Prog.rom1(eta_2 || r_k) = V_2: Spartan rom1 (stage 3) (stage 17)",
     "Prog.rom3(eta_3 || r_k) = V_3: Spartan rom3 (stage 3) (stage 17)",
-    "Prog.rom0(eta_4 || r_k) = V_4: boundary rom.halt_ok at T-1 (stage 4) (stage 17)",
+    "Prog.rom0(eta_4 || r_k) = V_4: boundary exit kind at T-1 (stage 4) (stage 17)",
     "Prog.q_kind(eta_5 || r_k) = V_5: shift Router Q_kind (stage 5) (stage 17)",
     "Prog.q_ld(eta_6 || r_k) = V_6: load Router Q_ld (stage 5) (stage 17)",
     "Prog.q_st(eta_7 || r_k) = V_7: store Router Q_st (stage 9) (stage 17)",
@@ -7504,7 +7502,7 @@
     "Spartan rom0 (stage 3)",
     "Spartan rom1 (stage 3)",
     "Spartan rom3 (stage 3)",
-    "boundary rom.halt_ok at T-1 (stage 4)",
+    "boundary exit kind at T-1 (stage 4)",
     "shift Router Q_kind (stage 5)",
     "load Router Q_ld (stage 5)",
     "store Router Q_st (stage 9)",
@@ -7520,7 +7518,7 @@
     "Prog.rom0(eta_1 || r_k) = V_1: Spartan rom0 (stage 3) (stage 17)",
     "Prog.rom1(eta_2 || r_k) = V_2: Spartan rom1 (stage 3) (stage 17)",
     "Prog.rom3(eta_3 || r_k) = V_3: Spartan rom3 (stage 3) (stage 17)",
-    "Prog.rom0(eta_4 || r_k) = V_4: boundary rom.halt_ok at T-1 (stage 4) (stage 17)",
+    "Prog.rom0(eta_4 || r_k) = V_4: boundary exit kind at T-1 (stage 4) (stage 17)",
     "Prog.q_kind(eta_5 || r_k) = V_5: shift Router Q_kind (stage 5) (stage 17)",
     "Prog.q_ld(eta_6 || r_k) = V_6: load Router Q_ld (stage 5) (stage 17)",
     "Prog.q_st(eta_7 || r_k) = V_7: store Router Q_st (stage 9) (stage 17)",
@@ -7558,7 +7556,7 @@
     "store memory_access(r'_t)",
     "RAM Twist Inc_ram(rho1_o || r')",
     "RAM Twist Inc_ram(rho2_o || r')",
-    "RAM Twist Inc_ram(r_o || r')",
+    "RAM Twist Inc_ram(r_o || r_t)",
     "Trees A D=4 load offset bit 0",
     "Trees A D=4 load offset bit 1",
     "Trees A D=4 load offset bit 2",
@@ -7648,7 +7646,7 @@
     "RAM Twist U(rho2_o || r_k[0..d_U-3))",
     "RAM Twist Inc_ram(rho1_o || r')",
     "RAM Twist Inc_ram(rho2_o || r')",
-    "RAM Twist Inc_ram(r_o || r')",
+    "RAM Twist Inc_ram(r_o || r_t)",
     "Trees A D=4 load offset bit 0",
     "Trees A D=4 load offset bit 1",
     "Trees A D=4 load offset bit 2",
@@ -7716,36 +7714,34 @@
    ],
    "dl_a": [
     "Spartan ramaddr Z_b (stage 3)",
-    "RAM Twist acc_ld(r_t) (stage 10)",
-    "RAM Twist acc_st(r_t) (stage 10)",
-    "Trees A ramaddr leaf bit 0 (stage 11, sent once for both trees)",
-    "Trees A ramaddr leaf bit 1 (stage 11, sent once for both trees)",
-    "Trees A ramaddr leaf bit 2 (stage 11, sent once for both trees)",
-    "Trees A ramaddr leaf bit 3 (stage 11, sent once for both trees)",
-    "Trees A ramaddr leaf bit 4 (stage 11, sent once for both trees)",
-    "Trees A ramaddr leaf bit 5 (stage 11, sent once for both trees)",
-    "Trees A ramaddr leaf bit 6 (stage 11, sent once for both trees)",
-    "Trees A ramaddr leaf bit 7 (stage 11, sent once for both trees)",
-    "Trees A ramaddr leaf bit 8 (stage 11, sent once for both trees)",
-    "Trees A ramaddr leaf bit 9 (stage 11, sent once for both trees)",
-    "Trees A ramaddr leaf bit 10 (stage 11, sent once for both trees)",
-    "Trees A ramaddr leaf bit 11 (stage 11, sent once for both trees)",
-    "Trees A ramaddr leaf bit 12 (stage 11, sent once for both trees)",
-    "Trees A ramaddr leaf bit 13 (stage 11, sent once for both trees)",
-    "Trees A ramaddr leaf bit 14 (stage 11, sent once for both trees)",
-    "Trees A ramaddr leaf bit 15 (stage 11, sent once for both trees)",
-    "Trees A ramaddr leaf bit 16 (stage 11, sent once for both trees)",
-    "Trees A ramaddr leaf bit 17 (stage 11, sent once for both trees)",
-    "Trees A ramaddr leaf bit 18 (stage 11, sent once for both trees)",
-    "Trees A ramaddr leaf bit 19 (stage 11, sent once for both trees)",
-    "Trees A ramaddr leaf bit 20 (stage 11, sent once for both trees)",
-    "Trees A ramaddr leaf bit 21 (stage 11, sent once for both trees)",
-    "Trees A ramaddr leaf bit 22 (stage 11, sent once for both trees)",
-    "Trees A ramaddr leaf bit 23 (stage 11, sent once for both trees)",
-    "Trees A ramaddr leaf bit 24 (stage 11, sent once for both trees)",
-    "Trees A ramaddr leaf bit 25 (stage 11, sent once for both trees)",
-    "Trees A ramaddr leaf bit 26 (stage 11, sent once for both trees)",
-    "Trees A ramaddr leaf bit 27 (stage 11, sent once for both trees)"
+    "Trees A ramaddr leaf bit 0 (stage 11)",
+    "Trees A ramaddr leaf bit 1 (stage 11)",
+    "Trees A ramaddr leaf bit 2 (stage 11)",
+    "Trees A ramaddr leaf bit 3 (stage 11)",
+    "Trees A ramaddr leaf bit 4 (stage 11)",
+    "Trees A ramaddr leaf bit 5 (stage 11)",
+    "Trees A ramaddr leaf bit 6 (stage 11)",
+    "Trees A ramaddr leaf bit 7 (stage 11)",
+    "Trees A ramaddr leaf bit 8 (stage 11)",
+    "Trees A ramaddr leaf bit 9 (stage 11)",
+    "Trees A ramaddr leaf bit 10 (stage 11)",
+    "Trees A ramaddr leaf bit 11 (stage 11)",
+    "Trees A ramaddr leaf bit 12 (stage 11)",
+    "Trees A ramaddr leaf bit 13 (stage 11)",
+    "Trees A ramaddr leaf bit 14 (stage 11)",
+    "Trees A ramaddr leaf bit 15 (stage 11)",
+    "Trees A ramaddr leaf bit 16 (stage 11)",
+    "Trees A ramaddr leaf bit 17 (stage 11)",
+    "Trees A ramaddr leaf bit 18 (stage 11)",
+    "Trees A ramaddr leaf bit 19 (stage 11)",
+    "Trees A ramaddr leaf bit 20 (stage 11)",
+    "Trees A ramaddr leaf bit 21 (stage 11)",
+    "Trees A ramaddr leaf bit 22 (stage 11)",
+    "Trees A ramaddr leaf bit 23 (stage 11)",
+    "Trees A ramaddr leaf bit 24 (stage 11)",
+    "Trees A ramaddr leaf bit 25 (stage 11)",
+    "Trees A ramaddr leaf bit 26 (stage 11)",
+    "Trees A ramaddr leaf bit 27 (stage 11)"
    ],
    "dl_c": [
     "Spartan mode_guard Z_b",
@@ -7783,7 +7779,7 @@
     "Spartan rom0 (stage 3)",
     "Spartan rom1 (stage 3)",
     "Spartan rom3 (stage 3)",
-    "boundary rom.halt_ok at T-1 (stage 4)",
+    "boundary exit kind at T-1 (stage 4)",
     "shift Router Q_kind (stage 5)",
     "load Router Q_ld (stage 5)",
     "store Router Q_st (stage 9)",
@@ -7798,7 +7794,7 @@
     "Prog.rom0(eta_1 || r_k) = V_1: Spartan rom0 (stage 3) (stage 17)",
     "Prog.rom1(eta_2 || r_k) = V_2: Spartan rom1 (stage 3) (stage 17)",
     "Prog.rom3(eta_3 || r_k) = V_3: Spartan rom3 (stage 3) (stage 17)",
-    "Prog.rom0(eta_4 || r_k) = V_4: boundary rom.halt_ok at T-1 (stage 4) (stage 17)",
+    "Prog.rom0(eta_4 || r_k) = V_4: boundary exit kind at T-1 (stage 4) (stage 17)",
     "Prog.q_kind(eta_5 || r_k) = V_5: shift Router Q_kind (stage 5) (stage 17)",
     "Prog.q_ld(eta_6 || r_k) = V_6: load Router Q_ld (stage 5) (stage 17)",
     "Prog.q_st(eta_7 || r_k) = V_7: store Router Q_st (stage 9) (stage 17)",
@@ -7811,7 +7807,7 @@
     "Spartan rom0 (stage 3)",
     "Spartan rom1 (stage 3)",
     "Spartan rom3 (stage 3)",
-    "boundary rom.halt_ok at T-1 (stage 4)",
+    "boundary exit kind at T-1 (stage 4)",
     "shift Router Q_kind (stage 5)",
     "load Router Q_ld (stage 5)",
     "store Router Q_st (stage 9)",
@@ -7827,7 +7823,7 @@
     "Prog.rom0(eta_1 || r_k) = V_1: Spartan rom0 (stage 3) (stage 17)",
     "Prog.rom1(eta_2 || r_k) = V_2: Spartan rom1 (stage 3) (stage 17)",
     "Prog.rom3(eta_3 || r_k) = V_3: Spartan rom3 (stage 3) (stage 17)",
-    "Prog.rom0(eta_4 || r_k) = V_4: boundary rom.halt_ok at T-1 (stage 4) (stage 17)",
+    "Prog.rom0(eta_4 || r_k) = V_4: boundary exit kind at T-1 (stage 4) (stage 17)",
     "Prog.q_kind(eta_5 || r_k) = V_5: shift Router Q_kind (stage 5) (stage 17)",
     "Prog.q_ld(eta_6 || r_k) = V_6: load Router Q_ld (stage 5) (stage 17)",
     "Prog.q_st(eta_7 || r_k) = V_7: store Router Q_st (stage 9) (stage 17)",
@@ -10423,7 +10419,7 @@
  },
  "census": {
   "file": "ledger-jolt-census.json",
-  "sha256": "7f532589ca13ba8aa794ee00bb7a4467c1fa84855b122bd9255e300d0caf31e1",
+  "sha256": "0398b91ba09a043782c3450c5909648329265050a5bbf4f5c62d535f0f0f324f",
   "cases": [
    {
     "shape": "point1",
@@ -10435,7 +10431,7 @@
     "program_mode": "committed",
     "trusted_advice": true,
     "sigma_L": 1837,
-    "site_count": 108,
+    "site_count": 107,
     "run_count": 663
    },
    {
@@ -10448,7 +10444,7 @@
     "program_mode": "committed",
     "trusted_advice": true,
     "sigma_L": 2594,
-    "site_count": 177,
+    "site_count": 176,
     "run_count": 934
    },
    {
@@ -10461,7 +10457,7 @@
     "program_mode": "committed",
     "trusted_advice": true,
     "sigma_L": 2372,
-    "site_count": 108,
+    "site_count": 107,
     "run_count": 838
    },
    {
@@ -10474,7 +10470,7 @@
     "program_mode": "committed",
     "trusted_advice": true,
     "sigma_L": 3399,
-    "site_count": 184,
+    "site_count": 183,
     "run_count": 1197
    },
    {
@@ -10487,7 +10483,7 @@
     "program_mode": "committed",
     "trusted_advice": true,
     "sigma_L": 2693,
-    "site_count": 108,
+    "site_count": 107,
     "run_count": 943
    },
    {
@@ -10500,7 +10496,7 @@
     "program_mode": "committed",
     "trusted_advice": true,
     "sigma_L": 3963,
-    "site_count": 184,
+    "site_count": 183,
     "run_count": 1380
    },
    {
@@ -10513,7 +10509,7 @@
     "program_mode": "committed",
     "trusted_advice": true,
     "sigma_L": 2907,
-    "site_count": 108,
+    "site_count": 107,
     "run_count": 1013
    },
    {
@@ -10526,7 +10522,7 @@
     "program_mode": "committed",
     "trusted_advice": true,
     "sigma_L": 4337,
-    "site_count": 184,
+    "site_count": 183,
     "run_count": 1501
    },
    {
@@ -10539,7 +10535,7 @@
     "program_mode": "committed",
     "trusted_advice": true,
     "sigma_L": 3121,
-    "site_count": 108,
+    "site_count": 107,
     "run_count": 1083
    },
    {
@@ -10552,7 +10548,7 @@
     "program_mode": "committed",
     "trusted_advice": true,
     "sigma_L": 4713,
-    "site_count": 184,
+    "site_count": 183,
     "run_count": 1623
    },
    {
@@ -10565,7 +10561,7 @@
     "program_mode": "committed",
     "trusted_advice": true,
     "sigma_L": 1853,
-    "site_count": 108,
+    "site_count": 107,
     "run_count": 671
    },
    {
@@ -10578,7 +10574,7 @@
     "program_mode": "committed",
     "trusted_advice": true,
     "sigma_L": 2600,
-    "site_count": 177,
+    "site_count": 176,
     "run_count": 937
    },
    {
@@ -10591,7 +10587,7 @@
     "program_mode": "committed",
     "trusted_advice": true,
     "sigma_L": 2388,
-    "site_count": 108,
+    "site_count": 107,
     "run_count": 846
    },
    {
@@ -10604,7 +10600,7 @@
     "program_mode": "committed",
     "trusted_advice": true,
     "sigma_L": 3413,
-    "site_count": 184,
+    "site_count": 183,
     "run_count": 1204
    },
    {
@@ -10617,7 +10613,7 @@
     "program_mode": "committed",
     "trusted_advice": true,
     "sigma_L": 2709,
-    "site_count": 108,
+    "site_count": 107,
     "run_count": 951
    },
    {
@@ -10630,7 +10626,7 @@
     "program_mode": "committed",
     "trusted_advice": true,
     "sigma_L": 3977,
-    "site_count": 184,
+    "site_count": 183,
     "run_count": 1387
    },
    {
@@ -10643,7 +10639,7 @@
     "program_mode": "committed",
     "trusted_advice": true,
     "sigma_L": 2923,
-    "site_count": 108,
+    "site_count": 107,
     "run_count": 1021
    },
    {
@@ -10656,7 +10652,7 @@
     "program_mode": "committed",
     "trusted_advice": true,
     "sigma_L": 4353,
-    "site_count": 184,
+    "site_count": 183,
     "run_count": 1509
    },
    {
@@ -10669,7 +10665,7 @@
     "program_mode": "committed",
     "trusted_advice": true,
     "sigma_L": 3137,
-    "site_count": 108,
+    "site_count": 107,
     "run_count": 1091
    },
    {
@@ -10682,7 +10678,7 @@
     "program_mode": "committed",
     "trusted_advice": true,
     "sigma_L": 4729,
-    "site_count": 184,
+    "site_count": 183,
     "run_count": 1631
    },
    {
@@ -10695,7 +10691,7 @@
     "program_mode": "committed",
     "trusted_advice": false,
     "sigma_L": 2648,
-    "site_count": 106,
+    "site_count": 105,
     "run_count": 920
    },
    {
@@ -10708,7 +10704,7 @@
     "program_mode": "committed",
     "trusted_advice": false,
     "sigma_L": 3918,
-    "site_count": 182,
+    "site_count": 181,
     "run_count": 1357
    },
    {
@@ -10721,7 +10717,7 @@
     "program_mode": "full",
     "trusted_advice": false,
     "sigma_L": 1663,
-    "site_count": 101,
+    "site_count": 100,
     "run_count": 583
    },
    {
@@ -10734,7 +10730,7 @@
     "program_mode": "full",
     "trusted_advice": false,
     "sigma_L": 2410,
-    "site_count": 170,
+    "site_count": 169,
     "run_count": 849
    },
    {
@@ -10747,7 +10743,7 @@
     "program_mode": "full",
     "trusted_advice": false,
     "sigma_L": 2183,
-    "site_count": 101,
+    "site_count": 100,
     "run_count": 753
    },
    {
@@ -10760,7 +10756,7 @@
     "program_mode": "full",
     "trusted_advice": false,
     "sigma_L": 3208,
-    "site_count": 177,
+    "site_count": 176,
     "run_count": 1111
    },
    {
@@ -10773,7 +10769,7 @@
     "program_mode": "full",
     "trusted_advice": false,
     "sigma_L": 2495,
-    "site_count": 101,
+    "site_count": 100,
     "run_count": 855
    },
    {
@@ -10786,7 +10782,7 @@
     "program_mode": "full",
     "trusted_advice": false,
     "sigma_L": 3763,
-    "site_count": 177,
+    "site_count": 176,
     "run_count": 1291
    },
    {
@@ -10799,7 +10795,7 @@
     "program_mode": "committed",
     "trusted_advice": true,
     "sigma_L": 4566,
-    "site_count": 232,
+    "site_count": 231,
     "run_count": 1596
    },
    {
@@ -10812,7 +10808,7 @@
     "program_mode": "committed",
     "trusted_advice": true,
     "sigma_L": 4562,
-    "site_count": 231,
+    "site_count": 230,
     "run_count": 1595
    },
    {
@@ -10825,7 +10821,7 @@
     "program_mode": "committed",
     "trusted_advice": true,
     "sigma_L": 4566,
-    "site_count": 232,
+    "site_count": 231,
     "run_count": 1596
    },
    {
@@ -10838,7 +10834,7 @@
     "program_mode": "committed",
     "trusted_advice": true,
     "sigma_L": 2372,
-    "site_count": 108,
+    "site_count": 107,
     "run_count": 838
    },
    {
@@ -10851,7 +10847,7 @@
     "program_mode": "committed",
     "trusted_advice": true,
     "sigma_L": 2693,
-    "site_count": 108,
+    "site_count": 107,
     "run_count": 943
    },
    {
@@ -10864,7 +10860,7 @@
     "program_mode": "full",
     "trusted_advice": false,
     "sigma_L": 3451,
-    "site_count": 177,
+    "site_count": 176,
     "run_count": 1189
    },
    {
@@ -10877,7 +10873,7 @@
     "program_mode": "full",
     "trusted_advice": false,
     "sigma_L": 3453,
-    "site_count": 177,
+    "site_count": 176,
     "run_count": 1190
    }
   ]
