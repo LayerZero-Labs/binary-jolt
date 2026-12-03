@@ -348,11 +348,34 @@ impl ProductBatch {
         F: Fn(usize, &mut [u128]) + Sync,
         P: ProverTr + ?Sized,
     {
+        Self::produce_bound_degree(width, m, insts, round, bufs, fill, tr, grind, tail, depth, 3)
+    }
+
+    /// [`ProductBatch::produce_bound`] with round polynomials of `degree` (as [`ProductBatch::with_degree`] sets it for
+    /// [`ProductBatch::produce`]'s batch): its rounds before the store are proved at that degree too.
+    #[allow(clippy::too_many_arguments)]
+    pub fn produce_bound_degree<F, P>(
+        width: usize,
+        m: usize,
+        insts: Vec<ProductInst>,
+        round: usize,
+        bufs: (Vec<u128>, Vec<u128>),
+        fill: F,
+        tr: &mut P,
+        grind: u32,
+        tail: std::ops::Range<usize>,
+        depth: usize,
+        degree: usize,
+    ) -> crate::protocol::Result<(Self, Vec<K>)>
+    where
+        F: Fn(usize, &mut [u128]) + Sync,
+        P: ProverTr + ?Sized,
+    {
         assert!(m >= 2 && insts.iter().all(|i| i.tau.len() == round + m), "produce_bound: tau length");
         assert!((1..m).contains(&depth), "produce_bound: depth {depth} with {m} variables");
         batch_trace("produce_bound", width, m, &insts);
         let row = tail_row(width, &tail, &fill);
-        let mut b = Self::new(width, width << (m - depth), bufs, insts, round, row);
+        let mut b = Self::new(width, width << (m - depth), bufs, insts, round, row).with_degree(degree);
         let tv = b.tail_values();
         let (q, _) = b.first_pass(m, 2, false, &tail, &tv, |p0, rows, insts, out| {
             fill(p0, rows);
