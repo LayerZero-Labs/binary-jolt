@@ -83,7 +83,7 @@ macro_rules! stages {
 /// the siblings add no throughput). Spartan, DL-A, the register Twist and DL-C are compute-bound: one worker per core
 /// made them slower, most of all on the hosts whose SMT siblings add compute throughput, so they keep the logical CPUs.
 /// The openings run on the per-core pool too (`crate::pcs::seam`); the commitment and Mosaic stay on the prover's pool
-/// but for a small trace.
+/// but for a small trace or on AMD's cores.
 /// A concurrent lane runs on the lanes' pool; inline, the M block runs on the prover's pool and Trees M on the per-core
 /// pool (`crate::runtime::workers` says why). A step moved off the calling thread keeps that thread's settings
 /// ([`Caller`]).

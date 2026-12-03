@@ -43,12 +43,12 @@
 //!
 //! Which steps of a proof run on the per-core pool is [`on_cores`]'s rule, one term per [`Step`]: the memory-bound
 //! stages and the openings at every trace size, and also the witness (after the honest run, which gives the size), the
-//! commitment, the compute-bound stages and Mosaic for a trace of at most 2^[`SMALL_TRACE_LOG`] cycles, or at every
-//! size on AMD's cores ([`amd_cores`]). The assembly moves the witness's steps and the frontend a compute-bound stage
-//! outside tests only, and the seam moves the commitment and Mosaic (with the backends' preparations beside it) only
-//! from the prover's pool and outside tests, as it does the openings: the tests' hooks on the transcript and the
-//! sumchecks are thread-locals of the calling thread. The seam reads the trace's size from the per-proof slots and hands
-//! it to Mosaic's step ([`with_trace_log`]).
+//! commitment, the compute-bound stages and Mosaic for a trace of at most 2^[`SMALL_TRACE_LOG`] cycles; on AMD's cores
+//! ([`amd_cores`]) the witness, the commitment and Mosaic at every size. The assembly moves the witness's steps and the
+//! frontend a compute-bound stage outside tests only, and the seam moves the commitment and Mosaic (with the backends'
+//! preparations beside it) only from the prover's pool and outside tests, as it does the openings: the tests' hooks on
+//! the transcript and the sumchecks are thread-locals of the calling thread. The seam reads the trace's size from the
+//! per-proof slots and hands it to Mosaic's step ([`with_trace_log`]).
 //!
 //! The M lane and the Trees M lane ([`crate::zkvm::prover::frontend`], specs/binary-jolt/jolt/J13-fs.md J13.2) run the
 //! M block, and later Trees M, beside the main chain on a third pool, [`m_lane`] (workers `magnetar-m-lane-N`,
@@ -402,21 +402,24 @@ pub enum Step {
 /// steal and join than they add. Up to that size, one worker per core proved faster than one per logical CPU on each
 /// host measured (AMD Zen 5 and Zen 3, Intel), the witness too; above it, the logical CPUs did on Intel.
 ///
-/// On AMD's cores ([`amd_cores`]) every step runs on the per-core pool at every size: their SMT siblings do not pay
-/// for the compute steps either, measured on Zen 3 and Zen 5. Where the vendor cannot be read, the rule above holds.
+/// On AMD's cores ([`amd_cores`]) the witness, the commitment and Mosaic run on the per-core pool at every size: their
+/// SMT siblings add nothing to these steps (measured on Zen 5, and on Zen 3 with every step on one worker per core).
+/// The compute-bound stages keep the logical CPUs above 2^[`SMALL_TRACE_LOG`] cycles there too: on one worker per core
+/// they leave CPUs to the lanes running beside them ([`m_lane`]), but on the largest traces they lengthen the stages'
+/// chain by more than the lanes gain (measured on Zen 5). Where the vendor cannot be read, the rule above holds.
 pub fn on_cores(step: Step, n: usize) -> bool {
     step_on_cores(step, n, amd_cores())
 }
 
 fn step_on_cores(step: Step, n: usize, amd: bool) -> bool {
-    let few = amd || n <= SMALL_TRACE_LOG;
+    let small = n <= SMALL_TRACE_LOG;
     match step {
         Step::Memory => true,
         Step::Open => true,
-        Step::Witness => few,
-        Step::Commit => few,
-        Step::Compute => few,
-        Step::Mosaic => few,
+        Step::Witness => amd || small,
+        Step::Commit => amd || small,
+        Step::Compute => small,
+        Step::Mosaic => amd || small,
     }
 }
 
@@ -521,15 +524,16 @@ mod tests {
     use super::*;
 
     /// The steps' pools: the memory-bound stages and the openings on the per-core pool at every size; the witness, the
-    /// commitment, the compute-bound stages and Mosaic there up to 2^20 cycles, on the prover's pool above but on AMD's
-    /// cores, where every step runs on the per-core pool.
+    /// commitment, the compute-bound stages and Mosaic there up to 2^20 cycles, on the prover's pool above, but for the
+    /// witness, the commitment and Mosaic on AMD's cores.
     #[test]
     fn step_pool_rule() {
         for n in [1, 17, 20, 21, 22, 26] {
             for amd in [false, true] {
                 assert!(step_on_cores(Step::Memory, n, amd) && step_on_cores(Step::Open, n, amd), "n = {n}");
                 for step in [Step::Witness, Step::Commit, Step::Compute, Step::Mosaic] {
-                    assert_eq!(step_on_cores(step, n, amd), amd || n <= 20, "{step:?} at n = {n}, AMD {amd}");
+                    let on_cores = n <= 20 || (amd && step != Step::Compute);
+                    assert_eq!(step_on_cores(step, n, amd), on_cores, "{step:?} at n = {n}, AMD {amd}");
                 }
             }
         }
