@@ -34,9 +34,7 @@ order: precommitments first, then the per-proof commitments (`pcs/mod.rs`, "Slot
 
 ## J10.2 G's components and per-program budget (Pc 16 + w_hi, 16 + 8 at w_pc 21..24; U, M tables)
 
-**Components of G (Jolt).** Per cycle, the RV64IMAC protocol's nine components with the PC split of J9.1: D.rest0 (64), Inc_reg
-(64), Inc_ram (64), D.pc (16), D.rest1 (16), **D.pc_hi (w_hi)**, D.cause (4), D.rest2 (2), D.halt (1), D.rest3 (1):
-232 + w_hi bits per cycle (J9.1: 233 at w_pc = 17, 234 at 18, 236 at 19..20, 240 at 21..24, 248 at 25..30). Then
+**Components of G (Jolt).** Per cycle, G holds D.rest0 (64), Inc_reg (64), Inc_ram (64), D.pc (16), D.rest1 (16), D.pc_hi (w_hi, when present), D.rest2 (2) and D.rest3 (1). The total is **227 + w_hi** bits per cycle. J5.7 fixes the five trap-state bits publicly. G also holds
 the M components of the RV64IMAC protocol's single table (M4), in this frontend's layout: MQ and MT (96 bits per
 row) on all 2^ℓ rows and MR, MC1..MC4 (320 bits per row) on the first 2^ℓ_g rows only (**the general-row prefix**,
 below; ℓ_g = ℓ is that protocol's 416-bit row on every row), and design C's P.T (32 bits per pair-table slot, 2^ℓ′
@@ -69,25 +67,10 @@ the sum of the sizes. **n_G = ⌈log2(used length)⌉**, N = 2^(n_G − 7) carri
 rounds are n_G (7 low + n_G − 7 high, README 7.2).
 
 **The budget.** n_G = n + 8 (the size of a full 256-bit-per-cycle G) iff
-  (232 + w_hi)·2^n + (96·2^ℓ + 320·2^ℓ_g)·[ℓ > 0] + 32·2^ℓ′·[ℓ′ > 0] + 2^(d+3)·[U] ≤ 2^(n+8).
-With the 16 + 8 split (w_hi = 8) the spare is 16·2^n bits. Sufficient, for every admitted ℓ_g (96·2^ℓ + 320·2^ℓ_g ≤
-416·2^ℓ): ℓ ≤ n − 5 (M ≤ 13·2^n), no pair table, and a declared advice length of at most 2^(n−2) bytes (U ≤ 2·2^n
-bits): 13 + 2 ≤ 16. With a full prefix (ℓ_g = ℓ) ℓ = n − 4 overflows under any Pc layout (M = 26·2^n); with a short
-prefix the M cost is 96·2^ℓ + 320·2^ℓ_g (at ℓ = n − 4 and ℓ_g = 6, 6·2^n + 20,480 bits, which fits). Overflow is
-**admitted**: n_G is ⌈log2(used length)⌉ whatever it is (n + 9 when the
-overflow is below 2^(n+8), more for a large U: at n = 17 a declared 32 MiB of untrusted advice alone is 2^28 bits, so
-n_G = 29), provided the backend has the row; it costs prover time (the PCS share and Mosaic's packing), never
-soundness. Every
-quantity in the condition is a parameter of the parameter set (n, w_pc, ℓ, ℓ′, ℓ_g) or of the statement (d), all bound
-before the trace commitment (J13.1), so prover and verifier compute the same layout.
+  (227 + w_hi)·2^n + (96·2^ℓ + 320·2^ℓ_g)·[ℓ > 0] + 32·2^ℓ′·[ℓ′ > 0] + 2^(d+3)·[U] ≤ 2^(n+8).
+For a 16 + 8 PC split, 21·2^n bits remain before G crosses the n + 8 boundary. A full-prefix single M table at ℓ = n − 5 uses 13·2^n bits, leaving 8·2^n bits for the other components. With a short prefix, use the exact expression above. For example, at n = 17, w_hi = 0, ℓ = 14, ℓ_g = 6, no pair table and d = 18, G uses 33,443,840 bits and fits 2^25. The previous layout used 34,099,200 bits and required 2^26.
 
-**Why 16 + 8.** w_pc ≤ 24 (a code window of up to 16 MiB) needs w_hi = 8, so 16 + 8 committed PC bits and 240 bits
-per cycle, which leaves 16·2^n spare bits: room for an M table of ℓ = n − 5 (13·2^n bits) plus a declared advice
-region of up to 2·2^n bits at n_G = n + 8. A 32-wide Pc block (248 bits per cycle) would leave only 8·2^n bits, so
-with a full prefix (ℓ_g = ℓ) every program whose M table needs ℓ = n − 5 would overflow to n_G = n + 9; with a short
-prefix it need not (at n = 17, ℓ = 12 and ℓ_g = 6 with a 32-wide Pc block, no pair table and no U, n_G = 25 = n + 8).
-Precompiles (J12.5) add witness bits and
-remove the inline M operations; they are budgeted when their components are specified.
+The parameter set and the statement bind every size before the trace commitment (J13.1). The verifier computes the smallest power-of-two domain containing the components and checks the backend's certified row.
 
 **At the limit.** A proof whose layout needs a row the backend has not certified (N above c_max, J10.5) is refused
 with a typed error before the transcript (J14.4).
@@ -114,7 +97,7 @@ part of the byte. It is in the PCS identity's digests (below), field by field:
   per slot, and the site pricing; protocol_R (below) adds the per-role rule;
 - flock's protocol digest: its fork, transcript and analysis, the profile name and the Merkle hash (SHA-256).
 
-The byte is a field of the Jolt-compatible parameter-set identity (spec version `magnetar/jolt/shared-row-skip4/v1`) only (J4.1 item 5;
+The byte is a field of the Jolt-compatible parameter-set identity (spec version `magnetar/jolt/batched-stages/v1`) only (J4.1 item 5;
 J13.1): the RV64IMAC protocol's identity has no backend field and stays byte-identical. `BackendId` (`pcs/mod.rs`) has
 exactly this table's three values, `Akita = 0, BinaryWhir = 1, Ligerito = 2` (flock), and no other.
 
@@ -263,9 +246,7 @@ Per backend:
 
 **Claim lists.** Every claim on a component of a slot is appended to that slot's list when it is produced (README 5.0's
 rule for the Mosaic list, per slot):
-- **trace**: the RV64IMAC protocol's Mosaic list (README 7.2 as amended by RV64IMAC C6) with J9's changes (D.pc_hi's Spartan Z_b, Next
-  and boundary claims; the Shout tree's leaves on pc bits 1..w_f) and the claims of A's and C's stages (J13.3 lists
-  the merged list);
+- **trace**: J13.3 gives the ordered list of claims on G. Next emits the shifted and entry PC openings, the Shout tree opens fetch bits 1..w_f, and Trees A opens the shared load/store offset bits once. Public halt and cause blocks have value zero at every point and need no opening.
 - **program** (committed mode): RAM Twist's image claims Prog.img(ν_q ‖ r_k[0:M]) = u_q (J9.5; two value points), then
   Shout's Prog.X_i(η_i ‖ r_k) = V_i (J9.4; m claims, claim order);
 - **trusted advice**: J7.3's two claims T̃(ρ1_o ‖ r_k[0..α_T)) and T̃(ρ2_o ‖ r_k[0..α_T)) (RAM Twist step 1).
@@ -419,7 +400,7 @@ opening (not admitted yet) would approach the one-slot proof size.
   another backend byte or another row is rejected; byte values 3 … 255 refused before the transcript.
 - G: `layout` (Rust) equals `ledger_jolt.layout` for every (n, ℓ, ℓ′, ℓ_g, w_pc, d) of the ledger's grid, ℓ_g at
   both endpoints (L_G_MIN and ℓ) and at an intermediate value (L_G_MIN < ℓ_g < ℓ); the layouts at w_hi = 8 with
-  ℓ = n − 5 and a declared advice region of 2·2^n bits (J10.2's sufficient condition at its bound).
+  ℓ = n − 5 and a declared advice region of 2·2^n bits, which fits J10.2's budget.
 - The general-row prefix (J10.2, J10.4): a component zero beyond 2^ℓ_g rows evaluates as eq(r_hi, 0) times its prefix
   and the conversion is the identity at ℓ_g = ℓ; a claim on MR given to Mosaic unconverted, an already-short claim and
   a point with eq(r_hi, 0) = 0 (v = 0 and v ≠ 0) are rejected; the stored and the streamed witness agree on a run whose

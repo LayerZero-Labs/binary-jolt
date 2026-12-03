@@ -3,14 +3,13 @@ use super::*;
 
 /// The load Router (README 5.4): ly~(r_o, r_t) = sum eq(r_t, t) R_ld(r_o, x, h, a') Q_ld(t, h) ramrv(t, x) E_a'(t),
 /// small variables h (3), x (6), a' (3).
-struct Load;
+pub(super) struct Load;
 
 impl WordRouter for Load {
     type Row = LoadRow;
     type Out = LoadOut;
     const OUTPUT: Segment = Segment::Ly;
     const TENSOR: tensor::Tensor = tensor::LOAD;
-    const CYCLE_LOSS: u64 = LOAD_CYCLE_LOSS;
     const SPANS: [&'static str; 3] = ["router.load.scatter", "router.load.small", "router.load.cycle"];
     const ERRORS: [&'static str; 2] = ["load input claim shape", "load Router final identity"];
 

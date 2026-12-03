@@ -303,8 +303,10 @@ pub(crate) fn inner_weight_eval(circ: &Circuit, r_2: &[K], r_128: &[K], rho: &[K
 
 /// z~(r_u, y) for every y in a block (others zero).
 fn z_at(circ: &Circuit, planes: &Planes, r_u: &[K], tail: &Range<usize>) -> Vec<K> {
-    let mut ys: Vec<usize> = circ.blocks.iter().flat_map(|b| b.base..b.base + b.size).collect();
-    ys.sort_unstable();
+    let ys: Vec<_> = block_order(circ).into_iter().flat_map(|i| {
+        let b = &circ.blocks[i];
+        b.base..b.base + b.size
+    }).collect();
     let mut out = vec![zero(); 1 << circ.z_bits];
     for (&y, v) in ys.iter().zip(self::kernels::columns_at_many_live(planes, &[(&ys, r_u)], tail).pop().expect("one item")) {
         out[y] = v;
@@ -314,7 +316,8 @@ fn z_at(circ: &Circuit, planes: &Planes, r_u: &[K], tail: &Range<usize>) -> Vec<
 
 /// Blocks in ascending base order (README 5.1 step 6).
 pub fn block_order(circ: &Circuit) -> Vec<usize> {
-    let mut idx: Vec<usize> = (0..circ.blocks.len()).collect();
+    // The contribution of a public zero block to z(r_y, r_u) is zero for every point.
+    let mut idx: Vec<usize> = (0..circ.blocks.len()).filter(|&i| circ.blocks[i].kind != BlockKind::Zero).collect();
     idx.sort_by_key(|&i| circ.blocks[i].base);
     idx
 }
@@ -400,7 +403,7 @@ pub fn verify<V: VerifierTr>(tr: &mut V, circ: &Circuit, n: usize, public_output
 }
 
 /// Jolt (jolt.md J9.1): the CPU circuit has no `public.output` block and the statement no public output
-/// word, so the verifier has no public block to evaluate. A circuit with a public block is refused (the base protocol's goes
+/// word. The public zero blocks contribute zero. A circuit with a public-output block is refused (the base protocol's goes
 /// through [`verify`] with the RV64IMAC protocol's public output).
 pub fn verify_k1<V: VerifierTr>(tr: &mut V, circ: &Circuit, n: usize) -> Result<SpartanOut> {
     if circ.blocks.iter().any(|b| b.kind == BlockKind::Public) {

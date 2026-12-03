@@ -85,7 +85,7 @@ pub(super) fn stored_depth(m: usize, kind: Tables) -> usize {
 
 /// Prove the layers in lockstep, sending each shared leaf value once.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn prove_with_leaves<P: ProverTr>(tr: &mut P, planes: &Planes, map: &ColumnMap, claims: &[EqAddrClaim], addrs: Option<Vec<Vec<u32>>>, root: Option<&RootWeight>, shared: bool) -> Result<Vec<Claim>> {
+pub(super) fn prove_with_leaves<P: ProverTr>(tr: &mut P, planes: &Planes, map: &ColumnMap, claims: &[EqAddrClaim], addrs: Option<Vec<Vec<u32>>>, root: Option<&RootWeight>) -> Result<Vec<Claim>> {
     // Lockstep (README 5.9.1): trees of different depths, deepest first; equal depths are one tree group.
     let (dds, n) = check_lockstep(claims)?;
     let dd_log = dds[0];
@@ -105,7 +105,7 @@ pub(super) fn prove_with_leaves<P: ProverTr>(tr: &mut P, planes: &Planes, map: &
         // The trees that finished at the previous step open their leaves first (right after their last σ).
         let done = finished(&dds, s_step);
         if !done.is_empty() {
-            open_leaves(tr, planes, map, &trees[done.clone()], &claims[done.clone()], &dds[done.clone()], shared, &mut out);
+            open_leaves(tr, planes, map, &trees[done.clone()], &claims[done.clone()], s_step, &mut out);
         }
         // Every active tree (a prefix) is s_step layers below its root: s_step index variables, n cycle variables.
         let trees = &mut trees[..done.start];
@@ -133,7 +133,7 @@ pub(super) fn prove_with_leaves<P: ProverTr>(tr: &mut P, planes: &Planes, map: &
     }
     // The deepest trees finish at the last step.
     let done = finished(&dds, dd_log);
-    open_leaves(tr, planes, map, &trees[done.clone()], &claims[done.clone()], &dds[done], shared, &mut out);
+    open_leaves(tr, planes, map, &trees[done.clone()], &claims[done.clone()], dd_log, &mut out);
     for tl in trees {
         crate::runtime::pool::give(tl.addr);
         if let Some(pairs) = tl.pairs {
@@ -473,21 +473,15 @@ impl Layer<'_> {
     }
 }
 
-/// Leaf opening of finished trees: every tree's bit columns at its leaf cycle point (after its `dd` index variables),
-/// in one walk over the planes; with `shared`, one list for the trees (every tree's columns and point are the first's).
-#[allow(clippy::too_many_arguments)]
-fn open_leaves<P: ProverTr>(tr: &mut P, planes: &Planes, map: &ColumnMap, trees: &[TreeLayer], claims: &[EqAddrClaim], dds: &[usize], shared: bool, out: &mut Vec<Claim>) {
-    let mut items: Vec<(&[usize], &[K])> = trees.iter().zip(claims).zip(dds).map(|((tl, c), &d)| (&c.bits[..], &tl.point[d..])).collect();
-    if shared {
-        debug_assert!(items.iter().all(|it| *it == items[0]));
-        items.truncate(1);
-    }
-    let all_vals = crate::subprotocols::spartan::kernels::columns_at_many(planes, &items);
-    for (((tl, c), &d), vals) in trees.iter().zip(claims).zip(dds).zip(all_vals) {
-        let rho2 = &tl.point[d..];
+/// All trees finishing at this depth use the same cycle point. Evaluate each distinct column list once.
+fn open_leaves<P: ProverTr>(tr: &mut P, planes: &Planes, map: &ColumnMap, trees: &[TreeLayer], claims: &[EqAddrClaim], depth: usize, out: &mut Vec<Claim>) {
+    let cycle = &trees[0].point[depth..];
+    debug_assert!(trees.iter().all(|t| &t.point[depth..] == cycle));
+    let groups = leaf_groups(claims);
+    let items: Vec<_> = groups.iter().map(|g| (claims[g[0]].bits.as_slice(), cycle)).collect();
+    let values = crate::subprotocols::spartan::kernels::columns_at_many(planes, &items);
+    for ((bits, _), vals) in items.into_iter().zip(values) {
         tr.send(&vals);
-        for (&z, &v) in c.bits.iter().zip(&vals) {
-            out.push(map.column_claim(z, rho2, v));
-        }
+        out.extend(bits.iter().zip(vals).map(|(&z, v)| map.column_claim(z, cycle, v)));
     }
 }

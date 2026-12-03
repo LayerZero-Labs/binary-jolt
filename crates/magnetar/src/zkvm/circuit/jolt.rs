@@ -447,7 +447,10 @@ fn state_fields(w_pc: usize) -> Vec<(&'static str, usize)> {
 }
 
 fn state(c: &mut Builder, prefix: &str, kind: &'static str, owner: &str, w_pc: usize) -> HashMap<&'static str, Word> {
-    state_fields(w_pc).into_iter().map(|(name, width)| (name, c.word(&format!("{prefix}.{name}"), width, kind, owner))).collect()
+    state_fields(w_pc).into_iter().map(|(name, width)| {
+        let (kind, owner) = if matches!(name, "halt" | "cause") { ("public", "zero") } else { (kind, owner) };
+        (name, c.word(&format!("{prefix}.{name}"), width, kind, owner))
+    }).collect()
 }
 
 fn pc_word(st: &HashMap<&'static str, Word>) -> Word {
@@ -629,7 +632,7 @@ fn build(l: usize, w_pc: usize) -> Builder {
     let st = state(&mut c, "c0.state", "direct", "state", w_pc);
     let nx = state(&mut c, "next", "virtual", "next", w_pc);
     build_cycle(&mut c, &st, &nx, l, w_pc);
-    for (name, _) in state_fields(w_pc) {
+    for name in ["pc", "pc_hi"].into_iter().filter(|name| st.contains_key(name)) {
         c.claim("next+boundary", &format!("c0.state.{name}"), &st[name], "state-in read by the Next map and initial/final boundary");
     }
     c
@@ -707,7 +710,8 @@ fn layout(c: &Builder, w_pc: usize) -> Result<Vec<LBlock>, String> {
     for (label, name) in [("direct.state.pc", "c0.state.pc"), ("direct.state.cause", "c0.state.cause"), ("direct.state.halt", "c0.state.halt")] {
         let cols = ids(name);
         used.extend(cols.iter().copied());
-        blocks.push(mk(label, "direct", "mosaic", cols));
+        let (kind, owner) = if name == "c0.state.pc" { ("direct", "mosaic") } else { ("zero", "public") };
+        blocks.push(mk(label, kind, owner, cols));
     }
     let rest: Vec<usize> = (0..c.wires.len()).filter(|&i| c.wires[i].kind == "direct" && !used.contains(&i)).collect();
     for (k, cols) in split_pow2(&rest).into_iter().enumerate() {
@@ -731,7 +735,8 @@ fn layout(c: &Builder, w_pc: usize) -> Result<Vec<LBlock>, String> {
         blocks.push(mk(&format!("virtual.{}", &name[3..]), "virtual", &owner, ids(name)));
     }
     for part in ["pc", "cause", "halt"] {
-        blocks.push(mk(&format!("virtual.next.{part}"), "virtual", "next", ids(&format!("next.{part}"))));
+        let (kind, owner) = if part == "pc" { ("virtual", "next") } else { ("zero", "public") };
+        blocks.push(mk(&format!("virtual.next.{part}"), kind, owner, ids(&format!("next.{part}"))));
     }
     blocks.push(mk("const.one", "const", "public", vec![0]));
     let n_old = blocks.len();
@@ -777,11 +782,10 @@ fn layout(c: &Builder, w_pc: usize) -> Result<Vec<LBlock>, String> {
 pub type ClaimList = Vec<(String, &'static str)>;
 
 fn zb_order(h: usize) -> Vec<&'static str> {
-    let mut z = vec!["D.rest0", "D.pc", "D.rest1", "D.cause", "D.rest2", "D.halt", "D.rest3"];
+    let mut z = vec!["D.rest0", "D.pc", "D.rest1", "D.rest2", "D.rest3"];
     if h > 0 {
         let after = match h {
-            16 | 8 => "D.rest1",
-            4 => "D.cause",
+            16 | 8 | 4 => "D.rest1",
             2 => "D.rest2",
             _ => "D.rest3",
         };
@@ -798,10 +802,8 @@ fn mosaic_cpu_list(l: usize, w_pc: usize, u_present: bool) -> ClaimList {
     if h > 0 {
         state.push("D.pc_hi");
     }
-    state.extend(["D.cause", "D.halt"]);
     out.extend(state.iter().map(|b| (format!("Next {b}(r')"), "next")));
     out.extend(state.iter().map(|b| (format!("boundary {b}(0)"), "next")));
-    out.push(("boundary D.halt(T-1)".into(), "next"));
     out.push(("store Inc_ram(nu_o || nu_t)".into(), "store"));
     out.push(("store memory_access(r'_t)".into(), "store"));
     if u_present {
@@ -810,14 +812,12 @@ fn mosaic_cpu_list(l: usize, w_pc: usize, u_present: bool) -> ClaimList {
     }
     out.extend(["rho1_o", "rho2_o"].iter().map(|q| (format!("RAM Twist Inc_ram({q} || r')"), "ram")));
     out.push(("RAM Twist Inc_ram(r_o || r_t)".into(), "ram"));
-    for t in ["load", "store"] {
-        out.extend((0..3).map(|i| (format!("Trees A D=4 {t} offset bit {i}"), "trees_a")));
-    }
+    out.extend((0..3).map(|i| (format!("Trees A shared offset bit {i}"), "trees_a")));
     out.extend((3..3 + l).map(|i| (format!("DL-A carry[{i}]"), "dl_a")));
     out.push(("DL-A memory_access".into(), "dl_a"));
     out.push(("register Twist Inc_reg(r_y[0..6) || r_t)".into(), "register"));
     out.extend(["r_y[0..6)", "xi_0..5", "kappa_6"].iter().map(|q| (format!("register Twist Inc_reg({q} || r')"), "register")));
-    out.extend(["static_trap", "mem_fault", "halt", "we"].iter().map(|c| (format!("DL-C {c}"), "dl_c")));
+    out.extend(["static_trap", "mem_fault", "we"].iter().map(|c| (format!("DL-C {c}"), "dl_c")));
     out.extend((1..=w_f).map(|i| (format!("Shout tree pc bit {i} ({})", if i < 16 { "D.pc" } else { "D.pc_hi" }), "shout")));
     out
 }

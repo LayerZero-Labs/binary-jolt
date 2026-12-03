@@ -250,9 +250,16 @@ mod tests {
     #[test]
     fn every_backend_proves_end_to_end() {
         let dir = scratch("e2e");
-        let nargs: Vec<Vec<u8>> = BackendId::ALL.iter().map(|&id| dispatch(choose(Some(id)).unwrap(), EndToEnd(&dir))).collect();
-        for (i, narg) in nargs.iter().enumerate() {
-            assert!(nargs[..i].iter().all(|other| other != narg), "{}", BackendId::ALL[i]);
+        let mut proofs = Vec::new();
+        for id in BackendId::ALL {
+            let choice = choose(Some(id));
+            if id.is_built() {
+                let proof = dispatch(choice.unwrap(), EndToEnd(&dir));
+                assert!(!proofs.contains(&proof), "{id}");
+                proofs.push(proof);
+            } else {
+                assert!(choice.is_err(), "{id}");
+            }
         }
         let _ = std::fs::remove_dir_all(&dir);
     }

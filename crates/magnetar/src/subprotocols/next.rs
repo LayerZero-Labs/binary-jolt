@@ -39,20 +39,18 @@ pub struct Part {
     pub cols: Vec<usize>,
 }
 
-/// The Jolt parts in μ's order (J9.1, J13.3): (pc, pc_hi, cause, halt), without pc_hi when w_hi = 0.
-pub fn parts_for_columns(pc: Vec<usize>, pc_hi: Vec<usize>, cause: Vec<usize>, halt: Vec<usize>) -> Vec<Part> {
+/// PC blocks in batching order. Both trap-state blocks and their shifts are public zero.
+pub fn parts_for_columns(pc: Vec<usize>, pc_hi: Vec<usize>) -> Vec<Part> {
     let mut parts = vec![Part { seg: Segment::NextPc, comp: Component::Pc, cols: pc }];
     if !pc_hi.is_empty() {
         let lw = pc_hi.len().trailing_zeros() as u8;
         parts.push(Part { seg: Segment::NextPcHi, comp: Component::PcHi(lw), cols: pc_hi });
     }
-    parts.push(Part { seg: Segment::NextCause, comp: Component::Cause, cols: cause });
-    parts.push(Part { seg: Segment::NextHalt, comp: Component::Halt, cols: halt });
     parts
 }
 
 /// The Jolt boundary's public data (J5.7): the entry's fetch coordinate pc_F = e_entry − code_base (P_entry holds:
-/// even, in the text, a sweep start, a live guest row; refused at key generation otherwise) and halt_ok's rom0 column.
+/// even, in the text, a sweep start, a live guest row; refused at key generation otherwise) and the ROM column for the public exit kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Boundary {
     pub entry: u64,
@@ -63,7 +61,7 @@ pub struct Boundary {
 const ROM0_VARS: usize = 7;
 
 /// Jolt's Next output: the Mosaic claims (Next's, in μ's order, then the boundary's, J13.3) and the boundary's
-/// known-value claim rom.halt_ok(T − 1) = 1, for Shout (J5.7 item 3).
+/// known-value claim that the selected ROM exit marker at T − 1 equals one, for Shout (J5.7 item 3).
 #[derive(Clone, Debug, PartialEq)]
 pub struct NextOut {
     pub claims: Vec<Claim>,
@@ -103,12 +101,11 @@ fn shape(parts: &[Part]) -> Vec<(Segment, Component)> {
     parts.iter().map(|p| (p.seg, p.comp)).collect()
 }
 
-/// A part's shape is Jolt's: pc (16 bits), then pc_hi of w_hi ∈ {1, 2, 4, 8, 16} bits if present, cause (4), halt
-/// (1), in μ's order.
+/// The low 16 PC bits and, when present, a high block of 1, 2, 4, 8 or 16 bits.
 fn check_shape(parts: &[(Segment, Component)]) -> Result<()> {
     let ok = match parts {
-        [(Segment::NextPc, Component::Pc), (Segment::NextCause, Component::Cause), (Segment::NextHalt, Component::Halt)] => true,
-        [(Segment::NextPc, Component::Pc), (Segment::NextPcHi, Component::PcHi(lw)), (Segment::NextCause, Component::Cause), (Segment::NextHalt, Component::Halt)] => *lw <= 4,
+        [(Segment::NextPc, Component::Pc)] => true,
+        [(Segment::NextPc, Component::Pc), (Segment::NextPcHi, Component::PcHi(lw))] => *lw <= 4,
         _ => false,
     };
     if ok { Ok(()) } else { Err(Error::Reject("next parts")) }
@@ -123,16 +120,13 @@ fn mosaic_claims(parts: &[(Segment, Component)], bits: &[(Vec<K>, K)], rp: &[K],
         .collect()
 }
 
-/// Jolt's boundary (J5.7, J13.3) from the bit points β = (β_pc[4], β_pc_hi[log2 w_hi], β_cause[2]): Mosaic claims
-/// D.pc(0, β_pc) = pc_F[0..16]~(β_pc), D.pc_hi(0, β_pc_hi) = pc_F[16..16 + w_hi]~(β_pc_hi), D.cause(0, β_cause) = 0,
-/// D.halt(0) = 0, D.halt(T − 1) = 0; and the claim rom0(halt_ok, T − 1) = 1 for Shout.
+/// Open the entry PC blocks at the first cycle and the public exit-kind ROM flag at the last cycle.
 fn boundary(beta: &[K], n: usize, lw_hi: Option<u8>, b: &Boundary) -> Result<(Vec<Claim>, Claim)> {
     let hi_vars = lw_hi.map_or(0, |lw| lw as usize);
-    if beta.len() != 4 + hi_vars + 2 || b.halt_ok_col >> ROM0_VARS != 0 {
+    if beta.len() != 4 + hi_vars || b.halt_ok_col >> ROM0_VARS != 0 {
         return Err(Error::Reject("next boundary shape"));
     }
-    let (b_pc, rest) = beta.split_at(4);
-    let (b_hi, b_cause) = rest.split_at(hi_vars);
+    let (b_pc, b_hi) = beta.split_at(4);
     let (first, last) = (vec![zero(); n], vec![one(); n]);
     let bits = |from: usize, count: usize| -> Vec<K> { (0..count).map(|j| K::from_raw(((b.entry >> (from + j)) & 1) as u128)).collect() };
     let mut claims = vec![Claim { poly: Poly::Committed(Component::Pc), point: [b_pc, &first].concat(), value: mle(&bits(0, 16), b_pc) }];
@@ -140,9 +134,6 @@ fn boundary(beta: &[K], n: usize, lw_hi: Option<u8>, b: &Boundary) -> Result<(Ve
         let w_hi = 1usize << lw;
         claims.push(Claim { poly: Poly::Committed(Component::PcHi(lw)), point: [b_hi, &first].concat(), value: mle(&bits(16, w_hi), b_hi) });
     }
-    claims.push(Claim { poly: Poly::Committed(Component::Cause), point: [b_cause, &first].concat(), value: zero() });
-    claims.push(Claim { poly: Poly::Committed(Component::Halt), point: first, value: zero() });
-    claims.push(Claim { poly: Poly::Committed(Component::Halt), point: last.clone(), value: zero() });
     let halt_ok = Claim { poly: Poly::Virtual(Segment::Rom0), point: [bits_point(b.halt_ok_col, ROM0_VARS), last].concat(), value: one() };
     Ok((claims, halt_ok))
 }
@@ -225,7 +216,7 @@ fn prove_lv<P: ProverTr + ?Sized>(
     let mut claims = mosaic_claims(&sh, &bits, &rp, &vals);
     tr.grind(G_BOUNDARY);
     let lw = pc_hi_lw(&sh);
-    let beta = tr.challenges(4 + lw.map_or(0, |l| l as usize) + 2);
+    let beta = tr.challenges(4 + lw.map_or(0, |l| l as usize));
     let (boundary, halt_ok) = boundary(&beta, n, lw, b)?;
     claims.extend(boundary);
     Ok(NextOut { claims, halt_ok })
@@ -280,7 +271,7 @@ fn prove_reference<P: ProverTr + ?Sized>(tr: &mut P, planes: &Planes, n: usize, 
     let mut claims = mosaic_claims(&sh, &bits, &rp, &vals);
     tr.grind(G_BOUNDARY);
     let lw = pc_hi_lw(&sh);
-    let beta = tr.challenges(4 + lw.map_or(0, |l| l as usize) + 2);
+    let beta = tr.challenges(4 + lw.map_or(0, |l| l as usize));
     let (boundary, halt_ok) = boundary(&beta, n, lw, b)?;
     claims.extend(boundary);
     Ok(NextOut { claims, halt_ok })
@@ -313,7 +304,7 @@ pub fn verify<V: VerifierTr + ?Sized>(tr: &mut V, n: usize, parts: &[(Segment, C
     let mut claims = mosaic_claims(parts, &bits, &rp, &vals);
     tr.check_grind(G_BOUNDARY)?;
     let lw = pc_hi_lw(parts);
-    let beta = tr.challenges(4 + lw.map_or(0, |l| l as usize) + 2);
+    let beta = tr.challenges(4 + lw.map_or(0, |l| l as usize));
     let (boundary, halt_ok) = boundary(&beta, n, lw, b)?;
     claims.extend(boundary);
     Ok(NextOut { claims, halt_ok })
@@ -331,8 +322,6 @@ mod tests {
         parts_for_columns(
             (0..16).collect(),
             (16..16 + w_hi).collect(),
-            (40..44).collect(),
-            vec![50],
         )
     }
 

@@ -75,6 +75,8 @@ pub enum BlockKind {
     Direct,
     /// Owned by a later stage.
     Virtual,
+    /// A block of the public zero polynomial, including at non-Boolean points.
+    Zero,
     /// The constant column.
     Const,
     /// Checked by the verifier directly (no current circuit has one).
@@ -90,7 +92,7 @@ pub struct Block {
     pub columns: Vec<usize>,
     pub size: usize,
     pub base: usize,
-    /// The polynomial the block's claims are on ([`crate::zkvm::columns::block_poly`]), `None` for the constant.
+    /// The polynomial the block's claims are on ([`crate::zkvm::columns::block_poly`]), `None` for public values.
     pub poly: Option<Poly>,
 }
 

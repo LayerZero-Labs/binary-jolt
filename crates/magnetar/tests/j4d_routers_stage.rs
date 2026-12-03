@@ -70,7 +70,8 @@ fn witness(seed: u64) -> Witness {
 fn inputs(w: &Witness, rng: &mut TestRng, delta: [K; 2]) -> Claims {
     let rx: Vec<u64> = w.cycles.iter().map(|c| c.rx).collect();
     let ly: Vec<u64> = w.cycles.iter().map(|c| c.ly).collect();
-    let (p1, p2) = (rng.ks(6 + w.n), rng.ks(6 + w.n));
+    let p1 = rng.ks(6 + w.n);
+    let p2 = [rng.ks(6), p1[6..].to_vec()].concat();
     Claims {
         claims: vec![
             Claim { poly: Poly::Virtual(Segment::Rx), value: word_mle(&rx, &p1) + delta[0], point: p1 },
@@ -126,6 +127,7 @@ fn honest_witnesses_prove_and_verify() {
         assert_eq!(inc_claim.value, word_mle(&inc, r), "Inc_ram at the fresh point");
         let (aa, ab) = (pp.take_addr(), pv.take_addr());
         assert_eq!(aa, ab);
+        assert_eq!(aa[0].1.point, aa[1].1.point, "shift and load end at the same cycle point");
         assert_eq!(aa.iter().map(|(t, _)| *t).collect::<Vec<_>>(), vec![tag::ROUTERS, tag::ROUTERS, tag::STORE]);
     }
 }
@@ -138,7 +140,7 @@ fn forged_inputs_are_rejected() {
     assert!(prove_verify(&w, &w.trace, &honest, &honest).is_ok());
     // A forged Rx or Ly value (a wrong rotate or load result at Spartan's point): the prover's proof of the forged
     // value, and the honest proof checked against it, are both rejected.
-    for delta in [[one(), zero()], [zero(), one()]] {
+    for delta in [[one(), zero()], [zero(), one()], [one(), one()]] {
         let mut forged = honest.clone();
         for (c, d) in forged.claims.iter_mut().zip(delta) {
             c.value += d;
@@ -146,6 +148,9 @@ fn forged_inputs_are_rejected() {
         assert!(prove_verify(&w, &w.trace, &forged, &forged).is_err(), "a proof of the forged value");
         assert!(prove_verify(&w, &w.trace, &honest, &forged).is_err(), "the honest proof against the forged value");
     }
+    let mut different_cycle = honest.clone();
+    different_cycle.claims[1].point[6] += one();
+    assert!(prove_verify(&w, &w.trace, &honest, &different_cycle).is_err());
     // Inc_ram inconsistent with the store route at one storing cycle: the store Router rejects.
     let t = w.cycles.iter().position(|c| c.inc_ram != 0).expect("a storing cycle");
     let mut trace = w.trace.clone();

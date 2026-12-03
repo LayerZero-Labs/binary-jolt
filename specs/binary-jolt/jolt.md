@@ -12,7 +12,7 @@ the tested programs. Where this spec and the executor differ, the spec names the
 
 ## J0. Summary
 
-- **Spec version** `magnetar/jolt/shared-row-skip4/v1`, separator `magnetar/jolt/2`. The parameter-set identity includes the fixed EEI identifier 1 and the PCS backend byte.
+- **Spec version** `magnetar/jolt/batched-stages/v1`, separator `magnetar/jolt/3`. The parameter-set identity includes the fixed EEI identifier 1 and the PCS backend byte.
 - **Guest semantics** (J5): Jolt's tracer at the pin, bit-exact at instruction boundaries, on Jolt's memory layout from a
   per-program `MemoryConfig`; every condition under which the tracer panics is unsatisfiable; the statement is read
   from final output RAM and the halt instruction.
@@ -232,7 +232,7 @@ premises the table builder checks. What A and C rely on:
 
 | Contribution | Part | Bits | Placed by |
 |---|---|---|---|
-| the RV64IMAC protocol's CPU components (232 bits per cycle) | — | 232·T | B (that protocol's placement) |
+| CPU components with public zero trap state (J5.7, J10.2) | B | 227·T | B |
 | high PC block D.pc_hi | B | w_hi·T, w_hi = 2^⌈log2(w_pc − 16)⌉ for w_pc > 16 and 0 otherwise (8 for 21 <= w_pc <= 24; J9.1) | B |
 | untrusted advice U, 8·D bits at the declared D = 2^d bytes | A (J7) | 8·D | B (G's spare region) |
 | M tables and design C's P.T, the RV64IMAC protocol's with this frontend's general-row prefix (J10.2) | — | single table 96·2^ℓ + 320·2^ℓ_g, P.T 32·2^ℓ′ | B |
@@ -285,7 +285,7 @@ their J14 ranges are refused before the transcript starts.
 ### J4.1 Parameter-set identity
 
 Tag `magnetar/jolt/parameter-set`; parts, in order:
-1. spec version `magnetar/jolt/shared-row-skip4/v1`;
+1. spec version `magnetar/jolt/batched-stages/v1`;
 2. **Execution environment identifier**, one fixed byte: 1 (J5);
 3. n, L, ℓ, ℓ′, ℓ_g (u64 LE each; ℓ_g the single M table's general-row prefix, J10.2, 0 without an M table), the
    BitZ profile (the RV64IMAC protocol's encoding);
@@ -302,7 +302,7 @@ Tag `magnetar/jolt/parameter-set`; parts, in order:
      generator sources in this order (`emit_jolt.PARAMETRIC_SOURCES`): `tools/protocol/cpu/{datapath_jolt, layout_jolt,
      emit_jolt, datapath_rv64imac}.py`, `tools/protocol/base/{circuit, datapath, microcode, onecycle_datapath,
      onecycle_microcode, onecycle_router}.py` (repository paths as bytes, then each file's bytes). Pinned value:
-     PD = `a23b18d55c762611e4eb1ca2570aae4fcad21ec2ae59b6404985dcd3bdd31b84`; a generator change changes PD and the
+     PD = `c74b4cdb8b0296303fe95b7f3393eb3b65d59871af28b1846a8fa67e27a6451e`; a generator change changes PD and the
      spec;
    - **IM**, the instance's CPU manifest digest: SHA3-256 of the instance's `manifest.json`, the JSON object
      {`version`: VERSION, `kind`: 1, `L`, `w_pc`, `w_hi`, `a_mode`, `artifacts`: {each of `matrices.json`,
@@ -313,11 +313,11 @@ Tag `magnetar/jolt/parameter-set`; parts, in order:
    - **M**, the M circuit's digest for P: `digest_framed(magnetar/rv64m/m-circuit, [SHA3-256(artifacts/protocol/m/
      manifest.json), P as u16 LE])` (`Circuit::m_table_for`'s);
    - **known-answer values** (`specs/binary-jolt/kat/identity_kat.json`, pinned by the tests
-     `identity_known_answers` and `identity_equals_the_spec_pin` of `crates/magnetar/src/zkvm/circuit/jolt.rs`): for (L, w_pc) = (24, 22), IM = `9dca48e5…a029fc`; the circuit
-     manifest is `fc891991c5e4a8b8dc09db3281680b308fbf26f72416e17482dea36dbda853f6` for P = 0 and
-     `e78d510ab39b061383389e4ca5a11520ec6e606c4637e63f091a621331ce117f` for the full set P = 0x1FFF; the identity of
+     `identity_known_answers` and `identity_equals_the_spec_pin` of `crates/magnetar/src/zkvm/circuit/jolt.rs`): for (L, w_pc) = (24, 22), IM = `78f485de…5115a7`; the circuit
+     manifest is `959655397608c63f0312c191f86208b54a084a4183bb96f18a120af32cb27edf` for P = 0 and
+     `e9797df1ea91238e39792480d9818121a6c1d0290c0691faa6afbe961bbda0c4` for the full set P = 0x1FFF; the identity of
      (Jolt, n = 24, L = 24, ℓ = 20, ℓ′ = 0, r₁ = 17 Round1, A mode 1, Akita, that manifest) with placeholder PCS
-     digests 0x44/0x55/0x66 × 32 is `36149557af9cafd359e3c1b4a9b4544e337dbd5c0487c84b6d5acd4e94bbc5e4`, pinned by
+     digests 0x44/0x55/0x66 × 32 is `8202b8e0d8c2bdce812248b92d759ad3ab8a71ea72904a877df5a3ada92043a1`, pinned by
      the tests of `crates/binary-jolt/src/zkvm/statement.rs`. The generator's tests check every instance against the
      generator byte for byte, and a generator change changes PD and these values;
 7. the PCS identity of every slot of the layout, in slot order (B, J10: protocol, geometry and setup digests).
@@ -389,7 +389,7 @@ set of keys at the image's inline sites, and the spec version fixes every templa
    encoding of C_T])` (32 bytes; J7.3, J10.3); if 0, the empty part (framed as length 0);
 8. d_U, one byte (0xFF = none, else 3..log2 s_U; J7.2).
 
-The transcript's instance is the session tag `magnetar/jolt/2` followed by this 32-byte digest as its byte string
+The transcript's instance is the session tag `magnetar/jolt/3` followed by this 32-byte digest as its byte string
 (J13.1 item 1). **Known-answer values** (`digest_framed` with SHA3-256, jolt-transcript's digest hash; generated by
 the independent script `specs/binary-jolt/kat/statement_kat.py`, output `specs/binary-jolt/kat/statement_kat.json`,
 pinned by the tests of `crates/magnetar/src/zkvm/statement.rs`): with backend byte 0 and a C_T
@@ -429,7 +429,7 @@ commentary on that data and must agree with it; a disagreement is a spec defect 
    links code_base + 2^w_pc, as Jolt does (the generator's `zext(rom["pc4"], 64)`). The PC bits at or
    above w_pc are zero on every cycle (J9.1).
 
-**Spec-version constants** of `magnetar/jolt/shared-row-skip4/v1` (each changes only with the spec version, e.g. when the Jolt pin moves):
+**Spec-version constants** of `magnetar/jolt/batched-stages/v1` (each changes only with the spec version, e.g. when the Jolt pin moves):
 - **MAX_SEQ = 3,310**: the longest sequence a template may place after its entry (J9's P4J.5); the longest template at
   the pin is NTT64_I32_POINTWISE_DOT6 with 3,311 rows (J11.1 T0; next: KECCAK256_ABSORB_PERMUTE 3,204, NTT64 forward
   3,205, A's longest J8 template 12);

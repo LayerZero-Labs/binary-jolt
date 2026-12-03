@@ -1,5 +1,5 @@
 //! Jolt proofs end to end through J1's seam (`crate::pcs::seam::prove_slots`, `verify_slots`),
-//! generic over the backend: the instance (`magnetar/jolt/2` and the 32-byte statement digest, J13.1 item 1), the
+//! generic over the backend: the instance (`magnetar/jolt/3` and the 32-byte statement digest, J13.1 item 1), the
 //! precommitments in layout order (program, trusted advice; each checked against the key and the statement first),
 //! the trace commitment, the frontend ([`super::frontend`]) and one opening per slot (J10.4).
 //!
@@ -980,11 +980,11 @@ mod tests {
     /// its general-row prefix the least, ℓ_g = L_G_MIN. The NARG is in the lanes' layout (len(L_M) ‖ L_M ‖ len(L_TM) ‖
     /// L_TM ‖ N).
     const FIBONACCI_WITH_M_TABLE: (&str, &str, usize) =
-        ("4fe55c7c20301cfc6e5129dbebc05bb157198fc928d673b831952e33a265ea7f", "02a08ee4abca7313b939cdfe195aa8ecc0a7920cd084099f23d5e9bc4fe7fdcf", 246109);
+        ("5d7d25c8c38c6e42d977862f6db09e9060641ee280208aa86ee3b1220e9b984b", "7c6c6babb8c767e4e1dee14f4a338952d2d0a2a021aad3509316f1491eefc92b", 240147);
 
     /// fibonacci as the honest prover proves it: no M table (ℓ = 0), so no M block, M Router or M components in G.
     const FIBONACCI_WITHOUT_M_TABLE: (&str, &str, usize) =
-        ("87951621281bb9ea9686d07fb8774b0b9fb8be09edf099c4851f06f9ccad8400", "6819e5668446e4240d07dc7f394c96024bc8111667bab0c8a91c9ea31846897b", 219787);
+        ("0cbd1ca21b91cc3ad81be74b7b60a0520b9e77a5e68c886b51173465a648fc8a", "a85aee8f7ee65e4cc1eceab60b77c8544957f927645a2ee026a661ec53626d70", 214560);
 
     #[test]
     fn i1_fibonacci_trace_slot_per_role_is_rate_quarter() {

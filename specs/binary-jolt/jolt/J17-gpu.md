@@ -18,7 +18,7 @@ field.
 | advice in M0 (J7) | `AdviceClaimReduction` (trusted, untrusted), `Stage4UntrustedAdviceOpenings` | **Partly**: the M0 term is the same evaluation of the advice polynomial at the Twist's address point; the trusted slot's two claims are reduced per slot (J10, mirrors Jolt's advice claim reduction); untrusted advice is G's component, whose claims Mosaic batches (no separate opening) | none |
 | 128-cell register file (J8.4) | `RegistersReadWriteChecking`, `RegistersValEvaluation` (128 registers) | **Partly**: same K = 128 and round structure; Magnetar's addresses are virtual bit columns (product trees) | none |
 | traps, CSRs, RV64A, EBREAK as template sequences (J8) | the same instructions as Jolt's inline expansions (bytecode rows) | **Yes in kind**: sequences of ordinary rows, as Jolt's; a Magnetar expander produces them from the same compressed trace, as Jolt's bytecode / trace expansion does | none (rows only when executed) |
-| boundary: halt(T - 1) = 0 and rom.halt_ok(T - 1) = 1 (J5.7) | `SpartanShift` end-of-trace handling | O(1) known-value claims | none |
+| public zero trap state and final ROM exit marker (J5.7) | `SpartanShift` end-of-trace handling | O(1) known-value claims | none |
 
 ## J17.2 Part B (J9, J10, J13)
 

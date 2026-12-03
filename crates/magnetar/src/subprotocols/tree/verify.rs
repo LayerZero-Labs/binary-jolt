@@ -3,7 +3,7 @@
 use super::*;
 
 /// Verify the layers and leaf openings of trees sharing the same cycle variables.
-pub(super) fn verify_steps<V: VerifierTr>(tr: &mut V, map: &ColumnMap, claims: &[EqAddrClaim], root: Option<&RootWeight>, shared: bool) -> Result<Vec<Claim>> {
+pub(super) fn verify_steps<V: VerifierTr>(tr: &mut V, map: &ColumnMap, claims: &[EqAddrClaim], root: Option<&RootWeight>) -> Result<Vec<Claim>> {
     let (dds, n) = check_lockstep(claims)?;
     if n == 0 {
         return Err(Error::Reject("product tree claim arity"));
@@ -12,11 +12,10 @@ pub(super) fn verify_steps<V: VerifierTr>(tr: &mut V, map: &ColumnMap, claims: &
     let mut points: Vec<Vec<K>> = claims.iter().map(|c| c.point.clone()).collect();
     let mut vals: Vec<K> = claims.iter().map(|c| c.value).collect();
     let mut out = Vec::new();
-    let mut once: Option<Vec<K>> = None;
     for s in 0..dd_log {
         let done = finished(&dds, s);
         if !done.is_empty() {
-            verify_leaves(tr, map, &claims[done.clone()], &points[done.clone()], &vals[done.clone()], &dds[done.clone()], shared, &mut once, &mut out)?;
+            verify_leaves(tr, map, &claims[done.clone()], &points[done.clone()], &vals[done.clone()], s, &mut out)?;
         }
         let k = done.start;
         tr.check_grind(0)?;
@@ -42,37 +41,28 @@ pub(super) fn verify_steps<V: VerifierTr>(tr: &mut V, map: &ColumnMap, claims: &
         }
     }
     let done = finished(&dds, dd_log);
-    verify_leaves(tr, map, &claims[done.clone()], &points[done.clone()], &vals[done.clone()], &dds[done], shared, &mut once, &mut out)?;
+    verify_leaves(tr, map, &claims[done.clone()], &points[done.clone()], &vals[done.clone()], dd_log, &mut out)?;
     Ok(out)
 }
 
-/// The leaf openings of finished trees (README 5.0): each tree's leaf values, checked against its last claim.
-#[allow(clippy::too_many_arguments)]
-fn verify_leaves<V: VerifierTr>(tr: &mut V, map: &ColumnMap, claims: &[EqAddrClaim], points: &[Vec<K>], vals: &[K], dds: &[usize], shared: bool, once: &mut Option<Vec<K>>, out: &mut Vec<Claim>) -> Result<()> {
-    for (((c, point), &val), &dd) in claims.iter().zip(points).zip(vals).zip(dds) {
-        let d = c.bits.len();
-        let fresh = once.is_none();
-        let a = match once.as_ref() {
-            Some(a) => a.clone(),
-            None => tr.recv(d)?,
-        };
-        let (r_idx, rho2) = point.split_at(dd);
-        let e = eq_table(r_idx);
-        let mut leaf = zero();
-        for (t, &et) in e.iter().enumerate() {
-            leaf += et * if t < d { one() + c.rho[t] + a[t] } else { one() };
-        }
-        if leaf != val {
-            return Err(Error::Reject("product tree leaf opening"));
-        }
-        if fresh {
-            for (&z, &v) in c.bits.iter().zip(&a) {
-                out.push(map.column_claim(z, rho2, v));
+/// Authenticate every finished root against its own leaf equation, reusing openings only at this depth.
+fn verify_leaves<V: VerifierTr>(tr: &mut V, map: &ColumnMap, claims: &[EqAddrClaim], points: &[Vec<K>], vals: &[K], depth: usize, out: &mut Vec<Claim>) -> Result<()> {
+    let cycle = &points[0][depth..];
+    debug_assert!(points.iter().all(|p| &p[depth..] == cycle));
+    for group in leaf_groups(claims) {
+        let bits = &claims[group[0]].bits;
+        let a = tr.recv(bits.len())?;
+        for i in group {
+            let c = &claims[i];
+            let mut leaf = zero();
+            for (t, e) in eq_table(&points[i][..depth]).into_iter().enumerate() {
+                leaf += e * if t < bits.len() { one() + c.rho[t] + a[t] } else { one() };
             }
-            if shared {
-                *once = Some(a);
+            if leaf != vals[i] {
+                return Err(Error::Reject("product tree leaf opening"));
             }
         }
+        out.extend(bits.iter().zip(a).map(|(&z, v)| map.column_claim(z, cycle, v)));
     }
     Ok(())
 }

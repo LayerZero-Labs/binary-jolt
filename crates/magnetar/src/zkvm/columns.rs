@@ -1,6 +1,6 @@
 //! Committed components of G and the map from z columns to claims.
 //!
-//! Per cycle G commits the direct z blocks (rest0 64, pc 16, rest1 16, cause 4, rest2 2, halt 1, rest3 1, and the
+//! Per cycle G commits the direct z blocks (rest0 64, pc 16, rest1 16, rest2 2, rest3 1, and the
 //! Jolt D.pc_hi when w_pc > 16) and the two 64-bit increments; the M table, the pair table and the untrusted advice U
 //! add their own components. [`GLayout`] places them at aligned bases, sorted by size. In the frontend of
 //! `specs/binary-jolt/jolt/` (J10.2) the single M table's R and C1..C4 cover its general-row prefix of 2^ℓ_g rows.
@@ -18,9 +18,7 @@ pub enum Component {
     IncRam,
     Pc,
     Rest1,
-    Cause,
     Rest2,
-    Halt,
     Rest3,
     /// M-extension M components (specs/binary-jolt/rv64m.md M4, M12): 64 bits per M row
     /// (M.Q, M.R, M.C1..M.C4) and 32 (M.T), p(f, j) at f + 2^k j.
@@ -43,17 +41,14 @@ pub enum Component {
 }
 
 impl Component {
-    /// Per-cycle components in G order (size descending, ties by this order: Halt before Rest3,
-    /// as Halt before Rest4 in BitZ).
-    pub const PER_CYCLE: [Component; 9] = [
+    /// Per-cycle components in G order (size descending, ties in this order).
+    pub const PER_CYCLE: [Component; 7] = [
         Component::Rest0,
         Component::IncReg,
         Component::IncRam,
         Component::Pc,
         Component::Rest1,
-        Component::Cause,
         Component::Rest2,
-        Component::Halt,
         Component::Rest3,
     ];
 
@@ -86,9 +81,8 @@ impl Component {
             Component::MT | Component::PT => 5,
             Component::Rest0 | Component::IncReg | Component::IncRam => 6,
             Component::Pc | Component::Rest1 => 4,
-            Component::Cause => 2,
             Component::Rest2 => 1,
-            Component::Halt | Component::Rest3 => 0,
+            Component::Rest3 => 0,
             Component::PcHi(lw) => lw as usize,
             Component::U => 6,
         }
@@ -112,9 +106,9 @@ enum BlockOwner {
 }
 
 /// Every z block of the circuits (the Jolt CPU circuit, the M table, the pair table) with the owner of its claims.
-/// The constant block `const.one` has no owner. The only place block names are matched: [`block_poly`] resolves a
+/// The public zero blocks and `const.one` have no owner. The only place block names are matched: [`block_poly`] resolves a
 /// circuit's blocks once, when it is built ([`crate::zkvm::circuit::Block::poly`]).
-const BLOCKS: [(&str, BlockOwner); 52] = {
+const BLOCKS: [(&str, BlockOwner); 48] = {
     use BlockOwner::{Committed as C, Virtual as V};
     use Component as K;
     use Segment as S;
@@ -122,10 +116,8 @@ const BLOCKS: [(&str, BlockOwner); 52] = {
         ("direct.rest0", C(K::Rest0)),
         ("direct.state.pc", C(K::Pc)),
         ("direct.rest1", C(K::Rest1)),
-        ("direct.state.cause", C(K::Cause)),
         ("direct.rest2", C(K::Rest2)),
         ("direct.rest3", C(K::Rest3)),
-        ("direct.state.halt", C(K::Halt)),
         ("direct.state.pc_hi", BlockOwner::PcHi),
         ("m.Q", C(K::MQ)),
         ("m.R", C(K::MR)),
@@ -143,8 +135,6 @@ const BLOCKS: [(&str, BlockOwner); 52] = {
         ("virtual.rx", V(S::Rx)),
         ("virtual.ly", V(S::Ly)),
         ("virtual.next.pc", V(S::NextPc)),
-        ("virtual.next.cause", V(S::NextCause)),
-        ("virtual.next.halt", V(S::NextHalt)),
         ("virtual.next.pc_hi", V(S::NextPcHi)),
         ("virtual.xa", V(S::Xa)),
         ("virtual.b", V(S::B)),
@@ -233,8 +223,6 @@ pub mod roles {
     pub const WA: &str = "c0.wa";
     pub const RAMADDR: &str = "c0.ramaddr";
     pub const PC: &str = "c0.state.pc";
-    pub const HALT: &str = "c0.state.halt";
-    pub const CAUSE: &str = "c0.state.cause";
     pub const RV1: &str = "c0.rv1";
     pub const RV2: &str = "c0.rv2";
     pub const WV: &str = "c0.wv";
@@ -339,18 +327,18 @@ mod tests {
 
     /// J10.2 with a general-row prefix: MR, MC1..MC4 at ℓ_g + 6 bits of row and column variables, MQ and MT at ℓ; ℓ_g = ℓ
     /// is the full table's layout. The census pair (the small shape, n = 17, ℓ = 14: n_G 25 at ℓ_g = 6 and 7, 26 at
-    /// ℓ_g = 14), the declared-advice example (2^21 bits of U: n_G 26), and sum-of-squares n80000 and n320000's drops.
+    /// ℓ_g = 14), the declared-advice example (2^21 bits of U: n_G 25), and sum-of-squares n80000 and n320000's drops.
     #[test]
     fn the_general_prefix_shrinks_g() {
         let g = |n, l, l_g, w_hi: Option<u8>, d_u: Option<u8>| {
             let g = GLayout::new(n, l, crate::subprotocols::mtable::NO_TABLE, l_g, w_hi, d_u);
             (g.n_g, g.used_bits)
         };
-        assert_eq!(g(17, 14, 6, None, None), (25, 32_002_048));
-        assert_eq!(g(17, 14, 7, None, None), (25, 32_022_528));
-        assert_eq!(g(17, 14, 14, None, None), (26, 37_224_448));
-        assert_eq!(g(17, 14, 6, None, Some(18)), (26, 34_099_200));
-        assert_eq!(g(17, 12, 6, Some(4), None), (25, 32_919_552));
+        assert_eq!(g(17, 14, 6, None, None), (25, 31_346_688));
+        assert_eq!(g(17, 14, 7, None, None), (25, 31_367_168));
+        assert_eq!(g(17, 14, 14, None, None), (26, 36_569_088));
+        assert_eq!(g(17, 14, 6, None, Some(18)), (25, 33_443_840));
+        assert_eq!(g(17, 12, 6, Some(4), None), (25, 32_264_192));
         assert_eq!((g(20, 17, 6, Some(2), None).0, g(20, 17, 17, Some(2), None).0), (28, 29));
         assert_eq!((g(22, 19, 6, Some(2), None).0, g(22, 19, 19, Some(2), None).0), (30, 31));
         let full = GLayout::new(20, 17, 0, 17, Some(2), None);

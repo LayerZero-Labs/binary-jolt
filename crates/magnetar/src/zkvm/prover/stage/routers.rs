@@ -13,7 +13,7 @@
 
 use crate::protocol::{ProverTr, Result, Segment, VerifierTr};
 use crate::subprotocols::router::rows::{self, FetchTable};
-use crate::subprotocols::router::{load, shift, store, Columns, LoadOut, RouterColumns, ShiftOut, StoreOut};
+use crate::subprotocols::router::{shift_load, store, Columns, LoadOut, RouterColumns, ShiftOut, StoreOut};
 use crate::zkvm::prover::trace::TraceJ;
 use crate::zkvm::prover::types::{tag, Claims, Pool, PublicJ, WitnessJ};
 use crate::zkvm::prover::{ProverJ, VerifierJ};
@@ -59,8 +59,7 @@ pub fn prove_shift_load_with<P: ProverTr + ?Sized, C: RouterColumns + ?Sized, T:
     let ly = pool.take_one(Segment::Ly)?;
     let fetch = trace.fetch.read();
     let (sh, ld) = rows::shift_load_rows(cols, table, |t| fetch[t] as u64, trace.ramrv.read(), planes);
-    let so = shift::prove(tr, cols, sh, &rx)?;
-    let lo = load::prove(tr, cols, ld, &ly)?;
+    let (so, lo) = shift_load::prove(tr, cols, sh, ld, &rx, &ly)?;
     pool.push(tag::ROUTERS, routers_claims(&so, &lo));
     Ok(())
 }
@@ -69,8 +68,7 @@ pub fn prove_shift_load_with<P: ProverTr + ?Sized, C: RouterColumns + ?Sized, T:
 pub fn verify_shift_load_with<V: VerifierTr + ?Sized, C: RouterColumns + ?Sized>(tr: &mut V, cols: &C, n: usize, pool: &mut Pool) -> Result<()> {
     let rx = pool.take_one(Segment::Rx)?;
     let ly = pool.take_one(Segment::Ly)?;
-    let so = shift::verify(tr, cols, n, &rx)?;
-    let lo = load::verify(tr, cols, n, &ly)?;
+    let (so, lo) = shift_load::verify(tr, cols, n, &rx, &ly)?;
     pool.push(tag::ROUTERS, routers_claims(&so, &lo));
     Ok(())
 }

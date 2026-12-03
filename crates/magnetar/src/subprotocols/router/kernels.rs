@@ -29,9 +29,9 @@ fn tail_groups(tail: &std::ops::Range<usize>, per: usize) -> std::ops::Range<usi
 }
 
 /// (q0, q2..qM) of one pair of equal entries `a` (the tail's): the product's constant term only.
-fn tail_coeffs<const M: usize>(a: &[K], coeffs: &(impl Fn(&[V; M], &[V; M]) -> [V; M] + Sync)) -> [K; M] {
-    let av: [V; M] = std::array::from_fn(|i| V::of(a[i]));
-    coeffs(&av, &[V::zero(); M]).map(V::get)
+fn tail_coeffs<const N: usize, const M: usize>(a: &[K; N], coeffs: &(impl Fn(&[V; N], &[V; N]) -> [V; M] + Sync)) -> [K; M] {
+    let av = a.map(V::of);
+    coeffs(&av, &[V::zero(); N]).map(V::get)
 }
 /// W = sum_t eq(p, t) * (per-cycle sparse contribution), as a dense table of `size` entries.
 /// `visit(row, e_lo, e_hi, w)` adds the cycle's contribution scaled by e = e_lo * e_hi into w;
@@ -88,32 +88,39 @@ pub(super) fn scatter<R>(
     out
 }
 
-/// Degree-2 rounds of sum_y a(y) b(y) over log2(len) variables, low first. Returns the point and
-/// the folded a~(point), b~(point).
-pub(super) fn dense_rounds<P: ProverTr + ?Sized>(tr: &mut P, mut a: Vec<K>, mut b: Vec<K>, grind: u32) -> (Vec<K>, K, K) {
+/// The two multilinears in a small-variable sumcheck, kept in binding order.
+pub(super) struct DenseProduct(pub Vec<K>, pub Vec<K>);
+
+impl DenseProduct {
+    pub fn message(&self) -> [K; 2] {
+        let (c0, c2) = crate::subprotocols::sumcheck::plain_msg(&self.0, &self.1);
+        [c0, c2]
+    }
+
+    pub fn bind(&mut self, r: K) {
+        for v in [&mut self.0, &mut self.1] {
+            crate::subprotocols::sumcheck::fold_in_place(v, r);
+        }
+    }
+
+    pub fn finals(&self) -> (K, K) {
+        debug_assert_eq!((self.0.len(), self.1.len()), (1, 1));
+        (self.0[0], self.1[0])
+    }
+}
+
+/// Degree-2 rounds of sum_y a(y) b(y), low variable first.
+pub(super) fn dense_rounds<P: ProverTr + ?Sized>(tr: &mut P, a: Vec<K>, b: Vec<K>, grind: u32) -> (Vec<K>, K, K) {
     let vars = log2_len(a.len());
+    let mut state = DenseProduct(a, b);
     let mut point = Vec::with_capacity(vars);
     for _ in 0..vars {
-        let half = a.len() / 2;
-        let (mut c0, mut c2, mut at1) = (zero(), zero(), zero());
-        for j in 0..half {
-            let (a0, a1, b0, b1) = (a[2 * j], a[2 * j + 1], b[2 * j], b[2 * j + 1]);
-            c0 += a0 * b0;
-            at1 += a1 * b1;
-            c2 += (a0 + a1) * (b0 + b1);
-        }
-        // s(1) = c0 + c1 + c2 in characteristic 2.
-        let coeffs = [c0, at1 + c0 + c2, c2];
-        let r = prove_round(tr, &coeffs, grind);
-        for v in [&mut a, &mut b] {
-            for j in 0..half {
-                v[j] = v[2 * j] + r * (v[2 * j] + v[2 * j + 1]);
-            }
-            v.truncate(half);
-        }
+        let r = crate::protocol::prove_compressed_round(tr, &state.message(), grind);
+        state.bind(r);
         point.push(r);
     }
-    (point, a[0], b[0])
+    let (a, b) = state.finals();
+    (point, a, b)
 }
 
 /// (q0, q2, q3) of prod_{j<3} (a_j + s_j X), in vector registers (sums of two products are
@@ -131,7 +138,7 @@ pub(super) fn coeffs3(a: &[V; 3], s: &[V; 3]) -> [V; 3] {
 
 /// (q0, q2, q3, q4) of prod_{j<4} (a_j + s_j X), in vector registers.
 #[inline(always)]
-pub(super) fn coeffs4(a: &[V; 4], s: &[V; 4]) -> [V; 4] {
+pub(super) fn coeffs4(a: &[V; 5], s: &[V; 5]) -> [V; 4] {
     let (a0, a2) = (mul(a[0], a[1]), mul(s[0], s[1]));
     let a1 = mul(a[0].add(s[0]), a[1].add(s[1])).add3(a0, a2);
     let (b0, b2) = (mul(a[2], a[3]), mul(s[2], s[3]));
@@ -172,15 +179,15 @@ fn fill_tables<const N: usize>(len: usize, fill: impl Fn(usize, &mut [&mut [Mayb
 }
 
 /// One cycle round over pairs (2m, 2m+1), m = hi * |e_lo| + lo, of
-/// q(X) = sum_m eq(rest, m) prod_{j<M} (a_j(m) + s_j(m) X): returns (q0, q2..qM). `pair(m)` gives
-/// (a, s), or None when f_0 vanishes on both entries.
+/// q(X) = sum_m eq(rest, m) f(a(m) + s(m) X), returning (q0, q2..qM). The degree-M expression
+/// f is supplied by `coeffs`. A pair may be skipped when its entire expression vanishes.
 /// Padding-aware: the blocks of pairs inside `tail` (pairs whose two entries are the tail value
 /// `tail_q`'s, given as one pair's unweighted coefficients) are skipped and add `tail_q` times their
 /// eq mass.
-fn round_coeffs<const M: usize>(
+fn round_coeffs<const N: usize, const M: usize>(
     rest: &[K],
-    pair: impl Fn(usize) -> Option<([V; M], [V; M])> + Sync,
-    coeffs: &(impl Fn(&[V; M], &[V; M]) -> [V; M] + Sync),
+    pair: impl Fn(usize) -> Option<([V; N], [V; N])> + Sync,
+    coeffs: &(impl Fn(&[V; N], &[V; N]) -> [V; M] + Sync),
     tail: &std::ops::Range<usize>,
     tail_q: Option<[K; M]>,
 ) -> [K; M] {
@@ -284,7 +291,7 @@ fn rounds_from_rows<R, const N: usize, const M: usize>(
     k: usize,
     vals: &(impl Fn(&R) -> [K; N] + Sync),
     live: &(impl Fn(&R) -> bool + Sync),
-    coeffs: &(impl Fn(&[V; M], &[V; M]) -> [V; M] + Sync),
+    coeffs: &(impl Fn(&[V; N], &[V; N]) -> [V; M] + Sync),
     tail: &std::ops::Range<usize>,
     tail_q: Option<[K; M]>,
     round: &mut impl FnMut([K; M], K) -> Result<K>,
@@ -301,7 +308,7 @@ fn rounds_from_rows<R, const N: usize, const M: usize>(
                     return None;
                 }
                 let (v0, v1) = (rows_bound(rows, vals, &ws, 2 * m), rows_bound(rows, vals, &ws, 2 * m + 1));
-                Some((std::array::from_fn(|i| v0[i]), std::array::from_fn(|i| v0[i].add(v1[i]))))
+                Some((v0, std::array::from_fn(|i| v0[i].add(v1[i]))))
             },
             coeffs,
             &tail_groups(tail, 2 << j),
@@ -312,12 +319,12 @@ fn rounds_from_rows<R, const N: usize, const M: usize>(
     Ok(point)
 }
 
-/// Cycle rounds of claim = sum_t eq(p, t) * scale * prod_{j<M} f_j(t), low variable first, degree
+/// Cycle rounds of claim = sum_t eq(p, t) * scale * f(t), low variable first, degree
 /// M + 1, with Gruen's factorization s(X) = pi * eq(p_j, X) * q(X).
 ///
-/// `vals(row)` gives the per-cycle values of N >= M tables: the first M are the factors f_j and
-/// the others are only folded alongside. `live(row)` may be false only where f_0(row) = 0; pairs
-/// with f_0 = 0 on both entries are skipped, so the sparsest factor goes first. Rounds
+/// `vals(row)` gives the N per-cycle tables and `coeffs` evaluates the degree-M product expression
+/// on a pair. A pair may be skipped when columns 0 and `second_gate` vanish on both endpoints.
+/// Single products use their first factor for both gates. Rounds
 /// 0..k ([`row_rounds`]) run on the rows and the tables are materialized already bound to
 /// r_0..r_{k-1} (T/2^k entries each); later rounds fold between two buffers per table allocated
 /// once. `coeffs` gives (q0, q2..qM) of one pair's product. Returns the point and every table at
@@ -333,7 +340,8 @@ pub(super) fn cycle_rounds<P: ProverTr + ?Sized, R, const N: usize, const M: usi
     live: impl Fn(&R) -> bool + Sync,
     mut claim: K,
     grind: u32,
-    coeffs: impl Fn(&[V; M], &[V; M]) -> [V; M] + Sync,
+    second_gate: usize,
+    coeffs: impl Fn(&[V; N], &[V; N]) -> [V; M] + Sync,
     tail: std::ops::Range<usize>,
 ) -> Result<(Vec<K>, [K; N])> {
     let rows = &owned_rows;
@@ -341,7 +349,7 @@ pub(super) fn cycle_rounds<P: ProverTr + ?Sized, R, const N: usize, const M: usi
     // Padding-aware: the rows `tail` are one row; its pairs add its product times their eq mass,
     // and its table entries are that row's values (written here without reading the rows).
     let tv: Option<[K; N]> = (!tail.is_empty()).then(|| vals(&rows.get(tail.start)));
-    let tq = tv.map(|v| tail_coeffs::<M>(&v[..M], &coeffs));
+    let tq = tv.map(|v| tail_coeffs(&v, &coeffs));
     let k = row_rounds(p.len());
     let mut pi = one();
     let mut point = Vec::with_capacity(p.len());
@@ -390,10 +398,10 @@ pub(super) fn cycle_rounds<P: ProverTr + ?Sized, R, const N: usize, const M: usi
             &p[j + 1..],
             |m| {
                 let (x0, x1) = (t[0][2 * m], t[0][2 * m + 1]);
-                if x0 == zero() && x1 == zero() {
+                if x0 == zero() && x1 == zero() && t[second_gate][2 * m] == zero() && t[second_gate][2 * m + 1] == zero() {
                     return None;
                 }
-                let v0: [V; M] = std::array::from_fn(|i| V::at(t[i], 2 * m));
+                let v0: [V; N] = std::array::from_fn(|i| V::at(t[i], 2 * m));
                 Some((v0, std::array::from_fn(|i| v0[i].add(V::at(t[i], 2 * m + 1)))))
             },
             &coeffs,
@@ -444,7 +452,8 @@ unsafe fn fused_coeffs<const N: usize, const M: usize>(
     dst: SharedTables<N>,
     nt: bool,
     src: impl Fn(usize) -> ([V; N], [V; N]) + Sync,
-    coeffs: &(impl Fn(&[V; M], &[V; M]) -> [V; M] + Sync),
+    second_gate: usize,
+    coeffs: &(impl Fn(&[V; N], &[V; N]) -> [V; M] + Sync),
     tail: &std::ops::Range<usize>,
     tail_q: Option<[K; M]>,
 ) -> ([K; M], std::ops::Range<usize>) {
@@ -472,11 +481,11 @@ unsafe fn fused_coeffs<const N: usize, const M: usize>(
                             x0[i].put(&mut buf[i], 2 * k);
                             x1[i].put(&mut buf[i], 2 * k + 1);
                         }
-                        if x0[0].get() == zero() && x1[0].get() == zero() {
+                        if x0[0].get() == zero() && x1[0].get() == zero() && x0[second_gate].get() == zero() && x1[second_gate].get() == zero() {
                             continue;
                         }
-                        let a: [V; M] = std::array::from_fn(|i| x0[i]);
-                        let s: [V; M] = std::array::from_fn(|i| x0[i].add(x1[i]));
+                        let a = x0;
+                        let s = std::array::from_fn(|i| x0[i].add(x1[i]));
                         let w = Mul::new(el);
                         for (acc, c) in inner.iter_mut().zip(coeffs(&a, &s)) {
                             acc.madd(&w, c);
@@ -543,7 +552,8 @@ pub(super) fn cycle_rounds<P: ProverTr + ?Sized, R, const N: usize, const M: usi
     live: impl Fn(&R) -> bool + Sync,
     mut claim: K,
     grind: u32,
-    coeffs: impl Fn(&[V; M], &[V; M]) -> [V; M] + Sync,
+    second_gate: usize,
+    coeffs: impl Fn(&[V; N], &[V; N]) -> [V; M] + Sync,
     tail: std::ops::Range<usize>,
 ) -> Result<(Vec<K>, [K; N])> {
     let rows = &owned_rows;
@@ -553,7 +563,7 @@ pub(super) fn cycle_rounds<P: ProverTr + ?Sized, R, const N: usize, const M: usi
     // and the tables leave a hole of unstored tail entries (`hole`), stored with the tail's
     // values only where a pass reads them; a fold of two tail entries is the tail again.
     let tv: Option<[K; N]> = (!tail.is_empty()).then(|| vals(&rows.get(tail.start)));
-    let tq = tv.map(|v| tail_coeffs::<M>(&v[..M], &coeffs));
+    let tq = tv.map(|v| tail_coeffs(&v, &coeffs));
     let mut pi = one();
     let mut point = Vec::with_capacity(n);
     let mut round = |q: [K; M], pj: K| -> Result<K> {
@@ -584,7 +594,7 @@ pub(super) fn cycle_rounds<P: ProverTr + ?Sized, R, const N: usize, const M: usi
     let mut tp = SharedTables(tabs.each_mut().map(|v| v.as_mut_ptr()));
     // SAFETY: each table of tp holds half entries; pass entries 2m, 2m + 1 of each table belong to
     // the task of pair m.
-    let (mut q, skip) = unsafe { fused_coeffs::<N, M>(&p[k + 1..], tp, crate::subprotocols::sumcheck::streams(half), |m| (bound(2 * m), bound(2 * m + 1)), &coeffs, &tail_groups(&bound_tail, 2), tq) };
+    let (mut q, skip) = unsafe { fused_coeffs::<N, M>(&p[k + 1..], tp, crate::subprotocols::sumcheck::streams(half), |m| (bound(2 * m), bound(2 * m + 1)), second_gate, &coeffs, &tail_groups(&bound_tail, 2), tq) };
     // The entries of the current tables (tp) that were not written.
     let mut hole = crate::subprotocols::sumcheck::tail::Hole::new(2 * skip.start..2 * skip.end);
     // The rows are read only through the first pass: an owned table goes back to the pool before
@@ -628,7 +638,7 @@ pub(super) fn cycle_rounds<P: ProverTr + ?Sized, R, const N: usize, const M: usi
             break;
         }
         // SAFETY: every spare table holds >= len / 2 entries (half / 2 or half).
-        let (q2, skip) = unsafe { fused_coeffs::<N, M>(&p[j + 2..], sp, crate::subprotocols::sumcheck::streams(len / 2), |m| (folded(2 * m), folded(2 * m + 1)), &coeffs, &next, tq) };
+        let (q2, skip) = unsafe { fused_coeffs::<N, M>(&p[j + 2..], sp, crate::subprotocols::sumcheck::streams(len / 2), |m| (folded(2 * m), folded(2 * m + 1)), second_gate, &coeffs, &next, tq) };
         q = q2;
         hole = crate::subprotocols::sumcheck::tail::Hole::new(2 * skip.start..2 * skip.end);
         std::mem::swap(&mut tp, &mut sp);

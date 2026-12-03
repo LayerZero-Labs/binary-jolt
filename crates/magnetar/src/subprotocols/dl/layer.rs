@@ -1,6 +1,6 @@
 //! Circuit definitions of broadcast and bitwise layers.
 
-use crate::zkvm::circuit::{Circuit, Def};
+use crate::zkvm::circuit::{BlockKind, Circuit, Def};
 use crate::zkvm::columns::ColumnMap;
 use crate::protocol::{Poly, Segment};
 use std::collections::BTreeSet;
@@ -43,6 +43,15 @@ pub enum Layer {
 
 /// Parse the definition layer of a virtual block from the circuit's definitions.
 pub fn layer(c: &Circuit, seg: Segment) -> Layer {
+    // Remove public zero coordinates from guard, source, and offset forms before the
+    // sumcheck and its terminal openings are constructed on either side.
+    let zeros: BTreeSet<_> = c.blocks.iter().filter(|b| b.kind == BlockKind::Zero)
+        .flat_map(|b| b.base..b.base + b.size).collect();
+    let sorted = |form: &[usize]| {
+        let mut z: Form = form.iter().copied().filter(|i| !zeros.contains(i)).collect();
+        z.sort_unstable();
+        z
+    };
     let blk = c
         .blocks
         .iter()
@@ -119,10 +128,4 @@ pub fn layer(c: &Circuit, seg: Segment) -> Layer {
             }
         }
     }
-}
-
-fn sorted(v: &[usize]) -> Form {
-    let mut x = v.to_vec();
-    x.sort_unstable();
-    x
 }

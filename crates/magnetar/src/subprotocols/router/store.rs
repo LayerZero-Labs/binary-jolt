@@ -85,6 +85,7 @@ pub(super) fn prove_cycles<P: ProverTr + ?Sized>(
         |r| r.memory_access,
         prefix.claim,
         grind_bits(STORE_CYCLE_LOSS),
+        0,
         coeffs4,
         prefix.tail.clone(),
     )?;

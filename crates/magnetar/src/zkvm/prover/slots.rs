@@ -1,5 +1,5 @@
 //! The Jolt slot layout (specs/binary-jolt/jolt/J10-slots.md J10.1, J10.2, J10.5): [program],
-//! [trusted advice], trace, in absorption order; the Jolt G layout (232 + w_hi bits per cycle, U, no PI); each
+//! [trusted advice], trace, in absorption order; the Jolt G layout (227 + w_hi bits per cycle, U, no PI); each
 //! slot's logical size and its committed size c_S = max(n_S − 7, c_min(B)); `NotAdmitted` outside a backend's rows.
 
 use super::params::{Backend, ProgramKey, ProgramMode, ProofParams, Refusal};

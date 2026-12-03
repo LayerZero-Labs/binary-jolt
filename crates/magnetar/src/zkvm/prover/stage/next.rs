@@ -1,9 +1,9 @@
 //! Next and the Jolt boundary (README 5.2
-//! as amended; J13.3: μ = (pc, pc_hi, cause, halt); J5.7: pc(0) = the entry coordinate, halt(T − 1) = 0, and the
-//! final ROM claim for the public success or panic exit, pushed for Shout). Takes NextPc, NextPcHi, NextCause, NextHalt; pushes, under
-//! [`tag::NEXT`], the Mosaic claims (D.pc, D.pc_hi, D.cause, D.halt at r′, then the boundary's) and rom0's exit claim.
+//! as amended; J13.3: μ = (pc, pc_hi); J5.7: pc(0) = the entry coordinate, and the
+//! final ROM claim for the public success or panic exit, pushed for Shout). Takes NextPc and NextPcHi; pushes, under
+//! [`tag::NEXT`], the Mosaic claims (D.pc and D.pc_hi at r′, then the boundary's) and rom0's exit claim.
 //!
-//! The reduction is `crate::subprotocols::next::{prove, verify_k1}`; this file reads its inputs from the parts: D's z columns from
+//! The reduction is `crate::subprotocols::next::{prove, verify}`; this file reads its inputs from the parts: D's z columns from
 //! the Jolt CPU circuit, w_hi from the key's w_f (`circuit::jolt::w_hi`, J9.1), pc_F = e_entry − code_base (J5.7; the
 //! key's P_entry holds) and the selected exit flag's rom0 column (`wvec::w_offset`, J9.1's W order).
 
@@ -18,7 +18,7 @@ use crate::zkvm::prover::{ProverJ, VerifierJ, RAM_START};
 pub const PC_HI: &str = "c0.state.pc_hi";
 
 /// The virtual segments Next takes, in μ's order.
-const SEGMENTS: [Segment; 4] = [Segment::NextPc, Segment::NextPcHi, Segment::NextCause, Segment::NextHalt];
+const SEGMENTS: [Segment; 2] = [Segment::NextPc, Segment::NextPcHi];
 
 
 /// The parts and the boundary data of the stage, from the public parts.
@@ -30,7 +30,7 @@ fn setup(pub_: &PublicJ) -> Result<(Vec<Part>, Boundary)> {
     if pc_hi.len() != w_hi {
         return Err(Error::Reject("next: D.pc_hi's width is not w_hi"));
     }
-    let parts = next::parts_for_columns(seg(roles::PC)?, pc_hi, seg(roles::CAUSE)?, seg(roles::HALT)?);
+    let parts = next::parts_for_columns(seg(roles::PC)?, pc_hi);
     let entry = pub_.key.entry.checked_sub(RAM_START).ok_or(Error::Reject("next: entry below code_base"))?;
     // Both halt opcodes lower to an inert self-loop. The last ROM opening
     // selects the opcode required by the public exit status.

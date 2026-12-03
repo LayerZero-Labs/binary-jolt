@@ -13,7 +13,6 @@ pub(super) trait WordRouter {
     type Out;
     const OUTPUT: Segment;
     const TENSOR: Tensor;
-    const CYCLE_LOSS: u64;
     /// Timing spans: scatter, small rounds, cycle rounds.
     const SPANS: [&'static str; 3];
     /// The prover's refusal of a malformed input claim, and the verifier's final-identity rejection.
@@ -24,21 +23,15 @@ pub(super) trait WordRouter {
     fn out<C: RouterColumns + ?Sized>(cols: &C, eta: &[K], mu: &[K], xi: &[K], rt: Vec<K>, vals: [K; 3]) -> Self::Out;
 }
 
-pub(super) fn prove<R: WordRouter, P: ProverTr + ?Sized, C: RouterColumns + ?Sized>(
-    tr: &mut P,
-    cols: &C,
-    owned_rows: impl Rows<R::Row>,
-    input: &Claim,
-) -> Result<R::Out> {
-    let n = log2_len(owned_rows.len());
-    let (r_o, r_t) = check_point(input, R::OUTPUT, n).map_err(|_| Error::Witness(R::ERRORS[0]))?;
+pub(super) fn small_tables<R: WordRouter>(
+    rows: &impl Rows<R::Row>, r_o: &[K], r_t: &[K], tail: &std::ops::Range<usize>,
+) -> kernels::DenseProduct {
     let t = &R::TENSOR;
     let [_, vm, vx] = t.vars;
-    let mut _ph = crate::runtime::measure::span(R::SPANS[0]);
-    let tail = rows_tail(&owned_rows);
+    let _ph = crate::runtime::measure::span(R::SPANS[0]);
     // Scattered in the layout x | m << vx | h << (vx + vm) (one cycle's writes adjacent).
     let w = scatter(
-        &owned_rows,
+        rows,
         r_t,
         1 << t.small_vars(),
         |row, el, eh, w| {
@@ -58,25 +51,46 @@ pub(super) fn prove<R: WordRouter, P: ProverTr + ?Sized, C: RouterColumns + ?Siz
             }
         },
         |k| t.index(k >> (vx + vm), (k >> vx) & ((1 << vm) - 1), k & ((1 << vx) - 1)),
-        &tail,
+        tail,
     );
-    _ph = crate::runtime::measure::span(R::SPANS[1]);
-    let (small, scale, w_final) = dense_rounds(tr, t.contract(r_o), w, grind_bits(SMALL_ROUND_LOSS));
+    kernels::DenseProduct(t.contract(r_o), w)
+}
+
+/// Lookup tables evaluating the three multilinear factors of one row after the small rounds.
+pub(super) fn factors<R: WordRouter>(small: &[K]) -> impl Fn(&R::Row) -> [K; 3] {
+    let (eta, mu, xi) = R::TENSOR.split(small);
+    let (q, w, e) = (subset_sums(&eq_table(eta)), WordFold::at(xi), eq_table(mu));
+    move |row| {
+        let (kind, middle, word) = R::parts(row);
+        [q[kind as usize], w.fold(word), e[middle]]
+    }
+}
+
+pub(super) fn prove<R: WordRouter, P: ProverTr + ?Sized, C: RouterColumns + ?Sized>(
+    tr: &mut P,
+    cols: &C,
+    owned_rows: impl Rows<R::Row>,
+    input: &Claim,
+) -> Result<R::Out> {
+    let n = log2_len(owned_rows.len());
+    let (r_o, r_t) = check_point(input, R::OUTPUT, n).map_err(|_| Error::Witness(R::ERRORS[0]))?;
+    let t = &R::TENSOR;
+    let tail = rows_tail(&owned_rows);
+    let kernels::DenseProduct(a, b) = small_tables::<R>(&owned_rows, r_o, r_t, &tail);
+    let mut _ph = crate::runtime::measure::span(R::SPANS[1]);
+    let (small, scale, w_final) = dense_rounds(tr, a, b, grind_bits(SMALL_ROUND_LOSS));
     _ph = crate::runtime::measure::span(R::SPANS[2]);
     let (eta, mu, xi) = t.split(&small);
-    let (q_of, x_of, e_of) = (subset_sums(&eq_table(eta)), WordFold::new(&eq_table(xi)), eq_table(mu));
     let (rt, vals) = cycle_rounds(
         tr,
         r_t,
         scale,
         owned_rows,
-        |r: &R::Row| {
-            let (q, m, word) = R::parts(r);
-            [q_of[q as usize], x_of.fold(word), e_of[m]]
-        },
+        factors::<R>(&small),
         |r| R::parts(r).0 != 0,
         scale * w_final,
-        grind_bits(R::CYCLE_LOSS),
+        grind_bits(WORD_CYCLE_LOSS),
+        0,
         coeffs3,
         tail,
     )?;
@@ -88,7 +102,7 @@ pub(super) fn verify<R: WordRouter, V: VerifierTr + ?Sized, C: RouterColumns + ?
     let (r_o, r_t) = check_point(input, R::OUTPUT, n)?;
     let t = &R::TENSOR;
     let (small, claim) = verify_rounds(tr, input.value, t.small_vars(), 2, grind_bits(SMALL_ROUND_LOSS))?;
-    let (rt, fin) = verify_rounds(tr, claim, n, 4, grind_bits(R::CYCLE_LOSS))?;
+    let (rt, fin) = verify_rounds(tr, claim, n, 4, grind_bits(WORD_CYCLE_LOSS))?;
     let v = tr.recv(3)?;
     let (eta, mu, xi) = t.split(&small);
     if fin != eq_eval(r_t, &rt) * t.mle(r_o, eta, mu, xi) * v[0] * v[1] * v[2] {

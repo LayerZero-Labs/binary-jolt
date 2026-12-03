@@ -121,6 +121,8 @@ deviation"; J11.6).
 
 The SDK emits the exact word 0x0000305b for success. EBREAK and its compressed encoding signal panic. Each halt lowers to an inert self-loop at its instruction address. Padding repeats that row. For a successful statement the final ROM opening selects halt_ok. For a panic statement it selects ebreak. Both claims have value one. The table builder marks only decoded instruction starts. This binds the public exit kind without a RAM status word.
 
+The CPU's trap-state words `halt` and `cause`, and their successor words, are public zero polynomials. On an accepted trace, a trap would set `halt` to one. When `halt` is one, the running gate disables both fault sources and `next.halt` retains the one, contradicting the zero final trap state. Hence `halt` was zero throughout and `state.running_cause_zero` forced every cause bit to zero. Both success and panic use the ROM exit marker above. The transition constraints still check `next.halt` and `next.cause` with those public operands, including on the last cycle.
+
 ## J5.8 Refinement argument (the Jolt EEI section of [eei.md](../eei.md))
 
 *(The proofs are written with J6-J8.)*

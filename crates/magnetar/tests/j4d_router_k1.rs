@@ -274,6 +274,59 @@ fn kind1_routers_prove_and_verify_on_the_rows() {
     assert_eq!(out.rv2.value, word_mle(&fx.rv2, 6, &out.rv2.point));
 }
 
+/// Compare the batched transcript on two representations of identical semantic rows. Alternating the unused
+/// high amount and offset bits defeats the constant-tail shortcut, giving a dense reference for each message.
+#[test]
+fn batched_shift_load_matches_dense_with_different_constant_tails() {
+    let n = 8;
+    let count = 1 << n;
+    let cols = Cols::new();
+    let mut rng = TestRng(37);
+    let mut sh: Vec<_> = (0..count).map(|_| ShiftRow {
+        q_kind: sel(&mut rng, 8), amount: rng.next_u64() as u8 & 63, xa: rng.next_u64(),
+    }).collect();
+    let mut ld: Vec<_> = (0..count).map(|_| LoadRow {
+        q_ld: sel(&mut rng, 7), offset: rng.next_u64() as u8 & 7, ramrv: rng.next_u64(),
+    }).collect();
+    sh[17..].fill(ShiftRow { q_kind: 0, amount: 19, xa: 0x1234 });
+    ld[83..].fill(LoadRow { q_ld: 1, offset: 3, ramrv: 0x7654_3210 });
+    let rx = input(Segment::Rx, &sh.iter().map(|r| tensor::shift_apply(r.q_kind, r.amount as u64, r.xa)).collect::<Vec<_>>(), &mut rng, n);
+    let load_values: Vec<_> = ld.iter().map(|r| load_route(r.ramrv, r.q_ld, r.offset as u32)).collect();
+    let point = [rng.ks(6), rx.point[6..].to_vec()].concat();
+    let ly = Claim { poly: Poly::Virtual(Segment::Ly), value: word_mle(&load_values, 6, &point), point };
+
+    let prove = |sh: &[ShiftRow], ld: &[LoadRow]| {
+        let mut tr = jt::prover(STMT);
+        let out = router::shift_load::prove(&mut tr, &cols, sh, ld, &rx, &ly).unwrap();
+        (tr.narg().to_vec(), out)
+    };
+    let (proof, (so, lo)) = prove(&sh, &ld);
+    let mut tr = jt::verifier(STMT, &proof);
+    let verified = router::shift_load::verify(&mut tr, &cols, n, &rx, &ly).unwrap();
+    tr.finish().unwrap();
+    assert_eq!((&verified.0, &verified.1), (&so, &lo));
+    // The six uncompressed terminal field elements immediately follow the last cycle round.
+    let last = proof.len() - 6 * 16;
+    for i in 0..6 {
+        let mut changed = proof.clone();
+        changed[last + i * 16] ^= 1;
+        let mut tr = jt::verifier(STMT, &changed);
+        assert!(router::shift_load::verify(&mut tr, &cols, n, &rx, &ly).is_err(), "terminal {i}");
+    }
+    assert_eq!(so.amount.point, lo.offset.point);
+    assert_eq!(so.q_kind.value, word_mle(&sh.iter().map(|r| u64::from(r.q_kind)).collect::<Vec<_>>(), 3, &so.q_kind.point));
+    assert_eq!(so.xa.value, word_mle(&sh.iter().map(|r| r.xa).collect::<Vec<_>>(), 6, &so.xa.point));
+    assert_eq!(so.amount.value, eq_addr_mle(&sh.iter().map(|r| u64::from(r.amount)).collect::<Vec<_>>(), &so.amount.rho, &so.amount.point));
+    assert_eq!(lo.q_ld.value, word_mle(&ld.iter().map(|r| u64::from(r.q_ld)).collect::<Vec<_>>(), 3, &lo.q_ld.point));
+    assert_eq!(lo.ramrv.value, word_mle(&ld.iter().map(|r| r.ramrv).collect::<Vec<_>>(), 6, &lo.ramrv.point));
+    assert_eq!(lo.offset.value, eq_addr_mle(&ld.iter().map(|r| u64::from(r.offset)).collect::<Vec<_>>(), &lo.offset.rho, &lo.offset.point));
+    for i in (0..count).step_by(2) {
+        sh[i].amount ^= 0x80;
+        ld[i].offset ^= 0x80;
+    }
+    assert_eq!(prove(&sh, &ld), (proof, (so, lo)));
+}
+
 /// A table whose row `j` has its `which` selector moved to another kind.
 fn forged_table(fx: &Fx, which: usize) -> (Table, usize) {
     let mut t = fx.table.clone();

@@ -23,7 +23,17 @@ registry at the execution-semantics pin `708e6a05`, and Jolt's field algebra at 
 The guest corpus is built from the execution pin using the `third-party/jolt` submodule. The one forked Jolt crate is
 the transcript (`crates/jolt-transcript`), shared with Akita. [Local changes](MODIFICATIONS.md)
 
-The `magnetar/jolt/2` proof checks the guest's exit instruction and final output. RAM Twist checks the address bound and requires stores to protected words to preserve their value. The I/O gap and heap padding are writable.
+The `magnetar/jolt/3` proof batches the shift and load routers and the four memory-address trees.
+For a trace of 2ⁿ cycles, the two batches save 6n + 16 sumcheck rounds relative to PR #59.
+The verifier treats the trap latch and its four cause bits as public zero on accepted executions, saving five
+committed bits per cycle. The CPU still checks the trap transition, and the final instruction
+distinguishes success from panic. RAM Twist checks the final output, address bounds and protected writes. The I/O gap and heap padding are writable. [Protocol schedule](specs/binary-jolt/jolt/J13-fs.md#j132-order-of-stages)
+
+In the measurements against PR #59 before the Jolt verifier parity update, the rate-1/4 binary WHIR
+Fibonacci proof at n = 17 shrank from 220,524 to 213,376 bytes.
+The SHA2-chain proof for 1,000 iterations at n = 21 shrank from 274,267 to 266,584 bytes. Both guests
+use the same rounded trace commitment domain as on PR #59. For a layout near a power-of-two boundary,
+removing those five bits per cycle can halve that domain. [Trace slot sizing](specs/binary-jolt/jolt/J10-slots.md)
 
 ## Techniques
 
