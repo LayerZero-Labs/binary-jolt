@@ -13,20 +13,71 @@ use rayon::prelude::*;
 use std::mem::MaybeUninit;
 
 /// Cycle rounds whose rows are built from the trace instead of stored: the matrix is first
-/// materialized at this level. A virtual round costs a pass over the compact trace; the
-/// materialized level halves with every extra one (measured on the M4: 6 at 2^21..2^22, 7 from
-/// 2^23 on; on Zen 5, 7 from 2^22 on, which shortens bignum-mul's cycle rounds at n = 22,
-/// while 6, 7 and 8 are within noise at n = 24).
-pub(super) fn virtual_rounds(n: usize) -> usize {
+/// materialized at this level. A virtual round costs a pass over the compact trace (two rounds per
+/// pass, [`Level::message_fused`]); the materialized level halves with every extra one (measured on
+/// the M4: 6 at 2^21..2^22, 7 from 2^23 on; on Zen 5, 7 from 2^22 on).
+///
+/// From 2^22 on, 9 when the level-7 matrix would be large and dense: d >= [`DENSE_ENTRIES`] entries per
+/// live cycle ([`entry_density`] at 2^7-cycle rows) and d T >= [`LARGE_ENTRIES`] entries (T the live
+/// cycles). Building that level and binding it in the stored rounds then costs more than one more pass
+/// over the trace (Zen 5, two-round passes, 16 guest traces at 7..11 virtual rounds: 9 takes 6-9% off the
+/// stage at 2.7M and 10.6M level-7 entries with d = 0.16, is within 1% at 0.7M, and costs 3-9% on the
+/// smaller or sparser traces).
+pub(super) fn virtual_rounds(n: usize, trace: &Trace) -> usize {
     #[cfg(target_arch = "x86_64")]
     let seven = 22;
     #[cfg(not(target_arch = "x86_64"))]
     let seven = 23;
     match n {
+        n if n >= seven && large_dense_level(trace) => 9,
         n if n >= seven => 7,
         21.. => 6,
         _ => 5,
     }
+}
+
+/// Entries per live cycle from which the level-7 matrix counts as dense ([`virtual_rounds`]).
+const DENSE_ENTRIES: f64 = 0.125;
+/// Entries from which the level-7 matrix counts as large ([`virtual_rounds`]): 1.5 Mi.
+const LARGE_ENTRIES: f64 = (3u64 << 19) as f64;
+
+/// Whether the level of 2^7-cycle rows has at least [`DENSE_ENTRIES`] entries per live cycle and at least
+/// [`LARGE_ENTRIES`] in all (at most one entry per cycle, so no sampling below that many live cycles).
+fn large_dense_level(trace: &Trace) -> bool {
+    let live = trace.tail as f64;
+    if live < LARGE_ENTRIES {
+        return false;
+    }
+    let d = entry_density(trace, 7);
+    d >= DENSE_ENTRIES && d * live >= LARGE_ENTRIES
+}
+
+/// Rows sampled by [`entry_density`].
+const DENSITY_SAMPLES: usize = 1 << 10;
+
+/// The entries per live cycle of the level of 2^v-cycle rows (a row's entries: its cells but the zero ones),
+/// estimated from up to [`DENSITY_SAMPLES`] rows spread evenly over the live rows (the rows below `tail`).
+pub(super) fn entry_density(trace: &Trace, v: usize) -> f64 {
+    let b = 1usize << v;
+    let rows = (trace.tail / b).max(1).min(trace.len() / b);
+    if rows == 0 {
+        return 0.0;
+    }
+    let step = rows.div_ceil(DENSITY_SAMPLES);
+    let sampled: Vec<usize> = (0..rows).step_by(step).collect();
+    let entries: usize = sampled
+        .par_iter()
+        .map(|&row| {
+            let mut cells = CellSet::default();
+            for u in row * b..(row + 1) * b {
+                for a in trace.ports(u) {
+                    cells.insert(a);
+                }
+            }
+            cells.len() - cells.intersection(trace.zero).len()
+        })
+        .sum();
+    entries as f64 / (sampled.len() * b) as f64
 }
 
 /// The rows of any level, built from the trace (`sparse::Source`) for N terms, term t with address slot t and

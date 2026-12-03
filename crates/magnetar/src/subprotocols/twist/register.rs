@@ -16,7 +16,7 @@ use crate::protocol::{
     grind_bits, one, verify_rounds, zero, Claim, EqAddrClaim, Error, Poly, ProverTr, Result, Segment, VerifierTr, K,
 };
 use rayon::prelude::*;
-use rows::{virtual_rounds, Rows};
+use rows::{entry_density, virtual_rounds, Rows};
 use trace::{Trace, PORTS, WRITE};
 pub use trace::RegisterColumns;
 
@@ -295,7 +295,12 @@ fn prove_file<P: ProverTr + ?Sized>(tr: &mut P, bits: Bits, columns: RegisterCol
     for (&(_, j, _, _), (&gi, &v)) in plan.claims.iter().zip(g.iter().zip(&plan.values)) {
         claims[j] += gi * v;
     }
-    let (r_t, m) = rounds_from_trace(tr, &trace, &comb, &mf, &lay, &plan.cycle, &scale, &xw, xpoints, claims, virtual_rounds(n).min(n));
+    let virt = virtual_rounds(n, &trace).min(n);
+    if std::env::var_os("MAGNETAR_TWIST_TRACE").is_some() {
+        let d: Vec<String> = [7, 9, 11].iter().map(|&v| format!("{:.4}", entry_density(&trace, v))).collect();
+        eprintln!("[register twist] virtual rounds {virt}, live cycles {}, entry density at 2^7/2^9/2^11: {}", trace.tail, d.join("/"));
+    }
+    let (r_t, m) = rounds_from_trace(tr, &trace, &comb, &mf, &lay, &plan.cycle, &scale, &xw, xpoints, claims, virt);
     ph.mark("cycle rounds");
 
     // Address rounds over the 128 cells.
