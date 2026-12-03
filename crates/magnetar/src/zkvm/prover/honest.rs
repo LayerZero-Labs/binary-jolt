@@ -39,7 +39,7 @@ pub struct HonestRun {
 }
 
 /// J5.7's honest run adapts the pinned Jolt guest trace using Π's entry,
-/// runtime image, text and layout, the table's w_pc and P, S1's range [N_MIN, n_max(Π)], S2's [L_lo(Π), L_hi(Π)]
+/// verifier image, text and layout, the table's w_pc and P, S1's range [N_MIN, n_max(Π)], S2's [L_lo(Π), L_hi(Π)]
 /// (J14.1), and J6.3's masks over the window at L_hi (on the indices below 2^L, for the L the run chooses, they are
 /// L's masks). The key and the table must be the record's (J4.2: the key's copy of Π and of the table builder's
 /// outputs). Refused (typed) where the run leaves J14's limits, as J2 reports its faults.
@@ -122,7 +122,7 @@ pub fn run_stats(r: &RunJ) -> (usize, Option<u64>) {
     (m, k)
 }
 
-/// The window RAM at entry (J6.2: M0 as the tracer's loads see it): the runtime image (its loaded runs in section-header
+/// The window RAM at entry (J6.2: M0): the verifier image (its loaded runs in section-header
 /// order, a later run winning, J5.3), the inputs and the two advice strings at their regions (J5.3, J7); zero
 /// elsewhere.
 pub fn entry_ram(loaded: &[(u64, Vec<u8>)], layout: &Layout, input: &[u8], trusted: &[u8], untrusted: &[u8], l: u32) -> WindowRam {
@@ -177,7 +177,7 @@ pub struct HonestJ {
 /// What [`run_with`] needs of the program and the parameter set's ranges.
 #[derive(Clone, Copy)]
 pub struct Setup<'a> {
-    /// e_entry, the runtime image's loaded runs in section-header order (`Image::loaded`), the text range.
+    /// e_entry, the verifier image's loaded runs in section-header order (`Image::loaded`), the text range.
     pub entry: u64,
     pub loaded: &'a [(u64, Vec<u8>)],
     pub text: (u64, u64),

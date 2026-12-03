@@ -55,7 +55,7 @@ fn record(elf: &[u8], image: Image, config: MemConfig, opts: &KeygenOptions) -> 
     })
 }
 
-/// The loaded bytes of [`RAM_START`, stack_end) (J5.3's runtime image; zero where no section writes), the first part
+/// The loaded bytes of [`RAM_START`, stack_end) (J5.3's verifier image; zero where no section writes), the first part
 /// of the full-mode image digest (J4.2 item 2).
 pub fn runtime_bytes(record: &ProgramRecord) -> Vec<u8> {
     let end = record.layout.stack_end;
@@ -107,7 +107,7 @@ fn key_fields(record: &ProgramRecord, table: &TableJ, mode: ProgramMode) -> Prog
 }
 
 /// The program key and the table. Full mode: the table from the ELF's admission sweep (J9.2) with every provider,
-/// the image digest over the runtime bytes, the text range, e_entry and the instruction-start digest (J4.2 item 2).
+/// the image digest over the verifier image bytes, the text range, e_entry and the instruction-start digest (J4.2 item 2).
 /// Committed mode needs the program slot's commitment under the parameter set's backend: [`program_key_committed`]
 /// (refused here, Π7).
 pub fn program_key(record: &ProgramRecord, providers: &[&dyn TemplateProvider]) -> Result<(ProgramKey, TableJ), Refusal> {

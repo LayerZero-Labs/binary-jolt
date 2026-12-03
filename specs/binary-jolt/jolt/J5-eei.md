@@ -61,26 +61,15 @@ Jolt's own condition io_start > 0 already gives 8·2^w <= 2^30 (a power of two b
 above every emulator peripheral (`jolt:tracer/src/emulator/mmu.rs` `unsupported_peripheral`, highest 0x1000_1FFF);
 Magnetar adds no condition here.
 
-**Two images.** Jolt builds two byte maps from the ELF, both in section-header order (a
-later header's bytes win where sections overlap): the **admission image** of `decode_elf`
-(`jolt:crates/jolt-program/src/image/elf.rs:45-76`), which overlays every section at or above `RAM_START` (NOBITS as
-no bytes) and on which Jolt's decode sweep refuses ELFs, and the **runtime image** of the tracer's `setup_program`
-(below), which the run executes. Magnetar refuses exactly what the admission image's decode sweep refuses
-(`image::decode_sweep`), and takes M0, the fetched bytes and the code table from the runtime image. The two differ
-wherever a section at or above `RAM_START` outside the runtime whitelist has bytes: over the text (pathological) and
-elsewhere, for example an allocated SHT_NOTE section with nonzero bytes, which the admission image holds and the
-runtime image reads as 0. Magnetar follows the tracer: the admission image serves only the decode sweep and the
-instruction-start map (J9.2).
-
-**Runtime image** (`jolt_eei::image::Image::parse`; `jolt:tracer/src/emulator/mod.rs` `setup_program`): the bytes of
-every ELF section of type PROGBITS,
-INIT_ARRAY, FINI_ARRAY or PREINIT_ARRAY at an address >= `RAM_START` with a nonzero file offset and size, placed in
-**section-header order**, so that where two overlap the later header's bytes win, as the tracer's `setup_program`
-(`jolt:tracer/src/emulator/mod.rs:242-253`) and `decode_elf` (`jolt:crates/jolt-program/src/image/elf.rs:45-76`) do;
-NOBITS sections (`.bss`) and every other byte read 0. program_size = (the largest end of any section at or above
-`RAM_START`, NOBITS included) - `RAM_START`. The **text** [text_start, text_end) is the hull of the loaded sections
-with SHF_EXECINSTR. Jolt refuses the ELF, and so does Magnetar's preprocessing (J14), if a nonzero parcel of its
-executable sections does not decode (`image::decode_sweep`, `When::Load`). Magnetar also refuses an ELF that defines a
+**Verifier image.** Both program modes take initial RAM from the pinned Jolt
+`decode_elf` result (`memory_init`). Later section headers win at an overlapping byte.
+NOBITS supplies no bytes. Uninitialized bytes are zero. The same decoder supplies
+`program_end` and the instruction starts. The text bounds span the first through the last
+decoded instruction. Both the code table and the initial RAM use the verifier image.
+For example, bytes in an allocated SHT_NOTE section are present even if the tracer's
+`setup_program` omits them. Tracer equivalence assumes the same initial image.
+The decoder excludes mapping-symbol data ranges from bytecode and rejects invalid code.
+Magnetar also refuses an ELF that defines a
 nonzero `tohost` symbol (`image::tohost`): Jolt's tracer does not refuse it but runs it in riscv-tests
 mode, with a warning and its memory sized to the test capacity instead of the layout
 (`jolt:tracer/src/emulator/mod.rs:219-234`); this is a Magnetar admission restriction (J18).
@@ -96,7 +85,7 @@ The Jolt EEI has **no step** from a state where the tracer panics, and Magnetar 
 
 | Tracer fault | Mechanism in Magnetar |
 |---|---|
-| `Decode`: a word Jolt does not decode, an unsupported CSR, a reserved compressed parcel | at a sweep start of the text (J9.2) no such word of the admission image exists in an admitted ELF (where a non-whitelisted section overlaps the text, J5.3, the runtime word there can differ, and its row is then non-live): Jolt's `decode_elf` refuses the ELF at any swept parcel its decoder rejects, and so does Magnetar (J5.3), among them field-inline opcodes (outside 0x0B/0x2B, feature-gated off at the pin), FENCE.I and invalid 0x5B words. Elsewhere (a PC that is not a sweep start, outside the text) the row at that PC is non-live (J3.2 item 1, J9): fetching it fails `fetch.live_slot`. An unsupported CSR, and an unregistered 0x0B/0x2B key, decode at admission and are refused by Jolt's expansion even in code that never runs; Magnetar admits the program, gives the slot a non-live row and refuses only executing it (J18) |
+| `Decode`: a word Jolt does not decode, an unsupported CSR, a reserved compressed parcel | at a sweep start of the text (J9.2) no such word of the admission image exists in an admitted ELF: Jolt's `decode_elf` refuses the ELF at any swept parcel its decoder rejects, and so does Magnetar (J5.3), among them field-inline opcodes (outside 0x0B/0x2B, feature-gated off at the pin), FENCE.I and invalid 0x5B words. Elsewhere (a PC that is not a sweep start, outside the text) the row at that PC is non-live (J3.2 item 1, J9): fetching it fails `fetch.live_slot`. An unsupported CSR, and an unregistered 0x0B/0x2B key, decode at admission and are refused by Jolt's expansion even in code that never runs; Magnetar admits the program, gives the slot a non-live row and refuses only executing it (J18) |
 | `Fetch`: a fetch byte outside readable memory | the PC leaves the code window or reaches a non-live row (J9) |
 | `Misaligned` | the circuit's misalignment trap; no trap is satisfiable (J5.7) |
 | `Memory`: every access the J5.4 table marks as a fault | the window bound (J6.1) or the region check (J6.3) |
@@ -122,7 +111,7 @@ restriction) or proves the tracer's own outcome.
 | # | Tracer | Magnetar | Jolt's prover at the pin | Reason |
 |---|---|---|---|---|
 | N8 | an inline whose template reads rs3 (secp256k1, BLAKE3_KEYED64) at a site with rs3 = x0: Jolt's materializer renames rs3 to the temporary v40, and the tracer uses v40's leftover value as the pointer | unsatisfiable (the site's row is non-live, J11) | uses v40's leftover value | v40 holds whatever Jolt's own expansion of an earlier instruction left there, which is not architectural state and which binary-jolt's rows (different from Jolt's) do not reproduce | none: in the corpus every site with rs3 = x0 is a SHA-256, BLAKE2b or Keccak call, which does not read rs3 (secp256k1 sites all have rs3 ≠ x0) |
-| N9 | a jump to an even PC inside a 32-bit instruction where the halfwords there form a registered inline word (0x0B or 0x2B): the tracer executes that inline | unsatisfiable: an inline word that is not an instruction start of Jolt's linear sweep (`decode_elf`, J5.3's admission image) gets a non-live row (J9.2, J11) | unprovable (its bytecode holds only the sweep's instructions; PIOP-B2) | a phantom inline would add its whole template (up to 3.3 k rows) per interior site, and such words occur by chance inside other instructions' encodings in any large text, so admitting them would add a whole template to the code table per occurrence | none: reached only by a jump into the middle of an instruction |
+| N9 | the tracer can fetch a decodable parcel at an interior PC or in a data range | only decoded instruction starts can have live guest rows | upstream bytecode also excludes all other PCs | both proof systems require a valid bytecode PC | a transfer to an excluded PC is unsatisfiable |
 
 Every other difference from Jolt at the pin is a J18 row. The one deviation is not a normalization:
 the grumpkin and P-256 advice-only inlines store prover-chosen words that the guest SDK checks (J2.2, "The one

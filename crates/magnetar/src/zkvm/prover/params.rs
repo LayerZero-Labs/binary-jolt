@@ -81,13 +81,10 @@ impl std::fmt::Debug for ElfBytes {
 /// Π (J14.1): the program as preprocessing sees it.
 #[derive(Clone, Debug)]
 pub struct ProgramRecord {
-    /// The runtime image (J5.3), with e_entry and the text range.
+    /// The verifier image (J5.3), with e_entry and the text range.
     pub image: Image,
-    /// The ELF `image` was parsed from: J9.2's admission source. The instruction-start map sweeps the admission image
-    /// (every section at or above `RAM_START`, a later header winning: `decode_elf`'s view), which the runtime image
-    /// does not determine (a review fix), and the full-mode key binds that map
-    /// (J4.2 item 2). Key generation always sets it (`keygen::program_record`); `None` only for a synthetic test image
-    /// whose admission image is its runtime image, and the table builder refuses `None` outside tests.
+    /// Original ELF used to derive initial RAM and the decoded instruction starts.
+    /// Key generation requires it. Synthetic fixtures can omit it.
     pub elf: Option<ElfBytes>,
     /// `MemoryConfig` with program_size (Π3, Π4).
     pub config: MemConfig,
@@ -215,7 +212,7 @@ impl ProgramKey {
     }
 
     /// The per-proof ranges against this key (J14.2 S1-S7): N_MIN <= n <= n_max, L in [L_MIN, L_MAX], A mode 1, the
-    /// inputs within s_in = ⌈max_input_size⌉₈ (D1, J14.4), the trimmed outputs within s_out, C_T only with s_T > 0,
+    /// inputs within s_in = ⌈max_input_size⌉₈ (D1, J14.4), the supplied output bytes within s_out, C_T only with s_T > 0,
     /// d_U none or in [3, log2 s_U].
     pub fn check_proof(&self, p: &ProofParams, s: &crate::zkvm::statement::JoltStatement) -> Result<(), Refusal> {
         use crate::zkvm::prover::{L_MAX, L_MIN};
@@ -232,8 +229,8 @@ impl ProgramKey {
         if s.inputs.len() as u64 > r.s_in {
             return Err(refuse("S3", format!("{} input bytes, s_in = ⌈{}⌉₈ = {}", s.inputs.len(), self.config.max_input_size, r.s_in)));
         }
-        if s.trimmed_outputs().len() as u64 > r.s_out {
-            return Err(refuse("S4", format!("{} output bytes, s_out = {}", s.trimmed_outputs().len(), r.s_out)));
+        if s.outputs.len() as u64 > r.s_out {
+            return Err(refuse("S4", format!("{} output bytes, s_out = {}", s.outputs.len(), r.s_out)));
         }
         if s.trusted_advice.is_some() && r.s_t == 0 {
             return Err(refuse("S6", "trusted advice with s_T = 0".into()));
@@ -280,6 +277,37 @@ mod tests {
             n_p: 29,
             ops: 0x1fff,
         }
+    }
+
+    #[test]
+    fn upstream_device_uses_rounded_input_and_advice_capacities() {
+        use jolt_common::jolt_device::JoltDevice;
+        let mut config = config();
+        config.max_input_size = 10;
+        config.max_trusted_advice_size = 10;
+        config.max_untrusted_advice_size = 10;
+        let sizes = RegionSizes::of(&config);
+        assert_eq!((sizes.s_in, sizes.s_t, sizes.s_u), (16, 16, 16));
+        let upstream = (&config).into();
+        let bytes = [0; 17];
+        let boundary = &bytes[..16];
+        assert!(JoltDevice::try_with_io(&upstream, boundary, boundary, boundary).is_ok());
+        for region in 0..3 {
+            let mut strings = [boundary; 3];
+            strings[region] = &bytes;
+            assert!(JoltDevice::try_with_io(&upstream, strings[0], strings[1], strings[2]).is_err());
+        }
+    }
+
+    #[test]
+    fn output_length_is_checked_before_zero_trimming() {
+        let key = key(); // One declared byte gives an eight-byte output region.
+        let no = crate::subprotocols::mtable::NO_TABLE;
+        let params = ProofParams { n: 20, l_ram: 20, l: no, lp: no, l_g: no, bitz: Profile::SHIPPED, a_mode: 1, backend: Backend::Akita };
+        let mut statement = JoltStatement { inputs: vec![], outputs: vec![0; 8], panic: false, trusted_advice: None, d_u: None };
+        key.check_proof(&params, &statement).unwrap();
+        statement.outputs.push(0);
+        assert_eq!(key.check_proof(&params, &statement).unwrap_err().row, "S4");
     }
 
     /// A maximum near u64::MAX: ⌈x⌉₈ wrapped to 0 (a release build: the trusted region vanished and the key passed

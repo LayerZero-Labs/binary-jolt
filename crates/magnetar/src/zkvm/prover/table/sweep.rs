@@ -1,13 +1,5 @@
-//! The instruction starts of Jolt's linear sweep (`decode_elf` on J5.3's admission image) and the
-//! instruction-start map's encoding (specs/binary-jolt/jolt/J9-program.md J9.2 "Instruction starts and phantom
-//! inline words", rounds 3 #1/#2 and 4 #1; J5.6 N9).
-//!
-//! - The executable ranges are the sections at or above `RAM_START` of kind text (PROGBITS with ALLOC and
-//!   EXECINSTR), sorted by start and merged where one starts at or before the previous one's end
-//!   (`jolt:crates/jolt-program/src/image/elf.rs` `merge_ranges`).
-//! - Each merged range [a, e) is swept from a over the bytes of every section at or above `RAM_START` (a later
-//!   section's bytes win, NOBITS and unwritten bytes are 0): at offset s with halfword h, if h's low bits are not 11
-//!   then s is a start iff h != 0 and the sweep moves to s + 2; otherwise s is a start and the sweep moves to s + 4.
+//! The instruction starts emitted by Jolt's ELF decoder. It honors RISC-V mapping symbols,
+//! excludes zero padding, and emits one start per decoded instruction (J9.2).
 //! - The map's encoding is `digest_framed(magnetar/jolt/instruction-starts, [ranges, bitmap])`: `ranges` is the range
 //!   count (u64 LE) then each range's start and end (u64 LE, ascending); `bitmap` has one bit per guest slot j < J_G
 //!   (pc_A = code_base + 2j, J9.1), bit j at byte j >> 3, bit j & 7, set iff code_base + 2j is a start, in ⌈J_G/8⌉
@@ -91,8 +83,8 @@ pub fn sweep_range(a: u64, text: &[u8]) -> Result<Vec<u64>, String> {
 /// The instruction starts of the ELF `elf` whose parsed image is `image`.
 pub fn starts_from_elf(elf: &[u8], image: &Image) -> Result<Starts, String> {
     let ranges = merged_ranges(&image.sections);
-    let (source, _) = crate::zkvm::jolt_eei::image::decoded_starts(elf)?;
-    let starts = source.into_iter().collect();
+    let decoded = Image::parse(elf)?;
+    let starts = decoded.starts().iter().copied().collect();
     Ok(Starts { ranges, starts })
 }
 

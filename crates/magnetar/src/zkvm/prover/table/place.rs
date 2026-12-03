@@ -94,7 +94,7 @@ pub fn classify(
     let (mut slots, mut r_pool, mut skipped) = (Vec::with_capacity(j_g as usize), 0u64, 0u64);
     for j in 0..j_g {
         let pc_a = code_base + 2 * j;
-        if pc_a < image.text_start || pc_a >= image.text_end {
+        if !starts.is_start(pc_a) {
             slots.push(Slot::Zero);
             continue;
         }
@@ -108,10 +108,6 @@ pub fn classify(
             slots.push(Slot::Zero); // the tracer's Decode fault (J5.5)
             continue;
         };
-        if (matches!(word & 0x7f, 0x0b | 0x2b) || matches!(word, 0x0010_0073 | jolt_riscv::JOLT_SUCCESS_WORD)) && !starts.is_start(pc_a) {
-            slots.push(Slot::Zero); // a phantom inline word (N9)
-            continue;
-        }
         if !is_template_opcode(word) {
             slots.push(Slot::Plain { p, next });
             continue;

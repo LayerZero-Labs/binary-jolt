@@ -389,19 +389,18 @@ prover and verifier check before anything is proved.
 ## The Jolt EEI
 
 The [guest protocol](jolt.md) uses Jolt's tracer at the pin
-`44a878f0`, stated in [J5](jolt/J5-eei.md) with the tracer itself (`crates/magnetar/src/zkvm/jolt_eei/reference.rs`) as the
-executable semantics; this section is its refinement argument. Section numbers J2-J14 are those of
+`708e6a05`, stated in [J5](jolt/J5-eei.md) with the tracer itself (`crates/magnetar/src/zkvm/jolt_eei/reference.rs`) as the
+instruction semantics. Initial RAM comes from the verifier image (J5.3). Tracer equivalence assumes the same startup bytes. Section numbers J2-J14 are those of
 [Jolt compatibility](jolt.md).
 
 **Claim (Jolt; J2.2).** Let a satisfying assignment be given for every Jolt relation: the RV64IMAC protocol's CPU rows
 with 7-bit register fields (J8.4) and J9's PC, Next and the Jolt boundary (J5.7), Shout on the Jolt table (J9), the
 register Twist with K = 128 and M0 = 0, the RAM Twist of J6.5 (window, M0 of J6.2, region terms, final-RAM term), the
-Routers, the definition layers (with acc_ld and acc_st in DL-A), and the slot claims (J7, J9, J10). Then there are an
+Routers, the definition layers, and the slot claims (J7, J9, J10). Then there are an
 untrusted string of at most D bytes, the trusted string committed in C_T (or none), and an initial advice tape such
 that the tracer's run from the entry state halts within T cycles without a fault; the projection of the assignment
 onto (pc, x1..x31, v32..v39, RAM) at instruction boundaries is that run, step by step, repeated at its halt; and the
-tracer's panic flag at the halt is p, the final output words are the statement's outputs and the termination word is
-1 - p. (Stated deviation, J2.2, J11.6 D1-D6: at a call of one of the four grumpkin and P-256 advice-only inlines
+tracer's panic flag at the halt is p, and the final output words are the statement's outputs. (Stated deviation, J2.2, J11.6 D1-D6: at a call of one of the four grumpkin and P-256 advice-only inlines
 the run is the tracer's with that call's stored words replaced by the proved ones, which the guest SDK's check accepts
 when the guest runs it after the call (under D2, any words), or, at D5 and D6, a step the tracer refuses (D5) or
 never completes (D6).)
@@ -409,27 +408,17 @@ never completes (D6).)
 **Proof structure.** Induction over instruction boundaries (the cycles that fetch a guest row), using the
 one-cycle refinement step for single-row instructions and the template lemmas for sequences, with these facts.
 1. **Lemma B (amended).** The address list is {ra1, ra2, wa (7 bits), ramaddr (L bits), the fetch coordinate (J9)};
-   acc_ld and acc_st are F2 polynomials in the committed memory_access and the ROM bits `ld` and `store`, so they
-   are bits (level 3 of Lemma B, below the RAM address they gate); every other level is as in "IALIGN = 16 and RV64C". RA, RA_1, RA_2, WA are one-hot.
-2. **No trap, the halt** (J5.7): halt(T - 1) = 0 with persistent halts gives trap(t) = 0 on every cycle; the last
-   cycle is a non-trapping step from pc to pc on a `halt_ok` row, so the trace ends in the tracer's halt state.
+   RA, RA_1, RA_2 and WA are one-hot.
+2. **No trap, the halt** (J5.7): the final ROM opening selects the marker for the public exit kind.
+   Padding repeats the inert halt row.
 3. **Lemma W** (J6.1): every access is at its window index; an access outside the window is unsatisfiable.
-4. **Lemma R** (J6.3): no access in F_ld (loads) or F_st (stores); with the J5.4 table this is "no memory fault of the
-   tracer, no load of the panic or termination word, no store into the text, and with p = 0 no store into the panic
-   doubleword".
-5. **Lemma M0** (J6.2, J7): RAM Twist's M0 is the entry memory as the tracer's loads see it on every load-permitted
-   doubleword.
-6. **Lemma D (the device as a memory).** Under 4 and 5, every load returns the tracer's value. *Proof.* A permitted
-   load is in [0, k_pan) or [k_ram, k_h). Advice and input doublewords are store-forbidden, so they keep M0's value,
-   which is the device's immutable string (`JoltDevice::load`). The output region is a memory in the tracer too: a
-   store writes each byte into `outputs` (a narrow store first reads the doubleword through the device, then writes
-   all eight bytes back), and a load returns `outputs` or 0; M0 = 0 there. RAM from k_ram up is the tracer's RAM. The
-   panic and termination doublewords are never loaded, and no swap or AMO reads them (those rows have `ld` = 1), so
-   the values RAM Twist keeps there are never observed. ∎
+4. **Lemma R** (J6.3): every selected word is below the RAM limit. Input, advice, code and canary words have zero increment.
+5. **Lemma M0** (J6.2, J7): RAM Twist initializes the verifier image, public input and advice in disjoint regions.
+6. **Lemma D (the device as a memory).** Each load reads the initial word XOR the earlier increments at its address.
+   Protected words keep their initial value. Output, the I/O gap and in-domain padding start at zero.
 7. **Lemma F (fixed image).** Every cycle at an instruction boundary fetches the row compiled from the image's
    instruction at its PC (Shout and J9's compile rule), which is live only if Jolt's execution decoder accepts the
-   instruction and its bytes lie in the text (and, for an inline word, only at an instruction start of Jolt's linear
-   sweep, J5.6 N9). By 4 no store reaches a text doubleword, so the tracer, which fetches
+   instruction at a decoded instruction start and all its bytes lie in the text (J5.6 N9). By J6.3 no store changes a protected code word, so the tracer, which fetches
    from memory (`fetch_word` reads four bytes; a compressed parcel uses the low two), sees the image's instruction.
    An instruction the tracer would refuse, or a PC outside the text, has a non-live row: `fetch.live_slot` makes the
    cycle unsatisfiable. ∎

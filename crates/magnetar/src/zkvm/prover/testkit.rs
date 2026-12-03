@@ -316,11 +316,8 @@ pub mod honest {
     /// J9.2's code table of a text, as the test kit builds it: `parcels` are the halfwords of [`RAM_START`, text_end) (zero outside the text), `starts` the linear
     /// sweep's instruction starts (halfword indices, ascending). With `providers` for the instructions the RV64IMAC protocol's rows do
     /// not cover (inlines and 0x5B rows, traps, CSRs and atomics):
-    /// - every guest slot is compiled from the parcel there (`rom::jolt_row`), so a slot inside a 32-bit instruction
-    ///   holds that parcel's row, except an inline word there (a phantom, N9: zero row);
-    /// - a provider's template is instantiated at every slot holding its instruction (2- or 4-byte site; a slot inside
-    ///   another instruction included, as builder): entry at the slot, the other rows in the pool in slot
-    ///   order; a non-live answer is a zero row.
+    /// - only decoded starts have live rows;
+    /// - each template starts at its guest slot and continues in the pool.
     ///
     /// Errors: two providers claiming a site, a template needing the decoded immediate (`Imm::Operand`), or w_f above
     /// `W_F_MAX` (Π2).
@@ -330,15 +327,12 @@ pub mod honest {
         let word_at = |j: u64| parcel(j) as u32 | (parcel(j + 1) as u32) << 16;
         let len_at = |j: u64| if parcel(j) & 3 == 3 { 4u64 } else { 2 };
         let is_start = |j: u64| starts.binary_search(&j).is_ok();
-        // Templates first (the pool size fixes w_f), in slot order: every slot holding a template instruction, an
-        // instruction start or not (J9.2: a slot inside an instruction is compiled from the parcel there), except a
-        // phantom inline word (N9) and a 32-bit parcel straddling text_end, which are zero rows below.
+        // Count templates at decoded instruction starts before assigning pool rows.
         let mut sites: Vec<(u64, tpl::Template)> = Vec::new();
         let mut nonlive: Vec<u64> = Vec::new();
         for j in 0..j_g {
             let len = len_at(j);
-            let phantom = len == 4 && matches!(parcel(j) as u32 & 0x7f, 0x0b | 0x2b) && !is_start(j);
-            if (len == 4 && j + 1 >= j_g) || phantom || parcel(j) == 0 {
+            if (len == 4 && j + 1 >= j_g) || !is_start(j) || parcel(j) == 0 {
                 continue;
             }
             // A compressed site's word is the parcel expanded (an illegal parcel: no provider's).
@@ -365,15 +359,12 @@ pub mod honest {
         let w_pc = w_f + 1;
         let mut rows = vec![RowJ::default(); 1 << w_f];
         for j in 0..j_g {
+            if !is_start(j) || (len_at(j) == 4 && j + 1 >= j_g) {
+                continue;
+            }
             let r = rom::jolt_row(parcel(j), parcel(j + 1), (2 * j) as u32);
             let auipc = parcel(j) & 0x7f == 0x17;
             rows[j as usize] = guest_row(&r, auipc, c_ram, w_pc);
-            let phantom = parcel(j) & 3 == 3 && matches!(parcel(j) as u32 & 0x7f, 0x0b | 0x2b) && !is_start(j);
-            // A 32-bit parcel at the last slot straddles text_end (J9.2: not live).
-            let straddles = parcel(j) & 3 == 3 && j + 1 >= j_g;
-            if phantom || straddles {
-                rows[j as usize] = RowJ::default();
-            }
         }
         for &j in &nonlive {
             rows[j as usize] = RowJ::default();
@@ -391,7 +382,7 @@ pub mod honest {
                 if i > 0 {
                     row.flags |= kflag::ODD;
                 }
-                if m == 1 && is_start(*j) {
+                if m == 1 {
                     row.flags |= match word {
                         jolt_riscv::JOLT_SUCCESS_WORD => kflag::HALT_OK,
                         0x0010_0073 => kflag::EBREAK,
@@ -437,8 +428,7 @@ pub mod honest {
         /// when present):
         /// - the instruction starts are the linear sweep's (a parcel with low bits 11 starts a 32-bit instruction;
         ///   a zero halfword is padding, not a start);
-        /// - every guest slot is compiled from the parcel there (`rom::jolt_row`), so a slot inside a 32-bit
-        ///   instruction holds that parcel's row, except an inline word there (a phantom, N9: zero row);
+        /// - only decoded instruction starts can have live guest rows;
         /// - the providers' templates are instantiated at their starts: entry at the slot, the other rows in the
         ///   pool in slot order.
         pub fn from_parcels(parcels: Vec<u16>, mut config: MemConfig, device: Device, panic: bool, providers: &[&dyn TemplateProvider]) -> ProgramFx {

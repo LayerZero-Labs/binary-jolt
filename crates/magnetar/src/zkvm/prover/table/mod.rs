@@ -35,10 +35,7 @@ impl TableJ {
         record: &ProgramRecord,
         providers: &[&dyn TemplateProvider],
     ) -> Result<TableJ, Refusal> {
-        // J9.2 sweeps the **admission image** (decode_elf's view: every section at or above RAM_START, a later header
-        // winning), which the runtime `image` does not determine: building from it would let two ELFs that differ only
-        // in admission bytes share a start map and a key (review F1). So the table comes from the ELF the
-        // record was parsed from (`record.elf`), and a record without it fails closed.
+        // Rebuild the verifier image and its instruction starts from the original ELF.
         match &record.elf {
             Some(elf) => Self::build_elf(elf.bytes(), record, providers),
             None => Err(Refusal {
@@ -91,8 +88,7 @@ impl TableJ {
 
     /// The table from the admission image's instruction starts `admission` (J9.2: `sweep::starts_from_elf`), which
     /// must be over the record's merged executable ranges. Crate-private: outside the crate the
-    /// starts always come from the ELF through [`TableJ::build_with`], so no caller can skip J9.2's admission sweep. N9's phantom words, P_entry and the start-map digest follow
-    /// them; the rows are compiled from the runtime image (what the tracer executes, J5.3).
+    /// starts always come from the ELF through [`TableJ::build_with`], so no caller can skip J9.2's admission sweep.
     pub(crate) fn build_admitted(
         record: &ProgramRecord,
         admission: &sweep::Starts,
@@ -297,7 +293,6 @@ mod tests {
     /// and the ELF is the record's admission source (`ProgramRecord::elf`).
     fn record_with(words: &[u32], extra: &[(u32, u64, u64, &[u8])]) -> ProgramRecord {
         let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
-        let end = RAM_START + bytes.len() as u64;
         let elf = elf_file(&bytes, extra);
         let image = Image::parse(&elf).unwrap();
         let config = MemConfig {
@@ -307,7 +302,7 @@ mod tests {
             max_output_size: 4096,
             stack_size: 4096,
             heap_size: 4096,
-            program_size: end - RAM_START,
+            program_size: image.program_size(),
         };
         let layout = Layout::new(&config).unwrap();
         ProgramRecord {
@@ -392,6 +387,53 @@ mod tests {
     }
 
     const PROGRAM: [u32; 4] = [0x0010_0513, 0x0000_0073, 0x0000_0013, 0x0000_006f]; // addi, ecall, nop, j .
+
+    #[test]
+    fn only_jolt_decoded_starts_have_live_guest_rows() {
+        // A 32-bit ADDI with a valid compressed NOP in its upper half.
+        // A local ELF $d symbol marks the next NOP as data; $x resumes code.
+        let mut symbols = vec![0u8; 24];
+        for (name, offset) in [(1u32, 4), (4, 8)] {
+            let mut symbol = [0u8; 24];
+            symbol[..4].copy_from_slice(&name.to_le_bytes());
+            symbol[6..8].copy_from_slice(&1u16.to_le_bytes());
+            symbol[8..16].copy_from_slice(&(RAM_START + offset).to_le_bytes());
+            symbols.extend_from_slice(&symbol);
+        }
+        let mut rec = record(&[0x0001_0013, 0x0000_0013, 0x0000_0013]);
+        let text = &elf_of(&rec)[0x1000..0x100c];
+        let mut elf = elf_file(text, &[(2, 0, 0, &symbols), (3, 0, 0, b"\0$d\0$x\0")]);
+        let shoff = u64::from_le_bytes(elf[40..48].try_into().unwrap()) as usize;
+        let symtab = shoff + 2 * 64;
+        elf[symtab + 40..symtab + 44].copy_from_slice(&3u32.to_le_bytes());
+        elf[symtab + 44..symtab + 48].copy_from_slice(&3u32.to_le_bytes());
+        elf[symtab + 56..symtab + 64].copy_from_slice(&24u64.to_le_bytes());
+        rec.image = Image::parse(&elf).unwrap();
+        let decoded = jolt_program::image::decode_elf(&elf, jolt_tracer::emulator::GUEST_PROFILE).unwrap();
+        let starts: Vec<_> = decoded.instructions.iter().map(|i| i.row().address as u64).collect();
+        assert_eq!(starts, [RAM_START, RAM_START + 8]);
+        rec.elf = Some(ElfBytes::new(elf));
+        let table = TableJ::build(&rec, &[]).unwrap();
+        for j in 0..table.j_g {
+            assert_eq!(table.row(j as usize).flags & kflag::LIVE != 0, starts.contains(&(RAM_START + 2 * j)));
+        }
+    }
+
+    #[test]
+    fn ram_and_rom_use_jolts_preprocessed_section_bytes() {
+        // A later SHT_NOTE replaces the second NOP with ADDI and initializes a data byte.
+        let overlay = [0x13, 0x05, 0x10, 0, 0x42];
+        let rec = record_with(&[0x13, 0x13], &[(7, 2, RAM_START + 4, &overlay)]);
+        let elf = elf_of(&rec);
+        let decoded = jolt_program::image::decode_elf(&elf, jolt_tracer::emulator::GUEST_PROFILE).unwrap();
+        let ram = jolt_program::preprocess::RAMPreprocessing::preprocess(decoded.memory_init);
+        let words = crate::zkvm::prover::program_slot::image_words(&rec.image);
+        assert_eq!(words, [0x0010_0513_0000_0013, 0x42]);
+        assert_eq!(words, ram.bytecode_words[..words.len()]);
+        let expected = record(&[0x13, 0x0010_0513]);
+        assert_eq!(TableJ::build(&rec, &[]).unwrap().rows(), TableJ::build(&expected, &[]).unwrap().rows());
+        assert_eq!(crate::zkvm::prover::keygen::runtime_bytes(&rec)[4..9], overlay);
+    }
 
     #[test]
     fn premise_mutations_are_refused() {

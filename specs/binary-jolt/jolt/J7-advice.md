@@ -9,10 +9,8 @@ precommitment tied to one backend. The runtime advice tape
 Jolt's layout (J5.3) has two advice regions at the bottom of the io block, the larger first (trusted first on a tie),
 of s_T and s_U bytes, each 0 or a power of two. The guest reads them as memory; the tracer serves the string's bytes
 and 0 past its end (`JoltDevice::load`; J2 `Device::byte`); a store into either faults (J5.4). The string lengths are
-at most the capacities s_T, s_U, the 8-rounded maxima (J14.4), as Jolt's `create_emulator` checks under the SDK's
-rounded `MemoryConfig`. **J2 fix:** J2's `jolt_eei::Program::machine` still bounds the strings and the inputs by
-the raw maxima (`len > max_*`); it must bound them by s_in, s_T, s_U, so that J5.9's completeness oracle admits what
-Magnetar admits (tests in J14.4).
+at most the capacities s_T, s_U, the 8-rounded maxima (J14.4), as checked by
+`JoltDevice::try_with_io` on the tracer's `create_emulator` path. Input uses the same rounded-capacity rule.
 
 In window indices each region is an **aligned block**: with α_X = log2(s_X/8) (s_X >= 8), region X = {k ∈ {0,1}^L :
 k[α_X..L) = pre_X}, where pre_T = 0 and pre_U = s_T/s_U if s_T >= s_U, and pre_U = 0 and pre_T = s_U/s_T otherwise

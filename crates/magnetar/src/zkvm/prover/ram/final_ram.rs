@@ -19,16 +19,13 @@ pub struct OutputBlock {
 }
 
 impl OutputBlock {
-    /// J6.4's block for the window and the statement's outputs. Refused (J14 S4) when the outputs,
-    /// trailing zero bytes removed as the statement digest and `check_proof` take them (J4.3 item 4), are longer than
-    /// the output region s_out = 8·(k_ioend - k_out). Trailing zeros change no expected word.
+    /// Check the supplied byte count before canonicalizing trailing zeros, as upstream does.
     pub fn new(w: &Window, s: &JoltStatement) -> Result<OutputBlock, Refusal> {
         let s_out = 8 * (w.k_ioend - w.k_out);
-        let outputs = s.trimmed_outputs();
-        if outputs.len() as u64 > s_out {
-            return Err(Refusal { row: "S4", why: format!("{} output bytes exceed s_out = {s_out}", outputs.len()) });
+        if s.outputs.len() as u64 > s_out {
+            return Err(Refusal { row: "S4", why: format!("{} output bytes exceed s_out = {s_out}", s.outputs.len()) });
         }
-        let mut expected = le_words(outputs);
+        let mut expected = le_words(s.trimmed_outputs());
         expected.resize((w.k_ioend - w.k_out) as usize, 0);
         debug_assert_eq!(w.k_out + expected.len() as u64, w.k_ioend);
         let x = w.k_out ^ w.k_ioend.saturating_sub(1).max(w.k_out);
@@ -129,10 +126,10 @@ mod tests {
         assert_eq!(b.expected, vec![0; 5]);
         let long = OutputBlock::new(&w, &statement(vec![1; 41], false));
         assert_eq!(long.unwrap_err().row, "S4");
-        // Trailing zero bytes carry nothing (J4.3 item 4): 41 bytes that trim to 1 fit, with [7]'s block; the
-        // statement digest and `check_proof` see the same bytes (the block refused them before).
-        let mut padded = vec![0u8; 41];
+        let mut padded = vec![0; 40];
         padded[0] = 7;
-        assert_eq!(OutputBlock::new(&w, &statement(padded, false)).unwrap(), OutputBlock::new(&w, &statement(vec![7], false)).unwrap());
+        assert_eq!(OutputBlock::new(&w, &statement(padded.clone(), false)).unwrap(), OutputBlock::new(&w, &statement(vec![7], false)).unwrap());
+        padded.push(0);
+        assert_eq!(OutputBlock::new(&w, &statement(padded, false)).unwrap_err().row, "S4");
     }
 }

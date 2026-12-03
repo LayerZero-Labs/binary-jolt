@@ -1,37 +1,12 @@
-//! A Jolt guest ELF loaded as Jolt's emulator loads it (tracer/src/emulator/mod.rs `setup_program` and
-//! crates/jolt-program/src/image/elf.rs `decode_elf`, a16z/jolt 708e6a05).
-//!
-//! Jolt builds two byte maps from the ELF, both in **section-header order** (where two sections overlap, the later
-//! header's bytes win; J3 spec J5.3):
-//! - the **admission image** of `decode_elf`: every section at or above `RAM_START` (NOBITS as no bytes), on which
-//!   Jolt's linear decode sweep refuses ELFs ([`decoded_starts`]) and which defines the instruction starts of Jolt's
-//!   bytecode ([`Image::is_sweep_start`]);
-//! - the **runtime image** of the tracer's `setup_program`, which the run executes ([`Image::loaded`]): the bytes of
-//!   every section of type PROGBITS, INIT_ARRAY, FINI_ARRAY or PREINIT_ARRAY at an address >= `RAM_START` with a
-//!   nonzero file offset and size (`.text`, `.rodata`, `.data`, `.tdata`, ...); NOBITS sections (`.bss`, `.tbss`) and
-//!   everything else read as zero. Jolt loads sections, not PT_LOAD segments.
-//!
-//! The two differ only where a section outside the runtime whitelist (or one with a zero file offset) overlaps
-//! another; the run then follows the tracer (the runtime image).
-//! - `program_end`: the largest end of any section at an address >= `RAM_START`, NOBITS included; the program
-//!   size `program_end - RAM_START` sizes the layout (as the tracer's ELF driver does).
-//! - The code image: the executable loaded sections, `[text_start, text_end)`.
-//! - Execution starts at `e_entry` with every register zero, in M-mode.
-//!
-//! Refused, as Jolt refuses them:
-//! - an ELF whose executable sections do not decode (`decode_elf`'s linear sweep, which `tracer::decode` and
-//!   Jolt's host run before anything executes: a nonzero parcel Jolt does not decode, a text range of odd length or
-//!   ending inside an instruction; zero halfwords are padding);
-//! - an ELF that defines a nonzero `tohost` symbol, which the tracer runs in riscv-tests mode (memory sized to the
-//!   test capacity, not the layout; `setup_program`), a mode Magnetar does not implement.
+//! Guest bytecode and initial RAM come from the pinned Jolt verifier's ELF decoder.
+//! The tracer-specific header checks below also exclude unsupported executable formats and riscv-tests mode.
 
 use super::layout::RAM_START;
 
 const SHT_PROGBITS: u32 = 1;
 const SHT_SYMTAB: u32 = 2;
+#[cfg(test)]
 const SHT_INIT_ARRAY: u32 = 14;
-const SHT_FINI_ARRAY: u32 = 15;
-const SHT_PREINIT_ARRAY: u32 = 16;
 const SHF_ALLOC: u64 = 2;
 const SHF_EXECINSTR: u64 = 4;
 const EM_RISCV: u64 = 0xf3;
@@ -60,37 +35,18 @@ pub struct Section {
     pub link: u32,
 }
 
-/// The emulator's view of a guest ELF.
+/// The verifier's program image.
 #[derive(Clone, Debug)]
 pub struct Image {
     pub entry: u64,
     pub sections: Vec<Section>,
-    /// The runtime image: initial RAM bytes as (address, bytes) runs, one per loaded section, in section-header
-    /// order (apply them in this order: a later run's bytes win where two overlap, as the tracer's byte-wise
-    /// `setup_program` copy).
+    /// Contiguous runs of upstream memory_init bytes, in decoder order (later writes win).
     pub loaded: Vec<(u64, Vec<u8>)>,
     pub program_end: u64,
     pub text_start: u64,
     pub text_end: u64,
     /// Addresses of the upstream decoder's source instructions, in ascending order.
     sweep: Vec<u64>,
-}
-
-/// Use the same decoder as the tracer so both honor ELF data ranges and reject
-/// writable sections that overlap any protected code doubleword.
-pub(crate) fn decoded_starts(elf: &[u8]) -> Result<(Vec<u64>, u64), String> {
-    let image = jolt_program::image::decode_elf(elf, jolt_tracer::emulator::GUEST_PROFILE)
-        .map_err(|error| format!("Jolt refuses the ELF: {error}"))?;
-    let mut starts = Vec::with_capacity(image.instructions.len());
-    let mut end = 0;
-    for instruction in image.instructions {
-        let row = instruction.row();
-        let address = row.address as u64;
-        starts.push(address);
-        end = address.checked_add(if row.is_compressed { 2 } else { 4 })
-            .ok_or("source instruction end overflows")?;
-    }
-    Ok((starts, end))
 }
 
 /// The value of the `tohost` symbol as the tracer reads it (`ElfAnalyzer::read_symbol_map`): every SHT_SYMTAB
@@ -200,7 +156,17 @@ impl Image {
                 return Err(format!("symbol table {}: {} bytes, string table type {strtab:?}", s.name, s.size));
             }
         }
-        let (sweep, text_end) = decoded_starts(b)?;
+        let decoded = jolt_program::image::decode_elf(b, jolt_tracer::emulator::GUEST_PROFILE)
+            .map_err(|error| format!("Jolt refuses the ELF: {error}"))?;
+        let mut sweep = Vec::with_capacity(decoded.instructions.len());
+        let mut text_end = 0;
+        for instruction in decoded.instructions {
+            let row = instruction.row();
+            let address = row.address as u64;
+            sweep.push(address);
+            text_end = address.checked_add(if row.is_compressed { 2 } else { 4 })
+                .ok_or("source instruction end overflows")?;
+        }
         let text_start = *sweep.first().ok_or("no executable instruction at or above RAM_START")?;
         if tohost(b, &sections)? != 0 {
             return Err("the ELF defines `tohost`: Jolt's tracer runs it in riscv-tests mode (memory sized to its test capacity, \
@@ -208,23 +174,17 @@ impl Image {
                 .into());
         }
 
-        let loads = |s: &Section| {
-            matches!(s.sh_type, SHT_PROGBITS | SHT_INIT_ARRAY | SHT_FINI_ARRAY | SHT_PREINIT_ARRAY)
-                && s.addr >= RAM_START
-                && s.offset > 0
-                && s.size > 0
-        };
-        let mut loaded = Vec::new();
-        for s in sections.iter().filter(|s| loads(s)) {
-            let end = s.offset.checked_add(s.size).ok_or("section extent overflows")?;
-            let data = b.get(s.offset as usize..end as usize).ok_or_else(|| format!("section {} outside the file", s.name))?;
-            loaded.push((s.addr, data.to_vec()));
+        let mut loaded: Vec<(u64, Vec<u8>)> = Vec::new();
+        for (address, byte) in decoded.memory_init {
+            if let Some((start, bytes)) = loaded.last_mut() {
+                if start.checked_add(bytes.len() as u64) == Some(address) {
+                    bytes.push(byte);
+                    continue;
+                }
+            }
+            loaded.push((address, vec![byte]));
         }
-        let mut program_end = RAM_START;
-        for s in sections.iter().filter(|s| s.addr >= RAM_START) {
-            program_end = program_end.max(s.addr.checked_add(s.size).ok_or("section extent overflows")?);
-        }
-        Ok(Image { entry, sections, loaded, program_end, text_start, text_end, sweep })
+        Ok(Image { entry, sections, loaded, program_end: decoded.program_end, text_start, text_end, sweep })
     }
 
     pub(crate) fn starts(&self) -> &[u64] {

@@ -119,7 +119,7 @@ The Jolt generator asserts `z_bits == 10` and these bases (J9.6).
 
 ## J9.2 Guest rows, sequences and the pool; premises
 
-**Guest rows (J3.2 item 1).** Slot j < J_G is **live** iff pc_A = code_base + 2j is in [text_start, text_end), Jolt's
+**Guest rows (J3.2 item 1).** Slot j < J_G is **live** iff pc_A = code_base + 2j is a decoded instruction start in [text_start, text_end), Jolt's
 execution decoder accepts the instruction at pc_A (`jolt_eei::decode::instruction(.., When::Execute)`; a compressed
 parcel is expanded, `rvc::expand_rvc`) and all its bytes lie in [text_start, text_end). A live slot holds:
 - for a **single-row instruction** (an RV64IMC instruction with Jolt's semantics, J5; a single-row mode of C, J12;
@@ -129,24 +129,13 @@ parcel is expanded, `rvc::expand_rvc`) and all its bytes lie in [text_start, tex
 - for a **multi-row instruction** (a template of A, J8, or C, J11/J12; J3.2 item 2): the template's **entry row**
   (below), with `halt_ok` = 0, `odd` = 0.
 
-Every other slot is a zero row (not live): outside the text, undecodable at execution, straddling text_end, or
-**holding a phantom inline word** (below). Fetching it is unsatisfiable (`fetch.live_slot`: (1 ⊕ halt)·(1 ⊕ live) = 0,
-and no Jolt cycle is halted, J5.7). An undecodable slot is the tracer's `Decode` fault (J5.5); a slot outside the
-text or straddling text_end is unsatisfiable **by design** (J5.5 item 1: the tracer runs code there, the proof uses
-the fixed image). A slot inside a
-32-bit instruction is otherwise compiled from the parcel there, as the tracer decodes a jump target there.
+Every other guest slot is a zero row. Fetching it fails `fetch.live_slot`.
 
-**Instruction starts and phantom inline words (N9, J5.6).** The **instruction starts**
-are exactly the PCs at which Jolt's `decode_elf` emits an instruction (`jolt:crates/jolt-program/src/image/elf.rs`,
-`decode_elf`, `merge_ranges`, `decode_text_section`):
-1. the **executable ranges** are [address, address + size) of every section of the **admission image** (J5.3) at or
-   above `RAM_START` whose kind is text (`SectionKind::Text`), sorted by start and **merged** where one starts at or
-   before the previous one's end (`merge_ranges`: overlapping or adjacent sections form one range, so an instruction
-   may straddle a section boundary);
-2. each merged range [a, e) is swept from a over the admission image's bytes (zero where no section supplies one): at
-   offset s, if the halfword h at s has low bits ≠ 11, then s is a start iff h ≠ 0 (a zero halfword is padding, not a
-   start) and the sweep moves to s + 2; otherwise s is a start (a 32-bit word) and the sweep moves to s + 4;
-3. the **instruction-start map** is the set of all starts of all merged ranges.
+**Instruction starts (N9, J5.6).** Use exactly the PCs emitted by Jolt's `decode_elf`.
+It merges executable ranges, excludes data identified by RISC-V mapping symbols,
+and decodes each remaining range. Zero halfword padding and the upper halfword
+of a 32-bit instruction are not starts.
+
 **Its encoding** (bound by the full-mode program key, J4.2 item 2): `digest_framed(magnetar/jolt/instruction-starts,
 [ranges, bitmap])`, where `ranges` is the number of merged ranges (u64 LE) followed by each range's start and end
 (u64 LE each, in ascending order), and `bitmap` has **one bit per guest slot** j < J_G (J9.1: pc_A = code_base + 2j),
@@ -154,17 +143,8 @@ bit j (byte j ≫ 3, bit j & 7, little-endian) set iff code_base + 2j is a start
 a whole byte (⌈J_G/8⌉ bytes). The bitmap is indexed by guest slot, not from text_start, so it names the even starts
 whatever the parity of text_start. A start at an odd address (a sweep from a range beginning at an odd address) has no
 bit: guest PCs are even (J9.1; pool rows are rows of their own, not guest addresses) and N9 is about even PCs, so the
-table depends only on the even starts and the ranges. Key test: an ELF whose lowest executable section is padding-only at an odd address, followed by
-an even-addressed section with the entry and two sites of one inline kind; an admission-only overlay suppressing
-either site (same runtime bytes, merged ranges, entry, operation set and pool size) must give a different key. In
-committed mode the table, and with it the live set, is fixed by C_P (Premise K).
-
-A **phantom inline word** is a slot whose 32-bit word is an inline word (opcode 0x0B or 0x2B with a key of the inline
-set, J11.1) at an even PC that is not an instruction start. Its slot is a zero row: a jump into the middle of an
-instruction that lands on an inline word is unsatisfiable (Jolt's bytecode holds only the sweep's instructions, so
-Jolt cannot prove it either; J5.6 N9, J18). Its template is not instantiated, so it adds no pool rows: without N9 every
-phantom word would add its whole template (up to 3,311 rows) to the pool, and phantom words occur by chance inside
-other instructions' encodings in any large text. A slot inside an instruction that holds any other word is compiled as above (PIOP-B2, J18).
+table depends only on the even starts and the ranges. In committed mode the program commitment fixes the table and its live rows (Premise K).
+A non-start has no template and adds no pool rows.
 
 **Templates (J3.2 items 2-4).** A template is a list of rows r_0, r_1, …, r_m (m ≥ 1; a one-row template, m = 0, is a
 single-row instruction above) over the RV64IMAC protocol's row kinds and C's
