@@ -19,7 +19,7 @@ do
 done
 ```
 
-At the version 0.2 pin, the uniform WHIR site export test that wrote the checked-in exports no longer exists, as `backends/README.md` records. It was removed with the library tests that were not end-to-end. A remaining test compares the live per-role sites with two rows of the checked-in uniform exports. The checked-in exports stand: WHIR's parameters and exports are unchanged since version 0.1, and the library changes since then are prover-only patches (`local-prover.diff`) that keep every opening message and the challenge schedule, while the protocol patch that the backend identity hashes (`local.diff`) is unchanged. If WHIR parameters change, first restore an exporter that writes carrier exponents 15 through 32 for each uniform profile, and place identical copies of each profile's JSON in `binary-whir/` and `backends/whir/` before running the ledger.
+At the version 0.2 and 0.3 pins, the uniform WHIR site export test that wrote the checked-in exports no longer exists, as `backends/README.md` records. It was removed with the library tests that were not end-to-end. A remaining test compares the live per-role sites with two rows of the checked-in uniform exports. The checked-in exports stand: WHIR's parameters and exports are unchanged since version 0.1, and the library changes since then are prover-only patches (`local-prover.diff`) that keep every opening message and the challenge schedule, while the protocol patch that the backend identity hashes (`local.diff`) is unchanged. If WHIR parameters change, first restore an exporter that writes carrier exponents 15 through 32 for each uniform profile, and place identical copies of each profile's JSON in `binary-whir/` and `backends/whir/` before running the ledger.
 
 At this pin, regenerate the flock schedule directly as well. The checked-in flock exports separate draws that now share a run. From the public project's root on the compute host, set the shell variable `report_build` to an absolute temporary build directory outside the checkout, then run the following commands.
 
@@ -53,7 +53,7 @@ for pair in (0, 30):
 
 Build from `docs/report` with pdfLaTeX, BibTeX and latexmk. The PDF omits build timestamps and identifiers so two clean builds with the same TeX and font versions can be compared by SHA-256.
 
-Version 0.1 used pdfTeX 1.40.29 from TeX Live 2026, supplied by [TinyTeX-1-darwin-v2026.12.tar.xz](https://github.com/rstudio/tinytex-releases/releases/download/v2026.12/TinyTeX-1-darwin-v2026.12.tar.xz). The archive's SHA-256 is `5ef214c3e1fc5de02f8300c766e480a11c1853e51062a80800eeb931cf88a632`. Install the additional `microtype` package at TeX Live revision 78228 (version 3.2d) to reproduce this build. Use `tlmgr info --only-installed microtype` to confirm its revision. Version 0.2 used the same installation.
+Version 0.1 used pdfTeX 1.40.29 from TeX Live 2026, supplied by [TinyTeX-1-darwin-v2026.12.tar.xz](https://github.com/rstudio/tinytex-releases/releases/download/v2026.12/TinyTeX-1-darwin-v2026.12.tar.xz). The archive's SHA-256 is `5ef214c3e1fc5de02f8300c766e480a11c1853e51062a80800eeb931cf88a632`. Install the additional `microtype` package at TeX Live revision 78228 (version 3.2d) to reproduce this build. Use `tlmgr info --only-installed microtype` to confirm its revision. Versions 0.2 and 0.3 used the same installation.
 
 ```sh
 latexmk -pdf -interaction=nonstopmode -halt-on-error binary-jolt.tex
