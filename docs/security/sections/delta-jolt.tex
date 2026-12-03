@@ -152,8 +152,8 @@ Both terms are $0$ without an M table; with an M table, $\varepsilon_q$ is charg
 The protocol is a sequence of segments: the frontend (with the per-slot Mosaics as its last stages) and one opening
 per slot. Theorem~\ref{thm:nested} composes a sequence of checkpoint and star segments over one transcript; with an
 M table it does so over the logical oracle of Lemma~\ref{lem:fork-join} (Remark~\ref{rem:fork-join}: ancestors and
-descendants for prefixes and extensions, the lane's sites in the application checkpoint's segment, $\kappa_{\rm bind}$
-charged once on the original run) and conditioned on a good BitZ prime stream ($\varepsilon_q$ charged once), and the lane's sites keep their per-site losses (J13.3); each
+descendants for prefixes and extensions, both lanes' sites in the application checkpoint's segment, $\kappa_{\rm bind}$
+charged once on the original run) and conditioned on a good BitZ prime stream ($\varepsilon_q$ charged once), and both lanes' sites keep their per-site losses (J13.3); each
 opening is the segment Theorem~\ref{thm:pcs} analyses for a single polynomial, at the slot's row, with its instance
 descriptor absorbed first, and the slots' commitments are all absorbed before the first frontend challenge (J13.1).
 Running the single-slot extractor of Theorem~\ref{thm:pcs} per opening yields, for each slot, the committed
@@ -426,9 +426,9 @@ Section~\ref{sec:binding} & Amended by Lemma~\ref{lem:k1-binding} (EEI identifie
   Mosaics; the census against the Jolt ledger; the adversarial tests of J9.6 and J10.6.
 \item The M table's admission and layout: $\ell=0$ for every $P$ only with Spartan's mcov claim at $0$
   (Lemma~\ref{lem:k1-notable}); $\ell_g$ checked before the layout and the prefix claims converted on both sides with
-  the arity check and the rejection at $\eq(r_{\rm hi},0)=0$ (Lemma~\ref{lem:k1-prefix}); with an M table the lane
-  section present exactly when the parameter set has one, the lane's NARG string consumed exactly and
-  $\delta'_M=\delta_M$ checked at the join (J13.1).
+  the arity check and the rejection at $\eq(r_{\rm hi},0)=0$ (Lemma~\ref{lem:k1-prefix}); with an M table both lane
+  sections present exactly when the parameter set has one, each lane's NARG string consumed exactly, and
+  $\delta'_M=\delta_M$ and $\delta'_{TM}=\delta_{TM}$ checked at their joins (J13.1).
 \item WHIR's and flock's precommitment binding (J10.3) as exported (imported and re-checked by the ledger); the
   PCS interface's \texttt{BackendId} aligned with the specification's backend byte; any new or changed row re-exported
   and re-imported.
