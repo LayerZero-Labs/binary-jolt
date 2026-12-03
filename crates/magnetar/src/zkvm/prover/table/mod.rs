@@ -128,25 +128,33 @@ impl TableJ {
     /// The table digest: SHA-256 over u64_le(w_f), then every row in index order as its W vector at w_pc (4 × u64 LE)
     /// and its selectors q_kind, q_ld, q_st (one byte each). Not a transcript input (the full-mode
     /// key binds the image and the start map, J4.2); pinned per external ELF by `tests/j4b1_table.rs`.
-    /// The rows' bytes are laid out in parallel (2^w_f rows of 35 bytes), then hashed in one pass.
+    /// On a pool worker ([`parallel`]) the rows' bytes are laid out in parallel, [`DIGEST_BATCH`] rows at a time into one
+    /// buffer, and each batch is hashed in order; elsewhere they are hashed a row at a time. The same bytes either way.
     fn compute_digest(&self) -> [u8; 32] {
         use rayon::prelude::*;
         use sha2::{Digest, Sha256};
-        const ROW: usize = 4 * 8 + 3;
-        const ROWS: usize = 1 << 12;
+        const ROWS: usize = 1 << 10;
         let w_pc = self.w_pc();
-        let mut bytes = vec![0u8; ROW * self.rows.len()];
-        bytes.par_chunks_mut(ROW * ROWS).zip(self.rows.par_chunks(ROWS)).for_each(|(out, rows)| {
-            for (out, r) in out.chunks_exact_mut(ROW).zip(rows) {
-                for (o, x) in out.chunks_exact_mut(8).zip(r.w_bits(w_pc)) {
-                    o.copy_from_slice(&x.to_le_bytes());
-                }
-                out[4 * 8..].copy_from_slice(&[r.q_kind, r.q_ld, r.q_st]);
-            }
-        });
         let mut h = Sha256::new();
         h.update((self.w_f as u64).to_le_bytes());
-        h.update(&bytes);
+        if !parallel(self.rows.len()) {
+            let mut out = [0u8; DIGEST_ROW];
+            for r in &self.rows {
+                digest_row(&mut out, r, w_pc);
+                h.update(out);
+            }
+            return h.finalize().into();
+        }
+        let mut bytes = vec![0u8; DIGEST_ROW * DIGEST_BATCH.min(self.rows.len())];
+        for batch in self.rows.chunks(DIGEST_BATCH) {
+            let bytes = &mut bytes[..DIGEST_ROW * batch.len()];
+            bytes.par_chunks_mut(DIGEST_ROW * ROWS).zip(batch.par_chunks(ROWS)).for_each(|(out, rows)| {
+                for (out, r) in out.chunks_exact_mut(DIGEST_ROW).zip(rows) {
+                    digest_row(out.try_into().expect("a row's bytes"), r, w_pc);
+                }
+            });
+            h.update(&*bytes);
+        }
         h.finalize().into()
     }
 
@@ -191,6 +199,29 @@ impl TableJ {
     pub fn group(&self, g: ProgGroup, j: usize) -> u128 {
         wvec::group_bits(self.row(j), g, self.w_pc())
     }
+}
+
+/// Tables from this many rows on are digested and checked in parallel ([`parallel`]).
+const PARALLEL_ROWS: usize = 1 << 14;
+
+/// Whether a pass over a table of `rows` rows runs in parallel: a large table, on a worker of a rayon pool (the
+/// prover's, where the program key is built), whose pool then runs it. On any other thread it runs on that thread: a
+/// parallel iterator there would build rayon's global pool, which panics when the OS refuses its threads.
+fn parallel(rows: usize) -> bool {
+    rows >= PARALLEL_ROWS && rayon::current_thread_index().is_some()
+}
+
+/// A row's bytes in the digest: its W vector at w_pc (4 × u64 LE), then q_kind, q_ld, q_st.
+const DIGEST_ROW: usize = 4 * 8 + 3;
+
+/// The rows the parallel digest lays out at a time (2.2 MiB of bytes), whatever the table's size.
+const DIGEST_BATCH: usize = 1 << 16;
+
+fn digest_row(out: &mut [u8; DIGEST_ROW], r: &RowJ, w_pc: u32) {
+    for (o, x) in out.chunks_exact_mut(8).zip(r.w_bits(w_pc)) {
+        o.copy_from_slice(&x.to_le_bytes());
+    }
+    out[4 * 8..].copy_from_slice(&[r.q_kind, r.q_ld, r.q_st]);
 }
 
 /// J9.3: full-program mode (the verifier rebuilds the table) is admitted only for w_f <= 15 and an image of at most
@@ -464,5 +495,93 @@ mod tests {
         load_without_ld.row.q_st = 1 << 3;
         load_without_ld.row.mode = 1 << kmode::LOAD;
         assert_eq!(build(&rec, &[&Ecall(load_without_ld)]).unwrap_err().row, "P_mem");
+    }
+
+    /// The digest before batching: SHA-256 over u64_le(w_f), then each row's W words and selectors, a row at a time.
+    fn streamed_digest(t: &TableJ) -> [u8; 32] {
+        use sha2::{Digest, Sha256};
+        let mut h = Sha256::new();
+        h.update((t.w_f as u64).to_le_bytes());
+        for r in &t.rows {
+            for x in r.w_bits(t.w_pc()) {
+                h.update(x.to_le_bytes());
+            }
+            h.update([r.q_kind, r.q_ld, r.q_st]);
+        }
+        h.finalize().into()
+    }
+
+    /// `n` rows whose every W field fits its width at w_pc, from a fixed seed.
+    fn varied_rows(n: usize, w_pc: u32) -> Vec<RowJ> {
+        let mut s = 0x9e37_79b9_7f4a_7c15u64;
+        let mut next = move || {
+            s = s.wrapping_add(0x9e37_79b9_7f4a_7c15);
+            let z = (s ^ (s >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            let z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+            z ^ (z >> 31)
+        };
+        let reg = (1u64 << wvec::REG_BITS) - 1;
+        let pc = (1u64 << (w_pc + 1)) - 1;
+        (0..n)
+            .map(|_| {
+                let (a, b, c) = (next(), next(), next());
+                let r = RowJ {
+                    flags: a as u32,
+                    scause: (a >> 32) as u8 & 0xf,
+                    ra1: ((a >> 40) & reg) as u8,
+                    ra2: ((a >> 48) & reg) as u8,
+                    wd: ((a >> 56) & reg) as u8,
+                    mode: (b as u16) & ((1 << kmode::COUNT) - 1),
+                    imm: c,
+                    pc4: ((b >> 16) & pc) as u32,
+                    target: ((b >> 40) & pc) as u32,
+                    mop: (c >> 7) as u16,
+                    q_kind: (b >> 8) as u8,
+                    q_ld: (c >> 24) as u8,
+                    q_st: (c >> 40) as u8 & 0xf,
+                };
+                assert!(r.fits(w_pc));
+                r
+            })
+            .collect()
+    }
+
+    fn table_of(w_f: u32, rows: Vec<RowJ>, j_g: u64, r_pool: u64) -> TableJ {
+        TableJ { w_f, j_g, r_pool, ops: 0, digest: [0; 32], rows }
+    }
+
+    /// The batched digest is the streamed one at the batch boundaries (and below the parallel size), on a pool worker
+    /// (laid out in parallel) and on a plain thread (a row at a time).
+    #[test]
+    fn batched_digest_is_the_streamed_one() {
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(3).build().unwrap();
+        let w_f = 17;
+        let all = varied_rows(2 * DIGEST_BATCH + 1, w_f + 1);
+        for n in [0, 1, PARALLEL_ROWS - 1, PARALLEL_ROWS, DIGEST_BATCH - 1, DIGEST_BATCH, DIGEST_BATCH + 1, 2 * DIGEST_BATCH + 1] {
+            let t = table_of(w_f, all[..n].to_vec(), 0, 0);
+            let want = streamed_digest(&t);
+            assert_eq!(t.compute_digest(), want, "{n} rows, plain thread");
+            assert_eq!(pool.install(|| t.compute_digest()), want, "{n} rows, pool worker");
+        }
+    }
+
+    /// The premise check refuses the lowest failing row of a large table on a pool worker as on a plain thread, and
+    /// passes the empty table.
+    #[test]
+    fn premise_check_refuses_the_lowest_failing_row() {
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(3).build().unwrap();
+        assert!(premises::check(&TableJ::default()).is_ok());
+        assert!(pool.install(|| premises::check(&TableJ::default())).is_ok());
+        let w_f = 15;
+        let mut rows = vec![RowJ::default(); 1 << w_f];
+        assert!(premises::check(&table_of(w_f, rows.clone(), 1 << w_f, 0)).is_ok());
+        for j in [30_000, 20_000, 25_000] {
+            rows[j].scause = 1;
+        }
+        let t = table_of(w_f, rows, 1 << w_f, 0);
+        for refusal in [premises::check(&t).unwrap_err(), pool.install(|| premises::check(&t)).unwrap_err()] {
+            assert_eq!(refusal.row, "P_zero");
+            assert!(refusal.why.starts_with("row 20000:"), "{}", refusal.why);
+        }
     }
 }

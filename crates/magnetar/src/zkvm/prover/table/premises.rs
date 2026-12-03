@@ -38,7 +38,8 @@ fn is_static_control(r: &RowJ) -> bool {
 }
 
 /// Every premise on every row of `table`; the first failure (the lowest row's) as a typed refusal naming the premise.
-/// The rows are checked in parallel.
+/// The rows of a large table are checked in parallel on a pool worker (`super::parallel`), the lowest failing row's
+/// refusal returned all the same.
 pub fn check(table: &TableJ) -> Result<(), Refusal> {
     use rayon::prelude::*;
     let w_pc = table.w_pc();
@@ -120,7 +121,13 @@ pub fn check(table: &TableJ) -> Result<(), Refusal> {
         }
         Ok(())
     };
-    match table.rows().par_iter().enumerate().find_map_first(|(j, r)| row(j, r).err()) {
+    let rows = table.rows();
+    let failure = if super::parallel(rows.len()) {
+        rows.par_iter().enumerate().find_map_first(|(j, r)| row(j, r).err())
+    } else {
+        rows.iter().enumerate().find_map(|(j, r)| row(j, r).err())
+    };
+    match failure {
         Some(refusal) => Err(refusal),
         None => Ok(()),
     }
