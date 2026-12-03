@@ -1,4 +1,4 @@
-// Modified by LayerZero Labs in 2026 (from Flock); see third-party/flock/MODIFICATIONS.md.
+// Modified by LayerZero Labs in 2026 (from Flock); see third-party/flock-d5050a6b/MODIFICATIONS.md.
 //! Polynomial commitment scheme for the bit-MLE witness `ẑ` over GF(2).
 //!
 //! Construction: Binius-style PCS with F_{2^128} packing.

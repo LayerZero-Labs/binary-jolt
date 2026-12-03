@@ -264,9 +264,9 @@ binary-jolt is licensed under the MIT License ([`LICENSE-MIT`](LICENSE-MIT)) or 
   Copyright (c) Microsoft Corporation). Jolt's own notices and code headers for ported third-party code are
   kept. The files changed from Jolt are listed in [`MODIFICATIONS.md`](MODIFICATIONS.md).
 - **Third-party code** keeps its own licence. This covers:
-  - flock (`third-party/flock`, with Binius64-derived portions and one file derived from bolt-rs,
+  - flock (`third-party/flock-d5050a6b`, with Binius64-derived portions and one file derived from bolt-rs,
     `crates/flock-core/src/pcs/ligerito.rs`); its changes are listed in
-    [`third-party/flock/MODIFICATIONS.md`](third-party/flock/MODIFICATIONS.md);
+    [`third-party/flock-d5050a6b/MODIFICATIONS.md`](third-party/flock-d5050a6b/MODIFICATIONS.md);
   - Plonky3 (`third-party/plonky3-0d803737`); its changes are listed in
     [`third-party/plonky3-0d803737/MODIFICATIONS.md`](third-party/plonky3-0d803737/MODIFICATIONS.md);
   - files adapted from Binius64 and BitZ-pcs inside binary-jolt's own sources, each carrying its upstream notice;

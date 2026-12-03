@@ -1,6 +1,7 @@
 //! Flock's binary Ligerito as a magnetar PCS backend (J7f; experimental, not admitted). The vendored fork
-//! (`third-party/flock`, upstream succinctlabs/flock @ d5050a6b plus F2b and D4) commits a slot's carriers and opens its bit
-//! claim through the ring switch and the split-GF(2^256) Ligerito recursion, entirely on magnetar's transcript.
+//! (`third-party/flock-d5050a6b`, upstream succinctlabs/flock @ d5050a6b plus F2b and D4) commits a slot's carriers
+//! and opens its bit claim through the ring switch and the split-GF(2^256) Ligerito recursion, entirely on magnetar's
+//! transcript.
 //!
 //! **Field and bit order** need no conversion: Flock's `F128 { lo, hi }` is K in the GHASH polynomial basis, and its
 //! packing (bit r of word i is bit 128 i + r) is P's. A bit claim G~(r) = v maps to Flock's ring-switched claim at
@@ -61,7 +62,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 #[cfg(panic = "abort")]
 compile_error!("pcs::flock needs panic = \"unwind\": its verifier catches Flock's panics on malformed proofs");
 
-/// The fork the backend links: upstream pin and magnetar's changes (third-party/flock/FORK.md).
+/// The fork the backend links: upstream pin and magnetar's changes (third-party/flock-d5050a6b/FORK.md).
 pub const FORK: &[u8] = b"succinctlabs/flock d5050a6baaccec3270c0609dd74c9f8d75dd5f24 + magnetar fork: F2b (D2), D4, factored EqPoint combine";
 /// The transcript mapping (schedule.rs, challenger.rs): its version enters the protocol identity.
 pub const TRANSCRIPT: &[u8] =

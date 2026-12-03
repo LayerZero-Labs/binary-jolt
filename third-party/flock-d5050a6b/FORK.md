@@ -23,3 +23,33 @@ in `ligerito.rs` has no marker).
 | `LigeritoLevelConfig::refresh_diagnostics` | `crates/flock-core/src/pcs/ligerito.rs` | magnetar re-derives Flock's query counts and grinding at 129 bits (derive at 129, certify at 128); this recomputes the level's declared diagnostics from Flock's own formulas, so `validate()` checks the re-derived values. No behaviour change otherwise. |
 
 Provenance rows: `docs/third-party-provenance.md` (Code table and Ledger).
+
+## Base and update
+
+- **Base:** succinctlabs/flock at `d5050a6baaccec3270c0609dd74c9f8d75dd5f24`; the directory is named after its first
+  8 hex digits. The imported paths are `$P` below.
+- **`fork.diff`:** the changes above, with the notice lines, as one patch against that commit, limited to the imported
+  paths (`FORK.md`, `MODIFICATIONS.md` and `fork.diff` are not in it). Applied with `git apply` to the upstream paths,
+  it gives this directory byte for byte. Produced in POSIX `sh`, from an empty directory, with `REPO` the repository
+  root:
+
+  ```sh
+  P="Cargo.toml LICENSE-APACHE LICENSE-MIT README.md cuda-ghash docs/128-bit-grinding-audit.md crates/flock-core
+    crates/flock-field crates/flock-hash crates/flock-merkle crates/flock-multilinear crates/flock-parallel
+    crates/flock-transcript"
+  git clone -q https://github.com/succinctlabs/flock && cd flock
+  git checkout -q d5050a6baaccec3270c0609dd74c9f8d75dd5f24
+  rm -r $P && cp -R "$REPO"/third-party/flock-d5050a6b/. . && rm FORK.md MODIFICATIONS.md fork.diff
+  git add -A -- $P
+  git diff --cached --full-index --no-renames --no-color --no-ext-diff --diff-algorithm=myers -- $P \
+    > "$REPO"/third-party/flock-d5050a6b/fork.diff
+  ```
+
+- **Update to a new upstream commit C:** clone flock at C and, in the clone, `git apply --3way` this `fork.diff` (the
+  clone holds the base's blobs, so a hunk that no longer applies becomes a conflict); resolve, and check each change
+  against the new code. Copy the imported paths, `FORK.md` and `MODIFICATIONS.md` to `third-party/flock-<first 8 hex
+  digits of C>` and `git rm -r` this directory. Replace every `third-party/flock-d5050a6b` reference (`git grep`,
+  including the notice lines and the path dependencies in `crates/magnetar/Cargo.toml`) and the base commit in these
+  notes, then regenerate `fork.diff` with the commands above at C. Last, update `FORK` in
+  `crates/magnetar/src/pcs/flock/mod.rs`: it names the upstream commit and the fork's changes and is bound into the
+  backend's protocol identity, so a new base is a new identity. The directory name is not hashed.

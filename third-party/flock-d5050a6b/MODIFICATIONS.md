@@ -21,3 +21,4 @@ noted below. All other included files are unchanged.
 | `crates/flock-core/src/pcs/ligerito.rs` | adds `LigeritoLevelConfig::refresh_diagnostics`, which recomputes a level's declared diagnostics after its query counts and grinding are re-derived; drops one word from a comment on `soundcalc`'s convention (no code change, no marker) |
 | `Cargo.toml` | the workspace lists only the included crates |
 | `FORK.md` | added: notes on the changes above |
+| `fork.diff` | added: the changes above as one patch against the upstream commit (how it is produced: `FORK.md`) |

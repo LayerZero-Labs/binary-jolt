@@ -1,4 +1,4 @@
-# Modified by LayerZero Labs in 2026 (from Flock); see third-party/flock/MODIFICATIONS.md.
+# Modified by LayerZero Labs in 2026 (from Flock); see third-party/flock-d5050a6b/MODIFICATIONS.md.
 [workspace]
 # BINARY-JOLT FORK: only the vendored crates (flock-prover and flock-cuda-ffi are not imported).
 members = [

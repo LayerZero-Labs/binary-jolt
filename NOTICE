@@ -25,14 +25,15 @@ Jolt guest programs (tests/fixtures/jolt-guests)
   libsecp256k1), each under its own licence.
 
 ------------------------------------------------------------------------------------------------------------------
-Flock (third-party/flock)
+Flock (third-party/flock-d5050a6b)
   https://github.com/succinctlabs/flock, commit d5050a6baaccec3270c0609dd74c9f8d75dd5f24
   Copyright (c) 2026 Succinct Labs, Benedikt Bunz, and William Wang.
   Portions derived from Binius64: Copyright 2025 The Binius Developers; Copyright 2025 Irreducible, Inc.
   crates/flock-core/src/pcs/ligerito.rs (derived from bolt-rs): Copyright (c) 2026 Bain Capital Crypto, LP and Ron
   Rothblum.
-  Licensed under the MIT License or the Apache License, Version 2.0 (third-party/flock/LICENSE-MIT, LICENSE-APACHE).
-  Changes: third-party/flock/MODIFICATIONS.md.
+  Licensed under the MIT License or the Apache License, Version 2.0 (third-party/flock-d5050a6b/LICENSE-MIT,
+  LICENSE-APACHE).
+  Changes: third-party/flock-d5050a6b/MODIFICATIONS.md.
 
 ------------------------------------------------------------------------------------------------------------------
 Plonky3 (third-party/plonky3-0d803737)

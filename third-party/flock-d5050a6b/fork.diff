@@ -1,0 +1,307 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index 28a886c28a89186752e4a099a27d1c369e2acd47..0b3c0e3af66dd7dece1dde7e7e240fc6a12be69e 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -1,13 +1,13 @@
++# Modified by LayerZero Labs in 2026 (from Flock); see third-party/flock-d5050a6b/MODIFICATIONS.md.
+ [workspace]
++# BINARY-JOLT FORK: only the vendored crates (flock-prover and flock-cuda-ffi are not imported).
+ members = [
+     "crates/flock-core",
+-    "crates/flock-cuda-ffi",
+     "crates/flock-field",
+     "crates/flock-hash",
+     "crates/flock-merkle",
+     "crates/flock-multilinear",
+     "crates/flock-parallel",
+-    "crates/flock-prover",
+     "crates/flock-transcript",
+ ]
+ resolver = "2"
+diff --git a/crates/flock-core/src/pcs.rs b/crates/flock-core/src/pcs.rs
+index 7cf2b5b3844bfb3f858bc75aa0c49cf4fb039823..ef726e628bd0a0e1ee59d19179c2c6a9207a8b6d 100644
+--- a/crates/flock-core/src/pcs.rs
++++ b/crates/flock-core/src/pcs.rs
+@@ -1,3 +1,4 @@
++// Modified by LayerZero Labs in 2026 (from Flock); see third-party/flock-d5050a6b/MODIFICATIONS.md.
+ //! Polynomial commitment scheme for the bit-MLE witness `ẑ` over GF(2).
+ //!
+ //! Construction: Binius-style PCS with F_{2^128} packing.
+@@ -575,7 +576,11 @@ fn compute_combined_basis_and_target<Ch: Challenger>(
+         challenger.observe_f128(pd.value);
+     }
+     let mut batching_nonces = Vec::with_capacity(usize::from(batch_bits != 0));
+-    let gammas = if batch_bits != 0 {
++    let gammas = if n_rs + n_pd == 1 {
++        // BINARY-JOLT FORK (single claim): one claim needs no batching coefficient: gamma = 1, no squeeze (a squeezed
++        // gamma = 0 would zero the claim, an event of the ring-switch round).
++        vec![F128::ONE]
++    } else if batch_bits != 0 {
+         let (nonce, gammas) = challenger.grind_pow_and_sample_f128_vec(batch_bits, n_rs + n_pd);
+         batching_nonces.push(nonce);
+         gammas
+@@ -810,14 +815,26 @@ fn compute_combined_basis_and_target<Ch: Challenger>(
+         };
+     }
+ 
+-    // Past the special path, EqPoint must not appear — the loops below
+-    // would silently drop its contribution.
+-    assert!(
+-        packed_direct
+-            .iter()
+-            .all(|pd| !matches!(pd.eq_ind, DirectEqInd::EqPoint(_))),
+-        "EqPoint claims are only supported alone, with no RS claims"
+-    );
++    // BINARY-JOLT FORK (factored binding claims): past the special path, EqPoint packed-direct claims ride the
++    // GENERAL combine factored, as two √L tables (γ baked into the low half), each entry rebuilt on the fly as
++    // lo[u & mask] · hi[u >> n_lo]. Exact (field ops have no rounding), so `b_combined`, and every proof byte, equal
++    // the Dense variant of the same point; the 2^(m−7)-word eq buffer per claim is never materialized.
++    let pd_point: Vec<(Vec<F128>, Vec<F128>, usize)> = packed_direct
++        .iter()
++        .zip(gammas_pd.iter())
++        .filter_map(|(pd, g)| match &pd.eq_ind {
++            DirectEqInd::EqPoint(point) => {
++                assert_eq!(1usize << point.len(), l, "EqPoint length mismatch");
++                let n_lo = point.len() / 2;
++                Some((
++                    build_eq_scaled_parallel(&point[..n_lo], *g),
++                    build_eq_scaled_parallel(&point[n_lo..], F128::ONE),
++                    n_lo,
++                ))
++            }
++            _ => None,
++        })
++        .collect();
+ 
+     // Fast path (compression-proof open: claims ab, c; also chain/merkle): every
+     // RS claim is a fused DeferredDense fold and no DENSE packed-direct claim
+@@ -832,8 +849,10 @@ fn compute_combined_basis_and_target<Ch: Challenger>(
+     // incremental round-0 prime adjustment), so they only require
+     // `pd_dense.is_empty()`, not `packed_direct.is_empty()`. This keeps the two
+     // big ab/c claims on the fused fold instead of materializing them.
+-    let use_fast =
+-        !rs_deferred.is_empty() && rs_deferred.len() == rs_results.len() && pd_dense.is_empty();
++    let use_fast = !rs_deferred.is_empty()
++        && rs_deferred.len() == rs_results.len()
++        && pd_dense.is_empty()
++        && pd_point.is_empty(); // BINARY-JOLT FORK: factored packed-direct claims take the general path
+ 
+     // ---- Build b_combined (γ-weighted sum of all rs_eq_ind + eq_ind) and the
+     //      round-0 prime (u_0, u_2 over packed_witness · b_combined).
+@@ -995,7 +1014,7 @@ fn compute_combined_basis_and_target<Ch: Challenger>(
+                 .collect();
+             let mut rs_dense_all: Vec<&[F128]> = rs_baked.clone();
+             rs_dense_all.extend(materialized.iter().map(|v| v.as_slice()));
+-            if rs_dense_all.is_empty() && pd_dense.is_empty() {
++            if rs_dense_all.is_empty() && pd_dense.is_empty() && pd_point.is_empty() {
+                 // All-sparse open (e.g. the permutation check's five pinned-coord
+                 // claims): the per-element loop below would write zeros into every
+                 // slot and accumulate `a·0` into the prime. Skip straight to the
+@@ -1020,6 +1039,13 @@ fn compute_combined_basis_and_target<Ch: Challenger>(
+                         b0 += *g * v[2 * i];
+                         b1 += *g * v[2 * i + 1];
+                     }
++                    // BINARY-JOLT FORK: factored packed-direct claims (γ is in `lo`).
++                    for (lo, hi, n_lo) in pd_point.iter() {
++                        let mask = (1usize << n_lo) - 1;
++                        let (u0, u1) = (2 * i, 2 * i + 1);
++                        b0 += lo[u0 & mask] * hi[u0 >> n_lo];
++                        b1 += lo[u1 & mask] * hi[u1 >> n_lo];
++                    }
+                     chunk[0] = b0;
+                     chunk[1] = b1;
+                     let a0 = packed_witness[2 * i];
+@@ -1305,7 +1331,11 @@ pub fn verify_opening_batch_ligerito_mixed_with_grinding<Ch: Challenger>(
+         challenger.observe_label(b"flock-pcs-packed-direct-v0");
+         challenger.observe_f128(pd.value);
+     }
+-    let gammas = if batch_bits != 0 {
++    let gammas = if n_rs + n_pd == 1 {
++        // BINARY-JOLT FORK (single claim): one claim needs no batching coefficient: gamma = 1, no squeeze (a squeezed
++        // gamma = 0 would zero the claim, an event of the ring-switch round).
++        vec![F128::ONE]
++    } else if batch_bits != 0 {
+         challenger
+             .verify_pow_and_sample_f128_vec(proof.batching_nonces[0], batch_bits, n_rs + n_pd)
+             .ok_or(PcsError::RingSwitch(RingSwitchError::InvalidGrinding))?
+@@ -2273,7 +2303,11 @@ pub fn open_batch_merged<Ch: Challenger>(
+     }
+     let mut batching_nonces = Vec::with_capacity(usize::from(batch_bits != 0));
+     let n_gammas = x_outers.len() + packed_direct.len();
+-    let gammas = if batch_bits != 0 {
++    let gammas = if n_gammas == 1 {
++        // BINARY-JOLT FORK (single claim): one claim needs no batching coefficient: gamma = 1, no squeeze (a squeezed
++        // gamma = 0 would zero the claim, an event of the ring-switch round).
++        vec![F128::ONE]
++    } else if batch_bits != 0 {
+         let (nonce, gammas) = challenger.grind_pow_and_sample_f128_vec(batch_bits, n_gammas);
+         batching_nonces.push(nonce);
+         gammas
+@@ -2927,7 +2961,11 @@ fn verify_batch_merged_core<Ch: Challenger>(
+     for c in packed_direct {
+         challenger.observe_f128(c.value);
+     }
+-    let gammas_all = if batch_bits != 0 {
++    let gammas_all = if n_rs + n_pd == 1 {
++        // BINARY-JOLT FORK (single claim): one claim needs no batching coefficient: gamma = 1, no squeeze (a squeezed
++        // gamma = 0 would zero the claim, an event of the ring-switch round).
++        vec![F128::ONE]
++    } else if batch_bits != 0 {
+         challenger
+             .verify_pow_and_sample_f128_vec(proof.batching_nonces[0], batch_bits, n_rs + n_pd)
+             .ok_or(PcsOpenError::Assist)?
+diff --git a/crates/flock-core/src/pcs/ligerito.rs b/crates/flock-core/src/pcs/ligerito.rs
+index 614dfebbc8bdf8c993f7f52b6bf3a3d3b04eb02a..5ab962ac0c7d9097a4e9c4f39e19ffe1e745b30a 100644
+--- a/crates/flock-core/src/pcs/ligerito.rs
++++ b/crates/flock-core/src/pcs/ligerito.rs
+@@ -1,3 +1,4 @@
++// Modified by LayerZero Labs in 2026 (from Flock); see third-party/flock-d5050a6b/MODIFICATIONS.md.
+ // Copyright (c) 2026 Bain Capital Crypto, LP and Ron Rothblum
+ // Modifications copyright 2026 Succinct Labs, Benedikt Bunz, William Wang
+ // SPDX-License-Identifier: Apache-2.0 OR MIT
+@@ -1196,6 +1197,21 @@ fn paper_ood_bits(
+ }
+ 
+ impl LigeritoLevelConfig {
++    /// BINARY-JOLT FORK: set every declared diagnostic (`expected_eps_*`) to this level's formulas, rounded as the
++    /// generator rounds them. A caller that re-derives a level's queries or grinding (magnetar's derive-at-129
++    /// configurations) calls this, then [`LigeritoSecurityConfig::validate`] checks the result against the same
++    /// formulas and every floor.
++    pub fn refresh_diagnostics(&mut self, is_l0: bool) {
++        let (pg, query) = self.paper_predicted_bits();
++        self.expected_eps_pg_bits = round1(pg);
++        self.expected_eps_query_bits = round1(query);
++        self.expected_eps_ood_bits = self.paper_predicted_ood_bits(is_l0).map(round1);
++        let (claim, sumcheck, consistency) = self.paper_predicted_algebraic_bits();
++        self.expected_eps_claim_batch_bits = round1(claim);
++        self.expected_eps_sumcheck_bits = round1(sumcheck);
++        self.expected_eps_consistency_batch_bits = round1(consistency);
++    }
++
+     /// Algebraic terms from the Flock paper's Appendix C.3, before grinding:
+     /// `(claim batching, one sumcheck round, queried-consistency batching)`.
+     fn paper_predicted_algebraic_bits(&self) -> (f64, f64, f64) {
+@@ -1949,7 +1965,7 @@ impl LigeritoSecurityConfig {
+         // — the notion that governs the Fiat-Shamir security of the IOP — is the
+         // *minimum* security level over rounds, not the sum, so there is
+         // deliberately NO `log₂(#terms)` union-bound headroom. This matches the
+-        // convention Ethereum's `soundcalc` uses for hash-based zkEVM IOPs
++        // convention Ethereum's `soundcalc` uses for hash-based IOPs
+         // (total security = min over rounds). It also keeps the proximity-gap
+         // fold grinding (especially L0's, the dominant prover cost) at the
+         // round-by-round minimum rather than paying ~4 bits of union slack that
+diff --git a/crates/flock-core/src/pcs/ligerito/extension.rs b/crates/flock-core/src/pcs/ligerito/extension.rs
+index 284c20cd18bd9d9df1b8726cde4abfbd2849d173..b2b9c1ccac8a63d71fb5ed7aa21ea11efa03a10f 100644
+--- a/crates/flock-core/src/pcs/ligerito/extension.rs
++++ b/crates/flock-core/src/pcs/ligerito/extension.rs
+@@ -1,3 +1,4 @@
++// Modified by LayerZero Labs in 2026 (from Flock); see third-party/flock-d5050a6b/MODIFICATIONS.md.
+ //! Quadratic-extension folds with base-field code-switch commitments.
+ //!
+ //! A folded extension table `f = f_0 + u f_1` is never committed as an
+@@ -56,6 +57,14 @@ pub(super) fn split_coordinates(values: &[F256]) -> Vec<F128> {
+     split
+ }
+ 
++// BINARY-JOLT FORK (verifier without uninitialized memory): `split_basis` for the verifier's final residual check,
++// built from initialized values only. `split_basis` declares its buffer's length before writing it (`set_len` on
++// uninitialized elements breaks `Vec::set_len`'s contract); the verifier's final basis has 2^(extension_dim + 1)
++// entries, so a safe build costs nothing measurable. Same values as `split_basis`.
++pub(super) fn split_basis_initialized(values: &[F256]) -> Vec<F256> {
++    values.iter().flat_map(|&value| [value, F256::U * value]).collect()
++}
++
+ /// Transport an extension-valued basis across the coordinate split. For each
+ /// old basis value `B(x)`, the new pair is `(B(x), u B(x))`.
+ pub(super) fn split_basis(values: &[F256]) -> Vec<F256> {
+@@ -2480,8 +2489,11 @@ pub(super) fn recursive_prover_with_basis_impl<Ch: Challenger>(
+     }
+ 
+     let _t = Instant::now();
+-    for _ in 0..ood_count(1) {
+-        let z = challenger.sample_f128_vec(current_split_dim);
++    // BINARY-JOLT FORK (out-of-domain draws): every OOD point of the level is drawn before any answer is
++    // absorbed, so the points form one round and their binding is C(L,2)(mu/2^128)^2.
++    let points: Vec<Vec<F128>> =
++        (0..ood_count(1)).map(|_| challenger.sample_f128_vec(current_split_dim)).collect();
++    for z in points {
+         let (msg, y) = sumcheck.introduce_ood_point(&z);
+         challenger.observe_f128(y);
+         ood_values.push(y);
+@@ -2703,8 +2715,11 @@ pub(super) fn recursive_prover_with_basis_impl<Ch: Challenger>(
+         }
+ 
+         let _t = Instant::now();
+-        for _ in 0..ood_count(next_level) {
+-            let z = challenger.sample_f128_vec(current_split_dim);
++        // BINARY-JOLT FORK (out-of-domain draws): all of the level's OOD points before any answer (see level 1).
++        let points: Vec<Vec<F128>> = (0..ood_count(next_level))
++            .map(|_| challenger.sample_f128_vec(current_split_dim))
++            .collect();
++        for z in points {
+             let (msg, y) = sumcheck.introduce_ood_point(&z);
+             challenger.observe_f128(y);
+             ood_values.push(y);
+@@ -2987,8 +3002,10 @@ where
+         return false;
+     };
+     challenger.observe_bytes(cap_1.as_flattened());
+-    for _ in 0..ood_count(1) {
+-        let point = challenger.sample_f128_vec(current_split_dim);
++    // BINARY-JOLT FORK (out-of-domain draws): the prover's order, every OOD point of the level before any answer.
++    let points: Vec<Vec<F128>> =
++        (0..ood_count(1)).map(|_| challenger.sample_f128_vec(current_split_dim)).collect();
++    for point in points {
+         let Some(&y) = proof.ood_values.get(ood_index) else {
+             return false;
+         };
+@@ -3243,7 +3260,8 @@ where
+                 }
+             }
+ 
+-            let final_basis = split_basis(&residual);
++            // BINARY-JOLT FORK (verifier without uninitialized memory): the initialized split.
++            let final_basis = split_basis_initialized(&residual);
+             let residual_claim = split_inner_product(&proof.final_proof.yr, &final_basis);
+             return residual_claim == claim
+                 && ood_index == proof.ood_values.len()
+@@ -3260,8 +3278,11 @@ where
+         };
+         cap_index += 1;
+         challenger.observe_bytes(cap.as_flattened());
+-        for _ in 0..ood_count(level + 1) {
+-            let point = challenger.sample_f128_vec(current_split_dim);
++        // BINARY-JOLT FORK (out-of-domain draws): every OOD point of the level before any answer.
++        let points: Vec<Vec<F128>> = (0..ood_count(level + 1))
++            .map(|_| challenger.sample_f128_vec(current_split_dim))
++            .collect();
++        for point in points {
+             let Some(&y) = proof.ood_values.get(ood_index) else {
+                 return false;
+             };
+@@ -3626,3 +3647,25 @@ mod tests {
+         assert_eq!(induce_enforced_sum(&rows, &lane_point, &alpha), expected);
+     }
+ }
++
++// BINARY-JOLT FORK (verifier without uninitialized memory): the verifier's initialized split equals `split_basis`.
++#[cfg(test)]
++mod magnetar_fork_tests {
++    use super::{split_basis, split_basis_initialized, F128, F256};
++
++    #[test]
++    fn the_initialized_split_is_split_basis() {
++        let mut state = 0x9E37_79B9_7F4A_7C15u64;
++        let mut next = || {
++            state ^= state << 13;
++            state ^= state >> 7;
++            state ^= state << 17;
++            state
++        };
++        for len in [0usize, 1, 2, 3, 32, 64, 257] {
++            let values: Vec<F256> =
++                (0..len).map(|_| F256::new(F128::new(next(), next()), F128::new(next(), next()))).collect();
++            assert_eq!(split_basis_initialized(&values), split_basis(&values), "length {len}");
++        }
++    }
++}
