@@ -421,7 +421,7 @@ pub(crate) fn prove_scheduled<'p, P: ProverJ>(
                         }
                     }
                     if let Some(input) = parked {
-                        // Inline, the trees run at their serial place on the per-core pool, as Trees A and B do.
+                        // Inline, the trees run at their serial place on the per-core pool, as Trees A does.
                         let main = Some(&mut pool);
                         let run = || caller.run("trees_m", || prove_trees_m_lane(&sigma, pub_, wit, &input, main));
                         trees_inline = Some(workers::install_on_cores(run)?);
