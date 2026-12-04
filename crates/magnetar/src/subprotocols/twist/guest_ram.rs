@@ -31,6 +31,7 @@ struct Choices {
     virt: Option<usize>,
     /// The Val evaluation: dense ([`val_rounds`]) or on the pairs with a store ([`val_rounds_sparse`], storing a
     /// level of at most this many entries); when None, sparse if at most 1/[`SPARSE_STORES`] of the cycles store.
+    /// A trace of two cycles takes the dense rounds whatever the choice (the sparse ones need two cycle variables).
     sparse_val: Option<Option<usize>>,
 }
 
@@ -137,7 +138,7 @@ fn prove_with<P: ProverTr + ?Sized>(tw: &Twist1, tr: &mut P, trace: &Trace1, inp
     let b = tr.challenges(2);
     let fold = WordFold::combined(&[rho1_o, rho2_o], &b[..2]);
     let (addr_at, inc_at) = (|u: usize| addr[u] as usize, |u: usize| inc[u]);
-    let sparse = ch.sparse_val.unwrap_or((stores.len() * SPARSE_STORES <= t).then_some(SPARSE_DENSE_LEN));
+    let sparse = ch.sparse_val.unwrap_or((stores.len() * SPARSE_STORES <= t).then_some(SPARSE_DENSE_LEN)).filter(|_| n >= 2);
     let (r_val, wa_r) = match sparse {
         Some(dense_len) => val_rounds_sparse(tr, &s1.r_k, &s1.r_t, &addr_at, &inc_at, &fold, tail, &stores, dense_len, &mut ph),
         None => val_rounds(tr, &s1.r_k, &s1.r_t, &addr_at, &inc_at, &fold, tail, &mut ph),
@@ -286,6 +287,43 @@ mod tests {
                     let mut fast = jt::prover(b"RAM runs");
                     let got = prove_with(&stage, &mut fast, &trace, &reads, Choices { virt, sparse_val }).unwrap();
                     let at = format!("n = {n}, tail = {tail}, virtual rounds {virt:?}, sparse Val {sparse_val:?}");
+                    assert!(fast.narg() == dense.narg(), "bytes differ: {at}");
+                    assert_eq!(got, want, "claims differ: {at}");
+                }
+            }
+        }
+    }
+
+    /// Traces of two cycles (without a store, a store first, a store last) take the dense Val rounds whatever the
+    /// choice, and four cycles without a store the sparse ones at their shortest: the bytes and claims are the
+    /// reference's, with a halted tail or without.
+    #[test]
+    fn fast_prover_matches_the_reference_on_the_shortest_traces() {
+        let bits = [4, 5, 6, 7, 8];
+        let masks = Masks { outside: Mask(vec![(28, 32)]), protected: Mask(vec![(0, 4), (16, 18)]) };
+        let output = OutputBlock { k_out: 4, expected: vec![0; 4], v: 2, c: 1 };
+        let stage = Twist1 { bits: &bits, masks: &masks, output: &output, terms: &[] };
+        let m0: Vec<(u64, u64)> = vec![(5, 0x0123_4567_89ab_cdef), (9, 7)];
+        let mut rng = TestRng(0x5407_7ace);
+        for (n, store) in [(1, None), (1, Some(0)), (1, Some(1)), (2, None)] {
+            let t = 1usize << n;
+            // Reads of M0's cells 5 and 9 and a cycle without an access (cell 0), and the store into cell 6.
+            let mut addr: Vec<u32> = (0..t).map(|u| [5, 0, 9, 9][u % 4]).collect();
+            let mut inc = vec![0u64; t];
+            if let Some(u) = store {
+                (addr[u], inc[u]) = (6, 0xfeed_f00d_0000_0001);
+            }
+            let trace = Trace1 { addr: &addr, inc: &inc, m0: &m0, terms: &[] };
+            let reads: Vec<Claim> = (0..2)
+                .map(|_| Claim { poly: crate::protocol::Poly::Virtual(crate::protocol::Segment::RamRv), point: rng.ks(WORD_VARS + n), value: rng.k() })
+                .collect();
+            let mut dense = jt::prover(b"RAM short");
+            let want = stage.prove_reference(&mut dense, &trace, &reads).unwrap();
+            for virt in [None, Some(1), Some(n)] {
+                for sparse_val in [None, Some(None), Some(Some(2)), Some(Some(64))] {
+                    let mut fast = jt::prover(b"RAM short");
+                    let got = prove_with(&stage, &mut fast, &trace, &reads, Choices { virt, sparse_val }).unwrap();
+                    let at = format!("n = {n}, store {store:?}, virtual rounds {virt:?}, sparse Val {sparse_val:?}");
                     assert!(fast.narg() == dense.narg(), "bytes differ: {at}");
                     assert_eq!(got, want, "claims differ: {at}");
                 }
