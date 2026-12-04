@@ -557,8 +557,9 @@ fn room_allocator() -> bool {
 }
 
 // SAFETY: every request goes to the system allocator unchanged, or to the prefaulted reserve ([`reserve`]), which
-// serves a block from address space it alone hands out (never twice) and frees only its own blocks; releasing pooled
-// tables first only frees memory the pool owns, and the counters are bookkeeping.
+// serves a block from address space it alone hands out (a range again only once its whole region has gone back to the
+// kernel) and frees only its own blocks; releasing pooled tables first only frees memory the pool owns, and the
+// counters are bookkeeping.
 unsafe impl std::alloc::GlobalAlloc for RoomAllocator {
     unsafe fn alloc(&self, layout: std::alloc::Layout) -> *mut u8 {
         headroom(&MARKS, &STORE, large(layout.size()));
@@ -581,7 +582,8 @@ unsafe impl std::alloc::GlobalAlloc for RoomAllocator {
         headroom(&MARKS, &STORE, large(layout.size()));
         reserve::note(Kind::AllocZeroed, layout.size(), 0, 0);
         reserve::traced(layout.size(), 0);
-        // The reserve's blocks are never reused: their pages read zero.
+        // A reserve block's pages read zero: a range is handed out again only once its whole region has gone back to
+        // the kernel.
         if let Some(p) = reserve::take(layout, true) {
             MARKS.count(0, large(layout.size()));
             return p;

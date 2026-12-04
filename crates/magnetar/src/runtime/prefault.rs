@@ -207,7 +207,7 @@ pub(crate) enum Populated {
 pub(crate) fn populate_write(from: usize, to: usize) -> Populated {
     // SAFETY: MADV_POPULATE_WRITE writes no byte: it only faults in, as a write would, the pages of [from, to) that are
     // not present (a fresh page reads zero either way) and leaves present ones as they are. A range that is not mapped
-    // writable fails with ENOMEM, EFAULT or EINVAL and changes nothing.
+    // writable fails with ENOMEM, EFAULT or EINVAL and changes no byte.
     if unsafe { libc::madvise(from as *mut libc::c_void, to - from, libc::MADV_POPULATE_WRITE) } == 0 {
         Populated::Done
     } else if std::io::Error::last_os_error().raw_os_error() == Some(libc::EINVAL) {
