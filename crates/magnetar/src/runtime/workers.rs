@@ -82,25 +82,32 @@ fn build(name: &'static str) -> rayon::ThreadPool {
     builder(name).build().expect("a rayon pool of the prover")
 }
 
-/// The worker count of the per-core pool ([`cores`]) and of the companion: `RAYON_NUM_THREADS` when it is a positive
-/// integer, else the physical cores in the process's affinity mask (Linux, read from sysfs; at most the logical CPUs
-/// that `available_parallelism` reports, so a cgroup's CPU quota still caps it), else the logical CPUs.
+/// The worker count of the per-core pool ([`cores`]) and of the companion: the count rayon takes for the prover's pool
+/// from the environment, when there is one (`RAYON_NUM_THREADS` when it is a positive integer; unless it is 0, the
+/// deprecated `RAYON_RS_NUM_CPUS` when that is), else the physical cores in the process's affinity mask (Linux, read
+/// from sysfs; at most the logical CPUs that `available_parallelism` reports, so a cgroup's CPU quota still caps it),
+/// else the logical CPUs.
 ///
 /// One worker per core for the memory-bound stages: with a worker on each SMT sibling, rayon's workers spend much of
 /// their time stealing from each other or parking instead of computing, and the siblings add no throughput to those
 /// stages. The compute-bound stages keep a worker per logical CPU, which they use. The lanes' pool's size does not
 /// follow this count ([`m_lane_threads`]).
 pub fn core_threads() -> usize {
-    let knob = std::env::var("RAYON_NUM_THREADS").ok();
+    let (knob, legacy) = (std::env::var("RAYON_NUM_THREADS").ok(), std::env::var("RAYON_RS_NUM_CPUS").ok());
     let cpus = std::thread::available_parallelism().map_or(1, |n| n.get());
-    pool_size(knob.as_deref(), affinity::physical_cores(), cpus)
+    pool_size(knob.as_deref(), legacy.as_deref(), affinity::physical_cores(), cpus)
 }
 
-fn pool_size(knob: Option<&str>, cores: Option<usize>, cpus: usize) -> usize {
-    match knob.and_then(|v| v.parse::<usize>().ok()) {
-        Some(n) if n > 0 => n,
-        _ => cores.map_or(cpus, |c| c.clamp(1, cpus)),
-    }
+/// [`core_threads`] of `RAYON_NUM_THREADS` (`knob`), `RAYON_RS_NUM_CPUS` (`legacy`), the physical cores and the logical
+/// CPUs, the environment read as rayon-core reads it for a pool of its default size.
+fn pool_size(knob: Option<&str>, legacy: Option<&str>, cores: Option<usize>, cpus: usize) -> usize {
+    let count = |v: Option<&str>| v.and_then(|v| v.parse::<usize>().ok());
+    let explicit = match count(knob) {
+        Some(0) => None,
+        Some(n) => Some(n),
+        None => count(legacy).filter(|&n| n > 0),
+    };
+    explicit.unwrap_or_else(|| cores.map_or(cpus, |c| c.clamp(1, cpus)))
 }
 
 /// The prover's pool, built on first use.
@@ -423,8 +430,8 @@ fn step_on_cores(step: Step, n: usize, amd: bool) -> bool {
     }
 }
 
-/// Whether this host's CPU is AMD's: CPUID leaf 0's vendor string is "AuthenticAMD" (a virtual machine reports its
-/// host's). False off x86-64.
+/// Whether this host's CPU is AMD's: CPUID leaf 0's vendor string is "AuthenticAMD", or Hygon's "HygonGenuine" (Zen
+/// cores; a virtual machine reports its host's). False off x86-64.
 pub fn amd_cores() -> bool {
     static AMD: OnceLock<bool> = OnceLock::new();
     *AMD.get_or_init(|| {
@@ -437,11 +444,17 @@ pub fn amd_cores() -> bool {
             vendor[..4].copy_from_slice(&id.ebx.to_le_bytes());
             vendor[4..8].copy_from_slice(&id.edx.to_le_bytes());
             vendor[8..].copy_from_slice(&id.ecx.to_le_bytes());
-            &vendor == b"AuthenticAMD"
+            zen_vendor(&vendor)
         }
         #[cfg(not(target_arch = "x86_64"))]
         false
     })
+}
+
+/// Whether a CPUID vendor string is one of Zen cores: AMD's or Hygon's.
+#[cfg_attr(not(target_arch = "x86_64"), allow(dead_code))]
+fn zen_vendor(vendor: &[u8; 12]) -> bool {
+    vendor == b"AuthenticAMD" || vendor == b"HygonGenuine"
 }
 
 thread_local! {
@@ -575,20 +588,34 @@ mod tests {
         }
     }
 
-    /// The pools' size: `RAYON_NUM_THREADS` when positive, else the physical cores capped at the logical CPUs, else
-    /// the logical CPUs.
+    /// The pools' size: `RAYON_NUM_THREADS` when positive, else (unless it is 0) `RAYON_RS_NUM_CPUS` when positive, as
+    /// rayon reads them for the prover's pool; else the physical cores capped at the logical CPUs, else the logical CPUs.
     #[test]
     fn pool_size_rule() {
-        assert_eq!(pool_size(None, Some(48), 96), 48);
-        assert_eq!(pool_size(None, Some(32), 64), 32);
-        assert_eq!(pool_size(None, Some(8), 8), 8);
-        assert_eq!(pool_size(None, Some(48), 16), 16, "a CPU quota below the cores caps the pool");
-        assert_eq!(pool_size(None, None, 96), 96);
-        assert_eq!(pool_size(Some("96"), Some(48), 96), 96);
-        assert_eq!(pool_size(Some("7"), None, 96), 7);
+        assert_eq!(pool_size(None, None, Some(48), 96), 48);
+        assert_eq!(pool_size(None, None, Some(32), 64), 32);
+        assert_eq!(pool_size(None, None, Some(8), 8), 8);
+        assert_eq!(pool_size(None, None, Some(48), 16), 16, "a CPU quota below the cores caps the pool");
+        assert_eq!(pool_size(None, None, None, 96), 96);
+        assert_eq!(pool_size(Some("96"), None, Some(48), 96), 96);
+        assert_eq!(pool_size(Some("7"), None, None, 96), 7);
         for unset in ["0", "x", "", " 4"] {
-            assert_eq!(pool_size(Some(unset), Some(48), 96), 48, "RAYON_NUM_THREADS={unset:?} is taken");
+            assert_eq!(pool_size(Some(unset), None, Some(48), 96), 48, "RAYON_NUM_THREADS={unset:?} is taken");
         }
+        // The deprecated variable, which rayon still reads when the other is unset or not a number (not when it is 0).
+        assert_eq!(pool_size(None, Some("12"), Some(48), 96), 12);
+        assert_eq!(pool_size(Some("x"), Some("12"), Some(48), 96), 12);
+        assert_eq!(pool_size(Some("7"), Some("12"), Some(48), 96), 7);
+        assert_eq!(pool_size(Some("0"), Some("12"), Some(48), 96), 48);
+        assert_eq!(pool_size(None, Some("0"), Some(48), 96), 48);
+    }
+
+    /// AMD's and Hygon's vendor strings are Zen cores; Intel's is not.
+    #[test]
+    fn zen_vendors() {
+        assert!(zen_vendor(b"AuthenticAMD"));
+        assert!(zen_vendor(b"HygonGenuine"));
+        assert!(!zen_vendor(b"GenuineIntel"));
     }
 
     /// The per-core pool and the companion have [`core_threads`] workers; the per-core pool is the prover's pool when
