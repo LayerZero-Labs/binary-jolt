@@ -97,6 +97,7 @@ R6 requires; the report accounts for it where stated.
   offset-bit openings at the same cycle point. Both leaf equations are checked independently
   (J13.3 and Section~\ref{sec:kind1}).
 \item \emph{Register selectors in bytecode Shout.} The two read selectors and both write-selector openings enter Shout at their original cycle points. Full mode evaluates them from public rows. Committed mode authenticates the three distinct row selectors with a product tree over program rows and opens 21 register bits in the program slot (J9.4). DL-C retains five Spartan inputs.
+\item \emph{Apple Silicon M-lane scheduling.} When no worker count is specified, the prover and verifier raise the existing M-lane budget up to eight workers, subject to half the available CPUs. This lets the parallel BitZ nonce search finish before the join on the 16-core benchmark. Each worker searches assigned blocks and the prover still returns the least valid nonce, so the worker budget does not change the proof bytes.
 \item \emph{Public zero trap state.} The latch and four cause bits and their successors are fixed
   to zero throughout the trace. The CPU still checks the updates, and Shout binds the public exit
   kind. Lemma~\ref{lem:k1a-halt} proves that assigning zero to the former trap columns maps every
