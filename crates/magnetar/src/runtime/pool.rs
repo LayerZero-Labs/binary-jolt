@@ -636,7 +636,7 @@ fn advise_huge(p: *mut u8, size: usize) {
 
 /// The system page size, read once.
 #[cfg(target_os = "linux")]
-fn page_size() -> usize {
+pub(crate) fn page_size() -> usize {
     static PAGE: AtomicUsize = AtomicUsize::new(0);
     match PAGE.load(Ordering::Relaxed) {
         0 => {

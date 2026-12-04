@@ -235,19 +235,19 @@ impl RowJ {
         })
     }
 
-    /// The Jolt W vector at w_pc (J9.1's order, each field low bit first), zero-padded to 256 bits.
+    /// The Jolt W vector at w_pc (J9.1's order, each field low bit first), zero-padded to 256 bits. A field's bits
+    /// past its width are left out.
     pub fn w_bits(&self, w_pc: u32) -> [u64; 4] {
         debug_assert!(self.fits(w_pc), "a W field exceeds its width");
         let mut out = [0u64; 4];
         let mut off = 0u32;
         for &(f, _, w) in W_FIELDS_J.iter() {
-            let (v, w) = (self.get(f), field_width(w, w_pc));
-            let limb = (off / 64) as usize;
-            let shift = off % 64;
-            let value = if w == 64 { v } else { v & ((1 << w) - 1) };
-            out[limb] |= value << shift;
-            if w + shift > 64 {
-                out[limb + 1] |= value >> (64 - shift);
+            let w = field_width(w, w_pc);
+            let v = if w >= 64 { self.get(f) } else { self.get(f) & ((1u64 << w) - 1) };
+            let (i, s) = ((off / 64) as usize, off % 64);
+            out[i] |= v << s;
+            if s != 0 && s + w > 64 {
+                out[i + 1] |= v >> (64 - s);
             }
             off += w;
         }
@@ -256,18 +256,25 @@ impl RowJ {
     }
 }
 
+/// Bits [lo, lo + width) of a 256-bit vector, width <= 128 (bits past 256 read zero).
+fn slice_bits(v: &[u64; 4], lo: u32, width: u32) -> u128 {
+    let word = |i: u32| v.get(i as usize).map_or(0, |&x| x as u128);
+    let (i, s) = (lo / 64, lo % 64);
+    let bits = if s == 0 { word(i) | word(i + 1) << 64 } else { word(i) >> s | word(i + 1) << (64 - s) | word(i + 2) << (128 - s) };
+    if width >= 128 {
+        bits
+    } else {
+        bits & ((1u128 << width) - 1)
+    }
+}
+
 /// The column group `g` of a row at w_pc, column f at bit f (J9.1, J9.3): rom0 = W bits 0..128; rom1 = W bits
 /// 128..W − 16 (2·w_pc − 2 columns) zero-padded to 64; rom3 = `mop`; q_kind (8), q_ld (8), q_st (4).
 pub fn group_bits(row: &RowJ, g: crate::zkvm::prover::types::ProgGroup, w_pc: u32) -> u128 {
     use crate::zkvm::prover::types::ProgGroup::*;
-
-    let width = w_width(w_pc);
     match g {
-        Rom0 => {
-            let [lo, hi, _, _] = row.w_bits(w_pc);
-            u128::from(lo) | (u128::from(hi) << 64)
-        }
-        Rom1 => u128::from(row.w_bits(w_pc)[2]) & ((1 << (width - MOP_BITS - ROM0_BITS)) - 1),
+        Rom0 => slice_bits(&row.w_bits(w_pc), 0, ROM0_BITS),
+        Rom1 => slice_bits(&row.w_bits(w_pc), ROM0_BITS, w_width(w_pc) - MOP_BITS - ROM0_BITS),
         Rom3 => row.mop as u128,
         QKind => row.q_kind as u128,
         QLd => row.q_ld as u128,
@@ -291,5 +298,219 @@ pub const fn group_columns(g: crate::zkvm::prover::types::ProgGroup) -> u32 {
         QSt => 4,
         WriteAddress => 8,
         Read1Selector | Read2Selector | WriteSelector => 128,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::zkvm::prover::types::ProgGroup;
+    use crate::zkvm::prover::{W_F_MAX, W_F_MIN};
+
+    /// The W vector a bit at a time, as it was built before the word-level build: each set bit k of a field at W bit
+    /// off + k.
+    fn w_bits_by_bit(r: &RowJ, w_pc: u32) -> [u64; 4] {
+        let mut out = [0u64; 4];
+        let mut off = 0u32;
+        for &(f, _, w) in W_FIELDS_J.iter() {
+            let (v, w) = (r.get(f), field_width(w, w_pc));
+            for k in 0..w {
+                if (v >> k) & 1 == 1 {
+                    let i = off + k;
+                    out[(i / 64) as usize] |= 1 << (i % 64);
+                }
+            }
+            off += w;
+        }
+        out
+    }
+
+    /// Bits [lo, lo + width) of a 256-bit vector a bit at a time, as before.
+    fn slice_by_bit(v: &[u64; 4], lo: u32, width: u32) -> u128 {
+        let mut out = 0u128;
+        for k in 0..width {
+            let i = lo + k;
+            if i < 256 && (v[(i / 64) as usize] >> (i % 64)) & 1 == 1 {
+                out |= 1u128 << k;
+            }
+        }
+        out
+    }
+
+    /// The bit-at-a-time construction of a column group from a row at w_pc, as before the word-level build.
+    type GroupByBit = fn(&RowJ, u32) -> u128;
+
+    /// Every column group with its bit-at-a-time construction: the one list the test checks, which a new group
+    /// extends with one entry.
+    const GROUPS: [(ProgGroup, GroupByBit); 6] = [
+        (ProgGroup::Rom0, |r, w_pc| {
+            slice_by_bit(&w_bits_by_bit(r, w_pc), 0, ROM0_BITS)
+        }),
+        (ProgGroup::Rom1, |r, w_pc| {
+            slice_by_bit(
+                &w_bits_by_bit(r, w_pc),
+                ROM0_BITS,
+                w_width(w_pc) - MOP_BITS - ROM0_BITS,
+            )
+        }),
+        (ProgGroup::Rom3, |r, _| r.mop as u128),
+        (ProgGroup::QKind, |r, _| r.q_kind as u128),
+        (ProgGroup::QLd, |r, _| r.q_ld as u128),
+        (ProgGroup::QSt, |r, _| r.q_st as u128),
+    ];
+
+    /// The [`kflag`] bit of a single-bit W field.
+    fn flag(f: WFieldJ) -> Option<u32> {
+        use WFieldJ::*;
+        Some(match f {
+            Live => kflag::LIVE,
+            Strap => kflag::STRAP,
+            Ebreak => kflag::EBREAK,
+            Last => kflag::LAST,
+            UseImm => kflag::USE_IMM,
+            Sub => kflag::SUB,
+            Sgn => kflag::SGN,
+            Jump => kflag::JUMP,
+            Jalr => kflag::JALR,
+            BrEq => kflag::BR_EQ,
+            BrLt => kflag::BR_LT,
+            BrInv => kflag::BR_INV,
+            Mem => kflag::MEM,
+            Store => kflag::STORE,
+            Ld => kflag::LD,
+            M1 => kflag::M1,
+            M2 => kflag::M2,
+            M3 => kflag::M3,
+            Xr => kflag::XR,
+            Odd => kflag::ODD,
+            HaltOk => kflag::HALT_OK,
+            _ => return None,
+        })
+    }
+
+    /// Sets field `f` of `r` to `v`, truncated to the field's storage type.
+    fn set(r: &mut RowJ, f: WFieldJ, v: u64) {
+        use WFieldJ::*;
+        if let Some(bit) = flag(f) {
+            r.flags = if v & 1 == 1 {
+                r.flags | bit
+            } else {
+                r.flags & !bit
+            };
+            return;
+        }
+        match f {
+            Scause => r.scause = v as u8,
+            Ra1 => r.ra1 = v as u8,
+            Ra2 => r.ra2 = v as u8,
+            Wd => r.wd = v as u8,
+            Mode => r.mode = v as u16,
+            Imm => r.imm = v,
+            Pc4 => r.pc4 = v as u32,
+            Target => r.target = v as u32,
+            Mop => r.mop = v as u16,
+            _ => unreachable!("every other field is a flag"),
+        }
+    }
+
+    /// The bits a field's storage holds.
+    fn storage_bits(f: WFieldJ) -> u32 {
+        use WFieldJ::*;
+        match f {
+            Scause | Ra1 | Ra2 | Wd => 8,
+            Mode | Mop => 16,
+            Pc4 | Target => 32,
+            Imm => 64,
+            _ => 1,
+        }
+    }
+
+    fn mask(w: u32) -> u64 {
+        if w >= 64 {
+            u64::MAX
+        } else {
+            (1 << w) - 1
+        }
+    }
+
+    /// The word-level W vector and column groups against the bit-at-a-time ones, at every w_pc a table can have
+    /// (w_f in [W_F_MIN, W_F_MAX], which the verifier checks on the key and the table header): every single W bit set
+    /// alone (every field at every offset and word boundary), every field at its largest value, rows of random values
+    /// that fit, and the selectors. Without debug assertions, also rows whose fields exceed their widths: both builds
+    /// leave the excess out.
+    #[test]
+    fn word_level_bits_are_the_bit_at_a_time_bits() {
+        let mut s = 0x2545_f491_4f6c_dd1du64;
+        let mut next = move || {
+            s = s.wrapping_add(0x9e37_79b9_7f4a_7c15);
+            let z = (s ^ (s >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            let z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+            z ^ (z >> 31)
+        };
+        let same = |r: &RowJ, w_pc: u32, what: &str| {
+            assert_eq!(
+                r.w_bits(w_pc),
+                w_bits_by_bit(r, w_pc),
+                "W vector, w_pc {w_pc}, {what}: {r:?}"
+            );
+            for (g, by_bit) in GROUPS {
+                assert_eq!(
+                    group_bits(r, g, w_pc),
+                    by_bit(r, w_pc),
+                    "{g:?}, w_pc {w_pc}, {what}: {r:?}"
+                );
+            }
+        };
+        for w_pc in W_F_MIN + 1..=W_F_MAX + 1 {
+            assert!(w_width(w_pc) <= 256);
+            same(&RowJ::default(), w_pc, "zero row");
+            let mut full = RowJ {
+                q_kind: u8::MAX,
+                q_ld: u8::MAX,
+                q_st: u8::MAX,
+                ..RowJ::default()
+            };
+            for &(f, _, w) in W_FIELDS_J.iter() {
+                let w = field_width(w, w_pc).min(storage_bits(f));
+                for k in 0..w {
+                    let mut r = RowJ::default();
+                    set(&mut r, f, 1u64 << k);
+                    assert_eq!(
+                        r.w_bits(w_pc).iter().map(|x| x.count_ones()).sum::<u32>(),
+                        1,
+                        "{f:?} bit {k}"
+                    );
+                    let i = w_offset(f, w_pc) + k;
+                    assert_eq!(
+                        r.w_bits(w_pc)[(i / 64) as usize],
+                        1u64 << (i % 64),
+                        "{f:?} bit {k} at W bit {i}"
+                    );
+                    same(&r, w_pc, "one bit");
+                }
+                set(&mut full, f, mask(w));
+            }
+            same(&full, w_pc, "every field at its largest value");
+            for _ in 0..256 {
+                let mut r = RowJ {
+                    q_kind: next() as u8,
+                    q_ld: next() as u8,
+                    q_st: next() as u8,
+                    ..RowJ::default()
+                };
+                for &(f, _, w) in W_FIELDS_J.iter() {
+                    set(&mut r, f, next() & mask(field_width(w, w_pc)));
+                }
+                assert!(r.fits(w_pc));
+                same(&r, w_pc, "random row");
+                if !cfg!(debug_assertions) {
+                    let mut wide = r;
+                    for &(f, _, _) in W_FIELDS_J.iter() {
+                        set(&mut wide, f, next());
+                    }
+                    same(&wide, w_pc, "fields past their widths");
+                }
+            }
+        }
     }
 }
