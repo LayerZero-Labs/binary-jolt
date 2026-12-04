@@ -55,6 +55,11 @@
     when it returns, so it is no longer held beside the tree's upper layers. With tests of the multi-row opening on
     streamed prover data and of the rows an encode into a poisoned codeword buffer hands its sink; the same bytes
     (prover memory, 2026-12-04).
+  - `p3-sumcheck`, test-only: a lib test of `jagged/ingest.rs` writes `ColumnSource::Bits::<F> { .. }` where upstream
+    writes `ColumnSource::<F>::Bits { .. }`, which rustc 1.95 rejects for an enum with a lifetime parameter (E0107,
+    E0109), so the crate's lib tests did not build. It changes no library code. It sits here rather than in
+    `local.diff`, whose bytes the protocol identity binds, as a change to no transcript, proof or verifier computation
+    (2026-12-04).
 - **Regenerate:** clone Plonky3 at the commit, `git apply local.diff local-prover.diff`, then
   `python3 -I vendor.py <checkout> third-party/plonky3-0d803737` (the notice lines on the changed source files,
   listed in `MODIFICATIONS.md`, are added by hand).

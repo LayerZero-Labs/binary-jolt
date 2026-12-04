@@ -1599,6 +1599,21 @@ diff --git a/merkle-tree/src/mmcs/batch.rs b/merkle-tree/src/mmcs/batch.rs
      /// Commit a random matrix whose producer hands over the given `(first_row, rows)` ranges.
      fn hand_over(ranges: &[(usize, usize)]) {
          let perm = Perm::new_from_rng_128(&mut SmallRng::seed_from_u64(9));
+diff --git a/sumcheck/src/jagged/ingest.rs b/sumcheck/src/jagged/ingest.rs
+--- a/sumcheck/src/jagged/ingest.rs
++++ b/sumcheck/src/jagged/ingest.rs
+@@ -525,8 +525,10 @@
+         ];
+ 
+         assert_eq!(ColumnSource::Dense(&dense).pass(), ConversionPass::Copied);
++        // BINARY-JOLT FORK (test-only; `local-prover.diff`): the type argument goes on the variant, as rustc 1.95
++        // requires in a struct expression of an enum with a lifetime parameter (E0107, E0109); the same value.
+         assert_eq!(
+-            ColumnSource::<F>::Bits {
++            ColumnSource::Bits::<F> {
+                 words: &bits,
+                 height: 1
+             }
 diff --git a/sumcheck/src/ring_switch/bits/claims.rs b/sumcheck/src/ring_switch/bits/claims.rs
 --- a/sumcheck/src/ring_switch/bits/claims.rs
 +++ b/sumcheck/src/ring_switch/bits/claims.rs

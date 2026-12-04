@@ -1,3 +1,4 @@
+// Modified by LayerZero Labs in 2026 (from Plonky3); see third-party/plonky3-0d803737/MODIFICATIONS.md.
 //! Reading a live trace into the vector a jagged commitment binds.
 //!
 //! A producer declares the shape its cells arrive in, and that declaration decides every pass.
@@ -525,8 +526,10 @@ mod tests {
         ];
 
         assert_eq!(ColumnSource::Dense(&dense).pass(), ConversionPass::Copied);
+        // BINARY-JOLT FORK (test-only; `local-prover.diff`): the type argument goes on the variant, as rustc 1.95
+        // requires in a struct expression of an enum with a lifetime parameter (E0107, E0109); the same value.
         assert_eq!(
-            ColumnSource::<F>::Bits {
+            ColumnSource::Bits::<F> {
                 words: &bits,
                 height: 1
             }
