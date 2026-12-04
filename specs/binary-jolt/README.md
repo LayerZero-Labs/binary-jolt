@@ -744,7 +744,7 @@ Under the hash backends (binary WHIR, flock) the same claim is opened by the bac
 Transcript: jolt-transcript Keccak full-prefix Fiat–Shamir. The PCS opening uses the same transcript.
 
 **Absorbed in order:**
-1. the domain separator `magnetar/rv64imac/1` (under the Jolt-compatible parameter set, Jolt: `magnetar/jolt/1`, J13 of [Jolt compatibility](jolt.md));
+1. the domain separator `magnetar/rv64imac/1` (under the Jolt-compatible parameter set, Jolt: `magnetar/jolt/3`, J13 of [Jolt compatibility](jolt.md));
 2. the parameter set identity (32-byte digest, with the spec version `magnetar/rv64imac` and the A mode, [RV64IMAC](rv64imac.md) C8);
 3. the program image digest;
 4. the public initial memory digest;

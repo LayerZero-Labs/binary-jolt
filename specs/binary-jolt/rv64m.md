@@ -661,7 +661,7 @@ logical length 2^(n_G), and the backend's own parameters for N (under Akita: C(N
 field profile, `binary-claim`, and the pinned catalog row and root grinding plan for N). The verifier computes all of
 it from its own trusted (n, L, ℓ) and from P, which it derives from the ROM it builds (never from the proof).
 
-**Domain separator.** R 8 item 1's: `magnetar/rv64imac/1` in the RV64IMAC protocol (rv64imac.md C8), `magnetar/jolt/1`
+**Domain separator.** R 8 item 1's: `magnetar/rv64imac/1` in the RV64IMAC protocol (rv64imac.md C8), `magnetar/jolt/3`
 under the Jolt-compatible parameter set ([jolt.md](jolt.md)).
 
 **Proof size (informative).** The M stages add, in K elements: M-Spartan 3ℓ + 65 round coefficients and values plus
