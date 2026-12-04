@@ -64,13 +64,21 @@ fn proofs_that_end_before_mosaic_keep_the_reserve_bounded() {
     assert!(rss_now <= rss + (512 << 20), "the resident set grew from {} to {} MiB", rss >> 20, rss_now >> 20);
 
     // A proof refused at its start (an A mode the key does not admit) gives the pages ahead back before it returns.
+    // The key first, from parts of its own dropped before the next trace, so that its blocks do not take the pages that
+    // trace leaves ahead. Its parts hold their own guard to the end: only the proof's guard can give those pages back.
     let scratch = tempfile::tempdir().expect("a scratch directory");
     let env = KeyEnv { scratch: scratch.path() };
+    let pk = {
+        let keyed = parts();
+        let params = DefaultHash::params(&keyed.slots.pcs).unwrap();
+        DefaultHash::prover_key(&params, &env).unwrap()
+    };
     let mut parts = parts();
-    let params = DefaultHash::params(&parts.slots.pcs).unwrap();
-    let pk = DefaultHash::prover_key(&params, &env).unwrap();
     parts.params.a_mode += 1;
     let g = parts.take_g();
+    let before = pool::reserve_served();
+    eprintln!("reserve: {before:?} before the refused proof");
+    assert!(before.ahead > 0, "no page ahead before the refused proof, so its guard goes untested: {before:?}");
     let refused = e2e::prove::<DefaultHash>(&pk, &parts.public(), &parts.witness(), g, Vec::new());
     assert!(refused.is_err(), "a proof of an unadmitted A mode");
     assert_eq!(pool::reserve_served().ahead, 0, "pages faulted in ahead stayed after a refused proof");

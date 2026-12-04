@@ -64,6 +64,10 @@
 //! - A zeroed block keeps the pages faulted in ahead in its first half for its whole life (above): a large zeroed
 //!   vector its owner writes sparsely holds pages that it would never have touched, at most the bytes held ahead when
 //!   it was taken.
+//! - An arm that retires or reuses a region gives its pages back with `MADV_DONTNEED` over the region's whole range
+//!   not handed out (a reuse: all of it), on the tracing thread. Its cost grows with the page tables the proofs before
+//!   left there (tens of milliseconds over 100 GiB of 4 KiB pages); a mark of the highest offset ever handed out
+//!   would bound it to the range used.
 //!
 //! Knobs, read once: `MAGNETAR_PREFAULT_RESERVE=0` (or `off`) turns the reserve off, and so does `MAGNETAR_PREFAULT=0`,
 //! which turns off the trace's page helpers ([`super::prefault::enabled`]); `MAGNETAR_PREFAULT_RESERVE_AHEAD` (the
@@ -363,8 +367,16 @@ pub(crate) fn arm() -> Option<Armed> {
 /// meanwhile.
 fn arm_owned(c: &Config) -> Option<Armed> {
     if memory_locked() {
-        // The current region stops serving too: its blocks' pages would not go back when freed.
-        CURRENT.store(0, Release);
+        // The current region stops serving too (its blocks' pages would not go back when freed), retired: its pages
+        // faulted in ahead go back, and a later arm reuses it once its blocks are freed. With helpers that do not
+        // return in time it only stops serving.
+        if halt(HALT_NS) {
+            if let Some(i) = CURRENT.swap(0, AcqRel).checked_sub(1) {
+                retire(i);
+            }
+        } else {
+            CURRENT.store(0, Release);
+        }
         return None;
     }
     // The helpers of the arm before (its trace has ended and stopped them) return within a slice; none runs while this
@@ -1262,6 +1274,8 @@ mod tests {
     }
 
     /// Locked memory turns the reserve off: no trace arms it and the current region stops serving, until it is unlocked.
+    /// The region is retired, not stranded: its pages faulted in ahead go back, and the next arm after the unlock reuses
+    /// a region instead of mapping one.
     #[cfg(target_os = "linux")]
     #[test]
     fn locked_memory_turns_the_reserve_off() {
@@ -1275,6 +1289,16 @@ mod tests {
         let slot = {
             let armed = arm_retried();
             let slot = armed.0;
+            // The trace's large bytes, so that the helpers fault pages in ahead of the front (none on a kernel
+            // without MADV_POPULATE_WRITE: the test then checks less).
+            traced(32 << 20, 0);
+            let r = &REGION[slot];
+            let start = now_ns();
+            while r.populated.load(Acquire).min(r.len.load(Relaxed)) <= r.bump.load(Acquire) + (4 << 20)
+                && now_ns() - start < 10_000_000_000
+            {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
             trace_done(armed);
             slot
         };
@@ -1296,11 +1320,16 @@ mod tests {
         }
         let layout = Layout::from_size_align(3 << 20, 64).unwrap();
         assert!(take(layout, false).is_none(), "the region serves under locked memory");
+        // Read as an owner: the arm that stopped the region has finished with it, and none arms while memory is locked.
+        let (mut bump, mut populated) = (0, 0);
+        owned(|| (bump, populated) = (REGION[slot].bump.load(Acquire), REGION[slot].populated.load(Acquire)));
+        assert!(populated <= bump, "pages ahead stayed in a region that stopped serving: {populated} > {bump}");
         // SAFETY: the page locked above.
         unsafe { libc::munlock(start as *const libc::c_void, page) };
         drop(block);
-        owned(|| CURRENT.store(slot + 1, Release));
+        let mapped = MAPPED.load(Acquire);
         trace_done(arm_retried());
+        assert_eq!(MAPPED.load(Acquire), mapped, "the arm after the unlock mapped a region instead of reusing one");
     }
 
     /// `f` while this test owns the reserve, as an arm does: no arm or release runs meanwhile.
