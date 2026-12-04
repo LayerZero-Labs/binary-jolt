@@ -190,8 +190,8 @@ jobs:
   # the tests build in upstream's workspace at the vendored commit, with every file vendor.py copies (each crate's src/,
   # build.rs and README.md, which several crates' docs include) taken from the vendored tree; the manifests stay
   # upstream's, and vendored-roundtrip checks that the vendored ones are vendor.py's rewrite of them. The resolution
-  # starts from magnetar's lockfile, and a check then requires every dependency magnetar also has to resolve to
-  # magnetar's version and source; the tests run on that lockfile, --locked.
+  # starts from magnetar's lockfile, and a check then requires the vendored crates' dependency graph in magnetar's
+  # lockfile to be part of the tests' lockfile; the tests run on that lockfile, --locked.
   vendored-tests:
     name: Vendored Plonky3 tests
     runs-on: ubuntu-latest
@@ -228,38 +228,16 @@ jobs:
           workspaces: plonky3-upstream -> target
           shared-key: vendored-tests-${{ steps.cpu.outputs.fp }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      # A package of a semver-compatible line magnetar's lockfile has must resolve to one of magnetar's entries for that
-      # line (the same version and source): cargo may move a seeded package when a test-only dependency needs a newer
-      # one. Packages of other lines are the tests' own.
-      - name: Lockfile (every dependency magnetar also has at magnetar's version)
+      # Cargo may move a seeded package when a test-only dependency needs another version. The vendored crates' graph
+      # in magnetar's lockfile (the crates and every package reachable from them through its dependency lists) must be
+      # in the tests' lockfile: each package with the same version and source, each of its dependencies the same
+      # package. The tests' lockfile may add packages and dependencies, for the crates' dev-dependencies and features.
+      - name: Lockfile (the vendored crates' dependency graph in magnetar's lockfile)
         working-directory: plonky3-upstream
         run: |
           cargo fetch
-          python3 -I - Cargo.lock ../crates/magnetar/Cargo.lock <<'EOF'
-          import sys, tomllib
-
-
-          def line(version):
-              major, minor, patch = (int(x) for x in version.split("+")[0].split("-")[0].split(".")[:3])
-              return (major,) if major else (0, minor) if minor else (0, 0, patch)
-
-
-          resolved, magnetar = (tomllib.load(open(path, "rb"))["package"] for path in sys.argv[1:])
-          ours = {}
-          for p in magnetar:
-              ours.setdefault((p["name"], line(p["version"])), set()).add((p["version"], p.get("source", "path")))
-          shared = drift = 0
-          for p in resolved:
-              entries = ours.get((p["name"], line(p["version"])))
-              if entries is None:
-                  continue
-              shared += 1
-              if (p["version"], p.get("source", "path")) not in entries:
-                  drift += 1
-                  print(f'::error::{p["name"]} {p["version"]} ({p.get("source", "path")}); magnetar has {sorted(entries)}')
-          print(f"{shared} of {len(resolved)} packages are on semver lines magnetar's lockfile has; {drift} differ from it")
-          sys.exit(1 if drift else 0)
-          EOF
+          python3 -I ../.github/scripts/vendored_lockfile.py Cargo.lock ../crates/magnetar/Cargo.lock \
+            ../third-party/plonky3-0d803737
       # The p3 crates in magnetar's dependency tree (`cargo tree -e normal` in crates/magnetar), and the features magnetar
       # turns on in them; the other five vendored crates are only optional dependencies of these. The vendored sources'
       # own tests: unit tests and doc tests. The GFNI kernels (the ring switch's wide.rs) compile only for x86-64 with
