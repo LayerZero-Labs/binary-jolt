@@ -55,6 +55,16 @@
 //! and gives back its pages not handed out; it is reused once its last block is freed. The address space thus stays
 //! bounded however many traces a process runs, and the reserve keeps serving after any number of them.
 //!
+//! Known limits, all of performance only:
+//! - The trace's measure ([`TRACING`], [`TRACE_BYTES`]) is the process's: while the owner traces, the large blocks of
+//!   every other proof in the process raise its ahead limit too (up to half the memory left), and once the owner's
+//!   trace has ended, any proof's frontend end gives the pages ahead back, also while the owner's own frontend runs.
+//! - Slices and regions are 2 MiB: the transparent huge page of x86-64 (4 KiB pages). With 16 KiB or 64 KiB pages
+//!   (AArch64) the huge page is 32 MiB or 512 MiB, and a slice is several page faults instead of one; still correct.
+//! - A zeroed block keeps the pages faulted in ahead in its first half for its whole life (above): a large zeroed
+//!   vector its owner writes sparsely holds pages that it would never have touched, at most the bytes held ahead when
+//!   it was taken.
+//!
 //! Knobs, read once: `MAGNETAR_PREFAULT_RESERVE=0` (or `off`) turns the reserve off, and so does `MAGNETAR_PREFAULT=0`,
 //! which turns off the trace's page helpers ([`super::prefault::enabled`]); `MAGNETAR_PREFAULT_RESERVE_AHEAD` (the
 //! multiple, default [`AHEAD`]; 0 serves the blocks but faults in none), `MAGNETAR_PREFAULT_RESERVE_THREADS` (helpers,
