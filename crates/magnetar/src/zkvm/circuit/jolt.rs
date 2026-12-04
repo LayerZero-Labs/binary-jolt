@@ -853,10 +853,7 @@ pub fn claim_lists(l: usize, w_pc: usize) -> BTreeMap<String, ClaimList> {
     ];
     dl_a.extend((0..l).map(|i| (format!("Trees A ramaddr leaf bit {i} (stage 11)"), "trees_a")));
     out.insert("dl_a".to_string(), dl_a);
-    let mut dl_c: ClaimList = ["mode_guard", "ra1", "ra2", "wa", "static_cause"].iter().map(|b| (format!("Spartan {b} Z_b"), "spartan")).collect();
-    for a in ["ra1", "ra2", "wa"] {
-        dl_c.extend((0..REG_BITS).map(|i| (format!("Trees B {a} leaf bit {i}"), "trees_b")));
-    }
+    let dl_c: ClaimList = ["mode_guard", "ra1", "ra2", "wa", "static_cause"].iter().map(|b| (format!("Spartan {b} Z_b"), "spartan")).collect();
     out.insert("dl_c".to_string(), dl_c);
     out.insert(
         "trusted_advice_slot".to_string(),
@@ -864,9 +861,18 @@ pub fn claim_lists(l: usize, w_pc: usize) -> BTreeMap<String, ClaimList> {
     );
     for (tag, p) in [("P0", false), ("Pfull", true)] {
         let sh = shout_list(p);
-        out.insert(format!("shout_{tag}"), sh.iter().map(|(c, by, _)| (c.to_string(), *by)).collect());
+        let mut inputs: ClaimList = sh.iter().map(|(c, by, _)| (c.to_string(), *by)).collect();
+        let control = inputs.split_off(inputs.len() - 2);
+        for (port, point) in [("ra1", "read/write"), ("ra2", "read/write"), ("wa", "read/write"), ("wa", "value")] {
+            inputs.push((format!("register Twist {port} selector at {point}"), "register"));
+        }
+        inputs.extend(control);
+        out.insert(format!("shout_{tag}"), inputs);
         let mut slot: ClaimList = vec![("Prog.img(rho1_o || r_k[0:M]) (stage 10)".into(), "ram"), ("Prog.img(rho2_o || r_k[0:M]) (stage 10)".into(), "ram")];
         slot.extend(sh.iter().enumerate().map(|(i, (c, _, g))| (format!("Prog.{g}(eta_{k} || r_k) = V_{k}: {c} (stage 17)", k = i + 1), "shout")));
+        for port in ["ra1", "ra2", "wa"] {
+            slot.extend((0..REG_BITS).map(|i| (format!("Shout program {port} bit {i}"), "shout")));
+        }
         out.insert(format!("program_slot_{tag}"), slot);
     }
     out

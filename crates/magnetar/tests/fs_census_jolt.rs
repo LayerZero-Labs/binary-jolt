@@ -740,7 +740,7 @@ fn producer_stage(entry: &str) -> u32 {
         let digits: String = entry[at + 7..].chars().take_while(char::is_ascii_digit).collect();
         return digits.parse().unwrap_or_else(|_| panic!("{entry}"));
     }
-    let names: [(&str, u32); 17] = [
+    let names: [(&str, u32); 16] = [
         ("Spartan", 3),
         ("Next", 4),
         ("boundary", 4),
@@ -755,7 +755,6 @@ fn producer_stage(entry: &str) -> u32 {
         ("DL-B", 13),
         ("M Router", 13),
         ("register Twist", 14),
-        ("Trees B", 15),
         ("DL-C", 16),
         ("Shout", 17),
     ];
@@ -775,7 +774,6 @@ fn stage_tag(stage: u32) -> &'static str {
         12 => tag::DL_A,
         13 => tag::DL_B,
         14 => tag::REGISTER,
-        15 => tag::TREES_B,
         16 => tag::DL_C,
         17 => tag::SHOUT,
         s => panic!("stage {s} produces no pool claim"),
@@ -807,7 +805,7 @@ const LISTS: [&str; 9] = [
 
 /// J13.3's ordered claim lists ("claim_lists", normative by J4.4): every list in production order along the pool tags,
 /// and J13.3's counts on the shape's own L and w_f: Mosaic's CPU part 26 + L + w_f + 2[U] (w_hi > 0), DL-A 1 + L,
-/// DL-C the registry's 26, Shout 11 without M operations and 12 with, the program slot two image claims and Shout's
+/// DL-C five, Shout 15 without M operations and 16 with, the program slot two image claims, 21 register bits and the decoded field
 /// V_i, the trusted-advice slot 2.
 #[test]
 fn claim_lists_are_in_production_order_with_j13_3s_counts() {
@@ -826,8 +824,8 @@ fn claim_lists_are_in_production_order_with_j13_3s_counts() {
         assert_eq!(count("mosaic_cpu_with_U"), 26 + l_ram + w_f + 2, "{name}");
         assert_eq!(count("dl_a"), 1 + l_ram, "{name}");
         assert_eq!(count("dl_c") as u64, d.ledger["a_registry"]["dl_c_claims"].as_u64().unwrap(), "{name}");
-        assert_eq!((count("shout_P0"), count("shout_Pfull")), (11, 12), "{name}");
-        assert_eq!((count("program_slot_P0"), count("program_slot_Pfull")), (2 + 11, 2 + 12), "{name}");
+        assert_eq!((count("shout_P0"), count("shout_Pfull")), (15, 16), "{name}");
+        assert_eq!((count("program_slot_P0"), count("program_slot_Pfull")), (2 + 11 + 21, 2 + 12 + 21), "{name}");
         assert_eq!(count("trusted_advice_slot"), 2, "{name}");
     }
 }
@@ -881,8 +879,8 @@ fn a_swap_of_two_producers_breaks_production_order() {
 
 /// The census sites batch exactly the claims J13.3 counts: Mosaic's α (its CPU part 26 + L + w_f + 2[U] with w_hi > 0,
 /// 23 + L + w_f + 2[U] without, plus the RV64IMAC protocol's M claims of P's class ([`m_claims`]: 15 + n for the full
-/// set), n more with a pair table), DL-A's γ (1 + L), DL-C's γ (the registry's 26), Shout's γ (11, or 12 with M
-/// operations), the program slot's α (2 + Shout's, in committed mode only) and the trusted-advice slot's (2, with
+/// set), n more with a pair table), DL-A's γ (1 + L), DL-C's γ (five), Shout's γ (15, or 16 with M
+/// operations), the program slot's α (34 or 35, in committed mode only) and the trusted-advice slot's (2, with
 /// trusted advice only); at the shapes with "claim_lists" these are also the lists' lengths.
 #[test]
 fn the_census_sites_batch_the_listed_claims() {
@@ -896,7 +894,7 @@ fn the_census_sites_batch_the_listed_claims() {
         let w_hi = if w_pc <= 16 { 0 } else { (w_pc - 16).next_power_of_two() };
         let u = c.u_log_bits.is_some();
         let mosaic_cpu = if w_hi > 0 { 26 } else { 23 } + l_ram + w_f + 2 * u as usize;
-        let shout = if full { 12 } else { 11 };
+        let shout = if full { 16 } else { 15 };
         let at = |stage: &str, role: &str| c.site(stage, role).elements;
         // The RV64IMAC protocol's M claims of P's class, and n more with a pair table (design C, l' > 0).
         let m_claims = if full { m_claims(c.ops(), c.n) + if c.lp > 0 { c.n } else { 0 } } else { 0 };
@@ -907,7 +905,7 @@ fn the_census_sites_batch_the_listed_claims() {
         let has = |stage: &str| c.sites.iter().any(|s| s.stage == stage);
         assert_eq!(has("7.4 program slot Mosaic"), c.program_mode == "committed", "{what}: the program slot");
         if c.program_mode == "committed" {
-            assert_eq!(at("7.4 program slot Mosaic", "alpha"), 2 + shout, "{what}: program slot");
+            assert_eq!(at("7.4 program slot Mosaic", "alpha"), 2 + shout - 4 + 21, "{what}: program slot");
         }
         assert_eq!(has("7.4 trusted-advice slot Mosaic"), c.trusted_advice, "{what}: the trusted-advice slot");
         if c.trusted_advice {
@@ -921,7 +919,7 @@ fn the_census_sites_batch_the_listed_claims() {
             assert_eq!(list(s, "dl_a").len(), 1 + l_ram, "{what}");
             assert_eq!(list(s, "dl_c").len(), dl_c, "{what}");
             let (sl, pl) = if full { ("shout_Pfull", "program_slot_Pfull") } else { ("shout_P0", "program_slot_P0") };
-            assert_eq!((list(s, sl).len(), list(s, pl).len()), (shout, 2 + shout), "{what}");
+            assert_eq!((list(s, sl).len(), list(s, pl).len()), (shout, 2 + shout - 4 + 21), "{what}");
             assert_eq!(list(s, "trusted_advice_slot").len(), 2, "{what}");
         }
     }
@@ -979,7 +977,7 @@ fn m_claims(ops: u16, n: usize) -> usize {
 /// every case, each starting at an absorb boundary or joining the run before.
 #[test]
 fn every_stage_segment_is_contiguous() {
-    let stages = ["5.1 Spartan", "5.2 Next", "shift/load Routers", "5.7 RAM Twist", "Trees A", "DL-A", "5.6 register Twist", "Trees B", "DL-C", "5.8 Shout", "Shout tree", "7.2 Mosaic"];
+    let stages = ["5.1 Spartan", "5.2 Next", "shift/load Routers", "5.7 RAM Twist", "Trees A", "DL-A", "5.6 register Twist", "DL-C", "5.8 Shout", "Shout tree", "7.2 Mosaic"];
     for c in &data().census.cases {
         let mut last = 0;
         for st in stages {

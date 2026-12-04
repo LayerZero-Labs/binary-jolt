@@ -185,6 +185,11 @@ pub struct ColumnMap {
 }
 
 impl ColumnMap {
+    /// Owners of a dense sequence of bit columns, in plane order.
+    pub(crate) fn from_columns(columns: impl Iterator<Item = (Poly, usize, usize)>) -> Self {
+        Self { entries: columns.map(Some).collect() }
+    }
+
     pub fn new(c: &Circuit) -> Self {
         let mut entries = vec![None; 1 << c.z_bits];
         for b in &c.blocks {

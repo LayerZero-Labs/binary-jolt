@@ -19,7 +19,7 @@ use crate::subprotocols::tree::WeightedAddrClaim;
 use crate::zkvm::statement::JoltStatement;
 use crate::zkvm::witness::Planes;
 
-/// A column group of the code table, as a component of the program slot's polynomial Prog (J9.3, J9.4).
+/// A column group of the code table. The program slot contains the physical groups in `program_slot::GROUPS`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ProgGroup {
     Rom0,
@@ -28,6 +28,12 @@ pub enum ProgGroup {
     QKind,
     QLd,
     QSt,
+    /// Seven effective write-address bits in the preprocessed program.
+    WriteAddress,
+    /// Register-selector views. Shout authenticates these through the program address bits.
+    Read1Selector,
+    Read2Selector,
+    WriteSelector,
 }
 
 /// A component of a precommitted slot's polynomial (J10.4).
@@ -91,15 +97,13 @@ pub mod tag {
     pub const DL_B: &str = "dl_b";
     /// The register Twist (stage 14).
     pub const REGISTER: &str = "register";
-    /// Trees B (stage 15).
-    pub const TREES_B: &str = "trees_b";
     /// DL-C (stage 16).
     pub const DL_C: &str = "dl_c";
     /// Shout and the Shout tree (stage 17).
     pub const SHOUT: &str = "shout";
     /// Every tag in production order.
-    pub const ORDER: [&str; 13] =
-        [SPARTAN, NEXT, ROUTERS, MBLOCK, STORE, RAM, TREES_A, DL_A, DL_B, REGISTER, TREES_B, DL_C, SHOUT];
+    pub const ORDER: [&str; 12] =
+        [SPARTAN, NEXT, ROUTERS, MBLOCK, STORE, RAM, TREES_A, DL_A, DL_B, REGISTER, DL_C, SHOUT];
 }
 
 /// The claim pool between the Jolt stages (README 5.0's pool rule; J13.3 as fixed in review: every list

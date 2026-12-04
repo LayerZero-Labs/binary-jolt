@@ -26,7 +26,7 @@ const	src/zkvm/prover/mod.rs	RAM_START	1<<31	limit	J14.3: RAM_START = 2^31 (J4.4
 const	src/zkvm/prover/mod.rs	REG_BITS	7	encoding	J4.4 register-cell map (J3.1, J8.4): cells 0..31 guest, 32/33 reservations, 34..39 CSRs, 40.. temporaries, 48.. inline cells, 120.. strict cells
 const	src/zkvm/prover/mod.rs	RES_D	33	encoding	J4.4 register-cell map (J3.1, J8.4): cells 0..31 guest, 32/33 reservations, 34..39 CSRs, 40.. temporaries, 48.. inline cells, 120.. strict cells
 const	src/zkvm/prover/mod.rs	RES_W	32	encoding	J4.4 register-cell map (J3.1, J8.4): cells 0..31 guest, 32/33 reservations, 34..39 CSRs, 40.. temporaries, 48.. inline cells, 120.. strict cells
-const	src/zkvm/prover/mod.rs	SPEC_VERSION	b"magnetar/jolt/batched-stages/v1"	label	J4.4 spec-version constants; J4.1 identity (magnetar/jolt/batched-stages/v1)
+const	src/zkvm/prover/mod.rs	SPEC_VERSION	b"magnetar/jolt/register-selectors/v1"	label	J4.4 spec-version constants; J4.1 identity (magnetar/jolt/register-selectors/v1)
 const	src/zkvm/prover/mod.rs	TEMP_START	40	encoding	J4.4 register-cell map (J3.1, J8.4): cells 0..31 guest, 32/33 reservations, 34..39 CSRs, 40.. temporaries, 48.. inline cells, 120.. strict cells
 const	src/zkvm/prover/mod.rs	W_F_MAX	29	limit	J14.1 Π2: w_f <= 29 (window <= 1 GiB)
 const	src/zkvm/prover/mod.rs	W_F_MIN	8	limit	J14.1 Π2: 8 <= w_f
@@ -106,7 +106,7 @@ const	src/zkvm/prover/types.rs	DL_B	"dl_b"	label	J4 plan §2.15 interface 16: th
 const	src/zkvm/prover/types.rs	DL_C	"dl_c"	label	J4 plan §2.15 interface 16: the frozen pool tags and their order (J13.2 stage order)
 const	src/zkvm/prover/types.rs	MBLOCK	"mblock"	label	J4 plan §2.15 interface 16: the frozen pool tags and their order (J13.2 stage order)
 const	src/zkvm/prover/types.rs	NEXT	"next"	label	J4 plan §2.15 interface 16: the frozen pool tags and their order (J13.2 stage order)
-const	src/zkvm/prover/types.rs	ORDER	[SPARTAN,NEXT,ROUTERS,MBLOCK,STORE,RAM,TREES_A,DL_A,DL_B,REGISTER,TREES_B,DL_C,SHOUT]	label	J4 plan §2.15 interface 16: the frozen pool tags and their order (J13.2 stage order)
+const	src/zkvm/prover/types.rs	ORDER	[SPARTAN,NEXT,ROUTERS,MBLOCK,STORE,RAM,TREES_A,DL_A,DL_B,REGISTER,DL_C,SHOUT]	label	J4 plan §2.15 interface 16: the frozen pool tags and their order (J13.2 stage order)
 const	src/zkvm/prover/types.rs	RAM	"ram"	label	J4 plan §2.15 interface 16: the frozen pool tags and their order (J13.2 stage order)
 const	src/zkvm/prover/types.rs	REGISTER	"register"	label	J4 plan §2.15 interface 16: the frozen pool tags and their order (J13.2 stage order)
 const	src/zkvm/prover/types.rs	ROUTERS	"routers"	label	J4 plan §2.15 interface 16: the frozen pool tags and their order (J13.2 stage order)
@@ -114,7 +114,6 @@ const	src/zkvm/prover/types.rs	SHOUT	"shout"	label	J4 plan §2.15 interface 16: 
 const	src/zkvm/prover/types.rs	SPARTAN	"spartan"	label	J4 plan §2.15 interface 16: the frozen pool tags and their order (J13.2 stage order)
 const	src/zkvm/prover/types.rs	STORE	"store"	label	J4 plan §2.15 interface 16: the frozen pool tags and their order (J13.2 stage order)
 const	src/zkvm/prover/types.rs	TREES_A	"trees_a"	label	J4 plan §2.15 interface 16: the frozen pool tags and their order (J13.2 stage order)
-const	src/zkvm/prover/types.rs	TREES_B	"trees_b"	label	J4 plan §2.15 interface 16: the frozen pool tags and their order (J13.2 stage order)
 const	src/zkvm/prover/assemble.rs	BATCH	1<<10	impl	witness pass: cycles per batch of an item (mcov words, plane chunks and columns written from one cycle buffer); no protocol meaning
 const	src/zkvm/prover/assemble.rs	ITEM_BYTES	1<<31	impl	witness pass: memory the items running at once may take (their copies of the RAM page table, the tape and the pages they write); no protocol meaning
 const	src/zkvm/prover/honest.rs	CHECKPOINT_MIN	1<<12	impl	witness pass: the least spacing of the run's checkpoints (cycles, a whole number of plane chunks); no protocol meaning
@@ -148,7 +147,7 @@ const	src/zkvm/prover/advice.rs	MIN_D_U	3	limit	J14.2 S7: d_U >= 3, the smallest
 const	src/zkvm/prover/advice.rs	TRUSTED_SLOT	super::slots::TRUSTED	encoding	J10.1: the trusted-advice slot's id (slots::TRUSTED)
 const	src/zkvm/prover/advice.rs	WORD_VARS	6	encoding	J7 (the advice strings as polynomials over bit variables): a doubleword has 2^6 bit variables
 const	src/zkvm/prover/keygen.rs	DEFAULT_N_MAX	crate::pcs::seam::N_LIMITasu8	limit	J14.1 Π5: n_max(Π) when the caller gives none = pcs::seam::N_LIMIT (46), the largest n any trace layout describes. Not a certified bound: 46 lies above Akita's certified rows, while Π5 admits n_max only up to the backend's certified rows; open until J4m's certified rows give the backend's bound
-const	src/zkvm/prover/program_slot.rs	GROUPS	[(ProgGroup::Rom0,7),(ProgGroup::Rom1,6),(ProgGroup::Rom3,4),(ProgGroup::QKind,3),(ProgGroup::QLd,3),(ProgGroup::QSt,2)]	encoding	J9.3: Prog's column groups in placement (tie) order with their log2 column counts c_X
+const	src/zkvm/prover/program_slot.rs	GROUPS	[(ProgGroup::Rom0,7),(ProgGroup::Rom1,6),(ProgGroup::Rom3,4),(ProgGroup::QKind,3),(ProgGroup::QLd,3),(ProgGroup::QSt,2),(ProgGroup::WriteAddress,3)]	encoding	J9.3: Prog's column groups in placement (tie) order with their log2 column counts c_X
 const	src/zkvm/prover/ram/twist1.rs	ADDRESS_LOSS	2	data	J13 (the RV64IMAC protocol, fiat-shamir.md 5.7): RAM Twist's address-round degree loss 2
 const	src/zkvm/prover/ram/twist1.rs	CYCLE_LOSS	3	data	J13 (the RV64IMAC protocol, fiat-shamir.md 5.7): RAM Twist's cycle-round degree loss 3
 const	src/zkvm/prover/ram/twist1.rs	VAL_LOSS	3	data	J13 (the RV64IMAC protocol, fiat-shamir.md 5.7): RAM Twist's Val-round degree loss 3
@@ -157,13 +156,15 @@ const	src/zkvm/prover/sites.rs	P_FP	u128::MAX-(1u128<<32)+22_538	data	fpcheck's 
 const	src/zkvm/prover/sites.rs	ALL	[Transcript::Main,Transcript::MLane,Transcript::TreesMLane]	label	J13.1 item 3a, J13.3: the transcript instances, the main one, the M lane and the Trees M lane, in the order of the census data's runs (the main instance's first, then the M lane's, then the Trees M lane's)
 const	src/zkvm/prover/frontend.rs	INLINE_BELOW	12	impl	J13.2: the prover runs the M lane and the Trees M lane inline, at their serial places, when max(l, l') < 12, else beside the main chain; both schedules give the same bytes; no protocol meaning
 const	src/zkvm/prover/frontend.rs	LANE_PANICKED	"the M lane's verifier panicked"	impl	J13.2: the verifier's rejection when the thread of its concurrent M lane panics; an error message, no protocol meaning
-const	src/zkvm/prover/frontend.rs	ON_CORES	["next","routers_shift_load","routers_store","ram","trees_a","dl_b","trees_b","shout"]	impl	prover pools: the frontend stages that run on the per-core pool (runtime::workers), one worker per physical core, not on every logical CPU; the same bytes on either pool; no protocol meaning
+const	src/zkvm/prover/frontend.rs	ON_CORES	["next","routers_shift_load","routers_store","ram","trees_a","dl_b","shout"]	impl	prover pools: the frontend stages that run on the per-core pool (runtime::workers), one worker per physical core, not on every logical CPU; the same bytes on either pool; no protocol meaning
 const	src/zkvm/prover/frontend.rs	TREES_M_LANE_PANICKED	"the Trees M lane's verifier panicked"	impl	J13.2: the verifier's rejection when the thread of its concurrent Trees M lane panics; an error message, no protocol meaning
 const	src/zkvm/prover/slots.rs	PROGRAM	SlotId(2)	encoding	J10.1: the program slot's id (trace 0, trusted advice 1, program 2)
 const	src/zkvm/prover/slots.rs	TRUSTED	SlotId(1)	encoding	J10.1: the trusted-advice slot's id (trace 0, trusted advice 1, program 2)
 const	src/zkvm/prover/stage/definition_layers.rs	DL_B_PRODUCERS	[tag::SPARTAN,tag::ROUTERS,tag::TREES_A,tag::DL_A,]	label	J13.2: the producers whose claims on xa and b DL-B takes (Spartan, the Routers, Trees A, DL-A)
 const	src/zkvm/prover/stage/next.rs	PC_HI	"c0.state.pc_hi"	label	J9.1: D.pc_hi's z block in the kind-1 CPU circuit (J4k's segment name c0.state.pc_hi)
 const	src/zkvm/prover/stage/next.rs	SEGMENTS	[Segment::NextPc,Segment::NextPcHi]	label	J9.1 / J13.3: the virtual segments Next takes, in mu's order, in mu's order
+const	src/zkvm/prover/stage/shout/registers.rs	WIDTH	REG_BITSasusize	layout	J8.4: seven register address bits
+const	src/zkvm/prover/stage/shout/registers.rs	VIEWS	[(ProgGroup::Read1Selector,REG_BITS),(ProgGroup::Read2Selector,REG_BITS),(ProgGroup::WriteSelector,REG_BITS),]	layout	J9.4: Shout register selector views in port order
 const	src/zkvm/prover/stage/shout.rs	G_ROUND	1	data	J13 (the RV64IMAC protocol, fiat-shamir.md): grinding bits of each Shout round (degree 2, loss 2), as RV64IMAC's Shout
 const	src/zkvm/prover/stage/shout.rs	SEGMENTS	[Segment::Rom0,Segment::Rom1,Segment::Rom3,Segment::QKind,Segment::QLd,Segment::QSt]	label	J9.1: the segments Shout takes from the pool (kind 1 has no rom2 block)
 const	src/zkvm/prover/stage/shout.rs	STREAM_BLOCK	12	impl	J9.4 (prover memory): the streamed blocks' least log size (2^12 rows)
@@ -177,9 +178,9 @@ bound	src/zkvm/prover/shout_sparse.rs	1 << 31	1	impl	J9.1: a fetch address is be
 bound	src/zkvm/prover/sites.rs	n > 0	2	test	sites.rs: the FS-site census recorder forwards only non-empty receives and challenges (a checker)
 bound	src/zkvm/prover/slots.rs	w_pc > 16	1	encoding	J9.1 O4: D.pc_hi has w_hi = 0 bits for w_pc <= 16, else 2^ceil(log2(w_pc - 16))
 bound	src/zkvm/prover/stage/shout.rs	n < 2	1	impl	J9.4: Shout's prover needs T = 2^n >= 4 cycles (n >= 2, every claim point of length n)
-const	src/zkvm/prover/program_slot/committed_tests.rs	PER_ROLE_MIXED_KAT	["4712a535b45598ebffcf1ee8f29bf057ad66a6e324c226ff7fcc6896b93d5010","6db16da32e3146a680c1ca0e9c7e7f6156e8065a5addb445d4759631846fbb02","416662",]	test	WHIR per-role guest proof reference
-const	src/zkvm/prover/program_slot/committed_tests.rs	PER_ROLE_MIXED_PREFIX	["497d5fb56b63e3093da2d129d200df039eee9e0ca9ff967bea639c2c8e0d1598","52693","22e001d1e44d61e82da0e700411f5985"]	test	WHIR per-role guest proof reference
-const	src/zkvm/prover/program_slot/committed_tests.rs	PER_ROLE_TRACE_ONLY_PREFIX	["dc2fbc04917b05fa1516e0820e0d2dc70a033b5bdee598ec3c0ec8335673d2ae","9752396089ae743178d24f528b24e0303b4827b49e0b6b7e31195d12794638dc","51013","6caa950ffc222d234de790fe4ceb71b4",]	test	WHIR per-role guest proof reference
+const	src/zkvm/prover/program_slot/committed_tests.rs	PER_ROLE_MIXED_KAT	["3827234603dce0d8a148a89237cb5ada53a68f55e1611e56cebc5b445925530f","94da9d03bf3b4240caa6608620811062139948f5c2483e1efcbd9c0584331942","414563",]	test	WHIR per-role guest proof reference
+const	src/zkvm/prover/program_slot/committed_tests.rs	PER_ROLE_MIXED_PREFIX	["4a878c055e0b9aa74c18b0c8a6128a25a4129125154299aadae2a2de5d3cd53c","52033","af4f074e451ca06c347ffc4e85c0848b"]	test	WHIR per-role guest proof reference
+const	src/zkvm/prover/program_slot/committed_tests.rs	PER_ROLE_TRACE_ONLY_PREFIX	["26e21e373a712d0ae00d6844c66a92be567327b05836e33745ad24ab8e346dfc","1b87f25b8b586953fc72130e82f3d0b700feb3349bf58c0113940b6e0e0afefb","47163","b418d4fb8515752e2d75ce582f8f74ff",]	test	WHIR per-role guest proof reference
 const	src/zkvm/prover/advice/forgery_tests.rs	N	4	test	J7.5 and J10.4 advice forgery harness
 const	src/zkvm/prover/advice/forgery_tests.rs	L	17	test	J7.5 and J10.4 advice forgery harness
 const	src/zkvm/prover/advice/forgery_tests.rs	HARNESS_LOG_MIN	19	test	J7.5 and J10.4 advice forgery harness

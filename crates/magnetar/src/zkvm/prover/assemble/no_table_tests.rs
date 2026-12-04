@@ -163,7 +163,7 @@ fn proofs_with_and_without_an_m_table_do_not_cross_verify() {
     assert_eq!((f8.l, f0.l, f8.lp, f0.lp), (L_MIN, NO_TABLE, NO_TABLE, NO_TABLE));
     // The general-row prefix follows the table: the least prefix beside the padding rows, none without a table.
     assert_eq!((f8.l_g, f0.l_g), (crate::subprotocols::mtable::L_G_MIN, NO_TABLE));
-    assert_eq!((with.circuits.claims.list("shout").unwrap().len(), without.circuits.claims.list("shout").unwrap().len()), (12, 11));
+    assert_eq!((with.circuits.claims.list("shout").unwrap().len(), without.circuits.claims.list("shout").unwrap().len()), (16, 15));
     let (k8, k0) = (Keys::of(&with, "with"), Keys::of(&without, "without"));
     let (n8, n0) = (prove_verify(&with, &k8), prove_verify(&without, &k0));
     eprintln!(

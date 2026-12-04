@@ -183,6 +183,13 @@ impl RowJ {
         (self.flags & f != 0) as u64
     }
 
+    /// The destination selected by Register Twist on an accepted cycle. Both halt
+    /// columns are public zero, so the normal-execution guard is one.
+    pub fn write_address(&self) -> u8 {
+        let enabled = (self.mode.count_ones() + self.mop.count_ones()) & 1;
+        if enabled == 1 { self.wd } else { 0 }
+    }
+
     /// The value of one W field.
     pub fn get(&self, field: WFieldJ) -> u64 {
         use WFieldJ::*;
@@ -235,11 +242,12 @@ impl RowJ {
         let mut off = 0u32;
         for &(f, _, w) in W_FIELDS_J.iter() {
             let (v, w) = (self.get(f), field_width(w, w_pc));
-            for k in 0..w {
-                if (v >> k) & 1 == 1 {
-                    let i = off + k;
-                    out[(i / 64) as usize] |= 1 << (i % 64);
-                }
+            let limb = (off / 64) as usize;
+            let shift = off % 64;
+            let value = if w == 64 { v } else { v & ((1 << w) - 1) };
+            out[limb] |= value << shift;
+            if w + shift > 64 {
+                out[limb + 1] |= value >> (64 - shift);
             }
             off += w;
         }
@@ -248,31 +256,26 @@ impl RowJ {
     }
 }
 
-/// Bits [lo, lo + width) of a 256-bit vector, width <= 128.
-fn slice_bits(v: &[u64; 4], lo: u32, width: u32) -> u128 {
-    let mut out = 0u128;
-    for k in 0..width {
-        let i = lo + k;
-        if i < 256 && (v[(i / 64) as usize] >> (i % 64)) & 1 == 1 {
-            out |= 1u128 << k;
-        }
-    }
-    out
-}
-
 /// The column group `g` of a row at w_pc, column f at bit f (J9.1, J9.3): rom0 = W bits 0..128; rom1 = W bits
 /// 128..W − 16 (2·w_pc − 2 columns) zero-padded to 64; rom3 = `mop`; q_kind (8), q_ld (8), q_st (4).
 pub fn group_bits(row: &RowJ, g: crate::zkvm::prover::types::ProgGroup, w_pc: u32) -> u128 {
     use crate::zkvm::prover::types::ProgGroup::*;
-    let w = row.w_bits(w_pc);
+
     let width = w_width(w_pc);
     match g {
-        Rom0 => slice_bits(&w, 0, ROM0_BITS),
-        Rom1 => slice_bits(&w, ROM0_BITS, width - MOP_BITS - ROM0_BITS),
+        Rom0 => {
+            let [lo, hi, _, _] = row.w_bits(w_pc);
+            u128::from(lo) | (u128::from(hi) << 64)
+        }
+        Rom1 => u128::from(row.w_bits(w_pc)[2]) & ((1 << (width - MOP_BITS - ROM0_BITS)) - 1),
         Rom3 => row.mop as u128,
         QKind => row.q_kind as u128,
         QLd => row.q_ld as u128,
         QSt => row.q_st as u128,
+        WriteAddress => row.write_address() as u128,
+        Read1Selector => 1 << row.ra1,
+        Read2Selector => 1 << row.ra2,
+        WriteSelector => 1 << row.write_address(),
     }
 }
 
@@ -286,5 +289,7 @@ pub const fn group_columns(g: crate::zkvm::prover::types::ProgGroup) -> u32 {
         QKind => 8,
         QLd => 8,
         QSt => 4,
+        WriteAddress => 8,
+        Read1Selector | Read2Selector | WriteSelector => 128,
     }
 }

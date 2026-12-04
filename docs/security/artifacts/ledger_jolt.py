@@ -373,6 +373,8 @@ def frontend_sites(n, l=0, P=0, lp=0, w_f=15, L=RV64IMAC_RAM_L, program=None, ta
     for site in old.sites:
         site = dict(site)
         st, role = site["stage"], site["role"]
+        if st == "Trees B" and registry is not None:
+            continue
         if st == "5.1 Spartan" and role not in ("rho (6)", "inner rounds"):
             if role.startswith("tau"):
                 lg.add(st, "cycle and high-row point, row-family coefficient", n + 6, m=n + 6)
@@ -424,6 +426,11 @@ def frontend_sites(n, l=0, P=0, lp=0, w_f=15, L=RV64IMAC_RAM_L, program=None, ta
             seen["shout"] += 1
         elif st == "Shout tree":
             if seen["tree"] == 0:
+                if registry is not None and program is not None:
+                    rv64m.tree_group(lg, "Program register selectors", 8, 3, w_f)
+                    for leaf_site in lg.sites[-9:]:
+                        leaf_site.setdefault("field", "K")
+                        leaf_site.setdefault("kind", "site")
                 rv64m.tree_group(lg, "Shout tree", 1 << d_s, 1, n)
                 for s in lg.sites[-3 * d_s:]:
                     s.setdefault("field", "K")
@@ -460,7 +467,7 @@ def frontend_sites(n, l=0, P=0, lp=0, w_f=15, L=RV64IMAC_RAM_L, program=None, ta
     return trees_m_lane(m_lane(lg, l), l, lp, w_f)
 
 
-A_REGISTRY = dict(register_cells=128, dl_c_claims=26, dl_a_extra=0, ram_gamma=5, val_beta=2, final_ram_window_log=None)
+A_REGISTRY = dict(register_cells=128, dl_c_claims=5, dl_a_extra=0, ram_gamma=5, val_beta=2, final_ram_window_log=None)
 
 
 def a_deltas(lg, n, l, P, lp, registry=None):
@@ -484,7 +491,7 @@ def a_deltas(lg, n, l, P, lp, registry=None):
             # the label follows claim_lists' production order (J13.3).
             site = dict(site, elements=k, role=f"gamma ({k} claims: ramaddr Z_b and the L leaves)")
         elif st == "5.8 Shout" and role == "gamma":
-            site = dict(site, role="gamma (the RV64IMAC protocol's count: no rom2 claim, + the boundary's rom.halt_ok claim at T - 1)")
+            site = dict(site, elements=site["elements"] + 4, role="gamma (decoded fields and four register selectors)")
         elif st == "5.7 RAM Twist" and role == "read batching gamma":
             assert site["fresh"]
             length = n + v + 6
@@ -499,9 +506,14 @@ def a_deltas(lg, n, l, P, lp, registry=None):
     return lg
 
 
-def a_closed_form(n, registry):
-    """sigma_L of a_deltas: register +2, rho_z n, the final-RAM point v + 6."""
-    return 0 if registry is None else 2 + n + registry["final_ram_window_log"] + 6
+def a_closed_form(n, registry, w_f=15, committed=False):
+    """EEI sites and direct bytecode authentication of the register selectors."""
+    if registry is None:
+        return 0
+    # Remove the WA merge and three trace-domain tree layers. Committed
+    # programs authenticate the three final selectors over bytecode rows.
+    return (2 + n + registry["final_ram_window_log"] + 6 - (1 + 2 * n) - tree_loss(3, n)
+            + (tree_loss(3, w_f) if committed else 0))
 
 
 def c_deltas(lg, n, l, P, lp):
@@ -602,9 +614,9 @@ def runs_ok(lg):
 
 # B5: the table's per-row column groups in the program part estimate (power-of-two widths): rom0 (W 0..127), rom1 (the W
 # bits after rom0 up to mop: 37 with the narrowed pc4/target of B3 and the EEI's 7-bit register fields, padded to 64),
-# rom3 (mop, 16) and the Router selectors q_kind (8), q_ld (8), q_st (4): 228 bits per row. the inlines' new ROM fields
+# rom3 (mop, 16) the Router selectors q_kind (8), q_ld (8), q_st (4), and effective wd (8): 236 bits per row. the inlines' new ROM fields
 # change rom1's fill only while the bits after rom0 stay <= 64 + 16.
-TABLE_GROUPS = (128, 64, 16, 8, 8, 4)
+TABLE_GROUPS = (128, 64, 16, 8, 8, 4, 8)
 
 
 def image_block(w, image_words):
@@ -779,6 +791,8 @@ def check_grid():
     reg_configs = 0
     for w_f in (15, 21, 29):
         for program, ta in slot_cases(w_f, full=False):
+            if program is not None:
+                program = (program[0], program[1] + PROGRAM_REGISTER_LEAVES)
             for c, L, u in ((1, 24, 25), (4, 17, None), (12, 32, 16)):
                 reg = dict(A_REGISTRY, final_ram_window_log=c)
                 for n in range(9, 33):
@@ -791,11 +805,11 @@ def check_grid():
                             base = frontend_sites(n, l, P, lp, w_f, L, program, ta, u_log_bits=u, l_g=l_g)
                             count(lg, l, lp, (n, l, l_g, w_f, c))
                             sa, sb = bitz.summary(lg), bitz.summary(base)
-                            assert sa["sigma_L"] - sb["sigma_L"] == a_closed_form(n, reg), (n, l, l_g, w_f, c)
+                            assert sa["sigma_L"] - sb["sigma_L"] == a_closed_form(n, reg, w_f, program is not None), (n, l, l_g, w_f, c)
                             if l == 0:
                                 # no M table: P = 0's sites with the registry on, at the same window, slots and U
                                 assert lg.sites == frontend_sites(n, 0, 0, 0, w_f, L, program, ta, u_log_bits=u, registry=reg).sites
-                            assert sa["multi_site_runs"] == sb["multi_site_runs"] + 1
+                            assert sa["multi_site_runs"] == sb["multi_site_runs"] - 1 + 2 * (program is not None)
                             configs += 1
                             reg_configs += 1
     return dict(configurations=configs, runs_checked=runs, worst_run_rate_log2=worst, registry_configurations=reg_configs,
@@ -1078,8 +1092,9 @@ FIXTURE_SHAPES = {
     "point1": dict(w_f=21, L=24, ta_bits=22, w=22, image_words=(2_590_000 + 7) // 8),     # I/O block 2^22 words (J5.3)
     "point2": dict(w_f=21, L=28, ta_bits=26, w=23, image_words=(2_400_000 + 7) // 8),   # I/O block 2^23 words
 }
-SHOUT_CLAIMS = {0: 11, FULL: 12}        # Jolt's Shout gamma: the RV64IMAC protocol's 11 / 12, minus rom2's claim (no rom2 block, J9.1),
+ROM_CLAIMS = {0: 11, FULL: 12}        # Ordinary decoded fields: the RV64IMAC protocol's 11 / 12, minus rom2's claim (no rom2 block, J9.1),
                                         # plus the boundary's halt_ok claim (J5.7): the same counts
+PROGRAM_REGISTER_LEAVES = 3 * 7
 IMAGE_CLAIMS = 2                        # J3-A: RAM Twist's M0 image claims (two value points); to be confirmed
 FIXTURE_WINDOW_LOG = 1                  # J6.4: model both census fixtures with a two-word output block
 
@@ -1119,7 +1134,7 @@ def shout_list(P):
     if P:
         out.append(("M Router rom3 (stage 13, inside DL-B)", "rom3"))
     out += [("DL-C rom0 (stage 16)", "rom0"), ("DL-C rom3 (stage 16)", "rom3")]
-    assert len(out) == SHOUT_CLAIMS[FULL if P else 0]
+    assert len(out) == ROM_CLAIMS[FULL if P else 0]
     return out
 
 
@@ -1132,7 +1147,6 @@ def claim_lists(name):
     dl_a = ["Spartan ramaddr Z_b (stage 3)"]
     dl_a += [f"Trees A ramaddr leaf bit {i} (stage 11)" for i in range(L)]
     dl_c = [f"Spartan {b} Z_b" for b in ("mode_guard", "ra1", "ra2", "wa", "static_cause")]
-    dl_c += [f"Trees B {a} leaf bit {i}" for a in ("ra1", "ra2", "wa") for i in range(7)]
     assert len(dl_a) == 1 + L + A_REGISTRY["dl_a_extra"] and len(dl_c) == A_REGISTRY["dl_c_claims"]
     out = dict(shape=name, w_f=f["w_f"], L=L, w_hi=w_hi(f["w_f"] + 1),
                mosaic_cpu_without_U=mosaic_cpu_list(L, f["w_f"], False),
@@ -1141,9 +1155,12 @@ def claim_lists(name):
     for tag, P in (("P0", 0), ("Pfull", FULL)):
         sh = shout_list(P)
         out[f"shout_{tag}"] = [c for c, _ in sh]
+        out[f"shout_{tag}"][-2:-2] = [f"register Twist {port} selector at {point}" for port, point in
+                                      (("ra1", "read/write"), ("ra2", "read/write"), ("wa", "read/write"), ("wa", "value"))]
         out[f"program_slot_{tag}"] = ["Prog.img(rho1_o || r_k[0:M]) (stage 10)", "Prog.img(rho2_o || r_k[0:M]) (stage 10)"] + \
             [f"Prog.{g}(eta_{i} || r_k) = V_{i}: {c} (stage 17)" for i, (c, g) in enumerate(sh, 1)]
-        assert len(out[f"program_slot_{tag}"]) == SHOUT_CLAIMS[P] + IMAGE_CLAIMS
+        out[f"program_slot_{tag}"] += [f"Shout program {port} bit {i}" for port in ("ra1", "ra2", "wa") for i in range(7)]
+        assert len(out[f"program_slot_{tag}"]) == ROM_CLAIMS[P] + IMAGE_CLAIMS + PROGRAM_REGISTER_LEAVES
     return out
 
 
@@ -1156,7 +1173,7 @@ def check_claim_lists(lists, registry):
     for tag, P in (("P0", 0), ("Pfull", FULL)):
         for u in (None, 16):
             n, l = 24, (0 if P == 0 else 18)
-            lg = frontend_sites(n, l, P, 0, f["w_f"], f["L"], (n_p, SHOUT_CLAIMS[P] + IMAGE_CLAIMS), (f["ta_bits"], 2),
+            lg = frontend_sites(n, l, P, 0, f["w_f"], f["L"], (n_p, ROM_CLAIMS[P] + IMAGE_CLAIMS + PROGRAM_REGISTER_LEAVES), (f["ta_bits"], 2),
                                 u_log_bits=u, registry=registry)
             el = {}
             for x in lg.sites:
@@ -1180,7 +1197,7 @@ def shape_entry(name, n, l, P, pcs, lp=0, u_log_bits=None, registry=None, backen
     n_t_akita = slot_log_carriers(f["ta_bits"]) + SLOT_CHUNK_BITS
     # J10.4: the per-slot Mosaics run over the logical sizes; only the PCS claims are raised.
     p_e = P if l else 0           # the effective operation set (frontend_sites): no M table, P = 0's sites
-    program = (n_p, SHOUT_CLAIMS[FULL if p_e else 0] + IMAGE_CLAIMS)
+    program = (n_p, ROM_CLAIMS[FULL if p_e else 0] + IMAGE_CLAIMS + (PROGRAM_REGISTER_LEAVES if registry else 0))
     ta = (f["ta_bits"], 2)
     lg = frontend_sites(n, l, P, lp, f["w_f"], L, program, ta, u_log_bits, registry=registry, l_g=l_g)
     s = bitz.summary(lg)
@@ -1286,7 +1303,7 @@ def census_case(name, n, P, registry, mode="committed", ta=True, lp=0, l=0, u=No
         f = FIXTURE_SHAPES[name]
         assert mode == "committed"
         n_p = program_slot_bits(f["w_f"], image_words=f["image_words"], w=f["w"])
-        program = (n_p, SHOUT_CLAIMS[FULL if l else 0] + IMAGE_CLAIMS)
+        program = (n_p, ROM_CLAIMS[FULL if l else 0] + IMAGE_CLAIMS + PROGRAM_REGISTER_LEAVES)
     pair = (1 << rv64m.OPS.index("MUL")) | (1 << rv64m.OPS.index("MULHU"))
     assert lp == 0 or (P & pair == pair and rv64m.L_MIN <= lp <= n), (n, P, lp)
     lg = frontend_sites(n, l, P, lp, f["w_f"], f["L"], program, (f["ta_bits"], 2) if ta else None,
@@ -1398,7 +1415,7 @@ def closed_forms(registry=None):
         f = FIXTURE_SHAPES[name]
         n_p = program_slot_bits(f["w_f"], image_words=f["image_words"], w=f["w"])     # logical sizes (J10.4)
         n_t = f["ta_bits"]
-        vals = {n: bitz.summary(frontend_sites(n, 0, 0, 0, f["w_f"], f["L"], (n_p, SHOUT_CLAIMS[0] + IMAGE_CLAIMS),
+        vals = {n: bitz.summary(frontend_sites(n, 0, 0, 0, f["w_f"], f["L"], (n_p, ROM_CLAIMS[0] + IMAGE_CLAIMS + (PROGRAM_REGISTER_LEAVES if registry else 0)),
                                               (n_t, 2), registry=registry))["sigma_L"] for n in range(17, 33)}
         a = vals[18] - vals[17]
         c = vals[17] - 17 * a

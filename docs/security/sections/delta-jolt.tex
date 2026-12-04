@@ -57,7 +57,7 @@ Run Shout (README 5.8) on the $2^{w_f}$-row table with the prover sending, after
 $V_i=\tilde X_i(\eta_i,r_k)$ of every claim's column group, and the verifier checking the sumcheck's final claim against
 $\widetilde{RA}(r_k,r'_t)\sum_i\gamma_i\,\eq(r_{t_i},r'_t)\,V_i$. If every $V_i$ equals the committed table's value
 (the program-slot claims it produces are true), the stage has exactly the RV64IMAC protocol's soundness at address width $w_f$: losses
-$1$ ($\gamma$), $2$ per address and cycle round, and the product tree's. If some $V_i$ is false, the program slot's
+$1$ ($\gamma$), $2$ per address and cycle round, and the product tree's. If some $V_i$ is false, the committed register-selector tree (for a derived selector), the program slot's
 reduction (Lemma~\ref{lem:k1-slot}) and opening reject except with the probability of their own sites, or the PCS
 binding is broken.
 \end{lemma}
@@ -66,7 +66,11 @@ The sumcheck's claim is a sum over the Boolean cube of a polynomial whose final 
 $\widetilde{RA}$ and the multilinear $\tilde X_i(\eta_i,\cdot)$; replacing the verifier's own computation of
 $\tilde X_i(\eta_i,r_k)$ by the prover's value moves the check of that value to the claim it produces, the standard
 ``evaluation by claim'' step. The losses are those of the sumcheck at its degrees, independent of who evaluates the
-table.
+table. Each register selector is the multilinear extension of the row function
+$k\mapsto\eq(\rho,a(k))$ for its seven-bit effective address. Since both write claims
+end at the same register and program-row points, their terminal values must agree.
+The width-eight product tree proves the three distinct selectors over $w_f$ row variables.
+Its 21 bit leaves open in the program slot. A disabled write has $a(k)=0$.
 \end{proof}
 
 \begin{lemma}[Image term]\label{lem:k1-image}
@@ -198,7 +202,7 @@ and Trees~M with the pair table's tree on another, in series after it (J13.1, J1
 \begin{lemma}[Runs without an M table: (S3$'$)]\label{lem:k1-notable}
 Let the parameter set have $\ell=0$ and let $P$ be the program key's operation set, possibly $P\ne0$ (the honest
 prover takes $\ell=0$ exactly when the run executes no M cycle, J2.3). The verifier runs no M block, DL-B without the
-M Router and Trees~M, Shout on 11 claims and Mosaic without M components, and it accepts CPU Spartan's claim on
+M Router and Trees~M, Shout on 15 claims and Mosaic without M components, and it accepts CPU Spartan's claim on
 $\mathrm{mcov}$ only with value~$0$. Then the stages, sites and squeeze runs are those of $P=0$, site for site, and
 (S3$'$) holds: an assignment satisfying Jolt's CPU relations with $\mathrm{mcov}\equiv0$ has $g_m(t)=0$ on every cycle
 $t$, so no cycle executes an M operation with $\mathrm{rd}\ne x_0$; Jolt's execution (J2.2) then follows from
@@ -251,7 +255,7 @@ lane, forked right after DL-B's last site ($\kappa_4$), or after $e_P$ with a pa
 (Section~\ref{sec:fork-join}, lane 2). Their input is DL-B's weighted address claims (the bits, $\rho=r_t$, the root
 weight and the values $e_t-e_P$ and $e_P$), all fixed on main before $\sigma_{TM}$, and their polynomials M.T and P.T
 are committed in $G$ before everything; they make only claims on M.T and P.T, which no stage takes before Mosaic. The
-register Twist, Trees~B, DL-C and Shout, on main between the fork and the join, reduce CPU claims only and take no
+register Twist, DL-C and Shout, on main between the fork and the join, reduce CPU claims only and take no
 M.T or P.T claim. Mosaic is the first stage that batches claims of both branches, all fixed before its $\alpha$, which
 follows $\delta'_{TM}$. Every tree site keeps its stage, role, loss, degree and grinding (J13.3); Trees~M's first
 $\gamma$, the lane's first site, and the register Twist's first $\gamma$, which follows $\sigma_{TM}$ with nothing
@@ -331,7 +335,7 @@ The ledger prices the Jolt frontend against the RV64IMAC protocol of Section~\re
   Mosaic uses the committed trace dimension $n_G$ and a separate reduction for each precommitted slot.
   RAM Twist uses $L$ address rounds. Its joint region and output point has $n+v+6$ coordinates
   and shares its squeeze run with the five read-batching coefficients, with total loss $n+v+7$.
-  Two coefficients batch the subsequent value evaluations. DL-A and DL-C take $1+L$ and 26 claims.
+  Two coefficients batch the subsequent value evaluations. DL-A and DL-C take $1+L$ and five claims.
 \item With an M table, the fork seed $\sigma_M$ (main, the first frontend squeeze, loss $0$), the digest $\delta_M$
   (the lane, after its last site, loss $0$), the M block's sites on the lane, and DL-B's first $\gamma$ fresh (it
   follows $\delta_M$, received on main); squeeze runs are formed per instance; the census runs, formed without labels as
@@ -352,7 +356,7 @@ The ledger prices the Jolt frontend against the RV64IMAC protocol of Section~\re
 \item At the public RV64IMAC-sized table ($w_f=15$, $L=20$, trace slot alone), the CPU outer,
   router and address-tree reductions remove $20+(19n+45)$ from $\Sigma L$. The shorter Shout
   address removes two more. Each change in the trace dimension contributes $2\Delta n_G$.
-  The EEI adds $n+v+8$ for the register address round and the joint RAM point.
+  The EEI adds $n+v+8$ for the register address round and the joint RAM point. Direct register selectors remove the trace tree and write merge of total loss $11n+16$. A committed program adds a bytecode tree of loss $9w_f+15$.
 \item For a run without an M table at point~1 ($\ell=0$: an image without M operations, or a run without M cycles,
   J2.3; $w_f=21$, $L=24$, logical slot sizes
   $n_P=29$, $n_T=22$, without untrusted advice, so $n_G=n+8$): $\Sigma L=\vsxPointOnea n+\vsxPointOnec$, $\vsxPointOneaEei n+\vsxPointOnecEei$ with the EEI

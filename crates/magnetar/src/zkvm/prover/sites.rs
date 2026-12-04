@@ -196,7 +196,7 @@ impl Case {
         self.sites.iter().any(|s| s.transcript == Transcript::TreesMLane)
     }
 
-    /// The contiguous sites of the stages whose name starts with `stage` (e.g. "5.6 register Twist", "Trees B").
+    /// The contiguous sites of the stages whose name starts with `stage` (e.g. "5.6 register Twist", "Trees A").
     /// Panics when there is none or they are not contiguous.
     pub fn segment(&self, stage: &str) -> &[Site] {
         let at: Vec<usize> = (0..self.sites.len()).filter(|&i| self.sites[i].stage.starts_with(stage)).collect();

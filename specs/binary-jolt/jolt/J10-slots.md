@@ -97,7 +97,7 @@ part of the byte. It is in the PCS identity's digests (below), field by field:
   per slot, and the site pricing; protocol_R (below) adds the per-role rule;
 - flock's protocol digest: its fork, transcript and analysis, the profile name and the Merkle hash (SHA-256).
 
-The byte is a field of the Jolt-compatible parameter-set identity (spec version `magnetar/jolt/batched-stages/v1`) only (J4.1 item 5;
+The byte is a field of the Jolt-compatible parameter-set identity (spec version `magnetar/jolt/register-selectors/v1`) only (J4.1 item 5;
 J13.1): the RV64IMAC protocol's identity has no backend field and stays byte-identical. `BackendId` (`pcs/mod.rs`) has
 exactly this table's three values, `Akita = 0, BinaryWhir = 1, Ligerito = 2` (flock), and no other.
 

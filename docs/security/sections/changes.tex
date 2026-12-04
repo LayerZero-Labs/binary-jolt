@@ -16,7 +16,7 @@ applies to the composed system exactly when all of the following hold.
 \item \emph{Statement binding before the first challenge} ($\tau$; in Jolt with an M table the fork's $\sigma_M$,
   which precedes $\tau$) (R~8): the parameter set's domain separator
   (\path{magnetar/rv64imac/1} for the RV64IMAC protocol, \path{magnetar/jolt/3} for the Jolt guest protocol); the
-  parameter-set identity digest (spec version \texttt{magnetar/rv64imac} or \path{magnetar/jolt/batched-stages/v1}, $n$, $L$, circuit
+  parameter-set identity digest (spec version \texttt{magnetar/rv64imac} or \path{magnetar/jolt/register-selectors/v1}, $n$, $L$, circuit
   manifest digest; the PCS geometry identity, which
   must hash $C(n)$, the policy label \texttt{wide-c-v1} and the word width $\ell=1$; the PCS setup
   identity; and a PCS protocol identity naming the proof-stream version and the root challenge
@@ -96,13 +96,14 @@ R6 requires; the report accounts for it where stated.
   RAM, shift-amount, load-offset and store-offset roots by layer. Load and store share their three
   offset-bit openings at the same cycle point. Both leaf equations are checked independently
   (J13.3 and Section~\ref{sec:kind1}).
+\item \emph{Register selectors in bytecode Shout.} The two read selectors and both write-selector openings enter Shout at their original cycle points. Full mode evaluates them from public rows. Committed mode authenticates the three distinct row selectors with a product tree over program rows and opens 21 register bits in the program slot (J9.4). DL-C retains five Spartan inputs.
 \item \emph{Public zero trap state.} The latch and four cause bits and their successors are fixed
   to zero throughout the trace. The CPU still checks the updates, and Shout binds the public exit
   kind. Lemma~\ref{lem:k1a-halt} proves that assigning zero to the former trap columns maps every
   satisfying trace back to the previous relation. Mosaic, Next, Spartan and DL-C use the resulting
   reduced claim lists (J13.3), and the trace commitment drops five bits per cycle (J10.2).
 \item \emph{Transcript and parameter-set version.} The batch schedule and trace layout use the
-  session tag \path{magnetar/jolt/3} and spec version \path{magnetar/jolt/batched-stages/v1}.
+  session tag \path{magnetar/jolt/3} and spec version \path{magnetar/jolt/register-selectors/v1}.
   Both are bound before the first challenge. The updated claim lists and squeeze runs are checked
   by the ledger and live census (J13.3--J13.4 and R2).
 \item \emph{Runs without an M table.} Jolt admits $\ell=0$ for every operation set; the verifier then accepts CPU
@@ -136,7 +137,7 @@ R6 requires; the report accounts for it where stated.
 For the RV64IMAC protocol, requirement R2 reads separator \texttt{magnetar/rv64imac/1} and spec version
 \texttt{magnetar/rv64imac}, with the A mode in the parameter-set identity (0: RV64IMC; 1: RV64IMAC with Sail's 8-byte
 reservation granule; both part of the RV64IMAC protocol); the guest protocol uses \texttt{magnetar/jolt/3} and
-\path{magnetar/jolt/batched-stages/v1}, with the EEI identifier, the backend byte (Lemma~\ref{lem:k1-binding}) and the M table's
+\path{magnetar/jolt/register-selectors/v1}, with the EEI identifier, the backend byte (Lemma~\ref{lem:k1-binding}) and the M table's
 parameters $\ell$, $\ell'$ and $\ell_g$ (J4.1 item~3). The CPU circuit (\texttt{magnetar-rv64imac-cpu-proto}: 232 committed
 bits, Shout on $\mathrm{pc}[0{:}16]$, 64 register cells) and the ledger change together (the census that checked them,
 \path{tests/fs_census_rv64imac.rs}, was removed with the raw RV64IMAC proof path); the PCS protocol is unchanged and
