@@ -292,7 +292,8 @@ struct Region {
     bump: AtomicUsize,
     populated: AtomicUsize,
     /// The extents of the blocks it handed out and that are not freed yet, plus those of the takes on it in flight: a
-    /// take counts its block before it moves the front. The region is reused only at 0.
+    /// take counts its block (a resize its growth) before it moves the front, and never wraps the count ([`count_in`]).
+    /// The region is reused only at 0.
     live: AtomicUsize,
 }
 
@@ -797,7 +798,9 @@ pub(crate) fn take(layout: Layout, zeroed: bool) -> Option<*mut u8> {
     let r = &REGION[i];
     let (ext, len) = (extent(size), r.len.load(Relaxed));
     // Counted before the front moves, so that the region is not reused while this take may still succeed ([`reuse`]).
-    r.live.fetch_add(ext, AcqRel);
+    if !count_in(&r.live, ext, len) {
+        return None;
+    }
     let mut at = r.bump.load(Relaxed);
     loop {
         if at.checked_add(ext).is_none_or(|end| end > len) {
@@ -822,6 +825,18 @@ pub(crate) fn take(layout: Layout, zeroed: bool) -> Option<*mut u8> {
     }
     note(Kind::Reserve, size, ahead, 1);
     Some((base + at) as *mut u8)
+}
+
+/// Count `ext` more bytes in `live`, a region's count, before its front moves for them: false, with `live` untouched,
+/// when the region (`len` bytes) cannot hold the extent or the sum would not fit a `usize`. So the count never wraps,
+/// whatever the requests: an extent stays counted from here until its block is freed, or until the take or growth that
+/// counted it fails, and 0 means that every extent counted was taken off again. (A take that has not counted yet may
+/// still be on its way: [`reuse`] relies on the retired front for it.)
+fn count_in(live: &AtomicUsize, ext: usize, len: usize) -> bool {
+    ext <= len
+        && live
+            .fetch_update(AcqRel, Acquire, |v| v.checked_add(ext))
+            .is_ok()
 }
 
 /// The region that holds `p`, for a block of `size` (only blocks of at least [`MIN`] can be the reserve's).
@@ -862,10 +877,16 @@ pub(crate) unsafe fn resize(p: *mut u8, layout: Layout, new_size: usize) -> Opti
             r.live.fetch_sub(old_ext - new_ext, Release);
             return Some(p);
         }
-        let at = p as usize - r.base.load(Relaxed);
-        if at + new_ext <= r.len.load(Relaxed) && r.bump.compare_exchange(at + old_ext, at + new_ext, SeqCst, Relaxed).is_ok() {
-            r.live.fetch_add(new_ext - old_ext, AcqRel);
-            return Some(p);
+        let (at, len) = (p as usize - r.base.load(Relaxed), r.len.load(Relaxed));
+        // The growth counted before the front moves, as a take counts its block.
+        if at + new_ext <= len && count_in(&r.live, new_ext - old_ext, len) {
+            if r.bump
+                .compare_exchange(at + old_ext, at + new_ext, SeqCst, Relaxed)
+                .is_ok()
+            {
+                return Some(p);
+            }
+            r.live.fetch_sub(new_ext - old_ext, Release);
         }
     }
     let Ok(new_layout) = Layout::from_size_align(new_size, layout.align()) else { return Some(std::ptr::null_mut()) };
@@ -1929,5 +1950,172 @@ mod tests {
         );
         assert!(give_back(all, written.end));
         trace_done(again);
+    }
+
+    /// The count a take or a growth adds to a region's live bytes ([`count_in`]): an extent past the region is refused
+    /// before it is counted, and so is one the count cannot hold (two of the largest extent, 2^63 bytes on a 64-bit
+    /// target, would make it 0 again); a refusal leaves the count as it was, also while it runs.
+    #[test]
+    fn the_live_count_refuses_an_extent_past_the_region_and_never_wraps() {
+        let len = 64 * SLICE;
+        let live = AtomicUsize::new(3 * SLICE);
+        assert!(count_in(&live, 4 * SLICE, len));
+        assert_eq!(live.load(Relaxed), 7 * SLICE);
+        assert!(
+            count_in(&live, len, len),
+            "an extent of the whole region was refused"
+        );
+        assert_eq!(live.load(Relaxed), 7 * SLICE + len);
+
+        live.store(3 * SLICE, Relaxed);
+        let largest = extent(isize::MAX as usize);
+        assert_eq!(largest, 1 << (usize::BITS - 1));
+        for ext in [len + SLICE, largest] {
+            assert!(
+                !count_in(&live, ext, len),
+                "an extent of {ext} bytes past the region was counted"
+            );
+            assert_eq!(
+                live.load(Relaxed),
+                3 * SLICE,
+                "a refused extent changed the count"
+            );
+        }
+
+        // Near the top, whatever the region's length: refused instead of wrapped.
+        for (at, ext) in [(usize::MAX - (SLICE - 1), SLICE), (largest, largest)] {
+            live.store(at, Relaxed);
+            assert!(
+                !count_in(&live, ext, usize::MAX),
+                "a count of {at} took {ext} more bytes"
+            );
+            assert_eq!(live.load(Relaxed), at, "a refused extent changed the count");
+        }
+
+        // A refusal does not touch the count, not even for a moment: a thread that reads it meanwhile sees it unchanged
+        // (an extent counted first and taken off again after a check would show it at 0 here).
+        live.store(largest, Relaxed);
+        let done = AtomicBool::new(false);
+        let (refused, seen) = std::thread::scope(|s| {
+            let reader = s.spawn(|| {
+                while !done.load(Acquire) {
+                    let v = live.load(Acquire);
+                    if v != largest {
+                        return Some(v);
+                    }
+                }
+                None
+            });
+            let refused = (0..1 << 20).all(|_| {
+                !count_in(&live, largest, usize::MAX) && !count_in(&live, 2 * SLICE, SLICE)
+            });
+            done.store(true, Release);
+            (refused, reader.join().unwrap())
+        });
+        assert!(refused, "an extent was counted");
+        assert_eq!(
+            seen, None,
+            "a refused extent changed the count for a moment"
+        );
+    }
+
+    /// The take and the growth in place count before they act: with the region's count a slice below the top, a take
+    /// that fits the region is refused, and the block at the front does not grow in place but moves to the system
+    /// allocator, copied (a count added first and checked after would wrap, and serve both). The count is put back
+    /// before the checks.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_count_near_the_top_refuses_a_take_and_a_growth_in_place() {
+        let _one = exclusive();
+        if let Some(why) = unavailable() {
+            return skipped(why);
+        }
+        let mib = |m: usize| m << 20;
+        let layout = |size: usize| Layout::from_size_align(size, 64).unwrap();
+        let armed = arm_retried();
+        let r = &REGION[armed.0];
+        let (base, len) = (r.base.load(Relaxed), r.len.load(Relaxed));
+        let b = take(layout(mib(3)), false).expect("the owner's region serves");
+        // SAFETY: a block of 3 MiB the reserve served to this test.
+        unsafe { std::ptr::write_bytes(b, 0xc3, mib(3)) };
+        let (live, front) = (r.live.load(Acquire), r.bump.load(SeqCst));
+        let top = usize::MAX - (SLICE - 1);
+        r.live.fetch_add(top - live, AcqRel);
+        let taken = take(layout(mib(3)), true);
+        let after_take = (r.live.load(Acquire), r.bump.load(SeqCst));
+        // SAFETY: the 3 MiB block b, resized as by `realloc`.
+        let grown = unsafe { resize(b, layout(mib(3)), mib(5)) }.expect("the reserve's own block");
+        let after_grow = (r.live.load(Acquire), r.bump.load(SeqCst));
+        r.live.fetch_sub(top - live, AcqRel);
+
+        assert!(
+            taken.is_none(),
+            "a take was served with the count a slice below the top"
+        );
+        assert_eq!(
+            after_take,
+            (top, front),
+            "a refused take changed the count or the front"
+        );
+        assert!(
+            grown != b && !(base..base + len).contains(&(grown as usize)),
+            "the block at the front grew in place with the count a slice below the top"
+        );
+        // SAFETY: 3 MiB of the 5 MiB block the resize returned.
+        let copied = unsafe { std::slice::from_raw_parts(grown, mib(3)) };
+        assert!(
+            copied.iter().all(|&x| x == 0xc3),
+            "a block moved out lost bytes"
+        );
+        assert_eq!(
+            after_grow,
+            (top - mib(4), front),
+            "the block moved out still counts, or the front moved"
+        );
+        assert_eq!(r.live.load(Acquire), live - mib(4));
+        // SAFETY: the system allocator's block of 5 MiB, freed once.
+        unsafe { System.dealloc(grown, layout(mib(5))) };
+        trace_done(armed);
+    }
+
+    /// Takes of the largest layouts the reserve's alignments allow (an extent of 2^63 bytes on a 64-bit target) are
+    /// refused on the armed region, with its count and front unchanged; the region keeps serving.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_take_of_the_largest_layout_is_refused_and_the_region_keeps_serving() {
+        let _one = exclusive();
+        if let Some(why) = unavailable() {
+            return skipped(why);
+        }
+        let armed = arm_retried();
+        let r = &REGION[armed.0];
+        let (live, front) = (r.live.load(Acquire), r.bump.load(SeqCst));
+        for align in [1, 64, SLICE] {
+            let layout = Layout::from_size_align(isize::MAX as usize - (align - 1), align).unwrap();
+            for zeroed in [false, true] {
+                assert!(
+                    take(layout, zeroed).is_none(),
+                    "a block of {} bytes was served",
+                    layout.size()
+                );
+                assert_eq!(
+                    r.live.load(Acquire),
+                    live,
+                    "a refused take changed the region's count"
+                );
+                assert_eq!(r.bump.load(SeqCst), front, "a refused take moved the front");
+            }
+        }
+        let size = 3 << 20;
+        let p = take(Layout::from_size_align(size, 64).unwrap(), true)
+            .expect("the region stopped serving");
+        assert_eq!(
+            p as usize,
+            r.base.load(Relaxed) + front,
+            "the block after the refusals is not at the front"
+        );
+        assert!(give_back(p, size));
+        assert_eq!(r.live.load(Acquire), live);
+        trace_done(armed);
     }
 }
