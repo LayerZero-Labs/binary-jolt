@@ -1099,6 +1099,59 @@ mod tests {
         }
     }
 
+    /// A test that returns early says so on the test log, and why: libtest holds back what `print!` and `eprint!` write
+    /// in a test that passes, but not what is written to the standard error stream itself, so a pass that checked
+    /// nothing stays visible.
+    #[cfg(target_os = "linux")]
+    fn skipped(why: impl std::fmt::Display) {
+        use std::io::Write;
+        let test = std::thread::current()
+            .name()
+            .map(str::to_owned)
+            .unwrap_or_default();
+        let _ = writeln!(std::io::stderr(), "{test}: skipped: {why}");
+    }
+
+    /// Why no trace arms the reserve in this process, if none does.
+    #[cfg(target_os = "linux")]
+    fn unavailable() -> Option<String> {
+        if !config().on {
+            Some("MAGNETAR_PREFAULT_RESERVE turns the reserve off".into())
+        } else if span() == 0 {
+            Some("this host gives a region no address space (strict overcommit or a small RLIMIT_AS)".into())
+        } else {
+            None
+        }
+    }
+
+    /// Why the helpers fault in nothing ahead in this process, if they do not.
+    #[cfg(target_os = "linux")]
+    fn nothing_ahead() -> Option<String> {
+        (config().ahead == 0)
+            .then(|| "MAGNETAR_PREFAULT_RESERVE_AHEAD=0: the helpers fault in nothing ahead".into())
+    }
+
+    /// Why no helper starts in this process, if none does.
+    #[cfg(target_os = "linux")]
+    fn no_helpers() -> Option<String> {
+        (config().threads == 0)
+            .then(|| "MAGNETAR_PREFAULT_RESERVE_THREADS=0: no helper starts".into())
+    }
+
+    /// Why the memory left is too little for a test whose helpers fault in pages ahead, if it is: below `gib` GiB, or
+    /// unknown.
+    #[cfg(target_os = "linux")]
+    fn short_of_memory(gib: usize) -> Option<String> {
+        match headroom() {
+            None => Some("the memory left is unknown".into()),
+            Some(room) if room < gib << 30 => Some(format!(
+                "{} MiB of memory left, below {gib} GiB",
+                room >> 20
+            )),
+            Some(_) => None,
+        }
+    }
+
     /// The process's address space (`VmSize`), in bytes.
     #[cfg(target_os = "linux")]
     fn vm_size() -> usize {
@@ -1131,8 +1184,8 @@ mod tests {
     #[test]
     fn many_traces_reuse_a_few_regions() {
         let _one = exclusive();
-        if !config().on || span() == 0 {
-            return;
+        if let Some(why) = unavailable() {
+            return skipped(why);
         }
         let before = vm_size();
         let size = 3 << 20;
@@ -1285,8 +1338,8 @@ mod tests {
     #[test]
     fn a_region_dropped_without_trace_done_hands_the_reserve_back() {
         let _one = exclusive();
-        if !config().on || span() == 0 {
-            return;
+        if let Some(why) = unavailable() {
+            return skipped(why);
         }
         drop(arm_retried());
         let unwound = std::panic::catch_unwind(|| {
@@ -1314,8 +1367,8 @@ mod tests {
     #[test]
     fn a_refused_advice_turns_the_reserve_off() {
         let _one = exclusive();
-        if !config().on || config().ahead == 0 || config().threads == 0 || span() == 0 {
-            return;
+        if let Some(why) = unavailable().or_else(nothing_ahead).or_else(no_helpers) {
+            return skipped(why);
         }
         let armed = arm_retried();
         let r = &REGION[armed.0];
@@ -1353,8 +1406,10 @@ mod tests {
         assert_eq!(locked_bytes("VmLck:\t       0 kB\n"), Some(0));
         assert_eq!(locked_bytes("VmSize: 1 kB\n"), None);
         let _one = exclusive();
-        if !config().on || span() == 0 || memory_locked() {
-            return;
+        if let Some(why) = unavailable()
+            .or_else(|| memory_locked().then(|| "this process has locked memory already".into()))
+        {
+            return skipped(why);
         }
         let slot = {
             let armed = arm_retried();
@@ -1378,7 +1433,7 @@ mod tests {
         // SAFETY: one page of a live block, locked and unlocked again below.
         if unsafe { libc::mlock(start as *const libc::c_void, page) } != 0 {
             // RLIMIT_MEMLOCK of 0: nothing can be locked here.
-            return;
+            return skipped("RLIMIT_MEMLOCK lets this process lock nothing");
         }
         assert!(memory_locked());
         // An arm that owns the reserve under locked memory leaves no region serving.
@@ -1419,8 +1474,11 @@ mod tests {
     #[test]
     fn a_slice_that_fails_to_fault_in_stops_its_helper() {
         let _one = exclusive();
-        if !config().on || config().ahead == 0 || span() == 0 || headroom().is_none_or(|room| room < 4 << 30) {
-            return;
+        if let Some(why) = unavailable()
+            .or_else(nothing_ahead)
+            .or_else(|| short_of_memory(4))
+        {
+            return skipped(why);
         }
         // No large byte traced yet: the helpers wait at the front.
         let armed = arm_retried();
@@ -1447,7 +1505,11 @@ mod tests {
         trace_done(armed);
         if unsupported || counted == 0 {
             // A kernel without the advice stopped every helper, or none started.
-            return;
+            return skipped(if unsupported {
+                "the kernel refused the advice: every helper stopped"
+            } else {
+                "no helper started"
+            });
         }
         assert!(stopped, "a helper went on after its slice failed to fault in");
         if counted > 1 {
@@ -1461,8 +1523,11 @@ mod tests {
     #[test]
     fn no_page_stays_faulted_in_under_a_freed_block() {
         let _one = exclusive();
-        if !config().on || config().ahead == 0 || span() == 0 || headroom().is_none_or(|room| room < 8 << 30) {
-            return;
+        if let Some(why) = unavailable()
+            .or_else(nothing_ahead)
+            .or_else(|| short_of_memory(8))
+        {
+            return skipped(why);
         }
         let armed = arm_retried();
         let arms = ARMS.load(Relaxed);
@@ -1484,7 +1549,9 @@ mod tests {
         }
         if ARMS.load(Relaxed) != arms {
             // Another test's trace armed the reserve meanwhile: the region is its own now.
-            return;
+            return skipped(
+                "another test's trace armed the reserve meanwhile: the region is its own now",
+            );
         }
         assert_eq!(resident(base + from, to - from), 0, "pages faulted in under freed blocks stayed resident");
     }
@@ -1506,8 +1573,11 @@ mod tests {
     #[test]
     fn a_proof_that_ends_before_mosaic_gives_the_pages_ahead_back() {
         let _one = exclusive();
-        if !config().on || config().ahead == 0 || span() == 0 || headroom().is_none_or(|room| room < 4 << 30) {
-            return;
+        if let Some(why) = unavailable()
+            .or_else(nothing_ahead)
+            .or_else(|| short_of_memory(4))
+        {
+            return skipped(why);
         }
         let armed = arm_retried();
         let arms = ARMS.load(Relaxed);
@@ -1519,7 +1589,9 @@ mod tests {
         while ahead() < 16 << 20 {
             if now_ns() - start > 10_000_000_000 {
                 // A kernel without MADV_POPULATE_WRITE faults nothing in ahead.
-                return;
+                return skipped(
+                    "no page faulted in ahead within 10 s (a kernel without MADV_POPULATE_WRITE)",
+                );
             }
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
@@ -1530,7 +1602,7 @@ mod tests {
         drop(ReleaseAhead);
         if ARMS.load(Relaxed) != arms {
             // Another test's trace armed the reserve meanwhile: the region and its pages are its own now.
-            return;
+            return skipped("another test's trace armed the reserve meanwhile: the region and its pages are its own now");
         }
         let to = r.bump.load(Acquire);
         assert!(to >= from + (16 << 20), "the front did not move past the pages ahead");
@@ -1645,8 +1717,11 @@ mod tests {
     #[test]
     fn a_written_scope_keeps_the_pages_ahead_over_its_share_and_gives_back_the_rest() {
         let _one = exclusive();
-        if !config().on || config().ahead == 0 || span() == 0 || headroom().is_none_or(|room| room < 4 << 30) {
-            return;
+        if let Some(why) = unavailable()
+            .or_else(nothing_ahead)
+            .or_else(|| short_of_memory(4))
+        {
+            return skipped(why);
         }
         let armed = arm_retried();
         let r = &REGION[armed.0];
@@ -1661,7 +1736,9 @@ mod tests {
             if now_ns() - start > 10_000_000_000 {
                 // A kernel without MADV_POPULATE_WRITE faults nothing in ahead.
                 trace_done(armed);
-                return;
+                return skipped(
+                    "no page faulted in ahead within 10 s (a kernel without MADV_POPULATE_WRITE)",
+                );
             }
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
@@ -1703,8 +1780,8 @@ mod tests {
     #[test]
     fn a_written_scope_on_a_block_below_the_minimum_is_a_no_op() {
         let _one = exclusive();
-        if !config().on || span() == 0 {
-            return;
+        if let Some(why) = unavailable() {
+            return skipped(why);
         }
         let armed = arm_retried();
         let r = &REGION[armed.0];
@@ -1716,5 +1793,141 @@ mod tests {
         }
         assert_eq!(r.bump.load(SeqCst), front, "the front moved for a block below the minimum");
         trace_done(armed);
+    }
+
+    /// A resize keeps the zeroed contract. A block that shrinks stays where it is and its tail goes back to the kernel;
+    /// the front does not move back, so no block is served over that tail before the region is reused (the zeroed block
+    /// taken next lies past the old extent, and reads zero). The block at the front grows in place and keeps its bytes;
+    /// one behind the front moves to the front, copied, and its old range goes back; one resized below the smallest block
+    /// the reserve serves moves to the system allocator, copied, and its range goes back. Once every block is freed, the
+    /// next arm reuses the region from its start, and a zeroed block over every range written above reads zero.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_resize_keeps_the_zeroed_contract() {
+        let _one = exclusive();
+        if let Some(why) = unavailable() {
+            return skipped(why);
+        }
+        let mib = |m: usize| m << 20;
+        let layout = |size: usize| Layout::from_size_align(size, 64).unwrap();
+        // SAFETY (both): `p` is a block of at least `size` bytes this test holds.
+        let fill =
+            |p: *mut u8, size: usize, byte: u8| unsafe { std::ptr::write_bytes(p, byte, size) };
+        let reads = |p: *mut u8, size: usize, byte: u8| {
+            unsafe { std::slice::from_raw_parts(p, size) }
+                .iter()
+                .all(|&b| b == byte)
+        };
+        let armed = arm_retried();
+        let slot = armed.0;
+        let r = &REGION[slot];
+        let (base, len) = (r.base.load(Relaxed), r.len.load(Relaxed));
+        let inside = |p: *mut u8| (base..base + len).contains(&(p as usize));
+        let live = || r.live.load(Acquire);
+
+        // Shrink in place: 9 MiB (an extent of 10) to 3 MiB (4): the tail's 6 MiB go back.
+        let a = take(layout(mib(9)), false).expect("the owner's region serves");
+        fill(a, mib(9), 0xa1);
+        let before = live();
+        // SAFETY: a block of 9 MiB the reserve served, resized as by `realloc`.
+        let shrunk = unsafe { resize(a, layout(mib(9)), mib(3)) }.expect("the reserve's own block");
+        assert_eq!(shrunk, a, "a block that shrinks moved");
+        assert!(reads(a, mib(3), 0xa1), "a block that shrinks lost bytes");
+        assert_eq!(
+            live(),
+            before - mib(6),
+            "the shrunk tail still counts as live"
+        );
+        assert_eq!(
+            resident(a as usize + mib(4), mib(6)),
+            0,
+            "pages of the shrunk tail stayed resident"
+        );
+        let z = take(layout(mib(6)), true).expect("the owner's region serves");
+        assert!(
+            z as usize >= a as usize + mib(10),
+            "a zeroed block was served over the shrunk tail"
+        );
+        assert!(reads(z, mib(6), 0), "a zeroed block reads nonzero");
+
+        // Grow at the front: z is the last block served, so it grows in place and keeps its bytes.
+        fill(z, mib(6), 0xb2);
+        let before = live();
+        // SAFETY: as above, for the 6 MiB block z.
+        let grown = unsafe { resize(z, layout(mib(6)), mib(13)) }.expect("the reserve's own block");
+        assert_eq!(grown, z, "the block at the front moved to grow");
+        assert!(reads(z, mib(6), 0xb2), "a block grown in place lost bytes");
+        assert_eq!(
+            r.bump.load(SeqCst),
+            z as usize - base + mib(14),
+            "the front is not at the grown block's end"
+        );
+        assert_eq!(live(), before + mib(8));
+
+        // Grow behind the front: `a` moves to the front, copied, and its old range goes back.
+        let before = live();
+        // SAFETY: as above, for the 3 MiB block `a`.
+        let moved = unsafe { resize(a, layout(mib(3)), mib(5)) }.expect("the reserve's own block");
+        assert!(
+            moved != a && inside(moved),
+            "a block behind the front grew in place, or left the region"
+        );
+        assert_eq!(
+            moved as usize,
+            z as usize + mib(14),
+            "the moved block is not at the front"
+        );
+        assert!(reads(moved, mib(3), 0xa1), "a moved block lost bytes");
+        assert_eq!(
+            resident(a as usize, mib(4)),
+            0,
+            "pages of a moved block's old range stayed resident"
+        );
+        assert_eq!(live(), before + mib(6) - mib(4));
+
+        // Below the smallest block the reserve serves: z moves to the system allocator.
+        let small = MIN.load(Acquire) - 1;
+        let before = live();
+        // SAFETY: as above, for the 13 MiB block z.
+        let out = unsafe { resize(z, layout(mib(13)), small) }.expect("the reserve's own block");
+        assert!(
+            !out.is_null() && !inside(out),
+            "a block resized below the minimum stayed in the region"
+        );
+        assert!(
+            reads(out, small, 0xb2),
+            "a block moved to the system allocator lost bytes"
+        );
+        assert_eq!(
+            resident(z as usize, mib(14)),
+            0,
+            "pages of a block moved out stayed resident"
+        );
+        assert_eq!(live(), before - mib(14));
+        // SAFETY: the system allocator's block of `small` bytes, freed once.
+        unsafe { System.dealloc(out, layout(small)) };
+
+        // Every block freed: the next arm reuses the region from its start, and its zeroed blocks read zero over every
+        // range written above.
+        assert!(give_back(moved, mib(5)));
+        let written = (a as usize - base)..r.bump.load(SeqCst);
+        trace_done(armed);
+        let again = arm_retried();
+        assert_eq!(
+            again.0, slot,
+            "the next arm did not reuse the region whose blocks are all freed"
+        );
+        let all = take(layout(written.end), true).expect("the reused region serves");
+        assert_eq!(
+            all as usize, base,
+            "the reused region's front did not restart at its start"
+        );
+        // SAFETY: inside the block of `written.end` bytes just taken.
+        assert!(
+            reads(unsafe { all.add(written.start) }, written.len(), 0),
+            "a zeroed block of the reused region reads bytes written before"
+        );
+        assert!(give_back(all, written.end));
+        trace_done(again);
     }
 }

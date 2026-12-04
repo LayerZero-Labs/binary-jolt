@@ -119,5 +119,19 @@ fn proofs_side_by_side_equal_the_proofs_alone() {
     if cfg!(target_os = "linux") && std::env::var_os("MAGNETAR_PREFAULT_RESERVE").is_none() && before.arms > 0 {
         assert!(before.served > 0, "{before:?}: the reserve armed, no block served");
         assert!(after.arms > before.arms, "{after:?}: no trace side by side started the reserve");
+    } else {
+        // Said on the test log, which libtest holds back for `eprintln!` in a test that passes.
+        use std::io::Write;
+        let why = if !cfg!(target_os = "linux") {
+            "the reserve serves on Linux only"
+        } else if std::env::var_os("MAGNETAR_PREFAULT_RESERVE").is_some() {
+            "MAGNETAR_PREFAULT_RESERVE is set"
+        } else {
+            "no trace armed the reserve (a host that gives it no address space proves without it)"
+        };
+        let _ = writeln!(
+            std::io::stderr(),
+            "proofs_side_by_side_equal_the_proofs_alone: the reserve's checks skipped: {why}"
+        );
     }
 }

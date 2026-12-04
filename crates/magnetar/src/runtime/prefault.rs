@@ -278,6 +278,13 @@ mod tests {
     #[test]
     fn a_range_that_cannot_be_faulted_in_fails_the_advice() {
         if !kernel_populates() {
+            // Said on the test log, which libtest holds back for `eprintln!` in a test that passes.
+            use std::io::Write;
+            let why = "this kernel does not take MADV_POPULATE_WRITE (before Linux 5.14)";
+            let _ = writeln!(
+                std::io::stderr(),
+                "a_range_that_cannot_be_faulted_in_fails_the_advice: skipped: {why}"
+            );
             return;
         }
         let page = page_size();

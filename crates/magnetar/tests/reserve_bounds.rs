@@ -27,10 +27,20 @@ fn kib_field(file: &str, key: &str) -> usize {
     line[key.len()..].trim().trim_end_matches("kB").trim().parse::<usize>().unwrap() * 1024
 }
 
+/// A test that returns early says so on the test log, and why: libtest holds back what `print!` and `eprint!` write in
+/// a test that passes, but not what is written to the standard error stream itself.
+fn skipped(why: &str) {
+    use std::io::Write;
+    let _ = writeln!(
+        std::io::stderr(),
+        "proofs_that_end_before_mosaic_keep_the_reserve_bounded: skipped: {why}"
+    );
+}
+
 #[test]
 fn proofs_that_end_before_mosaic_keep_the_reserve_bounded() {
     if std::env::var_os("MAGNETAR_PREFAULT_RESERVE").is_some() || std::env::var_os("MAGNETAR_PREFAULT").is_some() {
-        return;
+        return skipped("MAGNETAR_PREFAULT_RESERVE or MAGNETAR_PREFAULT is set");
     }
     // A larger multiple than the default, so that the pages ahead outlast the witness's blocks: a guard that did not
     // give them back would leave them resident.
@@ -43,8 +53,9 @@ fn proofs_that_end_before_mosaic_keep_the_reserve_bounded() {
     drop(parts());
     let first = pool::reserve_served();
     if first.arms == 0 {
-        // A host that gives the reserve no address space proves without it.
-        return;
+        return skipped(
+            "no trace armed the reserve (a host that gives it no address space proves without it)",
+        );
     }
     let (vm, rss) = (kib_field("/proc/self/status", "VmSize:"), kib_field("/proc/self/status", "VmRSS:"));
     for t in 0..TRACES {

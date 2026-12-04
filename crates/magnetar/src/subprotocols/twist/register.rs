@@ -394,3 +394,6 @@ fn verify_file<V: VerifierTr + ?Sized>(tr: &mut V, bits: Bits, inputs: &[Claim])
     let ve = verify_val_eval(tr, &r_t, &val)?;
     Ok(output(&bits, &plan, r_t, r_k, Opened { val, inc, addr }, ve))
 }
+
+#[cfg(test)]
+mod tests;
