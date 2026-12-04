@@ -36,10 +36,10 @@
 //! rayon. The waits outside rayon:
 //! - DL-B's joint stage ([`crate::subprotocols::dl::prove_broadcast_joint`], on the per-core pool) waits for its
 //!   companion's next round message, a job it queued to the companion pool ([`companion`], workers
-//!   `magnetar-companion-N`). That pool runs only such jobs, and each only computes: it waits on no other job, thread
-//!   or pool (at most, briefly, on a lock of the last item), so the pool's workers are never stuck and the job runs
-//!   whatever the other pools and proofs do. Without that pool (its threads refused), or on one of its workers, the
-//!   stage runs its companion on its own thread between its rounds.
+//!   `magnetar-companion-N`). That pool runs only such jobs, and each only computes: outside rayon it waits on no other
+//!   job, thread or pool (at most, briefly, on a lock of the last item), so the pool's workers are never stuck and the
+//!   job runs whatever the other pools and proofs do. Without that pool (its threads refused), or on one of its
+//!   workers, the stage runs its companion on its own thread between its rounds.
 //! - A lane's join: a worker of the prover's pool (or the frontend's caller) joins the lane's thread, which waits in
 //!   `install` for the lane on the lanes' pool; a lane waits outside rayon on nothing and queues nothing to the
 //!   prover's pool.

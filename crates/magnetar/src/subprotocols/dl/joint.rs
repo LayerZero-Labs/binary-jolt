@@ -303,8 +303,23 @@ pub(super) mod tests {
     use std::sync::atomic::AtomicBool;
     use std::time::Duration;
 
-    /// Tests: every joint stage runs its companion on its own thread, as without the companion pool (the same bytes).
+    /// Tests: every joint stage runs its companion on its stage's thread, as without the companion pool (the same
+    /// bytes). The switch is the process's: while a test sets it, the joint stages of tests running beside it take that
+    /// path too. Their bytes are the same, so none fails; they only cover the jobs path less for that while.
     pub(crate) static INLINE: AtomicBool = AtomicBool::new(false);
+
+    /// Runs `f` on a thread of its own and waits for it at most `bound`: a stall fails the test instead of hanging it,
+    /// and a panic in `f` fails it as its own.
+    fn bounded<R: Send + 'static>(bound: Duration, f: impl FnOnce() -> R + Send + 'static) -> R {
+        let (done, finished) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = done.send(std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)));
+        });
+        match finished.recv_timeout(bound).expect("the test ends within its bound") {
+            Ok(out) => out,
+            Err(panic) => std::panic::resume_unwind(panic),
+        }
+    }
 
     /// Records the messages; its challenges come from a fixed stream, whatever is sent.
     struct Recorder {
@@ -387,6 +402,10 @@ pub(super) mod tests {
     /// messages and result as jobs of a pool and on the stage's thread (without a pool, or on one of its workers).
     #[test]
     fn jobs_and_the_stages_thread_agree() {
+        bounded(Duration::from_secs(120), jobs_and_the_stages_thread_agree_within);
+    }
+
+    fn jobs_and_the_stages_thread_agree_within() {
         let pool = two_workers();
         let run = |pool: Option<&rayon::ThreadPool>| {
             let mut tr = Recorder::new(0x5eed);
@@ -412,6 +431,10 @@ pub(super) mod tests {
     /// (its own messages from then on) and the companion's error comes back, on the stage's thread and as jobs.
     #[test]
     fn a_stopped_companion_leaves_the_stage_alone() {
+        bounded(Duration::from_secs(120), a_stopped_companion_leaves_the_stage_alone_within);
+    }
+
+    fn a_stopped_companion_leaves_the_stage_alone_within() {
         let pool = two_workers();
         let mut alone = Recorder::new(0xa1);
         let point = stage(&mut alone, 6);
@@ -424,7 +447,8 @@ pub(super) mod tests {
             let panics = || Ok(Sum { panic_at: Some(3), ..Sum::new() });
             let (p, comp) = joint_rounds(&mut tr, pool, false, panics, |jt| stage(jt, 6));
             assert!(matches!(comp, Err(Error::Witness(PANICKED))), "the panic as an error");
-            assert!(tr.sent[..4] != alone.sent[..4] && tr.sent[4..] == alone.sent[4..] && p == point, "alone after the panic");
+            assert!((0..4).all(|k| tr.sent[k] != alone.sent[k]), "the companion's messages up to its panic");
+            assert!(tr.sent[4..] == alone.sent[4..] && p == point, "alone after the panic");
         }
     }
 
@@ -478,6 +502,7 @@ pub(super) mod tests {
             let (pool, lanes) = crate::zkvm::prover::frontend::prove_before_mosaic(&mut p, &parts.public(), &parts.witness()).expect("the frontend proves");
             (p.narg().to_vec(), lanes, pool)
         };
+        assert!(crate::runtime::workers::companion().is_some(), "the companion pool, for the jobs");
         let jobs = prove();
         INLINE.store(true, std::sync::atomic::Ordering::Relaxed);
         let inline = std::panic::catch_unwind(std::panic::AssertUnwindSafe(prove));

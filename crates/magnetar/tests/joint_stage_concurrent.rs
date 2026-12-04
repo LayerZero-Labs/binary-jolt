@@ -7,8 +7,9 @@
 //! on a lanes' pool of two workers. Half the threads run the frontend in `runtime::workers::install`, a whole proof on
 //! a worker of the prover's pool as `e2e::prove` runs it, the others call it from their own thread. The threads of a
 //! case share its inputs, built afresh for them, so their first round also starts on cold caches (the padding-aware
-//! passes on). Every proof's NARG strings equal the ones proved alone, and each round ends within a time bound: a stall
-//! fails the test instead of hanging it. A binary of its own: the pools are the process's, sized when first used.
+//! passes on). Every proof's NARG strings equal the ones proved alone. Each proof ends within a time bound of the one
+//! before it, and the proofs alone within one too: a stall fails the test instead of hanging it. A binary of its own:
+//! the pools are the process's, sized when first used.
 #![cfg(feature = "pcs-whir")]
 
 use magnetar::pcs::hash::DefaultHash;
@@ -26,14 +27,27 @@ use std::time::Duration;
 /// Proofs at once: six with an M table (the companion pool's two workers and one more joint stage, and some) and two
 /// without.
 const THREADS: usize = 8;
-/// Rounds of `THREADS` proofs.
-const ROUNDS: usize = 12;
-/// A round's bound, far above its time on a slow runner.
-const ROUND_BOUND: Duration = Duration::from_secs(300);
+/// Rounds of `THREADS` proofs. Without the fix only some rounds stall, so a run has many.
+const ROUNDS: usize = 48;
+/// The bound on a proof's end after the one before it, far above a round's time on a slow runner.
+const BOUND: Duration = Duration::from_secs(300);
 
 /// The case thread `t` proves: 0 with an M table, 1 (every fourth thread) without.
 fn case_of(t: usize) -> usize {
     usize::from(t % 4 == 3)
+}
+
+/// Runs `f` on a thread of its own and waits for it at most [`BOUND`]: a stall fails the test instead of hanging it,
+/// and a panic in `f` fails it as its own.
+fn bounded<R: Send + 'static>(f: impl FnOnce() -> R + Send + 'static) -> R {
+    let (done, finished) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = done.send(std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)));
+    });
+    match finished.recv_timeout(BOUND).expect("the proofs alone end within the bound") {
+        Ok(out) => out,
+        Err(panic) => std::panic::resume_unwind(panic),
+    }
 }
 
 /// The frontend's NARG string up to Mosaic, and the lanes' (none without an M table).
@@ -65,7 +79,10 @@ fn concurrent_m_table_proofs_do_not_stall() {
     };
     let plans = [plan(Some(MOP_ALL), 11), plan(None, 0)];
     let built = |plan: &Plan| census::parts::<DefaultHash>(plan).expect("the case's parts");
-    let alone: Vec<_> = plans.iter().map(|plan| prove(&built(plan))).collect();
+    let alone = bounded({
+        let plans = plans.clone();
+        move || plans.iter().map(|plan| prove(&built(plan))).collect::<Vec<_>>()
+    });
     assert!(alone[0].1.is_some() && alone[1].1.is_none(), "one case with an M table, one without");
     let shared: Vec<Arc<ProverInputs>> = plans.iter().map(|plan| Arc::new(built(plan))).collect();
 
@@ -91,7 +108,7 @@ fn concurrent_m_table_proofs_do_not_stall() {
     for round in 0..ROUNDS {
         for _ in 0..THREADS {
             let (t, r, narg) = finished
-                .recv_timeout(ROUND_BOUND)
+                .recv_timeout(BOUND)
                 .unwrap_or_else(|_| panic!("round {round}: a proof stalled ({THREADS} at once, the pools at two workers)"));
             let narg = narg.unwrap_or_else(|e| panic!("{e}"));
             assert_eq!(r, round);

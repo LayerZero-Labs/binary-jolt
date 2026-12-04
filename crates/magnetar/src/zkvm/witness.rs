@@ -35,9 +35,10 @@ thread_local! {
     pub static DENSE_PASSES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// Run `f` with the test switch [`DENSE_PASSES`] set to `dense` on this thread (a thread the prover
-/// spawns, such as the M Router's companion, takes its caller's [`dense_passes`]); without tests
-/// the switch is the process-wide `MAGNETAR_DENSE_PASSES` and this only runs `f`.
+/// Run `f` with the test switch [`DENSE_PASSES`] set to `dense` on this thread (work the prover
+/// hands to another thread or pool, such as the M Router's companion rounds on the companion pool,
+/// takes its caller's [`dense_passes`]); without tests the switch is the process-wide
+/// `MAGNETAR_DENSE_PASSES` and this only runs `f`.
 pub fn inherit_dense_passes<R>(dense: bool, f: impl FnOnce() -> R) -> R {
     #[cfg(test)]
     {

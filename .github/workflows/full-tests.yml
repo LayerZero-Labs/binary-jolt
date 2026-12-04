@@ -74,8 +74,8 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # Build once, in parallel: one job compiles the library tests, one the corpus, statement-binding and Fiat-Shamir
-  # census test binaries.
+  # Build once, in parallel: one job compiles the library tests, one the corpus, statement-binding, Fiat-Shamir census
+  # and concurrent-proofs test binaries.
   # Every backend is built in; the integration tests prove with the default backend, which MAGNETAR_PCS selects at
   # run time, so one binary serves every backend's test job. Both restore the same cache; only the library job saves
   # it (on main), so they never race on one key.
@@ -133,16 +133,17 @@ jobs:
           workspaces: crates/magnetar -> target
           shared-key: full-tests
           save-if: false
-      - name: Build the corpus, statement-binding and Fiat-Shamir census test binaries
+      - name: Build the corpus, statement-binding, Fiat-Shamir census and concurrent-proofs test binaries
         run: |
           out="$RUNNER_TEMP/full-pass-bin"
           mkdir -p "$out"
           cargo test --profile build-fast --locked \
-            --test corpus --test statement_binding --test fs_census_jolt --no-run --message-format=json-render-diagnostics |
+            --test corpus --test statement_binding --test fs_census_jolt --test joint_stage_concurrent \
+            --no-run --message-format=json-render-diagnostics |
             jq -r 'select(.reason == "compiler-artifact" and .profile.test and .executable != null) | "\(.target.name) \(.executable)"' |
             while read -r name exe; do cp "$exe" "$out/$name"; done
           ls -l "$out"
-          test "$(find "$out" -type f | wc -l)" -eq 3
+          test "$(find "$out" -type f | wc -l)" -eq 4
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: full-pass-bin-integration
@@ -422,6 +423,12 @@ jobs:
         if: matrix.backend == 'whir'
         timeout-minutes: 20
         run: '"$RUNNER_TEMP/full-pass-bin/fs_census_jolt" --ignored --test-threads 1'
+      # Several proofs at once in one process on two-worker pools: DL-B's joint stage and its companion never wait on
+      # each other across proofs. One backend's job runs it.
+      - name: concurrent proofs with an M table on small pools
+        if: matrix.backend == 'whir'
+        timeout-minutes: 15
+        run: '"$RUNNER_TEMP/full-pass-bin/joint_stage_concurrent"'
 
   full-tests-akita:
     name: Full tests (akita)
