@@ -168,7 +168,7 @@ def last_used_column(lay):
 # [identifier, producer]: the identifier is the ledger's (`ledger_jolt.claim_lists`), the producer the kind-1 stage
 # whose pool tag pushes the claim (J4 plan §2.15 item 16, `jolt_mode::types::tag`, in production order: spartan, next (Next
 # and the boundary), routers (shift and load), mblock, store, ram, trees_a, dl_a, dl_b (with the M Router and Trees M
-# inside DL-B), register, trees_b, dl_c, shout).
+# inside DL-B), register, dl_c, shout).
 def _zb_order(h):
     z = ["D.rest0", "D.pc", "D.rest1", "D.rest2", "D.rest3"]
     if h:

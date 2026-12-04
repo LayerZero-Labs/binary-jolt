@@ -178,9 +178,9 @@ bound	src/zkvm/prover/shout_sparse.rs	1 << 31	1	impl	J9.1: a fetch address is be
 bound	src/zkvm/prover/sites.rs	n > 0	2	test	sites.rs: the FS-site census recorder forwards only non-empty receives and challenges (a checker)
 bound	src/zkvm/prover/slots.rs	w_pc > 16	1	encoding	J9.1 O4: D.pc_hi has w_hi = 0 bits for w_pc <= 16, else 2^ceil(log2(w_pc - 16))
 bound	src/zkvm/prover/stage/shout.rs	n < 2	1	impl	J9.4: Shout's prover needs T = 2^n >= 4 cycles (n >= 2, every claim point of length n)
-const	src/zkvm/prover/program_slot/committed_tests.rs	PER_ROLE_MIXED_KAT	["3827234603dce0d8a148a89237cb5ada53a68f55e1611e56cebc5b445925530f","94da9d03bf3b4240caa6608620811062139948f5c2483e1efcbd9c0584331942","414563",]	test	WHIR per-role guest proof reference
-const	src/zkvm/prover/program_slot/committed_tests.rs	PER_ROLE_MIXED_PREFIX	["4a878c055e0b9aa74c18b0c8a6128a25a4129125154299aadae2a2de5d3cd53c","52033","af4f074e451ca06c347ffc4e85c0848b"]	test	WHIR per-role guest proof reference
-const	src/zkvm/prover/program_slot/committed_tests.rs	PER_ROLE_TRACE_ONLY_PREFIX	["26e21e373a712d0ae00d6844c66a92be567327b05836e33745ad24ab8e346dfc","1b87f25b8b586953fc72130e82f3d0b700feb3349bf58c0113940b6e0e0afefb","47163","b418d4fb8515752e2d75ce582f8f74ff",]	test	WHIR per-role guest proof reference
+const	src/zkvm/prover/program_slot/committed_tests.rs	PER_ROLE_MIXED_KAT	["4b4056349a20b16490c72f6599a92e19ebb94b6416cd10e86466616e29cc6e3b","999b52c3ab1027911127d3980771f2a903f7fb0ef1ea7d3f1bbce5df6be00ac3","414277",]	test	WHIR per-role guest proof reference
+const	src/zkvm/prover/program_slot/committed_tests.rs	PER_ROLE_MIXED_PREFIX	["ed69d02a92f832cd29cb0bf00b2c6986c8158d7b4e7613851caa5ef2dc8e4026","52033","7bed2abaeceab90fdd7e1ed4e0d7577a"]	test	WHIR per-role guest proof reference
+const	src/zkvm/prover/program_slot/committed_tests.rs	PER_ROLE_TRACE_ONLY_PREFIX	["968dfc69135e7f652afd6a996b05f5781807a92a1dc25832431a5932918ccd06","2a643a19d98c10f9345a773bd5c74763b6cadaadcff220077e20b36e823d4d7e","47163","ed01853e90af76116e25981247656dfd",]	test	WHIR per-role guest proof reference
 const	src/zkvm/prover/advice/forgery_tests.rs	N	4	test	J7.5 and J10.4 advice forgery harness
 const	src/zkvm/prover/advice/forgery_tests.rs	L	17	test	J7.5 and J10.4 advice forgery harness
 const	src/zkvm/prover/advice/forgery_tests.rs	HARNESS_LOG_MIN	19	test	J7.5 and J10.4 advice forgery harness

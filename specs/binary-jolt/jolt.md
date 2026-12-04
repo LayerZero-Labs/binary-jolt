@@ -302,7 +302,7 @@ Tag `magnetar/jolt/parameter-set`; parts, in order:
      generator sources in this order (`emit_jolt.PARAMETRIC_SOURCES`): `tools/protocol/cpu/{datapath_jolt, layout_jolt,
      emit_jolt, datapath_rv64imac}.py`, `tools/protocol/base/{circuit, datapath, microcode, onecycle_datapath,
      onecycle_microcode, onecycle_router}.py` (repository paths as bytes, then each file's bytes). Pinned value:
-     PD = `513e98e25be9bf56d5eabb8f25680f9bff36ea8ff88854cd2952abf284ceff09`; a generator change changes PD and the
+     PD = `88158c0f1f72e9e2bf5e14d6421db5ad0cea871917028bdaaa7d3c907510c3f7`; a generator change changes PD and the
      spec;
    - **IM**, the instance's CPU manifest digest: SHA3-256 of the instance's `manifest.json`, the JSON object
      {`version`: VERSION, `kind`: 1, `L`, `w_pc`, `w_hi`, `a_mode`, `artifacts`: {each of `matrices.json`,
@@ -313,11 +313,11 @@ Tag `magnetar/jolt/parameter-set`; parts, in order:
    - **M**, the M circuit's digest for P: `digest_framed(magnetar/rv64m/m-circuit, [SHA3-256(artifacts/protocol/m/
      manifest.json), P as u16 LE])` (`Circuit::m_table_for`'s);
    - **known-answer values** (`specs/binary-jolt/kat/identity_kat.json`, pinned by the tests
-     `identity_known_answers` and `identity_equals_the_spec_pin` of `crates/magnetar/src/zkvm/circuit/jolt.rs`): for (L, w_pc) = (24, 22), IM = `078ec598…f4d62d`; the circuit
-     manifest is `8899cc458de6ec88cb49a5176facd39786e3a7d3daa1e36e3c5508189b1db6ff` for P = 0 and
-     `a85f143928f847be5b65d7b88b8ef2205185f8b6a83d04e7711fb26bb50ecae9` for the full set P = 0x1FFF; the identity of
+     `identity_known_answers` and `identity_equals_the_spec_pin` of `crates/magnetar/src/zkvm/circuit/jolt.rs`): for (L, w_pc) = (24, 22), IM = `784980ee…2d5d50`; the circuit
+     manifest is `8da5252e632a1b1eb84a13d06359d58e9309a101a4fc937e602c5277bac7e909` for P = 0 and
+     `e42f63c4d31a806e8f659ed8e90d66bd7614e68229b8b835e31d69661af10e70` for the full set P = 0x1FFF; the identity of
      (Jolt, n = 24, L = 24, ℓ = 20, ℓ′ = 0, r₁ = 17 Round1, A mode 1, Akita, that manifest) with placeholder PCS
-     digests 0x44/0x55/0x66 × 32 is `2db55337b39f230cb9b00b2de238c888382239189ee4df46c86a39658ffc5b11`, pinned by
+     digests 0x44/0x55/0x66 × 32 is `7275d92b12a4adbe27e088b720a5ddce12b9085cfde8c34b9dcd572b629946e1`, pinned by
      the tests of `crates/magnetar/src/zkvm/statement.rs`. The generator's tests check every instance against the
      generator byte for byte, and a generator change changes PD and these values;
 7. the PCS identity of every slot of the layout, in slot order (B, J10: protocol, geometry and setup digests).
