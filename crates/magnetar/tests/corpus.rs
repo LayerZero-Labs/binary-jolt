@@ -422,7 +422,7 @@ fn peak_rss() -> Result<u64, Value> {
 fn verify_without_witness<B: Pcs>(parts: ProverInputs, vk: &B::VerifierKey, c_t: Option<&[u8]>, narg: &[u8]) -> Result<(u128, u64), Value> {
     use magnetar::zkvm::prover::params::ProgramMode;
     let ProverInputs { circuits, key, params, statement, table, ram, advice, program, slots,
-        cpu, mplanes, tau, pair, ram_w, advice_w, program_w, slots_w } = parts;
+        cpu, mplanes, tau, pair, ram_w, advice_w, program_w, slots_w, .. } = parts;
     drop((cpu, mplanes, tau, pair, ram_w, advice_w, program_w, slots_w));
     magnetar::runtime::pool::clear();
     #[cfg(all(target_os = "linux", target_env = "gnu"))]

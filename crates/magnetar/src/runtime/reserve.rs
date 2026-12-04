@@ -14,8 +14,9 @@
 //! more allocated since the trace started ahead of the reserve's front (the bytes it handed out). The trace's own
 //! blocks predict the proof's later demand: on the reference guests whose traces allocate such blocks, the blocks served
 //! after the trace are 7.7 to 20 times those allocated during it. Pages faulted in and still not handed out when the
-//! pool is cleared (Mosaic's start: the frontend's end) go back to the kernel ([`release_ahead`]). Beyond its blocks
-//! the reserve thus holds at most that many bytes, and only until the frontend ends.
+//! pool is cleared (Mosaic's start: the frontend's end) go back to the kernel ([`release_ahead`]), and so do they when
+//! the proof stops before it: a proof holds a [`ReleaseAhead`] from its parts' assembly on (an error, parts dropped
+//! unproved). Beyond its blocks the reserve thus holds at most that many bytes, and only until the frontend ends.
 //!
 //! A zeroed block may stay partly untouched: a table padded to a power of two is written in its rows only, and its
 //! zero tail is never faulted in without the reserve. Such a table has more than half its rows written, so a zeroed
@@ -204,9 +205,11 @@ static ROOM_ALLOCATOR: AtomicBool = AtomicBool::new(false);
 /// Whether a trace owns the reserve (from its [`arm`] to its [`trace_done`]), or [`release_ahead`] gives pages back.
 static OWNED: AtomicBool = AtomicBool::new(false);
 
-/// Bytes the reserve has handed out in this process (2 MiB extents), and the traces that armed it.
+/// Bytes the reserve has handed out in this process (2 MiB extents), the traces that armed it, and the bytes faulted in
+/// ahead that it gave back unused.
 static SERVED: AtomicUsize = AtomicUsize::new(0);
 static ARMS: AtomicUsize = AtomicUsize::new(0);
+static RELEASED: AtomicUsize = AtomicUsize::new(0);
 
 /// One reserve mapping: `[base, base + len)`, handed out below `bump`, faulted in below `populated` (roughly). Its
 /// owner writes `base` and `len` once, before it publishes the region; a reuse restarts `bump` and `populated` only.
@@ -397,6 +400,7 @@ pub(crate) fn release_ahead() {
             match r.bump.compare_exchange_weak(at, ahead, AcqRel, Relaxed) {
                 Ok(_) => {
                     note(Kind::Released, ahead - at, at, 0);
+                    RELEASED.fetch_add(ahead - at, Relaxed);
                     discard(r.base.load(Relaxed) + at, ahead - at);
                     break;
                 }
@@ -405,6 +409,17 @@ pub(crate) fn release_ahead() {
         }
     }
     OWNED.store(false, Release);
+}
+
+/// Gives the pages faulted in ahead back when dropped ([`release_ahead`]; nothing while a trace owns the reserve). A
+/// proof holds one from its parts' assembly to its end (`assemble`'s parts and `e2e::prove`), so they go back on every
+/// exit, not only at Mosaic's clear of the pool.
+pub(crate) struct ReleaseAhead;
+
+impl Drop for ReleaseAhead {
+    fn drop(&mut self) {
+        release_ahead();
+    }
 }
 
 /// Stop serving from region `i` and give back its pages not handed out (the owner, its helpers halted).
@@ -548,9 +563,14 @@ pub(crate) fn traced(size: usize, old: usize) {
     }
 }
 
-/// The traces that armed the reserve, the regions mapped and the bytes handed out so far in this process.
-pub(crate) fn served() -> (usize, usize, usize) {
-    (ARMS.load(Relaxed), MAPPED.load(Acquire), SERVED.load(Relaxed))
+/// The traces that armed the reserve, the regions mapped, the bytes handed out and the bytes faulted in ahead and given
+/// back unused so far in this process, and those faulted in ahead of the current region's front now.
+pub(crate) fn served() -> [usize; 5] {
+    let ahead = CURRENT.load(Acquire).checked_sub(1).map_or(0, |i| {
+        let r = &REGION[i];
+        r.populated.load(Relaxed).min(r.len.load(Relaxed)).saturating_sub(r.bump.load(Relaxed))
+    });
+    [ARMS.load(Relaxed), MAPPED.load(Acquire), SERVED.load(Relaxed), RELEASED.load(Relaxed), ahead]
 }
 
 /// A block of `layout` from the current reserve's front, if it serves this size and has room. A `zeroed` block keeps
@@ -1017,6 +1037,55 @@ mod tests {
             assert!(now_ns() - start < 10_000_000_000, "the helpers did not stop");
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
+    }
+
+    /// The resident pages of `[start, start + len)` (page-aligned).
+    #[cfg(target_os = "linux")]
+    fn resident(start: usize, len: usize) -> usize {
+        let page = super::super::pool::page_size();
+        let mut vec = vec![0u8; len.div_ceil(page)];
+        // SAFETY: a range inside a reserve mapping, page-aligned; `vec` has one byte per page.
+        let ok = unsafe { libc::mincore(start as *mut libc::c_void, len, vec.as_mut_ptr()) } == 0;
+        assert!(ok, "mincore");
+        vec.iter().filter(|&&b| b & 1 != 0).count() * page
+    }
+
+    /// The pages faulted in ahead stay while the trace that armed the region runs, whatever proof's guard drops, and go
+    /// back when a guard drops after it (a proof that ends before Mosaic): none of them stays resident.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_proof_that_ends_before_mosaic_gives_the_pages_ahead_back() {
+        let _one = exclusive();
+        if !config().on || config().ahead == 0 || span() == 0 || headroom().is_none_or(|room| room < 4 << 30) {
+            return;
+        }
+        let armed = arm_retried();
+        let arms = ARMS.load(Relaxed);
+        // The trace's large bytes: the helpers may fault in up to the multiple of them past the front.
+        traced(32 << 20, 0);
+        let r = &REGION[armed.0];
+        let ahead = || r.populated.load(Acquire).min(r.len.load(Relaxed)).saturating_sub(r.bump.load(Acquire));
+        let start = now_ns();
+        while ahead() < 16 << 20 {
+            if now_ns() - start > 10_000_000_000 {
+                // A kernel without MADV_POPULATE_WRITE faults nothing in ahead.
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        drop(ReleaseAhead);
+        assert!(ahead() >= 16 << 20, "pages ahead given back while the trace that armed the region runs");
+        let (base, from) = (r.base.load(Relaxed), r.bump.load(Acquire));
+        trace_done(armed);
+        drop(ReleaseAhead);
+        if ARMS.load(Relaxed) != arms {
+            // Another test's trace armed the reserve meanwhile: the region and its pages are its own now.
+            return;
+        }
+        let to = r.bump.load(Acquire);
+        assert!(to >= from + (16 << 20), "the front did not move past the pages ahead");
+        assert_eq!(ahead(), 0);
+        assert_eq!(resident(base + from, to - from), 0, "pages faulted in ahead stayed resident");
     }
 
     /// A helper that unwinds takes itself off the count, and a wait for helpers that never return gives up.

@@ -190,6 +190,9 @@ fn parts_of<B: Pcs>(
         None => f,
         Some(l) => RunFacts { l, l_g: if l == mtable::NO_TABLE { mtable::NO_TABLE } else { f.l_g.max(mtable::L_G_MIN) }, ..f },
     };
+    // The reserve's pages faulted in ahead go back on every exit before the proof's (`runtime::reserve`); the parts
+    // hold this guard on.
+    let reserve_ahead = crate::runtime::reserve::ReleaseAhead;
     let backend = Backend::of(B::ID);
     let layout = &record.layout;
     let text = (record.image.text_start, record.image.text_end);
@@ -314,6 +317,7 @@ fn parts_of<B: Pcs>(
             Some(c) => ProgramWitness { slot: Some(c.slot.clone()) },
         },
         slots_w: SlotWitness { words: Vec::new(), program: None, trusted: None },
+        _reserve_ahead: reserve_ahead,
     };
     // G packed in GLayout::new's order (`SlotWitness::for_program`, P.T from the pair witness); no U without untrusted
     // advice.

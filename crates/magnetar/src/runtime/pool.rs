@@ -798,12 +798,16 @@ pub struct ReserveCounts {
     pub regions: usize,
     /// The bytes handed out (2 MiB extents).
     pub served: usize,
+    /// The bytes faulted in ahead and given back unused.
+    pub released: usize,
+    /// The bytes faulted in ahead of the current region's front now (not handed out yet).
+    pub ahead: usize,
 }
 
 /// The prefaulted reserve's counts so far in this process ([`ReserveCounts`]).
 pub fn reserve_served() -> ReserveCounts {
-    let (arms, regions, served) = reserve::served();
-    ReserveCounts { arms, regions, served }
+    let [arms, regions, served, released, ahead] = reserve::served();
+    ReserveCounts { arms, regions, served, released, ahead }
 }
 
 /// The [`RoomAllocator`]'s live large bytes and their high-water mark, if it is installed

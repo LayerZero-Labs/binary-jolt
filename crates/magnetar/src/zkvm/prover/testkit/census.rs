@@ -417,6 +417,7 @@ pub fn parts<B: Pcs>(plan: &Plan) -> Result<ProverInputs, String> {
         advice_w: AdviceWitness { untrusted: g.fixture.untrusted_advice.clone(), trusted: g.fixture.trusted_advice.clone() },
         program_w,
         slots_w: SlotWitness { words: Vec::new(), program: None, trusted: None },
+        _reserve_ahead: crate::runtime::reserve::ReleaseAhead,
     };
     let u = match plan.d_u {
         Some(d) => Some(UntrustedAdvice::new(&g.fixture.untrusted_advice, d).map_err(|e| format!("untrusted advice: {e}"))?.words().to_vec()),

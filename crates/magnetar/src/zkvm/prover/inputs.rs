@@ -33,6 +33,9 @@ pub struct ProverInputs {
     pub advice_w: AdviceWitness,
     pub program_w: ProgramWitness,
     pub slots_w: SlotWitness,
+    /// Gives the reserve's pages faulted in ahead back when the parts are dropped (`runtime::reserve`), also when they
+    /// are never proved.
+    pub(crate) _reserve_ahead: crate::runtime::reserve::ReleaseAhead,
 }
 
 impl ProverInputs {
