@@ -19,7 +19,9 @@ def render(directory, base, head):
              "during the call. The driver releases the prover key and witness before measuring verification.", "",
              "| Trace | Backend | Guest | " + " | ".join(name for _, name, _ in METRICS) + " |",
              "|---|---|---|" + "---:|" * len(METRICS)]
-    for log, backend, guest in itertools.product((17, 20, 25), ("whir", "flock"), ("add", "mul")):
+    for log, backend, guest in itertools.product((17, 20, 25), ("whir", "flock"), ("add", "mul", "reth")):
+        if guest == "reth" and log != 25:
+            continue
         path = directory / f"trace-result-{log}-{backend}-{guest}" / "benchmark.json"
         data = json.loads(path.read_text())
         if (data["log"], data["backend"], data["guest"]) != (log, backend, guest):
@@ -28,8 +30,13 @@ def render(directory, base, head):
         for label, sha in (("base", base), ("head", head)):
             case = data[label]
             samples = case["samples"]
-            if case["sha"] != sha or len(samples) != 3 or any(s["steps"] != 2**log - 8 for s in samples):
+            if case["sha"] != sha or len(samples) != 3:
                 raise ValueError(f"{path}: wrong revision or workload")
+            expected_steps = 25_963_175 if guest == "reth" else 2**log - 8
+            if any(s["steps"] != expected_steps for s in samples):
+                raise ValueError(f"{path}: unexpected guest instruction count")
+            if guest == "reth" and label == "head" and any(s.get("cycles_to_halt") != 32_932_781 for s in samples):
+                raise ValueError(f"{path}: unexpected Reth cycle count")
             row = []
             for key, _, divisor in METRICS:
                 numbers = [s[key] for s in samples]
@@ -42,7 +49,8 @@ def render(directory, base, head):
             precision = 1 if divisor > 1 else 0
             cells.append(f"{before:,.{precision}f} → {after:,.{precision}f} ({100*(after/before-1):+.1f}%)")
         name = {"whir":"WHIR", "flock":"Ligerito"}[backend]
-        lines.append(f"| 2^{log} | {name} | {guest.upper()} | " + " | ".join(cells) + " |")
+        workload = "Reth #26,439,257" if guest == "reth" else guest.upper()
+        lines.append(f"| 2^{log} | {name} | {workload} | " + " | ".join(cells) + " |")
     run = os.environ.get("BENCHMARK_RUN_ID", os.environ["GITHUB_RUN_ID"])
     lines.extend(("", f"[Run and raw samples](https://github.com/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{run})"))
     return "\n".join(lines)

@@ -1,0 +1,1 @@
+{"mem_conf": {"heap_size": 4194304, "stack_size": 524288, "max_input_size": 1048576, "max_output_size": 128, "max_untrusted_advice_size": 4096, "max_trusted_advice_size": 4096}}
