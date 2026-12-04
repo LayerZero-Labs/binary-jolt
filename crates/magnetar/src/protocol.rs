@@ -97,6 +97,9 @@ pub enum Segment {
     /// Jolt (specs/binary-jolt/jolt/J9-program.md J9.1): the next state's high PC
     /// bits (virtual block `next.pc_hi`), owned by Next.
     NextPcHi,
+    /// Jolt (J9.4): the program's effective write-address columns, whose bits the
+    /// register-selector tree opens on the program slot.
+    WriteAddress,
 
 }
 

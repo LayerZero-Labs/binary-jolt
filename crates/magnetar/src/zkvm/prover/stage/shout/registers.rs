@@ -54,7 +54,7 @@ fn program_columns(w_f: usize) -> ColumnMap {
     let bases = [
         (Segment::Rom0, w_offset(WFieldJ::Ra1, w_pc) as usize, 7),
         (Segment::Rom0, w_offset(WFieldJ::Ra2, w_pc) as usize, 7),
-        (Segment::Wa, 0, 3),
+        (Segment::WriteAddress, 0, 3),
     ];
     ColumnMap::from_columns(bases.into_iter().flat_map(|(seg, start, log)| {
         (0..WIDTH).map(move |i| (Poly::Virtual(seg), start + i, log))
@@ -102,7 +102,7 @@ fn slots(claims: &[ShoutClaimJ], out: &CoreOut, leaves: Vec<Claim>) -> Result<Ve
     for leaf in leaves {
         let group = match leaf.poly {
             Poly::Virtual(Segment::Rom0) => ProgGroup::Rom0,
-            Poly::Virtual(Segment::Wa) => ProgGroup::WriteAddress,
+            Poly::Virtual(Segment::WriteAddress) => ProgGroup::WriteAddress,
             _ => return Err(Error::Reject("register program leaf")),
         };
         slots.push(SlotClaim { poly: SlotPoly::Program(group), point: leaf.point, value: leaf.value });
