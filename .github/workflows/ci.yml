@@ -185,11 +185,12 @@ jobs:
       - name: fuzz workspace lockfile is current
         run: cargo metadata --locked --manifest-path fuzz/Cargo.toml --format-version 1 > /dev/null
 
-  # The lib tests of the vendored Plonky3 crates magnetar builds (third-party/plonky3-0d803737, feature pcs-whir), with
+  # The tests of the vendored Plonky3 crates magnetar builds (third-party/plonky3-0d803737, feature pcs-whir), with
   # magnetar's features, for the host CPU as magnetar builds them. The vendored manifests have no dev-dependencies, so
-  # the tests build in upstream's workspace at the vendored commit, with the vendored sources in place of upstream's;
-  # vendored-roundtrip checks that everything else in those crates is upstream's. magnetar's lockfile seeds the
-  # resolution: the crates' dependencies resolve to the versions magnetar builds, and cargo adds the test-only ones.
+  # the tests build in upstream's workspace at the vendored commit, with every file vendor.py copies (each crate's src/,
+  # build.rs and README.md, which several crates' docs include) taken from the vendored tree; the manifests stay
+  # upstream's, and vendored-roundtrip checks that the vendored ones are vendor.py's rewrite of them. magnetar's lockfile
+  # seeds the resolution.
   vendored-tests:
     name: Vendored Plonky3 tests
     runs-on: ubuntu-latest
@@ -203,15 +204,19 @@ jobs:
       - name: Toolchain (rust-toolchain.toml)
         run: rustup toolchain install && rustup show active-toolchain
       # Inside the checkout, so rust-toolchain.toml applies there too.
-      - name: Plonky3 at the vendored commit, with the vendored sources
+      - name: Plonky3 at the vendored commit, with the vendored files
         run: |
           git init -q plonky3-upstream
           git -C plonky3-upstream fetch -q --depth 1 https://github.com/Plonky3/Plonky3 "$PLONKY3_REV"
           git -C plonky3-upstream checkout -q --detach FETCH_HEAD
           for manifest in third-party/plonky3-0d803737/*/Cargo.toml; do
-            crate=$(basename "$(dirname "$manifest")")
+            vendored=$(dirname "$manifest")
+            crate=$(basename "$vendored")
             rm -rf "plonky3-upstream/$crate/src"
-            cp -R "third-party/plonky3-0d803737/$crate/src" "plonky3-upstream/$crate/src"
+            cp -R "$vendored/src" "plonky3-upstream/$crate/src"
+            for file in build.rs README.md; do
+              if [ -e "$vendored/$file" ]; then cp "$vendored/$file" "plonky3-upstream/$crate/$file"; fi
+            done
           done
           cp crates/magnetar/Cargo.lock plonky3-upstream/
       - name: CPU fingerprint (native builds must not be restored on a different CPU)
