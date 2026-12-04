@@ -1,5 +1,5 @@
-#![doc = include_str!("../README.md")]
 // Modified by LayerZero Labs in 2026 (from Plonky3); see third-party/plonky3-0d803737/MODIFICATIONS.md.
+#![doc = include_str!("../README.md")]
 #![no_std]
 
 extern crate alloc;
