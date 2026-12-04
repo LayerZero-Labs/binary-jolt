@@ -980,11 +980,11 @@ mod tests {
     /// its general-row prefix the least, ℓ_g = L_G_MIN. The NARG is in the lanes' layout (len(L_M) ‖ L_M ‖ len(L_TM) ‖
     /// L_TM ‖ N).
     const FIBONACCI_WITH_M_TABLE: (&str, &str, usize) =
-        ("22ae46ef6651335fa3ee310f92bf0d07072f4554bd6c648c3248a3649ad50de6", "203823859cdff148bb37a981340c518adee3bef3c085cc0004692b43ad9a9f1c", 235785);
+        ("667bf04c3ff242cfe809ee190b38878aa0dec3429bb09b0a09f24ae7b69e6765", "aa6ab33575a2b0cb7b5be67bd56997e0c64e89f06c3dbf2f1898f4f2dbbce5a4", 236297);
 
     /// fibonacci as the honest prover proves it: no M table (ℓ = 0), so no M block, M Router or M components in G.
     const FIBONACCI_WITHOUT_M_TABLE: (&str, &str, usize) =
-        ("8ebbd0e0209dc08fe1fa6cbe66e6dffb55ae47579e2cdc6d0162f7a9a5d6d1f7", "7be3f0310333bee37c171b10e2183c98c94c76b5dd9e694a58c23377059fead6", 210935);
+        ("31288d7f89d57a97edd2d958333bf84808bb6b7f456cc76e4159f1e7aec8608a", "e9882423808923d0c7e7b1c0f263002d9906a7f1ed6b2326b4931fcbf267a21c", 210359);
 
     #[test]
     fn i1_fibonacci_trace_slot_per_role_is_rate_quarter() {

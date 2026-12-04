@@ -1157,8 +1157,9 @@ def claim_lists(name):
         out[f"shout_{tag}"] = [c for c, _ in sh]
         out[f"shout_{tag}"][-2:-2] = [f"register Twist {port} selector at {point}" for port, point in
                                       (("ra1", "read/write"), ("ra2", "read/write"), ("wa", "read/write"), ("wa", "value"))]
+        # V_i numbers Shout's batch, the four register selectors included: DL-C's two claims follow them (J13.3).
         out[f"program_slot_{tag}"] = ["Prog.img(rho1_o || r_k[0:M]) (stage 10)", "Prog.img(rho2_o || r_k[0:M]) (stage 10)"] + \
-            [f"Prog.{g}(eta_{i} || r_k) = V_{i}: {c} (stage 17)" for i, (c, g) in enumerate(sh, 1)]
+            [f"Prog.{g}(eta_{k} || r_k) = V_{k}: {c} (stage 17)" for i, (c, g) in enumerate(sh) for k in [i + 1 + 4 * (i >= len(sh) - 2)]]
         out[f"program_slot_{tag}"] += [f"Shout program {port} bit {i}" for port in ("ra1", "ra2", "wa") for i in range(7)]
         assert len(out[f"program_slot_{tag}"]) == ROM_CLAIMS[P] + IMAGE_CLAIMS + PROGRAM_REGISTER_LEAVES
     return out

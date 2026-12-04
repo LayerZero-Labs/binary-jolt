@@ -229,8 +229,9 @@ def claim_lists(L, w_pc):
                                                  ("wa", "read/write"), ("wa", "value"))]
         out[f"program_slot_{tag}"] = [["Prog.img(rho1_o || r_k[0:M]) (stage 10)", "ram"],
                                       ["Prog.img(rho2_o || r_k[0:M]) (stage 10)", "ram"]]
-        out[f"program_slot_{tag}"] += [[f"Prog.{g}(eta_{i} || r_k) = V_{i}: {c} (stage 17)", "shout"]
-                                       for i, (c, _, g) in enumerate(sh, 1)]
+        # V_i numbers Shout's batch, the four register selectors included: DL-C's two claims follow them (J13.3).
+        out[f"program_slot_{tag}"] += [[f"Prog.{g}(eta_{k} || r_k) = V_{k}: {c} (stage 17)", "shout"]
+                                       for i, (c, _, g) in enumerate(sh) for k in [i + 1 + 4 * (i >= len(sh) - 2)]]
         out[f"program_slot_{tag}"] += [[f"Shout program {port} bit {i}", "shout"]
                                       for port in ("ra1", "ra2", "wa") for i in range(d.REG_BITS)]
     return out

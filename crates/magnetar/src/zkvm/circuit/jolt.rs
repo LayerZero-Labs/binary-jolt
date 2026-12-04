@@ -869,7 +869,9 @@ pub fn claim_lists(l: usize, w_pc: usize) -> BTreeMap<String, ClaimList> {
         inputs.extend(control);
         out.insert(format!("shout_{tag}"), inputs);
         let mut slot: ClaimList = vec![("Prog.img(rho1_o || r_k[0:M]) (stage 10)".into(), "ram"), ("Prog.img(rho2_o || r_k[0:M]) (stage 10)".into(), "ram")];
-        slot.extend(sh.iter().enumerate().map(|(i, (c, _, g))| (format!("Prog.{g}(eta_{k} || r_k) = V_{k}: {c} (stage 17)", k = i + 1), "shout")));
+        // V_i numbers Shout's batch, the four register selectors included: DL-C's two claims follow them (J13.3).
+        let index = |i: usize| i + 1 + if i >= sh.len() - 2 { 4 } else { 0 };
+        slot.extend(sh.iter().enumerate().map(|(i, (c, _, g))| (format!("Prog.{g}(eta_{k} || r_k) = V_{k}: {c} (stage 17)", k = index(i)), "shout")));
         for port in ["ra1", "ra2", "wa"] {
             slot.extend((0..REG_BITS).map(|i| (format!("Shout program {port} bit {i}"), "shout")));
         }
