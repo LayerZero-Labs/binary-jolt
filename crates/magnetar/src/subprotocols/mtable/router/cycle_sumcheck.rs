@@ -265,7 +265,7 @@ struct UGen<'a> {
 }
 
 impl<'a> UGen<'a> {
-    fn new(planes: &'a Planes, blocks: &'a [(usize, usize)], weights: &[Vec<K>]) -> Self {
+    fn new(planes: &'a Planes, blocks: &[(usize, usize)], weights: &[Vec<K>]) -> Self {
         let lane_w: Vec<Vec<Vec<K>>> = weights
             .iter()
             .map(|w| {
@@ -599,10 +599,11 @@ fn bind_five_rows(
 
 /// The fixed data of the t phase for a non-decreasing τ: the pairs (routed row points, then the coverage pair), the
 /// 64-cycle blocks holding a routed row (`occupied`, and each block's slot in the tables of their U), and the planes'
-/// row-free tail.
+/// row-free tail. It borrows only the planes, the tables' τ and the coverage point, so it lives as long as the joint
+/// stage's rounds ([`TRounds`]).
 struct TPhase<'a> {
-    views: &'a [RowView<'a>],
-    weights: &'a [Vec<K>],
+    views: Vec<RowView<'a>>,
+    weights: Vec<Vec<K>>,
     gen: UGen<'a>,
     gamma_c: K,
     r_u: &'a [K],
@@ -626,13 +627,13 @@ struct TPhase<'a> {
 
 impl<'a> TPhase<'a> {
     #[allow(clippy::too_many_arguments)]
-    fn new(planes: &'a Planes, blocks: &'a [(usize, usize)], weights: &'a [Vec<K>], points: &[(usize, &[K])], (gamma_c, r_u): (K, &'a [K]), views: &'a [RowView<'a>], n: usize) -> Self {
+    fn new(planes: &'a Planes, blocks: &[(usize, usize)], weights: Vec<Vec<K>>, points: &[(usize, &[K])], (gamma_c, r_u): (K, &'a [K]), views: Vec<RowView<'a>>, n: usize) -> Self {
         let nr = points.len();
         let eqs: Vec<RowWeight> = points.iter().map(|(_, r)| RowWeight::Eq(SplitEq::new(r))).chain([RowWeight::One]).collect();
         let np = eqs.len();
         let table_of: Vec<usize> = points.iter().map(|p| p.0).collect();
-        let gen = UGen::new(planes, blocks, weights);
-        let (tail, ut) = Self::tail(planes, views, &gen, nr);
+        let gen = UGen::new(planes, blocks, &weights);
+        let (tail, ut) = Self::tail(planes, &views, &gen, nr);
         let nblocks = (1usize << n) / 64;
         let starts: Vec<Vec<usize>> = views.iter().map(|v| (0..=nblocks).into_par_iter().map(|w| v.tau.partition_point(|&t| (t as usize) < 64 * w)).collect()).collect();
         let mut phase = TPhase { views, weights, gen, gamma_c, r_u, eqs, table_of, nr, np, blocks: nblocks, starts, occupied: Vec::new(), slots: Vec::new(), tail, ut };
@@ -701,7 +702,7 @@ impl<'a> TPhase<'a> {
     /// Round 0: generate U of every occupied block into `u` (stream stores) and return the first message.
     fn first_message(&self, u: &mut [Vec<K>]) -> (K, K) {
         let _s = crate::runtime::measure::span("m.router.u");
-        let (nr, np, views, table_of) = (self.nr, self.np, self.views, &self.table_of);
+        let (nr, np, views, table_of) = (self.nr, self.np, &self.views[..], &self.table_of);
         let stored_len = 64 * self.occupied.len();
         let cov = cov_eq(self.gamma_c, self.r_u, &[]);
         let outs: Vec<Out> = u.iter_mut().map(|v| Out(v.spare_capacity_mut()[..stored_len].as_mut_ptr() as *mut K)).collect();
@@ -760,7 +761,7 @@ impl<'a> TPhase<'a> {
     /// a block adds nothing (its H is zero there). The blocks keep round 0's U.
     fn moments(&self, outs: &[Out], r0: K) -> [K; MOMENT_POINTS] {
         let _s = crate::runtime::measure::span("m.router.moments");
-        let (views, table_of) = (self.views, &self.table_of);
+        let (views, table_of) = (&self.views[..], &self.table_of);
         let cov = CovRound::new(self.gamma_c, self.r_u, &[r0]);
         let sums = self
             .occupied
@@ -807,7 +808,7 @@ impl<'a> TPhase<'a> {
     /// from [`CovRound`].
     fn round_five(&self, outs: &[Out], point: &[K]) -> (K, K) {
         let _s = crate::runtime::measure::span("m.router.round5");
-        let (views, table_of) = (self.views, &self.table_of);
+        let (views, table_of) = (&self.views[..], &self.table_of);
         let e: [K; 32] = eq_table(point).try_into().expect("five challenges");
         let cov = CovRound::new(self.gamma_c, self.r_u, point);
         self.occupied
@@ -855,7 +856,7 @@ impl<'a> TPhase<'a> {
         let destinations: Vec<_> = (0..2 * nr).map(|p| compact.out(p)).collect();
         (0..blocks).into_par_iter().for_each_init(|| vec![crate::field::simd::Wide::zero(); nr], |sums, w| {
             if slots[w].is_none() && !tail.contains(&w) {
-                self.gen.folded_chunk(w, &low_weights, self.weights, sums);
+                self.gen.folded_chunk(w, &low_weights, &self.weights, sums);
             }
             for (p, out) in outs.iter().enumerate() {
                 let (h, u) = if let Some(slot) = slots[w] {
@@ -877,7 +878,7 @@ impl<'a> TPhase<'a> {
         let cov = CovRound::new(self.gamma_c, self.r_u, point);
         compact.fill(2 * nr, |w| {
             let mut h = [zero()];
-            cov.h(self.views, &self.rows(w)[..self.views.len()], &mut h);
+            cov.h(&self.views, &self.rows(w)[..self.views.len()], &mut h);
             h[0]
         });
         compact.fill(2 * nr + 1, |w| cov.u.at(w));
@@ -885,13 +886,6 @@ impl<'a> TPhase<'a> {
         unsafe { compact.written() };
         compact
     }
-}
-
-/// Send a degree-2 round message (c0, c2) on the running claim; returns the challenge and the next claim.
-fn round(tr: &mut impl ProverTr, (c0, c2): (K, K), claim: K, grind: u32) -> (K, K) {
-    let c1 = claim + c2;
-    let r = prove_round(tr, &[c0, c1, c2], grind);
-    (r, c0 + r * (c1 + r * c2))
 }
 
 /// The message (c0, c2) of in-block round `digit` + 1 from the [`TPhase::moments`], with rs = r1 .. r_digit the
@@ -926,56 +920,149 @@ fn moment_message(m: &[K; MOMENT_POINTS], digit: usize, rs: &[K]) -> (K, K) {
     (c0, c2)
 }
 
-/// The t phase Σ_t Σ_r H_r(t) U_r(t) for a non-decreasing τ. The first six rounds only touch the
-/// occupied 64-cycle blocks, those holding an M row of any table. At that point, the bit planes give
-/// the folded U in each empty block. The remaining rounds run on the compact tables for all blocks.
-/// The coverage pair has no table until then. Its U is an eq and its H comes from the rows
-/// ([`CovRound`]). Messages and challenges agree with [`product_rounds`] on the full tables.
+/// The Router's t phase Σ_t Σ_r H_r(t) U_r(t), one round at a time: DL-B's companion in the joint rounds (R3,
+/// [`crate::subprotocols::dl::Companion`]). It holds the current round's message (c0, c2) on the running claim (c1 =
+/// claim + c2); binding the round's challenge computes the next message, which is the round's work.
 ///
-/// Round 0 stores U_r of the occupied blocks (block w at entries 64 slot .. 64 slot + 63). The message pairs of
-/// rounds 1 ..= IN_BLOCK lie inside a block. Rounds 1 ..= MOMENT_ROUNDS come from one read-only pass after r0 (H
-/// regenerated from its rows): the moments of the block products over the grid {0, 1, ∞}^4 of t1 .. t4, which
-/// give each round's message once its challenges are known ([`moment_message`]), with no pass in between. After r4,
-/// one pass binds t0 .. t4 in each block, H from its rows and U from its 64 values, for round IN_BLOCK's message,
-/// and writes the two values of each to the block's first four entries; [`TPhase::compact`] binds the last in-block variable and moves
-/// the values to compact tables for the remaining rounds. No table is allocated for the in-block rounds.
-#[allow(clippy::too_many_arguments)]
-fn t_phase_sorted<P: ProverTr>(tr: &mut P, planes: &Planes, blocks: &[(usize, usize)], weights: &[Vec<K>], points: &[(usize, &[K])], cov: (K, &[K]), views: &[RowView], n: usize, mut claim: K, grind: u32) -> (Vec<K>, K) {
-    let phase = TPhase::new(planes, blocks, weights, points, cov, views, n);
-    let stored_len = 64 * phase.occupied.len();
-    let mut u: Vec<Vec<K>> = (0..phase.nr).map(|_| crate::runtime::pool::storage::<K>(stored_len)).collect();
-    let msg = phase.first_message(&mut u);
-    let _s = crate::runtime::measure::span("m.router.t");
-    let (r, c) = round(tr, msg, claim, grind);
-    claim = c;
-    let span_b = crate::runtime::measure::span("m.router.t1");
-    let outs: Vec<Out> = u.iter_mut().map(|v| Out(v.as_mut_ptr())).collect();
-    let moments = phase.moments(&outs, r);
-    let mut point = vec![r];
-    for digit in 0..MOMENT_ROUNDS {
-        let (r, c) = round(
-            tr,
-            moment_message(&moments, digit, &point[1..]),
-            claim,
-            grind,
-        );
-        claim = c;
-        point.push(r);
+/// For a non-decreasing τ (the fused phase, [`TPhase`]), the first six rounds only touch the occupied 64-cycle blocks,
+/// those holding an M row of any table. At that point, the bit planes give the folded U in each empty block. The
+/// remaining rounds run on the compact tables for all blocks. The coverage pair has no table until then. Its U is an
+/// eq and its H comes from the rows ([`CovRound`]). Messages and challenges agree with [`product_rounds`] on the full
+/// tables, which a trace below 2^7 cycles runs ([`TRounds::dense`]).
+///
+/// Round 0 stores U_r of the occupied blocks (block w at entries 64 slot .. 64 slot + 63). The message pairs of rounds
+/// 1 ..= IN_BLOCK lie inside a block. Rounds 1 ..= MOMENT_ROUNDS come from one read-only pass after r0 (H regenerated
+/// from its rows): the moments of the block products over the grid {0, 1, ∞}^4 of t1 .. t4, which give each round's
+/// message once its challenges are known ([`moment_message`]), with no pass in between. After r4, one pass binds t0 ..
+/// t4 in each block, H from its rows and U from its 64 values, for round IN_BLOCK's message, and writes the two values
+/// of each to the block's first four entries; [`TPhase::compact`] binds the last in-block variable and moves the values
+/// to compact tables for the remaining rounds ([`Folds`]). No table is allocated for the in-block rounds.
+pub(super) struct TRounds<'a> {
+    claim: K,
+    /// The challenges bound so far.
+    point: Vec<K>,
+    msg: (K, K),
+    /// Rounds not yet bound.
+    left: usize,
+    step: Step<'a>,
+    /// The phase timers ([`crate::runtime::measure::span`]), open from one round to a later one as on a single
+    /// thread: `m.router.t` over the rounds and, in the fused phase, `m.router.t1` over the in-block rounds, then
+    /// `m.router.trest` over the rest. Both close with the last round's binding.
+    spans: [Option<crate::runtime::measure::Span>; 2],
+}
+
+/// The round whose message [`TRounds`] holds.
+enum Step<'a> {
+    /// Round 0 of the fused phase.
+    First(Fused<'a>),
+    /// In-block round `digit` + 1, from round 0's moments.
+    Moments(Fused<'a>, Box<[K; MOMENT_POINTS]>, usize),
+    /// Round IN_BLOCK (round five's pass).
+    Five(Fused<'a>),
+    /// A round on the compact (or, below 2^7 cycles, the full) tables.
+    Folds(Folds),
+    /// Between two steps of [`TRounds::bind`].
+    Moving,
+}
+
+/// The fused phase before its compact tables: the phase, and U of its occupied blocks (`u`, written through `outs`).
+struct Fused<'a> {
+    phase: TPhase<'a>,
+    u: Vec<Vec<K>>,
+    outs: Vec<Out>,
+}
+
+impl<'a> TRounds<'a> {
+    /// The fused phase over 2^n cycles on `claim`, at round 0.
+    fn fused(phase: TPhase<'a>, n: usize, claim: K) -> Self {
+        let stored_len = 64 * phase.occupied.len();
+        let mut u: Vec<Vec<K>> = (0..phase.nr).map(|_| crate::runtime::pool::storage::<K>(stored_len)).collect();
+        let msg = phase.first_message(&mut u);
+        let outs = u.iter_mut().map(|v| Out(v.as_mut_ptr())).collect();
+        let spans = [Some(crate::runtime::measure::span("m.router.t")), None];
+        TRounds { claim, point: Vec::with_capacity(n), msg, left: n, step: Step::First(Fused { phase, u, outs }), spans }
     }
-    let (r, c) = round(tr, phase.round_five(&outs, &point), claim, grind);
-    claim = c;
-    point.push(r);
-    let compact = phase.compact(&outs, &point);
-    for v in u {
-        crate::runtime::pool::give(v);
+
+    /// The dense rounds of [`product_rounds`] on `pairs` (2^n entries each) on `claim`, at round 0.
+    fn dense(pairs: Vec<(Vec<K>, Vec<K>)>, n: usize, claim: K) -> Self {
+        let spans = [Some(crate::runtime::measure::span("m.router.t")), None];
+        let (tables, msg) = product_tables(pairs, n);
+        TRounds { claim, point: Vec::with_capacity(n), msg, left: n, step: Step::Folds(Folds::new(vec![tables])), spans }
     }
-    drop(span_b);
-    let _span_r = crate::runtime::measure::span("m.router.trest");
-    let blocks = phase.blocks;
-    let first = (0..phase.np).map(|p| pair_msg(compact.table(2 * p), compact.table(2 * p + 1), blocks)).fold((zero(), zero()), add_pair);
-    let (rest, claim, _) = rounds_from(tr, vec![compact], claim, first, n - 1 - IN_BLOCK, grind);
-    point.extend(rest);
-    (point, claim)
+
+    /// The current round's message as a transcript gets it, (c0, c2).
+    fn message(&self) -> [K; 2] {
+        [self.msg.0, self.msg.1]
+    }
+
+    /// Binds the current round's challenge: the next claim, then the next round's message.
+    fn bind(&mut self, r: K) {
+        assert!(self.left > 0, "the t phase's rounds are all bound");
+        let (c0, c2) = self.msg;
+        let c1 = self.claim + c2;
+        self.claim = c0 + r * (c1 + r * c2);
+        self.point.push(r);
+        self.left -= 1;
+        let rs = &self.point;
+        let (step, msg) = match std::mem::replace(&mut self.step, Step::Moving) {
+            Step::First(f) => {
+                self.spans[1] = Some(crate::runtime::measure::span("m.router.t1"));
+                let moments = Box::new(f.phase.moments(&f.outs, r));
+                let msg = moment_message(&moments, 0, &rs[1..]);
+                (Step::Moments(f, moments, 0), msg)
+            }
+            Step::Moments(f, moments, digit) if digit + 1 < MOMENT_ROUNDS => {
+                let msg = moment_message(&moments, digit + 1, &rs[1..]);
+                (Step::Moments(f, moments, digit + 1), msg)
+            }
+            Step::Moments(f, _, _) => {
+                let msg = f.phase.round_five(&f.outs, rs);
+                (Step::Five(f), msg)
+            }
+            Step::Five(f) => {
+                let compact = f.phase.compact(&f.outs, rs);
+                for v in f.u {
+                    crate::runtime::pool::give(v);
+                }
+                drop(self.spans[1].take());
+                self.spans[1] = Some(crate::runtime::measure::span("m.router.trest"));
+                let blocks = f.phase.blocks;
+                let first = (0..f.phase.np).map(|p| pair_msg(compact.table(2 * p), compact.table(2 * p + 1), blocks)).fold((zero(), zero()), add_pair);
+                assert_eq!(compact.len, 1 << self.left, "the compact tables hold the rounds after the in-block ones");
+                (Step::Folds(Folds::new(vec![compact])), first)
+            }
+            Step::Folds(mut folds) => {
+                let msg = folds.fold(r);
+                (Step::Folds(folds), msg)
+            }
+            Step::Moving => unreachable!("a step in progress"),
+        };
+        self.step = step;
+        self.msg = msg;
+        if self.left == 0 {
+            drop(self.spans[1].take());
+            drop(self.spans[0].take());
+        }
+    }
+}
+
+impl crate::subprotocols::dl::Companion for TRounds<'_> {
+    /// (r_t, e_t): the point and the final claim.
+    type Out = (Vec<K>, K);
+    const GRIND: u32 = G_T;
+
+    fn message(&self) -> Vec<K> {
+        TRounds::message(self).to_vec()
+    }
+
+    fn bind(&mut self, r: K) {
+        TRounds::bind(self, r)
+    }
+
+    fn finish(self) -> (Vec<K>, K) {
+        assert_eq!(self.left, 0, "the t phase's rounds are not all bound");
+        (self.point, self.claim)
+    }
 }
 
 /// Whether τ is non-decreasing (the honest table: M cycles ascending, then padding at T − 1).
@@ -1104,6 +1191,12 @@ fn fold_pair_msg(a: &[K], b: &[K], da: &mut [MaybeUninit<K>], db: &mut [MaybeUni
 /// table (the second half as long), so no table is allocated after the first round. Returns the
 /// challenges, the final claim and every table's value at the point.
 pub(in crate::subprotocols::mtable) fn product_rounds<P: ProverTr>(tr: &mut P, pairs: Vec<(Vec<K>, Vec<K>)>, claim: K, rounds: usize, grind: u32) -> (Vec<K>, K, Vec<(K, K)>) {
+    let (t, first) = product_tables(pairs, rounds);
+    rounds_from(tr, vec![t], claim, first, rounds, grind)
+}
+
+/// [`product_rounds`]' tables (every pair in one buffer) and their first message.
+fn product_tables(pairs: Vec<(Vec<K>, Vec<K>)>, rounds: usize) -> (Tables, (K, K)) {
     let n = 1usize << rounds;
     assert!(rounds >= 1 && pairs.iter().all(|(a, b)| a.len() == n && b.len() == n));
     let mut t = Tables::new(2 * pairs.len(), n);
@@ -1116,7 +1209,7 @@ pub(in crate::subprotocols::mtable) fn product_rounds<P: ProverTr>(tr: &mut P, p
     // SAFETY: every table was filled above.
     unsafe { t.written() };
     let first = (0..t.count / 2).map(|p| pair_msg(t.table(2 * p), t.table(2 * p + 1), n)).fold((zero(), zero()), |p, q| (p.0 + q.0, p.1 + q.1));
-    rounds_from(tr, vec![t], claim, first, rounds, grind)
+    (t, first)
 }
 
 /// `count` tables of `len` entries in one pooled buffer (table i at i len): one large allocation,
@@ -1169,12 +1262,10 @@ impl Drop for Tables {
 }
 
 /// [`product_rounds`] from groups of tables (pairs 2p, 2p + 1 of each group) of 2^rounds positions
-/// whose first message (c0, c2) is known. Each round folds every pair into one new buffer (half
-/// as long), and the folded buffers go back to the table pool for the next round's buffer.
-fn rounds_from<P: ProverTr>(tr: &mut P, mut cur: Vec<Tables>, mut claim: K, first: (K, K), rounds: usize, grind: u32) -> (Vec<K>, K, Vec<(K, K)>) {
+/// whose first message (c0, c2) is known ([`Folds`]).
+fn rounds_from<P: ProverTr>(tr: &mut P, cur: Vec<Tables>, mut claim: K, first: (K, K), rounds: usize, grind: u32) -> (Vec<K>, K, Vec<(K, K)>) {
     assert!(cur.iter().all(|t| t.len == 1usize << rounds && t.count % 2 == 0));
-    let count: usize = cur.iter().map(|t| t.count).sum();
-    let add = |p: (K, K), q: (K, K)| (p.0 + q.0, p.1 + q.1);
+    let mut folds = Folds::new(cur);
     let (mut c0, mut c2) = first;
     let mut point = Vec::with_capacity(rounds);
     for _ in 0..rounds {
@@ -1182,10 +1273,32 @@ fn rounds_from<P: ProverTr>(tr: &mut P, mut cur: Vec<Tables>, mut claim: K, firs
         let r = prove_round(tr, &[c0, c1, c2], grind);
         claim = c0 + r * (c1 + r * c2);
         point.push(r);
-        let half = cur[0].len / 2;
-        let mut next = Tables::new(count, half);
-        let pairs: Vec<(&[K], &[K])> = cur.iter().flat_map(|t| (0..t.count / 2).map(move |p| (t.table(2 * p), t.table(2 * p + 1)))).collect();
-        (c0, c2) = pairs
+        (c0, c2) = folds.fold(r);
+    }
+    (point, claim, folds.finals())
+}
+
+/// Groups of tables (pairs 2p, 2p + 1 of each group) of equal length, bound one variable a round: each round folds every
+/// pair into one new buffer (half as long), and the folded buffers go back to the table pool for the next round's
+/// buffer.
+struct Folds {
+    cur: Vec<Tables>,
+    /// Tables over all groups.
+    count: usize,
+}
+
+impl Folds {
+    fn new(cur: Vec<Tables>) -> Self {
+        let count = cur.iter().map(|t| t.count).sum();
+        Folds { cur, count }
+    }
+
+    /// Folds every pair by r; returns the next round's message (c0, c2) (zero once the tables hold one entry).
+    fn fold(&mut self, r: K) -> (K, K) {
+        let half = self.cur[0].len / 2;
+        let mut next = Tables::new(self.count, half);
+        let pairs: Vec<(&[K], &[K])> = self.cur.iter().flat_map(|t| (0..t.count / 2).map(move |p| (t.table(2 * p), t.table(2 * p + 1)))).collect();
+        let msg = pairs
             .iter()
             .enumerate()
             .map(|(p, (a, b))| {
@@ -1195,23 +1308,27 @@ fn rounds_from<P: ProverTr>(tr: &mut P, mut cur: Vec<Tables>, mut claim: K, firs
                 let (da, db) = unsafe { (std::slice::from_raw_parts_mut(da.ptr() as *mut MaybeUninit<K>, half), std::slice::from_raw_parts_mut(db.ptr() as *mut MaybeUninit<K>, half)) };
                 fold_pair_msg(a, b, da, db, r)
             })
-            .fold((zero(), zero()), add);
+            .fold((zero(), zero()), add_pair);
         drop(pairs);
         // SAFETY: every table of the new buffer was folded into above.
         unsafe { next.written() };
-        cur = vec![next];
+        self.cur = vec![next];
+        msg
     }
-    let t = &cur[0];
-    let finals = (0..count / 2).map(|p| (t.table(2 * p)[0], t.table(2 * p + 1)[0])).collect();
-    (point, claim, finals)
+
+    /// Each pair's two values, once the tables hold one entry.
+    fn finals(&self) -> Vec<(K, K)> {
+        let t = &self.cur[0];
+        (0..self.count / 2).map(|p| (t.table(2 * p)[0], t.table(2 * p + 1)[0])).collect()
+    }
 }
 
-/// The Router's t phase (M7 step 2) for the batching coefficients `gamma_all`: its n rounds on
-/// `tr` (alone, or in lockstep inside DL-B through a channel transcript, R3). Returns (r_t, e_t).
-/// With a pair table (bitz.md M16) each row point belongs to one table and H reads that table's τ;
-/// the coverage pair's H counts the slots of both tables.
+/// The Router's t phase (M7 step 2) for the batching coefficients `gamma_all`, at its first round: DL-B's companion,
+/// which runs its n rounds in lockstep with DL-B's (R3, [`TRounds`]) and gives (r_t, e_t). With a pair table (bitz.md
+/// M16) each row point belongs to one table and H reads that table's τ; the coverage pair's H counts the slots of both
+/// tables.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn router_t_phase<P: ProverTr>(tr: &mut P, c: &Circuit, planes: &Planes, tabs: RouterTables, n: usize, claims: &[Claim], mcov: &Claim, gamma_all: &[K]) -> Result<(Vec<K>, K)> {
+pub(super) fn router_t_rounds<'a>(c: &Circuit, planes: &'a Planes, tabs: RouterTables<'a>, n: usize, claims: &[Claim], mcov: &'a Claim, gamma_all: &[K]) -> Result<TRounds<'a>> {
     let blocks = source_blocks(c);
     let widths: Vec<usize> = blocks.iter().map(|b| b.1).collect();
     let ls = tabs.ls;
@@ -1253,7 +1370,7 @@ pub(super) fn router_t_phase<P: ProverTr>(tr: &mut P, c: &Circuit, planes: &Plan
             let _s = crate::runtime::measure::span("m.router.views");
             taus[..tables].iter().map(|tau| RowView::new(tau)).collect()
         };
-        t_phase_sorted(tr, planes, &blocks, &weights, &points, (gamma_c, r_u), &views, n, claim0, G_T)
+        TRounds::fused(TPhase::new(planes, &blocks, weights, &points, (gamma_c, r_u), views, n), n, claim0)
     } else {
         let mut u = {
             let _s = crate::runtime::measure::span("m.router.u");
@@ -1273,9 +1390,7 @@ pub(super) fn router_t_phase<P: ProverTr>(tr: &mut P, c: &Circuit, planes: &Plan
         let cov = cov_eq(gamma_c, r_u, &[]);
         pairs.push((hc, crate::runtime::pool::collect(t_len, |t| cov.at(t))));
         drop(span_h);
-        let _s = crate::runtime::measure::span("m.router.t");
-        let (r_t, e_t, _) = product_rounds(tr, pairs, claim0, n, G_T);
-        (r_t, e_t)
+        TRounds::dense(pairs, n, claim0)
     })
 }
 
@@ -1473,6 +1588,15 @@ mod tests {
         fn grind(&mut self, _bits: u32) {}
     }
 
+    /// The t phase's rounds alone on `tr`, without grinding: the messages and challenges of the joint rounds' companion.
+    fn drive(tr: &mut impl ProverTr, mut t: TRounds) -> (Vec<K>, K) {
+        while t.left > 0 {
+            let r = crate::protocol::prove_compressed_round(tr, &t.message(), 0);
+            t.bind(r);
+        }
+        crate::subprotocols::dl::Companion::finish(t)
+    }
+
     /// Source blocks (column base, width) of the planes below, and their column count.
     const SOURCES: [(usize, usize); 3] = [(0, 64), (70, 20), (95, 33)];
     const Z_COLS: usize = 130;
@@ -1510,18 +1634,7 @@ mod tests {
             sent: Vec::new(),
             rng: TestRng(seed),
         };
-        let got = t_phase_sorted(
-            &mut fused,
-            &planes,
-            &SOURCES,
-            &weights,
-            &pts,
-            (gamma_c, &r_u),
-            &views,
-            n,
-            claim,
-            0,
-        );
+        let got = drive(&mut fused, TRounds::fused(TPhase::new(&planes, &SOURCES, weights.clone(), &pts, (gamma_c, &r_u), views, n), n, claim));
 
         let t_len = 1usize << n;
         let mut u = u_tables(&planes, &SOURCES, &weights, t_len);

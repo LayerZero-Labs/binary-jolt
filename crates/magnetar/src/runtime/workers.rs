@@ -23,18 +23,37 @@
 //!   their parameters from the layout and run no rayon work);
 //! - the backends' preparations beside Mosaic (`pcs::seam::alongside`), as jobs of a scope on this pool.
 //!
-//! A nested [`install`] runs in place. The joint stages' companion ([`crate::subprotocols::dl::prove_broadcast_joint`]) runs on a
-//! pool of its own, [`companion`] (workers `magnetar-companion-N`), because it and the stage wait on each other through
-//! a channel: as a job of the stage's pool it could deadlock. A worker blocked in `join` also takes injected jobs
-//! (rayon's `find_work`: its own deque, then the other workers', then the injected ones), so a worker of the stage
-//! could take the companion's whole body and run it on top of the stage's frames, where it would wait for a round
-//! message from the stage beneath it; with one worker the stage's only thread waits on a companion that never starts.
-//! Neither pool's workers take the other's jobs. The same rule holds for every site: nothing on a pool waits, outside
-//! rayon, on work queued to that pool (`alongside` waits for its preparations through the scope, which runs them).
+//! A nested [`install`] runs in place.
+//!
+//! Liveness holds for any number of proofs at once in one process (a server, the test harness), with or without an M
+//! table, and for any pool sizes. Rayon's own waits (`join`, `scope`, so `alongside`'s for its preparations, and a
+//! cross-pool `install` from a worker) cannot deadlock: the waiting worker runs other jobs of its pool meanwhile
+//! (rayon's `find_work`: its own deque, then the other workers', then the injected ones, another proof's whole stage
+//! included), each on top of its stack, and each of them finishes. A wait outside rayon runs nothing: what it waits for
+//! must finish without the workers of any pool that can be stuck, since a worker stacked with several proofs' jobs
+//! holds work beneath the job on top. The rule: a thread waits outside rayon only for work on a pool below its own, in
+//! the order prover's pool, then the per-core and lanes' pools, then the companion pool, whose jobs never wait outside
+//! rayon. The waits outside rayon:
+//! - DL-B's joint stage ([`crate::subprotocols::dl::prove_broadcast_joint`], on the per-core pool) waits for its
+//!   companion's next round message, a job it queued to the companion pool ([`companion`], workers
+//!   `magnetar-companion-N`). That pool runs only such jobs, and each only computes: it waits on no other job, thread
+//!   or pool (at most, briefly, on a lock of the last item), so the pool's workers are never stuck and the job runs
+//!   whatever the other pools and proofs do. Without that pool (its threads refused), or on one of its workers, the
+//!   stage runs its companion on its own thread between its rounds.
+//! - A lane's join: a worker of the prover's pool (or the frontend's caller) joins the lane's thread, which waits in
+//!   `install` for the lane on the lanes' pool; a lane waits outside rayon on nothing and queues nothing to the
+//!   prover's pool.
+//! - A thread outside every pool (the prover's caller, a lane's thread) waits in `install` for its job.
+//! - A lock, or a value's lazy initialization, that a job of this proof or another can also ask for (proofs at once may
+//!   share their inputs): it is held only around work that runs no rayon job, since a worker waiting in rayon while it
+//!   holds one could take such a job and wait beneath itself. The values computed in parallel are computed first and
+//!   stored after ([`crate::zkvm::witness::Planes::tail_chunks`], Akita's setup memo, the table pool's store). Shared
+//!   read guards are the exception: the trace's planes and columns are read under an `RwLock` across stages, and
+//!   readers never wait for each other; the lock is written only to release them, with `try_write`, which never waits.
 //!
 //! The frontend runs its memory-bound stages on the per-core pool ([`cores`], workers `magnetar-core-N`) through
 //! [`install_on_cores`]: the stage's thread, a worker of the prover's pool, waits in rayon's cross-pool `install`, and
-//! the stage queues nothing to the prover's pool (DL-B's companion has its own), so the rule above holds. When the two
+//! the stage queues nothing to the prover's pool, so the rule above holds. When the two
 //! pools would have the same worker count (RAYON_NUM_THREADS set, no SMT, or no topology to read) there is one pool:
 //! [`cores`] is [`pool`]. It is [`pool`] too when the per-core pool cannot be built (the OS or a container's limit
 //! refusing its threads): the build is tried once, and the stages then run on the prover's pool. The moved work keeps
@@ -148,12 +167,21 @@ fn own_cores(
 
 /// The joint stages' companion pool, built on first use: the companion's work is as heavy as the stage's round work it
 /// runs beside (a pass over the planes per round), and that stage (DL-B) runs on the per-core pool, so it gets the same
-/// worker count, [`core_threads`].
-pub fn companion() -> &'static rayon::ThreadPool {
-    static COMPANION: OnceLock<rayon::ThreadPool> = OnceLock::new();
-    COMPANION.get_or_init(|| {
-        builder("magnetar-companion").num_threads(core_threads()).build().expect("a rayon pool of the prover")
-    })
+/// worker count, [`core_threads`]. Its jobs are the companions' rounds, which never wait outside rayon. `None` when it
+/// cannot be built (the OS or a container's limit refusing its threads; with a note on stderr, not retried): the
+/// companions then run on their stages' threads.
+pub fn companion() -> Option<&'static rayon::ThreadPool> {
+    static COMPANION: OnceLock<Option<rayon::ThreadPool>> = OnceLock::new();
+    COMPANION
+        .get_or_init(|| {
+            let k = core_threads();
+            builder("magnetar-companion")
+                .num_threads(k)
+                .build()
+                .map_err(|e| eprintln!("the companion pool ({k} workers) cannot be built ({e}): the joint stages run their companions on their own threads"))
+                .ok()
+        })
+        .as_ref()
 }
 
 /// The lanes' pool (the M lane's and the Trees M lane's), built on first use: [`m_lane_threads`] workers
@@ -482,12 +510,6 @@ pub fn trace_log() -> Option<usize> {
     TRACE_LOG.with(std::cell::Cell::get)
 }
 
-/// Runs `f` on the companion pool; called from a thread of its own (a scoped thread), never from a worker of the pool
-/// the work `f` waits on runs on.
-pub fn install_companion<R: Send>(f: impl FnOnce() -> R + Send) -> R {
-    companion().install(f)
-}
-
 /// Records that `site` ran on this thread (tests only; nothing otherwise).
 #[inline]
 pub(crate) fn note(site: &'static str) {
@@ -625,7 +647,7 @@ mod tests {
     #[test]
     fn the_per_core_pools_have_core_threads_workers() {
         assert_eq!(cores().current_num_threads(), core_threads());
-        assert_eq!(companion().current_num_threads(), core_threads());
+        assert_eq!(companion().expect("the companion pool").current_num_threads(), core_threads());
         let name = install_on_cores(|| std::thread::current().name().map(str::to_string)).unwrap_or_default();
         let own = if core_threads() == pool().current_num_threads() { "magnetar-prover-" } else { "magnetar-core-" };
         assert!(name.starts_with(own), "{name}");
