@@ -232,7 +232,8 @@ jobs:
       # Cargo may move a seeded package when a test-only dependency needs another version. The vendored crates' graph
       # in magnetar's lockfile (the crates and every package reachable from them through its dependency lists) must be
       # in the tests' lockfile: each package with the same version and source, each of its dependencies the same
-      # package. The tests' lockfile may add packages and dependencies, for the crates' dev-dependencies and features.
+      # package, and no package of it replaced ([replace]) in either lockfile. The tests' lockfile may add packages
+      # and dependencies, for the crates' dev-dependencies and features.
       - name: Lockfile (the vendored crates' dependency graph in magnetar's lockfile)
         working-directory: plonky3-upstream
         run: |

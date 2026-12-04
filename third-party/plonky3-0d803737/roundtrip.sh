@@ -3,8 +3,9 @@
 #
 # usage: bash roundtrip.sh PLONKY3_CLONE
 #
-# PLONKY3_CLONE is a git clone of Plonky3 that has the commit. The round trip runs in two temporary worktrees of it at
-# the commit, removed at the end (also when INT or TERM stops it):
+# PLONKY3_CLONE is a git clone of Plonky3 that has the commit; it is only read. The round trip runs in two temporary
+# worktrees at the commit, of a private repository that borrows the clone's objects, all removed at the end (also when
+# INT or TERM stops it):
 #   1. `local.diff` is applied and `git diff` must give it back hunk for hunk. Its bytes are bound into the WHIR
 #      backend's protocol identity, so it is checked, never rewritten; its `index` lines and the function names after
 #      its hunk headers are not compared.
@@ -25,15 +26,14 @@ NA='// Added by LayerZero Labs in 2026 (not from Plonky3); see third-party/plonk
 V=$(cd "$(dirname "$0")" && pwd)
 U=$(cd "${1:?usage: bash roundtrip.sh PLONKY3_CLONE}" && pwd)
 T=$(mktemp -d)
+G=$T/repo
 W=$T/upstream
 R=$T/rebuilt
-# git on the clone and its worktrees, with no line-ending conversion whatever the clone's or the user's configuration:
-# the worktrees hold upstream's bytes, as vendor.py copies them.
-ugit() { git -c core.autocrlf=false -c core.eol=lf -c core.attributesFile=/dev/null "$@"; }
-cleanup() {
-  for w in "$W" "$R"; do ugit -C "$U" worktree remove --force "$w" 2> /dev/null || true; done
-  rm -rf "$T"
-}
+# git with no line-ending conversion from the user's or the system's configuration or attributes files, so that the
+# worktrees hold upstream's bytes, as vendor.py copies them. The private repository keeps out the clone's own
+# configuration and info/attributes, and has no template, so no info/attributes of its own.
+ugit() { GIT_ATTR_NOSYSTEM=1 git -c core.autocrlf=false -c core.eol=lf -c core.attributesFile=/dev/null "$@"; }
+cleanup() { rm -rf "$T"; }
 # Bash 3.2 runs no EXIT trap when a signal ends the script, so INT and TERM clean up themselves.
 trap cleanup EXIT
 trap 'cleanup; trap - EXIT; exit 130' INT
@@ -48,8 +48,15 @@ gdiff() {
 # Drops the `index` lines and the function names after the hunk headers.
 canon() { sed -E -e '/^index [0-9a-f]+\.\.[0-9a-f]+( [0-7]+)?$/d' -e 's/^(@@ -[0-9]+(,[0-9]+)? \+[0-9]+(,[0-9]+)? @@).*/\1/'; }
 
+# The private repository, on the clone's objects (and its shallow boundary, for a shallow clone).
+common=$(cd "$U" && cd "$(git rev-parse --git-common-dir)" && pwd)
+ugit init -q --template= "$G"
+mkdir -p "$G/.git/objects/info"
+echo "$common/objects" > "$G/.git/objects/info/alternates"
+if [ -f "$common/shallow" ]; then cp "$common/shallow" "$G/.git/shallow"; fi
+
 # 1. local.diff
-ugit -C "$U" worktree add -q --detach "$W" $REV
+ugit -C "$G" worktree add -q --detach "$W" $REV
 ugit -C "$W" apply --index "$V/local.diff"
 gdiff "$W" --cached | canon > "$T/local.diff"
 canon < "$V/local.diff" | diff -u - "$T/local.diff" || fail "local.diff does not come back from upstream ($REV)"
@@ -106,7 +113,7 @@ else
 fi
 
 # 3. Upstream with the two diffs, through vendor.py, gives the crates back; the notice lines mark the changed sources.
-ugit -C "$U" worktree add -q --detach "$R" $REV
+ugit -C "$G" worktree add -q --detach "$R" $REV
 ugit -C "$R" apply --index "$V/local.diff"
 ugit -C "$R" apply --index "$V/local-prover.diff"
 gdiff "$R" --cached --name-status | awk -F'\t' '$1 == "M" && $2 ~ /\.rs$/ {print $2}' | sort > "$T/changed-M"
