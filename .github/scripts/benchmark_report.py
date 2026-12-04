@@ -16,10 +16,13 @@ def render(directory, base, head):
     lines = [MARKER, "### Trace benchmarks", "",
              f"Target `{base[:12]}` → PR `{head[:12]}`. Each cell shows target → PR and the percent change.",
              "Medians of three verified proofs per revision on the same runner. Memory is peak resident size "
-             "during the call. The driver releases the prover key and witness before measuring verification.", "",
-             "| Trace | Backend | Guest | " + " | ".join(name for _, name, _ in METRICS) + " |",
+             "during the call. The driver releases the prover key and witness before measuring verification.",
+             "MUL-CHAIN executes 29,417,344 MUL/MULHU instructions in 33,554,424 guest steps.", "",
+             "| Guest steps (rounded up) | Backend | Guest | " + " | ".join(name for _, name, _ in METRICS) + " |",
              "|---|---|---|" + "---:|" * len(METRICS)]
-    for log, backend, guest in itertools.product((17, 20, 25), ("whir", "flock"), ("add", "mul")):
+    cases = itertools.product((17, 20, 25), ("whir", "flock"), ("add", "mul"))
+    mul_chain = ((25, backend, "mul-chain") for backend in ("whir", "flock"))
+    for log, backend, guest in itertools.chain(cases, mul_chain):
         path = directory / f"trace-result-{log}-{backend}-{guest}" / "benchmark.json"
         data = json.loads(path.read_text())
         if (data["log"], data["backend"], data["guest"]) != (log, backend, guest):

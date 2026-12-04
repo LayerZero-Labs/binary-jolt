@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import shutil
 from pathlib import Path
 import statistics
 import subprocess
@@ -13,7 +14,20 @@ sys.path.insert(0, str(ROOT / "tools/fixture-guests/asm"))
 import gen_review_elfs as rv
 
 
-def guest(directory, revision, log, multiply):
+MUL_CHAIN_SHA256 = "6d0a00c63d80f79625823ef7be872b68bc55f7bb60edd82d36d7ac985688c5a2"
+
+
+def guest(directory, revision, log, kind):
+    directory.mkdir()
+    (directory / "program.json").write_text(json.dumps({"mem_conf": rv.MC}))
+    if kind == "mul-chain":
+        if log != 25:
+            raise ValueError("the mul-chain ELF runs 2^25 - 8 instructions")
+        shutil.copyfile(ROOT / "tests/fixtures/benchmarks/mul-chain.elf", directory / "program.elf")
+        # 229,823 iterations of 64 full products, each one MUL and one MULHU.
+        return 229_823 * 64 * 2
+
+    multiply = kind == "mul"
     # Use the same halt convention as this revision's own small test ELFs.
     gen = subprocess.check_output(
         ["git", "show", f"{revision}:crates/magnetar/src/zkvm/prover/testkit.rs"],
@@ -46,13 +60,11 @@ def guest(directory, revision, log, multiply):
     for _ in range(target - setup - 64 * iterations - end.size() // 4):
         a.addi("t1", "t1", 1)
     code = a.bytes() + end.bytes()
-    directory.mkdir()
     (directory / "program.elf").write_bytes(rv.elf([(".text", "progbits", rv.RAM, code, 6)], rv.RAM))
-    (directory / "program.json").write_text(json.dumps({"mem_conf": rv.MC}))
     return iterations if multiply else 0
 
 
-def run(binary, directory, backend, log, expected_m):
+def run(binary, directory, backend, log, kind, expected_m):
     report = directory / "report.jsonl"
     report.unlink(missing_ok=True)
     env = dict(os.environ, MAGNETAR_PCS=backend, CORPUS_BENCH_RSS="1", CORPUS_MANIFEST=str(directory / "manifest"),
@@ -63,25 +75,30 @@ def run(binary, directory, backend, log, expected_m):
     if proof["verdict"] != "proved":
         raise RuntimeError(proof)
     if not (proof["outputs_match_tracer"] and proof["steps_match_tracer"] and doc["tracer"]["halted"]
-            and not doc["tracer"]["panic"] and proof["n"] == log and proof["steps"] == (1 << log) - 8
-            and proof["m_rows"] - proof["m_padding_rows"] == expected_m
+            and not doc["tracer"]["panic"] and proof["steps"] == (1 << log) - 8
             and doc["backend"] == {"whir": "BinaryWhir", "flock": "Ligerito"}[backend]):
         raise ValueError(f"unexpected benchmark shape: {doc}")
-    return {key: proof[key] for key in ("steps", "prove_ms", "verify_ms", "proof_bytes", "prove_peak_bytes", "verify_peak_bytes", "narg_sha256")}
+    if kind == "mul-chain":
+        # Paired MUL/MULHU cycles do not appear in the single M table.
+        if doc["elf_sha256"] != MUL_CHAIN_SHA256:
+            raise ValueError("unexpected mul-chain ELF")
+    elif proof["n"] != log or proof["m_rows"] - proof["m_padding_rows"] != expected_m:
+        raise ValueError(f"unexpected benchmark shape: {doc}")
+    return {key: proof[key] for key in ("n", "steps", "prove_ms", "verify_ms", "proof_bytes", "prove_peak_bytes", "verify_peak_bytes", "narg_sha256")}
 
 
 def compare(args, work):
     results = {}
     for label, revision in (("base", args.base), ("head", args.head)):
         directory = work / label
-        expected_m = guest(directory, revision, args.log, args.kind == "mul")
+        expected_m = guest(directory, revision, args.log, args.kind)
         (directory / "manifest").write_text(f"bench\t{directory}\n")
         results[label] = dict(sha=revision, samples=[], mul_cycles=expected_m)
     for i in range(args.repeats):
         for label in (("base", "head") if i % 2 == 0 else ("head", "base")):
             item = results[label]
             binary = args.base_bin if label == "base" else args.head_bin
-            sample = run(binary, work / label, args.backend, args.log, item["mul_cycles"])
+            sample = run(binary, work / label, args.backend, args.log, args.kind, item["mul_cycles"])
             if item["samples"] and sample["narg_sha256"] != item["samples"][0]["narg_sha256"]:
                 raise ValueError(f"{label}: proof bytes changed between repetitions")
             item["samples"].append(sample)
@@ -98,6 +115,9 @@ def summary(result):
                       ("prove_peak_bytes", "Prover peak RSS (bytes)"), ("verify_peak_bytes", "Verifier peak RSS (bytes)")):
         base, head = (statistics.median(s[key] for s in result[v]["samples"]) for v in ("base", "head"))
         lines.append(f"| {name} | {base:,} | {head:,} | {(head / base - 1) * 100:+.1f}% |")
+    if result["guest"] == "mul-chain":
+        base_n, head_n = (result[side]["samples"][0]["n"] for side in ("base", "head"))
+        lines.extend(("", f"Padded proof rows were 2^{base_n} on the target and 2^{head_n} on the PR."))
     return "\n".join(lines) + "\n"
 
 
@@ -107,7 +127,7 @@ if __name__ == "__main__":
         parser.add_argument("--" + name, required=True)
     parser.add_argument("--log", type=int, choices=(17, 20, 25), required=True)
     parser.add_argument("--backend", choices=("whir", "flock"), required=True)
-    parser.add_argument("--kind", choices=("mul", "add"), required=True)
+    parser.add_argument("--kind", choices=("mul", "add", "mul-chain"), required=True)
     parser.add_argument("--repeats", type=int, choices=range(1, 10), default=3)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
