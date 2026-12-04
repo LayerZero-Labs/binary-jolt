@@ -130,6 +130,48 @@ R6 requires; the report accounts for it where stated.
 \item \emph{Prover-only changes.} The Next prover's streamed rounds, BitZ's forward pass, the parallel witness
   pipeline, the allocator's huge-page advice and the parallel copy of the committed carriers change no verifier code,
   transcript or parameter set, and leave honest proofs unchanged byte for byte.
+\item \emph{The code table a word at a time, in parallel on a pool worker.} This change reaches the verifier: the
+  table builder (\texttt{TableJ::build\_with}) is the full-program verifier's preprocessing and builds $C_P$ at key
+  generation in committed mode, and the full-program verifier's Shout column sums read the table's column groups. A
+  row's W vector is now assembled a 64-bit word at a time, each field masked to its width and shifted to its offset,
+  and rom0 and rom1 are cut from it by shifts (\path{zkvm/prover/table/wvec.rs}). Every field is at most 64 bits wide,
+  so it spans at most two words, and the vector fits in 256 bits for every $w_{\rm pc}\le57$; a table has
+  $9\le w_{\rm pc}\le30$, which the verifier checks on the key (\texttt{ProgramKey::check}) and, in full mode, on the
+  table header.
+  The bits equal the bit-at-a-time construction's, which a unit test checks at each of these widths on every single W
+  bit, every field at its largest value and random rows
+  (\texttt{word\_level\_bits\_are\_the\_bit\_at\_a\_time\_bits}). A table of at least $2^{14}$ rows built on a worker
+  of a thread pool, as the prover's preprocessing builds it, has its per-row premises
+  (\texttt{table::premises::check}, P1 and P2J among them) checked in parallel and its digest's rows laid out in
+  parallel, $2^{16}$ rows at a time, then hashed in order; elsewhere both run a row at a time on the calling thread. A
+  row's check reads only the row, its index and the table header, cannot panic, and the parallel search returns the
+  first failing row in index order (\texttt{find\_map\_first}), so the refusal is the sequential loop's at any pool
+  size (\texttt{premise\_check\_refuses\_the\_lowest\_failing\_row}). The digest hashes the same bytes in the same
+  order (\texttt{batched\_digest\_is\_the\_streamed\_one}) and enters neither the program key nor the transcript; at
+  most $2^{16}$ rows' bytes (2.2~MiB) are held at once. The table, its refusals, $C_P$ and the Shout values are
+  therefore unchanged: Premise~K and the full-mode obligation of Theorem~\ref{thm:k1-slots} name the same table, R6's
+  P1 check is the same check, and the verifier accepts and rejects the same proofs.
+\item \emph{Witness generation: tracer page prefault and the entry RAM.} Both are prover only: the verifier never runs
+  the tracer or builds the RAM at entry, and checks the proof whatever witness produced it, so soundness does not
+  depend on them; no transcript, parameter set or proof byte changes. On Linux, for a chunk of at least $2^{16}$
+  instructions whose array the allocator grants, one helper thread (\path{runtime/prefault.rs}) calls only
+  \texttt{madvise(MADV\_POPULATE\_WRITE)} on whole pages of that array's unwritten capacity. The kernel faults those
+  pages in as a write would but writes nothing, so the helper reads no byte, changes no byte the tracer wrote and
+  cannot race its writes. The array is reserved for exactly the instructions it can receive (the chunk is linked when
+  full, and the tracer stops at the cycle bound), so it never moves while helped; the helper is joined before the open
+  chunk is freed (\texttt{Recorder}'s drop, also on unwinding), and a linked chunk lives as long as the trace.
+  \texttt{EINVAL} (a kernel before Linux 5.14, or a range that is not writable, which the array never is) stops the
+  helper; no error changes a byte. Without a helper the tracer faults in its own pages. The helper faults in pages
+  only below 16~MiB past the tracer's last reported position (every $2^{14}$ instructions), so a run holds at most
+  16~MiB plus one transparent huge page (2~MiB on x86-64) faulted in and not written. In a memory-limited control
+  group these pages count against the limit and are obtained by reclaim or the OOM killer, as a write would obtain
+  them; \texttt{MAGNETAR\_PREFAULT=0} turns the helper off. The entry RAM merges the doublewords that the loaded runs,
+  the input and the two advice strings cover into disjoint ascending spans, copies each segment into its span in
+  order, so that a later byte wins, and sets the spans' doublewords in ascending order: the same \texttt{set} calls
+  with the same values as the byte-at-a-time map (\texttt{entry\_ram\_matches\_the\_byte\_build}). A segment whose
+  doubleword-rounded end would overflow $2^{64}$ takes the byte-at-a-time build, kept for it
+  (\path{zkvm/prover/honest.rs}). Both builds therefore give the same RAM at entry, and an honest run proves as
+  before.
 \end{itemize}
 
 \paragraph{The RV64IMAC protocol and the Jolt guest protocol (Sections~\ref{sec:rv64imac}, \ref{sec:kind1}).}
