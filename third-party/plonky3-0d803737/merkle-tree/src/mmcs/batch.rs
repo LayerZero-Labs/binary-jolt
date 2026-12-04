@@ -1,3 +1,4 @@
+// Modified by LayerZero Labs in 2026 (from Plonky3); see third-party/plonky3-0d803737/MODIFICATIONS.md.
 //! The [`Mmcs`] trait implementation: commit, then open and verify one index or many.
 
 use alloc::vec::Vec;
@@ -7,7 +8,6 @@ use core::sync::atomic::{AtomicU8, Ordering};
 use itertools::Itertools;
 use p3_commit::{BatchOpening, BatchOpeningRef, Mmcs, MmcsProofGeometry, RowSink};
 use p3_field::PackedValue;
-use p3_matrix::dense::RowMajorMatrix;
 use p3_matrix::{Dimensions, Matrix};
 use p3_symmetric::{CryptographicHasher, PseudoCompressionFunction};
 use p3_util::{DisjointMutPtr, log2_ceil_usize};
@@ -114,13 +114,16 @@ where
     }
 
     /// Hash every row as the producer hands it over, then build the tree above those digests.
-    fn commit_matrix_streamed<Fill>(
+    // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): over any matrix type the producer returns, such as
+    // the flattened view of an extension matrix.
+    fn commit_matrix_streamed<M, Fill>(
         &self,
         dimensions: Dimensions,
         fill: Fill,
-    ) -> (Self::Commitment, Self::ProverData<RowMajorMatrix<P::Value>>)
+    ) -> (Self::Commitment, Self::ProverData<M>)
     where
-        Fill: FnOnce(&RowSink<'_, P::Value>) -> RowMajorMatrix<P::Value>,
+        M: Matrix<P::Value>,
+        Fill: FnOnce(&RowSink<'_, P::Value>) -> M,
     {
         let Dimensions { width, height } = dimensions;
         assert!(height > 0, "all matrices have height 0");
@@ -452,9 +455,11 @@ mod tests {
 
     use itertools::Itertools;
     use p3_baby_bear::{BabyBear, Poseidon2BabyBear};
-    use p3_commit::{BatchOpeningRef, Mmcs};
-    use p3_field::{Field, PrimeCharacteristicRing};
+    use p3_commit::{BatchOpeningRef, ExtensionMmcs, Mmcs};
+    use p3_field::extension::BinomialExtensionField;
+    use p3_field::{ExtensionField, Field, PrimeCharacteristicRing};
     use p3_matrix::dense::RowMajorMatrix;
+    use p3_matrix::extension::FlatMatrixView;
     use p3_matrix::{Dimensions, Matrix};
     use p3_symmetric::{
         CryptographicHasher, PaddingFreeSponge, PseudoCompressionFunction, TruncatedPermutation,
@@ -532,6 +537,95 @@ mod tests {
                 let (streamed, committed) = (
                     mmcs.open_batch(index, &streamed_data),
                     mmcs.open_batch(index, &data),
+                );
+                assert_eq!(streamed.opened_values, committed.opened_values);
+                assert_eq!(streamed.opening_proof, committed.opening_proof);
+            }
+        }
+    }
+
+    // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): the extension scheme's streamed commitment against
+    // its whole-matrix one.
+    /// Commit an extension matrix through the streamed path, handing its flattened rows over in shuffled blocks.
+    #[allow(clippy::type_complexity)]
+    fn commit_flat_streamed<EF, Inner>(
+        mmcs: &ExtensionMmcs<F, EF, Inner>,
+        matrix: &RowMajorMatrix<EF>,
+        block: usize,
+    ) -> (
+        Inner::Commitment,
+        Inner::ProverData<FlatMatrixView<F, EF, RowMajorMatrix<EF>>>,
+    )
+    where
+        EF: ExtensionField<F>,
+        Inner: Mmcs<F>,
+    {
+        let flat = EF::flatten_to_base(matrix.values.clone());
+        let base_width = matrix.width * EF::DIMENSION;
+        mmcs.commit_matrix_streamed_flat(matrix.dimensions(), |sink| {
+            let mut blocks: Vec<_> = flat.chunks(block * base_width).enumerate().collect();
+            blocks.reverse();
+            for (index, rows) in blocks {
+                sink(index * block, rows);
+            }
+            matrix.clone()
+        })
+    }
+
+    #[test]
+    fn a_streamed_extension_commitment_is_the_committed_one() {
+        type EF = BinomialExtensionField<F, 4>;
+        type ByteMmcs = MerkleTreeMmcs<
+            F,
+            u8,
+            p3_symmetric::SerializingHasher<p3_keccak::Keccak256Hash>,
+            p3_symmetric::CompressionFunctionFromHasher<p3_keccak::Keccak256Hash, 2, 32>,
+            2,
+            32,
+        >;
+        let perm = Perm::new_from_rng_128(&mut SmallRng::seed_from_u64(11));
+        let packed = ExtensionMmcs::<F, EF, _>::new(MyMmcs::new(
+            MyHash::new(perm.clone()),
+            MyCompress::new(perm),
+            1,
+        ));
+        // A byte hasher that batches several rows per call, as a WHIR round's tree does.
+        let bytes = ExtensionMmcs::<F, EF, _>::new(ByteMmcs::new(
+            p3_symmetric::SerializingHasher::new(p3_keccak::Keccak256Hash),
+            p3_symmetric::CompressionFunctionFromHasher::new(p3_keccak::Keccak256Hash),
+            0,
+        ));
+        let mut rng = SmallRng::seed_from_u64(12);
+        // Odd and even heights; widths in extension elements, each four base elements wide.
+        for (height, width, block) in [
+            (1, 1, 1),
+            (2, 3, 1),
+            (7, 2, 3),
+            (8, 5, 8),
+            (33, 4, 4),
+            (100, 3, 7),
+            (128, 16, 32),
+        ] {
+            let matrix = RowMajorMatrix::<EF>::rand(&mut rng, height, width);
+            let (commitment, data) = packed.commit_matrix(matrix.clone());
+            let (streamed, streamed_data) = commit_flat_streamed(&packed, &matrix, block);
+            assert_eq!(streamed, commitment, "height={height} width={width}");
+            let (byte_commitment, byte_data) = bytes.commit_matrix(matrix.clone());
+            let (byte_streamed, byte_streamed_data) = commit_flat_streamed(&bytes, &matrix, block);
+            assert_eq!(
+                byte_streamed, byte_commitment,
+                "bytes height={height} width={width}"
+            );
+            for index in [0, height / 2, height - 1] {
+                let (streamed, committed) = (
+                    packed.open_batch(index, &streamed_data),
+                    packed.open_batch(index, &data),
+                );
+                assert_eq!(streamed.opened_values, committed.opened_values);
+                assert_eq!(streamed.opening_proof, committed.opening_proof);
+                let (streamed, committed) = (
+                    bytes.open_batch(index, &byte_streamed_data),
+                    bytes.open_batch(index, &byte_data),
                 );
                 assert_eq!(streamed.opened_values, committed.opened_values);
                 assert_eq!(streamed.opening_proof, committed.opening_proof);

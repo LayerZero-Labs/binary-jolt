@@ -901,6 +901,271 @@ diff --git a/binary-dft/src/lib.rs b/binary-dft/src/lib.rs
  
  mod basis;
  mod butterfly;
+diff --git a/binary-pcs/src/whir/domain.rs b/binary-pcs/src/whir/domain.rs
+--- a/binary-pcs/src/whir/domain.rs
++++ b/binary-pcs/src/whir/domain.rs
+@@ -3,7 +3,7 @@
+ use p3_binary_dft::{AdditiveRsEncoder, LchNtt, PolyBasisNtt, domain_point};
+ use p3_binary_field::{BinaryField32, BinaryField128, Poly64, TowerLevel};
+ use p3_challenger::{FieldChallenger, GrindingChallenger};
+-use p3_commit::{Encoder, RowSink, zero_padded};
++use p3_commit::{Encoder, RowSink, hand_over_rows, zero_padded};
+ use p3_field::{BasedVectorSpace, ExtensionField, Field};
+ use p3_matrix::dense::{RowMajorMatrix, RowMajorMatrixView};
+ use p3_multilinear_util::point::Point;
+@@ -111,14 +111,21 @@
+     RowMajorMatrix::new(EF::reconstitute_from_base(encoded.values), width)
+ }
+ 
++// BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): an optional row sink, which the base encoder feeds as it
++// finishes each row, so a commitment can hash the row while it is still in cache.
+ /// Selector coordinates of one queried codeword position.
+ /// Encode an extension matrix held elsewhere through the base encoder, coordinate by coordinate.
+ ///
+ /// A layout with no base view falls back to a zero-padded copy.
++///
++/// A sink receives every codeword row once, flattened to its basis coefficients.
++///
++/// The base encoder hands it rows as it finishes them; the fallback hands them over once the codeword is done.
+ fn encode_extension_borrowed<F, EF, E>(
+     encoder: &E,
+     message: RowMajorMatrixView<'_, EF>,
+     log_inv_rate: usize,
++    sink: Option<&RowSink<'_, F>>,
+ ) -> RowMajorMatrix<EF>
+ where
+     F: TowerLevel,
+@@ -126,12 +133,20 @@
+     E: Encoder<F>,
+ {
+     let width = message.width;
++    let base_width = width * <EF as BasedVectorSpace<F>>::DIMENSION;
+     let Some(coefficients) = EF::flatten_slice_to_base(message.values) else {
+-        return encode_extension(encoder, zero_padded(message, log_inv_rate), log_inv_rate);
++        let encoded = encode_extension(encoder, zero_padded(message, log_inv_rate), log_inv_rate);
++        let Some(sink) = sink else {
++            return encoded;
++        };
++        let flat = EF::flatten_to_base(encoded.values);
++        hand_over_rows(&flat, base_width, 0, sink);
++        return RowMajorMatrix::new(EF::reconstitute_from_base(flat), width);
+     };
+-    let encoded = encoder.encode_batch_borrowed(
+-        RowMajorMatrixView::new(coefficients, width * <EF as BasedVectorSpace<F>>::DIMENSION),
+-        log_inv_rate,
++    let coefficients = RowMajorMatrixView::new(coefficients, base_width);
++    let encoded = sink.map_or_else(
++        || encoder.encode_batch_borrowed(coefficients, log_inv_rate),
++        |sink| encoder.encode_batch_borrowed_with(coefficients, log_inv_rate, sink),
+     );
+     RowMajorMatrix::new(EF::reconstitute_from_base(encoded.values), width)
+ }
+@@ -244,7 +259,18 @@
+         message: RowMajorMatrixView<'_, EF>,
+         log_inv_rate: usize,
+     ) -> RowMajorMatrix<EF> {
+-        encode_extension_borrowed::<Poly64, EF, _>(&self.encoder, message, log_inv_rate)
++        encode_extension_borrowed::<Poly64, EF, _>(&self.encoder, message, log_inv_rate, None)
++    }
++
++    // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): the base encoder's sink path, which hands each row
++    // over at the end of the transform's last pass over it.
++    fn encode_extension_batch_borrowed_with(
++        &self,
++        message: RowMajorMatrixView<'_, EF>,
++        log_inv_rate: usize,
++        sink: &RowSink<'_, Poly64>,
++    ) -> RowMajorMatrix<EF> {
++        encode_extension_borrowed::<Poly64, EF, _>(&self.encoder, message, log_inv_rate, Some(sink))
+     }
+ 
+     fn query_point(
+@@ -400,16 +426,20 @@
+ 
+ #[cfg(test)]
+ mod tests {
++    use alloc::format;
+     use alloc::vec::Vec;
+ 
+     use p3_binary_dft::NaiveAdditiveNtt;
+     use p3_binary_field::Poly192;
+-    use p3_commit::Encoder;
++    use p3_commit::{Encoder, ExtensionMmcs, Mmcs};
+     use p3_field::PrimeCharacteristicRing;
++    use p3_keccak::Keccak256Hash;
+     use p3_matrix::Matrix;
+     use p3_matrix::dense::RowMajorMatrix;
++    use p3_merkle_tree::MerkleTreeMmcs;
+     use p3_multilinear_util::poly::Poly;
+     use p3_sumcheck::constraints::statement::SelectStatement;
++    use p3_symmetric::{CompressionFunctionFromHasher, SerializingHasher};
+     use p3_whir::{WhirDomain, WhirQueryPoint};
+ 
+     use super::{BinaryField32, BinaryField128, BinaryWhirDomain, Poly64};
+@@ -455,6 +485,80 @@
+         assert_eq!(borrowed, reference);
+     }
+ 
++    // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): a WHIR round's codeword hashed into its tree as the
++    // encoder finishes each row.
++    #[test]
++    fn a_round_codeword_streamed_into_its_tree_commits_as_the_whole_codeword() {
++        type ByteMmcs = MerkleTreeMmcs<
++            Poly64,
++            u8,
++            SerializingHasher<Keccak256Hash>,
++            CompressionFunctionFromHasher<Keccak256Hash, 2, 32>,
++            2,
++            32,
++        >;
++        let mmcs = ExtensionMmcs::<Poly64, Poly192, _>::new(ByteMmcs::new(
++            SerializingHasher::new(Keccak256Hash),
++            CompressionFunctionFromHasher::new(Keccak256Hash),
++            0,
++        ));
++        let domain: BinaryWhirDomain<Poly64> = BinaryWhirDomain::default();
++        // Cosets that one cache tile holds, and messages the tiled schedule walks (2^10 rows of 192 bytes and up).
++        for (log_message, width, log_inv_rate) in [
++            (0, 1, 1),
++            (2, 1, 3),
++            (3, 2, 2),
++            (5, 16, 4),
++            (9, 3, 3),
++            (10, 8, 3),
++            (12, 16, 2),
++        ] {
++            let message: Vec<Poly192> = (0..width << log_message)
++                .map(|index| {
++                    Poly192::new([
++                        Poly64::new(7 * index as u64 + 1),
++                        Poly64::new((11 * index as u64) ^ 0x5a5a),
++                        Poly64::new(13 * index as u64 + 3),
++                    ])
++                })
++                .collect();
++            let message = RowMajorMatrix::new(message, width);
++            let codeword = WhirDomain::<Poly64, Poly192>::encode_extension_batch_borrowed(
++                &domain,
++                message.as_view(),
++                log_inv_rate,
++            );
++            let (streamed, data) =
++                mmcs.commit_matrix_streamed_flat(codeword.dimensions(), |sink| {
++                    WhirDomain::<Poly64, Poly192>::encode_extension_batch_borrowed_with(
++                        &domain,
++                        message.as_view(),
++                        log_inv_rate,
++                        sink,
++                    )
++                });
++            let (committed, committed_data) = mmcs.commit_matrix(codeword.clone());
++            let shape =
++                format!("log_message={log_message} width={width} log_inv_rate={log_inv_rate}");
++            assert_eq!(streamed, committed, "{shape}");
++            // The tree keeps the codeword itself, which the round's queries open.
++            assert_eq!(
++                mmcs.get_matrices(&data)[0].values,
++                codeword.values,
++                "{shape}"
++            );
++            let height = codeword.height();
++            for index in [0, height / 2, height - 1] {
++                let (streamed, committed) = (
++                    mmcs.open_batch(index, &data),
++                    mmcs.open_batch(index, &committed_data),
++                );
++                assert_eq!(streamed.opened_values, committed.opened_values, "{shape}");
++                assert_eq!(streamed.opening_proof, committed.opening_proof, "{shape}");
++            }
++        }
++    }
++
+     #[test]
+     fn base_encoding_matches_the_reference_transform() {
+         let message = RowMajorMatrix::new((0..16).map(|index| Poly64::new(index + 1)).collect(), 2);
+diff --git a/commit/src/adapters/extension_mmcs.rs b/commit/src/adapters/extension_mmcs.rs
+--- a/commit/src/adapters/extension_mmcs.rs
++++ b/commit/src/adapters/extension_mmcs.rs
+@@ -6,7 +6,7 @@
+ use p3_matrix::extension::FlatMatrixView;
+ use p3_matrix::{Dimensions, Matrix};
+ 
+-use crate::{BatchOpening, BatchOpeningRef, HidingMmcs, Mmcs, MmcsProofGeometry};
++use crate::{BatchOpening, BatchOpeningRef, HidingMmcs, Mmcs, MmcsProofGeometry, RowSink};
+ 
+ /// Errors encountered while verifying an extension-field MMCS opening.
+ #[derive(Debug, thiserror::Error)]
+@@ -108,6 +108,47 @@
+         }
+         Ok(())
+     }
++
++    // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): an extension matrix committed as it is produced, its
++    // rows hashed as the producer finishes them instead of in a second pass over the whole matrix.
++    /// Commit to one extension-field matrix of `dimensions` a closure produces, handing the inner scheme its rows as
++    /// they finish.
++    ///
++    /// The closure hands each finished row over as the base-field row this scheme commits: the row's
++    /// `dimensions.width * EF::DIMENSION` basis coefficients, element after element, as [`FlatMatrixView`] reads it.
++    ///
++    /// It calls the sink as [`Mmcs::commit_matrix_streamed`] describes: whole rows, each once, from any worker.
++    ///
++    /// The commitment and the prover data are those of [`Mmcs::commit_matrix`] on the matrix the closure returns.
++    ///
++    /// # Panics
++    ///
++    /// Panics if the width in base-field coordinates overflows `usize`, and wherever the inner scheme's streamed
++    /// commit panics.
++    #[allow(clippy::type_complexity)]
++    pub fn commit_matrix_streamed_flat<M, Fill>(
++        &self,
++        dimensions: Dimensions,
++        fill: Fill,
++    ) -> (
++        InnerMmcs::Commitment,
++        InnerMmcs::ProverData<FlatMatrixView<F, EF, M>>,
++    )
++    where
++        M: Matrix<EF>,
++        Fill: FnOnce(&RowSink<'_, F>) -> M,
++    {
++        let width = dimensions
++            .width
++            .checked_mul(EF::DIMENSION)
++            .expect("extension width overflows in base-field coordinates");
++        let base = Dimensions {
++            width,
++            height: dimensions.height,
++        };
++        self.inner
++            .commit_matrix_streamed(base, |sink| FlatMatrixView::new(fill(sink)))
++    }
+ }
+ 
+ impl<F, EF, InnerMmcs> Mmcs<EF> for ExtensionMmcs<F, EF, InnerMmcs>
+diff --git a/commit/src/mmcs.rs b/commit/src/mmcs.rs
+--- a/commit/src/mmcs.rs
++++ b/commit/src/mmcs.rs
+@@ -114,13 +114,16 @@
+     /// A scheme may hash the rows there, while the producer still holds them in cache.
+     ///
+     /// The default ignores them and commits the matrix once it is whole.
+-    fn commit_matrix_streamed<Fill>(
++    // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): the closure may produce any matrix type, so a scheme
++    // that commits a view of a matrix, such as an extension matrix's flattened rows, can stream it too.
++    fn commit_matrix_streamed<M, Fill>(
+         &self,
+         dimensions: Dimensions,
+         fill: Fill,
+-    ) -> (Self::Commitment, Self::ProverData<RowMajorMatrix<T>>)
++    ) -> (Self::Commitment, Self::ProverData<M>)
+     where
+-        Fill: FnOnce(&RowSink<'_, T>) -> RowMajorMatrix<T>,
++        M: Matrix<T>,
++        Fill: FnOnce(&RowSink<'_, T>) -> M,
+     {
+         let _ = dimensions;
+         self.commit_matrix(fill(&|_, _| {}))
 diff --git a/merkle-tree/src/merkle_tree.rs b/merkle-tree/src/merkle_tree.rs
 --- a/merkle-tree/src/merkle_tree.rs
 +++ b/merkle-tree/src/merkle_tree.rs
@@ -927,6 +1192,147 @@ diff --git a/merkle-tree/src/merkle_tree.rs b/merkle-tree/src/merkle_tree.rs
  }
  
  impl<F: Clone + Send + Sync, W: Clone, M: Matrix<F>, const N: usize, const DIGEST_ELEMS: usize>
+diff --git a/merkle-tree/src/mmcs/batch.rs b/merkle-tree/src/mmcs/batch.rs
+--- a/merkle-tree/src/mmcs/batch.rs
++++ b/merkle-tree/src/mmcs/batch.rs
+@@ -7,7 +7,6 @@
+ use itertools::Itertools;
+ use p3_commit::{BatchOpening, BatchOpeningRef, Mmcs, MmcsProofGeometry, RowSink};
+ use p3_field::PackedValue;
+-use p3_matrix::dense::RowMajorMatrix;
+ use p3_matrix::{Dimensions, Matrix};
+ use p3_symmetric::{CryptographicHasher, PseudoCompressionFunction};
+ use p3_util::{DisjointMutPtr, log2_ceil_usize};
+@@ -114,13 +113,16 @@
+     }
+ 
+     /// Hash every row as the producer hands it over, then build the tree above those digests.
+-    fn commit_matrix_streamed<Fill>(
++    // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): over any matrix type the producer returns, such as
++    // the flattened view of an extension matrix.
++    fn commit_matrix_streamed<M, Fill>(
+         &self,
+         dimensions: Dimensions,
+         fill: Fill,
+-    ) -> (Self::Commitment, Self::ProverData<RowMajorMatrix<P::Value>>)
++    ) -> (Self::Commitment, Self::ProverData<M>)
+     where
+-        Fill: FnOnce(&RowSink<'_, P::Value>) -> RowMajorMatrix<P::Value>,
++        M: Matrix<P::Value>,
++        Fill: FnOnce(&RowSink<'_, P::Value>) -> M,
+     {
+         let Dimensions { width, height } = dimensions;
+         assert!(height > 0, "all matrices have height 0");
+@@ -452,9 +454,11 @@
+ 
+     use itertools::Itertools;
+     use p3_baby_bear::{BabyBear, Poseidon2BabyBear};
+-    use p3_commit::{BatchOpeningRef, Mmcs};
+-    use p3_field::{Field, PrimeCharacteristicRing};
++    use p3_commit::{BatchOpeningRef, ExtensionMmcs, Mmcs};
++    use p3_field::extension::BinomialExtensionField;
++    use p3_field::{ExtensionField, Field, PrimeCharacteristicRing};
+     use p3_matrix::dense::RowMajorMatrix;
++    use p3_matrix::extension::FlatMatrixView;
+     use p3_matrix::{Dimensions, Matrix};
+     use p3_symmetric::{
+         CryptographicHasher, PaddingFreeSponge, PseudoCompressionFunction, TruncatedPermutation,
+@@ -535,6 +539,95 @@
+                 );
+                 assert_eq!(streamed.opened_values, committed.opened_values);
+                 assert_eq!(streamed.opening_proof, committed.opening_proof);
++            }
++        }
++    }
++
++    // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): the extension scheme's streamed commitment against
++    // its whole-matrix one.
++    /// Commit an extension matrix through the streamed path, handing its flattened rows over in shuffled blocks.
++    #[allow(clippy::type_complexity)]
++    fn commit_flat_streamed<EF, Inner>(
++        mmcs: &ExtensionMmcs<F, EF, Inner>,
++        matrix: &RowMajorMatrix<EF>,
++        block: usize,
++    ) -> (
++        Inner::Commitment,
++        Inner::ProverData<FlatMatrixView<F, EF, RowMajorMatrix<EF>>>,
++    )
++    where
++        EF: ExtensionField<F>,
++        Inner: Mmcs<F>,
++    {
++        let flat = EF::flatten_to_base(matrix.values.clone());
++        let base_width = matrix.width * EF::DIMENSION;
++        mmcs.commit_matrix_streamed_flat(matrix.dimensions(), |sink| {
++            let mut blocks: Vec<_> = flat.chunks(block * base_width).enumerate().collect();
++            blocks.reverse();
++            for (index, rows) in blocks {
++                sink(index * block, rows);
++            }
++            matrix.clone()
++        })
++    }
++
++    #[test]
++    fn a_streamed_extension_commitment_is_the_committed_one() {
++        type EF = BinomialExtensionField<F, 4>;
++        type ByteMmcs = MerkleTreeMmcs<
++            F,
++            u8,
++            p3_symmetric::SerializingHasher<p3_keccak::Keccak256Hash>,
++            p3_symmetric::CompressionFunctionFromHasher<p3_keccak::Keccak256Hash, 2, 32>,
++            2,
++            32,
++        >;
++        let perm = Perm::new_from_rng_128(&mut SmallRng::seed_from_u64(11));
++        let packed = ExtensionMmcs::<F, EF, _>::new(MyMmcs::new(
++            MyHash::new(perm.clone()),
++            MyCompress::new(perm),
++            1,
++        ));
++        // A byte hasher that batches several rows per call, as a WHIR round's tree does.
++        let bytes = ExtensionMmcs::<F, EF, _>::new(ByteMmcs::new(
++            p3_symmetric::SerializingHasher::new(p3_keccak::Keccak256Hash),
++            p3_symmetric::CompressionFunctionFromHasher::new(p3_keccak::Keccak256Hash),
++            0,
++        ));
++        let mut rng = SmallRng::seed_from_u64(12);
++        // Odd and even heights; widths in extension elements, each four base elements wide.
++        for (height, width, block) in [
++            (1, 1, 1),
++            (2, 3, 1),
++            (7, 2, 3),
++            (8, 5, 8),
++            (33, 4, 4),
++            (100, 3, 7),
++            (128, 16, 32),
++        ] {
++            let matrix = RowMajorMatrix::<EF>::rand(&mut rng, height, width);
++            let (commitment, data) = packed.commit_matrix(matrix.clone());
++            let (streamed, streamed_data) = commit_flat_streamed(&packed, &matrix, block);
++            assert_eq!(streamed, commitment, "height={height} width={width}");
++            let (byte_commitment, byte_data) = bytes.commit_matrix(matrix.clone());
++            let (byte_streamed, byte_streamed_data) = commit_flat_streamed(&bytes, &matrix, block);
++            assert_eq!(
++                byte_streamed, byte_commitment,
++                "bytes height={height} width={width}"
++            );
++            for index in [0, height / 2, height - 1] {
++                let (streamed, committed) = (
++                    packed.open_batch(index, &streamed_data),
++                    packed.open_batch(index, &data),
++                );
++                assert_eq!(streamed.opened_values, committed.opened_values);
++                assert_eq!(streamed.opening_proof, committed.opening_proof);
++                let (streamed, committed) = (
++                    bytes.open_batch(index, &byte_streamed_data),
++                    bytes.open_batch(index, &byte_data),
++                );
++                assert_eq!(streamed.opened_values, committed.opened_values);
++                assert_eq!(streamed.opening_proof, committed.opening_proof);
+             }
+         }
+     }
 diff --git a/sumcheck/src/ring_switch/bits/claims.rs b/sumcheck/src/ring_switch/bits/claims.rs
 --- a/sumcheck/src/ring_switch/bits/claims.rs
 +++ b/sumcheck/src/ring_switch/bits/claims.rs
@@ -1778,5 +2184,182 @@ new file mode 100644
 +        assert!(!serves::<Poly64, Poly192>(0, 8), "no bank");
 +        assert!(!serves::<BinaryField16, BinaryField128>(64, 8), "16-bit words");
 +        assert!(!serves::<BinaryField64, BinaryField64>(64, 8), "a 64-bit first leg");
++    }
++}
+diff --git a/whir/src/domain.rs b/whir/src/domain.rs
+--- a/whir/src/domain.rs
++++ b/whir/src/domain.rs
+@@ -1,6 +1,6 @@
+ //! Evaluation-domain operations used by the non-hiding WHIR prover.
+ 
+-use p3_commit::{Encoder, zero_padded};
++use p3_commit::{Encoder, RowSink, hand_over_rows, zero_padded};
+ use p3_dft::TwoAdicSubgroupDft;
+ use p3_field::{ExtensionField, Field, PackedValue, TwoAdicField};
+ use p3_matrix::Matrix;
+@@ -71,6 +71,28 @@
+         self.encode_extension_batch_padded(zero_padded(message, log_inv_rate), log_inv_rate)
+     }
+ 
++    // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): the borrowed encoding with a row sink, so a round's
++    // commitment can hash each codeword row as the encoder finishes it.
++    /// As [`Self::encode_extension_batch_borrowed`], handing every finished codeword row to `sink` once.
++    ///
++    /// A row goes over flattened: its `message.width * EF::DIMENSION` basis coefficients, element after element.
++    ///
++    /// A domain may hand rows over while it still holds them in cache.
++    ///
++    /// The default hands them over once the whole codeword is done.
++    fn encode_extension_batch_borrowed_with(
++        &self,
++        message: RowMajorMatrixView<'_, EF>,
++        log_inv_rate: usize,
++        sink: &RowSink<'_, F>,
++    ) -> RowMajorMatrix<EF> {
++        let codeword = self.encode_extension_batch_borrowed(message, log_inv_rate);
++        let width = codeword.width;
++        let flat = EF::flatten_to_base(codeword.values);
++        hand_over_rows(&flat, width * EF::DIMENSION, 0, sink);
++        RowMajorMatrix::new(EF::reconstitute_from_base(flat), width)
++    }
++
+     /// Returns selector coordinates for a queried codeword position.
+     fn query_point(
+         &self,
+diff --git a/whir/src/pcs/committer/writer.rs b/whir/src/pcs/committer/writer.rs
+--- a/whir/src/pcs/committer/writer.rs
++++ b/whir/src/pcs/committer/writer.rs
+@@ -2,9 +2,9 @@
+ 
+ use p3_commit::{ExtensionMmcs, Mmcs};
+ use p3_field::{ExtensionField, Field, PackedFieldExtension, PackedValue};
+-use p3_matrix::Matrix;
+ use p3_matrix::dense::{DenseMatrix, RowMajorMatrix, RowMajorMatrixView, RowMajorMatrixViewMut};
+ use p3_matrix::extension::FlatMatrixView;
++use p3_matrix::{Dimensions, Matrix};
+ use p3_maybe_rayon::prelude::*;
+ use p3_multilinear_util::poly::{PolyMaybePacked, PolyMaybePackedView};
+ use p3_sumcheck::strategy::VariableOrder;
+@@ -121,14 +121,116 @@
+                     &unpacked
+                 }
+             };
+-            info_span!("dft", height, width).in_scope(|| {
+-                dft.encode_extension_batch_borrowed(
+-                    RowMajorMatrixView::new(message, width),
+-                    log_inv_rate,
+-                )
+-            })
++            // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): the tree hashes each codeword row as the
++            // encoder finishes it, so the codeword is not read again to commit it. The same rows in the same order
++            // give the same tree.
++            let dimensions = Dimensions { width, height };
++            return info_span!("dft and commit_matrix", height, width).in_scope(|| {
++                extension_mmcs.commit_matrix_streamed_flat(dimensions, |sink| {
++                    dft.encode_extension_batch_borrowed_with(
++                        RowMajorMatrixView::new(message, width),
++                        log_inv_rate,
++                        sink,
++                    )
++                })
++            });
+         }
+     };
+ 
+     info_span!("commit_matrix").in_scope(|| extension_mmcs.commit_matrix(encoded))
+ }
++
++// BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): a suffix round, committed as its codeword is encoded,
++// against the commitment to its whole codeword.
++#[cfg(test)]
++mod tests {
++    use p3_baby_bear::{BabyBear, Poseidon2BabyBear};
++    use p3_commit::{ExtensionMmcs, Mmcs};
++    use p3_dft::Radix2DFTSmallBatch;
++    use p3_field::extension::BinomialExtensionField;
++    use p3_field::{Field, PackedValue};
++    use p3_matrix::Matrix;
++    use p3_matrix::dense::RowMajorMatrixView;
++    use p3_merkle_tree::MerkleTreeMmcs;
++    use p3_multilinear_util::poly::{Poly, PolyMaybePacked};
++    use p3_sumcheck::strategy::VariableOrder;
++    use p3_symmetric::{PaddingFreeSponge, TruncatedPermutation};
++    use p3_util::log2_strict_usize;
++    use rand::SeedableRng;
++    use rand::rngs::SmallRng;
++
++    use super::commit_extension;
++    use crate::domain::WhirDomain;
++
++    type F = BabyBear;
++    type EF = BinomialExtensionField<F, 4>;
++    type Perm = Poseidon2BabyBear<16>;
++    type Packing = <F as Field>::Packing;
++    type Inner = MerkleTreeMmcs<
++        Packing,
++        Packing,
++        PaddingFreeSponge<Perm, 16, 8, 8>,
++        TruncatedPermutation<Perm, 2, 8, 16>,
++        2,
++        8,
++    >;
++
++    #[test]
++    fn a_suffix_round_commits_as_its_whole_codeword() {
++        let perm = Perm::new_from_rng_128(&mut SmallRng::seed_from_u64(1));
++        let mmcs = ExtensionMmcs::<F, EF, _>::new(Inner::new(
++            PaddingFreeSponge::new(perm.clone()),
++            TruncatedPermutation::new(perm),
++            0,
++        ));
++        let dft = Radix2DFTSmallBatch::<F>::default();
++        let mut rng = SmallRng::seed_from_u64(2);
++        let k_pack = log2_strict_usize(Packing::WIDTH);
++        for (extra, folding, log_inv_rate) in
++            [(0, 0, 1), (1, 1, 1), (2, 2, 3), (4, 3, 2), (5, 4, 5)]
++        {
++            let num_variables = k_pack + extra;
++            let folding = folding.min(num_variables);
++            let poly = Poly::<EF>::rand(&mut rng, num_variables);
++            let packed = poly.pack::<F, EF>();
++            let width = 1 << folding;
++            let codeword = WhirDomain::<F, EF>::encode_extension_batch_borrowed(
++                &dft,
++                RowMajorMatrixView::new(poly.as_slice(), width),
++                log_inv_rate,
++            );
++            let (committed, committed_data) = mmcs.commit_matrix(codeword.clone());
++            for view in [
++                PolyMaybePacked::Scalar(poly.as_view()),
++                PolyMaybePacked::Packed(packed.as_view()),
++            ] {
++                let (root, data) = commit_extension(
++                    VariableOrder::Suffix,
++                    &dft,
++                    &mmcs,
++                    view,
++                    folding,
++                    log_inv_rate,
++                );
++                let shape = alloc::format!(
++                    "{num_variables} variables, folding {folding}, rate 2^-{log_inv_rate}"
++                );
++                assert_eq!(root, committed, "{shape}");
++                assert_eq!(
++                    mmcs.get_matrices(&data)[0].values,
++                    codeword.values,
++                    "{shape}"
++                );
++                let height = codeword.height();
++                for index in [0, height / 2, height - 1] {
++                    let (streamed, whole) = (
++                        mmcs.open_batch(index, &data),
++                        mmcs.open_batch(index, &committed_data),
++                    );
++                    assert_eq!(streamed.opened_values, whole.opened_values, "{shape}");
++                    assert_eq!(streamed.opening_proof, whole.opening_proof, "{shape}");
++                }
++            }
++        }
 +    }
 +}
