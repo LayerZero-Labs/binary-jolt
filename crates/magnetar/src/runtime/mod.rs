@@ -3,4 +3,5 @@
 pub mod measure;
 pub mod pool;
 pub(crate) mod prefault;
+pub(crate) mod reserve;
 pub mod workers;

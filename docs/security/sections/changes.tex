@@ -163,17 +163,73 @@ R6 requires; the report accounts for it where stated.
   full, and the tracer stops at the cycle bound), so it never moves while helped; the helper is joined before the open
   chunk is freed (\texttt{Recorder}'s drop, also on unwinding), and a linked chunk lives as long as the trace.
   \texttt{EINVAL} (a kernel before Linux 5.14, or a range that is not writable, which the array never is) stops the
-  helper; no error changes a byte. Without a helper the tracer faults in its own pages. The helper faults in pages
-  only below 16~MiB past the tracer's last reported position (every $2^{14}$ instructions), so a run holds at most
-  16~MiB plus one transparent huge page (2~MiB on x86-64) faulted in and not written. In a memory-limited control
-  group these pages count against the limit and are obtained by reclaim or the OOM killer, as a write would obtain
-  them; \texttt{MAGNETAR\_PREFAULT=0} turns the helper off. The entry RAM merges the doublewords that the loaded runs,
+  helper, and so does any other error (\texttt{ENOMEM} at a memory limit, \texttt{EFAULT}, \texttt{EINTR}); no error
+  changes a byte. Without a helper the tracer faults in its own pages. The helper faults in pages only below 16~MiB
+  past the tracer's last reported position (every $2^{14}$ instructions), so it holds at most 16~MiB plus one
+  transparent huge page (2~MiB on x86-64) faulted in and not written; the page reserve's helpers, below, have bounds
+  of their own. In a memory-limited control group these pages count against the limit: the kernel obtains them by
+  reclaim or the OOM killer, as it would for a write, or fails the advice, which stops the helper.
+  \texttt{MAGNETAR\_PREFAULT=0} turns the helper off. The entry RAM merges the doublewords that the loaded runs,
   the input and the two advice strings cover into disjoint ascending spans, copies each segment into its span in
   order, so that a later byte wins, and sets the spans' doublewords in ascending order: the same \texttt{set} calls
   with the same values as the byte-at-a-time map (\texttt{entry\_ram\_matches\_the\_byte\_build}). A segment whose
   doubleword-rounded end would overflow $2^{64}$ takes the byte-at-a-time build, kept for it
   (\path{zkvm/prover/honest.rs}). Both builds therefore give the same RAM at entry, and an honest run proves as
   before.
+\item \emph{Prover kernels, thread placement and the PCS prover's memory traffic.} The register and RAM Twist provers
+  (per-cell sums over the cells a block touches, sparse value rounds, up to four terms in one AVX-512 register), the
+  M Router's in-block rounds 1--4 from depth-4 moments, the DL grid's default depth (5 instead of 3; the
+  \texttt{MAGNETAR\_DL\_GRID} switch already reached it), per-core thread pools for prover steps, the WHIR prover's
+  read of the committed carriers straight into words, the binary transform's cache-budget schedule, a large
+  codeword's zeros taken from the allocator, and a WHIR round's codeword hashed into its tree row by row as the
+  encoder finishes it are prover only. No verifier function, transcript operation, grinding, claim, parameter set or
+  PCS identity changes: every vendored change is in \path{local-prover.diff}, and \path{local.diff}, which the WHIR
+  protocol identity hashes, is unchanged (that the vendored prover changes stay off the verifier's paths is
+  established by review, not by a test); the verifier's entry points run on the main pool
+  (\texttt{workers::install}), never on a per-core pool. Soundness is therefore the unchanged verifier's. For
+  completeness, honest proofs are byte for byte the previous revision's on the test corpus and the benchmark guests
+  with all three backends, and the corpus's tampered proofs are still rejected; unit tests compare the RAM Twist's
+  kernels, the sparse value rounds, the M Router's moments and the streamed commitments with the computations they
+  replace, while the register Twist's kernels are covered by the end-to-end comparisons only. Memory safety rests on
+  four local facts. A Twist per-cell accumulator starts uninitialised and is read only where the cell mask of the
+  same block records its write. An AVX-512 masked load or store covers at most four field elements of a slice
+  asserted to hold them, and the masked-out words are not accessed. The carriers are read through an aligned
+  \texttt{u128} view, whose every bit pattern is a value, directly only on a little-endian target with no unaligned
+  head or tail, else through a staged copy. A codeword of at least 64~MiB that takes zeroed memory from the
+  allocator is written in full before the transform reads it; either fact alone gives the same codeword.
+\item \emph{The page reserve.} While the trace runs, a process whose global allocator is the prover's
+  (\texttt{RoomAllocator}) maps a reserve region (private and anonymous, address space only) whose pages helper
+  threads fault in ahead with \texttt{MADV\_POPULATE\_WRITE}, which writes no byte, and the allocator serves every
+  fresh block of at least its large-block size from the region's front, 2~MiB aligned (\path{runtime/reserve.rs}). This manages the prover's memory only:
+  no proof byte and no verifier code changes, and a verifier in such a process takes its large blocks from the
+  reserve under the same allocator contract, which holds. (i)~No helper writes. (ii)~The front only moves forward,
+  by compare-and-swap, so a range is handed out at most once while its region serves: a block shrunk in place
+  discards its tail without moving the front back, and pages faulted in ahead go back only after the front has moved
+  past them. (iii)~A region serves again only when it is retired, none of its blocks is live and the kernel has
+  accepted \texttt{MADV\_DONTNEED} over the whole region, after which every page reads zero; a refused discard keeps
+  the region out of service. A zeroed block from the reserve therefore reads zero, and no block is handed out while
+  another holds its range. The \texttt{Written} scopes and the rule that keeps a zeroed block's pages ahead in its
+  first half change only which pages stay faulted in, never what a byte reads. One trace owns the reserve at a time,
+  and only the owner maps, retires or reuses a region; a take is lock-free and allocates nothing; the waits for a
+  helper's slice in flight (1~s) and for the helpers to stop (10~s) are bounded and guard residency only. A process
+  maps at most four regions, each at most twice its physical memory and at most 1~TiB, together at most a quarter
+  of \texttt{RLIMIT\_AS}, and none under strict overcommit. The pages held ahead stay below a multiple (by default
+  eight) of the bytes of the blocks of 2~MiB and more allocated since the trace started, and below half the memory left
+  (\texttt{MemAvailable} and the tightest cgroup v1 or v2 limit of the process's group and its ancestors); while
+  the helpers run, the excess goes back when the memory left shrinks, and all of them go back when the frontend ends
+  or the proof stops early. A helper stops when the kernel fails a slice (\texttt{ENOMEM}); where the memory left is
+  unknown nothing is faulted in ahead; a kernel without the advice, or locked memory (\texttt{VmLck} above 0 when a
+  trace starts), turns the reserve off, as do \texttt{MAGNETAR\_PREFAULT\_RESERVE=0} and
+  \texttt{MAGNETAR\_PREFAULT=0}. The residual risks concern availability and liveness only. Near a control group's
+  limit the kernel may reclaim or run the OOM killer for a slice, as it would for a write, instead of failing it.
+  Where the group's files are not visible (a container without the cgroup file system) only \texttt{MemAvailable}
+  bounds the pages ahead. A privileged process that calls \texttt{mlockall(MCL\_CURRENT)} after a region exists
+  faults in and locks the whole region. The regions' span follows the host's physical memory, not a control
+  group's, and is not checked against \texttt{RLIMIT\_DATA}, which counts it, and a core dump to a pipe writes their
+  pages never faulted in as zeros. A process forked while the helpers run waits up to 10~s at each release and does
+  not arm the reserve again. A block freed with a size other than its own, undefined behaviour already (no such
+  call was found), would now discard its neighbours' pages. The verifier is not hardened against denial of service,
+  as before.
 \end{itemize}
 
 \paragraph{The RV64IMAC protocol and the Jolt guest protocol (Sections~\ref{sec:rv64imac}, \ref{sec:kind1}).}

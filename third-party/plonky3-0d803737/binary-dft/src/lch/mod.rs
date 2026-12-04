@@ -1,3 +1,4 @@
+// Modified by LayerZero Labs in 2026 (from Plonky3); see third-party/plonky3-0d803737/MODIFICATIONS.md.
 //! The Lin-Chung-Han additive NTT.
 
 mod schedule;
@@ -72,7 +73,7 @@ impl<F: ButterflyField> AdditiveNtt<F> for LchNtt<F> {
         );
 
         // The transform reads the message where it lies, so it is never copied into the codeword.
-        let mut values = zeroed(padded_len(mat.values.len(), log_inv_rate), F::ZERO);
+        let mut values = codeword::<F>(padded_len(mat.values.len(), log_inv_rate));
         F::lch_transform_cosets_from(&mut values, mat.values, width, log_message, None);
         RowMajorMatrix::new(values, width)
     }
@@ -91,9 +92,37 @@ impl<F: ButterflyField> AdditiveNtt<F> for LchNtt<F> {
         );
 
         // Each finished tile goes to the sink while it is still in cache.
-        let mut values = zeroed(padded_len(mat.values.len(), log_inv_rate), F::ZERO);
+        let mut values = codeword::<F>(padded_len(mat.values.len(), log_inv_rate));
         F::lch_transform_cosets_from(&mut values, mat.values, width, log_message, Some(sink));
         RowMajorMatrix::new(values, width)
+    }
+}
+
+// BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): a borrowed encode writes every element of its codeword
+// before it reads one, so a large codeword takes its zeros from the allocator's fresh pages instead of a second,
+// parallel zeroing pass. The same codeword; no transcript, proof or verifier change.
+/// Bytes from which a codeword takes its zeros from the allocator: twice glibc's largest dynamic mmap threshold
+/// (32 MiB on 64-bit), so the allocation is a fresh mapping that `calloc` does not clear. A global allocator that
+/// serves large zeroed blocks from pages of its own, which read zero without a clearing pass, serves it instead.
+const ALLOCATOR_ZEROED_BYTES: usize = 64 << 20;
+
+/// A codeword of `len` zeros for a borrowed encode, which writes every element before it reads one.
+///
+/// Zeros either way: a zeroed allocation holds zeros whatever the allocator recycles, and below the threshold a
+/// parallel pass writes them, where a serial `memset` in `calloc` could cost more than the pass.
+///
+/// It is allocated on the calling thread, before the transform's parallel work, so a caller's thread-scoped
+/// allocation hints apply to it.
+fn codeword<F: ButterflyField>(len: usize) -> Vec<F> {
+    codeword_past::<F>(len, ALLOCATOR_ZEROED_BYTES)
+}
+
+/// As [`codeword`], from the allocator at `threshold` bytes and past it.
+fn codeword_past<F: ButterflyField>(len: usize, threshold: usize) -> Vec<F> {
+    if F::ZERO_VEC_ALLOCATES_ZEROED && len.saturating_mul(size_of::<F>()) >= threshold {
+        F::zero_vec(len)
+    } else {
+        zeroed(len, F::ZERO)
     }
 }
 
@@ -215,16 +244,17 @@ mod tests {
         BinaryField8, BinaryField16, BinaryField32, BinaryField64, BinaryField128, Ghash128,
         Poly64, TowerLevel,
     };
+    use p3_commit::RowSink;
     use p3_field::PrimeCharacteristicRing;
     use p3_matrix::Matrix;
     use p3_matrix::dense::RowMajorMatrix;
-    use p3_util::log2_strict_usize;
+    use p3_util::{log2_ceil_usize, log2_floor_usize, log2_strict_usize};
     use proptest::prelude::*;
 
     use super::schedule::{
         CACHED_MATRIX_BYTES, MIN_FUSED_STAGES, Schedule, run, run_cosets, stage_pass, staged_runs,
     };
-    use super::{ButterflyField, LchNtt, Twiddles};
+    use super::{ButterflyField, LchNtt, Twiddles, codeword_past};
     use crate::butterfly::{ghash_transform, ghash_transform_cosets};
     use crate::cache::CacheBudget;
     use crate::domain::{domain_point, subspace_polynomial};
@@ -484,6 +514,240 @@ mod tests {
                 ntt.ntt_batch_padded(padded, log_inv_rate),
                 "log_n={log_n} width={width} rate={log_inv_rate}"
             );
+        }
+    }
+
+    // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): the tests of `codeword`.
+    #[test]
+    fn codewords_hold_zeros_on_both_sides_of_the_allocator_threshold() {
+        // Invariant: a codeword is zeros of its length, from the parallel pass or from the allocator.
+        //
+        // Fixture state: thresholds that put every length on the allocator (0) or on the pass (MAX), and one
+        // between the lengths. The allocation before each holds nonzero data, so one the allocator recycles
+        // must come back cleared.
+        for threshold in [0, 8 << 10, usize::MAX] {
+            for len in [0, 1, 1000, 1 << 10, 1 << 12] {
+                drop(vec![sample::<Poly64>(SHIFTS[1]); len]);
+                let values = codeword_past::<Poly64>(len, threshold);
+                assert_eq!(values.len(), len, "len={len} threshold={threshold}");
+                assert!(
+                    values.iter().all(|&x| x == Poly64::ZERO),
+                    "len={len} threshold={threshold}"
+                );
+
+                // A level that does not opt in stays on the pass.
+                let values = codeword_past::<BinaryField32>(len, threshold);
+                assert_eq!(values.len(), len, "len={len} threshold={threshold}");
+                assert!(
+                    values.iter().all(|&x| x == BinaryField32::ZERO),
+                    "len={len} threshold={threshold}"
+                );
+            }
+        }
+    }
+
+    /// A borrowed encode into a codeword buffer that starts full of poison, through a named schedule.
+    fn check_a_poisoned_codeword_is_overwritten(
+        log_message: usize,
+        width: usize,
+        log_inv_rate: usize,
+        schedule: &Schedule,
+    ) {
+        let message = matrix::<Poly64>(log_message, width, 67);
+        let mut padded = message.values.clone();
+        padded.resize(padded.len() << log_inv_rate, Poly64::ZERO);
+        let expected = twiddle_walk_ntt::<Poly64>(RowMajorMatrix::new(padded, width), Poly64::ZERO);
+
+        let mut values = matrix::<Poly64>(log_message + log_inv_rate, width, 211).values;
+        let twiddles: Vec<_> = (0..1usize << log_inv_rate)
+            .map(|c| Twiddles::new(log_message, domain_point::<Poly64>(c << log_message)))
+            .collect();
+        run_cosets(
+            &mut values,
+            Some(&message.values),
+            width,
+            log_message,
+            &twiddles,
+            schedule,
+            None,
+        );
+        assert_eq!(
+            values, expected.values,
+            "log_message={log_message} width={width} rate={log_inv_rate} {schedule:?}"
+        );
+    }
+
+    #[test]
+    fn a_borrowed_encode_writes_every_codeword_element_before_reading_it() {
+        // Invariant: a codeword buffer full of nonzero poison still ends as the zero-padded message's codeword.
+        // So no element is read before the encode writes it, and `codeword` needs no zeroing pass of its own.
+        //
+        // Fixture state: through the encode's own dispatch (one coset in a tile, and cosets past a tile on the
+        // machine's schedule), then through the named shapes of `cosets_sharing_their_first_pass_match_the_full_walk`.
+        for (log_n, width, log_inv_rate) in [(4, 3, 2), (11, 16, 1), (12, 64, 1), (9, 48, 4)] {
+            let message = matrix::<Poly64>(log_n, width, 7);
+            let mut padded = message.clone();
+            padded
+                .values
+                .resize(message.values.len() << log_inv_rate, Poly64::ZERO);
+            let mut values = matrix::<Poly64>(log_n + log_inv_rate, width, 101).values;
+            Poly64::lch_transform_cosets_from(&mut values, &message.values, width, log_n, None);
+            assert_eq!(
+                values,
+                LchNtt::<Poly64>::default()
+                    .ntt_batch_padded(padded, log_inv_rate)
+                    .values,
+                "log_n={log_n} width={width} rate={log_inv_rate}"
+            );
+        }
+
+        let shape = |tile: usize, staged: usize, slab: usize| Schedule {
+            log_tile_rows: tile,
+            log_staged_rows: staged,
+            log_slab_rows: slab,
+        };
+        for schedule in &[
+            shape(3, 2, 0),
+            shape(8, 2, 0),
+            shape(0, 3, 0),
+            shape(2, 0, 0),
+            shape(4, 3, 2),
+        ] {
+            for width in [1usize, 3, 16] {
+                for log_message in 0..=7 {
+                    for log_inv_rate in 0..=3 {
+                        check_a_poisoned_codeword_is_overwritten(
+                            log_message,
+                            width,
+                            log_inv_rate,
+                            schedule,
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): the rows a sink is handed from an encode into a
+    // poisoned codeword buffer.
+    /// Runs `encode` with a sink that records each row it is handed, then checks the codeword `encode` returns and
+    /// every recorded row against `expected`: each row handed over once, and already final when it was.
+    fn check_every_row_is_handed_over_once(
+        width: usize,
+        expected: &[Poly64],
+        label: &str,
+        encode: impl FnOnce(&RowSink<'_, Poly64>) -> Vec<Poly64>,
+    ) {
+        extern crate std;
+        use std::sync::Mutex;
+
+        let seen = Mutex::new(vec![None; expected.len() / width]);
+        let sink = |first: usize, rows: &[Poly64]| {
+            let mut seen = seen.lock().unwrap();
+            for (offset, row) in rows.chunks(width).enumerate() {
+                let index = first + offset;
+                assert!(seen[index].is_none(), "row {index} twice, {label}");
+                seen[index] = Some(row.to_vec());
+            }
+        };
+        assert_eq!(encode(&sink), expected, "{label}");
+        for (index, (row, seen)) in expected
+            .chunks(width)
+            .zip(seen.into_inner().unwrap())
+            .enumerate()
+        {
+            assert_eq!(seen.as_deref(), Some(row), "row {index}, {label}");
+        }
+    }
+
+    /// A borrowed encode into a codeword buffer full of poison, through a named schedule and a recording sink.
+    fn check_a_poisoned_codeword_hands_every_row_over(
+        log_message: usize,
+        width: usize,
+        log_inv_rate: usize,
+        schedule: &Schedule,
+    ) {
+        let message = matrix::<Poly64>(log_message, width, 67);
+        let mut padded = message.values.clone();
+        padded.resize(padded.len() << log_inv_rate, Poly64::ZERO);
+        let expected = twiddle_walk_ntt::<Poly64>(RowMajorMatrix::new(padded, width), Poly64::ZERO);
+
+        let twiddles: Vec<_> = (0..1usize << log_inv_rate)
+            .map(|c| Twiddles::new(log_message, domain_point::<Poly64>(c << log_message)))
+            .collect();
+        let label =
+            format!("log_message={log_message} width={width} rate={log_inv_rate} {schedule:?}");
+        check_every_row_is_handed_over_once(width, &expected.values, &label, |sink| {
+            let mut values = matrix::<Poly64>(log_message + log_inv_rate, width, 211).values;
+            run_cosets(
+                &mut values,
+                Some(&message.values),
+                width,
+                log_message,
+                &twiddles,
+                schedule,
+                Some(sink),
+            );
+            values
+        });
+    }
+
+    #[test]
+    fn a_poisoned_codeword_hands_every_row_over_once_as_it_ends() {
+        // Invariant: an encode into a codeword buffer full of nonzero poison hands each row of the zero-padded
+        // message's codeword to the sink exactly once, already final. So the rows a tree hashes from the sink are
+        // the codeword's whatever the buffer held.
+        //
+        // Fixture state: through the encode's own dispatch (one coset in a tile, and cosets past a tile on the
+        // machine's schedule), then through the named shapes of `cosets_sharing_their_first_pass_match_the_full_walk`.
+        // Those reach every hand-over of the shared walk whatever the machine: after the shared pass that is the
+        // whole transform (tile 8, and every shape at the heights its tile covers), in the deep tiles (tiles 3, 2
+        // and 4), and after the last group when there is no tile (tile 0).
+        for (log_n, width, log_inv_rate) in [(4, 3, 2), (11, 16, 1), (12, 64, 1), (9, 48, 4)] {
+            let message = matrix::<Poly64>(log_n, width, 7);
+            let mut padded = message.clone();
+            padded
+                .values
+                .resize(message.values.len() << log_inv_rate, Poly64::ZERO);
+            let expected = LchNtt::<Poly64>::default().ntt_batch_padded(padded, log_inv_rate);
+            let label = format!("log_n={log_n} width={width} rate={log_inv_rate}");
+            check_every_row_is_handed_over_once(width, &expected.values, &label, |sink| {
+                let mut values = matrix::<Poly64>(log_n + log_inv_rate, width, 101).values;
+                Poly64::lch_transform_cosets_from(
+                    &mut values,
+                    &message.values,
+                    width,
+                    log_n,
+                    Some(sink),
+                );
+                values
+            });
+        }
+
+        let shape = |tile: usize, staged: usize, slab: usize| Schedule {
+            log_tile_rows: tile,
+            log_staged_rows: staged,
+            log_slab_rows: slab,
+        };
+        for schedule in &[
+            shape(3, 2, 0),
+            shape(8, 2, 0),
+            shape(0, 3, 0),
+            shape(2, 0, 0),
+            shape(4, 3, 2),
+        ] {
+            for width in [1usize, 3, 16] {
+                for log_message in 0..=7 {
+                    for log_inv_rate in 0..=3 {
+                        check_a_poisoned_codeword_hands_every_row_over(
+                            log_message,
+                            width,
+                            log_inv_rate,
+                            schedule,
+                        );
+                    }
+                }
+            }
         }
     }
 
@@ -1172,21 +1436,181 @@ mod tests {
         assert!(staged(0, 1) >= MIN_FUSED_STAGES);
     }
 
+    // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): a spilling tile is the shallowest that saves the
+    // sweep, so 2^19 rows take tile 10 where the shared budget's depth, 11, was taken before.
     #[test]
     fn the_tile_spills_only_where_it_saves_a_sweep() {
         // Invariant: a contiguous tile past the private budget costs traffic to the shared one.
-        // So the schedule takes it only where it leaves fewer groups above the tile.
+        // So the schedule takes it only where it leaves fewer groups above the tile, and only as deep as that needs.
         //
         // Fixture state: a 256-byte row, 2^9 rows private, 2^11 rows shared, groups of 9 stages.
         //
-        //     2^18 rows:  private tile 9, 9 stages above -> 1 group
-        //                 shared tile 11, 7 stages above -> 1 group    no sweep saved, stays private
+        //     2^18 rows:  private tile 9, 9 stages above -> 1 group   no sweep to save, stays private
         //     2^19 rows:  private tile 9, 10 stages above -> 2 groups
-        //                 shared tile 11, 8 stages above  -> 1 group   one sweep saved, spills
+        //                 tile 10, 9 stages above -> 1 group          one sweep saved, spills one stage
+        //     2^20 rows:  tiles 9 and 10 -> 2 groups
+        //                 shared tile 11, 9 stages above -> 1 group   one sweep saved, spills two stages
         let tile =
             |log_n: usize| Schedule::for_budget::<Ghash128>(16, log_n, 1, SPILLING).log_tile_rows;
         assert_eq!(tile(18), 9);
-        assert_eq!(tile(19), 11);
+        assert_eq!(tile(19), 10);
+        assert_eq!(tile(20), 11);
+    }
+
+    // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): the tile rule, at the shapes of a WHIR commit and over
+    // a grid of shapes and budgets.
+    #[test]
+    fn the_tile_is_the_shallowest_that_saves_the_most_sweeps() {
+        // Invariant: of the tiles between the private budget's depth and the shared budget's, the schedule takes one
+        // that leaves the fewest sweeps above it, and of those the shallowest.
+        //
+        // Fixture state: a WHIR commit's encode, 512-byte rows of Poly64 on a pool of 16 workers.
+        //
+        //     one hardware thread's budget, 256 KiB / 2 MiB:   2^22 rows -> tile 9, two groups of 7 stages
+        //     one core's budget, 512 KiB / 4 MiB:              2^22 rows -> tile 12, one group of 10 stages
+        //                                                      2^23 rows -> tile 13, one group of 10 stages
+        //                                                      2^20 rows -> tile 10, one group of 10 stages
+        //
+        // At 2^22 rows on a core's budget, tile 13 saves the same sweep as tile 12 and spills one stage further.
+        let thread = CacheBudget {
+            private: 256 << 10,
+            shared: 2 << 20,
+            last_level: 32 << 20,
+        };
+        let core = CacheBudget {
+            private: 512 << 10,
+            shared: 4 << 20,
+            last_level: 32 << 20,
+        };
+        let shape = |log_n: usize, budget: CacheBudget| {
+            let schedule = Schedule::for_budget::<Poly64>(64, log_n, 16, budget);
+            (schedule.log_tile_rows, schedule.log_staged_rows)
+        };
+        assert_eq!(shape(22, thread), (9, 7));
+        assert_eq!(shape(23, thread), (9, 7));
+        assert_eq!(shape(22, core), (12, 10));
+        assert_eq!(shape(23, core), (13, 10));
+        assert_eq!(shape(20, core), (10, 10));
+        assert_eq!(shape(18, core), (10, 8));
+        assert_eq!(shape(16, core), (10, 6));
+
+        // The sweeps above a tile, from the definitions:
+        //
+        // - A staged row is a run of rows of at least 256 bytes, but never more rows than the tile.
+        // - A group fuses the staged rows the private budget holds, and fewer than two stages fuse nothing.
+        //
+        // A tile strictly between the two budgets' depths is one only this rule takes, so the small matrices that get
+        // one are also transformed, against the plain transform and the full walk of their cosets.
+        let mut interior = 0;
+        for width in [1usize, 3, 16, 64] {
+            let row_bytes = size_of::<Poly64>() * width;
+            let rows = |bytes: usize| log2_floor_usize((bytes / row_bytes).max(1));
+            for log_private in 8..=20 {
+                for spill in 0..=3 {
+                    let budget = CacheBudget {
+                        private: 1 << log_private,
+                        shared: 1 << (log_private + spill),
+                        last_level: 0,
+                    };
+                    let depth = |tile: usize| {
+                        let run = log2_ceil_usize(256usize.div_ceil(row_bytes)).min(tile);
+                        rows(budget.private >> run)
+                    };
+                    for workers in [1usize, 16, 32] {
+                        for log_n in 0..=24usize {
+                            let sweeps = |tile: usize| {
+                                if depth(tile) >= MIN_FUSED_STAGES {
+                                    (log_n - tile).div_ceil(depth(tile))
+                                } else {
+                                    log_n - tile
+                                }
+                            };
+
+                            // No tile is deeper than the shared budget or than one per worker allows.
+                            let parallel = log_n.saturating_sub(log2_ceil_usize(workers));
+                            let near = rows(budget.private).min(parallel);
+                            let far = rows(budget.shared).min(parallel);
+                            let fewest = (near..=far).map(sweeps).min().unwrap();
+
+                            let schedule =
+                                Schedule::for_budget::<Poly64>(width, log_n, workers, budget);
+                            let tile = schedule.log_tile_rows;
+                            let label = format!(
+                                "width={width} log_n={log_n} workers={workers} {budget:?}: tile {tile}"
+                            );
+                            assert!(
+                                (near..=far).contains(&tile),
+                                "{label} outside {near}..={far}"
+                            );
+                            assert_eq!(sweeps(tile), fewest, "{label} leaves more sweeps");
+                            assert!(
+                                (near..tile).all(|shallower| sweeps(shallower) > fewest),
+                                "{label} is deeper than the sweeps need"
+                            );
+
+                            // The groups as the schedule cuts them take no more sweeps than the model's.
+                            let group = if schedule.log_staged_rows >= MIN_FUSED_STAGES {
+                                schedule.log_staged_rows
+                            } else {
+                                1
+                            };
+                            assert_eq!((log_n - tile).div_ceil(group), fewest, "{label}");
+
+                            if near < tile && tile < far && log_n <= 12 {
+                                check_schedules_agree::<Poly64>(log_n, width, &schedule);
+                                check_the_shared_cosets_agree::<Poly64>(log_n, width, 1, &schedule);
+                                interior += 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(
+            interior > 0,
+            "no small matrix gets a tile between the budgets' depths"
+        );
+    }
+
+    // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): the budget `Schedule::new` takes from its pool and
+    // machine.
+    #[test]
+    fn a_pool_of_one_worker_per_core_budgets_the_whole_core() {
+        // Invariant: a pool budgets each worker the hardware threads it stands for, at most those of one L2.
+        //
+        // Fixture state: one hardware thread's budget on a 16-core desktop of two threads per core, and a WHIR
+        // commit's encode, 2^22 rows of 512 bytes, which gets tile 12 under one group of 10 stages on a core's budget
+        // and tile 9 under two groups of 7 on a thread's.
+        const THREAD: CacheBudget = CacheBudget {
+            private: 256 << 10,
+            shared: 2 << 20,
+            last_level: 32 << 20,
+        };
+        let shape = |workers: usize, hardware: usize, threads_per_l2: usize| {
+            let schedule =
+                Schedule::for_pool::<Poly64>(64, 22, workers, hardware, threads_per_l2, THREAD);
+            (schedule.log_tile_rows, schedule.log_staged_rows)
+        };
+
+        //     workers, hardware threads, threads per L2 -> tile, staged rows
+        for (workers, hardware, threads_per_l2, expected) in [
+            // One worker per core: the core's budget.
+            (16, 32, 2, (12, 10)),
+            // An L2 shared four ways still gives a worker only the two threads it stands for.
+            (16, 32, 4, (12, 10)),
+            // One worker per thread, or more workers than threads.
+            (32, 32, 2, (9, 7)),
+            (32, 16, 2, (9, 7)),
+            // No sibling thread, or an unknown thread count.
+            (16, 32, 1, (9, 7)),
+            (16, 0, 2, (9, 7)),
+        ] {
+            assert_eq!(
+                shape(workers, hardware, threads_per_l2),
+                expected,
+                "workers={workers} hardware={hardware} threads_per_l2={threads_per_l2}"
+            );
+        }
     }
 
     #[test]

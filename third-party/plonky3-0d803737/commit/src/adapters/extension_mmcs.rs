@@ -1,3 +1,4 @@
+// Modified by LayerZero Labs in 2026 (from Plonky3); see third-party/plonky3-0d803737/MODIFICATIONS.md.
 use alloc::vec::Vec;
 use core::marker::PhantomData;
 use core::ops::Deref;
@@ -6,7 +7,7 @@ use p3_field::{ExtensionField, Field};
 use p3_matrix::extension::FlatMatrixView;
 use p3_matrix::{Dimensions, Matrix};
 
-use crate::{BatchOpening, BatchOpeningRef, HidingMmcs, Mmcs, MmcsProofGeometry};
+use crate::{BatchOpening, BatchOpeningRef, HidingMmcs, Mmcs, MmcsProofGeometry, RowSink};
 
 /// Errors encountered while verifying an extension-field MMCS opening.
 #[derive(Debug, thiserror::Error)]
@@ -107,6 +108,47 @@ where
             }
         }
         Ok(())
+    }
+
+    // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): an extension matrix committed as it is produced, its
+    // rows hashed as the producer finishes them instead of in a second pass over the whole matrix.
+    /// Commit to one extension-field matrix of `dimensions` a closure produces, handing the inner scheme its rows as
+    /// they finish.
+    ///
+    /// The closure hands each finished row over as the base-field row this scheme commits: the row's
+    /// `dimensions.width * EF::DIMENSION` basis coefficients, element after element, as [`FlatMatrixView`] reads it.
+    ///
+    /// It calls the sink as [`Mmcs::commit_matrix_streamed`] describes: whole rows, each once, from any worker.
+    ///
+    /// The commitment and the prover data are those of [`Mmcs::commit_matrix`] on the matrix the closure returns.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the width in base-field coordinates overflows `usize`, and wherever the inner scheme's streamed
+    /// commit panics.
+    #[allow(clippy::type_complexity)]
+    pub fn commit_matrix_streamed_flat<M, Fill>(
+        &self,
+        dimensions: Dimensions,
+        fill: Fill,
+    ) -> (
+        InnerMmcs::Commitment,
+        InnerMmcs::ProverData<FlatMatrixView<F, EF, M>>,
+    )
+    where
+        M: Matrix<EF>,
+        Fill: FnOnce(&RowSink<'_, F>) -> M,
+    {
+        let width = dimensions
+            .width
+            .checked_mul(EF::DIMENSION)
+            .expect("extension width overflows in base-field coordinates");
+        let base = Dimensions {
+            width,
+            height: dimensions.height,
+        };
+        self.inner
+            .commit_matrix_streamed(base, |sink| FlatMatrixView::new(fill(sink)))
     }
 }
 

@@ -1,22 +1,55 @@
-//! Sparse RAM replay and address sumcheck used by the guest RAM proof.
-use super::sparse::{Level, Meta, MultiFold, Sink, Source, TailRow};
+//! Sparse RAM replay, cycle rows and address sumcheck used by the guest RAM proof.
+mod rows;
+
+pub(crate) use rows::{CellFns, Rows};
+
 use crate::field::eq::eq_table;
-use crate::protocol::{one, prove_round, zero, ProverTr, K};
+use crate::protocol::{prove_round, zero, ProverTr, K};
 use rayon::prelude::*;
 use std::hash::BuildHasher;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 
+/// Cycle rounds whose rows are built from the trace ([`Rows`]): the matrix is first stored at this level, at most n
+/// and the replay chunk's bits. A virtual round is a pass over the live cycles only, so the stored level can be small;
+/// on the captured guests' RAM stages 8 was faster in sum than 5 to 7, and 9 and 11 gained no more.
+/// MAGNETAR_RAM_VIRTUAL (benchmarks only, the A/B knob) sets the count; every count sends the same bytes.
+pub(crate) fn virtual_rounds(n: usize) -> usize {
+    const VIRTUAL_ROUNDS: usize = 8;
+    let most = n.min(CHUNK.trailing_zeros() as usize);
+    match std::env::var("MAGNETAR_RAM_VIRTUAL").ok().and_then(|s| s.parse::<usize>().ok()) {
+        Some(v) => v.clamp(1, most),
+        None => VIRTUAL_ROUNDS.min(most),
+    }
+}
+
+/// Cycles per chunk of the replay ([`replay`]): a cycle's cell is numbered by its rank among the cells its chunk
+/// touches, so the passes over blocks of at most this many aligned cycles index their cells directly.
+pub(crate) const CHUNK: usize = 1 << 13;
+
+/// The replayed trace ([`replay`]), for its first `prev.len()` cycles.
+pub(crate) struct Replay {
+    /// The word at addr[u] before cycle u.
+    pub prev: Vec<u64>,
+    /// The rank of addr[u] among the distinct addresses of u's chunk of [`CHUNK`] cycles, ascending by address.
+    pub rank: Vec<u16>,
+    /// Bit u: whether cycle u's cell is live ([`LiveCycles`]).
+    pub live: Vec<u64>,
+    /// The cycles with a nonzero increment, ascending.
+    pub stores: Vec<u32>,
+}
+
 /// The word at addr[u] before every cycle u, from M0 and the increments alone (never the read
-/// values), and the bitmap over the cycles of those whose cell is live: nonzero in M0 or given a
-/// nonzero increment by some cycle. `m0` holds M0's nonzero words, ascending.
+/// values), the rank of the cycle's cell in its chunk, and the bitmap over the cycles of those whose
+/// cell is live: nonzero in M0 or given a nonzero increment by some cycle. `m0` holds M0's nonzero
+/// words, ascending.
 ///
 /// Every table is O(T), whatever L (J6.5). Chunks of cycles replay their own increments over the
 /// distinct addresses they touch (in-chunk XOR prefixes). The chunks' (address, net increment)
 /// entries, sorted by address and then by chunk, form one run per address; a pass over a run from
 /// the address's M0 word gives each of its chunks the word at the chunk's start, and tells whether
 /// the cell is live.
-pub(crate) fn replay(m0: &[(u64, u64)], addr: &[u32], inc: &[u64]) -> (Vec<u64>, Vec<u64>) {
-    const CH: usize = 1 << 13;
+pub(crate) fn replay(m0: &[(u64, u64)], addr: &[u32], inc: &[u64]) -> Replay {
+    const CH: usize = CHUNK;
     const SLOTS: usize = 2 * CH;
     // A free slot of a chunk's table. A chunk touches at most CH addresses, so an index into its
     // lists is below CH and never EMPTY; every u32 is a key, word 2^32 - 1 at L = 32 included.
@@ -28,9 +61,9 @@ pub(crate) fn replay(m0: &[(u64, u64)], addr: &[u32], inc: &[u64]) -> (Vec<u64>,
     // Every slot of prev and slot is written below (stale pooled storage is fine).
     let mut prev: Vec<u64> = crate::runtime::pool::take(t);
     let mut slot = vec![0u16; t];
-    // Per chunk: its distinct addresses in order of first touch, their net increments, and
-    // whether each receives a nonzero increment.
-    let lists: Vec<(Vec<u32>, Vec<u64>, Vec<bool>)> = prev
+    // Per chunk: its distinct addresses ascending, their net increments, and whether each receives
+    // a nonzero increment; each cycle's slot is its address's index there.
+    let lists: Vec<_> = prev
         .par_chunks_mut(CH)
         .zip(slot.par_chunks_mut(CH))
         .enumerate()
@@ -39,29 +72,55 @@ pub(crate) fn replay(m0: &[(u64, u64)], addr: &[u32], inc: &[u64]) -> (Vec<u64>,
             let mut keys = vec![0u32; SLOTS];
             let mut vals = vec![EMPTY; SLOTS];
             let (mut addrs, mut net, mut wrote): (Vec<u32>, Vec<u64>, Vec<bool>) = (Vec::new(), Vec::new(), Vec::new());
+            let mut stores = Vec::new();
+            // The previous cycle's address and index (a run of one address skips the table).
+            let mut last: Option<(u32, usize)> = None;
             for (i, (p, s)) in pv.iter_mut().zip(sl.iter_mut()).enumerate() {
                 let (a, x) = (addr[c * CH + i], inc[c * CH + i]);
-                let mut h = (a.wrapping_mul(0x9E37_79B1) >> 18) as usize % SLOTS;
-                let k = loop {
-                    if vals[h] == EMPTY {
-                        keys[h] = a;
-                        vals[h] = addrs.len() as u16;
-                        addrs.push(a);
-                        net.push(0);
-                        wrote.push(false);
-                        break addrs.len() - 1;
+                let k = match last {
+                    Some((b, k)) if b == a => k,
+                    _ => {
+                        let mut h = (a.wrapping_mul(0x9E37_79B1) >> 18) as usize % SLOTS;
+                        loop {
+                            if vals[h] == EMPTY {
+                                keys[h] = a;
+                                vals[h] = addrs.len() as u16;
+                                addrs.push(a);
+                                net.push(0);
+                                wrote.push(false);
+                                break addrs.len() - 1;
+                            }
+                            if keys[h] == a {
+                                break vals[h] as usize;
+                            }
+                            h = (h + 1) % SLOTS;
+                        }
                     }
-                    if keys[h] == a {
-                        break vals[h] as usize;
-                    }
-                    h = (h + 1) % SLOTS;
                 };
+                last = Some((a, k));
                 *p = net[k];
                 *s = k as u16;
-                net[k] ^= x;
-                wrote[k] |= x != 0;
+                if x != 0 {
+                    net[k] ^= x;
+                    wrote[k] = true;
+                    stores.push((c * CH + i) as u32);
+                }
             }
-            (addrs, net, wrote)
+            // Renumber the chunk's addresses by rank (ascending address).
+            let mut order: Vec<u16> = (0..addrs.len() as u16).collect();
+            order.sort_unstable_by_key(|&j| addrs[j as usize]);
+            let mut rank = vec![0u16; addrs.len()];
+            for (r, &j) in order.iter().enumerate() {
+                rank[j as usize] = r as u16;
+            }
+            for s in sl.iter_mut() {
+                *s = rank[*s as usize];
+            }
+            let by_rank = |v: &[u64]| order.iter().map(|&j| v[j as usize]).collect::<Vec<u64>>();
+            let net = by_rank(&net);
+            let wrote: Vec<bool> = order.iter().map(|&j| wrote[j as usize]).collect();
+            let addrs: Vec<u32> = order.iter().map(|&j| addrs[j as usize]).collect();
+            (addrs, net, wrote, stores)
         })
         .collect();
     // The entries chunk after chunk: chunk c's at offs[c] ...
@@ -75,9 +134,12 @@ pub(crate) fn replay(m0: &[(u64, u64)], addr: &[u32], inc: &[u64]) -> (Vec<u64>,
     // ... keyed address << 32 | position, so sorting the keys orders each address's entries by
     // chunk.
     let mut keys: Vec<u64> =
-        lists.par_iter().zip(&offs).flat_map_iter(|((a, _, _), &o)| a.iter().enumerate().map(move |(j, &x)| (x as u64) << 32 | (o + j) as u64)).collect();
+        lists.par_iter().zip(&offs).flat_map_iter(|((a, _, _, _), &o)| a.iter().enumerate().map(move |(j, &x)| (x as u64) << 32 | (o + j) as u64)).collect();
     let net: Vec<u64> = lists.par_iter().flat_map_iter(|l| l.1.iter().copied()).collect();
     let wrote: Vec<bool> = lists.par_iter().flat_map_iter(|l| l.2.iter().copied()).collect();
+    let stores: Vec<u32> = lists.par_iter().flat_map_iter(|l| l.3.iter().copied()).collect();
+    // Chunk c's entries: offs[c] .. offs[c] + spans[c].
+    let spans: Vec<usize> = lists.iter().map(|l| l.0.len()).collect();
     drop(lists);
     keys.par_sort_unstable();
     let d = keys.len();
@@ -114,14 +176,24 @@ pub(crate) fn replay(m0: &[(u64, u64)], addr: &[u32], inc: &[u64]) -> (Vec<u64>,
     });
     drop((keys, net, wrote));
     let mut live_cycles = vec![0u64; t.div_ceil(64)];
-    prev.par_chunks_mut(CH).zip(slot.par_chunks(CH)).zip(live_cycles.par_chunks_mut(CH / 64)).zip(&offs).for_each(|(((pv, sl), lw), &o)| {
-        for (i, (p, &s)) in pv.iter_mut().zip(sl).enumerate() {
-            let e = o + s as usize;
-            *p ^= start[e].load(Relaxed);
-            lw[i / 64] |= (live[e].load(Relaxed) as u64) << (i % 64);
+    let chunks = offs.par_iter().zip(spans.par_iter());
+    prev.par_chunks_mut(CH).zip(slot.par_chunks(CH)).zip(live_cycles.par_chunks_mut(CH / 64)).zip(chunks).for_each(|(((pv, sl), lw), (&o, &d))| {
+        // A chunk whose cells all start at word 0 keeps its in-chunk prefixes; one without a live cell has no bits.
+        let started = (o..o + d).any(|e| start[e].load(Relaxed) != 0);
+        let lives = (o..o + d).any(|e| live[e].load(Relaxed));
+        if started {
+            for (i, (p, &s)) in pv.iter_mut().zip(sl).enumerate() {
+                let e = o + s as usize;
+                *p ^= start[e].load(Relaxed);
+                lw[i / 64] |= (live[e].load(Relaxed) as u64) << (i % 64);
+            }
+        } else if lives {
+            for (i, &s) in sl.iter().enumerate() {
+                lw[i / 64] |= (live[o + s as usize].load(Relaxed) as u64) << (i % 64);
+            }
         }
     });
-    (prev, live_cycles)
+    Replay { prev, rank: slot, live: live_cycles, stores }
 }
 
 /// Liveness by cycle: whether cycle u's cell is live (nonzero in M0 or given a nonzero increment),
@@ -143,187 +215,25 @@ impl LiveCycles {
         let u = u.min(self.len - 1);
         self.bits[u / 64] >> (u % 64) & 1 == 1
     }
-}
 
-/// The trace as a `sparse::Source` for the first cycle round: level 0 has one entry per cycle
-/// (ra = 1 at ramaddr, Val_q = fold_q(prev)), level 1 merges each cycle pair exactly as binding
-/// level 0 does. Two value slots (rho1_o, rho2_o).
-///
-/// Zero cells (initial word 0, never incremented) are left out of the rows: their Val is 0 at every
-/// level, so they add exactly 0 to every cycle-round message; the address rounds take their RA
-/// values from [`zero_cells_ra`]. Their level-0 terms vanish by themselves.
-pub(crate) struct Trace<'a> {
-    addr: &'a [u32],
-    /// The word before each cycle up to the halted tail's first (`prev(u)` beyond).
-    prev: &'a [u64],
-    inc: &'a [u64],
-    mf: &'a MultiFold,
-    /// Whether cycle u's cell is not a zero cell ([`LiveCycles`]).
-    live: &'a LiveCycles,
-    /// Padding-aware: every cycle from `tail` on reads the last cycle's address, holding the word
-    /// `tail_word`, with a zero increment (`addr.len()` without such a run).
-    tail: usize,
-    tail_word: u64,
-}
-
-pub(crate) struct TraceLevel<'a> {
-    src: &'a Trace<'a>,
-    /// The bound challenge of level 1; None at level 0.
-    r: Option<K>,
-}
-
-impl Source for Trace<'_> {
-    type Level<'s>
-        = TraceLevel<'s>
-    where
-        Self: 's;
-
-    fn level(&self, r: &[K]) -> TraceLevel<'_> {
-        assert!(r.len() <= 1, "one virtual round");
-        TraceLevel { src: self, r: r.first().copied() }
-    }
-}
-
-impl<'a> Trace<'a> {
-    /// The trace source of the first cycle round (also Jolt's, `twist::guest_ram`): the replay's words and
-    /// liveness, and the halted tail from `tail` on (its cycles' word `tail_word`).
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn new(addr: &'a [u32], prev: &'a [u64], inc: &'a [u64], mf: &'a MultiFold, live: &'a LiveCycles, tail: usize, tail_word: u64) -> Self {
-        Trace { addr, prev, inc, mf, live, tail, tail_word }
-    }
-}
-
-impl Trace<'_> {
-    /// The word at addr[u] before cycle u.
+    /// The first live cycle in [from, to), a word of bits at a time.
     #[inline(always)]
-    fn prev(&self, u: usize) -> u64 {
-        if u < self.prev.len() {
-            self.prev[u]
-        } else {
-            debug_assert!(u >= self.tail);
-            self.tail_word
-        }
-    }
-
-    #[inline(always)]
-    fn live(&self, u: usize) -> bool {
-        self.live.get(u)
-    }
-
-    #[inline(always)]
-    fn fold(&self, w: u64) -> [K; 2] {
-        if w == 0 {
-            [zero(); 2]
-        } else {
-            self.mf.fold::<2>(w)
-        }
-    }
-}
-
-impl Level for TraceLevel<'_> {
-    fn count(&self, row: usize) -> usize {
-        let s = self.src;
-        match self.r {
-            None => s.live(row) as usize,
-            Some(_) if s.addr[2 * row] == s.addr[2 * row + 1] => s.live(2 * row) as usize,
-            Some(_) => s.live(2 * row) as usize + s.live(2 * row + 1) as usize,
-        }
-    }
-
-    fn row<W: Sink>(&self, row: usize, w: &mut W) {
-        let s = self.src;
-        let meta = |u: usize| Meta { prev: s.prev(u), next: s.prev(u) ^ s.inc[u], col: s.addr[u] };
-        let Some(r) = self.r else {
-            if s.live(row) {
-                w.push(meta(row), &[one()], &s.fold(s.prev(row)));
-            }
-            return;
-        };
-        // Binding rows 2m, 2m+1 at r: a shared cell keeps ra = 1 and Val = fold(p0) + r fold(inc0);
-        // otherwise the even cell gets ra = 1 + r and the same Val, the odd one ra = r and fold(p1).
-        let (u0, u1) = (2 * row, 2 * row + 1);
-        let (f0, fi) = (s.fold(s.prev(u0)), s.fold(s.inc[u0]));
-        let v0 = [f0[0] + r * fi[0], f0[1] + r * fi[1]];
-        if s.addr[u0] == s.addr[u1] {
-            if s.live(u0) {
-                w.push(Meta { next: s.prev(u1) ^ s.inc[u1], ..meta(u0) }, &[one()], &v0);
-            }
-            return;
-        }
-        let even = (s.live(u0), meta(u0), [one() + r], v0);
-        let odd = (s.live(u1), meta(u1), [r], s.fold(s.prev(u1)));
-        let (x, y) = if s.addr[u0] < s.addr[u1] { (even, odd) } else { (odd, even) };
-        for (live, meta, ra, val) in [x, y] {
-            if live {
-                w.push(meta, &ra, &val);
-            }
-        }
-    }
-
-    /// Level 0's pair messages: per pair, S0 = fold_q(p0), S1 = fold_q(p1) and
-    /// S_inf = fold_q(inc0) if the two cycles access different cells (else 0), as the stored
-    /// kernels compute them from one-entry rows.
-    ///
-    /// Padding-aware: the pairs from the halted tail's first on are two equal cycles reading
-    /// `tail_word` (S0 = S1 = its fold, S_inf = 0): their eq mass times that, not read.
-    #[allow(clippy::needless_range_loop)]
-    fn message(&self, terms: &[(usize, usize, usize)], e: &[Vec<K>], s1: bool) -> Vec<[K; 3]> {
-        assert!(self.r.is_none() && terms.iter().all(|&(_, a, q)| a == 0 && q < 2));
-        let s = self.src;
-        let (all, pairs) = (s.addr.len() / 2, s.tail.div_ceil(2));
-        let ch = super::chunk_len(pairs.max(1));
-        let mut g = (0..pairs.div_ceil(ch))
-            .into_par_iter()
-            .map(|k| {
-                let mut g = vec![[zero(); 3]; terms.len()];
-                for m in k * ch..((k + 1) * ch).min(pairs) {
-                    let (u0, u1) = (2 * m, 2 * m + 1);
-                    let f0 = s.fold(s.prev(u0));
-                    let f1 = if s1 { s.fold(s.prev(u1)) } else { [zero(); 2] };
-                    let fi = if s.addr[u0] != s.addr[u1] { s.fold(s.inc[u0]) } else { [zero(); 2] };
-                    for (gt, &(j, _, q)) in g.iter_mut().zip(terms) {
-                        let w = e[j][m];
-                        gt[0] += w * f0[q];
-                        if s1 {
-                            gt[1] += w * f1[q];
-                        }
-                        gt[2] += w * fi[q];
-                    }
+    fn next(&self, from: usize, to: usize) -> Option<usize> {
+        let stored = to.min(self.len);
+        let mut u = from;
+        while u < stored {
+            let w = self.bits[u / 64] >> (u % 64);
+            if w != 0 {
+                let v = u + w.trailing_zeros() as usize;
+                if v < stored {
+                    return Some(v);
                 }
-                g
-            })
-            .reduce(
-                || vec![[zero(); 3]; terms.len()],
-                |a, b| a.iter().zip(&b).map(|(x, y)| std::array::from_fn(|i| x[i] + y[i])).collect(),
-            );
-        if pairs < all {
-            let f = s.fold(s.tail_word);
-            for (gt, &(j, _, q)) in g.iter_mut().zip(terms) {
-                let v = crate::subprotocols::sumcheck::tail::hole_mass(&e[j], pairs..all) * f[q];
-                gt[0] += v;
-                if s1 {
-                    gt[1] += v;
-                }
+                break;
             }
+            u = (u | 63) + 1;
         }
-        g
-    }
-
-    /// Padding-aware, level 1: the rows (cycle pairs) from the halted tail's on are one entry at
-    /// the tail's address if it is not a zero cell (ra = 1, Val = fold(tail_word)), else empty.
-    fn tail(&self) -> Option<TailRow> {
-        let s = self.src;
-        let from = s.tail.div_ceil(2);
-        (self.r.is_some() && from < s.addr.len() / 2).then(|| {
-            let a = s.addr[s.addr.len() - 1];
-            let w = s.tail_word;
-            if s.live(s.addr.len() - 1) {
-                let f = s.fold(w);
-                TailRow { from, ks: vec![one(), f[0], f[1]], meta: vec![Meta { prev: w, next: w, col: a }] }
-            } else {
-                TailRow { from, ks: Vec::new(), meta: Vec::new() }
-            }
-        })
+        let v = from.max(self.len);
+        (v < to && self.get(self.len - 1)).then_some(v)
     }
 }
 
@@ -395,7 +305,8 @@ pub(crate) fn zero_cells_ra(addr: &[u32], live: &LiveCycles, r_t: &[K], tail: us
 /// accesses to cells that are not live (`live`: by cycle), summed per cell in an open-addressing table. The hash is
 /// keyed per call (std's `RandomState`), so a guest cannot choose addresses that share one probe
 /// chain in every block. An access to the cell of the previous zero-cell access skips the table:
-/// cycles without a RAM access read word 0, usually a zero cell. The pairs a block gives do not
+/// cycles without a RAM access read word 0, usually a zero cell; a block without a live cycle that reads one
+/// address gives that cell its high weight at once (its low weights add up to 1). The pairs a block gives do not
 /// depend on the hash.
 struct ZeroCellBlocks<'a> {
     addr: &'a [u32],
@@ -421,6 +332,16 @@ impl ZeroCellBlocks<'_> {
         let mut used: Vec<usize> = Vec::new();
         for (j, &eh) in his.iter().enumerate() {
             let h = first + j;
+            // A block of one zero cell (no live cycle, one address): its low weights add up to 1.
+            let (base, len) = (h << s, 1usize << s);
+            if s >= 6
+                && base + len <= self.live.len
+                && self.live.bits[base / 64..(base + len) / 64].iter().all(|&w| w == 0)
+                && self.addr[base..base + len].iter().all(|&a| a == self.addr[base])
+            {
+                emit(self.addr[base], eh);
+                continue;
+            }
             // The previous zero-cell access of the block: (cell, index into `sums`).
             let mut last: Option<(u32, u32)> = None;
             for (u, (&a, &el)) in (h << s..).zip(self.addr[h << s..(h + 1) << s].iter().zip(self.lo)) {

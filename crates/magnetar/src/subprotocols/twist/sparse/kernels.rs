@@ -1,7 +1,8 @@
-//! The per-round kernels over the stored matrix, specialized to the layouts in use (`Fixed`).
+//! The per-round kernels over the stored matrix, specialized to the layouts in use (`Fixed`, and `LaneKernels`
+//! for the layouts with one address and value slot per term).
 
 use super::matrix::{union, CycleMajor, Row, RowWriter, Segment, MIN_SEG_ROWS};
-use super::{Layout, Meta, MultiFold};
+use super::{LaneAcc, LaneFold, LaneMul, Lanes, Layout, Meta, MultiFold};
 use crate::protocol::{zero, K};
 use crate::field::simd::{Mul, Wide, V};
 
@@ -230,13 +231,174 @@ impl<const NA: usize, const NQ: usize, const NT: usize, const S: usize> Fixed<NA
     }
 }
 
+/// Kernels of the layouts whose term t is (j_t, t, t): N address slots, N value slots (stride 2N), one term per
+/// slot pair (the register Twist's). An entry's address slots and value slots are each one [`Lanes`], so its
+/// products and its bind are lane-by-lane operations, one per entry instead of one per term.
+struct LaneKernels<const N: usize> {
+    point: [usize; N],
+    lf: LaneFold<N>,
+}
+
+impl<const N: usize> LaneKernels<N> {
+    fn new(lay: &Layout) -> Self {
+        assert!(lay.ra == N && lay.folds.len() == N && lay.terms.len() == N);
+        assert!(lay.terms.iter().enumerate().all(|(t, &(_, a, q))| a == t && q == t), "one address and value slot per term");
+        LaneKernels { point: std::array::from_fn(|t| lay.terms[t].0), lf: LaneFold::new(std::array::from_fn(|t| lay.folds[t])) }
+    }
+
+    /// Entry i's address and value slots.
+    #[inline(always)]
+    fn entry(ks: &[K], i: usize) -> (Lanes<N>, Lanes<N>) {
+        let e = &ks[2 * N * i..2 * N * (i + 1)];
+        (Lanes::load(&e[..N]), Lanes::load(&e[N..]))
+    }
+
+    /// Add pair m's contribution to the totals `g` (lane t: term t's (q(0), q(1), q(inf))); returns its
+    /// column-union size.
+    #[inline(always)]
+    fn pair_msg<const S1: bool>(&self, e: &[Vec<K>], mi: usize, even: Row, odd: Row, g: &mut [LaneAcc<N>; 3]) -> u32 {
+        // The pair's products are added unreduced (one reduction per sum).
+        let mut s = [LaneAcc::zero(); 3];
+        let mut k = 0u32;
+        union(even.1, odd.1, |ei, oi| {
+            k += 1;
+            match (ei, oi) {
+                (Some(ei), Some(oi)) => {
+                    let ((re, ve), (ro, vo)) = (Self::entry(even.0, ei), Self::entry(odd.0, oi));
+                    s[0].madd2(re, ve);
+                    if S1 {
+                        s[1].madd2(ro, vo);
+                    }
+                    s[2].madd2(re.add(ro), ve.add(vo));
+                }
+                (Some(ei), None) => {
+                    let (re, ve) = Self::entry(even.0, ei);
+                    s[0].madd2(re, ve);
+                    s[2].madd2(re, ve.add(self.lf.fold(even.1[ei].next)));
+                }
+                (None, Some(oi)) => {
+                    let (ro, vo) = Self::entry(odd.0, oi);
+                    if S1 {
+                        s[1].madd2(ro, vo);
+                    }
+                    s[2].madd2(ro, vo.add(self.lf.fold(odd.1[oi].prev)));
+                }
+                (None, None) => unreachable!(),
+            }
+        });
+        let w = LaneMul::of(Lanes::of(|t| e[self.point[t]][mi]));
+        for x in 0..3 {
+            if x != 1 || S1 {
+                g[x].madd(&w, s[x].reduced());
+            }
+        }
+        k
+    }
+
+    /// The pair messages of one segment's rows (pairs first, first + 1, ..) and their union sizes.
+    fn segment_pairs<const S1: bool>(&self, e: &[Vec<K>], seg: &Segment, first: usize) -> ([LaneAcc<N>; 3], Vec<u32>) {
+        let mut g = [LaneAcc::zero(); 3];
+        let half = (seg.offsets.len() - 1) / 2;
+        let counts = (0..half).map(|i| self.pair_msg::<S1>(e, first + i, seg.row(2 * i, 2 * N), seg.row(2 * i + 1, 2 * N), &mut g)).collect();
+        (g, counts)
+    }
+
+    /// Bound row := (1 + r) even + r odd, entrywise with implicit values: every slot is A + r (A + B) with (A, B)
+    /// the even and odd entries' slots, an absent entry's address slots 0 and value slots its neighbour's
+    /// checkpoint folded.
+    #[inline(always)]
+    fn merge(&self, r: &LaneMul<N>, even: Row, odd: Row, w: &mut RowWriter) {
+        union(even.1, odd.1, |ei, oi| {
+            let (meta, (ra, va), (rb, vb)) = match (ei, oi) {
+                (Some(i), Some(j)) => (Meta { prev: even.1[i].prev, next: odd.1[j].next, col: even.1[i].col }, Self::entry(even.0, i), Self::entry(odd.0, j)),
+                (Some(i), None) => (even.1[i], Self::entry(even.0, i), (Lanes::zero(), self.lf.fold(even.1[i].next))),
+                (None, Some(j)) => (odd.1[j], (Lanes::zero(), self.lf.fold(odd.1[j].prev)), Self::entry(odd.0, j)),
+                (None, None) => unreachable!(),
+            };
+            w.push_lanes(meta, ra.add(r.mul(ra.add(rb))), va.add(r.mul(va.add(vb))));
+        })
+    }
+}
+
+/// Per-term (q(0), q(1), q(inf)) from lane sums.
+fn lane_terms<const N: usize>(g: [LaneAcc<N>; 3]) -> Vec<[K; 3]> {
+    let l = g.map(|a| a.reduced().get());
+    (0..N).map(|t| std::array::from_fn(|x| l[x][t])).collect()
+}
+
+/// Sum per-segment lane sums.
+fn merge_lanes<const N: usize>(parts: impl IntoIterator<Item = [LaneAcc<N>; 3]>) -> Vec<[K; 3]> {
+    let mut total = [Lanes::<N>::zero(); 3];
+    for g in parts {
+        for x in 0..3 {
+            total[x] = total[x].add(g[x].reduced());
+        }
+    }
+    let l = total.map(Lanes::get);
+    (0..N).map(|t| std::array::from_fn(|x| l[x][t])).collect()
+}
+
+impl<const N: usize> Rounds for LaneKernels<N> {
+    fn pair_message(&self, w: &[K], even: Row, odd: Row, s1: bool) -> Vec<[K; 3]> {
+        let e: Vec<Vec<K>> = w.iter().map(|&x| vec![x]).collect();
+        let mut g = [LaneAcc::zero(); 3];
+        if s1 {
+            self.pair_msg::<true>(&e, 0, even, odd, &mut g);
+        } else {
+            self.pair_msg::<false>(&e, 0, even, odd, &mut g);
+        }
+        lane_terms(g)
+    }
+
+    fn message(&self, m: &CycleMajor, e: &[Vec<K>], s1: bool) -> (Vec<[K; 3]>, Vec<Vec<u32>>) {
+        assert!(m.stride == 2 * N && e.iter().all(|x| x.len() == m.rows() / 2));
+        let init = || [LaneAcc::zero(); 3];
+        let (states, counts) = if s1 {
+            m.pairs(init, |g, mi, even, odd| self.pair_msg::<true>(e, mi, even, odd, g))
+        } else {
+            m.pairs(init, |g, mi, even, odd| self.pair_msg::<false>(e, mi, even, odd, g))
+        };
+        (merge_lanes(states), counts)
+    }
+
+    fn bind(&self, m: CycleMajor, r: K, counts: Vec<Vec<u32>>) -> CycleMajor {
+        let r = LaneMul::splat(r);
+        m.rebind(counts, || (), |_, even, odd, w| self.merge(&r, even, odd, w))
+    }
+
+    /// Each segment's next-round pairs are summed right after the segment is bound (the stored
+    /// rounds read the matrix once per round instead of twice).
+    fn bind_message(&self, m: CycleMajor, r: K, counts: Vec<Vec<u32>>, e: &[Vec<K>], s1: bool) -> (CycleMajor, Option<Msg>) {
+        if m.seg_rows < 2 * MIN_SEG_ROWS {
+            return (self.bind(m, r, counts), None);
+        }
+        assert!(e.iter().all(|x| x.len() == m.rows() / 4));
+        let half = m.seg_rows / 4;
+        let r = LaneMul::splat(r);
+        let (m, parts) = m.rebind_then(counts, || (), |_, even, odd, w| self.merge(&r, even, odd, w), |sg, seg| {
+            if s1 {
+                self.segment_pairs::<true>(e, seg, sg * half)
+            } else {
+                self.segment_pairs::<false>(e, seg, sg * half)
+            }
+        });
+        let (gs, cs): (Vec<[LaneAcc<N>; 3]>, Vec<Vec<u32>>) = parts.into_iter().unzip();
+        (m, Some((merge_lanes(gs), cs)))
+    }
+
+    fn segment_message(&self, seg: &Segment, first: usize, e: &[Vec<K>], s1: bool) -> (Vec<[K; 3]>, Vec<u32>) {
+        let (g, c) = if s1 { self.segment_pairs::<true>(e, seg, first) } else { self.segment_pairs::<false>(e, seg, first) };
+        (lane_terms(g), c)
+    }
+}
+
 /// The kernels for a layout: the RAM Twist's (one address slot, two value points) and the register
-/// Twist's two claim shapes (`register::Plan`).
+/// Twist's two claim shapes (`register::Plan`; one address and value slot per term).
 pub(super) fn kernels<'a>(lay: &'a Layout<'a>) -> Box<dyn Rounds + 'a> {
     match (lay.ra, lay.folds.len(), lay.terms.len()) {
         (1, 2, 2) => Box::new(Fixed::<1, 2, 2, 3>::new(lay)),
-        (2, 2, 2) => Box::new(Fixed::<2, 2, 2, 4>::new(lay)),
-        (3, 3, 3) => Box::new(Fixed::<3, 3, 3, 6>::new(lay)),
+        (2, 2, 2) => Box::new(LaneKernels::<2>::new(lay)),
+        (3, 3, 3) => Box::new(LaneKernels::<3>::new(lay)),
         shape => panic!("no cycle-round kernel for the layout {shape:?}"),
     }
 }

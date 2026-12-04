@@ -1,12 +1,1330 @@
+diff --git a/binary-dft/src/butterfly/mod.rs b/binary-dft/src/butterfly/mod.rs
+--- a/binary-dft/src/butterfly/mod.rs
++++ b/binary-dft/src/butterfly/mod.rs
+@@ -36,6 +36,11 @@
+     /// kernel can opt in without imposing its traversal on other field types.
+     const FUSE_RADIX8: bool = false;
+ 
++    // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): lets a borrowed encode take a large codeword's zeros
++    // from the allocator (`lch::codeword`). The same codeword; no transcript, proof or verifier change.
++    /// Whether [`PrimeCharacteristicRing::zero_vec`] takes its zeros from a zeroed allocation, with no write of its own.
++    const ZERO_VEC_ALLOCATES_ZEROED: bool = false;
++
+     /// Send each pair `(u, v)` to `(u + t*v, u + (t + 1)*v)`, in place.
+     ///
+     /// The inverse flag applies the inverse map instead.
+@@ -226,6 +231,10 @@
+         target_feature = "aes"
+     ));
+ 
++    // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): `Poly64::zero_vec` is a zeroed `u64` allocation
++    // reinterpreted.
++    const ZERO_VEC_ALLOCATES_ZEROED: bool = true;
++
+     #[inline]
+     fn butterfly<const INVERSE: bool>(lo: &mut [Self], hi: &mut [Self], t: Self) {
+         poly64::butterfly::<INVERSE>(lo, hi, t);
+diff --git a/binary-dft/src/cache.rs b/binary-dft/src/cache.rs
+--- a/binary-dft/src/cache.rs
++++ b/binary-dft/src/cache.rs
+@@ -5,18 +5,20 @@
+ #[cfg(target_arch = "x86_64")]
+ use core::sync::atomic::{AtomicU64, Ordering};
+ 
++// BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): a budget is one worker's share of the caches, which
++// `spread` widens from one hardware thread's where a worker has its core to itself.
+ /// Bytes of cache one worker may fill with a single unit of work.
+ #[derive(Copy, Clone, Debug, PartialEq, Eq)]
+ pub(crate) struct CacheBudget {
+-    /// Bytes a unit may fill in one hardware thread's share of its core's private cache.
++    /// Bytes a unit may fill in one worker's share of its core's private cache.
+     ///
+     /// It is half that share, since the unit's gather and scatter stream through the other half.
+     pub(crate) private: usize,
+-    /// Bytes a unit may spill to in one hardware thread's share of the last-level cache.
++    /// Bytes a unit may spill to in one worker's share of the last-level cache.
+     ///
+     /// It is at least the private budget.
+     pub(crate) shared: usize,
+-    /// Bytes of the whole last-level cache this thread sits in, or zero where unknown.
++    /// Bytes of the whole last-level cache this worker sits in, or zero where unknown.
+     pub(crate) last_level: usize,
+ }
+ 
+@@ -40,60 +42,122 @@
+     #[cfg(target_arch = "x86_64")]
+     const MIN_PRIVATE: usize = 128 * 1024;
+ 
+-    /// The most private budgets a detected shared budget may span.
+-    #[cfg(target_arch = "x86_64")]
++    // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): on every target, since `spread` keeps the bound.
++    /// The most private budgets a shared budget may span.
+     const MAX_SPILL: usize = 8;
+ 
+-    /// The budget of the running machine, read once and then cached.
++    /// One hardware thread's budget on the running machine, read once and then cached.
+     #[cfg(target_arch = "x86_64")]
+     pub(crate) fn host() -> Self {
++        Self::host_reading().0
++    }
++
++    /// One hardware thread's budget on the running machine.
++    ///
++    /// Other targets expose no cache sizes to user code.
++    #[cfg(not(target_arch = "x86_64"))]
++    pub(crate) const fn host() -> Self {
++        Self::DEFAULT
++    }
++
++    // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): the thread count `spread` reads.
++    /// The hardware threads that share one L2 on the running machine, read once and then cached.
++    ///
++    /// It is one where the caches are unknown, so a worker is never taken to own more than one thread's share.
++    #[cfg(target_arch = "x86_64")]
++    pub(crate) fn host_threads_per_l2() -> usize {
++        Self::host_reading().1
++    }
++
++    // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): the thread count `spread` reads.
++    /// The hardware threads that share one L2 on the running machine.
++    ///
++    /// Other targets expose no cache sizes to user code, so it is one.
++    #[cfg(not(target_arch = "x86_64"))]
++    pub(crate) const fn host_threads_per_l2() -> usize {
++        1
++    }
++
++    // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): the budget and the threads sharing one L2 come from
++    // one read and are cached together, so they describe the same core even on a part with two kinds of core.
++    /// One hardware thread's budget and the hardware threads that share one L2, read once and then cached.
++    ///
++    /// Where the caches are unknown it is the default budget and one thread.
++    #[cfg(target_arch = "x86_64")]
++    fn host_reading() -> (Self, usize) {
+         // Zero means not read yet, since every budget has a non-zero private part.
+         //
+-        // The three sizes sit in 21-bit fields of KiB, private lowest, which holds up to 2 GiB each.
++        // The three sizes sit in 20-bit fields of KiB, private lowest, which holds up to 1 GiB each.
++        // The thread count sits in the top four bits, which holds up to 15: a larger count reads as 15, which only
++        // narrows the spread.
+         static CACHE: AtomicU64 = AtomicU64::new(0);
+-        const FIELD: u32 = 21;
++        const FIELD: u32 = 20;
+         const MASK: u64 = (1 << FIELD) - 1;
++        const THREADS: u32 = 3 * FIELD;
++        const MAX_THREADS: u64 = (1 << (u64::BITS - THREADS)) - 1;
+ 
+-        let packed = CACHE.load(Ordering::Relaxed);
+-        if packed != 0 {
++        let unpack = |packed: u64| {
+             let field = |i: u32| (((packed >> (i * FIELD)) & MASK) as usize) << 10;
+-            return Self {
++            let budget = Self {
+                 private: field(0),
+                 shared: field(1),
+                 last_level: field(2),
+             };
++            (budget, (packed >> THREADS) as usize)
++        };
++
++        let packed = CACHE.load(Ordering::Relaxed);
++        if packed != 0 {
++            return unpack(packed);
+         }
+ 
+-        let budget = Self::from_cpuid().unwrap_or(Self::DEFAULT);
++        let (budget, threads) = Self::from_cpuid().unwrap_or((Self::DEFAULT, 1));
+         let field = |bytes: usize| ((bytes >> 10) as u64).min(MASK);
+         let packed = field(budget.private)
+             | (field(budget.shared) << FIELD)
+-            | (field(budget.last_level) << (2 * FIELD));
+-
+-        // Racing threads compute the same answer, so a plain store is enough.
+-        CACHE.store(packed, Ordering::Relaxed);
++            | (field(budget.last_level) << (2 * FIELD))
++            | ((threads as u64).clamp(1, MAX_THREADS) << THREADS);
+ 
+-        // The budget is returned as the cache will give it back, so every call agrees.
+-        Self {
+-            private: (field(budget.private) as usize) << 10,
+-            shared: (field(budget.shared) as usize) << 10,
+-            last_level: (field(budget.last_level) as usize) << 10,
++        // Racing threads may read different kinds of core, so the first reading stored is the one every call gets.
++        //
++        // It is returned as the cache gives it back, so every call agrees.
++        match CACHE.compare_exchange(0, packed, Ordering::Relaxed, Ordering::Relaxed) {
++            Ok(_) => unpack(packed),
++            Err(first) => unpack(first),
+         }
+     }
+ 
+-    /// The budget of the running machine.
++    // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): a pool of one worker per core budgets each worker
++    // the whole core, where one hardware thread's share left half of it unused.
++    /// One worker's budget, from one hardware thread's, where `workers` run on `hardware` threads.
+     ///
+-    /// Other targets expose no cache sizes to user code.
+-    #[cfg(not(target_arch = "x86_64"))]
+-    pub(crate) const fn host() -> Self {
+-        Self::DEFAULT
++    /// - A pool of fewer workers than hardware threads leaves sibling threads idle.
++    /// - A worker alone on its core then has the core's whole private cache and its slice of the last-level one.
++    /// - So both budgets grow by the threads each worker stands for, at most the `threads_per_l2` one L2 serves.
++    /// - The rounding is down, so a pool that leaves only some cores to one worker keeps the thread's budget.
++    /// - An unknown thread count, zero, keeps it too.
++    ///
++    /// The shared budget keeps its bounds against the grown private one.
++    ///
++    /// It assumes no other work runs on the idle sibling threads, such as a second pool or process. Where some does,
++    /// a worker overruns its share of the caches, which costs time but changes no output.
++    pub(crate) fn spread(self, threads_per_l2: usize, hardware: usize, workers: usize) -> Self {
++        let threads = threads_per_l2.min(hardware / workers.max(1)).max(1);
++        let private = self.private * threads;
++        Self {
++            private,
++            shared: (self.shared * threads).clamp(private, Self::MAX_SPILL * private),
++            last_level: self.last_level,
++        }
+     }
+ 
+-    /// The per-thread shares of L2 and L3, from the deterministic cache parameters leaf.
++    // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): also returns the threads that share one L2.
++    /// The per-thread shares of L2 and L3, and the hardware threads that share one L2, from the deterministic cache
++    /// parameters leaf.
+     ///
+     /// Intel lists them at leaf 4, AMD and Hygon at leaf `0x8000_001D`, both in one layout.
+     #[cfg(target_arch = "x86_64")]
+-    fn from_cpuid() -> Option<Self> {
++    fn from_cpuid() -> Option<(Self, usize)> {
+         // "Auth"enticAMD and "Hygo"nGenuine, as the little-endian EBX of leaf 0.
+         const AMD: u32 = 0x6874_7541;
+         const HYGON: u32 = 0x6f67_7948;
+@@ -132,14 +196,15 @@
+             let sharing = ((r.eax >> 14) & 0xfff) as usize + 1;
+ 
+             match (r.eax >> 5) & 0x7 {
+-                2 => l2 = Some(bytes / sharing),
++                2 => l2 = Some((bytes / sharing, sharing)),
+                 3 => l3 = Some((bytes, bytes / sharing)),
+                 _ => {}
+             }
+         }
+ 
+         // Half the L2 share holds the unit, the other half the traffic streaming through it.
+-        let private = l2.filter(|&bytes| bytes >= Self::MIN_PRIVATE)? / 2;
++        let (l2_share, threads_per_l2) = l2.filter(|&(bytes, _)| bytes >= Self::MIN_PRIVATE)?;
++        let private = l2_share / 2;
+ 
+         // A thread's L3 share is read on one cluster, and the pool may span a smaller one.
+         //
+@@ -148,12 +213,77 @@
+             .map_or(private, |(_, share)| share)
+             .clamp(private, Self::MAX_SPILL * private);
+         let last_level = l3.map_or(0, |(bytes, _)| bytes);
+-        Some(Self {
+-            private,
+-            shared,
+-            last_level,
+-        })
++        Some((
++            Self {
++                private,
++                shared,
++                last_level,
++            },
++            threads_per_l2,
++        ))
++    }
++}
++
++// BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): the hardware thread count `spread` reads.
++/// The hardware threads this process may run on, read once and then cached, or zero where unknown.
++///
++/// - Only a parallel build reads it, since only a pool of workers can leave a core's sibling threads idle.
++/// - It is the process's count, whichever thread reads it first.
++/// - On Linux each thread has its own affinity mask, and the standard library counts the calling thread's.
++///   A worker pinned to one CPU would then cache one for the whole process.
++///   So there it counts the CPUs the process's main thread may run on, from `/proc/self/status`.
++/// - Elsewhere, or where that file cannot be read, it is the standard library's count.
++///
++/// It counts CPUs, not a CPU quota.
++#[cfg(feature = "parallel")]
++pub(crate) fn hardware_threads() -> usize {
++    static THREADS: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
++    *THREADS.get_or_init(process_threads)
++}
++
++// BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): the uncached `hardware_threads`.
++/// The hardware threads this process may run on, read now, or zero where unknown.
++#[cfg(feature = "parallel")]
++fn process_threads() -> usize {
++    #[cfg(target_os = "linux")]
++    if let Some(threads) = process_cpu_list().as_deref().and_then(count_cpus) {
++        return threads;
+     }
++    std::thread::available_parallelism().map_or(0, core::num::NonZeroUsize::get)
++}
++
++// BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): the CPU list `process_threads` counts.
++/// The CPUs the process's main thread may run on, as Linux lists them, such as `0-3,8-11`.
++///
++/// `/proc/self` is the main thread's directory, whichever thread reads it.
++#[cfg(all(feature = "parallel", target_os = "linux"))]
++fn process_cpu_list() -> Option<std::string::String> {
++    let status = std::fs::read_to_string("/proc/self/status").ok()?;
++    let list = status
++        .lines()
++        .find_map(|line| line.strip_prefix("Cpus_allowed_list:"))?;
++    Some(list.trim().into())
++}
++
++// BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): the CPU list `process_threads` counts.
++/// The CPUs a Linux CPU list names, such as 8 for `0-3,8-11`, or `None` where it does not parse or names none.
++#[cfg(all(feature = "parallel", any(target_os = "linux", test)))]
++fn count_cpus(list: &str) -> Option<usize> {
++    list.split(',')
++        .map(|range| {
++            let (first, last) = range.split_once('-').unwrap_or((range, range));
++            let (first, last) = (first.parse::<usize>().ok()?, last.parse::<usize>().ok()?);
++            last.checked_sub(first).map(|span| span + 1)
++        })
++        .sum::<Option<usize>>()
++        .filter(|&cpus| cpus > 0)
++}
++
++// BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): the hardware thread count `spread` reads.
++/// The hardware threads this process may run on: unknown, zero, in a serial build.
++#[cfg(not(feature = "parallel"))]
++pub(crate) const fn hardware_threads() -> usize {
++    0
+ }
+ 
+ #[cfg(test)]
+@@ -171,5 +301,125 @@
+         // Every schedule assumes a shared budget no smaller than the private one.
+         assert!(first.private > 0);
+         assert!(first.shared >= first.private);
++
++        // The thread count is cached the same way, and a cache serves at least one thread.
++        let threads = CacheBudget::host_threads_per_l2();
++        assert_eq!(CacheBudget::host_threads_per_l2(), threads);
++        assert!(threads >= 1);
++    }
++
++    // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): the budget `spread` gives a worker.
++    #[test]
++    fn a_worker_alone_on_its_core_gets_the_whole_core() {
++        // Fixture state: one hardware thread's budget on a 1 MiB L2 that two threads share, and a 2 MiB share of L3.
++        const THREAD: CacheBudget = CacheBudget {
++            private: 256 * 1024,
++            shared: 2 * 1024 * 1024,
++            last_level: 32 * 1024 * 1024,
++        };
++        let core = CacheBudget {
++            private: 512 * 1024,
++            shared: 4 * 1024 * 1024,
++            ..THREAD
++        };
++
++        //     threads per L2, hardware threads, workers -> budget
++        for (threads_per_l2, hardware, workers, expected) in [
++            // One worker per core: the whole core.
++            (2, 32, 16, core),
++            // One worker per thread: the thread's share.
++            (2, 32, 32, THREAD),
++            // Some cores run two workers, so every worker keeps the thread's share.
++            (2, 32, 24, THREAD),
++            // A lone worker has a whole core, but no more than the one L2 it runs under.
++            (2, 32, 1, core),
++            // No sibling thread to idle.
++            (1, 32, 16, THREAD),
++            (1, 32, 1, THREAD),
++            // The hardware thread count is unknown.
++            (2, 0, 16, THREAD),
++            (4, 0, 1, THREAD),
++        ] {
++            assert_eq!(
++                THREAD.spread(threads_per_l2, hardware, workers),
++                expected,
++                "threads_per_l2={threads_per_l2} hardware={hardware} workers={workers}"
++            );
++        }
++
++        // Invariant: the shared budget stays between one and eight private budgets, whatever it grew from.
++        for (private, shared) in [(128, 128), (128, 1024), (256, 4096), (1024, 1 << 20)] {
++            for threads_per_l2 in 1..=4 {
++                for workers in 1..=64 {
++                    let budget = CacheBudget {
++                        private: private * 1024,
++                        shared: shared * 1024,
++                        last_level: 0,
++                    }
++                    .spread(threads_per_l2, 64, workers);
++                    assert!(budget.private <= budget.shared, "{budget:?}");
++                    assert!(budget.shared <= 8 * budget.private, "{budget:?}");
++                }
++            }
++        }
++    }
++
++    // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): the CPU lists `process_threads` counts.
++    #[cfg(feature = "parallel")]
++    #[test]
++    fn a_cpu_list_counts_the_cpus_of_its_ranges() {
++        //     Linux CPU list -> CPUs
++        for (list, expected) in [
++            ("0-31", Some(32)),
++            ("0-3,8-11", Some(8)),
++            ("5", Some(1)),
++            ("0,2,4-5", Some(4)),
++            ("", None),
++            ("3-1", None),
++            ("0-x", None),
++        ] {
++            assert_eq!(super::count_cpus(list), expected, "{list:?}");
++        }
++    }
++
++    // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): the count a pinned worker reads.
++    #[cfg(all(feature = "parallel", target_os = "linux"))]
++    #[test]
++    fn a_pinned_thread_reads_the_process_count() {
++        // Invariant: the hardware thread count is the process's, whatever the affinity of the thread that reads it.
++        //
++        // Fixture state: a thread pins itself to the process's first CPU with `taskset`. Where the process has one
++        // CPU or `taskset` does not run, nothing is pinned and nothing is checked.
++        let process = super::process_threads();
++        let Some(first) = super::process_cpu_list()
++            .and_then(|list| list.split([',', '-']).next().map(std::string::String::from))
++        else {
++            return;
++        };
++        if process < 2 {
++            return;
++        }
++
++        let pinned = std::thread::spawn(move || {
++            let tid = std::fs::read_link("/proc/thread-self").ok()?;
++            let tid = tid.file_name()?.to_str()?;
++            let pin = std::process::Command::new("taskset")
++                .args(["-p", "-c", &first, tid])
++                .output()
++                .ok()?;
++            pin.status.success().then(|| {
++                let narrowed =
++                    std::thread::available_parallelism().map_or(0, core::num::NonZeroUsize::get);
++                (narrowed, super::process_threads())
++            })
++        })
++        .join()
++        .unwrap();
++
++        if let Some((narrowed, read)) = pinned {
++            // The pin took: the standard library counts the thread's one CPU.
++            assert_eq!(narrowed, 1);
++            assert_eq!(read, process);
++        }
+     }
+ }
+diff --git a/binary-dft/src/lch/mod.rs b/binary-dft/src/lch/mod.rs
+--- a/binary-dft/src/lch/mod.rs
++++ b/binary-dft/src/lch/mod.rs
+@@ -72,7 +72,7 @@
+         );
+ 
+         // The transform reads the message where it lies, so it is never copied into the codeword.
+-        let mut values = zeroed(padded_len(mat.values.len(), log_inv_rate), F::ZERO);
++        let mut values = codeword::<F>(padded_len(mat.values.len(), log_inv_rate));
+         F::lch_transform_cosets_from(&mut values, mat.values, width, log_message, None);
+         RowMajorMatrix::new(values, width)
+     }
+@@ -91,12 +91,40 @@
+         );
+ 
+         // Each finished tile goes to the sink while it is still in cache.
+-        let mut values = zeroed(padded_len(mat.values.len(), log_inv_rate), F::ZERO);
++        let mut values = codeword::<F>(padded_len(mat.values.len(), log_inv_rate));
+         F::lch_transform_cosets_from(&mut values, mat.values, width, log_message, Some(sink));
+         RowMajorMatrix::new(values, width)
+     }
+ }
+ 
++// BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): a borrowed encode writes every element of its codeword
++// before it reads one, so a large codeword takes its zeros from the allocator's fresh pages instead of a second,
++// parallel zeroing pass. The same codeword; no transcript, proof or verifier change.
++/// Bytes from which a codeword takes its zeros from the allocator: twice glibc's largest dynamic mmap threshold
++/// (32 MiB on 64-bit), so the allocation is a fresh mapping that `calloc` does not clear. A global allocator that
++/// serves large zeroed blocks from pages of its own, which read zero without a clearing pass, serves it instead.
++const ALLOCATOR_ZEROED_BYTES: usize = 64 << 20;
++
++/// A codeword of `len` zeros for a borrowed encode, which writes every element before it reads one.
++///
++/// Zeros either way: a zeroed allocation holds zeros whatever the allocator recycles, and below the threshold a
++/// parallel pass writes them, where a serial `memset` in `calloc` could cost more than the pass.
++///
++/// It is allocated on the calling thread, before the transform's parallel work, so a caller's thread-scoped
++/// allocation hints apply to it.
++fn codeword<F: ButterflyField>(len: usize) -> Vec<F> {
++    codeword_past::<F>(len, ALLOCATOR_ZEROED_BYTES)
++}
++
++/// As [`codeword`], from the allocator at `threshold` bytes and past it.
++fn codeword_past<F: ButterflyField>(len: usize, threshold: usize) -> Vec<F> {
++    if F::ZERO_VEC_ALLOCATES_ZEROED && len.saturating_mul(size_of::<F>()) >= threshold {
++        F::zero_vec(len)
++    } else {
++        zeroed(len, F::ZERO)
++    }
++}
++
+ /// Transform a row-major buffer of `width` columns in place, over the coset `shift + S_l`.
+ ///
+ /// The network runs in the level's own representation.
+@@ -215,16 +243,17 @@
+         BinaryField8, BinaryField16, BinaryField32, BinaryField64, BinaryField128, Ghash128,
+         Poly64, TowerLevel,
+     };
++    use p3_commit::RowSink;
+     use p3_field::PrimeCharacteristicRing;
+     use p3_matrix::Matrix;
+     use p3_matrix::dense::RowMajorMatrix;
+-    use p3_util::log2_strict_usize;
++    use p3_util::{log2_ceil_usize, log2_floor_usize, log2_strict_usize};
+     use proptest::prelude::*;
+ 
+     use super::schedule::{
+         CACHED_MATRIX_BYTES, MIN_FUSED_STAGES, Schedule, run, run_cosets, stage_pass, staged_runs,
+     };
+-    use super::{ButterflyField, LchNtt, Twiddles};
++    use super::{ButterflyField, LchNtt, Twiddles, codeword_past};
+     use crate::butterfly::{ghash_transform, ghash_transform_cosets};
+     use crate::cache::CacheBudget;
+     use crate::domain::{domain_point, subspace_polynomial};
+@@ -487,6 +516,240 @@
+         }
+     }
+ 
++    // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): the tests of `codeword`.
++    #[test]
++    fn codewords_hold_zeros_on_both_sides_of_the_allocator_threshold() {
++        // Invariant: a codeword is zeros of its length, from the parallel pass or from the allocator.
++        //
++        // Fixture state: thresholds that put every length on the allocator (0) or on the pass (MAX), and one
++        // between the lengths. The allocation before each holds nonzero data, so one the allocator recycles
++        // must come back cleared.
++        for threshold in [0, 8 << 10, usize::MAX] {
++            for len in [0, 1, 1000, 1 << 10, 1 << 12] {
++                drop(vec![sample::<Poly64>(SHIFTS[1]); len]);
++                let values = codeword_past::<Poly64>(len, threshold);
++                assert_eq!(values.len(), len, "len={len} threshold={threshold}");
++                assert!(
++                    values.iter().all(|&x| x == Poly64::ZERO),
++                    "len={len} threshold={threshold}"
++                );
++
++                // A level that does not opt in stays on the pass.
++                let values = codeword_past::<BinaryField32>(len, threshold);
++                assert_eq!(values.len(), len, "len={len} threshold={threshold}");
++                assert!(
++                    values.iter().all(|&x| x == BinaryField32::ZERO),
++                    "len={len} threshold={threshold}"
++                );
++            }
++        }
++    }
++
++    /// A borrowed encode into a codeword buffer that starts full of poison, through a named schedule.
++    fn check_a_poisoned_codeword_is_overwritten(
++        log_message: usize,
++        width: usize,
++        log_inv_rate: usize,
++        schedule: &Schedule,
++    ) {
++        let message = matrix::<Poly64>(log_message, width, 67);
++        let mut padded = message.values.clone();
++        padded.resize(padded.len() << log_inv_rate, Poly64::ZERO);
++        let expected = twiddle_walk_ntt::<Poly64>(RowMajorMatrix::new(padded, width), Poly64::ZERO);
++
++        let mut values = matrix::<Poly64>(log_message + log_inv_rate, width, 211).values;
++        let twiddles: Vec<_> = (0..1usize << log_inv_rate)
++            .map(|c| Twiddles::new(log_message, domain_point::<Poly64>(c << log_message)))
++            .collect();
++        run_cosets(
++            &mut values,
++            Some(&message.values),
++            width,
++            log_message,
++            &twiddles,
++            schedule,
++            None,
++        );
++        assert_eq!(
++            values, expected.values,
++            "log_message={log_message} width={width} rate={log_inv_rate} {schedule:?}"
++        );
++    }
++
++    #[test]
++    fn a_borrowed_encode_writes_every_codeword_element_before_reading_it() {
++        // Invariant: a codeword buffer full of nonzero poison still ends as the zero-padded message's codeword.
++        // So no element is read before the encode writes it, and `codeword` needs no zeroing pass of its own.
++        //
++        // Fixture state: through the encode's own dispatch (one coset in a tile, and cosets past a tile on the
++        // machine's schedule), then through the named shapes of `cosets_sharing_their_first_pass_match_the_full_walk`.
++        for (log_n, width, log_inv_rate) in [(4, 3, 2), (11, 16, 1), (12, 64, 1), (9, 48, 4)] {
++            let message = matrix::<Poly64>(log_n, width, 7);
++            let mut padded = message.clone();
++            padded
++                .values
++                .resize(message.values.len() << log_inv_rate, Poly64::ZERO);
++            let mut values = matrix::<Poly64>(log_n + log_inv_rate, width, 101).values;
++            Poly64::lch_transform_cosets_from(&mut values, &message.values, width, log_n, None);
++            assert_eq!(
++                values,
++                LchNtt::<Poly64>::default()
++                    .ntt_batch_padded(padded, log_inv_rate)
++                    .values,
++                "log_n={log_n} width={width} rate={log_inv_rate}"
++            );
++        }
++
++        let shape = |tile: usize, staged: usize, slab: usize| Schedule {
++            log_tile_rows: tile,
++            log_staged_rows: staged,
++            log_slab_rows: slab,
++        };
++        for schedule in &[
++            shape(3, 2, 0),
++            shape(8, 2, 0),
++            shape(0, 3, 0),
++            shape(2, 0, 0),
++            shape(4, 3, 2),
++        ] {
++            for width in [1usize, 3, 16] {
++                for log_message in 0..=7 {
++                    for log_inv_rate in 0..=3 {
++                        check_a_poisoned_codeword_is_overwritten(
++                            log_message,
++                            width,
++                            log_inv_rate,
++                            schedule,
++                        );
++                    }
++                }
++            }
++        }
++    }
++
++    // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): the rows a sink is handed from an encode into a
++    // poisoned codeword buffer.
++    /// Runs `encode` with a sink that records each row it is handed, then checks the codeword `encode` returns and
++    /// every recorded row against `expected`: each row handed over once, and already final when it was.
++    fn check_every_row_is_handed_over_once(
++        width: usize,
++        expected: &[Poly64],
++        label: &str,
++        encode: impl FnOnce(&RowSink<'_, Poly64>) -> Vec<Poly64>,
++    ) {
++        extern crate std;
++        use std::sync::Mutex;
++
++        let seen = Mutex::new(vec![None; expected.len() / width]);
++        let sink = |first: usize, rows: &[Poly64]| {
++            let mut seen = seen.lock().unwrap();
++            for (offset, row) in rows.chunks(width).enumerate() {
++                let index = first + offset;
++                assert!(seen[index].is_none(), "row {index} twice, {label}");
++                seen[index] = Some(row.to_vec());
++            }
++        };
++        assert_eq!(encode(&sink), expected, "{label}");
++        for (index, (row, seen)) in expected
++            .chunks(width)
++            .zip(seen.into_inner().unwrap())
++            .enumerate()
++        {
++            assert_eq!(seen.as_deref(), Some(row), "row {index}, {label}");
++        }
++    }
++
++    /// A borrowed encode into a codeword buffer full of poison, through a named schedule and a recording sink.
++    fn check_a_poisoned_codeword_hands_every_row_over(
++        log_message: usize,
++        width: usize,
++        log_inv_rate: usize,
++        schedule: &Schedule,
++    ) {
++        let message = matrix::<Poly64>(log_message, width, 67);
++        let mut padded = message.values.clone();
++        padded.resize(padded.len() << log_inv_rate, Poly64::ZERO);
++        let expected = twiddle_walk_ntt::<Poly64>(RowMajorMatrix::new(padded, width), Poly64::ZERO);
++
++        let twiddles: Vec<_> = (0..1usize << log_inv_rate)
++            .map(|c| Twiddles::new(log_message, domain_point::<Poly64>(c << log_message)))
++            .collect();
++        let label =
++            format!("log_message={log_message} width={width} rate={log_inv_rate} {schedule:?}");
++        check_every_row_is_handed_over_once(width, &expected.values, &label, |sink| {
++            let mut values = matrix::<Poly64>(log_message + log_inv_rate, width, 211).values;
++            run_cosets(
++                &mut values,
++                Some(&message.values),
++                width,
++                log_message,
++                &twiddles,
++                schedule,
++                Some(sink),
++            );
++            values
++        });
++    }
++
++    #[test]
++    fn a_poisoned_codeword_hands_every_row_over_once_as_it_ends() {
++        // Invariant: an encode into a codeword buffer full of nonzero poison hands each row of the zero-padded
++        // message's codeword to the sink exactly once, already final. So the rows a tree hashes from the sink are
++        // the codeword's whatever the buffer held.
++        //
++        // Fixture state: through the encode's own dispatch (one coset in a tile, and cosets past a tile on the
++        // machine's schedule), then through the named shapes of `cosets_sharing_their_first_pass_match_the_full_walk`.
++        // Those reach every hand-over of the shared walk whatever the machine: after the shared pass that is the
++        // whole transform (tile 8, and every shape at the heights its tile covers), in the deep tiles (tiles 3, 2
++        // and 4), and after the last group when there is no tile (tile 0).
++        for (log_n, width, log_inv_rate) in [(4, 3, 2), (11, 16, 1), (12, 64, 1), (9, 48, 4)] {
++            let message = matrix::<Poly64>(log_n, width, 7);
++            let mut padded = message.clone();
++            padded
++                .values
++                .resize(message.values.len() << log_inv_rate, Poly64::ZERO);
++            let expected = LchNtt::<Poly64>::default().ntt_batch_padded(padded, log_inv_rate);
++            let label = format!("log_n={log_n} width={width} rate={log_inv_rate}");
++            check_every_row_is_handed_over_once(width, &expected.values, &label, |sink| {
++                let mut values = matrix::<Poly64>(log_n + log_inv_rate, width, 101).values;
++                Poly64::lch_transform_cosets_from(
++                    &mut values,
++                    &message.values,
++                    width,
++                    log_n,
++                    Some(sink),
++                );
++                values
++            });
++        }
++
++        let shape = |tile: usize, staged: usize, slab: usize| Schedule {
++            log_tile_rows: tile,
++            log_staged_rows: staged,
++            log_slab_rows: slab,
++        };
++        for schedule in &[
++            shape(3, 2, 0),
++            shape(8, 2, 0),
++            shape(0, 3, 0),
++            shape(2, 0, 0),
++            shape(4, 3, 2),
++        ] {
++            for width in [1usize, 3, 16] {
++                for log_message in 0..=7 {
++                    for log_inv_rate in 0..=3 {
++                        check_a_poisoned_codeword_hands_every_row_over(
++                            log_message,
++                            width,
++                            log_inv_rate,
++                            schedule,
++                        );
++                    }
++                }
++            }
++        }
++    }
++
+     #[test]
+     fn incremental_twiddles_match_independent_domain_points() {
+         for shift_bits in SHIFTS {
+@@ -1172,21 +1435,181 @@
+         assert!(staged(0, 1) >= MIN_FUSED_STAGES);
+     }
+ 
++    // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): a spilling tile is the shallowest that saves the
++    // sweep, so 2^19 rows take tile 10 where the shared budget's depth, 11, was taken before.
+     #[test]
+     fn the_tile_spills_only_where_it_saves_a_sweep() {
+         // Invariant: a contiguous tile past the private budget costs traffic to the shared one.
+-        // So the schedule takes it only where it leaves fewer groups above the tile.
++        // So the schedule takes it only where it leaves fewer groups above the tile, and only as deep as that needs.
+         //
+         // Fixture state: a 256-byte row, 2^9 rows private, 2^11 rows shared, groups of 9 stages.
+         //
+-        //     2^18 rows:  private tile 9, 9 stages above -> 1 group
+-        //                 shared tile 11, 7 stages above -> 1 group    no sweep saved, stays private
++        //     2^18 rows:  private tile 9, 9 stages above -> 1 group   no sweep to save, stays private
+         //     2^19 rows:  private tile 9, 10 stages above -> 2 groups
+-        //                 shared tile 11, 8 stages above  -> 1 group   one sweep saved, spills
++        //                 tile 10, 9 stages above -> 1 group          one sweep saved, spills one stage
++        //     2^20 rows:  tiles 9 and 10 -> 2 groups
++        //                 shared tile 11, 9 stages above -> 1 group   one sweep saved, spills two stages
+         let tile =
+             |log_n: usize| Schedule::for_budget::<Ghash128>(16, log_n, 1, SPILLING).log_tile_rows;
+         assert_eq!(tile(18), 9);
+-        assert_eq!(tile(19), 11);
++        assert_eq!(tile(19), 10);
++        assert_eq!(tile(20), 11);
++    }
++
++    // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): the tile rule, at the shapes of a WHIR commit and over
++    // a grid of shapes and budgets.
++    #[test]
++    fn the_tile_is_the_shallowest_that_saves_the_most_sweeps() {
++        // Invariant: of the tiles between the private budget's depth and the shared budget's, the schedule takes one
++        // that leaves the fewest sweeps above it, and of those the shallowest.
++        //
++        // Fixture state: a WHIR commit's encode, 512-byte rows of Poly64 on a pool of 16 workers.
++        //
++        //     one hardware thread's budget, 256 KiB / 2 MiB:   2^22 rows -> tile 9, two groups of 7 stages
++        //     one core's budget, 512 KiB / 4 MiB:              2^22 rows -> tile 12, one group of 10 stages
++        //                                                      2^23 rows -> tile 13, one group of 10 stages
++        //                                                      2^20 rows -> tile 10, one group of 10 stages
++        //
++        // At 2^22 rows on a core's budget, tile 13 saves the same sweep as tile 12 and spills one stage further.
++        let thread = CacheBudget {
++            private: 256 << 10,
++            shared: 2 << 20,
++            last_level: 32 << 20,
++        };
++        let core = CacheBudget {
++            private: 512 << 10,
++            shared: 4 << 20,
++            last_level: 32 << 20,
++        };
++        let shape = |log_n: usize, budget: CacheBudget| {
++            let schedule = Schedule::for_budget::<Poly64>(64, log_n, 16, budget);
++            (schedule.log_tile_rows, schedule.log_staged_rows)
++        };
++        assert_eq!(shape(22, thread), (9, 7));
++        assert_eq!(shape(23, thread), (9, 7));
++        assert_eq!(shape(22, core), (12, 10));
++        assert_eq!(shape(23, core), (13, 10));
++        assert_eq!(shape(20, core), (10, 10));
++        assert_eq!(shape(18, core), (10, 8));
++        assert_eq!(shape(16, core), (10, 6));
++
++        // The sweeps above a tile, from the definitions:
++        //
++        // - A staged row is a run of rows of at least 256 bytes, but never more rows than the tile.
++        // - A group fuses the staged rows the private budget holds, and fewer than two stages fuse nothing.
++        //
++        // A tile strictly between the two budgets' depths is one only this rule takes, so the small matrices that get
++        // one are also transformed, against the plain transform and the full walk of their cosets.
++        let mut interior = 0;
++        for width in [1usize, 3, 16, 64] {
++            let row_bytes = size_of::<Poly64>() * width;
++            let rows = |bytes: usize| log2_floor_usize((bytes / row_bytes).max(1));
++            for log_private in 8..=20 {
++                for spill in 0..=3 {
++                    let budget = CacheBudget {
++                        private: 1 << log_private,
++                        shared: 1 << (log_private + spill),
++                        last_level: 0,
++                    };
++                    let depth = |tile: usize| {
++                        let run = log2_ceil_usize(256usize.div_ceil(row_bytes)).min(tile);
++                        rows(budget.private >> run)
++                    };
++                    for workers in [1usize, 16, 32] {
++                        for log_n in 0..=24usize {
++                            let sweeps = |tile: usize| {
++                                if depth(tile) >= MIN_FUSED_STAGES {
++                                    (log_n - tile).div_ceil(depth(tile))
++                                } else {
++                                    log_n - tile
++                                }
++                            };
++
++                            // No tile is deeper than the shared budget or than one per worker allows.
++                            let parallel = log_n.saturating_sub(log2_ceil_usize(workers));
++                            let near = rows(budget.private).min(parallel);
++                            let far = rows(budget.shared).min(parallel);
++                            let fewest = (near..=far).map(sweeps).min().unwrap();
++
++                            let schedule =
++                                Schedule::for_budget::<Poly64>(width, log_n, workers, budget);
++                            let tile = schedule.log_tile_rows;
++                            let label = format!(
++                                "width={width} log_n={log_n} workers={workers} {budget:?}: tile {tile}"
++                            );
++                            assert!(
++                                (near..=far).contains(&tile),
++                                "{label} outside {near}..={far}"
++                            );
++                            assert_eq!(sweeps(tile), fewest, "{label} leaves more sweeps");
++                            assert!(
++                                (near..tile).all(|shallower| sweeps(shallower) > fewest),
++                                "{label} is deeper than the sweeps need"
++                            );
++
++                            // The groups as the schedule cuts them take no more sweeps than the model's.
++                            let group = if schedule.log_staged_rows >= MIN_FUSED_STAGES {
++                                schedule.log_staged_rows
++                            } else {
++                                1
++                            };
++                            assert_eq!((log_n - tile).div_ceil(group), fewest, "{label}");
++
++                            if near < tile && tile < far && log_n <= 12 {
++                                check_schedules_agree::<Poly64>(log_n, width, &schedule);
++                                check_the_shared_cosets_agree::<Poly64>(log_n, width, 1, &schedule);
++                                interior += 1;
++                            }
++                        }
++                    }
++                }
++            }
++        }
++        assert!(
++            interior > 0,
++            "no small matrix gets a tile between the budgets' depths"
++        );
++    }
++
++    // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): the budget `Schedule::new` takes from its pool and
++    // machine.
++    #[test]
++    fn a_pool_of_one_worker_per_core_budgets_the_whole_core() {
++        // Invariant: a pool budgets each worker the hardware threads it stands for, at most those of one L2.
++        //
++        // Fixture state: one hardware thread's budget on a 16-core desktop of two threads per core, and a WHIR
++        // commit's encode, 2^22 rows of 512 bytes, which gets tile 12 under one group of 10 stages on a core's budget
++        // and tile 9 under two groups of 7 on a thread's.
++        const THREAD: CacheBudget = CacheBudget {
++            private: 256 << 10,
++            shared: 2 << 20,
++            last_level: 32 << 20,
++        };
++        let shape = |workers: usize, hardware: usize, threads_per_l2: usize| {
++            let schedule =
++                Schedule::for_pool::<Poly64>(64, 22, workers, hardware, threads_per_l2, THREAD);
++            (schedule.log_tile_rows, schedule.log_staged_rows)
++        };
++
++        //     workers, hardware threads, threads per L2 -> tile, staged rows
++        for (workers, hardware, threads_per_l2, expected) in [
++            // One worker per core: the core's budget.
++            (16, 32, 2, (12, 10)),
++            // An L2 shared four ways still gives a worker only the two threads it stands for.
++            (16, 32, 4, (12, 10)),
++            // One worker per thread, or more workers than threads.
++            (32, 32, 2, (9, 7)),
++            (32, 16, 2, (9, 7)),
++            // No sibling thread, or an unknown thread count.
++            (16, 32, 1, (9, 7)),
++            (16, 0, 2, (9, 7)),
++        ] {
++            assert_eq!(
++                shape(workers, hardware, threads_per_l2),
++                expected,
++                "workers={workers} hardware={hardware} threads_per_l2={threads_per_l2}"
++            );
++        }
+     }
+ 
+     #[test]
+diff --git a/binary-dft/src/lch/schedule.rs b/binary-dft/src/lch/schedule.rs
+--- a/binary-dft/src/lch/schedule.rs
++++ b/binary-dft/src/lch/schedule.rs
+@@ -15,7 +15,7 @@
+ 
+ use super::twiddles::Twiddles;
+ use crate::butterfly::ButterflyField;
+-use crate::cache::CacheBudget;
++use crate::cache::{CacheBudget, hardware_threads};
+ use crate::staging::{
+     Dispatch, SHARED_CACHE_BYTES, StagedRuns, Store, for_each_staged_tile,
+     for_each_staged_tile_into_cosets, for_each_staged_tile_into_cosets_stored, prefault,
+@@ -58,9 +58,35 @@
+ }
+ 
+ impl Schedule {
++    // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): each worker's budget is its share of the caches, so a
++    // pool of one worker per core budgets the whole core.
+     /// The tile shapes a matrix gets on the current thread pool and machine.
++    ///
++    /// Each worker's budget is its share of the machine's caches, the whole core's where it runs alone on its core.
+     pub(super) fn new<F>(width: usize, log_n: usize) -> Self {
+-        Self::for_budget::<F>(width, log_n, current_num_threads(), CacheBudget::host())
++        Self::for_pool::<F>(
++            width,
++            log_n,
++            current_num_threads(),
++            hardware_threads(),
++            CacheBudget::host_threads_per_l2(),
++            CacheBudget::host(),
++        )
++    }
++
++    // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): `new` on a given pool and machine, for the tests.
++    /// The tile shapes a matrix gets on a pool of `workers` over `hardware` threads, `threads_per_l2` of which share
++    /// one L2, where one hardware thread's budget is `host`.
++    pub(super) fn for_pool<F>(
++        width: usize,
++        log_n: usize,
++        workers: usize,
++        hardware: usize,
++        threads_per_l2: usize,
++        host: CacheBudget,
++    ) -> Self {
++        let budget = host.spread(threads_per_l2, hardware, workers);
++        Self::for_budget::<F>(width, log_n, workers, budget)
+     }
+ 
+     /// The tile shapes a matrix gets from a cache budget and a worker count.
+@@ -76,7 +102,7 @@
+     ///
+     /// - A staging tile fills the private budget, which fixes the stages one group fuses.
+     /// - A contiguous tile fills the private budget too.
+-    /// - It fills the shared budget instead only where that saves a whole sweep.
++    /// - It reaches into the shared budget only where that saves a whole sweep, and only as deep as the saving needs.
+     /// - A tile is also a task, so it is cut back until every worker has one.
+     /// - A lone worker over a matrix the last-level cache holds runs plain passes, which sweep no memory.
+     pub(super) fn for_budget<F>(
+@@ -111,18 +137,22 @@
+             }
+         };
+ 
+-        // A tile past the private cache spills into the shared one, which only pays for a sweep saved.
++        // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): the shallowest tile with the fewest sweeps,
++        // where the deepest one was taken whenever it saved a sweep.
++        //
++        // A tile past the private budget only pays for a sweep saved, so it is the shallowest that saves it.
+         //
+-        //     512-byte rows, 2^21 rows, 2^10 rows private, 2^12 rows shared:
+-        //       private tile:  10 stages, then 2 groups (10 + 1 stages)
+-        //       shared tile:   12 stages, then 1 group  (9 stages)   <- one sweep fewer
++        // `min_by_key` returns the first of equal minima, which is the shallowest.
++        //
++        //     512-byte rows, 2^21 rows, 2^10 rows private, 2^12 rows shared, groups of 10 stages:
++        //       tile 10:  2 groups above (10 + 1 stages)
++        //       tile 11:  1 group  above (10 stages)   <- one sweep fewer, the shallowest that saves it
++        //       tile 12:  1 group  above (9 stages)       deeper, for no further sweep
+         let near = fit(budget.private, row_bytes).min(parallel);
+         let far = fit(budget.shared, row_bytes).min(parallel);
+-        let log_tile_rows = if sweeps(far) < sweeps(near) {
+-            far
+-        } else {
+-            near
+-        };
++        let log_tile_rows = (near..=far)
++            .min_by_key(|&tile| sweeps(tile))
++            .unwrap_or(near);
+ 
+         let (log_slab_rows, staged_rows) = staged(log_tile_rows);
+ 
+diff --git a/binary-dft/src/lib.rs b/binary-dft/src/lib.rs
+--- a/binary-dft/src/lib.rs
++++ b/binary-dft/src/lib.rs
+@@ -2,6 +2,10 @@
+ #![no_std]
+ 
+ extern crate alloc;
++// BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): a parallel build runs on Rayon, which needs `std`
++// already, and reads the hardware thread count from it.
++#[cfg(feature = "parallel")]
++extern crate std;
+ 
+ mod basis;
+ mod butterfly;
+diff --git a/binary-pcs/src/whir/domain.rs b/binary-pcs/src/whir/domain.rs
+--- a/binary-pcs/src/whir/domain.rs
++++ b/binary-pcs/src/whir/domain.rs
+@@ -3,7 +3,7 @@
+ use p3_binary_dft::{AdditiveRsEncoder, LchNtt, PolyBasisNtt, domain_point};
+ use p3_binary_field::{BinaryField32, BinaryField128, Poly64, TowerLevel};
+ use p3_challenger::{FieldChallenger, GrindingChallenger};
+-use p3_commit::{Encoder, RowSink, zero_padded};
++use p3_commit::{Encoder, RowSink, hand_over_rows, zero_padded};
+ use p3_field::{BasedVectorSpace, ExtensionField, Field};
+ use p3_matrix::dense::{RowMajorMatrix, RowMajorMatrixView};
+ use p3_multilinear_util::point::Point;
+@@ -111,14 +111,20 @@
+     RowMajorMatrix::new(EF::reconstitute_from_base(encoded.values), width)
+ }
+ 
+-/// Selector coordinates of one queried codeword position.
++// BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): an optional row sink, which the base encoder feeds as it
++// finishes each row, so a commitment can hash the row while it is still in cache.
+ /// Encode an extension matrix held elsewhere through the base encoder, coordinate by coordinate.
+ ///
+ /// A layout with no base view falls back to a zero-padded copy.
++///
++/// A sink receives every codeword row once, flattened to its basis coefficients.
++///
++/// The base encoder hands it rows as it finishes them; the fallback hands them over once the codeword is done.
+ fn encode_extension_borrowed<F, EF, E>(
+     encoder: &E,
+     message: RowMajorMatrixView<'_, EF>,
+     log_inv_rate: usize,
++    sink: Option<&RowSink<'_, F>>,
+ ) -> RowMajorMatrix<EF>
+ where
+     F: TowerLevel,
+@@ -126,12 +132,20 @@
+     E: Encoder<F>,
+ {
+     let width = message.width;
++    let base_width = width * <EF as BasedVectorSpace<F>>::DIMENSION;
+     let Some(coefficients) = EF::flatten_slice_to_base(message.values) else {
+-        return encode_extension(encoder, zero_padded(message, log_inv_rate), log_inv_rate);
++        let encoded = encode_extension(encoder, zero_padded(message, log_inv_rate), log_inv_rate);
++        let Some(sink) = sink else {
++            return encoded;
++        };
++        let flat = EF::flatten_to_base(encoded.values);
++        hand_over_rows(&flat, base_width, 0, sink);
++        return RowMajorMatrix::new(EF::reconstitute_from_base(flat), width);
+     };
+-    let encoded = encoder.encode_batch_borrowed(
+-        RowMajorMatrixView::new(coefficients, width * <EF as BasedVectorSpace<F>>::DIMENSION),
+-        log_inv_rate,
++    let coefficients = RowMajorMatrixView::new(coefficients, base_width);
++    let encoded = sink.map_or_else(
++        || encoder.encode_batch_borrowed(coefficients, log_inv_rate),
++        |sink| encoder.encode_batch_borrowed_with(coefficients, log_inv_rate, sink),
+     );
+     RowMajorMatrix::new(EF::reconstitute_from_base(encoded.values), width)
+ }
+@@ -244,7 +258,18 @@
+         message: RowMajorMatrixView<'_, EF>,
+         log_inv_rate: usize,
+     ) -> RowMajorMatrix<EF> {
+-        encode_extension_borrowed::<Poly64, EF, _>(&self.encoder, message, log_inv_rate)
++        encode_extension_borrowed::<Poly64, EF, _>(&self.encoder, message, log_inv_rate, None)
++    }
++
++    // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): the base encoder's sink path, which hands each row
++    // over at the end of the transform's last pass over it.
++    fn encode_extension_batch_borrowed_with(
++        &self,
++        message: RowMajorMatrixView<'_, EF>,
++        log_inv_rate: usize,
++        sink: &RowSink<'_, Poly64>,
++    ) -> RowMajorMatrix<EF> {
++        encode_extension_borrowed::<Poly64, EF, _>(&self.encoder, message, log_inv_rate, Some(sink))
+     }
+ 
+     fn query_point(
+@@ -400,16 +425,20 @@
+ 
+ #[cfg(test)]
+ mod tests {
++    use alloc::format;
+     use alloc::vec::Vec;
+ 
+     use p3_binary_dft::NaiveAdditiveNtt;
+     use p3_binary_field::Poly192;
+-    use p3_commit::Encoder;
++    use p3_commit::{Encoder, ExtensionMmcs, Mmcs};
+     use p3_field::PrimeCharacteristicRing;
++    use p3_keccak::Keccak256Hash;
+     use p3_matrix::Matrix;
+     use p3_matrix::dense::RowMajorMatrix;
++    use p3_merkle_tree::MerkleTreeMmcs;
+     use p3_multilinear_util::poly::Poly;
+     use p3_sumcheck::constraints::statement::SelectStatement;
++    use p3_symmetric::{CompressionFunctionFromHasher, SerializingHasher};
+     use p3_whir::{WhirDomain, WhirQueryPoint};
+ 
+     use super::{BinaryField32, BinaryField128, BinaryWhirDomain, Poly64};
+@@ -455,6 +484,80 @@
+         assert_eq!(borrowed, reference);
+     }
+ 
++    // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): a WHIR round's codeword hashed into its tree as the
++    // encoder finishes each row.
++    #[test]
++    fn a_round_codeword_streamed_into_its_tree_commits_as_the_whole_codeword() {
++        type ByteMmcs = MerkleTreeMmcs<
++            Poly64,
++            u8,
++            SerializingHasher<Keccak256Hash>,
++            CompressionFunctionFromHasher<Keccak256Hash, 2, 32>,
++            2,
++            32,
++        >;
++        let mmcs = ExtensionMmcs::<Poly64, Poly192, _>::new(ByteMmcs::new(
++            SerializingHasher::new(Keccak256Hash),
++            CompressionFunctionFromHasher::new(Keccak256Hash),
++            0,
++        ));
++        let domain: BinaryWhirDomain<Poly64> = BinaryWhirDomain::default();
++        // Cosets that one cache tile holds, and messages the tiled schedule walks (2^10 rows of 192 bytes and up).
++        for (log_message, width, log_inv_rate) in [
++            (0, 1, 1),
++            (2, 1, 3),
++            (3, 2, 2),
++            (5, 16, 4),
++            (9, 3, 3),
++            (10, 8, 3),
++            (12, 16, 2),
++        ] {
++            let message: Vec<Poly192> = (0..width << log_message)
++                .map(|index| {
++                    Poly192::new([
++                        Poly64::new(7 * index as u64 + 1),
++                        Poly64::new((11 * index as u64) ^ 0x5a5a),
++                        Poly64::new(13 * index as u64 + 3),
++                    ])
++                })
++                .collect();
++            let message = RowMajorMatrix::new(message, width);
++            let codeword = WhirDomain::<Poly64, Poly192>::encode_extension_batch_borrowed(
++                &domain,
++                message.as_view(),
++                log_inv_rate,
++            );
++            let (streamed, data) =
++                mmcs.commit_matrix_streamed_flat(codeword.dimensions(), |sink| {
++                    WhirDomain::<Poly64, Poly192>::encode_extension_batch_borrowed_with(
++                        &domain,
++                        message.as_view(),
++                        log_inv_rate,
++                        sink,
++                    )
++                });
++            let (committed, committed_data) = mmcs.commit_matrix(codeword.clone());
++            let shape =
++                format!("log_message={log_message} width={width} log_inv_rate={log_inv_rate}");
++            assert_eq!(streamed, committed, "{shape}");
++            // The tree keeps the codeword itself, which the round's queries open.
++            assert_eq!(
++                mmcs.get_matrices(&data)[0].values,
++                codeword.values,
++                "{shape}"
++            );
++            let height = codeword.height();
++            for index in [0, height / 2, height - 1] {
++                let (streamed, committed) = (
++                    mmcs.open_batch(index, &data),
++                    mmcs.open_batch(index, &committed_data),
++                );
++                assert_eq!(streamed.opened_values, committed.opened_values, "{shape}");
++                assert_eq!(streamed.opening_proof, committed.opening_proof, "{shape}");
++            }
++        }
++    }
++
+     #[test]
+     fn base_encoding_matches_the_reference_transform() {
+         let message = RowMajorMatrix::new((0..16).map(|index| Poly64::new(index + 1)).collect(), 2);
+diff --git a/commit/src/adapters/extension_mmcs.rs b/commit/src/adapters/extension_mmcs.rs
+--- a/commit/src/adapters/extension_mmcs.rs
++++ b/commit/src/adapters/extension_mmcs.rs
+@@ -6,7 +6,7 @@
+ use p3_matrix::extension::FlatMatrixView;
+ use p3_matrix::{Dimensions, Matrix};
+ 
+-use crate::{BatchOpening, BatchOpeningRef, HidingMmcs, Mmcs, MmcsProofGeometry};
++use crate::{BatchOpening, BatchOpeningRef, HidingMmcs, Mmcs, MmcsProofGeometry, RowSink};
+ 
+ /// Errors encountered while verifying an extension-field MMCS opening.
+ #[derive(Debug, thiserror::Error)]
+@@ -108,6 +108,47 @@
+         }
+         Ok(())
+     }
++
++    // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): an extension matrix committed as it is produced, its
++    // rows hashed as the producer finishes them instead of in a second pass over the whole matrix.
++    /// Commit to one extension-field matrix of `dimensions` a closure produces, handing the inner scheme its rows as
++    /// they finish.
++    ///
++    /// The closure hands each finished row over as the base-field row this scheme commits: the row's
++    /// `dimensions.width * EF::DIMENSION` basis coefficients, element after element, as [`FlatMatrixView`] reads it.
++    ///
++    /// It calls the sink as [`Mmcs::commit_matrix_streamed`] describes: whole rows, each once, from any worker.
++    ///
++    /// The commitment and the prover data are those of [`Mmcs::commit_matrix`] on the matrix the closure returns.
++    ///
++    /// # Panics
++    ///
++    /// Panics if the width in base-field coordinates overflows `usize`, and wherever the inner scheme's streamed
++    /// commit panics.
++    #[allow(clippy::type_complexity)]
++    pub fn commit_matrix_streamed_flat<M, Fill>(
++        &self,
++        dimensions: Dimensions,
++        fill: Fill,
++    ) -> (
++        InnerMmcs::Commitment,
++        InnerMmcs::ProverData<FlatMatrixView<F, EF, M>>,
++    )
++    where
++        M: Matrix<EF>,
++        Fill: FnOnce(&RowSink<'_, F>) -> M,
++    {
++        let width = dimensions
++            .width
++            .checked_mul(EF::DIMENSION)
++            .expect("extension width overflows in base-field coordinates");
++        let base = Dimensions {
++            width,
++            height: dimensions.height,
++        };
++        self.inner
++            .commit_matrix_streamed(base, |sink| FlatMatrixView::new(fill(sink)))
++    }
+ }
+ 
+ impl<F, EF, InnerMmcs> Mmcs<EF> for ExtensionMmcs<F, EF, InnerMmcs>
+diff --git a/commit/src/mmcs.rs b/commit/src/mmcs.rs
+--- a/commit/src/mmcs.rs
++++ b/commit/src/mmcs.rs
+@@ -114,13 +114,16 @@
+     /// A scheme may hash the rows there, while the producer still holds them in cache.
+     ///
+     /// The default ignores them and commits the matrix once it is whole.
+-    fn commit_matrix_streamed<Fill>(
++    // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): the closure may produce any matrix type, so a scheme
++    // that commits a view of a matrix, such as an extension matrix's flattened rows, can stream it too.
++    fn commit_matrix_streamed<M, Fill>(
+         &self,
+         dimensions: Dimensions,
+         fill: Fill,
+-    ) -> (Self::Commitment, Self::ProverData<RowMajorMatrix<T>>)
++    ) -> (Self::Commitment, Self::ProverData<M>)
+     where
+-        Fill: FnOnce(&RowSink<'_, T>) -> RowMajorMatrix<T>,
++        M: Matrix<T>,
++        Fill: FnOnce(&RowSink<'_, T>) -> M,
+     {
+         let _ = dimensions;
+         self.commit_matrix(fill(&|_, _| {}))
+@@ -296,6 +299,20 @@
+         (**self).commit(inputs)
+     }
+ 
++    // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): a borrowed scheme commits a produced matrix as the
++    // scheme it borrows does, streamed where that one streams, not through the default.
++    fn commit_matrix_streamed<Mat, Fill>(
++        &self,
++        dimensions: Dimensions,
++        fill: Fill,
++    ) -> (Self::Commitment, Self::ProverData<Mat>)
++    where
++        Mat: Matrix<T>,
++        Fill: FnOnce(&RowSink<'_, T>) -> Mat,
++    {
++        (**self).commit_matrix_streamed(dimensions, fill)
++    }
++
+     fn open_batch<Mat: Matrix<T>>(
+         &self,
+         index: usize,
 diff --git a/merkle-tree/src/merkle_tree.rs b/merkle-tree/src/merkle_tree.rs
 --- a/merkle-tree/src/merkle_tree.rs
 +++ b/merkle-tree/src/merkle_tree.rs
-@@ -64,6 +64,22 @@
- 
-     /// Zero-sized marker that binds the generic `F` but occupies no space.
+@@ -66,6 +66,22 @@
      _phantom: PhantomData<F>,
-+}
-+
+ }
+ 
 +// BINARY-JOLT FORK (prover-only; `local-prover.diff`): the WHIR prover releases the committed codeword (the leaves)
 +// between its commitment and its opening and puts back a bit-identical re-encoding. No transcript, proof or verifier
 +// change.
@@ -21,9 +1339,281 @@ diff --git a/merkle-tree/src/merkle_tree.rs b/merkle-tree/src/merkle_tree.rs
 +    pub fn put_leaves(&mut self, leaves: Vec<M>) {
 +        self.leaves = leaves;
 +    }
- }
- 
++}
++
  impl<F: Clone + Send + Sync, W: Clone, M: Matrix<F>, const N: usize, const DIGEST_ELEMS: usize>
+     MerkleTree<F, W, M, N, DIGEST_ELEMS>
+ {
+diff --git a/merkle-tree/src/mmcs/batch.rs b/merkle-tree/src/mmcs/batch.rs
+--- a/merkle-tree/src/mmcs/batch.rs
++++ b/merkle-tree/src/mmcs/batch.rs
+@@ -7,7 +7,6 @@
+ use itertools::Itertools;
+ use p3_commit::{BatchOpening, BatchOpeningRef, Mmcs, MmcsProofGeometry, RowSink};
+ use p3_field::PackedValue;
+-use p3_matrix::dense::RowMajorMatrix;
+ use p3_matrix::{Dimensions, Matrix};
+ use p3_symmetric::{CryptographicHasher, PseudoCompressionFunction};
+ use p3_util::{DisjointMutPtr, log2_ceil_usize};
+@@ -114,13 +113,16 @@
+     }
+ 
+     /// Hash every row as the producer hands it over, then build the tree above those digests.
+-    fn commit_matrix_streamed<Fill>(
++    // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): over any matrix type the producer returns, such as
++    // the flattened view of an extension matrix.
++    fn commit_matrix_streamed<M, Fill>(
+         &self,
+         dimensions: Dimensions,
+         fill: Fill,
+-    ) -> (Self::Commitment, Self::ProverData<RowMajorMatrix<P::Value>>)
++    ) -> (Self::Commitment, Self::ProverData<M>)
+     where
+-        Fill: FnOnce(&RowSink<'_, P::Value>) -> RowMajorMatrix<P::Value>,
++        M: Matrix<P::Value>,
++        Fill: FnOnce(&RowSink<'_, P::Value>) -> M,
+     {
+         let Dimensions { width, height } = dimensions;
+         assert!(height > 0, "all matrices have height 0");
+@@ -448,13 +450,16 @@
+ 
+     use alloc::vec;
+     use alloc::vec::Vec;
++    use core::fmt::Debug;
+     use std::panic::AssertUnwindSafe;
+ 
+     use itertools::Itertools;
+     use p3_baby_bear::{BabyBear, Poseidon2BabyBear};
+-    use p3_commit::{BatchOpeningRef, Mmcs};
+-    use p3_field::{Field, PrimeCharacteristicRing};
++    use p3_commit::{BatchOpeningRef, ExtensionMmcs, Mmcs};
++    use p3_field::extension::BinomialExtensionField;
++    use p3_field::{ExtensionField, Field, PrimeCharacteristicRing};
+     use p3_matrix::dense::RowMajorMatrix;
++    use p3_matrix::extension::FlatMatrixView;
+     use p3_matrix::{Dimensions, Matrix};
+     use p3_symmetric::{
+         CryptographicHasher, PaddingFreeSponge, PseudoCompressionFunction, TruncatedPermutation,
+@@ -463,7 +468,7 @@
+     use rand::SeedableRng;
+     use rand::rngs::SmallRng;
+ 
+-    use crate::{MerkleCap, MerkleTreeError, MerkleTreeMmcs};
++    use crate::{MerkleCap, MerkleTreeError, MerkleTreeMmcs, PrunedMerklePaths};
+ 
+     type F = BabyBear;
+     type Packing = <F as Field>::Packing;
+@@ -539,6 +544,195 @@
+         }
+     }
+ 
++    // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): the extension scheme's streamed commitment against
++    // its whole-matrix one.
++    /// Commit an extension matrix through the streamed path, handing its flattened rows over in shuffled blocks.
++    #[allow(clippy::type_complexity)]
++    fn commit_flat_streamed<EF, Inner>(
++        mmcs: &ExtensionMmcs<F, EF, Inner>,
++        matrix: &RowMajorMatrix<EF>,
++        block: usize,
++    ) -> (
++        Inner::Commitment,
++        Inner::ProverData<FlatMatrixView<F, EF, RowMajorMatrix<EF>>>,
++    )
++    where
++        EF: ExtensionField<F>,
++        Inner: Mmcs<F>,
++    {
++        let flat = EF::flatten_to_base(matrix.values.clone());
++        let base_width = matrix.width * EF::DIMENSION;
++        mmcs.commit_matrix_streamed_flat(matrix.dimensions(), |sink| {
++            let mut blocks: Vec<_> = flat.chunks(block * base_width).enumerate().collect();
++            blocks.reverse();
++            for (index, rows) in blocks {
++                sink(index * block, rows);
++            }
++            matrix.clone()
++        })
++    }
++
++    #[test]
++    fn a_streamed_extension_commitment_is_the_committed_one() {
++        type EF = BinomialExtensionField<F, 4>;
++        type ByteMmcs = MerkleTreeMmcs<
++            F,
++            u8,
++            p3_symmetric::SerializingHasher<p3_keccak::Keccak256Hash>,
++            p3_symmetric::CompressionFunctionFromHasher<p3_keccak::Keccak256Hash, 2, 32>,
++            2,
++            32,
++        >;
++        let perm = Perm::new_from_rng_128(&mut SmallRng::seed_from_u64(11));
++        let packed = ExtensionMmcs::<F, EF, _>::new(MyMmcs::new(
++            MyHash::new(perm.clone()),
++            MyCompress::new(perm),
++            1,
++        ));
++        // A byte hasher that batches several rows per call, as a WHIR round's tree does.
++        let bytes = ExtensionMmcs::<F, EF, _>::new(ByteMmcs::new(
++            p3_symmetric::SerializingHasher::new(p3_keccak::Keccak256Hash),
++            p3_symmetric::CompressionFunctionFromHasher::new(p3_keccak::Keccak256Hash),
++            0,
++        ));
++        let mut rng = SmallRng::seed_from_u64(12);
++        // Odd and even heights; widths in extension elements, each four base elements wide.
++        for (height, width, block) in [
++            (1, 1, 1),
++            (2, 3, 1),
++            (7, 2, 3),
++            (8, 5, 8),
++            (33, 4, 4),
++            (100, 3, 7),
++            (128, 16, 32),
++        ] {
++            let matrix = RowMajorMatrix::<EF>::rand(&mut rng, height, width);
++            let (commitment, data) = packed.commit_matrix(matrix.clone());
++            let (streamed, streamed_data) = commit_flat_streamed(&packed, &matrix, block);
++            assert_eq!(streamed, commitment, "height={height} width={width}");
++            let (byte_commitment, byte_data) = bytes.commit_matrix(matrix.clone());
++            let (byte_streamed, byte_streamed_data) = commit_flat_streamed(&bytes, &matrix, block);
++            assert_eq!(
++                byte_streamed, byte_commitment,
++                "bytes height={height} width={width}"
++            );
++            for index in [0, height / 2, height - 1] {
++                let (streamed, committed) = (
++                    packed.open_batch(index, &streamed_data),
++                    packed.open_batch(index, &data),
++                );
++                assert_eq!(streamed.opened_values, committed.opened_values);
++                assert_eq!(streamed.opening_proof, committed.opening_proof);
++                let (streamed, committed) = (
++                    bytes.open_batch(index, &byte_streamed_data),
++                    bytes.open_batch(index, &byte_data),
++                );
++                assert_eq!(streamed.opened_values, committed.opened_values);
++                assert_eq!(streamed.opening_proof, committed.opening_proof);
++            }
++        }
++    }
++
++    // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): the pruned multi-row opening on an extension scheme's
++    // streamed prover data against the one on its whole-matrix prover data, and a borrowed scheme's streamed commit.
++    /// Opens several sets of rows at once, through the pruned multi-row opening, on the streamed prover data and on
++    /// `commit_matrix`'s, and checks that the opened rows and the shared proof's sibling digests agree.
++    fn check_streamed_multi_openings<EF, Inner, D, const DIGEST_ELEMS: usize>(
++        mmcs: &ExtensionMmcs<F, EF, Inner>,
++        matrix: &RowMajorMatrix<EF>,
++        block: usize,
++        label: &str,
++    ) where
++        EF: ExtensionField<F>,
++        Inner: Mmcs<F, MultiProof = PrunedMerklePaths<D, DIGEST_ELEMS>>,
++        D: PartialEq + Debug,
++    {
++        let (_, data) = mmcs.commit_matrix(matrix.clone());
++        let (_, streamed_data) = commit_flat_streamed(mmcs, matrix, block);
++        let height = matrix.height();
++        let mut spread = vec![0, 1, height / 3, height / 2, height - 1];
++        spread.sort_unstable();
++        spread.dedup();
++        spread.retain(|&index| index < height);
++        // Fixture state: the last row alone, a spread of rows whose neighbours share parents, and every row.
++        for indices in [vec![height - 1], spread, (0..height).collect()] {
++            let (streamed, streamed_proof) =
++                mmcs.open_multi_batch::<RowMajorMatrix<EF>>(&indices, &streamed_data);
++            let (committed, committed_proof) =
++                mmcs.open_multi_batch::<RowMajorMatrix<EF>>(&indices, &data);
++            assert_eq!(streamed, committed, "{label} indices={indices:?}");
++            assert_eq!(
++                streamed_proof.sibling_hashes, committed_proof.sibling_hashes,
++                "{label} indices={indices:?}"
++            );
++        }
++    }
++
++    #[test]
++    fn a_streamed_extension_commitment_opens_many_rows_as_the_committed_one() {
++        // Invariant: a WHIR round's queries open many rows at once through one pruned proof. On the streamed prover
++        // data that opening is the one on `commit_matrix`'s, its rows and its sibling digests alike.
++        type EF = BinomialExtensionField<F, 4>;
++        type ByteMmcs = MerkleTreeMmcs<
++            F,
++            u8,
++            p3_symmetric::SerializingHasher<p3_keccak::Keccak256Hash>,
++            p3_symmetric::CompressionFunctionFromHasher<p3_keccak::Keccak256Hash, 2, 32>,
++            2,
++            32,
++        >;
++        let perm = Perm::new_from_rng_128(&mut SmallRng::seed_from_u64(13));
++        let packed = ExtensionMmcs::<F, EF, _>::new(MyMmcs::new(
++            MyHash::new(perm.clone()),
++            MyCompress::new(perm),
++            1,
++        ));
++        // A byte hasher that batches several rows per call, as a WHIR round's tree does.
++        let bytes = ExtensionMmcs::<F, EF, _>::new(ByteMmcs::new(
++            p3_symmetric::SerializingHasher::new(p3_keccak::Keccak256Hash),
++            p3_symmetric::CompressionFunctionFromHasher::new(p3_keccak::Keccak256Hash),
++            0,
++        ));
++        let mut rng = SmallRng::seed_from_u64(14);
++        for (height, width, block) in [
++            (1, 1, 1),
++            (2, 3, 1),
++            (7, 2, 3),
++            (8, 5, 8),
++            (33, 4, 4),
++            (100, 3, 7),
++            (128, 16, 32),
++        ] {
++            let matrix = RowMajorMatrix::<EF>::rand(&mut rng, height, width);
++            let label = alloc::format!("height={height} width={width}");
++            check_streamed_multi_openings(&packed, &matrix, block, &label);
++            check_streamed_multi_openings(&bytes, &matrix, block, &alloc::format!("bytes {label}"));
++        }
++    }
++
++    #[test]
++    #[should_panic(expected = "a row never handed over")]
++    fn a_borrowed_scheme_commits_a_produced_matrix_streamed() {
++        // Invariant: an extension scheme over a borrowed inner scheme streams as over an owned one. The borrowed
++        // scheme forwards the streamed commit, where the trait's default would ignore the rows handed over and commit
++        // the matrix once it is whole.
++        //
++        // Fixture state: handing the matrix's rows over gives the owned scheme's commitment; then a producer that
++        // hands over no row is refused, which only the streamed commit checks.
++        type EF = BinomialExtensionField<F, 4>;
++        let perm = Perm::new_from_rng_128(&mut SmallRng::seed_from_u64(15));
++        let mmcs = MyMmcs::new(MyHash::new(perm.clone()), MyCompress::new(perm), 1);
++        let matrix = RowMajorMatrix::<EF>::rand(&mut SmallRng::seed_from_u64(16), 8, 3);
++        let borrowed = ExtensionMmcs::<F, EF, _>::new(&mmcs);
++        assert_eq!(
++            commit_flat_streamed(&borrowed, &matrix, 3).0,
++            ExtensionMmcs::<F, EF, _>::new(mmcs.clone())
++                .commit_matrix(matrix.clone())
++                .0
++        );
++        let _ = borrowed.commit_matrix_streamed_flat(matrix.dimensions(), |_| matrix.clone());
++    }
++
+     /// Commit a random matrix whose producer hands over the given `(first_row, rows)` ranges.
+     fn hand_over(ranges: &[(usize, usize)]) {
+         let perm = Perm::new_from_rng_128(&mut SmallRng::seed_from_u64(9));
+diff --git a/sumcheck/src/jagged/ingest.rs b/sumcheck/src/jagged/ingest.rs
+--- a/sumcheck/src/jagged/ingest.rs
++++ b/sumcheck/src/jagged/ingest.rs
+@@ -525,8 +525,10 @@
+         ];
+ 
+         assert_eq!(ColumnSource::Dense(&dense).pass(), ConversionPass::Copied);
++        // BINARY-JOLT FORK (test-only; `local-prover.diff`): the type argument goes on the variant, as rustc 1.95
++        // requires in a struct expression of an enum with a lifetime parameter (E0107, E0109); the same value.
+         assert_eq!(
+-            ColumnSource::<F>::Bits {
++            ColumnSource::Bits::<F> {
+                 words: &bits,
+                 height: 1
+             }
 diff --git a/sumcheck/src/ring_switch/bits/claims.rs b/sumcheck/src/ring_switch/bits/claims.rs
 --- a/sumcheck/src/ring_switch/bits/claims.rs
 +++ b/sumcheck/src/ring_switch/bits/claims.rs
@@ -875,5 +2465,205 @@ new file mode 100644
 +        assert!(!serves::<Poly64, Poly192>(0, 8), "no bank");
 +        assert!(!serves::<BinaryField16, BinaryField128>(64, 8), "16-bit words");
 +        assert!(!serves::<BinaryField64, BinaryField64>(64, 8), "a 64-bit first leg");
++    }
++}
+diff --git a/whir/src/domain.rs b/whir/src/domain.rs
+--- a/whir/src/domain.rs
++++ b/whir/src/domain.rs
+@@ -1,6 +1,6 @@
+ //! Evaluation-domain operations used by the non-hiding WHIR prover.
+ 
+-use p3_commit::{Encoder, zero_padded};
++use p3_commit::{Encoder, RowSink, hand_over_rows, zero_padded};
+ use p3_dft::TwoAdicSubgroupDft;
+ use p3_field::{ExtensionField, Field, PackedValue, TwoAdicField};
+ use p3_matrix::Matrix;
+@@ -71,6 +71,28 @@
+         self.encode_extension_batch_padded(zero_padded(message, log_inv_rate), log_inv_rate)
+     }
+ 
++    // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): the borrowed encoding with a row sink, so a round's
++    // commitment can hash each codeword row as the encoder finishes it.
++    /// As [`Self::encode_extension_batch_borrowed`], handing every finished codeword row to `sink` once.
++    ///
++    /// A row goes over flattened: its `message.width * EF::DIMENSION` basis coefficients, element after element.
++    ///
++    /// A domain may hand rows over while it still holds them in cache.
++    ///
++    /// The default hands them over once the whole codeword is done.
++    fn encode_extension_batch_borrowed_with(
++        &self,
++        message: RowMajorMatrixView<'_, EF>,
++        log_inv_rate: usize,
++        sink: &RowSink<'_, F>,
++    ) -> RowMajorMatrix<EF> {
++        let codeword = self.encode_extension_batch_borrowed(message, log_inv_rate);
++        let width = codeword.width;
++        let flat = EF::flatten_to_base(codeword.values);
++        hand_over_rows(&flat, width * EF::DIMENSION, 0, sink);
++        RowMajorMatrix::new(EF::reconstitute_from_base(flat), width)
++    }
++
+     /// Returns selector coordinates for a queried codeword position.
+     fn query_point(
+         &self,
+diff --git a/whir/src/pcs/committer/writer.rs b/whir/src/pcs/committer/writer.rs
+--- a/whir/src/pcs/committer/writer.rs
++++ b/whir/src/pcs/committer/writer.rs
+@@ -2,9 +2,9 @@
+ 
+ use p3_commit::{ExtensionMmcs, Mmcs};
+ use p3_field::{ExtensionField, Field, PackedFieldExtension, PackedValue};
+-use p3_matrix::Matrix;
+ use p3_matrix::dense::{DenseMatrix, RowMajorMatrix, RowMajorMatrixView, RowMajorMatrixViewMut};
+ use p3_matrix::extension::FlatMatrixView;
++use p3_matrix::{Dimensions, Matrix};
+ use p3_maybe_rayon::prelude::*;
+ use p3_multilinear_util::poly::{PolyMaybePacked, PolyMaybePackedView};
+ use p3_sumcheck::strategy::VariableOrder;
+@@ -96,11 +96,10 @@
+         }
+         VariableOrder::Suffix => {
+             // The folding blocks are already rows, so the message is the live evaluations.
+-            let unpacked;
+-            let message = match poly {
+-                PolyMaybePacked::Scalar(scalar) => scalar.into_slice(),
++            let (scalar, unpacked) = match poly {
++                PolyMaybePacked::Scalar(scalar) => (scalar.into_slice(), None),
+                 PolyMaybePacked::Packed(packed) => {
+-                    unpacked = info_span!("unpack").in_scope(|| {
++                    let unpacked = info_span!("unpack").in_scope(|| {
+                         // Each worker unpacks its own run of packed elements.
+                         let lanes = F::Packing::WIDTH;
+                         let chunk = min_task_len(packed.num_evals(), size_of::<EF>() * lanes);
+@@ -118,17 +117,123 @@
+                             });
+                         values
+                     });
+-                    &unpacked
++                    (&[][..], Some(unpacked))
+                 }
+             };
+-            info_span!("dft", height, width).in_scope(|| {
+-                dft.encode_extension_batch_borrowed(
+-                    RowMajorMatrixView::new(message, width),
+-                    log_inv_rate,
+-                )
+-            })
++            // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): where the domain streams its rows, the tree
++            // hashes each codeword row as the encoder finishes it, so the codeword is not read again to commit it (a
++            // domain on the trait's default hands the rows over once the codeword is done). The same rows in the same
++            // order give the same tree. An unpacked message belongs to the encode, which frees it as soon as it returns:
++            // only the leaf digests, which take the rows during the encode, are held beside it, not the layers above.
++            let dimensions = Dimensions { width, height };
++            return info_span!("dft and commit_matrix", height, width).in_scope(|| {
++                extension_mmcs.commit_matrix_streamed_flat(dimensions, move |sink| {
++                    let codeword = dft.encode_extension_batch_borrowed_with(
++                        RowMajorMatrixView::new(unpacked.as_deref().unwrap_or(scalar), width),
++                        log_inv_rate,
++                        sink,
++                    );
++                    drop(unpacked);
++                    codeword
++                })
++            });
+         }
+     };
+ 
+     info_span!("commit_matrix").in_scope(|| extension_mmcs.commit_matrix(encoded))
+ }
++
++// BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): a suffix round, committed as its codeword is encoded,
++// against the commitment to its whole codeword.
++#[cfg(test)]
++mod tests {
++    use p3_baby_bear::{BabyBear, Poseidon2BabyBear};
++    use p3_commit::{ExtensionMmcs, Mmcs};
++    use p3_dft::Radix2DFTSmallBatch;
++    use p3_field::extension::BinomialExtensionField;
++    use p3_field::{Field, PackedValue};
++    use p3_matrix::Matrix;
++    use p3_matrix::dense::RowMajorMatrixView;
++    use p3_merkle_tree::MerkleTreeMmcs;
++    use p3_multilinear_util::poly::{Poly, PolyMaybePacked};
++    use p3_sumcheck::strategy::VariableOrder;
++    use p3_symmetric::{PaddingFreeSponge, TruncatedPermutation};
++    use p3_util::log2_strict_usize;
++    use rand::SeedableRng;
++    use rand::rngs::SmallRng;
++
++    use super::commit_extension;
++    use crate::domain::WhirDomain;
++
++    type F = BabyBear;
++    type EF = BinomialExtensionField<F, 4>;
++    type Perm = Poseidon2BabyBear<16>;
++    type Packing = <F as Field>::Packing;
++    type Inner = MerkleTreeMmcs<
++        Packing,
++        Packing,
++        PaddingFreeSponge<Perm, 16, 8, 8>,
++        TruncatedPermutation<Perm, 2, 8, 16>,
++        2,
++        8,
++    >;
++
++    #[test]
++    fn a_suffix_round_commits_as_its_whole_codeword() {
++        let perm = Perm::new_from_rng_128(&mut SmallRng::seed_from_u64(1));
++        let mmcs = ExtensionMmcs::<F, EF, _>::new(Inner::new(
++            PaddingFreeSponge::new(perm.clone()),
++            TruncatedPermutation::new(perm),
++            0,
++        ));
++        let dft = Radix2DFTSmallBatch::<F>::default();
++        let mut rng = SmallRng::seed_from_u64(2);
++        let k_pack = log2_strict_usize(Packing::WIDTH);
++        for (extra, folding, log_inv_rate) in
++            [(0, 0, 1), (1, 1, 1), (2, 2, 3), (4, 3, 2), (5, 4, 5)]
++        {
++            let num_variables = k_pack + extra;
++            let folding = folding.min(num_variables);
++            let poly = Poly::<EF>::rand(&mut rng, num_variables);
++            let packed = poly.pack::<F, EF>();
++            let width = 1 << folding;
++            let codeword = WhirDomain::<F, EF>::encode_extension_batch_borrowed(
++                &dft,
++                RowMajorMatrixView::new(poly.as_slice(), width),
++                log_inv_rate,
++            );
++            let (committed, committed_data) = mmcs.commit_matrix(codeword.clone());
++            for view in [
++                PolyMaybePacked::Scalar(poly.as_view()),
++                PolyMaybePacked::Packed(packed.as_view()),
++            ] {
++                let (root, data) = commit_extension(
++                    VariableOrder::Suffix,
++                    &dft,
++                    &mmcs,
++                    view,
++                    folding,
++                    log_inv_rate,
++                );
++                let shape = alloc::format!(
++                    "{num_variables} variables, folding {folding}, rate 2^-{log_inv_rate}"
++                );
++                assert_eq!(root, committed, "{shape}");
++                assert_eq!(
++                    mmcs.get_matrices(&data)[0].values,
++                    codeword.values,
++                    "{shape}"
++                );
++                let height = codeword.height();
++                for index in [0, height / 2, height - 1] {
++                    let (streamed, whole) = (
++                        mmcs.open_batch(index, &data),
++                        mmcs.open_batch(index, &committed_data),
++                    );
++                    assert_eq!(streamed.opened_values, whole.opened_values, "{shape}");
++                    assert_eq!(streamed.opening_proof, whole.opening_proof, "{shape}");
++                }
++            }
++        }
 +    }
 +}

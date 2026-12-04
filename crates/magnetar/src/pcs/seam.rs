@@ -91,8 +91,21 @@ fn claims_in_layout_order(layout: &Layout, mut claims: Vec<BitClaim>) -> Result<
 /// ignored and `f` (Mosaic) decides. With no preparation this is `f()`. The scope waits for the preparations by
 /// running them, so no thread waits outside rayon on a worker of the pool it occupies: with one worker, `f` runs
 /// first and the preparations after it (scoped threads that each waited on an `install` hung there).
-pub fn alongside<T>(preparations: Vec<Preparation<'_>>, f: impl FnOnce() -> T) -> T {
-    alongside_on(crate::runtime::workers::pool(), "pcs::seam::alongside", preparations, f)
+///
+/// Called on the prover's pool inside [`prove_slots`]'s PIOP, outside tests, in a proof whose Mosaic runs on the per-core
+/// pool ([`crate::runtime::workers::on_cores`], a small trace), `f` and the preparations run there instead: the calling
+/// worker waits in rayon's cross-pool `install`, and the scope is the per-core pool's.
+pub fn alongside<T: Send>(preparations: Vec<Preparation<'_>>, f: impl FnOnce() -> T + Send) -> T {
+    use crate::runtime::workers::{self, Step};
+    let site = "pcs::seam::alongside";
+    let on_cores = cfg!(not(test))
+        && workers::pool().current_thread_index().is_some()
+        && workers::trace_log().is_some_and(|n| workers::on_cores(Step::Mosaic, n));
+    if on_cores {
+        workers::install_on_cores(|| alongside_on(workers::cores(), site, preparations, f))
+    } else {
+        alongside_on(workers::pool(), site, preparations, f)
+    }
 }
 
 /// [`alongside`] on `pool`, each preparation recorded under `site` in test builds (tests use one-worker pools).
@@ -183,6 +196,16 @@ pub fn prove_slots<'a, B: Pcs>(
         slots.push(Slot { id: p.slot, commitment: p.commitment, absorbed, data: p.data });
     }
 
+    // The steps' pools ([`crate::runtime::workers::on_cores`]) follow the trace's size, read from the per-proof slots: a
+    // trace of 2^n cycles has 2^(n+1) carriers there (G's n + 8 bits; a wider G reads as a larger trace). From the
+    // prover's pool, outside tests, the commitment runs on its pool, and the PIOP gets the size for Mosaic's
+    // ([`alongside`]); the openings below are moved under the same condition.
+    use crate::runtime::workers::{self, Step};
+    let on_pool = cfg!(not(test)) && workers::pool().current_thread_index().is_some();
+    let words: usize = inputs.iter().map(|i| i.carriers.len()).sum();
+    let trace_log = (words >= 2).then(|| words.ilog2() as usize - 1).filter(|_| on_pool);
+    let commit_on_cores = trace_log.is_some_and(|n| workers::on_cores(Step::Commit, n));
+
     // Item 6 (R2): each per-proof slot committed, then its commitment sent, in layout order.
     let mut t_commit = 0.0;
     for input in inputs {
@@ -190,7 +213,7 @@ pub fn prove_slots<'a, B: Pcs>(
         let t = Instant::now();
         let m = crate::runtime::measure::scope(format!("slot{}.commit", id.0), Some(ch.narg().len()));
         let span = crate::runtime::measure::span("pcs.commit");
-        let (commitment, mut data) = B::commit(key, input)?;
+        let (commitment, mut data) = if commit_on_cores { workers::install_on_cores(|| B::commit(key, input))? } else { B::commit(key, input)? };
         drop(span);
         t_commit += t.elapsed().as_secs_f64();
         let absorbed = B::send_commitment(key, &mut ch, &commitment, &mut data, carriers.as_ref())?;
@@ -203,7 +226,10 @@ pub fn prove_slots<'a, B: Pcs>(
     let t = Instant::now();
     let output = {
         let preparations: Vec<Preparation<'_>> = slots.iter().filter_map(|s| B::prepare_open(key, &s.data)).collect();
-        piop(&mut ch, preparations)?
+        match trace_log {
+            Some(n) => workers::with_trace_log(n, || piop(&mut ch, preparations))?,
+            None => piop(&mut ch, preparations)?,
+        }
     };
     let claims = claims_in_layout_order(&layout, output.claims)?;
     // The PIOP's carriers go to the backends that read them at the opening; the others are freed now.
@@ -243,8 +269,8 @@ pub fn prove_slots<'a, B: Pcs>(
         crate::runtime::measure::openings_done(Some(ch.narg().len()));
         Ok::<_, Error>(())
     };
-    if cfg!(not(test)) && crate::runtime::workers::pool().current_thread_index().is_some() {
-        crate::runtime::workers::install_on_cores(open)?;
+    if on_pool && trace_log.is_none_or(|n| workers::on_cores(Step::Open, n)) {
+        workers::install_on_cores(open)?;
     } else {
         open()?;
     }

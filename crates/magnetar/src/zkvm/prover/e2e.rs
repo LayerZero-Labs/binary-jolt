@@ -46,6 +46,8 @@ use std::borrow::Cow;
 pub fn prove<B: Pcs>(
     key: &B::ProverKey, pub_: &PublicJ, wit: &WitnessJ, g: Vec<u128>, pre: Vec<Precommitment<B>>,
 ) -> Result<(Vec<u8>, Sizes)> {
+    // The reserve's pages faulted in ahead go back on every exit, not only at Mosaic's (`runtime::reserve`).
+    let _reserve_ahead = crate::runtime::reserve::ReleaseAhead;
     crate::runtime::workers::install("prover::e2e::prove", || {
         check_parameters(pub_)?;
         let slots = SlotLayout::for_program::<B>(pub_.key, pub_.params, pub_.statement)?;

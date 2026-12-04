@@ -102,6 +102,7 @@ impl super::inputs::ProverInputs {
             advice_w: AdviceWitness::default(),
             program_w: ProgramWitness::none(),
             slots_w: SlotWitness { words: Vec::new(), program: None, trusted: None },
+            _reserve_ahead: crate::runtime::reserve::ReleaseAhead,
         }
     }
 }

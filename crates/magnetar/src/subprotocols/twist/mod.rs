@@ -15,12 +15,14 @@
 //!
 //! The prover never materializes Val(k, t). The cycle rounds run on a cycle-major sparse matrix
 //! ([`sparse`]): one entry per accessed (cycle, address), adjacent cycle rows merged as each
-//! cycle variable binds, so the entry count never grows. The register Twist builds its first
-//! rounds' row pairs directly from the trace and stores the matrix only from a higher level on
-//! (`register::Rows`); the RAM Twist runs its first cycle round on the trace, keeps cells that
-//! stay zero out of the matrix and runs its address rounds on the nonzero support (`ram`). The
-//! register address rounds run on dense K-length vectors. The Val evaluation runs its first round
-//! on the trace, then on T/2-length tables, binding and computing the next message in one pass.
+//! cycle variable binds, so the entry count never grows. Each Twist builds the rows of its first
+//! cycle rounds directly from the trace and stores the matrix only from a higher level on
+//! (`register::Rows`; `ram::Rows`, from the replayed trace, which leaves out the cells that stay
+//! zero, as the stored levels do). The RAM Twist runs its address rounds on the nonzero support
+//! (`ram`), the register Twist on dense K-length vectors. The Val evaluation runs its first round
+//! on the trace, then on T/2-length tables, binding and computing the next message in one pass;
+//! the RAM Twist's, when few cycles store, runs on the pairs of cycles that hold a store until it
+//! stores a level (`val_rounds_sparse`).
 //! Round messages take q(1) from per-point claims (Gruen) when the input claims are given; the values sent are
 //! the same as computing q(1) from the tables, so with a wrong input claim the proof fails a
 //! later check instead of the first one.
@@ -37,9 +39,9 @@ pub(crate) use dense::{chunk_len, fold_table};
 #[cfg(all(test, feature = "pcs-whir"))]
 pub(crate) use val::prove_val_eval;
 pub use val::lt_eval;
-pub(crate) use val::{halted_tail, prove_val_eval_tail, val_rounds, verify_val_eval, ValEval};
+pub(crate) use val::{halted_tail, prove_val_eval_tail, val_rounds, val_rounds_sparse, verify_val_eval, ValEval, SPARSE_DENSE_LEN};
 pub(crate) use word::WordFold;
-pub(crate) use word::{split_point, word_mle_multi};
+pub(crate) use word::{split_point, word_mle_multi, word_mle_sparse};
 
 use crate::protocol::K;
 

@@ -381,8 +381,14 @@ impl<P: WhirProfile> Pcs for BinaryWhir<P> {
         let packed = PackedWords::<F>::from_word_vec(words).ok_or(PcsError::Witness("packed words".into()))?;
         let pcs = whir_pcs::<transport::NullChallenger>(g)?;
         let span = crate::runtime::measure::span("whir.commit.encode_tree");
+        // The Merkle digest layers and, from 64 MiB, the codeword (binary-dft's `codeword`, a `zero_vec` taken on this
+        // thread before the encode's parallel work) are zeroed takes that the encode, its sink and the tree write in
+        // full. This scope keeps all their pre-faulted pages (outside it, a zeroed take keeps only its first half's), so
+        // it spans the whole commit.
+        let written = crate::runtime::reserve::written_in_full();
         let (root, data) = p3_binary_pcs::BooleanMultilinearPcs::commit_packed(&pcs, packed, &mut transport::NullChallenger)
             .map_err(|e| PcsError::Backend(format!("WHIR commit: {e:?}").into()))?;
+        drop(written);
         drop(span);
         let [root] = root.roots() else {
             return Err(PcsError::Backend("the WHIR commitment is not one root".into()));

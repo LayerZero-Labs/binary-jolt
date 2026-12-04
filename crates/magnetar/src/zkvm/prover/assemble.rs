@@ -190,6 +190,9 @@ fn parts_of<B: Pcs>(
         None => f,
         Some(l) => RunFacts { l, l_g: if l == mtable::NO_TABLE { mtable::NO_TABLE } else { f.l_g.max(mtable::L_G_MIN) }, ..f },
     };
+    // The reserve's pages faulted in ahead go back on every exit before the proof's (`runtime::reserve`); the parts
+    // hold this guard on.
+    let reserve_ahead = crate::runtime::reserve::ReleaseAhead;
     let backend = Backend::of(B::ID);
     let layout = &record.layout;
     let text = (record.image.text_start, record.image.text_end);
@@ -245,6 +248,9 @@ fn parts_of<B: Pcs>(
     let circuits = CircuitsJ::new(facts.n, facts.l_ram, table.w_pc(), table.ops, facts.l != mtable::NO_TABLE).map_err(s("circuits"))?;
     let ram = RamPublic::new(layout, text, facts.l_ram, &statement).map_err(s("RAM public"))?;
     let entry = entry_ram(&record.image.loaded, layout, &fixture.input, &fixture.trusted_advice, &fixture.untrusted_advice, facts.l_ram);
+    // The witness's pool now that the trace's size is known (`crate::runtime::workers::on_cores`; outside tests, whose
+    // hooks are thread-locals of the calling thread): the replay, the M tables and G's packing.
+    let on_cores = cfg!(not(test)) && crate::runtime::workers::on_cores(crate::runtime::workers::Step::Witness, facts.n);
     // The CPU, M and RAM witnesses are built in one pass (the replay from the checkpoints), so they share one scope.
     let m = crate::runtime::measure::scope("parts.witness", None);
     let RunWitness {
@@ -264,12 +270,13 @@ fn parts_of<B: Pcs>(
             &entry,
         )?,
         (None, Some(replay)) => {
-            let built = replayed_witness(&circuits, &table, &facts, &replay, &entry, ITEM_BYTES);
+            let built = witness_step(on_cores, || replayed_witness(&circuits, &table, &facts, &replay, &entry, ITEM_BYTES));
             // The checkpoints borrow the recorded trace. The trace (GBs at large n) is freed off the path, before the
             // M table's memory is taken.
             drop(replay);
             super::trace::drop_off_path(trace);
-            built?.finish(&circuits, facts.l, facts.lp, facts.l_g)?
+            let built = built?;
+            witness_step(on_cores, || built.finish(&circuits, facts.l, facts.lp, facts.l_g))?
         }
         (None, None) => unreachable!("a run or its checkpoints"),
     };
@@ -310,6 +317,7 @@ fn parts_of<B: Pcs>(
             Some(c) => ProgramWitness { slot: Some(c.slot.clone()) },
         },
         slots_w: SlotWitness { words: Vec::new(), program: None, trusted: None },
+        _reserve_ahead: reserve_ahead,
     };
     // G packed in GLayout::new's order (`SlotWitness::for_program`, P.T from the pair witness); no U without untrusted
     // advice.
@@ -320,12 +328,23 @@ fn parts_of<B: Pcs>(
         None => None,
     };
     let m = crate::runtime::measure::scope("parts.g_pack", None);
-    let mut slots_w = SlotWitness::for_program(&parts.slots.g, &parts.circuits, &parts.cpu, &parts.witness().m, u.as_deref());
+    let mut slots_w = witness_step(on_cores, || {
+        SlotWitness::for_program(&parts.slots.g, &parts.circuits, &parts.cpu, &parts.witness().m, u.as_deref())
+    });
     // The program slot's carriers as committed (J10.4: Prog, zero above its 2^n_P bits, at 2^c_P carriers).
     slots_w.program = committed.map(|c| c.slot.committed_carriers(c.log_carriers));
     parts.slots_w = slots_w;
     m.end(None);
     Ok((parts, facts, run))
+}
+
+/// Runs `f` on the per-core pool when `on_cores` (a step of the witness of a small trace), else on this thread.
+fn witness_step<R: Send>(on_cores: bool, f: impl FnOnce() -> R + Send) -> R {
+    if on_cores {
+        crate::runtime::workers::install_on_cores(f)
+    } else {
+        f()
+    }
 }
 
 /// The witness parts that read the run's cycles: the CPU witness (planes and trace columns), the single M table's
@@ -602,8 +621,11 @@ fn replayed_witness<T: FetchTable + ?Sized + Sync, R: super::exec::Regions>(
     });
 
     let items_scope = crate::runtime::measure::scope("parts.w.items", None);
+    // The items write every cycle up to 2^n, those past the halt with the stall: the planes and columns in full.
+    let written = crate::runtime::reserve::written_in_full();
     let mut planes = vec![0u64; z_cols * words];
     let mut columns = Columns::zeroed(t_len);
+    drop(written);
     // τ (with room for its padding) and the M cycles, written once each by the items.
     let mut tau: Vec<u32> = Vec::with_capacity(if facts.l == mtable::NO_TABLE {
         count

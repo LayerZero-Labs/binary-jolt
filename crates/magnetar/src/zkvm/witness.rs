@@ -35,9 +35,10 @@ thread_local! {
     pub static DENSE_PASSES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// Run `f` with the test switch [`DENSE_PASSES`] set to `dense` on this thread (a thread the prover
-/// spawns, such as the M Router's companion, takes its caller's [`dense_passes`]); without tests
-/// the switch is the process-wide `MAGNETAR_DENSE_PASSES` and this only runs `f`.
+/// Run `f` with the test switch [`DENSE_PASSES`] set to `dense` on this thread (work the prover
+/// hands to another thread or pool, such as the M Router's companion rounds on the companion pool,
+/// takes its caller's [`dense_passes`]); without tests the switch is the process-wide
+/// `MAGNETAR_DENSE_PASSES` and this only runs `f`.
 pub fn inherit_dense_passes<R>(dense: bool, f: impl FnOnce() -> R) -> R {
     #[cfg(test)]
     {
@@ -409,12 +410,19 @@ impl Planes {
     /// witness with such a tail (only this data property is relied on, not the trace semantics).
     ///
     /// Found once per planes (the first call scans, later calls read it back) and forgotten when a
-    /// word changes; empty when the padding-aware passes are off ([`dense_passes`]).
+    /// word changes; empty when the padding-aware passes are off ([`dense_passes`]). The scan runs
+    /// in parallel outside the cell's initialization, which only stores its result: a worker
+    /// waiting in the scan may take another proof's job on the same planes, which must not wait
+    /// for it ([`crate::runtime::workers`]). First calls at once each scan, for the same range.
     pub fn tail_chunks(&self) -> std::ops::Range<usize> {
         if dense_passes() {
             return self.words..self.words;
         }
-        self.tail.get_or_init(|| self.scan_tail()).clone()
+        if let Some(tail) = self.tail.get() {
+            return tail.clone();
+        }
+        let tail = self.scan_tail();
+        self.tail.get_or_init(|| tail).clone()
     }
 
     fn scan_tail(&self) -> std::ops::Range<usize> {

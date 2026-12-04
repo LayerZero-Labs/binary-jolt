@@ -24,6 +24,8 @@ env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
   RUST_BACKTRACE: "1"
+  # The upstream commit third-party/plonky3-0d803737 is vendored from.
+  PLONKY3_REV: 0d803737b681774186cd283b1fd2d8e493655c82
   # RUSTFLAGS stays unset: crates/magnetar/.cargo/config.toml builds for the host CPU (target-cpu=native).
   # Every x86-64 rust-cache key therefore carries the runner's CPU fingerprint, in `shared-key`: rust-cache ignores its
   # `key` input whenever `shared-key` is set.
@@ -183,6 +185,102 @@ jobs:
       - name: fuzz workspace lockfile is current
         run: cargo metadata --locked --manifest-path fuzz/Cargo.toml --format-version 1 > /dev/null
 
+  # The tests of the vendored Plonky3 crates magnetar builds (third-party/plonky3-0d803737, feature pcs-whir), with
+  # magnetar's features, for the host CPU as magnetar builds them. The vendored manifests have no dev-dependencies, so
+  # the tests build in upstream's workspace at the vendored commit, with every file vendor.py copies (each crate's src/,
+  # build.rs and README.md, which several crates' docs include) taken from the vendored tree; the manifests stay
+  # upstream's, and vendored-roundtrip checks that the vendored ones are vendor.py's rewrite of them. The resolution
+  # starts from magnetar's lockfile, and a check then requires the vendored crates' dependency graph in magnetar's
+  # lockfile to be part of the tests' lockfile; the tests run on that lockfile, --locked.
+  vendored-tests:
+    name: Vendored Plonky3 tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      RUSTFLAGS: -C target-cpu=native
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Toolchain (rust-toolchain.toml)
+        run: rustup toolchain install && rustup show active-toolchain
+      # Inside the checkout, so rust-toolchain.toml applies there too.
+      - name: Plonky3 at the vendored commit, with the vendored files
+        run: |
+          git init -q plonky3-upstream
+          git -C plonky3-upstream fetch -q --depth 1 https://github.com/Plonky3/Plonky3 "$PLONKY3_REV"
+          git -C plonky3-upstream checkout -q --detach FETCH_HEAD
+          for manifest in third-party/plonky3-0d803737/*/Cargo.toml; do
+            vendored=$(dirname "$manifest")
+            crate=$(basename "$vendored")
+            rm -rf "plonky3-upstream/$crate/src"
+            cp -R "$vendored/src" "plonky3-upstream/$crate/src"
+            for file in build.rs README.md; do
+              rm -f "plonky3-upstream/$crate/$file"
+              if [ -e "$vendored/$file" ]; then cp "$vendored/$file" "plonky3-upstream/$crate/$file"; fi
+            done
+          done
+          cp crates/magnetar/Cargo.lock plonky3-upstream/
+      - name: CPU fingerprint (native builds must not be restored on a different CPU)
+        id: cpu
+        run: echo "fp=$(grep -m1 '^flags' /proc/cpuinfo | cksum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: plonky3-upstream -> target
+          shared-key: vendored-tests-${{ steps.cpu.outputs.fp }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # Cargo may move a seeded package when a test-only dependency needs another version. The vendored crates' graph
+      # in magnetar's lockfile (the crates and every package reachable from them through its dependency lists) must be
+      # in the tests' lockfile: each package with the same version and source, each of its dependencies the same
+      # package, and no package of it replaced ([replace]) in either lockfile. The tests' lockfile may add packages
+      # and dependencies, for the crates' dev-dependencies and features.
+      - name: Lockfile (the vendored crates' dependency graph in magnetar's lockfile)
+        working-directory: plonky3-upstream
+        run: |
+          cargo fetch
+          python3 -I ../.github/scripts/vendored_lockfile.py Cargo.lock ../crates/magnetar/Cargo.lock \
+            ../third-party/plonky3-0d803737
+      # The p3 crates in magnetar's dependency tree (`cargo tree -e normal` in crates/magnetar), and the features magnetar
+      # turns on in them; the other five vendored crates are only optional dependencies of these. The vendored sources'
+      # own tests: unit tests and doc tests. The GFNI kernels (the ring switch's wide.rs) compile only for x86-64 with
+      # AVX-512 BW, VBMI and GFNI, which the runner's CPU may lack, so the unit tests are also type-checked for such a
+      # CPU, as the lint job does for magnetar.
+      - name: cargo test (the vendored crates magnetar builds), and a type check for x86-64 with AVX-512 VBMI and GFNI
+        working-directory: plonky3-upstream
+        run: |
+          crates=(air binary-dft binary-field binary-pcs challenger commit dft field keccak matrix maybe-rayon merkle-tree
+            multilinear-util security sumcheck symmetric util whir zk-codes)
+          packages=("${crates[@]/#/--package=p3-}")
+          features=p3-binary-dft/parallel,p3-binary-pcs/parallel,p3-maybe-rayon/parallel
+          cargo test --release --locked --lib "${packages[@]}" --features "$features"
+          cargo test --release --locked --doc "${packages[@]}" --features "$features"
+          RUSTFLAGS="-C target-cpu=x86-64-v3 -C target-feature=+avx512f,+avx512bw,+avx512vbmi,+gfni,+pclmulqdq,+vpclmulqdq" \
+            CARGO_TARGET_DIR=target/gfni \
+            cargo check --locked --lib --profile test "${packages[@]}" --features "$features" --target x86_64-unknown-linux-gnu
+
+  # third-party/plonky3-0d803737 against upstream: roundtrip.sh checks that local.diff comes back from upstream hunk
+  # for hunk, writes local-prover.diff again from the vendored files, and checks that upstream with the two diffs,
+  # through vendor.py, gives the vendored crates back, with their notice lines. A file it changes (a diff behind the
+  # sources, or in another format) fails the job.
+  vendored-roundtrip:
+    name: Vendored Plonky3 round trip
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Plonky3 at the vendored commit
+        run: |
+          git init -q "$RUNNER_TEMP/plonky3"
+          git -C "$RUNNER_TEMP/plonky3" fetch -q --depth 1 https://github.com/Plonky3/Plonky3 "$PLONKY3_REV"
+      - name: round trip
+        run: bash third-party/plonky3-0d803737/roundtrip.sh "$RUNNER_TEMP/plonky3"
+      - name: the round trip changes no file
+        run: |
+          git diff --exit-code -- third-party/plonky3-0d803737
+          test -z "$(git status --porcelain -- third-party/plonky3-0d803737)"
+
   doc-guardrails:
     name: Doc guardrails
     runs-on: ubuntu-latest
@@ -198,12 +296,12 @@ jobs:
   # skipped, which GitHub would count as passing; a failed or cancelled job fails it.
   ci-gate:
     name: CI gate
-    needs: [lint, transcript-fork, doc-guardrails]
+    needs: [lint, transcript-fork, vendored-tests, vendored-roundtrip, doc-guardrails]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Require lint, transcript-fork and documentation checks to pass
+      - name: Require lint, transcript-fork, vendored Plonky3 and documentation checks to pass
         env:
           RESULTS: ${{ toJSON(needs) }}
         run: echo "$RESULTS" | jq -e 'all(.[]; .result == "success")'

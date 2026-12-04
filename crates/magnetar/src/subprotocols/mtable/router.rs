@@ -4,7 +4,7 @@
 mod fold_x86;
 
 pub(super) mod cycle_sumcheck;
-use cycle_sumcheck::{pair_part, router_t_phase};
+use cycle_sumcheck::{pair_part, router_t_rounds};
 use crate::zkvm::circuit::Circuit;
 use crate::zkvm::columns::{ColumnMap, Component};
 use crate::field::eq::{eq_eval, eq_table};
@@ -278,7 +278,7 @@ pub fn router_with_dlb_prove<P: ProverTr>(
     let _sp = crate::runtime::measure::span("m.router");
     router_inputs(c, n, tabs.ls, claims, mcov)?;
     let extra = router_extra(c, map, dlb);
-    let out = crate::subprotocols::dl::prove_broadcast_joint(tr, c, map, planes, dlb, dlb_claims, &extra, claims.len() + 1, |gamma_all, ch| router_t_phase(ch, c, planes, tabs, n, claims, mcov, gamma_all))?;
+    let out = crate::subprotocols::dl::prove_broadcast_joint(tr, c, map, planes, dlb, dlb_claims, &extra, claims.len() + 1, |gamma_all| router_t_rounds(c, planes, tabs, n, claims, mcov, gamma_all))?;
     let (r_t, e_t) = &out.companion;
     debug_assert_eq!(*r_t, out.point);
     let w = joint_weights(&out, c, n, tabs.ls, claims, mcov, &extra)?;

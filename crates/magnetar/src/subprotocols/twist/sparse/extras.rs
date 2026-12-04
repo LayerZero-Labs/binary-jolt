@@ -1,21 +1,12 @@
-//! Dense terms of the cycle rounds: extra tables stored up to their zero tail, and bit products.
+//! Dense terms of the cycle rounds: extra tables and bit products.
 
 use crate::protocol::{zero, K};
 use rayon::prelude::*;
 #[cfg(zmm)]
 use crate::field::simd::Mul;
 
-/// Dense extras (`run_rounds`) may be stored only up to their zero tail (a halted trace's zero
-/// increments), in whole chunks of this many entries: the message pass reads them in these chunks,
-/// and the x86 fold in its own (a divisor).
-pub(crate) const EXTRA_CHUNK: usize = 2 << 12;
-
-/// After a fold: an extra stored up to its zero tail keeps whole [`EXTRA_CHUNK`]s (zeros appended)
-/// or becomes the full table of `full` entries.
-pub(super) fn pad_extra(x: &mut Vec<K>, full: usize) {
-    let want = x.len().next_multiple_of(EXTRA_CHUNK).max(EXTRA_CHUNK).min(full).max(x.len());
-    x.resize(want, zero());
-}
+/// The dense extras' message pass (`run_rounds`) reads them in tasks of this many entries.
+pub(super) const EXTRA_CHUNK: usize = 2 << 12;
 
 /// The protected-increment and final-output terms share the same word fold.
 pub(crate) struct RamProducts {
@@ -27,13 +18,37 @@ pub(crate) struct RamProducts {
 }
 
 impl RamProducts {
-    pub fn new(rows: Vec<[K; 3]>, padding: [K; 3], protected: K, output: K) -> Self {
-        Self { rows, padding, protected, output }
+    /// Products whose rows a source supplies: its virtual rounds compute their sums ([`super::Level::product_sums`])
+    /// and its first stored level hands over their rows ([`super::Level::product_rows`]).
+    pub fn from_source(protected: K, output: K) -> Self {
+        Self { rows: Vec::new(), padding: [zero(); 3], protected, output }
+    }
+
+    /// The rows bound at the first stored level and the padding row after them.
+    pub(super) fn set_rows(&mut self, rows: Vec<[K; 3]>, padding: [K; 3]) {
+        assert!(!rows.is_empty() && self.rows.is_empty());
+        self.rows = rows;
+        self.padding = padding;
     }
 
     pub(super) fn message(&self, e: &[K], protected: &mut [K; 3]) -> [K; 3] {
-        let sums = self.rows.par_chunks(2).zip(e.par_iter())
-            .fold(|| [zero(); 6], |mut sums, (pair, &eq)| {
+        self.apply(self.sums(e), protected)
+    }
+
+    /// The round's coefficients from its pair sums: the protected ones (scaled) added to `protected` (the terms of
+    /// their eq point), the output ones (scaled) returned.
+    pub(super) fn apply(&self, sums: [K; 6], protected: &mut [K; 3]) -> [K; 3] {
+        for i in 0..3 {
+            protected[i] += self.protected * sums[i];
+        }
+        std::array::from_fn(|i| self.output * sums[3 + i])
+    }
+
+    /// The pair sums over the stored rows (a pair past them is two padding rows, whose increments are zero): the
+    /// protected ones weighted by e, the output ones unweighted.
+    pub(super) fn sums(&self, e: &[K]) -> [K; 6] {
+        self.rows.par_chunks(2).zip(e.par_iter())
+            .fold(|| [zero(); 6], |mut sums: [K; 6], (pair, &eq)| {
                 let [inc0, mask0, out0] = pair[0];
                 let [inc1, mask1, out1] = pair.get(1).copied().unwrap_or(self.padding);
                 sums[0] += eq * (inc0 * mask0);
@@ -43,11 +58,7 @@ impl RamProducts {
                 sums[4] += inc1 * out1;
                 sums[5] += (inc0 + inc1) * (out0 + out1);
                 sums
-            }).reduce(|| [zero(); 6], |a, b| std::array::from_fn(|i| a[i] + b[i]));
-        for i in 0..3 {
-            protected[i] += self.protected * sums[i];
-        }
-        std::array::from_fn(|i| self.output * sums[3 + i])
+            }).reduce(|| [zero(); 6], |a, b| std::array::from_fn(|i| a[i] + b[i]))
     }
 
     pub(super) fn bind(&mut self, r: K) {
@@ -70,10 +81,8 @@ impl RamProducts {
 pub(super) fn fold_extra(x: &mut Vec<K>, r: K, e: &[K]) -> (K, K) {
     use crate::field::simd::{Mul4, Wide4, V4};
     const CH: usize = 1 << 11;
-    const _: () = assert!(EXTRA_CHUNK.is_multiple_of(4 * CH));
     let half = x.len() / 2;
-    // A table stored up to its zero tail (whole EXTRA_CHUNKs) or in full.
-    assert!(half >= 2 && (half == 2 * e.len() || half < 2 * e.len() && half.is_multiple_of(2 * CH)));
+    assert!(half >= 2 && half == 2 * e.len());
     let nt = crate::subprotocols::sumcheck::streams(half);
     let mut out: Vec<K> = crate::runtime::pool::storage(half);
     let (m, src) = (Mul::new(r), &x[..]);

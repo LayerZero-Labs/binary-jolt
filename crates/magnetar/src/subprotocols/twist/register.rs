@@ -15,9 +15,8 @@ use crate::field::eq::{eq_eval, eq_table, eq_table_par};
 use crate::protocol::{
     grind_bits, one, verify_rounds, zero, Claim, EqAddrClaim, Error, Poly, ProverTr, Result, Segment, VerifierTr, K,
 };
-use crate::field::simd::{Wide, V};
 use rayon::prelude::*;
-use rows::{virtual_rounds, Rows};
+use rows::{entry_density, virtual_rounds, Rows};
 use trace::{Trace, PORTS, WRITE};
 pub use trace::RegisterColumns;
 
@@ -134,46 +133,6 @@ impl<'a> Plan<'a> {
     }
 }
 
-/// Dense extra terms: (cycle point, x(t) for every cycle).
-type Extras = Vec<(usize, Vec<K>)>;
-
-/// A dense extra term x(t) = f(inc_t) over the cycles, with the first cycle round's pair sums
-/// (sum_p eq(tau[1..], p) x(2p), sum_p eq(tau[1..], p) x(2p + 1)) from the same pass: eq(tau[1..], p)
-/// splits as lo(p_lo) hi(p_hi), so each block of pairs sharing p_hi sums its lo-weighted entries
-/// and is scaled once. Padding-aware: x is 0 from `live` on (zero increments), and is stored up to
-/// there in whole blocks and [`sparse::EXTRA_CHUNK`]s (the cycle rounds read it so).
-fn extra_with_sums(f: &WordFold, inc: &[u64], tau: &[K], live: usize) -> (Vec<K>, (K, K)) {
-    let t = inc.len();
-    assert!(t == 1 << tau.len() && !tau.is_empty());
-    let rest = &tau[1..];
-    let split = rest.len() / 2;
-    let (lo, hi) = (eq_table(&rest[..split]), eq_table(&rest[split..]));
-    let blk = 2 * lo.len();
-    let chunk = blk.max(super::sparse::EXTRA_CHUNK);
-    let stored = live.next_multiple_of(chunk).max(chunk).min(t);
-    let mut x: Vec<K> = crate::runtime::pool::storage(stored);
-    let sums = x.spare_capacity_mut()[..stored]
-        .par_chunks_mut(blk)
-        .zip(hi.par_iter())
-        .enumerate()
-        .map(|(h, (o, &eh))| {
-            let (mut a, mut b) = (Wide::zero(), Wide::zero());
-            for (l, (pair, &el)) in o.chunks_exact_mut(2).zip(&lo).enumerate() {
-                let u = h * blk + 2 * l;
-                let (x0, x1) = (f.fold(inc[u]), f.fold(inc[u + 1]));
-                pair[0].write(x0);
-                pair[1].write(x1);
-                a.madd2(V::of(el), V::of(x0));
-                b.madd2(V::of(el), V::of(x1));
-            }
-            (eh * a.get(), eh * b.get())
-        })
-        .reduce(|| (zero(), zero()), |p, q| (p.0 + q.0, p.1 + q.1));
-    // SAFETY: the blocks cover the stored entries, each written once above.
-    unsafe { x.set_len(stored) };
-    (x, sums)
-}
-
 /// Run the cycle rounds with the first `virt` built from the trace.
 #[allow(clippy::too_many_arguments)]
 fn rounds_from_trace<P: ProverTr + ?Sized>(
@@ -184,8 +143,8 @@ fn rounds_from_trace<P: ProverTr + ?Sized>(
     lay: &Layout,
     cycle: &[&[K]],
     scale: &[K],
-    extras: Extras,
-    first: Vec<(K, K)>,
+    xw: &[K],
+    xpoints: Vec<usize>,
     claims: Vec<K>,
     virt: usize,
 ) -> (Vec<K>, CycleMajor) {
@@ -193,8 +152,8 @@ fn rounds_from_trace<P: ProverTr + ?Sized>(
         ($($n:literal),*) => {
             match comb.len() {
                 $($n => {
-                    let rows = Rows::<$n, $n> { trace, comb: comb.try_into().unwrap(), mf };
-                    cycle_rounds_from(tr, &rows, virt, lay.stride(), lay, cycle, scale, extras, Some(first), Some(claims), grind_bits(CYCLE_LOSS))
+                    let rows = Rows::<$n>::new(trace, comb.try_into().unwrap(), mf, lay, virt, xw.try_into().unwrap(), xpoints);
+                    cycle_rounds_from(tr, &rows, virt, lay.stride(), lay, cycle, scale, Some(claims), grind_bits(CYCLE_LOSS))
                 })*
                 _ => unreachable!("Plan admits two shapes"),
             }
@@ -309,11 +268,12 @@ fn prove_file<P: ProverTr + ?Sized>(tr: &mut P, bits: Bits, columns: RegisterCol
         eprintln!("[register twist] shape: terms={nt} values={nq} points={} claims={}", plan.cycle.len(), inputs.len());
     }
     let folds: Vec<WordFold> = plan.value.iter().map(|o| WordFold::at(o)).collect();
-    // Term tau = (j, q) has address slot tau: sum_ports weight * indicator, and value slot q.
+    // Term tau = (j, q) has address slot tau: sum_ports weight * indicator, and value slot tau, which holds value
+    // point q (one value point per term: `Plan` admits only shapes with as many terms as value points).
     let lay = Layout {
         ra: nt,
-        folds: folds.iter().collect(),
-        terms: plan.terms.iter().enumerate().map(|(tau, &(j, q))| (j, tau, q)).collect(),
+        folds: plan.terms.iter().map(|&(_, q)| &folds[q]).collect(),
+        terms: (0..nt).map(|tau| (plan.terms[tau].0, tau, tau)).collect(),
     };
     // comb[tau][mask]: the slot value for an access pattern (bit s: the cell is port s's address).
     let comb: Vec<[K; 8]> = weights
@@ -325,25 +285,9 @@ fn prove_file<P: ProverTr + ?Sized>(tr: &mut P, bits: Bits, columns: RegisterCol
     ph.mark("trace");
     let mf = MultiFold::new(&lay.folds);
     // Dense increment terms: per cycle point with writes, sum_{Wv claims there} gamma_i Inc_{o_i}(t)
-    // (sum_k WA(k, t) = 1), with their first-round sums.
-    let (extras, first): (Extras, Vec<(K, K)>) = (0..plan.cycle.len())
-        .filter_map(|j| {
-            let mut wsum = vec![zero(); 64];
-            let mut any = false;
-            for (&(port, cj, q, _), &gi) in plan.claims.iter().zip(&g) {
-                if port == WRITE && cj == j {
-                    any = true;
-                    for (x, e) in wsum.iter_mut().zip(eq_table(plan.value[q])) {
-                        *x += gi * e;
-                    }
-                }
-            }
-            any.then(|| {
-                let (x, sums) = extra_with_sums(&WordFold::new(&wsum), &trace.inc, plan.cycle[j], trace.tail);
-                ((j, x), sums)
-            })
-        })
-        .unzip();
+    // (sum_k WA(k, t) = 1), as term t's Wv weight xw_t times its value fold (`Rows`).
+    let xw: Vec<K> = weights.iter().map(|w| w[WRITE]).collect();
+    let xpoints: Vec<usize> = (0..plan.cycle.len()).filter(|&j| plan.claims.iter().any(|&(port, cj, _, _)| port == WRITE && cj == j)).collect();
     ph.mark("level 0");
     let scale = vec![one(); nt];
     // Per cycle point, the batched claim of its part (the honest inputs' sums).
@@ -351,7 +295,12 @@ fn prove_file<P: ProverTr + ?Sized>(tr: &mut P, bits: Bits, columns: RegisterCol
     for (&(_, j, _, _), (&gi, &v)) in plan.claims.iter().zip(g.iter().zip(&plan.values)) {
         claims[j] += gi * v;
     }
-    let (r_t, m) = rounds_from_trace(tr, &trace, &comb, &mf, &lay, &plan.cycle, &scale, extras, first, claims, virtual_rounds(n));
+    let virt = virtual_rounds(n, &trace).min(n);
+    if std::env::var_os("MAGNETAR_TWIST_TRACE").is_some() {
+        let d: Vec<String> = [7, 9, 11].iter().map(|&v| format!("{:.4}", entry_density(&trace, v))).collect();
+        eprintln!("[register twist] virtual rounds {virt}, live cycles {}, entry density at 2^7/2^9/2^11: {}", trace.tail, d.join("/"));
+    }
+    let (r_t, m) = rounds_from_trace(tr, &trace, &comb, &mf, &lay, &plan.cycle, &scale, &xw, xpoints, claims, virt);
     ph.mark("cycle rounds");
 
     // Address rounds over the 128 cells.
@@ -362,8 +311,8 @@ fn prove_file<P: ProverTr + ?Sized>(tr: &mut P, bits: Bits, columns: RegisterCol
     let mut vals = vec![vec![zero(); CELLS]; nq];
     let (ks, metas) = m.into_row();
     for (e, meta) in ks.chunks(lay.stride()).zip(&metas) {
-        for q in 0..nq {
-            vals[q][meta.col as usize] = e[nt + q];
+        for (tau, &(_, q)) in plan.terms.iter().enumerate() {
+            vals[q][meta.col as usize] = e[nt + tau];
         }
     }
     let e_r: Vec<K> = plan.cycle.iter().map(|t| eq_eval(t, &r_t)).collect();
@@ -401,7 +350,6 @@ fn prove_file<P: ProverTr + ?Sized>(tr: &mut P, bits: Bits, columns: RegisterCol
 
     // Val evaluation over every value point.
     let ve = prove_val_eval_tail(tr, &r_k, &r_t, |u| trace.wa(u), |u| trace.inc[u], &plan.value, trace.tail);
-    crate::runtime::pool::give(trace.inc);
     ph.mark("val evaluation");
     Ok(output(&bits, &plan, r_t, r_k, opened, ve))
 }
@@ -446,3 +394,6 @@ fn verify_file<V: VerifierTr + ?Sized>(tr: &mut V, bits: Bits, inputs: &[Claim])
     let ve = verify_val_eval(tr, &r_t, &val)?;
     Ok(output(&bits, &plan, r_t, r_k, Opened { val, inc, addr }, ve))
 }
+
+#[cfg(test)]
+mod tests;

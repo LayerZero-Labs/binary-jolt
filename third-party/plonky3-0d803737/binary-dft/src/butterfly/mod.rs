@@ -1,3 +1,4 @@
+// Modified by LayerZero Labs in 2026 (from Plonky3); see third-party/plonky3-0d803737/MODIFICATIONS.md.
 //! The butterfly kernel each field runs.
 //!
 //! Every level shares one scalar-or-packed kernel, and two families of levels specialise it:
@@ -35,6 +36,11 @@ pub trait ButterflyField: TowerLevel {
     /// The default keeps the ordinary per-stage sweep. A specialized register
     /// kernel can opt in without imposing its traversal on other field types.
     const FUSE_RADIX8: bool = false;
+
+    // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): lets a borrowed encode take a large codeword's zeros
+    // from the allocator (`lch::codeword`). The same codeword; no transcript, proof or verifier change.
+    /// Whether [`PrimeCharacteristicRing::zero_vec`] takes its zeros from a zeroed allocation, with no write of its own.
+    const ZERO_VEC_ALLOCATES_ZEROED: bool = false;
 
     /// Send each pair `(u, v)` to `(u + t*v, u + (t + 1)*v)`, in place.
     ///
@@ -225,6 +231,10 @@ impl ButterflyField for Poly64 {
         target_endian = "little",
         target_feature = "aes"
     ));
+
+    // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): `Poly64::zero_vec` is a zeroed `u64` allocation
+    // reinterpreted.
+    const ZERO_VEC_ALLOCATES_ZEROED: bool = true;
 
     #[inline]
     fn butterfly<const INVERSE: bool>(lo: &mut [Self], hi: &mut [Self], t: Self) {

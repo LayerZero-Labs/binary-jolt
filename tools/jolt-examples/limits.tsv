@@ -158,6 +158,7 @@ const	src/zkvm/prover/program_slot.rs	GROUPS	[(ProgGroup::Rom0,7),(ProgGroup::Ro
 const	src/zkvm/prover/ram/twist1.rs	ADDRESS_LOSS	2	data	J13 (the RV64IMAC protocol, fiat-shamir.md 5.7): RAM Twist's address-round degree loss 2
 const	src/zkvm/prover/ram/twist1.rs	CYCLE_LOSS	3	data	J13 (the RV64IMAC protocol, fiat-shamir.md 5.7): RAM Twist's cycle-round degree loss 3
 const	src/zkvm/prover/ram/twist1.rs	VAL_LOSS	3	data	J13 (the RV64IMAC protocol, fiat-shamir.md 5.7): RAM Twist's Val-round degree loss 3
+const	src/zkvm/prover/ram/check.rs	CHECK_CHUNK	1<<14	impl	J6 obligations check: cycles per task of the parallel pass over the trace (the earliest violating cycle is reported); no protocol meaning
 const	src/zkvm/prover/shout_sparse.rs	STREAM_ABOVE	24	impl	J9.4 (prover memory): above w_f = 24 address variables the value tables are streamed, not materialized
 const	src/zkvm/prover/sites.rs	P_FP	u128::MAX-(1u128<<32)+22_538	data	fpcheck's prime field F_p (the FS-site census's checker field; not a protocol field)
 const	src/zkvm/prover/sites.rs	ALL	[Transcript::Main,Transcript::MLane,Transcript::TreesMLane]	label	J13.1 item 3a, J13.3: the transcript instances, the main one, the M lane and the Trees M lane, in the order of the census data's runs (the main instance's first, then the M lane's, then the Trees M lane's)

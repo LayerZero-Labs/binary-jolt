@@ -25,7 +25,7 @@ mod joint;
 mod layer;
 
 pub use bitwise::{prove_bitwise, verify_bitwise};
-pub use joint::{prove_broadcast_joint, verify_broadcast_joint, ChannelTr, JointOut};
+pub use joint::{prove_broadcast_joint, verify_broadcast_joint, Companion, JointOut};
 pub use layer::{layer, Bitwise, Block, Layer};
 
 use grid::{grid_depth, grid_rounds};

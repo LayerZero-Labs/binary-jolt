@@ -1,3 +1,4 @@
+// Modified by LayerZero Labs in 2026 (from Plonky3); see third-party/plonky3-0d803737/MODIFICATIONS.md.
 //! The [`Mmcs`] trait implementation: commit, then open and verify one index or many.
 
 use alloc::vec::Vec;
@@ -7,7 +8,6 @@ use core::sync::atomic::{AtomicU8, Ordering};
 use itertools::Itertools;
 use p3_commit::{BatchOpening, BatchOpeningRef, Mmcs, MmcsProofGeometry, RowSink};
 use p3_field::PackedValue;
-use p3_matrix::dense::RowMajorMatrix;
 use p3_matrix::{Dimensions, Matrix};
 use p3_symmetric::{CryptographicHasher, PseudoCompressionFunction};
 use p3_util::{DisjointMutPtr, log2_ceil_usize};
@@ -114,13 +114,16 @@ where
     }
 
     /// Hash every row as the producer hands it over, then build the tree above those digests.
-    fn commit_matrix_streamed<Fill>(
+    // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): over any matrix type the producer returns, such as
+    // the flattened view of an extension matrix.
+    fn commit_matrix_streamed<M, Fill>(
         &self,
         dimensions: Dimensions,
         fill: Fill,
-    ) -> (Self::Commitment, Self::ProverData<RowMajorMatrix<P::Value>>)
+    ) -> (Self::Commitment, Self::ProverData<M>)
     where
-        Fill: FnOnce(&RowSink<'_, P::Value>) -> RowMajorMatrix<P::Value>,
+        M: Matrix<P::Value>,
+        Fill: FnOnce(&RowSink<'_, P::Value>) -> M,
     {
         let Dimensions { width, height } = dimensions;
         assert!(height > 0, "all matrices have height 0");
@@ -448,13 +451,16 @@ mod tests {
 
     use alloc::vec;
     use alloc::vec::Vec;
+    use core::fmt::Debug;
     use std::panic::AssertUnwindSafe;
 
     use itertools::Itertools;
     use p3_baby_bear::{BabyBear, Poseidon2BabyBear};
-    use p3_commit::{BatchOpeningRef, Mmcs};
-    use p3_field::{Field, PrimeCharacteristicRing};
+    use p3_commit::{BatchOpeningRef, ExtensionMmcs, Mmcs};
+    use p3_field::extension::BinomialExtensionField;
+    use p3_field::{ExtensionField, Field, PrimeCharacteristicRing};
     use p3_matrix::dense::RowMajorMatrix;
+    use p3_matrix::extension::FlatMatrixView;
     use p3_matrix::{Dimensions, Matrix};
     use p3_symmetric::{
         CryptographicHasher, PaddingFreeSponge, PseudoCompressionFunction, TruncatedPermutation,
@@ -463,7 +469,7 @@ mod tests {
     use rand::SeedableRng;
     use rand::rngs::SmallRng;
 
-    use crate::{MerkleCap, MerkleTreeError, MerkleTreeMmcs};
+    use crate::{MerkleCap, MerkleTreeError, MerkleTreeMmcs, PrunedMerklePaths};
 
     type F = BabyBear;
     type Packing = <F as Field>::Packing;
@@ -537,6 +543,195 @@ mod tests {
                 assert_eq!(streamed.opening_proof, committed.opening_proof);
             }
         }
+    }
+
+    // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): the extension scheme's streamed commitment against
+    // its whole-matrix one.
+    /// Commit an extension matrix through the streamed path, handing its flattened rows over in shuffled blocks.
+    #[allow(clippy::type_complexity)]
+    fn commit_flat_streamed<EF, Inner>(
+        mmcs: &ExtensionMmcs<F, EF, Inner>,
+        matrix: &RowMajorMatrix<EF>,
+        block: usize,
+    ) -> (
+        Inner::Commitment,
+        Inner::ProverData<FlatMatrixView<F, EF, RowMajorMatrix<EF>>>,
+    )
+    where
+        EF: ExtensionField<F>,
+        Inner: Mmcs<F>,
+    {
+        let flat = EF::flatten_to_base(matrix.values.clone());
+        let base_width = matrix.width * EF::DIMENSION;
+        mmcs.commit_matrix_streamed_flat(matrix.dimensions(), |sink| {
+            let mut blocks: Vec<_> = flat.chunks(block * base_width).enumerate().collect();
+            blocks.reverse();
+            for (index, rows) in blocks {
+                sink(index * block, rows);
+            }
+            matrix.clone()
+        })
+    }
+
+    #[test]
+    fn a_streamed_extension_commitment_is_the_committed_one() {
+        type EF = BinomialExtensionField<F, 4>;
+        type ByteMmcs = MerkleTreeMmcs<
+            F,
+            u8,
+            p3_symmetric::SerializingHasher<p3_keccak::Keccak256Hash>,
+            p3_symmetric::CompressionFunctionFromHasher<p3_keccak::Keccak256Hash, 2, 32>,
+            2,
+            32,
+        >;
+        let perm = Perm::new_from_rng_128(&mut SmallRng::seed_from_u64(11));
+        let packed = ExtensionMmcs::<F, EF, _>::new(MyMmcs::new(
+            MyHash::new(perm.clone()),
+            MyCompress::new(perm),
+            1,
+        ));
+        // A byte hasher that batches several rows per call, as a WHIR round's tree does.
+        let bytes = ExtensionMmcs::<F, EF, _>::new(ByteMmcs::new(
+            p3_symmetric::SerializingHasher::new(p3_keccak::Keccak256Hash),
+            p3_symmetric::CompressionFunctionFromHasher::new(p3_keccak::Keccak256Hash),
+            0,
+        ));
+        let mut rng = SmallRng::seed_from_u64(12);
+        // Odd and even heights; widths in extension elements, each four base elements wide.
+        for (height, width, block) in [
+            (1, 1, 1),
+            (2, 3, 1),
+            (7, 2, 3),
+            (8, 5, 8),
+            (33, 4, 4),
+            (100, 3, 7),
+            (128, 16, 32),
+        ] {
+            let matrix = RowMajorMatrix::<EF>::rand(&mut rng, height, width);
+            let (commitment, data) = packed.commit_matrix(matrix.clone());
+            let (streamed, streamed_data) = commit_flat_streamed(&packed, &matrix, block);
+            assert_eq!(streamed, commitment, "height={height} width={width}");
+            let (byte_commitment, byte_data) = bytes.commit_matrix(matrix.clone());
+            let (byte_streamed, byte_streamed_data) = commit_flat_streamed(&bytes, &matrix, block);
+            assert_eq!(
+                byte_streamed, byte_commitment,
+                "bytes height={height} width={width}"
+            );
+            for index in [0, height / 2, height - 1] {
+                let (streamed, committed) = (
+                    packed.open_batch(index, &streamed_data),
+                    packed.open_batch(index, &data),
+                );
+                assert_eq!(streamed.opened_values, committed.opened_values);
+                assert_eq!(streamed.opening_proof, committed.opening_proof);
+                let (streamed, committed) = (
+                    bytes.open_batch(index, &byte_streamed_data),
+                    bytes.open_batch(index, &byte_data),
+                );
+                assert_eq!(streamed.opened_values, committed.opened_values);
+                assert_eq!(streamed.opening_proof, committed.opening_proof);
+            }
+        }
+    }
+
+    // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): the pruned multi-row opening on an extension scheme's
+    // streamed prover data against the one on its whole-matrix prover data, and a borrowed scheme's streamed commit.
+    /// Opens several sets of rows at once, through the pruned multi-row opening, on the streamed prover data and on
+    /// `commit_matrix`'s, and checks that the opened rows and the shared proof's sibling digests agree.
+    fn check_streamed_multi_openings<EF, Inner, D, const DIGEST_ELEMS: usize>(
+        mmcs: &ExtensionMmcs<F, EF, Inner>,
+        matrix: &RowMajorMatrix<EF>,
+        block: usize,
+        label: &str,
+    ) where
+        EF: ExtensionField<F>,
+        Inner: Mmcs<F, MultiProof = PrunedMerklePaths<D, DIGEST_ELEMS>>,
+        D: PartialEq + Debug,
+    {
+        let (_, data) = mmcs.commit_matrix(matrix.clone());
+        let (_, streamed_data) = commit_flat_streamed(mmcs, matrix, block);
+        let height = matrix.height();
+        let mut spread = vec![0, 1, height / 3, height / 2, height - 1];
+        spread.sort_unstable();
+        spread.dedup();
+        spread.retain(|&index| index < height);
+        // Fixture state: the last row alone, a spread of rows whose neighbours share parents, and every row.
+        for indices in [vec![height - 1], spread, (0..height).collect()] {
+            let (streamed, streamed_proof) =
+                mmcs.open_multi_batch::<RowMajorMatrix<EF>>(&indices, &streamed_data);
+            let (committed, committed_proof) =
+                mmcs.open_multi_batch::<RowMajorMatrix<EF>>(&indices, &data);
+            assert_eq!(streamed, committed, "{label} indices={indices:?}");
+            assert_eq!(
+                streamed_proof.sibling_hashes, committed_proof.sibling_hashes,
+                "{label} indices={indices:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_streamed_extension_commitment_opens_many_rows_as_the_committed_one() {
+        // Invariant: a WHIR round's queries open many rows at once through one pruned proof. On the streamed prover
+        // data that opening is the one on `commit_matrix`'s, its rows and its sibling digests alike.
+        type EF = BinomialExtensionField<F, 4>;
+        type ByteMmcs = MerkleTreeMmcs<
+            F,
+            u8,
+            p3_symmetric::SerializingHasher<p3_keccak::Keccak256Hash>,
+            p3_symmetric::CompressionFunctionFromHasher<p3_keccak::Keccak256Hash, 2, 32>,
+            2,
+            32,
+        >;
+        let perm = Perm::new_from_rng_128(&mut SmallRng::seed_from_u64(13));
+        let packed = ExtensionMmcs::<F, EF, _>::new(MyMmcs::new(
+            MyHash::new(perm.clone()),
+            MyCompress::new(perm),
+            1,
+        ));
+        // A byte hasher that batches several rows per call, as a WHIR round's tree does.
+        let bytes = ExtensionMmcs::<F, EF, _>::new(ByteMmcs::new(
+            p3_symmetric::SerializingHasher::new(p3_keccak::Keccak256Hash),
+            p3_symmetric::CompressionFunctionFromHasher::new(p3_keccak::Keccak256Hash),
+            0,
+        ));
+        let mut rng = SmallRng::seed_from_u64(14);
+        for (height, width, block) in [
+            (1, 1, 1),
+            (2, 3, 1),
+            (7, 2, 3),
+            (8, 5, 8),
+            (33, 4, 4),
+            (100, 3, 7),
+            (128, 16, 32),
+        ] {
+            let matrix = RowMajorMatrix::<EF>::rand(&mut rng, height, width);
+            let label = alloc::format!("height={height} width={width}");
+            check_streamed_multi_openings(&packed, &matrix, block, &label);
+            check_streamed_multi_openings(&bytes, &matrix, block, &alloc::format!("bytes {label}"));
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "a row never handed over")]
+    fn a_borrowed_scheme_commits_a_produced_matrix_streamed() {
+        // Invariant: an extension scheme over a borrowed inner scheme streams as over an owned one. The borrowed
+        // scheme forwards the streamed commit, where the trait's default would ignore the rows handed over and commit
+        // the matrix once it is whole.
+        //
+        // Fixture state: handing the matrix's rows over gives the owned scheme's commitment; then a producer that
+        // hands over no row is refused, which only the streamed commit checks.
+        type EF = BinomialExtensionField<F, 4>;
+        let perm = Perm::new_from_rng_128(&mut SmallRng::seed_from_u64(15));
+        let mmcs = MyMmcs::new(MyHash::new(perm.clone()), MyCompress::new(perm), 1);
+        let matrix = RowMajorMatrix::<EF>::rand(&mut SmallRng::seed_from_u64(16), 8, 3);
+        let borrowed = ExtensionMmcs::<F, EF, _>::new(&mmcs);
+        assert_eq!(
+            commit_flat_streamed(&borrowed, &matrix, 3).0,
+            ExtensionMmcs::<F, EF, _>::new(mmcs.clone())
+                .commit_matrix(matrix.clone())
+                .0
+        );
+        let _ = borrowed.commit_matrix_streamed_flat(matrix.dimensions(), |_| matrix.clone());
     }
 
     /// Commit a random matrix whose producer hands over the given `(first_row, rows)` ranges.

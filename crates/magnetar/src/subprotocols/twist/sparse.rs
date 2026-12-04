@@ -16,9 +16,11 @@
 
 mod extras;
 mod kernels;
+mod lanes;
 mod matrix;
 
-pub(crate) use extras::{RamProducts, EXTRA_CHUNK};
+pub(crate) use extras::RamProducts;
+pub(crate) use lanes::{LaneAcc, LaneFold, LaneMul, Lanes};
 pub(crate) use matrix::{CycleMajor, Segment};
 #[cfg(zmm)]
 use extras::fold_extra;
@@ -26,7 +28,7 @@ use extras::fold_extra;
 use super::WordFold;
 use crate::protocol::{zero, K};
 use crate::field::simd::{Mul, Wide, V};
-use extras::pad_extra;
+use extras::EXTRA_CHUNK;
 use kernels::{kernels, reduce_terms, Msg};
 use rayon::prelude::*;
 
@@ -116,6 +118,47 @@ pub(crate) trait Source: Sync {
     where
         Self: 's;
     fn level(&self, r: &[K]) -> Self::Level<'_>;
+    /// Whether the virtual rounds take their eq weights split ([`Level::message_split`]): the full tables then
+    /// start at the first stored round.
+    fn split_eq(&self) -> bool {
+        false
+    }
+}
+
+/// eq(t, m) for every m < 2^len(t), as lo[m mod 2^s] hi[m >> s] from two tables of about 2^(len(t)/2) entries
+/// (bit i of m against t_i). Field products are exact, so every weight is the full table's.
+pub(crate) struct SplitEq {
+    pub s: usize,
+    pub lo: Vec<K>,
+    pub hi: Vec<K>,
+}
+
+impl SplitEq {
+    pub fn new(t: &[K]) -> Self {
+        let s = t.len() / 2;
+        SplitEq { s, lo: crate::field::eq::eq_table(&t[..s]), hi: crate::field::eq::eq_table(&t[s..]) }
+    }
+
+    /// The number of weights, 2^len(t).
+    pub fn len(&self) -> usize {
+        self.lo.len() * self.hi.len()
+    }
+
+    /// The full table.
+    pub fn table(&self) -> Vec<K> {
+        (0..self.len()).into_par_iter().map(|m| self.lo[m & (self.lo.len() - 1)] * self.hi[m >> self.s]).collect()
+    }
+
+    /// sum_{m >= a} eq(t, m): the low weights sum to 1, so it is hi[a_hi] sum_{l >= a_lo} lo[l] plus the high
+    /// weights above a_hi.
+    pub fn suffix_mass(&self, a: usize) -> K {
+        let (h, l) = (a >> self.s, a & (self.lo.len() - 1));
+        if h >= self.hi.len() {
+            return zero();
+        }
+        let sum = |x: &[K]| x.iter().fold(zero(), |acc, &y| acc + y);
+        self.hi[h] * sum(&self.lo[l..]) + sum(&self.hi[h + 1..])
+    }
 }
 
 /// The rows of one level: row `row` has `count(row)` entries, pushed in column order by `row`.
@@ -125,6 +168,17 @@ pub(crate) trait Level: Sync {
     /// The round message over this level's row pairs, as `Rounds::message` computes it from
     /// stored rows (with `s1` false the q(1) values may be left zero).
     fn message(&self, terms: &[(usize, usize, usize)], e: &[Vec<K>], s1: bool) -> Vec<[K; 3]>;
+    /// `message` with the weights split ([`Source::split_eq`]); by default from the full tables.
+    fn message_split(&self, terms: &[(usize, usize, usize)], e: &[SplitEq], s1: bool) -> Vec<[K; 3]> {
+        let full: Vec<Vec<K>> = e.iter().map(SplitEq::table).collect();
+        self.message(terms, &full, s1)
+    }
+    /// This round's message (split weights `e`, every q(1) computed) and the next round's (weights `e_next`) in
+    /// one pass, the next one as a polynomial in this round's challenge: per term (q(0), q(1), q(inf)), each the
+    /// coefficients (c0, c1, c2) of c0 + c1 r + c2 r^2. None when the level does not fuse rounds (the default).
+    fn message_fused(&self, _terms: &[(usize, usize, usize)], _e: &[SplitEq], _e_next: &[SplitEq]) -> Option<(Vec<[K; 3]>, NextMessage)> {
+        None
+    }
     /// The stored matrix of this level (`rows` rows of `stride` slots).
     fn materialize(&self, rows: usize, stride: usize) -> CycleMajor {
         self.materialize_then(rows, stride, |_, _| ()).0
@@ -138,7 +192,32 @@ pub(crate) trait Level: Sync {
     fn tail(&self) -> Option<TailRow> {
         None
     }
+    /// The dense extras this source's messages have included so far, for the rounds from this level on (the
+    /// first stored one): per extra its cycle point j, its table x bound at this level's point (one entry per
+    /// row), and its pair sums with the next round's weights `e` (sum_p e[j][p] x(2p), sum_p e[j][p] x(2p + 1)).
+    /// None by default.
+    fn extras(&self, _e: &[Vec<K>]) -> Vec<Extra> {
+        Vec::new()
+    }
+    /// The dense products' sums of this round ([`RamProducts::sums`] over the products' rows bound at this level),
+    /// which the source's `message_split` computed in its pass; None for a source without products.
+    fn product_sums(&self) -> Option<[K; 6]> {
+        None
+    }
+    /// The dense products' rows at this level (the first stored one), bound at its point, and the padding row of
+    /// the rows after them; None for a source without products.
+    fn product_rows(&self) -> Option<(Vec<[K; 3]>, [K; 3])> {
+        None
+    }
 }
+
+/// A dense extra of the cycle rounds as a [`Level`] hands it over: (cycle point j, table x), and its next
+/// round's pair sums.
+pub(crate) type Extra = ((usize, Vec<K>), (K, K));
+
+/// The next round's message as a polynomial in this round's challenge ([`Level::message_fused`]): per term
+/// (q(0), q(1), q(inf)), each the coefficients (c0, c1, c2) of c0 + c1 r + c2 r^2.
+pub(crate) type NextMessage = Vec<[[K; 3]; 3]>;
 
 /// A row that repeats to the end of the matrix (`CycleMajor` stores it once): from row `from` on,
 /// every row has these entries (`ks`, `stride` slots each, and `meta`, sorted by column).
@@ -153,9 +232,8 @@ pub(crate) struct TailRow {
 /// with dense extras (j, x). Each round sends s(X) = sum_j pi_j eq(tau_j,i, X) Q_j(X) in full,
 /// with pi_j the bound eq prefix of point j. The first `virtual_rounds` (at least one) rounds'
 /// rows are built on the fly from `src` and the matrix is materialized directly at that level (no
-/// lower level is ever stored). Returns the point and the bound matrix.
-/// `first`, when given, holds every extra's first-round pair sums (sum_p eq(tau_j[1..], p) x(2p),
-/// the same with x(2p + 1)), computed by whoever built the extra in that pass.
+/// lower level is ever stored). The source's messages include the extras in those rounds, and its first stored
+/// level hands them over bound ([`Level::extras`]). Returns the point and the bound matrix.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn cycle_rounds_from<P: crate::protocol::ProverTr + ?Sized, L: Source>(
     tr: &mut P,
@@ -165,12 +243,10 @@ pub(crate) fn cycle_rounds_from<P: crate::protocol::ProverTr + ?Sized, L: Source
     lay: &Layout,
     tau: &[&[K]],
     scale: &[K],
-    extras: Vec<(usize, Vec<K>)>,
-    first: Option<Vec<(K, K)>>,
     claims: Option<Vec<K>>,
     grind: u32,
 ) -> (Vec<K>, CycleMajor) {
-    run_rounds(tr, src, virtual_rounds, stride, lay, tau, scale, extras, first, claims, grind, None)
+    run_rounds(tr, src, virtual_rounds, stride, lay, tau, scale, claims, grind, None)
 }
 
 /// [`cycle_rounds_from`] with dense [`Products`] (Jolt's region terms) and no per-point claims (their round
@@ -187,7 +263,7 @@ pub(crate) fn cycle_rounds_with_products<P: crate::protocol::ProverTr + ?Sized, 
     prods: &mut RamProducts,
     grind: u32,
 ) -> (Vec<K>, CycleMajor) {
-    run_rounds(tr, src, virtual_rounds, stride, lay, tau, scale, Vec::new(), None, None, grind, Some(prods))
+    run_rounds(tr, src, virtual_rounds, stride, lay, tau, scale, None, grind, Some(prods))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -199,8 +275,6 @@ fn run_rounds<P: crate::protocol::ProverTr + ?Sized, L: Source>(
     lay: &Layout,
     tau: &[&[K]],
     scale: &[K],
-    mut extras: Vec<(usize, Vec<K>)>,
-    first: Option<Vec<(K, K)>>,
     mut claims: Option<Vec<K>>,
     grind: u32,
     mut prods: Option<&mut RamProducts>,
@@ -212,8 +286,10 @@ fn run_rounds<P: crate::protocol::ProverTr + ?Sized, L: Source>(
     let virt = virtual_rounds.min(n);
     let mut m: Option<CycleMajor> = None;
     assert!(virt >= 1 && stride == lay.stride() && n >= 1 && tau.iter().all(|t| t.len() == n) && scale.len() == lay.terms.len());
-    // e[j][m] = eq(tau_j[i+1..], m) over the unbound variables above the current one.
-    let mut e: Vec<Vec<K>> = tau.iter().map(|t| crate::field::eq::eq_table_par(&t[1..])).collect();
+    // e[j][m] = eq(tau_j[i+1..], m) over the unbound variables above the current one, from round `full` on (the
+    // first stored round for a source that splits the virtual rounds' weights, empty before).
+    let full = if src.split_eq() { virt } else { 0 };
+    let mut e: Vec<Vec<K>> = if full == 0 { tau.iter().map(|t| crate::field::eq::eq_table_par(&t[1..])).collect() } else { vec![Vec::new(); tau.len()] };
     let mut pi = vec![one(); tau.len()];
     let mut point = Vec::with_capacity(n);
     let trace = std::env::var_os("MAGNETAR_TWIST_TRACE").is_some();
@@ -222,17 +298,46 @@ fn run_rounds<P: crate::protocol::ProverTr + ?Sized, L: Source>(
     }
     // The message of the next stored round when the bind computed it.
     let mut pending: Option<Msg> = None;
-    // The extras' next-round sums when their fold (or, for the first round, their builder)
-    // computed them.
-    assert!(first.as_ref().is_none_or(|f| f.len() == extras.len()));
-    let mut extras_msg: Option<Vec<(K, K)>> = first;
+    // The dense extras from the first stored level on (the source's messages include them before), and their
+    // next-round sums when their fold (or, at that level, the source) computed them.
+    let mut extras: Vec<(usize, Vec<K>)> = Vec::new();
+    let mut extras_msg: Option<Vec<(K, K)>> = None;
+    let mut handed: Vec<Extra> = Vec::new();
+    // A virtual round's message that the previous round's pass computed, as a polynomial in that round's challenge.
+    let mut fused_next: Option<NextMessage> = None;
     for i in 0..n {
         let start = std::time::Instant::now();
         // With per-point claims, Q_j(1) follows from claim_j = s_j(0) + s_j(1) (Gruen), so the
         // kernels skip it; without them (or when pi_j tau_j,i = 0) they compute it.
         let inv: Option<Vec<K>> = claims.as_ref().and_then(|_| pi.iter().zip(tau).map(|(&p, t)| (p * t[i]).inverse()).collect());
         let s1 = inv.is_none();
-        let (mut q, counts) = if i < virt {
+        // The dense products' sums of a virtual round, from the source's pass.
+        let mut psums: Option<[K; 6]> = None;
+        let (mut q, counts) = if let Some(poly) = fused_next.take() {
+            // The previous round's pass computed this one as a polynomial in its challenge.
+            let r = point[i - 1];
+            (poly.iter().map(|c| c.map(|[c0, c1, c2]| c0 + r * (c1 + r * c2))).collect(), None)
+        } else if i < full {
+            let split: Vec<SplitEq> = tau.iter().map(|t| SplitEq::new(&t[i + 1..])).collect();
+            let level = src.level(&point);
+            let fused = if i + 1 < full {
+                let next: Vec<SplitEq> = tau.iter().map(|t| SplitEq::new(&t[i + 2..])).collect();
+                level.message_fused(&lay.terms, &split, &next)
+            } else {
+                None
+            };
+            match fused {
+                Some((q, poly)) => {
+                    fused_next = Some(poly);
+                    (q, None)
+                }
+                None => {
+                    let q = level.message_split(&lay.terms, &split, s1);
+                    psums = level.product_sums();
+                    (q, None)
+                }
+            }
+        } else if i < virt {
             (src.level(&point).message(&lay.terms, &e, s1), None)
         } else if let Some((q, counts)) = pending.take() {
             (q, Some(counts))
@@ -280,7 +385,11 @@ fn run_rounds<P: crate::protocol::ProverTr + ?Sized, L: Source>(
             big_q[*j][0] += x0;
             big_q[*j][1] += x1;
         }
-        let output = prods.as_deref().map_or([zero(); 3], |pr| pr.message(&e[2], &mut big_q[2]));
+        let output = match prods.as_deref() {
+            None => [zero(); 3],
+            Some(pr) if i < virt => pr.apply(psums.take().expect("a source with products sums them in its virtual rounds"), &mut big_q[2]),
+            Some(pr) => pr.message(&e[2], &mut big_q[2]),
+        };
         if let (Some(inv), Some(cl)) = (&inv, &claims) {
             for j in 0..tau.len() {
                 // pi_j (a_j Q_j(0) + tau_j,i Q_j(1)) = claim_j, with a_j = 1 + tau_j,i.
@@ -312,7 +421,9 @@ fn run_rounds<P: crate::protocol::ProverTr + ?Sized, L: Source>(
         if let Some(pr) = prods.as_deref_mut() {
             pr.bind(r);
         }
-        if i + 1 < n {
+        if i + 1 == full && i + 1 < n {
+            e = tau.iter().map(|t| crate::field::eq::eq_table_par(&t[i + 2..])).collect();
+        } else if i + 1 > full && i + 1 < n {
             #[cfg(not(zmm))]
             for ej in e.iter_mut() {
                 let next = crate::runtime::pool::collect(ej.len() / 2, |j| ej[2 * j] + ej[2 * j + 1]);
@@ -332,15 +443,26 @@ fn run_rounds<P: crate::protocol::ProverTr + ?Sized, L: Source>(
         if i + 1 == virt && i + 1 < n {
             // Materialize the first stored level directly, with its round's message per segment.
             let s1n = s1_next();
-            let (mm, parts) = src.level(&point).materialize_then(1 << (n - virt), lay.stride(), |sg, seg| {
+            let level = src.level(&point);
+            let (mm, parts) = level.materialize_then(1 << (n - virt), lay.stride(), |sg, seg| {
                 let half = (seg.offsets.len() - 1) / 2;
                 kern.segment_message(seg, sg * half, &e, s1n)
             });
+            handed = level.extras(&e);
+            if let Some(pr) = prods.as_deref_mut() {
+                let (rows, padding) = level.product_rows().expect("a source with products hands over their rows");
+                pr.set_rows(rows, padding);
+            }
             let (gs, cs): (Vec<Vec<[K; 3]>>, Vec<Vec<u32>>) = parts.into_iter().unzip();
             pending = Some((reduce_terms(gs, lay.terms.len()), cs));
             m = Some(mm);
         } else if i + 1 == virt {
-            m = Some(src.level(&point).materialize(1 << (n - virt), lay.stride()));
+            let level = src.level(&point);
+            if let Some(pr) = prods.as_deref_mut() {
+                let (rows, padding) = level.product_rows().expect("a source with products hands over their rows");
+                pr.set_rows(rows, padding);
+            }
+            m = Some(level.materialize(1 << (n - virt), lay.stride()));
         } else if i >= virt && i + 1 < n {
             // Bind, with the next round's message.
             let (bound, msg) = kern.bind_message(m.take().unwrap(), r, counts.unwrap(), &e, s1_next());
@@ -357,11 +479,7 @@ fn run_rounds<P: crate::protocol::ProverTr + ?Sized, L: Source>(
             extras_msg = Some(
                 extras
                     .iter_mut()
-                    .map(|(j, x)| {
-                        let sums = fold_extra(x, r, &e[*j]);
-                        pad_extra(x, 2 * e[*j].len());
-                        sums
-                    })
+                    .map(|(j, x)| fold_extra(x, r, &e[*j]))
                     .collect(),
             );
         } else {
@@ -370,10 +488,16 @@ fn run_rounds<P: crate::protocol::ProverTr + ?Sized, L: Source>(
             }
         }
         #[cfg(not(zmm))]
-        for (j, x) in extras.iter_mut() {
+        for (_, x) in extras.iter_mut() {
             super::fold_table(x, r);
-            if i + 1 < n {
-                pad_extra(x, 2 * e[*j].len());
+        }
+        // The extras handed over at the first stored level are bound there already: they join after the fold.
+        if !handed.is_empty() {
+            let (xs, sums): (Vec<_>, Vec<_>) = std::mem::take(&mut handed).into_iter().unzip();
+            extras.extend(xs);
+            // Without the fused fold (no ZMM) the next round sums every extra itself.
+            if let Some(f) = &mut extras_msg {
+                f.extend(sums);
             }
         }
         if trace && (i < 7 || i + 1 == n) {

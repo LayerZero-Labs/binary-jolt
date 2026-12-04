@@ -481,6 +481,167 @@ pub(crate) fn val_rounds<P: ProverTr + ?Sized>(
     (r_val, wa_r)
 }
 
+/// Up to this many entries a level of [`val_rounds_sparse`] is stored ([`lt_pair_rounds`] from there).
+pub(crate) const SPARSE_DENSE_LEN: usize = 1 << 12;
+
+/// A pair of entries (2m, 2m + 1) of a level of [`val_rounds_sparse`] whose cycles hold a store: WA and Inc at both
+/// entries; `seen` marks the entries bound from the level below (the others hold no store: Inc 0, WA from the trace).
+#[derive(Clone, Copy)]
+struct Active {
+    m: usize,
+    wa: [K; 2],
+    inc: [K; 2],
+    seen: u8,
+}
+
+/// [`val_rounds`] for a trace with few nonzero increments, listed in `stores` (the cycles before `tail` with a nonzero
+/// increment, ascending). A pair of a level adds to the round's cubic only if one of its entries has a nonzero
+/// increment (Inc is 0 on both otherwise), so the rounds run on the pairs whose cycles hold a store: each round binds
+/// their entries, and an entry without a store (Inc 0) takes WA from the trace (eq(r_k, .) summed over runs of equal
+/// addresses, weighted by the bound coordinates' eq). A level is stored once it has at most `dense_len` entries or
+/// its pairs with a store cover more than an eighth of the trace, and [`lt_pair_rounds`] runs from there. The messages
+/// are [`val_rounds`]' (field sums are exact), so the bytes are the same.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn val_rounds_sparse<P: ProverTr + ?Sized>(
+    tr: &mut P,
+    r_k: &[K],
+    r_t: &[K],
+    addr: &(impl Fn(usize) -> usize + Sync),
+    inc: &(impl Fn(usize) -> u64 + Sync),
+    fold: &WordFold,
+    tail: usize,
+    stores: &[u32],
+    dense_len: usize,
+    ph: &mut Phases,
+) -> (Vec<K>, K) {
+    let n = r_t.len();
+    let t = 1usize << n;
+    assert!(n >= 2 && tail <= t && dense_len >= 2);
+    assert!(stores.windows(2).all(|w| w[0] < w[1]) && stores.last().is_none_or(|&u| (u as usize) < tail));
+    let eq_k = EqSplit::new(r_k);
+    let inc_at = |u: usize| match inc(u) {
+        0 => zero(),
+        w => fold.fold(w),
+    };
+    // WA of the entry x of a level of w.len() cycles per entry, w the eq weights of its bound coordinates: runs of
+    // equal addresses add their eq mass times eq(r_k, address).
+    let block_wa = |x: usize, w: &[K]| -> K {
+        let base = x * w.len();
+        let (mut a, mut run, mut total) = (addr(base), w[0], zero());
+        for (c, &wc) in w.iter().enumerate().skip(1) {
+            let b = addr(base + c);
+            if b != a {
+                total += run * eq_k.at(a);
+                (a, run) = (b, zero());
+            }
+            run += wc;
+        }
+        total + run * eq_k.at(a)
+    };
+    let message = |level: &[Active], rest: &LtRest| -> [K; 4] {
+        level
+            .par_chunks(1 << 10)
+            .map(|ch| {
+                let mut acc = Cubic::zero();
+                for p in ch {
+                    let (lt0, lt1) = (rest.at(2 * p.m), rest.at(2 * p.m + 1));
+                    acc.add(V::of(lt0), V::of(lt1), V::of(p.wa[0]), V::of(p.wa[1]), V::of(p.inc[0]), V::of(p.inc[1]));
+                }
+                acc.get()
+            })
+            .reduce(|| [zero(); 4], merge4)
+    };
+    // Round 0's pairs with a store, from the trace.
+    let mut level: Vec<Active> = Vec::with_capacity(stores.len());
+    for &u in stores {
+        let m = u as usize >> 1;
+        if level.last().is_none_or(|p| p.m != m) {
+            level.push(Active { m, wa: [zero(); 2], inc: [zero(); 2], seen: 3 });
+        }
+    }
+    level.par_iter_mut().for_each(|p| {
+        for h in 0..2 {
+            p.wa[h] = eq_k.at(addr(2 * p.m + h));
+            p.inc[h] = inc_at(2 * p.m + h);
+        }
+    });
+    let mut coeffs = message(&level, &LtRest::new(r_t, zero()));
+    ph.mark("first round");
+    let grind = grind_bits(VAL_LOSS);
+    let mut point = Vec::with_capacity(n);
+    // LT of the bound coordinates against r_t's.
+    let mut lt = zero();
+    loop {
+        let i = point.len();
+        let r = prove_round(tr, &coeffs, grind);
+        point.push(r);
+        lt = lt_step(lt, r, r_t[i]);
+        // Level j = i + 1: the pairs' entries bound at r, grouped into pairs.
+        let (j, m) = (i + 1, Mul::new(r));
+        let len = t >> j;
+        let mut next: Vec<Active> = Vec::with_capacity(level.len());
+        for p in &level {
+            let (wa, x) = (m.fold(V::of(p.wa[0]), V::of(p.wa[1])).get(), m.fold(V::of(p.inc[0]), V::of(p.inc[1])).get());
+            let h = p.m & 1;
+            match next.last_mut() {
+                Some(q) if q.m == p.m >> 1 => {
+                    q.wa[h] = wa;
+                    q.inc[h] = x;
+                    q.seen |= 1 << h;
+                }
+                _ => {
+                    let mut q = Active { m: p.m >> 1, wa: [zero(); 2], inc: [zero(); 2], seen: 1 << h };
+                    q.wa[h] = wa;
+                    q.inc[h] = x;
+                    next.push(q);
+                }
+            }
+        }
+        drop(std::mem::take(&mut level));
+        let rest = LtRest::new(&r_t[j..], lt);
+        if len <= dense_len || j == n - 1 || next.len() << (j + 1) > t / 8 {
+            // Store level j: WA of every entry from the trace, Inc 0 but at the pairs with a store.
+            let w = eq_table(&point);
+            let live = stored(tail.div_ceil(1 << j), len);
+            let mut tabs = vec![zero(); 2 * live];
+            let (tb, tc) = tabs.split_at_mut(live);
+            let c = chunk_len(live);
+            tb.par_chunks_mut(c).enumerate().for_each(|(k, o)| {
+                for (x, v) in o.iter_mut().enumerate() {
+                    *v = block_wa(k * c + x, &w);
+                }
+            });
+            for p in &mut next {
+                for h in 0..2 {
+                    tc[2 * p.m + h] = p.inc[h];
+                    if p.seen >> h & 1 == 0 {
+                        p.wa[h] = tb[2 * p.m + h];
+                    }
+                }
+            }
+            let coeffs = message(&next, &rest);
+            let wa_tail = eq_k.at(addr(t - 1));
+            let wa_r = lt_pair_rounds(tr, tabs, len, live, wa_tail, coeffs, grind, &mut point, r_t, lt)[1];
+            ph.mark("rounds");
+            return (point, wa_r);
+        }
+        // The entries without a store: WA from the trace (Inc 0).
+        if next.iter().any(|q| q.seen != 3) {
+            let w = eq_table(&point);
+            next.par_iter_mut().filter(|q| q.seen != 3).for_each(|q| {
+                for h in 0..2 {
+                    if q.seen >> h & 1 == 0 {
+                        q.wa[h] = block_wa(2 * q.m + h, &w);
+                    }
+                }
+                q.seen = 3;
+            });
+        }
+        coeffs = message(&next, &rest);
+        level = next;
+    }
+}
+
 /// Verifier of the Val evaluation given v_p = Val_p(r_k, r_t) - M0_p(r_k) per value point.
 pub(crate) fn verify_val_eval<V: VerifierTr + ?Sized>(tr: &mut V, r_t: &[K], v: &[K]) -> Result<ValEval> {
     tr.check_grind(grind_bits(GAMMA_LOSS))?;
@@ -494,4 +655,109 @@ pub(crate) fn verify_val_eval<V: VerifierTr + ?Sized>(tr: &mut V, r_t: &[K], v: 
         return Err(crate::protocol::Error::Reject("Twist Val evaluation final identity"));
     }
     Ok(ValEval { r_val, addr: wa_r, inc })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::protocol::{jt, TestRng};
+
+    /// A trace of 2^n cycles over 2^l addresses for the Val evaluation: `addr` and `inc`, with a halted tail from
+    /// `tail` (the last cycle's address, increment 0).
+    struct Trace {
+        n: usize,
+        l: usize,
+        addr: Vec<usize>,
+        inc: Vec<u64>,
+        tail: usize,
+    }
+
+    impl Trace {
+        /// Stores at the cycles before `tail` that `store` picks (to address `to(u)`), reads elsewhere.
+        fn new(rng: &mut TestRng, n: usize, l: usize, tail: usize, store: impl Fn(&mut TestRng, usize) -> bool, to: impl Fn(&mut TestRng, usize) -> usize) -> Self {
+            let t = 1usize << n;
+            let (mut addr, mut inc) = (vec![0usize; t], vec![0u64; t]);
+            for u in 0..tail {
+                if store(rng, u) {
+                    addr[u] = to(rng, u) % (1 << l);
+                    inc[u] = (rng.next_u64() >> (rng.next_u64() % 64)).max(1);
+                } else {
+                    addr[u] = (rng.next_u64() % (1 << l)) as usize;
+                }
+            }
+            let last = if tail < t { (rng.next_u64() % (1 << l)) as usize } else { addr[t - 1] };
+            addr[tail..].fill(last);
+            Trace { n, l, addr, inc, tail }
+        }
+    }
+
+    /// `val_rounds_sparse` sends `val_rounds`' messages (the transcript's bytes: every round's coefficients) and
+    /// returns its point and WA claim, with the levels stored at every possible switch point (`dense_len` 2 .. 2^n).
+    fn check(rng: &mut TestRng, tr: &Trace, what: &str) {
+        let t = 1usize << tr.n;
+        let (r_k, r_t, nu) = (rng.ks(tr.l), rng.ks(tr.n), rng.ks(6));
+        let fold = WordFold::at(&nu);
+        let stores: Vec<u32> = (0..tr.tail).filter(|&u| tr.inc[u] != 0).map(|u| u as u32).collect();
+        let (addr, inc) = (|u: usize| tr.addr[u], |u: usize| tr.inc[u]);
+        let mut ph = Phases::new("val evaluation test");
+        let mut dense = jt::prover(b"val rounds");
+        let want = val_rounds(&mut dense, &r_k, &r_t, &addr, &inc, &fold, tr.tail, &mut ph);
+        let mut dense_len = 2;
+        while dense_len <= t {
+            let mut sparse = jt::prover(b"val rounds");
+            let got = val_rounds_sparse(&mut sparse, &r_k, &r_t, &addr, &inc, &fold, tr.tail, &stores, dense_len, &mut ph);
+            let at = format!("{what}: n = {}, l = {}, tail = {}, {} stores, dense_len = {dense_len}", tr.n, tr.l, tr.tail, stores.len());
+            assert!(sparse.narg() == dense.narg(), "messages differ: {at}");
+            assert!(got == want, "point or WA claim differs: {at}");
+            dense_len *= 2;
+        }
+    }
+
+    /// Store densities from none to every cycle, around the RAM Twist's 1/16 choice (just below, at, just above),
+    /// with and without a halted tail, over a small dense eq(r_k, .) table and a split one (l = 14).
+    #[test]
+    fn sparse_val_rounds_match_the_dense_ones_at_every_store_density() {
+        let mut rng = TestRng(0x7a1_5ca1e);
+        for (case, &n) in [2usize, 3, 6, 9, 12, 13].iter().enumerate() {
+            let t = 1usize << n;
+            for &per in &[0u64, 1 << 20, 1024, 64, 17, 16, 15, 4, 2, 1] {
+                let tail = match case % 3 {
+                    0 => t,
+                    1 => t - 1 - (rng.next_u64() as usize) % (t / 2),
+                    _ => (rng.next_u64() as usize) % t,
+                };
+                let l = if per.is_multiple_of(2) { 5 } else { 14 };
+                let tr = Trace::new(&mut rng, n, l, tail, |r, _| per != 0 && r.next_u64() % per == 0, |r, _| r.next_u64() as usize);
+                check(&mut rng, &tr, &format!("one store in {per}"));
+            }
+        }
+    }
+
+    /// Edge cases: every store to one address; stores only in the first pair or only in the last pair before the
+    /// tail; a single store; clustered stores (the pairs with a store cover an eighth of the trace at some level);
+    /// the 2^12-entry switch of the RAM Twist (n = 13, 14 with dense_len = SPARSE_DENSE_LEN among the sweep).
+    #[test]
+    fn sparse_val_rounds_match_the_dense_ones_on_edge_cases() {
+        let mut rng = TestRng(0xed6e_ca5e);
+        for n in [4usize, 10, 13, 14] {
+            let t = 1usize << n;
+            for tail in [t, t - 3, t / 2 + 1] {
+                let one = Trace::new(&mut rng, n, 8, tail, |r, _| r.next_u64().is_multiple_of(8), |_, _| 77);
+                check(&mut rng, &one, "every store to one address");
+                let first = Trace::new(&mut rng, n, 8, tail, |_, u| u < 2, |r, _| r.next_u64() as usize);
+                check(&mut rng, &first, "stores in the first pair");
+                let end = tail & !1;
+                let last = Trace::new(&mut rng, n, 8, tail, |_, u| u + 2 >= end && u < tail, |r, _| r.next_u64() as usize);
+                check(&mut rng, &last, "stores in the last pair before the tail");
+                let single = Trace::new(&mut rng, n, 8, tail, |_, u| u == tail / 3, |r, _| r.next_u64() as usize);
+                check(&mut rng, &single, "a single store");
+                // Stores in every cycle of the first eighth: the pairs with a store cover 1/8 of the trace.
+                let cluster = Trace::new(&mut rng, n, 8, tail, |_, u| u < t / 8, |r, _| r.next_u64() as usize);
+                check(&mut rng, &cluster, "stores in the first eighth");
+                let wider = Trace::new(&mut rng, n, 8, tail, |_, u| u < t / 8 + 2, |r, _| r.next_u64() as usize);
+                check(&mut rng, &wider, "stores just past the first eighth");
+            }
+        }
+        assert_eq!(SPARSE_DENSE_LEN, 1 << 12, "n = 13, 14 reach the switch at 2^12 entries");
+    }
 }

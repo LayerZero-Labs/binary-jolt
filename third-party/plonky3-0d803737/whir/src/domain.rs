@@ -1,6 +1,7 @@
+// Modified by LayerZero Labs in 2026 (from Plonky3); see third-party/plonky3-0d803737/MODIFICATIONS.md.
 //! Evaluation-domain operations used by the non-hiding WHIR prover.
 
-use p3_commit::{Encoder, zero_padded};
+use p3_commit::{Encoder, RowSink, hand_over_rows, zero_padded};
 use p3_dft::TwoAdicSubgroupDft;
 use p3_field::{ExtensionField, Field, PackedValue, TwoAdicField};
 use p3_matrix::Matrix;
@@ -69,6 +70,28 @@ where
         log_inv_rate: usize,
     ) -> RowMajorMatrix<EF> {
         self.encode_extension_batch_padded(zero_padded(message, log_inv_rate), log_inv_rate)
+    }
+
+    // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): the borrowed encoding with a row sink, so a round's
+    // commitment can hash each codeword row as the encoder finishes it.
+    /// As [`Self::encode_extension_batch_borrowed`], handing every finished codeword row to `sink` once.
+    ///
+    /// A row goes over flattened: its `message.width * EF::DIMENSION` basis coefficients, element after element.
+    ///
+    /// A domain may hand rows over while it still holds them in cache.
+    ///
+    /// The default hands them over once the whole codeword is done.
+    fn encode_extension_batch_borrowed_with(
+        &self,
+        message: RowMajorMatrixView<'_, EF>,
+        log_inv_rate: usize,
+        sink: &RowSink<'_, F>,
+    ) -> RowMajorMatrix<EF> {
+        let codeword = self.encode_extension_batch_borrowed(message, log_inv_rate);
+        let width = codeword.width;
+        let flat = EF::flatten_to_base(codeword.values);
+        hand_over_rows(&flat, width * EF::DIMENSION, 0, sink);
+        RowMajorMatrix::new(EF::reconstitute_from_base(flat), width)
     }
 
     /// Returns selector coordinates for a queried codeword position.

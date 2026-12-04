@@ -147,6 +147,35 @@ pub(crate) fn word_mle_multi(r: &[K], word: impl Fn(usize) -> u64 + Sync, mf: &M
     }
 }
 
+/// [`word_mle_multi`] from the cycles whose words are nonzero (`at`, ascending; every other word is 0): sum over u in
+/// `at` of eq(r, u) fold_q(word(u)), for every value slot of `mf`. The same values (field sums are exact).
+pub(crate) fn word_mle_sparse(r: &[K], at: &[u32], word: impl Fn(usize) -> u64 + Sync, mf: &MultiFold) -> Vec<K> {
+    fn run<const NQ: usize>(r: &[K], at: &[u32], word: &(impl Fn(usize) -> u64 + Sync), mf: &MultiFold) -> Vec<K> {
+        let eq = EqSplit::new(r);
+        at.par_chunks(1 << 12)
+            .map(|ch| {
+                let mut acc = [Wide::zero(); NQ];
+                for &u in ch {
+                    let f = mf.fold::<NQ>(word(u as usize));
+                    let m = Mul::new(eq.at(u as usize));
+                    for q in 0..NQ {
+                        acc[q].madd(&m, V::of(f[q]));
+                    }
+                }
+                acc.map(Wide::get)
+            })
+            .reduce(|| [zero(); NQ], |a, b| std::array::from_fn(|q| a[q] + b[q]))
+            .to_vec()
+    }
+    match mf.slots() {
+        1 => run::<1>(r, at, &word, mf),
+        2 => run::<2>(r, at, &word, mf),
+        3 => run::<3>(r, at, &word, mf),
+        4 => run::<4>(r, at, &word, mf),
+        q => panic!("{q} value slots (at most 4)"),
+    }
+}
+
 /// sum_t eq(r, t) fold_j(word(t)) over t in {0,1}^len(r), for every fold j.
 pub(crate) fn word_mle(r: &[K], word: impl Fn(usize) -> u64 + Sync, folds: &[&WordFold]) -> Vec<K> {
     let lo_vars = r.len() / 2;

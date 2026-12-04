@@ -14,10 +14,14 @@ const GRID_BYTE_TABLES_MAX: usize = 1 << 20;
 /// The deepest small-value grid of a broadcast stage (3^l moments per point; the guard patterns of a block are u32 keys).
 const GRID_MAX: usize = 5;
 
-/// The default grid depth: on the M4 at 2^24 the frontend's three broadcast stages take 400 ms at l = 3 against 514 ms
-/// with round 0 from the guard-masked words and 432 ms at l = 4 (the select stage reads every case's word wherever its
-/// guard is set in the block, so wider blocks read more).
-const GRID_DEFAULT: usize = 3;
+/// The default grid depth, the deepest. Each extra level binds one more challenge before the storing pass: the stored
+/// tables hold 2^(n-l) positions, so the storing pass writes less and every batch round after it is shorter. Beside the
+/// M Router (DL-B, [`super::prove_broadcast_joint`]) the grid's rounds 1 ..= l - 1 also cost nothing: in the lockstep
+/// the stage waits there for the Router's folds of its 64-cycle blocks. On a 16-core desktop, l = 5 against l = 3
+/// shortened DL-B and DL-C most on the largest traces (2^26 cycles) and changed nothing measurable on the smallest
+/// (2^17 to 2^19). (An earlier M4 measurement at 2^24 had the three broadcast stages at 400 ms with l = 3 against
+/// 432 ms with l = 4.)
+const GRID_DEFAULT: usize = GRID_MAX;
 
 /// The low cycle variables whose rounds come from one small-value grid pass ([`grid_rounds`]), or `None` for round 0
 /// from the guard-masked words. [`GRID_DEFAULT`], or MAGNETAR_DL_GRID=l (0: off; clamped to 2 ..= 5). The tables are then stored after l - 1 more challenges, at least [`batch_depth`]'s. The proof

@@ -1,3 +1,4 @@
+// Modified by LayerZero Labs in 2026 (from Plonky3); see third-party/plonky3-0d803737/MODIFICATIONS.md.
 use alloc::vec;
 use alloc::vec::Vec;
 use core::fmt::Debug;
@@ -114,13 +115,16 @@ pub trait Mmcs<T: Send + Sync + Clone>: Clone {
     /// A scheme may hash the rows there, while the producer still holds them in cache.
     ///
     /// The default ignores them and commits the matrix once it is whole.
-    fn commit_matrix_streamed<Fill>(
+    // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): the closure may produce any matrix type, so a scheme
+    // that commits a view of a matrix, such as an extension matrix's flattened rows, can stream it too.
+    fn commit_matrix_streamed<M, Fill>(
         &self,
         dimensions: Dimensions,
         fill: Fill,
-    ) -> (Self::Commitment, Self::ProverData<RowMajorMatrix<T>>)
+    ) -> (Self::Commitment, Self::ProverData<M>)
     where
-        Fill: FnOnce(&RowSink<'_, T>) -> RowMajorMatrix<T>,
+        M: Matrix<T>,
+        Fill: FnOnce(&RowSink<'_, T>) -> M,
     {
         let _ = dimensions;
         self.commit_matrix(fill(&|_, _| {}))
@@ -294,6 +298,20 @@ impl<T: Send + Sync + Clone, M: Mmcs<T>> Mmcs<T> for &M {
         inputs: Vec<Mat>,
     ) -> (Self::Commitment, Self::ProverData<Mat>) {
         (**self).commit(inputs)
+    }
+
+    // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): a borrowed scheme commits a produced matrix as the
+    // scheme it borrows does, streamed where that one streams, not through the default.
+    fn commit_matrix_streamed<Mat, Fill>(
+        &self,
+        dimensions: Dimensions,
+        fill: Fill,
+    ) -> (Self::Commitment, Self::ProverData<Mat>)
+    where
+        Mat: Matrix<T>,
+        Fill: FnOnce(&RowSink<'_, T>) -> Mat,
+    {
+        (**self).commit_matrix_streamed(dimensions, fill)
     }
 
     fn open_batch<Mat: Matrix<T>>(
