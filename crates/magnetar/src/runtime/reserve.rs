@@ -8,7 +8,10 @@
 //! front to back with `MADV_POPULATE_WRITE` (which writes no byte) until the trace ends ([`trace_done`]).
 //! [`super::pool::RoomAllocator`] serves every fresh block of at least the pool's large size from the region's front
 //! ([`take`]: 2 MiB aligned; no range is served twice before the whole region is reused), so a block's first touch finds
-//! resident zero pages. A freed block's pages go back to the kernel ([`give_back`], `MADV_DONTNEED`).
+//! resident zero pages. A freed block's pages go back to the kernel ([`give_back`], `MADV_DONTNEED`). A helper never
+//! faults in a slice of a range handed out before it starts on it, and a range handed out while a helper faults in a
+//! slice of it waits for that slice before its pages go back ([`out_of_flight`]): no page stays faulted in under a
+//! freed block.
 //!
 //! Sized from the allocator's own view: the helpers stay at most [`AHEAD`] times the bytes of the blocks of 2 MiB and
 //! more allocated since the trace started ahead of the reserve's front (the bytes it handed out). The trace's own
@@ -78,6 +81,9 @@ const AHEAD: usize = 8;
 /// The default number of helpers: clearing pages is bound by memory bandwidth, which two threads fill on a desktop.
 const THREADS: usize = 2;
 
+/// The most helpers (`MAGNETAR_PREFAULT_RESERVE_THREADS` above it is cut down to it).
+const MAX_THREADS: usize = 16;
+
 /// How long a wait for the helpers to return lasts at most ([`halt`]); they see the stop within a slice or a
 /// millisecond, so it ends early but where a helper is stuck in the kernel (its step that needed it is then skipped).
 const HALT_NS: u64 = 10_000_000_000;
@@ -98,7 +104,7 @@ fn config() -> &'static Config {
         Config {
             on: switched_on(var("MAGNETAR_PREFAULT_RESERVE").as_deref()),
             ahead: var("MAGNETAR_PREFAULT_RESERVE_AHEAD").and_then(|v| v.trim().parse().ok()).unwrap_or(AHEAD),
-            threads: var("MAGNETAR_PREFAULT_RESERVE_THREADS").and_then(|v| v.trim().parse().ok()).unwrap_or(THREADS),
+            threads: var("MAGNETAR_PREFAULT_RESERVE_THREADS").and_then(|v| v.trim().parse().ok()).unwrap_or(THREADS).min(MAX_THREADS),
             rate: var("MAGNETAR_PREFAULT_RESERVE_RATE").as_deref().and_then(parse_bytes).unwrap_or(0),
             census: var("MAGNETAR_ALLOC_CENSUS").filter(|v| !v.is_empty()),
         }
@@ -289,6 +295,12 @@ struct Control {
     armed_ns: AtomicU64,
 }
 static CONTROL: Control = Control { stop: AtomicBool::new(false), helpers: AtomicUsize::new(0), armed_ns: AtomicU64::new(0) };
+
+/// The slice each helper is faulting in (its address; 0: none). A helper publishes it before it checks that the slice
+/// is not handed out yet, and every move of a region's front is sequentially consistent: a range handed out (or skipped)
+/// before a helper's check is never faulted in, and one handed out after waits, before its pages go back to the kernel,
+/// until no helper faults in a slice of it ([`out_of_flight`]). So no page is faulted in under a range given back.
+static IN_FLIGHT: [AtomicUsize; MAX_THREADS] = [const { AtomicUsize::new(0) }; MAX_THREADS];
 /// The smallest block the reserve serves; `usize::MAX` until the first region is mapped, so that the allocator's
 /// checks fail at one load.
 static MIN: AtomicUsize = AtomicUsize::new(usize::MAX);
@@ -358,12 +370,12 @@ fn arm_owned(c: &Config) -> Option<Armed> {
     CONTROL.helpers.fetch_add(c.threads, AcqRel);
     // Each helper's time per slice at the paced rate (0: unpaced).
     let pace_ns = if c.rate == 0 { 0 } else { (SLICE as u128 * 1_000_000_000 * c.threads as u128 / c.rate as u128) as u64 };
-    for _ in 0..c.threads {
+    for j in 0..c.threads {
         let ahead = c.ahead;
         let spawned = std::thread::Builder::new()
             .name("magnetar-reserve".into())
             .stack_size(256 << 10)
-            .spawn(move || help(slot, ahead, pace_ns));
+            .spawn(move || help(slot, j, ahead, pace_ns));
         if spawned.is_err() {
             CONTROL.helpers.fetch_sub(1, AcqRel);
         }
@@ -440,7 +452,7 @@ pub(crate) fn release_ahead() {
         let ahead = r.populated.load(Relaxed).min(r.len.load(Relaxed));
         let mut at = r.bump.load(Relaxed);
         while at < ahead {
-            match r.bump.compare_exchange_weak(at, ahead, AcqRel, Relaxed) {
+            match r.bump.compare_exchange_weak(at, ahead, SeqCst, Relaxed) {
                 Ok(_) => {
                     note(Kind::Released, ahead - at, at, 0);
                     RELEASED.fetch_add(ahead - at, Relaxed);
@@ -469,7 +481,7 @@ impl Drop for ReleaseAhead {
 fn retire(i: usize) {
     let r = &REGION[i];
     let len = r.len.load(Relaxed);
-    let used = r.bump.swap(len, AcqRel).min(len);
+    let used = r.bump.swap(len, SeqCst).min(len);
     discard(r.base.load(Relaxed) + used, len - used);
 }
 
@@ -490,7 +502,7 @@ fn reuse(i: usize) -> bool {
     note(Kind::Reused, len, i, 0);
     r.populated.store(0, Relaxed);
     // A read-modify-write, so that a take whose move of the front reads this value or a later one sees the discard.
-    r.bump.compare_exchange(len, 0, AcqRel, Relaxed).is_ok()
+    r.bump.compare_exchange(len, 0, SeqCst, Relaxed).is_ok()
 }
 
 /// Stop the helpers and wait until they return, so that no page is faulted in after its range is given back: false
@@ -527,9 +539,9 @@ impl Drop for Leave {
     }
 }
 
-/// A helper of region `i`: faults in the next slice not handed out yet, front to back, as far past the front as
+/// Helper `j` of region `i`: faults in the next slice not handed out yet, front to back, as far past the front as
 /// [`ahead_limit`] allows (waiting while it is that far ahead), one slice per `pace_ns` at most, until it is stopped.
-fn help(i: usize, ahead: usize, pace_ns: u64) {
+fn help(i: usize, j: usize, ahead: usize, pace_ns: u64) {
     let leave = Leave(false);
     let r = &REGION[i];
     let (base, len) = (r.base.load(Relaxed), r.len.load(Relaxed));
@@ -567,7 +579,15 @@ fn help(i: usize, ahead: usize, pace_ns: u64) {
         if r.populated.compare_exchange(off, off + SLICE, AcqRel, Relaxed).is_err() {
             continue;
         }
-        match populate_slice(base + off) {
+        IN_FLIGHT[j].store(base + off, SeqCst);
+        if r.bump.load(SeqCst) > off {
+            // Handed out (or given back) since: its owner faults it in.
+            IN_FLIGHT[j].store(0, SeqCst);
+            continue;
+        }
+        let populated = populate_slice(base + off);
+        IN_FLIGHT[j].store(0, SeqCst);
+        match populated {
             Populated::Done => {}
             // A kernel without the advice: no helper faults in anything.
             Populated::Unsupported => {
@@ -613,10 +633,12 @@ fn populate_slice(at: usize) -> Populated {
 fn give_back_excess(r: &Region, room: Option<usize>) {
     let bump = r.bump.load(Relaxed);
     let to = front_past_excess(bump, r.populated.load(Relaxed).min(r.len.load(Relaxed)), room);
-    if to > bump && r.bump.compare_exchange(bump, to, AcqRel, Relaxed).is_ok() {
+    if to > bump && r.bump.compare_exchange(bump, to, SeqCst, Relaxed).is_ok() {
         note(Kind::Released, to - bump, bump, 2);
         RELEASED.fetch_add(to - bump, Relaxed);
-        discard(r.base.load(Relaxed) + bump, to - bump);
+        let start = r.base.load(Relaxed) + bump;
+        out_of_flight(start, to - bump);
+        discard(start, to - bump);
     }
 }
 
@@ -664,7 +686,7 @@ pub(crate) fn take(layout: Layout, zeroed: bool) -> Option<*mut u8> {
             r.live.fetch_sub(ext, Release);
             return None;
         }
-        match r.bump.compare_exchange_weak(at, at + ext, AcqRel, Relaxed) {
+        match r.bump.compare_exchange_weak(at, at + ext, SeqCst, Relaxed) {
             Ok(_) => break,
             Err(now) => at = now,
         }
@@ -675,6 +697,7 @@ pub(crate) fn take(layout: Layout, zeroed: bool) -> Option<*mut u8> {
     let keep = (ext / 2).next_multiple_of(SLICE);
     if zeroed && ahead > keep {
         // Not handed out yet: no one reads or writes these pages.
+        out_of_flight(base + at + keep, ahead - keep);
         discard(base + at + keep, ahead - keep);
         note(Kind::Released, ahead - keep, at + keep, 1);
         ahead = keep;
@@ -699,6 +722,7 @@ fn owner(p: *mut u8, size: usize) -> Option<&'static Region> {
 /// reserve's (the caller frees it).
 pub(crate) fn give_back(p: *mut u8, size: usize) -> bool {
     let Some(r) = owner(p, size) else { return false };
+    out_of_flight(p as usize, extent(size));
     discard(p as usize, extent(size));
     r.live.fetch_sub(extent(size), Release);
     true
@@ -715,12 +739,13 @@ pub(crate) unsafe fn resize(p: *mut u8, layout: Layout, new_size: usize) -> Opti
     let (old_ext, new_ext) = (extent(layout.size()), extent(new_size));
     if new_size >= MIN.load(Relaxed) {
         if new_ext <= old_ext {
+            out_of_flight(p as usize + new_ext, old_ext - new_ext);
             discard(p as usize + new_ext, old_ext - new_ext);
             r.live.fetch_sub(old_ext - new_ext, Release);
             return Some(p);
         }
         let at = p as usize - r.base.load(Relaxed);
-        if at + new_ext <= r.len.load(Relaxed) && r.bump.compare_exchange(at + old_ext, at + new_ext, AcqRel, Relaxed).is_ok() {
+        if at + new_ext <= r.len.load(Relaxed) && r.bump.compare_exchange(at + old_ext, at + new_ext, SeqCst, Relaxed).is_ok() {
             r.live.fetch_add(new_ext - old_ext, AcqRel);
             return Some(p);
         }
@@ -743,6 +768,7 @@ pub(crate) unsafe fn resize(p: *mut u8, layout: Layout, new_size: usize) -> Opti
     // SAFETY: both blocks hold at least the bytes copied, and they do not overlap (q is a fresh block).
     unsafe { std::ptr::copy_nonoverlapping(p, q, layout.size().min(new_size)) };
     note(Kind::Moved, new_size, layout.size(), 0);
+    out_of_flight(p as usize, old_ext);
     discard(p as usize, old_ext);
     r.live.fetch_sub(old_ext, Release);
     Some(q)
@@ -788,6 +814,33 @@ fn map(len: usize) -> Option<usize> {
 #[cfg(not(target_os = "linux"))]
 fn map(_: usize) -> Option<usize> {
     None
+}
+
+/// Wait until no helper faults in a slice of `[start, start + len)`, a range handed out or skipped (each faults in one
+/// slice at a time; one that starts after the range was handed out sees it so and skips it). A second at most: past it,
+/// the pages a helper still faults in there stay resident until the region is reused.
+fn out_of_flight(start: usize, len: usize) {
+    let end = start.saturating_add(len);
+    let mut since = None;
+    for slot in &IN_FLIGHT {
+        let mut spins = 0;
+        loop {
+            let at = slot.load(SeqCst);
+            if at == 0 || at >= end || at + SLICE <= start {
+                break;
+            }
+            if spins < 64 {
+                spins += 1;
+                std::hint::spin_loop();
+                continue;
+            }
+            let t0 = *since.get_or_insert_with(now_ns);
+            if now_ns() - t0 > 1_000_000_000 {
+                return;
+            }
+            std::thread::yield_now();
+        }
+    }
 }
 
 /// Give the pages of `[start, start + len)` back to the kernel (the range stays mapped and reads zero after): false
@@ -1175,6 +1228,40 @@ mod tests {
         if counted > 1 {
             assert!(past, "the other helpers stopped too");
         }
+    }
+
+    /// Blocks taken and freed at once while the helpers fault in pages at the front: no page under a freed block stays
+    /// resident (a helper never faults a slice in under a range given back).
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn no_page_stays_faulted_in_under_a_freed_block() {
+        let _one = exclusive();
+        if !config().on || config().ahead == 0 || span() == 0 || headroom().is_none_or(|room| room < 8 << 30) {
+            return;
+        }
+        let armed = arm_retried();
+        let arms = ARMS.load(Relaxed);
+        let r = &REGION[armed.0];
+        traced(64 << 20, 0);
+        let (base, from) = (r.base.load(Relaxed), r.bump.load(SeqCst));
+        let size = 3 << 20;
+        let layout = Layout::from_size_align(size, 64).unwrap();
+        for k in 0..((r.len.load(Relaxed) - from) / extent(size) / 2).min(4096) {
+            let p = take(layout, k % 2 == 0).expect("the owner's region serves");
+            assert!(give_back(p, size));
+        }
+        let to = r.bump.load(SeqCst);
+        trace_done(armed);
+        let start = now_ns();
+        while CONTROL.helpers.load(Acquire) != 0 {
+            assert!(now_ns() - start < 10_000_000_000, "the helpers did not stop");
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        if ARMS.load(Relaxed) != arms {
+            // Another test's trace armed the reserve meanwhile: the region is its own now.
+            return;
+        }
+        assert_eq!(resident(base + from, to - from), 0, "pages faulted in under freed blocks stayed resident");
     }
 
     /// The resident pages of `[start, start + len)` (page-aligned).
