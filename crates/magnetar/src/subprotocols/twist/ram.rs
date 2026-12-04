@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 
 /// Cycle rounds whose rows are built from the trace ([`Rows`]): the matrix is first stored at this level, at most n
 /// and the replay chunk's bits. A virtual round is a pass over the live cycles only, so the stored level can be small;
-/// on the captured guests' RAM stages 8 was about 4% faster in sum than 5 to 7, and 9 and 11 gained no more.
+/// on the captured guests' RAM stages 8 was faster in sum than 5 to 7, and 9 and 11 gained no more.
 /// MAGNETAR_RAM_VIRTUAL (benchmarks only, the A/B knob) sets the count; every count sends the same bytes.
 pub(crate) fn virtual_rounds(n: usize) -> usize {
     const VIRTUAL_ROUNDS: usize = 8;

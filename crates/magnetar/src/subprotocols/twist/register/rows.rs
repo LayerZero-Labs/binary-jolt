@@ -22,8 +22,8 @@ use std::mem::MaybeUninit;
 /// large and dense: d >= [`DENSE_ENTRIES`] entries per live cycle ([`entry_density`] at 2^7-cycle rows)
 /// and d T >= [`LARGE_ENTRIES`] entries (T the live cycles). Building that level and binding it in the
 /// stored rounds then costs more than one more pass over the trace (Zen 5, two-round passes, 16 guest
-/// traces at 7..11 virtual rounds: 9 takes 6-9% off the stage at 2.7M and 10.6M level-7 entries with
-/// d = 0.16, is within 1% at 0.7M, and costs 3-9% on the smaller or sparser traces).
+/// traces at 7..11 virtual rounds: 9 shortens the stage on the largest level-7 matrices at d = 0.16, is
+/// even on mid-sized ones, and costs time on the smaller or sparser traces).
 pub(super) fn virtual_rounds(n: usize, trace: &Trace) -> usize {
     #[cfg(target_arch = "x86_64")]
     let seven = 22;
