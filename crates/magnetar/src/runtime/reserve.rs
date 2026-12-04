@@ -3,11 +3,12 @@
 //! The tracer and the first pass run as a two-thread pipeline: on a large guest most CPUs are idle for the whole trace.
 //! The stages after it first-touch tens of GiB of fresh large blocks (the witness items, the commitment's words and
 //! codeword, the opening's codewords), and the kernel's clearing of those pages is a large share of those stages. The
-//! trace's start ([`arm`], from [`super::prefault::Prefault::new`], when the trace starts its own page helpers) maps a
-//! reserve, address space only, and starts helpers that fault in its pages front to back with `MADV_POPULATE_WRITE`
-//! (which writes no byte) until the trace ends ([`trace_done`]). [`super::pool::RoomAllocator`] serves every fresh block
-//! of at least the pool's large size from the reserve's front ([`take`]: 2 MiB aligned, never reused), so a block's
-//! first touch finds resident zero pages. A freed block's pages go back to the kernel ([`give_back`], `MADV_DONTNEED`).
+//! trace's start ([`arm`], from [`super::prefault::Prefault::new`], when the trace starts its own page helpers) takes a
+//! reserve region (address space only, mapped once and reused: see below) and starts helpers that fault in its pages
+//! front to back with `MADV_POPULATE_WRITE` (which writes no byte) until the trace ends ([`trace_done`]).
+//! [`super::pool::RoomAllocator`] serves every fresh block of at least the pool's large size from the region's front
+//! ([`take`]: 2 MiB aligned; no range is served twice before the whole region is reused), so a block's first touch finds
+//! resident zero pages. A freed block's pages go back to the kernel ([`give_back`], `MADV_DONTNEED`).
 //!
 //! Sized from the allocator's own view: the helpers stay at most [`AHEAD`] times the bytes of the blocks of 2 MiB and
 //! more allocated since the trace started ahead of the reserve's front (the bytes it handed out). The trace's own
@@ -28,10 +29,20 @@
 //!
 //! One trace at a time: a process may prove several programs at once (a server, the test harness). The first trace to
 //! start owns the reserve until it ends ([`arm`] returns its [`Armed`] region, which [`trace_done`] takes back); a
-//! trace that starts meanwhile runs without one. Only the owner maps a region, writes its fields and stops its helpers.
-//! A region's range never changes once published and stays mapped for the process's life, so a block it served is
-//! recognised as its own whichever proof frees it. Every large block of the process comes from the current region,
-//! whichever proof asks. Only processes whose global allocator is the pool's [`super::pool::RoomAllocator`] arm it.
+//! trace that starts meanwhile runs without one, as does one that starts while [`release_ahead`] gives pages back. Only
+//! the owner maps, retires or reuses a region, writes its fields and starts or stops the helpers. A region's range never
+//! changes once published and stays mapped for the process's life, so a block it served is recognised as its own
+//! whichever proof frees it. Every large block of the process comes from the current region, whichever proof asks.
+//! Only processes whose global allocator is the pool's [`super::pool::RoomAllocator`] arm it.
+//!
+//! Bounded address space: a process maps at most [`REGIONS`] regions, each of twice its physical memory but at most
+//! [`SPAN_MAX`], all of them together at most a quarter of `RLIMIT_AS`, and none under strict overcommit
+//! (`vm.overcommit_memory` 2 charges even a mapping without reserve to the commit limit). A trace that starts reuses the
+//! current region when none of the blocks it served is still allocated, after giving all its pages back (they read
+//! zero again); else another region whose blocks are all freed; else it maps a new one while fewer than [`REGIONS`]
+//! are; else the current region keeps serving from where its front is. A region left behind (retired) stops serving
+//! and gives back its pages not handed out; it is reused once its last block is freed. The address space thus stays
+//! bounded however many traces a process runs, and the reserve keeps serving after any number of them.
 //!
 //! Knobs, read once: `MAGNETAR_PREFAULT_RESERVE=0` (or `off`) turns the reserve off, and so does `MAGNETAR_PREFAULT=0`,
 //! which turns off the trace's page helpers ([`super::prefault::enabled`]); `MAGNETAR_PREFAULT_RESERVE_AHEAD` (the
@@ -47,8 +58,11 @@ use std::sync::OnceLock;
 /// Blocks start on, and the helpers fault in, transparent huge pages: 2 MiB.
 const SLICE: usize = 2 << 20;
 
-/// Reserves one process may map (one per traced run); later runs get none.
-const REGIONS: usize = 32;
+/// Regions one process may map; a region whose blocks are all freed is reused.
+const REGIONS: usize = 4;
+
+/// The largest span of one region.
+const SPAN_MAX: usize = 1 << 40;
 
 /// The default multiple of the trace's large bytes that the helpers fault in ahead of the reserve's front: about the
 /// smallest ratio of later demand to them measured on the reference guests (7.7). On those guests every page faulted
@@ -143,17 +157,35 @@ fn ahead_limit(ahead: usize, traced: usize, headroom: Option<usize>) -> usize {
     headroom.map_or(0, |room| ahead.saturating_mul(traced).min(room / 2))
 }
 
-/// The reserve's address space: twice the machine's physical memory (0 where unknown: no reserve). Only the pages
-/// faulted in or written take memory; blocks are never reused, so the span bounds the bytes it serves per run.
+/// One region's address space ([`span_of`] of this machine's; 0 where unknown: no reserve). Only the pages faulted in
+/// or written take memory; a region serves each range once before it is reused, so the span bounds the bytes it serves
+/// per run.
 fn span() -> usize {
     #[cfg(target_os = "linux")]
     {
         // SAFETY: sysconf has no preconditions.
         let (pages, page) = unsafe { (libc::sysconf(libc::_SC_PHYS_PAGES), libc::sysconf(libc::_SC_PAGESIZE)) };
-        usize::try_from(pages).unwrap_or(0).saturating_mul(usize::try_from(page).unwrap_or(0)).saturating_mul(2)
+        let ram = usize::try_from(pages).unwrap_or(0).saturating_mul(usize::try_from(page).unwrap_or(0));
+        let mut limit = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+        // SAFETY: a valid rlimit out-parameter.
+        let as_limit = (unsafe { libc::getrlimit(libc::RLIMIT_AS, &mut limit) } == 0 && limit.rlim_cur != libc::RLIM_INFINITY)
+            .then(|| usize::try_from(limit.rlim_cur).unwrap_or(usize::MAX));
+        let strict = std::fs::read_to_string("/proc/sys/vm/overcommit_memory").is_ok_and(|v| v.trim() == "2");
+        span_of(ram, as_limit, strict)
     }
     #[cfg(not(target_os = "linux"))]
-    0
+    span_of(0, None, false)
+}
+
+/// A region's span on a machine of `ram` bytes, under an `RLIMIT_AS` of `as_limit` bytes (None: unlimited), in 2 MiB
+/// units: twice the memory, at most [`SPAN_MAX`], the [`REGIONS`] regions together at most a quarter of the limit; none
+/// under strict overcommit.
+fn span_of(ram: usize, as_limit: Option<usize>, strict_overcommit: bool) -> usize {
+    if strict_overcommit {
+        return 0;
+    }
+    let span = ram.saturating_mul(2).min(SPAN_MAX).min(as_limit.map_or(usize::MAX, |l| l / (4 * REGIONS)));
+    span / SLICE * SLICE
 }
 
 /// Whether the owner's trace runs (from [`arm`] to [`trace_done`]), and the bytes of the blocks of at least 2 MiB
@@ -165,24 +197,23 @@ static TRACE_BYTES: AtomicUsize = AtomicUsize::new(0);
 /// 2 MiB or more ([`traced`]; the trace's chunk that starts the page helpers is one).
 static ROOM_ALLOCATOR: AtomicBool = AtomicBool::new(false);
 
-/// Whether a trace owns the reserve (from its [`arm`] to its [`trace_done`]).
+/// Whether a trace owns the reserve (from its [`arm`] to its [`trace_done`]), or [`release_ahead`] gives pages back.
 static OWNED: AtomicBool = AtomicBool::new(false);
 
-/// Bytes the reserve has handed out in this process (2 MiB extents).
+/// Bytes the reserve has handed out in this process (2 MiB extents), and the traces that armed it.
 static SERVED: AtomicUsize = AtomicUsize::new(0);
+static ARMS: AtomicUsize = AtomicUsize::new(0);
 
 /// One reserve mapping: `[base, base + len)`, handed out below `bump`, faulted in below `populated` (roughly). Its
-/// owner writes `base` and `len` once, before it publishes the region.
+/// owner writes `base` and `len` once, before it publishes the region; a reuse restarts `bump` and `populated` only.
 struct Region {
     base: AtomicUsize,
     len: AtomicUsize,
     bump: AtomicUsize,
     populated: AtomicUsize,
-    stop: AtomicBool,
-    /// The trace that armed it has ended ([`trace_done`]).
-    ended: AtomicBool,
-    helpers: AtomicUsize,
-    armed_ns: AtomicU64,
+    /// The extents of the blocks it handed out and that are not freed yet, plus those of the takes on it in flight: a
+    /// take counts its block before it moves the front. The region is reused only at 0.
+    live: AtomicUsize,
 }
 
 #[allow(clippy::declare_interior_mutable_const)]
@@ -191,10 +222,7 @@ const EMPTY: Region = Region {
     len: AtomicUsize::new(0),
     bump: AtomicUsize::new(0),
     populated: AtomicUsize::new(0),
-    stop: AtomicBool::new(false),
-    ended: AtomicBool::new(false),
-    helpers: AtomicUsize::new(0),
-    armed_ns: AtomicU64::new(0),
+    live: AtomicUsize::new(0),
 };
 static REGION: [Region; REGIONS] = [EMPTY; REGIONS];
 /// Regions mapped so far (their ranges stay reserved for the process's life; ownership checks scan them). Only the
@@ -202,6 +230,15 @@ static REGION: [Region; REGIONS] = [EMPTY; REGIONS];
 static MAPPED: AtomicUsize = AtomicUsize::new(0);
 /// The region that serves new blocks, plus one (0: none). Only the owner sets it.
 static CURRENT: AtomicUsize = AtomicUsize::new(0);
+
+/// The helpers of the arm that owns the reserve, or of the last one. Only an owner (under [`OWNED`]) takes it over, and
+/// only after the helpers before it have returned ([`halt`]); every wait for the helpers runs under [`OWNED`] too.
+struct Control {
+    stop: AtomicBool,
+    helpers: AtomicUsize,
+    armed_ns: AtomicU64,
+}
+static CONTROL: Control = Control { stop: AtomicBool::new(false), helpers: AtomicUsize::new(0), armed_ns: AtomicU64::new(0) };
 /// The smallest block the reserve serves; `usize::MAX` until the first region is mapped, so that the allocator's
 /// checks fail at one load.
 static MIN: AtomicUsize = AtomicUsize::new(usize::MAX);
@@ -214,9 +251,8 @@ fn extent(size: usize) -> usize {
 #[must_use]
 pub(crate) struct Armed(usize);
 
-/// The trace started: unless switched off, or another trace owns the reserve (this one then runs without it), map a
-/// reserve and start its helpers. The reserve mapped before (by a trace that has ended) stops serving and gives back
-/// its pages not handed out.
+/// The trace started: unless switched off, or another trace owns the reserve (this one then runs without it), take a
+/// region (the current one reused or kept, another reused, or a new one) and start its helpers.
 pub(crate) fn arm() -> Option<Armed> {
     let c = config();
     if !c.on || !cfg!(target_os = "linux") || !ROOM_ALLOCATOR.load(Relaxed) {
@@ -232,38 +268,29 @@ pub(crate) fn arm() -> Option<Armed> {
     armed
 }
 
-/// [`arm`] for the owner: no other thread maps a region, writes one or moves [`CURRENT`] meanwhile.
+/// [`arm`] for the owner: no other thread maps, retires or reuses a region, moves [`CURRENT`] or touches [`CONTROL`]
+/// meanwhile.
 fn arm_owned(c: &Config) -> Option<Armed> {
-    if let Some(prev) = CURRENT.swap(0, AcqRel).checked_sub(1) {
-        // Its trace has ended: the owner before handed it back.
-        retire(prev);
-    }
-    let slot = MAPPED.load(Acquire);
-    if slot == REGIONS {
-        return None;
-    }
-    let len = span() / SLICE * SLICE;
-    if len == 0 {
-        return None;
-    }
-    let base = map(len)?;
+    // The helpers of the arm before (its trace has ended and stopped them) return within a slice; none runs while this
+    // arm reuses a region or takes their control over.
+    halt();
+    let slot = region_for_arm(CURRENT.load(Acquire).checked_sub(1))?;
     let r = &REGION[slot];
-    r.base.store(base, Relaxed);
-    r.len.store(len, Relaxed);
-    r.armed_ns.store(now_ns(), Relaxed);
+    CONTROL.armed_ns.store(now_ns(), Relaxed);
     TRACE_BYTES.store(0, Relaxed);
     TRACING.store(true, Release);
-    // Published: its range is readable by every thread that sees the new count.
-    MAPPED.store(slot + 1, Release);
     MIN.store(super::pool::MIN_BYTES.max(SLICE), Release);
     CURRENT.store(slot + 1, Release);
+    ARMS.fetch_add(1, Relaxed);
     census_start(c);
-    note(Kind::Arm, len, 0, 0);
+    note(Kind::Arm, r.len.load(Relaxed), r.bump.load(Relaxed), 0);
     if c.ahead == 0 {
         return Some(Armed(slot));
     }
-    // Counted before they start; each one that fails to start is taken off again, each one that returns takes itself off.
-    r.helpers.fetch_add(c.threads, AcqRel);
+    // Taken over after `halt` saw no helper: none of the arm before sees the stop cleared. Counted before they start;
+    // each one that fails to start is taken off again, each one that returns takes itself off.
+    CONTROL.stop.store(false, Relaxed);
+    CONTROL.helpers.fetch_add(c.threads, AcqRel);
     // Each helper's time per slice at the paced rate (0: unpaced).
     let pace_ns = if c.rate == 0 { 0 } else { (SLICE as u128 * 1_000_000_000 * c.threads as u128 / c.rate as u128) as u64 };
     for _ in 0..c.threads {
@@ -273,62 +300,133 @@ fn arm_owned(c: &Config) -> Option<Armed> {
             .stack_size(256 << 10)
             .spawn(move || help(slot, ahead, pace_ns));
         if spawned.is_err() {
-            r.helpers.fetch_sub(1, AcqRel);
+            CONTROL.helpers.fetch_sub(1, AcqRel);
         }
     }
     Some(Armed(slot))
 }
 
-/// The owner's trace ended (its page helpers stop): its region's helpers stop after their current slice, and the next
-/// trace may own the reserve. The region keeps serving, its front faulted in, the rest as fresh pages.
+/// The region an arm serves from, `current` the one that served before: the current one reused when none of its
+/// blocks is live; else another retired one whose blocks are all freed, reused; else a new one while fewer than
+/// [`REGIONS`] are mapped; else the current one kept as it is. The one left behind is retired. None when there is no
+/// region to serve from.
+fn region_for_arm(current: Option<usize>) -> Option<usize> {
+    if let Some(i) = current {
+        if REGION[i].live.load(Acquire) == 0 {
+            CURRENT.store(0, Release);
+            retire(i);
+            if reuse(i) {
+                return Some(i);
+            }
+            // A take on it was still in flight: it stays retired.
+            return other_region(None);
+        }
+    }
+    let other = other_region(current);
+    match (other, current) {
+        (Some(j), Some(i)) => {
+            CURRENT.store(0, Release);
+            retire(i);
+            Some(j)
+        }
+        (None, Some(i)) => Some(i),
+        (other, None) => other,
+    }
+}
+
+/// A region other than `current` to serve from: a retired one whose blocks are all freed, reused, else a new one while
+/// fewer than [`REGIONS`] are mapped.
+fn other_region(current: Option<usize>) -> Option<usize> {
+    let mapped = MAPPED.load(Acquire);
+    if let Some(j) = (0..mapped).find(|&j| Some(j) != current && reuse(j)) {
+        return Some(j);
+    }
+    if mapped == REGIONS {
+        return None;
+    }
+    let len = span();
+    if len == 0 {
+        return None;
+    }
+    let base = map(len)?;
+    let r = &REGION[mapped];
+    r.base.store(base, Relaxed);
+    r.len.store(len, Relaxed);
+    // Published: its range is readable by every thread that sees the new count.
+    MAPPED.store(mapped + 1, Release);
+    Some(mapped)
+}
+
+/// The owner's trace ended (its page helpers stop): the helpers stop after their current slice, and the next trace may
+/// own the reserve. The region keeps serving, its front faulted in, the rest as fresh pages.
 pub(crate) fn trace_done(armed: Armed) {
     let r = &REGION[armed.0];
     TRACING.store(false, Relaxed);
-    r.stop.store(true, Relaxed);
+    CONTROL.stop.store(true, Relaxed);
     note(Kind::TraceDone, r.populated.load(Relaxed).min(r.len.load(Relaxed)), r.bump.load(Relaxed), 0);
-    r.ended.store(true, Release);
     OWNED.store(false, Release);
 }
 
-/// The pool was cleared (a frontend's end): the pages faulted in and not handed out go back to the kernel, unless the
-/// trace that armed the current region still runs (the region is left to it). The front moves past them first, so no
-/// block is handed out of the range given back; the reserve keeps serving after it.
+/// A frontend ended (the pool was cleared): the pages faulted in and not handed out go back to the kernel, unless a
+/// trace owns the reserve (the region and the pages ahead are its own). The front moves past them first, so no block
+/// is handed out of the range given back; the region keeps serving after it.
 pub(crate) fn release_ahead() {
-    let Some(i) = CURRENT.load(Acquire).checked_sub(1) else { return };
-    let r = &REGION[i];
-    if !r.ended.load(Acquire) {
+    if OWNED.compare_exchange(false, true, Acquire, Relaxed).is_err() {
         return;
     }
-    halt(r);
-    let ahead = r.populated.load(Relaxed).min(r.len.load(Relaxed));
-    let mut at = r.bump.load(Relaxed);
-    while at < ahead {
-        match r.bump.compare_exchange_weak(at, ahead, AcqRel, Relaxed) {
-            Ok(_) => {
-                note(Kind::Released, ahead - at, at, 0);
-                discard(r.base.load(Relaxed) + at, ahead - at);
-                return;
+    if let Some(i) = CURRENT.load(Acquire).checked_sub(1) {
+        halt();
+        let r = &REGION[i];
+        let ahead = r.populated.load(Relaxed).min(r.len.load(Relaxed));
+        let mut at = r.bump.load(Relaxed);
+        while at < ahead {
+            match r.bump.compare_exchange_weak(at, ahead, AcqRel, Relaxed) {
+                Ok(_) => {
+                    note(Kind::Released, ahead - at, at, 0);
+                    discard(r.base.load(Relaxed) + at, ahead - at);
+                    break;
+                }
+                Err(now) => at = now,
             }
-            Err(now) => at = now,
         }
     }
+    OWNED.store(false, Release);
 }
 
-/// Stop serving from region `i` and give back its pages not handed out.
+/// Stop serving from region `i` and give back its pages not handed out (the owner, its helpers halted).
 fn retire(i: usize) {
     let r = &REGION[i];
-    halt(r);
     let len = r.len.load(Relaxed);
     let used = r.bump.swap(len, AcqRel).min(len);
     discard(r.base.load(Relaxed) + used, len - used);
 }
 
-/// Stop the helpers of `r` and wait until they return, so that no page is faulted in after its range is given back.
-/// Each sees the stop within one slice faulted in or one sleep of at most a millisecond.
-fn halt(r: &Region) {
-    r.stop.store(true, Relaxed);
+/// Reuse retired region `i` (the owner, no helper running) when none of its blocks is live: every page goes back to
+/// the kernel and reads zero again, then its front restarts at 0. False when a block of it is live, a take on it is in
+/// flight, or the kernel refused the discard (the region is then not reused).
+fn reuse(i: usize) -> bool {
+    let r = &REGION[i];
+    let (base, len) = (r.base.load(Relaxed), r.len.load(Relaxed));
+    // Retired (a take fails on it) and empty. A take counts its block before it moves the front, and the retiring swap
+    // reads every front a take moved before: a block taken before the retirement is seen here.
+    if r.bump.load(Acquire) < len || r.live.load(Acquire) != 0 {
+        return false;
+    }
+    if !discard(base, len) {
+        return false;
+    }
+    note(Kind::Reused, len, i, 0);
+    r.populated.store(0, Relaxed);
+    // A read-modify-write, so that a take whose move of the front reads this value or a later one sees the discard.
+    r.bump.compare_exchange(len, 0, AcqRel, Relaxed).is_ok()
+}
+
+/// Stop the helpers and wait until they return, so that no page is faulted in after its range is given back. Each
+/// sees the stop within one slice faulted in or one sleep of at most a millisecond.
+fn halt() {
+    CONTROL.stop.store(true, Relaxed);
     let start = now_ns();
-    while r.helpers.load(Acquire) != 0 {
+    while CONTROL.helpers.load(Acquire) != 0 {
         std::thread::sleep(std::time::Duration::from_micros(50));
         debug_assert!(now_ns() - start < 60_000_000_000, "the reserve's helpers did not stop within a minute");
     }
@@ -342,7 +440,7 @@ fn help(i: usize, ahead: usize, pace_ns: u64) {
     // The memory left, read again after every CHECK slices this helper faults in or waits for.
     const CHECK: usize = 16;
     let (mut room, mut since_check, mut due) = (headroom(), 0, now_ns());
-    while !r.stop.load(Relaxed) {
+    while !CONTROL.stop.load(Relaxed) {
         if pace_ns != 0 {
             // Paced: wait for the next slice's time, a millisecond at most between looks at the stop.
             let now = now_ns();
@@ -373,7 +471,7 @@ fn help(i: usize, ahead: usize, pace_ns: u64) {
             continue;
         }
         if !super::prefault::populate_write(base + off, base + off + SLICE) {
-            r.stop.store(true, Relaxed);
+            CONTROL.stop.store(true, Relaxed);
             break;
         }
         since_check += 1;
@@ -381,8 +479,8 @@ fn help(i: usize, ahead: usize, pace_ns: u64) {
             due = due.max(now_ns().saturating_sub(pace_ns)) + pace_ns;
         }
     }
-    if r.helpers.fetch_sub(1, AcqRel) == 1 {
-        let ns = now_ns().saturating_sub(r.armed_ns.load(Relaxed));
+    if CONTROL.helpers.fetch_sub(1, AcqRel) == 1 {
+        let ns = now_ns().saturating_sub(CONTROL.armed_ns.load(Relaxed));
         let done = r.populated.load(Relaxed).min(len);
         note(Kind::Populated, done, ns as usize, 0);
         super::measure::note(|| {
@@ -412,9 +510,9 @@ pub(crate) fn traced(size: usize, old: usize) {
     }
 }
 
-/// The regions mapped and the bytes handed out so far in this process.
-pub(crate) fn served() -> (usize, usize) {
-    (MAPPED.load(Acquire), SERVED.load(Relaxed))
+/// The traces that armed the reserve, the regions mapped and the bytes handed out so far in this process.
+pub(crate) fn served() -> (usize, usize, usize) {
+    (ARMS.load(Relaxed), MAPPED.load(Acquire), SERVED.load(Relaxed))
 }
 
 /// A block of `layout` from the current reserve's front, if it serves this size and has room. A `zeroed` block keeps
@@ -429,9 +527,12 @@ pub(crate) fn take(layout: Layout, zeroed: bool) -> Option<*mut u8> {
     let i = CURRENT.load(Acquire).checked_sub(1)?;
     let r = &REGION[i];
     let (ext, len) = (extent(size), r.len.load(Relaxed));
+    // Counted before the front moves, so that the region is not reused while this take may still succeed ([`reuse`]).
+    r.live.fetch_add(ext, AcqRel);
     let mut at = r.bump.load(Relaxed);
     loop {
-        if at.checked_add(ext)? > len {
+        if at.checked_add(ext).is_none_or(|end| end > len) {
+            r.live.fetch_sub(ext, Release);
             return None;
         }
         match r.bump.compare_exchange_weak(at, at + ext, AcqRel, Relaxed) {
@@ -468,10 +569,9 @@ fn owner(p: *mut u8, size: usize) -> Option<&'static Region> {
 /// Free `p` (a block of `size`) if the reserve holds it: its pages go back to the kernel. False when it is not the
 /// reserve's (the caller frees it).
 pub(crate) fn give_back(p: *mut u8, size: usize) -> bool {
-    if owner(p, size).is_none() {
-        return false;
-    }
+    let Some(r) = owner(p, size) else { return false };
     discard(p as usize, extent(size));
+    r.live.fetch_sub(extent(size), Release);
     true
 }
 
@@ -487,10 +587,12 @@ pub(crate) unsafe fn resize(p: *mut u8, layout: Layout, new_size: usize) -> Opti
     if new_size >= MIN.load(Relaxed) {
         if new_ext <= old_ext {
             discard(p as usize + new_ext, old_ext - new_ext);
+            r.live.fetch_sub(old_ext - new_ext, Release);
             return Some(p);
         }
         let at = p as usize - r.base.load(Relaxed);
         if at + new_ext <= r.len.load(Relaxed) && r.bump.compare_exchange(at + old_ext, at + new_ext, AcqRel, Relaxed).is_ok() {
+            r.live.fetch_add(new_ext - old_ext, AcqRel);
             return Some(p);
         }
     }
@@ -513,6 +615,7 @@ pub(crate) unsafe fn resize(p: *mut u8, layout: Layout, new_size: usize) -> Opti
     unsafe { std::ptr::copy_nonoverlapping(p, q, layout.size().min(new_size)) };
     note(Kind::Moved, new_size, layout.size(), 0);
     discard(p as usize, old_ext);
+    r.live.fetch_sub(old_ext, Release);
     Some(q)
 }
 
@@ -558,18 +661,22 @@ fn map(_: usize) -> Option<usize> {
     None
 }
 
-/// Give the pages of `[start, start + len)` back to the kernel (the range stays mapped and reads zero after).
-fn discard(start: usize, len: usize) {
+/// Give the pages of `[start, start + len)` back to the kernel (the range stays mapped and reads zero after): false
+/// when the kernel refused.
+fn discard(start: usize, len: usize) -> bool {
     if len == 0 {
-        return;
+        return true;
     }
     #[cfg(target_os = "linux")]
     // SAFETY: the range lies in a reserve mapping and holds no live block (freed, or never handed out).
     unsafe {
-        libc::madvise(start as *mut libc::c_void, len, libc::MADV_DONTNEED);
+        libc::madvise(start as *mut libc::c_void, len, libc::MADV_DONTNEED) == 0
     }
     #[cfg(not(target_os = "linux"))]
-    let _ = start;
+    {
+        let _ = start;
+        false
+    }
 }
 
 fn now_ns() -> u64 {
@@ -588,7 +695,7 @@ pub(crate) enum Kind {
     AllocZeroed = 1,
     Realloc = 2,
     Free = 3,
-    /// A reserve mapped (its length).
+    /// A trace armed the reserve (its region's length, its front).
     Arm = 4,
     /// The helpers returned (bytes faulted in, nanoseconds after the arm).
     Populated = 5,
@@ -601,6 +708,8 @@ pub(crate) enum Kind {
     /// Pages faulted in and given back unused (bytes, offset): at the pool's clear (flags 0), or past the first half of
     /// a zeroed block taken (flags 1).
     Released = 9,
+    /// A retired region reused, all its pages given back (its length, its slot).
+    Reused = 10,
 }
 
 const CENSUS_CAP: usize = 1 << 18;
@@ -628,7 +737,7 @@ pub(crate) fn note(kind: Kind, size: usize, old: usize, flags: u64) {
     if !CENSUS_ON.load(Relaxed) {
         return;
     }
-    if size < SLICE && old < SLICE && !matches!(kind, Kind::Arm | Kind::Populated | Kind::TraceDone) {
+    if size < SLICE && old < SLICE && !matches!(kind, Kind::Arm | Kind::Populated | Kind::TraceDone | Kind::Reused) {
         return;
     }
     let i = NEXT.fetch_add(1, Relaxed);
@@ -652,7 +761,13 @@ fn dump() {
         out.push_str(&format!("{}\t{}\t{}\t{}\t{}\n", e[0].load(Relaxed), w & 0xff, e[2].load(Relaxed), e[3].load(Relaxed), w >> 8));
     }
     for (i, r) in REGION[..MAPPED.load(Acquire)].iter().enumerate() {
-        out.push_str(&format!("# region {i} len {} bump {} populated {}\n", r.len.load(Relaxed), r.bump.load(Relaxed), r.populated.load(Relaxed)));
+        out.push_str(&format!(
+            "# region {i} len {} bump {} populated {} live {}\n",
+            r.len.load(Relaxed),
+            r.bump.load(Relaxed),
+            r.populated.load(Relaxed),
+            r.live.load(Relaxed)
+        ));
     }
     if NEXT.load(Relaxed) > CENSUS_CAP {
         out.push_str(&format!("# dropped {}\n", NEXT.load(Relaxed) - CENSUS_CAP));
@@ -663,6 +778,97 @@ fn dump() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The tests that arm the reserve, which is the process's: one at a time.
+    fn exclusive() -> std::sync::MutexGuard<'static, ()> {
+        static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// An arm, retried while another trace of this process (another test's) owns the reserve; two minutes at most.
+    #[cfg(target_os = "linux")]
+    fn arm_retried() -> Armed {
+        ROOM_ALLOCATOR.store(true, Relaxed);
+        let start = now_ns();
+        loop {
+            if let Some(armed) = arm() {
+                return armed;
+            }
+            assert!(now_ns() - start < 120_000_000_000, "no arm within two minutes");
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    }
+
+    /// The process's address space (`VmSize`), in bytes.
+    #[cfg(target_os = "linux")]
+    fn vm_size() -> usize {
+        let status = std::fs::read_to_string("/proc/self/status").unwrap();
+        let line = status.lines().find(|l| l.starts_with("VmSize:")).unwrap();
+        line["VmSize:".len()..].trim().trim_end_matches("kB").trim().parse::<usize>().unwrap() * 1024
+    }
+
+    #[test]
+    fn a_region_spans_twice_the_memory_within_the_bounds() {
+        let gib = |g: usize| g << 30;
+        assert_eq!(span_of(gib(121), None, false), gib(242));
+        // At most 1 TiB, ...
+        assert_eq!(span_of(gib(4096), None, false), SPAN_MAX);
+        // ... all regions together at most a quarter of RLIMIT_AS (a sixteenth each), ...
+        assert_eq!(span_of(gib(121), Some(gib(64)), false), gib(4));
+        assert_eq!(span_of(gib(121), Some(gib(1)), false), 64 << 20);
+        // ... in 2 MiB units (none under a limit of 16 of them), and none under strict overcommit.
+        assert_eq!(span_of(gib(121), Some(16 * SLICE), false), SLICE);
+        assert_eq!(span_of(gib(121), Some(16 * SLICE - 1), false), 0);
+        assert_eq!(span_of(gib(1) + 12345, None, false), gib(2));
+        assert_eq!(span_of(gib(121), None, true), 0);
+    }
+
+    /// Many traces in one process (64, twice the cap on regions the reserve once had), every fifth keeping its block
+    /// allocated across the next ones: at most [`REGIONS`] regions are mapped and the address space grows by at most
+    /// their spans; every trace arms the reserve and is served (after the 33rd too); a zeroed block reads zero, though
+    /// every block before it in its region was written (a region is reused only after all its pages were given back).
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn many_traces_reuse_a_few_regions() {
+        let _one = exclusive();
+        if !config().on || span() == 0 {
+            return;
+        }
+        let before = vm_size();
+        let size = 3 << 20;
+        let layout = Layout::from_size_align(size, 64).unwrap();
+        let mut kept = std::collections::VecDeque::new();
+        for t in 0..64usize {
+            let armed = arm_retried();
+            traced(SLICE, 0);
+            let p = take(layout, true).unwrap_or_else(|| panic!("trace {t}: the reserve served no block"));
+            // SAFETY: a block of `size` bytes the reserve handed out to this test.
+            let block = unsafe { std::slice::from_raw_parts_mut(p, size) };
+            assert!(block.iter().all(|&b| b == 0), "trace {t}: a zeroed block holds a byte written before");
+            block.fill(t as u8 | 1);
+            if t % 5 == 0 {
+                kept.push_back(p);
+            } else {
+                assert!(give_back(p, size), "trace {t}: a block the reserve served is not its own");
+            }
+            // Up to six kept at once: then no region may be free, and the current one keeps serving.
+            if kept.len() > 6 || t % 11 == 0 {
+                if let Some(q) = kept.pop_front() {
+                    assert!(give_back(q, size), "trace {t}: a kept block is not the reserve's");
+                }
+            }
+            trace_done(armed);
+            if t % 3 == 0 {
+                release_ahead();
+            }
+            assert!(MAPPED.load(Acquire) <= REGIONS);
+        }
+        for q in kept {
+            assert!(give_back(q, size));
+        }
+        let grown = vm_size().saturating_sub(before);
+        assert!(grown <= REGIONS * span() + (64 << 30), "the address space grew by {} GiB over 64 traces", grown >> 30);
+    }
 
     #[test]
     fn helpers_stay_below_the_proof_and_half_the_memory_left() {
@@ -708,6 +914,7 @@ mod tests {
     /// of hanging).
     #[test]
     fn concurrent_traces_own_the_reserve_one_at_a_time() {
+        let _one = exclusive();
         // As under the pool's allocator (this test binary's allocator is the system's: no block of it is the reserve's).
         ROOM_ALLOCATOR.store(true, Relaxed);
         let (done, finished) = std::sync::mpsc::channel();

@@ -108,19 +108,16 @@ fn proofs_side_by_side_equal_the_proofs_alone() {
         }));
         let _ = done.send(run.map_err(|e| message(&*e)));
     });
-    let ((regions, served), (regions_after, served_after)) = match finished.recv_timeout(Duration::from_secs(900)) {
+    let (before, after) = match finished.recv_timeout(Duration::from_secs(900)) {
         Ok(Ok(counts)) => counts,
         Ok(Err(why)) => panic!("{why}"),
         Err(e) => panic!("the proofs did not end within 15 minutes ({e:?}): a wait that never ends?"),
     };
-    eprintln!(
-        "reserve: {regions} regions mapped and {served} bytes served after the proofs alone, {regions_after} and \
-         {served_after} after the proofs side by side"
-    );
+    eprintln!("reserve: {before:?} after the proofs alone, {after:?} after the proofs side by side");
     // Under the default settings on Linux the larger traces started the reserve, which served their proofs' large
     // blocks, and side by side a trace owned it again (a host that refuses its address space proves without it).
-    if cfg!(target_os = "linux") && std::env::var_os("MAGNETAR_PREFAULT_RESERVE").is_none() && regions > 0 {
-        assert!(served > 0, "{regions} reserve regions mapped, no block served");
-        assert!(regions_after > regions, "no trace side by side started the reserve");
+    if cfg!(target_os = "linux") && std::env::var_os("MAGNETAR_PREFAULT_RESERVE").is_none() && before.arms > 0 {
+        assert!(before.served > 0, "{before:?}: the reserve armed, no block served");
+        assert!(after.arms > before.arms, "{after:?}: no trace side by side started the reserve");
     }
 }

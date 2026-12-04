@@ -788,10 +788,22 @@ pub fn reset_mark() {
     MARKS.mark.store(MARKS.live.load(Ordering::Relaxed), Ordering::Relaxed);
 }
 
-/// The prefaulted reserve's regions mapped and bytes handed out so far in this process (diagnostics): it serves only
-/// under a [`RoomAllocator`], from the start of a trace on (`runtime::reserve`).
-pub fn reserve_served() -> (usize, usize) {
-    reserve::served()
+/// The prefaulted reserve's counts so far in this process (diagnostics): it serves only under a [`RoomAllocator`],
+/// from the start of a trace on (`runtime::reserve`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReserveCounts {
+    /// The traces that armed it.
+    pub arms: usize,
+    /// The regions mapped (a few at most: a region whose blocks are all freed is reused).
+    pub regions: usize,
+    /// The bytes handed out (2 MiB extents).
+    pub served: usize,
+}
+
+/// The prefaulted reserve's counts so far in this process ([`ReserveCounts`]).
+pub fn reserve_served() -> ReserveCounts {
+    let (arms, regions, served) = reserve::served();
+    ReserveCounts { arms, regions, served }
 }
 
 /// The [`RoomAllocator`]'s live large bytes and their high-water mark, if it is installed
