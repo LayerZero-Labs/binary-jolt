@@ -102,13 +102,17 @@ impl<F: ButterflyField> AdditiveNtt<F> for LchNtt<F> {
 // before it reads one, so a large codeword takes its zeros from the allocator's fresh pages instead of a second,
 // parallel zeroing pass. The same codeword; no transcript, proof or verifier change.
 /// Bytes from which a codeword takes its zeros from the allocator: twice glibc's largest dynamic mmap threshold
-/// (32 MiB on 64-bit), so the allocation is a fresh mapping that `calloc` does not clear.
+/// (32 MiB on 64-bit), so the allocation is a fresh mapping that `calloc` does not clear. A global allocator that
+/// serves large zeroed blocks from pages of its own, which read zero without a clearing pass, serves it instead.
 const ALLOCATOR_ZEROED_BYTES: usize = 64 << 20;
 
 /// A codeword of `len` zeros for a borrowed encode, which writes every element before it reads one.
 ///
 /// Zeros either way: a zeroed allocation holds zeros whatever the allocator recycles, and below the threshold a
 /// parallel pass writes them, where a serial `memset` in `calloc` could cost more than the pass.
+///
+/// It is allocated on the calling thread, before the transform's parallel work, so a caller's thread-scoped
+/// allocation hints apply to it.
 fn codeword<F: ButterflyField>(len: usize) -> Vec<F> {
     codeword_past::<F>(len, ALLOCATOR_ZEROED_BYTES)
 }
@@ -240,6 +244,7 @@ mod tests {
         BinaryField8, BinaryField16, BinaryField32, BinaryField64, BinaryField128, Ghash128,
         Poly64, TowerLevel,
     };
+    use p3_commit::RowSink;
     use p3_field::PrimeCharacteristicRing;
     use p3_matrix::Matrix;
     use p3_matrix::dense::RowMajorMatrix;
@@ -612,6 +617,129 @@ mod tests {
                 for log_message in 0..=7 {
                     for log_inv_rate in 0..=3 {
                         check_a_poisoned_codeword_is_overwritten(
+                            log_message,
+                            width,
+                            log_inv_rate,
+                            schedule,
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): the rows a sink is handed from an encode into a
+    // poisoned codeword buffer.
+    /// Runs `encode` with a sink that records each row it is handed, then checks the codeword `encode` returns and
+    /// every recorded row against `expected`: each row handed over once, and already final when it was.
+    fn check_every_row_is_handed_over_once(
+        width: usize,
+        expected: &[Poly64],
+        label: &str,
+        encode: impl FnOnce(&RowSink<'_, Poly64>) -> Vec<Poly64>,
+    ) {
+        extern crate std;
+        use std::sync::Mutex;
+
+        let seen = Mutex::new(vec![None; expected.len() / width]);
+        let sink = |first: usize, rows: &[Poly64]| {
+            let mut seen = seen.lock().unwrap();
+            for (offset, row) in rows.chunks(width).enumerate() {
+                let index = first + offset;
+                assert!(seen[index].is_none(), "row {index} twice, {label}");
+                seen[index] = Some(row.to_vec());
+            }
+        };
+        assert_eq!(encode(&sink), expected, "{label}");
+        for (index, (row, seen)) in expected
+            .chunks(width)
+            .zip(seen.into_inner().unwrap())
+            .enumerate()
+        {
+            assert_eq!(seen.as_deref(), Some(row), "row {index}, {label}");
+        }
+    }
+
+    /// A borrowed encode into a codeword buffer full of poison, through a named schedule and a recording sink.
+    fn check_a_poisoned_codeword_hands_every_row_over(
+        log_message: usize,
+        width: usize,
+        log_inv_rate: usize,
+        schedule: &Schedule,
+    ) {
+        let message = matrix::<Poly64>(log_message, width, 67);
+        let mut padded = message.values.clone();
+        padded.resize(padded.len() << log_inv_rate, Poly64::ZERO);
+        let expected = twiddle_walk_ntt::<Poly64>(RowMajorMatrix::new(padded, width), Poly64::ZERO);
+
+        let twiddles: Vec<_> = (0..1usize << log_inv_rate)
+            .map(|c| Twiddles::new(log_message, domain_point::<Poly64>(c << log_message)))
+            .collect();
+        let label =
+            format!("log_message={log_message} width={width} rate={log_inv_rate} {schedule:?}");
+        check_every_row_is_handed_over_once(width, &expected.values, &label, |sink| {
+            let mut values = matrix::<Poly64>(log_message + log_inv_rate, width, 211).values;
+            run_cosets(
+                &mut values,
+                Some(&message.values),
+                width,
+                log_message,
+                &twiddles,
+                schedule,
+                Some(sink),
+            );
+            values
+        });
+    }
+
+    #[test]
+    fn a_poisoned_codeword_hands_every_row_over_once_as_it_ends() {
+        // Invariant: an encode into a codeword buffer full of nonzero poison hands each row of the zero-padded
+        // message's codeword to the sink exactly once, already final. So the rows a tree hashes from the sink are
+        // the codeword's whatever the buffer held.
+        //
+        // Fixture state: through the encode's own dispatch (one coset in a tile, and cosets past a tile on the
+        // machine's schedule), then through the named shapes of `cosets_sharing_their_first_pass_match_the_full_walk`.
+        // Those reach every hand-over of the shared walk whatever the machine: after the shared pass that is the
+        // whole transform (tile 8, and every shape at the heights its tile covers), in the deep tiles (tiles 3, 2
+        // and 4), and after the last group when there is no tile (tile 0).
+        for (log_n, width, log_inv_rate) in [(4, 3, 2), (11, 16, 1), (12, 64, 1), (9, 48, 4)] {
+            let message = matrix::<Poly64>(log_n, width, 7);
+            let mut padded = message.clone();
+            padded
+                .values
+                .resize(message.values.len() << log_inv_rate, Poly64::ZERO);
+            let expected = LchNtt::<Poly64>::default().ntt_batch_padded(padded, log_inv_rate);
+            let label = format!("log_n={log_n} width={width} rate={log_inv_rate}");
+            check_every_row_is_handed_over_once(width, &expected.values, &label, |sink| {
+                let mut values = matrix::<Poly64>(log_n + log_inv_rate, width, 101).values;
+                Poly64::lch_transform_cosets_from(
+                    &mut values,
+                    &message.values,
+                    width,
+                    log_n,
+                    Some(sink),
+                );
+                values
+            });
+        }
+
+        let shape = |tile: usize, staged: usize, slab: usize| Schedule {
+            log_tile_rows: tile,
+            log_staged_rows: staged,
+            log_slab_rows: slab,
+        };
+        for schedule in &[
+            shape(3, 2, 0),
+            shape(8, 2, 0),
+            shape(0, 3, 0),
+            shape(2, 0, 0),
+            shape(4, 3, 2),
+        ] {
+            for width in [1usize, 3, 16] {
+                for log_message in 0..=7 {
+                    for log_inv_rate in 0..=3 {
+                        check_a_poisoned_codeword_hands_every_row_over(
                             log_message,
                             width,
                             log_inv_rate,

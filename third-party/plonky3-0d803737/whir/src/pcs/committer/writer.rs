@@ -97,11 +97,10 @@ where
         }
         VariableOrder::Suffix => {
             // The folding blocks are already rows, so the message is the live evaluations.
-            let unpacked;
-            let message = match poly {
-                PolyMaybePacked::Scalar(scalar) => scalar.into_slice(),
+            let (scalar, unpacked) = match poly {
+                PolyMaybePacked::Scalar(scalar) => (scalar.into_slice(), None),
                 PolyMaybePacked::Packed(packed) => {
-                    unpacked = info_span!("unpack").in_scope(|| {
+                    let unpacked = info_span!("unpack").in_scope(|| {
                         // Each worker unpacks its own run of packed elements.
                         let lanes = F::Packing::WIDTH;
                         let chunk = min_task_len(packed.num_evals(), size_of::<EF>() * lanes);
@@ -119,20 +118,24 @@ where
                             });
                         values
                     });
-                    &unpacked
+                    (&[][..], Some(unpacked))
                 }
             };
-            // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): the tree hashes each codeword row as the
-            // encoder finishes it, so the codeword is not read again to commit it. The same rows in the same order
-            // give the same tree.
+            // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): where the domain streams its rows, the tree
+            // hashes each codeword row as the encoder finishes it, so the codeword is not read again to commit it (a
+            // domain on the trait's default hands the rows over once the codeword is done). The same rows in the same
+            // order give the same tree. An unpacked message belongs to the encode, which frees it as soon as it returns:
+            // only the leaf digests, which take the rows during the encode, are held beside it, not the layers above.
             let dimensions = Dimensions { width, height };
             return info_span!("dft and commit_matrix", height, width).in_scope(|| {
-                extension_mmcs.commit_matrix_streamed_flat(dimensions, |sink| {
-                    dft.encode_extension_batch_borrowed_with(
-                        RowMajorMatrixView::new(message, width),
+                extension_mmcs.commit_matrix_streamed_flat(dimensions, move |sink| {
+                    let codeword = dft.encode_extension_batch_borrowed_with(
+                        RowMajorMatrixView::new(unpacked.as_deref().unwrap_or(scalar), width),
                         log_inv_rate,
                         sink,
-                    )
+                    );
+                    drop(unpacked);
+                    codeword
                 })
             });
         }

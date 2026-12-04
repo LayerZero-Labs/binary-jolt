@@ -6,11 +6,12 @@
 //! only; it grows with the number of jobs, hence with the trace. Each link costs the frames between a job's entry and
 //! its blocking `join`: up to about 0.5 MiB in this build (Akita's join and fold helpers measured at 256 to 512 KiB,
 //! the frontend's closures at 40 to 86 KiB; `twist::register::address_mles`, which needed over 1 MiB on its own,
-//! keeps its sums on the heap). Both pools have 64 MiB worker stacks: 32 times rayon's default for the same chains. A
+//! keeps its sums on the heap). Every pool has 64 MiB worker stacks: 32 times rayon's default for the same chains. A
 //! thread's stack pages are committed only when touched, so the reservation costs address space (64 MiB per worker),
-//! not memory. The prover's pool has rayon's default worker count (RAYON_NUM_THREADS, else the logical CPUs); the
-//! per-core pool and the companion have [`core_threads`] (RAYON_NUM_THREADS, else one per physical core). Proof bytes
-//! do not depend on the pools.
+//! not memory. The prover's pool has rayon's default worker count (RAYON_NUM_THREADS, else the deprecated
+//! RAYON_RS_NUM_CPUS, else the logical CPUs); the per-core pool and the companion have [`core_threads`] (the same
+//! variables, else one per physical core on Linux, else the logical CPUs); the lanes' pool has [`m_lane_threads`].
+//! Proof bytes do not depend on the pools.
 //!
 //! What runs on the prover's pool ([`pool`], workers `magnetar-prover-N`), each entry point through [`install`]:
 //! - [`crate::zkvm::prover::e2e::prove`] and
@@ -18,8 +19,8 @@
 //! - the assembly before the proof: [`crate::zkvm::prover::assemble::Preprocessed`]'s `full` and `committed` (the program
 //!   key) and its assembly of the parts (the honest run, the planes; `parts_from_elf*` run through it),
 //!   [`crate::zkvm::prover::keygen::program_key_committed`] (C_P), [`crate::zkvm::prover::slots::precommit`] (C_T), and the backends' key
-//!   generation (`Pcs::prover_key` and `verifier_key` of Akita and grouped Akita; WHIR's and flock's keys copy their
-//!   parameters and run no rayon work);
+//!   generation (`Pcs::prover_key` and `verifier_key` of Akita and grouped Akita; WHIR's and flock's keys re-derive
+//!   their parameters from the layout and run no rayon work);
 //! - the backends' preparations beside Mosaic (`pcs::seam::alongside`), as jobs of a scope on this pool.
 //!
 //! A nested [`install`] runs in place. The joint stages' companion ([`crate::subprotocols::dl::prove_broadcast_joint`]) runs on a
@@ -62,12 +63,13 @@
 //! own workers, the lane runs inline at its serial place, with the same bytes: the M block on the calling thread, Trees
 //! M on the per-core pool.
 //!
-//! Trees M is memory-bound like Trees A, but its concurrent lane stays on the lanes' pool rather than the
-//! per-core one. It runs beside the register Twist and DL-C (prover's pool) and beside Shout (per-core
-//! pool): on the per-core pool it would split those workers with Shout, and beside the register Twist it
-//! would put [`core_threads`] runnable workers next to the logical CPUs' instead of k. On a pool of its own neither
-//! chain runs the other's jobs, and k (24 on 96 CPUs) was tuned beside a main chain on every logical CPU, a busier
-//! neighbour than either pool is now. Inline, Trees M runs right after DL-B on the per-core pool, as Trees A does.
+//! Trees M is memory-bound like Trees A, but its concurrent lane stays on the lanes' pool rather than the per-core
+//! one. It runs beside the register Twist and DL-C (the per-core pool up to 2^[`SMALL_TRACE_LOG`] cycles, the prover's
+//! pool above) and beside Shout (per-core pool): on the per-core pool it would split those workers with the stages
+//! beside it, and beside the register Twist on the prover's pool it would put [`core_threads`] runnable workers next to
+//! the logical CPUs' instead of k. On a pool of its own neither chain runs the other's jobs, and k (24 on 96 CPUs) was
+//! tuned beside a main chain on every logical CPU, a busier neighbour than either pool is now. Inline, Trees M runs
+//! right after DL-B on the per-core pool, as Trees A does.
 
 use std::sync::OnceLock;
 

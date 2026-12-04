@@ -50,6 +50,11 @@
     where it encoded the whole codeword and then read it again to hash it. The rows, their order, the hasher and the
     tree are the same, so the roots and the openings are bit for bit the same; `Mmcs::commit_matrix_streamed` takes
     the produced matrix type as a parameter for it (perf, 2026-12-04).
+  - `p3-commit`, `p3-whir`: a shared reference to a scheme forwards `Mmcs::commit_matrix_streamed`, so a borrowed
+    scheme streams as the scheme it borrows; a suffix round's unpacked message belongs to the encode, which frees it
+    when it returns, so it is no longer held beside the tree's upper layers. With tests of the multi-row opening on
+    streamed prover data and of the rows an encode into a poisoned codeword buffer hands its sink; the same bytes
+    (prover memory, 2026-12-04).
 - **Regenerate:** clone Plonky3 at the commit, `git apply local.diff local-prover.diff`, then
   `python3 -I vendor.py <checkout> third-party/plonky3-0d803737` (the notice lines on the changed source files,
   listed in `MODIFICATIONS.md`, are added by hand).

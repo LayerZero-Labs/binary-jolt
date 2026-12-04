@@ -300,6 +300,20 @@ impl<T: Send + Sync + Clone, M: Mmcs<T>> Mmcs<T> for &M {
         (**self).commit(inputs)
     }
 
+    // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): a borrowed scheme commits a produced matrix as the
+    // scheme it borrows does, streamed where that one streams, not through the default.
+    fn commit_matrix_streamed<Mat, Fill>(
+        &self,
+        dimensions: Dimensions,
+        fill: Fill,
+    ) -> (Self::Commitment, Self::ProverData<Mat>)
+    where
+        Mat: Matrix<T>,
+        Fill: FnOnce(&RowSink<'_, T>) -> Mat,
+    {
+        (**self).commit_matrix_streamed(dimensions, fill)
+    }
+
     fn open_batch<Mat: Matrix<T>>(
         &self,
         index: usize,

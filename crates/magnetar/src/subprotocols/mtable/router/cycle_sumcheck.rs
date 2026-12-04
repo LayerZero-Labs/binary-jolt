@@ -51,14 +51,20 @@ impl SplitEq {
             }
             return;
         }
-        let (lo, hi) = (&self.lo[x0 & ((1 << self.s) - 1)..][..len], self.hi[x0 >> self.s]);
+        let (lo, hi) = (
+            &self.lo[x0 & ((1 << self.s) - 1)..][..len],
+            self.hi[x0 >> self.s],
+        );
         #[cfg(zmm)]
         if len.is_multiple_of(4) {
             use crate::field::simd::{Mul, Mul4, V4};
             let m = Mul4::splat(&Mul::new(hi));
             for (o, l) in out.chunks_exact_mut(4).zip(lo.chunks_exact(4)) {
                 // SAFETY: four elements each (K is a 16-byte u128 wrapper).
-                unsafe { m.mul(V4::load(l.as_ptr() as *const u128)).store(o.as_mut_ptr() as *mut u128) };
+                unsafe {
+                    m.mul(V4::load(l.as_ptr() as *const u128))
+                        .store(o.as_mut_ptr() as *mut u128)
+                };
             }
             return;
         }
@@ -400,7 +406,13 @@ fn bind_first(x: &[K; 64], r: K) -> [K; 32] {
     #[cfg(zmm)]
     // SAFETY: x holds 64 elements and out 32 (K is a 16-byte u128 wrapper); they do not overlap.
     unsafe {
-        crate::field::simd::fold_pairs_raw(x.as_ptr() as *const u128, out.as_mut_ptr() as *mut u128, 32, r, false)
+        crate::field::simd::fold_pairs_raw(
+            x.as_ptr() as *const u128,
+            out.as_mut_ptr() as *mut u128,
+            32,
+            r,
+            false,
+        )
     };
     #[cfg(not(zmm))]
     for (j, o) in out.iter_mut().enumerate() {
@@ -441,7 +453,11 @@ fn extend_grid(v: &[K], ext: &mut [K; MOMENT_SLOTS]) {
 /// each value of t5 the 16 values of H and of U are extended over the grid of t1 .. t4, and `add` takes the two
 /// extensions (their padding slots zero).
 #[inline(always)]
-fn extend_halves(h1: &[K; 32], u1: &[K; 32], mut add: impl FnMut(&[K; MOMENT_SLOTS], &[K; MOMENT_SLOTS])) {
+fn extend_halves(
+    h1: &[K; 32],
+    u1: &[K; 32],
+    mut add: impl FnMut(&[K; MOMENT_SLOTS], &[K; MOMENT_SLOTS]),
+) {
     let (mut he, mut ue) = ([zero(); MOMENT_SLOTS], [zero(); MOMENT_SLOTS]);
     for half in [0, 16] {
         extend_grid(&h1[half..], &mut he);
@@ -467,7 +483,12 @@ impl LaneMoments {
         use crate::field::simd::V4;
         for (g, acc) in self.0.iter_mut().enumerate() {
             // SAFETY: slots 4g .. 4g + 4 of both arrays (K is a 16-byte u128 wrapper).
-            let (a, b) = unsafe { (V4::load(he.as_ptr().add(4 * g) as *const u128), V4::load(ue.as_ptr().add(4 * g) as *const u128)) };
+            let (a, b) = unsafe {
+                (
+                    V4::load(he.as_ptr().add(4 * g) as *const u128),
+                    V4::load(ue.as_ptr().add(4 * g) as *const u128),
+                )
+            };
             acc.madd2(a, b);
         }
     }
@@ -536,7 +557,12 @@ fn bind_five(e: &[K; 32], x: &[K; 64]) -> [K; 2] {
             let mut acc = Wide4::zero();
             for g in 0..8 {
                 // SAFETY: entries 4g .. 4g + 4 of e and 32 s + 4g .. 32 s + 4g + 4 of x (K is a 16-byte u128 wrapper).
-                let (a, b) = unsafe { (V4::load(x.as_ptr().add(32 * s + 4 * g) as *const u128), V4::load(e.as_ptr().add(4 * g) as *const u128)) };
+                let (a, b) = unsafe {
+                    (
+                        V4::load(x.as_ptr().add(32 * s + 4 * g) as *const u128),
+                        V4::load(e.as_ptr().add(4 * g) as *const u128),
+                    )
+                };
                 acc.madd2(a, b);
             }
             acc.sum().get()
@@ -557,7 +583,12 @@ fn bind_five(e: &[K; 32], x: &[K; 64]) -> [K; 2] {
 
 /// H at the block's two positions with t0 .. t4 bound (e = eq(r0 .. r4, ·)), from its positions j0 .. j1 of a view.
 #[inline]
-fn bind_five_rows(weight: &RowWeight, v: &RowView, (j0, j1): (usize, usize), e: &[K; 32]) -> [K; 2] {
+fn bind_five_rows(
+    weight: &RowWeight,
+    v: &RowView,
+    (j0, j1): (usize, usize),
+    e: &[K; 32],
+) -> [K; 2] {
     let mut h = [zero(); 2];
     for k in j0..j1 {
         let t = v.tau[k] as usize & 63;
@@ -749,7 +780,9 @@ impl<'a> TPhase<'a> {
                         h_chunk(&self.eqs[p], view, rr, 64 * w, &mut h);
                         // SAFETY: block `slot` of table p (64 entries written by `first_message`), only read here.
                         let u = unsafe { &*(outs[p].ptr().add(64 * slot) as *const [K; 64]) };
-                        extend_halves(&bind_first(&h, r0), &bind_first(u, r0), |he, ue| acc.add(he, ue));
+                        extend_halves(&bind_first(&h, r0), &bind_first(u, r0), |he, ue| {
+                            acc.add(he, ue)
+                        });
                     }
                     let (mut h1, mut u1) = ([zero(); 32], [zero(); 32]);
                     cov.h(views, &rows[..views.len()], &mut h1);
@@ -793,7 +826,12 @@ impl<'a> TPhase<'a> {
                         // SAFETY: block `slot` of table p (64 entries written by `first_message`), read then written by
                         // this task only; the shared view ends before the writes.
                         let u = bind_five(&e, unsafe { &*(blk.add(64 * slot) as *const [K; 64]) });
-                        let h = bind_five_rows(&self.eqs[p], &views[table_of[p]], rows[table_of[p]], &e);
+                        let h = bind_five_rows(
+                            &self.eqs[p],
+                            &views[table_of[p]],
+                            rows[table_of[p]],
+                            &e,
+                        );
                         x0 += h[0] * u[0];
                         x2 += (h[0] + h[1]) * (u[0] + u[1]);
                         for (i, x) in [h[0], h[1], u[0], u[1]].into_iter().enumerate() {
@@ -915,7 +953,12 @@ fn t_phase_sorted<P: ProverTr>(tr: &mut P, planes: &Planes, blocks: &[(usize, us
     let moments = phase.moments(&outs, r);
     let mut point = vec![r];
     for digit in 0..MOMENT_ROUNDS {
-        let (r, c) = round(tr, moment_message(&moments, digit, &point[1..]), claim, grind);
+        let (r, c) = round(
+            tr,
+            moment_message(&moments, digit, &point[1..]),
+            claim,
+            grind,
+        );
         claim = c;
         point.push(r);
     }
@@ -1243,13 +1286,19 @@ mod tests {
 
     /// One fold of a segment by r: x[2j] + r (x[2j] + x[2j + 1]).
     fn fold(x: &[K], r: K) -> Vec<K> {
-        x.chunks_exact(2).map(|p| p[0] + r * (p[0] + p[1])).collect()
+        x.chunks_exact(2)
+            .map(|p| p[0] + r * (p[0] + p[1]))
+            .collect()
     }
 
     /// A round's message on the pairs' current values: (Σ_j h(2j) u(2j), Σ_j (h(2j) + h(2j + 1)) (u(2j) + u(2j + 1))).
     fn message(pairs: &[(Vec<K>, Vec<K>)]) -> (K, K) {
         pairs.iter().fold((zero(), zero()), |acc, (h, u)| {
-            h.chunks_exact(2).zip(u.chunks_exact(2)).fold(acc, |(x0, x2), (h, u)| (x0 + h[0] * u[0], x2 + (h[0] + h[1]) * (u[0] + u[1])))
+            h.chunks_exact(2)
+                .zip(u.chunks_exact(2))
+                .fold(acc, |(x0, x2), (h, u)| {
+                    (x0 + h[0] * u[0], x2 + (h[0] + h[1]) * (u[0] + u[1]))
+                })
         })
     }
 
@@ -1263,21 +1312,55 @@ mod tests {
         let mut rng = TestRng(0x6d0e_5eed);
         for blocks in [1usize, 3, 7] {
             let r = rng.ks(IN_BLOCK);
-            let routed: Vec<(Vec<K>, Vec<K>)> = (0..3 * blocks).map(|i| (if i % 3 == 1 { vec![zero(); 64] } else { rng.ks(64) }, rng.ks(64))).collect();
-            let coverage: Vec<(Vec<K>, Vec<K>)> = (0..blocks).map(|_| (rng.ks(32), rng.ks(32))).collect();
-            let mut cur: Vec<(Vec<K>, Vec<K>)> = routed.iter().map(|(h, u)| (fold(h, r[0]), fold(u, r[0]))).chain(coverage.iter().cloned()).collect();
+            let routed: Vec<(Vec<K>, Vec<K>)> = (0..3 * blocks)
+                .map(|i| {
+                    (
+                        if i % 3 == 1 {
+                            vec![zero(); 64]
+                        } else {
+                            rng.ks(64)
+                        },
+                        rng.ks(64),
+                    )
+                })
+                .collect();
+            let coverage: Vec<(Vec<K>, Vec<K>)> =
+                (0..blocks).map(|_| (rng.ks(32), rng.ks(32))).collect();
+            let mut cur: Vec<(Vec<K>, Vec<K>)> = routed
+                .iter()
+                .map(|(h, u)| (fold(h, r[0]), fold(u, r[0])))
+                .chain(coverage.iter().cloned())
+                .collect();
             let mut want = Vec::new();
             for &rk in &r[1..] {
                 want.push(message(&cur));
-                cur = cur.iter().map(|(h, u)| (fold(h, rk), fold(u, rk))).collect();
+                cur = cur
+                    .iter()
+                    .map(|(h, u)| (fold(h, rk), fold(u, rk)))
+                    .collect();
             }
 
             // Two partial sums per accumulator kind, merged below.
             let mut scalar = [ScalarMoments::zero(); 2];
             #[cfg(zmm)]
             let mut lanes = [LaneMoments::zero(); 2];
-            let bound = routed.iter().enumerate().filter(|(i, _)| i % 3 != 1).map(|(_, (h, u))| (bind_first(h[..].try_into().unwrap(), r[0]), bind_first(u[..].try_into().unwrap(), r[0])));
-            let bound: Vec<([K; 32], [K; 32])> = bound.chain(coverage.iter().map(|(h, u)| (h[..].try_into().unwrap(), u[..].try_into().unwrap()))).collect();
+            let bound = routed
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| i % 3 != 1)
+                .map(|(_, (h, u))| {
+                    (
+                        bind_first(h[..].try_into().unwrap(), r[0]),
+                        bind_first(u[..].try_into().unwrap(), r[0]),
+                    )
+                });
+            let bound: Vec<([K; 32], [K; 32])> = bound
+                .chain(
+                    coverage
+                        .iter()
+                        .map(|(h, u)| (h[..].try_into().unwrap(), u[..].try_into().unwrap())),
+                )
+                .collect();
             for (i, (h1, u1)) in bound.iter().enumerate() {
                 let part = usize::from(i >= bound.len() / 2);
                 extend_halves(h1, u1, |he, ue| {
@@ -1296,14 +1379,26 @@ mod tests {
                 assert_eq!(l.values(), m, "blocks={blocks}: lane and scalar moments");
             }
             for digit in 0..MOMENT_ROUNDS {
-                assert_eq!(moment_message(&m, digit, &r[1..=digit]), want[digit], "blocks={blocks} round {}", digit + 1);
+                assert_eq!(
+                    moment_message(&m, digit, &r[1..=digit]),
+                    want[digit],
+                    "blocks={blocks} round {}",
+                    digit + 1
+                );
             }
 
             let e: [K; 32] = eq_table(&r).try_into().unwrap();
             let mut got = (zero(), zero());
             for (i, (h, u)) in routed.iter().enumerate() {
-                let (h5, u5) = (bind_five(&e, h[..].try_into().unwrap()), bind_five(&e, u[..].try_into().unwrap()));
-                assert_eq!((&h5[..], &u5[..]), (&cur[i].0[..], &cur[i].1[..]), "blocks={blocks} pair {i}");
+                let (h5, u5) = (
+                    bind_five(&e, h[..].try_into().unwrap()),
+                    bind_five(&e, u[..].try_into().unwrap()),
+                );
+                assert_eq!(
+                    (&h5[..], &u5[..]),
+                    (&cur[i].0[..], &cur[i].1[..]),
+                    "blocks={blocks} pair {i}"
+                );
                 got = add_pair(got, (h5[0] * u5[0], (h5[0] + h5[1]) * (u5[0] + u5[1])));
             }
             got = add_pair(got, message(&cur[routed.len()..]));
@@ -1317,7 +1412,9 @@ mod tests {
     fn round_five_rows_match_the_values() {
         let mut rng = TestRng(0x40b5_f1fe);
         for (block, sorted_rows) in [(0usize, true), (5, true), (5, false)] {
-            let mut tau: Vec<u32> = (0..16).map(|_| (64 * block) as u32 + (rng.next_u64() % 64) as u32).collect();
+            let mut tau: Vec<u32> = (0..16)
+                .map(|_| (64 * block) as u32 + (rng.next_u64() % 64) as u32)
+                .collect();
             if sorted_rows {
                 tau.sort_unstable();
             }
@@ -1326,7 +1423,11 @@ mod tests {
             let mut h = [zero(); 64];
             h_chunk(&weight, &view, (0, 16), 64 * block, &mut h);
             let e: [K; 32] = eq_table(&rng.ks(IN_BLOCK)).try_into().unwrap();
-            assert_eq!(bind_five_rows(&weight, &view, (0, 16), &e), bind_five(&e, &h), "block {block} sorted {sorted_rows}");
+            assert_eq!(
+                bind_five_rows(&weight, &view, (0, 16), &e),
+                bind_five(&e, &h),
+                "block {block} sorted {sorted_rows}"
+            );
         }
     }
 
@@ -1337,11 +1438,20 @@ mod tests {
         for vars in [5usize, 9, 10, 11, 14] {
             let e = SplitEq::new(&rng.ks(vars));
             for len in [4usize, 32] {
-                let starts = [0, len, (1 << vars) - len, len * (rng.next_u64() as usize % ((1 << vars) / len))];
+                let starts = [
+                    0,
+                    len,
+                    (1 << vars) - len,
+                    len * (rng.next_u64() as usize % ((1 << vars) / len)),
+                ];
                 for x0 in starts.into_iter().filter(|&x0| x0 + len <= 1 << vars) {
                     let mut out = vec![zero(); len];
                     e.run(x0, &mut out);
-                    assert_eq!(out, (x0..x0 + len).map(|x| e.at(x)).collect::<Vec<_>>(), "vars={vars} len={len} x0={x0}");
+                    assert_eq!(
+                        out,
+                        (x0..x0 + len).map(|x| e.at(x)).collect::<Vec<_>>(),
+                        "vars={vars} len={len} x0={x0}"
+                    );
                 }
             }
         }
@@ -1370,35 +1480,74 @@ mod tests {
     /// The fused t phase against the dense rounds on the full tables (U from [`u_tables`], H from [`h_table`], the
     /// coverage pair's H over every table) for random planes whose chunks from `tail` on repeat one chunk of
     /// constant words: every message, the challenges and the final claim.
-    fn check_fused(rng: &mut TestRng, n: usize, taus: &[Vec<u32>], points: &[(usize, Vec<K>)], tail: usize) {
+    fn check_fused(
+        rng: &mut TestRng,
+        n: usize,
+        taus: &[Vec<u32>],
+        points: &[(usize, Vec<K>)],
+        tail: usize,
+    ) {
         let words = (1usize << n) / 64;
-        let fill: Vec<u64> = (0..Z_COLS).map(|_| if rng.next_u64() & 1 == 1 { u64::MAX } else { 0 }).collect();
-        let chunk: Vec<u64> = (0..words).flat_map(|w| if w >= tail { fill.clone() } else { (0..Z_COLS).map(|_| rng.next_u64()).collect() }).collect();
+        let fill: Vec<u64> = (0..Z_COLS)
+            .map(|_| if rng.next_u64() & 1 == 1 { u64::MAX } else { 0 })
+            .collect();
+        let chunk: Vec<u64> = (0..words)
+            .flat_map(|w| {
+                if w >= tail {
+                    fill.clone()
+                } else {
+                    (0..Z_COLS).map(|_| rng.next_u64()).collect()
+                }
+            })
+            .collect();
         let planes = Planes::dense(Z_COLS, words, chunk);
         let ncols: usize = SOURCES.iter().map(|b| b.1).sum();
         let weights: Vec<Vec<K>> = points.iter().map(|_| rng.ks(ncols)).collect();
         let (gamma_c, r_u, claim, seed) = (rng.k(), rng.ks(n), rng.k(), rng.next_u64() | 1);
         let pts: Vec<(usize, &[K])> = points.iter().map(|(t, r)| (*t, &r[..])).collect();
         let views: Vec<RowView> = taus.iter().map(|t| RowView::new(t)).collect();
-        let mut fused = Recorder { sent: Vec::new(), rng: TestRng(seed) };
-        let got = t_phase_sorted(&mut fused, &planes, &SOURCES, &weights, &pts, (gamma_c, &r_u), &views, n, claim, 0);
+        let mut fused = Recorder {
+            sent: Vec::new(),
+            rng: TestRng(seed),
+        };
+        let got = t_phase_sorted(
+            &mut fused,
+            &planes,
+            &SOURCES,
+            &weights,
+            &pts,
+            (gamma_c, &r_u),
+            &views,
+            n,
+            claim,
+            0,
+        );
 
         let t_len = 1usize << n;
         let mut u = u_tables(&planes, &SOURCES, &weights, t_len);
         let mut pairs: Vec<(Vec<K>, Vec<K>)> = Vec::new();
         for (p, (table, r)) in points.iter().enumerate() {
             let tau = &taus[*table];
-            pairs.push((h_table(&RowWeight::Eq(SplitEq::new(r)), tau, t_len, sorted(tau)).unwrap(), std::mem::take(&mut u[p])));
+            pairs.push((
+                h_table(&RowWeight::Eq(SplitEq::new(r)), tau, t_len, sorted(tau)).unwrap(),
+                std::mem::take(&mut u[p]),
+            ));
         }
         let mut hc = vec![zero(); t_len];
         for tau in taus {
-            for (a, b) in hc.iter_mut().zip(h_table(&RowWeight::One, tau, t_len, sorted(tau)).unwrap()) {
+            for (a, b) in hc
+                .iter_mut()
+                .zip(h_table(&RowWeight::One, tau, t_len, sorted(tau)).unwrap())
+            {
                 *a += b;
             }
         }
         let cov = cov_eq(gamma_c, &r_u, &[]);
         pairs.push((hc, (0..t_len).map(|t| cov.at(t)).collect()));
-        let mut dense = Recorder { sent: Vec::new(), rng: TestRng(seed) };
+        let mut dense = Recorder {
+            sent: Vec::new(),
+            rng: TestRng(seed),
+        };
         let (r_t, e_t, _) = product_rounds(&mut dense, pairs, claim, n, 0);
 
         assert_eq!((fused.sent.len(), dense.sent.len()), (n, n));
@@ -1410,7 +1559,12 @@ mod tests {
 
     /// `len` row cycles in the given 64-cycle blocks (random positions, repeats allowed), ascending or not.
     fn taus_in(rng: &mut TestRng, len: usize, blocks: &[usize], ascending: bool) -> Vec<u32> {
-        let mut tau: Vec<u32> = (0..len).map(|_| (64 * blocks[rng.next_u64() as usize % blocks.len()]) as u32 + (rng.next_u64() % 64) as u32).collect();
+        let mut tau: Vec<u32> = (0..len)
+            .map(|_| {
+                (64 * blocks[rng.next_u64() as usize % blocks.len()]) as u32
+                    + (rng.next_u64() % 64) as u32
+            })
+            .collect();
         if ascending {
             tau.sort_unstable();
         }
@@ -1425,7 +1579,10 @@ mod tests {
     fn fused_t_phase_matches_the_dense_rounds() {
         let mut rng = TestRng(0x7f05_ed00);
         // Two tables over 8 blocks: rows in blocks 0, 1, 3 and 4; blocks 2 and 5 empty; chunks 6 and 7 a row-free tail.
-        let taus = vec![taus_in(&mut rng, 64, &[0, 1, 3], true), taus_in(&mut rng, 128, &[0, 3, 4], false)];
+        let taus = vec![
+            taus_in(&mut rng, 64, &[0, 1, 3], true),
+            taus_in(&mut rng, 128, &[0, 3, 4], false),
+        ];
         let points = vec![(0, rng.ks(6)), (1, rng.ks(7)), (1, rng.ks(7))];
         check_fused(&mut rng, 9, &taus, &points, 6);
         // The padding rows at T − 1 in the last chunk of a constant tail (chunks 5 .. 7).
@@ -1439,14 +1596,28 @@ mod tests {
         check_fused(&mut rng, 7, &taus, &points, 2);
         // Many blocks, half of them occupied, five routed points (two groups of U tables).
         let occupied: Vec<usize> = (0..56).filter(|b| b % 2 == 0 || b % 7 == 3).collect();
-        let taus = vec![taus_in(&mut rng, 512, &occupied, true), taus_in(&mut rng, 1024, &occupied[3..], false)];
-        let points: Vec<(usize, Vec<K>)> = (0..5).map(|p| if p < 2 { (0, rng.ks(9)) } else { (1, rng.ks(10)) }).collect();
+        let taus = vec![
+            taus_in(&mut rng, 512, &occupied, true),
+            taus_in(&mut rng, 1024, &occupied[3..], false),
+        ];
+        let points: Vec<(usize, Vec<K>)> = (0..5)
+            .map(|p| {
+                if p < 2 {
+                    (0, rng.ks(9))
+                } else {
+                    (1, rng.ks(10))
+                }
+            })
+            .collect();
         check_fused(&mut rng, 12, &taus, &points, 60);
         // 144 occupied blocks of 256, more than twice the passes' minimum task length (64); blocks 0, 1, 2, 4 and 6
         // with rows of the first table only; a row-free constant tail from block 248.
         let occupied: Vec<usize> = (0..240).filter(|b| b % 2 == 0 || b % 5 == 1).collect();
         assert_eq!(occupied.len(), 144);
-        let taus = vec![taus_in(&mut rng, 2048, &occupied, true), taus_in(&mut rng, 4096, &occupied[5..], false)];
+        let taus = vec![
+            taus_in(&mut rng, 2048, &occupied, true),
+            taus_in(&mut rng, 4096, &occupied[5..], false),
+        ];
         let points = vec![(0, rng.ks(11)), (1, rng.ks(12)), (1, rng.ks(12))];
         check_fused(&mut rng, 14, &taus, &points, 248);
     }

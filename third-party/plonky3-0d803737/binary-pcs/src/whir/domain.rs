@@ -114,7 +114,6 @@ where
 
 // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): an optional row sink, which the base encoder feeds as it
 // finishes each row, so a commitment can hash the row while it is still in cache.
-/// Selector coordinates of one queried codeword position.
 /// Encode an extension matrix held elsewhere through the base encoder, coordinate by coordinate.
 ///
 /// A layout with no base view falls back to a zero-padded copy.

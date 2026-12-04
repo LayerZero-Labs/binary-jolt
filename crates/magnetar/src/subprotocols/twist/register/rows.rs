@@ -18,12 +18,12 @@ use std::mem::MaybeUninit;
 /// pass, [`Level::message_fused`]); the materialized level halves with every extra one (measured on
 /// the M4: 6 at 2^21..2^22, 7 from 2^23 on; on Zen 5, 7 from 2^22 on).
 ///
-/// From 2^22 on, 9 when the level-7 matrix would be large and dense: d >= [`DENSE_ENTRIES`] entries per
-/// live cycle ([`entry_density`] at 2^7-cycle rows) and d T >= [`LARGE_ENTRIES`] entries (T the live
-/// cycles). Building that level and binding it in the stored rounds then costs more than one more pass
-/// over the trace (Zen 5, two-round passes, 16 guest traces at 7..11 virtual rounds: 9 takes 6-9% off the
-/// stage at 2.7M and 10.6M level-7 entries with d = 0.16, is within 1% at 0.7M, and costs 3-9% on the
-/// smaller or sparser traces).
+/// Where 7 applies (from 2^22 on x86-64, from 2^23 elsewhere), 9 when the level-7 matrix would be
+/// large and dense: d >= [`DENSE_ENTRIES`] entries per live cycle ([`entry_density`] at 2^7-cycle rows)
+/// and d T >= [`LARGE_ENTRIES`] entries (T the live cycles). Building that level and binding it in the
+/// stored rounds then costs more than one more pass over the trace (Zen 5, two-round passes, 16 guest
+/// traces at 7..11 virtual rounds: 9 takes 6-9% off the stage at 2.7M and 10.6M level-7 entries with
+/// d = 0.16, is within 1% at 0.7M, and costs 3-9% on the smaller or sparser traces).
 pub(super) fn virtual_rounds(n: usize, trace: &Trace) -> usize {
     #[cfg(target_arch = "x86_64")]
     let seven = 22;
