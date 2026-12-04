@@ -1,0 +1,10 @@
+{
+  "block_number": 26439257,
+  "block_hash": "0xecd9c0e556a4dee03ef6bc0ecf672f31e080278fcb6e4d25e5359fedf1616ac8",
+  "state_root": "0x4a83bec5738b70182a97d209e47665435544dd98b5852787934e6d6bda846d2d",
+  "receipts_root": "0x4b62d902f3466c8a6a1d3d99360c364fca507cb61391ca5c1e70a5f6c91da100",
+  "guest_steps": 25963175,
+  "cycles_to_halt": 32932781,
+  "elf_sha256": "47b4e3dfa0058729d593ab3ae0d880edecc9f57e91fcb4895edb441e63a9a6e2",
+  "input_sha256": "751f5d8c0bfef02bb29f975ad556d7cda821f7f16c404d5e275b0a29188122f3"
+}

@@ -1,0 +1,42 @@
+[package]
+name = "reth-block-guest"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[features]
+guest = []
+
+[dependencies]
+alloy-trie = { version = "=0.9.9", features = ["ethereum"], default-features = false }
+alloy-eips = { version = "=2.5.0", default-features = false }
+reth-chainspec = { git = "https://github.com/paradigmxyz/reth", rev = "b9abbcc1b982755baa9021e6874e2e58936ca65f", default-features = false }
+alloy-consensus = { version = "=2.5.0", default-features = false }
+alloy-primitives = { version = "=1.6.1", default-features = false }
+alloy-rlp = { version = "0.3.16", features = ["derive"], default-features = false }
+reth-evm = { git = "https://github.com/paradigmxyz/reth", rev = "b9abbcc1b982755baa9021e6874e2e58936ca65f", default-features = false }
+reth-evm-ethereum = { git = "https://github.com/paradigmxyz/reth", rev = "b9abbcc1b982755baa9021e6874e2e58936ca65f", default-features = false }
+reth-ethereum-primitives = { git = "https://github.com/paradigmxyz/reth", rev = "b9abbcc1b982755baa9021e6874e2e58936ca65f", default-features = false }
+reth-primitives-traits = { version = "0.8.2", default-features = false }
+evm2 = { git = "https://github.com/alloy-rs/evm2", rev = "66687c18b34d3bdbb899f5eb7605070615c03475", features=["block"], default-features=false }
+
+[target.'cfg(target_arch = "riscv64")'.dependencies]
+jolt = { package = "jolt-sdk", git = "https://github.com/a16z/jolt", rev = "708e6a0519e372065b0f504e31c85fb7fe5b5bba", default-features = false }
+jolt-inlines-keccak256 = { git = "https://github.com/a16z/jolt", rev = "708e6a0519e372065b0f504e31c85fb7fe5b5bba" }
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = false
+
+[patch."https://github.com/alloy-rs/evm2"]
+evm2 = { git = "https://github.com/DaniPopes/evm2", rev = "66687c18b34d3bdbb899f5eb7605070615c03475" }
+
+[patch.crates-io]
+# reth-core
+reth-codecs = { git = "https://github.com/paradigmxyz/reth-core", rev = "275ce4cf5befeb9f1e8acd935ff2882d2d25fc61" }
+reth-codecs-derive = { git = "https://github.com/paradigmxyz/reth-core", rev = "275ce4cf5befeb9f1e8acd935ff2882d2d25fc61" }
+reth-primitives-traits = { git = "https://github.com/paradigmxyz/reth-core", rev = "275ce4cf5befeb9f1e8acd935ff2882d2d25fc61" }

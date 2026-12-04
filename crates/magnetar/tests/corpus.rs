@@ -556,6 +556,7 @@ fn drive_with<B: CorpusPcs>(name: &str, guest: &Path, fixture_dir: Option<&Path>
     i1["outputs_match_tracer"] = json!(outputs_match);
     // The run's steps against the tracer's. Recorded, not a verdict: the outputs and the panic flag are.
     i1["steps"] = json!(h.steps);
+    i1["cycles_to_halt"] = json!(h.halt_cycle + 1);
     if let Some(steps) = tracer_steps {
         i1["steps_match_tracer"] = json!(h.steps == steps);
     }
