@@ -974,13 +974,35 @@ fn m_claims(ops: u16, n: usize) -> usize {
 }
 
 /// The stage segments J4's lanes check their stage's verifier against (`Case::segment`) exist and are contiguous in
-/// every case, each starting at an absorb boundary or joining the run before.
+/// every case, each starting at an absorb boundary or joining the run before. The register-selector tree over the
+/// program rows (J9.4) runs in committed mode only, between Shout and its fetch tree.
 #[test]
 fn every_stage_segment_is_contiguous() {
-    let stages = ["5.1 Spartan", "5.2 Next", "shift/load Routers", "5.7 RAM Twist", "Trees A", "DL-A", "5.6 register Twist", "DL-C", "5.8 Shout", "Shout tree", "7.2 Mosaic"];
+    const SELECTORS: &str = "Program register selectors";
+    let stages = [
+        "5.1 Spartan",
+        "5.2 Next",
+        "shift/load Routers",
+        "5.7 RAM Twist",
+        "Trees A",
+        "DL-A",
+        "5.6 register Twist",
+        "DL-C",
+        "5.8 Shout",
+        SELECTORS,
+        "Shout tree",
+        "7.2 Mosaic",
+    ];
     for c in &data().census.cases {
+        let committed = c.program_mode == "committed";
         let mut last = 0;
         for st in stages {
+            if st == SELECTORS && !committed {
+                let what = format!("{} n = {}", c.shape, c.n);
+                let absent = c.sites.iter().all(|s| s.stage != st);
+                assert!(absent, "{what}: {st} in full-program mode");
+                continue;
+            }
             let seg: &[Site] = c.segment(st);
             assert!(seg[0].index >= last, "{} n = {}: {st} after the stage before it (J13.2)", c.shape, c.n);
             last = seg[0].index;
