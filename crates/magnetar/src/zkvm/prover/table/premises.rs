@@ -37,12 +37,15 @@ fn is_static_control(r: &RowJ) -> bool {
         && r.flags & kflag::JALR == 0
 }
 
-/// Every premise on every row of `table`; the first failure as a typed refusal naming the premise.
+/// Every premise on every row of `table`; the first failure (the lowest row's) as a typed refusal naming the premise.
+/// The rows of a large table are checked in parallel on a pool worker (`super::parallel`), the lowest failing row's
+/// refusal returned all the same.
 pub fn check(table: &TableJ) -> Result<(), Refusal> {
+    use rayon::prelude::*;
     let w_pc = table.w_pc();
     let marker = 1u32 << w_pc;
     let (j_g, end) = (table.j_g as usize, (table.j_g + table.r_pool) as usize);
-    for (j, r) in table.rows().iter().enumerate() {
+    let row = |j: usize, r: &RowJ| -> Result<(), Refusal> {
         if !r.fits(w_pc) {
             return Err(refuse("J9.1", j, "a field exceeds its width"));
         }
@@ -53,7 +56,7 @@ pub fn check(table: &TableJ) -> Result<(), Refusal> {
             if (j_g..end).contains(&j) {
                 return Err(refuse("P4J.2", j, "a pool row that is not live"));
             }
-            continue;
+            return Ok(());
         }
         if j >= end {
             return Err(refuse("P4J.4", j, "a live row past the pool"));
@@ -116,8 +119,18 @@ pub fn check(table: &TableJ) -> Result<(), Refusal> {
                 ));
             }
         }
+        Ok(())
+    };
+    let rows = table.rows();
+    let failure = if super::parallel(rows.len()) {
+        rows.par_iter().enumerate().find_map_first(|(j, r)| row(j, r).err())
+    } else {
+        rows.iter().enumerate().find_map(|(j, r)| row(j, r).err())
+    };
+    match failure {
+        Some(refusal) => Err(refusal),
+        None => Ok(()),
     }
-    Ok(())
 }
 
 /// P_entry (J9.2): e_entry is even, in [text_start, text_end), an instruction start

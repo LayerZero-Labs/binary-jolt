@@ -23,6 +23,7 @@ use super::table::{
     TableJ,
 };
 use super::templates::inlines::{glv, lookup, InlineTemplate, Lookup, Origin};
+use crate::runtime::prefault::{self, Prefault};
 use crate::zkvm::jolt_eei::{reference, Fixture};
 
 /// A guest instruction, before translation to the circuit's row sequence ([`TraceReader::advance`]
@@ -73,6 +74,18 @@ const FIRST_CHUNK_STEPS: usize = 1 << 10;
 /// can still trail it by any number of chunks (an instruction that appended to the advice tape waits for the run's end
 /// while the tracer publishes the rest), which takes no memory beyond the trace's, kept whole for the witness anyway.
 const MAX_CHUNK_STEPS: usize = 1 << 20;
+
+/// Chunks from this many instructions on (3.5 MiB) are faulted in ahead of the tracer by [`PREFAULT_HELPERS`] helper
+/// threads ([`crate::runtime::prefault`]), started at the first such chunk: a run that never reaches one starts none,
+/// nor does any run with `MAGNETAR_PREFAULT=0`.
+const PREFAULT_MIN_STEPS: usize = 1 << 16;
+
+/// Helper threads faulting in a large chunk's pages ahead of the tracer: one faults pages in (about 20 GB/s with huge
+/// pages) several times faster than the tracer fills them.
+const PREFAULT_HELPERS: usize = 1;
+
+/// The tracer reports its position in a prefaulted chunk every this many instructions (896 KiB).
+const PREFAULT_REPORT_STEPS: usize = 1 << 14;
 
 /// Consecutive recorded instructions with their variable fields, and the chunk after them once the tracer links it.
 /// A linked chunk does not change.
@@ -469,6 +482,9 @@ struct Recorder<'t> {
     /// The instructions recorded, and the most the run may record (its cycle bound).
     steps: usize,
     max_steps: usize,
+    /// Helpers faulting in the open chunk's instructions ahead of the tracer, from the first chunk of
+    /// [`PREFAULT_MIN_STEPS`] on (`None` before).
+    pages: Option<Prefault>,
 }
 
 impl<'t> Recorder<'t> {
@@ -481,6 +497,7 @@ impl<'t> Recorder<'t> {
             sides: [0; 3],
             steps: 0,
             max_steps,
+            pages: None,
         }
     }
 
@@ -525,6 +542,11 @@ impl<'t> Recorder<'t> {
         chunk.advice.extend_from_slice(&effects.advice);
         chunk.writes.extend_from_slice(&effects.writes);
         chunk.stores.extend_from_slice(&effects.stores);
+        if chunk.steps.len().is_multiple_of(PREFAULT_REPORT_STEPS) {
+            if let Some(pages) = &self.pages {
+                pages.writer_at(chunk.steps.as_ptr_range().end);
+            }
+        }
         self.steps += 1;
         if self.steps == 1 {
             self.start();
@@ -537,15 +559,22 @@ impl<'t> Recorder<'t> {
 
     /// Allocates the open chunk at its first instruction when the allocator grants it, else its vectors grow as it
     /// fills (a growing vector copies its contents): its instructions, as many as it holds or as the run may still
-    /// record if fewer, and its advice, register writes and stores at the sizes the chunk before suggests.
+    /// record if fewer, and its advice, register writes and stores at the sizes the chunk before suggests. A granted
+    /// instruction vector of [`PREFAULT_MIN_STEPS`] or more is faulted in ahead of the tracer, unless that is switched
+    /// off ([`prefault::enabled`]): it never moves, since the chunk is linked when full and the run records no more than
+    /// it may.
     fn reserve(&mut self) {
         let [advice, writes, stores] = self.sides;
         let steps = self.steps_to_reserve();
         let chunk = &mut self.open;
-        let _ = chunk.steps.try_reserve_exact(steps);
+        let granted = chunk.steps.try_reserve_exact(steps).is_ok();
         let _ = chunk.advice.try_reserve_exact(advice);
         let _ = chunk.writes.try_reserve_exact(writes);
         let _ = chunk.stores.try_reserve_exact(stores);
+        if granted && steps >= PREFAULT_MIN_STEPS && prefault::enabled() {
+            let pages = self.pages.get_or_insert_with(|| Prefault::new("magnetar-pages", PREFAULT_HELPERS));
+            pages.block(chunk.steps.spare_capacity_mut());
+        }
     }
 
     /// The instructions [`Self::reserve`] reserves for the open chunk: as many as it holds, or as the run may still
@@ -588,8 +617,10 @@ impl<'t> Recorder<'t> {
 }
 
 impl Drop for Recorder<'_> {
+    /// Then the prefault helpers are joined, before the open chunk is freed.
     fn drop(&mut self) {
         self.trace.stop();
+        drop(self.pages.take());
     }
 }
 

@@ -127,20 +127,56 @@ pub fn run_stats(r: &RunJ) -> (usize, Option<u64>) {
 /// elsewhere.
 pub fn entry_ram(loaded: &[(u64, Vec<u8>)], layout: &Layout, input: &[u8], trusted: &[u8], untrusted: &[u8], l: u32) -> WindowRam {
     let io_start = layout.io_start();
+    let inputs = [(layout.input_start, input), (layout.trusted_advice_start, trusted), (layout.untrusted_advice_start, untrusted)];
+    let segments: Vec<(u64, &[u8])> =
+        loaded.iter().map(|(a, run)| (*a, run.as_slice())).chain(inputs).filter(|(_, bytes)| !bytes.is_empty()).collect();
+    // A segment in the address space's last doubleword (or past its end) has no span end below 2^64: such a layout
+    // (never a checked one) is built a byte at a time, as before the spans.
+    if segments.iter().any(|&(a, bytes)| a.checked_add(bytes.len() as u64 + 7).is_none()) {
+        return entry_ram_by_bytes(&segments, io_start, l);
+    }
     let mut ram = WindowRam::new(io_start, l);
-    let mut words: std::collections::BTreeMap<u64, u64> = std::collections::BTreeMap::new();
-    let mut put = |a: u64, b: u8| {
-        let w = words.entry(a & !7).or_insert(0);
-        *w = *w & !(0xff << (8 * (a & 7))) | (b as u64) << (8 * (a & 7));
-    };
-    for (a, run) in loaded {
-        for (i, &b) in run.iter().enumerate() {
-            put(a + i as u64, b);
+    // The doublewords the segments cover, as disjoint ascending spans of bytes: each segment is copied into its span
+    // in order, so a later byte at an address wins.
+    let mut covers: Vec<(u64, u64)> = segments.iter().map(|&(a, bytes)| (a & !7, (a + bytes.len() as u64 + 7) & !7)).collect();
+    covers.sort_unstable();
+    let mut spans: Vec<(u64, Vec<u8>)> = Vec::new();
+    for (lo, hi) in covers {
+        match spans.last_mut() {
+            Some((at, span)) if lo <= *at + span.len() as u64 => {
+                let len = span.len().max((hi - *at) as usize);
+                span.resize(len, 0);
+            }
+            _ => spans.push((lo, vec![0; (hi - lo) as usize])),
         }
     }
-    for (start, bytes) in [(layout.input_start, input), (layout.trusted_advice_start, trusted), (layout.untrusted_advice_start, untrusted)] {
+    for (a, bytes) in segments {
+        let i = spans.partition_point(|(at, _)| *at <= a) - 1;
+        let (at, span) = &mut spans[i];
+        let o = (a - *at) as usize;
+        span[o..o + bytes.len()].copy_from_slice(bytes);
+    }
+    for (at, span) in &spans {
+        for (j, word) in span.chunks_exact(8).enumerate() {
+            let w = u64::from_le_bytes(word.try_into().expect("8 bytes"));
+            if let Some(k) = ram.index(at + 8 * j as u64) {
+                ram.set(k, w);
+            }
+        }
+    }
+    ram
+}
+
+/// [`entry_ram`] of the nonempty `segments` (in order, a later byte winning) a byte at a time: each byte into its
+/// doubleword of an ordered map, then every doubleword the window holds, in ascending order.
+fn entry_ram_by_bytes(segments: &[(u64, &[u8])], io_start: u64, l: u32) -> WindowRam {
+    let mut ram = WindowRam::new(io_start, l);
+    let mut words: std::collections::BTreeMap<u64, u64> = std::collections::BTreeMap::new();
+    for &(start, bytes) in segments {
         for (i, &b) in bytes.iter().enumerate() {
-            put(start + i as u64, b);
+            let a = start + i as u64;
+            let w = words.entry(a & !7).or_insert(0);
+            *w = *w & !(0xff << (8 * (a & 7))) | (b as u64) << (8 * (a & 7));
         }
     }
     for (a, w) in words {
@@ -639,4 +675,78 @@ fn run_core<'a, T: FetchTable + ?Sized, R: Regions>(
             made: m.ram.made_pages(),
         },
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::zkvm::jolt_eei::layout::MemConfig;
+    use crate::zkvm::prover::RAM_START;
+
+    fn layout() -> Layout {
+        let config = MemConfig {
+            max_input_size: 64,
+            max_trusted_advice_size: 64,
+            max_untrusted_advice_size: 64,
+            max_output_size: 64,
+            stack_size: 4096,
+            heap_size: 4096,
+            program_size: 8192,
+        };
+        Layout::new(&config).unwrap()
+    }
+
+    /// `entry_ram` against the byte-at-a-time build of the same segments (the loaded runs, then the input and the two
+    /// advice strings): the same nonzero doublewords and the same pages allocated.
+    fn check(loaded: &[(u64, Vec<u8>)], inputs: [&[u8]; 3]) -> WindowRam {
+        let (layout, l) = (layout(), 20);
+        let ram = entry_ram(loaded, &layout, inputs[0], inputs[1], inputs[2], l);
+        let starts = [layout.input_start, layout.trusted_advice_start, layout.untrusted_advice_start];
+        let segments: Vec<(u64, &[u8])> = loaded
+            .iter()
+            .map(|(a, run)| (*a, run.as_slice()))
+            .chain(starts.into_iter().zip(inputs))
+            .filter(|(_, bytes)| !bytes.is_empty())
+            .collect();
+        let bytewise = entry_ram_by_bytes(&segments, layout.io_start(), l);
+        assert_eq!(ram.nonzero(), bytewise.nonzero());
+        assert_eq!((ram.made_pages(), ram.copied_pages()), (bytewise.made_pages(), bytewise.copied_pages()));
+        ram
+    }
+
+    fn bytes(n: usize, seed: u8) -> Vec<u8> {
+        (0..n).map(|i| (i as u8).wrapping_mul(37).wrapping_add(seed) | 1).collect()
+    }
+
+    /// Overlapping, adjacent and unaligned runs, a later run's zero bytes over earlier ones, a run across a page, the
+    /// inputs and advice, and a run in the address space's last doublewords below the window's reach: the same RAM as
+    /// byte by byte.
+    #[test]
+    fn entry_ram_matches_the_byte_build() {
+        let loaded = vec![
+            (RAM_START + 3, bytes(20, 1)),
+            (RAM_START + 16, vec![0; 8]),
+            (RAM_START + 40, bytes(13, 2)),
+            (RAM_START + 53, bytes(3, 3)),
+            (RAM_START + 4096 - 5, bytes(10, 4)),
+            (RAM_START + 7, bytes(1, 5)),
+            (u64::MAX - 23, bytes(8, 6)),
+        ];
+        let ram = check(&loaded, [&bytes(9, 7), &bytes(5, 8), &bytes(17, 9)]);
+        assert!(!ram.nonzero().is_empty());
+        check(&loaded, [&[], &[], &[]]);
+        check(&[], [&bytes(1, 10), &[], &bytes(64, 11)]);
+        check(&[], [&[], &[], &[]]);
+    }
+
+    /// Runs in the address space's last doubleword, whose spans would end at 2^64: built byte by byte, the same RAM,
+    /// no overflow.
+    #[test]
+    fn entry_ram_takes_runs_in_the_last_doubleword() {
+        let low = (RAM_START, bytes(8, 1));
+        let ram = check(&[low.clone(), (u64::MAX - 15, bytes(15, 2)), (u64::MAX - 15, bytes(1, 3))], [&[], &[], &[]]);
+        let k = ram.index(RAM_START).unwrap();
+        assert_eq!(ram.get(k), u64::from_le_bytes(low.1.try_into().unwrap()));
+        check(&[(u64::MAX - 7, bytes(8, 4))], [&bytes(3, 5), &[], &[]]);
+    }
 }

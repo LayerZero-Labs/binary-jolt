@@ -122,6 +122,13 @@ const	src/zkvm/prover/honest.rs	CHECKPOINTS	512	impl	witness pass: checkpoints k
 const	src/zkvm/prover/honest.rs	CHECKPOINT_BYTES	1<<30	impl	witness pass: memory the checkpoints may hold (RAM page tables and copied pages); no protocol meaning
 const	src/zkvm/prover/guest_trace.rs	FIRST_CHUNK_STEPS	1<<10	impl	guest trace: instructions in the first chunk, after which a first pass beside the tracer starts reading; no protocol meaning
 const	src/zkvm/prover/guest_trace.rs	MAX_CHUNK_STEPS	1<<20	impl	guest trace: instructions in the largest chunk (each chunk holds twice as many as the one before, up to it); no protocol meaning
+const	src/zkvm/prover/guest_trace.rs	PREFAULT_MIN_STEPS	1<<16	impl	guest trace: the least chunk (instructions) whose pages helper threads fault in ahead of the tracer; no protocol meaning
+const	src/zkvm/prover/guest_trace.rs	PREFAULT_HELPERS	1	impl	guest trace: helper threads that fault in a large chunk's pages ahead of the tracer; no protocol meaning
+const	src/zkvm/prover/guest_trace.rs	PREFAULT_REPORT_STEPS	1<<14	impl	guest trace: instructions between the tracer's position reports to the prefault helpers; no protocol meaning
+const	src/zkvm/prover/table/mod.rs	ROWS	1<<10	impl	program table: rows per parallel task when a batch of the digest is laid out; no protocol meaning
+const	src/zkvm/prover/table/mod.rs	PARALLEL_ROWS	1<<14	impl	program table: the least table digested and premise-checked in parallel (on a pool worker only); no protocol meaning
+const	src/zkvm/prover/table/mod.rs	DIGEST_ROW	4*8+3	impl	program table digest: bytes per row, its W vector at w_pc (4 x u64 LE) then q_kind, q_ld, q_st, the digest's existing row layout; not a transcript input
+const	src/zkvm/prover/table/mod.rs	DIGEST_BATCH	1<<16	impl	program table: rows the parallel digest lays out at a time (2.2 MiB), hashed in order; no protocol meaning
 const	src/zkvm/prover/trace.rs	LANE_ROM_A	0	impl	witness planes: the 64-bit input lanes TraceInputsJ::fill_z transposes per 64-cycle chunk; no protocol meaning
 const	src/zkvm/prover/trace.rs	LANE_ROM_B	1	impl	witness planes: the 64-bit input lanes TraceInputsJ::fill_z transposes per 64-cycle chunk; no protocol meaning
 const	src/zkvm/prover/trace.rs	LANE_PC	2	impl	witness planes: the 64-bit input lanes TraceInputsJ::fill_z transposes per 64-cycle chunk; no protocol meaning
