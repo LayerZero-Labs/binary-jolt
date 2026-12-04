@@ -91,7 +91,7 @@ fn prove_with<P: ProverTr + ?Sized>(tw: &Twist1, tr: &mut P, trace: &Trace1, inp
     let virt = ch.virt.unwrap_or_else(|| virtual_rounds(n));
     let src = Rows::new(addr, inc, &prev, &rank, &live, tail, tail_word, &values, &writes, &fns, !stores.is_empty(), virt);
     let mut prods = RamProducts::from_source(g[2], g[3]);
-    let (r_t, mat) = cycle_rounds_with_products(tr, &src, virt, lay.stride(), &lay, &[rho1_t, rho2_t, &rho_z], &g[..2], &mut prods, grind_bits(CYCLE_LOSS));
+    let (r_t, mat) = cycle_rounds_with_products(tr, &src, virt, lay.stride(), &lay, &[rho1_t, rho2_t, rho_z], &g[..2], &mut prods, grind_bits(CYCLE_LOSS));
     drop(src);
     crate::runtime::pool::give(prev);
     drop(rank);
