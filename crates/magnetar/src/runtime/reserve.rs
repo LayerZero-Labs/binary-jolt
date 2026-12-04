@@ -33,7 +33,8 @@
 //! or another process, took it), they give the excess back ([`give_back_excess`]), so the pages ahead never take the
 //! memory the proof's own writes would need. A slice the kernel fails to fault in (`ENOMEM` at a limit) stops its
 //! helper. Faulted-in pages are real memory: the kernel provides them as it would for the writes that follow, by
-//! reclaim if it must.
+//! reclaim if it must. A kernel that refuses the advice (before Linux 5.14) turns the reserve off for the process: its
+//! region stops serving, since without pages faulted in ahead it would only copy the blocks that grow.
 //!
 //! One trace at a time: a process may prove several programs at once (a server, the test harness). The first trace to
 //! start owns the reserve until it ends ([`arm`] returns its [`Armed`] region, which [`trace_done`] takes back); a
@@ -247,6 +248,10 @@ fn span_of(ram: usize, as_limit: Option<usize>, strict_overcommit: bool) -> usiz
 static TRACING: AtomicBool = AtomicBool::new(false);
 static TRACE_BYTES: AtomicUsize = AtomicUsize::new(0);
 
+/// Whether the kernel refused `MADV_POPULATE_WRITE` (before Linux 5.14): the reserve is then off for the process, its
+/// region no longer serving (it would only copy the blocks that grow, with no page faulted in ahead).
+static UNSUPPORTED: AtomicBool = AtomicBool::new(false);
+
 /// Whether the pool's `RoomAllocator`, the only caller of [`take`], serves this process: it has allocated a block of
 /// 2 MiB or more ([`traced`]; the trace's chunk that starts the page helpers is one).
 static ROOM_ALLOCATOR: AtomicBool = AtomicBool::new(false);
@@ -329,7 +334,7 @@ impl Drop for Armed {
 /// region (the current one reused or kept, another reused, or a new one) and start its helpers.
 pub(crate) fn arm() -> Option<Armed> {
     let c = config();
-    if !c.on || !cfg!(target_os = "linux") || !ROOM_ALLOCATOR.load(Relaxed) {
+    if !c.on || !cfg!(target_os = "linux") || !ROOM_ALLOCATOR.load(Relaxed) || UNSUPPORTED.load(Relaxed) {
         return None;
     }
     if OWNED.compare_exchange(false, true, Acquire, Relaxed).is_err() {
@@ -348,7 +353,7 @@ fn arm_owned(c: &Config) -> Option<Armed> {
     // The helpers of the arm before (its trace has ended and stopped them) return within a slice; none runs while this
     // arm reuses a region or takes their control over. One that does not return in time leaves this trace without the
     // reserve.
-    if !halt(HALT_NS) {
+    if !halt(HALT_NS) || UNSUPPORTED.load(Relaxed) {
         return None;
     }
     let slot = region_for_arm(CURRENT.load(Acquire).checked_sub(1))?;
@@ -589,9 +594,12 @@ fn help(i: usize, j: usize, ahead: usize, pace_ns: u64) {
         IN_FLIGHT[j].store(0, SeqCst);
         match populated {
             Populated::Done => {}
-            // A kernel without the advice: no helper faults in anything.
+            // A kernel without the advice: no helper faults in anything, and the region stops serving (the blocks it
+            // served stay its own).
             Populated::Unsupported => {
+                UNSUPPORTED.store(true, Relaxed);
                 CONTROL.stop.store(true, Relaxed);
+                CURRENT.store(0, Release);
                 break;
             }
             // The kernel could not fault the slice in (`ENOMEM` at a memory limit, a signal): this helper stops.
@@ -619,11 +627,11 @@ fn help(i: usize, j: usize, ahead: usize, pace_ns: u64) {
     }
 }
 
-/// `MADV_POPULATE_WRITE` on the slice at `at` (a test may make one slice fail).
+/// `MADV_POPULATE_WRITE` on the slice at `at` (a test may make one slice fail, or be refused).
 fn populate_slice(at: usize) -> Populated {
     #[cfg(test)]
     if tests::FAILING_SLICE.load(Relaxed) == at {
-        return Populated::Failed;
+        return if tests::REFUSED.load(Relaxed) { Populated::Unsupported } else { Populated::Failed };
     }
     super::prefault::populate_write(at, at + SLICE)
 }
@@ -1186,8 +1194,56 @@ mod tests {
         }
     }
 
-    /// The slice whose fault-in fails (0: none), as the kernel's would at a memory limit.
+    /// The slice whose fault-in fails (0: none), as the kernel's would at a memory limit, or is refused (`REFUSED`), as
+    /// by a kernel without the advice.
     pub(super) static FAILING_SLICE: AtomicUsize = AtomicUsize::new(0);
+    pub(super) static REFUSED: AtomicBool = AtomicBool::new(false);
+
+    /// A kernel that refuses the advice turns the reserve off: its region stops serving, no trace arms it.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_refused_advice_turns_the_reserve_off() {
+        let _one = exclusive();
+        if !config().on || config().ahead == 0 || config().threads == 0 || span() == 0 {
+            return;
+        }
+        let armed = arm_retried();
+        let r = &REGION[armed.0];
+        let next = r.populated.load(Acquire).max(r.bump.load(Acquire));
+        REFUSED.store(true, Relaxed);
+        FAILING_SLICE.store(r.base.load(Relaxed) + next, Relaxed);
+        traced(SLICE, 0);
+        let start = now_ns();
+        while !UNSUPPORTED.load(Relaxed) {
+            assert!(now_ns() - start < 10_000_000_000, "no helper tried the refused slice");
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        let layout = Layout::from_size_align(3 << 20, 64).unwrap();
+        assert!(take(layout, false).is_none(), "the region serves after the kernel refused the advice");
+        let slot = armed.0;
+        trace_done(armed);
+        assert!(arm().is_none(), "a trace armed the reserve after the kernel refused the advice");
+        // The kernel takes the advice again (for the other tests): the region serves again until the next trace.
+        FAILING_SLICE.store(0, Relaxed);
+        REFUSED.store(false, Relaxed);
+        owned(|| {
+            UNSUPPORTED.store(false, Relaxed);
+            CURRENT.store(slot + 1, Release);
+        });
+        trace_done(arm_retried());
+    }
+
+    /// `f` while this test owns the reserve, as an arm does: no arm or release runs meanwhile.
+    #[cfg(target_os = "linux")]
+    fn owned(f: impl FnOnce()) {
+        let start = now_ns();
+        while OWNED.compare_exchange(false, true, Acquire, Relaxed).is_err() {
+            assert!(now_ns() - start < 120_000_000_000, "the reserve was not free within two minutes");
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        f();
+        OWNED.store(false, Release);
+    }
 
     /// A slice that fails to fault in stops the helper that tried it; the others go on past it.
     #[cfg(target_os = "linux")]
