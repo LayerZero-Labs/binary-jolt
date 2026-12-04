@@ -785,7 +785,8 @@ fn direct_log() -> usize {
 /// **Memory.** For a matrix of 2^lb bits (2^(lb − 3) bytes) the table stored
 /// after `limit` passes has 2^(lb + 1 − limit) bytes at a layer ℓ ≤ 3, 2^(lb − limit) at level 4 and 2^(lb − 1 − limit)
 /// at level 5, and a dense row round holds 1.5 times its table (the table and its folded half). The default's largest
-/// is level 4's, 2^(lb − 4) bytes (256 MiB at 2^32 bits). A low limit costs memory: with `BITZ_LOOKUPS=0,0` a layer
+/// is a layer ℓ ≤ 3's, 2^(lb − 2) bytes (1 GiB at 2^32 bits); up to 2^35 bits it stays below the prover's other
+/// buffers, so the peak RSS is the same as with limits (6, 4). A low limit costs memory: with `BITZ_LOOKUPS=0,0` a layer
 /// ℓ ≤ 3 stores 2^(lb + 1) bytes, sixteen times the matrix (a peak RSS of 26.5 GB at 2^33 bits against 7.4 GB at the
 /// default; 128 GiB for the table alone at 2^36).
 fn lookup_limits() -> [usize; 2] {
@@ -799,11 +800,14 @@ fn lookup_limits() -> [usize; 2] {
     })
 }
 
-/// The default of [`lookup_limits`]: the best of a sweep at 2^32 and 2^33 bits.
+/// The default of [`lookup_limits`]: the best of a sweep from 2^29 to 2^35 bits on an Apple M4 Max and an AMD
+/// Ryzen 9 9950X (`bitz_bench`, rounds of interleaved runs). Against the earlier (6, 4), (3, 3) takes 8–23% off the
+/// GKR at 2^30 … 2^33 bits on both, is neutral at 2^29 (J = 4) and at 2^34 … 2^35, and leaves the peak RSS
+/// unchanged; it has no effect below 2^29, where J ≤ 3.
 /// A pass reads the 2^(lb − 3)-byte bit matrix and the table stored after `limit` passes has 2^(lb + 1 − limit) bytes
 /// at levels ≤ 3, so a pass and the dense rounds it replaces both scale with the matrix, and the best limit does not
-/// depend on its size.
-const LOOKUP_LIMITS: [usize; 2] = [6, 4];
+/// depend much on its size.
+const LOOKUP_LIMITS: [usize; 2] = [3, 3];
 
 /// sc holds factor rows of n values (row i at i·n); multiply rows base .. base + m (m a power of two) into row base.
 fn product_tree(sc: &mut [u128], n: usize, base: usize, m: usize) {
