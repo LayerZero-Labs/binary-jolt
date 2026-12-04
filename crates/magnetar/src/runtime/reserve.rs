@@ -24,9 +24,13 @@
 //! ([`take`]), and read zero again.
 //!
 //! Bounded by the memory left: the helpers also keep the bytes they hold ahead below half of the memory still
-//! available ([`headroom`]: `MemAvailable`, and under a cgroup v2 memory limit, of the process's group or an ancestor,
-//! what is left below the tightest one), checked as they go. Where that is unknown they fault in nothing. Faulted-in
-//! pages are real memory: the kernel provides them as it would for the writes that follow, by reclaim if it must.
+//! available ([`headroom`]: `MemAvailable`, and under cgroup memory limits of the process's group or an ancestor, what
+//! is left below the tightest one: v2's `memory.max` and `memory.high`, v1's `memory.limit_in_bytes`), checked as they
+//! go. Where that is unknown they fault in nothing. When the memory left falls below what they hold ahead (the trace,
+//! or another process, took it), they give the excess back ([`give_back_excess`]), so the pages ahead never take the
+//! memory the proof's own writes would need. A slice the kernel fails to fault in (`ENOMEM` at a limit) stops its
+//! helper. Faulted-in pages are real memory: the kernel provides them as it would for the writes that follow, by
+//! reclaim if it must.
 //!
 //! One trace at a time: a process may prove several programs at once (a server, the test harness). The first trace to
 //! start owns the reserve until it ends ([`arm`] returns its [`Armed`] region, which [`trace_done`] takes back); a
@@ -52,6 +56,7 @@
 //! default unpaced: pacing leaves the tracer more of the memory bandwidth), and `MAGNETAR_ALLOC_CENSUS=<path>`
 //! (measurement: the large allocations after the arm, written to the path at exit).
 
+use super::prefault::Populated;
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::*};
 use std::sync::OnceLock;
@@ -116,26 +121,44 @@ fn parse_bytes(s: &str) -> Option<usize> {
     num.trim().parse::<usize>().ok()?.checked_mul(1 << shift)
 }
 
-/// The memory this process may still take: `MemAvailable`, and under cgroup v2 memory limits what is left below the
-/// tightest one of the process's group and its ancestors. None where unknown.
+/// The memory this process may still take: `MemAvailable`, and under cgroup memory limits what is left below the
+/// tightest one of the process's group and its ancestors (v2: `memory.max` and `memory.high` over `memory.current`; v1:
+/// `memory.limit_in_bytes` over `memory.usage_in_bytes`). None where unknown.
 fn headroom() -> Option<usize> {
     let read = |path: &str| std::fs::read_to_string(path).ok();
     let mut room = mem_available(&read("/proc/meminfo")?)?;
-    if let Some(group) = read("/proc/self/cgroup").as_deref().and_then(cgroup_path) {
-        let mut dir = format!("/sys/fs/cgroup{}", group.trim_end_matches('/'));
-        loop {
-            if let (Some(max), Some(current)) = (read(&format!("{dir}/memory.max")), read(&format!("{dir}/memory.current"))) {
-                if let Some(left) = cgroup_room(&max, &current) {
-                    room = room.min(left);
-                }
+    let cgroups = read("/proc/self/cgroup").unwrap_or_default();
+    let mut limit = |dir: &str, limits: &[&str], used: &str| {
+        let Some(used) = read(&format!("{dir}/{used}")) else { return };
+        for name in limits {
+            if let Some(left) = read(&format!("{dir}/{name}")).and_then(|max| cgroup_room(&max, &used)) {
+                room = room.min(left);
             }
-            match dir.rfind('/') {
-                Some(cut) if cut > "/sys/fs/cgroup".len() => dir.truncate(cut),
-                _ => break,
-            }
+        }
+    };
+    if let Some(group) = cgroup_path(&cgroups) {
+        for dir in group_dirs("/sys/fs/cgroup", group) {
+            limit(&dir, &["memory.max", "memory.high"], "memory.current");
+        }
+    }
+    if let Some(group) = cgroup_v1_memory_path(&cgroups) {
+        for dir in group_dirs("/sys/fs/cgroup/memory", group) {
+            limit(&dir, &["memory.limit_in_bytes"], "memory.usage_in_bytes");
         }
     }
     Some(room)
+}
+
+/// The directories of a cgroup `group` under the hierarchy mounted at `root` and of its ancestors, up to `root` itself
+/// (in a container the group's own path may not exist under its mount, whose root is the group).
+fn group_dirs(root: &str, group: &str) -> Vec<String> {
+    let mut dirs = vec![root.to_string()];
+    let mut dir = root.to_string();
+    for part in group.split('/').filter(|p| !p.is_empty()) {
+        dir = format!("{dir}/{part}");
+        dirs.push(dir.clone());
+    }
+    dirs
 }
 
 /// `MemAvailable` of `/proc/meminfo`, in bytes.
@@ -150,7 +173,16 @@ fn cgroup_path(cgroup: &str) -> Option<&str> {
     cgroup.lines().find_map(|l| l.strip_prefix("0::")).map(str::trim)
 }
 
-/// What is left below a cgroup's `memory.max` (None when it has no limit: `max`).
+/// The cgroup v1 memory controller's group of `/proc/self/cgroup` (the line whose controllers include `memory`).
+fn cgroup_v1_memory_path(cgroup: &str) -> Option<&str> {
+    cgroup.lines().find_map(|l| {
+        let mut fields = l.splitn(3, ':');
+        let (_, controllers, path) = (fields.next()?, fields.next()?, fields.next()?);
+        controllers.split(',').any(|c| c == "memory").then(|| path.trim())
+    })
+}
+
+/// What is left below a cgroup's limit `max` with `current` used (None when it has no limit: `max`).
 fn cgroup_room(max: &str, current: &str) -> Option<usize> {
     let max: usize = max.trim().parse().ok()?;
     Some(max.saturating_sub(current.trim().parse().ok()?))
@@ -160,6 +192,17 @@ fn cgroup_room(max: &str, current: &str) -> Option<usize> {
 /// memory still available (nothing where that is unknown).
 fn ahead_limit(ahead: usize, traced: usize, headroom: Option<usize>) -> usize {
     headroom.map_or(0, |room| ahead.saturating_mul(traced).min(room / 2))
+}
+
+/// Where the front moves when the memory left (`room`) is below the bytes faulted in ahead of it (from `bump` to
+/// `populated`): past the excess, in whole slices (at most to `populated`); `bump` itself when nothing is in excess or
+/// the memory left is unknown.
+fn front_past_excess(bump: usize, populated: usize, room: Option<usize>) -> usize {
+    let held = populated.saturating_sub(bump);
+    match room {
+        Some(room) if room < held => bump + (held - room).next_multiple_of(SLICE).min(held),
+        _ => bump,
+    }
 }
 
 /// One region's address space ([`span_of`] of this machine's; 0 where unknown: no reserve). Only the pages faulted in
@@ -514,6 +557,7 @@ fn help(i: usize, ahead: usize, pace_ns: u64) {
         }
         if since_check >= CHECK {
             (room, since_check) = (headroom(), 0);
+            give_back_excess(r, room);
         }
         if off + SLICE > bump.saturating_add(ahead_limit(ahead, TRACE_BYTES.load(Relaxed), room)) {
             std::thread::sleep(std::time::Duration::from_micros(200));
@@ -523,9 +567,15 @@ fn help(i: usize, ahead: usize, pace_ns: u64) {
         if r.populated.compare_exchange(off, off + SLICE, AcqRel, Relaxed).is_err() {
             continue;
         }
-        if !super::prefault::populate_write(base + off, base + off + SLICE) {
-            CONTROL.stop.store(true, Relaxed);
-            break;
+        match populate_slice(base + off) {
+            Populated::Done => {}
+            // A kernel without the advice: no helper faults in anything.
+            Populated::Unsupported => {
+                CONTROL.stop.store(true, Relaxed);
+                break;
+            }
+            // The kernel could not fault the slice in (`ENOMEM` at a memory limit, a signal): this helper stops.
+            Populated::Failed => break,
         }
         since_check += 1;
         if pace_ns != 0 {
@@ -546,6 +596,27 @@ fn help(i: usize, ahead: usize, pace_ns: u64) {
                 ns as f64 * 1e-9
             )
         });
+    }
+}
+
+/// `MADV_POPULATE_WRITE` on the slice at `at` (a test may make one slice fail).
+fn populate_slice(at: usize) -> Populated {
+    #[cfg(test)]
+    if tests::FAILING_SLICE.load(Relaxed) == at {
+        return Populated::Failed;
+    }
+    super::prefault::populate_write(at, at + SLICE)
+}
+
+/// When the memory left (`room`) is below the bytes faulted in ahead of `r`'s front, give the excess back: the front
+/// moves past it first, so no block is handed out of the range given back, then its pages go back to the kernel.
+fn give_back_excess(r: &Region, room: Option<usize>) {
+    let bump = r.bump.load(Relaxed);
+    let to = front_past_excess(bump, r.populated.load(Relaxed).min(r.len.load(Relaxed)), room);
+    if to > bump && r.bump.compare_exchange(bump, to, AcqRel, Relaxed).is_ok() {
+        note(Kind::Released, to - bump, bump, 2);
+        RELEASED.fetch_add(to - bump, Relaxed);
+        discard(r.base.load(Relaxed) + bump, to - bump);
     }
 }
 
@@ -763,8 +834,8 @@ pub(crate) enum Kind {
     Moved = 7,
     /// The trace ended, the helpers stopping (faulted-in cursor, handed-out bytes).
     TraceDone = 8,
-    /// Pages faulted in and given back unused (bytes, offset): at the pool's clear (flags 0), or past the first half of
-    /// a zeroed block taken (flags 1).
+    /// Pages faulted in and given back unused (bytes, offset): at the pool's clear (flags 0), past the first half of a
+    /// zeroed block taken (flags 1), or past the memory left (flags 2).
     Released = 9,
     /// A retired region reused, all its pages given back (its length, its slot).
     Reused = 10,
@@ -950,12 +1021,35 @@ mod tests {
         assert_eq!(cgroup_room("max\n", "123\n"), None);
         assert_eq!(cgroup_room("1073741824\n", "1000\n"), Some((1 << 30) - 1000));
         assert_eq!(cgroup_room("1000\n", "4096\n"), Some(0));
+        // cgroup v1: the memory controller's line, alone or with others; none on a v2-only host.
+        assert_eq!(cgroup_v1_memory_path("12:pids:/a\n11:memory:/user.slice/x\n0::/y\n"), Some("/user.slice/x"));
+        assert_eq!(cgroup_v1_memory_path("4:cpu,memory:/docker/abc\n"), Some("/docker/abc"));
+        assert_eq!(cgroup_v1_memory_path("4:cpuacct,cpu:/z\n0::/y\n"), None);
+        // A v1 limit nobody set is a huge number: no limit in effect.
+        assert!(cgroup_room("9223372036854771712\n", "1000\n").unwrap() > 1 << 60);
+        // The group's directories, from the mount's root (a container's own group) down to the group's.
+        assert_eq!(group_dirs("/r", "/a/b/"), ["/r", "/r/a", "/r/a/b"]);
+        assert_eq!(group_dirs("/r", "/"), ["/r"]);
         // This host's own: MemAvailable is known on Linux, and the memory left never exceeds it.
         #[cfg(target_os = "linux")]
         {
             let room = headroom().expect("MemAvailable on Linux");
             assert!(room <= mem_available(&std::fs::read_to_string("/proc/meminfo").unwrap()).unwrap() + (1 << 30));
         }
+    }
+
+    /// Pages ahead in excess of the memory left go back, in whole slices, from the front; none while the memory left
+    /// covers them or is unknown.
+    #[test]
+    fn the_excess_over_the_memory_left_goes_back() {
+        let mib = |m: usize| m << 20;
+        assert_eq!(front_past_excess(mib(100), mib(200), Some(mib(150))), mib(100));
+        assert_eq!(front_past_excess(mib(100), mib(200), Some(mib(100))), mib(100));
+        assert_eq!(front_past_excess(mib(100), mib(200), Some(mib(60))), mib(140));
+        assert_eq!(front_past_excess(mib(100), mib(200), Some(mib(59))), mib(142));
+        assert_eq!(front_past_excess(mib(100), mib(200), Some(0)), mib(200));
+        assert_eq!(front_past_excess(mib(100), mib(200), None), mib(100));
+        assert_eq!(front_past_excess(mib(300), mib(200), Some(0)), mib(300));
     }
 
     #[test]
@@ -1036,6 +1130,50 @@ mod tests {
         while CONTROL.helpers.load(Acquire) != 0 {
             assert!(now_ns() - start < 10_000_000_000, "the helpers did not stop");
             std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    }
+
+    /// The slice whose fault-in fails (0: none), as the kernel's would at a memory limit.
+    pub(super) static FAILING_SLICE: AtomicUsize = AtomicUsize::new(0);
+
+    /// A slice that fails to fault in stops the helper that tried it; the others go on past it.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_slice_that_fails_to_fault_in_stops_its_helper() {
+        let _one = exclusive();
+        if !config().on || config().ahead == 0 || span() == 0 || headroom().is_none_or(|room| room < 4 << 30) {
+            return;
+        }
+        // No large byte traced yet: the helpers wait at the front.
+        let armed = arm_retried();
+        let r = &REGION[armed.0];
+        let counted = CONTROL.helpers.load(Acquire);
+        let base = r.base.load(Relaxed);
+        let next = r.populated.load(Acquire).max(r.bump.load(Acquire));
+        FAILING_SLICE.store(base + next, Relaxed);
+        traced(SLICE, 0);
+        let within = |ns: u64, done: &dyn Fn() -> bool| {
+            let start = now_ns();
+            while !done() {
+                if now_ns() - start > ns {
+                    return false;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            true
+        };
+        let stopped = within(10_000_000_000, &|| CONTROL.helpers.load(Acquire) < counted);
+        let past = within(2_000_000_000, &|| r.populated.load(Acquire) > next + SLICE);
+        FAILING_SLICE.store(0, Relaxed);
+        let unsupported = CONTROL.stop.load(Relaxed);
+        trace_done(armed);
+        if unsupported || counted == 0 {
+            // A kernel without the advice stopped every helper, or none started.
+            return;
+        }
+        assert!(stopped, "a helper went on after its slice failed to fault in");
+        if counted > 1 {
+            assert!(past, "the other helpers stopped too");
         }
     }
 

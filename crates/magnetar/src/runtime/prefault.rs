@@ -13,10 +13,11 @@
 //! one huge page (the one the window's end falls in) of resident memory past what the writer wrote, per traced run:
 //! 16 MiB + 2 MiB on x86-64 (4 KiB base pages, 2 MiB huge pages). An architecture with larger huge pages adds its size
 //! instead (32 MiB on AArch64 with 16 KiB base pages). That memory is real: in a memory-limited cgroup it counts
-//! against the limit, and the kernel provides it as it would for a write, by reclaim or the OOM killer, not by failing
-//! the advice. A run that cannot spare it turns the helpers off with `MAGNETAR_PREFAULT=0` (or `off`, [`enabled`]).
-//! Where there is no helper (that setting, another OS, the OS refusing a thread, a kernel without the advice) nothing
-//! is faulted in ahead and the writer faults in its pages itself, as without this module.
+//! against the limit, and the kernel provides it as it would for a write, by reclaim or the OOM killer, or fails the
+//! advice (a helper that sees the advice fail returns). A run that cannot spare it turns the helpers off with
+//! `MAGNETAR_PREFAULT=0` (or `off`, [`enabled`]). Where there is no helper (that setting, another OS, the OS refusing a
+//! thread, a kernel without the advice) nothing is faulted in ahead and the writer faults in its pages itself, as
+//! without this module.
 
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::thread::JoinHandle;
@@ -170,31 +171,55 @@ fn help(shared: &Shared) {
         let to = (from / SLICE + 1).saturating_mul(SLICE).min(below);
         state.next = to;
         drop(state);
-        let refused = !populate_write(from, to);
+        let populated = populate_write(from, to);
         state = shared.state();
-        if refused {
-            // A kernel without the advice: no helper faults in anything any more.
-            (state.stop, state.refused) = (true, true);
-            drop(state);
-            shared.wake.notify_all();
-            return;
+        match populated {
+            Populated::Done => {}
+            Populated::Unsupported => {
+                // A kernel without the advice: no helper faults in anything any more.
+                (state.stop, state.refused) = (true, true);
+                drop(state);
+                shared.wake.notify_all();
+                return;
+            }
+            // The kernel could not fault the range in (no memory left below a limit, a signal): this helper stops, the
+            // writer faults in the rest itself.
+            Populated::Failed => return,
         }
     }
 }
 
-/// Faults in the pages [from, to) as writes would, without writing: false when the kernel does not know the advice.
+/// What `MADV_POPULATE_WRITE` did with a range.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) enum Populated {
+    /// Its pages are present.
+    Done,
+    /// The kernel does not know the advice (before Linux 5.14), or not for this range (`EINVAL`).
+    Unsupported,
+    /// Any other error: the kernel could not fault the range in (`ENOMEM`: no memory below a limit, or a range not
+    /// mapped; `EFAULT`; `EINTR`: a fatal signal pending). Some of its pages may be present.
+    Failed,
+}
+
+/// Faults in the pages [from, to) as writes would, without writing.
 #[cfg(target_os = "linux")]
-pub(crate) fn populate_write(from: usize, to: usize) -> bool {
+pub(crate) fn populate_write(from: usize, to: usize) -> Populated {
     // SAFETY: MADV_POPULATE_WRITE writes no byte: it only faults in, as a write would, the pages of [from, to) that are
     // not present (a fresh page reads zero either way) and leaves present ones as they are. A range that is not mapped
-    // writable fails with ENOMEM or EFAULT and changes nothing.
-    let ok = unsafe { libc::madvise(from as *mut libc::c_void, to - from, libc::MADV_POPULATE_WRITE) } == 0;
-    ok || std::io::Error::last_os_error().raw_os_error() != Some(libc::EINVAL)
+    // writable fails with ENOMEM, EFAULT or EINVAL and changes nothing.
+    if unsafe { libc::madvise(from as *mut libc::c_void, to - from, libc::MADV_POPULATE_WRITE) } == 0 {
+        Populated::Done
+    } else if std::io::Error::last_os_error().raw_os_error() == Some(libc::EINVAL) {
+        Populated::Unsupported
+    } else {
+        Populated::Failed
+    }
 }
 
 #[cfg(not(target_os = "linux"))]
-pub(crate) fn populate_write(_: usize, _: usize) -> bool {
-    false
+pub(crate) fn populate_write(_: usize, _: usize) -> Populated {
+    Populated::Unsupported
 }
 
 #[cfg(target_os = "linux")]
@@ -240,11 +265,33 @@ mod tests {
     }
 
     /// Whether this kernel takes `MADV_POPULATE_WRITE`: one whole page of a fresh block.
-    fn kernel_populates() -> bool {
+    pub(crate) fn kernel_populates() -> bool {
         let page = page_size();
         let block: Vec<u8> = Vec::with_capacity(2 * page);
         let start = (block.as_ptr() as usize).next_multiple_of(page);
-        populate_write(start, start + page)
+        populate_write(start, start + page) == Populated::Done
+    }
+
+    /// A range the kernel cannot fault in (a shared mapping past its file's end, which a write would take a SIGBUS on)
+    /// fails the advice, and is not taken for a kernel without it.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_range_that_cannot_be_faulted_in_fails_the_advice() {
+        if !kernel_populates() {
+            return;
+        }
+        let page = page_size();
+        // SAFETY: an empty memory file mapped shared for one page (past its end), unmapped and closed after the advice,
+        // which writes nothing.
+        unsafe {
+            let fd = libc::memfd_create(c"populate-test".as_ptr(), 0);
+            assert!(fd >= 0, "memfd_create");
+            let p = libc::mmap(std::ptr::null_mut(), page, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_SHARED, fd, 0);
+            assert_ne!(p, libc::MAP_FAILED);
+            assert_eq!(populate_write(p as usize, p as usize + page), Populated::Failed);
+            libc::munmap(p, page);
+            libc::close(fd);
+        }
     }
 
     #[test]
