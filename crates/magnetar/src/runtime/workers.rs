@@ -53,12 +53,12 @@
 //! own workers, the lane runs inline at its serial place, with the same bytes: the M block on the calling thread, Trees
 //! M on the per-core pool.
 //!
-//! Trees M is memory-bound like Trees A and B, but its concurrent lane stays on the lanes' pool rather than the
-//! per-core one. It runs beside the register Twist and DL-C (prover's pool) and beside Trees B and Shout (per-core
-//! pool): on the per-core pool it would split those workers with Trees B and Shout, and beside the register Twist it
+//! Trees M is memory-bound like Trees A, but its concurrent lane stays on the lanes' pool rather than the
+//! per-core one. It runs beside the register Twist and DL-C (prover's pool) and beside Shout (per-core
+//! pool): on the per-core pool it would split those workers with Shout, and beside the register Twist it
 //! would put [`core_threads`] runnable workers next to the logical CPUs' instead of k. On a pool of its own neither
 //! chain runs the other's jobs, and k (24 on 96 CPUs) was tuned beside a main chain on every logical CPU, a busier
-//! neighbour than either pool is now. Inline, Trees M runs right after DL-B on the per-core pool, as Trees A and B do.
+//! neighbour than either pool is now. Inline, Trees M runs right after DL-B on the per-core pool, as Trees A does.
 
 use std::sync::OnceLock;
 
@@ -163,8 +163,9 @@ pub fn m_lane() -> Option<&'static rayon::ThreadPool> {
     .as_ref()
 }
 
-/// The M lane's worker count k: `MAGNETAR_M_LANE_THREADS` when set, else ⌊N/4⌋ with N the logical CPUs, at least 4
-/// (24 on 96 vCPUs: the best mean of the lane's thread sweep, unpinned). N is the logical CPUs, not the per-core count
+/// The M lane uses a quarter of the available CPUs, with a minimum of four. On Apple Silicon it can
+/// use up to eight workers from half the CPUs to keep BitZ grinding off the main chain's critical path.
+/// `MAGNETAR_M_LANE_THREADS` overrides the default. N counts logical CPUs, independently of the per-core count
 /// ([`core_threads`]). `None` for a value that is not a positive integer (with a note on stderr the first time).
 pub fn m_lane_threads() -> Option<usize> {
     let cpus = std::thread::available_parallelism().map_or(1, |n| n.get());
@@ -180,7 +181,12 @@ pub fn m_lane_threads() -> Option<usize> {
 fn lane_threads(knob: Option<&str>, cpus: usize) -> Option<usize> {
     match knob {
         Some(v) => v.trim().parse::<usize>().ok().filter(|&k| k > 0),
-        None => Some((cpus / 4).max(4)),
+        None => {
+            let workers = (cpus / 4).max(4);
+            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+            let workers = workers.max((cpus / 2).min(8));
+            Some(workers)
+        }
     }
 }
 
@@ -412,11 +418,17 @@ pub(crate) mod pins {
 mod tests {
     use super::*;
 
-    /// The lane's k: `MAGNETAR_M_LANE_THREADS` when set, else ⌊N/4⌋, at least 4; none for an unusable value.
+    /// The default lane budget, explicit overrides, and invalid settings.
     #[test]
     fn lane_thread_rule() {
         assert_eq!(lane_threads(None, 96), Some(24));
-        assert_eq!(lane_threads(None, 20), Some(5));
+        if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+            assert_eq!(lane_threads(None, 16), Some(8));
+            assert_eq!(lane_threads(None, 20), Some(8));
+        } else {
+            assert_eq!(lane_threads(None, 16), Some(4));
+            assert_eq!(lane_threads(None, 20), Some(5));
+        }
         assert_eq!(lane_threads(None, 8), Some(4));
         assert_eq!(lane_threads(None, 1), Some(4));
         assert_eq!(lane_threads(Some("1"), 96), Some(1));

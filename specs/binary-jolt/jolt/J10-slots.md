@@ -97,7 +97,7 @@ part of the byte. It is in the PCS identity's digests (below), field by field:
   per slot, and the site pricing; protocol_R (below) adds the per-role rule;
 - flock's protocol digest: its fork, transcript and analysis, the profile name and the Merkle hash (SHA-256).
 
-The byte is a field of the Jolt-compatible parameter-set identity (spec version `magnetar/jolt/batched-stages/v1`) only (J4.1 item 5;
+The byte is a field of the Jolt-compatible parameter-set identity (spec version `magnetar/jolt/register-selectors/v1`) only (J4.1 item 5;
 J13.1): the RV64IMAC protocol's identity has no backend field and stays byte-identical. `BackendId` (`pcs/mod.rs`) has
 exactly this table's three values, `Akita = 0, BinaryWhir = 1, Ligerito = 2` (flock), and no other.
 
@@ -248,7 +248,9 @@ Per backend:
 rule for the Mosaic list, per slot):
 - **trace**: J13.3 gives the ordered list of claims on G. Next emits the shifted and entry PC openings, the Shout tree opens fetch bits 1..w_f, and Trees A opens the shared load/store offset bits once. Public halt and cause blocks have value zero at every point and need no opening.
 - **program** (committed mode): RAM Twist's image claims Prog.img(ν_q ‖ r_k[0:M]) = u_q (J9.5; two value points), then
-  Shout's Prog.X_i(η_i ‖ r_k) = V_i (J9.4; m claims, claim order);
+  Shout's Prog.X_i(η_i ‖ r_k) = V_i for its ordinary table claims (J9.4; 11 or 12, claim order), then the 21 register
+  bits that the register-selector tree opens on Prog at its final row point (J9.4; port order, low bit first): 34 or
+  35 claims;
 - **trusted advice**: J7.3's two claims T̃(ρ1_o ‖ r_k[0..α_T)) and T̃(ρ2_o ‖ r_k[0..α_T)) (RAM Twist step 1).
 
 **The general-row prefix's claims (trace slot, J10.2).** Before G's Mosaic lifts a claim to G (README 7.1's suffix),

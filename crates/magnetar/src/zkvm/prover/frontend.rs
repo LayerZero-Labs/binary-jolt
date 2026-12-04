@@ -34,7 +34,7 @@
 
 use super::params::ProofParams;
 use super::stage::{
-    definition_layers, memory_address_trees, mosaic, multiplication, next, ram, register, register_address_trees, routers,
+    definition_layers, memory_address_trees, mosaic, multiplication, next, ram, register, routers,
     shout, spartan,
 };
 use super::types::{tag, Pool, PublicJ, TreesMInput, WitnessJ};
@@ -64,7 +64,6 @@ macro_rules! stages {
         $stage!("dl_b", definition_layers::prove_operands, definition_layers::verify_operands);
         $lane!(trees_m_fork);
         $stage!("register", register::prove, register::verify, release cpu.trace.release_registers);
-        $stage!("trees_b", register_address_trees::prove, register_address_trees::verify);
         $stage!(
             "dl_c",
             definition_layers::prove_registers_and_control,
@@ -85,8 +84,8 @@ macro_rules! stages {
 /// A concurrent lane runs on the lanes' pool; inline, the M block runs on the prover's pool and Trees M on the per-core
 /// pool (`crate::runtime::workers` says why). A step moved off the calling thread keeps that thread's settings
 /// ([`Caller`]).
-const ON_CORES: [&str; 8] =
-    ["next", "routers_shift_load", "routers_store", "ram", "trees_a", "dl_b", "trees_b", "shout"];
+const ON_CORES: [&str; 7] =
+    ["next", "routers_shift_load", "routers_store", "ram", "trees_a", "dl_b", "shout"];
 
 /// Whether a proof of `params` has an M lane: iff ℓ ≠ `NO_TABLE`, i.e. iff it has an M table and the M block runs.
 pub fn has_m_lane(params: &ProofParams) -> bool {
@@ -422,7 +421,7 @@ pub(crate) fn prove_scheduled<'p, P: ProverJ>(
                         }
                     }
                     if let Some(input) = parked {
-                        // Inline, the trees run at their serial place on the per-core pool, as Trees A and B do.
+                        // Inline, the trees run at their serial place on the per-core pool, as Trees A does.
                         let main = Some(&mut pool);
                         let run = || caller.run("trees_m", || prove_trees_m_lane(&sigma, pub_, wit, &input, main));
                         trees_inline = Some(workers::install_on_cores(run)?);

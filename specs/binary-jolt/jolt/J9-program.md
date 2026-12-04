@@ -268,7 +268,7 @@ role Program, lifetime Preprocessed) holds one bit polynomial Prog whose compone
 (the M extension's M12: sizes descending, ties in the order below; power-of-two components pack without gaps):
 - **the table's column groups**, each a component Prog.X(f, k) of 2^(w_f + c_X) bits for row k ∈ {0,1}^w_f and
   column f ∈ {0,1}^c_X: the ROM blocks of Jolt's W vector (J9.1: rom0, 128 columns; rom1, 64; rom3 = `mop`, 16)
-  and the Router selectors q_kind (8), q_ld (8), q_st (4): the column groups Shout's claims name (J9.4);
+  and the Router selectors q_kind (8), q_ld (8), q_st (4), followed in tie order by the effective write address (7 bits padded to 8). Key generation takes the row's wd if the parity of its mode and operation bits is one, and zero otherwise;
 - **the image component** Prog.img(b, j) for b ∈ {0,1}^6, j ∈ {0,1}^M: Img′ of J9.5 (2^(M+6) bits, with M of
   J9.5's aligned block: ⌈log2 N⌉ when N ≤ 2^w, up to ⌈log2 N⌉ + 1 otherwise).
 
@@ -278,11 +278,11 @@ claim use the raised count c_P = max(n_P − 7, c_min(B)) carriers (J10.5). **Bu
 212 − 81 + 2(w_pc + 1) + 2 bits (`odd`, `halt_ok`) plus A's (`ld`; 3 more register-field bits) and C's (two mode
 bits, ADVICE and ANDN, and the W bit `xr`; J11, J12); at w_pc = 22 that is 179 + 4 + 3 = 186. The column groups then
 take rom0 (128) + one 64-wide block (the 42 W bits between rom0 and `mop`) + mop (16) + the selectors (20; C's
-shift-Router kinds 6 and 7 use q_kind's two unused columns) = **228 bits per row**, and an image block of
+shift-Router kinds 6 and 7 use q_kind's two unused columns) + the effective write address (8) = **236 bits per row**, and an image block of
 2^M ≤ 2^(w_f−2) doublewords (J9.5's M; 2^(w_f+1) bytes, the code window's size) fits in the remaining 16 bits per row:
 n_P = w_f + 8; a larger block raises n_P by the placement rule. If C's fields push the bits between rom0 and `mop` past 64, that block becomes 128 wide and
 n_P = w_f + 9 (one doubling); J13's ledger takes n_P from the merged schema. At w_f = 21 with an image
-of at most 2^19 doublewords (M = 19, a block of 2^25 bits): table 228·2^21 bits → **n_P = 29, 2^22 carriers**.
+of at most 2^19 doublewords (M = 19, a block of 2^25 bits): table 236·2^21 bits → **n_P = 29, 2^22 carriers**.
 
 **Key generation.** Whoever builds the verifying key runs the table builder on Π (J9.2, every premise fail closed),
 forms Prog and commits it under the parameter set's backend on the slot's certified row: C_P = Commit(Prog). The
@@ -311,11 +311,13 @@ CPU row (`fetch.parity`, J9.1), not part of Shout.
 
 **Claims.** As in the historical RV64IMAC protocol (README 5.8, 5.0 "Taking"): the stage takes every pool claim on the table's column groups (the
 ROM blocks and q_kind, q_ld, q_st), in pool order; claim i is on column group X_i at (η_i ‖ r_ti),
-η_i ∈ K^{c_{X_i}}. In Jolt that is **11 claims without an M table (ℓ = 0) and 12 with**: Spartan's rom0,
+η_i ∈ K^{c_{X_i}}. Jolt has **11 ordinary ROM claims without an M table (ℓ = 0) and 12 with**: Spartan's rom0,
 rom1 and rom3 (Jolt has no rom2 block, J9.1), the three Router selectors, rom0 from DL-A, DL-B and DL-C, rom3 from
 DL-C, the boundary's exit-kind claim on rom0 at cycle T − 1 (J5.7), and rom3 from the M Router when ℓ ≠ 0 (J13.3
 lists them in order). In this frontend ℓ = 0 is admitted for every P, and the honest prover takes it iff the run has no
 M cycle (J2.3); the RV64IMAC protocol requires the Router claim whenever P ≠ 0.
+
+Register Twist supplies four more claims. The read/write check supplies both read selectors and the write selector at its cycle point. Value evaluation supplies the same write selector at a second cycle point. At each Boolean bytecode row the three views are eq(ρ, ra1), eq(ρ, ra2), and eq(ρ, effective wd). The public-zero halt makes active = 1, and the next-halt constraint, with the next halt also public zero, rules out a trap, so n = 1. A disabled write therefore selects cell zero. Shout batches 15 claims without an M table and 16 with one.
 
 **Protocol.** The verifier samples γ ∈ K^m (one site). One sumcheck proves Σ_i γ_i v_i = Σ_{k,t} RA(k, t)·W(k, t),
 W(k, t) = Σ_i γ_i·eq(r_ti, t)·X̃_i(η_i, k), over k (**w_f rounds**, degree 2), then t (n rounds, degree 2), ending at
@@ -327,15 +329,19 @@ full-program mode it computes each V_i itself (one pass over the 2^w_f rows with
 **Outputs.**
 - RA(r_k, r′_t) → one product tree with **w_f leaves** (D_S = 2^⌈log2 w_f⌉: 8 for w_f = 8, 16 for 9 ≤ w_f ≤ 16, 32 for
   17 ≤ w_f ≤ 29), one group; its leaf claims are Mosaic claims on pc bits 1..w_f: D.pc bits 1..min(15, w_f), then, when w_f ≥ 16, D.pc_hi bits 0..w_f − 16, in increasing bit.
-- Committed mode: for each i, the claim Prog.X_i(η_i ‖ r_k) = V_i on the program slot, appended to the slot's list
-  (J10.4) in claim order.
+- In committed mode the ordinary table values become program-slot openings at (η_i ‖ r_k). Both write-selector claims use the same register challenge and end at the same bytecode point. Check their terminal values for equality. Before the fetch-address tree, batch the three distinct register selectors in a D = 8 product tree over the w_f bytecode row variables. Open its 21 leaf bits on Prog at the final row point, in port order and low bit first. The two read fields use Prog.rom0 and the write field uses the preprocessed effective write address. These openings join the ordinary table values in the program-slot Mosaic.
 
 **Soundness.** The stage is the base protocol's Shout with a table of 2^w_f rows; its sumcheck's soundness is parametric in the
 address width (README 5.8; TeX Section `sec:trees` and Theorem `thm:frontend`). In committed mode the verifier's own
 evaluation of V_i is replaced by the prover's values and their opening claims on the program slot, discharged by the
 per-slot Mosaic (J10.4) and the PCS (J10.5) under Premise K: a false V_i survives only if the slot reduction's or the
 opening's sites fail (J13) or the PCS binding breaks. One-hotness of RA over the w_f committed address bits is the
-product tree's, as in the historical RV64IMAC protocol (Booleanity is free for committed bits over GF(2)).
+product tree's, as in the historical RV64IMAC protocol (Booleanity is free for committed bits over GF(2)). The register
+selectors' values are not opened at (η_i ‖ r_k): in full-program mode the verifier evaluates them from the table like
+any other column; in committed mode it requires the two write-selector values to agree, and the D = 8 tree over the
+bytecode rows reduces the three distinct selectors to 21 openings of Prog's register bits, which the same per-slot
+Mosaic and PCS discharge. Each view is one-hot at Boolean rows because key generation writes each register field as
+bits of Prog.
 
 **Sparse prover (informative; prover-only, the transcript is the dense prover's).** The cost splits into a
 trace-dependent part and a table part:

@@ -195,7 +195,8 @@ impl TableJ {
     }
 
     /// The bits of row j in column group `g` (rom0: W bits 0..127; rom1: the W bits between rom0 and `mop`;
-    /// rom3: `mop`; q_kind, q_ld, q_st), column f at bit f.
+    /// rom3: `mop`; q_kind, q_ld, q_st; the effective write address; the one-hot register selector views), column f
+    /// at bit f.
     pub fn group(&self, g: ProgGroup, j: usize) -> u128 {
         wvec::group_bits(self.row(j), g, self.w_pc())
     }

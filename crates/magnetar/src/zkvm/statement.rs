@@ -195,7 +195,7 @@ mod tests {
     /// (the full table, ℓ_g = ℓ) is another identity.
     #[test]
     fn the_parameter_set_identity_is_the_known_answer() {
-        let manifest = "e9797df1ea91238e39792480d9818121a6c1d0290c0691faa6afbe961bbda0c4";
+        let manifest = "b986737233c340fa77b679354d20465bc7a73f1b5adb67684814432962c9142e";
         let mut circuit_manifest = [0u8; 32];
         for (i, out) in circuit_manifest.iter_mut().enumerate() {
             *out = u8::from_str_radix(&manifest[2 * i..2 * i + 2], 16).unwrap();
@@ -212,7 +212,7 @@ mod tests {
         };
         let pcs = PcsIdentity { protocol: [0x44; 32], geometry: [0x55; 32], setup: [0x66; 32] };
         let set = JoltParameterSet { params, circuit_manifest, pcs };
-        assert_eq!(hex(&set.identity().unwrap()), "8202b8e0d8c2bdce812248b92d759ad3ab8a71ea72904a877df5a3ada92043a1");
+        assert_eq!(hex(&set.identity().unwrap()), "2116fc5f4a33f60ad6df6a6d85155f1aacdaff3d6b47a593519a7844dcd35709");
         let full = JoltParameterSet { params: ProofParams { l_g: 20, ..params }, ..set.clone() };
         assert_ne!(full.identity().unwrap(), set.identity().unwrap(), "ℓ_g is bound");
     }

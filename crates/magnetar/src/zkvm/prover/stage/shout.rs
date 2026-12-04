@@ -1,6 +1,6 @@
-//! Shout Jolt (specs/binary-jolt/jolt/J9-program.md J9.4): w_f address rounds over the Jolt
-//! table; takes Rom0, Rom1, Rom3, QKind, QLd, QSt and the boundary's halt_ok claim (on rom0) in production order (11
-//! or 12 claims); in committed mode sends the V_i and pushes them as program-slot claims; then the Shout tree (D_S).
+//! Bytecode Shout batches 11 or 12 decoded-field openings and four register
+//! selector openings. In committed mode it authenticates the terminal row
+//! values against the program slot. The fetch tree binds the selected row to the PC.
 //!
 //! Protocol (J9.4; the RV64IMAC protocol's README 5.8 with a table of 2^w_f rows): γ ∈ K^m (one site, 0 grinding bits); one sumcheck
 //! Σ_i γ_i v_i = Σ_{k,t} RA(k, t)·W(k, t), W(k, t) = Σ_i γ_i·eq(r_ti, t)·X̃_i(η_i, k), over k (w_f rounds, degree 2)
@@ -23,6 +23,8 @@ use crate::zkvm::prover::table::TableJ;
 use crate::zkvm::prover::types::{tag, Claims, Pool, ProgGroup, PublicJ, SlotClaim, SlotClaims, SlotPoly, WitnessJ};
 use crate::zkvm::prover::{ProverJ, VerifierJ};
 use rayon::prelude::*;
+
+mod registers;
 
 /// Grinding bits of each round (degree 2: loss 2), as the RV64IMAC protocol's Shout.
 const G_ROUND: u32 = 1;
@@ -124,8 +126,7 @@ impl ValueRows {
         let tabs = groups
             .iter()
             .map(|(_, members)| {
-                GROUPS
-                    .iter()
+                registers::row_groups()
                     .filter_map(|&(x, c)| {
                         let mut w = vec![zero(); 1 << c];
                         let mut any = false;
@@ -183,7 +184,7 @@ impl FactoredEq {
 /// V_i = Σ_f eq(η_i, f)·S_{X_i}[f] (the RV64IMAC protocol's `shout::column_sums`; the full-mode verifier's pass, the committed prover's
 /// values).
 fn column_values(table: &impl GroupRows, claims: &[ShoutClaimJ], ek: &FactoredEq) -> Vec<K> {
-    let used: Vec<(ProgGroup, u32)> = GROUPS.iter().copied().filter(|(x, _)| claims.iter().any(|c| c.group == *x)).collect();
+    let used: Vec<(ProgGroup, u32)> = registers::row_groups().copied().filter(|(x, _)| claims.iter().any(|c| c.group == *x)).collect();
     let empty = || used.iter().map(|&(_, c)| vec![zero(); 1 << c]).collect::<Vec<_>>();
     let sums = (0..1usize << table.w_f())
         .into_par_iter()
@@ -243,7 +244,7 @@ fn stream_block() -> usize {
     STREAM_BLOCK
 }
 
-/// Shout's claim count (J9.4, J13.3): 11 without an M table, 12 with one (the M Router's rom3 claim, which DL-B pushes
+/// Shout's ordinary ROM claim count (J9.4, J13.3): 11 without an M table, 12 with one (the M Router's rom3 claim, which DL-B pushes
 /// only with an M table).
 pub fn expected_claims(m_table: bool) -> usize {
     11 + m_table as usize
@@ -403,6 +404,7 @@ pub fn slot_claims(claims: &[ShoutClaimJ], out: &CoreOut) -> Vec<SlotClaim> {
     claims
         .iter()
         .zip(&out.values)
+        .filter(|(c, _)| !registers::is_selector(c.group))
         .map(|(c, &v)| SlotClaim { poly: SlotPoly::Program(c.group), point: c.eta.iter().chain(&out.r_k).copied().collect(), value: v })
         .collect()
 }
@@ -417,13 +419,22 @@ fn circuit_fetch_columns(p: &PublicJ, w_f: u32) -> Result<Vec<usize>> {
     fetch_columns(pc, pc_hi, w_f)
 }
 
+fn take_claims(p: &PublicJ, pool: &mut Pool) -> Result<Vec<ShoutClaimJ>> {
+    let fields = pool.take(&SEGMENTS);
+    if fields.len() != expected_claims(p.params.l != NO_TABLE) {
+        return Err(Error::Reject("shout: decoded-field claim count"));
+    }
+    // Register Twist precedes DL-C in transcript production order.
+    let pos = fields.iter().position(|(by, _)| *by == tag::DL_C).unwrap_or(fields.len());
+    let fields: Vec<_> = fields.into_iter().map(|(_, claim)| claim).collect();
+    let mut claims = parse(&fields, p.params.n)?;
+    claims.splice(pos..pos, registers::take(pool, p)?);
+    Ok(claims)
+}
+
 pub fn prove<P: ProverJ>(tr: &mut P, p: &PublicJ, wit: &WitnessJ, pool: &mut Pool) -> Result<()> {
     let n = p.params.n;
-    let claims: Vec<Claim> = pool.take(&SEGMENTS).into_iter().map(|(_, c)| c).collect();
-    let claims = parse(&claims, n).map_err(|_| Error::Witness("shout claims"))?;
-    if claims.len() != expected_claims(p.params.l != NO_TABLE) {
-        return Err(Error::Witness("shout: claim count (11, or 12 with an M table)"));
-    }
+    let claims = take_claims(p, pool)?;
     let w_f = wit.table.w_f;
     if w_f != p.key.w_f {
         return Err(Error::Witness("shout: table and key differ"));
@@ -433,7 +444,8 @@ pub fn prove<P: ProverJ>(tr: &mut P, p: &PublicJ, wit: &WitnessJ, pool: &mut Poo
     let addr = crate::subprotocols::tree::addresses(&wit.cpu.planes(), &bits);
     let out = prove_core(tr, wit.table, &addr, n, &claims, committed)?;
     let ra = EqAddrClaim { bits, rho: out.r_k.clone(), point: out.r_t.clone(), value: out.ra };
-    let slots = SlotClaims { program: if committed { slot_claims(&claims, &out) } else { Vec::new() }, trusted: Vec::new() };
+    let program = if committed { registers::prove_slots(tr, wit.table, &claims, &out)? } else { Vec::new() };
+    let slots = SlotClaims { program, trusted: Vec::new() };
     pool.push(tag::SHOUT, Claims { slots, ..Claims::default() });
     let leaves = crate::subprotocols::tree::prove_at(tr, &wit.cpu.planes(), &p.circuits.map, std::slice::from_ref(&ra), vec![addr])?;
     pool.push(tag::SHOUT, Claims { claims: leaves, ..Claims::default() });
@@ -442,18 +454,15 @@ pub fn prove<P: ProverJ>(tr: &mut P, p: &PublicJ, wit: &WitnessJ, pool: &mut Poo
 
 pub fn verify<V: VerifierJ>(tr: &mut V, p: &PublicJ, pool: &mut Pool) -> Result<()> {
     let n = p.params.n;
-    let claims: Vec<Claim> = pool.take(&SEGMENTS).into_iter().map(|(_, c)| c).collect();
-    let claims = parse(&claims, n)?;
-    if claims.len() != expected_claims(p.params.l != NO_TABLE) {
-        return Err(Error::Reject("shout: claim count (11, or 12 with an M table)"));
-    }
+    let claims = take_claims(p, pool)?;
     let w_f = p.key.w_f;
     let committed = p.key.mode == ProgramMode::Committed;
     let table = if committed { None } else { Some(p.table.ok_or(Error::Reject("shout: full mode without a table"))?) };
     let out = verify_core(tr, table, w_f, n, &claims, committed)?;
     let bits = circuit_fetch_columns(p, w_f)?;
     let ra = EqAddrClaim { bits, rho: out.r_k.clone(), point: out.r_t.clone(), value: out.ra };
-    let slots = SlotClaims { program: if committed { slot_claims(&claims, &out) } else { Vec::new() }, trusted: Vec::new() };
+    let program = if committed { registers::verify_slots(tr, &claims, &out)? } else { Vec::new() };
+    let slots = SlotClaims { program, trusted: Vec::new() };
     pool.push(tag::SHOUT, Claims { slots, ..Claims::default() });
     let leaves = crate::subprotocols::tree::verify(tr, &p.circuits.map, std::slice::from_ref(&ra))?;
     pool.push(tag::SHOUT, Claims { claims: leaves, ..Claims::default() });

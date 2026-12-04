@@ -265,7 +265,7 @@ and with them the stage's proof, stay bounded as the M table grows.
   So the stage stays near 150–160 KB: 2^13 folds (128 KB), plus a GKR of 3·(t(t − 1)/2 + 13t) + 2t words that grows
   from 18 KB at t = 17 to 27 KB at t = 23.
 
-**Domain separator.** R 8 item 1's: `magnetar/rv64imac/1` in the RV64IMAC protocol (rv64imac.md C8), `magnetar/jolt/1`
+**Domain separator.** R 8 item 1's: `magnetar/rv64imac/1` in the RV64IMAC protocol (rv64imac.md C8), `magnetar/jolt/3`
 under the Jolt-compatible parameter set ([jolt.md](jolt.md)). The program-image, public-memory, circuit-manifest
 and M-circuit digests keep their own tags (among them `magnetar/rv64m/circuit-manifests` and
 `magnetar/rv64m/m-circuit`): their inputs and encodings do not depend on the separator.

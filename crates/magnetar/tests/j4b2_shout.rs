@@ -13,7 +13,7 @@ use magnetar::zkvm::prover::types::{ProgGroup, SlotClaim, SlotPoly};
 
 struct Rows {
     w_f: u32,
-    rows: Vec<[u128; 6]>,
+    rows: Vec<[u128; GROUPS.len()]>,
 }
 
 impl GroupRows for Rows {
@@ -29,7 +29,7 @@ fn table(rng: &mut TestRng, w_f: u32) -> Rows {
     let rows = (0..1usize << w_f)
         .map(|k| {
             if k % 3 == 2 {
-                return [0; 6];
+                return [0; GROUPS.len()];
             }
             std::array::from_fn(|i| {
                 let r = (rng.next_u64() as u128) << 64 | rng.next_u64() as u128;

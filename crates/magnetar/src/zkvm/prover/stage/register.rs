@@ -5,7 +5,7 @@
 //! columns. Its inputs keep the RV64IMAC protocol's order ([`inputs`]): the first claim on each of Rv1, Rv2
 //! and Wv (Spartan's), then every other claim on these segments in production order (the store Router's rv2, then the
 //! M Router's). It pushes the Twist's Mosaic claims (4, as the RV64IMAC protocol's; J13.3) and its address claims RA1, RA2, WA for
-//! Trees B.
+//! bytecode Shout.
 //!
 //! The prover reads the run's register ports (ra1 | ra2 << 8 | wa << 16 per cycle, 7-bit cells: J3.1's 128) and
 //! Inc_reg from `TraceJ` (`ports`, `inc_reg`), the same columns the RV64IMAC protocol's `TraceColumns` gives the historical RV64IMAC protocol.

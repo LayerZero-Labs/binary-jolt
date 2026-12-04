@@ -36,7 +36,7 @@ use crate::protocol::VerifierTr;
 pub const JOLT_EEI_ID: u8 = 1;
 
 /// The Jolt spec version string (J4.1 item 1).
-pub const SPEC_VERSION: &[u8] = b"magnetar/jolt/batched-stages/v1";
+pub const SPEC_VERSION: &[u8] = b"magnetar/jolt/register-selectors/v1";
 
 /// `RAM_START` = code_base (J5.3, J9.1).
 pub const RAM_START: u64 = 1 << 31;

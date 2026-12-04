@@ -168,7 +168,7 @@ def last_used_column(lay):
 # [identifier, producer]: the identifier is the ledger's (`ledger_jolt.claim_lists`), the producer the kind-1 stage
 # whose pool tag pushes the claim (J4 plan §2.15 item 16, `jolt_mode::types::tag`, in production order: spartan, next (Next
 # and the boundary), routers (shift and load), mblock, store, ram, trees_a, dl_a, dl_b (with the M Router and Trees M
-# inside DL-B), register, trees_b, dl_c, shout).
+# inside DL-B), register, dl_c, shout).
 def _zb_order(h):
     z = ["D.rest0", "D.pc", "D.rest1", "D.rest2", "D.rest3"]
     if h:
@@ -217,7 +217,6 @@ def claim_lists(L, w_pc):
     dl_a = [["Spartan ramaddr Z_b (stage 3)", "spartan"]]
     dl_a += [[f"Trees A ramaddr leaf bit {i} (stage 11)", "trees_a"] for i in range(L)]
     dl_c = [[f"Spartan {b} Z_b", "spartan"] for b in ("mode_guard", "ra1", "ra2", "wa", "static_cause")]
-    dl_c += [[f"Trees B {a} leaf bit {i}", "trees_b"] for a in ("ra1", "ra2", "wa") for i in range(d.REG_BITS)]
     out = dict(mosaic_cpu_without_U=mosaic_cpu_list(L, w_pc, False), mosaic_cpu_with_U=mosaic_cpu_list(L, w_pc, True),
                dl_a=dl_a, dl_c=dl_c,
                trusted_advice_slot=[["T(rho1_o || r_k[0..alpha_T)) (stage 10)", "ram"],
@@ -225,10 +224,16 @@ def claim_lists(L, w_pc):
     for tag, p in (("P0", False), ("Pfull", True)):
         sh = shout_list(p)
         out[f"shout_{tag}"] = [[c, by] for c, by, _ in sh]
+        out[f"shout_{tag}"][-2:-2] = [[f"register Twist {port} selector at {pt}", "register"]
+                                for port, pt in (("ra1", "read/write"), ("ra2", "read/write"),
+                                                 ("wa", "read/write"), ("wa", "value"))]
         out[f"program_slot_{tag}"] = [["Prog.img(rho1_o || r_k[0:M]) (stage 10)", "ram"],
                                       ["Prog.img(rho2_o || r_k[0:M]) (stage 10)", "ram"]]
-        out[f"program_slot_{tag}"] += [[f"Prog.{g}(eta_{i} || r_k) = V_{i}: {c} (stage 17)", "shout"]
-                                       for i, (c, _, g) in enumerate(sh, 1)]
+        # V_i numbers Shout's batch, the four register selectors included: DL-C's two claims follow them (J13.3).
+        out[f"program_slot_{tag}"] += [[f"Prog.{g}(eta_{k} || r_k) = V_{k}: {c} (stage 17)", "shout"]
+                                       for i, (c, _, g) in enumerate(sh) for k in [i + 1 + 4 * (i >= len(sh) - 2)]]
+        out[f"program_slot_{tag}"] += [[f"Shout program {port} bit {i}", "shout"]
+                                      for port in ("ra1", "ra2", "wa") for i in range(d.REG_BITS)]
     return out
 
 

@@ -18,10 +18,10 @@
  },
  "grid": {
   "configurations": 330801,
-  "runs_checked": 533431967,
+  "runs_checked": 533217263,
   "worst_run_rate_log2": -128.0,
   "registry_configurations": 7497,
-  "physical_addresses_checked": 533587013,
+  "physical_addresses_checked": 533372309,
   "worst_physical_address_rate_log2": -128.0,
   "trees_m_fork_without_pair_table": {
    "configurations": 63873,
@@ -49,16 +49,16 @@
  },
  "closed_forms_with_a_registry": {
   "point1": {
-   "a": 88,
-   "c": 508,
+   "a": 77,
+   "c": 696,
    "n_P": 29,
    "n_T": 22,
    "L": 24,
    "w_f": 21
   },
   "point2": {
-   "a": 88,
-   "c": 524,
+   "a": 77,
+   "c": 712,
    "n_P": 29,
    "n_T": 26,
    "L": 28,
@@ -67,7 +67,7 @@
  },
  "a_registry": {
   "register_cells": 128,
-  "dl_c_claims": 26,
+  "dl_c_claims": 5,
   "dl_a_extra": 0,
   "ram_gamma": 5,
   "val_beta": 2,
@@ -217,7 +217,7 @@
       "program": 22,
       "trusted_advice": 18
      },
-     "combined_interactive_log2": -114.08110194516405
+     "combined_interactive_log2": -114.08614067021345
     },
     "whir-r2": {
      "admitted": true,
@@ -226,7 +226,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -110.1319092072876
+     "combined_interactive_log2": -110.13223488348844
     },
     "whir-r4": {
      "admitted": true,
@@ -235,7 +235,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -111.19866453875814
+     "combined_interactive_log2": -111.19934682253931
     },
     "whir-R": {
      "admitted": true,
@@ -244,7 +244,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -110.61399777341028
+     "combined_interactive_log2": -110.6144526866675
     },
     "flock-slim": {
      "admitted": true,
@@ -253,7 +253,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -110.11544499547986
+     "combined_interactive_log2": -110.11576697573877
     },
     "flock-fast": {
      "admitted": true,
@@ -262,7 +262,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -109.71741203001811
+     "combined_interactive_log2": -109.71765637177825
     },
     "flock-ud": {
      "admitted": true,
@@ -271,7 +271,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -109.64873619318767
+     "combined_interactive_log2": -109.64896917525866
     }
    },
    "n_P": 29,
@@ -286,15 +286,15 @@
     "spare_bits": 88080384
    },
    "summary": {
-    "site_count": 873,
-    "sigma_L": 2444,
+    "site_count": 847,
+    "sigma_L": 2390,
     "kappa0_log2": null,
-    "sigma_L_error_log2": -116.74497143018127,
-    "interactive_error_log2": -116.74497143018127,
+    "sigma_L_error_log2": -116.77720509713188,
+    "interactive_error_log2": -116.77720509713188,
     "all_runs_within_target": true,
-    "sites_with_grinding": 844,
-    "grinding_work_sum_2b": 3036,
-    "challenge_elements": 1190,
+    "sites_with_grinding": 819,
+    "grinding_work_sum_2b": 2980,
+    "challenge_elements": 1168,
     "fp_sites": 0,
     "non_fresh_sites": 13,
     "multi_site_runs": 13,
@@ -319,7 +319,7 @@
      "interactive_error_log2": -116.0062435324985
     }
    },
-   "combined_interactive_log2": -114.0811019451641
+   "combined_interactive_log2": -114.0861406702135
   },
   {
    "shape": "point1",
@@ -342,7 +342,7 @@
       "program": 22,
       "trusted_advice": 18
      },
-     "combined_interactive_log2": -103.75174229058901
+     "combined_interactive_log2": -103.75174620004181
     },
     "whir-r2": {
      "admitted": true,
@@ -351,7 +351,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -103.73563367163203
+     "combined_interactive_log2": -103.735637537676
     },
     "whir-r4": {
      "admitted": true,
@@ -360,7 +360,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -103.74461273477935
+     "combined_interactive_log2": -103.74461662495993
     },
     "whir-R": {
      "admitted": true,
@@ -369,7 +369,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -103.74050723394572
+     "combined_interactive_log2": -103.74051111307166
     },
     "flock-slim": {
      "admitted": true,
@@ -378,7 +378,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -103.73543709991645
+     "combined_interactive_log2": -103.73544096543371
     },
     "flock-fast": {
      "admitted": true,
@@ -387,7 +387,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -103.72994416155335
+     "combined_interactive_log2": -103.72994801238093
     },
     "flock-ud": {
      "admitted": true,
@@ -396,7 +396,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -103.7288359887858
+     "combined_interactive_log2": -103.7288398366566
     }
    },
    "n_P": 29,
@@ -411,15 +411,15 @@
     "spare_bits": 27262976
    },
    "summary": {
-    "site_count": 1368,
-    "sigma_L": 3874,
+    "site_count": 1342,
+    "sigma_L": 3820,
     "kappa0_log2": -103.75296765331102,
-    "sigma_L_error_log2": -116.08039176139675,
-    "interactive_error_log2": -103.75268697563868,
+    "sigma_L_error_log2": -116.10064307707688,
+    "interactive_error_log2": -103.75269088765225,
     "all_runs_within_target": true,
-    "sites_with_grinding": 1309,
-    "grinding_work_sum_2b": 33559332,
-    "challenge_elements": 1847,
+    "sites_with_grinding": 1284,
+    "grinding_work_sum_2b": 33559276,
+    "challenge_elements": 1825,
     "fp_sites": 18,
     "non_fresh_sites": 22,
     "multi_site_runs": 19,
@@ -444,7 +444,7 @@
      "interactive_error_log2": -116.0062435324985
     }
    },
-   "combined_interactive_log2": -103.75174229058901
+   "combined_interactive_log2": -103.75174620004181
   },
   {
    "shape": "point1",
@@ -589,7 +589,7 @@
       "program": 22,
       "trusted_advice": 18
      },
-     "combined_interactive_log2": -114.07164949095709
+     "combined_interactive_log2": -114.07767707852847
     },
     "whir-r2": {
      "admitted": true,
@@ -598,7 +598,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -110.10196919146303
+     "combined_interactive_log2": -110.10235316522734
     },
     "whir-r4": {
      "admitted": true,
@@ -607,7 +607,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -111.19051707590611
+     "combined_interactive_log2": -111.19133375650902
     },
     "whir-R": {
      "admitted": true,
@@ -616,7 +616,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -110.57234868825776
+     "combined_interactive_log2": -110.57288070116665
     },
     "flock-slim": {
      "admitted": true,
@@ -625,7 +625,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -110.05225003388281
+     "combined_interactive_log2": -110.05262099862586
     },
     "flock-fast": {
      "admitted": true,
@@ -634,7 +634,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -109.65216449191722
+     "combined_interactive_log2": -109.6524456051977
     },
     "flock-ud": {
      "admitted": true,
@@ -643,7 +643,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -109.52376947538714
+     "combined_interactive_log2": -109.52402664935698
     }
    },
    "n_P": 29,
@@ -658,15 +658,15 @@
     "spare_bits": 176160768
    },
    "summary": {
-    "site_count": 902,
-    "sigma_L": 2532,
+    "site_count": 872,
+    "sigma_L": 2467,
     "kappa0_log2": null,
-    "sigma_L_error_log2": -116.69393831057165,
-    "interactive_error_log2": -116.69393831057165,
+    "sigma_L_error_log2": -116.73145799969987,
+    "interactive_error_log2": -116.73145799969987,
     "all_runs_within_target": true,
-    "sites_with_grinding": 873,
-    "grinding_work_sum_2b": 3146,
-    "challenge_elements": 1222,
+    "sites_with_grinding": 844,
+    "grinding_work_sum_2b": 3076,
+    "challenge_elements": 1196,
     "fp_sites": 0,
     "non_fresh_sites": 13,
     "multi_site_runs": 13,
@@ -691,7 +691,7 @@
      "interactive_error_log2": -116.0062435324985
     }
    },
-   "combined_interactive_log2": -114.07164949095711
+   "combined_interactive_log2": -114.0776770785285
   },
   {
    "shape": "point1",
@@ -714,7 +714,7 @@
       "program": 22,
       "trusted_advice": 18
      },
-     "combined_interactive_log2": -103.75171624144457
+     "combined_interactive_log2": -103.75172094718373
     },
     "whir-r2": {
      "admitted": true,
@@ -723,7 +723,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -103.7352560837874
+     "combined_interactive_log2": -103.73526073614234
     },
     "whir-r4": {
      "admitted": true,
@@ -732,7 +732,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -103.74454755305791
+     "combined_interactive_log2": -103.74455223547241
     },
     "whir-R": {
      "admitted": true,
@@ -741,7 +741,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -103.74012836858401
+     "combined_interactive_log2": -103.74013303667752
     },
     "flock-slim": {
      "admitted": true,
@@ -750,7 +750,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -103.73464321872517
+     "combined_interactive_log2": -103.73464786910418
     },
     "flock-fast": {
      "admitted": true,
@@ -759,7 +759,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -103.72887416319656
+     "combined_interactive_log2": -103.72887879501673
     },
     "flock-ud": {
      "admitted": true,
@@ -768,7 +768,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -103.72666312645474
+     "combined_interactive_log2": -103.72666775118171
     }
    },
    "n_P": 29,
@@ -783,15 +783,15 @@
     "spare_bits": 88080384
    },
    "summary": {
-    "site_count": 1423,
-    "sigma_L": 4043,
+    "site_count": 1393,
+    "sigma_L": 3978,
     "kappa0_log2": -103.75295482817934,
-    "sigma_L_error_log2": -116.0187895117283,
-    "interactive_error_log2": -103.75266191002567,
+    "sigma_L_error_log2": -116.04217243916625,
+    "interactive_error_log2": -103.75266661885038,
     "all_runs_within_target": true,
-    "sites_with_grinding": 1364,
-    "grinding_work_sum_2b": 33559546,
-    "challenge_elements": 1909,
+    "sites_with_grinding": 1335,
+    "grinding_work_sum_2b": 33559476,
+    "challenge_elements": 1883,
     "fp_sites": 19,
     "non_fresh_sites": 22,
     "multi_site_runs": 19,
@@ -816,7 +816,7 @@
      "interactive_error_log2": -116.0062435324985
     }
    },
-   "combined_interactive_log2": -103.75171624144457
+   "combined_interactive_log2": -103.75172094718373
   },
   {
    "shape": "point1",
@@ -961,7 +961,7 @@
       "program": 22,
       "trusted_advice": 18
      },
-     "combined_interactive_log2": -114.10434803394722
+     "combined_interactive_log2": -114.1115601908389
     },
     "whir-r2": {
      "admitted": true,
@@ -970,7 +970,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -110.10144951283982
+     "combined_interactive_log2": -110.1018983151724
     },
     "whir-r4": {
      "admitted": true,
@@ -979,7 +979,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -111.18941215212448
+     "combined_interactive_log2": -111.19036635464224
     },
     "whir-R": {
      "admitted": true,
@@ -988,7 +988,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -110.57162873708359
+     "combined_interactive_log2": -110.57225049193922
     },
     "flock-slim": {
      "admitted": true,
@@ -997,7 +997,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -110.05174795663154
+     "combined_interactive_log2": -110.0521815585134
     },
     "flock-fast": {
      "admitted": true,
@@ -1006,7 +1006,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -109.65178399504079
+     "combined_interactive_log2": -109.65211260006997
     },
     "flock-ud": {
      "admitted": true,
@@ -1015,7 +1015,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -109.50331248387162
+     "combined_interactive_log2": -109.50360894993749
     }
    },
    "n_P": 29,
@@ -1030,15 +1030,15 @@
     "spare_bits": 352321536
    },
    "summary": {
-    "site_count": 931,
-    "sigma_L": 2620,
+    "site_count": 897,
+    "sigma_L": 2544,
     "kappa0_log2": null,
-    "sigma_L_error_log2": -116.64464890357519,
-    "interactive_error_log2": -116.64464890357519,
+    "sigma_L_error_log2": -116.68711704471565,
+    "interactive_error_log2": -116.68711704471565,
     "all_runs_within_target": true,
-    "sites_with_grinding": 902,
-    "grinding_work_sum_2b": 3256,
-    "challenge_elements": 1254,
+    "sites_with_grinding": 869,
+    "grinding_work_sum_2b": 3172,
+    "challenge_elements": 1224,
     "fp_sites": 0,
     "non_fresh_sites": 13,
     "multi_site_runs": 13,
@@ -1063,7 +1063,7 @@
      "interactive_error_log2": -116.0062435324985
     }
    },
-   "combined_interactive_log2": -114.10434803394725
+   "combined_interactive_log2": -114.11156019083894
   },
   {
    "shape": "point1",
@@ -1086,7 +1086,7 @@
       "program": 22,
       "trusted_advice": 18
      },
-     "combined_interactive_log2": -103.75173567087523
+     "combined_interactive_log2": -103.75174117304584
     },
     "whir-r2": {
      "admitted": true,
@@ -1095,7 +1095,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -103.73524398773479
+     "combined_interactive_log2": -103.73524942736721
     },
     "whir-r4": {
      "admitted": true,
@@ -1104,7 +1104,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -103.74453537885135
+     "combined_interactive_log2": -103.74454085362976
     },
     "whir-R": {
      "admitted": true,
@@ -1113,7 +1113,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -103.74011623161161
+     "combined_interactive_log2": -103.74012168964573
     },
     "flock-slim": {
      "admitted": true,
@@ -1122,7 +1122,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -103.73463112780992
+     "combined_interactive_log2": -103.73463656513205
     },
     "flock-fast": {
      "admitted": true,
@@ -1131,7 +1131,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -103.72886212053379
+     "combined_interactive_log2": -103.72886753615668
     },
     "flock-ud": {
      "admitted": true,
@@ -1140,7 +1140,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -103.7262868839329
+     "combined_interactive_log2": -103.72629228989742
     }
    },
    "n_P": 29,
@@ -1155,15 +1155,15 @@
     "spare_bits": 209715200
    },
    "summary": {
-    "site_count": 1478,
-    "sigma_L": 4212,
+    "site_count": 1444,
+    "sigma_L": 4136,
     "kappa0_log2": -103.75295482817934,
-    "sigma_L_error_log2": -115.95971027897428,
-    "interactive_error_log2": -103.75264966715334,
+    "sigma_L_error_log2": -115.98597952968507,
+    "interactive_error_log2": -103.75265517281088,
     "all_runs_within_target": true,
-    "sites_with_grinding": 1419,
-    "grinding_work_sum_2b": 33559768,
-    "challenge_elements": 1971,
+    "sites_with_grinding": 1386,
+    "grinding_work_sum_2b": 33559684,
+    "challenge_elements": 1941,
     "fp_sites": 20,
     "non_fresh_sites": 22,
     "multi_site_runs": 19,
@@ -1188,7 +1188,7 @@
      "interactive_error_log2": -116.0062435324985
     }
    },
-   "combined_interactive_log2": -103.75173567087523
+   "combined_interactive_log2": -103.75174117304584
   },
   {
    "shape": "point1",
@@ -1333,7 +1333,7 @@
       "program": 22,
       "trusted_advice": 18
      },
-     "combined_interactive_log2": -114.09698338366628
+     "combined_interactive_log2": -114.10520022556592
     },
     "whir-r2": {
      "admitted": true,
@@ -1342,7 +1342,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -110.10093002134461
+     "combined_interactive_log2": -110.10144360847649
     },
     "whir-r4": {
      "admitted": true,
@@ -1351,7 +1351,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -111.18830807392854
+     "combined_interactive_log2": -111.18939960103391
     },
     "whir-R": {
      "admitted": true,
@@ -1360,7 +1360,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -110.57090914500897
+     "combined_interactive_log2": -110.57162055788444
     },
     "flock-slim": {
      "admitted": true,
@@ -1369,7 +1369,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -110.0512460540491
+     "combined_interactive_log2": -110.05174225221218
     },
     "flock-fast": {
      "admitted": true,
@@ -1378,7 +1378,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -109.65140359849026
+     "combined_interactive_log2": -109.65177967178926
     },
     "flock-ud": {
      "admitted": true,
@@ -1387,7 +1387,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -109.52572861220273
+     "combined_interactive_log2": -109.52607330787966
     }
    },
    "n_P": 29,
@@ -1402,15 +1402,15 @@
     "spare_bits": 704643072
    },
    "summary": {
-    "site_count": 960,
-    "sigma_L": 2708,
+    "site_count": 922,
+    "sigma_L": 2621,
     "kappa0_log2": null,
-    "sigma_L_error_log2": -116.596987976425,
-    "interactive_error_log2": -116.596987976425,
+    "sigma_L_error_log2": -116.64409836167158,
+    "interactive_error_log2": -116.64409836167158,
     "all_runs_within_target": true,
-    "sites_with_grinding": 931,
-    "grinding_work_sum_2b": 3398,
-    "challenge_elements": 1286,
+    "sites_with_grinding": 894,
+    "grinding_work_sum_2b": 3300,
+    "challenge_elements": 1252,
     "fp_sites": 0,
     "non_fresh_sites": 13,
     "multi_site_runs": 13,
@@ -1435,7 +1435,7 @@
      "interactive_error_log2": -116.0062435324985
     }
    },
-   "combined_interactive_log2": -114.09698338366631
+   "combined_interactive_log2": -114.10520022556595
   },
   {
    "shape": "point1",
@@ -1458,7 +1458,7 @@
       "program": 22,
       "trusted_advice": 18
      },
-     "combined_interactive_log2": -103.75172415982298
+     "combined_interactive_log2": -103.75173045831188
     },
     "whir-r2": {
      "admitted": true,
@@ -1467,7 +1467,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -103.73523189178358
+     "combined_interactive_log2": -103.73523811868071
     },
     "whir-r4": {
      "admitted": true,
@@ -1476,7 +1476,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -103.74452320474752
+     "combined_interactive_log2": -103.7445294718769
     },
     "whir-R": {
      "admitted": true,
@@ -1485,7 +1485,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -103.74010409474128
+     "combined_interactive_log2": -103.74011034270319
     },
     "flock-slim": {
      "admitted": true,
@@ -1494,7 +1494,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -103.734619036996
+     "combined_interactive_log2": -103.7346252612485
     },
     "flock-fast": {
      "admitted": true,
@@ -1503,7 +1503,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -103.72885007797152
+     "combined_interactive_log2": -103.72885627738451
     },
     "flock-ud": {
      "admitted": true,
@@ -1512,7 +1512,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -103.72668681050574
+     "combined_interactive_log2": -103.7266930006299
     }
    },
    "n_P": 29,
@@ -1527,15 +1527,15 @@
     "spare_bits": 452984832
    },
    "summary": {
-    "site_count": 1533,
-    "sigma_L": 4381,
+    "site_count": 1495,
+    "sigma_L": 4294,
     "kappa0_log2": -103.75295482817934,
-    "sigma_L_error_log2": -115.90295550067705,
-    "interactive_error_log2": -103.75263742438489,
+    "sigma_L_error_log2": -115.93189352414123,
+    "interactive_error_log2": -103.75264372686217,
     "all_runs_within_target": true,
-    "sites_with_grinding": 1474,
-    "grinding_work_sum_2b": 33560014,
-    "challenge_elements": 2033,
+    "sites_with_grinding": 1437,
+    "grinding_work_sum_2b": 33559916,
+    "challenge_elements": 1999,
     "fp_sites": 21,
     "non_fresh_sites": 22,
     "multi_site_runs": 19,
@@ -1560,7 +1560,7 @@
      "interactive_error_log2": -116.0062435324985
     }
    },
-   "combined_interactive_log2": -103.75172415982298
+   "combined_interactive_log2": -103.75173045831188
   },
   {
    "shape": "point1",
@@ -1705,7 +1705,7 @@
       "program": 22,
       "trusted_advice": 18
      },
-     "combined_interactive_log2": -114.06167835933384
+     "combined_interactive_log2": -114.07071291583377
     },
     "whir-r2": {
      "admitted": true,
@@ -1714,7 +1714,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -110.10041071684267
+     "combined_interactive_log2": -110.10098904504927
     },
     "whir-r4": {
      "admitted": true,
@@ -1723,7 +1723,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -111.18720484002505
+     "combined_interactive_log2": -111.18843349481581
     },
     "whir-R": {
      "admitted": true,
@@ -1732,7 +1732,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -110.5701899116759
+     "combined_interactive_log2": -110.57099089876216
     },
     "flock-slim": {
      "admitted": true,
@@ -1741,7 +1741,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -109.89017928591713
+     "combined_interactive_log2": -109.89067917839614
     },
     "flock-fast": {
      "admitted": true,
@@ -1750,7 +1750,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -109.62092951454918
+     "combined_interactive_log2": -109.62134428855815
     },
     "flock-ud": {
      "admitted": true,
@@ -1759,7 +1759,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -109.4658536583574
+     "combined_interactive_log2": -109.46622615527812
     }
    },
    "n_P": 29,
@@ -1774,15 +1774,15 @@
     "spare_bits": 1409286144
    },
    "summary": {
-    "site_count": 989,
-    "sigma_L": 2796,
+    "site_count": 947,
+    "sigma_L": 2698,
     "kappa0_log2": null,
-    "sigma_L_error_log2": -116.55085135462457,
-    "interactive_error_log2": -116.55085135462457,
+    "sigma_L_error_log2": -116.60232536705173,
+    "interactive_error_log2": -116.60232536705173,
     "all_runs_within_target": true,
-    "sites_with_grinding": 960,
-    "grinding_work_sum_2b": 3508,
-    "challenge_elements": 1318,
+    "sites_with_grinding": 919,
+    "grinding_work_sum_2b": 3396,
+    "challenge_elements": 1280,
     "fp_sites": 0,
     "non_fresh_sites": 13,
     "multi_site_runs": 13,
@@ -1807,7 +1807,7 @@
      "interactive_error_log2": -116.0062435324985
     }
    },
-   "combined_interactive_log2": -114.06167835933387
+   "combined_interactive_log2": -114.07071291583381
   },
   {
    "shape": "point1",
@@ -1830,7 +1830,7 @@
       "program": 22,
       "trusted_advice": 18
      },
-     "combined_interactive_log2": -103.75166555623584
+     "combined_interactive_log2": -103.75167265079916
     },
     "whir-r2": {
      "admitted": true,
@@ -1839,7 +1839,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -103.7351948172514
+     "combined_interactive_log2": -103.735201831279
     },
     "whir-r4": {
      "admitted": true,
@@ -1848,7 +1848,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -103.74448589067875
+     "combined_interactive_log2": -103.74449295002313
     },
     "whir-R": {
      "admitted": true,
@@ -1857,7 +1857,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -103.74006689479265
+     "combined_interactive_log2": -103.7400739325472
     },
     "flock-slim": {
      "admitted": true,
@@ -1866,7 +1866,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -103.73245203704366
+     "combined_interactive_log2": -103.73245903774918
     },
     "flock-fast": {
      "admitted": true,
@@ -1875,7 +1875,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -103.72831177677051
+     "combined_interactive_log2": -103.7283187574141
     },
     "flock-ud": {
      "admitted": true,
@@ -1884,7 +1884,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -103.72555865547574
+     "combined_interactive_log2": -103.7255656228107
     }
    },
    "n_P": 29,
@@ -1899,15 +1899,15 @@
     "spare_bits": 939524096
    },
    "summary": {
-    "site_count": 1588,
-    "sigma_L": 4550,
+    "site_count": 1546,
+    "sigma_L": 4452,
     "kappa0_log2": -103.75292954054187,
-    "sigma_L_error_log2": -115.84834917002658,
-    "interactive_error_log2": -103.75259989986023,
+    "sigma_L_error_log2": -115.87976212265804,
+    "interactive_error_log2": -103.75260699901976,
     "all_runs_within_target": true,
-    "sites_with_grinding": 1529,
-    "grinding_work_sum_2b": 33560228,
-    "challenge_elements": 2095,
+    "sites_with_grinding": 1488,
+    "grinding_work_sum_2b": 33560116,
+    "challenge_elements": 2057,
     "fp_sites": 22,
     "non_fresh_sites": 22,
     "multi_site_runs": 19,
@@ -1932,7 +1932,7 @@
      "interactive_error_log2": -116.0062435324985
     }
    },
-   "combined_interactive_log2": -103.75166555623584
+   "combined_interactive_log2": -103.75167265079916
   },
   {
    "shape": "point1",
@@ -2077,7 +2077,7 @@
       "program": 22,
       "trusted_advice": 18
      },
-     "combined_interactive_log2": -113.92470386692187
+     "combined_interactive_log2": -113.93384267389474
     },
     "whir-r2": {
      "admitted": true,
@@ -2086,7 +2086,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -110.09675605877152
+     "combined_interactive_log2": -110.09739768803364
     },
     "whir-r4": {
      "admitted": true,
@@ -2095,7 +2095,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -111.13853621489709
+     "combined_interactive_log2": -111.13985749082717
     },
     "whir-R": {
      "admitted": true,
@@ -2104,7 +2104,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -110.56513104866353
+     "combined_interactive_log2": -110.56601885069152
     },
     "flock-slim": {
      "admitted": true,
@@ -2113,7 +2113,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -109.88973055042906
+     "combined_interactive_log2": -109.89028639115338
     },
     "flock-fast": {
      "admitted": true,
@@ -2122,7 +2122,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -109.62055716600744
+     "combined_interactive_log2": -109.62101838465583
     },
     "flock-ud": {
      "admitted": true,
@@ -2131,7 +2131,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -109.42435416002198
+     "combined_interactive_log2": -109.42475672412026
     }
    },
    "n_P": 29,
@@ -2146,15 +2146,15 @@
     "spare_bits": 2818572288
    },
    "summary": {
-    "site_count": 1018,
-    "sigma_L": 2884,
+    "site_count": 972,
+    "sigma_L": 2775,
     "kappa0_log2": null,
-    "sigma_L_error_log2": -116.50614455075917,
-    "interactive_error_log2": -116.50614455075917,
+    "sigma_L_error_log2": -116.56172794387517,
+    "interactive_error_log2": -116.56172794387517,
     "all_runs_within_target": true,
-    "sites_with_grinding": 989,
-    "grinding_work_sum_2b": 3682,
-    "challenge_elements": 1350,
+    "sites_with_grinding": 944,
+    "grinding_work_sum_2b": 3556,
+    "challenge_elements": 1308,
     "fp_sites": 0,
     "non_fresh_sites": 13,
     "multi_site_runs": 13,
@@ -2179,7 +2179,7 @@
      "interactive_error_log2": -116.0062435324985
     }
    },
-   "combined_interactive_log2": -113.9247038669219
+   "combined_interactive_log2": -113.93384267389479
   },
   {
    "shape": "point1",
@@ -2202,7 +2202,7 @@
       "program": 22,
       "trusted_advice": 18
      },
-     "combined_interactive_log2": -103.75154651032395
+     "combined_interactive_log2": -103.7515544005669
     },
     "whir-r2": {
      "admitted": true,
@@ -2211,7 +2211,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -103.73514463176116
+     "combined_interactive_log2": -103.73515243280836
     },
     "whir-r4": {
      "admitted": true,
@@ -2220,7 +2220,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -103.74419556476602
+     "combined_interactive_log2": -103.74420341490806
     },
     "whir-R": {
      "admitted": true,
@@ -2229,7 +2229,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -103.74001653953914
+     "combined_interactive_log2": -103.74002436697467
     },
     "flock-slim": {
      "admitted": true,
@@ -2238,7 +2238,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -103.7324399644782
+     "combined_interactive_log2": -103.73244775091418
     },
     "flock-fast": {
      "admitted": true,
@@ -2247,7 +2247,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -103.72829973880121
+     "combined_interactive_log2": -103.72830750292377
     },
     "flock-ud": {
      "admitted": true,
@@ -2256,7 +2256,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -103.72476551949309
+     "combined_interactive_log2": -103.72477326461883
     }
    },
    "n_P": 29,
@@ -2271,15 +2271,15 @@
     "spare_bits": 1912602624
    },
    "summary": {
-    "site_count": 1643,
-    "sigma_L": 4719,
+    "site_count": 1597,
+    "sigma_L": 4610,
     "kappa0_log2": -103.75292954054187,
-    "sigma_L_error_log2": -115.79573454386316,
-    "interactive_error_log2": -103.7525876575141,
+    "sigma_L_error_log2": -115.8294489646833,
+    "interactive_error_log2": -103.75259555345326,
     "all_runs_within_target": true,
-    "sites_with_grinding": 1584,
-    "grinding_work_sum_2b": 33560538,
-    "challenge_elements": 2157,
+    "sites_with_grinding": 1539,
+    "grinding_work_sum_2b": 33560412,
+    "challenge_elements": 2115,
     "fp_sites": 23,
     "non_fresh_sites": 22,
     "multi_site_runs": 19,
@@ -2304,7 +2304,7 @@
      "interactive_error_log2": -116.0062435324985
     }
    },
-   "combined_interactive_log2": -103.75154651032395
+   "combined_interactive_log2": -103.7515544005669
   },
   {
    "shape": "point1",
@@ -2449,7 +2449,7 @@
       "program": 22,
       "trusted_advice": 18
      },
-     "combined_interactive_log2": -113.9522958135036
+     "combined_interactive_log2": -113.96255513693934
     },
     "whir-r2": {
      "admitted": true,
@@ -2458,7 +2458,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -110.09623825426547
+     "combined_interactive_log2": -110.09694439740662
     },
     "whir-r4": {
      "admitted": true,
@@ -2467,7 +2467,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -111.13747037884023
+     "combined_interactive_log2": -111.13892398695151
     },
     "whir-R": {
      "admitted": true,
@@ -2476,7 +2476,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -110.56441468943675
+     "combined_interactive_log2": -110.56539163114377
     },
     "flock-slim": {
      "admitted": true,
@@ -2485,7 +2485,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -109.88928195447217
+     "combined_interactive_log2": -109.88989371082151
     },
     "flock-fast": {
      "admitted": true,
@@ -2494,7 +2494,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -109.62018491354122
+     "combined_interactive_log2": -109.62069255435838
     },
     "flock-ud": {
      "admitted": true,
@@ -2503,7 +2503,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -109.43523987882928
+     "combined_interactive_log2": -109.43568643216459
     }
    },
    "n_P": 29,
@@ -2518,15 +2518,15 @@
     "spare_bits": 5637144576
    },
    "summary": {
-    "site_count": 1047,
-    "sigma_L": 2972,
+    "site_count": 997,
+    "sigma_L": 2852,
     "kappa0_log2": null,
-    "sigma_L_error_log2": -116.46278159946141,
-    "interactive_error_log2": -116.46278159946141,
+    "sigma_L_error_log2": -116.52224173355611,
+    "interactive_error_log2": -116.52224173355611,
     "all_runs_within_target": true,
-    "sites_with_grinding": 1018,
-    "grinding_work_sum_2b": 3792,
-    "challenge_elements": 1382,
+    "sites_with_grinding": 969,
+    "grinding_work_sum_2b": 3652,
+    "challenge_elements": 1336,
     "fp_sites": 0,
     "non_fresh_sites": 13,
     "multi_site_runs": 13,
@@ -2551,7 +2551,7 @@
      "interactive_error_log2": -116.0062435324985
     }
    },
-   "combined_interactive_log2": -113.95229581350362
+   "combined_interactive_log2": -113.96255513693937
   },
   {
    "shape": "point1",
@@ -2574,7 +2574,7 @@
       "program": 22,
       "trusted_advice": 18
      },
-     "combined_interactive_log2": -103.75156431772245
+     "combined_interactive_log2": -103.75157300433807
     },
     "whir-r2": {
      "admitted": true,
@@ -2583,7 +2583,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -103.73513253664296
+     "combined_interactive_log2": -103.73514112488215
     },
     "whir-r4": {
      "admitted": true,
@@ -2592,7 +2592,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -103.74418339352931
+     "combined_interactive_log2": -103.74419203581698
     },
     "whir-R": {
      "admitted": true,
@@ -2601,7 +2601,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -103.74000440350747
+     "combined_interactive_log2": -103.74001302079756
     },
     "flock-slim": {
      "admitted": true,
@@ -2610,7 +2610,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -103.73242789201377
+     "combined_interactive_log2": -103.73243646416748
     },
     "flock-fast": {
      "admitted": true,
@@ -2619,7 +2619,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -103.72828770093237
+     "combined_interactive_log2": -103.72829624852122
     },
     "flock-ud": {
      "admitted": true,
@@ -2628,7 +2628,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -103.72496845424335
+     "combined_interactive_log2": -103.72497698218908
     }
    },
    "n_P": 29,
@@ -2643,15 +2643,15 @@
     "spare_bits": 3858759680
    },
    "summary": {
-    "site_count": 1698,
-    "sigma_L": 4888,
+    "site_count": 1648,
+    "sigma_L": 4768,
     "kappa0_log2": -103.75292954054187,
-    "sigma_L_error_log2": -115.74497143018127,
-    "interactive_error_log2": -103.75257541527186,
+    "sigma_L_error_log2": -115.78083147953784,
+    "interactive_error_log2": -103.75258410797755,
     "all_runs_within_target": true,
-    "sites_with_grinding": 1639,
-    "grinding_work_sum_2b": 33560752,
-    "challenge_elements": 2219,
+    "sites_with_grinding": 1590,
+    "grinding_work_sum_2b": 33560612,
+    "challenge_elements": 2173,
     "fp_sites": 24,
     "non_fresh_sites": 22,
     "multi_site_runs": 19,
@@ -2676,7 +2676,7 @@
      "interactive_error_log2": -116.0062435324985
     }
    },
-   "combined_interactive_log2": -103.75156431772245
+   "combined_interactive_log2": -103.75157300433807
   },
   {
    "shape": "point1",
@@ -2821,7 +2821,7 @@
       "program": 22,
       "trusted_advice": 18
      },
-     "combined_interactive_log2": -113.91928154665325
+     "combined_interactive_log2": -113.93023053932298
     },
     "whir-r2": {
      "admitted": true,
@@ -2830,7 +2830,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -110.09572063554037
+     "combined_interactive_log2": -110.09649124915744
     },
     "whir-r4": {
      "admitted": true,
@@ -2839,7 +2839,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -111.13640532961168
+     "combined_interactive_log2": -111.13799108670402
     },
     "whir-R": {
      "admitted": true,
@@ -2848,7 +2848,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -110.5636986857361
+     "combined_interactive_log2": -110.5647646841646
     },
     "flock-slim": {
      "admitted": true,
@@ -2857,7 +2857,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -109.65662805422427
+     "combined_interactive_log2": -109.65719641775273
     },
     "flock-fast": {
      "admitted": true,
@@ -2866,7 +2866,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -109.58463210332968
+     "combined_interactive_log2": -109.5851727942742
     },
     "flock-ud": {
      "admitted": true,
@@ -2875,7 +2875,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -109.35265962812745
+     "combined_interactive_log2": -109.35311999740543
     }
    },
    "n_P": 29,
@@ -2890,15 +2890,15 @@
     "spare_bits": 11274289152
    },
    "summary": {
-    "site_count": 1076,
-    "sigma_L": 3060,
+    "site_count": 1022,
+    "sigma_L": 2929,
     "kappa0_log2": null,
-    "sigma_L_error_log2": -116.42068406241998,
-    "interactive_error_log2": -116.42068406241998,
+    "sigma_L_error_log2": -116.48380752212063,
+    "interactive_error_log2": -116.48380752212063,
     "all_runs_within_target": true,
-    "sites_with_grinding": 1047,
-    "grinding_work_sum_2b": 3902,
-    "challenge_elements": 1414,
+    "sites_with_grinding": 994,
+    "grinding_work_sum_2b": 3748,
+    "challenge_elements": 1364,
     "fp_sites": 0,
     "non_fresh_sites": 13,
     "multi_site_runs": 13,
@@ -2923,7 +2923,7 @@
      "interactive_error_log2": -116.0062435324985
     }
    },
-   "combined_interactive_log2": -113.9192815466533
+   "combined_interactive_log2": -113.93023053932302
   },
   {
    "shape": "point1",
@@ -2946,7 +2946,7 @@
       "program": 22,
       "trusted_advice": 18
      },
-     "combined_interactive_log2": -102.7652965039124
+     "combined_interactive_log2": -102.76530129069684
     },
     "whir-r2": {
      "admitted": true,
@@ -2955,7 +2955,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -102.7569896911878
+     "combined_interactive_log2": -102.75699445048984
     },
     "whir-r4": {
      "admitted": true,
@@ -2964,7 +2964,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -102.76157710666669
+     "combined_interactive_log2": -102.76158188112625
     },
     "whir-R": {
      "admitted": true,
@@ -2973,7 +2973,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -102.75946075449231
+     "combined_interactive_log2": -102.75946552195313
     },
     "flock-slim": {
      "admitted": true,
@@ -2982,7 +2982,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -102.75382255940895
+     "combined_interactive_log2": -102.75382730827438
     },
     "flock-fast": {
      "admitted": true,
@@ -2991,7 +2991,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -102.75320575814175
+     "combined_interactive_log2": -102.75321050497732
     },
     "flock-ud": {
      "admitted": true,
@@ -3000,7 +3000,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -102.75099763702457
+     "combined_interactive_log2": -102.7510023766004
     }
    },
    "n_P": 29,
@@ -3015,15 +3015,15 @@
     "spare_bits": 7751073792
    },
    "summary": {
-    "site_count": 1768,
-    "sigma_L": 5098,
+    "site_count": 1714,
+    "sigma_L": 4967,
     "kappa0_log2": -102.76600427305182,
-    "sigma_L_error_log2": -115.6842843419778,
-    "interactive_error_log2": -102.76581791133816,
+    "sigma_L_error_log2": -115.72184096856276,
+    "interactive_error_log2": -102.76582269985292,
     "all_runs_within_target": true,
-    "sites_with_grinding": 1708,
-    "grinding_work_sum_2b": 67115452,
-    "challenge_elements": 2295,
+    "sites_with_grinding": 1655,
+    "grinding_work_sum_2b": 67115298,
+    "challenge_elements": 2245,
     "fp_sites": 25,
     "non_fresh_sites": 22,
     "multi_site_runs": 19,
@@ -3048,7 +3048,7 @@
      "interactive_error_log2": -116.0062435324985
     }
    },
-   "combined_interactive_log2": -102.7652965039124
+   "combined_interactive_log2": -102.76530129069684
   },
   {
    "shape": "point1",
@@ -3193,7 +3193,7 @@
       "program": 22,
       "trusted_advice": 18
      },
-     "combined_interactive_log2": -113.97283933147328
+     "combined_interactive_log2": -113.9851624396371
     },
     "whir-r2": {
      "admitted": true,
@@ -3202,7 +3202,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -110.09520320246286
+     "combined_interactive_log2": -110.09603824319656
     },
     "whir-r4": {
      "admitted": true,
@@ -3211,7 +3211,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -111.13534106602015
+     "combined_interactive_log2": -111.1370587892741
     },
     "whir-R": {
      "admitted": true,
@@ -3220,7 +3220,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -110.5629830372087
+     "combined_interactive_log2": -110.56413800951704
     },
     "flock-slim": {
      "admitted": true,
@@ -3229,7 +3229,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -109.65624637845937
+     "combined_interactive_log2": -109.65686231435465
     },
     "flock-fast": {
      "admitted": true,
@@ -3238,7 +3238,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -109.58426900484197
+     "combined_interactive_log2": -109.58485495901779
     },
     "flock-ud": {
      "admitted": true,
@@ -3247,7 +3247,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -109.36163597628696
+     "combined_interactive_log2": -109.36213812438343
     }
    },
    "n_P": 29,
@@ -3262,15 +3262,15 @@
     "spare_bits": 22548578304
    },
    "summary": {
-    "site_count": 1105,
-    "sigma_L": 3148,
+    "site_count": 1047,
+    "sigma_L": 3006,
     "kappa0_log2": null,
-    "sigma_L_error_log2": -116.37978017449251,
-    "interactive_error_log2": -116.37978017449251,
+    "sigma_L_error_log2": -116.44637070608364,
+    "interactive_error_log2": -116.44637070608364,
     "all_runs_within_target": true,
-    "sites_with_grinding": 1076,
-    "grinding_work_sum_2b": 4012,
-    "challenge_elements": 1446,
+    "sites_with_grinding": 1019,
+    "grinding_work_sum_2b": 3844,
+    "challenge_elements": 1392,
     "fp_sites": 0,
     "non_fresh_sites": 13,
     "multi_site_runs": 13,
@@ -3295,7 +3295,7 @@
      "interactive_error_log2": -116.0062435324985
     }
    },
-   "combined_interactive_log2": -113.97283933147331
+   "combined_interactive_log2": -113.98516243963712
   },
   {
    "shape": "point1",
@@ -3318,7 +3318,7 @@
       "program": 22,
       "trusted_advice": 18
      },
-     "combined_interactive_log2": -101.77880598384415
+     "combined_interactive_log2": -101.77880860261415
     },
     "whir-r2": {
      "admitted": true,
@@ -3327,7 +3327,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -101.77459429478789
+     "combined_interactive_log2": -101.77459690592399
     },
     "whir-r4": {
      "admitted": true,
@@ -3336,7 +3336,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -101.77691434004447
+     "combined_interactive_log2": -101.77691695538302
     },
     "whir-R": {
      "admitted": true,
@@ -3345,7 +3345,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -101.77584446649631
+     "combined_interactive_log2": -101.77584707989608
     },
     "flock-slim": {
      "admitted": true,
@@ -3354,7 +3354,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -101.77299041797001
+     "combined_interactive_log2": -101.77299302620486
     },
     "flock-fast": {
      "admitted": true,
@@ -3363,7 +3363,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -101.77267785958257
+     "combined_interactive_log2": -101.77268046725241
     },
     "flock-ud": {
      "admitted": true,
@@ -3372,7 +3372,7 @@
       "program": 22,
       "trusted_advice": 15
      },
-     "combined_interactive_log2": -101.77160672124387
+     "combined_interactive_log2": -101.77160932697835
     }
    },
    "n_P": 29,
@@ -3387,15 +3387,15 @@
     "spare_bits": 15535702016
    },
    "summary": {
-    "site_count": 1839,
-    "sigma_L": 5311,
+    "site_count": 1781,
+    "sigma_L": 5169,
     "kappa0_log2": -101.7791538123586,
-    "sigma_L_error_log2": -115.62523218590718,
-    "interactive_error_log2": -101.7790558464703,
+    "sigma_L_error_log2": -115.6643305130539,
+    "interactive_error_log2": -101.77905846569388,
     "all_runs_within_target": true,
-    "sites_with_grinding": 1778,
-    "grinding_work_sum_2b": 134224588,
-    "challenge_elements": 2372,
+    "sites_with_grinding": 1721,
+    "grinding_work_sum_2b": 134224420,
+    "challenge_elements": 2318,
     "fp_sites": 26,
     "non_fresh_sites": 22,
     "multi_site_runs": 19,
@@ -3420,7 +3420,7 @@
      "interactive_error_log2": -116.0062435324985
     }
    },
-   "combined_interactive_log2": -101.77880598384415
+   "combined_interactive_log2": -101.77880860261415
   },
   {
    "shape": "point2",
@@ -3565,7 +3565,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -114.07858916661313
+     "combined_interactive_log2": -114.08361910792229
     },
     "whir-r2": {
      "admitted": true,
@@ -3574,7 +3574,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -109.96685564705342
+     "combined_interactive_log2": -109.96714611261667
     },
     "whir-r4": {
      "admitted": true,
@@ -3583,7 +3583,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -111.10930236281865
+     "combined_interactive_log2": -111.10994365830514
     },
     "whir-R": {
      "admitted": true,
@@ -3592,7 +3592,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -110.55380018005118
+     "combined_interactive_log2": -110.55423649944133
     },
     "flock-slim": {
      "admitted": true,
@@ -3601,7 +3601,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -110.06599457013326
+     "combined_interactive_log2": -110.06630569989102
     },
     "flock-fast": {
      "admitted": true,
@@ -3610,7 +3610,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -109.62484141265428
+     "combined_interactive_log2": -109.62507056741262
     },
     "flock-ud": {
      "admitted": true,
@@ -3619,7 +3619,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -109.61413423924186
+     "combined_interactive_log2": -109.61436169945632
     }
    },
    "n_P": 29,
@@ -3634,15 +3634,15 @@
     "spare_bits": 88080384
    },
    "summary": {
-    "site_count": 881,
-    "sigma_L": 2460,
+    "site_count": 855,
+    "sigma_L": 2406,
     "kappa0_log2": null,
-    "sigma_L_error_log2": -116.7355573997734,
-    "interactive_error_log2": -116.7355573997734,
+    "sigma_L_error_log2": -116.76757907282392,
+    "interactive_error_log2": -116.76757907282392,
     "all_runs_within_target": true,
-    "sites_with_grinding": 852,
-    "grinding_work_sum_2b": 3052,
-    "challenge_elements": 1206,
+    "sites_with_grinding": 827,
+    "grinding_work_sum_2b": 2996,
+    "challenge_elements": 1184,
     "fp_sites": 0,
     "non_fresh_sites": 13,
     "multi_site_runs": 13,
@@ -3667,7 +3667,7 @@
      "interactive_error_log2": -116.0023575419894
     }
    },
-   "combined_interactive_log2": -114.07858916661317
+   "combined_interactive_log2": -114.08361910792233
   },
   {
    "shape": "point2",
@@ -3690,7 +3690,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -103.75174033586659
+     "combined_interactive_log2": -103.75174424531409
     },
     "whir-r2": {
      "admitted": true,
@@ -3699,7 +3699,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -103.73355913229736
+     "combined_interactive_log2": -103.7335629927861
     },
     "whir-r4": {
      "admitted": true,
@@ -3708,7 +3708,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -103.74408707928949
+     "combined_interactive_log2": -103.7440909680529
     },
     "whir-R": {
      "admitted": true,
@@ -3717,7 +3717,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -103.73998307192456
+     "combined_interactive_log2": -103.73998694964138
     },
     "flock-slim": {
      "admitted": true,
@@ -3726,7 +3726,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -103.73483319346002
+     "combined_interactive_log2": -103.73483705735951
     },
     "flock-fast": {
      "admitted": true,
@@ -3735,7 +3735,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -103.72843808588229
+     "combined_interactive_log2": -103.72844193269196
     },
     "flock-ud": {
      "admitted": true,
@@ -3744,7 +3744,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -103.72825767364156
+     "combined_interactive_log2": -103.72826151997022
     }
    },
    "n_P": 29,
@@ -3759,15 +3759,15 @@
     "spare_bits": 60751872
    },
    "summary": {
-    "site_count": 1376,
-    "sigma_L": 3890,
+    "site_count": 1350,
+    "sigma_L": 3836,
     "kappa0_log2": -103.75296765331102,
-    "sigma_L_error_log2": -116.07444556012645,
-    "interactive_error_log2": -103.75268581652558,
+    "sigma_L_error_log2": -116.09461299498187,
+    "interactive_error_log2": -103.75268972853601,
     "all_runs_within_target": true,
-    "sites_with_grinding": 1317,
-    "grinding_work_sum_2b": 33559348,
-    "challenge_elements": 1863,
+    "sites_with_grinding": 1292,
+    "grinding_work_sum_2b": 33559292,
+    "challenge_elements": 1841,
     "fp_sites": 18,
     "non_fresh_sites": 22,
     "multi_site_runs": 19,
@@ -3792,7 +3792,7 @@
      "interactive_error_log2": -116.0023575419894
     }
    },
-   "combined_interactive_log2": -103.75174033586659
+   "combined_interactive_log2": -103.75174424531409
   },
   {
    "shape": "point2",
@@ -3937,7 +3937,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -114.06915310797964
+     "combined_interactive_log2": -114.07517025290637
     },
     "whir-r2": {
      "admitted": true,
@@ -3946,7 +3946,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -109.94012249221782
+     "combined_interactive_log2": -109.94046571389305
     },
     "whir-r4": {
      "admitted": true,
@@ -3955,7 +3955,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -111.10164295453467
+     "combined_interactive_log2": -111.1024108305794
     },
     "whir-R": {
      "admitted": true,
@@ -3964,7 +3964,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -110.51382982098232
+     "combined_interactive_log2": -110.51434068233908
     },
     "flock-slim": {
      "admitted": true,
@@ -3973,7 +3973,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -110.00488454527978
+     "combined_interactive_log2": -110.00524352705371
     },
     "flock-fast": {
      "admitted": true,
@@ -3982,7 +3982,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -109.56356412321894
+     "combined_interactive_log2": -109.5638284903598
     },
     "flock-ud": {
      "admitted": true,
@@ -3991,7 +3991,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -109.49200724781457
+     "combined_interactive_log2": -109.49225882125131
     }
    },
    "n_P": 29,
@@ -4006,15 +4006,15 @@
     "spare_bits": 176160768
    },
    "summary": {
-    "site_count": 910,
-    "sigma_L": 2548,
+    "site_count": 880,
+    "sigma_L": 2483,
     "kappa0_log2": null,
-    "sigma_L_error_log2": -116.6848504377437,
-    "interactive_error_log2": -116.6848504377437,
+    "sigma_L_error_log2": -116.72213145382315,
+    "interactive_error_log2": -116.72213145382315,
     "all_runs_within_target": true,
-    "sites_with_grinding": 881,
-    "grinding_work_sum_2b": 3162,
-    "challenge_elements": 1238,
+    "sites_with_grinding": 852,
+    "grinding_work_sum_2b": 3092,
+    "challenge_elements": 1212,
     "fp_sites": 0,
     "non_fresh_sites": 13,
     "multi_site_runs": 13,
@@ -4039,7 +4039,7 @@
      "interactive_error_log2": -116.0023575419894
     }
    },
-   "combined_interactive_log2": -114.06915310797967
+   "combined_interactive_log2": -114.0751702529064
   },
   {
    "shape": "point2",
@@ -4062,7 +4062,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -103.75171428675743
+     "combined_interactive_log2": -103.75171899249021
     },
     "whir-r2": {
      "admitted": true,
@@ -4071,7 +4071,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -103.73318208694828
+     "combined_interactive_log2": -103.73318673261986
     },
     "whir-r4": {
      "admitted": true,
@@ -4080,7 +4080,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -103.74402192131258
+     "combined_interactive_log2": -103.74402660202139
     },
     "whir-R": {
      "admitted": true,
@@ -4089,7 +4089,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -103.73960434416968
+     "combined_interactive_log2": -103.73960901056792
     },
     "flock-slim": {
      "admitted": true,
@@ -4098,7 +4098,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -103.73403964442336
+     "combined_interactive_log2": -103.73404429285722
     },
     "flock-fast": {
      "admitted": true,
@@ -4107,7 +4107,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -103.72736920353485
+     "combined_interactive_log2": -103.72737383052579
     },
     "flock-ud": {
      "admitted": true,
@@ -4116,7 +4116,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -103.72608568148894
+     "combined_interactive_log2": -103.7260903043652
     }
    },
    "n_P": 29,
@@ -4131,15 +4131,15 @@
     "spare_bits": 121569280
    },
    "summary": {
-    "site_count": 1431,
-    "sigma_L": 4059,
+    "site_count": 1401,
+    "sigma_L": 3994,
     "kappa0_log2": -103.75295482817934,
-    "sigma_L_error_log2": -116.01309137530231,
-    "interactive_error_log2": -103.7526607509327,
+    "sigma_L_error_log2": -116.03638138255603,
+    "interactive_error_log2": -103.75266545975364,
     "all_runs_within_target": true,
-    "sites_with_grinding": 1372,
-    "grinding_work_sum_2b": 33559562,
-    "challenge_elements": 1925,
+    "sites_with_grinding": 1343,
+    "grinding_work_sum_2b": 33559492,
+    "challenge_elements": 1899,
     "fp_sites": 19,
     "non_fresh_sites": 22,
     "multi_site_runs": 19,
@@ -4164,7 +4164,7 @@
      "interactive_error_log2": -116.0023575419894
     }
    },
-   "combined_interactive_log2": -103.75171428675743
+   "combined_interactive_log2": -103.75171899249021
   },
   {
    "shape": "point2",
@@ -4309,7 +4309,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -114.10179447524256
+     "combined_interactive_log2": -114.10899384608872
     },
     "whir-r2": {
      "admitted": true,
@@ -4318,7 +4318,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -109.93965795293914
+     "combined_interactive_log2": -109.940059137144
     },
     "whir-r4": {
      "admitted": true,
@@ -4327,7 +4327,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -111.10060401929286
+     "combined_interactive_log2": -111.10150123748377
     },
     "whir-R": {
      "admitted": true,
@@ -4336,7 +4336,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -110.51313848140973
+     "combined_interactive_log2": -110.5137355278942
     },
     "flock-slim": {
      "admitted": true,
@@ -4345,7 +4345,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -110.00439868146923
+     "combined_interactive_log2": -110.00481828148796
     },
     "flock-fast": {
      "admitted": true,
@@ -4354,7 +4354,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -109.56320628795402
+     "combined_interactive_log2": -109.56351532227441
     },
     "flock-ud": {
      "admitted": true,
@@ -4363,7 +4363,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -109.47199263824658
+     "combined_interactive_log2": -109.47228273697084
     }
    },
    "n_P": 29,
@@ -4378,15 +4378,15 @@
     "spare_bits": 352321536
    },
    "summary": {
-    "site_count": 939,
-    "sigma_L": 2636,
+    "site_count": 905,
+    "sigma_L": 2560,
     "kappa0_log2": null,
-    "sigma_L_error_log2": -116.63586534499194,
-    "interactive_error_log2": -116.63586534499194,
+    "sigma_L_error_log2": -116.67807190511263,
+    "interactive_error_log2": -116.67807190511263,
     "all_runs_within_target": true,
-    "sites_with_grinding": 910,
-    "grinding_work_sum_2b": 3272,
-    "challenge_elements": 1270,
+    "sites_with_grinding": 877,
+    "grinding_work_sum_2b": 3188,
+    "challenge_elements": 1240,
     "fp_sites": 0,
     "non_fresh_sites": 13,
     "multi_site_runs": 13,
@@ -4411,7 +4411,7 @@
      "interactive_error_log2": -116.0023575419894
     }
    },
-   "combined_interactive_log2": -114.1017944752426
+   "combined_interactive_log2": -114.10899384608877
   },
   {
    "shape": "point2",
@@ -4434,7 +4434,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -103.75173371616177
+     "combined_interactive_log2": -103.75173921832493
     },
     "whir-r2": {
      "admitted": true,
@@ -4443,7 +4443,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -103.73317000827221
+     "combined_interactive_log2": -103.73317544009036
     },
     "whir-r4": {
      "admitted": true,
@@ -4452,7 +4452,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -103.74400975154074
+     "combined_interactive_log2": -103.74401522432484
     },
     "whir-R": {
      "admitted": true,
@@ -4461,7 +4461,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -103.73959221160491
+     "combined_interactive_log2": -103.73959766765691
     },
     "flock-slim": {
      "admitted": true,
@@ -4470,7 +4470,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -103.73402755856546
+     "combined_interactive_log2": -103.7340329936133
     },
     "flock-fast": {
      "admitted": true,
@@ -4479,7 +4479,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -103.72735717342786
+     "combined_interactive_log2": -103.7273625834044
     },
     "flock-ud": {
      "admitted": true,
@@ -4488,7 +4488,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -103.72570958951005
+     "combined_interactive_log2": -103.7257149933118
     }
    },
    "n_P": 29,
@@ -4503,15 +4503,15 @@
     "spare_bits": 243204096
    },
    "summary": {
-    "site_count": 1486,
-    "sigma_L": 4228,
+    "site_count": 1452,
+    "sigma_L": 4152,
     "kappa0_log2": -103.75295482817934,
-    "sigma_L_error_log2": -115.95424033861732,
-    "interactive_error_log2": -103.75264850807021,
+    "sigma_L_error_log2": -115.98040927164212,
+    "interactive_error_log2": -103.75265401372333,
     "all_runs_within_target": true,
-    "sites_with_grinding": 1427,
-    "grinding_work_sum_2b": 33559784,
-    "challenge_elements": 1987,
+    "sites_with_grinding": 1394,
+    "grinding_work_sum_2b": 33559700,
+    "challenge_elements": 1957,
     "fp_sites": 20,
     "non_fresh_sites": 22,
     "multi_site_runs": 19,
@@ -4536,7 +4536,7 @@
      "interactive_error_log2": -116.0023575419894
     }
    },
-   "combined_interactive_log2": -103.75173371616177
+   "combined_interactive_log2": -103.75173921832493
   },
   {
    "shape": "point2",
@@ -4681,7 +4681,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -114.0944428156774
+     "combined_interactive_log2": -114.10264515937864
     },
     "whir-r2": {
      "admitted": true,
@@ -4690,7 +4690,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -109.93919356319122
+     "combined_interactive_log2": -109.93965267494315
     },
     "whir-r4": {
      "admitted": true,
@@ -4699,7 +4699,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -111.09956583168633
+     "combined_interactive_log2": -111.10059221750879
     },
     "whir-R": {
      "admitted": true,
@@ -4708,7 +4708,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -110.51244747296845
+     "combined_interactive_log2": -110.51313062718164
     },
     "flock-slim": {
      "admitted": true,
@@ -4717,7 +4717,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -110.00391298123043
+     "combined_interactive_log2": -110.00439316122971
     },
     "flock-fast": {
      "admitted": true,
@@ -4726,7 +4726,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -109.56284854142186
+     "combined_interactive_log2": -109.56320222215416
     },
     "flock-ud": {
      "admitted": true,
@@ -4735,7 +4735,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -109.49392369545664
+     "combined_interactive_log2": -109.4942608744202
     }
    },
    "n_P": 29,
@@ -4750,15 +4750,15 @@
     "spare_bits": 704643072
    },
    "summary": {
-    "site_count": 968,
-    "sigma_L": 2724,
+    "site_count": 930,
+    "sigma_L": 2637,
     "kappa0_log2": null,
-    "sigma_L_error_log2": -116.58848901198793,
-    "interactive_error_log2": -116.58848901198793,
+    "sigma_L_error_log2": -116.63531814413544,
+    "interactive_error_log2": -116.63531814413544,
     "all_runs_within_target": true,
-    "sites_with_grinding": 939,
-    "grinding_work_sum_2b": 3414,
-    "challenge_elements": 1302,
+    "sites_with_grinding": 902,
+    "grinding_work_sum_2b": 3316,
+    "challenge_elements": 1268,
     "fp_sites": 0,
     "non_fresh_sites": 13,
     "multi_site_runs": 13,
@@ -4783,7 +4783,7 @@
      "interactive_error_log2": -116.0023575419894
     }
    },
-   "combined_interactive_log2": -114.09444281567743
+   "combined_interactive_log2": -114.10264515937867
   },
   {
    "shape": "point2",
@@ -4806,7 +4806,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -103.75172220512513
+     "combined_interactive_log2": -103.75172850360549
     },
     "whir-r2": {
      "admitted": true,
@@ -4815,7 +4815,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -103.73315792969727
+     "combined_interactive_log2": -103.73316414764925
     },
     "whir-r4": {
      "admitted": true,
@@ -4824,7 +4824,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -103.74399758187155
+     "combined_interactive_log2": -103.74400384671802
     },
     "whir-R": {
      "admitted": true,
@@ -4833,7 +4833,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -103.73958007914217
+     "combined_interactive_log2": -103.7395863248351
     },
     "flock-slim": {
      "admitted": true,
@@ -4842,7 +4842,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -103.7340154728088
+     "combined_interactive_log2": -103.73402169445787
     },
     "flock-fast": {
      "admitted": true,
@@ -4851,7 +4851,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -103.7273451434212
+     "combined_interactive_log2": -103.72735133637067
     },
     "flock-ud": {
      "admitted": true,
@@ -4860,7 +4860,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -103.72610935606211
+     "combined_interactive_log2": -103.72611554370908
     }
    },
    "n_P": 29,
@@ -4875,15 +4875,15 @@
     "spare_bits": 486473728
    },
    "summary": {
-    "site_count": 1541,
-    "sigma_L": 4397,
+    "site_count": 1503,
+    "sigma_L": 4310,
     "kappa0_log2": -103.75295482817934,
-    "sigma_L_error_log2": -115.89769618278736,
-    "interactive_error_log2": -103.75263626531161,
+    "sigma_L_error_log2": -115.92652784602353,
+    "interactive_error_log2": -103.75264256778382,
     "all_runs_within_target": true,
-    "sites_with_grinding": 1482,
-    "grinding_work_sum_2b": 33560030,
-    "challenge_elements": 2049,
+    "sites_with_grinding": 1445,
+    "grinding_work_sum_2b": 33559932,
+    "challenge_elements": 2015,
     "fp_sites": 21,
     "non_fresh_sites": 22,
     "multi_site_runs": 19,
@@ -4908,7 +4908,7 @@
      "interactive_error_log2": -116.0023575419894
     }
    },
-   "combined_interactive_log2": -103.75172220512513
+   "combined_interactive_log2": -103.75172850360549
   },
   {
    "shape": "point2",
@@ -5053,7 +5053,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -114.05919915575984
+     "combined_interactive_log2": -114.06821815154335
     },
     "whir-r2": {
      "admitted": true,
@@ -5062,7 +5062,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -109.93872932287782
+     "combined_interactive_log2": -109.93924632722593
     },
     "whir-r4": {
      "admitted": true,
@@ -5071,7 +5071,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -111.09852839063983
+     "combined_interactive_log2": -111.09968376993265
     },
     "whir-R": {
      "admitted": true,
@@ -5080,7 +5080,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -110.51175679534141
+     "combined_interactive_log2": -110.51252597998871
     },
     "flock-slim": {
      "admitted": true,
@@ -5089,7 +5089,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -109.84777358379722
+     "combined_interactive_log2": -109.84825899415011
     },
     "flock-fast": {
      "admitted": true,
@@ -5098,7 +5098,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -109.53417084663003
+     "combined_interactive_log2": -109.53456140947797
     },
     "flock-ud": {
      "admitted": true,
@@ -5107,7 +5107,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -109.43532811771232
+     "combined_interactive_log2": -109.43569281489609
     }
    },
    "n_P": 29,
@@ -5122,15 +5122,15 @@
     "spare_bits": 1409286144
    },
    "summary": {
-    "site_count": 997,
-    "sigma_L": 2812,
+    "site_count": 955,
+    "sigma_L": 2714,
     "kappa0_log2": null,
-    "sigma_L_error_log2": -116.54261912092747,
-    "interactive_error_log2": -116.54261912092747,
+    "sigma_L_error_log2": -116.59379499458115,
+    "interactive_error_log2": -116.59379499458115,
     "all_runs_within_target": true,
-    "sites_with_grinding": 968,
-    "grinding_work_sum_2b": 3524,
-    "challenge_elements": 1334,
+    "sites_with_grinding": 927,
+    "grinding_work_sum_2b": 3412,
+    "challenge_elements": 1296,
     "fp_sites": 0,
     "non_fresh_sites": 13,
     "multi_site_runs": 13,
@@ -5155,7 +5155,7 @@
      "interactive_error_log2": -116.0023575419894
     }
    },
-   "combined_interactive_log2": -114.05919915575988
+   "combined_interactive_log2": -114.06821815154339
   },
   {
    "shape": "point2",
@@ -5178,7 +5178,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -103.75166360161737
+     "combined_interactive_log2": -103.75167069617109
     },
     "whir-r2": {
      "admitted": true,
@@ -5187,7 +5187,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -103.73312090842298
+     "combined_interactive_log2": -103.733127912375
     },
     "whir-r4": {
      "admitted": true,
@@ -5196,7 +5196,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -103.74396028139489
+     "combined_interactive_log2": -103.74396733816788
     },
     "whir-R": {
      "admitted": true,
@@ -5205,7 +5205,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -103.73954289270266
+     "combined_interactive_log2": -103.73954992790149
     },
     "flock-slim": {
      "admitted": true,
@@ -5214,7 +5214,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -103.73184937857027
+     "combined_interactive_log2": -103.731856376352
     },
     "flock-fast": {
      "admitted": true,
@@ -5223,7 +5223,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -103.72680740334695
+     "combined_interactive_log2": -103.72681437671525
     },
     "flock-ud": {
      "admitted": true,
@@ -5232,7 +5232,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -103.7249816523217
+     "combined_interactive_log2": -103.72498861687066
     }
    },
    "n_P": 29,
@@ -5247,15 +5247,15 @@
     "spare_bits": 973012992
    },
    "summary": {
-    "site_count": 1596,
-    "sigma_L": 4566,
+    "site_count": 1554,
+    "sigma_L": 4468,
     "kappa0_log2": -103.75292954054187,
-    "sigma_L_error_log2": -115.8432848557753,
-    "interactive_error_log2": -103.75259874081708,
+    "sigma_L_error_log2": -115.87458652951669,
+    "interactive_error_log2": -103.75260583997093,
     "all_runs_within_target": true,
-    "sites_with_grinding": 1537,
-    "grinding_work_sum_2b": 33560244,
-    "challenge_elements": 2111,
+    "sites_with_grinding": 1496,
+    "grinding_work_sum_2b": 33560132,
+    "challenge_elements": 2073,
     "fp_sites": 22,
     "non_fresh_sites": 22,
     "multi_site_runs": 19,
@@ -5280,7 +5280,7 @@
      "interactive_error_log2": -116.0023575419894
     }
    },
-   "combined_interactive_log2": -103.75166360161737
+   "combined_interactive_log2": -103.75167069617109
   },
   {
    "shape": "point2",
@@ -5425,7 +5425,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -113.92244904348507
+     "combined_interactive_log2": -113.93157353312041
     },
     "whir-r2": {
      "admitted": true,
@@ -5434,7 +5434,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -109.93546168383243
+     "combined_interactive_log2": -109.93603542960733
     },
     "whir-r4": {
      "admitted": true,
@@ -5443,7 +5443,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -111.05271557392524
+     "combined_interactive_log2": -111.05396051113541
     },
     "whir-R": {
      "admitted": true,
@@ -5452,7 +5452,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -110.50689839846262
+     "combined_interactive_log2": -110.50775106863492
     },
     "flock-slim": {
      "admitted": true,
@@ -5461,7 +5461,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -109.84733784424301
+     "combined_interactive_log2": -109.84787758655328
     },
     "flock-fast": {
      "admitted": true,
@@ -5470,7 +5470,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -109.53382022721037
+     "combined_interactive_log2": -109.53425452976842
     },
     "flock-ud": {
      "admitted": true,
@@ -5479,7 +5479,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -109.39468534714214
+     "combined_interactive_log2": -109.39507971599275
     }
    },
    "n_P": 29,
@@ -5494,15 +5494,15 @@
     "spare_bits": 2818572288
    },
    "summary": {
-    "site_count": 1026,
-    "sigma_L": 2900,
+    "site_count": 980,
+    "sigma_L": 2791,
     "kappa0_log2": null,
-    "sigma_L_error_log2": -116.4981628150977,
-    "interactive_error_log2": -116.4981628150977,
+    "sigma_L_error_log2": -116.55343359093393,
+    "interactive_error_log2": -116.55343359093393,
     "all_runs_within_target": true,
-    "sites_with_grinding": 997,
-    "grinding_work_sum_2b": 3698,
-    "challenge_elements": 1366,
+    "sites_with_grinding": 952,
+    "grinding_work_sum_2b": 3572,
+    "challenge_elements": 1324,
     "fp_sites": 0,
     "non_fresh_sites": 13,
     "multi_site_runs": 13,
@@ -5527,7 +5527,7 @@
      "interactive_error_log2": -116.0023575419894
     }
    },
-   "combined_interactive_log2": -113.92244904348512
+   "combined_interactive_log2": -113.93157353312046
   },
   {
    "shape": "point2",
@@ -5550,7 +5550,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -103.75154455586677
+     "combined_interactive_log2": -103.75155244609903
     },
     "whir-r2": {
      "admitted": true,
@@ -5559,7 +5559,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -103.73307079502253
+     "combined_interactive_log2": -103.73307858486393
     },
     "whir-r4": {
      "admitted": true,
@@ -5568,7 +5568,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -103.74367006122515
+     "combined_interactive_log2": -103.74367790850827
     },
     "whir-R": {
      "admitted": true,
@@ -5577,7 +5577,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -103.73949255573508
+     "combined_interactive_log2": -103.73950038032821
     },
     "flock-slim": {
      "admitted": true,
@@ -5586,7 +5586,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -103.73183731104683
+     "combined_interactive_log2": -103.73184509423086
     },
     "flock-fast": {
      "admitted": true,
@@ -5595,7 +5595,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -103.7267953779237
+     "combined_interactive_log2": -103.72680313395443
     },
     "flock-ud": {
      "admitted": true,
@@ -5604,7 +5604,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -103.72418883340175
+     "combined_interactive_log2": -103.72419657543215
     }
    },
    "n_P": 29,
@@ -5619,15 +5619,15 @@
     "spare_bits": 1946091520
    },
    "summary": {
-    "site_count": 1651,
-    "sigma_L": 4735,
+    "site_count": 1605,
+    "sigma_L": 4626,
     "kappa0_log2": -103.75292954054187,
-    "sigma_L_error_log2": -115.79085128964425,
-    "interactive_error_log2": -103.7525864984808,
+    "sigma_L_error_log2": -115.82445044936381,
+    "interactive_error_log2": -103.7525943944136,
     "all_runs_within_target": true,
-    "sites_with_grinding": 1592,
-    "grinding_work_sum_2b": 33560554,
-    "challenge_elements": 2173,
+    "sites_with_grinding": 1547,
+    "grinding_work_sum_2b": 33560428,
+    "challenge_elements": 2131,
     "fp_sites": 23,
     "non_fresh_sites": 22,
     "multi_site_runs": 19,
@@ -5652,7 +5652,7 @@
      "interactive_error_log2": -116.0023575419894
     }
    },
-   "combined_interactive_log2": -103.75154455586677
+   "combined_interactive_log2": -103.75155244609903
   },
   {
    "shape": "point2",
@@ -5797,7 +5797,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -113.9499974855776
+     "combined_interactive_log2": -113.96024041999578
     },
     "whir-r2": {
      "admitted": true,
@@ -5806,7 +5806,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -109.9349986426445
+     "combined_interactive_log2": -109.93563009929989
     },
     "whir-r4": {
      "admitted": true,
@@ -5815,7 +5815,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -111.05171127017681
+     "combined_interactive_log2": -111.05308094869055
     },
     "whir-R": {
      "admitted": true,
@@ -5824,7 +5824,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -110.50621037167181
+     "combined_interactive_log2": -110.50714867139796
     },
     "flock-slim": {
      "admitted": true,
@@ -5833,7 +5833,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -109.84690223625621
+     "combined_interactive_log2": -109.84749627976315
     },
     "flock-fast": {
      "admitted": true,
@@ -5842,7 +5842,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -109.53346969298133
+     "combined_interactive_log2": -109.53394771532221
     },
     "flock-ud": {
      "admitted": true,
@@ -5851,7 +5851,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -109.40534866798222
+     "combined_interactive_log2": -109.405786062976
     }
    },
    "n_P": 29,
@@ -5866,15 +5866,15 @@
     "spare_bits": 5637144576
    },
    "summary": {
-    "site_count": 1055,
-    "sigma_L": 2988,
+    "site_count": 1005,
+    "sigma_L": 2868,
     "kappa0_log2": null,
-    "sigma_L_error_log2": -116.45503556721076,
-    "interactive_error_log2": -116.45503556721076,
+    "sigma_L_error_log2": -116.51417069129809,
+    "interactive_error_log2": -116.51417069129809,
     "all_runs_within_target": true,
-    "sites_with_grinding": 1026,
-    "grinding_work_sum_2b": 3808,
-    "challenge_elements": 1398,
+    "sites_with_grinding": 977,
+    "grinding_work_sum_2b": 3668,
+    "challenge_elements": 1352,
     "fp_sites": 0,
     "non_fresh_sites": 13,
     "multi_site_runs": 13,
@@ -5899,7 +5899,7 @@
      "interactive_error_log2": -116.0023575419894
     }
    },
-   "combined_interactive_log2": -113.94999748557763
+   "combined_interactive_log2": -113.96024041999583
   },
   {
    "shape": "point2",
@@ -5922,7 +5922,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -103.75156236324115
+     "combined_interactive_log2": -103.751571049845
     },
     "whir-r2": {
      "admitted": true,
@@ -5931,7 +5931,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -103.73305871727818
+     "combined_interactive_log2": -103.73306729318094
     },
     "whir-r4": {
      "admitted": true,
@@ -5940,7 +5940,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -103.74365789442102
+     "combined_interactive_log2": -103.74366653356131
     },
     "whir-R": {
      "admitted": true,
@@ -5949,7 +5949,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -103.73948042411037
+     "combined_interactive_log2": -103.73948903827127
     },
     "flock-slim": {
      "admitted": true,
@@ -5958,7 +5958,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -103.73182524362434
+     "combined_interactive_log2": -103.73183381219798
     },
     "flock-fast": {
      "admitted": true,
@@ -5967,7 +5967,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -103.72678335260066
+     "combined_interactive_log2": -103.72679189128127
     },
     "flock-ud": {
      "admitted": true,
@@ -5976,7 +5976,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -103.72439168704375
+     "combined_interactive_log2": -103.72440021158081
     }
    },
    "n_P": 29,
@@ -5991,15 +5991,15 @@
     "spare_bits": 3892248576
    },
    "summary": {
-    "site_count": 1706,
-    "sigma_L": 4904,
+    "site_count": 1656,
+    "sigma_L": 4784,
     "kappa0_log2": -103.75292954054187,
-    "sigma_L_error_log2": -115.74025673630922,
-    "interactive_error_log2": -103.7525742562484,
+    "sigma_L_error_log2": -115.7759983258019,
+    "interactive_error_log2": -103.75258294894711,
     "all_runs_within_target": true,
-    "sites_with_grinding": 1647,
-    "grinding_work_sum_2b": 33560768,
-    "challenge_elements": 2235,
+    "sites_with_grinding": 1598,
+    "grinding_work_sum_2b": 33560628,
+    "challenge_elements": 2189,
     "fp_sites": 24,
     "non_fresh_sites": 22,
     "multi_site_runs": 19,
@@ -6024,7 +6024,7 @@
      "interactive_error_log2": -116.0023575419894
     }
    },
-   "combined_interactive_log2": -103.75156236324115
+   "combined_interactive_log2": -103.751571049845
   },
   {
    "shape": "point2",
@@ -6169,7 +6169,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -113.91703517540573
+     "combined_interactive_log2": -113.92796706833396
     },
     "whir-r2": {
      "admitted": true,
@@ -6178,7 +6178,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -109.93453575002457
+     "combined_interactive_log2": -109.9352248828394
     },
     "whir-r4": {
      "admitted": true,
@@ -6187,7 +6187,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -111.05070766505878
+     "combined_interactive_log2": -111.05220192214892
     },
     "whir-R": {
      "admitted": true,
@@ -6196,7 +6196,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -110.50552267284718
+     "combined_interactive_log2": -110.5065465255869
     },
     "flock-slim": {
      "admitted": true,
@@ -6205,7 +6205,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -109.62048168091154
+     "combined_interactive_log2": -109.62103597843999
     },
     "flock-fast": {
      "admitted": true,
@@ -6214,7 +6214,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -109.49996698941915
+     "combined_interactive_log2": -109.50047685737482
     },
     "flock-ud": {
      "admitted": true,
@@ -6223,7 +6223,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -109.32441518148815
+     "combined_interactive_log2": -109.32486662411546
     }
    },
    "n_P": 29,
@@ -6238,15 +6238,15 @@
     "spare_bits": 11274289152
    },
    "summary": {
-    "site_count": 1084,
-    "sigma_L": 3076,
+    "site_count": 1030,
+    "sigma_L": 2945,
     "kappa0_log2": null,
-    "sigma_L_error_log2": -116.41316021203818,
-    "interactive_error_log2": -116.41316021203818,
+    "sigma_L_error_log2": -116.47594808128218,
+    "interactive_error_log2": -116.47594808128218,
     "all_runs_within_target": true,
-    "sites_with_grinding": 1055,
-    "grinding_work_sum_2b": 3918,
-    "challenge_elements": 1430,
+    "sites_with_grinding": 1002,
+    "grinding_work_sum_2b": 3764,
+    "challenge_elements": 1380,
     "fp_sites": 0,
     "non_fresh_sites": 13,
     "multi_site_runs": 13,
@@ -6271,7 +6271,7 @@
      "interactive_error_log2": -116.0023575419894
     }
    },
-   "combined_interactive_log2": -113.91703517540577
+   "combined_interactive_log2": -113.927967068334
   },
   {
    "shape": "point2",
@@ -6294,7 +6294,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -102.76529551732521
+     "combined_interactive_log2": -102.76530030410639
     },
     "whir-r2": {
      "admitted": true,
@@ -6303,7 +6303,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -102.75593657994655
+     "combined_interactive_log2": -102.75594133577574
     },
     "whir-r4": {
      "admitted": true,
@@ -6312,7 +6312,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -102.7613111462018
+     "combined_interactive_log2": -102.76131591978128
     },
     "whir-R": {
      "admitted": true,
@@ -6321,7 +6321,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -102.7591951838545
+     "combined_interactive_log2": -102.75919995043782
     },
     "flock-slim": {
      "admitted": true,
@@ -6330,7 +6330,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -102.75351670192256
+     "combined_interactive_log2": -102.75352144978133
     },
     "flock-fast": {
      "admitted": true,
@@ -6339,7 +6339,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -102.75244028365206
+     "combined_interactive_log2": -102.75244502796969
     },
     "flock-ud": {
      "admitted": true,
@@ -6348,7 +6348,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -102.75070397435864
+     "combined_interactive_log2": -102.75070871296982
     }
    },
    "n_P": 29,
@@ -6363,15 +6363,15 @@
     "spare_bits": 7784562688
    },
    "summary": {
-    "site_count": 1776,
-    "sigma_L": 5114,
+    "site_count": 1722,
+    "sigma_L": 4983,
     "kappa0_log2": -102.76600427305182,
-    "sigma_L_error_log2": -115.67976355475835,
-    "interactive_error_log2": -102.76581732648248,
+    "sigma_L_error_log2": -115.71720114131647,
+    "interactive_error_log2": -102.7658221149953,
     "all_runs_within_target": true,
-    "sites_with_grinding": 1716,
-    "grinding_work_sum_2b": 67115468,
-    "challenge_elements": 2311,
+    "sites_with_grinding": 1663,
+    "grinding_work_sum_2b": 67115314,
+    "challenge_elements": 2261,
     "fp_sites": 25,
     "non_fresh_sites": 22,
     "multi_site_runs": 19,
@@ -6396,7 +6396,7 @@
      "interactive_error_log2": -116.0023575419894
     }
    },
-   "combined_interactive_log2": -102.76529551732521
+   "combined_interactive_log2": -102.76530030410639
   },
   {
    "shape": "point2",
@@ -6541,7 +6541,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -113.97050806858245
+     "combined_interactive_log2": -113.98281119473245
     },
     "whir-r2": {
      "admitted": true,
@@ -6550,7 +6550,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -109.9340730058772
+     "combined_interactive_log2": -109.93481978016186
     },
     "whir-r4": {
      "admitted": true,
@@ -6559,7 +6559,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -111.04970475757119
+     "combined_interactive_log2": -111.05132343082921
     },
     "whir-R": {
      "admitted": true,
@@ -6568,7 +6568,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -110.50483530167601
+     "combined_interactive_log2": -110.50594463099179
     },
     "flock-slim": {
      "admitted": true,
@@ -6577,7 +6577,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -109.62010944791939
+     "combined_interactive_log2": -109.62071014416944
     },
     "flock-fast": {
      "admitted": true,
@@ -6586,7 +6586,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -109.49962458385299
+     "combined_interactive_log2": -109.50017714216679
     },
     "flock-ud": {
      "admitted": true,
@@ -6595,7 +6595,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -109.33321697177315
+     "combined_interactive_log2": -109.33370932339572
     }
    },
    "n_P": 29,
@@ -6610,15 +6610,15 @@
     "spare_bits": 22548578304
    },
    "summary": {
-    "site_count": 1113,
-    "sigma_L": 3164,
+    "site_count": 1055,
+    "sigma_L": 3022,
     "kappa0_log2": null,
-    "sigma_L_error_log2": -116.3724661155272,
-    "interactive_error_log2": -116.3724661155272,
+    "sigma_L_error_log2": -116.43871205483518,
+    "interactive_error_log2": -116.43871205483516,
     "all_runs_within_target": true,
-    "sites_with_grinding": 1084,
-    "grinding_work_sum_2b": 4028,
-    "challenge_elements": 1462,
+    "sites_with_grinding": 1027,
+    "grinding_work_sum_2b": 3860,
+    "challenge_elements": 1408,
     "fp_sites": 0,
     "non_fresh_sites": 13,
     "multi_site_runs": 13,
@@ -6643,7 +6643,7 @@
      "interactive_error_log2": -116.0023575419894
     }
    },
-   "combined_interactive_log2": -113.97050806858249
+   "combined_interactive_log2": -113.98281119473249
   },
   {
    "shape": "point2",
@@ -6666,7 +6666,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -101.77880548590956
+     "combined_interactive_log2": -101.77880810467865
     },
     "whir-r2": {
      "admitted": true,
@@ -6675,7 +6675,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -101.77406117839017
+     "combined_interactive_log2": -101.77406378856156
     },
     "whir-r4": {
      "admitted": true,
@@ -6684,7 +6684,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -101.77677993243525
+     "combined_interactive_log2": -101.77678254753015
     },
     "whir-R": {
      "admitted": true,
@@ -6693,7 +6693,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -101.77571015851947
+     "combined_interactive_log2": -101.77571277167597
     },
     "flock-slim": {
      "admitted": true,
@@ -6702,7 +6702,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -101.77283543573151
+     "combined_interactive_log2": -101.77283804368619
     },
     "flock-fast": {
      "admitted": true,
@@ -6711,7 +6711,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -101.77228987074254
+     "combined_interactive_log2": -101.77229247771119
     },
     "flock-ud": {
      "admitted": true,
@@ -6720,7 +6720,7 @@
       "program": 22,
       "trusted_advice": 19
      },
-     "combined_interactive_log2": -101.7714577698829
+     "combined_interactive_log2": -101.77146037534837
     }
    },
    "n_P": 29,
@@ -6735,15 +6735,15 @@
     "spare_bits": 15569190912
    },
    "summary": {
-    "site_count": 1847,
-    "sigma_L": 5327,
+    "site_count": 1789,
+    "sigma_L": 5185,
     "kappa0_log2": -101.7791538123586,
-    "sigma_L_error_log2": -115.62089243443884,
-    "interactive_error_log2": -101.77905555134681,
+    "sigma_L_error_log2": -115.65987172629941,
+    "interactive_error_log2": -101.77905817056987,
     "all_runs_within_target": true,
-    "sites_with_grinding": 1786,
-    "grinding_work_sum_2b": 134224604,
-    "challenge_elements": 2388,
+    "sites_with_grinding": 1729,
+    "grinding_work_sum_2b": 134224436,
+    "challenge_elements": 2334,
     "fp_sites": 26,
     "non_fresh_sites": 22,
     "multi_site_runs": 19,
@@ -6768,7 +6768,7 @@
      "interactive_error_log2": -116.0023575419894
     }
    },
-   "combined_interactive_log2": -101.77880548590956
+   "combined_interactive_log2": -101.77880810467865
   }
  ],
  "g_budget": [
@@ -7463,28 +7463,7 @@
     "Spartan ra1 Z_b",
     "Spartan ra2 Z_b",
     "Spartan wa Z_b",
-    "Spartan static_cause Z_b",
-    "Trees B ra1 leaf bit 0",
-    "Trees B ra1 leaf bit 1",
-    "Trees B ra1 leaf bit 2",
-    "Trees B ra1 leaf bit 3",
-    "Trees B ra1 leaf bit 4",
-    "Trees B ra1 leaf bit 5",
-    "Trees B ra1 leaf bit 6",
-    "Trees B ra2 leaf bit 0",
-    "Trees B ra2 leaf bit 1",
-    "Trees B ra2 leaf bit 2",
-    "Trees B ra2 leaf bit 3",
-    "Trees B ra2 leaf bit 4",
-    "Trees B ra2 leaf bit 5",
-    "Trees B ra2 leaf bit 6",
-    "Trees B wa leaf bit 0",
-    "Trees B wa leaf bit 1",
-    "Trees B wa leaf bit 2",
-    "Trees B wa leaf bit 3",
-    "Trees B wa leaf bit 4",
-    "Trees B wa leaf bit 5",
-    "Trees B wa leaf bit 6"
+    "Spartan static_cause Z_b"
    ],
    "trusted_advice_slot": [
     "T(rho1_o || r_k[0..alpha_T)) (stage 10)",
@@ -7500,6 +7479,10 @@
     "store Router Q_st (stage 9)",
     "DL-A rom0 (stage 12)",
     "DL-B rom0 (stage 13)",
+    "register Twist ra1 selector at read/write",
+    "register Twist ra2 selector at read/write",
+    "register Twist wa selector at read/write",
+    "register Twist wa selector at value",
     "DL-C rom0 (stage 16)",
     "DL-C rom3 (stage 16)"
    ],
@@ -7515,8 +7498,29 @@
     "Prog.q_st(eta_7 || r_k) = V_7: store Router Q_st (stage 9) (stage 17)",
     "Prog.rom0(eta_8 || r_k) = V_8: DL-A rom0 (stage 12) (stage 17)",
     "Prog.rom0(eta_9 || r_k) = V_9: DL-B rom0 (stage 13) (stage 17)",
-    "Prog.rom0(eta_10 || r_k) = V_10: DL-C rom0 (stage 16) (stage 17)",
-    "Prog.rom3(eta_11 || r_k) = V_11: DL-C rom3 (stage 16) (stage 17)"
+    "Prog.rom0(eta_14 || r_k) = V_14: DL-C rom0 (stage 16) (stage 17)",
+    "Prog.rom3(eta_15 || r_k) = V_15: DL-C rom3 (stage 16) (stage 17)",
+    "Shout program ra1 bit 0",
+    "Shout program ra1 bit 1",
+    "Shout program ra1 bit 2",
+    "Shout program ra1 bit 3",
+    "Shout program ra1 bit 4",
+    "Shout program ra1 bit 5",
+    "Shout program ra1 bit 6",
+    "Shout program ra2 bit 0",
+    "Shout program ra2 bit 1",
+    "Shout program ra2 bit 2",
+    "Shout program ra2 bit 3",
+    "Shout program ra2 bit 4",
+    "Shout program ra2 bit 5",
+    "Shout program ra2 bit 6",
+    "Shout program wa bit 0",
+    "Shout program wa bit 1",
+    "Shout program wa bit 2",
+    "Shout program wa bit 3",
+    "Shout program wa bit 4",
+    "Shout program wa bit 5",
+    "Shout program wa bit 6"
    ],
    "shout_Pfull": [
     "Spartan rom0 (stage 3)",
@@ -7529,6 +7533,10 @@
     "DL-A rom0 (stage 12)",
     "DL-B rom0 (stage 13)",
     "M Router rom3 (stage 13, inside DL-B)",
+    "register Twist ra1 selector at read/write",
+    "register Twist ra2 selector at read/write",
+    "register Twist wa selector at read/write",
+    "register Twist wa selector at value",
     "DL-C rom0 (stage 16)",
     "DL-C rom3 (stage 16)"
    ],
@@ -7545,8 +7553,29 @@
     "Prog.rom0(eta_8 || r_k) = V_8: DL-A rom0 (stage 12) (stage 17)",
     "Prog.rom0(eta_9 || r_k) = V_9: DL-B rom0 (stage 13) (stage 17)",
     "Prog.rom3(eta_10 || r_k) = V_10: M Router rom3 (stage 13, inside DL-B) (stage 17)",
-    "Prog.rom0(eta_11 || r_k) = V_11: DL-C rom0 (stage 16) (stage 17)",
-    "Prog.rom3(eta_12 || r_k) = V_12: DL-C rom3 (stage 16) (stage 17)"
+    "Prog.rom0(eta_15 || r_k) = V_15: DL-C rom0 (stage 16) (stage 17)",
+    "Prog.rom3(eta_16 || r_k) = V_16: DL-C rom3 (stage 16) (stage 17)",
+    "Shout program ra1 bit 0",
+    "Shout program ra1 bit 1",
+    "Shout program ra1 bit 2",
+    "Shout program ra1 bit 3",
+    "Shout program ra1 bit 4",
+    "Shout program ra1 bit 5",
+    "Shout program ra1 bit 6",
+    "Shout program ra2 bit 0",
+    "Shout program ra2 bit 1",
+    "Shout program ra2 bit 2",
+    "Shout program ra2 bit 3",
+    "Shout program ra2 bit 4",
+    "Shout program ra2 bit 5",
+    "Shout program ra2 bit 6",
+    "Shout program wa bit 0",
+    "Shout program wa bit 1",
+    "Shout program wa bit 2",
+    "Shout program wa bit 3",
+    "Shout program wa bit 4",
+    "Shout program wa bit 5",
+    "Shout program wa bit 6"
    ]
   },
   "point2": {
@@ -7746,28 +7775,7 @@
     "Spartan ra1 Z_b",
     "Spartan ra2 Z_b",
     "Spartan wa Z_b",
-    "Spartan static_cause Z_b",
-    "Trees B ra1 leaf bit 0",
-    "Trees B ra1 leaf bit 1",
-    "Trees B ra1 leaf bit 2",
-    "Trees B ra1 leaf bit 3",
-    "Trees B ra1 leaf bit 4",
-    "Trees B ra1 leaf bit 5",
-    "Trees B ra1 leaf bit 6",
-    "Trees B ra2 leaf bit 0",
-    "Trees B ra2 leaf bit 1",
-    "Trees B ra2 leaf bit 2",
-    "Trees B ra2 leaf bit 3",
-    "Trees B ra2 leaf bit 4",
-    "Trees B ra2 leaf bit 5",
-    "Trees B ra2 leaf bit 6",
-    "Trees B wa leaf bit 0",
-    "Trees B wa leaf bit 1",
-    "Trees B wa leaf bit 2",
-    "Trees B wa leaf bit 3",
-    "Trees B wa leaf bit 4",
-    "Trees B wa leaf bit 5",
-    "Trees B wa leaf bit 6"
+    "Spartan static_cause Z_b"
    ],
    "trusted_advice_slot": [
     "T(rho1_o || r_k[0..alpha_T)) (stage 10)",
@@ -7783,6 +7791,10 @@
     "store Router Q_st (stage 9)",
     "DL-A rom0 (stage 12)",
     "DL-B rom0 (stage 13)",
+    "register Twist ra1 selector at read/write",
+    "register Twist ra2 selector at read/write",
+    "register Twist wa selector at read/write",
+    "register Twist wa selector at value",
     "DL-C rom0 (stage 16)",
     "DL-C rom3 (stage 16)"
    ],
@@ -7798,8 +7810,29 @@
     "Prog.q_st(eta_7 || r_k) = V_7: store Router Q_st (stage 9) (stage 17)",
     "Prog.rom0(eta_8 || r_k) = V_8: DL-A rom0 (stage 12) (stage 17)",
     "Prog.rom0(eta_9 || r_k) = V_9: DL-B rom0 (stage 13) (stage 17)",
-    "Prog.rom0(eta_10 || r_k) = V_10: DL-C rom0 (stage 16) (stage 17)",
-    "Prog.rom3(eta_11 || r_k) = V_11: DL-C rom3 (stage 16) (stage 17)"
+    "Prog.rom0(eta_14 || r_k) = V_14: DL-C rom0 (stage 16) (stage 17)",
+    "Prog.rom3(eta_15 || r_k) = V_15: DL-C rom3 (stage 16) (stage 17)",
+    "Shout program ra1 bit 0",
+    "Shout program ra1 bit 1",
+    "Shout program ra1 bit 2",
+    "Shout program ra1 bit 3",
+    "Shout program ra1 bit 4",
+    "Shout program ra1 bit 5",
+    "Shout program ra1 bit 6",
+    "Shout program ra2 bit 0",
+    "Shout program ra2 bit 1",
+    "Shout program ra2 bit 2",
+    "Shout program ra2 bit 3",
+    "Shout program ra2 bit 4",
+    "Shout program ra2 bit 5",
+    "Shout program ra2 bit 6",
+    "Shout program wa bit 0",
+    "Shout program wa bit 1",
+    "Shout program wa bit 2",
+    "Shout program wa bit 3",
+    "Shout program wa bit 4",
+    "Shout program wa bit 5",
+    "Shout program wa bit 6"
    ],
    "shout_Pfull": [
     "Spartan rom0 (stage 3)",
@@ -7812,6 +7845,10 @@
     "DL-A rom0 (stage 12)",
     "DL-B rom0 (stage 13)",
     "M Router rom3 (stage 13, inside DL-B)",
+    "register Twist ra1 selector at read/write",
+    "register Twist ra2 selector at read/write",
+    "register Twist wa selector at read/write",
+    "register Twist wa selector at value",
     "DL-C rom0 (stage 16)",
     "DL-C rom3 (stage 16)"
    ],
@@ -7828,8 +7865,29 @@
     "Prog.rom0(eta_8 || r_k) = V_8: DL-A rom0 (stage 12) (stage 17)",
     "Prog.rom0(eta_9 || r_k) = V_9: DL-B rom0 (stage 13) (stage 17)",
     "Prog.rom3(eta_10 || r_k) = V_10: M Router rom3 (stage 13, inside DL-B) (stage 17)",
-    "Prog.rom0(eta_11 || r_k) = V_11: DL-C rom0 (stage 16) (stage 17)",
-    "Prog.rom3(eta_12 || r_k) = V_12: DL-C rom3 (stage 16) (stage 17)"
+    "Prog.rom0(eta_15 || r_k) = V_15: DL-C rom0 (stage 16) (stage 17)",
+    "Prog.rom3(eta_16 || r_k) = V_16: DL-C rom3 (stage 16) (stage 17)",
+    "Shout program ra1 bit 0",
+    "Shout program ra1 bit 1",
+    "Shout program ra1 bit 2",
+    "Shout program ra1 bit 3",
+    "Shout program ra1 bit 4",
+    "Shout program ra1 bit 5",
+    "Shout program ra1 bit 6",
+    "Shout program ra2 bit 0",
+    "Shout program ra2 bit 1",
+    "Shout program ra2 bit 2",
+    "Shout program ra2 bit 3",
+    "Shout program ra2 bit 4",
+    "Shout program ra2 bit 5",
+    "Shout program ra2 bit 6",
+    "Shout program wa bit 0",
+    "Shout program wa bit 1",
+    "Shout program wa bit 2",
+    "Shout program wa bit 3",
+    "Shout program wa bit 4",
+    "Shout program wa bit 5",
+    "Shout program wa bit 6"
    ]
   }
  },
@@ -10417,7 +10475,7 @@
  },
  "census": {
   "file": "ledger-jolt-census.json",
-  "sha256": "3aef32d4c89259caace5957b58067f6e844e363eadcef0e58437d173ad76f55e",
+  "sha256": "548101b755deb897a598d6b59cff87a5ec38b868630bd5aaba0e55aef5c82a1a",
   "cases": [
    {
     "shape": "point1",
@@ -10428,269 +10486,269 @@
     "lp": 0,
     "program_mode": "committed",
     "trusted_advice": true,
-    "sigma_L": 1564,
-    "site_count": 93,
-    "run_count": 570
-   },
-   {
-    "shape": "point1",
-    "n": 12,
-    "l": 8,
-    "l_g": 8,
-    "P": "1fff",
-    "lp": 0,
-    "program_mode": "committed",
-    "trusted_advice": true,
-    "sigma_L": 2321,
-    "site_count": 162,
-    "run_count": 841
-   },
-   {
-    "shape": "point1",
-    "n": 17,
-    "l": 0,
-    "l_g": 0,
-    "P": "0000",
-    "lp": 0,
-    "program_mode": "committed",
-    "trusted_advice": true,
-    "sigma_L": 2004,
-    "site_count": 93,
-    "run_count": 715
-   },
-   {
-    "shape": "point1",
-    "n": 17,
-    "l": 11,
-    "l_g": 11,
-    "P": "1fff",
-    "lp": 0,
-    "program_mode": "committed",
-    "trusted_advice": true,
-    "sigma_L": 3031,
-    "site_count": 169,
-    "run_count": 1074
-   },
-   {
-    "shape": "point1",
-    "n": 20,
-    "l": 0,
-    "l_g": 0,
-    "P": "0000",
-    "lp": 0,
-    "program_mode": "committed",
-    "trusted_advice": true,
-    "sigma_L": 2268,
-    "site_count": 93,
-    "run_count": 802
-   },
-   {
-    "shape": "point1",
-    "n": 20,
-    "l": 14,
-    "l_g": 14,
-    "P": "1fff",
-    "lp": 0,
-    "program_mode": "committed",
-    "trusted_advice": true,
-    "sigma_L": 3538,
-    "site_count": 169,
-    "run_count": 1239
-   },
-   {
-    "shape": "point1",
-    "n": 22,
-    "l": 0,
-    "l_g": 0,
-    "P": "0000",
-    "lp": 0,
-    "program_mode": "committed",
-    "trusted_advice": true,
-    "sigma_L": 2444,
-    "site_count": 93,
-    "run_count": 860
-   },
-   {
-    "shape": "point1",
-    "n": 22,
-    "l": 16,
-    "l_g": 16,
-    "P": "1fff",
-    "lp": 0,
-    "program_mode": "committed",
-    "trusted_advice": true,
-    "sigma_L": 3874,
-    "site_count": 169,
-    "run_count": 1348
-   },
-   {
-    "shape": "point1",
-    "n": 24,
-    "l": 0,
-    "l_g": 0,
-    "P": "0000",
-    "lp": 0,
-    "program_mode": "committed",
-    "trusted_advice": true,
-    "sigma_L": 2620,
-    "site_count": 93,
-    "run_count": 918
-   },
-   {
-    "shape": "point1",
-    "n": 24,
-    "l": 18,
-    "l_g": 18,
-    "P": "1fff",
-    "lp": 0,
-    "program_mode": "committed",
-    "trusted_advice": true,
-    "sigma_L": 4212,
-    "site_count": 169,
-    "run_count": 1458
-   },
-   {
-    "shape": "point2",
-    "n": 12,
-    "l": 0,
-    "l_g": 0,
-    "P": "0000",
-    "lp": 0,
-    "program_mode": "committed",
-    "trusted_advice": true,
-    "sigma_L": 1580,
-    "site_count": 93,
-    "run_count": 578
-   },
-   {
-    "shape": "point2",
-    "n": 12,
-    "l": 8,
-    "l_g": 8,
-    "P": "1fff",
-    "lp": 0,
-    "program_mode": "committed",
-    "trusted_advice": true,
-    "sigma_L": 2327,
-    "site_count": 162,
-    "run_count": 844
-   },
-   {
-    "shape": "point2",
-    "n": 17,
-    "l": 0,
-    "l_g": 0,
-    "P": "0000",
-    "lp": 0,
-    "program_mode": "committed",
-    "trusted_advice": true,
-    "sigma_L": 2020,
-    "site_count": 93,
-    "run_count": 723
-   },
-   {
-    "shape": "point2",
-    "n": 17,
-    "l": 11,
-    "l_g": 11,
-    "P": "1fff",
-    "lp": 0,
-    "program_mode": "committed",
-    "trusted_advice": true,
-    "sigma_L": 3045,
-    "site_count": 169,
-    "run_count": 1081
-   },
-   {
-    "shape": "point2",
-    "n": 20,
-    "l": 0,
-    "l_g": 0,
-    "P": "0000",
-    "lp": 0,
-    "program_mode": "committed",
-    "trusted_advice": true,
-    "sigma_L": 2284,
-    "site_count": 93,
-    "run_count": 810
-   },
-   {
-    "shape": "point2",
-    "n": 20,
-    "l": 14,
-    "l_g": 14,
-    "P": "1fff",
-    "lp": 0,
-    "program_mode": "committed",
-    "trusted_advice": true,
-    "sigma_L": 3552,
-    "site_count": 169,
-    "run_count": 1246
-   },
-   {
-    "shape": "point2",
-    "n": 22,
-    "l": 0,
-    "l_g": 0,
-    "P": "0000",
-    "lp": 0,
-    "program_mode": "committed",
-    "trusted_advice": true,
-    "sigma_L": 2460,
-    "site_count": 93,
-    "run_count": 868
-   },
-   {
-    "shape": "point2",
-    "n": 22,
-    "l": 16,
-    "l_g": 16,
-    "P": "1fff",
-    "lp": 0,
-    "program_mode": "committed",
-    "trusted_advice": true,
-    "sigma_L": 3890,
-    "site_count": 169,
-    "run_count": 1356
-   },
-   {
-    "shape": "point2",
-    "n": 24,
-    "l": 0,
-    "l_g": 0,
-    "P": "0000",
-    "lp": 0,
-    "program_mode": "committed",
-    "trusted_advice": true,
-    "sigma_L": 2636,
-    "site_count": 93,
-    "run_count": 926
-   },
-   {
-    "shape": "point2",
-    "n": 24,
-    "l": 18,
-    "l_g": 18,
-    "P": "1fff",
-    "lp": 0,
-    "program_mode": "committed",
-    "trusted_advice": true,
-    "sigma_L": 4228,
-    "site_count": 169,
-    "run_count": 1466
-   },
-   {
-    "shape": "point1",
-    "n": 20,
-    "l": 0,
-    "l_g": 0,
-    "P": "0000",
-    "lp": 0,
-    "program_mode": "committed",
-    "trusted_advice": false,
-    "sigma_L": 2223,
+    "sigma_L": 1620,
     "site_count": 91,
-    "run_count": 779
+    "run_count": 584
+   },
+   {
+    "shape": "point1",
+    "n": 12,
+    "l": 8,
+    "l_g": 8,
+    "P": "1fff",
+    "lp": 0,
+    "program_mode": "committed",
+    "trusted_advice": true,
+    "sigma_L": 2377,
+    "site_count": 160,
+    "run_count": 855
+   },
+   {
+    "shape": "point1",
+    "n": 17,
+    "l": 0,
+    "l_g": 0,
+    "P": "0000",
+    "lp": 0,
+    "program_mode": "committed",
+    "trusted_advice": true,
+    "sigma_L": 2005,
+    "site_count": 91,
+    "run_count": 709
+   },
+   {
+    "shape": "point1",
+    "n": 17,
+    "l": 11,
+    "l_g": 11,
+    "P": "1fff",
+    "lp": 0,
+    "program_mode": "committed",
+    "trusted_advice": true,
+    "sigma_L": 3032,
+    "site_count": 167,
+    "run_count": 1068
+   },
+   {
+    "shape": "point1",
+    "n": 20,
+    "l": 0,
+    "l_g": 0,
+    "P": "0000",
+    "lp": 0,
+    "program_mode": "committed",
+    "trusted_advice": true,
+    "sigma_L": 2236,
+    "site_count": 91,
+    "run_count": 784
+   },
+   {
+    "shape": "point1",
+    "n": 20,
+    "l": 14,
+    "l_g": 14,
+    "P": "1fff",
+    "lp": 0,
+    "program_mode": "committed",
+    "trusted_advice": true,
+    "sigma_L": 3506,
+    "site_count": 167,
+    "run_count": 1221
+   },
+   {
+    "shape": "point1",
+    "n": 22,
+    "l": 0,
+    "l_g": 0,
+    "P": "0000",
+    "lp": 0,
+    "program_mode": "committed",
+    "trusted_advice": true,
+    "sigma_L": 2390,
+    "site_count": 91,
+    "run_count": 834
+   },
+   {
+    "shape": "point1",
+    "n": 22,
+    "l": 16,
+    "l_g": 16,
+    "P": "1fff",
+    "lp": 0,
+    "program_mode": "committed",
+    "trusted_advice": true,
+    "sigma_L": 3820,
+    "site_count": 167,
+    "run_count": 1322
+   },
+   {
+    "shape": "point1",
+    "n": 24,
+    "l": 0,
+    "l_g": 0,
+    "P": "0000",
+    "lp": 0,
+    "program_mode": "committed",
+    "trusted_advice": true,
+    "sigma_L": 2544,
+    "site_count": 91,
+    "run_count": 884
+   },
+   {
+    "shape": "point1",
+    "n": 24,
+    "l": 18,
+    "l_g": 18,
+    "P": "1fff",
+    "lp": 0,
+    "program_mode": "committed",
+    "trusted_advice": true,
+    "sigma_L": 4136,
+    "site_count": 167,
+    "run_count": 1424
+   },
+   {
+    "shape": "point2",
+    "n": 12,
+    "l": 0,
+    "l_g": 0,
+    "P": "0000",
+    "lp": 0,
+    "program_mode": "committed",
+    "trusted_advice": true,
+    "sigma_L": 1636,
+    "site_count": 91,
+    "run_count": 592
+   },
+   {
+    "shape": "point2",
+    "n": 12,
+    "l": 8,
+    "l_g": 8,
+    "P": "1fff",
+    "lp": 0,
+    "program_mode": "committed",
+    "trusted_advice": true,
+    "sigma_L": 2383,
+    "site_count": 160,
+    "run_count": 858
+   },
+   {
+    "shape": "point2",
+    "n": 17,
+    "l": 0,
+    "l_g": 0,
+    "P": "0000",
+    "lp": 0,
+    "program_mode": "committed",
+    "trusted_advice": true,
+    "sigma_L": 2021,
+    "site_count": 91,
+    "run_count": 717
+   },
+   {
+    "shape": "point2",
+    "n": 17,
+    "l": 11,
+    "l_g": 11,
+    "P": "1fff",
+    "lp": 0,
+    "program_mode": "committed",
+    "trusted_advice": true,
+    "sigma_L": 3046,
+    "site_count": 167,
+    "run_count": 1075
+   },
+   {
+    "shape": "point2",
+    "n": 20,
+    "l": 0,
+    "l_g": 0,
+    "P": "0000",
+    "lp": 0,
+    "program_mode": "committed",
+    "trusted_advice": true,
+    "sigma_L": 2252,
+    "site_count": 91,
+    "run_count": 792
+   },
+   {
+    "shape": "point2",
+    "n": 20,
+    "l": 14,
+    "l_g": 14,
+    "P": "1fff",
+    "lp": 0,
+    "program_mode": "committed",
+    "trusted_advice": true,
+    "sigma_L": 3520,
+    "site_count": 167,
+    "run_count": 1228
+   },
+   {
+    "shape": "point2",
+    "n": 22,
+    "l": 0,
+    "l_g": 0,
+    "P": "0000",
+    "lp": 0,
+    "program_mode": "committed",
+    "trusted_advice": true,
+    "sigma_L": 2406,
+    "site_count": 91,
+    "run_count": 842
+   },
+   {
+    "shape": "point2",
+    "n": 22,
+    "l": 16,
+    "l_g": 16,
+    "P": "1fff",
+    "lp": 0,
+    "program_mode": "committed",
+    "trusted_advice": true,
+    "sigma_L": 3836,
+    "site_count": 167,
+    "run_count": 1330
+   },
+   {
+    "shape": "point2",
+    "n": 24,
+    "l": 0,
+    "l_g": 0,
+    "P": "0000",
+    "lp": 0,
+    "program_mode": "committed",
+    "trusted_advice": true,
+    "sigma_L": 2560,
+    "site_count": 91,
+    "run_count": 892
+   },
+   {
+    "shape": "point2",
+    "n": 24,
+    "l": 18,
+    "l_g": 18,
+    "P": "1fff",
+    "lp": 0,
+    "program_mode": "committed",
+    "trusted_advice": true,
+    "sigma_L": 4152,
+    "site_count": 167,
+    "run_count": 1432
+   },
+   {
+    "shape": "point1",
+    "n": 20,
+    "l": 0,
+    "l_g": 0,
+    "P": "0000",
+    "lp": 0,
+    "program_mode": "committed",
+    "trusted_advice": false,
+    "sigma_L": 2191,
+    "site_count": 89,
+    "run_count": 761
    },
    {
     "shape": "point1",
@@ -10701,9 +10759,9 @@
     "lp": 0,
     "program_mode": "committed",
     "trusted_advice": false,
-    "sigma_L": 3493,
-    "site_count": 167,
-    "run_count": 1216
+    "sigma_L": 3461,
+    "site_count": 165,
+    "run_count": 1198
    },
    {
     "shape": "small",
@@ -10714,9 +10772,9 @@
     "lp": 0,
     "program_mode": "full",
     "trusted_advice": false,
-    "sigma_L": 1390,
-    "site_count": 86,
-    "run_count": 490
+    "sigma_L": 1242,
+    "site_count": 75,
+    "run_count": 434
    },
    {
     "shape": "small",
@@ -10727,9 +10785,9 @@
     "lp": 0,
     "program_mode": "full",
     "trusted_advice": false,
-    "sigma_L": 2135,
-    "site_count": 155,
-    "run_count": 755
+    "sigma_L": 1987,
+    "site_count": 144,
+    "run_count": 699
    },
    {
     "shape": "small",
@@ -10740,9 +10798,9 @@
     "lp": 0,
     "program_mode": "full",
     "trusted_advice": false,
-    "sigma_L": 1815,
-    "site_count": 86,
-    "run_count": 630
+    "sigma_L": 1612,
+    "site_count": 75,
+    "run_count": 554
    },
    {
     "shape": "small",
@@ -10753,9 +10811,9 @@
     "lp": 0,
     "program_mode": "full",
     "trusted_advice": false,
-    "sigma_L": 2840,
-    "site_count": 162,
-    "run_count": 988
+    "sigma_L": 2637,
+    "site_count": 151,
+    "run_count": 912
    },
    {
     "shape": "small",
@@ -10766,9 +10824,9 @@
     "lp": 0,
     "program_mode": "full",
     "trusted_advice": false,
-    "sigma_L": 2070,
-    "site_count": 86,
-    "run_count": 714
+    "sigma_L": 1834,
+    "site_count": 75,
+    "run_count": 626
    },
    {
     "shape": "small",
@@ -10779,9 +10837,9 @@
     "lp": 0,
     "program_mode": "full",
     "trusted_advice": false,
-    "sigma_L": 3338,
-    "site_count": 162,
-    "run_count": 1150
+    "sigma_L": 3102,
+    "site_count": 151,
+    "run_count": 1062
    },
    {
     "shape": "point1",
@@ -10792,9 +10850,9 @@
     "lp": 9,
     "program_mode": "committed",
     "trusted_advice": true,
-    "sigma_L": 4141,
-    "site_count": 217,
-    "run_count": 1455
+    "sigma_L": 4109,
+    "site_count": 215,
+    "run_count": 1437
    },
    {
     "shape": "point1",
@@ -10805,9 +10863,9 @@
     "lp": 9,
     "program_mode": "committed",
     "trusted_advice": true,
-    "sigma_L": 4137,
-    "site_count": 216,
-    "run_count": 1454
+    "sigma_L": 4105,
+    "site_count": 214,
+    "run_count": 1436
    },
    {
     "shape": "point1",
@@ -10818,9 +10876,9 @@
     "lp": 9,
     "program_mode": "committed",
     "trusted_advice": true,
-    "sigma_L": 4141,
-    "site_count": 217,
-    "run_count": 1455
+    "sigma_L": 4109,
+    "site_count": 215,
+    "run_count": 1437
    },
    {
     "shape": "point1",
@@ -10831,9 +10889,9 @@
     "lp": 0,
     "program_mode": "committed",
     "trusted_advice": true,
-    "sigma_L": 2004,
-    "site_count": 93,
-    "run_count": 715
+    "sigma_L": 2005,
+    "site_count": 91,
+    "run_count": 709
    },
    {
     "shape": "point1",
@@ -10844,9 +10902,9 @@
     "lp": 0,
     "program_mode": "committed",
     "trusted_advice": true,
-    "sigma_L": 2268,
-    "site_count": 93,
-    "run_count": 802
+    "sigma_L": 2236,
+    "site_count": 91,
+    "run_count": 784
    },
    {
     "shape": "small",
@@ -10857,9 +10915,9 @@
     "lp": 0,
     "program_mode": "full",
     "trusted_advice": false,
-    "sigma_L": 3083,
-    "site_count": 162,
-    "run_count": 1066
+    "sigma_L": 2880,
+    "site_count": 151,
+    "run_count": 990
    },
    {
     "shape": "small",
@@ -10870,9 +10928,9 @@
     "lp": 0,
     "program_mode": "full",
     "trusted_advice": false,
-    "sigma_L": 3085,
-    "site_count": 162,
-    "run_count": 1067
+    "sigma_L": 2882,
+    "site_count": 151,
+    "run_count": 991
    }
   ]
  },
@@ -10889,7 +10947,7 @@
      "program": 22,
      "trusted_advice": 18
     },
-    "combined_interactive_log2": -114.10434803394722
+    "combined_interactive_log2": -114.1115601908389
    }
   },
   "whir-r2": {
@@ -10904,7 +10962,7 @@
      "program": 22,
      "trusted_advice": 15
     },
-    "combined_interactive_log2": -110.10144951283982
+    "combined_interactive_log2": -110.1018983151724
    }
   },
   "whir-r4": {
@@ -10919,7 +10977,7 @@
      "program": 22,
      "trusted_advice": 15
     },
-    "combined_interactive_log2": -111.18941215212448
+    "combined_interactive_log2": -111.19036635464224
    }
   },
   "whir-R": {
@@ -10934,7 +10992,7 @@
      "program": 22,
      "trusted_advice": 15
     },
-    "combined_interactive_log2": -110.57162873708359
+    "combined_interactive_log2": -110.57225049193922
    }
   },
   "flock-slim": {
@@ -10949,7 +11007,7 @@
      "program": 22,
      "trusted_advice": 15
     },
-    "combined_interactive_log2": -110.05174795663154
+    "combined_interactive_log2": -110.0521815585134
    }
   },
   "flock-fast": {
@@ -10964,7 +11022,7 @@
      "program": 22,
      "trusted_advice": 15
     },
-    "combined_interactive_log2": -109.65178399504079
+    "combined_interactive_log2": -109.65211260006997
    }
   },
   "flock-ud": {
@@ -10979,7 +11037,7 @@
      "program": 22,
      "trusted_advice": 15
     },
-    "combined_interactive_log2": -109.50331248387162
+    "combined_interactive_log2": -109.50360894993749
    }
   }
  }

@@ -132,7 +132,7 @@ sign-extended t0 and rs2 produce the right low word for ADD, XOR, AND, OR, and t
   x2 = 8192, x10 = 4096 are the RV64IMAC protocol's).
 - **Circuit.** REG_BITS = 7: rom.ra1, rom.ra2, rom.wd and the virtual-defined ra1, ra2, wa have 7 bits (the RV64IMAC
   protocol's definitions with one more bit; the halted read of x10 is unchanged and unused in Jolt, where no cycle is halted).
-  Register Twist: K = 128, 7 address rounds; Trees B: 7 leaves, D = 8 (as in the historical RV64IMAC protocol). The W vector has 3
+  Register Twist: K = 128, 7 address rounds; the register selectors go directly to bytecode Shout (J9.4). The W vector has 3
   more bits than the base protocol's (J9 lays it out). No committed bit.
 - **Premise P5J** (J3.1, per row class; J9's table builder, fail-closed): a row compiled from a plain instruction has
   ra1, ra2, wd < 32; the rows of an instance of a J8 template, its entry at the guest slot and the one-row templates
