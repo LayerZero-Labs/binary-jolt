@@ -269,7 +269,9 @@ fn slice_bits(v: &[u64; 4], lo: u32, width: u32) -> u128 {
 }
 
 /// The column group `g` of a row at w_pc, column f at bit f (J9.1, J9.3): rom0 = W bits 0..128; rom1 = W bits
-/// 128..W − 16 (2·w_pc − 2 columns) zero-padded to 64; rom3 = `mop`; q_kind (8), q_ld (8), q_st (4).
+/// 128..W − 16 (2·w_pc − 2 columns) zero-padded to 64; rom3 = `mop`; q_kind (8), q_ld (8), q_st (4); the effective
+/// write address (8: `wd` on a row that writes, else 0); and the one-hot register selector views of `ra1`, `ra2` and
+/// that address (128 each, J9.4).
 pub fn group_bits(row: &RowJ, g: crate::zkvm::prover::types::ProgGroup, w_pc: u32) -> u128 {
     use crate::zkvm::prover::types::ProgGroup::*;
     match g {
@@ -286,7 +288,8 @@ pub fn group_bits(row: &RowJ, g: crate::zkvm::prover::types::ProgGroup, w_pc: u3
     }
 }
 
-/// The column count of group `g` (J9.3: 128, 64, 16, 8, 8, 4; the ledger's TABLE_GROUPS).
+/// The column count of group `g` (J9.3: 128, 64, 16, 8, 8, 4, 8, the ledger's TABLE_GROUPS; J9.4's selector views
+/// 128).
 pub const fn group_columns(g: crate::zkvm::prover::types::ProgGroup) -> u32 {
     use crate::zkvm::prover::types::ProgGroup::*;
     match g {
@@ -342,7 +345,7 @@ mod tests {
 
     /// Every column group with its bit-at-a-time construction: the one list the test checks, which a new group
     /// extends with one entry.
-    const GROUPS: [(ProgGroup, GroupByBit); 6] = [
+    const GROUPS: [(ProgGroup, GroupByBit); 10] = [
         (ProgGroup::Rom0, |r, w_pc| {
             slice_by_bit(&w_bits_by_bit(r, w_pc), 0, ROM0_BITS)
         }),
@@ -357,7 +360,55 @@ mod tests {
         (ProgGroup::QKind, |r, _| r.q_kind as u128),
         (ProgGroup::QLd, |r, _| r.q_ld as u128),
         (ProgGroup::QSt, |r, _| r.q_st as u128),
+        (ProgGroup::WriteAddress, write_address_by_bit),
+        (ProgGroup::Read1Selector, |r, w_pc| {
+            one_hot_by_bit(field_by_bit(r, WFieldJ::Ra1, w_pc))
+        }),
+        (ProgGroup::Read2Selector, |r, w_pc| {
+            one_hot_by_bit(field_by_bit(r, WFieldJ::Ra2, w_pc))
+        }),
+        (ProgGroup::WriteSelector, |r, w_pc| {
+            one_hot_by_bit(write_address_by_bit(r, w_pc))
+        }),
     ];
+
+    /// The register groups: the effective write address and the three selector views (J9.3, J9.4), built from a
+    /// row's register cells rather than cut from W. They are compared on rows whose fields fit, the only rows a table
+    /// holds: a row past its widths is refused ([`RowJ::fits`]), and P5J bounds every cell by 127.
+    fn register_group(g: ProgGroup) -> bool {
+        matches!(
+            g,
+            ProgGroup::WriteAddress
+                | ProgGroup::Read1Selector
+                | ProgGroup::Read2Selector
+                | ProgGroup::WriteSelector
+        )
+    }
+
+    /// Field `f` of a row as W holds it, read a bit at a time from the bit-at-a-time W vector.
+    fn field_by_bit(r: &RowJ, f: WFieldJ, w_pc: u32) -> u128 {
+        let &(_, _, w) = W_FIELDS_J.iter().find(|e| e.0 == f).unwrap();
+        let (at, w) = (w_offset(f, w_pc), field_width(w, w_pc));
+        slice_by_bit(&w_bits_by_bit(r, w_pc), at, w)
+    }
+
+    /// The effective write address a bit at a time: W's `wd` when the parity of W's `mode` and `mop` bits (the
+    /// write enable) is one, else register zero.
+    fn write_address_by_bit(r: &RowJ, w_pc: u32) -> u128 {
+        let mode = field_by_bit(r, WFieldJ::Mode, w_pc);
+        let mop = field_by_bit(r, WFieldJ::Mop, w_pc);
+        let enabled = (0..128).fold(0, |p, k| p ^ ((mode >> k) & 1) ^ ((mop >> k) & 1));
+        if enabled == 1 {
+            field_by_bit(r, WFieldJ::Wd, w_pc)
+        } else {
+            0
+        }
+    }
+
+    /// The one-hot view of a register cell, a column at a time: column c is one iff c is the cell.
+    fn one_hot_by_bit(cell: u128) -> u128 {
+        (0..128).filter(|&c| c == cell).fold(0, |v, c| v | 1 << c)
+    }
 
     /// The [`kflag`] bit of a single-bit W field.
     fn flag(f: WFieldJ) -> Option<u32> {
@@ -437,7 +488,7 @@ mod tests {
     /// (w_f in [W_F_MIN, W_F_MAX], which the verifier checks on the key and the table header): every single W bit set
     /// alone (every field at every offset and word boundary), every field at its largest value, rows of random values
     /// that fit, and the selectors. Without debug assertions, also rows whose fields exceed their widths: both builds
-    /// leave the excess out.
+    /// leave the excess out. The register groups are compared on every row that fits ([`register_group`]).
     #[test]
     fn word_level_bits_are_the_bit_at_a_time_bits() {
         let mut s = 0x2545_f491_4f6c_dd1du64;
@@ -454,6 +505,9 @@ mod tests {
                 "W vector, w_pc {w_pc}, {what}: {r:?}"
             );
             for (g, by_bit) in GROUPS {
+                if register_group(g) && !r.fits(w_pc) {
+                    continue;
+                }
                 assert_eq!(
                     group_bits(r, g, w_pc),
                     by_bit(r, w_pc),
