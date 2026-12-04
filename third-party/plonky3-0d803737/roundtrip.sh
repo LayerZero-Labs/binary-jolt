@@ -27,8 +27,11 @@ U=$(cd "${1:?usage: bash roundtrip.sh PLONKY3_CLONE}" && pwd)
 T=$(mktemp -d)
 W=$T/upstream
 R=$T/rebuilt
+# git on the clone and its worktrees, with no line-ending conversion whatever the clone's or the user's configuration:
+# the worktrees hold upstream's bytes, as vendor.py copies them.
+ugit() { git -c core.autocrlf=false -c core.eol=lf -c core.attributesFile=/dev/null "$@"; }
 cleanup() {
-  for w in "$W" "$R"; do git -C "$U" worktree remove --force "$w" 2> /dev/null || true; done
+  for w in "$W" "$R"; do ugit -C "$U" worktree remove --force "$w" 2> /dev/null || true; done
   rm -rf "$T"
 }
 # Bash 3.2 runs no EXIT trap when a signal ends the script, so INT and TERM clean up themselves.
@@ -38,7 +41,7 @@ trap 'cleanup; trap - EXIT; exit 143' TERM
 fail() { echo "roundtrip: $*" >&2; exit 1; }
 # gdiff DIR ARGS...: `git diff` in DIR in the patch format, independent of the user's git configuration.
 gdiff() {
-  git -C "$1" -c core.quotepath=false -c diff.suppressBlankEmpty=false diff --no-color --no-ext-diff --no-textconv \
+  ugit -C "$1" -c core.quotepath=false -c diff.suppressBlankEmpty=false diff --no-color --no-ext-diff --no-textconv \
     --no-renames --no-relative --diff-algorithm=myers --indent-heuristic --unified=3 --inter-hunk-context=0 \
     --src-prefix=a/ --dst-prefix=b/ -O/dev/null "${@:2}"
 }
@@ -46,8 +49,8 @@ gdiff() {
 canon() { sed -E -e '/^index [0-9a-f]+\.\.[0-9a-f]+( [0-7]+)?$/d' -e 's/^(@@ -[0-9]+(,[0-9]+)? \+[0-9]+(,[0-9]+)? @@).*/\1/'; }
 
 # 1. local.diff
-git -C "$U" worktree add -q --detach "$W" $REV
-git -C "$W" apply --index "$V/local.diff"
+ugit -C "$U" worktree add -q --detach "$W" $REV
+ugit -C "$W" apply --index "$V/local.diff"
 gdiff "$W" --cached | canon > "$T/local.diff"
 canon < "$V/local.diff" | diff -u - "$T/local.diff" || fail "local.diff does not come back from upstream ($REV)"
 
@@ -91,7 +94,7 @@ for c in "${crates[@]}"; do
 done
 # New files (ignored names too) are marked intent-to-add so the diff shows them; a deleted file stays an unstaged
 # removal, which the diff keeps.
-git -C "$W" add --intent-to-add --force --ignore-removal .
+ugit -C "$W" add --intent-to-add --force --ignore-removal .
 binary=$(gdiff "$W" --numstat | awk -F'\t' '$1 == "-" {print $3}')
 [ -z "$binary" ] || fail "binary files, which the patches cannot carry: $binary"
 gdiff "$W" | canon > "$T/local-prover.diff"
@@ -103,9 +106,9 @@ else
 fi
 
 # 3. Upstream with the two diffs, through vendor.py, gives the crates back; the notice lines mark the changed sources.
-git -C "$U" worktree add -q --detach "$R" $REV
-git -C "$R" apply --index "$V/local.diff"
-git -C "$R" apply --index "$V/local-prover.diff"
+ugit -C "$U" worktree add -q --detach "$R" $REV
+ugit -C "$R" apply --index "$V/local.diff"
+ugit -C "$R" apply --index "$V/local-prover.diff"
 gdiff "$R" --cached --name-status | awk -F'\t' '$1 == "M" && $2 ~ /\.rs$/ {print $2}' | sort > "$T/changed-M"
 gdiff "$R" --cached --name-status | awk -F'\t' '$1 == "A" && $2 ~ /\.rs$/ {print $2}' | sort > "$T/changed-A"
 diff -u "$T/changed-M" "$T/notice-M" || fail "the 'Modified' notice lines are not on exactly the changed upstream files"
