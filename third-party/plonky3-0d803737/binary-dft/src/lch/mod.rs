@@ -73,7 +73,7 @@ impl<F: ButterflyField> AdditiveNtt<F> for LchNtt<F> {
         );
 
         // The transform reads the message where it lies, so it is never copied into the codeword.
-        let mut values = zeroed(padded_len(mat.values.len(), log_inv_rate), F::ZERO);
+        let mut values = codeword::<F>(padded_len(mat.values.len(), log_inv_rate));
         F::lch_transform_cosets_from(&mut values, mat.values, width, log_message, None);
         RowMajorMatrix::new(values, width)
     }
@@ -92,9 +92,33 @@ impl<F: ButterflyField> AdditiveNtt<F> for LchNtt<F> {
         );
 
         // Each finished tile goes to the sink while it is still in cache.
-        let mut values = zeroed(padded_len(mat.values.len(), log_inv_rate), F::ZERO);
+        let mut values = codeword::<F>(padded_len(mat.values.len(), log_inv_rate));
         F::lch_transform_cosets_from(&mut values, mat.values, width, log_message, Some(sink));
         RowMajorMatrix::new(values, width)
+    }
+}
+
+// BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): a borrowed encode writes every element of its codeword
+// before it reads one, so a large codeword takes its zeros from the allocator's fresh pages instead of a second,
+// parallel zeroing pass. The same codeword; no transcript, proof or verifier change.
+/// Bytes from which a codeword takes its zeros from the allocator: twice glibc's largest dynamic mmap threshold
+/// (32 MiB on 64-bit), so the allocation is a fresh mapping that `calloc` does not clear.
+const ALLOCATOR_ZEROED_BYTES: usize = 64 << 20;
+
+/// A codeword of `len` zeros for a borrowed encode, which writes every element before it reads one.
+///
+/// Zeros either way: a zeroed allocation holds zeros whatever the allocator recycles, and below the threshold a
+/// parallel pass writes them, where a serial `memset` in `calloc` could cost more than the pass.
+fn codeword<F: ButterflyField>(len: usize) -> Vec<F> {
+    codeword_past::<F>(len, ALLOCATOR_ZEROED_BYTES)
+}
+
+/// As [`codeword`], from the allocator at `threshold` bytes and past it.
+fn codeword_past<F: ButterflyField>(len: usize, threshold: usize) -> Vec<F> {
+    if F::ZERO_VEC_ALLOCATES_ZEROED && len.saturating_mul(size_of::<F>()) >= threshold {
+        F::zero_vec(len)
+    } else {
+        zeroed(len, F::ZERO)
     }
 }
 
@@ -225,7 +249,7 @@ mod tests {
     use super::schedule::{
         CACHED_MATRIX_BYTES, MIN_FUSED_STAGES, Schedule, run, run_cosets, stage_pass, staged_runs,
     };
-    use super::{ButterflyField, LchNtt, Twiddles};
+    use super::{ButterflyField, LchNtt, Twiddles, codeword_past};
     use crate::butterfly::{ghash_transform, ghash_transform_cosets};
     use crate::cache::CacheBudget;
     use crate::domain::{domain_point, subspace_polynomial};
@@ -485,6 +509,117 @@ mod tests {
                 ntt.ntt_batch_padded(padded, log_inv_rate),
                 "log_n={log_n} width={width} rate={log_inv_rate}"
             );
+        }
+    }
+
+    // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): the tests of `codeword`.
+    #[test]
+    fn codewords_hold_zeros_on_both_sides_of_the_allocator_threshold() {
+        // Invariant: a codeword is zeros of its length, from the parallel pass or from the allocator.
+        //
+        // Fixture state: thresholds that put every length on the allocator (0) or on the pass (MAX), and one
+        // between the lengths. The allocation before each holds nonzero data, so one the allocator recycles
+        // must come back cleared.
+        for threshold in [0, 8 << 10, usize::MAX] {
+            for len in [0, 1, 1000, 1 << 10, 1 << 12] {
+                drop(vec![sample::<Poly64>(SHIFTS[1]); len]);
+                let values = codeword_past::<Poly64>(len, threshold);
+                assert_eq!(values.len(), len, "len={len} threshold={threshold}");
+                assert!(
+                    values.iter().all(|&x| x == Poly64::ZERO),
+                    "len={len} threshold={threshold}"
+                );
+
+                // A level that does not opt in stays on the pass.
+                let values = codeword_past::<BinaryField32>(len, threshold);
+                assert_eq!(values.len(), len, "len={len} threshold={threshold}");
+                assert!(
+                    values.iter().all(|&x| x == BinaryField32::ZERO),
+                    "len={len} threshold={threshold}"
+                );
+            }
+        }
+    }
+
+    /// A borrowed encode into a codeword buffer that starts full of poison, through a named schedule.
+    fn check_a_poisoned_codeword_is_overwritten(
+        log_message: usize,
+        width: usize,
+        log_inv_rate: usize,
+        schedule: &Schedule,
+    ) {
+        let message = matrix::<Poly64>(log_message, width, 67);
+        let mut padded = message.values.clone();
+        padded.resize(padded.len() << log_inv_rate, Poly64::ZERO);
+        let expected = twiddle_walk_ntt::<Poly64>(RowMajorMatrix::new(padded, width), Poly64::ZERO);
+
+        let mut values = matrix::<Poly64>(log_message + log_inv_rate, width, 211).values;
+        let twiddles: Vec<_> = (0..1usize << log_inv_rate)
+            .map(|c| Twiddles::new(log_message, domain_point::<Poly64>(c << log_message)))
+            .collect();
+        run_cosets(
+            &mut values,
+            Some(&message.values),
+            width,
+            log_message,
+            &twiddles,
+            schedule,
+            None,
+        );
+        assert_eq!(
+            values, expected.values,
+            "log_message={log_message} width={width} rate={log_inv_rate} {schedule:?}"
+        );
+    }
+
+    #[test]
+    fn a_borrowed_encode_writes_every_codeword_element_before_reading_it() {
+        // Invariant: a codeword buffer full of nonzero poison still ends as the zero-padded message's codeword.
+        // So no element is read before the encode writes it, and `codeword` needs no zeroing pass of its own.
+        //
+        // Fixture state: through the encode's own dispatch (one coset in a tile, and cosets past a tile on the
+        // machine's schedule), then through the named shapes of `cosets_sharing_their_first_pass_match_the_full_walk`.
+        for (log_n, width, log_inv_rate) in [(4, 3, 2), (11, 16, 1), (12, 64, 1), (9, 48, 4)] {
+            let message = matrix::<Poly64>(log_n, width, 7);
+            let mut padded = message.clone();
+            padded
+                .values
+                .resize(message.values.len() << log_inv_rate, Poly64::ZERO);
+            let mut values = matrix::<Poly64>(log_n + log_inv_rate, width, 101).values;
+            Poly64::lch_transform_cosets_from(&mut values, &message.values, width, log_n, None);
+            assert_eq!(
+                values,
+                LchNtt::<Poly64>::default()
+                    .ntt_batch_padded(padded, log_inv_rate)
+                    .values,
+                "log_n={log_n} width={width} rate={log_inv_rate}"
+            );
+        }
+
+        let shape = |tile: usize, staged: usize, slab: usize| Schedule {
+            log_tile_rows: tile,
+            log_staged_rows: staged,
+            log_slab_rows: slab,
+        };
+        for schedule in &[
+            shape(3, 2, 0),
+            shape(8, 2, 0),
+            shape(0, 3, 0),
+            shape(2, 0, 0),
+            shape(4, 3, 2),
+        ] {
+            for width in [1usize, 3, 16] {
+                for log_message in 0..=7 {
+                    for log_inv_rate in 0..=3 {
+                        check_a_poisoned_codeword_is_overwritten(
+                            log_message,
+                            width,
+                            log_inv_rate,
+                            schedule,
+                        );
+                    }
+                }
+            }
         }
     }
 

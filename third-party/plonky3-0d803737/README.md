@@ -40,6 +40,10 @@
     threads; where some does, it costs time only. The hardware thread count is the process's, whichever thread reads
     it, and needs the crate's own `parallel` feature: `p3-binary-pcs`'s `parallel` does not forward it, so `magnetar`
     enables it directly (perf, 2026-12-04).
+  - `p3-binary-dft`: a borrowed encode (`LchNtt::ntt_batch_borrowed{,_with}`) writes every element of its codeword
+    before it reads one, so a `Poly64` codeword of 64 MiB and more takes its zeros from the allocator's fresh pages
+    (`zero_vec`, a zeroed allocation) instead of a second, parallel zeroing pass; the same codeword bit for bit
+    (perf, 2026-12-04).
 - **Regenerate:** clone Plonky3 at the commit, `git apply local.diff local-prover.diff`, then
   `python3 -I vendor.py <checkout> third-party/plonky3-0d803737` (the notice lines on the changed source files,
   listed in `MODIFICATIONS.md`, are added by hand).
