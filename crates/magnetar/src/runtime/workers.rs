@@ -54,8 +54,8 @@
 //! M on the per-core pool.
 //!
 //! Trees M is memory-bound like Trees A and B, but its concurrent lane stays on the lanes' pool rather than the
-//! per-core one. It runs beside the register Twist and DL-C (prover's pool) and beside Trees B and Shout (per-core
-//! pool): on the per-core pool it would split those workers with Trees B and Shout, and beside the register Twist it
+//! per-core one. It runs beside the register Twist and DL-C (prover's pool) and beside Shout (per-core
+//! pool): on the per-core pool it would split those workers with Shout, and beside the register Twist it
 //! would put [`core_threads`] runnable workers next to the logical CPUs' instead of k. On a pool of its own neither
 //! chain runs the other's jobs, and k (24 on 96 CPUs) was tuned beside a main chain on every logical CPU, a busier
 //! neighbour than either pool is now. Inline, Trees M runs right after DL-B on the per-core pool, as Trees A and B do.

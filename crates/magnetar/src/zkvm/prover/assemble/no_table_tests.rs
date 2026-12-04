@@ -182,7 +182,7 @@ fn proofs_with_and_without_an_m_table_do_not_cross_verify() {
     }
 }
 
-/// Shout's claim count follows ℓ: 11 claims without an M table (no M Router rom3), 12 with one, for the same P ≠ 0
+/// Shout takes four register selectors in either mode and 11 decoded fields without an M table or 12 with one for the same P ≠ 0
 /// (fibonacci's). A pool of 12 Shout claims under ℓ = 0 is rejected by the claim-count check, fed to the Shout
 /// verifier directly; 11 claims pass it (and fail later on the empty proof), and under ℓ = 8 the reverse.
 #[test]
@@ -213,6 +213,12 @@ fn shout_claim_count_follows_the_m_table() {
             .collect();
         let mut pool = Pool::default();
         pool.push(tag::SPARTAN, Claims { claims, ..Claims::default() });
+        use crate::zkvm::columns::roles;
+        let addr = [roles::RA1, roles::RA2, roles::WA, roles::WA].iter().map(|name| {
+            let bits = public.circuits.cpu.segments[*name].clone();
+            crate::protocol::EqAddrClaim { rho: vec![zero(); bits.len()], bits, point: vec![zero(); n], value: zero() }
+        }).collect();
+        pool.push(tag::REGISTER, Claims { addr, ..Claims::default() });
         let mut v = jt::verifier(&[0; 32], &[]);
         shout::verify(&mut v, public, &mut pool)
     };
@@ -225,7 +231,7 @@ fn shout_claim_count_follows_the_m_table() {
         let segs = segments(m_table);
         assert_eq!(segs.len(), 11 + m_table as usize);
         match verify(&public, &segs) {
-            Err(Error::Reject("shout: claim count (11, or 12 with an M table)")) => assert!(refused, "{what}: refused by the claim count"),
+            Err(Error::Reject("shout: decoded-field claim count")) => assert!(refused, "{what}: refused by the claim count"),
             Err(e) => assert!(!refused, "{what}: {e:?}, not the claim count"),
             Ok(()) => panic!("{what}: accepted on an empty proof"),
         }
