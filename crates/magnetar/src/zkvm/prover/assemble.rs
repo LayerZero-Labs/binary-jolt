@@ -621,8 +621,11 @@ fn replayed_witness<T: FetchTable + ?Sized + Sync, R: super::exec::Regions>(
     });
 
     let items_scope = crate::runtime::measure::scope("parts.w.items", None);
+    // The items write every cycle up to 2^n, those past the halt with the stall: the planes and columns in full.
+    let written = crate::runtime::reserve::written_in_full();
     let mut planes = vec![0u64; z_cols * words];
     let mut columns = Columns::zeroed(t_len);
+    drop(written);
     // τ (with room for its padding) and the M cycles, written once each by the items.
     let mut tau: Vec<u32> = Vec::with_capacity(if facts.l == mtable::NO_TABLE {
         count

@@ -24,7 +24,9 @@
 //! A zeroed block may stay partly untouched: a table padded to a power of two is written in its rows only, and its
 //! zero tail is never faulted in without the reserve. Such a table has more than half its rows written, so a zeroed
 //! block keeps the pages faulted in ahead in its first half only; the rest go back to the kernel before it is handed out
-//! ([`take`]), and read zero again.
+//! ([`take`]), and read zero again. An allocation site that knows the share its owner writes says so with a
+//! [`Written`] scope ([`written`], [`written_in_full`]): the zeroed blocks its thread takes meanwhile keep the pages
+//! faulted in ahead over that share instead.
 //!
 //! Bounded by the memory left: the helpers also keep the bytes they hold ahead below half of the memory still
 //! available ([`headroom`]: `MemAvailable`, and under cgroup memory limits of the process's group or an ancestor, what
@@ -61,9 +63,10 @@
 //!   trace has ended, any proof's frontend end gives the pages ahead back, also while the owner's own frontend runs.
 //! - Slices and regions are 2 MiB: the transparent huge page of x86-64 (4 KiB pages). With 16 KiB or 64 KiB pages
 //!   (AArch64) the huge page is 32 MiB or 512 MiB, and a slice is several page faults instead of one; still correct.
-//! - A zeroed block keeps the pages faulted in ahead in its first half for its whole life (above): a large zeroed
-//!   vector its owner writes sparsely holds pages that it would never have touched, at most the bytes held ahead when
-//!   it was taken.
+//! - A zeroed block keeps the pages faulted in ahead in its first half, or over its [`Written`] share, for its whole
+//!   life (above): a large zeroed vector its owner writes sparsely holds pages that it would never have touched, at
+//!   most the bytes held ahead when it was taken. A [`Written`] scope applies to every zeroed block its thread takes,
+//!   also to those of work the thread runs meanwhile for others (a rayon worker that steals a task while it waits).
 //! - An arm that retires or reuses a region gives its pages back with `MADV_DONTNEED` over the region's whole range
 //!   not handed out (a reuse: all of it), on the tracing thread. Its cost grows with the page tables the proofs before
 //!   left there (tens of milliseconds over 100 GiB of 4 KiB pages); a mark of the highest offset ever handed out
@@ -714,10 +717,77 @@ pub(crate) fn served() -> [usize; 5] {
     [ARMS.load(Relaxed), MAPPED.load(Acquire), SERVED.load(Relaxed), RELEASED.load(Relaxed), ahead]
 }
 
+/// The share `(num, den)` of a zeroed block, from its start, that keeps the pages faulted in ahead when no [`Written`]
+/// scope says otherwise: its first half.
+const HALF: (usize, usize) = (1, 2);
+
+thread_local! {
+    /// The share of the zeroed blocks this thread takes that keeps the pages faulted in ahead ([`Written`]). A constant
+    /// initialiser and no destructor: read from the global allocator, it neither allocates nor registers anything.
+    static WRITTEN: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new(HALF) };
+}
+
+/// While it lives, the zeroed blocks this thread takes from the reserve keep the pages faulted in ahead over the share
+/// of their bytes, from the start, that their owner writes ([`written`]: `num / den`, rounded up to whole slices),
+/// instead of over their first half; dropped, the share in force before comes back.
+///
+/// A residency hint only: the pages faulted in ahead read zero (the helpers fault them in without writing a byte), as
+/// the ones given back do, so no byte any reader sees changes. It saves the owner's writes the faults on pages that the
+/// helpers had already faulted in. The pages it keeps are resident from the take instead of from the owner's write:
+/// earlier, by at most the pages faulted in ahead past the block's first half. A share larger than the owner writes
+/// keeps untouched pages resident; the share counts whole slices of the block's extent, so even a full one keeps the
+/// slack past the block's size in its last slice (one huge page with transparent huge pages, written or not).
+///
+/// Scopes nest: drop them in the reverse order of their creation (debug builds check it).
+#[must_use]
+pub(crate) struct Written {
+    before: (usize, usize),
+    /// The share this scope set, for the order check.
+    #[cfg(debug_assertions)]
+    set: (usize, usize),
+    /// The scope is its thread's: not sent elsewhere.
+    _thread: std::marker::PhantomData<*const ()>,
+}
+
+/// A [`Written`] scope: the zeroed blocks this thread takes meanwhile are written in their first `num / den` (a `num`
+/// above `den` counts as `den`). `den` is positive (debug builds check it; a release build takes 0 as the whole block).
+pub(crate) fn written(num: usize, den: usize) -> Written {
+    debug_assert!(den > 0, "a written share of a zero denominator");
+    let share = if den == 0 { (1, 1) } else { (num.min(den), den) };
+    Written {
+        before: WRITTEN.with(|w| w.replace(share)),
+        #[cfg(debug_assertions)]
+        set: share,
+        _thread: std::marker::PhantomData,
+    }
+}
+
+/// A [`Written`] scope for blocks their owner writes in full before it frees them.
+pub(crate) fn written_in_full() -> Written {
+    written(1, 1)
+}
+
+impl Drop for Written {
+    fn drop(&mut self) {
+        WRITTEN.with(|w| {
+            #[cfg(debug_assertions)]
+            assert_eq!(w.get(), self.set, "Written scopes dropped out of order");
+            w.set(self.before);
+        });
+    }
+}
+
+/// The bytes from the start of a zeroed block of extent `ext` (whole slices) that keep the pages faulted in ahead under
+/// the share `(num, den)`: rounded up to whole slices, at most the block.
+fn kept(ext: usize, (num, den): (usize, usize)) -> usize {
+    let share = (ext as u128 * num as u128).div_ceil(den.max(1) as u128);
+    usize::try_from(share).unwrap_or(ext).min(ext).next_multiple_of(SLICE).min(ext)
+}
+
 /// A block of `layout` from the current reserve's front, if it serves this size and has room. A `zeroed` block keeps
-/// the pages faulted in ahead in its first half only: the rest go back to the kernel before it is handed out (they read
-/// zero again), so that a table padded to a power of two, which its owner writes in its rows only, keeps no faulted-in
-/// zero tail.
+/// the pages faulted in ahead in its first half only, or over the share a [`Written`] scope of this thread gives: the
+/// rest go back to the kernel before it is handed out (they read zero again), so that a table padded to a power of two,
+/// which its owner writes in its rows only, keeps no faulted-in zero tail.
 pub(crate) fn take(layout: Layout, zeroed: bool) -> Option<*mut u8> {
     let size = layout.size();
     if size < MIN.load(Relaxed) || layout.align() > SLICE {
@@ -742,7 +812,7 @@ pub(crate) fn take(layout: Layout, zeroed: bool) -> Option<*mut u8> {
     SERVED.fetch_add(ext, Relaxed);
     let base = r.base.load(Relaxed);
     let mut ahead = r.populated.load(Relaxed).saturating_sub(at).min(ext);
-    let keep = (ext / 2).next_multiple_of(SLICE);
+    let keep = kept(ext, WRITTEN.try_with(std::cell::Cell::get).unwrap_or(HALF));
     if zeroed && ahead > keep {
         // Not handed out yet: no one reads or writes these pages.
         out_of_flight(base + at + keep, ahead - keep);
@@ -935,8 +1005,8 @@ pub(crate) enum Kind {
     Moved = 7,
     /// The trace ended, the helpers stopping (faulted-in cursor, handed-out bytes).
     TraceDone = 8,
-    /// Pages faulted in and given back unused (bytes, offset): at the pool's clear (flags 0), past the first half of a
-    /// zeroed block taken (flags 1), or past the memory left (flags 2).
+    /// Pages faulted in and given back unused (bytes, offset): at the pool's clear (flags 0), past the share a zeroed
+    /// block taken keeps (its first half, or its [`Written`] share; flags 1), or past the memory left (flags 2).
     Released = 9,
     /// A retired region reused, all its pages given back (its length, its slot).
     Reused = 10,
@@ -1505,5 +1575,146 @@ mod tests {
         assert!(!switched_on(Some("0")));
         assert!(!switched_on(Some(" off ")));
         assert!(!switched_on(Some("OFF")));
+    }
+
+    /// A [`Written`] share keeps whole slices from the block's start, rounded up, never past the block; scopes nest, come
+    /// back on drop and are their own thread's.
+    #[test]
+    fn a_written_share_keeps_whole_slices_from_the_start_within_the_block() {
+        let ext = 10 * SLICE;
+        assert_eq!(kept(ext, HALF), 5 * SLICE);
+        assert_eq!(kept(3 * SLICE, HALF), 2 * SLICE, "half of three slices rounds up to two");
+        assert_eq!(kept(ext, (1, 1)), ext);
+        assert_eq!(kept(ext, (3, 4)), 8 * SLICE, "7.5 slices round up to 8");
+        assert_eq!(kept(ext, (1, 3)), 4 * SLICE);
+        assert_eq!(kept(ext, (0, 1)), 0);
+        assert_eq!(kept(0, (1, 1)), 0);
+        let share = || WRITTEN.with(std::cell::Cell::get);
+        assert_eq!(share(), HALF);
+        {
+            let _full = written_in_full();
+            assert_eq!(share(), (1, 1));
+            {
+                let _part = written(3, 4);
+                assert_eq!(share(), (3, 4));
+                let elsewhere = std::thread::spawn(move || WRITTEN.with(std::cell::Cell::get)).join().unwrap();
+                assert_eq!(elsewhere, HALF, "a scope reached another thread");
+            }
+            assert_eq!(share(), (1, 1), "the share before did not come back");
+            {
+                let _over = written(5, 4);
+                assert_eq!(share(), (4, 4));
+            }
+            if !cfg!(debug_assertions) {
+                // A zero denominator is a caller's bug (debug builds stop on it); a release build keeps the whole block.
+                let _no_den = written(1, 0);
+                assert_eq!(share(), (1, 1));
+            }
+        }
+        assert_eq!(share(), HALF);
+    }
+
+    /// A scope dropped by an unwind restores the share before it.
+    #[test]
+    fn a_written_scope_unwound_restores_the_share_before() {
+        let share = || WRITTEN.with(std::cell::Cell::get);
+        let _outer = written(1, 4);
+        let unwound = std::panic::catch_unwind(|| {
+            let _full = written_in_full();
+            assert_eq!(share(), (1, 1));
+            panic!("unwinds through the scope");
+        });
+        assert!(unwound.is_err());
+        assert_eq!(share(), (1, 4), "the unwound scope left its share in force");
+    }
+
+    /// Debug builds stop on scopes dropped out of order (which would leave a share in force for the thread's life).
+    #[cfg(debug_assertions)]
+    #[test]
+    #[should_panic(expected = "Written scopes dropped out of order")]
+    fn written_scopes_dropped_out_of_order_stop_a_debug_build() {
+        let first = written_in_full();
+        let _second = written(3, 4);
+        drop(first);
+    }
+
+    /// Zeroed blocks taken over pages faulted in ahead: without a scope the first half stays resident, under
+    /// [`written_in_full`] all of it, under `written(3, 4)` three quarters; the rest is given back, and every byte reads
+    /// zero, the given-back ones too.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_written_scope_keeps_the_pages_ahead_over_its_share_and_gives_back_the_rest() {
+        let _one = exclusive();
+        if !config().on || config().ahead == 0 || span() == 0 || headroom().is_none_or(|room| room < 4 << 30) {
+            return;
+        }
+        let armed = arm_retried();
+        let r = &REGION[armed.0];
+        // The trace's large bytes: the helpers may fault in up to the multiple of them past the front.
+        traced(128 << 20, 0);
+        let size = 16 << 20;
+        let ahead = || r.populated.load(Acquire).min(r.len.load(Relaxed)).saturating_sub(r.bump.load(Acquire));
+        let start = now_ns();
+        // `populated` runs up to one slice per helper ahead of the slices faulted in (each claims its slice first, and
+        // skips it if the front passed it meanwhile): wait for those too, so that every block lies in pages faulted in.
+        while ahead() < 3 * size + config().threads * SLICE {
+            if now_ns() - start > 10_000_000_000 {
+                // A kernel without MADV_POPULATE_WRITE faults nothing in ahead.
+                trace_done(armed);
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        let layout = Layout::from_size_align(size, 64).unwrap();
+        let half = take(layout, true).expect("the owner's region serves");
+        let full = {
+            let _full = written_in_full();
+            take(layout, true).expect("the owner's region serves")
+        };
+        let part = {
+            let _part = written(3, 4);
+            take(layout, true).expect("the owner's region serves")
+        };
+        // The slices in flight when the blocks were taken land before the helpers return (or before another test's
+        // trace takes the reserve over).
+        let arms = ARMS.load(Relaxed);
+        trace_done(armed);
+        let start = now_ns();
+        while CONTROL.helpers.load(Acquire) != 0 && ARMS.load(Relaxed) == arms {
+            assert!(now_ns() - start < 10_000_000_000, "the helpers did not stop");
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        for (p, kept, what) in [(half, size / 2, "no scope"), (full, size, "written in full"), (part, 12 << 20, "written(3, 4)")] {
+            assert_eq!(resident(p as usize, kept), kept, "{what}: a page of the share was given back");
+            assert_eq!(resident(p as usize + kept, size - kept), 0, "{what}: a page past the share stayed resident");
+        }
+        for p in [half, full, part] {
+            // SAFETY: a block of `size` bytes served above, aligned for u64, not freed yet.
+            let words = unsafe { std::slice::from_raw_parts(p.cast::<u64>(), size / 8) };
+            assert!(words.iter().all(|&w| w == 0), "a byte of a zeroed block reads nonzero");
+            assert!(give_back(p, size));
+        }
+    }
+
+    /// A [`Written`] scope over a block below the reserve's minimum changes nothing: the reserve does not serve it and
+    /// its front stays. (It pins the order in `take`: the size check comes before the share is read, so this passes
+    /// without scopes too.)
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_written_scope_on_a_block_below_the_minimum_is_a_no_op() {
+        let _one = exclusive();
+        if !config().on || span() == 0 {
+            return;
+        }
+        let armed = arm_retried();
+        let r = &REGION[armed.0];
+        let front = r.bump.load(SeqCst);
+        let small = MIN.load(Acquire) - 1;
+        {
+            let _full = written_in_full();
+            assert!(take(Layout::from_size_align(small, 64).unwrap(), true).is_none(), "a block below the minimum was served");
+        }
+        assert_eq!(r.bump.load(SeqCst), front, "the front moved for a block below the minimum");
+        trace_done(armed);
     }
 }

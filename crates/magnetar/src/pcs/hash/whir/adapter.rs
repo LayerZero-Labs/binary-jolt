@@ -55,7 +55,10 @@ pub(super) fn words64(carriers: Carriers<'_>, count: usize) -> PcsResult<Vec<u64
     if carriers.len() != count {
         return Err(PcsError::Witness("the slot's carrier count differs from the key's geometry".into()));
     }
+    // `read_words` writes every word.
+    let written = crate::runtime::reserve::written_in_full();
     let mut out = vec![0u64; 2 * count];
+    drop(written);
     read_words(&carriers, &mut out)?;
     Ok(out)
 }
