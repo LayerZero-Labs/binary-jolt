@@ -317,7 +317,7 @@ DL-C, the boundary's exit-kind claim on rom0 at cycle T − 1 (J5.7), and rom3 f
 lists them in order). In this frontend ℓ = 0 is admitted for every P, and the honest prover takes it iff the run has no
 M cycle (J2.3); the RV64IMAC protocol requires the Router claim whenever P ≠ 0.
 
-Register Twist supplies four more claims. The read/write check supplies both read selectors and the write selector at its cycle point. Value evaluation supplies the same write selector at a second cycle point. At each Boolean bytecode row the three views are eq(ρ, ra1), eq(ρ, ra2), and eq(ρ, effective wd). The public-zero current and next halt force active = n = 1 by the next-halt constraint. A disabled write therefore selects cell zero. Shout batches 15 claims without an M table and 16 with one.
+Register Twist supplies four more claims. The read/write check supplies both read selectors and the write selector at its cycle point. Value evaluation supplies the same write selector at a second cycle point. At each Boolean bytecode row the three views are eq(ρ, ra1), eq(ρ, ra2), and eq(ρ, effective wd). The public-zero halt makes active = 1, and the next-halt constraint, with the next halt also public zero, rules out a trap, so n = 1. A disabled write therefore selects cell zero. Shout batches 15 claims without an M table and 16 with one.
 
 **Protocol.** The verifier samples γ ∈ K^m (one site). One sumcheck proves Σ_i γ_i v_i = Σ_{k,t} RA(k, t)·W(k, t),
 W(k, t) = Σ_i γ_i·eq(r_ti, t)·X̃_i(η_i, k), over k (**w_f rounds**, degree 2), then t (n rounds, degree 2), ending at
@@ -336,7 +336,12 @@ address width (README 5.8; TeX Section `sec:trees` and Theorem `thm:frontend`). 
 evaluation of V_i is replaced by the prover's values and their opening claims on the program slot, discharged by the
 per-slot Mosaic (J10.4) and the PCS (J10.5) under Premise K: a false V_i survives only if the slot reduction's or the
 opening's sites fail (J13) or the PCS binding breaks. One-hotness of RA over the w_f committed address bits is the
-product tree's, as in the historical RV64IMAC protocol (Booleanity is free for committed bits over GF(2)).
+product tree's, as in the historical RV64IMAC protocol (Booleanity is free for committed bits over GF(2)). The register
+selectors' values are not opened at (η_i ‖ r_k): in full-program mode the verifier evaluates them from the table like
+any other column; in committed mode it requires the two write-selector values to agree, and the D = 8 tree over the
+bytecode rows reduces the three distinct selectors to 21 openings of Prog's register bits, which the same per-slot
+Mosaic and PCS discharge. Each view is one-hot at Boolean rows because key generation writes each register field as
+bits of Prog.
 
 **Sparse prover (informative; prover-only, the transcript is the dense prover's).** The cost splits into a
 trace-dependent part and a table part:

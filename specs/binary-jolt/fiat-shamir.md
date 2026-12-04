@@ -52,9 +52,10 @@ rounds (loss 2, 1 bit), after G's Mosaic, so no frontend site depends on the bac
 of J8.4 and J6.5 (register Twist 7 address rounds; the region check's zero-check point ρ_z, which with the read
 batching γ forms one squeeze run of loss n + 1 and grinds ⌈log2(n + 1)⌉ bits; the final-RAM point (r_f, r_o) of
 v + 6 coordinates, which with the Val β forms one run of loss v + 7 and grinds ⌈log2(v + 7)⌉ bits). No new kind of
-site. ΣL(Jolt) = ΣL(RV64IMAC) − 20 − (19n + 45) + 2(w_f − 16) + [tree(D_S) − tree(16)] + 2Δn_G + 2(L − 20) + Σ_slots (1 + 2n_S) +
+site. The register selectors go to Shout (J9.4): the WA merge (1 + 2n) and the register tree over the cycles (9n + 15)
+go, and a committed program adds the selector tree over its rows (9w_f + 15). ΣL(Jolt) = ΣL(RV64IMAC) − 20 − (19n + 45) + 2(w_f − 16) + [tree(D_S) − tree(16)] + 2Δn_G + 2(L − 20) + Σ_slots (1 + 2n_S) +
 n + v + 8 − (11n + 16) + [committed]·(9w_f + 15); for an image without M operations at (w_f, L, n_P, n_T) = (21, 24, 29, 22) (output
-block 2^v words with v = 1) **77n + 696** (without the sites of J8.4 and J6.5: 87n + 499). Every site and squeeze
+block 2^v words with v = 1) **77n + 696** (without the sites of J8.4 and J6.5 and the register selectors' terms: 87n + 499). Every site and squeeze
 run within 2^-128 per query (J13.4's grid). The PCS sections are per backend and per slot (J10.5), one opening per
 slot: Akita on its certified rows (2^18 … 2^32), WHIR (2^15 … 2^32) and flock (2^15 … 2^31) on their exported site
 tables, which `docs/security/artifacts/ledger_jolt.py` imports and re-checks site by site and run by run (every squeeze run ≤ 2^-129 with

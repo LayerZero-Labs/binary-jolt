@@ -1620,7 +1620,7 @@ def check_quotes(out):
             if e["log_carriers"]["trace"] == WHIR_R_TRACE_LOGS[-1] and e["slots"][0] != "trusted_advice"] + [
             f'interactive sum 2^{r3["interactive_log2"]:.2f}, weakest run 2^{r3["weakest_run_log2"]:.2f}'],
         os.path.join("specs", "binary-jolt", "fiat-shamir.md"): [
-            f'**{fa["point1"]["a"]}n + {fa["point1"]["c"]}**', f'(without the sites of J8.4 and J6.5: {f["point1"]["a"]}n + {f["point1"]["c"]})'],
+            f'**{fa["point1"]["a"]}n + {fa["point1"]["c"]}**', f'(without the sites of J8.4 and J6.5 and the register selectors\' terms: {f["point1"]["a"]}n + {f["point1"]["c"]})'],
     }
     for path, qs in quotes.items():
         text = open(os.path.join(ROOT, path), encoding="utf-8").read()
