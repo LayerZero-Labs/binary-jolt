@@ -72,6 +72,10 @@ const AHEAD: usize = 8;
 /// The default number of helpers: clearing pages is bound by memory bandwidth, which two threads fill on a desktop.
 const THREADS: usize = 2;
 
+/// How long a wait for the helpers to return lasts at most ([`halt`]); they see the stop within a slice or a
+/// millisecond, so it ends early but where a helper is stuck in the kernel (its step that needed it is then skipped).
+const HALT_NS: u64 = 10_000_000_000;
+
 struct Config {
     on: bool,
     ahead: usize,
@@ -247,9 +251,21 @@ fn extent(size: usize) -> usize {
     size.next_multiple_of(SLICE)
 }
 
-/// The region a trace armed, which it hands back at its end ([`trace_done`]).
+/// The region a trace armed, which it hands back at its end ([`trace_done`]), or when dropped otherwise (an unwind).
 #[must_use]
 pub(crate) struct Armed(usize);
+
+impl Drop for Armed {
+    /// The owner's trace ended (its page helpers stop): the helpers stop after their current slice, and the next trace
+    /// may own the reserve. The region keeps serving, its front faulted in, the rest as fresh pages.
+    fn drop(&mut self) {
+        let r = &REGION[self.0];
+        TRACING.store(false, Relaxed);
+        CONTROL.stop.store(true, Relaxed);
+        note(Kind::TraceDone, r.populated.load(Relaxed).min(r.len.load(Relaxed)), r.bump.load(Relaxed), 0);
+        OWNED.store(false, Release);
+    }
+}
 
 /// The trace started: unless switched off, or another trace owns the reserve (this one then runs without it), take a
 /// region (the current one reused or kept, another reused, or a new one) and start its helpers.
@@ -272,8 +288,11 @@ pub(crate) fn arm() -> Option<Armed> {
 /// meanwhile.
 fn arm_owned(c: &Config) -> Option<Armed> {
     // The helpers of the arm before (its trace has ended and stopped them) return within a slice; none runs while this
-    // arm reuses a region or takes their control over.
-    halt();
+    // arm reuses a region or takes their control over. One that does not return in time leaves this trace without the
+    // reserve.
+    if !halt(HALT_NS) {
+        return None;
+    }
     let slot = region_for_arm(CURRENT.load(Acquire).checked_sub(1))?;
     let r = &REGION[slot];
     CONTROL.armed_ns.store(now_ns(), Relaxed);
@@ -357,14 +376,9 @@ fn other_region(current: Option<usize>) -> Option<usize> {
     Some(mapped)
 }
 
-/// The owner's trace ended (its page helpers stop): the helpers stop after their current slice, and the next trace may
-/// own the reserve. The region keeps serving, its front faulted in, the rest as fresh pages.
+/// The owner's trace ended: [`Armed`]'s drop.
 pub(crate) fn trace_done(armed: Armed) {
-    let r = &REGION[armed.0];
-    TRACING.store(false, Relaxed);
-    CONTROL.stop.store(true, Relaxed);
-    note(Kind::TraceDone, r.populated.load(Relaxed).min(r.len.load(Relaxed)), r.bump.load(Relaxed), 0);
-    OWNED.store(false, Release);
+    drop(armed);
 }
 
 /// A frontend ended (the pool was cleared): the pages faulted in and not handed out go back to the kernel, unless a
@@ -374,8 +388,8 @@ pub(crate) fn release_ahead() {
     if OWNED.compare_exchange(false, true, Acquire, Relaxed).is_err() {
         return;
     }
-    if let Some(i) = CURRENT.load(Acquire).checked_sub(1) {
-        halt();
+    // Helpers that do not return in time leave the pages where they are.
+    if let Some(i) = CURRENT.load(Acquire).checked_sub(1).filter(|_| halt(HALT_NS)) {
         let r = &REGION[i];
         let ahead = r.populated.load(Relaxed).min(r.len.load(Relaxed));
         let mut at = r.bump.load(Relaxed);
@@ -421,20 +435,44 @@ fn reuse(i: usize) -> bool {
     r.bump.compare_exchange(len, 0, AcqRel, Relaxed).is_ok()
 }
 
-/// Stop the helpers and wait until they return, so that no page is faulted in after its range is given back. Each
-/// sees the stop within one slice faulted in or one sleep of at most a millisecond.
-fn halt() {
+/// Stop the helpers and wait until they return, so that no page is faulted in after its range is given back: false
+/// when they have not within `ns` nanoseconds (the caller then skips what needed it). Each sees the stop within one
+/// slice faulted in or one sleep of at most a millisecond.
+fn halt(ns: u64) -> bool {
     CONTROL.stop.store(true, Relaxed);
     let start = now_ns();
     while CONTROL.helpers.load(Acquire) != 0 {
+        if now_ns().saturating_sub(start) >= ns {
+            return false;
+        }
         std::thread::sleep(std::time::Duration::from_micros(50));
-        debug_assert!(now_ns() - start < 60_000_000_000, "the reserve's helpers did not stop within a minute");
+    }
+    true
+}
+
+/// A helper's place in [`CONTROL`]'s count: taken off when the helper returns ([`Leave::now`]), or when it unwinds.
+struct Leave(bool);
+
+impl Leave {
+    /// Taken off: whether this helper was the last.
+    fn now(mut self) -> bool {
+        self.0 = true;
+        CONTROL.helpers.fetch_sub(1, AcqRel) == 1
+    }
+}
+
+impl Drop for Leave {
+    fn drop(&mut self) {
+        if !self.0 {
+            CONTROL.helpers.fetch_sub(1, AcqRel);
+        }
     }
 }
 
 /// A helper of region `i`: faults in the next slice not handed out yet, front to back, as far past the front as
 /// [`ahead_limit`] allows (waiting while it is that far ahead), one slice per `pace_ns` at most, until it is stopped.
 fn help(i: usize, ahead: usize, pace_ns: u64) {
+    let leave = Leave(false);
     let r = &REGION[i];
     let (base, len) = (r.base.load(Relaxed), r.len.load(Relaxed));
     // The memory left, read again after every CHECK slices this helper faults in or waits for.
@@ -479,7 +517,7 @@ fn help(i: usize, ahead: usize, pace_ns: u64) {
             due = due.max(now_ns().saturating_sub(pace_ns)) + pace_ns;
         }
     }
-    if CONTROL.helpers.fetch_sub(1, AcqRel) == 1 {
+    if leave.now() {
         let ns = now_ns().saturating_sub(CONTROL.armed_ns.load(Relaxed));
         let done = r.populated.load(Relaxed).min(len);
         note(Kind::Populated, done, ns as usize, 0);
@@ -954,6 +992,60 @@ mod tests {
             let _ = done.send(());
         });
         finished.recv_timeout(std::time::Duration::from_secs(120)).expect("the traces ended, within two minutes, without a panic");
+    }
+
+    /// A trace that drops its region without [`trace_done`] (an unwind, a handle dropped unused) hands the reserve back
+    /// all the same: its helpers stop and the next trace owns it.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_region_dropped_without_trace_done_hands_the_reserve_back() {
+        let _one = exclusive();
+        if !config().on || span() == 0 {
+            return;
+        }
+        drop(arm_retried());
+        let unwound = std::panic::catch_unwind(|| {
+            let _armed = arm_retried();
+            traced(SLICE, 0);
+            panic!("the trace unwinds");
+        });
+        assert!(unwound.is_err());
+        // Owned again within the bound (else a test hang), and its helpers stop with it.
+        trace_done(arm_retried());
+        let start = now_ns();
+        while CONTROL.helpers.load(Acquire) != 0 {
+            assert!(now_ns() - start < 10_000_000_000, "the helpers did not stop");
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    }
+
+    /// A helper that unwinds takes itself off the count, and a wait for helpers that never return gives up.
+    #[test]
+    fn helpers_leave_on_unwind_and_a_wait_for_them_is_bounded() {
+        let _one = exclusive();
+        // Owned, as every wait for the helpers is: no arm adds helpers meanwhile.
+        let start = now_ns();
+        while OWNED.compare_exchange(false, true, Acquire, Relaxed).is_err() {
+            assert!(now_ns() - start < 120_000_000_000, "the reserve was not free within two minutes");
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        assert!(halt(HALT_NS), "the helpers of the last arm did not stop");
+        CONTROL.helpers.fetch_add(1, AcqRel);
+        let unwound = std::thread::spawn(|| {
+            let _leave = Leave(false);
+            panic!("a helper unwinds");
+        })
+        .join();
+        assert!(unwound.is_err());
+        assert_eq!(CONTROL.helpers.load(Acquire), 0);
+        // One that never returns: the wait gives up after its bound.
+        CONTROL.helpers.fetch_add(1, AcqRel);
+        let start = now_ns();
+        assert!(!halt(50_000_000));
+        assert!((50_000_000..5_000_000_000).contains(&(now_ns() - start)));
+        CONTROL.helpers.fetch_sub(1, AcqRel);
+        assert!(halt(HALT_NS));
+        OWNED.store(false, Release);
     }
 
     #[test]
