@@ -58,4 +58,11 @@
 - **Regenerate:** clone Plonky3 at the commit, `git apply local.diff local-prover.diff`, then
   `python3 -I vendor.py <checkout> third-party/plonky3-0d803737` (the notice lines on the changed source files,
   listed in `MODIFICATIONS.md`, are added by hand).
+- **Round trip:** `bash roundtrip.sh <Plonky3 clone>` (a clone that has the commit; the work happens in a temporary
+  worktree of it). It writes `local-prover.diff` again from the vendored sources, as `git diff` from upstream with
+  `local.diff` in one fixed format, so after a change to a vendored source it brings the patch up to date. It also
+  checks the rest: `local.diff` comes back from upstream hunk for hunk (its bytes are bound into the protocol identity,
+  so it is checked, never rewritten), vendor.py gives these crates back, and the notice lines are on exactly the files
+  the two diffs change. A tree in sync is a fixed point; CI (`.github/workflows/ci.yml`) runs it and fails when it
+  changes a file.
 - **Provenance row:** `docs/third-party-provenance.md` (2026-11-27).

@@ -1321,12 +1321,10 @@ diff --git a/commit/src/mmcs.rs b/commit/src/mmcs.rs
 diff --git a/merkle-tree/src/merkle_tree.rs b/merkle-tree/src/merkle_tree.rs
 --- a/merkle-tree/src/merkle_tree.rs
 +++ b/merkle-tree/src/merkle_tree.rs
-@@ -64,6 +64,22 @@
- 
-     /// Zero-sized marker that binds the generic `F` but occupies no space.
+@@ -66,6 +66,22 @@
      _phantom: PhantomData<F>,
-+}
-+
+ }
+ 
 +// BINARY-JOLT FORK (prover-only; `local-prover.diff`): the WHIR prover releases the committed codeword (the leaves)
 +// between its commitment and its opening and puts back a bit-identical re-encoding. No transcript, proof or verifier
 +// change.
@@ -1341,9 +1339,11 @@ diff --git a/merkle-tree/src/merkle_tree.rs b/merkle-tree/src/merkle_tree.rs
 +    pub fn put_leaves(&mut self, leaves: Vec<M>) {
 +        self.leaves = leaves;
 +    }
- }
- 
++}
++
  impl<F: Clone + Send + Sync, W: Clone, M: Matrix<F>, const N: usize, const DIGEST_ELEMS: usize>
+     MerkleTree<F, W, M, N, DIGEST_ELEMS>
+ {
 diff --git a/merkle-tree/src/mmcs/batch.rs b/merkle-tree/src/mmcs/batch.rs
 --- a/merkle-tree/src/mmcs/batch.rs
 +++ b/merkle-tree/src/mmcs/batch.rs
