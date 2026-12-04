@@ -10,8 +10,8 @@
 #      its hunk headers are not compared.
 #   2. This directory's crate files (each crate's `src/`, `build.rs` and `README.md`, the files vendor.py copies),
 #      without their notice lines, replace upstream's, and `local-prover.diff` is written again: `git diff` from
-#      upstream with `local.diff` to them, in one fixed format, files upstream's .gitignore names included. Binary
-#      files are refused: the patches carry text only.
+#      upstream with `local.diff` to them, in one fixed format, files upstream's .gitignore names and deleted files
+#      included. Binary files are refused: the patches carry text only.
 #   3. In a fresh worktree, upstream with `local.diff` and the new `local-prover.diff` applied, run through vendor.py,
 #      must give this directory's crates back byte for byte, and the notice lines must be on exactly the source files
 #      the two diffs change.
@@ -85,10 +85,13 @@ for c in "${crates[@]}"; do
   mkdir -p "$W/$c"
   cp -R "$T/vendored/$c/src" "$W/$c/src"
   for f in build.rs README.md; do
+    rm -f "$W/$c/$f"
     if [ -e "$T/vendored/$c/$f" ]; then cp "$T/vendored/$c/$f" "$W/$c/$f"; fi
   done
 done
-git -C "$W" add --intent-to-add --force .
+# New files (ignored names too) are marked intent-to-add so the diff shows them; a deleted file stays an unstaged
+# removal, which the diff keeps.
+git -C "$W" add --intent-to-add --force --ignore-removal .
 binary=$(gdiff "$W" --numstat | awk -F'\t' '$1 == "-" {print $3}')
 [ -z "$binary" ] || fail "binary files, which the patches cannot carry: $binary"
 gdiff "$W" | canon > "$T/local-prover.diff"

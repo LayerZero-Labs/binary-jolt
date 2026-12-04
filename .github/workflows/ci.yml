@@ -216,6 +216,7 @@ jobs:
             rm -rf "plonky3-upstream/$crate/src"
             cp -R "$vendored/src" "plonky3-upstream/$crate/src"
             for file in build.rs README.md; do
+              rm -f "plonky3-upstream/$crate/$file"
               if [ -e "$vendored/$file" ]; then cp "$vendored/$file" "plonky3-upstream/$crate/$file"; fi
             done
           done

@@ -66,10 +66,10 @@
 - **Round trip:** `bash roundtrip.sh <Plonky3 clone>` (a clone that has the commit; the work happens in temporary
   worktrees of it). It writes `local-prover.diff` again from the vendored crate files (`src/`, `build.rs`,
   `README.md`), as `git diff` from upstream with `local.diff` in one fixed format, so after a change to a vendored
-  file it brings the patch up to date; binary files are refused, as the patches carry text only. It also checks the
-  rest: `local.diff` comes back from upstream hunk for hunk (its bytes are bound into the protocol identity, so it is
-  checked, never rewritten); upstream with the two diffs applied, through vendor.py, gives these crates back byte for
-  byte; and each source file (`.rs`) the two diffs change has exactly one notice line, its first, and no other source
-  file has one. A tree in sync is a fixed point; CI (`.github/workflows/ci.yml`) runs it and fails when it changes a
-  file.
+  file, an added or deleted one included, it brings the patch up to date; binary files are refused, as the patches
+  carry text only. It also checks the rest: `local.diff` comes back from upstream hunk for hunk (its bytes are bound
+  into the protocol identity, so it is checked, never rewritten); upstream with the two diffs applied, through
+  vendor.py, gives these crates back byte for byte; and each source file (`.rs`) the two diffs change has exactly one
+  notice line, its first, and no other source file has one. A tree in sync is a fixed point; CI
+  (`.github/workflows/ci.yml`) runs it and fails when it changes a file.
 - **Provenance row:** `docs/third-party-provenance.md` (2026-11-27).
