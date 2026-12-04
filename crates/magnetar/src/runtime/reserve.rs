@@ -34,7 +34,9 @@
 //! memory the proof's own writes would need. A slice the kernel fails to fault in (`ENOMEM` at a limit) stops its
 //! helper. Faulted-in pages are real memory: the kernel provides them as it would for the writes that follow, by
 //! reclaim if it must. A kernel that refuses the advice (before Linux 5.14) turns the reserve off for the process: its
-//! region stops serving, since without pages faulted in ahead it would only copy the blocks that grow.
+//! region stops serving, since without pages faulted in ahead it would only copy the blocks that grow. So does locked
+//! memory (`VmLck` above 0, as under `mlockall`), checked at every arm: locked pages cannot be given back
+//! (`MADV_DONTNEED` fails on them), and under `MCL_FUTURE` a new region would be faulted in and locked in whole.
 //!
 //! One trace at a time: a process may prove several programs at once (a server, the test harness). The first trace to
 //! start owns the reserve until it ends ([`arm`] returns its [`Armed`] region, which [`trace_done`] takes back); a
@@ -350,6 +352,11 @@ pub(crate) fn arm() -> Option<Armed> {
 /// [`arm`] for the owner: no other thread maps, retires or reuses a region, moves [`CURRENT`] or touches [`CONTROL`]
 /// meanwhile.
 fn arm_owned(c: &Config) -> Option<Armed> {
+    if memory_locked() {
+        // The current region stops serving too: its blocks' pages would not go back when freed.
+        CURRENT.store(0, Release);
+        return None;
+    }
     // The helpers of the arm before (its trace has ended and stopped them) return within a slice; none runs while this
     // arm reuses a region or takes their control over. One that does not return in time leaves this trace without the
     // reserve.
@@ -386,6 +393,17 @@ fn arm_owned(c: &Config) -> Option<Armed> {
         }
     }
     Some(Armed(slot))
+}
+
+/// Whether this process has locked memory (`VmLck` of `/proc/self/status` above 0).
+fn memory_locked() -> bool {
+    std::fs::read_to_string("/proc/self/status").ok().as_deref().and_then(locked_bytes).is_some_and(|b| b > 0)
+}
+
+/// `VmLck` of `/proc/self/status`, in bytes.
+fn locked_bytes(status: &str) -> Option<usize> {
+    let line = status.lines().find(|l| l.starts_with("VmLck:"))?;
+    line["VmLck:".len()..].trim().trim_end_matches("kB").trim().parse::<usize>().ok()?.checked_mul(1024)
 }
 
 /// The region an arm serves from, `current` the one that served before: the current one reused when none of its
@@ -1230,6 +1248,48 @@ mod tests {
             UNSUPPORTED.store(false, Relaxed);
             CURRENT.store(slot + 1, Release);
         });
+        trace_done(arm_retried());
+    }
+
+    /// Locked memory turns the reserve off: no trace arms it and the current region stops serving, until it is unlocked.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn locked_memory_turns_the_reserve_off() {
+        assert_eq!(locked_bytes("VmPeak:\t 100 kB\nVmLck:\t       8 kB\n"), Some(8192));
+        assert_eq!(locked_bytes("VmLck:\t       0 kB\n"), Some(0));
+        assert_eq!(locked_bytes("VmSize: 1 kB\n"), None);
+        let _one = exclusive();
+        if !config().on || span() == 0 || memory_locked() {
+            return;
+        }
+        let slot = {
+            let armed = arm_retried();
+            let slot = armed.0;
+            trace_done(armed);
+            slot
+        };
+        let page = super::super::pool::page_size();
+        let mut block = vec![1u8; 2 * page];
+        let start = (block.as_mut_ptr() as usize).next_multiple_of(page);
+        // SAFETY: one page of a live block, locked and unlocked again below.
+        if unsafe { libc::mlock(start as *const libc::c_void, page) } != 0 {
+            // RLIMIT_MEMLOCK of 0: nothing can be locked here.
+            return;
+        }
+        assert!(memory_locked());
+        // An arm that owns the reserve under locked memory leaves no region serving.
+        let begun = now_ns();
+        while CURRENT.load(Acquire) != 0 {
+            assert!(arm().is_none(), "a trace armed the reserve under locked memory");
+            assert!(now_ns() - begun < 120_000_000_000, "no arm within two minutes");
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        let layout = Layout::from_size_align(3 << 20, 64).unwrap();
+        assert!(take(layout, false).is_none(), "the region serves under locked memory");
+        // SAFETY: the page locked above.
+        unsafe { libc::munlock(start as *const libc::c_void, page) };
+        drop(block);
+        owned(|| CURRENT.store(slot + 1, Release));
         trace_done(arm_retried());
     }
 
