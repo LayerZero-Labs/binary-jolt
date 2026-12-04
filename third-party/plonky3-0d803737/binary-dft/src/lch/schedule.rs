@@ -1,3 +1,4 @@
+// Modified by LayerZero Labs in 2026 (from Plonky3); see third-party/plonky3-0d803737/MODIFICATIONS.md.
 //! How the stages of one transform are grouped into passes over memory.
 //!
 //! A stage pairs rows a power of two apart, so run alone it reads and writes the whole matrix.
@@ -15,7 +16,7 @@ use p3_util::{log2_ceil_usize, log2_floor_usize};
 
 use super::twiddles::Twiddles;
 use crate::butterfly::ButterflyField;
-use crate::cache::CacheBudget;
+use crate::cache::{CacheBudget, hardware_threads};
 use crate::staging::{
     Dispatch, SHARED_CACHE_BYTES, StagedRuns, Store, for_each_staged_tile,
     for_each_staged_tile_into_cosets, for_each_staged_tile_into_cosets_stored, prefault,
@@ -58,9 +59,35 @@ pub(super) struct Schedule {
 }
 
 impl Schedule {
+    // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): each worker's budget is its share of the caches, so a
+    // pool of one worker per core budgets the whole core.
     /// The tile shapes a matrix gets on the current thread pool and machine.
+    ///
+    /// Each worker's budget is its share of the machine's caches, the whole core's where it runs alone on its core.
     pub(super) fn new<F>(width: usize, log_n: usize) -> Self {
-        Self::for_budget::<F>(width, log_n, current_num_threads(), CacheBudget::host())
+        Self::for_pool::<F>(
+            width,
+            log_n,
+            current_num_threads(),
+            hardware_threads(),
+            CacheBudget::host_threads_per_l2(),
+            CacheBudget::host(),
+        )
+    }
+
+    // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): `new` on a given pool and machine, for the tests.
+    /// The tile shapes a matrix gets on a pool of `workers` over `hardware` threads, `threads_per_l2` of which share
+    /// one L2, where one hardware thread's budget is `host`.
+    pub(super) fn for_pool<F>(
+        width: usize,
+        log_n: usize,
+        workers: usize,
+        hardware: usize,
+        threads_per_l2: usize,
+        host: CacheBudget,
+    ) -> Self {
+        let budget = host.spread(threads_per_l2, hardware, workers);
+        Self::for_budget::<F>(width, log_n, workers, budget)
     }
 
     /// The tile shapes a matrix gets from a cache budget and a worker count.
@@ -76,7 +103,7 @@ impl Schedule {
     ///
     /// - A staging tile fills the private budget, which fixes the stages one group fuses.
     /// - A contiguous tile fills the private budget too.
-    /// - It fills the shared budget instead only where that saves a whole sweep.
+    /// - It reaches into the shared budget only where that saves a whole sweep, and only as deep as the saving needs.
     /// - A tile is also a task, so it is cut back until every worker has one.
     /// - A lone worker over a matrix the last-level cache holds runs plain passes, which sweep no memory.
     pub(super) fn for_budget<F>(
@@ -111,18 +138,22 @@ impl Schedule {
             }
         };
 
-        // A tile past the private cache spills into the shared one, which only pays for a sweep saved.
+        // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): the shallowest tile with the fewest sweeps,
+        // where the deepest one was taken whenever it saved a sweep.
         //
-        //     512-byte rows, 2^21 rows, 2^10 rows private, 2^12 rows shared:
-        //       private tile:  10 stages, then 2 groups (10 + 1 stages)
-        //       shared tile:   12 stages, then 1 group  (9 stages)   <- one sweep fewer
+        // A tile past the private budget only pays for a sweep saved, so it is the shallowest that saves it.
+        //
+        // `min_by_key` returns the first of equal minima, which is the shallowest.
+        //
+        //     512-byte rows, 2^21 rows, 2^10 rows private, 2^12 rows shared, groups of 10 stages:
+        //       tile 10:  2 groups above (10 + 1 stages)
+        //       tile 11:  1 group  above (10 stages)   <- one sweep fewer, the shallowest that saves it
+        //       tile 12:  1 group  above (9 stages)       deeper, for no further sweep
         let near = fit(budget.private, row_bytes).min(parallel);
         let far = fit(budget.shared, row_bytes).min(parallel);
-        let log_tile_rows = if sweeps(far) < sweeps(near) {
-            far
-        } else {
-            near
-        };
+        let log_tile_rows = (near..=far)
+            .min_by_key(|&tile| sweeps(tile))
+            .unwrap_or(near);
 
         let (log_slab_rows, staged_rows) = staged(log_tile_rows);
 

@@ -2,10 +2,10 @@
 
 - **Source:** [Plonky3/Plonky3](https://github.com/Plonky3/Plonky3) @ `0d803737b681774186cd283b1fd2d8e493655c82`
   (2026-10-26), MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`, Copyright (c) 2022 The Plonky3 Authors).
-- **What:** the 24 crates in the dependency closure of the crates `magnetar`'s feature `pcs-whir` uses (`p3-binary-field`,
-  `p3-binary-pcs`, `p3-challenger`, `p3-commit`, `p3-field`, `p3-keccak`, `p3-maybe-rayon`, `p3-merkle-tree`,
-  `p3-multilinear-util`, `p3-sumcheck`, `p3-symmetric`, `p3-util`, `p3-whir` and what they depend on): `src/`,
-  `build.rs` and `README.md` only.
+- **What:** the 24 crates in the dependency closure of the crates `magnetar`'s feature `pcs-whir` uses (`p3-binary-dft`,
+  `p3-binary-field`, `p3-binary-pcs`, `p3-challenger`, `p3-commit`, `p3-field`, `p3-keccak`, `p3-maybe-rayon`,
+  `p3-merkle-tree`, `p3-multilinear-util`, `p3-sumcheck`, `p3-symmetric`, `p3-util`, `p3-whir` and what they depend
+  on): `src/`, `build.rs` and `README.md` only.
 - **Changes:** `local.diff`: export `BitChallengeField` from `p3-binary-pcs`; the ring switch's coordinate buffer
   24 -> 32 bytes for a GF(2^256) challenge field; a slice cast in `p3-util` for rustc 1.95, which lacks
   `maybe_uninit_slice`; `verify_weighted_deferred` fails closed when the deferred closing weight refuses a point
@@ -32,6 +32,14 @@
     totals) run in parallel. Every bank and every weight is the same F_2 sum, so the banks and the proof are bit for
     bit the same; elsewhere the tile sweep runs. `bank_passes` (test support) counts which path each bank pass took
     (perf, 2026-12-02).
+  - `p3-binary-dft`: each worker's cache budget is its share of the machine's caches. A pool with fewer workers than
+    hardware threads gives a worker alone on its core the core's whole L2 and its slice of L3, where one hardware
+    thread's share left half of it unused, and the contiguous tile is the shallowest that reaches the fewest sweeps.
+    The same butterflies run with the same twiddles, each stage after the one it reads; only their grouping into
+    passes changes, so the codeword is bit for bit the same. The spread assumes no other work runs on the idle sibling
+    threads; where some does, it costs time only. The hardware thread count is the process's, whichever thread reads
+    it, and needs the crate's own `parallel` feature: `p3-binary-pcs`'s `parallel` does not forward it, so `magnetar`
+    enables it directly (perf, 2026-12-04).
 - **Regenerate:** clone Plonky3 at the commit, `git apply local.diff local-prover.diff`, then
   `python3 -I vendor.py <checkout> third-party/plonky3-0d803737` (the notice lines on the changed source files,
   listed in `MODIFICATIONS.md`, are added by hand).

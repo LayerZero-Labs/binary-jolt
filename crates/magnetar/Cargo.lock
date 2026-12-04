@@ -1495,6 +1495,7 @@ dependencies = [
  "libc",
  "magnetar",
  "num-bigint 0.5.1",
+ "p3-binary-dft",
  "p3-binary-field",
  "p3-binary-pcs",
  "p3-challenger",

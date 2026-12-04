@@ -54,6 +54,9 @@ akita-verifier = { optional = true, git = "https://github.com/LayerZero-Labs/aki
 tracing = { optional = true, version = "0.1" }
 # The binary-WHIR backend (`pcs::hash::whir`): Plonky3 @ 0d803737 with a small local
 # diff, vendored in third-party/plonky3-0d803737 (MIT OR Apache-2.0; docs/third-party-provenance.md).
+# Listed for its `parallel` feature only: the encode then reads the hardware thread count, to give each worker of a
+# pool of one worker per core the whole core's cache budget.
+p3-binary-dft = { optional = true, path = "../../third-party/plonky3-0d803737/binary-dft", features = ["parallel"] }
 p3-binary-field = { optional = true, path = "../../third-party/plonky3-0d803737/binary-field" }
 p3-binary-pcs = { optional = true, path = "../../third-party/plonky3-0d803737/binary-pcs", features = ["parallel"] }
 p3-challenger = { optional = true, path = "../../third-party/plonky3-0d803737/challenger" }
@@ -89,9 +92,9 @@ pcs-akita = [
   "dep:akita-types", "dep:akita-verifier", "dep:tracing",
 ]
 pcs-whir = [
-  "dep:p3-binary-field", "dep:p3-binary-pcs", "dep:p3-challenger", "dep:p3-commit", "dep:p3-field", "dep:p3-keccak",
-  "dep:p3-matrix", "dep:p3-maybe-rayon", "dep:p3-merkle-tree", "dep:p3-multilinear-util", "dep:p3-sumcheck", "dep:p3-symmetric",
-  "dep:p3-util", "dep:p3-whir", "dep:num-bigint", "dep:rand",
+  "dep:p3-binary-dft", "dep:p3-binary-field", "dep:p3-binary-pcs", "dep:p3-challenger", "dep:p3-commit", "dep:p3-field",
+  "dep:p3-keccak", "dep:p3-matrix", "dep:p3-maybe-rayon", "dep:p3-merkle-tree", "dep:p3-multilinear-util",
+  "dep:p3-sumcheck", "dep:p3-symmetric", "dep:p3-util", "dep:p3-whir", "dep:num-bigint", "dep:rand",
 ]
 # Flock's binary Ligerito (pcs::flock), the fork vendored in third-party/flock-d5050a6b.
 pcs-flock = ["dep:flock-core", "dep:flock-multilinear"]
