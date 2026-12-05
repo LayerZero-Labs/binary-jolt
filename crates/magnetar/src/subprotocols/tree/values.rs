@@ -175,20 +175,3 @@ pub(super) fn i_round_slots(tl: &TreeLayer, child_tabs: &[Vec<K>], r_pre: &[K], 
         (i / npre + side * ns, weight)
     })
 }
-
-/// (s0, s_inf) of an i round at one address: sum_rest L_{0,rest} R_{0,rest} and
-/// sum_rest (L_0 + L_1)(R_0 + R_1).
-#[cfg(not(zmm))]
-#[inline]
-pub(super) fn i_round_value(bs: &ByteSlots, a: u32, nrest: usize) -> (K, K) {
-    let mut buf = [zero(); 32];
-    let v = &mut buf[..4 * nrest];
-    bs.add(a, v);
-    let (l, r) = v.split_at(2 * nrest);
-    let (mut s0, mut si) = (zero(), zero());
-    for rest in 0..nrest {
-        s0 += l[2 * rest] * r[2 * rest];
-        si += (l[2 * rest] + l[2 * rest + 1]) * (r[2 * rest] + r[2 * rest + 1]);
-    }
-    (s0, si)
-}

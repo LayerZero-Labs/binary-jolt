@@ -78,7 +78,7 @@ impl Profile {
     pub const SHIPPED: Profile = Profile { r1: 17 };
     /// The r₁ a parameter set admits: with the t rule ([`Self::t_for`]) the range `ledger_rv64imac.py` checks at every site
     /// (per query ≥ 128 bits, grinding counted) for n ≤ 32. It keeps whole 256-bit M rows in every column
-    /// ([`words::word_matrix`] needs t ≥ 8). The shape's size t + s = ℓ + 8 does not depend on r₁: ℓ ≤ n − 1 bounds it.
+    /// ([`words::word_matrix`] needs t ≥ 8). The shape's size t + s = ℓ + 8 does not depend on r₁: ℓ ≤ n bounds it.
     pub const R1_RANGE: std::ops::RangeInclusive<usize> = 12..=20;
     /// The t rule's column cap (rv64imac.md, M12′): t grows with the instance while s would exceed it.
     pub const S_MAX: usize = 13;

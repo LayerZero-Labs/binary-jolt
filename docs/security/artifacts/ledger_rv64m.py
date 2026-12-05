@@ -235,7 +235,7 @@ def m_claims(P):
 
 def frontend_sites(n, l=None, l_ram=L_RAM, P=FULL):
     """l = None: the base frontend (self-check). Otherwise the M extension for an image with operation set P: P != 0
-    with an M table of 2^l rows (1 <= l <= n - 1), or P = 0 (RV64I image, l = 0: no M stage)."""
+    with an M table of 2^l rows (1 <= l <= n), or P = 0 (RV64I image, l = 0: no M stage)."""
     rv64m = l is not None
     M = rv64m and P != 0
     assert not rv64m or (l == 0) == (P == 0), (l, P)
@@ -424,7 +424,7 @@ def check_layout():
             if l <= n - 1:
                 assert lay["n_G"] == n + 8 + (l >= n - 4), (n, l, lay)
             else:
-                assert lay["n_G"] == n + 10, (n, l, lay)          # l = n: excluded (N = 2^(n+3))
+                assert lay["n_G"] == n + 10, (n, l, lay)          # l = n: N = 2^(n+3), admitted where the backend has that row (M4)
             assert lay["gap_before_PI"] == {1: 192, 2: 384, 3: 768, 4: 512}.get(l, 0), (n, l, lay)
             assert lay["cpu_bases_unchanged"] == (l <= n - 6), (n, l, lay)
         lay0 = layout(n, 0)

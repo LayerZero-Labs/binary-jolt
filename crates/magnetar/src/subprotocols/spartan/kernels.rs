@@ -296,7 +296,6 @@ pub fn sum_weighted(parts: impl ParallelIterator<Item = (K, K, K)>) -> (K, K) {
 /// outputs where block h/2 read its inputs (and behind its own reads for h = 0) never overwrites a
 /// value before it is read, and the writes of a wave never meet its reads. The sums are exact field
 /// sums, so they equal `sum_weighted`'s in any order.
-#[cfg(zmm)]
 pub fn sum_weighted_waves(blocks: usize, f: impl Fn(usize) -> (K, K, K) + Sync + Send) -> (K, K) {
     let (mut a, mut b) = (zero(), zero());
     let mut start = 0;
@@ -311,13 +310,10 @@ pub fn sum_weighted_waves(blocks: usize, f: impl Fn(usize) -> (K, K, K) + Sync +
 }
 
 /// A table base shared by the blocks of a fold in place ([`sum_weighted_waves`]).
-#[cfg(zmm)]
 #[derive(Clone, Copy)]
 pub struct InPlace(pub *mut u128);
 // SAFETY: the blocks of a wave read and write disjoint entries (see `sum_weighted_waves`).
-#[cfg(zmm)]
 unsafe impl Send for InPlace {}
-#[cfg(zmm)]
 unsafe impl Sync for InPlace {}
 
 /// The table entries of the 64 >> l blocks of one chunk (see `F2Tables`), with `sums` the bit sums
@@ -367,7 +363,8 @@ fn chunk_entries(rows: &F2Rows, cw: &[u64], sums: &BitSums, l: usize, weights: &
 
 /// The F2 part after the small rounds. Entry beta (a block of the remaining cycle variables) holds
 /// A_r(rho, beta) for r < R, then w_r B_r(rho, beta), then sum_r w_r C_r(rho, beta), where rho are
-/// the small-round challenges. Folds alternate between `data` and `spare`. Padding-aware: the
+/// the small-round challenges. [`F2Tables::fold_message`] folds in place; [`F2Tables::fold`]
+/// alternates between `data` and `spare`. Padding-aware: the
 /// entries `hole` are the constant tail's entry `tail` and are not stored; a pass stores the tail
 /// where it reads ([`F2Tables::shrink_hole`]), and a fold of two tail entries is the tail again.
 pub struct F2Tables {
@@ -541,31 +538,55 @@ impl F2Tables {
     }
 
     /// Bind the low variable to c and return the next variable's message, eq weights over `rest`.
+    /// The fold runs in place, as on x86-64: the bound entries go to the first half of the table,
+    /// in dependency waves ([`sum_weighted_waves`]), so the table never needs a second buffer of
+    /// half its size (fresh pages, faulted in, for the M table's tables of GBs).
     #[cfg(not(zmm))]
     pub fn fold_message(&mut self, c: K, rest: &[K]) -> (K, K) {
         let w = self.width();
         let split = rest.len() / 2;
         let (e_lo, e_hi) = (eq_table(&rest[..split]), eq_table_par(&rest[split..]));
-        crate::runtime::pool::fit(&mut self.spare, self.data.len() / 2);
-        let hb = self.skip_blocks(4 * e_lo.len());
+        let half = self.data.len() / 2;
+        let lo = e_lo.len();
+        assert!(self.data.len() == 4 * w * lo * e_hi.len() && w <= 2 * MAX_ROWS + 1);
         let rows = self.rows;
         let cm = Mul::new(c);
-        let parts = self.spare.par_chunks_mut(2 * w * e_lo.len()).zip(self.data.par_chunks(4 * w * e_lo.len())).zip(e_hi.par_iter()).enumerate().filter(|(h, _)| !hb.contains(h)).map(|(_, ((out, old), &eh))| {
-            let (mut s0, mut si) = (zero(), zero());
-            for ((o, p), &el) in out.chunks_mut(2 * w).zip(old.chunks(4 * w)).zip(&e_lo) {
-                for k in 0..w {
-                    cm.fold(V::at(p, k), V::at(p, w + k)).put(o, k);
-                    cm.fold(V::at(p, 2 * w + k), V::at(p, 3 * w + k)).put(o, w + k);
-                }
-                let (x0, xi) = Self::pair(rows, &o[..w], &o[w..]);
-                s0 += el * x0;
-                si += el * xi;
+        let hb = self.skip_blocks(4 * lo);
+        let base = InPlace(self.data.as_mut_ptr() as *mut u128);
+        let m = sum_weighted_waves(e_hi.len(), |h| {
+            if hb.contains(&h) {
+                // Inside the hole: nothing to read or store (its share is `tail_message`).
+                return (zero(), zero(), zero());
             }
-            (eh, s0, si)
+            // The Send wrapper whole: the closure would otherwise capture its raw-pointer field alone.
+            #[allow(clippy::redundant_locals)]
+            let base = base;
+            let mut buf = [K::from_raw(0); 2 * (2 * MAX_ROWS + 1)];
+            let bp = buf.as_mut_ptr() as *mut u128;
+            let (mut s0, mut si) = (Wide::zero(), Wide::zero());
+            for (j, &el) in e_lo.iter().enumerate() {
+                let at = h * lo + j;
+                // SAFETY: pair `at` reads entries 4w at .. 4w (at + 1) and writes 2w at .. 2w (at + 1)
+                // of the table (4w lo e_hi.len() entries, asserted); buf holds at least 2w. The reads
+                // finish (into buf) before the writes, which land where block h/2 (an earlier wave)
+                // or an earlier pair of this block read (`sum_weighted_waves`). K is a 16-byte u128.
+                unsafe {
+                    let pp = base.0.add(4 * w * at) as *const u128;
+                    for k in 0..w {
+                        cm.fold(V::load(pp.add(k)), V::load(pp.add(w + k))).store(bp.add(k));
+                        cm.fold(V::load(pp.add(2 * w + k)), V::load(pp.add(3 * w + k))).store(bp.add(w + k));
+                    }
+                    std::ptr::copy_nonoverlapping(bp as *const u128, base.0.add(2 * w * at), 2 * w);
+                }
+                let (x0, xi) = Self::pair(rows, &buf[..w], &buf[w..2 * w]);
+                let m = Mul::new(el);
+                s0.madd(&m, V::of(x0));
+                si.madd(&m, V::of(xi));
+            }
+            (e_hi[h], s0.get(), si.get())
         });
-        let m = sum_weighted(parts);
-        std::mem::swap(&mut self.data, &mut self.spare);
-        self.hole = Hole::new(2 * e_lo.len() * hb.start..2 * e_lo.len() * hb.end);
+        self.data.truncate(half);
+        self.hole = Hole::new(2 * lo * hb.start..2 * lo * hb.end);
         (m.0 + Self::tail_message(rows, &self.tail, &e_hi, &hb), m.1)
     }
 

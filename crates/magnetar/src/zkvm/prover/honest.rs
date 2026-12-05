@@ -74,8 +74,13 @@ fn ceil_log2(x: u64) -> u32 {
 }
 
 /// S1 (J14.2, J2.3): the least n in [n_min, n_max] whose trace holds the run, the halting step at a cycle below
-/// T = 2^n, and whose M table (2^ℓ rows, ℓ < n: rv64m.md M4, at most T/2 M cycles) holds its `m_cycles` M cycles under
+/// T = 2^n, and whose M table (2^ℓ rows, ℓ <= n: rv64m.md M4, at most T M cycles) holds its `m_cycles` M cycles under
 /// the operation set `ops`. Refused (a prover error) when no n up to n_max does.
+///
+/// ℓ = n is taken at every such n, n_max included. Its G (J10.2) has up to 2^(n+3) carriers, which the slot layout
+/// checks against the backend's rows and `pcs::MAX_LOG_CARRIERS` (`slots::SlotLayout::for_program`: a typed J14.4
+/// refusal before the transcript). Padding to n + 1 would keep the M, pair and U components and double the CPU part,
+/// so its G has at least as many carriers: where ℓ = n has no row, n + 1 has none either.
 pub fn choose_n(halt_cycle: u64, m_cycles: usize, ops: u16, n_min: usize, n_max: usize) -> Result<usize, Refusal> {
     let by_halt = ceil_log2(halt_cycle + 1) as usize;
     let mut n = n_min.max(by_halt).max(1);
@@ -640,7 +645,7 @@ fn run_core<'a, T: FetchTable + ?Sized, R: Regions>(
     .map_err(refused)?;
     debug_assert_eq!(streamed, pad_end, "the sink sees the padded run's cycles");
     let l_ram = choose_l_ram(max_k, l_lo, l_hi)?;
-    // n admits every M cycle in one table; pairs only shrink ℓ (and ℓ′ <= ℓ0 < n); a run without M cycles takes none.
+    // n admits every M cycle in one table; pairs only shrink ℓ (and ℓ′ <= ℓ0 <= n); a run without M cycles takes none.
     let m_cycles = m_recs.len();
     let pairs::Choice { l, lp, .. } = pairs::choose(n, s.ops, &m_recs);
     // Pairs take only MUL and MULHU: every general M cycle is a single (J2.3).

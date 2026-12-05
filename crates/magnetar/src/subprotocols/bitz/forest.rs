@@ -36,6 +36,13 @@
 //! bounds the passes per layer, so each layer costs O(bits) at every size.
 //!
 //! **Layers 6 and up** are dense from the stored levels.
+//!
+//! **Zero columns.** The columns from [`Prover::live`] on are zero in every row ([`BitMatrix::live_cols`]: an M
+//! table's padding rows at the end of its word columns): every value of such a column is 1, an empty product. The
+//! forward pass stores only the live columns and the stored layers read 1 for the others; the lookup passes compute
+//! one zero column for all of them ([`super::passes`]); the bucket pass adds their eq weights to pattern 0 at once.
+//! The messages are the same field elements, so the proof bytes do not change; MAGNETAR_BITZ_ZERO_SKIP=0 turns it
+//! off.
 
 use super::bits::{pair_bytes, BitMatrix, PAIR_HALVES};
 use super::gkr::{layer_order, layer_plan, LayerPlan, LevelClaim, G_BETA, G_ROUND};
@@ -73,6 +80,9 @@ pub struct Prover<'a> {
     mat_log: usize,
     /// Most lookup passes a layer runs before it stores its folded table ([`lookup_limits`]): levels ≤ 3, levels 4 and 5.
     lookups: [usize; 2],
+    /// The columns before the trailing zero ones ([`BitMatrix::live_cols`], at least 1; 2^s without the skip): every
+    /// value of a zero column is 1, which the passes, the bucket pass and the forward pass use instead of reading them.
+    live: usize,
 }
 
 impl<'a> Prover<'a> {
@@ -80,7 +90,22 @@ impl<'a> Prover<'a> {
     pub fn new(bits: &'a BitMatrix, images: &'a [K], mat_log: usize) -> Self {
         assert_eq!(images.len(), bits.rows());
         let (t, s) = (bits.log_rows(), bits.log_cols());
-        Prover { bits, images, t, s, mat_log, lookups: lookup_limits() }
+        let live = if zero_skip() { bits.live_cols().max(1) } else { 1 << s };
+        crate::runtime::measure::note(|| format!("note=bitz_live_cols live={live} cols={}", 1usize << s));
+        Prover { bits, images, t, s, mat_log, lookups: lookup_limits(), live }
+    }
+
+    /// The same prover with the zero columns read like the others (`skip` false) or skipped; prover only, the proof
+    /// bytes are the same.
+    pub fn with_zero_skip(mut self, skip: bool) -> Self {
+        self.live = if skip { self.bits.live_cols().max(1) } else { self.ccols() };
+        self
+    }
+
+    /// The columns before the trailing zero ones ([`BitMatrix::live_cols`], at least 1; 2^s with
+    /// MAGNETAR_BITZ_ZERO_SKIP=0).
+    pub fn live(&self) -> usize {
+        self.live
     }
 
     fn ccols(&self) -> usize {
@@ -112,8 +137,9 @@ impl<'a> Prover<'a> {
     }
 
     /// Levels base ..= t in one buffer (level ℓ at offsets[ℓ − base] .. offsets[ℓ − base + 1], laid out [y][c′]:
-    /// 2^(t−ℓ) rows of 2^s values). The base level is the product of 2^(base−3) level-3 values per entry, each from
-    /// the product halves `t3h` of [`Self::t3_halves`] ([`Self::t3_row`]); the levels above are products of pairs.
+    /// 2^(t−ℓ) rows of [`Self::live`] values; a zero column's values are all 1 and not stored). The base level is the
+    /// product of 2^(base−3) level-3 values per entry, each from the product halves `t3h` of [`Self::t3_halves`]
+    /// ([`Self::t3_row`]); the levels above are products of pairs.
     /// One pooled buffer: no fresh pages per level and proof. Private: `t3h` is the halves, not a full T3 table.
     ///
     /// A task takes 2^k base rows (k = min([`FUSED`], t − base)) and a tile of columns: it builds their base rows and
@@ -121,7 +147,7 @@ impl<'a> Prover<'a> {
     /// read them much later), so the large levels are never read back here. The levels above base + k are small.
     fn forward(&self, t3h: &[u128]) -> (Vec<u128>, Vec<usize>) {
         let t0 = std::time::Instant::now();
-        let cc = self.ccols();
+        let cc = self.live;
         let base = self.base();
         let per = 1usize << (base - 3);
         let mut offsets = vec![0usize];
@@ -131,11 +157,12 @@ impl<'a> Prover<'a> {
         let mut buf: Vec<u128> = crate::runtime::pool::take(*offsets.last().unwrap());
         let k = (self.t - base).min(FUSED);
         let tile = cc.min(256);
-        let tiles = cc / tile;
+        let tiles = cc.div_ceil(tile);
         let out = Shared(buf.as_mut_ptr());
         let offs = &offsets;
         (0..(1usize << (self.t - base - k)) * tiles).into_par_iter().for_each(|task| {
-            let (g, c0, n) = (task / tiles, (task % tiles) * tile, tile);
+            let (g, c0) = (task / tiles, (task % tiles) * tile);
+            let n = tile.min(cc - c0);
             // Scratch rows of n values: the factor rows, then level base + l's 2^(k − l) rows for l = 0 ..= k.
             with_scratch((per + (2 << k)) * n, |sc| {
                 let (fac, lv) = sc.split_at_mut(per * n);
@@ -143,7 +170,7 @@ impl<'a> Prover<'a> {
                     let y = (g << k) + i;
                     // One factor row at a time (one level-3 table per row): the row, its table and the tile's
                     // words stay in L1.
-                    for (f, row) in fac.chunks_exact_mut(n).enumerate() {
+                    for (f, row) in fac.chunks_exact_mut(n).take(per).enumerate() {
                         self.t3_row(t3h, per * y + f, c0, row);
                     }
                     product_tree(fac, n, 0, per);
@@ -211,7 +238,7 @@ impl<'a> Prover<'a> {
         let (levels, offsets) = self.forward(&t3h);
         trace("forward", t0);
         times.forward = t0.elapsed().as_secs_f64();
-        debug_assert_eq!(offsets[offsets.len() - 1] - offsets[offsets.len() - 2], self.ccols());
+        debug_assert_eq!(offsets[offsets.len() - 1] - offsets[offsets.len() - 2], self.live);
         let mut claim = root;
         let t0 = std::time::Instant::now();
         let base = self.base();
@@ -375,18 +402,24 @@ impl<'a> Prover<'a> {
         }
     }
 
-    /// A layer ℓ ≥ 6 from the stored level (positions c′ + 2^s·y over the next level's index).
+    /// A layer ℓ ≥ 6 from the stored level (positions c′ + 2^s·y over the next level's index; a zero column's values
+    /// are 1, [`Self::forward`]).
     fn layer_stored<P: ProverTr + ?Sized>(&self, tr: &mut P, level: usize, c: LevelClaim, v: &[u128]) -> Result<LevelClaim> {
         let plan = layer_plan(self.t, self.s, level, self.mat_log);
         assert_eq!(plan.early(), 0, "stored layers have no lookup rounds");
         let z = claim_point(&c);
-        let (cc, cv) = (self.ccols(), self.s);
+        let (cc, cv, live) = (self.ccols(), self.s, self.live);
         let fill = |p0: usize, rows: &mut [u128]| {
             for (k, pair) in rows.chunks_exact_mut(2).enumerate() {
                 let p = p0 + k;
                 let (cp, y) = (p & (cc - 1), p >> cv);
-                pair[0] = v[2 * y * cc + cp];
-                pair[1] = v[(2 * y + 1) * cc + cp];
+                if cp < live {
+                    pair[0] = v[2 * y * live + cp];
+                    pair[1] = v[(2 * y + 1) * live + cp];
+                } else {
+                    pair[0] = 1;
+                    pair[1] = 1;
+                }
             }
         };
         self.finish_layer(tr, &plan, &z, vec![zero(); z.len()], c.value, one(), fill)
@@ -400,11 +433,11 @@ impl<'a> Prover<'a> {
         let plan = layer_plan(self.t, self.s, level, self.mat_log);
         let z = claim_point(&c);
         let r = vec![zero(); z.len()];
-        let (words, s, y, limit) = (self.bits.words(), self.s, plan.y_vars, self.lookups[1]);
+        let (words, s, y, limit, live) = (self.bits.words(), self.s, plan.y_vars, self.lookups[1], self.live);
         if level == 4 {
-            self.lookup_layer(tr, level, &plan, &z, r, c.value, one(), &Products::<2> { words, t3h, s }, y, limit)
+            self.lookup_layer(tr, level, &plan, &z, r, c.value, one(), &Products::<2> { words, t3h, s, live }, y, limit)
         } else {
-            self.lookup_layer(tr, level, &plan, &z, r, c.value, one(), &Products::<4> { words, t3h, s }, y, limit)
+            self.lookup_layer(tr, level, &plan, &z, r, c.value, one(), &Products::<4> { words, t3h, s, live }, y, limit)
         }
     }
 
@@ -462,12 +495,12 @@ impl<'a> Prover<'a> {
             trace(&format!("L{level} tables"), t0);
         }
         let g: &[u128] = if level == 3 { t3h } else { tabs };
-        let (words, s, limit) = (self.bits.words(), self.s, self.lookups[0]);
+        let (words, s, limit, live) = (self.bits.words(), self.s, self.lookups[0], self.live);
         match level {
-            0 => self.lookup_layer(tr, level, &plan, &z, r, claim, pi, &Chunks::<0> { words, g, s }, self.t - 4, limit),
-            1 => self.lookup_layer(tr, level, &plan, &z, r, claim, pi, &Chunks::<1> { words, g, s }, self.t - 4, limit),
-            2 => self.lookup_layer(tr, level, &plan, &z, r, claim, pi, &Chunks::<2> { words, g, s }, self.t - 4, limit),
-            _ => self.lookup_layer(tr, level, &plan, &z, r, claim, pi, &Chunks::<3> { words, g, s }, self.t - 4, limit),
+            0 => self.lookup_layer(tr, level, &plan, &z, r, claim, pi, &Chunks::<0> { words, g, s, live }, self.t - 4, limit),
+            1 => self.lookup_layer(tr, level, &plan, &z, r, claim, pi, &Chunks::<1> { words, g, s, live }, self.t - 4, limit),
+            2 => self.lookup_layer(tr, level, &plan, &z, r, claim, pi, &Chunks::<2> { words, g, s, live }, self.t - 4, limit),
+            _ => self.lookup_layer(tr, level, &plan, &z, r, claim, pi, &Chunks::<3> { words, g, s, live }, self.t - 4, limit),
         }
     }
 
@@ -662,8 +695,12 @@ impl<'a> Prover<'a> {
         let pats = 1usize << width;
         let maps = marginal_maps(level);
         let word_rows = self.bits.word_rows();
+        // The zero columns all fall in the buckets of pattern 0, with their eq_c values' sum.
+        let live = self.live.min(eq_c.len());
+        let zero_w = eq_c[live..].iter().fold(0u128, |a, e| a ^ e.to_raw());
+        let zero_pb = pair_bytes(0, level);
         let body = |acc: &mut Vec<K>, buckets: &mut Vec<u128>, wr: usize| {
-            let words = self.bits.word_row(wr);
+            let words = &self.bits.word_row(wr)[..live];
             for j in 0..4 {
                 let chunk = 4 * wr + j;
                 buckets.iter_mut().for_each(|x| *x = 0);
@@ -673,6 +710,9 @@ impl<'a> Prover<'a> {
                     for (k, &b) in pb.iter().enumerate() {
                         buckets[k * 256 + b as usize] ^= e;
                     }
+                }
+                for (k, &b) in zero_pb.iter().enumerate() {
+                    buckets[k * 256 + b as usize] ^= zero_w;
                 }
                 // Corner tables te[α][e], to[β][o].
                 let mut te = vec![[zero(); 16]; nc];
@@ -756,6 +796,13 @@ impl<'a> Prover<'a> {
 
 /// Levels the forward pass builds per block of base rows ([`Prover::forward`]).
 const FUSED: usize = 4;
+
+/// Whether the prover sums the trailing zero columns in closed form ([`Prover::live`]); MAGNETAR_BITZ_ZERO_SKIP=0 reads
+/// them like the others (prover only: the proof bytes are the same either way).
+fn zero_skip() -> bool {
+    static D: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *D.get_or_init(|| std::env::var("MAGNETAR_BITZ_ZERO_SKIP").map_or(true, |v| v != "0"))
+}
 
 /// Whether the bit rounds' cross sums go column by column ([`Prover::cross_sums_direct`]): for s ≤ 6, where 2^s
 /// columns per chunk cost less than the bucket pass's four 256-entry buckets and their transforms (measured on a
@@ -949,9 +996,13 @@ mod path_tests {
     #[test]
     fn forward_from_halves_equals_the_t3_tables() {
         let mut rng = TestRng(0x7_3ab1e5);
-        for (t, s) in [(6, 0), (8, 0), (8, 4), (10, 6), (12, 9), (16, 0), (17, 3)] {
+        // Every column live, then the columns from `live` on zero (only the live ones are stored: tiles of fewer
+        // columns, a short last tile).
+        for (t, s, live) in [(6, 0, 1), (8, 0, 1), (8, 4, 16), (10, 6, 64), (12, 9, 512), (16, 0, 1), (17, 3, 8), (8, 4, 5), (7, 9, 300), (10, 8, 100)] {
             let (bits, images) = setup(&mut rng, t, s);
-            let p = Prover::new(&bits, &images, MAT_LOG);
+            let bits = BitMatrix::from_words(t, s, bits.words().iter().enumerate().map(|(i, &w)| if i % (1 << s) < live { w } else { 0 }).collect());
+            let p = Prover::new(&bits, &images, MAT_LOG).with_zero_skip(true);
+            assert!(p.live() <= live && p.live() == bits.live_cols().max(1));
             let (levels, offsets) = p.forward(&p.t3_halves());
             // Oracle: T3[y3][v] = Π_{i ∈ v} A_(8·y3 + i), then level 3 at (y3, c′) = T3[y3][byte], then pairs.
             let cc = 1usize << s;
@@ -964,14 +1015,47 @@ mod path_tests {
                 .collect();
             for l in 3..=t {
                 if l >= p.base() {
-                    let at = offsets[l - p.base()];
-                    let got: Vec<K> = levels[at..at + level.len()].iter().map(|&x| K::from_raw(x)).collect();
-                    assert_eq!(got, level, "t={t} s={s} level={l}");
+                    // Rows of the live columns.
+                    let (at, lv) = (offsets[l - p.base()], p.live());
+                    assert_eq!(offsets[l - p.base() + 1] - at, (level.len() / cc) * lv);
+                    let got: Vec<K> = levels[at..at + (level.len() / cc) * lv].iter().map(|&x| K::from_raw(x)).collect();
+                    let want: Vec<K> = level.chunks(cc).flat_map(|row| row[..lv].iter().copied()).collect();
+                    assert_eq!(got, want, "t={t} s={s} live={live} level={l}");
+                    assert!(level.chunks(cc).all(|row| row[lv..].iter().all(|&x| x == one())), "zero columns are 1");
                 }
                 if l < t {
                     level = (0..level.len() / 2).map(|i| level[2 * (i / cc) * cc + i % cc] * level[(2 * (i / cc) + 1) * cc + i % cc]).collect();
                 }
             }
+        }
+    }
+
+    /// The zero-column skip changes no byte: on matrices whose columns from `live` on are zero, at shapes with lookup
+    /// passes, stored lookup tables and dense row rounds at every level ≤ 5 (small mat_log), several column tiles and
+    /// tiles wholly in the zero columns, the proof with the skip is the proof without it, and the verifier accepts it.
+    #[test]
+    fn zero_skip_keeps_the_proof_bytes() {
+        use super::super::gkr;
+        use crate::protocol::jt;
+        let mut rng = TestRng(0x2e70_5c1d);
+        for (t, s, mat, live) in [(8, 4, MAT_LOG, 5), (9, 7, 4, 100), (10, 5, 4, 17), (12, 9, 12, 300), (11, 8, 6, 1), (13, 4, 8, 16), (10, 8, 6, 0), (9, 9, 7, 511)] {
+            let (bits, images) = setup(&mut rng, t, s);
+            let bits = BitMatrix::from_words(t, s, bits.words().iter().enumerate().map(|(i, &w)| if i % (1 << s) < live { w } else { 0 }).collect());
+            let zeta = rng.ks(s);
+            let ez = eq_table(&zeta);
+            let value = (0..1usize << s).fold(zero(), |a, c| a + ez[c] * (0..1usize << t).filter(|&b| bits.bit(b, c)).fold(one(), |p, b| p * images[b]));
+            let root = LevelClaim { point_y: Vec::new(), point_c: zeta, value };
+            let run = |skip: bool| {
+                let p = Prover::new(&bits, &images, mat).with_zero_skip(skip);
+                assert_eq!(p.live(), if skip { bits.live_cols().max(1) } else { 1 << s });
+                let mut tr = jt::prover(b"zero skip");
+                let leaf = p.prove(&mut tr, root.clone(), &mut Default::default()).unwrap();
+                (leaf, tr.narg().to_vec())
+            };
+            let (dense, skipped) = (run(false), run(true));
+            assert_eq!(dense, skipped, "t={t} s={s} mat={mat} live={live}");
+            let mut v = jt::verifier(b"zero skip", &skipped.1);
+            assert_eq!(gkr::verify(&mut v, t, mat, root.clone()), Ok(skipped.0), "t={t} s={s} mat={mat} live={live}");
         }
     }
 

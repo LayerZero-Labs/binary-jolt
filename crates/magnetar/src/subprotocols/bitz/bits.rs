@@ -74,6 +74,13 @@ impl BitMatrix {
         (self.word(b / WORD_ROWS, c) >> (b % WORD_ROWS)) & 1 == 1
     }
 
+    /// The columns up to the last one with a set bit: every column from the result on is zero in every row (the
+    /// trailing columns of word columns whose last rows are zero, such as an M table's padding rows), which the GKR
+    /// prover sums in closed form.
+    pub fn live_cols(&self) -> usize {
+        use rayon::prelude::*;
+        self.words.par_chunks(self.cols()).map(|row| row.iter().rposition(|&w| w != 0).map_or(0, |i| i + 1)).max().unwrap_or(0)
+    }
 }
 
 /// Per 16-bit lane of x, the E bits of level ℓ ≤ 3 (in-chunk offsets with bit ℓ clear) compacted into the lane's

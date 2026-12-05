@@ -539,6 +539,13 @@ claim identifier.
   **533,372,309 physical addresses, the worst at exactly 2^-128.00**; among them, in the
   63,873 configurations with an M table and no pair table: κ_4's address at 2^-129.00 and the fork address at 2^-128.00
   (`trees_m_lane` also asserts both in every configuration it builds);
+- checks ℓ = n apart (`check_l_eq_n`; the M extension's M4, J10.2): every operation-set class and, for the three
+  design C masks, every ℓ′ ∈ [L_MIN, n], 9 ≤ n ≤ 32, w_f ∈ {15, 21, 29} with the grid's slot cases at L = 24, and A's
+  sites for the full set at ℓ′ ∈ {0, 8, n} with the three (v, L, U) above, each at both general-row prefix ends
+  (ℓ_g = 6: n_G = n + 9 without U or a pair table; ℓ_g = n: n + 10): every site, squeeze run and physical address
+  within target, the site-for-site comparison with the RV64IMAC protocol and its closed forms at ℓ = n, and n_G at
+  most that of the same tables at n + 1: **16,584 configurations, 64,337,930 runs and physical addresses, the worst
+  at exactly 2^-128.00** (printed, not part of `ledger-jolt.json`);
 - asserts the closed forms (J13.3) for every configuration it checks (ΣL and the grinding count unchanged by the
   lanes), the multi-site run counts (five fewer from the CPU outer, router and Trees A reductions together,
   plus the change in Shout tree depth and one extra for A's joint RAM point and read γ; with an M table − 1, DL-B's γ leaving DL-A's last κ run, + 1 more without the row merge,

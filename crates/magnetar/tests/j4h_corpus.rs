@@ -466,7 +466,7 @@ fn small_elfs_get_the_verdicts_of_the_tracer() {
     assert_eq!(d["kind1"]["verdict"], "proves", "{d:#}");
     assert_eq!(d["differential"]["agree"], true, "{d:#}");
     assert_eq!(d["kind1"]["outputs_match_tracer"], true, "{d:#}");
-    // n is the least admitted for the halt and the M cycles (one MUL: the M table's 2^ℓ <= T/2).
+    // n is the least admitted for the halt and the M cycles (one MUL: the M table's 2^ℓ <= T).
     let v = &d["kind1"];
     let n = magnetar::zkvm::prover::honest::choose_n(v["halt_cycle"].as_u64().unwrap(), v["m_cycles"].as_u64().unwrap() as usize, d["table"]["ops"].as_u64().unwrap() as u16, 8, 22).unwrap();
     assert_eq!(v["params"]["n"], n);

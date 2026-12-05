@@ -10,7 +10,9 @@
 //! of the sponge.
 //!
 //! **The search.** [`least`] scans blocks of nonces in increasing order across rayon's threads, eight candidates
-//! per permutation with AVX-512F (detected at run time), two with NEON, one otherwise. A worker claims the next
+//! per permutation with AVX-512F (detected at run time), three per step with the AArch64 SHA3 extension (one
+//! two-state NEON permutation in EOR3/RAX1/XAR/BCAX beside a scalar one, [`Kernel::Hybrid`]), two with plain NEON,
+//! one otherwise; each computes only the check word in the last round. A worker claims the next
 //! block from a shared counter, scans it until its first hit and lowers a shared minimum; workers skip blocks that
 //! start above the minimum, and every block below it is scanned, so the result is the least accepting nonce,
 //! independent of timing (tested against the sequential scan, including hits at nonce 0, at block boundaries and at
@@ -40,6 +42,8 @@ const _: () = assert!(MAX_BITS == jolt_transcript::MAX_POW_BITS, "the search cov
 const RATE: usize = 136;
 /// Nonces per block of the parallel search (a multiple of eight).
 const BLOCK: u64 = 1 << 12;
+/// Searches of at least this difficulty print a timing note (`MAGNETAR_TIMING`): nonce, luck and throughput.
+const NOTE_FROM_BITS: u32 = 20;
 /// Difficulties below this search on the calling thread (an expected 2^13 candidates take about 0.2 ms).
 const PARALLEL_FROM_BITS: u32 = 14;
 
@@ -107,6 +111,12 @@ macro_rules! at_word {
 pub enum Kernel {
     /// Eight candidates per permutation (x86-64 with AVX-512F).
     Avx512,
+    /// Two candidates per NEON permutation with the SHA3 extension (AArch64 with FEAT_SHA3: EOR3, RAX1, XAR, BCAX).
+    NeonSha3,
+    /// Three candidates per step: a NEON SHA3 permutation (two states) beside a scalar one, which runs on the integer
+    /// pipes meanwhile (AArch64 with FEAT_SHA3; the fastest on Apple M4: 54 ns per candidate and core against 60 for
+    /// [`Self::NeonSha3`] and 112 for [`Self::Neon`], thread CPU time).
+    Hybrid,
     /// Two candidates per permutation (AArch64 NEON).
     Neon,
     /// One candidate per permutation.
@@ -114,16 +124,48 @@ pub enum Kernel {
 }
 
 impl Kernel {
-    /// The fastest kernel of this host (AVX-512F detected at run time).
+    /// The fastest kernel of this host (AVX-512F and FEAT_SHA3 detected at run time).
     pub fn detect() -> Kernel {
         #[cfg(target_arch = "x86_64")]
         if std::is_x86_feature_detected!("avx512f") {
             return Kernel::Avx512;
         }
         #[cfg(target_arch = "aarch64")]
-        return Kernel::Neon;
+        if std::arch::is_aarch64_feature_detected!("sha3") {
+            return Kernel::Hybrid;
+        } else {
+            return Kernel::Neon;
+        }
         #[allow(unreachable_code)]
         Kernel::Portable
+    }
+
+    /// Every kernel this host runs (benchmarks and tests).
+    pub fn available() -> Vec<Kernel> {
+        let mut out = Vec::new();
+        #[cfg(target_arch = "x86_64")]
+        if std::is_x86_feature_detected!("avx512f") {
+            out.push(Kernel::Avx512);
+        }
+        #[cfg(target_arch = "aarch64")]
+        {
+            if std::arch::is_aarch64_feature_detected!("sha3") {
+                out.extend([Kernel::Hybrid, Kernel::NeonSha3]);
+            }
+            out.push(Kernel::Neon);
+        }
+        out.push(Kernel::Portable);
+        out
+    }
+
+    /// Candidates per step.
+    pub fn width(self) -> u64 {
+        match self {
+            Kernel::Avx512 => 8,
+            Kernel::NeonSha3 | Kernel::Neon => 2,
+            Kernel::Hybrid => 3,
+            Kernel::Portable => 1,
+        }
     }
 
     /// The least accepted nonce in start ..= end.
@@ -134,6 +176,17 @@ impl Kernel {
                 assert!(std::is_x86_feature_detected!("avx512f"));
                 // SAFETY: AVX-512F is present (checked above).
                 at_word!(m.word, |W| unsafe { scan_avx512::<W>(m, start, end) })
+            }
+            #[cfg(target_arch = "aarch64")]
+            Kernel::NeonSha3 | Kernel::Hybrid => {
+                use keccak::{Mix, Sha3x2};
+                assert!(std::arch::is_aarch64_feature_detected!("sha3"));
+                // SAFETY (each arm): FEAT_SHA3 is present (checked above).
+                if self == Kernel::Hybrid {
+                    at_word!(m.word, |W| unsafe { scan_sha3::<Mix<Sha3x2, u64>, W>(m, start, end) })
+                } else {
+                    at_word!(m.word, |W| unsafe { scan_sha3::<Sha3x2, W>(m, start, end) })
+                }
             }
             #[cfg(target_arch = "aarch64")]
             Kernel::Neon => at_word!(m.word, |W| scan_lanes::<std::arch::aarch64::uint64x2_t, W>(m, start, end)),
@@ -197,6 +250,32 @@ impl Candidates for std::arch::aarch64::uint64x2_t {
     }
 }
 
+#[cfg(target_arch = "aarch64")]
+impl Candidates for keccak::Sha3x2 {
+    const N: u64 = 2;
+    #[inline(always)]
+    fn nonces(n0: u64) -> Self {
+        keccak::Sha3x2(std::arch::aarch64::uint64x2_t::nonces(n0))
+    }
+    #[inline(always)]
+    fn clear(self, mask: u64) -> u32 {
+        self.0.clear(mask)
+    }
+}
+
+/// Lanes 0 .. A::N from the first type, the next B::N from the second.
+impl<A: Candidates, B: Candidates> Candidates for keccak::Mix<A, B> {
+    const N: u64 = A::N + B::N;
+    #[inline(always)]
+    fn nonces(n0: u64) -> Self {
+        keccak::Mix(A::nonces(n0), B::nonces(n0.wrapping_add(A::N)))
+    }
+    #[inline(always)]
+    fn clear(self, mask: u64) -> u32 {
+        self.0.clear(mask) | self.1.clear(mask) << A::N
+    }
+}
+
 /// [`Kernel::scan`] with absorb word `W`, [`Candidates::N`] candidates per permutation.
 #[inline(always)]
 fn scan_lanes<L: Candidates, const W: usize>(m: &KeccakPow, start: u64, end: u64) -> Option<u64> {
@@ -206,10 +285,9 @@ fn scan_lanes<L: Candidates, const W: usize>(m: &KeccakPow, start: u64, end: u64
     loop {
         let mut s = base;
         s[W] = L::nonces(n0);
-        keccak::permute(&mut s);
         // The lanes whose check word has the masked bits clear, limited to n0 ..= end.
         let left = end - n0;
-        let mut hits = s[0].clear(m.mask);
+        let mut hits = keccak::permute_word0(&s).clear(m.mask);
         if left < L::N - 1 {
             hits &= (1u32 << (left + 1)) - 1;
         }
@@ -221,6 +299,16 @@ fn scan_lanes<L: Candidates, const W: usize>(m: &KeccakPow, start: u64, end: u64
         }
         n0 += L::N;
     }
+}
+
+/// [`scan_lanes`] with the SHA3 extension's instructions ([`keccak::Sha3x2`] lanes).
+///
+/// # Safety
+/// The CPU has FEAT_SHA3 (`is_aarch64_feature_detected!("sha3")`).
+#[cfg(target_arch = "aarch64")]
+#[target_feature(enable = "sha3")]
+unsafe fn scan_sha3<L: Candidates, const W: usize>(m: &KeccakPow, start: u64, end: u64) -> Option<u64> {
+    scan_lanes::<L, W>(m, start, end)
 }
 
 /// [`scan_lanes`] on eight candidates per permutation.
@@ -262,6 +350,15 @@ pub fn least(m: &KeccakPow, bits: u32) -> Option<u64> {
     let kernel = kernel();
     let threads = if bits >= PARALLEL_FROM_BITS { rayon::current_num_threads() } else { 1 };
     least_by(last_nonce(bits), BLOCK, threads, |a, b| kernel.scan(m, a, b))
+}
+
+/// The process's CPU time so far (user + system), for the search note.
+fn process_cpu_secs() -> f64 {
+    // SAFETY: getrusage fills the zeroed struct.
+    let mut ru: libc::rusage = unsafe { std::mem::zeroed() };
+    unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut ru) };
+    let tv = |t: libc::timeval| t.tv_sec as f64 + t.tv_usec as f64 * 1e-6;
+    tv(ru.ru_utime) + tv(ru.ru_stime)
 }
 
 fn kernel() -> Kernel {
@@ -359,7 +456,32 @@ pub fn search_hook(sponge: &dyn std::any::Any, bits: u32, probe: PowProbe) -> Op
     if m.check_word(probe.nonce) != probe.check {
         return None;
     }
+    let note = bits >= NOTE_FROM_BITS;
+    let cpu0 = if note { process_cpu_secs() } else { 0.0 };
+    let t0 = std::time::Instant::now();
     let nonce = least(&m, bits);
+    if note {
+        // The least nonce n is the search's luck (n + 1 is geometric with mean 2^bits) and (n + 1)/secs its throughput
+        // in situ, about the candidates scanned per second. cpu_util is the process's CPU time over the search's wall
+        // time × threads: well below 1 means the workers were not running (other processes' load, a busy pool).
+        let secs = t0.elapsed().as_secs_f64();
+        let cpu = process_cpu_secs() - cpu0;
+        let threads = rayon::current_num_threads();
+        let mut load = [0f64; 3];
+        // SAFETY: getloadavg writes at most 3 values into the array.
+        unsafe { libc::getloadavg(load.as_mut_ptr(), 3) };
+        let n = nonce.unwrap_or(u64::MAX);
+        crate::runtime::measure::note(|| {
+            format!(
+                "note=pow bits={bits} nonce={n} luck={:.3} secs={secs:.4} mhash_per_s={:.1} kernel={:?} threads={threads} cpu_s={cpu:.3} cpu_util={:.2} load1={:.1}",
+                (n as f64 + 1.0) / (1u64 << bits) as f64,
+                (n as f64 + 1.0) / secs / 1e6,
+                kernel(),
+                cpu / (secs * threads as f64),
+                load[0]
+            )
+        });
+    }
     #[cfg(test)]
     if nonce.is_some() {
         HOOK_ANSWERS.with(|c| c.set(c.get() + 1));
@@ -418,6 +540,13 @@ pub fn search_nonce(tr: &jt::P<jt::ProverState>, bits: u32) -> Option<u64> {
     least(&KeccakPow::new(&state, absorb, bits)?, bits)
 }
 
+/// The least nonce in start ..= end of a `bits`-bit search at the transcript's state, scanned by `kernel` on the
+/// calling thread (benchmarks).
+pub fn scan_range(tr: &jt::P<jt::ProverState>, kernel: Kernel, bits: u32, start: u64, end: u64) -> Option<u64> {
+    let (state, absorb) = sponge_state::read(&tr.0.duplex_sponge_state)?;
+    kernel.scan(&KeccakPow::new(&state, absorb, bits)?, start, end)
+}
+
 /// The same least nonce through the transcript's own oracle (a copy of the sponge per candidate), on all threads:
 /// the reference of the tests and of the calibration.
 pub fn search_nonce_oracle(tr: &jt::P<jt::ProverState>, bits: u32) -> u64 {
@@ -459,4 +588,52 @@ pub fn transcript(statement: &[u8], pre: usize) -> jt::P<jt::ProverState> {
         t.send(&[crate::protocol::K::from_raw(0x9e37_79b9 * (i as u128 + 1))]);
     }
     t
+}
+
+#[cfg(test)]
+mod kernel_tests {
+    use super::*;
+    use crate::protocol::TestRng;
+
+    /// Every kernel of this host (the SHA3 ones on AArch64 with FEAT_SHA3, three and two candidates per step) finds the
+    /// least accepted nonce of the scalar check: random states at every absorb position (the kernels are compiled per
+    /// word; position 136 is the full rate), random ranges, every short range at a lane boundary, and the ranges that
+    /// end on the last nonce and at u64::MAX.
+    #[test]
+    fn kernels_agree_with_the_scalar_check() {
+        let mut rng = TestRng(0x90e2);
+        let kernels = Kernel::available();
+        assert!(kernels.contains(&Kernel::detect()) && kernels.contains(&Kernel::Portable));
+        for pos in (0..=RATE).step_by(8) {
+            let state: [u8; 200] = std::array::from_fn(|_| rng.next_u64() as u8);
+            for bits in [1u32, 2, 3, 5, 8] {
+                let m = KeccakPow::new(&state, pos, bits).unwrap();
+                let accepts = |n: u64| m.check_word(n) & m.mask == 0;
+                for k in &kernels {
+                    for _ in 0..6 {
+                        let start = rng.next_u64() % 1000;
+                        let end = start + rng.next_u64() % 40;
+                        assert_eq!(k.scan(&m, start, end), (start..=end).find(|&n| accepts(n)), "{k:?} absorb {pos} bits {bits} {start}..={end}");
+                    }
+                    for len in 0..9u64 {
+                        assert_eq!(k.scan(&m, 24, 24 + len), (24..=24 + len).find(|&n| accepts(n)), "{k:?} len {len}");
+                    }
+                    let last = last_nonce(bits);
+                    assert_eq!(k.scan(&m, last - 20, last), ((last - 20)..=last).find(|&n| accepts(n)), "{k:?}");
+                    assert_eq!(k.scan(&m, u64::MAX - 9, u64::MAX), ((u64::MAX - 9)..=u64::MAX).find(|&n| accepts(n)), "{k:?}");
+                }
+            }
+        }
+    }
+
+    /// The parallel search returns the oracle's least nonce (the transcript's own sponge, one copy per candidate).
+    #[test]
+    fn the_search_is_the_oracle_scan() {
+        for i in 0..6usize {
+            let t = transcript(format!("pow kernels {i}").as_bytes(), i % 4);
+            for bits in [6u32, 10, 15] {
+                assert_eq!(search_nonce(&t, bits), Some(search_nonce_oracle(&t, bits)), "transcript {i} bits {bits}");
+            }
+        }
+    }
 }

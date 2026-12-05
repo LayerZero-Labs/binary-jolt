@@ -127,7 +127,7 @@ The last cycle must fetch the halt instruction for the public exit kind. A plain
 Every run of E_J(Π) on inputs within Π's limits that reaches the tracer's halt with exit kind p (J5.7)
 at a cycle < T = 2^n for an admitted n, that stays inside the
 declared window 2^L (J6.1), and whose M operations fit the M table of the parameter set (at most 2^ℓ rows with
-ℓ <= n - 1, so at most T/2 M cycles, the M extension's M4), has a satisfying assignment **for some admitted (ℓ, ℓ′)**: the honest
+ℓ <= n, so at most T M cycles, the M extension's M4), has a satisfying assignment **for some admitted (ℓ, ℓ′)**: the honest
 prover takes ℓ′ = 0 (no pair table) whenever BitZ's M16 matching does not exist for the run, for example an image
 that contains MULHU but executes only MUL. In this frontend ℓ = 0 (no M table, no M stage) is admitted for every P,
 an extension of the RV64IMAC protocol's admission, whose M12 keeps ℓ = 0 iff P = 0: the honest prover takes ℓ = 0

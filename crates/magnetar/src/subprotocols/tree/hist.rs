@@ -18,25 +18,45 @@ pub(super) struct AddrHist {
 }
 
 impl AddrHist {
-    /// sum_a single[a] f(a) over the histogram's addresses (in parallel).
+    /// (q0, q_inf) of an i round: sum_a single[a] (s0(a), s_inf(a)) over the histogram's addresses,
+    /// with s0(a) = sum_rest L_{0,rest} R_{0,rest} and s_inf(a) = sum_rest (L_0 + L_1)(R_0 + R_1)
+    /// at address a (`bs`). Portable/NEON form: unreduced products (one reduction per address for
+    /// the rest sums, one per task for the weighted sums); the values are those of `K` arithmetic.
     #[cfg(not(zmm))]
-    pub(super) fn sum2(&self, f: impl Fn(u32) -> (K, K) + Sync) -> (K, K) {
+    pub(super) fn isum(&self, bs: &ByteSlots, nrest: usize) -> (K, K) {
+        use crate::field::simd::{Mul, Wide, V};
+        assert!(4 * nrest <= 32);
         let addr = |k: usize| self.addrs.as_ref().map_or(k as u32, |a| a[k]);
         self.single
             .par_iter()
             .enumerate()
             .with_min_len(1 << 10)
-            .map(|(k, &w)| {
-                let (x, y) = f(addr(k));
-                (w * x, w * y)
-            })
-            .reduce(|| (zero(), zero()), |a, b| (a.0 + b.0, a.1 + b.1))
+            .fold(
+                || (Wide::zero(), Wide::zero()),
+                |(mut a, mut b), (k, &w)| {
+                    let mut buf = [zero(); 32];
+                    bs.add(addr(k), &mut buf[..4 * nrest]);
+                    let (mut s0, mut si) = (Wide::zero(), Wide::zero());
+                    for rest in 0..nrest {
+                        let (l0, l1) = (V::at(&buf, 2 * rest), V::at(&buf, 2 * rest + 1));
+                        let (r0, r1) = (V::at(&buf, 2 * nrest + 2 * rest), V::at(&buf, 2 * nrest + 2 * rest + 1));
+                        s0.madd2(l0, r0);
+                        si.madd2(l0.add(l1), r0.add(r1));
+                    }
+                    let w = Mul::new(w);
+                    a.madd(&w, s0.reduced());
+                    b.madd(&w, si.reduced());
+                    (a, b)
+                },
+            )
+            .map(|(a, b)| (a.get(), b.get()))
+            .reduce(|| (zero(), zero()), |x, y| (x.0 + y.0, x.1 + y.1))
     }
 }
 
 impl AddrHist {
-    /// `sum2(|a| i_round_value(bs, a, nrest))` with four addresses in the lanes of ZMM registers:
-    /// their rest products and their histogram weights are one ZMM product per sum.
+    /// [`AddrHist::isum`] with four addresses in the lanes of ZMM registers: their rest products
+    /// and their histogram weights are one ZMM product per sum.
     #[cfg(zmm)]
     pub(super) fn isum(&self, bs: &ByteSlots, nrest: usize) -> (K, K) {
         use crate::field::simd::{Mul4, Wide4, V, V4};
@@ -229,6 +249,7 @@ impl AddrGroups {
         let split = tau.len() / 2;
         let (lo, hi) = (eq_table(&tau[..split]), eq_table(&tau[split..]));
         let mask = (1usize << split) - 1;
+        #[cfg(zmm)]
         let w = |u: u32| lo[u as usize & mask] * hi[u as usize >> split];
         // Segmented sums over fixed chunks of `order` (groups may be very unequal), outside the
         // largest group.
@@ -236,38 +257,15 @@ impl AddrGroups {
         let (b0, b1) = (if self.big == 0 { 0 } else { self.groups[self.big - 1].1 as usize }, self.groups[self.big].1 as usize);
         let chunks: Vec<(usize, usize)> =
             [(0, b0), (b1, self.order.len())].into_iter().flat_map(|(lo, hi)| (lo..hi).step_by(CHUNK).map(move |s| (s, (s + CHUNK).min(hi)))).collect();
-        #[cfg(not(zmm))]
+        // Each chunk writes the sums of the groups that start in it straight into `single`, and
+        // returns only the partial sum of the group it starts inside of; no per-group list and no
+        // serial pass over the groups. x86-64: four cycles' eq products per ZMM product; other
+        // targets: unreduced products, one reduction per group and chunk.
         let single = {
-            let parts: Vec<Vec<(usize, K)>> = chunks
-                .into_par_iter()
-                .map(|(s, e)| {
-                    let mut g = self.groups.partition_point(|&(_, end)| end as usize <= s);
-                    let (mut out, mut acc) = (Vec::new(), zero());
-                    for i in s..e {
-                        while self.groups[g].1 as usize <= i {
-                            out.push((g, acc));
-                            acc = zero();
-                            g += 1;
-                        }
-                        acc += w(self.order[i]);
-                    }
-                    out.push((g, acc));
-                    out
-                })
-                .collect();
-            let mut single = vec![zero(); self.groups.len()];
-            for (g, v) in parts.into_iter().flatten() {
-                single[g] += v;
-            }
-            single[self.big] = single.iter().fold(one(), |a, &x| a + x);
-            single
-        };
-        // x86-64: each chunk writes the sums of the groups that start in it straight into `single`
-        // (four cycles' eq products per ZMM product), and returns only the partial sum of the group
-        // it starts inside of; no per-group list and no serial pass over the groups.
-        #[cfg(zmm)]
-        let single = {
+            #[cfg(zmm)]
             use crate::field::simd::{mul4, V4, V};
+            #[cfg(not(zmm))]
+            use crate::field::simd::{Wide, V};
             #[derive(Clone, Copy)]
             struct Out(*mut K);
             // SAFETY: each group's entry is written by the one chunk where the group starts.
@@ -279,11 +277,12 @@ impl AddrGroups {
             let heads: Vec<(usize, K)> = chunks
                 .into_par_iter()
                 .filter_map(|(s, e)| {
+                    // The Send wrapper whole: the closure would otherwise capture its raw-pointer field alone.
+                    #[allow(clippy::redundant_locals)]
                     let out = out;
                     let mut g = self.groups.partition_point(|&(_, end)| end as usize <= s);
                     let first = (g, start(g) < s);
                     let mut head = None;
-                    let mut acc = zero();
                     let close = |g: usize, acc: K, head: &mut Option<(usize, K)>| {
                         if g == first.0 && first.1 {
                             *head = Some((g, acc));
@@ -292,25 +291,44 @@ impl AddrGroups {
                             unsafe { *out.0.add(g) = acc };
                         }
                     };
-                    let mut i = s;
-                    while i < e {
-                        let n = (e - i).min(4);
-                        let p: [V; 4] = if n == 4 {
-                            let us: [usize; 4] = std::array::from_fn(|k| self.order[i + k] as usize);
-                            mul4(V4::from_lanes(us.map(|u| V::at(&lo, u & mask))), V4::from_lanes(us.map(|u| V::at(&hi, u >> split)))).lanes()
-                        } else {
-                            std::array::from_fn(|k| if k < n { V::of(w(self.order[i + k])) } else { V::zero() })
-                        };
-                        for (k, pk) in p.into_iter().enumerate().take(n) {
-                            while self.groups[g].1 as usize <= i + k {
-                                close(g, acc, &mut head);
-                                acc = zero();
+                    #[cfg(zmm)]
+                    let acc = {
+                        let mut acc = zero();
+                        let mut i = s;
+                        while i < e {
+                            let n = (e - i).min(4);
+                            let p: [V; 4] = if n == 4 {
+                                let us: [usize; 4] = std::array::from_fn(|k| self.order[i + k] as usize);
+                                mul4(V4::from_lanes(us.map(|u| V::at(&lo, u & mask))), V4::from_lanes(us.map(|u| V::at(&hi, u >> split)))).lanes()
+                            } else {
+                                std::array::from_fn(|k| if k < n { V::of(w(self.order[i + k])) } else { V::zero() })
+                            };
+                            for (k, pk) in p.into_iter().enumerate().take(n) {
+                                while self.groups[g].1 as usize <= i + k {
+                                    close(g, acc, &mut head);
+                                    acc = zero();
+                                    g += 1;
+                                }
+                                acc += pk.get();
+                            }
+                            i += n;
+                        }
+                        acc
+                    };
+                    #[cfg(not(zmm))]
+                    let acc = {
+                        let mut acc = Wide::zero();
+                        for i in s..e {
+                            while self.groups[g].1 as usize <= i {
+                                close(g, acc.get(), &mut head);
+                                acc = Wide::zero();
                                 g += 1;
                             }
-                            acc += pk.get();
+                            let u = self.order[i] as usize;
+                            acc.madd2(V::at(&lo, u & mask), V::at(&hi, u >> split));
                         }
-                        i += n;
-                    }
+                        acc.get()
+                    };
                     close(g, acc, &mut head);
                     head
                 })

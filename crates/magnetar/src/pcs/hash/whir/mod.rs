@@ -30,13 +30,14 @@ pub mod transport;
 mod adapter;
 mod hooks;
 mod residency;
+mod stream;
 
 use adapter::*;
 use hooks::{lying, Hook};
 #[cfg(test)]
 pub(crate) use hooks::{lie, verdict};
 pub use residency::Residency;
-use residency::{release, restore};
+use residency::{initial_rows, release, restore_words};
 
 pub use codec::{encode_hint, max_hint_bytes, reconstruct};
 pub use field::{GhashEmbedding, Poly256};
@@ -171,13 +172,14 @@ pub struct WhirCommitment {
 /// The prover's data: Plonky3's (the words, the codeword, the tree) and the OOD sample once sent.
 ///
 /// Between the commit-time exchange and the opening (the whole PIOP) a released slot ([`Residency`]) keeps only the
-/// tree's digest layers: the codeword and the words are released ([`release`]) and re-created bit for bit at the
-/// opening ([`restore`]). Prover-only: no byte of the proof depends on it.
+/// tree's digest layers: the codeword is never held whole (the commit streams it into the tree, [`stream`]), the words
+/// are released ([`release`]), and the opening re-creates the words and the codeword rows it opens bit for bit
+/// ([`restore_words`], [`initial_rows`]). Prover-only: no byte of the proof depends on it.
 ///
 /// A clone is shallow: it shares the codeword, the tree and the words with the original (Plonky3's prover data shares
 /// its Merkle data and its tables), so a kept precommitment can be handed to many proofs without encoding it again
-/// (`prover::slots::PrecommitmentCache`). A released slot's clone shares its digest layers, and [`restore`] needs
-/// them exclusively, so only a kept slot is issued that way.
+/// (`prover::slots::PrecommitmentCache`). A released slot's clone shares its digest layers, and the opening needs
+/// them exclusively ([`restore_words`]), so only a kept slot is issued that way.
 #[derive(Clone)]
 pub struct WhirData {
     #[doc(hidden)]
@@ -213,8 +215,9 @@ fn encode_commitment(c: &WhirCommitment) -> PcsResult<Vec<u8>> {
 }
 
 /// Reviewed for reuse: a clone of [`WhirData`] shares the tree and the tables (Plonky3's `Arc`s; table writes copy on
-/// write), no opening mutates them, and [`release`] / [`restore`] need exclusive ownership (`Arc::get_mut`), so a
-/// shared released slot fails closed. A precommitment is committed at the default residency, kept. Evidence:
+/// write), no opening mutates them, and [`release`] / [`restore_words`] need exclusive ownership (`Arc::get_mut`), so a
+/// shared released slot fails closed. A precommitment is kept at the default residency ([`Residency::Keep`]) and
+/// at [`Residency::Auto`]. Evidence:
 /// `per_role_two_proofs_from_one_precommitment_cache`.
 impl<P: WhirProfile> crate::pcs::ReusablePrecommitment for BinaryWhir<P> {
     fn issuable(data: &WhirData) -> bool {
@@ -376,14 +379,25 @@ impl<P: WhirProfile> Pcs for BinaryWhir<P> {
         let g = &slot.geometry;
         let words = {
             let _span = crate::runtime::measure::span("whir.commit.words");
-            words64(input.carriers, 1 << g.log)?
+            words64(&input.carriers, 1 << g.log)?
         };
         let packed = PackedWords::<F>::from_word_vec(words).ok_or(PcsError::Witness("packed words".into()))?;
-        let pcs = whir_pcs::<transport::NullChallenger>(g)?;
+        // W3: a slot whose codeword is released never holds it whole: the tree takes it one coset at a time and keeps
+        // a placeholder of zero pages as its leaves, dropped here; the opening re-creates the rows it reads
+        // ([`initial_rows`]).
+        let streamed = pk.residency.releases(slot);
         let span = crate::runtime::measure::span("whir.commit.encode_tree");
-        let (root, data) = p3_binary_pcs::BooleanMultilinearPcs::commit_packed(&pcs, packed, &mut transport::NullChallenger)
-            .map_err(|e| PcsError::Backend(format!("WHIR commit: {e:?}").into()))?;
+        let committed = if streamed {
+            p3_binary_pcs::BooleanMultilinearPcs::commit_packed(&streamed_pcs(g)?, packed, &mut transport::NullChallenger)
+        } else {
+            p3_binary_pcs::BooleanMultilinearPcs::commit_packed(&whir_pcs::<transport::NullChallenger>(g)?, packed, &mut transport::NullChallenger)
+        };
+        let (root, mut data) = committed.map_err(|e| PcsError::Backend(format!("WHIR commit: {e:?}").into()))?;
         drop(span);
+        if streamed {
+            let tree = std::sync::Arc::get_mut(&mut data.merkle_data).ok_or(PcsError::Witness("the WHIR tree is shared at commit time".into()))?;
+            drop(tree.take_leaves());
+        }
         let [root] = root.roots() else {
             return Err(PcsError::Backend("the WHIR commitment is not one root".into()));
         };
@@ -398,8 +412,8 @@ impl<P: WhirProfile> Pcs for BinaryWhir<P> {
         } else {
             None
         };
-        let mut data = WhirData { data, ood: ood.clone(), released: false };
-        if slot.precommitted() && pk.residency.releases() {
+        let mut data = WhirData { data, ood: ood.clone(), released: streamed };
+        if slot.precommitted() && streamed {
             release(&mut data, g)?;
         }
         let commitment = WhirCommitment {
@@ -479,7 +493,7 @@ impl<P: WhirProfile> Pcs for BinaryWhir<P> {
         ch.send_bytes(&transport::ef_to_32(answer));
         transport::mark("ood-answer", start, ch.narg().len());
         data.ood = Some(Ood { z, answer });
-        if pk.residency.releases() {
+        if pk.residency.releases(slot) {
             release(data, &slot.geometry)?;
         }
         Ok(absorbed)
@@ -500,7 +514,8 @@ impl<P: WhirProfile> Pcs for BinaryWhir<P> {
         Ok((commitment, absorbed))
     }
 
-    /// A released slot (W3) reads its carriers again at the opening, to re-create its words and codeword.
+    /// A released slot (W3) reads its carriers again at the opening, to re-create its words and the codeword rows it
+    /// opens.
     fn wants_carriers(data: &WhirData) -> bool {
         data.released
     }
@@ -614,17 +629,25 @@ fn open_slot(g: &Geometry, ch: &mut ProverChannel, opening: ProverOpening<'_, Bi
     }
     let ood = opening.data.ood.clone().ok_or(PcsError::Witness("the commitment's OOD sample was never drawn".into()))?;
     let mut data = opening.data;
-    if data.released {
+    // W3: a released slot gets its words back now and its codeword's rows when the first query phase draws them.
+    let failed = std::cell::Cell::new(false);
+    let rows = if data.released {
         let carriers = opening.carriers.ok_or(PcsError::Witness("a released WHIR slot needs its carriers at the opening".into()))?;
-        restore(&mut data, g, carriers, &opening.commitment.root)?;
-    }
+        restore_words(&mut data, g, &carriers)?;
+        Some(initial_rows(g, carriers, opening.commitment.root, &failed))
+    } else {
+        None
+    };
     let mosaic = mosaic_claim(&opening.claim.point, opening.claim.value);
     let openings = [mosaic.opening.clone(), ood_opening(&ood.z)];
     let pcs = whir_pcs::<transport::LiveProver<'_>>(g)?;
     let mut live = transport::LiveProver::new(ch, true);
     let span = crate::runtime::measure::span("whir.open.plonky3");
-    let result = pcs.open_weighted_deferred(data.data, &openings, &[], &mut live);
+    let result = pcs.open_weighted_deferred_rows(data.data, &openings, &[], &mut live, rows);
     drop(span);
+    if failed.get() {
+        return Err(PcsError::Witness("the re-encoded WHIR codeword rows are not the committed ones".into()));
+    }
     let groups: Vec<Vec<transport::Draw>> = live.groups.drain(..).collect();
     let events = live.events.take().unwrap_or_default();
     live.finish()?;

@@ -23,7 +23,7 @@ use rayon::prelude::*;
 
 /// Smallest ℓ of this prototype: the bit-sliced kernels (Spartan's small-value rounds, the
 /// definition layers, the trees) work on 64-row chunks and Spartan needs 2^8 rows. ℓ = 8 is a
-/// parameter set of the spec (1 <= ℓ <= n − 1); programs with fewer than 256 M cycles use it.
+/// parameter set of the spec (1 <= ℓ <= n); programs with fewer than 256 M cycles use it.
 pub const L_MIN: usize = 8;
 
 /// ℓ without an M table, hence no M block: an image without M operations (ROM specialization) or a run without M
@@ -199,23 +199,26 @@ pub struct MTable {
     pub rows: Vec<MRow>,
 }
 
-/// Choose the smallest supported table with space for `count` rows; `None` if it exceeds n − 1 (the trace must be padded to a larger n).
-/// For an image with M operations this is at least `L_MIN`, also for `count` = 0 (the admission `choose_n` checks; the
-/// honest prover's empty-run rule is `pairs::choose`'s).
+/// Choose the smallest supported table with space for `count` rows; `None` if it exceeds n (the trace must be padded to
+/// a larger n). For an image with M operations this is at least `L_MIN`, also for `count` = 0 (the admission `choose_n`
+/// checks; the honest prover's empty-run rule is `pairs::choose`'s). ℓ = n (more than T/2 M cycles, rv64m.md M4) keeps
+/// the trace at n: its G has at most the carriers of the same tables at n + 1 (J10.2: only the CPU part grows with n),
+/// so it is never worse than padding, and it halves the CPU part.
 pub fn choose_l(n: usize, ops: u16, count: usize) -> Option<usize> {
     if ops == 0 {
         return Some(NO_TABLE);
     }
     let l = L_MIN.max(count.next_power_of_two().trailing_zeros() as usize);
-    (l < n).then_some(l)
+    (l <= n).then_some(l)
 }
 
 impl MTable {
-    /// The z_M planes (inputs, then the DL-M2 and DL-M1 definitions).
+    /// The z_M planes (inputs, then the DL-M2 and DL-M1 definitions), storing the columns up to the last one the
+    /// circuit uses ([`witness::generate_stored`]: the unused rest of the 2^z_bits layout is not kept).
     pub fn planes(&self, mc: &Circuit) -> Planes {
         let _s = crate::runtime::measure::span("m.table.planes");
         let src = RowInputs::new(mc, &self.rows);
-        witness::generate(mc, self.rows.len(), &src)
+        witness::generate_stored(mc, self.rows.len(), &src)
     }
 }
 
@@ -341,4 +344,100 @@ pub fn violations(mc: &Circuit, planes: &Planes) -> Vec<(usize, String)> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod planes_tests {
+    use super::*;
+    use crate::protocol::TestRng;
+    use crate::zkvm::witness::{generate, DenseBuilder};
+
+    /// 40 chunks of M rows: random rows up to row 1500, then copies of one padding row (chunks 24 .. 40 a constant
+    /// tail), with row `flip` (if any) changed.
+    fn rows(flip: Option<usize>) -> Vec<MRow> {
+        let mut rng = TestRng(0x5703);
+        let mut r = |_: usize| MRow {
+            x: rng.next_u64(),
+            y: rng.next_u64(),
+            w: rng.next_u64(),
+            cc: rng.next_u64(),
+            k: rng.next_u64() as u16,
+            q: rng.next_u64(),
+            r: rng.next_u64(),
+            c1: rng.next_u64(),
+            c2: rng.next_u64(),
+            c3: rng.next_u64(),
+            c4: rng.next_u64(),
+            t: rng.next_u64() as u32,
+        };
+        let mut rows: Vec<MRow> = (0..1500).map(&mut r).collect();
+        let pad = MRow { x: 7, y: u64::MAX, t: 2559, ..MRow::default() };
+        rows.resize(40 * 64, pad);
+        if let Some(j) = flip {
+            rows[j].x ^= 1;
+        }
+        rows
+    }
+
+    /// Stored M planes ([`MTable::planes`]) read as the dense planes of [`generate`]: every word, readers and plans
+    /// of each block's columns in place (the stored chunk itself), and fewer columns stored than the layout has.
+    #[test]
+    fn stored_planes_read_as_the_dense_planes() {
+        let mc = Circuit::m_table_for(12, crate::zkvm::rom::MOP_ALL);
+        let rows = rows(None);
+        let dense = generate(&mc, rows.len(), &RowInputs::new(&mc, &rows));
+        let stored = MTable { tau: rows.iter().map(|r| r.t).collect(), rows: rows.clone() }.planes(&mc);
+        assert!(dense.is_dense() && !stored.is_dense() && stored.stride() < stored.z_cols, "stride {}", stored.stride());
+        assert_eq!(stored.to_dense().dense_words(), dense.dense_words());
+        for w in [0, 23, 39] {
+            assert!((0..dense.z_cols).all(|y| stored.word(y, w) == dense.word(y, w)), "chunk {w}");
+        }
+        for b in &mc.blocks {
+            let cols: Vec<usize> = (b.base..b.base + b.size).collect();
+            let plan = stored.plan(&cols);
+            let mut idx = cols.clone();
+            let rd = stored.reader(&mut [&mut idx]);
+            let (mut buf, mut rbuf) = (stored.buf(), rd.buf());
+            for w in 0..stored.words {
+                let cw = stored.chunk_plan(w, plan.as_ref(), &mut buf);
+                assert!(std::ptr::eq(cw.as_ptr(), stored.stored_chunk(w).as_ptr()), "block {}: the plan reads in place", b.name);
+                assert!(cols.iter().all(|&y| cw[y] == dense.word(y, w)), "block {} chunk {w}", b.name);
+                let rw = rd.chunk(w, &mut rbuf);
+                assert!(idx.iter().zip(&cols).all(|(&i, &y)| rw[i] == dense.word(y, w)), "block {} chunk {w}: reader", b.name);
+            }
+        }
+    }
+
+    /// The builders' tails (from the chunk equalities recorded as the chunks are written, in pushes that end inside
+    /// blocks of 16 chunks and inside the tail; or from a run of copies) are the scanned ones, dense and stored, with
+    /// the tail whole and cut short by a changed row.
+    #[test]
+    fn builder_tails_are_the_scanned_tails() {
+        let mc = Circuit::m_table_for(12, crate::zkvm::rom::MOP_ALL);
+        for (flip, want) in [(None, 24..40), (Some(64 * 31 + 5), 32..40)] {
+            let rows = rows(flip);
+            for stored in [false, true] {
+                let mut b = if stored { DenseBuilder::stored(&mc, rows.len()) } else { DenseBuilder::new(&mc, rows.len()) };
+                let mut at = 0;
+                for cut in [5, 18, 26, 40] {
+                    b.push(&mc, &RowInputs::new(&mc, &rows[64 * at..64 * cut]), cut - at);
+                    at = cut;
+                }
+                let p = b.finish();
+                assert!(p.has_equalities());
+                assert_eq!(p.scanned_tail(), want, "stored={stored} flip={flip:?}: the scan");
+                assert_eq!(p.tail_chunks(), want, "stored={stored} flip={flip:?}");
+                // A run of copies that starts after the tail does, ends before it, or covers the changed chunk's
+                // neighbours only.
+                let dense = p.to_dense();
+                for run in [26..39, 30..40, 33..38, 24..31, 0..0] {
+                    let copies = Planes::dense(dense.z_cols, dense.words, dense.dense_words().to_vec()).with_copies(run.clone());
+                    let ok = (run.start + 1..run.end).all(|w| dense.stored_chunk(w) == dense.stored_chunk(w - 1));
+                    if ok {
+                        assert_eq!(copies.tail_chunks(), want, "copies {run:?} flip={flip:?}");
+                    }
+                }
+            }
+        }
+    }
 }

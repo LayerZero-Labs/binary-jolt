@@ -996,6 +996,26 @@ mod tests {
         fibonacci_trace_slot_vector(None, "without-m-table", FIBONACCI_WITHOUT_M_TABLE);
     }
 
+    /// An M table as large as the trace (ℓ = n, rv64m.md M4) end to end: fibonacci at n = N_MIN with ℓ = n selected
+    /// (2^n padding rows; it executes no M instruction), no pair table and the least general-row prefix. Its G takes
+    /// n_G = n + 9 (J10.2: 323·2^n + 20480 bits used), N = 2^(n+2), and the proof verifies.
+    #[test]
+    fn i1_fibonacci_with_an_m_table_as_large_as_the_trace() {
+        type W = crate::pcs::hash::DefaultHash;
+        let (elf, config, fixture) = corpus_guest("fibonacci");
+        let n = crate::pcs::N_MIN;
+        let (parts, facts) = parts_from_elf_with_l::<W>(&elf, config, &fixture, STANDARD_PROVIDERS, n, false).unwrap();
+        let p = &parts.params;
+        assert_eq!((p.n, p.l, p.l_g, p.lp, facts.lp), (n, n, crate::subprotocols::mtable::L_G_MIN, NO_TABLE, NO_TABLE), "ℓ = n");
+        assert_eq!(parts.slots.g.log_carriers(), n + 2, "G's carriers at ℓ = n");
+        let dir = scratch::<W>("l-eq-n");
+        let (pk, vk) = keys::<W>(&parts.slots.pcs, &KeyEnv { scratch: &dir });
+        let (public, witness) = (parts.public(), parts.witness());
+        let narg = prove::<W>(&pk, &public, &witness, witness.slots.words.clone(), Vec::new()).unwrap().0;
+        verify_unadmitted::<W>(&vk, &public, None, &narg).expect("the ℓ = n proof verifies");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// The trusted-advice end-to-end test under the opt-in per-role WHIR set, selected explicitly: C_T committed at rate
     /// 1/16, the trace at rate 1/4.
     #[test]
@@ -1057,13 +1077,14 @@ mod tests {
         refused("a key with w_f above W_F_MAX (verifier)", verified.expect("a refusal, not a panic"), "(Π2)");
         let proved = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| prove::<W>(&pk, &parts.public(), &parts.witness(), parts.witness().slots.words.clone(), Vec::new()).map(|_| ())));
         refused("a key with w_f above W_F_MAX (prover)", proved.expect("a refusal, not a panic"), "(Π2)");
-        // ℓ out of range for the key's operation set (ℓ = n), refused before the slot layout and the transcript.
+        // ℓ out of range for the key's operation set (ℓ = n + 1: an M table above the trace's 2^n rows), refused before
+        // the slot layout and the transcript.
         parts.key.w_f = crate::zkvm::prover::W_F_MIN;
         parts.key.n_max = 30;
         parts.params.n = 20;
-        parts.params.l = 20;
+        parts.params.l = 21;
         parts.key.ops = crate::zkvm::rom::MOP_ALL;
-        refused("ℓ = n", verify_unadmitted::<W>(&vk, &parts.public(), None, &[]), "the M block's parameters");
+        refused("ℓ = n + 1", verify_unadmitted::<W>(&vk, &parts.public(), None, &[]), "the M block's parameters");
     }
 
     /// §6.4(c) of the split-table design: ℓ_g is bound by the statement digest even where it leaves the layout's geometry

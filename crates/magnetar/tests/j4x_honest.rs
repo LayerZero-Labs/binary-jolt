@@ -1,5 +1,5 @@
 //! J4x: the honest prover's parameter choice (J2.3, J14.2 S1, S2, S7; plan §4.3's refinement column): the chosen n,
-//! L and d_U are the least admitted, and a run with more than T/2 M cycles takes the next n (R1 #13).
+//! L and d_U are the least admitted, and a run with more than T M cycles takes the next n (R1 #13; ℓ = n, rv64m.md M4).
 
 use magnetar::subprotocols::mtable;
 use magnetar::subprotocols::mtable::pairs;
@@ -15,13 +15,18 @@ fn n_is_the_least_admitted() {
     }
     // n_min holds.
     assert_eq!(choose_n(5, 0, 0, 12, 30).unwrap(), 12);
-    // M cycles: at most T/2 (2^ℓ rows, ℓ < n, ℓ >= the M table's minimum).
+    // M cycles: at most T (2^ℓ rows, ℓ <= n, ℓ >= the M table's minimum).
     let ops = 1u16; // MUL
-    assert_eq!(choose_n(100, 512, ops, 1, 30).unwrap(), 10);
-    assert_eq!(choose_n(100, 513, ops, 1, 30).unwrap(), 11, "more than T/2 M cycles takes the next n");
-    assert_eq!(choose_n(100, 1, ops, 1, 30).unwrap(), mtable::L_MIN + 1, "the M table's least size");
+    assert_eq!(choose_n(100, 512, ops, 1, 30).unwrap(), 9, "ℓ = n");
+    assert_eq!(choose_n(100, 513, ops, 1, 30).unwrap(), 10, "more than T M cycles takes the next n");
+    assert_eq!(choose_n(100, 1, ops, 1, 30).unwrap(), mtable::L_MIN, "the M table's least size");
+    assert_eq!(choose_n(3000, 4096, ops, 1, 30).unwrap(), 12, "ℓ = n = 12");
+    // ℓ = n also at n_max (its layout's carriers are checked against the backend's rows, J14.4); more is refused.
+    assert_eq!(choose_n(100, 512, ops, 1, 9).unwrap(), 9, "ℓ = n at n_max");
+    assert!(choose_n(100, 513, ops, 1, 9).is_err(), "more than T M cycles at n_max");
+    assert_eq!(choose_n(100, 256, ops, 8, 8).unwrap(), 8, "ℓ = n = L_MIN at n_max");
     // Least: n − 1 fails one of the two conditions.
-    for (h, m) in [(3000u64, 0usize), (3000, 2049), (70_000, 40_000), (10, 300)] {
+    for (h, m) in [(3000u64, 0usize), (3000, 2049), (3000, 4096), (3000, 4097), (70_000, 40_000), (10, 300)] {
         let n = choose_n(h, m, ops, 1, 30).unwrap();
         let fits = |n: usize| (h < 1u64 << n) && mtable::choose_l(n, ops, m).is_some();
         assert!(fits(n) && !fits(n - 1), "h {h}, m {m}: n {n}");
