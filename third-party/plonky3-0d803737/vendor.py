@@ -15,8 +15,8 @@ import shutil
 import sys
 import tomllib
 
-ROOTS = ["p3-binary-field", "p3-binary-pcs", "p3-challenger", "p3-commit", "p3-field", "p3-keccak", "p3-maybe-rayon",
-         "p3-merkle-tree", "p3-multilinear-util", "p3-sumcheck", "p3-symmetric", "p3-util", "p3-whir"]
+ROOTS = ["p3-binary-dft", "p3-binary-field", "p3-binary-pcs", "p3-challenger", "p3-commit", "p3-field", "p3-keccak",
+         "p3-maybe-rayon", "p3-merkle-tree", "p3-multilinear-util", "p3-sumcheck", "p3-symmetric", "p3-util", "p3-whir"]
 PACKAGE_KEYS = ["name", "description", "version", "edition", "license", "repository", "homepage", "keywords",
                 "categories", "rust-version", "build", "links"]
 

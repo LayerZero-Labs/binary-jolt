@@ -278,7 +278,8 @@ pub fn json(records: &[Record]) -> serde_json::Value {
 // sampler thread reads the resident set size every millisecond and each span adds
 // `rss_start=<GB> rss_max=<GB> rss_end=<GB>` (its high-water mark while open) and its open
 // interval `t0=<ms> t1=<ms>`; when MAGNETAR_RSS names a path (anything but `1`), the samples are
-// also appended there as `<ms> <MB>` lines.
+// also appended there as `<ms> <rss MB> <footprint MB>` lines after a `# epoch_unix=` header (macOS: the
+// footprint also counts pages held compressed or swapped out; span lines add `fp_max`, `fp_end`).
 // ---------------------------------------------------------------------------------------------
 
 fn timing_enabled() -> bool {
@@ -303,6 +304,13 @@ pub fn note(line: impl FnOnce() -> String) {
 
 /// The process's resident set size in bytes (0 where unsupported).
 pub fn resident_bytes() -> u64 {
+    memory_bytes().0
+}
+
+/// The process's resident set size and its physical footprint in bytes (macOS: `ri_phys_footprint`, which also
+/// counts the process's pages held compressed or swapped out, so footprint − resident is what memory pressure took
+/// away; elsewhere the footprint is the resident size). (0, 0) where unsupported.
+pub fn memory_bytes() -> (u64, u64) {
     #[cfg(target_os = "macos")]
     {
         let mut info: libc::rusage_info_v2 = unsafe { std::mem::zeroed() };
@@ -311,17 +319,18 @@ pub fn resident_bytes() -> u64 {
             libc::proc_pid_rusage(libc::getpid(), libc::RUSAGE_INFO_V2, &mut info as *mut _ as *mut libc::rusage_info_t)
         };
         if ok == 0 {
-            info.ri_resident_size
+            (info.ri_resident_size, info.ri_phys_footprint)
         } else {
-            0
+            (0, 0)
         }
     }
     #[cfg(not(target_os = "macos"))]
     {
-        std::fs::read_to_string("/proc/self/statm")
+        let r = std::fs::read_to_string("/proc/self/statm")
             .ok()
             .and_then(|s| s.split_whitespace().nth(1).and_then(|p| p.parse::<u64>().ok()))
-            .map_or(0, |pages| pages * 4096)
+            .map_or(0, |pages| pages * 4096);
+        (r, r)
     }
 }
 
@@ -350,8 +359,8 @@ fn heap() -> String {
     String::new()
 }
 
-/// High-water marks of the open spans: (span id, max resident bytes).
-static OPEN: Mutex<Vec<(usize, u64)>> = Mutex::new(Vec::new());
+/// High-water marks of the open spans: (span id, max resident bytes, max footprint bytes).
+static OPEN: Mutex<Vec<(usize, u64, u64)>> = Mutex::new(Vec::new());
 
 fn rss_enabled() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
@@ -363,15 +372,21 @@ fn rss_enabled() -> bool {
             std::thread::spawn(move || {
                 use std::io::Write;
                 let mut log = path.and_then(|p| std::fs::File::create(p).ok()).map(std::io::BufWriter::new);
+                if let Some(f) = log.as_mut() {
+                    // The wall clock at the sampler's epoch, to line the samples up with system-wide counters.
+                    let unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64());
+                    let _ = writeln!(f, "# epoch_unix={:.3} ms={:.1} columns: ms rss_MB footprint_MB", unix, epoch_ms());
+                }
                 let mut k = 0u64;
                 loop {
                     std::thread::sleep(std::time::Duration::from_millis(1));
-                    let r = resident_bytes();
+                    let (r, fp) = memory_bytes();
                     for e in OPEN.lock().unwrap().iter_mut() {
                         e.1 = e.1.max(r);
+                        e.2 = e.2.max(fp);
                     }
                     if let Some(f) = log.as_mut() {
-                        let _ = writeln!(f, "{:.1} {}", epoch_ms(), r >> 20);
+                        let _ = writeln!(f, "{:.1} {} {}", epoch_ms(), r >> 20, fp >> 20);
                         k += 1;
                         if k.is_multiple_of(256) {
                             let _ = f.flush();
@@ -401,8 +416,8 @@ pub fn span(name: &'static str) -> Span {
         use std::sync::atomic::{AtomicUsize, Ordering};
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
-        let r = resident_bytes();
-        OPEN.lock().unwrap().push((id, r));
+        let (r, fp) = memory_bytes();
+        OPEN.lock().unwrap().push((id, r, fp));
         (id, r, epoch_ms())
     });
     Span { name, start: timing_enabled().then(|| (Instant::now(), cpu_secs())), rss }
@@ -415,15 +430,20 @@ impl Drop for Span {
             let now = cpu_secs();
             let cpu = now.0 - c.0;
             let rss = self.rss.map_or(String::new(), |(id, r0, t0)| {
-                let r1 = resident_bytes();
+                let (r1, fp1) = memory_bytes();
                 let mut open = OPEN.lock().unwrap();
-                let max = open.iter().position(|e| e.0 == id).map_or(r1, |i| open.swap_remove(i).1).max(r1);
+                let (max, fp_max) = open.iter().position(|e| e.0 == id).map_or((r1, fp1), |i| {
+                    let e = open.swap_remove(i);
+                    (e.1, e.2)
+                });
                 let gb = |b: u64| b as f64 / 1e9;
                 format!(
-                    " rss_start={:.3} rss_max={:.3} rss_end={:.3} t0={t0:.1} t1={:.1} pool={:.3}{}",
+                    " rss_start={:.3} rss_max={:.3} rss_end={:.3} fp_max={:.3} fp_end={:.3} t0={t0:.1} t1={:.1} pool={:.3}{}",
                     gb(r0),
-                    gb(max),
+                    gb(max.max(r1)),
                     gb(r1),
+                    gb(fp_max.max(fp1)),
+                    gb(fp1),
                     epoch_ms(),
                     gb(crate::runtime::pool::held_bytes() as u64),
                     heap() + &crate::runtime::pool::allocator_marks().map_or(String::new(), |(l, m)| format!(" large={:.3} mark={:.3}", gb(l as u64), gb(m as u64)))

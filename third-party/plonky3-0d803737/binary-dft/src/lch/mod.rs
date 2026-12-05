@@ -1,3 +1,4 @@
+// Modified by LayerZero Labs in 2026 (from Plonky3); see third-party/plonky3-0d803737/MODIFICATIONS.md.
 //! The Lin-Chung-Han additive NTT.
 
 mod schedule;
@@ -12,7 +13,7 @@ use p3_matrix::dense::{RowMajorMatrix, RowMajorMatrixView};
 use p3_maybe_rayon::prelude::*;
 use p3_util::log2_strict_usize;
 pub(crate) use schedule::BUTTERFLY_GRAIN;
-use schedule::{CACHED_MATRIX_BYTES, Schedule, run, run_cosets, stage_pass};
+use schedule::{CACHED_MATRIX_BYTES, Schedule, run, run_cosets, run_forward_rows, stage_pass};
 use twiddles::Twiddles;
 
 use crate::butterfly::ButterflyField;
@@ -95,6 +96,79 @@ impl<F: ButterflyField> AdditiveNtt<F> for LchNtt<F> {
         F::lch_transform_cosets_from(&mut values, mat.values, width, log_message, Some(sink));
         RowMajorMatrix::new(values, width)
     }
+}
+
+// BINARY-JOLT FORK (prover-only; `local-prover.diff`): a few rows of a large forward transform, computed alone, and one
+// coset of a borrowed encode, for a prover that never holds the whole codeword.
+impl<F: ButterflyField> LchNtt<F> {
+    /// The rows `rows` of [`AdditiveNtt::shifted_ntt_batch`]'s result, computed alone: those rows are the
+    /// transform's, every other row is left part-way. The cost is the stages above the contiguous tiles plus the tiles
+    /// holding a wanted row ([`schedule::run_forward_rows`]).
+    pub fn shifted_ntt_batch_rows(
+        &self,
+        mut mat: RowMajorMatrix<F>,
+        shift: F,
+        rows: &[usize],
+    ) -> RowMajorMatrix<F> {
+        let width = mat.width();
+        transform_rows(&mut mat.values, width, shift, rows);
+        mat
+    }
+
+    /// Coset `coset` of [`AdditiveNtt::ntt_batch_borrowed_with`]'s codeword alone, written into `values` (one coset
+    /// long) from the message where it lies, its rows handed to `sink` under their codeword row numbers while the
+    /// transform still holds them in cache: the same rows that encoder writes there, with one coset resident.
+    ///
+    /// # Panics
+    ///
+    /// Panics unless `values` is one coset long, or if the domain exceeds the bit width of the level.
+    pub fn coset_ntt_borrowed_with(
+        &self,
+        values: &mut [F],
+        message: RowMajorMatrixView<'_, F>,
+        coset: usize,
+        sink: &RowSink<'_, F>,
+    ) {
+        let width = message.width();
+        let log_message = log2_strict_usize(message.height());
+        assert_eq!(values.len(), message.values.len(), "one coset long");
+        let first = coset << log_message;
+        let shift = domain_point::<F>(first);
+        if size_of_val(values) <= CACHED_MATRIX_BYTES {
+            values.copy_from_slice(message.values);
+            transform::<F, false>(values, width, shift);
+            sink(first, values);
+            return;
+        }
+        let shifted = |row: usize, rows: &[F]| sink(first + row, rows);
+        let shifted: &RowSink<'_, F> = &shifted;
+        run_cosets(
+            values,
+            Some(message.values),
+            width,
+            log_message,
+            &[Twiddles::new(log_message, shift)],
+            &Schedule::new::<F>(width, log_message),
+            Some(shifted),
+        );
+    }
+}
+
+/// BINARY-JOLT FORK (prover-only; `local-prover.diff`): [`transform`]'s forward rows `wanted` alone, over the coset
+/// `shift + S_l`; a matrix within one tile is transformed whole.
+pub(crate) fn transform_rows<F: ButterflyField>(
+    values: &mut [F],
+    width: usize,
+    shift: F,
+    wanted: &[usize],
+) {
+    let log_n = log2_strict_usize(values.len() / width);
+    assert!(log_n <= 1 << F::LOG_BITS, "domain exceeds field dimension");
+    if size_of_val(values) <= CACHED_MATRIX_BYTES {
+        transform::<F, false>(values, width, shift);
+        return;
+    }
+    run_forward_rows::<F>(values, width, log_n, &Twiddles::new(log_n, shift), wanted);
 }
 
 /// Transform a row-major buffer of `width` columns in place, over the coset `shift + S_l`.

@@ -1,3 +1,188 @@
+diff --git a/binary-dft/src/lch/mod.rs b/binary-dft/src/lch/mod.rs
+--- a/binary-dft/src/lch/mod.rs
++++ b/binary-dft/src/lch/mod.rs
+@@ -12,7 +12,7 @@
+ use p3_maybe_rayon::prelude::*;
+ use p3_util::log2_strict_usize;
+ pub(crate) use schedule::BUTTERFLY_GRAIN;
+-use schedule::{CACHED_MATRIX_BYTES, Schedule, run, run_cosets, stage_pass};
++use schedule::{CACHED_MATRIX_BYTES, Schedule, run, run_cosets, run_forward_rows, stage_pass};
+ use twiddles::Twiddles;
+ 
+ use crate::butterfly::ButterflyField;
+@@ -97,6 +97,79 @@
+     }
+ }
+ 
++// BINARY-JOLT FORK (prover-only; `local-prover.diff`): a few rows of a large forward transform, computed alone, and one
++// coset of a borrowed encode, for a prover that never holds the whole codeword.
++impl<F: ButterflyField> LchNtt<F> {
++    /// The rows `rows` of [`AdditiveNtt::shifted_ntt_batch`]'s result, computed alone: those rows are the
++    /// transform's, every other row is left part-way. The cost is the stages above the contiguous tiles plus the tiles
++    /// holding a wanted row ([`schedule::run_forward_rows`]).
++    pub fn shifted_ntt_batch_rows(
++        &self,
++        mut mat: RowMajorMatrix<F>,
++        shift: F,
++        rows: &[usize],
++    ) -> RowMajorMatrix<F> {
++        let width = mat.width();
++        transform_rows(&mut mat.values, width, shift, rows);
++        mat
++    }
++
++    /// Coset `coset` of [`AdditiveNtt::ntt_batch_borrowed_with`]'s codeword alone, written into `values` (one coset
++    /// long) from the message where it lies, its rows handed to `sink` under their codeword row numbers while the
++    /// transform still holds them in cache: the same rows that encoder writes there, with one coset resident.
++    ///
++    /// # Panics
++    ///
++    /// Panics unless `values` is one coset long, or if the domain exceeds the bit width of the level.
++    pub fn coset_ntt_borrowed_with(
++        &self,
++        values: &mut [F],
++        message: RowMajorMatrixView<'_, F>,
++        coset: usize,
++        sink: &RowSink<'_, F>,
++    ) {
++        let width = message.width();
++        let log_message = log2_strict_usize(message.height());
++        assert_eq!(values.len(), message.values.len(), "one coset long");
++        let first = coset << log_message;
++        let shift = domain_point::<F>(first);
++        if size_of_val(values) <= CACHED_MATRIX_BYTES {
++            values.copy_from_slice(message.values);
++            transform::<F, false>(values, width, shift);
++            sink(first, values);
++            return;
++        }
++        let shifted = |row: usize, rows: &[F]| sink(first + row, rows);
++        let shifted: &RowSink<'_, F> = &shifted;
++        run_cosets(
++            values,
++            Some(message.values),
++            width,
++            log_message,
++            &[Twiddles::new(log_message, shift)],
++            &Schedule::new::<F>(width, log_message),
++            Some(shifted),
++        );
++    }
++}
++
++/// BINARY-JOLT FORK (prover-only; `local-prover.diff`): [`transform`]'s forward rows `wanted` alone, over the coset
++/// `shift + S_l`; a matrix within one tile is transformed whole.
++pub(crate) fn transform_rows<F: ButterflyField>(
++    values: &mut [F],
++    width: usize,
++    shift: F,
++    wanted: &[usize],
++) {
++    let log_n = log2_strict_usize(values.len() / width);
++    assert!(log_n <= 1 << F::LOG_BITS, "domain exceeds field dimension");
++    if size_of_val(values) <= CACHED_MATRIX_BYTES {
++        transform::<F, false>(values, width, shift);
++        return;
++    }
++    run_forward_rows::<F>(values, width, log_n, &Twiddles::new(log_n, shift), wanted);
++}
++
+ /// Transform a row-major buffer of `width` columns in place, over the coset `shift + S_l`.
+ ///
+ /// The network runs in the level's own representation.
+diff --git a/binary-dft/src/lch/schedule.rs b/binary-dft/src/lch/schedule.rs
+--- a/binary-dft/src/lch/schedule.rs
++++ b/binary-dft/src/lch/schedule.rs
+@@ -438,7 +438,43 @@
+         deep_tiles::<F, false>(values, width, cut.tile, twiddles, sink);
+     } else if let Some((sink, first_row)) = sink {
+         hand_over_rows(values, width, first_row, sink);
++    }
++}
++
++/// BINARY-JOLT FORK (prover-only; `local-prover.diff`): the fewest contiguous tiles, as a base-two logarithm, that
++/// [`run_forward_rows`] cuts a matrix into, so that a few wanted rows leave most tiles idle.
++const SELECTIVE_LOG_TILES: usize = 10;
++
++/// BINARY-JOLT FORK (prover-only; `local-prover.diff`): [`run`]'s forward transform for the rows `wanted` alone.
++///
++/// Every stage above the contiguous tile runs over the whole matrix, as in [`run`]; the tile's own stages, which pair
++/// rows inside one tile only, run just in the tiles holding a wanted row. Those rows end as the transform's; the other
++/// rows are left part-way. The tile is cut to at most `2^(log_n - SELECTIVE_LOG_TILES)` rows.
++pub(super) fn run_forward_rows<F: ButterflyField>(
++    values: &mut [F],
++    width: usize,
++    log_n: usize,
++    twiddles: &Twiddles<F>,
++    wanted: &[usize],
++) {
++    let mut schedule = Schedule::new::<F>(width, log_n);
++    schedule.log_tile_rows = schedule
++        .log_tile_rows
++        .min(log_n.saturating_sub(SELECTIVE_LOG_TILES));
++    let cut = Cut::new(&schedule, log_n);
++    for g in (0..cut.groups).rev() {
++        group_pass::<F, false>(values, width, cut.bounds(g), cut.slab, twiddles);
+     }
++    if cut.tile > 0 {
++        values
++            .par_chunks_mut((1 << cut.tile) * width)
++            .enumerate()
++            .for_each(|(index, tile)| {
++                if wanted.iter().any(|&row| row >> cut.tile == index) {
++                    tile_stages::<F, false>(tile, width, cut.tile, 0, index, twiddles);
++                }
++            });
++    }
+ }
+ 
+ /// Forward-transform every coset of a zero-padded message, reading the message once for all of them.
+diff --git a/binary-pcs/src/whir/boolean.rs b/binary-pcs/src/whir/boolean.rs
+--- a/binary-pcs/src/whir/boolean.rs
++++ b/binary-pcs/src/whir/boolean.rs
+@@ -516,11 +516,33 @@
+     /// Before the transcript moves, no claim, or a claim of the wrong width.
+     #[allow(clippy::type_complexity)]
+     pub fn open_weighted_deferred(
++        &self,
++        prover_data: BooleanWhirData<F, EF, MT>,
++        openings: &[WeightedOpening<EF>],
++        suffix_tensors: &[Option<&SuffixTensors<EF, F>>],
++        challenger: &mut Challenger,
++    ) -> Result<(Vec<EF>, BooleanWhirDeferredProof<F, EF, MT>), BooleanWhirError>
++    where
++        Challenger: CanObserve<MT::Commitment>,
++    {
++        self.open_weighted_deferred_rows(prover_data, openings, suffix_tensors, challenger, None)
++    }
++
++    /// BINARY-JOLT FORK (prover-only; `local-prover.diff`): [`Self::open_weighted_deferred`] on prover data whose
++    /// committed leaves were released, `initial_rows` putting back the rows the first query phase opens
++    /// ([`p3_whir::InitialRows`]). The proof is [`Self::open_weighted_deferred`]'s on the committed leaves.
++    ///
++    /// # Errors
++    ///
++    /// As [`Self::open_weighted_deferred`].
++    #[allow(clippy::type_complexity)]
++    pub fn open_weighted_deferred_rows(
+         &self,
+         prover_data: BooleanWhirData<F, EF, MT>,
+         openings: &[WeightedOpening<EF>],
+         suffix_tensors: &[Option<&SuffixTensors<EF, F>>],
+         challenger: &mut Challenger,
++        initial_rows: Option<p3_whir::InitialRows<'_, MT::ProverData<p3_matrix::dense::DenseMatrix<F>>>>,
+     ) -> Result<(Vec<EF>, BooleanWhirDeferredProof<F, EF, MT>), BooleanWhirError>
+     where
+         Challenger: CanObserve<MT::Commitment>,
+@@ -545,7 +567,7 @@
+             .collect();
+         let opening = self
+             .inner
+-            .open_with_initial_weight(prover_data, weight, challenger)
++            .open_with_initial_weight_rows(prover_data, weight, challenger, initial_rows)
+             .map_err(BooleanWhirError::Commit)?;
+         Ok((values, BooleanWhirDeferredProof { reduction, opening }))
+     }
 diff --git a/merkle-tree/src/merkle_tree.rs b/merkle-tree/src/merkle_tree.rs
 --- a/merkle-tree/src/merkle_tree.rs
 +++ b/merkle-tree/src/merkle_tree.rs
@@ -875,5 +1060,164 @@ new file mode 100644
 +        assert!(!serves::<Poly64, Poly192>(0, 8), "no bank");
 +        assert!(!serves::<BinaryField16, BinaryField128>(64, 8), "16-bit words");
 +        assert!(!serves::<BinaryField64, BinaryField64>(64, 8), "a 64-bit first leg");
++    }
++}
+diff --git a/whir/src/lib.rs b/whir/src/lib.rs
+--- a/whir/src/lib.rs
++++ b/whir/src/lib.rs
+@@ -20,7 +20,7 @@
+ };
+ pub use pcs::WhirProverData;
+ pub use pcs::proof::{PcsProof, QueryOpenings, SharedProofOpening, WhirProof, WhirRoundProof};
+-pub use pcs::prover::WhirProver;
++pub use pcs::prover::{InitialRows, WhirProver};
+ pub use pcs::verifier::errors::VerifierError;
+ pub use pcs::verifier::{InitialWeightCheck, WhirVerifier};
+ pub use pcs::zk::{
+diff --git a/whir/src/pcs/prover/mod.rs b/whir/src/pcs/prover/mod.rs
+--- a/whir/src/pcs/prover/mod.rs
++++ b/whir/src/pcs/prover/mod.rs
+@@ -46,6 +46,14 @@
+     Arc<<MT as Mmcs<F>>::ProverData<DenseMatrix<F>>>,
+     <MT as Mmcs<F>>::ProverData<FlatMatrixView<F, EF, DenseMatrix<EF>>>,
+ >;
++
++/// BINARY-JOLT FORK (prover-only; `local-prover.diff`): fills in the initial commitment's leaves from the rows the
++/// first query phase opens, given their indices, when the caller released the codeword after committing it.
++///
++/// It runs once, right after those indices are drawn and before any leaf is read, with the run's only reference to
++/// the initial commitment's prover data. No transcript, proof or verifier change: the rows it puts back must be the
++/// committed ones, which the caller checks against the root.
++pub type InitialRows<'a, D> = alloc::boxed::Box<dyn FnOnce(&[usize], &mut D) + 'a>;
+ 
+ /// Active Merkle prover data for the polynomial currently being queried.
+ #[derive(Debug)]
+@@ -224,6 +232,7 @@
+             |initial_sumcheck, challenger| {
+                 layout.into_sumcheck(initial_sumcheck, starting_folding_pow_bits, challenger)
+             },
++            None,
+         )
+     }
+ 
+@@ -248,6 +257,7 @@
+             &mut SumcheckData<F, EF>,
+             &mut Challenger,
+         ) -> (SumcheckProver<F, EF>, Point<EF>),
++        mut initial_rows: Option<InitialRows<'_, MT::ProverData<DenseMatrix<F>>>>,
+     ) -> Result<WhirProof<F, EF, MT>, WhirConfigError>
+     where
+         Challenger: CanObserve<MT::Commitment>,
+@@ -282,12 +292,17 @@
+                 &mut transcript,
+                 &mut round_state,
+                 variable_order,
++                &mut initial_rows,
+             ));
+         }
+ 
+         // Final round: send the polynomial in the clear, open the last queries.
+-        let (final_poly, final_pow_witness, final_openings, final_sumcheck) =
+-            self.final_round(self.n_rounds(), &mut transcript, &mut round_state);
++        let (final_poly, final_pow_witness, final_openings, final_sumcheck) = self.final_round(
++            self.n_rounds(),
++            &mut transcript,
++            &mut round_state,
++            &mut initial_rows,
++        );
+ 
+         // Require that every described step was played.
+         transcript.finish();
+@@ -311,6 +326,7 @@
+         transcript: &mut WhirProverTranscript<'_, Challenger, F, EF>,
+         round_state: &mut WhirRoundState<EF, F, MT>,
+         variable_order: VariableOrder,
++        initial_rows: &mut Option<InitialRows<'_, MT::ProverData<DenseMatrix<F>>>>,
+     ) -> WhirRoundProof<F, EF, MT>
+     where
+         Challenger: CanObserve<MT::Commitment>,
+@@ -362,8 +378,9 @@
+ 
+         // Open all queried positions in one multiproof.
+         // Each row folds in place; the same allocation then travels into the proof.
+-        let openings = match &round_state.round_data {
++        let openings = match &mut round_state.round_data {
+             RoundData::Base(data) => {
++                fill_initial_rows(initial_rows, &stir_challenges_indexes, data);
+                 let mut opening =
+                     SharedProofOpening::open(&self.mmcs, &stir_challenges_indexes, data);
+                 for (row, &challenge) in opening.rows.iter_mut().zip(&stir_challenges_indexes) {
+@@ -456,6 +473,7 @@
+         round_index: usize,
+         transcript: &mut WhirProverTranscript<'_, Challenger, F, EF>,
+         round_state: &mut WhirRoundState<EF, F, MT>,
++        initial_rows: &mut Option<InitialRows<'_, MT::ProverData<DenseMatrix<F>>>>,
+     ) -> (
+         Option<Poly<EF>>,
+         F,
+@@ -481,12 +499,11 @@
+         let final_challenge_indexes = transcript.query_indices(round_index);
+ 
+         // Open all queried positions in one multiproof.
+-        let final_openings = match &round_state.round_data {
+-            RoundData::Base(data) => QueryOpenings::Base(SharedProofOpening::open(
+-                &self.mmcs,
+-                &final_challenge_indexes,
+-                data,
+-            )),
++        let final_openings = match &mut round_state.round_data {
++            RoundData::Base(data) => QueryOpenings::Base({
++                fill_initial_rows(initial_rows, &final_challenge_indexes, data);
++                SharedProofOpening::open(&self.mmcs, &final_challenge_indexes, data)
++            }),
+             RoundData::Ext(data) => QueryOpenings::Extension(SharedProofOpening::open(
+                 &self.extension_mmcs,
+                 &final_challenge_indexes,
+@@ -541,9 +558,26 @@
+     /// The schedule refuses the claim count.
+     pub fn open_with_initial_weight<W: InitialWeight<EF>>(
+         &self,
++        prover_data: WhirProverData<F, EF, MT, SuffixProver<F, EF>>,
++        weight: W,
++        challenger: &mut Challenger,
++    ) -> Result<WhirProof<F, EF, MT>, WhirConfigError> {
++        self.open_with_initial_weight_rows(prover_data, weight, challenger, None)
++    }
++
++    /// BINARY-JOLT FORK (prover-only): [`Self::open_with_initial_weight`] on prover data whose initial leaves were
++    /// released, `initial_rows` putting back the rows the first query phase opens ([`InitialRows`]). The proof is
++    /// [`Self::open_with_initial_weight`]'s on the committed leaves.
++    ///
++    /// # Errors
++    ///
++    /// As [`Self::open_with_initial_weight`].
++    pub fn open_with_initial_weight_rows<W: InitialWeight<EF>>(
++        &self,
+         mut prover_data: WhirProverData<F, EF, MT, SuffixProver<F, EF>>,
+         weight: W,
+         challenger: &mut Challenger,
++        initial_rows: Option<InitialRows<'_, MT::ProverData<DenseMatrix<F>>>>,
+     ) -> Result<WhirProof<F, EF, MT>, WhirConfigError> {
+         let initial_ood_answers = tracing::info_span!("ood claims").in_scope(|| {
+             (0..self.commitment_ood_samples)
+@@ -564,6 +598,7 @@
+             |initial_sumcheck, challenger| {
+                 layout.into_sumcheck_with_weight(weight, initial_sumcheck, pow_bits, challenger)
+             },
++            initial_rows,
+         )
+     }
+ 
+@@ -602,3 +637,12 @@
+             .map(|_| ())
+     }
+ }
++
++/// BINARY-JOLT FORK (prover-only): runs the caller's [`InitialRows`], once, on the initial commitment's prover data,
++/// before the first query phase reads it.
++fn fill_initial_rows<D>(initial_rows: &mut Option<InitialRows<'_, D>>, indices: &[usize], data: &mut Arc<D>) {
++    if let Some(fill) = initial_rows.take() {
++        let data = Arc::get_mut(data).expect("the opening holds the only reference to the initial commitment's data");
++        fill(indices, data);
 +    }
 +}
