@@ -11,19 +11,21 @@ use super::*;
 /// digest layers, the root and the OOD sample stay; the opening re-creates the words, and the codeword rows its first
 /// query phase reads, bit for bit from the carriers the seam hands back (`Pcs::wants_carriers`, [`restore_words`],
 /// [`initial_rows`]), at the cost of one encode and never more than one coset of the codeword resident.
-/// Releasing costs that encode at the opening and saves the codeword's memory through the whole PIOP, so the default
-/// ([`Residency::Auto`]) releases exactly the per-proof slots whose words and codeword would take a large share of the
-/// machine's memory, where keeping them puts every later phase under memory pressure.
+/// Releasing costs that encode at the opening and saves the codeword's memory through the whole PIOP. The default
+/// ([`Residency::Keep`]) keeps every slot: wherever the proof fits in memory that is the fastest, and the slot's share
+/// of the memory does not tell whether it fits (the rest of the prover's peak decides as much). [`Residency::Auto`]
+/// releases the per-proof slots whose words and codeword take a large share of the machine's memory, for a machine
+/// where keeping them would put every later phase under memory pressure.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Residency {
     /// Keep every slot's codeword and words.
+    #[default]
     Keep,
     /// Release every slot's codeword and words.
     Release,
     /// Release the per-proof slots whose words and codeword take at least [`AUTO_SHARE`] of the physical memory; keep
     /// the rest. A precommitment is kept, so one commitment can be issued to many proofs
     /// (`prover::slots::PrecommitmentCache`).
-    #[default]
     Auto,
 }
 

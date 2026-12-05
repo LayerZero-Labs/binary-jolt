@@ -355,7 +355,7 @@ fn the_list_formula_refuses_the_constant_code() {
 
 /// W3: releasing the codeword and the words between the commit-time exchange and the opening changes no byte: the
 /// streamed commit gives the kept commit's root and the lazily re-encoded rows the kept rows. The same instances prove
-/// to the same NARG strings kept, released and at the default, on the trace layout and on one with a precommitted
+/// to the same NARG strings kept, released and at `auto`, on the trace layout and on one with a precommitted
 /// slot.
 #[test]
 fn w3_releasing_the_codeword_changes_no_byte() {
@@ -374,19 +374,19 @@ fn w3_releasing_the_codeword_changes_no_byte() {
         };
         let kept = prove(Residency::Keep);
         assert!(kept == prove(Residency::Release), "the released run's NARG string");
-        assert!(kept == prove(Residency::Auto), "the default run's NARG string");
+        assert!(kept == prove(Residency::Auto), "the auto run's NARG string");
     }
 }
 
-/// W3: the default ([`Residency::Auto`]) releases a per-proof slot exactly when its words and codeword take at least a
-/// quarter of the physical memory: on a 64 GiB machine the 2^28-carrier trace slot (21.5 GB), not the 2^27 one
-/// (10.7 GB); an unknown memory keeps, and so does a precommitment (it may be issued to many proofs). `keep` and
-/// `release` force either.
+/// W3: the default keeps every slot. [`Residency::Auto`] releases a per-proof slot exactly when its words and codeword
+/// take at least a quarter of the physical memory: on a 64 GiB machine the 2^28-carrier trace slot (21.5 GB), not the
+/// 2^27 one (10.7 GB); an unknown memory keeps, and so does a precommitment (it may be issued to many proofs). `keep`
+/// and `release` force either.
 #[test]
-fn w3_the_default_releases_large_slots_only() {
+fn w3_auto_releases_large_slots_only() {
     use super::residency::resident_bytes;
-    assert_eq!(keys::<Quarter>().pk.residency, Residency::Auto);
-    assert_eq!(Residency::default(), Residency::Auto);
+    assert_eq!(keys::<Quarter>().pk.residency, Residency::Keep);
+    assert_eq!(Residency::default(), Residency::Keep);
     let bytes = |log: usize| resident_bytes(&Geometry::new(log, Profile::QUARTER).unwrap());
     assert_eq!((bytes(27), bytes(28)), (5 << 31, 5 << 32), "words and rate-1/4 codeword, 8 bytes a word");
     let gib64 = Some(64u64 << 30);

@@ -216,8 +216,8 @@ fn encode_commitment(c: &WhirCommitment) -> PcsResult<Vec<u8>> {
 
 /// Reviewed for reuse: a clone of [`WhirData`] shares the tree and the tables (Plonky3's `Arc`s; table writes copy on
 /// write), no opening mutates them, and [`release`] / [`restore_words`] need exclusive ownership (`Arc::get_mut`), so a
-/// shared released slot fails closed. A precommitment is committed at the default residency ([`Residency::Auto`]),
-/// which keeps precommitments. Evidence:
+/// shared released slot fails closed. A precommitment is kept at the default residency ([`Residency::Keep`]) and
+/// at [`Residency::Auto`]. Evidence:
 /// `per_role_two_proofs_from_one_precommitment_cache`.
 impl<P: WhirProfile> crate::pcs::ReusablePrecommitment for BinaryWhir<P> {
     fn issuable(data: &WhirData) -> bool {

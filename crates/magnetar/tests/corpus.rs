@@ -65,8 +65,8 @@ use std::time::Instant;
 trait CorpusPcs: Pcs {
     type Caches;
     /// W3: CORPUS_WHIR_RESIDENCY=keep|release|auto picks what WHIR's prover keeps between commit and opening (a
-    /// prover choice; the bytes are the same in every mode). Unset: the key's default (auto: release the per-proof
-    /// slots that take a quarter of the physical memory).
+    /// prover choice; the bytes are the same in every mode). Unset: the key's default (keep). `auto` releases the
+    /// per-proof slots that take a quarter of the physical memory.
     fn set_residency(_: &mut Self::ProverKey) -> Result<(), String> {
         Ok(())
     }
