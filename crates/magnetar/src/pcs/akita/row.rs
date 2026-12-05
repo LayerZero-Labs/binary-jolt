@@ -4,10 +4,10 @@
 use super::*;
 
 /// The admitted trace sizes: n >= [`N_MIN`] = 17 (README 2) and a certified, pinned PCS row for the
-/// carrier count N = 2^(n_G - 7) (rv64m.md M12), n_G in {n + 8, n + 9}. The rows bound the range: n is
-/// admitted up to [`N_MAX`] = [`LOG_MAX`] - 2, the largest n all of whose layouts have a row
-/// (N <= 2^(n+2)), so every layout of an admitted n has one; the slot planner checks
-/// the row of each layout. With the rows to 2^32 (the largest pinned row; the evidence is magnetar's own, upstream
+/// carrier count N = 2^(n_G - 7) (rv64m.md M12), n_G in {n + 8, n + 9} for ℓ <= n − 1. The rows bound the range: n is
+/// admitted up to [`N_MAX`] = [`LOG_MAX`] - 2, the largest n all of whose layouts with ℓ <= n − 1 have a row
+/// (N <= 2^(n+2)), so every such layout of an admitted n has one; a layout with ℓ = n (M4: up to 2^(n+3)) has one
+/// where it fits [`LOG_MAX`]. The slot planner checks the row of each layout. With the rows to 2^32 (the largest pinned row; the evidence is magnetar's own, upstream
 /// Akita certifies nothing for this route), n <= 30.
 pub const N_MAX: usize = LOG_MAX - 2;
 /// The carrier counts with a row in [`PINS`]: 2^LOG_MIN ..= 2^LOG_MAX, contiguous.

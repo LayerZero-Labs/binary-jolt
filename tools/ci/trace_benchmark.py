@@ -17,6 +17,19 @@ import gen_review_elfs as rv
 MUL_CHAIN_SHA256 = "6d0a00c63d80f79625823ef7be872b68bc55f7bb60edd82d36d7ac985688c5a2"
 
 
+def admits_l_eq_n(revision):
+    """Whether the revision admits an M table as large as the trace (ℓ = n, rv64m.md M4). One that does not pads a run
+    with more than T/2 M cycles to the next n."""
+    try:
+        src = subprocess.check_output(
+            ["git", "show", f"{revision}:crates/magnetar/src/subprotocols/mtable.rs"],
+            cwd=ROOT, text=True, stderr=subprocess.DEVNULL,
+        )
+    except subprocess.CalledProcessError:
+        return False
+    return "(l <= n).then_some(l)" in src
+
+
 def guest(directory, revision, log, kind):
     directory.mkdir()
     (directory / "program.json").write_text(json.dumps({"mem_conf": rv.MC}))
@@ -64,7 +77,7 @@ def guest(directory, revision, log, kind):
     return iterations if multiply else 0
 
 
-def run(binary, directory, backend, log, kind, expected_m):
+def run(binary, directory, backend, log, kind, expected_m, expected_n):
     report = directory / "report.jsonl"
     report.unlink(missing_ok=True)
     env = dict(os.environ, MAGNETAR_PCS=backend, CORPUS_BENCH_RSS="1", CORPUS_MANIFEST=str(directory / "manifest"),
@@ -79,9 +92,10 @@ def run(binary, directory, backend, log, kind, expected_m):
             and doc["backend"] == {"whir": "BinaryWhir", "flock": "Ligerito"}[backend]):
         raise ValueError(f"unexpected benchmark shape: {doc}")
     if kind == "mul-chain":
-        # Paired MUL/MULHU cycles do not appear in the single M table.
-        if doc["elf_sha256"] != MUL_CHAIN_SHA256:
-            raise ValueError("unexpected mul-chain ELF")
+        # Paired MUL/MULHU cycles do not appear in the single M table. Their 29.4M M cycles need a table of 2^25 rows:
+        # n = 25 where ℓ = n is admitted, 26 before.
+        if doc["elf_sha256"] != MUL_CHAIN_SHA256 or proof["n"] != expected_n:
+            raise ValueError(f"unexpected mul-chain shape: {doc}")
     elif proof["n"] != log or proof["m_rows"] - proof["m_padding_rows"] != expected_m:
         raise ValueError(f"unexpected benchmark shape: {doc}")
     return {key: proof[key] for key in ("n", "steps", "prove_ms", "verify_ms", "proof_bytes", "prove_peak_bytes", "verify_peak_bytes", "narg_sha256")}
@@ -93,12 +107,13 @@ def compare(args, work):
         directory = work / label
         expected_m = guest(directory, revision, args.log, args.kind)
         (directory / "manifest").write_text(f"bench\t{directory}\n")
-        results[label] = dict(sha=revision, samples=[], mul_cycles=expected_m)
+        expected_n = args.log + (args.kind == "mul-chain" and not admits_l_eq_n(revision))
+        results[label] = dict(sha=revision, samples=[], mul_cycles=expected_m, expected_n=expected_n)
     for i in range(args.repeats):
         for label in (("base", "head") if i % 2 == 0 else ("head", "base")):
             item = results[label]
             binary = args.base_bin if label == "base" else args.head_bin
-            sample = run(binary, work / label, args.backend, args.log, args.kind, item["mul_cycles"])
+            sample = run(binary, work / label, args.backend, args.log, args.kind, item["mul_cycles"], item["expected_n"])
             if item["samples"] and sample["narg_sha256"] != item["samples"][0]["narg_sha256"]:
                 raise ValueError(f"{label}: proof bytes changed between repetitions")
             item["samples"].append(sample)

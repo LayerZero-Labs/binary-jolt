@@ -23,7 +23,7 @@ use rayon::prelude::*;
 
 /// Smallest ℓ of this prototype: the bit-sliced kernels (Spartan's small-value rounds, the
 /// definition layers, the trees) work on 64-row chunks and Spartan needs 2^8 rows. ℓ = 8 is a
-/// parameter set of the spec (1 <= ℓ <= n − 1); programs with fewer than 256 M cycles use it.
+/// parameter set of the spec (1 <= ℓ <= n); programs with fewer than 256 M cycles use it.
 pub const L_MIN: usize = 8;
 
 /// ℓ without an M table, hence no M block: an image without M operations (ROM specialization) or a run without M
@@ -199,15 +199,17 @@ pub struct MTable {
     pub rows: Vec<MRow>,
 }
 
-/// Choose the smallest supported table with space for `count` rows; `None` if it exceeds n − 1 (the trace must be padded to a larger n).
-/// For an image with M operations this is at least `L_MIN`, also for `count` = 0 (the admission `choose_n` checks; the
-/// honest prover's empty-run rule is `pairs::choose`'s).
+/// Choose the smallest supported table with space for `count` rows; `None` if it exceeds n (the trace must be padded to
+/// a larger n). For an image with M operations this is at least `L_MIN`, also for `count` = 0 (the admission `choose_n`
+/// checks; the honest prover's empty-run rule is `pairs::choose`'s). ℓ = n (more than T/2 M cycles, rv64m.md M4) keeps
+/// the trace at n: its G has at most the carriers of the same tables at n + 1 (J10.2: only the CPU part grows with n),
+/// so it is never worse than padding, and it halves the CPU part.
 pub fn choose_l(n: usize, ops: u16, count: usize) -> Option<usize> {
     if ops == 0 {
         return Some(NO_TABLE);
     }
     let l = L_MIN.max(count.next_power_of_two().trailing_zeros() as usize);
-    (l < n).then_some(l)
+    (l <= n).then_some(l)
 }
 
 impl MTable {

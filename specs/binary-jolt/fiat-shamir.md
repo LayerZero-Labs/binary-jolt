@@ -25,8 +25,8 @@ which enumerates every site of the M stages for every n = 9..32, every ℓ and e
 (`docs/security/artifacts/ledger-bitz.json`), which imports it unchanged and replaces stage 5b by the product relation.
 
 **Totals** (without κ₀, which is reported apart). For 17 ≤ n ≤ 32 and the full operation set, 9 ≤ ℓ ≤ min(n − 1, 22):
-ΣL = **103n + 81ℓ + 562 + 2·[ℓ ≥ n − 4]** (t = 17); for every 1 ≤ ℓ ≤ n − 1, 103n + 29ℓ + 571 + Λ(t, s) +
-2·[ℓ ≥ n − 4] with BitZ's term Λ(t, s) = s + 3·(t(t − 1)/2 + t·s) + 3t at the t rule's shape. An operation set without
+ΣL = **103n + 81ℓ + 562 + 2·[ℓ ≥ n − 4]** (t = 17); for every 1 ≤ ℓ ≤ n, 103n + 29ℓ + 571 + Λ(t, s) +
+2·[ℓ ≥ n − 4] + 2·[ℓ = n] with BitZ's term Λ(t, s) = s + 3·(t(t − 1)/2 + t·s) + 3t at the t rule's shape. An operation set without
 a division has ΣL − 4 (DL-M1 has no κ_4); an image without M operations has **103n + 428** (the tables below). With a
 pair table, ΣL is [BitZ](bitz.md) M16.5's closed form with the single-table total above and n_G of the 232-bit
 layout with P.T; for the 39 design C configurations whose pair table lowers n_G by 1, Mosaic has one round fewer and G

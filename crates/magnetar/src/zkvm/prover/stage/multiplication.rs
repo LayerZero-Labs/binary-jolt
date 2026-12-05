@@ -19,7 +19,7 @@ const DL_M2: [Segment; 5] = [Segment::MA, Segment::MB, Segment::MLo, Segment::ME
 
 /// The M block's parameters against the key (the RV64IMAC protocol's `frontend::Public::check`, with P from the program key, J4.2 item
 /// 5): the M circuit is the one of P (z_bits 11); ℓ = `NO_TABLE` (no M table) for every P, the only choice for P = 0,
-/// or `L_MIN` <= ℓ <= n − 1 for P ≠ 0 (J2.3: this frontend admits ℓ = 0 for every P, while the RV64IMAC protocol
+/// or `L_MIN` <= ℓ <= n for P ≠ 0 (J2.3: this frontend admits ℓ = 0 for every P, while the RV64IMAC protocol
 /// keeps ℓ = 0 iff P = 0); a pair table only beside an M table and for an operation set with MUL and MULHU, with
 /// `L_MIN` <= ℓ′ <= n; the general-row prefix (J2.3, J10.2) `L_G_MIN` <= ℓ_g <= ℓ with an M table and
 /// ℓ_g = `NO_TABLE` without one; a specified BitZ profile.
@@ -32,7 +32,7 @@ pub fn check(pub_: &PublicJ) -> Result<()> {
     if m.m_table_n() != Some(p.n) {
         return Err(Error::Reject("M circuit of another n"));
     }
-    let l_ok = p.l == NO_TABLE || (ops != 0 && p.l >= L_MIN && p.l < p.n);
+    let l_ok = p.l == NO_TABLE || (ops != 0 && p.l >= L_MIN && p.l <= p.n);
     if !l_ok {
         return Err(Error::Reject("parameters (n, l)"));
     }
@@ -156,6 +156,31 @@ mod tests {
         for (l_g, admitted) in [(NO_TABLE, true), (L_G_MIN, false)] {
             parts.params.l_g = l_g;
             assert_eq!(check(&parts.public()).is_ok(), admitted, "P ≠ 0 without an M table, ℓ_g = {l_g}");
+        }
+    }
+
+    /// rv64m.md M4: with an M table, L_MIN <= ℓ <= n (ℓ = n holds more than T/2 M cycles) and, with a pair table,
+    /// L_MIN <= ℓ′ <= n; both are refused outside.
+    #[test]
+    fn the_m_table_is_at_most_the_trace() {
+        let mut parts = ProverInputs::stage_fixture(17);
+        parts.key.ops = crate::zkvm::rom::MOP_ALL;
+        parts.circuits = CircuitsJ::new(17, 20, 16, parts.key.ops, true).unwrap();
+        (parts.params.lp, parts.params.l_g) = (NO_TABLE, L_G_MIN);
+        for (l, admitted) in [(L_MIN - 1, false), (L_MIN, true), (16, true), (17, true), (18, false)] {
+            parts.params.l = l;
+            match check(&parts.public()) {
+                Ok(()) => assert!(admitted, "ℓ = {l} admitted at n = 17"),
+                Err(e) => assert!(!admitted && matches!(e, Error::Reject("parameters (n, l)")), "ℓ = {l}: {e:?}"),
+            }
+        }
+        parts.params.l = 17;
+        for (lp, admitted) in [(L_MIN - 1, false), (L_MIN, true), (17, true), (18, false)] {
+            parts.params.lp = lp;
+            match check(&parts.public()) {
+                Ok(()) => assert!(admitted, "ℓ′ = {lp} admitted at n = ℓ = 17"),
+                Err(e) => assert!(!admitted && matches!(e, Error::Reject("parameters (n, l, l')")), "ℓ′ = {lp}: {e:?}"),
+            }
         }
     }
 }

@@ -21,7 +21,8 @@ sigma_L / 2^128 + kappa_0.
 Self-checks (asserted): the non-M part and P = 0 are the M extension's site for site; for every nonempty P (the 5 classes of
 the M extension) and n = 9..32, l = 1..n-1: every site and every run within the per-query target (exactly, per challenge
 set); the same for every admitted r1 (bitz::Profile::R1_RANGE = 12..=20, bitz.md M12'); for 17 <= n <= 32 the
-closed forms below and 22 multi-site runs, 21 for 9 <= n <= 16, 16 for P = 0; bitz.md quotes the closed form,
+closed forms below and 22 multi-site runs, 21 for 9 <= n <= 16, 16 for P = 0; l = n (rv64m.md M4) separately
+(check_l_eq_n: every class and, with a pair table, every l', every admitted r1); bitz.md quotes the closed form,
 run counts, totals and the kappa_0 of the admitted range's ends.
 
 Output: ledger-bitz.json (its TeX tables are no longer part of the report).
@@ -366,11 +367,12 @@ def closed_form(n, l, P=FULL, r1=BITZ_R1):
     """sigma_L (without kappa_0), 17 <= n <= 32: the M extension's closed form with IntMul's 41l + 107 and kappa_I's 6
     replaced by M9': 103n + 29l + 565 + bitz_loss(t, s) + 2[l >= n - 4] at BitZ's shape, i.e. 103n + 81l + 556
     + 2[l >= n - 4] for l >= 9 at t = 17, 103n + 29l + 565 + 3t(t + 1)/2 + 2[l >= n - 4] for l <= 9 (t = l + 8);
-    minus 4 without a division; 103n + 422 for P = 0."""
+    minus 4 without a division; + 2 at l = n (n_G = n + 10: one more Mosaic round); 103n + 422 for P = 0."""
     if P == 0:
         return rv64m.closed_form(n, l, P)
     t, s = bitz_shape(l, r1)
-    return 103 * n + 29 * l + 565 + bitz_loss(t, s) + 2 * (l >= n - 4) - 4 * (not rv64m.has(P, rv64m.DV))
+    return (103 * n + 29 * l + 565 + bitz_loss(t, s) + 2 * (l >= n - 4) + 2 * (l == n)
+            - 4 * (not rv64m.has(P, rv64m.DV)))
 
 
 def pair_loss(lp, r1=BITZ_R1):
@@ -382,11 +384,11 @@ def pair_loss(lp, r1=BITZ_R1):
 
 def closed_form_pairs(n, l, lp, P=FULL, r1=BITZ_R1):
     """sigma_L (without the kappa_0's), 17 <= n <= 32, with a pair table: closed_form(n, l) with its crossing
-    term 2[l >= n - 4] replaced by 2(n_G - n - 8) of the layout with P.T, plus the pair stage's pair_loss(lp)
+    terms 2[l >= n - 4] + 2[l = n] replaced by 2(n_G - n - 8) of the layout with P.T, plus the pair stage's pair_loss(lp)
     (57 lp - 55 at t = 17, lp >= 10), the pair table's tree (D = 32: 40 + 15 lp) and the single table's row merge
     (1 + 2l, while l <= n - 3): 72 lp - 15 + (2l + 1)[l <= n - 3] in all at t = 17."""
     assert 17 <= n <= 32
-    v = closed_form(n, l, P, r1) - 2 * (l >= n - 4) + 2 * (layout(n, l, lp)["n_G"] - n - 8)
+    v = closed_form(n, l, P, r1) - 2 * (l >= n - 4) - 2 * (l == n) + 2 * (layout(n, l, lp)["n_G"] - n - 8)
     v += product_loss(l, single_shape(l, r1)) - product_loss(l, r1=r1)
     return v + pair_loss(lp, r1) + 40 + 15 * lp + (1 + 2 * l) * (l + 3 <= n)
 
@@ -438,6 +440,38 @@ def check_profile_range(classes, profiles=R1_RANGE):
                     for lp in range(rv64m.L_MIN, n + 1):
                         check(frontend_sites(n, l, P=P, lp=lp, r1=r1), (r1, n, l, P, lp))
     return checked, worst
+
+
+def check_l_eq_n(classes, profiles=R1_RANGE):
+    """l = n (more than T/2 M cycles, rv64m.md M4): N = 2^(n+3) (n_G = n + 10, one more Mosaic round). For every
+    admitted r1 (profiles), n = 9..32, every nonempty P class and, with a pair table, P in {full set, {MUL, MULHU}}
+    and every lp in L_MIN..n: every site and every run within the per-query target; at r1 = BITZ_R1 also
+    check_frontend's run counts and closed forms (closed_form's 2[l = n], closed_form_pairs). Returns
+    (configurations, runs checked, worst run rate log2)."""
+    configs, checked, worst = 0, 0, -1e9
+
+    def check(n, P, lp, r1):
+        nonlocal configs, checked, worst
+        assert layout(n, n, lp)["n_G"] == n + 10, (n, lp)
+        lg = frontend_sites(n, n, P=P, lp=lp, r1=r1)
+        assert all(rv64m_site_ok(x) for x in lg.sites), (r1, n, P, lp)
+        for r in runs(lg):
+            assert r["within_target"], ((r1, n, P, lp), r["sites"][:2])
+            checked += 1
+            worst = max(worst, r["rate_log2"])
+        if r1 == BITZ_R1:
+            check_frontend(n, n, P, lg, summary(lg), lp)
+        configs += 1
+
+    for r1 in profiles:
+        for members in classes.values():
+            for n in range(9, 33):
+                check(n, members[0], 0, r1)
+        for P in (FULL, 0x0009):
+            for n in range(9, 33):
+                for lp in range(rv64m.L_MIN, n + 1):
+                    check(n, P, lp, r1)
+    return configs, checked, worst
 
 
 # Design C census configurations (n, l, P, lp) of crates/magnetar/tests/fs_census_rv64imac.rs (removed with the raw
@@ -631,6 +665,7 @@ def main():
                     lg = frontend_sites(n, l, P=P, lp=lp)
                     check_frontend(n, l, P, lg, summary(lg), lp)
     range_runs, range_worst = check_profile_range(classes)
+    l_eq_n = check_l_eq_n(classes)
 
     out = dict(version="BitZ milestone A: M-extension (ledger_rv64m.py: R1, R6, R3) with the M product relation by fpcheck "
                        "design A and BitZ Round 1 at r1 = 17 (M9'), replacing IntMul and kappa_I",
@@ -686,7 +721,8 @@ def main():
     check_quotes(head)
     print("ok: M-extension outside stage 5b reproduced (n = 9..32); every nonempty P (5 classes) and P = 0 checked for "
           "n = 9..32, l = 1..n-1 (exact per-set targets); every admitted r1 (12..=20) too "
-          f"({range_runs} runs, worst 2^{range_worst:.2f}); bitz.md quotes the ledger")
+          f"({range_runs} runs, worst 2^{range_worst:.2f}); l = n: {l_eq_n[0]} configurations, every admitted r1 "
+          f"({l_eq_n[1]} runs, worst 2^{l_eq_n[2]:.2f}); bitz.md quotes the ledger")
     print("\n".join(rows))
     print(head)
 

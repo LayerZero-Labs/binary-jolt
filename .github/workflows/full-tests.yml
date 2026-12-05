@@ -264,7 +264,8 @@ jobs:
       - name: Reserve swap for the multiplication-chain proof
         if: matrix.kind == 'mul-chain'
         run: |
-          # The stock prover pads this workload to 2^26 rows. Both revisions share the same runner.
+          # A target without ℓ = n (an M table as large as the trace) pads this workload to 2^26 rows; with ℓ = n it
+          # runs at 2^25. Both revisions share the same runner.
           if (( $(df -k --output=avail / | tail -1) < 26 * 1024 * 1024 )); then
             sudo rm -rf /usr/local/lib/android
           fi
