@@ -124,65 +124,116 @@ def compare(args, work):
 # binaries alternate under switches both revisions read, with the child's rusage per run; then Callgrind's instruction
 # count inside verification (corpus::verify_without_witness) for each binary.
 def diag(args, work):
+    import collections
+    import re
     import resource
+    import shutil
+
     def sh(cmd):
         try:
-            return subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=600).stdout.strip()
+            return subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=900).stdout.strip()
         except Exception as e:  # noqa: BLE001
             return f"({e})"
-    print("DIAG env:", sh("lscpu | grep -E '^Model name'"), "|", sh("uname -r"), "|",
-          sh("cat /sys/kernel/mm/transparent_hugepage/enabled /sys/kernel/mm/transparent_hugepage/defrag | tr '\\n' ' '"),
-          "|", sh("ldd --version | head -1"), flush=True)
-    variants = [("ci", {}, None), ("release-off", {"CORPUS_RELEASE_CPU": "0"}, None),
-                ("hugepages-off", {"MAGNETAR_HUGEPAGES": "0"}, None),
-                ("mmap-fixed", {"GLIBC_TUNABLES": "glibc.malloc.mmap_threshold=131072"}, None),
-                ("1-thread", {"RAYON_NUM_THREADS": "1"}, None), ("prefault-off", {"MAGNETAR_PREFAULT": "0"}, None),
-                ("no-bench-rss", {}, "CORPUS_BENCH_RSS")]
-    for name, extra, drop in variants:
-        rows = {"base": [], "head": []}
-        for i in range(5):
-            for label in (("base", "head") if i % 2 == 0 else ("head", "base")):
-                d = work / label
-                report = d / "report.jsonl"
-                report.unlink(missing_ok=True)
-                env = dict(os.environ, MAGNETAR_PCS=args.backend, CORPUS_BENCH_RSS="1", CORPUS_MANIFEST=str(d / "manifest"),
-                           CORPUS_SCRATCH=str(d / "scratch"), CORPUS_OUT=str(report), CORPUS_RELEASE_CPU="1")
-                env.update(extra)
-                if drop:
-                    env.pop(drop, None)
-                r0 = resource.getrusage(resource.RUSAGE_CHILDREN)
-                subprocess.run([args.base_bin if label == "base" else args.head_bin, "--ignored", "--exact", "corpus"],
-                               env=env, check=True, capture_output=True)
-                r1 = resource.getrusage(resource.RUSAGE_CHILDREN)
-                i1 = json.loads(report.read_text())["i1"]
-                rows[label].append((i1["verify_ms"], i1["prove_ms"], r1.ru_minflt - r0.ru_minflt, r1.ru_nvcsw - r0.ru_nvcsw,
-                                    r1.ru_nivcsw - r0.ru_nivcsw, round((r1.ru_utime + r1.ru_stime) - (r0.ru_utime + r0.ru_stime), 3)))
-        for label in ("base", "head"):
-            v = rows[label]
-            med = lambda k: statistics.median(x[k] for x in v)
-            print(f"DIAG {name:13s} {label}: verify med {med(0)} all {[x[0] for x in v]} | prove med {med(1)} | "
-                  f"minflt med {med(2)} | vcsw med {med(3)} | ivcsw med {med(4)} | cpu_s med {med(5)}", flush=True)
-    if args.backend != "flock":
-        return
-    import shutil
-    print("DIAG callgrind install:", sh("sudo apt-get update -qq >/dev/null 2>&1; sudo apt-get install -y -qq valgrind >/dev/null 2>&1; valgrind --version"), flush=True)
-    for label in ("base", "head") if shutil.which("valgrind") else ():
+
+    def env_for(label, **extra):
         d = work / label
         report = d / "report.jsonl"
         report.unlink(missing_ok=True)
         env = dict(os.environ, MAGNETAR_PCS=args.backend, CORPUS_BENCH_RSS="1", CORPUS_MANIFEST=str(d / "manifest"),
                    CORPUS_SCRATCH=str(d / "scratch"), CORPUS_OUT=str(report), CORPUS_RELEASE_CPU="1")
+        env.update(extra)
+        return env, report
+
+    print("DIAG env:", sh("lscpu | grep -E '^Model name'"), flush=True)
+    rows = {"base": [], "head": []}
+    for i in range(5):
+        for label in (("base", "head") if i % 2 == 0 else ("head", "base")):
+            env, report = env_for(label)
+            subprocess.run([args.base_bin if label == "base" else args.head_bin, "--ignored", "--exact", "corpus"],
+                           env=env, check=True, capture_output=True)
+            rows[label].append(json.loads(report.read_text())["i1"]["verify_ms"])
+    print(f"DIAG timing verify base {rows['base']} head {rows['head']}", flush=True)
+
+    print("DIAG callgrind install:", sh("sudo apt-get update -qq >/dev/null 2>&1; sudo apt-get install -y -qq valgrind >/dev/null 2>&1; valgrind --version"), flush=True)
+    if not shutil.which("valgrind"):
+        return
+
+    def self_costs(path):
+        """Exclusive Ir per function of one callgrind part (a calls= line's next cost line is the call's inclusive cost)."""
+        costs, names, fn, skip = collections.Counter(), {}, None, False
+        for line in open(path, errors="replace"):
+            if line.startswith(("fn=", "cfn=")):
+                v = line.split("=", 1)[1].strip()
+                m = re.match(r"\((\d+)\)(?: (.*))?$", v)
+                if m:
+                    if m.group(2):
+                        names[m.group(1)] = m.group(2)
+                    v = names.get(m.group(1), v)
+                if line.startswith("fn="):
+                    fn = re.sub(r"::h[0-9a-f]{16}$", "", v)
+                continue
+            if line.startswith("calls="):
+                skip = True
+                continue
+            if line[:1].isdigit() or line[:1] in "+-*":
+                if skip:
+                    skip = False
+                    continue
+                f = line.split()
+                if len(f) >= 2 and fn is not None:
+                    costs[fn] += int(f[1])
+        return costs
+
+    result = {}
+    for label in ("base", "head"):
+        env, _ = env_for(label, CORPUS_RELEASE_CPU="0", RAYON_NUM_THREADS="1")
         out = work / f"cg-{label}.out"
-        # Every thread's instructions between verification's entry and exit (zeroed at entry, dumped at exit).
-        r = subprocess.run(["valgrind", "--tool=callgrind", f"--callgrind-out-file={out}",
-                            "--zero-before=*verify_without_witness*", "--dump-after=*verify_without_witness*",
-                            args.base_bin if label == "base" else args.head_bin, "--ignored", "--exact", "corpus"],
-                           env=env, capture_output=True, text=True)
-        parts = sorted(str(f) for f in work.glob(f"cg-{label}.out*"))
-        summ = sh(f"grep -H -E '^(summary|totals):' {' '.join(parts)}")
-        dump = next((f for f in parts if f.endswith(".1")), out)
-        top = sh(f"callgrind_annotate --inclusive=no {dump} 2>/dev/null | sed -n '/Ir/,$p' | head -30")
-        print(f"DIAG callgrind {label}: exit {r.returncode} {summ}\n{top}\n{r.stderr[-300:] if r.returncode else ''}", flush=True)
+        # Zeroed at the timed call's entry; dumped where the verifier proper starts (e2e::verify_on: the part before is
+        # the witness drop, the trim and the slot layout) and at the timed call's exit.
+        cmd = ["valgrind", "--tool=callgrind", f"--callgrind-out-file={out}", "--dump-instr=no", "--compress-strings=no",
+               "--compress-pos=no", "--zero-before=*verify_without_witness", "--dump-before=*e2e::verify_on",
+               "--dump-after=*verify_without_witness",
+               args.base_bin if label == "base" else args.head_bin, "--ignored", "--exact", "corpus"]
+        r = subprocess.run(cmd, env=env, capture_output=True, text=True)
+        parts = sorted(work.glob(f"cg-{label}.out*"))
+        info = []
+        for f in parts:
+            head = sh(f"grep -m3 -E '^(desc: Trigger|totals|summary):' {f} | tr '\\n' ' '")
+            info.append(f"{f.name}: {head}")
+        print(f"DIAG callgrind {label}: exit {r.returncode} parts {info}{chr(10) + r.stderr[-400:] if r.returncode else ''}", flush=True)
+        for f in parts:
+            trig = sh(f"grep -m1 '^desc: Trigger' {f}")
+            window = "pre" if "dump-before" in trig else "verify" if "dump-after" in trig else None
+            if window:
+                result[(label, window)] = self_costs(f)
+        for window in ("pre", "verify"):
+            if (label, window) in result:
+                c = result[(label, window)]
+                print(f"DIAG cg {label} {window} total {sum(c.values()):,}")
+                for name, n in c.most_common(25):
+                    print(f"DIAG cg {label} {window} {n:>13,} {name[:200]}")
+    # The same windows with the cache simulation: whether the head's verifier misses more (I1/D1/LL), not only runs more.
+    for label in ("base", "head"):
+        env, _ = env_for(label, CORPUS_RELEASE_CPU="0", RAYON_NUM_THREADS="1")
+        out = work / f"cs-{label}.out"
+        subprocess.run(["valgrind", "--tool=callgrind", "--cache-sim=yes", f"--callgrind-out-file={out}", "--dump-instr=no",
+                        "--zero-before=*verify_without_witness", "--dump-before=*e2e::verify_on",
+                        "--dump-after=*verify_without_witness",
+                        args.base_bin if label == "base" else args.head_bin, "--ignored", "--exact", "corpus"],
+                       env=env, capture_output=True, text=True)
+        for f in sorted(work.glob(f"cs-{label}.out*")):
+            keep = [line.strip() for line in open(f, errors="replace") if line.startswith(("desc: Trigger", "events:", "totals:"))]
+            print(f"DIAG cachesim {label} {f.name}: {' | '.join(keep)}", flush=True)
+    for window in ("pre", "verify"):
+        if ("base", window) in result and ("head", window) in result:
+            b, h = result[("base", window)], result[("head", window)]
+            diff = collections.Counter({k: h.get(k, 0) - b.get(k, 0) for k in set(b) | set(h)})
+            print(f"DIAG cg {window} diff total {sum(h.values()) - sum(b.values()):+,}")
+            for name, n in diff.most_common(40):
+                print(f"DIAG cg {window} +head {n:>+13,} (base {b.get(name, 0):,}) {name[:200]}")
+            for name, n in sorted(diff.items(), key=lambda kv: kv[1])[:20]:
+                print(f"DIAG cg {window} -head {n:>+13,} (head {h.get(name, 0):,}) {name[:200]}")
+    sys.stdout.flush()
 
 
 def summary(result):
