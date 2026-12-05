@@ -260,38 +260,150 @@ impl MultiByteTables {
         }
     }
 
-    /// Fixed-shape row loop: L = 2 cols limbs, chunks of SH bits (accumulators stay in vector
-    /// registers); with `other`, its rows for the second word are added in the same loop.
+    /// Fixed-shape row loop: L = 2 cols limbs, chunks of SH bits; with `other`, its rows for the
+    /// second word are added in the same loop. A full 64-bit word (the broadcast stages' common
+    /// case) takes a compile-time chunk count, so the loop unrolls.
     #[inline(always)]
     fn emit<const L: usize, const SH: u32>(&self, a: u64, other: Option<(&Self, u64)>) -> [F128; MAX_COLS] {
-        let mut acc = [0u64; L];
+        debug_assert_eq!(L, 2 * self.cols);
+        if self.chunks == (64 / SH) as usize {
+            self.emit_n::<L, SH, true>(a, other)
+        } else {
+            self.emit_n::<L, SH, false>(a, other)
+        }
+    }
+
+    /// The row loop over `chunks` chunks (64 / SH when FULL). Rows are read unchecked: every index
+    /// is ((g << SH) + m) * L with g < chunks and m < 2^SH, and `tab` holds chunks · 2^SH rows of L
+    /// limbs ([`Self::new`]; L = 2 · cols, `emit`'s dispatch).
+    #[inline(always)]
+    fn emit_n<const L: usize, const SH: u32, const FULL: bool>(&self, a: u64, other: Option<(&Self, u64)>) -> [F128; MAX_COLS] {
+        let chunks = if FULL { (64 / SH) as usize } else { self.chunks };
+        assert!(self.tab.len() == (chunks << SH) * L && other.is_none_or(|(o, _)| o.tab.len() == self.tab.len()));
         let mask = (1u64 << SH) - 1;
-        let row = |tab: &[u64], g: usize, word: u64| -> [u64; L] {
+        /// Row g of `word` in a table starting at `base`.
+        ///
+        /// # Safety
+        /// `base` starts a table of at least (g + 1) << SH rows of L limbs, and `mask` = 2^SH - 1.
+        #[inline(always)]
+        unsafe fn row<const L: usize, const SH: u32>(base: *const u64, g: usize, word: u64, mask: u64) -> *const u64 {
             let m = ((word >> (SH as usize * g)) & mask) as usize;
-            tab[((g << SH) + m) * L..][..L].try_into().unwrap()
+            // SAFETY: (g << SH) + m < (g + 1) << SH, inside the table (the caller's contract).
+            unsafe { base.add(((g << SH) + m) * L) }
+        }
+        let (pa, pb, b) = match other {
+            Some((o, b)) => (self.tab.as_ptr(), Some(o.tab.as_ptr()), b),
+            None => (self.tab.as_ptr(), None, 0),
         };
-        match other {
-            None => {
-                for g in 0..self.chunks {
-                    let r = row(&self.tab, g, a);
-                    for l in 0..L {
-                        acc[l] ^= r[l];
+        let mut out = [F128::from_raw(0); MAX_COLS];
+        // Two NEON accumulator chains win for nibble tables of up to 7 columns; with 8 columns
+        // (16 accumulators and 16 loads per chunk) they spill, and byte tables (half the chunks)
+        // gain nothing over the scalar loop.
+        #[cfg(target_arch = "aarch64")]
+        if SH == 4 && L < 16 {
+            // SAFETY: NEON is baseline on aarch64; g < chunks for every `row` (tables of chunks << SH
+            // rows, asserted above), and every load reads L limbs of a row.
+            unsafe {
+                use core::arch::aarch64::*;
+                // Chunk g's rows into `acc`.
+                //
+                // Safety: as `row` (g < chunks of tables of chunks << SH rows), for `pa` and for `pb`
+                // when given; each row has L limbs.
+                #[inline(always)]
+                #[allow(clippy::needless_range_loop)]
+                unsafe fn step<const L: usize, const SH: u32>(acc: &mut [uint64x2_t; MAX_COLS], pa: *const u64, pb: Option<*const u64>, g: usize, a: u64, b: u64, mask: u64) {
+                    let ra = row::<L, SH>(pa, g, a, mask);
+                    match pb {
+                        None => {
+                            for c in 0..L / 2 {
+                                acc[c] = veorq_u64(acc[c], vld1q_u64(ra.add(2 * c)));
+                            }
+                        }
+                        Some(pb) => {
+                            let rb = row::<L, SH>(pb, g, b, mask);
+                            for c in 0..L / 2 {
+                                acc[c] = veorq_u64(acc[c], veorq_u64(vld1q_u64(ra.add(2 * c)), vld1q_u64(rb.add(2 * c))));
+                            }
+                        }
                     }
                 }
+                // Two accumulator chains (even and odd chunks) halve the dependent EORs.
+                let (mut acc0, mut acc1) = ([vdupq_n_u64(0); MAX_COLS], [vdupq_n_u64(0); MAX_COLS]);
+                let mut g = 0;
+                while g + 1 < chunks {
+                    step::<L, SH>(&mut acc0, pa, pb, g, a, b, mask);
+                    step::<L, SH>(&mut acc1, pa, pb, g + 1, a, b, mask);
+                    g += 2;
+                }
+                if g < chunks {
+                    step::<L, SH>(&mut acc0, pa, pb, g, a, b, mask);
+                }
+                for c in 0..L / 2 {
+                    let v = veorq_u64(acc0[c], acc1[c]);
+                    out[c] = F128::from_raw(vgetq_lane_u64::<0>(v) as u128 | (vgetq_lane_u64::<1>(v) as u128) << 64);
+                }
             }
-            Some((o, b)) => {
-                for g in 0..self.chunks {
-                    let (ra, rb) = (row(&self.tab, g, a), row(&o.tab, g, b));
+            return out;
+        }
+        let mut acc = [0u64; L];
+        for g in 0..chunks {
+            // SAFETY: g < chunks (tables of chunks << SH rows, asserted above); L limbs from a row start.
+            let ra: &[u64; L] = unsafe { &*(row::<L, SH>(pa, g, a, mask) as *const [u64; L]) };
+            match pb {
+                None => {
+                    for l in 0..L {
+                        acc[l] ^= ra[l];
+                    }
+                }
+                Some(pb) => {
+                    // SAFETY: as for `ra`, in `other`'s table of the same shape.
+                    let rb: &[u64; L] = unsafe { &*(row::<L, SH>(pb, g, b, mask) as *const [u64; L]) };
                     for l in 0..L {
                         acc[l] ^= ra[l] ^ rb[l];
                     }
                 }
             }
         }
-        let mut out = [F128::from_raw(0); MAX_COLS];
         for c in 0..L / 2 {
             out[c] = F128::from_raw(acc[2 * c] as u128 | (acc[2 * c + 1] as u128) << 64);
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// [`MultiByteTables`] against the naive sums: byte and nibble layouts at every column count, narrow and full
+    /// widths (a full 64-bit word takes the unrolled row loop, a narrow one the runtime chunk count), single and paired.
+    #[test]
+    fn multi_byte_tables_match_naive_sums() {
+        let mut st = 0x9e37_79b9_7f4a_7c15u64;
+        let mut next = || {
+            st ^= st << 13;
+            st ^= st >> 7;
+            st ^= st << 17;
+            st
+        };
+        for bits in [3usize, 12, 20, 36, 60, 64] {
+            for (cols, nib) in (1..=MAX_COLS).flat_map(|c| [(c, false), (c, true)]) {
+                let mut weights = || -> Vec<Vec<F128>> { (0..cols).map(|_| (0..bits).map(|_| F128::from_raw((next() as u128) << 64 | next() as u128)).collect()).collect() };
+                let (w, w2) = (weights(), weights());
+                let refs: Vec<&[F128]> = w.iter().map(|v| &v[..]).collect();
+                let refs2: Vec<&[F128]> = w2.iter().map(|v| &v[..]).collect();
+                let (t, t2) = (MultiByteTables::new(&refs, nib), MultiByteTables::new(&refs2, nib));
+                let mask = if bits == 64 { u64::MAX } else { (1u64 << bits) - 1 };
+                for _ in 0..50 {
+                    let (word, word2) = (next() & mask, next() & mask);
+                    let (got, a, b) = (t.sums_pair(word, &t2, word2), t.sums(word), t2.sums(word2));
+                    assert!((0..MAX_COLS).all(|c| got[c] == a[c] + b[c]), "sums_pair bits={bits} cols={cols} nibbles={nib}");
+                    for c in 0..MAX_COLS {
+                        let want = if c < cols { (0..bits).filter(|&k| (word >> k) & 1 == 1).fold(F128::from_raw(0), |a, k| a + w[c][k]) } else { F128::from_raw(0) };
+                        assert_eq!(a[c], want, "bits={bits} cols={cols} nibbles={nib} c={c}");
+                    }
+                }
+            }
+        }
     }
 }
