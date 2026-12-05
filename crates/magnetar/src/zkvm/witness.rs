@@ -11,7 +11,9 @@ use std::sync::Arc;
 /// fields and the public output, plus the committed direct blocks and any block kept on request)
 /// and rebuild the rest whenever a chunk is read ([`Planes::chunk_into`]): the ROM fields from the
 /// fetch index (the stored pc), the public output and the constant, and the defined columns from
-/// their definitions; unused columns read as zero. Readers see the same words either way.
+/// their definitions; unused columns read as zero. Stored planes ([`generate_stored`], the M table's)
+/// keep the columns up to the last one the circuit uses, each in its own slot, so readers and plans
+/// of those columns read a chunk in place as on dense planes. Readers see the same words either way.
 #[derive(Clone)]
 pub struct Planes {
     /// Logical columns (2^z_bits).
@@ -25,6 +27,10 @@ pub struct Planes {
     /// [`Planes::tail_chunks`], found on first use and kept with the words it describes: the
     /// only way to change the words ([`Planes::dense_word_mut`]) forgets it.
     tail: std::sync::OnceLock<std::ops::Range<usize>>,
+    /// Chunk equalities the builder knows (same[w]: chunk w stores chunk w - 1's words; false when
+    /// it differs or was not compared), so [`Planes::tail_chunks`] compares only the chunks before
+    /// them; dropped with the tail when a word changes.
+    same: Option<Arc<[bool]>>,
 }
 
 #[cfg(test)]
@@ -81,6 +87,9 @@ struct ColumnMap {
     defs: Vec<Def>,
     /// The plan that rebuilds every column.
     full: Plan,
+    /// Slot = column for every stored column (the stored columns are 0 .. stride, as
+    /// [`ColumnMap::prefix`] stores them): a plan of stored columns reads the chunk in place.
+    identity: bool,
 }
 
 /// What rebuilding some columns of a chunk takes: the stored words to copy, the ROM lanes to fill
@@ -94,6 +103,9 @@ pub struct Plan {
     /// ROM lanes to fill.
     lanes: Vec<usize>,
     defs: Program,
+    /// Every needed column is stored in its own slot ([`ColumnMap`]'s `identity`): the stored
+    /// chunk, indexed by column, is the rebuilt chunk on those columns (no copy).
+    in_place: bool,
 }
 
 /// Definitions as one flat array of z indices, evaluated in order: a product is
@@ -264,12 +276,39 @@ impl Planes {
     /// Dense planes of `words` chunks of `z_cols` columns (`chunk[w * z_cols + y]`).
     pub fn dense(z_cols: usize, words: usize, chunk: Vec<u64>) -> Self {
         assert_eq!(chunk.len(), z_cols * words, "dense planes size");
-        Planes { z_cols, words, chunk, stride: z_cols, map: None, tail: Default::default() }
+        Planes { z_cols, words, chunk, stride: z_cols, map: None, tail: Default::default(), same: None }
+    }
+
+    /// These planes, with chunks `run` recorded as copies of one chunk (their builder wrote the same
+    /// words into each): [`Planes::tail_chunks`] then compares only the chunks outside the run (the
+    /// one after it here, once; those before it when it finds the tail).
+    pub fn with_copies(mut self, run: std::ops::Range<usize>) -> Self {
+        assert!(run.end <= self.words, "copies inside the planes");
+        let mut same = vec![false; self.words];
+        if !run.is_empty() {
+            same[run.start + 1..run.end].fill(true);
+            if run.end < self.words {
+                same[run.end] = self.stored_chunk(run.end) == self.stored_chunk(run.end - 1);
+            }
+        }
+        self.tail = Default::default();
+        self.same = Some(same.into());
+        self
     }
 
     /// Whether every column is stored.
     pub fn is_dense(&self) -> bool {
         self.map.is_none()
+    }
+
+    /// The same words as dense planes (every chunk rebuilt; a copy when already dense).
+    pub fn to_dense(&self) -> Planes {
+        if self.is_dense() {
+            return Planes::dense(self.z_cols, self.words, self.chunk.clone());
+        }
+        let mut chunk = vec![0u64; self.z_cols * self.words];
+        chunk.par_chunks_mut(self.z_cols).enumerate().for_each_init(|| self.buf(), |buf, (w, z)| z.copy_from_slice(self.chunk_into(w, buf)));
+        Planes::dense(self.z_cols, self.words, chunk)
     }
 
     /// Every word of dense planes, chunk-major (`[w * z_cols + y]`; panics on compact planes).
@@ -283,6 +322,7 @@ impl Planes {
     pub fn dense_word_mut(&mut self, y: usize, w: usize) -> &mut u64 {
         assert!(self.is_dense() && y < self.z_cols, "a column of dense planes");
         self.tail.take();
+        self.same = None;
         &mut self.chunk[w * self.z_cols + y]
     }
 
@@ -332,6 +372,10 @@ impl Planes {
         match (&self.map, plan) {
             (Some(m), Some(plan)) => {
                 assert!(plan.map == m.id && buf.map == m.id, "a plan and a buffer of these planes");
+                if plan.in_place {
+                    // Slot = column for every column the plan reads.
+                    return &self.chunk[w * self.stride..(w + 1) * self.stride];
+                }
                 m.rebuild(plan, &self.chunk[w * self.stride..(w + 1) * self.stride], &mut buf.z);
                 &buf.z
             }
@@ -423,9 +467,15 @@ impl Planes {
         // The run ends at the last chunk, or at the one before it.
         let Some(last) = (self.words.saturating_sub(2)..self.words).rev().find(|&w| uniform(w)) else { return none };
         let tail = self.stored_chunk(last);
+        // The chunks the builder recorded as copies of the chunk before them store `tail` too, uncompared.
+        let mut end = last;
+        if let Some(same) = &self.same {
+            while end > 0 && same[end] {
+                end -= 1;
+            }
+        }
         // Blocks of chunks from the end, each checked in parallel: the work follows the tail.
         const BLOCK: usize = 1 << 12;
-        let mut end = last;
         while end > 0 {
             let start = end.saturating_sub(BLOCK);
             if let Some(w) = (start..end).into_par_iter().filter(|&w| self.stored_chunk(w) != tail).max() {
@@ -440,6 +490,19 @@ impl Planes {
     pub fn tail_chunk(&self, tail: &std::ops::Range<usize>) -> Vec<u64> {
         assert!(!tail.is_empty(), "a tail chunk");
         self.chunk_into(tail.end - 1, &mut self.buf()).to_vec()
+    }
+}
+
+#[cfg(test)]
+impl Planes {
+    /// The constant tail as [`Planes::tail_chunks`] scans it without the builder's chunk equalities.
+    pub(crate) fn scanned_tail(&self) -> std::ops::Range<usize> {
+        Planes { tail: Default::default(), same: None, ..self.clone() }.scan_tail()
+    }
+
+    /// Whether the builder recorded chunk equalities.
+    pub(crate) fn has_equalities(&self) -> bool {
+        self.same.is_some()
     }
 }
 
@@ -533,10 +596,32 @@ impl ColumnMap {
         let defs: Vec<Def> = c.defs.iter().filter(|d| !store[d.col()]).cloned().collect();
         let mut fixed: Vec<(u32, u64)> = fixed.into_iter().map(|(z, w)| (z as u32, w)).collect();
         fixed.push((c.const_z as u32, u64::MAX));
-        static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(DENSE + 1);
-        let id = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let empty = Plan { map: id, copy: Vec::new(), lanes: Vec::new(), defs: Program::new(&[]) };
-        let mut m = ColumnMap { id, stored, slot, fixed, rom, defs, full: empty };
+        let id = next_map_id();
+        let empty = Plan { map: id, copy: Vec::new(), lanes: Vec::new(), defs: Program::new(&[]), in_place: false };
+        let identity = stored.iter().enumerate().all(|(s, &y)| y as usize == s);
+        let mut m = ColumnMap { id, stored, slot, fixed, rom, defs, full: empty, identity };
+        m.full = m.plan(0..z_cols);
+        m
+    }
+
+    /// The map that stores the columns 0 .. end in their own slots, end past the last column the
+    /// circuit uses (its segments, its inputs and the constant): every column a stage reads is
+    /// stored, so its chunks read in place ([`Plan`]'s `in_place`, [`Planes::reader`]), and only
+    /// the unused columns above end are left out (defined ones are rebuilt; the others read zero).
+    fn prefix(c: &Circuit) -> Self {
+        let z_cols = 1usize << c.z_bits;
+        let inputs = c.inputs.iter().flat_map(|seg| seg.z.iter().copied().filter(|&z| z != usize::MAX));
+        let end = c.segments.values().flatten().copied().chain(inputs).chain([c.const_z]).max().map_or(0, |m| m + 1);
+        let stored: Vec<u32> = (0..end as u32).collect();
+        let mut slot = vec![NOT_STORED; z_cols];
+        for (z, s) in slot.iter_mut().enumerate().take(end) {
+            *s = z as u32;
+        }
+        let defs: Vec<Def> = c.defs.iter().filter(|d| d.col() >= end).cloned().collect();
+        let id = next_map_id();
+        let empty = Plan { map: id, copy: Vec::new(), lanes: Vec::new(), defs: Program::new(&[]), in_place: false };
+        let fixed = vec![(c.const_z as u32, u64::MAX)];
+        let mut m = ColumnMap { id, stored, slot, fixed, rom: None, defs, full: empty, identity: true };
         m.full = m.plan(0..z_cols);
         m
     }
@@ -565,7 +650,8 @@ impl ColumnMap {
         }
         let copy = self.stored.iter().enumerate().filter(|(_, &y)| need[y as usize]).map(|(s, &y)| (s as u32, y)).collect();
         let defs: Vec<Def> = self.defs.iter().filter(|d| need[d.col()]).cloned().collect();
-        Plan { map: self.id, copy, lanes, defs: Program::new(&defs) }
+        let in_place = self.identity && need.iter().zip(&self.slot).all(|(&n, &s)| !n || s != NOT_STORED);
+        Plan { map: self.id, copy, lanes, defs: Program::new(&defs), in_place }
     }
 
     /// The plan's columns of a chunk from the stored `src` into `z` (z's fixed columns already
@@ -596,6 +682,12 @@ impl ColumnMap {
         }
         plan.defs.eval(z);
     }
+}
+
+/// A fresh [`ColumnMap`] identity (never `DENSE`).
+fn next_map_id() -> u64 {
+    static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(DENSE + 1);
+    NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 /// Transpose a 64x64 bit matrix in place (row i bit j -> row j bit i). Each stage swaps the
@@ -815,14 +907,28 @@ pub fn generate(c: &Circuit, cycles: usize, src: &dyn InputSource) -> Planes {
     planes.finish()
 }
 
+/// [`generate`] into planes that store the columns up to the last one the circuit uses
+/// ([`DenseBuilder::stored`]).
+pub fn generate_stored(c: &Circuit, cycles: usize, src: &dyn InputSource) -> Planes {
+    let mut planes = DenseBuilder::stored(c, cycles);
+    planes.push(c, src, cycles / 64);
+    planes.finish()
+}
+
 /// [`generate`] as the cycles arrive (G5's M4: the planes are built while the run streams, without the run stored):
 /// the dense planes of `cycles` cycles, filled a run of 64-cycle chunks at a time in order, each chunk exactly as
-/// [`generate`] fills it (its inputs, then the definitions), so the words are [`generate`]'s.
+/// [`generate`] fills it (its inputs, then the definitions), so the words are [`generate`]'s. With
+/// [`DenseBuilder::stored`], only the columns the circuit uses are kept.
 pub struct DenseBuilder {
     fill: ChunkFill,
     words: usize,
     chunk: Vec<u64>,
     filled: usize,
+    /// [`DenseBuilder::stored`]'s map: the chunks hold its stored columns (slot = column).
+    map: Option<ColumnMap>,
+    /// same[w]: chunk w stores chunk w - 1's words (never chunk 0), found as the chunks are written: the planes'
+    /// constant tail without a later scan of their words ([`Planes::tail_chunks`]).
+    same: Vec<bool>,
 }
 
 /// One chunk of dense planes as [`generate`] fills it: the constant, the inputs, then the definitions, over a chunk
@@ -866,6 +972,28 @@ impl DenseBuilder {
             words,
             chunk,
             filled: 0,
+            map: None,
+            same: vec![false; words],
+        }
+    }
+
+    /// [`DenseBuilder::new`] storing only the columns up to the last one the circuit uses (`ColumnMap::prefix`:
+    /// columns 0 .. end in their own slots, the constant and every input, block column and definition a stage reads
+    /// included), without the unused rest of the 2^z_bits layout. The planes read the same words through their API
+    /// as the dense planes, and readers and plans of stored columns read the chunks in place, as on dense planes.
+    pub fn stored(c: &Circuit, cycles: usize) -> DenseBuilder {
+        assert!(cycles.is_multiple_of(64));
+        let fill = ChunkFill::new(c);
+        let map = ColumnMap::prefix(c);
+        let words = cycles / 64;
+        let chunk = vec![0u64; map.stored.len() * words];
+        DenseBuilder {
+            fill,
+            words,
+            chunk,
+            filled: 0,
+            map: Some(map),
+            same: vec![false; words],
         }
     }
 
@@ -875,20 +1003,60 @@ impl DenseBuilder {
         assert!(self.filled + chunks <= self.words, "chunks beyond the planes");
         let z_cols = self.fill.z_cols;
         let fill = &self.fill;
-        let out = &mut self.chunk[self.filled * z_cols..(self.filled + chunks) * z_cols];
-        out.par_chunks_mut(GEN_CHUNKS * z_cols).enumerate().for_each(|(b, blk)| {
-            let w0 = b * GEN_CHUNKS;
-            for (k, z) in blk.chunks_exact_mut(z_cols).enumerate() {
-                fill.fill(c, src, w0 + k, z);
-            }
-        });
-        self.filled += chunks;
+        let stride = self.map.as_ref().map_or(z_cols, |m| m.stored.len());
+        let (lo, hi) = (self.filled, self.filled + chunks);
+        let out = &mut self.chunk[lo * stride..hi * stride];
+        let blocks = out.par_chunks_mut(GEN_CHUNKS * stride).zip(self.same[lo..hi].par_chunks_mut(GEN_CHUNKS)).enumerate();
+        match &self.map {
+            None => blocks.for_each(|(b, (blk, same))| {
+                let w0 = b * GEN_CHUNKS;
+                for (k, z) in blk.chunks_exact_mut(z_cols).enumerate() {
+                    fill.fill(c, src, w0 + k, z);
+                }
+                mark_same(blk, stride, same);
+            }),
+            // Each chunk as the dense builder fills it, in a scratch chunk (every input and defined column is written
+            // for each chunk, the others stay zero), then its stored columns (slot = column).
+            Some(_) => blocks.for_each_init(
+                || vec![0u64; z_cols],
+                |z, (b, (blk, same))| {
+                    let w0 = b * GEN_CHUNKS;
+                    for (k, o) in blk.chunks_exact_mut(stride).enumerate() {
+                        fill.fill(c, src, w0 + k, z);
+                        o.copy_from_slice(&z[..stride]);
+                    }
+                    mark_same(blk, stride, same);
+                },
+            ),
+        }
+        // The first chunk of each block against the chunk before it (another block's, or the last push's).
+        let words = &self.chunk;
+        let firsts: Vec<(usize, bool)> = (0..chunks.div_ceil(GEN_CHUNKS))
+            .into_par_iter()
+            .map(|b| lo + b * GEN_CHUNKS)
+            .filter(|&w| w > 0)
+            .map(|w| (w, words[(w - 1) * stride..w * stride] == words[w * stride..(w + 1) * stride]))
+            .collect();
+        for (w, e) in firsts {
+            self.same[w] = e;
+        }
+        self.filled = hi;
     }
 
-    /// The planes, once every chunk is filled.
+    /// The planes, once every chunk is filled, with the chunks' equalities found as they were written: their
+    /// constant tail ([`Planes::tail_chunks`], still found on first use) without a scan of their words.
     pub fn finish(self) -> Planes {
-        assert_eq!(self.filled, self.words, "every chunk filled");
-        Planes::dense(self.fill.z_cols, self.words, self.chunk)
+        let DenseBuilder { fill, words, chunk, filled, map, same } = self;
+        assert_eq!(filled, words, "every chunk filled");
+        let stride = map.as_ref().map_or(fill.z_cols, |m| m.stored.len());
+        Planes { z_cols: fill.z_cols, words, chunk, stride, map: map.map(Arc::new), tail: Default::default(), same: Some(same.into()) }
+    }
+}
+
+/// same[k] (k >= 1) = chunk k of the block equals chunk k - 1 (chunks of `stride` words).
+fn mark_same(blk: &[u64], stride: usize, same: &mut [bool]) {
+    for k in 1..same.len() {
+        same[k] = blk[(k - 1) * stride..k * stride] == blk[k * stride..(k + 1) * stride];
     }
 }
 
@@ -916,7 +1084,7 @@ pub fn generate_compact(c: &Circuit, cycles: usize, src: &dyn InputSource, keep:
             }
         },
     );
-    Planes { z_cols, words, chunk, stride, map: Some(Arc::new(map)), tail: Default::default() }
+    Planes { z_cols, words, chunk, stride, map: Some(Arc::new(map)), tail: Default::default(), same: None }
 }
 
 /// Check every F2 row on every cycle; returns the number of violated (row, cycle) pairs.

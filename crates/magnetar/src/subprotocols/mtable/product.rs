@@ -50,13 +50,15 @@ fn block_words4(mc: &Circuit, planes: &Planes, names: [&str; 4]) -> [Vec<u64>; 4
         assert_eq!(b.size, 64);
         b.base
     });
+    // A reader of the four blocks' columns: in place on dense planes and on planes that store them.
+    let mut cols: Vec<usize> = bases.iter().flat_map(|&base| base..base + 64).collect();
+    let rd = planes.reader(&mut [&mut cols]);
     let mut out: [Vec<u64>; 4] = std::array::from_fn(|_| vec![0u64; planes.words * 64]);
     let [o0, o1, o2, o3] = &mut out;
-    o0.par_chunks_mut(64).zip(o1.par_chunks_mut(64)).zip(o2.par_chunks_mut(64)).zip(o3.par_chunks_mut(64)).enumerate().for_each_init(|| planes.buf(), |buf, (w, (((c0, c1), c2), c3))| {
-        let cw = planes.chunk_into(w, buf);
-        for (chunk, &base) in [c0, c1, c2, c3].into_iter().zip(&bases) {
-            let mut m = [0u64; 64];
-            m.copy_from_slice(&cw[base..base + 64]);
+    o0.par_chunks_mut(64).zip(o1.par_chunks_mut(64)).zip(o2.par_chunks_mut(64)).zip(o3.par_chunks_mut(64)).enumerate().for_each_init(|| rd.buf(), |buf, (w, (((c0, c1), c2), c3))| {
+        let cw = rd.chunk(w, buf);
+        for (i, chunk) in [c0, c1, c2, c3].into_iter().enumerate() {
+            let mut m: [u64; 64] = std::array::from_fn(|k| cw[cols[64 * i + k]]);
             transpose64(&mut m);
             chunk.copy_from_slice(&m);
         }

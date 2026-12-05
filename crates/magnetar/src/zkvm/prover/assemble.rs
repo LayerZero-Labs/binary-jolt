@@ -745,8 +745,10 @@ fn replayed_witness<T: FetchTable + ?Sized + Sync, R: super::exec::Regions>(
         inc,
         m0: entry.nonzero(),
     };
+    // The chunks wholly past the halt but the last are copies of the stall chunk: the tail's scan skips them.
+    let copies = if stall_chunk.is_some() { (halt / 64 + 1).min(words - 1)..words - 1 } else { 0..0 };
     let cpu = CpuWitness::new(
-        Planes::dense(z_cols, words, planes),
+        Planes::dense(z_cols, words, planes).with_copies(copies),
         TraceJ::from_columns(n, fetch, ramrv, ramaddr, inc_ram, inc_reg, ports),
     );
     items_scope.end(None);
@@ -994,9 +996,7 @@ mod tests {
             let same = |a: &Planes, b: &Planes| {
                 a.z_cols == b.z_cols
                     && a.words == b.words
-                    && a.is_dense()
-                    && b.is_dense()
-                    && a.dense_words() == b.dense_words()
+                    && a.to_dense().dense_words() == b.to_dense().dense_words()
             };
             assert!(
                 same(&parts.cpu.planes(), &stored.cpu.planes()),
@@ -1127,9 +1127,7 @@ mod tests {
             let same = |a: &Planes, b: &Planes| {
                 a.z_cols == b.z_cols
                     && a.words == b.words
-                    && a.is_dense()
-                    && b.is_dense()
-                    && a.dense_words() == b.dense_words()
+                    && a.to_dense().dense_words() == b.to_dense().dense_words()
             };
             assert!(
                 same(&waved.cpu.planes(), &stored.cpu.planes()),

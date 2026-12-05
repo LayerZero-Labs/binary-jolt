@@ -404,7 +404,7 @@ pub(super) fn f128_bound(rows: &F128Rows, planes: &Planes, r_128: &[K], rest: &[
         msg.0 += hole_mass(&e_hi, hole.clone()) * (tail[0] * tail[1] + tail[2]);
     }
     let per = 64 * per_block;
-    (F128Cycle { t: [a, b, c], spare: Default::default(), hole: Hole::new(per * hole.start..per * hole.end), tail }, msg)
+    (F128Cycle { t: [a, b, c], hole: Hole::new(per * hole.start..per * hole.end), tail }, msg)
 }
 
 /// sum_k e[k] (A B + C)(2k) and sum_k e[k] ((A(2k) + A(2k+1)) (B(2k) + B(2k+1))) over the 32 cycle
@@ -434,19 +434,18 @@ fn cycle_pair_sums(a: &[K], b: &[K], c: &[K], e: &[K]) -> (Wide, Wide) {
 // The F2^128 part of the cycle phase over its bound per-cycle tables: sum_u eq(tau_u, u)(A B + C)(u).
 // ---------------------------------------------------------------------------------------------
 
-/// Folds alternate between `t` = (A, B, C) and `spare`. Padding-aware: the entries `hole` are the
+/// Every fold runs in place on (A, B, C) `t`. Padding-aware: the entries `hole` are the
 /// constant tail's (A, B, C) `tail` and are not stored; a pass stores the tail where it reads
 /// ([`F128Cycle::shrink_hole`]), and a fold of two tail entries is the tail again.
 pub(super) struct F128Cycle {
     t: [Vec<K>; 3],
-    spare: [Vec<K>; 3],
     hole: Hole,
     tail: [K; 3],
 }
 
 impl F128Cycle {
     pub(super) fn recycle(self) {
-        self.t.into_iter().chain(self.spare).for_each(crate::runtime::pool::give);
+        self.t.into_iter().for_each(crate::runtime::pool::give);
     }
 
     /// Store the tail in the hole's entries outside `keep`, which a pass is about to read; the hole
@@ -481,42 +480,53 @@ impl F128Cycle {
     }
 
     /// Bind the low variable to r and return the next variable's message, eq weights over `rest`.
+    /// The fold runs in place, as on x86-64: the bound entries go to the first half of each table,
+    /// in dependency waves (`kernels::sum_weighted_waves`), so no second set of tables is allocated
+    /// (fresh pages, faulted in, for the tables of GBs).
     #[cfg(not(zmm))]
     pub(super) fn fold_message(&mut self, r: K, rest: &[K]) -> (K, K) {
+        use super::kernels::{sum_weighted_waves, InPlace};
         let split = rest.len() / 2;
         let (e_lo, e_hi) = (eq_table(&rest[..split]), eq_table_par(&rest[split..]));
         let m = 2 * e_lo.len();
-        let h = self.t[0].len() / 2;
-        for s in self.spare.iter_mut() {
-            crate::runtime::pool::fit(s, h);
-        }
-        let hb = self.skip_blocks(m);
+        let len = self.t[0].len();
+        let h = len / 2;
+        assert!(self.t.iter().all(|t| t.len() == len) && len == 2 * m * e_hi.len());
         let rm = Mul::new(r);
-        let [a, b, c] = &self.t;
-        let [na, nb, nc] = &mut self.spare;
-        let parts = (na.par_chunks_mut(m).zip(nb.par_chunks_mut(m)).zip(nc.par_chunks_mut(m)))
-            .zip(a.par_chunks(2 * m).zip(b.par_chunks(2 * m)).zip(c.par_chunks(2 * m)))
-            .zip(e_hi.par_iter())
-            .enumerate()
-            .filter(|(blk, _)| !hb.contains(blk))
-            .map(|(_, ((((na, nb), nc), ((a, b), c)), &eh))| {
-                let (mut s0, mut si) = (Wide::zero(), Wide::zero());
-                for (j, &el) in e_lo.iter().enumerate() {
-                    let (a0, a1) = (rm.fold_at(a, 4 * j), rm.fold_at(a, 4 * j + 2));
-                    let (b0, b1) = (rm.fold_at(b, 4 * j), rm.fold_at(b, 4 * j + 2));
-                    let (c0, c1) = (rm.fold_at(c, 4 * j), rm.fold_at(c, 4 * j + 2));
-                    for (t, x0, x1) in [(&mut *na, a0, a1), (&mut *nb, b0, b1), (&mut *nc, c0, c1)] {
-                        x0.put(t, 2 * j);
-                        x1.put(t, 2 * j + 1);
-                    }
-                    let w = Mul::new(el);
-                    s0.madd(&w, mul(a0, b0).add(c0));
-                    si.madd(&w, mul(a0.add(a1), b0.add(b1)));
+        let hb = self.skip_blocks(m);
+        let [a, b, c] = self.t.each_mut().map(|t| InPlace(t.as_mut_ptr() as *mut u128));
+        let msg = sum_weighted_waves(e_hi.len(), |blk| {
+            if hb.contains(&blk) {
+                // Inside the hole: nothing to read or store (its share is `tail_message`).
+                return (zero(), zero(), zero());
+            }
+            let (a, b, c) = (a, b, c);
+            // Pair j's two outputs 2j, 2j + 1 from inputs 4j .. 4j + 4 (relative to the block's
+            // inputs 2m blk .. and outputs m blk ..).
+            let fold2 = |t: InPlace, j: usize| -> (V, V) {
+                // SAFETY: 4j + 4 <= 2m and 2j + 2 <= m within the block (the table holds 2m
+                // e_hi.len() entries, asserted); the loads precede the stores, which land where
+                // this block's earlier pairs or block blk/2 (an earlier wave) read.
+                unsafe {
+                    let (p, q) = (t.0.add(2 * m * blk + 4 * j) as *const u128, t.0.add(m * blk + 2 * j));
+                    let (x0, x1) = (rm.fold(V::load(p), V::load(p.add(1))), rm.fold(V::load(p.add(2)), V::load(p.add(3))));
+                    x0.store(q);
+                    x1.store(q.add(1));
+                    (x0, x1)
                 }
-                (eh, s0.get(), si.get())
-            });
-        let msg = super::kernels::sum_weighted(parts);
-        std::mem::swap(&mut self.t, &mut self.spare);
+            };
+            let (mut s0, mut si) = (Wide::zero(), Wide::zero());
+            for (j, &el) in e_lo.iter().enumerate() {
+                let ((a0, a1), (b0, b1), (c0, _)) = (fold2(a, j), fold2(b, j), fold2(c, j));
+                let w = Mul::new(el);
+                s0.madd(&w, mul(a0, b0).add(c0));
+                si.madd(&w, mul(a0.add(a1), b0.add(b1)));
+            }
+            (e_hi[blk], s0.get(), si.get())
+        });
+        for t in self.t.iter_mut() {
+            t.truncate(h);
+        }
         self.hole = Hole::new(m * hb.start..m * hb.end);
         (msg.0 + self.tail_message(&e_hi, &hb), msg.1)
     }
@@ -613,8 +623,7 @@ impl F128Cycle {
         }
     }
 
-    /// Move the tables into storage of their length and give the larger storage (and the spares)
-    /// back to the pool.
+    /// Move the tables into storage of their length and give the larger storage back to the pool.
     pub(super) fn compact(&mut self) {
         for t in self.t.iter_mut() {
             if t.capacity() > 2 * t.len() {
@@ -622,7 +631,6 @@ impl F128Cycle {
                 crate::runtime::pool::give(std::mem::replace(t, live));
             }
         }
-        self.spare.iter_mut().for_each(|s| crate::runtime::pool::give(std::mem::take(s)));
     }
 
     /// (A, B, C) once every variable is bound.
