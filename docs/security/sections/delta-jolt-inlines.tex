@@ -1,13 +1,13 @@
 \section{Jolt: inlines and virtual rows}\label{sec:kind1-inlines}
 
-\paragraph{Scope.} This section analyses J11 (inlines) and J12 (virtual rows) of \path{specs/binary-jolt/jolt.md}.
+\paragraph{Scope.} This section analyses J11 (inlines) and J12 (virtual rows) of \path{specs/nullstar/jolt.md}.
 The statements below are the spec's; their case analyses and evidence (Jolt's 27 templates regenerated from the pin,
 13{,}824 operand triples, 8{,}100 calls in lockstep with the tracer, 1{,}380 relational attacks) are in J11 and J12.
 The inlines and virtual rows add no committed bit, no stage and no Fiat--Shamir site (J13).
 
 \paragraph{Route.} Every inline site of kind $k$ in the supported set (J11.1) is instantiated per site: Jolt's own
 template $J_k$ at the pin (the rows Jolt's expander produces with operands $x_{10},x_{11},x_{12}$) is translated row by
-row into binary-jolt rows $M_k=R(J_k)$ (rules R1--R5 in that order, then table T1 of J11.3), its operands renamed to the site's. The
+row into nullstar rows $M_k=R(J_k)$ (rules R1--R5 in that order, then table T1 of J11.3), its operands renamed to the site's. The
 helper modes are ANDN, ADVICE, the shift-Router kinds ROTR and ROTRW/REV8W and the W bit \texttt{xr} (J11.4).
 Assertions are branch rows to the unsatisfiable target SINK (J12.2).
 

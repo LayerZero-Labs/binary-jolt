@@ -1,4 +1,4 @@
-//! The sparse Shout prover (specs/binary-jolt/jolt/J9-program.md J9.4 "Sparse prover",
+//! The sparse Shout prover (specs/nullstar/jolt/J9-program.md J9.4 "Sparse prover",
 //! informative): histograms over the executed rows, the table values dense, both siblings folded. Prover-only: the
 //! rounds it sends are the dense prover's, field element for field element (first checked on the RV64IMAC protocol's 31 digests).
 //!

@@ -1,4 +1,4 @@
-//! RAM in Jolt (specs/binary-jolt/jolt/J6-ram.md): the window of 2^L doublewords from io_start
+//! RAM in Jolt (specs/nullstar/jolt/J6-ram.md): the window of 2^L doublewords from io_start
 //! ([`window`]), the address-bound and protection masks ([`masks`]), the M0 terms ([`m0`]) and the final-RAM I/O block
 //! ([`final_ram`]). The RAM Twist stage itself is `crate::zkvm::prover::stage::ram` and `crate::subprotocols::twist::ram`.
 

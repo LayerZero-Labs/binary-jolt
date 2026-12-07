@@ -100,7 +100,7 @@ and the single-group root has no seed path. The contract's binding list
 (statement, program/ROM, setup identity, commitments) does not name it either. Absorbing it
 becomes \emph{necessary} only if one verifier build ever accepts both decodings, because a
 prover could then choose the decoding after seeing the squeeze. We therefore require
-(item R2 of Section~\ref{sec:changes}) that the binary-jolt parameter-set identity name the
+(item R2 of Section~\ref{sec:changes}) that the nullstar parameter-set identity name the
 exact PCS protocol, including this identity, so a proof can never verify under another PCS
 version; no Akita order-0 change is required.
 
@@ -109,6 +109,6 @@ supports from indexed SHAKE256 over a 256-bit prefix binding, to which
 Proposition~\ref{prop:seed} applies. It has no prover or verifier caller outside tests
 (\path{read_binary_column_responses} and \path{commit_binary_column_responses} are called
 only from tests), and the single-group root never reaches it. Theorem~\ref{thm:pcs} covers
-the single-group path only; the composed system stays inside it as long as the binary-jolt
+the single-group path only; the composed system stays inside it as long as the nullstar
 verifier itself constructs exactly one binary group (R4). A multigroup opening needs a direct
 tape per group and its own analysis; the grouped root of Section~\ref{sec:pcs-grouped} has both.

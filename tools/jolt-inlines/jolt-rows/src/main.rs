@@ -1,6 +1,6 @@
 //! J3-C evidence tool. Lists every inline that Jolt's in-tree crates register at the pin 708e6a05, materializes
 //! each one's row sequence with Jolt's own expander (the rows Jolt's tracer executes and its bytecode holds), and checks
-//! the properties the J3 spec (specs/binary-jolt/jolt/inlines.md) relies on:
+//! the properties the J3 spec (specs/nullstar/jolt/inlines.md) relies on:
 //!
 //! * the expansion of Jolt's fixture scenarios hashes to `jolt-inlines/fixtures/registered_inline_expand_parity_hashes.jsonl`
 //!   (so these are the pin's rows, not a re-derivation);

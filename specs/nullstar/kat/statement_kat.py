@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Known-answer values for the Jolt statement encoding (specs/binary-jolt/jolt.md J4.3).
+"""Known-answer values for the Jolt statement encoding (specs/nullstar/jolt.md J4.3).
 
 Independent of the Rust code: digest_framed(tag, parts) = SHA3-256 over (u64_le(len x) || x) for x in [tag] ++ parts,
 which is `crates/magnetar/src/zkvm/statement.rs` `digest_framed` with jolt-transcript's default digest hash (SHA3-256).
-Run: python3 -I specs/binary-jolt/kat/statement_kat.py  (prints statement_kat.json's content).
+Run: python3 -I specs/nullstar/kat/statement_kat.py  (prints statement_kat.json's content).
 """
 import hashlib
 import json

@@ -1,4 +1,4 @@
-//! Advice in M0 (specs/binary-jolt/jolt/J7-advice.md; J4.3 items 6-8; J10.1, J10.4; J14 S6, S7, Π4):
+//! Advice in M0 (specs/nullstar/jolt/J7-advice.md; J4.3 items 6-8; J10.1, J10.4; J14 S6, S7, Π4):
 //! the untrusted string as G's component U at the declared length 2^d_U bytes (J7.2), the trusted string in its own
 //! slot (J7.3), their M0 terms and claims, and the refusals of J7.4.
 //!

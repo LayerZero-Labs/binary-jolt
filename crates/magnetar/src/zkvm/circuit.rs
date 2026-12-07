@@ -213,7 +213,7 @@ impl Circuit {
         Ok(circuit)
     }
 
-    /// The pair table of design C (specs/binary-jolt/bitz.md M16): one committed block p.T of
+    /// The pair table of design C (specs/nullstar/bitz.md M16): one committed block p.T of
     /// 32 columns (τ′ of each slot, low bit first) and nothing else. Its Router blocks (x, y, w, k)
     /// are virtual and read through the M Router, and it has no rows to check, so it has no
     /// definitions, inputs or matrices; the circuit exists for the column map and the planes.
@@ -235,7 +235,7 @@ impl Circuit {
         }
     }
 
-    /// The M-extension M table (artifacts/protocol/m, specs/binary-jolt/rv64m.md M4-M6) for
+    /// The M-extension M table (artifacts/protocol/m, specs/nullstar/rv64m.md M4-M6) for
     /// T = 2^n, specialized to the op set `ops` (the program key's operation set P): z_M (2^11 columns),
     /// R2_M (254 F2 rows), R128_M (13 emitted K rows plus the parametric row 14 `m.tau_zero`:
     /// 1 . sum_{n <= f < 32} X^f tau_f = 0) and the DL-M2, DL-M1 definitions, with k_o := 0 for

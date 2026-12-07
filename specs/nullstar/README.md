@@ -1,6 +1,6 @@
-# binary-jolt specification
+# nullstar specification
 
-binary-jolt implements the Magnetar protocol [ePrint 2026/2423](https://eprint.iacr.org/2026/2423).
+nullstar implements the Magnetar protocol [ePrint 2026/2423](https://eprint.iacr.org/2026/2423).
 
 Status: research prototype, not admitted for production. This file specifies Magnetar's base execution argument: the
 binary-field CPU circuit, its reductions, Mosaic batching and the hand-off to the polynomial commitment scheme (PCS).

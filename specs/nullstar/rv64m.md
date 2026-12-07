@@ -212,7 +212,7 @@ components of G. Columns outside every block are 0.
 
 **Committed bits per M row: 416** (M.Q, M.R, M.C1, M.C2, M.C3, M.C4: 64 each; M.T: 32). The seven M components are
 full blocks. The columns of M.T at f ≥ n are committed and constrained to 0 (`m.tau_zero`). (This is the RV64IMAC
-protocol's layout; the frontend of `specs/binary-jolt/jolt/` commits R and C1..C4 on a 2^ℓ_g-row prefix of the single table, J10.2.)
+protocol's layout; the frontend of `specs/nullstar/jolt/` commits R and C1..C4 on a 2^ℓ_g-row prefix of the single table, J10.2.)
 
 **Notation.** c1_0 = c2_0 = c3_0 = 0; c4_0 := s_x; carry_0 := 0 and carry_k := cc_{k−1} for k = 1..64. Sums of
 `mop` columns have names. On an M row exactly one k_f is 1 (P2, M7); on a padding row all are 0.
@@ -604,7 +604,7 @@ the layers' source sets (M15).
 
 **Components of G.** The CPU's per-cycle components (R 4.1; 232 bits per cycle in the RV64IMAC protocol), the seven M components
 (M.Q, M.R, M.C1, M.C2, M.C3, M.C4 of 64·2^ℓ bits and M.T of 32·2^ℓ bits; p(f, j) with index f + 2^k·j), and PI.
-(The frontend of `specs/binary-jolt/jolt/` commits R and C1..C4 on a 2^ℓ_g-row prefix of the single table, J10.2, with its own budget.)
+(The frontend of `specs/nullstar/jolt/` commits R and C1..C4 on a 2^ℓ_g-row prefix of the single table, J10.2, with its own budget.)
 
 **Layout (R 4.2).** All components except PI are sorted by size, descending; ties are broken by table order with the
 CPU components (R 4.1 order) before the M components (in the order above); PI comes last. Each is placed at the next

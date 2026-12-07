@@ -57,7 +57,7 @@ frontend_bench `b8f2b7de…`, sha2-chain `dc4f662b…`, muldiv `0424171e…`.
    `mosaic/product.rs` (279 lines); `mosaic.rs` 1058 → 777.
 5. **deslop** across the area's files: removed work-plan/ticket references (`J4a`/`J4b1`/`J4b2`/`J4c`/`J4k`/`J4m`/`J4x`,
    `I1-20`, `I1-13`, `G5 M2/M4`, `M3`, `P1`, `plan §2.15 item/interface N`, "frozen signature") from comments; kept
-   spec-section references (`J6.5`, `J13.2`, …) that point into `specs/binary-jolt/`.
+   spec-section references (`J6.5`, `J13.2`, …) that point into `specs/nullstar/`.
 
 6. **clippy** in touched files: `is_multiple_of` (3 sites), a `Copy` clone; the remaining warnings there predate this
    branch (`params.rs` `x << 0`-style no-ops kept for layout readability, one complex type in `assemble.rs`).

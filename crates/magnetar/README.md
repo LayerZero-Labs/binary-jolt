@@ -1,6 +1,6 @@
 # magnetar
 
-The magnetar packed frontend implements `specs/binary-jolt` from execution to the single PCS word claim. It is experimental and non-admitted, and it carries no security claim of its own; the security report is `docs/security`.
+The magnetar packed frontend implements `specs/nullstar` from execution to the single PCS word claim. It is experimental and non-admitted, and it carries no security claim of its own; the security report is `docs/security`.
 
 This crate is its own Cargo workspace root, with its own lockfile and its own Akita pin (`Cargo.toml`). Its `[patch]` of the Jolt Git source points `jolt-field`, `jolt-poly` and `jolt-transcript` at the path crates beside it, so magnetar and Akita resolve to one `jolt-field`/`jolt-transcript` identity. The root workspace holds only the Jolt crates magnetar builds on; it has no Akita dependency and no `[patch]` of the Jolt Git source.
 
@@ -15,7 +15,7 @@ This crate is its own Cargo workspace root, with its own lockfile and its own Ak
 | `mtable::product`, `fpcheck`, `bitz` | M9′ | Integer product relation |
 | `router`, `twist`, `tree`, `shout` | J6, J8, J9 | Memory, registers and instruction lookups |
 
-See the [protocol schedule](../../specs/binary-jolt/jolt/J13-fs.md) for the stage order and the [repository README](../../README.md) for the corpus driver, backend features and security status.
+See the [protocol schedule](../../specs/nullstar/jolt/J13-fs.md) for the stage order and the [repository README](../../README.md) for the corpus driver, backend features and security status.
 
 ## Benchmarks
 

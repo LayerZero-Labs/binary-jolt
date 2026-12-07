@@ -1,4 +1,4 @@
-//! Guest rows (specs/binary-jolt/jolt/J9-program.md J9.1-J9.2 "Guest rows"; jolt.md J3.2
+//! Guest rows (specs/nullstar/jolt/J9-program.md J9.1-J9.2 "Guest rows"; jolt.md J3.2
 //! items 1, 3, 5-7 and J3.3 items 1 and 3): the row of a single-row RV64IMC instruction at a guest slot, compiled from
 //! The RV64IMAC protocol's row of the same parcel ([`crate::zkvm::rom::jolt_row`]) with Jolt's changes:
 //! - `pc4` and `target` are fetch coordinates (pc_F = pc_A − code_base, w_pc + 1 bits), the out-of-window marker

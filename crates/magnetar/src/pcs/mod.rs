@@ -618,7 +618,7 @@ where
 /// transcript relies on it ([`channel`]); the source scan is a tripwire, and the backend's review checks it.
 ///
 /// **Obligation on resuming the GPU backends (G7, paused).** The suite, the forged-token and vacuity detectors and the
-/// source scan are this crate's unit tests (`cfg(test)`), so a backend in another crate (`binary-jolt-gpu-pcs`'s
+/// source scan are this crate's unit tests (`cfg(test)`), so a backend in another crate (the GPU PCS crate's
 /// `GpuBinaryWhir`, `GpuFlock`) runs none of them: before such a backend is gated, they move behind a test-support
 /// feature, its crate runs them, and the scan reads its sources.
 pub trait Pcs: Sized + 'static {

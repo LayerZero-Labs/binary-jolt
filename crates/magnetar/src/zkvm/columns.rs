@@ -3,7 +3,7 @@
 //! Per cycle G commits the direct z blocks (rest0 64, pc 16, rest1 16, rest2 2, rest3 1, and the
 //! Jolt D.pc_hi when w_pc > 16) and the two 64-bit increments; the M table, the pair table and the untrusted advice U
 //! add their own components. [`GLayout`] places them at aligned bases, sorted by size. In the frontend of
-//! `specs/binary-jolt/jolt/` (J10.2) the single M table's R and C1..C4 cover its general-row prefix of 2^ℓ_g rows.
+//! `specs/nullstar/jolt/` (J10.2) the single M table's R and C1..C4 cover its general-row prefix of 2^ℓ_g rows.
 
 use crate::zkvm::circuit::Circuit;
 use crate::protocol::{bits_point, Claim, Poly, Segment, K};
@@ -20,7 +20,7 @@ pub enum Component {
     Rest1,
     Rest2,
     Rest3,
-    /// M-extension M components (specs/binary-jolt/rv64m.md M4, M12): 64 bits per M row
+    /// M-extension M components (specs/nullstar/rv64m.md M4, M12): 64 bits per M row
     /// (M.Q, M.R, M.C1..M.C4) and 32 (M.T), p(f, j) at f + 2^k j.
     MQ,
     MR,
@@ -29,7 +29,7 @@ pub enum Component {
     MC3,
     MC4,
     MT,
-    /// BitZ design C (specs/binary-jolt/bitz.md M16): τ′ of the pair table, 32 bits per slot
+    /// BitZ design C (specs/nullstar/bitz.md M16): τ′ of the pair table, 32 bits per slot
     /// (2^ℓ′ slots), p(f, j) at f + 32 j.
     PT,
     /// Jolt (jolt/J9-program.md J9.1, J10-slots.md J10.2): D.pc_hi, the w_hi high PC bits per cycle; the

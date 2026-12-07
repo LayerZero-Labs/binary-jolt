@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fiat-Shamir ledger of the RV64IMAC protocol under the shared-cycle schedule (specs/binary-jolt/README.md 5.9.1,
+"""Fiat-Shamir ledger of the RV64IMAC protocol under the shared-cycle schedule (specs/nullstar/README.md 5.9.1,
 fiat-shamir.md "Shared-cycle schedule").
 
 The separate schedule's ledger (ledger_rv64imac.py, imported unchanged; ledger_jolt.py keeps importing its
@@ -270,7 +270,7 @@ def entry(n, l, P, lp=0, with_sites=False):
 
 def check_quotes(out):
     """fiat-shamir.md's shared-schedule section quotes the deltas, the RV64I totals and the run counts."""
-    with open(os.path.join(ROOT, "specs", "binary-jolt", "fiat-shamir.md"), encoding="utf-8") as f:
+    with open(os.path.join(ROOT, "specs", "nullstar", "fiat-shamir.md"), encoding="utf-8") as f:
         fs = f.read()
     rv = out["rv64i"]
     quotes = [f"| {n} | {rv[n]['summary']['sigma_L']} | {rv[n]['separate']['sigma_L']} | "

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """T79 M-extension Fiat-Shamir ledger: Magnetar (RV64IM) frontend + the unchanged akita-B PCS.
 
-Final for the shipped configuration: the M-extension spec (specs/binary-jolt/rv64m.md, variant A: 416-bit
+Final for the shipped configuration: the M-extension spec (specs/nullstar/rv64m.md, variant A: 416-bit
 M rows, the CPU adder reused, IntMul) with the ROM specialization of M15, and routing redesign R1: coverage (M8) folded into the M Router (its gamma takes Spartan's mcov claim; coverage's l rounds
 and A* go), Trees M with one tree whose first gamma follows kappa_4^R (3 bits); and R6:
 the M Router's j phase (l rounds of loss 2, and A) is folded into Trees M's root layer, which runs with the
@@ -36,7 +36,7 @@ Self-checks (all asserted):
   n_G = n + 8 + [l >= n-4] (n >= 17), |G|_used = 236 2^n + 416 2^l + 1024 for l >= 5 and the gaps 192, 384,
   768, 512 bits before PI for l = 1..4; the CPU bases are the base protocol's iff l <= n - 6.
 
-The IntMul sites are a transcription of crates/binary-jolt/src/intmul/ledger.rs (`sites(l, parity=true)`,
+The IntMul sites are a transcription of crates/magnetar/src/intmul/ledger.rs (`sites(l, parity=true)`,
 Track A @ 72d58130), whose census test checks them against the implemented verifier.
 
 Output: ledger-rv64m.json (its TeX tables are no longer part of the report). Also asserts that fiat-shamir.md and
@@ -53,7 +53,7 @@ K_LOG2 = 128
 TARGET = 128
 L_RAM = 20
 L_MIN = 8                 # implementation floor of l (mtable::L_MIN); the analysis covers l >= 1
-M_ROW_BITS = 416          # committed bits per M-table row (M4); the frontend of specs/binary-jolt/jolt/ commits R and
+M_ROW_BITS = 416          # committed bits per M-table row (M4); the frontend of specs/nullstar/jolt/ commits R and
                           # C1..C4 on a 2^l_g-row prefix instead (J10.2, ledger_jolt.layout)
 CPU_BITS = 236            # committed bits per cycle (R 4.1)
 PI_BITS = 1024
@@ -205,7 +205,7 @@ def merge(lg, stage, what, claims, row_vars):
 
 
 def intmul_sites(lg, l):
-    """crates/binary-jolt/src/intmul/ledger.rs sites(l, true), in transcript order."""
+    """crates/magnetar/src/intmul/ledger.rs sites(l, true), in transcript order."""
     st = "IntMul"
     lg.add(st, "r0 (row point)", l, m=l, b=ceil_log2(l), note="l-variate multilinear test")
     for j in range(6, 0, -1):
@@ -535,7 +535,7 @@ def check_quotes(h):
     - fiat-shamir.md's base tables (ΣL, frontend error, grinding work and sites for an image without M operations)
       are the RV64IMAC protocol's too: ledger_rv64imac.py's check_quotes checks them against ledger-rv64imac.json.
     """
-    spec = os.path.join(HERE, "..", "..", "..", "specs", "binary-jolt")
+    spec = os.path.join(HERE, "..", "..", "..", "specs", "nullstar")
     want = {"fiat-shamir.md": [], "rv64m.md": []}
     for name, quotes in want.items():
         with open(os.path.join(spec, name), encoding="utf-8") as f:
@@ -579,8 +579,8 @@ def main():
                        " + R6 (the M Router's j phase in Trees M's root layer) + R3 (the M Router's t phase in DL-B)",
                target="per-query rate L_run/(2^128 2^gate) <= 2^-128 for every squeeze run",
                L_ram=L_RAM, m_row_bits=M_ROW_BITS, l_min_implementation=L_MIN,
-               objects=dict(frontend="specs/binary-jolt/rv64m.md (final) on the base frontend; IntMul "
-                                     "(crates/binary-jolt/src/intmul, Track A 72d58130); ROM specialization M15",
+               objects=dict(frontend="specs/nullstar/rv64m.md (final) on the base frontend; IntMul "
+                                     "(crates/magnetar/src/intmul, Track A 72d58130); ROM specialization M15",
                             pcs="akita-B, unchanged (proof bytes identical); "
                                 "PCS sites from pcs_sites_base.json (T79 base probe run)"),
                closed_form=dict(full="sigma_L = 103n + 66l + 676 + 2[l >= n-4] (17 <= n <= 32, 1 <= l <= n-1)",

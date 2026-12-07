@@ -1,4 +1,4 @@
-//! The pair table of design C (specs/binary-jolt/bitz.md M16): MUL/MULHU pairs on equal operands, each proved by one
+//! The pair table of design C (specs/nullstar/bitz.md M16): MUL/MULHU pairs on equal operands, each proved by one
 //! unsigned product, and the honest Magnetar prover's choice of (ℓ, ℓ′).
 //!
 //! **Slots.** 2^ℓ′ slots in two halves of 2^(ℓ′−1): slot j of the low half is the MUL of pair j and slot j + 2^(ℓ′−1)

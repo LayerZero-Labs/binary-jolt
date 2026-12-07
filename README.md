@@ -1,17 +1,17 @@
-# binary-jolt
+# nullstar
 
-binary-jolt implements the Magnetar protocol ([ePrint 2026/2423](https://eprint.iacr.org/2026/2423)) adapted for Jolt-compatible RV64IMAC executions.
+nullstar implements the Magnetar protocol ([ePrint 2026/2423](https://eprint.iacr.org/2026/2423)) adapted for Jolt-compatible RV64IMAC executions.
 
-[binary-jolt: A Binary-Field Proof System for RISC-V Executions](docs/report/binary-jolt.pdf) (companion technical report, PDF)
+[nullstar: A Binary-Field Proof System for RISC-V Executions](docs/report/nullstar.pdf) (companion technical report, PDF)
 
 > [!WARNING]
-> **binary-jolt is a research prototype under heavy development. It has not been audited, its security analysis is
+> **nullstar is a research prototype under heavy development. It has not been audited, its security analysis is
 > incomplete, and it must not be used in production or to protect anything of value.**
 > - Proofs are **not zero knowledge**: inputs, advice and memory contents are not hidden.
 > - The verifier is not hardened against malicious inputs or denial of service.
 > - Interfaces, proof formats and parameters change without notice.
 
-binary-jolt is a prover and verifier for RISC-V programs, built as a research fork of
+nullstar is a prover and verifier for RISC-V programs, built as a research fork of
 [Jolt](https://github.com/a16z/jolt). It proves executions of Jolt-compatible RV64IMAC guest ELFs, written with Jolt's
 SDK, with a polynomial interactive oracle proof (PIOP) over **binary fields** instead of Jolt's large prime field. The
 witness is bit-sliced over GF(2), and the verifier's challenges live in GF(2^128). The execution argument ends in one
@@ -27,7 +27,7 @@ The `magnetar/jolt/3` proof batches the shift and load routers and the four memo
 For a trace of 2ⁿ cycles, the two batches save 6n + 16 sumcheck rounds relative to PR #59.
 The verifier treats the trap latch and its four cause bits as public zero on accepted executions, saving five
 committed bits per cycle. The CPU still checks the trap transition, and the final instruction
-distinguishes success from panic. RAM Twist checks the final output, address bounds and protected writes. The I/O gap and heap padding are writable. [Protocol schedule](specs/binary-jolt/jolt/J13-fs.md#j132-order-of-stages)
+distinguishes success from panic. RAM Twist checks the final output, address bounds and protected writes. The I/O gap and heap padding are writable. [Protocol schedule](specs/nullstar/jolt/J13-fs.md#j132-order-of-stages)
 
 In the measurements against PR #59 before the Jolt verifier parity update, the rate-1/4 binary WHIR
 Fibonacci proof at n = 17 shrank from 220,524 to 213,376 bytes.
@@ -37,11 +37,11 @@ iterations and 192 KiB of untrusted advice crossed a domain boundary at n = 17. 
 from 524,288 to 262,144 committed 128-bit carriers, and its proof from 261,673 to 245,990 bytes.
 On an M4 Max with four Rayon workers, median trace commitment time across eight advice payloads
 fell from 43.6 to 19.1 ms. Total prover time on this guest varied with the BitZ proof-of-work nonce.
-[Guest generator](tools/fixture-guests/asm/gen_trace_threshold.py) · [Trace slot sizing](specs/binary-jolt/jolt/J10-slots.md)
+[Guest generator](tools/fixture-guests/asm/gen_trace_threshold.py) · [Trace slot sizing](specs/nullstar/jolt/J10-slots.md)
 
 ## Techniques
 
-The protocol is specified in [`specs/binary-jolt`](specs/binary-jolt/README.md). In outline:
+The protocol is specified in [`specs/nullstar`](specs/nullstar/README.md). In outline:
 
 - **Execution argument over binary fields.** A one-cycle RV64 executor driven by a micro-ROM. The per-cycle witness is
   bit-sliced into 0/1 columns. It has these parts:
@@ -52,9 +52,9 @@ The protocol is specified in [`specs/binary-jolt`](specs/binary-jolt/README.md).
 - **Mosaic packing.** All of a proof's committed components are packed into one bit polynomial G, and every claim of
   the execution argument is reduced to one evaluation claim G̃(r) = v. A committed program or trusted advice gets its
   own slot and claim, so the PCS opens one claim per slot.
-- **ISA.** RV64I with M, C (Zca) and A (Zaamo, Zalrsc) ([spec](specs/binary-jolt/rv64imac.md)). Other extensions
+- **ISA.** RV64I with M, C (Zca) and A (Zaamo, Zalrsc) ([spec](specs/nullstar/rv64imac.md)). Other extensions
   are out of scope.
-- **Jolt compatibility** ([spec](specs/binary-jolt/jolt.md) and [its parts](specs/binary-jolt/jolt)):
+- **Jolt compatibility** ([spec](specs/nullstar/jolt.md) and [its parts](specs/nullstar/jolt)):
   - Jolt's guest execution environment and memory layout;
   - trusted and untrusted advice;
   - traps;
@@ -64,7 +64,7 @@ The protocol is specified in [`specs/binary-jolt`](specs/binary-jolt/README.md).
   - the Fiat–Shamir transcript;
   - a table of every parameter with its range and how it is bound.
 - **PCS seam.** One interface behind which every backend sits, with per-slot commitments and precommitments
-  ([slots and the PCS identity](specs/binary-jolt/jolt/J10-slots.md)).
+  ([slots and the PCS identity](specs/nullstar/jolt/J10-slots.md)).
 
 ## PCS backends
 
@@ -127,8 +127,8 @@ the analysis states today:
   security of the hash backends, production admission.
 - **Not admitted.** The public `verify` entry refuses proofs. Tests and the corpus driver use `verify_unadmitted`.
 
-Details are in the [security statement](specs/binary-jolt/README.md#1-security-target-and-scope) and the
-[security report](docs/security/binary-jolt-security.pdf).
+Details are in the [security statement](specs/nullstar/README.md#1-security-target-and-scope) and the
+[security report](docs/security/nullstar-security.pdf).
 
 ## What is proved, and what is refused
 
@@ -148,7 +148,7 @@ P-256 point the tracer aborts while the rows are satisfiable; the SDK's `ecdsa_v
 `SECP256K1_GLVR_ADV` is pinned to the tracer's values exactly.
 
 Everything outside the admitted ranges is handled before any proof is produced
-([parameter table](specs/binary-jolt/jolt/J14-generality.md)):
+([parameter table](specs/nullstar/jolt/J14-generality.md)):
 - **Refused with a typed error, before the transcript.** This covers:
   - malformed or unsupported ELF images, including ELFs that use a `tohost` symbol;
   - programs above the full-program-mode size bounds, which need committed-program mode;
@@ -259,14 +259,14 @@ release; `tests/fixtures/` ships a subset of them as prebuilt ELFs, which the cr
 `advice-demo`, `backtrace-std`, `hash-bench`, both `large-alloc` variants, `merkle-tree`, `modinv`,
 `p256-ecdsa-verify`, `recover-ecdsa` and the three `stdlib` examples. Under binary WHIR their program slot was opened
 at rate 1/4 in the initial runs and at rate 1/16 in the per-role runs; the backend's per-role tests
-(`specs/binary-jolt/jolt/J10-slots.md`, J10.6) cover those openings too.
+(`specs/nullstar/jolt/J10-slots.md`, J10.6) cover those openings too.
 
 ## Repository layout
 
 | Path | Contents |
 |---|---|
 | `crates/magnetar` | Magnetar: executor, execution argument, Mosaic, the PCS seam and backends, the Jolt-compatibility layer |
-| `specs/binary-jolt` | the protocol specification |
+| `specs/nullstar` | the protocol specification |
 | `docs/` | design notes and the security report |
 | `third-party/` | vendored Plonky3 (binary WHIR) and flock, with their licences ([provenance](docs/third-party-provenance.md)); Jolt at the pin as a git submodule (`third-party/jolt`), used only to rebuild the guest corpus |
 | `crates/jolt-field`, `crates/jolt-transcript` | the Jolt crates Akita's Jolt pin is redirected to: a re-export of Jolt's `jolt-algebra`, and the transcript fork ([changes](MODIFICATIONS.md)) |
@@ -275,10 +275,10 @@ at rate 1/4 in the initial runs and at rate 1/16 in the per-role runs; the backe
 
 Copyright (c) 2026 LayerZero Labs, for the changes and additions in this repository.
 
-binary-jolt is licensed under the MIT License ([`LICENSE-MIT`](LICENSE-MIT)) or the Apache License, Version 2.0
+nullstar is licensed under the MIT License ([`LICENSE-MIT`](LICENSE-MIT)) or the Apache License, Version 2.0
 ([`LICENSE-APACHE`](LICENSE-APACHE)), at your option.
 
-- **Jolt.** binary-jolt is a fork of a16z's [Jolt](https://github.com/a16z/jolt) (MIT OR Apache-2.0; Copyright (c) a16z,
+- **Jolt.** nullstar is a fork of a16z's [Jolt](https://github.com/a16z/jolt) (MIT OR Apache-2.0; Copyright (c) a16z,
   Copyright (c) Microsoft Corporation). Jolt's own notices and code headers for ported third-party code are
   kept. The files changed from Jolt are listed in [`MODIFICATIONS.md`](MODIFICATIONS.md).
 - **Third-party code** keeps its own licence. This covers:
@@ -287,7 +287,7 @@ binary-jolt is licensed under the MIT License ([`LICENSE-MIT`](LICENSE-MIT)) or 
     [`third-party/flock-d5050a6b/MODIFICATIONS.md`](third-party/flock-d5050a6b/MODIFICATIONS.md);
   - Plonky3 (`third-party/plonky3-0d803737`); its changes are listed in
     [`third-party/plonky3-0d803737/MODIFICATIONS.md`](third-party/plonky3-0d803737/MODIFICATIONS.md);
-  - files adapted from Binius64 and BitZ-pcs inside binary-jolt's own sources, each carrying its upstream notice;
+  - files adapted from Binius64 and BitZ-pcs inside nullstar's own sources, each carrying its upstream notice;
   - three files adapted from Akita's binary-source example (`crates/magnetar/src/pcs/akita/catalog/`, MIT OR Apache-2.0,
     Copyright (c) 2025 a16z);
   - the guest programs in `tests/fixtures/jolt-guests`, built from Jolt's examples at the pin (MIT OR Apache-2.0)

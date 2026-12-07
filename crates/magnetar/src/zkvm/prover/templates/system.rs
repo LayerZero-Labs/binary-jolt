@@ -1,5 +1,5 @@
 //! EBREAK (a single-row panic halt) and FENCE (a no-op row)
-//! (specs/binary-jolt/jolt/J8-traps.md J8.5), and what J8's three providers share:
+//! (specs/nullstar/jolt/J8-traps.md J8.5), and what J8's three providers share:
 //!
 //! - the row form of J8's templates on the 128 register cells (J3.1, J8.4): rows of RV64IMAC kinds, mode IMM and the
 //!   assertion GEU (J12.2), on concrete cells ([`Row`]);

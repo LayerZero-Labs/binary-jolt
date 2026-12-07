@@ -1,4 +1,4 @@
-//! The M block of Jolt (specs/binary-jolt/jolt/J13-fs.md J13.2 items 6-8): the RV64IMAC protocol's M stages
+//! The M block of Jolt (specs/nullstar/jolt/J13-fs.md J13.2 items 6-8): the RV64IMAC protocol's M stages
 //! verbatim (rv64m.md M6-M10, bitz.md M9′ and M16, the RV64IMAC protocol's t rule), on the M circuit of the program key's operation set P and
 //! the kind-1 CPU trace: M-Spartan, the product relation (BitZ), [C] the pair stage, DL-M1, DL-M2, [C] the single
 //! table's row merge. The M Router's claims stay in the pool for DL-B (`stage::definition_layers`, the RV64IMAC protocol's R3). Without an M

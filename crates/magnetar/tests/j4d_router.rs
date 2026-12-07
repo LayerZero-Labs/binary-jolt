@@ -1,4 +1,4 @@
-//! J4d: the universal shift Router's Jolt tensor (specs/binary-jolt/jolt/J11-inlines.md J11.4 item 2:
+//! J4d: the universal shift Router's Jolt tensor (specs/nullstar/jolt/J11-inlines.md J11.4 item 2:
 //! kind 6 = ROTR, kind 7 = ROTRW for s < 32 and REV8W for s >= 32), against Jolt's semantics of the rows that use it
 //! (`VirtualROTRI`, `VirtualROTRIW`, `VirtualXORROT*`, `VirtualXORROTW*`, `VirtualRev8W`, written out below from the
 //! tracer's `exec` at pin 44a878f0), a brute-force MLE of the tensor, and a prove/verify round trip with forgeries.

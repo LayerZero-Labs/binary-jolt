@@ -7,7 +7,7 @@ kept in every file that carries them.
 
 Every file below was taken from Jolt at that commit and changed by LayerZero Labs in 2026 (Apache License 2.0,
 section 4(b)). Other Jolt files are included unchanged. Every other file in this repository that is not under
-`third-party/` was written for binary-jolt, except the Akita files `NOTICE` lists
+`third-party/` was written for nullstar, except the Akita files `NOTICE` lists
 (`crates/magnetar/src/pcs/akita/catalog/`). The changes to the vendored third-party code are listed in
 `third-party/*/MODIFICATIONS.md`.
 
@@ -23,7 +23,7 @@ common runtime, inline registry and RISC-V types at the execution pin `44a878f0`
 | `.gitignore` | adds ignore patterns for local build outputs |
 | `.gitmodules` | replaced: declares only the `third-party/jolt` submodule (Jolt's own submodule entries are not included) |
 | `LICENSE-MIT` | adds the LayerZero Labs copyright line; Jolt's is kept |
-| `README.md` | replaced by binary-jolt's README (Jolt's licensing statement is carried in NOTICE) |
+| `README.md` | replaced by nullstar's README (Jolt's licensing statement is carried in NOTICE) |
 | `crates/jolt-field/Cargo.toml` | marks the package `publish = false`; a standalone manifest whose `jolt-algebra` is the Git crate at `92688c2d` |
 | `crates/jolt-transcript/Cargo.toml` | marks the package `publish = false`; a standalone workspace (explicit dependency versions, Jolt's workspace lints, its own `Cargo.lock`); `jolt-field` from Git at `92688c2d`; keeps only the Keccak sponge and the `solinas`/`binary` fields: drops the `bn254`, `transcript-blake2b`, `transcript-poseidon` and `blake2-inline` features, their dependencies, the arkworks `[patch]` and the benchmark |
 | `crates/jolt-transcript/fuzz/Cargo.toml`, `fuzz/fuzz_targets/*.rs` | marks the package `publish = false`; Keccak only |

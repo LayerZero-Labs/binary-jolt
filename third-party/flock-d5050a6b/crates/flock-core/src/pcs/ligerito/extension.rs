@@ -57,7 +57,7 @@ pub(super) fn split_coordinates(values: &[F256]) -> Vec<F128> {
     split
 }
 
-// BINARY-JOLT FORK (verifier without uninitialized memory): `split_basis` for the verifier's final residual check,
+// NULLSTAR FORK (verifier without uninitialized memory): `split_basis` for the verifier's final residual check,
 // built from initialized values only. `split_basis` declares its buffer's length before writing it (`set_len` on
 // uninitialized elements breaks `Vec::set_len`'s contract); the verifier's final basis has 2^(extension_dim + 1)
 // entries, so a safe build costs nothing measurable. Same values as `split_basis`.
@@ -2489,7 +2489,7 @@ pub(super) fn recursive_prover_with_basis_impl<Ch: Challenger>(
     }
 
     let _t = Instant::now();
-    // BINARY-JOLT FORK (out-of-domain draws): every OOD point of the level is drawn before any answer is
+    // NULLSTAR FORK (out-of-domain draws): every OOD point of the level is drawn before any answer is
     // absorbed, so the points form one round and their binding is C(L,2)(mu/2^128)^2.
     let points: Vec<Vec<F128>> =
         (0..ood_count(1)).map(|_| challenger.sample_f128_vec(current_split_dim)).collect();
@@ -2715,7 +2715,7 @@ pub(super) fn recursive_prover_with_basis_impl<Ch: Challenger>(
         }
 
         let _t = Instant::now();
-        // BINARY-JOLT FORK (out-of-domain draws): all of the level's OOD points before any answer (see level 1).
+        // NULLSTAR FORK (out-of-domain draws): all of the level's OOD points before any answer (see level 1).
         let points: Vec<Vec<F128>> = (0..ood_count(next_level))
             .map(|_| challenger.sample_f128_vec(current_split_dim))
             .collect();
@@ -3002,7 +3002,7 @@ where
         return false;
     };
     challenger.observe_bytes(cap_1.as_flattened());
-    // BINARY-JOLT FORK (out-of-domain draws): the prover's order, every OOD point of the level before any answer.
+    // NULLSTAR FORK (out-of-domain draws): the prover's order, every OOD point of the level before any answer.
     let points: Vec<Vec<F128>> =
         (0..ood_count(1)).map(|_| challenger.sample_f128_vec(current_split_dim)).collect();
     for point in points {
@@ -3260,7 +3260,7 @@ where
                 }
             }
 
-            // BINARY-JOLT FORK (verifier without uninitialized memory): the initialized split.
+            // NULLSTAR FORK (verifier without uninitialized memory): the initialized split.
             let final_basis = split_basis_initialized(&residual);
             let residual_claim = split_inner_product(&proof.final_proof.yr, &final_basis);
             return residual_claim == claim
@@ -3278,7 +3278,7 @@ where
         };
         cap_index += 1;
         challenger.observe_bytes(cap.as_flattened());
-        // BINARY-JOLT FORK (out-of-domain draws): every OOD point of the level before any answer.
+        // NULLSTAR FORK (out-of-domain draws): every OOD point of the level before any answer.
         let points: Vec<Vec<F128>> = (0..ood_count(level + 1))
             .map(|_| challenger.sample_f128_vec(current_split_dim))
             .collect();
@@ -3648,7 +3648,7 @@ mod tests {
     }
 }
 
-// BINARY-JOLT FORK (verifier without uninitialized memory): the verifier's initialized split equals `split_basis`.
+// NULLSTAR FORK (verifier without uninitialized memory): the verifier's initialized split equals `split_basis`.
 #[cfg(test)]
 mod magnetar_fork_tests {
     use super::{split_basis, split_basis_initialized, F128, F256};

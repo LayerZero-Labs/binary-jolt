@@ -79,7 +79,7 @@ mod products;
 pub mod reduction;
 pub mod tensor;
 pub mod transcript;
-// BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): the suffix banks over 64-bit words as bit-block
+// NULLSTAR FORK (perf, prover-only; `local-prover.diff`): the suffix banks over 64-bit words as bit-block
 // products, on a target with `8 x 8` bit-matrix multiplication, wide registers and byte permutes.
 #[cfg(all(
     target_arch = "x86_64",
@@ -90,7 +90,7 @@ pub mod transcript;
 ))]
 mod wide;
 
-/// BINARY-JOLT FORK (test support, prover-only; `local-prover.diff`): how many bank passes in this process have
+/// NULLSTAR FORK (test support, prover-only; `local-prover.diff`): how many bank passes in this process have
 /// returned the bit-block kernel's banks, and how many have run the sweep, as `(kernel, sweep)`, counted where
 /// `BitRingSwitch::suffix_bank_tensors_many` returns each path's banks, so a test can tell which path an opening took.
 /// The kernel count is always 0 on a build without the kernel. A pass with no claim to compute counts on neither.

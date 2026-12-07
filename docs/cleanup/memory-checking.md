@@ -75,7 +75,7 @@ proofs (`RAYON_NUM_THREADS=8`, build-fast) against `BASELINE.md`:
 2. **twist: split `mod.rs` and `sparse.rs` by concern; deslop.** Pure moves into `word.rs`, `dense.rs`, `val.rs`,
    `sparse/{matrix,kernels,extras}.rs`; re-exports keep every external path (`crate::twist::WordFold`, …). `eq_int`
    now forwards to `eq::eq_at` (same formula). Removed the unused `ram::MAX_L`, comments narrating the retired RV64IMAC
-   protocol and a stray `#[allow]`. Updated `specs/binary-jolt/jolt/J6-ram.md` (`prove_val_eval` is in `twist/val.rs`).
+   protocol and a stray `#[allow]`. Updated `specs/nullstar/jolt/J6-ram.md` (`prove_val_eval` is in `twist/val.rs`).
 3. **router: one `Tensor` for the three Routers' MLE and contraction.** `shift_mle`/`load_mle`/`store_mle` and
    `shift_/load_/store_contract` were six copies of one loop over a 0/1 support. Each tensor is now described once
    (kinds, middle values, sources, binding index, arity) and both the verifier's R~ and the prover's contraction come
@@ -154,7 +154,7 @@ Items 1-3 were done in the follow-up (3b); 4 waits for AVX-512 timing; 5 is the 
 
 ## 5. Cross-area notes
 
-- Edited outside the area: `specs/binary-jolt/jolt/J6-ram.md` (one path). `tests/j4d_router_k1.rs` (clippy
+- Edited outside the area: `specs/nullstar/jolt/J6-ram.md` (one path). `tests/j4d_router_k1.rs` (clippy
   `is_multiple_of`) is in the area.
 - No public API changed except removals: `twist::register::m0_eval` (always zero, no users), `router::tensor::{SHIFT_KINDS, shift_source_k}`,
   the `rom` items listed above, `twist::ram::MAX_L`. `twist::eq_int`, `WordFold`, `lt_eval`, `prove_val_eval`,

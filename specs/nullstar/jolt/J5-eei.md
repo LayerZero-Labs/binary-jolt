@@ -110,7 +110,7 @@ restriction) or proves the tracer's own outcome.
 
 | # | Tracer | Magnetar | Jolt's prover at the pin | Reason |
 |---|---|---|---|---|
-| N8 | an inline whose template reads rs3 (secp256k1, BLAKE3_KEYED64) at a site with rs3 = x0: Jolt's materializer renames rs3 to the temporary v40, and the tracer uses v40's leftover value as the pointer | unsatisfiable (the site's row is non-live, J11) | uses v40's leftover value | v40 holds whatever Jolt's own expansion of an earlier instruction left there, which is not architectural state and which binary-jolt's rows (different from Jolt's) do not reproduce | none: in the corpus every site with rs3 = x0 is a SHA-256, BLAKE2b or Keccak call, which does not read rs3 (secp256k1 sites all have rs3 ≠ x0) |
+| N8 | an inline whose template reads rs3 (secp256k1, BLAKE3_KEYED64) at a site with rs3 = x0: Jolt's materializer renames rs3 to the temporary v40, and the tracer uses v40's leftover value as the pointer | unsatisfiable (the site's row is non-live, J11) | uses v40's leftover value | v40 holds whatever Jolt's own expansion of an earlier instruction left there, which is not architectural state and which nullstar's rows (different from Jolt's) do not reproduce | none: in the corpus every site with rs3 = x0 is a SHA-256, BLAKE2b or Keccak call, which does not read rs3 (secp256k1 sites all have rs3 ≠ x0) |
 | N9 | the tracer can fetch a decodable parcel at an interior PC or in a data range | only decoded instruction starts can have live guest rows | upstream bytecode also excludes all other PCs | both proof systems require a valid bytecode PC | a transfer to an excluded PC is unsatisfiable |
 
 Every other difference from Jolt at the pin is a J18 row. The one deviation is not a normalization:

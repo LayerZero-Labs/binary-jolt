@@ -1,4 +1,4 @@
-//! The Jolt code table (specs/binary-jolt/jolt/J9-program.md J9.1-J9.2): halfword rows over
+//! The Jolt code table (specs/nullstar/jolt/J9-program.md J9.1-J9.2): halfword rows over
 //! the code window from `RAM_START`, guest slots j < J_G, pool rows for sequence rows, zero rows elsewhere; templates
 //! instantiated per site; every premise checked fail closed.
 

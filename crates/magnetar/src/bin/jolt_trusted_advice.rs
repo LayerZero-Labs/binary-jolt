@@ -1,5 +1,5 @@
 //! The trusted-advice provider's tool: commit a trusted string under the build's backend and print C_T and
-//! its digest (specs/binary-jolt/jolt/J7-advice.md J7.3; J4.3 item 7; J10.1, J10.3, J10.5).
+//! its digest (specs/nullstar/jolt/J7-advice.md J7.3; J4.3 item 7; J10.1, J10.3, J10.5).
 //!
 //! Usage: jolt_trusted_advice <program.json> <trusted_advice.bin> [--out <dir>]
 //!

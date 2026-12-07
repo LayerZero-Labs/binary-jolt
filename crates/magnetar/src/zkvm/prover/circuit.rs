@@ -1,4 +1,4 @@
-//! The Jolt circuits of a parameter set and the normative Jolt data (specs/binary-jolt/jolt.md
+//! The Jolt circuits of a parameter set and the normative Jolt data (specs/nullstar/jolt.md
 //! J4.1 item 6, J4.4, pinned at the spec @ 03251a405): the CPU circuit instantiated from the parametric
 //! description for (L, w_pc), the M circuit for the operation set P, their column maps, the circuit manifest digest,
 //! and the claim manifest (with the instance's `layout.json`, the **block manifest** the census checks).

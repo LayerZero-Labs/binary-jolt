@@ -1,7 +1,7 @@
 # Jolt's examples as guest programs
 
 Jolt's own examples, built at the Jolt pin: the commit of the `third-party/jolt` git submodule (Jolt `708e6a05`, the
-commit binary-jolt's Jolt compatibility follows). The corpus driver (`crates/magnetar/tests/corpus.rs`) proves all
+commit nullstar's Jolt compatibility follows). The corpus driver (`crates/magnetar/tests/corpus.rs`) proves all
 of them by default; see the top-level README, "Building and running".
 
 Each directory is one entry, one provable function of an example with the arguments its host passes:
@@ -49,6 +49,6 @@ their arguments) is the usual reason; review the diff before committing it.
    `git -C third-party/jolt fetch && git -C third-party/jolt checkout <commit> && git add third-party/jolt`.
 2. Bring the dumper up to date with the new examples (entries, arguments, feature sets), then run
    `tools/jolt-examples/generate.sh update <build-dir>` and commit the submodule, the dumper and the corpus together.
-3. The pin is also magnetar's Jolt compatibility target: the specification (`specs/binary-jolt`) and the
+3. The pin is also magnetar's Jolt compatibility target: the specification (`specs/nullstar`) and the
    compatibility layer (`crates/magnetar/src/jolt_eei`, `crates/magnetar/src/inlines`) cite `44a878f0`. Moving it means checking them against the
    new commit, then running the corpus driver on the new corpus.

@@ -1,4 +1,4 @@
-//! RV64A as Jolt (specs/binary-jolt/jolt/J8-traps.md J8.3): LR/SC with the reservation cells v32,
+//! RV64A as Jolt (specs/nullstar/jolt/J8-traps.md J8.3): LR/SC with the reservation cells v32,
 //! v33 and ASSERT_GE, AMOs as the RV64IMAC protocol's templates with renamed temporaries and a plain-load entry.
 //!
 //! The templates are bit-exact with the pin's tracer (`jolt:crates/jolt-program/src/expand/memory/`;

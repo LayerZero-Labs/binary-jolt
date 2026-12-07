@@ -24,14 +24,14 @@
 \date{}
 \begin{document}
 \maketitle
-\begin{center}\small Work in progress. Version \docversion. This report describes \binaryjolt{} at
-commit \href{https://github.com/LayerZero-Labs/binary-jolt/commit/\sourcepin}{\texttt{\shortpin}}
+\begin{center}\small Work in progress. Version \docversion. This report describes \nullstar{} at
+commit \href{https://github.com/LayerZero-Labs/nullstar/commit/\sourcepin}{\texttt{\shortpin}}
 (\pindate). Appendix~\ref{app:revisions} records revisions to this report as the implementation evolves.\end{center}
 \begin{quote}\small
 \textbf{Report preparation.} AI systems drafted most of this report from the public source code, specifications and security analysis. Engineers at LayerZero Labs are reviewing the implementation and revising its design.
 \end{quote}
 \begin{abstract}
-\binaryjolt{} adapts Magnetar's binary-field polynomial interactive oracle proof (PIOP) to Jolt-compatible RV64IMAC executions. Given the guest program, its public inputs and any trusted-advice commitment, the PIOP checks a trace from program entry to a permitted halt with the stated outputs and panic flag. It reduces verification of instruction fetch and execution, state continuity, and register and memory consistency to one multilinear evaluation claim per committed slot.
+\nullstar{} adapts Magnetar's binary-field polynomial interactive oracle proof (PIOP) to Jolt-compatible RV64IMAC executions. Given the guest program, its public inputs and any trusted-advice commitment, the PIOP checks a trace from program entry to a permitted halt with the stated outputs and panic flag. It reduces verification of instruction fetch and execution, state continuity, and register and memory consistency to one multilinear evaluation claim per committed slot.
 
 A common interface for authenticating these claims allows users to select a polynomial commitment scheme (PCS) from current research on post-quantum commitments while preserving the execution relation. The lattice-based backend uses Akita with the LaBinius binary-source opening. The two hash-based backends are binary WHIR and flock's implementation of binary Ligerito. We describe the changes from Jolt and the reductions and prover optimizations that support RV64IMAC. The end-to-end security discussion covers statement binding, Fiat--Shamir challenges and the opening argument for each backend.
 \end{abstract}

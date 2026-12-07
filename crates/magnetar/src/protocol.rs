@@ -1,4 +1,4 @@
-//! Shared protocol plumbing for the magnetar reductions (specs/binary-jolt sections 5.0 and 8).
+//! Shared protocol plumbing for the magnetar reductions (specs/nullstar sections 5.0 and 8).
 //!
 //! Every reduction is a pair of functions with the same shape:
 //!   prove(tr: &mut impl ProverTr, witness..., inputs) -> outputs (claims)
@@ -94,7 +94,7 @@ pub enum Segment {
     PY,
     PW,
     PK,
-    /// Jolt (specs/binary-jolt/jolt/J9-program.md J9.1): the next state's high PC
+    /// Jolt (specs/nullstar/jolt/J9-program.md J9.1): the next state's high PC
     /// bits (virtual block `next.pc_hi`), owned by Next.
     NextPcHi,
     /// Jolt (J9.4): the program's effective write-address columns, whose bits the

@@ -1,4 +1,4 @@
-//! The program slot of committed mode (specs/binary-jolt/jolt/J9-program.md J9.3): Prog, the
+//! The program slot of committed mode (specs/nullstar/jolt/J9-program.md J9.3): Prog, the
 //! table's column groups and the image component Img′ placed by rv64m.md M12, its logical n_P; and the image term of M0
 //! (J9.5) for both modes.
 //!

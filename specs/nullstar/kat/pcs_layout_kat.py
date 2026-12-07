@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Known-answer values for the Jolt PCS layout geometry digest (specs/binary-jolt/jolt/J10-slots.md J10.3).
+"""Known-answer values for the Jolt PCS layout geometry digest (specs/nullstar/jolt/J10-slots.md J10.3).
 
 geometry = digest_framed(b"magnetar/jolt/pcs-layout", parts), digest_framed as in statement_kat.py (SHA3-256 over
 u64_le(len x) || x for x in [tag] ++ parts), with one framed part per field:
@@ -9,7 +9,7 @@ so 2 + 5k parts. Codes: backend 0 Akita, 1 WHIR, 2 flock; role 0 Trace, 1 Untrus
 3 Program, 0x80 | i Precompile(i); lifetime 0 Preprocessed, 1 Trusted, 2 Proof (crates/magnetar pcs/mod.rs
 role_code and lifetime_code). The row geometry digests below are placeholders (0x33.., 0x44.., 0x55..),
 as J4.3's KAT uses a placeholder identity: the KAT pins the framing, not a backend's row digest.
-Run: python3 -I specs/binary-jolt/kat/pcs_layout_kat.py  (prints pcs_layout_kat.json's content).
+Run: python3 -I specs/nullstar/kat/pcs_layout_kat.py  (prints pcs_layout_kat.json's content).
 """
 import hashlib
 import json

@@ -95,7 +95,7 @@ scripts/ci-local.sh
 *.profraw
 *.profdata
 
-# Keep binary-jolt authority and the audited upstream archive reviewable.
+# Keep nullstar authority and the audited upstream archive reviewable.
 !/docs/
 !/docs/upstream/
 # ... and the vendored trees' documentation (the generated-docs rule above matches any docs/ directory).

@@ -1,5 +1,5 @@
 //! Templates are row lists over RV64IMAC row kinds and C's modes with
-//! symbolic operands (specs/binary-jolt/jolt.md J3.2 item 2, J9.2 "Templates"); the table builder instantiates
+//! symbolic operands (specs/nullstar/jolt.md J3.2 item 2, J9.2 "Templates"); the table builder instantiates
 //! them per site, places their sequence rows in the pool and checks the premises. Providers: A's traps, CSRs and
 //! RV64A ([`traps`], [`atomic`], [`system`]: J4g) and C's inlines and 0x5B rows ([`inlines`], [`virt`]: J4d).
 

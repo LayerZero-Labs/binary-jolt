@@ -79,7 +79,7 @@ class MTable(unittest.TestCase):
                 self.assertEqual((m.check_rows(z), m.intmul_ok(z)), ([], True), (op, hex(xv), hex(yv)))
 
     def test_simple_rows_need_no_general_prefix(self):
-        """The general-row prefix of the frontend of specs/binary-jolt/jolt/ (J2.3, J10.2): on every simple operation
+        """The general-row prefix of the frontend of specs/nullstar/jolt/ (J2.3, J10.2): on every simple operation
         (MUL, MULHU, MULW) the honest row with z_R = 0 has R = C1 = ... = C4 = 0 and satisfies every row, so it is
         valid beyond the prefix; on every general operation some row of the grid needs R or a chain."""
         rng = random.Random(13)
