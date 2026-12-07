@@ -22,6 +22,7 @@ mod hist;
 mod merge;
 mod prove;
 mod root;
+mod sparse_cycles;
 mod values;
 mod verify;
 
@@ -183,6 +184,68 @@ mod tests {
     use super::*;
     use crate::zkvm::circuit::Circuit;
     use crate::zkvm::prover::testkit::{prove_verify, verify_narg};
+
+    #[test]
+    fn indexed_and_dense_trees_send_the_same_transcript() {
+        let circuit = Circuit::jolt(24, 22).unwrap();
+        let map = ColumnMap::new(&circuit);
+        let base = circuit
+            .blocks
+            .iter()
+            .find(|b| b.name == "direct.rest0")
+            .unwrap()
+            .base;
+        let cols = 1 << circuit.z_bits;
+        let words = 128;
+        let n = 13;
+        let mut rng = TestRng(831);
+        let mut matrix = vec![0u64; cols * words];
+        let patterns = [rng.next_u64(), rng.next_u64()];
+        for (w, chunk) in matrix.chunks_exact_mut(cols).enumerate() {
+            chunk[base] = patterns[w % 2];
+            chunk[base + 1] = !patterns[w % 2];
+            for v in &mut chunk[base + 2..base + 23] {
+                *v = rng.next_u64();
+            }
+        }
+        // Adjacent exceptions share a pair. The last exception survives all high folds.
+        matrix[base] ^= 3;
+        matrix[(words - 1) * cols + base + 1] ^= 1 << 63;
+        let planes = Planes::dense(cols, words, matrix);
+        let mut claims = Vec::new();
+        // The indexed shallow tree finishes first. The next layer still needs a
+        // pair-coded dense tree and a wide dense tree with per-cycle addresses.
+        for (start, width) in [(base + 6, 17), (base + 2, 4), (base, 2)] {
+            let bits: Vec<_> = (start..start + width).collect();
+            let point = rng.ks(n);
+            let rho = rng.ks(width);
+            let values = eq_table(&rho);
+            let value = eq_table(&point)
+                .into_iter()
+                .zip(addresses(&planes, &bits))
+                .fold(zero(), |v, (w, a)| v + w * values[a as usize]);
+            claims.push(EqAddrClaim {
+                bits,
+                rho,
+                point,
+                value,
+            });
+        }
+        assert!(sparse_cycles::SparseCycles::from_planes(&planes, &claims[0].bits).is_none());
+        assert!(sparse_cycles::SparseCycles::from_planes(&planes, &claims[1].bits).is_none());
+        assert!(sparse_cycles::SparseCycles::from_planes(&planes, &claims[2].bits).is_some());
+        let proof = |dense| {
+            crate::zkvm::witness::inherit_dense_passes(dense, || {
+                let (proved, verified, bytes) = prove_verify(
+                    |tr| prove(tr, &planes, &map, &claims),
+                    |tr| verify(tr, &map, &claims),
+                );
+                assert_eq!(proved.unwrap(), verified.unwrap());
+                bytes
+            })
+        };
+        assert_eq!(proof(false), proof(true));
+    }
 
     #[test]
     fn mixed_depths_authenticate_both_roots_using_the_shared_offset_bits() {

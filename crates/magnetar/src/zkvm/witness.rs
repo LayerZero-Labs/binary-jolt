@@ -79,6 +79,8 @@ struct ColumnMap {
     rom: Option<RomLanes>,
     /// The definitions of the defined columns that are not stored, in definition order.
     defs: Vec<Def>,
+    /// Exact masks of columns that repeat every 64 cycles in indexed planes.
+    repeated: Vec<Option<u64>>,
     /// The plan that rebuilds every column.
     full: Plan,
 }
@@ -254,9 +256,149 @@ pub struct ChunkBuf {
 /// The map identity of dense planes' (empty) buffers: column maps count from 1.
 const DENSE: u64 = 0;
 
+fn next_map_id() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(DENSE + 1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
 impl ChunkBuf {
     fn empty() -> Self {
         ChunkBuf { map: DENSE, z: Vec::new() }
+    }
+}
+
+/// Plane words from a bounded replay batch. Every column has a first word.
+/// Only columns that change within the batch need words for its other chunks.
+pub(crate) struct PlaneBatch {
+    first: Vec<u64>,
+    varying: Vec<u32>,
+    rest: Vec<u64>,
+}
+
+impl PlaneBatch {
+    pub(crate) fn constant(row: &[u64]) -> Self {
+        Self { first: row.to_vec(), varying: Vec::new(), rest: Vec::new() }
+    }
+
+    pub(crate) fn from_rows(rows: &[u64], width: usize, index: bool) -> Self {
+        let (first, rest) = rows.split_at(width);
+        let varying: Vec<u32> = if index {
+            let mut diff = vec![0u64; width];
+            for row in rest.chunks_exact(width) {
+                for ((d, v), base) in diff.iter_mut().zip(row).zip(first) {
+                    *d |= v ^ base;
+                }
+            }
+            diff.iter().enumerate().filter_map(|(i, &v)| (v != 0).then_some(i as u32)).collect()
+        } else {
+            (0..width as u32).collect()
+        };
+        let packed = if varying.len() == width {
+            rest.to_vec()
+        } else {
+            let mut packed = Vec::with_capacity(rest.len() / width * varying.len());
+            for row in rest.chunks_exact(width) {
+                packed.extend(varying.iter().map(|&y| row[y as usize]));
+            }
+            packed
+        };
+        Self { first: first.to_vec(), varying, rest: packed }
+    }
+
+    /// Add a column fingerprint for alias candidates. The first, middle and last
+    /// local words are hints only. The equality check below reads every word.
+    fn fingerprint(&self, weight: u64, keys: &mut [u64]) {
+        for (key, &word) in keys.iter_mut().zip(&self.first) {
+            *key = key.wrapping_add(word.wrapping_mul(weight));
+        }
+        let n = self.varying.len();
+        if self.rest.is_empty() { return; }
+        let mid = (self.rest.len() / n / 2) * n;
+        let last = self.rest.len() - n;
+        for (j, &z) in self.varying.iter().enumerate() {
+            let sample = self.rest[mid + j].rotate_left(17) ^ self.rest[last + j].rotate_right(7);
+            let key = &mut keys[z as usize];
+            *key = key.wrapping_add(sample.wrapping_mul(weight));
+        }
+    }
+
+    fn same_column(&self, a: usize, b: usize) -> bool {
+        if self.first[a] != self.first[b] { return false; }
+        match (self.varying.binary_search(&(a as u32)), self.varying.binary_search(&(b as u32))) {
+            (Err(_), Err(_)) => true,
+            (Ok(i), Ok(j)) => self.rest.chunks_exact(self.varying.len()).all(|r| r[i] == r[j]),
+            _ => false,
+        }
+    }
+
+    fn write(self, dst: &mut [u64], stored: &[u32], slots: &[u32]) {
+        let stride = stored.len();
+        let (first, rest) = dst.split_at_mut(stride);
+        for (v, &z) in first.iter_mut().zip(stored) {
+            *v = self.first[z as usize];
+        }
+        if self.varying == stored {
+            rest.copy_from_slice(&self.rest);
+            return;
+        }
+        if self.varying.is_empty() {
+            for row in rest.chunks_exact_mut(stride) {
+                row.copy_from_slice(first);
+            }
+            return;
+        }
+        let target: Vec<usize> = self.varying.iter().map(|&z| slots[z as usize] as usize).collect();
+        for (row, values) in rest.chunks_exact_mut(stride).zip(self.rest.chunks_exact(target.len())) {
+            row.copy_from_slice(first);
+            for (&s, &v) in target.iter().zip(values) {
+                row[s] = v;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod replay_plane_tests {
+    use super::*;
+
+    #[test]
+    fn replay_batches_preserve_masks_and_dense_words() {
+        let (width, rows) = (32, 128);
+        // Col 3 varies within a batch, col 4 only between batches, and the
+        // last batches repeat one row. Columns 1 and 2 share the zero mask.
+        let value = |row: usize, col: usize| match col {
+            3 | 5 => row.min(95) as u64,
+            6 => row.min(95) as u64 ^ u64::from(row == 37),
+            4 => (row / 16).min(5) as u64,
+            _ => if col % 4 == 0 { 0x8888_8888_8888_8888 } else { 0 },
+        };
+        let dense: Vec<_> = (0..rows).flat_map(|w| (0..width).map(move |y| value(w, y))).collect();
+        for (count, batch_words) in [(8, 1), (rows, 1), (rows, 16)] {
+            let batches = dense[..width * count].chunks_exact(width * batch_words).enumerate()
+                .map(|(b, block)| if b * batch_words >= 96 { PlaneBatch::constant(&block[..width]) }
+                    else { PlaneBatch::from_rows(block, width, count >= 64) }).collect();
+            let planes = Planes::from_batches(batches, batch_words);
+            let mut buf = planes.buf();
+            for w in 0..count {
+                assert_eq!(planes.chunk_into(w, &mut buf), &dense[w * width..(w + 1) * width]);
+            }
+            if count < 64 {
+                assert!(planes.is_dense());
+            } else {
+                assert_eq!(planes.slot(1), planes.slot(2));
+                assert_eq!(planes.slot(3), planes.slot(5));
+                assert_ne!(planes.slot(3), planes.slot(6));
+                for y in 0..width {
+                    assert_eq!(planes.repeated_mask(y), (!matches!(y, 3..=6)).then_some(value(0, y)));
+                }
+            }
+        }
+        let dense: Vec<_> = (0..rows * width).map(|i| i as u64).collect();
+        let batches = dense.chunks_exact(16 * width).map(|b| PlaneBatch::from_rows(b, width, true)).collect();
+        let mut planes = Planes::from_batches(batches, 16);
+        assert_eq!(planes.dense_words(), &dense);
+        *planes.dense_word_mut(2, 7) ^= 1;
+        assert_ne!(planes.dense_words(), &dense);
     }
 }
 
@@ -265,6 +407,78 @@ impl Planes {
     pub fn dense(z_cols: usize, words: usize, chunk: Vec<u64>) -> Self {
         assert_eq!(chunk.len(), z_cols * words, "dense planes size");
         Planes { z_cols, words, chunk, stride: z_cols, map: None, tail: Default::default() }
+    }
+
+    /// Merge replay batches into the resident planes. Compare each batch's
+    /// first row with the global first row as well as its local variation.
+    pub(crate) fn from_batches(batches: Vec<PlaneBatch>, batch_words: usize) -> Self {
+        let words = batches.len() * batch_words;
+        let first = &batches[0].first;
+        let width = first.len();
+        let (varying, fingerprints) = batches.par_iter().enumerate().with_min_len(16)
+            .fold(|| (vec![0u64; width], vec![0u64; width]), |(mut diff, mut keys), (i, batch)| {
+                for ((d, v), base) in diff.iter_mut().zip(&batch.first).zip(first) {
+                    *d |= v ^ base;
+                }
+                for &z in &batch.varying { diff[z as usize] = u64::MAX; }
+                if words >= 64 { batch.fingerprint(2 * i as u64 + 1, &mut keys); }
+                (diff, keys)
+            }).reduce(|| (vec![0; width], vec![0u64; width]), |(mut d, mut k), (dy, ky)| {
+                for (x, y) in d.iter_mut().zip(dy) { *x |= y; }
+                for (x, y) in k.iter_mut().zip(ky) { *x = x.wrapping_add(y); }
+                (d, k)
+            });
+        let mut candidates = std::collections::HashMap::new();
+        let pairs: Vec<(usize, usize)> = (0..width).filter(|&y| words >= 64 && varying[y] != 0)
+            .filter_map(|y| {
+                let &mut rep = candidates.entry((first[y], fingerprints[y])).or_insert(y);
+                (rep != y).then_some((y, rep))
+            }).collect();
+        // A collision can only miss a storage saving. Only exact matches share a slot.
+        let mut representative: Vec<usize> = (0..width).collect();
+        if !pairs.is_empty() {
+            let differ = batches.par_iter().with_min_len(16).fold(|| vec![false; pairs.len()], |mut bad, batch| {
+                for (d, &(a, b)) in bad.iter_mut().zip(&pairs) { *d = *d || !batch.same_column(a, b); }
+                bad
+            }).reduce(|| vec![false; pairs.len()], |mut a, b| {
+                for (x, y) in a.iter_mut().zip(b) { *x |= y; }
+                a
+            });
+            for ((y, rep), d) in pairs.into_iter().zip(differ) { if !d { representative[y] = rep; } }
+        }
+        let repeated = varying.iter().zip(first).map(|(&v, &w)| (v == 0).then_some(w)).collect();
+        let mut patterns = std::collections::HashMap::new();
+        let mut stored = Vec::new();
+        let mut slot = Vec::with_capacity(width);
+        let mut fixed = Vec::new();
+        for (y, (&diff, &word)) in varying.iter().zip(first).enumerate() {
+            let next = stored.len() as u32;
+            let s = if representative[y] != y { slot[representative[y]] } else if diff != 0 { next } else {
+                if word != 0 { fixed.push((y as u32, word)); }
+                *patterns.entry(word).or_insert(next)
+            };
+            slot.push(s);
+            if s == next { stored.push(y as u32); }
+        }
+        let dense = words < 64 || stored.len() > width * 3 / 4;
+        if dense {
+            stored = (0..width as u32).collect();
+            slot.clone_from(&stored);
+        }
+        let stride = stored.len();
+        let mut chunk = vec![0; stride * words];
+        chunk.par_chunks_mut(stride * batch_words).zip(batches.into_par_iter())
+            .for_each(|(dst, batch)| batch.write(dst, &stored, &slot));
+        if dense { return Self::dense(width, words, chunk); }
+        let id = next_map_id();
+        let full = Plan { map: id, copy: Vec::new(), lanes: Vec::new(), defs: Program::new(&[]) };
+        let mut map = ColumnMap { id, stored, slot, fixed, rom: None, defs: Vec::new(), repeated, full };
+        map.full = map.plan(0..width);
+        Self { z_cols: width, words, chunk, stride, map: Some(Arc::new(map)), tail: Default::default() }
+    }
+
+    pub(crate) fn repeated_mask(&self, col: usize) -> Option<u64> {
+        self.map.as_ref()?.repeated.get(col).copied().flatten()
     }
 
     /// Whether every column is stored.
@@ -533,10 +747,9 @@ impl ColumnMap {
         let defs: Vec<Def> = c.defs.iter().filter(|d| !store[d.col()]).cloned().collect();
         let mut fixed: Vec<(u32, u64)> = fixed.into_iter().map(|(z, w)| (z as u32, w)).collect();
         fixed.push((c.const_z as u32, u64::MAX));
-        static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(DENSE + 1);
-        let id = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let id = next_map_id();
         let empty = Plan { map: id, copy: Vec::new(), lanes: Vec::new(), defs: Program::new(&[]) };
-        let mut m = ColumnMap { id, stored, slot, fixed, rom, defs, full: empty };
+        let mut m = ColumnMap { id, stored, slot, fixed, rom, defs, repeated: Vec::new(), full: empty };
         m.full = m.plan(0..z_cols);
         m
     }
@@ -563,7 +776,9 @@ impl ColumnMap {
         if let (Some(r), false) = (&self.rom, lanes.is_empty()) {
             r.pc.iter().for_each(|&y| need[y] = true);
         }
-        let copy = self.stored.iter().enumerate().filter(|(_, &y)| need[y as usize]).map(|(s, &y)| (s as u32, y)).collect();
+        let copy = self.slot.iter().enumerate().filter_map(|(y, &s)| {
+            (need[y] && s != NOT_STORED && self.repeated.get(y).copied().flatten().is_none()).then_some((s, y as u32))
+        }).collect();
         let defs: Vec<Def> = self.defs.iter().filter(|d| need[d.col()]).cloned().collect();
         Plan { map: self.id, copy, lanes, defs: Program::new(&defs) }
     }

@@ -348,6 +348,27 @@ mod tests {
     use crate::zkvm::prover::ram::masks::Mask;
 
     #[test]
+    fn zero_read_cycles_preserve_the_address_claim_and_dense_transcript() {
+        let bits = [4, 5, 6];
+        let masks = Masks { outside: Mask(vec![(7, 8)]), protected: Mask(vec![(0, 1)]) };
+        let output = OutputBlock { k_out: 1, expected: vec![0, 0, 0], v: 2, c: 0 };
+        let stage = Twist1 { bits: &bits, masks: &masks, output: &output, terms: &[] };
+        let mut rng = TestRng(1183);
+        let reads: Vec<_> = (0..2).map(|_| Claim {
+            poly: Poly::Virtual(Segment::RamRv), point: rng.ks(9), value: zero(),
+        }).collect();
+        for addr in [[0; 8], [1, 4, 3, 6, 0, 0, 0, 0], [2, 5, 1, 4, 6, 2, 0, 1]] {
+            let trace = Trace1 { addr: &addr, inc: &[0; 8], m0: &[], terms: &[] };
+            let mut dense = jt::prover(b"zero RAM cycles");
+            let mut sparse = jt::prover(b"zero RAM cycles");
+            let expected = stage.prove_reference(&mut dense, &trace, &reads).unwrap();
+            let actual = stage_prover().prove(&stage, &mut sparse, &trace, &reads).unwrap();
+            assert_eq!(dense.narg(), sparse.narg());
+            assert_eq!(actual, expected);
+        }
+    }
+
+    #[test]
     fn sparse_and_dense_proofs_agree_on_partial_output_blocks() {
         let bits = [4, 5, 6];
         let masks = Masks { outside: Mask(vec![(7, 8)]), protected: Mask(vec![(0, 1)]) };

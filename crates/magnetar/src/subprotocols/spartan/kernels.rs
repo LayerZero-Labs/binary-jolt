@@ -683,6 +683,53 @@ pub fn columns_at_many(planes: &Planes, items: &[(&[usize], &[K])]) -> Vec<Vec<K
 pub fn columns_at_many_live(planes: &Planes, items: &[(&[usize], &[K])], tail: &Range<usize>) -> Vec<Vec<K>> {
     let Some(&(_, r0)) = items.first() else { return Vec::new() };
     assert!(items.iter().all(|(_, r)| r.len() == r0.len()) && planes.words << 6 == 1 << r0.len());
+    // A fixed mask is independent of the high cycle variables. Evaluate it once
+    // using its six low coordinates, and scan only the remaining columns.
+    if items
+        .iter()
+        .any(|(cols, _)| cols.iter().any(|&y| planes.repeated_mask(y).is_some()))
+    {
+        let varying: Vec<Vec<_>> = items
+            .iter()
+            .map(|(cols, _)| {
+                cols.iter()
+                    .copied()
+                    .filter(|&y| planes.repeated_mask(y).is_none())
+                    .collect()
+            })
+            .collect();
+        let active: Vec<_> = varying
+            .iter()
+            .zip(items)
+            .map(|(cols, (_, r))| (cols.as_slice(), *r))
+            .collect();
+        let scanned = if varying.iter().all(Vec::is_empty) {
+            vec![Vec::new(); items.len()]
+        } else {
+            scan_columns(planes, &active, tail)
+        };
+        return scanned
+            .into_iter()
+            .zip(items)
+            .map(|(row, (cols, r))| {
+                let weights = crate::field::eq::ByteTables::new(&eq_table(&r[..6]));
+                let mut live = row.into_iter();
+                cols.iter()
+                    .map(|&y| {
+                        planes.repeated_mask(y).map_or_else(
+                            || live.next().expect("scanned column"),
+                            |mask| weights.sum_bits(&[mask]),
+                        )
+                    })
+                    .collect()
+            })
+            .collect();
+    }
+    scan_columns(planes, items, tail)
+}
+
+fn scan_columns(planes: &Planes, items: &[(&[usize], &[K])], tail: &Range<usize>) -> Vec<Vec<K>> {
+    let r0 = items[0].1;
     let lo_bits = r0.len().min(10);
     let sums: Vec<BitSums> = items.iter().map(|(_, r)| BitSums::new(&eq_table(&r[..lo_bits]))).collect();
     let his: Vec<Vec<K>> = items.iter().map(|(_, r)| eq_table_par(&r[lo_bits..])).collect();

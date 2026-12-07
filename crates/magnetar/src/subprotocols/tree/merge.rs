@@ -80,6 +80,27 @@ pub fn merge_prove<P: ProverTr>(tr: &mut P, planes: &Planes, claims: &[EqAddrCla
         let tail2 = 32 * tail.start..32 * tail.end;
         let d = first.bits.len();
         let mut pt = Vec::with_capacity(n);
+        if let Some(index) = super::sparse_cycles::SparseCycles::from_planes(planes, &first.bits) {
+            let mut values = index.map(|a| [ra.at(a), one()]);
+            for k in 0..n {
+                let q: Vec<_> = insts
+                    .iter()
+                    .map(|i| values.message(&i.tau[k + 1..])[0])
+                    .collect();
+                let r = gruen_round(tr, &mut insts, k, &q, G_MERGE)?;
+                values.bind(r);
+                pt.push(r);
+            }
+            let v = values.final_value()[0];
+            tr.send(&[v]);
+            out.push(EqAddrClaim {
+                bits: first.bits.clone(),
+                rho: first.rho.clone(),
+                point: pt,
+                value: v,
+            });
+            continue;
+        }
         let mut batch = if d <= RAW_PAIR_BITS {
             let keys = pair_keys_all(planes, &[&first.bits[..]]).pop().expect("one bit list");
             let ras: Vec<K> = (0..1u32 << d).map(|a| ra.at(a)).collect();

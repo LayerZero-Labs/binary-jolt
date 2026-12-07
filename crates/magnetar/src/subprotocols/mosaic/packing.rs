@@ -7,6 +7,7 @@ use crate::protocol::K;
 use crate::zkvm::witness::{transpose64, Planes};
 use rayon::prelude::*;
 
+/// With a zero-initialized destination, all-zero blocks need no writes.
 /// The bits of block `zb..zb + width` of `planes`, row-major (bit f of row u at f + width u), into
 /// `region` (128-bit words; width a power of two <= 64 dividing 128, region covering every row).
 fn pack_block(planes: &Planes, zb: usize, width: usize, region: &mut [u128]) {
@@ -20,29 +21,58 @@ fn pack_block_prefix(planes: &Planes, zb: usize, width: usize, rows: usize, regi
     assert!(width.is_power_of_two() && width <= 64 && rows.is_multiple_of(64) && rows <= planes.words * 64);
     assert_eq!(region.len() * 128, rows * width, "the region covers the packed rows");
     let per_word = 128 / width;
-    // Committed blocks are stored columns (also in compact planes): read their slots in place.
-    let sb = planes.stored_range(zb, width);
+    let columns: Vec<_> = (zb..zb + width).collect();
+    let slots = planes.slots(&columns);
     debug_assert!(
-        (rows / 64..planes.words).into_par_iter().all(|w| planes.stored_chunk(w)[sb..sb + width].iter().all(|&x| x == 0)),
+        (rows / 64..planes.words).into_par_iter().all(|w| slots.iter().all(|&s| planes.stored_chunk(w)[s] == 0)),
         "block {zb} holds a nonzero bit beyond its first {rows} rows"
     );
     if width == 1 {
-        region.par_iter_mut().enumerate().for_each(|(w, out)| {
-            *out = planes.stored_chunk(2 * w)[sb] as u128 | ((planes.stored_chunk(2 * w + 1)[sb] as u128) << 64);
+        let slot = slots[0];
+        if let Some(mask) = planes.repeated_mask(zb) {
+            if mask != 0 { region.fill(mask as u128 | ((mask as u128) << 64)); }
+        } else {
+            region.par_iter_mut().enumerate().for_each(|(w, out)| {
+                *out = planes.stored_chunk(2 * w)[slot] as u128 | ((planes.stored_chunk(2 * w + 1)[slot] as u128) << 64);
+            });
+        }
+        return;
+    }
+    let pack = |m: &mut [u64; 64], out: &mut [u128]| {
+        transpose64(m);
+        out.fill(0);
+        for (u, &row) in m.iter().enumerate() {
+            out[u / per_word] |= (row as u128) << ((u % per_word) * width);
+        }
+    };
+    let carriers = width / 2;
+    if let Some(masks) = columns.iter().map(|&y| planes.repeated_mask(y)).collect::<Option<Vec<_>>>() {
+        let mut pattern = [0u64; 64];
+        pattern[..width].copy_from_slice(&masks);
+        let mut words = vec![0; carriers];
+        pack(&mut pattern, &mut words);
+        if words.iter().all(|&x| x == 0) { return; }
+        region.par_chunks_mut(carriers * 256).for_each(|block| {
+            for dst in block.chunks_exact_mut(carriers) {
+                dst.copy_from_slice(&words);
+            }
         });
         return;
     }
-    let mask = if width == 64 { u64::MAX } else { (1u64 << width) - 1 };
-    region.par_chunks_mut(64 * width / 128).enumerate().for_each(|(chunk, out)| {
+    let first = slots[0];
+    let contiguous = slots.iter().copied().eq(first..first + width);
+    region.par_chunks_mut(carriers).enumerate().for_each(|(chunk, out)| {
         let cw = planes.stored_chunk(chunk);
-        let mut m = [0u64; 64];
-        for (i, mi) in m.iter_mut().enumerate().take(width) {
-            *mi = cw[sb + i];
+        let mut m = [0; 64];
+        if contiguous {
+            m[..width].copy_from_slice(&cw[first..first + width]);
+        } else {
+            for (dst, &s) in m.iter_mut().zip(&slots) {
+                *dst = cw[s];
+            }
         }
-        transpose64(&mut m);
-        out.iter_mut().for_each(|o| *o = 0);
-        for (u, &row) in m.iter().enumerate() {
-            out[u / per_word] |= ((row & mask) as u128) << ((u % per_word) * width);
+        if m[..width].iter().any(|&x| x != 0) {
+            pack(&mut m, out);
         }
     });
 }
@@ -73,7 +103,9 @@ pub fn pack(
     assert_eq!((inc_reg.len(), inc_ram.len()), (t, t), "one increment per cycle");
     assert_eq!(planes.words * 64, t);
     assert_eq!(mplanes.words * 64, if l == crate::subprotocols::mtable::NO_TABLE { 0 } else { 1 << l });
-    let mut words = par_zeros_u128(1 << (lay.n_g - LO));
+    let len = 1usize << (lay.n_g - LO);
+    crate::runtime::pool::reserve(len * 16);
+    let mut words = vec![0; len];
     let mut rest: &mut [u128] = &mut words;
     let mut at = 0usize;
     for &(comp, base, size) in &lay.placed {
@@ -86,7 +118,14 @@ pub fn pack(
         match comp {
             Component::IncReg | Component::IncRam => {
                 let inc = if comp == Component::IncReg { inc_reg } else { inc_ram };
-                region.par_iter_mut().enumerate().for_each(|(w, out)| *out = inc[2 * w] as u128 | ((inc[2 * w + 1] as u128) << 64));
+                const PAGE_WORDS: usize = 1024;
+                region.par_chunks_mut(PAGE_WORDS).zip(inc.par_chunks(2 * PAGE_WORDS)).for_each(|(dst, src)| {
+                    if src.iter().any(|&x| x != 0) {
+                        for (word, pair) in dst.iter_mut().zip(src.chunks_exact(2)) {
+                            *word = pair[0] as u128 | ((pair[1] as u128) << 64);
+                        }
+                    }
+                });
             }
             Component::U => {
                 let u = u.expect("a layout with U needs the untrusted-advice words");
@@ -111,22 +150,6 @@ pub fn pack(
         }
     }
     words
-}
-
-#[cfg(not(target_arch = "x86_64"))]
-fn par_zeros_u128(len: usize) -> Vec<u128> {
-    crate::runtime::pool::reserve(len * 16);
-    let mut v = Vec::with_capacity(len);
-    v.par_extend(rayon::iter::repeat_n(0u128, len));
-    v
-}
-
-/// Zeroed pages from the allocator: the regions are then written once, by the packing tasks,
-/// instead of after a pass of zero stores (memory bandwidth bounds the x86 prover).
-#[cfg(target_arch = "x86_64")]
-fn par_zeros_u128(len: usize) -> Vec<u128> {
-    crate::runtime::pool::reserve(len * 16);
-    vec![0u128; len]
 }
 
 /// Dense G as K values (test oracle only; 2^(n+8) entries).

@@ -19,7 +19,7 @@ index 28a886c28a89186752e4a099a27d1c369e2acd47..466e42f72aea7f3f5f77139e3c8bd9c3
  ]
  resolver = "2"
 diff --git a/crates/flock-core/src/pcs.rs b/crates/flock-core/src/pcs.rs
-index 7cf2b5b3844bfb3f858bc75aa0c49cf4fb039823..6a31360772a33f9fa38d8c810c150087f4ab7ef0 100644
+index 7cf2b5b3844bfb3f858bc75aa0c49cf4fb039823..7ccb85976c87e97d3295f9e52d27c946c3b478c2 100644
 --- a/crates/flock-core/src/pcs.rs
 +++ b/crates/flock-core/src/pcs.rs
 @@ -1,3 +1,4 @@
@@ -27,6 +27,19 @@ index 7cf2b5b3844bfb3f858bc75aa0c49cf4fb039823..6a31360772a33f9fa38d8c810c150087
  //! Polynomial commitment scheme for the bit-MLE witness `ẑ` over GF(2).
  //!
  //! Construction: Binius-style PCS with F_{2^128} packing.
+@@ -22,9 +23,9 @@
+ use std::{env::var, sync::atomic::AtomicU8, time::Instant};
+
+ pub use commit::{
+-    Commitment, PcsParams, ProverData, commit, commit_encode, commit_encode_into, commit_into,
+-    commit_lane_major, commit_leaf_pipeline_shape, commit_merkle, dense_lanes,
+-    prefault_codeword_during,
++    Commitment, PcsParams, ProverData, commit, commit_encode, commit_encode_into,
++    commit_from_reader, commit_into, commit_lane_major, commit_leaf_pipeline_shape, commit_merkle,
++    dense_lanes, prefault_codeword_during,
+ };
+ pub use jagged::full_height_columns;
+ use jagged::{
 @@ -575,7 +576,11 @@ fn compute_combined_basis_and_target<Ch: Challenger>(
          challenger.observe_f128(pd.value);
      }
@@ -43,7 +56,7 @@ index 7cf2b5b3844bfb3f858bc75aa0c49cf4fb039823..6a31360772a33f9fa38d8c810c150087
 @@ -810,14 +815,26 @@ fn compute_combined_basis_and_target<Ch: Challenger>(
          };
      }
- 
+
 -    // Past the special path, EqPoint must not appear — the loops below
 -    // would silently drop its contribution.
 -    assert!(
@@ -53,7 +66,7 @@ index 7cf2b5b3844bfb3f858bc75aa0c49cf4fb039823..6a31360772a33f9fa38d8c810c150087
 -        "EqPoint claims are only supported alone, with no RS claims"
 -    );
 +    // NULLSTAR FORK (factored binding claims): past the special path, EqPoint packed-direct claims ride the
-+    // GENERAL combine factored, as two √L tables (γ baked into the low half), each entry rebuilt on the fly as
++    // mixed combine factored, as two √L tables (γ baked into the low half), each entry rebuilt on the fly as
 +    // lo[u & mask] · hi[u >> n_lo]. Exact (field ops have no rounding), so `b_combined`, and every proof byte, equal
 +    // the Dense variant of the same point; the 2^(m−7)-word eq buffer per claim is never materialized.
 +    let pd_point: Vec<(Vec<F128>, Vec<F128>, usize)> = packed_direct
@@ -62,7 +75,7 @@ index 7cf2b5b3844bfb3f858bc75aa0c49cf4fb039823..6a31360772a33f9fa38d8c810c150087
 +        .filter_map(|(pd, g)| match &pd.eq_ind {
 +            DirectEqInd::EqPoint(point) => {
 +                assert_eq!(1usize << point.len(), l, "EqPoint length mismatch");
-+                let n_lo = point.len() / 2;
++                let n_lo = rs_deferred.first().map_or(point.len() / 2, |term| term.3);
 +                Some((
 +                    build_eq_scaled_parallel(&point[..n_lo], *g),
 +                    build_eq_scaled_parallel(&point[n_lo..], F128::ONE),
@@ -72,23 +85,36 @@ index 7cf2b5b3844bfb3f858bc75aa0c49cf4fb039823..6a31360772a33f9fa38d8c810c150087
 +            _ => None,
 +        })
 +        .collect();
- 
+
      // Fast path (compression-proof open: claims ab, c; also chain/merkle): every
      // RS claim is a fused DeferredDense fold and no DENSE packed-direct claim
-@@ -832,8 +849,10 @@ fn compute_combined_basis_and_target<Ch: Challenger>(
-     // incremental round-0 prime adjustment), so they only require
-     // `pd_dense.is_empty()`, not `packed_direct.is_empty()`. This keeps the two
-     // big ab/c claims on the fused fold instead of materializing them.
--    let use_fast =
--        !rs_deferred.is_empty() && rs_deferred.len() == rs_results.len() && pd_dense.is_empty();
-+    let use_fast = !rs_deferred.is_empty()
-+        && rs_deferred.len() == rs_results.len()
-+        && pd_dense.is_empty()
-+        && pd_point.is_empty(); // NULLSTAR FORK: factored packed-direct claims take the general path
- 
-     // ---- Build b_combined (γ-weighted sum of all rs_eq_ind + eq_ind) and the
-     //      round-0 prime (u_0, u_2 over packed_witness · b_combined).
-@@ -995,7 +1014,7 @@ fn compute_combined_basis_and_target<Ch: Challenger>(
+@@ -892,7 +909,9 @@ fn compute_combined_basis_and_target<Ch: Challenger>(
+                 // Zeros still have to be STORED, not skipped: the
+                 // virtual-opening sumcheck's round-0 fold reads `b_combined`
+                 // densely when the witness support is not sparse.
+-                if rs_deferred.iter().all(|d| d.1[hi] == F128::ZERO) {
++                if rs_deferred.iter().all(|d| d.1[hi] == F128::ZERO)
++                    && pd_point.iter().all(|(_, high, _)| high[hi] == F128::ZERO)
++                {
+                     out_block.fill(F128::ZERO);
+                     // The prime's (and lookahead's) terms here are `a·0`.
+                     return true;
+@@ -911,6 +930,14 @@ fn compute_combined_basis_and_target<Ch: Challenger>(
+                         }
+                     }
+                 }
++                // NULLSTAR FORK: fold factored binding claims into the same
++                // block, with the high weight shared by all its coefficients.
++                for (low, high, _) in &pd_point {
++                    let h = high[hi];
++                    for (slot, &lo) in out_block.iter_mut().zip(low) {
++                        *slot += h * lo;
++                    }
++                }
+                 false
+             };
+             if want_lookahead && b.is_multiple_of(4) {
+@@ -995,7 +1022,7 @@ fn compute_combined_basis_and_target<Ch: Challenger>(
                  .collect();
              let mut rs_dense_all: Vec<&[F128]> = rs_baked.clone();
              rs_dense_all.extend(materialized.iter().map(|v| v.as_slice()));
@@ -97,7 +123,7 @@ index 7cf2b5b3844bfb3f858bc75aa0c49cf4fb039823..6a31360772a33f9fa38d8c810c150087
                  // All-sparse open (e.g. the permutation check's five pinned-coord
                  // claims): the per-element loop below would write zeros into every
                  // slot and accumulate `a·0` into the prime. Skip straight to the
-@@ -1020,6 +1039,13 @@ fn compute_combined_basis_and_target<Ch: Challenger>(
+@@ -1020,6 +1047,13 @@ fn compute_combined_basis_and_target<Ch: Challenger>(
                          b0 += *g * v[2 * i];
                          b1 += *g * v[2 * i + 1];
                      }
@@ -111,7 +137,7 @@ index 7cf2b5b3844bfb3f858bc75aa0c49cf4fb039823..6a31360772a33f9fa38d8c810c150087
                      chunk[0] = b0;
                      chunk[1] = b1;
                      let a0 = packed_witness[2 * i];
-@@ -1305,7 +1331,11 @@ pub fn verify_opening_batch_ligerito_mixed_with_grinding<Ch: Challenger>(
+@@ -1305,7 +1339,11 @@ pub fn verify_opening_batch_ligerito_mixed_with_grinding<Ch: Challenger>(
          challenger.observe_label(b"flock-pcs-packed-direct-v0");
          challenger.observe_f128(pd.value);
      }
@@ -124,7 +150,7 @@ index 7cf2b5b3844bfb3f858bc75aa0c49cf4fb039823..6a31360772a33f9fa38d8c810c150087
          challenger
              .verify_pow_and_sample_f128_vec(proof.batching_nonces[0], batch_bits, n_rs + n_pd)
              .ok_or(PcsError::RingSwitch(RingSwitchError::InvalidGrinding))?
-@@ -2273,7 +2303,11 @@ pub fn open_batch_merged<Ch: Challenger>(
+@@ -2273,7 +2311,11 @@ pub fn open_batch_merged<Ch: Challenger>(
      }
      let mut batching_nonces = Vec::with_capacity(usize::from(batch_bits != 0));
      let n_gammas = x_outers.len() + packed_direct.len();
@@ -137,7 +163,7 @@ index 7cf2b5b3844bfb3f858bc75aa0c49cf4fb039823..6a31360772a33f9fa38d8c810c150087
          let (nonce, gammas) = challenger.grind_pow_and_sample_f128_vec(batch_bits, n_gammas);
          batching_nonces.push(nonce);
          gammas
-@@ -2927,7 +2961,11 @@ fn verify_batch_merged_core<Ch: Challenger>(
+@@ -2927,7 +2969,11 @@ fn verify_batch_merged_core<Ch: Challenger>(
      for c in packed_direct {
          challenger.observe_f128(c.value);
      }
@@ -150,8 +176,228 @@ index 7cf2b5b3844bfb3f858bc75aa0c49cf4fb039823..6a31360772a33f9fa38d8c810c150087
          challenger
              .verify_pow_and_sample_f128_vec(proof.batching_nonces[0], batch_bits, n_rs + n_pd)
              .ok_or(PcsOpenError::Assist)?
+diff --git a/crates/flock-core/src/pcs/commit.rs b/crates/flock-core/src/pcs/commit.rs
+index 830626d0451b8085fcff5e733c75d8520bc85afa..18e8f26752c23bf2461749b53324f453f6f00689 100644
+--- a/crates/flock-core/src/pcs/commit.rs
++++ b/crates/flock-core/src/pcs/commit.rs
+@@ -1,3 +1,4 @@
++// Modified by LayerZero Labs in 2026 (from Flock); see third-party/flock-d5050a6b/MODIFICATIONS.md.
+ //! PCS commit phase: pack → RS encode (additive NTT) → Merkle root.
+ //!
+ //! Uses [`AdditiveNttF128`], the binius-style LCH NTT with neighbors-last
+@@ -14,7 +15,10 @@
+ //! The codeword is a flat sequence of `2^k_code` F_{2^128} elements. Each
+ //! Merkle leaf is **one** F_{2^128} element = 16 bytes.
+
+-use core::{mem::size_of, slice::from_raw_parts};
++use core::{
++    mem::{MaybeUninit, size_of},
++    slice::{from_raw_parts, from_raw_parts_mut},
++};
+ use std::{env::var_os, mem::take, ptr::write_bytes, thread::scope};
+
+ use merkle::{cap_layer, merkle_tree};
+@@ -466,6 +470,73 @@ pub fn commit(z_packed: &[F128], params: &PcsParams) -> (Commitment, ProverData)
+     commit_into(z_packed, params, codeword)
+ }
+
++/// NULLSTAR FORK: read a ranged witness directly into the CPU encoder's
++/// message region. The callback receives initialized words and can fail.
++pub fn commit_from_reader<E>(
++    params: &PcsParams,
++    read: impl FnOnce(&mut [F128]) -> Result<(), E>,
++) -> Result<(Commitment, ProverData), E> {
++    params.validate();
++    let n = params.codeword_len_f128();
++    let mut codeword = try_take_f128(n).unwrap_or_else(|| Vec::with_capacity(n));
++    codeword.clear();
++    codeword.resize(params.msg_len_f128(), F128::ZERO);
++    read(&mut codeword)?;
++    let prefix = coefficient_prefix(&codeword, params.num_ntts());
++    if let Some(index) = indexed_message(&codeword, prefix, params) {
++        let codeword = indexed_encode(index, codeword, params);
++        return Ok(commit_merkle(codeword, params));
++    }
++    // SAFETY: capacity is at least n. The prefix is initialized by the
++    // callback. MaybeUninit permits the remaining allocation to be written.
++    let allocation =
++        unsafe { from_raw_parts_mut(codeword.as_mut_ptr().cast::<MaybeUninit<F128>>(), n) };
++    let (message, tail) = allocation.split_at_mut(prefix);
++    replicate_message_fill(tail, message);
++    // SAFETY: each replica was just copied from the initialized message.
++    unsafe { codeword.set_len(n) };
++    let start = (n / prefix).ilog2() as usize;
++    Ok(commit_merkle(
++        commit_encode_finish(codeword, params.num_ntts(), start, params),
++        params,
++    ))
++}
++
++/// The smallest power-of-two prefix of whole positions that contains every
++/// nonzero coefficient. One position also represents the zero polynomial.
++fn coefficient_prefix(message: &[F128], lanes: usize) -> usize {
++    let live = message
++        .iter()
++        .rposition(|x| !x.is_zero())
++        .map_or(0, |i| i + 1);
++    live.div_ceil(lanes).next_power_of_two() * lanes
++}
++
++fn indexed_message(
++    message: &[F128],
++    prefix: usize,
++    params: &PcsParams,
++) -> Option<super::ligerito::deferred_l0::Indexed> {
++    if prefix != message.len() || params.lane_major() {
++        return None;
++    }
++    super::ligerito::deferred_l0::Indexed::for_commit(message, params.num_ntts(), params.log_inv_rate)
++}
++
++fn indexed_encode(
++    index: super::ligerito::deferred_l0::Indexed,
++    mut codeword: Vec<F128>,
++    params: &PcsParams,
++) -> Vec<F128> {
++    let len = params.codeword_len_f128();
++    codeword.clear();
++    let start = index.write_prefix(&mut codeword.spare_capacity_mut()[..len]);
++    drop(index);
++    // SAFETY: write_prefix initializes every word of the full region above.
++    unsafe { codeword.set_len(len) };
++    commit_encode_finish(codeword, params.num_ntts(), start, params)
++}
++
+ /// Like [`commit`], but reuses a caller-provided codeword buffer instead of
+ /// allocating its own. The buffer must have length `codeword_len`; its
+ /// CONTENTS may be arbitrary (uninit/stale) — every slot is written here:
+@@ -520,7 +591,7 @@ fn copy_message(dst: &mut [F128], src: &[F128], t: usize, pos: core::ops::Range<
+ fn cpu_commit_from_message(msg: &[F128], params: &PcsParams) -> (Vec<F128>, Vec<Hash>) {
+     let mut codeword = take_f128(params.n_positions() * params.num_ntts());
+     replicate_message_fill(&mut codeword, msg);
+-    let codeword = commit_encode_finish(codeword, params.num_ntts(), params);
++    let codeword = commit_encode_finish(codeword, params.num_ntts(), params.log_inv_rate, params);
+     let bytes: &[u8] = unsafe {
+         from_raw_parts(
+             codeword.as_ptr() as *const u8,
+@@ -569,6 +640,12 @@ pub fn commit_encode_into(
+     assert_eq!(z_packed.len(), params.msg_len_f128());
+     let codeword_len = params.n_positions() * params.num_ntts();
+     assert_eq!(codeword.len(), codeword_len);
++    // NULLSTAR FORK: a zero high half of the message is one more copy-only
++    // butterfly layer. Repeat its smallest live power-of-two prefix directly.
++    let prefix = coefficient_prefix(z_packed, params.num_ntts());
++    if let Some(index) = indexed_message(z_packed, prefix, params) {
++        return indexed_encode(index, codeword, params);
++    }
+     // RS encoding of [z, 0, …, 0] starts with `log_inv_rate` butterfly layers
+     // whose bottom inputs are all zero — each is a pure copy, so after those
+     // layers the buffer holds 2^log_inv_rate replicas of z. Write that state
+@@ -576,14 +653,15 @@ pub fn commit_encode_into(
+     // replaces) and start the NTT at layer `log_inv_rate`, skipping those
+     // layers' full-buffer reads and multiplies.
+     let t_fill = std::time::Instant::now();
+-    replicate_message_fill(&mut codeword, z_packed);
++    replicate_message_fill(&mut codeword, &z_packed[..prefix]);
+     if std::env::var_os("FLOCK_COMMIT_TIMING").is_some() {
+         eprintln!(
+             "[commit-timing] replicate-fill: {:.2} ms",
+             t_fill.elapsed().as_secs_f64() * 1e3
+         );
+     }
+-    commit_encode_finish(codeword, params.num_ntts(), params)
++    let start = (codeword.len() / prefix).ilog2() as usize;
++    commit_encode_finish(codeword, params.num_ntts(), start, params)
+ }
+
+ /// [`commit_encode_into`] with a pool/fresh buffer.
+@@ -1145,7 +1223,7 @@ fn replicate_lane_major_fill(codeword: &mut [F128], q: &[F128], t: usize, d: usi
+ /// the zero-padded coefficient vector `[msg, 0, …, 0]`. Pair with
+ /// `forward_transform_interleaved_from_layer(…, r)`. Every slot of `codeword`
+ /// is written (input contents may be stale/uninit).
+-pub(crate) fn replicate_message_fill(codeword: &mut [F128], msg: &[F128]) {
++pub(crate) fn replicate_message_fill<T: Copy + Send + Sync>(codeword: &mut [T], msg: &[T]) {
+     let msg_len = msg.len();
+     debug_assert!(codeword.len().is_multiple_of(msg_len));
+     const COPY_CHUNK: usize = 1 << 16;
+@@ -1178,7 +1256,7 @@ fn finalize_commit(
+     live_lanes: usize,
+     params: &PcsParams,
+ ) -> (Commitment, ProverData) {
+-    let codeword = commit_encode_finish(codeword, live_lanes, params);
++    let codeword = commit_encode_finish(codeword, live_lanes, params.log_inv_rate, params);
+     commit_merkle(codeword, params)
+ }
+
+@@ -1187,6 +1265,7 @@ fn finalize_commit(
+ fn commit_encode_finish(
+     mut codeword: Vec<F128>,
+     live_lanes: usize,
++    start_layer: usize,
+     params: &PcsParams,
+ ) -> Vec<F128> {
+     let timing = std::env::var_os("FLOCK_COMMIT_TIMING").is_some();
+@@ -1198,13 +1277,14 @@ fn commit_encode_finish(
+     // `live_lanes..num_ntts` are identically zero (the caller's contract) and
+     // ride through untouched — zero lanes encode to zero codewords, so the
+     // buffer the Merkle hashes is byte-identical to the full transform's.
+-    let ntt = AdditiveNttF128::standard(params.k_code());
+-    ntt.forward_transform_interleaved_live_from_layer(
+-        &mut codeword,
+-        params.num_ntts(),
+-        live_lanes,
+-        params.log_inv_rate,
+-    );
++    if start_layer < params.k_code() {
++        AdditiveNttF128::standard(params.k_code()).forward_transform_interleaved_live_from_layer(
++            &mut codeword,
++            params.num_ntts(),
++            live_lanes,
++            start_layer,
++        );
++    }
+     if timing {
+         eprintln!(
+             "[commit-timing] ntt: {:.2} ms",
+@@ -1591,6 +1671,36 @@ mod tests {
+         }
+     }
+
++    #[test]
++    fn zero_tail_encoding_matches_full_transform() {
++        let params = PcsParams {
++            m: 19,
++            log_inv_rate: 2,
++            log_batch_size: 3,
++            profile: Default::default(),
++            num_lanes: None,
++            merkle_hash: Default::default(),
++        };
++        let mut rng = Rng::new(731);
++        for live in [0, 1, 8, 9, 517, params.msg_len_f128()] {
++            let mut msg = vec![F128::ZERO; params.msg_len_f128()];
++            for x in &mut msg[..live] {
++                *x = rng.f128();
++            }
++            let mut full = vec![F128::ZERO; params.codeword_len_f128()];
++            full[..msg.len()].copy_from_slice(&msg);
++            AdditiveNttF128::standard(params.k_code())
++                .forward_transform_interleaved(&mut full, params.num_ntts());
++            assert_eq!(commit_encode(&msg, &params), full, "live carriers {live}");
++            let (_, data) = super::commit_from_reader(&params, |dst| {
++                dst.copy_from_slice(&msg);
++                Ok::<_, ()>(())
++            })
++            .unwrap();
++            assert_eq!(data.codeword, full, "ranged carriers {live}");
++        }
++    }
++
+     /// The low-bit [`commit`] function ignores `num_lanes` at full width:
+     /// `Some(2^log_batch_size)` commits the same bytes — root, codeword and
+     /// full Merkle tree — as `None`. (The OPENING does not: `Some` of any
 diff --git a/crates/flock-core/src/pcs/ligerito.rs b/crates/flock-core/src/pcs/ligerito.rs
-index 614dfebbc8bdf8c993f7f52b6bf3a3d3b04eb02a..2d483b7398e0fdc5c41e729ebf097a4275f5b306 100644
+index 614dfebbc8bdf8c993f7f52b6bf3a3d3b04eb02a..2d5ee6d8f482debad2653094072bfb18c8bab26f 100644
 --- a/crates/flock-core/src/pcs/ligerito.rs
 +++ b/crates/flock-core/src/pcs/ligerito.rs
 @@ -1,3 +1,4 @@
@@ -159,9 +405,18 @@ index 614dfebbc8bdf8c993f7f52b6bf3a3d3b04eb02a..2d483b7398e0fdc5c41e729ebf097a42
  // Copyright (c) 2026 Bain Capital Crypto, LP and Ron Rothblum
  // Modifications copyright 2026 Succinct Labs, Benedikt Bunz, William Wang
  // SPDX-License-Identifier: Apache-2.0 OR MIT
-@@ -1196,6 +1197,21 @@ fn paper_ood_bits(
+@@ -63,6 +64,8 @@ use crate::{
+ };
+
+ pub mod affine;
++pub(super) mod deferred_l0;
++pub use deferred_l0::likely_indexed_l0;
+ pub(crate) mod extension;
+
+ // ===================================================================
+@@ -1196,6 +1199,21 @@ fn paper_ood_bits(
  }
- 
+
  impl LigeritoLevelConfig {
 +    /// NULLSTAR FORK: set every declared diagnostic (`expected_eps_*`) to this level's formulas, rounded as the
 +    /// generator rounds them. A caller that re-derives a level's queries or grinding (magnetar's derive-at-129
@@ -181,7 +436,7 @@ index 614dfebbc8bdf8c993f7f52b6bf3a3d3b04eb02a..2d483b7398e0fdc5c41e729ebf097a42
      /// Algebraic terms from the Flock paper's Appendix C.3, before grinding:
      /// `(claim batching, one sumcheck round, queried-consistency batching)`.
      fn paper_predicted_algebraic_bits(&self) -> (f64, f64, f64) {
-@@ -1949,7 +1965,7 @@ impl LigeritoSecurityConfig {
+@@ -1949,7 +1967,7 @@ impl LigeritoSecurityConfig {
          // — the notion that governs the Fiat-Shamir security of the IOP — is the
          // *minimum* security level over rounds, not the sum, so there is
          // deliberately NO `log₂(#terms)` union-bound headroom. This matches the
@@ -190,8 +445,452 @@ index 614dfebbc8bdf8c993f7f52b6bf3a3d3b04eb02a..2d483b7398e0fdc5c41e729ebf097a42
          // (total security = min over rounds). It also keeps the proximity-gap
          // fold grinding (especially L0's, the dominant prover cost) at the
          // round-by-round minimum rather than paying ~4 bits of union slack that
+diff --git a/crates/flock-core/src/pcs/ligerito/deferred_l0.rs b/crates/flock-core/src/pcs/ligerito/deferred_l0.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..189bf9dd8ac0f435c984b13fa762952af6441606
+--- /dev/null
++++ b/crates/flock-core/src/pcs/ligerito/deferred_l0.rs
+@@ -0,0 +1,438 @@
++// Modified by LayerZero Labs in 2026 (from Flock); see third-party/flock-d5050a6b/MODIFICATIONS.md.
++//! NULLSTAR FORK: prover-only storage for L0 queries. Equal upper-coordinate coefficient vectors have
++//! the same partial NTT for every lower position and every lane.
++use std::{borrow::Cow, collections::HashMap};
++
++use rayon::prelude::*;
++
++use crate::{field::F128, ntt::AdditiveNttF128};
++
++pub(super) enum Rows<'a> {
++    Dense(Cow<'a, [F128]>),
++    Indexed(Indexed),
++}
++
++/// The constant coefficient adds unchanged to each of four transform outputs.
++/// Equal triples of the remaining coefficients contribute identical offsets.
++struct Cosets {
++    tails: Vec<[u32; 3]>,
++    positions: Vec<u32>,
++}
++
++impl Cosets {
++    fn new(ids: &[usize], entries: usize) -> Option<Self> {
++        let span = ids.len() / 4;
++        if span < 8192
++            || entries > u32::MAX as usize
++            || span > u32::MAX as usize
++            || std::env::var_os("MAGNETAR_FLOCK_NO_COSET").is_some()
++        {
++            return None;
++        }
++        let mut classes = HashMap::new();
++        let mut tails = Vec::new();
++        let mut positions = Vec::with_capacity(span);
++        for i in 0..span {
++            let triple = std::array::from_fn(|j| ids[(j + 1) * span + i] as u32);
++            let id = *classes.entry(triple).or_insert_with(|| {
++                tails.push(triple);
++                (tails.len() - 1) as u32
++            });
++            if tails.len() > span / 8 {
++                return None;
++            }
++            positions.push(id);
++        }
++        Some(Self { tails, positions })
++    }
++}
++
++pub(in crate::pcs) struct Indexed {
++    ids: Vec<usize>,
++    high: Vec<F128>,
++    entries: usize,
++    ntt: AdditiveNttF128,
++    cosets: Option<Cosets>,
++}
++
++impl Indexed {
++    /// Only try a full commitment expansion on large position-major inputs with repeated columns.
++    pub(in crate::pcs) fn for_commit(
++        message: &[F128],
++        lanes: usize,
++        log_rate: usize,
++    ) -> Option<Self> {
++        if message.len() << log_rate < 1 << 23
++            || std::env::var_os("MAGNETAR_FLOCK_NO_COSET").is_some()
++            || !likely_indexed_l0(message, lanes)
++        {
++            return None;
++        }
++        Self::new(message, lanes, log_rate, true)
++    }
++
++    fn new(message: &[F128], lanes: usize, log_rate: usize, require_cosets: bool) -> Option<Self> {
++        let log_rows = (message.len() / lanes).ilog2() as usize;
++        let upper = upper_layers(log_rows);
++        let high_rows = 1 << upper;
++        let low_width = message.len() / high_rows;
++        let (ids, representatives) = dictionary(message, low_width)?;
++        let cosets = (low_width / lanes >= 4)
++            .then(|| Cosets::new(&ids, representatives.len()))
++            .flatten();
++        if require_cosets && cosets.is_none() {
++            return None;
++        }
++        let ntt = AdditiveNttF128::standard(log_rows + log_rate);
++        let entries = representatives.len();
++        let mut high: Vec<_> = (0..high_rows << log_rate)
++            .into_par_iter()
++            .flat_map_iter(|i| {
++                let row = &message[(i % high_rows) * low_width..][..low_width];
++                representatives.iter().map(move |&column| row[column])
++            })
++            .collect();
++        // Same upper butterflies and global twiddles as the full transform. Only one lane
++        // per exact representative is needed. The rate padding has already been replicated.
++        for layer in log_rate..log_rate + upper {
++            let block_words = high.len() >> layer;
++            high.par_chunks_mut(block_words)
++                .enumerate()
++                .for_each(|(block, words)| {
++                    let twiddle = ntt.twiddle(layer, block);
++                    let (top, bottom) = words.split_at_mut(block_words / 2);
++                    top.par_iter_mut()
++                        .zip(bottom.par_iter_mut())
++                        .with_min_len(4096)
++                        .for_each(|(a, b)| {
++                            *a += *b * twiddle;
++                            *b += *a;
++                        });
++                });
++        }
++        Some(Self {
++            ids,
++            high,
++            entries,
++            ntt,
++            cosets,
++        })
++    }
++
++    fn factor(&self, q: usize, bit: usize) -> F128 {
++        self.ntt
++            .twiddle(self.ntt.log_domain_size() - 1 - bit, q >> (bit + 1))
++            + F128::new(((q >> bit) & 1) as u64, 0)
++    }
++
++    fn query(&self, q: usize, lanes: usize) -> Vec<F128> {
++        let low = self.ids.len() / lanes;
++        let upper = &self.high[q / low * self.entries..][..self.entries];
++        let rows = if self.cosets.is_some() { low / 4 } else { low };
++        let bits = rows.ilog2() as usize;
++        let mut weights = Vec::with_capacity(rows);
++        weights.push(F128::ONE);
++        for bit in 0..bits {
++            let factor = self.factor(q, bit);
++            for i in 0..weights.len() {
++                weights.push(weights[i] * factor);
++            }
++        }
++        let mut row = vec![F128::ZERO; lanes];
++        if let Some(cosets) = &self.cosets {
++            let a = self.factor(q, bits);
++            let b = self.factor(q, bits + 1);
++            let ab = a * b;
++            let offsets: Vec<_> = cosets
++                .tails
++                .iter()
++                .map(|&[x, y, z]| {
++                    a * upper[x as usize] + b * upper[y as usize] + ab * upper[z as usize]
++                })
++                .collect();
++            for ((scale, columns), tails) in weights
++                .into_iter()
++                .zip(self.ids.chunks_exact(lanes))
++                .zip(cosets.positions.chunks_exact(lanes))
++            {
++                if scale != F128::ZERO {
++                    for ((out, &id), &tail) in row.iter_mut().zip(columns).zip(tails) {
++                        *out += (upper[id] + offsets[tail as usize]) * scale;
++                    }
++                }
++            }
++        } else {
++            for (scale, columns) in weights.into_iter().zip(self.ids.chunks_exact(lanes)) {
++                if scale != F128::ZERO {
++                    for (out, &id) in row.iter_mut().zip(columns) {
++                        *out += upper[id] * scale;
++                    }
++                }
++            }
++        }
++        row
++    }
++
++    /// Initialize every output word through the two stages covered by the triple dictionary.
++    /// Return the first remaining layer of the regular interleaved NTT.
++    pub(in crate::pcs) fn write_prefix(&self, dst: &mut [std::mem::MaybeUninit<F128>]) -> usize {
++        let cosets = self.cosets.as_ref().expect("indexed commitment has cosets");
++        let span = cosets.positions.len();
++        let count = self.high.len() / self.entries;
++        assert_eq!(dst.len(), count * self.ids.len());
++        let level = count.ilog2() as usize;
++        dst.par_chunks_mut(self.ids.len())
++            .enumerate()
++            .for_each(|(q, dest)| {
++                let upper = &self.high[q * self.entries..][..self.entries];
++                let t0 = self.ntt.twiddle(level, q);
++                let t1 = self.ntt.twiddle(level + 1, 2 * q);
++                let t2 = self.ntt.twiddle(level + 1, 2 * q + 1);
++                let offsets: Vec<_> = cosets
++                    .tails
++                    .iter()
++                    .map(|&[b, c, d]| {
++                        let (b, c, d) = (upper[b as usize], upper[c as usize], upper[d as usize]);
++                        let x = c * t0;
++                        let y = b + d * t0;
++                        let z = x + c;
++                        let w = y + d;
++                        let lo = x + y * t1;
++                        let hi = z + w * t2;
++                        [lo, lo + y, hi, hi + w]
++                    })
++                    .collect();
++                let mut blocks = dest.chunks_exact_mut(span);
++                let mut blocks: [&mut [_]; 4] = std::array::from_fn(|_| blocks.next().unwrap());
++                for (i, (&id, &tail)) in self.ids.iter().zip(&cosets.positions).enumerate() {
++                    let base = upper[id];
++                    for (block, &off) in blocks.iter_mut().zip(&offsets[tail as usize]) {
++                        block[i].write(base + off);
++                    }
++                }
++            });
++        level + 2
++    }
++}
++
++impl<'a> Rows<'a> {
++    pub(super) fn new(
++        encoded: &'a [F128],
++        message: &[F128],
++        lanes: usize,
++        log_rate: usize,
++        lane_major: bool,
++    ) -> Self {
++        if !encoded.is_empty() {
++            return Self::Dense(Cow::Borrowed(encoded));
++        }
++        assert!(
++            !lane_major,
++            "deferred L0 requires position-major coefficients"
++        );
++        if let Some(index) = Indexed::new(message, lanes, log_rate, false) {
++            return Self::Indexed(index);
++        }
++        let mut codeword = vec![F128::ZERO; message.len() << log_rate];
++        codeword
++            .par_chunks_mut(message.len())
++            .for_each(|copy| copy.copy_from_slice(message));
++        let log_rows = (message.len() / lanes).ilog2() as usize;
++        AdditiveNttF128::standard(log_rows + log_rate).forward_transform_interleaved_from_layer(
++            &mut codeword,
++            lanes,
++            log_rate,
++        );
++        Self::Dense(Cow::Owned(codeword))
++    }
++
++    pub(super) fn open(&self, queries: &[usize], lanes: usize) -> Vec<Vec<F128>> {
++        match self {
++            Self::Dense(words) => queries
++                .iter()
++                .map(|&q| words[q * lanes..(q + 1) * lanes].to_vec())
++                .collect(),
++            Self::Indexed(index) => queries.par_iter().map(|&q| index.query(q, lanes)).collect(),
++        }
++    }
++}
++
++fn upper_layers(log_rows: usize) -> usize {
++    (log_rows / 4).clamp(1, 6).min(log_rows)
++}
++
++fn fingerprint(tag: u64, word: F128) -> u64 {
++    const MIX: u64 = 0x9e37_79b9_7f4a_7c15;
++    ((tag ^ word.lo).wrapping_mul(MIX) ^ word.hi).wrapping_mul(MIX)
++}
++
++/// Estimate whether the upper-coordinate vectors fit the opening's dictionary.
++/// Sample contiguous groups across the whole input so locally repeated trace
++/// values and isolated high-entropy regions are both represented. The exact
++/// dictionary check at opening remains authoritative.
++pub fn likely_indexed_l0(source: &[F128], lanes: usize) -> bool {
++    if !source.len().is_power_of_two() || !lanes.is_power_of_two() || lanes > source.len() {
++        return false;
++    }
++    let log_rows = (source.len() / lanes).ilog2() as usize;
++    let width = source.len() >> upper_layers(log_rows);
++    let group = width.min(64);
++    let windows = (width / group).min(256);
++    let stride = width / windows;
++    let mut tags = vec![0; windows * group];
++    tags.par_chunks_mut(group)
++        .enumerate()
++        .for_each(|(window, group_tags)| {
++            let start = window * stride + (window * 73 % (stride / group)) * group;
++            for row in source.chunks_exact(width) {
++                for (tag, &word) in group_tags.iter_mut().zip(&row[start..]) {
++                    *tag = fingerprint(*tag, word);
++                }
++            }
++        });
++    let limit = tags.len() / 4;
++    tags.sort_unstable();
++    tags.dedup();
++    tags.len() <= limit
++}
++
++/// Fingerprints identify candidates; the complete comparison below is authoritative.
++fn dictionary(source: &[F128], width: usize) -> Option<(Vec<usize>, Vec<usize>)> {
++    let mut tags = vec![0u64; width];
++    tags.par_chunks_mut(512)
++        .enumerate()
++        .for_each(|(chunk, tags)| {
++            for row in source.chunks_exact(width) {
++                for (tag, &word) in tags.iter_mut().zip(&row[chunk * 512..]) {
++                    *tag = fingerprint(*tag, word);
++                }
++            }
++        });
++    let mut classes = HashMap::new();
++    let mut representatives = Vec::new();
++    let mut ids = Vec::with_capacity(width);
++    for (i, tag) in tags.into_iter().enumerate() {
++        let id = *classes.entry(tag).or_insert_with(|| {
++            representatives.push(i);
++            representatives.len() - 1
++        });
++        if representatives.len() > width / 4 {
++            return None;
++        }
++        ids.push(id);
++    }
++    drop(classes);
++    let exact = source.par_chunks(width).all(|row| {
++        row.iter()
++            .zip(&ids)
++            .all(|(&v, &id)| v == row[representatives[id]])
++    });
++    exact.then_some((ids, representatives))
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn four_cosets_match_native_codeword_and_queries() {
++        let log_rows = 14;
++        let lanes = 16;
++        let len = lanes << log_rows;
++        let width = len >> upper_layers(log_rows);
++        let span = width / 4;
++        let source: Vec<_> = (0..len)
++            .map(|i| {
++                let row = i / width;
++                let part = (i % width) / span;
++                let pos = i % span;
++                let v = if part == 0 {
++                    pos % 1024
++                } else {
++                    (pos % 17) * 3 + part
++                };
++                F128::new(
++                    (v as u64 + 1).wrapping_pow(5),
++                    (row * (v + 17) + part) as u64,
++                )
++            })
++            .collect();
++        for log_rate in [1, 2] {
++            let ntt = AdditiveNttF128::standard(log_rows + log_rate);
++            let mut dense = source.clone();
++            dense.resize(len << log_rate, F128::ZERO);
++            ntt.forward_transform_interleaved(&mut dense, lanes);
++            let index = Indexed::new(&source, lanes, log_rate, true).expect("repeated triples");
++            let mut initialized = vec![std::mem::MaybeUninit::new(F128::ZERO); dense.len()];
++            let level = index.write_prefix(&mut initialized);
++            // Every slot was already initialized to zero before the prefix fill.
++            let mut actual: Vec<_> = initialized
++                .into_iter()
++                .map(|v| unsafe { v.assume_init() })
++                .collect();
++            ntt.forward_transform_interleaved_from_layer(&mut actual, lanes, level);
++            assert_eq!(actual, dense);
++            for q in [
++                0,
++                1,
++                span / lanes - 1,
++                span / lanes,
++                11_257,
++                dense.len() / lanes - 1,
++            ] {
++                assert_eq!(index.query(q, lanes), dense[q * lanes..(q + 1) * lanes]);
++            }
++        }
++        let distinct: Vec<_> = (0..width).collect();
++        assert!(Cosets::new(&distinct, width).is_none());
++    }
++
++    #[test]
++    fn preflight_checks_beyond_a_repeated_prefix() {
++        let lanes = 16;
++        let count = 1usize << 18;
++        let width = count >> upper_layers((count / lanes).ilog2() as usize);
++        let mut source = vec![F128::ZERO; count];
++        assert!(likely_indexed_l0(&source, lanes));
++        for (i, word) in source.iter_mut().enumerate() {
++            if i % width >= width / 2 {
++                *word = F128::new(i as u64, 1);
++            }
++        }
++        assert!(!likely_indexed_l0(&source, lanes));
++        assert!(dictionary(&source, width).is_none());
++    }
++
++    #[test]
++    fn indexed_and_dense_fallback_match_full_ntt() {
++        for log_rate in [1usize, 2] {
++            for lanes in [2usize, 8] {
++                let rows = 256;
++                let count = rows * lanes;
++                for repeated in [false, true] {
++                    let source: Vec<_> = (0..count)
++                        .map(|i| {
++                            let v = if repeated {
++                                (i / (count / 4)) * 7 + i % 3
++                            } else {
++                                i
++                            };
++                            F128::new((v as u64).wrapping_pow(5), (v + 19) as u64)
++                        })
++                        .collect();
++                    assert_eq!(likely_indexed_l0(&source, lanes), repeated);
++                    let mut expected = source.clone();
++                    expected.resize(count << log_rate, F128::ZERO);
++                    AdditiveNttF128::standard(rows.ilog2() as usize + log_rate)
++                        .forward_transform_interleaved(&mut expected, lanes);
++                    let encoded = Rows::new(&[], &source, lanes, log_rate, false);
++                    assert_eq!(matches!(encoded, Rows::Indexed(_)), repeated);
++                    let queries = [0, 1, 77, rows - 1, rows, (rows << log_rate) - 1, 77];
++                    for (values, q) in encoded.open(&queries, lanes).iter().zip(queries) {
++                        assert_eq!(values, &expected[q * lanes..(q + 1) * lanes]);
++                    }
++                }
++            }
++        }
++    }
++}
 diff --git a/crates/flock-core/src/pcs/ligerito/extension.rs b/crates/flock-core/src/pcs/ligerito/extension.rs
-index 284c20cd18bd9d9df1b8726cde4abfbd2849d173..1bdd51fef75de76643af846127045885e9c1464f 100644
+index 284c20cd18bd9d9df1b8726cde4abfbd2849d173..a2dcde91a3624ab21ac5c9b096dd320d2845fb86 100644
 --- a/crates/flock-core/src/pcs/ligerito/extension.rs
 +++ b/crates/flock-core/src/pcs/ligerito/extension.rs
 @@ -1,3 +1,4 @@
@@ -199,10 +898,112 @@ index 284c20cd18bd9d9df1b8726cde4abfbd2849d173..1bdd51fef75de76643af846127045885
  //! Quadratic-extension folds with base-field code-switch commitments.
  //!
  //! A folded extension table `f = f_0 + u f_1` is never committed as an
-@@ -56,6 +57,14 @@ pub(super) fn split_coordinates(values: &[F256]) -> Vec<F128> {
+@@ -30,16 +31,97 @@ use crate::{
+             ParallelSliceMut, ProverConfig, RecursiveProof, SumcheckMessage, SumcheckMessage256,
+             VerifierConfig, VirtualEqBasis, VirtualEqTerm, build_eq_table, ceil_log2,
+             eval_sk_at_vks, grind_and_sample_queries, induce_sumcheck_poly_auto, ligero_commit,
+-            merkle_paths_for, next_s, round_msg_and_eval_blocked,
+-            round_msg_and_eval_eq_point_blocked, round_msg_eval_and_lookahead,
+-            round_msg_eval_and_lookahead_eq_point_blocked, verify_and_sample_queries,
+-            verify_level_opens,
++            lookahead_accum_group, lookahead_finish, merkle_paths_for, next_s,
++            round_msg_and_eval_blocked, round_msg_and_eval_eq_point_blocked,
++            round_msg_eval_and_lookahead, round_msg_eval_and_lookahead_eq_point_blocked,
++            verify_and_sample_queries, verify_level_opens,
+         },
+         ring_switch::{build_eq_scaled_parallel, build_eq_split},
+     },
+     scratch::{give_f256, take_f256},
+ };
+
++/// NULLSTAR FORK: the four values obtained by binding every coordinate
++/// except the two lowest determine both initial OOD round messages. For
++/// f[4q+j], the other factor is eq(z[2..],q) * eq(z[..2],j); the round
++/// coefficients are linear in the quartet of f values for fixed low weights.
++struct PackedOod {
++    lanes: [F128; 4],
++    rows_low: Vec<F128>,
++    rows_high: Vec<F128>,
++}
++
++impl PackedOod {
++    fn new(point: &[F128]) -> Self {
++        let rest = &point[2..];
++        let (rows_low, rows_high) = build_eq_split(rest, rest.len() / 2);
++        let a = point[0];
++        let b = point[1];
++        let ab = a * b;
++        let lanes = [F128::ONE + a + b + ab, a + ab, b + ab, ab];
++        Self {
++            lanes,
++            rows_low,
++            rows_high,
++        }
++    }
++
++    fn rounds(&self, f: &[F128]) -> (SumcheckMessage, F128, FoldLookahead) {
++        use crate::field::F256Unreduced;
++        let length = 4 * self.rows_low.len();
++        assert_eq!(f.len(), length * self.rows_high.len());
++        let sums = f
++            .par_chunks_exact(length)
++            .zip(self.rows_high.par_iter())
++            .map(|(block, &high)| {
++                let mut sums = [F256Unreduced::ZERO; 4];
++                for (group, &low) in block.as_chunks::<4>().0.iter().zip(&self.rows_low) {
++                    if group[1..].iter().all(|x| *x == group[0]) {
++                        if !group[0].is_zero() {
++                            let term = group[0].mul_unreduced(low);
++                            for acc in &mut sums {
++                                *acc ^= term;
++                            }
++                        }
++                    } else {
++                        for (acc, word) in sums.iter_mut().zip(group) {
++                            *acc ^= word.mul_unreduced(low);
++                        }
++                    }
++                }
++                sums.map(|x| x.reduce() * high)
++            })
++            .reduce(
++                || [F128::ZERO; 4],
++                |a, b| core::array::from_fn(|i| a[i] + b[i]),
++            );
++
++        let mut acc = [F256Unreduced::ZERO; 8];
++        lookahead_accum_group(&sums, &self.lanes, &mut acc);
++        let (msg, la) = lookahead_finish(acc);
++        let y = msg.u_0 + sums[1] * self.lanes[1] + sums[3] * self.lanes[3];
++        (msg, y, la)
++    }
++
++    /// Add beta * eq(z) directly to the basis after beta is sampled.
++    fn add_to(&self, basis: &mut [F128], beta: F128) {
++        let low: Vec<F128> = self
++            .rows_low
++            .iter()
++            .flat_map(|&row| self.lanes.map(|w| row * w))
++            .collect();
++        basis
++            .par_chunks_exact_mut(low.len())
++            .zip(self.rows_high.par_iter())
++            .for_each(|(block, &row)| {
++                let scale = beta * row;
++                for (dst, &w) in block.iter_mut().zip(&low) {
++                    *dst += scale * w;
++                }
++            });
++    }
++}
++
+ /// Split extension values into the base-field table `g(b, x)`, with adjacent
+ /// `(b=0, b=1)` values for every `x`.
+ pub(super) fn split_coordinates(values: &[F256]) -> Vec<F128> {
+@@ -56,6 +138,14 @@ pub(super) fn split_coordinates(values: &[F256]) -> Vec<F128> {
      split
  }
- 
+
 +// NULLSTAR FORK (verifier without uninitialized memory): `split_basis` for the verifier's final residual check,
 +// built from initialized values only. `split_basis` declares its buffer's length before writing it (`set_len` on
 +// uninitialized elements breaks `Vec::set_len`'s contract); the verifier's final basis has 2^(extension_dim + 1)
@@ -214,9 +1015,131 @@ index 284c20cd18bd9d9df1b8726cde4abfbd2849d173..1bdd51fef75de76643af846127045885
  /// Transport an extension-valued basis across the coordinate split. For each
  /// old basis value `B(x)`, the new pair is `(B(x), u B(x))`.
  pub(super) fn split_basis(values: &[F256]) -> Vec<F256> {
-@@ -2480,8 +2489,11 @@ pub(super) fn recursive_prover_with_basis_impl<Ch: Challenger>(
+@@ -569,6 +659,45 @@ fn fold2_step_base(a: &[F128], i: usize, r0: F256, r1: F256) -> F256 {
+     lo + r1 * (hi + lo)
+ }
+
++// NULLSTAR FORK: evaluate two coordinates from the active packed bits.
++// Entry [lane][bit] is the contribution of that bit to the quarter-size
++// polynomial. The dense fallback uses the same coordinates and basis.
++fn packed_fold_weights(r0: F256, r1: F256) -> [[F256; 128]; 4] {
++    let product = r0 * r1;
++    let eq = [
++        F256::ONE + r0 + r1 + product,
++        r0 + product,
++        r1 + product,
++        product,
++    ];
++    eq.map(|scale| core::array::from_fn(|bit| scale * crate::pcs::ring_switch::bit_basis(bit)))
++}
++
++#[inline]
++fn fold_packed_group(group: &[F128; 4], weights: &[[F256; 128]; 4], r0: F256, r1: F256) -> F256 {
++    if group[1..].iter().all(|x| *x == group[0]) {
++        return F256::from(group[0]);
++    }
++    let bits: u32 = group
++        .iter()
++        .map(|x| x.lo.count_ones() + x.hi.count_ones())
++        .sum();
++    // The radix-16 digit representation has eight set bits per carrier.
++    if bits > 4 * 8 {
++        return fold2_step_base(group, 0, r0, r1);
++    }
++    let mut out = F256::ZERO;
++    for (word, basis) in group.iter().zip(weights) {
++        for (offset, mut mask) in [(0, word.lo), (64, word.hi)] {
++            while mask != 0 {
++                out += basis[offset + mask.trailing_zeros() as usize];
++                mask &= mask - 1;
++            }
++        }
++    }
++    out
++}
++
+ #[inline]
+ fn fold2_step_ext_blocked(a: &[F256], i: usize, d: usize, r0: F256, r1: F256) -> F256 {
+     let lo = fold_step_ext(a, i, i + d, r0);
+@@ -599,6 +728,7 @@ fn fused_fold2_msg_base(
+     let gran = if want_la { 4 } else { 2 };
+     let chunk = (1usize << 12).clamp(gran, quarter);
+     debug_assert!(chunk.is_multiple_of(gran));
++    let weights = (f.len() >= 4096).then(|| packed_fold_weights(r0, r1));
+     let acc = nf
+         .par_chunks_mut(chunk)
+         .zip(nb.par_chunks_mut(chunk))
+@@ -606,10 +736,18 @@ fn fused_fold2_msg_base(
+         .map(|(ci, (fo, bo))| {
+             let out0 = ci * chunk;
+             let mut acc = [F256::ZERO; 8];
+-            for (k, (fslot, bslot)) in fo.iter_mut().zip(bo.iter_mut()).enumerate() {
+-                let i = 4 * (out0 + k);
+-                *fslot = fold2_step_base(f, i, r0, r1);
+-                *bslot = fold2_step_base(b, i, r0, r1);
++            if let Some(weights) = &weights {
++                let groups = f[4 * out0..].as_chunks::<4>().0;
++                for (slot, group) in fo.iter_mut().zip(groups) {
++                    *slot = fold_packed_group(group, weights, r0, r1);
++                }
++            } else {
++                for (k, slot) in fo.iter_mut().enumerate() {
++                    *slot = fold2_step_base(f, 4 * (out0 + k), r0, r1);
++                }
++            }
++            for (k, slot) in bo.iter_mut().enumerate() {
++                *slot = fold2_step_base(b, 4 * (out0 + k), r0, r1);
+             }
+             if want_la {
+                 for (fq, bq) in fo.as_chunks::<4>().0.iter().zip(bo.as_chunks::<4>().0) {
+@@ -2118,7 +2256,10 @@ pub(super) fn recursive_prover_with_basis_impl<Ch: Challenger>(
+     let log_inv_rate_0 = config.log_inv_rates[0];
+     let log_msg_cols_0 = log_n - initial_k;
+     let block_len_0 = 1usize << (log_msg_cols_0 + log_inv_rate_0);
+-    assert_eq!(l0_codeword.len(), block_len_0 * l0_num_lanes);
++    assert!(l0_codeword.is_empty() || l0_codeword.len() == block_len_0 * l0_num_lanes);
++    let l0_rows = super::deferred_l0::Rows::new(
++        l0_codeword, &packed_witness, l0_num_lanes, log_inv_rate_0, l0_lane_major,
++    );
+     assert_eq!(l0_tree.len(), 2 * block_len_0 - 1);
+     let fold_block = if l0_lane_major {
+         1usize << log_msg_cols_0
+@@ -2150,7 +2291,7 @@ pub(super) fn recursive_prover_with_basis_impl<Ch: Challenger>(
+     let claim_bits = |level: usize| config.claim_batch_grinding_bits[level] as u32;
+     let consistency_bits = |level: usize| config.consistency_batch_grinding_bits[level] as u32;
+     let ood_count = |level: usize| config.ood_samples[level];
+-    let l0_row = |q: usize| &l0_codeword[q * l0_num_lanes..(q + 1) * l0_num_lanes];
++
+
+     let mut ood_values = Vec::new();
+     let mut claim_batch_grinding_nonces = Vec::new();
+@@ -2210,7 +2351,13 @@ pub(super) fn recursive_prover_with_basis_impl<Ch: Challenger>(
+         for _ in 0..ood_count(0) {
+             let z = challenger.sample_f128_vec(log_n);
+             let mut ood_la = None;
+-            let (ood_msg, y, eq_z) = if factored {
++            let packed_ood =
++                (!factored && fold_block == 1 && log_n >= 2).then(|| PackedOod::new(&z));
++            let (ood_msg, y, eq_z) = if let Some(eq) = &packed_ood {
++                let (msg, y, la) = eq.rounds(&packed_witness);
++                ood_la = Some(la);
++                (msg, y, None)
++            } else if factored {
+                 let (msg, y) = if lookahead.is_some() {
+                     // Same factored sweep, plus the (f, eq_z) pair's own BLOCKED
+                     // round-1 coefficients so the lookahead survives the β-glue.
+@@ -2260,6 +2407,8 @@ pub(super) fn recursive_prover_with_basis_impl<Ch: Challenger>(
+                 } else {
+                     jit_ood_basis = Some(VirtualEqBasis::new(z, beta));
+                 }
++            } else if let Some(eq) = packed_ood {
++                eq.add_to(&mut b_initial, beta);
+             } else {
+                 let eq_z = eq_z.expect("materialized OOD basis");
+                 b_initial
+@@ -2480,8 +2629,11 @@ pub(super) fn recursive_prover_with_basis_impl<Ch: Challenger>(
      }
- 
+
      let _t = Instant::now();
 -    for _ in 0..ood_count(1) {
 -        let z = challenger.sample_f128_vec(current_split_dim);
@@ -228,9 +1151,19 @@ index 284c20cd18bd9d9df1b8726cde4abfbd2849d173..1bdd51fef75de76643af846127045885
          let (msg, y) = sumcheck.introduce_ood_point(&z);
          challenger.observe_f128(y);
          ood_values.push(y);
-@@ -2703,8 +2715,11 @@ pub(super) fn recursive_prover_with_basis_impl<Ch: Challenger>(
+@@ -2510,7 +2662,8 @@ pub(super) fn recursive_prover_with_basis_impl<Ch: Challenger>(
+         t_grind += _t.elapsed();
+     }
+     let _t = Instant::now();
+-    let opened_rows_0: Vec<Vec<F128>> = queries_0.iter().map(|&q| l0_row(q).to_vec()).collect();
++    let opened_rows_0 = l0_rows.open(&queries_0, l0_num_lanes);
++    drop(l0_rows);
+     let initial_proof = RecursiveProof {
+         opened_rows: opened_rows_0.clone(),
+         merkle_proof: merkle_paths_for(l0_tree, block_len_0, &queries_0, strat(0)),
+@@ -2703,8 +2856,11 @@ pub(super) fn recursive_prover_with_basis_impl<Ch: Challenger>(
          }
- 
+
          let _t = Instant::now();
 -        for _ in 0..ood_count(next_level) {
 -            let z = challenger.sample_f128_vec(current_split_dim);
@@ -242,7 +1175,7 @@ index 284c20cd18bd9d9df1b8726cde4abfbd2849d173..1bdd51fef75de76643af846127045885
              let (msg, y) = sumcheck.introduce_ood_point(&z);
              challenger.observe_f128(y);
              ood_values.push(y);
-@@ -2987,8 +3002,10 @@ where
+@@ -2987,8 +3143,10 @@ where
          return false;
      };
      challenger.observe_bytes(cap_1.as_flattened());
@@ -255,17 +1188,17 @@ index 284c20cd18bd9d9df1b8726cde4abfbd2849d173..1bdd51fef75de76643af846127045885
          let Some(&y) = proof.ood_values.get(ood_index) else {
              return false;
          };
-@@ -3243,7 +3260,8 @@ where
+@@ -3243,7 +3401,8 @@ where
                  }
              }
- 
+
 -            let final_basis = split_basis(&residual);
 +            // NULLSTAR FORK (verifier without uninitialized memory): the initialized split.
 +            let final_basis = split_basis_initialized(&residual);
              let residual_claim = split_inner_product(&proof.final_proof.yr, &final_basis);
              return residual_claim == claim
                  && ood_index == proof.ood_values.len()
-@@ -3260,8 +3278,11 @@ where
+@@ -3260,8 +3419,11 @@ where
          };
          cap_index += 1;
          challenger.observe_bytes(cap.as_flattened());
@@ -279,7 +1212,81 @@ index 284c20cd18bd9d9df1b8726cde4abfbd2849d173..1bdd51fef75de76643af846127045885
              let Some(&y) = proof.ood_values.get(ood_index) else {
                  return false;
              };
-@@ -3626,3 +3647,25 @@ mod tests {
+@@ -3498,6 +3660,73 @@ mod tests {
+         }
+     }
+
++    #[test]
++    fn factored_packed_ood_rounds_match_dense() {
++        use super::{PackedOod, round_msg_eval_and_lookahead};
++        use crate::test_rng::Rng;
++        let mut rng = Rng::new(338);
++        for log in [2, 3, 7, 10, 13] {
++            let point: Vec<_> = (0..log).map(|_| rng.f128()).collect();
++            let f: Vec<_> = (0..(1 << log))
++                .map(|i| match (i / 4) % 3 {
++                    0 => F128::ZERO,
++                    1 => F128::ONE,
++                    _ => rng.f128(),
++                })
++                .collect();
++            let dense = build_eq_table(&point);
++            let eq = PackedOod::new(&point);
++            let (a, y, la) = eq.rounds(&f);
++            let (b, expected_y, expected_la) = round_msg_eval_and_lookahead(&f, &dense);
++            assert_eq!(
++                (a.u_0, a.u_2, y, la.u0, la.u2),
++                (b.u_0, b.u_2, expected_y, expected_la.u0, expected_la.u2)
++            );
++            let beta = rng.f128();
++            let mut base = f.clone();
++            eq.add_to(&mut base, beta);
++            assert_eq!(
++                base,
++                f.iter()
++                    .zip(&dense)
++                    .map(|(&x, &w)| x + beta * w)
++                    .collect::<Vec<_>>()
++            );
++        }
++    }
++
++    #[test]
++    fn sparse_double_fold_matches_the_field_fold() {
++        use super::{fold_packed_group, fold2_step_base, packed_fold_weights};
++        use crate::pcs::ring_switch::bit_basis;
++        use crate::test_rng::Rng;
++        let mut rng = Rng::new(167);
++        let r0 = F256 {
++            c0: rng.f128(),
++            c1: rng.f128(),
++        };
++        let r1 = F256 {
++            c0: rng.f128(),
++            c1: rng.f128(),
++        };
++        let weights = packed_fold_weights(r0, r1);
++        for i in 0..128 {
++            let one = bit_basis(i);
++            let groups = [
++                [one; 4],
++                [F128::ZERO, one, F128::ZERO, bit_basis(127 - i)],
++                [one, bit_basis(127 - i), one, bit_basis(63)],
++                [rng.f128(), rng.f128(), one, bit_basis(0)],
++            ];
++            for g in groups {
++                assert_eq!(
++                    fold_packed_group(&g, &weights, r0, r1),
++                    fold2_step_base(&g, 0, r0, r1)
++                );
++            }
++        }
++    }
++
+     /// The fused first virtual fold matches (fold_base, materialize,
+     /// next_round_msg) — flat, blocked, and nested lane-major shapes.
+     #[test]
+@@ -3626,3 +3855,25 @@ mod tests {
          assert_eq!(induce_enforced_sum(&rows, &lane_point, &alpha), expected);
      }
  }
@@ -305,3 +1312,97 @@ index 284c20cd18bd9d9df1b8726cde4abfbd2849d173..1bdd51fef75de76643af846127045885
 +        }
 +    }
 +}
+diff --git a/crates/flock-core/src/pcs/ring_switch.rs b/crates/flock-core/src/pcs/ring_switch.rs
+index c6958a0601622d25a9fa187b53a43f21c367bfc3..1a3c386eecac13a0e2a1c33239680127cc9fd774 100644
+--- a/crates/flock-core/src/pcs/ring_switch.rs
++++ b/crates/flock-core/src/pcs/ring_switch.rs
+@@ -1,3 +1,4 @@
++// Modified by LayerZero Labs in 2026 (from Flock); see third-party/flock-d5050a6b/MODIFICATIONS.md.
+ // Copyright 2025 The Binius Developers
+ // Copyright 2025 Irreducible, Inc.
+ // Modifications copyright 2026 Succinct Labs, Benedikt Bunz, William Wang
+@@ -939,6 +940,17 @@ pub fn fold_1b_rows_2way_method_of_four_russians_16wide_padded(
+         )
+ }
+
++// NULLSTAR FORK: a Boolean column contributes its weight only at set bits.
++#[inline]
++fn add_set_bits(acc: &mut [F128; 128], word: F128, weight: F128) {
++    for (offset, mut mask) in [(0, word.lo), (64, word.hi)] {
++        while mask != 0 {
++            acc[offset + mask.trailing_zeros() as usize] += weight;
++            mask &= mask - 1;
++        }
++    }
++}
++
+ /// Tensor-split sibling of [`fold_1b_rows_1way_method_of_four_russians_16wide_padded`]. Instead of
+ /// streaming a fully-materialized length-`2^n` suffix tensor `t`, it takes the
+ /// two factors `(eq_lo, eq_hi)` from [`build_eq_split`] and reassociates the
+@@ -1014,6 +1026,24 @@ pub fn fold_1b_rows_split(
+                     }
+                     let m_chunk = &w_block[c * 16..c * 16 + 16];
+                     let [tbl0, tbl1, tbl2, tbl3] = &tables[c];
++                    // NULLSTAR FORK: padding often repeats a packed word, and
++                    // selector blocks have only a few set bits per carrier.
++                    if m_chunk[1..].iter().all(|w| *w == m_chunk[0]) {
++                        let weight = tbl0[15] + tbl1[15] + tbl2[15] + tbl3[15];
++                        add_set_bits(&mut inner, m_chunk[0], weight);
++                        continue;
++                    }
++                    let set_bits: u32 = m_chunk
++                        .iter()
++                        .map(|w| w.lo.count_ones() + w.hi.count_ones())
++                        .sum();
++                    // Eight radix-16 selectors fit in each packed 128-bit carrier.
++                    if set_bits <= 16 * 8 {
++                        for (&word, &weight) in m_chunk.iter().zip(&eq_lo[c * 16..]) {
++                            add_set_bits(&mut inner, word, weight);
++                        }
++                        continue;
++                    }
+
+                     let mut m_bytes = [[0u8; 16]; 16];
+                     for (e, slot) in m_bytes.iter_mut().enumerate() {
+@@ -3003,10 +3033,10 @@ mod tests {
+         pcs::{
+             pack::pack_witness,
+             ring_switch::{
+-                F128, LOG_PACKING, PaddingSpec, RingSwitchError, RsEqInd, build_claim_weights,
+-                build_eq_sparse, build_eq_split, build_fold_byte_table, claim_check, eval_rs_eq,
+-                eval_rs_eq_finish_from_prefix, eval_rs_eq_finish_from_prefix_binary_q,
+-                eval_rs_eq_prefix, eval_rs_eq_prefix_f256,
++                F128, LOG_PACKING, PaddingSpec, RingSwitchError, RsEqInd, bit_basis,
++                build_claim_weights, build_eq_sparse, build_eq_split, build_fold_byte_table,
++                claim_check, eval_rs_eq, eval_rs_eq_finish_from_prefix,
++                eval_rs_eq_finish_from_prefix_binary_q, eval_rs_eq_prefix, eval_rs_eq_prefix_f256,
+                 fold_1b_rows_1way_method_of_four_russians_8wide_k4,
+                 fold_1b_rows_1way_method_of_four_russians_16wide_padded,
+                 fold_1b_rows_2way_method_of_four_russians,
+@@ -3599,6 +3629,26 @@ mod tests {
+         }
+     }
+
++    #[test]
++    fn mixed_one_hot_partial_evaluations_match_dense() {
++        let mut rng = Rng::new(731);
++        let w: Vec<_> = (0..256)
++            .map(|i| match (i / 16) % 4 {
++                0 => F128::ZERO,
++                1 => bit_basis((i * 17) % 128),
++                2 => bit_basis(0) + bit_basis(127),
++                _ => rng.f128(),
++            })
++            .collect();
++        let point: Vec<_> = (0..8).map(|_| rng.f128()).collect();
++        let (lo, hi) = build_eq_split(&point, 6);
++        let expected = fold_1b_rows_naive(&w, &build_eq(&point));
++        assert_eq!(
++            fold_1b_rows_split(&w, &lo, &hi, &PaddingSpec::dense(15)),
++            expected
++        );
++    }
++
+     /// `fold_1b_rows_split_2way` matches two separate `fold_1b_rows_split`
+     /// calls byte-for-byte across the padded/skip shapes.
+     #[test]

@@ -9,6 +9,20 @@ use crate::protocol::{jt, ProverTr, VerifierTr};
 /// The smallest rows: tests run at 2^15 and 2^16 carriers (m = 22, 23).
 const LOG: u32 = 15;
 
+#[test]
+fn binding_evaluations_match_dense_for_constant_and_sparse_groups() {
+    let words: Vec<_> = (0..8192).map(|i| match (i / 16) % 4 {
+        0 => 0,
+        1 => u128::MAX,
+        2 => 1 << (i % 128),
+        _ => (i as u128 + 1).pow(5),
+    }).collect();
+    let point = |shift: u32| (0..13).map(|i| K::from_raw((i as u128 + 99).rotate_left(shift * i))).collect::<Vec<_>>();
+    let (a, b) = (point(2), point(3));
+    let eval = |p: &[K]| crate::field::eq::eq_table(p).iter().zip(&words).fold(zero(), |v, (&w, &x)| v + w * K::from_raw(x));
+    assert_eq!(p_hat(&Carriers::Borrowed(&words), &a, &b).unwrap(), [eval(&a), eval(&b)]);
+}
+
 fn scratch(name: &str) -> std::path::PathBuf {
     std::env::temp_dir().join(format!("magnetar-flock-{}-{name}", std::process::id()))
 }
@@ -44,9 +58,16 @@ fn key_of<B: Pcs<ProverKey = FlockKey, Params = FlockParams>>(log: u32) -> Flock
 
 /// The byte range of every op and hint in an honest NARG: (what, start, end).
 fn narg_map<B: Pcs<Commitment = FlockCommitment, ProverData = FlockData, ProverKey = FlockKey>>(key: &FlockKey, words: &[u128]) -> (Vec<u8>, Vec<(String, usize, usize)>) {
+    narg_map_with_l0::<B>(key, words, false)
+}
+
+fn narg_map_with_l0<B: Pcs<Commitment = FlockCommitment, ProverData = FlockData, ProverKey = FlockKey>>(key: &FlockKey, words: &[u128], defer: bool) -> (Vec<u8>, Vec<(String, usize, usize)>) {
     let row = key.params.row(TRACE).unwrap();
     let mut ch = jt::prover(b"mutations");
     let (commitment, mut data) = B::commit(key, SlotInput::new(TRACE, Carriers::Borrowed(words))).unwrap();
+    if defer {
+        drop(std::mem::take(&mut data.flock.codeword));
+    }
     let mut map = Vec::new();
     let at = ch.narg().len();
     let token = B::send_commitment(key, &mut ch, &commitment, &mut data, Some(&Carriers::Borrowed(words))).unwrap();
@@ -86,6 +107,19 @@ fn narg_map<B: Pcs<Commitment = FlockCommitment, ProverData = FlockData, ProverK
     }
     assert_eq!(pos, narg.len(), "the map covers the NARG string");
     (narg, map)
+}
+
+#[test]
+fn deferred_l0_proof_matches_the_retained_codeword() {
+    let key = key_of::<FlockSlim>(LOG);
+    let count = 1usize << LOG;
+    let pattern = |i: usize| (i as u128 + 7).pow(5);
+    for words in [(0..count).map(|i| pattern((i >> 9) ^ (i % 7))).collect::<Vec<_>>(), carriers(LOG, 1033)] {
+        let dense = narg_map_with_l0::<FlockSlim>(&key, &words, false).0;
+        let delayed = narg_map_with_l0::<FlockSlim>(&key, &words, true).0;
+        assert_eq!(dense, delayed);
+        verify_once::<FlockSlim>(&key, &delayed, b"mutations").unwrap();
+    }
 }
 
 fn leb128_len(bytes: &[u8]) -> usize {

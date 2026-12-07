@@ -11,7 +11,8 @@ use rayon::prelude::*;
 use std::mem::MaybeUninit;
 
 /// Cycle rounds whose rows are built from the trace instead of stored: the matrix is first
-/// materialized at this level. A virtual round costs a pass over the compact trace; the
+/// materialized at this level. When the trace has many different port schedules, a virtual
+/// round walks the compact trace; the
 /// materialized level halves with every extra one (measured on the M4: 6 at 2^21..2^22, 7 from
 /// 2^23 on; on Zen 5, 7 from 2^22 on, which shortens bignum-mul's cycle rounds at n = 22,
 /// while 6, 7 and 8 are within noise at n = 24).
@@ -35,9 +36,10 @@ pub(super) fn virtual_rounds(n: usize) -> usize {
 /// the trace in order and keep every register's fold current (one fold per write), so a cell's
 /// value at a block start is read, not folded.
 pub(super) struct Rows<'a, const NT: usize, const NQ: usize> {
-    pub trace: &'a Trace,
+    pub trace: &'a Trace<'a>,
     pub comb: [[K; 8]; NT],
     pub mf: &'a MultiFold,
+    pub grouped: Option<super::grouped::Grouped<NT>>,
 }
 
 pub(super) struct RowsLevel<'a, const NT: usize, const NQ: usize> {
@@ -45,6 +47,7 @@ pub(super) struct RowsLevel<'a, const NT: usize, const NQ: usize> {
     block: usize,
     /// w_c comb_tau[mask] at (c 8 + mask).
     wcomb: Vec<[K; NT]>,
+    weights: Vec<K>,
     /// S_c = sum_{c' > c} w_c'.
     suffix: Vec<K>,
 }
@@ -65,7 +68,7 @@ impl<const NT: usize, const NQ: usize> Source for Rows<'_, NT, NQ> {
             acc += w[c];
         }
         let wcomb = (0..block * 8).map(|i| std::array::from_fn(|t| w[i / 8] * self.comb[t][i % 8])).collect();
-        RowsLevel { src: self, block, wcomb, suffix }
+        RowsLevel { src: self, block, wcomb, weights: w, suffix }
     }
 }
 
@@ -301,6 +304,9 @@ impl<const NT: usize, const NQ: usize> Level for RowsLevel<'_, NT, NQ> {
     /// Padding-aware: the passes read the pairs up to the tail's and add the tail's pairs in closed
     /// form (`tail_message`).
     fn message(&self, terms: &[(usize, usize, usize)], e: &[Vec<K>], s1: bool) -> Vec<[K; 3]> {
+        if let Some(grouped) = &self.src.grouped {
+            return grouped.message(&self.weights, s1);
+        }
         let terms: &[(usize, usize, usize); NT] = terms.try_into().expect("term count");
         assert!(terms.iter().enumerate().all(|(t, &(_, a, q))| a == t && q < NQ), "register layout");
         let mut q = if s1 { self.message_impl::<true>(terms, e) } else { self.message_impl::<false>(terms, e) };

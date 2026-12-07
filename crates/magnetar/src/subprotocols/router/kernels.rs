@@ -33,32 +33,50 @@ fn tail_coeffs<const N: usize, const M: usize>(a: &[K; N], coeffs: &(impl Fn(&[V
     let av = a.map(V::of);
     coeffs(&av, &[V::zero(); N]).map(V::get)
 }
-/// W = sum_t eq(p, t) * (per-cycle sparse contribution), as a dense table of `size` entries.
-/// `visit(row, e_lo, e_hi, w)` adds the cycle's contribution scaled by e = e_lo * e_hi into w;
-/// it multiplies only for the cycles that contribute. `visit` writes a layout with the source bit
-/// fastest, so one cycle's writes are adjacent; `binding(k)` maps that index to the binding-order
-/// index. A few contiguous chunks per thread each fill one private table, and the tables are
-/// summed in parallel.
+/// One bucket per (kind, middle value, source-word half). Allocate its 64 bit
+/// weights only when a trace row contributes to that bucket.
+pub(super) struct Scatter(Vec<Option<Box<[K; 64]>>>);
+
+impl Scatter {
+    fn new(size: usize) -> Self {
+        Self((0..size / 64).map(|_| None).collect())
+    }
+
+    #[inline]
+    pub fn word(&mut self, base: usize, mut bits: u64, weight: K) {
+        if bits == 0 {
+            return;
+        }
+        debug_assert_eq!(base % 64, 0);
+        let bucket = self.0[base / 64].get_or_insert_with(|| Box::new([zero(); 64]));
+        while bits != 0 {
+            bucket[bits.trailing_zeros() as usize] += weight;
+            bits &= bits - 1;
+        }
+    }
+}
+
+/// W = sum_t eq(p,t) * contribution(t). Each worker scatters into sparse
+/// word buckets in source-bit order. Merge only the occupied buckets, then
+/// permute their entries once into the small sumcheck's binding order.
 pub(super) fn scatter<R>(
     rows: &(impl Rows<R> + ?Sized),
     p: &[K],
     size: usize,
-    visit: impl Fn(&R, K, K, &mut [K]) + Sync,
+    visit: impl Fn(&R, K, K, &mut Scatter) + Sync,
     binding: impl Fn(usize) -> usize,
     tail: &std::ops::Range<usize>,
 ) -> Vec<K> {
     let split = p.len() / 2;
     let (e_lo, e_hi) = (eq_table(&p[..split]), eq_table(&p[split..]));
     let lo_len = e_lo.len();
-    // Padding-aware: the blocks of rows inside the tail are not visited; the tail row's
-    // contribution takes their eq mass.
     let hole = crate::subprotocols::sumcheck::tail::hole_blocks(e_hi.len(), lo_len, tail);
     let per = e_hi.len().div_ceil(2 * rayon::current_num_threads()).max(1);
-    let parts: Vec<Vec<K>> = e_hi
+    let parts = e_hi
         .par_chunks(per)
         .enumerate()
         .map(|(c, ehs)| {
-            let mut w = vec![zero(); size];
+            let mut w = Scatter::new(size);
             for (k, &eh) in ehs.iter().enumerate() {
                 let hi = c * per + k;
                 if hole.contains(&hi) {
@@ -70,20 +88,31 @@ pub(super) fn scatter<R>(
             }
             w
         })
-        .collect();
-    let mut tail_w = Vec::new();
+        .reduce_with(|mut a, b| {
+            for (dst, src) in a.0.iter_mut().zip(b.0) {
+                if let Some(src) = src {
+                    if let Some(dst) = dst {
+                        for (x, y) in dst.iter_mut().zip(src.iter()) {
+                            *x += *y;
+                        }
+                    } else {
+                        *dst = Some(src);
+                    }
+                }
+            }
+            a
+        });
+    let mut sums = parts.expect("nonempty equality table");
     if !hole.is_empty() {
-        tail_w = vec![zero(); size];
-        visit(&rows.get(tail.start), crate::subprotocols::sumcheck::tail::hole_mass(&e_hi, hole.clone()), one(), &mut tail_w);
+        visit(&rows.get(tail.start), crate::subprotocols::sumcheck::tail::hole_mass(&e_hi, hole), one(), &mut sums);
     }
-    let summed: Vec<K> = (0..size)
-        .into_par_iter()
-        .with_min_len(1 << 10)
-        .map(|k| parts.iter().fold(if tail_w.is_empty() { zero() } else { tail_w[k] }, |acc, w| acc + w[k]))
-        .collect();
     let mut out = vec![zero(); size];
-    for (k, v) in summed.into_iter().enumerate() {
-        out[binding(k)] = v;
+    for (i, bucket) in sums.0.into_iter().enumerate() {
+        if let Some(bucket) = bucket {
+            for (bit, value) in bucket.iter().copied().enumerate() {
+                out[binding(64 * i + bit)] = value;
+            }
+        }
     }
     out
 }
@@ -319,6 +348,40 @@ fn rounds_from_rows<R, const N: usize, const M: usize>(
     Ok(point)
 }
 
+/// If every selector is zero, the cycle polynomials vanish at all points.
+/// Send the usual rounds, then evaluate the other factors directly at their
+/// final point. No cycle folding tables are needed.
+fn idle_cycles<R, const N: usize, const M: usize>(
+    p: &[K],
+    rows: &impl Rows<R>,
+    vals: &(impl Fn(&R) -> [K; N] + Sync),
+    live: &(impl Fn(&R) -> bool + Sync),
+    tail: &std::ops::Range<usize>,
+    round: &mut impl FnMut([K; M], K) -> Result<K>,
+) -> Result<Option<(Vec<K>, [K; N])>> {
+    if (!tail.is_empty() && live(&rows.get(tail.start)))
+        || (0..tail.start).into_par_iter().with_min_len(1024).any(|i| live(&rows.get(i)))
+        || (tail.end..rows.len()).into_par_iter().with_min_len(1024).any(|i| live(&rows.get(i)))
+    {
+        return Ok(None);
+    }
+    let point: Vec<K> = p.iter().map(|&pj| round([zero(); M], pj)).collect::<Result<_>>()?;
+    let split = p.len().min(8);
+    let lo = row_weights(&point[..split]);
+    let hi = eq_table(&point[split..]);
+    let hole = crate::subprotocols::sumcheck::tail::hole_blocks(hi.len(), lo.len(), tail);
+    let mut finals = hi.par_iter().enumerate().filter(|(b, _)| !hole.contains(b)).map(|(b, &w)| {
+        rows_bound(rows, vals, &lo, b).map(|v| w * v.get())
+    }).reduce(|| [zero(); N], |a, b| std::array::from_fn(|i| a[i] + b[i]));
+    if !hole.is_empty() {
+        let mass = crate::subprotocols::sumcheck::tail::hole_mass(&hi, hole);
+        for (a, v) in finals.iter_mut().zip(vals(&rows.get(tail.start))) {
+            *a += mass * v;
+        }
+    }
+    Ok(Some((point, finals)))
+}
+
 /// Cycle rounds of claim = sum_t eq(p, t) * scale * f(t), low variable first, degree
 /// M + 1, with Gruen's factorization s(X) = pi * eq(p_j, X) * q(X).
 ///
@@ -353,6 +416,7 @@ pub(super) fn cycle_rounds<P: ProverTr + ?Sized, R, const N: usize, const M: usi
     let k = row_rounds(p.len());
     let mut pi = one();
     let mut point = Vec::with_capacity(p.len());
+    let check_idle = claim == zero() && p.len() >= 8;
     let mut round = |q: [K; M], pj: K| -> Result<K> {
         let q = q.map(|c| c * scale);
         let s = gruen_coeffs(claim, pi, pj, q[0], &q[1..])?;
@@ -361,6 +425,11 @@ pub(super) fn cycle_rounds<P: ProverTr + ?Sized, R, const N: usize, const M: usi
         pi *= eq1(pj, r);
         Ok(r)
     };
+    if check_idle {
+        if let Some(out) = idle_cycles(p, rows, &vals, &live, &tail, &mut round)? {
+            return Ok(out);
+        }
+    }
     point.extend(rounds_from_rows(rows, p, k, &vals, &live, &coeffs, &tail, tq, &mut round)?);
     let ws = row_weights(&point);
     if k == p.len() {
@@ -566,6 +635,7 @@ pub(super) fn cycle_rounds<P: ProverTr + ?Sized, R, const N: usize, const M: usi
     let tq = tv.map(|v| tail_coeffs(&v, &coeffs));
     let mut pi = one();
     let mut point = Vec::with_capacity(n);
+    let check_idle = claim == zero() && p.len() >= 8;
     let mut round = |q: [K; M], pj: K| -> Result<K> {
         let q = q.map(|c| c * scale);
         let s = gruen_coeffs(claim, pi, pj, q[0], &q[1..])?;
@@ -575,6 +645,11 @@ pub(super) fn cycle_rounds<P: ProverTr + ?Sized, R, const N: usize, const M: usi
         Ok(r)
     };
     let k = row_rounds(n);
+    if check_idle {
+        if let Some(out) = idle_cycles(p, rows, &vals, &live, &tail, &mut round)? {
+            return Ok(out);
+        }
+    }
     point.extend(rounds_from_rows(rows, p, k, &vals, &live, &coeffs, &tail, tq, &mut round)?);
     let ws = row_weights(&point);
     // Entry e of the tables bound at r_0..r_{k-1}.

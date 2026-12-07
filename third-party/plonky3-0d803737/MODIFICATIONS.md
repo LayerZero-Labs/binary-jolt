@@ -11,9 +11,14 @@ prover-only ones, each as one patch against the upstream commit. All other inclu
 
 | File | Change |
 | --- | --- |
+| `sumcheck/src/layout/prover/suffix.rs`, `multilinear-util/src/split_eq/mod.rs` | prover-only (`local-prover.diff`): packs the first suffix fold and reuses the folded value of equal adjacent 64-word rows |
+| `binary-dft/src/lib.rs`, `binary-dft/src/lch/{mod,sparse}.rs`, `binary-pcs/src/whir/mod.rs` | prover-only (`local-prover.diff`): `IndexedCodeword` encodes identical high-coordinate polynomials once, shares repeated seven-coefficient tails in three lower transform stages, computes low-dimensional cosets for hashing, and evaluates individual query rows from the indices |
+| `whir/src/pcs/{adapter,prover/mod}.rs` | prover-only (`local-prover.diff`): opening a base matrix with any row storage through the same MMCS |
+| `merkle-tree/src/mmcs/mod.rs` | prover-only (`local-prover.diff`): collect independently evaluated rows of a pruned opening in parallel |
 | `binary-pcs/src/lib.rs` | exports `BitChallengeField` |
-| `binary-pcs/src/whir/boolean.rs` | `verify_weighted_deferred` fails closed when the deferred closing weight refuses a point (it returned a zero weight) |
-| `merkle-tree/src/merkle_tree.rs` | adds the prover-only `MerkleTree::{take_leaves, put_leaves}`, so the WHIR prover can release the committed codeword between commitment and opening and restore a bit-identical re-encoding (no transcript, proof or verifier change) |
+| `binary-pcs/src/whir/domain.rs` | prover-only (`local-prover.diff`): the base encoder treats trailing all-zero coefficient blocks as RS padding on the same evaluation domain |
+| `binary-pcs/src/whir/boolean.rs` | `verify_weighted_deferred` fails closed when the deferred closing weight refuses a point (it returned a zero weight); prover-only (`local-prover.diff`): the deferred opening accepts indexed base matrices |
+| `merkle-tree/src/merkle_tree.rs` | adds the prover-only `MerkleTree::{take_leaves, put_leaves}`, so the WHIR prover can release the committed codeword between commitment and opening and restore a bit-identical re-encoding, and `map_leaves` to wrap dense matrices without copying their digest layers (no transcript, proof or verifier change) |
 | `sumcheck/src/ring_switch/bits/basis.rs` | the ring switch's coordinate buffer grows from 24 to 32 bytes, for a GF(2^256) challenge field |
 | `sumcheck/src/ring_switch/bits/deferred.rs` | adds the read-only accessor `DeferredWeight::into_folded_parts`; prover-only (`local-prover.diff`): `ClaimHead::new`, `DeferredWeight::new`, its rounds and its folded weights work on the claims in parallel, the folded weights as one fused table (the same field sums; no transcript, proof or verifier change) |
 | `sumcheck/src/ring_switch/bits/claims.rs` | prover-only (`local-prover.diff`): the deferred prover computes the suffix banks of all the claims on one packing in one pass (`BitRingSwitch::suffix_bank_tensors_many`; the same banks bit for bit; no transcript, proof or verifier change), and each claim's total from its banks in parallel over the claims (the same F_2 sums) |

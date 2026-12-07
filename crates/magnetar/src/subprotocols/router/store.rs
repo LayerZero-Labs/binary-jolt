@@ -36,13 +36,8 @@ pub(super) fn prove_prefix<P: ProverTr + ?Sized>(tr: &mut P, rows: &impl Rows<St
             let a = (row.offset & 7) as usize;
             while q != 0 {
                 let base = (q.trailing_zeros() as usize) << 7 | a << 9;
-                for (word, half) in [(row.ramrv, 0), (row.rv2, 64)] {
-                    let mut x = word;
-                    while x != 0 {
-                        w[base | half | x.trailing_zeros() as usize] += e;
-                        x &= x - 1;
-                    }
-                }
+                w.word(base, row.ramrv, e);
+                w.word(base | 64, row.rv2, e);
                 q &= q - 1;
             }
         },

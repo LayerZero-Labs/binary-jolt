@@ -379,6 +379,73 @@ pub(crate) fn prove_val_eval_tail<P: ProverTr + ?Sized>(
     ValEval { r_val, addr: wa_r, inc: incs }
 }
 
+/// Collect rare departures from the idle address and zero increment. Keep the
+/// idle address implicit, including the checked halted tail. A failed density
+/// check falls back to the ordinary folded tables before drawing a challenge.
+fn sparse_writes(
+    addr: &(impl Fn(usize) -> usize + Sync), inc: &(impl Fn(usize) -> u64 + Sync),
+    eq_k: &EqSplit, fold: &WordFold, t: usize, tail: usize,
+) -> Option<(K, Vec<(usize, [K; 2])>)> {
+    const LIMIT: usize = 128;
+    if tail < 4096 { return None; }
+    let idle = addr(t - 1);
+    let entry = |u| addr(u) != idle || inc(u) != 0;
+    // Reject busy traces before allocating per-block exception lists.
+    if (0..tail).step_by((tail / 256).max(1)).filter(|&u| entry(u)).take(8).count() == 8 {
+        return None;
+    }
+    let default = eq_k.at(idle);
+    let blocks: Option<Vec<_>> = (0..tail.div_ceil(4096)).into_par_iter().map(|b| {
+        let mut out = Vec::new();
+        for u in 4096 * b..(4096 * (b + 1)).min(tail) {
+            let (a, w) = (addr(u), inc(u));
+            if a != idle || w != 0 {
+                if out.len() == LIMIT { return None; }
+                out.push((u, [eq_k.at(a) + default, fold.fold(w)]));
+            }
+        }
+        Some(out)
+    }).collect();
+    let blocks = blocks?;
+    (blocks.iter().map(Vec::len).sum::<usize>() <= LIMIT)
+        .then(|| (default, blocks.into_iter().flatten().collect()))
+}
+
+/// At any untouched row, WA is the idle address's evaluation and Inc is zero.
+/// Sum cubics only on pairs touching the differing rows and fold their two
+/// deviations. LT comes from the prefix and the unbound coordinates.
+fn sparse_val_rounds<P: ProverTr + ?Sized>(
+    tr: &mut P, r_t: &[K], idle: K, mut entries: Vec<(usize, [K; 2])>,
+) -> (Vec<K>, K) {
+    let mut point = Vec::with_capacity(r_t.len());
+    let mut lt = zero();
+    let rows = |p: &[(usize, [K; 2])]| {
+        let mut pair = [[zero(); 2]; 2];
+        for &(u, row) in p { pair[u % 2] = row; }
+        pair
+    };
+    for (j, &y) in r_t.iter().enumerate() {
+        let rest = LtRest::new(&r_t[j..], lt);
+        let mut msg = Cubic::zero();
+        for p in entries.chunk_by(|a, b| a.0 / 2 == b.0 / 2) {
+            let [[b0, c0], [b1, c1]] = rows(p);
+            if c0 != zero() || c1 != zero() {
+                let i = p[0].0 & !1;
+                msg.add(V::of(rest.at(i)), V::of(rest.at(i + 1)), V::of(idle + b0), V::of(idle + b1), V::of(c0), V::of(c1));
+            }
+        }
+        let r = prove_round(tr, &msg.get(), grind_bits(VAL_LOSS));
+        entries = entries.chunk_by(|a, b| a.0 / 2 == b.0 / 2).filter_map(|p| {
+            let [a, b] = rows(p);
+            let row = std::array::from_fn(|i| a[i] + r * (a[i] + b[i]));
+            (row != [zero(); 2]).then_some((p[0].0 / 2, row))
+        }).collect();
+        lt = lt_step(lt, r, y);
+        point.push(r);
+    }
+    (point, idle + entries.first().map_or(zero(), |e| e.1[0]))
+}
+
 /// The n rounds of sum_{t'} LT(t', r_t) WA(r_k, t') Inc_fold(t') (+ `extra`), from the first round on the trace
 /// (`prove_val_eval_tail`'s rounds without its draws and sends). Returns r' and WA(r_k, r').
 #[allow(clippy::too_many_arguments)]
@@ -395,7 +462,11 @@ pub(crate) fn val_rounds<P: ProverTr + ?Sized>(
     let n = r_t.len();
     let t = 1usize << n;
     // eq(r_k, .) at the accessed addresses, factored above 2^12 addresses (never 2^L entries).
+    assert!(tail <= t);
     let eq_k = EqSplit::new(r_k);
+    if let Some((idle, entries)) = sparse_writes(addr, inc, &eq_k, fold, t, tail) {
+        return sparse_val_rounds(tr, r_t, idle, entries);
+    }
     // The tables LT(., r_t), WA(r_k, .) and Inc_beta are never stored at full length: round 0 runs
     // on the trace, and they are first stored bound to its challenge. LT is split at s bits:
     // LT(v, r) = LT(v_lo, r_lo) eq(v_hi, r_hi) + LT(v_hi, r_hi).
@@ -407,7 +478,6 @@ pub(crate) fn val_rounds<P: ProverTr + ?Sized>(
         w => fold.fold(w),
     };
     let half = t / 2;
-    assert!(tail <= t);
     // The pairs before the tail's (a tail pair has both increments zero).
     let pairs = tail.div_ceil(2);
     let c = chunk_len(pairs.max(1));
@@ -494,4 +564,34 @@ pub(crate) fn verify_val_eval<V: VerifierTr + ?Sized>(tr: &mut V, r_t: &[K], v: 
         return Err(crate::protocol::Error::Reject("Twist Val evaluation final identity"));
     }
     Ok(ValEval { r_val, addr: wa_r, inc })
+}
+
+#[cfg(test)]
+mod sparse_tests {
+    use super::*;
+    use crate::protocol::{jt, TestRng};
+
+    #[test]
+    fn sparse_val_messages_match_the_table_folds() {
+        let mut rng = TestRng(314);
+        let (rk, rt) = (rng.ks(7), rng.ks(9));
+        let eq = EqSplit::new(&rk);
+        let f = WordFold::at(&rng.ks(6));
+        let idle = eq.at(4);
+        for indices in [vec![], vec![511], vec![1, 2, 3, 190, 191, 420]] {
+            let mut addr = vec![4; 512];
+            let mut inc = vec![0; 512];
+            let mut entries = Vec::new();
+            for (j, &u) in indices.iter().enumerate() {
+                addr[u] = if j % 3 == 0 { 4 } else { rng.next_u64() as usize & 127 };
+                inc[u] = if j % 3 == 1 { 0 } else { rng.next_u64() };
+                entries.push((u, [idle + eq.at(addr[u]), f.fold(inc[u])]));
+            }
+            let (mut a, mut b) = (jt::prover(b"sparse-val"), jt::prover(b"sparse-val"));
+            let sparse = sparse_val_rounds(&mut a, &rt, idle, entries);
+            let dense = val_rounds(&mut b, &rk, &rt, &|i| addr[i], &|i| inc[i], &f, 512, &mut Phases::new("test"));
+            assert_eq!(sparse, dense);
+            assert_eq!(a.narg(), b.narg());
+        }
+    }
 }

@@ -16,6 +16,12 @@
 - **Prover-only changes:** `local-prover.diff`, kept apart from `local.diff` because they change no transcript, proof or
   verifier computation, so the backend's protocol identity (which binds `local.diff`) does not move. Each is marked
   `NULLSTAR FORK` in the source:
+  - The binary DFT can store repeated high-coordinate coefficient vectors once. It checks every
+    inferred equality, encodes the distinct vectors, and reconstructs each low-dimensional
+    coset when needed. Repeated seven-coefficient tails share the first three lower transform stages and their contribution to each queried row.
+    WHIR accepts this matrix as its first codeword. The Merkle tree hashes all encoded rows and
+    opens the queried rows in parallel. The first suffix fold uses packed dot products and
+    reuses the preceding folded value when all 64 source words match.
   - `p3-merkle-tree`: `MerkleTree::{take_leaves, put_leaves}` (added for the WHIR prover), so the WHIR prover can
     release the committed codeword between the commitment and the opening and put back a bit-identical re-encoding
     (`WhirKey::residency`).

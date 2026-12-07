@@ -707,3 +707,47 @@ fn per_role_trace_only_prover_and_params_refuse_another_sets_rows() {
         "rate 1/4's parameters under per-role rates: sites"
     );
 }
+
+/// All three slots take the indexed path, including the rate-1/16 precommitments. Releasing
+/// and restoring the slots must produce exactly the proof obtained with the kept dictionaries.
+#[test]
+fn indexed_precommitments_and_trace_survive_release() {
+    type Backend = BinaryWhir<PerRole>;
+    let specs = j10_1(15, 15, 15);
+    let mut keys: Keys<Backend> = Keys::new(Layout::new(specs.to_vec()).unwrap(), &scratch());
+    let mut reference = None;
+    for residency in [Residency::Keep, Residency::Release] {
+        keys.pk.residency = residency;
+        let mut instance = conformance::Instance { words: Vec::new(), pre: Vec::new() };
+        let mut pre = Vec::new();
+        for spec in &specs {
+            let words = (0..1usize << spec.log_carriers).map(|i| {
+                (1u128 << ((i + spec.id.0 as usize) % 17)) | (1u128 << (64 + i % 4))
+            }).collect::<Vec<_>>();
+            let (commitment, mut data) = Backend::commit(&keys.pk, SlotInput::new(spec.id, Carriers::Borrowed(&words))).unwrap();
+            if residency == Residency::Keep {
+                assert!(codeword::indexed(&data.data).is_some());
+            }
+            if spec.lifetime == Lifetime::Proof && residency == Residency::Keep {
+                let mut first = crate::protocol::jt::prover(b"indexed word reuse");
+                let mut second = crate::protocol::jt::prover(b"indexed word reuse");
+                Backend::send_commitment(&keys.pk, &mut first, &commitment, &mut data, None).unwrap();
+                assert!(data.indexed_words);
+                Backend::send_commitment(&keys.pk, &mut second, &commitment, &mut data, None).unwrap();
+                assert_eq!(first.narg(), second.narg());
+            }
+            if spec.lifetime != Lifetime::Proof {
+                instance.pre.push((spec.id, commitment.clone()));
+                pre.push(crate::pcs::Precommitment { slot: spec.id, commitment, data });
+            }
+            instance.words.push((spec.id, words));
+        }
+        let proof = conformance::prove(&keys, &instance, pre, conformance::Lie::None).unwrap();
+        assert!(conformance::verify(&keys, &instance.pre, &proof).is_ok());
+        if let Some(kept) = &reference {
+            assert_eq!(kept, &proof);
+        } else {
+            reference = Some(proof);
+        }
+    }
+}

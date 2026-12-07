@@ -1,3 +1,4 @@
+// Modified by LayerZero Labs in 2026 (from Plonky3); see third-party/plonky3-0d803737/MODIFICATIONS.md.
 //! Suffix-mode stacked-sumcheck prover.
 
 use alloc::vec;
@@ -818,7 +819,8 @@ impl<F: Field, EF: ExtensionField<F>> SuffixProver<F, EF> {
         let num_folded = rs.num_variables();
         // Bake the scalar into the prefix-half equality table.
         // Each slot compression then returns scale * eq(r, y) * col(...) in one pass.
-        let rs = SplitEq::new_unpacked(rs, scale);
+        // NULLSTAR FORK (prover only): the suffix is contiguous and can use the packed dot.
+        let rs = SplitEq::new_packed(rs, scale);
 
         // Slots are disjoint, so columns compress independently.
         // A slot filled from its column alone is also split into chunks, so a tall column spreads.

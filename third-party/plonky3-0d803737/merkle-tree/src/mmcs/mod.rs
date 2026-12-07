@@ -1,3 +1,4 @@
+// Modified by LayerZero Labs in 2026 (from Plonky3); see third-party/plonky3-0d803737/MODIFICATIONS.md.
 //! A MerkleTreeMmcs is a generalization of the standard MerkleTree commitment scheme which supports
 //! committing to several matrices of different dimensions, with arbitrary arity N (binary by default).
 //!
@@ -24,6 +25,7 @@
 
 use alloc::vec;
 use alloc::vec::Vec;
+use p3_maybe_rayon::prelude::*;
 use core::cmp::Reverse;
 use core::marker::PhantomData;
 
@@ -425,8 +427,9 @@ impl<P, PW, H, C, const N: usize, const DIGEST_ELEMS: usize>
         // row index is the global index right-shifted by the height difference.
         let log_max_height = log2_ceil_usize(max_height);
 
+        // NULLSTAR FORK (prover only): an indexed matrix evaluates each queried row.
         let all_opened_values = indices
-            .iter()
+            .par_iter()
             .map(|&index| {
                 assert!(
                     index < max_height,

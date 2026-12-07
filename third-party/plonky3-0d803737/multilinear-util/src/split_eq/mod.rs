@@ -1,3 +1,4 @@
+// Modified by LayerZero Labs in 2026 (from Plonky3); see third-party/plonky3-0d803737/MODIFICATIONS.md.
 //! Factored equality polynomial for space-efficient multilinear operations.
 //!
 //! # Mathematical Background
@@ -761,17 +762,49 @@ impl<F: Field, EF: ExtensionField<F>> SplitEq<F, EF> {
             && tensored
         {
             let table = tensor_packed::<F, EF>(self.eq0.as_slice(), eq1);
+            let dot = |row: &[F]| {
+                let sum = <EF::ExtensionPacking as Algebra<F::Packing>>::batched_linear_combination(
+                    &table,
+                    F::Packing::pack_slice(row),
+                );
+                EF::ExtensionPacking::to_ext_iter([sum]).sum::<EF>()
+            };
+            // NULLSTAR FORK (prover only): PC witnesses often repeat consecutive 64-word
+            // rows. Only share a dot after checking the entire row against its predecessor.
+            let data = poly.as_slice();
+            let repeated = suffix_rows == 64
+                && out.len() >= 4096
+                && (0..32usize)
+                    .filter(|&i| {
+                        let row = ((i as u64).wrapping_mul(0x9e3779b97f4a7c15)
+                            >> (64 - out.len().trailing_zeros()))
+                            as usize;
+                        let start = row * suffix_rows;
+                        row > 0
+                            && data[start..start + suffix_rows] == data[start - suffix_rows..start]
+                    })
+                    .count()
+                    >= 8;
+            if repeated {
+                out.par_chunks_mut(128)
+                    .zip(data.par_chunks(128 * suffix_rows))
+                    .for_each(|(out, chunk)| {
+                        let mut prior = &[][..];
+                        let mut value = EF::ZERO;
+                        for (out, row) in out.iter_mut().zip(chunk.chunks_exact(suffix_rows)) {
+                            if row != prior {
+                                value = dot(row);
+                                prior = row;
+                            }
+                            *out = value;
+                        }
+                    });
+                return;
+            }
             out.par_iter_mut()
-                .zip(poly.as_slice().par_chunks_exact(suffix_rows))
+                .zip(data.par_chunks_exact(suffix_rows))
                 .with_min_task_bytes(base_mul_acc_bytes::<EF>(suffix_rows, F::Packing::WIDTH))
-                .for_each(|(out, row)| {
-                    let sum =
-                        <EF::ExtensionPacking as Algebra<F::Packing>>::batched_linear_combination(
-                            &table,
-                            F::Packing::pack_slice(row),
-                        );
-                    *out = EF::ExtensionPacking::to_ext_iter([sum]).sum();
-                });
+                .for_each(|(out, row)| *out = dot(row));
             return;
         }
 

@@ -192,6 +192,92 @@ impl BitRound {
     }
 }
 
+/// If one operand takes only a few values, group its nonzero products by
+/// that word. Store the other operand's 64 weighted bit sums in each group.
+/// All six bit rounds can then use the same sums without rereading the trace.
+struct WordGroup {
+    word: u64,
+    bits: [K; 64],
+}
+
+impl WordGroup {
+    fn message(&self, prefix: &[K], suffix: &[K]) -> [K; 2] {
+        let g = prefix.len();
+        let (mut c0, mut c2) = (zero(), zero());
+        for (q, &high) in suffix.iter().enumerate() {
+            let base = 2 * g * q;
+            let mut x = [zero(); 2];
+            let mut y = [zero(); 2];
+            for (j, &w) in prefix.iter().enumerate() {
+                for side in 0..2 {
+                    let bit = base + side * g + j;
+                    x[side] += w * self.bits[bit];
+                    if self.word & (1 << bit) != 0 { y[side] += w; }
+                }
+            }
+            c0 += high * x[0] * y[0];
+            c2 += high * (x[0] + x[1]) * (y[0] + y[1]);
+        }
+        [c0, c2]
+    }
+}
+
+fn word_groups(
+    x: &[u64], y: &[u64], r: &[K], tail: Option<[u64; 2]>, cycles: &std::ops::Range<usize>,
+) -> Option<Vec<WordGroup>> {
+    const MAX_WORDS: usize = 4;
+    let pair = |i: usize| if cycles.contains(&i) { tail.expect("tail words") } else { [x[i], y[i]] };
+    // The sample selects candidates only. Every contributing cycle must match
+    // one of them before the groups can replace the full pass.
+    let mut sample = [Vec::new(), Vec::new()];
+    for i in (0..x.len()).step_by((x.len() / 64).max(16)).flat_map(|base| base..(base + 16).min(x.len())) {
+        let words = pair(i);
+        if !words.contains(&0) {
+            for (values, word) in sample.iter_mut().zip(words) {
+                if values.len() <= MAX_WORDS && !values.contains(&word) { values.push(word); }
+            }
+        }
+        // Either operand can index the groups because multiplication commutes.
+        if sample.iter().all(|s| s.len() > MAX_WORDS) { return None; }
+    }
+    let side = usize::from(sample[1].len() <= sample[0].len());
+    let keys = &sample[side];
+    let split = r.len().min(10);
+    let low = eq_table(&r[..split]);
+    let high = eq_table(&r[split..]);
+    let empty = || vec![[zero(); 64]; keys.len()];
+    let add = |dst: &mut [[K; 64]], words: [u64; 2], w: K| {
+        if words.contains(&0) { return Some(()); }
+        let bits = &mut dst[keys.iter().position(|&key| key == words[side])?];
+        let mut set = words[1 - side];
+        while set != 0 {
+            bits[set.trailing_zeros() as usize] += w;
+            set &= set - 1;
+        }
+        Some(())
+    };
+    let hole = crate::subprotocols::sumcheck::tail::hole_blocks(high.len(), low.len(), cycles);
+    let mut sums = high.par_iter().enumerate().filter(|(b, _)| !hole.contains(b))
+        .try_fold(empty, |mut sums, (b, &h)| {
+            let mut partial = empty();
+            for (i, &l) in low.iter().enumerate() { add(&mut partial, pair(b * low.len() + i), l)?; }
+            for (dst, src) in sums.iter_mut().zip(partial) {
+                for (a, v) in dst.iter_mut().zip(src) { *a += h * v; }
+            }
+            Some(sums)
+        })
+        .try_reduce(empty, |mut a, b| {
+            for (a, b) in a.iter_mut().zip(b) {
+                for (a, b) in a.iter_mut().zip(b) { *a += b; }
+            }
+            Some(a)
+        })?;
+    if !hole.is_empty() {
+        add(&mut sums, tail.expect("tail words"), crate::subprotocols::sumcheck::tail::hole_mass(&high, hole))?;
+    }
+    Some(keys.iter().copied().zip(sums).map(|(word, bits)| WordGroup { word, bits }).collect())
+}
+
 pub fn prove_bitwise<P: ProverTr>(tr: &mut P, c: &Circuit, planes: &Planes, seg: Segment, claim: &Claim) -> Result<StageOut> {
     let _sp = crate::runtime::measure::span("dl.bitwise");
     let b = bitwise_prefix(tr, c, planes, seg, claim)?;
@@ -245,8 +331,16 @@ fn bitwise_prefix<P: ProverTr + ?Sized>(tr: &mut P, c: &Circuit, planes: &Planes
     let mut g = crate::subprotocols::sumcheck::GruenClaim { claim: claim.value, pi: one() };
     let mut pre: Vec<K> = Vec::new();
     let spb = crate::runtime::measure::span("dl.bitwise.bits");
+    let groups = word_groups(&xw, &yw, r, tail, &cycles);
     for j in 0..lw {
-        let round = BitRound::new(j, &eq_table(&pre), &eq_table(&rho[j + 1..]));
+        let (prefix, suffix) = (eq_table(&pre), eq_table(&rho[j + 1..]));
+        if let Some(groups) = &groups {
+            let [q0, qi] = groups.iter().map(|g| g.message(&prefix, &suffix))
+                .fold([zero(); 2], |[a, b], [c, d]| [a + c, b + d]);
+            pre.push(g.round(tr, rho[j], q0, &[qi], G_ROUND)?);
+            continue;
+        }
+        let round = BitRound::new(j, &prefix, &suffix);
         let tv = tail.map_or(Vec::new(), |t| {
             let (a, b) = round.eval(t[0], t[1]);
             vec![a, b]
@@ -372,4 +466,40 @@ pub fn verify_bitwise<V: VerifierTr>(tr: &mut V, c: &Circuit, seg: Segment, clai
     Ok(StageOut {
         claims: vec![Claim { poly: Poly::Virtual(bw.x_seg), point: pt.clone(), value: v[0] }, Claim { poly: Poly::Virtual(bw.y_seg), point: pt, value: v[1] }],
     })
+}
+
+#[cfg(test)]
+mod sparse_tests {
+    use super::*;
+
+    #[test]
+    fn grouped_bit_products_match_every_dense_round() {
+        let mut rng = TestRng(1428);
+        let n = 12;
+        let x: Vec<_> = (0..1 << n).map(|_| rng.next_u64()).collect();
+        let y: Vec<_> = (0..1 << n).map(|i| [0, 7, 1 << 63, 0x5c][i % 4]).collect();
+        let cycles = 1234..1 << n;
+        // Entries inside the tail are deliberately unrelated to the tail row.
+        let tail = [u64::MAX, 7];
+        let (p, rho, pt) = (rng.ks(n), rng.ks(6), rng.ks(6));
+        let weights = eq_table(&p);
+        for (x, y, tail) in [(&x, &y, tail), (&y, &x, [tail[1], tail[0]])] {
+            let groups = word_groups(x, y, &p, Some(tail), &cycles).unwrap();
+            for j in 0..6 {
+                let (lo, hi) = (eq_table(&pt[..j]), eq_table(&rho[j + 1..]));
+                let round = BitRound::new(j, &lo, &hi);
+                let expected = weights.iter().enumerate().fold([zero(); 2], |[a, b], (i, &w)| {
+                    let [x, y] = if cycles.contains(&i) { tail } else { [x[i], y[i]] };
+                    let (c, d) = round.eval(x, y);
+                    [a + w * c, b + w * d]
+                });
+                let actual = groups.iter().map(|g| g.message(&lo, &hi)).fold([zero(); 2], |[a, b], [c, d]| [a + c, b + d]);
+                assert_eq!(actual, expected);
+            }
+        }
+        // A value absent from the sample invalidates the shortcut.
+        let mut y = y;
+        y[17] = 983;
+        assert!(word_groups(&x, &y, &p, None, &(0..0)).is_none());
+    }
 }

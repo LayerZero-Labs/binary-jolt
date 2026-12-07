@@ -1,10 +1,11 @@
 //! Register read and write checks over 128 initially zero cells (J8.4).
 
+mod grouped;
 mod rows;
 mod trace;
 
 use super::ram::{address_rounds, AddressTerms};
-use super::sparse::{cycle_rounds_from, CycleMajor, Layout, MultiFold};
+use super::sparse::{cycle_rounds_from, CycleMajor, ExtraInput, Layout, MultiFold};
 use super::{
     prove_val_eval_tail, split_point, verify_val_eval, word_mle_multi, Phases, TwistOutput, ValEval, WordFold,
     ADDRESS_LOSS, CYCLE_LOSS, GAMMA_LOSS, WORD_VARS,
@@ -184,8 +185,7 @@ fn rounds_from_trace<P: ProverTr + ?Sized>(
     lay: &Layout,
     cycle: &[&[K]],
     scale: &[K],
-    extras: Extras,
-    first: Vec<(K, K)>,
+    extra_folds: &[(usize, WordFold)],
     claims: Vec<K>,
     virt: usize,
 ) -> (Vec<K>, CycleMajor) {
@@ -193,8 +193,20 @@ fn rounds_from_trace<P: ProverTr + ?Sized>(
         ($($n:literal),*) => {
             match comb.len() {
                 $($n => {
-                    let rows = Rows::<$n, $n> { trace, comb: comb.try_into().unwrap(), mf };
-                    cycle_rounds_from(tr, &rows, virt, lay.stride(), lay, cycle, scale, extras, Some(first), Some(claims), grind_bits(CYCLE_LOSS))
+                    let comb = comb.try_into().unwrap();
+                    let grouped = grouped::Grouped::<$n>::new::<$n>(trace, virt, &comb, mf, &lay.terms, cycle);
+                    let rows = Rows::<$n, $n> { trace, comb, mf, grouped };
+                    let bind = |r: &[K]| rows.grouped.as_ref().unwrap().bind_extras(r, trace.inc, extra_folds);
+                    let extras = if rows.grouped.is_some() {
+                        ExtraInput::AfterVirtual(&bind)
+                    } else {
+                        let (dense, first): (Extras, Vec<_>) = extra_folds.iter().map(|(j, fold)| {
+                            let (x, sums) = extra_with_sums(fold, trace.inc, cycle[*j], trace.tail);
+                            ((*j, x), sums)
+                        }).unzip();
+                        ExtraInput::Dense { rows: dense, first: Some(first) }
+                    };
+                    cycle_rounds_from(tr, &rows, virt, lay.stride(), lay, cycle, scale, extras, Some(claims), grind_bits(CYCLE_LOSS))
                 })*
                 _ => unreachable!("Plan admits two shapes"),
             }
@@ -324,9 +336,9 @@ fn prove_file<P: ProverTr + ?Sized>(tr: &mut P, bits: Bits, columns: RegisterCol
     let trace = Trace::of(columns).ok_or(Error::Witness("register address outside the 128 cells"))?;
     ph.mark("trace");
     let mf = MultiFold::new(&lay.folds);
-    // Dense increment terms: per cycle point with writes, sum_{Wv claims there} gamma_i Inc_{o_i}(t)
-    // (sum_k WA(k, t) = 1), with their first-round sums.
-    let (extras, first): (Extras, Vec<(K, K)>) = (0..plan.cycle.len())
+    // Per cycle point with writes, fold the word at sum_i gamma_i eq(o_i, .).
+    // The grouped rounds bind the write term before materializing these values.
+    let extra_folds: Vec<_> = (0..plan.cycle.len())
         .filter_map(|j| {
             let mut wsum = vec![zero(); 64];
             let mut any = false;
@@ -338,20 +350,17 @@ fn prove_file<P: ProverTr + ?Sized>(tr: &mut P, bits: Bits, columns: RegisterCol
                     }
                 }
             }
-            any.then(|| {
-                let (x, sums) = extra_with_sums(&WordFold::new(&wsum), &trace.inc, plan.cycle[j], trace.tail);
-                ((j, x), sums)
-            })
+            any.then(|| (j, WordFold::new(&wsum)))
         })
-        .unzip();
-    ph.mark("level 0");
+        .collect();
+    ph.mark("increment fold tables");
     let scale = vec![one(); nt];
     // Per cycle point, the batched claim of its part (the honest inputs' sums).
     let mut claims = vec![zero(); plan.cycle.len()];
     for (&(_, j, _, _), (&gi, &v)) in plan.claims.iter().zip(g.iter().zip(&plan.values)) {
         claims[j] += gi * v;
     }
-    let (r_t, m) = rounds_from_trace(tr, &trace, &comb, &mf, &lay, &plan.cycle, &scale, extras, first, claims, virtual_rounds(n));
+    let (r_t, m) = rounds_from_trace(tr, &trace, &comb, &mf, &lay, &plan.cycle, &scale, &extra_folds, claims, virtual_rounds(n));
     ph.mark("cycle rounds");
 
     // Address rounds over the 128 cells.
@@ -401,7 +410,6 @@ fn prove_file<P: ProverTr + ?Sized>(tr: &mut P, bits: Bits, columns: RegisterCol
 
     // Val evaluation over every value point.
     let ve = prove_val_eval_tail(tr, &r_k, &r_t, |u| trace.wa(u), |u| trace.inc[u], &plan.value, trace.tail);
-    crate::runtime::pool::give(trace.inc);
     ph.mark("val evaluation");
     Ok(output(&bits, &plan, r_t, r_k, opened, ve))
 }

@@ -23,7 +23,7 @@ use crate::pcs::Pcs;
 use crate::zkvm::rom::MOp;
 use crate::zkvm::statement::JoltStatement;
 use crate::zkvm::prover::RAM_START;
-use crate::zkvm::witness::{ChunkFill, Planes};
+use crate::zkvm::witness::{ChunkFill, PlaneBatch, Planes};
 
 fn s<E: std::fmt::Debug>(what: &'static str) -> impl Fn(E) -> String {
     move |e| format!("{what}: {e:?}")
@@ -385,9 +385,8 @@ impl RunWitness {
     }
 }
 
-/// Cycles per batch of a witness item ([`replayed_witness`]): 16 chunks, whose cycles (128 KiB) and planes stay in the
-/// core's caches between the replay that writes them and the fill that reads them.
-const BATCH: usize = 1 << 10;
+/// Cycles per replay batch. Up to 64 chunks share the first-row mask and local column index.
+const BATCH: usize = 1 << 12;
 
 /// The memory the witness items running at once may take beyond their outputs (2 GiB): their copies of the RAM's
 /// page table, of the tape and of the pages they write ([`Replay::item_bytes`]). Items that would take more run in
@@ -433,7 +432,6 @@ struct Columns {
     inc_reg: Vec<u64>,
     ports: Vec<u32>,
     addr: Vec<u32>,
-    inc: Vec<u64>,
 }
 
 /// A run of cycles' entries of [`Columns`].
@@ -445,7 +443,6 @@ struct ColumnsMut<'c> {
     inc_reg: &'c mut [u64],
     ports: &'c mut [u32],
     addr: &'c mut [u32],
-    inc: &'c mut [u64],
 }
 
 impl Columns {
@@ -459,7 +456,6 @@ impl Columns {
             inc_reg: vec![0; t],
             ports: vec![0; t],
             addr: vec![0; t],
-            inc: vec![0; t],
         }
     }
 
@@ -471,7 +467,6 @@ impl Columns {
         let mut inc_reg = self.inc_reg.chunks_mut(len);
         let mut ports = self.ports.chunks_mut(len);
         let mut addr = self.addr.chunks_mut(len);
-        let mut inc = self.inc.chunks_mut(len);
         self.fetch
             .chunks_mut(len)
             .map(|fetch| ColumnsMut {
@@ -482,7 +477,6 @@ impl Columns {
                 inc_reg: inc_reg.next().expect("equal columns"),
                 ports: ports.next().expect("equal columns"),
                 addr: addr.next().expect("equal columns"),
-                inc: inc.next().expect("equal columns"),
             })
             .collect()
     }
@@ -493,13 +487,21 @@ impl ColumnsMut<'_> {
     #[inline]
     fn put(&mut self, i: usize, c: &CycleJ) {
         self.fetch[i] = u32::try_from(c.pc_f).expect("pc_F below 2^30");
-        self.ramrv[i] = c.ramrv;
-        self.ramaddr[i] = u32::try_from(c.ramaddr).expect("a window index below 2^32");
-        self.inc_ram[i] = c.inc_ram;
+        // The columns start zeroed. On compute-only pages, leave both RAM
+        // addresses and the read value backed by the operating system's zero pages.
+        if c.ramrv != 0 {
+            self.ramrv[i] = c.ramrv;
+        }
+        if c.ramaddr != 0 {
+            let k = u32::try_from(c.ramaddr).expect("a window index below 2^32");
+            self.ramaddr[i] = k;
+            if c.memory_access { self.addr[i] = k; }
+        }
+        if c.inc_ram != 0 {
+            self.inc_ram[i] = c.inc_ram;
+        }
         self.inc_reg[i] = c.inc_reg;
         self.ports[i] = c.ra1 as u32 | (c.ra2 as u32) << 8 | (c.wa as u32) << 16;
-        self.addr[i] = if c.memory_access { c.ramaddr as u32 } else { 0 };
-        self.inc[i] = c.inc_ram;
     }
 }
 
@@ -602,7 +604,7 @@ fn replayed_witness<T: FetchTable + ?Sized + Sync, R: super::exec::Regions>(
     });
 
     let items_scope = crate::runtime::measure::scope("parts.w.items", None);
-    let mut planes = vec![0u64; z_cols * words];
+    let mut plane_items: Vec<Vec<PlaneBatch>> = (0..items).map(|_| Vec::with_capacity(item / batch)).collect();
     let mut columns = Columns::zeroed(t_len);
     // τ (with room for its padding) and the M cycles, written once each by the items.
     let mut tau: Vec<u32> = Vec::with_capacity(if facts.l == mtable::NO_TABLE {
@@ -630,8 +632,8 @@ fn replayed_witness<T: FetchTable + ?Sized + Sync, R: super::exec::Regions>(
             }
         })
         .collect();
-    let mut work = planes
-        .chunks_mut(item / 64 * z_cols)
+    let mut work = plane_items
+        .iter_mut()
         .zip(columns.runs(item))
         .zip(m_slots)
         .enumerate()
@@ -649,6 +651,7 @@ fn replayed_witness<T: FetchTable + ?Sized + Sync, R: super::exec::Regions>(
                     let first = i * item;
                     let (mut m, mut last) = (0usize, CycleJ::default());
                     let mut buf: Vec<CycleJ> = Vec::with_capacity(batch);
+                    let mut scratch = vec![0u64; z_cols * (batch / 64)];
                     // The batch of cycles from `b0` into the planes, the columns and the M cycles.
                     let mut flush = |b0: usize, buf: &mut Vec<CycleJ>| -> Result<(), String> {
                         let chunks = buf.len() / 64;
@@ -670,15 +673,20 @@ fn replayed_witness<T: FetchTable + ?Sized + Sync, R: super::exec::Regions>(
                         if b0 + buf.len() == t_len {
                             mcov[chunks - 1] ^= parity << 63;
                         }
-                        let src = inputs.over(buf, &mcov[..chunks]);
-                        for k in 0..chunks {
-                            let w = b0 / 64 + k;
-                            let z =
-                                &mut planes[(w - first / 64) * z_cols..(w - first / 64 + 1) * z_cols];
-                            match &stall_chunk {
-                                Some(copy) if 64 * w > halt && w + 1 < words => z.copy_from_slice(copy),
-                                _ => fill.fill(cpu, &src, k, z),
+                        if let Some(row) = stall_chunk.as_ref().filter(|_| b0 > halt && b0 + buf.len() < t_len) {
+                            planes.push(PlaneBatch::constant(row));
+                        } else {
+                            let src = inputs.over(buf, &mcov[..chunks]);
+                            let rows = &mut scratch[..z_cols * chunks];
+                            rows.fill(0);
+                            for (k, z) in rows.chunks_exact_mut(z_cols).enumerate() {
+                                let w = b0 / 64 + k;
+                                match &stall_chunk {
+                                    Some(copy) if 64 * w > halt && w + 1 < words => z.copy_from_slice(copy),
+                                    _ => fill.fill(cpu, &src, k, z),
+                                }
                             }
+                            planes.push(PlaneBatch::from_rows(rows, z_cols, words >= 64));
                         }
                         last = *buf.last().expect("a batch of cycles");
                         buf.clear();
@@ -730,25 +738,19 @@ fn replayed_witness<T: FetchTable + ?Sized + Sync, R: super::exec::Regions>(
         m_cycles.set_len(count);
     }
     let last = *lasts.last().ok_or("an empty run")?;
-    let Columns {
-        fetch,
-        ramrv,
-        ramaddr,
-        inc_ram,
-        inc_reg,
-        ports,
-        addr,
-        inc,
-    } = columns;
-    let ram_w = RamWitness {
-        addr,
-        inc,
-        m0: entry.nonzero(),
-    };
-    let cpu = CpuWitness::new(
-        Planes::dense(z_cols, words, planes),
-        TraceJ::from_columns(n, fetch, ramrv, ramaddr, inc_ram, inc_reg, ports),
-    );
+    let Columns { fetch, ramrv, ramaddr, inc_ram, inc_reg, ports, addr } = columns;
+    let planes = Planes::from_batches(plane_items.into_iter().flatten().collect(), batch / 64);
+    // The CPU and RAM APIs expose independently mutable increments. Make
+    // the RAM copy after dropping the replay batches, and leave zero pages
+    // untouched in traces with few writes.
+    let mut inc = vec![0; t_len];
+    inc.par_chunks_mut(512).zip(inc_ram.par_chunks(512)).with_min_len(16).for_each(|(dst, src)| {
+        if src.iter().any(|&w| w != 0) {
+            dst.copy_from_slice(src);
+        }
+    });
+    let ram_w = RamWitness { addr, inc, m0: entry.nonzero() };
+    let cpu = CpuWitness::new(planes, TraceJ::from_columns(n, fetch, ramrv, ramaddr, inc_ram, inc_reg, ports));
     items_scope.end(None);
     Ok(Replayed {
         cpu,
@@ -968,6 +970,12 @@ mod tests {
 
     use crate::zkvm::prover::{frontend, templates::STANDARD_PROVIDERS, types::PublicJ};
 
+    fn same_planes(a: &Planes, b: &Planes) -> bool {
+        let (mut left, mut right) = (a.buf(), b.buf());
+        a.z_cols == b.z_cols && a.words == b.words
+            && (0..a.words).all(|w| a.chunk_into(w, &mut left) == b.chunk_into(w, &mut right))
+    }
+
     /// The parts built in parallel from the run's checkpoints are the stored run's, word for word: CPU planes, trace
     /// columns, M planes and τ, the RAM witness and G (guests with M rows, inline advice and advice-tape writes; in
     /// committed mode, which holds programs of any size).
@@ -991,15 +999,8 @@ mod tests {
             assert!(run.is_some(), "{name}: the stored run");
             let (parts, facts, _) = pre().parts(&fixture).unwrap();
             assert_eq!(facts, stored_facts, "{name}: the facts");
-            let same = |a: &Planes, b: &Planes| {
-                a.z_cols == b.z_cols
-                    && a.words == b.words
-                    && a.is_dense()
-                    && b.is_dense()
-                    && a.dense_words() == b.dense_words()
-            };
             assert!(
-                same(&parts.cpu.planes(), &stored.cpu.planes()),
+                same_planes(&parts.cpu.planes(), &stored.cpu.planes()),
                 "{name}: the CPU planes"
             );
             assert!(
@@ -1007,13 +1008,13 @@ mod tests {
                 "{name}: the trace columns"
             );
             assert!(
-                same(&parts.mplanes, &stored.mplanes),
+                same_planes(&parts.mplanes, &stored.mplanes),
                 "{name}: the M planes"
             );
             assert_eq!(parts.tau, stored.tau, "{name}: τ");
             let pair = match (&parts.pair, &stored.pair) {
                 (None, None) => true,
-                (Some((ta, pa)), Some((tb, pb))) => ta == tb && same(pa, pb),
+                (Some((ta, pa)), Some((tb, pb))) => ta == tb && same_planes(pa, pb),
                 _ => false,
             };
             assert!(pair, "{name}: the pair table");
@@ -1124,15 +1125,8 @@ mod tests {
                 .unwrap()
                 .finish(&circuits, facts.l, facts.lp, facts.l_g)
                 .unwrap();
-            let same = |a: &Planes, b: &Planes| {
-                a.z_cols == b.z_cols
-                    && a.words == b.words
-                    && a.is_dense()
-                    && b.is_dense()
-                    && a.dense_words() == b.dense_words()
-            };
             assert!(
-                same(&waved.cpu.planes(), &stored.cpu.planes()),
+                same_planes(&waved.cpu.planes(), &stored.cpu.planes()),
                 "{name}: the CPU planes"
             );
             assert!(
@@ -1140,13 +1134,13 @@ mod tests {
                 "{name}: the trace columns"
             );
             assert!(
-                same(&waved.mplanes, &stored.mplanes),
+                same_planes(&waved.mplanes, &stored.mplanes),
                 "{name}: the M planes"
             );
             assert_eq!(waved.tau, stored.tau, "{name}: τ");
             let pair = match (&waved.pair, &stored.pair) {
                 (None, None) => true,
-                (Some((ta, pa)), Some((tb, pb))) => ta == tb && same(pa, pb),
+                (Some((ta, pa)), Some((tb, pb))) => ta == tb && same_planes(pa, pb),
                 _ => false,
             };
             assert!(pair, "{name}: the pair table");

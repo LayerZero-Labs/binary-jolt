@@ -10,7 +10,7 @@
 //! of the sponge.
 //!
 //! **The search.** [`least`] scans blocks of nonces in increasing order across rayon's threads, eight candidates
-//! per permutation with AVX-512F (detected at run time), two with NEON, one otherwise. A worker claims the next
+//! per permutation with AVX-512F (detected at run time), two with ARM SHA3 or NEON, one otherwise. A worker claims the next
 //! block from a shared counter, scans it until its first hit and lowers a shared minimum; workers skip blocks that
 //! start above the minimum, and every block below it is scanned, so the result is the least accepting nonce,
 //! independent of timing (tested against the sequential scan, including hits at nonce 0, at block boundaries and at
@@ -107,21 +107,47 @@ macro_rules! at_word {
 pub enum Kernel {
     /// Eight candidates per permutation (x86-64 with AVX-512F).
     Avx512,
+    /// Two candidates per permutation (AArch64 with SHA3 instructions).
+    ArmSha3,
     /// Two candidates per permutation (AArch64 NEON).
     Neon,
     /// One candidate per permutation.
     Portable,
 }
 
+#[cfg(target_arch = "aarch64")]
+fn arm_sha3_available() -> bool {
+    if std::arch::is_aarch64_feature_detected!("sha3") {
+        return true;
+    }
+    // Some baseline-target Apple builds report no optional ARM features through std_detect.
+    // Rust's sha3 target feature enables both SHA3 and SHA512 instructions.
+    #[cfg(target_vendor = "apple")]
+    {
+        static AVAILABLE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        return *AVAILABLE.get_or_init(|| {
+            [c"hw.optional.arm.FEAT_SHA3", c"hw.optional.arm.FEAT_SHA512"].into_iter().all(|name| {
+                let mut value = 0u32;
+                let mut len = std::mem::size_of_val(&value);
+                // SAFETY: the sysctl receives a NUL-terminated key and a writable buffer of the given size.
+                let status = unsafe { libc::sysctlbyname(name.as_ptr(), (&raw mut value).cast(), &mut len, std::ptr::null_mut(), 0) };
+                status == 0 && len == std::mem::size_of_val(&value) && value == 1
+            })
+        });
+    }
+    #[cfg(not(target_vendor = "apple"))]
+    false
+}
+
 impl Kernel {
-    /// The fastest kernel of this host (AVX-512F detected at run time).
+    /// The fastest kernel of this host (AVX-512F and ARM SHA3 detected at run time).
     pub fn detect() -> Kernel {
         #[cfg(target_arch = "x86_64")]
         if std::is_x86_feature_detected!("avx512f") {
             return Kernel::Avx512;
         }
         #[cfg(target_arch = "aarch64")]
-        return Kernel::Neon;
+        return if arm_sha3_available() { Kernel::ArmSha3 } else { Kernel::Neon };
         #[allow(unreachable_code)]
         Kernel::Portable
     }
@@ -136,8 +162,14 @@ impl Kernel {
                 at_word!(m.word, |W| unsafe { scan_avx512::<W>(m, start, end) })
             }
             #[cfg(target_arch = "aarch64")]
-            Kernel::Neon => at_word!(m.word, |W| scan_lanes::<std::arch::aarch64::uint64x2_t, W>(m, start, end)),
-            _ => at_word!(m.word, |W| scan_lanes::<u64, W>(m, start, end)),
+            Kernel::ArmSha3 => {
+                assert!(arm_sha3_available());
+                // SAFETY: SHA3 was detected above.
+                unsafe { scan_arm_sha3(m, start, end) }
+            }
+            #[cfg(target_arch = "aarch64")]
+            Kernel::Neon => at_word!(m.word, |W| scan_lanes::<std::arch::aarch64::uint64x2_t>(m, start, end, W, keccak::permute)),
+            _ => at_word!(m.word, |W| scan_lanes::<u64>(m, start, end, W, keccak::permute)),
         }
     }
 }
@@ -197,16 +229,18 @@ impl Candidates for std::arch::aarch64::uint64x2_t {
     }
 }
 
-/// [`Kernel::scan`] with absorb word `W`, [`Candidates::N`] candidates per permutation.
+/// [`Kernel::scan`] with the selected absorb word, [`Candidates::N`] candidates per permutation.
 #[inline(always)]
-fn scan_lanes<L: Candidates, const W: usize>(m: &KeccakPow, start: u64, end: u64) -> Option<u64> {
-    debug_assert_eq!(m.word, W);
+fn scan_lanes<L: Candidates>(
+    m: &KeccakPow, start: u64, end: u64, word: usize, permute: impl Fn(&mut [L; 25]),
+) -> Option<u64> {
+    debug_assert_eq!(m.word, word);
     let base: [L; 25] = std::array::from_fn(|i| L::splat(m.base[i]));
     let mut n0 = start;
     loop {
         let mut s = base;
-        s[W] = L::nonces(n0);
-        keccak::permute(&mut s);
+        s[word] = L::nonces(n0);
+        permute(&mut s);
         // The lanes whose check word has the masked bits clear, limited to n0 ..= end.
         let left = end - n0;
         let mut hits = s[0].clear(m.mask);
@@ -227,7 +261,15 @@ fn scan_lanes<L: Candidates, const W: usize>(m: &KeccakPow, start: u64, end: u64
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx512f")]
 unsafe fn scan_avx512<const W: usize>(m: &KeccakPow, start: u64, end: u64) -> Option<u64> {
-    scan_lanes::<std::arch::x86_64::__m512i, W>(m, start, end)
+    scan_lanes::<std::arch::x86_64::__m512i>(m, start, end, W, keccak::permute)
+}
+
+#[cfg(target_arch = "aarch64")]
+#[target_feature(enable = "sha3")]
+unsafe fn scan_arm_sha3(m: &KeccakPow, start: u64, end: u64) -> Option<u64> {
+    // A shared scan body keeps the ARM register allocation independent of the absorb position.
+    // SAFETY: this function requires SHA3.
+    scan_lanes::<std::arch::aarch64::uint64x2_t>(m, start, end, m.word, |s| unsafe { keccak::permute_sha3(s) })
 }
 
 /// The least nonce in 0 ..= last that `scan` accepts, scanning blocks of `block` nonces on `threads` workers (one:
@@ -266,7 +308,15 @@ pub fn least(m: &KeccakPow, bits: u32) -> Option<u64> {
 
 fn kernel() -> Kernel {
     static K: std::sync::OnceLock<Kernel> = std::sync::OnceLock::new();
-    *K.get_or_init(Kernel::detect)
+    *K.get_or_init(|| {
+        let kernel = Kernel::detect();
+        // Keep the previous NEON kernel available for same-binary performance comparisons.
+        if kernel == Kernel::ArmSha3 && std::env::var_os("MAGNETAR_POW_NO_SHA3").is_some() {
+            Kernel::Neon
+        } else {
+            kernel
+        }
+    })
 }
 
 /// Reading spongefish's Keccak sponge state.
@@ -459,4 +509,22 @@ pub fn transcript(statement: &[u8], pre: usize) -> jt::P<jt::ProverState> {
         t.send(&[crate::protocol::K::from_raw(0x9e37_79b9 * (i as u128 + 1))]);
     }
     t
+}
+
+#[cfg(all(test, target_arch = "aarch64"))]
+#[test]
+fn arm_sha3_returns_the_least_nonce_across_absorb_positions_and_tails() {
+    if !arm_sha3_available() {
+        return;
+    }
+    let state = std::array::from_fn(|i| ((i * 89 + 19) ^ (i / 7 * 13)) as u8);
+    for pos in (0..=RATE).step_by(8) {
+        for bits in [2, 9] {
+            let model = KeccakPow::new(&state, pos, bits).unwrap();
+            for (start, end) in [(0, 0), (0, 1), (3, 1024), (4095, 4130), (u64::MAX - 9, u64::MAX)] {
+                let want = (start..=end).find(|&n| model.check_word(n) & model.mask == 0);
+                assert_eq!(Kernel::ArmSha3.scan(&model, start, end), want);
+            }
+        }
+    }
 }

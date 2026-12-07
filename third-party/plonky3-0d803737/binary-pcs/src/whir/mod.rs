@@ -1,3 +1,4 @@
+// Modified by LayerZero Labs in 2026 (from Plonky3); see third-party/plonky3-0d803737/MODIFICATIONS.md.
 //! WHIR over the additive binary domain, and the adapters that feed it narrow traces.
 
 mod boolean;
@@ -17,6 +18,7 @@ pub use boolean::{
 };
 pub use budget::BinaryWhirBudget;
 pub use commitment::{BitCommitment, CommitmentParams};
+pub use p3_binary_dft::IndexedCodeword;
 pub use domain::{BinaryWhirAlphabet, BinaryWhirDomain, BooleanWhirDomain, recommended_cap_height};
 pub use error::{BooleanWhirError, BudgetError, CommitmentError, ProfileError};
 pub use p3_sumcheck::ring_switch::bits::{BitTensor, SuffixTensors};

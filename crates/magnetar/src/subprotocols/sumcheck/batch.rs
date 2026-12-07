@@ -699,7 +699,7 @@ impl ProductBatch {
     }
 
     /// Per instance (q(0), q_inf) of the current round.
-    fn messages(&mut self) -> Vec<(K, K)> {
+    pub(crate) fn messages(&mut self) -> Vec<(K, K)> {
         if let Some(m) = self.msg.take() {
             return m;
         }
@@ -803,13 +803,18 @@ impl ProductBatch {
         pair_msgs(&q)
     }
 
+    /// The challenge of a shared round whose transcript owner holds the claims.
+    pub(crate) fn bind_challenge(&mut self, r: K) {
+        self.round += 1;
+        self.pending = Some(r);
+    }
+
     /// Prove the current round on the transcript and bind its variable (the fold happens in the next pass).
     fn round<P: ProverTr + ?Sized>(&mut self, tr: &mut P, grind: u32) -> crate::protocol::Result<K> {
         let msgs = self.messages();
         let q: Vec<K> = if self.degree == 3 { msgs.iter().flat_map(|&(q0, qi)| [q0, qi]).collect() } else { msgs.iter().map(|m| m.0).collect() };
         let r = gruen_round(tr, &mut self.insts, self.round, &q, grind)?;
-        self.round += 1;
-        self.pending = Some(r);
+        self.bind_challenge(r);
         Ok(r)
     }
 

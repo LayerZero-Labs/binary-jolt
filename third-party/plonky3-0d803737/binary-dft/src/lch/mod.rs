@@ -1,6 +1,8 @@
+// Modified by LayerZero Labs in 2026 (from Plonky3); see third-party/plonky3-0d803737/MODIFICATIONS.md.
 //! The Lin-Chung-Han additive NTT.
 
 mod schedule;
+pub(crate) mod sparse;
 mod twiddles;
 
 use alloc::vec::Vec;

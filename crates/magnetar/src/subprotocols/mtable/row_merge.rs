@@ -4,7 +4,7 @@ use super::router::{cycle_sumcheck::product_rounds, parse_claim, source_blocks};
 use crate::zkvm::circuit::Circuit;
 use crate::field::eq::{eq_eval, eq_table};
 use crate::protocol::*;
-use crate::zkvm::witness::Planes;
+use crate::zkvm::witness::{transpose64, Planes};
 use rayon::prelude::*;
 
 /// Grinding of the single table's row-merge rounds (degree 2, loss 2).
@@ -22,6 +22,38 @@ pub fn should_merge(n: usize, l: usize, lp: usize) -> bool {
 /// The single table's Router blocks.
 pub const ROUTED_SINGLE: [Segment; 5] = [Segment::MX, Segment::MY, Segment::MW, Segment::MCc, Segment::MK];
 
+/// A source word at a routed cycle. Replay can map identical columns to one stored slot.
+enum SourceWord {
+    Contiguous(std::ops::Range<usize>),
+    Indexed { fixed: Box<[u64; 64]>, varying: Vec<(usize, usize)> },
+}
+
+impl SourceWord {
+    fn new(planes: &Planes, base: usize, width: usize) -> Self {
+        let mut fixed = [0; 64];
+        let mut varying = Vec::with_capacity(width);
+        for (bit, mask) in fixed[..width].iter_mut().enumerate() {
+            if let Some(value) = planes.repeated_mask(base + bit) {
+                *mask = value;
+            } else {
+                varying.push((bit, planes.slot(base + bit).expect("stored M Router source")));
+            }
+        }
+        if varying.len() == width && varying.windows(2).all(|w| w[1].1 == w[0].1 + 1) {
+            return Self::Contiguous(varying[0].1..varying[0].1 + width);
+        }
+        transpose64(&mut fixed);
+        Self::Indexed { fixed: Box::new(fixed), varying }
+    }
+
+    fn at(&self, chunk: &[u64], t: usize) -> u64 {
+        match self {
+            Self::Contiguous(run) => chunk[run.clone()].iter().enumerate().fold(0, |v, (bit, mask)| v | (((mask >> t) & 1) << bit)),
+            Self::Indexed { fixed, varying } => varying.iter().fold(fixed[t], |v, &(bit, slot)| v | (((chunk[slot] >> t) & 1) << bit)),
+        }
+    }
+}
+
 /// Design C (bitz.md M16.3): the single table's Router claims, at the row points of M-Spartan, DL-M1 and DL-M2, become
 /// claims at ONE row point r*, so the M Router has one row point per table. One γ ∈ K^k batches the k claims
 /// B̃_i(ρ_i, r_i) = v_i; ℓ rounds of degree 2 prove Σ_j Σ_i γ_i eq(r_i, j)·g_i(j) = Σ_i γ_i v_i over the table's rows,
@@ -29,8 +61,8 @@ pub const ROUTED_SINGLE: [Segment; 5] = [Segment::MX, Segment::MY, Segment::MW, 
 /// checks Σ_i γ_i eq(r_i, r*)·v*_i against the last round. Returns the claims B̃_i(ρ_i, r*) = v*_i, in order.
 pub fn merge_rows_prove<P: ProverTr>(tr: &mut P, c: &Circuit, planes: &Planes, tau: &[u32], l: usize, claims: &[Claim]) -> Result<Vec<Claim>> {
     let _s = crate::runtime::measure::span("m.merge");
-    // The source blocks are stored columns (compact CPU planes keep virtual.rom3): read in place.
-    let blocks: Vec<(usize, usize)> = source_blocks(c).into_iter().map(|(b, w)| (planes.stored_range(b, w), w)).collect();
+    let blocks = source_blocks(c);
+    let sources: Vec<_> = blocks.iter().map(|&(base, width)| SourceWord::new(planes, base, width)).collect();
     let parsed = merge_inputs(c, l, claims)?;
     if tau.len() != 1 << l || planes.words * 64 <= tau.iter().copied().max().unwrap_or(0) as usize {
         return Err(Error::Witness("single table size"));
@@ -42,11 +74,8 @@ pub fn merge_rows_prove<P: ProverTr>(tr: &mut P, c: &Circuit, planes: &Planes, t
         tau.par_iter()
             .with_min_len(1 << 10)
             .map(|&t| {
-                let (cw, sh) = (planes.stored_chunk(t as usize / 64), t % 64);
-                std::array::from_fn(|s| {
-                    let (b, w) = blocks[s];
-                    (0..w).fold(0u64, |v, f| v | (((cw[b + f] >> sh) & 1) << f))
-                })
+                let chunk = planes.stored_chunk(t as usize / 64);
+                std::array::from_fn(|s| sources[s].at(chunk, t as usize & 63))
             })
             .collect()
     };
@@ -169,4 +198,38 @@ fn merged_claims(claims: &[Claim], parsed: &[MergeInput], rstar: &[K], vals: &[K
         .zip(vals)
         .map(|((cl, (_, rho, _)), &v)| Claim { poly: cl.poly, point: rho.iter().chain(rstar).copied().collect(), value: v })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::zkvm::witness::PlaneBatch;
+
+    #[test]
+    fn source_words_match_dense_and_aliased_replay() {
+        let width = 64;
+        let masks: Vec<_> = (0..64 * width).map(|i| {
+            let (z, w) = (i % width, i / width);
+            match z % 3 {
+                0 => (0x81u64 << (z % 7)).rotate_left(w as u32),
+                1 => 0xf0f0_f0f0_f0f0_f0f0,
+                _ => 0,
+            }
+        }).collect();
+        let batch = PlaneBatch::from_rows(&masks, width, true);
+        let replay = Planes::from_batches(vec![batch], 64);
+        assert_eq!(replay.slot(1), replay.slot(4));
+        let dense = Planes::dense(width, 64, masks.clone());
+        for planes in [dense, replay] {
+            for (base, bits) in [(0, 64), (3, 16)] {
+                let source = SourceWord::new(&planes, base, bits);
+                for w in [0, 17, 63] {
+                    for t in 0..64 {
+                        let expected = (0..bits).fold(0, |v, bit| v | (((masks[w * width + base + bit] >> t) & 1) << bit));
+                        assert_eq!(source.at(planes.stored_chunk(w), t), expected);
+                    }
+                }
+            }
+        }
+    }
 }

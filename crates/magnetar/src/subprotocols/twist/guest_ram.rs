@@ -4,7 +4,7 @@ use super::ram::{address_rounds, replay, zero_cells_ra, AddressTerms, LiveCycles
 use super::sparse::{cycle_rounds_with_products, Layout, MultiFold, RamProducts};
 use super::{halted_tail, val_rounds, word_mle_multi, Phases, WordFold, WORD_VARS};
 use crate::field::eq::eq_eval;
-use crate::protocol::{grind_bits, zero, Claim, Error, ProverTr, Result, K};
+use crate::protocol::{grind_bits, prove_round, zero, Claim, Error, ProverTr, Result, K};
 use crate::zkvm::prover::ram::twist1::{parse, Step1, Trace1, Twist1, Twist1Prove, ADDRESS_LOSS, CYCLE_LOSS};
 use crate::zkvm::prover::types::Claims;
 use rayon::prelude::*;
@@ -53,27 +53,35 @@ pub(crate) fn prove<P: ProverTr + ?Sized>(tw: &Twist1, tr: &mut P, trace: &Trace
     let end = (tail + 1).min(t);
     let (prev, live_bits) = replay(&m0, &addr[..end], &inc[..end]);
     let tail_word = if tail < t { prev[tail] } else { 0 };
+    let empty = live_bits.iter().all(|&bits| bits == 0);
     let live = LiveCycles::new(live_bits, end);
     ph.mark("replay");
-    let mf = MultiFold::new(&lay.folds);
-    let src = Trace::new(addr, &prev, inc, &mf, &live, tail, tail_word);
-    let fold = WordFold::at(r_o);
-    let weights = crate::zkvm::prover::ram::eq_run(r_f, tw.output.k_out - (tw.output.c << v), tw.output.expected.len());
-    let row = |k: u32, word: u64| {
-        let k = u64::from(k);
-        let weight = k.checked_sub(tw.output.k_out).and_then(|i| weights.get(i as usize)).copied().unwrap_or_else(zero);
-        [fold.fold(word), K::from_raw(tw.masks.protected.contains(k) as u128), weight]
+    let (r_t, ks, metas, inc_r) = if empty {
+        // Every selected address holds zero throughout the trace and every increment is zero.
+        // All cycle products then vanish, including those for protection and output.
+        // Keep each round's ordinary message, grind and challenge.
+        let r_t = (0..n).map(|_| prove_round(tr, &[zero(); 4], grind_bits(CYCLE_LOSS))).collect();
+        (r_t, Vec::new(), Vec::new(), zero())
+    } else {
+        let mf = MultiFold::new(&lay.folds);
+        let src = Trace::new(addr, &prev, inc, &mf, &live, tail, tail_word);
+        let fold = WordFold::at(r_o);
+        let weights = crate::zkvm::prover::ram::eq_run(r_f, tw.output.k_out - (tw.output.c << v), tw.output.expected.len());
+        let row = |k: u32, word: u64| {
+            let k = u64::from(k);
+            let weight = k.checked_sub(tw.output.k_out).and_then(|i| weights.get(i as usize)).copied().unwrap_or_else(zero);
+            [fold.fold(word), K::from_raw(tw.masks.protected.contains(k) as u128), weight]
+        };
+        let rows = (0..end).into_par_iter().map(|t| row(addr[t], inc[t])).collect();
+        let mut prods = RamProducts::new(rows, row(addr[last], 0), g[2], g[3]);
+        let (r_t, mat) = cycle_rounds_with_products(tr, &src, 1, lay.stride(), &lay, &[rho1_t, rho2_t, &rho_z], &g[..2], &mut prods, grind_bits(CYCLE_LOSS));
+        let (ks, metas) = mat.into_row();
+        (r_t, ks, metas, prods.inc())
     };
-    let rows = (0..end).into_par_iter().map(|t| row(addr[t], inc[t])).collect();
-    let mut prods = RamProducts::new(rows, row(addr[last], 0), g[2], g[3]);
-    let (r_t, mat) = cycle_rounds_with_products(tr, &src, 1, lay.stride(), &lay, &[rho1_t, rho2_t, &rho_z], &g[..2], &mut prods, grind_bits(CYCLE_LOSS));
     crate::runtime::pool::give(prev);
-    let inc_r = prods.inc();
-    drop(prods);
     ph.mark("cycle rounds");
 
     // Address rounds on the support of RA, Val_1, Val_2, with the masks at both siblings.
-    let (ks, metas) = mat.into_row();
     let mut cells: Vec<(u64, [K; 3])> = m0
         .iter()
         .filter(|&&(k, _)| metas.binary_search_by_key(&(k as u32), |m| m.col).is_err())

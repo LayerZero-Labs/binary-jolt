@@ -42,11 +42,7 @@ pub(super) fn small_tables<R: WordRouter>(
             let e = el * eh;
             while q != 0 {
                 let base = ((q.trailing_zeros() as usize) << vm | m) << vx;
-                let mut x = word;
-                while x != 0 {
-                    w[base | x.trailing_zeros() as usize] += e;
-                    x &= x - 1;
-                }
+                w.word(base, word, e);
                 q &= q - 1;
             }
         },
