@@ -168,8 +168,8 @@ impl Kernel {
                 unsafe { scan_arm_sha3(m, start, end) }
             }
             #[cfg(target_arch = "aarch64")]
-            Kernel::Neon => at_word!(m.word, |W| scan_lanes::<std::arch::aarch64::uint64x2_t>(m, start, end, W, keccak::permute)),
-            _ => at_word!(m.word, |W| scan_lanes::<u64>(m, start, end, W, keccak::permute)),
+            Kernel::Neon => at_word!(m.word, |W| scan_lanes::<std::arch::aarch64::uint64x2_t, W>(m, start, end)),
+            _ => at_word!(m.word, |W| scan_lanes::<u64, W>(m, start, end)),
         }
     }
 }
@@ -229,39 +229,44 @@ impl Candidates for std::arch::aarch64::uint64x2_t {
     }
 }
 
-/// [`Kernel::scan`] with the selected absorb word, [`Candidates::N`] candidates per permutation.
+// Expand the permutation call inside the target-feature kernel. Passing it through
+// `Fn::call` can move the Keccak rounds outside AVX-512 and spill the vector state.
+macro_rules! scan_with_permutation {
+    ($lane:ty, $m:ident, $start:ident, $end:ident, $word:expr, $permute:path) => {{
+        let base: [$lane; 25] = std::array::from_fn(|i| <$lane as keccak::Lane>::splat($m.base[i]));
+        let mut n0 = $start;
+        loop {
+            let mut s = base;
+            s[$word] = <$lane>::nonces(n0);
+            $permute(&mut s);
+            // Keep only hits in n0 ..= end, including a partial final batch.
+            let left = $end - n0;
+            let mut hits = s[0].clear($m.mask);
+            if left < <$lane>::N - 1 {
+                hits &= (1u32 << (left + 1)) - 1;
+            }
+            if hits != 0 {
+                break Some(n0 + hits.trailing_zeros() as u64);
+            }
+            if left < <$lane>::N {
+                break None;
+            }
+            n0 += <$lane>::N;
+        }
+    }};
+}
+
 #[inline(always)]
-fn scan_lanes<L: Candidates>(
-    m: &KeccakPow, start: u64, end: u64, word: usize, permute: impl Fn(&mut [L; 25]),
-) -> Option<u64> {
-    debug_assert_eq!(m.word, word);
-    let base: [L; 25] = std::array::from_fn(|i| L::splat(m.base[i]));
-    let mut n0 = start;
-    loop {
-        let mut s = base;
-        s[word] = L::nonces(n0);
-        permute(&mut s);
-        // The lanes whose check word has the masked bits clear, limited to n0 ..= end.
-        let left = end - n0;
-        let mut hits = s[0].clear(m.mask);
-        if left < L::N - 1 {
-            hits &= (1u32 << (left + 1)) - 1;
-        }
-        if hits != 0 {
-            return Some(n0 + hits.trailing_zeros() as u64);
-        }
-        if left < L::N {
-            return None;
-        }
-        n0 += L::N;
-    }
+fn scan_lanes<L: Candidates, const W: usize>(m: &KeccakPow, start: u64, end: u64) -> Option<u64> {
+    debug_assert_eq!(m.word, W);
+    scan_with_permutation!(L, m, start, end, W, keccak::permute)
 }
 
 /// [`scan_lanes`] on eight candidates per permutation.
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx512f")]
 unsafe fn scan_avx512<const W: usize>(m: &KeccakPow, start: u64, end: u64) -> Option<u64> {
-    scan_lanes::<std::arch::x86_64::__m512i>(m, start, end, W, keccak::permute)
+    scan_lanes::<std::arch::x86_64::__m512i, W>(m, start, end)
 }
 
 #[cfg(target_arch = "aarch64")]
@@ -269,7 +274,7 @@ unsafe fn scan_avx512<const W: usize>(m: &KeccakPow, start: u64, end: u64) -> Op
 unsafe fn scan_arm_sha3(m: &KeccakPow, start: u64, end: u64) -> Option<u64> {
     // A shared scan body keeps the ARM register allocation independent of the absorb position.
     // SAFETY: this function requires SHA3.
-    scan_lanes::<std::arch::aarch64::uint64x2_t>(m, start, end, m.word, |s| unsafe { keccak::permute_sha3(s) })
+    unsafe { scan_with_permutation!(std::arch::aarch64::uint64x2_t, m, start, end, m.word, keccak::permute_sha3) }
 }
 
 /// The least nonce in 0 ..= last that `scan` accepts, scanning blocks of `block` nonces on `threads` workers (one:
