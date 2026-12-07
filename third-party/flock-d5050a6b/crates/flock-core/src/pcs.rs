@@ -23,9 +23,9 @@
 use std::{env::var, sync::atomic::AtomicU8, time::Instant};
 
 pub use commit::{
-    Commitment, PcsParams, ProverData, commit, commit_encode, commit_encode_into, commit_into,
-    commit_lane_major, commit_leaf_pipeline_shape, commit_merkle, dense_lanes,
-    prefault_codeword_during,
+    Commitment, PcsParams, ProverData, commit, commit_encode, commit_encode_into,
+    commit_from_reader, commit_into, commit_lane_major, commit_leaf_pipeline_shape, commit_merkle,
+    dense_lanes, prefault_codeword_during,
 };
 pub use jagged::full_height_columns;
 use jagged::{
@@ -816,7 +816,7 @@ fn compute_combined_basis_and_target<Ch: Challenger>(
     }
 
     // NULLSTAR FORK (factored binding claims): past the special path, EqPoint packed-direct claims ride the
-    // GENERAL combine factored, as two √L tables (γ baked into the low half), each entry rebuilt on the fly as
+    // mixed combine factored, as two √L tables (γ baked into the low half), each entry rebuilt on the fly as
     // lo[u & mask] · hi[u >> n_lo]. Exact (field ops have no rounding), so `b_combined`, and every proof byte, equal
     // the Dense variant of the same point; the 2^(m−7)-word eq buffer per claim is never materialized.
     let pd_point: Vec<(Vec<F128>, Vec<F128>, usize)> = packed_direct
@@ -825,7 +825,7 @@ fn compute_combined_basis_and_target<Ch: Challenger>(
         .filter_map(|(pd, g)| match &pd.eq_ind {
             DirectEqInd::EqPoint(point) => {
                 assert_eq!(1usize << point.len(), l, "EqPoint length mismatch");
-                let n_lo = point.len() / 2;
+                let n_lo = rs_deferred.first().map_or(point.len() / 2, |term| term.3);
                 Some((
                     build_eq_scaled_parallel(&point[..n_lo], *g),
                     build_eq_scaled_parallel(&point[n_lo..], F128::ONE),
@@ -849,10 +849,8 @@ fn compute_combined_basis_and_target<Ch: Challenger>(
     // incremental round-0 prime adjustment), so they only require
     // `pd_dense.is_empty()`, not `packed_direct.is_empty()`. This keeps the two
     // big ab/c claims on the fused fold instead of materializing them.
-    let use_fast = !rs_deferred.is_empty()
-        && rs_deferred.len() == rs_results.len()
-        && pd_dense.is_empty()
-        && pd_point.is_empty(); // NULLSTAR FORK: factored packed-direct claims take the general path
+    let use_fast =
+        !rs_deferred.is_empty() && rs_deferred.len() == rs_results.len() && pd_dense.is_empty();
 
     // ---- Build b_combined (γ-weighted sum of all rs_eq_ind + eq_ind) and the
     //      round-0 prime (u_0, u_2 over packed_witness · b_combined).
@@ -911,7 +909,9 @@ fn compute_combined_basis_and_target<Ch: Challenger>(
                 // Zeros still have to be STORED, not skipped: the
                 // virtual-opening sumcheck's round-0 fold reads `b_combined`
                 // densely when the witness support is not sparse.
-                if rs_deferred.iter().all(|d| d.1[hi] == F128::ZERO) {
+                if rs_deferred.iter().all(|d| d.1[hi] == F128::ZERO)
+                    && pd_point.iter().all(|(_, high, _)| high[hi] == F128::ZERO)
+                {
                     out_block.fill(F128::ZERO);
                     // The prime's (and lookahead's) terms here are `a·0`.
                     return true;
@@ -928,6 +928,14 @@ fn compute_combined_basis_and_target<Ch: Challenger>(
                         for (slot, &lo) in out_block.iter_mut().zip(eq_lo.iter()) {
                             *slot += fold_one_slot(lo * e_hi, table);
                         }
+                    }
+                }
+                // NULLSTAR FORK: fold factored binding claims into the same
+                // block, with the high weight shared by all its coefficients.
+                for (low, high, _) in &pd_point {
+                    let h = high[hi];
+                    for (slot, &lo) in out_block.iter_mut().zip(low) {
+                        *slot += h * lo;
                     }
                 }
                 false

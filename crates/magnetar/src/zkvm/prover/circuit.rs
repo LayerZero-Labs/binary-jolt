@@ -3,6 +3,8 @@
 //! description for (L, w_pc), the M circuit for the operation set P, their column maps, the circuit manifest digest,
 //! and the claim manifest (with the instance's `layout.json`, the **block manifest** the census checks).
 
+use std::sync::{Arc, Mutex};
+
 use crate::zkvm::circuit::Circuit;
 use crate::zkvm::columns::ColumnMap;
 use crate::zkvm::prover::params::Refusal;
@@ -23,6 +25,7 @@ pub struct ClaimManifest {
 }
 
 /// The circuits of a Jolt parameter set.
+#[derive(Clone)]
 pub struct CircuitsJ {
     pub cpu: Circuit,
     pub map: ColumnMap,
@@ -73,6 +76,22 @@ impl CircuitsJ {
     /// claim manifest of the parameter set, with or without an M table (`m_table`: ℓ ≠ 0). The M circuit and the
     /// digests depend on P, not on ℓ.
     pub fn new(n: usize, l_ram: u32, w_pc: u32, ops: u16, m_table: bool) -> Result<CircuitsJ, Refusal> {
+        Ok(Self::canonical(n, l_ram, w_pc, ops, m_table)?.as_ref().clone())
+    }
+
+    /// Canonical circuits shared by public-input preparation and validation.
+    /// Only generated circuits enter this single-entry cache. The public constructor
+    /// returns an independent copy, and verification still checks caller-supplied rows.
+    pub(super) fn canonical(n: usize, l_ram: u32, w_pc: u32, ops: u16, m_table: bool) -> Result<Arc<Self>, Refusal> {
+        type Shape = (usize, u32, u32, u16, bool);
+        static LAST: Mutex<Option<(Shape, Arc<CircuitsJ>)>> = Mutex::new(None);
+        let shape = (n, l_ram, w_pc, ops, m_table);
+        {
+            let last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some((_, circuits)) = last.as_ref().filter(|(key, _)| *key == shape) {
+                return Ok(Arc::clone(circuits));
+            }
+        }
         let refuse = |row: &'static str, why: String| Refusal { row, why };
         if !(1..=32).contains(&n) {
             return Err(refuse("J14.3", format!("n = {n}")));
@@ -86,6 +105,9 @@ impl CircuitsJ {
         let m = Circuit::m_table_for(n, ops);
         let mmap = ColumnMap::new(&m);
         let manifest = crate::zkvm::circuit::jolt::circuit_manifest_digest(l, w, &cpu.manifest_digest, &m.manifest_digest);
-        Ok(CircuitsJ { cpu, map, m, mmap, manifest, claims: ClaimManifest::for_program(l, w, m_table) })
+        let circuits = Arc::new(CircuitsJ { cpu, map, m, mmap, manifest, claims: ClaimManifest::for_program(l, w, m_table) });
+        let old = LAST.lock().unwrap_or_else(|e| e.into_inner()).replace((shape, Arc::clone(&circuits)));
+        drop(old);
+        Ok(circuits)
     }
 }

@@ -1,16 +1,503 @@
-diff --git a/merkle-tree/src/merkle_tree.rs b/merkle-tree/src/merkle_tree.rs
---- a/merkle-tree/src/merkle_tree.rs
-+++ b/merkle-tree/src/merkle_tree.rs
-@@ -64,6 +64,22 @@
- 
-     /// Zero-sized marker that binds the generic `F` but occupies no space.
-     _phantom: PhantomData<F>,
+diff --git a/binary-dft/src/lch/mod.rs b/binary-dft/src/lch/mod.rs
+index 1b3b395..f258b72 100644
+--- a/binary-dft/src/lch/mod.rs
++++ b/binary-dft/src/lch/mod.rs
+@@ -1,6 +1,7 @@
+ //! The Lin-Chung-Han additive NTT.
+
+ mod schedule;
++pub(crate) mod sparse;
+ mod twiddles;
+
+ use alloc::vec::Vec;
+diff --git a/binary-dft/src/lch/sparse.rs b/binary-dft/src/lch/sparse.rs
+new file mode 100644
+index 0000000..8ad7b97
+--- /dev/null
++++ b/binary-dft/src/lch/sparse.rs
+@@ -0,0 +1,344 @@
++// NULLSTAR FORK (prover only): identical high-coordinate coefficient vectors share the
++// top stages of the additive NTT. All vector matches are checked on the actual input.
++use alloc::vec;
++use alloc::vec::Vec;
++
++use p3_binary_field::Poly64;
++use p3_field::PrimeCharacteristicRing;
++use p3_matrix::Matrix;
++use p3_maybe_rayon::prelude::*;
++
++use crate::domain_point;
++use crate::staging::zeroed;
++
++/// A dictionary of high-coordinate polynomials and the polynomial at each low index.
++/// The fingerprints find candidates. A collision rejects the dictionary before use.
++fn columns(source: &[Poly64], high: usize) -> Option<(Vec<usize>, Vec<Poly64>)> {
++    let stride = source.len() / high;
++    // Independent sparse columns have few set bits but share no high polynomials.
++    // Test a bounded sample before allocating and sorting a full index array.
++    let samples = stride.min(256);
++    let mut preview = [0u64; 256];
++    let sample_index =
++        |i: usize, log: u32| ((i as u64).wrapping_mul(0x9e3779b97f4a7c15) >> (64 - log)) as usize;
++    for j in 0..high.min(16) {
++        let start = sample_index(j, high.trailing_zeros()) * stride;
++        for (i, tag) in preview[..samples].iter_mut().enumerate() {
++            let word = source[start + sample_index(i, stride.trailing_zeros())];
++            *tag = (*tag ^ word.to_bits()).wrapping_mul(0x9e3779b97f4a7c15);
++        }
++    }
++    preview[..samples].sort_unstable();
++    if preview[..samples]
++        .windows(2)
++        .filter(|pair| pair[0] == pair[1])
++        .count()
++        < samples / 16
++    {
++        return None;
++    }
++    let mut tags = vec![0u64; stride];
++    tags.par_chunks_mut(256)
++        .enumerate()
++        .for_each(|(tile, tags)| {
++            let start = tile * 256;
++            for row in source.chunks_exact(stride) {
++                for (tag, word) in tags.iter_mut().zip(&row[start..]) {
++                    *tag = (*tag ^ word.to_bits()).wrapping_mul(0x9e3779b97f4a7c15);
++                }
++            }
++        });
++    // The table stays below half full. A long probe rejects the fast path, bounding
++    // the work even on deliberately colliding input. Entries use exact representatives.
++    let mut slots = vec![usize::MAX; stride / 2];
++    let mask = slots.len() - 1;
++    let mut indices = Vec::with_capacity(stride);
++    let mut representatives = Vec::<usize>::new();
++    for (i, &tag) in tags.iter().enumerate() {
++        let mixed = (tag ^ (tag >> 32)).wrapping_mul(0xd6e8feb86659fd93);
++        let start = (mixed ^ (mixed >> 32)) as usize;
++        let position = (0..32)
++            .map(|delta| start.wrapping_add(delta) & mask)
++            .find(|&p| {
++                let id = slots[p];
++                id == usize::MAX || tags[representatives[id]] == tag
++            })?;
++        let id = &mut slots[position];
++        if *id == usize::MAX {
++            if representatives.len() == stride / 4 {
++                return None;
++            }
++            *id = representatives.len();
++            representatives.push(i);
++        }
++        indices.push(*id);
++    }
++    let width = representatives.len();
++    let mut compact = zeroed(width * high, Poly64::ZERO);
++    let exact = compact
++        .par_chunks_mut(width)
++        .zip(source.par_chunks(stride))
++        .all(|(out, row)| {
++            for (slot, &i) in out.iter_mut().zip(&representatives) {
++                *slot = row[i];
++            }
++            row.iter().zip(&indices).all(|(&v, &id)| v == out[id])
++        });
++    exact.then_some((indices, compact))
 +}
 +
++/// Across the first three lower transform stages, a position holds eight coefficients.
++/// The constant coefficient adds unchanged to every output. When the remaining seven
++/// coefficient IDs repeat, their eight transformed contributions can be shared.
++#[derive(Clone, Debug)]
++struct CosetPlan {
++    tails: Vec<[u32; 7]>,
++    positions: Vec<u32>,
++}
++
++impl CosetPlan {
++    fn new(indices: &[usize], entries: usize) -> Option<Self> {
++        let span = indices.len() / 8;
++        if span < 8192 || u32::try_from(entries).is_err() || u32::try_from(span).is_err() {
++            return None;
++        }
++        // Stop early if too few tails repeat. Bounded probing also limits work on
++        // colliding hashes; equality always checks all seven original dictionary IDs.
++        let limit = span / 8;
++        let mut slots = vec![u32::MAX; 2 * limit];
++        let mask = slots.len() - 1;
++        let mut tails = Vec::new();
++        let mut positions = Vec::with_capacity(span);
++        for i in 0..span {
++            let tail = core::array::from_fn(|b| indices[(b + 1) * span + i] as u32);
++            let hash = tail.iter().fold(0u64, |h, &id| {
++                (h ^ u64::from(id)).wrapping_mul(0x9e3779b97f4a7c15)
++            });
++            let start = (hash ^ (hash >> 32)) as usize;
++            let slot = (0..32)
++                .map(|j| start.wrapping_add(j) & mask)
++                .find(|&s| slots[s] == u32::MAX || tails[slots[s] as usize] == tail)?;
++            if slots[slot] == u32::MAX {
++                if tails.len() == limit {
++                    return None;
++                }
++                slots[slot] = tails.len() as u32;
++                tails.push(tail);
++            }
++            positions.push(slots[slot]);
++        }
++        Some(Self { tails, positions })
++    }
++
++    fn write(
++        &self,
++        q: usize,
++        width: usize,
++        high: &[Poly64],
++        indices: &[usize],
++        out: &mut [Poly64],
++    ) {
++        let entries = self.tails.len();
++        let mut offsets = vec![Poly64::ZERO; 8 * entries];
++        for (b, row) in offsets.chunks_exact_mut(entries).skip(1).enumerate() {
++            for (value, tail) in row.iter_mut().zip(&self.tails) {
++                *value = high[tail[b] as usize];
++            }
++        }
++        // The Cantor subspace map drops the remaining low bits, leaving the eight
++        // upper points at 8*q .. 8*q+7. The constant-coefficient row is zero here.
++        super::transform::<_, false>(&mut offsets, entries, domain_point(q * 8));
++        let span = self.positions.len();
++        let rows = span / width;
++        for (b, (block, offsets)) in out
++            .chunks_exact_mut(span)
++            .zip(offsets.chunks_exact(entries))
++            .enumerate()
++        {
++            for ((value, &base), &tail) in block.iter_mut().zip(indices).zip(&self.positions) {
++                *value = high[base] + offsets[tail as usize];
++            }
++            super::transform::<_, false>(block, width, domain_point((q * 8 + b) * rows));
++        }
++    }
++}
++
++/// Novel-basis coefficients evaluated at a Cantor-domain point.
++fn weights(index: usize, rows: usize) -> Vec<Poly64> {
++    let mut weights = Vec::with_capacity(rows);
++    weights.push(Poly64::ONE);
++    let mut x = domain_point::<Poly64>(index);
++    while weights.len() < rows {
++        for k in 0..weights.len() {
++            weights.push(weights[k] * x);
++        }
++        x = x.square() + x;
++    }
++    weights
++}
++
++/// An additive RS codeword stored as a dictionary of high-coordinate transforms and
++/// one index per low-coordinate coefficient. The low transforms are run where needed.
++#[derive(Clone, Debug)]
++pub struct IndexedCodeword {
++    indices: Vec<usize>,
++    high: Vec<Poly64>,
++    coefficients: Vec<Poly64>,
++    high_width: usize,
++    width: usize,
++    coset_plan: Option<CosetPlan>,
++}
++
++impl IndexedCodeword {
++    /// Try to encode the high polynomials once each. Dense inputs use the regular encoder.
++    pub fn encode(source: &[Poly64], width: usize, log_rate: usize) -> Option<Self> {
++        if width != 64 || source.len() % width != 0 {
++            return None;
++        }
++        let height = source.len() / width;
++        if !height.is_power_of_two() || height < 1 << 10 {
++            return None;
++        }
++        let expansion = 1usize.checked_shl(u32::try_from(log_rate).ok()?)?;
++        source.len().checked_mul(expansion)?;
++        let log_message = height.trailing_zeros() as usize;
++        let samples = 64;
++        let bits: u32 = (0..samples)
++            .map(|i| {
++                source[i * (source.len() / samples) + i]
++                    .to_bits()
++                    .count_ones()
++            })
++            .sum();
++        if bits > 16 * samples as u32 {
++            return None;
++        }
++        let upper = (log_message / 2 + 2).min(12);
++        for h in [upper, upper / 2] {
++            let high = 1 << h;
++            let Some((indices, compact)) = columns(source, high) else {
++                continue;
++            };
++            let high_width = compact.len() / high;
++            let mut encoded = zeroed(compact.len() * expansion, Poly64::ZERO);
++            super::transform_cosets_from(&mut encoded, Some(&compact), high_width, h, None);
++            let coset_plan = if high * expansion >= 64 {
++                CosetPlan::new(&indices, high_width)
++            } else {
++                None
++            };
++            return Some(Self {
++                coset_plan,
++                indices,
++                high: encoded,
++                coefficients: compact,
++                high_width,
++                width,
++            });
++        }
++        None
++    }
++
++    /// Low positions' dictionary indices, followed by the dictionary in high-coordinate row order.
++    pub fn source(&self) -> (&[usize], &[Poly64], usize) {
++        (&self.indices, &self.coefficients, self.high_width)
++    }
++
++    /// Rebuild the base-field witness when the dense sumcheck first needs it.
++    pub fn source_words(&self) -> Vec<Poly64> {
++        let mut words = zeroed(
++            self.coefficients.len() / self.high_width * self.indices.len(),
++            Poly64::ZERO,
++        );
++        words
++            .par_chunks_mut(self.indices.len())
++            .zip(self.coefficients.par_chunks(self.high_width))
++            .for_each(|(out, row)| {
++                for (word, &id) in out.iter_mut().zip(&self.indices) {
++                    *word = row[id];
++                }
++            });
++        words
++    }
++
++    /// Number of rows in one lower-dimensional coset.
++    pub fn coset_rows(&self) -> usize {
++        self.indices.len() / self.width
++    }
++
++    /// Expand and finish one coset in worker-local memory. At index q * low + r the upper
++    /// variables evaluate at q, since the Cantor subspace map lowers each basis index by one.
++    pub fn write_coset(&self, q: usize, out: &mut [Poly64]) {
++        let row = &self.high[q * self.high_width..(q + 1) * self.high_width];
++        assert_eq!(out.len(), self.indices.len());
++        if let Some(plan) = &self.coset_plan {
++            plan.write(q, self.width, row, &self.indices, out);
++            return;
++        }
++        for (value, &id) in out.iter_mut().zip(&self.indices) {
++            *value = row[id];
++        }
++        super::transform::<_, false>(out, self.width, domain_point(q * self.coset_rows()));
++    }
++}
++
++impl Matrix<Poly64> for IndexedCodeword {
++    fn width(&self) -> usize {
++        self.width
++    }
++    fn height(&self) -> usize {
++        self.high.len() / self.high_width * self.coset_rows()
++    }
++
++    /// Evaluate only the requested row. The weights are the products of the lower Cantor
++    /// subspace polynomials for the set index bits in each novel-basis coefficient.
++    unsafe fn row_unchecked(
++        &self,
++        index: usize,
++    ) -> impl IntoIterator<Item = Poly64, IntoIter = impl Iterator<Item = Poly64> + Send + Sync>
++    {
++        let low = self.coset_rows();
++        let q = index / low;
++        let high = &self.high[q * self.high_width..(q + 1) * self.high_width];
++        let mut row = vec![Poly64::ZERO; self.width];
++        if let Some(plan) = &self.coset_plan {
++            // The upper three basis coordinates are shared by every low position.
++            // Evaluate their seven-term tail once per tuple for this query.
++            let rows = low / 8;
++            let upper = weights(index / rows, 8);
++            let offsets: Vec<_> = plan
++                .tails
++                .iter()
++                .map(|tail| {
++                    tail.iter()
++                        .zip(&upper[1..])
++                        .map(|(&id, &w)| w * high[id as usize])
++                        .sum::<Poly64>()
++                })
++                .collect();
++            for ((weight, ids), tails) in weights(index, rows)
++                .into_iter()
++                .zip(self.indices.chunks_exact(self.width))
++                .zip(plan.positions.chunks_exact(self.width))
++            {
++                if weight != Poly64::ZERO {
++                    for ((out, &id), &tail) in row.iter_mut().zip(ids).zip(tails) {
++                        *out += weight * (high[id] + offsets[tail as usize]);
++                    }
++                }
++            }
++            return row;
++        }
++        for (weight, ids) in weights(index, low)
++            .into_iter()
++            .zip(self.indices.chunks_exact(self.width))
++        {
++            if weight != Poly64::ZERO {
++                for (out, &id) in row.iter_mut().zip(ids) {
++                    *out += weight * high[id];
++                }
++            }
++        }
++        row
++    }
++}
+diff --git a/binary-dft/src/lib.rs b/binary-dft/src/lib.rs
+index f9bc0ff..f8dedc4 100644
+--- a/binary-dft/src/lib.rs
++++ b/binary-dft/src/lib.rs
+@@ -20,7 +20,7 @@ pub use butterfly::ButterflyField;
+ pub use byte_lde::RijndaelLde;
+ pub use domain::{domain_point, domain_point_steps, subspace_polynomial};
+ pub use encoder::{AdditiveRsEncoder, EncodableLevel};
+-pub use lch::LchNtt;
++pub use lch::{LchNtt, sparse::IndexedCodeword};
+ pub use naive::NaiveAdditiveNtt;
+ pub use poly::PolyBasisNtt;
+ pub use traits::AdditiveNtt;
+diff --git a/binary-pcs/src/whir/boolean.rs b/binary-pcs/src/whir/boolean.rs
+index af1dcfe..642df59 100644
+--- a/binary-pcs/src/whir/boolean.rs
++++ b/binary-pcs/src/whir/boolean.rs
+@@ -121,7 +121,7 @@ pub type BooleanWhirProver<F, EF, Dft, MT, Challenger> =
+     WhirProver<EF, F, Dft, MT, Challenger, Binding<F, EF>>;
+
+ /// Prover-side data retained between committing and opening.
+-pub type BooleanWhirData<F, EF, MT> = WhirProverData<F, EF, MT, Binding<F, EF>>;
++pub type BooleanWhirData<F, EF, MT, M = RowMajorMatrix<F>> = WhirProverData<F, EF, MT, Binding<F, EF>, M>;
+
+ /// A batched trace of Boolean columns, discharged through the additive-domain proximity argument.
+ pub type BooleanWhirTracePcs<F, EF, Dft, MT, Challenger> =
+@@ -276,7 +276,7 @@ where
+     /// Never for a table this scheme committed.
+     ///
+     /// Its alphabet is byte aligned and its height is a power of two.
+-    fn packing(prover_data: &BooleanWhirData<F, EF, MT>) -> BitPackingView<'_, F> {
++    fn packing<M>(prover_data: &BooleanWhirData<F, EF, MT, M>) -> BitPackingView<'_, F> {
+         BitPacking::from_packed(prover_data.table(0).poly(0))
+             .expect("a committed table is a hypercube over a byte-aligned level")
+     }
+@@ -515,9 +515,9 @@ where
+     ///
+     /// Before the transcript moves, no claim, or a claim of the wrong width.
+     #[allow(clippy::type_complexity)]
+-    pub fn open_weighted_deferred(
++    pub fn open_weighted_deferred<M: p3_matrix::Matrix<F>>(
+         &self,
+-        prover_data: BooleanWhirData<F, EF, MT>,
++        prover_data: BooleanWhirData<F, EF, MT, M>,
+         openings: &[WeightedOpening<EF>],
+         suffix_tensors: &[Option<&SuffixTensors<EF, F>>],
+         challenger: &mut Challenger,
+@@ -545,7 +545,7 @@ where
+             .collect();
+         let opening = self
+             .inner
+-            .open_with_initial_weight(prover_data, weight, challenger)
++            .open_with_initial_weight_on(prover_data, weight, challenger)
+             .map_err(BooleanWhirError::Commit)?;
+         Ok((values, BooleanWhirDeferredProof { reduction, opening }))
+     }
+diff --git a/binary-pcs/src/whir/domain.rs b/binary-pcs/src/whir/domain.rs
+index 6fd9469..5376d8b 100644
+--- a/binary-pcs/src/whir/domain.rs
++++ b/binary-pcs/src/whir/domain.rs
+@@ -170,6 +170,26 @@ const fn supports(assumption: SecurityAssumption) -> bool {
+     !matches!(assumption, SecurityAssumption::CapacityBound)
+ }
+
++// NULLSTAR FORK (prover only): high zero coefficients are already RS padding.
++// Reducing the message height and extending the padding by the same number of bits
++// preserves every evaluation. Keep at least 64 rows together for batched leaf hashing.
++fn trim_zero_rows(
++    mut message: RowMajorMatrixView<'_, Poly64>,
++    mut log_inv_rate: usize,
++) -> (RowMajorMatrixView<'_, Poly64>, usize) {
++    let height = message.values.len().checked_div(message.width).expect("nonzero row width");
++    assert!(height.is_power_of_two() && height * message.width == message.values.len(), "power-of-two message height");
++    while message.values.len() / message.width > 64 {
++        let half = message.values.len() / 2;
++        if message.values[half..].iter().any(|v| v.to_bits() != 0) {
++            break;
++        }
++        message.values = &message.values[..half];
++        log_inv_rate += 1;
++    }
++    (message, log_inv_rate)
++}
++
+ impl<Ntt> Encoder<Poly64> for BinaryWhirDomain<Poly64, Ntt>
+ where
+     AdditiveRsEncoder<Poly64, Ntt>: Encoder<Poly64>,
+@@ -195,6 +215,7 @@ where
+         message: RowMajorMatrixView<'_, Poly64>,
+         log_inv_rate: usize,
+     ) -> RowMajorMatrix<Poly64> {
++        let (message, log_inv_rate) = trim_zero_rows(message, log_inv_rate);
+         self.encoder.encode_batch_borrowed(message, log_inv_rate)
+     }
+
+@@ -204,6 +225,7 @@ where
+         log_inv_rate: usize,
+         sink: &RowSink<'_, Poly64>,
+     ) -> RowMajorMatrix<Poly64> {
++        let (message, log_inv_rate) = trim_zero_rows(message, log_inv_rate);
+         self.encoder
+             .encode_batch_borrowed_with(message, log_inv_rate, sink)
+     }
+diff --git a/binary-pcs/src/whir/mod.rs b/binary-pcs/src/whir/mod.rs
+index b6e6e07..7df0fd2 100644
+--- a/binary-pcs/src/whir/mod.rs
++++ b/binary-pcs/src/whir/mod.rs
+@@ -17,6 +17,7 @@ pub use boolean::{
+ };
+ pub use budget::BinaryWhirBudget;
+ pub use commitment::{BitCommitment, CommitmentParams};
++pub use p3_binary_dft::IndexedCodeword;
+ pub use domain::{BinaryWhirAlphabet, BinaryWhirDomain, BooleanWhirDomain, recommended_cap_height};
+ pub use error::{BooleanWhirError, BudgetError, CommitmentError, ProfileError};
+ pub use p3_sumcheck::ring_switch::bits::{BitTensor, SuffixTensors};
+diff --git a/merkle-tree/src/merkle_tree.rs b/merkle-tree/src/merkle_tree.rs
+index b746486..94e9a91 100644
+--- a/merkle-tree/src/merkle_tree.rs
++++ b/merkle-tree/src/merkle_tree.rs
+@@ -66,6 +66,33 @@ pub struct MerkleTree<F, W, M, const N: usize, const DIGEST_ELEMS: usize> {
+     _phantom: PhantomData<F>,
+ }
+
 +// NULLSTAR FORK (prover-only; `local-prover.diff`): the WHIR prover releases the committed codeword (the leaves)
 +// between its commitment and its opening and puts back a bit-identical re-encoding. No transcript, proof or verifier
 +// change.
 +impl<F, W, M, const N: usize, const DIGEST_ELEMS: usize> MerkleTree<F, W, M, N, DIGEST_ELEMS> {
++    /// Change the storage type of each leaf matrix while retaining its digest layers.
++    /// Every replacement must have the same dimensions and entries as the matrix it wraps.
++    pub fn map_leaves<T>(self, wrap: impl FnMut(M) -> T) -> MerkleTree<F, W, T, N, DIGEST_ELEMS> {
++        MerkleTree {
++            leaves: self.leaves.into_iter().map(wrap).collect(),
++            digest_layers: self.digest_layers,
++            arity_schedule: self.arity_schedule,
++            _phantom: PhantomData,
++        }
++    }
++
 +    /// Moves the leaf matrices out, keeping the digest layers: a prover that re-creates the leaves bit for bit
 +    /// before it opens the tree again can release them in between.
 +    pub fn take_leaves(&mut self) -> Vec<M> {
@@ -21,9 +508,111 @@ diff --git a/merkle-tree/src/merkle_tree.rs b/merkle-tree/src/merkle_tree.rs
 +    pub fn put_leaves(&mut self, leaves: Vec<M>) {
 +        self.leaves = leaves;
 +    }
- }
- 
++}
++
  impl<F: Clone + Send + Sync, W: Clone, M: Matrix<F>, const N: usize, const DIGEST_ELEMS: usize>
+     MerkleTree<F, W, M, N, DIGEST_ELEMS>
+ {
+diff --git a/merkle-tree/src/mmcs/mod.rs b/merkle-tree/src/mmcs/mod.rs
+index 306346a..b4e0a6e 100644
+--- a/merkle-tree/src/mmcs/mod.rs
++++ b/merkle-tree/src/mmcs/mod.rs
+@@ -24,6 +24,7 @@
+
+ use alloc::vec;
+ use alloc::vec::Vec;
++use p3_maybe_rayon::prelude::*;
+ use core::cmp::Reverse;
+ use core::marker::PhantomData;
+
+@@ -425,8 +426,9 @@ impl<P, PW, H, C, const N: usize, const DIGEST_ELEMS: usize>
+         // row index is the global index right-shifted by the height difference.
+         let log_max_height = log2_ceil_usize(max_height);
+
++        // NULLSTAR FORK (prover only): an indexed matrix evaluates each queried row.
+         let all_opened_values = indices
+-            .iter()
++            .par_iter()
+             .map(|&index| {
+                 assert!(
+                     index < max_height,
+diff --git a/multilinear-util/src/split_eq/mod.rs b/multilinear-util/src/split_eq/mod.rs
+index 11415f4..1ccd542 100644
+--- a/multilinear-util/src/split_eq/mod.rs
++++ b/multilinear-util/src/split_eq/mod.rs
+@@ -761,17 +761,49 @@ impl<F: Field, EF: ExtensionField<F>> SplitEq<F, EF> {
+             && tensored
+         {
+             let table = tensor_packed::<F, EF>(self.eq0.as_slice(), eq1);
++            let dot = |row: &[F]| {
++                let sum = <EF::ExtensionPacking as Algebra<F::Packing>>::batched_linear_combination(
++                    &table,
++                    F::Packing::pack_slice(row),
++                );
++                EF::ExtensionPacking::to_ext_iter([sum]).sum::<EF>()
++            };
++            // NULLSTAR FORK (prover only): PC witnesses often repeat consecutive 64-word
++            // rows. Only share a dot after checking the entire row against its predecessor.
++            let data = poly.as_slice();
++            let repeated = suffix_rows == 64
++                && out.len() >= 4096
++                && (0..32usize)
++                    .filter(|&i| {
++                        let row = ((i as u64).wrapping_mul(0x9e3779b97f4a7c15)
++                            >> (64 - out.len().trailing_zeros()))
++                            as usize;
++                        let start = row * suffix_rows;
++                        row > 0
++                            && data[start..start + suffix_rows] == data[start - suffix_rows..start]
++                    })
++                    .count()
++                    >= 8;
++            if repeated {
++                out.par_chunks_mut(128)
++                    .zip(data.par_chunks(128 * suffix_rows))
++                    .for_each(|(out, chunk)| {
++                        let mut prior = &[][..];
++                        let mut value = EF::ZERO;
++                        for (out, row) in out.iter_mut().zip(chunk.chunks_exact(suffix_rows)) {
++                            if row != prior {
++                                value = dot(row);
++                                prior = row;
++                            }
++                            *out = value;
++                        }
++                    });
++                return;
++            }
+             out.par_iter_mut()
+-                .zip(poly.as_slice().par_chunks_exact(suffix_rows))
++                .zip(data.par_chunks_exact(suffix_rows))
+                 .with_min_task_bytes(base_mul_acc_bytes::<EF>(suffix_rows, F::Packing::WIDTH))
+-                .for_each(|(out, row)| {
+-                    let sum =
+-                        <EF::ExtensionPacking as Algebra<F::Packing>>::batched_linear_combination(
+-                            &table,
+-                            F::Packing::pack_slice(row),
+-                        );
+-                    *out = EF::ExtensionPacking::to_ext_iter([sum]).sum();
+-                });
++                .for_each(|(out, row)| *out = dot(row));
+             return;
+         }
+
+diff --git a/sumcheck/src/layout/prover/suffix.rs b/sumcheck/src/layout/prover/suffix.rs
+index a2f5db4..ae54910 100644
+--- a/sumcheck/src/layout/prover/suffix.rs
++++ b/sumcheck/src/layout/prover/suffix.rs
+@@ -818,7 +818,8 @@ impl<F: Field, EF: ExtensionField<F>> SuffixProver<F, EF> {
+         let num_folded = rs.num_variables();
+         // Bake the scalar into the prefix-half equality table.
+         // Each slot compression then returns scale * eq(r, y) * col(...) in one pass.
+-        let rs = SplitEq::new_unpacked(rs, scale);
++        // NULLSTAR FORK (prover only): the suffix is contiguous and can use the packed dot.
++        let rs = SplitEq::new_packed(rs, scale);
+
+         // Slots are disjoint, so columns compress independently.
+         // A slot filled from its column alone is also split into chunks, so a tall column spreads.
 diff --git a/sumcheck/src/ring_switch/bits/claims.rs b/sumcheck/src/ring_switch/bits/claims.rs
 --- a/sumcheck/src/ring_switch/bits/claims.rs
 +++ b/sumcheck/src/ring_switch/bits/claims.rs
@@ -877,3 +1466,184 @@ new file mode 100644
 +        assert!(!serves::<BinaryField64, BinaryField64>(64, 8), "a 64-bit first leg");
 +    }
 +}
+diff --git a/whir/src/pcs/adapter.rs b/whir/src/pcs/adapter.rs
+index 7795df1..a1ab5e8 100644
+--- a/whir/src/pcs/adapter.rs
++++ b/whir/src/pcs/adapter.rs
+@@ -33,7 +33,7 @@ use crate::pcs::proof::PcsProof;
+ /// A clone shares the Merkle data and the committed tables, so it skips the codeword re-encode
+ /// and the Merkle rebuild; a prefix layout still copies its stacked polynomial.
+ #[derive(Clone)]
+-pub struct WhirProverData<F, EF, MT, L>
++pub struct WhirProverData<F, EF, MT, L, M = DenseMatrix<F>>
+ where
+     F: Field,
+     EF: ExtensionField<F>,
+@@ -46,18 +46,23 @@ where
+     ///
+     /// Clones share it; an opening drops its reference once a later round replaces the initial
+     /// commitment, or when the run ends.
+-    pub merkle_data: Arc<MT::ProverData<DenseMatrix<F>>>,
++    pub merkle_data: Arc<MT::ProverData<M>>,
+     /// Marker tying the data to its extension field; carries no runtime state.
+     _marker: PhantomData<EF>,
+ }
+
+-impl<F, EF, MT, L> WhirProverData<F, EF, MT, L>
++impl<F, EF, MT, L, M> WhirProverData<F, EF, MT, L, M>
+ where
+     F: Field,
+     EF: ExtensionField<F>,
+     MT: Mmcs<F>,
+     L: Layout<F, EF>,
+ {
++    /// Assemble a prover handle from a committed matrix and its witness layout.
++    pub fn from_parts(layout: L, merkle_data: Arc<MT::ProverData<M>>) -> Self {
++        Self { layout, merkle_data, _marker: PhantomData }
++    }
++
+     /// Returns source table `id` retained by the committed layout.
+     pub fn table(&self, id: usize) -> &Table<F> {
+         self.layout.table(id)
+diff --git a/whir/src/pcs/prover/mod.rs b/whir/src/pcs/prover/mod.rs
+index 3aa4990..3b1a97e 100644
+--- a/whir/src/pcs/prover/mod.rs
++++ b/whir/src/pcs/prover/mod.rs
+@@ -9,7 +9,7 @@ use p3_challenger::fs::TranscriptField;
+ use p3_challenger::{CanObserve, CanSampleUniformBits, FieldChallenger, GrindingChallenger};
+ use p3_commit::{ExtensionMmcs, Mmcs};
+ use p3_field::{ExtensionField, Field};
+-use p3_matrix::dense::DenseMatrix;
++use p3_matrix::{Matrix, dense::DenseMatrix};
+ use p3_matrix::extension::FlatMatrixView;
+ use p3_multilinear_util::point::Point;
+ use p3_multilinear_util::poly::Poly;
+@@ -40,10 +40,10 @@ use crate::transcript::{WhirProverTranscript, WhirShape};
+ /// - Subsequent rounds commit to folded extension-field evaluations,
+ ///   reinterpreted as wider base-field rows so a single Merkle backend
+ ///   handles both shapes.
+-type WhirRoundState<EF, F, MT> = RoundState<
++type WhirRoundState<EF, F, MT, M> = RoundState<
+     EF,
+     F,
+-    Arc<<MT as Mmcs<F>>::ProverData<DenseMatrix<F>>>,
++    Arc<<MT as Mmcs<F>>::ProverData<M>>,
+     <MT as Mmcs<F>>::ProverData<FlatMatrixView<F, EF, DenseMatrix<EF>>>,
+ >;
+
+@@ -215,7 +215,7 @@ where
+         assert_eq!(self.round_folding_factor(0), layout.folding());
+         let num_claims = layout.num_claims();
+         let starting_folding_pow_bits = self.starting_folding_pow_bits;
+-        self.prove_from(
++        self.prove_from::<DenseMatrix<F>>(
+             initial_ood_answers,
+             challenger,
+             num_claims,
+@@ -237,12 +237,12 @@ where
+     /// - `prover_data`: Merkle prover data behind the initial commitment.
+     /// - `num_opening_claims`: opening claims the caller bound before this run.
+     /// - `initial_fold`: plays the initial fold inside its delegation bracket.
+-    fn prove_from(
++    fn prove_from<M: Matrix<F>>(
+         &self,
+         initial_ood_answers: Vec<EF>,
+         challenger: &mut Challenger,
+         num_claims: usize,
+-        prover_data: Arc<MT::ProverData<DenseMatrix<F>>>,
++        prover_data: Arc<MT::ProverData<M>>,
+         num_opening_claims: usize,
+         initial_fold: impl FnOnce(
+             &mut SumcheckData<F, EF>,
+@@ -277,7 +277,7 @@ where
+         // Build one round proof per intermediate folding round.
+         let mut rounds = Vec::with_capacity(self.n_rounds());
+         for round_index in 0..self.n_rounds() {
+-            rounds.push(self.round(
++            rounds.push(self.round::<M>(
+                 round_index,
+                 &mut transcript,
+                 &mut round_state,
+@@ -287,7 +287,7 @@ where
+
+         // Final round: send the polynomial in the clear, open the last queries.
+         let (final_poly, final_pow_witness, final_openings, final_sumcheck) =
+-            self.final_round(self.n_rounds(), &mut transcript, &mut round_state);
++            self.final_round::<M>(self.n_rounds(), &mut transcript, &mut round_state);
+
+         // Require that every described step was played.
+         transcript.finish();
+@@ -305,11 +305,11 @@ where
+
+     #[instrument(skip_all, level = "debug", fields(round_number = round_index, log_size = self.num_variables - self.total_folded_through(round_index)))]
+     #[allow(clippy::too_many_lines)]
+-    fn round(
++    fn round<M: Matrix<F>>(
+         &self,
+         round_index: usize,
+         transcript: &mut WhirProverTranscript<'_, Challenger, F, EF>,
+-        round_state: &mut WhirRoundState<EF, F, MT>,
++        round_state: &mut WhirRoundState<EF, F, MT, M>,
+         variable_order: VariableOrder,
+     ) -> WhirRoundProof<F, EF, MT>
+     where
+@@ -365,7 +365,7 @@ where
+         let openings = match &round_state.round_data {
+             RoundData::Base(data) => {
+                 let mut opening =
+-                    SharedProofOpening::open(&self.mmcs, &stir_challenges_indexes, data);
++                    SharedProofOpening::open::<_, M>(&self.mmcs, &stir_challenges_indexes, data);
+                 for (row, &challenge) in opening.rows.iter_mut().zip(&stir_challenges_indexes) {
+                     let poly = Poly::new(mem::take(row));
+                     let eval = poly.eval_base(&query_randomness);
+@@ -451,11 +451,11 @@ where
+
+     #[instrument(skip_all)]
+     #[allow(clippy::type_complexity)]
+-    fn final_round(
++    fn final_round<M: Matrix<F>>(
+         &self,
+         round_index: usize,
+         transcript: &mut WhirProverTranscript<'_, Challenger, F, EF>,
+-        round_state: &mut WhirRoundState<EF, F, MT>,
++        round_state: &mut WhirRoundState<EF, F, MT, M>,
+     ) -> (
+         Option<Poly<EF>>,
+         F,
+@@ -482,7 +482,7 @@ where
+
+         // Open all queried positions in one multiproof.
+         let final_openings = match &round_state.round_data {
+-            RoundData::Base(data) => QueryOpenings::Base(SharedProofOpening::open(
++            RoundData::Base(data) => QueryOpenings::Base(SharedProofOpening::open::<_, M>(
+                 &self.mmcs,
+                 &final_challenge_indexes,
+                 data,
+@@ -541,7 +541,17 @@ where
+     /// The schedule refuses the claim count.
+     pub fn open_with_initial_weight<W: InitialWeight<EF>>(
+         &self,
+-        mut prover_data: WhirProverData<F, EF, MT, SuffixProver<F, EF>>,
++        prover_data: WhirProverData<F, EF, MT, SuffixProver<F, EF>>,
++        weight: W,
++        challenger: &mut Challenger,
++    ) -> Result<WhirProof<F, EF, MT>, WhirConfigError> {
++        self.open_with_initial_weight_on(prover_data, weight, challenger)
++    }
++
++    /// The same initial opening on a matrix with indexed row storage.
++    pub fn open_with_initial_weight_on<W: InitialWeight<EF>, M: Matrix<F>>(
++        &self,
++        mut prover_data: WhirProverData<F, EF, MT, SuffixProver<F, EF>, M>,
+         weight: W,
+         challenger: &mut Challenger,
+     ) -> Result<WhirProof<F, EF, MT>, WhirConfigError> {
+@@ -555,7 +565,7 @@ where
+         // The extra weight is one more claim the initial fold batches.
+         let num_claims = layout.num_claims() + 1;
+         let pow_bits = self.starting_folding_pow_bits;
+-        self.prove_from(
++        self.prove_from::<M>(
+             initial_ood_answers,
+             challenger,
+             num_claims,

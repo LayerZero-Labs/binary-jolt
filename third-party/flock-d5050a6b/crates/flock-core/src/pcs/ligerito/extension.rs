@@ -31,15 +31,96 @@ use crate::{
             ParallelSliceMut, ProverConfig, RecursiveProof, SumcheckMessage, SumcheckMessage256,
             VerifierConfig, VirtualEqBasis, VirtualEqTerm, build_eq_table, ceil_log2,
             eval_sk_at_vks, grind_and_sample_queries, induce_sumcheck_poly_auto, ligero_commit,
-            merkle_paths_for, next_s, round_msg_and_eval_blocked,
-            round_msg_and_eval_eq_point_blocked, round_msg_eval_and_lookahead,
-            round_msg_eval_and_lookahead_eq_point_blocked, verify_and_sample_queries,
-            verify_level_opens,
+            lookahead_accum_group, lookahead_finish, merkle_paths_for, next_s,
+            round_msg_and_eval_blocked, round_msg_and_eval_eq_point_blocked,
+            round_msg_eval_and_lookahead, round_msg_eval_and_lookahead_eq_point_blocked,
+            verify_and_sample_queries, verify_level_opens,
         },
         ring_switch::{build_eq_scaled_parallel, build_eq_split},
     },
     scratch::{give_f256, take_f256},
 };
+
+/// NULLSTAR FORK: the four values obtained by binding every coordinate
+/// except the two lowest determine both initial OOD round messages. For
+/// f[4q+j], the other factor is eq(z[2..],q) * eq(z[..2],j); the round
+/// coefficients are linear in the quartet of f values for fixed low weights.
+struct PackedOod {
+    lanes: [F128; 4],
+    rows_low: Vec<F128>,
+    rows_high: Vec<F128>,
+}
+
+impl PackedOod {
+    fn new(point: &[F128]) -> Self {
+        let rest = &point[2..];
+        let (rows_low, rows_high) = build_eq_split(rest, rest.len() / 2);
+        let a = point[0];
+        let b = point[1];
+        let ab = a * b;
+        let lanes = [F128::ONE + a + b + ab, a + ab, b + ab, ab];
+        Self {
+            lanes,
+            rows_low,
+            rows_high,
+        }
+    }
+
+    fn rounds(&self, f: &[F128]) -> (SumcheckMessage, F128, FoldLookahead) {
+        use crate::field::F256Unreduced;
+        let length = 4 * self.rows_low.len();
+        assert_eq!(f.len(), length * self.rows_high.len());
+        let sums = f
+            .par_chunks_exact(length)
+            .zip(self.rows_high.par_iter())
+            .map(|(block, &high)| {
+                let mut sums = [F256Unreduced::ZERO; 4];
+                for (group, &low) in block.as_chunks::<4>().0.iter().zip(&self.rows_low) {
+                    if group[1..].iter().all(|x| *x == group[0]) {
+                        if !group[0].is_zero() {
+                            let term = group[0].mul_unreduced(low);
+                            for acc in &mut sums {
+                                *acc ^= term;
+                            }
+                        }
+                    } else {
+                        for (acc, word) in sums.iter_mut().zip(group) {
+                            *acc ^= word.mul_unreduced(low);
+                        }
+                    }
+                }
+                sums.map(|x| x.reduce() * high)
+            })
+            .reduce(
+                || [F128::ZERO; 4],
+                |a, b| core::array::from_fn(|i| a[i] + b[i]),
+            );
+
+        let mut acc = [F256Unreduced::ZERO; 8];
+        lookahead_accum_group(&sums, &self.lanes, &mut acc);
+        let (msg, la) = lookahead_finish(acc);
+        let y = msg.u_0 + sums[1] * self.lanes[1] + sums[3] * self.lanes[3];
+        (msg, y, la)
+    }
+
+    /// Add beta * eq(z) directly to the basis after beta is sampled.
+    fn add_to(&self, basis: &mut [F128], beta: F128) {
+        let low: Vec<F128> = self
+            .rows_low
+            .iter()
+            .flat_map(|&row| self.lanes.map(|w| row * w))
+            .collect();
+        basis
+            .par_chunks_exact_mut(low.len())
+            .zip(self.rows_high.par_iter())
+            .for_each(|(block, &row)| {
+                let scale = beta * row;
+                for (dst, &w) in block.iter_mut().zip(&low) {
+                    *dst += scale * w;
+                }
+            });
+    }
+}
 
 /// Split extension values into the base-field table `g(b, x)`, with adjacent
 /// `(b=0, b=1)` values for every `x`.
@@ -578,6 +659,45 @@ fn fold2_step_base(a: &[F128], i: usize, r0: F256, r1: F256) -> F256 {
     lo + r1 * (hi + lo)
 }
 
+// NULLSTAR FORK: evaluate two coordinates from the active packed bits.
+// Entry [lane][bit] is the contribution of that bit to the quarter-size
+// polynomial. The dense fallback uses the same coordinates and basis.
+fn packed_fold_weights(r0: F256, r1: F256) -> [[F256; 128]; 4] {
+    let product = r0 * r1;
+    let eq = [
+        F256::ONE + r0 + r1 + product,
+        r0 + product,
+        r1 + product,
+        product,
+    ];
+    eq.map(|scale| core::array::from_fn(|bit| scale * crate::pcs::ring_switch::bit_basis(bit)))
+}
+
+#[inline]
+fn fold_packed_group(group: &[F128; 4], weights: &[[F256; 128]; 4], r0: F256, r1: F256) -> F256 {
+    if group[1..].iter().all(|x| *x == group[0]) {
+        return F256::from(group[0]);
+    }
+    let bits: u32 = group
+        .iter()
+        .map(|x| x.lo.count_ones() + x.hi.count_ones())
+        .sum();
+    // The radix-16 digit representation has eight set bits per carrier.
+    if bits > 4 * 8 {
+        return fold2_step_base(group, 0, r0, r1);
+    }
+    let mut out = F256::ZERO;
+    for (word, basis) in group.iter().zip(weights) {
+        for (offset, mut mask) in [(0, word.lo), (64, word.hi)] {
+            while mask != 0 {
+                out += basis[offset + mask.trailing_zeros() as usize];
+                mask &= mask - 1;
+            }
+        }
+    }
+    out
+}
+
 #[inline]
 fn fold2_step_ext_blocked(a: &[F256], i: usize, d: usize, r0: F256, r1: F256) -> F256 {
     let lo = fold_step_ext(a, i, i + d, r0);
@@ -608,6 +728,7 @@ fn fused_fold2_msg_base(
     let gran = if want_la { 4 } else { 2 };
     let chunk = (1usize << 12).clamp(gran, quarter);
     debug_assert!(chunk.is_multiple_of(gran));
+    let weights = (f.len() >= 4096).then(|| packed_fold_weights(r0, r1));
     let acc = nf
         .par_chunks_mut(chunk)
         .zip(nb.par_chunks_mut(chunk))
@@ -615,10 +736,18 @@ fn fused_fold2_msg_base(
         .map(|(ci, (fo, bo))| {
             let out0 = ci * chunk;
             let mut acc = [F256::ZERO; 8];
-            for (k, (fslot, bslot)) in fo.iter_mut().zip(bo.iter_mut()).enumerate() {
-                let i = 4 * (out0 + k);
-                *fslot = fold2_step_base(f, i, r0, r1);
-                *bslot = fold2_step_base(b, i, r0, r1);
+            if let Some(weights) = &weights {
+                let groups = f[4 * out0..].as_chunks::<4>().0;
+                for (slot, group) in fo.iter_mut().zip(groups) {
+                    *slot = fold_packed_group(group, weights, r0, r1);
+                }
+            } else {
+                for (k, slot) in fo.iter_mut().enumerate() {
+                    *slot = fold2_step_base(f, 4 * (out0 + k), r0, r1);
+                }
+            }
+            for (k, slot) in bo.iter_mut().enumerate() {
+                *slot = fold2_step_base(b, 4 * (out0 + k), r0, r1);
             }
             if want_la {
                 for (fq, bq) in fo.as_chunks::<4>().0.iter().zip(bo.as_chunks::<4>().0) {
@@ -2127,7 +2256,10 @@ pub(super) fn recursive_prover_with_basis_impl<Ch: Challenger>(
     let log_inv_rate_0 = config.log_inv_rates[0];
     let log_msg_cols_0 = log_n - initial_k;
     let block_len_0 = 1usize << (log_msg_cols_0 + log_inv_rate_0);
-    assert_eq!(l0_codeword.len(), block_len_0 * l0_num_lanes);
+    assert!(l0_codeword.is_empty() || l0_codeword.len() == block_len_0 * l0_num_lanes);
+    let l0_rows = super::deferred_l0::Rows::new(
+        l0_codeword, &packed_witness, l0_num_lanes, log_inv_rate_0, l0_lane_major,
+    );
     assert_eq!(l0_tree.len(), 2 * block_len_0 - 1);
     let fold_block = if l0_lane_major {
         1usize << log_msg_cols_0
@@ -2159,7 +2291,7 @@ pub(super) fn recursive_prover_with_basis_impl<Ch: Challenger>(
     let claim_bits = |level: usize| config.claim_batch_grinding_bits[level] as u32;
     let consistency_bits = |level: usize| config.consistency_batch_grinding_bits[level] as u32;
     let ood_count = |level: usize| config.ood_samples[level];
-    let l0_row = |q: usize| &l0_codeword[q * l0_num_lanes..(q + 1) * l0_num_lanes];
+
 
     let mut ood_values = Vec::new();
     let mut claim_batch_grinding_nonces = Vec::new();
@@ -2219,7 +2351,13 @@ pub(super) fn recursive_prover_with_basis_impl<Ch: Challenger>(
         for _ in 0..ood_count(0) {
             let z = challenger.sample_f128_vec(log_n);
             let mut ood_la = None;
-            let (ood_msg, y, eq_z) = if factored {
+            let packed_ood =
+                (!factored && fold_block == 1 && log_n >= 2).then(|| PackedOod::new(&z));
+            let (ood_msg, y, eq_z) = if let Some(eq) = &packed_ood {
+                let (msg, y, la) = eq.rounds(&packed_witness);
+                ood_la = Some(la);
+                (msg, y, None)
+            } else if factored {
                 let (msg, y) = if lookahead.is_some() {
                     // Same factored sweep, plus the (f, eq_z) pair's own BLOCKED
                     // round-1 coefficients so the lookahead survives the β-glue.
@@ -2269,6 +2407,8 @@ pub(super) fn recursive_prover_with_basis_impl<Ch: Challenger>(
                 } else {
                     jit_ood_basis = Some(VirtualEqBasis::new(z, beta));
                 }
+            } else if let Some(eq) = packed_ood {
+                eq.add_to(&mut b_initial, beta);
             } else {
                 let eq_z = eq_z.expect("materialized OOD basis");
                 b_initial
@@ -2522,7 +2662,8 @@ pub(super) fn recursive_prover_with_basis_impl<Ch: Challenger>(
         t_grind += _t.elapsed();
     }
     let _t = Instant::now();
-    let opened_rows_0: Vec<Vec<F128>> = queries_0.iter().map(|&q| l0_row(q).to_vec()).collect();
+    let opened_rows_0 = l0_rows.open(&queries_0, l0_num_lanes);
+    drop(l0_rows);
     let initial_proof = RecursiveProof {
         opened_rows: opened_rows_0.clone(),
         merkle_proof: merkle_paths_for(l0_tree, block_len_0, &queries_0, strat(0)),
@@ -3516,6 +3657,73 @@ mod tests {
                 round_msg(&fb, &bx),
                 "fbase round msg (log_n {log_n})"
             );
+        }
+    }
+
+    #[test]
+    fn factored_packed_ood_rounds_match_dense() {
+        use super::{PackedOod, round_msg_eval_and_lookahead};
+        use crate::test_rng::Rng;
+        let mut rng = Rng::new(338);
+        for log in [2, 3, 7, 10, 13] {
+            let point: Vec<_> = (0..log).map(|_| rng.f128()).collect();
+            let f: Vec<_> = (0..(1 << log))
+                .map(|i| match (i / 4) % 3 {
+                    0 => F128::ZERO,
+                    1 => F128::ONE,
+                    _ => rng.f128(),
+                })
+                .collect();
+            let dense = build_eq_table(&point);
+            let eq = PackedOod::new(&point);
+            let (a, y, la) = eq.rounds(&f);
+            let (b, expected_y, expected_la) = round_msg_eval_and_lookahead(&f, &dense);
+            assert_eq!(
+                (a.u_0, a.u_2, y, la.u0, la.u2),
+                (b.u_0, b.u_2, expected_y, expected_la.u0, expected_la.u2)
+            );
+            let beta = rng.f128();
+            let mut base = f.clone();
+            eq.add_to(&mut base, beta);
+            assert_eq!(
+                base,
+                f.iter()
+                    .zip(&dense)
+                    .map(|(&x, &w)| x + beta * w)
+                    .collect::<Vec<_>>()
+            );
+        }
+    }
+
+    #[test]
+    fn sparse_double_fold_matches_the_field_fold() {
+        use super::{fold_packed_group, fold2_step_base, packed_fold_weights};
+        use crate::pcs::ring_switch::bit_basis;
+        use crate::test_rng::Rng;
+        let mut rng = Rng::new(167);
+        let r0 = F256 {
+            c0: rng.f128(),
+            c1: rng.f128(),
+        };
+        let r1 = F256 {
+            c0: rng.f128(),
+            c1: rng.f128(),
+        };
+        let weights = packed_fold_weights(r0, r1);
+        for i in 0..128 {
+            let one = bit_basis(i);
+            let groups = [
+                [one; 4],
+                [F128::ZERO, one, F128::ZERO, bit_basis(127 - i)],
+                [one, bit_basis(127 - i), one, bit_basis(63)],
+                [rng.f128(), rng.f128(), one, bit_basis(0)],
+            ];
+            for g in groups {
+                assert_eq!(
+                    fold_packed_group(&g, &weights, r0, r1),
+                    fold2_step_base(&g, 0, r0, r1)
+                );
+            }
         }
     }
 

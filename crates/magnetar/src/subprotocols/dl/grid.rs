@@ -127,6 +127,10 @@ fn grid_moments(
     // the lookups of nibbles) win there past `Pack::build`'s limit.
     let packs = Pack::build_with(&items, false);
     let packs = if packs.iter().map(|p| p.tables.bytes()).sum::<usize>() > GRID_BYTE_TABLES_MAX { Pack::build_with(&items, true) } else { packs };
+    let singletons: Vec<Vec<_>> = packs.iter().map(|pk| {
+        let bits: usize = pk.parts.iter().map(|&(i, _)| sources[i].0.used).sum();
+        (0..bits).map(|bit| pk.tables.sums(1 << bit)).collect()
+    }).collect();
     let nv = slot_info.len() - ng;
     // Each source's guard (all its output slots share it; None for a linear part).
     let source_guard: Vec<Option<usize>> = sources.iter().map(|(_, outs)| slot_info[outs[0].0].1).collect();
@@ -134,17 +138,39 @@ fn grid_moments(
     // the whole block adds to no grid point (every grid value of its guard is a XOR of zeros), so it is not read.
     let block_values = |ch: &Chunk, u0: usize, vals: &mut [K]| {
         vals.iter_mut().for_each(|v| *v = zero());
-        let live: u64 = source_guard.iter().enumerate().fold(0, |m, (i, g)| {
-            let on = g.is_none_or(|g| (ch.guards[g] >> u0) & bmask != 0);
-            m | (on as u64) << (i % 64)
-        });
-        let live = |i: usize| sources.len() > 64 || (live >> i) & 1 == 1;
-        // Eight cycles per pass of the column sums.
-        for pk in &packs {
+        for (pk, singletons) in packs.iter().zip(&singletons) {
+            let active = |i: usize| source_guard[i].is_none_or(|g| (ch.guards[g] >> u0) & bmask != 0);
+            if !pk.parts.iter().any(|&(i, _)| active(i)) {
+                continue;
+            }
             for b0 in (0..bw).step_by(8) {
                 let n = (bw - b0).min(8);
-                let words: [u64; 8] = std::array::from_fn(|k| if k < n { pk.word(|i| if live(i) { ch.word(sources[i].0, u0 + b0 + k) } else { 0 }) } else { 0 });
+                let t = u0 + b0;
+                let mut words = [0; 8];
+                if pk.parts.len() == 1 && sources[pk.parts[0].0].0.used == 64 {
+                    // A full-width source fills its lane and pack at offset zero.
+                    let lane = sources[pk.parts[0].0].0.lane;
+                    words[..n].copy_from_slice(&ch.lanes[lane][t..t + n]);
+                } else {
+                    for &(i, offset) in &pk.parts {
+                        if active(i) {
+                            for (k, word) in words[..n].iter_mut().enumerate() {
+                                *word |= ch.word(sources[i].0, t + k) << offset;
+                            }
+                        }
+                    }
+                }
                 if words == [0; 8] {
+                    continue;
+                }
+                // A repeated one-hot word selects one weight per output.
+                let first = words[0];
+                if first.is_power_of_two() && words[1..n].iter().all(|&w| w == first) {
+                    for (&s, &weight) in pk.outs.iter().zip(&singletons[first.trailing_zeros() as usize]) {
+                        for x in &mut vals[(s - ng) * bw + b0..][..n] {
+                            *x += weight;
+                        }
+                    }
                     continue;
                 }
                 let v = pk.tables.sums8(&words);
@@ -164,9 +190,10 @@ fn grid_moments(
             let mut vals = vec![zero(); nv * 64];
             let mut buckets = PatternSums::new(bw);
             let mut lin = vec![Wide::zero(); np * bw];
+            let mut constant = vec![Wide::zero(); np];
             let mut ws = vec![Mul::new(zero()); np];
             for c in 0..chunks {
-                ch.load(layout, planes, h * chunks + c);
+                ch.load_grid(layout, planes, h * chunks + c);
                 for blk in 0..per_chunk {
                     block_values(&ch, blk << l, &mut vals[blk * nv * bw..(blk + 1) * nv * bw]);
                 }
@@ -177,15 +204,20 @@ fn grid_moments(
                     }
                     for (j, &(p, g)) in slot_info[ng..].iter().enumerate() {
                         let v = &vals[j * bw..(j + 1) * bw];
-                        let sums = match g {
-                            Some(g) => {
-                                // Every grid value of G_g is a XOR of the block's guard bits.
-                                let pattern = (ch.guards[g] >> (blk << l)) & bmask;
-                                if pattern == 0 {
-                                    continue;
-                                }
-                                buckets.get(((j as u64) << 32) | pattern)
+                        let pattern = g.map_or(bmask, |g| (ch.guards[g] >> (blk << l)) & bmask);
+                        if pattern == 0 {
+                            continue;
+                        }
+                        // Constant factors give the same value at every Boolean point and zero
+                        // at any infinity digit. Weight this block once for all Boolean points.
+                        if pattern == bmask && v.iter().all(|&x| x == v[0]) {
+                            if v[0] != zero() {
+                                constant[p].madd(&ws[p], V::of(v[0]));
                             }
+                            continue;
+                        }
+                        let sums = match g {
+                            Some(_) => buckets.get(((j as u64) << 32) | pattern),
                             None => &mut lin[p * bw..(p + 1) * bw],
                         };
                         for (s, &x) in sums.iter_mut().zip(v) {
@@ -219,8 +251,9 @@ fn grid_moments(
                 }
             }
             for p in 0..np {
+                let fixed = constant[p].reduced();
                 for (b, &i) in grid.binary.iter().enumerate() {
-                    acc[p * size + i] = acc[p * size + i].add(lin[p * bw + b].reduced());
+                    acc[p * size + i] = acc[p * size + i].add3(lin[p * bw + b].reduced(), fixed);
                 }
             }
             (0..np * size).map(|i| hi[i / size][h] * acc[i].get()).collect::<Vec<K>>()
@@ -237,7 +270,7 @@ fn grid_moments(
     if !hole.is_empty() {
         // The tail row's value per point: sum_g G_g L_{p,g} + O_p at a tail cycle.
         let mut ch = Chunk::new(layout);
-        ch.load(layout, planes, tail.end - 1);
+        ch.load_grid(layout, planes, tail.end - 1);
         let mut vals = vec![zero(); nv * bw];
         block_values(&ch, 0, &mut vals);
         let mut value = vec![zero(); np];
@@ -349,4 +382,85 @@ pub(super) fn grid_rounds<P: ProverTr + ?Sized>(
         rs.push(r);
     }
     Ok((rs, claims, pis))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::subprotocols::spartan::kernels::Grid;
+
+    #[test]
+    fn sparse_grid_matches_dense_extension() {
+        const N: usize = 8;
+        let word = |t: usize| match (t / 32) % 4 {
+            0 => 0,
+            1 => 1u64 << 61,
+            2 => 1,
+            _ => (t as u64 + 3).wrapping_pow(13),
+        };
+        let small = |t: usize| ((t / 16 + t / 32) & 7) as u64;
+        let guard = |t: usize| match (t / 32) % 3 {
+            0 => true,
+            1 => false,
+            _ => t % 7 > 2,
+        };
+        let mut columns = vec![0; 68 * (1 << N) / 64];
+        for t in 0..1 << N {
+            let chunk = &mut columns[t / 64 * 68..][..68];
+            for (j, col) in chunk[..64].iter_mut().enumerate() {
+                *col |= (word(t) >> j & 1) << (t % 64);
+            }
+            for j in 0..3 {
+                chunk[64 + j] |= (small(t) >> j & 1) << (t % 64);
+            }
+            chunk[67] |= u64::from(guard(t)) << (t % 64);
+        }
+        let planes = Planes::dense(68, (1 << N) / 64, columns);
+        let mut layout = Layout::default();
+        layout.guards.push(vec![67]);
+        let wide = layout.place(&(0..64).map(|j| vec![j]).collect::<Vec<_>>());
+        let narrow = layout.place(&[vec![64], vec![65], vec![66]]);
+        let weights: Vec<_> = (0..64u128).map(|j| K::from_raw((j + 13).pow(11))).collect();
+        let small_weights = [K::from_raw(5), K::from_raw(7), K::from_raw(11)];
+        let sources: Vec<Source> = vec![
+            (wide, vec![(1, &weights)]),
+            (narrow, vec![(1, &small_weights)]),
+            (narrow, vec![(2, &small_weights)]),
+        ];
+        let info = [(usize::MAX, None), (0, Some(0)), (0, None)];
+        let point: Vec<_> = (0..N).map(|k| K::from_raw((k as u128 + 3).pow(9))).collect();
+        let sum = |v: u64, ws: &[K]| ws.iter().enumerate().filter(|(i, _)| v >> i & 1 != 0).fold(zero(), |s, (_, &w)| s + w);
+        for l in 2..=5 {
+            let grid = Grid::new(l);
+            let got = grid_moments(&planes, &layout, &sources, &info, 1, std::slice::from_ref(&point), &grid, &(0..0));
+            let mut expected = vec![zero(); grid.points()];
+            let bw = 1 << l;
+            for (block, eq) in eq_table(&point[l..]).into_iter().enumerate() {
+                for (i, dst) in expected.iter_mut().enumerate() {
+                    let mut bits = 0;
+                    let mut free = 0;
+                    let mut digits = i;
+                    for k in 0..l {
+                        match digits % 3 {
+                            1 => bits |= 1 << k,
+                            2 => free |= 1 << k,
+                            _ => {}
+                        }
+                        digits /= 3;
+                    }
+                    let (mut g, mut w, mut v) = (false, 0, 0);
+                    for b in (0..bw).filter(|b| b & !free == bits) {
+                        let t = block * bw + b;
+                        g ^= guard(t);
+                        w ^= word(t);
+                        v ^= small(t);
+                    }
+                    let linear = sum(v, &small_weights);
+                    let guarded = if g { sum(w, &weights) + linear } else { zero() };
+                    *dst += eq * (guarded + if free == 0 { linear } else { zero() });
+                }
+            }
+            assert_eq!(got, expected);
+        }
+    }
 }

@@ -6,8 +6,8 @@ use super::*;
 /// What the prover keeps of a slot between its commit-time exchange and its opening (W3), a prover choice: the bytes
 /// are the same in every mode.
 ///
-/// Kept (the default), the codeword (the tree's leaves, 2^R times the words) and the words stay resident through the
-/// PIOP. Released, only the tree's digest layers, the root and the OOD sample stay; the opening re-creates the rest
+/// Kept (the default), the codeword and the words stay available through the PIOP. Repeated coefficient vectors
+/// share storage and RS evaluations in the indexed representation. The dense codeword is 2^R times the words. Released, only the tree's digest layers, the root and the OOD sample stay; the opening re-creates the rest
 /// bit for bit from the carriers the seam hands back (`Pcs::wants_carriers`, [`restore`]), at the cost of one encode.
 /// On a large trace, release lowers the peak memory for more prove time, so it is an
 /// explicit opt-in (prover time first; large traces run on a high-memory machine).
@@ -39,10 +39,14 @@ impl std::str::FromStr for Residency {
 }
 
 /// A stand-in for the released words (one row of zeros): the layout's shape, none of its data.
-fn placeholder_layout(folding: usize) -> p3_sumcheck::layout::SuffixProver<F, EF> {
+pub(super) fn placeholder_layout(folding: usize) -> p3_sumcheck::layout::SuffixProver<F, EF> {
+    words_layout(vec![F::new(0); 1 << folding], folding)
+}
+
+pub(super) fn words_layout(elements: Vec<F>, folding: usize) -> p3_sumcheck::layout::SuffixProver<F, EF> {
     use p3_sumcheck::layout::{Layout, SuffixProver, Table};
-    let row = 1usize << folding;
-    let table = Table::new(p3_matrix::dense::RowMajorMatrix::new(vec![F::new(0); row], row));
+    let len = elements.len();
+    let table = Table::new(p3_matrix::dense::RowMajorMatrix::new(elements, len));
     <SuffixProver<F, EF> as Layout<F, EF>>::from_witness(<SuffixProver<F, EF> as Layout<F, EF>>::new_witness(vec![table], folding))
 }
 
@@ -62,18 +66,22 @@ pub(super) fn release(data: &mut WhirData, g: &Geometry) -> PcsResult<()> {
 /// message), put back as the tree's leaves. Rows are spot-checked against the committed root.
 pub(super) fn restore(data: &mut WhirData, g: &Geometry, carriers: Carriers<'_>, root: &[u8; 32]) -> PcsResult<()> {
     use p3_commit::{Encoder, Mmcs as _};
-    use p3_sumcheck::layout::{Layout, SuffixProver, Table};
     let _span = crate::runtime::measure::span("whir.restore");
     let words = words64(carriers, 1 << g.log)?;
     let elements = PackedWords::<F>::from_word_vec(words).ok_or(PcsError::Witness("packed words".into()))?.into_elements();
     let folding = g.folds[0];
     let codeword = {
         let _span = crate::runtime::measure::span("whir.restore.encode");
-        Domain::default().encode_batch_borrowed(p3_matrix::dense::RowMajorMatrixView::new(&elements, 1 << folding), g.profile.log_inv_rate)
+        let width = 1 << folding;
+        let rate = g.profile.log_inv_rate;
+        match p3_binary_pcs::whir::IndexedCodeword::encode(&elements, width, rate) {
+            Some(indexed) => super::codeword::InitialRows::Indexed(indexed),
+            None => super::codeword::InitialRows::Dense(Domain::default().encode_batch_borrowed(
+                p3_matrix::dense::RowMajorMatrixView::new(&elements, width), rate,
+            )),
+        }
     };
-    let len = elements.len();
-    let table = Table::new(p3_matrix::dense::RowMajorMatrix::new(elements, len));
-    data.data.layout = <SuffixProver<F, EF> as Layout<F, EF>>::from_witness(<SuffixProver<F, EF> as Layout<F, EF>>::new_witness(vec![table], folding));
+    data.data.layout = words_layout(elements, folding);
     let rows = p3_matrix::Matrix::height(&codeword);
     let width = p3_matrix::Matrix::width(&codeword);
     let tree = std::sync::Arc::get_mut(&mut data.data.merkle_data).ok_or(PcsError::Witness("the WHIR tree is shared at the opening".into()))?;

@@ -183,23 +183,23 @@ mod neon {
 macro_rules! unroll5 {
     ($i:ident => $body:block) => {{
         {
-            let $i = 0usize;
+            const $i: usize = 0;
             $body
         }
         {
-            let $i = 1usize;
+            const $i: usize = 1;
             $body
         }
         {
-            let $i = 2usize;
+            const $i: usize = 2;
             $body
         }
         {
-            let $i = 3usize;
+            const $i: usize = 3;
             $body
         }
         {
-            let $i = 4usize;
+            const $i: usize = 4;
             $body
         }
     }};
@@ -212,26 +212,59 @@ pub(crate) fn permute<L: Lane>(state: &mut [L; 25]) {
     for rc in RC {
         // θ.
         let mut c = [a[0]; 5];
-        unroll5!(x => { c[x] = a[x].xor3(a[x + 5], a[x + 10]).xor3(a[x + 15], a[x + 20]); });
+        unroll5!(X => { c[X] = a[X].xor3(a[X + 5], a[X + 10]).xor3(a[X + 15], a[X + 20]); });
         // θ's column update, ρ and π.
         let mut b = [a[0]; 25];
-        unroll5!(x => {
-            let d = c[(x + 4) % 5].xor(c[(x + 1) % 5].rotl(1));
-            unroll5!(y => {
-                let i = x + 5 * y;
+        unroll5!(X => {
+            let d = c[(X + 4) % 5].xor(c[(X + 1) % 5].rotl(1));
+            unroll5!(Y => {
+                let i = X + 5 * Y;
                 b[PI[i]] = a[i].xor(d).rotl(ROT[i]);
             });
         });
         // χ.
-        unroll5!(y => {
-            unroll5!(x => {
-                a[x + 5 * y] = b[x + 5 * y].chi(b[(x + 1) % 5 + 5 * y], b[(x + 2) % 5 + 5 * y]);
+        unroll5!(Y => {
+            unroll5!(X => {
+                a[X + 5 * Y] = b[X + 5 * Y].chi(b[(X + 1) % 5 + 5 * Y], b[(X + 2) % 5 + 5 * Y]);
             });
         });
         // ι.
         a[0] = a[0].xor(L::splat(rc));
     }
     *state = a;
+}
+
+/// Two Keccak states using the ARM SHA3 instructions. The caller must detect the feature.
+/// As in the vendored Plonky3 kernel, RAX1 fuses the θ parity rotation, XAR fuses
+/// the θ update with ρ, and BCAX computes χ.
+#[cfg(target_arch = "aarch64")]
+#[inline(always)]
+pub(crate) unsafe fn permute_sha3(s: &mut [std::arch::aarch64::uint64x2_t; 25]) {
+    use std::arch::aarch64::*;
+    let mut a = *s;
+    for rc in RC {
+        let mut c = [a[0]; 5];
+        unroll5!(X => {
+            let first = veor3q_u64(a[X], a[X + 5], a[X + 10]);
+            c[X] = veor3q_u64(first, a[X + 15], a[X + 20]);
+        });
+        let mut b = [a[0]; 25];
+        unroll5!(X => {
+            let parity = vrax1q_u64(c[(X + 4) % 5], c[(X + 1) % 5]);
+            unroll5!(Y => {
+                const I: usize = X + 5 * Y;
+                const RIGHT: i32 = ((64 - ROT[I]) % 64) as i32;
+                b[PI[I]] = vxarq_u64::<RIGHT>(a[I], parity);
+            });
+        });
+        unroll5!(Y => {
+            unroll5!(X => {
+                a[X + 5 * Y] = vbcaxq_u64(b[X + 5 * Y], b[(X + 2) % 5 + 5 * Y], b[(X + 1) % 5 + 5 * Y]);
+            });
+        });
+        a[0] = veorq_u64(a[0], vdupq_n_u64(rc));
+    }
+    *s = a;
 }
 
 /// The scalar permutation.

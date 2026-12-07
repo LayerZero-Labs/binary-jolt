@@ -122,7 +122,7 @@ pub type BooleanWhirProver<F, EF, Dft, MT, Challenger> =
     WhirProver<EF, F, Dft, MT, Challenger, Binding<F, EF>>;
 
 /// Prover-side data retained between committing and opening.
-pub type BooleanWhirData<F, EF, MT> = WhirProverData<F, EF, MT, Binding<F, EF>>;
+pub type BooleanWhirData<F, EF, MT, M = RowMajorMatrix<F>> = WhirProverData<F, EF, MT, Binding<F, EF>, M>;
 
 /// A batched trace of Boolean columns, discharged through the additive-domain proximity argument.
 pub type BooleanWhirTracePcs<F, EF, Dft, MT, Challenger> =
@@ -277,7 +277,7 @@ where
     /// Never for a table this scheme committed.
     ///
     /// Its alphabet is byte aligned and its height is a power of two.
-    fn packing(prover_data: &BooleanWhirData<F, EF, MT>) -> BitPackingView<'_, F> {
+    fn packing<M>(prover_data: &BooleanWhirData<F, EF, MT, M>) -> BitPackingView<'_, F> {
         BitPacking::from_packed(prover_data.table(0).poly(0))
             .expect("a committed table is a hypercube over a byte-aligned level")
     }
@@ -516,9 +516,9 @@ where
     ///
     /// Before the transcript moves, no claim, or a claim of the wrong width.
     #[allow(clippy::type_complexity)]
-    pub fn open_weighted_deferred(
+    pub fn open_weighted_deferred<M: p3_matrix::Matrix<F>>(
         &self,
-        prover_data: BooleanWhirData<F, EF, MT>,
+        prover_data: BooleanWhirData<F, EF, MT, M>,
         openings: &[WeightedOpening<EF>],
         suffix_tensors: &[Option<&SuffixTensors<EF, F>>],
         challenger: &mut Challenger,
@@ -546,7 +546,7 @@ where
             .collect();
         let opening = self
             .inner
-            .open_with_initial_weight(prover_data, weight, challenger)
+            .open_with_initial_weight_on(prover_data, weight, challenger)
             .map_err(BooleanWhirError::Commit)?;
         Ok((values, BooleanWhirDeferredProof { reduction, opening }))
     }

@@ -97,7 +97,37 @@ pub(super) fn prove_with_leaves<P: ProverTr>(tr: &mut P, planes: &Planes, map: &
     // their (r0, r1)-bound tables).
     let tail = planes.tail_chunks();
     let tails = Tails { pairs: 32 * tail.start..32 * tail.end, quads: 16 * tail.start..16 * tail.end };
-    let mut trees = tree_layers(planes, claims, addrs, root.is_none());
+    let sparse: Vec<_> = claims.iter().map(|c| if root.is_none() {
+        super::sparse_cycles::SparseCycles::from_planes(planes, &c.bits)
+    } else { None }).collect();
+    let mut trees = if sparse.iter().any(Option::is_some) {
+        let mut supplied = addrs.map(Vec::into_iter);
+        claims
+            .iter()
+            .zip(&sparse)
+            .map(|(c, s)| {
+                let addr = supplied
+                    .as_mut()
+                    .map(|a| vec![a.next().expect("one address table per claim")]);
+                if s.is_some() {
+                    TreeLayer {
+                        addr: Vec::new(),
+                        pairs: None,
+                        rho: c.rho.clone(),
+                        d: c.bits.len(),
+                        point: c.point.clone(),
+                        claim: c.value,
+                    }
+                } else {
+                    tree_layers(planes, std::slice::from_ref(c), addr, true)
+                        .pop()
+                        .expect("one tree")
+                }
+            })
+            .collect()
+    } else {
+        tree_layers(planes, claims, addrs, root.is_none())
+    };
     let grouped = address_groups(&trees, claims, &dds);
     let mut bufs: (Vec<u128>, Vec<u128>) = (Vec::new(), Vec::new());
     let mut out = Vec::new();
@@ -121,7 +151,7 @@ pub(super) fn prove_with_leaves<P: ProverTr>(tr: &mut P, planes: &Planes, map: &
             continue;
         }
         let layer = Layer { trees, ivars: s_step, n, tails: &tails, cw, child_tabs, weighted: root.is_some() };
-        let (msg, r_pre) = layer.prove(tr, &gamma, &grouped, &mut bufs)?;
+        let (msg, r_pre) = layer.prove(tr, &gamma, &grouped, &mut bufs, &sparse[..trees.len()])?;
         // Children values: left/right at (r'_i, r'_u).
         tr.send(&msg);
         tr.grind(G_SIGMA);
@@ -193,7 +223,7 @@ fn address_groups(trees: &[TreeLayer], claims: &[EqAddrClaim], dds: &[usize]) ->
     let _sp = crate::runtime::measure::span("tree.groups");
     let mut g: Vec<Option<std::sync::Arc<AddrGroups>>> = Vec::with_capacity(trees.len());
     for (i, tl) in trees.iter().enumerate() {
-        let large = dds[i] > 1 && tl.pairs.is_none() && tl.d > HIST_BITS;
+        let large = dds[i] > 1 && tl.pairs.is_none() && !tl.addr.is_empty() && tl.d > HIST_BITS;
         let same = (0..i).find(|&k| g[k].is_some() && claims[k].bits == claims[i].bits);
         g.push(large.then(|| same.map_or_else(|| std::sync::Arc::new(AddrGroups::new(&tl.addr)), |k| g[k].clone().unwrap())));
     }
@@ -231,11 +261,47 @@ struct Layer<'a> {
 impl Layer<'_> {
     /// The layer's sumcheck: the i rounds, the first u round (and for small alphabets the second), the batched u
     /// rounds. Returns the children values at the end point and the point (r'_i || r'_u).
-    fn prove<P: ProverTr>(&self, tr: &mut P, gamma: &[K], grouped: &[Option<std::sync::Arc<AddrGroups>>], bufs: &mut (Vec<u128>, Vec<u128>)) -> Result<(Vec<K>, Vec<K>)> {
+    fn prove<P: ProverTr>(
+        &self,
+        tr: &mut P,
+        gamma: &[K],
+        grouped: &[Option<std::sync::Arc<AddrGroups>>],
+        bufs: &mut (Vec<u128>, Vec<u128>),
+        sparse: &[Option<super::sparse_cycles::SparseCycles>],
+    ) -> Result<(Vec<K>, Vec<K>)> {
         let (trees, ivars) = (self.trees, self.ivars);
         let sp = crate::runtime::measure::span("tree.irounds");
         let small = trees.iter().all(|tl| tl.small());
-        let hists = self.hists(grouped, small);
+        // Individually built pair-coded trees release their raw addresses. If the last
+        // indexed tree finishes, a mixed-width layer must still dispatch per tree.
+        let per_tree = sparse.iter().any(Option::is_some) || (!small && trees.iter().any(|tl| tl.addr.is_empty()));
+        let hists = if per_tree {
+            Some(
+                trees
+                    .iter()
+                    .zip(sparse)
+                    .zip(grouped)
+                    .map(|((tl, s), group)| {
+                        if let Some(s) = s {
+                            return s.histogram(&tl.point[ivars..]);
+                        }
+                        if let Some(group) = group {
+                            return group.hist(&tl.point[ivars..]);
+                        }
+                        addr_hists(
+                            std::slice::from_ref(tl),
+                            ivars,
+                            tl.small(),
+                            &self.tails.pairs,
+                        )
+                        .pop()
+                        .expect("one histogram")
+                    })
+                    .collect(),
+            )
+        } else {
+            self.hists(grouped, small)
+        };
         let mut insts: Vec<crate::subprotocols::sumcheck::ProductInst> = trees
             .iter()
             .enumerate()
@@ -251,6 +317,21 @@ impl Layer<'_> {
         // --- bind i: L(u) = sum_i eq(r'_i, i) V(2i, u) and R alike, as lookups on the address.
         let e = eq_table(&r_pre);
         let vals: Vec<ChildValues> = trees.iter().enumerate().map(|(ti, tl)| ChildValues::new(&tl.rho, tl.d, &self.child_tabs[ti], &e, self.cw[ti])).collect();
+        if per_tree {
+            let hists = hists.as_deref().expect("one histogram per tree");
+            let msg = super::sparse_cycles::rounds(
+                tr,
+                trees,
+                sparse,
+                hists,
+                &vals,
+                insts,
+                &mut r_pre,
+                bufs,
+                &self.tails.pairs,
+            )?;
+            return Ok((msg, r_pre));
+        }
         // First u round: from the pair histograms, or streamed from the addresses.
         let q = match (&hists, small) {
             (Some(h), true) => self.u_round0_pairs(h, &vals),

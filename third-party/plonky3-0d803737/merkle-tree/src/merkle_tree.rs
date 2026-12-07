@@ -71,6 +71,17 @@ pub struct MerkleTree<F, W, M, const N: usize, const DIGEST_ELEMS: usize> {
 // between its commitment and its opening and puts back a bit-identical re-encoding. No transcript, proof or verifier
 // change.
 impl<F, W, M, const N: usize, const DIGEST_ELEMS: usize> MerkleTree<F, W, M, N, DIGEST_ELEMS> {
+    /// Change the storage type of each leaf matrix while retaining its digest layers.
+    /// Every replacement must have the same dimensions and entries as the matrix it wraps.
+    pub fn map_leaves<T>(self, wrap: impl FnMut(M) -> T) -> MerkleTree<F, W, T, N, DIGEST_ELEMS> {
+        MerkleTree {
+            leaves: self.leaves.into_iter().map(wrap).collect(),
+            digest_layers: self.digest_layers,
+            arity_schedule: self.arity_schedule,
+            _phantom: PhantomData,
+        }
+    }
+
     /// Moves the leaf matrices out, keeping the digest layers: a prover that re-creates the leaves bit for bit
     /// before it opens the tree again can release them in between.
     pub fn take_leaves(&mut self) -> Vec<M> {

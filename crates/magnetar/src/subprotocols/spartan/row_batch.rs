@@ -55,6 +55,9 @@ fn binary_upper(
             for (sum, &(i, j)) in acc.iter_mut().zip(&pairs) {
                 let x = (((a >> (width * i)) ^ (a >> (width * j))) & mask) as u64;
                 let y = (((b >> (width * i)) ^ (b >> (width * j))) & mask) as u64;
+                if x == 0 || y == 0 {
+                    continue;
+                }
                 sum.madd(
                     &Mul::new(e),
                     V::of(tabs.sum_bits(&[x]) * tabs.sum_bits(&[y])),

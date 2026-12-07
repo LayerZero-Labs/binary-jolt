@@ -1,3 +1,4 @@
+// Modified by LayerZero Labs in 2026 (from Plonky3); see third-party/plonky3-0d803737/MODIFICATIONS.md.
 //! Binary-field evaluation domains for the WHIR commitment scheme.
 
 use p3_binary_dft::{AdditiveRsEncoder, LchNtt, PolyBasisNtt, domain_point};
@@ -170,6 +171,26 @@ const fn supports(assumption: SecurityAssumption) -> bool {
     !matches!(assumption, SecurityAssumption::CapacityBound)
 }
 
+// NULLSTAR FORK (prover only): high zero coefficients are already RS padding.
+// Reducing the message height and extending the padding by the same number of bits
+// preserves every evaluation. Keep at least 64 rows together for batched leaf hashing.
+fn trim_zero_rows(
+    mut message: RowMajorMatrixView<'_, Poly64>,
+    mut log_inv_rate: usize,
+) -> (RowMajorMatrixView<'_, Poly64>, usize) {
+    let height = message.values.len().checked_div(message.width).expect("nonzero row width");
+    assert!(height.is_power_of_two() && height * message.width == message.values.len(), "power-of-two message height");
+    while message.values.len() / message.width > 64 {
+        let half = message.values.len() / 2;
+        if message.values[half..].iter().any(|v| v.to_bits() != 0) {
+            break;
+        }
+        message.values = &message.values[..half];
+        log_inv_rate += 1;
+    }
+    (message, log_inv_rate)
+}
+
 impl<Ntt> Encoder<Poly64> for BinaryWhirDomain<Poly64, Ntt>
 where
     AdditiveRsEncoder<Poly64, Ntt>: Encoder<Poly64>,
@@ -195,6 +216,7 @@ where
         message: RowMajorMatrixView<'_, Poly64>,
         log_inv_rate: usize,
     ) -> RowMajorMatrix<Poly64> {
+        let (message, log_inv_rate) = trim_zero_rows(message, log_inv_rate);
         self.encoder.encode_batch_borrowed(message, log_inv_rate)
     }
 
@@ -204,6 +226,7 @@ where
         log_inv_rate: usize,
         sink: &RowSink<'_, Poly64>,
     ) -> RowMajorMatrix<Poly64> {
+        let (message, log_inv_rate) = trim_zero_rows(message, log_inv_rate);
         self.encoder
             .encode_batch_borrowed_with(message, log_inv_rate, sink)
     }

@@ -31,18 +31,18 @@ pub fn enabled() -> bool {
     *ENV.get_or_init(|| std::env::var("MAGNETAR_SHOUT_SPARSE").is_ok_and(|v| v == "1")) || SPARSE_SHOUT.with(|s| s.get())
 }
 
-/// The address histograms of the cycle pairs by parity on their support, for several eq points h_g at once:
-/// F_even,g(k) = sum_j eq(h_g, j) [a(2j) = k] and F_odd,g(k) = sum_j eq(h_g, j) [a(2j + 1) = k] over the 2^len(h)
-/// pairs j, at every address k that some cycle fetches (also where a sum is 0).
+/// Sparse fetch-address histograms. For address k, point g and low cycle
+/// residue b, store the equality mass of cycles fetching k at residue b.
 #[derive(Clone, Debug, PartialEq)]
-pub struct ParitySupport {
+pub struct AddressSupport<const BINS: usize> {
     /// The distinct fetch addresses, ascending.
     pub keys: Vec<u32>,
-    /// [F_even,g(k), F_odd,g(k)] at keys[i] for point g: index i * ng + g.
-    pub vals: Vec<[K; 2]>,
-    /// The number of eq points.
+    /// One histogram at index i * ng + g for address keys[i] and point g.
+    pub vals: Vec<[K; BINS]>,
     pub ng: usize,
 }
+
+pub type ParitySupport = AddressSupport<2>;
 
 /// Block-local buckets: an open-addressing table over the (address, parity) keys a block of cycle pairs touches,
 /// with a per-call random odd multiplier (a guest cannot choose addresses that share one probe chain) and
@@ -60,17 +60,17 @@ struct Local {
 }
 
 impl Local {
-    fn new(pairs: usize, ng: usize, mul: u64) -> Self {
-        // A block touches at most 2 * pairs keys; twice that many slots keeps the table at most half full.
-        let bits = (4 * pairs).next_power_of_two().trailing_zeros().max(4);
+    fn new(cycles: usize, ng: usize, mul: u64) -> Self {
+        // At most one key per cycle.
+        let bits = (2 * cycles).next_power_of_two().trailing_zeros().max(4);
         Local {
             slots: vec![(0, 0, 0); 1 << bits],
             mask: (1 << bits) - 1,
             shift: 64 - bits,
             mul,
             generation: 0,
-            touched: Vec::with_capacity(2 * pairs),
-            sums: Vec::with_capacity(2 * pairs * ng),
+            touched: Vec::with_capacity(cycles),
+            sums: Vec::with_capacity(cycles * ng),
         }
     }
 
@@ -108,16 +108,24 @@ impl Local {
 /// pair count without one); the blocks wholly inside it are not read, and their eq mass goes to both parities of
 /// that address. The values are exact field sums, so they depend neither on the thread count nor on the hash.
 pub fn parity_support(addr: &[u32], hs: &[&[K]], tail: usize) -> ParitySupport {
+    address_support(addr, hs, tail)
+}
+
+/// Group consecutive cycles into BINS residues. Whole blocks in the constant
+/// tail add their equality mass to each residue of the last address.
+pub(crate) fn address_support<const BINS: usize>(addr: &[u32], hs: &[&[K]], tail: usize) -> AddressSupport<BINS> {
     let ng = hs.len();
-    assert!(ng > 0, "at least one point");
+    assert!(ng > 0 && BINS.is_power_of_two());
     let vars = hs[0].len();
-    assert!(addr.len() == 2 << vars && hs.iter().all(|h| h.len() == vars), "2^(vars + 1) addresses");
-    let s = vars.min(10);
+    assert!(addr.len() == BINS << vars && hs.iter().all(|h| h.len() == vars));
+    let bits = BINS.trailing_zeros();
+    // Keep the number of raw cycles per block and worker scratch bounded.
+    let s = vars.min(11 - bits as usize);
     let los: Vec<Vec<K>> = hs.iter().map(|h| eq_table(&h[..s])).collect();
     let his: Vec<Vec<K>> = hs.iter().map(|h| eq_table_par(&h[s..])).collect();
-    let (all, pairs) = (his[0].len(), 1usize << s);
+    let (all, groups) = (his[0].len(), 1usize << s);
     // The blocks with a pair before the tail's.
-    let nblk = tail.div_ceil(pairs).min(all);
+    let nblk = tail.div_ceil(groups).min(all);
     let parts = nblk.clamp(1, rayon::current_num_threads());
     let per = nblk.div_ceil(parts).max(1);
     let state = std::hash::RandomState::new();
@@ -126,22 +134,16 @@ pub fn parity_support(addr: &[u32], hs: &[&[K]], tail: usize) -> ParitySupport {
     let tables: Vec<(Vec<u32>, Vec<K>)> = (0..nblk.div_ceil(per))
         .into_par_iter()
         .map(|part| {
-            let mut local = Local::new(pairs, ng, mul);
+            let mut local = Local::new(BINS * groups, ng, mul);
             let mut index: HashMap<u32, u32> = HashMap::with_hasher(state.clone());
             let (mut keys, mut sums): (Vec<u32>, Vec<K>) = (Vec::new(), Vec::new());
             for b in part * per..((part + 1) * per).min(nblk) {
                 local.start();
-                // The block's previous key and its local index: a loop body refetches the same rows.
-                let mut last: Option<(u32, usize)> = None;
-                for (l, pair) in addr[b * 2 * pairs..(b + 1) * 2 * pairs].chunks_exact(2).enumerate() {
-                    for (par, &a) in pair.iter().enumerate() {
-                        assert!(a < 1 << 31, "fetch address {a}");
-                        let key = a << 1 | par as u32;
-                        let i = match last {
-                            Some((k, i)) if k == key => i,
-                            _ => local.index(key, ng),
-                        };
-                        last = Some((key, i));
+                for (l, cycles) in addr[b * BINS * groups..(b + 1) * BINS * groups].chunks_exact(BINS).enumerate() {
+                    for (residue, &a) in cycles.iter().enumerate() {
+                        assert!(a <= u32::MAX >> bits, "fetch address {a}");
+                        let key = a << bits | residue as u32;
+                        let i = local.index(key, ng);
                         for (x, lo) in local.sums[i * ng..(i + 1) * ng].iter_mut().zip(&los) {
                             *x += lo[l];
                         }
@@ -165,12 +167,12 @@ pub fn parity_support(addr: &[u32], hs: &[&[K]], tail: usize) -> ParitySupport {
     let mut entries: Vec<(u32, u32, u32)> =
         tables.iter().enumerate().flat_map(|(p, (keys, _))| keys.iter().enumerate().map(move |(i, &k)| (k, p as u32, i as u32))).collect();
     entries.par_sort_unstable_by_key(|e| e.0);
-    let mut out = ParitySupport { keys: Vec::new(), vals: Vec::new(), ng };
+    let mut out = AddressSupport { keys: Vec::new(), vals: Vec::new(), ng };
     for (key, p, i) in entries {
-        let (a, par) = (key >> 1, (key & 1) as usize);
+        let (a, par) = (key >> bits, key as usize & (BINS - 1));
         if out.keys.last() != Some(&a) {
             out.keys.push(a);
-            out.vals.resize(out.vals.len() + ng, [zero(); 2]);
+            out.vals.resize(out.vals.len() + ng, [zero(); BINS]);
         }
         let base = out.vals.len() - ng;
         let src = &tables[p as usize].1[i as usize * ng..(i as usize + 1) * ng];
@@ -184,15 +186,15 @@ pub fn parity_support(addr: &[u32], hs: &[&[K]], tail: usize) -> ParitySupport {
             Ok(i) => i,
             Err(i) => {
                 out.keys.insert(i, a);
-                out.vals.splice(i * ng..i * ng, std::iter::repeat_n([zero(); 2], ng));
+                out.vals.splice(i * ng..i * ng, std::iter::repeat_n([zero(); BINS], ng));
                 i
             }
         };
         for (g, hi) in his.iter().enumerate() {
             let mass = crate::subprotocols::sumcheck::tail::hole_mass(hi, nblk..all);
-            let v = &mut out.vals[at * ng + g];
-            v[0] += mass;
-            v[1] += mass;
+            for v in &mut out.vals[at * ng + g] {
+                *v += mass;
+            }
         }
     }
     out
@@ -212,13 +214,16 @@ impl ParitySupport {
         out
     }
 
-    /// For every point g: sum_k F_even,g(k) e(k) and sum_k F_odd,g(k) e(k), with e read at the support only.
-    pub fn dots(&self, e: impl Fn(u32) -> K + Sync) -> Vec<[K; 2]> {
+}
+
+impl<const BINS: usize> AddressSupport<BINS> {
+    /// For each point and residue, multiply its histogram by e on the address support.
+
+    pub fn dots(&self, e: impl Fn(u32) -> K + Sync) -> Vec<[K; BINS]> {
         let ng = self.ng;
-        let add = |mut a: Vec<[K; 2]>, b: Vec<[K; 2]>| {
+        let add = |mut a: Vec<[K; BINS]>, b: Vec<[K; BINS]>| {
             for (x, y) in a.iter_mut().zip(&b) {
-                x[0] += y[0];
-                x[1] += y[1];
+                for (a, b) in x.iter_mut().zip(y) { *a += *b; }
             }
             a
         };
@@ -226,17 +231,16 @@ impl ParitySupport {
             .par_iter()
             .enumerate()
             .fold(
-                || vec![[zero(); 2]; ng],
+                || vec![[zero(); BINS]; ng],
                 |mut acc, (i, &k)| {
                     let ek = e(k);
                     for (a, v) in acc.iter_mut().zip(&self.vals[i * ng..(i + 1) * ng]) {
-                        a[0] += v[0] * ek;
-                        a[1] += v[1] * ek;
+                        for (a, &v) in a.iter_mut().zip(v) { *a += v * ek; }
                     }
                     acc
                 },
             )
-            .reduce(|| vec![[zero(); 2]; ng], add)
+            .reduce(|| vec![[zero(); BINS]; ng], add)
     }
 }
 
@@ -273,6 +277,16 @@ impl SparseHist {
     pub fn combine(sup: &ParitySupport, r0: &[K]) -> SparseHist {
         assert_eq!(r0.len(), sup.ng);
         let vals = sup.vals.par_chunks(sup.ng.max(1)).flat_map_iter(|v| v.iter().zip(r0).map(|(&[e, d], &r)| (one() + r) * e + r * d)).collect();
+        SparseHist { keys: sup.keys.clone(), vals, ng: sup.ng }
+    }
+
+    /// Weight the low cycle residues to recover the full-cycle histogram of each point.
+    pub(crate) fn combine_residues<const BINS: usize>(sup: &AddressSupport<BINS>, weights: &[Vec<K>]) -> SparseHist {
+        let vals = sup.vals.par_chunks(sup.ng).with_min_len(128).flat_map_iter(|groups| {
+            groups.iter().zip(weights).map(|(residues, weights)| {
+                residues.iter().zip(weights).fold(zero(), |sum, (&v, &w)| sum + v * w)
+            })
+        }).collect();
         SparseHist { keys: sup.keys.clone(), vals, ng: sup.ng }
     }
 

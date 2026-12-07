@@ -64,6 +64,8 @@ use crate::{
 };
 
 pub mod affine;
+pub(super) mod deferred_l0;
+pub use deferred_l0::likely_indexed_l0;
 pub(crate) mod extension;
 
 // ===================================================================

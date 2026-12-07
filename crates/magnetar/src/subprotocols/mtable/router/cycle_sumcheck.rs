@@ -73,13 +73,23 @@ fn cov_eq(gamma_c: K, r_u: &[K], rho: &[K]) -> SplitEq {
 /// = Σ_{j: τ(j) >> k = t'} eq(ρ, τ(j) mod 2^k) comes from the rows, U_c^(k) from its split eq.
 struct CovRound {
     eq_k: Vec<K>,
-    u: SplitEq,
+    /// The common factor of sibling U values. Their sum is exactly this factor.
+    pair: SplitEq,
+    even: K,
     k: usize,
 }
 
 impl CovRound {
     fn new(gamma_c: K, r_u: &[K], rho: &[K]) -> Self {
-        CovRound { eq_k: eq_table(rho), u: cov_eq(gamma_c, r_u, rho), k: rho.len() }
+        let k = rho.len();
+        let mut pair = SplitEq::new(&r_u[k + 1..]);
+        let scale = gamma_c * eq_eval(&r_u[..k], rho);
+        pair.hi.iter_mut().for_each(|h| *h *= scale);
+        CovRound { eq_k: eq_table(rho), pair, even: one() + r_u[k], k }
+    }
+
+    fn u(&self, x: usize) -> K {
+        (self.even + if x & 1 == 0 { zero() } else { one() }) * self.pair.at(x >> 1)
     }
 
     /// H_c^(k) at 64-cycle block w's 64 >> k positions, from the block's rows in every table
@@ -99,18 +109,32 @@ impl CovRound {
     /// Block w's part of the next round's message (k ≤ 5: its pairs lie inside the block).
     fn msg(&self, views: &[RowView], rows: &[(usize, usize)], w: usize) -> (K, K) {
         let (mut x0, mut x2) = (zero(), zero());
-        if rows.iter().all(|r| r.0 == r.1) {
-            return (x0, x2);
-        }
         let seg = 64 >> self.k;
-        let mut h = [zero(); 32];
+        // Linearity in H lets sparse rows contribute directly, even if several land on the same pair.
+        if rows.iter().map(|&(lo, hi)| hi - lo).sum::<usize>() <= seg / 2 {
+            let mask = (1 << self.k) - 1;
+            for (v, &(lo, hi)) in views.iter().zip(rows) {
+                for &t in &v.tau[lo..hi] {
+                    let t = t as usize;
+                    let h = self.eq_k[t & mask];
+                    let x = t >> self.k;
+                    let contribution = h * self.pair.at(x >> 1);
+                    if x & 1 == 0 {
+                        x0 += contribution;
+                    }
+                    x2 += contribution;
+                }
+            }
+            return (self.even * x0, x2);
+        }
+        let mut h = [zero(); 64];
         self.h(views, rows, &mut h[..seg]);
         for i in 0..seg / 2 {
-            let (u0, u1) = (self.u.at(seg * w + 2 * i), self.u.at(seg * w + 2 * i + 1));
-            x0 += h[2 * i] * u0;
-            x2 += (h[2 * i] + h[2 * i + 1]) * (u0 + u1);
+            let u = self.pair.at(seg * w / 2 + i);
+            x0 += h[2 * i] * u;
+            x2 += (h[2 * i] + h[2 * i + 1]) * u;
         }
-        (x0, x2)
+        (self.even * x0, x2)
     }
 }
 
@@ -124,8 +148,8 @@ struct UTables {
 }
 
 impl UTables {
-    fn new(lane_w: &[&[Vec<K>]]) -> Self {
-        let lanes = lane_w[0].len();
+    fn new(lane_w: &[Vec<K>]) -> Self {
+        let lanes = lane_w[0].len() / 64;
         let mut rows = vec![[0u128; UG]; lanes * 8 * 256];
         for s in 0..lanes {
             for q in 0..8 {
@@ -134,7 +158,7 @@ impl UTables {
                     let step = 1usize << k;
                     for v in 0..step {
                         for (p, w) in lane_w.iter().enumerate() {
-                            t[v + step][p] = t[v][p] ^ w[s][8 * q + k].to_raw();
+                            t[v + step][p] = t[v][p] ^ w[64 * s + 8 * q + k].to_raw();
                         }
                     }
                 }
@@ -225,71 +249,118 @@ const STREAM_MIN: usize = 1 << 20;
 /// The U_r values of a 64-cycle chunk (see [`u_tables`]).
 struct UGen<'a> {
     planes: &'a Planes,
-    /// (stored slot, width) of each source block.
-    blocks: Vec<(usize, usize)>,
+    /// Each point's weights in the same packed column order as the copy runs.
+    lane_weights: Vec<Vec<K>>,
+    /// Consecutive stored slots copied into a flat array of the varying source columns.
+    copies: Vec<(usize, std::ops::Range<usize>)>,
+    lanes: usize,
+    /// Contribution of source columns with exactly the same mask in every block.
+    fixed: Vec<[[u128; UG]; 64]>,
     groups: Vec<std::ops::Range<usize>>,
     tabs: Vec<UTables>,
 }
 
 impl<'a> UGen<'a> {
     fn new(planes: &'a Planes, blocks: &'a [(usize, usize)], weights: &[Vec<K>]) -> Self {
-        let lane_w: Vec<Vec<Vec<K>>> = weights
-            .iter()
-            .map(|w| {
-                let mut at = 0;
-                blocks
-                    .iter()
-                    .map(|&(_, wd)| {
-                        let mut v = vec![zero(); 64];
-                        v[..wd].copy_from_slice(&w[at..at + wd]);
-                        at += wd;
-                        v
-                    })
-                    .collect()
-            })
-            .collect();
-        let groups: Vec<std::ops::Range<usize>> = (0..weights.len().div_ceil(UG)).map(|g| g * UG..((g + 1) * UG).min(weights.len())).collect();
-        let tabs = groups.iter().map(|g| UTables::new(&lane_w[g.clone()].iter().map(|w| &w[..]).collect::<Vec<_>>())).collect();
-        // Stored slots of the blocks (compact CPU planes keep every source block).
-        let blocks = blocks.iter().map(|&(b, w)| (planes.stored_range(b, w), w)).collect();
-        UGen { planes, blocks, groups, tabs }
+        let groups: Vec<_> = (0..weights.len().div_ceil(UG)).map(|g| g * UG..((g + 1) * UG).min(weights.len())).collect();
+        let cols: Vec<_> = blocks.iter().flat_map(|&(base, width)| base..base + width).collect();
+        let varying = cols.iter().filter(|&&z| planes.repeated_mask(z).is_none()).count();
+        let factor = varying * 4 <= cols.len() * 3;
+        let mut fixed = vec![[[0; UG]; 64]; groups.len()];
+        // A stored column can supply several logical source bits. U is linear in those
+        // bits, so accumulate their weights once before any chunk is transposed.
+        let mut by_slot = vec![Vec::new(); planes.stride()];
+        for (i, &z) in cols.iter().enumerate() {
+            if let Some(mut mask) = planes.repeated_mask(z).filter(|_| factor) {
+                while mask != 0 {
+                    let t = mask.trailing_zeros() as usize;
+                    mask &= mask - 1;
+                    for (rows, group) in fixed.iter_mut().zip(&groups) {
+                        for (k, p) in group.clone().enumerate() {
+                            rows[t][k] ^= weights[p][i].to_raw();
+                        }
+                    }
+                }
+            } else {
+                let slot = planes.slot(z).expect("stored M Router source");
+                by_slot[slot].push(i);
+            }
+        }
+        let mut copies: Vec<(usize, std::ops::Range<usize>)> = Vec::new();
+        let mut lane_w = vec![Vec::new(); weights.len()];
+        let mut count = 0;
+        for (slot, inputs) in by_slot.iter().enumerate().filter(|(_, cols)| !cols.is_empty()) {
+            for (dst, weights) in lane_w.iter_mut().zip(weights) {
+                dst.push(inputs.iter().fold(zero(), |s, &i| s + weights[i]));
+            }
+            match copies.last_mut() {
+                Some((_, run)) if run.end == slot => run.end += 1,
+                _ => copies.push((count, slot..slot + 1)),
+            }
+            count += 1;
+        }
+        let lanes = count.div_ceil(64);
+        for row in &mut lane_w { row.resize(lanes * 64, zero()); }
+        let tabs = groups.iter().map(|g| UTables::new(&lane_w[g.clone()])).collect();
+        UGen { planes, lane_weights: lane_w, copies, lanes, fixed, groups, tabs }
     }
 
-    /// Evaluate each U on the six low coordinates directly from bit planes.
-    /// A column's 64-bit mask selects equality weights shared by every routed point.
-    fn folded_chunk(&self, w: usize, eq: &ByteTables, weights: &[Vec<K>], sums: &mut [crate::field::simd::Wide]) {
-        sums.fill(crate::field::simd::Wide::zero());
+    /// Fold the contribution shared by every chunk once at the six low challenges.
+    fn folded_fixed(&self, eq: &[K]) -> Vec<crate::field::simd::Wide> {
+        use crate::field::simd::{V, Wide};
+        let mut sums = vec![Wide::zero(); self.lane_weights.len()];
+        for (group, fixed) in self.groups.iter().zip(&self.fixed) {
+            for (&e, row) in eq.iter().zip(fixed) {
+                for (k, p) in group.clone().enumerate() {
+                    sums[p].madd2(V::of(e), V::of(K::from_raw(row[k])));
+                }
+            }
+        }
+        sums
+    }
+
+    /// Add the contribution of this chunk's varying source masks to the shared folded values.
+    fn folded_chunk(&self, w: usize, eq: &ByteTables, fixed: &[crate::field::simd::Wide], sums: &mut [crate::field::simd::Wide]) {
+        sums.copy_from_slice(fixed);
         let chunk = self.planes.stored_chunk(w);
-        let mut offset = 0;
-        for &(start, width) in &self.blocks {
-            for (i, &mask) in chunk[start..start + width].iter().enumerate() {
+        for (offset, run) in &self.copies {
+            for (i, &mask) in chunk[run.clone()].iter().enumerate() {
                 if mask == 0 {
                     continue;
                 }
                 let mass = crate::field::simd::Mul::new(eq.sum_bits(&[mask]));
-                for (sum, row) in sums.iter_mut().zip(weights) {
-                    let weight = row[offset + i];
+                for (sum, row) in sums.iter_mut().zip(&self.lane_weights) {
+                    let weight = row[*offset + i];
                     if weight != zero() {
                         sum.madd(&mass, crate::field::simd::V::of(weight));
                     }
                 }
             }
-            offset += width;
         }
     }
 
     /// f(p, t, U_p(64 w + t)) for every point p and t < 64.
     #[inline]
-    fn chunk(&self, w: usize, mut f: impl FnMut(usize, usize, K)) {
+    fn chunk(&self, w: usize, f: impl FnMut(usize, usize, K)) {
+        self.selected(w, u64::MAX, f);
+    }
+
+    /// The selected cycles of a block. A one-row block needs only its active pair before binding.
+    #[inline]
+    fn selected(&self, w: usize, mut cycles: u64, mut f: impl FnMut(usize, usize, K)) {
         let cw = self.planes.stored_chunk(w);
         let mut lanes = [[0u64; 64]; 5];
-        for (lane, &(base, wd)) in lanes.iter_mut().zip(&self.blocks) {
-            lane[..wd].copy_from_slice(&cw[base..base + wd]);
-            transpose64(lane);
+        let flat = lanes.as_flattened_mut();
+        for (dst, src) in &self.copies {
+            flat[*dst..*dst + src.len()].copy_from_slice(&cw[src.clone()]);
         }
-        for t in 0..64 {
-            for (g, tb) in self.groups.iter().zip(&self.tabs) {
-                let mut acc = [0u128; UG];
+        let lanes = &mut lanes[..self.lanes];
+        lanes.iter_mut().for_each(transpose64);
+        while cycles != 0 {
+            let t = cycles.trailing_zeros() as usize;
+            cycles &= cycles - 1;
+            for ((g, tb), fixed) in self.groups.iter().zip(&self.tabs).zip(&self.fixed) {
+                let mut acc = fixed[t];
                 for (s, lane) in lanes.iter().enumerate() {
                     if lane[t] != 0 {
                         tb.add(&mut acc, s, lane[t]);
@@ -380,12 +451,33 @@ fn fold_block(blk: *mut K, h: &[K], us: &[K], seg: usize, r: K) -> (K, K) {
     (x0, x2)
 }
 
+/// A block with at most one routed row in each source table.
+#[inline]
+fn singleton_rows(rows: &[(usize, usize)]) -> bool {
+    rows.iter().all(|&(lo, hi)| hi - lo <= 1)
+}
+
+/// Fold U in place for a block with one H entry at `position`. Its bound H mass alone
+/// suffices for every remaining low-variable round. Store it after the folded U values.
+#[inline]
+fn fold_singleton(block: &mut [K], position: usize, mass: K, r: K) -> (K, K) {
+    let half = block.len() / 2;
+    for j in 0..half {
+        let u0 = block[2 * j];
+        block[j] = u0 + r * (u0 + block[2 * j + 1]);
+    }
+    let h = mass * (r + if position & 1 == 0 { one() } else { zero() });
+    block[half] = h;
+    let pair = (position >> 1) & !1;
+    let x0 = if position & 2 == 0 { h * block[pair] } else { zero() };
+    (x0, h * (block[pair] + block[pair + 1]))
+}
+
 /// The fixed data of the t phase for a non-decreasing τ: the pairs (routed row points, then the coverage pair), the
 /// 64-cycle blocks holding a routed row (`occupied`, and each block's slot in the in-place tables), and the planes'
 /// row-free tail.
 struct TPhase<'a> {
     views: &'a [RowView<'a>],
-    weights: &'a [Vec<K>],
     gen: UGen<'a>,
     gamma_c: K,
     r_u: &'a [K],
@@ -401,7 +493,9 @@ struct TPhase<'a> {
     /// Block w's positions in view i are starts[i][w] .. starts[i][w + 1].
     starts: Vec<Vec<usize>>,
     occupied: Vec<usize>,
+    /// Offset of each occupied block; one-row blocks hold 32 bound U values and one H mass.
     slots: Vec<Option<usize>>,
+    stored_len: usize,
     /// Blocks of the planes' tail without an M row, and each routed point's U there.
     tail: std::ops::Range<usize>,
     ut: Vec<K>,
@@ -418,21 +512,19 @@ impl<'a> TPhase<'a> {
         let (tail, ut) = Self::tail(planes, views, &gen, nr);
         let nblocks = (1usize << n) / 64;
         let starts: Vec<Vec<usize>> = views.iter().map(|v| (0..=nblocks).into_par_iter().map(|w| v.tau.partition_point(|&t| (t as usize) < 64 * w)).collect()).collect();
-        let mut phase = TPhase { views, weights, gen, gamma_c, r_u, eqs, table_of, nr, np, blocks: nblocks, starts, occupied: Vec::new(), slots: Vec::new(), tail, ut };
+        let mut phase = TPhase { views, gen, gamma_c, r_u, eqs, table_of, nr, np, blocks: nblocks, starts, occupied: Vec::new(), slots: Vec::with_capacity(nblocks), stored_len: 0, tail, ut };
         // Until six low variables are bound, H is identically zero on each block containing no routed row. Its U is
         // still needed at the compact level: it is generated once, after those six challenges are known.
-        let mut occupied = Vec::new();
-        phase.slots = (0..nblocks)
-            .map(|w| {
-                if phase.rows(w).iter().any(|&(a, b)| a < b) {
-                    occupied.push(w);
-                    Some(occupied.len() - 1)
-                } else {
-                    None
-                }
-            })
-            .collect();
-        phase.occupied = occupied;
+        for w in 0..nblocks {
+            let rows = phase.rows(w);
+            if rows.iter().any(|&(a, b)| a < b) {
+                phase.occupied.push(w);
+                phase.slots.push(Some(phase.stored_len));
+                phase.stored_len += if singleton_rows(&rows) { 33 } else { 64 };
+            } else {
+                phase.slots.push(None);
+            }
+        }
         phase
     }
 
@@ -464,11 +556,7 @@ impl<'a> TPhase<'a> {
             return (tail, Vec::new());
         }
         let mut ut = vec![zero(); nr];
-        gen.chunk(tail.start, |p, t, x| {
-            if t == 0 {
-                ut[p] = x;
-            }
-        });
+        gen.selected(tail.start, 1, |p, _, x| ut[p] = x);
         (tail, ut)
     }
 
@@ -481,52 +569,60 @@ impl<'a> TPhase<'a> {
         out
     }
 
-    /// Round 0: generate U of every occupied block into `u` (stream stores) and return the first message.
+    /// Round 0: read only active pairs on singleton blocks; store the full U on dense blocks.
     fn first_message(&self, u: &mut [Vec<K>]) -> (K, K) {
         let _s = crate::runtime::measure::span("m.router.u");
-        let (nr, np, views, table_of) = (self.nr, self.np, self.views, &self.table_of);
-        let stored_len = 64 * self.occupied.len();
-        let cov = cov_eq(self.gamma_c, self.r_u, &[]);
+        let stored_len = self.stored_len;
+        let cov = CovRound::new(self.gamma_c, self.r_u, &[]);
         let outs: Vec<Out> = u.iter_mut().map(|v| Out(v.spare_capacity_mut()[..stored_len].as_mut_ptr() as *mut K)).collect();
         self.occupied
             .par_iter()
-            .enumerate()
             .fold(
-                || (zero(), zero(), vec![[zero(); 64]; np]),
-                |(mut x0, mut x2, mut uv), (slot, &w)| {
-                    self.gen.chunk(w, |p, t, x| {
-                        uv[p][t] = x;
-                    });
-                    for (out, uv) in outs.iter().zip(&uv) {
-                        for (t, &x) in uv.iter().enumerate() {
-                            // SAFETY: entry 64 slot + t < stored_len of the table (16-byte aligned), written
-                            // by this chunk only; the task fences before returning.
-                            unsafe { stream(out.0.add(64 * slot + t), x) };
-                        }
-                    }
-                    stream_fence();
+                || (zero(), zero(), vec![[zero(); 64]; self.nr]),
+                |(mut x0, mut x2, mut uv), &w| {
                     let rows = self.rows(w);
-                    for (t, o) in uv[nr].iter_mut().enumerate() {
-                        *o = cov.at(64 * w + t);
-                    }
-                    let mut h = [zero(); 64];
-                    let mut part = [zero(); 64];
-                    for (p, (e, uv)) in self.eqs.iter().zip(&uv).enumerate() {
-                        if p < nr {
-                            h_chunk(e, &views[table_of[p]], rows[table_of[p]], 64 * w, &mut h);
-                        } else {
-                            // Coverage: every table's rows.
-                            h.fill(zero());
-                            for (v, &rr) in views.iter().zip(&rows) {
-                                h_chunk(e, v, rr, 64 * w, &mut part);
-                                h.iter_mut().zip(&part).for_each(|(a, &b)| *a += b);
+                    let sparse = singleton_rows(&rows);
+                    let cycles = if sparse {
+                        self.views.iter().zip(rows).fold(0, |mask, (view, (lo, hi))| {
+                            if lo == hi { mask } else { mask | (3 << (view.tau[lo] & 62)) }
+                        })
+                    } else {
+                        u64::MAX
+                    };
+                    self.gen.selected(w, cycles, |p, t, x| uv[p][t] = x);
+                    if !sparse {
+                        let slot = self.slots[w].unwrap();
+                        for (out, values) in outs.iter().zip(&uv) {
+                            for (t, &x) in values.iter().enumerate() {
+                                // SAFETY: the dense block reserves 64 entries for this worker.
+                                unsafe { stream(out.ptr().add(slot + t), x) };
                             }
                         }
-                        for j in 0..32 {
-                            let (h0, h1) = (h[2 * j], h[2 * j + 1]);
-                            if h0 != zero() || h1 != zero() {
-                                x0 += h0 * uv[2 * j];
-                                x2 += (h0 + h1) * (uv[2 * j] + uv[2 * j + 1]);
+                        stream_fence();
+                    }
+                    let (c0, c2) = cov.msg(self.views, &rows[..self.views.len()], w);
+                    x0 += c0;
+                    x2 += c2;
+                    for (p, values) in uv.iter().enumerate() {
+                        let table = self.table_of[p];
+                        let view = &self.views[table];
+                        let (lo, hi) = rows[table];
+                        if hi - lo <= 32 {
+                            for j in lo..hi {
+                                let t = view.tau[j] as usize & 63;
+                                let h = self.eqs[p].at(view.row(j));
+                                let u0 = values[t & !1];
+                                if t & 1 == 0 {
+                                    x0 += h * u0;
+                                }
+                                x2 += h * (u0 + values[t | 1]);
+                            }
+                        } else {
+                            let mut h = [zero(); 64];
+                            h_chunk(&self.eqs[p], view, (lo, hi), 64 * w, &mut h);
+                            for (hs, us) in h.chunks_exact(2).zip(values.chunks_exact(2)) {
+                                x0 += hs[0] * us[0];
+                                x2 += (hs[0] + hs[1]) * (us[0] + us[1]);
                             }
                         }
                     }
@@ -543,27 +639,43 @@ impl<'a> TPhase<'a> {
         let cov = CovRound::new(self.gamma_c, self.r_u, &[r]);
         self.occupied
             .par_iter()
-            .enumerate()
             .fold(
-                || (zero(), zero()),
-                |(mut x0, mut x2), (slot, &w)| {
+                || (zero(), zero(), vec![[zero(); 64]; self.nr]),
+                |(mut x0, mut x2, mut uv), &w| {
                     let mut h = [zero(); 64];
                     let rows = self.rows(w);
+                    let slot = self.slots[w].unwrap();
+                    let delayed = singleton_rows(&rows);
+                    if delayed {
+                        self.gen.chunk(w, |p, t, u| uv[p][t] = u);
+                    }
                     let (y0, y2) = cov.msg(views, &rows[..views.len()], w);
                     x0 += y0;
                     x2 += y2;
                     for p in 0..self.nr {
-                        h_chunk(&self.eqs[p], &views[table_of[p]], rows[table_of[p]], 64 * w, &mut h);
-                        // SAFETY: block w of table p, read then written by this task only.
-                        let blk = unsafe { outs[p].ptr().add(64 * slot) };
-                        let us: [K; 64] = std::array::from_fn(|i| unsafe { *blk.add(i) });
-                        let (y0, y2) = fold_block(blk, &h, &us, 64, r);
+                        let table = table_of[p];
+                        let view = &views[table];
+                        let (lo, hi) = rows[table];
+                        // SAFETY: slot reserves 33 entries for delayed blocks, 64 for dense blocks.
+                        let blk = unsafe { outs[p].ptr().add(slot) };
+                        let (y0, y2) = if delayed {
+                            let (position, h) = if lo == hi { (0, zero()) } else { (view.tau[lo] as usize & 63, self.eqs[p].at(view.row(lo))) };
+                            let msg = fold_singleton(&mut uv[p], position, h, r);
+                            // SAFETY: all 33 initialized values fit in this worker's disjoint block.
+                            unsafe { std::ptr::copy_nonoverlapping(uv[p].as_ptr(), blk, 33) };
+                            msg
+                        } else {
+                            h_chunk(&self.eqs[p], view, (lo, hi), 64 * w, &mut h);
+                            let us: [K; 64] = std::array::from_fn(|i| unsafe { *blk.add(i) });
+                            fold_block(blk, &h, &us, 64, r)
+                        };
                         x0 += y0;
                         x2 += y2;
                     }
-                    (x0, x2)
+                    (x0, x2, uv)
                 },
             )
+            .map(|(x0, x2, _)| (x0, x2))
             .reduce(|| (zero(), zero()), add_pair)
     }
 
@@ -574,19 +686,30 @@ impl<'a> TPhase<'a> {
         let cov = CovRound::new(self.gamma_c, self.r_u, point);
         self.occupied
             .par_iter()
-            .enumerate()
             .with_min_len(64)
             .fold(
                 || (zero(), zero()),
-                |(mut x0, mut x2), (slot, &w)| {
-                    let (y0, y2) = cov.msg(self.views, &self.rows(w)[..self.views.len()], w);
+                |(mut x0, mut x2), &w| {
+                    let rows = self.rows(w);
+                    let slot = self.slots[w].unwrap();
+                    let delayed = singleton_rows(&rows);
+                    let (y0, y2) = cov.msg(self.views, &rows[..self.views.len()], w);
                     x0 += y0;
                     x2 += y2;
-                    for out in outs {
-                        // SAFETY: block w of the table, read then written by this task only.
-                        let blk = unsafe { out.ptr().add(64 * slot) };
-                        let src: [K; 64] = std::array::from_fn(|i| if i < 2 * seg { unsafe { *blk.add(i) } } else { zero() });
-                        let (y0, y2) = fold_block(blk, &src[..seg], &src[seg..2 * seg], seg, r);
+                    for (p, out) in outs.iter().enumerate() {
+                        let table = self.table_of[p];
+                        let (lo, hi) = rows[table];
+                        // SAFETY: this worker owns the initialized input and output of this block.
+                        let blk = unsafe { out.ptr().add(slot) };
+                        let (y0, y2) = if delayed {
+                            let pos = if lo == hi { 0 } else { (self.views[table].tau[lo] as usize & 63) >> (point.len() - 1) };
+                            let mass = unsafe { *blk.add(seg) };
+                            let data = unsafe { std::slice::from_raw_parts_mut(blk, seg) };
+                            fold_singleton(data, pos, mass, r)
+                        } else {
+                            let src: [K; 64] = std::array::from_fn(|i| if i < 2 * seg { unsafe { *blk.add(i) } } else { zero() });
+                            fold_block(blk, &src[..seg], &src[seg..2 * seg], seg, r)
+                        };
                         x0 += y0;
                         x2 += y2;
                     }
@@ -602,17 +725,28 @@ impl<'a> TPhase<'a> {
         let (nr, blocks, slots, tail) = (self.nr, self.blocks, &self.slots, &self.tail);
         let r = *point.last().expect("a challenge");
         let mut compact = Tables::new(2 * self.np, blocks);
-        let low_weights = ByteTables::new(&eq_table(point));
+        let eq = eq_table(point);
+        let fixed = self.gen.folded_fixed(&eq);
+        let low_weights = ByteTables::new(&eq);
         let destinations: Vec<_> = (0..2 * nr).map(|p| compact.out(p)).collect();
         (0..blocks).into_par_iter().for_each_init(|| vec![crate::field::simd::Wide::zero(); nr], |sums, w| {
             if slots[w].is_none() && !tail.contains(&w) {
-                self.gen.folded_chunk(w, &low_weights, self.weights, sums);
+                self.gen.folded_chunk(w, &low_weights, &fixed, sums);
             }
+            let rows = self.rows(w);
+            let delayed = singleton_rows(&rows);
             for (p, out) in outs.iter().enumerate() {
                 let (h, u) = if let Some(slot) = slots[w] {
-                    // SAFETY: this occupied slot holds two H values followed by two U values after round five.
-                    let block = unsafe { std::slice::from_raw_parts(out.ptr().add(64 * slot), 4) };
-                    (block[0] + r * (block[0] + block[1]), block[2] + r * (block[2] + block[3]))
+                    let table = self.table_of[p];
+                    // SAFETY: both layouts initialize at least four entries in the owned slot.
+                    let block = unsafe { std::slice::from_raw_parts(out.ptr().add(slot), 4) };
+                    if delayed {
+                        let (lo, hi) = rows[table];
+                        let lower = lo == hi || self.views[table].tau[lo] & 32 == 0;
+                        (block[2] * (r + if lower { one() } else { zero() }), block[0] + r * (block[0] + block[1]))
+                    } else {
+                        (block[0] + r * (block[0] + block[1]), block[2] + r * (block[2] + block[3]))
+                    }
                 } else if tail.contains(&w) {
                     (zero(), self.ut[p])
                 } else {
@@ -631,7 +765,7 @@ impl<'a> TPhase<'a> {
             cov.h(self.views, &self.rows(w)[..self.views.len()], &mut h);
             h[0]
         });
-        compact.fill(2 * nr + 1, |w| cov.u.at(w));
+        compact.fill(2 * nr + 1, |w| cov.u(w));
         // SAFETY: every table was filled above.
         unsafe { compact.written() };
         compact
@@ -651,15 +785,14 @@ fn round(tr: &mut impl ProverTr, (c0, c2): (K, K), claim: K, grind: u32) -> (K, 
 /// The coverage pair has no table until then. Its U is an eq and its H comes from the rows
 /// ([`CovRound`]). Messages and challenges agree with [`product_rounds`] on the full tables.
 ///
-/// The first rounds fold in place, block by block: block w of U_r (entries 64 w .. 64 w + 63) holds after round
-/// k ≥ 1 the 32 >> (k − 1) values of H_r^(k) then those of U_r^(k) at positions (32 >> (k − 1)) w .. — so no table
-/// is allocated and every write lands on lines the task has just read. Round 1 regenerates H from its rows. A message
-/// pair lies inside a block up to round 5; then the blocks' values move to compact tables for the remaining rounds.
-/// The coverage pair's message comes from [`CovRound`] each round, and its compact tables from it too.
+/// A block with at most one row from each table delays U until the first challenge. It stores
+/// 32 folded U values and one H mass per point. Each subsequent challenge halves U and multiplies
+/// the mass by the equality factor selected by the routed index. Dense blocks reserve 64 entries
+/// per point for their in-place folds. After round six all blocks enter common compact tables.
 #[allow(clippy::too_many_arguments)]
 fn t_phase_sorted<P: ProverTr>(tr: &mut P, planes: &Planes, blocks: &[(usize, usize)], weights: &[Vec<K>], points: &[(usize, &[K])], cov: (K, &[K]), views: &[RowView], n: usize, mut claim: K, grind: u32) -> (Vec<K>, K) {
     let phase = TPhase::new(planes, blocks, weights, points, cov, views, n);
-    let stored_len = 64 * phase.occupied.len();
+    let stored_len = phase.stored_len;
     let mut u: Vec<Vec<K>> = (0..phase.nr).map(|_| crate::runtime::pool::storage::<K>(stored_len)).collect();
     let msg = phase.first_message(&mut u);
     let _s = crate::runtime::measure::span("m.router.t");
@@ -853,7 +986,10 @@ impl Tables {
 
     /// Table i's storage.
     fn out(&mut self, i: usize) -> Out {
-        Out(self.buf.spare_capacity_mut()[i * self.len..(i + 1) * self.len].as_mut_ptr() as *mut K)
+        assert!(i < self.count);
+        // The allocation covers count * len entries. Retain pointers to disjoint
+        // tables without taking another mutable slice of the whole allocation.
+        Out(unsafe { self.buf.as_mut_ptr().add(i * self.len) })
     }
 
     /// Table i := [f(0), .., f(len − 1)], in parallel.
@@ -993,3 +1129,6 @@ pub(super) fn router_t_phase<P: ProverTr>(tr: &mut P, c: &Circuit, planes: &Plan
         (r_t, e_t)
     })
 }
+
+#[cfg(test)]
+mod tests;

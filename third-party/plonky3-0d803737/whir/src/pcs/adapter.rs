@@ -1,3 +1,4 @@
+// Modified by LayerZero Labs in 2026 (from Plonky3); see third-party/plonky3-0d803737/MODIFICATIONS.md.
 //! Adapter implementing the multilinear PCS trait for the WHIR protocol.
 
 use alloc::sync::Arc;
@@ -33,7 +34,7 @@ use crate::pcs::proof::PcsProof;
 /// A clone shares the Merkle data and the committed tables, so it skips the codeword re-encode
 /// and the Merkle rebuild; a prefix layout still copies its stacked polynomial.
 #[derive(Clone)]
-pub struct WhirProverData<F, EF, MT, L>
+pub struct WhirProverData<F, EF, MT, L, M = DenseMatrix<F>>
 where
     F: Field,
     EF: ExtensionField<F>,
@@ -46,18 +47,23 @@ where
     ///
     /// Clones share it; an opening drops its reference once a later round replaces the initial
     /// commitment, or when the run ends.
-    pub merkle_data: Arc<MT::ProverData<DenseMatrix<F>>>,
+    pub merkle_data: Arc<MT::ProverData<M>>,
     /// Marker tying the data to its extension field; carries no runtime state.
     _marker: PhantomData<EF>,
 }
 
-impl<F, EF, MT, L> WhirProverData<F, EF, MT, L>
+impl<F, EF, MT, L, M> WhirProverData<F, EF, MT, L, M>
 where
     F: Field,
     EF: ExtensionField<F>,
     MT: Mmcs<F>,
     L: Layout<F, EF>,
 {
+    /// Assemble a prover handle from a committed matrix and its witness layout.
+    pub fn from_parts(layout: L, merkle_data: Arc<MT::ProverData<M>>) -> Self {
+        Self { layout, merkle_data, _marker: PhantomData }
+    }
+
     /// Returns source table `id` retained by the committed layout.
     pub fn table(&self, id: usize) -> &Table<F> {
         self.layout.table(id)

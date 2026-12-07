@@ -1,3 +1,4 @@
+// Modified by LayerZero Labs in 2026 (from Flock); see third-party/flock-d5050a6b/MODIFICATIONS.md.
 //! PCS commit phase: pack → RS encode (additive NTT) → Merkle root.
 //!
 //! Uses [`AdditiveNttF128`], the binius-style LCH NTT with neighbors-last
@@ -14,7 +15,10 @@
 //! The codeword is a flat sequence of `2^k_code` F_{2^128} elements. Each
 //! Merkle leaf is **one** F_{2^128} element = 16 bytes.
 
-use core::{mem::size_of, slice::from_raw_parts};
+use core::{
+    mem::{MaybeUninit, size_of},
+    slice::{from_raw_parts, from_raw_parts_mut},
+};
 use std::{env::var_os, mem::take, ptr::write_bytes, thread::scope};
 
 use merkle::{cap_layer, merkle_tree};
@@ -466,6 +470,73 @@ pub fn commit(z_packed: &[F128], params: &PcsParams) -> (Commitment, ProverData)
     commit_into(z_packed, params, codeword)
 }
 
+/// NULLSTAR FORK: read a ranged witness directly into the CPU encoder's
+/// message region. The callback receives initialized words and can fail.
+pub fn commit_from_reader<E>(
+    params: &PcsParams,
+    read: impl FnOnce(&mut [F128]) -> Result<(), E>,
+) -> Result<(Commitment, ProverData), E> {
+    params.validate();
+    let n = params.codeword_len_f128();
+    let mut codeword = try_take_f128(n).unwrap_or_else(|| Vec::with_capacity(n));
+    codeword.clear();
+    codeword.resize(params.msg_len_f128(), F128::ZERO);
+    read(&mut codeword)?;
+    let prefix = coefficient_prefix(&codeword, params.num_ntts());
+    if let Some(index) = indexed_message(&codeword, prefix, params) {
+        let codeword = indexed_encode(index, codeword, params);
+        return Ok(commit_merkle(codeword, params));
+    }
+    // SAFETY: capacity is at least n. The prefix is initialized by the
+    // callback. MaybeUninit permits the remaining allocation to be written.
+    let allocation =
+        unsafe { from_raw_parts_mut(codeword.as_mut_ptr().cast::<MaybeUninit<F128>>(), n) };
+    let (message, tail) = allocation.split_at_mut(prefix);
+    replicate_message_fill(tail, message);
+    // SAFETY: each replica was just copied from the initialized message.
+    unsafe { codeword.set_len(n) };
+    let start = (n / prefix).ilog2() as usize;
+    Ok(commit_merkle(
+        commit_encode_finish(codeword, params.num_ntts(), start, params),
+        params,
+    ))
+}
+
+/// The smallest power-of-two prefix of whole positions that contains every
+/// nonzero coefficient. One position also represents the zero polynomial.
+fn coefficient_prefix(message: &[F128], lanes: usize) -> usize {
+    let live = message
+        .iter()
+        .rposition(|x| !x.is_zero())
+        .map_or(0, |i| i + 1);
+    live.div_ceil(lanes).next_power_of_two() * lanes
+}
+
+fn indexed_message(
+    message: &[F128],
+    prefix: usize,
+    params: &PcsParams,
+) -> Option<super::ligerito::deferred_l0::Indexed> {
+    if prefix != message.len() || params.lane_major() {
+        return None;
+    }
+    super::ligerito::deferred_l0::Indexed::for_commit(message, params.num_ntts(), params.log_inv_rate)
+}
+
+fn indexed_encode(
+    index: super::ligerito::deferred_l0::Indexed,
+    mut codeword: Vec<F128>,
+    params: &PcsParams,
+) -> Vec<F128> {
+    let len = params.codeword_len_f128();
+    codeword.clear();
+    let start = index.write_prefix(&mut codeword.spare_capacity_mut()[..len]);
+    drop(index);
+    // SAFETY: write_prefix initializes every word of the full region above.
+    unsafe { codeword.set_len(len) };
+    commit_encode_finish(codeword, params.num_ntts(), start, params)
+}
+
 /// Like [`commit`], but reuses a caller-provided codeword buffer instead of
 /// allocating its own. The buffer must have length `codeword_len`; its
 /// CONTENTS may be arbitrary (uninit/stale) — every slot is written here:
@@ -520,7 +591,7 @@ fn copy_message(dst: &mut [F128], src: &[F128], t: usize, pos: core::ops::Range<
 fn cpu_commit_from_message(msg: &[F128], params: &PcsParams) -> (Vec<F128>, Vec<Hash>) {
     let mut codeword = take_f128(params.n_positions() * params.num_ntts());
     replicate_message_fill(&mut codeword, msg);
-    let codeword = commit_encode_finish(codeword, params.num_ntts(), params);
+    let codeword = commit_encode_finish(codeword, params.num_ntts(), params.log_inv_rate, params);
     let bytes: &[u8] = unsafe {
         from_raw_parts(
             codeword.as_ptr() as *const u8,
@@ -569,6 +640,12 @@ pub fn commit_encode_into(
     assert_eq!(z_packed.len(), params.msg_len_f128());
     let codeword_len = params.n_positions() * params.num_ntts();
     assert_eq!(codeword.len(), codeword_len);
+    // NULLSTAR FORK: a zero high half of the message is one more copy-only
+    // butterfly layer. Repeat its smallest live power-of-two prefix directly.
+    let prefix = coefficient_prefix(z_packed, params.num_ntts());
+    if let Some(index) = indexed_message(z_packed, prefix, params) {
+        return indexed_encode(index, codeword, params);
+    }
     // RS encoding of [z, 0, …, 0] starts with `log_inv_rate` butterfly layers
     // whose bottom inputs are all zero — each is a pure copy, so after those
     // layers the buffer holds 2^log_inv_rate replicas of z. Write that state
@@ -576,14 +653,15 @@ pub fn commit_encode_into(
     // replaces) and start the NTT at layer `log_inv_rate`, skipping those
     // layers' full-buffer reads and multiplies.
     let t_fill = std::time::Instant::now();
-    replicate_message_fill(&mut codeword, z_packed);
+    replicate_message_fill(&mut codeword, &z_packed[..prefix]);
     if std::env::var_os("FLOCK_COMMIT_TIMING").is_some() {
         eprintln!(
             "[commit-timing] replicate-fill: {:.2} ms",
             t_fill.elapsed().as_secs_f64() * 1e3
         );
     }
-    commit_encode_finish(codeword, params.num_ntts(), params)
+    let start = (codeword.len() / prefix).ilog2() as usize;
+    commit_encode_finish(codeword, params.num_ntts(), start, params)
 }
 
 /// [`commit_encode_into`] with a pool/fresh buffer.
@@ -1145,7 +1223,7 @@ fn replicate_lane_major_fill(codeword: &mut [F128], q: &[F128], t: usize, d: usi
 /// the zero-padded coefficient vector `[msg, 0, …, 0]`. Pair with
 /// `forward_transform_interleaved_from_layer(…, r)`. Every slot of `codeword`
 /// is written (input contents may be stale/uninit).
-pub(crate) fn replicate_message_fill(codeword: &mut [F128], msg: &[F128]) {
+pub(crate) fn replicate_message_fill<T: Copy + Send + Sync>(codeword: &mut [T], msg: &[T]) {
     let msg_len = msg.len();
     debug_assert!(codeword.len().is_multiple_of(msg_len));
     const COPY_CHUNK: usize = 1 << 16;
@@ -1178,7 +1256,7 @@ fn finalize_commit(
     live_lanes: usize,
     params: &PcsParams,
 ) -> (Commitment, ProverData) {
-    let codeword = commit_encode_finish(codeword, live_lanes, params);
+    let codeword = commit_encode_finish(codeword, live_lanes, params.log_inv_rate, params);
     commit_merkle(codeword, params)
 }
 
@@ -1187,6 +1265,7 @@ fn finalize_commit(
 fn commit_encode_finish(
     mut codeword: Vec<F128>,
     live_lanes: usize,
+    start_layer: usize,
     params: &PcsParams,
 ) -> Vec<F128> {
     let timing = std::env::var_os("FLOCK_COMMIT_TIMING").is_some();
@@ -1198,13 +1277,14 @@ fn commit_encode_finish(
     // `live_lanes..num_ntts` are identically zero (the caller's contract) and
     // ride through untouched — zero lanes encode to zero codewords, so the
     // buffer the Merkle hashes is byte-identical to the full transform's.
-    let ntt = AdditiveNttF128::standard(params.k_code());
-    ntt.forward_transform_interleaved_live_from_layer(
-        &mut codeword,
-        params.num_ntts(),
-        live_lanes,
-        params.log_inv_rate,
-    );
+    if start_layer < params.k_code() {
+        AdditiveNttF128::standard(params.k_code()).forward_transform_interleaved_live_from_layer(
+            &mut codeword,
+            params.num_ntts(),
+            live_lanes,
+            start_layer,
+        );
+    }
     if timing {
         eprintln!(
             "[commit-timing] ntt: {:.2} ms",
@@ -1588,6 +1668,36 @@ mod tests {
                 commitment.cap, oracle_cap,
                 "cap mismatch at m={m} r={log_inv_rate}"
             );
+        }
+    }
+
+    #[test]
+    fn zero_tail_encoding_matches_full_transform() {
+        let params = PcsParams {
+            m: 19,
+            log_inv_rate: 2,
+            log_batch_size: 3,
+            profile: Default::default(),
+            num_lanes: None,
+            merkle_hash: Default::default(),
+        };
+        let mut rng = Rng::new(731);
+        for live in [0, 1, 8, 9, 517, params.msg_len_f128()] {
+            let mut msg = vec![F128::ZERO; params.msg_len_f128()];
+            for x in &mut msg[..live] {
+                *x = rng.f128();
+            }
+            let mut full = vec![F128::ZERO; params.codeword_len_f128()];
+            full[..msg.len()].copy_from_slice(&msg);
+            AdditiveNttF128::standard(params.k_code())
+                .forward_transform_interleaved(&mut full, params.num_ntts());
+            assert_eq!(commit_encode(&msg, &params), full, "live carriers {live}");
+            let (_, data) = super::commit_from_reader(&params, |dst| {
+                dst.copy_from_slice(&msg);
+                Ok::<_, ()>(())
+            })
+            .unwrap();
+            assert_eq!(data.codeword, full, "ranged carriers {live}");
         }
     }
 

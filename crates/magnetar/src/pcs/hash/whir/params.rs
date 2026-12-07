@@ -28,7 +28,7 @@ pub(crate) use p3_binary_pcs::whir::BinaryWhirProfile;
 use p3_challenger::{FieldChallenger, GrindingChallenger};
 use p3_keccak::Keccak256Hash;
 use p3_merkle_tree::MerkleTreeMmcs;
-use p3_symmetric::{CompressionFunctionFromHasher, MerkleCap, SerializingHasher};
+use p3_symmetric::{CompressionFunctionFromHasher, CryptographicHasher, MerkleCap, SerializingHasher};
 use p3_whir::WhirConfig;
 
 #[doc(hidden)]
@@ -36,7 +36,36 @@ pub type F = Poly64;
 #[doc(hidden)]
 pub type EF = Poly256;
 #[doc(hidden)]
-pub type Hash = SerializingHasher<Keccak256Hash>;
+#[derive(Clone, Debug)]
+pub struct Hash(SerializingHasher<Keccak256Hash>);
+
+impl Hash {
+    pub fn new(inner: Keccak256Hash) -> Self {
+        Self(SerializingHasher::new(inner))
+    }
+}
+
+impl CryptographicHasher<F, [u8; 32]> for Hash {
+    const LANES: usize = <SerializingHasher<Keccak256Hash> as CryptographicHasher<F, [u8; 32]>>::LANES;
+
+    fn hash_iter<I: IntoIterator<Item = F>>(&self, input: I) -> [u8; 32] {
+        self.0.hash_iter(input)
+    }
+
+    fn hash_many(&self, input: &[F], out: &mut [[u8; 32]]) {
+        // Only equal *encoded* leaves share a digest. A constant polynomial can give
+        // a whole batch of the same zero or one-hot row. Dense batches exit on the first mismatch.
+        if out.len() > 1 && !input.is_empty() && input.len() % out.len() == 0 {
+            let width = input.len() / out.len();
+            let (row, rest) = input.split_at(width);
+            if rest.chunks_exact(width).all(|r| r == row) {
+                out.fill(self.0.hash_slice(row));
+                return;
+            }
+        }
+        self.0.hash_many(input, out);
+    }
+}
 #[doc(hidden)]
 pub type Compress = CompressionFunctionFromHasher<Keccak256Hash, 2, 32>;
 #[doc(hidden)]

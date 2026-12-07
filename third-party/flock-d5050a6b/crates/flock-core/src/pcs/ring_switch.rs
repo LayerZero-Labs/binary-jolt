@@ -1,3 +1,4 @@
+// Modified by LayerZero Labs in 2026 (from Flock); see third-party/flock-d5050a6b/MODIFICATIONS.md.
 // Copyright 2025 The Binius Developers
 // Copyright 2025 Irreducible, Inc.
 // Modifications copyright 2026 Succinct Labs, Benedikt Bunz, William Wang
@@ -939,6 +940,17 @@ pub fn fold_1b_rows_2way_method_of_four_russians_16wide_padded(
         )
 }
 
+// NULLSTAR FORK: a Boolean column contributes its weight only at set bits.
+#[inline]
+fn add_set_bits(acc: &mut [F128; 128], word: F128, weight: F128) {
+    for (offset, mut mask) in [(0, word.lo), (64, word.hi)] {
+        while mask != 0 {
+            acc[offset + mask.trailing_zeros() as usize] += weight;
+            mask &= mask - 1;
+        }
+    }
+}
+
 /// Tensor-split sibling of [`fold_1b_rows_1way_method_of_four_russians_16wide_padded`]. Instead of
 /// streaming a fully-materialized length-`2^n` suffix tensor `t`, it takes the
 /// two factors `(eq_lo, eq_hi)` from [`build_eq_split`] and reassociates the
@@ -1014,6 +1026,24 @@ pub fn fold_1b_rows_split(
                     }
                     let m_chunk = &w_block[c * 16..c * 16 + 16];
                     let [tbl0, tbl1, tbl2, tbl3] = &tables[c];
+                    // NULLSTAR FORK: padding often repeats a packed word, and
+                    // selector blocks have only a few set bits per carrier.
+                    if m_chunk[1..].iter().all(|w| *w == m_chunk[0]) {
+                        let weight = tbl0[15] + tbl1[15] + tbl2[15] + tbl3[15];
+                        add_set_bits(&mut inner, m_chunk[0], weight);
+                        continue;
+                    }
+                    let set_bits: u32 = m_chunk
+                        .iter()
+                        .map(|w| w.lo.count_ones() + w.hi.count_ones())
+                        .sum();
+                    // Eight radix-16 selectors fit in each packed 128-bit carrier.
+                    if set_bits <= 16 * 8 {
+                        for (&word, &weight) in m_chunk.iter().zip(&eq_lo[c * 16..]) {
+                            add_set_bits(&mut inner, word, weight);
+                        }
+                        continue;
+                    }
 
                     let mut m_bytes = [[0u8; 16]; 16];
                     for (e, slot) in m_bytes.iter_mut().enumerate() {
@@ -3003,10 +3033,10 @@ mod tests {
         pcs::{
             pack::pack_witness,
             ring_switch::{
-                F128, LOG_PACKING, PaddingSpec, RingSwitchError, RsEqInd, build_claim_weights,
-                build_eq_sparse, build_eq_split, build_fold_byte_table, claim_check, eval_rs_eq,
-                eval_rs_eq_finish_from_prefix, eval_rs_eq_finish_from_prefix_binary_q,
-                eval_rs_eq_prefix, eval_rs_eq_prefix_f256,
+                F128, LOG_PACKING, PaddingSpec, RingSwitchError, RsEqInd, bit_basis,
+                build_claim_weights, build_eq_sparse, build_eq_split, build_fold_byte_table,
+                claim_check, eval_rs_eq, eval_rs_eq_finish_from_prefix,
+                eval_rs_eq_finish_from_prefix_binary_q, eval_rs_eq_prefix, eval_rs_eq_prefix_f256,
                 fold_1b_rows_1way_method_of_four_russians_8wide_k4,
                 fold_1b_rows_1way_method_of_four_russians_16wide_padded,
                 fold_1b_rows_2way_method_of_four_russians,
@@ -3597,6 +3627,26 @@ mod tests {
                 "fold_1b_rows_split mismatch at split_n_lo: m={m}"
             );
         }
+    }
+
+    #[test]
+    fn mixed_one_hot_partial_evaluations_match_dense() {
+        let mut rng = Rng::new(731);
+        let w: Vec<_> = (0..256)
+            .map(|i| match (i / 16) % 4 {
+                0 => F128::ZERO,
+                1 => bit_basis((i * 17) % 128),
+                2 => bit_basis(0) + bit_basis(127),
+                _ => rng.f128(),
+            })
+            .collect();
+        let point: Vec<_> = (0..8).map(|_| rng.f128()).collect();
+        let (lo, hi) = build_eq_split(&point, 6);
+        let expected = fold_1b_rows_naive(&w, &build_eq(&point));
+        assert_eq!(
+            fold_1b_rows_split(&w, &lo, &hi, &PaddingSpec::dense(15)),
+            expected
+        );
     }
 
     /// `fold_1b_rows_split_2way` matches two separate `fold_1b_rows_split`

@@ -1,7 +1,7 @@
 //! Jolt executes each guest instruction once. Save the architectural values used by single-row
 //! instructions and the inline advice used by expanded instructions, in memory, for both witness
 //! passes to read. Only one guest instruction's Jolt cycles reside in memory at a time; the saved
-//! trace takes 56 bytes per guest instruction, plus its advice, register writes and stores.
+//! trace stores 32 bytes per guest instruction, plus exceptional addresses and variable effects.
 //!
 //! The trace is kept in chunks, each readable once the tracer has filled it, so the first pass can run beside the
 //! tracer ([`GuestTrace::record_beside`]): [`FIRST_CHUNK_STEPS`] instructions first, then twice as many in each next
@@ -41,19 +41,29 @@ pub(super) struct GuestStep<'a> {
     pub stores: &'a [(usize, u64, u64)],
 }
 
-/// A recorded guest instruction: its fixed fields and the lengths of its variable ones, which are
-/// stored in order in [`GuestTrace`]'s shared vectors.
+/// The common step holds the two fetch coordinates and the three architectural values.
 #[derive(Clone, Copy)]
 struct Recorded {
-    pc: u64,
-    next: u64,
+    pc: u32,
+    next: u32,
     reads: [u64; 2],
     write: u64,
-    /// Bytes the instruction appended to the advice tape.
+}
+
+#[derive(Clone, Copy)]
+struct StepDetails {
+    pc: u64,
+    next: u64,
     appended: u32,
     advice: u32,
     writes: u32,
     stores: u32,
+}
+
+impl Recorded {
+    // A validated guest PC fits in 30 bits. An escape holds the index of an
+    // exceptional step within this chunk, including either full-width address.
+    const EXTENDED: u32 = 1 << 31;
 }
 
 /// The variable fields of the instruction being traced.
@@ -68,14 +78,14 @@ struct Effects {
 /// full, or once the tracer has stopped, so a small first chunk lets it start early.
 const FIRST_CHUNK_STEPS: usize = 1 << 10;
 
-/// Guest instructions in the largest chunk (56 MiB of [`Recorded`]). Each chunk holds twice as many as the one before
+/// Guest instructions in the largest chunk (32 MiB of [`Recorded`]). Each chunk holds twice as many as the one before
 /// up to this size, so that a long run is recorded into few large blocks, which the allocator backs with huge pages
 /// (small blocks take a page fault per 4 KiB). Only the chunk being filled is unpublished; a reader beside the tracer
 /// can still trail it by any number of chunks (an instruction that appended to the advice tape waits for the run's end
 /// while the tracer publishes the rest), which takes no memory beyond the trace's, kept whole for the witness anyway.
 const MAX_CHUNK_STEPS: usize = 1 << 20;
 
-/// Chunks from this many instructions on (3.5 MiB) are faulted in ahead of the tracer by [`PREFAULT_HELPERS`] helper
+/// Chunks from this many instructions on (2 MiB) are faulted in ahead of the tracer by [`PREFAULT_HELPERS`] helper
 /// threads ([`crate::runtime::prefault`]), started at the first such chunk: a run that never reaches one starts none,
 /// nor does any run with `MAGNETAR_PREFAULT=0`.
 const PREFAULT_MIN_STEPS: usize = 1 << 16;
@@ -84,7 +94,7 @@ const PREFAULT_MIN_STEPS: usize = 1 << 16;
 /// pages) several times faster than the tracer fills them.
 const PREFAULT_HELPERS: usize = 1;
 
-/// The tracer reports its position in a prefaulted chunk every this many instructions (896 KiB).
+/// The tracer reports its position in a prefaulted chunk every this many instructions (512 KiB).
 const PREFAULT_REPORT_STEPS: usize = 1 << 14;
 
 /// Consecutive recorded instructions with their variable fields, and the chunk after them once the tracer links it.
@@ -92,6 +102,7 @@ const PREFAULT_REPORT_STEPS: usize = 1 << 14;
 #[derive(Default)]
 struct Chunk {
     steps: Vec<Recorded>,
+    details: Vec<StepDetails>,
     advice: Vec<u64>,
     writes: Vec<(usize, u64)>,
     stores: Vec<(usize, u64, u64)>,
@@ -478,7 +489,7 @@ struct Recorder<'t> {
     open: Chunk,
     /// The instructions the open chunk holds when full, and the advice, register writes and stores reserved for it.
     size: usize,
-    sides: [usize; 3],
+    sides: [usize; 4],
     /// The instructions recorded, and the most the run may record (its cycle bound).
     steps: usize,
     max_steps: usize,
@@ -494,7 +505,7 @@ impl<'t> Recorder<'t> {
             last: &trace.head,
             open: Chunk::default(),
             size: trace.first_chunk,
-            sides: [0; 3],
+            sides: [0; 4],
             steps: 0,
             max_steps,
             pages: None,
@@ -529,16 +540,21 @@ impl<'t> Recorder<'t> {
             self.reserve();
         }
         let chunk = &mut self.open;
-        chunk.steps.push(Recorded {
-            pc,
-            next,
-            reads,
-            write,
-            appended: len(appended)?,
-            advice: len(effects.advice.len())?,
-            writes: len(effects.writes.len())?,
-            stores: len(effects.stores.len())?,
-        });
+        let plain = appended == 0 && effects.advice.is_empty() && effects.writes.is_empty() && effects.stores.is_empty();
+        let (pc_code, next_code) = if plain && pc < u64::from(Recorded::EXTENDED) && next <= u64::from(u32::MAX) {
+            (pc as u32, next as u32)
+        } else {
+            let index = len(chunk.details.len())?;
+            if index >= Recorded::EXTENDED {
+                return Err("too many exceptional instructions in a trace chunk".into());
+            }
+            chunk.details.push(StepDetails {
+                pc, next, appended: len(appended)?, advice: len(effects.advice.len())?,
+                writes: len(effects.writes.len())?, stores: len(effects.stores.len())?,
+            });
+            (Recorded::EXTENDED | index, 0)
+        };
+        chunk.steps.push(Recorded { pc: pc_code, next: next_code, reads, write });
         chunk.advice.extend_from_slice(&effects.advice);
         chunk.writes.extend_from_slice(&effects.writes);
         chunk.stores.extend_from_slice(&effects.stores);
@@ -564,10 +580,11 @@ impl<'t> Recorder<'t> {
     /// off ([`prefault::enabled`]): it never moves, since the chunk is linked when full and the run records no more than
     /// it may.
     fn reserve(&mut self) {
-        let [advice, writes, stores] = self.sides;
+        let [details, advice, writes, stores] = self.sides;
         let steps = self.steps_to_reserve();
         let chunk = &mut self.open;
         let granted = chunk.steps.try_reserve_exact(steps).is_ok();
+        let _ = chunk.details.try_reserve_exact(details.min(steps));
         let _ = chunk.advice.try_reserve_exact(advice);
         let _ = chunk.writes.try_reserve_exact(writes);
         let _ = chunk.stores.try_reserve_exact(stores);
@@ -589,7 +606,7 @@ impl<'t> Recorder<'t> {
         let full = std::mem::take(&mut self.open);
         let size = (2 * self.size).min(self.trace.max_chunk);
         let scaled = |len: usize| len.saturating_mul(size) / self.size;
-        self.sides = [full.advice.len(), full.writes.len(), full.stores.len()].map(scaled);
+        self.sides = [full.details.len(), full.advice.len(), full.writes.len(), full.stores.len()].map(scaled);
         self.size = size;
         self.append(full);
     }
@@ -786,30 +803,31 @@ impl<'a> TraceReader<'a> {
             (self.at, self.advice_at, self.writes_at, self.stores_at) = (0, 0, 0, 0);
         }
         let chunk = self.chunk;
-        let s = chunk
-            .steps
-            .get(self.at)
-            .filter(|s| s.pc == pc)
-            .ok_or_else(invalid)?;
-        self.appended = match s.appended {
-            0 => &[],
-            len => {
-                let end = self.trace.end().ok_or_else(invalid)?;
-                let from = end.from + self.tape_at;
-                end.tape
-                    .get(from..from + len as usize)
-                    .ok_or_else(invalid)?
+        let s = chunk.steps.get(self.at).ok_or_else(invalid)?;
+        if s.pc & Recorded::EXTENDED == 0 {
+            if u64::from(s.pc) != pc {
+                return Err(invalid());
             }
-        };
-        self.tape_at += s.appended as usize;
-        self.step = GuestStep {
-            next: s.next,
-            reads: s.reads,
-            write: s.write,
-            advice: &chunk.advice[take(&mut self.advice_at, s.advice)],
-            writes: &chunk.writes[take(&mut self.writes_at, s.writes)],
-            stores: &chunk.stores[take(&mut self.stores_at, s.stores)],
-        };
+            self.appended = &[];
+            self.step = GuestStep { next: u64::from(s.next), reads: s.reads, write: s.write, ..GuestStep::default() };
+        } else {
+            let d = chunk.details.get((s.pc ^ Recorded::EXTENDED) as usize).filter(|d| d.pc == pc).ok_or_else(invalid)?;
+            self.appended = match d.appended {
+                0 => &[],
+                len => {
+                    let end = self.trace.end().ok_or_else(invalid)?;
+                    let from = end.from + self.tape_at;
+                    end.tape.get(from..from + len as usize).ok_or_else(invalid)?
+                }
+            };
+            self.tape_at += d.appended as usize;
+            self.step = GuestStep {
+                next: d.next, reads: s.reads, write: s.write,
+                advice: &chunk.advice[take(&mut self.advice_at, d.advice)],
+                writes: &chunk.writes[take(&mut self.writes_at, d.writes)],
+                stores: &chunk.stores[take(&mut self.stores_at, d.stores)],
+            };
+        }
         self.next += 1;
         self.at += 1;
         Ok(())
@@ -904,6 +922,25 @@ mod tests {
         });
         drop(recorder);
         trace
+    }
+
+    #[test]
+    fn compact_and_exceptional_addresses_round_trip_in_one_chunk() {
+        let compact_max = u64::from(Recorded::EXTENDED) - 1;
+        let steps = [(compact_max, u64::from(u32::MAX)), (0, u64::MAX), (u64::MAX, 4), (4, 8)];
+        let trace = GuestTrace::in_chunks(4, 4);
+        let mut recorder = Recorder::new(&trace, steps.len());
+        for (pc, next) in steps {
+            recorder.record(pc, next, [pc, next], 42, 0, &Effects::default()).unwrap();
+        }
+        drop(recorder);
+        assert_eq!(trace.head.next.get().unwrap().details.len(), 2);
+        let mut reader = trace.reader();
+        for (pc, next) in steps {
+            reader.advance(pc).unwrap();
+            assert_eq!((reader.step.next, reader.step.reads, reader.step.write), (next, [pc, next], 42));
+            assert!(reader.step.advice.is_empty() && reader.step.writes.is_empty() && reader.step.stores.is_empty());
+        }
     }
 
     #[test]

@@ -148,14 +148,20 @@ pub(crate) struct TailRow {
     pub meta: Vec<Meta>,
 }
 
+/// Dense additive terms arrive with their first-round sums, or the source
+/// includes them in its virtual messages and materializes them at the boundary.
+pub(crate) enum ExtraInput<'a> {
+    Dense { rows: Vec<(usize, Vec<K>)>, first: Option<Vec<(K, K)>> },
+    AfterVirtual(&'a dyn Fn(&[K]) -> Vec<(usize, Vec<K>)>),
+}
+
 /// The n cycle rounds of a read/write-checking sumcheck whose cycle polynomial is
 ///   sum_terms scale_term eq(tau_j, t) sum_k ra_a(k, t) Val_q(k, t) + sum_extras eq(tau_j, t) x(t)
 /// with dense extras (j, x). Each round sends s(X) = sum_j pi_j eq(tau_j,i, X) Q_j(X) in full,
 /// with pi_j the bound eq prefix of point j. The first `virtual_rounds` (at least one) rounds'
 /// rows are built on the fly from `src` and the matrix is materialized directly at that level (no
 /// lower level is ever stored). Returns the point and the bound matrix.
-/// `first`, when given, holds every extra's first-round pair sums (sum_p eq(tau_j[1..], p) x(2p),
-/// the same with x(2p + 1)), computed by whoever built the extra in that pass.
+/// The extras may provide first-round sums or arrive already bound after the virtual rounds.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn cycle_rounds_from<P: crate::protocol::ProverTr + ?Sized, L: Source>(
     tr: &mut P,
@@ -165,12 +171,11 @@ pub(crate) fn cycle_rounds_from<P: crate::protocol::ProverTr + ?Sized, L: Source
     lay: &Layout,
     tau: &[&[K]],
     scale: &[K],
-    extras: Vec<(usize, Vec<K>)>,
-    first: Option<Vec<(K, K)>>,
+    extras: ExtraInput,
     claims: Option<Vec<K>>,
     grind: u32,
 ) -> (Vec<K>, CycleMajor) {
-    run_rounds(tr, src, virtual_rounds, stride, lay, tau, scale, extras, first, claims, grind, None)
+    run_rounds(tr, src, virtual_rounds, stride, lay, tau, scale, extras, claims, grind, None)
 }
 
 /// [`cycle_rounds_from`] with dense [`Products`] (Jolt's region terms) and no per-point claims (their round
@@ -187,7 +192,7 @@ pub(crate) fn cycle_rounds_with_products<P: crate::protocol::ProverTr + ?Sized, 
     prods: &mut RamProducts,
     grind: u32,
 ) -> (Vec<K>, CycleMajor) {
-    run_rounds(tr, src, virtual_rounds, stride, lay, tau, scale, Vec::new(), None, None, grind, Some(prods))
+    run_rounds(tr, src, virtual_rounds, stride, lay, tau, scale, ExtraInput::Dense { rows: Vec::new(), first: None }, None, grind, Some(prods))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -199,8 +204,7 @@ fn run_rounds<P: crate::protocol::ProverTr + ?Sized, L: Source>(
     lay: &Layout,
     tau: &[&[K]],
     scale: &[K],
-    mut extras: Vec<(usize, Vec<K>)>,
-    first: Option<Vec<(K, K)>>,
+    input: ExtraInput,
     mut claims: Option<Vec<K>>,
     grind: u32,
     mut prods: Option<&mut RamProducts>,
@@ -213,7 +217,12 @@ fn run_rounds<P: crate::protocol::ProverTr + ?Sized, L: Source>(
     let mut m: Option<CycleMajor> = None;
     assert!(virt >= 1 && stride == lay.stride() && n >= 1 && tau.iter().all(|t| t.len() == n) && scale.len() == lay.terms.len());
     // e[j][m] = eq(tau_j[i+1..], m) over the unbound variables above the current one.
-    let mut e: Vec<Vec<K>> = tau.iter().map(|t| crate::field::eq::eq_table_par(&t[1..])).collect();
+    let (mut extras, first, deferred) = match input {
+        ExtraInput::Dense { rows, first } => (rows, first, None),
+        ExtraInput::AfterVirtual(bind) => (Vec::new(), None, Some(bind)),
+    };
+    let weights = |start| tau.iter().map(|t| crate::field::eq::eq_table_par(&t[start..])).collect::<Vec<_>>();
+    let mut e = if deferred.is_some() { Vec::new() } else { weights(1) };
     let mut pi = vec![one(); tau.len()];
     let mut point = Vec::with_capacity(n);
     let trace = std::env::var_os("MAGNETAR_TWIST_TRACE").is_some();
@@ -312,7 +321,9 @@ fn run_rounds<P: crate::protocol::ProverTr + ?Sized, L: Source>(
         if let Some(pr) = prods.as_deref_mut() {
             pr.bind(r);
         }
-        if i + 1 < n {
+        if deferred.is_some() && i + 1 == virt && i + 1 < n {
+            e = weights(i + 2);
+        } else if i + 1 < n && !e.is_empty() {
             #[cfg(not(zmm))]
             for ej in e.iter_mut() {
                 let next = crate::runtime::pool::collect(ej.len() / 2, |j| ej[2 * j] + ej[2 * j + 1]);
@@ -350,30 +361,35 @@ fn run_rounds<P: crate::protocol::ProverTr + ?Sized, L: Source>(
             m = Some(kern.bind(m.take().unwrap(), r, counts.unwrap()));
         }
         let t_bind = t_b.elapsed().as_secs_f64();
-        #[cfg(zmm)]
-        if i + 1 < n {
-            // Fold each extra and sum the next round's pairs (weights e, already updated) in the
-            // same pass, instead of a fold pass and a message pass reading the folded table.
-            extras_msg = Some(
-                extras
-                    .iter_mut()
-                    .map(|(j, x)| {
-                        let sums = fold_extra(x, r, &e[*j]);
-                        pad_extra(x, 2 * e[*j].len());
-                        sums
-                    })
-                    .collect(),
-            );
+        if let Some(bind) = deferred.filter(|_| i + 1 == virt) {
+            extras = bind(&point);
+            extras_msg = None;
         } else {
-            for (_, x) in extras.iter_mut() {
-                super::fold_table(x, r);
-            }
-        }
-        #[cfg(not(zmm))]
-        for (j, x) in extras.iter_mut() {
-            super::fold_table(x, r);
+            #[cfg(zmm)]
             if i + 1 < n {
-                pad_extra(x, 2 * e[*j].len());
+                // Fold each extra and sum the next round's pairs (weights e, already updated) in the
+                // same pass, instead of a fold pass and a message pass reading the folded table.
+                extras_msg = Some(
+                    extras
+                        .iter_mut()
+                        .map(|(j, x)| {
+                            let sums = fold_extra(x, r, &e[*j]);
+                            pad_extra(x, 2 * e[*j].len());
+                            sums
+                        })
+                        .collect(),
+                );
+            } else {
+                for (_, x) in extras.iter_mut() {
+                    super::fold_table(x, r);
+                }
+            }
+            #[cfg(not(zmm))]
+            for (j, x) in extras.iter_mut() {
+                super::fold_table(x, r);
+                if i + 1 < n {
+                    pad_extra(x, 2 * e[*j].len());
+                }
             }
         }
         if trace && (i < 7 || i + 1 == n) {

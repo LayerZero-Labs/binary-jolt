@@ -18,6 +18,11 @@ noted below. All other included files are unchanged.
 | `crates/flock-core/src/pcs/ligerito/extension.rs` | every out-of-domain point of a recursive level is drawn before any out-of-domain answer is absorbed, in the prover and the verifier (transcript order only) |
 | `crates/flock-core/src/pcs/ligerito/extension.rs` | the verifier's final residual check builds its split basis from initialized values (`split_basis_initialized`) instead of `split_basis`, whose buffer length is set before its elements are written; same values |
 | `crates/flock-core/src/pcs.rs` | a single claim gets no batching coefficient (γ = 1, nothing drawn), in the mixed and merged openings, prover and verifier; packed-direct claims given as `EqPoint` are combined from two factored eq tables instead of a dense table (same bytes, less memory) |
+| `crates/flock-core/src/pcs.rs` | accumulate factored binding claims and ring-switch terms in the same block |
+| `crates/flock-core/src/pcs/commit.rs` | read ranged inputs into the encoder buffer and skip copy-only butterflies for zero coefficient tails |
+| `crates/flock-core/src/pcs/ligerito/extension.rs` | evaluate the first two folds of sparse base carriers from precomputed bit weights and calculate the L0 out-of-domain round coefficients with a factored equality table |
+| `crates/flock-core/src/pcs/ligerito/{deferred_l0,extension}.rs`, `crates/flock-core/src/pcs/ligerito.rs` | preflight repeated upper-coordinate coefficient vectors, share two further transform layers for repeated triples in commitments and openings, and rebuild queried L0 leaves when the caller releases the dense codeword before opening |
+| `crates/flock-core/src/pcs/ring_switch.rs` | evaluate sparse Boolean chunks by their set-bit indices and combine repeated carriers |
 | `crates/flock-core/src/pcs/ligerito.rs` | adds `LigeritoLevelConfig::refresh_diagnostics`, which recomputes a level's declared diagnostics after its query counts and grinding are re-derived; drops one word from a comment on `soundcalc`'s convention (no code change, no marker) |
 | `Cargo.toml` | the workspace lists only the included crates |
 | `FORK.md` | added: notes on the changes above |

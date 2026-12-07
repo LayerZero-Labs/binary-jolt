@@ -23,6 +23,7 @@ mod bitwise;
 mod grid;
 mod joint;
 mod layer;
+mod physical;
 
 pub use bitwise::{prove_bitwise, verify_bitwise};
 pub use joint::{prove_broadcast_joint, verify_broadcast_joint, ChannelTr, JointOut};
@@ -158,9 +159,14 @@ struct Layout {
     /// The plan that rebuilds the forms' columns of compact planes, made on the first load from the
     /// planes it loads (a layout serves one planes: `chunk_plan` refuses the plan on any other).
     plan: std::sync::OnceLock<Option<crate::zkvm::witness::Plan>>,
+    physical: Option<physical::Reads>,
 }
 
 impl Layout {
+    fn guard_count(&self) -> usize {
+        self.physical.as_ref().map_or(self.guards.len(), |reads| reads.guard_count())
+    }
+
     fn place(&mut self, forms: &[Form]) -> Slot {
         let used = forms.len();
         assert!(used <= 64);
@@ -182,26 +188,42 @@ struct Chunk {
     index: usize,
     lanes: Vec<[u64; 64]>,
     guards: Vec<u64>,
+    grid_only: bool,
     /// The planes' chunk buffer (made on the first load).
     buf: Option<crate::zkvm::witness::ChunkBuf>,
 }
 
 impl Chunk {
     fn new(layout: &Layout) -> Self {
-        Chunk { index: usize::MAX, lanes: vec![[0; 64]; layout.lanes.len()], guards: vec![0; layout.guards.len()], buf: None }
+        let lanes = layout.physical.as_ref().map_or_else(
+            || vec![[0; 64]; layout.lanes.len()], |reads| reads.initial_rows(),
+        );
+        Chunk { index: usize::MAX, lanes, guards: vec![0; layout.guard_count()], grid_only: false, buf: None }
     }
 
     /// Make chunk `w` current.
     #[inline]
     fn load(&mut self, layout: &Layout, planes: &Planes, w: usize) {
+        if self.index != w || self.grid_only {
+            self.reload(layout, planes, w, false);
+        }
+    }
+
+    #[inline]
+    fn load_grid(&mut self, layout: &Layout, planes: &Planes, w: usize) {
         if self.index != w {
-            self.reload(layout, planes, w);
+            self.reload(layout, planes, w, true);
         }
     }
 
     #[inline(never)]
-    fn reload(&mut self, layout: &Layout, planes: &Planes, w: usize) {
+    fn reload(&mut self, layout: &Layout, planes: &Planes, w: usize, grid: bool) {
         self.index = w;
+        self.grid_only = grid;
+        if let Some(reads) = &layout.physical {
+            reads.load(planes.stored_chunk(w), self, grid);
+            return;
+        }
         let plan = layout.plan.get_or_init(|| {
             let cols: Vec<usize> = layout.lanes.iter().flatten().chain(&layout.guards).flatten().copied().collect();
             planes.plan(&cols)
@@ -448,6 +470,45 @@ fn depth_override() -> Option<usize> {
     *ENV.get_or_init(|| std::env::var("MAGNETAR_DL_BATCH_DEPTH").ok().and_then(|v| v.trim().parse().ok()))
 }
 
+/// Remove zero sources and fold an always-enabled source into the linear term.
+/// A repeated mask is established from every chunk of this witness.
+fn specialize(block: &Block, planes: &Planes) -> Block {
+    let prune = |f: &Form| {
+        f.iter()
+            .copied()
+            .filter(|&z| planes.repeated_mask(z) != Some(0))
+            .collect::<Form>()
+    };
+    let mut linear: Vec<Form> = block.linear.iter().map(prune).collect();
+    let mut terms = Vec::new();
+    for (guard, source) in &block.terms {
+        let mask = guard
+            .iter()
+            .try_fold(0, |m, &z| planes.repeated_mask(z).map(|v| m ^ v));
+        if mask == Some(0) {
+            continue;
+        }
+        let source: Vec<_> = source.iter().map(prune).collect();
+        if source.iter().all(Vec::is_empty) {
+            continue;
+        }
+        if mask == Some(u64::MAX) {
+            for (f, s) in linear.iter_mut().zip(source) {
+                *f = layer::xor_forms(f, &s);
+            }
+        } else {
+            terms.push((prune(guard), source));
+        }
+    }
+    Block {
+        seg: block.seg,
+        lw: block.lw,
+        used: block.used,
+        terms,
+        linear,
+    }
+}
+
 /// The n rounds of a broadcast stage for `claims` batched by `gamma`; returns the end point r'.
 fn broadcast_rounds<P: ProverTr + ?Sized>(tr: &mut P, planes: &Planes, blocks: &[Block], claims: &[Claim], gamma: &[K]) -> Result<Vec<K>> {
     let (groups, claim0) = merge(claims, blocks, gamma)?;
@@ -469,7 +530,8 @@ fn broadcast_rounds<P: ProverTr + ?Sized>(tr: &mut P, planes: &Planes, blocks: &
     // Layout, guards and members (one per block with claims).
     let mut layout = Layout::default();
     let mut members: Vec<Member> = Vec::new();
-    for (bi, b) in blocks.iter().enumerate() {
+    for (bi, block) in blocks.iter().enumerate() {
+        let b = specialize(block, planes);
         let gs: Vec<(usize, Vec<K>)> =
             groups.iter().filter(|g| g.block == bi).map(|g| (points.iter().position(|r| *r == g.r).unwrap(), g.weights[..b.used].to_vec())).collect();
         if gs.is_empty() {
@@ -499,7 +561,10 @@ fn broadcast_rounds<P: ProverTr + ?Sized>(tr: &mut P, planes: &Planes, blocks: &
     let tail = planes.tail_chunks();
     // Tables: one per guard, one per (point, guard used at the point), one per point with a linear
     // part; one batch instance per point.
-    let ng = layout.guards.len();
+    if !planes.is_dense() && std::env::var_os("MAGNETAR_DL_LOGICAL").is_none() {
+        layout.physical = physical::Reads::prepare(planes, &layout, &mut members);
+    }
+    let ng = layout.guard_count();
     let mut width = ng;
     let mut slot_l: Vec<Vec<Option<usize>>> = vec![vec![None; ng]; np];
     let mut slot_o: Vec<Option<usize>> = vec![None; np];
@@ -522,6 +587,14 @@ fn broadcast_rounds<P: ProverTr + ?Sized>(tr: &mut P, planes: &Planes, blocks: &
             }
             sources.push((sl, outs));
         }
+    }
+    if width == 0 {
+        if claim_p.iter().any(|&claim| claim != zero()) {
+            return Err(Error::Witness("nonzero claim on a zero broadcast"));
+        }
+        return Ok((0..n)
+            .map(|_| prove_round(tr, &[zero(); 4], G_ROUND))
+            .collect());
     }
     // Rounds 0 .. j: from a small-value grid over the low l cycle variables (one pass, [`grid_rounds`]), or round 0
     // from the guard-masked words. Either way every point's running claim and eq prefix after them.
@@ -842,6 +915,11 @@ mod tests {
 
     /// [`batch_depth`]'s automatic choice at the [`DEEP_TABLE_BYTES`] threshold (without an environment override): a 5 GiB table (width 40 at 2^23 positions) is stored at depth 1, a 10 GiB one (width 80) one
     /// challenge deeper at 5 GiB, and the depth stops at [`DEEP_MAX`] (width 32 at m = 29: 16 GiB stored).
+    #[test]
+    fn enabled_broadcast_source_cancels_repeated_columns() {
+        assert_eq!(layer::xor_forms(&[1, 1, 2], &[3, 2, 4, 4]), vec![3]);
+    }
+
     #[test]
     fn batch_depth_follows_the_table_threshold() {
         if depth_override().is_some() {

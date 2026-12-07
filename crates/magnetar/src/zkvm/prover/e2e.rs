@@ -82,6 +82,14 @@ pub fn instance(pcs: &impl PcsKey, pub_: &PublicJ) -> Result<[u8; 32]> {
     Ok(statement_digest(&identity, &program, pub_.statement))
 }
 
+/// Validate the guest instance and derive its canonical circuits for callers driving the frontend
+/// with a separate commitment protocol. The guest key must describe the original slot layout.
+pub fn validated_circuits<B: Pcs>(guest_key: &impl PcsKey, pub_: &PublicJ) -> Result<Arc<CircuitsJ>> {
+    check_parameters(pub_)?;
+    let slots = SlotLayout::for_program::<B>(pub_.key, pub_.params, pub_.statement)?;
+    check_before_transcript(guest_key, pub_, &slots)
+}
+
 /// The refusals of the program key and the parameter set, before anything is derived from them: the key's own ranges
 /// (J14.1), the per-proof ranges against the key (J14.2) and the M block's parameters against the key's operation set
 /// (ℓ, ℓ′ and the BitZ profile, J4.1 items 3-5). The slot layout's arithmetic (`SlotLayout::for_program`, `GLayout::new`)
@@ -97,7 +105,7 @@ fn check_parameters(pub_: &PublicJ) -> Result<()> {
 /// The refusals before the transcript: the parameter set is admissible ([`check_parameters`]), the public input's
 /// derived parts are the key's, the parameter set's and the statement's ([`check_derived`]), its slots are the parameter
 /// set's (`slots`, from the key, the parameters and the statement) and the PCS key is the key of that layout.
-fn check_before_transcript(pcs: &impl PcsKey, pub_: &PublicJ, slots: &SlotLayout) -> Result<CircuitsJ> {
+fn check_before_transcript(pcs: &impl PcsKey, pub_: &PublicJ, slots: &SlotLayout) -> Result<Arc<CircuitsJ>> {
     check_parameters(pub_)?;
     let circuits = check_derived(pub_)?;
     if pub_.slots != slots {
@@ -120,11 +128,11 @@ fn check_before_transcript(pcs: &impl PcsKey, pub_: &PublicJ, slots: &SlotLayout
 ///
 /// Not covered (the caller's obligation, J9.3): in full mode the table's rows and Img′ are bound to the key's image
 /// digest only through the ELF they are built from (`keygen::program_key`), which `PublicJ` does not carry.
-fn check_derived(pub_: &PublicJ) -> Result<CircuitsJ> {
+fn check_derived(pub_: &PublicJ) -> Result<Arc<CircuitsJ>> {
     let (key, params, statement) = (pub_.key, pub_.params, pub_.statement);
     // The key's own ranges first (w_f, the mode's fields, the advice capacities): the derivations below index by them.
     key.check()?;
-    let refuse = |what: &str| -> Result<CircuitsJ> { Err(format!("the public input's {what} is not the one the key, the parameter set and the statement give").into()) };
+    let refuse = |what: &str| -> Result<Arc<CircuitsJ>> { Err(format!("the public input's {what} is not the one the key, the parameter set and the statement give").into()) };
     let layout = crate::zkvm::jolt_eei::layout::Layout::new(&key.config)?;
     if *pub_.ram != RamPublic::new(&layout, (key.text_start, key.text_end), params.l_ram, statement)? {
         return refuse("RAM part (window, masks, output block or input term)");
@@ -157,7 +165,7 @@ fn check_derived(pub_: &PublicJ) -> Result<CircuitsJ> {
             }
         }
     }
-    let circuits = CircuitsJ::new(params.n, params.l_ram, key.w_f + 1, key.ops, params.l != NO_TABLE)?;
+    let circuits = CircuitsJ::canonical(params.n, params.l_ram, key.w_f + 1, key.ops, params.l != NO_TABLE)?;
     if pub_.circuits.manifest != circuits.manifest
         || pub_.circuits.cpu.manifest_digest != circuits.cpu.manifest_digest
         || pub_.circuits.m.manifest_digest != circuits.m.manifest_digest
@@ -340,7 +348,7 @@ fn prove_on<B: Pcs>(
 /// The proof bytes of a main NARG string and the lanes' ([`split`]'s inverse): `u64 LE len(L_M) ‖ L_M ‖ u64 LE
 /// len(L_TM) ‖ L_TM ‖ N` with the lanes, N without; `sizes.m_lane` and `sizes.trees_m_lane` count each lane's section,
 /// its header included.
-fn frame(lanes: LaneNargs, main: Vec<u8>, sizes: Sizes) -> (Vec<u8>, Sizes) {
+pub fn frame(lanes: LaneNargs, main: Vec<u8>, sizes: Sizes) -> (Vec<u8>, Sizes) {
     if lanes.m.is_none() && lanes.trees_m.is_none() {
         return (main, sizes);
     }
@@ -371,8 +379,8 @@ fn section<'a>(proof: &'a [u8], errors: [&'static str; 3]) -> Result<(&'a [u8], 
 }
 
 /// The proof's lane NARG strings and main NARG string. `m_lane` and `trees_m_lane` are whether the validated parameter
-/// set has each lane: then the proof starts with that lane's section ([`section`]), the M lane's first; the rest is N.
-fn split(proof: &[u8], m_lane: bool, trees_m_lane: bool) -> Result<(LaneSections<'_>, &[u8])> {
+/// set has each lane. The proof starts with each selected length-prefixed section in fork order, followed by N.
+pub fn split(proof: &[u8], m_lane: bool, trees_m_lane: bool) -> Result<(LaneSections<'_>, &[u8])> {
     let mut lanes = LaneSections::default();
     let mut rest = proof;
     if m_lane {

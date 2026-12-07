@@ -114,11 +114,12 @@ const	src/zkvm/prover/types.rs	SHOUT	"shout"	label	J4 plan §2.15 interface 16: 
 const	src/zkvm/prover/types.rs	SPARTAN	"spartan"	label	J4 plan §2.15 interface 16: the frozen pool tags and their order (J13.2 stage order)
 const	src/zkvm/prover/types.rs	STORE	"store"	label	J4 plan §2.15 interface 16: the frozen pool tags and their order (J13.2 stage order)
 const	src/zkvm/prover/types.rs	TREES_A	"trees_a"	label	J4 plan §2.15 interface 16: the frozen pool tags and their order (J13.2 stage order)
-const	src/zkvm/prover/assemble.rs	BATCH	1<<10	impl	witness pass: cycles per batch of an item (mcov words, plane chunks and columns written from one cycle buffer); no protocol meaning
+const	src/zkvm/prover/assemble.rs	BATCH	1<<12	impl	witness pass: cycles per batch of an item (mcov words, plane chunks and columns written from one cycle buffer); no protocol meaning
 const	src/zkvm/prover/assemble.rs	ITEM_BYTES	1<<31	impl	witness pass: memory the items running at once may take (their copies of the RAM page table, the tape and the pages they write); no protocol meaning
 const	src/zkvm/prover/honest.rs	CHECKPOINT_MIN	1<<12	impl	witness pass: the least spacing of the run's checkpoints (cycles, a whole number of plane chunks); no protocol meaning
 const	src/zkvm/prover/honest.rs	CHECKPOINTS	512	impl	witness pass: checkpoints kept at most (beyond, every other one is dropped and the spacing doubles); no protocol meaning
 const	src/zkvm/prover/honest.rs	CHECKPOINT_BYTES	1<<30	impl	witness pass: memory the checkpoints may hold (RAM page tables and copied pages); no protocol meaning
+const	src/zkvm/prover/guest_trace.rs	EXTENDED	1<<31	impl	guest trace marker for a full-width address or variable instruction effects
 const	src/zkvm/prover/guest_trace.rs	FIRST_CHUNK_STEPS	1<<10	impl	guest trace: instructions in the first chunk, after which a first pass beside the tracer starts reading; no protocol meaning
 const	src/zkvm/prover/guest_trace.rs	MAX_CHUNK_STEPS	1<<20	impl	guest trace: instructions in the largest chunk (each chunk holds twice as many as the one before, up to it); no protocol meaning
 const	src/zkvm/prover/guest_trace.rs	PREFAULT_MIN_STEPS	1<<16	impl	guest trace: the least chunk (instructions) whose pages helper threads fault in ahead of the tracer; no protocol meaning
@@ -181,10 +182,10 @@ bound	src/zkvm/prover/advice.rs	s_u >= 8	1	limit	J14.2 S7: d_U <= log2 s_U for s
 bound	src/zkvm/prover/ram/mod.rs	n < 64	1	impl	J6.5: a run of window indices lies in {0,1}^n with n < 64 (a u64 index)
 bound	src/zkvm/prover/ram/twist1.rs	n <= 24	1	impl	RAM Twist kind 1's dense reference prover (tests and the definition of the bytes): L + n <= 24
 bound	src/zkvm/prover/ram/window.rs	k_h > 1u64	1	limit	J14.1 Π4: the window spans at most 2^32 doublewords (k_h <= 2^L_MAX, L <= 32)
-bound	src/zkvm/prover/shout_sparse.rs	1 << 31	1	impl	J9.1: a fetch address is below 2^31 (w_pc <= 30 bits, packed in u32 pairs)
 bound	src/zkvm/prover/sites.rs	n > 0	2	test	sites.rs: the FS-site census recorder forwards only non-empty receives and challenges (a checker)
 bound	src/zkvm/prover/slots.rs	w_pc > 16	1	encoding	J9.1 O4: D.pc_hi has w_hi = 0 bits for w_pc <= 16, else 2^ceil(log2(w_pc - 16))
 bound	src/zkvm/prover/stage/shout.rs	n < 2	1	impl	J9.4: Shout's prover needs T = 2^n >= 4 cycles (n >= 2, every claim point of length n)
+bound	src/zkvm/prover/stage/shout.rs	n >= 4	1	impl	J9.4: three early cycle folds leave at least one round
 const	src/zkvm/prover/program_slot/committed_tests.rs	PER_ROLE_MIXED_KAT	["d3fa5450b61089620345b4343a8e4096910db9092f3c68306ffc5e67bc16be8f","ba22a6689a12f5132f30f83e3055a7c789a005a01f57cbf78cf186c80fa8b661","415009",]	test	WHIR per-role guest proof reference
 const	src/zkvm/prover/program_slot/committed_tests.rs	PER_ROLE_MIXED_PREFIX	["d8f52251358f8c2f75e81d6356d377417ce0da05d5aa9d9bf0ef6aef3cb73d10","52033","76171e27513e3ec77c3cc403410b503a"]	test	WHIR per-role guest proof reference
 const	src/zkvm/prover/program_slot/committed_tests.rs	PER_ROLE_TRACE_ONLY_PREFIX	["7ab2bc125a06b4a456e8875b47bc18d2f6cbd022a1c46f50794b5f3e182e987d","4e6d280c69a2a43e3d3b9c0df24f66425e4afcb75ed3ef75ec6ef6ef1896d4db","47163","5052ef23386a600cfe780dbab00b6b22",]	test	WHIR per-role guest proof reference

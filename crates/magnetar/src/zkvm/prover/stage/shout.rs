@@ -18,7 +18,7 @@ use crate::protocol::*;
 use crate::subprotocols::mtable::NO_TABLE;
 use crate::zkvm::prover::params::ProgramMode;
 use crate::zkvm::prover::program_slot::{group_vars, GROUPS};
-use crate::zkvm::prover::shout_sparse::{address_rounds, address_rounds_streamed, parity_support, SparseHist, STREAM_ABOVE};
+use crate::zkvm::prover::shout_sparse::{address_rounds, address_rounds_streamed, address_support, SparseHist, STREAM_ABOVE};
 use crate::zkvm::prover::table::TableJ;
 use crate::zkvm::prover::types::{tag, Claims, Pool, ProgGroup, PublicJ, SlotClaim, SlotClaims, SlotPoly, WitnessJ};
 use crate::zkvm::prover::{ProverJ, VerifierJ};
@@ -49,6 +49,18 @@ pub fn group_of(seg: Segment) -> Option<ProgGroup> {
 pub trait GroupRows: Sync {
     fn w_f(&self) -> u32;
     fn group(&self, g: ProgGroup, k: usize) -> u128;
+
+    /// Weighted sum of a selector view. Generic row providers specify their
+    /// bits through group(); the program table stores the selected index.
+    fn selector_value(&self, g: ProgGroup, k: usize, weights: &[K]) -> K {
+        let mut bits = self.group(g, k);
+        let mut sum = zero();
+        while bits != 0 {
+            sum += weights[bits.trailing_zeros() as usize];
+            bits &= bits - 1;
+        }
+        sum
+    }
 }
 
 impl GroupRows for TableJ {
@@ -57,6 +69,17 @@ impl GroupRows for TableJ {
     }
     fn group(&self, g: ProgGroup, k: usize) -> u128 {
         TableJ::group(self, g, k)
+    }
+
+    fn selector_value(&self, g: ProgGroup, k: usize, weights: &[K]) -> K {
+        let row = self.row(k);
+        let index = match g {
+            ProgGroup::Read1Selector => row.ra1,
+            ProgGroup::Read2Selector => row.ra2,
+            ProgGroup::WriteSelector => row.write_address(),
+            _ => unreachable!("register selector group"),
+        };
+        weights[index as usize]
     }
 }
 
@@ -118,7 +141,12 @@ fn point_groups(claims: &[ShoutClaimJ]) -> Vec<(Vec<K>, Vec<usize>)> {
 /// The value rows of each point group, V_g(k) = Σ_{i in g} γ_i X̃_i(η_i, k): per point group and column group one byte
 /// table of the summed weights Σ_i γ_i eq(η_i, f), then one lookup set per row and column group.
 struct ValueRows {
-    tabs: Vec<Vec<(ProgGroup, ByteTables)>>,
+    tabs: Vec<Vec<(ProgGroup, RowWeights)>>,
+}
+
+enum RowWeights {
+    Packed(ByteTables),
+    Selector(Vec<K>),
 }
 
 impl ValueRows {
@@ -136,7 +164,7 @@ impl ValueRows {
                                 *a += gamma[i] * e;
                             }
                         }
-                        any.then(|| (x, ByteTables::new(&w)))
+                        any.then(|| (x, if registers::is_selector(x) { RowWeights::Selector(w) } else { RowWeights::Packed(ByteTables::new(&w)) }))
                     })
                     .collect()
             })
@@ -151,9 +179,12 @@ impl ValueRows {
             .into_par_iter()
             .with_min_len(1 << 10)
             .map(|k| {
-                tabs.iter().fold(zero(), |a, (x, bt)| {
-                    let bits = table.group(*x, k);
-                    a + bt.sum_bits(&[bits as u64, (bits >> 64) as u64])
+                tabs.iter().fold(zero(), |a, (x, weights)| a + match weights {
+                    RowWeights::Packed(bt) => {
+                        let bits = table.group(*x, k);
+                        bt.sum_bits(&[bits as u64, (bits >> 64) as u64])
+                    }
+                    RowWeights::Selector(w) => table.selector_value(*x, k, w),
                 })
             })
             .collect()
@@ -268,21 +299,35 @@ pub fn prove_core<P: ProverTr + ?Sized>(tr: &mut P, table: &impl GroupRows, addr
     if addr.iter().any(|&a| (a as u64) >> w_f != 0) {
         return Err(Error::Witness("shout: fetch address outside the table"));
     }
+    // More residues save cycle tables on traces that revisit program rows.
+    // Keep the two-residue histogram when the larger support could cost more
+    // than the cycle tables it removes, or when only one cycle round remains.
+    let rows_per_address = addr.len() >> w_f;
+    if n >= 4 && rows_per_address >= 64 {
+        prove_core_residues::<8, _>(tr, table, addr, n, claims, committed)
+    } else {
+        prove_core_residues::<2, _>(tr, table, addr, n, claims, committed)
+    }
+}
+
+fn prove_core_residues<const BINS: usize, P: ProverTr + ?Sized>(tr: &mut P, table: &impl GroupRows, addr: &[u32], n: usize, claims: &[ShoutClaimJ], committed: bool) -> Result<CoreOut> {
+    let w_f = table.w_f() as usize;
+    let prefix = BINS.ilog2() as usize;
+    let blocks = addr.len() / BINS;
+    let last = addr[addr.len() - 1];
+    let tail = if crate::zkvm::witness::dense_passes() {
+        blocks
+    } else {
+        crate::subprotocols::sumcheck::tail::run_start(blocks, |j| addr[BINS * j..BINS * (j + 1)].iter().all(|&a| a == last))
+    };
     tr.grind(0);
     let gamma = tr.challenges(claims.len());
     let groups = point_groups(claims);
     let mut _ph = crate::runtime::measure::span("shout.k1.histograms");
-    let hs: Vec<&[K]> = groups.iter().map(|(pt, _)| &pt[1..]).collect();
-    // The halted tail (J5.7's honest trace repeats the stall instruction X until T cycles): from pair `tail` on both
-    // cycles fetch the last cycle's address, found by a data check (`crate::subprotocols::sumcheck::tail::run_start`); `tail` = the pair count
-    // without one, or with the dense passes (`MAGNETAR_DENSE_PASSES`). Its pairs enter the histograms and the cycle
-    // rounds in closed form: the same field elements as the dense passes.
-    let pairs = 1usize << (n - 1);
-    let last = addr[addr.len() - 1];
-    let tail = if crate::zkvm::witness::dense_passes() { pairs } else { crate::subprotocols::sumcheck::tail::run_start(pairs, |j| addr[2 * j] == last && addr[2 * j + 1] == last) };
-    let sup = parity_support(addr, &hs, tail);
-    let r0: Vec<K> = groups.iter().map(|(pt, _)| pt[0]).collect();
-    let mut f = SparseHist::combine(&sup, &r0);
+    let hs: Vec<&[K]> = groups.iter().map(|(pt, _)| &pt[prefix..]).collect();
+    let sup = address_support::<BINS>(addr, &hs, tail);
+    let weights: Vec<_> = groups.iter().map(|(pt, _)| eq_table(&pt[..prefix])).collect();
+    let mut f = SparseHist::combine_residues(&sup, &weights);
     let vr = ValueRows::new(claims, &gamma, &groups);
     let claim = claims.iter().zip(&gamma).fold(zero(), |a, (c, &g)| a + g * c.value);
     let above = stream_above();
@@ -300,33 +345,56 @@ pub fn prove_core<P: ProverTr + ?Sized>(tr: &mut P, table: &impl GroupRows, addr
         (r_k, claim, vs.iter().map(|v| v[0]).collect())
     };
     drop(f);
-    // Cycle rounds: sum_t RA(r_k, t) E(t), RA(r_k, t) = eq(r_k, a(t)), E(t) = sum_g V_g(r_k) eq(r_g, t), as the RV64IMAC protocol's
-    // prover: round 0 from the histograms (c0 = sum_g V_g (1 + r_g,0) <ek, F_even>, c2 = sum_g V_g <ek, F_even +
-    // F_odd>), then both factors bound at r_0 (2^(n−1) entries) with each point's eq split at s variables, never a
-    // table of 2^n per point.
+    // Entry b of dots[g] is RA(r_k, b, t_high) summed with the high
+    // coordinates of point g. Thus the first log2(BINS) cycle rounds need
+    // only these short tables. Bind each challenge into them before the next.
     _ph = crate::runtime::measure::span("shout.k1.cycle");
     let ek = FactoredEq::new(&r_k);
-    let dots = sup.dots(|k| ek.at(k as usize));
+    let mut dots = sup.dots(|k| ek.at(k as usize));
     drop(sup);
-    let (mut c0, mut c2) = (zero(), zero());
-    for ((&cg, (pt, _)), [de, dd]) in coef.iter().zip(&groups).zip(dots) {
-        c0 += cg * (one() + pt[0]) * de;
-        c2 += cg * (de + dd);
-    }
+    let mut scale = coef;
     let mut r_t = Vec::with_capacity(n);
-    let c1 = claim + c2;
-    let r_0 = prove_round(tr, &[c0, c1, c2], G_ROUND);
-    let claim = c0 + r_0 * (c1 + r_0 * c2);
-    r_t.push(r_0);
-    let half = 1usize << (n - 1);
-    let s = (n - 1).min(10);
+    let mut claim = claim;
+    for j in 0..prefix {
+        let len = BINS >> j;
+        let (mut c0, mut c2) = (zero(), zero());
+        for ((d, &sc), (pt, _)) in dots.iter().zip(&scale).zip(&groups) {
+            let mut v0 = zero();
+            let mut v2 = zero();
+            for (pair, w) in d[..len].chunks_exact(2).zip(eq_table(&pt[j + 1..prefix])) {
+                v0 += w * pair[0];
+                v2 += w * (pair[0] + pair[1]);
+            }
+            c0 += sc * (one() + pt[j]) * v0;
+            c2 += sc * v2;
+        }
+        let c1 = claim + c2;
+        let r = prove_round(tr, &[c0, c1, c2], G_ROUND);
+        claim = c0 + r * (c1 + r * c2);
+        r_t.push(r);
+        for ((d, sc), (pt, _)) in dots.iter_mut().zip(&mut scale).zip(&groups) {
+            *sc *= eq1(pt[j], r);
+            for i in 0..len / 2 {
+                d[i] = d[2 * i] + r * (d[2 * i] + d[2 * i + 1]);
+            }
+        }
+    }
+    let s = (n - prefix).min(10);
     let blk = 1usize << s;
-    let los: Vec<Vec<K>> = groups.iter().map(|(pt, _)| eq_table(&pt[1..1 + s])).collect();
-    let his: Vec<Vec<K>> = groups.iter().map(|(pt, _)| eq_table_par(&pt[1 + s..])).collect();
-    let scale: Vec<K> = coef.iter().zip(&groups).map(|(&cg, (pt, _))| cg * eq1(pt[0], r_0)).collect();
-    // The entries up to the tail's pairs are stored (whole blocks); from there on RA' = eq(r_k, last) and
-    // E' = Σ_g scale_g eq(r_g[1..], j), in closed form (`sumcheck::product::product_rounds_tail`).
-    let stored = crate::subprotocols::sumcheck::product::tail_stored(tail.next_multiple_of(blk).max(blk), half);
+    let los: Vec<Vec<K>> = groups.iter().map(|(pt, _)| eq_table(&pt[prefix..prefix + s])).collect();
+    let his: Vec<Vec<K>> = groups.iter().map(|(pt, _)| eq_table_par(&pt[prefix + s..])).collect();
+    let stored = crate::subprotocols::sumcheck::product::tail_stored(tail.next_multiple_of(blk).max(blk), blocks);
+    let bound = eq_table(&r_t);
+    // A repeated address contributes the same weighted evaluation at each
+    // residue. Build the lookup only when the live rows amortize its size.
+    let weighted: Vec<[K; BINS]> = if BINS > 2 && stored / BINS >= (1 << w_f) {
+        (0..1 << w_f).into_par_iter().with_min_len(256).map(|k| {
+            let v = ek.at(k);
+            std::array::from_fn(|b| bound[b] * v)
+        }).collect()
+    } else {
+        Vec::new()
+    };
     let (mut ra, mut e): (Vec<K>, Vec<K>) = (crate::runtime::pool::storage(stored), crate::runtime::pool::storage(stored));
     let (s0, s2) = ra.spare_capacity_mut()[..stored]
         .par_chunks_mut(blk)
@@ -339,7 +407,12 @@ pub fn prove_core<P: ProverTr + ?Sized>(tr: &mut P, table: &impl GroupRows, addr
                 let (mut x, mut y) = ([zero(); 2], [zero(); 2]);
                 for d in 0..2 {
                     let j = b * blk + i + d;
-                    x[d] = (one() + r_0) * ek.at(addr[2 * j] as usize) + r_0 * ek.at(addr[2 * j + 1] as usize);
+                    let cycles = &addr[j * BINS..(j + 1) * BINS];
+                    x[d] = if weighted.is_empty() {
+                        cycles.iter().zip(&bound).fold(zero(), |a, (&k, &w)| a + w * ek.at(k as usize))
+                    } else {
+                        cycles.iter().enumerate().fold(zero(), |a, (b, &k)| a + weighted[k as usize][b])
+                    };
                     y[d] = w.iter().zip(&los).fold(zero(), |a, (&wg, lo)| a + wg * lo[i + d]);
                     oa[i + d].write(x[d]);
                     oe[i + d].write(y[d]);
@@ -355,10 +428,10 @@ pub fn prove_core<P: ProverTr + ?Sized>(tr: &mut P, table: &impl GroupRows, addr
         ra.set_len(stored);
         e.set_len(stored);
     }
-    let terms = scale.iter().zip(&groups).map(|(&sc, (pt, _))| (sc, pt[1..].to_vec())).collect();
+    let terms = scale.iter().zip(&groups).map(|(&sc, (pt, _))| (sc, pt[prefix..].to_vec())).collect();
     let pt = crate::subprotocols::sumcheck::product::ProductTail { constant: ek.at(last as usize), other: crate::subprotocols::sumcheck::product::EqSum(terms), constant_is_a: true };
     let s0 = s0 + pt.c0(stored / 2);
-    let (raf, _ef, _fin) = crate::subprotocols::sumcheck::product::product_rounds_tail(tr, ra, e, (s0, s2), claim, G_ROUND, &mut r_t, pt, half);
+    let (raf, _ef, _fin) = crate::subprotocols::sumcheck::product::product_rounds_tail(tr, ra, e, (s0, s2), claim, G_ROUND, &mut r_t, pt, blocks);
     tr.send(&[raf]);
     let values = if committed {
         let v = column_values(table, claims, &ek);
@@ -467,4 +540,40 @@ pub fn verify<V: VerifierJ>(tr: &mut V, p: &PublicJ, pool: &mut Pool) -> Result<
     let leaves = crate::subprotocols::tree::verify(tr, &p.circuits.map, std::slice::from_ref(&ra))?;
     pool.push(tag::SHOUT, Claims { claims: leaves, ..Claims::default() });
     Ok(())
+}
+
+#[cfg(test)]
+mod residue_tests {
+    use super::*;
+
+    struct Table;
+
+    impl GroupRows for Table {
+        fn w_f(&self) -> u32 { 3 }
+        fn group(&self, _: ProgGroup, k: usize) -> u128 { 1 << k }
+    }
+
+    #[test]
+    fn two_and_eight_residues_send_the_same_proof() {
+        let n = 13;
+        let mut rng = TestRng(1024);
+        let mut addr: Vec<u32> = (0..1 << n).map(|_| (rng.next_u64() & 7) as u32).collect();
+        for live in [1 << n, 3075, 0] {
+            addr[live..].fill(5);
+            let claims: Vec<_> = (0..2).map(|_| {
+                let (point, eta) = (rng.ks(n), rng.ks(3));
+                let values = eq_table(&eta);
+                let value = addr.iter().zip(eq_table(&point)).fold(zero(), |a, (&k, w)| a + w * values[k as usize]);
+                ShoutClaimJ { group: ProgGroup::QKind, point, eta, value }
+            }).collect();
+            let (mut pair, mut eight) = (jt::prover(b"shout-residues"), jt::prover(b"shout-residues"));
+            let a = prove_core_residues::<2, _>(&mut pair, &Table, &addr, n, &claims, true).unwrap();
+            let b = prove_core_residues::<8, _>(&mut eight, &Table, &addr, n, &claims, true).unwrap();
+            assert_eq!(a, b);
+            assert_eq!(pair.narg(), eight.narg());
+            let mut verifier = jt::verifier(b"shout-residues", eight.narg());
+            assert_eq!(verify_core::<_, Table>(&mut verifier, None, 3, n, &claims, true).unwrap(), b);
+            verifier.finish().unwrap();
+        }
+    }
 }

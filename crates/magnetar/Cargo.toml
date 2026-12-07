@@ -114,6 +114,10 @@ required-features = ["pcs-akita"]
 name = "fs_census_jolt"
 required-features = ["pcs-whir"]
 
+[[example]]
+name = "radix16_pcs"
+required-features = ["pcs-flock", "pcs-whir"]
+
 [dev-dependencies]
 magnetar = { path = ".", default-features = false, features = ["testkit"] }
 

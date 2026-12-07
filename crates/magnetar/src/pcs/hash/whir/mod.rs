@@ -28,8 +28,10 @@ pub mod params;
 pub mod sites;
 pub mod transport;
 mod adapter;
+mod codeword;
 mod hooks;
 mod residency;
+mod sparse;
 
 use adapter::*;
 use hooks::{lying, Hook};
@@ -170,6 +172,10 @@ pub struct WhirCommitment {
 
 /// The prover's data: Plonky3's (the words, the codeword, the tree) and the OOD sample once sent.
 ///
+/// When high-coordinate coefficient vectors repeat, the kept tree holds one RS transform per distinct vector
+/// and a dictionary index per low position. Its queried rows are evaluated from these data. A per-proof slot
+/// also uses the dictionary for its source words during the PIOP and expands the words for the opening.
+///
 /// Between the commit-time exchange and the opening (the whole PIOP) a released slot ([`Residency`]) keeps only the
 /// tree's digest layers: the codeword and the words are released ([`release`]) and re-created bit for bit at the
 /// opening ([`restore`]). Prover-only: no byte of the proof depends on it.
@@ -181,12 +187,14 @@ pub struct WhirCommitment {
 #[derive(Clone)]
 pub struct WhirData {
     #[doc(hidden)]
-    pub data: BooleanWhirData<F, EF, Mmcs>,
+    pub data: BooleanWhirData<F, EF, Mmcs, codeword::InitialRows>,
     #[doc(hidden)]
     pub ood: Option<Ood>,
     /// Whether the codeword and the words are released until the opening.
     #[doc(hidden)]
     pub released: bool,
+    /// The indexed leaves also hold the source polynomials through the PIOP.
+    indexed_words: bool,
 }
 
 /// A commitment's 4-byte header ([`crate::pcs::commitment_header`]): the tag, the slot or role, then L and R.
@@ -379,10 +387,8 @@ impl<P: WhirProfile> Pcs for BinaryWhir<P> {
             words64(input.carriers, 1 << g.log)?
         };
         let packed = PackedWords::<F>::from_word_vec(words).ok_or(PcsError::Witness("packed words".into()))?;
-        let pcs = whir_pcs::<transport::NullChallenger>(g)?;
         let span = crate::runtime::measure::span("whir.commit.encode_tree");
-        let (root, data) = p3_binary_pcs::BooleanMultilinearPcs::commit_packed(&pcs, packed, &mut transport::NullChallenger)
-            .map_err(|e| PcsError::Backend(format!("WHIR commit: {e:?}").into()))?;
+        let (root, data) = codeword::commit(packed.into_elements(), g);
         drop(span);
         let [root] = root.roots() else {
             return Err(PcsError::Backend("the WHIR commitment is not one root".into()));
@@ -398,7 +404,7 @@ impl<P: WhirProfile> Pcs for BinaryWhir<P> {
         } else {
             None
         };
-        let mut data = WhirData { data, ood: ood.clone(), released: false };
+        let mut data = WhirData { data, ood: ood.clone(), released: false, indexed_words: false };
         if slot.precommitted() && pk.residency.releases() {
             release(&mut data, g)?;
         }
@@ -471,7 +477,12 @@ impl<P: WhirProfile> Pcs for BinaryWhir<P> {
         transport::mark("commitment", start, ch.narg().len());
         let z: Vec<EF> = ch.challenge_k2(slot.geometry.words_log)?.into_iter().map(|k2| transport::ef_from_32(k2.to_bytes())).collect();
         let _span = crate::runtime::measure::span("whir.commit.ood_answer");
-        let mut answer = words_value(data.data.table(0).poly(0).into_slice(), &z);
+        let mut answer = if data.indexed_words {
+            let indexed = codeword::indexed(&data.data).ok_or(PcsError::Witness("the indexed WHIR witness has no codeword".into()))?;
+            words_value(&indexed.source_words(), &z)
+        } else {
+            words_value(data.data.table(0).poly(0).into_slice(), &z)
+        };
         if lying(Hook::PerProofOod) {
             answer += EF::ONE;
         }
@@ -481,6 +492,9 @@ impl<P: WhirProfile> Pcs for BinaryWhir<P> {
         data.ood = Some(Ood { z, answer });
         if pk.residency.releases() {
             release(data, &slot.geometry)?;
+        } else if codeword::indexed(&data.data).is_some() {
+            data.data.layout = residency::placeholder_layout(slot.geometry.folds[0]);
+            data.indexed_words = true;
         }
         Ok(absorbed)
     }
@@ -623,7 +637,15 @@ fn open_slot(g: &Geometry, ch: &mut ProverChannel, opening: ProverOpening<'_, Bi
     let pcs = whir_pcs::<transport::LiveProver<'_>>(g)?;
     let mut live = transport::LiveProver::new(ch, true);
     let span = crate::runtime::measure::span("whir.open.plonky3");
-    let result = pcs.open_weighted_deferred(data.data, &openings, &[], &mut live);
+    if data.indexed_words {
+        let indexed = codeword::indexed(&data.data).ok_or(PcsError::Witness("the indexed WHIR witness has no codeword".into()))?;
+        data.data.layout = residency::words_layout(indexed.source_words(), g.folds[0]);
+    }
+    let indexed = codeword::indexed(&data.data);
+    let banks = indexed.and_then(|rows| sparse::indexed_banks(rows, &openings, pcs.first_folding()))
+        .or_else(|| sparse::suffix_banks(data.data.table(0).poly(0).into_slice(), &openings, pcs.first_folding()));
+    let held = banks.as_ref().map(|banks| banks.each_ref().map(Some));
+    let result = pcs.open_weighted_deferred(data.data, &openings, held.as_slice().as_flattened(), &mut live);
     drop(span);
     let groups: Vec<Vec<transport::Draw>> = live.groups.drain(..).collect();
     let events = live.events.take().unwrap_or_default();

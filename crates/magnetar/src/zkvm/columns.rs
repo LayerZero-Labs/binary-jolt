@@ -180,6 +180,7 @@ pub fn block_poly(name: &str, size: usize) -> Option<Poly> {
 }
 
 /// z column -> (owner polynomial, offset within its block, block log width).
+#[derive(Clone)]
 pub struct ColumnMap {
     entries: Vec<Option<(Poly, usize, usize)>>,
 }

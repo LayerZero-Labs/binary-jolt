@@ -8,10 +8,14 @@ use std::collections::BTreeSet;
 /// A set of z columns whose XOR is the form's value.
 pub(super) type Form = Vec<usize>;
 
-fn xor_forms(a: &[usize], b: &[usize]) -> Form {
-    let s: BTreeSet<usize> = a.iter().copied().collect();
-    let t: BTreeSet<usize> = b.iter().copied().collect();
-    s.symmetric_difference(&t).copied().collect()
+pub(super) fn xor_forms(a: &[usize], b: &[usize]) -> Form {
+    let mut odd = BTreeSet::new();
+    for &column in a.iter().chain(b) {
+        if !odd.insert(column) {
+            odd.remove(&column);
+        }
+    }
+    odd.into_iter().collect()
 }
 
 /// A broadcast-type virtual-defined block.

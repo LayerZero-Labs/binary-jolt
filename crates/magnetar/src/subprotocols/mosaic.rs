@@ -266,7 +266,13 @@ fn weighted_pairs(words: &[u128], hs: &[&[K]], tail: usize) -> Vec<([K; 128], [K
         .with_min_len(8)
         .fold(init, |(mut acc, mut inner), (b, ws)| {
             inner.fill(zero());
+            let mut used = 0u128;
             for (ci, w16) in ws.chunks(16).enumerate() {
+                let active = w16.iter().fold(0u128, |mask, &w| mask | w);
+                if active == 0 {
+                    continue;
+                }
+                used |= active;
                 let (mut ev, mut od) = ([0u128; 8], [0u128; 8]);
                 for (k, p) in w16.chunks_exact(2).enumerate() {
                     (ev[k], od[k]) = (p[0], p[1]);
@@ -275,15 +281,35 @@ fn weighted_pairs(words: &[u128], hs: &[&[K]], tail: usize) -> Vec<([K; 128], [K
                 for (t, inn) in tabs.iter().zip(inner.chunks_exact_mut(256)) {
                     let tab = &t[ci];
                     let (ie, io) = inn.split_at_mut(128);
-                    for x in 0..128 {
-                        ie[x] += tab[xe[x] as usize];
-                        io[x] += tab[xo[x] as usize];
+                    if active.count_ones() <= 32 {
+                        let mut bits = active;
+                        while bits != 0 {
+                            let x = bits.trailing_zeros() as usize;
+                            ie[x] += tab[xe[x] as usize];
+                            io[x] += tab[xo[x] as usize];
+                            bits &= bits - 1;
+                        }
+                    } else {
+                        for x in 0..128 {
+                            ie[x] += tab[xe[x] as usize];
+                            io[x] += tab[xo[x] as usize];
+                        }
                     }
                 }
             }
             for ((eh, inn), a) in e_hi.iter().zip(inner.chunks_exact(256)).zip(acc.chunks_exact_mut(256)) {
-                for (ax, &ix) in a.iter_mut().zip(inn) {
-                    *ax += eh[b] * ix;
+                if used.count_ones() <= 32 {
+                    let mut bits = used;
+                    while bits != 0 {
+                        let x = bits.trailing_zeros() as usize;
+                        a[x] += eh[b] * inn[x];
+                        a[128 + x] += eh[b] * inn[128 + x];
+                        bits &= bits - 1;
+                    }
+                } else {
+                    for (ax, &ix) in a.iter_mut().zip(inn) {
+                        *ax += eh[b] * ix;
+                    }
                 }
             }
             (acc, inner)

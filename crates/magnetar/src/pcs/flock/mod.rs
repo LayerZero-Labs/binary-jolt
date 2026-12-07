@@ -190,24 +190,50 @@ pub fn p_hat(carriers: &Carriers<'_>, za: &[K], zb: &[K]) -> PcsResult<[K; 2]> {
         return Err(PcsError::Witness("F1 points do not match the slot".into()));
     }
     let low = log.min(12);
-    let (la, lb) = (crate::field::eq::eq_table(&za[..low]), crate::field::eq::eq_table(&zb[..low]));
-    let (ha, hb) = (crate::field::eq::eq_table(&za[low..]), crate::field::eq::eq_table(&zb[low..]));
+    let group_bits = low.min(4);
+    let eq = crate::field::eq::eq_table;
+    let (la, lb) = (eq(&za[..low]), eq(&zb[..low]));
+    let (ga, gb) = (eq(&za[group_bits..low]), eq(&zb[group_bits..low]));
+    let (ha, hb) = (eq(&za[low..]), eq(&zb[low..]));
     let block = 1usize << low;
-    let sums: PcsResult<Vec<(K, K)>> = (0..ha.len())
-        .into_par_iter()
-        .map(|hi| {
-            let mut words = vec![0u128; block];
-            carriers.read(hi * block, &mut words)?;
-            let (mut a, mut b) = (zero(), zero());
-            for (i, &w) in words.iter().enumerate() {
-                let x = K::from_raw(w);
-                a += la[i] * x;
-                b += lb[i] * x;
+    let group = 1usize << group_bits;
+    let evaluate = |hi: usize, words: &[u128]| {
+        use crate::field::simd::{V, Wide};
+        let (mut a, mut b) = (Wide::zero(), Wide::zero());
+        for (j, chunk) in words.chunks_exact(group).enumerate() {
+            // Summing the low eq weights of a complete group gives one.
+            if chunk[1..].iter().all(|&w| w == chunk[0]) {
+                if chunk[0] != 0 {
+                    let x = V::of(K::from_raw(chunk[0]));
+                    a.madd2(x, V::of(ga[j]));
+                    b.madd2(x, V::of(gb[j]));
+                }
+            } else {
+                let start = j * group;
+                for ((&word, &wa), &wb) in chunk.iter().zip(&la[start..]).zip(&lb[start..]) {
+                    let x = V::of(K::from_raw(word));
+                    a.madd2(x, V::of(wa));
+                    b.madd2(x, V::of(wb));
+                }
             }
-            Ok((a * ha[hi], b * hb[hi]))
-        })
-        .collect();
-    Ok(sums?.into_iter().fold([zero(); 2], |acc, (a, b)| [acc[0] + a, acc[1] + b]))
+        }
+        [a.get() * ha[hi], b.get() * hb[hi]]
+    };
+    let add = |a: [K; 2], b: [K; 2]| [a[0] + b[0], a[1] + b[1]];
+    let words: &[u128] = match carriers {
+        Carriers::Borrowed(words) => words,
+        Carriers::Owned(words) => words,
+        Carriers::Ranged(source) => {
+            return (0..ha.len()).into_par_iter().map_init(
+                || vec![0; block],
+                |words, hi| {
+                    source.read(hi * block, words)?;
+                    Ok(evaluate(hi, words))
+                },
+            ).try_reduce(|| [zero(); 2], |a, b| Ok(add(a, b)));
+        }
+    };
+    Ok(words.par_chunks_exact(block).enumerate().map(|(hi, chunk)| evaluate(hi, chunk)).reduce(|| [zero(); 2], add))
 }
 
 fn layout_bytes(layout: &Layout) -> Vec<u8> {
@@ -725,23 +751,56 @@ impl<P: Profile> Pcs for Flock<P> {
         }
         let spec = *pk.params.layout.slot(input.slot).ok_or(PcsError::Reject("a slot outside the layout"))?;
         let pre = bound_at_commit(&pk.params, input.slot)?;
-        let owned = matches!(input.carriers, Carriers::Owned(_));
-        let words = match input.carriers {
-            Carriers::Borrowed(words) => std::borrow::Cow::Borrowed(words),
-            carriers => std::borrow::Cow::Owned(carriers.into_vec()?),
+        let trace = input.slot == TRACE && spec.role == Role::Trace && spec.lifetime == Lifetime::Proof;
+        let mode = std::env::var("MAGNETAR_FLOCK_DEFER_L0").ok();
+        let should_defer = |words: &[F128]| {
+            trace && match mode.as_deref() {
+                Some("0") => false,
+                Some("1") => true,
+                // Sample the original message while it is in memory. Small L0 trees stay resident.
+                _ => row.pcs.codeword_len_f128() >= (1 << 25) && flock_core::pcs::ligerito::likely_indexed_l0(words, row.pcs.num_ntts()),
+            }
         };
-        let (_, flock) = flock_commit(as_flock(&words), &row.pcs);
+        let dense = |words: &[u128]| {
+            let words = as_flock(words);
+            let defer = should_defer(words);
+            (flock_commit(words, &row.pcs).1, defer)
+        };
+        let (mut flock, defer) = match &input.carriers {
+            Carriers::Owned(words) => dense(words),
+            Carriers::Borrowed(words) => dense(words),
+            Carriers::Ranged(source) => {
+                let mut defer = false;
+                let (_, flock) = flock_core::pcs::commit_from_reader(&row.pcs, |msg| {
+                    // SAFETY: the layout and validity equivalence from as_flock applies
+                    // in either direction. The encoder lends this slice exclusively.
+                    let dst = unsafe { std::slice::from_raw_parts_mut(msg.as_mut_ptr().cast::<u128>(), msg.len()) };
+                    let block = 1 << 13;
+                    dst.par_chunks_mut(block).enumerate().try_for_each(|(i, words)| source.read(i * block, words))?;
+                    defer = should_defer(msg);
+                    Ok::<_, PcsError>(())
+                })?;
+                (flock, defer)
+            }
+        };
+        // Keep the authenticated paths. The opening reconstructs the sampled rows from the original carriers.
+        if defer {
+            drop(std::mem::take(&mut flock.codeword));
+        }
         let cap = cap_layer(&flock.merkle_tree, row.pcs.n_leaves(), row.cap_depth).to_vec();
         // W-C1: a precommitment's points from its cap, and the answers, now.
         let ood = if pre {
             let points = precommitment_points(pk, input.slot, &cap)?;
-            let values = p_hat(&Carriers::Borrowed(&words), &points[0], &points[1])?;
+            let values = p_hat(&input.carriers, &points[0], &points[1])?;
             Some(Ood { points, values })
         } else {
             None
         };
         // F1 on a per-proof slot reads the carriers at `send_commitment`: kept when the commitment owns them.
-        let kept = (row.f1 && !pre && owned).then(|| words.into_owned());
+        let kept = match input.carriers {
+            Carriers::Owned(words) if row.f1 && !pre => Some(words),
+            _ => None,
+        };
         let commitment = FlockCommitment {
             slot: input.slot,
             log_carriers: row.log_carriers,

@@ -1,3 +1,4 @@
+// Modified by LayerZero Labs in 2026 (from Plonky3); see third-party/plonky3-0d803737/MODIFICATIONS.md.
 use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -9,7 +10,7 @@ use p3_challenger::fs::TranscriptField;
 use p3_challenger::{CanObserve, CanSampleUniformBits, FieldChallenger, GrindingChallenger};
 use p3_commit::{ExtensionMmcs, Mmcs};
 use p3_field::{ExtensionField, Field};
-use p3_matrix::dense::DenseMatrix;
+use p3_matrix::{Matrix, dense::DenseMatrix};
 use p3_matrix::extension::FlatMatrixView;
 use p3_multilinear_util::point::Point;
 use p3_multilinear_util::poly::Poly;
@@ -40,10 +41,10 @@ use crate::transcript::{WhirProverTranscript, WhirShape};
 /// - Subsequent rounds commit to folded extension-field evaluations,
 ///   reinterpreted as wider base-field rows so a single Merkle backend
 ///   handles both shapes.
-type WhirRoundState<EF, F, MT> = RoundState<
+type WhirRoundState<EF, F, MT, M> = RoundState<
     EF,
     F,
-    Arc<<MT as Mmcs<F>>::ProverData<DenseMatrix<F>>>,
+    Arc<<MT as Mmcs<F>>::ProverData<M>>,
     <MT as Mmcs<F>>::ProverData<FlatMatrixView<F, EF, DenseMatrix<EF>>>,
 >;
 
@@ -215,7 +216,7 @@ where
         assert_eq!(self.round_folding_factor(0), layout.folding());
         let num_claims = layout.num_claims();
         let starting_folding_pow_bits = self.starting_folding_pow_bits;
-        self.prove_from(
+        self.prove_from::<DenseMatrix<F>>(
             initial_ood_answers,
             challenger,
             num_claims,
@@ -237,12 +238,12 @@ where
     /// - `prover_data`: Merkle prover data behind the initial commitment.
     /// - `num_opening_claims`: opening claims the caller bound before this run.
     /// - `initial_fold`: plays the initial fold inside its delegation bracket.
-    fn prove_from(
+    fn prove_from<M: Matrix<F>>(
         &self,
         initial_ood_answers: Vec<EF>,
         challenger: &mut Challenger,
         num_claims: usize,
-        prover_data: Arc<MT::ProverData<DenseMatrix<F>>>,
+        prover_data: Arc<MT::ProverData<M>>,
         num_opening_claims: usize,
         initial_fold: impl FnOnce(
             &mut SumcheckData<F, EF>,
@@ -277,7 +278,7 @@ where
         // Build one round proof per intermediate folding round.
         let mut rounds = Vec::with_capacity(self.n_rounds());
         for round_index in 0..self.n_rounds() {
-            rounds.push(self.round(
+            rounds.push(self.round::<M>(
                 round_index,
                 &mut transcript,
                 &mut round_state,
@@ -287,7 +288,7 @@ where
 
         // Final round: send the polynomial in the clear, open the last queries.
         let (final_poly, final_pow_witness, final_openings, final_sumcheck) =
-            self.final_round(self.n_rounds(), &mut transcript, &mut round_state);
+            self.final_round::<M>(self.n_rounds(), &mut transcript, &mut round_state);
 
         // Require that every described step was played.
         transcript.finish();
@@ -305,11 +306,11 @@ where
 
     #[instrument(skip_all, level = "debug", fields(round_number = round_index, log_size = self.num_variables - self.total_folded_through(round_index)))]
     #[allow(clippy::too_many_lines)]
-    fn round(
+    fn round<M: Matrix<F>>(
         &self,
         round_index: usize,
         transcript: &mut WhirProverTranscript<'_, Challenger, F, EF>,
-        round_state: &mut WhirRoundState<EF, F, MT>,
+        round_state: &mut WhirRoundState<EF, F, MT, M>,
         variable_order: VariableOrder,
     ) -> WhirRoundProof<F, EF, MT>
     where
@@ -365,7 +366,7 @@ where
         let openings = match &round_state.round_data {
             RoundData::Base(data) => {
                 let mut opening =
-                    SharedProofOpening::open(&self.mmcs, &stir_challenges_indexes, data);
+                    SharedProofOpening::open::<_, M>(&self.mmcs, &stir_challenges_indexes, data);
                 for (row, &challenge) in opening.rows.iter_mut().zip(&stir_challenges_indexes) {
                     let poly = Poly::new(mem::take(row));
                     let eval = poly.eval_base(&query_randomness);
@@ -451,11 +452,11 @@ where
 
     #[instrument(skip_all)]
     #[allow(clippy::type_complexity)]
-    fn final_round(
+    fn final_round<M: Matrix<F>>(
         &self,
         round_index: usize,
         transcript: &mut WhirProverTranscript<'_, Challenger, F, EF>,
-        round_state: &mut WhirRoundState<EF, F, MT>,
+        round_state: &mut WhirRoundState<EF, F, MT, M>,
     ) -> (
         Option<Poly<EF>>,
         F,
@@ -482,7 +483,7 @@ where
 
         // Open all queried positions in one multiproof.
         let final_openings = match &round_state.round_data {
-            RoundData::Base(data) => QueryOpenings::Base(SharedProofOpening::open(
+            RoundData::Base(data) => QueryOpenings::Base(SharedProofOpening::open::<_, M>(
                 &self.mmcs,
                 &final_challenge_indexes,
                 data,
@@ -541,7 +542,17 @@ where
     /// The schedule refuses the claim count.
     pub fn open_with_initial_weight<W: InitialWeight<EF>>(
         &self,
-        mut prover_data: WhirProverData<F, EF, MT, SuffixProver<F, EF>>,
+        prover_data: WhirProverData<F, EF, MT, SuffixProver<F, EF>>,
+        weight: W,
+        challenger: &mut Challenger,
+    ) -> Result<WhirProof<F, EF, MT>, WhirConfigError> {
+        self.open_with_initial_weight_on(prover_data, weight, challenger)
+    }
+
+    /// The same initial opening on a matrix with indexed row storage.
+    pub fn open_with_initial_weight_on<W: InitialWeight<EF>, M: Matrix<F>>(
+        &self,
+        mut prover_data: WhirProverData<F, EF, MT, SuffixProver<F, EF>, M>,
         weight: W,
         challenger: &mut Challenger,
     ) -> Result<WhirProof<F, EF, MT>, WhirConfigError> {
@@ -555,7 +566,7 @@ where
         // The extra weight is one more claim the initial fold batches.
         let num_claims = layout.num_claims() + 1;
         let pow_bits = self.starting_folding_pow_bits;
-        self.prove_from(
+        self.prove_from::<M>(
             initial_ood_answers,
             challenger,
             num_claims,

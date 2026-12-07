@@ -75,6 +75,7 @@ struct Bench {
     fixture: Option<PathBuf>,
     scratch: PathBuf,
     reps: usize,
+    verify_reps: usize,
     with_pcs: bool,
 }
 
@@ -106,7 +107,20 @@ impl WithBackend for Bench {
                 let prove_ms = start.elapsed().as_millis();
                 let start = Instant::now();
                 e2e::verify_unadmitted::<B>(vk, &parts.public(), None, &proof)?;
-                (proof, prove_ms, start.elapsed().as_millis())
+                let verify_ms = start.elapsed().as_millis();
+                if self.verify_reps > 0 {
+                    // The proof and key are warm. Exclude the first verification above.
+                    let mut samples = Vec::with_capacity(self.verify_reps);
+                    for _ in 0..self.verify_reps {
+                        let t = Instant::now();
+                        e2e::verify_unadmitted::<B>(vk, &parts.public(), None, &proof)?;
+                        samples.push(t.elapsed().as_nanos());
+                    }
+                    samples.sort_unstable();
+                    let median = (samples[(samples.len() - 1) / 2] + samples[samples.len() / 2]) as f64 / 2000.0;
+                    println!("verify_reps={} verify_median_us={median:.3}", self.verify_reps);
+                }
+                (proof, prove_ms, verify_ms)
             } else {
                 let mut p = jt::prover(b"frontend-bench");
                 let start = Instant::now();
@@ -148,6 +162,7 @@ pub fn run(args: &[String], with_pcs: bool) -> Result<()> {
     let mut fixture = None;
     let mut scratch = None;
     let mut reps = 1;
+    let mut verify_reps = 0;
     let mut backend = None;
     let mut args = args.iter();
     while let Some(flag) = args.next() {
@@ -159,8 +174,9 @@ pub fn run(args: &[String], with_pcs: bool) -> Result<()> {
             "--fixture" => fixture = Some(value.into()),
             "--scratch" => scratch = Some(value.into()),
             "--reps" => reps = value.parse()?,
+            "--verify-reps" if with_pcs => verify_reps = value.parse()?,
             "--pcs" => backend = Some(value.as_str()),
-            _ => return Err(format!("unknown argument {flag}, expected --guest DIR --fixture DIR --reps N --pcs BACKEND --scratch DIR").into()),
+            _ => return Err(format!("unknown argument {flag}, expected --guest DIR --fixture DIR --reps N --pcs BACKEND --scratch DIR (e2e also supports --verify-reps N)").into()),
         }
     }
     if reps == 0 {
@@ -175,6 +191,7 @@ pub fn run(args: &[String], with_pcs: bool) -> Result<()> {
         fixture,
         scratch,
         reps,
+        verify_reps,
         with_pcs,
     };
     match backend {

@@ -1,3 +1,4 @@
+// Modified by LayerZero Labs in 2026 (from Plonky3); see third-party/plonky3-0d803737/MODIFICATIONS.md.
 #![doc = include_str!("../README.md")]
 #![no_std]
 
@@ -20,7 +21,7 @@ pub use butterfly::ButterflyField;
 pub use byte_lde::RijndaelLde;
 pub use domain::{domain_point, domain_point_steps, subspace_polynomial};
 pub use encoder::{AdditiveRsEncoder, EncodableLevel};
-pub use lch::LchNtt;
+pub use lch::{LchNtt, sparse::IndexedCodeword};
 pub use naive::NaiveAdditiveNtt;
 pub use poly::PolyBasisNtt;
 pub use traits::AdditiveNtt;

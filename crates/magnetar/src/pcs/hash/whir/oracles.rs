@@ -180,3 +180,227 @@ pub(super) fn computed_suffix_banks_are_the_dense_sums() {
     let end = passes();
     println!("suffix bank passes: kernel {} sweep {}", end.0 - start.0, end.1 - start.1);
 }
+
+
+#[test]
+fn sparse_suffix_banks_equal_the_dense_oracle() {
+    let mut r = rng(307);
+    for (depth, head) in [(0usize, 0usize), (2, 3), (6, 11)] {
+        let n = depth + head;
+        let openings = [0, 1].map(|_| ood_opening(&(0..n).map(|_| r.random()).collect::<Vec<_>>()));
+        let mut words = vec![0u64; 1 << n];
+        for (i, word) in words.iter_mut().enumerate() {
+            if i % 3 != 0 {
+                *word = 1u64 << (r.random::<u32>() % 64);
+            }
+        }
+        // A dense outlier in an unsampled row must keep every set bit.
+        if head > 6 {
+            words[5] = u64::MAX;
+        }
+        let packed: Vec<_> = words.iter().copied().map(F::new).collect();
+        let banks = super::sparse::suffix_banks(&packed, &openings, depth).unwrap();
+        for i in 0..2 {
+            assert_eq!(banks[i], dense_banks(&words, openings[i].high.as_slice(), depth));
+        }
+        let dense = vec![F::new(u64::MAX); words.len()];
+        assert!(super::sparse::suffix_banks(&dense, &openings, depth).is_none());
+    }
+}
+
+#[test]
+fn sparse_commitment_rows_match_the_full_encoder_and_hash() {
+    use p3_commit::Encoder;
+    use p3_matrix::dense::RowMajorMatrix;
+    use p3_symmetric::{CryptographicHasher, SerializingHasher};
+    use std::sync::Mutex;
+
+    let mut r = rng(509);
+    const WIDTH: usize = 8;
+    for live in [0, 1, 67, 128, 129, 256] {
+        let mut words = vec![F::ZERO; 256 * WIDTH];
+        for value in &mut words[..live * WIDTH] {
+            *value = F::new(1 << (r.random::<u32>() % 64));
+        }
+        let input = RowMajorMatrix::new(words, WIDTH);
+        let domain = Domain::default();
+        let expected = domain.encode_batch(input.clone(), 2);
+        assert_eq!(domain.encode_batch_borrowed(input.as_view(), 2), expected);
+        let seen = Mutex::new(vec![false; expected.values.len() / WIDTH]);
+        let actual = domain.encode_batch_borrowed_with(input.as_view(), 2, &|start, words| {
+            let end = start + words.len() / WIDTH;
+            assert_eq!(&expected.values[start * WIDTH..end * WIDTH], words);
+            for row in &mut seen.lock().unwrap()[start..end] {
+                assert!(!std::mem::replace(row, true));
+            }
+        });
+        assert_eq!(actual, expected);
+        assert!(seen.into_inner().unwrap().into_iter().all(|v| v));
+        let hasher = params::Hash::new(p3_keccak::Keccak256Hash);
+        let mut digests = vec![[0u8; 32]; actual.values.len() / WIDTH];
+        hasher.hash_many(&actual.values, &mut digests);
+        let dense = SerializingHasher::new(p3_keccak::Keccak256Hash);
+        for (digest, row) in digests.iter().zip(actual.values.chunks_exact(WIDTH)) {
+            let single: [u8; 32] = dense.hash_slice(row);
+            assert_eq!(*digest, single);
+        }
+    }
+}
+
+#[test]
+fn sparse_rs_columns_match_the_full_transform() {
+    use p3_binary_pcs::whir::IndexedCodeword;
+    use p3_matrix::Matrix;
+    use p3_commit::Encoder;
+    use p3_matrix::dense::RowMajorMatrix;
+
+    let mut r = rng(613);
+    const WIDTH: usize = 64;
+    const HIGH: usize = 256;
+    const STRIDE: usize = 1024;
+    for alphabet in [9, 512] {
+        let indices: Vec<_> = (0..STRIDE).map(|_| r.random::<u32>() as usize % alphabet).collect();
+        let mut values = Vec::with_capacity(HIGH * STRIDE);
+        for _ in 0..HIGH {
+            let row: Vec<_> = (0..alphabet).map(|_| F::new(1 << (r.random::<u32>() % 64))).collect();
+            values.extend(indices.iter().map(|&i| row[i]));
+        }
+        let message = RowMajorMatrix::new(values, WIDTH);
+        let domain = Domain::default();
+        for rate in [1, 2] {
+            let expected = domain.encode_batch(message.clone(), rate);
+            let indexed = IndexedCodeword::encode(&message.values, WIDTH, rate);
+            if alphabet == 512 {
+                assert!(indexed.is_none());
+                continue;
+            }
+            let indexed = indexed.expect("repeated upper polynomials");
+            assert_eq!(indexed.dimensions(), expected.dimensions());
+            assert_eq!(indexed.source_words(), message.values);
+            if rate == 1 {
+                let depth = WIDTH.trailing_zeros() as usize;
+                let n = message.values.len().trailing_zeros() as usize;
+                let openings = [0, 1].map(|_| ood_opening(&(0..n).map(|_| r.random()).collect::<Vec<_>>()));
+                let indexed_banks = super::sparse::indexed_banks(&indexed, &openings, depth).unwrap();
+                let direct = super::sparse::suffix_banks(&message.values, &openings, depth).unwrap();
+                assert_eq!(indexed_banks, direct);
+            }
+            let coset = indexed.coset_rows();
+            let mut scratch = vec![F::ZERO; coset * WIDTH];
+            for (q, rows) in expected.values.chunks_exact(coset * WIDTH).enumerate() {
+                indexed.write_coset(q, &mut scratch);
+                assert_eq!(scratch.iter().zip(rows).position(|(a,b)| a != b), None);
+                for index in [q * coset, (q + 1) * coset - 1] {
+                    assert_eq!(indexed.row(index).unwrap().into_iter().collect::<Vec<_>>(), expected.values[index*WIDTH..(index+1)*WIDTH]);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn sparse_rs_checks_dictionary_matches_and_declines_random_columns() {
+    use p3_binary_pcs::whir::IndexedCodeword;
+    const WIDTH: usize = 64;
+    const ROWS: usize = 1024;
+    // At the first split (7 high variables), column 0 and the zero column have the
+    // same rolling fingerprint. Their actual coefficient vectors differ.
+    let mut words = vec![F::ZERO; WIDTH * ROWS];
+    let high = 128;
+    let stride = words.len() / high;
+    words[0] = F::ONE;
+    words[(high - 1) * stride] = F::new(0x9e3779b97f4a7c15u64.wrapping_pow(127));
+    if let Some(indexed) = IndexedCodeword::encode(&words, WIDTH, 2) {
+        assert_eq!(indexed.source_words(), words);
+    }
+    let mut r = rng(701);
+    for word in &mut words {
+        *word = F::new(1 << (r.random::<u32>() % 64));
+    }
+    assert!(IndexedCodeword::encode(&words, WIDTH, 2).is_none());
+}
+
+#[test]
+fn large_sparse_dictionary_binds_repeated_positions_within_banks() {
+    use p3_binary_pcs::whir::IndexedCodeword;
+    let mut r = rng(713);
+    const BANKS: usize = 64;
+    const ENTRIES: usize = 4096;
+    const STRIDE: usize = 32_768;
+    const HIGH: usize = 16;
+    let mut words = Vec::with_capacity(HIGH * STRIDE);
+    for h in 0..HIGH {
+        // Every entry occurs in the first low rows. The remaining positions repeat four
+        // entries per bank. Unique low words give the complete vectors distinct fingerprints.
+        words.extend((0..STRIDE).map(|i| {
+            let id = if i < ENTRIES { i } else { i % (4 * BANKS) };
+            let bits = match h {
+                0 => id as u64,
+                1..=4 => 1 << (7 * h),
+                _ => 0,
+            };
+            F::new(bits)
+        }));
+    }
+    let indexed = IndexedCodeword::encode(&words, BANKS, 1).unwrap();
+    assert_eq!(indexed.source().2, ENTRIES);
+    let openings = [0, 1].map(|_| ood_opening(&(0..words.len().trailing_zeros()).map(|_| r.random()).collect::<Vec<_>>()));
+    let depth = BANKS.trailing_zeros() as usize;
+    let grouped = super::sparse::indexed_banks(&indexed, &openings, depth).unwrap();
+    let direct = super::sparse::suffix_banks(&words, &openings, depth).unwrap();
+    assert_eq!(grouped, direct);
+}
+
+#[test]
+fn sparse_cosets_match_dense_with_shared_radix8_tails() {
+    use p3_binary_pcs::whir::IndexedCodeword;
+    use p3_commit::Encoder;
+    use p3_matrix::{dense::RowMajorMatrix, Matrix};
+    const WIDTH: usize = 64;
+    const STRIDE: usize = 1 << 16;
+    const HIGH: usize = 16;
+    let mut words = Vec::with_capacity(HIGH * STRIDE);
+    for h in 0..HIGH {
+        words.extend((0..STRIDE).map(|i| {
+            // The first eighth has independent constants. The other seven eighths
+            // repeat the same 64 tail tuples even when the constants differ.
+            let id = if i < STRIDE / 8 { i } else { 64 * (i / (STRIDE / 8)) + i % 64 };
+            F::new(if h == 0 { id as u64 } else { 1 << ((h + id % 8) % 64) })
+        }));
+    }
+    let indexed = IndexedCodeword::encode(&words, WIDTH, 2).unwrap();
+    assert_eq!(indexed.source().2, STRIDE / 8);
+    let expected = Domain::default().encode_batch(RowMajorMatrix::new(words, WIDTH), 2);
+    let mut out = vec![F::ZERO; STRIDE];
+    for q in [0, 3, 29, 63] {
+        indexed.write_coset(q, &mut out);
+        assert_eq!(out, expected.values[q * STRIDE..(q + 1) * STRIDE]);
+        let rows = STRIDE / WIDTH;
+        for r in [0, 1, rows / 3, rows - 1] {
+            let i = q * rows + r;
+            assert_eq!(indexed.row(i).unwrap().into_iter().collect::<Vec<_>>(), expected.values[i * WIDTH..(i + 1) * WIDTH]);
+        }
+    }
+}
+
+#[test]
+fn packed_suffix_fold_reuses_only_equal_rows() {
+    use p3_multilinear_util::{point::Point, poly::PolyView, split_eq::SplitEq};
+    let mut rng = rng(0xd07);
+    let point = Point::new((0..6).map(|_| rng.random::<EF>()).collect());
+    let scale = rng.random::<EF>();
+    let scalar = SplitEq::<F, EF>::new_unpacked(&point, scale);
+    let packed = SplitEq::<F, EF>::new_packed(&point, scale);
+    let mut words = vec![F::ZERO; 8192 * 64];
+    for (i, row) in words.chunks_exact_mut(64).enumerate() {
+        // Most rows come in equal runs, except for short runs and a differing final word.
+        let label = i / 5;
+        row[1] = F::new(label as u64);
+        row[63] = F::new((label + usize::from(i % 19 == 0)) as u64);
+    }
+    let mut expected = vec![EF::ZERO; 8192];
+    let mut actual = vec![EF::ZERO; 8192];
+    scalar.compress_suffix_into(&mut expected, PolyView::new(&words));
+    packed.compress_suffix_into(&mut actual, PolyView::new(&words));
+    assert_eq!(expected, actual);
+}
