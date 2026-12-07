@@ -1,4 +1,4 @@
-//! The general-row prefix of the single M table in the frontend of `specs/binary-jolt/jolt/` (J2.3, J10.2): R and the
+//! The general-row prefix of the single M table in the frontend of `specs/nullstar/jolt/` (J2.3, J10.2): R and the
 //! carry chains C1..C4 are committed for the first 2^ℓ_g rows only and read as zero beyond them; Q and T keep all 2^ℓ
 //! rows.
 //!

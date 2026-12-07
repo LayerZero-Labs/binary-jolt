@@ -1,4 +1,4 @@
-//! J4d: the Routers' Jolt rows over the code table (`router::rows`; specs/binary-jolt/jolt/J9-program.md J9.1,
+//! J4d: the Routers' Jolt rows over the code table (`router::rows`; specs/nullstar/jolt/J9-program.md J9.1,
 //! J11-inlines.md J11.4). The fixtures are J4d's own until J4k's Jolt roles and J4x's trace land: fixture columns
 //! behind `RouterColumns` over synthetic dense planes, a fixture code table behind `FetchTable` (the row at
 //! pc_F[1..w_f+1], as `TableJ::fetch`), and per-cycle fetch coordinates of both parities. The rows must be the table's

@@ -77,7 +77,7 @@ impl Op {
 }
 
 /// The 13 RV64M operations (unprivileged ISA 20240411, chapter "M" Extension for Integer
-/// Multiplication and Division). M-extension (specs/binary-jolt/rv64m.md M1, M2): an M word
+/// Multiplication and Division). M-extension (specs/nullstar/rv64m.md M1, M2): an M word
 /// compiles to the M row, whose `mop` bit [`MOp::mop_bit`] names the operation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum MOp {

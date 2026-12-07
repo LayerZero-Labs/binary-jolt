@@ -41,7 +41,7 @@
 //! padding-aware switch. The seam ([`crate::pcs::seam::prove_slots`]) runs the openings there too when it is called on
 //! the prover's pool, outside tests; called from another thread (the backends' tests), it opens on that thread.
 //!
-//! The M lane and the Trees M lane ([`crate::zkvm::prover::frontend`], specs/binary-jolt/jolt/J13-fs.md J13.2) run the
+//! The M lane and the Trees M lane ([`crate::zkvm::prover::frontend`], specs/nullstar/jolt/J13-fs.md J13.2) run the
 //! M block, and later Trees M, beside the main chain on a third pool, [`m_lane`] (workers `magnetar-m-lane-N`,
 //! [`m_lane_threads`] of them), which both lanes share: the M lane joins before DL-B and the Trees M lane forks after
 //! it, so they never hold the pool at once. For each, the frontend spawns a scoped thread that installs the lane there,

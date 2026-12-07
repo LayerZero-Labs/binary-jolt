@@ -1,4 +1,4 @@
-//! Jolt's 0x5B guest instructions and the assertion rows (specs/binary-jolt/jolt/J12-virtual.md).
+//! Jolt's 0x5B guest instructions and the assertion rows (specs/nullstar/jolt/J12-virtual.md).
 //!
 //! | Word (f3, f7) | Jolt | Rows |
 //! |---|---|---|

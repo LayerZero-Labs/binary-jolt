@@ -25,21 +25,21 @@
 \newcommand{\HS}{H}
 \newcommand{\BS}{\mathbb B}
 \newcommand{\Sfam}{\mathcal S_{46}}
-\title{binary-jolt over the Akita binary-source PCS:\\
+\title{nullstar over the Akita binary-source PCS:\\
 concrete security report}
-\author{The binary-jolt project}
+\author{The nullstar project}
 \date{}
 \begin{document}
 \maketitle
 \begin{center}\small Guest execution baseline at
-\href{https://github.com/LayerZero-Labs/binary-jolt/commit/bfedf5e03705f70411c1ce945df288b7a509e800}{\texttt{bfedf5e03705}}
+\href{https://github.com/LayerZero-Labs/nullstar/commit/bfedf5e03705f70411c1ce945df288b7a509e800}{\texttt{bfedf5e03705}}
 (2026-12-03). This report also covers the batched guest reductions in
 \texttt{magnetar/jolt/3}, the later table-builder and witness-generation changes, which keep every proof byte, and
 the register selectors' route to bytecode Shout in \path{magnetar/jolt/register-selectors/v1}
 (Section~\ref{sec:changes}). The guest reductions and execution contract are in
 Sections~\ref{sec:kind1} and~\ref{sec:kind1-eei}.\end{center}
 \begin{abstract}
-We analyze the Magnetar protocol~\cite{magnetar} as binary-jolt implements it --- the base execution argument over the binary field (a CPU circuit proved with
+We analyze the Magnetar protocol~\cite{magnetar} as nullstar implements it --- the base execution argument over the binary field (a CPU circuit proved with
 Spartan, Routers, Twists, Shout and Mosaic, whose bit claim goes to the opening through a word-width-1 seam), the M
 extension with BitZ, the RV64IMAC protocol and the Jolt guest protocol --- composed with the Akita
 binary-source polynomial commitment \texttt{akita-B} (the pinned Akita revision with the \texttt{wide-c-v1} column
@@ -106,7 +106,7 @@ Multi-Round Interactive Proofs}. J.~Cryptology 36:36, 2023. Extended version:
 CRYPTO 2023. \url{https://www.andrew.cmu.edu/user/bparno/papers/roks.pdf}.
 \bibitem{lpc} Lattice-based polynomial commitments (FMN, CWSS). J.~Cryptology 37:31,
 2024. \emph{Lattice-Based Polynomial Commitments: Towards Asymptotic and Concrete Efficiency}.
-\bibitem{earlier} The binary-jolt project. \emph{Binary Execution Arguments
+\bibitem{earlier} The nullstar project. \emph{Binary Execution Arguments
 over Lattice Commitments} (an earlier analysis, not part of this release).
 \end{thebibliography}
 \end{document}

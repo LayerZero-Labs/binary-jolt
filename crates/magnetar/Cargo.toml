@@ -3,7 +3,7 @@ name = "magnetar"
 version = "0.1.0"
 edition = "2021"
 publish = false
-description = "magnetar packed frontend (experimental, non-admitted; specs/binary-jolt)"
+description = "magnetar packed frontend (experimental, non-admitted; specs/nullstar)"
 license = "MIT OR Apache-2.0"
 
 # The repository's only Cargo workspace. Execution semantics come from Jolt Git crates at the execution pin 708e6a05;

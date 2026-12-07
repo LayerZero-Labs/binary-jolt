@@ -1,4 +1,4 @@
-//! The Fiat–Shamir census of the implemented Jolt verifier (specs/binary-jolt/jolt/J13-fs.md J13.3
+//! The Fiat–Shamir census of the implemented Jolt verifier (specs/nullstar/jolt/J13-fs.md J13.3
 //! "Census (implementation)", J13.4): the ledger's census data as typed cases, a recorder of the implemented
 //! verifier's transcript, the draw-by-draw comparison, and the per-squeeze-run check.
 //!

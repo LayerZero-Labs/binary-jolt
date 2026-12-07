@@ -1,4 +1,4 @@
-//! Register and RAM Twist (specs/binary-jolt README 5.6 and 5.7).
+//! Register and RAM Twist (specs/nullstar README 5.6 and 5.7).
 //!
 //! Both reductions prove read (and, for registers, write) values against a memory whose cells
 //! evolve only through committed increments:

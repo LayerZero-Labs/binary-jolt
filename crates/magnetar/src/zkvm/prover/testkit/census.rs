@@ -1,4 +1,4 @@
-//! The live census (specs/binary-jolt/jolt/J13-fs.md J13.3, test obligation J16): an honest frontend proof whose
+//! The live census (specs/nullstar/jolt/J13-fs.md J13.3, test obligation J16): an honest frontend proof whose
 //! configuration is exactly a census case's, and the implemented verifier, [`frontend::verify`], recorded on it under
 //! [`Recorder`], for `sites::compare` and `sites::check_runs` against the case's data.
 //!

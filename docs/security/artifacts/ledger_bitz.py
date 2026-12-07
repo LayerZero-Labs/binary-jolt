@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""T79 BitZ Fiat-Shamir ledger: BitZ milestone A (specs/binary-jolt/bitz.md, M9') on top of the M extension.
+"""T79 BitZ Fiat-Shamir ledger: BitZ milestone A (specs/nullstar/bitz.md, M9') on top of the M extension.
 
 The M-extension ledger (ledger_rv64m.py, imported unchanged, with R1, R6 and R3) enumerates every frontend site. BitZ
 replaces its IntMul sites and kappa_I (stage 5b) by the product relation of M9':
@@ -590,7 +590,7 @@ def check_quotes(h):
     - the M extension's error beside κ₀ (vbzErrThreeThree): M13′ states the current error only;
     - design C's ΣL and its error at bignum-mul's shape (vbcSigmaBig, vbcSigmaErrBig): M16.5 gives the closed form.
     """
-    with open(os.path.join(HERE, "..", "..", "..", "specs", "binary-jolt", "bitz.md"), encoding="utf-8") as f:
+    with open(os.path.join(HERE, "..", "..", "..", "specs", "nullstar", "bitz.md"), encoding="utf-8") as f:
         text = f.read()
     for q in [f"**{h['vbzRuns']}** multi-site runs for 17 ≤ n ≤ 32", f"**{h['vbzRunsSmall']}** for 9 ≤ n ≤ 16",
               f"κ₀ = 2^{h['vbzKappaSeventeen']}, so the seed grinds {h['vbzSeedGrindSeventeen']} bits",

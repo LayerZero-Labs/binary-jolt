@@ -1,4 +1,4 @@
-//! The Jolt statement binding (specs/binary-jolt/jolt.md J4, J13.1): the parameter-set identity
+//! The Jolt statement binding (specs/nullstar/jolt.md J4, J13.1): the parameter-set identity
 //! with the EEI identifier and backend bytes (J4.1), the Jolt program key digest (J4.2), the 32-byte Jolt statement
 //! digest (J4.3) and the trusted-advice commitment digest (J4.3 item 7). Every digest is
 //! [`digest_framed`] (the tag framed like every part).
@@ -189,7 +189,7 @@ mod tests {
         b.iter().map(|x| format!("{x:02x}")).collect()
     }
 
-    /// J4.1's known answer (`specs/binary-jolt/kat/identity_kat.json`): the parameter-set identity of (Jolt, n = 24,
+    /// J4.1's known answer (`specs/nullstar/kat/identity_kat.json`): the parameter-set identity of (Jolt, n = 24,
     /// L = 24, ℓ = 20, ℓ′ = 0, ℓ_g = 6, r₁ = 17 Round1, A mode 1, Akita, the circuit manifest of P = 0x1FFF at
     /// (L, w_pc) = (24, 22)) with placeholder PCS digests 0x44/0x55/0x66 × 32; ℓ_g is its own part, so another ℓ_g
     /// (the full table, ℓ_g = ℓ) is another identity.

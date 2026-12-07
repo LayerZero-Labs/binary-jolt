@@ -10,7 +10,7 @@ Ron Rothblum". Those headers are unchanged.
 Only part of Flock is included: the crates magnetar links (`flock-core`, `flock-field`, `flock-hash`,
 `flock-merkle`, `flock-multilinear`, `flock-parallel`, `flock-transcript`), `cuda-ghash/`, the licences, the README,
 the workspace manifest and `docs/128-bit-grinding-audit.md`. The files below were changed by LayerZero Labs in 2026
-(Apache License 2.0, section 4(b)); each change is marked `BINARY-JOLT FORK` in the source, except the comment edit
+(Apache License 2.0, section 4(b)); each change is marked `NULLSTAR FORK` in the source, except the comment edit
 noted below. All other included files are unchanged.
 
 | File | Change |

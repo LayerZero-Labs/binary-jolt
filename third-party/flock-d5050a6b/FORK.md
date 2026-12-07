@@ -9,7 +9,7 @@ built as a path dependency of `crates/magnetar` (feature `pcs-flock`) and is nev
 `-parallel`, `-transcript`), the CUDA kernels (`cuda-ghash/`, a starting point for GPU support), the licences, README,
 the workspace manifest and `docs/128-bit-grinding-audit.md`. `flock-prover` and `flock-cuda-ffi` are not imported.
 This repository's history starts from a single snapshot, so the changes are not separate commits here: every
-change below is listed against the upstream commit and marked `BINARY-JOLT FORK` in the source (the comment edit
+change below is listed against the upstream commit and marked `NULLSTAR FORK` in the source (the comment edit
 in `ligerito.rs` has no marker).
 
 | change | files | why |

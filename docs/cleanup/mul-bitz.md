@@ -133,7 +133,7 @@ items 5–7).
   `bitz::forest::Prover::new` takes `&[K]`. Touched outside the area:
   `src/lib.rs` (`pub mod pow`), `src/protocol.rs` (`crate::pow::install()`), `src/prover/mod.rs` (`ParGrind`
   import), `src/prover/stage/multiplication.rs` (renamed calls), `src/prover/sites.rs` (`fpcheck::verify` call), `tests/pow_hook_fallback.rs` (import),
-  `specs/binary-jolt/bitz.md`, `docs/security/artifacts/ledger_bitz.py` (comment paths).
+  `specs/nullstar/bitz.md`, `docs/security/artifacts/ledger_bitz.py` (comment paths).
 - `Profile::encode` still writes the method byte 1, and both stage labels still push byte 1: parameter-set identity
   and transcripts are unchanged.
 - `src/inlines/keccak.rs` has its own scalar `keccak_f1600`; `pow::keccak::f1600` is another. The inlines owner could

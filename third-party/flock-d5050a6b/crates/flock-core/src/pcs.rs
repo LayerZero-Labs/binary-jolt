@@ -577,7 +577,7 @@ fn compute_combined_basis_and_target<Ch: Challenger>(
     }
     let mut batching_nonces = Vec::with_capacity(usize::from(batch_bits != 0));
     let gammas = if n_rs + n_pd == 1 {
-        // BINARY-JOLT FORK (single claim): one claim needs no batching coefficient: gamma = 1, no squeeze (a squeezed
+        // NULLSTAR FORK (single claim): one claim needs no batching coefficient: gamma = 1, no squeeze (a squeezed
         // gamma = 0 would zero the claim, an event of the ring-switch round).
         vec![F128::ONE]
     } else if batch_bits != 0 {
@@ -815,7 +815,7 @@ fn compute_combined_basis_and_target<Ch: Challenger>(
         };
     }
 
-    // BINARY-JOLT FORK (factored binding claims): past the special path, EqPoint packed-direct claims ride the
+    // NULLSTAR FORK (factored binding claims): past the special path, EqPoint packed-direct claims ride the
     // GENERAL combine factored, as two √L tables (γ baked into the low half), each entry rebuilt on the fly as
     // lo[u & mask] · hi[u >> n_lo]. Exact (field ops have no rounding), so `b_combined`, and every proof byte, equal
     // the Dense variant of the same point; the 2^(m−7)-word eq buffer per claim is never materialized.
@@ -852,7 +852,7 @@ fn compute_combined_basis_and_target<Ch: Challenger>(
     let use_fast = !rs_deferred.is_empty()
         && rs_deferred.len() == rs_results.len()
         && pd_dense.is_empty()
-        && pd_point.is_empty(); // BINARY-JOLT FORK: factored packed-direct claims take the general path
+        && pd_point.is_empty(); // NULLSTAR FORK: factored packed-direct claims take the general path
 
     // ---- Build b_combined (γ-weighted sum of all rs_eq_ind + eq_ind) and the
     //      round-0 prime (u_0, u_2 over packed_witness · b_combined).
@@ -1039,7 +1039,7 @@ fn compute_combined_basis_and_target<Ch: Challenger>(
                         b0 += *g * v[2 * i];
                         b1 += *g * v[2 * i + 1];
                     }
-                    // BINARY-JOLT FORK: factored packed-direct claims (γ is in `lo`).
+                    // NULLSTAR FORK: factored packed-direct claims (γ is in `lo`).
                     for (lo, hi, n_lo) in pd_point.iter() {
                         let mask = (1usize << n_lo) - 1;
                         let (u0, u1) = (2 * i, 2 * i + 1);
@@ -1332,7 +1332,7 @@ pub fn verify_opening_batch_ligerito_mixed_with_grinding<Ch: Challenger>(
         challenger.observe_f128(pd.value);
     }
     let gammas = if n_rs + n_pd == 1 {
-        // BINARY-JOLT FORK (single claim): one claim needs no batching coefficient: gamma = 1, no squeeze (a squeezed
+        // NULLSTAR FORK (single claim): one claim needs no batching coefficient: gamma = 1, no squeeze (a squeezed
         // gamma = 0 would zero the claim, an event of the ring-switch round).
         vec![F128::ONE]
     } else if batch_bits != 0 {
@@ -2304,7 +2304,7 @@ pub fn open_batch_merged<Ch: Challenger>(
     let mut batching_nonces = Vec::with_capacity(usize::from(batch_bits != 0));
     let n_gammas = x_outers.len() + packed_direct.len();
     let gammas = if n_gammas == 1 {
-        // BINARY-JOLT FORK (single claim): one claim needs no batching coefficient: gamma = 1, no squeeze (a squeezed
+        // NULLSTAR FORK (single claim): one claim needs no batching coefficient: gamma = 1, no squeeze (a squeezed
         // gamma = 0 would zero the claim, an event of the ring-switch round).
         vec![F128::ONE]
     } else if batch_bits != 0 {
@@ -2962,7 +2962,7 @@ fn verify_batch_merged_core<Ch: Challenger>(
         challenger.observe_f128(c.value);
     }
     let gammas_all = if n_rs + n_pd == 1 {
-        // BINARY-JOLT FORK (single claim): one claim needs no batching coefficient: gamma = 1, no squeeze (a squeezed
+        // NULLSTAR FORK (single claim): one claim needs no batching coefficient: gamma = 1, no squeeze (a squeezed
         // gamma = 0 would zero the claim, an event of the ring-switch round).
         vec![F128::ONE]
     } else if batch_bits != 0 {

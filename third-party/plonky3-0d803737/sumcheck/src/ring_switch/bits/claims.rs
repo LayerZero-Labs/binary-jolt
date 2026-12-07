@@ -541,7 +541,7 @@ where
         }
 
         // Each claim's banks, from the caller where it holds them, from the packing otherwise.
-        // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): the claims the packing serves share one pass
+        // NULLSTAR FORK (perf, prover-only; `local-prover.diff`): the claims the packing serves share one pass
         // over it (`suffix_bank_tensors_many`, bit for bit upstream's per-claim `suffix_bank_tensors`).
         let held = |index: usize| {
             suffix_tensors.get(index).copied().flatten().filter(|tensors| tensors.depth() == depth)
@@ -560,7 +560,7 @@ where
                 None => computed.next().expect("one computed bank set per claim the caller does not hold"),
             })
             .collect::<Vec<_>>();
-        // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): each claim's element is
+        // NULLSTAR FORK (perf, prover-only; `local-prover.diff`): each claim's element is
         // `SuffixTensors::total`'s sum of its banks, each scaled by `eq(tail, b)`, formed here as a parallel sum (each
         // split adds its scaled banks into its own tensor, the splits are added in any order: the same element), the
         // claims in parallel.

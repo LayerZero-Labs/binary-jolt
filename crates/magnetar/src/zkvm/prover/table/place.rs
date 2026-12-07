@@ -1,4 +1,4 @@
-//! Per-site template instantiation and pool placement (specs/binary-jolt/jolt/J9-program.md J9.2
+//! Per-site template instantiation and pool placement (specs/nullstar/jolt/J9-program.md J9.2
 //! "Instantiation and placement", normative: the table is a deterministic function of Π and the templates).
 //!
 //! Two passes, because w_f depends on R_pool (J9.1's width rule) while the rows' fetch coordinates and the marker

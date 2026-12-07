@@ -1,4 +1,4 @@
-//! Jolt's inlines in Jolt (specs/binary-jolt/jolt/J11-inlines.md): the 27 kinds Jolt's in-tree crates
+//! Jolt's inlines in Jolt (specs/nullstar/jolt/J11-inlines.md): the 27 kinds Jolt's in-tree crates
 //! register at pin 708e6a05, each a **template** of C rows built from Jolt's own materialized row sequence by the
 //! translation R of J11.3 (R1 resets dropped, R2 zero reads, R3 the LW group, τ of table T1, R4 the strict blocks and
 //! the GLV pinning check, R5 the guard loads), then instantiated per call site with the site's rs1, rs2, rs3 (J11.2).

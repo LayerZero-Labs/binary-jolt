@@ -1,5 +1,5 @@
 {
-  "backend": "binary WHIR (J7w), crates/binary-jolt/src/pcs/hash/whir",
+  "backend": "binary WHIR (J7w), crates/magnetar/src/pcs/hash/whir",
   "convention": "rows by carrier count 2^log (J1's admits_n(n) needs log = n + 1 and n + 2); FS >= 128 bits per site with grinding counted; derived at 129, certified at 128",
   "profile": "r2-k6-d4-f4-pow16-b129",
   "rows": {

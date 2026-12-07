@@ -1,4 +1,4 @@
-//! An unknown `MAGNETAR_M_LANE` or `MAGNETAR_TREES_M_LANE` is ignored (specs/binary-jolt/jolt/J13-fs.md J13.2;
+//! An unknown `MAGNETAR_M_LANE` or `MAGNETAR_TREES_M_LANE` is ignored (specs/nullstar/jolt/J13-fs.md J13.2;
 //! `zkvm::prover::frontend`): the frontend proves and verifies, with and without an M table, under the default
 //! schedules. A binary of its own: the variables are the process's.
 #![cfg(feature = "pcs-whir")]

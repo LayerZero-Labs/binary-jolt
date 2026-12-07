@@ -81,7 +81,7 @@ where
         // Bank `b` sits at `reverse(b)`, so binding the index from its top binds the last coordinate first.
         let mut factors = EF::zero_vec(banks.len() * slots);
         let mut generators = EF::zero_vec(banks.len() * slots);
-        // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): the banks in parallel (each fills its own slots,
+        // NULLSTAR FORK (perf, prover-only; `local-prover.diff`): the banks in parallel (each fills its own slots,
         // `reverse` being its own inverse), and the sum as a parallel field sum; the same entries and the same sum.
         factors
             .par_chunks_mut(slots)
@@ -148,7 +148,7 @@ where
         weights: &[EF],
         sum: EF,
     ) -> Self {
-        // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): the claims' heads in parallel.
+        // NULLSTAR FORK (perf, prover-only; `local-prover.diff`): the claims' heads in parallel.
         let heads = batches
             .into_par_iter()
             .zip(banks.par_iter())
@@ -169,7 +169,7 @@ where
     }
 
     fn round(&mut self, challenges: &[EF]) -> (EF, EF) {
-        // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): the heads in parallel; the total is a field sum,
+        // NULLSTAR FORK (perf, prover-only; `local-prover.diff`): the heads in parallel; the total is a field sum,
         // the same in any order.
         self.heads.par_iter_mut().par_fold_reduce(
             || (EF::ZERO, EF::ZERO),
@@ -183,7 +183,7 @@ where
     }
 
     fn into_folded(self, challenges: &[EF]) -> Poly<EF> {
-        // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): every claim's table in one parallel pass
+        // NULLSTAR FORK (perf, prover-only; `local-prover.diff`): every claim's table in one parallel pass
         // (`weights_from_generators_sum`), bit for bit the per-claim tables summed below, which stay the fallback.
         let mut heads = self.heads;
         let images: Vec<Poly<EF>> = heads

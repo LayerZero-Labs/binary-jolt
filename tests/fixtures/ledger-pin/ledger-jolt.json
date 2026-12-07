@@ -7898,7 +7898,7 @@
   },
   "first_sites": {
    "path": "backends/whir/whir-r-first-sites.json",
-   "sha256": "3555a0468cd4dcc5b944f02f450d6917a0728775042e5a6f08931c2ae049c104"
+   "sha256": "c425bc1149b654b0d65b2d31b5fad56941a4ea51ff4a3b0a78f4330e2d2d6bd1"
   },
   "rule": "per-role profiles after J10.1 validation: Program (Preprocessed) and TrustedAdvice (Trusted) slots at r4-k6-d4-f4-pow16-b129 (rate 1/16), every per-proof slot at r2-k6-d4-f4-pow16-b129 (rate 1/4); each slot opened alone in layout order; a layout with no precommitted slot runs under the base protocol digest",
   "protocol_tag": "magnetar/pcs/binary-whir/protocol-r",
@@ -10392,11 +10392,11 @@
  "backend_sources": {
   "whir-r2": {
    "path": "backends/whir/j7w_sites_r2-k6-d4-f4-pow16-b129.json",
-   "sha256": "e73f9003244984b856be1b109dcfeddac9ca00b2f874a4eb851ad46f3b40f216"
+   "sha256": "8bd07a0f45ecd890877cf6bf4bb264bb1bc3acd1abc425b477aa84e720e0f995"
   },
   "whir-r4": {
    "path": "backends/whir/j7w_sites_r4-k6-d4-f4-pow16-b129.json",
-   "sha256": "0a4dfeaec73ce894fa19e4fa6bf1c83a91dbc2e9be9722ba25a3bd362ad1a567"
+   "sha256": "7eeda2bdbf384dea39bef0295b656de04fcd8d587e0a19a86adbaea11af23c4a"
   },
   "flock-slim": {
    "path": "backends/flock/flock-slim.json",

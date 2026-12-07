@@ -1,5 +1,5 @@
 //! The per-program record Π, the program key and the per-proof parameters of Jolt, with their ranges
-//! and the refusals before the transcript (specs/binary-jolt/jolt/J14-generality.md; J4.2; J10.3).
+//! and the refusals before the transcript (specs/nullstar/jolt/J14-generality.md; J4.2; J10.3).
 //!
 //! The checks here are the ones a verifier makes from its own key, parameter set and statement before the transcript
 //! starts; window bounds (L_lo, L_hi) come from `ram::window` and certified rows from `slots`.

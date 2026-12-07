@@ -1,4 +1,4 @@
-//! Router reductions (specs/binary-jolt README 5.3-5.5): the universal shift Router, the load
+//! Router reductions (specs/nullstar README 5.3-5.5): the universal shift Router, the load
 //! Router, and the fresh Inc_ram point with the store Router.
 //!
 //! Each Router proves a claim on its output port as a sum over the cycles t and the small

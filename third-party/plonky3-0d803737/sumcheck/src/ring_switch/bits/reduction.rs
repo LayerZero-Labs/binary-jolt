@@ -739,7 +739,7 @@ impl<F: TowerLevel, EF: BitCoordinates + ExtensionField<F>> BitRingSwitch<F, EF>
     /// The element split by the trailing `depth` kept coordinates, one bank per value they spell.
     ///
     /// Bank `b` sums `eq(head, x) ⊗ t'(x, b)` over the leading coordinates `x` alone.
-    // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): [`Self::suffix_bank_tensors_many`] of this reduction
+    // NULLSTAR FORK (perf, prover-only; `local-prover.diff`): [`Self::suffix_bank_tensors_many`] of this reduction
     // alone. The deferred prover now calls the many-claim form, so only the tests use this one.
     #[cfg(test)]
     pub(super) fn suffix_bank_tensors<S: Borrow<[F]>>(
@@ -761,7 +761,7 @@ impl<F: TowerLevel, EF: BitCoordinates + ExtensionField<F>> BitRingSwitch<F, EF>
     ///
     /// Each block of rows is gathered bank-major in a tile, once for all the reductions, so each bank is one
     /// contiguous run there.
-    // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): replaces the body of upstream's per-claim
+    // NULLSTAR FORK (perf, prover-only; `local-prover.diff`): replaces the body of upstream's per-claim
     // `suffix_bank_tensors`, which copied the whole packing bank-major (a stride of `banks` words, one cache line per
     // word read) into a second packing-sized table, once per claim. Per claim, every (bank, block) sum here is the one
     // upstream formed on that copy with `bank_tensors_over` (the same values in the same order, the same zero test),
@@ -787,7 +787,7 @@ impl<F: TowerLevel, EF: BitCoordinates + ExtensionField<F>> BitRingSwitch<F, EF>
         let (block, blocks) = (heads[0].block_len(), heads[0].outer().len());
         assert!(heads.iter().all(|h| h.block_len() == block && h.outer().len() == blocks), "one block shape");
         assert_eq!(source.len(), banks * blocks * block, "the packing has 2^n words");
-        // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): 64-bit words take the bit-block kernel of
+        // NULLSTAR FORK (perf, prover-only; `local-prover.diff`): 64-bit words take the bit-block kernel of
         // `wide`, split over tiles of rows rather than outer blocks. Its banks are these, bit for bit (see there).
         #[cfg(all(
             target_arch = "x86_64",
@@ -800,7 +800,7 @@ impl<F: TowerLevel, EF: BitCoordinates + ExtensionField<F>> BitRingSwitch<F, EF>
             super::KERNEL_BANK_PASSES.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
             return banks;
         }
-        // BINARY-JOLT FORK (test support, prover-only; `local-prover.diff`): the sweep's count for `super::bank_passes`.
+        // NULLSTAR FORK (test support, prover-only; `local-prover.diff`): the sweep's count for `super::bank_passes`.
         super::SWEEP_BANK_PASSES.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
         let inners: Vec<LeftFactors<'_, EF>> = heads.iter().map(|h| LeftFactors::new(h.inner())).collect();
         let claims = reductions.len();
@@ -1530,7 +1530,7 @@ impl<F: TowerLevel, EF: BitCoordinates + ExtensionField<F>> BitRingSwitchBatch<'
 
     /// `sum_c` of [`Self::weights_from_generators`] over `parts` (claim `c`'s batch, equality table and generators), as
     /// one table: nothing unless every batch is without `alpha` and every table has the same block shape.
-    // BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): the deferred weight summed the per-claim tables one
+    // NULLSTAR FORK (perf, prover-only; `local-prover.diff`): the deferred weight summed the per-claim tables one
     // after another on one thread, and each table split over outer blocks only (2^(n - 20) of them at 2^n words). Here
     // one table is built in one parallel pass over sub-chunks of the blocks; each entry is the same field sum, so the
     // table is bit for bit the per-claim tables added.
