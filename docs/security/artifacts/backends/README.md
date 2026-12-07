@@ -3,7 +3,10 @@
 Copies of the backends' per-row site tables (J1 §1.7 `sites_json` schema: role, level, set, loss or error_log2,
 multiplicity, grind_bits, rate_log2, meets_target, reference), imported so that `ledger_jolt.py` re-checks every site
 and every squeeze run and instantiates the tables per slot. Do not edit: re-export them from the backend and re-import
-them. `ledger-jolt.json` records each file's SHA-256 (`backend_sources`).
+them. `ledger-jolt.json` records each file's SHA-256 (`backend_sources`). One hand edit, on 2026-12-07, when the
+project was renamed nullstar: the WHIR exports' descriptive `backend` string (here and in their copies in
+`binary-whir/`) and `whir/whir-r-first-sites.json`'s `about` string now name the crate by its directory
+`crates/magnetar`; no site or field the ledger reads changed, and the ledger records the new hashes.
 
 | File | Source |
 |---|---|

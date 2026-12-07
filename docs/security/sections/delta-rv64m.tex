@@ -565,5 +565,5 @@ is unchanged with $r_G\in\K^{n_G}$: 7 bit coordinates and $n_G-7$ carrier coordi
 \paragraph{Implementation obligations.} Lemma~\ref{lem:rom-spec} relies on Shout binding $\mathrm{rom3}$ at every
 cycle to the public ROM and on \texttt{m.tau\_zero}; the implementation must derive $P$ from the same table the
 verifier uses for Shout. The arch-test harness (\path{tests/rv64m.rs}, since removed with the raw RV64IMAC proof
-path) failed closed only under \texttt{BINARY\_JOLT\_REQUIRE\_ACT=1} (M~M14); an evidence run had to set it, since a
+path) failed closed only under \texttt{MAGNETAR\_REQUIRE\_ACT=1} (M~M14); an evidence run had to set it, since a
 run that skips the 6,656 operand vectors is not evidence.
