@@ -324,6 +324,10 @@ fn parts_of<B: Pcs>(
     // The program slot's carriers as committed (J10.4: Prog, zero above its 2^n_P bits, at 2^c_P carriers).
     slots_w.program = committed.map(|c| c.slot.committed_carriers(c.log_carriers));
     parts.slots_w = slots_w;
+    #[cfg(feature = "pcs-flock")]
+    if let Some(t) = super::keccak_shout::descriptor(&parts.public()) {
+        super::keccak_shout::pack::<B>(&mut parts, t)?;
+    }
     m.end(None);
     Ok((parts, facts, run))
 }

@@ -7,3 +7,6 @@ pub mod runtime;
 pub mod subprotocols;
 pub mod zkvm;
 
+
+#[cfg(feature = "pcs-flock")]
+pub mod keccak;

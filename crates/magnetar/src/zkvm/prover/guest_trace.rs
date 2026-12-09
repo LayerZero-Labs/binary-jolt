@@ -297,6 +297,8 @@ impl GuestTrace {
         let mut effects = Effects::default();
         // Only a direct row's operands and writeback are read; the others keep the last ones.
         let (mut reads, mut write) = ([0u64; 2], 0u64);
+        #[cfg(feature = "pcs-flock")]
+        let mut shout_index = 0usize;
         while emu.get_cpu().halted().is_none() {
             if emu.get_cpu().has_stalled() {
                 return Err(refuse_execution("guest stalled without a halt instruction".into()));
@@ -314,6 +316,27 @@ impl GuestTrace {
             let row = table.fetch(pc_f);
             if row.flags & kflag::LIVE == 0 {
                 return Err(format!("non-live guest row at {pc:#x}"));
+            }
+            #[cfg(feature = "pcs-flock")]
+            if super::keccak_shout::is_row(row) {
+                let t = table.modules.iter().find(|t| matches!(t.module, super::modules::Module::KeccakShout | super::modules::Module::KeccakCheckedStore))
+                    .ok_or("Keccak Shout row without table")?;
+                let word = emu.get_mut_cpu().get_mut_mmu().load_word_raw(pc);
+                let entry = super::keccak_shout::offset(*t, shout_index)?;
+                if t.module == super::modules::Module::KeccakShout {
+                    let input = super::keccak_shout::read_input(emu.get_mut_cpu(), word)?;
+                    let stored = fixture.untrusted_advice.get(entry..entry+200).ok_or("missing Keccak input")?;
+                    if !stored.chunks_exact(8).zip(input).all(|(a,b)| a == b.to_le_bytes()) {
+                        return Err("Keccak discovery and replay disagree".into());
+                    }
+                }
+                let device = emu.get_cpu().mmu.jolt_device.as_ref().ok_or("guest device missing")?;
+                let output = device.memory_layout.untrusted_advice_start + entry as u64 + 256;
+                let reads = [emu.get_cpu().read_register(row.ra1) as u64, 0];
+                super::keccak_shout::advance(emu.get_mut_cpu(), word, output)?;
+                trace.record(pc_f, pc_f+4, reads, output, 0, &Effects { advice: vec![shout_index as u64], ..Default::default() })?;
+                shout_index += 1;
+                continue;
             }
             let inline = if row.pc4 & 1 != 0 {
                 inline_site(emu.get_mut_cpu(), pc)?
@@ -839,6 +862,7 @@ pub(super) mod entries {
 
     /// The sites that ran for `fixture` and their threads, in order, forgotten once taken. Taken before a call too, it
     /// drops what an earlier fixture at the same address left.
+    #[cfg(feature = "pcs-whir")]
     pub(in crate::zkvm::prover) fn take(fixture: &Fixture) -> Vec<(&'static str, ThreadId)> {
         let at = fixture as *const Fixture as usize;
         let mut seen = seen();

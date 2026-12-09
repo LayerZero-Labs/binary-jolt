@@ -25,6 +25,7 @@ pub struct TableJ {
     pub ops: u16,
     /// SHA-256 over the rows in index order (pinned per external ELF by `tests/j4b1_table.rs`).
     pub digest: [u8; 32],
+    pub(crate) modules: Vec<super::modules::Table>,
     rows: Vec<RowJ>,
 }
 
@@ -116,6 +117,7 @@ impl TableJ {
             r_pool: pl.r_pool,
             ops,
             digest: [0; 32],
+            modules: providers.iter().filter_map(|p| p.module()).collect(),
             rows,
         };
         t.digest = t.compute_digest();
@@ -176,6 +178,7 @@ impl TableJ {
             r_pool,
             ops,
             digest: [0; 32],
+            modules: Vec::new(),
             rows,
         }
     }
@@ -548,7 +551,7 @@ mod tests {
     }
 
     fn table_of(w_f: u32, rows: Vec<RowJ>, j_g: u64, r_pool: u64) -> TableJ {
-        TableJ { w_f, j_g, r_pool, ops: 0, digest: [0; 32], rows }
+        TableJ { w_f, j_g, r_pool, ops: 0, digest: [0; 32], rows, modules: Vec::new() }
     }
 
     /// The batched digest is the streamed one at the batch boundaries (and below the parallel size), on a pool worker

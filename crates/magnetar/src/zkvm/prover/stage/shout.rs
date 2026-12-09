@@ -411,7 +411,7 @@ pub fn slot_claims(claims: &[ShoutClaimJ], out: &CoreOut) -> Vec<SlotClaim> {
 
 /// The fetch columns of the Jolt CPU circuit (`c0.state.pc`, and `c0.state.pc_hi` when w_pc > 16).
 /// TODO(J4k): the Jolt segment name of D.pc_hi once the circuit instance lands.
-fn circuit_fetch_columns(p: &PublicJ, w_f: u32) -> Result<Vec<usize>> {
+pub(crate) fn circuit_fetch_columns(p: &PublicJ, w_f: u32) -> Result<Vec<usize>> {
     let segs = &p.circuits.cpu.segments;
     let pc = segs.get(crate::zkvm::columns::roles::PC).ok_or(Error::Reject("no pc segment"))?;
     let none = Vec::new();

@@ -529,13 +529,13 @@ pub mod jt {
 
     /// A lane's prover transcript: its session tag, then its seed (64 bytes) as the instance, framed once, as
     /// [`prover`] frames the statement.
-    fn lane_prover(session: &[u8; 32], seed: &[u8; 64]) -> P<ProverState> {
+    pub(crate) fn lane_prover(session: &[u8; 32], seed: &[u8; 64]) -> P<ProverState> {
         crate::pow::install();
         P::new(jolt_transcript::prover_transcript::<jolt_transcript::Keccak>(session, &Unframed(seed)))
     }
 
     /// The verifier's side of [`lane_prover`], over the lane's NARG string.
-    fn lane_verifier<'a>(session: &[u8; 32], seed: &[u8; 64], narg: &'a [u8]) -> V<VerifierState<'a>> {
+    pub(crate) fn lane_verifier<'a>(session: &[u8; 32], seed: &[u8; 64], narg: &'a [u8]) -> V<VerifierState<'a>> {
         V::new(jolt_transcript::verifier_transcript::<jolt_transcript::Keccak>(session, &Unframed(seed), narg))
     }
 

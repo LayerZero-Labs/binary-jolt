@@ -5,7 +5,12 @@
 //! The stages exchange claims through the [`Pool`] (production order, tagged by stage). [`stages!`] fixes the order
 //! once, for the prover and the verifier. The pool must hold no virtual or address claim after Shout.
 //!
-//! **The lanes** (J13.1, J13.2). With an M table (ℓ ≠ `NO_TABLE`, [`has_m_lane`]) two parts of the frontend run on
+//! A compact Keccak table also has a proof lane. After the commitment, the CPU frontend and the
+//! Keccak argument run concurrently by default, using the M lane worker pool for Keccak. Before
+//! Mosaic, the prover sends the lane digest
+//! and adds its three committed claims. The verifier replays the lane from the same seed.
+//!
+//! **The M lanes** (J13.1, J13.2). With an M table (ℓ ≠ `NO_TABLE`, [`has_m_lane`]) two parts of the frontend run on
 //! transcript instances of their own, in series ([`Lane`]):
 //! - **the M lane**: the frontend's first step, the fork, labels the main transcript and squeezes σ_M; the lane
 //!   transcript starts from σ_M (`jt::m_lane_prover`), runs the M block unchanged, labels itself and squeezes its digest
@@ -35,7 +40,7 @@
 use super::params::ProofParams;
 use super::stage::{
     definition_layers, memory_address_trees, mosaic, multiplication, next, ram, register, routers,
-    shout, spartan,
+    shout, spartan, keccak_lookup,
 };
 use super::types::{tag, Pool, PublicJ, TreesMInput, WitnessJ};
 use super::{ProverJ, VerifierJ};
@@ -56,8 +61,9 @@ macro_rules! stages {
         $stage!("next", next::prove, next::verify);
         $stage!("routers_shift_load", routers::prove_shift_load, routers::verify_shift_load);
         $lane!(mblock);
-        $stage!("routers_store", routers::prove_store, routers::verify_store, release cpu.trace.release_routers);
-        $stage!("ram", ram::prove, ram::verify);
+        $stage!("routers_store", routers::prove_store, routers::verify_store);
+        $stage!("keccak_lookup", keccak_lookup::prove, keccak_lookup::verify);
+        $stage!("ram", ram::prove, ram::verify, release cpu.trace.release_routers);
         $stage!("trees_a", memory_address_trees::prove, memory_address_trees::verify);
         $stage!("dl_a", definition_layers::prove_memory, definition_layers::verify_memory);
         $lane!(join);
@@ -203,12 +209,13 @@ impl Schedules {
 pub struct LaneNargs {
     pub m: Option<Vec<u8>>,
     pub trees_m: Option<Vec<u8>>,
+    pub keccak: Option<Vec<u8>>,
 }
 
 impl LaneNargs {
     /// The sections the verifier reads.
     pub fn sections(&self) -> LaneSections<'_> {
-        LaneSections { m: self.m.as_deref(), trees_m: self.trees_m.as_deref() }
+        LaneSections { m: self.m.as_deref(), trees_m: self.trees_m.as_deref(), keccak: self.keccak.as_deref() }
     }
 }
 
@@ -217,6 +224,7 @@ impl LaneNargs {
 pub struct LaneSections<'a> {
     pub m: Option<&'a [u8]>,
     pub trees_m: Option<&'a [u8]>,
+    pub keccak: Option<&'a [u8]>,
 }
 
 /// A result per lane (the census's recordings): none for a lane the proof does not have.
@@ -239,12 +247,13 @@ pub struct FrontendProof {
     pub claims: Vec<BitClaim>,
     pub m_lane: Option<Vec<u8>>,
     pub trees_m_lane: Option<Vec<u8>>,
+    pub keccak_lane: Option<Vec<u8>>,
 }
 
 impl FrontendProof {
     /// The lane sections the verifier reads.
     pub fn lane_sections(&self) -> LaneSections<'_> {
-        LaneSections { m: self.m_lane.as_deref(), trees_m: self.trees_m_lane.as_deref() }
+        LaneSections { m: self.m_lane.as_deref(), trees_m: self.trees_m_lane.as_deref(), keccak: self.keccak_lane.as_deref() }
     }
 }
 
@@ -254,14 +263,24 @@ pub fn prove<P: ProverJ>(tr: &mut P, pub_: &PublicJ, wit: &WitnessJ) -> Result<F
     let m = measure::scope("frontend.mosaic", tr.narg_len());
     let claims = mosaic::prove(tr, pub_, wit, pool)?;
     m.end(tr.narg_len());
-    Ok(FrontendProof { claims, m_lane: lanes.m, trees_m_lane: lanes.trees_m })
+    Ok(FrontendProof { claims, m_lane: lanes.m, trees_m_lane: lanes.trees_m, keccak_lane: lanes.keccak })
 }
 
 /// [`prove`] up to Mosaic: every stage before it, the pool Mosaic takes, and the lanes' NARG strings. The end-to-end
 /// prover ([`super::e2e`]) runs Mosaic itself, alongside the PCS backends' preparations
 /// (`crate::pcs::Pcs::prepare_open`).
 pub fn prove_before_mosaic<P: ProverJ>(tr: &mut P, pub_: &PublicJ, wit: &WitnessJ) -> Result<(Pool, LaneNargs)> {
-    prove_scheduled(tr, pub_, wit, Schedules::prover(pub_.params), workers::m_lane, None)
+    prove_before_mosaic_with_g(tr, pub_, wit, &wit.slots.words)
+}
+
+pub(crate) fn prove_before_mosaic_with_g<P: ProverJ>(tr: &mut P, pub_: &PublicJ, wit: &WitnessJ, _g: &[u128]) -> Result<(Pool, LaneNargs)> {
+    let cpu = |tr: &mut P| prove_scheduled(tr, pub_, wit, Schedules::prover(pub_.params), workers::m_lane, None);
+    #[cfg(feature = "pcs-flock")]
+    if let Some(table) = super::keccak_shout::descriptor(pub_) {
+        super::modules::validate(pub_)?;
+        return super::keccak_shout::lane::prove(tr, pub_, table, _g, cpu);
+    }
+    cpu(tr)
 }
 
 /// A lane's pool under `schedule`: in the concurrent schedule `pool`'s (asked for only then), unless it has none or
@@ -478,7 +497,7 @@ pub(crate) fn verify_lane_sections<'p, V: VerifierJ>(
         Lane::M => jt::m_lane_verifier(seed, lanes.m.unwrap_or_default()),
         Lane::TreesM => jt::trees_m_lane_verifier(seed, lanes.trees_m.unwrap_or_default()),
     };
-    let (claims, _) = verify_scheduled(tr, pub_, open, |_, lane| lane.finish(), schedules, lane_pool)?;
+    let (claims, _) = verify_scheduled_inner(tr, pub_, open, |_, lane| lane.finish(), schedules, lane_pool, lanes.keccak)?;
     Ok(claims)
 }
 
@@ -533,10 +552,11 @@ fn verify_trees_m_lane<L: VerifierJ, R>(
 /// inline lane rejects at its fork, a concurrent one at its join, after the main chain's stages up to it). A panic on a
 /// concurrent lane's thread rejects at that lane's join (`Error::Reject`), and also when the main chain rejects before
 /// that join, in place of the main chain's error; the prover re-raises its lanes'.
+#[cfg(any(test, feature = "testkit"))]
 pub(crate) fn verify_scheduled<'p, V, L, R>(
     tr: &mut V,
     pub_: &PublicJ,
-    mut open: impl FnMut(Lane, &[u8; 64]) -> L,
+    open: impl FnMut(Lane, &[u8; 64]) -> L,
     close: impl Fn(Lane, L) -> Result<R> + Send + Sync,
     schedules: Schedules,
     lane_pool: impl Fn() -> Option<&'p rayon::ThreadPool>,
@@ -546,6 +566,27 @@ where
     L: VerifierJ + Send,
     R: Send,
 {
+    verify_scheduled_inner(tr, pub_, open, close, schedules, lane_pool, None)
+}
+
+fn verify_scheduled_inner<'p, V, L, R>(
+    tr: &mut V,
+    pub_: &PublicJ,
+    mut open: impl FnMut(Lane, &[u8; 64]) -> L,
+    close: impl Fn(Lane, L) -> Result<R> + Send + Sync,
+    schedules: Schedules,
+    lane_pool: impl Fn() -> Option<&'p rayon::ThreadPool>,
+    keccak: Option<&[u8]>,
+) -> Result<(Vec<BitClaim>, LaneResults<R>)>
+where
+    V: VerifierJ,
+    L: VerifierJ + Send,
+    R: Send,
+{
+    #[cfg(feature = "pcs-flock")]
+    let keccak = super::keccak_shout::lane::fork_verifier(tr, pub_, keccak)?;
+    #[cfg(not(feature = "pcs-flock"))]
+    if keccak.is_some() { return Err(Error::Decode("unexpected Keccak lane")); }
     let lane = has_m_lane(pub_.params);
     let close = &close;
     // Each fork hands its lane's transcript (and the Trees M fork Trees M's input) to the lane's thread here, and takes
@@ -671,6 +712,8 @@ where
                 };
             }
             stages!(verify_stage, verify_lane);
+            #[cfg(feature = "pcs-flock")]
+            super::keccak_shout::lane::join_verifier(tr, &mut pool, keccak)?;
             Ok((mosaic::verify(tr, pub_, pool)?, results))
         })();
         // A concurrent lane the main chain left unjoined because it rejected first: that lane's panic, if it had one
@@ -1122,8 +1165,8 @@ mod tests {
         for schedules in ALL_SCHEDULES {
             assert!(verify_as(&parts, &d, &proof.main, LaneSections::default(), schedules, lanes).expect("the proof verifies") == proof.claims);
             for (sections, error) in [
-                (LaneSections { m: Some(&[]), trees_m: None }, "an M lane section exactly with an M table"),
-                (LaneSections { m: None, trees_m: Some(&[]) }, "a Trees M lane section exactly with an M table"),
+                (LaneSections { m: Some(&[]), trees_m: None, keccak: None }, "an M lane section exactly with an M table"),
+                (LaneSections { m: None, trees_m: Some(&[]), keccak: None }, "a Trees M lane section exactly with an M table"),
             ] {
                 assert_eq!(verify_as(&parts, &d, &proof.main, sections, schedules, lanes).err(), Some(Error::Decode(error)));
             }
@@ -1177,7 +1220,7 @@ mod tests {
             ("a forged layer message of the last tree in the Trees M lane NARG", proof.main.clone(), with(Some(m.clone()), Some(forged_layer)), Some(Error::Reject(tree_layer))),
         ];
         for (case, main, (m, trees_m), want) in cases {
-            let sections = LaneSections { m: m.as_deref(), trees_m: trees_m.as_deref() };
+            let sections = LaneSections { m: m.as_deref(), trees_m: trees_m.as_deref(), keccak: None };
             let errors: Vec<Option<Error>> = ALL_SCHEDULES.iter().map(|&s| verify_as(parts, &d, &main, sections, s, lanes).err()).collect();
             assert!(errors[0].is_some(), "{what}: {case}: accepted");
             assert!(errors.iter().all(|e| *e == errors[0]), "{what}: {case}: the verifier schedules disagree: {errors:?}");
