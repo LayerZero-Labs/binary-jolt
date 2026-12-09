@@ -430,7 +430,7 @@ fn verify_without_witness<B: Pcs>(parts: ProverInputs, vk: &B::VerifierKey, c_t:
     unsafe { libc::malloc_trim(0); }
     let public = PublicJ { circuits: &circuits, key: &key, params: &params, statement: &statement,
         table: (key.mode == ProgramMode::Full).then_some(&table), ram: &ram, advice: &advice,
-        program: &program, slots: &slots, modules: &table.modules };
+        program: &program, slots: &slots, modules: table.modules() };
     reset_peak_rss()?;
     let start = Instant::now();
     e2e::verify_unadmitted::<B>(vk, &public, c_t, narg).map_err(|e| error("verify", e.to_string()))?;

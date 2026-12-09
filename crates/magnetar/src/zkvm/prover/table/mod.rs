@@ -160,6 +160,11 @@ impl TableJ {
         h.finalize().into()
     }
 
+    /// Compact module descriptors bound to this program table.
+    pub fn modules(&self) -> &[super::modules::Table] {
+        &self.modules
+    }
+
     /// Every row, in index order (2^w_f).
     pub fn rows(&self) -> &[RowJ] {
         &self.rows
