@@ -39,6 +39,29 @@ On an M4 Max with four Rayon workers, median trace commitment time across eight 
 fell from 43.6 to 19.1 ms. Total prover time on this guest varied with the BitZ proof-of-work nonce.
 [Guest generator](tools/fixture-guests/asm/gen_trace_threshold.py) · [Trace slot sizing](specs/nullstar/jolt/J10-slots.md)
 
+## Heavy MUL and Reth benchmarks
+
+Median wall times from three verified proofs per guest and host, using rate-1/4 binary WHIR at
+[`8b57719`](https://github.com/LayerZero-Labs/nullstar/commit/8b5771911c6ef24a5034d2c7ba29cfbf68fb2ba4).
+Trace length counts padded CPU rows. Prover time includes the trace commitment (`pcs.commit`) and
+excludes witness generation and key setup. Reth's program commitment is computed during setup.
+
+| Guest | Host | Trace length (rows) | Trace commit (s) | Prover (s) | Verification (ms) | Proof size (bytes) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Heavy MUL chain | M4 Max | 67,108,864 | 1.356 | 14.198 | 12 | 515,362 |
+| Heavy MUL chain | GCP | 67,108,864 | 1.098 | 15.963 | 27 | 515,362 |
+| Reth block 26,439,257 | M4 Max | 33,554,432 | 0.608 | 6.993 | 15 | 672,971 |
+| Reth block 26,439,257 | GCP | 33,554,432 | 0.543 | 8.844 | 32 | 672,971 |
+
+The M4 Max used 16 Rayon workers and 64 GiB of memory. The GCP `n2-standard-32` used 32 Rayon workers
+on 32 Intel Ice Lake vCPUs with 128 GiB. Both hosts ran the `corpus` test in release mode with Rust 1.95.0,
+`RUSTFLAGS="-C target-cpu=native"`, `MAGNETAR_TIMING=1`, and `CORPUS_RELEASE_CPU=1`. Each sample ran
+in a fresh process. All six proofs for each guest had the same SHA-256 digest across the two hosts.
+
+The MUL chain executed 33,554,424 guest instructions in full-program mode. Reth executed 25,963,175
+in committed-program mode and reproduced the fixture's block hash, state root, and receipts root.
+[MUL chain ELF](tests/fixtures/benchmarks/mul-chain.elf) · [Reth ELF and block input](https://github.com/LayerZero-Labs/nullstar/tree/ac0a4184ca662fba7cd0bc93dd7bbfc4f84fe6fc/tests/fixtures/reth-mainnet-26439257)
+
 ## Techniques
 
 The protocol is specified in [`specs/nullstar`](specs/nullstar/README.md). In outline:
