@@ -1,5 +1,6 @@
 """Run the same near-full guest on the target and PR corpus binaries."""
 import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -12,20 +13,21 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/fixture-guests/asm"))
 import gen_review_elfs as rv
+from gen_mul_chain import MUL_INSTRUCTIONS
+from gen_keccak_shout import generate as generate_keccak
 
 
-MUL_CHAIN_SHA256 = "6d0a00c63d80f79625823ef7be872b68bc55f7bb60edd82d36d7ac985688c5a2"
+MUL_CHAIN_SHA256 = "70a508f83199235a8895e34403b8be36f8bd8fb1d4bfdaa4ec953a0f689686bb"
 
 
 def guest(directory, revision, log, kind):
     directory.mkdir()
     (directory / "program.json").write_text(json.dumps({"mem_conf": rv.MC}))
     if kind == "mul-chain":
-        if log != 25:
-            raise ValueError("the mul-chain ELF runs 2^25 - 8 instructions")
+        if log != 23:
+            raise ValueError("the mul-chain ELF runs 2^23 - 8 instructions")
         shutil.copyfile(ROOT / "tests/fixtures/benchmarks/mul-chain.elf", directory / "program.elf")
-        # 229,823 iterations of 64 full products, each one MUL and one MULHU.
-        return 229_823 * 64 * 2
+        return MUL_INSTRUCTIONS
 
     multiply = kind == "mul"
     # Use the same halt convention as this revision's own small test ELFs.
@@ -80,25 +82,66 @@ def run(binary, directory, backend, log, kind, expected_m):
         raise ValueError(f"unexpected benchmark shape: {doc}")
     if kind == "mul-chain":
         # Paired MUL/MULHU cycles do not appear in the single M table.
-        if doc["elf_sha256"] != MUL_CHAIN_SHA256:
+        if (doc["elf_sha256"] != MUL_CHAIN_SHA256 or proof["n"] != log
+                or proof["lp"] != 1 + (expected_m // 2 - 1).bit_length()
+                or proof["m_rows"] != proof["m_padding_rows"]):
             raise ValueError("unexpected mul-chain ELF")
     elif proof["n"] != log or proof["m_rows"] - proof["m_padding_rows"] != expected_m:
         raise ValueError(f"unexpected benchmark shape: {doc}")
     return {key: proof[key] for key in ("n", "steps", "prove_ms", "verify_ms", "proof_bytes", "prove_peak_bytes", "verify_peak_bytes", "narg_sha256")}
 
 
+KECCAK_CALLS = 100_000
+KECCAK_DIGEST = "46eb3eaf0729c331ff0f28c840b0a50afcbeef62c74f998f81f52d7d5fcede2d"
+KECCAK_INPUTS = "ff8b13c999d388432bcf4da51becdfc3a723b8fb662d97db43f052cc7466607d"
+
+
+def run_keccak(binary, directory):
+    proof = directory / "keccak.proof"
+    env = dict(os.environ, MAGNETAR_BENCH_PROOF_OUT=str(proof))
+    output = subprocess.check_output(
+        [binary, directory, str(KECCAK_CALLS), "--checked-stores"], env=env, text=True)
+    fields = dict(item.split("=", 1) for item in output.strip().splitlines()[-1].split())
+    if (int(fields["calls"]) != KECCAK_CALLS or fields["digest"] != KECCAK_DIGEST
+            or fields["inputs_sha3_256"] != KECCAK_INPUTS):
+        raise ValueError(f"unexpected Keccak chain: {fields}")
+    rows = int(fields["active_rows"])
+    padded = int(fields["padded_rows"])
+    if rows <= 0 or padded != 1 << (rows - 1).bit_length() or proof.stat().st_size != int(fields["proof_bytes"]):
+        raise ValueError(f"unexpected Keccak proof geometry or length: {fields}")
+    return dict(calls=KECCAK_CALLS, steps=rows, n=padded.bit_length()-1,
+                prove_ms=1000 * float(fields["prove_s"]), verify_ms=1000 * float(fields["verify_s"]),
+                end_to_end_ms=1000 * float(fields["end_to_end_s"]), proof_bytes=proof.stat().st_size,
+                narg_sha256=hashlib.sha256(proof.read_bytes()).hexdigest())
+
+
 def compare(args, work):
     results = {}
+    keccak = args.kind == "keccak"
     for label, revision in (("base", args.base), ("head", args.head)):
         directory = work / label
-        expected_m = guest(directory, revision, args.log, args.kind)
-        (directory / "manifest").write_text(f"bench\t{directory}\n")
-        results[label] = dict(sha=revision, samples=[], mul_cycles=expected_m)
+        item = dict(sha=revision, samples=[])
+        results[label] = item
+        if keccak:
+            if label == "base" and subprocess.run(
+                    ["git", "cat-file", "-e", revision + ":crates/magnetar/src/bin/module_bench.rs"],
+                    cwd=ROOT, stderr=subprocess.DEVNULL).returncode:
+                continue
+            generate_keccak(directory, KECCAK_CALLS)
+        else:
+            item["mul_cycles"] = guest(directory, revision, args.log, args.kind)
+            (directory / "manifest").write_text(f"bench\t{directory}\n")
     for i in range(args.repeats):
         for label in (("base", "head") if i % 2 == 0 else ("head", "base")):
+            directory = work / label
+            if not directory.exists():
+                continue
             item = results[label]
             binary = args.base_bin if label == "base" else args.head_bin
-            sample = run(binary, work / label, args.backend, args.log, args.kind, item["mul_cycles"])
+            if keccak:
+                sample = run_keccak(binary, directory)
+            else:
+                sample = run(binary, directory, args.backend, args.log, args.kind, item["mul_cycles"])
             if item["samples"] and sample["narg_sha256"] != item["samples"][0]["narg_sha256"]:
                 raise ValueError(f"{label}: proof bytes changed between repetitions")
             item["samples"].append(sample)
@@ -106,6 +149,19 @@ def compare(args, work):
 
 
 def summary(result):
+    if result["guest"] == "keccak":
+        lines = ["### Keccak-256 · 100,000 dependent calls", "",
+                 "| Revision | Active CPU rows | Padded CPU rows | Prove (ms) | Verify (ms) | End to end (ms) | Proof bytes |",
+                 "|---|---:|---:|---:|---:|---:|---:|"]
+        for side in ("base", "head"):
+            samples = result[side]["samples"]
+            if samples:
+                med = lambda k: statistics.median(x[k] for x in samples)
+                lines.append(f"| {side} | {med('steps'):,} | {2**int(med('n')):,} | {med('prove_ms'):,.1f} | "
+                             f"{med('verify_ms'):,.1f} | {med('end_to_end_ms'):,.1f} | {med('proof_bytes'):,} |")
+            else:
+                lines.append(f"| {side} (guest unavailable) | — | — | — | — | — | — |")
+        return "\n".join(lines) + "\n"
     lines = [f"### {result['backend']} · {result['guest']} · 2^{result['log']}",
              "", f"{result['head']['samples'][0]['steps']:,} guest steps, "
              f"{result['head']['mul_cycles']:,} multiplications. Median of "
@@ -125,9 +181,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("base", "head", "base-bin", "head-bin"):
         parser.add_argument("--" + name, required=True)
-    parser.add_argument("--log", type=int, choices=(17, 20, 25), required=True)
+    parser.add_argument("--log", type=int, choices=(17, 20, 23, 25), required=True)
     parser.add_argument("--backend", choices=("whir", "flock"), required=True)
-    parser.add_argument("--kind", choices=("mul", "add", "mul-chain"), required=True)
+    parser.add_argument("--kind", choices=("mul", "add", "mul-chain", "keccak"), required=True)
     parser.add_argument("--repeats", type=int, choices=range(1, 10), default=3)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
