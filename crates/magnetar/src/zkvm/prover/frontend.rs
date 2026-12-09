@@ -49,21 +49,29 @@ use crate::protocol::{jt, Error, Labeled, ProverTr, Result, K};
 use crate::runtime::{measure, workers};
 use crate::subprotocols::mtable::NO_TABLE;
 
+fn has_input_shout(public: &PublicJ) -> bool {
+    public.modules.first().is_some_and(|t| t.module == super::modules::Module::KeccakShout)
+}
+
 /// The stages before Mosaic, in transcript order: `$stage!(name, prover, verifier [, release witness.columns])`, the M
 /// lane's three steps `$lane!(fork)`, `$lane!(mblock)` (the M block's serial place) and `$lane!(join)`, and the Trees M
 /// lane's two, `$lane!(trees_m_fork)` (the trees' serial place) and `$lane!(trees_m_join)`. The prover measures each
 /// stage under `frontend.<name>` and then releases the named witness columns, which no later stage reads (neither lane
 /// reads any of them).
 macro_rules! stages {
-    ($stage:ident, $lane:ident) => {
+    ($stage:ident, $lane:ident, $input_shout:expr) => {
         $lane!(fork);
         $stage!("spartan", spartan::prove, spartan::verify);
         $stage!("next", next::prove, next::verify);
         $stage!("routers_shift_load", routers::prove_shift_load, routers::verify_shift_load);
         $lane!(mblock);
-        $stage!("routers_store", routers::prove_store, routers::verify_store);
-        $stage!("keccak_lookup", keccak_lookup::prove, keccak_lookup::verify);
-        $stage!("ram", ram::prove, ram::verify, release cpu.trace.release_routers);
+        if $input_shout {
+            $stage!("routers_store", routers::prove_store, routers::verify_store);
+            $stage!("keccak_lookup", keccak_lookup::prove, keccak_lookup::verify, release cpu.trace.release_routers);
+        } else {
+            $stage!("routers_store", routers::prove_store, routers::verify_store, release cpu.trace.release_routers);
+        }
+        $stage!("ram", ram::prove, ram::verify);
         $stage!("trees_a", memory_address_trees::prove, memory_address_trees::verify);
         $stage!("dl_a", definition_layers::prove_memory, definition_layers::verify_memory);
         $lane!(join);
@@ -467,7 +475,7 @@ pub(crate) fn prove_scheduled<'p, P: ProverJ>(
                 }
             };
         }
-        stages!(prove_stage, prove_lane);
+        stages!(prove_stage, prove_lane, has_input_shout(pub_));
         Ok((pool, nargs))
     })
 }
@@ -497,7 +505,16 @@ pub(crate) fn verify_lane_sections<'p, V: VerifierJ>(
         Lane::M => jt::m_lane_verifier(seed, lanes.m.unwrap_or_default()),
         Lane::TreesM => jt::trees_m_lane_verifier(seed, lanes.trees_m.unwrap_or_default()),
     };
-    let (claims, _) = verify_scheduled_inner(tr, pub_, open, |_, lane| lane.finish(), schedules, lane_pool, lanes.keccak)?;
+    let has_keccak = !pub_.modules.is_empty();
+    if lanes.keccak.is_some() != has_keccak {
+        return Err(Error::Decode("a Keccak lane section exactly with a compact Keccak table"));
+    }
+    #[cfg(feature = "pcs-flock")]
+    if has_keccak {
+        let (claims, _) = verify_scheduled_inner::<true, _, _, _>(tr, pub_, open, |_, lane| lane.finish(), schedules, lane_pool, lanes.keccak)?;
+        return Ok(claims);
+    }
+    let (claims, _) = verify_scheduled(tr, pub_, open, |_, lane| lane.finish(), schedules, lane_pool)?;
     Ok(claims)
 }
 
@@ -552,7 +569,6 @@ fn verify_trees_m_lane<L: VerifierJ, R>(
 /// inline lane rejects at its fork, a concurrent one at its join, after the main chain's stages up to it). A panic on a
 /// concurrent lane's thread rejects at that lane's join (`Error::Reject`), and also when the main chain rejects before
 /// that join, in place of the main chain's error; the prover re-raises its lanes'.
-#[cfg(any(test, feature = "testkit"))]
 pub(crate) fn verify_scheduled<'p, V, L, R>(
     tr: &mut V,
     pub_: &PublicJ,
@@ -566,10 +582,13 @@ where
     L: VerifierJ + Send,
     R: Send,
 {
-    verify_scheduled_inner(tr, pub_, open, close, schedules, lane_pool, None)
+    if !pub_.modules.is_empty() {
+        return Err(Error::Decode("missing Keccak lane"));
+    }
+    verify_scheduled_inner::<false, _, _, _>(tr, pub_, open, close, schedules, lane_pool, None)
 }
 
-fn verify_scheduled_inner<'p, V, L, R>(
+fn verify_scheduled_inner<'p, const KECCAK: bool, V, L, R>(
     tr: &mut V,
     pub_: &PublicJ,
     mut open: impl FnMut(Lane, &[u8; 64]) -> L,
@@ -584,7 +603,9 @@ where
     R: Send,
 {
     #[cfg(feature = "pcs-flock")]
-    let keccak = super::keccak_shout::lane::fork_verifier(tr, pub_, keccak)?;
+    let keccak = if KECCAK {
+        super::keccak_shout::lane::fork_verifier(tr, pub_, keccak)?
+    } else { None };
     #[cfg(not(feature = "pcs-flock"))]
     if keccak.is_some() { return Err(Error::Decode("unexpected Keccak lane")); }
     let lane = has_m_lane(pub_.params);
@@ -711,9 +732,9 @@ where
                     }
                 };
             }
-            stages!(verify_stage, verify_lane);
+            stages!(verify_stage, verify_lane, KECCAK && has_input_shout(pub_));
             #[cfg(feature = "pcs-flock")]
-            super::keccak_shout::lane::join_verifier(tr, &mut pool, keccak)?;
+            if KECCAK { super::keccak_shout::lane::join_verifier(tr, &mut pool, keccak)?; }
             Ok((mosaic::verify(tr, pub_, pool)?, results))
         })();
         // A concurrent lane the main chain left unjoined because it rejected first: that lane's panic, if it had one
@@ -879,7 +900,7 @@ mod tests {
         macro_rules! lane {
             ($step:ident) => {};
         }
-        stages!(stage, lane);
+        stages!(stage, lane, true);
         assert!(ON_CORES.iter().all(|s| names.contains(s)), "{ON_CORES:?} not all in {names:?}");
     }
 

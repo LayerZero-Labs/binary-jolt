@@ -62,6 +62,9 @@ pub(super) fn validate(public: &PublicJ) -> Result<()> {
             "module profile requires a full program table",
         ));
     }
+    if public.modules.is_empty() {
+        return Ok(());
+    }
     #[cfg(feature = "pcs-flock")]
     super::keccak_shout::validate(public)?;
     #[cfg(not(feature = "pcs-flock"))]

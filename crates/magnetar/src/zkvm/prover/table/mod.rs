@@ -110,6 +110,10 @@ impl TableJ {
         full_mode_bounds(record, w_f)?;
         let ctx = compile::GuestCtx::new(RAM_START, w_f + 1, record.layout.io_start());
         let rows = place::emit(&pl, w_f, &ctx)?;
+        #[cfg(feature = "pcs-flock")]
+        let modules = super::keccak_shout::program_modules(&rows, providers)?;
+        #[cfg(not(feature = "pcs-flock"))]
+        let modules = providers.iter().filter_map(|p| p.module()).collect();
         let ops = rows.iter().fold(0u16, |p, r| p | r.mop);
         let mut t = TableJ {
             w_f,
@@ -117,7 +121,7 @@ impl TableJ {
             r_pool: pl.r_pool,
             ops,
             digest: [0; 32],
-            modules: providers.iter().filter_map(|p| p.module()).collect(),
+            modules,
             rows,
         };
         t.digest = t.compute_digest();

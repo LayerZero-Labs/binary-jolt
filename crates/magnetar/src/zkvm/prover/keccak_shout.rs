@@ -53,25 +53,37 @@ pub(crate) fn descriptor(p: &PublicJ) -> Option<Table> {
         .copied()
         .find(|t| matches!(t.module, Module::KeccakShout | Module::KeccakCheckedStore))
 }
-pub(crate) fn validate(p: &PublicJ) -> Result<()> {
-    let present = descriptor(p).is_some();
-    if present && (p.modules.len() != 1 || p.table.is_none())
-        || !present && p.table.is_some_and(|table| table.rows().iter().any(is_row))
-    {
-        return Err(Error::Reject("Keccak Shout profile"));
+/// Bind the immutable ROM's call markers to their provider when building the table.
+pub(super) fn program_modules(
+    rows: &[RowJ],
+    providers: &[&dyn TemplateProvider],
+) -> std::result::Result<Vec<Table>, super::params::Refusal> {
+    let mut calls = rows.iter().filter(|row| is_row(row));
+    let Some(first) = calls.next() else {
+        return Ok(Vec::new());
+    };
+    let mut tables = providers.iter().filter_map(|p| p.module());
+    let table = tables.next().filter(|t| {
+        let tag = match t.module {
+            Module::KeccakShout => CALL_TAG,
+            Module::KeccakCheckedStore => STORE_TAG,
+        };
+        first.imm == tag && calls.all(|row| row.imm == tag)
+    });
+    match (table, tables.next()) {
+        (Some(t), None) => Ok(vec![t]),
+        _ => Err(super::params::Refusal {
+            row: "module",
+            why: "Keccak call rows require one matching input binding".into(),
+        }),
     }
+}
+
+pub(crate) fn validate(p: &PublicJ) -> Result<()> {
     if let Some(t) = descriptor(p) {
         let provider = Provider::new(&p.key.config, t)
             .map_err(|_| Error::Reject("Keccak Shout reservation"))?;
         let checked = t.module == Module::KeccakCheckedStore;
-        if p.table
-            .unwrap()
-            .rows()
-            .iter()
-            .any(|row| is_row(row) && (row.imm == STORE_TAG) != checked)
-        {
-            return Err(Error::Reject("Keccak input binding differs from ROM"));
-        }
         if checked {
             let start = p
                 .ram
@@ -389,6 +401,42 @@ mod tests {
             .unwrap()
             .success());
         inputs::load_guest(dir, None).unwrap()
+    }
+
+    #[test]
+    fn rom_call_markers_require_the_matching_provider() {
+        let call = RowJ { mode: 1 << kmode::ADVICE, wd: 79, imm: CALL_TAG, ..RowJ::default() };
+        let store = RowJ { imm: STORE_TAG, ..call };
+        let table = Table { module: Module::KeccakShout, byte_offset: 0, log_entries: 0 };
+        let provider = Provider(table, 0);
+        assert_eq!(program_modules(&[call, call], &[&provider]).unwrap(), vec![table]);
+        assert!(program_modules(&[call], &[]).is_err());
+        assert!(program_modules(&[call, store], &[&provider]).is_err());
+        assert!(program_modules(&[store], &[&provider]).is_err());
+    }
+
+    #[test]
+    fn registering_an_unused_keccak_provider_preserves_the_guest_proof() {
+        let (elf, config, fixture) = super::super::testkit::corpus_guest("fibonacci");
+        let table = Table { module: Module::KeccakShout, byte_offset: 0, log_entries: 0 };
+        let provider = Provider(table, 0);
+        let mut providers = templates::STANDARD_PROVIDERS.to_vec();
+        // Provider also handles ordinary inlines, so it replaces their standard provider.
+        providers[0] = &provider;
+        let prove = |providers: &[&dyn TemplateProvider]| {
+            let (mut guest, _) = assemble::parts_from_elf::<FlockFast>(&elf, config, &fixture, providers).unwrap();
+            assert!(guest.table.modules().is_empty());
+            let params = FlockFast::params(&guest.slots.pcs).unwrap();
+            let env = KeyEnv { scratch: &std::env::temp_dir() };
+            let pk = FlockFast::prover_key(&params, &env).unwrap();
+            let vk = FlockFast::verifier_key(&params, &env).unwrap();
+            let g = guest.take_g();
+            let (proof, sizes) = e2e::prove::<FlockFast>(&pk, &guest.public(), &guest.witness(), g, vec![]).unwrap();
+            assert_eq!(sizes.keccak_lane, 0);
+            e2e::verify_unadmitted::<FlockFast>(&vk, &guest.public(), None, &proof).unwrap();
+            proof
+        };
+        assert_eq!(prove(&providers), prove(templates::STANDARD_PROVIDERS));
     }
 
     #[test]
