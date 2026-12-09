@@ -48,13 +48,17 @@ excludes witness generation and key setup. Reth's program commitment is computed
 
 | Guest | Host | Trace length (rows) | Trace commit (s) | Prover (s) | Verification (ms) | Proof size (bytes) |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Heavy MUL chain | M4 Max | 67,108,864 | 1.356 | 14.198 | 12 | 515,362 |
-| Heavy MUL chain | GCP | 67,108,864 | 1.098 | 15.963 | 27 | 515,362 |
-| Reth block 26,439,257 | M4 Max | 33,554,432 | 0.608 | 6.993 | 15 | 672,971 |
-| Reth block 26,439,257 | GCP | 33,554,432 | 0.543 | 8.844 | 32 | 672,971 |
+| Heavy MUL chain | Apple M4 Max (16 cores) | 67,108,864 | 1.356 | 14.198 | 12 | 515,362 |
+| Heavy MUL chain | Intel Xeon Platinum 8373C (16 cores, 32 vCPUs) | 67,108,864 | 1.098 | 15.963 | 27 | 515,362 |
+| Reth block 26,439,257 | Apple M4 Max (16 cores) | 33,554,432 | 0.608 | 6.993 | 15 | 672,971 |
+| Reth block 26,439,257 | Intel Xeon Platinum 8373C (16 cores, 32 vCPUs) | 33,554,432 | 0.543 | 8.844 | 32 | 672,971 |
 
-The M4 Max used 16 Rayon workers and 64 GiB of memory. The GCP `n2-standard-32` used 32 Rayon workers
-on 32 Intel Ice Lake vCPUs with 128 GiB. Both hosts ran the `corpus` test in release mode with Rust 1.95.0,
+The Apple M4 Max had 12 performance cores, 4 efficiency cores, and 64 GiB of unified memory. It ran 16 Rayon workers.
+The Google Compute Engine `n2-standard-32` VM had 128 GiB of RAM and ran 32 Rayon workers, one per hardware
+thread across 16 physical cores. Google lists the Xeon Platinum 8373C as its N2 Ice Lake processor.
+[Compute Engine CPU platforms](https://docs.cloud.google.com/compute/docs/cpu-platforms#intel_processors)
+
+Both hosts ran the `corpus` test in release mode with Rust 1.95.0,
 `RUSTFLAGS="-C target-cpu=native"`, `MAGNETAR_TIMING=1`, and `CORPUS_RELEASE_CPU=1`. Each sample ran
 in a fresh process. All six proofs for each guest had the same SHA-256 digest across the two hosts.
 
