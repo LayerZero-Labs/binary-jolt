@@ -5,6 +5,7 @@
 
 pub mod atomic;
 pub mod inlines;
+
 pub mod system;
 pub mod traps;
 pub mod virt;
@@ -100,6 +101,8 @@ pub enum Provided {
 /// A source of templates. The table builder asks every provider about every live-decodable site; at most one may
 /// answer other than [`Provided::NotMine`].
 pub trait TemplateProvider: Sync {
+    /// Checked table required by the instruction templates this provider returns.
+    fn module(&self) -> Option<super::modules::Table> { None }
     /// The provider's name in refusals (e.g. "J4g traps").
     fn name(&self) -> &'static str;
     fn provide(&self, site: &Site) -> Provided;
@@ -109,3 +112,16 @@ pub trait TemplateProvider: Sync {
 /// Instruction templates used to build the code table for guest proofs.
 pub const STANDARD_PROVIDERS: &[&dyn TemplateProvider] =
     &[&inlines::Inlines, &virt::Virtual, &system::System, &traps::Traps, &atomic::Atomics];
+
+// A branch to SINK rejects a CPU-provided pointer outside the checked table.
+#[cfg(feature = "pcs-flock")]
+pub(super) fn pointer_rows(log: u8, stride: u8, address: u64) -> Vec<inlines::CRow> {
+    use inlines::*;
+    let ptr = inlines::Reg::X(79);
+    vec![
+        CRow::Advice {rd:ptr},
+        CRow::Assert {br:Br::Geu,a:ptr,b:Src::Imm(1u64<<log)},
+        CRow::Shift {kind:ShiftKind::Sll,rd:ptr,rs1:ptr,xr:None,amount:stride},
+        CRow::Alu {op:AluOp::Add,rd:ptr,rs1:ptr,src:Src::Imm(address)},
+    ]
+}

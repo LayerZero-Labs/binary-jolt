@@ -13,6 +13,7 @@ pub const G_LOG_PER_CYCLE: usize = 8;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Component {
+    KeccakWord(u8),
     Rest0,
     IncReg,
     IncRam,
@@ -84,7 +85,7 @@ impl Component {
             Component::Rest2 => 1,
             Component::Rest3 => 0,
             Component::PcHi(lw) => lw as usize,
-            Component::U => 6,
+            Component::U | Component::KeccakWord(_) => 6,
         }
     }
 
@@ -312,7 +313,7 @@ impl GLayout {
     /// not placed).
     pub fn row_vars(&self, c: Component) -> usize {
         match c {
-            Component::U => self.of(Component::U).1 - Component::U.log_width(),
+            Component::U | Component::KeccakWord(_) => self.of(c).1 - c.log_width(),
             c if c.is_m_general() => self.l_g,
             c if c.is_m() => self.l,
             c if c.is_pair() => self.lp,

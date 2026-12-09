@@ -13,6 +13,7 @@ mod guest_trace;
 pub mod frontend;
 pub mod honest;
 pub mod inputs;
+pub mod modules;
 pub mod keygen;
 pub mod params;
 pub mod program_slot;
@@ -94,3 +95,6 @@ pub enum Side {
 pub const fn admitted() -> bool {
     false
 }
+
+#[cfg(feature = "pcs-flock")]
+pub mod keccak_shout;

@@ -20,5 +20,6 @@ noted below. All other included files are unchanged.
 | `crates/flock-core/src/pcs.rs` | a single claim gets no batching coefficient (γ = 1, nothing drawn), in the mixed and merged openings, prover and verifier; packed-direct claims given as `EqPoint` are combined from two factored eq tables instead of a dense table (same bytes, less memory) |
 | `crates/flock-core/src/pcs/ligerito.rs` | adds `LigeritoLevelConfig::refresh_diagnostics`, which recomputes a level's declared diagnostics after its query counts and grinding are re-derived; drops one word from a comment on `soundcalc`'s convention (no code change, no marker) |
 | `Cargo.toml` | the workspace lists only the included crates |
+| `crates/flock-core/src/zerocheck/univariate_skip_optimized.rs` | accepts pairs of 64-bit lane words in the first univariate zerocheck round and shares the window accumulation kernel |
 | `FORK.md` | added: notes on the changes above |
 | `fork.diff` | added: the changes above as one patch against the upstream commit (how it is produced: `FORK.md`) |

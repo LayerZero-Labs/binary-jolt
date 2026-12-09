@@ -21,6 +21,7 @@ in `ligerito.rs` has no marker).
 | a comment: one word dropped from the sentence on `soundcalc`'s convention ("hash-based IOPs"); no code change | `crates/flock-core/src/pcs/ligerito.rs` | wording only. |
 | the workspace lists only the imported crates | `Cargo.toml` | `flock-prover` and `flock-cuda-ffi` are not imported. |
 | `LigeritoLevelConfig::refresh_diagnostics` | `crates/flock-core/src/pcs/ligerito.rs` | magnetar re-derives Flock's query counts and grinding at 129 bits (derive at 129, certify at 128); this recomputes the level's declared diagnostics from Flock's own formulas, so `validate()` checks the re-derived values. No behaviour change otherwise. |
+| Packed Keccak lane products for the first zerocheck round | `crates/flock-core/src/zerocheck/univariate_skip_optimized.rs` | The prover reads the two packed factors directly and derives their product. |
 
 Provenance rows: `docs/third-party-provenance.md` (Code table and Ledger).
 

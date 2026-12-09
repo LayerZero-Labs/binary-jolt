@@ -49,6 +49,8 @@ pub fn prove<B: Pcs>(
     crate::runtime::workers::install("prover::e2e::prove", || {
         check_parameters(pub_)?;
         let slots = SlotLayout::for_program::<B>(pub_.key, pub_.params, pub_.statement)?;
+        #[cfg(feature="pcs-flock")]
+        let slots=super::modules::layout::<B>(pub_,slots)?;
         prove_on::<B>(key, pub_, wit, g, pre, &slots, Honest)
     })
 }
@@ -68,6 +70,8 @@ pub fn verify_unadmitted<B: Pcs>(key: &B::VerifierKey, pub_: &PublicJ, c_t: Opti
     crate::runtime::workers::install("prover::e2e::verify_unadmitted", || {
         check_parameters(pub_)?;
         let slots = SlotLayout::for_program::<B>(pub_.key, pub_.params, pub_.statement)?;
+        #[cfg(feature="pcs-flock")]
+        let slots=super::modules::layout::<B>(pub_,slots)?;
         verify_on::<B>(key, pub_, c_t, narg, &slots)
     })
 }
@@ -79,7 +83,9 @@ pub fn instance(pcs: &impl PcsKey, pub_: &PublicJ) -> Result<[u8; 32]> {
     let parameter_set = JoltParameterSet { params: *pub_.params, circuit_manifest: pub_.circuits.manifest, pcs: pcs.identity() };
     let identity = parameter_set.identity()?;
     let program = program_key_digest(pub_.key)?;
-    Ok(statement_digest(&identity, &program, pub_.statement))
+    let base = statement_digest(&identity, &program, pub_.statement);
+    let digest=super::modules::instance(base, pub_.modules);
+    Ok(digest)
 }
 
 /// The refusals of the program key and the parameter set, before anything is derived from them: the key's own ranges
@@ -88,6 +94,7 @@ pub fn instance(pcs: &impl PcsKey, pub_: &PublicJ) -> Result<[u8; 32]> {
 /// assumes them, so they come first: a key or parameter set outside them is a typed refusal, never a panic, and never
 /// a rejection after the transcript has started.
 fn check_parameters(pub_: &PublicJ) -> Result<()> {
+    super::modules::validate(pub_).map_err(|e| format!("module table: {e:?}"))?;
     pub_.key.check()?;
     pub_.key.check_proof(pub_.params, pub_.statement)?;
     super::stage::multiplication::check(pub_).map_err(|e| format!("the M block's parameters: {e:?}"))?;
@@ -319,7 +326,7 @@ fn prove_on<B: Pcs>(
     let mut lanes = LaneNargs::default();
     let (narg, sizes, _) = prove_slots::<B>(key, ch, vec![input], pre, |p, preparations| {
         let fail = |e| format!("guest frontend prove: {e:?}");
-        let (pool, nargs) = super::frontend::prove_before_mosaic(p, pub_, wit).map_err(fail)?;
+        let (pool, nargs) = super::frontend::prove_before_mosaic_with_g(p, pub_, wit, &g).map_err(fail)?;
         lanes = nargs;
         // Mosaic and the per-slot Mosaics, while the backends prepare their openings.
         let m = crate::runtime::measure::scope("frontend.mosaic", Some(p.narg().len()));
@@ -338,13 +345,13 @@ fn prove_on<B: Pcs>(
 }
 
 /// The proof bytes of a main NARG string and the lanes' ([`split`]'s inverse): `u64 LE len(L_M) ‖ L_M ‖ u64 LE
-/// len(L_TM) ‖ L_TM ‖ N` with the lanes, N without; `sizes.m_lane` and `sizes.trees_m_lane` count each lane's section,
-/// its header included.
+/// len(L_TM) ‖ L_TM`, followed by the compact Keccak section when present, then the main NARG.
+/// Each present section has its own length header. The public profile determines which sections exist.
 fn frame(lanes: LaneNargs, main: Vec<u8>, sizes: Sizes) -> (Vec<u8>, Sizes) {
-    if lanes.m.is_none() && lanes.trees_m.is_none() {
+    if lanes.m.is_none() && lanes.trees_m.is_none() && lanes.keccak.is_none() {
         return (main, sizes);
     }
-    let total = [&lanes.m, &lanes.trees_m].iter().map(|l| l.as_ref().map_or(0, |l| 8 + l.len())).sum::<usize>();
+    let total = [&lanes.m, &lanes.trees_m, &lanes.keccak].iter().map(|l| l.as_ref().map_or(0, |l| 8 + l.len())).sum::<usize>();
     let mut proof = Vec::with_capacity(total + main.len());
     let mut push_section = |lane: Option<Vec<u8>>| {
         lane.map_or(0, |lane| {
@@ -354,8 +361,9 @@ fn frame(lanes: LaneNargs, main: Vec<u8>, sizes: Sizes) -> (Vec<u8>, Sizes) {
         })
     };
     let (m_lane, trees_m_lane) = (push_section(lanes.m), push_section(lanes.trees_m));
+    let keccak_lane = push_section(lanes.keccak);
     proof.extend_from_slice(&main);
-    (proof, Sizes { m_lane, trees_m_lane, ..sizes })
+    (proof, Sizes { m_lane, trees_m_lane, keccak_lane, ..sizes })
 }
 
 /// A lane section at the start of `proof`: an 8-byte u64 LE length that must fit the rest, then that many bytes.
@@ -372,7 +380,7 @@ fn section<'a>(proof: &'a [u8], errors: [&'static str; 3]) -> Result<(&'a [u8], 
 
 /// The proof's lane NARG strings and main NARG string. `m_lane` and `trees_m_lane` are whether the validated parameter
 /// set has each lane: then the proof starts with that lane's section ([`section`]), the M lane's first; the rest is N.
-fn split(proof: &[u8], m_lane: bool, trees_m_lane: bool) -> Result<(LaneSections<'_>, &[u8])> {
+fn split(proof: &[u8], m_lane: bool, trees_m_lane: bool, keccak_lane: bool) -> Result<(LaneSections<'_>, &[u8])> {
     let mut lanes = LaneSections::default();
     let mut rest = proof;
     if m_lane {
@@ -386,6 +394,10 @@ fn split(proof: &[u8], m_lane: bool, trees_m_lane: bool) -> Result<(LaneSections
             ["a proof shorter than its Trees M lane header", "a Trees M lane length above usize", "a Trees M lane length beyond the proof"],
         )?;
         (lanes.trees_m, rest) = (Some(lane), after);
+    }
+    if keccak_lane {
+        let (lane, after) = section(rest, ["short Keccak lane header", "Keccak lane length above usize", "Keccak lane length beyond the proof"])?;
+        (lanes.keccak, rest) = (Some(lane), after);
     }
     Ok((lanes, rest))
 }
@@ -406,7 +418,11 @@ fn verify_on<B: Pcs>(key: &B::VerifierKey, pub_: &PublicJ, c_t: Option<&[u8]>, n
     let circuits = check_before_transcript(key, pub_, slots)?;
     let pub_ = &PublicJ { circuits: &circuits, ..*pub_ };
     let pre = precommitments::<B>(key, pub_, c_t)?;
-    let (lanes, main) = split(narg, super::frontend::has_m_lane(pub_.params), super::frontend::has_trees_m_lane(pub_.params))?;
+    #[cfg(feature = "pcs-flock")]
+    let keccak_lane = super::keccak_shout::descriptor(pub_).is_some();
+    #[cfg(not(feature = "pcs-flock"))]
+    let keccak_lane = false;
+    let (lanes, main) = split(narg, super::frontend::has_m_lane(pub_.params), super::frontend::has_trees_m_lane(pub_.params), keccak_lane)?;
     let ch = jt::verifier(&instance(key, pub_)?, main);
     verify_slots::<B>(key, ch, pre, |v| Ok(super::frontend::verify(v, pub_, lanes).map_err(|e| format!("guest frontend verify: {e:?}"))?))?;
     Ok(())
@@ -848,7 +864,7 @@ mod tests {
         let (other, other_sizes) = proved(&other_parts);
         let public = parts.public();
 
-        let (lanes, main) = split(&narg, true, true).unwrap();
+        let (lanes, main) = split(&narg, true, true, false).unwrap();
         let (m, trees_m) = (lanes.m.expect("an M lane section"), lanes.trees_m.expect("a Trees M lane section"));
         assert!(!m.is_empty() && sizes.m_lane == 8 + m.len(), "an M lane section");
         assert!(!trees_m.is_empty() && sizes.trees_m_lane == 8 + trees_m.len(), "a Trees M lane section");
@@ -907,16 +923,16 @@ mod tests {
     #[test]
     fn m_lane_split() {
         let main = [7u8, 8, 9];
-        assert_eq!(split(&main, false, false).unwrap(), (LaneSections::default(), &main[..]));
-        let lanes = LaneNargs { m: Some(vec![1, 2]), trees_m: Some(vec![5]) };
+        assert_eq!(split(&main, false, false, false).unwrap(), (LaneSections::default(), &main[..]));
+        let lanes = LaneNargs { m: Some(vec![1, 2]), trees_m: Some(vec![5]), keccak: None };
         let (proof, sizes) = frame(lanes, main.to_vec(), Sizes::default());
         assert_eq!(
             (proof.as_slice(), sizes.m_lane, sizes.trees_m_lane, sizes.lanes()),
             (&[2, 0, 0, 0, 0, 0, 0, 0, 1, 2, 1, 0, 0, 0, 0, 0, 0, 0, 5, 7, 8, 9][..], 10, 9, 19)
         );
-        assert_eq!(split(&proof, true, true).unwrap(), (LaneSections { m: Some(&[1u8, 2][..]), trees_m: Some(&[5u8][..]) }, &main[..]));
+        assert_eq!(split(&proof, true, true, false).unwrap(), (LaneSections { m: Some(&[1u8, 2][..]), trees_m: Some(&[5u8][..]), keccak: None }, &main[..]));
         assert_eq!(frame(LaneNargs::default(), main.to_vec(), Sizes::default()).0, main);
-        assert_eq!(split(&[0; 16], true, true).unwrap(), (LaneSections { m: Some(&[][..]), trees_m: Some(&[][..]) }, &[][..]));
+        assert_eq!(split(&[0; 16], true, true, false).unwrap(), (LaneSections { m: Some(&[][..]), trees_m: Some(&[][..]), keccak: None }, &[][..]));
         let m_section = [&2u64.to_le_bytes()[..], &[1, 2]].concat();
         for (what, bad, error) in [
             ("a proof shorter than the M lane header", vec![0u8; 7], "a proof shorter than its M lane header"),
@@ -926,7 +942,7 @@ mod tests {
             ("a Trees M lane length one beyond the proof", [&m_section[..], &4u64.to_le_bytes()[..], &[0; 3]].concat(), "a Trees M lane length beyond the proof"),
             ("a Trees M lane length of u64::MAX", [&m_section[..], &u64::MAX.to_le_bytes()[..], &[0; 3]].concat(), "a Trees M lane length beyond the proof"),
         ] {
-            let got = split(&bad, true, true).err().map(|e| e.to_string());
+            let got = split(&bad, true, true, false).err().map(|e| e.to_string());
             // u64::MAX is above usize only on 32-bit targets; on 64-bit it is beyond the proof.
             let above_usize = error.replace("beyond the proof", "above usize");
             assert!(got.as_deref() == Some(error) || got.as_deref() == Some(above_usize.as_str()), "{what}: {got:?}");

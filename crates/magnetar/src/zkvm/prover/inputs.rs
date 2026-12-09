@@ -38,6 +38,7 @@ pub struct ProverInputs {
 impl ProverInputs {
     pub fn public(&self) -> PublicJ<'_> {
         PublicJ {
+            modules: &self.table.modules,
             circuits: &self.circuits,
             key: &self.key,
             params: &self.params,

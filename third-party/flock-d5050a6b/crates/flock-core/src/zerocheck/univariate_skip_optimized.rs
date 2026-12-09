@@ -1,3 +1,4 @@
+// Modified by LayerZero Labs in 2026 (from Flock); see third-party/flock-d5050a6b/MODIFICATIONS.md.
 //! Round-1 prover message — fully optimized (shift_reduce + extract_c, scalar).
 //!
 //! Scalar Rust implementation (no NEON). Three layered optimizations on top of
@@ -338,6 +339,152 @@ impl WorkerState {
     }
 }
 
+#[inline]
+#[allow(clippy::too_many_arguments)]
+fn accumulate_window(
+    a_packed: &[u8],
+    b_packed: &[u8],
+    c_packed: &[u8],
+    inv_table: &InvNttTableByteSingleGf8,
+    chunk_byte_base: usize,
+    n_b_med: usize,
+    convert: &[F128],
+    eq_lo_val: F128,
+    state: &mut WorkerState,
+) {
+    // Two paths: when n_b_med == 16 (the full case — true for every
+    // x_outer_lo on the dense path, and for most of them on the padded
+    // path too), use compile-time loop bounds so the SIMD XOR chain
+    // unrolls. The slow path handles the rare boundary window where
+    // n_b_med < 16.
+    if n_b_med == (1 << N_MEDIUM) {
+        for b_med in 0..(1 << N_MEDIUM) {
+            shift_reduce_inner_ab(
+                a_packed,
+                b_packed,
+                inv_table,
+                chunk_byte_base,
+                b_med,
+                &mut state.chunk_ab_bytes[b_med],
+                &mut state.a_col,
+                &mut state.b_col,
+            );
+            let byte_base_b = chunk_byte_base + b_med * N_CHUNKS * 8;
+            let c_in: &[u8; 64] = (&c_packed[byte_base_b..byte_base_b + 64])
+                .try_into()
+                .expect("64 c-bytes per medium position");
+            bit_transpose_64bytes(c_in, &mut state.chunk_c_bytes[b_med]);
+        }
+
+        accumulate_convert(
+            &state.chunk_ab_bytes,
+            &state.chunk_c_bytes,
+            1 << N_MEDIUM,
+            convert,
+            eq_lo_val,
+            &mut state.partial_ab,
+            &mut state.partial_c,
+        );
+    } else {
+        // Partial path: n_b_med ∈ (0, 1 << N_MEDIUM). At most one
+        // within_hash_outer value per [`PaddingSpec`] lands here (the
+        // window straddling the useful/padding boundary), so the tighter
+        // loop wins despite losing the SIMD chain unroll.
+        for b_med in 0..n_b_med {
+            shift_reduce_inner_ab(
+                a_packed,
+                b_packed,
+                inv_table,
+                chunk_byte_base,
+                b_med,
+                &mut state.chunk_ab_bytes[b_med],
+                &mut state.a_col,
+                &mut state.b_col,
+            );
+            let byte_base_b = chunk_byte_base + b_med * N_CHUNKS * 8;
+            let c_in: &[u8; 64] = (&c_packed[byte_base_b..byte_base_b + 64])
+                .try_into()
+                .expect("64 c-bytes per medium position");
+            bit_transpose_64bytes(c_in, &mut state.chunk_c_bytes[b_med]);
+        }
+
+        accumulate_convert(
+            &state.chunk_ab_bytes,
+            &state.chunk_c_bytes,
+            n_b_med,
+            convert,
+            eq_lo_val,
+            &mut state.partial_ab,
+            &mut state.partial_c,
+        );
+    }
+}
+
+/// Six-bit univariate skip for a rectangular batch of packed Boolean products.
+/// Each row supplies two 64-bit operands; its third plane is their bitwise AND.
+/// The caller supplies equality weights for the blocks and for the 128-row
+/// windows within each block. The seven coordinates inside a window use
+/// the fixed small and medium challenges of the shift/reduce kernel.
+pub fn round1_packed_lane_products(
+    rows: &[[u64; 2]],
+    stride: usize,
+    block_weights: &[F128],
+    window_weights: &[F128],
+    table: &InvNttTableByteSingleGf8,
+) -> [F128; ELL] {
+    use rayon::prelude::*;
+    const ROWS: usize = 1 << N_INNER;
+    assert_eq!(table.k, K_SKIP);
+    assert!(stride > 0);
+    assert_eq!(rows.len(), stride * block_weights.len());
+    assert!(window_weights.len() >= stride.div_ceil(ROWS));
+    let inverse_scale = d_inv();
+    let scaled: Vec<_> = window_weights.iter().map(|&w| w * inverse_scale).collect();
+    let convert = convert_table();
+    let (ab, c) = rows
+        .par_chunks_exact(stride)
+        .zip(block_weights)
+        .fold(WorkerState::new, |mut state, (block, &weight)| {
+            let mut a = [0; ROWS * 8];
+            let mut b = a;
+            let mut c = a;
+            for (window, &w) in block.chunks(ROWS).zip(&scaled) {
+                for (((ax, bx), cx), &[x, y]) in a
+                    .chunks_exact_mut(8)
+                    .zip(b.chunks_exact_mut(8))
+                    .zip(c.chunks_exact_mut(8))
+                    .zip(window)
+                {
+                    ax.copy_from_slice(&x.to_le_bytes());
+                    bx.copy_from_slice(&y.to_le_bytes());
+                    cx.copy_from_slice(&(x & y).to_le_bytes());
+                }
+                let end = window.len() * 8;
+                let media = window.len().div_ceil(8);
+                // The SIMD kernel reads complete groups of eight lanes.
+                a[end..media * 64].fill(0);
+                b[end..media * 64].fill(0);
+                c[end..media * 64].fill(0);
+                accumulate_window(&a, &b, &c, table, 0, media, convert, w * weight, &mut state);
+            }
+            state
+        })
+        .map(|s| (s.partial_ab, s.partial_c))
+        .reduce(
+            || ([F128::ZERO; ELL], [F128::ZERO; ELL]),
+            |(mut a, mut c), (x, y)| {
+                for i in 0..ELL {
+                    a[i] += x[i];
+                    c[i] += y[i];
+                }
+                (a, c)
+            },
+        );
+    let c = ntt_extend_f128_vec_ghash(&c, table);
+    let scale = c_s_f128();
+    std::array::from_fn(|i| scale * (ab[i] + c[i]))
+}
+
 /// Process one outer x_hi value: middle-loop over x_outer_lo (reset `partial_ab/c`,
 /// run shift_reduce_inner + bit_transpose + convert+apply), then outer fold by
 /// `eq_hi_val` into `state.local_res_ab/c_s`.
@@ -385,72 +532,17 @@ fn process_one_x_hi(
 
         let eq_lo_val = eq_lo_scaled[x_outer_lo];
 
-        // Two paths: when n_b_med == 16 (the full case — true for every
-        // x_outer_lo on the dense path, and for most of them on the padded
-        // path too), use compile-time loop bounds so the SIMD XOR chain
-        // unrolls. The slow path handles the rare boundary window where
-        // n_b_med < 16.
-        if n_b_med == (1 << N_MEDIUM) {
-            for b_med in 0..(1 << N_MEDIUM) {
-                shift_reduce_inner_ab(
-                    a_packed,
-                    b_packed,
-                    inv_table,
-                    chunk_byte_base,
-                    b_med,
-                    &mut state.chunk_ab_bytes[b_med],
-                    &mut state.a_col,
-                    &mut state.b_col,
-                );
-                let byte_base_b = chunk_byte_base + b_med * N_CHUNKS * 8;
-                let c_in: &[u8; 64] = (&c_packed[byte_base_b..byte_base_b + 64])
-                    .try_into()
-                    .expect("64 c-bytes per medium position");
-                bit_transpose_64bytes(c_in, &mut state.chunk_c_bytes[b_med]);
-            }
-
-            accumulate_convert(
-                &state.chunk_ab_bytes,
-                &state.chunk_c_bytes,
-                1 << N_MEDIUM,
-                convert,
-                eq_lo_val,
-                &mut state.partial_ab,
-                &mut state.partial_c,
-            );
-        } else {
-            // Partial path: n_b_med ∈ (0, 1 << N_MEDIUM). At most one
-            // within_hash_outer value per [`PaddingSpec`] lands here (the
-            // window straddling the useful/padding boundary), so the tighter
-            // loop wins despite losing the SIMD chain unroll.
-            for b_med in 0..n_b_med {
-                shift_reduce_inner_ab(
-                    a_packed,
-                    b_packed,
-                    inv_table,
-                    chunk_byte_base,
-                    b_med,
-                    &mut state.chunk_ab_bytes[b_med],
-                    &mut state.a_col,
-                    &mut state.b_col,
-                );
-                let byte_base_b = chunk_byte_base + b_med * N_CHUNKS * 8;
-                let c_in: &[u8; 64] = (&c_packed[byte_base_b..byte_base_b + 64])
-                    .try_into()
-                    .expect("64 c-bytes per medium position");
-                bit_transpose_64bytes(c_in, &mut state.chunk_c_bytes[b_med]);
-            }
-
-            accumulate_convert(
-                &state.chunk_ab_bytes,
-                &state.chunk_c_bytes,
-                n_b_med,
-                convert,
-                eq_lo_val,
-                &mut state.partial_ab,
-                &mut state.partial_c,
-            );
-        }
+        accumulate_window(
+            a_packed,
+            b_packed,
+            c_packed,
+            inv_table,
+            chunk_byte_base,
+            n_b_med,
+            convert,
+            eq_lo_val,
+            state,
+        );
     }
 
     // Outer fold by eq_hi.
