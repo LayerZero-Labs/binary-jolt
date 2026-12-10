@@ -48,7 +48,7 @@ use flock_core::merkle::{cap_layer, hash_leaf, verify_merkle_proof_capped, Hash,
 use flock_core::pcs::ligerito::{FinalProof, LigeritoProof, RecursiveProof, SumcheckMessage256};
 use flock_core::pcs::ring_switch::RingSwitchProof;
 use flock_core::pcs::{
-    commit as flock_commit, open_batch_mixed_ligerito_with_precomputed_s_hat_v_and_grinding,
+    commit as flock_commit, open_batch_mixed_ligerito_seeded, MixedOpeningData,
     verify_opening_batch_ligerito_mixed_with_grinding, BatchOpeningProofLigerito, DirectEqInd, PackedDirectClaim,
     PackedDirectClaimRef,
 };
@@ -154,11 +154,32 @@ pub struct FlockCommitment {
     pub role: Role,
 }
 
+enum FirstLevel {
+    Cached(flock_core::pcs::ProverData),
+    Tree(Vec<Hash>),
+}
+
+impl FirstLevel {
+    fn tree(&self) -> &[Hash] {
+        match self {
+            Self::Cached(data) => &data.merkle_tree,
+            Self::Tree(tree) => tree,
+        }
+    }
+
+    fn opening(&self) -> MixedOpeningData<'_> {
+        match self {
+            Self::Cached(data) => MixedOpeningData::Encoded(data),
+            Self::Tree(tree) => MixedOpeningData::TreeOnly(tree),
+        }
+    }
+}
+
 /// What the opening needs: Flock's codeword and Merkle tree; the carriers until F1's answers are computed when the
 /// commitment took them; F1's points and answers.
 pub struct FlockData {
     slot: SlotId,
-    flock: flock_core::pcs::ProverData,
+    flock: FirstLevel,
     carriers: Option<Vec<u128>>,
     ood: Option<Ood>,
 }
@@ -479,7 +500,7 @@ impl<P: Profile> Flock<P> {
         }
         // The prover data must be the commitment's: Flock's prover observes its own data's cap, so the data of other
         // carriers (a precommitment paired with another commit's data) would leave the schedule; refused here instead.
-        if cap_layer(&data.flock.merkle_tree, row.pcs.n_leaves(), row.cap_depth) != commitment.cap.as_slice() {
+        if cap_layer(data.flock.tree(), row.pcs.n_leaves(), row.cap_depth) != commitment.cap.as_slice() {
             return Err(PcsError::Witness("the opening's prover data are not the commitment's (other carriers)".into()));
         }
         let point: Vec<F128> = claim.point.iter().copied().map(to_flock).collect();
@@ -501,9 +522,9 @@ impl<P: Profile> Flock<P> {
         let _ = tamper;
         let mut challenger = challenger;
         let proof = catch_unwind(AssertUnwindSafe(|| {
-            open_batch_mixed_ligerito_with_precomputed_s_hat_v_and_grinding(
+            open_batch_mixed_ligerito_seeded(
                 words,
-                &data.flock,
+                data.flock.opening(),
                 &flock_commitment,
                 &[&point[6..]],
                 &[],
@@ -511,6 +532,7 @@ impl<P: Profile> Flock<P> {
                 &PaddingSpec::dense(row.m),
                 &row.prover,
                 row.grinding,
+                None,
                 &mut challenger,
             )
         }))
@@ -726,12 +748,21 @@ impl<P: Profile> Pcs for Flock<P> {
         let spec = *pk.params.layout.slot(input.slot).ok_or(PcsError::Reject("a slot outside the layout"))?;
         let pre = bound_at_commit(&pk.params, input.slot)?;
         let owned = matches!(input.carriers, Carriers::Owned(_));
-        let words = match input.carriers {
-            Carriers::Borrowed(words) => std::borrow::Cow::Borrowed(words),
-            carriers => std::borrow::Cow::Owned(carriers.into_vec()?),
+        let shared = match &input.carriers {
+            Carriers::Ranged(source) => source.shared_words(),
+            _ => None,
         };
-        let (_, flock) = flock_commit(as_flock(&words), &row.pcs);
-        let cap = cap_layer(&flock.merkle_tree, row.pcs.n_leaves(), row.cap_depth).to_vec();
+        let words = match (shared.as_deref(), input.carriers) {
+            (Some(words), _) => std::borrow::Cow::Borrowed(words.as_slice()),
+            (_, Carriers::Borrowed(words)) => std::borrow::Cow::Borrowed(words),
+            (_, carriers) => std::borrow::Cow::Owned(carriers.into_vec()?),
+        };
+        let flock = if std::mem::size_of_val(&*words) >= 1 << 30 {
+            FirstLevel::Tree(flock_core::pcs::commit::commit_tree_only(as_flock(&words), &row.pcs))
+        } else {
+            FirstLevel::Cached(flock_commit(as_flock(&words), &row.pcs).1)
+        };
+        let cap = cap_layer(flock.tree(), row.pcs.n_leaves(), row.cap_depth).to_vec();
         // W-C1: a precommitment's points from its cap, and the answers, now.
         let ood = if pre {
             let points = precommitment_points(pk, input.slot, &cap)?;

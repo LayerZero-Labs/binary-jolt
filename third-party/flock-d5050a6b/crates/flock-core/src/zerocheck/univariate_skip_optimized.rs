@@ -441,14 +441,60 @@ pub fn round1_packed_lane_products(
     let inverse_scale = d_inv();
     let scaled: Vec<_> = window_weights.iter().map(|&w| w * inverse_scale).collect();
     let convert = convert_table();
-    let (ab, c) = rows
-        .par_chunks_exact(stride)
-        .zip(block_weights)
+    let partial = rows.par_chunks_exact(stride).zip(block_weights)
         .fold(WorkerState::new, |mut state, (block, &weight)| {
+            accumulate_lane_block(block, weight, &scaled, convert, table, &mut state);
+            state
+        })
+        .map(|s| (s.partial_ab, s.partial_c))
+        .reduce(
+            || ([F128::ZERO; ELL], [F128::ZERO; ELL]),
+            |(mut a, mut c), (x, y)| {
+                for i in 0..ELL {
+                    a[i] += x[i];
+                    c[i] += y[i];
+                }
+                (a, c)
+            },
+        );
+    finish_lane_products(partial, table)
+}
+
+// NULLSTAR FORK: stream Keccak blocks through the skip round.
+/// Generate each block in worker-local scratch. All workers share the same
+/// window weights, and only the final reduced C polynomial needs extending.
+pub fn try_round1_lane_products<E: Send>(
+    stride: usize, block_weights: &[F128], window_weights: &[F128],
+    table: &InvNttTableByteSingleGf8,
+    fill: impl Fn(usize, &mut [[u64; 2]]) -> Result<(), E> + Sync,
+) -> Result<[F128; ELL], E> {
+    use rayon::prelude::*;
+    assert_eq!(table.k, K_SKIP);
+    assert!(stride > 0 && window_weights.len() >= stride.div_ceil(1 << N_INNER));
+    let scale = d_inv();
+    let scaled: Vec<_> = window_weights.iter().map(|&w| w * scale).collect();
+    let convert = convert_table();
+    let partial = block_weights.par_iter().enumerate().with_min_len(32)
+        .try_fold(|| (WorkerState::new(), vec![[0; 2]; stride]), |(mut state, mut block), (i, &weight)| {
+            fill(i, &mut block)?;
+            accumulate_lane_block(&block, weight, &scaled, convert, table, &mut state);
+            Ok((state, block))
+        })
+        .map(|res| res.map(|(s, _)| (s.partial_ab, s.partial_c)))
+        .try_reduce(|| ([F128::ZERO; ELL], [F128::ZERO; ELL]), |(mut a, mut c), (x, y)| {
+            for i in 0..ELL { a[i] += x[i]; c[i] += y[i]; }
+            Ok((a, c))
+        })?;
+    Ok(finish_lane_products(partial, table))
+}
+
+fn accumulate_lane_block(block: &[[u64; 2]], weight: F128, scaled: &[F128], convert: &[F128],
+    table: &InvNttTableByteSingleGf8, state: &mut WorkerState) {
+    const ROWS: usize = 1 << N_INNER;
             let mut a = [0; ROWS * 8];
             let mut b = a;
             let mut c = a;
-            for (window, &w) in block.chunks(ROWS).zip(&scaled) {
+            for (window, &w) in block.chunks(ROWS).zip(scaled) {
                 for (((ax, bx), cx), &[x, y]) in a
                     .chunks_exact_mut(8)
                     .zip(b.chunks_exact_mut(8))
@@ -465,21 +511,11 @@ pub fn round1_packed_lane_products(
                 a[end..media * 64].fill(0);
                 b[end..media * 64].fill(0);
                 c[end..media * 64].fill(0);
-                accumulate_window(&a, &b, &c, table, 0, media, convert, w * weight, &mut state);
+                accumulate_window(&a, &b, &c, table, 0, media, convert, w * weight, state);
             }
-            state
-        })
-        .map(|s| (s.partial_ab, s.partial_c))
-        .reduce(
-            || ([F128::ZERO; ELL], [F128::ZERO; ELL]),
-            |(mut a, mut c), (x, y)| {
-                for i in 0..ELL {
-                    a[i] += x[i];
-                    c[i] += y[i];
-                }
-                (a, c)
-            },
-        );
+}
+
+fn finish_lane_products((ab,c): ([F128; ELL],[F128; ELL]), table: &InvNttTableByteSingleGf8) -> [F128; ELL] {
     let c = ntt_extend_f128_vec_ghash(&c, table);
     let scale = c_s_f128();
     std::array::from_fn(|i| scale * (ab[i] + c[i]))

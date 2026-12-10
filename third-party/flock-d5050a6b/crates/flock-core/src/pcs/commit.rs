@@ -466,6 +466,82 @@ pub fn commit(z_packed: &[F128], params: &PcsParams) -> (Commitment, ProverData)
     commit_into(z_packed, params, codeword)
 }
 
+// NULLSTAR FORK: keep a Merkle tree and regenerate rows from the message.
+pub enum OpeningRows<'a> {
+    Stored(&'a [F128]),
+    Regenerate(&'a PcsParams),
+}
+
+impl<'a> From<&'a [F128]> for OpeningRows<'a> {
+    fn from(rows: &'a [F128]) -> Self { Self::Stored(rows) }
+}
+
+/// Encode one coset of the same interleaved code as `commit`. The first
+/// inverse-rate layers replicate the message; the remaining layers never
+/// communicate across cosets.
+// The first butterfly of a rate coset maps (a, b) to
+// (a + t*b, a + (t+1)*b). Compute one of its halves directly from
+// the message, then run only the remaining layers in that half.
+fn encode_half(message: &[F128], params: &PcsParams, block: usize, scratch: &mut [F128], queries: Option<&[usize]>) {
+    use rayon::iter::IntoParallelRefMutIterator;
+    let ntt = AdditiveNttF128::standard(params.k_code());
+    let depth = params.log_inv_rate;
+    let (lo, hi) = message.split_at(scratch.len());
+    let t = ntt.twiddle(depth, block / 2) + if block % 2 == 0 { F128::ZERO } else { F128::ONE };
+    if t == F128::ZERO {
+        scratch.par_chunks_mut(16384).zip(lo.par_chunks(16384))
+            .for_each(|(dst, src)| dst.copy_from_slice(src));
+    } else {
+        scratch.par_iter_mut().zip(lo).zip(hi).for_each(|((dst, &a), &b)| *dst = a + b * t);
+    }
+    match queries {
+        Some(q) => ntt.transform_queries(scratch, params.num_ntts(), depth + 1, block, q),
+        None => ntt.sub_block(depth + 1, block).forward_transform_interleaved(scratch, params.num_ntts()),
+    }
+}
+
+/// Retain the Merkle tree and regenerate the queried rows at opening.
+pub fn commit_tree_only(message: &[F128], params: &PcsParams) -> Vec<Hash> {
+    params.validate();
+    assert!(!params.lane_major());
+    assert_eq!(message.len(), params.msg_len_f128());
+    let leaves = params.n_leaves();
+    let lanes = params.num_ntts();
+    let mut scratch = vec![F128::ZERO; message.len() / 2];
+    let mut tree = vec![[0; 32]; 2 * leaves - 1];
+    for (block, hashes) in tree[..leaves].chunks_exact_mut(scratch.len() / lanes).enumerate() {
+        encode_half(message, params, block, &mut scratch, None);
+        hashes.par_chunks_mut(256).zip(scratch.par_chunks(256 * lanes)).for_each(|(out, rows)| {
+            // F128 uses the same little-endian representation as commit_merkle.
+            let bytes = unsafe { from_raw_parts(rows.as_ptr().cast::<u8>(), std::mem::size_of_val(rows)) };
+            merkle::hash_leaves_serial(bytes, lanes * 16, out, params.merkle_hash);
+        });
+    }
+    merkle::merkle_tree_from_prehashed_level(tree, leaves, params.merkle_hash, 0)
+}
+
+pub(crate) fn regenerate_rows(message: &[F128], params: &PcsParams, queries: &[usize]) -> Vec<Vec<F128>> {
+    let lanes = params.num_ntts();
+    let per_block = message.len() / (2 * lanes);
+    let mut output = vec![Vec::new(); queries.len()];
+    let mut scratch = take_f128(message.len() / 2);
+    let mut sorted = queries.to_vec();
+    sorted.sort_unstable();
+    for block in 0..2 << params.log_inv_rate {
+        if !queries.iter().any(|q| q / per_block == block) {
+            continue;
+        }
+        encode_half(message, params, block, &mut scratch, Some(&sorted));
+        for (&q, dst) in queries.iter().zip(&mut output) {
+            if q / per_block == block {
+                let pos = (q % per_block) * lanes;
+                *dst = scratch[pos..pos + lanes].to_vec();
+            }
+        }
+    }
+    output
+}
+
 /// Like [`commit`], but reuses a caller-provided codeword buffer instead of
 /// allocating its own. The buffer must have length `codeword_len`; its
 /// CONTENTS may be arbitrary (uninit/stale) — every slot is written here:
@@ -1439,6 +1515,28 @@ mod tests {
     /// sets the deep pass's sub-group size (256 rows at 128 threads for
     /// m=25), so every job shape the publisher can emit — the 1024-leaf cap
     /// and sub-group-sized jobs below it — is covered.
+    #[test]
+    fn tree_only_commitment_reproduces_opened_rows() {
+        let mut params = default_params(21);
+        params.log_batch_size = 5;
+        params.merkle_hash = HashKind::Sha256;
+        let message: Vec<_> = (0..params.msg_len_f128())
+            .map(|i| F128::new(i as u64, (i as u64).wrapping_mul(937)))
+            .collect();
+        for rate in [1, 2] {
+            params.log_inv_rate = rate;
+            let (_, cached) = commit(&message, &params);
+            assert_eq!(cached.merkle_tree, super::commit_tree_only(&message, &params));
+            let leaves = params.n_leaves();
+            let queries = [leaves - 1, 0, leaves / 2, leaves / 4 + 7, 0];
+            let rows = super::regenerate_rows(&message, &params, &queries);
+            let lanes = params.num_ntts();
+            for (row, q) in rows.iter().zip(queries) {
+                assert_eq!(row, &cached.codeword[q * lanes..(q + 1) * lanes]);
+            }
+        }
+    }
+
     #[test]
     fn pipelined_commit_matches_staged() {
         for threads in [2usize, 8, 32, 128] {

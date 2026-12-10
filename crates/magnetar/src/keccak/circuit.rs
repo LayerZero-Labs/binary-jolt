@@ -1,10 +1,7 @@
 //! One GF(2) multiplication per output bit of χ. θ, ρ, π, and ι are affine.
 use super::State;
 
-pub(super) const LAST_ROUND: usize = 23 * 25;
 pub(super) const SLACK_CHECKS: usize = 24 * 25;
-pub(super) const DIGEST_LANES: usize = 4;
-pub(super) const CHAINED_ROWS: usize = SLACK_CHECKS + (25 - DIGEST_LANES);
 pub(super) const WORDS: usize = 1024;
 pub(super) const LOCAL_BITS: usize = 16; // 64 bits per lane, 1024 lane slots
 pub(super) use crate::pow::keccak::{PI, RC, ROT as RHO};

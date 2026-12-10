@@ -1,6 +1,6 @@
 //! A 64-node univariate zerocheck for the lane bits, followed by the
 //! equality-weighted sumcheck over lane words and independent hashes.
-use super::{circuit::LOCAL_BITS, Packing};
+use super::{circuit::{LOCAL_BITS, SLACK_CHECKS}, module::ChiRows, Packing};
 use crate::field::eq::{eq_eval, eq_table, ByteTables};
 use crate::field::simd::{Mul, Wide, V};
 use crate::pcs::flock::challenger::{from_flock, to_flock};
@@ -12,7 +12,7 @@ use flock_core::field::F8;
 use flock_core::ntt::{AdditiveNttGf8, InvNttTableByteSingleGf8};
 use flock_core::zerocheck::multilinear::{interpolate_at_z_combined, lagrange_weights_naive};
 use flock_core::zerocheck::univariate_skip_optimized::{
-    medium_challenges_ghash, round1_packed_lane_products, small_challenges_ghash,
+    medium_challenges_ghash, try_round1_lane_products, small_challenges_ghash,
 };
 use rayon::prelude::*;
 use std::sync::OnceLock;
@@ -54,7 +54,7 @@ fn skip_claim(message: &[K], u: K) -> K {
     from_flock(interpolate_at_z_combined(&evaluations, SKIP, to_flock(u)))
 }
 
-fn skip_message(rows: &[[u64; 2]], packing: Packing, tau: &[K], batch: &[K]) -> Vec<K> {
+fn skip_message(rows: &ChiRows, tau: &[K], batch: &[K]) -> Result<Vec<K>> {
     static TABLE: OnceLock<InvNttTableByteSingleGf8> = OnceLock::new();
     let table = TABLE.get_or_init(|| {
         InvNttTableByteSingleGf8::new(
@@ -62,20 +62,13 @@ fn skip_message(rows: &[[u64; 2]], packing: Packing, tau: &[K], batch: &[K]) -> 
             &AdditiveNttGf8::new(SKIP, F8(LANES as u8)),
         )
     });
-    let stride = packing.rows();
-    let blocks: Vec<_> = batch
-        .iter()
-        .copied()
-        .take(rows.len() / stride)
-        .map(to_flock)
-        .collect();
     let windows: Vec<_> = eq_table(&tau[7..LOCAL_BITS - SKIP])
         .into_iter()
         .map(to_flock)
         .collect();
-    round1_packed_lane_products(rows, stride, &blocks, &windows, table)
-        .map(from_flock)
-        .to_vec()
+    let weights: Vec<_> = batch.iter().copied().map(to_flock).collect();
+    let sum = try_round1_lane_products(SLACK_CHECKS, &weights, &windows, table, |i, block| rows.fill(i, block, true))?;
+    Ok(sum.into_iter().map(from_flock).collect())
 }
 fn moments(l: Sides, h: Sides) -> (K, K) {
     (l[0] * l[1] + l[2], (l[0] + h[0]) * (l[1] + h[1]))
@@ -204,16 +197,16 @@ fn bind_axis(
 
 pub(super) fn prove(
     tr: &mut impl ProverTr,
-    rows: Vec<[u64; 2]>,
+    rows: ChiRows,
     packing: Packing,
 ) -> Result<(RowWeights, Sides)> {
-    let stride = packing.rows();
+    let stride = SLACK_CHECKS;
     let n = LOCAL_BITS + packing.batch_bits();
     tr.grind(grind_bits(n as u64));
     let tau = equality_point(tr.challenges(n - SKIP - 7));
     let phase = span("keccak.chi.skip");
-    let batch = packing.block_weights(&tau[LOCAL_BITS - SKIP..], rows.len() / stride);
-    let message = skip_message(&rows, packing, &tau, &batch);
+    let batch = packing.block_weights(&tau[LOCAL_BITS - SKIP..], rows.blocks);
+    let message = skip_message(&rows, &tau, &batch)?;
     tr.send(&message);
     tr.grind(grind_bits(SKIP_GRIND_LOSS));
     let u = tr.challenge();
@@ -228,16 +221,16 @@ pub(super) fn prove(
     let phase = span("keccak.chi.fold");
     let bits = ByteTables::new(&lane);
     let word_tau = &tau[..LOCAL_BITS - SKIP];
-    let (data, groups, bound) = if rows.len() <= DIRECT_ENTRIES {
+    let (data, groups, bound) = if rows.blocks * stride <= DIRECT_ENTRIES / 2 {
         (
-            rows.par_iter().map(|row| lane_values(row, &bits)).collect(),
+            (0..rows.blocks).into_par_iter().flat_map_iter(|i| rows.block(i).into_iter().map(|row| lane_values(&row, &bits))).collect(),
             stride,
             0,
         )
     } else {
         // Reduce the initial field table before materializing it. Two folds
         // keep the largest workload inside the previous prover's memory bound.
-        let bound = if rows.len() <= 4 * DIRECT_ENTRIES {
+        let bound = if rows.blocks * stride <= DIRECT_ENTRIES {
             1
         } else {
             2
@@ -247,10 +240,11 @@ pub(super) fn prove(
             .map(Mul::new)
             .collect();
         if bound == 1 {
-            let (a, b) = rows
-                .par_chunks_exact(stride)
+            let (a, b) = (0..rows.blocks)
+                .into_par_iter()
                 .zip(&batch)
-                .map(|(block, &e)| {
+                .map(|(i, &e)| {
+                    let block = rows.block(i);
                     let mut sums = [Wide::zero(); 2];
                     for (pair, w) in block.chunks(2).zip(&weights) {
                         let l = lane_values(&pair[0], &bits);
@@ -266,10 +260,10 @@ pub(super) fn prove(
                 .reduce(|| (zero(), zero()), add);
             point.push(g.round(tr, word_tau[0], a, &[b], 2)?);
         } else {
-            let grid = rows
-                .par_chunks_exact(stride)
+            let grid = (0..rows.blocks)
+                .into_par_iter()
                 .zip(&batch)
-                .map(|(block, &e)| lane_grid(block, &bits, &weights).map(|v| v * e))
+                .map(|(i, &e)| lane_grid(&rows.block(i), &bits, &weights).map(|v| v * e))
                 .reduce(|| [zero(); 9], |a, b| std::array::from_fn(|i| a[i] + b[i]));
             for k in 0..bound {
                 let (a, b) = small_round(&grid, &point, &word_tau[k + 1..bound]);
@@ -282,12 +276,13 @@ pub(super) fn prove(
             .collect();
         let width = tables.len();
         let groups = stride.div_ceil(width);
-        let len = groups * (rows.len() / stride);
+        let len = groups * (rows.blocks);
         let mut data = Vec::<Sides>::with_capacity(len);
         data.spare_capacity_mut()[..len]
             .par_chunks_mut(groups)
-            .zip(rows.par_chunks_exact(stride))
-            .for_each(|(out, block)| {
+            .enumerate()
+            .for_each(|(i, out)| {
+                let block = rows.block(i);
                 for (dst, lanes) in out.iter_mut().zip(block.chunks(width)) {
                     let mut value = [zero(); 3];
                     for (row, table) in lanes.iter().zip(&tables) {
@@ -303,7 +298,6 @@ pub(super) fn prove(
         unsafe { data.set_len(len) };
         (data, groups, bound)
     };
-    drop(rows);
     let data = bind_axis(
         tr,
         &mut g,
