@@ -237,7 +237,7 @@ fn parts_of<B: Pcs>(
         l: facts.l,
         lp: facts.lp,
         l_g: facts.l_g,
-        bitz: crate::subprotocols::bitz::Profile::SHIPPED,
+        bitz: crate::subprotocols::bitz::Profile::selected(),
         a_mode: 1,
         backend,
     };

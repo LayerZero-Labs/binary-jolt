@@ -5,7 +5,7 @@ use rayon::prelude::*;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
 fn profile(r1: usize) -> Profile {
-    Profile { r1 }
+    Profile { r1, method: bitz::Method::Round1 }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -71,6 +71,24 @@ fn t3_r1_is_part_of_the_parameter_set() {
         assert!(matches!(v, Err(Error::Reject(_))), "{bad:?}: {v:?}");
         let p = catch_unwind(AssertUnwindSafe(|| stage_proof(&words, &bad))).expect("the stage prover does not panic");
         assert!(matches!(p, Err(Error::Witness(_))), "{bad:?}: {p:?}");
+    }
+}
+
+/// The product stage under Method 2 (bitz.md M18): its proof verifies under its own profile only, and every
+/// admitted r₁ takes either method.
+#[test]
+fn t3_method_is_part_of_the_parameter_set() {
+    let words = product_words(0x76, false);
+    let m2 = |r1| Profile { r1, method: bitz::Method::Method2 };
+    let narg = stage_proof(&words, &Profile::METHOD2).unwrap();
+    stage_check(&narg, &Profile::METHOD2).expect("verified under Method 2");
+    assert!(stage_check(&narg, &Profile::SHIPPED).is_err(), "a Method 2 proof verified under Round 1");
+    let r1 = stage_proof(&words, &Profile::SHIPPED).unwrap();
+    assert!(stage_check(&r1, &Profile::METHOD2).is_err(), "a Round 1 proof verified under Method 2");
+    let narg = stage_proof(&words, &m2(12)).unwrap();
+    stage_check(&narg, &m2(12)).expect("Method 2 at r₁ = 12");
+    for bad in [m2(11), m2(21)] {
+        assert!(matches!(stage_proof(&words, &bad), Err(Error::Witness(_))), "{bad:?}");
     }
 }
 

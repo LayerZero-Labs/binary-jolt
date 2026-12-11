@@ -201,7 +201,8 @@ impl<'a> Prover<'a> {
         kernels::mul_assign_elems(row, &hi[..n]);
     }
 
-    /// Every layer from the root claim (point_y empty) down to the claim on the leaves.
+    /// Every layer from the claim on level t − k (k = root.point_y.len(): 0 for the roots, 1 for Method 2's stacked
+    /// tree, whose level t holds the two trees' roots) down to the claim on the leaves.
     pub fn prove<P: ProverTr + ?Sized>(&self, tr: &mut P, root: LevelClaim, times: &mut GkrTimes) -> Result<LevelClaim> {
         let t0 = std::time::Instant::now();
         let t3h = self.t3_halves();
@@ -212,21 +213,23 @@ impl<'a> Prover<'a> {
         trace("forward", t0);
         times.forward = t0.elapsed().as_secs_f64();
         debug_assert_eq!(offsets[offsets.len() - 1] - offsets[offsets.len() - 2], self.ccols());
+        assert!(root.point_y.len() < self.t);
+        let top = self.t - root.point_y.len();
         let mut claim = root;
         let t0 = std::time::Instant::now();
         let base = self.base();
-        for level in (base..self.t).rev() {
+        for level in (base..top).rev() {
             claim = self.layer_stored(tr, level, claim, &levels[offsets[level - base]..offsets[level - base + 1]])?;
         }
         crate::runtime::pool::give(levels);
         times.upper = t0.elapsed().as_secs_f64();
         let t0 = std::time::Instant::now();
-        for level in (4..base).rev() {
+        for level in (4..base.min(top)).rev() {
             claim = self.layer_t3(tr, level, claim, &t3h)?;
         }
         times.level45 = t0.elapsed().as_secs_f64();
         let mut tabs = Vec::new();
-        for level in (0..4).rev() {
+        for level in (0..4.min(top)).rev() {
             let t0 = std::time::Instant::now();
             claim = self.layer_low(tr, level, claim, &t3h, &mut tabs)?;
             times.low[level] = t0.elapsed().as_secs_f64();
@@ -652,6 +655,19 @@ impl<'a> Prover<'a> {
 
     /// Ĉ[α·2^K + β] = Σ_{chunk, c′} eq(z_rest, chunk)·eq(z_c′, c′)·E_α·O_β over the corners of a layer ℓ ≤ 2.
     fn cross_sums(&self, level: usize, z: &[K]) -> Vec<K> {
+        // One instance per level: the pattern widths are then constants of the pass. Without it the compiler's inlining
+        // decides whether they are, and level 2's pass ran at half speed in builds that only added code elsewhere.
+        match level {
+            0 => self.cross_sums_at::<0>(z),
+            1 => self.cross_sums_at::<1>(z),
+            2 => self.cross_sums_at::<2>(z),
+            _ => unreachable!("bit rounds only at levels 0..=2"),
+        }
+    }
+
+    /// [`Self::cross_sums`] at level `LEVEL`.
+    fn cross_sums_at<const LEVEL: usize>(&self, z: &[K]) -> Vec<K> {
+        let level = LEVEL;
         let kk = 3 - level;
         let nc = 1usize << kk;
         let half = nc / 2;

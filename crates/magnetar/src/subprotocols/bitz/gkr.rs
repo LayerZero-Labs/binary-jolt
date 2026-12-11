@@ -99,12 +99,14 @@ pub struct LevelClaim {
     pub value: K,
 }
 
-/// Verifier of layers t − 1 .. 0 from a claim on the roots (point_y empty). Returns the claim on the leaves.
+/// Verifier of layers t − 1 − k .. 0 from a claim on level t − k (k = the claim's in-tree coordinates: 0 for the
+/// roots; Method 2 starts at level t − 1 of its stacked tree, k = 1). Returns the claim on the leaves.
 pub fn verify<V: VerifierTr + ?Sized>(tr: &mut V, t: usize, mat_log: usize, root: LevelClaim) -> Result<LevelClaim> {
     let cvars = root.point_c.len();
-    assert!(root.point_y.is_empty());
+    assert!(root.point_y.len() < t);
+    let top = t - root.point_y.len();
     let mut claim = root;
-    for level in (0..t).rev() {
+    for level in (0..top).rev() {
         claim = verify_layer(tr, t, mat_log, level, claim)?;
     }
     debug_assert_eq!(claim.point_c.len(), cvars);

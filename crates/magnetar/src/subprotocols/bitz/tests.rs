@@ -32,10 +32,14 @@ fn random_claim(rng: &mut TestRng, p: &Params, bits: &BitMatrix) -> LinearClaim 
     LinearClaim { rows, cols, target }
 }
 
-/// The statement both parties bind: the parameters and the claim.
+/// The statement both parties bind: the parameters and the claim. Round 1's is the one from before `Params::method`
+/// existed (so the pinned proof bytes stay); Method 2 appends its method.
 fn statement(p: &Params, claim: &LinearClaim) -> Vec<u8> {
     let mut h = sha3::Sha3_256::new();
-    h.update(format!("{p:?}").as_bytes());
+    h.update(format!("Params {{ t: {}, s: {}, mat_log: {}, post_grind: {} }}", p.t, p.s, p.mat_log, p.post_grind).as_bytes());
+    if p.method != Method::Round1 {
+        h.update(format!("{:?}", p.method).as_bytes());
+    }
     for x in claim.rows.iter().chain(&claim.cols).chain([&claim.target]) {
         h.update(x.to_le_bytes());
     }
@@ -108,4 +112,136 @@ fn proof_bytes_are_pinned() {
         .collect();
     let want: Vec<(usize, usize, usize, String)> = PINS.iter().map(|&(t, s, m, pin)| (t, s, m, pin.to_string())).collect();
     assert_eq!(got, want);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Method 2 (bitz.md M18)
+// ---------------------------------------------------------------------------------------------
+
+fn m2(t: usize, s: usize) -> Params {
+    Params { method: Method::Method2, ..Params::new(t, s) }
+}
+
+/// A Method 2 proof of `claim` whose fold message `forge` rewrites (honest images and GKR), checked by the verifier.
+fn m2_forged(p: &Params, claim: &LinearClaim, bits: &BitMatrix, forge: impl Fn(&mut [method2::Fold]) + 'static) -> crate::protocol::Result<BitClaim> {
+    method2::forge::FOLDS.with(|c| *c.borrow_mut() = Some(Box::new(forge)));
+    let (narg, _) = run(p, claim, bits);
+    method2::forge::FOLDS.with(|c| *c.borrow_mut() = None);
+    check(p, claim, &narg)
+}
+
+/// Honest Method 2 proofs verify at shapes that take every GKR path of the stacked tree (stored levels, levels 4–5,
+/// the bucket pass, lookup rounds with a small `mat_log`, s = 0 and an odd column count), and the output claim is the
+/// bits' multilinear extension at the output point.
+#[test]
+fn method2_completeness() {
+    let mut rng = TestRng(0x3e72);
+    for &(t, s, mat_log) in &[
+        (6, 0, gkr::MAT_LOG),
+        (7, 3, gkr::MAT_LOG),
+        (8, 1, gkr::MAT_LOG),
+        (9, 7, gkr::MAT_LOG),
+        (11, 6, gkr::MAT_LOG),
+        (12, 9, gkr::MAT_LOG),
+        (7, 3, 4),
+        (9, 7, 10),
+        (12, 9, 12),
+    ] {
+        let p = Params { mat_log, ..m2(t, s) };
+        let bits = random_bits(&mut rng, t, s);
+        let claim = random_claim(&mut rng, &p, &bits);
+        let (narg, out) = run(&p, &claim, &bits);
+        assert_eq!(check(&p, &claim, &narg), Ok(out.clone()), "t={t} s={s} mat_log={mat_log}");
+        let flat: Vec<K> = (0..1usize << (t + s)).map(|i| K::from_raw(bits.bit(i % (1 << t), i >> t) as u128)).collect();
+        assert_eq!(
+            crate::field::eq::eq_table(&out.point).iter().zip(&flat).fold(K::from_raw(0), |a, (&e, &b)| a + e * b),
+            out.value,
+            "bit claim t={t} s={s}"
+        );
+        let r1 = Params { mat_log, ..Params::new(t, s) };
+        assert!(check(&r1, &claim, &narg).is_err(), "a Method 2 proof verified as Round 1");
+        let (narg1, _) = run(&r1, &claim, &bits);
+        assert!(check(&p, &claim, &narg1).is_err(), "a Round 1 proof verified as Method 2");
+    }
+}
+
+/// The message checks: a false target, a fold or digit outside its range, and nonzero padding are rejected before
+/// any challenge.
+#[test]
+fn method2_rejects_bad_messages() {
+    let mut rng = TestRng(0x3e73);
+    let (t, s) = (8, 0);
+    let p = m2(t, s);
+    let bits = random_bits(&mut rng, t, s);
+    let claim = random_claim(&mut rng, &p, &bits);
+    let wrong = LinearClaim { target: (claim.target + 1) % Q, ..claim.clone() };
+    let (narg, _) = run(&p, &wrong, &bits);
+    assert_eq!(check(&p, &wrong, &narg), Err(Error::Reject("bitz method 2: fold reconstruction")), "wrong µ");
+    let at = |hi: u128, a: u128| m2_forged(&p, &claim, &bits, move |f| f[0] = method2::Fold { hi, a, ..f[0] });
+    assert_eq!(at(1 << t, 0), Err(Error::Reject("bitz method 2: fold field out of range")), "high part ≥ ℓ₁");
+    assert_eq!(at(0, 1 << t), Err(Error::Reject("bitz method 2: fold field out of range")), "digit ≥ ℓ₁");
+    // A high part below ℓ₁ but F_c above (q − 1)·ℓ₁.
+    let over = m2_forged(&p, &claim, &bits, move |f| f[0] = method2::Fold { lo: u128::MAX, hi: (1 << t) - 1, ..f[0] });
+    assert_eq!(over, Err(Error::Reject("bitz method 2: fold out of range")), "F_c > (q − 1)·ℓ₁");
+    let (narg, _) = run(&p, &claim, &bits);
+    let mut v = jt::verifier(&statement(&p, &claim), &narg);
+    let mut msg = v.recv(method2::message_len(s)).unwrap();
+    msg[1] = K::from_raw(msg[1].to_raw() | 1 << 64);
+    assert_eq!(method2::decode(&msg, s, t), Err(Error::Reject("bitz method 2: nonzero padding")));
+}
+
+/// Folds consistent with a false target are caught by the exponent step. A tampered digit a_c, a fold off by one, and
+/// a fold shifted by ord(g) = 2^128 − 1 (invisible to the first batch: g^(F + ord g) = g^F) with the target moved to
+/// match: the second batch (modulo ℓ₁) rejects the last one.
+#[test]
+fn method2_rejects_forged_folds() {
+    let mut rng = TestRng(0x3e74);
+    let (t, s) = (9, 3);
+    let p = m2(t, s);
+    let bits = random_bits(&mut rng, t, s);
+    let claim = random_claim(&mut rng, &p, &bits);
+    let mq = Mont::new(Q);
+    let honest = method2::folds(&bits, &claim.rows);
+    // The target that makes Σ_c u2[c]·F′_c the claim, for forged folds F′.
+    let retarget = |forged: &[method2::Fold]| LinearClaim {
+        target: fold::dot_mod(&mq, &claim.cols, &forged.iter().map(|f| mq.reduce_wide(f.lo, f.hi)).collect::<Vec<_>>()),
+        ..claim.clone()
+    };
+    let c = 2;
+    let gkr_reject = |r: crate::protocol::Result<BitClaim>, what: &str| {
+        assert!(matches!(r, Err(Error::Reject(m)) if m.starts_with("bitz gkr") || m.starts_with("bitz reduce")), "{what}: {r:?}");
+    };
+    // The digit.
+    let mut f = honest.clone();
+    f[c].a ^= 1;
+    gkr_reject(m2_forged(&p, &retarget(&f), &bits, move |x| x[c].a ^= 1), "tampered a_c");
+    // A fold off by one (lo + 1, digit kept).
+    assert!(honest[c].lo < u128::MAX);
+    let mut f = honest.clone();
+    f[c].lo += 1;
+    gkr_reject(m2_forged(&p, &retarget(&f), &bits, move |x| x[c].lo += 1), "wrong fold");
+    // F + (2^128 − 1): lo − 1, hi + 1; same exponent, so the first batch's roots are the honest ones.
+    let shift = |x: &mut method2::Fold| {
+        x.lo -= 1;
+        x.hi += 1;
+    };
+    assert!(honest[c].lo > 0 && honest[c].hi + 1 < 1 << t && honest[c].lo & ((1 << t) - 1) != 0);
+    let mut f = honest.clone();
+    shift(&mut f[c]);
+    assert_eq!(f[c].exponent(), honest[c].exponent());
+    gkr_reject(m2_forged(&p, &retarget(&f), &bits, move |x| shift(&mut x[c])), "fold + ord(g)");
+    // Honest folds against the retargeted (false) claim: the reconstruction.
+    assert_eq!(m2_forged(&p, &retarget(&f), &bits, |_| ()), Err(Error::Reject("bitz method 2: fold reconstruction")));
+}
+
+/// The profile encodes its method; the product stage binds it in its label, and a stage proof under one method does
+/// not verify under the other.
+#[test]
+fn method2_profile_encoding() {
+    assert_eq!(Profile::SHIPPED.encode()[8], 1);
+    assert_eq!(Profile::METHOD2.encode()[8], 2);
+    assert_eq!(Profile::METHOD2.params(17, 13).method, Method::Method2);
+    assert_eq!(Profile::SHIPPED.params(17, 13), Params::new(17, 13));
+    assert_eq!(m2(17, 13).zeta_grind(), crate::protocol::grind_bits(14));
+    assert!(m2(33, 0).check().is_err() && m2(32, 0).check().is_ok());
 }
