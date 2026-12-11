@@ -44,12 +44,15 @@ pub struct PiopOutput<'a> {
     pub carriers: Vec<(SlotId, Carriers<'a>)>,
 }
 
-/// The largest trace size any layout can describe: N <= 2^(n+2) <= 2^[`MAX_LOG_CARRIERS`]. Every n above it is
-/// refused before a layout is computed (the layout's shifts would wrap).
+/// The largest trace size every layout with ℓ <= n − 1 can describe: N <= 2^(n+2) <= 2^[`MAX_LOG_CARRIERS`]. Every n
+/// above it is refused before a layout is computed (the layout's shifts would wrap). A layout with ℓ = n (rv64m.md M4)
+/// takes up to 2^(n+3) carriers; at n = N_LIMIT one above 2^[`MAX_LOG_CARRIERS`] is refused as its slot
+/// ([`Layout::new`]), as every layout without a row is.
 pub const N_LIMIT: usize = MAX_LOG_CARRIERS as usize - 2;
 
 /// Whether backend `B` admits trace size n: N_MIN <= n <= [`N_LIMIT`] and `B` has a row for every carrier count of
-/// n's layouts, N = 2^(n+1) and 2^(n+2) (rv64m.md M12; the pair table keeps N <= 2^(n+2)).
+/// n's layouts with ℓ <= n − 1, N = 2^(n+1) and 2^(n+2) (rv64m.md M12; the pair table keeps N <= 2^(n+2)). A layout
+/// with ℓ = n takes up to 2^(n+3) and is checked against the rows on its own, when the slot layout is built.
 pub fn admits_n<B: Pcs>(n: usize) -> bool {
     (N_MIN..=N_LIMIT).contains(&n) && [n + 1, n + 2].iter().all(|&log| u32::try_from(log).is_ok_and(|log| B::params(&Layout::trace(log)).is_ok()))
 }

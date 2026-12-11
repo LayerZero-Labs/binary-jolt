@@ -2,10 +2,10 @@
 
 - **Source:** [Plonky3/Plonky3](https://github.com/Plonky3/Plonky3) @ `0d803737b681774186cd283b1fd2d8e493655c82`
   (2026-10-26), MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`, Copyright (c) 2022 The Plonky3 Authors).
-- **What:** the 24 crates in the dependency closure of the crates `magnetar`'s feature `pcs-whir` uses (`p3-binary-field`,
-  `p3-binary-pcs`, `p3-challenger`, `p3-commit`, `p3-field`, `p3-keccak`, `p3-maybe-rayon`, `p3-merkle-tree`,
-  `p3-multilinear-util`, `p3-sumcheck`, `p3-symmetric`, `p3-util`, `p3-whir` and what they depend on): `src/`,
-  `build.rs` and `README.md` only.
+- **What:** the 24 crates in the dependency closure of the crates `magnetar`'s feature `pcs-whir` uses (`p3-binary-dft`,
+  `p3-binary-field`, `p3-binary-pcs`, `p3-challenger`, `p3-commit`, `p3-field`, `p3-keccak`, `p3-maybe-rayon`,
+  `p3-merkle-tree`, `p3-multilinear-util`, `p3-sumcheck`, `p3-symmetric`, `p3-util`, `p3-whir` and what they depend
+  on): `src/`, `build.rs` and `README.md` only.
 - **Changes:** `local.diff`: export `BitChallengeField` from `p3-binary-pcs`; the ring switch's coordinate buffer
   24 -> 32 bytes for a GF(2^256) challenge field; a slice cast in `p3-util` for rustc 1.95, which lacks
   `maybe_uninit_slice`; `verify_weighted_deferred` fails closed when the deferred closing weight refuses a point
@@ -32,6 +32,16 @@
     totals) run in parallel. Every bank and every weight is the same F_2 sum, so the banks and the proof are bit for
     bit the same; elsewhere the tile sweep runs. `bank_passes` (test support) counts which path each bank pass took
     (perf, 2026-12-02).
+  - `p3-whir`: `InitialRows` and `WhirProver::open_with_initial_weight_rows`, and `p3-binary-pcs`:
+    `BooleanWhirPcs::open_weighted_deferred_rows`, so a prover that released the committed codeword puts back, right
+    after the first query phase draws its indices and before any leaf is read, only the rows it opens (the caller
+    re-encodes them and checks them against the root). The plain entry points pass no rows; the proof is unchanged
+    (prover memory, 2026-12-04).
+  - `p3-binary-dft`: `LchNtt::shifted_ntt_batch_rows`, the forward transform's rows asked for alone (every stage above
+    the contiguous tiles, then only the tiles holding one of the rows), for the re-encoded rows above; and
+    `LchNtt::coset_ntt_borrowed_with`, one coset of the encoding read from a borrowed message into a coset-sized
+    buffer, each finished tile handed to a row sink while it is in cache (the same rows as the full encoding), for a
+    commitment that never holds the whole codeword (prover memory, 2026-12-04).
 - **Regenerate:** clone Plonky3 at the commit, `git apply local.diff local-prover.diff`, then
   `python3 -I vendor.py <checkout> third-party/plonky3-0d803737` (the notice lines on the changed source files,
   listed in `MODIFICATIONS.md`, are added by hand).

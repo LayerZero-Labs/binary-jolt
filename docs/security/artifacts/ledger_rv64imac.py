@@ -31,7 +31,8 @@ site, for P = 0, every nonempty P class (5) and design C, n = 9..32; the t rule 
 BitZ's shapes and only BitZ's sites where it moves one; every site and every squeeze run within the per-query target
 (exactly, per challenge set, grinding counted) for every nonempty P class and P = 0, n = 9..32, l = 1..n-1; for
 design C with P in {full set, {MUL, MULHU}}, n = 9..32, l = L_MIN..n-1, l' = L_MIN..n; and for every admitted r1
-(12..=20, each with the t rule, so t up to 23) on the same ranges; the closed forms for 17 <= n <= 32; the circuit artifacts give the counts used
+(12..=20, each with the t rule, so t up to 23) on the same ranges; l = n (rv64m.md M4: n_G = n + 10) on the same
+classes and design C (check_l_eq_n); the closed forms for 17 <= n <= 32; the circuit artifacts give the counts used
 here (232 bits, W = 212, 81 F2 rows and 22 F128 rows in the same padded sizes, 6-bit register addresses,
 Shout on pc[0:16]); n_G(the RV64IMAC protocol) <= n_G(BitZ) everywhere and = for every configuration without a pair table.
 
@@ -246,6 +247,40 @@ def check_profile_range(classes):
                     for lp in range(rv64m.L_MIN, n + 1):
                         check(frontend_sites(n, l, P=P, lp=lp, r1=r1), (r1, n, l, P, lp))
     return checked, worst
+
+
+def check_l_eq_n(classes):
+    """l = n (more than T/2 M cycles, rv64m.md M4): N = 2^(n+3) (n_G = n + 10, one more Mosaic round). For n = 9..32,
+    every nonempty P class and, with a pair table, P in {full set, {MUL, MULHU}} and every l' in L_MIN..n: the site
+    comparison with BitZ and the t rule's (check_against_bitz, check_t_rule), check_frontend's run counts and closed
+    forms (closed_form's 2[l = n] from BitZ's), and every site and run within the per-query target for every admitted r1
+    with the t rule. Returns (configurations, runs checked, worst run rate log2)."""
+    configs, checked, worst = 0, 0, -1e9
+
+    def check(n, P, lp, r1):
+        nonlocal configs, checked, worst
+        assert layout(n, n, lp)["n_G"] == n + 10, (n, lp)
+        lg = frontend_sites(n, n, P=P, lp=lp, r1=r1)
+        assert all(bitz.rv64m_site_ok(x) for x in lg.sites), (r1, n, P, lp)
+        for r in bitz.runs(lg):
+            assert r["within_target"], ((r1, n, P, lp), r["sites"][:2])
+            checked += 1
+            worst = max(worst, r["rate_log2"])
+        if r1 == BITZ_RULE:
+            assert check_against_bitz(n, n, P, lp) == 0, (n, P, lp)
+            check_t_rule(n, n, P, lp)
+            check_frontend(n, n, P, lg, bitz.summary(lg), lp)
+        configs += 1
+
+    for r1 in [bitz.TRule(r, S_MAX, T_MAX) for r in bitz.R1_RANGE]:
+        for members in classes.values():
+            for n in range(9, 33):
+                check(n, members[0], 0, r1)
+        for P in (FULL, 0x0009):
+            for n in range(9, 33):
+                for lp in range(rv64m.L_MIN, n + 1):
+                    check(n, P, lp, r1)
+    return configs, checked, worst
 
 
 def entry_for(n, l, P, pcs, with_sites, lp=0):
@@ -496,6 +531,7 @@ def main():
                     lg = frontend_sites(n, l, P=P, lp=lp)
                     check_frontend(n, l, P, lg, bitz.summary(lg), lp)
     range_runs, range_worst = check_profile_range(classes)
+    l_eq_n = check_l_eq_n(classes)
 
     out = dict(version="RV64IMAC RV64IMAC: BitZ (ledger_bitz.py) with Shout on pc[0:16] (16 address rounds), the "
                        "register Twist on 64 cells (6 address rounds), DL-C's 23 claims, Mosaic's 72 CPU claims and "
@@ -549,7 +585,8 @@ def main():
     print("ok: the RV64IMAC protocol = BitZ outside Shout's and the register Twist's address rounds, DL-C's gamma and Mosaic "
           f"(n = 9..32, P = 0, 5 classes, design C); the t rule moves BitZ's shape in {len(t_moved)} full-set "
           f"configurations (only its sites change); every admitted r1 with the t rule ({range_runs} runs, worst "
-          f"2^{range_worst:.2f}); n_G drops by 1 for {len(moved)} design C configurations; spec quotes "
+          f"2^{range_worst:.2f}); l = n: {l_eq_n[0]} configurations, every admitted r1 ({l_eq_n[1]} runs, worst "
+          f"2^{l_eq_n[2]:.2f}); n_G drops by 1 for {len(moved)} design C configurations; spec quotes "
           f"{'checked' if quoted else 'SKIPPED'}")
     print("\n".join(rows))
     print(head)

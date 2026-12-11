@@ -1,3 +1,4 @@
+// Modified by LayerZero Labs in 2026 (from Plonky3); see third-party/plonky3-0d803737/MODIFICATIONS.md.
 //! How the stages of one transform are grouped into passes over memory.
 //!
 //! A stage pairs rows a power of two apart, so run alone it reads and writes the whole matrix.
@@ -438,6 +439,42 @@ fn forward_below<F: ButterflyField>(
         deep_tiles::<F, false>(values, width, cut.tile, twiddles, sink);
     } else if let Some((sink, first_row)) = sink {
         hand_over_rows(values, width, first_row, sink);
+    }
+}
+
+/// NULLSTAR FORK (prover-only; `local-prover.diff`): the fewest contiguous tiles, as a base-two logarithm, that
+/// [`run_forward_rows`] cuts a matrix into, so that a few wanted rows leave most tiles idle.
+const SELECTIVE_LOG_TILES: usize = 10;
+
+/// NULLSTAR FORK (prover-only; `local-prover.diff`): [`run`]'s forward transform for the rows `wanted` alone.
+///
+/// Every stage above the contiguous tile runs over the whole matrix, as in [`run`]; the tile's own stages, which pair
+/// rows inside one tile only, run just in the tiles holding a wanted row. Those rows end as the transform's; the other
+/// rows are left part-way. The tile is cut to at most `2^(log_n - SELECTIVE_LOG_TILES)` rows.
+pub(super) fn run_forward_rows<F: ButterflyField>(
+    values: &mut [F],
+    width: usize,
+    log_n: usize,
+    twiddles: &Twiddles<F>,
+    wanted: &[usize],
+) {
+    let mut schedule = Schedule::new::<F>(width, log_n);
+    schedule.log_tile_rows = schedule
+        .log_tile_rows
+        .min(log_n.saturating_sub(SELECTIVE_LOG_TILES));
+    let cut = Cut::new(&schedule, log_n);
+    for g in (0..cut.groups).rev() {
+        group_pass::<F, false>(values, width, cut.bounds(g), cut.slab, twiddles);
+    }
+    if cut.tile > 0 {
+        values
+            .par_chunks_mut((1 << cut.tile) * width)
+            .enumerate()
+            .for_each(|(index, tile)| {
+                if wanted.iter().any(|&row| row >> cut.tile == index) {
+                    tile_stages::<F, false>(tile, width, cut.tile, 0, index, twiddles);
+                }
+            });
     }
 }
 

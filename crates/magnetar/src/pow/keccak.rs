@@ -3,13 +3,17 @@
 //!
 //! One generic round function over a [`Lane`] type: `u64` (one state, the portable fallback), `__m512i` (eight
 //! states, x86-64 with AVX-512F: `vpternlogq` for θ's three-way XOR and χ, `vprolvq` for the rotations) and
-//! `uint64x2_t` (two states, AArch64 NEON). Lane i of every word belongs to state i. The x86 kernel is selected at
-//! run time ([`is_x86_feature_detected`]) and runs inside a `#[target_feature(enable = "avx512f")]` function, so the
-//! portable build stays correct on any x86-64. Every kernel is tested against the scalar permutation, and the
-//! scalar one against SHA3-256.
+//! `uint64x2_t` (two states, AArch64 NEON), and on AArch64 with the SHA3 extension `Sha3x2` (two states: EOR3, RAX1,
+//! XAR, BCAX) and [`Mix`] (two lane types side by side, e.g. a `Sha3x2` beside a scalar state). Lane i of every word
+//! belongs to state i. The round is written out with literal lane indices ([`round`]), and the proof-of-work check
+//! needs only word 0, whose last round computes nothing else ([`permute_word0`]). The x86 and SHA3 kernels are
+//! selected at run time ([`is_x86_feature_detected`], `is_aarch64_feature_detected`) and run inside
+//! `#[target_feature]` functions, so the portable build stays correct on any host. Every kernel is tested against
+//! the scalar permutation, and the written-out round against the textbook one.
 //!
-//! **Safety of the API.** [`Lane`] and [`permute`] are crate-private: the `__m512i` lane executes AVX-512F
-//! instructions from safe methods, which is sound only inside a function entered after the feature check.
+//! **Safety of the API.** [`Lane`] and [`permute`] are crate-private: the `__m512i` and `Sha3x2` lanes execute
+//! AVX-512F and SHA3 instructions from safe methods, which is sound only inside a function entered after the feature
+//! check.
 //! Outside the crate, [`f1600`] is the scalar permutation and [`permute_x8`] the eight-way one, which checks
 //! the feature itself.
 
@@ -45,7 +49,9 @@ pub const RC: [u64; 24] = [
 pub const ROT: [u32; 25] =
     [0, 1, 62, 28, 27, 36, 44, 6, 55, 20, 3, 10, 43, 25, 39, 41, 45, 15, 21, 8, 18, 2, 61, 56, 14];
 
-/// π's destination of lane x + 5y: lane y + 5·((2x + 3y) mod 5).
+/// π's destination of lane x + 5y: lane y + 5·((2x + 3y) mod 5) (the textbook round of the tests and of the guest
+/// Keccak circuit, `keccak::circuit`; [`round`] has it written out).
+#[cfg(any(test, feature = "pcs-flock"))]
 pub(crate) const PI: [usize; 25] = {
     let mut t = [0usize; 25];
     let mut i = 0;
@@ -65,6 +71,55 @@ pub(crate) trait Lane: Copy {
     fn chi(self, a: Self, b: Self) -> Self;
     fn rotl(self, n: u32) -> Self;
     fn splat(c: u64) -> Self;
+    /// self ^ rotl(b, 1) (θ's column parity; one RAX1 with the SHA3 extension).
+    #[inline(always)]
+    fn rax1(self, b: Self) -> Self {
+        self.xor(b.rotl(1))
+    }
+    /// rotl(self ^ d, L), given R = (64 − L) mod 64 as well (θ's update, then ρ; one XAR with the SHA3 extension,
+    /// whose immediate is the right rotation).
+    #[inline(always)]
+    fn xor_rotl<const L: u32, const R: i32>(self, d: Self) -> Self {
+        self.xor(d).rotl(L)
+    }
+}
+
+/// Two lane types side by side: one permutation step runs on both (independent instruction streams the core
+/// interleaves, e.g. NEON states next to a scalar state on the integer pipes).
+/// Used by the AArch64 Hybrid kernel (and the tests) only.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(target_arch = "aarch64"), allow(dead_code))]
+pub(crate) struct Mix<A, B>(pub A, pub B);
+
+impl<A: Lane, B: Lane> Lane for Mix<A, B> {
+    #[inline(always)]
+    fn xor(self, o: Self) -> Self {
+        Mix(self.0.xor(o.0), self.1.xor(o.1))
+    }
+    #[inline(always)]
+    fn xor3(self, a: Self, b: Self) -> Self {
+        Mix(self.0.xor3(a.0, b.0), self.1.xor3(a.1, b.1))
+    }
+    #[inline(always)]
+    fn chi(self, a: Self, b: Self) -> Self {
+        Mix(self.0.chi(a.0, b.0), self.1.chi(a.1, b.1))
+    }
+    #[inline(always)]
+    fn rotl(self, n: u32) -> Self {
+        Mix(self.0.rotl(n), self.1.rotl(n))
+    }
+    #[inline(always)]
+    fn splat(c: u64) -> Self {
+        Mix(A::splat(c), B::splat(c))
+    }
+    #[inline(always)]
+    fn rax1(self, b: Self) -> Self {
+        Mix(self.0.rax1(b.0), self.1.rax1(b.1))
+    }
+    #[inline(always)]
+    fn xor_rotl<const L: u32, const R: i32>(self, d: Self) -> Self {
+        Mix(self.0.xor_rotl::<L, R>(d.0), self.1.xor_rotl::<L, R>(d.1))
+    }
 }
 
 impl Lane for u64 {
@@ -175,34 +230,127 @@ mod neon {
             unsafe { vdupq_n_u64(c) }
         }
     }
+
+    /// Two states per register with the SHA3 extension (FEAT_SHA3): EOR3 for θ's three-way XORs, RAX1 for its
+    /// column update, XAR for θ's update and ρ together, BCAX for χ. Crate-private like [`Lane`]: its methods execute
+    /// SHA3 instructions, sound only inside a function entered after detecting the feature
+    /// (`pow::Kernel::scan`, the tests).
+    #[derive(Clone, Copy)]
+    pub(crate) struct Sha3x2(pub(crate) uint64x2_t);
+
+    // SAFETY (every method): NEON is baseline on AArch64; the SHA3 instructions run only after the feature check
+    // (see the type's note).
+    impl Lane for Sha3x2 {
+        #[inline(always)]
+        fn xor(self, o: Self) -> Self {
+            unsafe { Sha3x2(veorq_u64(self.0, o.0)) }
+        }
+        #[inline(always)]
+        fn xor3(self, a: Self, b: Self) -> Self {
+            unsafe { Sha3x2(veor3q_u64(self.0, a.0, b.0)) }
+        }
+        #[inline(always)]
+        fn chi(self, a: Self, b: Self) -> Self {
+            // BCAX: self ^ (b & !a).
+            unsafe { Sha3x2(vbcaxq_u64(self.0, b.0, a.0)) }
+        }
+        #[inline(always)]
+        fn rotl(self, n: u32) -> Self {
+            Sha3x2(self.0.rotl(n))
+        }
+        #[inline(always)]
+        fn splat(c: u64) -> Self {
+            unsafe { Sha3x2(vdupq_n_u64(c)) }
+        }
+        #[inline(always)]
+        fn rax1(self, b: Self) -> Self {
+            unsafe { Sha3x2(vrax1q_u64(self.0, b.0)) }
+        }
+        #[inline(always)]
+        fn xor_rotl<const L: u32, const R: i32>(self, d: Self) -> Self {
+            // XAR: rotr(self ^ d, R) = rotl(self ^ d, L).
+            unsafe { Sha3x2(vxarq_u64::<R>(self.0, d.0)) }
+        }
+    }
 }
 
-/// Repeats `$body` with `$i` bound to 0, 1, 2, 3, 4. The round is written out this way so that every state index
-/// is a constant: the compiler then keeps the 25 words in registers (a rolled loop over the state can leave it in
-/// memory, several times slower).
-macro_rules! unroll5 {
-    ($i:ident => $body:block) => {{
-        {
-            let $i = 0usize;
-            $body
-        }
-        {
-            let $i = 1usize;
-            $body
-        }
-        {
-            let $i = 2usize;
-            $body
-        }
-        {
-            let $i = 3usize;
-            $body
-        }
-        {
-            let $i = 4usize;
-            $body
-        }
-    }};
+#[cfg(target_arch = "aarch64")]
+pub(crate) use neon::Sha3x2;
+
+/// θ and the inputs of χ of one round: the column parities, their updates d, and every lane's ρ∘π image
+/// b[π(i)] = rotl(a[i] ^ d[x], ρ[i]), plane by plane, each lane index and rotation a literal (so every word stays in a
+/// register and the SHA3 extension's XAR takes its immediate).
+macro_rules! theta_rho_pi {
+    ($a:ident, $L:ty => $c:ident, $d:ident) => {
+        let $c: [$L; 5] = [
+            $a[0].xor3($a[5], $a[10]).xor3($a[15], $a[20]),
+            $a[1].xor3($a[6], $a[11]).xor3($a[16], $a[21]),
+            $a[2].xor3($a[7], $a[12]).xor3($a[17], $a[22]),
+            $a[3].xor3($a[8], $a[13]).xor3($a[18], $a[23]),
+            $a[4].xor3($a[9], $a[14]).xor3($a[19], $a[24]),
+        ];
+        let $d: [$L; 5] = [$c[4].rax1($c[1]), $c[0].rax1($c[2]), $c[1].rax1($c[3]), $c[2].rax1($c[4]), $c[3].rax1($c[0])];
+    };
+}
+
+/// b = rotl(a[i] ^ d, l) with l a literal.
+macro_rules! xr {
+    ($a:ident[$i:literal], $d:expr, $l:literal) => {
+        $a[$i].xor_rotl::<$l, { (64 - $l) % 64 }>($d)
+    };
+}
+
+/// One plane of χ: out[k] = b[k] ^ (!b[k + 1] & b[k + 2]) (indices mod 5).
+macro_rules! chi5 {
+    ($b:ident) => {
+        [$b[0].chi($b[1], $b[2]), $b[1].chi($b[2], $b[3]), $b[2].chi($b[3], $b[4]), $b[3].chi($b[4], $b[0]), $b[4].chi($b[0], $b[1])]
+    };
+}
+
+/// One round of Keccak-f[1600] on every lane (word x + 5y), round constant `rc`.
+#[inline(always)]
+fn round<L: Lane>(a: &mut [L; 25], rc: u64) {
+    theta_rho_pi!(a, L => c, d);
+    let _ = c;
+    // ρ∘π: plane y of b takes lanes x + 5·((x + 3y) mod 5)… written out (b[π(i)] = rotl(a[i] ^ d[i mod 5], ρ[i])).
+    let p0 = [a[0].xor(d[0]), xr!(a[6], d[1], 44), xr!(a[12], d[2], 43), xr!(a[18], d[3], 21), xr!(a[24], d[4], 14)];
+    let p1 = [xr!(a[3], d[3], 28), xr!(a[9], d[4], 20), xr!(a[10], d[0], 3), xr!(a[16], d[1], 45), xr!(a[22], d[2], 61)];
+    let p2 = [xr!(a[1], d[1], 1), xr!(a[7], d[2], 6), xr!(a[13], d[3], 25), xr!(a[19], d[4], 8), xr!(a[20], d[0], 18)];
+    let p3 = [xr!(a[4], d[4], 27), xr!(a[5], d[0], 36), xr!(a[11], d[1], 10), xr!(a[17], d[2], 15), xr!(a[23], d[3], 56)];
+    let p4 = [xr!(a[2], d[2], 62), xr!(a[8], d[3], 55), xr!(a[14], d[4], 39), xr!(a[15], d[0], 41), xr!(a[21], d[1], 2)];
+    let [o0, o1, o2, o3, o4] = chi5!(p0);
+    let [o5, o6, o7, o8, o9] = chi5!(p1);
+    let [o10, o11, o12, o13, o14] = chi5!(p2);
+    let [o15, o16, o17, o18, o19] = chi5!(p3);
+    let [o20, o21, o22, o23, o24] = chi5!(p4);
+    // ι.
+    *a = [
+        o0.xor(L::splat(rc)),
+        o1,
+        o2,
+        o3,
+        o4,
+        o5,
+        o6,
+        o7,
+        o8,
+        o9,
+        o10,
+        o11,
+        o12,
+        o13,
+        o14,
+        o15,
+        o16,
+        o17,
+        o18,
+        o19,
+        o20,
+        o21,
+        o22,
+        o23,
+        o24,
+    ];
 }
 
 /// Keccak-f[1600] on every lane (word x + 5y).
@@ -210,28 +358,23 @@ macro_rules! unroll5 {
 pub(crate) fn permute<L: Lane>(state: &mut [L; 25]) {
     let mut a = *state;
     for rc in RC {
-        // θ.
-        let mut c = [a[0]; 5];
-        unroll5!(x => { c[x] = a[x].xor3(a[x + 5], a[x + 10]).xor3(a[x + 15], a[x + 20]); });
-        // θ's column update, ρ and π.
-        let mut b = [a[0]; 25];
-        unroll5!(x => {
-            let d = c[(x + 4) % 5].xor(c[(x + 1) % 5].rotl(1));
-            unroll5!(y => {
-                let i = x + 5 * y;
-                b[PI[i]] = a[i].xor(d).rotl(ROT[i]);
-            });
-        });
-        // χ.
-        unroll5!(y => {
-            unroll5!(x => {
-                a[x + 5 * y] = b[x + 5 * y].chi(b[(x + 1) % 5 + 5 * y], b[(x + 2) % 5 + 5 * y]);
-            });
-        });
-        // ι.
-        a[0] = a[0].xor(L::splat(rc));
+        round(&mut a, rc);
     }
     *state = a;
+}
+
+/// Word 0 of Keccak-f[1600](state) on every lane: the proof-of-work check word. The last round computes only what
+/// word 0 needs (its θ parities, three ρ∘π lanes and one χ).
+#[inline(always)]
+pub(crate) fn permute_word0<L: Lane>(state: &[L; 25]) -> L {
+    let mut a = *state;
+    for &rc in &RC[..23] {
+        round(&mut a, rc);
+    }
+    theta_rho_pi!(a, L => c, d);
+    let _ = c;
+    let (b0, b1, b2) = (a[0].xor(d[0]), xr!(a[6], d[1], 44), xr!(a[12], d[2], 43));
+    b0.chi(b1, b2).xor(L::splat(RC[23]))
 }
 
 /// The scalar permutation.
@@ -257,7 +400,7 @@ pub fn words(state: &[u8; 200]) -> [u64; 25] {
     std::array::from_fn(|i| u64::from_le_bytes(state[8 * i..8 * i + 8].try_into().unwrap()))
 }
 
-#[cfg(all(test, target_arch = "aarch64"))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::protocol::TestRng;
@@ -266,6 +409,78 @@ mod tests {
         (0..n).map(|_| std::array::from_fn(|_| rng.next_u64())).collect()
     }
 
+    /// The textbook round (θ, ρ, π, χ, ι from the tables [`ROT`] and [`PI`]), the reference of the written-out one.
+    fn textbook(a: &mut [u64; 25]) {
+        for rc in RC {
+            let c: [u64; 5] = std::array::from_fn(|x| (0..5).fold(0, |acc, y| acc ^ a[x + 5 * y]));
+            let mut b = [0u64; 25];
+            for i in 0..25 {
+                let x = i % 5;
+                let d = c[(x + 4) % 5] ^ c[(x + 1) % 5].rotate_left(1);
+                b[PI[i]] = (a[i] ^ d).rotate_left(ROT[i]);
+            }
+            for i in 0..25 {
+                let (x, y) = (i % 5, i / 5);
+                a[i] = b[i] ^ (!b[(x + 1) % 5 + 5 * y] & b[(x + 2) % 5 + 5 * y]);
+            }
+            a[0] ^= rc;
+        }
+    }
+
+    #[test]
+    fn the_written_out_round_is_the_textbook_round() {
+        let mut rng = TestRng(0x6ece);
+        // Keccak-f[1600] of the zero state (Keccak team reference, first and last words).
+        let mut z = [0u64; 25];
+        f1600(&mut z);
+        assert_eq!((z[0], z[24]), (0xF1258F7940E1DDE7, 0xEAF1FF7B5CECA249));
+        for s in random_states(&mut rng, 20) {
+            let (mut want, mut got) = (s, s);
+            textbook(&mut want);
+            f1600(&mut got);
+            assert_eq!(got, want);
+            assert_eq!(permute_word0(&s), want[0]);
+            // Two lane types side by side.
+            let mut mix: [Mix<u64, u64>; 25] = std::array::from_fn(|i| Mix(s[i], s[(i + 7) % 25]));
+            permute(&mut mix);
+            let mut other: [u64; 25] = std::array::from_fn(|i| s[(i + 7) % 25]);
+            f1600(&mut other);
+            assert!((0..25).all(|i| mix[i].0 == want[i] && mix[i].1 == other[i]));
+        }
+    }
+
+    #[cfg(target_arch = "aarch64")]
+    #[test]
+    fn sha3_lanes_match_the_scalar_permutation() {
+        use std::arch::aarch64::*;
+        if !std::arch::is_aarch64_feature_detected!("sha3") {
+            eprintln!("no FEAT_SHA3: the SHA3 kernel is not exercised on this host");
+            return;
+        }
+        let mut rng = TestRng(0x6ecf);
+        for _ in 0..20 {
+            let states = random_states(&mut rng, 2);
+            // SAFETY: NEON is baseline on AArch64, and FEAT_SHA3 was detected above.
+            let mut v: [Sha3x2; 25] = std::array::from_fn(|w| Sha3x2(unsafe { vld1q_u64([states[0][w], states[1][w]].as_ptr()) }));
+            let w0 = permute_word0(&v);
+            permute(&mut v);
+            for (l, s) in states.iter().enumerate() {
+                let mut want = *s;
+                f1600(&mut want);
+                let lane = |x: uint64x2_t| {
+                    let mut o = [0u64; 2];
+                    // SAFETY: NEON is baseline on AArch64; the store writes a two-element array.
+                    unsafe { vst1q_u64(o.as_mut_ptr(), x) };
+                    o[l]
+                };
+                let got: [u64; 25] = std::array::from_fn(|w| lane(v[w].0));
+                assert_eq!(got, want);
+                assert_eq!(lane(w0.0), want[0]);
+            }
+        }
+    }
+
+    #[cfg(target_arch = "aarch64")]
     #[test]
     fn two_lanes_match_the_scalar_permutation() {
         use std::arch::aarch64::*;

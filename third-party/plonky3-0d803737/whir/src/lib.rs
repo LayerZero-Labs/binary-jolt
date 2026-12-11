@@ -1,4 +1,5 @@
 #![doc = include_str!("../README.md")]
+// Modified by LayerZero Labs in 2026 (from Plonky3); see third-party/plonky3-0d803737/MODIFICATIONS.md.
 #![no_std]
 
 extern crate alloc;
@@ -20,7 +21,7 @@ pub use parameters::{
 };
 pub use pcs::WhirProverData;
 pub use pcs::proof::{PcsProof, QueryOpenings, SharedProofOpening, WhirProof, WhirRoundProof};
-pub use pcs::prover::WhirProver;
+pub use pcs::prover::{InitialRows, WhirProver};
 pub use pcs::verifier::errors::VerifierError;
 pub use pcs::verifier::{InitialWeightCheck, WhirVerifier};
 pub use pcs::zk::{

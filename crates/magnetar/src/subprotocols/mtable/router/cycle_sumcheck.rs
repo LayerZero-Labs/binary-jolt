@@ -222,6 +222,63 @@ fn stream_fence() {
 /// Tables at least this long (entries) are written with [`stream`] stores.
 const STREAM_MIN: usize = 1 << 20;
 
+#[cfg(all(target_arch = "x86_64", target_feature = "avx512f", target_feature = "avx512bw", target_feature = "vpclmulqdq"))]
+use super::fold_x86::fold_pair_chunk;
+
+/// The fold kernel of the dense product rounds on every other target (NEON with PMULL on AArch64,
+/// through `crate::field::simd`; the AVX-512 one is `fold_x86::fold_pair_chunk`): with a' the fold
+/// of a at r (a'(j) = a(2j) + r (a(2j) + a(2j+1))) and b' alike, write a'(0..cnt) to oa and
+/// b'(0..cnt) to ob, and return (Σ_j a'(2j) b'(2j), Σ_j (a'(2j) + a'(2j+1))(b'(2j) + b'(2j+1)))
+/// over the cnt / 2 new pairs (cnt even). The fold multiplier's lane swap is computed once and each
+/// sum adds unreduced products (one reduction per sum); the values are those of `K` arithmetic.
+/// With `nt` the outputs are [`stream`] stores (the caller fences).
+///
+/// # Safety
+/// oa, ob are valid for cnt writes (16-byte aligned) and do not overlap a or b; a, b hold 2 cnt
+/// elements.
+#[cfg(not(all(target_arch = "x86_64", target_feature = "avx512f", target_feature = "avx512bw", target_feature = "vpclmulqdq")))]
+#[inline]
+unsafe fn fold_pair_chunk(a: &[K], b: &[K], oa: *mut K, ob: *mut K, cnt: usize, r: K, nt: bool) -> (K, K) {
+    use crate::field::simd::{Mul, Wide, V};
+    assert!(cnt.is_multiple_of(2) && a.len() >= 2 * cnt && b.len() >= 2 * cnt);
+    let m = Mul::new(r);
+    let (pa, pb) = (a.as_ptr() as *const u128, b.as_ptr() as *const u128);
+    let put = |p: *mut K, x: V| {
+        if nt {
+            stream(p, x.get());
+        } else {
+            x.store(p as *mut u128);
+        }
+    };
+    // Two accumulator pairs (even and odd steps) keep two independent product chains in flight.
+    let (mut q0, mut q2, mut r0, mut r2) = (Wide::zero(), Wide::zero(), Wide::zero(), Wide::zero());
+    let step = |j: usize, q0: &mut Wide, q2: &mut Wide| {
+        let i = 2 * j;
+        let a0 = m.fold(V::load(pa.add(i)), V::load(pa.add(i + 1)));
+        let a1 = m.fold(V::load(pa.add(i + 2)), V::load(pa.add(i + 3)));
+        let b0 = m.fold(V::load(pb.add(i)), V::load(pb.add(i + 1)));
+        let b1 = m.fold(V::load(pb.add(i + 2)), V::load(pb.add(i + 3)));
+        put(oa.add(j), a0);
+        put(oa.add(j + 1), a1);
+        put(ob.add(j), b0);
+        put(ob.add(j + 1), b1);
+        q0.madd2(a0, b0);
+        q2.madd2(a0.add(a1), b0.add(b1));
+    };
+    let mut j = 0;
+    while j + 4 <= cnt {
+        step(j, &mut q0, &mut q2);
+        step(j + 2, &mut r0, &mut r2);
+        j += 4;
+    }
+    if j < cnt {
+        step(j, &mut q0, &mut q2);
+    }
+    q0.merge(r0);
+    q2.merge(r2);
+    (q0.get(), q2.get())
+}
+
 /// The U_r values of a 64-cycle chunk (see [`u_tables`]).
 struct UGen<'a> {
     planes: &'a Planes,
@@ -357,10 +414,9 @@ fn add_pair(p: (K, K), q: (K, K)) -> (K, K) {
 /// of the new pairs (seg / 4 of them).
 #[inline]
 fn fold_block(blk: *mut K, h: &[K], us: &[K], seg: usize, r: K) -> (K, K) {
-    #[cfg(all(target_arch = "x86_64", target_feature = "avx512f", target_feature = "avx512bw", target_feature = "vpclmulqdq"))]
-    if seg >= 16 {
-        // SAFETY: blk holds seg (>= 16) writable, 16-byte aligned entries; h and us are copies.
-        return unsafe { super::fold_x86::fold_pair_chunk(h, us, blk, blk.add(seg / 2), seg / 2, r, false) };
+    if seg >= 4 {
+        // SAFETY: blk holds seg (>= 4) writable, 16-byte aligned entries; h and us are copies.
+        return unsafe { fold_pair_chunk(h, us, blk, blk.add(seg / 2), seg / 2, r, false) };
     }
     let (mut x0, mut x2) = (zero(), zero());
     let half = seg / 2;
@@ -751,8 +807,6 @@ fn pair_msg(a: &[K], b: &[K], len: usize) -> (K, K) {
 
 /// Fold positions 0 .. 2 len' of a, b by r into positions 0 .. len' of da, db (len' = da.len()),
 /// returning the next round's message (zero when len' = 1).
-// The portable chunk loop accumulates into the fold state; the x86-64 path returns before it.
-#[cfg_attr(all(target_arch = "x86_64", target_feature = "avx512f", target_feature = "avx512bw", target_feature = "vpclmulqdq"), allow(unused_mut))]
 fn fold_pair_msg(a: &[K], b: &[K], da: &mut [MaybeUninit<K>], db: &mut [MaybeUninit<K>], r: K) -> (K, K) {
     let half = da.len();
     if half == 1 {
@@ -767,47 +821,15 @@ fn fold_pair_msg(a: &[K], b: &[K], da: &mut [MaybeUninit<K>], db: &mut [MaybeUni
         .enumerate()
         .fold(
             || (zero(), zero()),
-            |(mut x0, mut x2), (c, (oa, ob))| {
+            |(x0, x2), (c, (oa, ob))| {
                 let (sa, sb) = (&a[2 * c * CH..], &b[2 * c * CH..]);
-                #[cfg(all(target_arch = "x86_64", target_feature = "avx512f", target_feature = "avx512bw", target_feature = "vpclmulqdq"))]
-                {
-                    // SAFETY: oa, ob are this chunk of the destinations (16-byte aligned K), sa, sb
-                    // hold 2 oa.len() elements; the task fences below.
-                    let (y0, y2) = unsafe { super::fold_x86::fold_pair_chunk(sa, sb, oa.as_mut_ptr() as *mut K, ob.as_mut_ptr() as *mut K, oa.len(), r, nt) };
-                    if nt {
-                        stream_fence();
-                    }
-                    return (x0 + y0, x2 + y2);
-                }
-                #[allow(unreachable_code)]
-                for j in 0..oa.len() / 2 {
-                    let i = 4 * j;
-                    let a0 = sa[i] + r * (sa[i] + sa[i + 1]);
-                    let a1 = sa[i + 2] + r * (sa[i + 2] + sa[i + 3]);
-                    let b0 = sb[i] + r * (sb[i] + sb[i + 1]);
-                    let b1 = sb[i + 2] + r * (sb[i + 2] + sb[i + 3]);
-                    if nt {
-                        // SAFETY: the four entries lie in this chunk of the destinations (16-byte
-                        // aligned K); the task fences below.
-                        unsafe {
-                            stream(oa.as_mut_ptr().add(2 * j) as *mut K, a0);
-                            stream(oa.as_mut_ptr().add(2 * j + 1) as *mut K, a1);
-                            stream(ob.as_mut_ptr().add(2 * j) as *mut K, b0);
-                            stream(ob.as_mut_ptr().add(2 * j + 1) as *mut K, b1);
-                        }
-                    } else {
-                        oa[2 * j].write(a0);
-                        oa[2 * j + 1].write(a1);
-                        ob[2 * j].write(b0);
-                        ob[2 * j + 1].write(b1);
-                    }
-                    x0 += a0 * b0;
-                    x2 += (a0 + a1) * (b0 + b1);
-                }
+                // SAFETY: oa, ob are this chunk of the destinations (16-byte aligned K), sa, sb
+                // hold 2 oa.len() elements; the task fences below.
+                let (y0, y2) = unsafe { fold_pair_chunk(sa, sb, oa.as_mut_ptr() as *mut K, ob.as_mut_ptr() as *mut K, oa.len(), r, nt) };
                 if nt {
                     stream_fence();
                 }
-                (x0, x2)
+                (x0 + y0, x2 + y2)
             },
         )
         .reduce(|| (zero(), zero()), |p, q| (p.0 + q.0, p.1 + q.1))
@@ -992,4 +1014,32 @@ pub(super) fn router_t_phase<P: ProverTr>(tr: &mut P, c: &Circuit, planes: &Plan
         let (r_t, e_t, _) = product_rounds(tr, pairs, claim0, n, G_T);
         (r_t, e_t)
     })
+}
+
+#[cfg(all(test, not(all(target_arch = "x86_64", target_feature = "avx512f", target_feature = "avx512bw", target_feature = "vpclmulqdq"))))]
+mod fold_tests {
+    use super::fold_pair_chunk;
+    use crate::protocol::{zero, TestRng, K};
+
+    /// The portable fold_pair_chunk against the scalar fold and message, every even count up to 40, both store
+    /// kinds (the AVX-512 kernel has its own test in `fold_x86`).
+    #[test]
+    fn fold_pair_chunk_matches_scalar() {
+        let mut rng = TestRng(0xf01d);
+        for cnt in (2..=40usize).step_by(2) {
+            for nt in [false, true] {
+                let (a, b) = (rng.ks(2 * cnt), rng.ks(2 * cnt));
+                let r = rng.k();
+                let (mut oa, mut ob) = (vec![zero(); cnt], vec![zero(); cnt]);
+                // SAFETY: oa and ob hold cnt elements; Vec<K> is 16-byte aligned; a, b hold 2 cnt.
+                let got = unsafe { fold_pair_chunk(&a, &b, oa.as_mut_ptr(), ob.as_mut_ptr(), cnt, r, nt) };
+                super::stream_fence();
+                let f = |t: &[K], i: usize| t[2 * i] + r * (t[2 * i] + t[2 * i + 1]);
+                let (wa, wb): (Vec<K>, Vec<K>) = (0..cnt).map(|i| (f(&a, i), f(&b, i))).unzip();
+                assert_eq!((&oa, &ob), (&wa, &wb), "cnt={cnt}");
+                let want = (0..cnt / 2).fold((zero(), zero()), |(x0, x2), j| (x0 + wa[2 * j] * wb[2 * j], x2 + (wa[2 * j] + wa[2 * j + 1]) * (wb[2 * j] + wb[2 * j + 1])));
+                assert_eq!(got, want, "cnt={cnt} nt={nt}");
+            }
+        }
+    }
 }

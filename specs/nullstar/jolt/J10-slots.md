@@ -70,6 +70,17 @@ rounds are n_G (7 low + n_G − 7 high, README 7.2).
   (227 + w_hi)·2^n + (96·2^ℓ + 320·2^ℓ_g)·[ℓ > 0] + 32·2^ℓ′·[ℓ′ > 0] + 2^(d+3)·[U] ≤ 2^(n+8).
 For a 16 + 8 PC split, 21·2^n bits remain before G crosses the n + 8 boundary. A full-prefix single M table at ℓ = n − 5 uses 13·2^n bits, leaving 8·2^n bits for the other components. With a short prefix, use the exact expression above. For example, at n = 17, w_hi = 0, ℓ = 14, ℓ_g = 6, no pair table and d = 18, G uses 33,443,840 bits and fits 2^25. The previous layout used 34,099,200 bits and required 2^26.
 
+**An M table as large as the trace (ℓ = n, the M extension's M4).** ℓ = n holds more than T/2 M cycles at the same n. Its G
+uses (323 + w_hi)·2^n + 320·2^ℓ_g + 32·2^ℓ′·[ℓ′ > 0] + 2^(d+3)·[U] bits:
+- n_G = n + 9 (N = 2^(n+2)) while 320·2^ℓ_g + 32·2^ℓ′·[ℓ′ > 0] + 2^(d+3)·[U] ≤ (189 − w_hi)·2^n, for example with no
+  general row beyond the least prefix (ℓ_g = 6), no pair table and no U: 323·2^n + 20,480 bits;
+- at most n_G = n + 10 (N = 2^(n+3)) without U, reached with every row general (ℓ_g = n: (643 + w_hi)·2^n bits).
+
+Padding the trace to n + 1 instead keeps every M, pair and U component and doubles the CPU part, so its G is larger and
+its N at least as large: ℓ = n never takes more carriers. With a short prefix it takes one power of two fewer
+(ℓ_g = 6, no pair table, no U, w_hi = 0: 550·2^n + 20,480 bits at n + 1, N = 2^(n+3)); with ℓ_g = n both take
+2^(n+3). A layout with ℓ = n whose N has no certified row is refused as below, and the padded n + 1 would be too.
+
 The parameter set and the statement bind every size before the trace commitment (J13.1). The verifier computes the smallest power-of-two domain containing the components and checks the backend's certified row.
 
 **At the limit.** A proof whose layout needs a row the backend has not certified (N above c_max, J10.5) is refused

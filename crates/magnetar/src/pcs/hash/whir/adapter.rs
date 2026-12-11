@@ -51,7 +51,7 @@ pub(super) fn words_value(words: &[F], z: &[EF]) -> EF {
 }
 
 /// P's carriers as 64-bit words, low half first, read from any [`Carriers`] form in chunks.
-pub(super) fn words64(carriers: Carriers<'_>, count: usize) -> PcsResult<Vec<u64>> {
+pub(super) fn words64(carriers: &Carriers<'_>, count: usize) -> PcsResult<Vec<u64>> {
     if carriers.len() != count {
         return Err(PcsError::Witness("the slot's carrier count differs from the key's geometry".into()));
     }
@@ -78,6 +78,39 @@ pub(super) fn words64(carriers: Carriers<'_>, count: usize) -> PcsResult<Vec<u64
     Ok(out)
 }
 
+/// Columns `columns` of the committed message (P's words, [`words64`], in rows of `width`) into `out`, row by row:
+/// `columns.len()` elements a row. The columns start and end on a carrier (two words).
+pub(super) fn fill_word_columns(carriers: &Carriers<'_>, width: usize, columns: std::ops::Range<usize>, out: &mut [F]) -> PcsResult<()> {
+    const ROWS: usize = 1 << 12;
+    let group = columns.len();
+    let per_row = width / 2;
+    let aligned = width.is_multiple_of(2) && columns.start.is_multiple_of(2) && group.is_multiple_of(2) && group > 0 && columns.end <= width;
+    if !aligned || !out.len().is_multiple_of(group) || (out.len() / group) * per_row != carriers.len() {
+        return Err(PcsError::Witness("the slot's carrier count differs from the key's geometry".into()));
+    }
+    let pick = |out: &mut [F], rows: &[u128]| {
+        for (o, row) in out.chunks_exact_mut(group).zip(rows.chunks_exact(per_row)) {
+            for (pair, &c) in o.chunks_exact_mut(2).zip(&row[columns.start / 2..columns.end / 2]) {
+                pair[0] = F::new(c as u64);
+                pair[1] = F::new((c >> 64) as u64);
+            }
+        }
+    };
+    match carriers {
+        Carriers::Owned(words) => out.par_chunks_mut(ROWS * group).zip(words.par_chunks(ROWS * per_row)).for_each(|(o, w)| pick(o, w)),
+        Carriers::Borrowed(words) => out.par_chunks_mut(ROWS * group).zip(words.par_chunks(ROWS * per_row)).for_each(|(o, w)| pick(o, w)),
+        Carriers::Ranged(source) => {
+            out.par_chunks_mut(ROWS * group).enumerate().try_for_each(|(i, o)| {
+                let mut buf = vec![0u128; o.len() / group * per_row];
+                source.read(i * ROWS * per_row, &mut buf)?;
+                pick(o, &buf);
+                Ok::<_, PcsError>(())
+            })?;
+        }
+    }
+    Ok(())
+}
+
 /// Plonky3's PCS object for a geometry and a challenger type.
 pub(super) fn whir_pcs<C>(g: &Geometry) -> PcsResult<BooleanWhirPcs<F, EF, Domain, Mmcs, C>>
 where
@@ -92,6 +125,14 @@ where
 /// The Merkle commitment scheme: Keccak-256 of each row's bytes, Keccak-256 of two children, the bare root.
 pub(super) fn mmcs() -> Mmcs {
     Mmcs::new(params::Hash::new(p3_keccak::Keccak256Hash), params::Compress::new(p3_keccak::Keccak256Hash), 0)
+}
+
+/// [`whir_pcs`] whose commitment streams the codeword coset by coset into the tree ([`stream::StreamedCommit`]): for a
+/// slot whose codeword is released (W3), so it is never resident whole. The commitment's bytes are [`whir_pcs`]'s.
+pub(super) fn streamed_pcs(g: &Geometry) -> PcsResult<BooleanWhirPcs<F, EF, stream::StreamedCommit, Mmcs, transport::NullChallenger>> {
+    let config = params::derive::<transport::NullChallenger>(g.log, g.profile)?;
+    BooleanWhirPcs::new(BooleanWhirProver::new(config, stream::StreamedCommit::default(), mmcs()), g.log + 7)
+        .map_err(|e| PcsError::Setup(format!("WHIR adapter: {e:?}")))
 }
 
 pub(super) fn pcs_of<C>(config: p3_whir::WhirConfig<EF, F, C>, log: usize) -> PcsResult<BooleanWhirPcs<F, EF, Domain, Mmcs, C>>

@@ -526,6 +526,28 @@ where
     where
         Challenger: CanObserve<MT::Commitment>,
     {
+        self.open_weighted_deferred_rows(prover_data, openings, suffix_tensors, challenger, None)
+    }
+
+    /// NULLSTAR FORK (prover-only; `local-prover.diff`): [`Self::open_weighted_deferred`] on prover data whose
+    /// committed leaves were released, `initial_rows` putting back the rows the first query phase opens
+    /// ([`p3_whir::InitialRows`]). The proof is [`Self::open_weighted_deferred`]'s on the committed leaves.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::open_weighted_deferred`].
+    #[allow(clippy::type_complexity)]
+    pub fn open_weighted_deferred_rows(
+        &self,
+        prover_data: BooleanWhirData<F, EF, MT>,
+        openings: &[WeightedOpening<EF>],
+        suffix_tensors: &[Option<&SuffixTensors<EF, F>>],
+        challenger: &mut Challenger,
+        initial_rows: Option<p3_whir::InitialRows<'_, MT::ProverData<p3_matrix::dense::DenseMatrix<F>>>>,
+    ) -> Result<(Vec<EF>, BooleanWhirDeferredProof<F, EF, MT>), BooleanWhirError>
+    where
+        Challenger: CanObserve<MT::Commitment>,
+    {
         let claims = self.weighted_claims(openings.iter())?;
         let depth = self.inner.round_folding_factor(0);
         let (reduction, weight) = tracing::info_span!("bit ring switch")
@@ -546,7 +568,7 @@ where
             .collect();
         let opening = self
             .inner
-            .open_with_initial_weight(prover_data, weight, challenger)
+            .open_with_initial_weight_rows(prover_data, weight, challenger, initial_rows)
             .map_err(BooleanWhirError::Commit)?;
         Ok((values, BooleanWhirDeferredProof { reduction, opening }))
     }

@@ -340,8 +340,8 @@ enters the transcript only as its 32-byte digest (README 8 item 4), and RAM Twis
 the list, whose M̃0 the verifier evaluates exactly.
 
 **Totals.** For 17 ≤ n ≤ 32 and the full operation set, 9 ≤ ℓ ≤ min(n − 1, 22):
-ΣL = **103n + 81ℓ + 562 + 2·[ℓ ≥ n − 4]** (t = 17; minus 4 without a division); for every 1 ≤ ℓ ≤ n − 1, 103n + 29ℓ + 571 + Λ(t, s) + 2·[ℓ ≥ n − 4]
-with BitZ's term Λ(t, s) = s + 3·(t(t − 1)/2 + t·s) + 3t at the t rule's shape (C8); for an image without M operations
+ΣL = **103n + 81ℓ + 562 + 2·[ℓ ≥ n − 4]** (t = 17; minus 4 without a division); for every 1 ≤ ℓ ≤ n, 103n + 29ℓ + 571 + Λ(t, s) + 2·[ℓ ≥ n − 4] + 2·[ℓ = n]
+(ℓ = n: n_G = n + 10, one more Mosaic round) with BitZ's term Λ(t, s) = s + 3·(t(t − 1)/2 + t·s) + 3t at the t rule's shape (C8); for an image without M operations
 **103n + 428**; **22** multi-site runs (16 for P = 0). For the 39 design C configurations whose pair table saves 4 bits
 per cycle and lowers n_G by 1, the Mosaic rounds are one fewer.
 At (n, ℓ) = (22, 20) ΣL = 4450, with 1484 grinding sites; the single-proof frontend error is 2^-103.75 (BitZ's κ₀
@@ -362,7 +362,10 @@ error is 2^-98.81; divrem's table (ℓ = 28, t = 23) sends 10,038 words, error 2
 **Per-query target.** `ledger_rv64imac.py` checks every site and every squeeze run (exactly, per challenge set, grinding
 counted) for P = 0 and every nonempty operation-set class, 9 ≤ n ≤ 32, 1 ≤ ℓ ≤ n − 1; for design C with the full set
 and {MUL, MULHU}, L_MIN ≤ ℓ ≤ n − 1, L_MIN ≤ ℓ′ ≤ n; and for every admitted r₁ (12..20, each with the t rule, so t up
-to 23) on the same ranges: 215,171,004 squeeze runs, none above 2^-128. `crates/magnetar/tests/fs_census_rv64imac.rs` transcribed the ledger (register address 6, Shout
+to 23) on the same ranges: 215,171,004 squeeze runs, none above 2^-128. ℓ = n ([the M extension](rv64m.md) M4) is
+checked apart (`check_l_eq_n`): every class, and design C with every L_MIN ≤ ℓ′ ≤ n, for 9 ≤ n ≤ 32 and every admitted
+r₁ with the t rule, 6,912 configurations and 14,055,967 squeeze runs, none above 2^-128, with the closed forms and the
+site-for-site comparison with BitZ. `crates/magnetar/tests/fs_census_rv64imac.rs` transcribed the ledger (register address 6, Shout
 address 16, DL-C 23, Mosaic 72 and 87 + n) and checked the implemented verifier against it site by site; it was
 removed with the raw RV64IMAC proof path.
 

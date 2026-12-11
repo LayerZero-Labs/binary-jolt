@@ -355,4 +355,41 @@ mod tests {
             assert_eq!(full.row_vars(c), 17, "{c:?}");
         }
     }
+
+    /// J10.2 at ℓ = n (rv64m.md M4: more than T/2 M cycles at the same n), n = 17..=29. Without a general row
+    /// (ℓ_g = L_G_MIN) G uses 323·2^n + 20480 bits: n_G = n + 9, N = 2^(n+2), one power of two below padding to n + 1
+    /// (550·2^n + 20480 bits: N = 2^(n+3)). With every row general (ℓ_g = n) it uses 643·2^n bits: N = 2^(n+3), as
+    /// padding does (870·2^n). Over every w_hi, prefix, pair table and U, padding to n + 1 (the same M, pair and U
+    /// components beside twice the CPU part) never takes fewer carriers, and the most ℓ = n takes is 2^(n+3).
+    #[test]
+    fn an_m_table_as_large_as_the_trace() {
+        use crate::subprotocols::mtable::{L_G_MIN, L_MIN, NO_TABLE};
+        for n in 17..=29usize {
+            let short = GLayout::new(n, n, NO_TABLE, L_G_MIN, None, None);
+            assert_eq!((short.used_bits, short.n_g, short.log_carriers()), (323 * (1 << n) + 20480, n + 9, n + 2), "n={n}");
+            assert_eq!(GLayout::new(n + 1, n, NO_TABLE, L_G_MIN, None, None).log_carriers(), n + 3, "n={n} padded");
+            let full = GLayout::new(n, n, NO_TABLE, n, None, None);
+            assert_eq!((full.used_bits, full.n_g, full.log_carriers()), (643 * (1 << n), n + 10, n + 3), "n={n}");
+            assert_eq!(GLayout::new(n + 1, n, NO_TABLE, n, None, None).log_carriers(), n + 3, "n={n} padded");
+            let paired = GLayout::new(n, n, n - 1, L_G_MIN, None, None);
+            assert_eq!((paired.used_bits, paired.log_carriers()), (339 * (1 << n) + 20480, n + 2), "n={n} with pairs");
+            for w_hi in [None, Some(0), Some(2), Some(4)] {
+                for lp in [NO_TABLE, L_MIN, n - 1, n] {
+                    for l_g in [L_G_MIN, n / 2, n] {
+                        for d_u in [None, Some(3), Some(n as u8)] {
+                            let at = GLayout::new(n, n, lp, l_g, w_hi, d_u);
+                            let padded = GLayout::new(n + 1, n, lp, l_g, w_hi, d_u);
+                            assert!(at.log_carriers() <= padded.log_carriers(), "n={n} lp={lp} l_g={l_g} {w_hi:?} {d_u:?}");
+                            assert!(at.log_carriers() <= n + 3, "n={n} lp={lp} l_g={l_g} {w_hi:?} {d_u:?}");
+                            let sizes: usize = at.placed.iter().map(|&(_, _, s)| 1usize << s).sum();
+                            assert_eq!(sizes, at.used_bits, "gap-free");
+                            for &(_, base, s) in &at.placed {
+                                assert!(base % (1usize << s) == 0 && base + (1usize << s) <= at.used_bits);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

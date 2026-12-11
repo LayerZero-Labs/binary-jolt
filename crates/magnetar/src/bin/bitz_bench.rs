@@ -7,9 +7,11 @@
 //! layers; parts: tables, forward levels, stored layers, layers 5–4, layers 3..0), reduce (post-GKR sumcheck),
 //! prove total, verify, proof bytes, the proof's SHA-256 and peak RSS; then a `bitz_bench_summary` line with medians.
 //! The gate quantity "GKR plus folds" is fold + images + gkr.
-//! `bitz_bench keccak <millions>` times Keccak-f[1600] (scalar and AVX-512 eight-way), for the multi-way PoW request.
+//! `bitz_bench keccak <millions>` times Keccak-f[1600] (scalar and AVX-512 eight-way), for the multi-way PoW request,
+//! and the proof-of-work scan of every kernel of the host (`pow::Kernel::available`) in thread CPU ns per candidate.
 //! `bitz_bench grind <bits> <samples>` times the parallel proof-of-work search on distinct transcripts and prints
 //! the per-hash cost and the expected time at that difficulty (one proof's search time is a single geometric draw).
+//! BITZ_BENCH_LIVE=<fraction> zeroes the columns from that fraction of 2^s on (padding columns, as in the M stage).
 //! BITZ_VERIFY_THREADS (a comma list, e.g. `1,16`) verifies each proof once more per listed thread count, in a pool
 //! of its own (`verify_ms_<n>`).
 use magnetar::subprotocols::bitz::{self, arith::Mont, fold, BitMatrix, LinearClaim, Params, Q};
@@ -83,6 +85,40 @@ fn keccak_mode(millions: usize) {
         .reduce(|| 0, |a, b| a ^ b);
     let scalar = t0.elapsed().as_secs_f64() / (per * threads) as f64;
     println!("bitz_keccak scalar threads={threads} ns_per_perm={:.2} (checksum {x:x})", scalar * 1e9);
+    // The proof-of-work scan of every kernel of this host (no hit at 57 bits within the range): candidates per second
+    // on one thread and on all of them (wall clock), and the CPU nanoseconds per candidate on a thread (thread CPU
+    // time: unaffected by other processes' load).
+    let tr = pow::transcript(b"bitz-bench keccak", 1);
+    let thread_cpu_ns = || {
+        // SAFETY: clock_gettime fills the zeroed struct.
+        let mut ts: libc::timespec = unsafe { std::mem::zeroed() };
+        unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut ts) };
+        ts.tv_sec as f64 * 1e9 + ts.tv_nsec as f64
+    };
+    for kernel in pow::Kernel::available() {
+        for th in [1usize, threads] {
+            let pool = rayon::ThreadPoolBuilder::new().num_threads(th).build().unwrap();
+            let per_thread = (n / threads) as u64;
+            let t0 = Instant::now();
+            let (hits, cpu): (usize, f64) = pool.install(|| {
+                (0..th)
+                    .into_par_iter()
+                    .map(|i| {
+                        let c0 = thread_cpu_ns();
+                        let hit = pow::scan_range(&tr, kernel, 57, i as u64 * per_thread, (i as u64 + 1) * per_thread - 1).is_some() as usize;
+                        (hit, thread_cpu_ns() - c0)
+                    })
+                    .reduce(|| (0, 0.0), |a, b| (a.0 + b.0, a.1 + b.1))
+            });
+            let secs = t0.elapsed().as_secs_f64();
+            let rate = (per_thread * th as u64) as f64 / secs;
+            println!(
+                "bitz_keccak scan kernel={kernel:?} threads={th} mperm_per_s={:.1} cpu_ns_per_perm={:.2} hits={hits}",
+                rate / 1e6,
+                cpu / (per_thread * th as u64) as f64
+            );
+        }
+    }
     // The 8-way permutation (AVX-512F, detected at run time) agrees with the scalar one lane by lane.
     let base: [u64; 25] = std::array::from_fn(|j| 0x9e37_79b9u64.wrapping_mul(j as u64 + 1));
     let mut st = [base; 8];
@@ -140,7 +176,10 @@ fn main() {
         st ^= st << 17;
         st
     };
-    let words: Vec<u64> = (0..(1usize << log_bits) / 64).map(|_| next()).collect();
+    // BITZ_BENCH_LIVE=<fraction>: the columns from that fraction of 2^s on are zero (a short matrix's padding, as in
+    // the M stage: 80% live in the 80%-MUL run).
+    let live = std::env::var("BITZ_BENCH_LIVE").ok().and_then(|v| v.parse::<f64>().ok()).map_or(1usize << s, |f| ((f * (1u64 << s) as f64).round() as usize).min(1 << s));
+    let words: Vec<u64> = (0..(1usize << log_bits) / 64).map(|i| if i % (1 << s) < live { next() } else { 0 }).collect();
     let bits = BitMatrix::from_words(t, s, words);
     let mut wide = || (((next() as u128) << 64) | next() as u128) % Q;
     let rows: Vec<u128> = (0..1usize << t).map(|_| wide()).collect();
@@ -181,7 +220,7 @@ fn main() {
         let g = &tm.gkr_parts;
         let ms = |x: f64| x * 1e3;
         println!(
-            "bitz_bench log_bits={log_bits} t={t} s={s} method={mname} mat_log={} threads={threads} rep={rep} total_ms={:.1} fold_ms={:.1} grind_ms={:.1} images_ms={:.1} gkr_ms={:.1} [tables={:.1} forward={:.1} upper={:.1} l45={:.1} l3={:.1} l2={:.1} l1={:.1} l0={:.1}] reduce_ms={:.1} gate_ms={:.1} verify_ms={:.1}{} proof_bytes={} proof_sha256={} grind_bits={} peak_rss_gb={:.2}",
+            "bitz_bench log_bits={log_bits} t={t} s={s} live={live} method={mname} mat_log={} threads={threads} rep={rep} total_ms={:.1} fold_ms={:.1} grind_ms={:.1} images_ms={:.1} gkr_ms={:.1} [tables={:.1} forward={:.1} upper={:.1} l45={:.1} l3={:.1} l2={:.1} l1={:.1} l0={:.1}] reduce_ms={:.1} gate_ms={:.1} verify_ms={:.1}{} proof_bytes={} proof_sha256={} grind_bits={} peak_rss_gb={:.2}",
             p.mat_log,
             ms(total),
             ms(tm.fold),

@@ -26,8 +26,8 @@ without M operations.
 | Router | shift, load, store, plus the **M Router** (M-table rows read their CPU cycle τ(j)), which also proves **coverage** | M7, M8 |
 | Product relation | a·b = 2^64·hi + lo on the M table's words, by fpcheck and BitZ | M9 |
 | Product trees | over the n cycle variables, plus **Trees M** over the ℓ M-row variables (bits τ): one tree | M10 |
-| G | the CPU components, 416·2^ℓ bits of M components and PI; n_G = n + 8 + [ℓ ≥ n − 4] variables | M12 |
-| Parameters | (n, L, ℓ, P): P the image's operation set; L_MIN = 8 ≤ ℓ ≤ n − 1 if P ≠ 0, ℓ = 0 if P = 0 | M12, M15 |
+| G | the CPU components, 416·2^ℓ bits of M components and PI; n_G = n + 8 + [ℓ ≥ n − 4] + [ℓ = n] variables | M12 |
+| Parameters | (n, L, ℓ, P): P the image's operation set; L_MIN = 8 ≤ ℓ ≤ n if P ≠ 0, ℓ = 0 if P = 0 | M12, M15 |
 | ROM specialization | P (the OR of `mop` over the image) is public; the M circuit C_M(n, P) deletes the cases of absent operations; P = 0 runs no M stage; P is bound into the M-circuit digest and the parameter set | M15 |
 
 The security target, the exclusions and the "no end-to-end concrete claim" of R 1 cover the ISA extension M.
@@ -174,12 +174,13 @@ cycle).
 ## M4. The M table: rows, witness and committed components
 
 **Rows.** For an image with P ≠ 0 (M15) the M table has n_m = 2^ℓ rows j ∈ {0,1}^ℓ (little-endian),
-L_MIN ≤ ℓ ≤ n − 1 with **L_MIN = 8** (`mtable::L_MIN`: the bit-sliced kernels work on 64-row chunks and M-Spartan
-needs 2^8 rows). The security analysis covers every 1 ≤ ℓ ≤ n − 1, so the floor is an implementation choice with no
+L_MIN ≤ ℓ ≤ n with **L_MIN = 8** (`mtable::L_MIN`: the bit-sliced kernels work on 64-row chunks and M-Spartan
+needs 2^8 rows). The security analysis covers every 1 ≤ ℓ ≤ n, so the floor is an implementation choice with no
 security effect. Each row is an **M row** (it points at an M cycle) or a **padding row**. The honest prover uses one
 row per cycle with g_m = 1, in cycle order, and points every padding row at cycle T − 1 (halted, whose ROM row has
-mop = 0). ℓ is a parameter (M12): the prover uses the least ℓ ≥ L_MIN with 2^ℓ ≥ #{t : g_m(t) = 1}; a trace with
-more than T/2 M cycles is padded to the next n. An image with P = 0 has no M table (ℓ = 0, M15).
+mop = 0). ℓ is a parameter (M12): the prover uses the least ℓ ≥ L_MIN with 2^ℓ ≥ #{t : g_m(t) = 1}. ℓ = n holds
+more than T/2 M cycles at the same n: it takes N = 2^(n+3) carriers here, the carriers that padding to n + 1 with
+ℓ = n would need (M12), and halves the CPU part. An image with P = 0 has no M table (ℓ = 0, M15).
 
 **Witness z_M.** Each row has a witness z_M of 2^11 columns in aligned blocks, like z (R 2). Router blocks are
 virtual, owned by the M Router (M7). DL-M1 and DL-M2 blocks are virtual-defined (M5). Committed blocks are the M
@@ -621,8 +622,9 @@ and for ℓ = 1, 2, 3, 4 the placement leaves a gap of 192, 384, 768 and 512 bit
 n_G = ⌈log2 |G|_used⌉ variables. The gaps change no n_G, since all such ℓ satisfy ℓ ≤ n − 5, and the implementation's
 ℓ ≥ L_MIN = 8 never has one.
 
-For n ≥ 17 and 1 ≤ ℓ ≤ n − 1 this gives **n_G = n + 8 if ℓ ≤ n − 5, and n_G = n + 9 if n − 4 ≤ ℓ ≤ n − 1**
-(ℓ = n − 5: 245·2^n + 1024 ≤ 2^(n+8); ℓ = n − 4: 258·2^n > 2^(n+8); ℓ = n − 1: 440·2^n + 1024 ≤ 2^(n+9)).
+For n ≥ 17 and 1 ≤ ℓ ≤ n this gives **n_G = n + 8 if ℓ ≤ n − 5, n_G = n + 9 if n − 4 ≤ ℓ ≤ n − 1, and n_G = n + 10
+if ℓ = n** (ℓ = n − 5: 245·2^n + 1024 ≤ 2^(n+8); ℓ = n − 4: 258·2^n > 2^(n+8); ℓ = n − 1: 440·2^n + 1024 ≤ 2^(n+9);
+ℓ = n: 2^(n+9) < 648·2^n + 1024 ≤ 2^(n+10)).
 The CPU components keep their bases without M components iff ℓ ≤ n − 6 (every M component is then smaller than every
 CPU component it would tie with or precede); at ℓ ≥ n − 5 the sort moves some of them. The committed layout does not
 depend on the operation set P ≠ 0 (M15); for P = 0 there are no M components (n_G = n + 8). `docs/security/artifacts/ledger_rv64m.py` runs the placement rule for every n = 17..32 and ℓ = 1..n and checks
@@ -631,7 +633,10 @@ these statements.
 **Carrier count.** P has N = 2^(n_G − 7) carriers; without M components N = 2^(n+1):
 - ℓ ≤ n − 5 (at most 2^(n−5) M rows, about 3% of the cycles): N = 2^(n+1).
 - n − 4 ≤ ℓ ≤ n − 1 (up to T/2 M rows): **N crosses one power of two**, N = 2^(n+2).
-- ℓ = n would need 2^(n+3) carriers; it is excluded (ℓ ≤ n − 1).
+- ℓ = n (more than T/2 M rows): N = 2^(n+3). That is what padding to n + 1 with ℓ = n needs (880·2^n + 1024 bits:
+  n_G = (n + 1) + 9), so admitting ℓ = n costs no PCS work and halves the CPU part of an M-heavy trace. A layout with
+  ℓ = n is admitted where the backend has its row; one without a row is refused before the transcript, as the padded
+  n + 1 would be.
 
 M-heavy workloads (21–25% M cycles, such as bignum-mul and divrem) have ℓ = n − 2 or n − 1, so they use
 N = 2^(n+2). No layout of 416-bit rows can avoid the crossing there: the slack of the CPU part below 2^(n+8) is
@@ -644,7 +649,7 @@ Under Akita's binary-source opening the descriptor is BinaryIndexMap(1, 2^(n_G),
 catalog row and grinding plan for N.
 
 **PCS sites in the code.** The PCS layer is keyed by the carrier count N = 2^(n_G − 7), not by n:
-`pcs::log_carriers(n, ℓ)` gives log2 N through `columns::GLayout` and rejects ℓ outside L_MIN..n−1 for P ≠ 0 (P = 0
+`pcs::log_carriers(n, ℓ)` gives log2 N through `columns::GLayout` and rejects ℓ outside L_MIN..n for P ≠ 0 (P = 0
 has ℓ = 0 and N = 2^(n+1)); the pin table, `columns`, `source_descriptor`, `Geometry::unpinned`,
 `geometry_identity`, the verifier setup pins and the Mosaic sizes take N or n_G. Under Akita, the 2^26 `wide-c-v1`
 row is pinned with row digest `dedf41b4b7a0057a6bc37342126c2983c65d3994401bdf1345261b79ca802d88`, plan digest
@@ -703,11 +708,12 @@ tree runs), and 16 for P = 0, every one at rate ≤ 2^-128 (rv64imac.md C7). The
 **Single-copy interactive error (frontend, reported, not gated).** In the RV64IMAC protocol, for 17 ≤ n ≤ 32 and the
 full operation
 set with 9 ≤ ℓ ≤ min(n − 1, 22): ΣL = **103n + 81ℓ + 562 + 2·[ℓ ≥ n − 4]** (BitZ at t = 17); for every
-1 ≤ ℓ ≤ n − 1, 103n + 29ℓ + 571 + Λ(t, s) + 2·[ℓ ≥ n − 4] with BitZ's term Λ(t, s) at its shape; an operation set
+1 ≤ ℓ ≤ n, 103n + 29ℓ + 571 + Λ(t, s) + 2·[ℓ ≥ n − 4] + 2·[ℓ = n] with BitZ's term Λ(t, s) at its shape (ℓ = n adds
+one Mosaic round); an operation set
 without a division has **ΣL − 4** (it removes DL-M1's κ_4); for P = 0, **103n + 428** (rv64imac.md C7). BitZ's κ₀ is
 reported apart ([BitZ for the M table](bitz.md) M9′). The closed forms hold only for 17 ≤ n ≤ 32; below, the
 enumeration applies. `docs/security/artifacts/ledger_rv64imac.py` enumerates every site for every
-n = 9..32 and ℓ = 1..n − 1, for every nonempty operation set (the transcript depends on P only through the DL-M
+n = 9..32 and ℓ = 1..n (ℓ = n in `check_l_eq_n`), for every nonempty operation set (the transcript depends on P only through the DL-M
 source sets, and the 8191 sets fall into 5 classes, one enumeration each) and for P = 0, and asserts these totals,
 the grinding counts, the run counts and every run's rate.
 
@@ -923,4 +929,4 @@ relation on a padding table, and the M components of G).
    and couples the M table to the CPU carries through the Router (block cc).
 3. **Splitting the M table** into a multiplication table and a division table would cut PCS work only where the
    carrier count does not cross anyway; deferred until measurements.
-4. **ℓ = n** (more than T/2 M cycles at fixed n) needs N = 2^(n+3); excluded.
+4. **ℓ = n** (more than T/2 M cycles at fixed n) needs N = 2^(n+3), the same carriers as n + 1: admitted (M4, M12).

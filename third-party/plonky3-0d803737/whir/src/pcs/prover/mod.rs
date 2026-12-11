@@ -1,3 +1,4 @@
+// Modified by LayerZero Labs in 2026 (from Plonky3); see third-party/plonky3-0d803737/MODIFICATIONS.md.
 use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -46,6 +47,14 @@ type WhirRoundState<EF, F, MT> = RoundState<
     Arc<<MT as Mmcs<F>>::ProverData<DenseMatrix<F>>>,
     <MT as Mmcs<F>>::ProverData<FlatMatrixView<F, EF, DenseMatrix<EF>>>,
 >;
+
+/// NULLSTAR FORK (prover-only; `local-prover.diff`): fills in the initial commitment's leaves from the rows the
+/// first query phase opens, given their indices, when the caller released the codeword after committing it.
+///
+/// It runs once, right after those indices are drawn and before any leaf is read, with the run's only reference to
+/// the initial commitment's prover data. No transcript, proof or verifier change: the rows it puts back must be the
+/// committed ones, which the caller checks against the root.
+pub type InitialRows<'a, D> = alloc::boxed::Box<dyn FnOnce(&[usize], &mut D) + 'a>;
 
 /// Active Merkle prover data for the polynomial currently being queried.
 #[derive(Debug)]
@@ -224,6 +233,7 @@ where
             |initial_sumcheck, challenger| {
                 layout.into_sumcheck(initial_sumcheck, starting_folding_pow_bits, challenger)
             },
+            None,
         )
     }
 
@@ -248,6 +258,7 @@ where
             &mut SumcheckData<F, EF>,
             &mut Challenger,
         ) -> (SumcheckProver<F, EF>, Point<EF>),
+        mut initial_rows: Option<InitialRows<'_, MT::ProverData<DenseMatrix<F>>>>,
     ) -> Result<WhirProof<F, EF, MT>, WhirConfigError>
     where
         Challenger: CanObserve<MT::Commitment>,
@@ -282,12 +293,17 @@ where
                 &mut transcript,
                 &mut round_state,
                 variable_order,
+                &mut initial_rows,
             ));
         }
 
         // Final round: send the polynomial in the clear, open the last queries.
-        let (final_poly, final_pow_witness, final_openings, final_sumcheck) =
-            self.final_round(self.n_rounds(), &mut transcript, &mut round_state);
+        let (final_poly, final_pow_witness, final_openings, final_sumcheck) = self.final_round(
+            self.n_rounds(),
+            &mut transcript,
+            &mut round_state,
+            &mut initial_rows,
+        );
 
         // Require that every described step was played.
         transcript.finish();
@@ -311,6 +327,7 @@ where
         transcript: &mut WhirProverTranscript<'_, Challenger, F, EF>,
         round_state: &mut WhirRoundState<EF, F, MT>,
         variable_order: VariableOrder,
+        initial_rows: &mut Option<InitialRows<'_, MT::ProverData<DenseMatrix<F>>>>,
     ) -> WhirRoundProof<F, EF, MT>
     where
         Challenger: CanObserve<MT::Commitment>,
@@ -362,8 +379,9 @@ where
 
         // Open all queried positions in one multiproof.
         // Each row folds in place; the same allocation then travels into the proof.
-        let openings = match &round_state.round_data {
+        let openings = match &mut round_state.round_data {
             RoundData::Base(data) => {
+                fill_initial_rows(initial_rows, &stir_challenges_indexes, data);
                 let mut opening =
                     SharedProofOpening::open(&self.mmcs, &stir_challenges_indexes, data);
                 for (row, &challenge) in opening.rows.iter_mut().zip(&stir_challenges_indexes) {
@@ -456,6 +474,7 @@ where
         round_index: usize,
         transcript: &mut WhirProverTranscript<'_, Challenger, F, EF>,
         round_state: &mut WhirRoundState<EF, F, MT>,
+        initial_rows: &mut Option<InitialRows<'_, MT::ProverData<DenseMatrix<F>>>>,
     ) -> (
         Option<Poly<EF>>,
         F,
@@ -481,12 +500,11 @@ where
         let final_challenge_indexes = transcript.query_indices(round_index);
 
         // Open all queried positions in one multiproof.
-        let final_openings = match &round_state.round_data {
-            RoundData::Base(data) => QueryOpenings::Base(SharedProofOpening::open(
-                &self.mmcs,
-                &final_challenge_indexes,
-                data,
-            )),
+        let final_openings = match &mut round_state.round_data {
+            RoundData::Base(data) => QueryOpenings::Base({
+                fill_initial_rows(initial_rows, &final_challenge_indexes, data);
+                SharedProofOpening::open(&self.mmcs, &final_challenge_indexes, data)
+            }),
             RoundData::Ext(data) => QueryOpenings::Extension(SharedProofOpening::open(
                 &self.extension_mmcs,
                 &final_challenge_indexes,
@@ -541,9 +559,26 @@ where
     /// The schedule refuses the claim count.
     pub fn open_with_initial_weight<W: InitialWeight<EF>>(
         &self,
+        prover_data: WhirProverData<F, EF, MT, SuffixProver<F, EF>>,
+        weight: W,
+        challenger: &mut Challenger,
+    ) -> Result<WhirProof<F, EF, MT>, WhirConfigError> {
+        self.open_with_initial_weight_rows(prover_data, weight, challenger, None)
+    }
+
+    /// NULLSTAR FORK (prover-only): [`Self::open_with_initial_weight`] on prover data whose initial leaves were
+    /// released, `initial_rows` putting back the rows the first query phase opens ([`InitialRows`]). The proof is
+    /// [`Self::open_with_initial_weight`]'s on the committed leaves.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::open_with_initial_weight`].
+    pub fn open_with_initial_weight_rows<W: InitialWeight<EF>>(
+        &self,
         mut prover_data: WhirProverData<F, EF, MT, SuffixProver<F, EF>>,
         weight: W,
         challenger: &mut Challenger,
+        initial_rows: Option<InitialRows<'_, MT::ProverData<DenseMatrix<F>>>>,
     ) -> Result<WhirProof<F, EF, MT>, WhirConfigError> {
         let initial_ood_answers = tracing::info_span!("ood claims").in_scope(|| {
             (0..self.commitment_ood_samples)
@@ -564,6 +599,7 @@ where
             |initial_sumcheck, challenger| {
                 layout.into_sumcheck_with_weight(weight, initial_sumcheck, pow_bits, challenger)
             },
+            initial_rows,
         )
     }
 
@@ -600,5 +636,14 @@ where
         verifier
             .verify_with_initial_weight(proof, challenger, commitment, &layout, weight)
             .map(|_| ())
+    }
+}
+
+/// NULLSTAR FORK (prover-only): runs the caller's [`InitialRows`], once, on the initial commitment's prover data,
+/// before the first query phase reads it.
+fn fill_initial_rows<D>(initial_rows: &mut Option<InitialRows<'_, D>>, indices: &[usize], data: &mut Arc<D>) {
+    if let Some(fill) = initial_rows.take() {
+        let data = Arc::get_mut(data).expect("the opening holds the only reference to the initial commitment's data");
+        fill(indices, data);
     }
 }

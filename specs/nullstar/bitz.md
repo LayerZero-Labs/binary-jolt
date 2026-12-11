@@ -200,12 +200,13 @@ Method 2 would be 2 and is not implemented). It is part of the verifier's truste
   error for the prover and the verifier, never a panic.
   - t ≥ 8 keeps whole M rows in every column.
   - T_MAX = 23 bounds the verifier's 2^t row images and the seed's grinding.
-  - The shape's size t + s = ℓ + 8 does not depend on r₁: ℓ ≤ n − 1 bounds it.
+  - The shape's size t + s = ℓ + 8 does not depend on r₁: ℓ ≤ n bounds it.
 - The ledger (`docs/security/artifacts/ledger_rv64imac.py`, `docs/security/artifacts/ledger-rv64imac.json`) checks the per-query target (≥ 128 bits per squeeze run,
   grinding counted) at every site for every
   admitted r₁ with the t rule, every nonempty operation-set class, 9 ≤ n ≤ 32 and 1 ≤ ℓ ≤ n − 1, and with a pair
   table (M16) for the full set and {MUL, MULHU}, 9 ≤ n ≤ 32, L_MIN ≤ ℓ ≤ n − 1 and L_MIN ≤ ℓ′ ≤ n: 215,171,004 squeeze
-  runs, none above 2^-128. κ₀ depends on ℓ only through log₂ N; at (n, ℓ) = (22, 20):
+  runs, none above 2^-128. ℓ = n is checked apart (`check_l_eq_n`, every class and, with a pair table, every ℓ′:
+  14,055,967 squeeze runs, none above 2^-128). κ₀ depends on ℓ only through log₂ N; at (n, ℓ) = (22, 20):
   - r₁ = 12: κ₀ = 2^-108.69, 20 grinding bits;
   - r₁ = 17: κ₀ = 2^-103.75, 25 grinding bits (below);
   - r₁ = 20: κ₀ = 2^-100.79, 28 grinding bits.
@@ -332,7 +333,8 @@ RV64IMAC protocol are **22** multi-site runs for 17 ≤ n ≤ 32 and **21** for 
 
 The frontend's closed forms in the RV64IMAC protocol (rv64imac.md C7), for 17 ≤ n ≤ 32:
 - for 9 ≤ ℓ ≤ min(n − 1, 22) (t = 17, s = ℓ − 9): **103n + 81ℓ + 562 + 2·[ℓ ≥ n − 4]**;
-- for every 1 ≤ ℓ ≤ n − 1: 103n + 29ℓ + 571 + Λ(t, s) + 2·[ℓ ≥ n − 4] at the t rule's shape.
+- for every 1 ≤ ℓ ≤ n: 103n + 29ℓ + 571 + Λ(t, s) + 2·[ℓ ≥ n − 4] + 2·[ℓ = n] at the t rule's shape (ℓ = n:
+  n_G = n + 10, one more Mosaic round).
 
 An operation set without a division has ΣL − 4, and P = 0 has 103n + 428. At n = 22, ℓ = 20 ΣL = 4450. κ₀ is
 reported apart (2^-103.75 at t = 17). The ledger enumerates and checks every site, every run and these totals
@@ -569,12 +571,12 @@ last κ and the row merge's γ), + ⌈log₂ n⌉ − 1 (the pair tree): **27** 
 **57ℓ′ − 55** at t = 17 (10 ≤ ℓ′ ≤ 23 under the shipped profile: the pair table's 2^(ℓ′ + 7) bits reach the t rule's
 t = 18 at ℓ′ = 24, M12′, where the pair stage adds 1354, not 1313; from there BitZ's term is taken at the t rule's
 shape, as the ledger's `pair_loss(ℓ′, TRule)` does). The pair tree adds 40 + 15ℓ′ (D = 32) and the row merge 1 + 2ℓ
-(while ℓ ≤ n − 3). For 17 ≤ n ≤ 32, ℓ ≤ n − 3 and 10 ≤ ℓ′ ≤ 23: **ΣL = ΣL_M9′(n, ℓ) − 2·[ℓ ≥ n − 4] + 2·(n_G − n − 8) + 72ℓ′ + 2ℓ − 14**
+(while ℓ ≤ n − 3). For 17 ≤ n ≤ 32, ℓ ≤ n − 3 and 10 ≤ ℓ′ ≤ 23: **ΣL = ΣL_M9′(n, ℓ) − 2·[ℓ ≥ n − 4] − 2·[ℓ = n] + 2·(n_G − n − 8) + 72ℓ′ + 2ℓ − 14**
 (2ℓ + 1 less for ℓ > n − 3), n_G of the layout with P.T and ΣL_M9′'s BitZ term s + 3·(t(t − 1)/2 + t·s) + 3t taken at
 the single table's shape (100 less at ℓ = 8, none from ℓ = 17 on). At bignum-mul 115000's shape (n = 24, ℓ = 8,
 ℓ′ = 22, P = {MUL, MULHU}), with both seeds (t = 8 and 17), the single-copy interactive error is 2^-103.75. The ledger
-checks every site and run for P ∈ {full set, {MUL, MULHU}}, 9 ≤ n ≤ 32, L_MIN ≤ ℓ ≤ n − 1, L_MIN ≤ ℓ′ ≤ n, and the
-closed form, at r₁ = 17 and at every admitted r₁ ∈ [12, 20] with the t rule, every run within 2^-128 per query
+checks every site and run for P ∈ {full set, {MUL, MULHU}}, 9 ≤ n ≤ 32, L_MIN ≤ ℓ ≤ n (ℓ = n in `check_l_eq_n`),
+L_MIN ≤ ℓ′ ≤ n, and the closed form, at r₁ = 17 and at every admitted r₁ ∈ [12, 20] with the t rule, every run within 2^-128 per query
 (`docs/security/artifacts/ledger_bitz.py`; `docs/security/artifacts/ledger_rv64imac.py` with the t rule); `docs/security/artifacts/ledger-bitz.json` lists
 bignum-mul's shape for n = 17..24 (`pairs`) and two census configurations with pairs;
 `crates/magnetar/tests/fs_census_rv64imac.rs` checked the implemented verifier against both, site by site; it was
@@ -653,9 +655,10 @@ themselves (the SIS estimates, the site pricing) come from the scripts that writ
 recorded figures and does not recompute them.
 
 **Rows up to 2^28.** The single-block `wide-c-v1` rows are 2^18 … 2^26 and 2^27, 2^28 (C = 1024, m = 32768 and 65536
-ring rows). Every layout at n ≤ 26 has a row (N ≤ 2^(n+2) ≤ 2^28). A layout fits n_G = n + 8 when its G, placed as
+ring rows). Every layout with ℓ ≤ n − 1 at n ≤ 26 has a row (N ≤ 2^(n+2) ≤ 2^28; ℓ = n takes N = 2^(n+3), M4 of
+[the M extension](rv64m.md)). A layout fits n_G = n + 8 when its G, placed as
 M16 places it, fits 2^(n+8) bits: 232·2^n + 416·2^ℓ + 32·2^ℓ′ + 1024 ≤ 2^(n+8), where the 416·2^ℓ term is present only
-with an M table (8 ≤ ℓ ≤ n − 1) and the 32·2^ℓ′ term only with a pair table (8 ≤ ℓ′ ≤ n). (The frontend of
+with an M table (8 ≤ ℓ ≤ n) and the 32·2^ℓ′ term only with a pair table (8 ≤ ℓ′ ≤ n). (The frontend of
 `specs/nullstar/jolt/` commits R and C1..C4 on a 2^ℓ_g-row prefix of the single table and has its own budget,
 J10.2.) At n = 27 that is:
 - no M operations (ℓ = 0);
@@ -663,8 +666,8 @@ J10.2.) At n = 27 that is:
 - with a pair table, 8 ≤ ℓ ≤ 21 with ℓ′ ≤ n − 1 = 26, and ℓ = 22 with ℓ′ ≤ 25 (bignum-mul's ℓ = 8, ℓ′ = n − 2 among
   them).
 
-Every other layout of n = 27 (ℓ ≥ 23, divrem's ℓ = n − 2 among them; ℓ′ = n; (ℓ, ℓ′) = (22, 26)) needs 2^29 carriers,
-a block row (M17′).
+Every other layout of n = 27 with ℓ ≤ n − 1 (ℓ ≥ 23, divrem's ℓ = n − 2 among them; ℓ′ = n; (ℓ, ℓ′) = (22, 26))
+needs 2^29 carriers, a block row (M17′); ℓ = n = 27 needs 2^30.
 
 The pinned rows (`src/pcs/pins.rs`, generated): 2^27 row `d89565fd…1406`, plan `baa7bd62…ee6a`, catalog `71b52d23…0217`,
 verifier-setup pin `ac40e30f…a89c`; 2^28 row `7c4fe6c8…ed33`, plan `128ebf02…1694`, catalog `2b7092a6…d59d`,
@@ -701,8 +704,10 @@ G = m/m_A blocks of m_A = min(m, 65536) rows and the same rank-3 q24 A is applie
 is one block; at 2^29 … 2^32, G = 2, 4, 8, 16 (C = 1024). Only the evidenced block widths have a descriptor (the
 descriptor's encoding binds m_A), and only for Magnetar's identity.
 
-**Rule.** `pcs::N_MAX` = LOG_MAX − 2: n is admitted when every layout of n has a row (N ≤ 2^(n+2)), so every layout of
-an admitted n has one. The rows are 2^18 … 2^26, the single-block rows 2^27 and 2^28 (M17) and the block rows
+**Rule.** `pcs::N_MAX` = LOG_MAX − 2: n is admitted when every layout of n with ℓ ≤ n − 1 has a row (N ≤ 2^(n+2)), so
+every such layout of an admitted n has one. A layout with ℓ = n (N = 2^(n+3), M4 of [the M extension](rv64m.md)) is
+admitted where its row exists, up to n = 29; at n = 30 it is refused before the transcript, as padding to n + 1 would
+be. The rows are 2^18 … 2^26, the single-block rows 2^27 and 2^28 (M17) and the block rows
 2^29 … 2^32, so n ∈ {17, …, 30}. n = 31 is not admitted, although its M-light layouts would fit 2^32: the target is
 2^30 cycles. The frontend's 32-bit indices hold at n ≤ 30: every u32 cycle, row or access-position index is below 2^n
 (or 2^ℓ, 2^ℓ′ ≤ 2^n), the u64 packings keep both halves below 2^32, the register Twist's 3 accesses per cycle total

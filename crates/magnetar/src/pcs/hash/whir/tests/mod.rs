@@ -353,4 +353,100 @@ fn the_list_formula_refuses_the_constant_code() {
     assert_eq!(sites::code(18, 16).unwrap().list, 39);
 }
 
+/// W3: releasing the codeword and the words between the commit-time exchange and the opening changes no byte: the
+/// streamed commit gives the kept commit's root and the lazily re-encoded rows the kept rows. The same instances prove
+/// to the same NARG strings kept, released and at `auto`, on the trace layout and on one with a precommitted
+/// slot.
+#[test]
+fn w3_releasing_the_codeword_changes_no_byte() {
+    const SMALL: u32 = 16;
+    let advice = slot(1, Role::TrustedAdvice, Lifetime::Trusted);
+    let trace = SlotSpec { log_carriers: SMALL, ..slot(0, Role::Trace, Lifetime::Proof) };
+    for layout in [Layout::trace(SMALL), Layout::new(vec![SlotSpec { log_carriers: SMALL, ..advice }, trace]).unwrap()] {
+        let mut k: Keys<BinaryWhir<Quarter>> = Keys::new(layout, &scratch());
+        let mut prove = |residency: Residency| {
+            k.pk.residency = residency;
+            let (instance, pre) = conformance::instance(&k, 0x3E);
+            assert!(pre.iter().all(|p| p.data.released == (residency == Residency::Release)), "{residency:?}: precommitments");
+            let narg = conformance::prove(&k, &instance, pre, conformance::Lie::None).expect("an honest proof");
+            assert!(conformance::verify(&k, &instance.pre, &narg).is_ok());
+            narg
+        };
+        let kept = prove(Residency::Keep);
+        assert!(kept == prove(Residency::Release), "the released run's NARG string");
+        assert!(kept == prove(Residency::Auto), "the auto run's NARG string");
+    }
+}
+
+/// W3: the default keeps every slot. [`Residency::Auto`] releases a per-proof slot exactly when its words and codeword
+/// take at least a quarter of the physical memory: on a 64 GiB machine the 2^28-carrier trace slot (21.5 GB), not the
+/// 2^27 one (10.7 GB); an unknown memory keeps, and so does a precommitment (it may be issued to many proofs). `keep`
+/// and `release` force either.
+#[test]
+fn w3_auto_releases_large_slots_only() {
+    use super::residency::resident_bytes;
+    assert_eq!(keys::<Quarter>().pk.residency, Residency::Keep);
+    assert_eq!(Residency::default(), Residency::Keep);
+    let bytes = |log: usize| resident_bytes(&Geometry::new(log, Profile::QUARTER).unwrap());
+    assert_eq!((bytes(27), bytes(28)), (5 << 31, 5 << 32), "words and rate-1/4 codeword, 8 bytes a word");
+    let gib64 = Some(64u64 << 30);
+    assert!(Residency::large(bytes(28), gib64) && !Residency::large(bytes(27), gib64) && !Residency::large(bytes(28), None));
+    assert!(!Residency::large(bytes(28), Some(128 << 30)), "a larger machine keeps it");
+    let small = SlotGeometry { spec: slot(0, Role::Trace, Lifetime::Proof), geometry: Geometry::new(LOG as usize, Profile::QUARTER).unwrap() };
+    assert!(!Residency::Keep.releases(&small) && Residency::Release.releases(&small) && !Residency::Auto.releases(&small));
+    let pre = SlotGeometry { spec: slot(1, Role::TrustedAdvice, Lifetime::Trusted), geometry: Geometry::new(32, Profile::QUARTER).unwrap() };
+    assert!(!Residency::Auto.releases(&pre) && Residency::Release.releases(&pre), "a precommitment, however large");
+    let parsed = ["keep", "release", "auto"].map(|s| s.parse::<Residency>().unwrap());
+    assert_eq!(parsed, [Residency::Keep, Residency::Release, Residency::Auto]);
+    assert!("kept".parse::<Residency>().is_err());
+}
+
+/// W3: a released slot re-creates its words and its codeword's opened rows at the opening only from its own carriers:
+/// other carriers fail the check of the rows against the committed root (the prover refuses), its own carriers open.
+#[test]
+fn w3_restore_needs_the_committed_carriers() {
+    const SMALL: u32 = 16;
+    let mut k: Keys<BinaryWhir<Quarter>> = Keys::new(Layout::trace(SMALL), &scratch());
+    k.pk.residency = Residency::Release;
+    let words = conformance::carriers(SMALL, 0x51);
+    let mut other = words.clone();
+    other[12345] ^= 1;
+    let open = |carriers: &[u128]| {
+        let (commitment, mut data) = BinaryWhir::<Quarter>::commit(&k.pk, SlotInput::new(crate::pcs::TRACE, Carriers::Borrowed(&words))).unwrap();
+        let leaves = std::sync::Arc::get_mut(&mut data.data.merkle_data).unwrap().take_leaves();
+        assert!(data.released && leaves.is_empty(), "the streamed commit keeps no codeword");
+        let mut ch = crate::protocol::jt::prover(b"w3 restore");
+        let absorbed = BinaryWhir::<Quarter>::send_commitment(&k.pk, &mut ch, &commitment, &mut data, None).unwrap();
+        assert!(data.released && BinaryWhir::<Quarter>::wants_carriers(&data));
+        let point = crate::protocol::ProverTr::challenges(&mut ch, 7 + SMALL as usize);
+        let value = conformance::bit_mle(&words, &point);
+        let claim = crate::pcs::BitClaim { slot: crate::pcs::TRACE, point, value };
+        let opening = ProverOpening { claim, commitment: &commitment, data, carriers: Some(Carriers::Borrowed(carriers)), absorbed };
+        BinaryWhir::<Quarter>::open(&k.pk, &mut ch, vec![opening])
+    };
+    let refused = open(&other).expect_err("other carriers");
+    assert!(format!("{refused:?}").contains("codeword rows are not the committed ones"), "{refused:?}");
+    open(&words).expect("the committed carriers");
+}
+
+/// Timing probe (ignored; run with MAGNETAR_TIMING=1 and `--ignored --nocapture`): one trace slot of
+/// 2^WHIR_PROBE_LOG carriers (default 23) proved kept and released, the phase lines printed by the spans.
+#[test]
+#[ignore]
+fn whir_phase_probe() {
+    let log: u32 = std::env::var("WHIR_PROBE_LOG").ok().and_then(|s| s.parse().ok()).unwrap_or(LOG);
+    let mut k: Keys<BinaryWhir<Quarter>> = Keys::new(Layout::trace(log), &scratch());
+    let (instance, _) = conformance::instance(&k, 0x3E);
+    let modes: Vec<Residency> = std::env::var("WHIR_PROBE_MODES").unwrap_or("keep,release".into()).split(',').map(|s| s.parse().unwrap()).collect();
+    let mut nargs = Vec::new();
+    for mode in modes {
+        k.pk.residency = mode;
+        let t = std::time::Instant::now();
+        let narg = conformance::prove(&k, &instance, Vec::new(), conformance::Lie::None).expect("an honest proof");
+        eprintln!("probe log={log} mode={mode:?} prove={:.3}s narg={}", t.elapsed().as_secs_f64(), narg.len());
+        nargs.push(narg);
+    }
+    assert!(nargs.windows(2).all(|w| w[0] == w[1]), "every mode's NARG string");
+}
+
 mod per_role;
