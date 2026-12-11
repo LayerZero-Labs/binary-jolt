@@ -1,0 +1,26 @@
+{
+  "mem_conf": {
+    "heap_size": 4096,
+    "max_input_size": 8,
+    "max_output_size": 64,
+    "max_trusted_advice_size": 2097152,
+    "max_untrusted_advice_size": 1024,
+    "stack_size": 8192
+  },
+  "mldsa_lane": {
+    "b": 7,
+    "set": 87
+  },
+  "mldsa_linked": {
+    "args": "linked_verdicts() with N = 128 records and their messages in trusted advice and N verdicts in untrusted advice",
+    "entry": "mldsa87-linked-128",
+    "message_area_bytes": 67584,
+    "n": 128,
+    "riscv_instructions": 306483,
+    "source": "tools/fixture-guests/mldsa-linked at Jolt 708e6a05 (records from tools/fixture-guests/mldsa/gen, ml-dsa 0.1.2)",
+    "trace_length": 2296397,
+    "trusted_advice_start": "0x7fc00000",
+    "untrusted_advice_start": "0x7fe00000",
+    "valid_count": 128
+  }
+}

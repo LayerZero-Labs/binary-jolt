@@ -101,9 +101,11 @@ pub mod tag {
     pub const DL_C: &str = "dl_c";
     /// Shout and the Shout tree (stage 17).
     pub const SHOUT: &str = "shout";
+    /// The ML-DSA lane's join (specs/nullstar/mldsa.md V12): its claim on U and its slot claim on T.
+    pub const MLDSA: &str = "mldsa";
     /// Every tag in production order.
-    pub const ORDER: [&str; 12] =
-        [SPARTAN, NEXT, ROUTERS, MBLOCK, STORE, RAM, TREES_A, DL_A, DL_B, REGISTER, DL_C, SHOUT];
+    pub const ORDER: [&str; 13] =
+        [SPARTAN, NEXT, ROUTERS, MBLOCK, STORE, RAM, TREES_A, DL_A, DL_B, REGISTER, DL_C, SHOUT, MLDSA];
 }
 
 /// The claim pool between the Jolt stages (README 5.0's pool rule; J13.3 as fixed in review: every list
@@ -262,6 +264,9 @@ pub struct PublicJ<'a> {
     pub program: &'a ProgramPublic,
     /// The slots, the Jolt G layout and each slot's committed size.
     pub slots: &'a SlotLayout,
+    /// Linked ML-DSA mode (specs/nullstar/mldsa.md V12): the lane (set and b), exactly when the statement and the parameter set
+    /// have it. The circuit is always the set's canonical one (`circuit::canonical` of its instance).
+    pub mldsa: Option<&'a crate::mldsa::lane::LanePublic>,
 }
 
 /// The M table's witness (J4.0: the M block is the RV64IMAC protocol's).
@@ -287,6 +292,8 @@ pub struct WitnessJ<'a> {
     pub program: &'a ProgramWitness,
     /// G's packed bits and the precommitted slots' bits, as committed.
     pub slots: &'a SlotWitness,
+    /// The ML-DSA lane's witness, exactly when the public input has the lane.
+    pub mldsa: Option<&'a crate::mldsa::lane::LaneWitness>,
 }
 
 #[cfg(test)]

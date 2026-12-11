@@ -160,6 +160,7 @@ fn record(elf: &[u8], json: Option<&Vec<u8>>) -> ProgramRecord {
         layout,
         mode: ProgramMode::Committed, // the corpus has tables above J9.3's full-mode bounds; the table is the same in both modes
         n_max: 24,
+        mldsa: None,
     }
 }
 

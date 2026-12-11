@@ -1,0 +1,24 @@
+[package]
+name = "mldsa-batch-guest"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[features]
+guest = []
+
+[dependencies]
+jolt = { package = "jolt-sdk", path = "@JOLT@/jolt-sdk" }
+# RustCrypto's ML-DSA, no_std without alloc: every intermediate lives on the guest stack and is freed per case.
+ml-dsa = { version = "=0.1.2", default-features = false }
+
+[lib]
+test = false
+doctest = false
+bench = false
+
+[[bin]]
+name = "mldsa-batch-guest"
+path = "src/main.rs"
+test = false
+bench = false

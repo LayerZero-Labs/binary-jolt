@@ -22,6 +22,9 @@ pub struct KeygenOptions {
     pub mode: Option<ProgramMode>,
     /// n_max(Π) (Π5); `None`: [`DEFAULT_N_MAX`].
     pub n_max: Option<u8>,
+    /// The ML-DSA lane the program declares for linked mode (V12.5); `None`: none, unless program.json declares one
+    /// (`"mldsa_lane": {"set": 44 or 87, "b": b}`), which must then agree.
+    pub mldsa: Option<crate::mldsa::lane::Lane>,
 }
 
 fn refuse(row: &'static str, why: impl Into<String>) -> Refusal {
@@ -33,7 +36,29 @@ fn refuse(row: &'static str, why: impl Into<String>) -> Refusal {
 pub fn program_record(elf: &[u8], program_json: &[u8], opts: &KeygenOptions) -> Result<ProgramRecord, Refusal> {
     let image = Image::parse(elf).map_err(|e| refuse("Π1", e))?;
     let config = MemConfig::from_program_json(program_json, image.program_size()).map_err(|e| refuse("Π4", e))?;
-    record(elf, image, config, opts)
+    let declared = mldsa_from_program_json(program_json)?;
+    let mldsa = match (opts.mldsa, declared) {
+        (Some(a), Some(b)) if a != b => return Err(refuse("V12", format!("ML-DSA lane {a:?} in the options, {b:?} in program.json"))),
+        (a, b) => a.or(b),
+    };
+    record(elf, image, config, &KeygenOptions { mldsa, ..*opts })
+}
+
+/// program.json's optional `mldsa_lane`: `{"set": 44 or 87, "b": b}`, the ML-DSA lane the guest declares (Π8).
+fn mldsa_from_program_json(json: &[u8]) -> Result<Option<crate::mldsa::lane::Lane>, Refusal> {
+    let v: serde_json::Value = serde_json::from_slice(json).map_err(|e| refuse("Π4", format!("program.json: {e}")))?;
+    let x = &v["mldsa_lane"];
+    if x.is_null() {
+        return Ok(None);
+    }
+    // `message_bytes` (V17): the fixed-length variant's message length; absent or 0 for the default variant.
+    let msg = x["message_bytes"].as_u64().unwrap_or(0) as usize;
+    let set = x["set"].as_u64().and_then(|id| u8::try_from(id).ok()).and_then(|id| crate::mldsa::lane::Set::from_parts(id, msg));
+    let b = x["b"].as_u64().and_then(|b| u8::try_from(b).ok());
+    match (set, b) {
+        (Some(set), Some(b)) => Ok(Some(crate::mldsa::lane::Lane::new(set, b))),
+        _ => Err(refuse("V12", format!("program.json: mldsa_lane = {x} is not {{\"set\": 44 or 87, \"b\": b, optionally \"message_bytes\": 512}}"))),
+    }
 }
 
 /// Π from an ELF and a `MemoryConfig` already in hand (its program_size is replaced by the ELF's, Π3).
@@ -52,6 +77,7 @@ fn record(elf: &[u8], image: Image, config: MemConfig, opts: &KeygenOptions) -> 
         layout,
         mode: opts.mode.unwrap_or(ProgramMode::Full),
         n_max: opts.n_max.unwrap_or(DEFAULT_N_MAX),
+        mldsa: opts.mldsa,
     })
 }
 
@@ -103,6 +129,7 @@ fn key_fields(record: &ProgramRecord, table: &TableJ, mode: ProgramMode) -> Prog
         r_pool: table.r_pool,
         n_p: 0,
         ops: table.ops,
+        mldsa: record.mldsa,
     }
 }
 

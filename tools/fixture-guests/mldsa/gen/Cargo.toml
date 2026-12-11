@@ -1,0 +1,20 @@
+[package]
+name = "mldsa-batch-gen"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "Writes a deterministic batch of ML-DSA-44 or ML-DSA-87 (FIPS 204) verification cases for the mldsa fixture guest"
+
+# Own workspace: a host tool, independent of the repository's workspace and of Jolt's.
+[workspace]
+
+[features]
+# ML-DSA-87 instead of ML-DSA-44 (build.sh PARAM=87).
+p87 = []
+
+[dependencies]
+# The same ml-dsa release the guest verifies with (guest/Cargo.toml.in).
+ml-dsa = { version = "=0.1.2", default-features = false, features = ["alloc"] }
+# An independent SHAKE256, to check the external mu against ml-dsa's own compute_mu.
+sha3 = "0.10"
+serde_json = "1"

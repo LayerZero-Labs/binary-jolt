@@ -45,6 +45,8 @@ pub const TAG_STATEMENT: &[u8] = b"magnetar/jolt/statement";
 pub const TAG_TRUSTED_ADVICE: &[u8] = b"magnetar/jolt/trusted-advice";
 pub const TAG_PCS_LAYOUT: &[u8] = b"magnetar/jolt/pcs-layout";
 pub const TAG_CIRCUIT_MANIFEST: &[u8] = b"magnetar/jolt/circuit-manifest";
+/// The parameter-set part of the ML-DSA lane (followed by its batch log b).
+pub const TAG_MLDSA_LANE: &[u8] = b"magnetar/jolt/mldsa-lane";
 
 /// d_U's encoding when the statement declares no untrusted advice (J4.3 item 8).
 pub const D_U_NONE: u8 = 0xFF;
@@ -70,25 +72,30 @@ impl JoltParameterSet {
             return Err(Refusal { row: "J4.1", why: format!("the guest protocol admits only A mode 1, not {}", p.a_mode) });
         }
         p.bitz.check().map_err(|_| Refusal { row: "J4.1", why: "unspecified BitZ profile".into() })?;
-        Ok(digest_framed(
-            TAG_PARAMETER_SET,
-            &[
-                SPEC_VERSION,
-                &[JOLT_EEI_ID],
-                &(p.n as u64).to_le_bytes(),
-                &(p.l_ram as u64).to_le_bytes(),
-                &(p.l as u64).to_le_bytes(),
-                &(p.lp as u64).to_le_bytes(),
-                &(p.l_g as u64).to_le_bytes(),
-                &p.bitz.encode(),
-                &[p.a_mode],
-                &[p.backend as u8],
-                &self.circuit_manifest,
-                &self.pcs.protocol,
-                &self.pcs.geometry,
-                &self.pcs.setup,
-            ],
-        ))
+        // The ML-DSA lane (specs/nullstar/mldsa.md V12.5): one more part, (TAG_MLDSA_LANE ‖ set ‖ b), only with the
+        // lane, so the identity of a parameter set without it is unchanged.
+        let mldsa: Vec<u8> = p.mldsa.map_or(Vec::new(), |l| [TAG_MLDSA_LANE, &l.digest_bytes()[..]].concat());
+        let fixed: [&[u8]; 14] = [
+            SPEC_VERSION,
+            &[JOLT_EEI_ID],
+            &(p.n as u64).to_le_bytes(),
+            &(p.l_ram as u64).to_le_bytes(),
+            &(p.l as u64).to_le_bytes(),
+            &(p.lp as u64).to_le_bytes(),
+            &(p.l_g as u64).to_le_bytes(),
+            &p.bitz.encode(),
+            &[p.a_mode],
+            &[p.backend as u8],
+            &self.circuit_manifest,
+            &self.pcs.protocol,
+            &self.pcs.geometry,
+            &self.pcs.setup,
+        ];
+        let mut parts = fixed.to_vec();
+        if p.mldsa.is_some() {
+            parts.push(&mldsa);
+        }
+        Ok(digest_framed(TAG_PARAMETER_SET, &parts))
     }
 }
 
@@ -134,8 +141,9 @@ pub fn program_image_digest(bytes: &[u8], text_start: u64, text_end: u64, entry:
 /// parts, u64 LE); (4) n_max, one byte; (5) w_f, J_G, R_pool, n_P (u64 LE) and the operation set P (u16 LE).
 ///
 /// 15 parts in full mode, 18 in committed mode (the round-7 framing, spec f3e85b0d1; known answers at 44c6aefa2 from
-/// the spec's independent known-answer computation, pinned by `program_key_known_answers`). Refuses a key that
-/// [`ProgramKey::check`] refuses.
+/// the spec's independent known-answer computation, pinned by `program_key_known_answers`); (6) only for a program
+/// that declares the ML-DSA lane (specs/nullstar/mldsa.md V12.5), one more part `TAG_MLDSA_LANE` ‖ set id ‖ b, so
+/// every other key keeps its digest. Refuses a key that [`ProgramKey::check`] refuses.
 pub fn program_key_digest(key: &ProgramKey) -> Result<[u8; 32], Refusal> {
     key.check()?;
     let (le, c) = (u64::to_le_bytes, &key.config);
@@ -162,6 +170,10 @@ pub fn program_key_digest(key: &ProgramKey) -> Result<[u8; 32], Refusal> {
     parts.push(&n_max);
     parts.extend(table.iter().map(|x| x.as_slice()));
     parts.push(&ops);
+    let mldsa: Vec<u8> = key.mldsa.map(|l| [TAG_MLDSA_LANE, &l.digest_bytes()[..]].concat()).unwrap_or_default();
+    if key.mldsa.is_some() {
+        parts.push(&mldsa);
+    }
     Ok(digest_framed(TAG_PROGRAM_KEY, &parts))
 }
 
@@ -174,10 +186,9 @@ pub fn trusted_advice_digest(backend_byte: u8, encoding: &[u8]) -> [u8; 32] {
 pub fn statement_digest(identity: &[u8; 32], key: &[u8; 32], s: &JoltStatement) -> [u8; 32] {
     let flag = s.trusted_advice.is_some() as u8;
     let ct: &[u8] = s.trusted_advice.as_ref().map_or(&[], |d| &d[..]);
-    digest_framed(
-        TAG_STATEMENT,
-        &[identity, key, &s.inputs, s.trimmed_outputs(), &[s.panic as u8], &[flag], ct, &[s.d_u.unwrap_or(D_U_NONE)]],
-    )
+    let d_u = [s.d_u.unwrap_or(D_U_NONE)];
+    let fixed: [&[u8]; 8] = [identity, key, &s.inputs, s.trimmed_outputs(), &[s.panic as u8], &[flag], ct, &d_u];
+    digest_framed(TAG_STATEMENT, &fixed)
 }
 
 #[cfg(test)]
@@ -209,6 +220,7 @@ mod tests {
             bitz: crate::subprotocols::bitz::Profile::SHIPPED,
             a_mode: 1,
             backend: Backend::Akita,
+            mldsa: None,
         };
         let pcs = PcsIdentity { protocol: [0x44; 32], geometry: [0x55; 32], setup: [0x66; 32] };
         let set = JoltParameterSet { params, circuit_manifest, pcs };

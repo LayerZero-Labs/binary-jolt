@@ -365,6 +365,7 @@ mod tests {
             layout,
             mode: ProgramMode::Full,
             n_max: 20,
+            mldsa: None,
         }
     }
 

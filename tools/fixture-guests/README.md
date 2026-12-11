@@ -45,3 +45,52 @@ same files.
   `m-isa/build.py` writes a record of every command and the SHA-256 of every source, intermediate and output.
 
 The advice guests' `tracer.json` files are reference outputs of Jolt's tracer, not generated here.
+
+## ML-DSA batch guests (`mldsa/`)
+
+`tests/fixtures/mldsa-guests/mldsa-batch-<N>` (N = 1, 4, 32) are batch-proving fixtures: one guest run verifies N
+ML-DSA-44 (FIPS 204) signatures with RustCrypto's `ml-dsa` 0.1.2 (no_std, no alloc), in the external-mu form
+(`VerifyingKey::verify_mu`). Each entry has the layout of a `jolt-guests` entry (`program.elf`, `program.json`,
+`fixture/`), so magnetar loads it the same way (`--guest tests/fixtures/mldsa-guests/mldsa-batch-4`). They are not
+part of `check.sh` and have no MANIFEST; `program.json` also has an `mldsa` record with N, the expected output and the
+trace statistics of Jolt's tracer.
+
+```sh
+tools/fixture-guests/mldsa/build.sh <build-dir> [N]      # N in 1..=256, default 4
+rsync -a <build-dir>/out/mldsa-batch-<N>/ tests/fixtures/mldsa-guests/mldsa-batch-<N>/
+```
+
+- `gen/`: the batch generator (own workspace and lock). For each i it derives a key pair from a fixed seed, signs a
+  fixed message deterministically (empty context) and writes pk || mu || sig, with
+  mu = SHAKE256(SHAKE256(pk, 64) || 0x00 || 0x00 || M, 64) computed independently and checked against `ml-dsa`'s
+  `compute_mu`. Five of every sixteen cases are invalid on purpose (i mod 16 = 3 flipped c~ byte, 6 wrong message,
+  9 hint count above omega, 12 z coefficient = gamma1, 15 another key's pk); the expected bitmap is `ml-dsa`'s own
+  native result on the exact bytes. Outputs `batch.bin` (the guest's input) and `expected.json`.
+- `guest/`: `verify_batch(batch: &[u8]) -> (valid_count: u32, bitmap: [u64; 4])` with the batch as public input
+  (`fixture/input.bin` is the SDK's postcard serialization). `lib.rs.in` is sized by `build.sh` for N
+  (`max_input_size`), so the ELF differs per N; stack 128 KiB, heap 32 KiB.
+- `runner/`: the host. It compiles the guest through the SDK with Jolt's CLI at the execution pin `708e6a05` (the
+  `jolt-guests` corpus's pin), traces it with Jolt's tracer, checks the public output against `expected.json` and
+  writes the entry, as `tools/jolt-examples/dumper` does. `Cargo.toml.in` is the build workspace (guest and runner),
+  `Cargo.lock` its lock.
+
+Needs git, rustup (Rust 1.99.1, Jolt's toolchain) and network access.
+
+## Linked ML-DSA guests (`mldsa-linked/`)
+
+`tests/fixtures/mldsa-linked-guests/mldsa-linked-<N>` (N = 1, 4, 32, 128) are the fixtures of linked mode
+([specs/nullstar/mldsa.md](../../specs/nullstar/mldsa.md) V12).
+
+- **Advice.** The N signatures sit in trusted advice as 4096-byte records, and the N verdicts in untrusted advice as
+  u64 words.
+- **Guest.** It reads every verdict with one load and never touches the signatures; the ML-DSA lane of the zkVM proof
+  verifies them.
+- **Format.** Each entry has the `jolt-guests` layout plus `trusted_advice.bin` and `untrusted_advice.bin`, and a
+  `MANIFEST`. `zkvm::prover::e2e`'s `mldsa_linked_guest_4` and `mldsa_linked_bench` load them.
+
+```sh
+tools/fixture-guests/mldsa-linked/build.sh <build-dir> [N]   # N a power of two in 1..=256, default 4
+rsync -a <build-dir>/out/mldsa-linked-<N>/ tests/fixtures/mldsa-linked-guests/mldsa-linked-<N>/
+```
+
+`mldsa-linked/README.md` describes the record layout, the guest and the runner. The cases come from `mldsa/gen`.

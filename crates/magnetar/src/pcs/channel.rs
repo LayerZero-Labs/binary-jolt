@@ -109,6 +109,12 @@ pub(crate) fn vacuous_checks() -> usize {
     VACUOUS_CHECKS.with(|count| count.get())
 }
 
+/// Test-only: whether [`recv_hint`](VerifierChannelExt::recv_hint) runs the vacuity probe ([`note_vacuous`]) after an
+/// accepted check. On by default; the timing benches in the test binary turn it off, since the probe reruns the check
+/// once per mutation and so multiplies the verifier's time.
+#[cfg(test)]
+pub(crate) static VACUITY_PROBE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
 /// Hints up to this many bytes are mutated at every byte; longer ones at [`SAMPLED_POSITIONS`] positions.
 #[cfg(test)]
 pub(crate) const EVERY_BYTE_UP_TO: usize = 4096;
@@ -206,6 +212,9 @@ pub(crate) fn with_prover_position_bit_flipped<T>(bit: u32, f: impl FnOnce() -> 
 /// [`mutations`], a byte appended, the last byte removed.
 #[cfg(test)]
 fn note_vacuous(check: &impl Fn(&[u8], &[u8]) -> bool, absorbed: &[u8], hint: &[u8]) {
+    if !VACUITY_PROBE.load(std::sync::atomic::Ordering::Relaxed) {
+        return;
+    }
     let mut mutated = hint.to_vec();
     let mut vacuous = false;
     for (at, bit) in mutations(hint.len()) {

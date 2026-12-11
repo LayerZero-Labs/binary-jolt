@@ -1,0 +1,779 @@
+{
+  "digest": "0xffffffffffffff7f",
+  "layout": "trusted advice: N records of 8192 B, pk (1312) || sig (2420) || mu (64) || tr (64) || zeros, then per record u32 LE length || 6 zero bytes || message, padded to 8; untrusted advice: N u64 LE verdicts",
+  "n": 128,
+  "output_rule": "(accepted count, digest): record j accepted iff its verdict is 1 and SHAKE256(tr || 0 || 0 || M_j, 64) = mu; digest x = 0, x = x.rotate_left(5) ^ (j + 1) per accepted j",
+  "outputs_hex": "8001fffeffffffffffffff0100000000",
+  "records": [
+    {
+      "case": "valid",
+      "index": 0,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 1,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 2,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 3,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 4,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 5,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 6,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 7,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 8,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 9,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 10,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 11,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 12,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 13,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 14,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 15,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 16,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 17,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 18,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 19,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 20,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 21,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 22,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 23,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 24,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 25,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 26,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 27,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 28,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 29,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 30,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 31,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 32,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 33,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 34,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 35,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 36,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 37,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 38,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 39,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 40,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 41,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 42,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 43,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 44,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 45,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 46,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 47,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 48,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 49,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 50,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 51,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 52,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 53,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 54,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 55,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 56,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 57,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 58,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 59,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 60,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 61,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 62,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 63,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 64,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 65,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 66,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 67,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 68,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 69,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 70,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 71,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 72,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 73,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 74,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 75,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 76,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 77,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 78,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 79,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 80,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 81,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 82,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 83,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 84,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 85,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 86,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 87,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 88,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 89,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 90,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 91,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 92,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 93,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 94,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 95,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 96,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 97,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 98,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 99,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 100,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 101,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 102,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 103,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 104,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 105,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 106,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 107,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 108,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 109,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 110,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 111,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 112,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 113,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 114,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 115,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 116,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 117,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 118,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 119,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 120,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 121,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 122,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 123,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 124,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 125,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 126,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 127,
+      "message_bytes": 512,
+      "verdict": 1
+    }
+  ],
+  "scheme": "ML-DSA-44 (FIPS 204), external mu, ctx = \"\", ml-dsa 0.1.2 (verdicts: tools/fixture-guests/mldsa/gen)",
+  "valid_count": 128
+}

@@ -93,6 +93,9 @@ pub struct ProgramRecord {
     pub mode: ProgramMode,
     /// n_max(Π) (Π5).
     pub n_max: u8,
+    /// The ML-DSA lane the program declares for linked mode (specs/nullstar/mldsa.md V12.5), if any: its parameter set
+    /// and b; then every proof of the program verifies the 2^b records at the start of its trusted advice.
+    pub mldsa: Option<crate::mldsa::lane::Lane>,
 }
 
 /// The Jolt program key (J4.2), the verifier's copy of Π and of the table builder's outputs.
@@ -115,6 +118,9 @@ pub struct ProgramKey {
     pub r_pool: u64,
     pub n_p: u32,
     pub ops: u16,
+    /// The ML-DSA lane the program declares (V12.5): its set and b. The program, hence its verifier, requires the lane
+    /// on the 2^b records at the start of trusted advice; the rest of T (the messages, V15) is the guest's.
+    pub mldsa: Option<crate::mldsa::lane::Lane>,
 }
 
 /// The per-proof parameters of the parameter set (J4.1 item 3-5; J14.2 S1, S2, S9).
@@ -134,6 +140,10 @@ pub struct ProofParams {
     /// The A mode byte; Jolt admits only 1 (J4.1 item 4).
     pub a_mode: u8,
     pub backend: Backend,
+    /// The ML-DSA lane (specs/nullstar/mldsa.md V12, V13): its parameter set and batch log b; the proof verifies 2^b
+    /// signatures from trusted advice records, or none without the lane. Part of the parameter-set identity, so the
+    /// program's verifier fixes it.
+    pub mldsa: Option<crate::mldsa::lane::Lane>,
 }
 
 /// ⌈x⌉₈ (J5.3). A maximum within 7 of u64::MAX has no 8-byte rounding in a u64: it gives u64::MAX & !7, which is not a
@@ -208,7 +218,27 @@ impl ProgramKey {
         if !(self.text_start..self.text_end).contains(&self.entry) || !self.entry.is_multiple_of(2) {
             return Err(refuse("Π1", format!("e_entry {:#x} odd or outside the text", self.entry)));
         }
+        if let Some(crate::mldsa::lane::Lane { set, b }) = self.mldsa {
+            // V12.5: the lane covers the 2^b records at the start of T (2^b · record size <= s_T), b <= B_MAX, and U
+            // holds the 2^b verdict words.
+            let b = b as usize;
+            let rec = set.record_bytes() as u64;
+            if b > set.b_max() {
+                return Err(refuse("V12", format!("{set} lane of 2^{b} records above B_MAX = {}", set.b_max())));
+            }
+            if r.s_t < rec << b {
+                return Err(refuse("V12", format!("{set} lane of 2^{b} records of {rec} bytes with s_T = {}", r.s_t)));
+            }
+            if r.s_u < 8 << b {
+                return Err(refuse("V12", format!("{set} lane of 2^{b} records with s_U = {} below 8 · 2^{b} verdict bytes", r.s_u)));
+            }
+        }
         Ok(())
+    }
+
+    /// The ML-DSA lane the program requires (V12.5), `None` without one.
+    pub fn mldsa_lane(&self) -> Option<crate::mldsa::lane::Lane> {
+        self.mldsa
     }
 
     /// The per-proof ranges against this key (J14.2 S1-S7): N_MIN <= n <= n_max, L in [L_MIN, L_MAX], A mode 1, the
@@ -239,6 +269,22 @@ impl ProgramKey {
             let max = if r.s_u == 0 { 0 } else { r.s_u.ilog2() };
             if r.s_u == 0 || !(3..=max).contains(&(d as u32)) {
                 return Err(refuse("S7", format!("d_U = {d} outside [3, log2 s_U = {max}]")));
+            }
+        }
+        let lane = self.mldsa_lane();
+        if p.mldsa != lane {
+            // V12.5: the program key says whether the lane is required, under which set and for which b (all of T's
+            // records); the proof cannot choose.
+            return Err(refuse("V12", format!("ML-DSA lane {:?} in the proof, {:?} required by the program", p.mldsa, lane)));
+        }
+        if let Some(lane) = lane {
+            // V12.5: the records come from C_T, and the 2^b verdict words lie within U's 2^d_U bytes.
+            let b = lane.b as usize;
+            if s.trusted_advice.is_none() {
+                return Err(refuse("V12", format!("{} lane without trusted advice in the statement", lane.set)));
+            }
+            if s.d_u.is_none_or(|d| (d as usize) < b + 3) {
+                return Err(refuse("V12", format!("ML-DSA lane of 2^{b} verdicts with d_U = {:?} below b + 3", s.d_u)));
             }
         }
         Ok(())
@@ -276,7 +322,43 @@ mod tests {
             r_pool: 284_916,
             n_p: 29,
             ops: 0x1fff,
+            mldsa: None,
         }
+    }
+
+    /// V12.5: the program key carries the declared ML-DSA lane (set, b) (one more framed part of its digest, so a key
+    /// without it keeps its digest), and the key refuses a declaration its regions cannot hold.
+    #[test]
+    fn the_program_key_binds_the_mldsa_lane() {
+        use crate::mldsa::lane::{Lane, Set};
+        use crate::subprotocols::mtable::NO_TABLE;
+        use crate::zkvm::statement::program_key_digest;
+        let plain = key();
+        let k44 = ProgramKey { mldsa: Some(Lane::new(Set::Mldsa44, 7)), ..key() };
+        let k87 = ProgramKey { mldsa: Some(Lane::new(Set::Mldsa87, 6)), ..key() };
+        let k87b = ProgramKey { mldsa: Some(Lane::new(Set::Mldsa87, 5)), ..key() };
+        let ds = [&plain, &k44, &k87, &k87b].map(|k| program_key_digest(k).unwrap());
+        assert!((0..4).all(|i| (0..i).all(|j| ds[i] != ds[j])), "set and b are both bound");
+        // s_T = 512 KiB holds 128 ML-DSA-44 records (b = 7) or 64 ML-DSA-87 records (b = 6); fewer leave room for
+        // the guest's data (V15).
+        assert_eq!(plain.mldsa_lane(), None);
+        assert!(k87b.check().is_ok());
+        // Regions that cannot hold the declaration: T short of 2^b records, or U short of the 2^b verdict words.
+        let big_b = ProgramKey { mldsa: Some(Lane::new(Set::Mldsa87, 7)), ..key() };
+        assert_eq!(big_b.check().unwrap_err().row, "V12");
+        let small_t = ProgramKey { config: MemConfig { max_trusted_advice_size: 4096, ..config() }, ..k87.clone() };
+        assert_eq!(small_t.check().unwrap_err().row, "V12");
+        let small_u = ProgramKey { config: MemConfig { max_untrusted_advice_size: 256, ..config() }, ..k44.clone() };
+        assert_eq!(small_u.check().unwrap_err().row, "V12");
+        // A proof must carry exactly the key's lane.
+        let s = JoltStatement { inputs: vec![], outputs: vec![0; 1], panic: false, trusted_advice: Some([1; 32]), d_u: Some(24) };
+        let p = |l: Option<Lane>| ProofParams { n: 20, l_ram: 20, l: NO_TABLE, lp: NO_TABLE, l_g: NO_TABLE, bitz: Profile::SHIPPED, a_mode: 1, backend: Backend::Akita, mldsa: l };
+        assert!(k87.check_proof(&p(Some(Lane::new(Set::Mldsa87, 6))), &s).is_ok());
+        for wrong in [None, Some(Lane::new(Set::Mldsa87, 5)), Some(Lane::new(Set::Mldsa44, 6))] {
+            assert_eq!(k87.check_proof(&p(wrong), &s).unwrap_err().row, "V12", "{wrong:?}");
+        }
+        assert_eq!(plain.check_proof(&p(Some(Lane::new(Set::Mldsa87, 6))), &s).unwrap_err().row, "V12");
+        assert_eq!(k87.check_proof(&p(Some(Lane::new(Set::Mldsa87, 6))), &JoltStatement { trusted_advice: None, ..s.clone() }).unwrap_err().row, "V12");
     }
 
     #[test]
@@ -303,7 +385,7 @@ mod tests {
     fn output_length_is_checked_before_zero_trimming() {
         let key = key(); // One declared byte gives an eight-byte output region.
         let no = crate::subprotocols::mtable::NO_TABLE;
-        let params = ProofParams { n: 20, l_ram: 20, l: no, lp: no, l_g: no, bitz: Profile::SHIPPED, a_mode: 1, backend: Backend::Akita };
+        let params = ProofParams { n: 20, l_ram: 20, l: no, lp: no, l_g: no, bitz: Profile::SHIPPED, a_mode: 1, backend: Backend::Akita, mldsa: None };
         let mut statement = JoltStatement { inputs: vec![], outputs: vec![0; 8], panic: false, trusted_advice: None, d_u: None };
         key.check_proof(&params, &statement).unwrap();
         statement.outputs.push(0);
@@ -328,7 +410,7 @@ mod tests {
         let mut k = key();
         k.config.max_input_size = u64::MAX;
         let no = crate::subprotocols::mtable::NO_TABLE;
-        let p = ProofParams { n: 20, l_ram: 20, l: no, lp: no, l_g: no, bitz: Profile::SHIPPED, a_mode: 1, backend: Backend::Akita };
+        let p = ProofParams { n: 20, l_ram: 20, l: no, lp: no, l_g: no, bitz: Profile::SHIPPED, a_mode: 1, backend: Backend::Akita, mldsa: None };
         let s = JoltStatement { inputs: vec![1; 64], outputs: Vec::new(), panic: false, trusted_advice: None, d_u: None };
         let _ = k.check_proof(&p, &s);
         assert!(crate::zkvm::jolt_eei::layout::Layout::new(&k.config).is_err(), "Jolt's layout refuses the region");

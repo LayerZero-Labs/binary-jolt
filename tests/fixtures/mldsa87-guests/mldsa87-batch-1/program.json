@@ -1,0 +1,25 @@
+{
+  "mem_conf": {
+    "heap_size": 32768,
+    "max_input_size": 8192,
+    "max_output_size": 64,
+    "max_trusted_advice_size": 4096,
+    "max_untrusted_advice_size": 4096,
+    "stack_size": 262144
+  },
+  "mldsa": {
+    "args": "verify_batch(batch.bin of mldsa-batch-gen N = 1)",
+    "bitmap": [
+      1,
+      0,
+      0,
+      0
+    ],
+    "entry": "mldsa87-batch-1",
+    "n": 1,
+    "riscv_instructions": 5167627,
+    "source": "tools/fixture-guests/mldsa at Jolt 708e6a05, ml-dsa 0.1.2",
+    "trace_length": 7392578,
+    "valid_count": 1
+  }
+}

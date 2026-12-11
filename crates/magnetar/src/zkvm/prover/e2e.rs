@@ -341,10 +341,10 @@ fn prove_on<B: Pcs>(
 /// len(L_TM) ‖ L_TM`, followed by the compact Keccak section when present, then the main NARG.
 /// Each present section has its own length header. The public profile determines which sections exist.
 fn frame(lanes: LaneNargs, main: Vec<u8>, sizes: Sizes) -> (Vec<u8>, Sizes) {
-    if lanes.m.is_none() && lanes.trees_m.is_none() && lanes.keccak.is_none() {
+    if lanes.m.is_none() && lanes.trees_m.is_none() && lanes.keccak.is_none() && lanes.mldsa.is_none() {
         return (main, sizes);
     }
-    let total = [&lanes.m, &lanes.trees_m, &lanes.keccak].iter().map(|l| l.as_ref().map_or(0, |l| 8 + l.len())).sum::<usize>();
+    let total = [&lanes.m, &lanes.trees_m, &lanes.keccak, &lanes.mldsa].iter().map(|l| l.as_ref().map_or(0, |l| 8 + l.len())).sum::<usize>();
     let mut proof = Vec::with_capacity(total + main.len());
     let mut push_section = |lane: Option<Vec<u8>>| {
         lane.map_or(0, |lane| {
@@ -355,6 +355,8 @@ fn frame(lanes: LaneNargs, main: Vec<u8>, sizes: Sizes) -> (Vec<u8>, Sizes) {
     };
     let (m_lane, trees_m_lane) = (push_section(lanes.m), push_section(lanes.trees_m));
     let keccak_lane = push_section(lanes.keccak);
+    // The ML-DSA lane's section (specs/nullstar/mldsa.md V12.5) last, exactly when the public input has the lane.
+    push_section(lanes.mldsa);
     proof.extend_from_slice(&main);
     (proof, Sizes { m_lane, trees_m_lane, keccak_lane, ..sizes })
 }
@@ -373,7 +375,7 @@ fn section<'a>(proof: &'a [u8], errors: [&'static str; 3]) -> Result<(&'a [u8], 
 
 /// The proof's lane NARG strings and main NARG string. `m_lane` and `trees_m_lane` are whether the validated parameter
 /// set has each lane: then the proof starts with that lane's section ([`section`]), the M lane's first; the rest is N.
-fn split(proof: &[u8], m_lane: bool, trees_m_lane: bool, keccak_lane: bool) -> Result<(LaneSections<'_>, &[u8])> {
+fn split(proof: &[u8], m_lane: bool, trees_m_lane: bool, keccak_lane: bool, mldsa_lane: bool) -> Result<(LaneSections<'_>, &[u8])> {
     let mut lanes = LaneSections::default();
     let mut rest = proof;
     if m_lane {
@@ -391,6 +393,13 @@ fn split(proof: &[u8], m_lane: bool, trees_m_lane: bool, keccak_lane: bool) -> R
     if keccak_lane {
         let (lane, after) = section(rest, ["short Keccak lane header", "Keccak lane length above usize", "Keccak lane length beyond the proof"])?;
         (lanes.keccak, rest) = (Some(lane), after);
+    }
+    if mldsa_lane {
+        let (lane, after) = section(
+            rest,
+            ["a proof shorter than its ML-DSA lane header", "an ML-DSA lane length above usize", "an ML-DSA lane length beyond the proof"],
+        )?;
+        (lanes.mldsa, rest) = (Some(lane), after);
     }
     Ok((lanes, rest))
 }
@@ -415,7 +424,7 @@ fn verify_on<B: Pcs>(key: &B::VerifierKey, pub_: &PublicJ, c_t: Option<&[u8]>, n
     let keccak_lane = super::keccak_shout::descriptor(pub_).is_some();
     #[cfg(not(feature = "pcs-flock"))]
     let keccak_lane = false;
-    let (lanes, main) = split(narg, super::frontend::has_m_lane(pub_.params), super::frontend::has_trees_m_lane(pub_.params), keccak_lane)?;
+    let (lanes, main) = split(narg, super::frontend::has_m_lane(pub_.params), super::frontend::has_trees_m_lane(pub_.params), keccak_lane, pub_.mldsa.is_some())?;
     let ch = jt::verifier(&instance(key, pub_)?, main);
     verify_slots::<B>(key, ch, pre, |v| Ok(super::frontend::verify(v, pub_, lanes).map_err(|e| format!("guest frontend verify: {e:?}"))?))?;
     Ok(())
@@ -478,6 +487,20 @@ mod tests {
         parts.advice_w.trusted = trusted.to_vec();
         parts.slots = SlotLayout::for_program::<B>(&parts.key, &parts.params, &parts.statement).unwrap();
         parts.slots_w.trusted = Some(carriers);
+    }
+
+    /// Linked ML-DSA mode on `parts` (V12): the set declared in the program key (whose s_T must give the lane's b),
+    /// the lane in the parameter set, G's layout recomputed with its component W, G packed again with W's words, and
+    /// the lane's public input and witness.
+    fn attach_lane<B: Pcs>(parts: &mut ProverInputs, lane: crate::mldsa::lane::LanePublic, wit: crate::mldsa::lane::LaneWitness) {
+        parts.key.mldsa = Some(lane.lane);
+        parts.params.mldsa = Some(lane.lane);
+        parts.slots = SlotLayout::for_program::<B>(&parts.key, &parts.params, &parts.statement).unwrap();
+        let u = parts.statement.d_u.map(|d| super::super::advice::UntrustedAdvice::new(&parts.advice_w.untrusted, d).unwrap().words().to_vec());
+        let w: Vec<u64> = wit.w_words();
+        let words = super::super::slots::SlotWitness::for_program(&parts.slots.g, &parts.circuits, &parts.cpu, &parts.witness().m, u.as_deref(), Some(&w)).words;
+        parts.slots_w.words = words;
+        parts.mldsa = Some((lane, wit));
     }
 
     /// The forged openings of the negative tests: a commitment to another trace (one bit of G flipped), or the
@@ -825,6 +848,570 @@ mod tests {
         crate::with_default_pcs!(fibonacci_with_trusted_advice, |id| id != crate::pcs::BackendId::Akita);
     }
 
+    /// Linked ML-DSA mode (specs/nullstar/mldsa.md V12) end to end under `B`: fibonacci with one ML-DSA-44 record in
+    /// trusted advice (4096 bytes, the guest's whole trusted region) and its verdict word in untrusted advice. The ML-DSA
+    /// lane forks at the frontend's start, runs beside it and joins before Mosaic with a slot claim on T and a claim on
+    /// G's component U, which the main proof's openings discharge. Rejected: a verdict word that is not the lane's
+    /// (the prover's claim on U is false), the proof under a public input without the lane, a flipped byte in the
+    /// lane's section, and a proof checked against another record's C_T.
+    fn fibonacci_with_linked_mldsa<B: Pcs>(valid: bool) {
+        use crate::mldsa::lane::{Lane, LanePublic, LaneWitness, Set};
+        use crate::mldsa::v44::link;
+        let (elf, config, fixture) = corpus_guest("fibonacci");
+        let (pk_bytes, mu, mut sig) = crate::mldsa::v44::tests::signed(0x5eed);
+        if !valid {
+            sig[7] ^= 0x40;
+        }
+        let call = crate::mldsa::v44::batch::Call::new(pk_bytes, mu, sig, false);
+        let trusted = link::trusted_advice(&[call]);
+        assert_eq!(trusted.len() as u64, config.max_trusted_advice_size, "one record fills fibonacci's trusted region");
+        let lane_w = LaneWitness::from_advice(Set::Mldsa44, &trusted, 0).unwrap();
+        assert_eq!(lane_w.verdicts()[0], valid);
+        let verdicts = lane_w.verdict_words();
+        let dir = scratch::<B>("mldsa");
+        let env = KeyEnv { scratch: &dir };
+        let make = |untrusted: Vec<u8>, lane_w: LaneWitness| {
+            let fixture = Fixture { trusted_advice: trusted.clone(), untrusted_advice: untrusted, ..fixture.clone() };
+            let (mut parts, _) = parts_from_elf::<B>(&elf, config, &fixture, STANDARD_PROVIDERS).unwrap();
+            let (_, encoding, carriers) = commit_trusted::<B>(&config, &trusted, &env);
+            add_trusted_advice::<B>(&mut parts, &trusted, &encoding, carriers);
+            attach_lane::<B>(&mut parts, LanePublic::new(Set::Mldsa44, 0), lane_w);
+            (parts, encoding)
+        };
+        let (parts, encoding) = make(verdicts.clone(), lane_w);
+        let pair = keys::<B>(&parts.slots.pcs, &env);
+        let c_t = || vec![commit_trusted::<B>(&config, &trusted, &env).0];
+        let what = if valid { "linked ML-DSA, a valid signature" } else { "linked ML-DSA, an invalid signature" };
+        let (narg, _) = honest::<B>(&pair, &parts, c_t, Some(&encoding), what);
+        let (pk, vk) = &pair;
+        let public = parts.public();
+
+        // The verifier without the lane: the frame has a section it does not expect, or the transcript differs.
+        let without = PublicJ { mldsa: None, ..parts.public() };
+        rejected("the proof under a public input without the ML-DSA lane", verify_unadmitted::<B>(vk, &without, Some(&encoding), &narg));
+        // The lane without it in the parameter set, or with another b: refused before the transcript, or another
+        // parameter-set identity.
+        let unbound = ProofParams { mldsa: None, ..parts.params };
+        rejected("the ML-DSA lane outside the parameter set", verify_unadmitted::<B>(vk, &PublicJ { params: &unbound, ..parts.public() }, Some(&encoding), &narg));
+        let other_b = ProofParams { mldsa: Some(Lane::new(Set::Mldsa44, 1)), ..parts.params };
+        rejected("another ML-DSA batch log in the parameter set", verify_unadmitted::<B>(vk, &PublicJ { params: &other_b, ..parts.public() }, Some(&encoding), &narg));
+        let other_set = ProofParams { mldsa: Some(Lane::new(Set::Mldsa87, 0)), ..parts.params };
+        rejected("another ML-DSA parameter set in the parameter set", verify_unadmitted::<B>(vk, &PublicJ { params: &other_set, ..parts.public() }, Some(&encoding), &narg));
+        // A flipped byte in the lane's section (it follows the M lanes' sections, or starts the proof without them).
+        let (lanes, _) = split(&narg, super::super::frontend::has_m_lane(public.params), super::super::frontend::has_trees_m_lane(public.params), false, true).unwrap();
+        let section = lanes.mldsa.unwrap();
+        let at = section.as_ptr() as usize - narg.as_ptr() as usize + section.len() / 2;
+        let mut bad = narg.clone();
+        bad[at] ^= 1;
+        rejected("a flipped byte in the ML-DSA lane's section", verify_unadmitted::<B>(vk, &public, Some(&encoding), &bad));
+        // Another record in T (one signature byte): another C_T, so another statement; the honest proof does not verify
+        // under it.
+        let mut other = trusted.clone();
+        other[crate::mldsa::v44::f2::STMT_SIG + 9] ^= 2;
+        let (_, other_encoding, other_carriers) = commit_trusted::<B>(&config, &other, &env);
+        let mut other_parts = make(verdicts.clone(), LaneWitness::from_advice(Set::Mldsa44, &trusted, 0).unwrap()).0;
+        add_trusted_advice::<B>(&mut other_parts, &other, &other_encoding, other_carriers);
+        rejected("the proof against another record's C_T", verify_unadmitted::<B>(vk, &other_parts.public(), Some(&other_encoding), &narg));
+        // The prover drops the lane and writes the other verdict into U, which is then plain untrusted advice: the run
+        // proves, and verifies under a statement that does not require the lane (U alone means nothing). Under the
+        // verifier's statement, which requires the lane for b = 0, it is refused before the transcript (row V12).
+        {
+            let forged_u = ((!valid) as u64).to_le_bytes().to_vec();
+            let fixture = Fixture { trusted_advice: trusted.clone(), untrusted_advice: forged_u, ..fixture.clone() };
+            let (mut dropped, _) = parts_from_elf::<B>(&elf, config, &fixture, STANDARD_PROVIDERS).unwrap();
+            let (_, d_encoding, d_carriers) = commit_trusted::<B>(&config, &trusted, &env);
+            add_trusted_advice::<B>(&mut dropped, &trusted, &d_encoding, d_carriers);
+            let d_pair = keys::<B>(&dropped.slots.pcs, &env);
+            let (dp, dw) = (dropped.public(), dropped.witness());
+            let d_narg = prove::<B>(&d_pair.0, &dp, &dw, dw.slots.words.clone(), c_t()).unwrap().0;
+            verify_unadmitted::<B>(&d_pair.1, &dp, Some(&d_encoding), &d_narg).expect("without the lane U is plain advice");
+            let required = ProgramKey { mldsa: Some(crate::mldsa::lane::Lane::new(Set::Mldsa44, 0)), ..dropped.key.clone() };
+            refused(
+                "the lane dropped for a program that declares it",
+                verify_unadmitted::<B>(&d_pair.1, &PublicJ { key: &required, ..dp }, Some(&d_encoding), &d_narg),
+                "(V12)",
+            );
+        }
+        // The other verdict in U: the lane's claim on U is false, so no proof verifies.
+        let forged_u = ((!valid) as u64).to_le_bytes().to_vec();
+        let (forged, _) = make(forged_u, LaneWitness::from_advice(Set::Mldsa44, &trusted, 0).unwrap());
+        let (fp, fw) = (forged.public(), forged.witness());
+        match prove::<B>(pk, &fp, &fw, fw.slots.words.clone(), c_t()) {
+            Err(e) => eprintln!("I1 {}: the forged verdict: the prover failed ({e})", name::<B>()),
+            Ok((bad, _)) => rejected("a verdict word that is not the lane's", verify_unadmitted::<B>(vk, &fp, Some(&encoding), &bad)),
+        }
+    }
+
+    /// The lane's footprint on the main transcript (V12.5, the census's method J13.3): the main verifier recorded on
+    /// fibonacci with one linked record, against the same proof without the lane, differs by exactly: σ_V, one draw of
+    /// 4 elements first, with no grinding and loss 0 (no bad event); Mosaic's α, with δ_V's 4 words received before it
+    /// and seven more coefficients (the claim on U and the six on G's component W); and the trusted-advice slot's α,
+    /// one more coefficient (the claim on T). Both α draw independent coefficients, loss 1 for any count (the
+    /// ledger's), so the main census's losses are unchanged; every other draw is equal in elements, grinding,
+    /// freshness, challenge set and words received. The lane's own draws are `mldsa::link`'s census.
+    #[test]
+    fn the_linked_lane_changes_the_main_transcript_only_at_its_fork_and_join() {
+        use crate::mldsa::lane::{LanePublic, LaneWitness, Set};
+        use crate::mldsa::v44::link;
+        use crate::zkvm::prover::sites::{Draw, Field};
+        use crate::zkvm::prover::testkit::census::record;
+        type B = crate::pcs::hash::DefaultHash;
+        let (elf, config, fixture) = corpus_guest("fibonacci");
+        let (pk, mu, sig) = crate::mldsa::v44::tests::signed(0x5eed);
+        let trusted = link::trusted_advice(&[crate::mldsa::v44::batch::Call::new(pk, mu, sig, false)]);
+        let lane_w = LaneWitness::from_advice(Set::Mldsa44, &trusted, 0).unwrap();
+        let fixture = Fixture { trusted_advice: trusted.clone(), untrusted_advice: lane_w.verdict_words(), ..fixture };
+        let dir = scratch::<B>("mldsa-census");
+        let env = KeyEnv { scratch: &dir };
+        let build = || {
+            let (mut parts, _) = parts_from_elf::<B>(&elf, config, &fixture, STANDARD_PROVIDERS).unwrap();
+            let (_, encoding, carriers) = commit_trusted::<B>(&config, &trusted, &env);
+            add_trusted_advice::<B>(&mut parts, &trusted, &encoding, carriers);
+            parts
+        };
+        let plain = build();
+        let n_g = plain.slots.g.n_g;
+        let without = record(&plain).expect("the proof without the lane");
+        let mut parts = build();
+        attach_lane::<B>(&mut parts, LanePublic::new(Set::Mldsa44, 0), lane_w);
+        // W (2^21 bits) fits G's padding here: n_G, hence Mosaic's round count, is unchanged. A W that grows G adds
+        // n_G rounds of Mosaic's existing site, which the main census prices per n_G.
+        assert_eq!(parts.slots.g.n_g, n_g, "W within G's padding");
+        let with = record(&parts).expect("the proof with the lane");
+        let (with, without) = (with.main, without.main);
+        assert_eq!(with.len(), without.len() + 1, "one more draw on main: σ_V");
+        assert_eq!(with[0], Draw { elements: 4, field: Field::K, grind_bits: 0, fresh: false, received: 0 }, "σ_V first, after labels only");
+        let differ: Vec<usize> = (0..without.len()).filter(|&k| with[k + 1] != without[k]).collect();
+        // Mosaic's α (one independent coefficient per claim, loss 1 for any count: the ledger's) has eleven more
+        // elements, the claims on U and the ten on W (the ExpandA filter's four included), with δ_V's 4 words before
+        // it; the trusted-advice slot's α one more, the claim on T.
+        assert_eq!(differ.len(), 2, "two draws after σ_V differ: Mosaic's α and the trusted-advice slot's α");
+        let (a, t) = (differ[0], differ[1]);
+        assert_eq!(with[a + 1], Draw { elements: without[a].elements + 11, received: without[a].received + 4, ..without[a] }, "Mosaic's α");
+        assert_eq!(with[t + 1], Draw { elements: without[t].elements + 1, ..without[t] }, "the trusted-advice slot's α");
+    }
+
+    /// Verify time with and without the lane on the same guest, repeated (warm): `PROFILE_REPS=60 cargo test --release
+    /// --lib profile_linked_verify -- --ignored --nocapture`, e.g. under a sampling profiler.
+    #[test]
+    #[ignore = "profile"]
+    fn profile_linked_verify() {
+        use crate::mldsa::lane::{LanePublic, LaneWitness, Set};
+        use crate::mldsa::v44::link;
+        type B = crate::pcs::hash::DefaultHash;
+        let (elf, config, fixture) = corpus_guest("fibonacci");
+        let (pk, mu, sig) = crate::mldsa::v44::tests::signed(0x5eed);
+        let trusted = link::trusted_advice(&[crate::mldsa::v44::batch::Call::new(pk, mu, sig, false)]);
+        let lane_w = LaneWitness::from_advice(Set::Mldsa44, &trusted, 0).unwrap();
+        let fixture = Fixture { trusted_advice: trusted.clone(), untrusted_advice: lane_w.verdict_words(), ..fixture };
+        let dir = scratch::<B>("mldsa-profile");
+        let env = KeyEnv { scratch: &dir };
+        for with_lane in [false, true, false, true] {
+            let (mut parts, _) = parts_from_elf::<B>(&elf, config, &fixture, STANDARD_PROVIDERS).unwrap();
+            let (_, encoding, carriers) = commit_trusted::<B>(&config, &trusted, &env);
+            add_trusted_advice::<B>(&mut parts, &trusted, &encoding, carriers);
+            if with_lane {
+                attach_lane::<B>(&mut parts, LanePublic::new(Set::Mldsa44, 0), LaneWitness::from_advice(Set::Mldsa44, &trusted, 0).unwrap());
+            }
+            let (pkey, vkey) = keys::<B>(&parts.slots.pcs, &env);
+            let (public, witness) = (parts.public(), parts.witness());
+            let c_t = vec![commit_trusted::<B>(&config, &trusted, &env).0];
+            let narg = prove::<B>(&pkey, &public, &witness, witness.slots.words.clone(), c_t).unwrap().0;
+            let mut times = Vec::new();
+            let reps: usize = std::env::var("PROFILE_REPS").ok().and_then(|x| x.parse().ok()).unwrap_or(5);
+            for _ in 0..reps {
+                let t = Instant::now();
+                verify_unadmitted::<B>(&vkey, &public, Some(&encoding), &narg).unwrap();
+                times.push(t.elapsed().as_secs_f64() * 1e3);
+            }
+            eprintln!("PROFILE lane={with_lane}: verify ms {times:.1?}, NARG {} B", narg.len());
+        }
+    }
+
+    /// Prove and verify the linked guest of `set` for N records (`tests/fixtures/mldsa-linked-guests/mldsa-linked-N`
+    /// for ML-DSA-44, `tests/fixtures/mldsa87-linked-guests/mldsa87-linked-N` for ML-DSA-87) in linked mode under `B`
+    /// (its N records in trusted advice, its verdict words in untrusted advice, b = log₂ N); `reps` timed repetitions.
+    /// Returns (witness s, prove s, verify s, proof bytes, lane section bytes) of the median-prove repetition.
+    fn linked_guest<B: Pcs>(set: crate::mldsa::lane::Set, n: usize, reps: usize) -> (f64, f64, f64, usize, usize) {
+        use crate::mldsa::lane::Set;
+        let entry = match set {
+            Set::Mldsa44 => format!("mldsa-linked-guests/mldsa-linked-{n}"),
+            Set::Mldsa87 => format!("mldsa87-linked-guests/mldsa87-linked-{n}"),
+            // The fixed-length message variant's guests (V17): fixed-length messages in the records, no guest hashing.
+            Set::Mldsa44Msg => format!("mldsa-linked-guests/mldsa-linked-m{}-{n}", set.message_bytes()),
+            Set::Mldsa87Msg => format!("mldsa87-linked-guests/mldsa87-linked-m{}-{n}", set.message_bytes()),
+        };
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("../../tests/fixtures/{entry}"));
+        let (elf, config, fixture) = crate::zkvm::prover::inputs::load_guest(&dir, None).unwrap();
+        let b = n.trailing_zeros() as usize;
+        assert_eq!(1 << b, n);
+        let scratch_dir = scratch::<B>(&format!("mldsa-linked-{n}"));
+        let env = KeyEnv { scratch: &scratch_dir };
+        // The production path: C_T committed as its provider would, the key's lane from program.json (V12.5), the
+        // lane's witness from T's records inside the assembly. C_T's commitment is not part of the witness time.
+        let trusted = crate::zkvm::prover::assemble::TrustedCommitment::<B>::new(&config, &fixture.trusted_advice, &env).unwrap();
+        let encoding = trusted.encoding.clone();
+        let t0 = Instant::now();
+        let json = std::fs::read(dir.join("program.json")).unwrap();
+        let pre = crate::zkvm::prover::assemble::Preprocessed::<B>::full_from_json(&elf, &json, STANDARD_PROVIDERS).unwrap();
+        let (parts, _, _) = pre.parts_trusted(&fixture, &trusted).unwrap();
+        let witness_s = t0.elapsed().as_secs_f64();
+        assert_eq!(parts.key.mldsa, Some(crate::mldsa::lane::Lane::new(set, b as u8)), "program.json declares the lane");
+        assert_eq!(parts.params.mldsa, parts.key.mldsa);
+        let lane_w = &parts.mldsa.as_ref().unwrap().1;
+        assert_eq!(lane_w.verdict_words(), fixture.untrusted_advice, "the fixture's verdicts are FIPS 204's");
+        let (pk, vk) = keys::<B>(&parts.slots.pcs, &env);
+        let (public, witness) = (parts.public(), parts.witness());
+        let mut runs = Vec::new();
+        for _ in 0..reps {
+            let c_t = vec![trusted.pre(&env).unwrap()];
+            let t = Instant::now();
+            let narg = prove::<B>(&pk, &public, &witness, witness.slots.words.clone(), c_t).unwrap().0;
+            let prove_s = t.elapsed().as_secs_f64();
+            let t = Instant::now();
+            verify_unadmitted::<B>(&vk, &public, Some(&encoding), &narg).expect("the honest proof verifies");
+            let verify_s = t.elapsed().as_secs_f64();
+            let (lanes, _) = split(&narg, super::super::frontend::has_m_lane(public.params), super::super::frontend::has_trees_m_lane(public.params), false, true).unwrap();
+            runs.push((prove_s, verify_s, narg.len(), lanes.mldsa.unwrap().len()));
+            if std::env::var_os("MAGNETAR_MEASURE").is_some() {
+                eprintln!("MEASURE {}", crate::runtime::measure::json(&crate::runtime::measure::take()));
+            }
+        }
+        let median = |mut xs: Vec<f64>| {
+            xs.sort_by(f64::total_cmp);
+            xs[xs.len() / 2]
+        };
+        let (p, v) = (median(runs.iter().map(|r| r.0).collect()), median(runs.iter().map(|r| r.1).collect()));
+        let (size, lane) = (runs[0].2, runs[0].3);
+        eprintln!(
+            "MLDSA-LINKED {set} {} N={n} trace=2^{}: witness {witness_s:.2} s, prove {p:.2} s, verify {v:.3} s, proof {:.0} KiB (lane {:.0} KiB)",
+            name::<B>(),
+            public.params.n,
+            size as f64 / 1024.0,
+            lane as f64 / 1024.0
+        );
+        (witness_s, p, v, size, lane)
+    }
+
+    /// The production assembly of a linked guest (V12.8): the key from program.json declares the lane, and the
+    /// assembly refuses what it cannot prove: the run without trusted advice (row V12 at check_proof), and untrusted
+    /// advice whose verdict word is not the lane's. The honest assembly gives the key's lane, T and W.
+    #[test]
+    fn the_production_assembly_attaches_the_declared_lane() {
+        use crate::mldsa::lane::{Lane, Set};
+        use crate::zkvm::prover::assemble::{Preprocessed, TrustedCommitment};
+        type B = crate::pcs::hash::DefaultHash;
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/mldsa87-linked-guests/mldsa87-linked-1");
+        let (elf, config, fixture) = crate::zkvm::prover::inputs::load_guest(&dir, None).unwrap();
+        let json = std::fs::read(dir.join("program.json")).unwrap();
+        let scratch_dir = scratch::<B>("mldsa-production");
+        let env = KeyEnv { scratch: &scratch_dir };
+        let trusted = TrustedCommitment::<B>::new(&config, &fixture.trusted_advice, &env).unwrap();
+        let pre = || Preprocessed::<B>::full_from_json(&elf, &json, STANDARD_PROVIDERS).unwrap();
+        let err = pre().parts(&fixture).map(|_| ()).unwrap_err();
+        assert!(err.contains("V12"), "a declared lane without trusted advice: {err}");
+        let mut forged = fixture.clone();
+        forged.untrusted_advice[0] ^= 1;
+        let err = pre().parts_trusted(&forged, &trusted).map(|_| ()).unwrap_err();
+        assert!(err.contains("not the"), "a verdict word that is not the lane's: {err}");
+        let (parts, _) = crate::zkvm::prover::inputs::guest_parts_trusted::<B>(&dir, None, &env).unwrap();
+        assert_eq!(parts.key.mldsa_lane(), Some(Lane::new(Set::Mldsa87, 0)));
+        assert_eq!(parts.params.mldsa, parts.key.mldsa_lane());
+        assert!(parts.statement.trusted_advice.is_some() && parts.slots_w.trusted.is_some() && parts.mldsa.is_some());
+    }
+
+    /// V15: the guest binds each accepted verdict to its message. With one byte of an accepted record's message changed
+    /// in trusted advice, the lane's verdict is still 1 (μ is the signed one), but the guest's SHAKE256(tr ‖ 0 ‖ 0 ‖ M)
+    /// no longer equals μ: the honest proof verifies and its output counts one record fewer.
+    #[test]
+    fn mldsa_linked_changed_message_is_not_accepted() {
+        use crate::zkvm::prover::assemble::{Preprocessed, TrustedCommitment};
+        type B = crate::pcs::hash::DefaultHash;
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/mldsa-linked-guests/mldsa-linked-4");
+        let (elf, config, fixture) = crate::zkvm::prover::inputs::load_guest(&dir, None).unwrap();
+        let json = std::fs::read(dir.join("program.json")).unwrap();
+        let scratch_dir = scratch::<B>("mldsa-changed-message");
+        let env = KeyEnv { scratch: &scratch_dir };
+        // Record 0 verifies (the fixture's case 0 is valid); its message entry is the first after the 4 records.
+        assert_eq!(&fixture.untrusted_advice[..8], &1u64.to_le_bytes());
+        let mut changed = fixture.clone();
+        changed.trusted_advice[4 * 4096 + 10] ^= 1;
+        let run = |fx: &Fixture| {
+            let trusted = TrustedCommitment::<B>::new(&config, &fx.trusted_advice, &env).unwrap();
+            let pre = Preprocessed::<B>::full_from_json(&elf, &json, STANDARD_PROVIDERS).unwrap();
+            let (parts, _, _) = pre.parts_trusted(fx, &trusted).unwrap();
+            let (pk, vk) = keys::<B>(&parts.slots.pcs, &env);
+            let (public, witness) = (parts.public(), parts.witness());
+            let narg = prove::<B>(&pk, &public, &witness, witness.slots.words.clone(), vec![trusted.pre(&env).unwrap()]).unwrap().0;
+            verify_unadmitted::<B>(&vk, &public, Some(&trusted.encoding), &narg).expect("the honest proof verifies");
+            // The output (accepted count, bitmap) in postcard: the count is the first varint (< 128 here).
+            (parts.statement.outputs[0], parts.mldsa.as_ref().unwrap().1.verdict_words())
+        };
+        let (honest_count, honest_verdicts) = run(&fixture);
+        let (changed_count, changed_verdicts) = run(&changed);
+        assert_eq!(honest_verdicts, changed_verdicts, "the lane's verdicts do not read the message");
+        assert_eq!(changed_count + 1, honest_count, "the guest drops the record whose message changed");
+    }
+
+    /// Linked mode on a guest that reads its 4 verdicts and μ words from the advice regions.
+    #[test]
+    fn mldsa_linked_guest_4() {
+        linked_guest::<crate::pcs::hash::DefaultHash>(crate::mldsa::lane::Set::Mldsa44, 4, 1);
+    }
+
+    /// Linked mode on the 4-record guests under every PCS backend (WHIR is the tests above): flock and binary Akita.
+    #[test]
+    fn mldsa_linked_guest_4_under_flock() {
+        linked_guest::<crate::pcs::flock::FlockSlim>(crate::mldsa::lane::Set::Mldsa44, 4, 1);
+    }
+
+    #[test]
+    fn mldsa87_linked_guest_4_under_flock() {
+        linked_guest::<crate::pcs::flock::FlockSlim>(crate::mldsa::lane::Set::Mldsa87, 4, 1);
+    }
+
+    #[test]
+    #[ignore = "slow: binary Akita on a 2^17-cycle trace with the lane's W"]
+    fn mldsa_linked_guest_4_under_akita() {
+        linked_guest::<crate::pcs::Akita>(crate::mldsa::lane::Set::Mldsa44, 4, 1);
+    }
+
+    #[test]
+    #[ignore = "slow: binary Akita on a 2^17-cycle trace with the lane's W"]
+    fn mldsa87_linked_guest_4_under_akita() {
+        linked_guest::<crate::pcs::Akita>(crate::mldsa::lane::Set::Mldsa87, 4, 1);
+    }
+
+    /// The multiplications the baseline guests execute per signature (each one an M-table row, proved by the M lanes
+    /// and BitZ on `main`), by operation. `cargo test --release --lib mldsa_baseline_m_census -- --ignored --nocapture`
+    #[test]
+    #[ignore = "a report, not a check"]
+    fn mldsa_baseline_m_census() {
+        for entry in ["mldsa-guests/mldsa-batch-1", "mldsa87-guests/mldsa87-batch-1"] {
+            let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("../../tests/fixtures/{entry}"));
+            let (elf, config, fixture) = crate::zkvm::prover::inputs::load_guest(&dir, None).unwrap();
+            let (_, facts, run) = crate::zkvm::prover::assemble::parts_and_run_from_elf::<crate::pcs::hash::DefaultHash>(&elf, config, &fixture, STANDARD_PROVIDERS).unwrap();
+            let mut by: std::collections::BTreeMap<String, usize> = Default::default();
+            for c in &run.cycles {
+                for op in crate::zkvm::rom::MOp::ALL {
+                    if c.mop & (1 << op.mop_bit()) != 0 {
+                        *by.entry(format!("{op:?}")).or_default() += 1;
+                    }
+                }
+            }
+            let total: usize = by.values().sum();
+            eprintln!("{entry}: {} cycles, {total} M cycles (l = {}): {by:?}", run.cycles.len(), facts.l);
+        }
+    }
+
+    /// How many linked ML-DSA signatures fit one proof under each PCS's certified trace-slot sizes (specs/nullstar/mldsa.md
+    /// O5): G's committed size from the zkVM's own layout for 2^b records, W's 2^(CALL_LOG + b) bits and a trace of
+    /// `MLDSA_ROWS_PER_SIG` rows per record (default 16,840: the 512-byte-message guest's measured cost per accepted
+    /// record; every record accepted), against `committed_log` for WHIR, flock and Akita.
+    /// `cargo test --release --lib mldsa_linked_capacity -- --ignored --nocapture`
+    #[test]
+    #[ignore = "a report, not a check"]
+    fn mldsa_linked_capacity() {
+        use crate::mldsa::lane::Set;
+        use crate::pcs::{Lifetime, Role};
+        use crate::subprotocols::mtable::NO_TABLE;
+        use crate::zkvm::columns::{Component, GLayout};
+        use crate::pcs::TRACE;
+        use crate::zkvm::prover::slots::committed_log;
+        let per_sig: usize = std::env::var("MLDSA_ROWS_PER_SIG").ok().and_then(|x| x.parse().ok()).unwrap_or(16_840);
+        // The 128-record fixture's key fixes w_f (the guest's code window); check the model against its real layout.
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/mldsa87-linked-guests/mldsa87-linked-128");
+        let scratch_dir = scratch::<crate::pcs::hash::DefaultHash>("mldsa-capacity");
+        let env = KeyEnv { scratch: &scratch_dir };
+        let (parts, _) = crate::zkvm::prover::inputs::guest_parts_trusted::<crate::pcs::hash::DefaultHash>(&dir, None, &env).unwrap();
+        let w_hi = super::super::slots::log_w_hi(parts.key.w_f + 1);
+        let real = &parts.slots.g;
+        eprintln!("fixture mldsa87-linked-128: n = {}, n_G = {}, placed {:?}", real.n, real.n_g, real.placed.iter().map(|(c, _, l)| (format!("{c:?}"), *l)).collect::<Vec<_>>());
+        let fits = |n_g: usize| -> [bool; 3] {
+            let ok = |r: crate::pcs::PcsResult<u32>| r.is_ok();
+            [
+                ok(committed_log::<crate::pcs::hash::DefaultHash>(TRACE, Role::Trace, Lifetime::Proof, n_g as u32)),
+                ok(committed_log::<crate::pcs::flock::FlockSlim>(TRACE, Role::Trace, Lifetime::Proof, n_g as u32)),
+                ok(committed_log::<crate::pcs::Akita>(TRACE, Role::Trace, Lifetime::Proof, n_g as u32)),
+            ]
+        };
+        for set in [Set::Mldsa44, Set::Mldsa87] {
+            eprintln!("{set}: b, trace n, W log, n_G, WHIR / flock / Akita");
+            let mut last = [None; 3];
+            for b in 0..=set.b_max() {
+                let rows = (per_sig << b) + 8192;
+                let n = (rows.next_power_of_two().trailing_zeros() as usize).max(17);
+                let g = GLayout::new(n, NO_TABLE, NO_TABLE, NO_TABLE, w_hi, Some((b + 3) as u8), Some(set.n_w(b)));
+                let f = fits(g.n_g);
+                for (k, ok) in f.iter().enumerate() {
+                    if *ok {
+                        last[k] = Some(b);
+                    }
+                }
+                let w = g.placed.iter().find(|(c, _, _)| *c == Component::W).map(|x| x.2).unwrap();
+                eprintln!("  b = {b:2}: n = {n:2}, W 2^{w}, n_G = {}, {:?}", g.n_g, f);
+            }
+            eprintln!("{set}: largest b: WHIR {:?}, flock {:?}, Akita {:?}", last[0], last[1], last[2]);
+        }
+    }
+
+    /// The fixed-length message variant (V17) on its 4-record guests, under every PCS backend (Akita: slow).
+    #[test]
+    fn mldsa_linked_m512_guest_4() {
+        linked_guest::<crate::pcs::hash::DefaultHash>(crate::mldsa::lane::Set::Mldsa44Msg, 4, 1);
+        linked_guest::<crate::pcs::hash::DefaultHash>(crate::mldsa::lane::Set::Mldsa87Msg, 4, 1);
+    }
+
+    #[test]
+    fn mldsa_linked_m512_guest_4_under_flock() {
+        linked_guest::<crate::pcs::flock::FlockSlim>(crate::mldsa::lane::Set::Mldsa44Msg, 4, 1);
+        linked_guest::<crate::pcs::flock::FlockSlim>(crate::mldsa::lane::Set::Mldsa87Msg, 4, 1);
+    }
+
+    #[test]
+    #[ignore = "slow: binary Akita on a 2^17-cycle trace with the lane's W"]
+    fn mldsa_linked_m512_guest_4_under_akita() {
+        linked_guest::<crate::pcs::Akita>(crate::mldsa::lane::Set::Mldsa44Msg, 4, 1);
+        linked_guest::<crate::pcs::Akita>(crate::mldsa::lane::Set::Mldsa87Msg, 4, 1);
+    }
+
+    /// V17: in the fixed-length variant the lane binds each verdict to the record's message. A changed message byte
+    /// turns that record's verdict to 0 (μ is no longer the message's); with U holding the lane's verdicts the proof
+    /// verifies and the guest counts one record fewer, and U claiming the old verdict is refused by the assembly.
+    #[test]
+    fn mldsa_linked_m512_changed_message_turns_the_verdict() {
+        use crate::mldsa::lane::{LaneWitness, Set};
+        use crate::zkvm::prover::assemble::{Preprocessed, TrustedCommitment};
+        type B = crate::pcs::hash::DefaultHash;
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/mldsa-linked-guests/mldsa-linked-m512-4");
+        let (elf, config, fixture) = crate::zkvm::prover::inputs::load_guest(&dir, None).unwrap();
+        let json = std::fs::read(dir.join("program.json")).unwrap();
+        let scratch_dir = scratch::<B>("mldsa-m512-changed-message");
+        let env = KeyEnv { scratch: &scratch_dir };
+        let set = Set::Mldsa44Msg;
+        // Record 0's message starts after tr: STMT_TR + 64 = pk ‖ σ ‖ μ ‖ tr.
+        let [_, _, stmt_mu, _, _, _] = set.record_layout();
+        let mut changed = fixture.clone();
+        changed.trusted_advice[stmt_mu + 64 + 64 + 5] ^= 1;
+        let honest = LaneWitness::from_advice(set, &fixture.trusted_advice, 2).unwrap().verdicts();
+        let lane = LaneWitness::from_advice(set, &changed.trusted_advice, 2).unwrap();
+        assert!(honest[0] && !lane.verdicts()[0] && honest[1..] == lane.verdicts()[1..], "only record 0's verdict turns");
+        // U still claiming the old verdict: the assembly refuses it.
+        let trusted = TrustedCommitment::<B>::new(&config, &changed.trusted_advice, &env).unwrap();
+        let pre = || Preprocessed::<B>::full_from_json(&elf, &json, STANDARD_PROVIDERS).unwrap();
+        assert!(pre().parts_trusted(&changed, &trusted).is_err());
+        // U holding the lane's verdicts: the proof verifies and counts one fewer.
+        changed.untrusted_advice[..32].copy_from_slice(&lane.verdict_words());
+        let (parts, _, _) = pre().parts_trusted(&changed, &trusted).unwrap();
+        let (pk, vk) = keys::<B>(&parts.slots.pcs, &env);
+        let (public, witness) = (parts.public(), parts.witness());
+        let narg = prove::<B>(&pk, &public, &witness, witness.slots.words.clone(), vec![trusted.pre(&env).unwrap()]).unwrap().0;
+        verify_unadmitted::<B>(&vk, &public, Some(&trusted.encoding), &narg).expect("the honest proof verifies");
+        assert_eq!(parts.statement.outputs[0] as usize, honest.iter().filter(|&&v| v).count() - 1);
+    }
+
+    /// ML-DSA-87 linked mode on its guest (records of 8192 bytes, μ read by bytes).
+    #[test]
+    fn mldsa87_linked_guest_4() {
+        linked_guest::<crate::pcs::hash::DefaultHash>(crate::mldsa::lane::Set::Mldsa87, 4, 1);
+    }
+
+    /// ML-DSA-87 linked mode (specs/nullstar/mldsa.md V13) against the forgeries the set adds: the honest proof of the
+    /// one-record ML-DSA-87 guest is rejected under the ML-DSA-44 lane (another statement and parameter-set identity;
+    /// refused before the transcript when only one of them says 44), and a flipped verdict word in U has no
+    /// verifying proof.
+    #[test]
+    fn mldsa87_linked_rejects_another_set_and_a_forged_verdict() {
+        use crate::mldsa::lane::{Lane, LanePublic, LaneWitness, Set};
+        type B = crate::pcs::hash::DefaultHash;
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/mldsa87-linked-guests/mldsa87-linked-1");
+        let (elf, config, fixture) = crate::zkvm::prover::inputs::load_guest(&dir, None).unwrap();
+        let scratch_dir = scratch::<B>("mldsa87-linked-forgeries");
+        let env = KeyEnv { scratch: &scratch_dir };
+        let make = |untrusted: Vec<u8>| {
+            let fixture = Fixture { untrusted_advice: untrusted, ..fixture.clone() };
+            let (mut parts, _) = parts_from_elf::<B>(&elf, config, &fixture, STANDARD_PROVIDERS).unwrap();
+            let (_, encoding, carriers) = commit_trusted::<B>(&config, &fixture.trusted_advice, &env);
+            add_trusted_advice::<B>(&mut parts, &fixture.trusted_advice, &encoding, carriers);
+            attach_lane::<B>(&mut parts, LanePublic::new(Set::Mldsa87, 0), LaneWitness::from_advice(Set::Mldsa87, &fixture.trusted_advice, 0).unwrap());
+            (parts, encoding)
+        };
+        let (parts, encoding) = make(fixture.untrusted_advice.clone());
+        let pair = keys::<B>(&parts.slots.pcs, &env);
+        let c_t = || vec![commit_trusted::<B>(&config, &fixture.trusted_advice, &env).0];
+        let (narg, _) = honest::<B>(&pair, &parts, c_t, Some(&encoding), "linked ML-DSA-87, one record");
+        let (pk, vk) = &pair;
+        // A program key declaring ML-DSA-44 (its 8192-byte trusted region holds two 44 records: b = 1): refused before
+        // the transcript (row V12).
+        let k44 = ProgramKey { mldsa: Some(Lane::new(Set::Mldsa44, 1)), ..parts.key.clone() };
+        refused("an ML-DSA-87 proof for a program declaring ML-DSA-44", verify_unadmitted::<B>(vk, &PublicJ { key: &k44, ..parts.public() }, Some(&encoding), &narg), "(V12)");
+        // ML-DSA-44 everywhere (key, parameters and the lane's public input): another key digest, identity and fork.
+        let p44 = ProofParams { mldsa: Some(Lane::new(Set::Mldsa44, 1)), ..parts.params };
+        let l44 = LanePublic::new(Set::Mldsa44, 1);
+        rejected(
+            "an ML-DSA-87 proof under the ML-DSA-44 lane",
+            verify_unadmitted::<B>(vk, &PublicJ { key: &k44, params: &p44, mldsa: Some(&l44), ..parts.public() }, Some(&encoding), &narg),
+        );
+        // The other verdict in U: the lane's claim on U is false.
+        let mut forged_u = fixture.untrusted_advice.clone();
+        forged_u[0] ^= 1;
+        let (forged, _) = make(forged_u);
+        let (fp, fw) = (forged.public(), forged.witness());
+        match prove::<B>(pk, &fp, &fw, fw.slots.words.clone(), c_t()) {
+            Err(e) => eprintln!("I1 {}: the forged ML-DSA-87 verdict: the prover failed ({e})", name::<B>()),
+            Ok((bad, _)) => rejected("an ML-DSA-87 verdict word that is not the lane's", verify_unadmitted::<B>(vk, &fp, Some(&encoding), &bad)),
+        }
+    }
+
+    /// `MLDSA_LINKED_N="1 4 32 128" MLDSA_REPS=3 MLDSA_PCS=whir|flock|akita cargo test --release --lib
+    /// mldsa_linked_bench -- --ignored --nocapture`
+    #[test]
+    #[ignore = "benchmark"]
+    fn mldsa_linked_bench() {
+        let ns: Vec<usize> = std::env::var("MLDSA_LINKED_N").unwrap_or_else(|_| "1 4 32".into()).split_whitespace().filter_map(|x| x.parse().ok()).collect();
+        let reps: usize = std::env::var("MLDSA_REPS").ok().and_then(|x| x.parse().ok()).unwrap_or(3);
+        // Time the verifier as a release build runs it: without the test-only vacuity probe.
+        crate::pcs::channel::VACUITY_PROBE.store(false, std::sync::atomic::Ordering::Relaxed);
+        // MLDSA_SET=87 for the ML-DSA-87 guests, 44m or 87m for the fixed-length message variant's (V17); ML-DSA-44
+        // otherwise.
+        let set = match std::env::var("MLDSA_SET").as_deref() {
+            Ok("87") => crate::mldsa::lane::Set::Mldsa87,
+            Ok("44m") => crate::mldsa::lane::Set::Mldsa44Msg,
+            Ok("87m") => crate::mldsa::lane::Set::Mldsa87Msg,
+            _ => crate::mldsa::lane::Set::Mldsa44,
+        };
+        for n in ns {
+            match std::env::var("MLDSA_PCS").as_deref() {
+                Ok("flock") => linked_guest::<crate::pcs::flock::FlockSlim>(set, n, reps),
+                Ok("akita") => linked_guest::<crate::pcs::Akita>(set, n, reps),
+                _ => linked_guest::<crate::pcs::hash::DefaultHash>(set, n, reps),
+            };
+        }
+    }
+
+    #[test]
+    fn mldsa_linked_fibonacci_valid_signature() {
+        fibonacci_with_linked_mldsa::<crate::pcs::hash::DefaultHash>(true);
+    }
+
+    #[test]
+    fn mldsa_linked_fibonacci_invalid_signature() {
+        fibonacci_with_linked_mldsa::<crate::pcs::hash::DefaultHash>(false);
+    }
+
+    /// Linked mode under Akita (W in G, T precommitted under Akita's grouped layout) and flock. Akita's two proofs (the
+    /// honest one and the forged verdict's) take minutes: run it with `--ignored`.
+    #[test]
+    #[ignore = "slow: two Akita proofs, about 5 minutes"]
+    fn mldsa_linked_fibonacci_under_akita() {
+        fibonacci_with_linked_mldsa::<crate::pcs::Akita>(true);
+    }
+
+    #[test]
+    fn mldsa_linked_fibonacci_under_flock() {
+        fibonacci_with_linked_mldsa::<crate::pcs::flock::FlockSlim>(true);
+    }
+
     /// The lanes end to end under `B`, on fibonacci with an M table of 2^L_MIN padding rows (ℓ selected: the honest
     /// prover takes none) and a second proof of the same parameter set on another input:
     /// - the M lane's fork (J13.2): σ_M is the main transcript's first squeeze after the commitment exchange. The
@@ -857,7 +1444,7 @@ mod tests {
         let (other, other_sizes) = proved(&other_parts);
         let public = parts.public();
 
-        let (lanes, main) = split(&narg, true, true, false).unwrap();
+        let (lanes, main) = split(&narg, true, true, false, false).unwrap();
         let (m, trees_m) = (lanes.m.expect("an M lane section"), lanes.trees_m.expect("a Trees M lane section"));
         assert!(!m.is_empty() && sizes.m_lane == 8 + m.len(), "an M lane section");
         assert!(!trees_m.is_empty() && sizes.trees_m_lane == 8 + trees_m.len(), "a Trees M lane section");
@@ -882,7 +1469,7 @@ mod tests {
                 }
                 jt::m_lane_verifier(seed, m)
             };
-            Ok(super::super::frontend::verify_with(v, &public, open, |_, l| l.finish()).map_err(|e| format!("{e:?}"))?.0)
+            Ok(super::super::frontend::verify_with(v, &public, open, |_, l| l.finish(), None).map_err(|e| format!("{e:?}"))?.0)
         })
         .expect("the honest proof verifies");
         let sigma_tm = sigma_tm.expect("the verifier reached the Trees M fork");
@@ -916,16 +1503,16 @@ mod tests {
     #[test]
     fn m_lane_split() {
         let main = [7u8, 8, 9];
-        assert_eq!(split(&main, false, false, false).unwrap(), (LaneSections::default(), &main[..]));
-        let lanes = LaneNargs { m: Some(vec![1, 2]), trees_m: Some(vec![5]), keccak: None };
+        assert_eq!(split(&main, false, false, false, false).unwrap(), (LaneSections::default(), &main[..]));
+        let lanes = LaneNargs { m: Some(vec![1, 2]), trees_m: Some(vec![5]), keccak: None, mldsa: None };
         let (proof, sizes) = frame(lanes, main.to_vec(), Sizes::default());
         assert_eq!(
             (proof.as_slice(), sizes.m_lane, sizes.trees_m_lane, sizes.lanes()),
             (&[2, 0, 0, 0, 0, 0, 0, 0, 1, 2, 1, 0, 0, 0, 0, 0, 0, 0, 5, 7, 8, 9][..], 10, 9, 19)
         );
-        assert_eq!(split(&proof, true, true, false).unwrap(), (LaneSections { m: Some(&[1u8, 2][..]), trees_m: Some(&[5u8][..]), keccak: None }, &main[..]));
+        assert_eq!(split(&proof, true, true, false, false).unwrap(), (LaneSections { m: Some(&[1u8, 2][..]), trees_m: Some(&[5u8][..]), keccak: None, mldsa: None }, &main[..]));
         assert_eq!(frame(LaneNargs::default(), main.to_vec(), Sizes::default()).0, main);
-        assert_eq!(split(&[0; 16], true, true, false).unwrap(), (LaneSections { m: Some(&[][..]), trees_m: Some(&[][..]), keccak: None }, &[][..]));
+        assert_eq!(split(&[0; 16], true, true, false, false).unwrap(), (LaneSections { m: Some(&[][..]), trees_m: Some(&[][..]), keccak: None, mldsa: None }, &[][..]));
         let m_section = [&2u64.to_le_bytes()[..], &[1, 2]].concat();
         for (what, bad, error) in [
             ("a proof shorter than the M lane header", vec![0u8; 7], "a proof shorter than its M lane header"),
@@ -935,7 +1522,7 @@ mod tests {
             ("a Trees M lane length one beyond the proof", [&m_section[..], &4u64.to_le_bytes()[..], &[0; 3]].concat(), "a Trees M lane length beyond the proof"),
             ("a Trees M lane length of u64::MAX", [&m_section[..], &u64::MAX.to_le_bytes()[..], &[0; 3]].concat(), "a Trees M lane length beyond the proof"),
         ] {
-            let got = split(&bad, true, true, false).err().map(|e| e.to_string());
+            let got = split(&bad, true, true, false, false).err().map(|e| e.to_string());
             // u64::MAX is above usize only on 32-bit targets; on 64-bit it is beyond the proof.
             let above_usize = error.replace("beyond the proof", "above usize");
             assert!(got.as_deref() == Some(error) || got.as_deref() == Some(above_usize.as_str()), "{what}: {got:?}");

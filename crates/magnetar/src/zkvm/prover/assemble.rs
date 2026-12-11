@@ -1,6 +1,6 @@
 //! Prepare the public inputs and witness from a guest ELF, its memory configuration, and a fixture.
 
-use super::advice::{d_u_byte, AdvicePublic, AdviceWitness};
+use super::advice::{d_u_byte, trusted_slot_spec, AdvicePublic, AdviceWitness, TrustedAdvice};
 use super::circuit::CircuitsJ;
 use super::exec::{CycleJ, RunJ, WindowRam};
 use crate::subprotocols::router::rows::FetchTable;
@@ -19,9 +19,10 @@ use crate::zkvm::jolt_eei::layout::MemConfig;
 use crate::zkvm::jolt_eei::Fixture;
 use crate::subprotocols::mtable::pairs::{self, MRecord, PairTable};
 use crate::subprotocols::mtable::{self, honest_row, prefix, MRow, MTable};
-use crate::pcs::Pcs;
+use crate::pcs::{KeyEnv, Lifetime, Pcs, Precommitment, Role};
+use super::slots::{committed_log, precommit, TRUSTED};
 use crate::zkvm::rom::MOp;
-use crate::zkvm::statement::JoltStatement;
+use crate::zkvm::statement::{trusted_advice_digest, JoltStatement};
 use crate::zkvm::prover::RAM_START;
 use crate::zkvm::witness::{ChunkFill, Planes};
 
@@ -41,6 +42,38 @@ pub fn parts_from_elf<B: Pcs>(
     Ok((parts, facts))
 }
 
+/// Trusted advice as its provider commits it (J10.5): C_T's precommitment, its encoding (what the verifier receives
+/// and the statement digests) and T's carriers at the committed size. The provider runs this once per T; the prover
+/// takes the encoding and carriers ([`Preprocessed::parts_trusted`]) and the precommitment ([`TrustedCommitment::pre`]).
+pub struct TrustedCommitment<B: Pcs> {
+    pub encoding: Vec<u8>,
+    pub carriers: Vec<u128>,
+    spec: crate::pcs::SlotSpec,
+    _b: std::marker::PhantomData<fn() -> B>,
+}
+
+impl<B: Pcs> TrustedCommitment<B> {
+    /// Commit `trusted` (at most `config.max_trusted_advice_size` bytes) under `B` in `env`.
+    pub fn new(config: &MemConfig, trusted: &[u8], env: &KeyEnv) -> Result<Self, String> {
+        let t = TrustedAdvice::new(trusted, config.max_trusted_advice_size).map_err(s("trusted advice"))?;
+        let log = committed_log::<B>(TRUSTED, Role::TrustedAdvice, Lifetime::Trusted, t.n_t()).map_err(s("trusted slot"))?;
+        let carriers = t.carriers(log).map_err(s("trusted carriers"))?;
+        let spec = trusted_slot_spec(log);
+        let (_, encoding) = precommit::<B>(&spec, &carriers, env).map_err(s("C_T"))?;
+        Ok(TrustedCommitment { encoding, carriers, spec, _b: std::marker::PhantomData })
+    }
+
+    /// C_T's precommitment, the trusted slot's entry of `e2e::prove`'s list. A proof consumes its precommitments, so
+    /// each proof takes a fresh one; its encoding is [`TrustedCommitment::encoding`] (the commitment is deterministic).
+    pub fn pre(&self, env: &KeyEnv) -> Result<Precommitment<B>, String> {
+        let (pre, encoding) = precommit::<B>(&self.spec, &self.carriers, env).map_err(s("C_T"))?;
+        if encoding != self.encoding {
+            return Err("C_T: the precommitment's encoding changed".into());
+        }
+        Ok(pre)
+    }
+}
+
 /// [`parts_from_elf`] from the stored run (the assembly before G5's M4, the oracle of the streamed one), which it also
 /// returns with its cycles, for the tests that read them (128 B per cycle kept).
 #[cfg(test)]
@@ -50,7 +83,7 @@ pub fn parts_and_run_from_elf<B: Pcs>(
     fixture: &Fixture,
     providers: &[&dyn TemplateProvider],
 ) -> Result<(ProverInputs, RunFacts, RunJ), String> {
-    let (parts, facts, run, _) = Preprocessed::<B>::full(elf, config, providers)?.assemble(fixture, true)?;
+    let (parts, facts, run, _) = Preprocessed::<B>::full(elf, config, providers)?.assemble(fixture, None, true)?;
     Ok((parts, facts, run.ok_or("the run was not kept")?))
 }
 
@@ -69,7 +102,7 @@ pub fn parts_from_elf_with_l<B: Pcs>(
     let pass = Pass::from_here(stored);
     let (parts, facts, _) = crate::runtime::workers::install("prover::assemble::parts_from_elf_with_l", move || {
         let Preprocessed { record, key, table, committed } = pre;
-        parts_of::<B>(&record, key, table, fixture, committed.as_ref(), pass, Some(l))
+        parts_of::<B>(&record, key, table, fixture, None, committed.as_ref(), pass, Some(l))
     })?;
     Ok((parts, facts))
 }
@@ -104,9 +137,22 @@ pub struct Preprocessed<B: Pcs> {
 impl<B: Pcs> Preprocessed<B> {
     /// Full-program mode (J9.3 mode 0): the key and table from every provider's templates.
     pub fn full(elf: &[u8], config: MemConfig, providers: &[&dyn TemplateProvider]) -> Result<Self, String> {
+        Self::full_with(elf, config, providers, None)
+    }
+
+    /// [`Preprocessed::full`] from the program's `program.json`, which gives its memory configuration and, when it
+    /// declares one (`mldsa_lane`), the ML-DSA lane the key carries (V12.5).
+    pub fn full_from_json(elf: &[u8], program_json: &[u8], providers: &[&dyn TemplateProvider]) -> Result<Self, String> {
+        let keygen = KeygenOptions { mode: Some(ProgramMode::Full), n_max: None, mldsa: None };
+        let declared = super::keygen::program_record(elf, program_json, &keygen).map_err(s("program record"))?;
+        Self::full_with(elf, declared.config, providers, declared.mldsa)
+    }
+
+    /// [`Preprocessed::full`] with the program key declaring the ML-DSA lane `mldsa` (V12.5), if any.
+    pub fn full_with(elf: &[u8], config: MemConfig, providers: &[&dyn TemplateProvider], mldsa: Option<crate::mldsa::lane::Lane>) -> Result<Self, String> {
         // On the prover's rayon pool ([`crate::runtime::workers`]): the program record and key.
         crate::runtime::workers::install("prover::assemble::Preprocessed::full", || {
-            let keygen = KeygenOptions { mode: Some(ProgramMode::Full), n_max: None };
+            let keygen = KeygenOptions { mode: Some(ProgramMode::Full), n_max: None, mldsa };
             let record = program_record_with(elf, config, &keygen).map_err(s("program record"))?;
             let (key, table) = program_key(&record, providers).map_err(s("program key"))?;
             Ok(Preprocessed { record, key, table, committed: None })
@@ -117,7 +163,7 @@ impl<B: Pcs> Preprocessed<B> {
     pub fn committed(elf: &[u8], config: MemConfig, providers: &[&dyn TemplateProvider], env: &crate::pcs::KeyEnv) -> Result<Self, String> {
         // On the prover's rayon pool ([`crate::runtime::workers`]): the program record and the key with C_P.
         crate::runtime::workers::install("prover::assemble::Preprocessed::committed", || {
-            let keygen = KeygenOptions { mode: Some(ProgramMode::Committed), n_max: None };
+            let keygen = KeygenOptions { mode: Some(ProgramMode::Committed), n_max: None, mldsa: None };
             let record = program_record_with(elf, config, &keygen).map_err(s("program record"))?;
             let (key, table, committed) = program_key_committed::<B>(&record, providers, env).map_err(s("program key"))?;
             Ok(Preprocessed { record, key, table, committed: Some(committed) })
@@ -130,16 +176,26 @@ impl<B: Pcs> Preprocessed<B> {
     /// across this call while the guest may print. That was already so for a caller that is not a worker of the
     /// prover's pool, whose call runs on such a worker.
     pub fn parts(self, fixture: &Fixture) -> Result<(ProverInputs, RunFacts, Option<CommittedProgram<B>>), String> {
-        let (parts, facts, _, committed) = self.assemble(fixture, false)?;
+        let (parts, facts, _, committed) = self.assemble(fixture, None, false)?;
         Ok((parts, facts, committed))
     }
 
-    fn assemble(self, fixture: &Fixture, stored: bool) -> Result<(ProverInputs, RunFacts, Option<RunJ>, Option<CommittedProgram<B>>), String> {
+    /// [`Preprocessed::parts`] with the fixture's trusted advice committed as `trusted` (its provider's C_T, which
+    /// must be the commitment of `fixture.trusted_advice`): the statement carries C_T's digest, the advice part its
+    /// trusted term and the slots T's. When the program key declares an ML-DSA lane (V12.5), the lane's witness is
+    /// computed from T's records, its verdicts must be the first 2^b words of the fixture's untrusted advice, and G
+    /// gains its component W.
+    pub fn parts_trusted(self, fixture: &Fixture, trusted: &TrustedCommitment<B>) -> Result<(ProverInputs, RunFacts, Option<CommittedProgram<B>>), String> {
+        let (parts, facts, _, committed) = self.assemble(fixture, Some(trusted), false)?;
+        Ok((parts, facts, committed))
+    }
+
+    fn assemble(self, fixture: &Fixture, trusted: Option<&TrustedCommitment<B>>, stored: bool) -> Result<(ProverInputs, RunFacts, Option<RunJ>, Option<CommittedProgram<B>>), String> {
         let pass = Pass::from_here(stored);
         // On the prover's rayon pool ([`crate::runtime::workers`]): the honest run and the planes.
         crate::runtime::workers::install("prover::assemble::Preprocessed::assemble", || {
             let Preprocessed { record, key, table, committed } = self;
-            let (parts, facts, run) = parts_of::<B>(&record, key, table, fixture, committed.as_ref(), pass, None)?;
+            let (parts, facts, run) = parts_of::<B>(&record, key, table, fixture, trusted, committed.as_ref(), pass, None)?;
             Ok((parts, facts, run, committed))
         })
     }
@@ -171,7 +227,9 @@ impl Pass {
     }
 }
 
-/// Build the parts of a record's run under its key and table. `committed` supplies the program slot.
+/// Build the parts of a record's run under its key and table. `trusted` is the fixture's trusted advice as committed
+/// (none: the statement has no trusted advice); `committed` supplies the program slot. With trusted advice and a key
+/// declaring an ML-DSA lane, the lane's witness comes from T's records (V12.5).
 /// The tracer executes the guest once. A first pass over its trace gives n, L, ℓ, d_U and the outputs, and keeps
 /// checkpoints of the run; the witness is then built from them in parallel ([`replayed_witness`]). `pass` says on
 /// which thread each runs, or builds from the stored run instead and returns it (the tests' oracle). `l`, when given,
@@ -182,6 +240,7 @@ fn parts_of<B: Pcs>(
     key: ProgramKey,
     table: TableJ,
     fixture: &Fixture,
+    trusted: Option<&TrustedCommitment<B>>,
     committed: Option<&CommittedProgram<B>>,
     pass: Pass,
     l: Option<usize>,
@@ -228,7 +287,7 @@ fn parts_of<B: Pcs>(
         inputs: fixture.input.clone(),
         outputs: facts.outputs.clone(),
         panic: facts.panic,
-        trusted_advice: None,
+        trusted_advice: trusted.map(|t| trusted_advice_digest(backend as u8, &t.encoding)),
         d_u: facts.d_u.map(|d| d as u8),
     };
     let params = ProofParams {
@@ -240,6 +299,7 @@ fn parts_of<B: Pcs>(
         bitz: crate::subprotocols::bitz::Profile::SHIPPED,
         a_mode: 1,
         backend,
+        mldsa: key.mldsa_lane(),
     };
     key.check_proof(&params, &statement).map_err(s("proof parameters"))?;
     let circuits = CircuitsJ::new(facts.n, facts.l_ram, table.w_pc(), table.ops, facts.l != mtable::NO_TABLE).map_err(s("circuits"))?;
@@ -274,8 +334,27 @@ fn parts_of<B: Pcs>(
         (None, None) => unreachable!("a run or its checkpoints"),
     };
     m.end(None);
-    let advice = AdvicePublic::new(&record.config, facts.l_ram, d_u_byte(statement.d_u), false).map_err(s("advice public"))?;
-    let advice_w = AdviceWitness { untrusted: fixture.untrusted_advice.clone(), trusted: Vec::new() };
+    let advice = AdvicePublic::new(&record.config, facts.l_ram, d_u_byte(statement.d_u), trusted.is_some()).map_err(s("advice public"))?;
+    let advice_w = AdviceWitness {
+        untrusted: fixture.untrusted_advice.clone(),
+        trusted: if trusted.is_some() { fixture.trusted_advice.clone() } else { Vec::new() },
+    };
+    // The ML-DSA lane's witness from T's records (V12.5); check_proof has required trusted advice and d_U ≥ b + 3.
+    let lane = match params.mldsa {
+        None => None,
+        Some(lane) => {
+            let m = crate::runtime::measure::scope("parts.mldsa_lane", None);
+            // (the lane's witness: W's words for every call, from T's records)
+            let b = lane.b as usize;
+            let wit = crate::mldsa::lane::LaneWitness::from_advice(lane.set, &fixture.trusted_advice, b).map_err(s("ML-DSA lane witness"))?;
+            let verdicts = wit.verdict_words();
+            if fixture.untrusted_advice.get(..verdicts.len()) != Some(&verdicts[..]) {
+                return Err(format!("untrusted advice: its first {} words are not the {} verdicts of trusted advice's records", 1usize << b, lane.set));
+            }
+            m.end(None);
+            Some((crate::mldsa::lane::LanePublic::new(lane.set, b), wit))
+        }
+    };
     let program = match committed {
         None => {
             let words = super::ram::le_words(&runtime_bytes(record));
@@ -310,6 +389,7 @@ fn parts_of<B: Pcs>(
             Some(c) => ProgramWitness { slot: Some(c.slot.clone()) },
         },
         slots_w: SlotWitness { words: Vec::new(), program: None, trusted: None },
+        mldsa: lane,
     };
     // G packed in GLayout::new's order (`SlotWitness::for_program`, P.T from the pair witness); no U without untrusted
     // advice.
@@ -320,9 +400,12 @@ fn parts_of<B: Pcs>(
         None => None,
     };
     let m = crate::runtime::measure::scope("parts.g_pack", None);
-    let mut slots_w = SlotWitness::for_program(&parts.slots.g, &parts.circuits, &parts.cpu, &parts.witness().m, u.as_deref());
+    let w: Option<Vec<u64>> = parts.mldsa.as_ref().map(|(_, wit)| wit.w_words());
+    let mut slots_w = SlotWitness::for_program(&parts.slots.g, &parts.circuits, &parts.cpu, &parts.witness().m, u.as_deref(), w.as_deref());
+    drop(w);
     // The program slot's carriers as committed (J10.4: Prog, zero above its 2^n_P bits, at 2^c_P carriers).
     slots_w.program = committed.map(|c| c.slot.committed_carriers(c.log_carriers));
+    slots_w.trusted = trusted.map(|t| t.carriers.clone());
     parts.slots_w = slots_w;
     #[cfg(feature = "pcs-flock")]
     if let Some(t) = super::keccak_shout::descriptor(&parts.public()) {
@@ -991,7 +1074,7 @@ mod tests {
             let (elf, config, fixture) = crate::zkvm::prover::testkit::corpus_guest(name);
             let pre =
                 || Preprocessed::<B>::committed(&elf, config, STANDARD_PROVIDERS, &env).unwrap();
-            let (stored, stored_facts, run, _) = pre().assemble(&fixture, true).unwrap();
+            let (stored, stored_facts, run, _) = pre().assemble(&fixture, None, true).unwrap();
             assert!(run.is_some(), "{name}: the stored run");
             let (parts, facts, _) = pre().parts(&fixture).unwrap();
             assert_eq!(facts, stored_facts, "{name}: the facts");

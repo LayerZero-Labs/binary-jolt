@@ -422,7 +422,7 @@ fn peak_rss() -> Result<u64, Value> {
 fn verify_without_witness<B: Pcs>(parts: ProverInputs, vk: &B::VerifierKey, c_t: Option<&[u8]>, narg: &[u8]) -> Result<(u128, u64), Value> {
     use magnetar::zkvm::prover::params::ProgramMode;
     let ProverInputs { circuits, key, params, statement, table, ram, advice, program, slots,
-        cpu, mplanes, tau, pair, ram_w, advice_w, program_w, slots_w } = parts;
+        cpu, mplanes, tau, pair, ram_w, advice_w, program_w, slots_w, mldsa: _ } = parts;
     drop((cpu, mplanes, tau, pair, ram_w, advice_w, program_w, slots_w));
     magnetar::runtime::pool::clear();
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
@@ -430,7 +430,8 @@ fn verify_without_witness<B: Pcs>(parts: ProverInputs, vk: &B::VerifierKey, c_t:
     unsafe { libc::malloc_trim(0); }
     let public = PublicJ { circuits: &circuits, key: &key, params: &params, statement: &statement,
         table: (key.mode == ProgramMode::Full).then_some(&table), ram: &ram, advice: &advice,
-        program: &program, slots: &slots, modules: table.modules() };
+        program: &program, slots: &slots, modules: table.modules(),
+        mldsa: None, };
     reset_peak_rss()?;
     let start = Instant::now();
     e2e::verify_unadmitted::<B>(vk, &public, c_t, narg).map_err(|e| error("verify", e.to_string()))?;

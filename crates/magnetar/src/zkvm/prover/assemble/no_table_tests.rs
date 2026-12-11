@@ -111,9 +111,9 @@ fn forged_without_m_table(parts: &ProverInputs, cycles: &[CycleJ], mcov: Option<
     let table = m_table_of(&circuits, &cpu.planes(), Vec::new(), NO_TABLE, |_, t| cycles[t]).unwrap();
     let mplanes = table.planes(&circuits.m);
     let m = MWitness { mplanes: &mplanes, tau: &[], pair: None };
-    let slots_w = SlotWitness::for_program(&slots.g, &circuits, &cpu, &m, None);
+    let slots_w = SlotWitness::for_program(&slots.g, &circuits, &cpu, &m, None, None);
     let public = PublicJ { circuits: &circuits, params: &params, slots: &slots, ..parts.public() };
-    let wit = WitnessJ { cpu: &cpu, table: &parts.table, m, ram: &parts.ram_w, advice: &parts.advice_w, program: &parts.program_w, slots: &slots_w };
+    let wit = WitnessJ { cpu: &cpu, table: &parts.table, m, ram: &parts.ram_w, advice: &parts.advice_w, program: &parts.program_w, slots: &slots_w, mldsa: None };
     let digest = crate::zkvm::statement::statement_digest(&[0; 32], &[0; 32], &parts.statement);
     let mut tr = jt::prover(&digest);
     frontend::prove(&mut tr, &public, &wit).expect("the honest frontend proves the forged witness");

@@ -1,0 +1,173 @@
+{
+  "bitmap": [
+    4294967295,
+    0,
+    0,
+    0
+  ],
+  "cases": [
+    {
+      "case": "valid",
+      "index": 0,
+      "valid": true
+    },
+    {
+      "case": "valid",
+      "index": 1,
+      "valid": true
+    },
+    {
+      "case": "valid",
+      "index": 2,
+      "valid": true
+    },
+    {
+      "case": "valid",
+      "index": 3,
+      "valid": true
+    },
+    {
+      "case": "valid",
+      "index": 4,
+      "valid": true
+    },
+    {
+      "case": "valid",
+      "index": 5,
+      "valid": true
+    },
+    {
+      "case": "valid",
+      "index": 6,
+      "valid": true
+    },
+    {
+      "case": "valid",
+      "index": 7,
+      "valid": true
+    },
+    {
+      "case": "valid",
+      "index": 8,
+      "valid": true
+    },
+    {
+      "case": "valid",
+      "index": 9,
+      "valid": true
+    },
+    {
+      "case": "valid",
+      "index": 10,
+      "valid": true
+    },
+    {
+      "case": "valid",
+      "index": 11,
+      "valid": true
+    },
+    {
+      "case": "valid",
+      "index": 12,
+      "valid": true
+    },
+    {
+      "case": "valid",
+      "index": 13,
+      "valid": true
+    },
+    {
+      "case": "valid",
+      "index": 14,
+      "valid": true
+    },
+    {
+      "case": "valid",
+      "index": 15,
+      "valid": true
+    },
+    {
+      "case": "valid",
+      "index": 16,
+      "valid": true
+    },
+    {
+      "case": "valid",
+      "index": 17,
+      "valid": true
+    },
+    {
+      "case": "valid",
+      "index": 18,
+      "valid": true
+    },
+    {
+      "case": "valid",
+      "index": 19,
+      "valid": true
+    },
+    {
+      "case": "valid",
+      "index": 20,
+      "valid": true
+    },
+    {
+      "case": "valid",
+      "index": 21,
+      "valid": true
+    },
+    {
+      "case": "valid",
+      "index": 22,
+      "valid": true
+    },
+    {
+      "case": "valid",
+      "index": 23,
+      "valid": true
+    },
+    {
+      "case": "valid",
+      "index": 24,
+      "valid": true
+    },
+    {
+      "case": "valid",
+      "index": 25,
+      "valid": true
+    },
+    {
+      "case": "valid",
+      "index": 26,
+      "valid": true
+    },
+    {
+      "case": "valid",
+      "index": 27,
+      "valid": true
+    },
+    {
+      "case": "valid",
+      "index": 28,
+      "valid": true
+    },
+    {
+      "case": "valid",
+      "index": 29,
+      "valid": true
+    },
+    {
+      "case": "valid",
+      "index": 30,
+      "valid": true
+    },
+    {
+      "case": "valid",
+      "index": 31,
+      "valid": true
+    }
+  ],
+  "n": 32,
+  "scheme": "ML-DSA-87 (FIPS 204), external mu, ctx = \"\", ml-dsa 0.1.2",
+  "valid_count": 32
+}

@@ -1,0 +1,23 @@
+# The build workspace of the linked ML-DSA guests (build.sh instantiates it under <build-dir>/ws with @JOLT@ = the
+# Jolt checkout at the pin): the guest, built for RISC-V by Jolt's CLI through the SDK, and the runner, the host that
+# compiles, traces and records it as a corpus entry. Patches and release profile as Jolt's own workspace at the pin
+# (the same file as ../mldsa/Cargo.toml.in).
+[workspace]
+resolver = "2"
+members = ["guest", "runner"]
+
+[patch.crates-io]
+ark-bn254 = { git = "https://github.com/a16z/arkworks-algebra", branch = "dev/twist-shout" }
+ark-ff = { git = "https://github.com/a16z/arkworks-algebra", branch = "dev/twist-shout" }
+ark-ec = { git = "https://github.com/a16z/arkworks-algebra", branch = "dev/twist-shout" }
+ark-serialize = { git = "https://github.com/a16z/arkworks-algebra", branch = "dev/twist-shout" }
+
+[patch."https://github.com/a16z/jolt"]
+jolt-field = { path = "@JOLT@/crates/jolt-field" }
+jolt-poly = { path = "@JOLT@/crates/jolt-poly" }
+jolt-transcript = { path = "@JOLT@/crates/jolt-transcript" }
+jolt-inlines-ntt = { path = "@JOLT@/jolt-inlines/ntt" }
+
+[profile.release]
+debug = 1
+lto = "fat"

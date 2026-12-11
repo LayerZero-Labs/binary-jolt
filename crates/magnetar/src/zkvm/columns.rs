@@ -39,6 +39,9 @@ pub enum Component {
     /// Jolt (J7-advice.md J7.2, J10.2): U, the untrusted advice at the declared length 2^d_U bytes,
     /// U(o ‖ j) = bit o of word j (64 bits per row, 2^(d_U − 3) rows).
     U,
+    /// The ML-DSA lane's witness W (specs/nullstar/mldsa.md V12.5): 2^b calls of 2^21 bits, W(o ‖ j) = bit o of
+    /// word j (64 bits per row, 2^(15 + b) rows), bit x of call c at x + 2^21·c.
+    W,
 }
 
 impl Component {
@@ -85,7 +88,7 @@ impl Component {
             Component::Rest2 => 1,
             Component::Rest3 => 0,
             Component::PcHi(lw) => lw as usize,
-            Component::U | Component::KeccakWord(_) => 6,
+            Component::U | Component::W | Component::KeccakWord(_) => 6,
         }
     }
 
@@ -254,7 +257,7 @@ pub struct GLayout {
 }
 
 impl GLayout {
-    /// The layout of (n, ℓ, ℓ′, ℓ_g, w_hi, d_U).
+    /// The layout of (n, ℓ, ℓ′, ℓ_g, w_hi, d_U, n_W).
     ///
     /// # Panics
     ///
@@ -262,7 +265,7 @@ impl GLayout {
     /// 16, or when d_U is below 3. The public `slots::SlotLayout::for_program` builds this layout from the parameter
     /// set it is given, so it panics on such a set too; `stage::multiplication::check` refuses a parameter set whose
     /// ℓ_g does not fit before any layout is built.
-    pub fn new(n: usize, l: usize, lp: usize, l_g: usize, log_w_hi: Option<u8>, d_u: Option<u8>) -> Self {
+    pub fn new(n: usize, l: usize, lp: usize, l_g: usize, log_w_hi: Option<u8>, d_u: Option<u8>, n_w: Option<usize>) -> Self {
         use crate::subprotocols::mtable::{L_G_MIN, NO_TABLE};
         assert!(
             if l == NO_TABLE { l_g == NO_TABLE } else { (L_G_MIN.min(l)..=l).contains(&l_g) },
@@ -289,6 +292,10 @@ impl GLayout {
             // 64 bits per row, 2^(d_U - 3) rows: 2^(d_U + 3) bits.
             comps.push((Component::U, Component::U.log_width() + d as usize - 3));
         }
+        if let Some(n_w) = n_w {
+            // The ML-DSA lane's W: 2^n_W bits, after U among equal sizes.
+            comps.push((Component::W, n_w));
+        }
         comps.sort_by_key(|&(_, s)| std::cmp::Reverse(s));
         let mut base = 0usize;
         let mut placed = Vec::with_capacity(comps.len());
@@ -313,7 +320,7 @@ impl GLayout {
     /// not placed).
     pub fn row_vars(&self, c: Component) -> usize {
         match c {
-            Component::U | Component::KeccakWord(_) => self.of(c).1 - c.log_width(),
+            Component::U | Component::W | Component::KeccakWord(_) => self.of(c).1 - c.log_width(),
             c if c.is_m_general() => self.l_g,
             c if c.is_m() => self.l,
             c if c.is_pair() => self.lp,
@@ -337,7 +344,7 @@ mod tests {
     #[test]
     fn the_general_prefix_shrinks_g() {
         let g = |n, l, l_g, w_hi: Option<u8>, d_u: Option<u8>| {
-            let g = GLayout::new(n, l, crate::subprotocols::mtable::NO_TABLE, l_g, w_hi, d_u);
+            let g = GLayout::new(n, l, crate::subprotocols::mtable::NO_TABLE, l_g, w_hi, d_u, None);
             (g.n_g, g.used_bits)
         };
         assert_eq!(g(17, 14, 6, None, None), (25, 31_346_688));
@@ -347,8 +354,8 @@ mod tests {
         assert_eq!(g(17, 12, 6, Some(4), None), (25, 32_264_192));
         assert_eq!((g(20, 17, 6, Some(2), None).0, g(20, 17, 17, Some(2), None).0), (28, 29));
         assert_eq!((g(22, 19, 6, Some(2), None).0, g(22, 19, 19, Some(2), None).0), (30, 31));
-        let full = GLayout::new(20, 17, 0, 17, Some(2), None);
-        let split = GLayout::new(20, 17, 0, 6, Some(2), None);
+        let full = GLayout::new(20, 17, 0, 17, Some(2), None, None);
+        let split = GLayout::new(20, 17, 0, 6, Some(2), None, None);
         for c in Component::M_ROW {
             let rows = if c.is_m_general() { 6 } else { 17 };
             assert_eq!((split.row_vars(c), split.of(c).1), (rows, c.log_width() + rows), "{c:?}");

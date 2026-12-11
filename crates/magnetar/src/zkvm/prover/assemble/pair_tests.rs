@@ -78,7 +78,7 @@ fn none() -> Fixture {
 /// The parts, facts and (stored) run of a body.
 fn assembled(body: &[u32], stored: bool) -> (ProverInputs, RunFacts, Option<RunJ>) {
     let (elf, config) = guest(body);
-    let (parts, facts, run, _) = Preprocessed::<B>::full(&elf, config, STANDARD_PROVIDERS).unwrap().assemble(&none(), stored).unwrap();
+    let (parts, facts, run, _) = Preprocessed::<B>::full(&elf, config, STANDARD_PROVIDERS).unwrap().assemble(&none(), None, stored).unwrap();
     (parts, facts, run)
 }
 
@@ -208,14 +208,14 @@ impl Forged {
         let mplanes = m.planes(&parts.circuits.m);
         let pplanes = planes_of(&ptau);
         let mw = MWitness { mplanes: &mplanes, tau: &m.tau, pair: Some(PairWitness { tau: &ptau, planes: &pplanes }) };
-        let slots = SlotWitness::for_program(&parts.slots.g, &parts.circuits, &cpu, &mw, None);
+        let slots = SlotWitness::for_program(&parts.slots.g, &parts.circuits, &cpu, &mw, None, None);
         Forged { cpu, mplanes, tau: m.tau, ptau, pplanes, slots }
     }
 
     /// The honest prover's code on this witness: its NARG, or its refusal (an error or a panic).
     fn prove(&self, parts: &ProverInputs, keys: &Keys) -> Result<Vec<u8>> {
         let m = MWitness { mplanes: &self.mplanes, tau: &self.tau, pair: Some(PairWitness { tau: &self.ptau, planes: &self.pplanes }) };
-        let wit = WitnessJ { cpu: &self.cpu, table: &parts.table, m, ram: &parts.ram_w, advice: &parts.advice_w, program: &parts.program_w, slots: &self.slots };
+        let wit = WitnessJ { cpu: &self.cpu, table: &parts.table, m, ram: &parts.ram_w, advice: &parts.advice_w, program: &parts.program_w, slots: &self.slots, mldsa: None };
         match catch_unwind(AssertUnwindSafe(|| e2e::prove::<B>(&keys.pk, &parts.public(), &wit, self.slots.words.clone(), Vec::new()))) {
             Ok(proved) => proved.map(|(narg, _)| narg),
             Err(_) => Err("the prover panicked".into()),
@@ -300,7 +300,7 @@ fn the_pair_count_is_the_matchers_on_the_guests() {
     let guests = [("secp256k1-ecdsa-verify", true), ("p256-ecdsa-verify", true), ("recover-ecdsa", true), ("muldiv", false), ("modinv", false)];
     for (name, ecdsa) in guests {
         let (elf, config, fixture) = testkit::corpus_guest(name);
-        let options = keygen::KeygenOptions { mode: Some(ProgramMode::Committed), n_max: None };
+        let options = keygen::KeygenOptions { mode: Some(ProgramMode::Committed), n_max: None, mldsa: None };
         let record = keygen::program_record_with(&elf, config, &options).unwrap();
         let table = TableJ::build(&record, STANDARD_PROVIDERS).unwrap();
         let text = (record.image.text_start, record.image.text_end);

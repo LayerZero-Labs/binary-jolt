@@ -1,0 +1,23 @@
+[package]
+name = "mldsa-linked-guest"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[features]
+guest = []
+
+[dependencies]
+jolt = { package = "jolt-sdk", path = "@JOLT@/jolt-sdk" }
+jolt-inlines-keccak256 = { path = "@JOLT@/jolt-inlines/keccak256" }
+
+[lib]
+test = false
+doctest = false
+bench = false
+
+[[bin]]
+name = "mldsa-linked-guest"
+path = "src/main.rs"
+test = false
+bench = false
