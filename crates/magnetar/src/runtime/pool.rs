@@ -555,12 +555,42 @@ fn room_allocator() -> bool {
     MARKS.on.load(Ordering::Relaxed)
 }
 
-// SAFETY: every request goes to the system allocator unchanged; releasing pooled tables first only
-// frees memory the pool owns, and the counters are bookkeeping.
+// macOS malloc can keep even GiB-sized freed tables resident until the next
+// pressure event. Map large, normally aligned tables directly so a drop
+// releases their physical pages as soon as the next prover phase starts.
+#[inline]
+fn mapped_table(layout: std::alloc::Layout) -> bool {
+    cfg!(target_os = "macos") && layout.size() >= 4 << 20 && layout.align() <= 4096
+}
+
+unsafe fn table_alloc(layout: std::alloc::Layout, zeroed: bool) -> *mut u8 {
+    #[cfg(target_os = "macos")]
+    if mapped_table(layout) {
+        let ptr = unsafe { libc::mmap(std::ptr::null_mut(), layout.size(), libc::PROT_READ | libc::PROT_WRITE,
+            libc::MAP_PRIVATE | libc::MAP_ANON, -1, 0) };
+        return if ptr == libc::MAP_FAILED { std::ptr::null_mut() } else { ptr.cast() };
+    }
+    use std::alloc::GlobalAlloc;
+    if zeroed { unsafe { std::alloc::System.alloc_zeroed(layout) } }
+    else { unsafe { std::alloc::System.alloc(layout) } }
+}
+
+unsafe fn table_free(ptr: *mut u8, layout: std::alloc::Layout) {
+    #[cfg(target_os = "macos")]
+    if mapped_table(layout) {
+        unsafe { libc::munmap(ptr.cast(), layout.size()) };
+        return;
+    }
+    use std::alloc::GlobalAlloc;
+    unsafe { std::alloc::System.dealloc(ptr, layout) };
+}
+
+// SAFETY: the layout selects the same backend for allocation and deallocation. Anonymous mappings
+// are page-aligned and zero-filled. Reallocation preserves the common prefix of the two blocks.
 unsafe impl std::alloc::GlobalAlloc for RoomAllocator {
     unsafe fn alloc(&self, layout: std::alloc::Layout) -> *mut u8 {
         headroom(&MARKS, &STORE, large(layout.size()));
-        let p = unsafe { std::alloc::System.alloc(layout) };
+        let p = unsafe { table_alloc(layout, false) };
         if !p.is_null() {
             MARKS.count(0, large(layout.size()));
             advise_huge(p, layout.size());
@@ -570,7 +600,7 @@ unsafe impl std::alloc::GlobalAlloc for RoomAllocator {
 
     unsafe fn alloc_zeroed(&self, layout: std::alloc::Layout) -> *mut u8 {
         headroom(&MARKS, &STORE, large(layout.size()));
-        let p = unsafe { std::alloc::System.alloc_zeroed(layout) };
+        let p = unsafe { table_alloc(layout, true) };
         if !p.is_null() {
             MARKS.count(0, large(layout.size()));
             advise_huge(p, layout.size());
@@ -579,14 +609,21 @@ unsafe impl std::alloc::GlobalAlloc for RoomAllocator {
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: std::alloc::Layout) {
-        unsafe { std::alloc::System.dealloc(ptr, layout) };
+        unsafe { table_free(ptr, layout) };
         MARKS.count(large(layout.size()), 0);
     }
 
     unsafe fn realloc(&self, ptr: *mut u8, layout: std::alloc::Layout, new_size: usize) -> *mut u8 {
         let (old, new) = (large(layout.size()), large(new_size));
         headroom(&MARKS, &STORE, new.saturating_sub(old));
-        let p = unsafe { std::alloc::System.realloc(ptr, layout, new_size) };
+        let next = unsafe { std::alloc::Layout::from_size_align_unchecked(new_size, layout.align()) };
+        let p = if mapped_table(layout) || mapped_table(next) {
+            let p = unsafe { table_alloc(next, false) };
+            if !p.is_null() {
+                unsafe { std::ptr::copy_nonoverlapping(ptr, p, new_size.min(layout.size())); table_free(ptr, layout); }
+            }
+            p
+        } else { unsafe { std::alloc::System.realloc(ptr, layout, new_size) } };
         if !p.is_null() {
             MARKS.count(old, new);
             if new_size > layout.size() {

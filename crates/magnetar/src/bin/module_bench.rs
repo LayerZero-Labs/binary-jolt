@@ -6,6 +6,9 @@ use magnetar::{
 use sha3::{Digest, Keccak256, Sha3_256};
 use std::{path::Path, time::Instant};
 
+#[global_allocator]
+static ALLOCATOR: magnetar::runtime::pool::RoomAllocator = magnetar::runtime::pool::RoomAllocator;
+
 fn main() -> pcs::Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     let [directory, count, mode] = args.as_slice() else {
@@ -33,6 +36,7 @@ fn main() -> pcs::Result<()> {
     ];
     let (mut parts, facts) =
         assemble::parts_from_elf::<FlockFast>(&elf, config, &fixture, providers)?;
+    drop(fixture);
     if parts.statement.outputs != expected || parts.statement.panic {
         return Err("incorrect guest digest or guest panic".into());
     }
@@ -43,6 +47,7 @@ fn main() -> pcs::Result<()> {
     let params = FlockFast::params(&parts.slots.pcs)?;
     let pk = FlockFast::prover_key(&params, &env)?;
     let vk = FlockFast::verifier_key(&params, &env)?;
+    parts.cpu.allow_release();
     let g = parts.take_g();
     let t = Instant::now();
     let (proof, _) = e2e::prove::<FlockFast>(&pk, &parts.public(), &parts.witness(), g, vec![])?;
@@ -55,7 +60,7 @@ fn main() -> pcs::Result<()> {
         std::fs::write(path, &proof)?;
     }
     let mut inputs = Sha3_256::new();
-    for entry in fixture.untrusted_advice.chunks_exact(512).take(calls) {
+    for entry in parts.advice_w.untrusted.chunks_exact(512).take(calls) {
         inputs.update(&entry[..200]);
     }
     let hex = |s: &[u8]| s.iter().map(|x| format!("{x:02x}")).collect::<String>();

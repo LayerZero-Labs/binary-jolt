@@ -4,7 +4,6 @@ use super::{circuit::*, inner::fold_blocks, outer, Packing, State};
 use crate::field::eq::{eq_table, ByteTables};
 use crate::protocol::*;
 use crate::subprotocols::sumcheck::dense_product_rounds;
-use rayon::prelude::*;
 
 pub const ENTRY_BYTES: usize = WORDS * 8;
 
@@ -39,8 +38,6 @@ fn packing(log: usize) -> Packing {
         tiles_log: log,
         tile_words: WORDS,
         used_words: WORDS,
-
-        chained: true,
     }
 }
 
@@ -91,18 +88,43 @@ fn dot(a: &[K], b: &[K]) -> K {
     a.iter().zip(b).fold(zero(), |v, (&a, &b)| v + a * b)
 }
 
-fn fill_rows(rows: &mut [[u64; 2]], state: impl Fn(usize, usize) -> u64) -> Result<()> {
-    for (r, rc) in RC.into_iter().enumerate() {
-        let b = linear(&std::array::from_fn(|k| state(r, k)));
-        let output = round(&b, rc);
-        for j in 0..25 {
-            if output[j] != state(r + 1, j) {
+/// Each pass reads the committed round states for one permutation into worker-local storage.
+pub(super) struct ChiRows<'a> {
+    pub parts: [&'a [u128]; 3],
+    pub blocks: usize,
+}
+
+impl ChiRows<'_> {
+    pub fn fill(&self, i: usize, rows: &mut [[u64; 2]], check: bool) -> Result<()> {
+        let slices: [&[u128]; 3] = std::array::from_fn(|j| {
+            let n = WIDTHS[j] / 2;
+            &self.parts[j][i * n..(i + 1) * n]
+        });
+        let state = |r, k| {
+            let at = compact_offset(r) + k;
+            match at {
+                0..512 => word(slices[0], at),
+                512..576 => word(slices[1], at - 512),
+                _ => word(slices[2], at - 576),
+            }
+        };
+        for (r, rc) in RC.into_iter().enumerate() {
+            let b = linear(&std::array::from_fn(|k| state(r, k)));
+            if check && round(&b, rc) != std::array::from_fn(|k| state(r + 1, k)) {
                 return Err(Error::Witness("invalid Keccak permutation table"));
             }
-            rows[r * 25 + j] = [!b[neighbor(j, 1)], b[neighbor(j, 2)]];
+            for j in 0..25 {
+                rows[r * 25 + j] = [!b[neighbor(j, 1)], b[neighbor(j, 2)]];
+            }
         }
+        Ok(())
     }
-    Ok(())
+
+    pub fn block(&self, i: usize) -> [[u64; 2]; SLACK_CHECKS] {
+        let mut block = [[0; 2]; SLACK_CHECKS];
+        self.fill(i, &mut block, false).expect("rounds checked during the skip message");
+        block
+    }
 }
 
 // The virtual 1024-word row contains 575 intermediate words, one pad,
@@ -132,25 +154,7 @@ pub(crate) fn prove_compact(
     log: usize,
 ) -> Result<[(Vec<K>, K); 3]> {
     let p = packing(log);
-    let timer = crate::runtime::measure::scope("module.keccak_rows", None);
-    let mut rows = vec![[0; 2]; p.rows() << log];
-    rows.par_chunks_mut(p.rows())
-        .enumerate()
-        .try_for_each(|(i, rows)| {
-            let slices: [&[u128]; 3] = std::array::from_fn(|j| {
-                let n = WIDTHS[j] / 2;
-                &parts[j][i * n..(i + 1) * n]
-            });
-            fill_rows(rows, |r, k| {
-                let at = compact_offset(r) + k;
-                match at {
-                    0..512 => word(slices[0], at),
-                    512..576 => word(slices[1], at - 512),
-                    _ => word(slices[2], at - 576),
-                }
-            })
-        })?;
-    drop(timer);
+    let rows = ChiRows { parts, blocks: 1 << log };
     let timer = crate::runtime::measure::scope("module.keccak_outer", None);
     let (r, v) = outer::prove(tr, rows, p)?;
     drop(timer);

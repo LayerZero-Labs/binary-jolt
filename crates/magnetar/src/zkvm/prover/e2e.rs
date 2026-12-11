@@ -26,7 +26,7 @@ use super::frontend::{LaneNargs, LaneSections};
 use super::types::{PublicJ, WitnessJ};
 use crate::pcs::seam::{alongside, prove_slots, verify_slots, PiopOutput, Sizes};
 use crate::pcs::{BitClaim, CarrierSource, Carriers, Pcs, PcsError, PcsKey, PcsResult, Precommitment, Result, SlotId, SlotInput, TRACE};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Weak};
 use crate::protocol::jt;
 use crate::subprotocols::mtable::NO_TABLE;
 use crate::zkvm::statement::{program_key_digest, statement_digest, trusted_advice_digest, JoltParameterSet};
@@ -229,26 +229,16 @@ fn trace_carriers(mut words: Vec<u128>, slots: &SlotLayout) -> Result<Vec<u128>>
 
 /// G as the seam commits it, shared with the PIOP, which releases it after Mosaic: the seam reads it by range for the
 /// commitment, the PIOP reads it for Mosaic, and then G alone owns the words and goes to the opening.
-struct SharedTrace(RwLock<Option<Arc<Vec<u128>>>>, usize);
+struct SharedTrace(Weak<Vec<u128>>, usize);
 
 impl SharedTrace {
     fn new(words: &Arc<Vec<u128>>) -> Self {
-        SharedTrace(RwLock::new(Some(words.clone())), words.len())
-    }
-
-    /// Drop this source's share of G (after its commitment).
-    fn release(&self) {
-        if let Ok(mut words) = self.0.write() {
-            words.take();
-        }
+        SharedTrace(Arc::downgrade(words), words.len())
     }
 }
 
-/// G for the opening, owned: the source's share released, then the proof's unwrapped, so G moves without a copy.
-/// A share still held elsewhere would make it a copy, a memory regression and not a wrong proof: a debug build refuses
-/// it, and a timed run records it (`m3.g_copied`).
-fn owned_g(source: &SharedTrace, g: Arc<Vec<u128>>) -> Vec<u128> {
-    source.release();
+/// Commitment borrows end before Mosaic hands the trace to the opening.
+fn owned_g(g: Arc<Vec<u128>>) -> Vec<u128> {
     Arc::try_unwrap(g).unwrap_or_else(|shared| {
         debug_assert!(false, "G still shared at the opening: copied instead of moved");
         crate::runtime::measure::note(|| format!("m3.g_copied words={}", shared.len()));
@@ -261,9 +251,12 @@ impl CarrierSource for SharedTrace {
         self.1
     }
 
+    fn shared_words(&self) -> Option<Arc<Vec<u128>>> {
+        self.0.upgrade()
+    }
+
     fn read(&self, first: usize, out: &mut [u128]) -> PcsResult<()> {
-        let words = self.0.read().map_err(|_| PcsError::Witness("the trace source is poisoned".into()))?;
-        let words = words.as_ref().ok_or_else(|| PcsError::Witness("the trace source was released".into()))?;
+        let words = self.shared_words().ok_or_else(|| PcsError::Witness("the trace source was released".into()))?;
         let range = first.checked_add(out.len()).and_then(|end| words.get(first..end));
         out.copy_from_slice(range.ok_or_else(|| PcsError::Witness("carrier range out of bounds".into()))?);
         Ok(())
@@ -334,7 +327,7 @@ fn prove_on<B: Pcs>(
         m.end(Some(p.narg().len()));
         // G to the opening: owned, or the forgery's carriers.
         let trace = match &other {
-            None => Carriers::Owned(owned_g(&source, g)),
+            None => Carriers::Owned(owned_g(g)),
             Some(words) => Carriers::Borrowed(words.as_slice()),
         };
         Ok(PiopOutput { claims: opening.open(claims), carriers: piop_carriers(trace, wit, slots) })

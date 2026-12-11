@@ -4844,7 +4844,7 @@ pub fn recursive_prover_with_basis<Ch: Challenger>(
         packed_witness,
         b_initial,
         target,
-        l0_codeword,
+        l0_codeword.into(),
         l0_tree,
         1usize << config.initial_k,
         false,
@@ -4879,7 +4879,7 @@ pub fn recursive_prover_with_basis_precomputed_round0<Ch: Challenger>(
         packed_witness,
         b_initial,
         target,
-        l0_codeword,
+        l0_codeword.into(),
         l0_tree,
         1usize << config.initial_k,
         false,
@@ -4906,12 +4906,13 @@ pub fn recursive_prover_with_basis_precomputed_round0<Ch: Challenger>(
 /// zero regardless, since q's dead lanes are zero). No trailing verifier
 /// mirror: the transcript ends at the opening on this path.
 #[allow(clippy::too_many_arguments)]
-pub fn recursive_prover_with_basis_precomputed_round0_lanes<Ch: Challenger>(
+// NULLSTAR FORK: the first level can regenerate its authenticated rows.
+pub fn recursive_prover_with_basis_precomputed_round0_lanes<'a, Ch: Challenger>(
     config: &ProverConfig,
     packed_witness: Vec<F128>,
     b_initial: Vec<F128>,
     target: F128,
-    l0_codeword: &[F128],
+    l0_codeword: impl Into<super::commit::OpeningRows<'a>>,
     l0_tree: &[Hash],
     l0_num_lanes: usize,
     l0_lane_major: bool,
@@ -4927,7 +4928,7 @@ pub fn recursive_prover_with_basis_precomputed_round0_lanes<Ch: Challenger>(
         packed_witness,
         b_initial,
         target,
-        l0_codeword,
+        l0_codeword.into(),
         l0_tree,
         l0_num_lanes,
         l0_lane_major,

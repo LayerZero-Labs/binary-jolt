@@ -265,6 +265,10 @@ pub trait CarrierSource: Sync {
     fn is_empty(&self) -> bool {
         self.len() == 0
     }
+    /// Share a contiguous backing allocation when the source already owns one.
+    fn shared_words(&self) -> Option<std::sync::Arc<Vec<u128>>> {
+        None
+    }
     /// Writes carriers `first..first + out.len()` into `out`.
     fn read(&self, first: usize, out: &mut [u128]) -> PcsResult<()>;
 }

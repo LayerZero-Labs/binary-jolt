@@ -592,9 +592,10 @@ fn fold2_step_ext_blocked(a: &[F256], i: usize, d: usize, r0: F256, r1: F256) ->
 /// outputs. VALUE-IDENTICAL to the unfused chain: the per-element
 /// expression composes the fold steps verbatim and all sums are
 /// XOR-additive.
+// NULLSTAR FORK: release the input basis before allocating the folded witness.
 fn fused_fold2_msg_base(
     f: &[F128],
-    b: &[F128],
+    b: Vec<F128>,
     r0: F256,
     r1: F256,
     want_la: bool,
@@ -603,22 +604,23 @@ fn fused_fold2_msg_base(
     let quarter = f.len() / 4;
     debug_assert!(quarter >= 2 && quarter.is_power_of_two());
     let want_la = want_la && (4..=LA_MAX_OUTPUTS).contains(&quarter);
-    let mut nf = take_f256(quarter);
     let mut nb = take_f256(quarter);
+    nb.par_iter_mut().enumerate().for_each(|(i, dst)| *dst = fold2_step_base(&b, 4 * i, r0, r1));
+    drop(b);
+    let mut nf = take_f256(quarter);
     let gran = if want_la { 4 } else { 2 };
     let chunk = (1usize << 12).clamp(gran, quarter);
     debug_assert!(chunk.is_multiple_of(gran));
     let acc = nf
         .par_chunks_mut(chunk)
-        .zip(nb.par_chunks_mut(chunk))
+        .zip(nb.par_chunks(chunk))
         .enumerate()
         .map(|(ci, (fo, bo))| {
             let out0 = ci * chunk;
             let mut acc = [F256::ZERO; 8];
-            for (k, (fslot, bslot)) in fo.iter_mut().zip(bo.iter_mut()).enumerate() {
+            for (k, fslot) in fo.iter_mut().enumerate() {
                 let i = 4 * (out0 + k);
                 *fslot = fold2_step_base(f, i, r0, r1);
-                *bslot = fold2_step_base(b, i, r0, r1);
             }
             if want_la {
                 for (fq, bq) in fo.as_chunks::<4>().0.iter().zip(bo.as_chunks::<4>().0) {
@@ -1285,7 +1287,7 @@ enum PendingBasis {
 }
 
 pub(super) struct SumcheckProver256 {
-    initial_f: Option<Vec<F128>>,
+    initial_f: Option<std::sync::Arc<Vec<F128>>>,
     initial_b: Option<Vec<F128>>,
     f: Vec<F256>,
     combined_basis: Vec<F256>,
@@ -1294,7 +1296,7 @@ pub(super) struct SumcheckProver256 {
 }
 
 impl SumcheckProver256 {
-    pub(super) fn new(f: Vec<F128>, b: Option<Vec<F128>>, first: SumcheckMessage) -> Self {
+    pub(super) fn new(f: std::sync::Arc<Vec<F128>>, b: Option<Vec<F128>>, first: SumcheckMessage) -> Self {
         Self {
             initial_f: Some(f),
             initial_b: b,
@@ -1415,7 +1417,7 @@ impl SumcheckProver256 {
     ) -> (SumcheckMessage256, Option<La256>) {
         let f = self.initial_f.take().expect("first fold already consumed");
         let b = self.initial_b.take().expect("materialized basis missing");
-        let (nf, nb, msg, la) = fused_fold2_msg_base(&f, &b, r0, r1, want_la);
+        let (nf, nb, msg, la) = fused_fold2_msg_base(&f, b, r0, r1, want_la);
         self.f = nf;
         self.combined_basis = nb;
         self.transcript.push(msg);
@@ -2092,7 +2094,7 @@ pub(super) fn recursive_prover_with_basis_impl<Ch: Challenger>(
     packed_witness: Vec<F128>,
     mut b_initial: Vec<F128>,
     mut target: F128,
-    l0_codeword: &[F128],
+    l0_codeword: crate::pcs::commit::OpeningRows,
     l0_tree: &[Hash],
     l0_num_lanes: usize,
     l0_lane_major: bool,
@@ -2127,7 +2129,9 @@ pub(super) fn recursive_prover_with_basis_impl<Ch: Challenger>(
     let log_inv_rate_0 = config.log_inv_rates[0];
     let log_msg_cols_0 = log_n - initial_k;
     let block_len_0 = 1usize << (log_msg_cols_0 + log_inv_rate_0);
-    assert_eq!(l0_codeword.len(), block_len_0 * l0_num_lanes);
+    if let crate::pcs::commit::OpeningRows::Stored(words) = &l0_codeword {
+        assert_eq!(words.len(), block_len_0 * l0_num_lanes);
+    }
     assert_eq!(l0_tree.len(), 2 * block_len_0 - 1);
     let fold_block = if l0_lane_major {
         1usize << log_msg_cols_0
@@ -2159,7 +2163,7 @@ pub(super) fn recursive_prover_with_basis_impl<Ch: Challenger>(
     let claim_bits = |level: usize| config.claim_batch_grinding_bits[level] as u32;
     let consistency_bits = |level: usize| config.consistency_batch_grinding_bits[level] as u32;
     let ood_count = |level: usize| config.ood_samples[level];
-    let l0_row = |q: usize| &l0_codeword[q * l0_num_lanes..(q + 1) * l0_num_lanes];
+    let mut regeneration_input = None;
 
     let mut ood_values = Vec::new();
     let mut claim_batch_grinding_nonces = Vec::new();
@@ -2219,7 +2223,7 @@ pub(super) fn recursive_prover_with_basis_impl<Ch: Challenger>(
         for _ in 0..ood_count(0) {
             let z = challenger.sample_f128_vec(log_n);
             let mut ood_la = None;
-            let (ood_msg, y, eq_z) = if factored {
+            let (ood_msg, y, eq_z) = if factored || matches!(l0_codeword, crate::pcs::commit::OpeningRows::Regenerate(_)) {
                 let (msg, y) = if lookahead.is_some() {
                     // Same factored sweep, plus the (f, eq_z) pair's own BLOCKED
                     // round-1 coefficients so the lookahead survives the β-glue.
@@ -2269,6 +2273,9 @@ pub(super) fn recursive_prover_with_basis_impl<Ch: Challenger>(
                 } else {
                     jit_ood_basis = Some(VirtualEqBasis::new(z, beta));
                 }
+            } else if eq_z.is_none() {
+                let eq = VirtualEqBasis::new(z, beta);
+                b_initial.par_chunks_mut(1 << 14).enumerate().for_each(|(i, dst)| eq.add_to(dst, i << 14));
             } else {
                 let eq_z = eq_z.expect("materialized OOD basis");
                 b_initial
@@ -2291,6 +2298,10 @@ pub(super) fn recursive_prover_with_basis_impl<Ch: Challenger>(
             }
         };
         let materialized = (!factored).then_some(b_initial);
+        let packed_witness = std::sync::Arc::new(packed_witness);
+        if matches!(l0_codeword, crate::pcs::commit::OpeningRows::Regenerate(_)) {
+            regeneration_input = Some(packed_witness.clone());
+        }
         let mut sumcheck = SumcheckProver256::new(packed_witness, materialized, first);
         observe_message(challenger, sumcheck.transcript()[0]);
         if trace {
@@ -2522,7 +2533,14 @@ pub(super) fn recursive_prover_with_basis_impl<Ch: Challenger>(
         t_grind += _t.elapsed();
     }
     let _t = Instant::now();
-    let opened_rows_0: Vec<Vec<F128>> = queries_0.iter().map(|&q| l0_row(q).to_vec()).collect();
+    let opened_rows_0 = match l0_codeword {
+        crate::pcs::commit::OpeningRows::Stored(words) => queries_0.iter().map(|&q| {
+            words[q * l0_num_lanes..(q + 1) * l0_num_lanes].to_vec()
+        }).collect(),
+        crate::pcs::commit::OpeningRows::Regenerate(params) => crate::pcs::commit::regenerate_rows(
+            &regeneration_input.expect("regeneration uses the low-bit grid"), params, &queries_0,
+        ),
+    };
     let initial_proof = RecursiveProof {
         opened_rows: opened_rows_0.clone(),
         merkle_proof: merkle_paths_for(l0_tree, block_len_0, &queries_0, strat(0)),
