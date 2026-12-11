@@ -179,8 +179,8 @@ The events are listed in transcript order:
 - at n = 22, ℓ = 20 in the RV64IMAC protocol: 2^-103.75 + 4450·2^-128 = 2^-103.75.
 
 So the single-copy frontend error is dominated by the Round 1 projection. The per-query target (every squeeze run at
-≤ 2^-128, grinding counted), which gates, holds. Method 2 (BitZ Remark A.1) would remove κ₀ and its grinding; it is
-not selected.
+≤ 2^-128, grinding counted), which gates, holds. Method 2 (BitZ Remark A.1, M18) removes κ₀ and its grinding; it is
+implemented as an opt-in profile and not selected.
 
 ## M11′. Stage order and claim flow
 
@@ -195,8 +195,8 @@ The Mosaic list is the M extension's (87 + n claims for the full operation set i
 **Parameter-set identity.** After ℓ the parameter set holds ℓ′ (M16) and BitZ's profile; its full field list and tag
 are the protocol's (for the RV64IMAC protocol, rv64imac.md C8, framed under `magnetar/rv64imac/parameter-set`;
 `statement::ParameterSet::identity`). The BitZ profile is encoded as r₁ (u64 LE) ‖ method (one byte: Round 1 = 1;
-Method 2 would be 2 and is not implemented). It is part of the verifier's trusted `Public`, like (n, L, ℓ):
-- r₁ ∈ [12, 20] with Round 1 is admitted (`bitz::Profile::check`, `Profile::R1_RANGE`). Anything else is a parameter
+Method 2 = 2, M18). It is part of the verifier's trusted `Public`, like (n, L, ℓ):
+- r₁ ∈ [12, 20] with Round 1 or Method 2 (M18) is admitted (`bitz::Profile::check`, `Profile::R1_RANGE`). Anything else is a parameter
   error for the prover and the verifier, never a panic.
   - t ≥ 8 keeps whole M rows in every column.
   - T_MAX = 23 bounds the verifier's 2^t row images and the seed's grinding.
@@ -765,9 +765,102 @@ G = 2 and 4 in Akita, so this is a gap in test coverage, not in the security evi
 
 **Identity.** The parameter-set identity frames n; no tag or separator depends on the PCS row.
 
+## M18. Method 2 (opt-in profile)
+
+BitZ Remark A.1, Method 2, relaxes the exponent step's bound on the row weights from (|K| − 1)/ℓ₁ to |K| − 1 by also
+proving the fold equalities modulo ℓ₁. The paper presents it as a way to take projection primes log ℓ₁ bits larger; it
+also notes that the conditions under which Round 1 is skipped relax the same way. Here the claim modulus is fp128's
+p = 2^128 − 2^32 + 22537 < 2^128 − 1 = ord(g), so under Method 2 Round 1 is skipped: the claim's own residues are the
+row weights, and there is no projection at all (`bitz::method2`, `Method::Method2`, `Profile::METHOD2`).
+
+**Protocol** (shape (t, s), t ≤ 32; the claim Σ u1[b]·u2[c]·bit(b, c) ≡ µ (mod p) as in M9′):
+1. The prover sends, per column, the exact fold F_c = Σ_b u1[b]·bit(b, c) ∈ [0, (p − 1)·ℓ₁] as F_c mod 2^128 (one K word)
+   and, two columns per K word, the 32-bit fields ⌊F_c / 2^128⌋ and a_c, the ℓ₁-digit of
+   m_c = Σ_b (u1[b] mod ℓ₁)·bit(b, c) = (F_c mod ℓ₁) + a_c·ℓ₁ < ℓ₁².
+2. The verifier checks every field below ℓ₁, F_c ≤ (p − 1)·ℓ₁ and Σ_c u2[c]·F_c ≡ µ (mod p), and computes the roots
+   R(c) = g^(F_c mod (2^128 − 1)) and R′(c) = g^(m_c).
+3. After ⌈log₂(s + 1)⌉ grinding bits it draws ζ ∈ K^s and the tree selector η; the GKR proves
+   Σ_c eq(ζ, c)·((1 + η)·R(c) + η·R′(c)) on level t of the stacked tree of 2^(t+1) rows (the bits twice, row images
+   A_b = g^(u1[b]) and then A′_b = g^(u1[b] mod ℓ₁)): layers t − 1 .. 0, each with one more in-tree variable than Round
+   1's.
+4. The post-GKR sumcheck is Round 1's on the t row variables, with the images mixed at the leaf point's top coordinate
+   η′: Ã_b = (1 + η′)·A_b + η′·A′_b (the stacked bits do not depend on η′). Its output is a claim on the committed bits,
+   as in Round 1.
+
+**Soundness.** Suppose the claim is false. If the reconstruction passes, some sent F_c differs from the true fold F*_c.
+If every root is the true product, g^(F_c) = g^(F*_c), so F_c ≡ F*_c (mod 2^128 − 1); and g^(m_c) = g^(m*_c) with both
+below ℓ₁² < 2^128 − 1, so m_c = m*_c, hence F_c ≡ m_c ≡ m*_c ≡ F*_c (mod ℓ₁). ℓ₁ = 2^t is coprime to 2^128 − 1, so
+F_c ≡ F*_c modulo ℓ₁·(2^128 − 1) > (p − 1)·ℓ₁ ≥ |F_c − F*_c|, and F_c = F*_c: a contradiction. So some root is false, and
+the batched root claim is a nonzero multilinear polynomial in (ζ, η): loss s + 1. The GKR layers and the post-GKR
+rounds are Round 1's terms (Lemma 6.3) with one more in-tree variable per layer. The second batch is what catches a
+fold shifted by a multiple of 2^128 − 1 (`bitz::tests::method2_rejects_forged_folds`).
+
+Method 2 has no κ₀, no seed, no projection prime, no Miller–Rabin error and no second random oracle (the SHA3-256
+prime stream of M9′ and its ε_q): the exponent step is exact. The Fiat–Shamir sites that change (M13′):
+
+| Site | Round 1: loss | grinding | Method 2: loss | grinding |
+| --- | --- | --- | --- | --- |
+| Round 1 seed (q′) | 2^128·κ₀ (t = 17: 2^24.25; t = 23: 2^30.18) | ⌈128 + log₂ κ₀⌉ (25; 31) | — | — |
+| ζ (Method 2: ζ ‖ η) | s | ⌈log₂ s⌉ | s + 1 | ⌈log₂(s + 1)⌉ |
+| GKR layer ℓ = t − 1 .. 0 | t − ℓ − 1 + s rounds of 3, β of 1 | 2; 0 | t − ℓ + s rounds of 3, β of 1 | 2; 0 |
+| post-GKR rounds (t) | 2 | 1 | 2 | 1 |
+
+Every run stays at ≤ 2^-128 per query (grinding counted). BitZ's ΣL becomes
+Λ₂(t, s) = s + 1 + 3·(t(t + 1)/2 + t·s) + 3t = Λ(t, s) + 3t + 1, and the single-copy error loses its κ₀ term:
+
+| (n, ℓ), full set | t, s | Round 1: κ₀, seed grinding | Round 1: single copy | Method 2: single copy | ΣL (R1 → M2) |
+| --- | --- | --- | --- | --- | --- |
+| (22, 20) | 17, 11 | 2^-103.75, 25 bits | 2^-103.75 | 2^-115.87 | 4444 → 4496 |
+| (24, 22) | 17, 13 | 2^-103.75, 25 bits | 2^-103.75 | 2^-115.75 | 4812 → 4864 |
+| (28, 27) | 22, 13 | 2^-98.81, 30 bits | 2^-98.81 | 2^-115.47 | 5864 → 5931 |
+| (30, 29) | 23, 14 | 2^-97.81, 31 bits | 2^-97.81 | 2^-115.36 | 6306 → 6376 |
+
+`docs/security/artifacts/ledger_bitz_method2.py` (output `ledger-bitz-method2.json`) replaces ledger_bitz.py's BitZ sites
+by Method 2's in M9′ and M16 and checks every site and run within the per-query target for every admitted r₁ (BitZ's
+min(r₁, log₂ bits) and the t rule), every nonempty operation-set class, 9 ≤ n ≤ 32, 1 ≤ ℓ ≤ n − 1, and with a pair table:
+431,575,865 squeeze runs, the worst at 2^-128.000; no site is a seed.
+
+**Proof size.** The fold message is 2^s + ⌈2^s/2⌉ K words (Round 1: µ′ 3 and 2^s), and the GKR has 3t more words:
++1,072 words (17 KB) at (t, s) = (17, 11), +4,144 (65 KB) at (17, 13), +8,258 (129 KB) at (23, 14).
+
+**Verifier.** Per row, two exponentiations instead of one (g^(u1[b]) over 11 windows, g^(u1[b] mod ℓ₁) over
+⌈t/12⌉), no mod-q′ reduction; per column, two root exponentiations; no prime search.
+
+**Prover cost.** The second batch doubles the GKR's leaves (the stacked tree; the bits are copied once, 2^(t+s)/8 bytes);
+the post-GKR sumcheck and the folds barely change; there is no proof of work.
+
+Measured with `bitz_bench <log_bits> <t> r1|m2` (Apple M4 Max, 64 GB; ms; Round 1 is the
+non-grinding time, mean over 6 transcripts (`BITZ_SEED`; 7 at 2^30 on 10 threads), plus the expected grinding 2^b·(time per hash) from
+`bitz_bench grind` over 32 transcripts: 8.06 ns at 10 threads, 78.7 ns at 1; Method 2 is the mean of 3 runs; ± is a 95%
+confidence interval):
+
+| bits (t, s) | threads | Round 1: rest | + grinding (b) | Round 1 mean | Method 2 | change |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2^28 (17, 11) | 10 | 128.1 ± 3.1 | 270 (25) | 398 | 228.9 ± 1.9 | −43% |
+| 2^30 (17, 13) | 10 | 446.9 ± 14.6 | 270 (25) | 717 | 845.2 ± 18.5 | +18% |
+| 2^32 (19, 13) | 10 | 1,723 ± 35 | 1,082 (27) | 2,805 | 3,110 ± 30 | +11% |
+| 2^28 (17, 11) | 1 | 958.5 ± 5.0 | 2,642 (25) | 3,601 | 1,827 ± 29 | −49% |
+| 2^30 (17, 13) | 1 | 3,631 ± 3 | 2,642 (25) | 6,273 | 6,702 ± 29 | +7% |
+| 2^32 (19, 13) | 1 | 14,474 ± 122 | 10,569 (27) | 25,043 | 26,745 ± 179 | +7% |
+
+The GKR doubles (2^30, 10 threads: 381 → 782 ms); peak memory about doubles (2^30: 1.76 → 2.87 GB; 2^32: 5.2 →
+10.7 GB). Method 2's time is deterministic, while Round 1's grinding is a geometric draw (standard deviation equal to
+its mean). At 2^28 bits (the stage at ℓ = 20) Method 2 is 43–49% faster: Round 1's 25 grinding bits are fixed below 2^30
+bits while the GKR shrinks. At 2^30 and 2^32 bits (where the t rule grows t, and the grinding, by one per doubling) it
+costs 7–18% more on this machine; the crossover lies between 2^28 and 2^30 bits. Faster hashing (the AVX-512 eight-way
+Keccak) moves it lower.
+
+**Selection.** The profile's method byte (M12′) and the stage labels (M9′ step 1, M16.2) bind the method. Round 1 stays
+the selected profile (`Profile::SHIPPED`): its proofs are byte-identical to before, and its prover time is unchanged
+(interleaved runs against the previous build, 10 each: 2^28 bits 127.5 → 127.6 ms on 10 threads and 960.0 → 957.5 ms on
+1, 2^30 bits 421.0 → 421.9 ms, 2^32 bits 1,694 → 1,701 ± 15 ms, grinding excluded). `Profile::METHOD2` (r₁ = 17,
+Method 2) is admitted and opt-in; every r₁ in [12, 20] may take either method.
+
 ## Open questions
 
-1. Method 2 (no κ₀, no grinding, r₁ free) against Round 1, once the second grand-product batch is measured.
+1. Method 2 (M18) as the selected profile: it is faster below 2^30 bits and slower above (measured on one machine);
+   a size rule (Method 2 below a threshold) or a cheaper second batch (sharing the bit passes of the two trees)
+   would remove the large-instance cost.
 2. 2^28 carriers as two blocks of 32768 rows (Akita's evidenced `wide-c-v1-a32768` width): a narrower A makes the
    prover key cheaper to derive and the proof slightly smaller, but it is a byte change at 2^28 (a new pin and new
    digests for n = 27 and the M-heavy layouts of n = 26). Revisit if one proof per process becomes the deployment
