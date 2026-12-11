@@ -854,7 +854,14 @@ Keccak) moves it lower.
 the selected profile (`Profile::SHIPPED`): its proofs are byte-identical to before, and its prover time is unchanged
 (interleaved runs against the previous build, 10 each: 2^28 bits 127.5 → 127.6 ms on 10 threads and 960.0 → 957.5 ms on
 1, 2^30 bits 421.0 → 421.9 ms, 2^32 bits 1,694 → 1,701 ± 15 ms, grinding excluded). `Profile::METHOD2` (r₁ = 17,
-Method 2) is admitted and opt-in; every r₁ in [12, 20] may take either method.
+Method 2) is admitted and opt-in; every r₁ in [12, 20] may take either method. Guest proofs assembled from an ELF
+(`zkvm::prover::assemble`, the corpus and benchmark drivers) take `Profile::selected()`: Round 1, or Method 2 with the
+benchmark switch `MAGNETAR_BITZ_METHOD=2`, which sets the parameter set both the prover and the driver's verifier use.
+
+On the mul-chain guest (2^23 steps, the pair table at 2^29 bits, t = 17; Apple M4 Max, all 16 threads, 5 interleaved
+proofs each) Method 2 proves in 3,535 ms against 3,046 ms with WHIR (+16%) and 3,173 ms against 2,706 ms with Flock
+(+17%): its BitZ GKR takes 1,440–1,470 ms against 890–925 ms, while Round 1's grinding on that transcript took 50–92 ms
+(205 ms expected on 16 threads). Proofs grow by 35 KB (415,278 → 450,480 bytes with WHIR).
 
 ## Open questions
 

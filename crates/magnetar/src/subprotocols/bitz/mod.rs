@@ -138,6 +138,18 @@ impl Profile {
         out
     }
 
+    /// The profile the guest-proof assembly selects: [`Self::SHIPPED`], or [`Self::METHOD2`] with
+    /// `MAGNETAR_BITZ_METHOD=2`. A benchmark switch, like `MAGNETAR_PCS`: the profile goes into the parameter set
+    /// (`ProofParams::bitz`) that the prover and the caller's verifier both take from the assembled parts; a verifier
+    /// with its own parameter set never reads it. Any other value than 1 or 2 is refused (panics).
+    pub fn selected() -> Profile {
+        match std::env::var("MAGNETAR_BITZ_METHOD").as_deref() {
+            Err(_) | Ok("1") => Profile::SHIPPED,
+            Ok("2") => Profile::METHOD2,
+            Ok(v) => panic!("MAGNETAR_BITZ_METHOD={v}: 1 (Round 1) or 2 (Method 2)"),
+        }
+    }
+
     /// BitZ's parameters at shape (t, s) under this profile's method.
     pub fn params(&self, t: usize, s: usize) -> Params {
         Params { method: self.method, ..Params::new(t, s) }
