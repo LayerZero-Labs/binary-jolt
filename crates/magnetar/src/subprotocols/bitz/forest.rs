@@ -652,6 +652,19 @@ impl<'a> Prover<'a> {
 
     /// Ĉ[α·2^K + β] = Σ_{chunk, c′} eq(z_rest, chunk)·eq(z_c′, c′)·E_α·O_β over the corners of a layer ℓ ≤ 2.
     fn cross_sums(&self, level: usize, z: &[K]) -> Vec<K> {
+        // One instance per level: the pattern widths are then constants of the pass. Without it the compiler's inlining
+        // decides whether they are, and level 2's pass ran at half speed in builds that only added code elsewhere.
+        match level {
+            0 => self.cross_sums_at::<0>(z),
+            1 => self.cross_sums_at::<1>(z),
+            2 => self.cross_sums_at::<2>(z),
+            _ => unreachable!("bit rounds only at levels 0..=2"),
+        }
+    }
+
+    /// [`Self::cross_sums`] at level `LEVEL`.
+    fn cross_sums_at<const LEVEL: usize>(&self, z: &[K]) -> Vec<K> {
+        let level = LEVEL;
         let kk = 3 - level;
         let nc = 1usize << kk;
         let half = nc / 2;
