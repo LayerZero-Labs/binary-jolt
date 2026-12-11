@@ -1,0 +1,59 @@
+//! Verifies a batch of @SCHEME@ signatures (FIPS 204) in the external-mu form with RustCrypto's ml-dsa.
+//!
+//! The public input is the generator's batch.bin (gen/src/main.rs): u32 LE N (1..=256), then N records
+//! pk (@PK_BYTES@ B) || mu (64 B) || sig (@SIG_BYTES@ B). For each record the guest runs pkDecode (which computes tr
+//! and ExpandA), sigDecode (rejecting a malformed hint or ||z||∞ >= gamma1 - beta) and ML-DSA.Verify_internal on the
+//! given mu (`VerifyingKey::verify_mu`). The public output is (number of valid signatures, bitmap), bit i of word i/64
+//! set iff record i verifies.
+//!
+//! build.sh instantiates this template: the parameter set of PARAM (44 or 87), @STACK_SIZE@, @HEAP_SIZE@,
+//! @MAX_INPUT_SIZE@ (the batch of its N, with postcard's length prefix), @MAX_TRACE_LENGTH@.
+#![cfg_attr(feature = "guest", no_std)]
+
+use ml_dsa::common::array::Array;
+use ml_dsa::{EncodedSignature, EncodedVerifyingKey, @MLDSA@, Signature, VerifyingKey};
+
+pub const PK_BYTES: usize = @PK_BYTES@;
+pub const MU_BYTES: usize = 64;
+pub const SIG_BYTES: usize = @SIG_BYTES@;
+pub const RECORD_BYTES: usize = PK_BYTES + MU_BYTES + SIG_BYTES;
+
+#[jolt::provable(
+    stack_size = @STACK_SIZE@,
+    heap_size = @HEAP_SIZE@,
+    max_input_size = @MAX_INPUT_SIZE@,
+    max_output_size = 64,
+    max_trace_length = @MAX_TRACE_LENGTH@
+)]
+fn verify_batch(batch: &[u8]) -> (u32, [u64; 4]) {
+    let n = u32::from_le_bytes([batch[0], batch[1], batch[2], batch[3]]) as usize;
+    assert!(n <= 256 && batch.len() == 4 + n * RECORD_BYTES, "malformed batch");
+    let mut bitmap = [0u64; 4];
+    let mut valid = 0u32;
+    for (i, record) in batch[4..].chunks_exact(RECORD_BYTES).enumerate() {
+        let (pk, rest) = record.split_at(PK_BYTES);
+        let (mu, sig) = rest.split_at(MU_BYTES);
+        if verify_one(pk, mu, sig) {
+            bitmap[i / 64] |= 1 << (i % 64);
+            valid += 1;
+        }
+    }
+    (valid, bitmap)
+}
+
+/// One external-mu verification; the slices have the record's fixed lengths.
+#[inline(never)]
+pub fn verify_one(pk: &[u8], mu: &[u8], sig: &[u8]) -> bool {
+    let (Ok(pk), Ok(mu), Ok(sig)) = (
+        EncodedVerifyingKey::<@MLDSA@>::try_from(pk),
+        Array::try_from(mu),
+        EncodedSignature::<@MLDSA@>::try_from(sig),
+    ) else {
+        return false;
+    };
+    let vk = VerifyingKey::<@MLDSA@>::decode(&pk);
+    match Signature::<@MLDSA@>::decode(&sig) {
+        Some(sig) => vk.verify_mu(&mu, &sig),
+        None => false,
+    }
+}

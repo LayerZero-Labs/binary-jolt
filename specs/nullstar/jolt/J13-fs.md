@@ -73,7 +73,7 @@ from the transcript and priced in its own section.
 **Absorption order (Jolt).** The instance, then the precommitments, then the per-proof commitment, then the
 protocol (J10.1's absorption order):
 1. the instance: the session tag `magnetar/jolt/3`, then **exactly the 32-byte statement digest of J4.3**
-   (`digest_framed(magnetar/jolt/statement, parts)` with J4.3's eight parts in J4.3's order; J4.3 gives the C_T digest's
+   (`digest_framed(magnetar/jolt/statement, parts)` with J4.3's eight parts, nine with the ML-DSA lane, in J4.3's order; J4.3 gives the C_T digest's
    framing and known-answer values), as the byte string the transcript's instance encoding frames (a u64 LE length 32,
    then the digest);
 2. **the precommitments, in layout order** (J10.1): for the program slot (committed mode) and the trusted-advice slot

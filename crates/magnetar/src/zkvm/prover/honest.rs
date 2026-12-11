@@ -64,7 +64,7 @@ pub fn run(record: &ProgramRecord, key: &ProgramKey, table: &TableJ, fixture: &F
     trace.check_outcome(&facts).map_err(trace_error)?;
     let honest = HonestJ::from_run(facts, run);
     let params =
-        ProofParams { n: honest.n, l_ram: honest.l_ram, l: honest.l, lp: honest.lp, l_g: honest.l_g, bitz: opts.bitz, a_mode: 1, backend: opts.backend };
+        ProofParams { n: honest.n, l_ram: honest.l_ram, l: honest.l, lp: honest.lp, l_g: honest.l_g, bitz: opts.bitz, a_mode: 1, backend: opts.backend, mldsa: None };
     Ok(HonestRun { cycles: honest.run.halt_cycle as u64, honest, params })
 }
 

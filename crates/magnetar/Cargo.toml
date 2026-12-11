@@ -121,6 +121,8 @@ required-features = ["pcs-flock"]
 
 [dev-dependencies]
 magnetar = { path = ".", default-features = false, features = ["testkit"] }
+# Oracle of the ML-DSA lane's reference verifier (src/mldsa, specs/nullstar/mldsa.md V10.1).
+ml-dsa = { version = "0.1.2", default-features = false, features = ["alloc"] }
 
 [profile.release]
 debug = 1

@@ -176,6 +176,7 @@ fn drive(name: &str, guest: &Path, fixture_dir: Option<&Path>, o: &Opts) -> Valu
         layout,
         mode: ProgramMode::Committed,
         n_max: o.n_max as u8,
+        mldsa: None,
     };
     let j4b1 = TableJ::build_with(&elf, &record, &providers(), Unprovided::NonLive).map(|(t, _)| t);
     doc["tables"] = compare_tables(&kit, &j4b1);

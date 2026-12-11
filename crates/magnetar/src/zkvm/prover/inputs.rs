@@ -33,6 +33,8 @@ pub struct ProverInputs {
     pub advice_w: AdviceWitness,
     pub program_w: ProgramWitness,
     pub slots_w: SlotWitness,
+    /// Linked ML-DSA mode (specs/nullstar/mldsa.md V12): the lane's public part and witness.
+    pub mldsa: Option<(crate::mldsa::lane::LanePublic, crate::mldsa::lane::LaneWitness)>,
 }
 
 impl ProverInputs {
@@ -50,6 +52,7 @@ impl ProverInputs {
             advice: &self.advice,
             program: &self.program,
             slots: &self.slots,
+            mldsa: self.mldsa.as_ref().map(|(p, _)| p),
         }
     }
 
@@ -72,6 +75,7 @@ impl ProverInputs {
             advice: &self.advice_w,
             program: &self.program_w,
             slots: &self.slots_w,
+            mldsa: self.mldsa.as_ref().map(|(_, w)| w),
         }
     }
 }
@@ -88,6 +92,24 @@ pub fn load_guest(
     let nested = dir.join("fixture");
     let fixture_dir = fixture.unwrap_or_else(|| if nested.is_dir() { &nested } else { dir });
     Ok((elf, config, crate::zkvm::jolt_eei::Fixture::read(fixture_dir)?))
+}
+
+/// Assemble a full-program guest whose fixture has trusted advice, with the standard instruction templates: T
+/// committed under `B` in `env` (in production its provider does this and hands over C_T's encoding), the program key
+/// from the guest's `program.json`, with the ML-DSA lane it declares (`mldsa_lane`, V12.5), and then the lane's witness
+/// from T's records. Returns the parts and T's commitment, whose [`TrustedCommitment::pre`] is the trusted slot's
+/// precommitment for `e2e::prove` and whose encoding the verifier takes.
+pub fn guest_parts_trusted<B: crate::pcs::Pcs>(
+    dir: &std::path::Path,
+    fixture: Option<&std::path::Path>,
+    env: &crate::pcs::KeyEnv,
+) -> Result<(ProverInputs, super::assemble::TrustedCommitment<B>), String> {
+    let (elf, config, input) = load_guest(dir, fixture).map_err(|e| format!("guest: {e:?}"))?;
+    let json = std::fs::read(dir.join("program.json")).map_err(|e| format!("program.json: {e}"))?;
+    let trusted = super::assemble::TrustedCommitment::<B>::new(&config, &input.trusted_advice, env)?;
+    let pre = super::assemble::Preprocessed::<B>::full_from_json(&elf, &json, STANDARD_PROVIDERS)?;
+    let (parts, _, _) = pre.parts_trusted(&input, &trusted)?;
+    Ok((parts, trusted))
 }
 
 /// Assemble a full-program guest with the standard instruction templates.

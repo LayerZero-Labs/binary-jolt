@@ -1,0 +1,12 @@
+[package]
+name = "mldsa-batch-runner"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "Compiles the mldsa batch guest with the SDK, traces it with Jolt's tracer and records a corpus entry"
+
+[dependencies]
+jolt-sdk = { path = "@JOLT@/jolt-sdk", features = ["host"] }
+jolt-program = { path = "@JOLT@/crates/jolt-program" }
+serde_json = "1"
+guest = { package = "mldsa-batch-guest", path = "../guest" }

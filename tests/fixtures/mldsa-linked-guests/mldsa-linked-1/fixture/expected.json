@@ -1,0 +1,17 @@
+{
+  "digest": "0x0000000000000001",
+  "layout": "trusted advice: N records of 4096 B, pk (1312) || sig (2420) || mu (64) || tr (64) || zeros, then per record u32 LE length || 6 zero bytes || message, padded to 8; untrusted advice: N u64 LE verdicts",
+  "n": 1,
+  "output_rule": "(accepted count, digest): record j accepted iff its verdict is 1 and SHAKE256(tr || 0 || 0 || M_j, 64) = mu; digest x = 0, x = x.rotate_left(5) ^ (j + 1) per accepted j",
+  "outputs_hex": "0101000000000000",
+  "records": [
+    {
+      "case": "valid",
+      "index": 0,
+      "message_bytes": 512,
+      "verdict": 1
+    }
+  ],
+  "scheme": "ML-DSA-44 (FIPS 204), external mu, ctx = \"\", ml-dsa 0.1.2 (verdicts: tools/fixture-guests/mldsa/gen)",
+  "valid_count": 1
+}

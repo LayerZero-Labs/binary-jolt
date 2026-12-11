@@ -42,6 +42,7 @@ fn keyed(elf: Vec<u8>, p: &Program) -> (ProgramRecord, ProgramKey, TableJ) {
         layout: p.layout,
         mode: ProgramMode::Full,
         n_max: 22,
+        mldsa: None,
     };
     let mut templates = providers();
     templates.push(&magnetar::zkvm::prover::templates::atomic::Atomics);
@@ -61,6 +62,7 @@ fn keyed(elf: Vec<u8>, p: &Program) -> (ProgramRecord, ProgramKey, TableJ) {
         r_pool: table.r_pool,
         n_p: 0,
         ops: table.ops,
+        mldsa: None,
     };
     (record, key, table)
 }

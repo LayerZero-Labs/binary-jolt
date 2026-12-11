@@ -40,7 +40,7 @@ impl super::inputs::ProverInputs {
 
         let circuits = CircuitsJ::new(n, 20, 16, 0, false).unwrap();
         let (l, lp) = (crate::subprotocols::mtable::NO_TABLE, crate::subprotocols::mtable::NO_TABLE);
-        let g = crate::zkvm::columns::GLayout::new(n, l, lp, l, None, None);
+        let g = crate::zkvm::columns::GLayout::new(n, l, lp, l, None, None, None);
         let log_carriers = g.log_carriers() as u32;
         let ram_start = crate::zkvm::prover::RAM_START;
         let config = MemConfig {
@@ -81,8 +81,9 @@ impl super::inputs::ProverInputs {
                 r_pool: 0,
                 n_p: 0,
                 ops: 0,
+                mldsa: None,
             },
-            params: ProofParams { n, l_ram: 20, l, lp, l_g: l, bitz: crate::subprotocols::bitz::Profile::SHIPPED, a_mode: 1, backend: Backend::Akita },
+            params: ProofParams { n, l_ram: 20, l, lp, l_g: l, bitz: crate::subprotocols::bitz::Profile::SHIPPED, a_mode: 1, backend: Backend::Akita, mldsa: None },
             statement: crate::zkvm::statement::JoltStatement { inputs: Vec::new(), outputs: Vec::new(), panic: false, trusted_advice: None, d_u: None },
             table: TableJ::default(),
             ram: RamPublic {
@@ -102,6 +103,7 @@ impl super::inputs::ProverInputs {
             advice_w: AdviceWitness::default(),
             program_w: ProgramWitness::none(),
             slots_w: SlotWitness { words: Vec::new(), program: None, trusted: None },
+            mldsa: None,
         }
     }
 }

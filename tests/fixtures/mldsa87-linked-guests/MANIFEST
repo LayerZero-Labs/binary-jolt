@@ -1,0 +1,53 @@
+# Linked ML-DSA-87 guests (specs/nullstar/mldsa.md V12, V13, V15), built by PARAM=87 tools/fixture-guests/mldsa-linked/build.sh <build-dir> <N> (N = 1, 4, 32, 128) on macOS arm64.
+# jolt-commit: 708e6a0519e372065b0f504e31c85fb7fe5b5bba
+# toolchain: rustc 1.99.1 (58cf8f9c3 2026-10-13), riscv64imac-unknown-none-elf, rust-src
+# cases: tools/fixture-guests/mldsa/gen --features p87 (ml-dsa 0.1.2), MSG_FIXED=1 MSG_BYTES=512 (every message 512 bytes) (all cases valid; MLDSA_CASES=mixed for the test mix)
+# <prefix>-m512-<N>: the fixed-length message variant (V17), built with MSG_IN_LANE=512
+7d3a7680c0f7618ab351aff049cf0bd7ed94e55043840274c8a92fee85f60835  mldsa87-linked-1/fixture/expected.json
+e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  mldsa87-linked-1/fixture/input.bin
+e55265845051792a33eb8a3ad4c39319aaf4810df978d65a5921f62a108343b2  mldsa87-linked-1/fixture/trusted_advice.bin
+7c9fa136d4413fa6173637e883b6998d32e1d675f88cddff9dcbcf331820f4b8  mldsa87-linked-1/fixture/untrusted_advice.bin
+3b045e99c35574d1e1d57e597c70472864a28bbafdf33184c692a5a1d98346cc  mldsa87-linked-1/program.elf
+51e5afb8c986d2ad7c1b8c408d7b1a3cfe7b73f0d4cb6b4e5c82392133ab2ef2  mldsa87-linked-1/program.json
+a5676465c31bf011f70964b79fb4aa9345b825dd722da1ea0128cf0985f5e4ba  mldsa87-linked-128/fixture/expected.json
+e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  mldsa87-linked-128/fixture/input.bin
+77e7a6e5c86aa5063dc31c6d1db98af55fe40cbf2723d43fd0f60c3330f10e7b  mldsa87-linked-128/fixture/trusted_advice.bin
+01476cf1a34744ed1f8b738f63b753c898716ce9a63b8410a896ab522d5cfc51  mldsa87-linked-128/fixture/untrusted_advice.bin
+289e030a8b3010deffa3240d5bb8975bd6e6f0cc339b567481543d39213df19c  mldsa87-linked-128/program.elf
+f306a560962bffd71a9e6afdbd6ea6ccae7a6ea5568c97d714c200ac86d7d9a7  mldsa87-linked-128/program.json
+86d80431513ffc5ad598e45ca64264f90f664f06885f65e7b08a5956c4c9b7fc  mldsa87-linked-32/fixture/expected.json
+e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  mldsa87-linked-32/fixture/input.bin
+51a40588e94ea9c3fdb8412b3f100c3b2fe8d37185cda7d1c0c66ffc3aee0ba9  mldsa87-linked-32/fixture/trusted_advice.bin
+6ba64591dc5d5fa6ab9e575602829ad02f0fe517616bda69e4fe87b55b9d9836  mldsa87-linked-32/fixture/untrusted_advice.bin
+cb885a83740884bd848713534bdd059d61e03192bc7ab8e55b89d5fef4a11769  mldsa87-linked-32/program.elf
+1cb4dbf18297581ced11957587fbcf0de33ec7007459d15e8ee78bee8a5d1d08  mldsa87-linked-32/program.json
+fca810ee5afc8ff5d6e8de54ae294532177e7e39cb3144f25ea09c7f22a17309  mldsa87-linked-4/fixture/expected.json
+e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  mldsa87-linked-4/fixture/input.bin
+29da5df8459ea73f1cde17545067dba55f43cfd1cb5ef18849c7938c55de04ec  mldsa87-linked-4/fixture/trusted_advice.bin
+5e4ffd7d196e150659e625599778aa9c37538bb184fce71b42b1d5b339f2aeec  mldsa87-linked-4/fixture/untrusted_advice.bin
+17189ebe2a233d197b407b38e2ec923c5fdc68384372093baaff744ac609bfc8  mldsa87-linked-4/program.elf
+8cc6ee4bc662454d160892397c5adda4b8e1050500902e4d0294b59b36d13f57  mldsa87-linked-4/program.json
+7d3a7680c0f7618ab351aff049cf0bd7ed94e55043840274c8a92fee85f60835  mldsa87-linked-m512-1/fixture/expected.json
+e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  mldsa87-linked-m512-1/fixture/input.bin
+a38ab7897d6ae9a0fafa4ef291671bfa27d71f99028f3ea3cf89cc554166a4fe  mldsa87-linked-m512-1/fixture/trusted_advice.bin
+7c9fa136d4413fa6173637e883b6998d32e1d675f88cddff9dcbcf331820f4b8  mldsa87-linked-m512-1/fixture/untrusted_advice.bin
+73f5e7e781b7b145855dc6e8bb6ee73f1d95ed148459dcb127c475053c55e656  mldsa87-linked-m512-1/program.elf
+a3bab2be94abea98b8dffa4dab51404cc026fe5b9c9318d5ab61003cb04aab01  mldsa87-linked-m512-1/program.json
+a5676465c31bf011f70964b79fb4aa9345b825dd722da1ea0128cf0985f5e4ba  mldsa87-linked-m512-128/fixture/expected.json
+e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  mldsa87-linked-m512-128/fixture/input.bin
+35b8a0204b9224cf46bf42ed21998af3dc121f604d3059d929b67e47200db45f  mldsa87-linked-m512-128/fixture/trusted_advice.bin
+01476cf1a34744ed1f8b738f63b753c898716ce9a63b8410a896ab522d5cfc51  mldsa87-linked-m512-128/fixture/untrusted_advice.bin
+d8bda37923d53cf7e4455afde73672e8360e1d894f482729f2ba825a3f676374  mldsa87-linked-m512-128/program.elf
+ff8891bfc3193c42f1e44979acf5a069904d8130fcdc349ac4d596e5947092c5  mldsa87-linked-m512-128/program.json
+86d80431513ffc5ad598e45ca64264f90f664f06885f65e7b08a5956c4c9b7fc  mldsa87-linked-m512-32/fixture/expected.json
+e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  mldsa87-linked-m512-32/fixture/input.bin
+c7a6040f6152b1576e2704b7a808c03ad1d1149bc57d0182de96a729fbafb117  mldsa87-linked-m512-32/fixture/trusted_advice.bin
+6ba64591dc5d5fa6ab9e575602829ad02f0fe517616bda69e4fe87b55b9d9836  mldsa87-linked-m512-32/fixture/untrusted_advice.bin
+c98b1ed8f4f154ee2b2f00d899e27229571937f432a0d8ce49f2f0fbb8ab5373  mldsa87-linked-m512-32/program.elf
+27cd6e72be27c94771b07bdc7399418d371f33632ba472de23270620885dd844  mldsa87-linked-m512-32/program.json
+fca810ee5afc8ff5d6e8de54ae294532177e7e39cb3144f25ea09c7f22a17309  mldsa87-linked-m512-4/fixture/expected.json
+e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  mldsa87-linked-m512-4/fixture/input.bin
+22531747e0924508d011b60641fae8483fbb01ae02ecf5962cc9d5a5b34b14c3  mldsa87-linked-m512-4/fixture/trusted_advice.bin
+5e4ffd7d196e150659e625599778aa9c37538bb184fce71b42b1d5b339f2aeec  mldsa87-linked-m512-4/fixture/untrusted_advice.bin
+ceb12deb350491d0729503b87e864644607fb616b86076f01532cceb19f1c1d5  mldsa87-linked-m512-4/program.elf
+f592af7afc98d5255e60de6f21a9c8b4473fc05b8c6036d0da7bb465f852360c  mldsa87-linked-m512-4/program.json

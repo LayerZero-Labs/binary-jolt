@@ -281,7 +281,7 @@ fn pair_planes(tau: &[u32]) -> Planes {
 /// with the table and Prog of key generation and a placeholder C_P (the frontend reads none).
 fn keyed(g: &Guest, mode: ProgramMode) -> Result<(ProgramRecord, ProgramKey, TableJ), String> {
     let s = |what: &'static str| move |e: crate::zkvm::prover::params::Refusal| format!("{what}: {e}");
-    let record = program_record_with(&g.elf, g.config, &KeygenOptions { mode: Some(mode), n_max: None }).map_err(s("program record"))?;
+    let record = program_record_with(&g.elf, g.config, &KeygenOptions { mode: Some(mode), n_max: None, mldsa: None }).map_err(s("program record"))?;
     if mode == ProgramMode::Full {
         let (key, table) = program_key(&record, STANDARD_PROVIDERS).map_err(s("program key"))?;
         return Ok((record, key, table));
@@ -306,6 +306,7 @@ fn keyed(g: &Guest, mode: ProgramMode) -> Result<(ProgramRecord, ProgramKey, Tab
         r_pool: table.r_pool,
         n_p: slot.n_p,
         ops: table.ops,
+        mldsa: None,
     };
     key.check().map_err(s("program key"))?;
     Ok((record, key, table))
@@ -365,7 +366,7 @@ pub fn parts<B: Pcs>(plan: &Plan) -> Result<ProverInputs, String> {
         trusted_advice: plan.n_t.map(|_| trusted_advice_digest(backend as u8, b"census: C_T not committed")),
         d_u: plan.d_u,
     };
-    let params = ProofParams { n: plan.n, l_ram: plan.l_ram, l: plan.l, lp: plan.lp, l_g: plan.l_g, bitz: run.params.bitz, a_mode: 1, backend };
+    let params = ProofParams { n: plan.n, l_ram: plan.l_ram, l: plan.l, lp: plan.lp, l_g: plan.l_g, bitz: run.params.bitz, a_mode: 1, backend, mldsa: None };
     let refused = |what: &'static str| move |e: crate::zkvm::prover::params::Refusal| format!("{what}: {e}");
     key.check_proof(&params, &statement).map_err(refused("proof parameters"))?;
     if frontend::has_m_lane(&params) != plan.m_lane || frontend::has_trees_m_lane(&params) != plan.m_lane {
@@ -417,12 +418,13 @@ pub fn parts<B: Pcs>(plan: &Plan) -> Result<ProverInputs, String> {
         advice_w: AdviceWitness { untrusted: g.fixture.untrusted_advice.clone(), trusted: g.fixture.trusted_advice.clone() },
         program_w,
         slots_w: SlotWitness { words: Vec::new(), program: None, trusted: None },
+        mldsa: None,
     };
     let u = match plan.d_u {
         Some(d) => Some(UntrustedAdvice::new(&g.fixture.untrusted_advice, d).map_err(|e| format!("untrusted advice: {e}"))?.words().to_vec()),
         None => None,
     };
-    let mut slots_w = SlotWitness::for_program(&parts.slots.g, &parts.circuits, &parts.cpu, &parts.witness().m, u.as_deref());
+    let mut slots_w = SlotWitness::for_program(&parts.slots.g, &parts.circuits, &parts.cpu, &parts.witness().m, u.as_deref(), None);
     if let (Some(slot), Some(c_p)) = (&parts.program_w.slot, c_p) {
         slots_w.program = Some(slot.committed_carriers(c_p));
     }
@@ -507,7 +509,7 @@ pub fn record(parts: &ProverInputs) -> Result<Recording, String> {
         inner.finish()?;
         Ok(draws)
     };
-    let (verified, recorded) = frontend::verify_with(&mut v, &public, open, close).map_err(|e| format!("frontend::verify: {e:?}"))?;
+    let (verified, recorded) = frontend::verify_with(&mut v, &public, open, close, sections.mldsa).map_err(|e| format!("frontend::verify: {e:?}"))?;
     if verified != proof.claims {
         return Err("the verifier's slot claims are not the prover's".into());
     }

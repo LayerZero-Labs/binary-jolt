@@ -1,0 +1,23 @@
+# ML-DSA-87 batch guests, built by PARAM=87 tools/fixture-guests/mldsa/build.sh <build-dir> <N> (N = 1, 4, 32) on macOS arm64,
+# with the default STACK_SIZE=262144 for PARAM=87 and MAX_TRACE_LENGTH=2147483648 for N = 32.
+# jolt-commit: 708e6a0519e372065b0f504e31c85fb7fe5b5bba
+# toolchain: rustc 1.99.1 (58cf8f9c3 2026-10-13), riscv64imac-unknown-none-elf, rust-src
+# ml-dsa: 0.1.2
+3ba0cf3bd217bf18df39bc66d3dfcd593faa120a615c0fd8314f8aa1c626a659  mldsa87-batch-1/fixture/expected.json
+58140f4365c656832ee31c0a1257d3f4efda839623262bc76f56d390d68db990  mldsa87-batch-1/fixture/input.bin
+e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  mldsa87-batch-1/fixture/trusted_advice.bin
+e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  mldsa87-batch-1/fixture/untrusted_advice.bin
+e08813d243137630ac04b08a800646c83002c67238b05c9cd6736e3ecb2c5e94  mldsa87-batch-1/program.elf
+07b59c16c8cf2114cf873011b5ba58f81f97f8f5667aaf3fc8b70216152fdd56  mldsa87-batch-1/program.json
+e7c70b29f8250677d23c378ba1fa48250446ff7962c220d92c9f5153ea8e0d66  mldsa87-batch-32/fixture/expected.json
+f1c96189747012b5251c76f96d8e7a1a637ade2ce36e12ab07e95b6717d96501  mldsa87-batch-32/fixture/input.bin
+e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  mldsa87-batch-32/fixture/trusted_advice.bin
+e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  mldsa87-batch-32/fixture/untrusted_advice.bin
+365b0e03d927c12141e476b3efd8b7a0707b87e2c58cf431c8c9bf10ffc945fb  mldsa87-batch-32/program.elf
+acf8cf24488ec7fd1a406c31ae2ada2bc8f85cfdd4ddd819b49afcd8744b54c8  mldsa87-batch-32/program.json
+b0d5b7fff57b29720268efa2492035f29924a2594c81677e5bbdd7b9adc258eb  mldsa87-batch-4/fixture/expected.json
+ed3e9740ef72cb233a2aa564115da229ba5f58a72687d22c98b1aee23b5b6ace  mldsa87-batch-4/fixture/input.bin
+e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  mldsa87-batch-4/fixture/trusted_advice.bin
+e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  mldsa87-batch-4/fixture/untrusted_advice.bin
+a310f7bb3b5edeb4de5267bb9a6e8884d874a408b58ce0fa75a4ab1a88a4c7f6  mldsa87-batch-4/program.elf
+12545bfcda30292201a82afeab3cda69a437e1aa3356fbfc55f068b3a0639758  mldsa87-batch-4/program.json

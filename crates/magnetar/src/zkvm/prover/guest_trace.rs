@@ -1053,6 +1053,7 @@ mod tests {
             let keygen = keygen::KeygenOptions {
                 mode: Some(super::super::params::ProgramMode::Committed),
                 n_max: None,
+                mldsa: None,
             };
             let record = keygen::program_record_with(&elf, config, &keygen).unwrap();
             let table = TableJ::build(&record, templates::STANDARD_PROVIDERS).unwrap();
@@ -1151,6 +1152,7 @@ mod tests {
                 &keygen::KeygenOptions {
                     mode: Some(super::super::params::ProgramMode::Committed),
                     n_max: None,
+                    mldsa: None,
                 },
             )
             .unwrap();
@@ -1195,6 +1197,7 @@ mod tests {
         let keygen = keygen::KeygenOptions {
             mode: Some(super::super::params::ProgramMode::Committed),
             n_max: None,
+            mldsa: None,
         };
         let record = keygen::program_record_with(&elf, config, &keygen).unwrap();
         let table = TableJ::build(&record, templates::STANDARD_PROVIDERS).unwrap();

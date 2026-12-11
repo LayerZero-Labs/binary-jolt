@@ -67,6 +67,7 @@ pub fn pack(
     mplanes: &Planes,
     pplanes: Option<&Planes>,
     u: Option<&[u64]>,
+    w: Option<&[u64]>,
 ) -> Vec<u128> {
     let (n, l) = (lay.n, lay.l);
     let t = 1usize << n;
@@ -94,6 +95,11 @@ pub fn pack(
                 for (j, &word) in u.iter().enumerate() {
                     region[j / 2] |= (word as u128) << (64 * (j % 2));
                 }
+            }
+            Component::W => {
+                let w = w.expect("a layout with W needs the ML-DSA lane's words");
+                assert_eq!(w.len() * 64, 1 << size, "W holds 2^(n_W - 6) words of 64 bits");
+                region.par_iter_mut().enumerate().for_each(|(k, out)| *out = w[2 * k] as u128 | ((w[2 * k + 1] as u128) << 64));
             }
             Component::PT => pack_pairs(lay, pplanes, region),
             Component::PcHi(_) => {

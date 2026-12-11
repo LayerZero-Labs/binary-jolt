@@ -1,0 +1,165 @@
+//! Linked ML-DSA mode (specs/nullstar/mldsa.md V12, V13, V15): the guest reads verdicts and binds each accepted one
+//! to its message.
+//!
+//! Trusted advice T holds, from offset 0, N records of RECORD_BYTES (ML-DSA-44: 4096; ML-DSA-87: 8192), record
+//! j = pk || sig || mu (64 B) || tr (64 B) || zeros (the `STMT_*` offsets of crates/magnetar/src/mldsa/f2.rs), then at
+//! MSG_BASE = N · RECORD_BYTES the message area: per record an entry at a multiple of 8, u32 LE length L_j, six zero
+//! bytes, then the L_j bytes of message M_j, then zeros to a multiple of 8. The message then starts at 2 mod 8, as
+//! M_j does in the hashed stream tr || 0x00 || 0x00 || M_j (offset 66), so the guest moves it into the hash blocks a
+//! doubleword at a time. Untrusted advice U holds N u64 LE verdict words from offset 0.
+//!
+//! The lane proves word j = 1 iff record j verifies, which includes tr = SHAKE256(pk, 64) (V15). The guest reads each
+//! verdict with one LD and panics on a word other than 0 or 1. For an accepted record it computes
+//! SHAKE256(tr || 0x00 || 0x00 || M_j, 64) (FIPS 204 Algorithm 3 with an empty context string) with Jolt's
+//! Keccak absorb-permute inline and accepts the record only if that equals the record's mu. So an accepted record's
+//! signature is valid for exactly M_j, and the guest pays for M_j's length only. The public output is (accepted
+//! count, digest of the accepted indices: x = 0, then x = x.rotate_left(5) ^ (j + 1) for each accepted j in order).
+//!
+//! The advice regions are read in place at their addresses, not through `TrustedAdvice<T>` / `UntrustedAdvice<T>`
+//! arguments: the SDK postcard-decodes those, so the regions would not hold the raw layout and the guest would pay per
+//! byte. The addresses are those of Jolt's `MemoryLayout::try_new` (common/src/jolt_device.rs at the pin) for this
+//! crate's attributes; the runner checks them against the host's `MemoryLayout`.
+//!
+//! build.sh instantiates this template: @N@, @PARAM@, @RECORD@, @PK_BYTES@, @SIG_BYTES@, @MAX_TRUSTED@,
+//! @MAX_UNTRUSTED@, @MAX_INPUT@, @MAX_OUTPUT@, @STACK_SIZE@, @HEAP_SIZE@, @MAX_TRACE_LENGTH@.
+#![cfg_attr(feature = "guest", no_std)]
+
+pub const N: usize = @N@;
+/// The ML-DSA parameter set (44 or 87).
+pub const PARAM: u32 = @PARAM@;
+pub const RECORD_BYTES: usize = @RECORD@;
+pub const PK_BYTES: usize = @PK_BYTES@;
+pub const SIG_BYTES: usize = @SIG_BYTES@;
+/// `STMT_MU` of f2.rs: pk || sig, then mu.
+pub const MU_OFFSET: usize = PK_BYTES + SIG_BYTES;
+/// `STMT_TR` of f2.rs: tr = SHAKE256(pk, 64), after mu.
+pub const TR_OFFSET: usize = MU_OFFSET + 64;
+/// The message area, after the N records.
+pub const MSG_BASE: usize = N * RECORD_BYTES;
+/// The fixed-length message variant (V17): the record holds the MSG_IN_LANE-byte message after tr and the lane checks
+/// μ against it, so the guest hashes nothing and has no message area; 0 for the default variant.
+pub const MSG_IN_LANE: usize = @MSG_IN_LANE@;
+
+pub const MAX_TRUSTED_ADVICE_SIZE: u64 = @MAX_TRUSTED@;
+pub const MAX_UNTRUSTED_ADVICE_SIZE: u64 = @MAX_UNTRUSTED@;
+pub const MAX_INPUT_SIZE: u64 = @MAX_INPUT@;
+pub const MAX_OUTPUT_SIZE: u64 = @MAX_OUTPUT@;
+
+const RAM_START_ADDRESS: u64 = 0x8000_0000;
+
+/// The I/O region of `MemoryLayout::try_new`: the four regions and one doubleword, padded to a power of two of
+/// doublewords, ending at RAM_START_ADDRESS. Every size here is already a multiple of 8.
+const IO_START: u64 = {
+    let bytes = MAX_INPUT_SIZE + MAX_TRUSTED_ADVICE_SIZE + MAX_UNTRUSTED_ADVICE_SIZE + MAX_OUTPUT_SIZE + 8;
+    RAM_START_ADDRESS - (bytes / 8).next_power_of_two() * 8
+};
+/// Trusted advice comes first when it is not smaller than untrusted advice (here always).
+pub const TRUSTED_ADVICE_START: u64 = IO_START;
+pub const UNTRUSTED_ADVICE_START: u64 = IO_START + MAX_TRUSTED_ADVICE_SIZE;
+const _: () = assert!(MAX_TRUSTED_ADVICE_SIZE >= MAX_UNTRUSTED_ADVICE_SIZE);
+const _: () = assert!(MAX_TRUSTED_ADVICE_SIZE >= (MSG_BASE + if MSG_IN_LANE == 0 { 16 * N } else { 0 }) as u64);
+const _: () = assert!(MAX_UNTRUSTED_ADVICE_SIZE >= (N * 8) as u64);
+
+/// SHAKE256's rate in bytes (the inline's block).
+const RATE: usize = 136;
+
+/// Byte `off` of trusted advice. SAFETY (of every call): `off` < MAX_TRUSTED_ADVICE_SIZE, checked by the callers;
+/// the region is mapped and read-only for the whole run.
+#[inline(always)]
+fn t_byte(off: usize) -> u8 {
+    unsafe { core::ptr::read_volatile((TRUSTED_ADVICE_START + off as u64) as *const u8) }
+}
+
+/// The doubleword at `off` (a multiple of 8) of trusted advice. SAFETY as [`t_byte`], `off` + 8 <= the size.
+#[inline(always)]
+fn t_word(off: usize) -> u64 {
+    unsafe { core::ptr::read_volatile((TRUSTED_ADVICE_START + off as u64) as *const u64) }
+}
+
+/// SHAKE256(tr || 0x00 || 0x00 || M, 64) equals T[mu .. mu + 64], with tr = T[tr .. tr + 64] and M the `len` bytes at
+/// `entry` + 10 (`entry` a multiple of 8). Stream doubleword w >= 8 (bytes 8w .. 8w + 8) is T's doubleword at
+/// `entry` + 8 + 8 (w − 8), with its bytes outside [64, 66 + len) masked to zero (the two zero bytes and nothing past M).
+fn mu_matches(tr: usize, entry: usize, len: usize, mu: usize) -> bool {
+    let mut state = [0u64; 25];
+    let mut block = [0u64; RATE / 8];
+    let total = 66 + len;
+    let mut tr_words = [0u64; 8];
+    for (w, x) in tr_words.iter_mut().enumerate() {
+        *x = (0..8).fold(0u64, |a, k| a | (t_byte(tr + 8 * w + k) as u64) << (8 * k));
+    }
+    let mut pos = 0usize;
+    loop {
+        // One block of the stream, padded (0x1F ... 0x80) in its last block.
+        for (k, x) in block.iter_mut().enumerate() {
+            let w = pos / 8 + k;
+            *x = if w < 8 {
+                tr_words[w]
+            } else if 8 * w < total {
+                let mut v = t_word(entry + 8 * (w - 7));
+                if w == 8 {
+                    v &= !0xffff;
+                }
+                let end = total - 8 * w;
+                if end < 8 {
+                    v &= (1u64 << (8 * end)) - 1;
+                }
+                v
+            } else {
+                0
+            };
+        }
+        let last = total - pos < RATE;
+        if last {
+            let bytes: &mut [u8; RATE] = unsafe { &mut *block.as_mut_ptr().cast() };
+            bytes[total - pos] ^= 0x1f;
+            bytes[RATE - 1] ^= 0x80;
+        }
+        // SAFETY: `state` is 25 aligned u64 and `block` 136 aligned bytes, distinct locals.
+        unsafe { jolt_inlines_keccak256::keccak256_absorb_permute(state.as_mut_ptr(), block.as_ptr().cast()) };
+        pos += RATE;
+        if last {
+            break;
+        }
+    }
+    (0..64).all(|k| (state[k / 8] >> (8 * (k % 8))) as u8 == t_byte(mu + k))
+}
+
+#[jolt::provable(
+    stack_size = @STACK_SIZE@,
+    heap_size = @HEAP_SIZE@,
+    max_input_size = @MAX_INPUT@,
+    max_output_size = @MAX_OUTPUT@,
+    max_trusted_advice_size = @MAX_TRUSTED@,
+    max_untrusted_advice_size = @MAX_UNTRUSTED@,
+    max_trace_length = @MAX_TRACE_LENGTH@
+)]
+fn linked_verdicts() -> (u64, u64) {
+    let mut accepted = 0u64;
+    let mut digest = 0u64;
+    let mut msg = MSG_BASE;
+    for j in 0..N {
+        // SAFETY: word j of U is inside the region (N · 8 <= its size) and aligned.
+        let verdict = unsafe { core::ptr::read_volatile((UNTRUSTED_ADVICE_START + 8 * j as u64) as *const u64) };
+        assert!(verdict <= 1, "verdict word is not 0 or 1");
+        if MSG_IN_LANE > 0 {
+            // The lane's verdict already covers the record's message (V17).
+            if verdict == 1 {
+                accepted += 1;
+                digest = digest.rotate_left(5) ^ (j as u64 + 1);
+            }
+            continue;
+        }
+        // The message entry: 4 length bytes, 6 zero bytes, the message, padded to 8.
+        assert!(msg + 10 <= MAX_TRUSTED_ADVICE_SIZE as usize, "message area overflows trusted advice");
+        let len = t_word(msg) as u32 as usize;
+        let body = msg + 10;
+        assert!(len <= MAX_TRUSTED_ADVICE_SIZE as usize - body, "message overflows trusted advice");
+        let record = RECORD_BYTES * j;
+        if verdict == 1 && mu_matches(record + TR_OFFSET, msg, len, record + MU_OFFSET) {
+            accepted += 1;
+            digest = digest.rotate_left(5) ^ (j as u64 + 1);
+        }
+        msg = (body + len).next_multiple_of(8);
+    }
+    (accepted, digest)
+}

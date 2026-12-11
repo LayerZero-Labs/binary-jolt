@@ -19,7 +19,7 @@ use crate::pcs::{BitClaim, SlotId, TRACE};
 use crate::protocol::{one, Claim, Error, Poly, Result, K};
 use crate::zkvm::columns::GLayout;
 use crate::zkvm::prover::slots::{raised_claim, PROGRAM, TRUSTED};
-use crate::zkvm::prover::types::{Pool, PublicJ, SlotClaim, SlotPoly, WitnessJ};
+use crate::zkvm::prover::types::{Pool, PublicJ, SlotClaim, SlotClaims, SlotPoly, WitnessJ};
 use crate::zkvm::prover::{ProverJ, Side, VerifierJ};
 
 /// One bit claim per slot of the layout, in layout order. G is `wit.slots.words` ([`prove_with_g`] when the caller
@@ -39,7 +39,7 @@ pub fn prove_with_g<P: ProverJ>(tr: &mut P, pub_: &PublicJ, wit: &WitnessJ, g_wo
     let _pool = crate::runtime::pool::Session;
     crate::runtime::pool::clear();
     let (committed, slots) = pool.into_mosaic()?;
-    unclaimed(pub_, &slots.program, &slots.trusted, Side::Prover)?;
+    unclaimed(pub_, &slots, Side::Prover)?;
     program_size(pub_, Side::Prover)?;
     let mut claims: Vec<Claim> = committed.into_iter().map(|(_, c)| c).collect();
     prefix_claims(&mut claims, &pub_.slots.g, Side::Prover)?;
@@ -63,7 +63,7 @@ pub fn prove_with_g<P: ProverJ>(tr: &mut P, pub_: &PublicJ, wit: &WitnessJ, g_wo
 
 pub fn verify<V: VerifierJ>(tr: &mut V, pub_: &PublicJ, pool: Pool) -> Result<Vec<BitClaim>> {
     let (committed, slots) = pool.into_mosaic()?;
-    unclaimed(pub_, &slots.program, &slots.trusted, Side::Verifier)?;
+    unclaimed(pub_, &slots, Side::Verifier)?;
     program_size(pub_, Side::Verifier)?;
     let mut claims: Vec<Claim> = committed.into_iter().map(|(_, c)| c).collect();
     prefix_claims(&mut claims, &pub_.slots.g, Side::Verifier)?;
@@ -137,9 +137,10 @@ fn logical(pub_: &PublicJ, id: SlotId) -> Result<u32> {
 }
 
 /// Claims on a slot the layout does not hold are refused, before anything is sent.
-fn unclaimed(pub_: &PublicJ, program: &[SlotClaim], trusted: &[SlotClaim], side: Side) -> Result<()> {
+fn unclaimed(pub_: &PublicJ, slots: &SlotClaims, side: Side) -> Result<()> {
     let has = |id| pub_.slots.pcs.slot(id).is_some();
-    if (!program.is_empty() && !has(PROGRAM)) || (!trusted.is_empty() && !has(TRUSTED)) {
+    let stray = |list: &[SlotClaim], id| !list.is_empty() && !has(id);
+    if stray(&slots.program, PROGRAM) || stray(&slots.trusted, TRUSTED) {
         return Err(fail(side, "claims on a slot the layout does not hold"));
     }
     Ok(())
@@ -218,7 +219,7 @@ mod tests {
     /// trusted-advice slot of 64 bytes (n_T = 9 on 2^2 carriers, a synthetic committed size: the stage reads sizes from the layout).
     fn parts(trusted: bool) -> ProverInputs {
         let mut p = ProverInputs::stage_fixture(crate::pcs::N_MIN);
-        let g = GLayout::new(10, NO_TABLE, NO_TABLE, NO_TABLE, None, None);
+        let g = GLayout::new(10, NO_TABLE, NO_TABLE, NO_TABLE, None, None, None);
         let trace = spec(TRACE, Role::Trace, Lifetime::Proof, g.n_g as u32 - 7);
         let slots = if trusted { vec![spec(TRUSTED, Role::TrustedAdvice, Lifetime::Trusted, 2), trace] } else { vec![trace] };
         p.slots_w.words = random_words(1 << (g.n_g - 7), 1);
@@ -347,7 +348,7 @@ mod tests {
     /// The parts with a small G holding an M table (n = 10, ℓ = 8) whose general-row prefix has 2^ℓ_g rows.
     fn parts_m(l_g: usize) -> ProverInputs {
         let mut p = parts(false);
-        let g = GLayout::new(10, 8, NO_TABLE, l_g, None, None);
+        let g = GLayout::new(10, 8, NO_TABLE, l_g, None, None, None);
         let trace = spec(TRACE, Role::Trace, Lifetime::Proof, g.n_g as u32 - 7);
         p.slots_w.words = random_words(1 << (g.n_g - 7), 3);
         p.slots = SlotLayout { pcs: Layout::new(vec![trace]).unwrap(), g, n_p: None, n_t: None };
@@ -379,8 +380,8 @@ mod tests {
         let prefix = random_words(1 << (6 + l_g - 7), 5);
         let mut table = prefix.clone();
         table.resize(1 << (6 + l - 7), 0);
-        let split = GLayout::new(10, l, NO_TABLE, l_g, None, None);
-        let full = GLayout::new(10, l, NO_TABLE, l, None, None);
+        let split = GLayout::new(10, l, NO_TABLE, l_g, None, None, None);
+        let full = GLayout::new(10, l, NO_TABLE, l, None, None, None);
         for comp in Component::M_GENERAL {
             for _ in 0..4 {
                 let point = r.ks(6 + l);

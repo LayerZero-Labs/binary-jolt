@@ -1,0 +1,22 @@
+# ML-DSA-44 batch guests, built by tools/fixture-guests/mldsa/build.sh <build-dir> <N> (N = 1, 4, 32) on macOS arm64.
+# jolt-commit: 708e6a0519e372065b0f504e31c85fb7fe5b5bba
+# toolchain: rustc 1.99.1 (58cf8f9c3 2026-10-13), riscv64imac-unknown-none-elf, rust-src
+# ml-dsa: 0.1.2
+a9664aa05371e9bc030b739385138585ab7b9da2e2069c2159073a2dfc287e23  mldsa-batch-1/fixture/expected.json
+67d0eacbae108e7cd4323067d64cba815e6c3280ba2bd44ad8f75763dacc52d4  mldsa-batch-1/fixture/input.bin
+e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  mldsa-batch-1/fixture/trusted_advice.bin
+e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  mldsa-batch-1/fixture/untrusted_advice.bin
+2237d7c5f9f27754c5c7a7ac0de75b9d84f48fb3e197870e12f0bae2f507f616  mldsa-batch-1/program.elf
+fcd80769b2c1d380338fed07d0322bb10033e6d959e0a3e794b6ef87e644e50c  mldsa-batch-1/program.json
+705ea241370c632c1a3ebc55e7e3063aa84b127f9ebf944b1dccb9fe737f4440  mldsa-batch-32/fixture/expected.json
+2fbaa76175148300ae56c6beaba9a31130de9eecd04a575b2b681b81e04b8fcc  mldsa-batch-32/fixture/input.bin
+e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  mldsa-batch-32/fixture/trusted_advice.bin
+e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  mldsa-batch-32/fixture/untrusted_advice.bin
+80a8a2f74671666ab03cc365d8427f33fa09f8df2063ba509cb6701aea485bcd  mldsa-batch-32/program.elf
+dbe95aea6ddc5a1e7e2cac3cc499e0cff9be63481b3956df0ea07bd701902969  mldsa-batch-32/program.json
+1dcb8ffa0e5f5df169dcabcb56b01b6427aad43aacbdf8d0eafd8241b112556b  mldsa-batch-4/fixture/expected.json
+34b6d5cbfe67baccfdc7286801c71908a1136b954bc51428a6aa762ee147375a  mldsa-batch-4/fixture/input.bin
+e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  mldsa-batch-4/fixture/trusted_advice.bin
+e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  mldsa-batch-4/fixture/untrusted_advice.bin
+31f7ff3d41dd8aeddbd54420706f342f8ab0279cf7a6123952903e857578d858  mldsa-batch-4/program.elf
+b196de83b01eb455b43593a011af8f27cbedf38a26f4a1d9e8653cb5e0a706b3  mldsa-batch-4/program.json

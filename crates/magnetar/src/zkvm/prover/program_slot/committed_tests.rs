@@ -197,7 +197,7 @@ fn committed_end_to_end<B: Pcs>(what: &str, elf: &[u8], config: MemConfig, fixtu
     let narg = honest::<B>(&pair, &parts, pre(cp.precommitment), c_t, what);
     let (pk, vk) = &pair;
     let witness = parts.witness();
-    let record = program_record_with(elf, config, &KeygenOptions { mode: Some(ProgramMode::Committed), n_max: None }).unwrap();
+    let record = program_record_with(elf, config, &KeygenOptions { mode: Some(ProgramMode::Committed), n_max: None, mldsa: None }).unwrap();
     let fresh = || commit_program::<B>(&parts.table, &record.image, &record.layout, crate::zkvm::prover::L_MAX, &env).unwrap();
     assert_eq!(fresh().encoding, cp.encoding, "commit_program is deterministic");
     // A wrong C_P: Prog with one bit flipped (in rom0 of row 0), committed under the same row.
@@ -214,7 +214,7 @@ fn committed_end_to_end<B: Pcs>(what: &str, elf: &[u8], config: MemConfig, fixtu
         prove::<B>(pk, &PublicJ { key: &wrong_key, ..parts.public() }, &witness, witness.slots.words.clone(), pre(fresh().precommitment)).map(|_| ()),
     );
     // Another program's C_P (its own n_P and encoding).
-    let other_record = program_record_with(other, other_config, &KeygenOptions { mode: Some(ProgramMode::Committed), n_max: None }).unwrap();
+    let other_record = program_record_with(other, other_config, &KeygenOptions { mode: Some(ProgramMode::Committed), n_max: None, mldsa: None }).unwrap();
     let (other_key, _, other_cp) = program_key_committed::<B>(&other_record, STANDARD_PROVIDERS, &env).unwrap();
     assert_ne!(other_key.program_commitment, parts.key.program_commitment);
     let swapped = ProgramKey { program_commitment: other_key.program_commitment.clone(), n_p: other_key.n_p, ..parts.key.clone() };
@@ -271,7 +271,7 @@ fn pi7_example() -> Option<(String, Vec<u8>, MemConfig, Fixture)> {
 /// invalid witnesses.
 fn pi7_example_committed<B: Pcs>() {
     let Some((name, elf, config, fixture)) = pi7_example() else { return };
-    let full = program_record_with(&elf, config, &KeygenOptions { mode: Some(ProgramMode::Full), n_max: None }).unwrap();
+    let full = program_record_with(&elf, config, &KeygenOptions { mode: Some(ProgramMode::Full), n_max: None, mldsa: None }).unwrap();
     let refusal = program_key(&full, STANDARD_PROVIDERS).expect_err("full mode refuses it");
     assert_eq!(refusal.row, "Π7", "{name}: {refusal}");
     let (other, other_config, _) = long_program(20_000);
@@ -320,7 +320,7 @@ fn i1_02_small_program_committed_under_whir_per_role() {
     let (other, other_config, _) = long_program(201);
     let dir = scratch::<B>("small-program-row");
     std::fs::create_dir_all(&dir).unwrap();
-    let record = program_record_with(&elf, config, &KeygenOptions { mode: Some(ProgramMode::Committed), n_max: None }).unwrap();
+    let record = program_record_with(&elf, config, &KeygenOptions { mode: Some(ProgramMode::Committed), n_max: None, mldsa: None }).unwrap();
     let (_, _, cp) = program_key_committed::<B>(&record, STANDARD_PROVIDERS, &KeyEnv { scratch: &dir }).unwrap();
     let c_min = crate::zkvm::prover::slots::committed_log::<B>(PROGRAM, Role::Program, Lifetime::Preprocessed, 0).unwrap();
     assert_eq!(c_min, 15, "the per-role set's smallest program row: 2^15 carriers");

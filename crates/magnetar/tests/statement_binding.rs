@@ -58,6 +58,10 @@ fn bound<B: Pcs>() {
     parts.key.image_digest.as_mut().unwrap()[0] ^= 1;
     assert!(!accepts(&parts.public(), &key, narg, lane));
     parts.key.image_digest.as_mut().unwrap()[0] ^= 1;
+    // A key that declares the ML-DSA lane (specs/nullstar/mldsa.md V12.5): another key digest, and the proof has no lane.
+    parts.key.mldsa = Some(magnetar::mldsa::lane::Lane::new(magnetar::mldsa::lane::Set::Mldsa44, 0));
+    assert!(!accepts(&parts.public(), &key, narg, lane));
+    parts.key.mldsa = None;
 
     let mutations: [fn(&mut magnetar::zkvm::statement::JoltStatement); 5] = [
         |s: &mut magnetar::zkvm::statement::JoltStatement| s.inputs.push(1),

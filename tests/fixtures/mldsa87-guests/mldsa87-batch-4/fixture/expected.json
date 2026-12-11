@@ -1,0 +1,33 @@
+{
+  "bitmap": [
+    15,
+    0,
+    0,
+    0
+  ],
+  "cases": [
+    {
+      "case": "valid",
+      "index": 0,
+      "valid": true
+    },
+    {
+      "case": "valid",
+      "index": 1,
+      "valid": true
+    },
+    {
+      "case": "valid",
+      "index": 2,
+      "valid": true
+    },
+    {
+      "case": "valid",
+      "index": 3,
+      "valid": true
+    }
+  ],
+  "n": 4,
+  "scheme": "ML-DSA-87 (FIPS 204), external mu, ctx = \"\", ml-dsa 0.1.2",
+  "valid_count": 4
+}

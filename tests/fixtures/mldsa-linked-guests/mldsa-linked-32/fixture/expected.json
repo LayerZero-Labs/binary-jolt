@@ -1,0 +1,203 @@
+{
+  "digest": "0xa2906e0806b835ff",
+  "layout": "trusted advice: N records of 4096 B, pk (1312) || sig (2420) || mu (64) || tr (64) || zeros, then per record u32 LE length || 6 zero bytes || message, padded to 8; untrusted advice: N u64 LE verdicts",
+  "n": 32,
+  "output_rule": "(accepted count, digest): record j accepted iff its verdict is 1 and SHAKE256(tr || 0 || 0 || M_j, 64) = mu; digest x = 0, x = x.rotate_left(5) ^ (j + 1) per accepted j",
+  "outputs_hex": "20ffebe0b580c19bc8a2010000000000",
+  "records": [
+    {
+      "case": "valid",
+      "index": 0,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 1,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 2,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 3,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 4,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 5,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 6,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 7,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 8,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 9,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 10,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 11,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 12,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 13,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 14,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 15,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 16,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 17,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 18,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 19,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 20,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 21,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 22,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 23,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 24,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 25,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 26,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 27,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 28,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 29,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 30,
+      "message_bytes": 512,
+      "verdict": 1
+    },
+    {
+      "case": "valid",
+      "index": 31,
+      "message_bytes": 512,
+      "verdict": 1
+    }
+  ],
+  "scheme": "ML-DSA-44 (FIPS 204), external mu, ctx = \"\", ml-dsa 0.1.2 (verdicts: tools/fixture-guests/mldsa/gen)",
+  "valid_count": 32
+}
