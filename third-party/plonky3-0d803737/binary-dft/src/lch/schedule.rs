@@ -442,11 +442,11 @@ fn forward_below<F: ButterflyField>(
     }
 }
 
-/// BINARY-JOLT FORK (prover-only; `local-prover.diff`): the fewest contiguous tiles, as a base-two logarithm, that
+/// NULLSTAR FORK (prover-only; `local-prover.diff`): the fewest contiguous tiles, as a base-two logarithm, that
 /// [`run_forward_rows`] cuts a matrix into, so that a few wanted rows leave most tiles idle.
 const SELECTIVE_LOG_TILES: usize = 10;
 
-/// BINARY-JOLT FORK (prover-only; `local-prover.diff`): [`run`]'s forward transform for the rows `wanted` alone.
+/// NULLSTAR FORK (prover-only; `local-prover.diff`): [`run`]'s forward transform for the rows `wanted` alone.
 ///
 /// Every stage above the contiguous tile runs over the whole matrix, as in [`run`]; the tile's own stages, which pair
 /// rows inside one tile only, run just in the tiles holding a wanted row. Those rows end as the transform's; the other

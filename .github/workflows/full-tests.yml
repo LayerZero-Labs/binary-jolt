@@ -166,6 +166,10 @@ jobs:
               jq -r 'select(.reason == "compiler-artifact" and .target.name == "corpus" and .profile.test) | .executable' |
               while read -r exe; do cp "$exe" "$out/corpus"; done
           fi
+          cargo build --profile build-fast --locked --bin module_bench --message-format=json-render-diagnostics |
+            jq -r 'select(.reason == "compiler-artifact" and .target.name == "module_bench" and .executable) | .executable' |
+            while read -r exe; do cp "$exe" "$out/module_bench"; done
+          test -x "$out/module_bench"
           test -x "$out/corpus"
           echo "$REVISION" > "$out/revision"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -242,8 +246,9 @@ jobs:
         backend: [whir, flock]
         kind: [add, mul]
         include:
-          - {log: 25, backend: whir, kind: mul-chain}
-          - {log: 25, backend: flock, kind: mul-chain}
+          - {log: 23, backend: whir, kind: mul-chain}
+          - {log: 23, backend: flock, kind: mul-chain}
+          - {log: 23, backend: flock, kind: keccak}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -261,18 +266,6 @@ jobs:
           merge-multiple: true
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/base
-      - name: Reserve swap for the multiplication-chain proof
-        if: matrix.kind == 'mul-chain'
-        run: |
-          # A target without ℓ = n (an M table as large as the trace) pads this workload to 2^26 rows; with ℓ = n it
-          # runs at 2^25. Both revisions share the same runner.
-          if (( $(df -k --output=avail / | tail -1) < 26 * 1024 * 1024 )); then
-            sudo rm -rf /usr/local/lib/android
-          fi
-          sudo install -m 600 /dev/null /mul-chain.swap
-          sudo fallocate -l 24G /mul-chain.swap
-          sudo mkswap /mul-chain.swap
-          sudo swapon /mul-chain.swap
       - name: Prove and verify both revisions
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -288,9 +281,20 @@ jobs:
           if ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
             git fetch --no-tags --depth=1 origin "$BASE_SHA"
           fi
-          chmod +x "$RUNNER_TEMP"/{base,head}/corpus
+          driver=corpus
+          if [[ "$KIND" == keccak ]]; then
+            driver=module_bench
+            # A retained target bundle can predate packaging the driver.
+            if [[ ! -f "$RUNNER_TEMP/base/$driver" ]] && git cat-file -e "$BASE_SHA:crates/magnetar/src/bin/module_bench.rs" 2>/dev/null; then
+              git worktree add --detach "$RUNNER_TEMP/target-source" "$BASE_SHA"
+              (cd "$RUNNER_TEMP/target-source/crates/magnetar" && cargo build --profile build-fast --locked --bin module_bench)
+              cp "$RUNNER_TEMP/target-source/crates/magnetar/target/build-fast/module_bench" "$RUNNER_TEMP/base/$driver"
+            fi
+          fi
+          chmod +x "$RUNNER_TEMP/head/$driver"
+          if [[ -f "$RUNNER_TEMP/base/$driver" ]]; then chmod +x "$RUNNER_TEMP/base/$driver"; fi
           python3 tools/ci/trace_benchmark.py --base "$BASE_SHA" --head "$HEAD_SHA" \
-            --base-bin "$RUNNER_TEMP/base/corpus" --head-bin "$RUNNER_TEMP/head/corpus" \
+            --base-bin "$RUNNER_TEMP/base/$driver" --head-bin "$RUNNER_TEMP/head/$driver" \
             --log "$LOG" --backend "$BACKEND" --kind "$KIND" --output benchmark.json
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:

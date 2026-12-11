@@ -123,6 +123,12 @@ pub fn program_key(record: &ProgramRecord, providers: &[&dyn TemplateProvider]) 
                 image.entry,
                 &starts_digest,
             );
+            let digest = if table.modules.is_empty() {
+                digest
+            } else {
+                let profile = super::modules::instance(digest, &table.modules);
+                crate::zkvm::statement::digest_framed(b"nullstar/module-program/v1", &[&profile, &table.digest])
+            };
             ProgramKey { image_digest: Some(digest), ..key_fields(record, &table, ProgramMode::Full) }
         }
         ProgramMode::Committed => return Err(refuse("Π7", "committed mode: program_key_committed (the program slot's commitment)")),
@@ -148,6 +154,7 @@ pub fn program_key_committed<B: crate::pcs::Pcs>(
             return Err(refuse("Π7", "program_key_committed for a record in full mode"));
         }
         let (table, _starts) = checked_table(record, providers)?;
+        if !table.modules.is_empty() { return Err(refuse("module", "module-backed templates require full program mode")); }
         let (_, l_hi) = super::ram::window::Window::bounds(&record.layout, (record.image.text_start, record.image.text_end))?;
         let committed = commit_program::<B>(&table, &record.image, &record.layout, l_hi, env)?;
         let key = ProgramKey {

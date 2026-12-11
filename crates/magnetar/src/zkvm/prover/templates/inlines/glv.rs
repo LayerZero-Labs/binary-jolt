@@ -1,4 +1,4 @@
-//! The exact pinning check of SECP256K1_GLVR_ADV (specs/binary-jolt/jolt/J11-inlines.md J11.6), and its honest advice.
+//! The exact pinning check of SECP256K1_GLVR_ADV (specs/nullstar/jolt/J11-inlines.md J11.6), and its honest advice.
 //!
 //! Jolt's host function (`jolt:jolt-inlines/secp256k1/src/glv.rs` `decompose_scalar`)
 //! stores (sign(k1), |k1| lo, hi, sign(k2), |k2| lo, hi) for k' = k mod n,

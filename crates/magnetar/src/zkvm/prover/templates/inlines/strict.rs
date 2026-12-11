@@ -1,4 +1,4 @@
-//! R4 for the twelve modular kinds (specs/binary-jolt/jolt/J12-virtual.md J12.4): blocks that make the
+//! R4 for the twelve modular kinds (specs/nullstar/jolt/J12-virtual.md J12.4): blocks that make the
 //! sequence satisfiable exactly when the tracer completes and force the tracer's canonical result. MUL/SQUARE: copy
 //! each result limb as it is stored, then LT256(c, m). DIV: before the result stores, LT256(c, m), then a < m and
 //! b ∉ {0, m} on reloaded operands (NZM). Cells s0..s6 = 120..126 (P-I7 keeps them free in Jolt's template).

@@ -301,6 +301,17 @@ pub fn open_batch_mixed_ligerito_with_precomputed_s_hat_v_and_grinding<Ch: Chall
     )
 }
 
+// NULLSTAR FORK: support openings from a tree-only commitment.
+/// Backing for the first level of a mixed Ligerito opening.
+pub enum MixedOpeningData<'a> {
+    Encoded(&'a ProverData),
+    TreeOnly(&'a [crate::merkle::Hash]),
+}
+
+impl<'a> From<&'a ProverData> for MixedOpeningData<'a> {
+    fn from(data: &'a ProverData) -> Self { Self::Encoded(data) }
+}
+
 /// [`open_batch_mixed_ligerito_with_precomputed_s_hat_v_and_grinding`] with
 /// the inner open's SEEDED BLOCK STATISTICS supplied by the caller: the
 /// merged transport's inner claim sits at the merged sumcheck's own point,
@@ -308,9 +319,9 @@ pub fn open_batch_mixed_ligerito_with_precomputed_s_hat_v_and_grinding<Ch: Chall
 /// `Σ_h f[e,h]·eq(ρ_{low}, h)` per lane block — the statistics ladder's
 /// seeded term, which it would otherwise sweep the witness to recompute.
 #[allow(clippy::too_many_arguments)]
-pub fn open_batch_mixed_ligerito_seeded<Ch: Challenger>(
+pub fn open_batch_mixed_ligerito_seeded<'a, Ch: Challenger>(
     packed_witness: Vec<F128>,
-    prover_data: &ProverData,
+    prover_data: impl Into<MixedOpeningData<'a>>,
     commitment: &Commitment,
     x_outers: &[&[F128]],
     precomputed_s_hat_v: &[Option<&[F128]>],
@@ -321,6 +332,10 @@ pub fn open_batch_mixed_ligerito_seeded<Ch: Challenger>(
     seeded_stats: Option<Vec<F128>>,
     challenger: &mut Ch,
 ) -> BatchOpeningProofLigerito {
+    let (rows, tree) = match prover_data.into() {
+        MixedOpeningData::Encoded(data) => (commit::OpeningRows::Stored(&data.codeword), &*data.merkle_tree),
+        MixedOpeningData::TreeOnly(tree) => (commit::OpeningRows::Regenerate(&commitment.params), tree),
+    };
     // Belt-and-braces on the cap-depth derivation: the commit-time cap
     // (from `PcsParams::level_zero_cap_depth`) must be the layer the opener's
     // config implies — a config-source disagreement fails loudly here at
@@ -333,7 +348,7 @@ pub fn open_batch_mixed_ligerito_seeded<Ch: Challenger>(
     debug_assert_eq!(
         commitment.cap.as_slice(),
         cap_layer(
-            &prover_data.merkle_tree,
+            tree,
             commitment.params.n_leaves(),
             lig_config.level_zero_cap_depth(),
         ),
@@ -448,8 +463,8 @@ pub fn open_batch_mixed_ligerito_seeded<Ch: Challenger>(
         packed_witness,
         b_combined,
         target_combined,
-        &prover_data.codeword,
-        &prover_data.merkle_tree,
+        rows,
+        tree,
         l0_num_lanes,
         lane_major,
         round0_prime,
@@ -577,7 +592,7 @@ fn compute_combined_basis_and_target<Ch: Challenger>(
     }
     let mut batching_nonces = Vec::with_capacity(usize::from(batch_bits != 0));
     let gammas = if n_rs + n_pd == 1 {
-        // BINARY-JOLT FORK (single claim): one claim needs no batching coefficient: gamma = 1, no squeeze (a squeezed
+        // NULLSTAR FORK (single claim): one claim needs no batching coefficient: gamma = 1, no squeeze (a squeezed
         // gamma = 0 would zero the claim, an event of the ring-switch round).
         vec![F128::ONE]
     } else if batch_bits != 0 {
@@ -815,7 +830,7 @@ fn compute_combined_basis_and_target<Ch: Challenger>(
         };
     }
 
-    // BINARY-JOLT FORK (factored binding claims): past the special path, EqPoint packed-direct claims ride the
+    // NULLSTAR FORK (factored binding claims): past the special path, EqPoint packed-direct claims ride the
     // GENERAL combine factored, as two √L tables (γ baked into the low half), each entry rebuilt on the fly as
     // lo[u & mask] · hi[u >> n_lo]. Exact (field ops have no rounding), so `b_combined`, and every proof byte, equal
     // the Dense variant of the same point; the 2^(m−7)-word eq buffer per claim is never materialized.
@@ -851,8 +866,7 @@ fn compute_combined_basis_and_target<Ch: Challenger>(
     // big ab/c claims on the fused fold instead of materializing them.
     let use_fast = !rs_deferred.is_empty()
         && rs_deferred.len() == rs_results.len()
-        && pd_dense.is_empty()
-        && pd_point.is_empty(); // BINARY-JOLT FORK: factored packed-direct claims take the general path
+        && pd_dense.is_empty();
 
     // ---- Build b_combined (γ-weighted sum of all rs_eq_ind + eq_ind) and the
     //      round-0 prime (u_0, u_2 over packed_witness · b_combined).
@@ -911,7 +925,7 @@ fn compute_combined_basis_and_target<Ch: Challenger>(
                 // Zeros still have to be STORED, not skipped: the
                 // virtual-opening sumcheck's round-0 fold reads `b_combined`
                 // densely when the witness support is not sparse.
-                if rs_deferred.iter().all(|d| d.1[hi] == F128::ZERO) {
+                if pd_point.is_empty() && rs_deferred.iter().all(|d| d.1[hi] == F128::ZERO) {
                     out_block.fill(F128::ZERO);
                     // The prime's (and lookahead's) terms here are `a·0`.
                     return true;
@@ -928,6 +942,14 @@ fn compute_combined_basis_and_target<Ch: Challenger>(
                         for (slot, &lo) in out_block.iter_mut().zip(eq_lo.iter()) {
                             *slot += fold_one_slot(lo * e_hi, table);
                         }
+                    }
+                }
+                for (lo, high, n_lo) in &pd_point {
+                    let start = hi * b;
+                    let mask = (1usize << n_lo) - 1;
+                    for (j, word) in out_block.iter_mut().enumerate() {
+                        let index = start + j;
+                        *word += lo[index & mask] * high[index >> n_lo];
                     }
                 }
                 false
@@ -1039,7 +1061,7 @@ fn compute_combined_basis_and_target<Ch: Challenger>(
                         b0 += *g * v[2 * i];
                         b1 += *g * v[2 * i + 1];
                     }
-                    // BINARY-JOLT FORK: factored packed-direct claims (γ is in `lo`).
+                    // NULLSTAR FORK: factored packed-direct claims (γ is in `lo`).
                     for (lo, hi, n_lo) in pd_point.iter() {
                         let mask = (1usize << n_lo) - 1;
                         let (u0, u1) = (2 * i, 2 * i + 1);
@@ -1332,7 +1354,7 @@ pub fn verify_opening_batch_ligerito_mixed_with_grinding<Ch: Challenger>(
         challenger.observe_f128(pd.value);
     }
     let gammas = if n_rs + n_pd == 1 {
-        // BINARY-JOLT FORK (single claim): one claim needs no batching coefficient: gamma = 1, no squeeze (a squeezed
+        // NULLSTAR FORK (single claim): one claim needs no batching coefficient: gamma = 1, no squeeze (a squeezed
         // gamma = 0 would zero the claim, an event of the ring-switch round).
         vec![F128::ONE]
     } else if batch_bits != 0 {
@@ -2304,7 +2326,7 @@ pub fn open_batch_merged<Ch: Challenger>(
     let mut batching_nonces = Vec::with_capacity(usize::from(batch_bits != 0));
     let n_gammas = x_outers.len() + packed_direct.len();
     let gammas = if n_gammas == 1 {
-        // BINARY-JOLT FORK (single claim): one claim needs no batching coefficient: gamma = 1, no squeeze (a squeezed
+        // NULLSTAR FORK (single claim): one claim needs no batching coefficient: gamma = 1, no squeeze (a squeezed
         // gamma = 0 would zero the claim, an event of the ring-switch round).
         vec![F128::ONE]
     } else if batch_bits != 0 {
@@ -2962,7 +2984,7 @@ fn verify_batch_merged_core<Ch: Challenger>(
         challenger.observe_f128(c.value);
     }
     let gammas_all = if n_rs + n_pd == 1 {
-        // BINARY-JOLT FORK (single claim): one claim needs no batching coefficient: gamma = 1, no squeeze (a squeezed
+        // NULLSTAR FORK (single claim): one claim needs no batching coefficient: gamma = 1, no squeeze (a squeezed
         // gamma = 0 would zero the claim, an event of the ring-switch round).
         vec![F128::ONE]
     } else if batch_bits != 0 {

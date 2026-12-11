@@ -156,12 +156,7 @@ pub struct AdditiveNttF128 {
     evals: Vec<Vec<F128>>,
     /// Per-layer twiddle offsets, empty for an ordinary transform. A
     /// [`Self::sub_block`] transform adds `offsets[l]` to every twiddle of
-    /// layer `l`. Only built with the Metal commit (and in tests), so the
-    /// default build's `twiddle` has no branch.
-    #[cfg(any(
-        test,
-        all(feature = "metal", target_os = "macos", target_arch = "aarch64")
-    ))]
+    /// layer `l`.
     offsets: Vec<F128>,
 }
 
@@ -170,10 +165,6 @@ impl AdditiveNttF128 {
     pub fn new(basis: &[F128]) -> Self {
         Self {
             evals: generate_evals_from_subspace(basis),
-            #[cfg(any(
-                test,
-                all(feature = "metal", target_os = "macos", target_arch = "aarch64")
-            ))]
             offsets: Vec::new(),
         }
     }
@@ -184,6 +175,29 @@ impl AdditiveNttF128 {
         assert!(dim <= 64, "standard NTT requires dim ≤ 64");
         let basis: Vec<F128> = (0..dim).map(|i| F128::new(1u64 << i, 0)).collect();
         Self::new(&basis)
+    }
+
+    // NULLSTAR FORK: regenerate only queried codeword subtrees.
+    /// Transform just the subtrees that contain an opened row. The rows use
+    /// the full codeword's positions, in ascending order.
+    pub(crate) fn transform_queries(&self, data: &mut [F128], lanes: usize, level: usize, block: usize, queries: &[usize]) {
+        let rows = data.len() / lanes;
+        if queries.is_empty() || rows == 1 { return; }
+        if rows < 8 {
+            self.sub_block(level, block).forward_transform_interleaved(data, lanes);
+            return;
+        }
+        let t0 = self.twiddle(level, block);
+        let t1 = std::array::from_fn(|j| self.twiddle(level + 1, 2 * block + j));
+        let t2 = std::array::from_fn(|j| self.twiddle(level + 2, 4 * block + j));
+        let width = rows / 8;
+        butterfly_interleaved_fused_3layer_par_rows(data, t0, t1, t2, width, lanes, lanes);
+        data.par_chunks_mut(width * lanes).enumerate().for_each(|(j, child)| {
+            let node = 8 * block + j;
+            let begin = queries.partition_point(|&q| q < node * width);
+            let end = queries.partition_point(|&q| q < (node + 1) * width);
+            self.transform_queries(child, lanes, level + 3, node, &queries[begin..end]);
+        });
     }
 
     pub fn log_domain_size(&self) -> usize {
@@ -200,10 +214,6 @@ impl AdditiveNttF128 {
     pub fn twiddle(&self, layer: usize, block: usize) -> F128 {
         let v = &self.evals[self.log_domain_size() - layer - 1];
         let t = span_get(&v[1..], block);
-        #[cfg(any(
-            test,
-            all(feature = "metal", target_os = "macos", target_arch = "aarch64")
-        ))]
         if !self.offsets.is_empty() {
             return t + self.offsets[layer];
         }
@@ -220,14 +230,6 @@ impl AdditiveNttF128 {
     /// layer `start_layer + l` are `(block << l) | c`, so the sub-transform's
     /// twiddles are this one's at `c`, using the same `evals` rows, plus a
     /// per-layer constant: `twiddle(start_layer + l, block << l)`.
-    #[cfg(any(
-        test,
-        all(feature = "metal", target_os = "macos", target_arch = "aarch64")
-    ))]
-    #[cfg_attr(
-        not(all(feature = "metal", target_os = "macos", target_arch = "aarch64")),
-        allow(dead_code)
-    )]
     pub(crate) fn sub_block(&self, start_layer: usize, block: usize) -> Self {
         let d = self.log_domain_size() - start_layer;
         assert!(block < 1usize << start_layer);

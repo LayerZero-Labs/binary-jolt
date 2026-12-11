@@ -269,12 +269,15 @@ impl Instance {
 
 /// The parametric description's digest (J4.1 item 6) over the embedded generator sources.
 pub fn parametric_description_digest() -> [u8; 32] {
-    let mut parts: Vec<&[u8]> = vec![VERSION.as_bytes()];
-    for (path, bytes) in SOURCES.iter() {
-        parts.push(path.as_bytes());
-        parts.push(bytes);
-    }
-    crate::zkvm::statement::digest_framed(PD_TAG, &parts)
+    static DIGEST: std::sync::OnceLock<[u8; 32]> = std::sync::OnceLock::new();
+    *DIGEST.get_or_init(|| {
+        let mut parts: Vec<&[u8]> = vec![VERSION.as_bytes()];
+        for (path, bytes) in SOURCES.iter() {
+            parts.push(path.as_bytes());
+            parts.push(bytes);
+        }
+        crate::zkvm::statement::digest_framed(PD_TAG, &parts)
+    })
 }
 
 /// The Jolt circuit manifest digest of the parameter set (J4.1 item 6): digest_framed(magnetar/jolt/circuit-manifest,
@@ -474,20 +477,22 @@ struct GridInstance {
 
 fn grid() -> &'static Result<GridFile, String> {
     static G: std::sync::OnceLock<Result<GridFile, String>> = std::sync::OnceLock::new();
-    G.get_or_init(|| serde_json::from_str(GRID).map_err(|e| format!("grid.json: {e}")))
+    G.get_or_init(|| {
+        let g: GridFile = serde_json::from_str(GRID).map_err(|e| format!("grid.json: {e}"))?;
+        if g.version != VERSION {
+            return Err("grid.json is another generator version".into());
+        }
+        let sources: Vec<_> = SOURCES.iter().map(|(p, b)| (p.to_string(), sha256_hex(b))).collect();
+        if g.parametric_description.sources != sources || g.parametric_description.digest != hex(&parametric_description_digest()) {
+            return Err("the embedded generator sources differ from grid.json's parametric description".into());
+        }
+        Ok(g)
+    })
 }
 
-/// Check an instance against the generator's committed record (fail-closed): the description's sources and digest,
-/// every artifact's SHA-256 and the manifest.
+/// Validate each instance's artifacts and manifest against the authenticated generator grid.
 pub fn check_against_grid(inst: &Instance) -> Result<(), String> {
     let g = grid().as_ref().map_err(|e| e.clone())?;
-    if g.version != VERSION {
-        return Err("grid.json is another generator version".into());
-    }
-    let sources: Vec<(String, String)> = SOURCES.iter().map(|(p, b)| (p.to_string(), sha256_hex(b))).collect();
-    if g.parametric_description.sources != sources || g.parametric_description.digest != hex(&parametric_description_digest()) {
-        return Err("the embedded generator sources differ from grid.json's parametric description".into());
-    }
     let row = g.instances.iter().find(|r| r.l == inst.l && r.w_pc == inst.w_pc).ok_or("grid.json has no such instance")?;
     for (name, bytes) in &inst.artifacts {
         if row.artifacts.get(*name).map(String::as_str) != Some(sha256_hex(bytes).as_str()) {

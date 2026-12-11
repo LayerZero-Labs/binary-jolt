@@ -48,7 +48,7 @@ type WhirRoundState<EF, F, MT> = RoundState<
     <MT as Mmcs<F>>::ProverData<FlatMatrixView<F, EF, DenseMatrix<EF>>>,
 >;
 
-/// BINARY-JOLT FORK (prover-only; `local-prover.diff`): fills in the initial commitment's leaves from the rows the
+/// NULLSTAR FORK (prover-only; `local-prover.diff`): fills in the initial commitment's leaves from the rows the
 /// first query phase opens, given their indices, when the caller released the codeword after committing it.
 ///
 /// It runs once, right after those indices are drawn and before any leaf is read, with the run's only reference to
@@ -566,7 +566,7 @@ where
         self.open_with_initial_weight_rows(prover_data, weight, challenger, None)
     }
 
-    /// BINARY-JOLT FORK (prover-only): [`Self::open_with_initial_weight`] on prover data whose initial leaves were
+    /// NULLSTAR FORK (prover-only): [`Self::open_with_initial_weight`] on prover data whose initial leaves were
     /// released, `initial_rows` putting back the rows the first query phase opens ([`InitialRows`]). The proof is
     /// [`Self::open_with_initial_weight`]'s on the committed leaves.
     ///
@@ -639,7 +639,7 @@ where
     }
 }
 
-/// BINARY-JOLT FORK (prover-only): runs the caller's [`InitialRows`], once, on the initial commitment's prover data,
+/// NULLSTAR FORK (prover-only): runs the caller's [`InitialRows`], once, on the initial commitment's prover data,
 /// before the first query phase reads it.
 fn fill_initial_rows<D>(initial_rows: &mut Option<InitialRows<'_, D>>, indices: &[usize], data: &mut Arc<D>) {
     if let Some(fill) = initial_rows.take() {

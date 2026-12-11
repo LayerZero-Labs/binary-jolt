@@ -1,4 +1,4 @@
-//! The Jolt premises (specs/binary-jolt/jolt/J9-program.md J9.2: P1, P2′, P2J, P3J, P4J.1-5,
+//! The Jolt premises (specs/nullstar/jolt/J9-program.md J9.2: P1, P2′, P2J, P3J, P4J.1-5,
 //! P5J, P_mem, P_T, P_noTrap, P_zero, P_entry; C's P-I1..P-I7 and P-X are checked on C's templates), fail
 //! closed, in prover and verifier alike.
 //!
@@ -12,7 +12,7 @@
 //! in exactly one sequence).
 //! P5J for template instances (J3.1 per row class): A's (FENCE, SYSTEM, RV64A) name any cells, and only they name
 //! 32..39; C's inline sequences (0x0B, 0x2B) name only x0 and cells 40..127 besides the site's operands, write no
-//! operand, and read a cell in 40..127 only after an earlier row of the same instance wrote it; C's 0x5B templates
+//! operand except the static Keccak call's final result pointer, and read a cell in 40..127 only after an earlier row of the same instance wrote it; C's 0x5B templates
 //! (J12's P-V) write only x0 or the instruction's rd and read only x0 or its register fields, per the word's format
 //! (VirtualAssertEQ is B format: no rd). P_T and P_noTrap on every row ([`check`]).
 
@@ -331,7 +331,7 @@ fn p5j_template(j: usize, word: u32, template: &Template) -> Result<(), Refusal>
         _ => u8::MAX,
     };
     let mut written = [false; 128];
-    for t in &template.rows {
+    for (_row_index, t) in template.rows.iter().enumerate() {
         for (r, read) in [(t.ra1, true), (t.ra2, true), (t.wd, false)] {
             let allowed = if read { v_reads } else { v_writes };
             let c = match r {
@@ -339,6 +339,20 @@ fn p5j_template(j: usize, word: u32, template: &Template) -> Result<(), Refusal>
                 // A symbolic operand: inline sequences never write one (P-I5); a 0x5B row names only its word's
                 // fields, and writes only its rd (P-V).
                 Reg::Rd | Reg::Rs1 | Reg::Rs2 | Reg::Rs3 => {
+                    // The static Keccak ABI returns the checked output pointer in rd.
+                    #[cfg(feature = "pcs-flock")]
+                    if !read
+                        && r == Reg::Rd
+                        && super::super::keccak_shout::instruction(word)
+                        && matches!(template.rows.len(), 30 | 55)
+                        && _row_index + 1 == template.rows.len()
+                        && t.row.mode == 1 << kmode::ADD
+                        && t.ra1 == Reg::Cell(79)
+                        && t.ra2 == Reg::Cell(0)
+                        && t.imm == super::super::templates::Imm::Const(0)
+                    {
+                        continue;
+                    }
                     if !read && inline {
                         return Err(refuse(
                             "P5J",

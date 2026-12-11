@@ -1660,7 +1660,7 @@ def check_quotes(out):
     point1_n24a = next(e for e in out["shapes"] if e["shape"] == "point1" and e["n"] == 24 and e["l"] == 0 and e["registry"])
     r3 = next(e for e in out["whir_R"]["layouts"] if len(e["slots"]) == 3 and e["log_carriers"]["trace"] == WHIR_R_TRACE_LOGS[-1])
     quotes = {
-        os.path.join("specs", "binary-jolt", "jolt", "J13-fs.md"): [
+        os.path.join("specs", "nullstar", "jolt", "J13-fs.md"): [
             f'**{f["point1"]["a"]}n + {f["point1"]["c"]}**', f'**{fa["point1"]["a"]}n + {fa["point1"]["c"]}**',
             f'**{f["point2"]["a"]}n + {f["point2"]["c"]}**', f'**{fa["point2"]["a"]}n + {fa["point2"]["c"]}**',
             f'ΣL = {point1_n24["summary"]["sigma_L"]}', f'(the RV64IMAC protocol: {point1_n24["rv64imac"]["sigma_L"]};',
@@ -1672,12 +1672,12 @@ def check_quotes(out):
             f'{g["physical_addresses_checked"]:,} physical addresses, the worst at exactly 2^{g["worst_physical_address_rate_log2"]:.2f}',
             f'{tm["configurations"]:,} configurations with an M table and no pair table: κ_4\'s address at '
             f'2^{tm["kappa_4_rate_log2"]:.2f} and the fork address at 2^{tm["fork_address_rate_log2"]:.2f}'],
-        os.path.join("specs", "binary-jolt", "jolt", "J18-delta.md"): [f"({bits_per_cycle_phrase()};"],
-        os.path.join("specs", "binary-jolt", "jolt", "J10-slots.md"): [f'`{out["whir_R"]["protocol_R"]}`'] + [
+        os.path.join("specs", "nullstar", "jolt", "J18-delta.md"): [f"({bits_per_cycle_phrase()};"],
+        os.path.join("specs", "nullstar", "jolt", "J10-slots.md"): [f'`{out["whir_R"]["protocol_R"]}`'] + [
             f'{e["site_count"]} sites, union with grinding 2^{e["union_log2"]:.2f}' for e in out["whir_R"]["layouts"]
             if e["log_carriers"]["trace"] == WHIR_R_TRACE_LOGS[-1] and e["slots"][0] != "trusted_advice"] + [
             f'interactive sum 2^{r3["interactive_log2"]:.2f}, weakest run 2^{r3["weakest_run_log2"]:.2f}'],
-        os.path.join("specs", "binary-jolt", "fiat-shamir.md"): [
+        os.path.join("specs", "nullstar", "fiat-shamir.md"): [
             f'**{fa["point1"]["a"]}n + {fa["point1"]["c"]}**', f'(without the sites of J8.4 and J6.5 and the register selectors\' terms: {f["point1"]["a"]}n + {f["point1"]["c"]})'],
     }
     for path, qs in quotes.items():

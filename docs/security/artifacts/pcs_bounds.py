@@ -132,7 +132,7 @@ def geometry(log_carriers, C=C):
 
 
 def rv64imac_instances(out_dir, certified):
-    """RV64IMAC (specs/binary-jolt/rv64imac.md C8): no SIS instance is added or changed.
+    """RV64IMAC (specs/nullstar/rv64imac.md C8): no SIS instance is added or changed.
 
     The RV64IMAC CPU components (232 bits per cycle, ledger_rv64imac.CPU_COMPONENTS) only shrink G. For every configuration
     of the admitted range (17 <= n <= 24; l = 0 or 1 <= l <= n - 1; with a pair table L_MIN <= l, L_MIN <= l' <= n)

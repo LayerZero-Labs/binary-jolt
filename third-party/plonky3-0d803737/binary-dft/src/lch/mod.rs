@@ -98,7 +98,7 @@ impl<F: ButterflyField> AdditiveNtt<F> for LchNtt<F> {
     }
 }
 
-// BINARY-JOLT FORK (prover-only; `local-prover.diff`): a few rows of a large forward transform, computed alone, and one
+// NULLSTAR FORK (prover-only; `local-prover.diff`): a few rows of a large forward transform, computed alone, and one
 // coset of a borrowed encode, for a prover that never holds the whole codeword.
 impl<F: ButterflyField> LchNtt<F> {
     /// The rows `rows` of [`AdditiveNtt::shifted_ntt_batch`]'s result, computed alone: those rows are the
@@ -154,7 +154,7 @@ impl<F: ButterflyField> LchNtt<F> {
     }
 }
 
-/// BINARY-JOLT FORK (prover-only; `local-prover.diff`): [`transform`]'s forward rows `wanted` alone, over the coset
+/// NULLSTAR FORK (prover-only; `local-prover.diff`): [`transform`]'s forward rows `wanted` alone, over the coset
 /// `shift + S_l`; a matrix within one tile is transformed whole.
 pub(crate) fn transform_rows<F: ButterflyField>(
     values: &mut [F],

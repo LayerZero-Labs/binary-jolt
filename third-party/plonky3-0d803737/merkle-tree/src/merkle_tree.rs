@@ -67,7 +67,7 @@ pub struct MerkleTree<F, W, M, const N: usize, const DIGEST_ELEMS: usize> {
     _phantom: PhantomData<F>,
 }
 
-// BINARY-JOLT FORK (prover-only; `local-prover.diff`): the WHIR prover releases the committed codeword (the leaves)
+// NULLSTAR FORK (prover-only; `local-prover.diff`): the WHIR prover releases the committed codeword (the leaves)
 // between its commitment and its opening and puts back a bit-identical re-encoding. No transcript, proof or verifier
 // change.
 impl<F, W, M, const N: usize, const DIGEST_ELEMS: usize> MerkleTree<F, W, M, N, DIGEST_ELEMS> {

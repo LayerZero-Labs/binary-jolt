@@ -1,4 +1,4 @@
-//! R5 (specs/binary-jolt/jolt/J11-inlines.md J11.3, J11.6): the four SDK-checked advice-only kinds start with
+//! R5 (specs/nullstar/jolt/J11-inlines.md J11.3, J11.6): the four SDK-checked advice-only kinds start with
 //! a load of every input doubleword their host advice function reads, so that a pointer the tracer's host function
 //! cannot read (it panics) is unsatisfiable. The loaded value goes to cell 49, which no row reads (P-I7 keeps it free).
 

@@ -529,7 +529,7 @@ where
         self.open_weighted_deferred_rows(prover_data, openings, suffix_tensors, challenger, None)
     }
 
-    /// BINARY-JOLT FORK (prover-only; `local-prover.diff`): [`Self::open_weighted_deferred`] on prover data whose
+    /// NULLSTAR FORK (prover-only; `local-prover.diff`): [`Self::open_weighted_deferred`] on prover data whose
     /// committed leaves were released, `initial_rows` putting back the rows the first query phase opens
     /// ([`p3_whir::InitialRows`]). The proof is [`Self::open_weighted_deferred`]'s on the committed leaves.
     ///

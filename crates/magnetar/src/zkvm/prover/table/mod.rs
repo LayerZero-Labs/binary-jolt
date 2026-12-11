@@ -1,4 +1,4 @@
-//! The Jolt code table (specs/binary-jolt/jolt/J9-program.md J9.1-J9.2): halfword rows over
+//! The Jolt code table (specs/nullstar/jolt/J9-program.md J9.1-J9.2): halfword rows over
 //! the code window from `RAM_START`, guest slots j < J_G, pool rows for sequence rows, zero rows elsewhere; templates
 //! instantiated per site; every premise checked fail closed.
 
@@ -25,6 +25,7 @@ pub struct TableJ {
     pub ops: u16,
     /// SHA-256 over the rows in index order (pinned per external ELF by `tests/j4b1_table.rs`).
     pub digest: [u8; 32],
+    pub(crate) modules: Vec<super::modules::Table>,
     rows: Vec<RowJ>,
 }
 
@@ -109,6 +110,10 @@ impl TableJ {
         full_mode_bounds(record, w_f)?;
         let ctx = compile::GuestCtx::new(RAM_START, w_f + 1, record.layout.io_start());
         let rows = place::emit(&pl, w_f, &ctx)?;
+        #[cfg(feature = "pcs-flock")]
+        let modules = super::keccak_shout::program_modules(&rows, providers)?;
+        #[cfg(not(feature = "pcs-flock"))]
+        let modules = providers.iter().filter_map(|p| p.module()).collect();
         let ops = rows.iter().fold(0u16, |p, r| p | r.mop);
         let mut t = TableJ {
             w_f,
@@ -116,6 +121,7 @@ impl TableJ {
             r_pool: pl.r_pool,
             ops,
             digest: [0; 32],
+            modules,
             rows,
         };
         t.digest = t.compute_digest();
@@ -158,6 +164,11 @@ impl TableJ {
         h.finalize().into()
     }
 
+    /// Compact module descriptors bound to this program table.
+    pub fn modules(&self) -> &[super::modules::Table] {
+        &self.modules
+    }
+
     /// Every row, in index order (2^w_f).
     pub fn rows(&self) -> &[RowJ] {
         &self.rows
@@ -176,6 +187,7 @@ impl TableJ {
             r_pool,
             ops,
             digest: [0; 32],
+            modules: Vec::new(),
             rows,
         }
     }
@@ -548,7 +560,7 @@ mod tests {
     }
 
     fn table_of(w_f: u32, rows: Vec<RowJ>, j_g: u64, r_pool: u64) -> TableJ {
-        TableJ { w_f, j_g, r_pool, ops: 0, digest: [0; 32], rows }
+        TableJ { w_f, j_g, r_pool, ops: 0, digest: [0; 32], rows, modules: Vec::new() }
     }
 
     /// The batched digest is the streamed one at the batch boundaries (and below the parallel size), on a pool worker

@@ -175,7 +175,7 @@ digest:
     WHIR: the row's `Geometry::identity().geometry`, over log_carriers, the profile tag, its pinned query phases and
     the derived schedule).
   The role and lifetime codes are `pcs/mod.rs`'s `role_code` and `lifetime_code` (WHIR's and flock's code mirror them). **Known-answer
-  values** (`specs/binary-jolt/kat/pcs_layout_kat.py`, independent of the Rust code; placeholder row digests, as
+  values** (`specs/nullstar/kat/pcs_layout_kat.py`, independent of the Rust code; placeholder row digests, as
   J4.3's KAT): one slot (Akita; trace: id 0, Trace, Proof, 2^25 carriers, row digest 0x33 × 32) →
   `6368b166fbc6ec60a914d0d952192bbcd564569604b646c73ee682b13dd61f57`; three slots (WHIR; program: id 2, Program,
   Preprocessed, 2^22, 0x44 × 32; trusted advice: id 1, TrustedAdvice, Trusted, 2^15, 0x55 × 32; the same trace) →

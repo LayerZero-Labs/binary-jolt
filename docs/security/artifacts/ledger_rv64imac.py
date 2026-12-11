@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""T79 RV64IMAC Fiat-Shamir ledger: RV64IMAC (specs/binary-jolt/rv64imac.md) on top of BitZ.
+"""T79 RV64IMAC Fiat-Shamir ledger: RV64IMAC (specs/nullstar/rv64imac.md) on top of BitZ.
 
 The BitZ ledger (ledger_bitz.py, imported unchanged, with the M extension's ledger_rv64m.py under it) enumerates every frontend
 site. The RV64IMAC protocol changes the CPU shape (rv64imac.md C3, C7) and adds no new kind of site:
@@ -385,7 +385,7 @@ def headline(out):
 
 def check_quotes(h, out):
     """rv64imac.md quotes the closed forms, run counts and totals verbatim; fiat-shamir.md its base tables."""
-    path = os.path.join(ROOT, "specs", "binary-jolt", "rv64imac.md")
+    path = os.path.join(ROOT, "specs", "nullstar", "rv64imac.md")
     if not os.path.exists(path):
         return False
     with open(path, encoding="utf-8") as f:
@@ -414,14 +414,14 @@ def check_quotes(h, out):
     assert all(s["sites_with_grinding"] == ga * n + gc for n, s in base.items()), "grinding sites not linear in n"
     ns = (17, 20, 22, 24)
     work = [str(base[n]["grinding_work_sum_2b"]) for n in ns]
-    with open(os.path.join(ROOT, "specs", "binary-jolt", "fiat-shamir.md"), encoding="utf-8") as f:
+    with open(os.path.join(ROOT, "specs", "nullstar", "fiat-shamir.md"), encoding="utf-8") as f:
         fs = f.read()
     for q in [f"| {n} | {base[n]['sigma_L']} | 2^{base[n]['interactive_error_log2']:.2f} |" for n in ns] + [
               f"it is {', '.join(work[:-1])} and {work[-1]} hash calls at n = 17, 20, 22 and 24",
               f"There are {ga}n + {gc} sites with b ≥ 1 ({base[22]['sites_with_grinding']} at n = 22)"]:
         assert q in fs, ("fiat-shamir.md", q)
     # bitz.md M12' as amended: the t rule's kappa_0 and seed grinding.
-    with open(os.path.join(ROOT, "specs", "binary-jolt", "bitz.md"), encoding="utf-8") as f:
+    with open(os.path.join(ROOT, "specs", "nullstar", "bitz.md"), encoding="utf-8") as f:
         bz = f.read()
     for q in [h["vimTKappaRow"], h["vimTGrindRow"]]:
         assert q in bz, ("bitz.md", q)

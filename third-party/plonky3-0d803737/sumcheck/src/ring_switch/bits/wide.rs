@@ -1,5 +1,5 @@
 // Added by LayerZero Labs in 2026 (not from Plonky3); see third-party/plonky3-0d803737/MODIFICATIONS.md.
-//! BINARY-JOLT FORK (perf, prover-only; `local-prover.diff`): the deferred ring switch's suffix banks over 64-bit
+//! NULLSTAR FORK (perf, prover-only; `local-prover.diff`): the deferred ring switch's suffix banks over 64-bit
 //! words, as `8 x 8` bit-block products, parallel over tiles of rows.
 //!
 //! Bank `b` of claim `c` is `sum_x eq(head_c, x) ⊗ t'(x, b)`, the bit matrix

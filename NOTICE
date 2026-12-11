@@ -1,7 +1,7 @@
-binary-jolt
+nullstar
 Copyright (c) 2026 LayerZero Labs
 
-binary-jolt is licensed under the MIT License (LICENSE-MIT) or the Apache License, Version 2.0 (LICENSE-APACHE), at
+nullstar is licensed under the MIT License (LICENSE-MIT) or the Apache License, Version 2.0 (LICENSE-APACHE), at
 your option. It is a research fork of Jolt and includes third-party code, each part under its own licence as stated
 below and in the files themselves.
 
@@ -43,7 +43,7 @@ Plonky3 (third-party/plonky3-0d803737)
   LICENSE-APACHE). Changes: third-party/plonky3-0d803737/MODIFICATIONS.md.
 
 ------------------------------------------------------------------------------------------------------------------
-Code adapted inside binary-jolt's own sources (each file carries the upstream notice):
+Code adapted inside nullstar's own sources (each file carries the upstream notice):
   - BitZ-pcs, https://github.com/albert-garreta/BitZ-pcs, commit 318ea393d124a933e64b69a8bea0c0c4d91add0a
     MIT License, Copyright (c) 2026 The BitZ authors: parts of crates/magnetar/src/subprotocols/bitz/ (the integer folds,
     the batched grand-product GKR prover and the projection-prime sampler; the licence text is in prime.rs).
@@ -59,7 +59,7 @@ Akita (crates/magnetar/src/pcs/akita/catalog)
   binary_source_full_size/)
   plan.rs (formerly catalog.rs, with claims.rs's descriptor), config.rs and native_catalog.rs derive from that example: copied from an unpublished
   development revision, then adapted to the `binary` module names and word-claim API of commit
-  90af197f0671d5ddbfaa531597d8a8b66048734e (branch `experimental`), which binary-jolt depends on. That
+  90af197f0671d5ddbfaa531597d8a8b66048734e (branch `experimental`), which nullstar depends on. That
   commit's example is generic over the root field; these copies keep the P128 configuration.
   Copyright (c) 2025 a16z. Licensed under the MIT License or the Apache License, Version 2.0, at your option; the
   licence texts are in LICENSE-MIT and LICENSE-APACHE at the root of this repository.

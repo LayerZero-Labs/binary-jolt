@@ -1,6 +1,6 @@
 \section{BitZ: the M product relation}\label{sec:bitz}
 
-\paragraph{Scope.} This section analyses the BitZ specification \path{specs/binary-jolt/bitz.md}, cited as
+\paragraph{Scope.} This section analyses the BitZ specification \path{specs/nullstar/bitz.md}, cited as
 ``A~x''. Its stage M9$'$ (stage~5b of M~M11) proves the M table's product relation by three steps:
 \begin{itemize}[leftmargin=*]
 \item the prime-field zerocheck fpcheck (\path{crates/magnetar/src/subprotocols/fpcheck/}, design A);
@@ -81,7 +81,7 @@ $t=\min(r_1,\ell+8)$ up to $2^{r_1+13}$ bits ($\ell\le r_1+5$), then $s=13$ up t
 beyond, $t=23$ while the folds grow again (Section~\ref{sec:rv64imac}). Here $r_1$ is a field of the parameter set
 (A~M12$'$): the verifier takes it from its own parameter set, never from the proof or the environment, and the
 stage's label binds $t$ and $s$. The figures below are for the selected $r_1=17$; the next subsection gives the
-admitted range. BitZ's row and fold images are powers of binary-jolt's pinned generator $g$ of $\K^*$ (order
+admitted range. BitZ's row and fold images are powers of nullstar's pinned generator $g$ of $\K^*$ (order
 $2^{128}-1$, all nine prime factors checked).
 
 \begin{lemma}[BitZ, Round 1]\label{lem:bz-round1}
@@ -135,7 +135,7 @@ $\widetilde{bits}(\beta\Vert\alpha_c)=b_v$ is false:
 \end{enumerate}
 \end{lemma}
 \begin{proof}
-This is BitZ Theorem~4.7 for a prime-field claim ($k=0$ in Lemma~4.3), instantiated on binary-jolt's sumcheck
+This is BitZ Theorem~4.7 for a prime-field claim ($k=0$ in Lemma~4.3), instantiated on nullstar's sumcheck
 conventions. The binding premise is Lemma~\ref{lem:bz-binding}. The round order inside a layer
 (\path{bitz::gkr::layer_order}) is part of the protocol and changes no loss.
 \end{proof}
@@ -362,7 +362,7 @@ beyond the range: $n\le31$ for the u32 positions (\path{AddrGroups::new}, fails 
 \paragraph{The rows.} Up to $2^{26}$ nothing is added on the PCS side: the $2^{26}$ row's 46 SIS instances (39 used)
 are all at $\ge169.07$ bits and its 554 sites at $\le2^{-128}$ (interactive error $2^{-115.93}$), from the
 certification of the base execution argument. The single-block rows $2^{27}$ and $2^{28}$ ($C=1024$, $m=32768$ and
-$65536$) are admitted by Akita for binary-jolt's identity only (one P128 polynomial with a word claim on padded-stride
+$65536$) are admitted by Akita for nullstar's identity only (one P128 polynomial with a word claim on padded-stride
 \texttt{wide-c-v1} columns; every other identity fails closed above $2^{26}$). Their evidence: every SIS instance
 proven at $\ge169$ modeled quantum and $\ge128$ classical bits, the binding one $169.335$ exact at $2^{27}$; 575 and
 665 PCS sites, all at $\le2^{-128}$ per query with grinding (interactive error $2^{-115.84}$ and $2^{-115.43}$; the
@@ -387,10 +387,10 @@ $T_{\max}=23$ (Section~\ref{sec:rv64imac}). With a cap of 22 the worst deployed-
 per projection and $-97.81$ for two, for about 128\,KiB of proof at
 $2^{36}$ bits and 256\,KiB at $2^{37}$; grinding cannot, since it lowers only the per-query rate.
 
-\paragraph{Coverage of the evidence.} No prove/verify run exists at $2^{31}$ or $2^{32}$ carriers, in binary-jolt or in
+\paragraph{Coverage of the evidence.} No prove/verify run exists at $2^{31}$ or $2^{32}$ carriers, in nullstar or in
 Akita: those rows (every layout of $n=30$, the M-heavy ones of $n=29$) are admitted on the evidence and the planner
 only (catalogs equal to the evidence, pins, verifier keys that derive and load). Akita's end-to-end runs stop at
-$2^{30}$ ($G=4$), and binary-jolt's only block-row proof is one exploratory run at $n=28$ on $2^{29}$ carriers ($G=2$),
+$2^{30}$ ($G=4$), and nullstar's only block-row proof is one exploratory run at $n=28$ on $2^{29}$ carriers ($G=2$),
 outside the evidence.
 
 \subsection{Block rows: $2^{29}$ to $2^{32}$ carriers (A~M17$'$)}\label{sec:bitz-blocks}
@@ -422,7 +422,7 @@ Akita's \path{specs/binary-source-block-rows.md} gives the argument; its parts t
   $3{,}981{,}312$), P128 rank 2 ($323.30$ to $248.31$ bits exact); the generated SIS table certifies rank two up to
   width $106{,}021{,}444$ and Akita fails closed above it. D keeps width 2592.
 \item \emph{Admission.} Only the evidenced splits have a descriptor (the default blocks above, the descriptor format
-  version~3 binding $m_A$), and only for binary-jolt's identity (one P128 polynomial with a word claim on padded-stride
+  version~3 binding $m_A$), and only for nullstar's identity (one P128 polynomial with a word claim on padded-stride
   \texttt{wide-c-v1} columns).
 \item \emph{Response tail.} The honest tail per attempt is $2^{-19.8},\dots,2^{-16.8}$ at $2^{29}..2^{32}$: a
   rejection only costs a prover retry, not soundness.
@@ -448,7 +448,7 @@ figures, not the probe records it is built from, which only its regeneration (by
   records the implemented frontend verifier, the M block's sites included, draw by draw against the Jolt census on
   honest frontend proofs of every census case with $n\ge17$ (J13.3, J16); the $n=12$ cases are checked on the data
   alone, and J13.3 states what is compared live and what is data only.
-\item The rv64m suite with \texttt{BINARY\_JOLT\_REQUIRE\_ACT=1} (\path{tests/rv64m.rs}, removed with the raw
+\item The rv64m suite with \texttt{MAGNETAR\_REQUIRE\_ACT=1} (\path{tests/rv64m.rs}, removed with the raw
   RV64IMAC proof path), and the product-stage forgeries of A~M14$'$.
 \item Design C (A~M16): the pair-table forgeries of A~M16.7 and the census with pairs; $\ell'$ is part of the
   parameter-set identity together with $r_1$.

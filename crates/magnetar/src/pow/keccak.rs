@@ -49,10 +49,10 @@ pub const RC: [u64; 24] = [
 pub const ROT: [u32; 25] =
     [0, 1, 62, 28, 27, 36, 44, 6, 55, 20, 3, 10, 43, 25, 39, 41, 45, 15, 21, 8, 18, 2, 61, 56, 14];
 
-/// π's destination of lane x + 5y: lane y + 5·((2x + 3y) mod 5) (the textbook round of the tests; [`round`] has
-/// it written out).
-#[cfg(test)]
-const PI: [usize; 25] = {
+/// π's destination of lane x + 5y: lane y + 5·((2x + 3y) mod 5) (the textbook round of the tests and of the guest
+/// Keccak circuit, `keccak::circuit`; [`round`] has it written out).
+#[cfg(any(test, feature = "pcs-flock"))]
+pub(crate) const PI: [usize; 25] = {
     let mut t = [0usize; 25];
     let mut i = 0;
     while i < 25 {

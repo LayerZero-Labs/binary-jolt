@@ -120,7 +120,7 @@ Mechanical edits outside the area: `tests/corpus.rs` (the `whir-per-role` doc li
 jolt_trusted_advice,guest_bench/mod}.rs`, `src/prover/{e2e,slots,assemble}.rs`, `src/prover/advice/forgery_tests.rs`,
 `src/prover/program_slot/committed_tests.rs` (cfg lines removed, `DefaultPcs` replaced), `.github/workflows/full-tests.yml`,
 `crates/magnetar/.cargo/config.toml`, `docs/flock-backend.md`, `README.md`, `NOTICE`, `MODIFICATIONS.md`, `docs/third-party-provenance.md`,
-`docs/notes/binary-whir-backend.md`, `specs/binary-jolt/jolt/J10-slots.md` (feature and path mentions only).
+`docs/notes/binary-whir-backend.md`, `specs/nullstar/jolt/J10-slots.md` (feature and path mentions only).
 Public API change: `pcs::DefaultPcs`, `DEFAULT_BACKEND`, `registered()` and `BackendId::is_registered` are gone;
 `choose` returns `Result`, `dispatch` returns `J::Output` directly; new `default_backend`, `DEFAULT_ENV`,
 `with_default_pcs!`. Callers in other areas should prove with `dispatch(choose(None)?, job)`.

@@ -111,15 +111,25 @@ pub fn prove_words<P: ProverTr>(tr: &mut P, words: &[u128], n_s: usize, claims: 
     let alpha = tr.challenges(claims.len());
     let words = &words[..1 << (n_s - IN_CARRIER)];
     let lifted: Vec<Vec<K>> = claims.iter().map(SlotLift::lifted).collect();
-    let carriers: Vec<(usize, Vec<K>)> = claims.iter().map(carrier_weights).collect();
-    let mut cols: Vec<Vec<K>> = carriers.iter().map(|(start, eq)| weighted_columns(&words[*start..*start + eq.len()], eq)).collect();
+    // Bind three carrier coordinates with the bit coordinates on large slots.
+    // Only the remaining high coordinates need two dense field tables.
+    let low = if n_s >= 23 && claims.iter().all(|c| c.point.len() >= IN_CARRIER + 3) {
+        IN_CARRIER + 3
+    } else {
+        IN_CARRIER
+    };
+    let group = 1 << (low - IN_CARRIER);
+    let carriers: Vec<_> = claims.iter().map(|c| carrier_weights(c, low)).collect();
+    let mut cols: Vec<_> = carriers.iter().map(|(start, eq)| {
+        weighted_columns(&words[start * group..(start + eq.len()) * group], eq, group)
+    }).collect();
     let mut beta = alpha;
     let mut r = Vec::with_capacity(n_s);
-    for i in 0..IN_CARRIER {
+    for i in 0..low {
         let (mut c0, mut c1, mut c2) = (zero(), zero(), zero());
         for ((col, l), &b) in cols.iter().zip(&lifted).zip(&beta) {
             let (mut t0, mut t1) = (zero(), zero());
-            for (y, &e) in eq_table(&l[i + 1..IN_CARRIER]).iter().enumerate() {
+            for (y, &e) in eq_table(&l[i + 1..low]).iter().enumerate() {
                 t0 += e * col[2 * y];
                 t1 += e * col[2 * y + 1];
             }
@@ -139,14 +149,16 @@ pub fn prove_words<P: ProverTr>(tr: &mut P, words: &[u128], n_s: usize, claims: 
         }
         r.push(x);
     }
-    // S at r[..7] per carrier, and w = Σ_c β_c eq(l_c[7..], v) on each claim's carriers.
-    let tables = ByteTables::new(&eq_table(&r));
-    let mut s: Vec<K> = words.par_iter().map(|&w| tables.sum_bits(&[w as u64, (w >> 64) as u64])).collect();
-    let mut w = vec![zero(); words.len()];
-    for ((start, eq), &b) in carriers.iter().zip(&beta) {
-        w[*start..*start + eq.len()].par_iter_mut().zip(eq.par_iter()).for_each(|(wi, &e)| *wi += b * e);
+    let low_weights = eq_table(&r);
+    let tables: Vec<_> = low_weights.chunks_exact(128).map(ByteTables::new).collect();
+    let mut s: Vec<K> = words.par_chunks_exact(group).map(|chunk| {
+        chunk.iter().zip(&tables).fold(zero(), |v, (&w, table)| v + table.sum_bits(&[w as u64, (w >> 64) as u64]))
+    }).collect();
+    let mut w = vec![zero(); s.len()];
+    for ((start, eq), b) in carriers.into_iter().zip(beta) {
+        w[start..start + eq.len()].par_iter_mut().zip(&eq).for_each(|(wi, &e)| *wi += b * e);
     }
-    for _ in IN_CARRIER..n_s {
+    for _ in low..n_s {
         let half = w.len() / 2;
         let (c0, c1, c2) = (0..half)
             .into_par_iter()
@@ -170,32 +182,28 @@ pub fn prove_words<P: ProverTr>(tr: &mut P, words: &[u128], n_s: usize, claims: 
 /// The carriers a claim's eq weight is nonzero on, and the weights: its suffix bits fix every carrier variable above
 /// its point, so they are the aligned block of 2^(len(point) − 7) carriers (one carrier for a point inside a
 /// carrier) weighted by eq(point[7..], ·).
-fn carrier_weights(c: &SlotLift) -> (usize, Vec<K>) {
+fn carrier_weights(c: &SlotLift, low: usize) -> (usize, Vec<K>) {
     let vars = c.point.len();
-    let above = c.suffix.iter().enumerate().skip(IN_CARRIER.saturating_sub(vars));
-    let start = above.map(|(j, &b)| (b as usize) << (vars + j - IN_CARRIER)).sum();
-    let eq = if vars > IN_CARRIER { super::eq_table_par(&c.point[IN_CARRIER..]) } else { vec![one()] };
+    let above = c.suffix.iter().enumerate().skip(low.saturating_sub(vars));
+    let start = above.map(|(j, &b)| (b as usize) << (vars + j - low)).sum();
+    let eq = if vars > low { super::eq_table_par(&c.point[low..]) } else { vec![one()] };
     (start, eq)
 }
 
-/// A(x) = Σ_v eq[v] bit_x(words[v]) for the 128 bit positions x.
-fn weighted_columns(words: &[u128], eq: &[K]) -> Vec<K> {
-    words
-        .par_iter()
-        .zip(eq.par_iter())
-        .with_min_len(1 << 12)
-        .fold(
-            || vec![zero(); 128],
-            |mut a, (&w, &e)| {
-                let mut m = w;
-                while m != 0 {
-                    a[m.trailing_zeros() as usize] += e;
-                    m &= m - 1;
+/// Weighted bit sums for each position in a group of adjacent carriers.
+fn weighted_columns(words: &[u128], eq: &[K], group: usize) -> Vec<K> {
+    words.par_chunks_exact(group).zip(eq.par_iter()).with_min_len(1 << 10)
+        .fold(|| vec![zero(); 128 * group], |mut a, (chunk, &e)| {
+            for (&word, sums) in chunk.iter().zip(a.chunks_exact_mut(128)) {
+                let mut bits = word;
+                while bits != 0 {
+                    sums[bits.trailing_zeros() as usize] += e;
+                    bits &= bits - 1;
                 }
-                a
-            },
-        )
-        .reduce(|| vec![zero(); 128], |mut a, b| {
+            }
+            a
+        })
+        .reduce(|| vec![zero(); 128 * group], |mut a, b| {
             a.iter_mut().zip(&b).for_each(|(x, &y)| *x += y);
             a
         })

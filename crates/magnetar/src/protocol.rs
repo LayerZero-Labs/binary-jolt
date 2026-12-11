@@ -1,4 +1,4 @@
-//! Shared protocol plumbing for the magnetar reductions (specs/binary-jolt sections 5.0 and 8).
+//! Shared protocol plumbing for the magnetar reductions (specs/nullstar sections 5.0 and 8).
 //!
 //! Every reduction is a pair of functions with the same shape:
 //!   prove(tr: &mut impl ProverTr, witness..., inputs) -> outputs (claims)
@@ -94,7 +94,7 @@ pub enum Segment {
     PY,
     PW,
     PK,
-    /// Jolt (specs/binary-jolt/jolt/J9-program.md J9.1): the next state's high PC
+    /// Jolt (specs/nullstar/jolt/J9-program.md J9.1): the next state's high PC
     /// bits (virtual block `next.pc_hi`), owned by Next.
     NextPcHi,
     /// Jolt (J9.4): the program's effective write-address columns, whose bits the
@@ -529,13 +529,13 @@ pub mod jt {
 
     /// A lane's prover transcript: its session tag, then its seed (64 bytes) as the instance, framed once, as
     /// [`prover`] frames the statement.
-    fn lane_prover(session: &[u8; 32], seed: &[u8; 64]) -> P<ProverState> {
+    pub(crate) fn lane_prover(session: &[u8; 32], seed: &[u8; 64]) -> P<ProverState> {
         crate::pow::install();
         P::new(jolt_transcript::prover_transcript::<jolt_transcript::Keccak>(session, &Unframed(seed)))
     }
 
     /// The verifier's side of [`lane_prover`], over the lane's NARG string.
-    fn lane_verifier<'a>(session: &[u8; 32], seed: &[u8; 64], narg: &'a [u8]) -> V<VerifierState<'a>> {
+    pub(crate) fn lane_verifier<'a>(session: &[u8; 32], seed: &[u8; 64], narg: &'a [u8]) -> V<VerifierState<'a>> {
         V::new(jolt_transcript::verifier_transcript::<jolt_transcript::Keccak>(session, &Unframed(seed), narg))
     }
 

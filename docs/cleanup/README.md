@@ -7,7 +7,7 @@ end; this file is the summary, the verification record and the open-work list.
 
 | | |
 | --- | --- |
-| Baseline | PR #54 (`shared-row-rounds`) head `2bd0ec3`, LayerZero-Labs/binary-jolt |
+| Baseline | PR #54 (`shared-row-rounds`) head `2bd0ec3`, LayerZero-Labs/nullstar |
 | Result branch | `cleanup/pr54-architecture` (local, not pushed), head `0c81ae5` |
 | Diff | 1,070 files, +14,651 / −129,436 |
 | Rust lines outside `third-party/` | 164,372 → 77,092 |

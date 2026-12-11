@@ -9,7 +9,7 @@ built as a path dependency of `crates/magnetar` (feature `pcs-flock`) and is nev
 `-parallel`, `-transcript`), the CUDA kernels (`cuda-ghash/`, a starting point for GPU support), the licences, README,
 the workspace manifest and `docs/128-bit-grinding-audit.md`. `flock-prover` and `flock-cuda-ffi` are not imported.
 This repository's history starts from a single snapshot, so the changes are not separate commits here: every
-change below is listed against the upstream commit and marked `BINARY-JOLT FORK` in the source (the comment edit
+change below is listed against the upstream commit and marked `NULLSTAR FORK` in the source (the comment edit
 in `ligerito.rs` has no marker).
 
 | change | files | why |
@@ -21,6 +21,9 @@ in `ligerito.rs` has no marker).
 | a comment: one word dropped from the sentence on `soundcalc`'s convention ("hash-based IOPs"); no code change | `crates/flock-core/src/pcs/ligerito.rs` | wording only. |
 | the workspace lists only the imported crates | `Cargo.toml` | `flock-prover` and `flock-cuda-ffi` are not imported. |
 | `LigeritoLevelConfig::refresh_diagnostics` | `crates/flock-core/src/pcs/ligerito.rs` | magnetar re-derives Flock's query counts and grinding at 129 bits (derive at 129, certify at 128); this recomputes the level's declared diagnostics from Flock's own formulas, so `validate()` checks the re-derived values. No behaviour change otherwise. |
+| Packed Keccak lane products for the first zerocheck round | `crates/flock-core/src/zerocheck/univariate_skip_optimized.rs` | The prover reads the two packed factors directly and derives their product. |
+| Tree-only commitments and openings | `pcs/commit.rs`, `ntt/additive_ntt_f128.rs`, `pcs.rs`, `pcs/ligerito.rs`, `pcs/ligerito/extension.rs` in `crates/flock-core/src` | The prover hashes half-cosets, keeps the Merkle tree and regenerates the queried rows. It folds the basis before allocating the folded witness. |
+| Streamed Keccak skip round | `crates/flock-core/src/zerocheck/univariate_skip_optimized.rs` | Workers generate and validate one permutation block at a time. |
 
 Provenance rows: `docs/third-party-provenance.md` (Code table and Ledger).
 

@@ -1,4 +1,4 @@
-//! The J3 row translation τ (specs/binary-jolt/jolt/J11-inlines.md, J11.3) and its check against Jolt's tracer.
+//! The J3 row translation τ (specs/nullstar/jolt/J11-inlines.md, J11.3) and its check against Jolt's tracer.
 //!
 //! τ maps an inline's Jolt template (its materialized row sequence, `main.rs`) to magnetar rows ([`MRow`]): RV64IMAC row
 //! kinds plus the J11/J12 modes (ANDN, ADVICE, the rotate kinds 6 and 7 of the shift Router with optional

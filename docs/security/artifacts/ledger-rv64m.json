@@ -5,7 +5,7 @@
  "m_row_bits": 416,
  "l_min_implementation": 8,
  "objects": {
-  "frontend": "specs/binary-jolt/rv64m.md (final) on the base frontend; IntMul (crates/binary-jolt/src/intmul, Track A 72d58130); ROM specialization M15",
+  "frontend": "specs/nullstar/rv64m.md (final) on the base frontend; IntMul (crates/magnetar/src/intmul, Track A 72d58130); ROM specialization M15",
   "pcs": "akita-B, unchanged (proof bytes identical); PCS sites from pcs_sites_base.json (T79 base probe run)"
  },
  "closed_form": {

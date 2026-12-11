@@ -1,4 +1,4 @@
-//! J4d: Jolt's inlines and the 0x5B virtual rows in Jolt (specs/binary-jolt/jolt/J11-inlines.md,
+//! J4d: Jolt's inlines and the 0x5B virtual rows in Jolt (specs/nullstar/jolt/J11-inlines.md,
 //! J12-virtual.md), checked here against:
 //! - the pinned template data and the spec's table T0 (row counts, classes, S2, R1/R2);
 //! - Jolt's tracer at the pin (`jolt_eei::reference`) on the 14 kinds the external guest programs use: honest calls

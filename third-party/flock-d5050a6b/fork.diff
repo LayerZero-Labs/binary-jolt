@@ -1,11 +1,11 @@
 diff --git a/Cargo.toml b/Cargo.toml
-index 28a886c28a89186752e4a099a27d1c369e2acd47..0b3c0e3af66dd7dece1dde7e7e240fc6a12be69e 100644
+index 28a886c28a89186752e4a099a27d1c369e2acd47..466e42f72aea7f3f5f77139e3c8bd9c336aa3df3 100644
 --- a/Cargo.toml
 +++ b/Cargo.toml
 @@ -1,13 +1,13 @@
 +# Modified by LayerZero Labs in 2026 (from Flock); see third-party/flock-d5050a6b/MODIFICATIONS.md.
  [workspace]
-+# BINARY-JOLT FORK: only the vendored crates (flock-prover and flock-cuda-ffi are not imported).
++# NULLSTAR FORK: only the vendored crates (flock-prover and flock-cuda-ffi are not imported).
  members = [
      "crates/flock-core",
 -    "crates/flock-cuda-ffi",
@@ -18,8 +18,93 @@ index 28a886c28a89186752e4a099a27d1c369e2acd47..0b3c0e3af66dd7dece1dde7e7e240fc6
      "crates/flock-transcript",
  ]
  resolver = "2"
+diff --git a/crates/flock-core/src/ntt/additive_ntt_f128.rs b/crates/flock-core/src/ntt/additive_ntt_f128.rs
+index a36526708dbc9dfd8cf2aef89ba6750e29ff8511..57dd4a64c13d05fe6ed4ff4078e5813a53317641 100644
+--- a/crates/flock-core/src/ntt/additive_ntt_f128.rs
++++ b/crates/flock-core/src/ntt/additive_ntt_f128.rs
+@@ -156,12 +156,7 @@ pub struct AdditiveNttF128 {
+     evals: Vec<Vec<F128>>,
+     /// Per-layer twiddle offsets, empty for an ordinary transform. A
+     /// [`Self::sub_block`] transform adds `offsets[l]` to every twiddle of
+-    /// layer `l`. Only built with the Metal commit (and in tests), so the
+-    /// default build's `twiddle` has no branch.
+-    #[cfg(any(
+-        test,
+-        all(feature = "metal", target_os = "macos", target_arch = "aarch64")
+-    ))]
++    /// layer `l`.
+     offsets: Vec<F128>,
+ }
+ 
+@@ -170,10 +165,6 @@ impl AdditiveNttF128 {
+     pub fn new(basis: &[F128]) -> Self {
+         Self {
+             evals: generate_evals_from_subspace(basis),
+-            #[cfg(any(
+-                test,
+-                all(feature = "metal", target_os = "macos", target_arch = "aarch64")
+-            ))]
+             offsets: Vec::new(),
+         }
+     }
+@@ -186,6 +177,29 @@ impl AdditiveNttF128 {
+         Self::new(&basis)
+     }
+ 
++    // NULLSTAR FORK: regenerate only queried codeword subtrees.
++    /// Transform just the subtrees that contain an opened row. The rows use
++    /// the full codeword's positions, in ascending order.
++    pub(crate) fn transform_queries(&self, data: &mut [F128], lanes: usize, level: usize, block: usize, queries: &[usize]) {
++        let rows = data.len() / lanes;
++        if queries.is_empty() || rows == 1 { return; }
++        if rows < 8 {
++            self.sub_block(level, block).forward_transform_interleaved(data, lanes);
++            return;
++        }
++        let t0 = self.twiddle(level, block);
++        let t1 = std::array::from_fn(|j| self.twiddle(level + 1, 2 * block + j));
++        let t2 = std::array::from_fn(|j| self.twiddle(level + 2, 4 * block + j));
++        let width = rows / 8;
++        butterfly_interleaved_fused_3layer_par_rows(data, t0, t1, t2, width, lanes, lanes);
++        data.par_chunks_mut(width * lanes).enumerate().for_each(|(j, child)| {
++            let node = 8 * block + j;
++            let begin = queries.partition_point(|&q| q < node * width);
++            let end = queries.partition_point(|&q| q < (node + 1) * width);
++            self.transform_queries(child, lanes, level + 3, node, &queries[begin..end]);
++        });
++    }
++
+     pub fn log_domain_size(&self) -> usize {
+         self.evals.len()
+     }
+@@ -200,10 +214,6 @@ impl AdditiveNttF128 {
+     pub fn twiddle(&self, layer: usize, block: usize) -> F128 {
+         let v = &self.evals[self.log_domain_size() - layer - 1];
+         let t = span_get(&v[1..], block);
+-        #[cfg(any(
+-            test,
+-            all(feature = "metal", target_os = "macos", target_arch = "aarch64")
+-        ))]
+         if !self.offsets.is_empty() {
+             return t + self.offsets[layer];
+         }
+@@ -220,14 +230,6 @@ impl AdditiveNttF128 {
+     /// layer `start_layer + l` are `(block << l) | c`, so the sub-transform's
+     /// twiddles are this one's at `c`, using the same `evals` rows, plus a
+     /// per-layer constant: `twiddle(start_layer + l, block << l)`.
+-    #[cfg(any(
+-        test,
+-        all(feature = "metal", target_os = "macos", target_arch = "aarch64")
+-    ))]
+-    #[cfg_attr(
+-        not(all(feature = "metal", target_os = "macos", target_arch = "aarch64")),
+-        allow(dead_code)
+-    )]
+     pub(crate) fn sub_block(&self, start_layer: usize, block: usize) -> Self {
+         let d = self.log_domain_size() - start_layer;
+         assert!(block < 1usize << start_layer);
 diff --git a/crates/flock-core/src/pcs.rs b/crates/flock-core/src/pcs.rs
-index 7cf2b5b3844bfb3f858bc75aa0c49cf4fb039823..ef726e628bd0a0e1ee59d19179c2c6a9207a8b6d 100644
+index 7cf2b5b3844bfb3f858bc75aa0c49cf4fb039823..736414fc2f2ad9fc96ce2e89d4ada2372d80f297 100644
 --- a/crates/flock-core/src/pcs.rs
 +++ b/crates/flock-core/src/pcs.rs
 @@ -1,3 +1,4 @@
@@ -27,20 +112,81 @@ index 7cf2b5b3844bfb3f858bc75aa0c49cf4fb039823..ef726e628bd0a0e1ee59d19179c2c6a9
  //! Polynomial commitment scheme for the bit-MLE witness `ẑ` over GF(2).
  //!
  //! Construction: Binius-style PCS with F_{2^128} packing.
-@@ -575,7 +576,11 @@ fn compute_combined_basis_and_target<Ch: Challenger>(
+@@ -300,6 +301,17 @@ pub fn open_batch_mixed_ligerito_with_precomputed_s_hat_v_and_grinding<Ch: Chall
+     )
+ }
+ 
++// NULLSTAR FORK: support openings from a tree-only commitment.
++/// Backing for the first level of a mixed Ligerito opening.
++pub enum MixedOpeningData<'a> {
++    Encoded(&'a ProverData),
++    TreeOnly(&'a [crate::merkle::Hash]),
++}
++
++impl<'a> From<&'a ProverData> for MixedOpeningData<'a> {
++    fn from(data: &'a ProverData) -> Self { Self::Encoded(data) }
++}
++
+ /// [`open_batch_mixed_ligerito_with_precomputed_s_hat_v_and_grinding`] with
+ /// the inner open's SEEDED BLOCK STATISTICS supplied by the caller: the
+ /// merged transport's inner claim sits at the merged sumcheck's own point,
+@@ -307,9 +319,9 @@ pub fn open_batch_mixed_ligerito_with_precomputed_s_hat_v_and_grinding<Ch: Chall
+ /// `Σ_h f[e,h]·eq(ρ_{low}, h)` per lane block — the statistics ladder's
+ /// seeded term, which it would otherwise sweep the witness to recompute.
+ #[allow(clippy::too_many_arguments)]
+-pub fn open_batch_mixed_ligerito_seeded<Ch: Challenger>(
++pub fn open_batch_mixed_ligerito_seeded<'a, Ch: Challenger>(
+     packed_witness: Vec<F128>,
+-    prover_data: &ProverData,
++    prover_data: impl Into<MixedOpeningData<'a>>,
+     commitment: &Commitment,
+     x_outers: &[&[F128]],
+     precomputed_s_hat_v: &[Option<&[F128]>],
+@@ -320,6 +332,10 @@ pub fn open_batch_mixed_ligerito_seeded<Ch: Challenger>(
+     seeded_stats: Option<Vec<F128>>,
+     challenger: &mut Ch,
+ ) -> BatchOpeningProofLigerito {
++    let (rows, tree) = match prover_data.into() {
++        MixedOpeningData::Encoded(data) => (commit::OpeningRows::Stored(&data.codeword), &*data.merkle_tree),
++        MixedOpeningData::TreeOnly(tree) => (commit::OpeningRows::Regenerate(&commitment.params), tree),
++    };
+     // Belt-and-braces on the cap-depth derivation: the commit-time cap
+     // (from `PcsParams::level_zero_cap_depth`) must be the layer the opener's
+     // config implies — a config-source disagreement fails loudly here at
+@@ -332,7 +348,7 @@ pub fn open_batch_mixed_ligerito_seeded<Ch: Challenger>(
+     debug_assert_eq!(
+         commitment.cap.as_slice(),
+         cap_layer(
+-            &prover_data.merkle_tree,
++            tree,
+             commitment.params.n_leaves(),
+             lig_config.level_zero_cap_depth(),
+         ),
+@@ -447,8 +463,8 @@ pub fn open_batch_mixed_ligerito_seeded<Ch: Challenger>(
+         packed_witness,
+         b_combined,
+         target_combined,
+-        &prover_data.codeword,
+-        &prover_data.merkle_tree,
++        rows,
++        tree,
+         l0_num_lanes,
+         lane_major,
+         round0_prime,
+@@ -575,7 +591,11 @@ fn compute_combined_basis_and_target<Ch: Challenger>(
          challenger.observe_f128(pd.value);
      }
      let mut batching_nonces = Vec::with_capacity(usize::from(batch_bits != 0));
 -    let gammas = if batch_bits != 0 {
 +    let gammas = if n_rs + n_pd == 1 {
-+        // BINARY-JOLT FORK (single claim): one claim needs no batching coefficient: gamma = 1, no squeeze (a squeezed
++        // NULLSTAR FORK (single claim): one claim needs no batching coefficient: gamma = 1, no squeeze (a squeezed
 +        // gamma = 0 would zero the claim, an event of the ring-switch round).
 +        vec![F128::ONE]
 +    } else if batch_bits != 0 {
          let (nonce, gammas) = challenger.grind_pow_and_sample_f128_vec(batch_bits, n_rs + n_pd);
          batching_nonces.push(nonce);
          gammas
-@@ -810,14 +815,26 @@ fn compute_combined_basis_and_target<Ch: Challenger>(
+@@ -810,14 +830,26 @@ fn compute_combined_basis_and_target<Ch: Challenger>(
          };
      }
  
@@ -52,7 +198,7 @@ index 7cf2b5b3844bfb3f858bc75aa0c49cf4fb039823..ef726e628bd0a0e1ee59d19179c2c6a9
 -            .all(|pd| !matches!(pd.eq_ind, DirectEqInd::EqPoint(_))),
 -        "EqPoint claims are only supported alone, with no RS claims"
 -    );
-+    // BINARY-JOLT FORK (factored binding claims): past the special path, EqPoint packed-direct claims ride the
++    // NULLSTAR FORK (factored binding claims): past the special path, EqPoint packed-direct claims ride the
 +    // GENERAL combine factored, as two √L tables (γ baked into the low half), each entry rebuilt on the fly as
 +    // lo[u & mask] · hi[u >> n_lo]. Exact (field ops have no rounding), so `b_combined`, and every proof byte, equal
 +    // the Dense variant of the same point; the 2^(m−7)-word eq buffer per claim is never materialized.
@@ -75,7 +221,7 @@ index 7cf2b5b3844bfb3f858bc75aa0c49cf4fb039823..ef726e628bd0a0e1ee59d19179c2c6a9
  
      // Fast path (compression-proof open: claims ab, c; also chain/merkle): every
      // RS claim is a fused DeferredDense fold and no DENSE packed-direct claim
-@@ -832,8 +849,10 @@ fn compute_combined_basis_and_target<Ch: Challenger>(
+@@ -832,8 +864,9 @@ fn compute_combined_basis_and_target<Ch: Challenger>(
      // incremental round-0 prime adjustment), so they only require
      // `pd_dense.is_empty()`, not `packed_direct.is_empty()`. This keeps the two
      // big ab/c claims on the fused fold instead of materializing them.
@@ -83,12 +229,35 @@ index 7cf2b5b3844bfb3f858bc75aa0c49cf4fb039823..ef726e628bd0a0e1ee59d19179c2c6a9
 -        !rs_deferred.is_empty() && rs_deferred.len() == rs_results.len() && pd_dense.is_empty();
 +    let use_fast = !rs_deferred.is_empty()
 +        && rs_deferred.len() == rs_results.len()
-+        && pd_dense.is_empty()
-+        && pd_point.is_empty(); // BINARY-JOLT FORK: factored packed-direct claims take the general path
++        && pd_dense.is_empty();
  
      // ---- Build b_combined (γ-weighted sum of all rs_eq_ind + eq_ind) and the
      //      round-0 prime (u_0, u_2 over packed_witness · b_combined).
-@@ -995,7 +1014,7 @@ fn compute_combined_basis_and_target<Ch: Challenger>(
+@@ -892,7 +925,7 @@ fn compute_combined_basis_and_target<Ch: Challenger>(
+                 // Zeros still have to be STORED, not skipped: the
+                 // virtual-opening sumcheck's round-0 fold reads `b_combined`
+                 // densely when the witness support is not sparse.
+-                if rs_deferred.iter().all(|d| d.1[hi] == F128::ZERO) {
++                if pd_point.is_empty() && rs_deferred.iter().all(|d| d.1[hi] == F128::ZERO) {
+                     out_block.fill(F128::ZERO);
+                     // The prime's (and lookahead's) terms here are `a·0`.
+                     return true;
+@@ -911,6 +944,14 @@ fn compute_combined_basis_and_target<Ch: Challenger>(
+                         }
+                     }
+                 }
++                for (lo, high, n_lo) in &pd_point {
++                    let start = hi * b;
++                    let mask = (1usize << n_lo) - 1;
++                    for (j, word) in out_block.iter_mut().enumerate() {
++                        let index = start + j;
++                        *word += lo[index & mask] * high[index >> n_lo];
++                    }
++                }
+                 false
+             };
+             if want_lookahead && b.is_multiple_of(4) {
+@@ -995,7 +1036,7 @@ fn compute_combined_basis_and_target<Ch: Challenger>(
                  .collect();
              let mut rs_dense_all: Vec<&[F128]> = rs_baked.clone();
              rs_dense_all.extend(materialized.iter().map(|v| v.as_slice()));
@@ -97,11 +266,11 @@ index 7cf2b5b3844bfb3f858bc75aa0c49cf4fb039823..ef726e628bd0a0e1ee59d19179c2c6a9
                  // All-sparse open (e.g. the permutation check's five pinned-coord
                  // claims): the per-element loop below would write zeros into every
                  // slot and accumulate `a·0` into the prime. Skip straight to the
-@@ -1020,6 +1039,13 @@ fn compute_combined_basis_and_target<Ch: Challenger>(
+@@ -1020,6 +1061,13 @@ fn compute_combined_basis_and_target<Ch: Challenger>(
                          b0 += *g * v[2 * i];
                          b1 += *g * v[2 * i + 1];
                      }
-+                    // BINARY-JOLT FORK: factored packed-direct claims (γ is in `lo`).
++                    // NULLSTAR FORK: factored packed-direct claims (γ is in `lo`).
 +                    for (lo, hi, n_lo) in pd_point.iter() {
 +                        let mask = (1usize << n_lo) - 1;
 +                        let (u0, u1) = (2 * i, 2 * i + 1);
@@ -111,47 +280,163 @@ index 7cf2b5b3844bfb3f858bc75aa0c49cf4fb039823..ef726e628bd0a0e1ee59d19179c2c6a9
                      chunk[0] = b0;
                      chunk[1] = b1;
                      let a0 = packed_witness[2 * i];
-@@ -1305,7 +1331,11 @@ pub fn verify_opening_batch_ligerito_mixed_with_grinding<Ch: Challenger>(
+@@ -1305,7 +1353,11 @@ pub fn verify_opening_batch_ligerito_mixed_with_grinding<Ch: Challenger>(
          challenger.observe_label(b"flock-pcs-packed-direct-v0");
          challenger.observe_f128(pd.value);
      }
 -    let gammas = if batch_bits != 0 {
 +    let gammas = if n_rs + n_pd == 1 {
-+        // BINARY-JOLT FORK (single claim): one claim needs no batching coefficient: gamma = 1, no squeeze (a squeezed
++        // NULLSTAR FORK (single claim): one claim needs no batching coefficient: gamma = 1, no squeeze (a squeezed
 +        // gamma = 0 would zero the claim, an event of the ring-switch round).
 +        vec![F128::ONE]
 +    } else if batch_bits != 0 {
          challenger
              .verify_pow_and_sample_f128_vec(proof.batching_nonces[0], batch_bits, n_rs + n_pd)
              .ok_or(PcsError::RingSwitch(RingSwitchError::InvalidGrinding))?
-@@ -2273,7 +2303,11 @@ pub fn open_batch_merged<Ch: Challenger>(
+@@ -2273,7 +2325,11 @@ pub fn open_batch_merged<Ch: Challenger>(
      }
      let mut batching_nonces = Vec::with_capacity(usize::from(batch_bits != 0));
      let n_gammas = x_outers.len() + packed_direct.len();
 -    let gammas = if batch_bits != 0 {
 +    let gammas = if n_gammas == 1 {
-+        // BINARY-JOLT FORK (single claim): one claim needs no batching coefficient: gamma = 1, no squeeze (a squeezed
++        // NULLSTAR FORK (single claim): one claim needs no batching coefficient: gamma = 1, no squeeze (a squeezed
 +        // gamma = 0 would zero the claim, an event of the ring-switch round).
 +        vec![F128::ONE]
 +    } else if batch_bits != 0 {
          let (nonce, gammas) = challenger.grind_pow_and_sample_f128_vec(batch_bits, n_gammas);
          batching_nonces.push(nonce);
          gammas
-@@ -2927,7 +2961,11 @@ fn verify_batch_merged_core<Ch: Challenger>(
+@@ -2927,7 +2983,11 @@ fn verify_batch_merged_core<Ch: Challenger>(
      for c in packed_direct {
          challenger.observe_f128(c.value);
      }
 -    let gammas_all = if batch_bits != 0 {
 +    let gammas_all = if n_rs + n_pd == 1 {
-+        // BINARY-JOLT FORK (single claim): one claim needs no batching coefficient: gamma = 1, no squeeze (a squeezed
++        // NULLSTAR FORK (single claim): one claim needs no batching coefficient: gamma = 1, no squeeze (a squeezed
 +        // gamma = 0 would zero the claim, an event of the ring-switch round).
 +        vec![F128::ONE]
 +    } else if batch_bits != 0 {
          challenger
              .verify_pow_and_sample_f128_vec(proof.batching_nonces[0], batch_bits, n_rs + n_pd)
              .ok_or(PcsOpenError::Assist)?
+diff --git a/crates/flock-core/src/pcs/commit.rs b/crates/flock-core/src/pcs/commit.rs
+index 830626d0451b8085fcff5e733c75d8520bc85afa..6e4959979345a27d8449c0aec3ed6b5e573e3eee 100644
+--- a/crates/flock-core/src/pcs/commit.rs
++++ b/crates/flock-core/src/pcs/commit.rs
+@@ -466,6 +466,82 @@ pub fn commit(z_packed: &[F128], params: &PcsParams) -> (Commitment, ProverData)
+     commit_into(z_packed, params, codeword)
+ }
+ 
++// NULLSTAR FORK: keep a Merkle tree and regenerate rows from the message.
++pub enum OpeningRows<'a> {
++    Stored(&'a [F128]),
++    Regenerate(&'a PcsParams),
++}
++
++impl<'a> From<&'a [F128]> for OpeningRows<'a> {
++    fn from(rows: &'a [F128]) -> Self { Self::Stored(rows) }
++}
++
++/// Encode one coset of the same interleaved code as `commit`. The first
++/// inverse-rate layers replicate the message; the remaining layers never
++/// communicate across cosets.
++// The first butterfly of a rate coset maps (a, b) to
++// (a + t*b, a + (t+1)*b). Compute one of its halves directly from
++// the message, then run only the remaining layers in that half.
++fn encode_half(message: &[F128], params: &PcsParams, block: usize, scratch: &mut [F128], queries: Option<&[usize]>) {
++    use rayon::iter::IntoParallelRefMutIterator;
++    let ntt = AdditiveNttF128::standard(params.k_code());
++    let depth = params.log_inv_rate;
++    let (lo, hi) = message.split_at(scratch.len());
++    let t = ntt.twiddle(depth, block / 2) + if block % 2 == 0 { F128::ZERO } else { F128::ONE };
++    if t == F128::ZERO {
++        scratch.par_chunks_mut(16384).zip(lo.par_chunks(16384))
++            .for_each(|(dst, src)| dst.copy_from_slice(src));
++    } else {
++        scratch.par_iter_mut().zip(lo).zip(hi).for_each(|((dst, &a), &b)| *dst = a + b * t);
++    }
++    match queries {
++        Some(q) => ntt.transform_queries(scratch, params.num_ntts(), depth + 1, block, q),
++        None => ntt.sub_block(depth + 1, block).forward_transform_interleaved(scratch, params.num_ntts()),
++    }
++}
++
++/// Retain the Merkle tree and regenerate the queried rows at opening.
++pub fn commit_tree_only(message: &[F128], params: &PcsParams) -> Vec<Hash> {
++    params.validate();
++    assert!(!params.lane_major());
++    assert_eq!(message.len(), params.msg_len_f128());
++    let leaves = params.n_leaves();
++    let lanes = params.num_ntts();
++    let mut scratch = vec![F128::ZERO; message.len() / 2];
++    let mut tree = vec![[0; 32]; 2 * leaves - 1];
++    for (block, hashes) in tree[..leaves].chunks_exact_mut(scratch.len() / lanes).enumerate() {
++        encode_half(message, params, block, &mut scratch, None);
++        hashes.par_chunks_mut(256).zip(scratch.par_chunks(256 * lanes)).for_each(|(out, rows)| {
++            // F128 uses the same little-endian representation as commit_merkle.
++            let bytes = unsafe { from_raw_parts(rows.as_ptr().cast::<u8>(), std::mem::size_of_val(rows)) };
++            merkle::hash_leaves_serial(bytes, lanes * 16, out, params.merkle_hash);
++        });
++    }
++    merkle::merkle_tree_from_prehashed_level(tree, leaves, params.merkle_hash, 0)
++}
++
++pub(crate) fn regenerate_rows(message: &[F128], params: &PcsParams, queries: &[usize]) -> Vec<Vec<F128>> {
++    let lanes = params.num_ntts();
++    let per_block = message.len() / (2 * lanes);
++    let mut output = vec![Vec::new(); queries.len()];
++    let mut scratch = take_f128(message.len() / 2);
++    let mut sorted = queries.to_vec();
++    sorted.sort_unstable();
++    for block in 0..2 << params.log_inv_rate {
++        if !queries.iter().any(|q| q / per_block == block) {
++            continue;
++        }
++        encode_half(message, params, block, &mut scratch, Some(&sorted));
++        for (&q, dst) in queries.iter().zip(&mut output) {
++            if q / per_block == block {
++                let pos = (q % per_block) * lanes;
++                *dst = scratch[pos..pos + lanes].to_vec();
++            }
++        }
++    }
++    output
++}
++
+ /// Like [`commit`], but reuses a caller-provided codeword buffer instead of
+ /// allocating its own. The buffer must have length `codeword_len`; its
+ /// CONTENTS may be arbitrary (uninit/stale) — every slot is written here:
+@@ -1439,6 +1515,28 @@ mod tests {
+     /// sets the deep pass's sub-group size (256 rows at 128 threads for
+     /// m=25), so every job shape the publisher can emit — the 1024-leaf cap
+     /// and sub-group-sized jobs below it — is covered.
++    #[test]
++    fn tree_only_commitment_reproduces_opened_rows() {
++        let mut params = default_params(21);
++        params.log_batch_size = 5;
++        params.merkle_hash = HashKind::Sha256;
++        let message: Vec<_> = (0..params.msg_len_f128())
++            .map(|i| F128::new(i as u64, (i as u64).wrapping_mul(937)))
++            .collect();
++        for rate in [1, 2] {
++            params.log_inv_rate = rate;
++            let (_, cached) = commit(&message, &params);
++            assert_eq!(cached.merkle_tree, super::commit_tree_only(&message, &params));
++            let leaves = params.n_leaves();
++            let queries = [leaves - 1, 0, leaves / 2, leaves / 4 + 7, 0];
++            let rows = super::regenerate_rows(&message, &params, &queries);
++            let lanes = params.num_ntts();
++            for (row, q) in rows.iter().zip(queries) {
++                assert_eq!(row, &cached.codeword[q * lanes..(q + 1) * lanes]);
++            }
++        }
++    }
++
+     #[test]
+     fn pipelined_commit_matches_staged() {
+         for threads in [2usize, 8, 32, 128] {
 diff --git a/crates/flock-core/src/pcs/ligerito.rs b/crates/flock-core/src/pcs/ligerito.rs
-index 614dfebbc8bdf8c993f7f52b6bf3a3d3b04eb02a..5ab962ac0c7d9097a4e9c4f39e19ffe1e745b30a 100644
+index 614dfebbc8bdf8c993f7f52b6bf3a3d3b04eb02a..ceb415d4e73aff2c8ac127e9d3fb161fe0f5de4e 100644
 --- a/crates/flock-core/src/pcs/ligerito.rs
 +++ b/crates/flock-core/src/pcs/ligerito.rs
 @@ -1,3 +1,4 @@
@@ -163,7 +448,7 @@ index 614dfebbc8bdf8c993f7f52b6bf3a3d3b04eb02a..5ab962ac0c7d9097a4e9c4f39e19ffe1
  }
  
  impl LigeritoLevelConfig {
-+    /// BINARY-JOLT FORK: set every declared diagnostic (`expected_eps_*`) to this level's formulas, rounded as the
++    /// NULLSTAR FORK: set every declared diagnostic (`expected_eps_*`) to this level's formulas, rounded as the
 +    /// generator rounds them. A caller that re-derives a level's queries or grinding (magnetar's derive-at-129
 +    /// configurations) calls this, then [`LigeritoSecurityConfig::validate`] checks the result against the same
 +    /// formulas and every floor.
@@ -190,8 +475,51 @@ index 614dfebbc8bdf8c993f7f52b6bf3a3d3b04eb02a..5ab962ac0c7d9097a4e9c4f39e19ffe1
          // (total security = min over rounds). It also keeps the proximity-gap
          // fold grinding (especially L0's, the dominant prover cost) at the
          // round-by-round minimum rather than paying ~4 bits of union slack that
+@@ -4828,7 +4844,7 @@ pub fn recursive_prover_with_basis<Ch: Challenger>(
+         packed_witness,
+         b_initial,
+         target,
+-        l0_codeword,
++        l0_codeword.into(),
+         l0_tree,
+         1usize << config.initial_k,
+         false,
+@@ -4863,7 +4879,7 @@ pub fn recursive_prover_with_basis_precomputed_round0<Ch: Challenger>(
+         packed_witness,
+         b_initial,
+         target,
+-        l0_codeword,
++        l0_codeword.into(),
+         l0_tree,
+         1usize << config.initial_k,
+         false,
+@@ -4890,12 +4906,13 @@ pub fn recursive_prover_with_basis_precomputed_round0<Ch: Challenger>(
+ /// zero regardless, since q's dead lanes are zero). No trailing verifier
+ /// mirror: the transcript ends at the opening on this path.
+ #[allow(clippy::too_many_arguments)]
+-pub fn recursive_prover_with_basis_precomputed_round0_lanes<Ch: Challenger>(
++// NULLSTAR FORK: the first level can regenerate its authenticated rows.
++pub fn recursive_prover_with_basis_precomputed_round0_lanes<'a, Ch: Challenger>(
+     config: &ProverConfig,
+     packed_witness: Vec<F128>,
+     b_initial: Vec<F128>,
+     target: F128,
+-    l0_codeword: &[F128],
++    l0_codeword: impl Into<super::commit::OpeningRows<'a>>,
+     l0_tree: &[Hash],
+     l0_num_lanes: usize,
+     l0_lane_major: bool,
+@@ -4911,7 +4928,7 @@ pub fn recursive_prover_with_basis_precomputed_round0_lanes<Ch: Challenger>(
+         packed_witness,
+         b_initial,
+         target,
+-        l0_codeword,
++        l0_codeword.into(),
+         l0_tree,
+         l0_num_lanes,
+         l0_lane_major,
 diff --git a/crates/flock-core/src/pcs/ligerito/extension.rs b/crates/flock-core/src/pcs/ligerito/extension.rs
-index 284c20cd18bd9d9df1b8726cde4abfbd2849d173..b2b9c1ccac8a63d71fb5ed7aa21ea11efa03a10f 100644
+index 284c20cd18bd9d9df1b8726cde4abfbd2849d173..1830d7c6ad6f6625b5ca846bda067fa8b11675ba 100644
 --- a/crates/flock-core/src/pcs/ligerito/extension.rs
 +++ b/crates/flock-core/src/pcs/ligerito/extension.rs
 @@ -1,3 +1,4 @@
@@ -203,7 +531,7 @@ index 284c20cd18bd9d9df1b8726cde4abfbd2849d173..b2b9c1ccac8a63d71fb5ed7aa21ea11e
      split
  }
  
-+// BINARY-JOLT FORK (verifier without uninitialized memory): `split_basis` for the verifier's final residual check,
++// NULLSTAR FORK (verifier without uninitialized memory): `split_basis` for the verifier's final residual check,
 +// built from initialized values only. `split_basis` declares its buffer's length before writing it (`set_len` on
 +// uninitialized elements breaks `Vec::set_len`'s contract); the verifier's final basis has 2^(extension_dim + 1)
 +// entries, so a safe build costs nothing measurable. Same values as `split_basis`.
@@ -214,13 +542,139 @@ index 284c20cd18bd9d9df1b8726cde4abfbd2849d173..b2b9c1ccac8a63d71fb5ed7aa21ea11e
  /// Transport an extension-valued basis across the coordinate split. For each
  /// old basis value `B(x)`, the new pair is `(B(x), u B(x))`.
  pub(super) fn split_basis(values: &[F256]) -> Vec<F256> {
-@@ -2480,8 +2489,11 @@ pub(super) fn recursive_prover_with_basis_impl<Ch: Challenger>(
+@@ -583,9 +592,10 @@ fn fold2_step_ext_blocked(a: &[F256], i: usize, d: usize, r0: F256, r1: F256) ->
+ /// outputs. VALUE-IDENTICAL to the unfused chain: the per-element
+ /// expression composes the fold steps verbatim and all sums are
+ /// XOR-additive.
++// NULLSTAR FORK: release the input basis before allocating the folded witness.
+ fn fused_fold2_msg_base(
+     f: &[F128],
+-    b: &[F128],
++    b: Vec<F128>,
+     r0: F256,
+     r1: F256,
+     want_la: bool,
+@@ -594,22 +604,23 @@ fn fused_fold2_msg_base(
+     let quarter = f.len() / 4;
+     debug_assert!(quarter >= 2 && quarter.is_power_of_two());
+     let want_la = want_la && (4..=LA_MAX_OUTPUTS).contains(&quarter);
+-    let mut nf = take_f256(quarter);
+     let mut nb = take_f256(quarter);
++    nb.par_iter_mut().enumerate().for_each(|(i, dst)| *dst = fold2_step_base(&b, 4 * i, r0, r1));
++    drop(b);
++    let mut nf = take_f256(quarter);
+     let gran = if want_la { 4 } else { 2 };
+     let chunk = (1usize << 12).clamp(gran, quarter);
+     debug_assert!(chunk.is_multiple_of(gran));
+     let acc = nf
+         .par_chunks_mut(chunk)
+-        .zip(nb.par_chunks_mut(chunk))
++        .zip(nb.par_chunks(chunk))
+         .enumerate()
+         .map(|(ci, (fo, bo))| {
+             let out0 = ci * chunk;
+             let mut acc = [F256::ZERO; 8];
+-            for (k, (fslot, bslot)) in fo.iter_mut().zip(bo.iter_mut()).enumerate() {
++            for (k, fslot) in fo.iter_mut().enumerate() {
+                 let i = 4 * (out0 + k);
+                 *fslot = fold2_step_base(f, i, r0, r1);
+-                *bslot = fold2_step_base(b, i, r0, r1);
+             }
+             if want_la {
+                 for (fq, bq) in fo.as_chunks::<4>().0.iter().zip(bo.as_chunks::<4>().0) {
+@@ -1276,7 +1287,7 @@ enum PendingBasis {
+ }
+ 
+ pub(super) struct SumcheckProver256 {
+-    initial_f: Option<Vec<F128>>,
++    initial_f: Option<std::sync::Arc<Vec<F128>>>,
+     initial_b: Option<Vec<F128>>,
+     f: Vec<F256>,
+     combined_basis: Vec<F256>,
+@@ -1285,7 +1296,7 @@ pub(super) struct SumcheckProver256 {
+ }
+ 
+ impl SumcheckProver256 {
+-    pub(super) fn new(f: Vec<F128>, b: Option<Vec<F128>>, first: SumcheckMessage) -> Self {
++    pub(super) fn new(f: std::sync::Arc<Vec<F128>>, b: Option<Vec<F128>>, first: SumcheckMessage) -> Self {
+         Self {
+             initial_f: Some(f),
+             initial_b: b,
+@@ -1406,7 +1417,7 @@ impl SumcheckProver256 {
+     ) -> (SumcheckMessage256, Option<La256>) {
+         let f = self.initial_f.take().expect("first fold already consumed");
+         let b = self.initial_b.take().expect("materialized basis missing");
+-        let (nf, nb, msg, la) = fused_fold2_msg_base(&f, &b, r0, r1, want_la);
++        let (nf, nb, msg, la) = fused_fold2_msg_base(&f, b, r0, r1, want_la);
+         self.f = nf;
+         self.combined_basis = nb;
+         self.transcript.push(msg);
+@@ -2083,7 +2094,7 @@ pub(super) fn recursive_prover_with_basis_impl<Ch: Challenger>(
+     packed_witness: Vec<F128>,
+     mut b_initial: Vec<F128>,
+     mut target: F128,
+-    l0_codeword: &[F128],
++    l0_codeword: crate::pcs::commit::OpeningRows,
+     l0_tree: &[Hash],
+     l0_num_lanes: usize,
+     l0_lane_major: bool,
+@@ -2118,7 +2129,9 @@ pub(super) fn recursive_prover_with_basis_impl<Ch: Challenger>(
+     let log_inv_rate_0 = config.log_inv_rates[0];
+     let log_msg_cols_0 = log_n - initial_k;
+     let block_len_0 = 1usize << (log_msg_cols_0 + log_inv_rate_0);
+-    assert_eq!(l0_codeword.len(), block_len_0 * l0_num_lanes);
++    if let crate::pcs::commit::OpeningRows::Stored(words) = &l0_codeword {
++        assert_eq!(words.len(), block_len_0 * l0_num_lanes);
++    }
+     assert_eq!(l0_tree.len(), 2 * block_len_0 - 1);
+     let fold_block = if l0_lane_major {
+         1usize << log_msg_cols_0
+@@ -2150,7 +2163,7 @@ pub(super) fn recursive_prover_with_basis_impl<Ch: Challenger>(
+     let claim_bits = |level: usize| config.claim_batch_grinding_bits[level] as u32;
+     let consistency_bits = |level: usize| config.consistency_batch_grinding_bits[level] as u32;
+     let ood_count = |level: usize| config.ood_samples[level];
+-    let l0_row = |q: usize| &l0_codeword[q * l0_num_lanes..(q + 1) * l0_num_lanes];
++    let mut regeneration_input = None;
+ 
+     let mut ood_values = Vec::new();
+     let mut claim_batch_grinding_nonces = Vec::new();
+@@ -2210,7 +2223,7 @@ pub(super) fn recursive_prover_with_basis_impl<Ch: Challenger>(
+         for _ in 0..ood_count(0) {
+             let z = challenger.sample_f128_vec(log_n);
+             let mut ood_la = None;
+-            let (ood_msg, y, eq_z) = if factored {
++            let (ood_msg, y, eq_z) = if factored || matches!(l0_codeword, crate::pcs::commit::OpeningRows::Regenerate(_)) {
+                 let (msg, y) = if lookahead.is_some() {
+                     // Same factored sweep, plus the (f, eq_z) pair's own BLOCKED
+                     // round-1 coefficients so the lookahead survives the β-glue.
+@@ -2260,6 +2273,9 @@ pub(super) fn recursive_prover_with_basis_impl<Ch: Challenger>(
+                 } else {
+                     jit_ood_basis = Some(VirtualEqBasis::new(z, beta));
+                 }
++            } else if eq_z.is_none() {
++                let eq = VirtualEqBasis::new(z, beta);
++                b_initial.par_chunks_mut(1 << 14).enumerate().for_each(|(i, dst)| eq.add_to(dst, i << 14));
+             } else {
+                 let eq_z = eq_z.expect("materialized OOD basis");
+                 b_initial
+@@ -2282,6 +2298,10 @@ pub(super) fn recursive_prover_with_basis_impl<Ch: Challenger>(
+             }
+         };
+         let materialized = (!factored).then_some(b_initial);
++        let packed_witness = std::sync::Arc::new(packed_witness);
++        if matches!(l0_codeword, crate::pcs::commit::OpeningRows::Regenerate(_)) {
++            regeneration_input = Some(packed_witness.clone());
++        }
+         let mut sumcheck = SumcheckProver256::new(packed_witness, materialized, first);
+         observe_message(challenger, sumcheck.transcript()[0]);
+         if trace {
+@@ -2480,8 +2500,11 @@ pub(super) fn recursive_prover_with_basis_impl<Ch: Challenger>(
      }
  
      let _t = Instant::now();
 -    for _ in 0..ood_count(1) {
 -        let z = challenger.sample_f128_vec(current_split_dim);
-+    // BINARY-JOLT FORK (out-of-domain draws): every OOD point of the level is drawn before any answer is
++    // NULLSTAR FORK (out-of-domain draws): every OOD point of the level is drawn before any answer is
 +    // absorbed, so the points form one round and their binding is C(L,2)(mu/2^128)^2.
 +    let points: Vec<Vec<F128>> =
 +        (0..ood_count(1)).map(|_| challenger.sample_f128_vec(current_split_dim)).collect();
@@ -228,13 +682,29 @@ index 284c20cd18bd9d9df1b8726cde4abfbd2849d173..b2b9c1ccac8a63d71fb5ed7aa21ea11e
          let (msg, y) = sumcheck.introduce_ood_point(&z);
          challenger.observe_f128(y);
          ood_values.push(y);
-@@ -2703,8 +2715,11 @@ pub(super) fn recursive_prover_with_basis_impl<Ch: Challenger>(
+@@ -2510,7 +2533,14 @@ pub(super) fn recursive_prover_with_basis_impl<Ch: Challenger>(
+         t_grind += _t.elapsed();
+     }
+     let _t = Instant::now();
+-    let opened_rows_0: Vec<Vec<F128>> = queries_0.iter().map(|&q| l0_row(q).to_vec()).collect();
++    let opened_rows_0 = match l0_codeword {
++        crate::pcs::commit::OpeningRows::Stored(words) => queries_0.iter().map(|&q| {
++            words[q * l0_num_lanes..(q + 1) * l0_num_lanes].to_vec()
++        }).collect(),
++        crate::pcs::commit::OpeningRows::Regenerate(params) => crate::pcs::commit::regenerate_rows(
++            &regeneration_input.expect("regeneration uses the low-bit grid"), params, &queries_0,
++        ),
++    };
+     let initial_proof = RecursiveProof {
+         opened_rows: opened_rows_0.clone(),
+         merkle_proof: merkle_paths_for(l0_tree, block_len_0, &queries_0, strat(0)),
+@@ -2703,8 +2733,11 @@ pub(super) fn recursive_prover_with_basis_impl<Ch: Challenger>(
          }
  
          let _t = Instant::now();
 -        for _ in 0..ood_count(next_level) {
 -            let z = challenger.sample_f128_vec(current_split_dim);
-+        // BINARY-JOLT FORK (out-of-domain draws): all of the level's OOD points before any answer (see level 1).
++        // NULLSTAR FORK (out-of-domain draws): all of the level's OOD points before any answer (see level 1).
 +        let points: Vec<Vec<F128>> = (0..ood_count(next_level))
 +            .map(|_| challenger.sample_f128_vec(current_split_dim))
 +            .collect();
@@ -242,36 +712,36 @@ index 284c20cd18bd9d9df1b8726cde4abfbd2849d173..b2b9c1ccac8a63d71fb5ed7aa21ea11e
              let (msg, y) = sumcheck.introduce_ood_point(&z);
              challenger.observe_f128(y);
              ood_values.push(y);
-@@ -2987,8 +3002,10 @@ where
+@@ -2987,8 +3020,10 @@ where
          return false;
      };
      challenger.observe_bytes(cap_1.as_flattened());
 -    for _ in 0..ood_count(1) {
 -        let point = challenger.sample_f128_vec(current_split_dim);
-+    // BINARY-JOLT FORK (out-of-domain draws): the prover's order, every OOD point of the level before any answer.
++    // NULLSTAR FORK (out-of-domain draws): the prover's order, every OOD point of the level before any answer.
 +    let points: Vec<Vec<F128>> =
 +        (0..ood_count(1)).map(|_| challenger.sample_f128_vec(current_split_dim)).collect();
 +    for point in points {
          let Some(&y) = proof.ood_values.get(ood_index) else {
              return false;
          };
-@@ -3243,7 +3260,8 @@ where
+@@ -3243,7 +3278,8 @@ where
                  }
              }
  
 -            let final_basis = split_basis(&residual);
-+            // BINARY-JOLT FORK (verifier without uninitialized memory): the initialized split.
++            // NULLSTAR FORK (verifier without uninitialized memory): the initialized split.
 +            let final_basis = split_basis_initialized(&residual);
              let residual_claim = split_inner_product(&proof.final_proof.yr, &final_basis);
              return residual_claim == claim
                  && ood_index == proof.ood_values.len()
-@@ -3260,8 +3278,11 @@ where
+@@ -3260,8 +3296,11 @@ where
          };
          cap_index += 1;
          challenger.observe_bytes(cap.as_flattened());
 -        for _ in 0..ood_count(level + 1) {
 -            let point = challenger.sample_f128_vec(current_split_dim);
-+        // BINARY-JOLT FORK (out-of-domain draws): every OOD point of the level before any answer.
++        // NULLSTAR FORK (out-of-domain draws): every OOD point of the level before any answer.
 +        let points: Vec<Vec<F128>> = (0..ood_count(level + 1))
 +            .map(|_| challenger.sample_f128_vec(current_split_dim))
 +            .collect();
@@ -279,12 +749,12 @@ index 284c20cd18bd9d9df1b8726cde4abfbd2849d173..b2b9c1ccac8a63d71fb5ed7aa21ea11e
              let Some(&y) = proof.ood_values.get(ood_index) else {
                  return false;
              };
-@@ -3626,3 +3647,25 @@ mod tests {
+@@ -3626,3 +3665,25 @@ mod tests {
          assert_eq!(induce_enforced_sum(&rows, &lane_point, &alpha), expected);
      }
  }
 +
-+// BINARY-JOLT FORK (verifier without uninitialized memory): the verifier's initialized split equals `split_basis`.
++// NULLSTAR FORK (verifier without uninitialized memory): the verifier's initialized split equals `split_basis`.
 +#[cfg(test)]
 +mod magnetar_fork_tests {
 +    use super::{split_basis, split_basis_initialized, F128, F256};
@@ -305,3 +775,285 @@ index 284c20cd18bd9d9df1b8726cde4abfbd2849d173..b2b9c1ccac8a63d71fb5ed7aa21ea11e
 +        }
 +    }
 +}
+diff --git a/crates/flock-core/src/zerocheck/univariate_skip_optimized.rs b/crates/flock-core/src/zerocheck/univariate_skip_optimized.rs
+index 8eee84206f5f77246745087265467887c9ec105a..71e60c1f4664beb5bd520d3718815b63a6916265 100644
+--- a/crates/flock-core/src/zerocheck/univariate_skip_optimized.rs
++++ b/crates/flock-core/src/zerocheck/univariate_skip_optimized.rs
+@@ -1,3 +1,4 @@
++// Modified by LayerZero Labs in 2026 (from Flock); see third-party/flock-d5050a6b/MODIFICATIONS.md.
+ //! Round-1 prover message — fully optimized (shift_reduce + extract_c, scalar).
+ //!
+ //! Scalar Rust implementation (no NEON). Three layered optimizations on top of
+@@ -338,6 +339,188 @@ impl WorkerState {
+     }
+ }
+ 
++#[inline]
++#[allow(clippy::too_many_arguments)]
++fn accumulate_window(
++    a_packed: &[u8],
++    b_packed: &[u8],
++    c_packed: &[u8],
++    inv_table: &InvNttTableByteSingleGf8,
++    chunk_byte_base: usize,
++    n_b_med: usize,
++    convert: &[F128],
++    eq_lo_val: F128,
++    state: &mut WorkerState,
++) {
++    // Two paths: when n_b_med == 16 (the full case — true for every
++    // x_outer_lo on the dense path, and for most of them on the padded
++    // path too), use compile-time loop bounds so the SIMD XOR chain
++    // unrolls. The slow path handles the rare boundary window where
++    // n_b_med < 16.
++    if n_b_med == (1 << N_MEDIUM) {
++        for b_med in 0..(1 << N_MEDIUM) {
++            shift_reduce_inner_ab(
++                a_packed,
++                b_packed,
++                inv_table,
++                chunk_byte_base,
++                b_med,
++                &mut state.chunk_ab_bytes[b_med],
++                &mut state.a_col,
++                &mut state.b_col,
++            );
++            let byte_base_b = chunk_byte_base + b_med * N_CHUNKS * 8;
++            let c_in: &[u8; 64] = (&c_packed[byte_base_b..byte_base_b + 64])
++                .try_into()
++                .expect("64 c-bytes per medium position");
++            bit_transpose_64bytes(c_in, &mut state.chunk_c_bytes[b_med]);
++        }
++
++        accumulate_convert(
++            &state.chunk_ab_bytes,
++            &state.chunk_c_bytes,
++            1 << N_MEDIUM,
++            convert,
++            eq_lo_val,
++            &mut state.partial_ab,
++            &mut state.partial_c,
++        );
++    } else {
++        // Partial path: n_b_med ∈ (0, 1 << N_MEDIUM). At most one
++        // within_hash_outer value per [`PaddingSpec`] lands here (the
++        // window straddling the useful/padding boundary), so the tighter
++        // loop wins despite losing the SIMD chain unroll.
++        for b_med in 0..n_b_med {
++            shift_reduce_inner_ab(
++                a_packed,
++                b_packed,
++                inv_table,
++                chunk_byte_base,
++                b_med,
++                &mut state.chunk_ab_bytes[b_med],
++                &mut state.a_col,
++                &mut state.b_col,
++            );
++            let byte_base_b = chunk_byte_base + b_med * N_CHUNKS * 8;
++            let c_in: &[u8; 64] = (&c_packed[byte_base_b..byte_base_b + 64])
++                .try_into()
++                .expect("64 c-bytes per medium position");
++            bit_transpose_64bytes(c_in, &mut state.chunk_c_bytes[b_med]);
++        }
++
++        accumulate_convert(
++            &state.chunk_ab_bytes,
++            &state.chunk_c_bytes,
++            n_b_med,
++            convert,
++            eq_lo_val,
++            &mut state.partial_ab,
++            &mut state.partial_c,
++        );
++    }
++}
++
++/// Six-bit univariate skip for a rectangular batch of packed Boolean products.
++/// Each row supplies two 64-bit operands; its third plane is their bitwise AND.
++/// The caller supplies equality weights for the blocks and for the 128-row
++/// windows within each block. The seven coordinates inside a window use
++/// the fixed small and medium challenges of the shift/reduce kernel.
++pub fn round1_packed_lane_products(
++    rows: &[[u64; 2]],
++    stride: usize,
++    block_weights: &[F128],
++    window_weights: &[F128],
++    table: &InvNttTableByteSingleGf8,
++) -> [F128; ELL] {
++    use rayon::prelude::*;
++    const ROWS: usize = 1 << N_INNER;
++    assert_eq!(table.k, K_SKIP);
++    assert!(stride > 0);
++    assert_eq!(rows.len(), stride * block_weights.len());
++    assert!(window_weights.len() >= stride.div_ceil(ROWS));
++    let inverse_scale = d_inv();
++    let scaled: Vec<_> = window_weights.iter().map(|&w| w * inverse_scale).collect();
++    let convert = convert_table();
++    let partial = rows.par_chunks_exact(stride).zip(block_weights)
++        .fold(WorkerState::new, |mut state, (block, &weight)| {
++            accumulate_lane_block(block, weight, &scaled, convert, table, &mut state);
++            state
++        })
++        .map(|s| (s.partial_ab, s.partial_c))
++        .reduce(
++            || ([F128::ZERO; ELL], [F128::ZERO; ELL]),
++            |(mut a, mut c), (x, y)| {
++                for i in 0..ELL {
++                    a[i] += x[i];
++                    c[i] += y[i];
++                }
++                (a, c)
++            },
++        );
++    finish_lane_products(partial, table)
++}
++
++// NULLSTAR FORK: stream Keccak blocks through the skip round.
++/// Generate each block in worker-local scratch. All workers share the same
++/// window weights, and only the final reduced C polynomial needs extending.
++pub fn try_round1_lane_products<E: Send>(
++    stride: usize, block_weights: &[F128], window_weights: &[F128],
++    table: &InvNttTableByteSingleGf8,
++    fill: impl Fn(usize, &mut [[u64; 2]]) -> Result<(), E> + Sync,
++) -> Result<[F128; ELL], E> {
++    use rayon::prelude::*;
++    assert_eq!(table.k, K_SKIP);
++    assert!(stride > 0 && window_weights.len() >= stride.div_ceil(1 << N_INNER));
++    let scale = d_inv();
++    let scaled: Vec<_> = window_weights.iter().map(|&w| w * scale).collect();
++    let convert = convert_table();
++    let partial = block_weights.par_iter().enumerate().with_min_len(32)
++        .try_fold(|| (WorkerState::new(), vec![[0; 2]; stride]), |(mut state, mut block), (i, &weight)| {
++            fill(i, &mut block)?;
++            accumulate_lane_block(&block, weight, &scaled, convert, table, &mut state);
++            Ok((state, block))
++        })
++        .map(|res| res.map(|(s, _)| (s.partial_ab, s.partial_c)))
++        .try_reduce(|| ([F128::ZERO; ELL], [F128::ZERO; ELL]), |(mut a, mut c), (x, y)| {
++            for i in 0..ELL { a[i] += x[i]; c[i] += y[i]; }
++            Ok((a, c))
++        })?;
++    Ok(finish_lane_products(partial, table))
++}
++
++fn accumulate_lane_block(block: &[[u64; 2]], weight: F128, scaled: &[F128], convert: &[F128],
++    table: &InvNttTableByteSingleGf8, state: &mut WorkerState) {
++    const ROWS: usize = 1 << N_INNER;
++            let mut a = [0; ROWS * 8];
++            let mut b = a;
++            let mut c = a;
++            for (window, &w) in block.chunks(ROWS).zip(scaled) {
++                for (((ax, bx), cx), &[x, y]) in a
++                    .chunks_exact_mut(8)
++                    .zip(b.chunks_exact_mut(8))
++                    .zip(c.chunks_exact_mut(8))
++                    .zip(window)
++                {
++                    ax.copy_from_slice(&x.to_le_bytes());
++                    bx.copy_from_slice(&y.to_le_bytes());
++                    cx.copy_from_slice(&(x & y).to_le_bytes());
++                }
++                let end = window.len() * 8;
++                let media = window.len().div_ceil(8);
++                // The SIMD kernel reads complete groups of eight lanes.
++                a[end..media * 64].fill(0);
++                b[end..media * 64].fill(0);
++                c[end..media * 64].fill(0);
++                accumulate_window(&a, &b, &c, table, 0, media, convert, w * weight, state);
++            }
++}
++
++fn finish_lane_products((ab,c): ([F128; ELL],[F128; ELL]), table: &InvNttTableByteSingleGf8) -> [F128; ELL] {
++    let c = ntt_extend_f128_vec_ghash(&c, table);
++    let scale = c_s_f128();
++    std::array::from_fn(|i| scale * (ab[i] + c[i]))
++}
++
+ /// Process one outer x_hi value: middle-loop over x_outer_lo (reset `partial_ab/c`,
+ /// run shift_reduce_inner + bit_transpose + convert+apply), then outer fold by
+ /// `eq_hi_val` into `state.local_res_ab/c_s`.
+@@ -385,72 +568,17 @@ fn process_one_x_hi(
+ 
+         let eq_lo_val = eq_lo_scaled[x_outer_lo];
+ 
+-        // Two paths: when n_b_med == 16 (the full case — true for every
+-        // x_outer_lo on the dense path, and for most of them on the padded
+-        // path too), use compile-time loop bounds so the SIMD XOR chain
+-        // unrolls. The slow path handles the rare boundary window where
+-        // n_b_med < 16.
+-        if n_b_med == (1 << N_MEDIUM) {
+-            for b_med in 0..(1 << N_MEDIUM) {
+-                shift_reduce_inner_ab(
+-                    a_packed,
+-                    b_packed,
+-                    inv_table,
+-                    chunk_byte_base,
+-                    b_med,
+-                    &mut state.chunk_ab_bytes[b_med],
+-                    &mut state.a_col,
+-                    &mut state.b_col,
+-                );
+-                let byte_base_b = chunk_byte_base + b_med * N_CHUNKS * 8;
+-                let c_in: &[u8; 64] = (&c_packed[byte_base_b..byte_base_b + 64])
+-                    .try_into()
+-                    .expect("64 c-bytes per medium position");
+-                bit_transpose_64bytes(c_in, &mut state.chunk_c_bytes[b_med]);
+-            }
+-
+-            accumulate_convert(
+-                &state.chunk_ab_bytes,
+-                &state.chunk_c_bytes,
+-                1 << N_MEDIUM,
+-                convert,
+-                eq_lo_val,
+-                &mut state.partial_ab,
+-                &mut state.partial_c,
+-            );
+-        } else {
+-            // Partial path: n_b_med ∈ (0, 1 << N_MEDIUM). At most one
+-            // within_hash_outer value per [`PaddingSpec`] lands here (the
+-            // window straddling the useful/padding boundary), so the tighter
+-            // loop wins despite losing the SIMD chain unroll.
+-            for b_med in 0..n_b_med {
+-                shift_reduce_inner_ab(
+-                    a_packed,
+-                    b_packed,
+-                    inv_table,
+-                    chunk_byte_base,
+-                    b_med,
+-                    &mut state.chunk_ab_bytes[b_med],
+-                    &mut state.a_col,
+-                    &mut state.b_col,
+-                );
+-                let byte_base_b = chunk_byte_base + b_med * N_CHUNKS * 8;
+-                let c_in: &[u8; 64] = (&c_packed[byte_base_b..byte_base_b + 64])
+-                    .try_into()
+-                    .expect("64 c-bytes per medium position");
+-                bit_transpose_64bytes(c_in, &mut state.chunk_c_bytes[b_med]);
+-            }
+-
+-            accumulate_convert(
+-                &state.chunk_ab_bytes,
+-                &state.chunk_c_bytes,
+-                n_b_med,
+-                convert,
+-                eq_lo_val,
+-                &mut state.partial_ab,
+-                &mut state.partial_c,
+-            );
+-        }
++        accumulate_window(
++            a_packed,
++            b_packed,
++            c_packed,
++            inv_table,
++            chunk_byte_base,
++            n_b_med,
++            convert,
++            eq_lo_val,
++            state,
++        );
+     }
+ 
+     // Outer fold by eq_hi.

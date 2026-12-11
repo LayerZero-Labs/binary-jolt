@@ -7,7 +7,7 @@ programs, unsatisfiable programs and seeded random programs, and dumps every per
 Rust executor produces, the instance input segment values (datapath_rv64imac.instance_inputs) and the
 solved z vector in layout (z) order. It also dumps compiled ROM rows for a corpus of raw words.
 
-RV64IMAC (IALIGN = 16, specs/binary-jolt/rv64imac.md): the reference covers RV64I rows (Q4). A
+RV64IMAC (IALIGN = 16, specs/nullstar/rv64imac.md): the reference covers RV64I rows (Q4). A
 program that transfers to a parcel the Python reference does not compile (a compressed parcel or a
 32-bit parcel at pc = 2 mod 4) stops there with `outside` = {cycle, reason}: the records before it
 are reference records, the Rust executor continues (no `final`). The ROM corpus holds the RV64IMAC rows

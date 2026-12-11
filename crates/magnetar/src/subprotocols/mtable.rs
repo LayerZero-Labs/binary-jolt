@@ -1,4 +1,4 @@
-//! The M-extension M table (specs/binary-jolt/rv64m.md M4-M6): honest rows, the row-to-cycle map τ,
+//! The M-extension M table (specs/nullstar/rv64m.md M4-M6): honest rows, the row-to-cycle map τ,
 //! the coverage column mcov and the z_M witness planes.
 //!
 //! Rows: one per cycle with g_m = 1 (a normal cycle of an M row with rd != x0), in cycle order,
@@ -7,7 +7,7 @@
 //! chains C1..C4 (with z_R in C1[63] and ov in C2[63]) and the 32 bits of τ. The Router blocks x,
 //! y, w, cc, k are the CPU values at τ(j); the DL blocks are evaluated from the definitions.
 //!
-//! The Jolt frontend (specs/binary-jolt/jolt/) commits R and C1..C4 only on a prefix of 2^ℓ_g rows and orders the
+//! The Jolt frontend (specs/nullstar/jolt/) commits R and C1..C4 only on a prefix of 2^ℓ_g rows and orders the
 //! rows [general | simple | padding] ([`prefix`]).
 
 pub mod pairs;

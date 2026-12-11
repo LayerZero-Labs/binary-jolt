@@ -1,4 +1,4 @@
-//! Jolt (Jolt EEI) CPU circuits, instantiated from the parametric description (specs/binary-jolt/jolt.md J4.1
+//! Jolt (Jolt EEI) CPU circuits, instantiated from the parametric description (specs/nullstar/jolt.md J4.1
 //! item 6 and J4.4; J9.1).
 //!
 //! The parametric description is the Jolt generator `tools/protocol/cpu/{datapath_jolt, layout_jolt, emit_jolt}.py`

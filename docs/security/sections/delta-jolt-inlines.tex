@@ -1,13 +1,13 @@
 \section{Jolt: inlines and virtual rows}\label{sec:kind1-inlines}
 
-\paragraph{Scope.} This section analyses J11 (inlines) and J12 (virtual rows) of \path{specs/binary-jolt/jolt.md}.
+\paragraph{Scope.} This section analyses J11 (inlines) and J12 (virtual rows) of \path{specs/nullstar/jolt.md}.
 The statements below are the spec's; their case analyses and evidence (Jolt's 27 templates regenerated from the pin,
 13{,}824 operand triples, 8{,}100 calls in lockstep with the tracer, 1{,}380 relational attacks) are in J11 and J12.
 The inlines and virtual rows add no committed bit, no stage and no Fiat--Shamir site (J13).
 
 \paragraph{Route.} Every inline site of kind $k$ in the supported set (J11.1) is instantiated per site: Jolt's own
 template $J_k$ at the pin (the rows Jolt's expander produces with operands $x_{10},x_{11},x_{12}$) is translated row by
-row into binary-jolt rows $M_k=R(J_k)$ (rules R1--R5 in that order, then table T1 of J11.3), its operands renamed to the site's. The
+row into nullstar rows $M_k=R(J_k)$ (rules R1--R5 in that order, then table T1 of J11.3), its operands renamed to the site's. The
 helper modes are ANDN, ADVICE, the shift-Router kinds ROTR and ROTRW/REV8W and the W bit \texttt{xr} (J11.4).
 Assertions are branch rows to the unsatisfiable target SINK (J12.2).
 
@@ -86,3 +86,38 @@ accepts only the dividend $0$). Theorem~\ref{thm:k1a} holds for the run so modif
 \paragraph{Theorem audit.} The shift Router's lemma: amended (two tensor kinds). DL-B: amended (\texttt{xr} in
 the select). Theorem~\ref{thm:k1a} uses Lemmas~\ref{lem:k1c-assert}, \ref{lem:k1c-seq} and
 \ref{lem:k1c-strict} as the inline template lemmas.
+
+\subsection{Experimental compact Keccak permutation table}\label{sec:keccak-profile}
+
+The full-program profile in \href{https://github.com/LayerZero-Labs/nullstar/commit/7ac658ea10f936c0066bbc285d6528f74423916a}{\texttt{7ac658ea10f9}}
+adds a statement about a read-only table and the guest calls that select its entries. The numerical
+rates and extraction claims in this report apply to the configurations enumerated in their respective
+ledgers. The compact Keccak profile is outside that enumeration.
+
+\paragraph{Statement and memory binding.}
+The program table binds the choice of input Shout or checked stores. The module descriptor binds that
+choice, the advice offset and the logarithm of the table capacity to the program and proof instance.
+For a selected entry \(j\), the CPU checks its bound and uses the same index to derive both input and
+output addresses. Each of 25 ordinary loads authenticates a 64-bit input word at the time of the call.
+A value-preserving store under the RAM protection mask, or the input Shout and its register-claim
+merge, establishes equality with the committed input word. The instruction returns the output-bank
+pointer. Duplicate inputs and duplicate entries satisfy this relation. Native discovery constructs
+the witness; the verifier relies on the program, memory and table checks.
+
+\paragraph{Permutation and composition.}
+The module checks all 24 Keccak-f[1600] rounds on each committed input/output pair, including padded
+entries. It forks from the main transcript after the trace commitment, under a distinct session tag.
+The verifier replays that lane, requires exact consumption of its proof section, and checks the joined
+digest before Mosaic. The two intermediate-witness evaluations and the table-I/O evaluation then
+enter the ordinary trace-slot opening. Programs without Keccak call rows use the existing transcript
+and opening schedule.
+
+\paragraph{Security accounting.}
+A rate for the extended profile requires the physical squeeze runs and degree losses of its packed
+zerocheck, outer and inner sumchecks, terminal claims, and the input lookup when selected. Composition
+also requires a fork/join argument covering this lane together with any M lanes, the extra claims in
+Mosaic, and the PCS geometry of the enlarged trace slot. The existing M-lane argument and the measured
+acceptance of a Flock Fast guest proof supply no numerical bound for these additional sites.
+The profile remains experimental and uses the unadmitted full-program verifier.
+\href{https://github.com/LayerZero-Labs/nullstar/blob/7ac658ea10f936c0066bbc285d6528f74423916a/crates/magnetar/src/zkvm/prover/keccak_shout.rs}{Guest checks and proof tests};
+\href{https://github.com/LayerZero-Labs/nullstar/blob/7ac658ea10f936c0066bbc285d6528f74423916a/crates/magnetar/src/zkvm/prover/keccak_shout/lane.rs}{transcript implementation}.

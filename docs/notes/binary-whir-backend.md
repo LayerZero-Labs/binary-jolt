@@ -6,7 +6,7 @@ library `third-party/plonky3-0d803737/`. Soundness: [the binary-WHIR soundness a
 of the protocol as implemented checked; the review itself is not part of this repository. Its findings (W-*) are built
 in, each with its test (§6). This note fixes the formats a GPU prover must reproduce bit for bit and maps every
 protocol step to its code.
-Security claim (the spec's README §1, `specs/binary-jolt/README.md`, as the analysis states it): every Fiat–Shamir
+Security claim (the spec's README §1, `specs/nullstar/README.md`, as the analysis states it): every Fiat–Shamir
 squeeze run is at most 2^-128 per random-oracle query in the classical ROM, grinding counted (runs that hold two sites,
 r″ with λ and a round's indices with γ, are summed by the security ledger's run check; the analysis's §7), so (Q_A + R)·2^-128 for Q_A prover queries and R
 verifier queries; the Merkle trees are compiled as in BCS16 with Keccak-256 modeled as a random oracle (a root fixes
@@ -32,7 +32,7 @@ Certified rows: 2^15 ..= 2^32 carriers: both sizes `admits_n` asks for (N = 2^(n
 | opt-in per-role (`pcs::hash::PerRoleHash`) | `BinaryWhir<PerRole>` | per role: 1/16 for Program and TrustedAdvice, 1/4 for per-proof slots | each slot the phases of its rate, above |
 
 The per-role set sets each slot's profile from its role, after `params::validate_slots` checks the layout against J10.1
-(specs/binary-jolt/jolt/J10-slots.md, J10.3). The precommitted slots are committed once and opened in every proof, so
+(specs/nullstar/jolt/J10-slots.md, J10.3). The precommitted slots are committed once and opened in every proof, so
 rate 1/16 makes their openings smaller, while the trace, committed in every proof, keeps rate 1/4's cheaper
 commitment. Each slot is opened alone on its own row, as under a uniform set. A layout with a precommitted slot binds
 `params::protocol_r()`; a layout without one (the trace alone) binds `protocol_identity()`, so its proofs are the

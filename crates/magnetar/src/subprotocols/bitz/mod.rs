@@ -3,7 +3,7 @@
 // Construction 4.4, Theorem 4.7, §6 and Remark A.1; the prover is adapted from albert-garreta/BitZ-pcs @ 318ea393
 // (MIT, "Copyright (c) 2026 The BitZ authors"; per-file notices in `prime.rs`, `fold.rs` and `forest.rs`).
 
-//! BitZ's commitment-side core for bit-committed data in K = GF(2^128) (specs/binary-jolt/bitz.md;
+//! BitZ's commitment-side core for bit-committed data in K = GF(2^128) (specs/nullstar/bitz.md;
 //! "the study" below is the BitZ decision study that preceded it).
 //!
 //! **Statement.** A bit matrix of ℓ₁ = 2^t rows and ℓ₂ = 2^s columns (fixed before the claim, e.g. committed

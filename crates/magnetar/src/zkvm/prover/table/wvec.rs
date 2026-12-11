@@ -1,5 +1,5 @@
 //! One row of the Jolt code table: the values of its W fields and Router selectors
-//! (specs/binary-jolt/jolt/J9-program.md J9.1). [`W_FIELDS_J`] is the one list of the W fields' order and widths:
+//! (specs/nullstar/jolt/J9-program.md J9.1). [`W_FIELDS_J`] is the one list of the W fields' order and widths:
 //! the CPU circuit generator (`crate::zkvm::circuit::jolt`) emits its `rom-schema` from it, and that artifact is pinned
 //! by the generator's grid.
 

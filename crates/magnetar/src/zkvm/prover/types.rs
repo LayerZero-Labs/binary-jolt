@@ -244,6 +244,8 @@ impl Pool {
 /// Public inputs of the Jolt frontend verifier, one part per owner. Every field is computed by the verifier from its
 /// program key, its parameter set and the statement, never from the proof (J4).
 pub struct PublicJ<'a> {
+    /// Verifier-selected read-only module tables, placed inside G.U.
+    pub modules: &'a [super::modules::Table],
     /// The Jolt CPU circuit for (L, w_pc), the M circuit for P, their maps and manifests.
     pub circuits: &'a CircuitsJ,
     /// The program key, the parameter set and the statement.

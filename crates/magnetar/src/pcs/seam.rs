@@ -10,6 +10,8 @@ use std::time::Instant;
 pub struct Sizes {
     pub m_lane: usize,
     pub trees_m_lane: usize,
+    /// Length of the compact Keccak transcript section, including its header.
+    pub keccak_lane: usize,
     pub commitment: usize,
     pub frontend: usize,
     pub opening: usize,
@@ -18,7 +20,7 @@ pub struct Sizes {
 impl Sizes {
     /// Both lane sections: where the main NARG string starts in the proof.
     pub fn lanes(&self) -> usize {
-        self.m_lane + self.trees_m_lane
+        self.m_lane + self.trees_m_lane + self.keccak_lane
     }
 }
 
@@ -254,7 +256,7 @@ pub fn prove_slots<'a, B: Pcs>(
     drop(span);
     let t_open = t.elapsed().as_secs_f64();
     let narg = ch.narg().to_vec();
-    let sizes = Sizes { m_lane: 0, trees_m_lane: 0, commitment: after_commitment, frontend: after_frontend - after_commitment, opening: narg.len() - after_frontend };
+    let sizes = Sizes { m_lane: 0, trees_m_lane: 0, keccak_lane: 0, commitment: after_commitment, frontend: after_frontend - after_commitment, opening: narg.len() - after_frontend };
     Ok((narg, sizes, ProveTimings { commit: t_commit, frontend: t_frontend, opening: t_open }))
 }
 

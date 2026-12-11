@@ -1,5 +1,5 @@
 {
-  "about": "The first site of a binary-WHIR row, as crates/binary-jolt/src/pcs/hash/whir/sites.rs gives it: for a precommitted slot (its OOD point from the root, W-C1) and for a per-proof slot (the site exports' rows). The per-role ledger entry (ledger_jolt.py) and the Rust test per_role_sites_match_the_imported_exports_field_by_field both read it.",
+  "about": "The first site of a binary-WHIR row, as crates/magnetar/src/pcs/hash/whir/sites.rs gives it: for a precommitted slot (its OOD point from the root, W-C1) and for a per-proof slot (the site exports' rows). The per-role ledger entry (ledger_jolt.py) and the Rust test per_role_sites_match_the_imported_exports_field_by_field both read it.",
   "precommitted": {
     "role": "precommitment OOD, point from the root (random oracle), uniform in EF^mu0",
     "reference": "binary-whir-adaptation §10.5: z from a random oracle on (backend id, profile, rows, carrier count, role, root), fixed at commit time; per query"

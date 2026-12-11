@@ -1,4 +1,4 @@
-//! J4l: the Fiat–Shamir census of Jolt (specs/binary-jolt/jolt/J13-fs.md J13.3, J13.4) against the
+//! J4l: the Fiat–Shamir census of Jolt (specs/nullstar/jolt/J13-fs.md J13.3, J13.4) against the
 //! ledger's generated data: `ledger-jolt.json` and `ledger-jolt-census.json`, both written by
 //! `docs/security/artifacts/ledger_jolt.py`. Until the spec's artifacts are on this branch they are pinned in
 //! `tests/fixtures/ledger-pin/` (`PIN`: the spec commit and both sha256s; `refresh-ledger.sh` re-pins); once

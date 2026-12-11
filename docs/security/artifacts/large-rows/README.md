@@ -1,13 +1,13 @@
-<!-- Copied from the Akita tree magnetar builds against, specs/evidence/binary-source-wide-columns/: this README, probe-26-28.tsv, probe-26-28-exact.tsv and catalogs/. The probe/ crate is not copied; relative links resolve in that tree. pcs_sites_large.py (binary-jolt) reads these files. -->
+<!-- Copied from the Akita tree magnetar builds against, specs/evidence/binary-source-wide-columns/: this README, probe-26-28.tsv, probe-26-28-exact.tsv and catalogs/. The probe/ crate is not copied; relative links resolve in that tree. The copy names this project nullstar where the original names it by its former name. pcs_sites_large.py (nullstar) reads these files. -->
 # Evidence: single-block `wide-c-v1` rows up to 2^28 carriers (`binary-source-wide-columns.md`)
 
-Scope: the identity admitted above `2^26` carriers, binary-jolt's `binary-claim` on `wide-c-v1` (one
+Scope: the identity admitted above `2^26` carriers, nullstar's `binary-claim` on `wide-c-v1` (one
 P128 polynomial, word claim, padded-stride lanes); every other identity fails closed at
 `2^27`/`2^28` ([spec, "Admitted identities"](../../binary-source-wide-columns.md#admitted-identities)).
 
 - `catalogs/`: the planned native catalogs (`binary_source_full_size --phase catalog`,
   `binary-claim`, `wide-c-v1`) for `2^26..2^28` carriers. The `2^26` file is byte-identical to the
-  row binary-jolt caches (`catalog-cache-wide-26`).
+  row nullstar caches (`catalog-cache-wide-26`).
 - `probe/`: standalone crate (not a workspace member) reading this tree by relative path; its
   `Cargo.lock` pins the resolution of this tree's lock. Run from `probe/`:
   - `cargo run --release --offline -- ../catalogs/*.json > ../probe-26-28.tsv` reproduces
