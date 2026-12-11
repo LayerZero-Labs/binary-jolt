@@ -1,4 +1,4 @@
-# Maintaining the companion report
+# Maintaining the technical and security reports
 
 Revise the report when a protocol step, transcript, identity, execution contract, optimization, PCS backend, certified parameter row, security ledger or public claim changes. A prover-only change warrants a revision when it changes the account of how an existing proof is computed. Use the specification and implementation map in the PDF to locate affected sections.
 
@@ -6,7 +6,7 @@ Revise the report when a protocol step, transcript, identity, execution contract
 2. Regenerate the public evidence in a clean checkout on a compute host, with Python 3.10 or newer and assertions enabled. From `docs/security/artifacts` run the commands below. Check the exit status and compare the generated JSON and TeX with the pinned evidence. If backend parameters changed, first refresh the backend exports using the commands in `backends/README.md` and the row inventories in `large-rows/` and `block-rows/`.
 3. Rebuild the parameter tables from the regenerated evidence. `ledger-jolt.json` gives the squeeze-run margins for the hash backends and the frontend configuration grid (`grid`). For Akita, evaluate `min(r["min_margin_bits"] for r in ledger_jolt.pcs_rows().values())`. This Akita inventory prices the squeeze runs of the row’s grinding plan and three further root site types: the field-switch challenge, its sumcheck rounds, recorded as one entry with their multiplicity, and the projection J. The two large-row JSON files give the completed SIS minima. Distinguish site rates, squeeze-run rates, single-proof interactive error, estimator results and extraction hypotheses. Keep evidence for each sentence and table outside the repository.
 4. Check the literature against its primary sources and update the section map. Increment the document version and add an entry to the revisions appendix with literal values for the version, implementation commit, date and changes. Each history row permanently identifies its own revision.
-5. Build the PDF, check references, links, table widths and the printed revision, and repeat independent technical review and correction on the same sources and PDF until the final revision is confirmed. Commit the PDF alongside the sources. Link the same PDF from the project README.
+5. Build the PDF, check references, links, table widths and the printed revision, and repeat independent technical review and correction on the same sources and PDF until the final revision is confirmed. Commit the PDF alongside the sources. Apply the same implementation pin to the security report's current scope statement. Preserve earlier pins that identify historical results. Check the affected security sections against the verifier and the ledger. Rebuild both PDFs and check their existing links in the project README.
 
 ```sh
 set -e
@@ -57,4 +57,10 @@ Version 0.1 used pdfTeX 1.40.29 from TeX Live 2026, supplied by [TinyTeX-1-darwi
 
 ```sh
 latexmk -pdf -interaction=nonstopmode -halt-on-error nullstar.tex
+```
+
+From `docs/security`, rebuild the security report after regenerating the evidence.
+
+```sh
+latexmk -pdf -interaction=nonstopmode -halt-on-error nullstar-security.tex
 ```
