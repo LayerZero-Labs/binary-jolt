@@ -1,7 +1,7 @@
 //! BitZ core microbenchmark: prove and verify a random fp128 linear claim on 2^log_bits random bits
 //! (2^t rows × 2^(log_bits − t) columns) on the jolt-transcript Keccak transcript.
 //!
-//! Usage: bitz_bench <log_bits> <t> [r1] [reps] [mat_log]   (threads: RAYON_NUM_THREADS)
+//! Usage: bitz_bench <log_bits> <t> [r1|m2] [reps] [mat_log]   (threads: RAYON_NUM_THREADS)
 //! Prints one `bitz_bench ...` line per timed rep (after one untimed warm-up) with the phase split:
 //! fold (integer folds), grind (Round 1's proof of work), images (fixed-base exponentiations), gkr (all
 //! layers; parts: tables, forward levels, stored layers, layers 5–4, layers 3..0), reduce (post-GKR sumcheck),
@@ -10,6 +10,8 @@
 //! `bitz_bench keccak <millions>` times Keccak-f[1600] (scalar and AVX-512 eight-way), for the multi-way PoW request.
 //! `bitz_bench grind <bits> <samples>` times the parallel proof-of-work search on distinct transcripts and prints
 //! the per-hash cost and the expected time at that difficulty (one proof's search time is a single geometric draw).
+//! BITZ_SEED appends a seed to the transcript's statement: Round 1's nonce search, a geometric draw per transcript,
+//! then differs (average the grind over seeds).
 //! BITZ_VERIFY_THREADS (a comma list, e.g. `1,16`) verifies each proof once more per listed thread count, in a pool
 //! of its own (`verify_ms_<n>`).
 use magnetar::subprotocols::bitz::{self, arith::Mont, fold, BitMatrix, LinearClaim, Params, Q};
@@ -125,10 +127,15 @@ fn main() {
     }
     let log_bits: usize = arg(1).map(|s| s.parse().unwrap()).unwrap_or(24);
     let t: usize = arg(2).map(|s| s.parse().unwrap()).unwrap_or(14);
-    assert!(arg(3).is_none_or(|m| m == "r1"), "only Round 1 (r1) is implemented");
+    let mname = arg(3).unwrap_or_else(|| "r1".into());
+    let method = match mname.as_str() {
+        "r1" => bitz::Method::Round1,
+        "m2" => bitz::Method::Method2,
+        m => panic!("method {m}: r1 (Round 1) or m2 (Method 2)"),
+    };
     let reps: usize = arg(4).map(|s| s.parse().unwrap()).unwrap_or(3);
     let s = log_bits - t;
-    let mut p = Params::new(t, s);
+    let mut p = Params { method, ..Params::new(t, s) };
     if let Some(m) = arg(5) {
         p.mat_log = m.parse().unwrap();
     }
@@ -147,9 +154,16 @@ fn main() {
     let cols: Vec<u128> = (0..1usize << s).map(|_| wide()).collect();
     let target = fold::mu_prime(&cols, &fold::exact_folds(&bits, &rows)).rem(&Mont::new(Q));
     let claim = LinearClaim { rows, cols, target };
-    let statement = format!("bitz-bench {log_bits} {t} Round1 {}", p.mat_log);
+    // Round 1's statement is the one before Method 2 existed (its proofs, and so its nonces, are unchanged).
+    let mut statement = match method {
+        bitz::Method::Round1 => format!("bitz-bench {log_bits} {t} Round1 {}", p.mat_log),
+        bitz::Method::Method2 => format!("bitz-bench {log_bits} {t} Method2 {}", p.mat_log),
+    };
+    // BITZ_SEED: another transcript (so another Round 1 nonce search) for the same claim.
+    if let Ok(seed) = std::env::var("BITZ_SEED") {
+        statement.push_str(&format!(" seed {seed}"));
+    }
     let threads = rayon::current_num_threads();
-    let mname = "r1";
     let (mut gate, mut totals, mut grinds, mut verifies) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for rep in 0..=reps {
         let mut tr = jt::prover(statement.as_bytes());
@@ -202,7 +216,7 @@ fn main() {
             extra.concat(),
             narg.len(),
             sha256_hex(&narg),
-            p.round1().grind_bits,
+            if method == bitz::Method::Round1 { p.round1().grind_bits } else { 0 },
             peak_rss_bytes() as f64 / 1e9
         );
         gate.push(ms(tm.fold + tm.images + tm.gkr));

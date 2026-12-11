@@ -18,7 +18,7 @@ use rayon::prelude::*;
 pub fn bitz_params(profile: &bitz::Profile, l: usize) -> Result<bitz::Params> {
     profile.check()?;
     let t = profile.t_for(l + 8);
-    Ok(bitz::Params::new(t, l + 8 - t))
+    Ok(profile.params(t, l + 8 - t))
 }
 
 /// The single table's BitZ shape: [`bitz_params`], except with a pair table (design C, bitz.md M16.2), where
@@ -31,15 +31,15 @@ pub fn table_bitz_params(profile: &bitz::Profile, l: usize, pairs: bool) -> Resu
         return Ok(p);
     }
     let t = p.t.min(8.max(l));
-    Ok(bitz::Params::new(t, l + 8 - t))
+    Ok(profile.params(t, l + 8 - t))
 }
 
-/// The stage's domain separator: label ‖ t (u64 LE) ‖ s (u64 LE) ‖ method (Round 1 = 1, the only one).
+/// The stage's domain separator: label ‖ t (u64 LE) ‖ s (u64 LE) ‖ method (Round 1 = 1, Method 2 = 2).
 fn mul_label(p: &bitz::Params) -> Vec<u8> {
     let mut v = b"magnetar/m-mul/fpcheck-bitz/v1".to_vec();
     v.extend_from_slice(&(p.t as u64).to_le_bytes());
     v.extend_from_slice(&(p.s as u64).to_le_bytes());
-    v.push(1);
+    v.push(p.method.code());
     v
 }
 
@@ -188,13 +188,13 @@ pub fn pair_bitz_params(profile: &bitz::Profile, lp: usize) -> Result<bitz::Para
     Ok(p)
 }
 
-/// The pair stage's domain separator: label ‖ ℓ′ ‖ t ‖ s (u64 LE) ‖ method (Round 1 = 1).
+/// The pair stage's domain separator: label ‖ ℓ′ ‖ t ‖ s (u64 LE) ‖ method (Round 1 = 1, Method 2 = 2).
 fn pair_label(lp: usize, p: &bitz::Params) -> Vec<u8> {
     let mut v = b"magnetar/m-pair/fpcheck-bitz/v1".to_vec();
     for x in [lp, p.t, p.s] {
         v.extend_from_slice(&(x as u64).to_le_bytes());
     }
-    v.push(1);
+    v.push(p.method.code());
     v
 }
 

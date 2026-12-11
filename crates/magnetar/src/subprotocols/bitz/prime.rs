@@ -42,6 +42,9 @@
 //!
 //! **Fold bound.** b = 128 − t, so (q′ − 1)·ℓ₁ < 2^128 − 1 = ord(g): the exponent equalities of the folds are
 //! equalities over Z (BitZ Theorem 4.7, eq. (45)).
+//!
+//! Method 2 ([`super::method2`], bitz.md M18) samples no q′: none of this module's errors (κ₀, the Miller–Rabin
+//! bound, the prime stream's ε_q) or its grinding applies to it.
 
 use super::arith::Mont;
 use sha3::Digest;

@@ -201,7 +201,8 @@ impl<'a> Prover<'a> {
         kernels::mul_assign_elems(row, &hi[..n]);
     }
 
-    /// Every layer from the root claim (point_y empty) down to the claim on the leaves.
+    /// Every layer from the claim on level t − k (k = root.point_y.len(): 0 for the roots, 1 for Method 2's stacked
+    /// tree, whose level t holds the two trees' roots) down to the claim on the leaves.
     pub fn prove<P: ProverTr + ?Sized>(&self, tr: &mut P, root: LevelClaim, times: &mut GkrTimes) -> Result<LevelClaim> {
         let t0 = std::time::Instant::now();
         let t3h = self.t3_halves();
@@ -212,21 +213,23 @@ impl<'a> Prover<'a> {
         trace("forward", t0);
         times.forward = t0.elapsed().as_secs_f64();
         debug_assert_eq!(offsets[offsets.len() - 1] - offsets[offsets.len() - 2], self.ccols());
+        assert!(root.point_y.len() < self.t);
+        let top = self.t - root.point_y.len();
         let mut claim = root;
         let t0 = std::time::Instant::now();
         let base = self.base();
-        for level in (base..self.t).rev() {
+        for level in (base..top).rev() {
             claim = self.layer_stored(tr, level, claim, &levels[offsets[level - base]..offsets[level - base + 1]])?;
         }
         crate::runtime::pool::give(levels);
         times.upper = t0.elapsed().as_secs_f64();
         let t0 = std::time::Instant::now();
-        for level in (4..base).rev() {
+        for level in (4..base.min(top)).rev() {
             claim = self.layer_t3(tr, level, claim, &t3h)?;
         }
         times.level45 = t0.elapsed().as_secs_f64();
         let mut tabs = Vec::new();
-        for level in (0..4).rev() {
+        for level in (0..4.min(top)).rev() {
             let t0 = std::time::Instant::now();
             claim = self.layer_low(tr, level, claim, &t3h, &mut tabs)?;
             times.low[level] = t0.elapsed().as_secs_f64();
