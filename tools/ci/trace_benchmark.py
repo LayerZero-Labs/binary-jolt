@@ -120,71 +120,6 @@ def compare(args, work):
     return dict(backend=args.backend, log=args.log, guest=args.kind, **results)
 
 
-# TEMPORARY DIAGNOSTIC (PR #80, remove before merge): why the PR's verify is slower on CI only. Runs at 2^17: the two
-# binaries alternate under switches both revisions read, with the child's rusage per run; then Callgrind's instruction
-# count inside verification (corpus::verify_without_witness) for each binary.
-def diag(args, work):
-    import resource
-    def sh(cmd):
-        try:
-            return subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=600).stdout.strip()
-        except Exception as e:  # noqa: BLE001
-            return f"({e})"
-    print("DIAG env:", sh("lscpu | grep -E '^Model name'"), "|", sh("uname -r"), "|",
-          sh("cat /sys/kernel/mm/transparent_hugepage/enabled /sys/kernel/mm/transparent_hugepage/defrag | tr '\\n' ' '"),
-          "|", sh("ldd --version | head -1"), flush=True)
-    variants = [("ci", {}, None), ("release-off", {"CORPUS_RELEASE_CPU": "0"}, None),
-                ("hugepages-off", {"MAGNETAR_HUGEPAGES": "0"}, None),
-                ("mmap-fixed", {"GLIBC_TUNABLES": "glibc.malloc.mmap_threshold=131072"}, None),
-                ("1-thread", {"RAYON_NUM_THREADS": "1"}, None), ("prefault-off", {"MAGNETAR_PREFAULT": "0"}, None),
-                ("no-bench-rss", {}, "CORPUS_BENCH_RSS")]
-    for name, extra, drop in variants:
-        rows = {"base": [], "head": []}
-        for i in range(5):
-            for label in (("base", "head") if i % 2 == 0 else ("head", "base")):
-                d = work / label
-                report = d / "report.jsonl"
-                report.unlink(missing_ok=True)
-                env = dict(os.environ, MAGNETAR_PCS=args.backend, CORPUS_BENCH_RSS="1", CORPUS_MANIFEST=str(d / "manifest"),
-                           CORPUS_SCRATCH=str(d / "scratch"), CORPUS_OUT=str(report), CORPUS_RELEASE_CPU="1")
-                env.update(extra)
-                if drop:
-                    env.pop(drop, None)
-                r0 = resource.getrusage(resource.RUSAGE_CHILDREN)
-                subprocess.run([args.base_bin if label == "base" else args.head_bin, "--ignored", "--exact", "corpus"],
-                               env=env, check=True, capture_output=True)
-                r1 = resource.getrusage(resource.RUSAGE_CHILDREN)
-                i1 = json.loads(report.read_text())["i1"]
-                rows[label].append((i1["verify_ms"], i1["prove_ms"], r1.ru_minflt - r0.ru_minflt, r1.ru_nvcsw - r0.ru_nvcsw,
-                                    r1.ru_nivcsw - r0.ru_nivcsw, round((r1.ru_utime + r1.ru_stime) - (r0.ru_utime + r0.ru_stime), 3)))
-        for label in ("base", "head"):
-            v = rows[label]
-            med = lambda k: statistics.median(x[k] for x in v)
-            print(f"DIAG {name:13s} {label}: verify med {med(0)} all {[x[0] for x in v]} | prove med {med(1)} | "
-                  f"minflt med {med(2)} | vcsw med {med(3)} | ivcsw med {med(4)} | cpu_s med {med(5)}", flush=True)
-    if args.backend != "flock":
-        return
-    import shutil
-    print("DIAG callgrind install:", sh("sudo apt-get update -qq >/dev/null 2>&1; sudo apt-get install -y -qq valgrind >/dev/null 2>&1; valgrind --version"), flush=True)
-    for label in ("base", "head") if shutil.which("valgrind") else ():
-        d = work / label
-        report = d / "report.jsonl"
-        report.unlink(missing_ok=True)
-        env = dict(os.environ, MAGNETAR_PCS=args.backend, CORPUS_BENCH_RSS="1", CORPUS_MANIFEST=str(d / "manifest"),
-                   CORPUS_SCRATCH=str(d / "scratch"), CORPUS_OUT=str(report), CORPUS_RELEASE_CPU="1")
-        out = work / f"cg-{label}.out"
-        # Every thread's instructions between verification's entry and exit (zeroed at entry, dumped at exit).
-        r = subprocess.run(["valgrind", "--tool=callgrind", f"--callgrind-out-file={out}",
-                            "--zero-before=*verify_without_witness*", "--dump-after=*verify_without_witness*",
-                            args.base_bin if label == "base" else args.head_bin, "--ignored", "--exact", "corpus"],
-                           env=env, capture_output=True, text=True)
-        parts = sorted(str(f) for f in work.glob(f"cg-{label}.out*"))
-        summ = sh(f"grep -H -E '^(summary|totals):' {' '.join(parts)}")
-        dump = next((f for f in parts if f.endswith(".1")), out)
-        top = sh(f"callgrind_annotate --inclusive=no {dump} 2>/dev/null | sed -n '/Ir/,$p' | head -30")
-        print(f"DIAG callgrind {label}: exit {r.returncode} {summ}\n{top}\n{r.stderr[-300:] if r.returncode else ''}", flush=True)
-
-
 def summary(result):
     lines = [f"### {result['backend']} · {result['guest']} · 2^{result['log']}",
              "", f"{result['head']['samples'][0]['steps']:,} guest steps, "
@@ -213,8 +148,6 @@ if __name__ == "__main__":
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
         result = compare(args, Path(tmp).resolve())
-        if args.log == 17 and args.kind == "add":
-            diag(args, Path(tmp).resolve())
     args.output.write_text(json.dumps(result, indent=2) + "\n")
     print(summary(result))
     if os.getenv("GITHUB_STEP_SUMMARY"):
