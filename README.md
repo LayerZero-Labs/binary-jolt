@@ -42,16 +42,16 @@ fell from 43.6 to 19.1 ms. Total prover time on this guest varied with the BitZ 
 ## Heavy MUL and Reth benchmarks
 
 Median wall times from three verified proofs per guest and host, using rate-1/4 binary WHIR at
-[`8b57719`](https://github.com/LayerZero-Labs/nullstar/commit/8b5771911c6ef24a5034d2c7ba29cfbf68fb2ba4).
+[`bddf773`](https://github.com/LayerZero-Labs/nullstar/commit/bddf773bca51e7ff7127eec17571a0d15d86ec8a).
 Trace length counts padded CPU rows. Prover time includes the trace commitment (`pcs.commit`) and
 excludes witness generation and key setup. Reth's program commitment is computed during setup.
 
 | Guest | Host | Trace length (rows) | Trace commit (s) | Prover (s) | Verification (ms) | Proof size (bytes) |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Heavy MUL chain | Apple M4 Max (16 cores) | 67,108,864 | 1.356 | 14.198 | 12 | 515,362 |
-| Heavy MUL chain | Intel Xeon Platinum 8373C (16 cores, 32 vCPUs) | 67,108,864 | 1.098 | 15.963 | 27 | 515,362 |
-| Reth block 26,439,257 | Apple M4 Max (16 cores) | 33,554,432 | 0.608 | 6.993 | 15 | 672,971 |
-| Reth block 26,439,257 | Intel Xeon Platinum 8373C (16 cores, 32 vCPUs) | 33,554,432 | 0.543 | 8.844 | 32 | 672,971 |
+| Heavy MUL chain | Apple M4 Max (16 cores) | 67,108,864 | 1.283 | 13.770 | 11 | 515,362 |
+| Heavy MUL chain | Intel Xeon Platinum 8373C (16 cores, 32 vCPUs) | 67,108,864 | 1.263 | 17.140 | 28 | 515,362 |
+| Reth block 26,439,257 | Apple M4 Max (16 cores) | 33,554,432 | 0.590 | 6.969 | 14 | 672,971 |
+| Reth block 26,439,257 | Intel Xeon Platinum 8373C (16 cores, 32 vCPUs) | 33,554,432 | 0.641 | 9.621 | 33 | 672,971 |
 
 The Apple M4 Max had 12 performance cores, 4 efficiency cores, and 64 GiB of unified memory. It ran 16 Rayon workers.
 The Google Compute Engine `n2-standard-32` VM had 128 GiB of RAM and ran 32 Rayon workers, one per hardware
@@ -62,9 +62,9 @@ Both hosts ran the `corpus` test in release mode with Rust 1.95.0,
 `RUSTFLAGS="-C target-cpu=native"`, `MAGNETAR_TIMING=1`, and `CORPUS_RELEASE_CPU=1`. Each sample ran
 in a fresh process. All six proofs for each guest had the same SHA-256 digest across the two hosts.
 
-The MUL chain executed 33,554,424 guest instructions in full-program mode. Reth executed 25,963,175
+The original heavy MUL chain executed 33,554,424 guest instructions in full-program mode. Reth executed 25,963,175
 in committed-program mode and reproduced the fixture's block hash, state root, and receipts root.
-[MUL chain ELF](tests/fixtures/benchmarks/mul-chain.elf) · [Reth ELF and block input](https://github.com/LayerZero-Labs/nullstar/tree/ac0a4184ca662fba7cd0bc93dd7bbfc4f84fe6fc/tests/fixtures/reth-mainnet-26439257)
+[MUL chain ELF](https://github.com/LayerZero-Labs/nullstar/blob/8b5771911c6ef24a5034d2c7ba29cfbf68fb2ba4/tests/fixtures/benchmarks/mul-chain.elf) · [Reth ELF and block input](https://github.com/LayerZero-Labs/nullstar/tree/ac0a4184ca662fba7cd0bc93dd7bbfc4f84fe6fc/tests/fixtures/reth-mainnet-26439257)
 
 ## Techniques
 
