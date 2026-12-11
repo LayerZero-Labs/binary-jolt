@@ -46,6 +46,9 @@ BitZ transfers that functional back to the binary field~\cite{bitz}. The prover 
 DL-M1 and then DL-M2 discharge the word and auxiliary definitions. The high result and the intermediate sign and carry expressions needed by the first layer produce claims for the second. The second resolves the two arithmetic operands, low product word, base word used to construct the high product, sign bits and nonzero-divisor flag into committed components or CPU-sourced values. Both layers batch by source width. With a pair table and $\mlog\leq\ncycles-3$, a further degree-two sumcheck merges several claims on the single table at different row points to one common row point. Its batching draw shares the run of DL-M2's last draw. This changes the protocol at those shapes: it spends rounds on the smaller table to remove repeated work over cycles. The M Router consumes these claims later.
 
 \subsection{Transcript lanes}\label{sec:mlane}
+The following schedule describes the guest without Keccak. Section~\ref{sec:keccak-guest} gives the
+additional fork and join when the program uses the permutation table.
+
 With an M table the M block runs on a transcript instance of its own, the \emph{M lane}. Right after the trace commitment and its binding exchange, the main transcript absorbs a fork label and squeezes a seed of four $\field$ elements, its first execution challenge. The lane starts from the seed under its own session tag, \texttt{magnetar/piop/m-lane}, absorbing the four elements' 16-byte little-endian encodings, in squeeze order, as one length-framed 64-byte instance. It runs M-Spartan, the product relation, the pair stage, DL-M1, DL-M2 and the row merge where present, then absorbs a digest label and squeezes a four-element digest. After DL-A the main transcript absorbs a join label and receives the digest from the prover, before DL-B's first challenge. The verifier rejects unless its own run of the lane accepted, consumed the lane's string exactly and produced the same digest. The M block takes only claims that it produced itself, and no main stage between the fork and the join takes a claim on an M component. This independence lets the prover run the lane concurrently with the main chain, on a separate thread pool, the lanes' pool (below).
 
 A second lane, the \emph{Trees M lane}, carries Trees M and, with a pair table, the pair table's tree (Section~\ref{sec:dlb}). Right after DL-B's last draw, or after the pair table's share of the aggregate terminal when there is a pair table, the main transcript absorbs the lane's fork label, \texttt{magnetar/piop/trees-m-lane/fork}, and squeezes a second four-element seed. The lane starts from that seed under its own session tag, \texttt{magnetar/piop/trees-m-lane}, with the seed framed as for the M lane. It proves the trees from DL-B's weighted address claims, which the main transcript fixed before the seed, then absorbs its digest label and squeezes a four-element digest. Meanwhile the main chain proves the register Twist, DL-C and Shout, which reduce CPU claims only. After Shout the main transcript absorbs the lane's join label and receives the digest, before Mosaic's batching challenge, and the verifier checks this lane as it checks the M lane. The trees make claims only on committed components, which no stage takes before Mosaic, so Mosaic is the first stage to batch claims from both branches. The two lanes run in series: the Trees M fork follows the M lane's join, so at most one lane is open at any point of the main chain.
@@ -96,11 +99,17 @@ The trace Mosaic runs first, followed by one Mosaic for each present precommitte
 
 \hdr{Measured changes on near-full traces.} Each benchmark runner proved and verified three executions per revision, with eight guest steps fewer than the stated power of two. At $2^{25}$, across WHIR and Ligerito and the ADD and MUL guests, shared-row Spartan reduced median proving time by 1.1--2.4\% and reduced each proof by 264--1,705 bytes. Smaller cases varied: at $2^{17}$ the WHIR MUL prover took 4.24 seconds versus 1.40 seconds on its target. The subsequent halt and RAM change reduced median verification time by 30--37\% in all four $2^{25}$ cases. Proving the ADD guests took about 7\% less time; proving the MUL guests took 3--5\% more. These are paired measurements against each change's immediate parent. \href{https://github.com/LayerZero-Labs/nullstar/actions/runs/47141388996}{Shared-row benchmark}; \href{https://github.com/LayerZero-Labs/nullstar/actions/runs/47141392511}{halt and RAM benchmark}.
 
-\hdr{Analytic cost.} For a guest the trace contributes $227+\pcwidth$ committed bits per cycle, where $\pcwidth$ is the width of the additional PC block. The layout adds 96 bits per single M row, 320 bits per row of its general-row prefix, 32 per pair-table entry and the declared untrusted-advice bits when present. Rounding the total up to a power of two gives $\slotdim$ as its base-two logarithm. With five fewer bits per cycle than before the public trap state, $\slotdim$ can drop by one where the previous layout's total lay just above a power of two: at $\ncycles=17$ without a high PC block, with $\mlog=14$, $\generallog=6$, no pair table and a declared untrusted-advice bound of $2^{18}$ bytes, the trace slot's layout uses 33,443,840 bits and fits $2^{25}$, where the previous layout's 34,099,200 bits needed $2^{26}$. Such a drop changes the slot's certified row, the geometry that the parameter identity binds, the number of Mosaic rounds and the opening. Virtualizing a defined word trades its per-cycle commitment for a sumcheck and source evaluations. For example, a defined 64-bit word would otherwise add 64 committed bits per cycle. Its broadcast reduction instead takes a quadratic product with an equality weight through the cycle rounds and then authenticates its source values. The binary trees trade rounds for a bounded degree: a direct product of one factor per fetch-address bit and a cycle equality weight would have degree $\fetchwidth+1$ for fetch width $\fetchwidth$, or $\ramlog+1$ for a RAM address. The layered test checks two factors at a time. These costs depend on the program and layout. The shipped prover is a CPU implementation. J17 describes a GPU design. \specsec{README.md}{Specification \S10}; \specsec{jolt/J17-gpu.md}{J17}.
+\hdr{Heavy MUL and Reth benchmarks.} At the current implementation pin, the heavy MUL guest in full-program mode has \(2^{26}\) padded
+CPU rows. The Reth guest for block 26,439,257 in committed-program mode has \(2^{25}\).
+With rate-\(1/4\) binary WHIR, median proving times on the Apple M4 Max were 13.770 and 6.969 seconds,
+respectively. On the Intel Xeon Platinum 8373C they were 17.140 and 9.621 seconds. Each median covers
+three verified proofs. Proving time includes trace commitment and excludes witness generation and key setup. \href{https://github.com/LayerZero-Labs/nullstar/blob/e2aea237a124d03e6e0765e6c7cf446c4ab8d009/README.md\#heavy-mul-and-reth-benchmarks}{Benchmark method and results}.
+
+\hdr{Analytic cost.} For a guest without the Keccak module the trace contributes $227+\pcwidth$ committed bits per cycle, where $\pcwidth$ is the width of the additional PC block. The layout adds 96 bits per single M row, 320 bits per row of its general-row prefix, 32 per pair-table entry and the declared untrusted-advice bits when present. Rounding the total up to a power of two gives $\slotdim$ as its base-two logarithm. With five fewer bits per cycle than before the public trap state, $\slotdim$ can drop by one where the previous layout's total lay just above a power of two: at $\ncycles=17$ without a high PC block, with $\mlog=14$, $\generallog=6$, no pair table and a declared untrusted-advice bound of $2^{18}$ bytes, the trace slot's layout uses 33,443,840 bits and fits $2^{25}$, where the previous layout's 34,099,200 bits needed $2^{26}$. Such a drop changes the slot's certified row, the geometry that the parameter identity binds, the number of Mosaic rounds and the opening. Virtualizing a defined word trades its per-cycle commitment for a sumcheck and source evaluations. For example, a defined 64-bit word would otherwise add 64 committed bits per cycle. Its broadcast reduction instead takes a quadratic product with an equality weight through the cycle rounds and then authenticates its source values. The binary trees trade rounds for a bounded degree: a direct product of one factor per fetch-address bit and a cycle equality weight would have degree $\fetchwidth+1$ for fetch width $\fetchwidth$, or $\ramlog+1$ for a RAM address. The layered test checks two factors at a time. These costs depend on the program and layout. The shipped prover is a CPU implementation. J17 describes a GPU design. \specsec{README.md}{Specification \S10}; \specsec{jolt/J17-gpu.md}{J17}.
 
 \subsection{Guest calls to Keccak-f[1600]}\label{sec:keccak-guest}
 
-The optional full-program profile at \keccaksrc{crates/magnetar/src/zkvm/prover/keccak_shout.rs}{\texttt{\keccakshort}}
+The optional full-program profile at \src{crates/magnetar/src/zkvm/prover/keccak_shout.rs}{\texttt{\shortpin}}
 proves a relation on 25-word states. For every table index \(j\), including padding entries, it requires
 \[
      Y_j=\operatorname{Keccak\text{-}f[1600]}(X_j).
@@ -121,14 +130,15 @@ a pointer to the selected output bank. The guest can load just the output words 
 
 \hdr{Proving the table.}
 The prover commits the table I/O and two blocks of intermediate round words in the trace slot.
-After the trace commitment the main transcript derives a seed for a domain-separated Keccak lane.
+After the trace commitment and its binding exchange, the main transcript derives a seed for a
+domain-separated Keccak lane before it forks any M lane.
 The lane reads those committed columns while the CPU frontend runs. A packed zerocheck handles the
 lane bits of \(\chi\); the outer sumcheck spans words and entries, and the inner reduction binds the
 round wiring. The verifier consumes the lane's length-framed proof to its end and checks its digest on
 the main transcript before Mosaic. Two round-witness claims and one table-I/O claim enter the same
 trace-slot reduction as the CPU claims. The checked-store benchmark has one PCS opening.
-\keccaksrc{crates/magnetar/src/keccak/module.rs}{Permutation reduction};
-\keccaksrc{crates/magnetar/src/zkvm/prover/keccak_shout/lane.rs}{fork and join}.
+\src{crates/magnetar/src/keccak/module.rs}{Permutation reduction};
+\src{crates/magnetar/src/zkvm/prover/keccak_shout/lane.rs}{fork and join}.
 
 The builder enables this profile from the immutable program's call rows. An unused provider adds no
 Keccak section, lookup or witness blocks. Verifier setup initializes the digest of the embedded
@@ -136,3 +146,16 @@ circuit-generator sources once per process and still checks each instance's arti
 The CI guest starts with 32 zero bytes and applies Keccak-256 100,000 times, feeding each digest into
 the next call. Its 6,500,014 active CPU rows pad to \(2^{23}\) in checked-store mode. The benchmark verifies
 the full guest proof and checks the final output against an independent reference chain.
+
+\hdr{Peak prover memory.}
+Each worker reads one permutation from the three committed blocks. It checks all 24 rounds while
+forming the packed zerocheck's first message and regenerates the two \(\chi\) factors for later passes.
+For large tables the outer sumcheck binds one or two coordinates before allocating the dense table
+for the remaining coordinates. Mosaic also defers its two dense tables. When the slot has at least
+23 bit coordinates and every claim point has at least ten coordinates, it folds three carrier
+coordinates with the seven within-carrier coordinates first. These folds produce the same round
+messages in the same order. On macOS the prover maps allocations of at least 4\,MiB with alignment
+at most 4096 bytes directly, so it can release their pages when it frees the tables.
+\src{crates/magnetar/src/keccak/outer.rs}{Outer sumcheck},
+\src{crates/magnetar/src/subprotocols/mosaic/slot_mosaic.rs}{Mosaic folds},
+\src{crates/magnetar/src/runtime/pool.rs}{allocation}.

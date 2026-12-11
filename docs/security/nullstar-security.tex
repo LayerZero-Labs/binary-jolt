@@ -38,8 +38,9 @@ concrete security report}
 the register selectors' route to bytecode Shout in \path{magnetar/jolt/register-selectors/v1}
 (Section~\ref{sec:changes}). The guest reductions and execution contract are in
 Sections~\ref{sec:kind1} and~\ref{sec:kind1-eei}. Section~\ref{sec:keccak-profile} covers the
-experimental Keccak guest at \texttt{7ac658ea10f9} (2026-12-09) and identifies its outstanding
-security analysis.\end{center}
+merged Keccak guest and its prover at
+\href{https://github.com/LayerZero-Labs/nullstar/commit/bddf773bca51e7ff7127eec17571a0d15d86ec8a}{\texttt{bddf773bca51}}
+(2026-12-11) and identifies the security analysis still required for that profile.\end{center}
 \begin{abstract}
 We analyze the Magnetar protocol~\cite{magnetar} as nullstar implements it --- the base execution argument over the binary field (a CPU circuit proved with
 Spartan, Routers, Twists, Shout and Mosaic, whose bit claim goes to the opening through a word-width-1 seam), the M
@@ -48,7 +49,7 @@ binary-source polynomial commitment \texttt{akita-B} (the pinned Akita revision 
 rule), against the security target: a per-query Fiat--Shamir rate of at most $2^{-128}$ for every challenge role in
 the classical ROM, at least 169 modeled quantum bits for every induced Module-SIS instance at its malicious radius,
 and no priced end-to-end theorem. The ledger unit is the oracle query: a squeeze run of challenge draws with nothing
-absorbed between them. We prove knowledge soundness of the composed frontend reductions; every query meets the
+absorbed between them. For the frontend configurations in the ledger, we prove knowledge soundness of the composed reductions. Every query in that ledger meets the
 per-query target (minimum margin $0$ bits, met with equality at power-of-two losses). For the PCS we prove (reviewed
 by agents only; for \texttt{akita-B} and $N\le 2^{26}$, the rows $2^{27}\dots2^{32}$ being a draft for review) the
 binary-source extraction argument and the binary-root composition, which upstream treats as open and for which

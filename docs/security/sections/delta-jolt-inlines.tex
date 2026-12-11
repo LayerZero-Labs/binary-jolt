@@ -89,7 +89,7 @@ the select). Theorem~\ref{thm:k1a} uses Lemmas~\ref{lem:k1c-assert}, \ref{lem:k1
 
 \subsection{Experimental compact Keccak permutation table}\label{sec:keccak-profile}
 
-The full-program profile in \href{https://github.com/LayerZero-Labs/nullstar/commit/7ac658ea10f936c0066bbc285d6528f74423916a}{\texttt{7ac658ea10f9}}
+The full-program profile in \href{https://github.com/LayerZero-Labs/nullstar/commit/bddf773bca51e7ff7127eec17571a0d15d86ec8a}{\texttt{bddf773bca51}}
 adds a statement about a read-only table and the guest calls that select its entries. The numerical
 rates and extraction claims in this report apply to the configurations enumerated in their respective
 ledgers. The compact Keccak profile is outside that enumeration.
@@ -106,11 +106,22 @@ the witness; the verifier relies on the program, memory and table checks.
 
 \paragraph{Permutation and composition.}
 The module checks all 24 Keccak-f[1600] rounds on each committed input/output pair, including padded
-entries. It forks from the main transcript after the trace commitment, under a distinct session tag.
+entries. After the trace commitment and its binding exchange, the main transcript forks the Keccak lane
+before any M lane. The Keccak lane uses a distinct session tag.
 The verifier replays that lane, requires exact consumption of its proof section, and checks the joined
 digest before Mosaic. The two intermediate-witness evaluations and the table-I/O evaluation then
 enter the ordinary trace-slot opening. Programs without Keccak call rows use the existing transcript
 and opening schedule.
+
+\paragraph{Prover memory and the verifier.}
+The prover regenerates the \(\chi\) factors from committed round states and folds large tables before
+storing their dense suffix. The verifier still checks the same sumcheck messages and the same three
+terminal claims. For large flock commitments the prover hashes every first-level row before absorbing
+the cap. It later recomputes the queried rows from the original message and authenticates them against
+that cap. The commitment therefore fixes the same rows before the verifier samples its queries.
+These storage changes introduce no new challenge, opening claim or verifier condition. The
+\href{https://github.com/LayerZero-Labs/nullstar/blob/bddf773bca51e7ff7127eec17571a0d15d86ec8a/third-party/flock-d5050a6b/crates/flock-core/src/pcs/commit.rs}{flock regression test}
+compares the full Merkle tree and the queried rows at rates \(1/2\) and \(1/4\), including a repeated query.
 
 \paragraph{Security accounting.}
 A rate for the extended profile requires the physical squeeze runs and degree losses of its packed
@@ -119,5 +130,5 @@ also requires a fork/join argument covering this lane together with any M lanes,
 Mosaic, and the PCS geometry of the enlarged trace slot. The existing M-lane argument and the measured
 acceptance of a Flock Fast guest proof supply no numerical bound for these additional sites.
 The profile remains experimental and uses the unadmitted full-program verifier.
-\href{https://github.com/LayerZero-Labs/nullstar/blob/7ac658ea10f936c0066bbc285d6528f74423916a/crates/magnetar/src/zkvm/prover/keccak_shout.rs}{Guest checks and proof tests};
-\href{https://github.com/LayerZero-Labs/nullstar/blob/7ac658ea10f936c0066bbc285d6528f74423916a/crates/magnetar/src/zkvm/prover/keccak_shout/lane.rs}{transcript implementation}.
+\href{https://github.com/LayerZero-Labs/nullstar/blob/bddf773bca51e7ff7127eec17571a0d15d86ec8a/crates/magnetar/src/zkvm/prover/keccak_shout.rs}{Guest checks and proof tests};
+\href{https://github.com/LayerZero-Labs/nullstar/blob/bddf773bca51e7ff7127eec17571a0d15d86ec8a/crates/magnetar/src/zkvm/prover/keccak_shout/lane.rs}{transcript implementation}.
